@@ -49,8 +49,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 
-use blaze_zir::nested::Nested;
 use blaze_ids::id::{CrateItemKey, ItemKey};
+use blaze_zir::nested::Nested;
 
 /// Only a module header emitted by the block renderer creates an anonymous scope.
 /// Walked modules (including the root) and copied or expanded `mod` items are named.
@@ -93,14 +93,19 @@ pub fn head_call_module(krate: CrateItemKey, body: ItemKey) -> ItemKey {
 /// exact match can be user-written. Scope decisions must use [`ModuleOrigin`].
 pub fn is_block_module(name: &str) -> bool {
     fn ordinal(s: &str) -> bool {
-        !s.is_empty() && (s == "0" || !s.starts_with('0')) && s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u32>().is_ok()
+        !s.is_empty()
+            && (s == "0" || !s.starts_with('0'))
+            && s.bytes().all(|b| b.is_ascii_digit())
+            && s.parse::<u32>().is_ok()
     }
     if name == HEAD_BLOCK_MODULE {
         return true;
     }
     if let Some(expansion) = name.strip_prefix(crate::expanded_blocks::EXPANSION_BLOCK) {
         let Some((tag, index)) = expansion.split_once('_') else { return false };
-        return tag.len() == 16 && tag.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) && ordinal(index);
+        return tag.len() == 16
+            && tag.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            && ordinal(index);
     }
     name.strip_prefix(BLOCK_MODULE).map_or(false, ordinal)
 }
@@ -151,7 +156,11 @@ pub fn block_modules(krate: CrateItemKey, body: ItemKey, nested: &Nested) -> Vec
 /// hand-written and expansion-written blocks. `copied` is told each slice of `text` the module
 /// text copies (offsets in `text`): a body a macro wrote moves its marks' column with them
 /// (crate_roots `remapped`); a file's body passes `&mut |_| {}`.
-pub fn module_text(text: &str, nested: &Nested, copied: &mut dyn FnMut(crate::crate_roots::Copied)) -> String {
+pub fn module_text(
+    text: &str,
+    nested: &Nested,
+    copied: &mut dyn FnMut(crate::crate_roots::Copied),
+) -> String {
     let mut synthetic_blocks = Vec::new();
     module_text_with_blocks(text, nested, copied, &mut synthetic_blocks)
 }
@@ -167,7 +176,14 @@ pub(crate) fn module_text_with_blocks(
 ) -> String {
     let written = written_blocks(nested);
     let mut out = {
-        crate::expanded_blocks::render(text, nested, &written, crate::expanded_blocks::Outer::Module, copied, synthetic_blocks)
+        crate::expanded_blocks::render(
+            text,
+            nested,
+            &written,
+            crate::expanded_blocks::Outer::Module,
+            copied,
+            synthetic_blocks,
+        )
     };
     if !nested.head_calls.is_empty() {
         let name_start = u32::try_from(out.len().saturating_add("mod ".len())).unwrap_or(u32::MAX);
@@ -205,16 +221,21 @@ mod tests {
     fn mismatched_scan_ranges_never_copy_partial_characters() {
         let nested = { scan("fn f() { struct S; m!(); }") };
         let mut copies = 0;
-        let _text = super::module_text("éééééééééééééé", &nested, &mut |_| copies += 1);
+        let _text =
+            super::module_text("éééééééééééééé", &nested, &mut |_| copies += 1);
         assert_eq!(copies, 0);
     }
 
     #[test]
     fn legacy_block_spelling_accepts_only_rendered_forms() {
-        for spelling in ["__blaze_block_0", "__blaze_block_head", "__blaze_block_x49b4c4837b78ffc5_1"] {
+        for spelling in
+            ["__blaze_block_0", "__blaze_block_head", "__blaze_block_x49b4c4837b78ffc5_1"]
+        {
             assert!(super::is_block_module(spelling));
         }
-        for spelling in ["__blaze_block_", "__blaze_block_real", "__blaze_block_01", "__blaze_block_xf_0"] {
+        for spelling in
+            ["__blaze_block_", "__blaze_block_real", "__blaze_block_01", "__blaze_block_xf_0"]
+        {
             assert!(!super::is_block_module(spelling));
         }
     }
@@ -254,7 +275,10 @@ mod tests {
     /// declares is known only once it is expanded (tokio's `select!` declares a `mod`).
     #[test]
     fn a_statement_call_alone_makes_a_module() {
-        assert_eq!(made("fn f() -> u8 { fn g() {} m!() }").as_str(), "mod __blaze_block_0 {\nuse super::*;\nfn g() {}\nm!();\n}\n");
+        assert_eq!(
+            made("fn f() -> u8 { fn g() {} m!() }").as_str(),
+            "mod __blaze_block_0 {\nuse super::*;\nfn g() {}\nm!();\n}\n"
+        );
     }
 
     /// A block that declares a struct, an enum, a union or a type alias is a module too (the
@@ -269,7 +293,10 @@ mod tests {
             made(text).as_str(),
             "mod __blaze_block_0 {\nuse super::*;\nmod __blaze_block_1 {\nuse super::*;\n#[derive(Clone)] enum F { A, B }\n}\nstruct V<'de> { m: P<&'de ()> }\ntype Al = u8;\n}\n"
         );
-        let krate = blaze_ids::id::CrateItemKey(blaze_ids::id::ContentId::of("a test crate", b"a_block_with_a_type_is_a_module"));
+        let krate = blaze_ids::id::CrateItemKey(blaze_ids::id::ContentId::of(
+            "a test crate",
+            b"a_block_with_a_type_is_a_module",
+        ));
         let body = crate::task::root_key(krate);
         let nested = { scan(text) };
         let keys = super::block_modules(krate, body, &nested);

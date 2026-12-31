@@ -21,12 +21,18 @@ fn standard_call(v: &View<'_, '_>, name: usize) -> Option<usize> {
         return None;
     }
     match (v.ident(name - 6)?, v.ident(name - 3)?, v.ident(name)?) {
-        ("std", "fs", "read" | "read_to_string" | "read_dir" | "write" | "copy" | "rename"
-            | "remove_file" | "remove_dir" | "remove_dir_all" | "create_dir" | "create_dir_all"
-            | "metadata" | "canonicalize") => Some(name - 6),
+        (
+            "std",
+            "fs",
+            "read" | "read_to_string" | "read_dir" | "write" | "copy" | "rename" | "remove_file"
+            | "remove_dir" | "remove_dir_all" | "create_dir" | "create_dir_all" | "metadata"
+            | "canonicalize",
+        ) => Some(name - 6),
         ("std" | "core", "mem", "size_of_val" | "align_of_val" | "discriminant") => Some(name - 6),
         ("option", "Option", "Some") | ("result", "Result", "Ok" | "Err")
-            if name >= 9 && v.colons(name - 8) && matches!(v.ident(name - 9), Some("core" | "std")) =>
+            if name >= 9
+                && v.colons(name - 8)
+                && matches!(v.ident(name - 9), Some("core" | "std")) =>
         {
             Some(name - 9)
         }
@@ -37,7 +43,8 @@ fn standard_call(v: &View<'_, '_>, name: usize) -> Option<usize> {
 /// The stream dispatches only on `let`. Jump argument groups so a nested
 /// call says nothing about the enclosing operation's return value.
 pub(super) fn check_at(v: &View<'_, '_>, i: usize) -> bool {
-    if !v.is_ident(i + 1, "_") || !discarded_error::assigns(v, i + 2)
+    if !v.is_ident(i + 1, "_")
+        || !discarded_error::assigns(v, i + 2)
         || i > 0 && matches!(v.ident(i - 1), Some("if" | "while"))
         || i >= 2 && v.pair(i - 2, b'&', b'&')
     {
@@ -107,7 +114,10 @@ pub(super) fn fallible(v: &View<'_, '_>, mut at: usize, mut end: usize) -> bool 
                 let method = v.punct(at, b'.');
                 let pipe = at > start && v.pair(at, b'|', b'>');
                 direct |= pipe;
-                if !method && !pipe && (at != start || matches!(v.ident(at), Some("return" | "break" | "yield"))) {
+                if !method
+                    && !pipe
+                    && (at != start || matches!(v.ident(at), Some("return" | "break" | "yield")))
+                {
                     return false;
                 }
                 let path = at + if pipe { 2 } else { usize::from(method) };
@@ -119,32 +129,40 @@ pub(super) fn fallible(v: &View<'_, '_>, mut at: usize, mut end: usize) -> bool 
                 }
                 let Some(word) = v.path_ident(name) else { return false };
                 at = open;
-                let fs_call = name >= 3 && v.colons(name - 2) && v.is_ident(name - 3, "fs")
+                let fs_call = name >= 3
+                    && v.colons(name - 2)
+                    && v.is_ident(name - 3, "fs")
                     && (!v.has_path_prefix(name - 3)
-                        || name >= 6 && v.is_ident(name - 6, "std") && !v.has_path_prefix(name - 6));
+                        || name >= 6
+                            && v.is_ident(name - 6, "std")
+                            && !v.has_path_prefix(name - 6));
                 let bare_pipe = pipe && name == path;
                 let known = word.starts_with("try_")
                     || fs_call && standard_call(v, name).is_some()
                     || bare_pipe && pipe_result(word)
-                    || pipe && word == "map_err" && super::lossy_map_err::pipe_target(v, name) == Some(path);
+                    || pipe
+                        && word == "map_err"
+                        && super::lossy_map_err::pipe_target(v, name) == Some(path);
                 if !v.punct(open, b'(') {
                     result = pipe && known;
                     continue;
                 }
                 let Some(close) = v.closing(open) else { return false };
                 result = known
-                    || (method || fs_call || bare_pipe) && (
-                        matches!(word, "ok" | "err") && close == open + 1
-                        || result && preserves_result(Some(word))
-                    )
-                    || (method || fs_call) && (
-                        matches!(word, "flush" | "rename" | "insert" | "push" | "reserve")
-                        || word.starts_with("write") || word.starts_with("sync")
-                        || word.starts_with("remove") || word.starts_with("send")
-                    );
+                    || (method || fs_call || bare_pipe)
+                        && (matches!(word, "ok" | "err") && close == open + 1
+                            || result && preserves_result(Some(word)))
+                    || (method || fs_call)
+                        && (matches!(word, "flush" | "rename" | "insert" | "push" | "reserve")
+                            || word.starts_with("write")
+                            || word.starts_with("sync")
+                            || word.starts_with("remove")
+                            || word.starts_with("send"));
                 at = close + 1;
             }
-            Some(K::P(_) | K::Life | K::Int | K::Float | K::Lit | K::Hole | K::Other) | None => return false,
+            Some(K::P(_) | K::Life | K::Int | K::Float | K::Lit | K::Hole | K::Other) | None => {
+                return false;
+            }
         }
     }
     direct && at == end && result
@@ -214,32 +232,35 @@ mod tests {
 
     #[test]
     fn only_a_discarded_outer_call() {
-        none(R, &[
-            "fn f() { let _ = item; let _ = size(); let _ = ok(); }",
-            "fn f() { let _ = &x.try_read(); }",
-            "fn f() { let _ = log(tx.send(x)); let _ = x.flush().is_ok(); }",
-            "fn f() { let _ = || tx.send(x); let _ = (tx.send(x),); }",
-            "async fn f() { let _ = wrap(tx.send(v)).await; }",
-            "fn f() { let _ = (x.flush()?).map_err(E::from); }",
-            "fn f() { let _ = a == tx.send(x); let _ = a < tx.send(x); }",
-            "fn f() { let _ = a < b && c > (tx).send(x); }",
-            "fn f() { if let _ = read() {} tx.send(v); }",
-            "fn f() { while let _ = read() { break; } tx.send(v); }",
-            "fn f() { let _ = return tx.send(x); }",
-            "fn f() { let _ = x.flush()?; let r = x.flush(); let _r = x.flush(); }",
-            "fn f() { let _ = write!(out, text); let _ = try_send!(x); }",
-            "fn f() { let _ = x |> try_read() |> consume(); }",
-            "fn f() { let _ = x |> try_read()?; let _ = x |> get(i); }",
-            "fn f() { let _ = x |> try_read().match { Ok(v) => v, Err(e) => report(e) }; }",
-            "fn f() { let _ = x |> try_read() |> match { Ok(_) => (), Err(e) => log(e) }; }",
-            "fn f() { let _ = |x| x |> try_send(); let _ = wrap(x |> try_send()); }",
-            "fn f() { let _ = x |> ui::flush(); let _ = x |> map(|_| tx.send(v)); }",
-            "fn f() { let _ = x |> write_log(); let _ = x |> push(v); }",
-            "fn f() { let _ = p |> local::std::fs::read(); }",
-            "fn f() { let _ = p |> local::fs::write(data); let _ = local::std::fs::remove_file(p); }",
-            "#[test] fn f() { let _ = x.flush(); }",
-            "#[cfg(test)] mod tests { fn f() { let _ = x.flush(); } }",
-            "#[allow(blaze::ignored_fallible_result)] fn f() { let _ = x.flush(); }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() { let _ = item; let _ = size(); let _ = ok(); }",
+                "fn f() { let _ = &x.try_read(); }",
+                "fn f() { let _ = log(tx.send(x)); let _ = x.flush().is_ok(); }",
+                "fn f() { let _ = || tx.send(x); let _ = (tx.send(x),); }",
+                "async fn f() { let _ = wrap(tx.send(v)).await; }",
+                "fn f() { let _ = (x.flush()?).map_err(E::from); }",
+                "fn f() { let _ = a == tx.send(x); let _ = a < tx.send(x); }",
+                "fn f() { let _ = a < b && c > (tx).send(x); }",
+                "fn f() { if let _ = read() {} tx.send(v); }",
+                "fn f() { while let _ = read() { break; } tx.send(v); }",
+                "fn f() { let _ = return tx.send(x); }",
+                "fn f() { let _ = x.flush()?; let r = x.flush(); let _r = x.flush(); }",
+                "fn f() { let _ = write!(out, text); let _ = try_send!(x); }",
+                "fn f() { let _ = x |> try_read() |> consume(); }",
+                "fn f() { let _ = x |> try_read()?; let _ = x |> get(i); }",
+                "fn f() { let _ = x |> try_read().match { Ok(v) => v, Err(e) => report(e) }; }",
+                "fn f() { let _ = x |> try_read() |> match { Ok(_) => (), Err(e) => log(e) }; }",
+                "fn f() { let _ = |x| x |> try_send(); let _ = wrap(x |> try_send()); }",
+                "fn f() { let _ = x |> ui::flush(); let _ = x |> map(|_| tx.send(v)); }",
+                "fn f() { let _ = x |> write_log(); let _ = x |> push(v); }",
+                "fn f() { let _ = p |> local::std::fs::read(); }",
+                "fn f() { let _ = p |> local::fs::write(data); let _ = local::std::fs::remove_file(p); }",
+                "#[test] fn f() { let _ = x.flush(); }",
+                "#[cfg(test)] mod tests { fn f() { let _ = x.flush(); } }",
+                "#[allow(blaze::ignored_fallible_result)] fn f() { let _ = x.flush(); }",
+            ],
+        );
     }
 }

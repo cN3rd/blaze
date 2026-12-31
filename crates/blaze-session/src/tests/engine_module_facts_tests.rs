@@ -88,12 +88,28 @@ const APP_BODIES: u32 = 13;
 
 /// Three members: `dep` with `pub mod m`, `dep2` re-exporting it as `shown`, `app` naming it.
 pub(super) fn three_members(io: &TestWorld) {
-    write(io, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"dep2\", \"app\"]\nresolver = \"2\"\n");
-    write(io, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        io,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"dep\", \"dep2\", \"app\"]\nresolver = \"2\"\n",
+    );
+    write(
+        io,
+        "dep/Cargo.toml",
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(io, "dep/src/lib.rs", DEP);
-    write(io, "dep2/Cargo.toml", "[package]\nname = \"dep2\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
+    write(
+        io,
+        "dep2/Cargo.toml",
+        "[package]\nname = \"dep2\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n",
+    );
     write(io, "dep2/src/lib.rs", "pub use dep::m as shown;\n");
-    write(io, "app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\ndep2 = { path = \"../dep2\" }\n");
+    write(
+        io,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\ndep2 = { path = \"../dep2\" }\n",
+    );
     write(io, "app/src/lib.rs", APP);
 }
 
@@ -110,26 +126,54 @@ fn bodies_through_modules_are_checked_and_an_unrelated_item_enters_none() {
     three_members(&io);
     let (_, first) = engine_from(&io, 2, false);
     let (notes, clean) = &first.bodies;
-    println!("the first request: {}, status {}, bodies {:?}", entries(&first), first.status, first.bodies);
-    let finding: std::vec::Vec<_> = notes.iter().filter(|note| note.contains("no head cell holds") || note.contains("NoHead")).collect();
+    println!(
+        "the first request: {}, status {}, bodies {:?}",
+        entries(&first),
+        first.status,
+        first.bodies
+    );
+    let finding: std::vec::Vec<_> = notes
+        .iter()
+        .filter(|note| note.contains("no head cell holds") || note.contains("NoHead"))
+        .collect();
     assert!(finding.is_empty(), "bodies refused for a module's head cell (the find): {finding:?}");
     // This fixture's std is nearly empty (no `Copy` lang item), so a body that moves an ADT by value
     // gets a "borrows not checked" note: its TYPES were checked, which is what this test is about.
-    let unborrowed = u32::try_from(notes.iter().filter(|note| note.contains("borrows not checked")).count())
-        .expect("fixture note count fits u32");
-    let other: std::vec::Vec<_> = notes.iter().filter(|note| !note.contains("borrows not checked")).collect();
+    let unborrowed =
+        u32::try_from(notes.iter().filter(|note| note.contains("borrows not checked")).count())
+            .expect("fixture note count fits u32");
+    let other: std::vec::Vec<_> =
+        notes.iter().filter(|note| !note.contains("borrows not checked")).collect();
     assert!(other.is_empty(), "every body through a module is checked: notes {other:?}");
-    assert!(*clean <= APP_BODIES + 2 && *clean + unborrowed >= APP_BODIES + 2, "`app`'s bodies and `dep`'s `f` and `arr` checked ({unborrowed} without borrows): {:?}", first.bodies);
+    assert!(
+        *clean <= APP_BODIES + 2 && *clean + unborrowed >= APP_BODIES + 2,
+        "`app`'s bodies and `dep`'s `f` and `arr` checked ({unborrowed} without borrows): {:?}",
+        first.bodies
+    );
 
     write(&io, "dep/src/lib.rs", DEP_UNRELATED);
     let (_, after) = engine_from(&io, 2, false);
     println!("an unrelated item added to `dep::m`: {}", entries(&after));
-    assert!(!after.certified && after.stages[blaze_engine::Stage::Outlines.index()].entered >= 1, "CONTROL: the edit was seen: {}", entries(&after));
-    let mut bodies: std::vec::Vec<(&'static str, Option<blaze_drive::Kind>, u32)> =
-        after.because.iter().filter(|(group, _)| group.stage == blaze_engine::Stage::Bodies).map(|(group, count)| (group.cause, group.definer.map(|name| name.kind), *count)).collect();
+    assert!(
+        !after.certified && after.stages[blaze_engine::Stage::Outlines.index()].entered >= 1,
+        "CONTROL: the edit was seen: {}",
+        entries(&after)
+    );
+    let mut bodies: std::vec::Vec<(&'static str, Option<blaze_drive::Kind>, u32)> = after
+        .because
+        .iter()
+        .filter(|(group, _)| group.stage == blaze_engine::Stage::Bodies)
+        .map(|(group, count)| (group.cause, group.definer.map(|name| name.kind), *count))
+        .collect();
     bodies.sort();
     // D191: `dep`'s library and its test build both hold the new fn, a row each.
-    assert_eq!(bodies, [("new", None, 2)], "an unrelated item added to `dep::m` enters its own body alone, in its 2 units' rows (D191): {}", entries(&after));
-    let after_other: std::vec::Vec<_> = after.bodies.0.iter().filter(|note| !note.contains("borrows not checked")).collect();
+    assert_eq!(
+        bodies,
+        [("new", None, 2)],
+        "an unrelated item added to `dep::m` enters its own body alone, in its 2 units' rows (D191): {}",
+        entries(&after)
+    );
+    let after_other: std::vec::Vec<_> =
+        after.bodies.0.iter().filter(|note| !note.contains("borrows not checked")).collect();
     assert!(after_other.is_empty(), "no body note after the edit: {:?}", after.bodies.0);
 }

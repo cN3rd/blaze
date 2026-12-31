@@ -1,7 +1,12 @@
 //! Captured std::process children with bounded output-pipe draining.
 
-use std::{io::Read, path::Path, process::{Command, Stdio}, time::{Duration, Instant}};
 use super::child::{self, GroupMode};
+use std::{
+    io::Read,
+    path::Path,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
 
 #[derive(Debug)]
 pub(crate) struct Ran {
@@ -11,35 +16,58 @@ pub(crate) struct Ran {
 }
 
 impl Ran {
-    pub(crate) fn out(&self) -> String { String::from_utf8_lossy(&self.stdout).into_owned() }
-    pub(crate) fn err(&self) -> String { String::from_utf8_lossy(&self.stderr).into_owned() }
+    pub(crate) fn out(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+    pub(crate) fn err(&self) -> String {
+        String::from_utf8_lossy(&self.stderr).into_owned()
+    }
 }
 
 fn exit_code(status: std::process::ExitStatus) -> i32 {
-    #[cfg(unix)] {
+    #[cfg(unix)]
+    {
         use std::os::unix::process::ExitStatusExt as _;
         status.code().or_else(|| status.signal().map(|signal| -signal)).unwrap_or(-1)
     }
-    #[cfg(not(unix))] { status.code().unwrap_or(-1) }
+    #[cfg(not(unix))]
+    {
+        status.code().unwrap_or(-1)
+    }
 }
 
 pub(crate) fn run(argv: &[&str], cwd: &Path) -> Result<Ran, String> {
     let (program, args) = argv.split_first().ok_or("no program to run")?;
-    let output = Command::new(program).args(args).current_dir(cwd).output()
+    let output = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .output()
         .map_err(|error| format!("{program} did not start in {}: {error}", cwd.display()))?;
     Ok(Ran { status: exit_code(output.status), stdout: output.stdout, stderr: output.stderr })
 }
 
-pub(crate) fn run_within(argv: &[&str], cwd: &Path, limit: Duration) -> Result<Option<Ran>, String> {
+pub(crate) fn run_within(
+    argv: &[&str],
+    cwd: &Path,
+    limit: Duration,
+) -> Result<Option<Ran>, String> {
     let (program, args) = argv.split_first().ok_or("no program to run")?;
     let mut command = Command::new(program);
-    command.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    #[cfg(unix)] {
+    command
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
         use std::os::unix::process::CommandExt as _;
         command.process_group(0);
     }
     let began = Instant::now();
-    let mut child = command.spawn().map_err(|error| format!("{program} did not start in {}: {error}", cwd.display()))?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("{program} did not start in {}: {error}", cwd.display()))?;
     let stdout = child.stdout.take().ok_or("stdout pipe missing")?;
     let stderr = child.stderr.take().ok_or("stderr pipe missing")?;
     let read = |mut pipe: Box<dyn Read + Send>| {
@@ -58,9 +86,13 @@ pub(crate) fn run_within(argv: &[&str], cwd: &Path, limit: Duration) -> Result<O
                 format!("waiting for {program}: {error}; cleanup: {cleanup:?}")
             })?;
             if let Some(status) = done {
-                let stdout = out.join().map_err(|_| "stdout reader panicked")?
+                let stdout = out
+                    .join()
+                    .map_err(|_| "stdout reader panicked")?
                     .map_err(|error| format!("reading stdout: {error}"))?;
-                let stderr = err.join().map_err(|_| "stderr reader panicked")?
+                let stderr = err
+                    .join()
+                    .map_err(|_| "stderr reader panicked")?
                     .map_err(|error| format!("reading stderr: {error}"))?;
                 return Ok(Some(Ran { status: exit_code(status), stdout, stderr }));
             }

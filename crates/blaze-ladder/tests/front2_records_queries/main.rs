@@ -1,6 +1,5 @@
 //! Consolidated records, queries, tables, surveys, solver, and diagnostics integration tests.
 
-
 #[path = "../proc_macro_fixture/mod.rs"]
 mod proc_macro_fixture;
 

@@ -24,7 +24,10 @@ use crate::resolve::{Kind, Ns, Paths};
 /// Whether the names library DECIDED that the path names nothing (the module docs: only then
 /// is a miss the program's error). [`TypeMiss::of`] maps exactly these reasons to words.
 pub(crate) fn decided(e: PathError) -> bool {
-    matches!(e.why, Why::NotFound | Why::Private | Why::Ambiguous | Why::NotAModule | Why::SuperPastRoot)
+    matches!(
+        e.why,
+        Why::NotFound | Why::Private | Why::Ambiguous | Why::NotAModule | Why::SuperPastRoot
+    )
 }
 
 /// A written type of an item that names nothing: where (`at`, relative to the text the item's
@@ -44,17 +47,33 @@ impl TypeMiss {
     /// library did not decide, a path not written in the item's own text (an expansion's, past
     /// its end), a qualified path (`<T as Tr>::X`), or a prefix that does not resolve again here.
     /// `alloc` holds the path's segments while they are read (scratch: nothing kept).
-    pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range) -> Option<TypeMiss> {
+    pub(crate) fn of<'n, S: NamesSource<'n>>(
+        names: S,
+        text: &str,
+        e: PathError,
+        at: Range,
+    ) -> Option<TypeMiss> {
         TypeMiss::named(names, text, e, at, "type")
     }
 
     /// [`TypeMiss::of`] for a bound's trait path (rustc's E0405, "cannot find trait `Tr` in
     /// this scope"): the same rule, the same decided reasons, the words naming a trait.
-    pub(crate) fn of_trait<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range) -> Option<TypeMiss> {
+    pub(crate) fn of_trait<'n, S: NamesSource<'n>>(
+        names: S,
+        text: &str,
+        e: PathError,
+        at: Range,
+    ) -> Option<TypeMiss> {
         TypeMiss::named(names, text, e, at, "trait")
     }
 
-    fn named<'n, S: NamesSource<'n>>(names: S, text: &str, e: PathError, at: Range, what: &str) -> Option<TypeMiss> {
+    fn named<'n, S: NamesSource<'n>>(
+        names: S,
+        text: &str,
+        e: PathError,
+        at: Range,
+        what: &str,
+    ) -> Option<TypeMiss> {
         let (why, reason) = match e.why {
             Why::NotFound => (tc::MissWhy::NotFound, "not found"),
             Why::Private => (tc::MissWhy::Private, "private"),
@@ -69,7 +88,8 @@ impl TypeMiss {
         let abs = path.starts_with("::");
         let mut segs: Vec<&str> = Vec::new();
         segs.extend(path.trim_start_matches("::").split("::").map(str::trim));
-        if segs.iter().any(|s| s.is_empty() || !s.chars().all(|c| c == '_' || c.is_alphanumeric())) {
+        if segs.iter().any(|s| s.is_empty() || !s.chars().all(|c| c == '_' || c.is_alphanumeric()))
+        {
             return None;
         }
         let name = *segs.get(e.at)?;
@@ -82,15 +102,32 @@ impl TypeMiss {
             }
         };
         let words = match (why, shown) {
-            (tc::MissWhy::NotFound, None) => format!("cannot find {what} `{name}` in this scope (segment {segment})"),
-            (tc::MissWhy::NotFound, Some(p)) => format!("cannot find {what} `{name}` in {p} (segment {segment})"),
-            (tc::MissWhy::Private | tc::MissWhy::Ambiguous | tc::MissWhy::NotAModule | tc::MissWhy::SuperPastRoot
-            | tc::MissWhy::NotAValue(_) | tc::MissWhy::ThroughUse | tc::MissWhy::Refused { .. }, prefix) => match prefix {
+            (tc::MissWhy::NotFound, None) => {
+                format!("cannot find {what} `{name}` in this scope (segment {segment})")
+            }
+            (tc::MissWhy::NotFound, Some(p)) => {
+                format!("cannot find {what} `{name}` in {p} (segment {segment})")
+            }
+            (
+                tc::MissWhy::Private
+                | tc::MissWhy::Ambiguous
+                | tc::MissWhy::NotAModule
+                | tc::MissWhy::SuperPastRoot
+                | tc::MissWhy::NotAValue(_)
+                | tc::MissWhy::ThroughUse
+                | tc::MissWhy::Refused { .. },
+                prefix,
+            ) => match prefix {
                 None => format!("{what} `{name}` (segment {segment}) {reason} in this scope"),
                 Some(p) => format!("{what} `{name}` (segment {segment}) {reason} on {p}"),
             },
         };
-        Some(TypeMiss { at, name: Box::from(name), miss: tc::PathMiss::At { segment, after, why }, words: words.into_boxed_str() })
+        Some(TypeMiss {
+            at,
+            name: Box::from(name),
+            miss: tc::PathMiss::At { segment, after, why },
+            words: words.into_boxed_str(),
+        })
     }
 
     /// The finding's range, in the checker's terms.
@@ -158,7 +195,12 @@ impl HeadMiss {
 /// What the segments before the failing one named, read again in the type namespace a prefix is
 /// read in, and in words: a module by its path (`` module `wide::a` ``), anything else by the
 /// path as written; `None` where it does not resolve whole here.
-fn prefix<'n, S: NamesSource<'n>>(names: S, module: LibKey, abs: bool, segs: &[&str]) -> Option<(tc::PathPrefix, String)> {
+fn prefix<'n, S: NamesSource<'n>>(
+    names: S,
+    module: LibKey,
+    abs: bool,
+    segs: &[&str],
+) -> Option<(tc::PathPrefix, String)> {
     let t = (Paths { names }).path(module, abs, segs, Ns::Type).ok()?;
     if (t.consumed as usize) != segs.len() {
         return None;
@@ -173,9 +215,19 @@ fn prefix<'n, S: NamesSource<'n>>(names: S, module: LibKey, abs: bool, segs: &[&
             };
             (tc::PathPrefix::Module(k), shown)
         }
-        Kind::Struct | Kind::Enum | Kind::Union => (tc::PathPrefix::Def(tc::Def::Adt(k)), format!("the type `{written}`")),
+        Kind::Struct | Kind::Enum | Kind::Union => {
+            (tc::PathPrefix::Def(tc::Def::Adt(k)), format!("the type `{written}`"))
+        }
         Kind::Trait => (tc::PathPrefix::Def(tc::Def::Trait(k)), format!("the trait `{written}`")),
-        Kind::Fn | Kind::Const | Kind::Static | Kind::TraitAlias | Kind::TypeAlias | Kind::Variant { .. }
-        | Kind::Macro | Kind::Builtin(_) | Kind::WideInt { .. } | Kind::Other(_) => (tc::PathPrefix::Item(k), format!("the item `{written}`")),
+        Kind::Fn
+        | Kind::Const
+        | Kind::Static
+        | Kind::TraitAlias
+        | Kind::TypeAlias
+        | Kind::Variant { .. }
+        | Kind::Macro
+        | Kind::Builtin(_)
+        | Kind::WideInt { .. }
+        | Kind::Other(_) => (tc::PathPrefix::Item(k), format!("the item `{written}`")),
     })
 }

@@ -23,8 +23,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use rustix::io::Errno;
 use libc as signal;
+use rustix::io::Errno;
 
 use super::ring::Ring;
 use super::{Bounds, CodeRange, Direct, Plan, Regs, SampleError, capture};
@@ -58,18 +58,26 @@ fn timer_create_thread_cpu(signo: u32, tid: i32, value: usize) -> Result<TimerId
         pad: [i32; 11],
     }
     const { assert!(core::mem::size_of::<SigEvent>() == 64) };
-    let event = SigEvent { value, signo: signo as i32, notify: libc::SIGEV_THREAD_ID, tid, pad: [0; 11] };
+    let event =
+        SigEvent { value, signo: signo as i32, notify: libc::SIGEV_THREAD_ID, tid, pad: [0; 11] };
     let mut id = 0;
     // SAFETY: the kernel reads the initialized event and writes the timer id.
-    let result = unsafe { libc::syscall(libc::SYS_timer_create, libc::CLOCK_THREAD_CPUTIME_ID, &event, &mut id) };
+    let result = unsafe {
+        libc::syscall(libc::SYS_timer_create, libc::CLOCK_THREAD_CPUTIME_ID, &event, &mut id)
+    };
     if result == -1 { Err(syscall_error()) } else { Ok(TimerId(id)) }
 }
 
 fn timer_settime(id: TimerId, duration: core::time::Duration) -> Result<(), Errno> {
-    let ts = libc::timespec { tv_sec: duration.as_secs() as libc::time_t, tv_nsec: duration.subsec_nanos().into() };
+    let ts = libc::timespec {
+        tv_sec: duration.as_secs() as libc::time_t,
+        tv_nsec: duration.subsec_nanos().into(),
+    };
     let spec = libc::itimerspec { it_interval: ts, it_value: ts };
     // SAFETY: spec is initialized and the kernel reads it synchronously.
-    let result = unsafe { libc::syscall(libc::SYS_timer_settime, id.0, 0, &spec, ptr::null::<libc::itimerspec>()) };
+    let result = unsafe {
+        libc::syscall(libc::SYS_timer_settime, id.0, 0, &spec, ptr::null::<libc::itimerspec>())
+    };
     if result == -1 { Err(syscall_error()) } else { Ok(()) }
 }
 
@@ -95,7 +103,8 @@ fn install(
     table: *mut Table,
     set_action: impl FnOnce() -> Result<(), SampleError>,
 ) -> Result<(), SampleError> {
-    started.compare_exchange(ptr::null_mut(), INSTALLING, Ordering::AcqRel, Ordering::Acquire)
+    started
+        .compare_exchange(ptr::null_mut(), INSTALLING, Ordering::AcqRel, Ordering::Acquire)
         .map_err(|_| SampleError::AlreadyStarted)?;
     let result = set_action();
     started.store(if result.is_ok() { table } else { ptr::null_mut() }, Ordering::Release);
@@ -167,7 +176,14 @@ impl Table {
                 ring: Ring::try_new_in(ring_capacity)?,
             })
         })?;
-        Ok(Table { slots, cursor: AtomicUsize::new(0), code, plan, signal, stopped: AtomicBool::new(false) })
+        Ok(Table {
+            slots,
+            cursor: AtomicUsize::new(0),
+            code,
+            plan,
+            signal,
+            stopped: AtomicBool::new(false),
+        })
     }
 
     /// Installs the handler for the table's signal and makes this the process's started table.
@@ -178,7 +194,11 @@ impl Table {
         let mut old = core::mem::MaybeUninit::<signal::sigaction>::uninit();
         // SAFETY: a null new action queries the installed action into the output.
         if unsafe { signal::sigaction(self.signal, ptr::null(), old.as_mut_ptr()) } != 0 {
-            return Err(SampleError::Kernel { call: "sigaction", code: syscall_error().raw_os_error(), thread: u32::MAX });
+            return Err(SampleError::Kernel {
+                call: "sigaction",
+                code: syscall_error().raw_os_error(),
+                thread: u32::MAX,
+            });
         }
         // SAFETY: successful sigaction initialized old.
         let old = unsafe { old.assume_init() };
@@ -200,7 +220,11 @@ impl Table {
             // It uses only lock-free atomics and raw syscalls and ignores INSTALLING
             // until the static table is published for the process lifetime.
             if unsafe { signal::sigaction(self.signal, &action, ptr::null_mut()) } != 0 {
-                Err(SampleError::Kernel { call: "sigaction", code: syscall_error().raw_os_error(), thread: u32::MAX })
+                Err(SampleError::Kernel {
+                    call: "sigaction",
+                    code: syscall_error().raw_os_error(),
+                    thread: u32::MAX,
+                })
             } else {
                 Ok(())
             }
@@ -216,11 +240,18 @@ impl Table {
         if STARTED.load(Ordering::Acquire) != ptr::from_ref(self).cast_mut() {
             return Err(SampleError::NotStarted);
         }
-        let (low, high) = crate::sys::stack()
-            .map_err(|error| SampleError::Kernel { call: error.call, code: error.errno, thread: index })?;
+        let (low, high) = crate::sys::stack().map_err(|error| SampleError::Kernel {
+            call: error.call,
+            code: error.errno,
+            thread: index,
+        })?;
         let tid = gettid();
         let Some((at, slot)) = super::claim_slot(self.slots.as_slice(), &self.cursor, |slot| {
-            if slot.phase.compare_exchange(FREE, WRITING, Ordering::AcqRel, Ordering::Relaxed).is_err() {
+            if slot
+                .phase
+                .compare_exchange(FREE, WRITING, Ordering::AcqRel, Ordering::Relaxed)
+                .is_err()
+            {
                 return false;
             }
             // Never recycle a payload, even at generation exhaustion.
@@ -253,8 +284,13 @@ impl Table {
     /// Makes and arms the calling thread's timer for this registration.
     fn arm(&self, payload: usize, slot: &Slot, tid: u32) -> Result<bool, SampleError> {
         let index = slot.index.load(Ordering::Relaxed);
-        let timer = timer_create_thread_cpu(self.signal.cast_unsigned(), tid.cast_signed(), payload)
-            .map_err(|error| SampleError::Kernel { call: "timer_create", code: error.raw_os_error(), thread: index })?;
+        let timer =
+            timer_create_thread_cpu(self.signal.cast_unsigned(), tid.cast_signed(), payload)
+                .map_err(|error| SampleError::Kernel {
+                    call: "timer_create",
+                    code: error.raw_os_error(),
+                    thread: index,
+                })?;
         let period = core::time::Duration::from_nanos(self.plan.period_ns);
         self.arm_with(slot, timer, |id| timer_settime(id, period), timer_delete)
     }
@@ -275,7 +311,11 @@ impl Table {
         }
         if let Err(error) = settime(timer) {
             super::register::record_leave(delete_with(timer, index, delete));
-            return Err(SampleError::Kernel { call: "timer_settime", code: error.raw_os_error(), thread: index });
+            return Err(SampleError::Kernel {
+                call: "timer_settime",
+                code: error.raw_os_error(),
+                thread: index,
+            });
         }
         // In the SeqCst order either stop's swap sees the publication or this
         // load sees stop's store. Only the winning swap owns the deletion.
@@ -299,7 +339,9 @@ impl Table {
         if STARTED.load(Ordering::Acquire) != ptr::from_ref(self).cast_mut() {
             return Err(SampleError::WrongTable);
         }
-        let Some(slot) = self.slots.as_slice().get(ticket.slot) else { return Err(SampleError::WrongTable) };
+        let Some(slot) = self.slots.as_slice().get(ticket.slot) else {
+            return Err(SampleError::WrongTable);
+        };
         slot.phase.store(WRITING, Ordering::SeqCst);
         while slot.capturing.load(Ordering::SeqCst) {
             core::hint::spin_loop();
@@ -352,7 +394,9 @@ fn take_and_delete_with(
     }
     let index = slot.index.load(Ordering::Relaxed);
     let id = u32::try_from(timer).map_err(|_| SampleError::Kernel {
-        call: "invalid timer id", code: Errno::INVAL.raw_os_error(), thread: index,
+        call: "invalid timer id",
+        code: Errno::INVAL.raw_os_error(),
+        thread: index,
     })?;
     delete_with(TimerId(id.cast_signed()), index, delete)
 }
@@ -362,8 +406,11 @@ fn delete_with(
     index: u32,
     delete: impl FnOnce(TimerId) -> Result<(), Errno>,
 ) -> Result<(), SampleError> {
-    delete(timer)
-        .map_err(|error| SampleError::Kernel { call: "timer_delete", code: error.raw_os_error(), thread: index })
+    delete(timer).map_err(|error| SampleError::Kernel {
+        call: "timer_delete",
+        code: error.raw_os_error(),
+        thread: index,
+    })
 }
 
 /// The calling thread's kernel id. A system call: async-signal-safe.
@@ -394,11 +441,7 @@ impl Drop for PreserveErrno {
 
 // SAFETY: only the kernel calls this handler, registered by Table::start
 // with SA_SIGINFO. Both records are aligned and live until signal return.
-unsafe extern "C" fn on_tick(
-    _signal: c_int,
-    info: *mut signal::siginfo_t,
-    context: *mut c_void,
-) {
+unsafe extern "C" fn on_tick(_signal: c_int, info: *mut signal::siginfo_t, context: *mut c_void) {
     let _errno = PreserveErrno::new();
     let started = STARTED.load(Ordering::Acquire);
     if started.is_null() || started == INSTALLING || info.is_null() || context.is_null() {
@@ -426,7 +469,10 @@ unsafe extern "C" fn on_tick(
         if slot.phase.load(Ordering::SeqCst) != LIVE
             || u64::from(slot.generation.load(Ordering::Relaxed)) != (payload >> 32)
             || slot.tid.load(Ordering::Relaxed) != gettid()
-            || slot.budget.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_err()
+            || slot
+                .budget
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1))
+                .is_err()
         {
             return;
         }
@@ -438,7 +484,10 @@ unsafe extern "C" fn on_tick(
         // in the inline machine context of this live, aligned frame.
         let (regs, sp) = unsafe {
             let machine = &raw const (*context).uc_mcontext;
-            (Regs { pc: (*machine).pc, lr: (*machine).regs[30], fp: (*machine).regs[29] }, (*machine).sp)
+            (
+                Regs { pc: (*machine).pc, lr: (*machine).regs[30], fp: (*machine).regs[29] },
+                (*machine).sp,
+            )
         };
         #[cfg(target_arch = "x86_64")]
         // SAFETY: Linux x86-64 SA_SIGINFO initializes RIP, RBP and RSP
@@ -454,7 +503,10 @@ unsafe extern "C" fn on_tick(
             let Some(sp) = register(signal::REG_RSP) else { return };
             (Regs { pc, lr: 0, fp }, sp)
         };
-        let bounds = Bounds { low: slot.low.load(Ordering::Relaxed), high: slot.high.load(Ordering::Relaxed) };
+        let bounds = Bounds {
+            low: slot.low.load(Ordering::Relaxed),
+            high: slot.high.load(Ordering::Relaxed),
+        };
         let thread = slot.index.load(Ordering::Relaxed);
         slot.ring.push(capture(regs, bounds.active(sp), table.code, thread, &Direct));
     });
@@ -489,11 +541,14 @@ mod timer_tests {
         let table = table();
         let me = ptr::from_ref(&table).cast_mut();
         let failure = SampleError::Kernel { call: "sigaction", code: 22, thread: u32::MAX };
-        assert_eq!(install(&started, me, || {
-            assert_eq!(started.load(Ordering::Acquire), INSTALLING);
-            assert_eq!(install(&started, me, || Ok(())), Err(SampleError::AlreadyStarted));
+        assert_eq!(
+            install(&started, me, || {
+                assert_eq!(started.load(Ordering::Acquire), INSTALLING);
+                assert_eq!(install(&started, me, || Ok(())), Err(SampleError::AlreadyStarted));
+                Err(failure)
+            }),
             Err(failure)
-        }), Err(failure));
+        );
         assert!(started.load(Ordering::Acquire).is_null());
         install(&started, me, || Ok(())).expect("retry");
         assert_eq!(started.load(Ordering::Acquire), me);
@@ -585,10 +640,15 @@ mod timer_tests {
         let table = table();
         let slot = table.slots.as_slice().get(0).expect("slot");
         let deleted = Cell::new(None);
-        let result = table.arm_with(slot, TimerId(0), |_| Err(Errno::INVAL), |id| {
-            deleted.set(Some(id));
-            Ok(())
-        });
+        let result = table.arm_with(
+            slot,
+            TimerId(0),
+            |_| Err(Errno::INVAL),
+            |id| {
+                deleted.set(Some(id));
+                Ok(())
+            },
+        );
         assert!(matches!(result, Err(SampleError::Kernel { call: "timer_settime", .. })));
         assert_eq!(deleted.get(), Some(TimerId(0)));
         assert_eq!(slot.timer.load(Ordering::SeqCst), NO_TIMER);

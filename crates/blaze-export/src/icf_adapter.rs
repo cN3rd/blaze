@@ -1,10 +1,10 @@
 //! Project exporter records and data into the folding core and dispatch hash jobs.
 
+pub(crate) use crate::icf_core::dedup_readonly_data;
 pub use crate::icf_core::{DataDedupPlan, IcfPlan, IcfStats, ParamMergeGroup};
 use crate::icf_core::{
     Datum, Digest, Entry, FoldError, HashJobs, Node, Records, RefinementWork, Source, fold_records,
 };
-pub(crate) use crate::icf_core::dedup_readonly_data;
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_tier::record::RelocKind;
 
@@ -19,14 +19,22 @@ struct Inputs<'a, 'r> {
 }
 
 impl Source for Inputs<'_, '_> {
-    fn members(&self) -> usize { self.members.len() }
+    fn members(&self) -> usize {
+        self.members.len()
+    }
     fn member(&self, index: usize) -> Option<Node<'_>> {
         let member = self.members.get(index)?;
         Some(Node { symbol: member.symbol, record: member.record })
     }
-    fn data_len(&self) -> usize { self.data.len() }
-    fn target(&self, index: usize) -> Option<Target> { self.data.get(index).map(|data| data.target) }
-    fn tag(&self, kind: RelocKind) -> u64 { reloc_kind_tag(kind) }
+    fn data_len(&self) -> usize {
+        self.data.len()
+    }
+    fn target(&self, index: usize) -> Option<Target> {
+        self.data.get(index).map(|data| data.target)
+    }
+    fn tag(&self, kind: RelocKind) -> u64 {
+        reloc_kind_tag(kind)
+    }
 }
 
 impl From<FoldError> for ExportError {
@@ -46,9 +54,12 @@ impl<R: ExportRunner> HashJobs for Jobs<'_, R> {
     type Error = ExportError;
 
     fn dispatch(
-        &self, entries: &mut [Entry], job: impl Fn(&mut [Entry]) + Sync,
+        &self,
+        entries: &mut [Entry],
+        job: impl Fn(&mut [Entry]) + Sync,
     ) -> Result<(), ExportError> {
-        self.0.try_for_each_chunk_mut(entries, 128, |_, chunk| job(chunk))
+        self.0
+            .try_for_each_chunk_mut(entries, 128, |_, chunk| job(chunk))
             .map_err(|error| ExportError::Runner { what: "ICF hashing", error })
     }
 }
@@ -63,19 +74,33 @@ pub(crate) fn fold_records_fixed_point_par<R: ExportRunner>(
     pinned_symbols: &[Symbol],
     is_x86_64: bool,
     runner: &R,
-
 ) -> Result<IcfPlan, ExportError> {
-    let records = Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
-    fold_records(&records, pinned_symbols, is_x86_64, &Jobs(runner), true, &mut RefinementWork::default())
+    let records =
+        Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
+    fold_records(
+        &records,
+        pinned_symbols,
+        is_x86_64,
+        &Jobs(runner),
+        true,
+        &mut RefinementWork::default(),
+    )
 }
 
 impl Datum for Data<'_> {
-    fn align(&self) -> u32 { self.align }
-    fn byte_len(&self) -> usize { self.bytes.len() }
+    fn align(&self) -> u32 {
+        self.align
+    }
+    fn byte_len(&self) -> usize {
+        self.bytes.len()
+    }
 
     fn candidate(&self) -> Option<Symbol> {
         // Named statics retain allocation identity even when their read-only bytes match.
-        if self.place == DataPlace::ReadOnly && self.target.space == Space::Vtable && !self.bytes.is_empty() {
+        if self.place == DataPlace::ReadOnly
+            && self.target.space == Space::Vtable
+            && !self.bytes.is_empty()
+        {
             Some(self.target.symbol)
         } else {
             None
@@ -124,10 +149,9 @@ pub(crate) fn verify_icf_soundness(
     data_dedup: Option<&DataDedupPlan>,
     rep: &[u32],
 ) -> Result<(), VerifyError> {
-    let records = Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
-    {
-        crate::icf_core::verify(&records, rep)
-    }
+    let records =
+        Records { source: Inputs { members, data }, order, by_symbol, by_target, data_dedup };
+    { crate::icf_core::verify(&records, rep) }
 }
 
 #[cfg(test)]
@@ -136,9 +160,9 @@ mod tests {
         FoldError, Inputs, Jobs, Member, Records, RefinementWork, Space, Symbol, Target,
         VerifyError, fold_records, verify_icf_soundness,
     };
-    use alloc::vec::Vec as CapVec;
     use crate::TestResult;
     use crate::par::SequentialExportRunner;
+    use alloc::vec::Vec as CapVec;
     use blaze_tier::record::{
         Declare, DeclaredKind, Declares, Emitted, Reloc, RelocKind, declare, encoded, read, seal,
     };
@@ -180,7 +204,11 @@ mod tests {
                     emitted.code.extend_from_slice(&0x9400_0000u32.to_le_bytes());
                     let target = emitted.target(Target { space: Space::Func, symbol: symbol(q)? });
                     emitted.relocs.push(Reloc {
-                        at, in_relro: false, kind: RelocKind::Branch26, target, addend: 0,
+                        at,
+                        in_relro: false,
+                        kind: RelocKind::Branch26,
+                        target,
+                        addend: 0,
                     });
                 }
                 emitted.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
@@ -191,7 +219,9 @@ mod tests {
             let mut by_symbol = CapVec::with_capacity(count);
             for (p, record) in bytes.iter().enumerate() {
                 members.push(Member {
-                    symbol: symbol(p)?, record: read(record.as_slice())?, tier: None,
+                    symbol: symbol(p)?,
+                    record: read(record.as_slice())?,
+                    tier: None,
                 });
                 by_symbol.push(u32::try_from(p)?);
             }
@@ -199,13 +229,32 @@ mod tests {
             let by_symbol = by_symbol.as_slice();
             let records = Records {
                 source: Inputs { members: members.as_slice(), data: &[] },
-                order: order.unwrap_or(by_symbol), by_symbol, by_target: &[], data_dedup: None,
+                order: order.unwrap_or(by_symbol),
+                by_symbol,
+                by_target: &[],
+                data_dedup: None,
             };
             let mut work = RefinementWork::default();
-            let plan = fold_records(&records, &[], false, &Jobs(&SequentialExportRunner), true, &mut work)?;
-            assert_eq!(verify_icf_soundness(
-                records.source.members, records.order, records.by_symbol, &[], &[], None, plan.rep.as_slice(),
-            ), Ok(()));
+            let plan = fold_records(
+                &records,
+                &[],
+                false,
+                &Jobs(&SequentialExportRunner),
+                true,
+                &mut work,
+            )?;
+            assert_eq!(
+                verify_icf_soundness(
+                    records.source.members,
+                    records.order,
+                    records.by_symbol,
+                    &[],
+                    &[],
+                    None,
+                    plan.rep.as_slice(),
+                ),
+                Ok(())
+            );
             check(plan.rep.as_slice(), plan.stats.icf_rounds)?;
             Ok(work.touches)
         }
@@ -233,10 +282,17 @@ mod tests {
         // 7/8 are queued too, so mutating either mid-wave can skip a round.
         let calls = [
             [None, None],
-            [Some(0), None], [Some(1), None], [Some(3), None], [Some(4), None],
-            [Some(1), Some(0)], [Some(2), Some(0)],
-            [Some(5), Some(1)], [Some(6), Some(1)],
-            [Some(7), Some(0)], [Some(8), Some(0)], [Some(7), Some(0)],
+            [Some(0), None],
+            [Some(1), None],
+            [Some(3), None],
+            [Some(4), None],
+            [Some(1), Some(0)],
+            [Some(2), Some(0)],
+            [Some(5), Some(1)],
+            [Some(6), Some(1)],
+            [Some(7), Some(0)],
+            [Some(8), Some(0)],
+            [Some(7), Some(0)],
         ];
         let classes = [0usize, 1, 2, 3, 3, 5, 6, 7, 8, 9, 10, 9];
         for order in [
@@ -244,35 +300,42 @@ mod tests {
             [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
             [2, 8, 4, 6, 0, 11, 5, 10, 3, 1, 9, 7],
         ] {
-            check_graph_in_order(calls.len(), |p| calls[p], Some(&order), |rep, rounds| {
-                let mut first = [u32::MAX; 12];
-                for (p, &member) in order.iter().enumerate() {
-                    let class = classes[usize::try_from(member)?];
-                    first[class] = first[class].min(u32::try_from(p)?);
-                    assert_eq!(rep[p], first[class], "member {member} in {order:?}");
-                }
-                // Initial partition, three successive splits, then the final drain.
-                assert_eq!(rounds, 5, "order {order:?}");
-                Ok(())
-            })?;
+            check_graph_in_order(
+                calls.len(),
+                |p| calls[p],
+                Some(&order),
+                |rep, rounds| {
+                    let mut first = [u32::MAX; 12];
+                    for (p, &member) in order.iter().enumerate() {
+                        let class = classes[usize::try_from(member)?];
+                        first[class] = first[class].min(u32::try_from(p)?);
+                        assert_eq!(rep[p], first[class], "member {member} in {order:?}");
+                    }
+                    // Initial partition, three successive splits, then the final drain.
+                    assert_eq!(rounds, 5, "order {order:?}");
+                    Ok(())
+                },
+            )?;
         }
         Ok(())
     }
 
     #[test]
     fn twin_wrapper_chains_scale_with_affected_calls() -> TestResult {
-        let chain = |n: usize| check_graph(
-            2 * n,
-            |p| [((p + 1) % n != 0).then_some(p + 1), None],
-            |rep| {
-                for i in 0..n {
-                    let expected = u32::try_from(i)?;
-                    assert_eq!(rep[i], expected);
-                    assert_eq!(rep[n + i], expected);
-                }
-                Ok(())
-            },
-        );
+        let chain = |n: usize| {
+            check_graph(
+                2 * n,
+                |p| [((p + 1) % n != 0).then_some(p + 1), None],
+                |rep| {
+                    for i in 0..n {
+                        let expected = u32::try_from(i)?;
+                        assert_eq!(rep[i], expected);
+                        assert_eq!(rep[n + i], expected);
+                    }
+                    Ok(())
+                },
+            )
+        };
         let small = chain(64)?;
         let large = chain(512)?;
         assert!(small > 0 && large > 0);
@@ -283,14 +346,16 @@ mod tests {
     #[test]
     fn swapped_call_sites_distinguish_round_one_children() -> TestResult {
         // a calls itself, b calls a. Only round one distinguishes their targets.
-        let calls = [
-            [Some(2), Some(3)], [Some(3), Some(2)], [Some(2), None], [Some(2), None],
-        ];
-        let touches = check_graph(calls.len(), |p| calls[p], |rep| {
-            assert_ne!(rep[2], rep[3]);
-            assert_ne!(rep[0], rep[1]);
-            Ok(())
-        })?;
+        let calls = [[Some(2), Some(3)], [Some(3), Some(2)], [Some(2), None], [Some(2), None]];
+        let touches = check_graph(
+            calls.len(),
+            |p| calls[p],
+            |rep| {
+                assert_ne!(rep[2], rep[3]);
+                assert_ne!(rep[0], rep[1]);
+                Ok(())
+            },
+        )?;
         assert_eq!(touches, 2);
         Ok(())
     }

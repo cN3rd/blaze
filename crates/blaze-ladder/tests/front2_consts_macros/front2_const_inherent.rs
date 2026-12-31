@@ -18,7 +18,6 @@
 //! field holds this very length), and the test fails.
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_items.rs.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -37,7 +36,8 @@ const EDITION: &str = "2024";
 fn open_test_toolchain() -> Toolchain {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
+    Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
 }
 
 /// Each fn of `fns` in the crate `text`, lowered and checked in order over one store: its
@@ -47,7 +47,14 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let tc = open_test_toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -59,10 +66,23 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
-            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let outcome = match lower_made(&mut records, prepared, LowerTarget::Free(k)) {
             Err(e) => format!("not lowered: {e}"),
             Ok(body) => {
@@ -72,7 +92,22 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 match check_body(&mut records, &body, &scope) {
                     Ok(done) if done.diags.is_empty() => "clean".to_string(),
                     Ok(done) => {
-                        let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}: `{}`", d.code.code(), d.at, text.get(usize::try_from(d.at.start).must("source offset")..usize::try_from(d.at.end).must("source offset")).unwrap_or("?"))).collect();
+                        let d: Vec<String> = done
+                            .diags
+                            .iter()
+                            .map(|d| {
+                                format!(
+                                    "{} at {:?}: `{}`",
+                                    d.code.code(),
+                                    d.at,
+                                    text.get(
+                                        usize::try_from(d.at.start).must("source offset")
+                                            ..usize::try_from(d.at.end).must("source offset")
+                                    )
+                                    .unwrap_or("?")
+                                )
+                            })
+                            .collect();
                         format!("diags {d:?}")
                     }
                     Err(e) => format!("not checked: {e}"),
@@ -114,7 +149,8 @@ fn wide(w: Wide) -> [u8; 32] { w.bits }
 fn main() {}
 ";
     let got = check_fns(TEXT, &["ext", "oid", "tip", "wide"]);
-    let lines: Vec<String> = got.iter().map(|(n, o)| format!("inherent leaves: {n}: {o}")).collect();
+    let lines: Vec<String> =
+        got.iter().map(|(n, o)| format!("inherent leaves: {n}: {o}")).collect();
     for l in &lines {
         println!("{l}");
     }
@@ -137,7 +173,8 @@ fn good(s: S) -> [u8; 4] { s.a }
 fn main() {}
 ";
     let got = check_fns(TEXT, &["bad", "good"]);
-    let lines: Vec<String> = got.iter().map(|(n, o)| format!("inherent mismatch: {n}: {o}")).collect();
+    let lines: Vec<String> =
+        got.iter().map(|(n, o)| format!("inherent mismatch: {n}: {o}")).collect();
     for l in &lines {
         println!("{l}");
     }
@@ -170,7 +207,8 @@ fn high(r: Low) -> R<8> { r }
 fn main() {}
 ";
     let got = check_fns(TEXT, &["low", "high"]);
-    let lines: Vec<String> = got.iter().map(|(n, o)| format!("struct constant in head: {n}: {o}")).collect();
+    let lines: Vec<String> =
+        got.iter().map(|(n, o)| format!("struct constant in head: {n}: {o}")).collect();
     for l in &lines {
         println!("{l}");
     }
@@ -201,7 +239,8 @@ fn six(b: [u8; 6]) -> [u8; 6] { <u16 as Sealed>::first(b) }
 fn main() {}
 ";
     let got = check_fns(TEXT, &["five", "six"]);
-    let lines: Vec<String> = got.iter().map(|(n, o)| format!("self in prim head: {n}: {o}")).collect();
+    let lines: Vec<String> =
+        got.iter().map(|(n, o)| format!("self in prim head: {n}: {o}")).collect();
     for l in &lines {
         println!("{l}");
     }
@@ -241,7 +280,8 @@ fn all5() -> [Kind; 5] { Kind::ALL }
 fn main() {}
 ";
     let got = check_fns(TEXT, &["four", "five", "all4", "all5"]);
-    let lines: Vec<String> = got.iter().map(|(n, o)| format!("sibling constant: {n}: {o}")).collect();
+    let lines: Vec<String> =
+        got.iter().map(|(n, o)| format!("sibling constant: {n}: {o}")).collect();
     for l in &lines {
         println!("{l}");
     }
@@ -371,20 +411,28 @@ fn main() {}
     let find_member = |want: &str| {
         bodies
             .iter()
-            .find_map(|&(body, _)| matches!(body, BodyRef::Member { name, .. } if name == want).then_some(body))
+            .find_map(|&(body, _)| {
+                matches!(body, BodyRef::Member { name, .. } if name == want).then_some(body)
+            })
             .unwrap_or_else(|| panic!("missing member `{want}`"))
     };
     let warm_body = find_member("warm_callees");
     let target_body = find_member("take_strings");
 
     let (full, full_borrows) = producer.check_borrows(target_body);
-    assert!(full.is_clean() && full_borrows.is_clean(), "producer must be clean: {full:?} {full_borrows:?}");
+    assert!(
+        full.is_clean() && full_borrows.is_clean(),
+        "producer must be clean: {full:?} {full_borrows:?}"
+    );
     let bytes = full.typed.as_ref().must("typed").as_ref().must("clean bytes");
     let checked = blaze_typeck::checked_record::decode(bytes).must("decode checked");
 
     let mut consumer = ProjectWorld::new(&names, &frame, &sources).must("consumer");
     let (w_types, w_borrows) = consumer.check_borrows(warm_body);
-    assert!(w_types.is_clean() && w_borrows.is_clean(), "warm_callees must be clean: {w_types:?} {w_borrows:?}");
+    assert!(
+        w_types.is_clean() && w_borrows.is_clean(),
+        "warm_callees must be clean: {w_types:?} {w_borrows:?}"
+    );
 
     let reused = consumer.check_borrows_from_checked(target_body, &checked);
     assert!(
@@ -400,5 +448,8 @@ fn main() {}
     let (types2, borrows2) = consumer
         .check_borrows_from_checked(target_body, &checked)
         .must("reuse succeeds once PoisonError::into_inner is materialized");
-    assert!(types2.is_clean() && borrows2.is_clean(), "warm reuse must be clean: {types2:?} {borrows2:?}");
+    assert!(
+        types2.is_clean() && borrows2.is_clean(),
+        "warm reuse must be clean: {types2:?} {borrows2:?}"
+    );
 }

@@ -555,10 +555,7 @@ impl FusedIterator for VerifiedBranchIter<'_> {}
 
 /// Encodes `pgo` into canonical, sorted, deterministic `BLZPGO01` bytes sealed with a 32-byte
 /// BLAKE3 integrity trailer.
-pub fn encode_blzpgo(
-    pgo: &PortablePgo<'_>,
-) -> Result<Vec<u8>, PortablePgoError> {
-
+pub fn encode_blzpgo(pgo: &PortablePgo<'_>) -> Result<Vec<u8>, PortablePgoError> {
     let body_count = pgo.bodies.len();
     let call_count = pgo.calls.len();
     let indirect_count = pgo.indirects.len();
@@ -1790,10 +1787,7 @@ mod tests {
         encode_blzpgo, project_verified_weights, project_weights,
     };
 
-    fn encoded(
-        pgo: &PortablePgo<'_>,
-        label: &str,
-    ) -> alloc::vec::Vec<u8> {
+    fn encoded(pgo: &PortablePgo<'_>, label: &str) -> alloc::vec::Vec<u8> {
         let bytes = { must_ok(encode_blzpgo(pgo), label) };
         bytes
     }
@@ -1938,7 +1932,6 @@ mod tests {
     fn lattice_dst_case(tape: &Tape) -> Result<(), Broken<LatticeBroken>> {
         let outcome = {
             (|| {
-
                 let a = draw_profile(tape);
                 let b = draw_profile(tape);
                 let c = draw_profile(tape);
@@ -2192,10 +2185,7 @@ mod tests {
 
                 // Bridge directly into PgoSiteTable for blaze-lir / blaze-emit consumers.
                 let site_table = proj
-                    .to_pgo_site_table(
-                        |k| Some(BodyId(k.item_body_digest)),
-                        1,
-                    )
+                    .to_pgo_site_table(|k| Some(BodyId(k.item_body_digest)), 1)
                     .expect("project local profile");
                 assert!(site_table.body_weight(BodyId(k_hot.item_body_digest)) == 700);
                 assert!(site_table.body_weight(BodyId(k_warm.item_body_digest)) == 48);
@@ -2345,16 +2335,9 @@ mod tests {
                     (known_id, StaleBodyQuery::new(known, None)),
                 ];
                 let resolve = |key| targets.iter().find(|row| row.1.key == key).map(|row| row.0);
-                let direct = proj
-                    .to_pgo_site_table(resolve, 1)
-                    .expect("direct projection");
+                let direct = proj.to_pgo_site_table(resolve, 1).expect("direct projection");
                 let (stale, stats) = proj
-                    .to_pgo_site_table_with_stale(
-                        &targets,
-                        |_| None,
-                        StaleMatchPolicy::DEFAULT,
-                        1,
-                    )
+                    .to_pgo_site_table_with_stale(&targets, |_| None, StaleMatchPolicy::DEFAULT, 1)
                     .expect("stale projection");
                 assert_eq!(stats.exact_hits, 1);
                 assert_eq!(stats.misses, 1);

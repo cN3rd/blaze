@@ -74,5 +74,8 @@ fn an_inferred_repeat_length_nothing_fixes_is_e0282() {
     let root = b.block(&[s], None);
     let c = check_body(&fx, &b, g, root, Plant::None, InferPlant::None);
     let codes: Vec<DiagCode> = c.diags.iter().map(|d| d.code).collect();
-    assert!(!codes.is_empty() && codes.iter().all(|&code| code == DiagCode::AnnotationsNeeded), "want only E0282, got {codes:?}");
+    assert!(
+        !codes.is_empty() && codes.iter().all(|&code| code == DiagCode::AnnotationsNeeded),
+        "want only E0282, got {codes:?}"
+    );
 }

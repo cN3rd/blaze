@@ -99,7 +99,13 @@ enum Side {
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The fn-item case of the lub of `merged` (the site's type so far) and `ty` (source `e`'s
     /// type) at site `site`; the module doc says the order.
-    pub(crate) fn fn_lub(&mut self, site: u32, e: ExprId, merged: Ty, ty: Ty) -> Result<FnLub, Stop> {
+    pub(crate) fn fn_lub(
+        &mut self,
+        site: u32,
+        e: ExprId,
+        merged: Ty,
+        ty: Ty,
+    ) -> Result<FnLub, Stop> {
         let merged = self.ty.shallow_resolve(merged);
         let ty = self.ty.shallow_resolve(ty);
         if let Some(a) = self.ty.fn_ptr_header(merged) {
@@ -131,7 +137,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         }
         let Some(a) = self.fn_side(merged)? else { return Ok(FnLub::NotFns) };
         let Some(b) = self.fn_side(ty)? else { return Ok(FnLub::NotFns) };
-        if self.commit_if(|m| Ok::<_, Stop>(if m.unify(merged, ty)? { Some(()) } else { None }))?.is_some() {
+        if self
+            .commit_if(|m| Ok::<_, Stop>(if m.unify(merged, ty)? { Some(()) } else { None }))?
+            .is_some()
+        {
             return Ok(FnLub::Merged(merged));
         }
         let cause = Cause::Expr(e);
@@ -157,14 +166,22 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         } else {
             (pa, pb)
         };
-        if self.commit_if(|m| Ok::<_, Stop>(if m.unify(pa, pb)? { Some(()) } else { None }))?.is_none() {
+        if self
+            .commit_if(|m| Ok::<_, Stop>(if m.unify(pa, pb)? { Some(()) } else { None }))?
+            .is_none()
+        {
             // One side a gated `#[target_feature]` fn, the other safe, and nothing else apart:
             // Rust's refusal by name at the gated side's source (the module doc); the site is
             // the error type, so no second finding follows.
             if ga != gb {
-                let (gated_ptr, other_ptr, at, found) = if ga { (pa, pb, cause_a, merged) } else { (pb, pa, cause, ty) };
+                let (gated_ptr, other_ptr, at, found) =
+                    if ga { (pa, pb, cause_a, merged) } else { (pb, pa, cause, ty) };
                 if self.only_safety_apart(gated_ptr, other_ptr)? {
-                    self.diag(DiagCode::TargetFeatureToSafeFnPointer, At::of(at), About::types(other_ptr, found));
+                    self.diag(
+                        DiagCode::TargetFeatureToSafeFnPointer,
+                        At::of(at),
+                        About::types(other_ptr, found),
+                    );
                     return Ok(FnLub::Merged(self.common.err));
                 }
             }
@@ -187,7 +204,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Widen an existing pointer's effects before checking the other signature. `source`
     /// names the new arm when it converts, or is absent when earlier arms convert together.
-    fn pointer_lub(&mut self, site: u32, source: Option<ExprId>, ptr: Ty, other: Ty) -> Result<FnLub, Stop> {
+    fn pointer_lub(
+        &mut self,
+        site: u32,
+        source: Option<ExprId>,
+        ptr: Ty,
+        other: Ty,
+    ) -> Result<FnLub, Stop> {
         let first = self.checked_coerce_site(site)?.first_source;
         let at = match source {
             Some(e) => e,
@@ -197,8 +220,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let src = if let TyView::FnDef(k, args) = item {
             match self.reify_fn_item(other, k, args, Cause::Expr(at))? {
                 Reify::Ptr { ty, gated, .. } => {
-                    if gated && matches!(self.view(ptr), TyView::FnPtr(_, h) if h.safety == Safety::Safe) {
-                        self.diag(DiagCode::TargetFeatureToSafeFnPointer, At::Expr(at), About::types(ptr, other));
+                    if gated
+                        && matches!(self.view(ptr), TyView::FnPtr(_, h) if h.safety == Safety::Safe)
+                    {
+                        self.diag(
+                            DiagCode::TargetFeatureToSafeFnPointer,
+                            At::Expr(at),
+                            About::types(ptr, other),
+                        );
                         return Ok(FnLub::Merged(self.common.err));
                     }
                     ty
@@ -227,7 +256,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if reify || widen {
             let record = |m: &mut Self, e| {
                 if reify {
-                    m.adjust.push((e, AdjustKind::ReifyFnPointer, if widen { src } else { target }));
+                    m.adjust.push((
+                        e,
+                        AdjustKind::ReifyFnPointer,
+                        if widen { src } else { target },
+                    ));
                 }
                 if widen {
                     m.adjust.push((e, AdjustKind::UnsafeFnPointer, target));
@@ -292,7 +325,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     fn lub_source(&self, index: u32) -> Result<(ExprId, u32), CheckError> {
         let (src, next) = self.checked_coerce_source(index)?;
         if next <= index {
-            return Err(CheckError::Malformed(Malformed::List { column: "coerce_sources", start: index, len: 1 }));
+            return Err(CheckError::Malformed(Malformed::List {
+                column: "coerce_sources",
+                start: index,
+                len: 1,
+            }));
         }
         Ok((src, next))
     }
@@ -301,7 +338,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// probe: nothing bound).
     fn only_safety_apart(&mut self, gated: Ty, other: Ty) -> Result<bool, Stop> {
         let TyView::FnPtr(l, h) = self.view(gated) else { return Ok(false) };
-        let safe = self.ty.rebuild_view(gated, TyView::FnPtr(l, FnPtrHeader { safety: Safety::Safe, ..h }))?;
+        let safe = self
+            .ty
+            .rebuild_view(gated, TyView::FnPtr(l, FnPtrHeader { safety: Safety::Safe, ..h }))?;
         self.probe(|m| m.unify(safe, other))
     }
 
@@ -337,7 +376,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// coerce, or a reborrow is there and the new adjustments do not begin with a builtin deref
     /// and a second row). Runs only after the new source failed to coerce to `merged`, so the
     /// scans of the adjustments per earlier source are off the common path.
-    pub(crate) fn lub_earlier_to_new(&mut self, site: u32, merged: Ty, ty: Ty) -> Result<Option<Ty>, Stop> {
+    pub(crate) fn lub_earlier_to_new(
+        &mut self,
+        site: u32,
+        merged: Ty,
+        ty: Ty,
+    ) -> Result<Option<Ty>, Stop> {
         #[cfg(test)]
         let reborrow_on = self.plant != crate::machine::Plant::LubReborrowOff;
         #[cfg(not(test))]
@@ -367,7 +411,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             return Ok(None);
         }
         let Some(first) = first else { return Ok(None) };
-        if self.is_err(merged) || self.is_never(merged) || self.is_ty_var(merged) || self.is_ty_var(ty) {
+        if self.is_err(merged)
+            || self.is_never(merged)
+            || self.is_ty_var(merged)
+            || self.is_ty_var(ty)
+        {
             return Ok(None);
         }
         let cause = Cause::Expr(first);
@@ -376,10 +424,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 return Ok(None);
             }
             // A reborrow is replaced only by adjustments that begin with its own deref.
-            if reborrows && !matches!(
-                m.deferred.adj_scratch.as_slice(),
-                [(AdjustKind::Deref { overloaded: None }, _), _, ..]
-            )
+            if reborrows
+                && !matches!(
+                    m.deferred.adj_scratch.as_slice(),
+                    [(AdjustKind::Deref { overloaded: None }, _), _, ..]
+                )
             {
                 return Ok(None);
             }
@@ -396,10 +445,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             let mut adjustments = self.deferred.adj_scratch.iter().copied();
             if let Earlier::Reborrow(d, b) = earlier {
                 // The two rows are overwritten in place (the module doc says why that is sound).
-                let (Some((k0, t0)), Some((k1, t1))) = (adjustments.next(), adjustments.next()) else {
+                let (Some((k0, t0)), Some((k1, t1))) = (adjustments.next(), adjustments.next())
+                else {
                     return Err(CheckError::Malformed(Malformed::List {
-                        column: "adj_scratch", start: 0, len: 2,
-                    }).into());
+                        column: "adj_scratch",
+                        start: 0,
+                        len: 2,
+                    })
+                    .into());
                 };
                 self.adjust.set_kind_ty(d, k0, t0);
                 self.adjust.set_kind_ty(b, k1, t1);
@@ -419,7 +472,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             Side::Closure(_) => AdjustKind::ClosureFnPointer,
         }
     }
-
 }
 
 #[cfg(test)]
@@ -431,17 +483,27 @@ mod tests {
     use crate::portable::PNode;
 
     fn run_check(
-        fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId,
+        fx: &Fx,
+        b: &Bb,
+        owner: ItemKey,
+        root: ExprId,
     ) -> Result<crate::Checked<'static>, crate::error::CheckError> {
         let mut cx = InferCtx::new();
-        match crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new(), crate::machine::Plant::None)? {
+        match crate::check_with(
+            &b.view(owner, root),
+            fx,
+            &mut cx,
+            &crate::world::Needs::new(),
+            crate::machine::Plant::None,
+        )? {
             crate::Outcome::Done(c) => Ok(c),
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         }
     }
 
     #[test]
-    fn large_match_and_array_200_coercible_arms_are_deterministic() -> Result<(), crate::error::CheckError> {
+    fn large_match_and_array_200_coercible_arms_are_deterministic()
+    -> Result<(), crate::error::CheckError> {
         const ARMS: usize = 200;
         let mut fx = Fx::new();
         let u8_ = fx.ty(PNode::Uint(UintTy::U8));
@@ -477,9 +539,8 @@ mod tests {
 
         // 2. 200-element array: 199 elements of `f_a`, last element `p_fn: fn(u8) -> u8`
         //    -> all 199 earlier elements reify via `pointer_lub`.
-        let arr_elems: [_; ARMS] = core::array::from_fn(|i| {
-            if i + 1 < ARMS { b.path(&["f_a"]) } else { b.local(p_fn) }
-        });
+        let arr_elems: [_; ARMS] =
+            core::array::from_fn(|i| if i + 1 < ARMS { b.path(&["f_a"]) } else { b.local(p_fn) });
         let arr_expr = b.array(&arr_elems);
         let f2 = b.bind("f2");
         let s2 = b.let_(f2, None, arr_expr);
@@ -521,11 +582,14 @@ mod tests {
             let kinds = (0..c1.adjusts.len())
                 .filter(|&i| c1.adjusts.column::<0>()[i] == arm)
                 .map(|i| c1.adjusts.column::<1>()[i]);
-            assert!(kinds.eq([
-                AdjustKind::Deref { overloaded: None },
-                AdjustKind::Borrow { mutbl: Mutbl::Mut, two_phase: false, raw: false },
-                AdjustKind::Unsize,
-            ]), "unexpected reborrow adjustments for {arm:?}");
+            assert!(
+                kinds.eq([
+                    AdjustKind::Deref { overloaded: None },
+                    AdjustKind::Borrow { mutbl: Mutbl::Mut, two_phase: false, raw: false },
+                    AdjustKind::Unsize,
+                ]),
+                "unexpected reborrow adjustments for {arm:?}"
+            );
         }
 
         // Exact determinism across independent runs.

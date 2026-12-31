@@ -39,9 +39,12 @@ impl BodyBuffers {
     }
 
     pub(super) fn oversized(&self) -> bool {
-        self.obs.capacity() > MAX_ROWS || self.preds.capacity() > MAX_ROWS
-            || self.state.capacity() > MAX_ROWS || self.undo.capacity() > MAX_ROWS
-            || self.errors.capacity() > MAX_ROWS || self.fulfill_obs.capacity() > MAX_ROWS
+        self.obs.capacity() > MAX_ROWS
+            || self.preds.capacity() > MAX_ROWS
+            || self.state.capacity() > MAX_ROWS
+            || self.undo.capacity() > MAX_ROWS
+            || self.errors.capacity() > MAX_ROWS
+            || self.fulfill_obs.capacity() > MAX_ROWS
             || self.visit_work.capacity() > MAX_ROWS
     }
 
@@ -97,10 +100,7 @@ impl<'a> InferScratch<'a> {
 
     /// Only the driver may borrow this context. In particular it may not
     /// replace the variable tables underneath the private root snapshot.
-    fn with_context<R>(
-        &mut self,
-        f: impl for<'x> FnOnce(&mut InferCtx<'x>) -> R,
-    ) -> R {
+    fn with_context<R>(&mut self, f: impl for<'x> FnOnce(&mut InferCtx<'x>) -> R) -> R {
         let mut cx = self.idle.take().unwrap_or_else(|| Box::new(InferCtx::analysis_in()));
         let root = cx.terms.cx.vars.snapshot();
         let result = f(&mut cx);
@@ -200,8 +200,9 @@ mod tests {
     use super::{InferCtx, InferScratch, with_worker};
     use crate::fixture::{Bb, Fx};
     use crate::{
-        Cause, CheckError, FulfillError, FulfillErrorKind, Goal, LangItem, Needs, Obligation, Outcome,
-        PNode, TyView, TypeCtx, VarKind, check, check_body, check_body_with_scratch, checked_record,
+        Cause, CheckError, FulfillError, FulfillErrorKind, Goal, LangItem, Needs, Obligation,
+        Outcome, PNode, TyView, TypeCtx, VarKind, check, check_body, check_body_with_scratch,
+        checked_record,
     };
     use blaze_solve::facts::Question;
     use blaze_solve::term::Def;
@@ -225,7 +226,11 @@ mod tests {
             cx.terms.cx.next_region_var();
             let obligation = Obligation { goal: Goal::WellFormed(first), cause: Cause::Body };
             cx.register(obligation)?;
-            cx.buffers.errors.push(FulfillError { obligation, kind: FulfillErrorKind::Unsatisfied, because: None });
+            cx.buffers.errors.push(FulfillError {
+                obligation,
+                kind: FulfillErrorKind::Unsatisfied,
+                because: None,
+            });
             cx.facts.keep_specializes(pair.0, pair.1, true);
             assert!(cx.facts.has(fact));
             cx.need_rounds = 9;
@@ -240,7 +245,11 @@ mod tests {
             assert_eq!(cx.terms.cx.vars.region_var_count(), 0);
             assert!(cx.terms.cx.vars.bindings().is_empty());
             assert!(!cx.facts.has(fact));
-            assert!(cx.buffers.obs.is_empty() && cx.buffers.preds.is_empty() && cx.buffers.state.is_empty());
+            assert!(
+                cx.buffers.obs.is_empty()
+                    && cx.buffers.preds.is_empty()
+                    && cx.buffers.state.is_empty()
+            );
             assert_eq!(cx.buffers.obs.as_ptr(), storage);
             assert_eq!(cx.next_error(), None);
             assert_eq!(cx.need_rounds, 0);
@@ -286,15 +295,19 @@ mod tests {
         let mut scratch = InferScratch::new();
         let mut bad = Bb::new();
         let root = bad.int(None);
-        let Outcome::Done(failed) = check_body_with_scratch(&bad.view(owner, root), &fx, &hints, &mut scratch)?
-        else { panic!("missing fixture facts") };
+        let Outcome::Done(failed) =
+            check_body_with_scratch(&bad.view(owner, root), &fx, &hints, &mut scratch)?
+        else {
+            panic!("missing fixture facts")
+        };
         assert!(!failed.diags.is_empty());
         let mut good = Bb::new();
         let root = good.bool();
         let body = good.view(owner, root);
         let mut fresh = InferCtx::analysis_in();
-        let Outcome::Done(expected) = check(&body, &fx, &mut fresh, &hints)?
-        else { panic!("missing fixture facts") };
+        let Outcome::Done(expected) = check(&body, &fx, &mut fresh, &hints)? else {
+            panic!("missing fixture facts")
+        };
         let bytes = checked_record::encode(&expected)
             .unwrap_or_else(|e| panic!("encoding the fresh record failed: {e:?}"));
         let compare = |out: Outcome<'_>| {

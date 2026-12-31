@@ -59,7 +59,9 @@ const CYCLE_TMP: Reg = X15;
 const FAR_TMP: Reg = X16;
 
 const INVALID_SLOT: TierError = TierError::Refused {
-    tier: TierName::Fast, inst: None, what: "TPDE register or parallel-copy slot outside its table",
+    tier: TierName::Fast,
+    inst: None,
+    what: "TPDE register or parallel-copy slot outside its table",
 };
 /// Sentinel for "no register assigned".
 const NONE_REG: u8 = u8::MAX;
@@ -85,10 +87,12 @@ fn sig_supports_tpde(view: View<'_>, sig_id: SigId) -> bool {
         return false;
     };
     let carry = sig.is_blaze_result();
-    if (Conv::from_byte(sig.conv) != Some(Conv::C) && !carry) || (sig.bits & SigRec::VARIADIC) != 0 {
+    if (Conv::from_byte(sig.conv) != Some(Conv::C) && !carry) || (sig.bits & SigRec::VARIADIC) != 0
+    {
         return false;
     }
-    let sret = sig.params.first().is_some_and(|p| ParamKind::from_byte(p.kind) == Some(ParamKind::Sret));
+    let sret =
+        sig.params.first().is_some_and(|p| ParamKind::from_byte(p.kind) == Some(ParamKind::Sret));
     if sig.params.len() > 8 + usize::from(sret)
         || sig.rets.len() > 1 + usize::from(carry)
         || (sret && !sig.rets.is_empty())
@@ -100,7 +104,9 @@ fn sig_supports_tpde(view: View<'_>, sig_id: SigId) -> bool {
             if Ty(p.ty) != Ty::PTR {
                 return false;
             }
-        } else if ParamKind::from_byte(p.kind) != Some(ParamKind::Value) || !is_tpde_scalar_ty(Ty(p.ty)) {
+        } else if ParamKind::from_byte(p.kind) != Some(ParamKind::Value)
+            || !is_tpde_scalar_ty(Ty(p.ty))
+        {
             return false;
         }
     }
@@ -118,7 +124,9 @@ fn sig_supports_tpde(view: View<'_>, sig_id: SigId) -> bool {
 /// Verified scalar LIR only. Machine options, symbol resolution and final encoded
 /// displacements are checked separately by the caller and the sink.
 pub fn supports_tpde_stream(view: View<'_>) -> bool {
-    if view.head.ptr_bits != 64 || view.blocks() == 0 || view.len() > TPDE_MAX_INSTS
+    if view.head.ptr_bits != 64
+        || view.blocks() == 0
+        || view.len() > TPDE_MAX_INSTS
         || view.head.attrs & blaze_lir::func::FnAttrs::NAKED != 0
     {
         return false;
@@ -164,8 +172,15 @@ pub fn supports_tpde_stream(view: View<'_>) -> bool {
         let res_ty = Ty(ty);
         // Calls are checked against their signatures below. Only BlazeResult
         // can produce a pair in this subset.
-        let pair = matches!(op, Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-            | Op::Call | Op::CallIndirect);
+        let pair = matches!(
+            op,
+            Op::UaddOverflow
+                | Op::SaddOverflow
+                | Op::UsubOverflow
+                | Op::SsubOverflow
+                | Op::Call
+                | Op::CallIndirect
+        );
         if !pair && !res_ty.is_none() && !is_tpde_scalar_ty(res_ty) {
             return false;
         }
@@ -242,8 +257,15 @@ pub fn supports_tpde_stream(view: View<'_>) -> bool {
             }
             Op::Project => {
                 let source = view.op(o.value().index());
-                if !matches!(source, Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-                    | Op::Call | Op::CallIndirect) {
+                if !matches!(
+                    source,
+                    Op::UaddOverflow
+                        | Op::SaddOverflow
+                        | Op::UsubOverflow
+                        | Op::SsubOverflow
+                        | Op::Call
+                        | Op::CallIndirect
+                ) {
                     return false;
                 }
             }
@@ -349,37 +371,109 @@ pub fn supports_tpde_stream(view: View<'_>) -> bool {
                     return false;
                 }
             }
-            Op::AddrSpaceCast | Op::Asm | Op::AsmBr | Op::AtomicLoad | Op::AtomicRmw
-            | Op::AtomicStore | Op::Bitmask | Op::Cancelled | Op::Ceil | Op::Cmpxchg
-            | Op::DynAlloca | Op::Extract | Op::Fabs | Op::Fadd | Op::Fcmp
-            | Op::Fconst | Op::FconstWide | Op::Fcopysign | Op::Fdiv | Op::Fence
-            | Op::Floor | Op::Fma | Op::FmaxNum | Op::Fmaximum | Op::FminNum | Op::Fminimum
-            | Op::Fmul | Op::Fmuladd | Op::Fneg | Op::Fpext | Op::FptoSi | Op::FptoUi
-            | Op::Fptrunc | Op::FrameAddress | Op::Frem | Op::Fround | Op::Fsub
-            | Op::Ftrunc | Op::Gather | Op::GpuBarrier | Op::GpuBuiltin
-            | Op::GpuDeriv | Op::GpuDiscard | Op::Insert | Op::Invoke | Op::InvokeIndirect
-            | Op::MaskedLoad | Op::MaskedStore | Op::Memcmp | Op::Nearest
-            | Op::RayQuery | Op::ReduceAdd | Op::ReduceAnd | Op::ReduceFadd | Op::ReduceFmax
-            | Op::ReduceFmin | Op::ReduceFmul | Op::ReduceMul | Op::ReduceOr
-            | Op::ReduceSmax | Op::ReduceSmin | Op::ReduceUmax | Op::ReduceUmin
-            | Op::ReduceXor | Op::Resume | Op::ReturnAddress
-            | Op::Scatter | Op::Shuffle | Op::SitoFp | Op::SmulOverflow | Op::Splat
-            | Op::Sqrt | Op::StackPointer | Op::StackRestore
-            | Op::StackSave | Op::SubgroupOp | Op::Suspend | Op::Swizzle
-            | Op::TailCall | Op::TailCallIndirect | Op::TargetIntrinsic | Op::TexSample
-            | Op::TlsAddr | Op::UitoFp | Op::UmulOverflow | Op::Vconst => return false,
+            Op::AddrSpaceCast
+            | Op::Asm
+            | Op::AsmBr
+            | Op::AtomicLoad
+            | Op::AtomicRmw
+            | Op::AtomicStore
+            | Op::Bitmask
+            | Op::Cancelled
+            | Op::Ceil
+            | Op::Cmpxchg
+            | Op::DynAlloca
+            | Op::Extract
+            | Op::Fabs
+            | Op::Fadd
+            | Op::Fcmp
+            | Op::Fconst
+            | Op::FconstWide
+            | Op::Fcopysign
+            | Op::Fdiv
+            | Op::Fence
+            | Op::Floor
+            | Op::Fma
+            | Op::FmaxNum
+            | Op::Fmaximum
+            | Op::FminNum
+            | Op::Fminimum
+            | Op::Fmul
+            | Op::Fmuladd
+            | Op::Fneg
+            | Op::Fpext
+            | Op::FptoSi
+            | Op::FptoUi
+            | Op::Fptrunc
+            | Op::FrameAddress
+            | Op::Frem
+            | Op::Fround
+            | Op::Fsub
+            | Op::Ftrunc
+            | Op::Gather
+            | Op::GpuBarrier
+            | Op::GpuBuiltin
+            | Op::GpuDeriv
+            | Op::GpuDiscard
+            | Op::Insert
+            | Op::Invoke
+            | Op::InvokeIndirect
+            | Op::MaskedLoad
+            | Op::MaskedStore
+            | Op::Memcmp
+            | Op::Nearest
+            | Op::RayQuery
+            | Op::ReduceAdd
+            | Op::ReduceAnd
+            | Op::ReduceFadd
+            | Op::ReduceFmax
+            | Op::ReduceFmin
+            | Op::ReduceFmul
+            | Op::ReduceMul
+            | Op::ReduceOr
+            | Op::ReduceSmax
+            | Op::ReduceSmin
+            | Op::ReduceUmax
+            | Op::ReduceUmin
+            | Op::ReduceXor
+            | Op::Resume
+            | Op::ReturnAddress
+            | Op::Scatter
+            | Op::Shuffle
+            | Op::SitoFp
+            | Op::SmulOverflow
+            | Op::Splat
+            | Op::Sqrt
+            | Op::StackPointer
+            | Op::StackRestore
+            | Op::StackSave
+            | Op::SubgroupOp
+            | Op::Suspend
+            | Op::Swizzle
+            | Op::TailCall
+            | Op::TailCallIndirect
+            | Op::TargetIntrinsic
+            | Op::TexSample
+            | Op::TlsAddr
+            | Op::UitoFp
+            | Op::UmulOverflow
+            | Op::Vconst => return false,
         }
     }
     // A data address can reach other rows through relocations, including cycles.
     // Check the function's metadata once, without walking a graph per address.
     // Verification already guarantees reference indexes and pointer byte ranges.
-    !uses_local_data || (
-        view.datas.iter().all(|row| row.align <= u32::from(blaze_code::record::MOST_PART_ALIGN))
-        && view.data_relocs.iter().all(|reloc| {
-            reloc.offset % 8 == 0
-                && view.refs.get(to_idx(reloc.target)).is_some_and(|r| RefKind::from_word(r.kind) != Some(RefKind::Tls))
-        })
-    )
+    !uses_local_data
+        || (view
+            .datas
+            .iter()
+            .all(|row| row.align <= u32::from(blaze_code::record::MOST_PART_ALIGN))
+            && view.data_relocs.iter().all(|reloc| {
+                reloc.offset % 8 == 0
+                    && view
+                        .refs
+                        .get(to_idx(reloc.target))
+                        .is_some_and(|r| RefKind::from_word(r.kind) != Some(RefKind::Tls))
+            }))
 }
 
 /// Local greedy allocator's 15 caller-saved GPRs (scratch first, then arg registers).
@@ -400,11 +494,7 @@ fn shift_bits(shift: Option<MShift>) -> u32 {
 
 #[inline]
 const fn pool_gpr(p: PReg) -> Option<u8> {
-    if let PReg::Gpr(r @ 0..=14) = p {
-        Some(r)
-    } else {
-        None
-    }
+    if let PReg::Gpr(r @ 0..=14) = p { Some(r) } else { None }
 }
 
 fn pair_offset(off: i16, size: MemSize, post_idx: bool, pre_idx: bool) -> Result<i32, TierError> {
@@ -412,7 +502,9 @@ fn pair_offset(off: i16, size: MemSize, post_idx: bool, pre_idx: bool) -> Result
     let off = i32::from(off);
     if (pre_idx && post_idx) || off % bytes != 0 || !(-64..=63).contains(&(off / bytes)) {
         return Err(TierError::Refused {
-            tier: TierName::Fast, inst: None, what: "invalid TPDE pair offset or writeback mode",
+            tier: TierName::Fast,
+            inst: None,
+            what: "invalid TPDE pair offset or writeback mode",
         });
     }
     Ok(off)
@@ -653,7 +745,7 @@ impl MInstSink for MFuncRefSink<'_> {
     #[inline]
     fn begin_block(&mut self, block: MBlock, align16: bool) -> Result<(), Self::Error> {
         self.end_block()?;
-        { 
+        {
             if let Some(slot) = self.func.block_align16.as_mut_slice().get_mut(to_idx(block.0)) {
                 *slot = align16;
             }
@@ -827,7 +919,11 @@ impl TpdeLivenessPlan {
                     if let Some(s) = next_succ {
                         stack.push((b, step + 1));
                         let si = to_idx(s);
-                        if visited.as_mut_slice().get_mut(si).is_some_and(|slot| core::mem::replace(slot, 1) == 0) {
+                        if visited
+                            .as_mut_slice()
+                            .get_mut(si)
+                            .is_some_and(|slot| core::mem::replace(slot, 1) == 0)
+                        {
                             stack.push((s, 0));
                         }
                     } else {
@@ -841,11 +937,16 @@ impl TpdeLivenessPlan {
 
         let mut rpo_rank = { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, blocks)) };
         let mut block_preds = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, blocks)) };
-        let mut block_loop_depth = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, blocks)) };
+        let mut block_loop_depth =
+            { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, blocks)) };
         for (rank, &b) in rpo_order.as_slice().iter().enumerate() {
             let bi = to_idx(b);
             crate::scalar::set_at(rpo_rank.as_mut_slice(), bi, crate::scalar::u32_or_max(rank));
-            crate::scalar::set_at(block_preds.as_mut_slice(), bi, crate::scalar::u32_or_max(cfg.preds(b).len()));
+            crate::scalar::set_at(
+                block_preds.as_mut_slice(),
+                bi,
+                crate::scalar::u32_or_max(cfg.preds(b).len()),
+            );
             crate::scalar::set_at(block_loop_depth.as_mut_slice(), bi, loops.depth(b));
         }
 
@@ -853,9 +954,11 @@ impl TpdeLivenessPlan {
         let mut first_rpo = { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, num_vals)) };
         let mut last_rpo = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)) };
         let mut use_count = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)) };
-        let mut max_loop_depth = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)) };
+        let mut max_loop_depth =
+            { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u32, num_vals)) };
         let mut is_loop_phi = { alloc::vec::Vec::from_iter(core::iter::repeat_n(0u8, num_vals)) };
-        let mut max_latch_rpo = { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, rpo_order.len())) };
+        let mut max_latch_rpo =
+            { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, rpo_order.len())) };
 
         for (rank_usize, &b) in rpo_order.as_slice().iter().enumerate() {
             let r = crate::scalar::u32_or_max(rank_usize);
@@ -921,7 +1024,9 @@ impl TpdeLivenessPlan {
             }
             *latch = furthest;
         }
-        for ((&first, last), &phi) in first_rpo.as_slice().iter().zip(last_rpo.as_mut_slice()).zip(is_loop_phi.as_slice()) {
+        for ((&first, last), &phi) in
+            first_rpo.as_slice().iter().zip(last_rpo.as_mut_slice()).zip(is_loop_phi.as_slice())
+        {
             if first < *last || phi != 0 {
                 if let Some(&latch) = max_latch_rpo.as_slice().get(to_idx(*last)) {
                     *last = (*last).max(latch);
@@ -1031,14 +1136,21 @@ impl TpdeLivenessPlan {
 
 impl Drop for TpdeLivenessPlan {
     fn drop(&mut self) {
-        { 
-            self.rpo_order.clear(); self.rpo_order.shrink_to_fit();
-            self.block_preds.clear(); self.block_preds.shrink_to_fit();
-            self.block_loop_depth.clear(); self.block_loop_depth.shrink_to_fit();
-            self.first_rpo.clear(); self.first_rpo.shrink_to_fit();
-            self.last_rpo.clear(); self.last_rpo.shrink_to_fit();
-            self.use_count.clear(); self.use_count.shrink_to_fit();
-            self.pinned_reg.clear(); self.pinned_reg.shrink_to_fit();
+        {
+            self.rpo_order.clear();
+            self.rpo_order.shrink_to_fit();
+            self.block_preds.clear();
+            self.block_preds.shrink_to_fit();
+            self.block_loop_depth.clear();
+            self.block_loop_depth.shrink_to_fit();
+            self.first_rpo.clear();
+            self.first_rpo.shrink_to_fit();
+            self.last_rpo.clear();
+            self.last_rpo.shrink_to_fit();
+            self.use_count.clear();
+            self.use_count.shrink_to_fit();
+            self.pinned_reg.clear();
+            self.pinned_reg.shrink_to_fit();
         }
     }
 }
@@ -1056,7 +1168,9 @@ fn select_pinned_regs(
     let mut candidates: [Option<PinCandidate>; PIN_POOL.len()] = [None; PIN_POOL.len()];
     let ranges = first_rpo.iter().zip(last_rpo);
     let hotness = use_count.iter().zip(loop_depth).zip(is_loop_phi);
-    for (v, ((&first, &last), ((&count, &depth), &is_phi))) in ranges.zip(hotness).take(num_vals).enumerate() {
+    for (v, ((&first, &last), ((&count, &depth), &is_phi))) in
+        ranges.zip(hotness).take(num_vals).enumerate()
+    {
         if count == 0 || first == NONE {
             continue;
         }
@@ -1074,7 +1188,10 @@ fn select_pinned_regs(
         if let Ok(val) = u32::try_from(v) {
             // Insert after ties, then shift the entire suffix to preserve earlier ties too.
             let mut carry = Some(PinCandidate { val, is_loop_phi: phi, priority });
-            for slot in candidates.iter_mut().skip_while(|slot| slot.is_some_and(|c| c.priority >= priority)) {
+            for slot in candidates
+                .iter_mut()
+                .skip_while(|slot| slot.is_some_and(|c| c.priority >= priority))
+            {
                 core::mem::swap(slot, &mut carry);
                 if carry.is_none() {
                     break;
@@ -1243,7 +1360,7 @@ const _: () = assert!(core::mem::size_of::<DirectEncodeSink>() <= 992);
 impl DirectEncodeSink {
     /// Creates a new zero-MIR [`DirectEncodeSink`], emitting the standard ARM64 prologue up
     /// front when `opts.emit_frame` is `true`.
-    pub fn new( opts: DirectEncodeOpts) -> Result<Self, TierError> {
+    pub fn new(opts: DirectEncodeOpts) -> Result<Self, TierError> {
         if opts.machine.arch != Arch::Arm64 || opts.machine.os == Os::Device {
             return Err(TierError::Machine { tier: TierName::Fast, machine: opts.machine });
         }
@@ -1256,7 +1373,9 @@ impl DirectEncodeSink {
         let saved_pairs = plan.saved_pairs;
         if !opts.emit_frame && (saved_pairs != 0 || opts.stack_bytes != 0) {
             return Err(TierError::Refused {
-                tier: TierName::Fast, inst: None, what: "TPDE pins and local stack storage require a frame",
+                tier: TierName::Fast,
+                inst: None,
+                what: "TPDE pins and local stack storage require a frame",
             });
         }
         let pinned_loop_phis = plan.pinned_loop_phis;
@@ -1264,27 +1383,29 @@ impl DirectEncodeSink {
         let pinned_reg = core::mem::replace(&mut plan.pinned_reg, alloc::vec::Vec::new());
         drop(plan);
         let vreg_count = pinned_reg.len();
-        let mut sink = { Self {
-            machine: opts.machine,
-            emit_frame: opts.emit_frame,
-            out: Emitted::new(),
-            frame_patch_at: 0,
-            saved_pairs,
-            pinned_loop_phis,
-            rem_uses,
-            pinned_reg,
-            val_reg: alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE_REG, vreg_count)),
-            spill_off: alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, vreg_count)),
-            spill_base,
-            spill_count: 0,
-            regs: [RegSlot::EMPTY; 16],
-            tick: 0,
-            block_at: alloc::vec::Vec::new(),
-            cur_block: None,
-            fixups: alloc::vec::Vec::new(),
-            moves: alloc::vec::Vec::new(),
-            copy_locations: alloc::vec::Vec::new(),
-        } };
+        let mut sink = {
+            Self {
+                machine: opts.machine,
+                emit_frame: opts.emit_frame,
+                out: Emitted::new(),
+                frame_patch_at: 0,
+                saved_pairs,
+                pinned_loop_phis,
+                rem_uses,
+                pinned_reg,
+                val_reg: alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE_REG, vreg_count)),
+                spill_off: alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE, vreg_count)),
+                spill_base,
+                spill_count: 0,
+                regs: [RegSlot::EMPTY; 16],
+                tick: 0,
+                block_at: alloc::vec::Vec::new(),
+                cur_block: None,
+                fixups: alloc::vec::Vec::new(),
+                moves: alloc::vec::Vec::new(),
+                copy_locations: alloc::vec::Vec::new(),
+            }
+        };
         if sink.emit_frame {
             sink.emit_prologue();
         }
@@ -1360,15 +1481,21 @@ impl DirectEncodeSink {
         let out = &mut self.out;
 
         let patch_error = || TierError::Refused {
-            tier: TierName::Fast, inst: None, what: "TPDE word patch outside the code buffer",
+            tier: TierName::Fast,
+            inst: None,
+            what: "TPDE word patch outside the code buffer",
         };
         let write_word = |code: &mut [u8], at: u32, word: u32| -> Result<(), TierError> {
-            let dst = code.get_mut(to_idx(at)..).and_then(|tail| tail.first_chunk_mut::<4>()).ok_or(patch_error())?;
+            let dst = code
+                .get_mut(to_idx(at)..)
+                .and_then(|tail| tail.first_chunk_mut::<4>())
+                .ok_or(patch_error())?;
             *dst = word.to_le_bytes();
             Ok(())
         };
 
-        let frame_size = self.spill_base
+        let frame_size = self
+            .spill_base
             .checked_add(self.spill_count.saturating_mul(8))
             .and_then(|end| align_u32(end, 16))
             .filter(|&size| size < FRAME_LIMIT)
@@ -1382,8 +1509,12 @@ impl DirectEncodeSink {
                 // The spill count becomes known only now. Append a page probe loop
                 // out of line so no block offset, relocation or trap anchor moves.
                 // The frame record is already established. X17 is caller-saved.
-                let error = || TierError::TooLarge { tier: TierName::Fast, what: "stack probe branch" };
-                let delta = i64::from(u32_of(out.code.len()).ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE code bytes" })?) - i64::from(self.frame_patch_at);
+                let error =
+                    || TierError::TooLarge { tier: TierName::Fast, what: "stack probe branch" };
+                let delta = i64::from(u32_of(out.code.len()).ok_or(TierError::TooLarge {
+                    tier: TierName::Fast,
+                    what: "TPDE code bytes",
+                })?) - i64::from(self.frame_patch_at);
                 let jump = Field::Imm26.patch(enc::b(0), delta).ok_or(error())?;
                 write_word(out.code.as_mut_slice(), self.frame_patch_at, jump)?;
                 for word in [
@@ -1393,15 +1524,29 @@ impl DirectEncodeSink {
                     enc::sub_imm(VAL_TMP, VAL_TMP, 1, false),
                     enc::cbnz(VAL_TMP, -3),
                 ] {
-                    { out.code.extend_from_slice(&word.to_le_bytes()); }
+                    {
+                        out.code.extend_from_slice(&word.to_le_bytes());
+                    }
                 }
                 if lo != 0 {
-                    { out.code.extend_from_slice(&enc::sub_imm(SP, SP, lo, false).to_le_bytes()); }
-                    write_word(out.code.as_mut_slice(), self.frame_patch_at + 4, enc::str(Size::X, ZR, SP, 0))?;
+                    {
+                        out.code.extend_from_slice(&enc::sub_imm(SP, SP, lo, false).to_le_bytes());
+                    }
+                    write_word(
+                        out.code.as_mut_slice(),
+                        self.frame_patch_at + 4,
+                        enc::str(Size::X, ZR, SP, 0),
+                    )?;
                 }
-                let resume = i64::from(self.frame_patch_at) + 4 - i64::from(u32_of(out.code.len()).ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE code bytes" })?);
+                let resume = i64::from(self.frame_patch_at) + 4
+                    - i64::from(u32_of(out.code.len()).ok_or(TierError::TooLarge {
+                        tier: TierName::Fast,
+                        what: "TPDE code bytes",
+                    })?);
                 let back = Field::Imm26.patch(enc::b(0), resume).ok_or(error())?;
-                { out.code.extend_from_slice(&back.to_le_bytes()); }
+                {
+                    out.code.extend_from_slice(&back.to_le_bytes());
+                }
             } else if lo != 0 {
                 write_word(
                     out.code.as_mut_slice(),
@@ -1409,7 +1554,11 @@ impl DirectEncodeSink {
                     enc::sub_imm(SP, SP, lo, false),
                 )?;
                 if total_drop > crate::pass::probe::PROBE_STEP {
-                    write_word(out.code.as_mut_slice(), self.frame_patch_at + 4, enc::str(Size::X, ZR, SP, 0))?;
+                    write_word(
+                        out.code.as_mut_slice(),
+                        self.frame_patch_at + 4,
+                        enc::str(Size::X, ZR, SP, 0),
+                    )?;
                 }
             }
             let x_pairs = if self.saved_pairs == 0 { 0u8 } else { (1u8 << self.saved_pairs) - 1 };
@@ -1423,7 +1572,9 @@ impl DirectEncodeSink {
         }
         // One linear branch-fixup pass over every recorded block branch.
         for &fix in self.fixups.as_slice() {
-            let target_at = self.block_at.as_slice()
+            let target_at = self
+                .block_at
+                .as_slice()
                 .get(to_idx(fix.target_block))
                 .copied()
                 .filter(|&at| at != NONE)
@@ -1433,7 +1584,12 @@ impl DirectEncodeSink {
                     what: "DirectEncodeSink branch to unemitted block",
                 })?;
             let delta = i64::from(target_at) - i64::from(fix.at);
-            let bytes = out.code.as_slice().get(to_idx(fix.at)..).and_then(|tail| tail.first_chunk::<4>()).ok_or(patch_error())?;
+            let bytes = out
+                .code
+                .as_slice()
+                .get(to_idx(fix.at)..)
+                .and_then(|tail| tail.first_chunk::<4>())
+                .ok_or(patch_error())?;
             let word = u32::from_le_bytes(*bytes);
             let patched = fix.field.patch(word, delta).ok_or(TierError::TooLarge {
                 tier: TierName::Fast,
@@ -1442,10 +1598,8 @@ impl DirectEncodeSink {
             write_word(out.code.as_mut_slice(), fix.at, patched)?;
         }
 
-        let code_words = u32_of(out.code.len() / 4).ok_or(TierError::TooLarge {
-            tier: TierName::Fast,
-            what: "TPDE index",
-        })?;
+        let code_words = u32_of(out.code.len() / 4)
+            .ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE index" })?;
         let stack_slots = self.spill_count.saturating_add(self.spill_base / 8);
         let stats = TpdeStats { pinned_loop_phis: self.pinned_loop_phis, stack_slots, code_words };
         let out = core::mem::replace(out, Emitted::new());
@@ -1463,7 +1617,9 @@ impl DirectEncodeSink {
 
     #[inline]
     fn put(&mut self, word: u32) {
-        { self.out.code.extend_from_slice(&word.to_le_bytes()); }
+        {
+            self.out.code.extend_from_slice(&word.to_le_bytes());
+        }
     }
 
     fn emit_prologue(&mut self) {
@@ -1502,13 +1658,13 @@ impl DirectEncodeSink {
     }
 
     fn push_vreg_slot(&mut self, uses: u32) {
-        { 
+        {
             self.rem_uses.push(uses);
         };
-        { 
+        {
             self.pinned_reg.push(NONE_REG);
         };
-        { 
+        {
             self.val_reg.push(NONE_REG);
             self.spill_off.push(NONE);
         };
@@ -1580,14 +1736,18 @@ impl DirectEncodeSink {
             }
         }
         Err(TierError::Refused {
-            tier: TierName::Fast, inst: None, what: "all TPDE far spill registers locked",
+            tier: TierName::Fast,
+            inst: None,
+            what: "all TPDE far spill registers locked",
         })
     }
 
     fn st_sp(&mut self, rt: Reg, off: u32, scratch: Reg) -> Result<(), TierError> {
         if rt == scratch {
             return Err(TierError::Refused {
-                tier: TierName::Fast, inst: None, what: "TPDE spill scratch aliases its source",
+                tier: TierName::Fast,
+                inst: None,
+                what: "TPDE spill scratch aliases its source",
             });
         }
         if off / 8 < 4096 {
@@ -1602,7 +1762,9 @@ impl DirectEncodeSink {
     fn ensure_spill_slot(&mut self, vi: usize) -> Result<u32, TierError> {
         if !self.emit_frame {
             return Err(TierError::Refused {
-                tier: TierName::Fast, inst: None, what: "TPDE spill requires a frame",
+                tier: TierName::Fast,
+                inst: None,
+                what: "TPDE spill requires a frame",
             });
         }
         let slot = self.spill_off.as_mut_slice().get_mut(vi).ok_or(INVALID_SLOT)?;
@@ -1694,7 +1856,11 @@ impl DirectEncodeSink {
                         NONE_REG
                     } else {
                         let pinned = *self.pinned_reg.as_slice().get(vi).ok_or(INVALID_SLOT)?;
-                        if pinned != NONE_REG { pinned } else { *self.val_reg.as_slice().get(vi).ok_or(INVALID_SLOT)? }
+                        if pinned != NONE_REG {
+                            pinned
+                        } else {
+                            *self.val_reg.as_slice().get(vi).ok_or(INVALID_SLOT)?
+                        }
                     }
                 }
             };
@@ -1710,8 +1876,9 @@ impl DirectEncodeSink {
             AddrMode::BaseOff { base, .. }
             | AddrMode::PreIdx { base, .. }
             | AddrMode::PostIdx { base, .. } => self.operand_locks(&[data, base]),
-            AddrMode::ScaledIdx { base, idx, .. }
-            | AddrMode::UxtwIdx { base, idx, .. } => self.operand_locks(&[data, base, idx]),
+            AddrMode::ScaledIdx { base, idx, .. } | AddrMode::UxtwIdx { base, idx, .. } => {
+                self.operand_locks(&[data, base, idx])
+            }
         }
     }
 
@@ -1738,7 +1905,9 @@ impl DirectEncodeSink {
         }
         if best_r == NONE_REG {
             return Err(TierError::Refused {
-                tier: TierName::Fast, inst: None, what: "all TPDE local registers locked",
+                tier: TierName::Fast,
+                inst: None,
+                what: "all TPDE local registers locked",
             });
         }
         let victim_ri = usize::from(best_r);
@@ -1764,7 +1933,8 @@ impl DirectEncodeSink {
                 *self.val_reg.as_mut_slice().get_mut(to_idx(old)).ok_or(INVALID_SLOT)? = NONE_REG;
             }
             self.tick = self.tick.wrapping_add(1);
-            *self.regs.get_mut(ri).ok_or(INVALID_SLOT)? = RegSlot { val: v, dirty, last_touch: self.tick };
+            *self.regs.get_mut(ri).ok_or(INVALID_SLOT)? =
+                RegSlot { val: v, dirty, last_touch: self.tick };
             *self.val_reg.as_mut_slice().get_mut(to_idx(v)).ok_or(INVALID_SLOT)? = r_u8;
         }
         Ok(())
@@ -1792,7 +1962,9 @@ impl DirectEncodeSink {
         let vi = to_idx(v.0);
         if *self.rem_uses.as_slice().get(vi).ok_or(INVALID_SLOT)? == 0 {
             return Err(TierError::Refused {
-                tier: TierName::Fast, inst: None, what: "TPDE use after last use",
+                tier: TierName::Fast,
+                inst: None,
+                what: "TPDE use after last use",
             });
         }
         let pinned = *self.pinned_reg.as_slice().get(vi).ok_or(INVALID_SLOT)?;
@@ -1830,7 +2002,8 @@ impl DirectEncodeSink {
                 GprRole::Use => self.use_vreg(v, *lock)?,
                 GprRole::Def => {
                     self.ensure_vreg_slot(v);
-                    let pinned = *self.pinned_reg.as_slice().get(to_idx(v.0)).ok_or(INVALID_SLOT)?;
+                    let pinned =
+                        *self.pinned_reg.as_slice().get(to_idx(v.0)).ok_or(INVALID_SLOT)?;
                     if pinned != NONE_REG {
                         u32::from(pinned)
                     } else {
@@ -1851,9 +2024,13 @@ impl DirectEncodeSink {
             let uses = self.rem_uses.as_mut_slice().get_mut(vi).ok_or(INVALID_SLOT)?;
             if *uses != u32::MAX {
                 *uses = uses.checked_sub(1).ok_or(TierError::Refused {
-                    tier: TierName::Fast, inst: None, what: "TPDE operand read after last use",
+                    tier: TierName::Fast,
+                    inst: None,
+                    what: "TPDE operand read after last use",
                 })?;
-                if *uses == 0 && *self.pinned_reg.as_slice().get(vi).ok_or(INVALID_SLOT)? == NONE_REG {
+                if *uses == 0
+                    && *self.pinned_reg.as_slice().get(vi).ok_or(INVALID_SLOT)? == NONE_REG
+                {
                     let r = *self.val_reg.as_slice().get(vi).ok_or(INVALID_SLOT)?;
                     if r != NONE_REG {
                         *self.regs.get_mut(usize::from(r)).ok_or(INVALID_SLOT)? = RegSlot::EMPTY;
@@ -1870,7 +2047,9 @@ impl DirectEncodeSink {
             MReg::P(p) => self.clear_phys_binding(p)?,
             MReg::V(v) => {
                 let vi = to_idx(v.0);
-                if *self.pinned_reg.as_slice().get(vi).ok_or(INVALID_SLOT)? == NONE_REG && *self.rem_uses.as_slice().get(vi).ok_or(INVALID_SLOT)? > 0 {
+                if *self.pinned_reg.as_slice().get(vi).ok_or(INVALID_SLOT)? == NONE_REG
+                    && *self.rem_uses.as_slice().get(vi).ok_or(INVALID_SLOT)? > 0
+                {
                     // Release any stale local slot previously holding `v`.
                     let prev = *self.val_reg.as_slice().get(vi).ok_or(INVALID_SLOT)?;
                     if prev != NONE_REG && u32::from(prev) != reg {
@@ -1925,7 +2104,8 @@ impl DirectEncodeSink {
         for cycles in [false, true] {
             for i in 0..self.moves.len() {
                 let start = *self.moves.as_slice().get(i).ok_or(INVALID_SLOT)?;
-                let state = *self.copy_locations.as_slice().get(start.index(base)).ok_or(INVALID_SLOT)?;
+                let state =
+                    *self.copy_locations.as_slice().get(start.index(base)).ok_or(INVALID_SLOT)?;
                 if state.source.is_none() || (!cycles && state.readers != 0) {
                     continue;
                 }
@@ -1933,9 +2113,17 @@ impl DirectEncodeSink {
                     self.emit_single_move(MoveLoc::Reg(CYCLE_TMP), start)?;
                 }
                 let mut dst = start;
-                while let Some(src) = self.copy_locations.as_mut_slice().get_mut(dst.index(base)).ok_or(INVALID_SLOT)?.source.take() {
+                while let Some(src) = self
+                    .copy_locations
+                    .as_mut_slice()
+                    .get_mut(dst.index(base))
+                    .ok_or(INVALID_SLOT)?
+                    .source
+                    .take()
+                {
                     let si = src.index(base);
-                    let source = self.copy_locations.as_mut_slice().get_mut(si).ok_or(INVALID_SLOT)?;
+                    let source =
+                        self.copy_locations.as_mut_slice().get_mut(si).ok_or(INVALID_SLOT)?;
                     source.readers = source.readers.checked_sub(1).ok_or(INVALID_SLOT)?;
                     let readers = source.readers;
                     if cycles && src == start {
@@ -1956,14 +2144,16 @@ impl DirectEncodeSink {
     fn record_notes(&mut self, at: u32, notes: &[MNoteKind]) {
         for &note in notes {
             if let MNoteKind::Reloc { kind, target, addend } = note {
-                {  self.out.relocs.push(Reloc { at, in_relro: false, kind, target, addend }); }
+                {
+                    self.out.relocs.push(Reloc { at, in_relro: false, kind, target, addend });
+                }
             }
         }
     }
 
     fn emit_branch_to(&mut self, word: u32, field: Field, target: MBlock) {
         let at = self.here();
-        { 
+        {
             if self.fixups.is_empty() {
                 self.fixups.reserve(32);
             }
@@ -2057,19 +2247,33 @@ impl DirectEncodeSink {
                 let bytes = i32::try_from(size.byte_size()).unwrap_or(8);
                 let word = if off >= 0 && (off % bytes) == 0 && (off / bytes) <= 4095 {
                     let imm12 = u32::try_from(off / bytes).unwrap_or(0);
-                    if is_load { enc::ldr(enc_sz, rt, rn, imm12) } else { enc::str(enc_sz, rt, rn, imm12) }
+                    if is_load {
+                        enc::ldr(enc_sz, rt, rn, imm12)
+                    } else {
+                        enc::str(enc_sz, rt, rn, imm12)
+                    }
                 } else if (-256..=255).contains(&off) {
-                    if is_load { enc::ldur(enc_sz, rt, rn, off) } else { enc::stur(enc_sz, rt, rn, off) }
+                    if is_load {
+                        enc::ldur(enc_sz, rt, rn, off)
+                    } else {
+                        enc::stur(enc_sz, rt, rn, off)
+                    }
                 } else {
                     if rn == FAR_TMP || (!is_load && rt == FAR_TMP) {
                         return Err(TierError::Refused {
-                            tier: TierName::Fast, inst: None, what: "far address aliases X16",
+                            tier: TierName::Fast,
+                            inst: None,
+                            what: "far address aliases X16",
                         });
                     }
                     self.emit_mov_imm(FAR_TMP, i64::from(off).cast_unsigned(), true);
                     // Extended ADD with UXTX reads SP for Rn=31; shifted ADD reads XZR.
                     self.put(enc::add_uxtb(FAR_TMP, rn, FAR_TMP) | (0b011 << 13));
-                    if is_load { enc::ldr(enc_sz, rt, FAR_TMP, 0) } else { enc::str(enc_sz, rt, FAR_TMP, 0) }
+                    if is_load {
+                        enc::ldr(enc_sz, rt, FAR_TMP, 0)
+                    } else {
+                        enc::str(enc_sz, rt, FAR_TMP, 0)
+                    }
                 };
                 Ok(apply_signed(word))
             }
@@ -2096,7 +2300,9 @@ impl DirectEncodeSink {
             ResolvedAddr::PostIdx { rn, off } | ResolvedAddr::PreIdx { rn, off } => {
                 if rn != SP && rn == rt {
                     return Err(TierError::Refused {
-                        tier: TierName::Fast, inst: None, what: "overlapping TPDE memory writeback",
+                        tier: TierName::Fast,
+                        inst: None,
+                        what: "overlapping TPDE memory writeback",
                     });
                 }
                 let simm9 = i32::from(off);
@@ -2110,7 +2316,11 @@ impl DirectEncodeSink {
                 let is_post = matches!(addr, ResolvedAddr::PostIdx { .. });
                 let wb_bits: u32 = if is_post { 0x0400 } else { 0x0c00 };
                 let word = if size == MemSize::X64 && is_post {
-                    if is_load { enc::ldr_post(rt, rn, simm9) } else { enc::str_post(rt, rn, simm9) }
+                    if is_load {
+                        enc::ldr_post(rt, rn, simm9)
+                    } else {
+                        enc::str_post(rt, rn, simm9)
+                    }
                 } else if is_load {
                     enc::ldur(enc_sz, rt, rn, simm9) | wb_bits
                 } else {
@@ -2155,7 +2365,7 @@ impl MInstSink for DirectEncodeSink {
     #[inline]
     fn new_block(&mut self, _align16: bool) -> MBlock {
         let id = u32::try_from(self.block_at.len()).unwrap_or(u32::MAX);
-        { 
+        {
             self.block_at.push(NONE);
         };
         MBlock(id)
@@ -2166,7 +2376,7 @@ impl MInstSink for DirectEncodeSink {
             self.end_block()?;
         }
         let bi = to_idx(block.0);
-        { 
+        {
             while self.block_at.len() <= bi {
                 self.block_at.push(NONE);
             }
@@ -2208,7 +2418,9 @@ impl MInstSink for DirectEncodeSink {
                         continue;
                     }
                     *uses = uses.checked_sub(1).ok_or(TierError::Refused {
-                        tier: TierName::Fast, inst: None, what: "TPDE parallel copy after last use",
+                        tier: TierName::Fast,
+                        inst: None,
+                        what: "TPDE parallel copy after last use",
                     })?;
                 }
             }
@@ -2238,10 +2450,12 @@ impl MInstSink for DirectEncodeSink {
             let si = src_loc.index(self.spill_base);
             if matches!(di, 15..=17 | 31) || matches!(si, 15..=17) {
                 return Err(TierError::Refused {
-                    tier: TierName::Fast, inst: None, what: "parallel copy uses reserved register",
+                    tier: TierName::Fast,
+                    inst: None,
+                    what: "parallel copy uses reserved register",
                 });
             }
-            { 
+            {
                 while self.copy_locations.len() <= di.max(si) {
                     self.copy_locations.push(CopyLocation::default());
                 }
@@ -2252,10 +2466,13 @@ impl MInstSink for DirectEncodeSink {
             };
             if self.copy_locations.as_slice().get(di).ok_or(INVALID_SLOT)?.source.is_some() {
                 return Err(TierError::Refused {
-                    tier: TierName::Fast, inst: None, what: "parallel copy repeats destination",
+                    tier: TierName::Fast,
+                    inst: None,
+                    what: "parallel copy repeats destination",
                 });
             }
-            self.copy_locations.as_mut_slice().get_mut(di).ok_or(INVALID_SLOT)?.source = Some(src_loc);
+            self.copy_locations.as_mut_slice().get_mut(di).ok_or(INVALID_SLOT)?.source =
+                Some(src_loc);
             let source = self.copy_locations.as_mut_slice().get_mut(si).ok_or(INVALID_SLOT)?;
             source.readers = source.readers.checked_add(1).ok_or(INVALID_SLOT)?;
         }
@@ -2266,7 +2483,10 @@ impl MInstSink for DirectEncodeSink {
         for &(dst, src) in pairs {
             if let MReg::V(v) = src {
                 let vi = to_idx(v.0);
-                if vi < self.pinned_reg.len() && *self.rem_uses.as_slice().get(vi).ok_or(INVALID_SLOT)? == 0 && *self.pinned_reg.as_slice().get(vi).ok_or(INVALID_SLOT)? == NONE_REG {
+                if vi < self.pinned_reg.len()
+                    && *self.rem_uses.as_slice().get(vi).ok_or(INVALID_SLOT)? == 0
+                    && *self.pinned_reg.as_slice().get(vi).ok_or(INVALID_SLOT)? == NONE_REG
+                {
                     let r = *self.val_reg.as_slice().get(vi).ok_or(INVALID_SLOT)?;
                     if r != NONE_REG {
                         *self.regs.get_mut(usize::from(r)).ok_or(INVALID_SLOT)? = RegSlot::EMPTY;
@@ -2281,8 +2501,10 @@ impl MInstSink for DirectEncodeSink {
                     if *self.pinned_reg.as_slice().get(vi).ok_or(INVALID_SLOT)? == NONE_REG {
                         let r = *self.val_reg.as_slice().get(vi).ok_or(INVALID_SLOT)?;
                         if r != NONE_REG {
-                            *self.regs.get_mut(usize::from(r)).ok_or(INVALID_SLOT)? = RegSlot::EMPTY;
-                            *self.val_reg.as_mut_slice().get_mut(vi).ok_or(INVALID_SLOT)? = NONE_REG;
+                            *self.regs.get_mut(usize::from(r)).ok_or(INVALID_SLOT)? =
+                                RegSlot::EMPTY;
+                            *self.val_reg.as_mut_slice().get_mut(vi).ok_or(INVALID_SLOT)? =
+                                NONE_REG;
                         }
                     }
                 }
@@ -2300,10 +2522,14 @@ impl MInstSink for DirectEncodeSink {
         for note in notes {
             match note {
                 MNoteKind::Reloc { .. } | MNoteKind::Volatile | MNoteKind::CallClobbers { .. } => {}
-                MNoteKind::Trap { .. } | MNoteKind::Unwind { .. }
-                | MNoteKind::JumpTableAnchor { .. } | MNoteKind::LocalStub { .. } => {
+                MNoteKind::Trap { .. }
+                | MNoteKind::Unwind { .. }
+                | MNoteKind::JumpTableAnchor { .. }
+                | MNoteKind::LocalStub { .. } => {
                     return Err(TierError::Refused {
-                        tier: TierName::Fast, inst: None, what: "unsupported TPDE instruction metadata",
+                        tier: TierName::Fast,
+                        inst: None,
+                        what: "unsupported TPDE instruction metadata",
                     });
                 }
             }
@@ -2312,35 +2538,64 @@ impl MInstSink for DirectEncodeSink {
         // changing liveness or emitting a spill for any operand.
         let bits = |wide: bool| if wide { 64u8 } else { 32u8 };
         let invalid = || TierError::Refused {
-            tier: TierName::Fast, inst: None, what: "out-of-range TPDE instruction field",
+            tier: TierName::Fast,
+            inst: None,
+            what: "out-of-range TPDE instruction field",
         };
         match op {
             MOp::AddImm { imm12, .. } | MOp::SubImm { imm12, .. } | MOp::CmpImm { imm12, .. }
-                if imm12 > 4095 => return Err(invalid()),
-            MOp::AddReg { shift, wide, .. } | MOp::SubReg { shift, wide, .. }
-            | MOp::LogicalReg { shift, wide, .. } | MOp::Mvn { shift, wide, .. }
+                if imm12 > 4095 =>
+            {
+                return Err(invalid());
+            }
+            MOp::AddReg { shift, wide, .. }
+            | MOp::SubReg { shift, wide, .. }
+            | MOp::LogicalReg { shift, wide, .. }
+            | MOp::Mvn { shift, wide, .. }
             | MOp::CmpReg { shift, wide, .. }
-                if shift.is_some_and(|sh| sh.amount() >= bits(wide)) => return Err(invalid()),
+                if shift.is_some_and(|sh| sh.amount() >= bits(wide)) =>
+            {
+                return Err(invalid());
+            }
             MOp::Ubfm { immr, imms, wide, .. } | MOp::Sbfm { immr, imms, wide, .. }
-                if immr >= bits(wide) || imms >= bits(wide) => return Err(invalid()),
+                if immr >= bits(wide) || imms >= bits(wide) =>
+            {
+                return Err(invalid());
+            }
             MOp::Bfxil { lsb, width, wide, .. }
-                if width == 0 || lsb.saturating_add(width) > bits(wide) => return Err(invalid()),
+                if width == 0 || lsb.saturating_add(width) > bits(wide) =>
+            {
+                return Err(invalid());
+            }
             MOp::Extr { lsb, wide, .. } if lsb >= bits(wide) => return Err(invalid()),
             MOp::CcmpImm { imm5, nzcv, .. } if imm5 > 31 || nzcv > 15 => return Err(invalid()),
             MOp::CcmpReg { nzcv, .. } if nzcv > 15 => return Err(invalid()),
             MOp::Tbz { bit, .. } | MOp::Tbnz { bit, .. } if bit >= 64 => return Err(invalid()),
-            MOp::Ldr { addr: AddrMode::ScaledIdx { shift, .. } | AddrMode::UxtwIdx { shift, .. }, size, .. }
-            | MOp::Str { addr: AddrMode::ScaledIdx { shift, .. } | AddrMode::UxtwIdx { shift, .. }, size, .. }
-                if shift != 0 && shift != size.scale_shift() => return Err(invalid()),
+            MOp::Ldr {
+                addr: AddrMode::ScaledIdx { shift, .. } | AddrMode::UxtwIdx { shift, .. },
+                size,
+                ..
+            }
+            | MOp::Str {
+                addr: AddrMode::ScaledIdx { shift, .. } | AddrMode::UxtwIdx { shift, .. },
+                size,
+                ..
+            } if shift != 0 && shift != size.scale_shift() => return Err(invalid()),
             MOp::Bl | MOp::Blr { .. } if !self.emit_frame => {
                 return Err(TierError::Refused {
-                    tier: TierName::Fast, inst: None, what: "TPDE call requires a saved link register",
+                    tier: TierName::Fast,
+                    inst: None,
+                    what: "TPDE call requires a saved link register",
                 });
             }
             MOp::BExt | MOp::Br { .. }
-                if self.emit_frame && (matches!(op, MOp::BExt) || flags.contains(MInstFlags::CALL)) => {
+                if self.emit_frame
+                    && (matches!(op, MOp::BExt) || flags.contains(MInstFlags::CALL)) =>
+            {
                 return Err(TierError::Refused {
-                    tier: TierName::Fast, inst: None, what: "TPDE tail branch bypasses frame teardown",
+                    tier: TierName::Fast,
+                    inst: None,
+                    what: "TPDE tail branch bypasses frame teardown",
                 });
             }
             MOp::Mov { dst, src, wide } => {
@@ -2875,7 +3130,9 @@ impl MInstSink for DirectEncodeSink {
                 if let Some(base) = wb_base {
                     if base == dst {
                         return Err(TierError::Refused {
-                            tier: TierName::Fast, inst: None, what: "overlapping TPDE Ldr outputs",
+                            tier: TierName::Fast,
+                            inst: None,
+                            what: "overlapping TPDE Ldr outputs",
                         });
                     }
                     self.prepare_writeback(base, lock)?;
@@ -2907,7 +3164,9 @@ impl MInstSink for DirectEncodeSink {
             MOp::Ldp { dst0, dst1, base, off, size, post_idx, pre_idx } => {
                 if dst0 == dst1 {
                     return Err(TierError::Refused {
-                        tier: TierName::Fast, inst: None, what: "Ldp destination registers alias",
+                        tier: TierName::Fast,
+                        inst: None,
+                        what: "Ldp destination registers alias",
                     });
                 }
                 let mut lock = self.operand_locks(&[base, dst0, dst1])?;
@@ -2916,20 +3175,29 @@ impl MInstSink for DirectEncodeSink {
                 let r1 = self.gpr(dst1, GprRole::Def, Reg31::Zr, &mut lock)?;
                 if r0 == r1 {
                     return Err(TierError::Refused {
-                        tier: TierName::Fast, inst: None, what: "Ldp destination registers alias",
+                        tier: TierName::Fast,
+                        inst: None,
+                        what: "Ldp destination registers alias",
                     });
                 }
-                if (pre_idx || post_idx) && rn != SP
+                if (pre_idx || post_idx)
+                    && rn != SP
                     && (base == dst0 || base == dst1 || rn == r0 || rn == r1)
                 {
                     return Err(TierError::Refused {
-                        tier: TierName::Fast, inst: None, what: "overlapping TPDE Ldp writeback",
+                        tier: TierName::Fast,
+                        inst: None,
+                        what: "overlapping TPDE Ldp writeback",
                     });
                 }
                 let off32 = pair_offset(off, size, post_idx, pre_idx)?;
                 let word = match size {
-                    MemSize::X64 => set_pair_mode(enc::ldp_off(r0, r1, rn, off32), post_idx, pre_idx),
-                    MemSize::W32 => set_pair_mode(enc::ldp_w_off(r0, r1, rn, off32), post_idx, pre_idx),
+                    MemSize::X64 => {
+                        set_pair_mode(enc::ldp_off(r0, r1, rn, off32), post_idx, pre_idx)
+                    }
+                    MemSize::W32 => {
+                        set_pair_mode(enc::ldp_w_off(r0, r1, rn, off32), post_idx, pre_idx)
+                    }
                     MemSize::B8 | MemSize::H16 | MemSize::S32 | MemSize::D64 | MemSize::Q128 => {
                         return Err(TierError::Refused {
                             tier: TierName::Fast,
@@ -2955,13 +3223,19 @@ impl MInstSink for DirectEncodeSink {
                 let rn = self.gpr(base, GprRole::Use, Reg31::Sp, &mut lock)?;
                 if (pre_idx || post_idx) && rn != SP && (rn == r0 || rn == r1) {
                     return Err(TierError::Refused {
-                        tier: TierName::Fast, inst: None, what: "overlapping TPDE Stp writeback",
+                        tier: TierName::Fast,
+                        inst: None,
+                        what: "overlapping TPDE Stp writeback",
                     });
                 }
                 let off32 = pair_offset(off, size, post_idx, pre_idx)?;
                 let word = match size {
-                    MemSize::X64 => set_pair_mode(enc::stp_off(r0, r1, rn, off32), post_idx, pre_idx),
-                    MemSize::W32 => set_pair_mode(enc::stp_w_off(r0, r1, rn, off32), post_idx, pre_idx),
+                    MemSize::X64 => {
+                        set_pair_mode(enc::stp_off(r0, r1, rn, off32), post_idx, pre_idx)
+                    }
+                    MemSize::W32 => {
+                        set_pair_mode(enc::stp_w_off(r0, r1, rn, off32), post_idx, pre_idx)
+                    }
                     MemSize::B8 | MemSize::H16 | MemSize::S32 | MemSize::D64 | MemSize::Q128 => {
                         return Err(TierError::Refused {
                             tier: TierName::Fast,
@@ -2984,9 +3258,12 @@ impl MInstSink for DirectEncodeSink {
                 let mut lock = self.operand_locks(&[dst])?;
                 // No spill may split a pinned ADRP pair or the GOT call recognizer's
                 // contiguous ADRP, LDR and BLR. A clean victim needs no store.
-                if notes.iter().any(|n| matches!(n, MNoteKind::Reloc {
-                    kind: RelocKind::GotPage21 | RelocKind::Page21, ..
-                })) {
+                if notes.iter().any(|n| {
+                    matches!(
+                        n,
+                        MNoteKind::Reloc { kind: RelocKind::GotPage21 | RelocKind::Page21, .. }
+                    )
+                }) {
                     self.flush_dirty_live_locals(0)?;
                 }
                 let rd = self.gpr(dst, GprRole::Def, Reg31::Zr, &mut lock)?;
@@ -3110,7 +3387,12 @@ impl MInstSink for DirectEncodeSink {
             // Popcnt's sole SIMD temporary is fixed, caller-saved V30. It never
             // reaches an allocator, spill, block boundary or call.
             MOp::FpAlu {
-                op: crate::opt::mfunc::FpAluOp::MovFromGpr, dst, rn, rm: None, ra: None, double,
+                op: crate::opt::mfunc::FpAluOp::MovFromGpr,
+                dst,
+                rn,
+                rm: None,
+                ra: None,
+                double,
             } if dst == MReg::vec(30) => {
                 let mut lock = self.operand_locks(&[rn])?;
                 let src = self.gpr(rn, GprRole::Use, Reg31::Zr, &mut lock)?;
@@ -3119,14 +3401,21 @@ impl MInstSink for DirectEncodeSink {
                 self.finish_use(rn)?;
             }
             MOp::FpAlu {
-                op: crate::opt::mfunc::FpAluOp::MovToGpr, dst, rn, rm: None, ra: None, double: true,
+                op: crate::opt::mfunc::FpAluOp::MovToGpr,
+                dst,
+                rn,
+                rm: None,
+                ra: None,
+                double: true,
             } if rn == MReg::vec(30) => {
                 let mut lock = self.operand_locks(&[dst])?;
                 let rd = self.gpr(dst, GprRole::Def, Reg31::Zr, &mut lock)?;
                 self.put(enc::fmov_from_d(rd, 30));
                 self.finish_def(dst, rd)?;
             }
-            MOp::RawWord { word, .. } if word == enc::cnt_8b(30, 30) || word == enc::addv_8b(30, 30) => {
+            MOp::RawWord { word, .. }
+                if word == enc::cnt_8b(30, 30) || word == enc::addv_8b(30, 30) =>
+            {
                 let at = self.here();
                 self.put(word);
                 self.record_notes(at, notes);
@@ -3228,8 +3517,16 @@ mod tests {
 
         // entry: i = 1, acc = 0 -> jump head
         sink.begin_block(b_entry, false)?;
-        sink.emit_inst(MOp::MovImm { dst: MReg::V(v_one), imm: 1, wide: true }, MInstFlags::NONE, &[])?;
-        sink.emit_inst(MOp::MovImm { dst: MReg::V(v_zero), imm: 0, wide: true }, MInstFlags::NONE, &[])?;
+        sink.emit_inst(
+            MOp::MovImm { dst: MReg::V(v_one), imm: 1, wide: true },
+            MInstFlags::NONE,
+            &[],
+        )?;
+        sink.emit_inst(
+            MOp::MovImm { dst: MReg::V(v_zero), imm: 0, wide: true },
+            MInstFlags::NONE,
+            &[],
+        )?;
         sink.emit_parallel_copy(
             &[(MReg::V(v_i), MReg::V(v_one)), (MReg::V(v_acc), MReg::V(v_zero))],
             MInstFlags::NONE,
@@ -3244,7 +3541,11 @@ mod tests {
             MInstFlags::NONE,
             &[],
         )?;
-        sink.emit_inst(MOp::BCond { cond: MCond::Hi, target: b_exit }, MInstFlags::TERMINATOR, &[])?;
+        sink.emit_inst(
+            MOp::BCond { cond: MCond::Hi, target: b_exit },
+            MInstFlags::TERMINATOR,
+            &[],
+        )?;
         sink.end_block()?;
 
         // body: acc2 = acc + i; i2 = i + 1; (i, acc) <- (i2, acc2); b head
@@ -3295,30 +3596,78 @@ mod tests {
     fn sum_loop_specs() -> [VRegLivenessSpec; 7] {
         [
             // v0 = n (entry param, live across loop [0..=2])
-            VRegLivenessSpec { first_rpo: 0, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
+            VRegLivenessSpec {
+                first_rpo: 0,
+                last_rpo: 2,
+                use_count: 1,
+                loop_depth: 1,
+                is_loop_phi: false,
+            },
             // v1 = i (loop-header phi, depth 1)
-            VRegLivenessSpec { first_rpo: 1, last_rpo: 2, use_count: 3, loop_depth: 1, is_loop_phi: true },
+            VRegLivenessSpec {
+                first_rpo: 1,
+                last_rpo: 2,
+                use_count: 3,
+                loop_depth: 1,
+                is_loop_phi: true,
+            },
             // v2 = acc (loop-header phi, depth 1)
-            VRegLivenessSpec { first_rpo: 1, last_rpo: 3, use_count: 2, loop_depth: 1, is_loop_phi: true },
+            VRegLivenessSpec {
+                first_rpo: 1,
+                last_rpo: 3,
+                use_count: 2,
+                loop_depth: 1,
+                is_loop_phi: true,
+            },
             // v3 = one (entry temp)
-            VRegLivenessSpec { first_rpo: 0, last_rpo: 0, use_count: 1, loop_depth: 0, is_loop_phi: false },
+            VRegLivenessSpec {
+                first_rpo: 0,
+                last_rpo: 0,
+                use_count: 1,
+                loop_depth: 0,
+                is_loop_phi: false,
+            },
             // v4 = zero (entry temp)
-            VRegLivenessSpec { first_rpo: 0, last_rpo: 0, use_count: 1, loop_depth: 0, is_loop_phi: false },
+            VRegLivenessSpec {
+                first_rpo: 0,
+                last_rpo: 0,
+                use_count: 1,
+                loop_depth: 0,
+                is_loop_phi: false,
+            },
             // v5 = acc2 (body temp)
-            VRegLivenessSpec { first_rpo: 2, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
+            VRegLivenessSpec {
+                first_rpo: 2,
+                last_rpo: 2,
+                use_count: 1,
+                loop_depth: 1,
+                is_loop_phi: false,
+            },
             // v6 = i2 (body temp)
-            VRegLivenessSpec { first_rpo: 2, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
+            VRegLivenessSpec {
+                first_rpo: 2,
+                last_rpo: 2,
+                use_count: 1,
+                loop_depth: 1,
+                is_loop_phi: false,
+            },
         ]
     }
 
     #[test]
     fn pins_and_explicit_operands_respect_frame_and_sfi_registers() {
         let specs = [VRegLivenessSpec {
-            first_rpo: 0, last_rpo: 1, use_count: 1, loop_depth: 1, is_loop_phi: true,
+            first_rpo: 0,
+            last_rpo: 1,
+            use_count: 1,
+            loop_depth: 1,
+            is_loop_phi: true,
         }; 9];
         let options = |emit_frame| DirectEncodeOpts {
-            machine: arm64_machine(), plan: TpdeLivenessPlan::from_vreg_specs(&specs),
-            stack_bytes: 0, emit_frame,
+            machine: arm64_machine(),
+            plan: TpdeLivenessPlan::from_vreg_specs(&specs),
+            stack_bytes: 0,
+            emit_frame,
         };
         assert!(DirectEncodeSink::new(options(false)).is_err());
         let opts = options(true);
@@ -3334,7 +3683,8 @@ mod tests {
         let bad_load = MOp::Ldr {
             dst: MReg::gpr(0),
             addr: AddrMode::ScaledIdx { base: MReg::gpr(1), idx: MReg::gpr(2), shift: 2 },
-            size: MemSize::X64, signed: false,
+            size: MemSize::X64,
+            signed: false,
         };
         assert!(sink.emit_inst(bad_load, MInstFlags::MEM_READ, &[]).is_err());
         assert_eq!(sink.spill_count, 0);
@@ -3356,8 +3706,10 @@ mod tests {
     #[test]
     fn frameless_stream_cannot_overwrite_caller_stack_or_link_register() {
         let options = |stack_bytes| DirectEncodeOpts {
-            machine: arm64_machine(), plan: TpdeLivenessPlan::empty(),
-            stack_bytes, emit_frame: false,
+            machine: arm64_machine(),
+            plan: TpdeLivenessPlan::empty(),
+            stack_bytes,
+            emit_frame: false,
         };
         assert!(DirectEncodeSink::new(options(8)).is_err());
         let mut sink = must_ok(DirectEncodeSink::new(options(0)));
@@ -3374,8 +3726,10 @@ mod tests {
     #[test]
     fn streamed_fields_reject_overflow_instead_of_changing_the_instruction() {
         let mut sink = must_ok(DirectEncodeSink::new(DirectEncodeOpts {
-            machine: arm64_machine(), plan: TpdeLivenessPlan::empty(),
-            stack_bytes: 0, emit_frame: false,
+            machine: arm64_machine(),
+            plan: TpdeLivenessPlan::empty(),
+            stack_bytes: 0,
+            emit_frame: false,
         }));
         let target = sink.new_block(false);
         must_ok(sink.begin_block(target, false));
@@ -3395,11 +3749,14 @@ mod tests {
             MOp::Tbz { rt: rn, bit: 64, target },
             MOp::Tbnz { rt: rn, bit: 64, target },
             MOp::Ldr {
-                dst, addr: AddrMode::ScaledIdx { base: rn, idx: dst, shift: 1 },
-                size: MemSize::X64, signed: false,
+                dst,
+                addr: AddrMode::ScaledIdx { base: rn, idx: dst, shift: 1 },
+                size: MemSize::X64,
+                signed: false,
             },
             MOp::Str {
-                src: dst, addr: AddrMode::UxtwIdx { base: rn, idx: dst, shift: 3 },
+                src: dst,
+                addr: AddrMode::UxtwIdx { base: rn, idx: dst, shift: 3 },
                 size: MemSize::W32,
             },
         ] {
@@ -3408,7 +3765,10 @@ mod tests {
         assert!(sink.out.code.is_empty());
         let op = MOp::CmpImm { rn, imm12: 4095, shift12: true, wide: true };
         must_ok(sink.emit_inst(op, MInstFlags::NONE, &[]));
-        assert_eq!(sink.out.code.as_slice(), &crate::enc::subs_imm(31, 0, 4095, true).to_le_bytes());
+        assert_eq!(
+            sink.out.code.as_slice(),
+            &crate::enc::subs_imm(31, 0, 4095, true).to_le_bytes()
+        );
     }
 
     #[test]
@@ -3416,7 +3776,11 @@ mod tests {
         let sum = crate::tests::sum_func();
         let plan = TpdeLivenessPlan::analyze_lir(sum.view());
 
-        assert_eq!(plan.rpo_order.as_slice(), &[0, 1, 2, 3], "loop body must stay contiguous in RPO");
+        assert_eq!(
+            plan.rpo_order.as_slice(),
+            &[0, 1, 2, 3],
+            "loop body must stay contiguous in RPO"
+        );
         assert!(
             plan.pinned_loop_phis >= 2,
             "expected both sum_func loop-header phis (i, acc) pinned to X19..X22, got {}",
@@ -3428,15 +3792,18 @@ mod tests {
 
     #[test]
     fn one_generic_stream_drives_both_mfunc_sink_and_direct_encode_sink() {
-
         // 1. Stream into Opt-tier `MFuncSink` -> verifies cleanly with `mverify`.
         let mut mfunc_sink = MFuncSink::new(MFuncOpts {
             os: arm64_machine().os,
             is_ssa: true,
             ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
         });
-        let [v0, v1, v2, v3, v4, v5, v6] = core::array::from_fn(|_| mfunc_sink.alloc_vreg(VRegClass::Gpr64));
-        must_ok_msg(stream_sum_loop(&mut mfunc_sink, v0, v1, v2, v3, v4, v5, v6), "MFuncSink is infallible");
+        let [v0, v1, v2, v3, v4, v5, v6] =
+            core::array::from_fn(|_| mfunc_sink.alloc_vreg(VRegClass::Gpr64));
+        must_ok_msg(
+            stream_sum_loop(&mut mfunc_sink, v0, v1, v2, v3, v4, v5, v6),
+            "MFuncSink is infallible",
+        );
         let mut mfunc = must_ok_msg(mfunc_sink.finish(), "MFuncSink finishes");
         mfunc.rebuild_cfg();
         assert_eq!(mverify(&mfunc), Ok(()));
@@ -3500,8 +3867,12 @@ mod tests {
         let at = sink.out.code.len();
         must_ok(sink.emit_inst(
             MOp::AddReg {
-                dst, rn: MReg::V(v), rm: MReg::p(PReg::X9),
-                shift: None, wide: true, sets_flags: false,
+                dst,
+                rn: MReg::V(v),
+                rm: MReg::p(PReg::X9),
+                shift: None,
+                wide: true,
+                sets_flags: false,
             },
             MInstFlags::NONE,
             &[],
@@ -3538,9 +3909,7 @@ mod tests {
         }
         let at = sink.out.code.len();
         must_ok(sink.emit_inst(
-            MOp::CmpReg {
-                rn: MReg::V(spilled), rm: MReg::V(resident), shift: None, wide: true,
-            },
+            MOp::CmpReg { rn: MReg::V(spilled), rm: MReg::V(resident), shift: None, wide: true },
             MInstFlags::NONE,
             &[],
         ));
@@ -3600,7 +3969,13 @@ mod tests {
         let v = MReg::V(sink.alloc_temp_vreg(VRegClass::Gpr64, 1));
         let x9 = MReg::p(PReg::X9);
         let load = |dst0: MReg, dst1: MReg, base: MReg, post_idx: bool| MOp::Ldp {
-            dst0, dst1, base, off: 0, size: MemSize::X64, post_idx, pre_idx: false,
+            dst0,
+            dst1,
+            base,
+            off: 0,
+            size: MemSize::X64,
+            post_idx,
+            pre_idx: false,
         };
         must_ok(sink.emit_inst(load(v, x9, MReg::SP, false), MInstFlags::MEM_READ, &[]));
         let pair = u32::from_le_bytes(must_ok(sink.out.code[..].try_into()));
@@ -3621,15 +3996,20 @@ mod tests {
             load(v, x9, x9, true),
             load(v, x9, v, true),
             MOp::Ldr {
-                dst: x9, addr: AddrMode::PostIdx { base: x9, off: 8 },
-                size: MemSize::X64, signed: false,
+                dst: x9,
+                addr: AddrMode::PostIdx { base: x9, off: 8 },
+                size: MemSize::X64,
+                signed: false,
             },
-            MOp::Str {
-                src: x9, addr: AddrMode::PreIdx { base: x9, off: -8 }, size: MemSize::X64,
-            },
+            MOp::Str { src: x9, addr: AddrMode::PreIdx { base: x9, off: -8 }, size: MemSize::X64 },
             MOp::Stp {
-                src0: x9, src1: MReg::XZR, base: x9, off: 0, size: MemSize::X64,
-                post_idx: false, pre_idx: true,
+                src0: x9,
+                src1: MReg::XZR,
+                base: x9,
+                off: 0,
+                size: MemSize::X64,
+                post_idx: false,
+                pre_idx: true,
             },
         ] {
             assert!(matches!(
@@ -3696,9 +4076,13 @@ mod tests {
                 must_ok(sink.emit_inst(MOp::Ret, MInstFlags::TERMINATOR, &[]));
                 let result = sink.finish_emitted();
                 if distance == reach {
-                    assert!(matches!(result, Err(blaze_tier::TierError::TooLarge {
-                        what: "DirectEncodeSink branch displacement", ..
-                    })));
+                    assert!(matches!(
+                        result,
+                        Err(blaze_tier::TierError::TooLarge {
+                            what: "DirectEncodeSink branch displacement",
+                            ..
+                        })
+                    ));
                 } else {
                     assert!(result.is_ok());
                 }
@@ -3780,7 +4164,10 @@ mod tests {
             ),
             "emit ldr",
         );
-        must_ok_msg(sink.emit_inst(MOp::Blr { target: MReg::p(PReg::X16) }, MInstFlags::CALL, &[]), "emit blr");
+        must_ok_msg(
+            sink.emit_inst(MOp::Blr { target: MReg::p(PReg::X16) }, MInstFlags::CALL, &[]),
+            "emit blr",
+        );
         must_ok_msg(sink.emit_inst(MOp::Ret, MInstFlags::TERMINATOR, &[]), "emit ret");
         must_ok_msg(sink.end_block(), "end");
 
@@ -3794,16 +4181,13 @@ mod tests {
 
     #[test]
     fn tpde_a64_data_addr_checks_transitive_relocations_before_encoding() {
+        use blaze_lir::Ty;
         use blaze_lir::builder::{Builder, DataReloc, Full, Param, Variadic};
         use blaze_lir::func::{BlockKind, Conv, RefKind};
-        use blaze_lir::Ty;
 
-        for (align, offset, tls, admitted) in [
-            (3, 0, false, true),
-            (13, 0, false, false),
-            (3, 1, false, false),
-            (3, 0, true, false),
-        ] {
+        for (align, offset, tls, admitted) in
+            [(3, 0, false, true), (13, 0, false, false), (3, 1, false, false), (3, 0, true, false)]
+        {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
             b.set_signature(sig);
@@ -3820,7 +4204,10 @@ mod tests {
                 let verified = must_ok_msg(blaze_lir::verify(f.view()), "data address verifies");
                 let (out, _) = must_ok_msg(
                     crate::opt::misel::emit_tpde_stream_a64(
-                        verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot,
+                        verified,
+                        &NoNames,
+                        arm64_machine(),
+                        crate::CallMode::GotSlot,
                     ),
                     "admitted data address streams",
                 );
@@ -3861,9 +4248,15 @@ mod tests {
             assert!(supports_tpde_stream(f.view()));
             let verified = must_ok(verify(f.view()));
             let (stream, _) = must_ok(crate::opt::misel::emit_tpde_stream_a64(
-                verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot,
+                verified,
+                &NoNames,
+                arm64_machine(),
+                crate::CallMode::GotSlot,
             ));
-            let mut words = stream.code.chunks_exact(4).map(|bytes| u32::from_le_bytes(must_ok(bytes.try_into())));
+            let mut words = stream
+                .code
+                .chunks_exact(4)
+                .map(|bytes| u32::from_le_bytes(must_ok(bytes.try_into())));
             assert!(words.any(|word| word & !31 == sf(false, cset(0, Cond::Hs))));
             assert!(words.any(|word| word & !(31 << 5) == sf(false, cmp_imm(0, 1))));
         }
@@ -3898,8 +4291,12 @@ mod tests {
                 return;
             }
             let (out, _) = crate::opt::misel::emit_tpde_stream_a64(
-                verified, &NoNames, arm64_machine(), crate::CallMode::GotSlot,
-            ).unwrap_or_else(|err| panic!("{op:?} {from:?} -> {to:?}: {err:?}"));
+                verified,
+                &NoNames,
+                arm64_machine(),
+                crate::CallMode::GotSlot,
+            )
+            .unwrap_or_else(|err| panic!("{op:?} {from:?} -> {to:?}: {err:?}"));
             let sealed = must_ok_msg(seal(out), "conversion seals");
             let mut bytes = Vec::new();
             encode(&sealed, &mut bytes);
@@ -4021,7 +4418,8 @@ mod tests {
         use super::{
             AddrMode, Alloc, DirectEncodeOpts, DirectEncodeSink, MCond, MInstFlags, MInstSink,
             MNoteKind, MOp, MReg, MemSize, NoNames, PReg, RelocKind, TpdeLivenessPlan, VReg,
-            VRegLivenessSpec, Vec, arm64_machine, stream_sum_loop, sum_loop_specs, supports_tpde_stream,
+            VRegLivenessSpec, Vec, arm64_machine, stream_sum_loop, sum_loop_specs,
+            supports_tpde_stream,
         };
         use crate::test_support::must_ok_msg;
         use crate::tests::run;
@@ -4066,7 +4464,10 @@ mod tests {
             let exec = must_ok_msg(
                 Executable::written(view.code().len(), 16, |code, relro_buf| {
                     let relro = &mut relro_buf[..view.relro().len()];
-                    let at = At { code: (code.as_ptr().addr() as u64), relro: (relro.as_ptr().addr() as u64) };
+                    let at = At {
+                        code: (code.as_ptr().addr() as u64),
+                        relro: (relro.as_ptr().addr() as u64),
+                    };
                     let mut words = NoWords;
                     done = place(&view, sym, at, &mut words, code, relro);
                 }),
@@ -4119,18 +4520,66 @@ mod tests {
             // Computes fib(n) via parallel-copy swap `(a, b) <- (b, a + b)` + branch diamond.
             let specs = [
                 // v0 = n (loop invariant)
-                VRegLivenessSpec { first_rpo: 0, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
+                VRegLivenessSpec {
+                    first_rpo: 0,
+                    last_rpo: 2,
+                    use_count: 1,
+                    loop_depth: 1,
+                    is_loop_phi: false,
+                },
                 // v1 = i (loop phi)
-                VRegLivenessSpec { first_rpo: 1, last_rpo: 2, use_count: 2, loop_depth: 1, is_loop_phi: true },
+                VRegLivenessSpec {
+                    first_rpo: 1,
+                    last_rpo: 2,
+                    use_count: 2,
+                    loop_depth: 1,
+                    is_loop_phi: true,
+                },
                 // v2 = a (loop phi)
-                VRegLivenessSpec { first_rpo: 1, last_rpo: 3, use_count: 2, loop_depth: 1, is_loop_phi: true },
+                VRegLivenessSpec {
+                    first_rpo: 1,
+                    last_rpo: 3,
+                    use_count: 2,
+                    loop_depth: 1,
+                    is_loop_phi: true,
+                },
                 // v3 = b (loop phi)
-                VRegLivenessSpec { first_rpo: 1, last_rpo: 2, use_count: 2, loop_depth: 1, is_loop_phi: true },
+                VRegLivenessSpec {
+                    first_rpo: 1,
+                    last_rpo: 2,
+                    use_count: 2,
+                    loop_depth: 1,
+                    is_loop_phi: true,
+                },
                 // v4 = zero, v5 = one, v6 = next_b, v7 = next_i
-                VRegLivenessSpec { first_rpo: 0, last_rpo: 0, use_count: 2, loop_depth: 0, is_loop_phi: false },
-                VRegLivenessSpec { first_rpo: 0, last_rpo: 0, use_count: 1, loop_depth: 0, is_loop_phi: false },
-                VRegLivenessSpec { first_rpo: 2, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
-                VRegLivenessSpec { first_rpo: 2, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
+                VRegLivenessSpec {
+                    first_rpo: 0,
+                    last_rpo: 0,
+                    use_count: 2,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 0,
+                    last_rpo: 0,
+                    use_count: 1,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 2,
+                    last_rpo: 2,
+                    use_count: 1,
+                    loop_depth: 1,
+                    is_loop_phi: false,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 2,
+                    last_rpo: 2,
+                    use_count: 1,
+                    loop_depth: 1,
+                    is_loop_phi: false,
+                },
             ];
             let plan = TpdeLivenessPlan::from_vreg_specs(&specs);
             assert_eq!(plan.pinned_loop_phis, 3);
@@ -4153,11 +4602,19 @@ mod tests {
 
             must_ok_msg(sink.begin_block(b_entry, false), "entry");
             must_ok_msg(
-                sink.emit_inst(MOp::MovImm { dst: MReg::V(VReg(4)), imm: 0, wide: true }, MInstFlags::NONE, &[]),
+                sink.emit_inst(
+                    MOp::MovImm { dst: MReg::V(VReg(4)), imm: 0, wide: true },
+                    MInstFlags::NONE,
+                    &[],
+                ),
                 "0",
             );
             must_ok_msg(
-                sink.emit_inst(MOp::MovImm { dst: MReg::V(VReg(5)), imm: 1, wide: true }, MInstFlags::NONE, &[]),
+                sink.emit_inst(
+                    MOp::MovImm { dst: MReg::V(VReg(5)), imm: 1, wide: true },
+                    MInstFlags::NONE,
+                    &[],
+                ),
                 "1",
             );
             must_ok_msg(
@@ -4171,20 +4628,32 @@ mod tests {
                 ),
                 "init phis",
             );
-            must_ok_msg(sink.emit_inst(MOp::B { target: b_head }, MInstFlags::TERMINATOR, &[]), "b head");
+            must_ok_msg(
+                sink.emit_inst(MOp::B { target: b_head }, MInstFlags::TERMINATOR, &[]),
+                "b head",
+            );
             must_ok_msg(sink.end_block(), "end entry");
 
             must_ok_msg(sink.begin_block(b_head, true), "head");
             must_ok_msg(
                 sink.emit_inst(
-                    MOp::CmpReg { rn: MReg::V(VReg(1)), rm: MReg::V(VReg(0)), shift: None, wide: true },
+                    MOp::CmpReg {
+                        rn: MReg::V(VReg(1)),
+                        rm: MReg::V(VReg(0)),
+                        shift: None,
+                        wide: true,
+                    },
                     MInstFlags::NONE,
                     &[],
                 ),
                 "cmp",
             );
             must_ok_msg(
-                sink.emit_inst(MOp::BCond { cond: MCond::Hs, target: b_exit }, MInstFlags::TERMINATOR, &[]),
+                sink.emit_inst(
+                    MOp::BCond { cond: MCond::Hs, target: b_exit },
+                    MInstFlags::TERMINATOR,
+                    &[],
+                ),
                 "b.hs",
             );
             must_ok_msg(sink.end_block(), "end head");
@@ -4232,7 +4701,10 @@ mod tests {
                 ),
                 "swap phis",
             );
-            must_ok_msg(sink.emit_inst(MOp::B { target: b_head }, MInstFlags::TERMINATOR, &[]), "b head");
+            must_ok_msg(
+                sink.emit_inst(MOp::B { target: b_head }, MInstFlags::TERMINATOR, &[]),
+                "b head",
+            );
             must_ok_msg(sink.end_block(), "end body");
 
             must_ok_msg(sink.begin_block(b_exit, false), "exit");
@@ -4249,7 +4721,8 @@ mod tests {
 
             let out = must_ok_msg(sink.finish(), "seals");
             let exec = place_sealed(&out.sealed);
-            let cases = [(0u64, 0u64), (1, 1), (2, 1), (5, 5), (10, 55), (20, 6765), (40, 102_334_155)];
+            let cases =
+                [(0u64, 0u64), (1, 1), (2, 1), (5, 5), (10, 55), (20, 6765), (40, 102_334_155)];
             for (n, want) in cases {
                 assert_eq!(run::call(&exec, [n, 0, 0, 0]), want, "DirectEncodeSink fib({n})");
             }
@@ -4261,15 +4734,51 @@ mod tests {
             // exercises canonical spill/reload across branches + explicit stack slot Ldr/Str).
             let specs = [
                 // v0 = x (entry Str + CmpReg + then SubReg + else Mul)
-                VRegLivenessSpec { first_rpo: 0, last_rpo: 3, use_count: 4, loop_depth: 0, is_loop_phi: false },
+                VRegLivenessSpec {
+                    first_rpo: 0,
+                    last_rpo: 3,
+                    use_count: 4,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
                 // v1 = y (entry CmpReg + then SubReg + else Mul)
-                VRegLivenessSpec { first_rpo: 0, last_rpo: 2, use_count: 3, loop_depth: 0, is_loop_phi: false },
+                VRegLivenessSpec {
+                    first_rpo: 0,
+                    last_rpo: 2,
+                    use_count: 3,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
                 // v2 = merge phi (written by then/else parallel copies, read in merge)
-                VRegLivenessSpec { first_rpo: 3, last_rpo: 3, use_count: 1, loop_depth: 0, is_loop_phi: false },
+                VRegLivenessSpec {
+                    first_rpo: 3,
+                    last_rpo: 3,
+                    use_count: 1,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
                 // v3 = arm temp, v4 = loaded stack val, v5 = final sum
-                VRegLivenessSpec { first_rpo: 1, last_rpo: 2, use_count: 2, loop_depth: 0, is_loop_phi: false },
-                VRegLivenessSpec { first_rpo: 3, last_rpo: 3, use_count: 1, loop_depth: 0, is_loop_phi: false },
-                VRegLivenessSpec { first_rpo: 3, last_rpo: 3, use_count: 1, loop_depth: 0, is_loop_phi: false },
+                VRegLivenessSpec {
+                    first_rpo: 1,
+                    last_rpo: 2,
+                    use_count: 2,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 3,
+                    last_rpo: 3,
+                    use_count: 1,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 3,
+                    last_rpo: 3,
+                    use_count: 1,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
             ];
             let plan = TpdeLivenessPlan::from_vreg_specs(&specs);
             assert_eq!(plan.pinned_loop_phis, 0);
@@ -4307,14 +4816,23 @@ mod tests {
             );
             must_ok_msg(
                 sink.emit_inst(
-                    MOp::CmpReg { rn: MReg::V(VReg(0)), rm: MReg::V(VReg(1)), shift: None, wide: true },
+                    MOp::CmpReg {
+                        rn: MReg::V(VReg(0)),
+                        rm: MReg::V(VReg(1)),
+                        shift: None,
+                        wide: true,
+                    },
                     MInstFlags::NONE,
                     &[],
                 ),
                 "cmp",
             );
             must_ok_msg(
-                sink.emit_inst(MOp::BCond { cond: MCond::Le, target: b_else }, MInstFlags::TERMINATOR, &[]),
+                sink.emit_inst(
+                    MOp::BCond { cond: MCond::Le, target: b_else },
+                    MInstFlags::TERMINATOR,
+                    &[],
+                ),
                 "b.le",
             );
             must_ok_msg(sink.end_block(), "end entry");
@@ -4340,14 +4858,22 @@ mod tests {
                 sink.emit_parallel_copy(&[(MReg::V(VReg(2)), MReg::V(VReg(3)))], MInstFlags::NONE),
                 "phi then",
             );
-            must_ok_msg(sink.emit_inst(MOp::B { target: b_merge }, MInstFlags::TERMINATOR, &[]), "b merge");
+            must_ok_msg(
+                sink.emit_inst(MOp::B { target: b_merge }, MInstFlags::TERMINATOR, &[]),
+                "b merge",
+            );
             must_ok_msg(sink.end_block(), "end then");
 
             // else: v3 = y * x; v2 <- v3; fall through to merge
             must_ok_msg(sink.begin_block(b_else, false), "else");
             must_ok_msg(
                 sink.emit_inst(
-                    MOp::Mul { dst: MReg::V(VReg(3)), rn: MReg::V(VReg(1)), rm: MReg::V(VReg(0)), wide: true },
+                    MOp::Mul {
+                        dst: MReg::V(VReg(3)),
+                        rn: MReg::V(VReg(1)),
+                        rm: MReg::V(VReg(0)),
+                        wide: true,
+                    },
                     MInstFlags::NONE,
                     &[],
                 ),
@@ -4401,7 +4927,10 @@ mod tests {
             must_ok_msg(sink.end_block(), "end merge");
 
             let out = must_ok_msg(sink.finish(), "seals");
-            assert!(out.stats.stack_slots >= 4, "must allocate canonical spill slots + local stack");
+            assert!(
+                out.stats.stack_slots >= 4,
+                "must allocate canonical spill slots + local stack"
+            );
             let exec = place_sealed(&out.sealed);
             for (x, y) in [(10u64, 3u64), (3, 10), (7, 7), (100, 25)] {
                 let arm = if x.cast_signed() > y.cast_signed() {
@@ -4421,12 +4950,48 @@ mod tests {
         #[test]
         fn direct_encode_sink_gotslot_call_preserves_pinned_loop_phis_on_apple_silicon() {
             let specs = [
-                VRegLivenessSpec { first_rpo: 0, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
-                VRegLivenessSpec { first_rpo: 1, last_rpo: 2, use_count: 3, loop_depth: 1, is_loop_phi: true },
-                VRegLivenessSpec { first_rpo: 1, last_rpo: 3, use_count: 2, loop_depth: 1, is_loop_phi: true },
-                VRegLivenessSpec { first_rpo: 0, last_rpo: 0, use_count: 1, loop_depth: 0, is_loop_phi: false },
-                VRegLivenessSpec { first_rpo: 0, last_rpo: 0, use_count: 1, loop_depth: 0, is_loop_phi: false },
-                VRegLivenessSpec { first_rpo: 2, last_rpo: 2, use_count: 1, loop_depth: 1, is_loop_phi: false },
+                VRegLivenessSpec {
+                    first_rpo: 0,
+                    last_rpo: 2,
+                    use_count: 1,
+                    loop_depth: 1,
+                    is_loop_phi: false,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 1,
+                    last_rpo: 2,
+                    use_count: 3,
+                    loop_depth: 1,
+                    is_loop_phi: true,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 1,
+                    last_rpo: 3,
+                    use_count: 2,
+                    loop_depth: 1,
+                    is_loop_phi: true,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 0,
+                    last_rpo: 0,
+                    use_count: 1,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 0,
+                    last_rpo: 0,
+                    use_count: 1,
+                    loop_depth: 0,
+                    is_loop_phi: false,
+                },
+                VRegLivenessSpec {
+                    first_rpo: 2,
+                    last_rpo: 2,
+                    use_count: 1,
+                    loop_depth: 1,
+                    is_loop_phi: false,
+                },
             ];
             let plan = TpdeLivenessPlan::from_vreg_specs(&specs);
             assert_eq!(plan.pinned_loop_phis, 2);
@@ -4450,11 +5015,19 @@ mod tests {
 
             must_ok_msg(sink.begin_block(b_entry, false), "entry");
             must_ok_msg(
-                sink.emit_inst(MOp::MovImm { dst: MReg::V(VReg(3)), imm: 1, wide: true }, MInstFlags::NONE, &[]),
+                sink.emit_inst(
+                    MOp::MovImm { dst: MReg::V(VReg(3)), imm: 1, wide: true },
+                    MInstFlags::NONE,
+                    &[],
+                ),
                 "1",
             );
             must_ok_msg(
-                sink.emit_inst(MOp::MovImm { dst: MReg::V(VReg(4)), imm: 0, wide: true }, MInstFlags::NONE, &[]),
+                sink.emit_inst(
+                    MOp::MovImm { dst: MReg::V(VReg(4)), imm: 0, wide: true },
+                    MInstFlags::NONE,
+                    &[],
+                ),
                 "0",
             );
             must_ok_msg(
@@ -4464,20 +5037,32 @@ mod tests {
                 ),
                 "init",
             );
-            must_ok_msg(sink.emit_inst(MOp::B { target: b_head }, MInstFlags::TERMINATOR, &[]), "b head");
+            must_ok_msg(
+                sink.emit_inst(MOp::B { target: b_head }, MInstFlags::TERMINATOR, &[]),
+                "b head",
+            );
             must_ok_msg(sink.end_block(), "end entry");
 
             must_ok_msg(sink.begin_block(b_head, true), "head");
             must_ok_msg(
                 sink.emit_inst(
-                    MOp::CmpReg { rn: MReg::V(VReg(1)), rm: MReg::V(VReg(0)), shift: None, wide: true },
+                    MOp::CmpReg {
+                        rn: MReg::V(VReg(1)),
+                        rm: MReg::V(VReg(0)),
+                        shift: None,
+                        wide: true,
+                    },
                     MInstFlags::NONE,
                     &[],
                 ),
                 "cmp",
             );
             must_ok_msg(
-                sink.emit_inst(MOp::BCond { cond: MCond::Hi, target: b_exit }, MInstFlags::TERMINATOR, &[]),
+                sink.emit_inst(
+                    MOp::BCond { cond: MCond::Hi, target: b_exit },
+                    MInstFlags::TERMINATOR,
+                    &[],
+                ),
                 "b.hi",
             );
             must_ok_msg(sink.end_block(), "end head");
@@ -4495,7 +5080,11 @@ mod tests {
                 sink.emit_inst(
                     MOp::Adrp { dst: MReg::p(PReg::X16) },
                     MInstFlags::PINNED,
-                    &[MNoteKind::Reloc { kind: RelocKind::GotPage21, target: callee_target, addend: 0 }],
+                    &[MNoteKind::Reloc {
+                        kind: RelocKind::GotPage21,
+                        target: callee_target,
+                        addend: 0,
+                    }],
                 ),
                 "adrp",
             );
@@ -4508,11 +5097,18 @@ mod tests {
                         signed: false,
                     },
                     MInstFlags::MEM_READ,
-                    &[MNoteKind::Reloc { kind: RelocKind::GotPageOff12, target: callee_target, addend: 0 }],
+                    &[MNoteKind::Reloc {
+                        kind: RelocKind::GotPageOff12,
+                        target: callee_target,
+                        addend: 0,
+                    }],
                 ),
                 "ldr",
             );
-            must_ok_msg(sink.emit_inst(MOp::Blr { target: MReg::p(PReg::X16) }, MInstFlags::CALL, &[]), "blr");
+            must_ok_msg(
+                sink.emit_inst(MOp::Blr { target: MReg::p(PReg::X16) }, MInstFlags::CALL, &[]),
+                "blr",
+            );
             // Move return value X0 into pinned `acc` (`VReg(2)`) and increment `i` (`VReg(1)`).
             must_ok_msg(
                 sink.emit_inst(
@@ -4541,7 +5137,10 @@ mod tests {
                 sink.emit_parallel_copy(&[(MReg::V(VReg(1)), MReg::V(VReg(5)))], MInstFlags::NONE),
                 "next i",
             );
-            must_ok_msg(sink.emit_inst(MOp::B { target: b_head }, MInstFlags::TERMINATOR, &[]), "b head");
+            must_ok_msg(
+                sink.emit_inst(MOp::B { target: b_head }, MInstFlags::TERMINATOR, &[]),
+                "b head",
+            );
             must_ok_msg(sink.end_block(), "end body");
 
             must_ok_msg(sink.begin_block(b_exit, false), "exit");
@@ -4571,7 +5170,10 @@ mod tests {
                     slot_bytes.copy_from_slice(&callee_addr.to_le_bytes());
                     let slot_addr = (slot_bytes.as_ptr().addr() as u64);
                     let relro = &mut data[skip + 8..skip + 8 + rec_view.relro().len()];
-                    let at = At { code: (code.as_ptr().addr() as u64), relro: (relro.as_ptr().addr() as u64) };
+                    let at = At {
+                        code: (code.as_ptr().addr() as u64),
+                        relro: (relro.as_ptr().addr() as u64),
+                    };
                     let mut words = SlotWord { symbol: sym, slot_addr };
                     done = place(&rec_view, fn_sym, at, &mut words, code, relro);
                 }),
@@ -4602,18 +5204,24 @@ mod tests {
                     Outcome::Returned(out) => match out[0] {
                         Val::Int(v) => {
                             let lo = v.to_le_bytes();
-                            u64::from_le_bytes([lo[0], lo[1], lo[2], lo[3], lo[4], lo[5], lo[6], lo[7]])
+                            u64::from_le_bytes([
+                                lo[0], lo[1], lo[2], lo[3], lo[4], lo[5], lo[6], lo[7],
+                            ])
                         }
-                        other @ (Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }) => {
+                        other @ (Val::Ptr { .. }
+                        | Val::Pair(..)
+                        | Val::Uninit
+                        | Val::Tuple { .. }) => {
                             panic!("expected Val::Int, got {other:?}")
                         }
                     },
-                    other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
+                    other @ (Outcome::Trapped(_)
+                    | Outcome::Undefined { .. }
+                    | Outcome::OutOfFuel) => {
                         panic!("unexpected eval outcome: {other:?}")
                     }
                 }
             };
-
 
             // 1. Live LIR -> `emit_tpde_stream_a64` on `sum_func()`: pins >=2 loop phis, 0 spills!
             let sum = crate::tests::sum_func();

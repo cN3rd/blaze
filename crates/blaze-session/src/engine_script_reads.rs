@@ -62,8 +62,6 @@ use blaze_ids::ContentId;
 use blaze_proc_macro::script_sandbox;
 use std::path::Path;
 
-
-
 use crate::CliError;
 use crate::engine_tasks::WHOLE;
 use crate::store::{CommandStore, Sharing, Store as _};
@@ -316,11 +314,7 @@ fn observed<'s>(
 #[cfg(test)]
 pub(crate) fn parse(subject: &str, digest: Option<ContentId>) -> Result<CheckoutRead, NoCell> {
     let (kind, path) = observed(subject, digest)?;
-    Ok(CheckoutRead {
-        kind,
-        path: Subject::from(path),
-        answer: digest.unwrap_or(NONE),
-    })
+    Ok(CheckoutRead { kind, path: Subject::from(path), answer: digest.unwrap_or(NONE) })
 }
 
 /// Whether `path` is checkout-relative: `/`-separated, no empty, `.` or `..` part ("" the root).
@@ -451,9 +445,7 @@ pub(crate) const PHASE: Phase = Phase::new(Stage::Scripts, 0);
 
 /// One `Given` task a script-read row of today's leaf rows, each its own file (a row that goes
 /// retires its task, and the cell moves to absent for its readers), with today's answer.
-pub(crate) fn plan(
-    rows: &Rows,
-) -> SVec<(Planned, ContentId, ReadKind)> {
+pub(crate) fn plan(rows: &Rows) -> SVec<(Planned, ContentId, ReadKind)> {
     let mut planned = SVec::new();
     for leaf in rows.rows.iter() {
         let Some(kind) = ReadKind::of_leaf(leaf.kind) else { continue };
@@ -487,27 +479,14 @@ pub(crate) fn given_done(task: &Task, answer: ContentId) -> Done {
 
 /// The record a script makes of a read no task of today's plan defines (new this request): wave
 /// 0, keyed as the planned task of the next request will be, so that task stands by it.
-pub(crate) fn made(
-    kind: ReadKind,
-    path: &str,
-    answer: ContentId,
-    by: Name,
-    tool: Tool,
-) -> Made {
+pub(crate) fn made(kind: ReadKind, path: &str, answer: ContentId, by: Name, tool: Tool) -> Made {
     let name = cell_name(kind, path);
     let source = source(kind, path, answer);
     let key: Key = blaze_drive::key::task_key(tool, name, &source);
     let mut defines = SVec::new();
     defines.push((WHOLE, answer));
-    let done = Done {
-        name,
-        key,
-        out: answer,
-        defines,
-        reads: SVec::new(),
-        findings: 0,
-        failed: false,
-    };
+    let done =
+        Done { name, key, out: answer, defines, reads: SVec::new(), findings: 0, failed: false };
     Made { planned: Planned { name, phase: PHASE, source, file: name }, done, by }
 }
 
@@ -573,7 +552,8 @@ pub(crate) fn keep_rows_with<'r>(
     for (kind, path, answer) in fresh_scripts {
         fresh_unique.entry((kind, path)).or_insert(answer);
     }
-    let mut seen: std::collections::BTreeSet<(ReadKind, &str), _> = std::collections::BTreeSet::new();
+    let mut seen: std::collections::BTreeSet<(ReadKind, &str), _> =
+        std::collections::BTreeSet::new();
     let mut seen_more: std::collections::BTreeSet<Name, _> = std::collections::BTreeSet::new();
     for followed in followed.into_iter() {
         for leaf in followed.rows.iter() {
@@ -1352,8 +1332,7 @@ impl CheckoutSweep {
             return Ok(());
         }
         let (mut coverage, mut keys) = {
-            let mut coverage =
-                Vec::with_capacity(COVERAGE_HEADER + placed.len() * COVERAGE_ENTRY);
+            let mut coverage = Vec::with_capacity(COVERAGE_HEADER + placed.len() * COVERAGE_ENTRY);
             coverage.extend_from_slice(COVERAGE_MAGIC);
             coverage.extend_from_slice(&now.journal);
             coverage.extend_from_slice(&now.at.to_le_bytes());
@@ -1454,7 +1433,7 @@ impl CheckoutSweep {
             None => match script_sandbox::git_question(
                 &self.tree,
                 work,
-                git::Question::Status { untracked, all }
+                git::Question::Status { untracked, all },
             ) {
                 Ok((answer, counts)) => {
                     self.counts.asked(counts);
@@ -1479,7 +1458,7 @@ impl CheckoutSweep {
         let plain = script_sandbox::git_question(
             &self.tree,
             folder,
-            git::Question::Describe { always, dirty: false }
+            git::Question::Describe { always, dirty: false },
         );
         let Ok((answer, counts)) = plain else { return Ok(NONE) };
         self.counts.asked(counts);
@@ -1503,7 +1482,8 @@ impl CheckoutSweep {
         if !matches!(kind, ReadKind::File | ReadKind::Stat | ReadKind::Listing) || !relative(path) {
             return false;
         }
-        self.tree.is_direct(path) || self.root_abs.as_deref().is_some_and(|root| absent_direct(root, path))
+        self.tree.is_direct(path)
+            || self.root_abs.as_deref().is_some_and(|root| absent_direct(root, path))
     }
 
     pub(crate) fn row(
@@ -1542,8 +1522,7 @@ impl CheckoutSweep {
                 return Err(CliError::Text { what: "a git discovery row is outside the checkout" });
             }
             return Ok(script_sandbox::scope_answer(script_sandbox::status_scope(
-                &self.tree,
-                asked
+                &self.tree, asked,
             )));
         }
         let mut words = [""; MOST_GIT_WORDS];
@@ -1769,13 +1748,7 @@ impl GitFiles for DirGit<'_> {
         }
     }
 
-    fn read_range(
-        &mut self,
-        rel: &str,
-        at: u64,
-        len: u64,
-        into: &mut Vec<u8>,
-    ) -> bool {
+    fn read_range(&mut self, rel: &str, at: u64, len: u64, into: &mut Vec<u8>) -> bool {
         let Ok(count) = usize::try_from(len) else { return false };
         let Some((path, meta)) = self.meta(rel) else { return false };
         if meta.dir || at.checked_add(len).map_or(true, |end| end > meta.len) {

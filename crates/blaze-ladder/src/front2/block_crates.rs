@@ -44,10 +44,18 @@ impl ExternCrateUnread {
     /// The words of the refusal (a `Why::Unsupported` form).
     pub(crate) fn form(self) -> &'static str {
         match self {
-            ExternCrateUnread::NoKeywords => "an extern crate in a block whose text has no `extern crate`",
-            ExternCrateUnread::NoCrateName => "an extern crate in a block with no crate name after `extern crate`",
-            ExternCrateUnread::NotTheForm => "an extern crate in a block that is not `extern crate NAME (as NAME|_)?;`",
-            ExternCrateUnread::SelfWithoutAs => "`extern crate self;` in a block without `as` (the Reference requires a name)",
+            ExternCrateUnread::NoKeywords => {
+                "an extern crate in a block whose text has no `extern crate`"
+            }
+            ExternCrateUnread::NoCrateName => {
+                "an extern crate in a block with no crate name after `extern crate`"
+            }
+            ExternCrateUnread::NotTheForm => {
+                "an extern crate in a block that is not `extern crate NAME (as NAME|_)?;`"
+            }
+            ExternCrateUnread::SelfWithoutAs => {
+                "`extern crate self;` in a block without `as` (the Reference requires a name)"
+            }
         }
     }
 }
@@ -131,12 +139,27 @@ mod tests {
     #[test]
     fn the_grammar_and_nothing_else() {
         assert_eq!(extern_crate_binding("extern crate core;"), Ok(ExternBinding::Named("core")));
-        assert_eq!(extern_crate_binding("#[allow(unused)] pub(crate) extern crate alloc as __alloc ;"), Ok(ExternBinding::Named("__alloc")));
-        assert_eq!(extern_crate_binding("extern crate self as me;"), Ok(ExternBinding::Named("me")));
-        assert_eq!(extern_crate_binding("extern crate r#core as r#c;"), Ok(ExternBinding::Named("c")));
+        assert_eq!(
+            extern_crate_binding("#[allow(unused)] pub(crate) extern crate alloc as __alloc ;"),
+            Ok(ExternBinding::Named("__alloc"))
+        );
+        assert_eq!(
+            extern_crate_binding("extern crate self as me;"),
+            Ok(ExternBinding::Named("me"))
+        );
+        assert_eq!(
+            extern_crate_binding("extern crate r#core as r#c;"),
+            Ok(ExternBinding::Named("c"))
+        );
         assert_eq!(extern_crate_binding("extern crate std as _;"), Ok(ExternBinding::Unbound));
-        assert_eq!(extern_crate_binding("extern crate self;"), Err(ExternCrateUnread::SelfWithoutAs));
-        assert_eq!(extern_crate_binding("#[doc = \"extern crate a;\"] extern crate b;"), Err(ExternCrateUnread::NotTheForm));
+        assert_eq!(
+            extern_crate_binding("extern crate self;"),
+            Err(ExternCrateUnread::SelfWithoutAs)
+        );
+        assert_eq!(
+            extern_crate_binding("#[doc = \"extern crate a;\"] extern crate b;"),
+            Err(ExternCrateUnread::NotTheForm)
+        );
         assert_eq!(extern_crate_binding("externcrate a;"), Err(ExternCrateUnread::NoKeywords));
     }
 }

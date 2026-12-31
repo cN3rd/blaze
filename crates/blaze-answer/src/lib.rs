@@ -373,32 +373,90 @@ pub const ROOT: u32 = u32::MAX - 1;
 impl fmt::Display for AnswerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AnswerError::RootShort { at } => write!(f, "the answer's root ends at byte {at}, inside a field"),
-            AnswerError::Magic { segment } => write!(f, "answer segment {segment}: not of the answer's form (its magic)"),
-            AnswerError::Format { segment, found } => write!(f, "answer segment {segment}: form {found}, this blaze reads {FORMAT}: an old home, rebuilt"),
-            AnswerError::RootTrailing { at } => write!(f, "the answer's root has bytes past its last segment, at {at}"),
-            AnswerError::MissingSegment { segment, id } => write!(f, "the answer's root names segment {segment} ({id:?}), which the store does not have"),
-            AnswerError::SegmentLength { segment, expected, found } => write!(f, "answer segment {segment}: {found} bytes, the root says {expected}"),
-            AnswerError::SegmentDigest { segment, expected, found } => write!(f, "answer segment {segment} has digest {found:x}, its root names {expected:x}"),
-            AnswerError::FilterMissing { segment, section, at } => write!(f, "answer segment {segment}: the {section} filter rejects its own entry {at}"),
-            AnswerError::SegmentKind { segment, found } => write!(f, "answer segment {segment}: kind {found} is not the one its root lists"),
-            AnswerError::SegmentSize { segment, section } => write!(f, "answer segment {segment}: its {section} do not add up to its length"),
-            AnswerError::Bounds { segment, section, at } => write!(f, "answer segment {segment}: {section} entry {at} is out of bounds"),
-            AnswerError::Unsorted { segment, section, at } => write!(f, "answer segment {segment}: {section} out of order at {at}"),
-            AnswerError::IdGap { segment, section, expected, found } => write!(f, "answer segment {segment}: {section} start at {found}, the last ended at {expected}"),
-            AnswerError::TreeMismatch => write!(f, "the answer's root answers another tree than the one asked"),
-            AnswerError::Cap { what, cap } => write!(f, "the answer's cap on {what} ({cap}) is reached (rule 18)"),
-            AnswerError::CompactionOwed { what, count, cap } => write!(f, "compaction owed: the root would list {count} {what}, its cap is {cap}"),
-            AnswerError::TwoValues { task } => write!(f, "task {} given two values in one request", task.0),
-            AnswerError::NotDefiner { task, cell } => write!(f, "task {} defines cell {}, of another task", task.0, cell.0),
-            AnswerError::DefinedTwice { task, cell } => write!(f, "task {} defines cell {} twice", task.0, cell.0),
-            AnswerError::UnknownTask { task } => write!(f, "task {} is not in the answer's dictionary", task.0),
-            AnswerError::UnknownCell { cell } => write!(f, "cell {} is not in the answer's dictionary", cell.0),
+            AnswerError::RootShort { at } => {
+                write!(f, "the answer's root ends at byte {at}, inside a field")
+            }
+            AnswerError::Magic { segment } => {
+                write!(f, "answer segment {segment}: not of the answer's form (its magic)")
+            }
+            AnswerError::Format { segment, found } => write!(
+                f,
+                "answer segment {segment}: form {found}, this blaze reads {FORMAT}: an old home, rebuilt"
+            ),
+            AnswerError::RootTrailing { at } => {
+                write!(f, "the answer's root has bytes past its last segment, at {at}")
+            }
+            AnswerError::MissingSegment { segment, id } => write!(
+                f,
+                "the answer's root names segment {segment} ({id:?}), which the store does not have"
+            ),
+            AnswerError::SegmentLength { segment, expected, found } => {
+                write!(f, "answer segment {segment}: {found} bytes, the root says {expected}")
+            }
+            AnswerError::SegmentDigest { segment, expected, found } => write!(
+                f,
+                "answer segment {segment} has digest {found:x}, its root names {expected:x}"
+            ),
+            AnswerError::FilterMissing { segment, section, at } => write!(
+                f,
+                "answer segment {segment}: the {section} filter rejects its own entry {at}"
+            ),
+            AnswerError::SegmentKind { segment, found } => {
+                write!(f, "answer segment {segment}: kind {found} is not the one its root lists")
+            }
+            AnswerError::SegmentSize { segment, section } => {
+                write!(f, "answer segment {segment}: its {section} do not add up to its length")
+            }
+            AnswerError::Bounds { segment, section, at } => {
+                write!(f, "answer segment {segment}: {section} entry {at} is out of bounds")
+            }
+            AnswerError::Unsorted { segment, section, at } => {
+                write!(f, "answer segment {segment}: {section} out of order at {at}")
+            }
+            AnswerError::IdGap { segment, section, expected, found } => write!(
+                f,
+                "answer segment {segment}: {section} start at {found}, the last ended at {expected}"
+            ),
+            AnswerError::TreeMismatch => {
+                write!(f, "the answer's root answers another tree than the one asked")
+            }
+            AnswerError::Cap { what, cap } => {
+                write!(f, "the answer's cap on {what} ({cap}) is reached (rule 18)")
+            }
+            AnswerError::CompactionOwed { what, count, cap } => {
+                write!(f, "compaction owed: the root would list {count} {what}, its cap is {cap}")
+            }
+            AnswerError::TwoValues { task } => {
+                write!(f, "task {} given two values in one request", task.0)
+            }
+            AnswerError::NotDefiner { task, cell } => {
+                write!(f, "task {} defines cell {}, of another task", task.0, cell.0)
+            }
+            AnswerError::DefinedTwice { task, cell } => {
+                write!(f, "task {} defines cell {} twice", task.0, cell.0)
+            }
+            AnswerError::UnknownTask { task } => {
+                write!(f, "task {} is not in the answer's dictionary", task.0)
+            }
+            AnswerError::UnknownCell { cell } => {
+                write!(f, "cell {} is not in the answer's dictionary", cell.0)
+            }
             AnswerError::NoRow { task } => write!(f, "task {} has no row to retire", task.0),
-            AnswerError::ReadersSum { kind, cell, task, sum } => write!(f, "the {kind:?} run of key {} sums to {sum} for task {}", cell.0, task.0),
-            AnswerError::OwedTwice { cell } => write!(f, "cell {} is owed twice in one request", cell.0),
-            AnswerError::RowSerial { task, serial } => write!(f, "task {}'s row put to stand from serial {}, past its request's", task.0, serial.0),
-            AnswerError::TwoWhole { kind, segment } => write!(f, "answer segment {segment}: a second {kind:?} segment in one root (the newest is the whole set)"),
+            AnswerError::ReadersSum { kind, cell, task, sum } => {
+                write!(f, "the {kind:?} run of key {} sums to {sum} for task {}", cell.0, task.0)
+            }
+            AnswerError::OwedTwice { cell } => {
+                write!(f, "cell {} is owed twice in one request", cell.0)
+            }
+            AnswerError::RowSerial { task, serial } => write!(
+                f,
+                "task {}'s row put to stand from serial {}, past its request's",
+                task.0, serial.0
+            ),
+            AnswerError::TwoWhole { kind, segment } => write!(
+                f,
+                "answer segment {segment}: a second {kind:?} segment in one root (the newest is the whole set)"
+            ),
         }
     }
 }

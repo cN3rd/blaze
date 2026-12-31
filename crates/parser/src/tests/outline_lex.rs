@@ -89,7 +89,8 @@ fn lazy_bodies(lexed: &LexedStr<'_>) -> usize {
 
 /// Whether the two lexes are the same tokens: kinds and lengths.
 fn same_tokens(a: &LexedStr<'_>, b: &LexedStr<'_>) -> bool {
-    a.len() == b.len() && (0..a.len()).all(|i| a.kind(i) == b.kind(i) && a.text_len(i) == b.text_len(i))
+    a.len() == b.len()
+        && (0..a.len()).all(|i| a.kind(i) == b.kind(i) && a.text_len(i) == b.text_len(i))
 }
 
 /// How many texts of the corpus outline differently from the outline lexer's tokens than from
@@ -125,13 +126,15 @@ fn the_outline_lex_outlines_as_the_whole_lex() {
         let bytes: usize = (0..outline.len()).map(|i| outline.text_len(i)).sum();
         assert_eq!(bytes, text.len(), "the outline lex covers {text:?}");
     }
-    std::println!("OUTLINE LEX: {} texts, {lazies} lazy bodies, differing {differ} (floor 0)", CORPUS.len());
+    std::println!(
+        "OUTLINE LEX: {} texts, {lazies} lazy bodies, differing {differ} (floor 0)",
+        CORPUS.len()
+    );
     assert_eq!(differ, 0, "an outline lex outlined differently");
     assert!(lazies >= 15, "the corpus's member fn bodies are lazy: {lazies}");
 }
 
 #[test]
-
 
 /// Which bodies are skipped: a member fn's, never a head's braces, a const's initializer, a
 /// body holding a refusal, or a fn in a `mod`, a block or a macro call.
@@ -139,11 +142,23 @@ fn only_member_fn_bodies_are_one_token() {
     let edition = Edition::CURRENT;
     let expect: &[(&str, usize)] = &[
         ("fn g() -> impl Fn() -> [u8; {1}] { || [0] }", 1),
-        ("fn h<const N: usize = { 1 }>() where Tr<{ N }>: Copy, for<'a> F: Fn(&'a u8) -> &'a u8 { }", 1),
-        ("impl<T, const N: usize> Trait for [T; { N + 1 }] where T: Default, Tr<{ N }>: Copy { const C: u8 = { 3 }; fn h(&self) -> u8 { fn nested() -> u8 { 1 } nested() + Self::C } }", 1),
-        ("impl X<{ N }> { pub(crate) const fn a(&self) -> u8 { 1 } #[inline] pub async fn b() {} default fn c() {} }", 3),
+        (
+            "fn h<const N: usize = { 1 }>() where Tr<{ N }>: Copy, for<'a> F: Fn(&'a u8) -> &'a u8 { }",
+            1,
+        ),
+        (
+            "impl<T, const N: usize> Trait for [T; { N + 1 }] where T: Default, Tr<{ N }>: Copy { const C: u8 = { 3 }; fn h(&self) -> u8 { fn nested() -> u8 { 1 } nested() + Self::C } }",
+            1,
+        ),
+        (
+            "impl X<{ N }> { pub(crate) const fn a(&self) -> u8 { 1 } #[inline] pub async fn b() {} default fn c() {} }",
+            3,
+        ),
         ("impl Foo for fn() -> u8 { fn a() {} }", 1),
-        ("unsafe extern \"C\" { pub safe fn a(x: i32) -> i32; pub unsafe fn b(); static C: u8; }", 0),
+        (
+            "unsafe extern \"C\" { pub safe fn a(x: i32) -> i32; pub unsafe fn b(); static C: u8; }",
+            0,
+        ),
         ("fn a1() { let x = 1; #[allow(unused)] }", 0),
         ("fn a2() { let x = 1;\n /// doc\n }", 0),
         ("fn a3() { let x = a < { 1 }; }", 0),
@@ -178,7 +193,9 @@ fn a_long_body_is_one_token() {
     let mut buffer = [0u8; HEAD.len() + 2 + 4 * 500 + 3];
     buffer[..HEAD.len()].copy_from_slice(HEAD.as_bytes());
     let mut at = HEAD.len();
-    for piece in core::iter::once("{ ").chain((0..500).map(|_| "x + ")).chain(core::iter::once("x }")) {
+    for piece in
+        core::iter::once("{ ").chain((0..500).map(|_| "x + ")).chain(core::iter::once("x }"))
+    {
         buffer[at..at + piece.len()].copy_from_slice(piece.as_bytes());
         at += piece.len();
     }
@@ -188,8 +205,11 @@ fn a_long_body_is_one_token() {
     let whole = LexedStr::new(edition, text);
     let outline = LexedStr::new_outline(edition, text);
     let head = LexedStr::new(edition, HEAD);
-    let (whole_input, outline_input, head_input) =
-        (whole.to_input(edition).len(), outline.to_input(edition).len(), head.to_input(edition).len());
+    let (whole_input, outline_input, head_input) = (
+        whole.to_input(edition).len(),
+        outline.to_input(edition).len(),
+        head.to_input(edition).len(),
+    );
     std::println!(
         "OUTLINE LEX: 2000-token body: tokens pushed {} -> {} (floor {}), input tokens {whole_input} -> {outline_input} (floor {})",
         whole.len(),
@@ -212,7 +232,9 @@ fn a_long_body_is_one_token() {
 fn a_planted_char_close_is_caught() {
     let (planted, _) = plant::with(Plant::CharCloses, differing);
     let (clean, _) = differing();
-    std::println!("OUTLINE LEX CONTROL: planted '}}' close: differing {planted} (> 0); clean: {clean}");
+    std::println!(
+        "OUTLINE LEX CONTROL: planted '}}' close: differing {planted} (> 0); clean: {clean}"
+    );
     assert!(planted > 0, "the planted bug was not caught");
     assert_eq!(clean, 0);
 }

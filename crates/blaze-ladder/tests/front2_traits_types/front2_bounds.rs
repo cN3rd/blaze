@@ -38,22 +38,21 @@
 //! "async fn example(x: &str) -> usize" is "roughly equivalent to" "fn example<'a>(x: &'a str)
 //! -> impl Future<Output = usize> + 'a"; its opaque is index 0.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
-use blaze_ladder::front2::langs;
-use blaze_ladder::resolve::Resolver;
-use blaze_typeck::LangItem;
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::body::lower_fn;
 use blaze_ladder::front2::check::{BuildOrder, CheckFail, Records, check_body};
 use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::keys::{MemberKind, checker_of};
-use blaze_ladder::refusal::SourceFile;
+use blaze_ladder::front2::langs;
 use blaze_ladder::front2::spell::Spelling;
+use blaze_ladder::refusal::SourceFile;
+use blaze_ladder::resolve::Resolver;
 use blaze_scope::body_macros::Prepares;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
+use blaze_typeck::LangItem;
 
 const MAIN: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {
     Ok(())
@@ -181,14 +180,23 @@ const CLEAN: [(&str, &str); 60] = [
     // drops every sizedness clause fails these; one that gives `PointeeSized` a `MetaSized`
     // clause fails `pointee_meta` in REFUSED.
     ("meta_need", "`T: MetaSized` written: states sizedness, no implied `Sized`"),
-    ("relaxed_meta", "`T: ?Sized` keeps `T: MetaSized`: `data_offset`'s call of `Alignment::of_val_raw`"),
+    (
+        "relaxed_meta",
+        "`T: ?Sized` keeps `T: MetaSized`: `data_offset`'s call of `Alignment::of_val_raw`",
+    ),
     ("where_meta", "`where T: ?Sized` keeps `T: MetaSized` too"),
     ("clone_ref", "`&str: Clone` by core's `impl<T: PointeeSized> Clone for &T`"),
     ("hr_where", "`for<'a> F: Fn(&'a u8)`: a lifetime binder is erased"),
     ("hr_bound", "`F: for<'a> Fn(&'a u8)`"),
     ("hr_ptr", "`for<'a> fn(&'a u8) -> u8`"),
-    ("assoc_bound", "`I: Iterator<Item: Clone>` (an associated type bound): `<I as Iterator>::Item: Clone`"),
-    ("gat_bound", "`P: Pattern<Searcher<'a>: Clone>`: a lifetime argument of the associated type is erased"),
+    (
+        "assoc_bound",
+        "`I: Iterator<Item: Clone>` (an associated type bound): `<I as Iterator>::Item: Clone`",
+    ),
+    (
+        "gat_bound",
+        "`P: Pattern<Searcher<'a>: Clone>`: a lifetime argument of the associated type is erased",
+    ),
     // Generic associated types (the Reference, "Associated Items", "Associated Types":
     // "Associated types may include generic parameters and where clauses; these are often
     // referred to as generic associated types, or GATs"; "Paths", "Qualified paths": "Fully
@@ -198,32 +206,65 @@ const CLEAN: [(&str, &str); 60] = [
     // type's own argument after the trait's: without it `gat_bind` has no head (the refusal
     // "a binding of a generic associated type with type or const arguments") and
     // `gat_impl`'s `T` names nothing in the impl's `type Out<T> = (T, u8);`.
-    ("gat_bind", "`F: Fam<Out<u16> = (u16, u8)>`: the clause `<F as Fam>::Out<u16> == (u16, u8)`, so `x` is the pair"),
-    ("gat_impl", "`<Pairs as Fam>::Out<u16>` through `impl Fam for Pairs { type Out<T> = (T, u8); }` is `(u16, u8)`"),
-    ("gat_where", "`type Iter<'a> where Self: 'a;`: the outlives clause is read and kept (not checked); `Iter<'a>` has no own argument"),
+    (
+        "gat_bind",
+        "`F: Fam<Out<u16> = (u16, u8)>`: the clause `<F as Fam>::Out<u16> == (u16, u8)`, so `x` is the pair",
+    ),
+    (
+        "gat_impl",
+        "`<Pairs as Fam>::Out<u16>` through `impl Fam for Pairs { type Out<T> = (T, u8); }` is `(u16, u8)`",
+    ),
+    (
+        "gat_where",
+        "`type Iter<'a> where Self: 'a;`: the outlives clause is read and kept (not checked); `Iter<'a>` has no own argument",
+    ),
     // Associated type bounds on a GAT with arguments (the Reference, "Trait and lifetime
     // bounds", associated item constraints: `T: Tr<Assoc: B>` is `T: Tr` and `<T as
     // Tr>::Assoc: B`; ecdsa 0.17's `impl<C> From<Signature<C>> for Box<[u8]>` was out of
     // tempo's census 5 on this form). front2/gat_bounds.rs. Without it the three `_bound`/`_lit`
     // heads are refused "an associated type bound with type or const arguments".
-    ("gat_args_bound", "`U: Sz<Arr<u8>: Clone>`: the clause `<U as Sz>::Arr<u8>: Clone`, so `need_clone(a)` holds"),
+    (
+        "gat_args_bound",
+        "`U: Sz<Arr<u8>: Clone>`: the clause `<U as Sz>::Arr<u8>: Clone`, so `need_clone(a)` holds",
+    ),
     ("gat_args_where", "`where U::Arr<u8>: Clone`: the where-clause form of the same clause"),
     ("gat_args_qwhere", "`where <U as Sz>::Arr<u8>: Clone`: the qualified where-clause form"),
-    ("use_gat_args", "`gat_args_bound::<Twin>`: `<Twin as Sz>::Arr<u8>` is `(u8, u8)`, which is `Clone`"),
-    ("gat_life_bound", "`L: LendT<It<'a, u8>: Clone>`: the lifetime argument erased, `u8` the own argument"),
-    ("gat_const_lit", "`C: Cap<Buf<3>: Clone>`: `3` made as a `usize` constant, the GAT's declared const parameter type"),
-    ("use_gat_const_lit", "`gat_const_lit::<Bytes3>`: `<Bytes3 as Cap>::Buf<3>` is `u8`, which is `Clone`"),
-    ("thin", "`T: Thin` (core: `pub trait Thin = Pointee<Metadata = ()> + PointeeSized;`): the trait clause and the projection, so `metadata(p)` is `()`"),
+    (
+        "use_gat_args",
+        "`gat_args_bound::<Twin>`: `<Twin as Sz>::Arr<u8>` is `(u8, u8)`, which is `Clone`",
+    ),
+    (
+        "gat_life_bound",
+        "`L: LendT<It<'a, u8>: Clone>`: the lifetime argument erased, `u8` the own argument",
+    ),
+    (
+        "gat_const_lit",
+        "`C: Cap<Buf<3>: Clone>`: `3` made as a `usize` constant, the GAT's declared const parameter type",
+    ),
+    (
+        "use_gat_const_lit",
+        "`gat_const_lit::<Bytes3>`: `<Bytes3 as Cap>::Buf<3>` is `u8`, which is `Clone`",
+    ),
+    (
+        "thin",
+        "`T: Thin` (core: `pub trait Thin = Pointee<Metadata = ()> + PointeeSized;`): the trait clause and the projection, so `metadata(p)` is `()`",
+    ),
     ("thin_where", "`where P: Thin`"),
     ("conv", "`trait Conv<T> = Into<T> + Copy`: a generic alias, its parameter substituted"),
     ("conv16", "`trait Conv16 = Conv<u16>`: an alias of an alias"),
     ("bytes", "`trait Bytes = Iterator<Item = u8>`: an alias with an associated type binding"),
-    ("bytes_item", "`I::Item` through `I: Bytes`: looked up through the traits the alias stands for"),
+    (
+        "bytes_item",
+        "`I::Item` through `I: Bytes`: looked up through the traits the alias stands for",
+    ),
     ("bytes_apit", "`impl Bytes` in argument position"),
     ("bytes_dyn", "`dyn Bytes`: the object of `Iterator<Item = u8>`"),
     ("sub_next", "`trait Sub: Bytes`: an alias as a supertrait"),
     ("use_conv", "`conv(3u8)`: the alias's clauses are what the caller proves"),
-    ("use_evens", "`-> impl Iterator<Item = u8> + Send`: the caller calls `next` through the opaque's bound"),
+    (
+        "use_evens",
+        "`-> impl Iterator<Item = u8> + Send`: the caller calls `next` through the opaque's bound",
+    ),
     ("use_evens_bound", "the opaque passed where `I: Iterator<Item = u8>` is expected"),
     ("use_wrap", "a generic fn's opaque `impl Clone`, its bounds instantiated with `T = u8`"),
     ("use_opt", "`-> Option<impl Iterator<Item = u8>>`: an opaque nested in a type"),
@@ -244,10 +285,19 @@ const CLEAN: [(&str, &str); 60] = [
     ("opt_iter", "`None::<Count>`: the opaque nested in `Option` is `Count`"),
     ("nested", "`impl Iterator<Item = impl Clone>`: two opaques, `Count` and its `Item` `u8`"),
     ("af", "an async fn's defining body is checked against its written `u16`"),
-    ("g", "\"Await expressions\": `af(1).await` is `<impl Future<Output = u16> as IntoFuture>::Output`"),
+    (
+        "g",
+        "\"Await expressions\": `af(1).await` is `<impl Future<Output = u16> as IntoFuture>::Output`",
+    ),
     ("two_same", "two return points of one type: one hidden type `u8`"),
-    ("use_wrap2", "a generic fn's opaque at two instances (`u8`, `bool`): two different types, each `Clone`"),
-    ("use_opt_next", "`Some(mut i) => i.next()`: a method through the bound of an opaque bound by a pattern inside `Option`"),
+    (
+        "use_wrap2",
+        "a generic fn's opaque at two instances (`u8`, `bool`): two different types, each `Clone`",
+    ),
+    (
+        "use_opt_next",
+        "`Some(mut i) => i.next()`: a method through the bound of an opaque bound by a pattern inside `Option`",
+    ),
     // An `impl Trait` in an associated type binding of a parameter's `impl Trait` (the
     // Reference, "Impl trait", "Limitations": "`impl Trait` can only appear as a parameter or
     // return type of a non-extern function"; "Anonymous type parameters": it "is syntactic
@@ -256,8 +306,14 @@ const CLEAN: [(&str, &str); 60] = [
     // clap's `ArgGroup::args(self, ns: impl IntoIterator<Item = impl Into<Id>>)`. Without
     // front2/heads.rs `anon_params` walking the binding, each is "no head: .. an `impl Trait`
     // type outside a fn's parameters and return type".
-    ("into_head", "`fn into_head(xs: impl IntoIterator<Item = impl Into<u64>>)`: the head is built"),
-    ("use_into_head", "`into_head([1u8, 2])`: `P0 = [u8; 2]`, its `Item` `u8` is `P1`, `u8: Into<u64>`"),
+    (
+        "into_head",
+        "`fn into_head(xs: impl IntoIterator<Item = impl Into<u64>>)`: the head is built",
+    ),
+    (
+        "use_into_head",
+        "`into_head([1u8, 2])`: `P0 = [u8; 2]`, its `Item` `u8` is `P1`, `u8: Into<u64>`",
+    ),
     ("first_into", "the inner anonymous parameter's `Into<u64>` bound gives `x.into()` its `u64`"),
 ];
 
@@ -265,8 +321,16 @@ const CLEAN: [(&str, &str); 60] = [
 const REFUSED: [(&str, &str, &str); 7] = [
     // The controls of gat_bounds.rs: the bound is made AND required, so a type whose
     // projection is not `Clone` is the language's E0277 at the caller, never a head refusal.
-    ("use_gat_args_bad", "Unsatisfied", "`gat_args_bound::<Lone>`: `<Lone as Sz>::Arr<u8>` is `NoCl`, not `Clone`: E0277"),
-    ("use_gat_const_bad", "Unsatisfied", "`gat_const_lit::<NoBuf>`: `<NoBuf as Cap>::Buf<3>` is `NoCl`, not `Clone`: E0277"),
+    (
+        "use_gat_args_bad",
+        "Unsatisfied",
+        "`gat_args_bound::<Lone>`: `<Lone as Sz>::Arr<u8>` is `NoCl`, not `Clone`: E0277",
+    ),
+    (
+        "use_gat_const_bad",
+        "Unsatisfied",
+        "`gat_const_lit::<NoBuf>`: `<NoBuf as Cap>::Buf<3>` is `NoCl`, not `Clone`: E0277",
+    ),
     ("pointee_meta", "Unsatisfied", "`PointeeSized` states no size: `T: MetaSized` is E0277"),
     ("h", "Mismatch", "an async fn's body `\"a\"` against its written `u8`: E0308"),
     ("two_types", "Mismatch", "two return points of two types (`u8`, `&str`): \"one type\": E0308"),
@@ -274,7 +338,11 @@ const REFUSED: [(&str, &str, &str); 7] = [
     // The inner anonymous parameter's bound is the caller's to prove: `[i64; 2]`'s `Item` is
     // `i64`, and core has no `From<i64> for u64`, so `i64: Into<u64>` is E0277. A fix that files
     // the inner `impl` with no bounds checks this clean.
-    ("use_into_bad", "Unsatisfied", "`into_head([1i64, 2])`: `i64: Into<u64>` does not hold: E0277"),
+    (
+        "use_into_bad",
+        "Unsatisfied",
+        "`into_head([1i64, 2])`: `i64: Into<u64>` does not hold: E0277",
+    ),
 ];
 // `use_opt_next` was out of CLEAN at 11:10 with the checker's `DiagWithoutPlace { code:
 // Unsatisfied }`; reduced in blaze-typeck suite/opaque.rs (`a_method_on_an_opaque_bound_by_a_pattern`
@@ -287,30 +355,43 @@ const REFUSED: [(&str, &str, &str); 7] = [
 fn bounds_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/bnds/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "bnds", dir: "/bnds/", root: "/bnds/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "bnds",
+        dir: "/bnds/",
+        root: "/bnds/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
     let mut failed = Vec::new();
     let mut clean = Vec::new();
-        let mut why: Vec<String> = Vec::new();
+    let mut why: Vec<String> = Vec::new();
     for (name, proves) in CLEAN {
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(lib(name))) {
             why.push(format!("{name}: no head: {e:?}"));
@@ -328,7 +409,15 @@ fn bounds_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, &body, &scope) {
             // One line for every clean body at the end: a failure's line comes first.
             Ok(_) => clean.push(name),
@@ -343,9 +432,13 @@ fn bounds_through_front2() {
         }
     }
     for (name, code, proves) in REFUSED {
-        let body = match store.ensure(&names, &mut front.keys, Want::Fn(lib(name))).map_err(|e| format!("{e:?}")).and_then(|_| {
-            lower_fn(&names, prepared, &mut front.keys, &mut store, lib(name)).map_err(|e| format!("{e}"))
-        }) {
+        let body = match store
+            .ensure(&names, &mut front.keys, Want::Fn(lib(name)))
+            .map_err(|e| format!("{e:?}"))
+            .and_then(|_| {
+                lower_fn(&names, prepared, &mut front.keys, &mut store, lib(name))
+                    .map_err(|e| format!("{e}"))
+            }) {
             Ok(b) => b,
             Err(e) => {
                 println!("{name}: no body to refuse: {e}");
@@ -356,9 +449,19 @@ fn bounds_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, &body, &scope) {
-            Err(CheckFail::Diags { diags, .. }) if format!("{diags:?}").contains(code) => println!("{name}: refused: {diags:?}"),
+            Err(CheckFail::Diags { diags, .. }) if format!("{diags:?}").contains(code) => {
+                println!("{name}: refused: {diags:?}")
+            }
             Ok(_) => {
                 println!("{name}: checked clean, not refused with {code} ({proves})");
                 failed.push(name);
@@ -385,14 +488,24 @@ fn bounds_through_front2() {
             continue;
         }
         for m in names.members(k).unwrap_or(&[]) {
-            let Some(mk) = m.name.and_then(|n| front.keys.filed_member(checker_of(k), MemberKind::Fn, n)) else { continue };
+            let Some(mk) =
+                m.name.and_then(|n| front.keys.filed_member(checker_of(k), MemberKind::Fn, n))
+            else {
+                continue;
+            };
             if let Some(why) = store.fn_gaps.get(&mk) {
-                println!("impl `{header}`: member `{}` has no signature: {why:?}", m.name.unwrap_or("?"));
+                println!(
+                    "impl `{header}`: member `{}` has no signature: {why:?}",
+                    m.name.unwrap_or("?")
+                );
                 failed.push("an impl member's signature");
             }
         }
     }
-    assert_eq!(impls, 8, "the fixture's eight impls (`impl Make for u8`: its method's own opaque; `impl Fam for Pairs`: its `type Out<T>`; `Sz` for `Twin` and `Lone`, `Cap` for `Bytes3` and `NoBuf`: GAT values with a type and a const parameter)");
+    assert_eq!(
+        impls, 8,
+        "the fixture's eight impls (`impl Make for u8`: its method's own opaque; `impl Fam for Pairs`: its `type Out<T>`; `Sz` for `Twin` and `Lone`, `Cap` for `Bytes3` and `NoBuf`: GAT values with a type and a const parameter)"
+    );
     // Two trait aliases that name each other stand for nothing: a typed cycle naming both.
     match store.ensure(&names, &mut front.keys, Want::Fn(lib("cyc"))) {
         Err(e @ blaze_ladder::front2::heads::HeadError::Cycle(_)) => println!("cyc: {e}"),
@@ -402,12 +515,23 @@ fn bounds_through_front2() {
         }
     }
     println!("clean: {clean:?}");
-    assert!(failed.is_empty(), "bodies that must check clean, or impl heads that must build, did not: {failed:?}\n{}", why.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "bodies that must check clean, or impl heads that must build, did not: {failed:?}\n{}",
+        why.join("\n")
+    );
 
     // Every lang item the checker asks for has an answer in the pinned library: by `#[lang]`, or
     // (the formatting traits, `Send`, `IntoFuture`) by its path in core ([`langs::find`]).
-    assert_eq!(langs::ALL.len(), core::mem::variant_count::<LangItem>(), "langs::ALL lists every LangItem");
-    assert!(langs::ALL.windows(2).all(|w| w[0] < w[1]), "langs::ALL is in declaration order, each once");
+    assert_eq!(
+        langs::ALL.len(),
+        core::mem::variant_count::<LangItem>(),
+        "langs::ALL lists every LangItem"
+    );
+    assert!(
+        langs::ALL.windows(2).all(|w| w[0] < w[1]),
+        "langs::ALL is in declaration order, each once"
+    );
     let mut unanswered = Vec::new();
     for l in langs::ALL {
         // `LangItem::Request` is declared in `blaze-machine`, `LangItem::DropWith` in
@@ -429,5 +553,8 @@ fn bounds_through_front2() {
         }
     }
     println!("lang items with no answer: {unanswered:?}");
-    assert!(unanswered.is_empty(), "every lang item has an answer in the program's crates: {unanswered:?}");
+    assert!(
+        unanswered.is_empty(),
+        "every lang item has an answer in the program's crates: {unanswered:?}"
+    );
 }

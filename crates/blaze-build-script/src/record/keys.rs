@@ -1,6 +1,5 @@
 //! The keys of a record's parts: every hash domain of this module is here.
 
-
 use blaze_ids::{ContentId, Hasher};
 
 /// The key of a slot of a base's chain: the base, the generation, the slot.

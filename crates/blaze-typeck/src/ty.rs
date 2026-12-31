@@ -2,7 +2,9 @@
 //! [`TypeCtx`] over the blaze-ty arena and blaze-solve.
 
 use crate::error::{CheckError, Stop};
-use crate::ids::{ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, Mutbl, Name, PatId, RecordSchema, UintTy};
+use crate::ids::{
+    ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, Mutbl, Name, PatId, RecordSchema, UintTy,
+};
 use crate::world::{Reads, World};
 
 /// A type or const argument. InferCtx stores the tagged blaze-ty node bits.
@@ -93,12 +95,25 @@ pub enum TyView {
     /// owner's arguments `args`) and the facts the owner's check recorded (`Question::Closure`):
     /// its signature (a `FnPtr`, substituted by `args`) and its kind. The solver sees
     /// `Closure(hash(owner, ordinal), [args.., kind, sig, environment])`.
-    ClosureOf { owner: ItemKey, ordinal: u32, args: TyList, sig: Ty, kind: ClosureKind, upvars: Option<Ty> },
+    ClosureOf {
+        owner: ItemKey,
+        ordinal: u32,
+        args: TyList,
+        sig: Ty,
+        kind: ClosureKind,
+        upvars: Option<Ty>,
+    },
     /// An async block's future of another body (`PNode::Coroutine`): its identity (`owner`,
     /// `ordinal`, the owner's arguments `args`) and the facts the owner's check recorded
     /// (`Question::Coroutine`): its output and interior, substituted by `args`. The solver sees
     /// `Coroutine(coroutine_def(owner, ordinal), [output, interior])`, so two bodies agree.
-    CoroutineOf { owner: ItemKey, ordinal: u32, args: TyList, output: Ty, interior: Ty },
+    CoroutineOf {
+        owner: ItemKey,
+        ordinal: u32,
+        args: TyList,
+        output: Ty,
+        interior: Ty,
+    },
     /// An async block's (or an async closure's call's) future, by its expression: its output,
     /// then its interior, the tuple of what it holds (its captures by capture kind and the
     /// values live across an `.await`): a variable until the end sequence fixes it.
@@ -106,7 +121,11 @@ pub enum TyView {
     Future(ExprId, Ty, Ty),
     Param(u32),
     /// `<args[0] as trait_<args[1..]>>::name`, not yet normalized.
-    Alias { trait_: ItemKey, name: Name, args: TyList },
+    Alias {
+        trait_: ItemKey,
+        name: Name,
+        args: TyList,
+    },
     Opaque(ItemKey, TyList),
     /// A type variable (`kind` `Ty`, `Int` or `Float`); never a `Const` variable.
     Infer(Var),
@@ -115,7 +134,10 @@ pub enum TyView {
     // argument is a `Ty` handle whose view is one of these.
     /// A value of a const generic: its type (an integer, `char` or `bool`) and its bits,
     /// little-endian as consteval writes them.
-    ConstValue { ty: Ty, bits: u128 },
+    ConstValue {
+        ty: Ty,
+        bits: u128,
+    },
     /// A const generic parameter, by its index in the item's generics (as `Param`).
     ConstParam(u32),
     /// A const variable (`kind` is `VarKind::Const`).
@@ -127,7 +149,11 @@ pub enum TyView {
     ExTrait(ItemKey, TyList),
     /// `name = term` of `trait_`: `args_term` is the trait's args after `Self`, then the term
     /// last (blaze-ty's `ex_projection` row, read without interning).
-    ExProj { trait_: ItemKey, name: Name, args_term: TyList },
+    ExProj {
+        trait_: ItemKey,
+        name: Name,
+        args_term: TyList,
+    },
     ExAuto(ItemKey),
     /// An extern type (`PNode::Foreign`'s view; blaze-ty's `TyKind::Foreign`): itself only, no
     /// size, no fields, no deref, no method but its inherent impls' and its traits'.
@@ -164,7 +190,10 @@ pub enum Cause {
     Body,
     /// The `nth` where-clause of the item the path or method call `expr` names: filed, when
     /// unmet, at the text that introduced it (rules/obligation_site.rs), else at `expr`.
-    Clause { expr: ExprId, nth: u32 },
+    Clause {
+        expr: ExprId,
+        nth: u32,
+    },
     /// Text the user wrote that is no expression (a qualified path's anchor type), by its range.
     Written(crate::ids::Range),
 }
@@ -224,8 +253,13 @@ pub trait TypeCtx {
     /// Plan all (expression, success type, source error) sites for one destination.
     /// Each input has one result in order, including incompatible conversions.
     fn union_try_adjustments(
-        &mut self, target: TyList, sites: &[(ExprId, Ty, Ty)],
-    ) -> Result<alloc::vec::Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>>, CheckError>;
+        &mut self,
+        target: TyList,
+        sites: &[(ExprId, Ty, Ty)],
+    ) -> Result<
+        alloc::vec::Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>>,
+        CheckError,
+    >;
 
     /// The interned type of `v`.
     fn mk(&mut self, v: TyView) -> Result<Ty, CheckError>;
@@ -237,7 +271,11 @@ pub trait TypeCtx {
     /// Complete pointer header, including the binder arity and effects omitted by TyView.
     fn fn_ptr_header(&self, ptr: Ty) -> Option<blaze_ty::FnHeader>;
     /// Retain a pointer's binder, ABI and signature while assigning a concrete effect row.
-    fn with_fn_effects(&mut self, ptr: Ty, effects: blaze_ty::policy::EffectSet) -> Result<Ty, CheckError>;
+    fn with_fn_effects(
+        &mut self,
+        ptr: Ty,
+        effects: blaze_ty::policy::EffectSet,
+    ) -> Result<Ty, CheckError>;
     /// Explicit effects carried in a resolved function pointer's binder, if any.
     fn declared_fn_effects(&self, ptr: Ty) -> Option<blaze_ty::policy::EffectSet> {
         self.fn_ptr_header(ptr)?.declared_effects()
@@ -319,15 +357,9 @@ pub trait TypeCtx {
     /// Registers an obligation to be proved.
     fn register(&mut self, ob: Obligation) -> Result<(), CheckError>;
     /// Proves what can be proved now; failures go to `next_error`, ambiguous ones stay.
-    fn select_where_possible<W: World>(
-        &mut self,
-        reads: &mut Reads<'_, W>,
-    ) -> Result<(), Stop>;
+    fn select_where_possible<W: World>(&mut self, reads: &mut Reads<'_, W>) -> Result<(), Stop>;
     /// As `select_where_possible`, then every obligation left is an `Ambiguous` error.
-    fn select_all<W: World>(
-        &mut self,
-        reads: &mut Reads<'_, W>,
-    ) -> Result<(), Stop>;
+    fn select_all<W: World>(&mut self, reads: &mut Reads<'_, W>) -> Result<(), Stop>;
     /// The next failed obligation, in the order they failed.
     fn next_error(&mut self) -> Option<FulfillError>;
     /// Appends the goal of every obligation still pending (neither proved nor failed), in the
@@ -337,11 +369,7 @@ pub trait TypeCtx {
     /// Appends every obligation still pending (goal + cause), in registration order.
     fn pending_obligations(&self, out: &mut alloc::vec::Vec<Obligation>) -> Result<(), CheckError>;
     /// Whether `goal` may hold, evaluated in a probe (`predicate_may_hold`): nothing is bound.
-    fn may_hold<W: World>(
-        &mut self,
-        goal: Goal,
-        reads: &mut Reads<'_, W>,
-    ) -> Result<bool, Stop>;
+    fn may_hold<W: World>(&mut self, goal: Goal, reads: &mut Reads<'_, W>) -> Result<bool, Stop>;
     /// Why `goal` has no solution (blaze-solve `Solver::why_no`), in a probe: nothing is bound.
     /// The steps from `goal` down to the first goal under it that fails by itself are appended
     /// to `steps`, `goal` first ([`crate::diag::WhyReached::Root`]), and why that one fails is
@@ -352,7 +380,7 @@ pub trait TypeCtx {
         &mut self,
         goal: Goal,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, W>
+        reads: &mut Reads<'_, W>,
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop>;
     /// Why `goal` is still undecided (blaze-solve `Solver::why_maybe`), in a probe: nothing is
     /// bound. The steps from `goal` down to the first goal under it that is undecided by itself
@@ -364,7 +392,7 @@ pub trait TypeCtx {
         &mut self,
         goal: Goal,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, W>
+        reads: &mut Reads<'_, W>,
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop>;
     /// The typed cause of an undecided `goal` that stalled on an opaque type: the first opaque
     /// its evaluation read whose hidden type the world does not give this body, `skip`'s aside
@@ -416,11 +444,21 @@ pub trait TypeCtx {
     /// variable in each), each with the cause of the obligation it came from (where the
     /// expectation came from: D148, `columns::SigFrom`). `None` when no such obligation is
     /// pending.
-    fn closure_hint(&mut self, var: Ty, fn_traits: [ItemKey; 3], output: Name) -> Result<Option<((TyList, Cause, ClosureKind), Option<(Ty, Cause)>)>, CheckError>;
+    fn closure_hint(
+        &mut self,
+        var: Ty,
+        fn_traits: [ItemKey; 3],
+        output: Name,
+    ) -> Result<Option<((TyList, Cause, ClosureKind), Option<(Ty, Cause)>)>, CheckError>;
 
     /// Supply the inferred call kind and the stored capture types. A missing tuple
     /// means the binding rows did not establish the precise captured places.
-    fn settle_closure(&mut self, closure: ExprId, kind: ClosureKind, upvars: Option<Ty>) -> Result<(), CheckError>;
+    fn settle_closure(
+        &mut self,
+        closure: ExprId,
+        kind: ClosureKind,
+        upvars: Option<Ty>,
+    ) -> Result<(), CheckError>;
 
     /// Whether every callable trait obligation on `closure` in this body is a by-value
     /// `FnOnce` / `AsyncFnOnce` obligation (at least one such obligation, and zero `Fn`, `FnMut`,
@@ -439,7 +477,12 @@ pub trait TypeCtx {
 
     /// Constructs a structural record type carrying an optional owner-scoped `defaults` tag
     /// (0 = anonymous / untagged; ignored by structural equality and unification).
-    fn mk_record_with_defaults(&mut self, schema: RecordSchema, defaults: u64, fields: TyList) -> Result<Ty, CheckError> {
+    fn mk_record_with_defaults(
+        &mut self,
+        schema: RecordSchema,
+        defaults: u64,
+        fields: TyList,
+    ) -> Result<Ty, CheckError> {
         let _ = defaults;
         self.mk(TyView::Record(schema, fields))
     }
@@ -459,9 +502,10 @@ pub trait TypeCtx {
         shape: crate::world::Shape,
         name: Name,
         reads: &mut Reads<'_, W>,
-        out: &mut alloc::vec::Vec<crate::world::AssocItem>
+        out: &mut alloc::vec::Vec<crate::world::AssocItem>,
     ) -> Result<(), Stop> {
-        crate::error::extend(&mut *out, reads.inherent(shape, name)?).map_err(crate::error::table_alloc)?;
+        crate::error::extend(&mut *out, reads.inherent(shape, name)?)
+            .map_err(crate::error::table_alloc)?;
         Ok(())
     }
 }
@@ -500,7 +544,8 @@ mod tests {
         let args = cx.mk_list(&[param])?;
         assert!(cx.list_flags(args).has(TyFlags::HAS_PARAM));
         assert!(cx.list_flags(args).is_empty()); // No projection normalization work.
-        let projection = cx.mk(TyView::Alias { trait_: ItemKey(1), name: Name::of("Output"), args })?;
+        let projection =
+            cx.mk(TyView::Alias { trait_: ItemKey(1), name: Name::of("Output"), args })?;
         let slice = cx.mk(TyView::Slice(projection))?;
         let reference = cx.mk(TyView::Ref(Mutbl::Not, slice))?;
         let pair = cx.mk_list(&[param, reference])?;

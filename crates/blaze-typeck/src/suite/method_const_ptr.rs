@@ -34,7 +34,11 @@ fn world() -> (Fx, ItemKey, ItemKey) {
     let mut_s = fx.ty(PNode::Ptr(Mutbl::Mut, s_ty));
     let u8_ = fx.u8();
     let p0 = fx.param(0);
-    for (name, method, selves) in [("Get", "get", &[const_s][..]), ("Put", "put", &[mut_s][..]), ("Both", "both", &[const_s, mut_s][..])] {
+    for (name, method, selves) in [
+        ("Get", "get", &[const_s][..]),
+        ("Put", "put", &[mut_s][..]),
+        ("Both", "both", &[const_s, mut_s][..]),
+    ] {
         let tr = fx.tr(name, 1, Vec::new(), &[]);
         fx.trait_fn(tr, method, true, &[p0], u8_);
         fx.use_trait(tr);

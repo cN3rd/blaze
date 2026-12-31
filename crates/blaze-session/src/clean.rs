@@ -194,21 +194,48 @@ impl fmt::Display for Place {
 impl fmt::Display for CleanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CleanError::NoHome => write!(f, "blaze clean --store: HOME is not set, and the store is under the home's {HOME_STORE}"),
+            CleanError::NoHome => write!(
+                f,
+                "blaze clean --store: HOME is not set, and the store is under the home's {HOME_STORE}"
+            ),
             CleanError::Home(error) => write!(f, "blaze clean --store: the home: {error}"),
-            CleanError::Link { place, path } => write!(f, "blaze clean: {place}{} is a link; blaze never follows one out of its folder, so nothing was removed", path.display()),
-            CleanError::NotAFolder { place, path } => write!(f, "blaze clean: {place}{} is not a folder, so it is not blaze's; nothing was removed", path.display()),
+            CleanError::Link { place, path } => write!(
+                f,
+                "blaze clean: {place}{} is a link; blaze never follows one out of its folder, so nothing was removed",
+                path.display()
+            ),
+            CleanError::NotAFolder { place, path } => write!(
+                f,
+                "blaze clean: {place}{} is not a folder, so it is not blaze's; nothing was removed",
+                path.display()
+            ),
             CleanError::Unknown { path } => {
-                write!(f, "blaze clean: the checkout's {} is not a name blaze writes under {CHECKOUT_STATE} (it writes", path.display())?;
+                write!(
+                    f,
+                    "blaze clean: the checkout's {} is not a name blaze writes under {CHECKOUT_STATE} (it writes",
+                    path.display()
+                )?;
                 for (i, name) in CHECKOUT_ENTRIES.iter().enumerate() {
                     f.write_str(if i == 0 { " " } else { ", " })?;
                     f.write_str(name)?;
                 }
                 f.write_str(", or a legacy v2/ folder holding only those), so the folder is not blaze's alone; nothing was removed")
             }
-            CleanError::NotTheStore { path, why } => write!(f, "blaze clean --store: the home's {} {why}, so it is not blaze's store; nothing was removed", path.display()),
-            CleanError::Special { place, path } => write!(f, "blaze clean: {place}{} is a FIFO, socket, device or unknown entry, never one of blaze's files; removal stopped there", path.display()),
-            CleanError::TooDeep { place, path } => write!(f, "blaze clean: {place}{} is more than {DEPTH_MOST} folders deep, deeper than blaze writes; removal stopped there", path.display()),
+            CleanError::NotTheStore { path, why } => write!(
+                f,
+                "blaze clean --store: the home's {} {why}, so it is not blaze's store; nothing was removed",
+                path.display()
+            ),
+            CleanError::Special { place, path } => write!(
+                f,
+                "blaze clean: {place}{} is a FIFO, socket, device or unknown entry, never one of blaze's files; removal stopped there",
+                path.display()
+            ),
+            CleanError::TooDeep { place, path } => write!(
+                f,
+                "blaze clean: {place}{} is more than {DEPTH_MOST} folders deep, deeper than blaze writes; removal stopped there",
+                path.display()
+            ),
             CleanError::Fs(error) => write!(f, "blaze clean: {error}"),
         }
     }
@@ -269,8 +296,18 @@ impl fmt::Display for SaidOther<'_> {
         let Removed { path, files, bytes, .. } = self.removed;
         let noun = if *files == 1 { "file" } else { "files" };
         match self.legacy {
-            true => write!(f, "removed the format 4 store's files directly in {}{}: {files} {noun}, {bytes} bytes freed", self.lead, path.display()),
-            false => write!(f, "removed {}{}, a store of another blaze's forms: {files} {noun}, {bytes} bytes freed", self.lead, path.display()),
+            true => write!(
+                f,
+                "removed the format 4 store's files directly in {}{}: {files} {noun}, {bytes} bytes freed",
+                self.lead,
+                path.display()
+            ),
+            false => write!(
+                f,
+                "removed {}{}, a store of another blaze's forms: {files} {noun}, {bytes} bytes freed",
+                self.lead,
+                path.display()
+            ),
         }
     }
 }
@@ -284,7 +321,12 @@ pub(crate) struct NotLooked<'a> {
 
 impl fmt::Display for NotLooked<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the home's {} {}, so it is not shown to be blaze's store: no store in it was looked at or removed", self.path.display(), self.why)
+        write!(
+            f,
+            "the home's {} {}, so it is not shown to be blaze's store: no store in it was looked at or removed",
+            self.path.display(),
+            self.why
+        )
     }
 }
 
@@ -320,7 +362,9 @@ pub(crate) fn run_options(
         let home = home_root.store_dir();
         match store(&home) {
             Ok(found) => held = found,
-            Err(refusal @ CleanError::NotTheStore { .. }) if !with_store => not_blazes = Some(refusal),
+            Err(refusal @ CleanError::NotTheStore { .. }) if !with_store => {
+                not_blazes = Some(refusal)
+            }
             Err(error) => return Err(crate::CliError::Clean(error)),
         }
         if opts.all {
@@ -332,11 +376,13 @@ pub(crate) fn run_options(
     let mut any = false;
     if let Some(found) = state {
         let removed = remove(&checkout, found).map_err(crate::CliError::Clean)?;
-        writeln!(out, "{}", Said { lead: &format!("{}/", checkout.display()), removed: &removed }).map_err(crate::CliError::Out)?;
+        writeln!(out, "{}", Said { lead: &format!("{}/", checkout.display()), removed: &removed })
+            .map_err(crate::CliError::Out)?;
         any = true;
     }
     if !with_store && let Some(home_root) = home {
-        let store_head = home_root.store_dir().join(crate::store::plain_place::STORE_DIR).join("head");
+        let store_head =
+            home_root.store_dir().join(crate::store::plain_place::STORE_DIR).join("head");
         if store_head.is_file() {
             let home = crate::store::Home::of(Some(home_root))?;
             let nonce = crate::store::nonce().map_err(crate::CliError::Fs)?;
@@ -348,7 +394,10 @@ pub(crate) fn run_options(
                 .min(u128::from(u64::MAX)) as u64;
             home.acquire_session_lease(std::process::id(), nonce, opened_ns)?;
             let lent = home.open_store(
-                &blaze_cas::plain::Settings { trusted_writer: crate::store::TRUSTED_BUILDER, ..Default::default() },
+                &blaze_cas::plain::Settings {
+                    trusted_writer: crate::store::TRUSTED_BUILDER,
+                    ..Default::default()
+                },
                 crate::store::Facts { boot, nonce },
                 std::alloc::Global,
             )?;
@@ -356,10 +405,13 @@ pub(crate) fn run_options(
             lent.set_session_pinned(true);
             let removed = crate::engine_answer::unroot_checkout(
                 &lent,
-                checkout.to_str().ok_or(crate::CliError::Text { what: "checkout path is not UTF-8" })?,
+                checkout
+                    .to_str()
+                    .ok_or(crate::CliError::Text { what: "checkout path is not UTF-8" })?,
             )?;
             if removed > 0 {
-                writeln!(out, "cleared {removed} cached answer roots for this checkout").map_err(crate::CliError::Out)?;
+                writeln!(out, "cleared {removed} cached answer roots for this checkout")
+                    .map_err(crate::CliError::Out)?;
                 any = true;
             }
         }
@@ -368,26 +420,45 @@ pub(crate) fn run_options(
         let home = home_root.store_dir();
         if with_store {
             let removed = remove(&home, found).map_err(crate::CliError::Clean)?;
-            writeln!(out, "{}", Said { lead: &format!("{}/", home.display()), removed: &removed }).map_err(crate::CliError::Out)?;
+            writeln!(out, "{}", Said { lead: &format!("{}/", home.display()), removed: &removed })
+                .map_err(crate::CliError::Out)?;
             any = true;
         } else {
             for form in crate::store::plain_place::forms::list(&home)?.iter() {
                 let removed = remove_other(&home, form).map_err(crate::CliError::Clean)?;
-                writeln!(out, "{}", SaidOther {
-                    lead: &format!("{}/", home.display()),
-                    legacy: matches!(form.kind, crate::store::plain_place::forms::FormKind::Legacy),
-                    removed: &removed,
-                }).map_err(crate::CliError::Out)?;
+                writeln!(
+                    out,
+                    "{}",
+                    SaidOther {
+                        lead: &format!("{}/", home.display()),
+                        legacy: matches!(
+                            form.kind,
+                            crate::store::plain_place::forms::FormKind::Legacy
+                        ),
+                        removed: &removed,
+                    }
+                )
+                .map_err(crate::CliError::Out)?;
                 any = true;
             }
         }
     }
-    if opts.all && let Some(home_root) = home {
+    if opts.all
+        && let Some(home_root) = home
+    {
         let home = home_root.store_dir();
         for row in crate::layout::of(crate::layout::Scope::All) {
-            if let Some(found) = look(&home, Path::new(row.short()), row.place).map_err(crate::CliError::Clean)? {
+            if let Some(found) =
+                look(&home, Path::new(row.short()), row.place).map_err(crate::CliError::Clean)?
+            {
                 let removed = remove(&home, found).map_err(crate::CliError::Clean)?;
-                writeln!(out, "{} ({})", Said { lead: &format!("{}/", home.display()), removed: &removed }, row.holds).map_err(crate::CliError::Out)?;
+                writeln!(
+                    out,
+                    "{} ({})",
+                    Said { lead: &format!("{}/", home.display()), removed: &removed },
+                    row.holds
+                )
+                .map_err(crate::CliError::Out)?;
                 any = true;
             }
         }
@@ -411,12 +482,19 @@ fn look(base: &Path, rel: &Path, place: Place) -> Result<Option<Found>, CleanErr
     for part in rel.components() {
         match part {
             std::path::Component::Normal(word) => path.push(word),
-            _ => return Err(CleanError::Fs(io::Error::new(io::ErrorKind::InvalidInput, "invalid cache path"))),
+            _ => {
+                return Err(CleanError::Fs(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid cache path",
+                )));
+            }
         }
         match std::fs::symlink_metadata(base.join(&path)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(CleanError::Fs(error)),
-            Ok(meta) if meta.file_type().is_symlink() => return Err(CleanError::Link { place, path }),
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(CleanError::Link { place, path });
+            }
             Ok(meta) if !meta.is_dir() => return Err(CleanError::NotAFolder { place, path }),
             Ok(_) => {}
         }
@@ -436,7 +514,9 @@ pub(crate) fn checkout_state(root: &Path) -> Result<Option<Found>, CleanError> {
         if name == LEGACY_V2_DIR {
             let path = found.path.join(&name);
             let v2 = look(root, &path, Place::Checkout)?;
-            if v2.is_none() { continue }
+            if v2.is_none() {
+                continue;
+            }
             for nested in std::fs::read_dir(root.join(&path))? {
                 let nested = nested?;
                 if !CHECKOUT_ENTRIES.iter().any(|allowed| nested.file_name() == *allowed) {
@@ -451,17 +531,27 @@ pub(crate) fn checkout_state(root: &Path) -> Result<Option<Found>, CleanError> {
 }
 
 pub(crate) fn store(home: &Path) -> Result<Option<Found>, CleanError> {
-    let Some(found) = look(home, Path::new(crate::layout::STORE.short()), Place::Home)? else { return Ok(None) };
+    let Some(found) = look(home, Path::new(crate::layout::STORE.short()), Place::Home)? else {
+        return Ok(None);
+    };
     let tag = home.join(&found.path).join(blaze_cas::plain::CACHEDIR_TAG);
     let refused = |why| CleanError::NotTheStore { path: found.path.clone(), why };
     let meta = match std::fs::symlink_metadata(&tag) {
         Ok(meta) => meta,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(refused("holds no CACHEDIR.TAG")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(refused("holds no CACHEDIR.TAG"));
+        }
         Err(error) => return Err(CleanError::Fs(error)),
     };
-    if !meta.is_file() { return Err(refused("holds a CACHEDIR.TAG that is not a file")) }
-    if meta.len() > TAG_MOST { return Err(refused("holds a CACHEDIR.TAG longer than blaze's")) }
-    if !blazes_tag(&std::fs::read(tag)?) { return Err(refused("holds a CACHEDIR.TAG that blaze did not write")) }
+    if !meta.is_file() {
+        return Err(refused("holds a CACHEDIR.TAG that is not a file"));
+    }
+    if meta.len() > TAG_MOST {
+        return Err(refused("holds a CACHEDIR.TAG longer than blaze's"));
+    }
+    if !blazes_tag(&std::fs::read(tag)?) {
+        return Err(refused("holds a CACHEDIR.TAG that blaze did not write"));
+    }
     Ok(Some(found))
 }
 
@@ -474,7 +564,9 @@ pub(crate) fn remove(base: &Path, found: Found) -> Result<Removed, CleanError> {
 
 pub(crate) fn blazes_tag(tag: &[u8]) -> bool {
     let theirs = blaze_cas::plain::CACHEDIR_SIGNATURE;
-    let two_lines = |bytes: &[u8]| bytes.iter().enumerate().filter(|(_, b)| **b == b'\n').nth(1).map(|(at, _)| at + 1);
+    let two_lines = |bytes: &[u8]| {
+        bytes.iter().enumerate().filter(|(_, b)| **b == b'\n').nth(1).map(|(at, _)| at + 1)
+    };
     match two_lines(theirs) {
         Some(end) => tag.get(..end) == Some(&theirs[..end]),
         None => false,
@@ -503,13 +595,19 @@ fn tree(base: &Path, path: &Path, depth: u32, removed: &mut Removed) -> Result<(
     Ok(())
 }
 
-pub(crate) fn remove_other(home: &Path, form: &crate::store::plain_place::forms::OtherForm) -> Result<Removed, CleanError> {
+pub(crate) fn remove_other(
+    home: &Path,
+    form: &crate::store::plain_place::forms::OtherForm,
+) -> Result<Removed, CleanError> {
     use crate::store::plain_place::forms::{self, FormKind};
     let root = Path::new(crate::store::plain_place::STORE_ROOT);
     match form.kind {
-        FormKind::Folder(name) => remove(home, Found { place: Place::Home, path: root.join(name.as_str()) }),
+        FormKind::Folder(name) => {
+            remove(home, Found { place: Place::Home, path: root.join(name.as_str()) })
+        }
         FormKind::Legacy => {
-            let mut removed = Removed { place: Place::Home, path: root.to_path_buf(), files: 0, bytes: 0 };
+            let mut removed =
+                Removed { place: Place::Home, path: root.to_path_buf(), files: 0, bytes: 0 };
             for entry in std::fs::read_dir(forms::root(home))? {
                 let entry = entry?;
                 let name = entry.file_name();
@@ -525,11 +623,17 @@ pub(crate) fn remove_other(home: &Path, form: &crate::store::plain_place::forms:
     }
 }
 
-pub(crate) fn sweep_other_forms(home: &Path, now_ns: u64, err: &mut dyn Write) -> Result<u32, crate::CliError> {
+pub(crate) fn sweep_other_forms(
+    home: &Path,
+    now_ns: u64,
+    err: &mut dyn Write,
+) -> Result<u32, crate::CliError> {
     use crate::store::plain_place::forms::{self, FormKind};
     let mut removed = 0;
     for form in forms::list(home)?.iter() {
-        if !forms::expired(form, now_ns) { continue }
+        if !forms::expired(form, now_ns) {
+            continue;
+        }
         let gone = remove_other(home, form).map_err(crate::CliError::Clean)?;
         writeln!(err, "blaze: removed a store of another blaze's forms, unused for {} days: the home's .blaze/{}{}: {} files, {} bytes freed",
             forms::EXPIRY_DAYS, gone.path.display(),

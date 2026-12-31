@@ -12,9 +12,8 @@ use blaze_ladder::code_records::MemoryStore;
 
 use super::tests::{DYN, ECHO, HUB, LEAF, SHOUT, ToyFront, W, builder, frames, need, symbol_of};
 use super::{
-    Built, Down, Folder, Lazy, ListHeld, Needed, Needs, ParentError,
-    RECORDS, RecordId, RecordsDir, StartHead, Symbol, ahead_of, file_name, split,
-    start_list,
+    Built, Down, Folder, Lazy, ListHeld, Needed, Needs, ParentError, RECORDS, RecordId, RecordsDir,
+    StartHead, Symbol, ahead_of, file_name, split, start_list,
 };
 use crate::run_bytes::{Chosen, Delivery, RunBytes, SentWhy};
 use crate::start_list::Line;
@@ -46,29 +45,49 @@ fn inline(out: &[u8]) -> Result<Inline, std::string::String> {
     // The record being assembled: its id, its total and the bytes so far.
     let mut open: Option<([u8; 32], u64, std::vec::Vec<u8>)> = None;
     let mut at = 0;
-    while let Some((item, len)) = split(&out[at..]).map_err(|why| std::format!("a frame at {at}: {why:?}"))? {
-        let (_, down) = Down::decode(item).map_err(|why| std::format!("a message at {at}: {why:?}"))?;
+    while let Some((item, len)) =
+        split(&out[at..]).map_err(|why| std::format!("a frame at {at}: {why:?}"))?
+    {
+        let (_, down) =
+            Down::decode(item).map_err(|why| std::format!("a message at {at}: {why:?}"))?;
         let mut names: std::vec::Vec<RecordId> = std::vec::Vec::new();
         match down {
             Down::Bytes { record, at: from, total, part } => {
                 let (id, want, mut got) = match open.take() {
                     Some(open) => open,
-                    None if bytes.contains_key(&record.0) => return Err(std::format!("record {} sent twice", short(&record.0))),
+                    None if bytes.contains_key(&record.0) => {
+                        return Err(std::format!("record {} sent twice", short(&record.0)));
+                    }
                     None => (record.0, total, std::vec::Vec::new()),
                 };
                 if id != record.0 || want != total {
-                    return Err(std::format!("a part of record {} (total {total}) while record {} (total {want}) is open", short(&record.0), short(&id)));
+                    return Err(std::format!(
+                        "a part of record {} (total {total}) while record {} (total {want}) is open",
+                        short(&record.0),
+                        short(&id)
+                    ));
                 }
                 if from != (got.len() as u64) {
-                    return Err(std::format!("record {}: a part at {from} after {} bytes", short(&id), got.len()));
+                    return Err(std::format!(
+                        "record {}: a part at {from} after {} bytes",
+                        short(&id),
+                        got.len()
+                    ));
                 }
                 got.extend_from_slice(part);
                 if (got.len() as u64) > want {
-                    return Err(std::format!("record {}: {} bytes, past its total {want}", short(&id), got.len()));
+                    return Err(std::format!(
+                        "record {}: {} bytes, past its total {want}",
+                        short(&id),
+                        got.len()
+                    ));
                 }
                 if (got.len() as u64) == want {
                     if *blake3::hash(&got).as_bytes() != id {
-                        return Err(std::format!("record {}: its bytes are not its digest's", short(&id)));
+                        return Err(std::format!(
+                            "record {}: its bytes are not its digest's",
+                            short(&id)
+                        ));
                     }
                     bytes.insert(id, got);
                 } else {
@@ -103,7 +122,10 @@ fn inline(out: &[u8]) -> Result<Inline, std::string::String> {
         }
         for record in names {
             if !bytes.contains_key(&record.0) {
-                return Err(std::format!("record {} named before its bytes were whole", short(&record.0)));
+                return Err(std::format!(
+                    "record {} named before its bytes were whole",
+                    short(&record.0)
+                ));
             }
             named.insert(record.0);
         }
@@ -158,7 +180,12 @@ fn inline_sends_each_named_record_once_and_files_none() {
     let mut sent = std::vec::Vec::new();
     {
         let mut store = MemoryStore::new();
-        let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Inline, RecordsDir { dir: &home }), &mut store, builder());
+        let mut lazy = Lazy::new(
+            toy(),
+            Chosen::of(Delivery::Inline, RecordsDir { dir: &home }),
+            &mut store,
+            builder(),
+        );
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut sent).expect("the head");
@@ -166,8 +193,16 @@ fn inline_sends_each_named_record_once_and_files_none() {
     }
     let got = inline(&sent).unwrap_or_else(|why| panic!("inline: {why}; {:?}", frames(&sent)));
     let ids: BTreeSet<[u8; 32]> = got.bytes.keys().copied().collect();
-    assert_eq!(ids, got.named, "the child was sent records no message names, or named records it was never sent");
-    assert_eq!(got.bytes.len(), 6, "hub, echo, S, T, shout and leaf are six records: {:?}", frames(&sent));
+    assert_eq!(
+        ids, got.named,
+        "the child was sent records no message names, or named records it was never sent"
+    );
+    assert_eq!(
+        got.bytes.len(),
+        6,
+        "hub, echo, S, T, shout and leaf are six records: {:?}",
+        frames(&sent)
+    );
     for id in ids.iter() {
         assert!(file_of(&home, id).is_none(), "the inline run filed record {}", short(id));
     }
@@ -179,27 +214,49 @@ fn inline_sends_each_named_record_once_and_files_none() {
     let mut filed = std::vec::Vec::new();
     {
         let mut store = MemoryStore::new();
-        let mut lazy = Lazy::new(toy(), Chosen::of(Delivery::Files, RecordsDir { dir: &dir }), &mut store, builder());
+        let mut lazy = Lazy::new(
+            toy(),
+            Chosen::of(Delivery::Files, RecordsDir { dir: &dir }),
+            &mut store,
+            builder(),
+        );
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut filed).expect("the head");
         needs.serve(&mut lazy, &hub_inbox(), &mut filed).expect("served from files");
     }
     let control = frames(&filed);
-    assert!(!control.iter().any(|frame| frame.starts_with("Bytes")), "the control sent Bytes: {control:?}");
-    let others: std::vec::Vec<std::string::String> = frames(&sent).into_iter().filter(|frame| !frame.starts_with("Bytes")).collect();
+    assert!(
+        !control.iter().any(|frame| frame.starts_with("Bytes")),
+        "the control sent Bytes: {control:?}"
+    );
+    let others: std::vec::Vec<std::string::String> =
+        frames(&sent).into_iter().filter(|frame| !frame.starts_with("Bytes")).collect();
     assert_eq!(others, control, "inline, the messages other than Bytes are not the control's");
     let mut files = 0;
     for (id, bytes) in got.bytes.iter() {
-        let file = file_of(&dir, id).unwrap_or_else(|| panic!("the control did not file record {}", short(id)));
-        assert_eq!(&file, bytes, "record {}: the bytes sent inline are not the control's file", short(id));
+        let file = file_of(&dir, id)
+            .unwrap_or_else(|| panic!("the control did not file record {}", short(id)));
+        assert_eq!(
+            &file,
+            bytes,
+            "record {}: the bytes sent inline are not the control's file",
+            short(id)
+        );
         files += 1;
     }
-    std::println!("run bytes: {} records inline, each once before its namer, 0 files; the control files {files}, no Bytes", got.bytes.len());
+    std::println!(
+        "run bytes: {} records inline, each once before its namer, 0 files; the control files {files}, no Bytes",
+        got.bytes.len()
+    );
 }
 
 /// One inline run over `store`, no list: its messages, the list it writes and its head.
-fn first_inline(front: ToyFront<'_>, store: &mut MemoryStore, inbox: &[u8]) -> (std::vec::Vec<u8>, std::vec::Vec<Line>, StartHead) {
+fn first_inline(
+    front: ToyFront<'_>,
+    store: &mut MemoryStore,
+    inbox: &[u8],
+) -> (std::vec::Vec<u8>, std::vec::Vec<Line>, StartHead) {
     let mut out = std::vec::Vec::new();
     let mut lazy = Lazy::new(front, RunBytes::new(), store, builder());
     let mut needs = Needs::new();
@@ -230,31 +287,51 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     let toy = || ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB };
     let mut store = MemoryStore::new();
     let (first, lines, head) = first_inline(toy(), &mut store, &hub_inbox());
-    assert_eq!(codes(&lines), [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "run 1's list lost a first answer");
+    assert_eq!(
+        codes(&lines),
+        [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)],
+        "run 1's list lost a first answer"
+    );
     let one = inline(&first).unwrap_or_else(|why| panic!("run 1: {why}"));
     let mut list = { std::vec::Vec::new() };
     ({ start_list::encode_lines(&TODAY, head, &lines, &mut list) }).expect("the list fits");
-    let hub = lines.iter().filter_map(Line::code).find(|row| row.symbol == symbol_of(HUB)).expect("hub's row").record;
+    let hub = lines
+        .iter()
+        .filter_map(Line::code)
+        .find(|row| row.symbol == symbol_of(HUB))
+        .expect("hub's row")
+        .record;
 
     starts.set(0);
     calls.set(0);
     let mut second = std::vec::Vec::new();
     let tally = {
-        let start_list::Held::Today(today) = start_list::read(list.as_slice()).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
+        let start_list::Held::Today(today) =
+            start_list::read(list.as_slice()).expect("the list reads").under(&TODAY)
+        else {
+            panic!("today's list read as another's")
+        };
         let mut lazy = Lazy::new(toy(), RunBytes::new(), &mut store, builder());
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
-        let kept_lines: std::vec::Vec<Line> = kept.iter().flat_map(|group| group.view().lines()).collect();
+        let kept_lines: std::vec::Vec<Line> =
+            kept.iter().flat_map(|group| group.view().lines()).collect();
         assert_eq!(kept_lines, lines, "a group was left out with its entries in the store");
         needs.serve(&mut lazy, &hub_inbox(), &mut second).expect("run 2 served from the list");
         assert!(lazy.is_cold(), "run 2 built the front end");
         // A crash's read of a code record sent this run, and of one never sent.
         let mut struck = std::vec::Vec::new();
         lazy.read_record(&hub, &mut struck).expect("hub's record reads back");
-        assert_eq!(Some(struck.as_slice()), one.bytes.get(&hub.0).map(std::vec::Vec::as_slice), "the crash read is not the record sent");
+        assert_eq!(
+            Some(struck.as_slice()),
+            one.bytes.get(&hub.0).map(std::vec::Vec::as_slice),
+            "the crash read is not the record sent"
+        );
         match lazy.read_record(&RecordId([0xee; 32]), &mut struck) {
-            Err(ParentError::Sent { record, why: SentWhy::NotKept }) => assert_eq!(record, [0xee; 32]),
+            Err(ParentError::Sent { record, why: SentWhy::NotKept }) => {
+                assert_eq!(record, [0xee; 32])
+            }
             other => panic!("a record never sent was read: {other:?}"),
         }
         needs.start_tally(lazy.built(), ListHeld::Today)
@@ -262,8 +339,15 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     assert_eq!((starts.get(), calls.get()), (0, 0), "run 2 asked for the roots or made a record");
     let two = inline(&second).unwrap_or_else(|why| panic!("run 2: {why}; {:?}", frames(&second)));
     assert_eq!(two.bytes, one.bytes, "run 2 sent other records than run 1");
-    assert_eq!(two.publishes, 4 + 4, "run 2: the four groups placed, then four needs of placed rows");
-    assert_eq!(std::format!("{tally}"), "start list: placed 4 of 4 first answers (2 data, 0 positioned); resolved after the list 0; front end built: no");
+    assert_eq!(
+        two.publishes,
+        4 + 4,
+        "run 2: the four groups placed, then four needs of placed rows"
+    );
+    assert_eq!(
+        std::format!("{tally}"),
+        "start list: placed 4 of 4 first answers (2 data, 0 positioned); resolved after the list 0; front end built: no"
+    );
 
     // The control: run 1 through the files, so no pointer is written.
     let dir = temp.path().join("c").join(RECORDS);
@@ -281,18 +365,34 @@ fn an_inline_replay_finds_every_group_through_the_stores_pointers() {
     assert_eq!(control_lines, lines, "the files control wrote another list");
     let mut third = std::vec::Vec::new();
     {
-        let start_list::Held::Today(today) = start_list::read(list.as_slice()).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
+        let start_list::Held::Today(today) =
+            start_list::read(list.as_slice()).expect("the list reads").under(&TODAY)
+        else {
+            panic!("today's list read as another's")
+        };
         let mut lazy = Lazy::new(toy(), RunBytes::new(), &mut bare, builder());
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut third).expect("placed");
-        let kept_codes: std::vec::Vec<Symbol> = kept.iter().map(|group| group.code().symbol).collect();
-        assert_eq!(kept_codes, [symbol_of(HUB), symbol_of(LEAF)], "with no pointers a group with data was kept");
+        let kept_codes: std::vec::Vec<Symbol> =
+            kept.iter().map(|group| group.code().symbol).collect();
+        assert_eq!(
+            kept_codes,
+            [symbol_of(HUB), symbol_of(LEAF)],
+            "with no pointers a group with data was kept"
+        );
         needs.serve(&mut lazy, &hub_inbox(), &mut third).expect("run 3 served");
-        assert_eq!(lazy.built(), Built::Need { symbol: symbol_of(ECHO).0 }, "the front end was not built at echo's need");
+        assert_eq!(
+            lazy.built(),
+            Built::Need { symbol: symbol_of(ECHO).0 },
+            "the front end was not built at echo's need"
+        );
     }
     inline(&third).unwrap_or_else(|why| panic!("run 3: {why}; {:?}", frames(&third)));
-    std::println!("run bytes replay: 4 of 4 groups from the store, {} records, nothing built; with no pointers 2 kept, built at echo", two.bytes.len());
+    std::println!(
+        "run bytes replay: 4 of 4 groups from the store, {} records, nothing built; with no pointers 2 kept, built at echo",
+        two.bytes.len()
+    );
 }
 
 /// Asserts: a vtable's datum (`dyn`'s `W`) is sent inline before the `Data` naming it, and a
@@ -310,7 +410,11 @@ fn an_inline_replay_finds_a_vtables_datum_through_its_carrier() {
     let datum = W.to_le_bytes();
     let id = *blake3::hash(&datum).as_bytes();
     let one = inline(&first).unwrap_or_else(|why| panic!("run 1: {why}; {:?}", frames(&first)));
-    assert_eq!(one.bytes.get(&id).map(std::vec::Vec::as_slice), Some(&datum[..]), "the vtable's datum was not sent inline");
+    assert_eq!(
+        one.bytes.get(&id).map(std::vec::Vec::as_slice),
+        Some(&datum[..]),
+        "the vtable's datum was not sent inline"
+    );
     let mut list = { std::vec::Vec::new() };
     ({ start_list::encode_lines(&TODAY, head, &lines, &mut list) }).expect("the list fits");
 
@@ -318,12 +422,17 @@ fn an_inline_replay_finds_a_vtables_datum_through_its_carrier() {
     calls.set(0);
     let mut second = std::vec::Vec::new();
     {
-        let start_list::Held::Today(today) = start_list::read(list.as_slice()).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
+        let start_list::Held::Today(today) =
+            start_list::read(list.as_slice()).expect("the list reads").under(&TODAY)
+        else {
+            panic!("today's list read as another's")
+        };
         let mut lazy = Lazy::new(toy(), RunBytes::new(), &mut store, builder());
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
-        let kept_lines: std::vec::Vec<Line> = kept.iter().flat_map(|group| group.view().lines()).collect();
+        let kept_lines: std::vec::Vec<Line> =
+            kept.iter().flat_map(|group| group.view().lines()).collect();
         assert_eq!(kept_lines, lines, "dyn's group was left out with its carrier in the store");
         needs.serve(&mut lazy, &inbox, &mut second).expect("run 2 served from the list");
         assert!(lazy.is_cold(), "run 2 built the front end");
@@ -369,6 +478,8 @@ fn datum_pointer_keys_isolate_entry_forms() {
     }
     let mut bytes_folder = RunBytes::new();
     let front = toy();
-    let found = bytes_folder.ahead(symbol_of(DYN), &RecordId(id), None, &front, &store).expect("other-form pointer must not fail ahead");
+    let found = bytes_folder
+        .ahead(symbol_of(DYN), &RecordId(id), None, &front, &store)
+        .expect("other-form pointer must not fail ahead");
     assert!(!found, "other-form pointer must not be treated as a hit");
 }

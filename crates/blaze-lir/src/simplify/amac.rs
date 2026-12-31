@@ -32,7 +32,6 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, `#![no_std]`, deterministic (Rule 25), bounded loops
 //! (Rule 18), explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
@@ -803,12 +802,7 @@ struct AmacPlan<'v> {
 }
 
 /// Detects one eligible 2-level pointer-chasing loop nest suitable for K-way AMAC interleaving.
-fn detect_amac_nest<'v>(
-    view: &View<'v>,
-    opts: AmacOpts,
-) -> Option<AmacPlan<'v>> {
-
-
+fn detect_amac_nest<'v>(view: &View<'v>, opts: AmacOpts) -> Option<AmacPlan<'v>> {
     let extra = view.extra;
     let edge_args = |start: usize, count: usize| extra.get(start..start.checked_add(count)?);
     let blocks = view.blocks();
@@ -2012,8 +2006,7 @@ fn detect_amac_nest<'v>(
 
         // Count per-lane live registers inside the inner loop to enforce `opts.max_state_regs`:
         // `uniform_params + K * (non_uniform_params + extra_latched + per_query_live_in_inner)`.
-        let mut per_query_live: Set<u32, FixedState> =
-            Set::with_hasher(FixedState::default());
+        let mut per_query_live: Set<u32, FixedState> = Set::with_hasher(FixedState::default());
         let mut note_live = |v: u32| {
             let vb = at_u32(&inst_block, to_idx(v));
             if (vb == outer_body && !at_bool(&is_ob_inv_val, to_idx(v))) || v == iv_inst {
@@ -2262,7 +2255,6 @@ fn emit_lockstep_inner_waves(
     fixups: &mut crate::GuardedVec<ValFixup>,
     mut on_lane_post: impl FnMut(usize, &mut [u32], &mut Func, &mut crate::GuardedVec<ValFixup>),
 ) -> u32 {
-
     let count = inst_end.saturating_sub(inst_start);
     let mut wave_of = scratch_filled(count, 0u32);
     let mut max_load_wave = 0u32;
@@ -2378,8 +2370,7 @@ fn emit_lockstep_inner_waves(
             }
 
             // 2. For each load in wave `w`, compute `safe_addr[0..K]`, issue `K` prefetches, then `K` loads.
-            let mut safe_ptrs_per_load =
-                scratch_vec::<GuardedVec<EmitVal>>(wave_loads.len());
+            let mut safe_ptrs_per_load = scratch_vec::<GuardedVec<EmitVal>>(wave_loads.len());
             for &ld_inst in wave_loads.iter() {
                 let lat = to_idx(at_u32(view.data, ld_inst));
                 let orig_ptr = at_u32(view.extra, lat);
@@ -2519,7 +2510,6 @@ fn emit_assoc_tree_reduction(
     vals: &[EmitVal],
     fixups: &mut crate::GuardedVec<ValFixup>,
 ) -> u32 {
-
     if vals.is_empty() {
         return acc;
     }
@@ -2533,8 +2523,7 @@ fn emit_assoc_tree_reduction(
         if cur.len() <= 1 {
             break;
         }
-        let mut next =
-            scratch_vec::<EmitVal>(crate::arith::ceil_div_usize(cur.len(), 2));
+        let mut next = scratch_vec::<EmitVal>(crate::arith::ceil_div_usize(cur.len(), 2));
         let mut i = 0usize;
         while i + 1 < cur.len() {
             let lhs = cur.get(i).copied().unwrap_or(EmitVal::New(0));
@@ -2565,7 +2554,6 @@ fn rewrite_amac_nest(
     plan: &AmacPlan<'_>,
     opts: AmacOpts,
 ) -> Result<(Func, u32), SimplifyError> {
-
     let blocks = view.blocks();
     let len = view.len();
     let k_width = plan.group_width;
@@ -3057,9 +3045,8 @@ fn rewrite_amac_nest(
             begin_block(&mut func, BlockKind::Normal);
             let ib_range = view.block(Block(inner_body));
             let direct_branch_to_hdr = branch_opt.is_some_and(|br| br.merge_blk.is_none());
-            let mut branch_next = scratch_vec::<GuardedVec<EmitVal>>(
-                if direct_branch_to_hdr { n_ip } else { 0 },
-            );
+            let mut branch_next =
+                scratch_vec::<GuardedVec<EmitVal>>(if direct_branch_to_hdr { n_ip } else { 0 });
             if direct_branch_to_hdr {
                 for _ in 0..n_ip {
                     let mut row = scratch_vec::<EmitVal>(k_width);
@@ -3225,8 +3212,7 @@ fn rewrite_amac_nest(
 
             let mut active_params = scratch_vec::<u32>(k_width);
             let mut active_params_ev = scratch_vec::<EmitVal>(k_width);
-            let mut latched_params =
-                scratch_vec::<GuardedVec<u32>>(plan.extra_latched.len());
+            let mut latched_params = scratch_vec::<GuardedVec<u32>>(plan.extra_latched.len());
             if !plan.inner_is_uniform {
                 for _ in 0..k_width {
                     let ap = push_param(&mut func, Ty::I1);
@@ -3393,8 +3379,7 @@ fn rewrite_amac_nest(
                     };
                 }
 
-                let mut next_latched =
-                    scratch_vec::<GuardedVec<u32>>(plan.extra_latched.len());
+                let mut next_latched = scratch_vec::<GuardedVec<u32>>(plan.extra_latched.len());
                 for (ei, &ev) in plan.extra_latched.iter().enumerate() {
                     let ty = Ty(at_u16(view.tys, to_idx(ev)));
                     let mut per_lane = scratch_vec::<u32>(k_width);
@@ -3549,14 +3534,8 @@ fn rewrite_amac_nest(
             };
         }
         let acc_cur = at_u32(&ob_params_new, red.param_pos);
-        let acc_next = emit_assoc_tree_reduction(
-            &mut func,
-            red.op,
-            red.ty,
-            acc_cur,
-            &contribs,
-            &mut fixups,
-        );
+        let acc_next =
+            emit_assoc_tree_reduction(&mut func, red.op, red.ty, acc_cur, &contribs, &mut fixups);
         set_at(&mut next_outer_args, red.param_pos, acc_next);
         {
             red_next_vals.push(acc_next)
@@ -3682,11 +3661,7 @@ fn rewrite_amac_nest(
 /// lookup loops and rewrites them into K-way lockstep interleaved loops with parallel
 /// `"blaze.prefetch.r1"` hints, memory-safe active-lane masking (zero masking on uniform fixed-trip
 /// inner loops), and an exact scalar tail loop.
-pub fn interleave_amac_loops(
-    view: View<'_>,
-    opts: AmacOpts,
-) -> Result<AmacOutput, SimplifyError> {
-
+pub fn interleave_amac_loops(view: View<'_>, opts: AmacOpts) -> Result<AmacOutput, SimplifyError> {
     if opts.group_width < 2 || opts.max_state_regs < 2 || view.head.ptr_bits != 64 {
         return Ok(AmacOutput { func: view.to_func_in(), stats: AmacStats::default() });
     }
@@ -3721,8 +3696,8 @@ pub fn interleave_amac_loops(
 mod tests {
 
     use super::{
-        AmacOpts, Block, BlockKind, Flags, Func, GuardedVec, IntCond, IntrinsicId, NONE,
-        Op, Ty, ValFixup, View, apply_val_fixups, clear_code_columns, interleave_amac_loops,
+        AmacOpts, Block, BlockKind, Flags, Func, GuardedVec, IntCond, IntrinsicId, NONE, Op, Ty,
+        ValFixup, View, apply_val_fixups, clear_code_columns, interleave_amac_loops,
         scratch_filled, scratch_vec, select_group_width, to_idx, to_u32, verify,
     };
     use crate::tests::{must_ok, must_ok_msg};
@@ -3901,10 +3876,7 @@ mod tests {
     }
 
     fn eval_u64(view: View<'_>, args: &[Val]) -> u64 {
-        match must_ok_msg(
-            eval::run_in(view, args, EVAL_FUEL),
-            "evaluator must succeed",
-        ) {
+        match must_ok_msg(eval::run_in(view, args, EVAL_FUEL), "evaluator must succeed") {
             Outcome::Returned(rets) => match rets[..] {
                 [Val::Int(v)] => crate::simplify::trunc_u64(v),
                 _ => panic!("unexpected return values: {rets:?}"),
@@ -3921,10 +3893,7 @@ mod tests {
             let func = build_bsearch_batch_func(&table, &queries);
 
             // 1. Default ARM64 4-way with prefetches enabled.
-            let out_pf = must_ok(interleave_amac_loops(
-                func.view(),
-                AmacOpts::arm64(),
-            ));
+            let out_pf = must_ok(interleave_amac_loops(func.view(), AmacOpts::arm64()));
             must_ok_msg(verify(out_pf.func.view()), "AMAC arm64 output must verify");
             assert_eq!(out_pf.stats.nests_interleaved, 1);
             assert_eq!(out_pf.stats.group_width_used, 4);
@@ -3939,10 +3908,7 @@ mod tests {
             );
 
             // Idempotence: second AMAC pass must be a no-op!
-            let again = must_ok(interleave_amac_loops(
-                out_pf.func.view(),
-                AmacOpts::arm64(),
-            ));
+            let again = must_ok(interleave_amac_loops(out_pf.func.view(), AmacOpts::arm64()));
             assert_eq!(again.stats.nests_interleaved, 0);
 
             // 2. 4-way without prefetches & 4-way with prefetches stripped & 8-way without prefetches.
@@ -3990,10 +3956,7 @@ mod tests {
             // Path A: post-`unswitch_loops` + `if_convert` (`HeaderBody` outer with `Br` preheader + `SingleBlock` inner).
             let unsw = must_ok(unswitch_loops(orig.view(), 2));
             let ifc = must_ok(if_convert(unsw.func.view(), 8));
-            let amac_unsw_pf = must_ok(interleave_amac_loops(
-                ifc.func.view(),
-                AmacOpts::arm64(),
-            ));
+            let amac_unsw_pf = must_ok(interleave_amac_loops(ifc.func.view(), AmacOpts::arm64()));
             must_ok_msg(verify(amac_unsw_pf.func.view()), "post-unswitch AMAC must verify");
             assert_eq!(amac_unsw_pf.stats.nests_interleaved, 1);
             assert!(amac_unsw_pf.stats.prefetches_inserted >= 4);
@@ -4001,10 +3964,7 @@ mod tests {
 
             // Path B: post-`rotate_loops` (`Rotated` outer + `SingleBlock` inner with outer-invariant guard).
             let rot = must_ok(rotate_loops(orig.view()));
-            let amac_rot_pf = must_ok(interleave_amac_loops(
-                rot.func.view(),
-                AmacOpts::arm64(),
-            ));
+            let amac_rot_pf = must_ok(interleave_amac_loops(rot.func.view(), AmacOpts::arm64()));
             must_ok_msg(verify(amac_rot_pf.func.view()), "post-rotate AMAC must verify");
             assert_eq!(amac_rot_pf.stats.nests_interleaved, 1);
             assert!(amac_rot_pf.stats.prefetches_inserted >= 4);
@@ -4012,21 +3972,15 @@ mod tests {
 
             // Verify idempotence on both shapes.
             assert_eq!(
-                must_ok(interleave_amac_loops(
-                    amac_unsw_pf.func.view(),
-                    AmacOpts::arm64()
-                ))
-                .stats
-                .nests_interleaved,
+                must_ok(interleave_amac_loops(amac_unsw_pf.func.view(), AmacOpts::arm64()))
+                    .stats
+                    .nests_interleaved,
                 0
             );
             assert_eq!(
-                must_ok(interleave_amac_loops(
-                    amac_rot_pf.func.view(),
-                    AmacOpts::arm64()
-                ))
-                .stats
-                .nests_interleaved,
+                must_ok(interleave_amac_loops(amac_rot_pf.func.view(), AmacOpts::arm64()))
+                    .stats
+                    .nests_interleaved,
                 0
             );
 
@@ -4133,10 +4087,7 @@ mod tests {
             b.ret(&[final_acc]);
             let orig = must_ok(b.finish_checked());
 
-            let out_pf = must_ok(interleave_amac_loops(
-                orig.view(),
-                AmacOpts::arm64(),
-            ));
+            let out_pf = must_ok(interleave_amac_loops(orig.view(), AmacOpts::arm64()));
             must_ok_msg(verify(out_pf.func.view()), "uniform AMAC must verify");
             assert_eq!(out_pf.stats.nests_interleaved, 1);
             assert!(out_pf.stats.prefetches_inserted >= 4);
@@ -4276,10 +4227,7 @@ mod tests {
             b.ret(&[final_hash]);
             let orig = must_ok(b.finish_checked());
 
-            let out_pf = must_ok(interleave_amac_loops(
-                orig.view(),
-                AmacOpts::arm64(),
-            ));
+            let out_pf = must_ok(interleave_amac_loops(orig.view(), AmacOpts::arm64()));
             must_ok_msg(verify(out_pf.func.view()), "store-output AMAC must verify");
             assert_eq!(out_pf.stats.nests_interleaved, 1);
             assert!(out_pf.stats.prefetches_inserted >= 4);
@@ -4367,8 +4315,7 @@ mod tests {
         b.ret(&[]);
         let aliased = must_ok(b.finish_checked());
 
-        let out =
-            must_ok(interleave_amac_loops(aliased.view(), AmacOpts::arm64()));
+        let out = must_ok(interleave_amac_loops(aliased.view(), AmacOpts::arm64()));
         assert_eq!(
             out.stats.nests_interleaved, 0,
             "must NOT interleave when output store may alias inputs"
@@ -4527,8 +4474,7 @@ mod tests {
                 );
 
                 // Idempotence: second pass must be a no-op.
-                let again =
-                    must_ok(interleave_amac_loops(out_pf.func.view(), AmacOpts::arm64()));
+                let again = must_ok(interleave_amac_loops(out_pf.func.view(), AmacOpts::arm64()));
                 assert_eq!(again.stats.nests_interleaved, 0);
 
                 let eval_fn = strip_prefetch_intrinsics(out_pf.func.view());
@@ -4711,8 +4657,7 @@ mod tests {
             for &table_len in &[0usize, 1, 16, 64] {
                 let q_max = 25usize;
                 let (table, queries) = make_table_and_queries(table_len, q_max);
-                let orig =
-                    build_guarded_rotated_bsearch_batch(&table, &queries, enter_is_then);
+                let orig = build_guarded_rotated_bsearch_batch(&table, &queries, enter_is_then);
 
                 for (opts, expected_k) in configs {
                     let out = must_ok(interleave_amac_loops(orig.view(), opts));

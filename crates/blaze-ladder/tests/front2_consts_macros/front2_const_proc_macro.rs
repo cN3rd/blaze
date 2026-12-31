@@ -27,7 +27,9 @@
 use crate::test_assert::Must;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};
 use blaze_ladder::front2::program::Front2Program;
@@ -76,16 +78,27 @@ struct WithRunner {
 
 impl SourceTexts<'static> for WithRunner {
     fn read(&self, krate: usize, path: &str) -> Option<&'static str> {
-        [("/user/lib.rs", USER), ("/dep/lib.rs", DEP), ("/macros/lib.rs", MACROS)].get(krate).filter(|(p, _)| *p == path).map(|(_, t)| *t)
+        [("/user/lib.rs", USER), ("/dep/lib.rs", DEP), ("/macros/lib.rs", MACROS)]
+            .get(krate)
+            .filter(|(p, _)| *p == path)
+            .map(|(_, t)| *t)
     }
 
     fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
         (krate == 2).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
-        if def.site().krate != RUNNER || !matches!(call.kind, ProcKind::FnLike) || def.proc_name() != Some("make") {
+        if def.site().krate != RUNNER
+            || !matches!(call.kind, ProcKind::FnLike)
+            || def.proc_name() != Some("make")
+        {
             return Err(refused);
         }
         self.runs.fetch_add(1, Ordering::Relaxed);
@@ -96,12 +109,21 @@ impl SourceTexts<'static> for WithRunner {
 
 static FILES: WithRunner = WithRunner { runs: AtomicUsize::new(0) };
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)], proc_macro: bool) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+    proc_macro: bool,
+) -> CrateInput<'static> {
     CrateInput {
         name,
         key: CrateItemKey(ContentId::of("front2 const proc macro test crate", name.as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro,
+        },
         root,
         shown_from: "/",
         features: &[],
@@ -120,7 +142,11 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
             continue;
         }
         let at = usize::try_from(item.range.start).must("source offset");
-        if item.name.is_some_and(|r| &text[at + usize::try_from(r.start).must("source offset")..at + usize::try_from(r.end).must("source offset")] == name) {
+        if item.name.is_some_and(|r| {
+            &text[at + usize::try_from(r.start).must("source offset")
+                ..at + usize::try_from(r.end).must("source offset")]
+                == name
+        }) {
             return key;
         }
     }
@@ -129,13 +155,15 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
 
 #[test]
 fn a_dependency_constant_s_proc_macro_call_is_run_by_its_crate_s_runner() {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [
         input("user", "/user/lib.rs", &[("dep", 1)], false),
         input("dep", "/dep/lib.rs", &[("macros", 2)], false),
         input("macros", "/macros/lib.rs", &[], true),
     ];
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let sources: &'static dyn BodySources = Box::leak(Box::new(Sourced::new(&FILES)));
 
@@ -145,13 +173,18 @@ fn a_dependency_constant_s_proc_macro_call_is_run_by_its_crate_s_runner() {
         let before = FILES.runs.load(Ordering::Relaxed);
         let roots = [fn_named(&names, root)];
         let mut left_out = Vec::new();
-        let program = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources))
-            .unwrap_or_else(|e| panic!("{root}: the survey with body sources: {e}"));
-        let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}: {}", row.class, row.whole)).collect();
+        let program =
+            Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources))
+                .unwrap_or_else(|e| panic!("{root}: the survey with body sources: {e}"));
+        let rows: Vec<String> =
+            left_out.iter().map(|(f, row)| format!("{f}: {}: {}", row.class, row.whole)).collect();
         assert!(rows.is_empty(), "{root}: nothing is left out with body sources: {rows:?}");
         let fns = blaze_ladder::seam::FrontEnd::fn_count(&program);
         let runs = FILES.runs.load(Ordering::Relaxed) - before;
-        assert!(runs >= 1, "{root}: the runner was asked for `make` under its own key while `dep::N` was evaluated");
+        assert!(
+            runs >= 1,
+            "{root}: the runner was asked for `make` under its own key while `dep::N` was evaluated"
+        );
         println!("{root}: {fns} fn(s), nothing left out, the runner ran {runs} time(s)");
     }
 
@@ -161,11 +194,15 @@ fn a_dependency_constant_s_proc_macro_call_is_run_by_its_crate_s_runner() {
     let roots = [fn_named(&names, "via_fn")];
     let mut left_out = Vec::new();
     let control = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, None);
-    let mut text: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}: {}", row.class, row.whole)).collect();
+    let mut text: Vec<String> =
+        left_out.iter().map(|(f, row)| format!("{f}: {}: {}", row.class, row.whole)).collect();
     if let Err(e) = &control {
         text.push(format!("the survey: {e}"));
     }
     println!("CONTROL: {text:?}");
     assert_eq!(FILES.runs.load(Ordering::Relaxed), before, "control: no runner was asked");
-    assert!(text.iter().any(|t| t.contains("ProcMacro")), "control: the refusal names the host's ask: {text:?}");
+    assert!(
+        text.iter().any(|t| t.contains("ProcMacro")),
+        "control: the refusal names the host's ask: {text:?}"
+    );
 }

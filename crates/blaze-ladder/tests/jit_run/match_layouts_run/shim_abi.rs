@@ -160,7 +160,8 @@ pub extern \"C-unwind\" fn main() -> i32 {
     250
 }
 ",
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (s1): alloc's declaration and std's default, as the pinned texts write them.
@@ -186,7 +187,8 @@ unsafe fn alloc(layout: L) -> *mut u8 {
 }
 ",
         &main_of("alloc(l)"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (s2): the default takes the declaration's types under the declaration's ABI.
@@ -212,7 +214,8 @@ unsafe fn alloc(layout: L) -> *mut u8 {
 }
 ",
         &main_of("alloc(l)"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (s3): two scalars on both sides; only the ABI's name differs.
@@ -238,7 +241,8 @@ unsafe fn alloc(layout: L) -> *mut u8 {
 }
 ",
         &main_of("alloc(l)"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (s4): `__rust_realloc(ptr: NonNull<u8>, old_size, align: Alignment, new_size)` against
@@ -308,7 +312,9 @@ fn shim_abi_declaration_meets_default() {
     for (name, text, walked, ran) in said {
         assert!(walked, "{name}: the lazy path refused (its line above)");
         match ran {
-            Ok(status) => assert_eq!(status, PASSED, "{name}: the statuses are in this module's doc\n{text}"),
+            Ok(status) => {
+                assert_eq!(status, PASSED, "{name}: the statuses are in this module's doc\n{text}")
+            }
             Err(e) => panic!("{name}: the whole run refused: {e}"),
         }
     }

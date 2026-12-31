@@ -28,24 +28,23 @@
 //! value is laid out; a state not made yet is `Missing`, which caches nothing, and the build is
 //! asked again once the record exists (as an enum's explicit discriminant is).
 
-
 use crate::lower_lir::{CoroutinePlan, CoroutineRegionPlan, StageBError};
-use blaze_typeck::coroutine_id::CLOSURE_BASE;
-use blaze_typeck::typed_body::Local;
+use alloc::collections::TryReserveErrorKind;
+use alloc::vec::Vec as CapVec;
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::coroutine::{CoroutineError, StateLayout};
 use blaze_lir::func::{Conv, RefKind, SlotKind};
 use blaze_lir::{BlockKind, Builder, Flags, Op, Ty};
-use alloc::collections::TryReserveErrorKind;
-use alloc::vec::Vec as CapVec;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
+use blaze_typeck::coroutine_id::CLOSURE_BASE;
+use blaze_typeck::typed_body::Local;
 use blaze_typeck::{
     BodyView, Checked, Expr, ExprId, FnSig, ItemKey, List, PNode, PTy, PTys, PortableTys,
 };
 
 use crate::abi::{self, Pass};
-use crate::body_lower::{ReadyCoroutine, lower_ready_coroutine};
 use crate::body_layout::{CoroutineSlotMap, DirectStage, build_from_stage_b};
+use crate::body_lower::{ReadyCoroutine, lower_ready_coroutine};
 use crate::coroutine_state::{StatePlan, StatePlant, UNNAMED_ACROSS};
 use crate::layout::{LayoutCx, LayoutError, Layouts};
 use crate::{
@@ -76,7 +75,9 @@ fn witnessed_blocks<'b>(
     exprs: &'b [Expr],
     checked: &'b Checked<'_>,
 ) -> impl Iterator<Item = ExprId> + 'b {
-    checked.coroutine_witnesses.iter()
+    checked
+        .coroutine_witnesses
+        .iter()
         .map(|row| row.0)
         .filter(move |e| matches!(exprs.get(e.ix()), Some(Expr::AsyncBlock { .. })))
 }
@@ -161,8 +162,7 @@ pub fn identity(
     ordinal: u32,
     owner_args: List,
 ) -> Result<PTy, BuildError> {
-    out.intern(PNode::Coroutine { owner, ordinal, args: owner_args })
-        .map_err(BuildError::Erasure)
+    out.intern(PNode::Coroutine { owner, ordinal, args: owner_args }).map_err(BuildError::Erasure)
 }
 
 /// Ground type `ty` as a coroutine, or `None`: another type. (A future still named by its
@@ -187,7 +187,6 @@ pub(crate) fn build_ready(
     planned: Option<StatePlan<'_>>,
     stage: Stage,
 ) -> Result<BuiltCoroutine, BuildError> {
-
     let body = &exec.body();
     let checked = exec.checked();
     let Some(Expr::AsyncBlock { body: root, .. }) = body.exprs.get(expr.ix()).copied() else {
@@ -196,10 +195,13 @@ pub(crate) fn build_ready(
     let items = adts
         .async_items()
         .ok_or(BuildError::NoLangFn { expr: Some(expr), name: "Poll and Pin" })?;
-    let ty = checked.expr_ty.get(expr.ix()).ok_or(BuildError::Malformed {
-        what: "an async block missing its checked type",
-    })?;
-    let PNode::Future(_, output, _) = checked.types.view().node(*ty).map_err(BuildError::Erasure)? else {
+    let ty = checked
+        .expr_ty
+        .get(expr.ix())
+        .ok_or(BuildError::Malformed { what: "an async block missing its checked type" })?;
+    let PNode::Future(_, output, _) =
+        checked.types.view().node(*ty).map_err(BuildError::Erasure)?
+    else {
         return Err(BuildError::Unsupported {
             expr,
             what: "an AIR coroutine without its checked future output type",
@@ -248,29 +250,51 @@ pub(crate) fn build_ready(
         let mut flag_offsets = CapVec::<Option<u32>>::new();
         let mut rest_bases = CapVec::<Option<u32>>::new();
         if let Some(plan) = planned {
-            let ty = air_view.locals.first().ok_or(BuildError::Malformed {
-                what: "a coroutine without a return local",
-            })?.ty;
-            let refused = |cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty, cause });
-            { 
-                { let length = air_view.locals.len(); let values = &mut local_offsets; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, None)) }.map_err(refused)?;
-                { let length = air_view.places.len(); let values = &mut flag_offsets; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, None)) }.map_err(refused)?;
-                { let length = air_view.places.len(); let values = &mut rest_bases; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, None)) }.map_err(refused)?;
+            let ty = air_view
+                .locals
+                .first()
+                .ok_or(BuildError::Malformed { what: "a coroutine without a return local" })?
+                .ty;
+            let refused =
+                |cause| BuildError::AirStageB(StageBError::LayoutAllocation { ty, cause });
+            {
+                {
+                    let length = air_view.locals.len();
+                    let values = &mut local_offsets;
+                    values
+                        .try_reserve_exact(length.saturating_sub(values.len()))
+                        .map(|()| values.resize(length, None))
+                }
+                .map_err(refused)?;
+                {
+                    let length = air_view.places.len();
+                    let values = &mut flag_offsets;
+                    values
+                        .try_reserve_exact(length.saturating_sub(values.len()))
+                        .map(|()| values.resize(length, None))
+                }
+                .map_err(refused)?;
+                {
+                    let length = air_view.places.len();
+                    let values = &mut rest_bases;
+                    values
+                        .try_reserve_exact(length.saturating_sub(values.len()))
+                        .map(|()| values.resize(length, None))
+                }
+                .map_err(refused)?;
             }
             // local_gate creates one root per local. All projections have a parent.
             let root_places = &direct.air.facts.root_places;
             // Distinct flow locals may share storage. Claim each identity once and
             // leave byte overlap validation to the LIR split's lifetime check.
-            let mut claimed = { 
-                crate::reserve::filled(false, plan.names.len()).map_err(refused)?
-            };
+            let mut claimed = { crate::reserve::filled(false, plan.names.len()).map_err(refused)? };
             for (i, local) in air_view.locals.iter().enumerate() {
                 let Some(id) = local_identities.get(i).copied().flatten() else {
                     continue;
                 };
-                let pty = *direct.air.ground_types.get(local.ty.index()).ok_or(BuildError::Malformed {
-                    what: "a coroutine local without a ground type",
-                })?;
+                let pty = *direct.air.ground_types.get(local.ty.index()).ok_or(
+                    BuildError::Malformed { what: "a coroutine local without a ground type" },
+                )?;
                 let lid = layouts.of(pty, &mut cx).map_err(crate::shims::layout_error)?;
                 let layout = layouts.get(lid);
                 let Ok(size) = u32::try_from(layout.size) else {
@@ -296,7 +320,9 @@ pub(crate) fn build_ready(
                     Identity::Temp(e, Role::Value) => [Role::Value, Role::Result, Role::Borrow]
                         .into_iter()
                         .find_map(|role| claim(Identity::Temp(e, role))),
-                    Identity::Return | Identity::Arg(_) | Identity::Binding(_)
+                    Identity::Return
+                    | Identity::Arg(_)
+                    | Identity::Binding(_)
                     | Identity::Temp(_, Role::Borrow | Role::Result | Role::Awaitee | Role::Pin) => {
                         claim(id)
                     }
@@ -307,7 +333,9 @@ pub(crate) fn build_ready(
                             what: "a coroutine local outside its offset table",
                         })? = Some(row.offset);
                     }
-                    let bad = || BuildError::Malformed { what: "a coroutine root outside the place table" };
+                    let bad = || BuildError::Malformed {
+                        what: "a coroutine root outside the place table",
+                    };
                     if let Some(root) = *root_places.get(i).ok_or_else(bad)? {
                         *flag_offsets.get_mut(root.index()).ok_or_else(bad)? = row.flag;
                         *rest_bases.get_mut(root.index()).ok_or_else(bad)? = row.rest;
@@ -316,7 +344,9 @@ pub(crate) fn build_ready(
             }
             for &(place, id) in upvar_identities.iter() {
                 if let Some(row) = plan.names.get(id) {
-                    let bad = || BuildError::Malformed { what: "a coroutine upvar outside the place table" };
+                    let bad = || BuildError::Malformed {
+                        what: "a coroutine upvar outside the place table",
+                    };
                     if let Some(flag) = row.flag {
                         *flag_offsets.get_mut(place.index()).ok_or_else(bad)? = Some(flag);
                     }
@@ -327,7 +357,9 @@ pub(crate) fn build_ready(
             }
             for (pid, place) in air_view.places.iter().enumerate() {
                 if let Some(parent) = place.parent {
-                    let bad = || BuildError::Malformed { what: "a coroutine place outside the rest-base table" };
+                    let bad = || BuildError::Malformed {
+                        what: "a coroutine place outside the rest-base table",
+                    };
                     let inherited = *rest_bases.get(parent.index()).ok_or_else(bad)?;
                     let slot = rest_bases.get_mut(pid).ok_or_else(bad)?;
                     if slot.is_none() {
@@ -366,16 +398,21 @@ pub(crate) fn build_ready(
     let mut slot_locals = CapVec::<(u32, Local)>::new();
     let coroutine = AirCoroutine { ty: state_pointer, plan };
     let result = match stage {
-        Stage::Direct => direct.build(
-            subst, adts, Some(coroutine), slot_map, Some(&mut slot_locals)
-        ),
+        Stage::Direct => {
+            direct.build(subst, adts, Some(coroutine), slot_map, Some(&mut slot_locals))
+        }
         #[cfg(all(test, target_arch = "aarch64"))]
         Stage::Owned => {
             core::mem::drop(direct);
             let (air, _) = air;
             let owned = air.into_owned(scratch)?;
             crate::body_layout::build_owned_coroutine(
-                &owned, subst, adts, coroutine, slot_map, &mut slot_locals,
+                &owned,
+                subst,
+                adts,
+                coroutine,
+                slot_map,
+                &mut slot_locals,
             )
         }
     };
@@ -417,7 +454,11 @@ pub(crate) fn build_ready(
     let resume = build_from_stage_b(resume, lowered.refs, lowered.statics, lowered.vtables);
     let poll = build_poll_entry(coro_ty, poll_ty, items, subst, adts)?;
     Ok(BuiltCoroutine {
-        poll, resume, drop, state, niche,
+        poll,
+        resume,
+        drop,
+        state,
+        niche,
         #[cfg(all(test, target_arch = "aarch64"))]
         slot_locals: slot_locals.as_slice().to_vec().into_boxed_slice(),
     })
@@ -430,7 +471,6 @@ fn build_poll_entry(
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
 ) -> Result<Built, BuildError> {
-
     let receiver = subst
         .ground
         .intern(PNode::Ref(blaze_typeck::Mutbl::Mut, coroutine))
@@ -476,7 +516,12 @@ fn build_poll_entry(
     let state = match pin_pass {
         Pass::Scalar { ty: Ty::PTR, .. } if offset == 0 => receiver,
         Pass::Ref => builder.load(Ty::PTR, Flags::NONE, receiver, offset, MemAttrs::default()),
-        Pass::Scalar { .. } | Pass::Ignore | Pass::Wide { .. } | Pass::Memory { .. } | Pass::Words { .. } | Pass::Hfa { .. } => {
+        Pass::Scalar { .. }
+        | Pass::Ignore
+        | Pass::Wide { .. }
+        | Pass::Memory { .. }
+        | Pass::Words { .. }
+        | Pass::Hfa { .. } => {
             return Err(BuildError::UnsupportedSig {
                 what: "a Pin receiver outside the thin Rust poll ABI",
             });
@@ -578,21 +623,26 @@ pub fn coroutine_facts(
 ) -> Result<(PTy, PTy), BuildError> {
     let body = &exec.body();
     let checked = exec.checked();
-    let e = coroutine_expr(exec, ordinal).ok_or(BuildError::Malformed {
-        what: "a coroutine ordinal missing from its owner body",
-    })?;
+    let e = coroutine_expr(exec, ordinal)
+        .ok_or(BuildError::Malformed { what: "a coroutine ordinal missing from its owner body" })?;
     let count = usize::try_from(generics).map_err(|_| BuildError::Malformed {
         what: "a coroutine generic count outside the address space",
     })?;
     let mut params = CapVec::<PTy>::new();
     params.try_reserve_exact(count).map_err(|cause| BuildError::Malformed {
         what: match cause.kind() {
-            TryReserveErrorKind::CapacityOverflow => "a coroutine generic table exceeding host capacity",
-            TryReserveErrorKind::AllocError { .. } => "allocation refused for the coroutine generic table",
+            TryReserveErrorKind::CapacityOverflow => {
+                "a coroutine generic table exceeding host capacity"
+            }
+            TryReserveErrorKind::AllocError { .. } => {
+                "allocation refused for the coroutine generic table"
+            }
         },
     })?;
     for i in 0..generics {
-        {  params.push(out.intern(PNode::Param(i)).map_err(BuildError::Erasure)?); }
+        {
+            params.push(out.intern(PNode::Param(i)).map_err(BuildError::Erasure)?);
+        }
     }
     let from = checked.types.view();
     if let Some(row) = ordinal.checked_sub(CLOSURE_BASE) {
@@ -618,34 +668,45 @@ pub fn coroutine_facts(
         let (&ret, inputs) = all
             .split_last()
             .ok_or(BuildError::Malformed { what: "an async closure signature with no output" })?;
-        let out_ty = if let PNode::Future(_, out, _) = from.node(ret).map_err(BuildError::Erasure)? { out } else { ret };
+        let out_ty =
+            if let PNode::Future(_, out, _) = from.node(ret).map_err(BuildError::Erasure)? {
+                out
+            } else {
+                ret
+            };
         let output = crate::copy_written(from, out_ty, &params, body, out)?;
         let cap_env = crate::layout::environment(body, checked, e, &params, out)?;
         let env = if inputs.is_empty() {
             cap_env
         } else {
-            let PNode::Tuple(cap_list) = out.view().node(cap_env).map_err(BuildError::Erasure)? else {
+            let PNode::Tuple(cap_list) = out.view().node(cap_env).map_err(BuildError::Erasure)?
+            else {
                 return Err(BuildError::Malformed {
                     what: "a closure environment that is not a tuple",
                 });
             };
-            let cap_elems = out
-                .view()
-                .list(cap_list)
-                .map_err(BuildError::Erasure)?;
+            let cap_elems = out.view().list(cap_list).map_err(BuildError::Erasure)?;
             let count = cap_elems.len().checked_add(inputs.len()).ok_or(BuildError::Malformed {
                 what: "a coroutine environment field count outside the address space",
             })?;
             let mut fields = CapVec::<PTy>::new();
             fields.try_reserve_exact(count).map_err(|cause| BuildError::Malformed {
                 what: match cause.kind() {
-                    TryReserveErrorKind::CapacityOverflow => "a coroutine environment exceeding host capacity",
-                    TryReserveErrorKind::AllocError { .. } => "allocation refused for the coroutine environment",
+                    TryReserveErrorKind::CapacityOverflow => {
+                        "a coroutine environment exceeding host capacity"
+                    }
+                    TryReserveErrorKind::AllocError { .. } => {
+                        "allocation refused for the coroutine environment"
+                    }
                 },
             })?;
-            {  fields.extend_from_slice(cap_elems); }
+            {
+                fields.extend_from_slice(cap_elems);
+            }
             for &inp in inputs {
-                {  fields.push(crate::copy_written(from, inp, &params, body, out)?); }
+                {
+                    fields.push(crate::copy_written(from, inp, &params, body, out)?);
+                }
             }
             let list = out.intern_list(&fields).map_err(BuildError::Erasure)?;
             out.intern(PNode::Tuple(list)).map_err(BuildError::Erasure)?
@@ -722,8 +783,7 @@ pub fn split_do_machine_body(
     adts: &dyn Adts,
     grace_max_steps: u32,
 ) -> Result<blaze_lir::coroutine_machine::MachineSplit, DoMachineError> {
-    let (func, shape) =
-        build_do_machine_body(body, checked, sig, subst, adts, grace_max_steps)?;
+    let (func, shape) = build_do_machine_body(body, checked, sig, subst, adts, grace_max_steps)?;
     let split = blaze_lir::coroutine_machine::split_machine(func.view(), shape)?;
     Ok(split)
 }
@@ -740,8 +800,7 @@ pub fn split_do_machine_body_bounded(
     grace_max_steps: u32,
     budget: blaze_lir::coroutine_machine::MachineBudget,
 ) -> Result<blaze_lir::coroutine_machine::MachineSplit, DoMachineError> {
-    let (func, shape) =
-        build_do_machine_body(body, checked, sig, subst, adts, grace_max_steps)?;
+    let (func, shape) = build_do_machine_body(body, checked, sig, subst, adts, grace_max_steps)?;
     let split = blaze_lir::coroutine_machine::split_machine_bounded(
         func.view(),
         shape,

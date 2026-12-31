@@ -73,10 +73,7 @@ fn normalize_ground_steps(
     top: PTy,
     facts: &dyn LayoutFacts,
 ) -> Result<(PTy, u32), BuildError> {
-
-    {
-        normalize_rounds(ground, top, facts)
-    }
+    { normalize_rounds(ground, top, facts) }
 }
 
 fn normalize_rounds(
@@ -84,7 +81,6 @@ fn normalize_rounds(
     mut top: PTy,
     facts: &dyn LayoutFacts,
 ) -> Result<(PTy, u32), BuildError> {
-
     let mut reached = Vec::<u32>::new();
     let mut walk = crate::instance::SparseReach::new();
     let mut mapped = Vec::<PTy>::new();
@@ -96,11 +92,16 @@ fn normalize_rounds(
     let mut list = Vec::<PTy>::new();
     // Ground aliases already proven `NormStep::Irreducible` in an earlier round of this call:
     // skip re-querying them in O(1) when a sibling projection drives additional rounds.
-    let mut irreducible: crate::instance::PtyMap<()> =
-        crate::instance::PtyMap::new();
+    let mut irreducible: crate::instance::PtyMap<()> = crate::instance::PtyMap::new();
     let mut last = None;
     for round in 0..ROUNDS {
-        walk.collect(ground.view(), top, &mut reached, |_| false, "a type index past the ground table")?;
+        walk.collect(
+            ground.view(),
+            top,
+            &mut reached,
+            |_| false,
+            "a type index past the ground table",
+        )?;
         mapped.clear();
         dirty.clear();
         let mut met = false;
@@ -117,7 +118,11 @@ fn normalize_rounds(
             }
             if let PNode::Alias { trait_, name, args } = node {
                 last = Some((trait_, name));
-                let args = if changed { remap_list(ground, args, &reached, &mapped, &mut list)? } else { args };
+                let args = if changed {
+                    remap_list(ground, args, &reached, &mapped, &mut list)?
+                } else {
+                    args
+                };
                 if child_dirty {
                     met = true;
                     mapped.push(ground.intern(PNode::Alias { trait_, name, args }).map_err(full)?);
@@ -149,49 +154,99 @@ fn normalize_rounds(
                 continue;
             }
             let m = |t: PTy| -> Result<PTy, BuildError> {
-                mapped.get(crate::instance::reach_index(&reached, t)?).copied().ok_or_else(|| past(()))
+                mapped
+                    .get(crate::instance::reach_index(&reached, t)?)
+                    .copied()
+                    .ok_or_else(|| past(()))
             };
             let new = match node {
-                PNode::Tuple(l) => PNode::Tuple(remap_list(ground, l, &reached, &mapped, &mut list)?),
-                PNode::Record(s, l) => PNode::Record(s, remap_list(ground, l, &reached, &mapped, &mut list)?),
-                PNode::Union(l) => PNode::Union(remap_list(ground, l, &reached, &mapped, &mut list)?),
-                PNode::Adt(k, l) => PNode::Adt(k, remap_list(ground, l, &reached, &mapped, &mut list)?),
-                PNode::FnDef(k, l) => PNode::FnDef(k, remap_list(ground, l, &reached, &mapped, &mut list)?),
-                PNode::FnPtr(l, h) => PNode::FnPtr(remap_list(ground, l, &reached, &mapped, &mut list)?, h),
-                PNode::Closure { owner, ordinal, args } => {
-                    PNode::Closure { owner, ordinal, args: remap_list(ground, args, &reached, &mapped, &mut list)? }
+                PNode::Tuple(l) => {
+                    PNode::Tuple(remap_list(ground, l, &reached, &mapped, &mut list)?)
                 }
-                PNode::Coroutine { owner, ordinal, args } => {
-                    PNode::Coroutine { owner, ordinal, args: remap_list(ground, args, &reached, &mapped, &mut list)? }
+                PNode::Record(s, l) => {
+                    PNode::Record(s, remap_list(ground, l, &reached, &mapped, &mut list)?)
                 }
-                PNode::Opaque(k, l) => PNode::Opaque(k, remap_list(ground, l, &reached, &mapped, &mut list)?),
-                PNode::Dynamic(l) => PNode::Dynamic(remap_list(ground, l, &reached, &mapped, &mut list)?),
-                PNode::ExTrait(k, l) => PNode::ExTrait(k, remap_list(ground, l, &reached, &mapped, &mut list)?),
-                PNode::ExProj { trait_, name, args, term } => {
-                    PNode::ExProj { trait_, name, args: remap_list(ground, args, &reached, &mapped, &mut list)?, term: m(term)? }
+                PNode::Union(l) => {
+                    PNode::Union(remap_list(ground, l, &reached, &mapped, &mut list)?)
                 }
-                PNode::Pat(t, l) => PNode::Pat(m(t)?, remap_list(ground, l, &reached, &mapped, &mut list)?),
+                PNode::Adt(k, l) => {
+                    PNode::Adt(k, remap_list(ground, l, &reached, &mapped, &mut list)?)
+                }
+                PNode::FnDef(k, l) => {
+                    PNode::FnDef(k, remap_list(ground, l, &reached, &mapped, &mut list)?)
+                }
+                PNode::FnPtr(l, h) => {
+                    PNode::FnPtr(remap_list(ground, l, &reached, &mapped, &mut list)?, h)
+                }
+                PNode::Closure { owner, ordinal, args } => PNode::Closure {
+                    owner,
+                    ordinal,
+                    args: remap_list(ground, args, &reached, &mapped, &mut list)?,
+                },
+                PNode::Coroutine { owner, ordinal, args } => PNode::Coroutine {
+                    owner,
+                    ordinal,
+                    args: remap_list(ground, args, &reached, &mapped, &mut list)?,
+                },
+                PNode::Opaque(k, l) => {
+                    PNode::Opaque(k, remap_list(ground, l, &reached, &mapped, &mut list)?)
+                }
+                PNode::Dynamic(l) => {
+                    PNode::Dynamic(remap_list(ground, l, &reached, &mapped, &mut list)?)
+                }
+                PNode::ExTrait(k, l) => {
+                    PNode::ExTrait(k, remap_list(ground, l, &reached, &mapped, &mut list)?)
+                }
+                PNode::ExProj { trait_, name, args, term } => PNode::ExProj {
+                    trait_,
+                    name,
+                    args: remap_list(ground, args, &reached, &mapped, &mut list)?,
+                    term: m(term)?,
+                },
+                PNode::Pat(t, l) => {
+                    PNode::Pat(m(t)?, remap_list(ground, l, &reached, &mapped, &mut list)?)
+                }
                 PNode::Ref(mu, t) => PNode::Ref(mu, m(t)?),
                 PNode::OutRef(t) => PNode::OutRef(m(t)?),
                 PNode::Ptr(mu, t) => PNode::Ptr(mu, m(t)?),
                 PNode::Slice(t) => PNode::Slice(m(t)?),
                 PNode::Array(t, len) => PNode::Array(m(t)?, m(len)?),
                 PNode::ConstValue { ty, bits } => PNode::ConstValue { ty: m(ty)?, bits },
-                PNode::Future(..) => return Err(BuildError::UnsupportedSig { what: "a projection inside a future's type" }),
-                PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-                | PNode::Str | PNode::Never | PNode::Param(_) | PNode::ConstParam(_) | PNode::Alias { .. }
-                | PNode::Infer | PNode::Error | PNode::ExAuto(_) | PNode::Foreign(_) => {
-                    return Err(BuildError::Malformed { what: "unexpected changed child during type normalization" });
+                PNode::Future(..) => {
+                    return Err(BuildError::UnsupportedSig {
+                        what: "a projection inside a future's type",
+                    });
+                }
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Param(_)
+                | PNode::ConstParam(_)
+                | PNode::Alias { .. }
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ExAuto(_)
+                | PNode::Foreign(_) => {
+                    return Err(BuildError::Malformed {
+                        what: "unexpected changed child during type normalization",
+                    });
                 }
             };
             mapped.push(ground.intern(new).map_err(full)?);
         }
-        top = *mapped.last().ok_or(BuildError::Malformed { what: "a type index past the ground table" })?;
+        top = *mapped
+            .last()
+            .ok_or(BuildError::Malformed { what: "a type index past the ground table" })?;
         if !met {
             return Ok((top, round + 1));
         }
     }
-    let (trait_, name) = last.ok_or(BuildError::Malformed { what: "a projection round with no projection" })?;
+    let (trait_, name) =
+        last.ok_or(BuildError::Malformed { what: "a projection round with no projection" })?;
     Err(BuildError::Projection { trait_, name })
 }
 
@@ -201,7 +256,7 @@ fn remap_list(
     l: List,
     reached: &[u32],
     mapped: &[PTy],
-    list: &mut Vec<PTy>
+    list: &mut Vec<PTy>,
 ) -> Result<List, BuildError> {
     list.clear();
     for &t in ground.view().list(l).map_err(past)? {
@@ -227,14 +282,20 @@ mod tests {
         calls: Cell<u32>,
     }
 
-    fn symbolic_facts(symbolic_trait: ItemKey, step1_trait: ItemKey, step2_trait: ItemKey) -> Fixture<Projections> {
+    fn symbolic_facts(
+        symbolic_trait: ItemKey,
+        step1_trait: ItemKey,
+        step2_trait: ItemKey,
+    ) -> Fixture<Projections> {
         Fixture {
             normalize: |f, trait_, name, args, ground| {
                 let rows = &f.data;
                 rows.calls.set(rows.calls.get() + 1);
                 if trait_ == rows.symbolic_trait {
                     let args = ground.intern_list(args).map_err(BuildError::Erasure)?;
-                    let kept = ground.intern(PNode::Alias { trait_, name, args }).map_err(BuildError::Erasure)?;
+                    let kept = ground
+                        .intern(PNode::Alias { trait_, name, args })
+                        .map_err(BuildError::Erasure)?;
                     return Ok(NormStep::Irreducible(kept));
                 }
                 if trait_ == rows.step1_trait {
@@ -245,12 +306,18 @@ mod tests {
                     return Ok(NormStep::Reduced(next));
                 }
                 if trait_ == rows.step2_trait {
-                    let u64_ty = ground.intern(PNode::Uint(UintTy::U64)).map_err(BuildError::Erasure)?;
+                    let u64_ty =
+                        ground.intern(PNode::Uint(UintTy::U64)).map_err(BuildError::Erasure)?;
                     return Ok(NormStep::Reduced(u64_ty));
                 }
                 Err(BuildError::Projection { trait_, name })
             },
-            ..Fixture::new(Projections { symbolic_trait, step1_trait, step2_trait, calls: Cell::new(0) })
+            ..Fixture::new(Projections {
+                symbolic_trait,
+                step1_trait,
+                step2_trait,
+                calls: Cell::new(0),
+            })
         }
     }
 
@@ -269,7 +336,11 @@ mod tests {
         let base = require_success(g.intern(PNode::Uint(UintTy::U64)), "intern type");
         let args = require_success(g.intern_list(&[base]), "intern list");
         let alias = require_success(
-            g.intern(PNode::Alias { trait_: facts.data.step2_trait, name: Name::of("Bound"), args }),
+            g.intern(PNode::Alias {
+                trait_: facts.data.step2_trait,
+                name: Name::of("Bound"),
+                args,
+            }),
             "intern type",
         );
         let mut pattern = |ty| {
@@ -279,10 +350,8 @@ mod tests {
         };
         let input = pattern(alias);
         let expected = pattern(base);
-        let (actual, rounds) = require_success(
-            normalize_ground_steps(&mut g, input, &facts),
-            "normalize pattern",
-        );
+        let (actual, rounds) =
+            require_success(normalize_ground_steps(&mut g, input, &facts), "normalize pattern");
         assert_eq!((actual, rounds), (expected, 2));
         assert_eq!(facts.data.calls.get(), 1);
     }
@@ -305,7 +374,11 @@ mod tests {
         );
         assert_eq!(out, alias);
         assert_eq!(steps, 1, "NormStep::Irreducible must halt in exactly 1 round");
-        assert_eq!(facts.data.calls.get(), 1, "facts.normalize must be called once per irreducible alias");
+        assert_eq!(
+            facts.data.calls.get(),
+            1,
+            "facts.normalize must be called once per irreducible alias"
+        );
 
         // Nested inside a composite type, an irreducible symbolic alias also halts in 1 step.
         facts.data.calls.set(0);
@@ -346,7 +419,8 @@ mod tests {
             normalize_ground_steps(&mut ground, pair, &facts),
             "mixed reducible + symbolic tuple settles",
         );
-        let expected_args = require_success(ground.intern_list(&[sym_alias, u64_ty]), "expected args");
+        let expected_args =
+            require_success(ground.intern_list(&[sym_alias, u64_ty]), "expected args");
         let expected = require_success(ground.intern(PNode::Tuple(expected_args)), "expected");
         assert_eq!(out, expected);
         // Round 1: sym_alias (Irreducible, memoized) + red_alias -> step2_alias;
@@ -375,14 +449,19 @@ mod tests {
             normalize: |f, trait_, name, args, ground| {
                 f.data.set(f.data.get() + 1);
                 let args = ground.intern_list(args).map_err(BuildError::Erasure)?;
-                let same = ground.intern(PNode::Alias { trait_, name, args }).map_err(BuildError::Erasure)?;
+                let same = ground
+                    .intern(PNode::Alias { trait_, name, args })
+                    .map_err(BuildError::Erasure)?;
                 Ok(NormStep::Reduced(same))
             },
             ..Fixture::new(Cell::new(0))
         };
         let err = match normalize_ground_steps(&mut ground, alias, &facts) {
             Err(err) => err,
-            Ok(value) => panic!("{}: got Ok({value:?})", "NormStep::Reduced returning the same alias must not silently converge"),
+            Ok(value) => panic!(
+                "{}: got Ok({value:?})",
+                "NormStep::Reduced returning the same alias must not silently converge"
+            ),
         };
         assert!(matches!(err, BuildError::Projection { trait_, .. } if trait_ == loop_trait));
         assert_eq!(facts.data.get(), super::ROUNDS);

@@ -12,7 +12,11 @@ use blaze_flow::flow::Origin;
 
 use crate::lower::{External, escapes_closure};
 
-const EXTERNALS: &[(Origin, External)] = &[(Origin(0), External::Late), (Origin(1), External::Capture(1)), (Origin(2), External::SigOwner(0))];
+const EXTERNALS: &[(Origin, External)] = &[
+    (Origin(0), External::Late),
+    (Origin(1), External::Capture(1)),
+    (Origin(2), External::SigOwner(0)),
+];
 
 /// `keep = Some(e)`: `'x: 'keep` with nothing stated: E0521 (front2_closure_sigs.rs
 /// `user_keeps`). Prints "late into capture, nothing known: true".

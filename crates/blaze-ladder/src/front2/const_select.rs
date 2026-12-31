@@ -70,11 +70,16 @@ pub struct ConstSelectRefused {
 impl core::fmt::Display for ConstSelectRefused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let ConstSelectRefused { constant, trait_, self_ty, why } = self;
-        write!(f, "the associated item {constant:?} of trait {trait_:?} at `Self` = {self_ty:?} selects no definition (rule: the impl the solver selects for the trait reference, or the trait's default where that impl writes none): ")?;
+        write!(
+            f,
+            "the associated item {constant:?} of trait {trait_:?} at `Self` = {self_ty:?} selects no definition (rule: the impl the solver selects for the trait reference, or the trait's default where that impl writes none): "
+        )?;
         match why {
             SelectWhy::NoImpl => write!(f, "no impl of the trait holds for that type"),
             SelectWhy::Solver(e) => write!(f, "{e}"),
-            SelectWhy::NoLibraryTrait => write!(f, "its trait is declared in a body, which this world does not read"),
+            SelectWhy::NoLibraryTrait => {
+                write!(f, "its trait is declared in a body, which this world does not read")
+            }
         }
     }
 }
@@ -85,11 +90,16 @@ impl ConstSelectRefused {
     /// other refusal is [`ConstFail::SelectConst`], carrying this whole.
     pub(super) fn into_fail(self) -> ConstFail {
         match (self.why, self.self_ty) {
-            (SelectWhy::NoImpl, Some(self_ty)) => ConstFail::NoImplConst { trait_: self.trait_, self_ty, constant: self.constant },
-            (SelectWhy::NoImpl, None) | (SelectWhy::Solver(tc::ResolveError::NotGround { .. }), None) => {
+            (SelectWhy::NoImpl, Some(self_ty)) => {
+                ConstFail::NoImplConst { trait_: self.trait_, self_ty, constant: self.constant }
+            }
+            (SelectWhy::NoImpl, None)
+            | (SelectWhy::Solver(tc::ResolveError::NotGround { .. }), None) => {
                 ConstFail::TraitConstNoSelf { item: self.constant, constant: self.constant }
             }
-            (SelectWhy::Solver(_) | SelectWhy::NoLibraryTrait, _) => ConstFail::SelectConst { refused: self },
+            (SelectWhy::Solver(_) | SelectWhy::NoLibraryTrait, _) => {
+                ConstFail::SelectConst { refused: self }
+            }
         }
     }
 }
@@ -130,8 +140,11 @@ pub(super) fn select_once<'n, S: NamesSource<'n>>(
         let g = ground.view();
         g.list(args).ok().and_then(|l| l.first().copied()).and_then(|t| g.node(t).ok())
     };
-    let refuse = |why: SelectWhy| Selection::Refused(ConstSelectRefused { constant, trait_, self_ty, why });
-    let Some(module) = keys.library_in(names, trait_) else { return refuse(SelectWhy::NoLibraryTrait) };
+    let refuse =
+        |why: SelectWhy| Selection::Refused(ConstSelectRefused { constant, trait_, self_ty, why });
+    let Some(module) = keys.library_in(names, trait_) else {
+        return refuse(SelectWhy::NoLibraryTrait);
+    };
     let spell = Spelling::fixed();
     // An empty block list (no block's `use` is in a trait's own scope); `BlockTraits::module`
     // takes an `Alloc<'static>`, which the caller's `alloc` is not: the store's is.
@@ -186,18 +199,42 @@ pub(super) fn select_made<'n, S: NamesSource<'n>>(
     // For a refusal past the last round (check.rs `rounds_fail`).
     let mut made = 0u64;
     for _ in 0..MOST_ROUNDS {
-        let step = select_once(r.names, &*r.keys, r.index, &*r.store, r.buckets.as_ref(), constant, trait_, args, ground);
+        let step = select_once(
+            r.names,
+            &*r.keys,
+            r.index,
+            &*r.store,
+            r.buckets.as_ref(),
+            constant,
+            trait_,
+            args,
+            ground,
+        );
         match step {
             Selection::Selected { item, args } => return Ok((item, args)),
             Selection::Refused(refused) => return Err(refused.into_fail()),
             Selection::Asked { fills, gaps } if fills.is_empty() => {
-                return Err(ConstFail::Check { item: constant, error: CheckFail::Gap { owner: constant, gaps } });
+                return Err(ConstFail::Check {
+                    item: constant,
+                    error: CheckFail::Gap { owner: constant, gaps },
+                });
             }
             Selection::Asked { fills, .. } => {
                 made = made.saturating_add(u64::try_from(fills.len()).unwrap_or(u64::MAX));
-                make_all(r, fills, constant).map_err(|error| ConstFail::Check { item: constant, error })?
+                make_all(r, fills, constant)
+                    .map_err(|error| ConstFail::Check { item: constant, error })?
             }
         }
     }
-    Err(ConstFail::Check { item: constant, error: super::check::rounds_fail(r, constant, "selecting a trait's constant", made, MOST_ROUNDS, Vec::new()) })
+    Err(ConstFail::Check {
+        item: constant,
+        error: super::check::rounds_fail(
+            r,
+            constant,
+            "selecting a trait's constant",
+            made,
+            MOST_ROUNDS,
+            Vec::new(),
+        ),
+    })
 }

@@ -21,19 +21,23 @@
 //! `c(p, ..rest) | c(q, ..rest)`."
 
 use super::{
-    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldInit, ItemKey, List, Lit, MAIN, Name,
-    PNode, Pat, PatId, PortableTys, SU32, Stmt, TestWorld, U32, build, build_instance, g_lit, g_world, one,
-    variant_pat,
+    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldInit, ItemKey, List, Lit, MAIN,
+    Name, PNode, Pat, PatId, PortableTys, SU32, Stmt, TestWorld, U32, build, build_instance, g_lit,
+    g_world, one, variant_pat,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{
-    Built, DROPPED, DROP_IN_PLACE, G_DROP, PTy, Subst, test_adts, host_g_drop,
-    run_native_with,
+    Built, DROP_IN_PLACE, DROPPED, G_DROP, PTy, Subst, host_g_drop, run_native_with, test_adts,
 };
 
 /// A binding with no annotation, immutable: the default binding mode applies.
 fn plain(b: &mut BodyBuf, name: &str) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 fn or(b: &mut BodyBuf, alts: &[PatId]) -> PatId {
@@ -63,7 +67,7 @@ fn bump(b: &mut BodyBuf, n: PatId) -> ExprId {
 fn guarded(b: &mut BodyBuf, scrutinee: ExprId, pat: PatId, guard: ExprId, taken: ExprId) -> ExprId {
     let (wild, zero) = (b.pat(Pat::Wild), b.int(0, None));
     let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture fits u32") };
-    { 
+    {
         b.arms.push(Arm { pat, guard: Some(guard), body: taken });
         b.arms.push(Arm { pat: wild, guard: None, body: zero });
     }
@@ -195,7 +199,11 @@ fn guards_answer(planted: crate::Planted) -> u128 {
 /// 4, log 1221, runs 2.
 #[test]
 fn a_false_guard_goes_on_to_the_next_alternative_of_its_arm() {
-    assert_eq!(guards_answer(crate::Planted::Nothing), 212_412_212, "runs 2, value 12, runs 4, log 1221, runs 2");
+    assert_eq!(
+        guards_answer(crate::Planted::Nothing),
+        212_412_212,
+        "runs 2, value 12, runs 4, log 1221, runs 2"
+    );
 }
 
 /// Flat or-patterns may exceed the nested-combination limit, in guards and `if let`.
@@ -232,7 +240,10 @@ fn seventy_flat_alternatives_reach_the_last_in_guarded_match_and_if_let() {
 #[test]
 fn the_control_a_guard_that_leaves_its_arm_is_caught() {
     let planted = guards_answer(crate::Planted::GuardToNextArm);
-    assert_ne!(planted, 212_412_212, "the control: a guard that leaves its arm at the first false run went unnoticed");
+    assert_ne!(
+        planted, 212_412_212,
+        "the control: a guard that leaves its arm at the first false run went unnoticed"
+    );
     assert_eq!(planted, 100_100_121, "the planted walk: runs 1, value 0, runs 1, log 12, runs 1");
 }
 
@@ -268,11 +279,15 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         let path_expr = g_lit(&mut b, 5);
         let err_path = b.path("ErrVal");
         let Ok(fstart) = u32::try_from(b.field_inits.len()) else { panic!("fixture fits u32") };
-        { 
+        {
             b.field_inits.push(FieldInit { name: Name::of("path"), expr: path_expr });
             b.field_inits.push(FieldInit { name: Name::of("kind"), expr: kind_expr });
         }
-        let err_struct = b.e(Expr::Struct { path: err_path, fields: List { start: fstart, len: 2 }, base: blaze_typeck::StructBase::None });
+        let err_struct = b.e(Expr::Struct {
+            path: err_path,
+            fields: List { start: fstart, len: 2 },
+            base: blaze_typeck::StructBase::None,
+        });
         let scrut = b.call("Err", &[err_struct]);
 
         // Arm 1: `Err(e) if match e.kind { NotFound => true, _ => false } => 10`
@@ -286,11 +301,12 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         let t_lit = b.e(Expr::Lit(Lit::Bool(true)));
         let f_lit = b.e(Expr::Lit(Lit::Bool(false)));
         let Ok(inner_start) = u32::try_from(b.arms.len()) else { panic!("fixture fits u32") };
-        { 
+        {
             b.arms.push(Arm { pat: nf_pat, guard: None, body: t_lit });
             b.arms.push(Arm { pat: inner_wild, guard: None, body: f_lit });
         }
-        let guard = b.e(Expr::Match { scrutinee: e1_kind, arms: List { start: inner_start, len: 2 } });
+        let guard =
+            b.e(Expr::Match { scrutinee: e1_kind, arms: List { start: inner_start, len: 2 } });
         let body1 = b.int(10, SU32);
 
         // Arm 2: `Err(e) => 20`
@@ -304,7 +320,7 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
         let body3 = b.int(30, SU32);
 
         let Ok(outer_start) = u32::try_from(b.arms.len()) else { panic!("fixture fits u32") };
-        { 
+        {
             b.arms.push(Arm { pat: pat1, guard: Some(guard), body: body1 });
             b.arms.push(Arm { pat: pat2, guard: None, body: body2 });
             b.arms.push(Arm { pat: pat3, guard: None, body: body3 });
@@ -329,15 +345,21 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
                 let Some(sig) = w.sig(DROP_IN_PLACE) else { panic!("sig") };
                 let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
                 let mut subst = Subst { args: &[ty], ground: &mut *ground };
-                let built = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
-                    .unwrap_or_else(|e| panic!("glue: {e}"));
+                let built =
+                    crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
+                        .unwrap_or_else(|e| panic!("glue: {e}"));
                 (args, built)
             };
             let Ok(gg) = ground.intern(PNode::Adt(ItemKey(9), List::EMPTY)) else { panic!("G") };
             let Ok(kg) = ground.intern(kind) else { panic!("Kind") };
             let Ok(eg) = ground.intern(err_val) else { panic!("ErrVal") };
             let Ok(rg) = ground.intern(res_ty) else { panic!("Res") };
-            let glues = [glue(&mut ground, gg), glue(&mut ground, kg), glue(&mut ground, eg), glue(&mut ground, rg)];
+            let glues = [
+                glue(&mut ground, gg),
+                glue(&mut ground, kg),
+                glue(&mut ground, eg),
+                glue(&mut ground, rg),
+            ];
             let mut fns: Vec<(ItemKey, Option<List>, &Built)> = Vec::new();
             for (args, built) in glues.iter() {
                 fns.push((DROP_IN_PLACE, Some(*args), built));
@@ -365,6 +387,10 @@ fn guarded_arm_matches_dropping_field_of_binding_in_place() {
     #[cfg(target_arch = "aarch64")]
     {
         assert_eq!(drops_true.as_slice(), &[5], "true guard drops path(5) exactly once");
-        assert_eq!(drops_false.as_slice(), &[5, 7], "false guard does not drop in guard; arm 2 drops path(5) and Driver(7) once each");
+        assert_eq!(
+            drops_false.as_slice(),
+            &[5, 7],
+            "false guard does not drop in guard; arm 2 drops path(5) and Driver(7) once each"
+        );
     }
 }

@@ -39,7 +39,13 @@ pub const BYTES_RECORD_MOST: u64 = 1 << 30;
 pub const BYTES_HELD_MOST: u64 = 3 << 30;
 
 /// Writes the variant's body: `{"Bytes": {"at", "part", "total", "record"}}`.
-pub(super) fn write<O: Bytes>(to: &mut Writer<'_, O>, record: RecordId, at: u64, total: u64, part: &[u8]) {
+pub(super) fn write<O: Bytes>(
+    to: &mut Writer<'_, O>,
+    record: RecordId,
+    at: u64,
+    total: u64,
+    part: &[u8],
+) {
     variant(to, NAME, 4);
     to.text("at");
     to.uint(at);
@@ -64,17 +70,26 @@ pub(super) fn read<'a>(from: &mut Reader<'a>) -> Result<(RecordId, u64, u64, &'a
         return Err(WireError::Range { at: opened, what: "an empty part of a record's bytes" });
     }
     if crate::wide(part.len()) > BYTES_PART_MOST {
-        return Err(WireError::Range { at: opened, what: "a part of a record's bytes longer than BYTES_PART_MOST (4 MiB)" });
+        return Err(WireError::Range {
+            at: opened,
+            what: "a part of a record's bytes longer than BYTES_PART_MOST (4 MiB)",
+        });
     }
     from.key("total")?;
     let counted = from.at();
     let total = from.uint()?;
     if total > BYTES_RECORD_MOST {
-        return Err(WireError::Range { at: counted, what: "a record's total longer than BYTES_RECORD_MOST (1 GiB)" });
+        return Err(WireError::Range {
+            at: counted,
+            what: "a record's total longer than BYTES_RECORD_MOST (1 GiB)",
+        });
     }
     // `at <= total` first, so `total - at` cannot wrap.
     if at > total || crate::wide(part.len()) > total - at {
-        return Err(WireError::Range { at: opened, what: "a part of a record's bytes that ends past its total" });
+        return Err(WireError::Range {
+            at: opened,
+            what: "a part of a record's bytes that ends past its total",
+        });
     }
     from.key("record")?;
     let record = RecordId(id(from, "a record id is 32 bytes")?);
@@ -120,11 +135,36 @@ mod tests {
             };
             assert_eq!(said, what);
         };
-        refused(Down::Bytes { record: RecordId([1; 32]), at: 0, total: 9, part: &[] }, "an empty part of a record's bytes");
-        refused(Down::Bytes { record: RecordId([1; 32]), at: 10, total: 9, part: &[1] }, "a part of a record's bytes that ends past its total");
-        refused(Down::Bytes { record: RecordId([1; 32]), at: 5, total: 9, part: &[1; 5] }, "a part of a record's bytes that ends past its total");
-        refused(Down::Bytes { record: RecordId([1; 32]), at: 0, total: BYTES_RECORD_MOST + 1, part: &[1] }, "a record's total longer than BYTES_RECORD_MOST (1 GiB)");
+        refused(
+            Down::Bytes { record: RecordId([1; 32]), at: 0, total: 9, part: &[] },
+            "an empty part of a record's bytes",
+        );
+        refused(
+            Down::Bytes { record: RecordId([1; 32]), at: 10, total: 9, part: &[1] },
+            "a part of a record's bytes that ends past its total",
+        );
+        refused(
+            Down::Bytes { record: RecordId([1; 32]), at: 5, total: 9, part: &[1; 5] },
+            "a part of a record's bytes that ends past its total",
+        );
+        refused(
+            Down::Bytes {
+                record: RecordId([1; 32]),
+                at: 0,
+                total: BYTES_RECORD_MOST + 1,
+                part: &[1],
+            },
+            "a record's total longer than BYTES_RECORD_MOST (1 GiB)",
+        );
         let long = std::vec![0u8; usize::try_from(BYTES_PART_MOST).expect("4 MiB") + 1];
-        refused(Down::Bytes { record: RecordId([1; 32]), at: 0, total: crate::wide(long.len()), part: &long }, "a part of a record's bytes longer than BYTES_PART_MOST (4 MiB)");
+        refused(
+            Down::Bytes {
+                record: RecordId([1; 32]),
+                at: 0,
+                total: crate::wide(long.len()),
+                part: &long,
+            },
+            "a part of a record's bytes longer than BYTES_PART_MOST (4 MiB)",
+        );
     }
 }

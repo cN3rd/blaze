@@ -2,12 +2,12 @@
 
 use blaze_ids::ContentId;
 
-pub(crate) use blaze_cli_records::engine_listing_record::{
-    Check, CrateFacts, FileFacts, Head, JoinKey, Joined, PartKey, PlacedCall,
-    PlacedHead, Rows, bytes_digest, call_row, directory_digest, encode_join, encode_part,
-    join, join_key, name_part, open_join, open_part, part_key,
-};
 pub(crate) use crate::guarded::dedup_sorted_by_key;
+pub(crate) use blaze_cli_records::engine_listing_record::{
+    Check, CrateFacts, FileFacts, Head, JoinKey, Joined, PartKey, PlacedCall, PlacedHead, Rows,
+    bytes_digest, call_row, directory_digest, encode_join, encode_part, join, join_key, name_part,
+    open_join, open_part, part_key,
+};
 
 /// Use the entire outline source when no readable outline is available.
 pub(crate) fn entries_of(one: &crate::engine_tasks::Outlined) -> ContentId {

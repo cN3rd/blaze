@@ -76,13 +76,25 @@ impl fmt::Display for UnitPanicError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             UnitPanicError::NoCut { triple } => {
-                write!(f, "the toolchain shelf has no cut for `{triple}`: the panic strategy it was cut with cannot be read (blaze-world `unit_panic`)")
+                write!(
+                    f,
+                    "the toolchain shelf has no cut for `{triple}`: the panic strategy it was cut with cannot be read (blaze-world `unit_panic`)"
+                )
             }
-            UnitPanicError::NoPanicAtom { triple } => write!(f, "the toolchain shelf's cfg row for `{triple}` has no `panic` atom (blaze-world `unit_panic`)"),
+            UnitPanicError::NoPanicAtom { triple } => write!(
+                f,
+                "the toolchain shelf's cfg row for `{triple}` has no `panic` atom (blaze-world `unit_panic`)"
+            ),
             UnitPanicError::Value { triple, written: Some(written) } => {
-                write!(f, "the toolchain shelf's cfg row for `{triple}` says an unsupported or conflicting `panic = \"{written}\"` (blaze-world `unit_panic`)")
+                write!(
+                    f,
+                    "the toolchain shelf's cfg row for `{triple}` says an unsupported or conflicting `panic = \"{written}\"` (blaze-world `unit_panic`)"
+                )
             }
-            UnitPanicError::Value { triple, written: None } => write!(f, "the toolchain shelf's cfg row for `{triple}` has a bare `panic` atom (blaze-world `unit_panic`)"),
+            UnitPanicError::Value { triple, written: None } => write!(
+                f,
+                "the toolchain shelf's cfg row for `{triple}` has a bare `panic` atom (blaze-world `unit_panic`)"
+            ),
         }
     }
 }
@@ -91,7 +103,10 @@ impl core::error::Error for UnitPanicError<'_> {}
 
 /// The strategy a target's cfg row (`atoms`, as [`ToolchainView::cfg`] yields them) was cut
 /// with, `triple` naming it in an error.
-pub fn row_panic<'v>(triple: &'v str, atoms: impl Iterator<Item = (&'v str, Option<&'v str>)>) -> Result<ProfilePanic, UnitPanicError<'v>> {
+pub fn row_panic<'v>(
+    triple: &'v str,
+    atoms: impl Iterator<Item = (&'v str, Option<&'v str>)>,
+) -> Result<ProfilePanic, UnitPanicError<'v>> {
     let mut found = None;
     for (name, value) in atoms {
         if name == CFG_KEY {
@@ -113,13 +128,17 @@ impl<'v> Cuts<'v> {
     /// The cut strategies on the shelf `view`: the macro side's target's row
     /// (blaze-scope `units::MACRO_TARGET`) when it was cut, and `script_triple`'s, the target a
     /// build script runs on, which must be.
-    pub fn read(view: ToolchainView<'v>, script_triple: &'v str) -> Result<Cuts<'v>, UnitPanicError<'v>> {
+    pub fn read(
+        view: ToolchainView<'v>,
+        script_triple: &'v str,
+    ) -> Result<Cuts<'v>, UnitPanicError<'v>> {
         let macro_triple = blaze_scope::units::MACRO_TARGET;
         let macro_side = match view.cfg(macro_triple) {
             Some(atoms) => Some(row_panic(macro_triple, atoms)?),
             None => None,
         };
-        let atoms = view.cfg(script_triple).ok_or(UnitPanicError::NoCut { triple: script_triple })?;
+        let atoms =
+            view.cfg(script_triple).ok_or(UnitPanicError::NoCut { triple: script_triple })?;
         let script_run = row_panic(script_triple, atoms)?;
         Ok(Cuts { macro_side, script_run, script_triple })
     }
@@ -127,16 +146,35 @@ impl<'v> Cuts<'v> {
 
 /// The panic strategy of a unit of `kind` on `side`, in a program whose profile says `program`
 /// (the module's doc states the rules and their sources).
-pub fn unit_panic<'v>(program: ProfilePanic, side: Side, kind: &UnitKind, cuts: &Cuts<'v>) -> Result<ProfilePanic, UnitPanicError<'v>> {
-    let macro_cut = || cuts.macro_side.ok_or(UnitPanicError::NoCut { triple: blaze_scope::units::MACRO_TARGET });
+pub fn unit_panic<'v>(
+    program: ProfilePanic,
+    side: Side,
+    kind: &UnitKind,
+    cuts: &Cuts<'v>,
+) -> Result<ProfilePanic, UnitPanicError<'v>> {
+    let macro_cut = || {
+        cuts.macro_side.ok_or(UnitPanicError::NoCut { triple: blaze_scope::units::MACRO_TARGET })
+    };
     match (side, kind) {
         (Side::Macro | Side::Target, UnitKind::BuildScript) => Ok(cuts.script_run),
         (Side::Macro | Side::Target, UnitKind::ProcMacro) => macro_cut(),
         // A test or bench unwinds whatever the profile says: the unit graph's one rule, which its
         // cfg follows too (blaze-unit-graph resolve.rs `ignores_profile_panic`, `unit_cfg`).
-        (side, UnitKind::Test { .. } | UnitKind::IntegrationTest(_) | UnitKind::Bench(_) | UnitKind::Lib | UnitKind::Bin(_) | UnitKind::Example(_)) => match side {
+        (
+            side,
+            UnitKind::Test { .. }
+            | UnitKind::IntegrationTest(_)
+            | UnitKind::Bench(_)
+            | UnitKind::Lib
+            | UnitKind::Bin(_)
+            | UnitKind::Example(_),
+        ) => match side {
             Side::Macro => macro_cut(),
-            Side::Target => Ok(if blaze_unit_graph::ignores_profile_panic(kind) { ProfilePanic::Unwind } else { program }),
+            Side::Target => Ok(if blaze_unit_graph::ignores_profile_panic(kind) {
+                ProfilePanic::Unwind
+            } else {
+                program
+            }),
         },
     }
 }

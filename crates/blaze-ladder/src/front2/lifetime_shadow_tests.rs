@@ -29,10 +29,20 @@ fn main() {}
 fn a_head_shadowing_a_lifetime_in_scope_is_refused() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf.as_str().into())), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(shelf.as_str().into())),
+        "installed toolchain",
+    );
     let files = [("/shadow/src/main.rs".to_string(), SOURCE.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-    let user = UserCrate { name: "shadow", dir: "/shadow/", root: "/shadow/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "shadow",
+        dir: "/shadow/",
+        root: "/shadow/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let frame = crate::front2::locals::LocalSources::default();
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();

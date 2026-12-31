@@ -1,10 +1,10 @@
 //! A transmute cannot make the storage behind a borrow live for the whole program.
 
-use hashbrown::HashMap as Map;
-use std::vec::Vec;
 use super::scope_track::{is_locally_allowed, matching_angle_close};
 use super::{K, Kind, Module, Sink, View, func_scan};
 use crate::{Rule, Template, TestBits};
+use hashbrown::HashMap as Map;
+use std::vec::Vec;
 
 pub(crate) const RULE: Module = Module {
     rule: Rule::TransmuteLifetimeExtend,
@@ -66,9 +66,24 @@ impl Ty {
     }
 
     fn address(self, v: &View<'_, '_>) -> bool {
-        v.punct(self.start, b'*') || matches!(v.ident(self.start),
-            Some("usize" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128"
-                | "i8" | "i16" | "i32" | "i64" | "i128"))
+        v.punct(self.start, b'*')
+            || matches!(
+                v.ident(self.start),
+                Some(
+                    "usize"
+                        | "isize"
+                        | "u8"
+                        | "u16"
+                        | "u32"
+                        | "u64"
+                        | "u128"
+                        | "i8"
+                        | "i16"
+                        | "i32"
+                        | "i64"
+                        | "i128"
+                )
+            )
     }
 
     /// The caller of a function pointer must supply these borrows. Casting an
@@ -189,23 +204,36 @@ impl Function {
     fn parse(v: &View<'_, '_>, i: usize) -> Option<Self> {
         let (open, close, body, end) = super::find_fn_parts(v, i)?;
         let start = close + 3;
-        let stop = (start..body).find(|&j| matches!(v.ident(j), Some("where" | "using" | "requires" | "ensures")));
+        let stop = (start..body)
+            .find(|&j| matches!(v.ident(j), Some("where" | "using" | "requires" | "ensures")));
         Some(Self {
-            body, end,
+            body,
+            end,
             params: Ty { start: open + 1, end: close },
-            result: Ty { start, end: if v.pair(close + 1, b'-', b'>') { stop.unwrap_or(body) } else { start } },
+            result: Ty {
+                start,
+                end: if v.pair(close + 1, b'-', b'>') { stop.unwrap_or(body) } else { start },
+            },
         })
     }
 }
 
 /// Only traverse wrappers preserving the value's type. A cast, a surrounding
 /// invocation, or a statement semicolon breaks propagation of the expected type.
-fn inferred(v: &View<'_, '_>, mut start: usize, mut end: usize, src: Option<Ty>, function: Option<Function>) -> bool {
+fn inferred(
+    v: &View<'_, '_>,
+    mut start: usize,
+    mut end: usize,
+    src: Option<Ty>,
+    function: Option<Function>,
+) -> bool {
     while start > 0 {
         if v.punct(start - 1, b'=') && (v.punct(end + 1, b';') || v.is_ident(end + 1, "else")) {
             return annotation(v, start - 1).is_some_and(|ty| ty.extends(v, src));
         }
-        if v.is_ident(start - 1, "return") && matches!(v.kind(end + 1), Some(K::P(b';' | b'}' | b',' | b')'))) {
+        if v.is_ident(start - 1, "return")
+            && matches!(v.kind(end + 1), Some(K::P(b';' | b'}' | b',' | b')')))
+        {
             break;
         }
         let Some(open) = v.opening(end + 1) else { return false };
@@ -213,7 +241,8 @@ fn inferred(v: &View<'_, '_>, mut start: usize, mut end: usize, src: Option<Ty>,
             return false;
         }
         if v.punct(open, b'{') {
-            if start != open + 1 && !matches!(v.kind(start - 1), Some(K::P(b';' | b'}') | K::Hole)) {
+            if start != open + 1 && !matches!(v.kind(start - 1), Some(K::P(b';' | b'}') | K::Hole))
+            {
                 return false;
             }
             if function.is_some_and(|f| f.body == open) {
@@ -255,7 +284,12 @@ pub(crate) struct Stream<'u> {
 
 impl<'u> Stream<'u> {
     pub(crate) const fn new() -> Self {
-        Self { names: Vec::new(), active: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), functions: Vec::new(), indexed_root: false }
+        Self {
+            names: Vec::new(),
+            active: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            functions: Vec::new(),
+            indexed_root: false,
+        }
     }
 
     pub(crate) fn finish(self) {
@@ -301,7 +335,11 @@ impl<'u> Stream<'u> {
                 while item < limit {
                     let renamed = v.is_ident(item + 1, "as");
                     let after = item + if renamed { 3 } else { 1 };
-                    let complete = if grouped { after == limit || v.punct(after, b',') } else { v.punct(after, b';') };
+                    let complete = if grouped {
+                        after == limit || v.punct(after, b',')
+                    } else {
+                        v.punct(after, b';')
+                    };
                     if complete {
                         if let Some(name) = v.path_ident(after - 1).filter(|&name| name != "_") {
                             let origin = match v.path_ident(item) {
@@ -328,8 +366,13 @@ impl<'u> Stream<'u> {
         // Resolve aliases once in their declaring scope, after later imports
         // are visible and before a child scope can shadow the module.
         for index in first..self.names.len() {
-            let Some(Origin::FromModule(module)) = self.names.get(index).map(|b| &b.origin) else { continue };
-            let mem = self.active.get(*module).and_then(|&id| self.names.get(id))
+            let Some(Origin::FromModule(module)) = self.names.get(index).map(|b| &b.origin) else {
+                continue;
+            };
+            let mem = self
+                .active
+                .get(*module)
+                .and_then(|&id| self.names.get(id))
                 .is_some_and(|b| matches!(b.origin, Origin::Mem));
             if let Some(binding) = self.names.get_mut(index) {
                 binding.origin = if mem { Origin::Transmute } else { Origin::Other };
@@ -419,7 +462,9 @@ fn check_call(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, function: Option<
         return;
     };
     if piped && dst.is_none() {
-        let Some(input) = start.checked_sub(3).and_then(|last| v.pipe_input_start(last)) else { return };
+        let Some(input) = start.checked_sub(3).and_then(|last| v.pipe_input_start(last)) else {
+            return;
+        };
         start = input;
     }
     let extends = match dst {
@@ -443,16 +488,23 @@ mod tests {
             "fn f(x: &T) -> &'static T using io: Io { unsafe { x |> transmute } }",
             "fn f() { let x: &'static T = (y) |> mem::transmute(_); }",
         ] {
-            assert_eq!(found(RULE.rule, src, FILE), [("transmute-lifetime-extend", "transmute")], "{src}");
+            assert_eq!(
+                found(RULE.rule, src, FILE),
+                [("transmute-lifetime-extend", "transmute")],
+                "{src}"
+            );
         }
         let alias = "use m::transmute as cast; use core::mem as m;
             fn f() { use other::m; let x: &'static T = y |> cast; }";
         assert_eq!(found(RULE.rule, alias, FILE), [("transmute-lifetime-extend", "cast")]);
-        none(RULE.rule, &[
-            "fn f() { use other::transmute; x |> transmute::<_, &'static T>; }",
-            "fn f() { let x: &'static T = y |> transmute |> wrapper; }",
-            "fn f() { x |> transmute::<&'static T, &'static T>; }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn f() { use other::transmute; x |> transmute::<_, &'static T>; }",
+                "fn f() { let x: &'static T = y |> transmute |> wrapper; }",
+                "fn f() { x |> transmute::<&'static T, &'static T>; }",
+            ],
+        );
     }
 
     #[test]
@@ -484,7 +536,11 @@ mod tests {
             "fn f() { let _: Alloc<'static> = unsafe { prepare(); transmute(x) }; }",
             "fn f() { let (x,y): (&'static T, U) = (transmute(x)); }",
         ] {
-            assert_eq!(found(RULE.rule, text, FILE), [("transmute-lifetime-extend", "transmute")], "{text}");
+            assert_eq!(
+                found(RULE.rule, text, FILE),
+                [("transmute-lifetime-extend", "transmute")],
+                "{text}"
+            );
         }
     }
 
@@ -505,21 +561,31 @@ mod tests {
                 transmute::<_, &'static T>(x);
             }",
         ] {
-            assert_eq!(found(RULE.rule, text, FILE), [("transmute-lifetime-extend", "transmute")], "{text}");
+            assert_eq!(
+                found(RULE.rule, text, FILE),
+                [("transmute-lifetime-extend", "transmute")],
+                "{text}"
+            );
         }
-        none(RULE.rule, &[
-            "use core::mem as m; fn f() { use other::m; use m::transmute; transmute::<_, &'static T>(x); }",
-            "use other::mem::{self as m}; use m::transmute; fn f() { transmute::<_, &'static T>(x); }",
-            "fn f() { use other::transmute; { use mem::transmute as cast; transmute::<_, &'static T>(x); } }",
-            "fn f() { use other::transmute; { use mem::transmute as _; transmute::<_, &'static T>(x); } }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "use core::mem as m; fn f() { use other::m; use m::transmute; transmute::<_, &'static T>(x); }",
+                "use other::mem::{self as m}; use m::transmute; fn f() { transmute::<_, &'static T>(x); }",
+                "fn f() { use other::transmute; { use mem::transmute as cast; transmute::<_, &'static T>(x); } }",
+                "fn f() { use other::transmute; { use mem::transmute as _; transmute::<_, &'static T>(x); } }",
+            ],
+        );
     }
 
     #[test]
     fn inner_import_shadows_renamed_transmute_only_in_its_scope() {
-        none(RULE.rule, &[
-            "use core::mem::transmute as cast; fn f() { use other::cast; cast::<_, &'static T>(x); }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "use core::mem::transmute as cast; fn f() { use other::cast; cast::<_, &'static T>(x); }",
+            ],
+        );
         let text = "use core::mem::transmute as cast;
             fn f() {
                 { use other::{convert as cast}; cast::<_, &'static T>(x); }
@@ -545,52 +611,58 @@ mod tests {
 
     #[test]
     fn unrelated_types_paths_and_expressions() {
-        none(RULE.rule, &[
-            "fn f() { transmute::<&'static T, &'static U>(x); }",
-            "fn f() { transmute::<(&'a u8, &'static u8), (&'a u8, &'static u8)>(pair); }",
-            "fn f() { transmute::<(K, Vec<&'static T>), &'static U>(x); }",
-            "fn f() { transmute::<u32, f32>(x); }",
-            "fn f() { transmute::<usize, fn(&'static T)>(addr); }",
-            r#"fn f() { transmute::<*const (), unsafe extern "C" fn(&'static T)>(addr); }"#,
-            "fn f() { transmute::<_, &'static T>(x); fn transmute() {} }",
-            "fn f() { use other::transmute; transmute::<_, &'static T>(x); }",
-            "fn f() { use other::{cast as transmute}; transmute::<_, &'static T>(x); }",
-            "fn f() { use other::mem::{transmute as cast}; cast::<_, &'static T>(x); }",
-            "fn f() { { use std::mem::transmute as cast; } cast::<_, &'static T>(x); }",
-            "fn f(x: &'static T) -> &'static T { unsafe { transmute(x) } }",
-            "fn f(x: &T) -> &'static T { unsafe { transmute(x); } other() }",
-            "fn f(x: &T) -> &'static T { wrapper(transmute(x)) }",
-            "fn f(x: &T) -> &'static T { fn g() { return transmute(x); } other() }",
-            "fn f(x: &T) -> T where T: 'static { unsafe { transmute(x) } }",
-            "fn f() { transmute::<_, &'static_data T>(x); }",
-            "fn f() { transmute::<_, &'a T>(x); }",
-            "fn f() { let x: &'a T = transmute(y); }",
-            "fn f() { let x: &'static T = y; let z = transmute(y); }",
-            "fn f() { let x: &'static T = wrapper(transmute(y)); }",
-            "fn f() { let x: &'static T = unsafe { transmute(y); z }; }",
-            "fn f() { let x: &'static T = transmute(y).as_ref(); }",
-            "fn f() { let x: &'static T = transmute::<&'static U, _>(y); }",
-            "fn f() { let x: &'static T = obj.transmute(y); }",
-            "fn f() { custom::mem::transmute::<_, &'static T>(x); }",
-            "fn f() { crate::core::mem::transmute::<_, &'static T>(x); }",
-            "fn f() { T::transmute::<_, &'static T>(x); }",
-            "fn f() { let f = transmute::<_, &'static T>; }",
-            "fn f() { stringify!(transmute::<_, &'static T>(x)); }",
-            "fn f() { /* transmute::<_, &'static T>(x) */ }",
-            r#"fn f() { let s = "transmute::<_, &'static T>(x)"; }"#,
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn f() { transmute::<&'static T, &'static U>(x); }",
+                "fn f() { transmute::<(&'a u8, &'static u8), (&'a u8, &'static u8)>(pair); }",
+                "fn f() { transmute::<(K, Vec<&'static T>), &'static U>(x); }",
+                "fn f() { transmute::<u32, f32>(x); }",
+                "fn f() { transmute::<usize, fn(&'static T)>(addr); }",
+                r#"fn f() { transmute::<*const (), unsafe extern "C" fn(&'static T)>(addr); }"#,
+                "fn f() { transmute::<_, &'static T>(x); fn transmute() {} }",
+                "fn f() { use other::transmute; transmute::<_, &'static T>(x); }",
+                "fn f() { use other::{cast as transmute}; transmute::<_, &'static T>(x); }",
+                "fn f() { use other::mem::{transmute as cast}; cast::<_, &'static T>(x); }",
+                "fn f() { { use std::mem::transmute as cast; } cast::<_, &'static T>(x); }",
+                "fn f(x: &'static T) -> &'static T { unsafe { transmute(x) } }",
+                "fn f(x: &T) -> &'static T { unsafe { transmute(x); } other() }",
+                "fn f(x: &T) -> &'static T { wrapper(transmute(x)) }",
+                "fn f(x: &T) -> &'static T { fn g() { return transmute(x); } other() }",
+                "fn f(x: &T) -> T where T: 'static { unsafe { transmute(x) } }",
+                "fn f() { transmute::<_, &'static_data T>(x); }",
+                "fn f() { transmute::<_, &'a T>(x); }",
+                "fn f() { let x: &'a T = transmute(y); }",
+                "fn f() { let x: &'static T = y; let z = transmute(y); }",
+                "fn f() { let x: &'static T = wrapper(transmute(y)); }",
+                "fn f() { let x: &'static T = unsafe { transmute(y); z }; }",
+                "fn f() { let x: &'static T = transmute(y).as_ref(); }",
+                "fn f() { let x: &'static T = transmute::<&'static U, _>(y); }",
+                "fn f() { let x: &'static T = obj.transmute(y); }",
+                "fn f() { custom::mem::transmute::<_, &'static T>(x); }",
+                "fn f() { crate::core::mem::transmute::<_, &'static T>(x); }",
+                "fn f() { T::transmute::<_, &'static T>(x); }",
+                "fn f() { let f = transmute::<_, &'static T>; }",
+                "fn f() { stringify!(transmute::<_, &'static T>(x)); }",
+                "fn f() { /* transmute::<_, &'static T>(x) */ }",
+                r#"fn f() { let s = "transmute::<_, &'static T>(x)"; }"#,
+            ],
+        );
     }
 
     #[test]
     fn test_and_attribute_scopes() {
-        none(RULE.rule, &[
-            "#[test] fn f() { transmute::<_, &'static T>(x); }",
-            "#[cfg(test)] mod tests { fn f() { let x: &'static T = transmute(y); } }",
-            "#[allow(blaze::transmute_lifetime_extend)] fn f() { transmute::<_, &'static T>(x); }",
-            "#[expect(blaze::transmute_lifetime_extend)] fn f() { let x: &'static T = transmute(y); }",
-            "fn f() { #[allow(blaze::transmute_lifetime_extend)] let x: &'static T = unsafe { transmute(y) }; }",
-            "#![expect(blaze::transmute_lifetime_extend)] fn f() { transmute::<_, &'static T>(x); }",
-            "mod m { #![allow(blaze::transmute_lifetime_extend)] fn f() { transmute::<_, &'static T>(x); } }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "#[test] fn f() { transmute::<_, &'static T>(x); }",
+                "#[cfg(test)] mod tests { fn f() { let x: &'static T = transmute(y); } }",
+                "#[allow(blaze::transmute_lifetime_extend)] fn f() { transmute::<_, &'static T>(x); }",
+                "#[expect(blaze::transmute_lifetime_extend)] fn f() { let x: &'static T = transmute(y); }",
+                "fn f() { #[allow(blaze::transmute_lifetime_extend)] let x: &'static T = unsafe { transmute(y) }; }",
+                "#![expect(blaze::transmute_lifetime_extend)] fn f() { transmute::<_, &'static T>(x); }",
+                "mod m { #![allow(blaze::transmute_lifetime_extend)] fn f() { transmute::<_, &'static T>(x); } }",
+            ],
+        );
     }
 }

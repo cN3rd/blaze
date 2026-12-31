@@ -11,16 +11,16 @@ use std::{
 use blaze_sim::{Broken, Config, Origin, Point, Tape, Verdict, check, points, search};
 
 use super::{
-    Args, Source, input, json, must_ok, parse_cli_flags,
+    Args, Source, input, json,
     ledger::{
-        AnomalyBudgets, CompilerLayer, CorpusLedger, FailKind, IterationMode, LedgerEntry, PassLayer, crate_id,
-        evaluate_envelope, parse_fuel_metrics, parse_profile_metrics,
+        AnomalyBudgets, CompilerLayer, CorpusLedger, FailKind, IterationMode, LedgerEntry,
+        PassLayer, crate_id, evaluate_envelope, parse_fuel_metrics, parse_profile_metrics,
     },
-    mirror,
+    mirror, must_ok, parse_cli_flags,
     perses::{
-        OracleVerdict, ReproHeaderMeta, ShrinkOracle, ShrinkPolicy, ShrinkTarget,
-        ShippedShrinkPolicy, format_minimized_repro, shrink_single_file,
-        shrink_single_file_with_policy, zir_is_syntactically_valid, zir_top_level_item_count,
+        OracleVerdict, ReproHeaderMeta, ShippedShrinkPolicy, ShrinkOracle, ShrinkPolicy,
+        ShrinkTarget, format_minimized_repro, shrink_single_file, shrink_single_file_with_policy,
+        zir_is_syntactically_valid, zir_top_level_item_count,
     },
     scheduler::{
         DepGraph, DirectFailure, SchedulerPolicy, ShippedSchedulerPolicy, TopoScheduler,
@@ -110,7 +110,9 @@ enum SchedulerPlant {
     SkipBlockedByPropagation,
 }
 
-fn build_synthetic_100_crate_dag(tape: &Tape) -> (DepGraph, Vec<String>, BTreeMap<String, DirectFailure>) {
+fn build_synthetic_100_crate_dag(
+    tape: &Tape,
+) -> (DepGraph, Vec<String>, BTreeMap<String, DirectFailure>) {
     const N: usize = 100;
     let mut graph = DepGraph::new();
     let mut all_ids = Vec::with_capacity(N);
@@ -361,7 +363,9 @@ fn dag_sim_case(tape: &Tape, plant: SchedulerPlant) -> Result<(), Broken<DagBrok
     for (root, failure) in &injected_failures {
         let members = impact.entry(failure.cluster_id.clone()).or_default();
         members.insert(root.clone());
-        for dependent in compute_expected_transitive_blocked(&graph, &BTreeSet::from([root.clone()])) {
+        for dependent in
+            compute_expected_transitive_blocked(&graph, &BTreeSet::from([root.clone()]))
+        {
             if claimed.insert(dependent.clone()) {
                 members.insert(dependent);
             }
@@ -373,17 +377,25 @@ fn dag_sim_case(tape: &Tape, plant: SchedulerPlant) -> Result<(), Broken<DagBrok
     if top_radius != max_radius {
         return Err(Broken::Oracle(DagBroken::ClusterRankIncorrect { top_radius, max_radius }));
     }
-    let ranked_impact: BTreeMap<_, _> = clusters.iter().map(|cluster| {
-        let members: BTreeSet<_> = cluster.direct_failures.iter()
-            .chain(&cluster.transitive_blocked)
-            .cloned()
-            .collect();
-        (cluster.cluster_id.clone(), members)
-    }).collect();
-    if ranked_impact != impact || clusters.len() != impact.len() || clusters.iter().any(|cluster| {
-        cluster.unique_crates_unblocked != cluster.blast_radius
-            || impact.get(&cluster.cluster_id).map(BTreeSet::len) != Some(cluster.blast_radius)
-    }) {
+    let ranked_impact: BTreeMap<_, _> = clusters
+        .iter()
+        .map(|cluster| {
+            let members: BTreeSet<_> = cluster
+                .direct_failures
+                .iter()
+                .chain(&cluster.transitive_blocked)
+                .cloned()
+                .collect();
+            (cluster.cluster_id.clone(), members)
+        })
+        .collect();
+    if ranked_impact != impact
+        || clusters.len() != impact.len()
+        || clusters.iter().any(|cluster| {
+            cluster.unique_crates_unblocked != cluster.blast_radius
+                || impact.get(&cluster.cluster_id).map(BTreeSet::len) != Some(cluster.blast_radius)
+        })
+    {
         return Err(Broken::Oracle(DagBroken::ClusterModeSelectionWrong {
             detail: format!("expected impact {impact:?}, got {ranked_impact:?}"),
         }));
@@ -432,14 +444,17 @@ fn dag_sim_case(tape: &Tape, plant: SchedulerPlant) -> Result<(), Broken<DagBrok
         );
         // Selection follows all reverse edges, including consumers attributed to
         // another canonical blocker in the ranking.
-        let fixed_roots: BTreeSet<_> = injected_failures.values()
+        let fixed_roots: BTreeSet<_> = injected_failures
+            .values()
             .filter(|failure| failure.cluster_id == top_cluster.cluster_id)
             .map(|failure| failure.crate_id.clone())
             .collect();
         let mut expected_cluster_set = compute_expected_transitive_blocked(&graph, &fixed_roots);
         expected_cluster_set.extend(fixed_roots.iter().cloned());
         let actual_cluster_set: BTreeSet<String> = cluster_plan.to_run.iter().cloned().collect();
-        if actual_cluster_set != expected_cluster_set || cluster_plan.to_run.len() != expected_cluster_set.len() {
+        if actual_cluster_set != expected_cluster_set
+            || cluster_plan.to_run.len() != expected_cluster_set.len()
+        {
             return Err(Broken::Oracle(DagBroken::ClusterModeSelectionWrong {
                 detail: format!("expected {expected_cluster_set:?}, got {actual_cluster_set:?}"),
             }));
@@ -477,11 +492,11 @@ fn dag_sim_case(tape: &Tape, plant: SchedulerPlant) -> Result<(), Broken<DagBrok
 
 #[test]
 fn sparse_graph_resolves_host_and_default_feature_edges() -> Result<(), String> {
-    let tmp = must_ok(tempfile::Builder::new().prefix("corpus-index-").tempdir(), "offline sparse index");
+    let tmp =
+        must_ok(tempfile::Builder::new().prefix("corpus-index-").tempdir(), "offline sparse index");
     let index = super::SparseIndexCache::new(tmp.path().to_owned(), true);
-    let specs = ["app", "enabled", "disabled", "win", "linux", "wasm", "dev"].map(|name| {
-        super::CrateSpec::registry(name.to_owned(), "1.0.0".to_owned(), None)
-    });
+    let specs = ["app", "enabled", "disabled", "win", "linux", "wasm", "dev"]
+        .map(|name| super::CrateSpec::registry(name.to_owned(), "1.0.0".to_owned(), None));
     for spec in &specs {
         let record = if spec.name == "app" {
             concat!(
@@ -497,7 +512,8 @@ fn sparse_graph_resolves_host_and_default_feature_edges() -> Result<(), String> 
             format!(r#"{{"name":"{}","vers":"1.0.0","deps":[]}}"#, spec.name)
         };
         let path = tmp.path().join(format!("{}.ndjson", spec.name));
-        std::fs::write(&path, record).map_err(|error| format!("write {}: {error}", path.display()))?;
+        std::fs::write(&path, record)
+            .map_err(|error| format!("write {}: {error}", path.display()))?;
     }
     let graph = DepGraph::from_sparse_index(&specs, &index);
     let app = graph.node("app@1.0.0").ok_or("missing app node")?;
@@ -533,9 +549,13 @@ fn concurrent_blockers_have_one_stable_owner_through_shared_descendants() {
         cluster_id: a.crate_id.clone(),
         ..a.clone()
     };
-    for (expected, order) in [(&a, [&a, &b]), (&a, [&b, &a]), (&fetch, [&fetch, &b]), (&fetch, [&b, &fetch])] {
+    for (expected, order) in
+        [(&a, [&a, &b]), (&a, [&b, &a]), (&fetch, [&fetch, &b]), (&fetch, [&b, &fetch])]
+    {
         let mut sched = TopoScheduler::<ShippedSchedulerPolicy>::new(
-            graph.clone(), &selected, &BTreeSet::new(),
+            graph.clone(),
+            &selected,
+            &BTreeSet::new(),
         );
         assert_eq!(sched.next_ready().as_deref(), Some("a"));
         assert_eq!(sched.next_ready().as_deref(), Some("b"));
@@ -589,7 +609,9 @@ fn resource_anomalies_preserve_the_dependency_decision() {
         },
     ] {
         let mut sched = TopoScheduler::<ShippedSchedulerPolicy>::new(
-            graph.clone(), &selected, &BTreeSet::new(),
+            graph.clone(),
+            &selected,
+            &BTreeSet::new(),
         );
         assert_eq!(sched.next_ready().as_deref(), Some("lib"));
         let mut failure = synthetic_failure("lib", "E0277");
@@ -609,17 +631,21 @@ fn resource_anomalies_preserve_the_dependency_decision() {
         assert!(sched.is_done());
     }
 
-    let mut sched = TopoScheduler::<ShippedSchedulerPolicy>::new(graph, &selected, &BTreeSet::new());
+    let mut sched =
+        TopoScheduler::<ShippedSchedulerPolicy>::new(graph, &selected, &BTreeSet::new());
     assert_eq!(sched.next_ready().as_deref(), Some("lib"));
     sched.mark_failed(DirectFailure {
         fail_kind: FailKind::PerfAnomaly {
-            slowest_phase: "check".to_owned(), ms_per_kloc: 0, fuel_exhausted: true,
+            slowest_phase: "check".to_owned(),
+            ms_per_kloc: 0,
+            fuel_exhausted: true,
         },
         ..synthetic_failure("lib", "fuel")
     });
     sched.reconcile_blockers();
     assert!(sched.blocking_failure("app").is_some_and(DirectFailure::can_block_build));
-    let clusters = rank_clusters(sched.direct_failures(), sched.blocked_entries(), &BTreeMap::new());
+    let clusters =
+        rank_clusters(sched.direct_failures(), sched.blocked_entries(), &BTreeMap::new());
     assert_eq!(clusters.first().map(|c| c.blast_radius), Some(2));
 }
 
@@ -636,12 +662,18 @@ fn topological_dag_ledger_and_frontier_dst() {
 fn the_oracle_catches_skip_blocked_by_propagation() {
     let cfg = Config::cases(32).must_reach_points(<DagPoint as Point>::IDS);
     check(cfg.clone(), |tape| dag_sim_case(tape, SchedulerPlant::None));
-    let verdict = search(cfg, |tape| match dag_sim_case(tape, SchedulerPlant::SkipBlockedByPropagation) {
-        Err(Broken::Oracle(error @ DagBroken::BlockedCrateExecutedOrMisranked { .. })) => Err(Broken::Oracle(error)),
-        Err(Broken::Harness(why)) => Err(Broken::Harness(why)),
-        _ => Ok(()),
-    });
-    assert!(matches!(&verdict, Verdict::Failed(failure) if failure.failure.origin == Origin::Oracle), "{verdict:?}");
+    let verdict =
+        search(cfg, |tape| match dag_sim_case(tape, SchedulerPlant::SkipBlockedByPropagation) {
+            Err(Broken::Oracle(error @ DagBroken::BlockedCrateExecutedOrMisranked { .. })) => {
+                Err(Broken::Oracle(error))
+            }
+            Err(Broken::Harness(why)) => Err(Broken::Harness(why)),
+            _ => Ok(()),
+        });
+    assert!(
+        matches!(&verdict, Verdict::Failed(failure) if failure.failure.origin == Origin::Oracle),
+        "{verdict:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -662,15 +694,9 @@ points! {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum PersesBroken {
-    FingerprintDrifted {
-        expected: String,
-        got: Option<String>,
-    },
+    FingerprintDrifted { expected: String, got: Option<String> },
     InvalidSyntaxProduced,
-    InsufficientShrink {
-        original_items: usize,
-        minimized_items: usize,
-    },
+    InsufficientShrink { original_items: usize, minimized_items: usize },
 }
 
 impl fmt::Display for PersesBroken {
@@ -683,7 +709,10 @@ impl fmt::Display for PersesBroken {
                 write!(f, "shrinker emitted syntactically invalid Rust")
             }
             PersesBroken::InsufficientShrink { original_items, minimized_items } => {
-                write!(f, "shrinker left {minimized_items} of {original_items} items (expected <= 3)")
+                write!(
+                    f,
+                    "shrinker left {minimized_items} of {original_items} items (expected <= 3)"
+                )
             }
         }
     }
@@ -808,11 +837,7 @@ fn perses_sim_case(tape: &Tape, plant: PersesPlant) -> Result<(), Broken<PersesB
     let target_cluster = "l2-e0277-11223344".to_owned();
     let drift_cluster = "l1-e0412-99887766".to_owned();
 
-    let mut oracle = SyntheticBugOracle {
-        target_cluster: target_cluster.clone(),
-        drift_cluster,
-
-    };
+    let mut oracle = SyntheticBugOracle { target_cluster: target_cluster.clone(), drift_cluster };
     let target = ShrinkTarget::new(target_cluster.clone(), false);
 
     let report = match plant {
@@ -821,13 +846,12 @@ fn perses_sim_case(tape: &Tape, plant: PersesPlant) -> Result<(), Broken<PersesB
             &target,
             &mut oracle,
         ),
-        PersesPlant::AllowDifferentFailureFingerprint => {
-            shrink_single_file_with_policy::<_, AllowDifferentFingerprintPolicy>(
-                &noisy_source,
-                &target,
-                &mut oracle,
-            )
-        }
+        PersesPlant::AllowDifferentFailureFingerprint => shrink_single_file_with_policy::<
+            _,
+            AllowDifferentFingerprintPolicy,
+        >(
+            &noisy_source, &target, &mut oracle
+        ),
     };
 
     if report.final_cluster_id.as_deref() != Some(target_cluster.as_str()) {
@@ -865,12 +889,19 @@ fn perses_zir_shrinker_dst() {
 fn the_oracle_catches_allow_different_failure_fingerprint() {
     let cfg = Config::cases(16).must_reach_points(<PersesPoint as Point>::IDS);
     check(cfg.clone(), |tape| perses_sim_case(tape, PersesPlant::None));
-    let verdict = search(cfg, |tape| match perses_sim_case(tape, PersesPlant::AllowDifferentFailureFingerprint) {
-        Err(Broken::Oracle(error @ PersesBroken::FingerprintDrifted { .. })) => Err(Broken::Oracle(error)),
-        Err(Broken::Harness(why)) => Err(Broken::Harness(why)),
-        _ => Ok(()),
+    let verdict = search(cfg, |tape| {
+        match perses_sim_case(tape, PersesPlant::AllowDifferentFailureFingerprint) {
+            Err(Broken::Oracle(error @ PersesBroken::FingerprintDrifted { .. })) => {
+                Err(Broken::Oracle(error))
+            }
+            Err(Broken::Harness(why)) => Err(Broken::Harness(why)),
+            _ => Ok(()),
+        }
     });
-    assert!(matches!(&verdict, Verdict::Failed(failure) if failure.failure.origin == Origin::Oracle), "{verdict:?}");
+    assert!(
+        matches!(&verdict, Verdict::Failed(failure) if failure.failure.origin == Origin::Oracle),
+        "{verdict:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -879,7 +910,6 @@ fn the_oracle_catches_allow_different_failure_fingerprint() {
 
 struct PerfAnomalyMockOracle {
     budgets: AnomalyBudgets,
-
 }
 
 impl ShrinkOracle for PerfAnomalyMockOracle {
@@ -917,7 +947,8 @@ impl ShrinkOracle for PerfAnomalyMockOracle {
             slowest_phase,
             self.budgets,
         ) {
-            let cid = compute_cluster_id(PassLayer::L2CheckTypeckBorrow, &fk, "perf_anomaly:typeck");
+            let cid =
+                compute_cluster_id(PassLayer::L2CheckTypeckBorrow, &fk, "perf_anomaly:typeck");
             OracleVerdict {
                 reproduced: true,
                 cluster_id: Some(cid),
@@ -970,7 +1001,10 @@ fn platform_diagnostics_must_name_a_foreign_target() {
 
 #[test]
 fn confirmed_test_failures_outrank_backend_names() {
-    use super::{Kind, Status, ledger::{PromotionStage, classify_compiler_layer}};
+    use super::{
+        Kind, Status,
+        ledger::{PromotionStage, classify_compiler_layer},
+    };
     let failure = FailKind::CompileError { code: None, message_template: String::new() };
     for output in [
         "test linker ... FAILED\ntest result: FAILED. 1 failed",
@@ -978,7 +1012,14 @@ fn confirmed_test_failures_outrank_backend_names() {
     ] {
         for stage in [None, Some(PromotionStage::L3Test)] {
             assert_eq!(
-                classify_compiler_layer(stage, Kind::Test, Status::CompileErr, &failure, output, ""),
+                classify_compiler_layer(
+                    stage,
+                    Kind::Test,
+                    Status::CompileErr,
+                    &failure,
+                    output,
+                    ""
+                ),
                 CompilerLayer::L6TestFail,
             );
         }
@@ -991,8 +1032,12 @@ fn test_network_failures_reach_environment_classification() {
     use super::{Ended, Status, child::Measured, classify_status, extract_first_error, ledger};
     let ended = Ended::Exited(Measured { status: 1, wall_ns: 0, rss_bytes: 0, cpu_ns: 0 });
     for reason in [
-        "connection refused", "dns error", "network unreachable", "could not resolve host",
-        "connection refused to github.com/test", "registry: connection refused",
+        "connection refused",
+        "dns error",
+        "network unreachable",
+        "could not resolve host",
+        "connection refused to github.com/test",
+        "registry: connection refused",
     ] {
         for output in [
             reason.to_owned(),
@@ -1001,7 +1046,9 @@ fn test_network_failures_reach_environment_classification() {
         ] {
             let first = extract_first_error(&output);
             assert_ne!(classify_status(ended, &output, &first).0, Status::FetchErr);
-            assert!(ledger::classify_upstream_env_failure(&output, &first, "linux", false).is_some());
+            assert!(
+                ledger::classify_upstream_env_failure(&output, &first, "linux", false).is_some()
+            );
         }
     }
     let fetch = "error: failed to fetch crates.io index: connection refused";
@@ -1010,16 +1057,19 @@ fn test_network_failures_reach_environment_classification() {
 
 #[test]
 fn fuel_warnings_do_not_hide_a_crash_or_fail_a_successful_run() {
-    let ended = |status| super::Ended::Exited(super::child::Measured {
-        status, wall_ns: 0, rss_bytes: 0, cpu_ns: 0,
-    });
+    let ended = |status| {
+        super::Ended::Exited(super::child::Measured { status, wall_ns: 0, rss_bytes: 0, cpu_ns: 0 })
+    };
     let warnings = "  warning: out of fuel\n\x1b[33mwarning[W1]: fuel exhausted after 77\x1b[0m";
     assert_eq!(parse_fuel_metrics(warnings, 0), (0, false));
     let first = super::extract_first_error(warnings);
     assert_eq!(super::classify_status(ended(0), warnings, &first).0, super::Status::Ok);
     let crash = format!("{warnings}\nthread 'worker' panicked at src/main.rs:1:1");
     let first = super::extract_first_error(&crash);
-    assert_eq!(super::evaluate_glacier_outcome(ended(1), &crash, &first).0, super::Status::CrashSignal);
+    assert_eq!(
+        super::evaluate_glacier_outcome(ended(1), &crash, &first).0,
+        super::Status::CrashSignal
+    );
     let failure = format!("{warnings}\nerror: fuel exhausted after 42");
     assert_eq!(parse_fuel_metrics(&failure, 0), (42, true));
     assert_eq!(super::classify_status(ended(0), &failure, &failure).0, super::Status::CompileErr);
@@ -1044,8 +1094,10 @@ meter        accounted of the process's totals: instr 10 of 10 (100%) · most re
     assert_eq!(metrics.slowest_phase_ms, 4_200);
     assert_eq!(metrics.peak_rss_kb, 512 * 1024);
 
-    let (fuel_used, fuel_exhausted) =
-        parse_fuel_metrics("error: fuel exhausted after 1_000_000 operations (BLAZE_FUEL_LIMIT)", 1);
+    let (fuel_used, fuel_exhausted) = parse_fuel_metrics(
+        "error: fuel exhausted after 1_000_000 operations (BLAZE_FUEL_LIMIT)",
+        1,
+    );
     assert_eq!(fuel_used, 1_000_000);
     assert!(fuel_exhausted);
     assert_eq!(parse_fuel_metrics("BLAZE_FUEL_LIMIT=1000000", 0), (0, false));
@@ -1114,7 +1166,12 @@ meter        accounted of the process's totals: instr 10 of 10 (100%) · most re
     assert_eq!(report.final_cluster_id.as_deref(), Some(target_cid.as_str()));
     assert!(matches!(report.final_fail_kind, FailKind::PerfAnomaly { .. }));
     assert!(zir_is_syntactically_valid(&report.source));
-    assert!(report.minimized_items <= 2, "got {} items:\n{}", report.minimized_items, report.source);
+    assert!(
+        report.minimized_items <= 2,
+        "got {} items:\n{}",
+        report.minimized_items,
+        report.source
+    );
     assert!(report.source.contains("exponential_trait_blowup"));
 
     let header = format_minimized_repro(
@@ -1191,7 +1248,8 @@ fn cli_and_json_parse_all_ledger_mirror_envelope_and_perses_options() {
     assert_eq!(sweep_cli.harness.iteration, Some(IterationMode::FullSweep));
 
     let json_val = must_ok(
-        json::parse(r#"{
+        json::parse(
+            r#"{
             "iteration": "cluster",
             "cluster": "perf-typeck-12345678",
             "top": 2500,
@@ -1201,7 +1259,8 @@ fn cli_and_json_parse_all_ledger_mirror_envelope_and_perses_options() {
             "timeout_ms": 30000,
             "shrink": true,
             "shrink_top": 10
-        }"#),
+        }"#,
+        ),
         "json parse",
     );
     let parsed = must_ok(input::of::<Args>(&json_val, ""), "strict Args parse");
@@ -1236,7 +1295,8 @@ fn offline_exact_selector_reads_nested_registry_cache() {
 
 #[test]
 fn local_mirror_serves_cached_tarballs_without_network() {
-    let tmp = must_ok(tempfile::Builder::new().prefix("blaze-corpus-mirror-unit-").tempdir(), "tempdir");
+    let tmp =
+        must_ok(tempfile::Builder::new().prefix("blaze-corpus-mirror-unit-").tempdir(), "tempdir");
     let mirror_dir = tmp.path();
     let tarball = mirror_dir.join("serde-1.0.219.crate");
     must_ok(std::fs::write(&tarball, b"dummy-tarball-bytes"), "write tarball");

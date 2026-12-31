@@ -77,7 +77,10 @@ const CLEAN: [(&str, &str); 6] = [
 const MISMATCH: [(&str, &str); 3] = [
     ("bad1", "`Call::new(true, 'x', 1)` is a `Raw<bool, char, u8>`, never a `Raw<_, _, u16>`"),
     ("bad2", "`Call { .. }` is a `Raw<bool, char, u8>`, never a `Raw<_, _, u16>`"),
-    ("bad3", "`Inner::new([Wrap { t: true }, ..])` is a `Poly<[Wrap<bool>; 2]>`, never one of `Wrap<u16>`"),
+    (
+        "bad3",
+        "`Inner::new([Wrap { t: true }, ..])` is a `Poly<[Wrap<bool>; 2]>`, never one of `Wrap<u16>`",
+    ),
 ];
 
 /// Expected line: `test alias_path_keeps_the_fixed_argument ... ok`. Before the expansion
@@ -90,10 +93,18 @@ const MISMATCH: [(&str, &str); 3] = [
 fn alias_path_keeps_the_fixed_argument() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/als/src/main.rs".to_string(), PATHS.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "als", dir: "/als/", root: "/als/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "als",
+        dir: "/als/",
+        root: "/als/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -106,12 +117,19 @@ fn alias_path_keeps_the_fixed_argument() {
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut bodies = Vec::new();
-    for (name, proves, clean) in CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false))) {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
+    for (name, proves, clean) in
+        CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false)))
+    {
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             notes.push(format!("{name}: no head: {e:?}"));
             failed.push(name.to_string());
@@ -129,15 +147,31 @@ fn alias_path_keeps_the_fixed_argument() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut records, body, &scope), *clean) {
             (Ok(done), true) if done.diags.is_empty() => notes.push(format!("{name}: clean")),
             (Ok(done), _) => {
-                notes.push(format!("{name}: Ok with {} diagnostics; wanted {} ({proves})", done.diags.len(), if *clean { "none" } else { "a mismatch" }));
+                notes.push(format!(
+                    "{name}: Ok with {} diagnostics; wanted {} ({proves})",
+                    done.diags.len(),
+                    if *clean { "none" } else { "a mismatch" }
+                ));
                 failed.push(name.to_string());
             }
             // The mismatch is the program's own error, by the checker's code for E0308.
-            (Err(CheckFail::Diags { diags, .. }), false) if format!("{diags:?}").contains("Mismatch") => notes.push(format!("{name}: a mismatch, as it must be")),
+            (Err(CheckFail::Diags { diags, .. }), false)
+                if format!("{diags:?}").contains("Mismatch") =>
+            {
+                notes.push(format!("{name}: a mismatch, as it must be"))
+            }
             (Err(CheckFail::Diags { diags, .. }), _) => {
                 notes.push(format!("{name}: diagnostics {diags:?} ({proves})"));
                 failed.push(name.to_string());
@@ -148,8 +182,17 @@ fn alias_path_keeps_the_fixed_argument() {
             }
         }
     }
-    assert_eq!(bodies.len(), CLEAN.len() + MISMATCH.len(), "every body was lowered\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "bodies through the alias did not check as they must: {failed:?}\n{}", notes.join("\n"));
+    assert_eq!(
+        bodies.len(),
+        CLEAN.len() + MISMATCH.len(),
+        "every body was lowered\n{}",
+        notes.join("\n")
+    );
+    assert!(
+        failed.is_empty(),
+        "bodies through the alias did not check as they must: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }
 
 /// fixed_map's shape (its src/map.rs: `type Iter<'a, K, V> = <<K as Key>::MapStorage<V> as
@@ -182,10 +225,18 @@ impl<'a, K, V> IntoIt for &'a Other<K, V> where K: Key {
 fn alias_of_a_generic_associated_type_builds_its_impl() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/gat/src/main.rs".to_string(), GAT.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "gat", dir: "/gat/", root: "/gat/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "gat",
+        dir: "/gat/",
+        root: "/gat/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -202,7 +253,16 @@ fn alias_of_a_generic_associated_type_builds_its_impl() {
             Err(e) => refused.push((header.to_string(), format!("{e:?}"))),
         }
     }
-    assert!(built.iter().any(|h| h.contains("Map<K, V>")), "the impl for `&'a Map<K, V>` is built; built {built:?}, refused {refused:?}");
-    let other = refused.iter().find(|(h, _)| h.contains("Other<K, V>")).unwrap_or_else(|| panic!("the impl for `&'a Other<K, V>` is refused; built {built:?}, refused {refused:?}"));
-    assert!(other.1.contains("it takes 1"), "refused by the associated type's own count: {}", other.1);
+    assert!(
+        built.iter().any(|h| h.contains("Map<K, V>")),
+        "the impl for `&'a Map<K, V>` is built; built {built:?}, refused {refused:?}"
+    );
+    let other = refused.iter().find(|(h, _)| h.contains("Other<K, V>")).unwrap_or_else(|| {
+        panic!("the impl for `&'a Other<K, V>` is refused; built {built:?}, refused {refused:?}")
+    });
+    assert!(
+        other.1.contains("it takes 1"),
+        "refused by the associated type's own count: {}",
+        other.1
+    );
 }

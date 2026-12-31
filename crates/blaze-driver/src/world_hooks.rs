@@ -4,7 +4,6 @@
 use blaze_air::const_eval_seam::{ConstPurityVerdict, ConstUsingCaps, evaluate_const_call_purity};
 use blaze_typeck::{Name, UsingParam};
 
-
 /// The owned trailing slots used by both source and persisted heads.
 pub type UsingParams<'a> = alloc::vec::Vec<UsingParam>;
 
@@ -40,21 +39,16 @@ pub struct FnAuthority<P> {
 }
 
 impl<P: sealed::Column> FnAuthority<P> {
-    pub fn from_head(
-        using_params: P,
-        explicit_empty_using: bool,
-    ) -> Self {
-        let using_caps = using_params.params().iter().fold(ConstUsingCaps::EMPTY, |caps, param| {
-            caps.union(capability(param.name))
-        });
+    pub fn from_head(using_params: P, explicit_empty_using: bool) -> Self {
+        let using_caps = using_params
+            .params()
+            .iter()
+            .fold(ConstUsingCaps::EMPTY, |caps, param| caps.union(capability(param.name)));
         Self { using_caps, using_params, explicit_empty_using }
     }
 
     pub fn inherit_from(source: &Self) -> Self {
-        Self::from_head(
-            source.using_params.clone(),
-            source.explicit_empty_using,
-        )
+        Self::from_head(source.using_params.clone(), source.explicit_empty_using)
     }
 
     pub fn using_params(&self) -> &[UsingParam] {
@@ -137,7 +131,8 @@ pub fn capability(name: Name) -> ConstUsingCaps {
     if name == UsingParam::ALLOC_NAME {
         return ConstUsingCaps::ALLOC;
     }
-    HOST.into_iter().find(|(key, _)| *key == name)
+    HOST.into_iter()
+        .find(|(key, _)| *key == name)
         .map_or(ConstUsingCaps::OTHER_HOST, |(_, cap)| cap)
 }
 
@@ -157,8 +152,12 @@ impl ConstCallDecision {
 
     /// Legacy rejection stays with the evaluator's ordinary const fn gate.
     pub fn const_purity_denied(self) -> bool {
-        matches!(self, Self::Evaluated(ConstPurityVerdict::RejectedImpure { .. })
-            | Self::OpenRow | Self::UnsafeUnmarked)
+        matches!(
+            self,
+            Self::Evaluated(ConstPurityVerdict::RejectedImpure { .. })
+                | Self::OpenRow
+                | Self::UnsafeUnmarked
+        )
     }
 }
 
@@ -221,9 +220,11 @@ mod tests {
             let inherited = FnAuthority::inherit_from(&source);
             assert_eq!(inherited.using_params(), params.as_slice());
             let head = function(&inherited);
-            assert_eq!(head.fn_using_caps(), ConstUsingCaps::ALLOC.union(ConstUsingCaps::from_cap_name(word)));
+            assert_eq!(
+                head.fn_using_caps(),
+                ConstUsingCaps::ALLOC.union(ConstUsingCaps::from_cap_name(word))
+            );
             assert_eq!(head.fn_using_caps().is_consteval_compatible(), word == "alloc");
         }
     }
-
 }

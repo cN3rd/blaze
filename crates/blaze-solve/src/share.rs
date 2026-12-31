@@ -49,11 +49,11 @@ use core::hash::{Hash, Hasher};
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::fnv::Fnv1a64;
-use indexmap::IndexMap as OrderMap;
-use hashbrown::HashSet as Set;
-use alloc::vec::Vec;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
+use hashbrown::HashSet as Set;
+use indexmap::IndexMap as OrderMap;
 
 use crate::DbspSolveStats;
 use crate::assembly::{Goal, Via};
@@ -153,7 +153,11 @@ pub trait GoalShare: Sync {
     fn opts(&self) -> ShareOpts;
     /// Calls `see` with the entry of `key` when the table holds one: `Ok(true)`. An entry of
     /// other words under `key.digest` is `Err(Collision)`.
-    fn get(&self, key: GoalKey<'_>, see: &mut dyn FnMut(SharedGoal<'_>)) -> Result<bool, ShareRefused>;
+    fn get(
+        &self,
+        key: GoalKey<'_>,
+        see: &mut dyn FnMut(SharedGoal<'_>),
+    ) -> Result<bool, ShareRefused>;
     /// Whether the table already holds an entry under `key` (fast existence check before
     /// sorting and hashing a finished goal's read list). An entry of other words under
     /// `key.digest` is `Err(Collision)`. Default returns `Ok(false)`.
@@ -254,7 +258,14 @@ pub(crate) struct Taken {
 
 impl Taken {
     pub(crate) fn new() -> Self {
-        Self { ans: None, words: CapVec::new(), reads: CapVec::new(), required_depth: 0, overflow: false, reads_digest: 0 }
+        Self {
+            ans: None,
+            words: CapVec::new(),
+            reads: CapVec::new(),
+            required_depth: 0,
+            overflow: false,
+            reads_digest: 0,
+        }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -321,7 +332,9 @@ impl DbspSolverState {
     pub fn new() -> Self {
         let cache = DbspCache {
             index: DbspImplIndex::new(),
-            goals: DbspGoalTable { entries: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)) },
+            goals: DbspGoalTable {
+                entries: OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            },
         };
         Self { cache: (cache), epoch: None, stats: DbspSolveStats::default() }
     }
@@ -336,7 +349,10 @@ impl DbspSolverState {
 
     /// Integrate one batch and evict every shared answer reached through the changed buckets.
     /// Release the returned set with the allocator passed to [`Self::new_in`].
-    pub fn apply_impl_delta(&mut self, delta: &[ImplChange]) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError> {
+    pub fn apply_impl_delta(
+        &mut self,
+        delta: &[ImplChange],
+    ) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError> {
         self.apply_impl_delta_with_plant(delta, DbspPlant::None)
     }
 
@@ -348,9 +364,8 @@ impl DbspSolverState {
     ) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError> {
         let before = self.stats.delta_impls_applied;
         let cache = &mut self.cache;
-        let invalidated = {
-            cache.index.apply_impl_delta_with_plant(delta, plant, &mut self.stats)
-        }?;
+        let invalidated =
+            { cache.index.apply_impl_delta_with_plant(delta, plant, &mut self.stats) }?;
         if self.stats.delta_impls_applied != before {
             if let Some(epoch) = &self.epoch {
                 epoch.store(self.stats.delta_impls_applied, Ordering::Relaxed);
@@ -374,15 +389,14 @@ impl DbspSolverState {
         mode: TypingMode,
         goal: Goal,
         reads: &mut Vec<Read>,
-    ) -> Result<Answer, Stop>
-    {
+    ) -> Result<Answer, Stop> {
         let revision = self.stats.delta_impls_applied;
         let epoch = self.epoch.get_or_insert_with(|| {
-            let epoch = {  Arc::new(AtomicU64::new(revision)) };
+            let epoch = { Arc::new(AtomicU64::new(revision)) };
             epoch
         });
         let mut source = DbspSource { base: facts, cache: &mut self.cache };
-        solver.evaluate_dbsp(tys, &mut source, mode, goal, reads, epoch,  &mut self.stats)
+        solver.evaluate_dbsp(tys, &mut source, mode, goal, reads, epoch, &mut self.stats)
     }
 }
 
@@ -430,13 +444,10 @@ impl OwnedGoal {
         if self.words.get(..self.key_len) != Some(key.words) {
             return Err(ShareRefused::Collision { digest: key.digest });
         }
-        let words = self.words.get(self.key_len..).ok_or(ShareRefused::Collision { digest: key.digest })?;
+        let words =
+            self.words.get(self.key_len..).ok_or(ShareRefused::Collision { digest: key.digest })?;
         Ok(SharedGoal {
-            ans: self.ans.map(|(certainty, via)| SharedAns {
-                certainty,
-                via,
-                words,
-            }),
+            ans: self.ans.map(|(certainty, via)| SharedAns { certainty, via, words }),
             required_depth: self.required_depth,
             overflow: self.overflow,
             reads: self.reads.as_slice(),
@@ -460,8 +471,7 @@ impl DbspGoalTable {
         index: &mut DbspImplIndex,
         key: GoalKey<'_>,
         goal: SharedGoal<'_>,
-
-) -> Result<bool, ShareRefused> {
+    ) -> Result<bool, ShareRefused> {
         if self.contains(key)? {
             return Ok(false);
         }
@@ -486,7 +496,11 @@ impl GoalShare for DbspGoalTable {
         ShareOpts::default()
     }
 
-    fn get(&self, key: GoalKey<'_>, see: &mut dyn FnMut(SharedGoal<'_>)) -> Result<bool, ShareRefused> {
+    fn get(
+        &self,
+        key: GoalKey<'_>,
+        see: &mut dyn FnMut(SharedGoal<'_>),
+    ) -> Result<bool, ShareRefused> {
         let Some(entry) = self.checked(key)? else { return Ok(false) };
         see(entry);
         Ok(true)
@@ -499,7 +513,11 @@ impl GoalShare for DbspGoalTable {
     fn put(&self, key: GoalKey<'_>, _goal: SharedGoal<'_>) -> Result<bool, ShareRefused> {
         // This view can observe existing entries. The source owns the mutable write path
         // because a write must also register the entry's reverse read dependencies.
-        if self.contains(key)? { Ok(false) } else { Err(ShareRefused::Full { most: self.entries.len() }) }
+        if self.contains(key)? {
+            Ok(false)
+        } else {
+            Err(ShareRefused::Full { most: self.entries.len() })
+        }
     }
 }
 
@@ -524,7 +542,11 @@ impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, F> {
         Some(&self.cache.goals)
     }
 
-    fn put_shared_goal(&mut self, key: GoalKey<'_>, goal: SharedGoal<'_>) -> Result<bool, ShareRefused> {
+    fn put_shared_goal(
+        &mut self,
+        key: GoalKey<'_>,
+        goal: SharedGoal<'_>,
+    ) -> Result<bool, ShareRefused> {
         let cache = &mut self.cache;
         cache.goals.record(&mut cache.index, key, goal)
     }
@@ -533,7 +555,9 @@ impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, F> {
         let cache = &mut self.cache;
         if let Some(goal) = cache.goals.entries.swap_remove(&digest) {
             drop(goal);
-            {  cache.index.retract_goal(digest) };
+            {
+                cache.index.retract_goal(digest)
+            };
         }
     }
 }

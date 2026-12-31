@@ -16,8 +16,8 @@
 //! its `#[path]` is relative to, whatever module the `include!` call stands in. An inline
 //! `mod y { mod z; }` in the included file then looks under that folder's `y/`, as in any file.
 
-use blaze_expand::seen::SeenRoot;
 use alloc::string::String;
+use blaze_expand::seen::SeenRoot;
 
 /// The path from [`crate::include_place::include_place`] in the reader's path space.
 /// A relative path starts in the folder of `calling`, even when an earlier include reached
@@ -26,7 +26,12 @@ use alloc::string::String;
 /// [`crate::include_place::served_tree`] anchors paths at the package for registry crates,
 /// the repository for Git dependencies, and the workspace for members. Only members can
 /// climb above that tree with relative paths (#1638). A refused path gives `None`.
-pub fn included_file(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, written: &str) -> Option<String> {
+pub fn included_file(
+    package: &str,
+    seen: Option<SeenRoot<'_>>,
+    calling: &str,
+    written: &str,
+) -> Option<String> {
     crate::include_place::include_place(package, seen, calling, written).map(|place| place.path)
 }
 

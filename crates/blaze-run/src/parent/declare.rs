@@ -22,7 +22,6 @@
 //! A refusal part-way through a record's targets leaves the slots declared before it unasked
 //! (and told): a declared slot nobody calls costs a row and is never compiled.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 

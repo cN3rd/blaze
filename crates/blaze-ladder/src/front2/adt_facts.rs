@@ -20,14 +20,18 @@
 //! The core is sans-IO: [`AdtFactsInput`] is filled by the driver (borrows.rs
 //! `adt_facts_of`), then [`AdtFactsInput::solve`] makes the [`AdtFactsTable`].
 
-use std::vec::Vec;
 use blaze_typeck as tc;
-use tc::{ContentHash, StableHasher};
+use std::vec::Vec;
 use tc::regions::{Arity, Region};
+use tc::{ContentHash, StableHasher};
 
-
-use super::adt_outlives::{Mode, OutlivesBuf, OutlivesRefusal, Required, Requirements, declared, requirements_of};
-use super::adt_variance::{AdtLang, LaidError, LaidNode, Solving, VarianceOf, VarianceRefusal, constrain_field, lang_variances, lay_out};
+use super::adt_outlives::{
+    Mode, OutlivesBuf, OutlivesRefusal, Required, Requirements, declared, requirements_of,
+};
+use super::adt_variance::{
+    AdtLang, LaidError, LaidNode, Solving, VarianceOf, VarianceRefusal, constrain_field,
+    lang_variances, lay_out,
+};
 use super::borrow_reads::hash_text;
 use super::borrows_unmade::AdtUnmade;
 
@@ -113,7 +117,6 @@ pub(crate) struct AdtFactsInput<'s> {
     fields: Vec<FieldIn<'s>>,
     decls: Vec<Decl<'s>>,
     laid: Vec<LaidNode>,
-
 }
 
 impl<'s> AdtFactsInput<'s> {
@@ -142,7 +145,17 @@ impl<'s> AdtFactsInput<'s> {
         let at = self.fields.len();
         let refused = (self.rows.len() >= MOST_ADTS).then_some(AdtFactsRefusal::TooMany);
         h.tag(u8::from(refused.is_some()));
-        self.rows.push(InRow { key, lang, lifetimes, generics, declared: (0, 0), fields: (at, at), input: h, refused, orefused: None });
+        self.rows.push(InRow {
+            key,
+            lang,
+            lifetimes,
+            generics,
+            declared: (0, 0),
+            fields: (at, at),
+            input: h,
+            refused,
+            orefused: None,
+        });
     }
 
     /// ADT `key` has no facts, for `why`.
@@ -153,12 +166,29 @@ impl<'s> AdtFactsInput<'s> {
         h.tag(0xff);
         hash_refusal(&mut h, why);
         let at = self.fields.len();
-        self.rows.push(InRow { key, lang: AdtLang::Plain, lifetimes: 0, generics: 0, declared: (0, 0), fields: (at, at), input: h, refused: Some(why), orefused: None });
+        self.rows.push(InRow {
+            key,
+            lang: AdtLang::Plain,
+            lifetimes: 0,
+            generics: 0,
+            declared: (0, 0),
+            fields: (at, at),
+            input: h,
+            refused: Some(why),
+            orefused: None,
+        });
     }
 
     /// Lays `ty` over `col` for the ADT begun last, its nodes and column hashed into its input
     /// digest alongside the target region (if a declared bound), even on refusal.
-    fn lay<F: Arity + ?Sized>(&mut self, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: Result<&'s [Region], tc::region_facts::RegionsUnread>, target: Option<Region>) -> Option<Result<((usize, usize), &'s [Region]), AdtFactsRefusal>> {
+    fn lay<F: Arity + ?Sized>(
+        &mut self,
+        tys: tc::PTys<'_>,
+        arity: &F,
+        ty: tc::PTy,
+        col: Result<&'s [Region], tc::region_facts::RegionsUnread>,
+        target: Option<Region>,
+    ) -> Option<Result<((usize, usize), &'s [Region]), AdtFactsRefusal>> {
         let row = self.rows.last_mut()?;
         let h = &mut row.input;
         match target {
@@ -194,7 +224,13 @@ impl<'s> AdtFactsInput<'s> {
 
     /// The next field of the ADT begun last: its type `ty` and column `col` (or why the column
     /// was not read), laid by the one region counter's `arity`.
-    pub(crate) fn field<F: Arity + ?Sized>(&mut self, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: Result<&'s [Region], tc::region_facts::RegionsUnread>) {
+    pub(crate) fn field<F: Arity + ?Sized>(
+        &mut self,
+        tys: tc::PTys<'_>,
+        arity: &F,
+        ty: tc::PTy,
+        col: Result<&'s [Region], tc::region_facts::RegionsUnread>,
+    ) {
         if self.last_refused(false) {
             return;
         }
@@ -213,7 +249,14 @@ impl<'s> AdtFactsInput<'s> {
     /// A declared `subject: region` of the ADT begun last (its head's clause, `Outlives::Type`),
     /// the subject's type `ty` and column `col` as its clause column lays them. One that cannot
     /// be laid refuses the ADT's requirements, not its variances.
-    pub(crate) fn declared_type<F: Arity + ?Sized>(&mut self, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: Result<&'s [Region], tc::region_facts::RegionsUnread>, region: Region) {
+    pub(crate) fn declared_type<F: Arity + ?Sized>(
+        &mut self,
+        tys: tc::PTys<'_>,
+        arity: &F,
+        ty: tc::PTy,
+        col: Result<&'s [Region], tc::region_facts::RegionsUnread>,
+        region: Region,
+    ) {
         if self.last_refused(true) {
             return;
         }
@@ -223,7 +266,11 @@ impl<'s> AdtFactsInput<'s> {
         match laid {
             Ok((laid, col)) => {
                 let seq = decls.len();
-                decls.push(Decl { owner: row.key, seq, kind: DeclKind::Type { laid, col, region } });
+                decls.push(Decl {
+                    owner: row.key,
+                    seq,
+                    kind: DeclKind::Type { laid, col, region },
+                });
             }
             Err(why) => row.orefused = Some(why),
         }
@@ -255,10 +302,16 @@ impl<'s> AdtFactsInput<'s> {
 
     /// Both declaration assertions and borrow checking read the same field columns.
     pub(super) fn head_fields(
-        &mut self, key: tc::ItemKey, row: &super::heads::AdtRow, tys: tc::PTys<'_>,
-        arity: &impl Arity, reader: &'s impl tc::region_facts::RegionFacts,
+        &mut self,
+        key: tc::ItemKey,
+        row: &super::heads::AdtRow,
+        tys: tc::PTys<'_>,
+        arity: &impl Arity,
+        reader: &'s impl tc::region_facts::RegionFacts,
     ) -> &[LaidNode] {
-        if !row.declared_variance.is_empty() && let Some(current) = self.rows.last_mut() {
+        if !row.declared_variance.is_empty()
+            && let Some(current) = self.rows.last_mut()
+        {
             use blaze_zir::TypeParamVariance;
             let from = self.declared.len();
             current.input.tag(0xfa);
@@ -279,7 +332,10 @@ impl<'s> AdtFactsInput<'s> {
             let Some(fields) = row.fields.as_slice().get(v.fields.range()) else {
                 if let Some(current) = self.rows.last_mut() {
                     let unread = tc::region_facts::RegionsUnread {
-                        item: key, why: tc::region_facts::UnreadWhy::Refused { what: "ADT variant field range" },
+                        item: key,
+                        why: tc::region_facts::UnreadWhy::Refused {
+                            what: "ADT variant field range",
+                        },
                     };
                     current.refused = Some(AdtFactsRefusal::Regions(unread));
                     current.input.tag(0xf8);
@@ -310,7 +366,12 @@ impl<'s> AdtFactsInput<'s> {
                                 }
                             }
                         }
-                        Err(tc::region_facts::RegionsUnread { item: key, why: tc::region_facts::UnreadWhy::Refused { what: "a field's region column is laid over another type than the field's" } })
+                        Err(tc::region_facts::RegionsUnread {
+                            item: key,
+                            why: tc::region_facts::UnreadWhy::Refused {
+                                what: "a field's region column is laid over another type than the field's",
+                            },
+                        })
                     }
                     Err(u) => Err(u),
                 };
@@ -330,7 +391,6 @@ impl<'s> AdtFactsInput<'s> {
         self.solve_inner()
     }
 
-
     fn solve_inner(&mut self) -> AdtFactsTable {
         self.rows.sort_unstable_by_key(|r| r.key);
         let mut previous = None;
@@ -344,7 +404,15 @@ impl<'s> AdtFactsInput<'s> {
         };
         for row in self.rows.iter() {
             let input = row.input.finish();
-            table.rows.push(FactsRow { key: row.key, input, state: RowState::Pending, at: (0, 0), ostate: RowState::Pending, oat: ((0, 0), (0, 0)), result: 0 });
+            table.rows.push(FactsRow {
+                key: row.key,
+                input,
+                state: RowState::Pending,
+                at: (0, 0),
+                ostate: RowState::Pending,
+                oat: ((0, 0), (0, 0)),
+                result: 0,
+            });
         }
         // An unrepresentable graph or a missing slot invalidates the whole fixed point.
         if self.solve_groups(&mut table).is_none() {
@@ -406,7 +474,10 @@ impl<'s> AdtFactsInput<'s> {
         let mut ctx = Vec::new();
         let mut next = Vec::new();
         for g in groups.groups.iter() {
-            let members = groups.members.as_slice().get(usize::try_from(g.0).ok()?..usize::try_from(g.1).ok()?)?;
+            let members = groups
+                .members
+                .as_slice()
+                .get(usize::try_from(g.0).ok()?..usize::try_from(g.1).ok()?)?;
             let group_key = self.group_key(members, &edge_at, &edges, table)?;
             self.solve_variances(members, table, &mut ctx, &mut next)?;
             self.solve_outlives(members, table)?;
@@ -419,7 +490,13 @@ impl<'s> AdtFactsInput<'s> {
     }
 
     /// The group's key: its members' inputs, and every outside ADT a member names.
-    fn group_key(&self, members: &[u32], edge_at: &[(u32, u32)], edges: &[u32], table: &AdtFactsTable) -> Option<u64> {
+    fn group_key(
+        &self,
+        members: &[u32],
+        edge_at: &[(u32, u32)],
+        edges: &[u32],
+        table: &AdtFactsTable,
+    ) -> Option<u64> {
         let mut key = StableHasher::new(GROUP_DOMAIN);
         key.u32(ADT_FACTS_VERSION);
         for &m in members.iter() {
@@ -443,7 +520,13 @@ impl<'s> AdtFactsInput<'s> {
     /// The variances of a group: the fixed point from all-bivariant down (Jacobi rounds: each
     /// round reads the last round's answers). A member whose constraints cannot be taken is
     /// refused and the rounds start again without it: at most one restart per member.
-    fn solve_variances(&self, members: &[u32], table: &mut AdtFactsTable, ctx: &mut Vec<Solving>, next: &mut Vec<Solving>) -> Option<()> {
+    fn solve_variances(
+        &self,
+        members: &[u32],
+        table: &mut AdtFactsTable,
+        ctx: &mut Vec<Solving>,
+        next: &mut Vec<Solving>,
+    ) -> Option<()> {
         for &m in members.iter() {
             let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
             let lo = u32::try_from(table.variances.len()).ok()?;
@@ -467,7 +550,11 @@ impl<'s> AdtFactsInput<'s> {
             for &m in members.iter() {
                 let t = *table.rows.as_slice().get(usize::try_from(m).ok()?)?;
                 if t.state == RowState::Solving {
-                    for v in table.variances.as_mut_slice().get_mut(usize::try_from(t.at.0).ok()?..usize::try_from(t.at.1).ok()?)? {
+                    for v in table
+                        .variances
+                        .as_mut_slice()
+                        .get_mut(usize::try_from(t.at.0).ok()?..usize::try_from(t.at.1).ok()?)?
+                    {
                         *v = Solving::Bi;
                     }
                 }
@@ -478,7 +565,9 @@ impl<'s> AdtFactsInput<'s> {
                     for &m in members.iter() {
                         let t = table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?;
                         if t.state == RowState::Solving {
-                            t.state = RowState::Refused(AdtFactsRefusal::Variance(VarianceRefusal::Rounds { rounds }));
+                            t.state = RowState::Refused(AdtFactsRefusal::Variance(
+                                VarianceRefusal::Rounds { rounds },
+                            ));
                         }
                     }
                     break 'restart;
@@ -517,7 +606,15 @@ impl<'s> AdtFactsInput<'s> {
                     types.get_mut(..declared.len())?.copy_from_slice(declared);
                     for f in self.fields.as_slice().get(row.fields.0..row.fields.1)? {
                         let laid = self.laid.as_slice().get(f.laid.0..f.laid.1)?;
-                        if let Err(why) = constrain_field(laid, f.col, row.lifetimes, row.generics, &look, ctx, output) {
+                        if let Err(why) = constrain_field(
+                            laid,
+                            f.col,
+                            row.lifetimes,
+                            row.generics,
+                            &look,
+                            ctx,
+                            output,
+                        ) {
                             failed = Some((m, why));
                             break;
                         }
@@ -527,7 +624,8 @@ impl<'s> AdtFactsInput<'s> {
                     }
                 }
                 if let Some((m, why)) = failed {
-                    table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?.state = RowState::Refused(AdtFactsRefusal::Variance(why));
+                    table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?.state =
+                        RowState::Refused(AdtFactsRefusal::Variance(why));
                     continue 'restart;
                 }
                 // Write the round back; settled when nothing moved.
@@ -539,7 +637,10 @@ impl<'s> AdtFactsInput<'s> {
                         continue;
                     }
                     let len = usize::try_from(t.at.1.checked_sub(t.at.0)?).ok()?;
-                    let now = table.variances.as_mut_slice().get_mut(usize::try_from(t.at.0).ok()?..usize::try_from(t.at.1).ok()?)?;
+                    let now = table
+                        .variances
+                        .as_mut_slice()
+                        .get_mut(usize::try_from(t.at.0).ok()?..usize::try_from(t.at.1).ok()?)?;
                     let updated = next.as_slice().get(from..from + len)?;
                     if *now != *updated {
                         moved = true;
@@ -559,7 +660,11 @@ impl<'s> AdtFactsInput<'s> {
                 RowState::Refused(why) => RowState::Refused(why),
                 // Every member was Solving or Refused here: a bug of the driver, refused by
                 // name rather than answered.
-                RowState::Pending => RowState::Refused(AdtFactsRefusal::Variance(VarianceRefusal::Rounds { rounds: 0 })),
+                RowState::Pending => {
+                    RowState::Refused(AdtFactsRefusal::Variance(VarianceRefusal::Rounds {
+                        rounds: 0,
+                    }))
+                }
             };
         }
         Some(())
@@ -579,11 +684,13 @@ impl<'s> AdtFactsInput<'s> {
             let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
             // Each round adds at least one requirement, of at most this many.
             let regions = row.lifetimes.saturating_add(1);
-            most_rounds = most_rounds.saturating_add(row.lifetimes.saturating_add(row.generics).saturating_mul(regions));
-            table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?.ostate = match row.refused.or(row.orefused) {
-                Some(why) => RowState::Refused(why),
-                None => RowState::Solving,
-            };
+            most_rounds = most_rounds
+                .saturating_add(row.lifetimes.saturating_add(row.generics).saturating_mul(regions));
+            table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?.ostate =
+                match row.refused.or(row.orefused) {
+                    Some(why) => RowState::Refused(why),
+                    None => RowState::Solving,
+                };
         }
         'restart: for _ in 0..=members.len() {
             for b in old.iter_mut() {
@@ -595,7 +702,9 @@ impl<'s> AdtFactsInput<'s> {
                     for &m in members.iter() {
                         let t = table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?;
                         if t.ostate == RowState::Solving {
-                            t.ostate = RowState::Refused(AdtFactsRefusal::Outlives(OutlivesRefusal::Rounds { rounds }));
+                            t.ostate = RowState::Refused(AdtFactsRefusal::Outlives(
+                                OutlivesRefusal::Rounds { rounds },
+                            ));
                         }
                     }
                     break 'restart;
@@ -607,14 +716,21 @@ impl<'s> AdtFactsInput<'s> {
                     for (j, &m) in members.iter().enumerate() {
                         let out = new.as_mut_slice().get_mut(j)?;
                         out.clear();
-                        if table.rows.as_slice().get(usize::try_from(m).ok()?)?.ostate != RowState::Solving {
+                        if table.rows.as_slice().get(usize::try_from(m).ok()?)?.ostate
+                            != RowState::Solving
+                        {
                             continue;
                         }
                         let row = self.rows.as_slice().get(usize::try_from(m).ok()?)?;
                         for d in self.decls_of(row.key).iter() {
                             match d.kind {
                                 DeclKind::Type { laid, col, region } => {
-                                    declared(self.laid.as_slice().get(laid.0..laid.1)?, col, region, out);
+                                    declared(
+                                        self.laid.as_slice().get(laid.0..laid.1)?,
+                                        col,
+                                        region,
+                                        out,
+                                    );
                                 }
                                 DeclKind::Region { long, short } => out.region(long, short),
                             }
@@ -632,10 +748,14 @@ impl<'s> AdtFactsInput<'s> {
                     }
                 }
                 if let Some((m, why)) = failed {
-                    table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?.ostate = RowState::Refused(AdtFactsRefusal::Outlives(why));
+                    table.rows.as_mut_slice().get_mut(usize::try_from(m).ok()?)?.ostate =
+                        RowState::Refused(AdtFactsRefusal::Outlives(why));
                     continue 'restart;
                 }
-                let moved = old.iter().zip(new.iter()).any(|(o, n)| o.params.as_slice() != n.params.as_slice() || o.regions.as_slice() != n.regions.as_slice());
+                let moved = old.iter().zip(new.iter()).any(|(o, n)| {
+                    o.params.as_slice() != n.params.as_slice()
+                        || o.regions.as_slice() != n.regions.as_slice()
+                });
                 core::mem::swap(&mut old, &mut new);
                 if !moved {
                     break 'restart;
@@ -651,11 +771,19 @@ impl<'s> AdtFactsInput<'s> {
                     table.params.extend_from_slice(&bounds.params);
                     let r = u32::try_from(table.regions.len()).ok()?;
                     table.regions.extend_from_slice(&bounds.regions);
-                    t.oat = ((p, u32::try_from(table.params.len()).ok()?), (r, u32::try_from(table.regions.len()).ok()?));
+                    t.oat = (
+                        (p, u32::try_from(table.params.len()).ok()?),
+                        (r, u32::try_from(table.regions.len()).ok()?),
+                    );
                     t.ostate = RowState::Made;
                 }
                 RowState::Refused(_) => {}
-                RowState::Pending => t.ostate = RowState::Refused(AdtFactsRefusal::Outlives(OutlivesRefusal::Rounds { rounds: 0 })),
+                RowState::Pending => {
+                    t.ostate =
+                        RowState::Refused(AdtFactsRefusal::Outlives(OutlivesRefusal::Rounds {
+                            rounds: 0,
+                        }))
+                }
             }
         }
         Some(())
@@ -686,7 +814,15 @@ impl VarianceOf for Look<'_> {
                 if index >= t.at.1 - t.at.0 {
                     return Err(unsolved);
                 }
-                self.table.variances.as_slice().get(usize::try_from(t.at.0.checked_add(index).ok_or(unsolved)?).map_err(|_| unsolved)?).copied().ok_or(unsolved)
+                self.table
+                    .variances
+                    .as_slice()
+                    .get(
+                        usize::try_from(t.at.0.checked_add(index).ok_or(unsolved)?)
+                            .map_err(|_| unsolved)?,
+                    )
+                    .copied()
+                    .ok_or(unsolved)
             }
             RowState::Pending | RowState::Refused(_) => Err(unsolved),
         }
@@ -711,7 +847,9 @@ impl Required for OLook<'_> {
                 let t = self.table.rows.as_slice().get(at).ok_or(unsolved)?;
                 let b = self.old.get(j).ok_or(unsolved)?;
                 match t.ostate {
-                    RowState::Solving => Ok(Requirements { params: &b.params, regions: &b.regions }),
+                    RowState::Solving => {
+                        Ok(Requirements { params: &b.params, regions: &b.regions })
+                    }
                     RowState::Made | RowState::Pending | RowState::Refused(_) => Err(unsolved),
                 }
             }
@@ -762,7 +900,10 @@ impl AdtFactsTable {
     pub(crate) fn variances(&self, adt: u128) -> Option<&[Solving]> {
         let r = self.row(adt)?;
         match r.state {
-            RowState::Made => self.variances.as_slice().get(usize::try_from(r.at.0).ok()?..usize::try_from(r.at.1).ok()?),
+            RowState::Made => self
+                .variances
+                .as_slice()
+                .get(usize::try_from(r.at.0).ok()?..usize::try_from(r.at.1).ok()?),
             RowState::Pending | RowState::Solving | RowState::Refused(_) => None,
         }
     }
@@ -775,8 +916,14 @@ impl AdtFactsTable {
             RowState::Made => {
                 let ((p0, p1), (r0, r1)) = r.oat;
                 Some(Requirements {
-                    params: self.params.as_slice().get(usize::try_from(p0).ok()?..usize::try_from(p1).ok()?)?,
-                    regions: self.regions.as_slice().get(usize::try_from(r0).ok()?..usize::try_from(r1).ok()?)?,
+                    params: self
+                        .params
+                        .as_slice()
+                        .get(usize::try_from(p0).ok()?..usize::try_from(p1).ok()?)?,
+                    regions: self
+                        .regions
+                        .as_slice()
+                        .get(usize::try_from(r0).ok()?..usize::try_from(r1).ok()?)?,
                 })
             }
             RowState::Pending | RowState::Solving | RowState::Refused(_) => None,
@@ -803,7 +950,12 @@ impl AdtFactsTable {
     /// over `col` in the fn's numbering: every reference's and every ADT's requirements
     /// anywhere in it, `'static` included, into `out`. An ADT it names whose requirements are
     /// not known refuses the whole answer, by name.
-    pub(crate) fn implied(&self, laid: &[LaidNode], col: &[Region], out: &mut OutlivesBuf) -> Result<(), OutlivesRefusal> {
+    pub(crate) fn implied(
+        &self,
+        laid: &[LaidNode],
+        col: &[Region],
+        out: &mut OutlivesBuf,
+    ) -> Result<(), OutlivesRefusal> {
         requirements_of(laid, col, Mode::Fn, self, out)
     }
 
@@ -873,7 +1025,6 @@ pub(crate) struct ImpliedInput {
     /// Per item a piece was read of (the fn, its impl), in the order first given: what was
     /// read of it ([`ImpliedInput::reads`]).
     whos: Vec<(u128, StableHasher)>,
-
 }
 
 /// The `detail` of the `BorrowHead` row of what the implied bounds read of an item (its
@@ -923,7 +1074,14 @@ impl ImpliedInput {
     }
 
     /// One type the fn assumes well-formed, read of item `who`: `ty` over `col`.
-    pub(crate) fn piece<F: Arity + ?Sized>(&mut self, who: u128, tys: tc::PTys<'_>, arity: &F, ty: tc::PTy, col: &[Region]) {
+    pub(crate) fn piece<F: Arity + ?Sized>(
+        &mut self,
+        who: u128,
+        tys: tc::PTys<'_>,
+        arity: &F,
+        ty: tc::PTy,
+        col: &[Region],
+    ) {
         let at = self.who(who);
         let Some((_, h)) = self.whos.as_mut_slice().get_mut(at) else {
             self.refused = Some(ImpliedRefusal::Laid(LaidError::Bound { ty }));
@@ -956,16 +1114,48 @@ impl ImpliedInput {
         use tc::PNode as N;
         self.laid.iter().filter_map(|n| match n.node {
             N::Adt(k, _) => Some(k.0),
-            N::Tuple(..) | N::Record(..) | N::Union(..) | N::FnDef(..) | N::FnPtr(..) | N::Opaque(..) | N::Alias { .. }
-            | N::Dynamic(..) | N::ExTrait(..) | N::Ref(..) | N::OutRef(..) | N::Ptr(..) | N::Slice(..) | N::Array(..)
-            | N::Pat(..) | N::ExProj { .. } | N::Infer | N::Closure { .. } | N::Future(..) | N::Coroutine { .. } | N::Bool
-            | N::Char | N::Int(..) | N::Uint(..) | N::Float(..) | N::Str | N::Never | N::Param(..) | N::Error
-            | N::ConstValue { .. } | N::ConstParam(..) | N::ExAuto(..) | N::Foreign(..) => None,
+            N::Tuple(..)
+            | N::Record(..)
+            | N::Union(..)
+            | N::FnDef(..)
+            | N::FnPtr(..)
+            | N::Opaque(..)
+            | N::Alias { .. }
+            | N::Dynamic(..)
+            | N::ExTrait(..)
+            | N::Ref(..)
+            | N::OutRef(..)
+            | N::Ptr(..)
+            | N::Slice(..)
+            | N::Array(..)
+            | N::Pat(..)
+            | N::ExProj { .. }
+            | N::Infer
+            | N::Closure { .. }
+            | N::Future(..)
+            | N::Coroutine { .. }
+            | N::Bool
+            | N::Char
+            | N::Int(..)
+            | N::Uint(..)
+            | N::Float(..)
+            | N::Str
+            | N::Never
+            | N::Param(..)
+            | N::Error
+            | N::ConstValue { .. }
+            | N::ConstParam(..)
+            | N::ExAuto(..)
+            | N::Foreign(..) => None,
         })
     }
 
     /// The bounds the pieces imply, by `table`'s requirements, into `out` (cleared first).
-    pub(crate) fn solve(&self, table: &AdtFactsTable, out: &mut OutlivesBuf) -> Result<(), ImpliedRefusal> {
+    pub(crate) fn solve(
+        &self,
+        table: &AdtFactsTable,
+        out: &mut OutlivesBuf,
+    ) -> Result<(), ImpliedRefusal> {
         out.clear();
         if let Some(why) = self.refused {
             return Err(why);
@@ -996,10 +1186,7 @@ fn tarjan(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups> {
     let mut on = Vec::from_iter(core::iter::repeat_n(false, n));
     let mut stack = Vec::new();
     let mut calls = Vec::new();
-    let mut out = Groups {
-        members: Vec::new(),
-        groups: Vec::new(),
-    };
+    let mut out = Groups { members: Vec::new(), groups: Vec::new() };
     let mut next = 0u32;
     for root in 0..u32::try_from(n).ok()? {
         if *index.as_slice().get(usize::try_from(root).ok()?)? != UNSEEN {
@@ -1057,8 +1244,12 @@ fn tarjan(edge_at: &[(u32, u32)], edges: &[u32]) -> Option<Groups> {
 
 /// Commit both the column and the observed layout before rolling back partial output.
 fn lay_hashed<F: Arity + ?Sized>(
-    h: &mut StableHasher, tys: tc::PTys<'_>, ty: tc::PTy, arity: &F,
-    col: &[Region], laid: &mut Vec<LaidNode>
+    h: &mut StableHasher,
+    tys: tc::PTys<'_>,
+    ty: tc::PTy,
+    arity: &F,
+    col: &[Region],
+    laid: &mut Vec<LaidNode>,
 ) -> Result<(), LaidError> {
     h.u64((col.len()) as u64);
     for &r in col {
@@ -1139,15 +1330,35 @@ fn hash_table_error(h: &mut StableHasher, error: tc::CheckError) {
 fn hash_laid_error(h: &mut StableHasher, error: LaidError) {
     use tc::regions::Unknown;
     match error {
-        LaidError::Table(e) => { h.tag(0); hash_table_error(h, e); }
+        LaidError::Table(e) => {
+            h.tag(0);
+            hash_table_error(h, e);
+        }
         LaidError::Count(n) => match n.what {
-            Unknown::AdtLifetimes(k) => { h.tag(1); h.u128(k.0); }
-            Unknown::OpaqueCaptures(k) => { h.tag(2); h.u128(k.0); }
-            Unknown::AliasLifetimes { trait_, name } => { h.tag(3); h.u128(trait_.0); h.u64(name.0); }
-            Unknown::TraitLifetimes(k) => { h.tag(4); h.u128(k.0); }
+            Unknown::AdtLifetimes(k) => {
+                h.tag(1);
+                h.u128(k.0);
+            }
+            Unknown::OpaqueCaptures(k) => {
+                h.tag(2);
+                h.u128(k.0);
+            }
+            Unknown::AliasLifetimes { trait_, name } => {
+                h.tag(3);
+                h.u128(trait_.0);
+                h.u64(name.0);
+            }
+            Unknown::TraitLifetimes(k) => {
+                h.tag(4);
+                h.u128(k.0);
+            }
         },
         LaidError::BodyType { .. } => h.tag(5),
-        LaidError::Column { want, got, .. } => { h.tag(6); h.u32(want); h.u32(got); }
+        LaidError::Column { want, got, .. } => {
+            h.tag(6);
+            h.u32(want);
+            h.u32(got);
+        }
         LaidError::Bound { .. } => h.tag(7),
     }
 }
@@ -1158,8 +1369,14 @@ fn hash_unread(h: &mut StableHasher, u: tc::region_facts::RegionsUnread) {
     match u.why {
         UnreadWhy::NoHead => h.tag(0),
         UnreadWhy::HeadRefused => h.tag(1),
-        UnreadWhy::RecordForm { found } => { h.tag(2); h.u32(found); }
-        UnreadWhy::Refused { what } => { h.tag(3); hash_text(h, what); }
+        UnreadWhy::RecordForm { found } => {
+            h.tag(2);
+            h.u32(found);
+        }
+        UnreadWhy::Refused { what } => {
+            h.tag(3);
+            hash_text(h, what);
+        }
     }
 }
 
@@ -1173,17 +1390,26 @@ fn hash_refusal(h: &mut StableHasher, why: AdtFactsRefusal) {
             match class {
                 HeadClass::NoText => h.tag(0),
                 HeadClass::Cfg => h.tag(1),
-                HeadClass::NotAHead(s) => { h.tag(2); hash_text(h, s); }
+                HeadClass::NotAHead(s) => {
+                    h.tag(2);
+                    hash_text(h, s);
+                }
                 HeadClass::Cycle => h.tag(3),
                 HeadClass::NeedMade => h.tag(4),
                 HeadClass::KeyClash => h.tag(5),
                 HeadClass::Seed => h.tag(6),
-                HeadClass::Filed(s) => { h.tag(7); hash_text(h, s); }
+                HeadClass::Filed(s) => {
+                    h.tag(7);
+                    hash_text(h, s);
+                }
                 HeadClass::Item { why, at } => {
                     h.tag(8);
                     match why {
                         WhyClass::Need => h.tag(0),
-                        WhyClass::Unsupported(s) => { h.tag(1); hash_text(h, s); }
+                        WhyClass::Unsupported(s) => {
+                            h.tag(1);
+                            hash_text(h, s);
+                        }
                         WhyClass::Program => h.tag(2),
                         WhyClass::Resolve => h.tag(3),
                         WhyClass::NoCheckerType => h.tag(4),
@@ -1198,27 +1424,62 @@ fn hash_refusal(h: &mut StableHasher, why: AdtFactsRefusal) {
                         WhyClass::Infrastructure => h.tag(13),
                     }
                     h.tag(u8::from(at.is_some()));
-                    if let Some((lo, hi)) = at { h.u32(lo); h.u32(hi); }
+                    if let Some((lo, hi)) = at {
+                        h.u32(lo);
+                        h.u32(hi);
+                    }
                 }
             }
         }
-        AdtFactsRefusal::Regions(u) => { h.tag(3); hash_unread(h, u); }
-        AdtFactsRefusal::Laid(e) => { h.tag(4); hash_laid_error(h, e); }
+        AdtFactsRefusal::Regions(u) => {
+            h.tag(3);
+            hash_unread(h, u);
+        }
+        AdtFactsRefusal::Laid(e) => {
+            h.tag(4);
+            hash_laid_error(h, e);
+        }
         AdtFactsRefusal::Variance(v) => {
             h.tag(5);
             match v {
-                VarianceRefusal::ParamPast { index, count } => { h.tag(0); h.u32(index); h.u32(count); }
-                VarianceRefusal::Unsolved { adt, index } => { h.tag(1); h.u128(adt); h.u32(index); }
-                VarianceRefusal::Rounds { rounds } => { h.tag(2); h.u32(rounds); }
-                VarianceRefusal::LangShape { lifetimes, generics } => { h.tag(3); h.u32(lifetimes); h.u32(generics); }
+                VarianceRefusal::ParamPast { index, count } => {
+                    h.tag(0);
+                    h.u32(index);
+                    h.u32(count);
+                }
+                VarianceRefusal::Unsolved { adt, index } => {
+                    h.tag(1);
+                    h.u128(adt);
+                    h.u32(index);
+                }
+                VarianceRefusal::Rounds { rounds } => {
+                    h.tag(2);
+                    h.u32(rounds);
+                }
+                VarianceRefusal::LangShape { lifetimes, generics } => {
+                    h.tag(3);
+                    h.u32(lifetimes);
+                    h.u32(generics);
+                }
             }
         }
         AdtFactsRefusal::Outlives(o) => {
             h.tag(6);
             match o {
-                OutlivesRefusal::ParamPast { adt, index, count } => { h.tag(0); h.u128(adt); h.u32(index); h.u32(count); }
-                OutlivesRefusal::Unsolved { adt } => { h.tag(1); h.u128(adt); }
-                OutlivesRefusal::Rounds { rounds } => { h.tag(2); h.u32(rounds); }
+                OutlivesRefusal::ParamPast { adt, index, count } => {
+                    h.tag(0);
+                    h.u128(adt);
+                    h.u32(index);
+                    h.u32(count);
+                }
+                OutlivesRefusal::Unsolved { adt } => {
+                    h.tag(1);
+                    h.u128(adt);
+                }
+                OutlivesRefusal::Rounds { rounds } => {
+                    h.tag(2);
+                    h.u32(rounds);
+                }
             }
         }
         AdtFactsRefusal::TooMany => h.tag(7),
@@ -1309,20 +1570,35 @@ fn hash_region(h: &mut StableHasher, r: Region) {
 
 #[cfg(test)]
 mod digest_tests {
-    use super::{AdtFactsInput, AdtFactsRefusal, AdtLang, Arity, ImpliedInput, ImpliedRefusal, LaidError, Region, tc};
+    use super::{
+        AdtFactsInput, AdtFactsRefusal, AdtLang, Arity, ImpliedInput, ImpliedRefusal, LaidError,
+        Region, tc,
+    };
     use tc::region_facts::{RegionsUnread, UnreadWhy};
     use tc::regions::Count;
 
     struct NoNominal;
 
     impl Arity for NoNominal {
-        fn adt_lifetimes(&self, _: tc::ItemKey) -> Count { Count::NotKnown }
-        fn opaque_captures(&self, _: tc::ItemKey) -> Count { Count::NotKnown }
-        fn alias_lifetimes(&self, _: tc::ItemKey, _: tc::Name) -> Count { Count::NotKnown }
-        fn trait_lifetimes(&self, _: tc::ItemKey) -> Count { Count::NotKnown }
+        fn adt_lifetimes(&self, _: tc::ItemKey) -> Count {
+            Count::NotKnown
+        }
+        fn opaque_captures(&self, _: tc::ItemKey) -> Count {
+            Count::NotKnown
+        }
+        fn alias_lifetimes(&self, _: tc::ItemKey, _: tc::Name) -> Count {
+            Count::NotKnown
+        }
+        fn trait_lifetimes(&self, _: tc::ItemKey) -> Count {
+            Count::NotKnown
+        }
     }
 
-    fn refused_read(nodes: &[tc::PNode], col: Result<&[Region], RegionsUnread>, bound: Option<Region>) -> u64 {
+    fn refused_read(
+        nodes: &[tc::PNode],
+        col: Result<&[Region], RegionsUnread>,
+        bound: Option<Region>,
+    ) -> u64 {
         let mut input = AdtFactsInput::new();
         input.adt(1, AdtLang::Plain, 1, 0);
         let tys = tc::PTys::flat(nodes, &[]);

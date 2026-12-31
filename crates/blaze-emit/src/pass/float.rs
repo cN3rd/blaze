@@ -25,13 +25,12 @@
 //! operation on one that reaches here is refused by name, as are the two conditions that need
 //! two flags (`one`, `ueq`).
 
-
 mod math;
 
 use blaze_lir::{FloatCond, Op, Ty, Value};
 
-use super::{FloatOp, EmitError, Pass, unsupported};
 use super::float_width::FloatWidth;
+use super::{EmitError, FloatOp, Pass, unsupported};
 use crate::enc::{self, Cond, X9, X10};
 
 /// `d0`/`s0` and `d1`/`s1`: the vector registers an operation computes in.
@@ -45,7 +44,11 @@ impl Pass<'_, '_> {
     }
 
     fn float_of(&self, inst: usize, op: Op, value: Value) -> Result<bool, EmitError> {
-        Self::float_ty(self.view.ty(value)).ok_or(unsupported(inst, op, "a float operand that is not an `f32` or `f64`"))
+        Self::float_ty(self.view.ty(value)).ok_or(unsupported(
+            inst,
+            op,
+            "a float operand that is not an `f32` or `f64`",
+        ))
     }
 
     /// `v = ` value's float, through `x9`.
@@ -84,7 +87,11 @@ impl Pass<'_, '_> {
         let result = || Self::float_ty(result_ty);
         match kind {
             FloatOp::Fconst => {
-                let double = result().ok_or(unsupported(inst, op, "a float constant of other than `f32`"))?;
+                let double = result().ok_or(unsupported(
+                    inst,
+                    op,
+                    "a float constant of other than `f32`",
+                ))?;
                 if double {
                     return Err(unsupported(inst, op, "an `f64` constant in one word"));
                 }
@@ -93,7 +100,11 @@ impl Pass<'_, '_> {
             }
             FloatOp::FconstWide => {
                 let (Some(true), &[a, b]) = (result(), o.constant()) else {
-                    return Err(unsupported(inst, op, "a wide float constant of other than `f64` (`f16`, `f128`)"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a wide float constant of other than `f64` (`f16`, `f128`)",
+                    ));
                 };
                 self.mov_imm(X9, u64::from(a) | (u64::from(b) << 32));
                 self.st(X9, inst);
@@ -142,17 +153,31 @@ impl Pass<'_, '_> {
             FloatOp::Fpext | FloatOp::Fptrunc => {
                 let a = o.value();
                 let from = self.float_of(inst, op, a)?;
-                let to = result().ok_or(unsupported(inst, op, "a float conversion to other than `f32` or `f64`"))?;
+                let to = result().ok_or(unsupported(
+                    inst,
+                    op,
+                    "a float conversion to other than `f32` or `f64`",
+                ))?;
                 if from == to || to != (op == Op::Fpext) {
-                    return Err(unsupported(inst, op, "`fpext` or `fptrunc` not between `f32` and `f64`"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "`fpext` or `fptrunc` not between `f32` and `f64`",
+                    ));
                 }
                 self.fld(V0, a, from);
                 self.put(enc::fcvt(to, V0, V0));
                 self.fst(V0, inst, to);
             }
             // To and from `i128`: the runtime's routines (pass/runtime.rs).
-            FloatOp::FptoSi | FloatOp::FptoUi if Self::is_wide(result_ty) => return self.float_to_wide(inst, op),
-            FloatOp::SitoFp | FloatOp::UitoFp if Self::is_wide(view.ty(view.operands(inst).value())) => return self.wide_to_float(inst, op),
+            FloatOp::FptoSi | FloatOp::FptoUi if Self::is_wide(result_ty) => {
+                return self.float_to_wide(inst, op);
+            }
+            FloatOp::SitoFp | FloatOp::UitoFp
+                if Self::is_wide(view.ty(view.operands(inst).value())) =>
+            {
+                return self.wide_to_float(inst, op);
+            }
             FloatOp::FptoSi | FloatOp::FptoUi => {
                 let a = o.value();
                 let double = self.float_of(inst, op, a)?;
@@ -186,7 +211,11 @@ impl Pass<'_, '_> {
             FloatOp::SitoFp | FloatOp::UitoFp => {
                 let a = o.value();
                 let width = self.width_of(inst, op, a)?;
-                let double = result().ok_or(unsupported(inst, op, "an integer to other than `f32` or `f64`"))?;
+                let double = result().ok_or(unsupported(
+                    inst,
+                    op,
+                    "an integer to other than `f32` or `f64`",
+                ))?;
                 self.ld(X9, a);
                 let signed = op == Op::SitoFp;
                 if signed {
@@ -205,13 +234,21 @@ impl Pass<'_, '_> {
                 };
                 let width = bits(from);
                 if width.is_none() || width != bits(to) {
-                    return Err(unsupported(inst, op, "a bitcast of other than a float and an integer of its width"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a bitcast of other than a float and an integer of its width",
+                    ));
                 }
                 self.ld(X9, a);
                 self.st(X9, inst);
             }
             FloatOp::Load => {
-                let double = result().ok_or(unsupported(inst, op, "a float load of other than `f32` or `f64`"))?;
+                let double = result().ok_or(unsupported(
+                    inst,
+                    op,
+                    "a float load of other than `f32` or `f64`",
+                ))?;
                 let (ptr, off) = (o.value(), o.offset());
                 self.ld(X9, ptr);
                 self.mem(true, if double { enc::Size::X } else { enc::Size::W }, X9, X9, off);

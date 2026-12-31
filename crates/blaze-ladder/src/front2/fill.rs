@@ -42,20 +42,44 @@ const _: () = assert!(core::mem::size_of::<FillError>() <= 48);
 impl core::fmt::Display for FillError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            FillError::UnknownKey(k) => write!(f, "the checker key {:#034x} ({k:?}) is in no row of the front end's key map, and its crate's records hold no item under it (gap Fill/UnknownKey)", k.0),
+            FillError::UnknownKey(k) => write!(
+                f,
+                "the checker key {:#034x} ({k:?}) is in no row of the front end's key map, and its crate's records hold no item under it (gap Fill/UnknownKey)",
+                k.0
+            ),
             FillError::NoDetail(k) => write!(f, "the names library holds no detail for item {k:?}"),
-            FillError::NotAHead(q) => write!(f, "question {q:?} is not answered from an item's head"),
-            FillError::NoHead(k, kind) => write!(f, "the item {k:?} is of kind `{kind}`, which has no head: no want makes its record (front2 by_origin, rule 3)"),
-            FillError::VariantOfNoEnum(k) => write!(f, "the item {k:?} is a variant by its outline kind, and no enum's table holds it (front2 by_origin)"),
-            FillError::AnonConst(k) => write!(f, "the anonymous constant {k:?} is filed with its head where a head writes it (front2 anon::file_asked); no want makes it"),
+            FillError::NotAHead(q) => {
+                write!(f, "question {q:?} is not answered from an item's head")
+            }
+            FillError::NoHead(k, kind) => write!(
+                f,
+                "the item {k:?} is of kind `{kind}`, which has no head: no want makes its record (front2 by_origin, rule 3)"
+            ),
+            FillError::VariantOfNoEnum(k) => write!(
+                f,
+                "the item {k:?} is a variant by its outline kind, and no enum's table holds it (front2 by_origin)"
+            ),
+            FillError::AnonConst(k) => write!(
+                f,
+                "the anonymous constant {k:?} is filed with its head where a head writes it (front2 anon::file_asked); no want makes it"
+            ),
             FillError::MemberOfMember { member, container, class } => {
-                write!(f, "the member {member:?} is filed under {container:?}, which is itself {class} (a member of a member): no want makes it (front2 by_origin)")
+                write!(
+                    f,
+                    "the member {member:?} is filed under {container:?}, which is itself {class} (a member of a member): no want makes it (front2 by_origin)"
+                )
             }
             FillError::NotAContainer { member, container, class } => {
-                write!(f, "the member {member:?} is filed under {container:?}, which is {class}, not a trait, an impl or an ADT (front2 by_origin)")
+                write!(
+                    f,
+                    "the member {member:?} is filed under {container:?}, which is {class}, not a trait, an impl or an ADT (front2 by_origin)"
+                )
             }
             FillError::LocalWithoutHead { lib, form } => {
-                write!(f, "the item {lib:?} is {form}: no head is made from its key, so no signature, predicates or record is asked of it (front2 by_origin kind_of_local)")
+                write!(
+                    f,
+                    "the item {lib:?} is {form}: no head is made from its key, so no signature, predicates or record is asked of it (front2 by_origin kind_of_local)"
+                )
             }
         }
     }
@@ -66,7 +90,10 @@ impl core::fmt::Display for FillError {
 /// a trait's members and predicates, an impl's header, a fn's, constant's or static's
 /// signature, an alias's head, a variant's enum's definition. Any other item (a module, a `use`,
 /// ..) is [`FillError::NoHead`], never asked for as a fn.
-pub fn want_of_item<'n, S: super::source::NamesSource<'n>>(names: S, lib: LibKey) -> Result<Want, FillError> {
+pub fn want_of_item<'n, S: super::source::NamesSource<'n>>(
+    names: S,
+    lib: LibKey,
+) -> Result<Want, FillError> {
     item_want(names, kind_of_lib(names, lib)?)
 }
 
@@ -75,6 +102,10 @@ pub fn want_of_item<'n, S: super::source::NamesSource<'n>>(names: S, lib: LibKey
 /// ([`Want::MemberFn`]), or another member's container's. A key in no row of the map is asked
 /// of the source (`Keys::library_in`); a member of a member is [`FillError::MemberOfMember`],
 /// never "unknown"; an anonymous constant is [`FillError::AnonConst`].
-pub fn want_of_key<'n, S: super::source::NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey) -> Result<Want, FillError> {
+pub fn want_of_key<'n, S: super::source::NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    key: ItemKey,
+) -> Result<Want, FillError> {
     key_want(names, keys, key, kind_of_key(names, keys, key)?)
 }

@@ -10,7 +10,9 @@ use blaze_sim::{Broke, Config, Origin, Tape, Verdict};
 use blaze_typeck::{ItemKey, PNode, PortableTys};
 
 use crate::fixture::{World, int_of};
-use crate::machine::{Answer, Codes, Plant, discriminant_with_plant, int_binop, mask, sext, value_of_planted};
+use crate::machine::{
+    Answer, Codes, Plant, discriminant_with_plant, int_binop, mask, sext, value_of_planted,
+};
 use crate::record::DataTarget;
 use crate::{ConstError, Intrinsic, Layouts, Limits, Op, PanicPart, Refusal, eval_discriminant};
 
@@ -121,7 +123,11 @@ const INTS: [(&str, u32, bool); 12] = [
 ];
 
 fn max_text(bits: u32, signed: bool) -> String {
-    if signed { alloc::format!("{}", (1u128 << (bits - 1)) - 1) } else { alloc::format!("{}", mask(u128::MAX, bits)) }
+    if signed {
+        alloc::format!("{}", (1u128 << (bits - 1)) - 1)
+    } else {
+        alloc::format!("{}", mask(u128::MAX, bits))
+    }
 }
 
 /// The Reference, "Arithmetic and Logical Binary Operators" and "Overflow": integer
@@ -132,21 +138,57 @@ fn max_text(bits: u32, signed: bool) -> String {
 fn arithmetic_at_every_width() {
     for (ty, bits, signed) in INTS {
         let max = max_text(bits, signed);
-        assert_eq!(int(ty, &alloc::format!("{max} - 1 + 1")), Ok(mask(u128::MAX, if signed { bits - 1 } else { bits })), "{ty}: MAX - 1 + 1");
+        assert_eq!(
+            int(ty, &alloc::format!("{max} - 1 + 1")),
+            Ok(mask(u128::MAX, if signed { bits - 1 } else { bits })),
+            "{ty}: MAX - 1 + 1"
+        );
         assert_eq!(int(ty, "7 * 6 - 2 / 2 % 5"), Ok(41), "{ty}: precedence");
-        assert_eq!(refused(ty, &alloc::format!("{max} + 1")), alloc::format!("{:?}", Refusal::Overflow { op: Op::Add }), "{ty}: MAX + 1");
-        assert_eq!(refused(ty, &alloc::format!("{max} * 2")), alloc::format!("{:?}", Refusal::Overflow { op: Op::Mul }), "{ty}: MAX * 2");
+        assert_eq!(
+            refused(ty, &alloc::format!("{max} + 1")),
+            alloc::format!("{:?}", Refusal::Overflow { op: Op::Add }),
+            "{ty}: MAX + 1"
+        );
+        assert_eq!(
+            refused(ty, &alloc::format!("{max} * 2")),
+            alloc::format!("{:?}", Refusal::Overflow { op: Op::Mul }),
+            "{ty}: MAX * 2"
+        );
         if signed {
             let min = alloc::format!("(-{max} - 1)");
             let want = if bits == 128 { i128::MIN } else { -(1i128 << (bits - 1)) };
             assert_eq!(int(ty, &min).map(|v| sext(v, bits)), Ok(want), "{ty}: MIN");
-            assert_eq!(refused(ty, &alloc::format!("{min} - 1")), alloc::format!("{:?}", Refusal::Overflow { op: Op::Sub }), "{ty}: MIN - 1");
-            assert_eq!(refused(ty, &alloc::format!("{min} / -1")), alloc::format!("{:?}", Refusal::Overflow { op: Op::Div }), "{ty}: MIN / -1");
-            assert_eq!(refused(ty, &alloc::format!("{min} % -1")), alloc::format!("{:?}", Refusal::Overflow { op: Op::Rem }), "{ty}: MIN % -1");
-            assert_eq!(int(ty, "-7 / 2").map(|v| sext(v, bits)), Ok(-3), "{ty}: division truncates toward zero");
-            assert_eq!(int(ty, "-7 % 2").map(|v| sext(v, bits)), Ok(-1), "{ty}: the remainder has the dividend's sign");
+            assert_eq!(
+                refused(ty, &alloc::format!("{min} - 1")),
+                alloc::format!("{:?}", Refusal::Overflow { op: Op::Sub }),
+                "{ty}: MIN - 1"
+            );
+            assert_eq!(
+                refused(ty, &alloc::format!("{min} / -1")),
+                alloc::format!("{:?}", Refusal::Overflow { op: Op::Div }),
+                "{ty}: MIN / -1"
+            );
+            assert_eq!(
+                refused(ty, &alloc::format!("{min} % -1")),
+                alloc::format!("{:?}", Refusal::Overflow { op: Op::Rem }),
+                "{ty}: MIN % -1"
+            );
+            assert_eq!(
+                int(ty, "-7 / 2").map(|v| sext(v, bits)),
+                Ok(-3),
+                "{ty}: division truncates toward zero"
+            );
+            assert_eq!(
+                int(ty, "-7 % 2").map(|v| sext(v, bits)),
+                Ok(-1),
+                "{ty}: the remainder has the dividend's sign"
+            );
         } else {
-            assert_eq!(refused(ty, "0 - 1"), alloc::format!("{:?}", Refusal::Overflow { op: Op::Sub }), "{ty}: 0 - 1");
+            assert_eq!(
+                refused(ty, "0 - 1"),
+                alloc::format!("{:?}", Refusal::Overflow { op: Op::Sub }),
+                "{ty}: 0 - 1"
+            );
         }
     }
 }
@@ -191,8 +233,14 @@ fn nonzero_bit_counts() {
     assert_eq!(int("u8", "cttz_nonzero(0b0011_1000u8)"), Ok(3));
     assert_eq!(int("u64", "ctlz_nonzero(1u64)"), Ok(63));
     assert_eq!(int("u128", "cttz_nonzero(1u128 << 100)"), Ok(100));
-    assert_eq!(refused("u32", "ctlz_nonzero(0u32)"), alloc::format!("{:?}", Refusal::NonzeroOnZero { name: "ctlz_nonzero" }));
-    assert_eq!(refused("u16", "cttz_nonzero(0u16)"), alloc::format!("{:?}", Refusal::NonzeroOnZero { name: "cttz_nonzero" }));
+    assert_eq!(
+        refused("u32", "ctlz_nonzero(0u32)"),
+        alloc::format!("{:?}", Refusal::NonzeroOnZero { name: "ctlz_nonzero" })
+    );
+    assert_eq!(
+        refused("u16", "cttz_nonzero(0u16)"),
+        alloc::format!("{:?}", Refusal::NonzeroOnZero { name: "cttz_nonzero" })
+    );
     assert_eq!(int("u32", "ctlz(0u32)"), Ok(32));
 }
 
@@ -201,9 +249,19 @@ fn nonzero_bit_counts() {
 #[test]
 fn shifts_and_division_by_zero() {
     assert_eq!(int("u32", "1u32 << 31"), Ok(1 << 31));
-    assert_eq!(refused("u32", "1u32 << 32"), alloc::format!("{:?}", Refusal::ShiftTooFar { amount: 32, bits: 32 }));
-    assert_eq!(refused("i64", "1i64 >> -1i32"), alloc::format!("{:?}", Refusal::ShiftTooFar { amount: -1, bits: 64 }));
-    assert_eq!(int("i16", "-16i16 >> 2").map(|v| sext(v, 16)), Ok(-4), "`>>` of a signed integer is arithmetic");
+    assert_eq!(
+        refused("u32", "1u32 << 32"),
+        alloc::format!("{:?}", Refusal::ShiftTooFar { amount: 32, bits: 32 })
+    );
+    assert_eq!(
+        refused("i64", "1i64 >> -1i32"),
+        alloc::format!("{:?}", Refusal::ShiftTooFar { amount: -1, bits: 64 })
+    );
+    assert_eq!(
+        int("i16", "-16i16 >> 2").map(|v| sext(v, 16)),
+        Ok(-4),
+        "`>>` of a signed integer is arithmetic"
+    );
     assert_eq!(refused("u8", "1u8 / 0"), alloc::format!("{:?}", Refusal::DivByZero));
     assert_eq!(refused("i32", "5i32 % 0"), alloc::format!("{:?}", Refusal::RemByZero));
 }
@@ -275,7 +333,15 @@ fn wasm32_casts_use_target_pointer_width() {
     let mut codes = Codes::new();
     let mut ground = PortableTys::new();
     for (item, expected) in [(signed, u128::from(u64::MAX)), (narrow, 42)] {
-        match crate::value_of(&w, &mut layouts, &mut codes, item, blaze_typeck::List::EMPTY, &mut ground, Limits::DEFAULT) {
+        match crate::value_of(
+            &w,
+            &mut layouts,
+            &mut codes,
+            item,
+            blaze_typeck::List::EMPTY,
+            &mut ground,
+            Limits::DEFAULT,
+        ) {
             Ok(Answer::Done(record)) => assert_eq!(int_of(&record), Ok(expected)),
             Ok(Answer::Need(need)) => panic!("unexpected dependency for {item:?}: {need:?}"),
             Err(error) => panic!("wasm32 cast failed for {item:?}: {error:?}"),
@@ -283,16 +349,30 @@ fn wasm32_casts_use_target_pointer_width() {
     }
     // Replaying the cached cast on a 64-bit target would lose its high bit.
     let mut wide = Layouts::with_ptr_bytes_in(8);
-    let result = crate::value_of(&w, &mut wide, &mut codes, narrow, blaze_typeck::List::EMPTY, &mut ground, Limits::DEFAULT);
-    assert!(matches!(result, Err(ConstError {
-        refusal: Refusal::Malformed { what: "compiled code reused across target pointer widths" }, ..
-    })));
+    let result = crate::value_of(
+        &w,
+        &mut wide,
+        &mut codes,
+        narrow,
+        blaze_typeck::List::EMPTY,
+        &mut ground,
+        Limits::DEFAULT,
+    );
+    assert!(matches!(
+        result,
+        Err(ConstError {
+            refusal: Refusal::Malformed {
+                what: "compiled code reused across target pointer widths"
+            },
+            ..
+        })
+    ));
 }
 
 #[test]
 fn cached_str_records_are_specific_to_pointer_width() -> Result<(), ConstError> {
-    use blaze_typeck::List;
     use crate::{Need, NeedKind};
+    use blaze_typeck::List;
 
     let mut w = world();
     let source = w.konst("SOURCE", "&str", "\"abc\"");
@@ -311,11 +391,21 @@ fn cached_str_records_are_specific_to_pointer_width() -> Result<(), ConstError> 
             let mut layouts = Layouts::with_ptr_bytes_in(width);
             let mut codes = Codes::new();
             let mut ground = PortableTys::new();
-            crate::value_of(&w, &mut layouts, &mut codes, copy, List::EMPTY, &mut ground, Limits::DEFAULT)
+            crate::value_of(
+                &w,
+                &mut layouts,
+                &mut codes,
+                copy,
+                List::EMPTY,
+                &mut ground,
+                Limits::DEFAULT,
+            )
         };
         let Answer::Need(need) = read(other)? else { panic!("reused a foreign string record") };
         assert_eq!(need, Need { kind: NeedKind::Value, item: source, args: List::EMPTY });
-        let Answer::Done(record) = read(producer)? else { panic!("missed a same-target string record") };
+        let Answer::Done(record) = read(producer)? else {
+            panic!("missed a same-target string record")
+        };
         assert!(record.reads.contains(&key.0));
     }
     Ok(())
@@ -326,7 +416,8 @@ fn wasm32_references_round_trip_through_records() -> Result<(), ConstError> {
     let mut w = world();
     w.konst("WIDE", "&str", "\"h\\u{e9}\"");
     w.konst("THIN", "&u16", "&0x1234u16");
-    let local = w.konst("LOCAL", "u16", "{ let s: &[u16] = &[1u16, 2, 3]; let p = &0x1234u16; *p + s[2] }");
+    let local =
+        w.konst("LOCAL", "u16", "{ let s: &[u16] = &[1u16, 2, 3]; let p = &0x1234u16; *p + s[2] }");
     w.konst("READ", "u16", "*THIN");
     w.stat("SLICE", "&[u8]", "&[1u8, 2, 3]");
     w.assert_build();
@@ -349,8 +440,8 @@ fn wasm32_references_round_trip_through_records() -> Result<(), ConstError> {
 
 #[test]
 fn integer_pointer_casts() {
-    use blaze_typeck::{IntTy, Mutbl, UintTy};
     use crate::arith::num_cast;
+    use blaze_typeck::{IntTy, Mutbl, UintTy};
 
     let mut w = world();
     let byte = w.fx.ty(PNode::Uint(UintTy::U8));
@@ -373,7 +464,11 @@ fn integer_pointer_casts() {
 fn aggregates_built_and_read() -> Result<(), String> {
     let mut w = world();
     w.strukt("P", &[("x", "i32"), ("y", "i32")]);
-    w.enum_("Shape", None, &[("Circle", &["u32"], None), ("Rect", &["u32", "u32"], None), ("Empty", &[], None)]);
+    w.enum_(
+        "Shape",
+        None,
+        &[("Circle", &["u32"], None), ("Rect", &["u32", "u32"], None), ("Empty", &[], None)],
+    );
     w.konst("S", "i32", "{ let p = P { x: 3, y: 4 }; p.x * 10 + p.y }");
     w.konst("T", "u16", "(1u8, 300u16).1");
     w.konst("A", "u8", "[1u8, 2, 3][2]");
@@ -383,7 +478,11 @@ fn aggregates_built_and_read() -> Result<(), String> {
         "u32",
         "match Shape::Rect(2, 3) { Shape::Circle(r) => r, Shape::Rect(a, b) => a * b, Shape::Empty => 0 }",
     );
-    w.konst("E", "u32", "match Shape::Empty { Shape::Circle(r) => r, Shape::Rect(_, _) => 1, Shape::Empty => 9 }");
+    w.konst(
+        "E",
+        "u32",
+        "match Shape::Empty { Shape::Circle(r) => r, Shape::Rect(_, _) => 1, Shape::Empty => 9 }",
+    );
     w.konst("G", "u32", "match (3u32, 4u32) { (a, b) if a > b => a, (_, b) => b }");
     w.konst("F", "u8", "{ let mut p = P { x: 1, y: 2 }; p.y = 40; let q = P { x: 2, ..p }; q.y as u8 + q.x as u8 }");
     w.konst("O", "u8", "{ let a = [1u8, 2]; let i = 2usize; a[i] }");
@@ -397,9 +496,16 @@ fn aggregates_built_and_read() -> Result<(), String> {
     assert_eq!(eval_int(&mut w, "E"), Ok(9));
     assert_eq!(eval_int(&mut w, "G"), Ok(4));
     assert_eq!(eval_int(&mut w, "F"), Ok(42));
-    assert_eq!(refusal(&mut w, "O"), alloc::format!("{:?}", Refusal::IndexOutOfBounds { index: 2, len: 2 }));
+    assert_eq!(
+        refusal(&mut w, "O"),
+        alloc::format!("{:?}", Refusal::IndexOutOfBounds { index: 2, len: 2 })
+    );
     let ps = w.eval("PS").map_err(|e| alloc::format!("PS: {e:?}"))?;
-    assert_eq!(ps.data.allocs[0].bytes.as_slice(), &[0xFF, 0xFF, 0xFF, 0xFF, 2, 0, 0, 0], "a struct's record is its bytes in layout order");
+    assert_eq!(
+        ps.data.allocs[0].bytes.as_slice(),
+        &[0xFF, 0xFF, 0xFF, 0xFF, 2, 0, 0, 0],
+        "a struct's record is its bytes in layout order"
+    );
     Ok(())
 }
 
@@ -432,16 +538,18 @@ fn cold_table_reads_each_taken_constant_once_after_its_miss() -> Result<(), Stri
 
     // Find the exact uninterrupted instruction budget without pinning an
     // opcode count. Cold settlement must neither reset fuel nor charge retries.
-    let minimum = (1..=128).find(|&steps| {
-        w.limits.steps = steps;
-        match w.eval("TABLE") {
-            Ok(_) => true,
-            Err(e) => {
-                assert!(matches!(e.refusal, Refusal::StepLimit { limit } if limit == steps));
-                false
+    let minimum = (1..=128)
+        .find(|&steps| {
+            w.limits.steps = steps;
+            match w.eval("TABLE") {
+                Ok(_) => true,
+                Err(e) => {
+                    assert!(matches!(e.refusal, Refusal::StepLimit { limit } if limit == steps));
+                    false
+                }
             }
-        }
-    }).ok_or("the small table must finish in 128 steps")?;
+        })
+        .ok_or("the small table must finish in 128 steps")?;
     w.clear_records();
     w.limits.steps = minimum - 1;
     let err = eval_refusal(&mut w, "TABLE")?;
@@ -470,7 +578,11 @@ fn references_into_constants() -> Result<(), ConstError> {
     assert_eq!(r.data.allocs[0].relocs[0].target, DataTarget::Local(1));
     assert_eq!(r.data.allocs[1].bytes.as_slice(), &[5, 6, 7]);
     let s = w.eval("S")?;
-    assert_eq!(s.data.allocs[0].bytes.as_slice(), &[2, 0, 0, 0, 0, 0, 0, 0], "the addend is the offset into the target");
+    assert_eq!(
+        s.data.allocs[0].bytes.as_slice(),
+        &[2, 0, 0, 0, 0, 0, 0, 0],
+        "the addend is the offset into the target"
+    );
     Ok(())
 }
 
@@ -494,7 +606,11 @@ fn c_string_literals_end_in_one_nul() -> Result<(), String> {
         let r = w.eval(name).map_err(|e| alloc::format!("{name}: {e:?}"))?;
         assert_eq!(r.data.allocs.len(), 2, "{name}: the pointer and its bytes");
         assert_eq!(r.data.allocs[1].bytes.as_slice(), want, "{name}");
-        let len = u64::from_le_bytes(r.data.allocs[0].bytes[8..16].try_into().map_err(|e| alloc::format!("a wide pointer: {e:?}"))?);
+        let len = u64::from_le_bytes(
+            r.data.allocs[0].bytes[8..16]
+                .try_into()
+                .map_err(|e| alloc::format!("a wide pointer: {e:?}"))?,
+        );
         assert_eq!(len, crate::host_count(want.len()), "{name}: the metadata counts the NUL");
     }
     let e = eval_refusal(&mut w, "N")?;
@@ -523,10 +639,20 @@ fn const_fn_recursion_up_to_the_bound() -> Result<(), String> {
     w.limits.steps = 200_000;
     w.assert_build();
     assert_eq!(eval_int(&mut w, "F20"), Ok(2_432_902_008_176_640_000));
-    assert_eq!(eval_int(&mut w, "F21"), Err(alloc::format!("{:?}", Refusal::Overflow { op: Op::Mul })), "21! overflows u64");
+    assert_eq!(
+        eval_int(&mut w, "F21"),
+        Err(alloc::format!("{:?}", Refusal::Overflow { op: Op::Mul })),
+        "21! overflows u64"
+    );
     assert_eq!(eval_int(&mut w, "D500"), Ok(0));
-    assert_eq!(eval_int(&mut w, "D600"), Err(alloc::format!("{:?}", Refusal::CallDepth { limit: 512 })));
-    assert_eq!(eval_int(&mut w, "SPIN"), Err(alloc::format!("{:?}", Refusal::StepLimit { limit: 200_000 })));
+    assert_eq!(
+        eval_int(&mut w, "D600"),
+        Err(alloc::format!("{:?}", Refusal::CallDepth { limit: 512 }))
+    );
+    assert_eq!(
+        eval_int(&mut w, "SPIN"),
+        Err(alloc::format!("{:?}", Refusal::StepLimit { limit: 200_000 }))
+    );
     assert_eq!(eval_int(&mut w, "FIB"), Ok(2_880_067_194_370_816_120));
     let e = eval_refusal(&mut w, "SPIN")?;
     assert_eq!(e.constant, w.key("SPIN"), "the refusal names the constant");
@@ -547,7 +673,10 @@ fn const_param_is_the_instance_argument() {
     w.generic_konst("WIDE", "usize", ("CAP", "usize"), "if CAP > 8 { CAP * 2 } else { 0 }");
     w.assert_build();
     let at = |w: &mut World, name: &str, cap: u64| {
-        w.eval_at(name, &[cap]).map_err(|e| e.refusal).and_then(int_of).map_err(|e| alloc::format!("{e:?}"))
+        w.eval_at(name, &[cap])
+            .map_err(|e| e.refusal)
+            .and_then(int_of)
+            .map_err(|e| alloc::format!("{e:?}"))
     };
     assert_eq!(at(&mut w, "LAP", 31), Ok(32));
     assert_eq!(at(&mut w, "LAP", 7), Ok(8), "another instance, another value");
@@ -581,10 +710,18 @@ fn pointers_compare_only_when_certain() {
         ("SAME", "ptr_guaranteed_cmp(&S[0] as *const u32, &S[0] as *const u32)", 1),
         ("WITHIN", "ptr_guaranteed_cmp(&S[0] as *const u32, &S[1] as *const u32)", 0),
         ("STATICS", "ptr_guaranteed_cmp(&S[1] as *const u32, &T as *const u32)", 0),
-        ("ONE_CONST", "{ let r = &K; ptr_guaranteed_cmp(&r[0] as *const u32, &r[1] as *const u32) }", 0),
+        (
+            "ONE_CONST",
+            "{ let r = &K; ptr_guaranteed_cmp(&r[0] as *const u32, &r[1] as *const u32) }",
+            0,
+        ),
         // Two reads of a constant are two temporaries, which the program may merge.
         ("TWO_TEMPS", "ptr_guaranteed_cmp(&K[0] as *const u32, &K[0] as *const u32)", 2),
-        ("LOCALS", "{ let a = 1u32; let b = 2u32; ptr_guaranteed_cmp(&a as *const u32, &b as *const u32) }", 0),
+        (
+            "LOCALS",
+            "{ let a = 1u32; let b = 2u32; ptr_guaranteed_cmp(&a as *const u32, &b as *const u32) }",
+            0,
+        ),
         ("NOT_NULL", "ptr_guaranteed_cmp(&T as *const u32, 0 as *const u32)", 0),
         ("NULLS", "ptr_guaranteed_cmp(0 as *const u32, 0 as *const u32)", 1),
         ("IS_NULL", "is_null(&K[1] as *const u32) as u8", 0),
@@ -626,7 +763,10 @@ fn hostile_constants_stop_by_their_bound() -> Result<(), String> {
     }
     let me = w.key("SELF_REF");
     let e = eval_refusal(&mut w, "SELF_REF")?;
-    assert_eq!(alloc::format!("{:?}", e.refusal), alloc::format!("{:?}", Refusal::Cycle { chain: alloc::vec![me, me] }));
+    assert_eq!(
+        alloc::format!("{:?}", e.refusal),
+        alloc::format!("{:?}", Refusal::Cycle { chain: alloc::vec![me, me] })
+    );
     assert_eq!(e.constant, me);
     Ok(())
 }
@@ -656,7 +796,11 @@ fn static_table_built_by_a_loop() -> Result<(), ConstError> {
     for (i, (word, expected)) in bytes.chunks_exact(4).zip(want.iter()).enumerate() {
         assert_eq!(word, &expected.to_le_bytes(), "entry {i}");
     }
-    assert_eq!(eval_int(&mut w, "AT"), Ok(u128::from(want[255])), "a constant reads a static's record");
+    assert_eq!(
+        eval_int(&mut w, "AT"),
+        Ok(u128::from(want[255])),
+        "a constant reads a static's record"
+    );
     Ok(())
 }
 
@@ -713,7 +857,10 @@ fn a_static_is_written_in_place_exactly_where_its_type_is_not_freeze() -> Result
     }
     let mut plain = build(false);
     for (name, marked) in want {
-        assert!(marks(&mut plain, name)?.iter().all(|m| !m), "{name}: no cell, nothing written in place (was {marked:?})");
+        assert!(
+            marks(&mut plain, name)?.iter().all(|m| !m),
+            "{name}: no cell, nothing written in place (was {marked:?})"
+        );
     }
     Ok(())
 }
@@ -724,7 +871,11 @@ fn a_static_is_written_in_place_exactly_where_its_type_is_not_freeze() -> Result
 #[test]
 fn discriminants() -> Result<(), String> {
     let mut w = world();
-    let e = w.enum_("E", Some("i8"), &[("A", &[], Some("-2")), ("B", &[], None), ("C", &[], Some("10")), ("D", &[], None)]);
+    let e = w.enum_(
+        "E",
+        Some("i8"),
+        &[("A", &[], Some("-2")), ("B", &[], None), ("C", &[], Some("10")), ("D", &[], None)],
+    );
     let plain = w.enum_("Plain", None, &[("X", &[], None), ("Y", &[], None), ("Z", &[], None)]);
     let over = w.enum_("Over", Some("u8"), &[("A", &[], Some("255")), ("B", &[], None)]);
     w.konst("CB", "i32", "E::B as i32");
@@ -733,7 +884,10 @@ fn discriminants() -> Result<(), String> {
     w.assert_build();
     // The explicit discriminants' records first: the seam returns `Need` until they exist.
     let layouts = Layouts::new();
-    assert!(matches!(eval_discriminant(&w, &layouts, e, 0), Ok(Answer::Need(_))), "an explicit discriminant not evaluated yet is a need");
+    assert!(
+        matches!(eval_discriminant(&w, &layouts, e, 0), Ok(Answer::Need(_))),
+        "an explicit discriminant not evaluated yet is a need"
+    );
     w.eval("E_A_DISC").map_err(|e| alloc::format!("A: {e:?}"))?;
     w.eval("E_C_DISC").map_err(|e| alloc::format!("C: {e:?}"))?;
     w.eval("Over_A_DISC").map_err(|e| alloc::format!("Over A: {e:?}"))?;
@@ -742,9 +896,15 @@ fn discriminants() -> Result<(), String> {
         Ok(Answer::Need(n)) => panic!("need {n:?}"),
         Err(e) => Err(alloc::format!("{:?}", e.refusal)),
     };
-    assert_eq!([d(&w, e, 0), d(&w, e, 1), d(&w, e, 2), d(&w, e, 3)], [Ok(-2), Ok(-1), Ok(10), Ok(11)]);
+    assert_eq!(
+        [d(&w, e, 0), d(&w, e, 1), d(&w, e, 2), d(&w, e, 3)],
+        [Ok(-2), Ok(-1), Ok(10), Ok(11)]
+    );
     assert_eq!([d(&w, plain, 0), d(&w, plain, 1), d(&w, plain, 2)], [Ok(0), Ok(1), Ok(2)]);
-    assert_eq!(d(&w, over, 1), Err(alloc::format!("{:?}", Refusal::DiscriminantOverflow { variant: 1 })));
+    assert_eq!(
+        d(&w, over, 1),
+        Err(alloc::format!("{:?}", Refusal::DiscriminantOverflow { variant: 1 }))
+    );
     assert_eq!(eval_int(&mut w, "CB").map(|v| sext(v, 32)), Ok(-1));
     assert_eq!(eval_int(&mut w, "CD"), Ok(11));
     assert_eq!(eval_int(&mut w, "PZ"), Ok(2));
@@ -756,14 +916,18 @@ fn unsigned_discriminants_cross_the_sign_bit_and_reset_after_max() -> Result<(),
     let mut w = world();
     let mid = max_text(128, true);
     let max = max_text(128, false);
-    let wide = w.enum_("Wide", Some("u128"), &[
-        ("Low", &[], Some(&mid)),
-        ("High", &[], None),
-        ("Next", &[], None),
-        ("Max", &[], Some(&max)),
-        ("Reset", &[], Some("0")),
-        ("One", &[], None),
-    ]);
+    let wide = w.enum_(
+        "Wide",
+        Some("u128"),
+        &[
+            ("Low", &[], Some(&mid)),
+            ("High", &[], None),
+            ("Next", &[], None),
+            ("Max", &[], Some(&max)),
+            ("Reset", &[], Some("0")),
+            ("One", &[], None),
+        ],
+    );
     w.konst("HIGH", "Wide", "Wide::High");
     w.konst("CAST", "u128", "HIGH as u128");
     w.konst("LAST", "u128", "Wide::Max as u128");
@@ -774,7 +938,9 @@ fn unsigned_discriminants_cross_the_sign_bit_and_reset_after_max() -> Result<(),
     }
     let layouts = Layouts::new();
     for (variant, expected) in [(1, i128::MIN), (2, i128::MIN + 1), (3, -1), (5, 1)] {
-        assert!(matches!(eval_discriminant(&w, &layouts, wide, variant), Ok(Answer::Done(d)) if d == expected));
+        assert!(
+            matches!(eval_discriminant(&w, &layouts, wide, variant), Ok(Answer::Done(d)) if d == expected)
+        );
     }
     assert_eq!(eval_int(&mut w, "HIGH"), Ok(1u128 << 127));
     assert_eq!(eval_int(&mut w, "CAST"), Ok(1u128 << 127));
@@ -792,10 +958,13 @@ fn implicit_discriminants_stop_at_each_repr_maximum() -> Result<(), ConstError> 
         let e = w.enum_("E", Some(ty), &[("A", &[], Some(&max)), ("B", &[], None)]);
         w.assert_build();
         w.eval("E_A_DISC")?;
-        assert!(matches!(
-            eval_discriminant(&w, &layouts, e, 1),
-            Err(ConstError { refusal: Refusal::DiscriminantOverflow { variant: 1 }, .. })
-        ), "{ty}");
+        assert!(
+            matches!(
+                eval_discriminant(&w, &layouts, e, 1),
+                Err(ConstError { refusal: Refusal::DiscriminantOverflow { variant: 1 }, .. })
+            ),
+            "{ty}"
+        );
     }
     Ok(())
 }
@@ -812,12 +981,20 @@ fn slice_of_a_constant_array() -> Result<(), ConstError> {
     w.konst("STR", "&str", "\"h\\u{e9}llo\"");
     w.assert_build();
     let s = w.eval("S")?;
-    assert_eq!(&s.data.allocs[0].bytes[8..], &[4, 0, 0, 0, 0, 0, 0, 0], "the length after the pointer");
+    assert_eq!(
+        &s.data.allocs[0].bytes[8..],
+        &[4, 0, 0, 0, 0, 0, 0, 0],
+        "the length after the pointer"
+    );
     assert_eq!(s.data.allocs[1].bytes.as_slice(), &[1, 0, 2, 0, 3, 0, 4, 0]);
     assert_eq!(eval_int(&mut w, "C"), Ok(4));
     assert_eq!(eval_int(&mut w, "M"), Ok(5));
     let st = w.eval("STR")?;
-    assert_eq!(st.data.allocs[1].bytes.as_slice(), "h\u{e9}llo".as_bytes(), "a string literal's bytes, escapes decoded");
+    assert_eq!(
+        st.data.allocs[1].bytes.as_slice(),
+        "h\u{e9}llo".as_bytes(),
+        "a string literal's bytes, escapes decoded"
+    );
     Ok(())
 }
 
@@ -842,8 +1019,16 @@ fn slice_patterns_with_rest() {
     assert_eq!(eval_int(&mut w, "LAST"), Ok(4), "[.., last]: the last element, not the first");
     assert_eq!(eval_int(&mut w, "TAIL2"), Ok(34), "[.., y, z]: counted from the end");
     assert_eq!(eval_int(&mut w, "MID"), Ok(23), "[_, rest @ .., _]: the subslice between");
-    assert_eq!(eval_int(&mut w, "SHORT"), Ok(2), "five fixed elements do not fit four; four with `..` do");
-    assert_eq!(eval_int(&mut w, "ARR"), Ok(134), "[a, rest @ .., z] over [u16; 4]: rest is [u16; 2]");
+    assert_eq!(
+        eval_int(&mut w, "SHORT"),
+        Ok(2),
+        "five fixed elements do not fit four; four with `..` do"
+    );
+    assert_eq!(
+        eval_int(&mut w, "ARR"),
+        Ok(134),
+        "[a, rest @ .., z] over [u16; 4]: rest is [u16; 2]"
+    );
 }
 
 /// The Reference, "Constant evaluation": a panic during evaluation is a compile error whose
@@ -864,16 +1049,26 @@ fn panic_in_a_constant() -> Result<(), String> {
     w.assert_build();
     let e = eval_refusal(&mut w, "C")?;
     let Refusal::Panic { parts } = &e.refusal else { panic!("{:?}", e.refusal) };
-    assert!(matches!(parts.as_slice(), [PanicPart::Str(s)] if s.as_slice() == b"bad value"), "{parts:?}");
+    assert!(
+        matches!(parts.as_slice(), [PanicPart::Str(s)] if s.as_slice() == b"bad value"),
+        "{parts:?}"
+    );
     assert_eq!(e.constant, w.key("C"));
     let at = e.at.ok_or("the panic's place")?;
     let text = alloc::format!("const C: u8 = {body};");
-    assert_eq!(&text[crate::host_index(at.range.start)..crate::host_index(at.range.end)], "panic_display(\"bad value\")", "item-relative");
+    assert_eq!(
+        &text[crate::host_index(at.range.start)..crate::host_index(at.range.end)],
+        "panic_display(\"bad value\")",
+        "item-relative"
+    );
     // A panic in a const fn: the finding names the constant asked for, and the place is in
     // the fn's own item.
     let e = eval_refusal(&mut w, "D")?;
     let Refusal::Panic { parts } = &e.refusal else { panic!("{:?}", e.refusal) };
-    assert!(matches!(parts.as_slice(), [PanicPart::Str(s)] if s.as_slice() == b"n is more than 9"), "{parts:?}");
+    assert!(
+        matches!(parts.as_slice(), [PanicPart::Str(s)] if s.as_slice() == b"n is more than 9"),
+        "{parts:?}"
+    );
     assert_eq!(e.constant, w.key("D"));
     assert_eq!(e.at.ok_or("the panic's place")?.body, w.key("checked"));
     Ok(())
@@ -914,13 +1109,25 @@ fn refused_by_name() {
     assert_eq!(refusal(&mut w, "UN"), alloc::format!("{:?}", Refusal::Uninit { offset: 3 }));
     assert_eq!(refusal(&mut w, "DG"), alloc::format!("{:?}", Refusal::Dangling));
     assert_eq!(refusal(&mut w, "IP"), alloc::format!("{:?}", Refusal::IntAsPointer));
-    assert_eq!(refusal(&mut w, "TS"), alloc::format!("{:?}", Refusal::TransmuteSize { from: 1, to: 2 }));
+    assert_eq!(
+        refusal(&mut w, "TS"),
+        alloc::format!("{:?}", Refusal::TransmuteSize { from: 1, to: 2 })
+    );
     assert_eq!(refusal(&mut w, "IB"), alloc::format!("{:?}", Refusal::InvalidBool { value: 2 }));
-    assert_eq!(refusal(&mut w, "IC"), alloc::format!("{:?}", Refusal::InvalidChar { value: 0xD800 }));
+    assert_eq!(
+        refusal(&mut w, "IC"),
+        alloc::format!("{:?}", Refusal::InvalidChar { value: 0xD800 })
+    );
     let (c1, c2) = (w.key("CY1"), w.key("CY2"));
-    assert_eq!(refusal(&mut w, "CY1"), alloc::format!("{:?}", Refusal::Cycle { chain: alloc::vec![c1, c2, c1] }));
+    assert_eq!(
+        refusal(&mut w, "CY1"),
+        alloc::format!("{:?}", Refusal::Cycle { chain: alloc::vec![c1, c2, c1] })
+    );
     w.limits.memory = 1 << 20;
-    assert_eq!(refusal(&mut w, "MEM"), alloc::format!("{:?}", Refusal::MemoryLimit { limit: 1 << 20 }));
+    assert_eq!(
+        refusal(&mut w, "MEM"),
+        alloc::format!("{:?}", Refusal::MemoryLimit { limit: 1 << 20 })
+    );
 }
 
 /// `size_of` and `align_of` answer from the layout; `transmute` of plain data reinterprets
@@ -959,8 +1166,22 @@ fn hosted_hello_constants() -> Result<(), String> {
     w.intrinsic("ptr_metadata", 0, &[bytes_ptr], usize_, Intrinsic::PtrMetadata);
     w.intrinsic("aggregate_raw_ptr", 0, &[thin, unit], byte_ptr, Intrinsic::AggregateRawPtr);
     // bstd::io::Offers (five of its capabilities), `Offers::NONE`, bstd::guest::OFFERS.
-    w.strukt("Offers", &[("out", "bool"), ("err", "bool"), ("clock", "bool"), ("args", "bool"), ("rng", "bool"), ("fs", "bool")]);
-    w.konst("NONE", "Offers", "Offers { out: false, err: false, clock: false, args: false, rng: false, fs: false }");
+    w.strukt(
+        "Offers",
+        &[
+            ("out", "bool"),
+            ("err", "bool"),
+            ("clock", "bool"),
+            ("args", "bool"),
+            ("rng", "bool"),
+            ("fs", "bool"),
+        ],
+    );
+    w.konst(
+        "NONE",
+        "Offers",
+        "Offers { out: false, err: false, clock: false, args: false, rng: false, fs: false }",
+    );
     w.konst(
         "OFFERS",
         "Offers",
@@ -998,7 +1219,12 @@ fn hosted_hello_constants() -> Result<(), String> {
     // `#[bstd::main]` makes for `main(cx, io: Io)`.
     w.const_fn("as_bytes", &[("s", "&str")], "&[u8]", "{ transmute::<&str, &[u8]>(s) }");
     w.const_fn("len", &[("s", "&[u8]")], "usize", "{ ptr_metadata(s as *const [u8]) }");
-    w.const_fn("is_ascii_digit", &[("b", "u8")], "bool", "{ match b { b'0'..=b'9' => true, _ => false } }");
+    w.const_fn(
+        "is_ascii_digit",
+        &[("b", "u8")],
+        "bool",
+        "{ match b { b'0'..=b'9' => true, _ => false } }",
+    );
     w.const_fn(
         "is_ascii_alphanumeric",
         &[("b", "u8")],
@@ -1055,7 +1281,12 @@ fn hosted_hello_constants() -> Result<(), String> {
     w.konst("TAKE", "usize", "{ let len = 1000usize; if len == HELD { 0 } else { HELD - len } }");
     // core's `ptr::null::<u8>()` (`from_raw_parts(without_provenance::<()>(0), ())`), and
     // bstd::guest's `static CURRENT: Cell<*const Run> = Cell::new(ptr::null())`.
-    w.const_fn("without_provenance", &[("addr", "usize")], "*const ()", "{ transmute::<usize, *const ()>(addr) }");
+    w.const_fn(
+        "without_provenance",
+        &[("addr", "usize")],
+        "*const ()",
+        "{ transmute::<usize, *const ()>(addr) }",
+    );
     w.const_fn("null", &[], "*const u8", "{ aggregate_raw_ptr(without_provenance(0), ()) }");
     w.strukt("Cell", &[("value", "*const u8")]);
     w.const_fn("cell_new", &[("value", "*const u8")], "Cell", "{ Cell { value } }");
@@ -1074,8 +1305,14 @@ fn hosted_hello_constants() -> Result<(), String> {
         let [PanicPart::Str(s)] = parts.as_slice() else { panic!("{parts:?}") };
         Ok(s.as_slice().to_vec())
     };
-    assert!(message(&mut w, "BAD_PARAM")?.starts_with(b"a parameter of `main` is named by ASCII"), "a name starting with a digit: `Param::new`'s message");
-    assert!(message(&mut w, "BAD_OUT")?.starts_with(b"an `Out` parameter"), "an `Out` named other than `out` or `err`");
+    assert!(
+        message(&mut w, "BAD_PARAM")?.starts_with(b"a parameter of `main` is named by ASCII"),
+        "a name starting with a digit: `Param::new`'s message"
+    );
+    assert!(
+        message(&mut w, "BAD_OUT")?.starts_with(b"an `Out` parameter"),
+        "an `Out` named other than `out` or `err`"
+    );
     assert_eq!(eval_int(&mut w, "TABLE_SIZE"), Ok(80));
     let held = w.eval("HELD_BYTES").map_err(|e| alloc::format!("HELD_BYTES: {e:?}"))?;
     assert_eq!(held.data.allocs[0].bytes.len(), 1024);
@@ -1103,15 +1340,24 @@ fn emitted_code_reads_constants_back() {
     w.konst("R", "&(u16, &[u8])", "&(5, &[1, 2, 3])");
     w.assert_build();
     let cases: [(&str, &str, AllocVec<u64>); 3] = [
-        ("M", "Mixed", alloc::vec![7, 0x1122_3344_5566_7788, 0xBEEF, 2, u64::from(b'h'), u64::from(b'i')]),
+        (
+            "M",
+            "Mixed",
+            alloc::vec![7, 0x1122_3344_5566_7788, 0xBEEF, 2, u64::from(b'h'), u64::from(b'i')],
+        ),
         ("ES", "[E; 4]", alloc::vec![3, 10, 4, 3]),
         ("R", "&(u16, &[u8])", alloc::vec![5, 3, 1, 2, 3]),
     ];
     for (name, ty, want) in cases {
         let t = w.ty(ty);
         w.read_back(name, t, |got| {
-            assert_eq!(got, want.as_slice(), "{name}: the emitted code reads what the evaluator wrote");
-        }).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            assert_eq!(
+                got,
+                want.as_slice(),
+                "{name}: the emitted code reads what the evaluator wrote"
+            );
+        })
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
     }
 }
 
@@ -1148,14 +1394,23 @@ struct Case {
 const OPS: [&str; 10] = ["+", "-", "*", "/", "%", "<<", ">>", "&", "|", "^"];
 
 fn draw(tape: &Tape) -> Result<Case, Broke> {
-    let &(ty, bits, signed) = tape.pick(&INTS, "type").ok_or_else(|| Broke::Harness("empty types list".into()))?;
+    let &(ty, bits, signed) =
+        tape.pick(&INTS, "type").ok_or_else(|| Broke::Harness("empty types list".into()))?;
     let op = *tape.pick(&OPS, "op").ok_or_else(|| Broke::Harness("empty ops list".into()))?;
     let operand = |label| {
         let v = match tape.below(4, label) {
             0 => u128::from(tape.below(8, label)),
             1 => mask(u128::MAX, bits) - u128::from(tape.below(4, label)),
-            2 => mask((1u128 << (bits - 1)).wrapping_add(u128::from(tape.below(3, label))).wrapping_sub(1), bits),
-            _ => mask(u128::from(tape.next_u64(label)) | u128::from(tape.next_u64(label)) << 64, bits),
+            2 => mask(
+                (1u128 << (bits - 1))
+                    .wrapping_add(u128::from(tape.below(3, label)))
+                    .wrapping_sub(1),
+                bits,
+            ),
+            _ => mask(
+                u128::from(tape.next_u64(label)) | u128::from(tape.next_u64(label)) << 64,
+                bits,
+            ),
         };
         if op == "<<" || op == ">>" { v % u128::from(bits + 2) } else { v }
     };
@@ -1166,7 +1421,11 @@ fn written(v: u128, bits: u32, signed: bool) -> String {
     if signed && sext(v, bits) < 0 {
         // The minimum has no positive literal of its type: written as `-MAX - 1`.
         let m = sext(v, bits);
-        if m == if bits >= 128 { i128::MIN } else { -(1i128 << (bits - 1)) } { alloc::format!("({} - 1)", m + 1) } else { alloc::format!("({m})") }
+        if m == if bits >= 128 { i128::MIN } else { -(1i128 << (bits - 1)) } {
+            alloc::format!("({} - 1)", m + 1)
+        } else {
+            alloc::format!("({m})")
+        }
     } else {
         alloc::format!("{v}")
     }
@@ -1223,8 +1482,14 @@ fn direct(c: &Case) -> Option<u128> {
 
 fn case_text(c: &Case) -> String {
     let rhs_ty = if c.op == "<<" || c.op == ">>" { "u32" } else { c.ty };
-    let b = if rhs_ty == "u32" { alloc::format!("{}", c.b) } else { written(c.b, c.bits, c.signed) };
-    alloc::format!("{{ let a: {} = {}; let b: {rhs_ty} = {b}; a {} b }}", c.ty, written(c.a, c.bits, c.signed), c.op)
+    let b =
+        if rhs_ty == "u32" { alloc::format!("{}", c.b) } else { written(c.b, c.bits, c.signed) };
+    alloc::format!(
+        "{{ let a: {} = {}; let b: {rhs_ty} = {b}; a {} b }}",
+        c.ty,
+        written(c.a, c.bits, c.signed),
+        c.op
+    )
 }
 
 fn eval_case(c: &Case, plant: Plant) -> Result<u128, String> {
@@ -1249,10 +1514,14 @@ fn arithmetic_oracle(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     match (got, want) {
         (Ok(g), Some(w)) if g == w => Ok(()),
         (Err(_), None) => Ok(()),
-        (Ok(g), None) => Err(Broke::Oracle(alloc::format!("an overflow answered {g:#x} where the language makes it an error: {}", case_text(&c)))),
-        (got @ (Ok(_) | Err(_)), want @ Some(_)) => {
-            Err(Broke::Oracle(alloc::format!("the evaluator differs from direct computation: {got:?} against {want:?}: {}", case_text(&c))))
-        }
+        (Ok(g), None) => Err(Broke::Oracle(alloc::format!(
+            "an overflow answered {g:#x} where the language makes it an error: {}",
+            case_text(&c)
+        ))),
+        (got @ (Ok(_) | Err(_)), want @ Some(_)) => Err(Broke::Oracle(alloc::format!(
+            "the evaluator differs from direct computation: {got:?} against {want:?}: {}",
+            case_text(&c)
+        ))),
     }
 }
 
@@ -1275,15 +1544,22 @@ fn expect_caught_mutation(
         Err(Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
         result => result,
     });
-    assert!(matches!(&verdict, Verdict::Failed(failure)
+    assert!(
+        matches!(&verdict, Verdict::Failed(failure)
         if failure.failure.origin == Origin::Oracle && failure.failure.text.contains(expected)),
-        "expected oracle failure {expected:?}, got {verdict:?}");
+        "expected oracle failure {expected:?}, got {verdict:?}"
+    );
 }
 
 /// Control: arithmetic that wraps where it must error is caught by the property's oracle.
 #[test]
 fn control_overflow_that_wraps_is_caught() {
-    expect_caught_mutation(Config::cases(300), Plant::WrapOnOverflow, "where the language makes it an error", arithmetic_oracle);
+    expect_caught_mutation(
+        Config::cases(300),
+        Plant::WrapOnOverflow,
+        "where the language makes it an error",
+        arithmetic_oracle,
+    );
 }
 
 /// Control: comparing pointers of two allocations by their offsets, instead of refusing, is
@@ -1291,66 +1567,97 @@ fn control_overflow_that_wraps_is_caught() {
 /// operation; rustc refuses it).
 #[test]
 fn control_pointer_comparison_answered_is_caught() {
-    expect_caught_mutation(Config::cases(40), Plant::ComparePointers, "pointer comparison answered", |tape, plant| {
-        let mut w = world();
-        let n = tape.below(3, "statics") + 2;
-        for i in 0..n {
-            w.konst(&alloc::format!("K{i}"), "u8", &alloc::format!("{i}"));
-        }
-        let (i, j) = (tape.below(n, "i"), tape.below(n, "j"));
-        let op = *tape.pick(&["==", "!=", "<"], "op").ok_or_else(|| Broke::Harness("empty op list".into()))?;
-        let k = w.konst("C", "bool", &alloc::format!("(&K{i} as *const u8) {op} (&K{j} as *const u8)"));
-        w.assert_build();
-        let mut ground = PortableTys::new();
-        let mut layout = Layouts::new();
-        let mut codes = Codes::new();
-        // The two constants' records first.
-        for i in 0..n {
-            w.eval(&alloc::format!("K{i}")).map_err(|e| Broke::Harness(alloc::format!("{e}")))?;
-        }
-        match value_of_planted(&w, &mut layout, &mut codes, k, &mut ground, plant) {
-            Err(ConstError { refusal: Refusal::PointerCompare, .. }) => Ok(()),
-            Ok(Answer::Done(r)) => Err(Broke::Oracle(alloc::format!("pointer comparison answered {:?}", int_of(&r)))),
-            other @ (Ok(Answer::Need(_)) | Err(_)) => Err(Broke::Harness(alloc::format!("{other:?}"))),
-        }
-    });
+    expect_caught_mutation(
+        Config::cases(40),
+        Plant::ComparePointers,
+        "pointer comparison answered",
+        |tape, plant| {
+            let mut w = world();
+            let n = tape.below(3, "statics") + 2;
+            for i in 0..n {
+                w.konst(&alloc::format!("K{i}"), "u8", &alloc::format!("{i}"));
+            }
+            let (i, j) = (tape.below(n, "i"), tape.below(n, "j"));
+            let op = *tape
+                .pick(&["==", "!=", "<"], "op")
+                .ok_or_else(|| Broke::Harness("empty op list".into()))?;
+            let k = w.konst(
+                "C",
+                "bool",
+                &alloc::format!("(&K{i} as *const u8) {op} (&K{j} as *const u8)"),
+            );
+            w.assert_build();
+            let mut ground = PortableTys::new();
+            let mut layout = Layouts::new();
+            let mut codes = Codes::new();
+            // The two constants' records first.
+            for i in 0..n {
+                w.eval(&alloc::format!("K{i}"))
+                    .map_err(|e| Broke::Harness(alloc::format!("{e}")))?;
+            }
+            match value_of_planted(&w, &mut layout, &mut codes, k, &mut ground, plant) {
+                Err(ConstError { refusal: Refusal::PointerCompare, .. }) => Ok(()),
+                Ok(Answer::Done(r)) => Err(Broke::Oracle(alloc::format!(
+                    "pointer comparison answered {:?}",
+                    int_of(&r)
+                ))),
+                other @ (Ok(Answer::Need(_)) | Err(_)) => {
+                    Err(Broke::Harness(alloc::format!("{other:?}")))
+                }
+            }
+        },
+    );
 }
 
 /// Control: a discriminant taken from the wrong variant is caught by comparing every
 /// variant's discriminant with the rule worked by hand.
 #[test]
 fn control_discriminant_of_the_wrong_variant_is_caught() {
-    expect_caught_mutation(Config::cases(60), Plant::DiscriminantOffByOne, "wrong discriminant", |tape, plant| {
-        let mut w = world();
-        let n = tape.below(5, "variants") + 1;
-        let mut model = AllocVec::new();
-        let mut texts: AllocVec<(String, Option<String>)> = AllocVec::new();
-        let mut next: i128 = 0;
-        for v in 0..n {
-            let explicit = tape.coin("explicit").then(|| i128::from(tape.below(41, "value")) - 20);
-            let d = explicit.unwrap_or(next);
-            model.push(d);
-            next = d + 1;
-            texts.push((alloc::format!("V{v}"), explicit.map(|e| alloc::format!("{e}"))));
-        }
-        let shaped: AllocVec<(&str, &[&str], Option<&str>)> = texts.iter().map(|(n, d)| (n.as_str(), &[] as &[&str], d.as_deref())).collect();
-        let e = w.enum_("E", Some("i32"), &shaped);
-        w.assert_build();
-        for (v, (_, d)) in texts.iter().enumerate() {
-            if d.is_some() {
-                w.eval(&alloc::format!("E_V{v}_DISC")).map_err(|e| Broke::Harness(alloc::format!("{e}")))?;
+    expect_caught_mutation(
+        Config::cases(60),
+        Plant::DiscriminantOffByOne,
+        "wrong discriminant",
+        |tape, plant| {
+            let mut w = world();
+            let n = tape.below(5, "variants") + 1;
+            let mut model = AllocVec::new();
+            let mut texts: AllocVec<(String, Option<String>)> = AllocVec::new();
+            let mut next: i128 = 0;
+            for v in 0..n {
+                let explicit =
+                    tape.coin("explicit").then(|| i128::from(tape.below(41, "value")) - 20);
+                let d = explicit.unwrap_or(next);
+                model.push(d);
+                next = d + 1;
+                texts.push((alloc::format!("V{v}"), explicit.map(|e| alloc::format!("{e}"))));
             }
-        }
-        let layouts = Layouts::new();
-        for (v, &want) in (0u32..).zip(&model) {
-            match discriminant_with_plant(&w, &layouts, e, v, plant) {
-                Ok(Answer::Done(got)) if got == want => {}
-                Ok(Answer::Done(got)) => return Err(Broke::Oracle(alloc::format!("wrong discriminant for variant {v}: {got}, the rule gives {want}"))),
-                other @ (Ok(Answer::Need(_)) | Err(_)) => return Err(Broke::Harness(alloc::format!("{other:?}"))),
+            let shaped: AllocVec<(&str, &[&str], Option<&str>)> =
+                texts.iter().map(|(n, d)| (n.as_str(), &[] as &[&str], d.as_deref())).collect();
+            let e = w.enum_("E", Some("i32"), &shaped);
+            w.assert_build();
+            for (v, (_, d)) in texts.iter().enumerate() {
+                if d.is_some() {
+                    w.eval(&alloc::format!("E_V{v}_DISC"))
+                        .map_err(|e| Broke::Harness(alloc::format!("{e}")))?;
+                }
             }
-        }
-        Ok(())
-    });
+            let layouts = Layouts::new();
+            for (v, &want) in (0u32..).zip(&model) {
+                match discriminant_with_plant(&w, &layouts, e, v, plant) {
+                    Ok(Answer::Done(got)) if got == want => {}
+                    Ok(Answer::Done(got)) => {
+                        return Err(Broke::Oracle(alloc::format!(
+                            "wrong discriminant for variant {v}: {got}, the rule gives {want}"
+                        )));
+                    }
+                    other @ (Ok(Answer::Need(_)) | Err(_)) => {
+                        return Err(Broke::Harness(alloc::format!("{other:?}")));
+                    }
+                }
+            }
+            Ok(())
+        },
+    );
 }
 
 /// `int_binop` itself refuses what the language refuses, without the pipeline: the oracle's
@@ -1481,12 +1788,25 @@ fn repeated_calls_share_one_promotion_per_site() -> Result<(), String> {
     assert_integer_and_alloc_count(&mut w, item, 22_000, 2)
 }
 
-fn assert_integer_and_alloc_count(w: &mut World, item: ItemKey, expected: u128, alloc_count: usize) -> Result<(), String> {
+fn assert_integer_and_alloc_count(
+    w: &mut World,
+    item: ItemKey,
+    expected: u128,
+    alloc_count: usize,
+) -> Result<(), String> {
     w.assert_build();
     let mut layouts = Layouts::new();
     let mut codes = Codes::new();
     let mut ground = PortableTys::new();
-    match crate::value_of(&*w, &mut layouts, &mut codes, item, blaze_typeck::List::EMPTY, &mut ground, w.limits) {
+    match crate::value_of(
+        &*w,
+        &mut layouts,
+        &mut codes,
+        item,
+        blaze_typeck::List::EMPTY,
+        &mut ground,
+        w.limits,
+    ) {
         Ok(Answer::Done(record)) => assert_eq!(int_of(&record), Ok(expected)),
         Ok(Answer::Need(need)) => return Err(alloc::format!("unexpected dependency: {need:?}")),
         Err(error) => return Err(alloc::format!("step failed: {error:?}")),
@@ -1522,11 +1842,7 @@ fn frame_local_pointer_chain_reuses_memory() {
 fn returned_raw_pointer_stays_dangling_after_reallocation() -> Result<(), String> {
     let mut w = world();
     w.const_fn("dangle", &[], "*const i32", "{ let x = 5i32; &raw const x }");
-    w.konst(
-        "READ",
-        "i32",
-        "{ let p = dangle(); let a = [42i32; 8]; unsafe { *p + a[0] } }",
-    );
+    w.konst("READ", "i32", "{ let p = dangle(); let a = [42i32; 8]; unsafe { *p + a[0] } }");
     w.assert_build();
     assert_eq!(eval_refusal(&mut w, "READ")?.refusal, Refusal::Dangling);
     Ok(())
@@ -1536,7 +1852,11 @@ fn returned_raw_pointer_stays_dangling_after_reallocation() -> Result<(), String
 fn raw_borrow_does_not_promote_a_returned_array_temporary() -> Result<(), String> {
     let mut w = world();
     w.const_fn("dangle", &[("n", "i32")], "*const [i32; 1]", "{ &raw const [[n; 1]; 1][0] }");
-    w.konst("READ", "i32", "{ let p = dangle(5i32); let a = [42i32; 1]; unsafe { (*p)[0] + a[0] } }");
+    w.konst(
+        "READ",
+        "i32",
+        "{ let p = dangle(5i32); let a = [42i32; 1]; unsafe { (*p)[0] + a[0] } }",
+    );
     w.assert_build();
     assert_eq!(eval_refusal(&mut w, "READ")?.refusal, Refusal::Dangling);
     Ok(())
@@ -1547,7 +1867,12 @@ fn shared_borrow_of_an_unsafe_cell_temporary_dangles_after_return() -> Result<()
     let mut w = world();
     let cell = w.strukt("UnsafeCell", &[("value", "i32")]);
     w.unsafe_cell_is(cell);
-    w.const_fn("dangle", &[], "*const UnsafeCell", "{ &UnsafeCell { value: 11i32 } as *const UnsafeCell }");
+    w.const_fn(
+        "dangle",
+        &[],
+        "*const UnsafeCell",
+        "{ &UnsafeCell { value: 11i32 } as *const UnsafeCell }",
+    );
     w.konst("READ", "i32", "{ let p = dangle(); unsafe { (*p).value } }");
     w.assert_build();
     assert_eq!(eval_refusal(&mut w, "READ")?.refusal, Refusal::Dangling);
@@ -1593,12 +1918,7 @@ fn assigned_literal_survives_statement_and_return() {
 #[test]
 fn returned_array_keeps_transitive_promotions() {
     let mut w = world();
-    w.const_fn(
-        "three",
-        &[],
-        "[&'static &'static i32; 3]",
-        "{ [&(&3i32), &(&5i32), &(&10i32)] }",
-    );
+    w.const_fn("three", &[], "[&'static &'static i32; 3]", "{ [&(&3i32), &(&5i32), &(&10i32)] }");
     w.const_fn("other", &[], "&'static i32", "{ &13i32 }");
     w.konst(
         "SUM",
@@ -1655,8 +1975,16 @@ fn offset_intrinsic_overflow_is_refused() {
     let ptr = w.fx.ty(PNode::Ptr(blaze_typeck::Mutbl::Not, p0));
     let isize_ = w.ty("isize");
     w.intrinsic("offset", 1, &[ptr, isize_], ptr, Intrinsic::Offset);
-    w.konst("OVER_MUL", "*const u64", "{ let x = 0u64; offset(&x as *const u64, 9223372036854775807isize) }");
-    w.konst("OVER_MIN", "*const u8", "{ let x = 0u8; offset(&x as *const u8, -9223372036854775807isize - 1isize) }");
+    w.konst(
+        "OVER_MUL",
+        "*const u64",
+        "{ let x = 0u64; offset(&x as *const u64, 9223372036854775807isize) }",
+    );
+    w.konst(
+        "OVER_MIN",
+        "*const u8",
+        "{ let x = 0u8; offset(&x as *const u8, -9223372036854775807isize - 1isize) }",
+    );
     w.assert_build();
     assert!(refusal(&mut w, "OVER_MUL").contains("OutOfBounds"));
     assert!(refusal(&mut w, "OVER_MIN").contains("OutOfBounds"));
@@ -1673,18 +2001,39 @@ fn ptr_offset_from_and_unsigned_evaluate_and_refuse_invalid() {
     let isize_ = w.ty("isize");
     let usize_ = w.ty("usize");
     w.intrinsic("ptr_offset_from", 1, &[ptr, ptr], isize_, Intrinsic::PtrOffsetFrom);
-    w.intrinsic("ptr_offset_from_unsigned", 1, &[ptr, ptr], usize_, Intrinsic::PtrOffsetFromUnsigned);
+    w.intrinsic(
+        "ptr_offset_from_unsigned",
+        1,
+        &[ptr, ptr],
+        usize_,
+        Intrinsic::PtrOffsetFromUnsigned,
+    );
     w.strukt("Addr", &[("family", "u16"), ("path", "[u8; 8]")]);
-    w.konst("POS_U32", "isize", "{ let a = [10u32, 20, 30, 40]; ptr_offset_from(&raw const a[3], &raw const a[1]) }");
-    w.konst("NEG_U32", "isize", "{ let a = [10u32, 20, 30, 40]; ptr_offset_from(&raw const a[1], &raw const a[3]) }");
+    w.konst(
+        "POS_U32",
+        "isize",
+        "{ let a = [10u32, 20, 30, 40]; ptr_offset_from(&raw const a[3], &raw const a[1]) }",
+    );
+    w.konst(
+        "NEG_U32",
+        "isize",
+        "{ let a = [10u32, 20, 30, 40]; ptr_offset_from(&raw const a[1], &raw const a[3]) }",
+    );
     w.konst("FIELD_OFF", "isize", "{ let s = Addr { family: 1, path: [0; 8] }; ptr_offset_from(&raw const s.path as *const u8, &raw const s as *const u8) }");
     w.konst("UNSIGNED_OK", "usize", "{ let a = [10u32, 20, 30, 40]; ptr_offset_from_unsigned(&raw const a[3], &raw const a[1]) }");
     w.konst("UNSIGNED_NEG", "usize", "{ let a = [10u32, 20, 30, 40]; ptr_offset_from_unsigned(&raw const a[1], &raw const a[3]) }");
-    w.konst("DIFF_ALLOC", "isize", "{ let a = 1u32; let b = 2u32; ptr_offset_from(&raw const a, &raw const b) }");
+    w.konst(
+        "DIFF_ALLOC",
+        "isize",
+        "{ let a = 1u32; let b = 2u32; ptr_offset_from(&raw const a, &raw const b) }",
+    );
     w.konst("ZST", "isize", "{ let a = (); ptr_offset_from(&raw const a, &raw const a) }");
     w.assert_build();
     assert_eq!(eval_int(&mut w, "POS_U32"), Ok(2));
-    assert_eq!(eval_int(&mut w, "NEG_U32"), Ok(u128::from(u64::from_ne_bytes((-2i64).to_ne_bytes()))));
+    assert_eq!(
+        eval_int(&mut w, "NEG_U32"),
+        Ok(u128::from(u64::from_ne_bytes((-2i64).to_ne_bytes())))
+    );
     assert_eq!(eval_int(&mut w, "FIELD_OFF"), Ok(2));
     assert_eq!(eval_int(&mut w, "UNSIGNED_OK"), Ok(2));
     assert!(refusal(&mut w, "UNSIGNED_NEG").contains("Overflow"));
@@ -1837,15 +2186,22 @@ fn reference_alignment_is_checked_even_without_a_load() -> Result<(), String> {
     let count = w.fx.usize();
     w.intrinsic("offset", 1, &[ptr, count], ptr, Intrinsic::Offset);
     w.stat("A", "[u32; 2]", "[0, 0]");
-    w.konst("BAD", "*const u32", "unsafe { offset(&raw const A as *const u8, 1usize) as *const u32 }");
+    w.konst(
+        "BAD",
+        "*const u32",
+        "unsafe { offset(&raw const A as *const u8, 1usize) as *const u32 }",
+    );
     w.konst("RAW", "*const u32", "unsafe { &raw const *BAD }");
     w.konst("BORROW", "u8", "{ let _r = unsafe { &*BAD }; 7 }");
     w.konst("CAST", "&u32", "unsafe { transmute::<*const u32, &u32>(BAD) }");
     w.assert_build();
-    w.eval("RAW").map_err(|e| alloc::format!("raw reborrow permits a misaligned address: {e:?}"))?;
+    w.eval("RAW")
+        .map_err(|e| alloc::format!("raw reborrow permits a misaligned address: {e:?}"))?;
     for name in ["BORROW", "CAST"] {
-        assert_eq!(eval_refusal(&mut w, name)?.refusal,
-            Refusal::Misaligned { required_log2: 2, actual_log2: 0 });
+        assert_eq!(
+            eval_refusal(&mut w, name)?.refusal,
+            Refusal::Misaligned { required_log2: 2, actual_log2: 0 }
+        );
     }
     Ok(())
 }
@@ -1860,34 +2216,53 @@ fn reference_extent_is_checked_even_without_a_load() -> Result<(), String> {
     w.intrinsic("aggregate_raw_ptr", 0, &[ptr, count], wide, Intrinsic::AggregateRawPtr);
     w.stat("A", "u32", "1u32 / 0");
     w.konst("VALID", "u8", "{ let _r = &A; 7 }");
-    w.konst("END", "u8", "{
+    w.konst(
+        "END",
+        "u8",
+        "{
         let end = unsafe { offset(&raw const A, 1usize) };
         let _r = unsafe { &*(end as *const u32) };
         7
-    }");
-    w.konst("CAST_END", "&u32", "unsafe {
+    }",
+    );
+    w.konst(
+        "CAST_END",
+        "&u32",
+        "unsafe {
         transmute::<*const u32, &u32>(offset(&raw const A, 1usize))
-    }");
-    w.konst("SLICE", "u8", "{
+    }",
+    );
+    w.konst(
+        "SLICE",
+        "u8",
+        "{
         let p = aggregate_raw_ptr(&raw const A, 2usize);
         let _r = unsafe { &*p };
         7
-    }");
-    w.konst("OVERFLOW", "u8", "{
+    }",
+    );
+    w.konst(
+        "OVERFLOW",
+        "u8",
+        "{
         let p = aggregate_raw_ptr(&raw const A, 0x4000000000000000usize);
         let _r = unsafe { &*p };
         7
-    }");
+    }",
+    );
     w.assert_build();
     assert_eq!(eval_int(&mut w, "VALID"), Ok(7));
     for name in ["END", "CAST_END"] {
-        assert_eq!(eval_refusal(&mut w, name)?.refusal,
-            Refusal::OutOfBounds { offset: 4, size: 4, len: 4 });
+        assert_eq!(
+            eval_refusal(&mut w, name)?.refusal,
+            Refusal::OutOfBounds { offset: 4, size: 4, len: 4 }
+        );
     }
-    assert_eq!(eval_refusal(&mut w, "SLICE")?.refusal,
-        Refusal::OutOfBounds { offset: 0, size: 8, len: 4 });
-    assert!(matches!(eval_refusal(&mut w, "OVERFLOW")?.refusal,
-        Refusal::OutOfBounds { .. }));
+    assert_eq!(
+        eval_refusal(&mut w, "SLICE")?.refusal,
+        Refusal::OutOfBounds { offset: 0, size: 8, len: 4 }
+    );
+    assert!(matches!(eval_refusal(&mut w, "OVERFLOW")?.refusal, Refusal::OutOfBounds { .. }));
     Ok(())
 }
 
@@ -1917,12 +2292,16 @@ fn packed_zst_fields_use_the_alignment_of_the_place() {
     let mut w = world();
     let packed = w.strukt("Packed", &[("pad", "u8"), ("z", "[u64; 0]")]);
     w.packed_is(packed);
-    w.konst("ACCESS", "u8", "{
+    w.konst(
+        "ACCESS",
+        "u8",
+        "{
         let mut a = Packed { pad: 42, z: [0u64; 0] };
         let p = &raw mut a;
         unsafe { (*p).z = a.z; a.z = (*p).z; }
         a.pad
-    }");
+    }",
+    );
     w.assert_build();
     assert_eq!(eval_int(&mut w, "ACCESS"), Ok(42));
 }
@@ -1944,24 +2323,35 @@ fn unloaded_static_projections_use_declared_bounds_without_reading_bytes() -> Re
         assert_eq!(record.data.allocs[0].relocs[0].target, DataTarget::Static(item));
         assert_eq!(record.data.allocs[0].bytes.as_slice(), &offset.to_le_bytes());
     }
-    assert_eq!(eval_refusal(&mut w, "PAST")?.refusal, Refusal::OutOfBounds { offset: 3, size: 0, len: 2 });
+    assert_eq!(
+        eval_refusal(&mut w, "PAST")?.refusal,
+        Refusal::OutOfBounds { offset: 3, size: 0, len: 2 }
+    );
     Ok(())
 }
 
 #[test]
 fn repeated_transmutes_share_validation_fuel() -> Result<(), String> {
     let mut w = world();
-    w.konst("ONCE", "u8", "{
+    w.konst(
+        "ONCE",
+        "u8",
+        "{
         let a = [0u8; 512];
         let _one = transmute::<&[u8; 512], &[bool; 512]>(&a);
         7
-    }");
-    w.konst("TWICE", "u8", "{
+    }",
+    );
+    w.konst(
+        "TWICE",
+        "u8",
+        "{
         let a = [0u8; 512];
         let _one = transmute::<&[u8; 512], &[bool; 512]>(&a);
         let _two = transmute::<&[u8; 512], &[bool; 512]>(&a);
         7
-    }");
+    }",
+    );
     w.assert_build();
     // Room for the repeat, one validation and the surrounding instructions.
     w.limits.steps = 1280;
@@ -1978,8 +2368,10 @@ fn slice_validation_charges_the_length_before_loading_a_static() -> Result<(), S
     w.stat("BIG", "[u8; 1048577]", "[0u8; 1048577]");
     w.konst("VIEW", "&[bool]", "transmute::<(&[u8; 1048577], usize), &[bool]>((&BIG, 1048577))");
     w.assert_build();
-    assert_eq!(eval_refusal(&mut w, "VIEW")?.refusal,
-        Refusal::Unsupported { what: "a value with more than 2^20 parts to validate" });
+    assert_eq!(
+        eval_refusal(&mut w, "VIEW")?.refusal,
+        Refusal::Unsupported { what: "a value with more than 2^20 parts to validate" }
+    );
     assert_eq!(w.record_lookups.get(), 0);
     Ok(())
 }
@@ -1988,8 +2380,16 @@ fn slice_validation_charges_the_length_before_loading_a_static() -> Result<(), S
 fn self_projections_validate_against_the_completed_initializer() -> Result<(), String> {
     let mut w = world();
     w.strukt("Entry", &[("byte", "u8"), ("view", "&bool")]);
-    let good = w.stat("GOOD", "Entry", "Entry { byte: 1, view: unsafe { &*(&raw const GOOD.byte as *const bool) } }");
-    w.stat("BAD", "Entry", "Entry { byte: 2, view: unsafe { &*(&raw const BAD.byte as *const bool) } }");
+    let good = w.stat(
+        "GOOD",
+        "Entry",
+        "Entry { byte: 1, view: unsafe { &*(&raw const GOOD.byte as *const bool) } }",
+    );
+    w.stat(
+        "BAD",
+        "Entry",
+        "Entry { byte: 2, view: unsafe { &*(&raw const BAD.byte as *const bool) } }",
+    );
     w.assert_build();
 
     let record = w.eval("GOOD").map_err(|e| alloc::format!("self-projection: {e:?}"))?;
@@ -2002,7 +2402,8 @@ fn self_projections_validate_against_the_completed_initializer() -> Result<(), S
 fn self_transmutes_validate_even_discarded_references_after_initialization() -> Result<(), String> {
     let mut w = world();
     w.strukt("Entry", &[("byte", "u8"), ("view", "&bool")]);
-    let good = w.stat("GOOD", "Entry", "Entry { byte: 1, view: transmute::<&u8, &bool>(&GOOD.byte) }");
+    let good =
+        w.stat("GOOD", "Entry", "Entry { byte: 1, view: transmute::<&u8, &bool>(&GOOD.byte) }");
     w.stat("BAD", "Entry", "Entry { byte: 2, view: transmute::<&u8, &bool>(&BAD.byte) }");
     w.stat("DISCARDED", "u8", "{ let _view = transmute::<&u8, &bool>(&DISCARDED); 2 }");
     // Two cold dependencies park the frame after forming the discarded view.
@@ -2035,22 +2436,34 @@ fn nonempty_mutable_references_require_writable_storage_at_creation() -> Result<
     w.stat("IMMUTABLE_STATIC", "u8", "1");
     w.stat_mut("MUTABLE_STATIC", "u8", "1");
     w.konst("UNLOADED", "u8", "{ let _r = transmute::<&u8, &mut u8>(&IMMUTABLE_STATIC); 7 }");
-    w.konst("LOADED", "u8", "{
+    w.konst(
+        "LOADED",
+        "u8",
+        "{
         let byte = IMMUTABLE_STATIC;
         let _r = transmute::<&u8, &mut u8>(&IMMUTABLE_STATIC);
         byte
-    }");
+    }",
+    );
     w.konst("PROMOTED", "u8", "{ let _r = transmute::<&u8, &mut u8>(&1u8); 7 }");
     w.konst("EMPTY", "u8", "{ let _r = transmute::<&(), &mut ()>(&()); 7 }");
-    w.konst("LOCAL", "u8", "{
+    w.konst(
+        "LOCAL",
+        "u8",
+        "{
         let mut b = 1u8;
         let shared = &b;
         let previous = *shared;
         let writable = transmute::<&mut u8, &mut u8>(&mut b);
         *writable = previous + 6;
         b
-    }");
-    w.konst("STATIC_MUT", "u8", "{ let _r = unsafe { transmute::<*mut u8, &mut u8>(&raw mut MUTABLE_STATIC) }; 7 }");
+    }",
+    );
+    w.konst(
+        "STATIC_MUT",
+        "u8",
+        "{ let _r = unsafe { transmute::<*mut u8, &mut u8>(&raw mut MUTABLE_STATIC) }; 7 }",
+    );
     w.assert_build();
 
     for name in ["UNLOADED", "LOADED", "PROMOTED"] {
@@ -2069,10 +2482,9 @@ fn static_writability_is_confined_to_the_cell_before_and_after_loading() -> Resu
     w.unsafe_cell_is(cell);
     w.strukt("Buffer", &[("data", "u8"), ("cell", "UnsafeCell")]);
     w.stat("BUFFER", "Buffer", "Buffer { data: 7, cell: UnsafeCell { value: 1 } }");
-    for (frozen, writable, first) in [
-        ("DATA", "CELL", "7u8"),
-        ("READ_DATA", "READ_CELL", "BUFFER.data"),
-    ] {
+    for (frozen, writable, first) in
+        [("DATA", "CELL", "7u8"), ("READ_DATA", "READ_CELL", "BUFFER.data")]
+    {
         for (name, field) in [(frozen, "data"), (writable, "cell.value")] {
             w.konst(name, "u8", &alloc::format!(
                 "{{ let byte = {first}; let _r = transmute::<&u8, &mut u8>(&BUFFER.{field}); byte }}"
@@ -2087,7 +2499,11 @@ fn static_writability_is_confined_to_the_cell_before_and_after_loading() -> Resu
     w.konst("WHOLE", "u8", "{ let _r = transmute::<&Buffer, &mut [u8; 2]>(&BUFFER); 7 }");
     // Even two adjacent cells do not contain the whole range in a single cell.
     w.stat("CELLS", "[UnsafeCell; 2]", "[UnsafeCell { value: 1 }, UnsafeCell { value: 2 }]");
-    w.konst("SPANNING", "u8", "{ let _r = transmute::<&[UnsafeCell; 2], &mut [u8; 2]>(&CELLS); 7 }");
+    w.konst(
+        "SPANNING",
+        "u8",
+        "{ let _r = transmute::<&[UnsafeCell; 2], &mut [u8; 2]>(&CELLS); 7 }",
+    );
     w.assert_build();
 
     for name in ["DATA", "READ_DATA", "TEMP_DATA", "WHOLE", "SPANNING"] {
@@ -2121,7 +2537,11 @@ fn discarded_typed_loads_check_reference_addresses_and_metadata() -> Result<(), 
         ("NULL_SLICE", "(0usize, 0usize)", "&[u8]"),
         ("LONG_SLICE", "(&raw const BYTE, 2usize)", "&[u8]"),
         ("DANGLING_SLICE", "(dangle(), 1usize)", "&[u8]"),
-        ("MISALIGNED_SLICE", "(unsafe { offset(&raw const WORDS as *const u8, 1usize) }, 1usize)", "&[u32]"),
+        (
+            "MISALIGNED_SLICE",
+            "(unsafe { offset(&raw const WORDS as *const u8, 1usize) }, 1usize)",
+            "&[u32]",
+        ),
         ("FROZEN_SLICE", "(&raw const BYTE, 1usize)", "&mut [u8]"),
         ("BAD_SLICE_LEN", "(&raw const BYTE, &raw const BYTE)", "&[u8]"),
         ("BAD_STR_LEN", "(&raw const BYTE, &raw const BYTE)", "&str"),
@@ -2137,7 +2557,10 @@ fn discarded_typed_loads_check_reference_addresses_and_metadata() -> Result<(), 
     w.assert_build();
 
     for name in ["NULL", "NULL_SLICE"] {
-        assert!(matches!(eval_refusal(&mut w, name)?.refusal, Refusal::InvalidRange { value: 0, .. }));
+        assert!(matches!(
+            eval_refusal(&mut w, name)?.refusal,
+            Refusal::InvalidRange { value: 0, .. }
+        ));
     }
     for (name, expected) in [
         ("INTEGER", Refusal::IntAsPointer),
@@ -2188,18 +2611,26 @@ fn decoded_mutable_static_supports_offsets_and_empty_copies_only() -> Result<(),
     // Evaluating this initializer would fail even though its layout is known.
     w.stat("LAZY", "[u8; 2]", "[1u8 / 0, 2]");
     w.konst("LAZY_PTR", "*const u8", "&raw const LAZY as *const u8");
-    w.konst("LAZY_EMPTY", "()", "{
+    w.konst(
+        "LAZY_EMPTY",
+        "()",
+        "{
         let mut x = 0u8;
         unsafe { copy_nonoverlapping::<u8>(offset(LAZY_PTR, 1usize), &raw mut x, 0) }
-    }");
+    }",
+    );
     w.konst("A", "*const u8", "unsafe { &raw const S as *const u8 }");
     w.konst("B", "*const u8", "unsafe { offset(A, 1usize) }");
     w.konst("OOB", "*const u8", "unsafe { offset(A, 3usize) }");
-    w.konst("EMPTY", "u8", "{
+    w.konst(
+        "EMPTY",
+        "u8",
+        "{
         let mut x = 42u8;
         unsafe { copy_nonoverlapping::<u8>(A, &raw mut x, 0); }
         x
-    }");
+    }",
+    );
     w.konst("READ", "u8", "unsafe { *B }");
     w.konst("WRITE", "()", "unsafe { *(B as *mut u8) = 3; }");
     w.assert_build();
@@ -2262,7 +2693,10 @@ fn record_padding_is_still_uninitialized_after_copying() -> Result<(), String> {
 fn raw_borrows_of_statics_in_static_initializers() -> Result<(), String> {
     let mut w = world();
     w.strukt("Pair", &[("a", "u32"), ("b", "u32")]);
-    w.strukt("Catalog", &[("id", "u32"), ("ro", "*const u32"), ("rw", "*mut u32"), ("slice", "*const [u8]")]);
+    w.strukt(
+        "Catalog",
+        &[("id", "u32"), ("ro", "*const u32"), ("rw", "*mut u32"), ("slice", "*const [u8]")],
+    );
     w.stat("S", "Pair", "Pair { a: 1, b: 2 }");
     w.stat_mut("SM", "Pair", "Pair { a: 3, b: 4 }");
     w.stat("ARR", "[u8; 3]", "[9, 8, 7]");
@@ -2279,7 +2713,9 @@ fn raw_borrows_of_statics_in_static_initializers() -> Result<(), String> {
     let s_key = w.key("S");
     let sm_key = w.key("SM");
     let arr_key = w.key("ARR");
-    let cat = w.eval("ANTITHESIS_GUIDANCE_CATALOG").map_err(|e| alloc::format!("ANTITHESIS_GUIDANCE_CATALOG: {e:?}"))?;
+    let cat = w
+        .eval("ANTITHESIS_GUIDANCE_CATALOG")
+        .map_err(|e| alloc::format!("ANTITHESIS_GUIDANCE_CATALOG: {e:?}"))?;
     assert_eq!(cat.data.allocs.len(), 1, "only static relocations, no extra local allocs");
     let relocs = &cat.data.allocs[0].relocs;
     assert_eq!(relocs.len(), 3, "ro, rw, and slice pointers");
@@ -2287,15 +2723,29 @@ fn raw_borrows_of_statics_in_static_initializers() -> Result<(), String> {
     assert!(relocs.iter().any(|r| r.target == DataTarget::Static(sm_key)));
     assert!(relocs.iter().any(|r| r.target == DataTarget::Static(arr_key)));
     // Each `.b` pointer relocation carries field offset 4 as its little-endian addend.
-    for r in relocs.iter().filter(|r| r.target == DataTarget::Static(s_key) || r.target == DataTarget::Static(sm_key)) {
-        let off = usize::try_from(r.offset).map_err(|e| alloc::format!("offset fits usize: {e:?}"))?;
-        let addend = u64::from_le_bytes(cat.data.allocs[0].bytes[off..off + 8].try_into().map_err(|e| alloc::format!("8-byte word: {e:?}"))?);
+    for r in relocs
+        .iter()
+        .filter(|r| r.target == DataTarget::Static(s_key) || r.target == DataTarget::Static(sm_key))
+    {
+        let off =
+            usize::try_from(r.offset).map_err(|e| alloc::format!("offset fits usize: {e:?}"))?;
+        let addend = u64::from_le_bytes(
+            cat.data.allocs[0].bytes[off..off + 8]
+                .try_into()
+                .map_err(|e| alloc::format!("8-byte word: {e:?}"))?,
+        );
         assert_eq!(addend, 4, "field `b` offset");
     }
     // The slice raw pointer carries length 3 in the word right after its data pointer.
-    let slice_reloc = relocs.iter().find(|r| r.target == DataTarget::Static(arr_key)).ok_or("ARR reloc")?;
-    let slice_off = usize::try_from(slice_reloc.offset).map_err(|e| alloc::format!("offset fits usize: {e:?}"))?;
-    let slice_len = u64::from_le_bytes(cat.data.allocs[0].bytes[slice_off + 8..slice_off + 16].try_into().map_err(|e| alloc::format!("8-byte len: {e:?}"))?);
+    let slice_reloc =
+        relocs.iter().find(|r| r.target == DataTarget::Static(arr_key)).ok_or("ARR reloc")?;
+    let slice_off = usize::try_from(slice_reloc.offset)
+        .map_err(|e| alloc::format!("offset fits usize: {e:?}"))?;
+    let slice_len = u64::from_le_bytes(
+        cat.data.allocs[0].bytes[slice_off + 8..slice_off + 16]
+            .try_into()
+            .map_err(|e| alloc::format!("8-byte len: {e:?}"))?,
+    );
     assert_eq!(slice_len, 3);
 
     // `&raw mut` to a local/promoted allocation inside a static marks the target allocation mutable.
@@ -2305,8 +2755,14 @@ fn raw_borrows_of_statics_in_static_initializers() -> Result<(), String> {
     assert!(local_mut.data.allocs[1].mutable, "target of `*mut` in a static is writable");
 
     // Reading or writing a `static mut` through a raw pointer is still refused.
-    assert_eq!(eval_refusal(&mut w, "READ_SM_RAW")?.refusal, Refusal::MutableStatic { item: sm_key });
-    assert_eq!(eval_refusal(&mut w, "WRITE_SM_RAW")?.refusal, Refusal::MutableStatic { item: sm_key });
+    assert_eq!(
+        eval_refusal(&mut w, "READ_SM_RAW")?.refusal,
+        Refusal::MutableStatic { item: sm_key }
+    );
+    assert_eq!(
+        eval_refusal(&mut w, "WRITE_SM_RAW")?.refusal,
+        Refusal::MutableStatic { item: sm_key }
+    );
     Ok(())
 }
 
@@ -2322,7 +2778,8 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     use blaze_ids::ContentId;
     use blaze_typeck::fixture::{Bb, Fx};
     use blaze_typeck::{
-        Adt, Checked, Expr, Fetch, InferCtx, IntSuffix, LangItem, List, Mutbl, Needs, Outcome, Range, UintTy, UnOp, check,
+        Adt, Checked, Expr, Fetch, InferCtx, IntSuffix, LangItem, List, Mutbl, Needs, Outcome,
+        Range, UintTy, UnOp, check,
     };
 
     use crate::layout::{LayoutFacts, Missing, ReprAttrs, ValidRange};
@@ -2346,13 +2803,34 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     let ptr_m_t = fx.ty(PNode::Ptr(Mutbl::Mut, p0));
     let ptr_m_u = fx.ty(PNode::Ptr(Mutbl::Mut, p1));
     let unsize_bound = fx.bound(unsize, &[p0, p1]);
-    let imp_ref = fx.imp("coerce_ref", 2, ref_t, Some((coerce, &[ref_u])), &[], AllocVec::from([unsize_bound]));
+    let imp_ref = fx.imp(
+        "coerce_ref",
+        2,
+        ref_t,
+        Some((coerce, &[ref_u])),
+        &[],
+        AllocVec::from([unsize_bound]),
+    );
     fx.unsized_param(imp_ref, 0);
     fx.unsized_param(imp_ref, 1);
-    let imp_cptr = fx.imp("coerce_cptr", 2, ptr_c_t, Some((coerce, &[ptr_c_u])), &[], AllocVec::from([unsize_bound]));
+    let imp_cptr = fx.imp(
+        "coerce_cptr",
+        2,
+        ptr_c_t,
+        Some((coerce, &[ptr_c_u])),
+        &[],
+        AllocVec::from([unsize_bound]),
+    );
     fx.unsized_param(imp_cptr, 0);
     fx.unsized_param(imp_cptr, 1);
-    let imp_mptr = fx.imp("coerce_mptr", 2, ptr_m_t, Some((coerce, &[ptr_m_u])), &[], AllocVec::from([unsize_bound]));
+    let imp_mptr = fx.imp(
+        "coerce_mptr",
+        2,
+        ptr_m_t,
+        Some((coerce, &[ptr_m_u])),
+        &[],
+        AllocVec::from([unsize_bound]),
+    );
     fx.unsized_param(imp_mptr, 0);
     fx.unsized_param(imp_mptr, 1);
 
@@ -2389,7 +2867,9 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     let inner_flag = fx.adt(wrap_adt, &[flag]);
     let outer_flag = fx.adt(wrap_adt, &[inner_flag]);
     fx.imp("flag_super", 0, flag, Some((super_tr, &[])), &[], AllocVec::new());
-    for (name, ty) in [("flag_sized", flag), ("inner_flag_sized", inner_flag), ("outer_flag_sized", outer_flag)] {
+    for (name, ty) in
+        [("flag_sized", flag), ("inner_flag_sized", inner_flag), ("outer_flag_sized", outer_flag)]
+    {
         fx.imp(name, 0, ty, Some((sized, &[])), &[], AllocVec::new());
     }
 
@@ -2399,13 +2879,18 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     let ex_sub = fx.ty(PNode::ExTrait(sub_tr, List::EMPTY));
     let dyn_sub = fx.t.dynamic(&[ex_sub]).map_err(|e| alloc::format!("Sub: {e:?}"))?;
     let ex_send = fx.ty(PNode::ExAuto(send));
-    let dyn_send = fx.t.dynamic(&[ex_super, ex_send]).map_err(|e| alloc::format!("Super + Send: {e:?}"))?;
-    let dyn_sub_send = fx.t.dynamic(&[ex_sub, ex_send]).map_err(|e| alloc::format!("Sub + Send: {e:?}"))?;
+    let dyn_send =
+        fx.t.dynamic(&[ex_super, ex_send]).map_err(|e| alloc::format!("Super + Send: {e:?}"))?;
+    let dyn_sub_send =
+        fx.t.dynamic(&[ex_sub, ex_send]).map_err(|e| alloc::format!("Sub + Send: {e:?}"))?;
     let ref_dyn_send = fx.r(Mutbl::Not, dyn_send);
     let ex_source = fx.ty(PNode::ExTrait(source, List::EMPTY));
     let mut source_of = |term| {
         let item = fx.ty(PNode::ExProj {
-            trait_: source, name: blaze_typeck::Name::of("Item"), args: List::EMPTY, term,
+            trait_: source,
+            name: blaze_typeck::Name::of("Item"),
+            args: List::EMPTY,
+            term,
         });
         fx.t.dynamic(&[ex_source, item])
     };
@@ -2428,7 +2913,10 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     let wrap_ctor = fx.adt_of(wrap_adt).ok_or("Wrap adt")?.variants[0].key;
     let meta_ctor = fx.adt_of(meta_adt).ok_or("Meta adt")?.variants[0].key;
     fx.use_path("S", blaze_typeck::Def::Fn(s_ctor));
-    fx.use_path("Unit", blaze_typeck::Def::Ctor { adt: unit_adt, variant: 0, kind: blaze_typeck::CtorKind::Unit });
+    fx.use_path(
+        "Unit",
+        blaze_typeck::Def::Ctor { adt: unit_adt, variant: 0, kind: blaze_typeck::CtorKind::Unit },
+    );
     fx.use_path("Wrap", blaze_typeck::Def::Fn(wrap_ctor));
     fx.use_path("Meta", blaze_typeck::Def::Fn(meta_ctor));
     let ctors = [(s_ctor, s_adt), (wrap_ctor, wrap_adt), (meta_ctor, meta_adt)];
@@ -2458,13 +2946,19 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
         is_root_static: bool,
     }
     impl LayoutFacts for DynWorld<'_> {
-        fn adt(&self, key: ItemKey) -> Option<Adt<'_>> { self.fx.adt_of(key) }
+        fn adt(&self, key: ItemKey) -> Option<Adt<'_>> {
+            self.fx.adt_of(key)
+        }
         fn repr(&self, key: ItemKey) -> Result<ReprAttrs, Missing> {
             let align = (key == self.fx.key_of("AlignedFlag")).then_some(3);
             Ok(ReprAttrs { align, ..ReprAttrs::RUST })
         }
-        fn discriminant(&self, _: ItemKey, _: u32) -> Result<Option<i128>, Missing> { Ok(None) }
-        fn valid_range(&self, _: ItemKey) -> Result<ValidRange, Missing> { Ok(ValidRange::default()) }
+        fn discriminant(&self, _: ItemKey, _: u32) -> Result<Option<i128>, Missing> {
+            Ok(None)
+        }
+        fn valid_range(&self, _: ItemKey) -> Result<ValidRange, Missing> {
+            Ok(ValidRange::default())
+        }
     }
     impl ConstWorld for DynWorld<'_> {
         fn code_signature(&self, _: ItemKey) -> Option<blaze_typeck::FnSig<'_>> {
@@ -2482,15 +2976,28 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
                 FnKind::NotConst
             }
         }
-        fn code_id(&self, item: ItemKey) -> ContentId { ContentId::of("dyn-test", &item.0.to_le_bytes()) }
+        fn code_id(&self, item: ItemKey) -> ContentId {
+            ContentId::of("dyn-test", &item.0.to_le_bytes())
+        }
         fn is_static(&self, item: ItemKey) -> bool {
             self.statics.contains(&item) || (self.is_root_static && item == self.item)
         }
-        fn record(&self, _: RecordKey) -> Fetch<&ConstRecord> { Err(blaze_typeck::Missing) }
-        fn explicit_discriminant(&self, _: ItemKey, _: u32) -> Option<ItemKey> { None }
+        fn record(&self, _: RecordKey) -> Fetch<&ConstRecord> {
+            Err(blaze_typeck::Missing)
+        }
+        fn explicit_discriminant(&self, _: ItemKey, _: u32) -> Option<ItemKey> {
+            None
+        }
     }
 
-    let eval_case = |owner: ItemKey, bb: &Bb, root: blaze_typeck::ExprId, lit_text: &str, lit_exprs: (&[blaze_typeck::ExprId], &[Range]), is_root_static: bool, ground: &mut PortableTys<'static>| -> Result<ConstRecord, Refusal> {
+    let eval_case = |owner: ItemKey,
+                     bb: &Bb,
+                     root: blaze_typeck::ExprId,
+                     lit_text: &str,
+                     lit_exprs: (&[blaze_typeck::ExprId], &[Range]),
+                     is_root_static: bool,
+                     ground: &mut PortableTys<'static>|
+     -> Result<ConstRecord, Refusal> {
         let bv = bb.view(owner, root);
         let mut cx = InferCtx::new();
         let checked: Checked<'static> = match check(&bv, &fx, &mut cx, &Needs::new()) {
@@ -2502,12 +3009,33 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
             Err(e) => panic!("check error: {e:?}"),
         };
         let lits = Lits { text: lit_text, exprs: lit_exprs, pats: (&[], &[]) };
-        let typed = Typed::new(bv, &checked, lit_text, lits, ContentId::of("dyn-body", &owner.0.to_le_bytes()));
+        let typed = Typed::new(
+            bv,
+            &checked,
+            lit_text,
+            lits,
+            ContentId::of("dyn-body", &owner.0.to_le_bytes()),
+        );
         let statics = [callsite_item, callsite_mut_item];
-        let world = DynWorld { fx: &fx, item: owner, typed, ctors: &ctors, statics: &statics, is_root_static };
+        let world = DynWorld {
+            fx: &fx,
+            item: owner,
+            typed,
+            ctors: &ctors,
+            statics: &statics,
+            is_root_static,
+        };
         let mut layouts = Layouts::new();
         let mut codes = Codes::new();
-        match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, ground, Limits::DEFAULT) {
+        match value_of(
+            &world,
+            &mut layouts,
+            &mut codes,
+            owner,
+            List::EMPTY,
+            ground,
+            Limits::DEFAULT,
+        ) {
             Ok(Answer::Done(rec)) => Ok(rec),
             Ok(Answer::Need(n)) => panic!("eval {owner:?} missed {n:?}"),
             Err(e) => Err(e.refusal),
@@ -2536,8 +3064,12 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
         (source_u32, source_u64, false),
     ] {
         let mut bb = Bb::new();
-        let from_ty = bb.t.copy_from(fx.t.view(), from, None).map_err(|e| alloc::format!("source object: {e:?}"))?;
-        let to_ty = bb.t.copy_from(fx.t.view(), to, None).map_err(|e| alloc::format!("target object: {e:?}"))?;
+        let from_ty =
+            bb.t.copy_from(fx.t.view(), from, None)
+                .map_err(|e| alloc::format!("source object: {e:?}"))?;
+        let to_ty =
+            bb.t.copy_from(fx.t.view(), to, None)
+                .map_err(|e| alloc::format!("target object: {e:?}"))?;
         let ptr = bb.ty(PNode::Ptr(Mutbl::Not, from_ty));
         let target = if reference {
             bb.ty(PNode::Ref(Mutbl::Not, to_ty))
@@ -2557,13 +3089,25 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
         let discard = bb.let_(unused, Some(target), load);
         let n = bb.int(u32_suf);
         let root = bb.block(&[init, discard], Some(n));
-        let result = eval_case(c_load, &bb, root, "7u32", (&[n], &[Range { start: 0, end: 4 }]), false, &mut ground);
+        let result = eval_case(
+            c_load,
+            &bb,
+            root,
+            "7u32",
+            (&[n], &[Range { start: 0, end: 4 }]),
+            false,
+            &mut ground,
+        );
         if from == to {
-            assert_eq!(int_of(&result.map_err(|e| alloc::format!("matching vtable: {e:?}"))?), Ok(7));
+            assert_eq!(
+                int_of(&result.map_err(|e| alloc::format!("matching vtable: {e:?}"))?),
+                Ok(7)
+            );
         } else {
-            assert_eq!(result.err(), Some(Refusal::Malformed {
-                what: "trait-object metadata for a different vtable",
-            }));
+            assert_eq!(
+                result.err(),
+                Some(Refusal::Malformed { what: "trait-object metadata for a different vtable" })
+            );
         }
     }
 
@@ -2573,15 +3117,25 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     let s_fn = bb.path(&["S"]);
     let s_val = bb.call(s_fn, &[v42]);
     let root = bb.borrow(Mutbl::Not, s_val);
-    let rec = eval_case(c_non_zst, &bb, root, "42u32", (&[v42], &[Range { start: 0, end: 5 }]), false, &mut ground)
-        .map_err(|e| alloc::format!("valid dyn coercion: {e:?}"))?;
+    let rec = eval_case(
+        c_non_zst,
+        &bb,
+        root,
+        "42u32",
+        (&[v42], &[Range { start: 0, end: 5 }]),
+        false,
+        &mut ground,
+    )
+    .map_err(|e| alloc::format!("valid dyn coercion: {e:?}"))?;
     assert_eq!(rec.data.allocs.len(), 2);
     assert_eq!(rec.data.allocs[0].bytes.len(), 16);
     assert_eq!(rec.data.allocs[0].relocs.len(), 2);
     assert_eq!(rec.data.allocs[0].relocs[0].offset, 0);
     assert_eq!(rec.data.allocs[0].relocs[0].target, DataTarget::Local(1));
     assert_eq!(rec.data.allocs[0].relocs[1].offset, 8);
-    let DataTarget::Vtable(vk) = rec.data.allocs[0].relocs[1].target else { panic!("expected Vtable reloc") };
+    let DataTarget::Vtable(vk) = rec.data.allocs[0].relocs[1].target else {
+        panic!("expected Vtable reloc")
+    };
     assert_eq!(rec.data.allocs[1].bytes.as_slice(), &42u32.to_le_bytes());
     let cv = rec.vtable_named(vk).ok_or("vtable named in ConstRecord::vtables")?;
     assert_eq!(cv.vtable.principal, super_tr);
@@ -2596,7 +3150,9 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     assert_eq!(rec.data.allocs.len(), 2);
     assert_eq!(rec.data.allocs[0].bytes.len(), 16);
     assert!(rec.data.allocs[1].bytes.is_empty(), "ZST concrete allocation has 0 bytes");
-    let DataTarget::Vtable(vk_u) = rec.data.allocs[0].relocs[1].target else { panic!("expected Vtable reloc") };
+    let DataTarget::Vtable(vk_u) = rec.data.allocs[0].relocs[1].target else {
+        panic!("expected Vtable reloc")
+    };
     let cv_u = rec.vtable_named(vk_u).ok_or("ZST vtable named")?;
     assert_eq!(cv_u.vtable.principal, super_tr);
     assert_eq!(ground.view().node(cv_u.vtable.concrete), Ok(PNode::Adt(unit_adt, List::EMPTY)));
@@ -2627,35 +3183,68 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     let cs_ref = bb.borrow(Mutbl::Not, cs_path);
     let m_fn = bb.path(&["Meta"]);
     let meta_val = bb.call(m_fn, &[tag5, cs_ref]);
-    let rec = eval_case(c_meta, &bb, meta_val, "5u32", (&[tag5], &[Range { start: 0, end: 4 }]), true, &mut ground)
-        .map_err(|e| alloc::format!("valid dyn coercion: {e:?}"))?;
-    assert_eq!(rec.data.allocs.len(), 1, "META points to static CALLSITE and vtable, no local allocs");
+    let rec = eval_case(
+        c_meta,
+        &bb,
+        meta_val,
+        "5u32",
+        (&[tag5], &[Range { start: 0, end: 4 }]),
+        true,
+        &mut ground,
+    )
+    .map_err(|e| alloc::format!("valid dyn coercion: {e:?}"))?;
+    assert_eq!(
+        rec.data.allocs.len(),
+        1,
+        "META points to static CALLSITE and vtable, no local allocs"
+    );
     assert_eq!(rec.data.allocs[0].relocs.len(), 2);
-    assert!(rec.data.allocs[0].relocs.iter().any(|r| r.target == DataTarget::Static(callsite_item)));
+    assert!(
+        rec.data.allocs[0].relocs.iter().any(|r| r.target == DataTarget::Static(callsite_item))
+    );
     assert!(rec.data.allocs[0].relocs.iter().any(|r| r.target == DataTarget::Vtable(vk)));
 
     // 5. Reborrow and upcast, retaining the target's auto-trait bound.
-    for (owner, from, to) in [(c_upcast, dyn_sub, dyn_super), (c_upcast_send, dyn_sub_send, dyn_send)] {
+    for (owner, from, to) in
+        [(c_upcast, dyn_sub, dyn_super), (c_upcast_send, dyn_sub_send, dyn_send)]
+    {
         let mut bb = Bb::new();
         let v9 = bb.int(u32_suf);
         let s_fn = bb.path(&["S"]);
         let s_val = bb.call(s_fn, &[v9]);
         let s_ref = bb.borrow(Mutbl::Not, s_val);
         let p_sub = bb.bind("sub");
-        let sub_ty = bb.t.copy_from(fx.t.view(), from, None).map_err(|e| alloc::format!("upcast source: {e:?}"))?;
+        let sub_ty =
+            bb.t.copy_from(fx.t.view(), from, None)
+                .map_err(|e| alloc::format!("upcast source: {e:?}"))?;
         let sub_ref = bb.ty(PNode::Ref(Mutbl::Not, sub_ty));
         let s1 = bb.let_(p_sub, Some(sub_ref), s_ref);
         let operand = bb.local(p_sub);
         let derefed = expr(&mut bb, Expr::Unary { op: UnOp::Deref, operand });
         let reborrowed = bb.borrow(Mutbl::Not, derefed);
         let blk = bb.block(&[s1], Some(reborrowed));
-        let rec = eval_case(owner, &bb, blk, "9u32", (&[v9], &[Range { start: 0, end: 4 }]), false, &mut ground)
-            .map_err(|e| alloc::format!("valid upcast: {e:?}"))?;
+        let rec = eval_case(
+            owner,
+            &bb,
+            blk,
+            "9u32",
+            (&[v9], &[Range { start: 0, end: 4 }]),
+            false,
+            &mut ground,
+        )
+        .map_err(|e| alloc::format!("valid upcast: {e:?}"))?;
         assert_eq!(rec.data.allocs[0].relocs.len(), 2);
-        let DataTarget::Vtable(vk_up) = rec.data.allocs[0].relocs[1].target else { panic!("expected upcast Vtable reloc") };
+        let DataTarget::Vtable(vk_up) = rec.data.allocs[0].relocs[1].target else {
+            panic!("expected upcast Vtable reloc")
+        };
         let named = rec.vtable_named(vk_up).ok_or("upcast vtable")?;
         assert_eq!(named.vtable.principal, super_tr);
-        assert_eq!(named.object, ground.copy_from(fx.t.view(), to, None).map_err(|e| alloc::format!("upcast target: {e:?}"))?);
+        assert_eq!(
+            named.object,
+            ground
+                .copy_from(fx.t.view(), to, None)
+                .map_err(|e| alloc::format!("upcast target: {e:?}"))?
+        );
         if to == dyn_super {
             assert_eq!(vk_up, vk, "upcast to Super produces the direct Super vtable");
         }
@@ -2670,11 +3259,24 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     let w_fn = bb.path(&["Wrap"]);
     let w_val = bb.call(w_fn, &[tag3, s_val]);
     let w_ref = bb.borrow(Mutbl::Not, w_val);
-    let rec = eval_case(c_tail, &bb, w_ref, "3u3211u32", (&[tag3, v11], &[Range { start: 0, end: 4 }, Range { start: 4, end: 9 }]), false, &mut ground)
-        .map_err(|e| alloc::format!("valid dyn coercion: {e:?}"))?;
+    let rec = eval_case(
+        c_tail,
+        &bb,
+        w_ref,
+        "3u3211u32",
+        (&[tag3, v11], &[Range { start: 0, end: 4 }, Range { start: 4, end: 9 }]),
+        false,
+        &mut ground,
+    )
+    .map_err(|e| alloc::format!("valid dyn coercion: {e:?}"))?;
     assert_eq!(rec.data.allocs[0].relocs.len(), 2);
-    let DataTarget::Vtable(vk_tail) = rec.data.allocs[0].relocs[1].target else { panic!("expected tail Vtable reloc") };
-    assert_eq!(vk_tail, vk, "struct-tail unsizing `&Wrap<S> -> &Wrap<dyn Super>` carries `(S, Super)`'s vtable");
+    let DataTarget::Vtable(vk_tail) = rec.data.allocs[0].relocs[1].target else {
+        panic!("expected tail Vtable reloc")
+    };
+    assert_eq!(
+        vk_tail, vk,
+        "struct-tail unsizing `&Wrap<S> -> &Wrap<dyn Super>` carries `(S, Super)`'s vtable"
+    );
 
     // 7. Both four-byte prefixes must round up to the concrete u64 alignment.
     // let p: &Wrap<Wrap<dyn Super>> = &Wrap(1, Wrap(2, 3u64)); &(*p).1.1
@@ -2691,7 +3293,9 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     };
     let (mut bb, literals, outer_val) = nested_value();
     let init = bb.borrow(Mutbl::Not, outer_val);
-    let nested_ref = bb.t.copy_from(fx.t.view(), ref_nested_dyn, None).map_err(|e| alloc::format!("nested reference: {e:?}"))?;
+    let nested_ref =
+        bb.t.copy_from(fx.t.view(), ref_nested_dyn, None)
+            .map_err(|e| alloc::format!("nested reference: {e:?}"))?;
     let p = bb.bind("p");
     let stmt = bb.let_(p, Some(nested_ref), init);
     let operand = bb.local(p);
@@ -2701,9 +3305,11 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     }
     let projected = bb.borrow(Mutbl::Not, base);
     let root = bb.block(&[stmt], Some(projected));
-    let ranges = [Range { start: 0, end: 4 }, Range { start: 4, end: 8 }, Range { start: 8, end: 12 }];
-    let rec = eval_case(c_nested, &bb, root, "1u322u323u64", (&literals, &ranges), false, &mut ground)
-        .map_err(|e| alloc::format!("valid dyn coercion: {e:?}"))?;
+    let ranges =
+        [Range { start: 0, end: 4 }, Range { start: 4, end: 8 }, Range { start: 8, end: 12 }];
+    let rec =
+        eval_case(c_nested, &bb, root, "1u322u323u64", (&literals, &ranges), false, &mut ground)
+            .map_err(|e| alloc::format!("valid dyn coercion: {e:?}"))?;
     let ptr = &rec.data.allocs[0];
     assert_eq!(ptr.relocs[0].target, DataTarget::Local(1));
     assert_eq!(&ptr.bytes[..8], &16u64.to_le_bytes());
@@ -2716,16 +3322,22 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     // AlignedFlag(bool) has the size and alignment of u64. Neither prefix
     // is a valid bool, so only reading byte 16 accepts the first case.
     let (mut bb, literals, outer_val) = nested_value();
-    let flag_wrap = bb.t.copy_from(fx.t.view(), outer_flag, None).map_err(|e| alloc::format!("nested flag: {e:?}"))?;
+    let flag_wrap =
+        bb.t.copy_from(fx.t.view(), outer_flag, None)
+            .map_err(|e| alloc::format!("nested flag: {e:?}"))?;
     let ty = bb.ty(PNode::Ptr(Mutbl::Not, flag_wrap));
-    let storage = bb.t.copy_from(fx.t.view(), outer, None).map_err(|e| alloc::format!("nested u64: {e:?}"))?;
+    let storage =
+        bb.t.copy_from(fx.t.view(), outer, None)
+            .map_err(|e| alloc::format!("nested u64: {e:?}"))?;
     let storage_ptr = bb.ty(PNode::Ptr(Mutbl::Not, storage));
     let borrowed = bb.borrow(Mutbl::Not, outer_val);
     let raw = expr(&mut bb, Expr::Cast { operand: borrowed, ty: storage_ptr });
     let cast = expr(&mut bb, Expr::Cast { operand: raw, ty });
     let place = expr(&mut bb, Expr::Unary { op: UnOp::Deref, operand: cast });
     let root = bb.borrow(Mutbl::Not, place);
-    let mut publish = |text: &str| eval_case(c_publish, &bb, root, text, (&literals, &ranges), false, &mut ground);
+    let mut publish = |text: &str| {
+        eval_case(c_publish, &bb, root, text, (&literals, &ranges), false, &mut ground)
+    };
     let rec = publish("3u324u321u64").map_err(|e| alloc::format!("valid nested bool: {e:?}"))?;
     assert_eq!(publish("3u324u322u64").err(), Some(Refusal::InvalidBool { value: 2 }));
     let relocs = &rec.data.allocs[0].relocs;
@@ -2736,7 +3348,12 @@ fn dyn_trait_unsizing_coercions_produce_vtable_relocs() -> Result<(), String> {
     let DataTarget::Vtable(key) = relocs[1].target else { panic!("nested vtable") };
     let named = rec.vtable_named(key).ok_or("nested vtable record")?;
     assert_eq!(ground.view().node(named.vtable.concrete), Ok(PNode::Adt(flag_adt, List::EMPTY)));
-    assert_eq!(named.object, ground.copy_from(fx.t.view(), dyn_super, None).map_err(|e| alloc::format!("dyn Super: {e:?}"))?);
+    assert_eq!(
+        named.object,
+        ground
+            .copy_from(fx.t.view(), dyn_super, None)
+            .map_err(|e| alloc::format!("dyn Super: {e:?}"))?
+    );
     assert_eq!(&rec.data.allocs[0].bytes[..8], &0u64.to_le_bytes());
     assert_eq!(rec.data.allocs[1].bytes[16], 1);
     Ok(())
@@ -2750,7 +3367,11 @@ fn offset_of_through_enum_variants() -> Result<(), String> {
     let mut w = world();
     w.strukt("Inner", &[("a", "u8"), ("b", "u32")]);
     // Tagged `#[repr(u8)]` enum: tag byte at offset 0, `Inner` (align 4) starts at offset 4.
-    w.enum_("Tagged", Some("u8"), &[("Empty", &[], None), ("Pair", &["u8", "u32"], None), ("Wrap", &["Inner"], None)]);
+    w.enum_(
+        "Tagged",
+        Some("u8"),
+        &[("Empty", &[], None), ("Pair", &["u8", "u32"], None), ("Wrap", &["Inner"], None)],
+    );
     // Outer struct holding `Tagged` after a `u8` (align 4 -> `Tagged` sits at offset 4).
     w.strukt("Outer", &[("tag", "u8"), ("en", "Tagged")]);
     // Uninhabited 1-ZST enum + single-present-variant enum (`Variants::Single { index: 0 }`).
@@ -2774,11 +3395,17 @@ fn offset_of_through_enum_variants() -> Result<(), String> {
     // variant layout and check nested additivity.
     let pair_0 = eval_int(&mut w, "PAIR_0")?;
     let pair_1 = eval_int(&mut w, "PAIR_1")?;
-    assert!(pair_0 >= 1 && pair_1 >= 4 && pair_0 != pair_1, "Tagged::Pair fields follow tag: pair_0={pair_0}, pair_1={pair_1}");
+    assert!(
+        pair_0 >= 1 && pair_1 >= 4 && pair_0 != pair_1,
+        "Tagged::Pair fields follow tag: pair_0={pair_0}, pair_1={pair_1}"
+    );
 
     let wrap_a = eval_int(&mut w, "WRAP_A")?;
     let wrap_b = eval_int(&mut w, "WRAP_B")?;
-    assert_eq!(wrap_a, 8, "Inner has b:u32 at 0 and a:u8 at 4, after 4-byte aligned start at 4 => 8");
+    assert_eq!(
+        wrap_a, 8,
+        "Inner has b:u32 at 0 and a:u8 at 4, after 4-byte aligned start at 4 => 8"
+    );
     assert_eq!(wrap_b, 4, "Inner::b (u32) at offset 0 inside Inner at offset 4 => 4");
 
     let outer_wrap_b = eval_int(&mut w, "OUTER_WRAP_B")?;
@@ -2918,13 +3545,14 @@ fn or_pattern_bindings_share_one_home_across_alternatives() {
     w.enum_(
         "Edition",
         Some("u8"),
-        &[("E2015", &[], Some("0")), ("E2018", &[], Some("1")), ("E2021", &[], Some("2")), ("E2024", &[], Some("3"))],
+        &[
+            ("E2015", &[], Some("0")),
+            ("E2018", &[], Some("1")),
+            ("E2021", &[], Some("2")),
+            ("E2024", &[], Some("3")),
+        ],
     );
-    w.enum_(
-        "OptEd",
-        None,
-        &[("None", &[], None), ("Some", &["Edition"], None)],
-    );
+    w.enum_("OptEd", None, &[("None", &[], None), ("Some", &["Edition"], None)]);
     w.enum_(
         "Reason",
         None,
@@ -3056,8 +3684,14 @@ fn invalid_widths_and_signed_division_boundaries_are_refused() {
     }
     // Nonzero padding does not make a zero divisor nonzero.
     for signed in [false, true] {
-        assert_eq!(int_binop(BinOp::Div, 1, 256, 8, signed, (8, signed), Plant::None), Err(Refusal::DivByZero));
-        assert_eq!(int_binop(BinOp::Rem, 1, 256, 8, signed, (8, signed), Plant::None), Err(Refusal::RemByZero));
+        assert_eq!(
+            int_binop(BinOp::Div, 1, 256, 8, signed, (8, signed), Plant::None),
+            Err(Refusal::DivByZero)
+        );
+        assert_eq!(
+            int_binop(BinOp::Rem, 1, 256, 8, signed, (8, signed), Plant::None),
+            Err(Refusal::RemByZero)
+        );
     }
     assert!(matches!(
         int_binop(BinOp::Shr, 1, 128, 128, false, (32, false), Plant::None),
@@ -3090,7 +3724,8 @@ fn missing_literal_ranges_are_absent() {
 fn discriminant_successors_use_target_word_width() -> Result<(), ConstError> {
     let mut w = world();
     let signed = w.enum_("Signed", None, &[("A", &[], Some("2147483647")), ("B", &[], None)]);
-    let unsigned = w.enum_("Unsigned", Some("usize"), &[("A", &[], Some("4294967295")), ("B", &[], None)]);
+    let unsigned =
+        w.enum_("Unsigned", Some("usize"), &[("A", &[], Some("4294967295")), ("B", &[], None)]);
     w.assert_build();
     for width in [4, 8] {
         w.reset_with_ptr_bytes(width);
@@ -3098,10 +3733,15 @@ fn discriminant_successors_use_target_word_width() -> Result<(), ConstError> {
         w.eval("Unsigned_A_DISC")?;
         let layouts = Layouts::with_ptr_bytes_in(width);
         for (adt, max) in [(signed, i128::from(i32::MAX)), (unsigned, i128::from(u32::MAX))] {
-            assert!(matches!(eval_discriminant(&w, &layouts, adt, 0)?, Answer::Done(d) if d == max));
+            assert!(
+                matches!(eval_discriminant(&w, &layouts, adt, 0)?, Answer::Done(d) if d == max)
+            );
             let next = eval_discriminant(&w, &layouts, adt, 1);
             if width == 4 {
-                assert!(matches!(next, Err(ConstError { refusal: Refusal::DiscriminantOverflow { variant: 1 }, .. })));
+                assert!(matches!(
+                    next,
+                    Err(ConstError { refusal: Refusal::DiscriminantOverflow { variant: 1 }, .. })
+                ));
             } else {
                 assert!(matches!(next?, Answer::Done(d) if d == max + 1));
             }
@@ -3112,11 +3752,15 @@ fn discriminant_successors_use_target_word_width() -> Result<(), ConstError> {
 
 #[test]
 fn discriminant_reads_require_the_target_record() -> Result<(), ConstError> {
-    use blaze_typeck::List;
     use crate::{Need, NeedKind};
+    use blaze_typeck::List;
 
     let mut w = world();
-    let adt = w.enum_("Word", Some("usize"), &[("Bytes", &[], Some("size_of::<usize>()")), ("Next", &[], None)]);
+    let adt = w.enum_(
+        "Word",
+        Some("usize"),
+        &[("Bytes", &[], Some("size_of::<usize>()")), ("Next", &[], None)],
+    );
     w.konst("IS_BYTES", "bool", "match Word::Bytes { Word::Bytes => true, Word::Next => false }");
     w.assert_build();
     let item = w.key("Word_Bytes_DISC");
@@ -3129,9 +3773,13 @@ fn discriminant_reads_require_the_target_record() -> Result<(), ConstError> {
         ));
         let foreign = Layouts::with_ptr_bytes_in(other);
         let expected = Need { kind: NeedKind::Value, item, args: List::EMPTY };
-        assert!(matches!(eval_discriminant(&w, &foreign, adt, 0)?, Answer::Need(need) if need == expected));
+        assert!(
+            matches!(eval_discriminant(&w, &foreign, adt, 0)?, Answer::Need(need) if need == expected)
+        );
         let layouts = Layouts::with_ptr_bytes_in(width);
-        assert!(matches!(eval_discriminant(&w, &layouts, adt, 0)?, Answer::Done(d) if d == i128::from(width)));
+        assert!(
+            matches!(eval_discriminant(&w, &layouts, adt, 0)?, Answer::Done(d) if d == i128::from(width))
+        );
         let record = w.eval("IS_BYTES")?;
         assert_eq!(int_of(record), Ok(1));
         assert!(record.reads.contains(&key.0));

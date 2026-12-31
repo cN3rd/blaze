@@ -33,10 +33,10 @@
 
 use core::{cell::Cell, fmt};
 
-use blaze_build_script::probe_ask::Needs;
-use blaze_ids::id::ContentId;
 use alloc::collections::{BTreeMap, btree_map::Entry};
 use alloc::vec::Vec;
+use blaze_build_script::probe_ask::Needs;
+use blaze_ids::id::ContentId;
 use blaze_scope::resolve::{SourceTexts, Unread};
 
 use crate::script_setting::toolchain_of;
@@ -91,7 +91,11 @@ pub struct FeatureMemoryError {
 
 impl fmt::Display for FeatureMemoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the record {:x} is held with other bytes (rule 21: the key misses an input)", self.key)
+        write!(
+            f,
+            "the record {:x} is held with other bytes (rule 21: the key misses an input)",
+            self.key
+        )
     }
 }
 
@@ -126,7 +130,11 @@ pub struct Phase {
 }
 
 impl Phase {
-    pub(crate) fn krate<'r, 'w>(&self, world: &'r World<'w>, at: usize) -> Result<&'r Crate<'w>, FeatureKeyError<'w>> {
+    pub(crate) fn krate<'r, 'w>(
+        &self,
+        world: &'r World<'w>,
+        at: usize,
+    ) -> Result<&'r Crate<'w>, FeatureKeyError<'w>> {
         world.crates.get(at).ok_or(FeatureKeyError::NotOnShelf {
             krate: self.needs.krate(),
             root: "<crate index outside world>",
@@ -143,7 +151,13 @@ pub fn phases(world: &World<'_>, side: Side) -> Vec<Phase> {
     let mut stack = Vec::new();
     seen.resize(world.crates.len(), false);
     for needs in [Needs::Core, Needs::Std] {
-        let Some(root) = world.crates.iter().position(|krate| toolchain_of(krate, side) && krate.input.name == needs.krate()) else { continue };
+        let Some(root) = world
+            .crates
+            .iter()
+            .position(|krate| toolchain_of(krate, side) && krate.input.name == needs.krate())
+        else {
+            continue;
+        };
         let mut crates = Vec::new();
         stack.clear();
         stack.push(root);
@@ -242,7 +256,10 @@ impl fmt::Display for FeatureKeyError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FeatureKeyError::NotOnShelf { krate, root } => {
-                write!(f, "library features: the toolchain crate `{krate}` has its root {root} in no shelf tree, so no key covers its text (rule 21)")
+                write!(
+                    f,
+                    "library features: the toolchain crate `{krate}` has its root {root} in no shelf tree, so no key covers its text (rule 21)"
+                )
             }
         }
     }
@@ -252,13 +269,22 @@ impl core::error::Error for FeatureKeyError<'_> {}
 
 /// The key of the listing of `phases` (made by [`phases`] from `world`) for `triple` by `tool`:
 /// see the module's words for what it covers. Made from the world alone: no file is read.
-pub fn features_key<'w>(world: &World<'w>, phases: &[Phase], triple: &str, tool: ContentId) -> Result<ContentId, FeatureKeyError<'w>> {
+pub fn features_key<'w>(
+    world: &World<'w>,
+    phases: &[Phase],
+    triple: &str,
+    tool: ContentId,
+) -> Result<ContentId, FeatureKeyError<'w>> {
     let mut bytes = Vec::new();
     write_features_key(world, phases, triple, tool, &mut bytes)
 }
 
 fn write_features_key<'w>(
-    world: &World<'w>, phases: &[Phase], triple: &str, tool: ContentId, bytes: &mut Vec<u8>
+    world: &World<'w>,
+    phases: &[Phase],
+    triple: &str,
+    tool: ContentId,
+    bytes: &mut Vec<u8>,
 ) -> Result<ContentId, FeatureKeyError<'w>> {
     bytes.extend_from_slice(&tool.0);
     part(bytes, triple.as_bytes());
@@ -273,7 +299,8 @@ fn write_features_key<'w>(
     }
     bytes.push(0);
     for (tree, path, text) in world.texts.corrected() {
-        let origin = crate::index(*tree).checked_sub(1).and_then(|at| world.texts.origins().get(at));
+        let origin =
+            crate::index(*tree).checked_sub(1).and_then(|at| world.texts.origins().get(at));
         if !matches!(origin, Some(PackOrigin::Shelf { .. })) {
             continue;
         }
@@ -358,13 +385,27 @@ impl fmt::Display for FeatureRecordError {
         match &self.why {
             FeatureRecordWhy::Short { at } => write!(f, "it ends before byte {at}"),
             FeatureRecordWhy::Magic => write!(f, "it is not a library-features record (no `BZLF`)"),
-            FeatureRecordWhy::Version { found } => write!(f, "form {found}, this blaze reads form {VERSION}: an old home's record (rule 26)"),
+            FeatureRecordWhy::Version { found } => write!(
+                f,
+                "form {found}, this blaze reads form {VERSION}: an old home's record (rule 26)"
+            ),
             FeatureRecordWhy::Key { found } => write!(f, "it states the key {found:x}"),
-            FeatureRecordWhy::Phases { count } => write!(f, "unexpected phase count {count} for this world (at most {MOST_PHASES})"),
-            FeatureRecordWhy::Needs { at, found } => write!(f, "byte {at}: unexpected phase {found} for this world (core then std when present, each once)"),
+            FeatureRecordWhy::Phases { count } => {
+                write!(f, "unexpected phase count {count} for this world (at most {MOST_PHASES})")
+            }
+            FeatureRecordWhy::Needs { at, found } => write!(
+                f,
+                "byte {at}: unexpected phase {found} for this world (core then std when present, each once)"
+            ),
             FeatureRecordWhy::Utf8 { at, cause } => write!(f, "name at byte {at}: {cause}"),
-            FeatureRecordWhy::Order { needs } => write!(f, "the {} phase's names are not sorted, once each, mentioned apart from declared", needs.krate()),
-            FeatureRecordWhy::Trailing { at } => write!(f, "bytes after the last name, from byte {at}"),
+            FeatureRecordWhy::Order { needs } => write!(
+                f,
+                "the {} phase's names are not sorted, once each, mentioned apart from declared",
+                needs.krate()
+            ),
+            FeatureRecordWhy::Trailing { at } => {
+                write!(f, "bytes after the last name, from byte {at}")
+            }
             FeatureRecordWhy::TooLarge => write!(f, "a count or a name past a u32"),
         }
     }
@@ -386,7 +427,10 @@ fn u32_of(n: usize, key: ContentId) -> Result<u32, FeatureRecordError> {
 impl PhaseListing<'_> {
     fn validate(&self) -> Result<(), FeatureRecordWhy> {
         let once = |names: &[&str]| names.iter().zip(names.iter().skip(1)).all(|(a, b)| a < b);
-        if !once(&self.declared) || !once(&self.mentioned) || self.mentioned.iter().any(|name| self.declared.binary_search(name).is_ok()) {
+        if !once(&self.declared)
+            || !once(&self.mentioned)
+            || self.mentioned.iter().any(|name| self.declared.binary_search(name).is_ok())
+        {
             return Err(FeatureRecordWhy::Order { needs: self.needs });
         }
         Ok(())
@@ -404,7 +448,10 @@ pub fn encode(key: ContentId, listed: &[PhaseListing<'_>]) -> Result<Vec<u8>, Fe
     for (index, phase) in listed.iter().enumerate() {
         let code = needs_code(phase.needs);
         if code < next {
-            return Err(FeatureRecordError { key, why: FeatureRecordWhy::Needs { at: HEADER + index * PHASE_ROW, found: code } });
+            return Err(FeatureRecordError {
+                key,
+                why: FeatureRecordWhy::Needs { at: HEADER + index * PHASE_ROW, found: code },
+            });
         }
         next = code + 1;
         phase.validate().map_err(|why| FeatureRecordError { key, why })?;
@@ -412,7 +459,10 @@ pub fn encode(key: ContentId, listed: &[PhaseListing<'_>]) -> Result<Vec<u8>, Fe
             u32_of(names.len(), key)?;
             for name in names.iter() {
                 u32_of(name.len(), key)?;
-                size = size.checked_add(4).and_then(|n| n.checked_add(name.len())).filter(|&n| isize::try_from(n).is_ok())
+                size = size
+                    .checked_add(4)
+                    .and_then(|n| n.checked_add(name.len()))
+                    .filter(|&n| isize::try_from(n).is_ok())
                     .ok_or(FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
             }
         }
@@ -479,7 +529,10 @@ impl<'b> Cursor<'b> {
 
 /// The listing the record `bytes` holds, read in place (each name borrows `bytes`), checked to
 /// be the record of `key` in this form.
-pub fn decode<'b>(key: ContentId, bytes: &'b [u8]) -> Result<Vec<PhaseListing<'b>>, FeatureRecordError> {
+pub fn decode<'b>(
+    key: ContentId,
+    bytes: &'b [u8],
+) -> Result<Vec<PhaseListing<'b>>, FeatureRecordError> {
     ({ decoded(key, bytes) }).map_err(|why| FeatureRecordError { key, why })
 }
 
@@ -492,7 +545,8 @@ fn decoded<'b>(key: ContentId, bytes: &'b [u8]) -> Result<Vec<PhaseListing<'b>>,
     if version != VERSION {
         return Err(FeatureRecordWhy::Version { found: version });
     }
-    let found: [u8; 32] = cursor.take(32)?.try_into().map_err(|_| FeatureRecordWhy::Short { at: cursor.at })?;
+    let found: [u8; 32] =
+        cursor.take(32)?.try_into().map_err(|_| FeatureRecordWhy::Short { at: cursor.at })?;
     if found != key.0 {
         return Err(FeatureRecordWhy::Key { found: ContentId(found) });
     }
@@ -533,7 +587,10 @@ fn decoded<'b>(key: ContentId, bytes: &'b [u8]) -> Result<Vec<PhaseListing<'b>>,
 
 #[cfg(test)]
 mod tests {
-    use super::{Cursor, FeatureMemory, FeatureRecordWhy, FeatureRecords, HEADER, PHASE_ROW, PhaseListing, decode, encode};
+    use super::{
+        Cursor, FeatureMemory, FeatureRecordWhy, FeatureRecords, HEADER, PHASE_ROW, PhaseListing,
+        decode, encode,
+    };
     use crate::{must_err, must_ok};
     use blaze_build_script::probe_ask::Needs;
     use blaze_ids::id::ContentId;
@@ -589,7 +646,11 @@ mod tests {
             let Err(err) = encode(key, &bad) else { panic!("phase order") };
             assert_eq!(err.why, FeatureRecordWhy::Needs { at: HEADER + PHASE_ROW, found: 0 });
         }
-        let too_many = [phase(Needs::Core, &[], &[]), phase(Needs::Std, &[], &[]), phase(Needs::Std, &[], &[])];
+        let too_many = [
+            phase(Needs::Core, &[], &[]),
+            phase(Needs::Std, &[], &[]),
+            phase(Needs::Std, &[], &[]),
+        ];
         let Err(err) = encode(key, &too_many) else { panic!("count") };
         assert_eq!(err.why, FeatureRecordWhy::Phases { count: 3 });
         let good = [phase(Needs::Core, &["a", "c"], &["b"]), phase(Needs::Std, &[], &[])];

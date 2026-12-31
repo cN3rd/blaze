@@ -31,16 +31,17 @@
 //! fn by a missing answer.
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::machine::sig;
 use blaze_surface::Range;
 use blaze_typeck as tc;
+use blaze_zir::body::machine::sig;
 
 use super::source::NamesSource;
 use super::types::Why;
 
 /// Why a module-level foreign fn's header is refused.
 const UNANSWERED: &str = "a fn with no body whose `extern` block the names source did not answer (`extern_abi`: the items row's `foreign` field)";
-const OTHER_ABI: &str = "a fn of an `extern` block whose ABI string names no ABI of the pinned nightly (E0703)";
+const OTHER_ABI: &str =
+    "a fn of an `extern` block whose ABI string names no ABI of the pinned nightly (E0703)";
 
 /// What a module-level block's ABI string says of the fns it declares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +69,14 @@ pub(super) fn block_abi(written: &str) -> Option<BlockAbi> {
 /// `extern` block declares it; `own` when none does. Only a free fn with no body can be one
 /// (a member of a trait or impl, or a fn or static with a body, never is: "External blocks",
 /// [items.extern.fn.body] "they must not have a body"), so nothing else asks the source.
-pub(super) fn module_foreign_header<'n, S: NamesSource<'n>>(names: S, lib: LibKey, member: bool, flags: u32, own: tc::FnPtrHeader, whole: Range) -> Result<tc::FnPtrHeader, Why> {
+pub(super) fn module_foreign_header<'n, S: NamesSource<'n>>(
+    names: S,
+    lib: LibKey,
+    member: bool,
+    flags: u32,
+    own: tc::FnPtrHeader,
+    whole: Range,
+) -> Result<tc::FnPtrHeader, Why> {
     if member || flags & sig::HAS_BODY != 0 {
         return Ok(own);
     }
@@ -104,9 +112,14 @@ mod tests {
         assert_eq!(block_abi("Rust"), Some(BlockAbi::Checker(tc::Abi::Rust)));
         assert_eq!(block_abi("llvm-intrinsic"), Some(BlockAbi::LlvmIntrinsic));
         assert_eq!(block_abi("aapcs"), Some(BlockAbi::Checker(tc::Abi::Aapcs)));
-        assert_eq!(block_abi("rust-preserve-none"), Some(BlockAbi::Checker(tc::Abi::RustPreserveNone)));
+        assert_eq!(
+            block_abi("rust-preserve-none"),
+            Some(BlockAbi::Checker(tc::Abi::RustPreserveNone))
+        );
         assert_eq!(block_abi("no-such-abi"), None);
-        println!("block abi: C, C-unwind, system, Rust, aapcs, rust-preserve-none read; llvm-intrinsic by name; no-such-abi refused");
+        println!(
+            "block abi: C, C-unwind, system, Rust, aapcs, rust-preserve-none read; llvm-intrinsic by name; no-such-abi refused"
+        );
     }
 
     /// Every ABI string of the pinned nightly's `ExternAbi` (rustc_abi extern_abi.rs, the
@@ -117,10 +130,46 @@ mod tests {
     #[test]
     fn every_nightly_abi_string_is_one_checker_abi() {
         const NIGHTLY: [&str; 40] = [
-            "C", "C-unwind", "Rust", "Swift", "aapcs", "aapcs-unwind", "avr-interrupt", "avr-non-blocking-interrupt", "cdecl", "cdecl-unwind",
-            "cmse-nonsecure-call", "cmse-nonsecure-entry", "custom", "efiapi", "fastcall", "fastcall-unwind", "gpu-kernel", "llvm-intrinsic", "msp430-interrupt", "ptx-kernel",
-            "riscv-interrupt-m", "riscv-interrupt-s", "rust-call", "rust-cold", "rust-invalid", "rust-preserve-none", "stdcall", "stdcall-unwind", "system", "system-unwind",
-            "sysv64", "sysv64-unwind", "tail", "thiscall", "thiscall-unwind", "vectorcall", "vectorcall-unwind", "win64", "win64-unwind", "x86-interrupt",
+            "C",
+            "C-unwind",
+            "Rust",
+            "Swift",
+            "aapcs",
+            "aapcs-unwind",
+            "avr-interrupt",
+            "avr-non-blocking-interrupt",
+            "cdecl",
+            "cdecl-unwind",
+            "cmse-nonsecure-call",
+            "cmse-nonsecure-entry",
+            "custom",
+            "efiapi",
+            "fastcall",
+            "fastcall-unwind",
+            "gpu-kernel",
+            "llvm-intrinsic",
+            "msp430-interrupt",
+            "ptx-kernel",
+            "riscv-interrupt-m",
+            "riscv-interrupt-s",
+            "rust-call",
+            "rust-cold",
+            "rust-invalid",
+            "rust-preserve-none",
+            "stdcall",
+            "stdcall-unwind",
+            "system",
+            "system-unwind",
+            "sysv64",
+            "sysv64-unwind",
+            "tail",
+            "thiscall",
+            "thiscall-unwind",
+            "vectorcall",
+            "vectorcall-unwind",
+            "win64",
+            "win64-unwind",
+            "x86-interrupt",
         ];
         let mut seen: [Option<tc::Abi>; 40] = [None; 40];
         for (i, s) in NIGHTLY.iter().enumerate() {
@@ -129,8 +178,14 @@ mod tests {
             assert!(!seen.contains(&Some(abi)), "`{s}` names an ABI another string names");
             seen[i] = Some(abi);
             let h = tc::FnPtrHeader { abi, safety: tc::Safety::Unsafe, c_variadic: false };
-            assert_eq!(tc::FnPtrHeader::from_bits(h.bits()), Some(h), "`{s}`'s header round-trips its byte");
+            assert_eq!(
+                tc::FnPtrHeader::from_bits(h.bits()),
+                Some(h),
+                "`{s}`'s header round-trips its byte"
+            );
         }
-        println!("abi table: 40 nightly ABI strings, 40 checker ABIs, each round-trips its name and its byte");
+        println!(
+            "abi table: 40 nightly ABI strings, 40 checker ABIs, each round-trips its name and its byte"
+        );
     }
 }

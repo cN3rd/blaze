@@ -39,7 +39,14 @@ fn world() -> (Fx, ItemKey, ItemKey) {
     let p0 = fx.param(0);
     let cond = fx.condition("small::<T>()", small);
     let holds = fx.holds(cond, &[p0]);
-    fx.imp("impl<T> Flat for T where const { small::<T>() }", 1, p0, Some((flat, &[])), &[], std::vec![holds]);
+    fx.imp(
+        "impl<T> Flat for T where const { small::<T>() }",
+        1,
+        p0,
+        Some((flat, &[])),
+        &[],
+        std::vec![holds],
+    );
     let unit = fx.unit();
     let bound = fx.bound(flat, &[p0]);
     fx.func("need", 1, &[p0], unit, std::vec![bound]);
@@ -118,5 +125,9 @@ fn control_where_const_dropped() {
     let (fx, main, _) = world();
     let (b, root) = body();
     let c = check_body(&fx, &b, main, root, Plant::None, InferPlant::DropConstClauses);
-    assert!(!differences(&fx, &b, &c, &WANT).is_empty(), "the dropped condition was not caught: {:?}", c.diags);
+    assert!(
+        !differences(&fx, &b, &c, &WANT).is_empty(),
+        "the dropped condition was not caught: {:?}",
+        c.diags
+    );
 }

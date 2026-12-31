@@ -30,9 +30,12 @@
 //! vouches for one ([`Statement`]) live here once; the plain store's reader and writer and the
 //! remote's objects use these, and declare none of their own (rule 30).
 
-
 use alloc::string::String;
-use core::{alloc::Allocator, fmt, ops::{Deref, Range}};
+use core::{
+    alloc::Allocator,
+    fmt,
+    ops::{Deref, Range},
+};
 
 use blaze_ids::ContentId;
 
@@ -144,7 +147,12 @@ impl SegmentRef {
     /// The reference, or why not: a length out of [`SegmentLen`]'s bounds
     /// ([`WireError::SegmentLen`]), or an index that starts inside the header, is not on
     /// [`ALIGN`] or does not end where the footer starts ([`WireError::Index`]).
-    pub const fn new(digest: SegmentId, len: u64, index_at: u64, count: u32) -> Result<SegmentRef, WireError> {
+    pub const fn new(
+        digest: SegmentId,
+        len: u64,
+        index_at: u64,
+        count: u32,
+    ) -> Result<SegmentRef, WireError> {
         let len = match SegmentLen::new(len) {
             Ok(len) => len,
             Err(why) => return Err(why),
@@ -344,9 +352,13 @@ pub enum WireError {
 impl fmt::Display for WireError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            WireError::Length { len, wanted } => write!(f, "{len} bytes where the form is {wanted}"),
+            WireError::Length { len, wanted } => {
+                write!(f, "{len} bytes where the form is {wanted}")
+            }
             WireError::Magic { found } => write!(f, "it starts with {found:02x?}, not its magic"),
-            WireError::Format { found, wanted } => write!(f, "it is of format {found}; this blaze reads {wanted}"),
+            WireError::Format { found, wanted } => {
+                write!(f, "it is of format {found}; this blaze reads {wanted}")
+            }
             WireError::Padding { at } => write!(f, "its padding byte at {at} is not zero"),
             WireError::Tier { found } => write!(f, "its tier byte {found} names no tier"),
             WireError::SegmentLen { len } => write!(
@@ -392,28 +404,65 @@ pub enum Refused {
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refused::Untrusted { signer } => write!(f, "its signer {} is not a builder trusted for its namespace", const_hex::display(signer)),
+            Refused::Untrusted { signer } => write!(
+                f,
+                "its signer {} is not a builder trusted for its namespace",
+                const_hex::display(signer)
+            ),
             Refused::Expired { signer, issued } => {
-                write!(f, "its signer {} was not trusted when it was issued, at {issued}", const_hex::display(signer))
+                write!(
+                    f,
+                    "its signer {} was not trusted when it was issued, at {issued}",
+                    const_hex::display(signer)
+                )
             }
-            Refused::Signature { signer } => write!(f, "its signature does not hold under its signer {}", const_hex::display(signer)),
+            Refused::Signature { signer } => write!(
+                f,
+                "its signature does not hold under its signer {}",
+                const_hex::display(signer)
+            ),
             Refused::Namespace { found, wanted } => {
-                write!(f, "it is of namespace {:016x}, and it was asked of {:016x}", found.0, wanted.0)
+                write!(
+                    f,
+                    "it is of namespace {:016x}, and it was asked of {:016x}",
+                    found.0, wanted.0
+                )
             }
             Refused::Toolchain { found, wanted } => {
                 write!(f, "it was built by toolchain {found:?}, and this machine reads {wanted:?}")
             }
             Refused::Segment { found, wanted } => {
-                write!(f, "it is about segment {:?}, and the segment found is {:?}", found.0, wanted.0)
+                write!(
+                    f,
+                    "it is about segment {:?}, and the segment found is {:?}",
+                    found.0, wanted.0
+                )
             }
             Refused::Length { found, wanted } => {
-                write!(f, "it says {} bytes, and the segment found is {}", found.get(), wanted.get())
+                write!(
+                    f,
+                    "it says {} bytes, and the segment found is {}",
+                    found.get(),
+                    wanted.get()
+                )
             }
             Refused::Digest { found, wanted } => {
-                write!(f, "the fetched bytes digest to {found:?}, not the segment's id {:?}", wanted.0)
+                write!(
+                    f,
+                    "the fetched bytes digest to {found:?}, not the segment's id {:?}",
+                    wanted.0
+                )
             }
-            Refused::Revoked { signer } => write!(f, "its signer {} was revoked by its namespace's key list", const_hex::display(signer)),
-            Refused::Role { signer } => write!(f, "its signer {} is not in the role that may sign it", const_hex::display(signer)),
+            Refused::Revoked { signer } => write!(
+                f,
+                "its signer {} was revoked by its namespace's key list",
+                const_hex::display(signer)
+            ),
+            Refused::Role { signer } => write!(
+                f,
+                "its signer {} is not in the role that may sign it",
+                const_hex::display(signer)
+            ),
         }
     }
 }
@@ -477,14 +526,20 @@ impl fmt::Display for TwoValues {
             Holder::Committed => "a committed",
             Holder::ThisProcess => "this process's",
         };
-        write!(f, "two values under one key {:?} (rule 21: the key misses an input of its value): {held} record of kind {} and {} bytes", self.key, self.held_tag.0, self.held_len)?;
+        write!(
+            f,
+            "two values under one key {:?} (rule 21: the key misses an input of its value): {held} record of kind {} and {} bytes",
+            self.key, self.held_tag.0, self.held_len
+        )?;
         match self.len {
             Some(len) => write!(f, ", and a put of kind {} and {len} bytes", self.tag.0)?,
             None => write!(f, ", where a read asked kind {}", self.tag.0)?,
         }
         match (self.differs_at, self.len) {
             (Some(at), _) => write!(f, ", first differing at byte {at}"),
-            (None, Some(len)) if len == self.held_len && self.tag == self.held_tag => f.write_str(", their bytes not at hand (their checksums differ)"),
+            (None, Some(len)) if len == self.held_len && self.tag == self.held_tag => {
+                f.write_str(", their bytes not at hand (their checksums differ)")
+            }
             (None, _) => Ok(()),
         }
     }
@@ -513,17 +568,35 @@ pub enum RowRefused {
 impl fmt::Display for RowRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RowRefused::TooLong { len, most } => write!(f, "its length {len} is past the segment cap of {most} bytes"),
-            RowRefused::Unaligned { index_at, align } => write!(f, "its index at byte {index_at} is not aligned to {align}"),
+            RowRefused::TooLong { len, most } => {
+                write!(f, "its length {len} is past the segment cap of {most} bytes")
+            }
+            RowRefused::Unaligned { index_at, align } => {
+                write!(f, "its index at byte {index_at} is not aligned to {align}")
+            }
             RowRefused::NotItsEnd { index_at, count, end: Some(end), len } => {
-                write!(f, "its {count} index entries from byte {index_at} end at byte {end}, not at its footer in its {len} bytes")
+                write!(
+                    f,
+                    "its {count} index entries from byte {index_at} end at byte {end}, not at its footer in its {len} bytes"
+                )
             }
             RowRefused::NotItsEnd { index_at, count, end: None, len } => {
-                write!(f, "its {count} index entries from byte {index_at} end past any length, not at its footer in its {len} bytes")
+                write!(
+                    f,
+                    "its {count} index entries from byte {index_at} end past any length, not at its footer in its {len} bytes"
+                )
             }
-            RowRefused::NewerGeneration { row, manifest } => write!(f, "it was made in generation {row}, after the manifest's generation {manifest}"),
-            RowRefused::NewerTouch { row, manifest } => write!(f, "it was touched in generation {row}, after the manifest's generation {manifest}"),
-            RowRefused::Flags { flags } => write!(f, "its flags {flags:#x} are not ones a row holds"),
+            RowRefused::NewerGeneration { row, manifest } => write!(
+                f,
+                "it was made in generation {row}, after the manifest's generation {manifest}"
+            ),
+            RowRefused::NewerTouch { row, manifest } => write!(
+                f,
+                "it was touched in generation {row}, after the manifest's generation {manifest}"
+            ),
+            RowRefused::Flags { flags } => {
+                write!(f, "its flags {flags:#x} are not ones a row holds")
+            }
         }
     }
 }
@@ -641,9 +714,13 @@ impl fmt::Display for StoreError {
             StoreError::Checksum { tag, key } => {
                 write!(f, "the record of kind {} key {key:?} fails its checksum", tag.0)
             }
-            StoreError::Os { call, what, errno } => write!(f, "{call} on {what} failed: errno {errno}"),
+            StoreError::Os { call, what, errno } => {
+                write!(f, "{call} on {what} failed: errno {errno}")
+            }
             StoreError::Remote { what, status } => write!(f, "the remote cache: {what} ({status})"),
-            StoreError::Refused { segment, why } => write!(f, "segment {:?} refused: {why}", segment.0),
+            StoreError::Refused { segment, why } => {
+                write!(f, "segment {:?} refused: {why}", segment.0)
+            }
             StoreError::Layout { segment, what, at } => {
                 write!(f, "segment {:?} is not a segment: {what} at byte {at}", segment.0)
             }
@@ -655,10 +732,17 @@ impl fmt::Display for StoreError {
                 write!(f, "generation {generation}'s manifest: {what} at byte {at}")
             }
             StoreError::Row { generation, segment, at, why } => {
-                write!(f, "generation {generation}'s manifest: segment {segment:016x} (its row at byte {at}) is not one a commit writes: {why}")
+                write!(
+                    f,
+                    "generation {generation}'s manifest: segment {segment:016x} (its row at byte {at}) is not one a commit writes: {why}"
+                )
             }
             StoreError::Shape { namespace, why } => {
-                write!(f, "a segment of namespace {:016x} is refused before it is written: {why}", namespace.0)
+                write!(
+                    f,
+                    "a segment of namespace {:016x} is refused before it is written: {why}",
+                    namespace.0
+                )
             }
             StoreError::TwoValues(two) => write!(f, "{two}"),
             StoreError::Namespace { found, wanted } => write!(
@@ -670,24 +754,44 @@ impl fmt::Display for StoreError {
                 write!(f, "segment {:?}: {len} bytes fetched, {wanted} named", segment.0)
             }
             StoreError::Lost { segment, generation, what } => {
-                write!(f, "segment {segment:016x}, named by generation {generation}: {what}; its records are dropped")
+                write!(
+                    f,
+                    "segment {segment:016x}, named by generation {generation}: {what}; its records are dropped"
+                )
             }
-            StoreError::Unfinished { what } => write!(f, "the store's driver ended {what} without an outcome"),
-            StoreError::Stalled { waited_for } => write!(f, "the store stalled waiting for {waited_for}"),
+            StoreError::Unfinished { what } => {
+                write!(f, "the store's driver ended {what} without an outcome")
+            }
+            StoreError::Stalled { waited_for } => {
+                write!(f, "the store stalled waiting for {waited_for}")
+            }
             StoreError::TooLong { tag, key, len } => {
-                write!(f, "the record of kind {} key {key:?} is {len} bytes: too long for a segment", tag.0)
+                write!(
+                    f,
+                    "the record of kind {} key {key:?} is {len} bytes: too long for a segment",
+                    tag.0
+                )
             }
             StoreError::NotWritable { namespace } => {
                 write!(f, "namespace {:016x} is not written by this machine", namespace.0)
             }
             StoreError::Uncommitted { tag, key } => {
-                write!(f, "the record of kind {} key {key:?} is put but not committed: it has no mapped place yet", tag.0)
+                write!(
+                    f,
+                    "the record of kind {} key {key:?} is put but not committed: it has no mapped place yet",
+                    tag.0
+                )
             }
             StoreError::Io { doing, file, error } => write!(f, "{doing} {file} failed: {error}"),
             StoreError::Unasked { op, index, phase } => {
-                write!(f, "the driver completed effect {op} (index {index}) that the store did not ask for while {phase}")
+                write!(
+                    f,
+                    "the driver completed effect {op} (index {index}) that the store did not ask for while {phase}"
+                )
             }
-            StoreError::Head { what, at } => write!(f, "the store's head is not one this blaze made: {what} at byte {at}"),
+            StoreError::Head { what, at } => {
+                write!(f, "the store's head is not one this blaze made: {what} at byte {at}")
+            }
             StoreError::Changed { segment, generation, len, named } => write!(
                 f,
                 "segment {segment} is {len} bytes, and generation {generation} names {named}: changed outside blaze"
@@ -699,25 +803,43 @@ impl fmt::Display for StoreError {
                 f,
                 "one commit of {request_bytes} bytes is larger than the store's cap of {cap_bytes} bytes (plain store settings `cap_mib`): raise the cap"
             ),
-            StoreError::Busy { phase } => write!(f, "the store is {phase}, and takes no such ask then"),
+            StoreError::Busy { phase } => {
+                write!(f, "the store is {phase}, and takes no such ask then")
+            }
             StoreError::RootGone { generation, key } => {
-                write!(f, "the root {key:?} of generation {generation} names a record no segment holds")
+                write!(
+                    f,
+                    "the root {key:?} of generation {generation} names a record no segment holds"
+                )
             }
             StoreError::SweptUnder { key, segment } => write!(
                 f,
                 "a root of this commit names the record {key:?}, read from segment {segment:016x}, which another process's cleanup slice replaced since, after the commit carried such records forward as many rounds as it may (or this one could not be carried): the commit is not flipped, and the next command makes its records again"
             ),
             StoreError::IndexGone { generation, root, index } => {
-                write!(f, "the indexed root {root:?} of generation {generation} names the index {index:?}, which no segment holds")
+                write!(
+                    f,
+                    "the indexed root {root:?} of generation {generation} names the index {index:?}, which no segment holds"
+                )
             }
             StoreError::NotAnIndex { root, key, tag } => {
-                write!(f, "the indexed root {root:?} names {key:?}, a record of kind {}, not an index", tag.0)
+                write!(
+                    f,
+                    "the indexed root {root:?} names {key:?}, a record of kind {}, not an index",
+                    tag.0
+                )
             }
             StoreError::IndexOver { keys, most } => {
-                write!(f, "an index of {keys} keys is past the most one holds, {most}: refused, never cut")
+                write!(
+                    f,
+                    "an index of {keys} keys is past the most one holds, {most}: refused, never cut"
+                )
             }
             StoreError::RootNamesUnheld { root, key } => {
-                write!(f, "the root `{root}` names {key:?}, which was never put (not this command's put, not held, not committed): a writer's bug, refused when the root is set")
+                write!(
+                    f,
+                    "the root `{root}` names {key:?}, which was never put (not this command's put, not held, not committed): a writer's bug, refused when the root is set"
+                )
             }
             StoreError::RemoteObject { what, object, status } => {
                 write!(f, "the remote cache: {what} for `{object}` ({status})")
@@ -793,12 +915,18 @@ pub trait Store {
 
     /// The record of kind `K` under `key`, in place in its mapped segment: for
     /// [`Layout::Plain`](crate::kind::Layout::Plain) kinds.
-    fn map<K: Kind>(&self, key: &Key<K>) -> Result<Option<Read<Self::Verified, &[u8]>>, StoreError>;
+    fn map<K: Kind>(&self, key: &Key<K>)
+    -> Result<Option<Read<Self::Verified, &[u8]>>, StoreError>;
 
     /// Files `bytes` under `key` in `namespace`, in this process's segment for that namespace.
     /// No sync. The driver computes `namespace` once per package
     /// ([`crate::kind::namespace_of`]); a store never derives one.
-    fn put<K: Kind>(&self, key: &Key<K>, namespace: Namespace, bytes: &[u8]) -> Result<Put, StoreError>;
+    fn put<K: Kind>(
+        &self,
+        key: &Key<K>,
+        namespace: Namespace,
+        bytes: &[u8],
+    ) -> Result<Put, StoreError>;
 
     /// Publishes this process's segment: the generation flip.
     fn commit(&self) -> Result<Generation, StoreError>;
@@ -816,11 +944,21 @@ pub trait Source {
     /// for `keys[i]`, `None` where the source holds none (`found` is `keys.len()` long; a
     /// negative answer is cached by the caller). Every answer is of `namespace`: a source never
     /// answers from another.
-    fn find(&mut self, namespace: Namespace, keys: &[RecordRef], found: &mut [Option<Located>]) -> Result<(), StoreError>;
+    fn find(
+        &mut self,
+        namespace: Namespace,
+        keys: &[RecordRef],
+        found: &mut [Option<Located>],
+    ) -> Result<(), StoreError>;
 
     /// The bytes `range` of `segment` into `out`, exactly `range.end - range.start` of them;
     /// unchecked (the store checks a whole fetched segment's digest once).
-    fn fetch_into(&mut self, segment: &SegmentRef, range: Range<u64>, out: &mut [u8]) -> Result<(), StoreError>;
+    fn fetch_into(
+        &mut self,
+        segment: &SegmentRef,
+        range: Range<u64>,
+        out: &mut [u8],
+    ) -> Result<(), StoreError>;
 
     /// The statement that vouches for `segment`, decoded ([`Statement::decode`]) and not yet
     /// verified.
@@ -850,21 +988,36 @@ pub trait Verifier {
 pub struct NoSource;
 
 impl Source for NoSource {
-    fn find(&mut self, _namespace: Namespace, _keys: &[RecordRef], found: &mut [Option<Located>]) -> Result<(), StoreError> {
+    fn find(
+        &mut self,
+        _namespace: Namespace,
+        _keys: &[RecordRef],
+        found: &mut [Option<Located>],
+    ) -> Result<(), StoreError> {
         found.fill(None);
         Ok(())
     }
 
-    fn fetch_into(&mut self, _segment: &SegmentRef, _range: Range<u64>, _out: &mut [u8]) -> Result<(), StoreError> {
+    fn fetch_into(
+        &mut self,
+        _segment: &SegmentRef,
+        _range: Range<u64>,
+        _out: &mut [u8],
+    ) -> Result<(), StoreError> {
         Err(StoreError::Other { what: "a fetch from no shared cache, whose find found nothing" })
     }
 
     fn statement(&mut self, _segment: &SegmentRef) -> Result<Statement, StoreError> {
-        Err(StoreError::Other { what: "a statement from no shared cache, whose find found nothing" })
+        Err(StoreError::Other {
+            what: "a statement from no shared cache, whose find found nothing",
+        })
     }
 }
 
 fn field_at<const N: usize>(bytes: &[u8], at: usize) -> Result<[u8; N], WireError> {
-    bytes.get(at..).and_then(|tail| tail.first_chunk::<N>()).copied()
+    bytes
+        .get(at..)
+        .and_then(|tail| tail.first_chunk::<N>())
+        .copied()
         .ok_or(WireError::Length { len: bytes.len(), wanted: at.saturating_add(N) })
 }

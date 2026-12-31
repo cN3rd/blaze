@@ -4,16 +4,15 @@ use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
 use alloc::vec::Vec;
 use blaze_tier::{CallClobbers, Os};
 
-use super::mra::{self, MRaOpts, allocate_mfunc};
-use super::mra::fixtures::{VOID_RET_LIVE_GPRS, new_ssa};
-use crate::opt::mfunc::{
-    MCond, MFunc, MFuncOpts, MInstFlags, MOp, MReg, MShift, PReg,
-    VReg, VRegClass, mverify,
-};
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 use super::mra::MRaOut;
+use super::mra::fixtures::{VOID_RET_LIVE_GPRS, new_ssa};
+use super::mra::{self, MRaOpts, allocate_mfunc};
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 use crate::opt::mfunc::{AddrMode, MemSize, NO_VFLAG, mencode};
+use crate::opt::mfunc::{
+    MCond, MFunc, MFuncOpts, MInstFlags, MOp, MReg, MShift, PReg, VReg, VRegClass, mverify,
+};
 
 /// Shared AAPCS64 harness for post-RA fixtures with SP-relative spills starting
 /// at offset zero. Save nonvolatile registers above the spills and restore them
@@ -40,10 +39,13 @@ pub(in crate::opt) fn compile_executable(
             save_fps.push(v);
         }
     }
-    let saved_regs = must_ok_msg(u32::try_from(save_gprs.len() + save_fps.len()), "saved regs fit u32");
+    let saved_regs =
+        must_ok_msg(u32::try_from(save_gprs.len() + save_fps.len()), "saved regs fit u32");
     let saved_bytes = must_some_msg(saved_regs.checked_mul(8), "saved bytes fit u32");
     let frame_bytes = must_some_msg(
-        out.spill_bytes.checked_add(saved_bytes).and_then(|size| crate::scalar::align_u32(size, 16)),
+        out.spill_bytes
+            .checked_add(saved_bytes)
+            .and_then(|size| crate::scalar::align_u32(size, 16)),
         "test frame fits u32",
     );
 
@@ -90,7 +92,8 @@ pub(in crate::opt) fn compile_executable(
         }
         for i in func.block_inst_range(blk) {
             if matches!(func.ops[i], MOp::Ret) && frame_bytes > 0 {
-                let mut cur_off = must_ok_msg(i32::try_from(out.spill_bytes), "spill_bytes fits i32");
+                let mut cur_off =
+                    must_ok_msg(i32::try_from(out.spill_bytes), "spill_bytes fits i32");
                 for &r in save_gprs.iter() {
                     wrapped.push_inst(
                         MOp::Ldr {
@@ -209,9 +212,13 @@ pub(in crate::opt) fn check_return_passthrough(
         for op in f.ops.iter() {
             let (_, defs) = mra::explicit_phys_masks(op, &f.copy_pairs);
             assert_eq!(defs & 1, 0, "incoming X0 overwritten by {op:?}, diamond={diamond}");
-            if matches!(*op, MOp::Str {
-                addr: super::mfunc::AddrMode::BaseOff { base: MReg::P(PReg::Gpr(1)), off: 0 }, ..
-            }) {
+            if matches!(
+                *op,
+                MOp::Str {
+                    addr: super::mfunc::AddrMode::BaseOff { base: MReg::P(PReg::Gpr(1)), off: 0 },
+                    ..
+                }
+            ) {
                 stores += 1;
             }
         }
@@ -253,7 +260,10 @@ pub(in crate::opt) fn check_fp_return_passthrough(
     let values = [(); 14].map(|()| MReg::V(f.alloc_vreg(VRegClass::Fp64)));
     for (off, &dst) in (0..).step_by(8).zip(values.iter()) {
         let addr = AddrMode::BaseOff { base: MReg::gpr(0), off };
-        f.push_inst(MOp::Ldr { dst, addr, size: MemSize::D64, signed: false }, MInstFlags::MEM_READ);
+        f.push_inst(
+            MOp::Ldr { dst, addr, size: MemSize::D64, signed: false },
+            MInstFlags::MEM_READ,
+        );
     }
     for (off, src) in (0..).step_by(8).zip(values) {
         let addr = AddrMode::BaseOff { base: MReg::gpr(1), off };
@@ -360,10 +370,7 @@ fn mra_allocates_loop_with_coalescing_and_executes_on_apple_silicon() {
         MInstFlags::REMATERIALIZABLE,
     );
     func.push_parallel_copy(
-        &[
-            (MReg::V(v_acc), MReg::V(v_acc_init)),
-            (MReg::V(v_i), MReg::V(v_i_init)),
-        ],
+        &[(MReg::V(v_acc), MReg::V(v_acc_init)), (MReg::V(v_i), MReg::V(v_i_init))],
         MInstFlags::NONE,
     );
     func.push_inst(
@@ -397,10 +404,7 @@ fn mra_allocates_loop_with_coalescing_and_executes_on_apple_silicon() {
         MInstFlags::NONE,
     );
     func.push_parallel_copy(
-        &[
-            (MReg::V(v_acc), MReg::V(v_acc_next)),
-            (MReg::V(v_i), MReg::V(v_i_next)),
-        ],
+        &[(MReg::V(v_acc), MReg::V(v_acc_next)), (MReg::V(v_i), MReg::V(v_i_next))],
         MInstFlags::NONE,
     );
     let cmp = func.push_inst(
@@ -408,10 +412,7 @@ fn mra_allocates_loop_with_coalescing_and_executes_on_apple_silicon() {
         MInstFlags::NONE,
     );
     func.set_vflag_def(cmp, 0);
-    let br = func.push_inst(
-        MOp::BCond { cond: MCond::Ls, target: b_loop },
-        MInstFlags::TERMINATOR,
-    );
+    let br = func.push_inst(MOp::BCond { cond: MCond::Ls, target: b_loop }, MInstFlags::TERMINATOR);
     func.set_vflag_use(br, 0);
     func.end_block(b_loop);
 
@@ -506,10 +507,7 @@ fn mra_rematerializes_movimm_under_pressure_with_zero_spills() {
     );
 
     assert!(!func.is_ssa);
-    assert!(
-        out.stats.vregs_rematerialized > 0,
-        "32 live MovImms must trigger rematerialization"
-    );
+    assert!(out.stats.vregs_rematerialized > 0, "32 live MovImms must trigger rematerialization");
     assert_eq!(out.stats.spill_slots_used, 0, "rematerialization must require zero spill slots");
     assert_eq!(out.spill_bytes, 0);
     assert_eq!(mverify(&func), Ok(()));
@@ -616,9 +614,10 @@ fn hot_loop_copy_only_state_survives_cold_call_pressure() {
     let carried = MReg::V(f.alloc_vreg(VRegClass::Gpr64));
     let next = MReg::V(f.alloc_vreg(VRegClass::Gpr64));
     f.begin_block(entry);
-    f.push_parallel_copy(&[
-        (cursor, MReg::gpr(0)), (callee, MReg::gpr(1)), (len, MReg::gpr(2)),
-    ], MInstFlags::NONE);
+    f.push_parallel_copy(
+        &[(cursor, MReg::gpr(0)), (callee, MReg::gpr(1)), (len, MReg::gpr(2))],
+        MInstFlags::NONE,
+    );
     f.push_inst(MOp::B { target: header }, MInstFlags::TERMINATOR);
     f.end_block(entry);
     f.begin_block(header);
@@ -630,9 +629,17 @@ fn hot_loop_copy_only_state_survives_cold_call_pressure() {
     f.push_inst(MOp::B { target: latch }, MInstFlags::TERMINATOR);
     f.end_block(cold);
     f.begin_block(latch);
-    f.push_inst(MOp::SubImm {
-        dst: next, rn: cursor, imm12: 1, shift12: false, wide: true, sets_flags: false,
-    }, MInstFlags::NONE);
+    f.push_inst(
+        MOp::SubImm {
+            dst: next,
+            rn: cursor,
+            imm12: 1,
+            shift12: false,
+            wide: true,
+            sets_flags: false,
+        },
+        MInstFlags::NONE,
+    );
     f.push_parallel_copy(&[(cursor, next), (len, carried)], MInstFlags::NONE);
     f.push_inst(MOp::Cbnz { rt: cursor, target: header, wide: true }, MInstFlags::TERMINATOR);
     f.end_block(latch);
@@ -645,7 +652,8 @@ fn hot_loop_copy_only_state_survives_cold_call_pressure() {
     // all cross it. The synthetic latch has a lower weight than the header.
     let calls = [(call.0, CallClobbers::C_ABI_ARM64)];
     let opts = MRaOpts {
-        block_weights: &[2, 64, 1, 2, 1], call_clobbers: &calls,
+        block_weights: &[2, 64, 1, 2, 1],
+        call_clobbers: &calls,
         reserved_gprs: super::mfunc::a64_abi::CALLEE_SAVED_GPR_MASK,
         ..MRaOpts::default()
     };
@@ -700,13 +708,20 @@ fn hot_diamond_saves_the_selected_argument_only_at_the_cold_call() {
     f.end_block(exit);
     f.rebuild_cfg();
     let calls = [(call.0, CallClobbers::C_ABI_ARM64)];
-    let out = must_ok(allocate_mfunc(&mut f, MRaOpts {
-        block_weights: &[64, 32, 32, 64, 1, 64], call_clobbers: &calls,
-        reserved_gprs: super::mfunc::a64_abi::CALLEE_SAVED_GPR_MASK,
-        ..MRaOpts::default()
-    }));
+    let out = must_ok(allocate_mfunc(
+        &mut f,
+        MRaOpts {
+            block_weights: &[64, 32, 32, 64, 1, 64],
+            call_clobbers: &calls,
+            reserved_gprs: super::mfunc::a64_abi::CALLEE_SAVED_GPR_MASK,
+            ..MRaOpts::default()
+        },
+    ));
     assert_eq!(out.stats.spill_slots_used, 1);
-    assert_eq!(f.ops.iter().filter(|op| matches!(op, MOp::Ldr { .. } | MOp::Str { .. })).count(), 2);
+    assert_eq!(
+        f.ops.iter().filter(|op| matches!(op, MOp::Ldr { .. } | MOp::Str { .. })).count(),
+        2
+    );
     assert!(matches!(&f.ops[f.block_inst_range(cold)],
         [MOp::Str { src, addr: a, .. }, MOp::Blr { .. }, MOp::Ldr { dst, addr: b, .. }, MOp::B { .. }]
         if src == dst && a == b));
@@ -839,10 +854,7 @@ fn mra_cold_exit_splitting_keeps_hot_loop_spill_free() {
         MInstFlags::NONE,
     );
     func.set_vflag_def(cmp, 0);
-    let br = func.push_inst(
-        MOp::BCond { cond: MCond::Lo, target: b_loop },
-        MInstFlags::TERMINATOR,
-    );
+    let br = func.push_inst(MOp::BCond { cond: MCond::Lo, target: b_loop }, MInstFlags::TERMINATOR);
     func.set_vflag_use(br, 0);
     func.end_block(b_loop);
 
@@ -970,10 +982,22 @@ fn mra_parallel_copy_breaks_4_reg_cycle_and_executes_on_hardware() {
         MInstFlags::NONE,
     );
     // Pack rotated `(x0, x1, x2, x3)` into `x0 = x0 + (x1 << 8) + (x2 << 16) + (x3 << 24)`.
-    func.push_inst(MOp::Mov { dst: MReg::V(v_a), src: MReg::p(PReg::X0), wide: true }, MInstFlags::NONE);
-    func.push_inst(MOp::Mov { dst: MReg::V(v_b), src: MReg::p(PReg::X1), wide: true }, MInstFlags::NONE);
-    func.push_inst(MOp::Mov { dst: MReg::V(v_c), src: MReg::p(PReg::X2), wide: true }, MInstFlags::NONE);
-    func.push_inst(MOp::Mov { dst: MReg::V(v_d), src: MReg::p(PReg::X3), wide: true }, MInstFlags::NONE);
+    func.push_inst(
+        MOp::Mov { dst: MReg::V(v_a), src: MReg::p(PReg::X0), wide: true },
+        MInstFlags::NONE,
+    );
+    func.push_inst(
+        MOp::Mov { dst: MReg::V(v_b), src: MReg::p(PReg::X1), wide: true },
+        MInstFlags::NONE,
+    );
+    func.push_inst(
+        MOp::Mov { dst: MReg::V(v_c), src: MReg::p(PReg::X2), wide: true },
+        MInstFlags::NONE,
+    );
+    func.push_inst(
+        MOp::Mov { dst: MReg::V(v_d), src: MReg::p(PReg::X3), wide: true },
+        MInstFlags::NONE,
+    );
     func.push_inst(
         MOp::AddReg {
             dst: MReg::V(v_s1),
@@ -1007,7 +1031,10 @@ fn mra_parallel_copy_breaks_4_reg_cycle_and_executes_on_hardware() {
         },
         MInstFlags::NONE,
     );
-    func.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_s3), wide: true }, MInstFlags::NONE);
+    func.push_inst(
+        MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_s3), wide: true },
+        MInstFlags::NONE,
+    );
     func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     func.end_block(b0);
 
@@ -1030,16 +1057,12 @@ fn mra_parallel_copy_breaks_4_reg_cycle_and_executes_on_hardware() {
         let f: extern "C" fn(u64, u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
         // `(a, b, c, d)` rotated -> `(b, c, d, a)` -> `b + (c << 8) + (d << 16) + (a << 24)`.
         assert_eq!(f(1, 2, 3, 4), 2 + (3 << 8) + (4 << 16) + (1 << 24));
-        assert_eq!(
-            f(0x11, 0x22, 0x33, 0x44),
-            0x22 + (0x33 << 8) + (0x44 << 16) + (0x11 << 24)
-        );
+        assert_eq!(f(0x11, 0x22, 0x33, 0x44), 0x22 + (0x33 << 8) + (0x44 << 16) + (0x11 << 24));
     }
 }
 
 #[test]
 fn mra_leaf_23_live_gprs_allocates_x30_and_reserves_sfi_registers_without_spills() {
-
     let build_23_live = || -> MFunc {
         let mut func = new_ssa(Os::MacOs);
         let b0 = func.new_block(false);
@@ -1102,11 +1125,25 @@ fn mra_leaf_23_live_gprs_allocates_x30_and_reserves_sfi_registers_without_spills
     );
 
     assert!(!func.is_ssa);
-    assert_eq!(out.stats.spill_slots_used, 0, "23 live GPRs must fit in X0..=X15, X19..=X22 and X28..=X30");
-    assert!((23..=27).all(|r| !out.clobbers.clobbers_gpr(r)), "leaf allocation must preserve SFI registers");
+    assert_eq!(
+        out.stats.spill_slots_used, 0,
+        "23 live GPRs must fit in X0..=X15, X19..=X22 and X28..=X30"
+    );
+    assert!(
+        (23..=27).all(|r| !out.clobbers.clobbers_gpr(r)),
+        "leaf allocation must preserve SFI registers"
+    );
     assert_eq!(out.spill_bytes, 0);
-    assert_ne!(out.used_callee_saved_gprs & (1u32 << 29), 0, "X29 must be reported in used_callee_saved_gprs");
-    assert_ne!(out.used_callee_saved_gprs & (1u32 << 30), 0, "X30 must be reported in used_callee_saved_gprs");
+    assert_ne!(
+        out.used_callee_saved_gprs & (1u32 << 29),
+        0,
+        "X29 must be reported in used_callee_saved_gprs"
+    );
+    assert_ne!(
+        out.used_callee_saved_gprs & (1u32 << 30),
+        0,
+        "X30 must be reported in used_callee_saved_gprs"
+    );
     assert!(out.clobbers.clobbers_gpr(30), "X30 must appear in clobbers when allocated in leaf");
     assert!(!out.clobbers.clobbers_gpr(18), "X18 must remain untouched on macOS");
     assert_eq!(mverify(&func), Ok(()));
@@ -1128,13 +1165,19 @@ fn mra_leaf_23_live_gprs_allocates_x30_and_reserves_sfi_registers_without_spills
         allocate_mfunc(&mut func_no_leaf, MRaOpts::default()),
         "23-GPR non-leaf allocation must succeed with spills",
     );
-    assert!((23..=27).all(|r| !out_no_leaf.clobbers.clobbers_gpr(r)), "spilling must preserve SFI registers");
+    assert!(
+        (23..=27).all(|r| !out_no_leaf.clobbers.clobbers_gpr(r)),
+        "spilling must preserve SFI registers"
+    );
     assert_eq!(
         out_no_leaf.used_callee_saved_gprs & ((1u32 << 29) | (1u32 << 30)),
         0,
         "X29 and X30 must be strictly excluded when !allow_x29_leaf"
     );
-    assert!(!out_no_leaf.clobbers.clobbers_gpr(30), "X30 must not be clobbered when !allow_x29_leaf");
+    assert!(
+        !out_no_leaf.clobbers.clobbers_gpr(30),
+        "X30 must not be clobbered when !allow_x29_leaf"
+    );
     assert!(out_no_leaf.stats.spill_slots_used >= 2);
     assert_eq!(mverify(&func_no_leaf), Ok(()));
 }
@@ -1305,7 +1348,10 @@ fn mra_hot_loop_evicts_non_hot_before_long_lived_loop_counter() {
     let weights = [2u32, 64, 2];
     func.rebuild_cfg();
     let out = must_ok_msg(
-        allocate_mfunc(&mut func, MRaOpts { allow_x29_leaf: true, block_weights: &weights, ..MRaOpts::default() }),
+        allocate_mfunc(
+            &mut func,
+            MRaOpts { allow_x29_leaf: true, block_weights: &weights, ..MRaOpts::default() },
+        ),
         "hot loop with overflowing non-hot values must allocate cleanly",
     );
 
@@ -1359,8 +1405,7 @@ fn mra_mega_function_handles_sparse_cross_block_liveness() {
         ret_live_gprs: VOID_RET_LIVE_GPRS | 1,
     });
 
-    let mut blocks: Vec<crate::opt::mfunc::MBlock> =
-        Vec::with_capacity(N_BLOCKS);
+    let mut blocks: Vec<crate::opt::mfunc::MBlock> = Vec::with_capacity(N_BLOCKS);
     for _ in 0..N_BLOCKS {
         blocks.push(func.new_block(false));
     }
@@ -1373,10 +1418,7 @@ fn mra_mega_function_handles_sparse_cross_block_liveness() {
     // Block 0: defines `v_long` and `chain_vregs[0]`.
     func.begin_block(blocks[0]);
     func.push_parallel_copy(
-        &[
-            (MReg::V(v_long), MReg::p(PReg::X0)),
-            (MReg::V(chain_vregs[0]), MReg::p(PReg::X1)),
-        ],
+        &[(MReg::V(v_long), MReg::p(PReg::X0)), (MReg::V(chain_vregs[0]), MReg::p(PReg::X1))],
         MInstFlags::NONE,
     );
     func.end_block(blocks[0]);
@@ -1552,9 +1594,7 @@ fn large_offset_ldp_dual_spilled_defs_preserves_both_values() {
     // BEFORE any `add x17, sp, #hi, lsl #12` overwrites `X17`!
     let mut saw_ldp_x16_x17 = false;
     for (i, op) in func.ops.iter().enumerate() {
-        if matches!(*op, MOp::Ldp {
-            dst0: MReg::P(PReg::X16), dst1: MReg::P(PReg::X17), ..
-        }) {
+        if matches!(*op, MOp::Ldp { dst0: MReg::P(PReg::X16), dst1: MReg::P(PReg::X17), .. }) {
             saw_ldp_x16_x17 = true;
             let window = &func.ops[i + 1..(i + 8).min(func.ops.len())];
             let park_pos = window.iter().position(|w| {
@@ -1707,13 +1747,26 @@ fn chain_fn(n_blocks: usize, backwards: bool, keep: usize, call_every: usize) ->
         let blk = blocks[i];
         func.begin_block(blk);
         if i == 0 {
-            func.push_inst(MOp::Mov { dst: MReg::V(v_base), src: MReg::p(PReg::X0), wide: true }, MInstFlags::NONE);
-            func.push_inst(MOp::Mov { dst: MReg::V(v_fn), src: MReg::gpr(1), wide: true }, MInstFlags::NONE);
+            func.push_inst(
+                MOp::Mov { dst: MReg::V(v_base), src: MReg::p(PReg::X0), wide: true },
+                MInstFlags::NONE,
+            );
+            func.push_inst(
+                MOp::Mov { dst: MReg::V(v_fn), src: MReg::gpr(1), wide: true },
+                MInstFlags::NONE,
+            );
             func.push_inst(MOp::MovImm { dst: MReg::gpr(2), imm: 0, wide: true }, MInstFlags::NONE);
             for (k, &v) in kept.iter().enumerate() {
                 let imm12 = must_ok_msg(u16::try_from(k + 1), "a kept value's step fits imm12");
                 func.push_inst(
-                    MOp::AddImm { dst: MReg::V(v), rn: MReg::V(v_base), imm12, shift12: false, wide: true, sets_flags: false },
+                    MOp::AddImm {
+                        dst: MReg::V(v),
+                        rn: MReg::V(v_base),
+                        imm12,
+                        shift12: false,
+                        wide: true,
+                        sets_flags: false,
+                    },
                     MInstFlags::NONE,
                 );
             }
@@ -1741,12 +1794,22 @@ fn chain_fn(n_blocks: usize, backwards: bool, keep: usize, call_every: usize) ->
             for &v in kept.iter() {
                 let next = func.alloc_vreg(VRegClass::Gpr64);
                 func.push_inst(
-                    MOp::AddReg { dst: MReg::V(next), rn: MReg::V(acc), rm: MReg::V(v), shift: None, wide: true, sets_flags: false },
+                    MOp::AddReg {
+                        dst: MReg::V(next),
+                        rn: MReg::V(acc),
+                        rm: MReg::V(v),
+                        shift: None,
+                        wide: true,
+                        sets_flags: false,
+                    },
                     MInstFlags::NONE,
                 );
                 acc = next;
             }
-            func.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(acc), wide: true }, MInstFlags::NONE);
+            func.push_inst(
+                MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(acc), wide: true },
+                MInstFlags::NONE,
+            );
             func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         }
         func.end_block(blk);
@@ -1768,17 +1831,28 @@ fn chain_expected(n_blocks: usize, keep: usize, base: u64) -> u64 {
 /// and caller-saved FP registers.
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 pub(in crate::opt) fn junk_callee() -> blaze_launch_rt::exec::Executable {
-    let mut f = MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: false, ret_live_gprs: VOID_RET_LIVE_GPRS });
+    let mut f =
+        MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: false, ret_live_gprs: VOID_RET_LIVE_GPRS });
     let b0 = f.new_block(false);
     f.begin_block(b0);
     for r in 0u8..=17 {
-        f.push_inst(MOp::MovImm { dst: MReg::gpr(r), imm: 0xdead_0000 + u64::from(r), wide: true }, MInstFlags::NONE);
+        f.push_inst(
+            MOp::MovImm { dst: MReg::gpr(r), imm: 0xdead_0000 + u64::from(r), wide: true },
+            MInstFlags::NONE,
+        );
     }
     for r in (0u8..=7).chain(16..=31) {
-        f.push_inst(MOp::FpAlu {
-            op: super::mfunc::FpAluOp::MovFromGpr, dst: MReg::vec(r), rn: MReg::gpr(0),
-            rm: None, ra: None, double: true,
-        }, MInstFlags::NONE);
+        f.push_inst(
+            MOp::FpAlu {
+                op: super::mfunc::FpAluOp::MovFromGpr,
+                dst: MReg::vec(r),
+                rn: MReg::gpr(0),
+                rm: None,
+                ra: None,
+                double: true,
+            },
+            MInstFlags::NONE,
+        );
     }
     f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     f.end_block(b0);
@@ -1796,13 +1870,23 @@ pub(in crate::opt) fn junk_callee() -> blaze_launch_rt::exec::Executable {
 /// Runs an allocated [`chain_fn`] function on hardware against [`chain_expected`], with
 /// `callee` as its callee; the frame also saves `x30`, which its `blr`s overwrite.
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-fn run_chain(chain: &Chain, out: &MRaOut, n_blocks: usize, keep: usize, callee: &blaze_launch_rt::exec::Executable) {
+fn run_chain(
+    chain: &Chain,
+    out: &MRaOut,
+    n_blocks: usize,
+    keep: usize,
+    callee: &blaze_launch_rt::exec::Executable,
+) {
     let exec = compile_executable(&chain.func, out);
     // SAFETY: an AAPCS64 function of `(base: u64, callee: u64) -> u64` whose frame saves every
     // callee-saved register it writes and `x30`; `callee` is a live AAPCS64 function.
     let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
     for base in [0u64, 1, 1000, u64::MAX - 7] {
-        assert_eq!(f(base, callee.code_address()), chain_expected(n_blocks, keep, base), "n_blocks {n_blocks}, keep {keep}, base {base}");
+        assert_eq!(
+            f(base, callee.code_address()),
+            chain_expected(n_blocks, keep, base),
+            "n_blocks {n_blocks}, keep {keep}, base {base}"
+        );
     }
 }
 
@@ -1821,12 +1905,18 @@ fn mra_allocates_k_values_live_across_a_call_for_k_past_the_register_count() {
             let mut chain = chain_fn(3, false, keep, 1);
             assert_eq!(chain.calls.len(), 1, "one call");
             let calls = chain.calls.clone();
-            let out = allocate_mfunc(&mut chain.func, MRaOpts { call_clobbers: &calls, fast_mode, ..MRaOpts::default() })
-                .unwrap_or_else(|e| panic!("{keep} values across a call (fast_mode {fast_mode}): {e}"));
+            let out = allocate_mfunc(
+                &mut chain.func,
+                MRaOpts { call_clobbers: &calls, fast_mode, ..MRaOpts::default() },
+            )
+            .unwrap_or_else(|e| panic!("{keep} values across a call (fast_mode {fast_mode}): {e}"));
             assert_eq!(mverify(&chain.func), Ok(()));
             // `keep` values and the counter cross the call; 5 available callee-saved GPRs hold them.
             if keep + 1 > 5 {
-                assert!(out.stats.spill_slots_used > 0, "{keep} values across a call spill (fast_mode {fast_mode})");
+                assert!(
+                    out.stats.spill_slots_used > 0,
+                    "{keep} values across a call spill (fast_mode {fast_mode})"
+                );
             }
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             run_chain(&chain, &out, 3, keep, &callee);
@@ -1844,7 +1934,9 @@ fn mra_reach_converges_on_a_chain_laid_out_backwards() {
         for fast_mode in [false, true] {
             let mut chain = chain_fn(200, backwards, 4, 0);
             let out = allocate_mfunc(&mut chain.func, MRaOpts { fast_mode, ..MRaOpts::default() })
-                .unwrap_or_else(|e| panic!("a 200-block chain (backwards {backwards}, fast_mode {fast_mode}): {e}"));
+                .unwrap_or_else(|e| {
+                    panic!("a 200-block chain (backwards {backwards}, fast_mode {fast_mode}): {e}")
+                });
             assert_eq!(mverify(&chain.func), Ok(()));
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             run_chain(&chain, &out, 200, 4, &callee);
@@ -1864,8 +1956,13 @@ fn mra_allocates_thousands_of_blocks_with_values_live_across_calls() {
         let mut chain = chain_fn(3000, true, 16, 50);
         assert!(chain.calls.len() >= 50, "calls along the chain");
         let calls = chain.calls.clone();
-        let out = allocate_mfunc(&mut chain.func, MRaOpts { call_clobbers: &calls, fast_mode, ..MRaOpts::default() })
-            .unwrap_or_else(|e| panic!("3000 blocks, 16 values across calls (fast_mode {fast_mode}): {e}"));
+        let out = allocate_mfunc(
+            &mut chain.func,
+            MRaOpts { call_clobbers: &calls, fast_mode, ..MRaOpts::default() },
+        )
+        .unwrap_or_else(|e| {
+            panic!("3000 blocks, 16 values across calls (fast_mode {fast_mode}): {e}")
+        });
         assert_eq!(mverify(&chain.func), Ok(()));
         assert!(out.stats.spill_slots_used > 0, "17 values across a call spill");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]

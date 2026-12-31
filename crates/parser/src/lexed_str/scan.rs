@@ -18,8 +18,8 @@
 //! where only Unicode's tables can say where it ends. That is dispatch by token class, not a
 //! second set of rules: the tests check both agree at every offset of every test file.
 
-use blaze_ids::names::{name_hash_finish, name_hash_start, name_hash_word};
 use crate::unescape::{Mode, check_for_errors, unescape_byte, unescape_char};
+use blaze_ids::names::{name_hash_finish, name_hash_start, name_hash_word};
 
 use super::{
     CHECKPOINT, KIND_BITS, LONG, LexedStr, can_be_raw,
@@ -303,7 +303,8 @@ pub(super) fn simple<const HASH: bool, const OUTLINE: bool>(
                 if p + len >= at + 64 {
                     break 'window Closed::Past(kind, len);
                 }
-                if let Some(names) = names.as_deref_mut().filter(|_| LexedStr::has_name_hash(kind)) {
+                if let Some(names) = names.as_deref_mut().filter(|_| LexedStr::has_name_hash(kind))
+                {
                     // A raw identifier, as `LexedStr::push` hashes it.
                     let name = &text[p..p + len];
                     names.push(blaze_ids::names::name_hash(
@@ -371,7 +372,8 @@ pub(super) fn special(
                 };
                 let end = classes.next_bit(NEWLINE, at + 2);
                 // A doc comment's bare CR is the converter's error to report.
-                (kind == SyntaxKind::COMMENT || !classes.bare_cr(bytes, at..end)).then_some((kind, end - at))
+                (kind == SyntaxKind::COMMENT || !classes.bare_cr(bytes, at..end))
+                    .then_some((kind, end - at))
             }
             Some(b'*') => block_comment(bytes, at, classes),
             Some(_) | None => Some((SyntaxKind::SLASH, 1)),
@@ -631,7 +633,11 @@ fn suffix_end(bytes: &[u8], i: usize, classes: &mut Classes<'_>) -> Option<usize
 
 /// `rustc_lexer`'s `block_comment` at the `/*` at `at`, its nesting counted from `/` and `*`
 /// bit to bit; `None` when unterminated (an error).
-fn block_comment(bytes: &[u8], at: usize, classes: &mut Classes<'_>) -> Option<(SyntaxKind, usize)> {
+fn block_comment(
+    bytes: &[u8],
+    at: usize,
+    classes: &mut Classes<'_>,
+) -> Option<(SyntaxKind, usize)> {
     let byte = |i: usize| bytes.get(i).copied();
     let kind = match byte(at + 2) {
         Some(b'!') => SyntaxKind::INNER_DOC_COMMENT,
@@ -873,8 +879,8 @@ pub(crate) mod plant {
 
 #[cfg(test)]
 mod tests {
-    use rand_xoshiro::rand_core::SeedableRng;
     use rand_xoshiro::SplitMix64;
+    use rand_xoshiro::rand_core::SeedableRng;
 
     use super::super::{
         Converter, LexedStr,
@@ -897,7 +903,9 @@ mod tests {
             for at in (0..text.len()).filter(|&at| text.is_char_boundary(at)) {
                 let Some((kind, len)) = special(text, at, &mut classes) else { continue };
                 let rest = &text[at..];
-                let Some(reference) = rustc_lexer::tokenize(rest, rustc_lexer::FrontmatterAllowed::No).next() else {
+                let Some(reference) =
+                    rustc_lexer::tokenize(rest, rustc_lexer::FrontmatterAllowed::No).next()
+                else {
                     panic!("expected a token at {at}");
                 };
                 let mut conv = Converter::new(Edition::CURRENT, rest);

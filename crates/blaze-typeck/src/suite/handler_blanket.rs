@@ -52,7 +52,7 @@ use alloc::vec::Vec;
 use super::check_body;
 use crate::diag::DiagCode;
 use crate::fixture::{Bb, Fx};
-use crate::ids::{List, LangItem};
+use crate::ids::{LangItem, List};
 use crate::infer::InferPlant;
 use crate::machine::Plant;
 use crate::portable::PNode;
@@ -64,7 +64,8 @@ fn world() -> Fx {
     // `step_fn_trait`), and every generic parameter is implicitly `Sized`.
     let sized = fx.tr("Sized", 1, Vec::new(), &[]);
     fx.lang(LangItem::Sized, sized);
-    let (p0, p1, p2, p3, p4, p5, p6) = (fx.param(0), fx.param(1), fx.param(2), fx.param(3), fx.param(4), fx.param(5), fx.param(6));
+    let (p0, p1, p2, p3, p4, p5, p6) =
+        (fx.param(0), fx.param(1), fx.param(2), fx.param(3), fx.param(4), fx.param(5), fx.param(6));
     let fn_once = fx.tr("FnOnce", 2, Vec::new(), &["Output"]);
     fx.lang(LangItem::FnOnce, fn_once);
     let future = fx.tr("Future", 1, Vec::new(), &["Output"]);
@@ -81,12 +82,32 @@ fn world() -> Fx {
     let via_request = fx.adt(via_request_k, &[]);
     // impl<S, T: FromParts<S>> FromReq<S, ViaParts> for T
     let t_parts = fx.bound(from_parts, &[p1, p0]);
-    fx.imp("impl<S, T: FromParts<S>> FromReq<S, ViaParts> for T", 2, p1, Some((from_req, &[p0, via_parts])), &[], std::vec![t_parts]);
+    fx.imp(
+        "impl<S, T: FromParts<S>> FromReq<S, ViaParts> for T",
+        2,
+        p1,
+        Some((from_req, &[p0, via_parts])),
+        &[],
+        std::vec![t_parts],
+    );
 
-    let (hdr_k, body_k, plain_k, st_k) = (fx.strukt("Hdr", 0, &[]), fx.strukt("Body", 0, &[]), fx.strukt("Plain", 0, &[]), fx.strukt("St", 0, &[]));
-    let (hdr, body, plain, st) = (fx.adt(hdr_k, &[]), fx.adt(body_k, &[]), fx.adt(plain_k, &[]), fx.adt(st_k, &[]));
+    let (hdr_k, body_k, plain_k, st_k) = (
+        fx.strukt("Hdr", 0, &[]),
+        fx.strukt("Body", 0, &[]),
+        fx.strukt("Plain", 0, &[]),
+        fx.strukt("St", 0, &[]),
+    );
+    let (hdr, body, plain, st) =
+        (fx.adt(hdr_k, &[]), fx.adt(body_k, &[]), fx.adt(plain_k, &[]), fx.adt(st_k, &[]));
     fx.imp("impl<S> FromParts<S> for Hdr", 1, hdr, Some((from_parts, &[p0])), &[], Vec::new());
-    fx.imp("impl<S> FromReq<S, ViaRequest> for Body", 1, body, Some((from_req, &[p0, via_request])), &[], Vec::new());
+    fx.imp(
+        "impl<S> FromReq<S, ViaRequest> for Body",
+        1,
+        body,
+        Some((from_req, &[p0, via_request])),
+        &[],
+        Vec::new(),
+    );
 
     // trait Handler<T, S>; the impls' generics: F = 0, Fut = 1, S = 2, Res = 3, M = 4, T1 = 5,
     // T2 = 6.
@@ -106,7 +127,11 @@ fn world() -> Fx {
         if arity == 2 {
             clauses.push(fx.bound(from_parts, &[p5, p2]));
         }
-        let label = if arity == 1 { "impl Handler<(M, T1), S> for F" } else { "impl Handler<(M, T1, T2), S> for F" };
+        let label = if arity == 1 {
+            "impl Handler<(M, T1), S> for F"
+        } else {
+            "impl Handler<(M, T1, T2), S> for F"
+        };
         fx.imp(label, 5 + arity, p0, Some((handler, &[marked, p2])), &[], clauses);
     }
     // fn post<H: Handler<T, S>, T, S>(h: H, s: S) -> u8

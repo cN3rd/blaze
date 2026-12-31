@@ -41,10 +41,10 @@ use blaze_core::wait::{Clock, Deadline, Waited};
 #[cfg(unix)]
 use blaze_core::wait::{wait_shared, wake_shared};
 #[cfg(unix)]
+use rustix::io::write;
+#[cfg(unix)]
 #[cfg(unix)]
 use rustix::mm::{MapFlags, ProtFlags, mmap_anonymous, munmap};
-#[cfg(unix)]
-use rustix::io::write;
 
 use crate::sys::SysError;
 
@@ -209,11 +209,7 @@ impl Cell {
     // order that pop, so a stale lap alone cannot prove the ring full.
     // An RMW reads the immediate predecessor in modification order.
     fn confirm_sequence(&self, pos: u64, observed: u64) -> u64 {
-        if observed < pos {
-            self.seq.fetch_add(0, Ordering::Acquire)
-        } else {
-            observed
-        }
+        if observed < pos { self.seq.fetch_add(0, Ordering::Acquire) } else { observed }
     }
 }
 
@@ -261,9 +257,14 @@ impl Ring {
     /// The cell of position `pos`.
     fn cell(&self, pos: u64) -> &Cell {
         // `capacity` is not zero (a `NonZeroU32` of rows), and the remainder is below it.
-        match self.cells.as_slice().get(usize::from_ne_bytes((pos % self.capacity()).to_ne_bytes())) {
+        match self.cells.as_slice().get(usize::from_ne_bytes((pos % self.capacity()).to_ne_bytes()))
+        {
             Some(cell) => cell,
-            None => Line::new().text("blaze: invalid waiter ring position ").number(pos).text("\n").stop(),
+            None => Line::new()
+                .text("blaze: invalid waiter ring position ")
+                .number(pos)
+                .text("\n")
+                .stop(),
         }
     }
 
@@ -278,7 +279,12 @@ impl Ring {
             let cell = self.cell(pos);
             let seq = cell.confirm_sequence(pos, cell.seq.load(Ordering::Acquire));
             match seq.wrapping_sub(pos).cast_signed() {
-                0 => match self.tail.compare_exchange_weak(pos, pos + 1, Ordering::Relaxed, Ordering::Relaxed) {
+                0 => match self.tail.compare_exchange_weak(
+                    pos,
+                    pos + 1,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
                     Ok(_) => {
                         cell.row.store(row, Ordering::Relaxed);
                         // Publishes the index, and with it every store this thread made before
@@ -307,7 +313,12 @@ impl Ring {
             let cell = self.cell(pos);
             let seq = cell.seq.load(Ordering::Acquire);
             match seq.wrapping_sub(pos.wrapping_add(1)).cast_signed() {
-                0 => match self.head.compare_exchange_weak(pos, pos + 1, Ordering::Relaxed, Ordering::Relaxed) {
+                0 => match self.head.compare_exchange_weak(
+                    pos,
+                    pos + 1,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
                     Ok(_) => {
                         let row = cell.row.load(Ordering::Relaxed);
                         // The cell is free for the push a lap later.
@@ -438,28 +449,57 @@ impl Waiters {
             assert!(align_of::<Cell>() <= align_of::<Row>());
         }
         if count > isize::MAX.cast_unsigned() / (size_of::<Row>() + size_of::<Cell>()) {
-            return Err(SysError { call: "stub waiters mapping exceeds isize::MAX", errno: 0, at: 0, len: count });
+            return Err(SysError {
+                call: "stub waiters mapping exceeds isize::MAX",
+                errno: 0,
+                at: 0,
+                len: count,
+            });
         }
         let len = Waiters::bytes(count);
         #[cfg(unix)]
         let at: ptr::NonNull<u8> = {
             // SAFETY: an anonymous private mapping of `len` bytes, at an address the kernel picks;
             // nothing else is named or changed.
-            let raw = unsafe { mmap_anonymous(ptr::null_mut(), len, ProtFlags::READ | ProtFlags::WRITE, MapFlags::PRIVATE) }
-                .map_err(|error| SysError { call: "mmap (the stub waiters' rows)", errno: error.raw_os_error(), at: 0, len })?;
-            ptr::NonNull::new(raw.cast()).ok_or(SysError { call: "mmap (the stub waiters' rows)", errno: rustix::io::Errno::NOMEM.raw_os_error(), at: 0, len })?
+            let raw = unsafe {
+                mmap_anonymous(
+                    ptr::null_mut(),
+                    len,
+                    ProtFlags::READ | ProtFlags::WRITE,
+                    MapFlags::PRIVATE,
+                )
+            }
+            .map_err(|error| SysError {
+                call: "mmap (the stub waiters' rows)",
+                errno: error.raw_os_error(),
+                at: 0,
+                len,
+            })?;
+            ptr::NonNull::new(raw.cast()).ok_or(SysError {
+                call: "mmap (the stub waiters' rows)",
+                errno: rustix::io::Errno::NOMEM.raw_os_error(),
+                at: 0,
+                len,
+            })?
         };
         #[cfg(windows)]
         let at: ptr::NonNull<u8> = {
-            use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_RESERVE, MEM_COMMIT, PAGE_READWRITE};
+            use windows_sys::Win32::System::Memory::{
+                MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
+            };
             // SAFETY: null base allocates a fresh committed RW reservation for the waiters table.
-            ptr::NonNull::new(unsafe { VirtualAlloc(ptr::null_mut(), len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }.cast::<u8>())
-                .ok_or_else(|| SysError {
-                    call: "VirtualAlloc (the stub waiters' rows)",
-                    errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
-                    at: 0,
-                    len,
-                })?
+            ptr::NonNull::new(
+                unsafe {
+                    VirtualAlloc(ptr::null_mut(), len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)
+                }
+                .cast::<u8>(),
+            )
+            .ok_or_else(|| SysError {
+                call: "VirtualAlloc (the stub waiters' rows)",
+                errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
+                at: 0,
+                len,
+            })?
         };
         let rows = at.cast::<Row>();
         // SAFETY: the checked mapping fits both arrays. The row stride is a multiple
@@ -470,7 +510,10 @@ impl Waiters {
             // fresh mapping (page aligned, so aligned for both), which holds no value yet.
             unsafe {
                 rows.add(index).write(Row::new());
-                cells.add(index).write(Cell { seq: AtomicU64::new(crate::wide(index)), row: AtomicU32::new(0) });
+                cells.add(index).write(Cell {
+                    seq: AtomicU64::new(crate::wide(index)),
+                    row: AtomicU32::new(0),
+                });
             }
         }
         // Keep the original writable provenance for destruction. No borrow outlives its owner.
@@ -505,7 +548,11 @@ impl Waiters {
         for index in (start..full.most).chain(0..start) {
             let row = self.row(index);
             // Acquire: the row's last holder released it after reading its answer.
-            if row.state.compare_exchange(FREE, WAITING, Ordering::Acquire, Ordering::Relaxed).is_err() {
+            if row
+                .state
+                .compare_exchange(FREE, WAITING, Ordering::Acquire, Ordering::Relaxed)
+                .is_err()
+            {
                 continue;
             }
             row.slot.store(slot, Ordering::Relaxed);
@@ -530,7 +577,11 @@ impl Waiters {
         let at = self.row(row);
         // Relaxed: the ring's acquire of the cell's `seq` ordered these after the claimer's
         // stores (`Ring::push`).
-        Some(Waiting { row, slot: at.slot.load(Ordering::Relaxed), thread: at.thread.load(Ordering::Relaxed) })
+        Some(Waiting {
+            row,
+            slot: at.slot.load(Ordering::Relaxed),
+            thread: at.thread.load(Ordering::Relaxed),
+        })
     }
 
     /// Sleeps until row `row` is answered or `deadline` passes on `clock`: the stub's one
@@ -541,7 +592,12 @@ impl Waiters {
     /// # Errors
     ///
     /// [`Overran`]: no answer by the deadline, or the kernel's wait failed.
-    pub fn wait(&self, row: u32, deadline: Deadline, clock: &impl Clock) -> Result<Answer, Overran> {
+    pub fn wait(
+        &self,
+        row: u32,
+        deadline: Deadline,
+        clock: &impl Clock,
+    ) -> Result<Answer, Overran> {
         let at = self.row(row);
         let slot = at.slot.load(Ordering::Relaxed);
         let bound = deadline.left(clock.now());
@@ -578,7 +634,9 @@ impl Waiters {
         let at = self.row(row);
         // Release: the waiter's acquire sees what the control thread did before (the slot's
         // word stored, for BOUND).
-        if let Err(was) = at.state.compare_exchange(WAITING, answer.state(), Ordering::Release, Ordering::Relaxed) {
+        if let Err(was) =
+            at.state.compare_exchange(WAITING, answer.state(), Ordering::Release, Ordering::Relaxed)
+        {
             fault(row, "was answered while no thread waited in it", was);
         }
         wake_word(&at.state);
@@ -617,13 +675,24 @@ impl Drop for Waiters {
             .map_err(|error| u64::from(error.raw_os_error().unsigned_abs()));
         #[cfg(windows)]
         // SAFETY: original VirtualAlloc reservation base, all elements destroyed, no loans.
-        let released = if unsafe { windows_sys::Win32::System::Memory::VirtualFree(at.as_ptr().cast(), 0, windows_sys::Win32::System::Memory::MEM_RELEASE) } != 0 {
+        let released = if unsafe {
+            windows_sys::Win32::System::Memory::VirtualFree(
+                at.as_ptr().cast(),
+                0,
+                windows_sys::Win32::System::Memory::MEM_RELEASE,
+            )
+        } != 0
+        {
             Ok(())
         } else {
             Err(u64::from(unsafe { windows_sys::Win32::Foundation::GetLastError() }))
         };
         if let Err(code) = released {
-            Line::new().text("blaze: could not release stub waiters mapping, OS error ").number(code).text("\n").say();
+            Line::new()
+                .text("blaze: could not release stub waiters mapping, OS error ")
+                .number(code)
+                .text("\n")
+                .say();
         }
     }
 }
@@ -761,13 +830,26 @@ fn write_stderr_once(chunk: &[u8]) -> usize {
     }
     #[cfg(windows)]
     {
-        let stderr = unsafe { windows_sys::Win32::System::Console::GetStdHandle(windows_sys::Win32::System::Console::STD_ERROR_HANDLE) };
+        let stderr = unsafe {
+            windows_sys::Win32::System::Console::GetStdHandle(
+                windows_sys::Win32::System::Console::STD_ERROR_HANDLE,
+            )
+        };
         if stderr.is_null() || stderr == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
             return 0;
         }
         let mut wrote = 0;
         // SAFETY: chunk is valid for the duration of this synchronous call.
-        if unsafe { windows_sys::Win32::Storage::FileSystem::WriteFile(stderr, chunk.as_ptr().cast(), chunk.len().min(u32::MAX as usize) as u32, &mut wrote, ptr::null_mut()) } == 0 {
+        if unsafe {
+            windows_sys::Win32::Storage::FileSystem::WriteFile(
+                stderr,
+                chunk.as_ptr().cast(),
+                chunk.len().min(u32::MAX as usize) as u32,
+                &mut wrote,
+                ptr::null_mut(),
+            )
+        } == 0
+        {
             return 0;
         }
         wrote as usize

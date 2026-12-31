@@ -31,7 +31,9 @@ fn within_tcb_witness_budget(flow: &Flow) -> bool {
     let lw_loc = crate::bits::words_for(num_locals);
     let lw_plc = crate::bits::words_for(num_places);
     let lw_loan = crate::bits::words_for(num_loans);
-    let Some(base) = n.checked_mul(lw_plc.saturating_add(lw_loc.saturating_mul(2)).saturating_add(lw_loan.saturating_mul(2))) else {
+    let Some(base) = n.checked_mul(
+        lw_plc.saturating_add(lw_loc.saturating_mul(2)).saturating_add(lw_loan.saturating_mul(2)),
+    ) else {
         return false;
     };
     let Some(ol) = n.checked_mul(num_origins).and_then(|x| x.checked_mul(lw_loan)) else {
@@ -101,17 +103,12 @@ pub fn check(flow: &Flow) -> Result<Record, Bound> {
 
 /// Carry the caller's function identity in a refusal. This can be the complete
 /// borrowed spelling, or the item key a driver resolves when printing its diagnostic.
-pub fn check_named<N>(
-    function: N, flow: &Flow,
-) -> Result<Record, Bound<N>> {
+pub fn check_named<N>(function: N, flow: &Flow) -> Result<Record, Bound<N>> {
     check(flow).map_err(|bound| bound.in_function(function))
 }
 
 #[doc(hidden)]
-pub fn check_planted(
-    flow: &Flow,
-    plant: Plant,
-) -> Result<Record, Bound> {
+pub fn check_planted(flow: &Flow, plant: Plant) -> Result<Record, Bound> {
     // Two-tier linear fast-path borrowck: trivial straight-line / no-loop / single-assignment /
     // no-reborrow bodies are verified in one O(S) zero-allocation stack pass before allocating
     // full dataflow/Polonius/witness structures (100% sound per Rule 4; any violation or

@@ -89,7 +89,7 @@ fn hull_push(
     hull: &mut Vec<Point>,
     cursor: &mut usize,
     point: Point,
-    discard: Ordering
+    discard: Ordering,
 ) -> Result<(), Error> {
     while let [.., a, b] = hull.as_slice() {
         if a.slope(*b).cmp(b.slope(point)) == discard {
@@ -101,7 +101,12 @@ fn hull_push(
     Ok(hull.push(point))
 }
 
-fn tangent(hull: &[Point], cursor: &mut usize, point: Point, improve: Ordering) -> Result<Point, Error> {
+fn tangent(
+    hull: &[Point],
+    cursor: &mut usize,
+    point: Point,
+    improve: Ordering,
+) -> Result<Point, Error> {
     let mut iter = hull.get(*cursor..).ok_or(Error::InvalidLayout)?.iter();
     let mut current = *iter.next().ok_or(Error::InvalidLayout)?;
     for &next in iter {
@@ -156,16 +161,19 @@ impl Cone {
         } else {
             let min = self.min.0.slope(self.min.1);
             let max = self.max.0.slope(self.max.1);
-            if self.min.1.slope(upper).cmp(min).is_lt()
-                || self.max.1.slope(lower).cmp(max).is_gt()
+            if self.min.1.slope(upper).cmp(min).is_lt() || self.max.1.slope(lower).cmp(max).is_gt()
             {
                 return Ok(false);
             }
             if self.max.0.slope(upper).cmp(max).is_lt() {
-                self.max = (tangent(&self.lower, &mut self.lower_cursor, upper, Ordering::Less)?, upper);
+                self.max =
+                    (tangent(&self.lower, &mut self.lower_cursor, upper, Ordering::Less)?, upper);
             }
             if self.min.0.slope(lower).cmp(min).is_gt() {
-                self.min = (tangent(&self.upper, &mut self.upper_cursor, lower, Ordering::Greater)?, lower);
+                self.min = (
+                    tangent(&self.upper, &mut self.upper_cursor, lower, Ordering::Greater)?,
+                    lower,
+                );
             }
         }
         hull_push(&mut self.upper, &mut self.upper_cursor, upper, Ordering::Less)?;
@@ -182,7 +190,11 @@ impl Cone {
         Ok(Line {
             key: first.x,
             anchor: anchor.x,
-            run: if slope.rise > 0 { u64::try_from(slope.run).map_err(Error::TooLarge)? } else { 1 },
+            run: if slope.rise > 0 {
+                u64::try_from(slope.run).map_err(Error::TooLarge)?
+            } else {
+                1
+            },
             rise: u32::try_from(slope.rise.max(0)).map_err(Error::TooLarge)?,
             anchor_rank: u32::try_from(anchor.y - i64::from(epsilon)).map_err(Error::TooLarge)?,
             rank: u32::try_from(first.y).map_err(Error::TooLarge)?,
@@ -263,7 +275,7 @@ fn fit(
     len: usize,
     mut key_at: impl FnMut(usize, &[u8]) -> Option<u64>,
     epsilon: u16,
-    bytes: &mut Vec<u8>
+    bytes: &mut Vec<u8>,
 ) -> Result<usize, Error> {
     let mut first = Point { x: 0, y: 0 };
     let mut previous = 0;
@@ -376,7 +388,10 @@ impl<A: Allocator + Clone> RePgm<A> {
             bytes.extend_from_slice(&step.to_le_bytes());
         }
         let integrity = checksum(&bytes);
-        bytes.get_mut(CHECKSUM_AT..HEADER).ok_or(Error::InvalidHeader)?.copy_from_slice(&integrity.to_le_bytes());
+        bytes
+            .get_mut(CHECKSUM_AT..HEADER)
+            .ok_or(Error::InvalidHeader)?
+            .copy_from_slice(&integrity.to_le_bytes());
         Ok((bytes, split))
     }
 }
@@ -404,10 +419,19 @@ impl<'a> RePgmView<'a> {
             return Err(Error::InvalidHeader);
         }
         let len = (read_u32(bytes, 8).ok_or(Error::InvalidHeader)?) as usize;
-        let epsilon = u16::from_le_bytes(*crate::prefix(bytes.get(12..).ok_or(Error::InvalidHeader)?).ok_or(Error::InvalidHeader)?);
-        let layers = usize::from(u16::from_le_bytes(*crate::prefix(bytes.get(14..).ok_or(Error::InvalidHeader)?).ok_or(Error::InvalidHeader)?));
-        let split = bytes.len().checked_sub(layers * DIRECTORY)
-            .filter(|&at| at >= HEADER).ok_or(Error::InvalidLayout)?;
+        let epsilon = u16::from_le_bytes(
+            *crate::prefix(bytes.get(12..).ok_or(Error::InvalidHeader)?)
+                .ok_or(Error::InvalidHeader)?,
+        );
+        let layers = usize::from(u16::from_le_bytes(
+            *crate::prefix(bytes.get(14..).ok_or(Error::InvalidHeader)?)
+                .ok_or(Error::InvalidHeader)?,
+        ));
+        let split = bytes
+            .len()
+            .checked_sub(layers * DIRECTORY)
+            .filter(|&at| at >= HEADER)
+            .ok_or(Error::InvalidLayout)?;
         let (body, directory) = bytes.split_at(split);
         let (_, records) = body.split_at(HEADER);
         Ok(Self { records, directory, len, epsilon })
@@ -452,13 +476,20 @@ impl<'a> RePgmView<'a> {
                 let line = layer.read_line(j).ok_or(Error::InvalidLayout)?;
                 let rank = line.rank as usize;
                 let end = layer.end(j, domain);
-                if (j == 0 && rank != 0) || rank >= end || end > domain
-                    || (j + 1 < count && line.key >= layer.key(j + 1).ok_or(Error::InvalidLayout)?)
-                    || line.run == 0 || line.anchor < line.key
-                    || (j + 1 < count && line.anchor >= layer.key(j + 1).ok_or(Error::InvalidLayout)?)
-                    || line.anchor_rank < line.rank || (line.anchor_rank as usize) >= end
-                    || (i != 0 && (Some(line.key) != child.key(rank * step)
-                        || Some(line.anchor) != child.key((line.anchor_rank as usize) * step)))
+                if (j == 0 && rank != 0)
+                    || rank >= end
+                    || end > domain
+                    || (j + 1 < count
+                        && line.key >= layer.key(j + 1).ok_or(Error::InvalidLayout)?)
+                    || line.run == 0
+                    || line.anchor < line.key
+                    || (j + 1 < count
+                        && line.anchor >= layer.key(j + 1).ok_or(Error::InvalidLayout)?)
+                    || line.anchor_rank < line.rank
+                    || (line.anchor_rank as usize) >= end
+                    || (i != 0
+                        && (Some(line.key) != child.key(rank * step)
+                            || Some(line.anchor) != child.key((line.anchor_rank as usize) * step)))
                 {
                     return Err(Error::InvalidLayout);
                 }
@@ -497,11 +528,19 @@ impl<'a> RePgmView<'a> {
             }
             let bracket = if let Some((above, index, step)) = parent {
                 let end = above.end(index, crate::ceil_ratio(count, step));
-                layer.bracket(key, &above.read_line(index).ok_or(Error::InvalidLayout)?, end, step, self.epsilon)
+                layer.bracket(
+                    key,
+                    &above.read_line(index).ok_or(Error::InvalidLayout)?,
+                    end,
+                    step,
+                    self.epsilon,
+                )
             } else {
                 0..count
             };
-            let index = upper_bound_by(bracket, |i| layer.key(i).is_some_and(|v| v <= key)).checked_sub(1).ok_or(Error::InvalidLayout)?;
+            let index = upper_bound_by(bracket, |i| layer.key(i).is_some_and(|v| v <= key))
+                .checked_sub(1)
+                .ok_or(Error::InvalidLayout)?;
             let line = layer.read_line(index).ok_or(Error::InvalidLayout)?;
             if start == 0 {
                 return Ok(line.window(key, layer.end(index, self.len), self.epsilon));
@@ -521,7 +560,8 @@ impl<'a> RePgmView<'a> {
         let Range { start, end } = self.predict_range(key);
         // A checksum proves neither that the slope fits nor that this is the indexed slice.
         // Exclude a prefix or suffix only when its boundary proves it cannot contain the rank.
-        let start = if start > 0 && keys.get(start - 1).is_some_and(|&v| v < key) { start } else { 0 };
+        let start =
+            if start > 0 && keys.get(start - 1).is_some_and(|&v| v < key) { start } else { 0 };
         let end = if keys.get(end).is_some_and(|&v| v >= key) { end } else { keys.len() };
         match keys.get(start..end) {
             Some(window) => start + window.partition_point(|&value| value < key),
@@ -569,7 +609,9 @@ impl Layer<'_> {
 
     fn bracket(self, key: u64, line: &Line, end: usize, step: usize, epsilon: u16) -> Range<usize> {
         let samples = line.window(key.saturating_add(1), end, epsilon);
-        let pivot = upper_bound_by(samples, |i| self.key(i.saturating_mul(step)).is_some_and(|v| v <= key)).saturating_sub(1);
+        let pivot =
+            upper_bound_by(samples, |i| self.key(i.saturating_mul(step)).is_some_and(|v| v <= key))
+                .saturating_sub(1);
         let start = pivot.saturating_mul(step);
         start..start.saturating_add(step).min(self.len())
     }
@@ -605,7 +647,10 @@ mod tests {
         };
         let range = view.predict_range(key);
         assert!(range.len() <= 2 * usize::from(epsilon) + 1);
-        assert!(range.start <= want && want <= range.end, "key {key}, rank {want}, window {range:?}");
+        assert!(
+            range.start <= want && want <= range.end,
+            "key {key}, rank {want}, window {range:?}"
+        );
         if keys.get(want) == Some(&key) {
             assert!(range.contains(&want), "present key {key}, rank {want}, window {range:?}");
         }
@@ -759,9 +804,11 @@ mod tests {
             let mut uniform = Vec::with_capacity(N);
             uniform.extend((0..count).map(|i| 11 + i * 4096));
             let mut skewed = Vec::with_capacity(N);
-            skewed.extend((0..count).map(|i| {
-                must_ok(u64::try_from(u128::from(i).pow(4) / 8), "skewed key") + i + 13
-            }));
+            skewed.extend(
+                (0..count).map(|i| {
+                    must_ok(u64::try_from(u128::from(i).pow(4) / 8), "skewed key") + i + 13
+                }),
+            );
             let mut clustered = Vec::with_capacity(N);
             let mut key = 17u64;
             for i in 0..count {
@@ -769,7 +816,10 @@ mod tests {
                 key += if i % 73 == 0 { 1 << (20 + group % 20) } else { 1 + group % 7 };
                 clustered.push(key);
             }
-            for (i, keys) in [uniform.as_slice(), skewed.as_slice(), clustered.as_slice()].into_iter().enumerate() {
+            for (i, keys) in [uniform.as_slice(), skewed.as_slice(), clustered.as_slice()]
+                .into_iter()
+                .enumerate()
+            {
                 let (bytes, height) = check_keys(keys, EPSILON);
                 assert!(height >= 1 && height <= 3);
                 assert!(bytes < N, "expected at least an eightfold reduction from 8 bytes/key");
@@ -791,7 +841,8 @@ mod tests {
         let [(u, uh), (s, sh), (c, ch)] = metrics;
         let window_limit = 2 * usize::from(EPSILON) + 1;
         let count = f64::from(must_ok(u32::try_from(N), "key count"));
-        let bytes_per_key = |bytes: usize| f64::from(must_ok(u32::try_from(bytes), "index size")) / count;
+        let bytes_per_key =
+            |bytes: usize| f64::from(must_ok(u32::try_from(bytes), "index size")) / count;
         std::eprintln!(
             "RE_PGM_METRICS: {N} keys per distribution, window <= {window_limit}; uniform {u} bytes ({:.5} B/key) height={uh}; skewed {s} bytes ({:.5} B/key) height={sh}; clustered {c} bytes ({:.5} B/key) height={ch}",
             bytes_per_key(u),

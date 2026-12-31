@@ -26,7 +26,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
-
 pub mod support;
 #[path = "support/switch.rs"]
 mod switch;
@@ -56,9 +55,11 @@ const NOT_CHECKED: &str = "not checked because";
 
 fn write(path: &Path, text: &str) {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
+        std::fs::create_dir_all(dir)
+            .unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
     }
-    std::fs::write(path, text).unwrap_or_else(|error| panic!("writing {}: {error}", path.display()));
+    std::fs::write(path, text)
+        .unwrap_or_else(|error| panic!("writing {}: {error}", path.display()));
 }
 
 /// The workspace under `base/ws`: `app` (a binary on `util`) and `util` (a library whose
@@ -75,7 +76,10 @@ fn workspace(base: &Path) -> std::path::PathBuf {
         "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nutil = { path = \"../util\" }\n",
     );
     write(&ws.join("app/src/main.rs"), MAIN);
-    write(&ws.join("util/Cargo.toml"), "[package]\nname = \"util\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &ws.join("util/Cargo.toml"),
+        "[package]\nname = \"util\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&ws.join("util/src/lib.rs"), LIB);
     write(&ws.join("util/src/m.rs"), TWICE);
     ws
@@ -85,7 +89,8 @@ fn workspace(base: &Path) -> std::path::PathBuf {
 fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
     let home = base.join("home");
     let said = base.join(format!("{what}.said"));
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg("check")
@@ -111,7 +116,10 @@ fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze check` ({what}) in {} did not end within {DEADLINE:?} (rule 18)", ws.display());
+                panic!(
+                    "`blaze check` ({what}) in {} did not end within {DEADLINE:?} (rule 18)",
+                    ws.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -121,7 +129,8 @@ fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
             }
         }
     };
-    let text = std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
+    let text = std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
     (status.code(), text)
 }
 
@@ -133,9 +142,21 @@ fn assert_clean(what: &str, (status, said): &(Option<i32>, String)) {
     // The engine's words for a body not checked (engine_bodies.rs `note`: "was not checked",
     // "not checked whole") and for a stage (print.rs `stage_notes`): only the borrows stage,
     // unbuilt while `BORROWS_ARE_ERRORS` is false, may be named.
-    let unchecked: Vec<&str> = said.lines().filter(|line| (line.contains("not checked") || line.contains("NOT checked")) && !line.contains("NOT checked: borrows")).collect();
-    assert!(unchecked.is_empty(), "{what}: a body or a stage was not checked: {unchecked:?}\n{said}");
-    assert!(said.lines().any(|line| line == "0 errors: blaze check"), "{what}: the closing line:\n{said}");
+    let unchecked: Vec<&str> = said
+        .lines()
+        .filter(|line| {
+            (line.contains("not checked") || line.contains("NOT checked"))
+                && !line.contains("NOT checked: borrows")
+        })
+        .collect();
+    assert!(
+        unchecked.is_empty(),
+        "{what}: a body or a stage was not checked: {unchecked:?}\n{said}"
+    );
+    assert!(
+        said.lines().any(|line| line == "0 errors: blaze check"),
+        "{what}: the closing line:\n{said}"
+    );
     // A clean check exits 3, never 0, while the borrows stage is not built (work.rs
     // `CHECK_STAGES`, `BORROWS_ARE_ERRORS`): the old expectation of 0 was met by no checker.
     let clean = if switch::borrows_are_errors() { 0 } else { 3 };
@@ -160,9 +181,18 @@ fn a_body_reads_its_dependencies_texts_from_their_packs() {
     assert_clean("repeat", &repeat);
     assert_eq!(repeat.1, cold.1, "an unchanged repeat says what the cold check said");
     let (status, said) = &edited;
-    assert!(!said.contains(GONE) && !said.contains(NOT_KEPT), "edited: a file text was not served:\n{said}");
-    assert!(status.is_some() && *status != Some(0), "edited: `main` reads a `u64` into a `u32`, status {status:?}:\n{said}");
-    assert!(said.contains("main"), "edited: the type error names `main`, the body that read `twice`'s head:\n{said}");
+    assert!(
+        !said.contains(GONE) && !said.contains(NOT_KEPT),
+        "edited: a file text was not served:\n{said}"
+    );
+    assert!(
+        status.is_some() && *status != Some(0),
+        "edited: `main` reads a `u64` into a `u32`, status {status:?}:\n{said}"
+    );
+    assert!(
+        said.contains("main"),
+        "edited: the type error names `main`, the body that read `twice`'s head:\n{said}"
+    );
     assert_clean("undone", &undone);
 
     println!(

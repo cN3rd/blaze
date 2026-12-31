@@ -64,15 +64,19 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// such a binding can still point into runtime memory, so its pointee
     /// (including through implicit deref) is not covered by this proof.
     pub(super) fn logical_mutation_allowed(&self, expr: Expr) -> Result<bool, Stop> {
-        let (Expr::Assign { lhs, .. } | Expr::AssignOp { lhs, .. }
-            | Expr::Ref { operand: lhs, .. } | Expr::RawRef { operand: lhs, .. }
-            | Expr::OutRef { operand: lhs }) = expr else {
+        let (Expr::Assign { lhs, .. }
+        | Expr::AssignOp { lhs, .. }
+        | Expr::Ref { operand: lhs, .. }
+        | Expr::RawRef { operand: lhs, .. }
+        | Expr::OutRef { operand: lhs }) = expr
+        else {
             return Ok(false);
         };
         let Expr::Local(p) = self.body.expr(self.unparen(lhs)?)? else {
             return Ok(false);
         };
-        Ok(self.ghost_binding(p) && matches!(self.body.pat(p)?, Pat::Bind { ann, .. } if ann.mutable))
+        Ok(self.ghost_binding(p)
+            && matches!(self.body.pat(p)?, Pat::Bind { ann, .. } if ann.mutable))
     }
 
     /// Upgrades every overloaded dereference a mutable place goes through to `DerefMut` (the
@@ -86,7 +90,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         }
         let n = self.body.exprs.len();
         let mut mutable = alloc::vec::Vec::<bool>::new();
-        ({  crate::error::resize(&mut mutable, n, false) }).map_err(table_alloc)?;
+        ({ crate::error::resize(&mut mutable, n, false) }).map_err(table_alloc)?;
         let mut roots = alloc::vec::Vec::<ExprId>::new();
         self.mutable_roots(&mut roots)?;
         while let Some(root) = roots.pop() {
@@ -105,8 +109,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     break;
                 }
                 *slot = true;
-                if let Expr::Paren(base) | Expr::Field { base, .. } | Expr::TupleField { base, .. }
-                    | Expr::Index { base, .. } = node
+                if let Expr::Paren(base)
+                | Expr::Field { base, .. }
+                | Expr::TupleField { base, .. }
+                | Expr::Index { base, .. } = node
                 {
                     x = base;
                 } else if let Expr::Unary { op: UnOp::Deref, operand } = node {
@@ -123,7 +129,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             }
         }
         let mut adjusted = alloc::vec::Vec::<Option<Ty>>::new();
-        ({  crate::error::resize(&mut adjusted, n, None) }).map_err(table_alloc)?;
+        ({ crate::error::resize(&mut adjusted, n, None) }).map_err(table_alloc)?;
         self.mut_derefs(&mutable, &mut adjusted)?;
         if any_index {
             self.mut_indexes(&mutable, &adjusted)?;
@@ -149,7 +155,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 None => self.checked_expr_ty(e)?,
             };
             *prev = Some(target);
-            if kind != shared_deref || !*mutable.get(e.ix()).ok_or(CheckError::Malformed(Malformed::Expr(e)))? {
+            if kind != shared_deref
+                || !*mutable.get(e.ix()).ok_or(CheckError::Malformed(Malformed::Expr(e)))?
+            {
                 continue;
             }
             let tr = match deref_mut {
@@ -240,8 +248,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let mut lhs = alloc::vec::Vec::<ExprId>::new();
         let mut pats = alloc::vec::Vec::<PatId>::new();
         for &node in body.exprs {
-            if let Expr::Ref { mutbl: Mutbl::Mut, operand } | Expr::RawRef { mutbl: Mutbl::Mut, operand }
-                | Expr::OutRef { operand } = node
+            if let Expr::Ref { mutbl: Mutbl::Mut, operand }
+            | Expr::RawRef { mutbl: Mutbl::Mut, operand }
+            | Expr::OutRef { operand } = node
             {
                 roots.push(operand);
             } else if let Expr::Assign { lhs: l, .. } | Expr::AssignOp { lhs: l, .. } = node {
@@ -284,9 +293,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             if let Expr::Paren(inner) = node {
                 lhs.push(inner);
             } else if let Expr::Tuple { elems } | Expr::Array { elems } = node {
-                ({  crate::error::extend(&mut lhs, body.expr_list(elems)?) }).map_err(table_alloc)?;
+                ({ crate::error::extend(&mut lhs, body.expr_list(elems)?) })
+                    .map_err(table_alloc)?;
             } else if let Expr::Call { args, .. } = node {
-                ({  crate::error::extend(&mut lhs, body.expr_list(args)?) }).map_err(table_alloc)?;
+                ({ crate::error::extend(&mut lhs, body.expr_list(args)?) }).map_err(table_alloc)?;
             } else if let Expr::Struct { fields, .. } | Expr::Record { fields, .. } = node {
                 for fi in body.field_init_list(fields)? {
                     lhs.push(fi.expr);
@@ -319,17 +329,27 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         work.push(s);
                     }
                 }
-                Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } => {
-                    ({  crate::error::extend(&mut *work, body.pat_list(elems)?) }).map_err(table_alloc)?
+                Pat::Tuple { elems, .. }
+                | Pat::TupleStruct { elems, .. }
+                | Pat::Slice { elems, .. } => {
+                    ({ crate::error::extend(&mut *work, body.pat_list(elems)?) })
+                        .map_err(table_alloc)?
                 }
-                Pat::Or { alts } => {  crate::error::extend(&mut *work, body.pat_list(alts)?) }.map_err(table_alloc)?,
+                Pat::Or { alts } => { crate::error::extend(&mut *work, body.pat_list(alts)?) }
+                    .map_err(table_alloc)?,
                 Pat::Ref { inner, .. } => work.push(inner),
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for fp in body.field_pat_list(fields)? {
                         work.push(fp.pat);
                     }
                 }
-                Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
+                Pat::Missing
+                | Pat::Wild
+                | Pat::Lit(_)
+                | Pat::NegLit(_)
+                | Pat::Path(_)
+                | Pat::Range { .. }
+                | Pat::Regex { .. } => {}
             }
         }
         Ok(false)

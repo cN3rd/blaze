@@ -14,7 +14,10 @@
 
 use super::{MANIFEST, engine_check};
 
-use super::engine_check_tests::{TestWorld, engine_opts, entries, error_lines, opts, stdout_world as stdout, write_world as write};
+use super::engine_check_tests::{
+    TestWorld, engine_opts, entries, error_lines, opts, stdout_world as stdout,
+    write_world as write,
+};
 use crate::engine_heads::HeadUnits;
 use blaze_engine::Stage;
 
@@ -23,7 +26,13 @@ use blaze_engine::Stage;
 /// calling `make!` (a nested call); `two_impls!` writing two impls whose fns share a name (one
 /// entry, two unnamed impls: two cells only by where they were written); three calls; a reader
 /// of `a` (`$read`); and a fn the comment row edits.
-fn library(make_tail: &str, a_call: &str, c_call: &str, read: &str, unrelated: &str) -> std::string::String {
+fn library(
+    make_tail: &str,
+    a_call: &str,
+    c_call: &str,
+    read: &str,
+    unrelated: &str,
+) -> std::string::String {
     [
         "pub trait Tr {\n    fn get(&self) -> u8;\n}\n\n",
         "macro_rules! make {\n    ($n:ident, $f:ident) => {\n        pub struct $n(pub u8);\n        impl $n {\n            pub fn new() -> $n {\n                $n(1)\n            }\n        }\n        impl Tr for $n {\n            fn get(&self) -> u8 {\n                self.0\n            }\n        }\n",
@@ -47,7 +56,10 @@ fn library(make_tail: &str, a_call: &str, c_call: &str, read: &str, unrelated: &
 fn base(a_call: &str, c_call: &str, unrelated: &str) -> std::string::String {
     library(
         "        pub fn $f() -> u8 {\n            struct Local(u8);\n            impl Local {\n                fn get(&self) -> u8 {\n                    self.0\n                }\n            }\n            Local($n::new().get()).get()\n        }\n",
-        a_call, c_call, "a()", unrelated,
+        a_call,
+        c_call,
+        "a()",
+        unrelated,
     )
 }
 
@@ -87,7 +99,13 @@ fn new_item_before() -> std::string::String {
 /// After: `make!`'s definition writes a fn `$f` (a NEW item of every call's output, so no `Item`
 /// cell a head task read before moves), and `read` calls `a`.
 fn new_item_after() -> std::string::String {
-    library("        pub fn $f() -> u8 {\n            1\n        }\n", "make!(A, a);\n", "make!(C, c);\n", "a()", "")
+    library(
+        "        pub fn $f() -> u8 {\n            1\n        }\n",
+        "make!(A, a);\n",
+        "make!(C, c);\n",
+        "a()",
+        "",
+    )
 }
 
 /// What one request listed, printed (its closing line dropped) and counted.
@@ -111,7 +129,14 @@ fn request(io: &TestWorld, workers: u32, fresh: bool, units: HeadUnits) -> Answe
 
 /// The printed answer: each finding line and each body's note, in order.
 fn answer_lines(answer: &Answer) -> std::vec::Vec<&str> {
-    answer.lines.iter().map(|line| line.as_str()).filter(|line| line.contains("error[") || line.contains("warning[") || line.starts_with("note:")).collect()
+    answer
+        .lines
+        .iter()
+        .map(|line| line.as_str())
+        .filter(|line| {
+            line.contains("error[") || line.contains("warning[") || line.starts_with("note:")
+        })
+        .collect()
 }
 
 /// Whether two answers say the same: their findings and notes, and their status.
@@ -129,13 +154,24 @@ fn head_tasks(checked: &engine_check::Checked) -> u32 {
 
 /// Why each task was entered, with the kind of the read that moved (engine_check.rs `Because`):
 /// which read carried an edit to a head task.
-fn moved_reads(checked: &engine_check::Checked) -> std::vec::Vec<(Stage, &'static str, Option<crate::engine_scope_reads::CellKind>, u32)> {
-    checked.because.iter().map(|(group, count)| (group.stage, group.cause, group.cell, *count)).collect()
+fn moved_reads(
+    checked: &engine_check::Checked,
+) -> std::vec::Vec<(Stage, &'static str, Option<crate::engine_scope_reads::CellKind>, u32)> {
+    checked
+        .because
+        .iter()
+        .map(|(group, count)| (group.stage, group.cause, group.cell, *count))
+        .collect()
 }
 
 /// The words of a body left unchecked for a head (engine_seeds.rs `no_cell`, `other_units`) or
 /// of a head task refused for two heads under one cell (engine_heads.rs `heads_of`).
-const REFUSALS: [&str; 4] = ["a body never freezes a member's head", "and not under this body's unit", "fall under one cell", "holds no text"];
+const REFUSALS: [&str; 4] = [
+    "a body never freezes a member's head",
+    "and not under this body's unit",
+    "fall under one cell",
+    "holds no text",
+];
 
 /// Exclude borrow-check notes because the fixture's core has no `Copy` lang item.
 fn unchecked(answer: &Answer) -> std::vec::Vec<&std::string::String> {
@@ -147,11 +183,21 @@ fn unchecked(answer: &Answer) -> std::vec::Vec<&std::string::String> {
 fn written_heads_hold(what: &str, answer: &Answer) {
     let seeds = &answer.checked.seeds;
     let text = answer.lines.join("\n");
-    println!("{what}: member heads frozen at a seed {}, bodies refused {}, heads frozen {} for {} items; {}", seeds.not_put.member, seeds.bodies.refused, seeds.units.frozen, seeds.units.items, entries(&answer.checked));
+    println!(
+        "{what}: member heads frozen at a seed {}, bodies refused {}, heads frozen {} for {} items; {}",
+        seeds.not_put.member,
+        seeds.bodies.refused,
+        seeds.units.frozen,
+        seeds.units.items,
+        entries(&answer.checked)
+    );
     for words in REFUSALS.iter() {
         assert!(!text.contains(words), "{what}: nothing refused ({words:?}):\n{text}");
     }
-    assert_eq!(seeds.not_put.member, 0, "{what}: no member crate's head frozen at a seed: the head tasks froze every written head");
+    assert_eq!(
+        seeds.not_put.member, 0,
+        "{what}: no member crate's head frozen at a seed: the head tasks froze every written head"
+    );
     assert_eq!(seeds.bodies.refused, 0, "{what}: no body refused at a seed");
     assert!(unchecked(answer).is_empty(), "{what}: every body checked: {:?}", unchecked(answer));
     assert!(error_lines(&text).is_empty(), "{what}: the fixture checks clean:\n{text}");
@@ -179,7 +225,10 @@ fn engine_expansion_heads_freeze_every_written_item() {
         let twin_answer = request(&by_hand, workers, true, HeadUnits::Each);
         written_heads_hold("written by hand", &twin_answer);
         // Heads by item, not cells: a written head's cell holds where it was written.
-        assert_eq!(macro_answer.checked.seeds.units.items, twin_answer.checked.seeds.units.items, "{workers} worker(s): the head tasks freeze each written item's head, as many as the twin by hand");
+        assert_eq!(
+            macro_answer.checked.seeds.units.items, twin_answer.checked.seeds.units.items,
+            "{workers} worker(s): the head tasks freeze each written item's head, as many as the twin by hand"
+        );
     }
 }
 
@@ -222,10 +271,23 @@ fn engine_expansion_heads_edit_rows() {
         let now = request(&io, 2, false, HeadUnits::Each);
         let fresh = request(&io, 2, true, HeadUnits::Each);
         let entered = head_tasks(&now.checked);
-        println!("row {row}: head tasks entered {entered} (floor {heads:?}); moved {:?}; {}", moved_reads(&now.checked), entries(&now.checked));
+        println!(
+            "row {row}: head tasks entered {entered} (floor {heads:?}); moved {:?}; {}",
+            moved_reads(&now.checked),
+            entries(&now.checked)
+        );
         written_heads_hold(row, &now);
-        assert!(same_answer(&now, &fresh), "row {row}: the incremental answer is a fresh request's:\nnow {:?}\nfresh {:?}", answer_lines(&now), answer_lines(&fresh));
-        assert!(heads.contains(&entered), "row {row}: {entered} head task(s) entered, the floor is {heads:?} (the edited entries' own, and every call's under an edited definition): {}", entries(&now.checked));
+        assert!(
+            same_answer(&now, &fresh),
+            "row {row}: the incremental answer is a fresh request's:\nnow {:?}\nfresh {:?}",
+            answer_lines(&now),
+            answer_lines(&fresh)
+        );
+        assert!(
+            heads.contains(&entered),
+            "row {row}: {entered} head task(s) entered, the floor is {heads:?} (the edited entries' own, and every call's under an edited definition): {}",
+            entries(&now.checked)
+        );
     }
 }
 
@@ -264,9 +326,14 @@ type Case<'a> = (&'static str, &'a str, &'a str, bool);
 fn engine_expansion_heads_plant_drops_expansion_reads() {
     let before = new_item_before();
     let after = new_item_after();
-    let cases: [Case<'_>; 2] = [("a call's first head", LATER_BEFORE, LATER_AFTER, true), ("a new fn under calls that already write heads", &before, &after, false)];
+    let cases: [Case<'_>; 2] = [
+        ("a call's first head", LATER_BEFORE, LATER_AFTER, true),
+        ("a new fn under calls that already write heads", &before, &after, false),
+    ];
     for (case, before, after, plant_stale) in cases.iter() {
-        for (units, stale) in [(HeadUnits::Each, false), (HeadUnits::NoExpansionReads, *plant_stale)] {
+        for (units, stale) in
+            [(HeadUnits::Each, false), (HeadUnits::NoExpansionReads, *plant_stale)]
+        {
             let io = TestWorld::new();
             write(&io, "Cargo.toml", MANIFEST);
             write(&io, "src/lib.rs", before);
@@ -275,9 +342,22 @@ fn engine_expansion_heads_plant_drops_expansion_reads() {
             write(&io, "src/lib.rs", after);
             let now = request(&io, 2, false, units);
             let fresh = request(&io, 2, true, units);
-            println!("{case}, {units:?}: head tasks entered {}; moved {:?}; now {:?}; fresh {:?}; {}", head_tasks(&now.checked), moved_reads(&now.checked), answer_lines(&now), answer_lines(&fresh), entries(&now.checked));
+            println!(
+                "{case}, {units:?}: head tasks entered {}; moved {:?}; now {:?}; fresh {:?}; {}",
+                head_tasks(&now.checked),
+                moved_reads(&now.checked),
+                answer_lines(&now),
+                answer_lines(&fresh),
+                entries(&now.checked)
+            );
             written_heads_hold(case, &fresh);
-            assert_eq!(!same_answer(&now, &fresh), stale, "{case}, {units:?}: the incremental answer is stale exactly where the plant must show it:\nnow {:?}\nfresh {:?}", answer_lines(&now), answer_lines(&fresh));
+            assert_eq!(
+                !same_answer(&now, &fresh),
+                stale,
+                "{case}, {units:?}: the incremental answer is stale exactly where the plant must show it:\nnow {:?}\nfresh {:?}",
+                answer_lines(&now),
+                answer_lines(&fresh)
+            );
             if !stale {
                 written_heads_hold(case, &now);
             }
@@ -301,12 +381,19 @@ fn engine_expansion_heads_unnamed_entries_show_their_heads() {
         "pub fn named() {}\n"
     );
     let outline = blaze_zir::file_items::outline(TEXT, blaze_surface::Edition::E2021);
-    let shown: std::vec::Vec<&str> = outline.items().iter().map(|item| crate::item_name::shown_name(item, TEXT)).collect();
+    let shown: std::vec::Vec<&str> =
+        outline.items().iter().map(|item| crate::item_name::shown_name(item, TEXT)).collect();
     println!("shown: {shown:?}");
     assert!(!shown.contains(&"<unnamed>"), "no entry is shown as `<unnamed>`: {shown:?}");
     for head in ["impl Tr for u8", "impl<T> Tr for A<T>", "const _: ()", "named"] {
         assert!(shown.contains(&head), "{head:?} is shown: {shown:?}");
     }
-    assert!(shown.iter().any(|one| one.starts_with("make!")), "the call is shown by its macro: {shown:?}");
-    assert!(shown.iter().any(|one| one.starts_with("use core::fmt")), "the `use` is shown by its path: {shown:?}");
+    assert!(
+        shown.iter().any(|one| one.starts_with("make!")),
+        "the call is shown by its macro: {shown:?}"
+    );
+    assert!(
+        shown.iter().any(|one| one.starts_with("use core::fmt")),
+        "the `use` is shown by its path: {shown:?}"
+    );
 }

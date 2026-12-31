@@ -194,7 +194,14 @@ fn interner_world() -> (Fx, [ItemKey; 4]) {
 
     let box_k = fx.strukt("Box", 1, &[]);
     let box_p0 = fx.adt(box_k, &[p0]);
-    let box_deref = fx.imp("impl<T: ?Sized> Deref for Box<T>", 1, box_p0, Some((deref, &[])), &[("Target", p0)], Vec::new());
+    let box_deref = fx.imp(
+        "impl<T: ?Sized> Deref for Box<T>",
+        1,
+        box_p0,
+        Some((deref, &[])),
+        &[("Target", p0)],
+        Vec::new(),
+    );
     fx.unsized_param(box_deref, 0);
     let box_str = fx.adt(box_k, &[str_]);
     let r_box_str = fx.r(Mutbl::Not, box_str);
@@ -216,15 +223,36 @@ fn interner_world() -> (Fx, [ItemKey; 4]) {
     let sharded_p0 = fx.adt(sharded_k, &[p0]);
     let r_sharded_p0 = fx.r(Mutbl::Not, sharded_p0);
     let r_p0 = fx.r(Mutbl::Not, p0);
-    let imp_sharded = fx.imp("impl<T> Interner<T> for Sharded<T>", 1, sharded_p0, Some((interner, &[p0])), &[], Vec::new());
+    let imp_sharded = fx.imp(
+        "impl<T> Interner<T> for Sharded<T>",
+        1,
+        sharded_p0,
+        Some((interner, &[p0])),
+        &[],
+        Vec::new(),
+    );
     fx.impl_fn(imp_sharded, "get", true, &[r_sharded_p0, idx_p0], r_p0);
 
     let multi_k = fx.strukt("Multi", 0, &[]);
     let multi_ty = fx.adt(multi_k, &[]);
     let r_multi = fx.r(Mutbl::Not, multi_ty);
-    let imp_multi_str = fx.imp("impl Interner<Box<str>> for Multi", 0, multi_ty, Some((interner, &[box_str])), &[], Vec::new());
+    let imp_multi_str = fx.imp(
+        "impl Interner<Box<str>> for Multi",
+        0,
+        multi_ty,
+        Some((interner, &[box_str])),
+        &[],
+        Vec::new(),
+    );
     fx.impl_fn(imp_multi_str, "get", true, &[r_multi, idx_box_str], r_box_str);
-    let imp_multi_u8 = fx.imp("impl Interner<u8> for Multi", 0, multi_ty, Some((interner, &[u8_])), &[], Vec::new());
+    let imp_multi_u8 = fx.imp(
+        "impl Interner<u8> for Multi",
+        0,
+        multi_ty,
+        Some((interner, &[u8_])),
+        &[],
+        Vec::new(),
+    );
     fx.impl_fn(imp_multi_u8, "get", true, &[r_multi, idx_u8], r_u8);
 
     let sharded_box_str = fx.adt(sharded_k, &[box_str]);
@@ -234,8 +262,10 @@ fn interner_world() -> (Fx, [ItemKey; 4]) {
 
     let sharded_ok = fx.func("sharded_ok", 0, &[r_sharded_box_str, idx_box_str], r_str, Vec::new());
     let multi_ok = fx.func("multi_ok", 0, &[r_multi, idx_box_str], r_str, Vec::new());
-    let sharded_wrong_idx = fx.func("sharded_wrong_idx", 0, &[r_sharded_box_str, idx_u8], r_str, Vec::new());
-    let sharded_no_deref = fx.func("sharded_no_deref", 0, &[r_sharded_u8, idx_u8], r_str, Vec::new());
+    let sharded_wrong_idx =
+        fx.func("sharded_wrong_idx", 0, &[r_sharded_box_str, idx_u8], r_str, Vec::new());
+    let sharded_no_deref =
+        fx.func("sharded_no_deref", 0, &[r_sharded_u8, idx_u8], r_str, Vec::new());
     fx.finish();
     (world, [sharded_ok, multi_ok, sharded_wrong_idx, sharded_no_deref])
 }
@@ -289,7 +319,12 @@ fn trait_method_wrong_idx_reports_mismatch_without_str_unsatisfied() {
     let root = b.block(&[], Some(call));
     let c = check_body(&fx, &b, sharded_wrong_idx, root, Plant::None, InferPlant::None);
     let got: Vec<_> = c.diags.iter().map(|d| (d.code, d.node)).collect();
-    assert_eq!(got, std::vec![(DiagCode::Mismatch, Some(Node::Expr(arg)))], "sharded_wrong_idx: {:?}", c.diags);
+    assert_eq!(
+        got,
+        std::vec![(DiagCode::Mismatch, Some(Node::Expr(arg)))],
+        "sharded_wrong_idx: {:?}",
+        c.diags
+    );
 }
 
 /// Negative control: `strings.get(at)` on `&Sharded<u8>` returning `&str` still fails with E0308
@@ -306,5 +341,10 @@ fn trait_method_output_without_deref_to_expected_ref_is_mismatch() {
     let root = b.block(&[], Some(call));
     let c = check_body(&fx, &b, sharded_no_deref, root, Plant::None, InferPlant::None);
     let got: Vec<_> = c.diags.iter().map(|d| (d.code, d.node)).collect();
-    assert_eq!(got, std::vec![(DiagCode::Mismatch, Some(Node::Expr(call)))], "sharded_no_deref: {:?}", c.diags);
+    assert_eq!(
+        got,
+        std::vec![(DiagCode::Mismatch, Some(Node::Expr(call)))],
+        "sharded_no_deref: {:?}",
+        c.diags
+    );
 }

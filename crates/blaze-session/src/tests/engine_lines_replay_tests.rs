@@ -10,8 +10,8 @@
 //! from <line> to <line>`.
 
 use super::{
-    Class, CliError, ContentId, Kind, Lines, Name, Tally, ViewUnit, decode, head_notes, print, print_all,
-    print_all_each_row,
+    Class, CliError, ContentId, Kind, Lines, Name, Tally, ViewUnit, decode, head_notes, print,
+    print_all, print_all_each_row,
 };
 use blaze_report::frame::Caps;
 use blaze_report::frame::plain::View;
@@ -31,10 +31,13 @@ const B_RS: &str = "/// The one.\npub fn only() -> u8 {\n    'c'\n}\n";
 /// as a body check makes it (engine_bodies.rs `FoundAt::Tokens`), and the item's chain.
 fn place_of(text: &str, needle: &str) -> (TokenPlace, u64) {
     let at = text.find(needle).expect("the needle is in the text");
-    let (item, end, chain) = crate::fix::item_of(text, u32::try_from(at).expect("fixture size fits u32"), Some(EDITION));
-    let item_text = &text[usize::try_from(item).unwrap_or(usize::MAX)..usize::try_from(end).unwrap_or(usize::MAX)];
+    let (item, end, chain) =
+        crate::fix::item_of(text, u32::try_from(at).expect("fixture size fits u32"), Some(EDITION));
+    let item_text = &text
+        [usize::try_from(item).unwrap_or(usize::MAX)..usize::try_from(end).unwrap_or(usize::MAX)];
     let from = at - usize::try_from(item).unwrap_or(usize::MAX);
-    let place = TokenPlace::from_bytes(item_text, PARSER_EDITION, from..from + needle.len()).expect("the needle is whole tokens");
+    let place = TokenPlace::from_bytes(item_text, PARSER_EDITION, from..from + needle.len())
+        .expect("the needle is whole tokens");
     (place, chain)
 }
 
@@ -48,8 +51,14 @@ fn line_col(path: &str, text: &str, needle: &str) -> std::string::String {
 
 /// What one request prints of `findings` (path, the text its place was made in, needle) over
 /// the files `now` (path, text as it is today), in the agent's view: its stdout and its tally.
-fn printed(now: &[(&str, &str)], findings: &[(&str, &str, &str)]) -> Result<(std::vec::Vec<u8>, Tally), CliError> {
-    let world = tempfile::Builder::new().prefix("blaze-lines-replay-").tempdir_in(".").expect("test directory");
+fn printed(
+    now: &[(&str, &str)],
+    findings: &[(&str, &str, &str)],
+) -> Result<(std::vec::Vec<u8>, Tally), CliError> {
+    let world = tempfile::Builder::new()
+        .prefix("blaze-lines-replay-")
+        .tempdir_in(".")
+        .expect("test directory");
     let root = world.path();
     let out = std::sync::Mutex::new(std::vec::Vec::new());
     for (path, text) in now {
@@ -58,8 +67,19 @@ fn printed(now: &[(&str, &str)], findings: &[(&str, &str, &str)]) -> Result<(std
     let mut lines = Lines::builder_in();
     for (n, (path, made_in, needle)) in findings.iter().enumerate() {
         let (at, chain) = place_of(made_in, needle);
-        let name = Name::new(Kind::BodyCheck, ContentId([u8::try_from(n).expect("fixture id fits u8") + 1; 32]));
-        lines.placed_tokens(name, crate::work::SYNTAX, at, path.as_bytes(), chain, EDITION, b"expected an expression");
+        let name = Name::new(
+            Kind::BodyCheck,
+            ContentId([u8::try_from(n).expect("fixture id fits u8") + 1; 32]),
+        );
+        lines.placed_tokens(
+            name,
+            crate::work::SYNTAX,
+            at,
+            path.as_bytes(),
+            chain,
+            EDITION,
+            b"expected an expression",
+        );
     }
     let render_storage = crate::print::RenderStorage::default();
     let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", &render_storage);
@@ -75,7 +95,10 @@ fn a_stale_token_place_cannot_land_in_the_next_item() -> Result<(), CliError> {
     let rows = [("a.rs", before, "y"), ("a.rs", before, "second")];
     for findings in [&rows[..1], &rows[..]] {
         match printed(&now, findings) {
-            Err(CliError::Text { what }) => assert_eq!(what, "a body finding's token place is not in its item's text today (rule 71)"),
+            Err(CliError::Text { what }) => assert_eq!(
+                what,
+                "a body finding's token place is not in its item's text today (rule 71)"
+            ),
             Err(error) => return Err(error),
             Ok(_) => panic!("printed a stale token place"),
         }
@@ -101,12 +124,24 @@ fn a_file_is_lexed_once_however_many_places_it_holds() {
     assert_eq!(placing.placed, 2, "IL2: two files placed: {placing:?}");
     assert_eq!(placing.lexed, 2, "IL2: one lex a file, not one a place: {placing:?}");
     assert!(placing.lexed <= placing.placed, "IL2: L <= R: {placing:?}");
-    println!("lines: placed {}, lexed {} for {} token place(s)", placing.placed, placing.lexed, findings.len());
+    println!(
+        "lines: placed {}, lexed {} for {} token place(s)",
+        placing.placed,
+        placing.lexed,
+        findings.len()
+    );
     let (again, control) = print::with_a_lex_a_place(|| printed(&files, &findings)).unwrap();
-    assert_eq!(control.tail.placing.lexed, 3, "IL2 CONTROL: a lex a place counts one a place: {:?}", control.tail.placing);
+    assert_eq!(
+        control.tail.placing.lexed, 3,
+        "IL2 CONTROL: a lex a place counts one a place: {:?}",
+        control.tail.placing
+    );
     assert_eq!(again, bytes, "IL2 CONTROL: the table and a lex a place print the same bytes");
     let profile = tally.tail.lines_line().as_str().to_owned();
-    assert!(profile.contains("lines: files rendered 2 (drawn 2), replayed 0, lexed 2"), "IL2: the profile's counters: {profile}");
+    assert!(
+        profile.contains("lines: files rendered 2 (drawn 2), replayed 0, lexed 2"),
+        "IL2: the profile's counters: {profile}"
+    );
 }
 
 /// A STORED PLACE PRINTS WHERE ITS TOKENS ARE TODAY: the place made in `A_RS`, printed over
@@ -126,7 +161,11 @@ fn a_stored_place_prints_at_its_line_in_todays_text() {
     assert_ne!(before, after, "IL2 CONTROL: the comment moved the error's line");
     assert!(said.contains(&after), "IL2: the error prints at its line today, {after}: {said}");
     assert!(!said.contains(&before), "IL2 CONTROL: the old line {before} is not printed: {said}");
-    assert!(tally.tail.placing.lexed <= tally.tail.placing.placed, "IL2: L <= R: {:?}", tally.tail.placing);
+    assert!(
+        tally.tail.placing.lexed <= tally.tail.placing.placed,
+        "IL2: L <= R: {:?}",
+        tally.tail.placing
+    );
     println!("lines: the error moved from {before} to {after}");
 }
 
@@ -141,7 +180,13 @@ fn every_place_from_the_table_is_the_items_own_lex() {
     let outline = blaze_zir::file_items::outline(TEXT, EDITION);
     let table = |text: &str| {
         let (mut keys, mut comments) = (std::vec::Vec::new(), std::vec::Vec::new());
-        parser::token_key::file_tokens(text, PARSER_EDITION, |start, len| keys.push((start, len)), |start, len| comments.push((start, len))).unwrap();
+        parser::token_key::file_tokens(
+            text,
+            PARSER_EDITION,
+            |start, len| keys.push((start, len)),
+            |start, len| comments.push((start, len)),
+        )
+        .unwrap();
         (keys, comments)
     };
     let (keys, comments) = table(TEXT);
@@ -153,18 +198,26 @@ fn every_place_from_the_table_is_the_items_own_lex() {
     for item in outline.items() {
         let start = item.range.start;
         let text = item.range.get(TEXT).expect("an item is a whole slice of its file");
-        let count = match (TokenPlace { first: u32::MAX, last: u32::MAX, inside: None }).to_bytes(text, PARSER_EDITION) {
+        let count = match (TokenPlace { first: u32::MAX, last: u32::MAX, inside: None })
+            .to_bytes(text, PARSER_EDITION)
+        {
             Err(parser::token_key::PlaceError::PastEnd { tokens, .. }) => tokens,
             other => panic!("a place past every token is refused as past the end: {other:?}"),
         };
-        let own = tokens.item_range(start..item.range.end).expect("an item contains whole tokens of its file's lex");
+        let own = tokens
+            .item_range(start..item.range.end)
+            .expect("an item contains whole tokens of its file's lex");
         let other = shifted.item_range(start..item.range.end);
         for first in 0..count.min(40) {
             for last in first..(first + 4).min(count + 1) {
                 for inside in [None, Some((0, 1))] {
                     let place = TokenPlace { first, last, inside };
                     let want = place.to_bytes(text, PARSER_EDITION);
-                    assert_eq!(place.to_bytes_in(own, text), want, "IL2: {place:?} of the item at {start}");
+                    assert_eq!(
+                        place.to_bytes_in(own, text),
+                        want,
+                        "IL2: {place:?} of the item at {start}"
+                    );
                     compared += 1;
                     if other.is_some_and(|other| place.to_bytes_in(other, text) != want) {
                         caught += 1;
@@ -180,23 +233,43 @@ fn every_place_from_the_table_is_the_items_own_lex() {
 // ---- One body's rows at its units' views, printed (D191, rule 81: `print_with`'s fold) ----
 
 /// The lib and its test build, as a VIEW entry names them, in rank.
-const LIB_AND_TESTS: [ViewUnit<'static>; 2] = [ViewUnit { test: false, name: "wide" }, ViewUnit { test: true, name: "wide" }];
+const LIB_AND_TESTS: [ViewUnit<'static>; 2] =
+    [ViewUnit { test: false, name: "wide" }, ViewUnit { test: true, name: "wide" }];
 /// The lib, its test build and a bin that `mod`s the lib's file.
-const LIB_TESTS_AND_BIN: [ViewUnit<'static>; 3] = [ViewUnit { test: false, name: "wide" }, ViewUnit { test: true, name: "wide" }, ViewUnit { test: false, name: "tool" }];
+const LIB_TESTS_AND_BIN: [ViewUnit<'static>; 3] = [
+    ViewUnit { test: false, name: "wide" },
+    ViewUnit { test: true, name: "wide" },
+    ViewUnit { test: false, name: "tool" },
+];
 
 /// What one request prints of body `B_RS`'s rows: `rows` are (place among `units`, whether the
 /// row holds the error at `'c'`), each a row of the one body with its VIEW entry when `units`
 /// has two or more (`viewed`); `fold`: the command's printer, else the control's
 /// (`print_all_each_row`). Its stdout and tally.
-fn printed_rows(units: &[ViewUnit<'_>], rows: &[(u32, bool)], viewed: bool, fold: bool) -> (std::string::String, Tally) {
-    let world = tempfile::Builder::new().prefix("blaze-lines-rows-").tempdir_in(".").expect("test directory");
+fn printed_rows(
+    units: &[ViewUnit<'_>],
+    rows: &[(u32, bool)],
+    viewed: bool,
+    fold: bool,
+) -> (std::string::String, Tally) {
+    let world = tempfile::Builder::new()
+        .prefix("blaze-lines-rows-")
+        .tempdir_in(".")
+        .expect("test directory");
     let root = world.path();
     let out = std::sync::Mutex::new(std::vec::Vec::new());
     std::fs::write(root.join("b.rs"), B_RS).expect("fixture file");
     let base = Name::new(Kind::BodyCheck, ContentId([1; 32]));
     let mut lines = Lines::builder_in();
     for (at, holds) in rows.iter().copied() {
-        let name = if at == 0 { base } else { Name::new(Kind::BodyCheck, ContentId([u8::try_from(at).expect("fixture id fits u8") + 1; 32])) };
+        let name = if at == 0 {
+            base
+        } else {
+            Name::new(
+                Kind::BodyCheck,
+                ContentId([u8::try_from(at).expect("fixture id fits u8") + 1; 32]),
+            )
+        };
         if !holds {
             continue;
         }
@@ -204,7 +277,15 @@ fn printed_rows(units: &[ViewUnit<'_>], rows: &[(u32, bool)], viewed: bool, fold
             lines.view(name, base, at, units);
         }
         let (place, chain) = place_of(B_RS, "'c'");
-        lines.placed_tokens(name, crate::work::SYNTAX, place, b"b.rs", chain, EDITION, b"expected an expression");
+        lines.placed_tokens(
+            name,
+            crate::work::SYNTAX,
+            place,
+            b"b.rs",
+            chain,
+            EDITION,
+            b"expected an expression",
+        );
     }
     let render_storage = crate::print::RenderStorage::default();
     let mut shown = print::Shown::new(Caps::LINES, View::Agent, "/ws", &render_storage);
@@ -226,7 +307,10 @@ fn a_finding_every_row_holds_prints_once() {
     println!("folded:\n{said}");
     assert_eq!(tally.listed, 1, "one finding listed: {said}");
     assert_eq!(said.matches("expected an expression").count(), 1, "printed once: {said}");
-    assert!(!said.contains("(in ") && !said.contains("(not in "), "no view named: every row holds it: {said}");
+    assert!(
+        !said.contains("(in ") && !said.contains("(not in "),
+        "no view named: every row holds it: {said}"
+    );
     let (each, control) = printed_rows(&LIB_AND_TESTS, &[(0, true), (1, true)], true, false);
     println!("each row:\n{each}");
     assert_eq!(control.listed, 2, "CONTROL: each row's finding listed: {each}");
@@ -240,10 +324,26 @@ fn a_finding_every_row_holds_prints_once() {
 #[test]
 fn a_finding_only_some_rows_hold_names_their_view() {
     let cases: [(&[ViewUnit<'_>], &[(u32, bool)], &str); 4] = [
-        (&LIB_AND_TESTS, &[(0, false), (1, true)], "expected an expression (in the test build of `wide`)"),
-        (&LIB_AND_TESTS, &[(0, true), (1, false)], "expected an expression (not in the test build)"),
-        (&LIB_TESTS_AND_BIN, &[(0, false), (1, false), (2, true)], "expected an expression (in `tool`)"),
-        (&LIB_TESTS_AND_BIN, &[(0, true), (1, true), (2, false)], "expected an expression (not in `tool`)"),
+        (
+            &LIB_AND_TESTS,
+            &[(0, false), (1, true)],
+            "expected an expression (in the test build of `wide`)",
+        ),
+        (
+            &LIB_AND_TESTS,
+            &[(0, true), (1, false)],
+            "expected an expression (not in the test build)",
+        ),
+        (
+            &LIB_TESTS_AND_BIN,
+            &[(0, false), (1, false), (2, true)],
+            "expected an expression (in `tool`)",
+        ),
+        (
+            &LIB_TESTS_AND_BIN,
+            &[(0, true), (1, true), (2, false)],
+            "expected an expression (not in `tool`)",
+        ),
     ];
     for (units, rows, words) in cases {
         let (said, tally) = printed_rows(units, rows, true, true);
@@ -251,7 +351,10 @@ fn a_finding_only_some_rows_hold_names_their_view() {
         assert_eq!(tally.listed, 1, "one finding: {said}");
         assert!(said.contains(words), "{rows:?} says {words:?}: {said}");
         let (plain, _) = printed_rows(units, rows, false, true);
-        assert!(!plain.contains("(in ") && !plain.contains("(not in "), "CONTROL: no VIEW entry, no view named: {plain}");
+        assert!(
+            !plain.contains("(in ") && !plain.contains("(not in "),
+            "CONTROL: no VIEW entry, no view named: {plain}"
+        );
     }
 }
 
@@ -263,7 +366,11 @@ fn a_body_one_unit_reaches_prints_as_before() {
     let (each, _) = printed_rows(&LIB_AND_TESTS, &[(0, true)], false, false);
     assert_eq!(folded, each, "no view: the same bytes");
     let name = Name::new(Kind::BodyCheck, ContentId([1; 32]));
-    assert_eq!(blaze_drive::view::at_view(name, blaze_drive::view::UnitView::Base), name, "the base row is the body's name");
+    assert_eq!(
+        blaze_drive::view::at_view(name, blaze_drive::view::UnitView::Base),
+        name,
+        "the base row is the body's name"
+    );
 }
 
 /// The record round trip: a block opened by a VIEW entry is read back whole, and its forms

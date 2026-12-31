@@ -39,9 +39,9 @@
 //! `Fn` stands for core's `FnMut` (the call's autoref is not what is tested here); the methods
 //! sit in an inherent impl of `Iter<T>` (the environment, not the container, is what decides).
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::check_body;
 use crate::diag::DiagCode;
@@ -97,7 +97,11 @@ fn world() -> (Fx, Items) {
     // `P: Fn(input) -> u8` and `P: Sized`, `P` the method's own parameter 1.
     let p_bounds = |fx: &mut Fx, input: crate::PTy| -> Vec<crate::PClause> {
         let args = fx.tuple(&[input]);
-        std::vec![fx.bound(sized, &[p1]), fx.bound(fn_, &[p1, args]), fx.proj(fn_once, &[p1, args], "Output", u8_)]
+        std::vec![
+            fx.bound(sized, &[p1]),
+            fx.bound(fn_, &[p1, args]),
+            fx.proj(fn_once, &[p1, args], "Output", u8_)
+        ]
     };
 
     // The trait's own method: `Self` is a parameter, its item rigid.
@@ -165,7 +169,11 @@ fn shadowed_call_is_clean_both_sides_rigid() {
     let (b, root) = call_body();
     let c = check_body(&fx, &b, it.shadowed, root, Plant::None, InferPlant::None);
     assert_eq!(codes(&c), Vec::<DiagCode>::new(), "no finding");
-    assert_eq!(show(&fx, c.types.view(), c.expr_ty[1]), item_shown("Iter<P0>"), "`x` is the rigid alias");
+    assert_eq!(
+        show(&fx, c.types.view(), c.expr_ty[1]),
+        item_shown("Iter<P0>"),
+        "`x` is the rigid alias"
+    );
     assert_eq!(show(&fx, c.types.view(), c.expr_ty[2]), "u8");
 }
 
@@ -218,5 +226,9 @@ fn control_eager_self_item_is_the_old_mismatch() {
     let types = c.types.view();
     let d = &c.diags[0];
     assert_eq!(d.expected.map(|t| show(&fx, types, t)).as_deref(), Some("&P0"));
-    assert_eq!(d.found.map(|t| show(&fx, types, t)), Some(item_shown("Iter<P0>")), "found the alias");
+    assert_eq!(
+        d.found.map(|t| show(&fx, types, t)),
+        Some(item_shown("Iter<P0>")),
+        "found the alias"
+    );
 }

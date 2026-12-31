@@ -31,8 +31,7 @@ pub enum RefusalRule {
     UnknownBlazeAttribute = 4,
 }
 
-impl RefusalRule {
-}
+impl RefusalRule {}
 
 /// One refusal as a finding, the shape blaze-drive's `Print` takes: its file, the enclosing
 /// item's first byte (`place`), its byte range relative to `place`, its rule and its words,
@@ -66,8 +65,18 @@ pub fn syntax_name(kind: SyntaxKind) -> Option<&'static str> {
         K::ARG_LIST => "an argument list",
         K::ARRAY_EXPR => "an array expression `[a, b]`",
         K::ARRAY_TYPE => "an array type `[T; N]`",
-        K::ASM_CLOBBER_ABI | K::ASM_CONST | K::ASM_DIR_SPEC | K::ASM_EXPR | K::ASM_LABEL | K::ASM_OPERAND_EXPR | K::ASM_OPERAND_NAMED
-        | K::ASM_OPTION | K::ASM_OPTIONS | K::ASM_REG_OPERAND | K::ASM_REG_SPEC | K::ASM_SYM => "inline assembly `asm!`",
+        K::ASM_CLOBBER_ABI
+        | K::ASM_CONST
+        | K::ASM_DIR_SPEC
+        | K::ASM_EXPR
+        | K::ASM_LABEL
+        | K::ASM_OPERAND_EXPR
+        | K::ASM_OPERAND_NAMED
+        | K::ASM_OPTION
+        | K::ASM_OPTIONS
+        | K::ASM_REG_OPERAND
+        | K::ASM_REG_SPEC
+        | K::ASM_SYM => "inline assembly `asm!`",
         K::ASSOC_ITEM_LIST => "a trait's or impl's item list",
         K::ASSOC_TYPE_ARG => "an associated type argument or bound",
         K::ATTR => "an attribute `#[..]`",
@@ -82,7 +91,9 @@ pub fn syntax_name(kind: SyntaxKind) -> Option<&'static str> {
         K::IN_REGION_TYPE => "a region-qualified type `T in r`",
         K::EFFECT_ROW => "an effect row `! {..}`",
         K::REFINED_TYPE => "a refined type `T where ..`",
-        K::MACHINE_DEF | K::MACHINE_STATE | K::MACHINE_TRANSITION => "a `machine` state-machine definition",
+        K::MACHINE_DEF | K::MACHINE_STATE | K::MACHINE_TRANSITION => {
+            "a `machine` state-machine definition"
+        }
         K::BECOME_EXPR => "a `become` tail call",
         K::BIN_EXPR => "a binary operator",
         K::BLOCK_EXPR => "a block `{ .. }`",
@@ -90,7 +101,12 @@ pub fn syntax_name(kind: SyntaxKind) -> Option<&'static str> {
         K::BREAK_EXPR => "`break`",
         K::CALL_EXPR => "a call",
         K::CAST_EXPR => "an `as` cast",
-        K::CFG_ATOM | K::CFG_ATTR_META | K::CFG_COMPOSITE | K::CFG_META | K::CFG_PRED_EXPR | K::CFG_PRED_PAT => "a `cfg` condition",
+        K::CFG_ATOM
+        | K::CFG_ATTR_META
+        | K::CFG_COMPOSITE
+        | K::CFG_META
+        | K::CFG_PRED_EXPR
+        | K::CFG_PRED_PAT => "a `cfg` condition",
         K::CLOSURE_EXPR => "a closure",
         K::CONST => "a `const` item",
         K::CONST_ARG => "a const generic argument",
@@ -134,7 +150,12 @@ pub fn syntax_name(kind: SyntaxKind) -> Option<&'static str> {
         K::LITERAL => "a literal",
         K::LITERAL_PAT => "a literal pattern",
         K::LOOP_EXPR => "`loop`",
-        K::MACRO_CALL | K::MACRO_EXPR | K::MACRO_ITEMS | K::MACRO_PAT | K::MACRO_STMTS | K::MACRO_TYPE => "a macro call `name!(..)`",
+        K::MACRO_CALL
+        | K::MACRO_EXPR
+        | K::MACRO_ITEMS
+        | K::MACRO_PAT
+        | K::MACRO_STMTS
+        | K::MACRO_TYPE => "a macro call `name!(..)`",
         K::MACRO_DEF => "a `macro` definition",
         K::MACRO_RULES => "`macro_rules!`",
         K::MATCH_ARM => "a `match` arm",
@@ -223,26 +244,195 @@ pub fn syntax_name(kind: SyntaxKind) -> Option<&'static str> {
         K::SPEC_CLAUSE => "a specification clause (`requires`, `ensures`)",
         K::UNION_TYPE => "an error union type",
         K::RECORD_TYPE => "a record type",
-        K::TOMBSTONE | K::EOF | K::DOLLAR | K::SEMICOLON | K::COMMA | K::L_PAREN | K::R_PAREN | K::L_CURLY | K::R_CURLY | K::L_BRACK | K::R_BRACK
-        | K::L_ANGLE | K::R_ANGLE | K::AT | K::POUND | K::TILDE | K::QUESTION | K::AMP | K::PIPE | K::PLUS | K::STAR | K::SLASH | K::CARET | K::PERCENT
-        | K::UNDERSCORE | K::DOT | K::DOT2 | K::DOT3 | K::DOT2EQ | K::COLON | K::COLON2 | K::EQ | K::EQ2 | K::FAT_ARROW | K::BANG | K::NEQ | K::MINUS
-        | K::THIN_ARROW | K::LTEQ | K::GTEQ | K::PLUSEQ | K::MINUSEQ | K::PIPEEQ | K::AMPEQ | K::CARETEQ | K::SLASHEQ | K::STAREQ | K::PERCENTEQ
-        | K::AMP2 | K::PIPE2 | K::SHL | K::SHR | K::SHLEQ | K::SHREQ | K::SELF_TYPE_KW | K::ABSTRACT_KW | K::AS_KW | K::BECOME_KW | K::BOX_KW
-        | K::BREAK_KW | K::CONST_KW | K::CONTINUE_KW | K::CRATE_KW | K::DO_KW | K::ELSE_KW | K::ENUM_KW | K::EXTERN_KW | K::FALSE_KW
-        | K::FINAL_KW | K::FN_KW | K::FOR_KW | K::IF_KW | K::IMPL_KW | K::IN_KW | K::LET_KW | K::LOOP_KW | K::MACRO_KW | K::MATCH_KW | K::MOD_KW
-        | K::MOVE_KW | K::MUT_KW | K::OVERRIDE_KW | K::PRIV_KW | K::PUB_KW | K::REF_KW | K::RETURN_KW | K::SELF_KW | K::STATIC_KW
-        | K::STRUCT_KW | K::SUPER_KW | K::TRAIT_KW | K::TRUE_KW | K::TYPE_KW | K::TYPEOF_KW | K::UNSAFE_KW | K::UNSIZED_KW | K::USE_KW
-        | K::VIRTUAL_KW | K::WHERE_KW | K::WHILE_KW | K::YIELD_KW | K::ASM_KW | K::ASYNC_KW | K::ATT_SYNTAX_KW | K::AUTO_KW | K::AWAIT_KW
-        | K::BIKESHED_KW | K::BUILTIN_KW | K::CFG_ATTR_KW | K::CFG_KW | K::CLOBBER_ABI_KW | K::DEFAULT_KW | K::DEREF_KW | K::DYN_KW
-        | K::FORMAT_ARGS_KW | K::GEN_KW | K::GLOBAL_ASM_KW | K::INCLUDE_BYTES_KW | K::INLATEOUT_KW | K::INOUT_KW | K::IS_KW | K::LABEL_KW
-        | K::LATEOUT_KW | K::MACRO_RULES_KW | K::MAY_UNWIND_KW | K::NAKED_ASM_KW | K::NOMEM_KW | K::NORETURN_KW | K::NOSTACK_KW
-        | K::NULL_KW | K::OFFSET_OF_KW | K::OPTIONS_KW | K::OUT_KW | K::PATTERN_TYPE_KW | K::PIN_KW | K::PRESERVES_FLAGS_KW | K::PURE_KW
-        | K::RAW_KW | K::READONLY_KW | K::SAFE_KW | K::SYM_KW | K::TRY_KW | K::UNION_KW | K::YEET_KW | K::BYTE | K::BYTE_STRING | K::CHAR
-        | K::C_STRING | K::FLOAT_NUMBER | K::INT_NUMBER | K::STRING | K::COMMENT | K::ERROR | K::FRONTMATTER | K::IDENT
-        | K::INNER_DOC_COMMENT | K::LIFETIME_IDENT | K::NEWLINE | K::OUTER_DOC_COMMENT | K::SHEBANG | K::WHITESPACE
-        | K::UNWRAP_BINDER_KW | K::WRAP_BINDER_KW | K::DECREASES_KW | K::ENSURES_KW | K::INVARIANT_KW | K::RECOMMENDS_KW
-        | K::REQUIRES_KW | K::UNIQ_KW | K::LAZY_BODY | K::INLINE_KW | K::DEFER_KW | K::USING_KW | K::WITH_KW | K::REGION_KW | K::COMPTIME_KW
-        | K::MACHINE_KW | K::STATE_KW | K::ON_KW | K::REGEX_STRING | K::REGEX_PAT | K::QUESTION_COLON | K::PIPE_GT | K::BY_KW
-        | K::ERRDEFER_KW | K::F_STRING | K::SPEC_KW | K::PROOF_KW | K::GHOST_KW | K::__LAST => return None,
+        K::TOMBSTONE
+        | K::EOF
+        | K::DOLLAR
+        | K::SEMICOLON
+        | K::COMMA
+        | K::L_PAREN
+        | K::R_PAREN
+        | K::L_CURLY
+        | K::R_CURLY
+        | K::L_BRACK
+        | K::R_BRACK
+        | K::L_ANGLE
+        | K::R_ANGLE
+        | K::AT
+        | K::POUND
+        | K::TILDE
+        | K::QUESTION
+        | K::AMP
+        | K::PIPE
+        | K::PLUS
+        | K::STAR
+        | K::SLASH
+        | K::CARET
+        | K::PERCENT
+        | K::UNDERSCORE
+        | K::DOT
+        | K::DOT2
+        | K::DOT3
+        | K::DOT2EQ
+        | K::COLON
+        | K::COLON2
+        | K::EQ
+        | K::EQ2
+        | K::FAT_ARROW
+        | K::BANG
+        | K::NEQ
+        | K::MINUS
+        | K::THIN_ARROW
+        | K::LTEQ
+        | K::GTEQ
+        | K::PLUSEQ
+        | K::MINUSEQ
+        | K::PIPEEQ
+        | K::AMPEQ
+        | K::CARETEQ
+        | K::SLASHEQ
+        | K::STAREQ
+        | K::PERCENTEQ
+        | K::AMP2
+        | K::PIPE2
+        | K::SHL
+        | K::SHR
+        | K::SHLEQ
+        | K::SHREQ
+        | K::SELF_TYPE_KW
+        | K::ABSTRACT_KW
+        | K::AS_KW
+        | K::BECOME_KW
+        | K::BOX_KW
+        | K::BREAK_KW
+        | K::CONST_KW
+        | K::CONTINUE_KW
+        | K::CRATE_KW
+        | K::DO_KW
+        | K::ELSE_KW
+        | K::ENUM_KW
+        | K::EXTERN_KW
+        | K::FALSE_KW
+        | K::FINAL_KW
+        | K::FN_KW
+        | K::FOR_KW
+        | K::IF_KW
+        | K::IMPL_KW
+        | K::IN_KW
+        | K::LET_KW
+        | K::LOOP_KW
+        | K::MACRO_KW
+        | K::MATCH_KW
+        | K::MOD_KW
+        | K::MOVE_KW
+        | K::MUT_KW
+        | K::OVERRIDE_KW
+        | K::PRIV_KW
+        | K::PUB_KW
+        | K::REF_KW
+        | K::RETURN_KW
+        | K::SELF_KW
+        | K::STATIC_KW
+        | K::STRUCT_KW
+        | K::SUPER_KW
+        | K::TRAIT_KW
+        | K::TRUE_KW
+        | K::TYPE_KW
+        | K::TYPEOF_KW
+        | K::UNSAFE_KW
+        | K::UNSIZED_KW
+        | K::USE_KW
+        | K::VIRTUAL_KW
+        | K::WHERE_KW
+        | K::WHILE_KW
+        | K::YIELD_KW
+        | K::ASM_KW
+        | K::ASYNC_KW
+        | K::ATT_SYNTAX_KW
+        | K::AUTO_KW
+        | K::AWAIT_KW
+        | K::BIKESHED_KW
+        | K::BUILTIN_KW
+        | K::CFG_ATTR_KW
+        | K::CFG_KW
+        | K::CLOBBER_ABI_KW
+        | K::DEFAULT_KW
+        | K::DEREF_KW
+        | K::DYN_KW
+        | K::FORMAT_ARGS_KW
+        | K::GEN_KW
+        | K::GLOBAL_ASM_KW
+        | K::INCLUDE_BYTES_KW
+        | K::INLATEOUT_KW
+        | K::INOUT_KW
+        | K::IS_KW
+        | K::LABEL_KW
+        | K::LATEOUT_KW
+        | K::MACRO_RULES_KW
+        | K::MAY_UNWIND_KW
+        | K::NAKED_ASM_KW
+        | K::NOMEM_KW
+        | K::NORETURN_KW
+        | K::NOSTACK_KW
+        | K::NULL_KW
+        | K::OFFSET_OF_KW
+        | K::OPTIONS_KW
+        | K::OUT_KW
+        | K::PATTERN_TYPE_KW
+        | K::PIN_KW
+        | K::PRESERVES_FLAGS_KW
+        | K::PURE_KW
+        | K::RAW_KW
+        | K::READONLY_KW
+        | K::SAFE_KW
+        | K::SYM_KW
+        | K::TRY_KW
+        | K::UNION_KW
+        | K::YEET_KW
+        | K::BYTE
+        | K::BYTE_STRING
+        | K::CHAR
+        | K::C_STRING
+        | K::FLOAT_NUMBER
+        | K::INT_NUMBER
+        | K::STRING
+        | K::COMMENT
+        | K::ERROR
+        | K::FRONTMATTER
+        | K::IDENT
+        | K::INNER_DOC_COMMENT
+        | K::LIFETIME_IDENT
+        | K::NEWLINE
+        | K::OUTER_DOC_COMMENT
+        | K::SHEBANG
+        | K::WHITESPACE
+        | K::UNWRAP_BINDER_KW
+        | K::WRAP_BINDER_KW
+        | K::DECREASES_KW
+        | K::ENSURES_KW
+        | K::INVARIANT_KW
+        | K::RECOMMENDS_KW
+        | K::REQUIRES_KW
+        | K::UNIQ_KW
+        | K::LAZY_BODY
+        | K::INLINE_KW
+        | K::DEFER_KW
+        | K::USING_KW
+        | K::WITH_KW
+        | K::REGION_KW
+        | K::COMPTIME_KW
+        | K::MACHINE_KW
+        | K::STATE_KW
+        | K::ON_KW
+        | K::REGEX_STRING
+        | K::REGEX_PAT
+        | K::QUESTION_COLON
+        | K::PIPE_GT
+        | K::BY_KW
+        | K::ERRDEFER_KW
+        | K::F_STRING
+        | K::SPEC_KW
+        | K::PROOF_KW
+        | K::GHOST_KW
+        | K::__LAST => return None,
     })
 }

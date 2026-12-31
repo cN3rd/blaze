@@ -1,9 +1,8 @@
-
+use alloc::vec::Vec;
+use blaze_typeck::infer::assoc_def;
 use blaze_typeck::typed_body::{
     AirTy, Callee, ConstKind, ItemId, PortableTy, Range, RefEntry, ref_kind,
 };
-use alloc::vec::Vec;
-use blaze_typeck::infer::assoc_def;
 use blaze_typeck::{FloatTy, IntTy, ItemKey, List, Mutbl, PNode, PTy, UintTy};
 
 use super::{BuildError, Lower, exec_mode, hash_item_key, ix, malformed};
@@ -16,22 +15,18 @@ pub(super) enum PendingType {
 }
 
 impl Lower<'_, '_, '_, '_, '_, '_> {
-    pub(super) fn air_type(&mut self, ground: PTy) -> Result<AirTy, BuildError>
-    {
+    pub(super) fn air_type(&mut self, ground: PTy) -> Result<AirTy, BuildError> {
         self.convert_type(ground, 0)
     }
 
-    fn convert_type(&mut self, ground: PTy, depth: u32) -> Result<AirTy, BuildError>
-{
-
+    fn convert_type(&mut self, ground: PTy, depth: u32) -> Result<AirTy, BuildError> {
         if let Some(air) = self.air_types.get(ground) {
             return Ok(air);
         }
         if depth >= 256 {
             return Err(BuildError::UnsupportedSig { what: "AIR type nesting exceeds 256 levels" });
         }
-        let node =
-            self.subst.ground.view().node(ground).map_err(BuildError::Erasure)?;
+        let node = self.subst.ground.view().node(ground).map_err(BuildError::Erasure)?;
         let depth = depth + 1;
         let mut ty = match node {
             PNode::Bool => PortableTy::Bool,
@@ -89,12 +84,19 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             PNode::Array(ty, len) => {
                 let elem = self.convert_type(ty, depth)?;
                 let tys = self.subst.ground.view();
-                if let Some(length) = crate::drop_facts::array_length(tys, len).map_err(BuildError::Erasure)? {
+                if let Some(length) =
+                    crate::drop_facts::array_length(tys, len).map_err(BuildError::Erasure)?
+                {
                     PortableTy::Array(elem, length)
-                } else if matches!(tys.node(len).map_err(BuildError::Erasure)?, PNode::ConstParam(_)) {
+                } else if matches!(
+                    tys.node(len).map_err(BuildError::Erasure)?,
+                    PNode::ConstParam(_)
+                ) {
                     PortableTy::ArrayGeneric(elem, self.convert_type(len, depth)?)
                 } else {
-                    return Err(malformed("an AIR array length without a usize value or parameter"));
+                    return Err(malformed(
+                        "an AIR array length without a usize value or parameter",
+                    ));
                 }
             }
             PNode::Pat(ty, list) => PortableTy::Pattern {
@@ -180,17 +182,20 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         Ok(air)
     }
 
-    pub(super) fn type_list(&mut self, list: List, depth: u32) -> Result<Range, BuildError>
-{
+    pub(super) fn type_list(&mut self, list: List, depth: u32) -> Result<Range, BuildError> {
         // Recursive conversions can append their own lists before this range starts.
         // Read one ground handle at a time so no borrow crosses the conversion.
         let mark = self.work.type_children.len();
         for index in 0..self.ground_list(list)?.len() {
-            let ty = *self.ground_list(list)?.get(index).ok_or(malformed("a ground AIR type list element"))?;
+            let ty = *self
+                .ground_list(list)?
+                .get(index)
+                .ok_or(malformed("a ground AIR type list element"))?;
             let child = self.convert_type(ty, depth)?;
             self.work.type_children.push(child);
         }
-        let children = self.work.type_children.get(mark..).ok_or(malformed("a nested AIR type list"))?;
+        let children =
+            self.work.type_children.get(mark..).ok_or(malformed("a nested AIR type list"))?;
         let range = self.air.tys.push_list(children);
         self.work.type_children.truncate(mark);
         Ok(range)
@@ -200,37 +205,32 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         self.subst.ground.view().list(list).map_err(BuildError::Erasure)
     }
 
-    pub(super) fn item(&mut self, key: ItemKey, kind: u16) -> Result<ItemId, BuildError>
-{
+    pub(super) fn item(&mut self, key: ItemKey, kind: u16) -> Result<ItemId, BuildError> {
         let hash = hash_item_key(key);
         if let Some(i) = self.ref_slots.find_by(&self.refs, hash, |&item| item == key) {
             return Ok(ItemId(ix(i)?));
         }
         // Ref slots deduplicate by key, so an owner reference can precede a direct
         // call to the same function. Validate the mode on its first insertion.
-        if matches!(kind, ref_kind::FN | ref_kind::METHOD | ref_kind::INTRINSIC
-            | ref_kind::CLOSURE_OWNER | ref_kind::COROUTINE_OWNER)
-        {
+        if matches!(
+            kind,
+            ref_kind::FN
+                | ref_kind::METHOD
+                | ref_kind::INTRINSIC
+                | ref_kind::CLOSURE_OWNER
+                | ref_kind::COROUTINE_OWNER
+        ) {
             exec_mode(self.adts.fn_sig_meta(key).fn_mode)?;
         }
         let idx = self.refs.len();
         let id = ItemId(ix(idx)?);
         self.refs.push(key);
-        self.ref_slots.record_push(&self.refs, idx, hash, |&item| {
-            hash_item_key(item)
-        });
-        self.air.refs.push(RefEntry::new(
-            blaze_ids::Fingerprint(key.0),
-            Range::EMPTY,
-            0,
-            kind,
-            0,
-        ));
+        self.ref_slots.record_push(&self.refs, idx, hash, |&item| hash_item_key(item));
+        self.air.refs.push(RefEntry::new(blaze_ids::Fingerprint(key.0), Range::EMPTY, 0, kind, 0));
         Ok(id)
     }
 
-    pub(super) fn finish_refs(&mut self) -> Result<(), BuildError>
-    {
+    pub(super) fn finish_refs(&mut self) -> Result<(), BuildError> {
         if !self.refs.windows(2).all(|pair| matches!(pair, [a, b] if a.0 < b.0)) {
             self.canonicalize_refs()?;
         }
@@ -243,7 +243,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 }
                 PendingType::Const { ty, ground } => {
                     let PNode::ConstValue { bits, .. } =
-                        self.subst.ground.view().node(*ground).map_err(BuildError::Erasure)? else {
+                        self.subst.ground.view().node(*ground).map_err(BuildError::Erasure)?
+                    else {
                         return Err(malformed("AIR const bits"));
                     };
                     self.air.tys.push_const(*ty, bits);
@@ -263,13 +264,16 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 .ref_slots
                 .find_by(&self.refs, hash_item_key(key), |&item| item == key)
                 .ok_or(malformed("a missing AIR reference"))?;
-            *remap.get_mut(old).ok_or(malformed("an AIR reference remap index"))? = ItemId(ix(now)?);
+            *remap.get_mut(old).ok_or(malformed("an AIR reference remap index"))? =
+                ItemId(ix(now)?);
         }
         for (now, row) in self.air.refs.iter().enumerate() {
-            *self.refs.get_mut(now).ok_or(malformed("an AIR reference index"))? = ItemKey(row.fingerprint().0);
+            *self.refs.get_mut(now).ok_or(malformed("an AIR reference index"))? =
+                ItemKey(row.fingerprint().0);
         }
         self.ref_slots.clear();
-        let item = |id: ItemId| remap.get(id.index()).copied().ok_or(malformed("an unmapped AIR item"));
+        let item =
+            |id: ItemId| remap.get(id.index()).copied().ok_or(malformed("an unmapped AIR item"));
         for pending in self.work.pending_types.iter_mut() {
             if let PendingType::Node(ty) = pending {
                 if let Some((id, member)) = type_items(ty) {
@@ -302,7 +306,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             };
         }
         for reference in self.air.lir.refs.iter_mut() {
-            if blaze_lir::func::RefKind::from_word(reference.kind) == Some(blaze_lir::func::RefKind::Static) {
+            if blaze_lir::func::RefKind::from_word(reference.kind)
+                == Some(blaze_lir::func::RefKind::Static)
+            {
                 reference.place = item(ItemId(reference.place))?.0;
             }
         }

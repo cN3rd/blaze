@@ -54,11 +54,19 @@ fn h0(s: impl Gat) { let o = s.out(); let _c = o.clone(); }
 fn assoc_forms_in_heads() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let (dir, root) = ("/assocf/", "/assocf/src/main.rs");
     let files = [(String::from(root), String::from(MAIN))];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "assocf", dir, root, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "assocf",
+        dir,
+        root,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -67,11 +75,16 @@ fn assoc_forms_in_heads() {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let lib = |name: &'static str| {
-        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -91,22 +104,49 @@ fn assoc_forms_in_heads() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let got = match check_body(&mut records, &body, &scope) {
             Ok(_) => Ok(()),
             Err(CheckFail::Diags { diags, .. }) => {
-                let shown: Vec<String> = diags.iter().map(|(code, _, what)| format!("{code:?} {what}")).collect();
+                let shown: Vec<String> =
+                    diags.iter().map(|(code, _, what)| format!("{code:?} {what}")).collect();
                 Err(format!("diagnostics: {}", shown.join("; ")))
             }
             Err(other) => Err(format!("{other:?}")),
         };
         outcome.push((name, got));
     }
-    let [("f", f), ("g", g), ("h", h), ("h0", h0)] = outcome.as_slice() else { panic!("four bodies, `f`, `g`, `h`, `h0`: {outcome:?}") };
-    assert!(f.is_ok(), "`fn f<A: Tr>(x: A::Out<u16>) -> <A as Tr>::Out<u16> {{ x }}` checks clean (one projection, own argument kept): {f:?}");
-    assert!(g.is_ok(), "`fn g(s: impl Src<Error: Clone>)` checks clean (`<P as Src>::Error: Clone` on record): {g:?}");
-    assert!(h.is_ok(), "`fn h(s: impl Gat<Out<u8>: Clone>)` checks clean (`<P as Gat>::Out<u8>: Clone` on record, gat_bounds.rs): {h:?}");
-    let Err(text) = h0 else { panic!("`fn h0(s: impl Gat)` cloned its `Out<u8>` with no bound and checked clean: the clause `h` checks by is not what made it clean") };
-    assert!(text.starts_with("diagnostics: "), "`h0` is refused by its body's check (no `Out<u8>: Clone`), not by {text}");
+    let [("f", f), ("g", g), ("h", h), ("h0", h0)] = outcome.as_slice() else {
+        panic!("four bodies, `f`, `g`, `h`, `h0`: {outcome:?}")
+    };
+    assert!(
+        f.is_ok(),
+        "`fn f<A: Tr>(x: A::Out<u16>) -> <A as Tr>::Out<u16> {{ x }}` checks clean (one projection, own argument kept): {f:?}"
+    );
+    assert!(
+        g.is_ok(),
+        "`fn g(s: impl Src<Error: Clone>)` checks clean (`<P as Src>::Error: Clone` on record): {g:?}"
+    );
+    assert!(
+        h.is_ok(),
+        "`fn h(s: impl Gat<Out<u8>: Clone>)` checks clean (`<P as Gat>::Out<u8>: Clone` on record, gat_bounds.rs): {h:?}"
+    );
+    let Err(text) = h0 else {
+        panic!(
+            "`fn h0(s: impl Gat)` cloned its `Out<u8>` with no bound and checked clean: the clause `h` checks by is not what made it clean"
+        )
+    };
+    assert!(
+        text.starts_with("diagnostics: "),
+        "`h0` is refused by its body's check (no `Out<u8>: Clone`), not by {text}"
+    );
     println!("assoc forms: clean 3 (f, g, h), refused 1 (h0: no `Out<u8>: Clone`)");
 }

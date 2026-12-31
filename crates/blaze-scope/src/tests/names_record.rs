@@ -59,11 +59,15 @@ fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let bump = crate::tests::retained();
     let specs = draw(tape);
     let (texts, inputs) = world(&specs);
-    let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump).map_err(|e| Broke::Harness(format!("solve: {e:?}")))?;
+    let (solved, _) =
+        resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump)
+            .map_err(|e| Broke::Harness(format!("solve: {e:?}")))?;
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).map_err(|e| Broke::Harness(format!("names: {e:?}")))?;
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all)
+        .map_err(|e| Broke::Harness(format!("names: {e:?}")))?;
     PLANT.with(|p| p.set(plant));
-    let records: Result<Vec<&'static [u8]>, _> = all.iter().map(|n| encode(n).map(|b| aligned(&b, bump))).collect();
+    let records: Result<Vec<&'static [u8]>, _> =
+        all.iter().map(|n| encode(n).map(|b| aligned(&b, bump))).collect();
     PLANT.with(|p| p.set(Plant::None));
     let records = records.map_err(|e| Broke::Harness(format!("encode: {e:?}")))?;
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
@@ -98,11 +102,23 @@ fn the_names_record_answers_as_a_fresh_solve() {
 /// Planted: one scope's first entry left out of the record.
 #[test]
 fn a_dropped_scope_entry_is_caught() {
-    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::DropEntry, "answers differently", case);
+    crate::tests::assert_control(
+        Config::cases(300),
+        Plant::None,
+        Plant::DropEntry,
+        "answers differently",
+        case,
+    );
 }
 
 /// Planted: one binding's visibility flipped in the record.
 #[test]
 fn a_flipped_visibility_is_caught() {
-    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::FlipVis, "answers differently", case);
+    crate::tests::assert_control(
+        Config::cases(300),
+        Plant::None,
+        Plant::FlipVis,
+        "answers differently",
+        case,
+    );
 }

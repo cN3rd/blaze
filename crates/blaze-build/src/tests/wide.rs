@@ -3,7 +3,9 @@
 //! routines (blaze-emit pass/runtime.rs), run natively with each routine bound to this test
 //! binary's own (`routine_at`, which tests.rs `run_native_vt` asks for a `RelocTo::Routine`).
 
-use super::{BinOp, BodyBuf, Expr, ExprId, IntSuffix, IntTy, Lit, PNode, PTy, TestWorld, UintTy, build};
+use super::{
+    BinOp, BodyBuf, Expr, ExprId, IntSuffix, IntTy, Lit, PNode, PTy, TestWorld, UintTy, build,
+};
 #[cfg(target_arch = "aarch64")]
 use super::{MAIN, PANIC_CONST, host_address, host_panic_const, run_native_with};
 
@@ -65,7 +67,7 @@ const F64: PNode = PNode::Float(blaze_typeck::FloatTy::F64);
 
 fn f64_lit(b: &mut BodyBuf, x: f64) -> ExprId {
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F64))));
-    { 
+    {
         b.lits.push((e, u128::from(x.to_bits())));
     }
     e
@@ -189,6 +191,12 @@ fn float_rem_wide_div_and_wide_casts_run() {
         assert!(text.contains(op), "no `{op}` in the built function:\n{text}");
     }
     #[cfg(target_arch = "aarch64")]
-    assert_eq!(run_native_with(&[(PANIC_CONST, host_address::<extern "C" fn() -> _>(host_panic_const))], &[(MAIN, None, &built)]), 255);
+    assert_eq!(
+        run_native_with(
+            &[(PANIC_CONST, host_address::<extern "C" fn() -> _>(host_panic_const))],
+            &[(MAIN, None, &built)]
+        ),
+        255
+    );
     let _ = built;
 }

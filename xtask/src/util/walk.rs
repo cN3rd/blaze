@@ -1,9 +1,13 @@
-use std::path::{Path, PathBuf};
 use super::fail;
+use std::path::{Path, PathBuf};
 
 /// Regular Rust sources under crates, sorted by path components. Never follow
 /// links, even at the initial directory or the final file.
-pub(crate) fn rust_files(root: &Path, skip_dir: impl Fn(&str) -> bool, script: &str) -> Vec<Vec<String>> {
+pub(crate) fn rust_files(
+    root: &Path,
+    skip_dir: impl Fn(&str) -> bool,
+    script: &str,
+) -> Vec<Vec<String>> {
     let top = root.join("crates");
     let meta = std::fs::symlink_metadata(&top)
         .unwrap_or_else(|e| fail(script, &format!("{}: {e}", top.display())));
@@ -15,14 +19,17 @@ pub(crate) fn rust_files(root: &Path, skip_dir: impl Fn(&str) -> bool, script: &
     // Bounded: each directory is listed once, and links to directories are not followed.
     while let Some(dir) = todo.pop() {
         let full: PathBuf = dir.iter().fold(root.to_path_buf(), |path, part| path.join(part));
-        let unreadable = |e: std::io::Error| -> ! { fail(script, &format!("{}: {e}", full.display())) };
+        let unreadable =
+            |e: std::io::Error| -> ! { fail(script, &format!("{}: {e}", full.display())) };
         let listed = std::fs::read_dir(&full).unwrap_or_else(|e| unreadable(e));
         for entry in listed {
             let entry = entry.unwrap_or_else(|e| unreadable(e));
-            let name = entry.file_name().into_string().unwrap_or_else(|bad| fail(script, &format!("{}: non-UTF-8 name {bad:?}", full.display())));
-            let kind = entry.file_type().unwrap_or_else(|e| {
-                fail(script, &format!("{}: {e}", entry.path().display()))
+            let name = entry.file_name().into_string().unwrap_or_else(|bad| {
+                fail(script, &format!("{}: non-UTF-8 name {bad:?}", full.display()))
             });
+            let kind = entry
+                .file_type()
+                .unwrap_or_else(|e| fail(script, &format!("{}: {e}", entry.path().display())));
             if kind.is_dir() {
                 if name == "target" || skip_dir(&name) {
                     continue;

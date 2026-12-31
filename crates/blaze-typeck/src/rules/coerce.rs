@@ -31,7 +31,7 @@ const MAX_DYN_WALK: usize = 256;
 fn queue_dyn_node<T: Copy + Eq + core::hash::Hash>(
     work: &mut alloc::vec::Vec<T>,
     visited: &mut hashbrown::HashSet<T, foldhash::fast::FixedState>,
-    node: T
+    node: T,
 ) -> Result<bool, Stop> {
     if !visited.insert(node) {
         return Ok(true);
@@ -60,7 +60,9 @@ enum UnsizeShape {
 /// heads on the speculative path and leave all pointee work inside it.
 fn unsize_shape(a: TyView, b: TyView) -> Option<UnsizeShape> {
     use TyView::{Adt, Alias, ConstInfer, ConstParam, Error, Infer, Opaque, Param, Ptr, Ref};
-    if let (Ref(ma, source), Ref(mb, target) | Ptr(mb, target)) | (Ptr(ma, source), Ptr(mb, target)) = (a, b) {
+    if let (Ref(ma, source), Ref(mb, target) | Ptr(mb, target))
+    | (Ptr(ma, source), Ptr(mb, target)) = (a, b)
+    {
         if ma == Mutbl::Not && mb == Mutbl::Mut {
             return None;
         }
@@ -69,7 +71,12 @@ fn unsize_shape(a: TyView, b: TyView) -> Option<UnsizeShape> {
     if let (Adt(ka, _), Adt(kb, args)) = (a, b) {
         return (ka == kb).then_some(UnsizeShape::Adt(args));
     }
-    let unresolved = |t| matches!(t, Alias { .. } | Infer(_) | Param(_) | ConstInfer(_) | ConstParam(_) | Opaque(..) | Error);
+    let unresolved = |t| {
+        matches!(
+            t,
+            Alias { .. } | Infer(_) | Param(_) | ConstInfer(_) | ConstParam(_) | Opaque(..) | Error
+        )
+    };
     (unresolved(a) || unresolved(b)).then_some(UnsizeShape::Unresolved)
 }
 
@@ -80,14 +87,25 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Coerces `a` to `b`, recording the adjustments on `e`. `false`: they do not coerce, and
     /// nothing was bound.
-    pub(crate) fn coerce(&mut self, e: Option<ExprId>, a: Ty, b: Ty, two_phase: bool) -> Result<bool, Stop> {
+    pub(crate) fn coerce(
+        &mut self,
+        e: Option<ExprId>,
+        a: Ty,
+        b: Ty,
+        two_phase: bool,
+    ) -> Result<bool, Stop> {
         let mut a = self.ty.shallow_resolve(a);
         let mut b = self.ty.shallow_resolve(b);
         if matches!(self.view(a), TyView::Alias { .. })
             || (matches!(self.view(a), TyView::Infer(_))
                 && matches!(
                     self.view(b),
-                    TyView::Ref(..) | TyView::Ptr(..) | TyView::FnPtr(..) | TyView::Union(..) | TyView::Record(..) | TyView::Adt(..)
+                    TyView::Ref(..)
+                        | TyView::Ptr(..)
+                        | TyView::FnPtr(..)
+                        | TyView::Union(..)
+                        | TyView::Record(..)
+                        | TyView::Adt(..)
                 ))
         {
             a = self.try_structurally_resolve(a)?;
@@ -118,8 +136,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let cause = e.map_or(Cause::Body, Cause::Expr);
         // Literal membership is evidence about this expression only. The
         // reverse LUB probe reuses one type proof for all previous arms.
-        if let TyView::Pat(_, _) = self.view(b) {
-        }
+        if let TyView::Pat(_, _) = self.view(b) {}
         let got = self.commit_if(|m| m.try_coerce(a, b, two_phase, cause))?;
         if got.is_none() {
             return Ok(false);
@@ -140,7 +157,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `Coerce::coerce` past its first cases: the adjustments are left in `adj_scratch` for the
     /// caller to record (on one source here; on every earlier source of a site in
     /// rules/coerce_lub.rs `lub_earlier_to_new`). Run inside `commit_if`.
-    pub(crate) fn try_coerce(&mut self, a: Ty, b: Ty, two_phase: bool, cause: Cause) -> Result<Option<()>, Stop> {
+    pub(crate) fn try_coerce(
+        &mut self,
+        a: Ty,
+        b: Ty,
+        two_phase: bool,
+        cause: Cause,
+    ) -> Result<Option<()>, Stop> {
         self.deferred.adj_scratch.clear();
         let Some(shape) = unsize_shape(self.view(a), self.view(b)) else {
             return self.coerce_without_unsizing(a, b, two_phase, cause);
@@ -171,23 +194,36 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     // TyView omits the effects and binder arity. Check the complete headers
     // directionally, then unify just the inputs and output under one binder.
     fn coerce_fn_signature(
-        &mut self, source: Ty, target: Ty, list: TyList, header: FnPtrHeader,
+        &mut self,
+        source: Ty,
+        target: Ty,
+        list: TyList,
+        header: FnPtrHeader,
     ) -> Result<bool, Stop> {
         let source = self.ty.shallow_resolve(source);
         let target = self.ty.shallow_resolve(target);
-        let (Some(src), Some(dst)) = (self.ty.fn_ptr_header(source), self.ty.fn_ptr_header(target)) else {
+        let (Some(src), Some(dst)) = (self.ty.fn_ptr_header(source), self.ty.fn_ptr_header(target))
+        else {
             return Ok(false);
         };
         if blaze_ty::policy::fn_ptr_coerces(src, dst).is_err() {
             return Ok(false);
         }
-        let widened = if src == dst { source } else {
+        let widened = if src == dst {
+            source
+        } else {
             self.ty.rebuild_view(target, TyView::FnPtr(list, header))?
         };
         self.unify(widened, target)
     }
 
-    fn coerce_without_unsizing(&mut self, a: Ty, b: Ty, two_phase: bool, cause: Cause) -> Result<Option<()>, Stop> {
+    fn coerce_without_unsizing(
+        &mut self,
+        a: Ty,
+        b: Ty,
+        two_phase: bool,
+        cause: Cause,
+    ) -> Result<Option<()>, Stop> {
         self.deferred.adj_scratch.clear();
         let target = self.view(b);
         if let TyView::Ptr(mb, _) = target {
@@ -250,7 +286,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             // A local closure starts with the empty lower bound. The committed
             // adjustment is checked again after its body effects propagate.
             let sig = self.ty.shallow_resolve(sig);
-            let ptr = if self.ty.declared_fn_effects(sig).is_some() { sig } else {
+            let ptr = if self.ty.declared_fn_effects(sig).is_some() {
+                sig
+            } else {
                 self.ty.with_fn_effects(sig, blaze_ty::policy::EffectSet::PURE)?
             };
             if !self.coerce_fn_signature(ptr, b, l, hb)? {
@@ -272,9 +310,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         // Open row-polymorphic records fall through to `unify_some` -> `unify_records_row_poly`
         // so the tail variable `..R` receives the residual fields and `Lacks` is checked.
         if let (TyView::Record(src_schema, src_tys), TyView::Record(dst_schema, dst_tys)) = pair {
-            if src_schema != dst_schema
-                && self.ty.list_len(src_tys) > self.ty.list_len(dst_tys)
-            {
+            if src_schema != dst_schema && self.ty.list_len(src_tys) > self.ty.list_len(dst_tys) {
                 return self.coerce_record_project(b, src_schema, src_tys, dst_schema, dst_tys);
             }
         }
@@ -292,7 +328,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// at that position is still an unresolved type variable, alias, or opaque type, unsizing is
     /// registered directly rather than falling through to unification (which would prematurely
     /// equate `?E = dyn Tr`).
-    fn coerce_unsized(&mut self, a: Ty, b: Ty, shape: UnsizeShape, cause: Cause) -> Result<Option<Unsizing>, Stop> {
+    fn coerce_unsized(
+        &mut self,
+        a: Ty,
+        b: Ty,
+        shape: UnsizeShape,
+        cause: Cause,
+    ) -> Result<Option<Unsizing>, Stop> {
         let (mut pointee_a, mut pointee_b, mb, raw) = match shape {
             UnsizeShape::Pointer { source, target, mutbl, raw } => (source, target, mutbl, raw),
             UnsizeShape::Adt(args) => return self.coerce_unsized_adt(a, b, args, cause),
@@ -315,7 +357,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         } else {
             matches!(target, TyView::Slice(_) | TyView::Dynamic(_))
         };
-        if target_is_unsizable && (self.is_ty_var(pointee_a) || matches!(self.view(pointee_a), TyView::Alias { .. })) {
+        if target_is_unsizable
+            && (self.is_ty_var(pointee_a) || matches!(self.view(pointee_a), TyView::Alias { .. }))
+        {
             pointee_a = self.try_structurally_resolve(pointee_a)?;
         }
         let pair = (self.view(pointee_a), self.view(pointee_b));
@@ -349,9 +393,16 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         // A raw pointer can be null or dangling. Widen the pointer value directly,
         // without introducing a fictitious dereference or loan of its pointee.
         if matches!(self.view(a), TyView::Ref(..)) {
-            let borrowed = if raw { self.mk(TyView::Ptr(mb, pointee_a))? } else { self.mk(TyView::Ref(mb, pointee_a))? };
+            let borrowed = if raw {
+                self.mk(TyView::Ptr(mb, pointee_a))?
+            } else {
+                self.mk(TyView::Ref(mb, pointee_a))?
+            };
             self.push_adjustment(AdjustKind::Deref { overloaded: None }, pointee_a)?;
-            self.push_adjustment(AdjustKind::Borrow { mutbl: mb, two_phase: false, raw }, borrowed)?;
+            self.push_adjustment(
+                AdjustKind::Borrow { mutbl: mb, two_phase: false, raw },
+                borrowed,
+            )?;
         }
         self.push_adjustment(AdjustKind::Unsize, b)?;
         Ok(unsizing)
@@ -374,7 +425,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     /// Equal pointees take the reborrow arms. Otherwise the solver decides the unsizing.
-    fn unsize_pointee(&mut self, a: Ty, b: Ty, equal_is_no_unsize: bool, cause: Cause) -> Result<Option<Unsizing>, Stop> {
+    fn unsize_pointee(
+        &mut self,
+        a: Ty,
+        b: Ty,
+        equal_is_no_unsize: bool,
+        cause: Cause,
+    ) -> Result<Option<Unsizing>, Stop> {
         if equal_is_no_unsize && self.probe(|m| m.unify_some(a, b))?.is_some() {
             return Ok(None);
         }
@@ -392,7 +449,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// variable, alias, or opaque in `a` faces a `dyn` in `b`); then the one general
     /// question `a: CoerceUnsized<b>`, asked, registered, and one `Unsize` adjustment. The
     /// nested pointer's own `CoerceUnsized` is the impl's where-clause, the solver's goal.
-    fn coerce_unsized_adt(&mut self, mut a: Ty, b: Ty, lb: TyList, cause: Cause) -> Result<Option<Unsizing>, Stop> {
+    fn coerce_unsized_adt(
+        &mut self,
+        mut a: Ty,
+        b: Ty,
+        lb: TyList,
+        cause: Cause,
+    ) -> Result<Option<Unsizing>, Stop> {
         if !self.target_reaches_unsized(lb)? {
             return Ok(None);
         }
@@ -434,7 +497,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let metadata_name = Name::of("Metadata");
         let mut goals = alloc::vec::Vec::new();
         self.ty.pending_goals(&mut goals)?;
-        if !goals.iter().any(|g| matches!(*g, Goal::Projection { name, .. } if name == metadata_name)) {
+        if !goals
+            .iter()
+            .any(|g| matches!(*g, Goal::Projection { name, .. } if name == metadata_name))
+        {
             return Ok(false);
         }
         let Some(pointee) = self.lang(LangItem::Pointee)? else {
@@ -480,7 +546,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     continue;
                 }
                 let pair = (self.view(x), self.view(y));
-                if matches!(pair, (TyView::Infer(crate::ty::Var { kind: crate::ty::VarKind::Ty, .. }), TyView::Dynamic(_))) {
+                if matches!(
+                    pair,
+                    (
+                        TyView::Infer(crate::ty::Var { kind: crate::ty::VarKind::Ty, .. }),
+                        TyView::Dynamic(_)
+                    )
+                ) {
                     facing_dyn.insert(x);
                 } else if !self.queue_dyn_children(pair, true, &mut work, &mut visited)? {
                     return Err(CheckError::Limit(Limit::Steps).into());
@@ -517,7 +589,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 return Ok(true);
             }
             (lx, ly)
-        } else if let (TyView::Ref(_, px) | TyView::Ptr(_, px), TyView::Ref(_, py) | TyView::Ptr(_, py)) = pair {
+        } else if let (
+            TyView::Ref(_, px) | TyView::Ptr(_, px),
+            TyView::Ref(_, py) | TyView::Ptr(_, py),
+        ) = pair
+        {
             let child = (self.ty.shallow_resolve(px), self.ty.shallow_resolve(py));
             return Ok(child.0 == child.1 || queue_dyn_node(work, visited, child)?);
         } else {
@@ -593,13 +669,38 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 }
                 false
             }
-            TyView::Bool | TyView::Char | TyView::Int(..) | TyView::Uint(..) | TyView::Float(..) | TyView::Str
-            | TyView::Never | TyView::Tuple(..) | TyView::Record(..) | TyView::Union(..) | TyView::OutRef(..)
-            | TyView::Array(..) | TyView::Slice(..) | TyView::Pat(..) | TyView::FnDef(..) | TyView::FnPtr(..)
-            | TyView::Closure(..) | TyView::ClosureOf { .. } | TyView::CoroutineOf { .. } | TyView::Future(..)
-            | TyView::Param(..) | TyView::Alias { .. } | TyView::Opaque(..) | TyView::Infer(..) | TyView::Error
-            | TyView::ConstValue { .. } | TyView::ConstParam(..) | TyView::ConstInfer(..) | TyView::ExTrait(..)
-            | TyView::ExProj { .. } | TyView::ExAuto(..) | TyView::Foreign(..) => false,
+            TyView::Bool
+            | TyView::Char
+            | TyView::Int(..)
+            | TyView::Uint(..)
+            | TyView::Float(..)
+            | TyView::Str
+            | TyView::Never
+            | TyView::Tuple(..)
+            | TyView::Record(..)
+            | TyView::Union(..)
+            | TyView::OutRef(..)
+            | TyView::Array(..)
+            | TyView::Slice(..)
+            | TyView::Pat(..)
+            | TyView::FnDef(..)
+            | TyView::FnPtr(..)
+            | TyView::Closure(..)
+            | TyView::ClosureOf { .. }
+            | TyView::CoroutineOf { .. }
+            | TyView::Future(..)
+            | TyView::Param(..)
+            | TyView::Alias { .. }
+            | TyView::Opaque(..)
+            | TyView::Infer(..)
+            | TyView::Error
+            | TyView::ConstValue { .. }
+            | TyView::ConstParam(..)
+            | TyView::ConstInfer(..)
+            | TyView::ExTrait(..)
+            | TyView::ExProj { .. }
+            | TyView::ExAuto(..)
+            | TyView::Foreign(..) => false,
         }
     }
 
@@ -626,9 +727,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         while let Some(&(x, y)) = work.get(head) {
             head += 1;
             let pair = (self.view(x), self.view(y));
-            if matches!(pair.0, TyView::Infer(crate::ty::Var { kind: crate::ty::VarKind::Ty, .. })
-                | TyView::Opaque(..) | TyView::Alias { .. })
-            {
+            if matches!(
+                pair.0,
+                TyView::Infer(crate::ty::Var { kind: crate::ty::VarKind::Ty, .. })
+                    | TyView::Opaque(..)
+                    | TyView::Alias { .. }
+            ) {
                 if self.faces_dyn(y) {
                     return Ok(true);
                 }
@@ -641,8 +745,16 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// A failed object equality diagnoses the coercion at its source without installing an
     /// adjustment. Other inapplicable unsizings leave the site free to take a different coercion.
-    fn unsize_goal(&mut self, item: LangItem, a: Ty, b: Ty, cause: Cause) -> Result<Option<Unsizing>, Stop> {
-        let Some(tr) = self.need_lang(item, At::of(cause))? else { return Ok(Some(Unsizing::Diagnosed)) };
+    fn unsize_goal(
+        &mut self,
+        item: LangItem,
+        a: Ty,
+        b: Ty,
+        cause: Cause,
+    ) -> Result<Option<Unsizing>, Stop> {
+        let Some(tr) = self.need_lang(item, At::of(cause))? else {
+            return Ok(Some(Unsizing::Diagnosed));
+        };
         let args = self.mk_list(&[a, b])?;
         #[cfg(test)]
         if self.plant == crate::machine::Plant::UnsizeUnasked {
@@ -660,7 +772,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         Ok(Some(Unsizing::Adjust))
     }
 
-    fn diagnose_unsize_projection(&mut self, tr: ItemKey, args: TyList, cause: Cause) -> Result<Option<Unsizing>, Stop> {
+    fn diagnose_unsize_projection(
+        &mut self,
+        tr: ItemKey,
+        args: TyList,
+        cause: Cause,
+    ) -> Result<Option<Unsizing>, Stop> {
         let Some(unsize) = self.lang(LangItem::Unsize)? else { return Ok(None) };
         if self.ty.list_len(args) != 2 {
             return Ok(None);
@@ -709,7 +826,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     At::of(cause)
                 };
                 let goal = PendingGoal::Projection { trait_, args, name, term };
-                let mut diag = PendingDiag::unmet(DiagCode::ProjectionMismatch, at, Some(found), goal, None);
+                let mut diag =
+                    PendingDiag::unmet(DiagCode::ProjectionMismatch, at, Some(found), goal, None);
                 diag.expected = Some(term);
                 diag.name = Some(name);
                 return Ok(Some(Unsizing::ProjectionMismatch(diag)));
@@ -755,7 +873,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         work.push((p, q));
                     }
                 }
-            } else if let (TyView::Ref(_, px) | TyView::Ptr(_, px), TyView::Ref(_, py) | TyView::Ptr(_, py)) = pair {
+            } else if let (
+                TyView::Ref(_, px) | TyView::Ptr(_, px),
+                TyView::Ref(_, py) | TyView::Ptr(_, py),
+            ) = pair
+            {
                 let Some(next) = remaining.checked_sub(1) else { return Ok(None) };
                 remaining = next;
                 work.push((px, py));
@@ -766,7 +888,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// `coerce_borrowed_pointer`: autoderef the source, skipping its first step, until `&mb U`
     /// unifies with the target; then the derefs and a reborrow.
-    fn coerce_borrowed(&mut self, a: Ty, b: Ty, mb: Mutbl, two_phase: bool, cause: Cause) -> Result<Option<()>, Stop> {
+    fn coerce_borrowed(
+        &mut self,
+        a: Ty,
+        b: Ty,
+        mb: Mutbl,
+        two_phase: bool,
+        cause: Cause,
+    ) -> Result<Option<()>, Stop> {
         let TyView::Ref(ma, _) = self.view(a) else {
             return self.unify_some(a, b);
         };
@@ -787,7 +916,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     }
                     self.register_trait(tr, args, cause)?;
                 }
-            } else if !matches!(self.view(source), TyView::Ref(m, _) if m == Mutbl::Mut || mb == Mutbl::Not) {
+            } else if !matches!(self.view(source), TyView::Ref(m, _) if m == Mutbl::Mut || mb == Mutbl::Not)
+            {
                 return Ok(None);
             }
             let kind = AdjustKind::Deref { overloaded: step.overloaded.then_some(mb) };
@@ -851,7 +981,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 // Error unions usually have distinct nominal heads. Index those once
                 // instead of speculatively unifying every source with every target.
                 // An open head or repeated constructor still needs ambiguity probes.
-                let mut nominal = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
+                let mut nominal =
+                    hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
                 for j in 0..nb {
                     let member = m.ty.list_get(lb, j);
                     let TyView::Adt(key, _) = m.view(member) else { break };
@@ -859,7 +990,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         break;
                     }
                 }
-                let mut claimed = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+                let mut claimed =
+                    hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
                 for i in 0..na {
                     let ma = m.ty.list_get(la, i);
                     let candidates = if u32::try_from(nominal.len()) == Ok(nb) {
@@ -937,19 +1069,27 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if src_len <= dst_len {
             return Ok(None);
         }
-        let Some(src_name_len) = self.record_names(src_schema).map(|ns| ns.len()) else { return Ok(None) };
-        let Some(dst_name_len) = self.record_names(dst_schema).map(|ns| ns.len()) else { return Ok(None) };
-        if u32::try_from(src_name_len) != Ok(src_len) || u32::try_from(dst_name_len) != Ok(dst_len) {
+        let Some(src_name_len) = self.record_names(src_schema).map(|ns| ns.len()) else {
+            return Ok(None);
+        };
+        let Some(dst_name_len) = self.record_names(dst_schema).map(|ns| ns.len()) else {
+            return Ok(None);
+        };
+        if u32::try_from(src_name_len) != Ok(src_len) || u32::try_from(dst_name_len) != Ok(dst_len)
+        {
             return Ok(None);
         }
         let projected = self.commit_if(|m| -> Result<Option<()>, Stop> {
             for di in 0..dst_len {
                 let index = crate::u32_to_usize(di);
-                let Some(&name) = m.record_names(dst_schema).and_then(|names| names.get(index)) else {
+                let Some(&name) = m.record_names(dst_schema).and_then(|names| names.get(index))
+                else {
                     return Ok(None);
                 };
                 let Some(si) = m.record_field_index(src_schema, name) else { return Ok(None) };
-                if si >= src_len || !m.unify(m.ty.list_get(src_tys, si), m.ty.list_get(dst_tys, di))? {
+                if si >= src_len
+                    || !m.unify(m.ty.list_get(src_tys, si), m.ty.list_get(dst_tys, di))?
+                {
                     return Ok(None);
                 }
             }
@@ -1034,7 +1174,10 @@ fn dyn_walks_bound_wide_lists_before_enqueue_and_reject_partial_inference() -> R
     let goal = Goal::Projection { trait_: pointee, name: Name::of("Metadata"), args, term };
     m.ty.register(Obligation { goal, cause: Cause::Body })?;
     m.deferred.dyn_unsizes.push((var, object));
-    assert!(matches!(m.resolve_dyn_metadata_unsized(), Err(Stop::Error(CheckError::Limit(Limit::Steps)))));
+    assert!(matches!(
+        m.resolve_dyn_metadata_unsized(),
+        Err(Stop::Error(CheckError::Limit(Limit::Steps)))
+    ));
     assert!(m.is_ty_var(var));
     m.deferred.dyn_unsizes.clear();
     m.deferred.dyn_unsizes.push((var, object));

@@ -135,10 +135,16 @@ pub(crate) struct SlotLayout {
 
 /// Borrow an instruction’s operand words for the layout walker.
 #[inline]
-fn operand_words<'a>(view: View<'a>, inst: usize, layout: Layout) -> Result<&'a [u32], &'static str> {
+fn operand_words<'a>(
+    view: View<'a>,
+    inst: usize,
+    layout: Layout,
+) -> Result<&'a [u32], &'static str> {
     match layout {
         Layout::None => Ok(&[]),
-        Layout::Data(_) => view.data.get(inst).map(core::slice::from_ref).ok_or("missing operand data"),
+        Layout::Data(_) => {
+            view.data.get(inst).map(core::slice::from_ref).ok_or("missing operand data")
+        }
         Layout::Extra(_) => {
             let &start = view.data.get(inst).ok_or("missing extra operand offset")?;
             view.extra.get(idx(start)..).ok_or("extra operand offset past the column")
@@ -147,14 +153,24 @@ fn operand_words<'a>(view: View<'a>, inst: usize, layout: Layout) -> Result<&'a 
 }
 
 /// Visits every operand, refusing partial walks before inferring liveness.
-fn walk_operands(view: View<'_>, inst: usize, visit: &mut impl FnMut(Word)) -> Result<(), &'static str> {
+fn walk_operands(
+    view: View<'_>,
+    inst: usize,
+    visit: &mut impl FnMut(Word),
+) -> Result<(), &'static str> {
     let layout = view.op(inst).info().layout;
     let words = operand_words(view, inst, layout)?;
     let &ty_raw = view.tys.get(inst).ok_or("missing instruction type")?;
-    match walk::<core::convert::Infallible>(words, layout.fields(), Ty(ty_raw), view.tys, &mut |w| {
-        visit(w);
-        Ok(())
-    }) {
+    match walk::<core::convert::Infallible>(
+        words,
+        layout.fields(),
+        Ty(ty_raw),
+        view.tys,
+        &mut |w| {
+            visit(w);
+            Ok(())
+        },
+    ) {
         Ok(_) => Ok(()),
         Err(WalkError::Short) => Err("truncated instruction operands"),
         Err(WalkError::NoScrutinee) => Err("missing switch scrutinee"),
@@ -199,8 +215,7 @@ pub(crate) fn float_compound_member(view: View<'_>, ty: Ty, k: u32) -> Option<(u
 /// (or `NONE`), and `comp_ranges[cid]` is `(first_inst, last_inst)` inclusive.
 fn back_edge_components(
     view: View<'_>,
-) -> Result<(alloc::vec::Vec<u32>, alloc::vec::Vec<(u32, u32)>), EmitError>
-{
+) -> Result<(alloc::vec::Vec<u32>, alloc::vec::Vec<(u32, u32)>), EmitError> {
     let blocks = view.blocks();
     let mut max_back_from = filled(blocks, NONE);
 
@@ -221,7 +236,8 @@ fn back_edge_components(
                     }
                 }
             }
-        }).map_err(|why| super::unsupported(term, view.op(term), why))?;
+        })
+        .map_err(|why| super::unsupported(term, view.op(term), why))?;
     }
 
     let mut comp_id = filled(blocks, NONE);
@@ -319,25 +335,23 @@ fn heap_pop(heap: &mut alloc::vec::Vec<ActiveCell>) -> Option<ActiveCell> {
 
 /// Computes compact, lifetime-colored stack cell offsets for every value-producing instruction in
 /// `view` (used by `pass.rs`).
-pub(crate) fn layout_cells(
-    view: View<'_>,
-) -> Result<CellLayout, EmitError> {
+pub(crate) fn layout_cells(view: View<'_>) -> Result<CellLayout, EmitError> {
     let n = view.len();
     let blocks = view.blocks();
 
-    let mut cell_at = {  filled(n, NONE) };
-    let mut wide_pair_at = {  filled(n, NONE) };
+    let mut cell_at = { filled(n, NONE) };
+    let mut wide_pair_at = { filled(n, NONE) };
 
     if n == 0 || blocks == 0 {
         return Ok(CellLayout { cell_at, wide_pair_at, end: 0 });
     }
 
     // 1. Classify every instruction and record its owning block.
-    let mut class = {  alloc::vec::Vec::with_capacity(n) };
-    let mut block_of = {  filled(n, 0u32) };
-    let mut is_cross = {  filled(n, false) };
-    let mut lo = {  alloc::vec::Vec::with_capacity(n) };
-    let mut hi = {  alloc::vec::Vec::with_capacity(n) };
+    let mut class = { alloc::vec::Vec::with_capacity(n) };
+    let mut block_of = { filled(n, 0u32) };
+    let mut is_cross = { filled(n, false) };
+    let mut lo = { alloc::vec::Vec::with_capacity(n) };
+    let mut hi = { alloc::vec::Vec::with_capacity(n) };
 
     for inst in 0..n {
         let inst_u32 = u32_of(inst);
@@ -364,7 +378,7 @@ pub(crate) fn layout_cells(
         } else {
             CellClass::W8
         };
-        { 
+        {
             class.push(c);
             lo.push(inst_u32);
             hi.push(inst_u32);
@@ -457,12 +471,13 @@ pub(crate) fn layout_cells(
                     }
                 }
                 Word::Block(_) | Word::Of(..) => {}
-            }).map_err(|why| super::unsupported(inst, op, why))?;
+            })
+            .map_err(|why| super::unsupported(inst, op, why))?;
         }
     }
 
     // 3. Extend cross-block values over any overlapping merged back-edge component in O(1) each.
-    let (comp_id, comp_ranges) = {  back_edge_components(view) }?;
+    let (comp_id, comp_ranges) = { back_edge_components(view) }?;
     if !comp_ranges.is_empty() {
         for v in 0..n {
             if class.as_slice().get(v).copied() == Some(CellClass::None)
@@ -507,12 +522,12 @@ pub(crate) fn layout_cells(
 
     // 5. Linear scan with binary min-heap on `hi` and O(1) per-class free lists.
     // cell_at holds class-local slots until step 6 converts them to byte offsets in place.
-    let mut active = {  alloc::vec::Vec::<ActiveCell>::new() };
-    let mut free_w8 = {  alloc::vec::Vec::<u32>::new() };
-    let mut free_w16 = {  alloc::vec::Vec::<u32>::new() };
-    let mut free_w24 = {  alloc::vec::Vec::<u32>::new() };
-    let mut free_w32 = {  alloc::vec::Vec::<u32>::new() };
-    let mut free_w64 = {  alloc::vec::Vec::<u32>::new() };
+    let mut active = { alloc::vec::Vec::<ActiveCell>::new() };
+    let mut free_w8 = { alloc::vec::Vec::<u32>::new() };
+    let mut free_w16 = { alloc::vec::Vec::<u32>::new() };
+    let mut free_w24 = { alloc::vec::Vec::<u32>::new() };
+    let mut free_w32 = { alloc::vec::Vec::<u32>::new() };
+    let mut free_w64 = { alloc::vec::Vec::<u32>::new() };
     let mut count_w8: u32 = 0;
     let mut count_w16: u32 = 0;
     let mut count_w24: u32 = 0;
@@ -577,7 +592,7 @@ pub(crate) fn layout_cells(
                 CellClass::None => continue,
             };
             set_u32(cell_at.as_mut_slice(), v, slot);
-            { 
+            {
                 heap_push(&mut active, ActiveCell { hi: get_u32(hi.as_slice(), v), value });
             }
         }
@@ -623,8 +638,7 @@ pub(crate) fn layout_cells(
 }
 
 /// Computes reverse postorder of reachable blocks (followed by any unreachable blocks).
-fn block_rpo(view: View<'_>) -> alloc::vec::Vec<u32>
-{
+fn block_rpo(view: View<'_>) -> alloc::vec::Vec<u32> {
     let blocks = view.blocks();
     let cfg = CfgAnalysis::build(&view);
     let mut rpo = alloc::vec::Vec::with_capacity(blocks);
@@ -727,18 +741,30 @@ impl SlotFlow {
     }
 
     pub(crate) fn edge(&mut self, block: u32, source: u32, target: u32, param: u32) {
-        {  self.edges.push((source, target, param)); }
-        {  self.events.push((block, SlotEvent::Use { value: source, escapes: false })); }
+        {
+            self.edges.push((source, target, param));
+        }
+        {
+            self.events.push((block, SlotEvent::Use { value: source, escapes: false }));
+        }
     }
 
     /// Record a pointer-producing instruction or an explicit lifetime marker.
     /// Returns true when all its operands have been handled.
     pub(crate) fn define(
-        &mut self, block: u32, value: u32, op: Op, ty: Ty, words: &[u32],
+        &mut self,
+        block: u32,
+        value: u32,
+        op: Op,
+        ty: Ty,
+        words: &[u32],
     ) -> Result<bool, &'static str> {
         if matches!(op, Op::SlotLive | Op::SlotDead) {
-            let marker = (*words.first().ok_or("missing slot operand")? << 1) | u32::from(op == Op::SlotDead);
-            {  self.events.push((block, SlotEvent::Marker(marker))); }
+            let marker = (*words.first().ok_or("missing slot operand")? << 1)
+                | u32::from(op == Op::SlotDead);
+            {
+                self.events.push((block, SlotEvent::Marker(marker)));
+            }
             return Ok(true);
         }
         if !ty.is_ptr() {
@@ -750,43 +776,67 @@ impl SlotFlow {
             SlotSet::EMPTY
         } else if op == Op::Select {
             for &source in words.get(1..3).ok_or("missing select inputs")? {
-                {  self.copies.push((source, value)); }
-                {  self.events.push((block, SlotEvent::Use { value: source, escapes: false })); }
+                {
+                    self.copies.push((source, value));
+                }
+                {
+                    self.events.push((block, SlotEvent::Use { value: source, escapes: false }));
+                }
             }
             SlotSet::EMPTY
         } else if matches!(op, Op::PtrAdd | Op::Freeze | Op::PtrWithAddr | Op::AddrSpaceCast) {
-            {  self.copies.push((*words.first().ok_or("missing slot operand")?, value)); }
+            {
+                self.copies.push((*words.first().ok_or("missing slot operand")?, value));
+            }
             SlotSet::EMPTY
         } else {
             return Ok(false);
         };
         if self.node.len() <= idx(value) {
-            {  self.node.resize(idx(value) + 1, NONE); }
+            {
+                self.node.resize(idx(value) + 1, NONE);
+            }
         }
-        *self.node.as_mut_slice().get_mut(idx(value)).ok_or("missing slot node")? = u32_of(self.sets.len());
-        {  self.sets.push(set); }
+        *self.node.as_mut_slice().get_mut(idx(value)).ok_or("missing slot node")? =
+            u32_of(self.sets.len());
+        {
+            self.sets.push(set);
+        }
         Ok(true)
     }
 
     pub(crate) fn operand(
-        &mut self, block: u32, value: u32, op: Op, ordinal: usize, words: &[u32],
+        &mut self,
+        block: u32,
+        value: u32,
+        op: Op,
+        ordinal: usize,
+        words: &[u32],
         tables: &blaze_lir::LirTablesView<'_>,
     ) {
         // Only dereferences, comparisons and explicitly noncapturing arguments
         // preserve a finite lifetime. Never infer this from a callee name.
-        let local = matches!(op, Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp
-            | Op::Icmp | Op::Assume)
-            || (matches!(op, Op::Load | Op::AtomicLoad | Op::AtomicRmw | Op::Cmpxchg)
-                && ordinal == 0)
+        let local = matches!(
+            op,
+            Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp | Op::Icmp | Op::Assume
+        ) || (matches!(op, Op::Load | Op::AtomicLoad | Op::AtomicRmw | Op::Cmpxchg)
+            && ordinal == 0)
             || (matches!(op, Op::Store | Op::AtomicStore | Op::MaskedStore | Op::Scatter)
                 && ordinal == 1)
             || (matches!(op, Op::MaskedLoad | Op::Gather) && ordinal == 0)
             || (matches!(op, Op::Call | Op::Invoke | Op::CallIndirect | Op::InvokeIndirect)
-                && ordinal.checked_sub(usize::from(matches!(op, Op::CallIndirect | Op::InvokeIndirect)))
-                    .and_then(|i| words.get(1).and_then(|&sig| tables.sig(blaze_lir::func::SigId(sig)).params.get(i)))
+                && ordinal
+                    .checked_sub(usize::from(matches!(op, Op::CallIndirect | Op::InvokeIndirect)))
+                    .and_then(|i| {
+                        words
+                            .get(1)
+                            .and_then(|&sig| tables.sig(blaze_lir::func::SigId(sig)).params.get(i))
+                    })
                     .and_then(|p| tables.facts(p))
                     .is_some_and(|f| f.bits & blaze_lir::func::ParamFactsRec::CAPTURES_NONE != 0));
-        {  self.events.push((block, SlotEvent::Use { value, escapes: !local })); }
+        {
+            self.events.push((block, SlotEvent::Use { value, escapes: !local }));
+        }
     }
 
     pub(crate) fn resolve(
@@ -796,11 +846,15 @@ impl SlotFlow {
         mut emit: impl FnMut(u32, u32),
     ) -> Result<(), &'static str> {
         let escape_sink = self.sets.len();
-        {  self.sets.push(SlotSet::Unknown); }
+        {
+            self.sets.push(SlotSet::Unknown);
+        }
         for &(source, target, param) in self.edges.as_slice().iter() {
             let start = first_param(target).ok_or("slot edge target")?;
             let dst = if start != NONE && param != NONE { start.checked_add(param) } else { None };
-            {  self.copies.push((source, dst.unwrap_or(NONE))); }
+            {
+                self.copies.push((source, dst.unwrap_or(NONE)));
+            }
         }
         // Build outgoing adjacency lists. Unknown inputs include entry parameters,
         // globals and loaded pointers. A block parameter with incoming edges starts
@@ -809,11 +863,13 @@ impl SlotFlow {
         let mut incoming = { filled(self.sets.len(), false) };
         for (i, copy) in self.copies.as_mut_slice().iter_mut().enumerate() {
             let src = get_u32(self.node.as_slice(), idx(copy.0));
-            let dst_raw = if copy.1 == NONE { NONE } else { get_u32(self.node.as_slice(), idx(copy.1)) };
+            let dst_raw =
+                if copy.1 == NONE { NONE } else { get_u32(self.node.as_slice(), idx(copy.1)) };
             let dst = if dst_raw == NONE { escape_sink } else { idx(dst_raw) };
             *incoming.as_mut_slice().get_mut(dst).ok_or("slot destination index")? = true;
             if src == NONE {
-                *self.sets.as_mut_slice().get_mut(dst).ok_or("slot destination index")? = SlotSet::Unknown;
+                *self.sets.as_mut_slice().get_mut(dst).ok_or("slot destination index")? =
+                    SlotSet::Unknown;
             } else {
                 let link = head.as_mut_slice().get_mut(idx(src)).ok_or("slot source index")?;
                 *copy = (*link, u32_of(dst));
@@ -837,8 +893,15 @@ impl SlotFlow {
             let set = *self.sets.as_slice().get(src).ok_or("slot source index")?;
             let mut link = *head.as_slice().get(src).ok_or("slot source index")?;
             while link != NONE {
-                let &(next, dst) = self.copies.as_slice().get(idx(link)).ok_or("slot copy index")?;
-                if self.sets.as_mut_slice().get_mut(idx(dst)).ok_or("slot destination index")?.merge(set, pinned) {
+                let &(next, dst) =
+                    self.copies.as_slice().get(idx(link)).ok_or("slot copy index")?;
+                if self
+                    .sets
+                    .as_mut_slice()
+                    .get_mut(idx(dst))
+                    .ok_or("slot destination index")?
+                    .merge(set, pinned)
+                {
                     work.push(idx(dst));
                 }
                 link = next;
@@ -848,7 +911,9 @@ impl SlotFlow {
             match event {
                 SlotEvent::Marker(marker) => emit(block, marker),
                 SlotEvent::Use { value, escapes } => {
-                    if let Some(&set) = self.sets.as_slice().get(idx(get_u32(self.node.as_slice(), idx(value)))) {
+                    if let Some(&set) =
+                        self.sets.as_slice().get(idx(get_u32(self.node.as_slice(), idx(value))))
+                    {
                         set.each(|slot| {
                             emit(block, slot << 1);
                             if escapes {
@@ -875,7 +940,10 @@ impl SlotFlow {
 /// `Live` event or `(slot_idx << 1) | 1` for a `Dead` event. `never_kill[slot_idx]` disables
 /// `Dead` kills for slots whose address escaped outside direct SSA provenance tracking
 /// ([`SlotFlow`]).
-#[expect(clippy::too_many_arguments, reason = "shared slot coloring core parameterized by slots, CFG, events, and layout bounds")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared slot coloring core parameterized by slots, CFG, events, and layout bounds"
+)]
 pub(crate) fn pack_slots_from_events(
     slots: &[blaze_lir::func::SlotRec],
     blocks: usize,
@@ -908,7 +976,7 @@ pub(crate) fn pack_slots_from_events(
 
     // All offsets are bounded by u32::MAX and all alignments are powers of two up to 4 KiB.
     let align_slot = |off: u64, align: u64| (off + (align - 1)) & !(align - 1);
-    let mut slot_at = {  filled(slot_count, 0u32) };
+    let mut slot_at = { filled(slot_count, 0u32) };
 
     if slot_count == 0 {
         return Ok(SlotLayout { slot_at, end: base_offset, most_align });
@@ -925,12 +993,12 @@ pub(crate) fn pack_slots_from_events(
     }
 
     // 1. Select tracked non-zero slots within the bounded bitset memory budget.
-    let mut nonzero = {
-        alloc::vec::Vec::<u32>::with_capacity(slot_count)
-    };
+    let mut nonzero = { alloc::vec::Vec::<u32>::with_capacity(slot_count) };
     for (i, s) in slots.iter().enumerate() {
         if s.size > 0 {
-            {  nonzero.push(u32_of(i)); }
+            {
+                nonzero.push(u32_of(i));
+            }
         }
     }
     nonzero.as_mut_slice().sort_unstable_by_key(|&s| {
@@ -959,8 +1027,8 @@ pub(crate) fn pack_slots_from_events(
         return Ok(SlotLayout { slot_at, end: cursor, most_align });
     }
 
-    let mut bit_of = {  filled(slot_count, NONE) };
-    let mut tracked_never_kill = {  filled(tracked_count, false) };
+    let mut bit_of = { filled(slot_count, NONE) };
+    let mut tracked_never_kill = { filled(tracked_count, false) };
     for (bit, &s) in tracked.iter().enumerate() {
         let s_idx = idx(s);
         set_u32(bit_of.as_mut_slice(), s_idx, u32_of(bit));
@@ -972,13 +1040,15 @@ pub(crate) fn pack_slots_from_events(
     }
 
     // 2. Forward may-addressed fixed-point dataflow in RPO worklist order.
-    let mut at_start = {  filled(blocks * words, 0u64) };
-    let mut cur = {  filled(words, 0u64) };
+    let mut at_start = { filled(blocks * words, 0u64) };
+    let mut cur = { filled(words, 0u64) };
 
-    let mut queued = {  filled(blocks, true) };
-    let mut work = {  alloc::vec::Vec::with_capacity(blocks) };
+    let mut queued = { filled(blocks, true) };
+    let mut work = { alloc::vec::Vec::with_capacity(blocks) };
     for &b in rpo.iter().rev() {
-        {  work.push(b); }
+        {
+            work.push(b);
+        }
     }
 
     while let Some(b_u32) = { work.pop() } {
@@ -1032,7 +1102,9 @@ pub(crate) fn pack_slots_from_events(
                     if let Some(q) = queued.as_mut_slice().get_mut(to_usize) {
                         if !*q {
                             *q = true;
-                            {  work.push(u32_of(to_usize)); }
+                            {
+                                work.push(u32_of(to_usize));
+                            }
                         }
                     }
                 }
@@ -1041,7 +1113,7 @@ pub(crate) fn pack_slots_from_events(
     }
 
     // 3. Build symmetric conflict matrix over tracked slots.
-    let mut conflict = {  filled(tracked_count * words, 0u64) };
+    let mut conflict = { filled(tracked_count * words, 0u64) };
 
     for b in 0..blocks {
         let base = b * words;
@@ -1075,12 +1147,16 @@ pub(crate) fn pack_slots_from_events(
                     // even when the same live slots are used repeatedly.
                     for (wi, &live) in cur.as_slice().iter().enumerate() {
                         let cell = bit * words + wi;
-                        let entry = conflict.as_mut_slice().get_mut(cell).ok_or("stack conflict index")?;
+                        let entry =
+                            conflict.as_mut_slice().get_mut(cell).ok_or("stack conflict index")?;
                         let mut added = live & !*entry;
                         *entry |= added;
                         while added != 0 {
                             let other = wi * 64 + idx(added.trailing_zeros());
-                            *conflict.as_mut_slice().get_mut(other * words + w).ok_or("reverse stack conflict index")? |= m;
+                            *conflict
+                                .as_mut_slice()
+                                .get_mut(other * words + w)
+                                .ok_or("reverse stack conflict index")? |= m;
                             added &= added - 1;
                         }
                     }
@@ -1093,11 +1169,9 @@ pub(crate) fn pack_slots_from_events(
     }
 
     // 4. Greedy deterministic placement (`tracked` sorted by descending size, align, slot index).
-    let mut placed_start = {  filled(tracked_count, 0u32) };
-    let mut placed_end = {  filled(tracked_count, 0u32) };
-    let mut blocked = {
-        alloc::vec::Vec::<(u32, u32)>::with_capacity(tracked_count)
-    };
+    let mut placed_start = { filled(tracked_count, 0u32) };
+    let mut placed_end = { filled(tracked_count, 0u32) };
+    let mut blocked = { alloc::vec::Vec::<(u32, u32)>::with_capacity(tracked_count) };
     let mut max_end = base_offset;
 
     for (t, &s_u32) in tracked.iter().enumerate() {
@@ -1107,14 +1181,17 @@ pub(crate) fn pack_slots_from_events(
         let size = u64::from(rec.size);
         let row = conflict.as_slice().get(t * words..(t + 1) * words).unwrap_or(&[]);
 
-        { blocked.clear(); }
+        {
+            blocked.clear();
+        }
         let mut sorted = true;
         let mut prev_start = 0u32;
         let full_words = t / 64;
         let rem_bits = t % 64;
         let word_limit = full_words + usize::from(rem_bits != 0);
         for (wi, &raw_word) in row.iter().take(word_limit).enumerate() {
-            let mut mask = if wi == full_words { raw_word & ((1u64 << rem_bits) - 1) } else { raw_word };
+            let mut mask =
+                if wi == full_words { raw_word & ((1u64 << rem_bits) - 1) } else { raw_word };
             let base_u = wi * 64;
             while mask != 0 {
                 let u = base_u + idx(mask.trailing_zeros());
@@ -1125,7 +1202,9 @@ pub(crate) fn pack_slots_from_events(
                     sorted = false;
                 }
                 prev_start = u_s;
-                {  blocked.push((u_s, u_e)); }
+                {
+                    blocked.push((u_s, u_e));
+                }
             }
         }
         if !sorted {
@@ -1214,10 +1293,11 @@ pub(crate) fn pack_slots(
             &[],
             base_offset,
             frame_limit,
-        ).map_err(|what| EmitError::TooLarge { what });
+        )
+        .map_err(|what| EmitError::TooLarge { what });
     }
 
-    let rpo = {  block_rpo(view) };
+    let rpo = { block_rpo(view) };
     let mut flow = SlotFlow::new();
     let tables = view.tables();
     for b in 0..blocks {
@@ -1232,49 +1312,47 @@ pub(crate) fn pack_slots(
             }
             let mut ordinal = 0;
             let mut target = None;
-            walk_operands(view, inst, &mut |word| {
-                match word {
-                    Word::Block(to) => {
-                        if matches!(op, Op::Jump | Op::Br | Op::Switch) {
-                            target = Some(to);
-                            ordinal = 0;
-                        }
+            walk_operands(view, inst, &mut |word| match word {
+                Word::Block(to) => {
+                    if matches!(op, Op::Jump | Op::Br | Op::Switch) {
+                        target = Some(to);
+                        ordinal = 0;
                     }
-                    Word::Value(v) => {
-                        if view.ty(Value(v)).is_ptr() {
-                            if let Some(to) = target {
-                                flow.edge(block, v, to, u32_of(ordinal));
-                            } else {
-                                flow.operand(block, v, op, ordinal, words, &tables);
-                            }
-                        }
-                        ordinal += 1;
-                    }
-                    Word::Of(..) => {}
                 }
-            }).map_err(invalid)?;
+                Word::Value(v) => {
+                    if view.ty(Value(v)).is_ptr() {
+                        if let Some(to) = target {
+                            flow.edge(block, v, to, u32_of(ordinal));
+                        } else {
+                            flow.operand(block, v, op, ordinal, words, &tables);
+                        }
+                    }
+                    ordinal += 1;
+                }
+                Word::Of(..) => {}
+            })
+            .map_err(invalid)?;
         }
     }
 
-    let mut never_kill = {  filled(slot_count, false) };
-    let mut event_start = {
-        alloc::vec::Vec::with_capacity(blocks + 1)
-    };
-    let mut events = {  alloc::vec::Vec::<u32>::new() };
+    let mut never_kill = { filled(slot_count, false) };
+    let mut event_start = { alloc::vec::Vec::with_capacity(blocks + 1) };
+    let mut events = { alloc::vec::Vec::<u32>::new() };
     flow.resolve(
         |b| view.block_starts.get(idx(b)).copied(),
         never_kill.as_mut_slice(),
         |block, event| {
-            { 
-                while event_start.len() <= idx(block) {
-                    event_start.push(u32_of(events.len()));
-                }
-                events.push(event);
+            while event_start.len() <= idx(block) {
+                event_start.push(u32_of(events.len()));
             }
+            events.push(event);
         },
-    ).map_err(|what| EmitError::TooLarge { what })?;
+    )
+    .map_err(|what| EmitError::TooLarge { what })?;
     while event_start.len() <= blocks {
-        {  event_start.push(u32_of(events.len())); }
+        {
+            event_start.push(u32_of(events.len()));
+        }
     }
 
     pack_slots_from_events(
@@ -1298,7 +1376,8 @@ pub(crate) fn pack_slots(
         never_kill.as_slice(),
         base_offset,
         frame_limit,
-    ).map_err(|what| EmitError::TooLarge { what })
+    )
+    .map_err(|what| EmitError::TooLarge { what })
 }
 
 /// Precomputes in one O(B) pass, for every block `b`, the `Op::Switch` terminator instruction
@@ -1308,8 +1387,8 @@ pub(crate) fn pack_slots(
 /// `Op::Unreachable` / `Op::Switch` instruction (which becomes O(B^2) on large match-heavy functions).
 pub(crate) fn sole_switch_defaults(view: View<'_>) -> alloc::vec::Vec<u32> {
     let blocks = view.blocks();
-    let mut in_edges = {  filled(blocks, 0u32) };
-    let mut switch_term = {  filled(blocks, NONE) };
+    let mut in_edges = { filled(blocks, 0u32) };
+    let mut switch_term = { filled(blocks, NONE) };
 
     for b in 0..blocks {
         let range = view.block(Block(u32_of(b)));
@@ -1323,7 +1402,9 @@ pub(crate) fn sole_switch_defaults(view: View<'_>) -> alloc::vec::Vec<u32> {
                     *cnt = cnt.saturating_add(1);
                 }
             }
-        }).is_err() {
+        })
+        .is_err()
+        {
             // An incomplete predecessor walk proves no default is unique.
             switch_term.as_mut_slice().fill(NONE);
             return switch_term;
@@ -1391,10 +1472,9 @@ mod tests {
             assert_eq!(super::float_compound_member(view, ty, 0), None);
             assert_eq!(super::float_compound_member(view, ty, 1), None);
         }
-        for (ty, width, stride) in [
-            (doubles, super::FloatWidth::Double, 8u32),
-            (quads, super::FloatWidth::Quad, 16u32),
-        ] {
+        for (ty, width, stride) in
+            [(doubles, super::FloatWidth::Double, 8u32), (quads, super::FloatWidth::Quad, 16u32)]
+        {
             assert_eq!(super::float_compound_bytes(view, ty), Some(2 * stride));
             assert_eq!(super::float_compound_member(view, ty, 0), Some((0, width)));
             assert_eq!(super::float_compound_member(view, ty, 1), Some((stride, width)));
@@ -1490,7 +1570,10 @@ mod slot_escape_tests {
             b.ret(&[]);
             let func = must_ok(b.finish_checked());
             let packed = must_ok(pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT));
-            assert_eq!(packed.slot_at.as_slice()[..count].contains(&packed.slot_at.as_slice()[count]), reuse);
+            assert_eq!(
+                packed.slot_at.as_slice()[..count].contains(&packed.slot_at.as_slice()[count]),
+                reuse
+            );
             for i in 0..count {
                 assert!(!packed.slot_at.as_slice()[..i].contains(&packed.slot_at.as_slice()[i]));
             }
@@ -1542,7 +1625,6 @@ mod slot_escape_tests {
     /// addresses still pack cleanly.
     #[test]
     fn pack_slots_pins_escaped_slot_addresses_and_packs_nonescaping() {
-
         // 1. `Store(val = &s0, addr = &holder)` escapes `s0` (value operand 0); even after
         //    `SlotDead(s0)`, `s1` MUST NOT share stack bytes with `s0`.
         let store_escape = {
@@ -1574,7 +1656,8 @@ mod slot_escape_tests {
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let packed_store = must_ok_msg(pack_slots(store_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
+        let packed_store =
+            must_ok_msg(pack_slots(store_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert!(
             packed_store.slot_at.as_slice()[1] + 1024 <= packed_store.slot_at.as_slice()[2]
                 || packed_store.slot_at.as_slice()[2] + 1024 <= packed_store.slot_at.as_slice()[1],
@@ -1589,7 +1672,8 @@ mod slot_escape_tests {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
-            let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::PTR)]);
+            let callee_sig =
+                b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::PTR)]);
             let callee_ref = b.reference(RefKind::Func, 0);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
@@ -1608,7 +1692,8 @@ mod slot_escape_tests {
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let packed_call = must_ok_msg(pack_slots(call_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
+        let packed_call =
+            must_ok_msg(pack_slots(call_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert!(
             packed_call.slot_at.as_slice()[0] + 1024 <= packed_call.slot_at.as_slice()[1]
                 || packed_call.slot_at.as_slice()[1] + 1024 <= packed_call.slot_at.as_slice()[0],
@@ -1640,10 +1725,12 @@ mod slot_escape_tests {
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let packed_expose = must_ok_msg(pack_slots(expose_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
+        let packed_expose =
+            must_ok_msg(pack_slots(expose_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert!(
             packed_expose.slot_at.as_slice()[0] + 1024 <= packed_expose.slot_at.as_slice()[1]
-                || packed_expose.slot_at.as_slice()[1] + 1024 <= packed_expose.slot_at.as_slice()[0],
+                || packed_expose.slot_at.as_slice()[1] + 1024
+                    <= packed_expose.slot_at.as_slice()[0],
             "expose-escaped s0 ({}) and s1 ({}) must never overlap",
             packed_expose.slot_at.as_slice()[0],
             packed_expose.slot_at.as_slice()[1],
@@ -1675,9 +1762,11 @@ mod slot_escape_tests {
             b.ret(&[sum]);
             must_ok(b.finish_checked())
         };
-        let packed_ctrl = must_ok_msg(pack_slots(non_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
+        let packed_ctrl =
+            must_ok_msg(pack_slots(non_escape.view(), 0, crate::pass::FRAME_LIMIT), "packs");
         assert_eq!(
-            packed_ctrl.slot_at.as_slice()[0], packed_ctrl.slot_at.as_slice()[1],
+            packed_ctrl.slot_at.as_slice()[0],
+            packed_ctrl.slot_at.as_slice()[1],
             "non-escaping dead s0 must still share stack storage with subsequent s1",
         );
     }

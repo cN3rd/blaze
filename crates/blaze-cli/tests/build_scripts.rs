@@ -10,7 +10,6 @@
 //! Each fresh home starts empty. Let Blaze publish the native module with its actual
 //! producer, build dependencies and include-read sidecar.
 
-
 pub mod support;
 
 use std::fs::File;
@@ -37,8 +36,10 @@ fn workspace(dir: &Path) {
     ];
     for (path, text) in files {
         let at = dir.join(path);
-        std::fs::create_dir_all(at.parent().expect("a file's folder")).unwrap_or_else(|error| panic!("making the folder of {}: {error}", at.display()));
-        std::fs::write(&at, text).unwrap_or_else(|error| panic!("writing {}: {error}", at.display()));
+        std::fs::create_dir_all(at.parent().expect("a file's folder"))
+            .unwrap_or_else(|error| panic!("making the folder of {}: {error}", at.display()));
+        std::fs::write(&at, text)
+            .unwrap_or_else(|error| panic!("writing {}: {error}", at.display()));
     }
 }
 
@@ -56,7 +57,8 @@ fn run(dir: &Path, home: &Path, word: &str) -> (bool, String) {
 /// The pid also names this command's jobserver FIFO.
 fn run_with_args(dir: &Path, home: &Path, word: &str, args: &[&str]) -> (u32, bool, String) {
     let said = dir.with_extension(word);
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg(word)
@@ -85,7 +87,10 @@ fn run_with_args(dir: &Path, home: &Path, word: &str, args: &[&str]) -> (u32, bo
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze {word}` in {} did not end within {DEADLINE:?} (rule 18)", dir.display());
+                panic!(
+                    "`blaze {word}` in {} did not end within {DEADLINE:?} (rule 18)",
+                    dir.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -95,7 +100,8 @@ fn run_with_args(dir: &Path, home: &Path, word: &str, args: &[&str]) -> (u32, bo
             }
         }
     };
-    let text = std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
+    let text = std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
     (pid, status.success(), text)
 }
 
@@ -110,7 +116,8 @@ fn a_scripts_cfg_reaches_a_cfg_item() {
     let (ok, said) = check(&at, &home);
     assert!(!said.contains("the build script of app"), "the script did not run:\n{said}");
     assert!(
-        ok && said.lines().any(|line| line == "0 errors: blaze check") && !said.lines().any(|line| line.contains("`made`")),
+        ok && said.lines().any(|line| line == "0 errors: blaze check")
+            && !said.lines().any(|line| line.contains("`made`")),
         "the script's cfg did not reach #[cfg(from_script)]:\n{said}"
     );
     println!("cfg reached");
@@ -126,19 +133,30 @@ fn a_failed_script_is_a_finding_naming_it_and_its_unit() {
     let (home, at) = (base.join("home"), base.join("ws"));
     workspace(&at);
     // Make build.rs fail to compile so MacroModule fails cleanly with a typed diagnostic.
-    std::fs::write(at.join("app/build.rs"), "fn main() { let _: u32 = \"not_a_u32\"; }\n").expect("writing broken build.rs");
+    std::fs::write(at.join("app/build.rs"), "fn main() { let _: u32 = \"not_a_u32\"; }\n")
+        .expect("writing broken build.rs");
     let (ok, said) = check(&at, &home);
     assert!(!ok, "a check whose build script failed exited 0:\n{said}");
-    assert!(said.contains("the build script of app 0.1.0"), "the failed script is not named:\n{said}");
-    assert!(said.contains("native self-compilation failed"), "the script's own failure is not said:\n{said}");
+    assert!(
+        said.contains("the build script of app 0.1.0"),
+        "the failed script is not named:\n{said}"
+    );
+    assert!(
+        said.contains("native self-compilation failed"),
+        "the script's own failure is not said:\n{said}"
+    );
     // Ruling D115 (6), one shape for every cause (blaze-cli not_checked.rs).
     assert!(
         // Since d115-6 (piece 2c) the cause is the module's lookup, named by its script.
         // Since not_checked/waited.rs, the line under the failure names what waited on it.
-        said.lines().any(|line| line.contains("not checked because of it") && line.ends_with("`app`")),
+        said.lines()
+            .any(|line| line.contains("not checked because of it") && line.ends_with("`app`")),
         "the unit whose script failed is not named as not checked:\n{said}"
     );
-    assert!(!said.contains("task(s) not run: each needs one that failed above"), "the old count line is still printed:\n{said}");
+    assert!(
+        !said.contains("task(s) not run: each needs one that failed above"),
+        "the old count line is still printed:\n{said}"
+    );
     println!("failed by name");
 }
 
@@ -146,12 +164,18 @@ fn a_failed_script_is_a_finding_naming_it_and_its_unit() {
 /// `profile_text`): (stage, wave, planned, entered).
 fn engine_phases(dir: &Path) -> Vec<(String, u32, u32, u32)> {
     let at = dir.join(blaze_paths::checkout::PROFILE);
-    let text = std::fs::read_to_string(&at).unwrap_or_else(|error| panic!("reading {}: {error}", at.display()));
+    let text = std::fs::read_to_string(&at)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", at.display()));
     let mut lines = text.lines().skip_while(|line| !line.starts_with("engine phases")).skip(1);
     let mut phases = Vec::new();
     while let Some(line) = lines.next().filter(|line| line.starts_with("  ")) {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let number = |at: usize| words[at].trim_end_matches(':').parse::<u32>().unwrap_or_else(|_| panic!("a phase row's numbers: {line}"));
+        let number = |at: usize| {
+            words[at]
+                .trim_end_matches(':')
+                .parse::<u32>()
+                .unwrap_or_else(|_| panic!("a phase row's numbers: {line}"))
+        };
         phases.push((words[0].to_owned(), number(1), number(2), number(3)));
     }
     phases
@@ -175,23 +199,41 @@ fn engine_check_runs_the_script_and_lists_what_check_lists() {
     let (home, at) = (base.join("home"), base.join("ws"));
     workspace(&at);
     let (ok, said) = check(&at, &home);
-    assert!(ok && said.lines().any(|line| line == "0 errors: blaze check") && !said.contains("not checked because"), "check of the fixture failed:\n{said}");
+    assert!(
+        ok && said.lines().any(|line| line == "0 errors: blaze check")
+            && !said.contains("not checked because"),
+        "check of the fixture failed:\n{said}"
+    );
     assert!(!said.contains("runs no build script"), "the engine refused the build script:\n{said}");
     assert!(!said.contains("the build script of app"), "the script did not run:\n{said}");
-    assert!(!said.lines().any(|line| line.contains("`made`")), "the script's cfg did not reach #[cfg(from_script)] on the engine:\n{said}");
+    assert!(
+        !said.lines().any(|line| line.contains("`made`")),
+        "the script's cfg did not reach #[cfg(from_script)] on the engine:\n{said}"
+    );
     assert!(!said.contains("not run: each waits"), "a task waited on a failed one:\n{said}");
     let phases = engine_phases(&at);
     for (stage, wave, planned, entered) in phases.iter() {
         assert_eq!(planned, entered, "{stage} {wave}: tasks planned and entered:\n{phases:?}");
     }
-    let scripts: Vec<(u32, u32)> = phases.iter().filter(|(stage, ..)| stage == "Scripts").map(|(_, wave, planned, _)| (*wave, *planned)).collect();
+    let scripts: Vec<(u32, u32)> = phases
+        .iter()
+        .filter(|(stage, ..)| stage == "Scripts")
+        .map(|(_, wave, planned, _)| (*wave, *planned))
+        .collect();
     assert_eq!(scripts, [(0, 1), (1, 1)], "one module lookup, then one run: {phases:?}");
     // The old name is the one command (2026-11-19, check_command.rs): over the stored answer it
     // lists what `check` listed and enters no phase.
     let (ok, again) = run(&at, &home, "engine-check");
-    assert!(ok && again.lines().any(|line| line == "0 errors: blaze check") && !again.lines().any(|line| line.contains("`made`")), "`engine-check` is `check`'s old name: the same answer over the stored one:\n{again}");
+    assert!(
+        ok && again.lines().any(|line| line == "0 errors: blaze check")
+            && !again.lines().any(|line| line.contains("`made`")),
+        "`engine-check` is `check`'s old name: the same answer over the stored one:\n{again}"
+    );
     let rerun = engine_phases(&at);
-    assert!(rerun.is_empty(), "`engine-check` after `check` (one command since 2026-11-19) enters no phase: {rerun:?}");
+    assert!(
+        rerun.is_empty(),
+        "`engine-check` after `check` (one command since 2026-11-19) enters no phase: {rerun:?}"
+    );
     println!("engine scripts: {phases:?}");
 }
 
@@ -208,7 +250,8 @@ fn engine_check_names_a_missing_script_module() {
     workspace(&at_ok);
     let (ok, said_ok) = run(&at_ok, &home_ok, "engine-check");
     assert!(
-        ok && said_ok.lines().any(|line| line == "0 errors: blaze check") && !said_ok.lines().any(|line| line.contains("`made`")),
+        ok && said_ok.lines().any(|line| line == "0 errors: blaze check")
+            && !said_ok.lines().any(|line| line.contains("`made`")),
         "self-compiled build.rs did not reach #[cfg(from_script)]:\n{said_ok}"
     );
     let published = home_ok.join(blaze_paths::home::BUILD_SCRIPT_MODULES);
@@ -226,11 +269,18 @@ fn engine_check_names_a_missing_script_module() {
     let base = base_guard.path();
     let (home, at) = (base.join("home"), base.join("ws"));
     workspace(&at);
-    std::fs::write(at.join("app/build.rs"), "fn main() { let _: u32 = \"not_a_u32\"; }\n").expect("writing broken build.rs");
+    std::fs::write(at.join("app/build.rs"), "fn main() { let _: u32 = \"not_a_u32\"; }\n")
+        .expect("writing broken build.rs");
     let (ok, said) = run(&at, &home, "engine-check");
     assert!(!ok, "an engine-check whose build script failed exited 0:\n{said}");
-    assert!(said.contains("the build script of app 0.1.0"), "the lookup's own failure is not said:\n{said}");
-    assert!(said.contains("not run: each waits on a task that failed"), "the run and its crate did not wait on the lookup:\n{said}");
+    assert!(
+        said.contains("the build script of app 0.1.0"),
+        "the lookup's own failure is not said:\n{said}"
+    );
+    assert!(
+        said.contains("not run: each waits on a task that failed"),
+        "the run and its crate did not wait on the lookup:\n{said}"
+    );
     let phases = engine_phases(&at);
     for (stage, wave, planned, entered) in phases.iter() {
         assert_eq!(planned, entered, "{stage} {wave}: tasks planned and entered:\n{phases:?}");
@@ -280,7 +330,9 @@ close($report) or die "close jobs report: $!";
         let ws = base.join("ws");
         std::fs::create_dir_all(ws.join("src")).unwrap();
         std::fs::create_dir_all(ws.join("cc/src")).unwrap();
-        std::fs::write(ws.join("Cargo.toml"), "\
+        std::fs::write(
+            ws.join("Cargo.toml"),
+            "\
 [package]
 name = \"sha3-asm\"
 version = \"0.1.0\"
@@ -290,8 +342,12 @@ cc = { path = \"cc\" }
 [workspace]
 members = [\"cc\"]
 resolver = \"2\"
-").unwrap();
-        std::fs::write(ws.join("Cargo.lock"), "\
+",
+        )
+        .unwrap();
+        std::fs::write(
+            ws.join("Cargo.lock"),
+            "\
 version = 4
 [[package]]
 name = \"cc\"
@@ -300,8 +356,14 @@ version = \"0.1.0\"
 name = \"sha3-asm\"
 version = \"0.1.0\"
 dependencies = [\"cc\"]
-").unwrap();
-        std::fs::write(ws.join("cc/Cargo.toml"), "[package]\nname = \"cc\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+",
+        )
+        .unwrap();
+        std::fs::write(
+            ws.join("cc/Cargo.toml"),
+            "[package]\nname = \"cc\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
         std::fs::write(ws.join("cc/src/lib.rs"), "").unwrap();
         std::fs::write(ws.join("src/lib.rs"), "").unwrap();
         std::fs::write(ws.join("build.rs"), PROBE).expect("write jobserver probe");
@@ -309,19 +371,29 @@ dependencies = [\"cc\"]
         let (pid, ok, said) = run_with_args(&ws, &home, word, &["--workers", "16"]);
         assert!(ok, "{word}: jobserver probe failed:\n{said}");
         let area = store.join(blaze_build_script::outputs::FILE_AREA);
-        let mut files = std::fs::read_dir(&area).unwrap_or_else(|e| panic!("{word}: {}: {e}\n{said}", area.display()));
-        let report = files.next().unwrap_or_else(|| panic!("{word}: native probe produced no report\n{said}")).unwrap();
+        let mut files = std::fs::read_dir(&area)
+            .unwrap_or_else(|e| panic!("{word}: {}: {e}\n{said}", area.display()));
+        let report = files
+            .next()
+            .unwrap_or_else(|| panic!("{word}: native probe produced no report\n{said}"))
+            .unwrap();
         assert!(files.next().is_none(), "{word}: the probe writes one file");
         let report = std::fs::read_to_string(report.path()).expect("the child's report");
-        let (live, dropped) = report.trim_end().split_once('\n').expect("the probe and its control");
+        let (live, dropped) =
+            report.trim_end().split_once('\n').expect("the probe and its control");
         let fifo = store.join("native-work/blaze/jobs").join(pid.to_string());
         let fifo = fifo.display();
-        let expected = format!("16|unset|-j --jobserver-fds=fifo:{fifo} --jobserver-auth=fifo:{fifo}|{}", "+".repeat(15));
+        let expected = format!(
+            "16|unset|-j --jobserver-fds=fifo:{fifo} --jobserver-auth=fifo:{fifo}|{}",
+            "+".repeat(15)
+        );
         assert_eq!(live, expected, "{word}: the child's environment and available tokens");
         assert_ne!(dropped, expected, "{word}: the oracle accepted the dropped jobserver");
         assert_eq!(dropped, "16|unset|unset|", "{word}: the count alone gave the control no FIFO");
     }
-    println!("the native path saw NUM_JOBS=16 and all 15 FIFO tokens, and the dropped jobserver was caught");
+    println!(
+        "the native path saw NUM_JOBS=16 and all 15 FIFO tokens, and the dropped jobserver was caught"
+    );
 }
 
 /// Issue #2988 + Rule-54 sibling sweep:
@@ -464,10 +536,7 @@ edition = "2024"
 c-dep = { path = "../c-dep" }
 "#,
         ),
-        (
-            "mid-dep/src/lib.rs",
-            "pub fn compute(x: i32) -> i32 { c_dep::add(x, 100) }\n",
-        ),
+        ("mid-dep/src/lib.rs", "pub fn compute(x: i32) -> i32 { c_dep::add(x, 100) }\n"),
         (
             "pm-with-c/Cargo.toml",
             r#"[package]
@@ -542,7 +611,8 @@ fn build_dep_and_proc_macro_link_c_dep_with_deterministic_env() {
         std::fs::write(&at, text).expect("write fixture file");
     }
 
-    let (_, ok, said) = run_with_args(&ws, &home, "test", &["-p", "app", "--lib", "--workers", "2"]);
+    let (_, ok, said) =
+        run_with_args(&ws, &home, "test", &["-p", "app", "--lib", "--workers", "2"]);
     assert!(
         ok && said.contains("1 passed, 0 failed"),
         "expected build-dep + proc-macro C archive test to pass:\n{said}"

@@ -125,10 +125,18 @@ fn g5<D: De>() -> u16 { D::Error::nope() }
 /// The free bodies: what each must say (`clean`, or a word its diagnostics hold) and what it
 /// proves.
 const FREE: [(&str, &str, &str); 5] = [
-    ("g1", "clean", "`D::Error::mk()`: a function of a parameter's associated type, through the declaration's bound (serde's `D::Error::custom`)"),
+    (
+        "g1",
+        "clean",
+        "`D::Error::mk()`: a function of a parameter's associated type, through the declaration's bound (serde's `D::Error::custom`)",
+    ),
     ("g2", "clean", "`D::Error::MKC`: a constant the same way"),
     ("g3", "clean", "`<D as De>::Error::MKC`: the qualified form of the same path"),
-    ("g4", "AmbiguousAssocTyInBounds", "`D::Error` where `De` and `De2` both declare `Error`: E0221"),
+    (
+        "g4",
+        "AmbiguousAssocTyInBounds",
+        "`D::Error` where `De` and `De2` both declare `Error`: E0221",
+    ),
     ("g5", "NoMethod", "`D::Error::nope()`: no bound of `Error` has `nope`: E0599"),
 ];
 
@@ -151,10 +159,18 @@ struct Case<B> {
 fn self_of_any_type_and_assoc_type_paths_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/sty/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "sty", dir: "/sty/", root: "/sty/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "sty",
+        dir: "/sty/",
+        root: "/sty/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -170,11 +186,16 @@ fn self_of_any_type_and_assoc_type_paths_through_front2() {
     let mut notes: Vec<String> = Vec::new();
     let mut cases = Vec::new();
     for (name, want, _proves) in FREE {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             notes.push(format!("{name}: no head: {e:?}"));
             failed.push(name.to_string());
@@ -197,10 +218,14 @@ fn self_of_any_type_and_assoc_type_paths_through_front2() {
             continue;
         }
         for member in MEMBERS {
-            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else { continue };
+            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else {
+                continue;
+            };
             members += 1;
             match lower_member(&names, prepared, &mut front.keys, &mut store, mk) {
-                Ok(body) => cases.push(Case { name: format!("<{header}>::{member}"), body, want: "clean" }),
+                Ok(body) => {
+                    cases.push(Case { name: format!("<{header}>::{member}"), body, want: "clean" })
+                }
                 Err(e) => {
                     notes.push(format!("{header}::{member}: does not lower: {e}"));
                     failed.push(format!("<{header}>::{member}"));
@@ -210,11 +235,16 @@ fn self_of_any_type_and_assoc_type_paths_through_front2() {
     }
     // The trait's provided method: `Self::Error::out_of_gas()` where `Self` is the trait's own
     // parameter and `Error` the trait's own associated type.
-    let backend = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Backend"] })
-        .ok()
-        .and_then(|f| f.whole(1))
-        .map(|d| d.key)
-        .must("`Backend` from the crate's root");
+    let backend = names::path(
+        &names,
+        names.root(0),
+        Namespace::Types,
+        Written { kind: PathKind::Plain, segments: &["Backend"] },
+    )
+    .ok()
+    .and_then(|f| f.whole(1))
+    .map(|d| d.key)
+    .must("`Backend` from the crate's root");
     let mut provided = 0;
     for want in [Want::Head(backend), Want::Members(backend)] {
         if let Err(e) = store.ensure(&names, &mut front.keys, want) {
@@ -225,7 +255,9 @@ fn self_of_any_type_and_assoc_type_paths_through_front2() {
     if let Some(mk) = front.keys.filed_member(checker_of(backend), MemberKind::Fn, "charge") {
         provided += 1;
         match lower_member(&names, prepared, &mut front.keys, &mut store, mk) {
-            Ok(body) => cases.push(Case { name: "Backend::charge".to_string(), body, want: "clean" }),
+            Ok(body) => {
+                cases.push(Case { name: "Backend::charge".to_string(), body, want: "clean" })
+            }
             Err(e) => {
                 notes.push(format!("Backend::charge: does not lower: {e}"));
                 failed.push("Backend::charge".to_string());
@@ -237,7 +269,15 @@ fn self_of_any_type_and_assoc_type_paths_through_front2() {
         let view = case.body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = case.body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let said = match check_body(&mut records, &case.body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => format!("Ok with {} diagnostics", done.diags.len()),
@@ -258,5 +298,10 @@ fn self_of_any_type_and_assoc_type_paths_through_front2() {
     notes.push(format!("as stated: {as_stated:?}"));
     assert_eq!(members, IMPLS * MEMBERS.len(), "every impl member was found\n{}", notes.join("\n"));
     assert_eq!(provided, 1, "the trait's provided method was found\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "{} bodies did not check as stated: {failed:?}\n{}", failed.len(), notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "{} bodies did not check as stated: {failed:?}\n{}",
+        failed.len(),
+        notes.join("\n")
+    );
 }

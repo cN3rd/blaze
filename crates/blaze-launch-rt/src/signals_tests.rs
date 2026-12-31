@@ -44,8 +44,15 @@ fn page() -> usize {
 /// A fresh page mapped with no access: a read of it faults (SIGSEGV on Linux, SIGBUS on macOS).
 fn no_access_page() -> usize {
     // SAFETY: a fresh private anonymous mapping that nothing else names.
-    let at = unsafe { rustix::mm::mmap_anonymous(ptr::null_mut(), page(), rustix::mm::ProtFlags::empty(), rustix::mm::MapFlags::PRIVATE) }
-        .expect("mmap of a PROT_NONE page");
+    let at = unsafe {
+        rustix::mm::mmap_anonymous(
+            ptr::null_mut(),
+            page(),
+            rustix::mm::ProtFlags::empty(),
+            rustix::mm::MapFlags::PRIVATE,
+        )
+    }
+    .expect("mmap of a PROT_NONE page");
     at.expose_provenance()
 }
 
@@ -84,9 +91,15 @@ fn program_handler() {
         old.sa_sigaction = 7;
         // SAFETY: disjoint initialized C actions, with a process-lifetime
         // three-argument handler that only calls the signal-safe exit primitive.
-        let answered = unsafe { sigaction(sig, ptr::from_ref(&h).cast(), ptr::from_mut(&mut old).cast()) };
+        let answered =
+            unsafe { sigaction(sig, ptr::from_ref(&h).cast(), ptr::from_mut(&mut old).cast()) };
         assert_eq!(answered, 0, "the launcher's sigaction({sig}) answered {answered}");
-        assert_eq!(old.sa_sigaction, os::SIG_DFL, "the launcher's sigaction({sig}) reported {:#x}, not SIG_DFL", old.sa_sigaction);
+        assert_eq!(
+            old.sa_sigaction,
+            os::SIG_DFL,
+            "the launcher's sigaction({sig}) reported {:#x}, not SIG_DFL",
+            old.sa_sigaction
+        );
     }
 }
 
@@ -107,7 +120,9 @@ fn child() {
         Some("retired") => {
             let at = no_access_page();
             let mut appender = TABLE.appender().expect("the table's appender");
-            appender.append(Retired { start: at, len: page(), function: Slot(7), version: 3 }).expect("append");
+            appender
+                .append(Retired { start: at, len: page(), function: Slot(7), version: 3 })
+                .expect("append");
             // SAFETY: this isolated child's only installation, with a static table.
             unsafe { install(&TABLE, area()) }.expect("install");
             program_handler();
@@ -128,7 +143,12 @@ fn child() {
             // SAFETY: this isolated child's only installation, with a static table.
             unsafe { install(&TABLE, area()) }.expect("install");
             // SAFETY: clobber is a permanent one-argument signal-safe C handler.
-            let old = unsafe { super::signal(os::SIGBUS, crate::fn_raw_ptr::<extern "C" fn(c_int)>(clobber).expose_provenance()) };
+            let old = unsafe {
+                super::signal(
+                    os::SIGBUS,
+                    crate::fn_raw_ptr::<extern "C" fn(c_int)>(clobber).expose_provenance(),
+                )
+            };
             assert_eq!(old, os::SIG_DFL);
             super::set_errno(37);
             let sent = super::raise_signal(os::SIGBUS);
@@ -143,7 +163,11 @@ fn child() {
             unsafe { os::_exit(42) }
         }
         Some("reset-error") => {
-            super::required::<()>(os::SIGBUS, b"restoring default action", Err(rustix::io::Errno::INVAL));
+            super::required::<()>(
+                os::SIGBUS,
+                b"restoring default action",
+                Err(rustix::io::Errno::INVAL),
+            );
             panic!("a failed reset returned");
         }
         Some(_) | None => panic!("{CASE} names no case: {case:?}"),
@@ -160,10 +184,13 @@ fn a_returning_plain_handler_preserves_interrupted_errno() {
 fn only_uninstalled_alt_stacks_release_their_mapping() {
     let error = super::failed("sigaltstack", rustix::io::Errno::NOMEM);
     let mut unmapped = false;
-    assert_eq!(super::finish_alt_stack(Err(error), || {
-        unmapped = true;
-        Ok(())
-    }), Err(super::failed("sigaltstack", rustix::io::Errno::NOMEM)));
+    assert_eq!(
+        super::finish_alt_stack(Err(error), || {
+            unmapped = true;
+            Ok(())
+        }),
+        Err(super::failed("sigaltstack", rustix::io::Errno::NOMEM))
+    );
     assert!(unmapped);
     assert_eq!(super::finish_alt_stack(Ok(()), || panic!("released a live stack")), Ok(()));
 }
@@ -177,12 +204,15 @@ fn a_failed_default_reset_stops_instead_of_retrying_the_fault() {
 
 #[test]
 fn action_update_blocks_unrelated_handlers_and_restores_the_mask() {
-    let mask = || super::set_mask(os::SIG_BLOCK, &unsafe { core::mem::zeroed() }).expect("read mask");
+    let mask =
+        || super::set_mask(os::SIG_BLOCK, &unsafe { core::mem::zeroed() }).expect("read mask");
     let before = mask();
     let during = super::with_blocked(os::SIGBUS, &super::full_set(), mask);
     let after = mask();
     for sig in [os::SIGBUS, os::SIGSEGV, os::SIGUSR1] {
-        assert_eq!(unsafe { os::sigismember(&after, sig) }, unsafe { os::sigismember(&before, sig) });
+        assert_eq!(unsafe { os::sigismember(&after, sig) }, unsafe {
+            os::sigismember(&before, sig)
+        });
         assert_eq!(unsafe { os::sigismember(&during, sig) }, 1);
     }
 }
@@ -205,8 +235,13 @@ fn native_mask() {
         (&raw mut (*act).sa_sigaction).write(os::SIG_IGN);
         (&raw mut (*act).sa_flags).write(os::SA_RESTART);
         let mask = super::full_set();
-        let mask_bytes = if cfg!(target_os = "linux") { 8 } else { core::mem::size_of::<os::sigset_t>() };
-        ptr::copy_nonoverlapping((&raw const mask).cast::<u8>(), (&raw mut (*act).sa_mask).cast::<u8>(), mask_bytes);
+        let mask_bytes =
+            if cfg!(target_os = "linux") { 8 } else { core::mem::size_of::<os::sigset_t>() };
+        ptr::copy_nonoverlapping(
+            (&raw const mask).cast::<u8>(),
+            (&raw mut (*act).sa_mask).cast::<u8>(),
+            mask_bytes,
+        );
         assert_eq!(super::MASK_WORDS, 1);
         assert_eq!(sigaction(os::SIGBUS, act, old.as_mut_ptr()), 0);
         let original = old.assume_init();
@@ -218,8 +253,10 @@ fn native_mask() {
         let previous = previous.assume_init();
         assert_eq!(previous.sa_sigaction, os::SIG_IGN);
         assert_eq!(previous.sa_flags, os::SA_RESTART);
-        assert_eq!(core::slice::from_raw_parts((&raw const previous.sa_mask).cast::<u8>(), mask_bytes),
-            core::slice::from_raw_parts((&raw const mask).cast::<u8>(), mask_bytes));
+        assert_eq!(
+            core::slice::from_raw_parts((&raw const previous.sa_mask).cast::<u8>(), mask_bytes),
+            core::slice::from_raw_parts((&raw const mask).cast::<u8>(), mask_bytes)
+        );
     }
 }
 
@@ -287,7 +324,12 @@ fn run(case: &str) -> (ExitStatus, String) {
         std::thread::sleep(Duration::from_millis(5));
     };
     let mut err = String::new();
-    child.stderr.take().expect("the child's stderr").read_to_string(&mut err).expect("the child's stderr reads");
+    child
+        .stderr
+        .take()
+        .expect("the child's stderr")
+        .read_to_string(&mut err)
+        .expect("the child's stderr reads");
     (status, err)
 }
 
@@ -332,7 +374,8 @@ fn with_no_program_handler_a_fault_ends_by_the_native_signal() {
 fn own_binds_pthread_create_only_on_the_launcher_path() {
     assert!(own("pthread_create", Path::Launcher).is_some());
     assert_eq!(own("pthread_create", Path::InProcess), None);
-    let ours: unsafe extern "C" fn(c_int, *const ProgramAction, *mut ProgramAction) -> c_int = sigaction;
+    let ours: unsafe extern "C" fn(c_int, *const ProgramAction, *mut ProgramAction) -> c_int =
+        sigaction;
     // SAFETY: ours is a thin C function pointer.
     let address = unsafe { crate::fn_address(ours) };
     for path in [Path::Launcher, Path::InProcess] {

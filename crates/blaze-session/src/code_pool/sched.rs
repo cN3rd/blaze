@@ -15,29 +15,29 @@ use core::num::NonZeroUsize;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 
+use super::channel::{RecvError, SendError};
+use blaze_core::interrupt::CancelToken;
+use blaze_core::linked::channel::{ChannelError, WakePipe};
+use blaze_core::run_signals::By;
+use blaze_engine::SMap;
 use blaze_engine::code_pool::relay::{self as code_relay, Relay as PoolRelay, RelayError, Reply};
 use blaze_engine::code_pool::{Affinity, Child, CodeKey as EngineCodeKey, Time, Worker};
-use blaze_engine::SMap;
 use blaze_ladder::code_records::CodeKey;
 use blaze_ladder::front2::program::lazy::SharedLazyFrontHandle;
 use blaze_ladder::run::closure::AffinityScheduler;
 use blaze_ladder::run::make_one::export_lto::ExportLtoMachine;
-use std::sync::Arc;
-use crossbeam_utils::CachePadded;
-use std::vec::Vec;
 use blaze_run::jit_sched::{JitConfig, JitWorkerId, TierUpWorkerId};
+use crossbeam_utils::CachePadded;
 use std::path::Path;
+use std::sync::Arc;
 use std::thread::{Scope, ScopedJoinHandle};
-use blaze_core::interrupt::CancelToken;
-use blaze_core::linked::channel::{ChannelError, WakePipe};
-use blaze_core::run_signals::By;
-use super::channel::{RecvError, SendError};
+use std::vec::Vec;
 
 use super::{PoolQueue, TierStorage, pool_queue};
+use crate::code_pool::progress::{ActiveWorkerSlots, ProgressReporter, WalkProgress};
 use crate::engine_body_record::SyncTypedFrom;
 use crate::engine_status::Label;
 use crate::job_texts::Procs;
-use crate::code_pool::progress::{ActiveWorkerSlots, ProgressReporter, WalkProgress};
 use crate::run_parent::CodeRefusal;
 use crate::test_loop::SuiteId;
 
@@ -99,9 +99,10 @@ fn report_join(what: &'static str, err: &TaskError) {
 fn join_workers(tasks: &mut Vec<Task<'_>>) -> Result<(), TaskError> {
     let mut joined = Ok(());
     while let Some(task) = tasks.pop() {
-        let outcome = task.join().map(|_| ()).map_err(|_| TaskError {
-            task: "code_pool worker", why: "panicked",
-        });
+        let outcome = task
+            .join()
+            .map(|_| ())
+            .map_err(|_| TaskError { task: "code_pool worker", why: "panicked" });
         if let Err(err) = outcome {
             if joined.is_ok() {
                 joined = Err(err);
@@ -205,7 +206,6 @@ impl BatchWalkDriver {
         S: WorkerSource,
         H: BatchWalkHost<S::Grant, S::PendingBatch>,
     {
-
         let pool_clock = PoolClock::new();
         let max_workers = config.worker_budget.min(MAX_WORKERS);
         let mut reporter = ProgressReporter::new(progress);
@@ -221,13 +221,9 @@ impl BatchWalkDriver {
                 *next_row += 1;
                 let now_ms = if slots.is_enabled() { reporter.now_ms() } else { 0 };
                 slots.begin(0, row, now_ms);
-                reporter.maybe_report(
-                    &slots,
-                    host.done_rows(),
-                    host.total_rows(),
-                    1,
-                    |r, out| host.format_row_label(r, out),
-                );
+                reporter.maybe_report(&slots, host.done_rows(), host.total_rows(), 1, |r, out| {
+                    host.format_row_label(r, out)
+                });
                 let step = host.run_serial_row(row);
                 slots.end(0);
                 step?;
@@ -236,11 +232,13 @@ impl BatchWalkDriver {
         }
 
         let per_worker = config.per_worker_in_flight.max(1);
-        let inbox_cap = NonZeroUsize::new(per_worker.saturating_mul(2)).unwrap_or(NonZeroUsize::MIN);
+        let inbox_cap =
+            NonZeroUsize::new(per_worker.saturating_mul(2)).unwrap_or(NonZeroUsize::MIN);
         let done_cap = NonZeroUsize::new(max_workers.saturating_mul(per_worker).max(16))
             .unwrap_or(NonZeroUsize::MIN);
         let inboxes = {
-            let mut inboxes: Vec<PoolQueue<CompileRequest<S::Grant>>> = Vec::with_capacity(max_workers);
+            let mut inboxes: Vec<PoolQueue<CompileRequest<S::Grant>>> =
+                Vec::with_capacity(max_workers);
             for _ in 0..max_workers {
                 inboxes.push(pool_queue("blaze code_pool: walk worker inbox", inbox_cap));
             }
@@ -253,200 +251,208 @@ impl BatchWalkDriver {
         let active_slots = ActiveWorkerSlots::new(max_workers, reporter.is_active());
 
         std::thread::scope(|scope| {
-        let mut tasks = {  Vec::with_capacity(max_workers) };
-        for worker_id in 0..max_workers {
-            let Some(jobs_ref) = inboxes.get(worker_id) else {
-                break;
-            };
-            let done_ref = &done_ch;
-            let relay_ref = &procs_relay;
-            let slots_ref = &active_slots;
-            let hand_wait = config.hand_wait;
-            let collect_sizes = config.collect_sizes;
-            let enrich_refusals = config.enrich_refusals;
-            let task = scope.spawn(move || {
-                run_walk_worker_loop(
-                    worker_id,
-                    worker_id,
-                    pool_clock,
-                    started_ns,
-                    hand_wait,
-                    source,
-                    shared_front,
-                    procs_side,
-                    relay_ref,
-                    jobs_ref,
-                    done_ref,
-                    None,
-                    None,
-                    Some(slots_ref),
-                    collect_sizes,
-                    enrich_refusals,
-                )
-            });
-            tasks.push(task);
-        }
-
-        let active_workers = tasks.len();
-        let run_res: Result<(), H::Error> = (|| {
-            if active_workers == 0 {
-                let inline_slots = ActiveWorkerSlots::new(1, reporter.is_active());
-                while *next_row < host.total_rows() {
-                    if let Some(by) = CancelToken::active().reason() {
-                        return Err(host.cancelled(by));
-                    }
-                    let row = *next_row;
-                    *next_row += 1;
-                    let now_ms =
-                        if inline_slots.is_enabled() { reporter.now_ms() } else { 0 };
-                    inline_slots.begin(0, row, now_ms);
-                    reporter.maybe_report(
-                        &inline_slots,
-                        host.done_rows(),
-                        host.total_rows(),
-                        1,
-                        |r, out| host.format_row_label(r, out),
-                    );
-                    let step = host.run_serial_row(row);
-                    inline_slots.end(0);
-                    step?;
-                }
-                return Ok(());
+            let mut tasks = { Vec::with_capacity(max_workers) };
+            for worker_id in 0..max_workers {
+                let Some(jobs_ref) = inboxes.get(worker_id) else {
+                    break;
+                };
+                let done_ref = &done_ch;
+                let relay_ref = &procs_relay;
+                let slots_ref = &active_slots;
+                let hand_wait = config.hand_wait;
+                let collect_sizes = config.collect_sizes;
+                let enrich_refusals = config.enrich_refusals;
+                let task = scope.spawn(move || {
+                    run_walk_worker_loop(
+                        worker_id,
+                        worker_id,
+                        pool_clock,
+                        started_ns,
+                        hand_wait,
+                        source,
+                        shared_front,
+                        procs_side,
+                        relay_ref,
+                        jobs_ref,
+                        done_ref,
+                        None,
+                        None,
+                        Some(slots_ref),
+                        collect_sizes,
+                        enrich_refusals,
+                    )
+                });
+                tasks.push(task);
             }
 
-            let max_queued = active_workers.saturating_mul(config.max_queued_per_worker).max(1);
-            let mut scheduler: AffinityScheduler<CompileRequest<S::Grant>> =
-                AffinityScheduler::new(active_workers, per_worker, config.steal_low_water);
-            let max_in_flight = scheduler.max_in_flight();
-            let drain_burst = active_workers.max(8);
+            let active_workers = tasks.len();
+            let run_res: Result<(), H::Error> = (|| {
+                if active_workers == 0 {
+                    let inline_slots = ActiveWorkerSlots::new(1, reporter.is_active());
+                    while *next_row < host.total_rows() {
+                        if let Some(by) = CancelToken::active().reason() {
+                            return Err(host.cancelled(by));
+                        }
+                        let row = *next_row;
+                        *next_row += 1;
+                        let now_ms = if inline_slots.is_enabled() { reporter.now_ms() } else { 0 };
+                        inline_slots.begin(0, row, now_ms);
+                        reporter.maybe_report(
+                            &inline_slots,
+                            host.done_rows(),
+                            host.total_rows(),
+                            1,
+                            |r, out| host.format_row_label(r, out),
+                        );
+                        let step = host.run_serial_row(row);
+                        inline_slots.end(0);
+                        step?;
+                    }
+                    return Ok(());
+                }
 
-            let send_job = |worker: usize,
-                            job: CompileRequest<S::Grant>,
-                            inboxes: &[PoolQueue<CompileRequest<S::Grant>>],
-                            host: &H|
-             -> Result<(), H::Error> {
-                let row = job.row;
-                let closed = match inboxes.get(worker) {
-                    Some(ch) => ch.send(pool_clock.deadline_after(config.hand_wait), job).is_err(),
-                    None => true,
-                };
-                if closed {
-                    return Err(host.infra_error(format_args!(
+                let max_queued = active_workers.saturating_mul(config.max_queued_per_worker).max(1);
+                let mut scheduler: AffinityScheduler<CompileRequest<S::Grant>> =
+                    AffinityScheduler::new(active_workers, per_worker, config.steal_low_water);
+                let max_in_flight = scheduler.max_in_flight();
+                let drain_burst = active_workers.max(8);
+
+                let send_job = |worker: usize,
+                                job: CompileRequest<S::Grant>,
+                                inboxes: &[PoolQueue<CompileRequest<S::Grant>>],
+                                host: &H|
+                 -> Result<(), H::Error> {
+                    let row = job.row;
+                    let closed = match inboxes.get(worker) {
+                        Some(ch) => {
+                            ch.send(pool_clock.deadline_after(config.hand_wait), job).is_err()
+                        }
+                        None => true,
+                    };
+                    if closed {
+                        return Err(host.infra_error(format_args!(
                         "code_pool walk worker {worker} inbox closed while dispatching row {row}"
                     )));
-                }
-                Ok(())
-            };
-
-            while *next_row < host.total_rows()
-                || scheduler.in_flight() > 0
-                || scheduler.queued() > 0
-            {
-                if let Some(by) = CancelToken::active().reason() {
-                    return Err(host.cancelled(by));
-                }
-                if let Err(err) =
-                    procs_relay.poll_coordinator(pool_clock, config.hand_wait, procs)
-                {
-                    return Err(host.infra_error(format_args!("{err}")));
-                }
-                host.poll_coordinator();
-                reporter.maybe_report(
-                    &active_slots,
-                    host.done_rows(),
-                    host.total_rows(),
-                    scheduler.in_flight().min(active_workers),
-                    |r, out| host.format_row_label(r, out),
-                );
-
-                let mut drained = 0usize;
-                while drained < drain_burst {
-                    let Ok(done) = done_ch.try_recv() else { break };
-                    drained += 1;
-                    scheduler.on_complete(done.worker);
-                    while let Some(job) = scheduler.next_dispatch_for(done.worker) {
-                        send_job(done.worker, job, inboxes.as_slice(), host)?;
                     }
-                    host.finish_row(done.outcome)?;
-                }
-                while let Some((worker, job)) = scheduler.next_refill() {
-                    send_job(worker, job, inboxes.as_slice(), host)?;
-                }
+                    Ok(())
+                };
 
                 while *next_row < host.total_rows()
-                    && scheduler.in_flight() < max_in_flight
-                    && scheduler.queued() < max_queued
+                    || scheduler.in_flight() > 0
+                    || scheduler.queued() > 0
                 {
-                    let row = *next_row;
-                    *next_row += 1;
-                    match host.begin_row(row)? {
-                        BatchWalkBegin::Done => {}
-                        BatchWalkBegin::Dispatch(job) => {
-                            let tabled = job.order.tabled;
-                            if let Some((target_worker, dispatch_job)) =
-                                scheduler.enqueue(tabled, job)
-                            {
-                                send_job(target_worker, dispatch_job, inboxes.as_slice(), host)?;
-                            }
-                        }
-                    }
-                }
-                while let Some((worker, job)) = scheduler.next_refill() {
-                    send_job(worker, job, inboxes.as_slice(), host)?;
-                }
-
-                if scheduler.in_flight() > 0
-                    && (*next_row >= host.total_rows()
-                        || scheduler.in_flight() >= max_in_flight
-                        || scheduler.queued() >= max_queued)
-                {
-                    // A failed child cancels only its scope. It cannot send
-                    // a completion to release its in-flight slot.
                     if let Some(by) = CancelToken::active().reason() {
                         return Err(host.cancelled(by));
                     }
-                    match done_ch.recv(pool_clock.deadline_after(config.recv_slice)) {
-                        Ok(done) => {
-                            scheduler.on_complete(done.worker);
-                            while let Some(job) = scheduler.next_dispatch_for(done.worker) {
-                                send_job(done.worker, job, inboxes.as_slice(), host)?;
-                            }
-                            host.finish_row(done.outcome)?;
-                            while let Some((worker, job)) = scheduler.next_refill() {
-                                send_job(worker, job, inboxes.as_slice(), host)?;
+                    if let Err(err) =
+                        procs_relay.poll_coordinator(pool_clock, config.hand_wait, procs)
+                    {
+                        return Err(host.infra_error(format_args!("{err}")));
+                    }
+                    host.poll_coordinator();
+                    reporter.maybe_report(
+                        &active_slots,
+                        host.done_rows(),
+                        host.total_rows(),
+                        scheduler.in_flight().min(active_workers),
+                        |r, out| host.format_row_label(r, out),
+                    );
+
+                    let mut drained = 0usize;
+                    while drained < drain_burst {
+                        let Ok(done) = done_ch.try_recv() else { break };
+                        drained += 1;
+                        scheduler.on_complete(done.worker);
+                        while let Some(job) = scheduler.next_dispatch_for(done.worker) {
+                            send_job(done.worker, job, inboxes.as_slice(), host)?;
+                        }
+                        host.finish_row(done.outcome)?;
+                    }
+                    while let Some((worker, job)) = scheduler.next_refill() {
+                        send_job(worker, job, inboxes.as_slice(), host)?;
+                    }
+
+                    while *next_row < host.total_rows()
+                        && scheduler.in_flight() < max_in_flight
+                        && scheduler.queued() < max_queued
+                    {
+                        let row = *next_row;
+                        *next_row += 1;
+                        match host.begin_row(row)? {
+                            BatchWalkBegin::Done => {}
+                            BatchWalkBegin::Dispatch(job) => {
+                                let tabled = job.order.tabled;
+                                if let Some((target_worker, dispatch_job)) =
+                                    scheduler.enqueue(tabled, job)
+                                {
+                                    send_job(
+                                        target_worker,
+                                        dispatch_job,
+                                        inboxes.as_slice(),
+                                        host,
+                                    )?;
+                                }
                             }
                         }
-                        Err(RecvError::Stopped(_) | RecvError::Empty { .. }) => {}
-                        Err(RecvError::Closed { .. }) => {
-                            let in_flight = scheduler.in_flight();
-                            return Err(host.infra_error(format_args!(
+                    }
+                    while let Some((worker, job)) = scheduler.next_refill() {
+                        send_job(worker, job, inboxes.as_slice(), host)?;
+                    }
+
+                    if scheduler.in_flight() > 0
+                        && (*next_row >= host.total_rows()
+                            || scheduler.in_flight() >= max_in_flight
+                            || scheduler.queued() >= max_queued)
+                    {
+                        // A failed child cancels only its scope. It cannot send
+                        // a completion to release its in-flight slot.
+                        if let Some(by) = CancelToken::active().reason() {
+                            return Err(host.cancelled(by));
+                        }
+                        match done_ch.recv(pool_clock.deadline_after(config.recv_slice)) {
+                            Ok(done) => {
+                                scheduler.on_complete(done.worker);
+                                while let Some(job) = scheduler.next_dispatch_for(done.worker) {
+                                    send_job(done.worker, job, inboxes.as_slice(), host)?;
+                                }
+                                host.finish_row(done.outcome)?;
+                                while let Some((worker, job)) = scheduler.next_refill() {
+                                    send_job(worker, job, inboxes.as_slice(), host)?;
+                                }
+                            }
+                            Err(RecvError::Stopped(_) | RecvError::Empty { .. }) => {}
+                            Err(RecvError::Closed { .. }) => {
+                                let in_flight = scheduler.in_flight();
+                                return Err(host.infra_error(format_args!(
                                 "code_pool walk done channel closed with {in_flight} jobs in flight"
                             )));
+                            }
                         }
                     }
                 }
-            }
-            Ok(())
-        })();
+                Ok(())
+            })();
 
-        for ch in inboxes.iter() {
-            ch.close();
-            while ch.try_recv().is_ok() {}
-        }
-        done_ch.close();
-        procs_relay.close();
-        while done_ch.try_recv().is_ok() {}
-        let workers = join_workers(&mut tasks);
-        drop(tasks);
-        let shutdown = workers;
-        match (run_res, shutdown) {
-            (result, Ok(())) => result,
-            (Ok(()), Err(err)) => Err(host.infra_error(format_args!("code_pool walk shutdown failed: {err}"))),
-            (Err(primary), Err(err)) => {
-                report_join("code_pool: walk shutdown also failed", &err);
-                Err(primary)
+            for ch in inboxes.iter() {
+                ch.close();
+                while ch.try_recv().is_ok() {}
             }
-        }
+            done_ch.close();
+            procs_relay.close();
+            while done_ch.try_recv().is_ok() {}
+            let workers = join_workers(&mut tasks);
+            drop(tasks);
+            let shutdown = workers;
+            match (run_res, shutdown) {
+                (result, Ok(())) => result,
+                (Ok(()), Err(err)) => {
+                    Err(host.infra_error(format_args!("code_pool walk shutdown failed: {err}")))
+                }
+                (Err(primary), Err(err)) => {
+                    report_join("code_pool: walk shutdown also failed", &err);
+                    Err(primary)
+                }
+            }
         })
     }
 }
@@ -460,7 +466,8 @@ pub(super) fn demand_reserve(config: JitConfig) -> usize {
     if config.compile_workers < 2 {
         return 0;
     }
-    usize::try_from(config.reserve_demand_workers.clamp(1, config.compile_workers - 1)).unwrap_or(usize::MAX)
+    usize::try_from(config.reserve_demand_workers.clamp(1, config.compile_workers - 1))
+        .unwrap_or(usize::MAX)
 }
 
 /// Typed coordinator-side failure of [`TieredJitPool`].
@@ -480,16 +487,22 @@ pub(crate) enum TieredJitError {
 impl fmt::Display for TieredJitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TieredJitError::WorkerStartup(err) => write!(f, "code_pool JIT worker startup failed: {err}"),
-            TieredJitError::StartupStopped(err) => write!(f, "code_pool JIT startup stopped: {err}"),
+            TieredJitError::WorkerStartup(err) => {
+                write!(f, "code_pool JIT worker startup failed: {err}")
+            }
+            TieredJitError::StartupStopped(err) => {
+                write!(f, "code_pool JIT startup stopped: {err}")
+            }
             TieredJitError::NoCompileWorkers { wanted, scope_workers } => write!(
                 f,
                 "code_pool tiered JIT pool spawned 0 Tier-0 workers (wanted {wanted}, scope workers {scope_workers})"
             ),
-            TieredJitError::InsufficientCompileWorkers { wanted, spawned, scope_workers } => write!(
-                f,
-                "code_pool tiered JIT pool spawned {spawned} Tier-0 workers, fewer than scheduler-expected {wanted} (scope workers {scope_workers})"
-            ),
+            TieredJitError::InsufficientCompileWorkers { wanted, spawned, scope_workers } => {
+                write!(
+                    f,
+                    "code_pool tiered JIT pool spawned {spawned} Tier-0 workers, fewer than scheduler-expected {wanted} (scope workers {scope_workers})"
+                )
+            }
             TieredJitError::InvalidCompileWorker { worker, spawned } => write!(
                 f,
                 "code_pool tiered JIT dispatch requested Tier-0 worker {worker} outside spawned range 0..{spawned}"
@@ -498,10 +511,9 @@ impl fmt::Display for TieredJitError {
                 f,
                 "code_pool tiered JIT dispatch requested Tier-1 worker {worker} outside spawned range 0..{spawned}"
             ),
-            TieredJitError::WakePipe(err) => write!(
-                f,
-                "code_pool tiered JIT pool failed to create wake pipe: {err}"
-            ),
+            TieredJitError::WakePipe(err) => {
+                write!(f, "code_pool tiered JIT pool failed to create wake pipe: {err}")
+            }
             TieredJitError::Procs(err) => fmt::Display::fmt(err, f),
             TieredJitError::HandOff { channel, worker, why } => write!(
                 f,
@@ -515,10 +527,7 @@ impl core::error::Error for TieredJitError {}
 
 /// A failed scratch reservation cancels the scope but returns an Ok task.
 /// Join newest first to recover that task's error before sibling cancellations.
-fn check_jit_start(
-    tasks: &mut Vec<Task<'_>>,
-    close: impl FnOnce(),
-) -> Result<(), TieredJitError> {
+fn check_jit_start(tasks: &mut Vec<Task<'_>>, close: impl FnOnce()) -> Result<(), TieredJitError> {
     if let Err(stopped) = crate::check_cancelled() {
         close();
         join_workers(tasks).map_err(TieredJitError::WorkerStartup)?;
@@ -569,9 +578,7 @@ impl TierAdmission {
     const MAX_ATTEMPTS: usize = 32;
     const MAX_LOWERINGS: usize = 8;
 
-    fn for_pool(
-        cache: Option<&super::body_cache::BlzlirBodyCache>,
-    ) -> Self {
+    fn for_pool(cache: Option<&super::body_cache::BlzlirBodyCache>) -> Self {
         let budget = match cache {
             Some(cache) => Arc::clone(&cache.admission),
             None => Arc::new(TierBudget::default()),
@@ -600,7 +607,8 @@ impl TierAdmission {
         // Reserve only an idle pool. Never wait for demand to finish.
         // The coordinator settles a refusal as skipped for this run.
         // Acquire observes the previous permit's budget updates.
-        if self.budget.active.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        if self.budget.active.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed).is_err()
+        {
             return Ok(false);
         }
         let permit = OptPermit(Arc::clone(&self.budget));
@@ -778,7 +786,8 @@ impl<'s, 'n, 't, G, B> TieredJitPool<'s, 'n, 't, G, B> {
                 spawned: self.compile_spawned,
             });
         };
-        ch.send(self.clock.deadline_after(self.hand_wait), req).map_err(|err| self.hand_off_err(ch.name(), slot, err))?;
+        ch.send(self.clock.deadline_after(self.hand_wait), req)
+            .map_err(|err| self.hand_off_err(ch.name(), slot, err))?;
         self.admission.compile_started();
         Ok(())
     }
@@ -818,7 +827,8 @@ impl<'s, 'n, 't, G, B> TieredJitPool<'s, 'n, 't, G, B> {
             TierUpWork::LowerAndOptimize { .. } => true,
         };
         self.admission.dispatch_opt(lower, || {
-            ch.send(self.clock.deadline_after(self.hand_wait), work).map_err(|err| self.hand_off_err(ch.name(), slot, err))
+            ch.send(self.clock.deadline_after(self.hand_wait), work)
+                .map_err(|err| self.hand_off_err(ch.name(), slot, err))
         })
     }
 
@@ -858,7 +868,12 @@ impl<'s, 'n, 't, G, B> TieredJitPool<'s, 'n, 't, G, B> {
         joined
     }
 
-    fn hand_off_err<T>(&self, channel: &'static str, worker: usize, err: SendError<T>) -> TieredJitError {
+    fn hand_off_err<T>(
+        &self,
+        channel: &'static str,
+        worker: usize,
+        err: SendError<T>,
+    ) -> TieredJitError {
         let why = match err {
             SendError::Closed(_) => shared_fmt(format_args!("channel closed")),
             SendError::Full { .. } => shared_fmt(format_args!("channel full")),
@@ -879,7 +894,8 @@ impl TieredJitDriver {
     /// candidates stay in its hot-first queue. A supplied wake pipe belongs to
     /// an already configured scheduler whose worker IDs must remain unchanged.
     fn worker_split(config: JitConfig, eager: bool) -> (usize, usize) {
-        let compile = usize::try_from(config.compile_workers).unwrap_or(MAX_WORKERS).clamp(1, MAX_WORKERS);
+        let compile =
+            usize::try_from(config.compile_workers).unwrap_or(MAX_WORKERS).clamp(1, MAX_WORKERS);
         let opt = usize::try_from(config.tier_up_workers).unwrap_or(MAX_WORKERS).min(MAX_WORKERS);
         if eager && opt > 0 {
             ((compile + opt - 1).min(MAX_WORKERS - 1), 1)
@@ -916,8 +932,8 @@ impl TieredJitDriver {
         let inbox_cap = NonZeroUsize::new(8).unwrap_or(NonZeroUsize::MIN);
         let compile_done_cap =
             NonZeroUsize::new(compile_want.saturating_mul(4).max(16)).unwrap_or(NonZeroUsize::MIN);
-        let tier_done_cap = NonZeroUsize::new(tier_up_want.saturating_mul(4).max(16))
-            .unwrap_or(NonZeroUsize::MIN);
+        let tier_done_cap =
+            NonZeroUsize::new(tier_up_want.saturating_mul(4).max(16)).unwrap_or(NonZeroUsize::MIN);
 
         let mut compile_inboxes = Vec::with_capacity(compile_want);
         for _ in 0..compile_want {
@@ -933,53 +949,55 @@ impl TieredJitDriver {
             Some(w) => w,
             None => Arc::new(WakePipe::new().map_err(TieredJitError::WakePipe)?),
         };
-        let channels = Arc::new(
-            TieredJitChannels {
-                compile_inboxes,
-                compile_done: pool_queue("blaze code_pool: Tier-0 done", compile_done_cap),
-                tier_up_inboxes,
-                tier_up_done: pool_queue("blaze code_pool: Tier-1 opt done", tier_done_cap),
-                procs_relay: WorkerProcsRelay::with_wake(total_slots, Some(Arc::clone(&wake))),
-                wake,
-                stop: CachePadded::new(AtomicBool::new(false)),
-            }
-        );
+        let channels = Arc::new(TieredJitChannels {
+            compile_inboxes,
+            compile_done: pool_queue("blaze code_pool: Tier-0 done", compile_done_cap),
+            tier_up_inboxes,
+            tier_up_done: pool_queue("blaze code_pool: Tier-1 opt done", tier_done_cap),
+            procs_relay: WorkerProcsRelay::with_wake(total_slots, Some(Arc::clone(&wake))),
+            wake,
+            stop: CachePadded::new(AtomicBool::new(false)),
+        });
 
         let procs_side = ProcsSide::of(procs);
         let started_ns = clock.now_ns();
         let hand_wait = INTERACTIVE_HAND_WAIT;
-        let mut tasks = {  Vec::with_capacity(total_slots) };
+        let mut tasks = { Vec::with_capacity(total_slots) };
 
         let mut compile_spawned = 0usize;
         for w in 0..compile_want {
             let chans = Arc::clone(&channels);
-            match std::thread::Builder::new().name("blaze code_pool: Tier-0 JIT worker".into())
-                .stack_size(WORKER_SCRATCH).spawn_scoped(scope, move || {
-                let Some(inbox) = chans.compile_inboxes.get(w) else {
-                    chans.close();
-                    return Ok(());
-                };
-                run_walk_worker_loop(
-                    w,
-                    w,
-                    clock,
-                    started_ns,
-                    hand_wait,
-                    source,
-                    shared_front,
-                    procs_side,
-                    &chans.procs_relay,
-                    inbox,
-                    &chans.compile_done,
-                    Some(&chans.wake),
-                    Some(&chans.stop),
-                    None,
-                    collect_sizes,
-                    true,
-                )
-            }) {
+            match std::thread::Builder::new()
+                .name("blaze code_pool: Tier-0 JIT worker".into())
+                .stack_size(WORKER_SCRATCH)
+                .spawn_scoped(scope, move || {
+                    let Some(inbox) = chans.compile_inboxes.get(w) else {
+                        chans.close();
+                        return Ok(());
+                    };
+                    run_walk_worker_loop(
+                        w,
+                        w,
+                        clock,
+                        started_ns,
+                        hand_wait,
+                        source,
+                        shared_front,
+                        procs_side,
+                        &chans.procs_relay,
+                        inbox,
+                        &chans.compile_done,
+                        Some(&chans.wake),
+                        Some(&chans.stop),
+                        None,
+                        collect_sizes,
+                        true,
+                    )
+                }) {
                 Ok(task) => {
-                    {  tasks.push(task) };
+                    {
+                        tasks.push(task)
+                    };
                     check_jit_start(&mut tasks, || channels.close())?;
                     compile_spawned += 1;
                 }
@@ -1000,8 +1018,10 @@ impl TieredJitDriver {
             let chans = Arc::clone(&channels);
             let relay_slot = compile_want.saturating_add(tw);
             let worker_id = TierUpWorkerId(u32::try_from(tw).unwrap_or(0));
-            match std::thread::Builder::new().name("blaze code_pool: Tier-1 opt worker".into())
-                .stack_size(WORKER_SCRATCH).spawn_scoped(scope, move || {
+            match std::thread::Builder::new()
+                .name("blaze code_pool: Tier-1 opt worker".into())
+                .stack_size(WORKER_SCRATCH)
+                .spawn_scoped(scope, move || {
                     let Some(inbox) = chans.tier_up_inboxes.get(tw) else {
                         chans.close();
                         return Ok(());
@@ -1022,10 +1042,11 @@ impl TieredJitDriver {
                         blzlir_cache,
                         machine,
                     )
-                },
-            ) {
+                }) {
                 Ok(task) => {
-                    {  tasks.push(task) };
+                    {
+                        tasks.push(task)
+                    };
                     check_jit_start(&mut tasks, || channels.close())?;
                     tier_up_spawned += 1;
                 }
@@ -1152,7 +1173,10 @@ impl<'s, 't> CachedLirTierPool<'s, 't> {
     }
 
     #[cfg(test)]
-    pub(crate) fn recv_tier_up_slice(&self, wait: Duration) -> Result<Option<TierUpOutcome<'t>>, ()> {
+    pub(crate) fn recv_tier_up_slice(
+        &self,
+        wait: Duration,
+    ) -> Result<Option<TierUpOutcome<'t>>, ()> {
         self.admission.recv_slice(&self.channels.done, self.clock, wait)
     }
 
@@ -1194,26 +1218,27 @@ impl CachedLirTierDriver {
     {
         let want = worker_want.clamp(1, MAX_WORKERS);
         let inbox_cap = NonZeroUsize::new(8).unwrap_or(NonZeroUsize::MIN);
-        let done_cap = NonZeroUsize::new(want.saturating_mul(4).max(16)).unwrap_or(NonZeroUsize::MIN);
+        let done_cap =
+            NonZeroUsize::new(want.saturating_mul(4).max(16)).unwrap_or(NonZeroUsize::MIN);
         let mut inboxes = Vec::with_capacity(want);
         for _ in 0..want {
             inboxes.push(pool_queue("blaze code_pool: cached-LIR Tier-1 inbox", inbox_cap));
         }
-        let channels = Arc::new(
-            CachedLirChannels {
-                inboxes,
-                done: pool_queue("blaze code_pool: cached-LIR Tier-1 done", done_cap),
-                wake,
-                stop: CachePadded::new(AtomicBool::new(false)),
-            }
-        );
-        let mut tasks = {  Vec::with_capacity(want) };
+        let channels = Arc::new(CachedLirChannels {
+            inboxes,
+            done: pool_queue("blaze code_pool: cached-LIR Tier-1 done", done_cap),
+            wake,
+            stop: CachePadded::new(AtomicBool::new(false)),
+        });
+        let mut tasks = { Vec::with_capacity(want) };
         let mut spawned = 0usize;
         for tw in 0..want {
             let chans = Arc::clone(&channels);
             let worker_id = TierUpWorkerId(u32::try_from(tw).unwrap_or(0));
-            match std::thread::Builder::new().name("blaze code_pool: cached-LIR Tier-1 worker".into())
-                .stack_size(WORKER_SCRATCH).spawn_scoped(scope, move || {
+            match std::thread::Builder::new()
+                .name("blaze code_pool: cached-LIR Tier-1 worker".into())
+                .stack_size(WORKER_SCRATCH)
+                .spawn_scoped(scope, move || {
                     let Some(inbox) = chans.inboxes.get(tw) else {
                         chans.close();
                         return Ok(());
@@ -1228,10 +1253,11 @@ impl CachedLirTierDriver {
                         blzlir_cache,
                         machine,
                     )
-                },
-            ) {
+                }) {
                 Ok(task) => {
-                    {  tasks.push(task) };
+                    {
+                        tasks.push(task)
+                    };
                     check_jit_start(&mut tasks, || channels.close())?;
                     spawned += 1;
                 }
@@ -1297,10 +1323,9 @@ impl fmt::Display for MultiSuiteError {
                 f,
                 "code_pool multi-suite pool needs at least one worker beside coordinator (scope has {have})"
             ),
-            MultiSuiteError::HandOff { chan, worker, why } => write!(
-                f,
-                "code_pool multi-suite worker {worker} channel `{chan}` {why}"
-            ),
+            MultiSuiteError::HandOff { chan, worker, why } => {
+                write!(f, "code_pool multi-suite worker {worker} channel `{chan}` {why}")
+            }
         }
     }
 }
@@ -1355,7 +1380,11 @@ enum SuiteSlot {
 }
 
 impl SuiteSlot {
-    fn claim(&mut self, child: Child, reopen: impl FnOnce() -> Result<(), RelayError>) -> Result<(), RelayError> {
+    fn claim(
+        &mut self,
+        child: Child,
+        reopen: impl FnOnce() -> Result<(), RelayError>,
+    ) -> Result<(), RelayError> {
         match self {
             Self::Fresh => {}
             Self::Live(_) => return Err(RelayError::ChildAlreadyLive(child)),
@@ -1365,7 +1394,11 @@ impl SuiteSlot {
         Ok(())
     }
 
-    fn exit(&mut self, child: Child, notify: impl FnOnce() -> Result<(), RelayError>) -> Result<(), RelayError> {
+    fn exit(
+        &mut self,
+        child: Child,
+        notify: impl FnOnce() -> Result<(), RelayError>,
+    ) -> Result<(), RelayError> {
         match self {
             Self::Fresh | Self::Exited => Err(RelayError::ExitedChild(child)),
             Self::Live(_) => {
@@ -1460,11 +1493,7 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
         let Some(inbox) =
             self.channels.inboxes.get(worker.0).filter(|_| worker.0 < self.worker_count)
         else {
-            return Err(MultiSuiteError::HandOff {
-                chan,
-                worker: worker.0,
-                why: "does not exist",
-            });
+            return Err(MultiSuiteError::HandOff { chan, worker: worker.0, why: "does not exist" });
         };
         match inbox.send(self.clock.deadline_after(self.hand_wait), job) {
             Ok(()) => Ok(()),
@@ -1496,7 +1525,9 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
         let suite = job.suite;
         {
             let mut children = self.children.borrow_mut();
-            let slot = children.get_mut(child.0).ok_or(MultiSuiteError::Relay(RelayError::UnknownChild(child)))?;
+            let slot = children
+                .get_mut(child.0)
+                .ok_or(MultiSuiteError::Relay(RelayError::UnknownChild(child)))?;
             let SuiteSlot::Live(pending) = slot else {
                 return Err(MultiSuiteError::Relay(RelayError::ExitedChild(child)));
             };
@@ -1566,7 +1597,10 @@ impl<'s, 'n> MultiSuitePool<'s, 'n> {
 
     /// Closes all channels, joins every spawned worker within `end_wait`, and returns the number
     /// of unconsumed replies drained together with any final guard's exit failure.
-    pub(crate) fn shutdown(mut self, _end_wait: Duration) -> (Result<usize, TaskError>, Option<RelayError>) {
+    pub(crate) fn shutdown(
+        mut self,
+        _end_wait: Duration,
+    ) -> (Result<usize, TaskError>, Option<RelayError>) {
         self.channels.close();
         let joined = join_workers(&mut self.tasks);
         let dropped = self.channels.drain();
@@ -1584,11 +1618,17 @@ pub(crate) struct SuiteAsker<'r, 's, 'n> {
 impl Drop for SuiteAsker<'_, '_, '_> {
     fn drop(&mut self) {
         // Only asker() constructs a guard, and the slot array never changes length.
-        let result = self.pool.children.borrow_mut().get_mut(self.child.0)
+        let result = self
+            .pool
+            .children
+            .borrow_mut()
+            .get_mut(self.child.0)
             .ok_or(RelayError::UnknownChild(self.child))
-            .and_then(|slot| slot.exit(self.child, || {
-                self.pool.relay.borrow_mut().exited(self.pool.now_time(), self.child)
-            }));
+            .and_then(|slot| {
+                slot.exit(self.child, || {
+                    self.pool.relay.borrow_mut().exited(self.pool.now_time(), self.child)
+                })
+            });
         if let Err(fault) = result {
             // Relay::exited may already have withdrawn the ask before its pool step
             // fails. Keep the first fault sticky so no caller reuses a partial exit.
@@ -1623,11 +1663,13 @@ impl MultiSuiteDriver {
         let procs_side = ProcsSide::of(procs);
         let hand_wait = config.hand_wait;
 
-        let mut tasks = {  Vec::with_capacity(want_workers) };
+        let mut tasks = { Vec::with_capacity(want_workers) };
         for w in 0..want_workers {
             let chans = Arc::clone(&channels);
-            match std::thread::Builder::new().name("blaze code_pool: multi-suite worker".into())
-                .stack_size(WORKER_SCRATCH).spawn_scoped(scope, move || {
+            match std::thread::Builder::new()
+                .name("blaze code_pool: multi-suite worker".into())
+                .stack_size(WORKER_SCRATCH)
+                .spawn_scoped(scope, move || {
                     let Some(inbox) = chans.inboxes.get(w) else {
                         chans.close();
                         return Ok(());
@@ -1644,9 +1686,8 @@ impl MultiSuiteDriver {
                         inbox,
                         &chans.done,
                     )
-                },
-            ) {
-                Ok(task) => {  tasks.push(task) },
+                }) {
+                Ok(task) => tasks.push(task),
                 Err(_) => break,
             }
         }
@@ -1660,7 +1701,8 @@ impl MultiSuiteDriver {
         // The relay counts speculative asks against its lifetime demand limit.
         // When speculation is possible, share the first half, then reserve the
         // entire original budget for demand.
-        let asks = if worker_count > 1 { config.most_asks.saturating_mul(2) } else { config.most_asks };
+        let asks =
+            if worker_count > 1 { config.most_asks.saturating_mul(2) } else { config.most_asks };
         let opts = code_relay::Options {
             hash_seed: config.hash_seed,
             children: config.children,
@@ -1675,7 +1717,10 @@ impl MultiSuiteDriver {
             Err(err) => {
                 channels.close();
                 if let Err(join) = join_workers(&mut tasks) {
-                    report_join("code_pool: multi-suite cleanup failed after relay initialization error", &join);
+                    report_join(
+                        "code_pool: multi-suite cleanup failed after relay initialization error",
+                        &join,
+                    );
                 }
                 return Err(MultiSuiteError::Relay(err));
             }
@@ -1711,27 +1756,31 @@ mod tests {
     use blaze_typeck::ItemKey;
 
     use super::{
-        Affinity, Arc, TierStorage, AtomicBool, CachePadded, CachedLirChannels, CachedLirTierDriver,
-        CachedLirWork, Child, CompileRequest, Duration, JitConfig, JitWorkerId,
-        MAX_WORKERS, NonZeroUsize, Ordering, PoolClock, PoolRelay, Procs, RecvError, RelayError,
-        SharedLazyFrontHandle, SuiteSlot, TierAdmission, TierUpWorkerId, TieredJitDriver,
-        TieredJitError, Time, Vec, WALK_END_WAIT, WakePipe, WorkerSource, code_relay, pool_queue,
-        run_cached_lir_worker_loop,
+        Affinity, Arc, AtomicBool, CachePadded, CachedLirChannels, CachedLirTierDriver,
+        CachedLirWork, Child, CompileRequest, Duration, JitConfig, JitWorkerId, MAX_WORKERS,
+        NonZeroUsize, Ordering, PoolClock, PoolRelay, Procs, RecvError, RelayError,
+        SharedLazyFrontHandle, SuiteSlot, TierAdmission, TierStorage, TierUpWorkerId,
+        TieredJitDriver, TieredJitError, Time, Vec, WALK_END_WAIT, WakePipe, WorkerSource,
+        code_relay, pool_queue, run_cached_lir_worker_loop,
     };
 
     #[test]
     fn multi_suite_claims_fresh_slots_and_exits_each_incarnation_once() {
         const COUNT: usize = 128;
         let now = Time(0);
-        let mut relay = PoolRelay::<(), ()>::new(now, code_relay::Options {
-            hash_seed: 1,
-            children: COUNT,
-            workers: 1,
-            asks: COUNT,
-            deadline: Time(100),
-            code_wait: 10,
-            most_bytes: 1024,
-        }).expect("suite relay");
+        let mut relay = PoolRelay::<(), ()>::new(
+            now,
+            code_relay::Options {
+                hash_seed: 1,
+                children: COUNT,
+                workers: 1,
+                asks: COUNT,
+                deadline: Time(100),
+                code_wait: 10,
+                most_bytes: 1024,
+            },
+        )
+        .expect("suite relay");
         let mut slots = [SuiteSlot::Fresh; COUNT];
         for (index, slot) in slots.iter_mut().enumerate() {
             let child = Child(index);
@@ -1769,32 +1818,45 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn guest_exit_cancels_queued_cached_lir_without_closing_replies() {
-            let arena = TierStorage::default();
-            let mut inboxes = Vec::new();
-            inboxes.push(pool_queue("cached ticket", NonZeroUsize::MIN));
-            let channels = CachedLirChannels {
-                inboxes,
-                done: pool_queue("cached reply", NonZeroUsize::MIN),
-                wake: Arc::new(WakePipe::new().expect("wake pipe")),
-                stop: CachePadded::new(AtomicBool::new(false)),
-            };
-            let jobs = &channels.inboxes[0];
-            let job = CachedLirWork {
-                slot: blaze_launch::Slot(7), symbol: [1; 32], base_key: [2; 32], blzlir_bytes: &[],
-            };
-            assert!(jobs.try_send(job).is_ok());
-            channels.request_stop();
-            assert!(channels.stop.load(Ordering::Acquire));
-            let machine = crate::own_process::portable_opt_machine(blaze_emit::Isa {
-                arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true,
-            });
-            run_cached_lir_worker_loop(
-                TierUpWorkerId(0), jobs, &channels.done, None, &channels.stop, &arena, None, machine,
-            ).expect("retire queued ticket");
-            let reply = channels.done.try_recv().expect("cancellation reply");
-            assert_eq!(reply.slot, blaze_launch::Slot(7));
-            assert!(reply.cancelled && reply.compiled.is_none());
-            assert!(matches!(channels.done.try_recv(), Err(RecvError::Empty { .. })));
+        let arena = TierStorage::default();
+        let mut inboxes = Vec::new();
+        inboxes.push(pool_queue("cached ticket", NonZeroUsize::MIN));
+        let channels = CachedLirChannels {
+            inboxes,
+            done: pool_queue("cached reply", NonZeroUsize::MIN),
+            wake: Arc::new(WakePipe::new().expect("wake pipe")),
+            stop: CachePadded::new(AtomicBool::new(false)),
+        };
+        let jobs = &channels.inboxes[0];
+        let job = CachedLirWork {
+            slot: blaze_launch::Slot(7),
+            symbol: [1; 32],
+            base_key: [2; 32],
+            blzlir_bytes: &[],
+        };
+        assert!(jobs.try_send(job).is_ok());
+        channels.request_stop();
+        assert!(channels.stop.load(Ordering::Acquire));
+        let machine = crate::own_process::portable_opt_machine(blaze_emit::Isa {
+            arch: blaze_emit::Arch::Arm64,
+            os: blaze_emit::Os::MacOs,
+            lse: true,
+        });
+        run_cached_lir_worker_loop(
+            TierUpWorkerId(0),
+            jobs,
+            &channels.done,
+            None,
+            &channels.stop,
+            &arena,
+            None,
+            machine,
+        )
+        .expect("retire queued ticket");
+        let reply = channels.done.try_recv().expect("cancellation reply");
+        assert_eq!(reply.slot, blaze_launch::Slot(7));
+        assert!(reply.cancelled && reply.compiled.is_none());
+        assert!(matches!(channels.done.try_recv(), Err(RecvError::Empty { .. })));
     }
 
     #[test]
@@ -1815,31 +1877,37 @@ mod tests {
         let mut sched = JitScheduler::new(actual).expect("scheduler");
         let mut effects = Vec::new();
         let run = RunId(0);
-        for (id, proactive, priority) in [(1u8, true, 500), (2, true, 900), (3, false, 64), (4, false, 128)] {
-            sched.step(
-                JitEvent::RequestTierUp {
-                    run,
-                    slot: blaze_run::SlotId(u32::from(id)),
-                    symbol: RunSymbol([id; 32]),
-                    priority,
-                    proactive,
-                    now: Nanos(u64::from(id)),
-                },
-                &mut effects,
-            ).expect("tier-up event");
+        for (id, proactive, priority) in
+            [(1u8, true, 500), (2, true, 900), (3, false, 64), (4, false, 128)]
+        {
+            sched
+                .step(
+                    JitEvent::RequestTierUp {
+                        run,
+                        slot: blaze_run::SlotId(u32::from(id)),
+                        symbol: RunSymbol([id; 32]),
+                        priority,
+                        proactive,
+                        now: Nanos(u64::from(id)),
+                    },
+                    &mut effects,
+                )
+                .expect("tier-up event");
         }
         assert_eq!(effects.len(), 1);
         effects.clear();
-        sched.step(
-            JitEvent::TierUpFinished {
-                worker: TierUpWorkerId(0),
-                run,
-                symbol: RunSymbol([1; 32]),
-                ok: false,
-                now: Nanos(5),
-            },
-            &mut effects,
-        ).expect("tier-up event");
+        sched
+            .step(
+                JitEvent::TierUpFinished {
+                    worker: TierUpWorkerId(0),
+                    run,
+                    symbol: RunSymbol([1; 32]),
+                    ok: false,
+                    now: Nanos(5),
+                },
+                &mut effects,
+            )
+            .expect("tier-up event");
         assert!(matches!(
             effects.as_slice(),
             [JitEffect::DispatchTierUp { symbol, .. }] if *symbol == RunSymbol([4; 32])
@@ -1855,7 +1923,11 @@ mod tests {
         // of completion for the running optimizer and the first compile.
         for opt_first in [false, true] {
             assert!(cached.dispatch_opt(false, || Ok(())).expect("admission decision"));
-            assert!(!full.dispatch_opt(true, || panic!("second optimizer")).expect("admission decision"));
+            assert!(
+                !full
+                    .dispatch_opt(true, || panic!("second optimizer"))
+                    .expect("admission decision")
+            );
             full.compile_started();
             full.compile_started();
             if opt_first {
@@ -1865,8 +1937,16 @@ mod tests {
                 full.compile_finished();
                 cached.opt_finished();
             }
-            assert!(!cached.dispatch_opt(false, || panic!("cached opt overtook demand")).expect("admission decision"));
-            assert!(!full.dispatch_opt(true, || panic!("lowering overtook demand")).expect("admission decision"));
+            assert!(
+                !cached
+                    .dispatch_opt(false, || panic!("cached opt overtook demand"))
+                    .expect("admission decision")
+            );
+            assert!(
+                !full
+                    .dispatch_opt(true, || panic!("lowering overtook demand"))
+                    .expect("admission decision")
+            );
             full.compile_finished();
             assert!(full.dispatch_opt(true, || Ok(())).expect("admission decision"));
             full.opt_finished();
@@ -1940,7 +2020,11 @@ mod tests {
             .expect("spec 2");
         assert!(matches!(
             effects.as_slice(),
-            [JitEffect::DispatchCompile { worker: JitWorkerId(1), class: JobClass::Speculative, .. }]
+            [JitEffect::DispatchCompile {
+                worker: JitWorkerId(1),
+                class: JobClass::Speculative,
+                ..
+            }]
         ));
 
         effects.clear();
@@ -1967,25 +2051,42 @@ mod tests {
     }
 
     #[test]
-    fn cached_lir_pool_before_tiered_jit_preserves_exact_compile_worker_ids_and_rejects_out_of_range() {
+    fn cached_lir_pool_before_tiered_jit_preserves_exact_compile_worker_ids_and_rejects_out_of_range()
+     {
+        use crate::code_pool::worker::{WorkerEpochParts, WorkerInitError};
+        use crate::run_names::NamesStorage;
         use blaze_ids::producer::CodeBuilder;
         use blaze_ladder::body_ids::{LocalEnclosers, Order, RowKind};
         use blaze_ladder::code_records::{Builder, export_machine};
         use blaze_ladder::front2::program::lazy::SharedLazyFront;
         use blaze_ladder::front2::source::{Load, LoadedExpansion};
-        use blaze_ladder::run::make_one::SecondCheck;
-        use crate::run_names::NamesStorage;
-        use blaze_ladder::run::special::MakerStart;
         use blaze_ladder::run::OverflowChecks;
+        use blaze_ladder::run::make_one::SecondCheck;
+        use blaze_ladder::run::special::MakerStart;
         use blaze_run::SlotId;
-        use crate::code_pool::worker::{WorkerEpochParts, WorkerInitError};
 
         struct StubLoad;
         impl<'n> Load<'n> for StubLoad {
-            fn names(&self, _krate: usize) -> Option<&'n [u8]> { None }
-            fn items(&self, _krate: usize) -> Option<&'n [u8]> { None }
-            fn file(&self, _krate: usize, _path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'n str> { None }
-            fn expansion(&self, _krate: usize, _call: blaze_ids::id::ItemKey) -> Option<LoadedExpansion<'n>> { None }
+            fn names(&self, _krate: usize) -> Option<&'n [u8]> {
+                None
+            }
+            fn items(&self, _krate: usize) -> Option<&'n [u8]> {
+                None
+            }
+            fn file(
+                &self,
+                _krate: usize,
+                _path: blaze_scope::package_path::PackagePath<'_>,
+            ) -> Option<&'n str> {
+                None
+            }
+            fn expansion(
+                &self,
+                _krate: usize,
+                _call: blaze_ids::id::ItemKey,
+            ) -> Option<LoadedExpansion<'n>> {
+                None
+            }
         }
 
         struct StubSource {
@@ -1995,7 +2096,10 @@ mod tests {
             type Grant = ();
             type EpochScratch = ();
             type EpochStorage<'e> = ();
-            type Typing<'w> = SecondCheck where Self: 'w;
+            type Typing<'w>
+                = SecondCheck
+            where
+                Self: 'w;
             type PendingBatch = ();
 
             fn epoch_storage<'e>(&'e self, _: &'e ()) {}
@@ -2017,13 +2121,19 @@ mod tests {
                 })
             }
 
-            fn builder(&self) -> &Builder { &self.builder }
-            fn maker_entry(&self) -> Option<ItemKey> { None }
-            fn maker_start(&self) -> MakerStart { MakerStart::ByRule }
-
+            fn builder(&self) -> &Builder {
+                &self.builder
+            }
+            fn maker_entry(&self) -> Option<ItemKey> {
+                None
+            }
+            fn maker_start(&self) -> MakerStart {
+                MakerStart::ByRule
+            }
         }
 
-        let isa = blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true };
+        let isa =
+            blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true };
         let machine = export_machine(isa);
         let tier_storage = TierStorage::default();
         let cache = crate::code_pool::body_cache::BlzlirBodyCache::new();
@@ -2031,15 +2141,15 @@ mod tests {
             "2024",
             OverflowChecks::On,
             blaze_ladder::run::Panic::Abort,
-            blaze_ids::producer::Producers::for_tests(b"tiered worker id test").get::<CodeBuilder>(),
+            blaze_ids::producer::Producers::for_tests(b"tiered worker id test")
+                .get::<CodeBuilder>(),
             isa,
         ) {
             Ok(b) => b,
             Err(err) => panic!("builder: {err}"),
         };
         let source = StubSource { builder };
-        let shared_front: SharedLazyFrontHandle =
-            std::sync::Arc::new(SharedLazyFront::new());
+        let shared_front: SharedLazyFrontHandle = std::sync::Arc::new(SharedLazyFront::new());
 
         std::thread::scope(|scope| {
             let pool_clock = PoolClock::new();
@@ -2107,7 +2217,11 @@ mod tests {
             let make_req = |sym: [u8; 32]| CompileRequest {
                 row: 0,
                 symbol: sym,
-                order: Order { tabled: ItemKey(u128::from(sym[0])), kind: RowKind::Instance, checked_body_digest: None },
+                order: Order {
+                    tabled: ItemKey(u128::from(sym[0])),
+                    kind: RowKind::Instance,
+                    checked_body_digest: None,
+                },
                 proof: (),
                 name: Vec::new(),
                 enclosers: LocalEnclosers::default(),
@@ -2117,7 +2231,8 @@ mod tests {
             };
 
             // Out-of-range Tier-0 worker MUST error loudly instead of silently wrapping with `%`.
-            let bad_compile = pool.dispatch_compile(JitWorkerId(compile_want), make_req([0xEE; 32]));
+            let bad_compile =
+                pool.dispatch_compile(JitWorkerId(compile_want), make_req([0xEE; 32]));
             assert!(
                 matches!(
                     bad_compile,
@@ -2134,7 +2249,8 @@ mod tests {
             let mut effects = Vec::new();
             let run = RunId(0);
             let sym = [0x42u8; 32];
-            let waiter = Waiter { run, thread: ThreadId(1), slot: Some(SlotId(3)), asked_at: Nanos(1) };
+            let waiter =
+                Waiter { run, thread: ThreadId(1), slot: Some(SlotId(3)), asked_at: Nanos(1) };
             let highest = compile_want - 1;
             sched
                 .step_with_affinity(
@@ -2152,7 +2268,8 @@ mod tests {
                     class: JobClass::Demand,
                 }]
             );
-            pool.dispatch_compile(JitWorkerId(highest), make_req(sym)).expect("dispatch highest worker");
+            pool.dispatch_compile(JitWorkerId(highest), make_req(sym))
+                .expect("dispatch highest worker");
             let background = CachedLirWork {
                 slot: blaze_launch::Slot(1),
                 symbol: [0x11; 32],
@@ -2168,7 +2285,10 @@ mod tests {
                 if let Some(pair) = pool.try_recv_compile() {
                     break pair;
                 }
-                assert!(std::time::Instant::now() < deadline, "timed out waiting for highest Tier-0 worker");
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "timed out waiting for highest Tier-0 worker"
+                );
                 std::thread::sleep(Duration::from_millis(2));
             };
             assert_eq!(done_worker, JitWorkerId(highest));

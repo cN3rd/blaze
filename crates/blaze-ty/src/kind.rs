@@ -224,17 +224,25 @@ const fn ty_desc(kind: u8) -> Desc {
         ty::ADT | ty::FN_DEF => Desc::new(Def, Child, false, 0),
         ty::FOREIGN => Desc::new(Def, None, false, 0),
         ty::ARRAY | ty::REF | ty::REF_MUT | ty::OUT_REF => Desc::new(Child, Child, false, 0),
-        ty::SLICE | ty::PTR | ty::PTR_MUT | ty::TUPLE | ty::UNION => Desc::new(Child, None, false, 0),
+        ty::SLICE | ty::PTR | ty::PTR_MUT | ty::TUPLE | ty::UNION => {
+            Desc::new(Child, None, false, 0)
+        }
         ty::RECORD => Desc::new(Child, Scalar, false, 0),
         ty::FN_PTR => Desc::new(Child, Raw, true, 0),
         ty::DYNAMIC | ty::PAT => Desc::new(Child, Child, false, 0),
         ty::CLOSURE => Desc::new(Def, Child, false, 0),
-        ty::CORO_CLOSURE | ty::COROUTINE | ty::CORO_WITNESS => Desc::new(Def, Child, false, Flags::CORO),
+        ty::CORO_CLOSURE | ty::COROUTINE | ty::CORO_WITNESS => {
+            Desc::new(Def, Child, false, Flags::CORO)
+        }
         ty::PROJECTION | ty::INHERENT | ty::FREE => {
             Desc::new(Def, Child, false, Flags::ALIAS | Flags::NEEDS_NORMALIZE)
         }
-        ty::OPAQUE => Desc::new(Def, Child, false, Flags::ALIAS | Flags::NEEDS_NORMALIZE | Flags::OPAQUE),
-        ty::RIGID_PROJECTION | ty::RIGID_INHERENT | ty::RIGID_FREE => Desc::new(Def, Child, false, Flags::ALIAS),
+        ty::OPAQUE => {
+            Desc::new(Def, Child, false, Flags::ALIAS | Flags::NEEDS_NORMALIZE | Flags::OPAQUE)
+        }
+        ty::RIGID_PROJECTION | ty::RIGID_INHERENT | ty::RIGID_FREE => {
+            Desc::new(Def, Child, false, Flags::ALIAS)
+        }
         ty::RIGID_OPAQUE => Desc::new(Def, Child, false, Flags::ALIAS | Flags::OPAQUE),
         ty::PARAM => Desc::new(Raw, None, false, Flags::PARAM),
         ty::BOUND => Desc::new(Raw, Raw, false, 0),

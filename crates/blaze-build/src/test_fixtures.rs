@@ -18,9 +18,11 @@ pub(crate) fn assert_oracle_failure<O: blaze_sim::Outcome>(
     case: impl FnMut(&blaze_sim::Tape) -> O,
 ) {
     let verdict = blaze_sim::search(config, case);
-    assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failure)
+    assert!(
+        matches!(&verdict, blaze_sim::Verdict::Failed(failure)
         if failure.failure.origin == blaze_sim::Origin::Oracle && failure.failure.text.contains(expected)),
-        "expected oracle failure {expected:?}, got {verdict:?}");
+        "expected oracle failure {expected:?}, got {verdict:?}"
+    );
 }
 
 pub(crate) struct Fixture<T = ()> {
@@ -31,12 +33,16 @@ pub(crate) struct Fixture<T = ()> {
     pub(crate) repr: fn(&Self, ItemKey) -> Result<ReprAttrs, Missing>,
     pub(crate) discriminant: fn(&Self, ItemKey, u32) -> Result<Option<i128>, Missing>,
     pub(crate) valid_range: fn(&Self, ItemKey) -> Result<ValidRange, Missing>,
-    pub(crate) normalize: fn(&Self, ItemKey, Name, &[PTy], &mut PortableTys<'_>) -> Result<NormStep, BuildError>,
+    pub(crate) normalize:
+        fn(&Self, ItemKey, Name, &[PTy], &mut PortableTys<'_>) -> Result<NormStep, BuildError>,
     pub(crate) closure: fn(&Self, ItemKey, u32) -> Option<ClosureFacts<'_>>,
     pub(crate) coroutine: fn(&Self, ItemKey, u32) -> Option<crate::CoroutineFacts<'_>>,
-    pub(crate) coroutine_state: fn(&Self, ItemKey, u32, &[PTy], PTys<'_>) -> Result<Option<crate::StateShape>, Missing>,
-    pub(crate) coroutine_niche: fn(&Self, ItemKey, u32, &[PTy], PTys<'_>) -> Result<Option<crate::StateNiche>, Missing>,
-    pub(crate) opaque_hidden: fn(&Self, ItemKey, &[PTy], &mut PortableTys<'_>) -> Result<PTy, BuildError>,
+    pub(crate) coroutine_state:
+        fn(&Self, ItemKey, u32, &[PTy], PTys<'_>) -> Result<Option<crate::StateShape>, Missing>,
+    pub(crate) coroutine_niche:
+        fn(&Self, ItemKey, u32, &[PTy], PTys<'_>) -> Result<Option<crate::StateNiche>, Missing>,
+    pub(crate) opaque_hidden:
+        fn(&Self, ItemKey, &[PTy], &mut PortableTys<'_>) -> Result<PTy, BuildError>,
     pub(crate) int_lit: fn(&Self, ItemKey, ExprId) -> Option<u128>,
     pub(crate) int_pat: fn(&Self, ItemKey, PatId) -> Option<u128>,
     pub(crate) float_pat: fn(&Self, ItemKey, PatId) -> Option<u128>,
@@ -57,27 +63,35 @@ pub(crate) struct Fixture<T = ()> {
     pub(crate) index_fn: fn(&Self, Mutbl) -> Option<ItemKey>,
     pub(crate) lang_adt: fn(&Self, LangItem) -> Option<ItemKey>,
     pub(crate) object_trait: fn(&Self, ItemKey) -> Option<vtable::ObjectTrait<'_>>,
-    pub(crate) drop_impl: fn(&Self, PTy, &mut PortableTys<'_>) -> Result<Option<ItemKey>, BuildError>,
-    pub(crate) drop_with_impl: fn(&Self, PTy, PTy, &mut PortableTys<'_>) -> Result<Instance, BuildError>,
-    pub(crate) drop_with_alloc: fn(&Self, PTy, Option<PTy>, &mut PortableTys<'_>) -> Result<bool, BuildError>,
+    pub(crate) drop_impl:
+        fn(&Self, PTy, &mut PortableTys<'_>) -> Result<Option<ItemKey>, BuildError>,
+    pub(crate) drop_with_impl:
+        fn(&Self, PTy, PTy, &mut PortableTys<'_>) -> Result<Instance, BuildError>,
+    pub(crate) drop_with_alloc:
+        fn(&Self, PTy, Option<PTy>, &mut PortableTys<'_>) -> Result<bool, BuildError>,
     pub(crate) abi: fn(&Self, ItemKey) -> Option<Abi>,
     pub(crate) fn_sig_meta: fn(&Self, ItemKey) -> FnSigMeta<'_>,
     pub(crate) fn_call_sig: fn(&Self, ItemKey) -> Option<blaze_typeck::FnSig<'_>>,
-    pub(crate) call_arg_binding: fn(&Self, ItemKey, ExprId) -> Option<&blaze_typeck::ArgBindingPlan>,
+    pub(crate) call_arg_binding:
+        fn(&Self, ItemKey, ExprId) -> Option<&blaze_typeck::ArgBindingPlan>,
     pub(crate) fn_param_default: fn(&Self, ItemKey, usize) -> Option<crate::ParamDefault>,
     pub(crate) pattern_boolean: Option<ExprId>,
     pub(crate) str_lit: fn(&Self, ItemKey, ExprId) -> Option<&str>,
     pub(crate) intrinsic: fn(&Self, ItemKey) -> Option<Intrinsic>,
     pub(crate) facts: fn(&Self) -> &dyn LayoutFacts,
     pub(crate) static_item: fn(&Self, ItemKey) -> Option<StaticItem>,
-    pub(crate) const_record: for<'a> fn(&'a Self, ItemKey, &[PTy]) -> Option<&'a dyn data::DataRead>,
-    pub(crate) const_block_record: for<'a> fn(&'a Self, ItemKey, ExprId, &[PTy]) -> Option<&'a dyn data::DataRead>,
-    pub(crate) promoted_record: for<'a> fn(&'a Self, ItemKey, ExprId, &[PTy]) -> Option<&'a dyn data::DataRead>,
+    pub(crate) const_record:
+        for<'a> fn(&'a Self, ItemKey, &[PTy]) -> Option<&'a dyn data::DataRead>,
+    pub(crate) const_block_record:
+        for<'a> fn(&'a Self, ItemKey, ExprId, &[PTy]) -> Option<&'a dyn data::DataRead>,
+    pub(crate) promoted_record:
+        for<'a> fn(&'a Self, ItemKey, ExprId, &[PTy]) -> Option<&'a dyn data::DataRead>,
     pub(crate) const_fn_instance: fn(&Self, InstanceKey, &mut PortableTys<'_>) -> Option<Instance>,
     pub(crate) format_template: fn(&Self, ItemKey, ExprId) -> Option<&[FmtPiece<'_>]>,
     pub(crate) fmt_argument_new: fn(&Self, FmtTrait) -> Option<ItemKey>,
     pub(crate) fmt_argument_adt: fn(&Self) -> Option<ItemKey>,
-    pub(crate) track_caller: fn(&Self, Instance, &mut PortableTys<'_>) -> Result<Option<bool>, BuildError>,
+    pub(crate) track_caller:
+        fn(&Self, Instance, &mut PortableTys<'_>) -> Result<Option<bool>, BuildError>,
     pub(crate) using_params: fn(&Self, ItemKey) -> Option<&[blaze_typeck::UsingParam]>,
     pub(crate) item_track_caller: fn(&Self, ItemKey) -> Option<bool>,
     pub(crate) caller_site: fn(&Self, ItemKey, ExprId) -> Result<CallerSite<'_>, SiteGap>,
@@ -108,9 +122,11 @@ impl<T> Fixture<T> {
             coroutine: |_, _, _| None,
             coroutine_state: |_, _, _, _, _| Ok(None),
             coroutine_niche: |_, _, _, _, _| Ok(None),
-            opaque_hidden: |_, _, _, _| Err(BuildError::UnsupportedSig {
-                what: "an `impl Trait` type in an instance (the world's `opaque_hidden` did not answer)",
-            }),
+            opaque_hidden: |_, _, _, _| {
+                Err(BuildError::UnsupportedSig {
+                    what: "an `impl Trait` type in an instance (the world's `opaque_hidden` did not answer)",
+                })
+            },
             int_lit: |_, _, _| None,
             int_pat: |_, _, _| None,
             float_pat: |_, _, _| None,
@@ -132,7 +148,9 @@ impl<T> Fixture<T> {
             lang_adt: |_, _| None,
             object_trait: |_, _| None,
             drop_impl: |_, _, _| Ok(None),
-            drop_with_impl: |_, _, _, _| Err(BuildError::NoLangFn { expr: None, name: "drop_with" }),
+            drop_with_impl: |_, _, _, _| {
+                Err(BuildError::NoLangFn { expr: None, name: "drop_with" })
+            },
             drop_with_alloc: crate::default_drop_with_alloc,
             abi: |_, _| None,
             fn_sig_meta: |_, _| FnSigMeta::default(),
@@ -196,7 +214,11 @@ impl<T> LayoutFacts for Fixture<T> {
     }
 
     fn normalize(
-        &self, trait_: ItemKey, name: Name, args: &[PTy], ground: &mut PortableTys<'_>,
+        &self,
+        trait_: ItemKey,
+        name: Name,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
     ) -> Result<NormStep, BuildError> {
         (self.normalize)(self, trait_, name, args, ground)
     }
@@ -210,19 +232,30 @@ impl<T> LayoutFacts for Fixture<T> {
     }
 
     fn coroutine_state(
-        &self, owner: ItemKey, ordinal: u32, args: &[PTy], ground: PTys<'_>,
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        ground: PTys<'_>,
     ) -> Result<Option<crate::StateShape>, Missing> {
         (self.coroutine_state)(self, owner, ordinal, args, ground)
     }
 
     fn coroutine_niche(
-        &self, owner: ItemKey, ordinal: u32, args: &[PTy], ground: PTys<'_>,
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        ground: PTys<'_>,
     ) -> Result<Option<crate::StateNiche>, Missing> {
         (self.coroutine_niche)(self, owner, ordinal, args, ground)
     }
 
     fn opaque_hidden(
-        &self, opaque: ItemKey, args: &[PTy], ground: &mut PortableTys<'_>,
+        &self,
+        opaque: ItemKey,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
     ) -> Result<PTy, BuildError> {
         (self.opaque_hidden)(self, opaque, args, ground)
     }
@@ -321,16 +354,28 @@ impl<T> Adts for Fixture<T> {
         (self.object_trait)(self, t)
     }
 
-    fn drop_impl(&self, ty: PTy, ground: &mut PortableTys<'_>) -> Result<Option<ItemKey>, BuildError> {
+    fn drop_impl(
+        &self,
+        ty: PTy,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<Option<ItemKey>, BuildError> {
         (self.drop_impl)(self, ty, ground)
     }
 
-    fn drop_with_impl(&self, ty: PTy, context: PTy, ground: &mut PortableTys<'_>) -> Result<Instance, BuildError> {
+    fn drop_with_impl(
+        &self,
+        ty: PTy,
+        context: PTy,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<Instance, BuildError> {
         (self.drop_with_impl)(self, ty, context, ground)
     }
 
     fn drop_with_alloc(
-        &self, ty: PTy, context: Option<PTy>, ground: &mut PortableTys<'_>,
+        &self,
+        ty: PTy,
+        context: Option<PTy>,
+        ground: &mut PortableTys<'_>,
     ) -> Result<bool, BuildError> {
         (self.drop_with_alloc)(self, ty, context, ground)
     }
@@ -347,7 +392,11 @@ impl<T> Adts for Fixture<T> {
         (self.fn_call_sig)(self, item)
     }
 
-    fn call_arg_binding(&self, owner: ItemKey, call: ExprId) -> Option<&blaze_typeck::ArgBindingPlan> {
+    fn call_arg_binding(
+        &self,
+        owner: ItemKey,
+        call: ExprId,
+    ) -> Option<&blaze_typeck::ArgBindingPlan> {
         (self.call_arg_binding)(self, owner, call)
     }
 
@@ -379,15 +428,29 @@ impl<T> Adts for Fixture<T> {
         (self.const_record)(self, item, args)
     }
 
-    fn const_block_record(&self, owner: ItemKey, block: ExprId, args: &[PTy]) -> Option<&dyn data::DataRead> {
+    fn const_block_record(
+        &self,
+        owner: ItemKey,
+        block: ExprId,
+        args: &[PTy],
+    ) -> Option<&dyn data::DataRead> {
         (self.const_block_record)(self, owner, block, args)
     }
 
-    fn promoted_record(&self, owner: ItemKey, borrow: ExprId, args: &[PTy]) -> Option<&dyn data::DataRead> {
+    fn promoted_record(
+        &self,
+        owner: ItemKey,
+        borrow: ExprId,
+        args: &[PTy],
+    ) -> Option<&dyn data::DataRead> {
         (self.promoted_record)(self, owner, borrow, args)
     }
 
-    fn const_fn_instance(&self, key: InstanceKey, ground: &mut PortableTys<'_>) -> Option<Instance> {
+    fn const_fn_instance(
+        &self,
+        key: InstanceKey,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<Instance> {
         (self.const_fn_instance)(self, key, ground)
     }
 
@@ -403,7 +466,11 @@ impl<T> Adts for Fixture<T> {
         (self.fmt_argument_adt)(self)
     }
 
-    fn track_caller(&self, instance: Instance, ground: &mut PortableTys<'_>) -> Result<Option<bool>, BuildError> {
+    fn track_caller(
+        &self,
+        instance: Instance,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<Option<bool>, BuildError> {
         (self.track_caller)(self, instance, ground)
     }
 

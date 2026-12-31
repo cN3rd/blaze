@@ -10,21 +10,79 @@ use blaze_surface::ItemIndex;
 pub fn is_implicit_trait(name: &str) -> bool {
     matches!(
         name,
-        "Drop" | "DropWith" | "Deref" | "DerefMut" | "Index" | "IndexMut"
-            | "Fn" | "FnMut" | "FnOnce" | "AsyncFn" | "AsyncFnMut" | "AsyncFnOnce"
-            | "Future" | "IntoFuture" | "Iterator" | "IntoIterator"
-            | "Try" | "FromResidual" | "Termination"
-            | "Display" | "Debug" | "LowerHex" | "UpperHex" | "Octal" | "Binary"
-            | "Pointer" | "LowerExp" | "UpperExp"
-            | "PartialEq" | "Eq" | "PartialOrd" | "Ord" | "Hash"
-            | "Add" | "Sub" | "Mul" | "Div" | "Rem" | "Neg" | "Not"
-            | "BitAnd" | "BitOr" | "BitXor" | "Shl" | "Shr"
-            | "AddAssign" | "SubAssign" | "MulAssign" | "DivAssign" | "RemAssign"
-            | "BitAndAssign" | "BitOrAssign" | "BitXorAssign" | "ShlAssign" | "ShrAssign"
-            | "From" | "Into" | "TryFrom" | "TryInto" | "AsRef" | "AsMut"
-            | "Borrow" | "BorrowMut" | "Clone" | "Copy" | "Default" | "Error"
-            | "GlobalAlloc" | "Allocator" | "Write" | "Read"
-            | "CoerceUnsized" | "DispatchFromDyn"
+        "Drop"
+            | "DropWith"
+            | "Deref"
+            | "DerefMut"
+            | "Index"
+            | "IndexMut"
+            | "Fn"
+            | "FnMut"
+            | "FnOnce"
+            | "AsyncFn"
+            | "AsyncFnMut"
+            | "AsyncFnOnce"
+            | "Future"
+            | "IntoFuture"
+            | "Iterator"
+            | "IntoIterator"
+            | "Try"
+            | "FromResidual"
+            | "Termination"
+            | "Display"
+            | "Debug"
+            | "LowerHex"
+            | "UpperHex"
+            | "Octal"
+            | "Binary"
+            | "Pointer"
+            | "LowerExp"
+            | "UpperExp"
+            | "PartialEq"
+            | "Eq"
+            | "PartialOrd"
+            | "Ord"
+            | "Hash"
+            | "Add"
+            | "Sub"
+            | "Mul"
+            | "Div"
+            | "Rem"
+            | "Neg"
+            | "Not"
+            | "BitAnd"
+            | "BitOr"
+            | "BitXor"
+            | "Shl"
+            | "Shr"
+            | "AddAssign"
+            | "SubAssign"
+            | "MulAssign"
+            | "DivAssign"
+            | "RemAssign"
+            | "BitAndAssign"
+            | "BitOrAssign"
+            | "BitXorAssign"
+            | "ShlAssign"
+            | "ShrAssign"
+            | "From"
+            | "Into"
+            | "TryFrom"
+            | "TryInto"
+            | "AsRef"
+            | "AsMut"
+            | "Borrow"
+            | "BorrowMut"
+            | "Clone"
+            | "Copy"
+            | "Default"
+            | "Error"
+            | "GlobalAlloc"
+            | "Allocator"
+            | "Write"
+            | "Read"
+            | "CoerceUnsized"
+            | "DispatchFromDyn"
     )
 }
 
@@ -57,7 +115,9 @@ pub fn scan_format_captures<'a>(lit: &'a str, emit: &mut impl FnMut(&'a str)) {
                 };
                 // Format captures spell raw identifiers without their r# prefix.
                 let mut arg_chars = arg_part.chars();
-                if arg_chars.next().is_some_and(is_ident_start_char) && arg_chars.all(is_ident_continue_char) {
+                if arg_chars.next().is_some_and(is_ident_start_char)
+                    && arg_chars.all(is_ident_continue_char)
+                {
                     emit(arg_part);
                 }
                 if let Some(spec) = spec_part {
@@ -104,7 +164,10 @@ pub fn scan_idents_in_slice<'a>(slice: &'a str, emit: &mut impl FnMut(&'a str)) 
             if !unraw.is_empty() {
                 emit(unraw);
             }
-        } else if matches!(kind, TokenKind::Literal { kind: LiteralKind::Str { .. } | LiteralKind::RawStr { .. }, .. }) {
+        } else if matches!(
+            kind,
+            TokenKind::Literal { kind: LiteralKind::Str { .. } | LiteralKind::RawStr { .. }, .. }
+        ) {
             scan_format_captures(word, emit);
         }
     }
@@ -127,7 +190,9 @@ impl<'s> MainScan<'s> {
     }
 
     pub(crate) fn push(&mut self, token: &'s str) -> bool {
-        let main = self.at_root() && self.prev.0 == "fn" && unraw(self.prev.1) == "main"
+        let main = self.at_root()
+            && self.prev.0 == "fn"
+            && unraw(self.prev.1) == "main"
             && matches!(token, "(" | "<");
         if matches!(token, "{" | "(" | "[") {
             self.depth += 1;
@@ -205,7 +270,10 @@ pub struct ParsedImplHeader<'a> {
 
 #[inline]
 fn is_arrow_gt(tokens: &[(rustc_lexer::TokenKind, &str)], at: usize) -> bool {
-    matches!(at.checked_sub(1).and_then(|i| tokens.get(i)), Some((rustc_lexer::TokenKind::Minus | rustc_lexer::TokenKind::Eq, _)))
+    matches!(
+        at.checked_sub(1).and_then(|i| tokens.get(i)),
+        Some((rustc_lexer::TokenKind::Minus | rustc_lexer::TokenKind::Eq, _))
+    )
 }
 
 #[inline]
@@ -218,10 +286,7 @@ fn is_path_prefix(tokens: &[(rustc_lexer::TokenKind, &str)], at: usize) -> bool 
 /// `ParsedImplHeader` (with `trait_name` and fail-closed `uncertain` flag) and emitting each
 /// concrete non-keyword, non-generic-param, non-module-prefix type identifier mentioned in the
 /// `Self` type or trait generic arguments to the caller, which handles duplicates.
-pub fn parse_impl_header<'a>(
-    sig: &'a str,
-    mut emit: impl FnMut(&'a str),
-) -> ParsedImplHeader<'a> {
+pub fn parse_impl_header<'a>(sig: &'a str, mut emit: impl FnMut(&'a str)) -> ParsedImplHeader<'a> {
     use rustc_lexer::TokenKind;
     let mut tokens: Vec<(TokenKind, &'a str)> = Vec::new();
     for (kind, _, _, word) in significant_tokens(sig) {
@@ -253,9 +318,13 @@ pub fn parse_impl_header<'a>(
         let mut paren_depth = 0u32;
         let mut expect_param = true;
         while let Some(&(kind, word)) = slice.get(idx) {
-            if matches!(kind, TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
+            if matches!(kind, TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace)
+            {
                 paren_depth += 1;
-            } else if matches!(kind, TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
+            } else if matches!(
+                kind,
+                TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace
+            ) {
                 paren_depth = paren_depth.saturating_sub(1);
             } else if kind == TokenKind::Lt && paren_depth == 0 {
                 depth += 1;
@@ -270,9 +339,16 @@ pub fn parse_impl_header<'a>(
                 }
             } else if kind == TokenKind::Comma && depth == 1 && paren_depth == 0 {
                 expect_param = true;
-            } else if matches!(kind, TokenKind::Colon | TokenKind::Eq) && depth == 1 && paren_depth == 0 {
+            } else if matches!(kind, TokenKind::Colon | TokenKind::Eq)
+                && depth == 1
+                && paren_depth == 0
+            {
                 expect_param = false;
-            } else if matches!(kind, TokenKind::Ident | TokenKind::RawIdent) && depth == 1 && paren_depth == 0 && expect_param {
+            } else if matches!(kind, TokenKind::Ident | TokenKind::RawIdent)
+                && depth == 1
+                && paren_depth == 0
+                && expect_param
+            {
                 if word != "const" {
                     generic_params.push(unraw(word));
                     expect_param = false;
@@ -289,11 +365,17 @@ pub fn parse_impl_header<'a>(
     let mut for_at: Option<usize> = None;
     let mut depth = 0u32;
     for (at, &(kind, word)) in slice.iter().enumerate().skip(head_start) {
-        if matches!(kind, TokenKind::Lt | TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
+        if matches!(
+            kind,
+            TokenKind::Lt | TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace
+        ) {
             depth += 1;
         } else if kind == TokenKind::Gt && !is_arrow_gt(slice, at) {
             depth = depth.saturating_sub(1);
-        } else if matches!(kind, TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
+        } else if matches!(
+            kind,
+            TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace
+        ) {
             depth = depth.saturating_sub(1);
         } else if kind == TokenKind::Ident && word == "where" && depth == 0 {
             head_end = at;
@@ -312,14 +394,24 @@ pub fn parse_impl_header<'a>(
         let mut d = 0u32;
         let mut last = None;
         for (at, &(kind, word)) in slice.iter().enumerate().take(for_idx).skip(head_start) {
-            if matches!(kind, TokenKind::Lt | TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
+            if matches!(
+                kind,
+                TokenKind::Lt
+                    | TokenKind::OpenParen
+                    | TokenKind::OpenBracket
+                    | TokenKind::OpenBrace
+            ) {
                 d += 1;
             } else if kind == TokenKind::Gt && !is_arrow_gt(slice, at) {
                 d = d.saturating_sub(1);
-            } else if matches!(kind, TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
+            } else if matches!(
+                kind,
+                TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace
+            ) {
                 d = d.saturating_sub(1);
             } else if kind == TokenKind::Colon && d == 0 {
-                explicit_foreign = !matches!(slice.get(head_start), Some((_, "crate" | "self" | "super")));
+                explicit_foreign =
+                    !matches!(slice.get(head_start), Some((_, "crate" | "self" | "super")));
             } else if matches!(kind, TokenKind::Ident | TokenKind::RawIdent) && d == 0 {
                 last = Some(unraw(word));
             }
@@ -339,11 +431,20 @@ pub fn parse_impl_header<'a>(
         // Collect concrete type arguments inside trait `<...>` (never module prefixes like `core::fmt`).
         let mut d = 0u32;
         for (at, &(kind, word)) in slice.iter().enumerate().take(for_idx).skip(head_start) {
-            if matches!(kind, TokenKind::Lt | TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
+            if matches!(
+                kind,
+                TokenKind::Lt
+                    | TokenKind::OpenParen
+                    | TokenKind::OpenBracket
+                    | TokenKind::OpenBrace
+            ) {
                 d += 1;
             } else if kind == TokenKind::Gt && !is_arrow_gt(slice, at) {
                 d = d.saturating_sub(1);
-            } else if matches!(kind, TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
+            } else if matches!(
+                kind,
+                TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace
+            ) {
                 d = d.saturating_sub(1);
             } else if matches!(kind, TokenKind::Ident | TokenKind::RawIdent) && d > 0 {
                 push_type_ident(at, word);
@@ -364,7 +465,10 @@ pub fn parse_impl_header<'a>(
 /// tier. Keep types, aliases, consts, impls, trait members, re-exports and
 /// potential macro outputs together, even inside a private module. The
 /// recursive freezer still follows every dependency under its actual owner.
-pub fn private_function(view: blaze_surface::FileItemsView<'_>, entry: blaze_surface::FileItem<'_>) -> bool {
+pub fn private_function(
+    view: blaze_surface::FileItemsView<'_>,
+    entry: blaze_surface::FileItem<'_>,
+) -> bool {
     let item = &entry.item;
     matches!(item.detail, blaze_surface::ItemDetail::Fn { body_holds_items: false })
         && !matches!(item.visibility, blaze_surface::WrittenVis::Pub)
@@ -377,15 +481,22 @@ pub fn private_function(view: blaze_surface::FileItemsView<'_>, entry: blaze_sur
 }
 
 /// Non-trivia tokens with byte bounds and spelling in the original source.
-pub(crate) fn significant_tokens(text: &str) -> impl Iterator<Item = (rustc_lexer::TokenKind, usize, usize, &str)> {
+pub(crate) fn significant_tokens(
+    text: &str,
+) -> impl Iterator<Item = (rustc_lexer::TokenKind, usize, usize, &str)> {
     use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
     let mut offset = 0usize;
     tokenize(text, FrontmatterAllowed::No).filter_map(move |token| {
         let start = offset;
         offset += usize::try_from(token.len).unwrap_or(usize::MAX);
-        if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. }
-            | TokenKind::BlockComment { .. } | TokenKind::Frontmatter { .. }) {
+        if matches!(
+            token.kind,
+            TokenKind::Whitespace
+                | TokenKind::LineComment { .. }
+                | TokenKind::BlockComment { .. }
+                | TokenKind::Frontmatter { .. }
+        ) {
             return None;
         }
         Some((token.kind, start, offset, text.get(start..offset)?))
@@ -420,7 +531,13 @@ pub fn scan_stage2_unsafe_tokens(text: &str) -> Option<(usize, usize, &'static s
         }
         if matches!(unraw(word), "asm" | "global_asm" | "naked_asm") {
             if let Some((_, _, end, _)) = tokens.next_if(|t| t.0 == TokenKind::Bang) {
-                if matches!(tokens.peek(), Some((TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace, ..))) {
+                if matches!(
+                    tokens.peek(),
+                    Some((
+                        TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace,
+                        ..
+                    ))
+                ) {
                     return Some((start, end, "inline assembly (`asm!`)"));
                 }
             }
@@ -470,7 +587,11 @@ pub fn scan_stage2_unsafe_tokens(text: &str) -> Option<(usize, usize, &'static s
 
 /// The frozen static head checks the exact prefix through the initializer delimiter.
 /// The outline's signature stops at the preceding token, so scan just the gap for `=`.
-pub fn static_head_prefix<'t>(item: &blaze_surface::Item, text: &'t str, body_start: u32) -> Option<&'t [u8]> {
+pub fn static_head_prefix<'t>(
+    item: &blaze_surface::Item,
+    text: &'t str,
+    body_start: u32,
+) -> Option<&'t [u8]> {
     use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
     if item.signature.end > body_start {
@@ -483,7 +604,10 @@ pub fn static_head_prefix<'t>(item: &blaze_surface::Item, text: &'t str, body_st
         if token.kind == TokenKind::Eq {
             return Some(item.text(text, blaze_surface::Range::new(0, end)).as_bytes());
         }
-        if !matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
+        if !matches!(
+            token.kind,
+            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+        ) {
             break;
         }
     }
@@ -508,7 +632,10 @@ const fn own_head_kind(kind: blaze_surface::ItemKind) -> bool {
 }
 
 /// Mirrors `signature.rs` `in_modules_only` directly over a serialized `FileItemsView`.
-fn in_modules_only_view(view: blaze_surface::FileItemsView<'_>, item: &blaze_surface::Item) -> bool {
+fn in_modules_only_view(
+    view: blaze_surface::FileItemsView<'_>,
+    item: &blaze_surface::Item,
+) -> bool {
     let mut parent = item.parent;
     while let Some(at) = parent {
         let Some(up) = view.item(at) else { return false };
@@ -521,35 +648,55 @@ fn in_modules_only_view(view: blaze_surface::FileItemsView<'_>, item: &blaze_sur
 }
 
 /// Mirrors `signature.rs` `is_signature_entry` directly over a serialized `FileItemsView`.
-fn is_signature_entry_view(view: blaze_surface::FileItemsView<'_>, item: &blaze_surface::Item) -> bool {
+fn is_signature_entry_view(
+    view: blaze_surface::FileItemsView<'_>,
+    item: &blaze_surface::Item,
+) -> bool {
     if let Some(parent) = item.parent {
         if let Some(up) = view.item(parent) {
-            if item.kind() == blaze_surface::ItemKind::Function && up.kind() == blaze_surface::ItemKind::Impl {
+            if item.kind() == blaze_surface::ItemKind::Function
+                && up.kind() == blaze_surface::ItemKind::Impl
+            {
                 return in_modules_only_view(view, &up.item);
             }
         }
     }
-    if own_head_kind(item.kind()) || matches!(item.kind(), blaze_surface::ItemKind::MacroCall | blaze_surface::ItemKind::ExternBlock) {
+    if own_head_kind(item.kind())
+        || matches!(
+            item.kind(),
+            blaze_surface::ItemKind::MacroCall | blaze_surface::ItemKind::ExternBlock
+        )
+    {
         return in_modules_only_view(view, item);
     }
     false
 }
 
 /// Mirrors `signature.rs` `covering_entry` directly over a serialized `FileItemsView`.
-pub fn covering_entry_view(view: blaze_surface::FileItemsView<'_>, at: ItemIndex) -> Option<ItemIndex> {
+pub fn covering_entry_view(
+    view: blaze_surface::FileItemsView<'_>,
+    at: ItemIndex,
+) -> Option<ItemIndex> {
     let entry = view.item(at)?;
     if is_signature_entry_view(view, &entry.item) {
         return Some(at);
     }
     let parent = entry.parent?;
     let up = view.item(parent)?;
-    (matches!(up.kind(), blaze_surface::ItemKind::Trait | blaze_surface::ItemKind::Impl | blaze_surface::ItemKind::ExternBlock)
-        && in_modules_only_view(view, &up.item))
-        .then_some(parent)
+    (matches!(
+        up.kind(),
+        blaze_surface::ItemKind::Trait
+            | blaze_surface::ItemKind::Impl
+            | blaze_surface::ItemKind::ExternBlock
+    ) && in_modules_only_view(view, &up.item))
+    .then_some(parent)
 }
 
 /// Mirrors `holding_entry` directly over a serialized `FileItemsView`.
-pub fn holding_entry_view(view: blaze_surface::FileItemsView<'_>, at: ItemIndex) -> Option<ItemIndex> {
+pub fn holding_entry_view(
+    view: blaze_surface::FileItemsView<'_>,
+    at: ItemIndex,
+) -> Option<ItemIndex> {
     let mut parent = view.item(at)?.parent;
     for _ in 0..view.len() {
         let up = parent?;
@@ -564,13 +711,22 @@ pub fn holding_entry_view(view: blaze_surface::FileItemsView<'_>, at: ItemIndex)
 /// Whether an outline item owns local items or block macros whose names can change without
 /// moving its signature source.
 fn item_body_holds_items(item: &blaze_surface::Item) -> bool {
-    matches!(item.detail, blaze_surface::ItemDetail::Fn { body_holds_items: true } | blaze_surface::ItemDetail::Const { body_holds_items: true } | blaze_surface::ItemDetail::Static { body_holds_items: true })
+    matches!(
+        item.detail,
+        blaze_surface::ItemDetail::Fn { body_holds_items: true }
+            | blaze_surface::ItemDetail::Const { body_holds_items: true }
+            | blaze_surface::ItemDetail::Static { body_holds_items: true }
+    )
 }
 
 /// Whether the item at `from` is in a body that the covering entry `cover` owns. The same
 /// ancestor walk assigns a block head to its owner in the fresh listing and marks that owner's
 /// unit names read in the edit path.
-pub fn body_holds_items(outline: &blaze_zir::file_items::Outline, from: ItemIndex, cover: ItemIndex) -> bool {
+pub fn body_holds_items(
+    outline: &blaze_zir::file_items::Outline,
+    from: ItemIndex,
+    cover: ItemIndex,
+) -> bool {
     let mut at = Some(from);
     for _ in 0..=outline.items().len() {
         let Some(index) = at else { return false };
@@ -602,7 +758,8 @@ mod tests {
                     mod inner { pub fn visible() {} pub(super) fn restricted() {} }
                     pub use inner::visible;";
         let outline = blaze_zir::file_items::outline(text, Edition::E2024);
-        let bytes = outline.to_file_items(text, ContentId::of("head tiers", text.as_bytes()))
+        let bytes = outline
+            .to_file_items(text, ContentId::of("head tiers", text.as_bytes()))
             .map_err(|_| "serialize outline")?;
         let view = blaze_surface::FileItemsView::read(&bytes).map_err(|_| "open outline")?;
         let mut private = Vec::new();
@@ -616,7 +773,11 @@ mod tests {
     #[test]
     fn raw_keywords_survive_alias_lookup_and_impl_indexing() {
         let mut aliases = Vec::new();
-        extract_use_aliases("use crate::{r#as as r#type, r#match as invoke};", |pair| aliases.push(pair), |_| {});
+        extract_use_aliases(
+            "use crate::{r#as as r#type, r#match as invoke};",
+            |pair| aliases.push(pair),
+            |_| {},
+        );
         aliases.sort_unstable();
         let mut called = Vec::new();
         scan_idents_in_slice("r#type(); invoke();", &mut |ident| {
@@ -627,7 +788,9 @@ mod tests {
         assert_eq!(called.as_slice(), &["as", "match"]);
 
         let mut types = Vec::new();
-        let parsed = parse_impl_header("impl<r#const> r#trait for r#struct<r#const>", |ident| types.push(ident));
+        let parsed = parse_impl_header("impl<r#const> r#trait for r#struct<r#const>", |ident| {
+            types.push(ident)
+        });
         assert_eq!(parsed.trait_name, Some("trait"));
         assert!(!parsed.uncertain);
         assert_eq!(types.as_slice(), &["struct"]);
@@ -655,7 +818,11 @@ mod tests {
     #[test]
     fn self_aliases_follow_nested_use_prefixes() {
         let mut aliases = Vec::new();
-        extract_use_aliases("use foo::{Bar::{self as Baz, union as call}, self as parent};", |pair| aliases.push(pair), |_| {});
+        extract_use_aliases(
+            "use foo::{Bar::{self as Baz, union as call}, self as parent};",
+            |pair| aliases.push(pair),
+            |_| {},
+        );
         assert_eq!(aliases.as_slice(), &[("Baz", "Bar"), ("call", "union"), ("parent", "foo")]);
     }
 
@@ -708,7 +875,10 @@ mod tests {
         assert_eq!(scan_stage2_unsafe_tokens(comparison), None);
         assert_eq!(scan_stage2_unsafe_tokens("global_asm!"), None);
         for (text, prefix) in [("asm! /* gap */ []", "asm!"), ("r#naked_asm!{}", "r#naked_asm!")] {
-            assert_eq!(scan_stage2_unsafe_tokens(text), Some((0, prefix.len(), "inline assembly (`asm!`)")));
+            assert_eq!(
+                scan_stage2_unsafe_tokens(text),
+                Some((0, prefix.len(), "inline assembly (`asm!`)"))
+            );
         }
     }
 
@@ -717,7 +887,11 @@ mod tests {
         let text = r#"core::arch::r#global_asm!("nop")"#;
         assert_eq!(
             scan_stage2_unsafe_tokens(text),
-            Some(("core::arch::".len(), "core::arch::r#global_asm!".len(), "inline assembly (`asm!`)")),
+            Some((
+                "core::arch::".len(),
+                "core::arch::r#global_asm!".len(),
+                "inline assembly (`asm!`)"
+            )),
         );
         assert_eq!(scan_stage2_unsafe_tokens("fn r#unsafe() {}"), None);
         assert_eq!(scan_stage2_unsafe_tokens("tokens!(r#unsafe {})"), None);
@@ -725,13 +899,13 @@ mod tests {
 
     #[test]
     fn unsafe_policy_distinguishes_blocks_and_ignores_unrelated_tokens() {
-        for (text, label) in [
-            ("unsafe trait", "`unsafe trait`"),
-            ("unsafe impl", "`unsafe impl`"),
-        ] {
+        for (text, label) in [("unsafe trait", "`unsafe trait`"), ("unsafe impl", "`unsafe impl`")]
+        {
             assert_eq!(scan_stage2_unsafe_tokens(text), Some((0, text.len(), label)));
         }
-        for text in ["unsafe {", "unsafe extern {", r#"unsafe extern "C" {"#, r#"unsafe extern r"C" {"#] {
+        for text in
+            ["unsafe {", "unsafe extern {", r#"unsafe extern "C" {"#, r#"unsafe extern r"C" {"#]
+        {
             assert_eq!(scan_stage2_unsafe_tokens(text), Some((0, text.len(), "`unsafe` block")));
         }
         for text in [

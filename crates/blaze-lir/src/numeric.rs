@@ -13,7 +13,7 @@
 //! - [`verify_float_contract`]: verifies that no [`FlagClass::Float`] instruction carries any
 //!   fast-math promise bit outside an allowed [`NumericContractMask`].
 
-use core::{fmt};
+use core::fmt;
 
 use crate::{
     flags::{FlagClass, Flags, Shown},
@@ -152,10 +152,7 @@ impl core::error::Error for FloatContractViolation {}
 /// Only instructions with `op.info().flags == FlagClass::Float` are modified; integer, pointer,
 /// memory, atomic, and control-flow instructions are skipped so their flag bits are never
 /// corrupted.
-pub fn apply_numeric_contract(
-    func: &mut Func,
-    contract: NumericContractMask,
-) -> NumericPassStats {
+pub fn apply_numeric_contract(func: &mut Func, contract: NumericContractMask) -> NumericPassStats {
     let mut stats = NumericPassStats::default();
     let contract_flags = contract.to_flags();
     for (&byte, flags) in func.ops.iter().zip(func.flags.iter_mut()) {
@@ -234,8 +231,6 @@ pub fn verify_float_contract(
 #[cfg(test)]
 mod tests {
     use core::fmt::Write as _;
-
-
 
     use super::{
         FloatContractViolation, NumericContractMask, NumericPassStats, apply_numeric_contract,
@@ -339,10 +334,7 @@ mod tests {
             reassoc_stats,
             NumericPassStats { float_ops_annotated: 3, flags_added: 6, non_float_ops_skipped: 8 },
         );
-        must_ok_msg(
-            verify_in(func.view()),
-            "LIR verifies after apply_numeric_contract",
-        );
+        must_ok_msg(verify_in(func.view()), "LIR verifies after apply_numeric_contract");
 
         // Integer NSW / NUW flags and non-float ops remain completely untouched.
         assert_eq!(func.view().flags(4), Flags::NSW);
@@ -369,10 +361,7 @@ mod tests {
             tensor_stats,
             NumericPassStats { float_ops_annotated: 3, flags_added: 12, non_float_ops_skipped: 8 },
         );
-        must_ok_msg(
-            verify_in(func.view()),
-            "LIR verifies after TENSOR_CORE upgrade",
-        );
+        must_ok_msg(verify_in(func.view()), "LIR verifies after TENSOR_CORE upgrade");
         assert_eq!(func.view().flags(4), Flags::NSW);
         assert_eq!(func.view().flags(5), Flags::NSW | Flags::NUW);
     }

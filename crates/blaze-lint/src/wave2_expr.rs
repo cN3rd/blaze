@@ -1,10 +1,10 @@
 //! Bounded expression recognizers. Literal receivers establish the operation without
 //! guessing the type of an identifier or the meaning of an unresolved method call.
 
+use super::Anchor;
 use crate::Span;
 use crate::engine::K;
 use crate::wave1::{CheckSpec, Tokens, check_spec};
-use super::Anchor;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -168,9 +168,7 @@ pub(super) fn check(
                 return None;
             }
             let then = v.close(i + 2)?;
-            if !matches!(v.at(then + 1), "{" | "if")
-                || gap(v, then, then + 1)?.contains('\n')
-            {
+            if !matches!(v.at(then + 1), "{" | "if") || gap(v, then, then + 1)?.contains('\n') {
                 return None;
             }
             then + 1
@@ -178,9 +176,13 @@ pub(super) fn check(
         MultiAssignments => multi_assignments(v, i)?,
         EmptyLoop => {
             // A parameterless function cannot be the panic handler excluded by Clippy.
-            if !v.is(i + 1, "{") || v.close(i + 1)? != i + 2 || v.prev(i) != "{"
-                || !v.is(i.checked_sub(2)?, ")") || !v.is(i.checked_sub(3)?, "(")
-                || !v.is(i.checked_sub(5)?, "fn") || function_end != Some(i + 3)
+            if !v.is(i + 1, "{")
+                || v.close(i + 1)? != i + 2
+                || v.prev(i) != "{"
+                || !v.is(i.checked_sub(2)?, ")")
+                || !v.is(i.checked_sub(3)?, "(")
+                || !v.is(i.checked_sub(5)?, "fn")
+                || function_end != Some(i + 3)
             {
                 return None;
             }
@@ -207,7 +209,8 @@ pub(super) fn check(
         }
         StringAsBytes => {
             let end = method0(v, i, "as_bytes")?;
-            if !short_ascii_string(v, i) || v.prev(i) == "match"
+            if !short_ascii_string(v, i)
+                || v.prev(i) == "match"
                 || v.match_operator(end + 2) == Some(end + 1)
                 || v.match_operator(end + 3) == Some(end + 1)
             {
@@ -240,8 +243,10 @@ pub(super) fn check(
             }
             let chars = method0(v, i, "chars")?;
             let open = chars + 3;
-            if !v.is(chars + 1, ".") || !v.is(open, "(")
-                || !v.is(open + 1, "|") || !v.ident(open + 2)
+            if !v.is(chars + 1, ".")
+                || !v.is(open, "(")
+                || !v.is(open + 1, "|")
+                || !v.ident(open + 2)
                 || !v.is(open + 3, "|")
             {
                 return None;
@@ -263,7 +268,8 @@ pub(super) fn check(
                 }
                 method0(v, receiver, "is_ascii")?
             } else {
-                if method != "any" || !v.is(body, arg)
+                if method != "any"
+                    || !v.is(body, arg)
                     || !v.pair(body + 1, "=", "=")
                     || !character(v, body + 3)
                 {
@@ -291,7 +297,9 @@ pub(super) fn check(
                 let first = simple_char(v, i + 4)?;
                 let second = simple_char(v, end + 4)?;
                 let replacement = string_body(v, i + 6)?;
-                if first == second || replacement.contains('\\') || replacement.contains(second)
+                if first == second
+                    || replacement.contains('\\')
+                    || replacement.contains(second)
                     || replacement != string_body(v, end + 6)?
                 {
                     return None;
@@ -308,9 +316,7 @@ pub(super) fn check(
                 return None;
             }
             let call = method0(v, i, method)?;
-            if !(v.pair(call + 1, "=", "=") || v.pair(call + 1, "!", "="))
-                || !string(v, call + 3)
-            {
+            if !(v.pair(call + 1, "=", "=") || v.pair(call + 1, "!", "=")) || !string(v, call + 3) {
                 return None;
             }
             let end = method0(v, call + 3, method)?;
@@ -334,8 +340,12 @@ pub(super) fn check(
             }
         }
         LetUnit => {
-            if !v.ident(i + 1) || v.is(i + 1, "_") || !v.is(i + 2, "=")
-                || !v.is(i + 3, "(") || v.close(i + 3)? != i + 4 || !v.is(i + 5, ";")
+            if !v.ident(i + 1)
+                || v.is(i + 1, "_")
+                || !v.is(i + 2, "=")
+                || !v.is(i + 3, "(")
+                || v.close(i + 3)? != i + 4
+                || !v.is(i + 5, ";")
             {
                 return None;
             }
@@ -346,7 +356,9 @@ pub(super) fn check(
                 return None;
             }
             let args = v.close(i + 2)?;
-            if !v.pair(args + 1, "-", ">") || !v.is(args + 3, "(") || v.close(args + 3)? != args + 4
+            if !v.pair(args + 1, "-", ">")
+                || !v.is(args + 3, "(")
+                || v.close(args + 3)? != args + 4
                 || !matches!(v.at(args + 5), "{" | "where" | "using" | ";")
             {
                 return None;
@@ -369,8 +381,11 @@ pub(super) fn check(
         }
         SingleElementLoop => {
             let start = for_start(v, i)?;
-            if !v.is(start, "&") || !v.is(start + 1, "[") || !v.atom(start + 2)
-                || v.close(start + 1)? != start + 3 || !v.is(start + 4, "{")
+            if !v.is(start, "&")
+                || !v.is(start + 1, "[")
+                || !v.atom(start + 2)
+                || v.close(start + 1)? != start + 3
+                || !v.is(start + 4, "{")
             {
                 return None;
             }
@@ -422,7 +437,8 @@ fn else_formatting(v: Tokens<'_>, i: usize) -> Option<usize> {
     }
     let before = gap(v, i.checked_sub(1)?, i)?;
     let (_, after_line) = gap(v, i, i + 1)?.split_once('\n')?;
-    if v.is(i + 1, "{") && !after_line.contains('\n')
+    if v.is(i + 1, "{")
+        && !after_line.contains('\n')
         && before.split_once('\n').is_some_and(|(_, before_line)| !before_line.contains('\n'))
     {
         return None;
@@ -465,13 +481,16 @@ fn whole_float(text: &str) -> bool {
         return false;
     }
     let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
-    !whole.is_empty() && whole.len() <= 16 && fraction.len() <= 16
+    !whole.is_empty()
+        && whole.len() <= 16
+        && fraction.len() <= 16
         && whole.bytes().all(|b| b.is_ascii_digit())
         && fraction.bytes().all(|b| b == b'0')
 }
 
 fn string(v: Tokens<'_>, i: usize) -> bool {
-    v.is_kind(i, K::Lit) && (v.at(i).starts_with('"') || v.at(i).starts_with("r\"") || v.at(i).starts_with("r#"))
+    v.is_kind(i, K::Lit)
+        && (v.at(i).starts_with('"') || v.at(i).starts_with("r\"") || v.at(i).starts_with("r#"))
 }
 
 fn character(v: Tokens<'_>, i: usize) -> bool {
@@ -508,7 +527,9 @@ fn method0(v: Tokens<'_>, receiver_end: usize, name: &str) -> Option<usize> {
 
 fn method1(v: Tokens<'_>, receiver_end: usize, name: &str) -> Option<usize> {
     let open = receiver_end + 3;
-    if !v.is(receiver_end + 1, ".") || !v.is(receiver_end + 2, name) || !v.is(open, "(")
+    if !v.is(receiver_end + 1, ".")
+        || !v.is(receiver_end + 2, name)
+        || !v.is(open, "(")
         || !v.atom(open + 1)
     {
         return None;
@@ -519,9 +540,12 @@ fn method1(v: Tokens<'_>, receiver_end: usize, name: &str) -> Option<usize> {
 
 fn literal_replace(v: Tokens<'_>, receiver_end: usize) -> Option<usize> {
     let open = receiver_end + 3;
-    if !v.is(receiver_end + 1, ".") || !v.is(receiver_end + 2, "replace") || !v.is(open, "(")
+    if !v.is(receiver_end + 1, ".")
+        || !v.is(receiver_end + 2, "replace")
+        || !v.is(open, "(")
         || !(character(v, open + 1) || string(v, open + 1))
-        || !v.is(open + 2, ",") || !string(v, open + 3)
+        || !v.is(open + 2, ",")
+        || !string(v, open + 3)
     {
         return None;
     }
@@ -553,23 +577,35 @@ fn for_start(v: Tokens<'_>, i: usize) -> Option<usize> {
 
 fn simple_loop_body(v: Tokens<'_>, open: usize, close: usize) -> bool {
     // A standalone call without arguments cannot contain a break or continue expression.
-    v.ident(open + 1) && v.is(open + 2, "(") && v.close(open + 2) == Some(open + 3)
-        && v.is(open + 4, ";") && close == open + 5
+    v.ident(open + 1)
+        && v.is(open + 2, "(")
+        && v.close(open + 2) == Some(open + 3)
+        && v.is(open + 4, ";")
+        && close == open + 5
 }
 
 fn manual_str_repeat(v: Tokens<'_>, i: usize) -> Option<usize> {
-    if !absolute_std(v, i) || !v.is(i + 3, "iter") || !v.pair(i + 4, ":", ":")
-        || !v.is(i + 6, "repeat") || !v.is(i + 7, "(")
+    if !absolute_std(v, i)
+        || !v.is(i + 3, "iter")
+        || !v.pair(i + 4, ":", ":")
+        || !v.is(i + 6, "repeat")
+        || !v.is(i + 7, "(")
         || !(character(v, i + 8) || string(v, i + 8))
         || v.close(i + 7)? != i + 9
     {
         return None;
     }
     let take = method1(v, i + 9, "take")?;
-    if !v.is(take + 1, ".") || !v.is(take + 2, "collect") || !v.pair(take + 3, ":", ":")
-        || !v.is(take + 5, "<") || !absolute_std(v, take + 8)
-        || !v.is(take + 11, "string") || !v.pair(take + 12, ":", ":")
-        || !v.is(take + 14, "String") || !v.is(take + 15, ">") || !v.is(take + 16, "(")
+    if !v.is(take + 1, ".")
+        || !v.is(take + 2, "collect")
+        || !v.pair(take + 3, ":", ":")
+        || !v.is(take + 5, "<")
+        || !absolute_std(v, take + 8)
+        || !v.is(take + 11, "string")
+        || !v.pair(take + 12, ":", ":")
+        || !v.is(take + 14, "String")
+        || !v.is(take + 15, ">")
+        || !v.is(take + 16, "(")
     {
         return None;
     }
@@ -578,21 +614,31 @@ fn manual_str_repeat(v: Tokens<'_>, i: usize) -> Option<usize> {
 }
 
 fn absolute_std(v: Tokens<'_>, at: usize) -> bool {
-    at >= 2 && v.pair(at - 2, ":", ":") && v.is(at, "std") && v.pair(at + 1, ":", ":")
+    at >= 2
+        && v.pair(at - 2, ":", ":")
+        && v.is(at, "std")
+        && v.pair(at + 1, ":", ":")
         && !v.ident(at.wrapping_sub(3))
 }
 
 fn box_collection(v: Tokens<'_>, i: usize) -> Option<usize> {
-    if !absolute_std(v, i) || !v.is(i + 3, "boxed") || !v.pair(i + 4, ":", ":")
-        || !v.is(i + 6, "Box") || !v.is(i + 7, "<") || !absolute_std(v, i + 10)
+    if !absolute_std(v, i)
+        || !v.is(i + 3, "boxed")
+        || !v.pair(i + 4, ":", ":")
+        || !v.is(i + 6, "Box")
+        || !v.is(i + 7, "<")
+        || !absolute_std(v, i + 10)
         || !v.pair(i + 14, ":", ":")
     {
         return None;
     }
     match (v.at(i + 13), v.at(i + 16)) {
         ("string", "String") if v.is(i + 17, ">") => Some(i + 17),
-        ("vec", "Vec") if v.is(i + 17, "<") && v.ident(i + 18) && v.is(i + 19, ">")
-            && v.is(i + 20, ">") => Some(i + 20),
+        ("vec", "Vec")
+            if v.is(i + 17, "<") && v.ident(i + 18) && v.is(i + 19, ">") && v.is(i + 20, ">") =>
+        {
+            Some(i + 20)
+        }
         _ => None,
     }
 }
@@ -603,8 +649,20 @@ fn cast_nan_to_int(v: Tokens<'_>, i: usize) -> Option<usize> {
     }
     let end = super::rustc::nan_end(v, i)?;
     if !v.is(end + 1, "as")
-        || !matches!(v.at(end + 2), "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
-            | "u8" | "u16" | "u32" | "u64" | "u128" | "usize")
+        || !matches!(
+            v.at(end + 2),
+            "i8" | "i16"
+                | "i32"
+                | "i64"
+                | "i128"
+                | "isize"
+                | "u8"
+                | "u16"
+                | "u32"
+                | "u64"
+                | "u128"
+                | "usize"
+        )
         || v.is(end + 3, ":")
     {
         return None;
@@ -613,8 +671,8 @@ fn cast_nan_to_int(v: Tokens<'_>, i: usize) -> Option<usize> {
 }
 
 fn std_item(v: Tokens<'_>, at: usize, module: &str, item: &str) -> Option<usize> {
-    (absolute_std(v, at) && v.is(at + 3, module) && v.pair(at + 4, ":", ":")
-        && v.is(at + 6, item)).then_some(at + 6)
+    (absolute_std(v, at) && v.is(at + 3, module) && v.pair(at + 4, ":", ":") && v.is(at + 6, item))
+        .then_some(at + 6)
 }
 
 fn constructor(v: Tokens<'_>, at: usize, method: &str) -> Option<usize> {
@@ -634,13 +692,18 @@ fn open_options(v: Tokens<'_>, i: usize, other: &str) -> Option<usize> {
         let end = method1(v, receiver, name)?;
         v.is(end - 1, "true").then_some(end)
     };
-    let options = option(new, "write").and_then(|first| option(first, other))
+    let options = option(new, "write")
+        .and_then(|first| option(first, other))
         .or_else(|| option(new, other).and_then(|first| option(first, "write")))?;
     method1(v, options, "open")
 }
 
 fn absolute_path_argument(
-    v: Tokens<'_>, i: usize, ty: &str, constructor_name: &str, method: &str,
+    v: Tokens<'_>,
+    i: usize,
+    ty: &str,
+    constructor_name: &str,
+    method: &str,
 ) -> Option<usize> {
     let path = std_item(v, i, "path", ty)?;
     let receiver = constructor(v, path, constructor_name)?;
@@ -685,9 +748,13 @@ fn local_receiver(v: Tokens<'_>, start: usize, end: usize) -> Option<usize> {
     } else {
         end + 2
     };
-    if !v.is(binding.checked_sub(2)?, "let") || !v.is(binding - 1, "mut")
-        || !v.ident(binding) || !v.is(binding + 1, "=") || !v.is(end + 1, ";")
-        || v.at(binding).len() > 64 || !v.is(receiver, v.at(binding))
+    if !v.is(binding.checked_sub(2)?, "let")
+        || !v.is(binding - 1, "mut")
+        || !v.ident(binding)
+        || !v.is(binding + 1, "=")
+        || !v.is(end + 1, ";")
+        || v.at(binding).len() > 64
+        || !v.is(receiver, v.at(binding))
     {
         return None;
     }
@@ -704,9 +771,7 @@ fn by_ref_peekable_peek(v: Tokens<'_>, i: usize) -> Option<usize> {
 
 fn repeated_allocation(v: Tokens<'_>, i: usize, check: Check) -> Option<usize> {
     let open = i + 5;
-    if !absolute_std(v, i) || !v.is(i + 3, "vec") || !v.is(i + 4, "!")
-        || !v.is(open, "[")
-    {
+    if !absolute_std(v, i) || !v.is(i + 3, "vec") || !v.is(i + 4, "!") || !v.is(open, "[") {
         return None;
     }
     let allocation = open + 3;
@@ -714,17 +779,19 @@ fn repeated_allocation(v: Tokens<'_>, i: usize, check: Check) -> Option<usize> {
         (std_item(v, allocation, "vec", "Vec")?, "with_capacity")
     } else {
         (
-            std_item(v, allocation, "rc", "Rc").or_else(|| std_item(v, allocation, "sync", "Arc"))?,
+            std_item(v, allocation, "rc", "Rc")
+                .or_else(|| std_item(v, allocation, "sync", "Arc"))?,
             "new",
         )
     };
     let separator = constructor(v, ty, method)? + 1;
     let count = v.at(separator + 1);
-    if v.is(separator, ";") && count.len() <= 20 && v.uint(separator + 1)? > 1
+    if v.is(separator, ";")
+        && count.len() <= 20
+        && v.uint(separator + 1)? > 1
         && v.close(open)? == separator + 2
     {
         return Some(separator + 2);
     }
     None
 }
-

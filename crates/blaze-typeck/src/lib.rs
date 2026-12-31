@@ -28,12 +28,9 @@ mod body;
 pub mod borrow_air;
 /// Closure captures as places (RFC 2229): what each closure and async block captures.
 mod capture_places;
-mod columns;
-/// A closure's environment field by field (stage 2 of captures as places): THE ONE LIST every
-/// reader of captures takes, behind the `WholeBindings`/`Places` seam.
-pub mod env_fields;
 /// The checked body as one record (D163 R1): `encode`, `decode`, `CheckedRecord` read in place.
 pub mod checked_record;
+mod columns;
 /// A coroutine's identity across bodies: an async block's ordinal (the rule blaze-build's
 /// `coroutines_in` shares) and the solver def of `(owner, ordinal)`.
 pub mod coroutine_id;
@@ -41,42 +38,47 @@ mod diag;
 mod drop_impl;
 /// Dyn compatibility: the rule's one home (facts in, verdict out).
 pub mod dyn_compat;
-mod error;
+/// A closure's environment field by field (stage 2 of captures as places): THE ONE LIST every
+/// reader of captures takes, behind the `WholeBindings`/`Places` seam.
+pub mod env_fields;
 mod erasure;
-pub use erasure::{CheckedExecBody, VerificationBody, project_exec, project_owned, project_owned_body};
+mod error;
+pub use erasure::{
+    CheckedExecBody, VerificationBody, project_exec, project_owned, project_owned_body,
+};
 mod expr_buckets;
 mod filed;
 mod hash;
 mod ids;
-/// The real type context over blaze-ty and blaze-solve.
-pub mod infer;
 mod impl_kinds;
 mod impl_tree;
-pub mod trait_bitmat;
+/// The real type context over blaze-ty and blaze-solve.
+pub mod infer;
 mod instance;
 mod intern;
-mod obligation_cache;
-mod specialize;
 mod machine;
+mod obligation_cache;
 pub mod parametric;
 /// Why a written path names nothing: the world's answer E0425 names the failing segment by.
 mod path_miss;
 mod portable;
-/// Regions beside the erased types: the one numbering, the one counter and the region column
-/// of a declared type (design review RT1, piece P0).
-pub mod regions;
-/// What a head says of its lifetimes and how a reader asks for them (D148, piece L2).
-pub mod region_facts;
 /// Compile-time `re"..."` DFA exhaustiveness/shadowing and byte matcher.
 #[cfg(feature = "regex")]
 pub mod regex_dfa;
+/// What a head says of its lifetimes and how a reader asks for them (D148, piece L2).
+pub mod region_facts;
+/// Regions beside the erased types: the one numbering, the one counter and the region column
+/// of a declared type (design review RT1, piece P0).
+pub mod regions;
 /// A kept check's read list asked again of today's world (read-addressed.md, "End state").
 mod replay;
 mod rules;
-/// Auto-trait goals of an async block's future decided on its exact interior (async plan P13).
-mod stalled;
 /// The impl chosen for each projection of a callee's signature at each call (impl-per-call).
 mod selected;
+mod specialize;
+/// Auto-trait goals of an async block's future decided on its exact interior (async plan P13).
+mod stalled;
+pub mod trait_bitmat;
 mod ty;
 pub use blaze_air as typed_body;
 mod world;
@@ -84,15 +86,15 @@ mod world;
 pub mod zir;
 pub use blaze_zir::FnMode;
 
-#[cfg(test)]
-mod tests;
+/// A world and bodies written by hand, for the body suite and `examples/cost.rs`.
+#[cfg(any(test, feature = "testing"))]
+pub mod fixture;
 #[cfg(test)]
 mod overlay_tests;
 #[cfg(test)]
 mod suite;
-/// A world and bodies written by hand, for the body suite and `examples/cost.rs`.
-#[cfg(any(test, feature = "testing"))]
-pub mod fixture;
+#[cfg(test)]
+mod tests;
 /// The tests' toy world (the type context is the real one, [`InferCtx`]).
 #[cfg(test)]
 mod toy;
@@ -118,86 +120,101 @@ fn table_index(n: usize) -> Result<u32, CheckError> {
     u32::try_from(n).map_err(|cause| CheckError::Limit(Limit::Narrowed(cause)))
 }
 
-
 /// An unsuccessful push leaves ownership of the row with the caller.
-fn push_linear<T>(
-    rows: &mut alloc::vec::Vec<T>,
-     row: T
-) -> Result<(), CheckError> {
+fn push_linear<T>(rows: &mut alloc::vec::Vec<T>, row: T) -> Result<(), CheckError> {
     Ok(rows.push(row))
 }
 
-pub use infer::{InferCtx, InferCtxIn, InferScratch, InferSnapshot};
 pub use body::{check_body, check_body_with_scratch};
+pub use impl_tree::select_impl;
+pub use infer::{InferCtx, InferCtxIn, InferScratch, InferSnapshot};
+pub use instance::{ResolveError, Resolved, holds, normalize_projection, resolve_instance};
 pub use obligation_cache::SharedObligationCache;
 pub use replay::{Replay, replay};
-pub use instance::{ResolveError, Resolved, holds, normalize_projection, resolve_instance};
-pub use impl_tree::select_impl;
 pub use trait_bitmat::{BitMatVerdict, ObligationFilter, TraitBitMatrix, TraitBitRow};
 // The hidden TypeCtx::select_writeback_impl hook must have a nameable argument.
-#[doc(hidden)]
-pub use instance::OwnClosures;
-pub use drop_impl::{adt_drop_impl, drop_with_impls};
-pub use rules::{const_requires, const_try, context};
-pub use rules::semantic_lints;
-pub use rules::call_args::{
-    AdjacentSameTypeRun, ArgBindingError, ArgBindingPlan, ArgSlotMapping, CallArgSpec, NamedArgFix,
-    CANONICAL_SYMMETRIC_PAIRS, bind_named_call_args, check_adjacent_same_type_positional,
-    check_adjacent_same_type_positional_with_opt_outs, is_canonical_symmetric_pair, is_positional_opt_out_name,
+pub use asks::{
+    Ask, AskLog, Clock, Order, QUESTION_KINDS, R_THRESHOLD, Restarts, Solve, Tally,
+    entries_histogram, question_kind, restarts,
 };
-pub use world::{extract_param_names_from_zir, extract_param_positional_opt_out_from_zir};
-pub use rules::region_escape::RegionEscapeError;
-pub use error::AllocationCause;
-pub use rules::drop_with;
-pub use rules::async_fn::{EXTERNAL_WITNESS_GAP, INTERIOR_GAP};
-pub use rules::args_inline::{ArgsMisuse, TypedFinding};
+pub use asm::{ASM_NORETURN, AsmArch, AsmKind, AsmOperand, AsmPiece, AsmReg};
 pub use blaze_ty::view_ty::{FieldSet, FieldView};
-pub use rules::unsafety::Undecided;
-pub use stalled::{Stalled, StalledDecision, StalledError, check_deferring, decide_stalled, decide_stalled_listed};
-pub use asks::{Ask, AskLog, Clock, Order, QUESTION_KINDS, R_THRESHOLD, Restarts, Solve, Tally, entries_histogram, question_kind, restarts};
 pub use body::{
-    Anchor, Arm, BinOp, BindAnn, BodyPath, BodyView, Capture, ClosureParamRegion, CoroutineKind, Expr, FieldInit, FieldPat,
-    FmtTrait, FmtUse, ForIndicesLoop, IntSuffix, Lit, LoopCost, Pat, Segment, Stmt, StructBase, UnOp, WrittenRegion,
+    Anchor, Arm, BinOp, BindAnn, BodyPath, BodyView, Capture, ClosureParamRegion, CoroutineKind,
+    Expr, FieldInit, FieldPat, FmtTrait, FmtUse, ForIndicesLoop, IntSuffix, Lit, LoopCost, Pat,
+    Segment, Stmt, StructBase, UnOp, WrittenRegion,
 };
 pub use borrow_air::{BorrowAirOutcome, check_with_borrow_air};
-pub use columns::{
-    AdjustKind, Adjusts, Callees, CaptureKind, CapturePlaceRows, CaptureProjs, Captures, Checked, Closures,
-    ConstArgs, DefaultFields, ExprDefs, Fields, FruFields, PatConstArgs, PatDefs, ResolvedUsingArg, UnionPat,
-    UnionPats, UsingPassMode,
-};
 pub use columns::CoroutineWitness;
+pub use columns::{
+    AdjustKind, Adjusts, Callees, CaptureKind, CapturePlaceRows, CaptureProjs, Captures, Checked,
+    Closures, ConstArgs, DefaultFields, ExprDefs, Fields, FruFields, PatConstArgs, PatDefs,
+    ResolvedUsingArg, UnionPat, UnionPats, UsingPassMode,
+};
 pub use columns::{SigFrom, SupertraitOrigin};
+pub use diag::{
+    Because, ConstCallOp, Diag, DiagCode, MOST_PENDING_SHOWN, Node, UndecidedVar, UnmetGoal,
+    UnsafeOp, VarOrigin, Why, WhyCand, WhyDef, WhyLeaf, WhyLimit, WhyReached, WhyStep, expr_form,
+    node_form, pat_form, range_shared, sketch,
+};
+pub use drop_impl::{adt_drop_impl, drop_with_impls};
 pub use env_fields::{ActiveEnv, CaptureProj, EnvField, EnvFields, EnvRule, Places, WholeBindings};
-pub use selected::{Projected, Selected};
-pub use diag::{Because, ConstCallOp, Diag, DiagCode, MOST_PENDING_SHOWN, Node, UndecidedVar, UnmetGoal, UnsafeOp, VarOrigin, Why, WhyCand, WhyDef, WhyLeaf, WhyLimit, WhyReached, WhyStep, expr_form, node_form, pat_form, range_shared, sketch};
-pub use asm::{ASM_NORETURN, AsmArch, AsmKind, AsmOperand, AsmPiece, AsmReg};
-pub use path_miss::{MissWhy, PathAnswer, PathMiss, PathPrefix, Refusal};
-/// The fix offered for a name that does not resolve: `Checked::suggests` and `suggest::pick`.
-pub use rules::suggest;
-pub use error::{CheckError, Limit, Malformed, ParamSite, Recorded, RegionColumnWhy, Stop, UndecidedLeaf};
+pub use error::AllocationCause;
+pub use error::{
+    CheckError, Limit, Malformed, ParamSite, Recorded, RegionColumnWhy, Stop, UndecidedLeaf,
+};
 pub use filed::Filed;
 pub use hash::{ContentHash, StableHasher};
 pub use ids::{
-    Abi, Edition, ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId, PathIdx, Range,
-    RecordSchema, Safety, ScopeId, StmtId, UintTy,
+    Abi, Edition, ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId,
+    PathIdx, Range, RecordSchema, Safety, ScopeId, StmtId, UintTy,
 };
+#[doc(hidden)]
+pub use instance::OwnClosures;
+pub use path_miss::{MissWhy, PathAnswer, PathMiss, PathPrefix, Refusal};
 pub use portable::{
     Full, MAX_OBJECT_PREDS, MAX_PATTERN_RANGES, MAX_PATTERN_SET_MEMBERS, OwnTys, PNode, PTy, PTys,
     PortableTys, Stable, canonical_const_set, canonical_ranges, node_shape, object_principal,
 };
-pub use ty::{Cause, ClosureKind, FulfillError, FulfillErrorKind, Goal, Obligation, Ty, TyList, TyView, TypeCtx, Var, VarKind};
-pub use world::{
-    Adt, AdtHeader, AdtKind, AdtVariantNames, AliasDef, ArgsAfterSelf, Asking, SplitSelf, AssocGenerics, AssocItem, AssocKind, AssocParent, AssocTyDef, ClosureFacts, ConstCallStatus, CoroutineFacts, ConstHolds, ConstParams, CtorKind, Def, Fetch, Field, FnSig,
-    Hidden, ImplHeader, ImplPolarity, InteriorIs, Missing, Needs, PClause, PathRes, Predicates, Prim, Question, ReadList, Reads, RecordKind, Seal, Shape,
-    TraitDef, TraitDefaults, TraitFlags, TraitMembers, TypeAttrs, DiscrRepr, UsingCap, UsingParam, Variant, World, ground_args_digest,
+pub use rules::args_inline::{ArgsMisuse, TypedFinding};
+pub use rules::async_fn::{EXTERNAL_WITNESS_GAP, INTERIOR_GAP};
+pub use rules::call_args::{
+    AdjacentSameTypeRun, ArgBindingError, ArgBindingPlan, ArgSlotMapping,
+    CANONICAL_SYMMETRIC_PAIRS, CallArgSpec, NamedArgFix, bind_named_call_args,
+    check_adjacent_same_type_positional, check_adjacent_same_type_positional_with_opt_outs,
+    is_canonical_symmetric_pair, is_positional_opt_out_name,
 };
+pub use rules::drop_with;
+pub use rules::region_escape::RegionEscapeError;
+pub use rules::semantic_lints;
+/// The fix offered for a name that does not resolve: `Checked::suggests` and `suggest::pick`.
+pub use rules::suggest;
+pub use rules::unsafety::Undecided;
+pub use rules::{const_requires, const_try, context};
+pub use selected::{Projected, Selected};
+pub use stalled::{
+    Stalled, StalledDecision, StalledError, check_deferring, decide_stalled, decide_stalled_listed,
+};
+pub use ty::{
+    Cause, ClosureKind, FulfillError, FulfillErrorKind, Goal, Obligation, Ty, TyList, TyView,
+    TypeCtx, Var, VarKind,
+};
+pub use world::{
+    Adt, AdtHeader, AdtKind, AdtVariantNames, AliasDef, ArgsAfterSelf, Asking, AssocGenerics,
+    AssocItem, AssocKind, AssocParent, AssocTyDef, ClosureFacts, ConstCallStatus, ConstHolds,
+    ConstParams, CoroutineFacts, CtorKind, Def, DiscrRepr, Fetch, Field, FnSig, Hidden, ImplHeader,
+    ImplPolarity, InteriorIs, Missing, Needs, PClause, PathRes, Predicates, Prim, Question,
+    ReadList, Reads, RecordKind, Seal, Shape, SplitSelf, TraitDef, TraitDefaults, TraitFlags,
+    TraitMembers, TypeAttrs, UsingCap, UsingParam, Variant, World, ground_args_digest,
+};
+pub use world::{extract_param_names_from_zir, extract_param_positional_opt_out_from_zir};
 
 use machine::{Machine, Plant};
 
 #[cfg(feature = "typed-lints")]
-pub use rules::dispatch::{ActiveLintMask, TypedLintFinding};
-#[cfg(feature = "typed-lints")]
 pub use blaze_lint_defs::{Level as TypedLintLevel, LintId as TypedLintId};
+#[cfg(feature = "typed-lints")]
+pub use rules::dispatch::{ActiveLintMask, TypedLintFinding};
 
 #[cfg(feature = "typed-lints")]
 type LintRunOpt<'s> = Option<rules::dispatch::LintRun<'s>>;
@@ -327,7 +344,18 @@ fn run<'a, 'w, W: World, C: TypeCtx>(
     plant: Plant,
     interior: stalled::Interior,
 ) -> Result<(Outcome<'a>, Option<AskLog>), CheckError> {
-    run_with_reports(body, reads, ty, hints, plant, interior, None, CheckExtras::default(), None, false)
+    run_with_reports(
+        body,
+        reads,
+        ty,
+        hints,
+        plant,
+        interior,
+        None,
+        CheckExtras::default(),
+        None,
+        false,
+    )
 }
 
 /// Checks one body and returns the late lint findings separately from the checked record.
@@ -347,7 +375,16 @@ pub fn check_with_typed_lints<'a, W: World, C: TypeCtx>(
     let lints = rules::dispatch::LintRun { active, source, findings: &mut findings };
     let reads = Reads::new_in(world);
     let (outcome, _) = run_with_reports(
-        body, reads, ty, hints, Plant::None, stalled::Interior::Gap, Some(lints), CheckExtras::default(), None, false,
+        body,
+        reads,
+        ty,
+        hints,
+        Plant::None,
+        stalled::Interior::Gap,
+        Some(lints),
+        CheckExtras::default(),
+        None,
+        false,
     )?;
     if matches!(&outcome, Outcome::Need(_)) {
         findings.clear();
@@ -374,10 +411,10 @@ impl CallBindings {
         Self(indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::with_seed(0)))
     }
 
-
-
     fn rollback(&mut self, len: usize) {
-        while self.0.len() > len && let Some((_, plan)) = self.0.pop() {
+        while self.0.len() > len
+            && let Some((_, plan)) = self.0.pop()
+        {
             drop(plan);
         }
     }
@@ -391,7 +428,9 @@ pub struct CallArgBinding {
 
 impl CallArgBinding {
     pub(crate) fn lookup(bindings: &[Self], call: ExprId) -> Option<&ArgBindingPlan> {
-        let Ok(index) = bindings.binary_search_by_key(&call, |binding| binding.call) else { return None };
+        let Ok(index) = bindings.binary_search_by_key(&call, |binding| binding.call) else {
+            return None;
+        };
         Some(&bindings.get(index)?.plan)
     }
 }
@@ -411,10 +450,7 @@ pub struct CheckExtrasReport {
 
 impl CheckExtrasReport {
     fn new() -> Self {
-        Self {
-            named_fixes: CapVec::new(),
-            bindings: CapVec::new(),
-        }
+        Self { named_fixes: CapVec::new(), bindings: CapVec::new() }
     }
 
     pub fn binding_plan(&self, call: ExprId) -> Option<&ArgBindingPlan> {
@@ -440,9 +476,9 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
     hints: &Needs,
     extras: CheckExtras<'_>,
 ) -> Result<(Outcome<'a>, CheckExtrasReport), CheckError> {
-    
     let mut sorted = alloc::vec::Vec::<CallArgSpec>::new();
-    ({ crate::error::extend(&mut sorted, extras.named_specs.unwrap_or_default()) }).map_err(error::table_alloc)?;
+    ({ crate::error::extend(&mut sorted, extras.named_specs.unwrap_or_default()) })
+        .map_err(error::table_alloc)?;
     sorted.sort_unstable_by_key(|spec| spec.expr.0);
     let mut previous = None;
     for spec in sorted.iter() {
@@ -454,8 +490,16 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
     let mut report = CheckExtrasReport::new();
     let config = CheckExtras { named_specs: Some(&sorted), ..extras };
     let (outcome, _) = run_with_reports(
-        body, Reads::new_in(world), ty, hints, Plant::None, stalled::Interior::Gap,
-        None, config, Some(&mut report), false,
+        body,
+        Reads::new_in(world),
+        ty,
+        hints,
+        Plant::None,
+        stalled::Interior::Gap,
+        None,
+        config,
+        Some(&mut report),
+        false,
     )?;
     if matches!(&outcome, Outcome::Need(_)) {
         return Ok((outcome, CheckExtrasReport::new()));
@@ -472,7 +516,8 @@ pub fn check_with_named_args<'a, W: World, C: TypeCtx>(
     hints: &Needs,
     specs: &[CallArgSpec],
 ) -> Result<(Outcome<'a>, NamedArgsReport), CheckError> {
-    let extras = CheckExtras { named_specs: Some(specs), collect_named: true, ..CheckExtras::default() };
+    let extras =
+        CheckExtras { named_specs: Some(specs), collect_named: true, ..CheckExtras::default() };
     let (outcome, report) = check_with_extras(body, world, ty, hints, extras)?;
     Ok((outcome, NamedArgsReport { fixes: report.named_fixes, bindings: report.bindings }))
 }
@@ -523,7 +568,8 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
             // The caller guards the buffers across writeback, which may still
             // suspend the check or reject a malformed type handle.
             if let Some(report) = report {
-                ({ report.bindings.try_reserve_exact(m.bindings.0.len()) }).map_err(crate::AllocationCause::from)
+                ({ report.bindings.try_reserve_exact(m.bindings.0.len()) })
+                    .map_err(crate::AllocationCause::from)
                     .map_err(error::table_alloc)?;
                 while let Some((call, plan)) = m.bindings.0.pop() {
                     push_linear(&mut report.bindings, CallArgBinding { call, plan })?;
@@ -542,8 +588,12 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
         }
         // The machine is boxed (its frame was 43 KiB in `run`); `finish_need` takes the reads by
         // value, so the box is opened here, on the two exits that need it.
-        Ok(()) | Err(Stop::Error(_)) if m.reads.holed() => Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(None)), log)),
-        Err(Stop::Need(q)) => Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(Some(q))), log)),
+        Ok(()) | Err(Stop::Error(_)) if m.reads.holed() => {
+            Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(None)), log))
+        }
+        Err(Stop::Need(q)) => {
+            Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(Some(q))), log))
+        }
         Ok(()) => Err(CheckError::Malformed(Malformed::HoleInAnswer)),
         Err(Stop::Error(e)) => Err(e),
     }
@@ -573,7 +623,8 @@ fn writeback_boxed<'a, W: World, C: TypeCtx>(
 /// The size of [`run`]'s frame's one machine handle: a pointer, never the
 /// machine (the frame-size guard: blaze-ladder tests/front2_alias_opaques.rs
 /// `a_seeded_body_checks_on_a_small_stack`).
-const _: () = assert!(core::mem::size_of::<alloc::boxed::Box<u8>>() == core::mem::size_of::<usize>());
+const _: () =
+    assert!(core::mem::size_of::<alloc::boxed::Box<u8>>() == core::mem::size_of::<usize>());
 
 /// `check` with a planted bug of the hole tests (world.rs `HolePlant`).
 #[cfg(test)]

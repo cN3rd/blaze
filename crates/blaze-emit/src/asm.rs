@@ -26,8 +26,7 @@
 
 mod table;
 
-use core::{ops::Range};
-
+use core::ops::Range;
 
 use crate::Code;
 
@@ -133,7 +132,9 @@ enum Lex {
     /// After `//`, `;` (Apple) or a statement's first `#`: up to the newline.
     LineComment,
     /// Inside `/* .. */`; `star` when the last byte was `*`.
-    BlockComment { star: bool },
+    BlockComment {
+        star: bool,
+    },
 }
 
 /// An occurrence of a local number, retaining its exact spelling for diagnostics.
@@ -152,7 +153,8 @@ impl Local {
 
     /// Compare decimal numbers without an integer-size limit. Zero has an empty key.
     fn number<'a>(&self, spellings: &'a [u8]) -> &'a [u8] {
-        let Some((_, mut digits)) = spellings.get(self.token.clone()).and_then(|s| s.split_last()) else {
+        let Some((_, mut digits)) = spellings.get(self.token.clone()).and_then(|s| s.split_last())
+        else {
             return &[];
         };
         while let [b'0', rest @ ..] = digits {
@@ -162,7 +164,11 @@ impl Local {
     }
 
     fn error(&self, spellings: &[u8], why: &'static str) -> AsmError {
-        AsmError { line: self.line, why, token: AsmToken::of(spellings.get(self.token.clone()).unwrap_or_default()) }
+        AsmError {
+            line: self.line,
+            why,
+            token: AsmToken::of(spellings.get(self.token.clone()).unwrap_or_default()),
+        }
     }
 }
 
@@ -223,36 +229,52 @@ impl<'out, 'syms> Assembler<'out, 'syms> {
             self.push(b'/')?;
         }
         if let Lex::BlockComment { .. } = self.lex {
-            return Err(AsmError { line: self.line, why: "an unterminated `/*` comment", token: AsmToken::of(b"/*") });
+            return Err(AsmError {
+                line: self.line,
+                why: "an unterminated `/*` comment",
+                token: AsmToken::of(b"/*"),
+            });
         }
         self.end_statement()?;
         let names = self.spellings.as_slice();
         self.definitions.as_mut_slice().sort_unstable_by(|a, b| {
             (a.number(names), a.at, a.token.start).cmp(&(b.number(names), b.at, b.token.start))
         });
-        for (first, second) in self.definitions.as_slice().iter().zip(self.definitions.as_slice().iter().skip(1)) {
+        for (first, second) in
+            self.definitions.as_slice().iter().zip(self.definitions.as_slice().iter().skip(1))
+        {
             if first.at == second.at && first.number(names) == second.number(names) {
-                return Err(second.error(names, "a local label defined twice at the same instruction address"));
+                return Err(second
+                    .error(names, "a local label defined twice at the same instruction address"));
             }
         }
         for (branch, field, word) in self.branches.as_slice().iter() {
             let number = branch.number(names);
             // A definition immediately before a branch is at its PC and is backward.
-            let next = self.definitions.as_slice().partition_point(|d| (d.number(names), d.at) <= (number, branch.at));
+            let next = self
+                .definitions
+                .as_slice()
+                .partition_point(|d| (d.number(names), d.at) <= (number, branch.at));
             let target = if names.get(branch.token.clone()).and_then(|s| s.last()) == Some(&b'f') {
                 self.definitions.as_slice().get(next)
             } else {
                 next.checked_sub(1).and_then(|i| self.definitions.as_slice().get(i))
             };
-            let target = target.filter(|d| d.number(names) == number)
+            let target = target
+                .filter(|d| d.number(names) == number)
                 .ok_or_else(|| branch.error(names, "no local label in the requested direction"))?;
             let delta = (target.at as i128) - (branch.at as i128);
             let Ok(bytes) = i64::try_from(delta) else {
                 return Err(branch.error(names, "local label displacement exceeds signed 64 bits"));
             };
-            let patched = field.patch(*word, bytes)
-                .ok_or_else(|| branch.error(names, "local label outside this branch's displacement range"))?;
-            let dst = self.out.bytes.get_mut(branch.at..).and_then(|s| s.first_chunk_mut::<4>())
+            let patched = field.patch(*word, bytes).ok_or_else(|| {
+                branch.error(names, "local label outside this branch's displacement range")
+            })?;
+            let dst = self
+                .out
+                .bytes
+                .get_mut(branch.at..)
+                .and_then(|s| s.first_chunk_mut::<4>())
                 .ok_or_else(|| branch.error(names, "local branch patch outside the code buffer"))?;
             *dst = patched.to_le_bytes();
         }
@@ -293,7 +315,11 @@ impl<'out, 'syms> Assembler<'out, 'syms> {
                             // A comment separates tokens. Dropping it outright
                             // would read `#1/**/2` as the immediate `#12`.
                             if self.len < STATEMENT_MOST
-                                && self.statement.get(..self.len).and_then(|s| s.last()).is_some_and(|b| !b.is_ascii_whitespace())
+                                && self
+                                    .statement
+                                    .get(..self.len)
+                                    .and_then(|s| s.last())
+                                    .is_some_and(|b| !b.is_ascii_whitespace())
                             {
                                 self.push(b' ')?;
                             }
@@ -314,8 +340,13 @@ impl<'out, 'syms> Assembler<'out, 'syms> {
                         let token = trim(self.statement.get(..self.len).unwrap_or(&self.statement));
                         let digits = token.strip_suffix(b":").unwrap_or_default();
                         if !digits.is_empty() && digits.iter().all(u8::is_ascii_digit) {
-                            { 
-                                self.definitions.push(Local::new(&mut self.spellings, token, self.out.bytes.len(), self.statement_line));
+                            {
+                                self.definitions.push(Local::new(
+                                    &mut self.spellings,
+                                    token,
+                                    self.out.bytes.len(),
+                                    self.statement_line,
+                                ));
                             };
                             self.len = 0;
                             self.blank = true;
@@ -372,11 +403,15 @@ impl<'out, 'syms> Assembler<'out, 'syms> {
         }
         self.blank = true;
         let text = trim(self.statement.get(..len).unwrap_or(&self.statement));
-        let instruction = table::assemble(text).map_err(|(why, token)| AsmError { line, why, token: AsmToken::of(token) })?;
+        let instruction = table::assemble(text).map_err(|(why, token)| AsmError {
+            line,
+            why,
+            token: AsmToken::of(token),
+        })?;
         match instruction {
             table::Instruction::Word(word) => self.out.bytes.extend_from_slice(&word.to_le_bytes()),
             table::Instruction::Branch { word, field, target } => {
-                { 
+                {
                     let local = Local::new(&mut self.spellings, target, self.out.bytes.len(), line);
                     self.branches.push((local, field, word));
                 };
@@ -384,25 +419,37 @@ impl<'out, 'syms> Assembler<'out, 'syms> {
             }
             table::Instruction::SymCall { sym, link } => {
                 let Some(&target) = self.syms.get(sym as usize) else {
-                    return Err(AsmError { line, why: "a `sym` operand index out of range", token: AsmToken::of(text) });
+                    return Err(AsmError {
+                        line,
+                        why: "a `sym` operand index out of range",
+                        token: AsmToken::of(text),
+                    });
                 };
                 let Ok(at) = u32::try_from(self.out.bytes.len()) else {
-                    return Err(AsmError { line, why: "assembly past 4 GiB", token: AsmToken::of(text) });
+                    return Err(AsmError {
+                        line,
+                        why: "assembly past 4 GiB",
+                        token: AsmToken::of(text),
+                    });
                 };
-                { 
+                {
                     self.sym_sites.push(SymSite { at, sym, link });
                 };
                 let branch_word = if link { enc::blr(X16) } else { enc::br(X16) };
                 match target {
                     SymTarget::Record { .. } => {
                         self.out.bytes.extend_from_slice(&enc::adrp(X16, 0).to_le_bytes());
-                        self.out.bytes.extend_from_slice(&enc::ldr(Size::X, X16, X16, 0).to_le_bytes());
+                        self.out
+                            .bytes
+                            .extend_from_slice(&enc::ldr(Size::X, X16, X16, 0).to_le_bytes());
                         self.out.bytes.extend_from_slice(&branch_word.to_le_bytes());
                     }
                     SymTarget::Literal { via, .. } => {
                         self.out.bytes.extend_from_slice(&enc::ldr_lit(X16, 0).to_le_bytes());
                         if via == Via::Slot {
-                            self.out.bytes.extend_from_slice(&enc::ldr(Size::X, X16, X16, 0).to_le_bytes());
+                            self.out
+                                .bytes
+                                .extend_from_slice(&enc::ldr(Size::X, X16, X16, 0).to_le_bytes());
                         }
                         self.out.bytes.extend_from_slice(&branch_word.to_le_bytes());
                     }

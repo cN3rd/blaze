@@ -16,23 +16,52 @@ pub(crate) struct Format(blaze_lir::soft_float::Format);
 impl Format {
     pub(crate) const fn of(f: FloatTy) -> Self {
         let ty = match f {
-            FloatTy::F16 => blaze_lir::Ty::F16, FloatTy::F32 => blaze_lir::Ty::F32,
-            FloatTy::F64 => blaze_lir::Ty::F64, FloatTy::F128 => blaze_lir::Ty::F128,
+            FloatTy::F16 => blaze_lir::Ty::F16,
+            FloatTy::F32 => blaze_lir::Ty::F32,
+            FloatTy::F64 => blaze_lir::Ty::F64,
+            FloatTy::F128 => blaze_lir::Ty::F128,
         };
-        match blaze_lir::soft_float::Format::of(ty) { Some(f) => Self(f), None => panic!("float type"), }
+        match blaze_lir::soft_float::Format::of(ty) {
+            Some(f) => Self(f),
+            None => panic!("float type"),
+        }
     }
-    pub(crate) const fn width(self) -> u32 { self.0.width() }
-    pub(crate) const fn sign(self) -> u128 { self.0.sign() }
-    pub(crate) const fn nan(self) -> u128 { self.0.nan() }
-    pub(crate) fn add(self, a: u128, b: u128) -> u128 { self.0.add(a, b) }
-    pub(crate) fn sub(self, a: u128, b: u128) -> u128 { self.0.sub(a, b) }
-    pub(crate) fn mul(self, a: u128, b: u128) -> u128 { self.0.mul(a, b) }
-    pub(crate) fn div(self, a: u128, b: u128) -> u128 { self.0.div(a, b) }
-    pub(crate) fn rem(self, a: u128, b: u128) -> u128 { self.0.rem(a, b) }
-    pub(crate) fn compare(self, a: u128, b: u128) -> Option<Ordering> { self.0.compare(a, b) }
-    pub(crate) fn convert(self, to: Self, a: u128) -> u128 { self.0.convert(to.0, a) }
-    pub(crate) fn from_int(self, negative: bool, magnitude: u128) -> u128 { self.0.from_int(negative, magnitude) }
-    pub(crate) fn to_int(self, a: u128, bits: u32, signed: bool) -> u128 { self.0.to_int(a, bits, signed) }
+    pub(crate) const fn width(self) -> u32 {
+        self.0.width()
+    }
+    pub(crate) const fn sign(self) -> u128 {
+        self.0.sign()
+    }
+    pub(crate) const fn nan(self) -> u128 {
+        self.0.nan()
+    }
+    pub(crate) fn add(self, a: u128, b: u128) -> u128 {
+        self.0.add(a, b)
+    }
+    pub(crate) fn sub(self, a: u128, b: u128) -> u128 {
+        self.0.sub(a, b)
+    }
+    pub(crate) fn mul(self, a: u128, b: u128) -> u128 {
+        self.0.mul(a, b)
+    }
+    pub(crate) fn div(self, a: u128, b: u128) -> u128 {
+        self.0.div(a, b)
+    }
+    pub(crate) fn rem(self, a: u128, b: u128) -> u128 {
+        self.0.rem(a, b)
+    }
+    pub(crate) fn compare(self, a: u128, b: u128) -> Option<Ordering> {
+        self.0.compare(a, b)
+    }
+    pub(crate) fn convert(self, to: Self, a: u128) -> u128 {
+        self.0.convert(to.0, a)
+    }
+    pub(crate) fn from_int(self, negative: bool, magnitude: u128) -> u128 {
+        self.0.from_int(negative, magnitude)
+    }
+    pub(crate) fn to_int(self, a: u128, bits: u32, signed: bool) -> u128 {
+        self.0.to_int(a, bits, signed)
+    }
     pub(crate) fn parse(self, text: &str) -> Result<u128, Refusal> {
         self.0.parse(text).map_err(|_| Refusal::Literal(LitError::NotThatKind))
     }
@@ -40,7 +69,9 @@ impl Format {
 
 /// Integer narrowing has just one failure, with no payload. Name the range
 /// that failed in the evaluator's vocabulary at each conversion.
-pub(crate) fn integer_overflow(reason: Refusal) -> impl FnOnce(core::num::TryFromIntError) -> Refusal {
+pub(crate) fn integer_overflow(
+    reason: Refusal,
+) -> impl FnOnce(core::num::TryFromIntError) -> Refusal {
     move |_| reason
 }
 
@@ -56,13 +87,35 @@ pub fn int_info_for_layout(n: PNode, layout: TargetLayout) -> Option<(u32, bool)
         PNode::Uint(u) => (uint_bits(u, layout), false),
         PNode::Bool => (8, false),
         PNode::Char => (32, false),
-        PNode::Float(_) | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..)
-        | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
-        | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..)
-        | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..)
-        | PNode::Coroutine { .. } | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..)
-        | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-        | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
+        PNode::Float(_)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Tuple(_)
+        | PNode::Record(..)
+        | PNode::Union(_)
+        | PNode::Ref(..)
+        | PNode::OutRef(_)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(_)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(_)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(_)
+        | PNode::Dynamic(_)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(_)
         | PNode::Foreign(_) => return None,
     };
     // A malformed portable table can construct Bits directly with any NonZeroU8.
@@ -111,11 +164,23 @@ pub fn sext(v: u128, bits: u32) -> i128 {
 }
 
 pub(crate) fn smin(bits: u32) -> i128 {
-    if bits == 0 { 0 } else if bits >= 128 { i128::MIN } else { -(1i128 << (bits - 1)) }
+    if bits == 0 {
+        0
+    } else if bits >= 128 {
+        i128::MIN
+    } else {
+        -(1i128 << (bits - 1))
+    }
 }
 
 pub(crate) fn smax(bits: u32) -> i128 {
-    if bits == 0 { 0 } else if bits >= 128 { i128::MAX } else { (1i128 << (bits - 1)) - 1 }
+    if bits == 0 {
+        0
+    } else if bits >= 128 {
+        i128::MAX
+    } else {
+        (1i128 << (bits - 1)) - 1
+    }
 }
 
 pub(crate) fn umax(bits: u32) -> u128 {
@@ -126,7 +191,15 @@ pub(crate) fn umax(bits: u32) -> u128 {
 /// Binary Operators" and "Constant evaluation"): overflow, division by zero and a shift past
 /// the width are errors, not wraps. `plant` is the tests' control ([`Plant`]); `Plant::None`
 /// outside them.
-pub fn int_binop(op: BinOp, a: u128, b: u128, bits: u32, signed: bool, rhs: (u32, bool), plant: Plant) -> Result<u128, Refusal> {
+pub fn int_binop(
+    op: BinOp,
+    a: u128,
+    b: u128,
+    bits: u32,
+    signed: bool,
+    rhs: (u32, bool),
+    plant: Plant,
+) -> Result<u128, Refusal> {
     if !(1..=128).contains(&bits) || !(1..=128).contains(&rhs.0) {
         return Err(Refusal::Malformed { what: "an integer width outside 1..=128" });
     }
@@ -154,7 +227,14 @@ pub fn int_binop(op: BinOp, a: u128, b: u128, bits: u32, signed: bool, rhs: (u32
         BinOp::Add if signed => fit_s(Arith::Add, x.checked_add(y))?,
         BinOp::Add => fit_u(Arith::Add, a.checked_add(b))?,
         BinOp::Sub if signed => fit_s(Arith::Sub, x.checked_sub(y))?,
-        BinOp::Sub => fit_u(Arith::Sub, a.checked_sub(b).or(if plant == Plant::WrapOnOverflow { Some(a.wrapping_sub(b)) } else { None }))?,
+        BinOp::Sub => fit_u(
+            Arith::Sub,
+            a.checked_sub(b).or(if plant == Plant::WrapOnOverflow {
+                Some(a.wrapping_sub(b))
+            } else {
+                None
+            }),
+        )?,
         BinOp::Mul if signed => fit_s(Arith::Mul, x.checked_mul(y))?,
         BinOp::Mul => fit_u(Arith::Mul, a.checked_mul(b))?,
         BinOp::Div | BinOp::Rem => {
@@ -163,7 +243,9 @@ pub fn int_binop(op: BinOp, a: u128, b: u128, bits: u32, signed: bool, rhs: (u32
             }
             if signed {
                 if x == smin(bits) && y == -1 {
-                    return Err(Refusal::Overflow { op: if op == BinOp::Div { Arith::Div } else { Arith::Rem } });
+                    return Err(Refusal::Overflow {
+                        op: if op == BinOp::Div { Arith::Div } else { Arith::Rem },
+                    });
                 }
                 let r = if op == BinOp::Div { x / y } else { x % y };
                 mask(u128::from_ne_bytes(r.to_ne_bytes()), bits)
@@ -201,7 +283,9 @@ pub fn int_binop(op: BinOp, a: u128, b: u128, bits: u32, signed: bool, rhs: (u32
         BinOp::Le => u128::from(if signed { x <= y } else { a <= b }),
         BinOp::Gt => u128::from(if signed { x > y } else { a > b }),
         BinOp::Ge => u128::from(if signed { x >= y } else { a >= b }),
-        BinOp::And | BinOp::Or => return Err(Refusal::Malformed { what: "a short-circuit operator as arithmetic" }),
+        BinOp::And | BinOp::Or => {
+            return Err(Refusal::Malformed { what: "a short-circuit operator as arithmetic" });
+        }
     })
 }
 
@@ -235,7 +319,9 @@ pub fn float_binop(op: BinOp, ty: FloatTy, a: u128, b: u128) -> Result<u128, Ref
         return Err(Refusal::Malformed { what: "an oversized float operand" });
     }
     let holds = |want: fn(Option<Ordering>) -> bool| Ok(u128::from(want(float_cmp(ty, a, b))));
-    let apply = |single: fn(f32, f32) -> f32, double: fn(f64, f64) -> f64, soft: fn(Format, u128, u128) -> u128| {
+    let apply = |single: fn(f32, f32) -> f32,
+                 double: fn(f64, f64) -> f64,
+                 soft: fn(Format, u128, u128) -> u128| {
         // Native operations can choose different NaN signs and payloads on
         // different hosts. Use the same preferred NaN as the software formats.
         Ok(match ty {
@@ -271,9 +357,13 @@ pub fn float_binop(op: BinOp, ty: FloatTy, a: u128, b: u128) -> Result<u128, Ref
         BinOp::Mul => apply(|x, y| x * y, |x, y| x * y, Format::mul),
         BinOp::Div => apply(|x, y| x / y, |x, y| x / y, Format::div),
         BinOp::Rem => apply(|x, y| x % y, |x, y| x % y, Format::rem),
-        BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr | BinOp::And | BinOp::Or => {
-            Err(Refusal::Malformed { what: "a bit operator on a float" })
-        }
+        BinOp::BitAnd
+        | BinOp::BitOr
+        | BinOp::BitXor
+        | BinOp::Shl
+        | BinOp::Shr
+        | BinOp::And
+        | BinOp::Or => Err(Refusal::Malformed { what: "a bit operator on a float" }),
     }
 }
 
@@ -286,7 +376,12 @@ pub fn num_cast(from: PNode, to: PNode, bits: u128) -> Result<u128, Refusal> {
 }
 
 /// Cast scalar bits using the target width for both word integers and raw pointers.
-pub fn num_cast_for_layout(from: PNode, to: PNode, value: u128, layout: TargetLayout) -> Result<u128, Refusal> {
+pub fn num_cast_for_layout(
+    from: PNode,
+    to: PNode,
+    value: u128,
+    layout: TargetLayout,
+) -> Result<u128, Refusal> {
     let malformed = |what: &'static str| Refusal::Malformed { what };
     let a = value;
     if from != to && (to == PNode::Bool || (to == PNode::Char && from != PNode::Uint(UintTy::U8))) {
@@ -303,14 +398,17 @@ pub fn num_cast_for_layout(from: PNode, to: PNode, value: u128, layout: TargetLa
         if let PNode::Float(tf) = to {
             return Ok(Format::of(ff).convert(Format::of(tf), a));
         }
-        let (width, signed) = int_info_for_layout(to, layout).ok_or(malformed("a float cast to this type"))?;
+        let (width, signed) =
+            int_info_for_layout(to, layout).ok_or(malformed("a float cast to this type"))?;
         return Ok(Format::of(ff).to_int(a, width, signed));
     }
     if matches!(from, PNode::Bool | PNode::Char) && matches!(to, PNode::Float(_) | PNode::Ptr(..)) {
         return Err(malformed("a bool or char cast to a float or pointer"));
     }
-    let (width, signed) = int_info_for_layout(from, layout).ok_or(malformed("a cast from this type"))?;
-    let wide = if signed { u128::from_ne_bytes(sext(a, width).to_ne_bytes()) } else { mask(a, width) };
+    let (width, signed) =
+        int_info_for_layout(from, layout).ok_or(malformed("a cast from this type"))?;
+    let wide =
+        if signed { u128::from_ne_bytes(sext(a, width).to_ne_bytes()) } else { mask(a, width) };
     if let PNode::Float(tf) = to {
         let negative = signed && wide >> 127 != 0;
         let magnitude = if negative { wide.wrapping_neg() } else { wide };

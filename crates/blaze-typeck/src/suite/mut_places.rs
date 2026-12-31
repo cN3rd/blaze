@@ -70,17 +70,45 @@ fn world() -> Fx {
     let bytes_impl = fx.imp("impl Bytes", 0, bytes, None, &[], Vec::new());
     let m_bytes = fx.r(Mutbl::Mut, bytes);
     fx.impl_fn(bytes_impl, "push", true, &[m_bytes, u8_], unit);
-    fx.imp("impl Index<usize> for Bytes", 0, bytes, Some((index, &[usize_])), &[("Output", u8_)], Vec::new());
-    fx.imp("impl IndexMut<usize> for Bytes", 0, bytes, Some((index_mut, &[usize_])), &[], Vec::new());
+    fx.imp(
+        "impl Index<usize> for Bytes",
+        0,
+        bytes,
+        Some((index, &[usize_])),
+        &[("Output", u8_)],
+        Vec::new(),
+    );
+    fx.imp(
+        "impl IndexMut<usize> for Bytes",
+        0,
+        bytes,
+        Some((index_mut, &[usize_])),
+        &[],
+        Vec::new(),
+    );
     // `Fixed`: `Index` only (a `HashMap`'s shape, whose `m[k] = v` is E0596).
     let fixed_k = fx.strukt("Fixed", 0, &[]);
     let fixed = fx.adt(fixed_k, &[]);
-    fx.imp("impl Index<usize> for Fixed", 0, fixed, Some((index, &[usize_])), &[("Output", u8_)], Vec::new());
+    fx.imp(
+        "impl Index<usize> for Fixed",
+        0,
+        fixed,
+        Some((index, &[usize_])),
+        &[("Output", u8_)],
+        Vec::new(),
+    );
     // `Raw`: `Index` only, its element a raw pointer written through.
     let raw_k = fx.strukt("Raw", 0, &[]);
     let raw = fx.adt(raw_k, &[]);
     let p_u8 = fx.ty(crate::portable::PNode::Ptr(Mutbl::Mut, u8_));
-    fx.imp("impl Index<usize> for Raw", 0, raw, Some((index, &[usize_])), &[("Output", p_u8)], Vec::new());
+    fx.imp(
+        "impl Index<usize> for Raw",
+        0,
+        raw,
+        Some((index, &[usize_])),
+        &[("Output", p_u8)],
+        Vec::new(),
+    );
     let (m_fixed, r_raw) = (fx.r(Mutbl::Mut, fixed), fx.r(Mutbl::Not, raw));
     fx.func("e_shapes", 0, &[m_bytes], unit, Vec::new());
     fx.func("f_fixed", 0, &[m_fixed], unit, Vec::new());
@@ -88,14 +116,35 @@ fn world() -> Fx {
     // `Grid`: rows of `Bytes`; `Pairs`: elements with a field.
     let grid_k = fx.strukt("Grid", 0, &[]);
     let grid = fx.adt(grid_k, &[]);
-    fx.imp("impl Index<usize> for Grid", 0, grid, Some((index, &[usize_])), &[("Output", bytes)], Vec::new());
+    fx.imp(
+        "impl Index<usize> for Grid",
+        0,
+        grid,
+        Some((index, &[usize_])),
+        &[("Output", bytes)],
+        Vec::new(),
+    );
     fx.imp("impl IndexMut<usize> for Grid", 0, grid, Some((index_mut, &[usize_])), &[], Vec::new());
     let pair_k = fx.strukt("Pair", 0, &[("f", u8_)]);
     let pair = fx.adt(pair_k, &[]);
     let pairs_k = fx.strukt("Pairs", 0, &[]);
     let pairs = fx.adt(pairs_k, &[]);
-    fx.imp("impl Index<usize> for Pairs", 0, pairs, Some((index, &[usize_])), &[("Output", pair)], Vec::new());
-    fx.imp("impl IndexMut<usize> for Pairs", 0, pairs, Some((index_mut, &[usize_])), &[], Vec::new());
+    fx.imp(
+        "impl Index<usize> for Pairs",
+        0,
+        pairs,
+        Some((index, &[usize_])),
+        &[("Output", pair)],
+        Vec::new(),
+    );
+    fx.imp(
+        "impl IndexMut<usize> for Pairs",
+        0,
+        pairs,
+        Some((index_mut, &[usize_])),
+        &[],
+        Vec::new(),
+    );
     let (m_grid, m_pairs) = (fx.r(Mutbl::Mut, grid), fx.r(Mutbl::Mut, pairs));
     fx.func("h_nested", 0, &[m_grid, m_pairs], unit, Vec::new());
 
@@ -167,7 +216,11 @@ fn a_mutable_place_through_an_overloaded_deref_calls_deref_mut() {
     let fx = world();
     let (e, c) = push_case(&fx, "a_method", false);
     assert!(c.diags.is_empty(), "a_method: {:?}", c.diags);
-    assert_eq!(adjusts(&fx, &c, e), "* -> B, *DerefMut -> Bytes, &mut 2φ -> &mut Bytes", "a_method");
+    assert_eq!(
+        adjusts(&fx, &c, e),
+        "* -> B, *DerefMut -> Bytes, &mut 2φ -> &mut Bytes",
+        "a_method"
+    );
 
     let (e, c) = push_case(&fx, "b_explicit", true);
     assert!(c.diags.is_empty(), "b_explicit: {:?}", c.diags);
@@ -179,7 +232,11 @@ fn a_mutable_place_through_an_overloaded_deref_calls_deref_mut() {
 
     let (e, c) = push_case(&fx, "d_deref_only", false);
     assert!(c.diags.is_empty(), "d_deref_only: {:?}", c.diags);
-    assert_eq!(adjusts(&fx, &c, e), "* -> R, *Deref -> Bytes, &mut 2φ -> &mut Bytes", "d_deref_only");
+    assert_eq!(
+        adjusts(&fx, &c, e),
+        "* -> R, *Deref -> Bytes, &mut 2φ -> &mut Bytes",
+        "d_deref_only"
+    );
 }
 
 /// `v[i]` on `v: &mut Bytes` (one statement each, `v` a fresh use) and the index expression.
@@ -288,7 +345,10 @@ fn a_mutable_place_through_an_index_without_index_mut_is_e0596() {
     let root = bb.block(&[s], None);
     let c = check_body(&fx, &bb, fx.key_of("g_raw"), root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "g_raw: {:?}", c.diags);
-    assert!(!c.index_is_mut(place), "a write through the raw pointer `r[0]` holds needs no `IndexMut`");
+    assert!(
+        !c.index_is_mut(place),
+        "a write through the raw pointer `r[0]` holds needs no `IndexMut`"
+    );
 }
 
 /// Nested places select `IndexMut` at every overloaded index on the chain:
@@ -334,6 +394,9 @@ fn nested_places_and_a_mut_self_receiver_select_index_mut() {
     let mut want = std::vec![row, cell, elem, recv];
     want.sort();
     let got: Vec<ExprId> = c.index_mut.iter().copied().collect();
-    assert_eq!(got, want, "`g[0][1] =`: both; `p[0].f =`: `p[0]`; `g[1].push()`: `g[1]`; a read: none");
+    assert_eq!(
+        got, want,
+        "`g[0][1] =`: both; `p[0].f =`: `p[0]`; `g[1].push()`: `g[1]`; a read: none"
+    );
     assert!(!c.index_is_mut(row_r) && !c.index_is_mut(cell_r));
 }

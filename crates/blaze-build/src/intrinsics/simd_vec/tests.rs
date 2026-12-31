@@ -68,11 +68,24 @@ fn reduce_and_saturate() {
     let max = {
         let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
         let needs_drop = |_: PTy| false;
-        let mut icx = IntrinsicCx { layouts: &mut ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: VaListKind::Ptr };
+        let mut icx = IntrinsicCx {
+            layouts: &mut ls,
+            cx: &mut cx,
+            needs_drop: &needs_drop,
+            ub_checks: crate::UbChecks::Off,
+            overflow_checks: crate::OverflowChecks::Off,
+            va_list: VaListKind::Ptr,
+        };
         // `vqsubq_u8(x, y)`
         let generics = [GenericArg::Ty(u8x16)];
         let args = [Arg::Place(addrs[0]), Arg::Place(addrs[1])];
-        let sub = Call { which: Which::Simd(SimdOp::SaturatingSub), generics: &generics, args: &args, ret: u8x16, site: None };
+        let sub = Call {
+            which: Which::Simd(SimdOp::SaturatingSub),
+            generics: &generics,
+            args: &args,
+            ret: u8x16,
+            site: None,
+        };
         let diff = match build(&mut b, &sub, &mut icx) {
             Ok(Out::At(v)) => v,
             Ok(other) => panic!("not a vector temporary: {other:?}"),
@@ -81,7 +94,13 @@ fn reduce_and_saturate() {
         // `vmaxvq_u8(diff)`
         let generics = [GenericArg::Ty(u8x16), GenericArg::Ty(u8_)];
         let args = [Arg::Place(diff)];
-        let reduce = Call { which: Which::Simd(SimdOp::ReduceMax), generics: &generics, args: &args, ret: u8_, site: None };
+        let reduce = Call {
+            which: Which::Simd(SimdOp::ReduceMax),
+            generics: &generics,
+            args: &args,
+            ret: u8_,
+            site: None,
+        };
         match build(&mut b, &reduce, &mut icx) {
             Ok(Out::Scalar(v)) => v,
             Ok(other) => panic!("not a scalar: {other:?}"),
@@ -159,10 +178,23 @@ fn wide_cast_and_reduce_sum() {
     let sum = {
         let mut cx = LayoutCx { ground: &mut g.t, facts: &w };
         let needs_drop = |_: PTy| false;
-        let mut icx = IntrinsicCx { layouts: &mut ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: VaListKind::Ptr };
+        let mut icx = IntrinsicCx {
+            layouts: &mut ls,
+            cx: &mut cx,
+            needs_drop: &needs_drop,
+            ub_checks: crate::UbChecks::Off,
+            overflow_checks: crate::OverflowChecks::Off,
+            va_list: VaListKind::Ptr,
+        };
         let cast_generics = [GenericArg::Ty(u16x32), GenericArg::Ty(u32x32)];
         let cast_args = [Arg::Place(addr)];
-        let cast_call = Call { which: Which::Simd(SimdOp::As), generics: &cast_generics, args: &cast_args, ret: u32x32, site: None };
+        let cast_call = Call {
+            which: Which::Simd(SimdOp::As),
+            generics: &cast_generics,
+            args: &cast_args,
+            ret: u32x32,
+            site: None,
+        };
         let widened = match build(&mut b, &cast_call, &mut icx) {
             Ok(Out::At(v)) => v,
             Ok(other) => panic!("not a vector temporary: {other:?}"),
@@ -170,7 +202,13 @@ fn wide_cast_and_reduce_sum() {
         };
         let red_generics = [GenericArg::Ty(u32x32), GenericArg::Ty(u32_)];
         let red_args = [Arg::Place(widened), Arg::Scalar(init)];
-        let red_call = Call { which: Which::Simd(SimdOp::ReduceAddOrdered), generics: &red_generics, args: &red_args, ret: u32_, site: None };
+        let red_call = Call {
+            which: Which::Simd(SimdOp::ReduceAddOrdered),
+            generics: &red_generics,
+            args: &red_args,
+            ret: u32_,
+            site: None,
+        };
         match build(&mut b, &red_call, &mut icx) {
             Ok(Out::Scalar(v)) => v,
             Ok(other) => panic!("not a scalar: {other:?}"),

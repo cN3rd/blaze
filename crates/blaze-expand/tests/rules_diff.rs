@@ -7,18 +7,23 @@
 //! repetitions, the metavariable expressions, the 2021 `expr` rules), the engine's own bound,
 //! and planted differences the oracle must catch.
 
-
 extern crate alloc;
 
 #[path = "../examples/rules_compare/compare.rs"]
 mod compare;
 
-use alloc::{borrow::ToOwned, boxed::Box, format, string::{String, ToString}, vec::Vec};
+use alloc::{
+    borrow::ToOwned,
+    boxed::Box,
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
 use blaze_expand::{
-    Call, CallSite, Ctx, DefAt, DefSite, Edition, ExpandCx, ExpandError, Expanded, Export,
-    HostAsk, HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, Place, PlaceOf,
-    ProcCall, Produced, RulesLimit, Spacing, TokenKind, TokenOrigin, TokenStream,
-    expand_prepared, lex, prepare,
+    Call, CallSite, Ctx, DefAt, DefSite, Edition, ExpandCx, ExpandError, Expanded, Export, HostAsk,
+    HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, Place, PlaceOf, ProcCall,
+    Produced, RulesLimit, Spacing, TokenKind, TokenOrigin, TokenStream, expand_prepared, lex,
+    prepare,
 };
 use blaze_ids::id::{ContentId, CrateItemKey};
 
@@ -39,11 +44,7 @@ impl ExpandCx for NoCx {
     fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
         Ok(Place::Number(1))
     }
-    fn run_proc_macro(
-        &self,
-        _: &MacroDefinition,
-        _: ProcCall<'_>,
-    ) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed })
     }
 }
@@ -112,9 +113,10 @@ fn text(result: &Result<Expanded, ExpandError>) -> String {
         Ok(Expanded::Expansion(exp)) => (0..exp.tokens.len())
             .map(|at| match exp.tokens.tokens()[at].kind {
                 TokenKind::Punct { char, .. } => char.to_string(),
-                TokenKind::Ident { .. } | TokenKind::Literal { .. } | TokenKind::Open(_) | TokenKind::Close(_) => {
-                    exp.tokens.text_at(at).to_owned()
-                }
+                TokenKind::Ident { .. }
+                | TokenKind::Literal { .. }
+                | TokenKind::Open(_)
+                | TokenKind::Close(_) => exp.tokens.text_at(at).to_owned(),
             })
             .collect::<Vec<_>>()
             .join(" "),
@@ -175,8 +177,12 @@ fn repetitions_agree() {
 fn fragments_agree() {
     let body = "($v:vis $i:ident $t:ty, $p:pat, $e:expr, $s:stmt, $b:block, $l:lifetime, \
         $m:meta, $pa:path, $lit:literal, $it:item, $tt:tt) => { $v $i $t $p $e $s $b $l $m $pa $lit $it $tt }";
-    let _ = agree(body, "pub(crate) x Vec<u8>, Some(_), a + b * c, let y = 2, { 1 }, 'a, \
-        derive(Debug), a::b::<C>, -1, fn f() {}, [z]", E21);
+    let _ = agree(
+        body,
+        "pub(crate) x Vec<u8>, Some(_), a + b * c, let y = 2, { 1 }, 'a, \
+        derive(Debug), a::b::<C>, -1, fn f() {}, [z]",
+        E21,
+    );
     // An expression put before a method call and a type before `<`.
     let _ = agree("($e:expr) => { $e.len() }", "a + b", E21);
     let _ = agree("($e:expr) => { $e.len() }", "-1", E21);
@@ -213,7 +219,10 @@ fn a_definition_deeper_than_the_bound_is_refused_by_name() {
     // parser did, and needed a 256 MiB stack here).
     let result = expanded(&body, "", E21);
     assert!(
-        matches!(&result, Err(ExpandError::RulesBound { bound: RulesLimit::Depth, call: None, .. })),
+        matches!(
+            &result,
+            Err(ExpandError::RulesBound { bound: RulesLimit::Depth, call: None, .. })
+        ),
         "a template nested {depth} deep: {result:?}"
     );
 }
@@ -242,7 +251,9 @@ fn the_oracle_catches_planted_differences() {
             for at in 0..copy.len() {
                 let token = copy.tokens()[at];
                 let kind = match (at, token.kind) {
-                    (0, TokenKind::Ident { raw, .. }) => TokenKind::Ident { raw, spacing: Spacing::JointHidden },
+                    (0, TokenKind::Ident { raw, .. }) => {
+                        TokenKind::Ident { raw, spacing: Spacing::JointHidden }
+                    }
                     (_, kind) => kind,
                 };
                 let ctx = ok(out.import_ctx(&copy, token.ctx), "imports");
@@ -252,26 +263,29 @@ fn the_oracle_catches_planted_differences() {
         }),
         ("move an origin", |exp| exp.origins[1] = TokenOrigin::Def(0)),
         ("name another arm", |exp| exp.arm = Some(7)),
-        ("lose a nested call", |exp| exp.nested.push(blaze_expand::NestedCall {
-            kind: blaze_expand::NestedKind::FnLike,
-            path: blaze_expand::Range { start: 0, end: 1 },
-            name: None,
-            args: blaze_expand::Range { start: 1, end: 2 },
-            params: None,
-            scope: blaze_expand::PathScope::AsWritten,
-        })),
+        ("lose a nested call", |exp| {
+            exp.nested.push(blaze_expand::NestedCall {
+                kind: blaze_expand::NestedKind::FnLike,
+                path: blaze_expand::Range { start: 0, end: 1 },
+                name: None,
+                args: blaze_expand::Range { start: 1, end: 2 },
+                params: None,
+                scope: blaze_expand::PathScope::AsWritten,
+            })
+        }),
     ];
     for (what, plant) in plants {
         let mut planted = fresh();
         let Ok(Expanded::Expansion(exp)) = &mut planted else { panic!("expands") };
         plant(exp);
         let found = compare(&base, &planted);
-        let class_ok = matches!((what, &found),
+        let class_ok = matches!(
+            (what, &found),
             ("drop the last token", Some(Difference::Len { .. }))
-            | ("make a token joint", Some(Difference::Token { .. }))
-            | ("move an origin", Some(Difference::Origin { .. }))
-            | ("name another arm", Some(Difference::Arm { .. }))
-            | ("lose a nested call", Some(Difference::Nested))
+                | ("make a token joint", Some(Difference::Token { .. }))
+                | ("move an origin", Some(Difference::Origin { .. }))
+                | ("name another arm", Some(Difference::Arm { .. }))
+                | ("lose a nested call", Some(Difference::Nested))
         );
         assert!(class_ok, "planted `{what}`, found {found:?}");
         // And the rendering the recordings hold sees it too.

@@ -3,7 +3,6 @@
 //! `macro_parser.rs`), on explicit lists in the call's frame. A position's bindings are cons
 //! cells shared with the positions it forked from, built into a tree only for the match kept.
 
-
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
 
@@ -13,9 +12,10 @@ use parser::PrefixEntryPoint;
 
 use super::{
     Arm, At, Bound, CallError, DEPTH_BOUND, Engine, Frag, Loc, Msg, NONE, RepKind, SITE, Sep,
-    failure::Tracker, push_match,
-    linear::{Outcome, ambiguous},
+    failure::Tracker,
     input::{Joins, Level, View, same_puncts},
+    linear::{Outcome, ambiguous},
+    push_match,
 };
 use crate::tokens::{Delim, Ident, Raw, TokenKind};
 
@@ -77,7 +77,10 @@ pub(crate) enum Binding {
     /// What a failed match bound: put back as a placeholder of the kind.
     Missing(Frag),
     /// A repetition's iterations: `Bindings::children[start..start + len]`.
-    Nested { start: u32, len: u32 },
+    Nested {
+        start: u32,
+        len: u32,
+    },
 }
 
 /// The bindings of one match: each binder's root node, or [`NONE`].
@@ -125,7 +128,8 @@ impl Bindings {
     pub(crate) fn child(&self, start: u32, idx: u32) -> Binding {
         // The builder validates every child link before publishing the tree.
         // Asking for an absent iteration denotes an empty binding.
-        start.checked_add(idx)
+        start
+            .checked_add(idx)
             .and_then(|at| self.children.get(wide(at)))
             .and_then(|&node| self.nodes.get(wide(node)))
             .copied()
@@ -178,7 +182,10 @@ impl super::linear::Values for Bindings {
     fn child(&self, node: Binding, idx: u32) -> Binding {
         match node {
             Binding::Nested { start, len } if idx < len => Bindings::child(self, start, idx),
-            Binding::Nested { .. } | Binding::Empty | Binding::Fragment(_) | Binding::Missing(_) => Binding::Empty,
+            Binding::Nested { .. }
+            | Binding::Empty
+            | Binding::Fragment(_)
+            | Binding::Missing(_) => Binding::Empty,
         }
     }
 }
@@ -188,7 +195,10 @@ impl super::linear::Values for Bindings {
 pub(crate) enum MatchError {
     Built(CallError),
     /// A fragment's error, `what` the fragment expected.
-    Expected { at: At, what: &'static str },
+    Expected {
+        at: At,
+        what: &'static str,
+    },
     /// A fragment whose parse took tokens and then failed.
     Fragment(CallError),
 }
@@ -408,7 +418,11 @@ impl Buffers {
 
     /// The bindings of the position whose entries end at `head`.
     fn build(
-        &mut self, binders: u32, head: u32, out: &mut Bindings, budget: &mut super::Budget
+        &mut self,
+        binders: u32,
+        head: u32,
+        out: &mut Bindings,
+        budget: &mut super::Budget,
     ) -> Result<(), Bound> {
         let binders = wide(binders);
         out.clear();
@@ -445,7 +459,11 @@ impl Buffers {
 
     /// Process entries oldest first, replacing any earlier binding of the same name.
     fn build_levels(
-        &mut self, head: u32, binders: usize, out: &mut Bindings, budget: &mut super::Budget
+        &mut self,
+        head: u32,
+        binders: usize,
+        out: &mut Bindings,
+        budget: &mut super::Budget,
     ) -> Result<(), Bound> {
         let mut level = 0usize;
         let mut idx = 0usize;
@@ -454,15 +472,19 @@ impl Buffers {
             let entry = match work {
                 Build::Level(mut at) => {
                     while self.touched.len() <= level {
-                        self.touched.try_reserve(1)
-                            .map_err(|_| Bound::Stream(StreamError::TooLarge { table: Table::Tokens }))?;
+                        self.touched.try_reserve(1).map_err(|_| {
+                            Bound::Stream(StreamError::TooLarge { table: Table::Tokens })
+                        })?;
                         self.touched.push(Vec::new());
                     }
-                    let slots = (level + 1).checked_mul(binders)
+                    let slots = (level + 1)
+                        .checked_mul(binders)
                         .ok_or(Bound::Limit(crate::error::RulesLimit::Steps))?;
                     if self.slots.len() < slots {
-                        crate::limit::check_table::<u32>(0, slots, Table::Tokens).map_err(Bound::Stream)?;
-                        budget.charge(u64::try_from(slots - self.slots.len()).unwrap_or(u64::MAX))?;
+                        crate::limit::check_table::<u32>(0, slots, Table::Tokens)
+                            .map_err(Bound::Stream)?;
+                        budget
+                            .charge(u64::try_from(slots - self.slots.len()).unwrap_or(u64::MAX))?;
                         self.slots.resize(slots, NONE);
                     }
                     while at != NONE {
@@ -495,7 +517,9 @@ impl Buffers {
                     out.push_node(Binding::Fragment(fragment))?
                 }
                 EntryKind::Fragment(fragment) => {
-                    let fragment = out.push_fragment(self.fragments.get(wide(fragment)).copied().ok_or(Bound::Invalid)?)?;
+                    let fragment = out.push_fragment(
+                        self.fragments.get(wide(fragment)).copied().ok_or(Bound::Invalid)?,
+                    )?;
                     out.push_node(Binding::Fragment(fragment))?
                 }
                 EntryKind::Missing(kind) => out.push_node(Binding::Missing(kind))?,
@@ -504,7 +528,8 @@ impl Buffers {
                     push_match(&mut self.order, Build::Iteration(last))?;
                     let mut at = iterations;
                     while at != NONE {
-                        let iteration = self.iterations.get(wide(at)).copied().ok_or(Bound::Invalid)?;
+                        let iteration =
+                            self.iterations.get(wide(at)).copied().ok_or(Bound::Invalid)?;
                         push_match(&mut self.order, Build::Iteration(iteration.head))?;
                         at = iteration.prev;
                     }
@@ -514,7 +539,8 @@ impl Buffers {
             if wide(entry.binder) >= binders {
                 return Err(Bound::Invalid);
             }
-            let slot = self.slots.get_mut(level * binders + wide(entry.binder)).ok_or(Bound::Invalid)?;
+            let slot =
+                self.slots.get_mut(level * binders + wide(entry.binder)).ok_or(Bound::Invalid)?;
             if *slot == NONE {
                 push_match(self.touched.get_mut(level).ok_or(Bound::Invalid)?, entry.binder)?;
             }
@@ -525,14 +551,23 @@ impl Buffers {
 
     /// Pad a binder first seen in a later iteration with empty lists for the missed ones.
     fn append_iteration(
-        &mut self, level: usize, idx: usize, binders: usize, out: &mut Bindings, budget: &mut super::Budget
+        &mut self,
+        level: usize,
+        idx: usize,
+        binders: usize,
+        out: &mut Bindings,
+        budget: &mut super::Budget,
     ) -> Result<(), Bound> {
         let inner = (level + 1) * binders;
         let count = self.touched.get(level + 1).ok_or(Bound::Invalid)?.len();
         for at in 0..count {
-            let binder = *self.touched.get(level + 1).and_then(|row| row.get(at)).ok_or(Bound::Invalid)?;
+            let binder =
+                *self.touched.get(level + 1).and_then(|row| row.get(at)).ok_or(Bound::Invalid)?;
             budget.step()?;
-            let value = core::mem::replace(self.slots.get_mut(inner + wide(binder)).ok_or(Bound::Invalid)?, NONE);
+            let value = core::mem::replace(
+                self.slots.get_mut(inner + wide(binder)).ok_or(Bound::Invalid)?,
+                NONE,
+            );
             let slot = level * binders + wide(binder);
             let mut target = *self.slots.get(slot).ok_or(Bound::Invalid)?;
             if target == NONE {
@@ -541,7 +576,9 @@ impl Buffers {
                 *self.slots.get_mut(slot).ok_or(Bound::Invalid)? = target;
                 push_match(self.touched.get_mut(level).ok_or(Bound::Invalid)?, binder)?;
             }
-            if let Binding::Nested { start: list, .. } = out.nodes.get(wide(target)).copied().ok_or(Bound::Invalid)? {
+            if let Binding::Nested { start: list, .. } =
+                out.nodes.get(wide(target)).copied().ok_or(Bound::Invalid)?
+            {
                 while wide(self.lists.get(wide(list)).copied().ok_or(Bound::Invalid)?.len) < idx {
                     budget.step()?;
                     let empty = self.new_list()?;
@@ -617,17 +654,15 @@ pub(super) fn pending_vis(kind: Frag, view: &View<'_>, src: Level) -> bool {
         | TokenKind::Open(Delim::Paren | Delim::Bracket | Delim::Invisible)
         | TokenKind::Punct { char: ',' | '!' | '&' | '*' | '<', .. } => true,
         TokenKind::Punct { char: ':', .. } => view.glued(src.at, src.end) == 2,
-        TokenKind::Open(Delim::Brace) | TokenKind::Close(_)
-        | TokenKind::Punct { .. } | TokenKind::Literal { .. } => false,
+        TokenKind::Open(Delim::Brace)
+        | TokenKind::Close(_)
+        | TokenKind::Punct { .. }
+        | TokenKind::Literal { .. } => false,
     }
 }
 
 fn push_position(items: &mut Vec<Pos>, errors: &mut Vec<Pos>, item: Pos) -> Result<(), Bound> {
-    if item.is_error {
-        push_match(errors, item)
-    } else {
-        push_match(items, item)
-    }
+    if item.is_error { push_match(errors, item) } else { push_match(items, item) }
 }
 
 /// Advances every position by the token at `src` without taking it: the matcher's epsilon
@@ -640,7 +675,7 @@ fn match_loop_inner(
     src: Level,
     res: &mut Match,
     a: &mut Buffers,
-    mut track: Option<&mut Tracker>
+    mut track: Option<&mut Tracker>,
 ) -> Result<usize, Bound> {
     let mut failed_starts = 0;
     let program = engine.program;
@@ -692,7 +727,8 @@ fn match_loop_inner(
                     let mut new_item = item;
                     new_item.dot = rep.after;
                     let end = rep.vars.checked_add(rep.vars_len).ok_or(Bound::Invalid)?;
-                    let vars = program.rep_vars.get(wide(rep.vars)..wide(end)).ok_or(Bound::Invalid)?;
+                    let vars =
+                        program.rep_vars.get(wide(rep.vars)..wide(end)).ok_or(Bound::Invalid)?;
                     engine.budget.charge(u64::from(rep.vars_len))?;
                     for &binder in vars {
                         a.push(&mut new_item.cur, binder, EntryKind::Empty)?;
@@ -747,13 +783,22 @@ fn match_loop_inner(
                     Some(TokenKind::Literal { .. }) if same_literal(view, src.at, def, lhs) => {
                         item.dot += 1;
                     }
-                    Some(TokenKind::Literal { .. } | TokenKind::Ident { .. } | TokenKind::Punct { .. }) => {
-                        res.add_err(MatchError::Built(CallError::UnexpectedToken(view.origin(src.at))));
+                    Some(
+                        TokenKind::Literal { .. }
+                        | TokenKind::Ident { .. }
+                        | TokenKind::Punct { .. },
+                    ) => {
+                        res.add_err(MatchError::Built(CallError::UnexpectedToken(
+                            view.origin(src.at),
+                        )));
                         item.is_error = true;
                     }
                     Some(TokenKind::Open(_) | TokenKind::Close(_)) | None => {
                         let at = token_at(view, src);
-                        res.add_err(MatchError::Built(CallError::Binding(at, Msg::ExpectedLiteral(lhs))));
+                        res.add_err(MatchError::Built(CallError::Binding(
+                            at,
+                            Msg::ExpectedLiteral(lhs),
+                        )));
                         item.is_error = true;
                     }
                 }
@@ -765,8 +810,10 @@ fn match_loop_inner(
                     true => ("$crate", Raw::No),
                     false => match def.kind(lhs) {
                         TokenKind::Ident { raw, .. } => (def.text(lhs), raw),
-                        TokenKind::Punct { .. } | TokenKind::Literal { .. }
-                        | TokenKind::Open(_) | TokenKind::Close(_) => return Err(Bound::Invalid),
+                        TokenKind::Punct { .. }
+                        | TokenKind::Literal { .. }
+                        | TokenKind::Open(_)
+                        | TokenKind::Close(_) => return Err(Bound::Invalid),
                     },
                 };
                 match token.map(|at| view.kind(at)) {
@@ -775,8 +822,14 @@ fn match_loop_inner(
                     {
                         item.dot += 1;
                     }
-                    Some(TokenKind::Literal { .. } | TokenKind::Ident { .. } | TokenKind::Punct { .. }) => {
-                        res.add_err(MatchError::Built(CallError::UnexpectedToken(view.origin(src.at))));
+                    Some(
+                        TokenKind::Literal { .. }
+                        | TokenKind::Ident { .. }
+                        | TokenKind::Punct { .. },
+                    ) => {
+                        res.add_err(MatchError::Built(CallError::UnexpectedToken(
+                            view.origin(src.at),
+                        )));
                         item.is_error = true;
                     }
                     Some(TokenKind::Open(_) | TokenKind::Close(_)) | None => {
@@ -849,7 +902,7 @@ fn match_loop(
     view: &mut View<'_>,
     a: &mut Buffers,
     res: &mut Match,
-    mut track: Option<&mut Tracker>
+    mut track: Option<&mut Tracker>,
 ) -> Result<Outcome, Bound> {
     let mut src = view.top();
     a.clear();
@@ -919,8 +972,10 @@ fn match_loop(
                             }
                             src = view.inside(at);
                         }
-                        TokenKind::Literal { .. } | TokenKind::Punct { .. }
-                        | TokenKind::Ident { .. } | TokenKind::Close(_) => src.at += 1,
+                        TokenKind::Literal { .. }
+                        | TokenKind::Punct { .. }
+                        | TokenKind::Ident { .. }
+                        | TokenKind::Close(_) => src.at += 1,
                     },
                     None => {
                         if let Some(level) = a.stack.pop() {
@@ -936,7 +991,9 @@ fn match_loop(
             core::mem::swap(&mut a.cur_items, &mut a.next_items);
         } else {
             let mut item = a.bb_items.pop().ok_or(Bound::Invalid)?;
-            let Loc::Var { binder, .. } = engine.program.locs.get(wide(item.dot)).copied().ok_or(Bound::Invalid)? else {
+            let Loc::Var { binder, .. } =
+                engine.program.locs.get(wide(item.dot)).copied().ok_or(Bound::Invalid)?
+            else {
                 return Err(Bound::Invalid);
             };
             let meta = core::mem::replace(&mut item.meta, NONE);
@@ -987,7 +1044,8 @@ pub(super) fn match_meta_var(
             });
         }
         Frag::Expr | Frag::Expr2021 => {
-            if !src.is_empty() && matches!(view.kind(src.at), TokenKind::Ident { raw: Raw::No, .. }) {
+            if !src.is_empty() && matches!(view.kind(src.at), TokenKind::Ident { raw: Raw::No, .. })
+            {
                 let text = view.bytes(src.at);
                 if text == b"let" || (kind == Frag::Expr2021 && matches!(text, b"_" | b"const")) {
                     let error = CallError::NoMatchingRule(view.origin(src.at));
@@ -1000,7 +1058,10 @@ pub(super) fn match_meta_var(
         Frag::Literal => {
             let at = token_at(view, *src);
             let Some(fragment) = expect_literal_fragment(view, src) else {
-                return Ok((Fragment::Empty, Some(MatchError::Expected { at, what: "expected literal" })));
+                return Ok((
+                    Fragment::Empty,
+                    Some(MatchError::Expected { at, what: "expected literal" }),
+                ));
             };
             return Ok((fragment, None));
         }
@@ -1060,8 +1121,11 @@ pub(crate) fn expect_ident(view: &View<'_>, src: &mut Level, underscore: bool) -
     let at = expect_leaf(view, src)?;
     match view.kind(at) {
         TokenKind::Ident { .. } if underscore || view.bytes(at) != b"_" => Some(at),
-        TokenKind::Ident { .. } | TokenKind::Literal { .. } | TokenKind::Punct { .. }
-        | TokenKind::Open(_) | TokenKind::Close(_) => None,
+        TokenKind::Ident { .. }
+        | TokenKind::Literal { .. }
+        | TokenKind::Punct { .. }
+        | TokenKind::Open(_)
+        | TokenKind::Close(_) => None,
     }
 }
 
@@ -1070,8 +1134,13 @@ fn expect_literal(view: &View<'_>, src: &mut Level) -> Option<u32> {
     let at = expect_leaf(view, src)?;
     match view.kind(at) {
         TokenKind::Literal { .. } => Some(at),
-        TokenKind::Ident { raw: Raw::No, .. } if matches!(view.bytes(at), b"true" | b"false") => Some(at),
-        TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Open(_) | TokenKind::Close(_) => None,
+        TokenKind::Ident { raw: Raw::No, .. } if matches!(view.bytes(at), b"true" | b"false") => {
+            Some(at)
+        }
+        TokenKind::Ident { .. }
+        | TokenKind::Punct { .. }
+        | TokenKind::Open(_)
+        | TokenKind::Close(_) => None,
     }
 }
 
@@ -1154,7 +1223,10 @@ pub(super) fn same_literal(
         TokenKind::Literal { kind, suffix_len, .. } => {
             Some((kind.without_doc_provenance(), suffix_len))
         }
-        TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Open(_) | TokenKind::Close(_) => None,
+        TokenKind::Ident { .. }
+        | TokenKind::Punct { .. }
+        | TokenKind::Open(_)
+        | TokenKind::Close(_) => None,
     };
     let Some((want, a)) = literal(def.kind(lhs)) else { return false };
     let Some((got, b)) = literal(view.kind(at)) else { return false };
@@ -1162,7 +1234,12 @@ pub(super) fn same_literal(
 }
 
 /// Whether `src` starts with the separator: where the input goes on after it.
-pub(super) fn expect_separator(view: &View<'_>, def: super::Def<'_>, src: Level, sep: Sep) -> Option<u32> {
+pub(super) fn expect_separator(
+    view: &View<'_>,
+    def: super::Def<'_>,
+    src: Level,
+    sep: Sep,
+) -> Option<u32> {
     let mut fork = src;
     let ok = match sep {
         Sep::Ident(lhs) => same_name(view, expect_ident(view, &mut fork, true)?, def, lhs),
@@ -1182,24 +1259,40 @@ pub(super) fn expect_separator(view: &View<'_>, def: super::Def<'_>, src: Level,
 }
 
 /// The spelling of an identifier excludes its raw prefix. Compare that bit separately.
-pub(super) fn same_name(view: &View<'_>, at: u32, def: super::Def<'_>, name: super::DefTok) -> bool {
+pub(super) fn same_name(
+    view: &View<'_>,
+    at: u32,
+    def: super::Def<'_>,
+    name: super::DefTok,
+) -> bool {
     match (view.kind(at), def.kind(name)) {
         (TokenKind::Ident { raw, .. }, TokenKind::Ident { raw: want, .. }) => {
             raw == want && Ident(view.text(at)) == Ident(def.text(name))
         }
-        (TokenKind::Literal { .. } | TokenKind::Punct { .. } | TokenKind::Open(_) | TokenKind::Close(_), _)
-        | (_, TokenKind::Literal { .. } | TokenKind::Punct { .. } | TokenKind::Open(_) | TokenKind::Close(_)) => false,
+        (
+            TokenKind::Literal { .. }
+            | TokenKind::Punct { .. }
+            | TokenKind::Open(_)
+            | TokenKind::Close(_),
+            _,
+        )
+        | (
+            _,
+            TokenKind::Literal { .. }
+            | TokenKind::Punct { .. }
+            | TokenKind::Open(_)
+            | TokenKind::Close(_),
+        ) => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{Ctx, Diagnostic, Edition, Spacing, TokenStream, lex};
     use super::super::oracle_tests::check;
+    use crate::{Ctx, Diagnostic, Edition, Spacing, TokenStream, lex};
 
     #[test]
     fn a_later_fragment_error_cannot_resolve_local_ambiguity() {
-
         for (body, source) in [
             ("($($e:expr,)* $i:ident +)=>{}; (x +)=>{}", "x +"),
             ("($($e:expr,)* $($t:tt)*)=>{$($t)*}; (x +)=>{}", "x +"),
@@ -1221,7 +1314,6 @@ mod tests {
 
     #[test]
     fn patterns_and_literals_stay_opaque_through_tt_and_recapture() {
-
         for (capture, source, rematch) in [
             ("($p:pat)=>{$p}", "Some(x)", "(Some(x))=>{}; ($p:pat)=>{$p}"),
             ("($p:pat_param)=>{$p}", "x", "(x)=>{}; ($p:pat_param)=>{$p}"),
@@ -1242,7 +1334,6 @@ mod tests {
 
     #[test]
     fn raw_names_are_identifiers_even_when_their_spelling_is_a_keyword() {
-
         for (body, input, arm) in [
             ("($e:expr)=>{}; ($i:ident)=>{}", "r#let", 0),
             ("($e:expr)=>{}; ($i:ident)=>{}", "let", 1),
@@ -1258,7 +1349,6 @@ mod tests {
 
     #[test]
     fn separators_match_rawness_and_token_kind() {
-
         let ed = Edition::E2021;
         let ctx = Ctx::root(ed);
         for (name, source, arm) in [("sep", "a 'sep b", 0), ("r#sep", "a 'r#sep b", 1)] {
@@ -1283,7 +1373,6 @@ mod tests {
 
     #[test]
     fn lifetime_diagnostic_preserves_both_raw_prefixes() {
-
         let input = crate::ok(lex("a 'r#found b", Edition::E2021));
         let out = check("($($i:ident)'r#wanted*)=>{}", &input, None);
         let [Diagnostic::NoRuleMatched { token: Some(token), expected, .. }] = &out.diagnostics[..]

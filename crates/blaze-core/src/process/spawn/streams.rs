@@ -45,7 +45,10 @@ pub(in crate::process) struct Started {
 }
 
 /// `program` started as `start` says.
-pub(in crate::process) fn spawn_streams(program: &Program<'_>, start: &Start<'_>) -> io::Result<Started> {
+pub(in crate::process) fn spawn_streams(
+    program: &Program<'_>,
+    start: &Start<'_>,
+) -> io::Result<Started> {
     let plan = Plan::named(program, start.arg0)?;
     let stdin_child = match start.streams.stdin {
         Input::Null => open(c"/dev/null", rustix::fs::OFlags::RDONLY)?,
@@ -61,7 +64,13 @@ pub(in crate::process) fn spawn_streams(program: &Program<'_>, start: &Start<'_>
         // The pid the child checks `getppid` against after arming; 0: not armed.
         // No arguments; always succeeds (getpid(2)).
         let parent = if start.parent_death { rustix::process::getpid().as_raw_pid() } else { 0 };
-        let child = super::ChildAsk { procs: -1, extra: start.extra, group: start.group, session: start.session, parent };
+        let child = super::ChildAsk {
+            procs: -1,
+            extra: start.extra,
+            group: start.group,
+            session: start.session,
+            parent,
+        };
         let super::Cloned { pid, pidfd } = while_busy(|| super::clone(&plan, fds, &child))?;
         Ok(Started { pid, pidfd, stdout, stderr })
     }
@@ -69,7 +78,11 @@ pub(in crate::process) fn spawn_streams(program: &Program<'_>, start: &Start<'_>
     {
         if start.parent_death {
             // `start_run` refuses it by name first; this is its second guard, never reached.
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "macOS has no kill at a parent's death").into());
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "macOS has no kill at a parent's death",
+            )
+            .into());
         }
         let pid = super::posix_spawn(&plan, fds, start.extra, start.group, start.session)?;
         Ok(Started { pid, stdout, stderr })
@@ -104,7 +117,8 @@ mod tests {
     fn argv0_is_the_name_asked() {
         let args = [OsString::from("one")];
         let env: [(OsString, OsString); 0] = [];
-        let program = Program { program: Path::new("/bin/sh"), args: &args, env: &env, dir: Path::new("/") };
+        let program =
+            Program { program: Path::new("/bin/sh"), args: &args, env: &env, dir: Path::new("/") };
         let named = crate::ok(Plan::named(&program, Some(OsStr::new("tempo"))));
         // SAFETY: argv[0] and argv[1] are NUL-terminated strings the plan keeps.
         let first = unsafe { core::ffi::CStr::from_ptr(named.argv[0]) };
@@ -116,7 +130,10 @@ mod tests {
         // SAFETY: as above.
         let first = unsafe { core::ffi::CStr::from_ptr(plain.argv[0]) };
         assert_eq!(first.to_bytes(), b"/bin/sh");
-        assert!(Plan::named(&program, Some(OsStr::new("a\0b"))).is_err(), "a NUL in argv[0] is refused");
+        assert!(
+            Plan::named(&program, Some(OsStr::new("a\0b"))).is_err(),
+            "a NUL in argv[0] is refused"
+        );
         println!("spawn plan: argv[0] is the name asked, the path otherwise");
     }
 }

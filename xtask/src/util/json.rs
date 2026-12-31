@@ -18,7 +18,9 @@ pub(crate) fn parse_bytes(bytes: &[u8]) -> Result<Value, serde_json::Error> {
     serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes)?;
     let value: Value = serde_json::from_slice(bytes)?;
     if !blaze_json_check::representable(&value, 128) {
-        return Err(<serde_json::Error as serde::de::Error>::custom("integer outside i64/u64 or JSON nesting limit"));
+        return Err(<serde_json::Error as serde::de::Error>::custom(
+            "integer outside i64/u64 or JSON nesting limit",
+        ));
     }
     Ok(value)
 }
@@ -29,14 +31,20 @@ pub(crate) fn of<T: Serialize + ?Sized>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or_else(|error| fail("json", &error.to_string()))
 }
 
-pub(crate) fn text(value: &str) -> Value { Value::String(value.to_owned()) }
-pub(crate) fn map() -> Map<String, Value> { Map::new() }
+pub(crate) fn text(value: &str) -> Value {
+    Value::String(value.to_owned())
+}
+pub(crate) fn map() -> Map<String, Value> {
+    Map::new()
+}
 pub(crate) fn list(items: impl IntoIterator<Item = Value>) -> Value {
     Value::Array(items.into_iter().collect())
 }
 pub(crate) fn object<K: AsRef<str>>(items: impl IntoIterator<Item = (K, Value)>) -> Value {
     let mut fields = map();
-    for (key, value) in items { fields.insert(key.as_ref().to_owned(), value); }
+    for (key, value) in items {
+        fields.insert(key.as_ref().to_owned(), value);
+    }
     Value::Object(fields)
 }
 pub(crate) fn to_string(value: &Value) -> String {
@@ -66,8 +74,13 @@ pub(crate) fn dumps_indent(value: &Value, width: usize) -> String {
     let utf8 = String::from_utf8(bytes).unwrap_or_else(|error| fail("json", &error.to_string()));
     let mut ascii = String::with_capacity(utf8.len());
     for ch in utf8.chars() {
-        if ch.is_ascii() { ascii.push(ch); }
-        else { for code in ch.encode_utf16(&mut [0; 2]).iter() { ascii.push_str(&format!("\\u{code:04x}")); } }
+        if ch.is_ascii() {
+            ascii.push(ch);
+        } else {
+            for code in ch.encode_utf16(&mut [0; 2]).iter() {
+                ascii.push_str(&format!("\\u{code:04x}"));
+            }
+        }
     }
     ascii
 }

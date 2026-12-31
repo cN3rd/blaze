@@ -98,7 +98,6 @@ pub(super) struct Data {
 
 impl Data {
     pub(super) fn new() -> Data {
-
         Data {
             fixed: crate::guard_vec(alloc::vec::Vec::new()),
             placed: Map::with_hasher(FixedState::default()),
@@ -189,7 +188,9 @@ impl<'a> Run<'a> {
                             Some(PositionField::Line) => line,
                             Some(PositionField::Col) => col,
                             None => {
-                                return Err(self.refuse(inst, "a source position of no known field"));
+                                return Err(
+                                    self.refuse(inst, "a source position of no known field")
+                                );
                             }
                         };
                         self.write_u32(inst, at, position.offset, value)?;

@@ -39,7 +39,10 @@ pub fn load_home_pkg_index_bytes() -> Option<Vec<u8>> {
     let mut raw = Vec::new();
     File::open(&path).ok()?.take((len + 1) as u64).read_to_end(&mut raw).ok()?;
     let after = fs::symlink_metadata(&path).ok()?;
-    (raw.len() == len && after.len() == stamp.len() && after.modified().ok() == stamp.modified().ok()).then_some(raw)
+    (raw.len() == len
+        && after.len() == stamp.len()
+        && after.modified().ok() == stamp.modified().ok())
+    .then_some(raw)
 }
 
 /// Verifies `bytes` as a `BZIX01` package index view once (Rule 74), logging and ignoring any
@@ -47,8 +50,6 @@ pub fn load_home_pkg_index_bytes() -> Option<Vec<u8>> {
 pub fn open_home_pkg_index(bytes: &[u8]) -> Option<PkgIndexView<'_>> {
     match PkgIndexView::open(bytes) {
         Ok(view) => Some(view),
-        Err(_) => {
-            None
-        }
+        Err(_) => None,
     }
 }

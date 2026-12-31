@@ -1,13 +1,13 @@
 //! Permute expected types, never the argument expressions or their evaluation order.
 
 use crate::AllocationCause;
-use alloc::vec::Vec;
-use crate::ids::{ExprId, List, Name};
-use crate::ty::{Ty, TypeCtx};
 use crate::diag::{About, At, DiagCode};
 use crate::error::Stop;
+use crate::ids::{ExprId, List, Name};
 use crate::machine::Machine;
+use crate::ty::{Ty, TypeCtx};
 use crate::world::World;
+use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CallArgSpec {
@@ -61,7 +61,8 @@ fn param_label(name: Option<Name>) -> Option<Name> {
 /// Supply the full name column through the last bound parameter. A label can
 /// skip earlier defaults. Checking a fresh call requires the declaration flags.
 pub fn bind_named_call_args(
-    params: &[Option<Name>], args: &[CallArgSpec],
+    params: &[Option<Name>],
+    args: &[CallArgSpec],
 ) -> Result<ArgBindingPlan, ArgBindingError> {
     bind_explicit_args(params.len(), params, Defaults::Replay, args)
 }
@@ -71,7 +72,44 @@ enum Defaults<'a> {
     Declared(&'a [bool]),
 }
 
-fn bind_explicit_args(arity: usize, params: &[Option<Name>], defaults: Defaults<'_>, args: &[CallArgSpec]) -> Result<ArgBindingPlan, ArgBindingError> { let mut inverse = alloc::vec::Vec::new(); crate::error::resize(&mut inverse, arity, usize::MAX).map_err(ArgBindingError::Alloc)?; let mut slots = alloc::vec::Vec::new(); for (source_index, arg) in args.iter().enumerate() { if let Some(label) = arg.label { return Err(ArgBindingError::UnknownLabel(label)); } let param_index = source_index; let previous = inverse.get_mut(param_index).ok_or(ArgBindingError::ArityMismatch)?; *previous = source_index; slots.push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: false }); } let missing = match defaults { Defaults::Replay => { let first_trailing = inverse.iter().rposition(|&source| source != usize::MAX).map_or(0, |slot| slot + 1); (first_trailing < arity).then_some(first_trailing) } Defaults::Declared(flags) => inverse.iter().enumerate().position(|(slot, &source)| source == usize::MAX && flags.get(slot) != Some(&true)), }; if let Some(index) = missing { return Err(params.get(index).copied().and_then(param_label).map_or(ArgBindingError::ArityMismatch, ArgBindingError::MissingRequiredParam)); } Ok(ArgBindingPlan { source_order: slots, param_to_source: inverse }) }
+fn bind_explicit_args(
+    arity: usize,
+    params: &[Option<Name>],
+    defaults: Defaults<'_>,
+    args: &[CallArgSpec],
+) -> Result<ArgBindingPlan, ArgBindingError> {
+    let mut inverse = alloc::vec::Vec::new();
+    crate::error::resize(&mut inverse, arity, usize::MAX).map_err(ArgBindingError::Alloc)?;
+    let mut slots = alloc::vec::Vec::new();
+    for (source_index, arg) in args.iter().enumerate() {
+        if let Some(label) = arg.label {
+            return Err(ArgBindingError::UnknownLabel(label));
+        }
+        let param_index = source_index;
+        let previous = inverse.get_mut(param_index).ok_or(ArgBindingError::ArityMismatch)?;
+        *previous = source_index;
+        slots.push(ArgSlotMapping { source_index, param_index, expr: arg.expr, labeled: false });
+    }
+    let missing = match defaults {
+        Defaults::Replay => {
+            let first_trailing =
+                inverse.iter().rposition(|&source| source != usize::MAX).map_or(0, |slot| slot + 1);
+            (first_trailing < arity).then_some(first_trailing)
+        }
+        Defaults::Declared(flags) => inverse
+            .iter()
+            .enumerate()
+            .position(|(slot, &source)| source == usize::MAX && flags.get(slot) != Some(&true)),
+    };
+    if let Some(index) = missing {
+        return Err(params
+            .get(index)
+            .copied()
+            .and_then(param_label)
+            .map_or(ArgBindingError::ArityMismatch, ArgBindingError::MissingRequiredParam));
+    }
+    Ok(ArgBindingPlan { source_order: slots, param_to_source: inverse })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NamedArgFix {
@@ -130,16 +168,15 @@ pub fn is_positional_opt_out_name(name: &str) -> bool {
 /// inputs, unlabelable slots and explicit opt-outs interrupt runs. A named or defaulted suffix
 /// cannot turn the first two slots of a longer run into a symmetric pair.
 fn positional_runs<'s>(
-    types: &'s [Option<Ty>], params: &'s [Option<Name>], opt_outs: &'s [bool], args: &[CallArgSpec],
+    types: &'s [Option<Ty>],
+    params: &'s [Option<Name>],
+    opt_outs: &'s [bool],
+    args: &[CallArgSpec],
 ) -> impl Iterator<Item = AdjacentSameTypeRun> + 's {
     let positional = args.iter().take_while(|arg| arg.label.is_none()).count().min(types.len());
     let eligible_type = move |i: usize| {
         param_label(*params.get(i)?)?;
-        if opt_outs.get(i) == Some(&true) {
-            None
-        } else {
-            types.get(i).copied().flatten()
-        }
+        if opt_outs.get(i) == Some(&true) { None } else { types.get(i).copied().flatten() }
     };
     let mut start = 0;
     core::iter::from_fn(move || {
@@ -150,11 +187,15 @@ fn positional_runs<'s>(
                 while start < positional && eligible_type(start) == Some(ty) {
                     start += 1;
                 }
-                let pair = start - first == 2 && eligible_type(start) != Some(ty)
+                let pair = start - first == 2
+                    && eligible_type(start) != Some(ty)
                     && matches!((params.get(first), params.get(first + 1)),
                         (Some(&Some(a)), Some(&Some(b))) if is_canonical_symmetric_pair(a, b));
                 if start - first >= 2 && !pair {
-                    return Some(AdjacentSameTypeRun { start_param: first, end_param_exclusive: start });
+                    return Some(AdjacentSameTypeRun {
+                        start_param: first,
+                        end_param_exclusive: start,
+                    });
                 }
             }
         }
@@ -166,25 +207,30 @@ fn positional_runs<'s>(
 /// suffix starting at the first run. Rebind the complete proposed call before
 /// offering even the first insertion, including any existing named suffix.
 pub fn check_adjacent_same_type_positional<'s>(
-    types: &'s [Option<Ty>], params: &'s [Option<Name>], args: &'s [CallArgSpec],
-) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocationCause>
-{
+    types: &'s [Option<Ty>],
+    params: &'s [Option<Name>],
+    args: &'s [CallArgSpec],
+) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocationCause> {
     check_adjacent_same_type_positional_with_opt_outs(types, params, &[], args)
 }
 
 /// As above, with explicit positional opt-outs aligned to the parameter slots.
 pub fn check_adjacent_same_type_positional_with_opt_outs<'s>(
-    types: &'s [Option<Ty>], params: &'s [Option<Name>], opt_outs: &'s [bool], args: &'s [CallArgSpec],
-) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocationCause>
-{
+    types: &'s [Option<Ty>],
+    params: &'s [Option<Name>],
+    opt_outs: &'s [bool],
+    args: &'s [CallArgSpec],
+) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocationCause> {
     positional_edits(types, params, opt_outs, args, &[])
 }
 
 fn positional_edits<'s>(
-    types: &'s [Option<Ty>], params: &'s [Option<Name>], opt_outs: &'s [bool], args: &'s [CallArgSpec],
+    types: &'s [Option<Ty>],
+    params: &'s [Option<Name>],
+    opt_outs: &'s [bool],
+    args: &'s [CallArgSpec],
     defaults: &[bool],
-) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocationCause>
-{
+) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocationCause> {
     let mut runs = positional_runs(types, params, opt_outs, args).peekable();
     let mut current = runs.next().filter(|run| {
         // Macro expansion can map several arguments to one insertion point.
@@ -196,7 +242,9 @@ fn positional_edits<'s>(
                 return false;
             }
             previous = Some(start);
-            i < run.start_param || arg.label.is_some() || params.get(i).copied().and_then(param_label).is_some()
+            i < run.start_param
+                || arg.label.is_some()
+                || params.get(i).copied().and_then(param_label).is_some()
         })
     });
     if let Some(first) = current {
@@ -207,17 +255,29 @@ fn positional_edits<'s>(
                 spec.label = params.get(index).copied().and_then(param_label);
             }
         }
-        match bind_explicit_args(params.len(), params, Defaults::Declared(defaults), &post_fix_specs) {
+        match bind_explicit_args(
+            params.len(),
+            params,
+            Defaults::Declared(defaults),
+            &post_fix_specs,
+        ) {
             Ok(plan) => drop(plan),
             Err(ArgBindingError::Alloc(cause)) => return Err(cause),
-            Err(ArgBindingError::DuplicateLabel(_) | ArgBindingError::UnknownLabel(_)
-                | ArgBindingError::MissingRequiredParam(_) | ArgBindingError::PositionalAfterNamed(_)
-                | ArgBindingError::ArityMismatch) => current = None,
+            Err(
+                ArgBindingError::DuplicateLabel(_)
+                | ArgBindingError::UnknownLabel(_)
+                | ArgBindingError::MissingRequiredParam(_)
+                | ArgBindingError::PositionalAfterNamed(_)
+                | ArgBindingError::ArityMismatch,
+            ) => current = None,
         }
     }
     let mut slot = current.map_or(args.len(), |run| run.start_param);
     Ok(core::iter::from_fn(move || {
-        let &CallArgSpec { expr, label: None, span_start: Some(span_start) } = args.get(slot)? else { return None };
+        let &CallArgSpec { expr, label: None, span_start: Some(span_start) } = args.get(slot)?
+        else {
+            return None;
+        };
         if runs.peek().is_some_and(|run| run.start_param == slot) {
             current = runs.next();
         }
@@ -235,32 +295,30 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             return spec;
         }
         let range = self.body.expr_range(expr);
-        CallArgSpec { expr, label: None, span_start: (range.start < range.end).then_some(range.start) }
+        CallArgSpec {
+            expr,
+            label: None,
+            span_start: (range.start < range.end).then_some(range.start),
+        }
     }
 
     pub(super) fn reject_arg_labels(&mut self, call: ExprId, args: List) -> Result<(), Stop> {
         if !self.arg_specs.is_empty()
-            && let Some(label) = self.body.expr_list(args)?.iter().find_map(|&id| self.arg_spec(id).label)
+            && let Some(label) =
+                self.body.expr_list(args)?.iter().find_map(|&id| self.arg_spec(id).label)
         {
             self.diag(DiagCode::UnknownArgLabel, At::Expr(call), About::name(label));
         }
         Ok(())
     }
-
 }
 
 #[cfg(test)]
 mod tests {
-use super::{
-        ArgBindingError, CallArgSpec,
-        ExprId, Name, NamedArgFix, bind_named_call_args,
-    };
+    use super::{ArgBindingError, CallArgSpec, ExprId, Name, NamedArgFix, bind_named_call_args};
     use crate::fixture::Fx;
 
-
     use crate::world::{Question, Reads};
-
-    
 
     #[test]
     fn raw_identifier_opt_out_uses_the_binding_name() {
@@ -328,14 +386,31 @@ use super::{
         let result = { bind_named_call_args(&params, &[first, labeled, last]) };
         assert_eq!(result.map(|plan| drop(plan)), Err(ArgBindingError::UnknownLabel(wildcard)));
         let labeled = CallArgSpec { label: Some(len), ..last };
-        assert_eq!(bind_named_call_args(&params, &[first, second, labeled]).map(drop), Err(ArgBindingError::UnknownLabel(len)));
+        assert_eq!(
+            bind_named_call_args(&params, &[first, second, labeled]).map(drop),
+            Err(ArgBindingError::UnknownLabel(len))
+        );
         Ok(())
     }
 
     #[test]
-    fn retired_named_argument_cannot_skip_parameters() { let a = Name::of("a"); let b = Name::of("b"); let args = [CallArgSpec { expr: ExprId(3), label: Some(b), span_start: None }]; assert_eq!(bind_named_call_args(&[Some(a), Some(b)], &args).map(drop), Err(ArgBindingError::UnknownLabel(b))); }
+    fn retired_named_argument_cannot_skip_parameters() {
+        let a = Name::of("a");
+        let b = Name::of("b");
+        let args = [CallArgSpec { expr: ExprId(3), label: Some(b), span_start: None }];
+        assert_eq!(
+            bind_named_call_args(&[Some(a), Some(b)], &args).map(drop),
+            Err(ArgBindingError::UnknownLabel(b))
+        );
+    }
 
     #[test]
-    fn retired_named_labels_are_rejected() { let a = Name::of("a"); let args = [CallArgSpec { expr: ExprId(3), label: Some(a), span_start: None }]; assert_eq!(bind_named_call_args(&[Some(a)], &args).map(drop), Err(ArgBindingError::UnknownLabel(a))); }
-
+    fn retired_named_labels_are_rejected() {
+        let a = Name::of("a");
+        let args = [CallArgSpec { expr: ExprId(3), label: Some(a), span_start: None }];
+        assert_eq!(
+            bind_named_call_args(&[Some(a)], &args).map(drop),
+            Err(ArgBindingError::UnknownLabel(a))
+        );
+    }
 }

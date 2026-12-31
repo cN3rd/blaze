@@ -159,7 +159,6 @@ mod tests {
 
     #[test]
     fn head_block_and_call_cfg_gates_move_names_digest() {
-
         // Changing `#[cfg(any())]` -> `#[cfg(all())]` on a fn param around a scanned head block
         // (whose only macro is a bare std expr macro) MUST change `Outline::surface()`.
         let fn_off = "fn f(#[cfg(any())] _: [u8; { matches!(0, 0) as usize }]) {}\n";
@@ -232,8 +231,8 @@ mod tests {
     }
 
     #[test]
-    fn body_elided_surface_digest_ignores_ordinary_stmts_around_inner_items_and_macros() -> Result<(), &'static str> {
-
+    fn body_elided_surface_digest_ignores_ordinary_stmts_around_inner_items_and_macros()
+    -> Result<(), &'static str> {
         // 1. Plain fn body edit (including byte-length shift before downstream items) keeps
         //    `Outline::surface()` equal and preserves live item body span lookup in `FileItemsView`.
         let plain_before = "use crate::{Flags, Op, flags::FlagKind};\n\
@@ -339,7 +338,6 @@ mod tests {
 
     #[test]
     fn body_elided_surface_digest_invalidates_on_every_name_affecting_edit() {
-
         for (what, before, after) in [
             ("visibility pub", "fn f() { let x = 1; }\n", "pub fn f() { let x = 1; }\n"),
             ("item name", "fn f() { let x = 1; }\n", "fn g() { let x = 1; }\n"),

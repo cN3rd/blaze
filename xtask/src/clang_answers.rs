@@ -32,11 +32,11 @@ use crate::util::expect;
 use crate::util::fail;
 use std::{path::Path, time::Duration};
 
-use serde_json::{Map, Value};
 use crate::util::json;
 use crate::util::json::Put;
 use crate::util::os_error;
 use crate::util::process::run_within;
+use serde_json::{Map, Value};
 
 use crate::util::{atomic, lock};
 
@@ -76,7 +76,9 @@ impl Given {
             }
         }
         if !(1..=3600).contains(&deadline_secs) {
-            return Err(format!("deadline_secs is a whole number of seconds from 1 to 3600, not {deadline_secs}"));
+            return Err(format!(
+                "deadline_secs is a whole number of seconds from 1 to 3600, not {deadline_secs}"
+            ));
         }
         if shelf.contains('=') || !Path::new(&shelf).is_absolute() {
             return Err(format!("shelf is an absolute path without '=', not {shelf}"));
@@ -103,15 +105,24 @@ fn hex(bytes: &[u8]) -> String {
 
 /// A row's string field, or the script fails naming the row and the field.
 fn row_text<'r>(row: &'r Map<String, Value>, at: usize, name: &str) -> &'r str {
-    row.get(name).and_then(Value::as_str).unwrap_or_else(|| fail(SCRIPT, &format!("rows[{at}].{name} is a string")))
+    row.get(name)
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| fail(SCRIPT, &format!("rows[{at}].{name} is a string")))
 }
 
 /// A row's map of strings to strings (`env`, `files`), in the table's order.
 fn row_pairs<'r>(row: &'r Map<String, Value>, at: usize, name: &str) -> Vec<(&'r str, &'r str)> {
-    let Some(Value::Object(map)) = row.get(name) else { fail(SCRIPT, &format!("rows[{at}].{name} is an object")) };
+    let Some(Value::Object(map)) = row.get(name) else {
+        fail(SCRIPT, &format!("rows[{at}].{name} is an object"))
+    };
     map.iter()
         .map(|(key, value)| {
-            (key.as_str(), value.as_str().unwrap_or_else(|| fail(SCRIPT, &format!("rows[{at}].{name}.{key} is a string"))))
+            (
+                key.as_str(),
+                value.as_str().unwrap_or_else(|| {
+                    fail(SCRIPT, &format!("rows[{at}].{name}.{key} is a string"))
+                }),
+            )
         })
         .collect()
 }
@@ -133,7 +144,9 @@ fn placeholder(text: &str) -> Option<String> {
     }
     if !ext.is_empty() {
         let suffix = ext.strip_prefix('.')?;
-        if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'_' | b'-')) {
+        if suffix.is_empty()
+            || !suffix.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'_' | b'-'))
+        {
             return None;
         }
     }
@@ -168,28 +181,43 @@ fn to_host(text: &str, paths: &[(String, String)], out_dir: &str, sdk: Option<&s
     }
 }
 
-fn answer(given: &Given, sources: &Map<String, Value>, row: &Map<String, Value>, at: usize) -> Value {
+fn answer(
+    given: &Given,
+    sources: &Map<String, Value>,
+    row: &Map<String, Value>,
+    at: usize,
+) -> Value {
     let program = row_text(row, at, "program");
     let driver_cxx = match program.rsplit('/').next().unwrap_or(program) {
         "cc" | "clang" | "gcc" => false,
         "c++" | "clang++" | "g++" => true,
-        other => fail(SCRIPT, &format!("rows[{at}].program `{other}` is not a C or C++ compiler name")),
+        other => {
+            fail(SCRIPT, &format!("rows[{at}].program `{other}` is not a C or C++ compiler name"))
+        }
     };
-    let Some(Value::Array(args)) = row.get("args") else { fail(SCRIPT, &format!("rows[{at}].args is a list")) };
+    let Some(Value::Array(args)) = row.get("args") else {
+        fail(SCRIPT, &format!("rows[{at}].args is a list"))
+    };
     let args: Vec<&str> = args
         .iter()
-        .map(|arg| arg.as_str().unwrap_or_else(|| fail(SCRIPT, &format!("rows[{at}].args holds strings"))))
+        .map(|arg| {
+            arg.as_str().unwrap_or_else(|| fail(SCRIPT, &format!("rows[{at}].args holds strings")))
+        })
         .collect();
     // The child runs inside this directory, so relative paths would resolve twice.
-    let work = std::path::absolute(&given.work).unwrap_or_else(|e| fail(SCRIPT, &os_error(&e, &given.work)));
+    let work = std::path::absolute(&given.work)
+        .unwrap_or_else(|e| fail(SCRIPT, &os_error(&e, &given.work)));
     let work = work.to_str().unwrap_or_else(|| fail(SCRIPT, "work path is not UTF-8"));
     let dir = Path::new(work).join(at.to_string());
     let out_dir = dir.to_str().unwrap_or_else(|| fail(SCRIPT, "row path is not UTF-8")).to_owned();
-    std::fs::create_dir_all(&given.work).unwrap_or_else(|e| fail(SCRIPT, &os_error(&e, &given.work)));
+    std::fs::create_dir_all(&given.work)
+        .unwrap_or_else(|e| fail(SCRIPT, &os_error(&e, &given.work)));
     std::fs::create_dir(&dir).unwrap_or_else(|e| fail(SCRIPT, &os_error(&e, &out_dir)));
     // Every placeholder the row names, with its host path, longest host path first.
     let mut paths: Vec<(String, String)> = Vec::new();
-    for spelled in args.iter().copied().chain(row_pairs(row, at, "files").into_iter().map(|(guest, _)| guest)) {
+    for spelled in
+        args.iter().copied().chain(row_pairs(row, at, "files").into_iter().map(|(guest, _)| guest))
+    {
         if let Some(name) = placeholder(spelled) {
             paths.push((spelled.to_owned(), format!("{out_dir}/{name}")));
         }
@@ -200,11 +228,16 @@ fn answer(given: &Given, sources: &Map<String, Value>, row: &Map<String, Value>,
         let Some(Value::String(text)) = sources.get(digest) else {
             fail(SCRIPT, &format!("rows[{at}].files names {digest}, which `sources` lacks"))
         };
-        if hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(text.as_str().as_bytes()))) != digest {
+        if hex(&<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(text.as_str().as_bytes())))
+            != digest
+        {
             fail(SCRIPT, &format!("sources.{digest} is not the text of that sha256"));
         }
         if !guest.starts_with("$IN") || placeholder(guest).is_none() {
-            fail(SCRIPT, &format!("rows[{at}].files names {guest}, not an input placeholder `$IN<n><ext>`"));
+            fail(
+                SCRIPT,
+                &format!("rows[{at}].files names {guest}, not an input placeholder `$IN<n><ext>`"),
+            );
         }
         let host = to_host(guest, &paths, &out_dir, given.sdk.as_deref());
         if let Err(e) = std::fs::write(&host, text.as_str()) {
@@ -235,23 +268,40 @@ fn answer(given: &Given, sources: &Map<String, Value>, row: &Map<String, Value>,
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
     let ran = match run_within(&argv, Path::new(&out_dir), given.deadline) {
         Ok(Some(ran)) => ran,
-        Ok(None) => fail(SCRIPT, &format!("rows[{at}] ran past {}s: {}", given.deadline.as_secs(), argv.join(" "))),
+        Ok(None) => fail(
+            SCRIPT,
+            &format!("rows[{at}] ran past {}s: {}", given.deadline.as_secs(), argv.join(" ")),
+        ),
         Err(why) => fail(SCRIPT, &format!("rows[{at}]: {why}")),
     };
     // A probe can legitimately fail (e.g. an unsupported flag). A signal or
     // env's own launch failure is never an answer from the pinned compiler.
     if ran.status < 0 || matches!(ran.status, 125..=127) {
-        fail(SCRIPT, &format!("rows[{at}]: {CLANG} probe failed with status {}: {}", ran.status, ran.err().trim()));
+        fail(
+            SCRIPT,
+            &format!(
+                "rows[{at}]: {CLANG} probe failed with status {}: {}",
+                ran.status,
+                ran.err().trim()
+            ),
+        );
     }
     let guest_output = |name: &str, bytes: &[u8]| {
-        let text = std::str::from_utf8(bytes).unwrap_or_else(|e| fail(SCRIPT, &format!("rows[{at}].{name}: {e}")));
+        let text = std::str::from_utf8(bytes)
+            .unwrap_or_else(|e| fail(SCRIPT, &format!("rows[{at}].{name}: {e}")));
         to_guest(text, &paths, &out_dir, given.sdk.as_deref())
     };
-    let (stdout, stderr) = (guest_output("stdout", &ran.stdout), guest_output("stderr", &ran.stderr));
+    let (stdout, stderr) =
+        (guest_output("stdout", &ran.stdout), guest_output("stderr", &ran.stderr));
     for (name, text) in [("stdout", &stdout), ("stderr", &stderr)] {
         for (what, path) in [("the shelf", given.shelf.as_str()), ("the work folder", work)] {
             if text.contains(path) {
-                fail(SCRIPT, &format!("rows[{at}]'s {name} names {what} ({path}), a machine path the table may not hold"));
+                fail(
+                    SCRIPT,
+                    &format!(
+                        "rows[{at}]'s {name} names {what} ({path}), a machine path the table may not hold"
+                    ),
+                );
             }
         }
     }
@@ -269,15 +319,30 @@ fn written(table: &Value) -> String {
 fn selftest() {
     let script = "clang_answers selftest";
     let good = r#"{"shelf": "/s/aa", "table": "t.json", "work": "/w", "deadline_secs": 60}"#;
-    let given = parse_given_value(json::parse(good).unwrap_or_else(|e| fail(script, &e.to_string())));
-    expect(SCRIPT, given.as_ref().is_ok_and(|it| it.sdk.is_none() && it.deadline == Duration::from_secs(60)), &format!("a good input: {given:?}"));
-    let extra = r#"{"shelf": "/s/aa", "table": "t.json", "work": "/w", "deadline_secs": 60, "sdkk": "/x"}"#;
-    let said = parse_given_value(json::parse(extra).unwrap_or_else(|e| fail(script, &e.to_string())));
-    expect(SCRIPT, said.as_ref().is_err_and(|e| e.contains("sdkk")), &format!("an unknown field is refused naming it: {said:?}"));
+    let given =
+        parse_given_value(json::parse(good).unwrap_or_else(|e| fail(script, &e.to_string())));
+    expect(
+        SCRIPT,
+        given.as_ref().is_ok_and(|it| it.sdk.is_none() && it.deadline == Duration::from_secs(60)),
+        &format!("a good input: {given:?}"),
+    );
+    let extra =
+        r#"{"shelf": "/s/aa", "table": "t.json", "work": "/w", "deadline_secs": 60, "sdkk": "/x"}"#;
+    let said =
+        parse_given_value(json::parse(extra).unwrap_or_else(|e| fail(script, &e.to_string())));
+    expect(
+        SCRIPT,
+        said.as_ref().is_err_and(|e| e.contains("sdkk")),
+        &format!("an unknown field is refused naming it: {said:?}"),
+    );
     let table = r#"{"form": 1, "sources": {}, "rows": [{"clang": "c", "args": ["-E", "$IN0.c"], "answer": {"code": 0, "stdout": "a\tb\u0001é", "stderr": ""}}], "empty": []}"#;
     let parsed = json::parse(table).unwrap_or_else(|e| fail(script, &e.to_string()));
     let want = "{\n  \"form\": 1,\n  \"sources\": {},\n  \"rows\": [\n    {\n      \"clang\": \"c\",\n      \"args\": [\n        \"-E\",\n        \"$IN0.c\"\n      ],\n      \"answer\": {\n        \"code\": 0,\n        \"stdout\": \"a\\tb\\u0001é\",\n        \"stderr\": \"\"\n      }\n    }\n  ],\n  \"empty\": []\n}\n";
-    expect(SCRIPT, written(&parsed) == want, &format!("the table is written as serde_json wrote it: {:?}", written(&parsed)));
+    expect(
+        SCRIPT,
+        written(&parsed) == want,
+        &format!("the table is written as serde_json wrote it: {:?}", written(&parsed)),
+    );
     println!("{SCRIPT} selftest: ok");
 }
 
@@ -295,24 +360,36 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
     };
     let raw: RawGiven = crate::util::json_input(one, SCRIPT);
     let given = Given::from_raw(raw).unwrap_or_else(|error| fail(SCRIPT, &error));
-    let clang = Path::new(&given.shelf).file_name().and_then(|it| it.to_str())
+    let clang = Path::new(&given.shelf)
+        .file_name()
+        .and_then(|it| it.to_str())
         .unwrap_or_else(|| fail(SCRIPT, &format!("invalid shelf path {:?}", given.shelf)));
-    if clang.len() != 64 || !clang.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
-        fail(SCRIPT, &format!("the shelf's folder is named by its archive's sha256, not `{clang}`"));
+    if clang.len() != 64 || !clang.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        fail(
+            SCRIPT,
+            &format!("the shelf's folder is named by its archive's sha256, not `{clang}`"),
+        );
     }
-    let table_dir = Path::new(&given.table).parent().unwrap_or_else(|| fail(SCRIPT, "table must name a file"));
-    let _guard = lock::directory(table_dir).unwrap_or_else(|e| fail(SCRIPT, &format!("locking {}: {e}", table_dir.display())));
-    let text = std::fs::read_to_string(&given.table).unwrap_or_else(|e| fail(SCRIPT, &os_error(&e, &given.table)));
+    let table_dir =
+        Path::new(&given.table).parent().unwrap_or_else(|| fail(SCRIPT, "table must name a file"));
+    let _guard = lock::directory(table_dir)
+        .unwrap_or_else(|e| fail(SCRIPT, &format!("locking {}: {e}", table_dir.display())));
+    let text = std::fs::read_to_string(&given.table)
+        .unwrap_or_else(|e| fail(SCRIPT, &os_error(&e, &given.table)));
     // Strict: a key given twice or an integer past u64 is refused (the checked-in table has
     // neither).
-    let mut table: Value = json::parse(&text).unwrap_or_else(|e| fail(SCRIPT, &format!("{} is not JSON: {e}", given.table)));
+    let mut table: Value = json::parse(&text)
+        .unwrap_or_else(|e| fail(SCRIPT, &format!("{} is not JSON: {e}", given.table)));
     if table.get("form").and_then(Value::as_u64) != Some(FORM) {
         fail(SCRIPT, &format!("{} is not form {FORM}", given.table));
     }
     let Some(Value::Object(sources)) = table.get("sources").cloned() else {
         fail(SCRIPT, &format!("{} has no `sources` object", given.table))
     };
-    let Some(Value::Array(rows)) = table.get_mut("rows") else { fail(SCRIPT, &format!("{} has no `rows` list", given.table)) };
+    let Some(Value::Array(rows)) = table.get_mut("rows") else {
+        fail(SCRIPT, &format!("{} has no `rows` list", given.table))
+    };
     let (mut answered, mut others, mut kept) = (0usize, 0usize, 0usize);
     for (at, row) in rows.iter_mut().enumerate() {
         let Value::Object(row) = row else { fail(SCRIPT, &format!("rows[{at}] is an object")) };
@@ -326,14 +403,24 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
                     || answer.get("stdout").and_then(Value::as_str).is_none()
                     || answer.get("stderr").and_then(Value::as_str).is_none()
                 {
-                    fail(SCRIPT, &format!("rows[{at}].answer requires an exit code and string stdout and stderr"));
+                    fail(
+                        SCRIPT,
+                        &format!(
+                            "rows[{at}].answer requires an exit code and string stdout and stderr"
+                        ),
+                    );
                 }
                 kept += 1;
                 continue;
             }
             Some(Value::String(text)) if text.as_str() == "PENDING" => {}
-            Some(Value::Null | Value::Bool(_) | Value::Number(_)
-                | Value::String(_) | Value::Array(_))
+            Some(
+                Value::Null
+                | Value::Bool(_)
+                | Value::Number(_)
+                | Value::String(_)
+                | Value::Array(_),
+            )
             | None => fail(SCRIPT, &format!("rows[{at}].answer must be an object or PENDING")),
         }
         let answer = answer(&given, &sources, row, at);
@@ -343,6 +430,8 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
     if let Err(e) = atomic::write(Path::new(&given.table), written(&table).as_bytes()) {
         fail(SCRIPT, &os_error(&e, &given.table));
     }
-    println!("{SCRIPT}: answered {answered} rows of clang {clang}; {kept} already answered; {others} of other clangs left");
+    println!(
+        "{SCRIPT}: answered {answered} rows of clang {clang}; {kept} already answered; {others} of other clangs left"
+    );
     std::process::ExitCode::SUCCESS
 }

@@ -5,8 +5,8 @@ use core::fmt::Write as _;
 use blaze_expand::{Delim, Raw, TokenKind, TokenStream};
 
 use crate::comptime_patch::{
-    Declined, find_top_level, is_any_ident, is_ident, is_pair, is_punct, parse_attrs, parse_visibility,
-    render_tokens,
+    Declined, find_top_level, is_any_ident, is_ident, is_pair, is_punct, parse_attrs,
+    parse_visibility, render_tokens,
 };
 
 use super::tracing_attrs::passive_function_attr;
@@ -47,11 +47,13 @@ fn arguments(stream: &TokenStream, mut at: usize, end: usize) -> Result<Argument
         if is_punct(stream, at, '#') {
             let mut parameter = at;
             let attrs = parse_attrs(stream, &mut parameter, next).ok_or(Declined::Attribute)?;
-            return Err(if attrs.iter().any(|attr| matches!(attr.path.as_str(), "cfg" | "cfg_attr")) {
-                Declined::CfgOnMembers
-            } else {
-                Declined::Attribute
-            });
+            return Err(
+                if attrs.iter().any(|attr| matches!(attr.path.as_str(), "cfg" | "cfg_attr")) {
+                    Declined::CfgOnMembers
+                } else {
+                    Declined::Attribute
+                },
+            );
         }
         let reference = is_punct(stream, at, '&');
         let mut name = at + usize::from(reference);
@@ -117,7 +119,10 @@ fn receiver_body(stream: &TokenStream, start: usize, end: usize) -> Result<Strin
     let mut out = String::new();
     let mut emit_from = start;
     for at in start..end {
-        if ["fn", "impl", "trait", "mod", "use", "macro_rules"].iter().any(|name| is_ident(stream, at, name)) {
+        if ["fn", "impl", "trait", "mod", "use", "macro_rules"]
+            .iter()
+            .any(|name| is_ident(stream, at, name))
+        {
             return Err(Declined::Shape);
         }
         if is_ident(stream, at, "self") && !is_punct(stream, at + 1, ':') {
@@ -132,14 +137,20 @@ fn receiver_body(stream: &TokenStream, start: usize, end: usize) -> Result<Strin
 
 // Skip groups in signatures and initializer expressions. Only method and brace-delimited macro
 // items end at a bare brace; associated types and constants end at a semicolon.
-fn member_end(stream: &TokenStream, mut at: usize, end: usize, method: bool) -> Result<usize, Declined> {
+fn member_end(
+    stream: &TokenStream,
+    mut at: usize,
+    end: usize,
+    method: bool,
+) -> Result<usize, Declined> {
     while at < end {
         if is_punct(stream, at, ';') {
             return Ok(at);
         }
         if let Some(TokenKind::Open(delim)) = stream.tokens().get(at).map(|token| token.kind) {
             let close = stream.close_of(at).ok_or(Declined::Shape)?;
-            let macro_body = at.checked_sub(1).map_or(false, |before| is_punct(stream, before, '!'));
+            let macro_body =
+                at.checked_sub(1).map_or(false, |before| is_punct(stream, before, '!'));
             if delim == Delim::Brace && (method || macro_body) {
                 return Ok(at);
             }
@@ -152,8 +163,13 @@ fn member_end(stream: &TokenStream, mut at: usize, end: usize, method: bool) -> 
 }
 
 fn emit_async_method(
-    stream: &TokenStream, out: &mut String, start: usize, async_at: usize, end: usize,
-    kind: ItemKind, send: bool,
+    stream: &TokenStream,
+    out: &mut String,
+    start: usize,
+    async_at: usize,
+    end: usize,
+    kind: ItemKind,
+    send: bool,
 ) -> Result<usize, Declined> {
     let name = async_at + 2;
     if !is_ident(stream, async_at + 1, "fn") || !is_any_ident(stream, name) {
@@ -163,7 +179,10 @@ fn emit_async_method(
     if is_punct(stream, params, '<') {
         return Err(Declined::Generics);
     }
-    if !matches!(stream.tokens().get(params).map(|token| token.kind), Some(TokenKind::Open(Delim::Paren))) {
+    if !matches!(
+        stream.tokens().get(params).map(|token| token.kind),
+        Some(TokenKind::Open(Delim::Paren))
+    ) {
         return Err(Declined::Shape);
     }
     let close = stream.close_of(params).ok_or(Declined::Shape)?;
@@ -198,7 +217,8 @@ fn emit_async_method(
     let _ = write!(
         out,
         "{} fn {method}<{lifetimes}>({}) -> ::core::pin::Pin<Box<dyn ::core::future::Future<Output = {result}>{send_bound} + 'async_trait>>",
-        render_tokens(stream, start, async_at), args.signature,
+        render_tokens(stream, start, async_at),
+        args.signature,
     );
     if receiver_lifetime {
         out.push_str(" where 'life0: 'async_trait");
@@ -215,7 +235,9 @@ fn emit_async_method(
     if is_punct(stream, terminator + 1, '#') && is_punct(stream, terminator + 2, '!') {
         return Err(Declined::Attribute);
     }
-    if args.receiver == Receiver::None && (terminator + 1..close).any(|at| is_ident(stream, at, "Self")) {
+    if args.receiver == Receiver::None
+        && (terminator + 1..close).any(|at| is_ident(stream, at, "Self"))
+    {
         // Versions that also infer the self bound from the impl body can change this signature.
         return Err(Declined::Generics);
     }
@@ -227,7 +249,11 @@ fn emit_async_method(
     // The pinned macro resolves Box through the caller's prelude or an explicit import. The
     // Send bound on the concrete future checks its receiver's Sync requirement when applicable.
     if output == terminator {
-        let _ = write!(out, " {{ Box::pin(async move {{ {} let _: () = {body}; }}) }}\n", args.captures);
+        let _ = write!(
+            out,
+            " {{ Box::pin(async move {{ {} let _: () = {body}; }}) }}\n",
+            args.captures
+        );
     } else {
         let _ = write!(
             out,
@@ -248,7 +274,10 @@ fn trait_impl(stream: &TokenStream, mut at: usize, end: usize) -> bool {
         }
         if is_punct(stream, at, '<') {
             at = find_top_level(stream, at + 1, end, &['>']);
-        } else if matches!(stream.tokens().get(at).map(|token| token.kind), Some(TokenKind::Open(_))) {
+        } else if matches!(
+            stream.tokens().get(at).map(|token| token.kind),
+            Some(TokenKind::Open(_))
+        ) {
             let Some(close) = stream.close_of(at) else { return false };
             at = close;
         }
@@ -258,16 +287,24 @@ fn trait_impl(stream: &TokenStream, mut at: usize, end: usize) -> bool {
 }
 
 pub(crate) fn plan_async_trait(
-    stream: &TokenStream, args: Option<&TokenStream>,
+    stream: &TokenStream,
+    args: Option<&TokenStream>,
 ) -> Result<String, Declined> {
     super::check_attribute_spans(stream)?;
     let send = match args {
         None => true,
         Some(args) if args.is_empty() => true,
-        Some(args) if args.len() == 2
-            && is_punct(args, 0, '?')
-            && is_ident(args, 1, "Send")
-            && matches!(args.tokens().get(1).map(|token| token.kind), Some(TokenKind::Ident { raw: Raw::No, .. })) => false,
+        Some(args)
+            if args.len() == 2
+                && is_punct(args, 0, '?')
+                && is_ident(args, 1, "Send")
+                && matches!(
+                    args.tokens().get(1).map(|token| token.kind),
+                    Some(TokenKind::Ident { raw: Raw::No, .. })
+                ) =>
+        {
+            false
+        }
         Some(_) => return Err(Declined::Attribute),
     };
     let end = stream.len();
@@ -277,10 +314,14 @@ pub(crate) fn plan_async_trait(
         return Err(Declined::Attribute);
     }
     parse_visibility(stream, &mut at, end);
-    let body = (at + 1..end).find(|&at| {
-        matches!(stream.tokens().get(at).map(|token| token.kind), Some(TokenKind::Open(Delim::Brace)))
-            && stream.close_of(at) == Some(end - 1)
-    }).ok_or(Declined::Shape)?;
+    let body = (at + 1..end)
+        .find(|&at| {
+            matches!(
+                stream.tokens().get(at).map(|token| token.kind),
+                Some(TokenKind::Open(Delim::Brace))
+            ) && stream.close_of(at) == Some(end - 1)
+        })
+        .ok_or(Declined::Shape)?;
     let kind = if is_ident(stream, at, "trait") {
         ItemKind::Trait
     } else if is_ident(stream, at, "impl") && trait_impl(stream, at + 1, body) {
@@ -291,7 +332,8 @@ pub(crate) fn plan_async_trait(
     if (0..end).filter(|at| is_any_ident(stream, *at)).any(|at| {
         let name = stream.text_at(at);
         (at > 0 && is_punct(stream, at - 1, '\'') && matches!(name, "async_trait" | "life0"))
-            || matches!(name, "__self" | "__ret") || name.starts_with("__blaze_async_trait_")
+            || matches!(name, "__self" | "__ret")
+            || name.starts_with("__blaze_async_trait_")
     }) {
         return Err(Declined::HygieneSensitive);
     }
@@ -310,9 +352,15 @@ pub(crate) fn plan_async_trait(
             return Err(Declined::Attribute);
         }
         let mut sig = at;
-        while ["default", "const", "async", "unsafe", "extern"].iter().any(|word| is_ident(stream, sig, word)) {
+        while ["default", "const", "async", "unsafe", "extern"]
+            .iter()
+            .any(|word| is_ident(stream, sig, word))
+        {
             sig += 1;
-            if matches!(stream.tokens().get(sig).map(|token| token.kind), Some(TokenKind::Literal { .. })) {
+            if matches!(
+                stream.tokens().get(sig).map(|token| token.kind),
+                Some(TokenKind::Literal { .. })
+            ) {
                 sig += 1;
             }
         }
@@ -325,7 +373,9 @@ pub(crate) fn plan_async_trait(
             at = emit_async_method(stream, &mut out, start, at, end, kind, send)?;
         } else {
             let terminator = member_end(stream, prefix, end, method)?;
-            if is_ident(stream, prefix, "type") && (prefix + 1..terminator).any(|at| is_ident(stream, at, "impl")) {
+            if is_ident(stream, prefix, "type")
+                && (prefix + 1..terminator).any(|at| is_ident(stream, at, "impl"))
+            {
                 return Err(Declined::Generics);
             }
             at = if is_punct(stream, terminator, ';') {

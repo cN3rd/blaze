@@ -54,12 +54,17 @@ fn item_stream(name: &str) -> (&'static str, blaze_expand::TokenStream) {
     let crates = [input("m", "/m/lib.rs", &[])];
     let names = resolved(&crates, &TEXTS);
     let key = names
-        .item_at(names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
+        .item_at(
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
         .unwrap_or_else(|e| panic!("`{name}`: {e}"))
         .def
         .key;
     let text = names.item_text(key).unwrap_or_else(|| panic!("`{name}` has no text")).text;
-    let stream = blaze_expand::lex(text, crate::Edition::E2021).unwrap_or_else(|e| panic!("`{text}` lexes: {e:?}"));
+    let stream = blaze_expand::lex(text, crate::Edition::E2021)
+        .unwrap_or_else(|e| panic!("`{text}` lexes: {e:?}"));
     (text, stream)
 }
 
@@ -89,14 +94,20 @@ fn a_saturated_255_hash_doc_comment_renders_as_lexable_string() {
     let (text, stream) = item_stream("g");
     let tokens = stream.tokens();
     assert!(
-        matches!(tokens.get(4).map(|t| t.kind), Some(TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, .. })),
+        matches!(
+            tokens.get(4).map(|t| t.kind),
+            Some(TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, .. })
+        ),
         "saturated 255-hash doc literal should render as cooked Str in `{text}`, got {:?}",
         tokens.get(4).map(|t| t.kind)
     );
     let mut rendered_lit = std::string::String::new();
     blaze_expand::write_token(&stream, &tokens[4], &mut rendered_lit);
     let mut decoded = String::new();
-    assert!(blaze_expand::decode_str_literal(rendered_lit.as_str(), |ch| decoded.push(ch)), "rendered literal decodes");
+    assert!(
+        blaze_expand::decode_str_literal(rendered_lit.as_str(), |ch| decoded.push(ch)),
+        "rendered literal decodes"
+    );
     let mut want = String::new();
     want.push_str(" \"");
     for _ in 0..255 {

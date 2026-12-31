@@ -32,7 +32,12 @@ fn a_reordered_struct_reads_back_by_declaration() {
     let mixed = w.def(
         AdtKind::Struct,
         0,
-        &[&[F::Leaf(PNode::Uint(UintTy::U8)), F::Leaf(PNode::Uint(UintTy::U64)), F::Leaf(PNode::Uint(UintTy::U16)), F::Leaf(PNode::Bool)]],
+        &[&[
+            F::Leaf(PNode::Uint(UintTy::U8)),
+            F::Leaf(PNode::Uint(UintTy::U64)),
+            F::Leaf(PNode::Uint(UintTy::U16)),
+            F::Leaf(PNode::Bool),
+        ]],
         ReprAttrs::RUST,
     );
     let t = g.adt(mixed, &[]);
@@ -43,7 +48,9 @@ fn a_reordered_struct_reads_back_by_declaration() {
     };
     let Ok(len) = usize::try_from(ls.get(id).size) else { panic!("layout too large") };
     let mut bytes = vec![0u8; len];
-    for (i, (v, size)) in [(1u64, 1), (0x0102_0304_0506_0708, 8), (0xbeef, 2), (1, 1)].into_iter().enumerate() {
+    for (i, (v, size)) in
+        [(1u64, 1), (0x0102_0304_0506_0708, 8), (0xbeef, 2), (1, 1)].into_iter().enumerate()
+    {
         let Ok(field) = u32::try_from(i) else { panic!("field index too large") };
         let Some(offset) = ls.field_offset(id, field) else { panic!("missing field {field}") };
         put(&mut bytes, offset, v, size);
@@ -204,20 +211,28 @@ fn reads_must_fit_one_allocation_including_after_relocation() {
     for (ty, rec) in [
         (word, record(vec![(vec![0], 0, vec![]), (vec![1], 0, vec![])])),
         (reference, record(vec![(vec![0; 8], 3, vec![])])),
-        (reference, record(vec![
-            (2u64.to_le_bytes().to_vec(), 3, vec![local]),
-            (vec![0; 2], 1, vec![]),
-            (vec![0; 2], 1, vec![]),
-        ])),
+        (
+            reference,
+            record(vec![
+                (2u64.to_le_bytes().to_vec(), 3, vec![local]),
+                (vec![0; 2], 1, vec![]),
+                (vec![0; 2], 1, vec![]),
+            ]),
+        ),
     ] {
-        assert!(matches!(read_back(ty, &rec, &mut ls, &mut cx), Err(super::ReadBackError::Record { .. })));
+        assert!(matches!(
+            read_back(ty, &rec, &mut ls, &mut cx),
+            Err(super::ReadBackError::Record { .. })
+        ));
     }
     for n in [2, u64::MAX] {
         let mut bytes = vec![0; 16];
         put(&mut bytes, 8, n, 8);
         let rec = record(vec![(bytes, 3, vec![local]), (vec![0; 2], 1, vec![])]);
-        assert!(matches!(read_back(wide, &rec, &mut ls, &mut cx),
-            Err(super::ReadBackError::Record { .. } | super::ReadBackError::Refused { .. })));
+        assert!(matches!(
+            read_back(wide, &rec, &mut ls, &mut cx),
+            Err(super::ReadBackError::Record { .. } | super::ReadBackError::Refused { .. })
+        ));
     }
 }
 
@@ -226,7 +241,9 @@ fn a_trait_object_is_not_a_zero_sized_referent() {
     let w = World::default();
     let mut g = G::new();
     let principal = g.n(PNode::ExTrait(ItemKey(0x77), List::EMPTY));
-    let Ok(predicates) = g.t.intern_list(&[principal]) else { panic!("cannot intern trait predicates") };
+    let Ok(predicates) = g.t.intern_list(&[principal]) else {
+        panic!("cannot intern trait predicates")
+    };
     let object = g.n(PNode::Dynamic(predicates));
     let reference = g.r(object);
     let mut ls = Layouts::new();

@@ -4,10 +4,10 @@
 //! item's key holds its unit's prefix: a head frozen under one unit's records cannot be read
 //! through the other's names. A child of main.rs's tests, over engine_check_tests.rs's helpers.
 
+use super::engine_check_tests::{TestWorld, stdout, write};
 use super::engine_check_tests::{engine_opts, entries, error_lines, head_reads_of_bodies, opts};
 use super::engine_seeds_tests::seeds_line as heads_lines;
 use super::{engine_check, lang_shelf};
-use super::engine_check_tests::{TestWorld, stdout, write};
 
 use crate::engine_heads::HeadUnits;
 
@@ -24,7 +24,10 @@ const SELECT_B: &str = concat!(
 
 #[test]
 fn directory_module_heads_select_the_defining_instance() {
-    use super::engine_heads_once_tests::{clean_module, fixture_body, fixture_signature, module_checked, module_members, module_reads, path_plant_refused};
+    use super::engine_heads_once_tests::{
+        clean_module, fixture_body, fixture_signature, module_checked, module_members,
+        module_reads, path_plant_refused,
+    };
     use crate::engine_heads::ListingsPlant;
     use std::collections::BTreeSet;
 
@@ -40,8 +43,13 @@ fn directory_module_heads_select_the_defining_instance() {
     let local = fixture_body("a/src/lib.rs", SELECT_A, "local");
     reads.check_read(local, value, reads.a_test);
     reads.check_read(local, constant, reads.a_test);
-    let constant_owners: BTreeSet<_> = reads.owners.iter().filter(|(id, _)| id.of == constant).map(|(_, &unit)| unit).collect();
-    assert_eq!(constant_owners, [reads.a_test].into_iter().collect(), "TEST_ONLY exists only in the test instance");
+    let constant_owners: BTreeSet<_> =
+        reads.owners.iter().filter(|(id, _)| id.of == constant).map(|(_, &unit)| unit).collect();
+    assert_eq!(
+        constant_owners,
+        [reads.a_test].into_iter().collect(),
+        "TEST_ONLY exists only in the test instance"
+    );
     for word in ["dependent", "dependent_test"] {
         let body = fixture_body("b/src/lib.rs", SELECT_B, word);
         reads.check_read(body, value, reads.a_library);
@@ -50,10 +58,25 @@ fn directory_module_heads_select_the_defining_instance() {
     for units in [HeadUnits::OnlyFirst, HeadUnits::OnlyLast] {
         let plant = module_checked(&world(), units, ListingsPlant::Rule);
         assert!(plant.seeds.bodies.refused > 0);
-        assert!(plant.bodies.0.iter().any(|note| note.contains("was frozen by its head task under unit(s)") && note.contains("requested defining unit")), "{units:?}: {:?}", plant.bodies.0);
+        assert!(
+            plant
+                .bodies
+                .0
+                .iter()
+                .any(|note| note.contains("was frozen by its head task under unit(s)")
+                    && note.contains("requested defining unit")),
+            "{units:?}: {:?}",
+            plant.bodies.0
+        );
     }
-    path_plant_refused(&module_checked(&world(), HeadUnits::Each, ListingsPlant::SlotSignature), slot, physical);
-    println!("local test reads test instance; dependent reads library instance; generated head defined");
+    path_plant_refused(
+        &module_checked(&world(), HeadUnits::Each, ListingsPlant::SlotSignature),
+        slot,
+        physical,
+    );
+    println!(
+        "local test reads test instance; dependent reads library instance; generated head defined"
+    );
 }
 
 /// The ids a request listed, by the helpers' own form (engine_check_tests.rs `engine_opts`).
@@ -62,11 +85,20 @@ type Ids = std::vec::Vec<(std::string::String, std::string::String)>;
 /// One request on `workers` with the head tasks freezing under `units` (the rule, or a plant):
 /// the findings it listed, what it printed and its counts. Its text and ids are the existing
 /// helpers' (`stdout`, `engine_opts`); this file allocates nothing of its own.
-fn run(io: &TestWorld, workers: u32, fresh: bool, units: HeadUnits) -> (Ids, std::string::String, engine_check::Checked) {
+fn run(
+    io: &TestWorld,
+    workers: u32,
+    fresh: bool,
+    units: HeadUnits,
+) -> (Ids, std::string::String, engine_check::Checked) {
     run_units(io, opts(io, workers, fresh), units)
 }
 
-fn run_units(io: &TestWorld, mut opts: engine_check::Opts<'_>, units: HeadUnits) -> (Ids, std::string::String, engine_check::Checked) {
+fn run_units(
+    io: &TestWorld,
+    mut opts: engine_check::Opts<'_>,
+    units: HeadUnits,
+) -> (Ids, std::string::String, engine_check::Checked) {
     opts.head_units = units;
     let before = stdout(io).len();
     let (ids, checked) = engine_opts(io, opts);
@@ -87,8 +119,16 @@ fn two_crates(io: &TestWorld) {
     write(io, "Cargo.toml", "[workspace]\nmembers = [\"b\", \"c\"]\nresolver = \"2\"\n");
     write(io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "b/src/lib.rs", "pub fn g() -> u8 {\n    1\n}\n");
-    write(io, "c/Cargo.toml", "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nb = { path = \"../b\" }\n");
-    write(io, "c/src/lib.rs", "pub fn h() -> u8 {\n    b::g() + 1\n}\n\n#[cfg(test)]\nmod tests {\n    pub fn t() -> u8 {\n        b::g() + super::h()\n    }\n}\n");
+    write(
+        io,
+        "c/Cargo.toml",
+        "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
+    );
+    write(
+        io,
+        "c/src/lib.rs",
+        "pub fn h() -> u8 {\n    b::g() + 1\n}\n\n#[cfg(test)]\nmod tests {\n    pub fn t() -> u8 {\n        b::g() + super::h()\n    }\n}\n",
+    );
 }
 
 /// The words of a body refused because its unit's head was not frozen (engine_seeds.rs
@@ -100,20 +140,62 @@ fn all_clean(fixture: &str, text: &str, checked: &engine_check::Checked, workers
     let seeds = &checked.seeds;
     println!("{fixture}, {workers} worker(s): {}\n{}", entries(checked), heads_lines(checked));
     let bodies = checked.stages[blaze_engine::Stage::Bodies.index()].entered;
-    assert!(bodies >= 2, "{fixture}, {workers} worker(s): the bodies were entered: {}", entries(checked));
-    assert!(checked.bodies.0.is_empty(), "{fixture}, {workers} worker(s): every body checked clean: {:?}\n{text}", checked.bodies.0);
-    assert!(!text.contains("could not be made") && !text.contains(OTHER_UNITS), "{fixture}, {workers} worker(s): no body refused for a head:\n{text}");
+    assert!(
+        bodies >= 2,
+        "{fixture}, {workers} worker(s): the bodies were entered: {}",
+        entries(checked)
+    );
+    assert!(
+        checked.bodies.0.is_empty(),
+        "{fixture}, {workers} worker(s): every body checked clean: {:?}\n{text}",
+        checked.bodies.0
+    );
+    assert!(
+        !text.contains("could not be made") && !text.contains(OTHER_UNITS),
+        "{fixture}, {workers} worker(s): no body refused for a head:\n{text}"
+    );
     assert!(error_lines(text).is_empty(), "{fixture}, {workers} worker(s): no error:\n{text}");
-    assert_eq!(seeds.bodies.refused, 0, "{fixture}, {workers} worker(s): no body refused at a seed:\n{}", heads_lines(checked));
-    assert_eq!(seeds.bodies.seeded, bodies, "{fixture}, {workers} worker(s): every body seeded from frozen heads:\n{}", heads_lines(checked));
+    assert_eq!(
+        seeds.bodies.refused,
+        0,
+        "{fixture}, {workers} worker(s): no body refused at a seed:\n{}",
+        heads_lines(checked)
+    );
+    assert_eq!(
+        seeds.bodies.seeded,
+        bodies,
+        "{fixture}, {workers} worker(s): every body seeded from frozen heads:\n{}",
+        heads_lines(checked)
+    );
     // Every member want a body asked was taken from the head tasks' table: none frozen at a
     // seed (a member's head the table lacked) and none refused (one of another unit).
-    assert_eq!(seeds.not_put.member, 0, "{fixture}, {workers} worker(s): every member head asked was the table's:\n{}", heads_lines(checked));
-    assert!(seeds.taken >= 2, "{fixture}, {workers} worker(s): member heads taken from the table:\n{}", heads_lines(checked));
+    assert_eq!(
+        seeds.not_put.member,
+        0,
+        "{fixture}, {workers} worker(s): every member head asked was the table's:\n{}",
+        heads_lines(checked)
+    );
+    assert!(
+        seeds.taken >= 2,
+        "{fixture}, {workers} worker(s): member heads taken from the table:\n{}",
+        heads_lines(checked)
+    );
     // The cost, counted: both units froze, and items held by both were frozen under each.
-    assert!(seeds.units.units >= 2, "{fixture}, {workers} worker(s): heads frozen under two units:\n{}", heads_lines(checked));
-    assert!(seeds.units.shared > 0, "{fixture}, {workers} worker(s): items held by 2+ units (K > 0):\n{}", heads_lines(checked));
-    assert!(seeds.units.frozen > seeds.units.items, "{fixture}, {workers} worker(s): more freezes than items:\n{}", heads_lines(checked));
+    assert!(
+        seeds.units.units >= 2,
+        "{fixture}, {workers} worker(s): heads frozen under two units:\n{}",
+        heads_lines(checked)
+    );
+    assert!(
+        seeds.units.shared > 0,
+        "{fixture}, {workers} worker(s): items held by 2+ units (K > 0):\n{}",
+        heads_lines(checked)
+    );
+    assert!(
+        seeds.units.frozen > seeds.units.items,
+        "{fixture}, {workers} worker(s): more freezes than items:\n{}",
+        heads_lines(checked)
+    );
 }
 
 /// (a) THE LATENT BUG ON GREEN'S FIXTURES (rule 23): `helper`, a body only the test unit holds,
@@ -130,16 +212,28 @@ fn every_unit_reads_heads_frozen_under_its_own_keys() {
         let (_, text, checked) = run(&io, workers, true, HeadUnits::Each);
         all_clean("one crate", &text, &checked, workers);
         let (bad, good) = head_reads_of_bodies(&io);
-        assert!(bad.is_empty(), "one crate, {workers} worker(s): head reads no head task answers: {bad:?}");
-        assert!(good >= 3, "one crate, {workers} worker(s): each body's own head and `helper`'s read of `f`: {good}");
+        assert!(
+            bad.is_empty(),
+            "one crate, {workers} worker(s): head reads no head task answers: {bad:?}"
+        );
+        assert!(
+            good >= 3,
+            "one crate, {workers} worker(s): each body's own head and `helper`'s read of `f`: {good}"
+        );
 
         let io = TestWorld::new();
         two_crates(&io);
         let (_, text, checked) = run(&io, workers, true, HeadUnits::Each);
         all_clean("two crates", &text, &checked, workers);
         let (bad, good) = head_reads_of_bodies(&io);
-        assert!(bad.is_empty(), "two crates, {workers} worker(s): head reads no head task answers: {bad:?}");
-        assert!(good >= 5, "two crates, {workers} worker(s): three bodies' own heads and two reads of `g`: {good}");
+        assert!(
+            bad.is_empty(),
+            "two crates, {workers} worker(s): head reads no head task answers: {bad:?}"
+        );
+        assert!(
+            good >= 5,
+            "two crates, {workers} worker(s): three bodies' own heads and two reads of `g`: {good}"
+        );
     }
 }
 
@@ -163,14 +257,38 @@ fn a_head_frozen_under_one_unit_alone_is_refused_by_path() {
         let io = TestWorld::new();
         one_crate(&io);
         let (_, text, checked) = on_lang_shelf(&io, plant);
-        println!("{plant:?}: {}\n{}\n{text}\nnotes: {:?}", entries(&checked), heads_lines(&checked), checked.bodies.0);
-        assert_eq!(checked.seeds.units.shared, 0, "{plant:?}: the plant freezes no item under two units:\n{}", heads_lines(&checked));
-        assert!(!text.contains("holds no path for"), "{plant:?}: no body is handed another unit's bytes:\n{text}");
+        println!(
+            "{plant:?}: {}\n{}\n{text}\nnotes: {:?}",
+            entries(&checked),
+            heads_lines(&checked),
+            checked.bodies.0
+        );
+        assert_eq!(
+            checked.seeds.units.shared,
+            0,
+            "{plant:?}: the plant freezes no item under two units:\n{}",
+            heads_lines(&checked)
+        );
+        assert!(
+            !text.contains("holds no path for"),
+            "{plant:?}: no body is handed another unit's bytes:\n{text}"
+        );
         // A body never freezes a member's head (engine_seeds.rs `StretchHeads::known`): the
         // head the table lacks for its unit is a refusal, never "frozen now ... a member's".
-        assert_eq!(checked.seeds.not_put.member, 0, "{plant:?}: no member head frozen by a body:\n{}", heads_lines(&checked));
+        assert_eq!(
+            checked.seeds.not_put.member,
+            0,
+            "{plant:?}: no member head frozen by a body:\n{}",
+            heads_lines(&checked)
+        );
         for note in checked.bodies.0.iter() {
-            assert!(note.contains("the head of `one::f (key ") && note.contains("was frozen by its head task under unit(s) ") && note.contains(OTHER_UNITS) && note.contains("requested defining unit "), "{plant:?}: the refusal names f and the frozen and requested units: {note}");
+            assert!(
+                note.contains("the head of `one::f (key ")
+                    && note.contains("was frozen by its head task under unit(s) ")
+                    && note.contains(OTHER_UNITS)
+                    && note.contains("requested defining unit "),
+                "{plant:?}: the refusal names f and the frozen and requested units: {note}"
+            );
         }
         // D191: every unit that holds a body checks it, so `f`'s body is checked in both units'
         // rows and `helper`'s in the test unit's. Whichever unit froze `f`, every row of the
@@ -183,10 +301,18 @@ fn a_head_frozen_under_one_unit_alone_is_refused_by_path() {
         match (counts, helper, own, checked.bodies.0.len()) {
             ((1, 2), true, true, 2) => refused_callers.0 += 1,
             ((2, 1), false, true, 1) => refused_callers.1 += 1,
-            other => panic!("{plant:?}: only the readers in the uncovered unit are refused, a row each (D191); (seeded, refused), helper refused, f refused, notes: {other:?}\n{:?}\n{}", checked.bodies.0, heads_lines(&checked)),
+            other => panic!(
+                "{plant:?}: only the readers in the uncovered unit are refused, a row each (D191); (seeded, refused), helper refused, f refused, notes: {other:?}\n{:?}\n{}",
+                checked.bodies.0,
+                heads_lines(&checked)
+            ),
         }
     }
-    assert_eq!(refused_callers, (1, 1), "freezing f only in the lib refuses helper and f's test row, freezing it only in the test unit refuses f's lib row (D191)");
+    assert_eq!(
+        refused_callers,
+        (1, 1),
+        "freezing f only in the lib refuses helper and f's test row, freezing it only in the test unit refuses f's lib row (D191)"
+    );
     let io = TestWorld::new();
     one_crate(&io);
     let (_, text, checked) = on_lang_shelf(&io, HeadUnits::Each);
@@ -204,7 +330,9 @@ const WITH_USER_CFG: &str = "#[cfg(test)]\npub fn f() -> u8 {\n    1\n}\n\npub f
 fn bodies_by_cause(checked: &engine_check::Checked) -> (u32, u32) {
     let mut key = 0u32;
     let mut head = 0u32;
-    for (group, count) in checked.because.iter().filter(|(group, _)| group.stage == blaze_engine::Stage::Bodies) {
+    for (group, count) in
+        checked.because.iter().filter(|(group, _)| group.stage == blaze_engine::Stage::Bodies)
+    {
         match (group.cause, group.definer.map(|name| name.kind)) {
             ("key moved", None) => key += *count,
             ("read moved", Some(blaze_drive::Kind::Signature)) => head += *count,
@@ -224,26 +352,59 @@ fn bodies_by_cause(checked: &engine_check::Checked) -> (u32, u32) {
 #[test]
 fn a_head_edit_and_a_cfg_move_each_unit_s_readers() {
     let io = TestWorld::new();
-    write(&io, "Cargo.toml", "[package]\nname = \"one\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"one\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&io, "src/lib.rs", WITH_USER);
     let (_, first_text, first) = run(&io, 2, false, HeadUnits::Each);
     println!("first: {}\n{}", entries(&first), heads_lines(&first));
-    assert!(first.bodies.0.is_empty() && error_lines(&first_text).is_empty(), "the crate checks clean first: {:?}\n{first_text}", first.bodies.0);
-    assert!(first.seeds.units.shared > 0, "`f` is frozen under both units:\n{}", heads_lines(&first));
+    assert!(
+        first.bodies.0.is_empty() && error_lines(&first_text).is_empty(),
+        "the crate checks clean first: {:?}\n{first_text}",
+        first.bodies.0
+    );
+    assert!(
+        first.seeds.units.shared > 0,
+        "`f` is frozen under both units:\n{}",
+        heads_lines(&first)
+    );
 
     // `f`'s head moved.
     write(&io, "src/lib.rs", WITH_USER_U16);
     let (now_ids, now_text, now) = run(&io, 2, false, HeadUnits::Each);
     println!("a head changed: {}\n{}", entries(&now), heads_lines(&now));
-    assert!(now.stages[blaze_engine::Stage::Heads.index()].entered >= 1, "`f`'s head task entered: {}", entries(&now));
+    assert!(
+        now.stages[blaze_engine::Stage::Heads.index()].entered >= 1,
+        "`f`'s head task entered: {}",
+        entries(&now)
+    );
     // D191: `f` and `user` are checked in both units' rows, `helper` in the test unit's.
-    assert_eq!(bodies_by_cause(&now), (2, 3), "`f`'s 2 rows by its key; `user`'s 2 rows and `helper`'s 1 by their read of `f`'s head (each its own unit's cell; D191): {}", entries(&now));
+    assert_eq!(
+        bodies_by_cause(&now),
+        (2, 3),
+        "`f`'s 2 rows by its key; `user`'s 2 rows and `helper`'s 1 by their read of `f`'s head (each its own unit's cell; D191): {}",
+        entries(&now)
+    );
     let (bad, _) = head_reads_of_bodies(&io);
     assert!(bad.is_empty(), "a head changed: head reads no head task answers: {bad:?}");
     let (fresh_ids, fresh_text, fresh) = run(&io, 2, true, HeadUnits::Each);
-    assert_eq!(error_lines(&fresh_text).len(), 2, "a fresh run: `user`'s and `helper`'s errors:\n{fresh_text}");
-    assert_eq!((now_ids, error_lines(&now_text)), (fresh_ids, error_lines(&fresh_text)), "a head changed: the incremental errors are a fresh run's\n{}", entries(&now));
-    assert_eq!(now.bodies.0, fresh.bodies.0, "a head changed: the incremental notes are a fresh run's");
+    assert_eq!(
+        error_lines(&fresh_text).len(),
+        2,
+        "a fresh run: `user`'s and `helper`'s errors:\n{fresh_text}"
+    );
+    assert_eq!(
+        (now_ids, error_lines(&now_text)),
+        (fresh_ids, error_lines(&fresh_text)),
+        "a head changed: the incremental errors are a fresh run's\n{}",
+        entries(&now)
+    );
+    assert_eq!(
+        now.bodies.0, fresh.bodies.0,
+        "a head changed: the incremental notes are a fresh run's"
+    );
 
     // Back to clean, then `f` held by the test unit alone.
     write(&io, "src/lib.rs", WITH_USER);
@@ -253,18 +414,42 @@ fn a_head_edit_and_a_cfg_move_each_unit_s_readers() {
     let (cfg_ids, cfg_text, cfg) = run(&io, 2, false, HeadUnits::Each);
     println!("`f` under cfg(test): {}\n{}\n{cfg_text}", entries(&cfg), heads_lines(&cfg));
     let (bad, _) = head_reads_of_bodies(&io);
-    assert!(bad.is_empty(), "`f` under cfg(test): no body reads the lib unit's dropped cell: {bad:?}");
+    assert!(
+        bad.is_empty(),
+        "`f` under cfg(test): no body reads the lib unit's dropped cell: {bad:?}"
+    );
     let (fresh_ids, fresh_text, fresh) = run(&io, 2, true, HeadUnits::Each);
     println!("fresh: {}\n{fresh_text}", entries(&fresh));
-    assert_eq!((cfg_ids, error_lines(&cfg_text)), (fresh_ids, error_lines(&fresh_text)), "`f` under cfg(test): the incremental errors are a fresh run's\n{}", entries(&cfg));
-    assert_eq!(cfg.bodies.0, fresh.bodies.0, "`f` under cfg(test): the incremental notes are a fresh run's");
+    assert_eq!(
+        (cfg_ids, error_lines(&cfg_text)),
+        (fresh_ids, error_lines(&fresh_text)),
+        "`f` under cfg(test): the incremental errors are a fresh run's\n{}",
+        entries(&cfg)
+    );
+    assert_eq!(
+        cfg.bodies.0, fresh.bodies.0,
+        "`f` under cfg(test): the incremental notes are a fresh run's"
+    );
     // PINNED: the lib unit checks `user` (engine_body_plan.rs: a body is checked by the first
     // unit, in rank order, whose records hold it; non-test units first), where `f` is gone: a
     // fresh run reports it unresolved, and the incremental request entered `user` because the
     // lib unit's cell of `f` it read is no longer defined.
-    assert_eq!(error_lines(&fresh_text).len(), 1, "a fresh run: `user`'s unresolved `f`, the lib unit's, alone:\n{fresh_text}");
-    assert!(cfg.stages[blaze_engine::Stage::Bodies.index()].entered >= 1, "`user` entered for the lib unit's cell gone: {}", entries(&cfg));
-    assert_eq!(cfg.seeds.not_put.member, 0, "`f` under cfg(test): no member head frozen by a body:\n{}", heads_lines(&cfg));
+    assert_eq!(
+        error_lines(&fresh_text).len(),
+        1,
+        "a fresh run: `user`'s unresolved `f`, the lib unit's, alone:\n{fresh_text}"
+    );
+    assert!(
+        cfg.stages[blaze_engine::Stage::Bodies.index()].entered >= 1,
+        "`user` entered for the lib unit's cell gone: {}",
+        entries(&cfg)
+    );
+    assert_eq!(
+        cfg.seeds.not_put.member,
+        0,
+        "`f` under cfg(test): no member head frozen by a body:\n{}",
+        heads_lines(&cfg)
+    );
 }
 
 /// Multi-mounted `#[path = "shared.rs"]` modules within the SAME crate unit: `a` and `b` both
@@ -341,7 +526,11 @@ mod tests {
 }
 "#;
     let io = TestWorld::new();
-    write(&io, "Cargo.toml", "[package]\nname = \"multi\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"multi\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&io, "src/lib.rs", LIB);
     write(&io, "src/shared.rs", SHARED);
 
@@ -369,10 +558,24 @@ mod tests {
     // Warm single-body edit exercises O(1) `place_direct_file` with `row.module`.
     write(&io, "src/lib.rs", LIB_EDIT);
     let (_, warm_text, warm) = run(&io, 1, false, HeadUnits::Each);
-    assert!(warm.bodies.0.is_empty(), "warm edit: every body checked clean: {:?}\n{warm_text}", warm.bodies.0);
+    assert!(
+        warm.bodies.0.is_empty(),
+        "warm edit: every body checked clean: {:?}\n{warm_text}",
+        warm.bodies.0
+    );
     assert!(error_lines(&warm_text).is_empty(), "warm edit: no errors:\n{warm_text}");
-    assert_eq!(warm.seeds.bodies.refused, 0, "warm edit: no body refused at a seed:\n{}", heads_lines(&warm));
-    assert_eq!(warm.seeds.not_put.member, 0, "warm edit: every member head taken from table:\n{}", heads_lines(&warm));
+    assert_eq!(
+        warm.seeds.bodies.refused,
+        0,
+        "warm edit: no body refused at a seed:\n{}",
+        heads_lines(&warm)
+    );
+    assert_eq!(
+        warm.seeds.not_put.member,
+        0,
+        "warm edit: every member head taken from table:\n{}",
+        heads_lines(&warm)
+    );
     let (bad, _) = head_reads_of_bodies(&io);
     assert!(bad.is_empty(), "warm edit: every body head read is defined by its head task: {bad:?}");
 }
@@ -383,7 +586,11 @@ mod tests {
 #[test]
 fn multi_mounted_path_deduped_finding_count_matches_displayed() {
     let io = TestWorld::new();
-    write(&io, "Cargo.toml", "[package]\nname = \"multi_diag\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"multi_diag\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(
         &io,
         "src/lib.rs",
@@ -397,14 +604,19 @@ fn multi_mounted_path_deduped_finding_count_matches_displayed() {
     assert_eq!(ids.len(), 1, "displayed finding ids must match: {ids:?}");
 
     // Inspect the stored `BodyCheck` rows to confirm `Done::findings` matches the retained count.
-    let body_findings = crate::engine_kept_tests::with_kept(io.root(), &opts(&io, 1, false), &mut std::io::sink(), |kept| {
-        kept.answer
-            .rows
-            .iter()
-            .filter(|(name, _)| name.kind == blaze_drive::Kind::BodyCheck)
-            .map(|(_, row)| row.findings)
-            .collect::<std::vec::Vec<_>>()
-    })
+    let body_findings = crate::engine_kept_tests::with_kept(
+        io.root(),
+        &opts(&io, 1, false),
+        &mut std::io::sink(),
+        |kept| {
+            kept.answer
+                .rows
+                .iter()
+                .filter(|(name, _)| name.kind == blaze_drive::Kind::BodyCheck)
+                .map(|(_, row)| row.findings)
+                .collect::<std::vec::Vec<_>>()
+        },
+    )
     .expect("with_kept")
     .expect("stored answer");
     assert!(!body_findings.is_empty(), "expected at least one stored BodyCheck row");
@@ -423,7 +635,11 @@ fn multi_mounted_path_deduped_finding_count_matches_displayed() {
 #[test]
 fn same_module_duplicate_heads_under_one_entry_still_collide() {
     let io = TestWorld::new();
-    write(&io, "Cargo.toml", "[package]\nname = \"dup_cell\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"dup_cell\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(
         &io,
         "src/lib.rs",
@@ -432,7 +648,11 @@ fn same_module_duplicate_heads_under_one_entry_still_collide() {
     let (_, text, checked) = run(&io, 1, false, HeadUnits::Each);
     assert!(
         text.contains("two heads of its entry fall under one cell")
-            || checked.bodies.0.iter().any(|note| note.contains("two heads of its entry fall under one cell")),
+            || checked
+                .bodies
+                .0
+                .iter()
+                .any(|note| note.contains("two heads of its entry fall under one cell")),
         "expected same-module collision refusal in output or body notes:\n{text}\nnotes: {:?}",
         checked.bodies.0
     );

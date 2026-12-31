@@ -61,12 +61,23 @@ fn a() -> std::alloc::Global {
     std::alloc::Global
 }
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+) -> CrateInput<'static> {
     CrateInput {
         name,
-        key: CrateItemKey(ContentId::of("blaze-ladder extern crate in a module test crate", name.as_bytes())),
+        key: CrateItemKey(ContentId::of(
+            "blaze-ladder extern crate in a module test crate",
+            name.as_bytes(),
+        )),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: false,
+        },
         root,
         shown_from: "/",
         features: &[],
@@ -77,9 +88,12 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 fn names() -> &'static Names<'static> {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let crates = [input("app", "/app/lib.rs", &[("dep", DEP_AT)]), input("dep", "/dep/lib.rs", &[])];
-    let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let crates =
+        [input("app", "/app/lib.rs", &[("dep", DEP_AT)]), input("dep", "/dep/lib.rs", &[])];
+    let names = resolve_crates(&crates, Sysroot::default(), &Texts, &Serial, scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
@@ -98,7 +112,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -115,23 +133,53 @@ fn records(names: &'static Names<'static>) -> &'static Records<'static> {
     let mut keys: Vec<CrateItemKey> = Vec::new();
     for at in [APP_AT, DEP_AT] {
         let c = &names.crates()[at];
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.names.push(aligned(
+            &names_record::encode(c)
+                .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode(c)
+                .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), f.text)).collect());
         crate_names.push(c.name);
         keys.push(c.key);
     }
-    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    std::boxed::Box::leak(std::boxed::Box::new(
+        blaze_ladder::front2::locals::LocalSources::default(),
+    ));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
+    Box::leak(Box::new(Records::new(
+        Vec::leak(keys),
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )))
 }
 
 /// `app`'s module `m` and its root module.
 fn modules(names: &Names<'_>) -> (ItemKey, ItemKey) {
-    let all: Vec<_> = names.modules(APP_AT).map(|m| (m.key, m.parent, m.path.to_string())).collect();
-    let root = all.iter().find(|m| m.1.is_none()).map(|m| m.0).unwrap_or_else(|| panic!("app's root module: {all:?}"));
-    let m = all.iter().find(|m| m.1.is_some() && m.2.ends_with('m')).map(|m| m.0).unwrap_or_else(|| panic!("app's `mod m`: {all:?}"));
+    let all: Vec<_> =
+        names.modules(APP_AT).map(|m| (m.key, m.parent, m.path.to_string())).collect();
+    let root = all
+        .iter()
+        .find(|m| m.1.is_none())
+        .map(|m| m.0)
+        .unwrap_or_else(|| panic!("app's root module: {all:?}"));
+    let m = all
+        .iter()
+        .find(|m| m.1.is_some() && m.2.ends_with('m'))
+        .map(|m| m.0)
+        .unwrap_or_else(|| panic!("app's `mod m`: {all:?}"));
     (m, root)
 }
 
@@ -143,13 +191,15 @@ fn a_module_s_extern_crate_resolves_over_records_as_over_names() {
     let segments = ["d2", "T"];
     let written = Written { kind: PathKind::Plain, segments: &segments[..] };
     let solved = names.path(m, Namespace::Types, written).map(|r| (r.def.key, r.consumed));
-    let over_records = NamesSource::walk(records, m, Namespace::Types, written).map(|r| (r.def.key, r.consumed));
+    let over_records =
+        NamesSource::walk(records, m, Namespace::Types, written).map(|r| (r.def.key, r.consumed));
     println!("d2::T in m: solved {solved:?}; over records {over_records:?}");
     assert!(solved.is_ok(), "the solved names resolve `d2::T` in `m`: {solved:?}");
     assert_eq!(over_records, solved, "over records as over the solved names");
     // The control: the binding is `m`'s alone, so at the root `d2` is no name.
     let at_root = names.path(root, Namespace::Types, written).map(|r| r.def.key);
-    let at_root_records = NamesSource::walk(records, root, Namespace::Types, written).map(|r| r.def.key);
+    let at_root_records =
+        NamesSource::walk(records, root, Namespace::Types, written).map(|r| r.def.key);
     println!("d2::T at the root: solved {at_root:?}; over records {at_root_records:?}");
     assert!(at_root.is_err() && at_root_records.is_err(), "`d2` is bound in `m` only");
 }
@@ -158,15 +208,28 @@ fn a_module_s_extern_crate_resolves_over_records_as_over_names() {
 fn an_alias_through_a_module_s_extern_crate_checks_over_records() {
     let names = names();
     let records = records(names);
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut world = ProjectWorld::from_records(records, frame, &[0, 1]).unwrap_or_else(|e| panic!("app's world did not start: {e}"));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let mut world = ProjectWorld::from_records(records, frame, &[0, 1])
+        .unwrap_or_else(|e| panic!("app's world did not start: {e}"));
     a();
     let bodies: Vec<_> = world.bodies().iter().map(|(b, _)| *b).collect();
     assert!(!bodies.is_empty(), "`f` is a body");
     for body in bodies.iter() {
         let v = world.check(*body);
-        println!("body {body:?}: diagnostics {:?}, refused {:?}", v.diagnostics, v.refused.as_ref().map(|r| r.text()));
-        assert!(v.is_clean(), "body {body:?} is not clean: diagnostics {:?}, gaps {}, refused {:?}", v.diagnostics, v.gaps.len(), v.refused.as_ref().map(|r| r.text()));
+        println!(
+            "body {body:?}: diagnostics {:?}, refused {:?}",
+            v.diagnostics,
+            v.refused.as_ref().map(|r| r.text())
+        );
+        assert!(
+            v.is_clean(),
+            "body {body:?} is not clean: diagnostics {:?}, gaps {}, refused {:?}",
+            v.diagnostics,
+            v.gaps.len(),
+            v.refused.as_ref().map(|r| r.text())
+        );
         let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
         assert!(errors.is_empty(), "body {body:?}: the records filed {errors:?}");
     }

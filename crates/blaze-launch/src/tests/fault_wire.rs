@@ -46,19 +46,37 @@ fn a_fault_round_trips_and_a_cut_is_refused() {
                 assert_eq!(Up::decode(item), Ok((0, up)));
                 assert!(Down::decode(item).is_err(), "a fault read as a down message");
                 for cut in 0..item.len() {
-                    assert!(Up::decode(&item[..cut]).is_err(), "a fault cut to {cut} bytes was read");
+                    assert!(
+                        Up::decode(&item[..cut]).is_err(),
+                        "a fault cut to {cut} bytes was read"
+                    );
                 }
                 shapes += 1;
             }
         }
     }
     // The signal's text changed to one of the same length the schema has not: refused.
-    let fault = Fault { signal: Signal::Trap, pc: None, at: None, code: None, regs: None, address: 0, touched: None, write: None, callers: None };
+    let fault = Fault {
+        signal: Signal::Trap,
+        pc: None,
+        at: None,
+        code: None,
+        regs: None,
+        address: 0,
+        touched: None,
+        write: None,
+        callers: None,
+    };
     let frame = encoded(&Message::Up(Up::Fault { fault }), 0);
     let (item, _) = split(&frame).expect("a frame").expect("a whole frame");
     let mut bad = item.to_vec();
     let at = bad.windows(7).position(|w| w == b"SIGTRAP").expect("the frame names the signal");
     bad[at + 6] = b'X';
-    assert!(matches!(Up::decode(&bad), Err(WireError::Variant { .. })), "an unknown signal was read");
-    std::println!("run wire: Fault round-trips in {shapes} shapes; cuts and an unknown signal refused");
+    assert!(
+        matches!(Up::decode(&bad), Err(WireError::Variant { .. })),
+        "an unknown signal was read"
+    );
+    std::println!(
+        "run wire: Fault round-trips in {shapes} shapes; cuts and an unknown signal refused"
+    );
 }

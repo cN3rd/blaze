@@ -69,10 +69,18 @@ fn note(s: &str) {
 fn type_name_prints_item_paths_from_the_records() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/type_names/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "type_names", dir: "/type_names/", root: "/type_names/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "type_names",
+        dir: "/type_names/",
+        root: "/type_names/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -84,11 +92,16 @@ fn type_name_prints_item_paths_from_the_records() {
     let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let cases: [(&str, &str); 6] = [
         ("OPTION", "core::option::Option<alloc::string::String>"),
@@ -103,7 +116,15 @@ fn type_name_prints_item_paths_from_the_records() {
         let k = lib(name);
         keys.push(front.keys.item(k).unwrap_or_else(|_| panic!("{name}'s key")));
     }
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let mut consts = Consts::new();
     let mut lines = Vec::new();
     for ((name, _), key) in cases.iter().zip(keys) {
@@ -112,8 +133,13 @@ fn type_name_prints_item_paths_from_the_records() {
                 // A `&str` record: its root is the (address, length) pair, the text another
                 // allocation of the same record the address points to.
                 let root = rec.data.allocs.first().map(|a| a.bytes.as_slice()).unwrap_or(&[]);
-                let len = root.get(8..16).map(|b| u64::from_le_bytes(b.try_into().must("eight bytes")));
-                let text = rec.data.allocs.iter().skip(1).find_map(|a| std::str::from_utf8(a.bytes.as_slice()).ok().filter(|t| Some(u64::try_from(t.len()).must("byte length")) == len));
+                let len =
+                    root.get(8..16).map(|b| u64::from_le_bytes(b.try_into().must("eight bytes")));
+                let text = rec.data.allocs.iter().skip(1).find_map(|a| {
+                    std::str::from_utf8(a.bytes.as_slice())
+                        .ok()
+                        .filter(|t| Some(u64::try_from(t.len()).must("byte length")) == len)
+                });
                 match text {
                     Some(t) => format!("{name}: {t}"),
                     None => format!("{name}: a record that is no `&str`: {rec:?}"),
@@ -128,10 +154,15 @@ fn type_name_prints_item_paths_from_the_records() {
     assert_eq!(lines, want);
 }
 
-const LOCAL_NEW: blaze_ladder::run::NewFront<'static> =
-    blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const LOCAL_NEW: blaze_ladder::run::NewFront<'static> = blaze_ladder::run::NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
-const LOCAL_PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const LOCAL_PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
 
 const LOCAL_HEAD: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, arbitrary_self_types)]
 #![no_core]
@@ -179,7 +210,10 @@ const unsafe fn transmute<Src, Dst>(src: Src) -> Dst;
 
 fn run_local_no_core(body: &str) -> Result<u8, String> {
     let text = [LOCAL_HEAD, body].concat();
-    let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: LOCAL_PRELUDE }];
+    let files = [
+        SourceFile { path: "src/main.rs", text: &text },
+        SourceFile { path: "src/prelude.rs", text: LOCAL_PRELUDE },
+    ];
     blaze_ladder::run::run(&files, "src/main.rs", None, LOCAL_NEW)
         .map_err(|e| format!("{e}").replace('\n', " "))
 }
@@ -212,7 +246,11 @@ pub extern \"C\" fn main() -> i32 {
 }
 ",
     );
-    assert_eq!(got, Ok(15), "all four runtime/const checks for local and nested local fns must match rustc");
+    assert_eq!(
+        got,
+        Ok(15),
+        "all four runtime/const checks for local and nested local fns must match rustc"
+    );
 }
 
 #[test]
@@ -265,7 +303,11 @@ pub extern \"C\" fn main() -> i32 {
 }
 ",
     );
-    assert_eq!(got, Ok(127), "inherent impl method, local fn, closure, assoc const, and generic inherent impl must match rustc");
+    assert_eq!(
+        got,
+        Ok(127),
+        "inherent impl method, local fn, closure, assoc const, and generic inherent impl must match rustc"
+    );
 }
 
 #[test]
@@ -328,7 +370,11 @@ pub extern \"C\" fn main() -> i32 {
 }
 ",
     );
-    assert_eq!(got, Ok(63), "trait impl methods (plain, ref self, generic with trait arg) must match rustc");
+    assert_eq!(
+        got,
+        Ok(63),
+        "trait impl methods (plain, ref self, generic with trait arg) must match rustc"
+    );
 }
 
 #[test]
@@ -401,7 +447,11 @@ pub extern \"C\" fn main() -> i32 {
 }
 ",
     );
-    assert_eq!(got, Ok(255), "local structs in free fn, nested local fn, inherent impl, trait impl, and local impl must match rustc");
+    assert_eq!(
+        got,
+        Ok(255),
+        "local structs in free fn, nested local fn, inherent impl, trait impl, and local impl must match rustc"
+    );
 }
 
 #[test]
@@ -441,7 +491,11 @@ pub extern \"C\" fn main() -> i32 {
 }
 ",
     );
-    assert_eq!(got, Ok(15), "dyn inherent impl and tuple struct/variant constructors must match rustc");
+    assert_eq!(
+        got,
+        Ok(15),
+        "dyn inherent impl and tuple struct/variant constructors must match rustc"
+    );
 }
 
 #[test]
@@ -551,7 +605,8 @@ pub extern "C" fn main() -> i32 {
     if total == 255 { 0 } else { total as i32 }
 }
 "#;
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/antithesis_trie_shapes/src/main.rs".to_string(), main.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 edition");
     let user = UserCrate {
@@ -571,30 +626,53 @@ pub extern "C" fn main() -> i32 {
     //    via `ConstsWorld`.
     {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front =
+            Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         let mut buckets = None;
         let prepared = &Prepares::new();
         let root = names.root(0);
         let lib = |name: &'static str| {
-            names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-                .ok()
-                .and_then(|f| f.whole(1))
-                .map(|d| d.key)
-                .unwrap_or_else(|| panic!("`{name}` from crate root"))
+            names::path(
+                &names,
+                root,
+                Namespace::Values,
+                Written { kind: PathKind::Plain, segments: &[name] },
+            )
+            .ok()
+            .and_then(|f| f.whole(1))
+            .map(|d| d.key)
+            .unwrap_or_else(|| panic!("`{name}` from crate root"))
         };
         let cases = [
             ("CONST_LOCAL_FN", "antithesis_trie_shapes::CONST_LOCAL_FN::_c"),
             ("CONST_LOCAL_STRUCT", "antithesis_trie_shapes::CONST_LOCAL_STRUCT::LocalInConst"),
-            ("CONST_INHERENT_LOCAL_FN", "antithesis_trie_shapes::sub::Collider::const_spike_fn::_f"),
-            ("CONST_INHERENT_LOCAL_STRUCT", "antithesis_trie_shapes::sub::Collider::const_spike_struct::InConstSpike"),
+            (
+                "CONST_INHERENT_LOCAL_FN",
+                "antithesis_trie_shapes::sub::Collider::const_spike_fn::_f",
+            ),
+            (
+                "CONST_INHERENT_LOCAL_STRUCT",
+                "antithesis_trie_shapes::sub::Collider::const_spike_struct::InConstSpike",
+            ),
             ("CONST_INHERENT_METHOD", "antithesis_trie_shapes::sub::Collider::spike"),
         ];
-        let keys = cases.map(|(name, _)| front.keys.item(lib(name)).unwrap_or_else(|_| panic!("{name}'s key")));
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let keys = cases
+            .map(|(name, _)| front.keys.item(lib(name)).unwrap_or_else(|_| panic!("{name}'s key")));
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let mut consts = Consts::new();
         for ((name, want), &key) in cases.iter().zip(keys.iter()) {
-            let rec = consts.value(&mut records, prepared, key).unwrap_or_else(|e| panic!("{name}: refused: {e}"));
+            let rec = consts
+                .value(&mut records, prepared, key)
+                .unwrap_or_else(|e| panic!("{name}: refused: {e}"));
             let root = rec.data.allocs.first().map(|a| a.bytes.as_slice()).unwrap_or(&[]);
             let len = root.get(8..16).map(|b| u64::from_le_bytes(b.try_into().must("eight bytes")));
             let text = rec
@@ -602,7 +680,11 @@ pub extern "C" fn main() -> i32 {
                 .allocs
                 .iter()
                 .skip(1)
-                .find_map(|a| std::str::from_utf8(a.bytes.as_slice()).ok().filter(|t| Some(u64::try_from(t.len()).must("byte length")) == len))
+                .find_map(|a| {
+                    std::str::from_utf8(a.bytes.as_slice())
+                        .ok()
+                        .filter(|t| Some(u64::try_from(t.len()).must("byte length")) == len)
+                })
                 .unwrap_or_else(|| panic!("{name}: record is not a &str: {rec:?}"));
             assert_eq!(text, *want, "{name}");
         }
@@ -612,7 +694,8 @@ pub extern "C" fn main() -> i32 {
     //    returns the same paths and builds + runs the full program with real `core::any`.
     {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut program = Front2Program::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("Front2Program: {e}"));
+        let mut program = Front2Program::new(&names, &frame, &sources)
+            .unwrap_or_else(|e| panic!("Front2Program: {e}"));
         let tn = program.type_names().must("Front2Program implements TypeNames");
         let mut main_path = std::string::String::new();
         let entry = program.entry().must("entry");
@@ -626,8 +709,12 @@ pub extern "C" fn main() -> i32 {
 
         let built = blaze_ladder::run::build_with(&mut program, blaze_build::OverflowChecks::On)
             .unwrap_or_else(|e| panic!("build_with failed: {e}"));
-        let status = blaze_ladder::run::run_built(built, None).unwrap_or_else(|e| panic!("run_built failed: {e}"));
-        assert_eq!(status, 0, "real core::any::type_name and type_name_of_val must pass at runtime");
+        let status = blaze_ladder::run::run_built(built, None)
+            .unwrap_or_else(|e| panic!("run_built failed: {e}"));
+        assert_eq!(
+            status, 0,
+            "real core::any::type_name and type_name_of_val must pass at runtime"
+        );
     }
 }
 
@@ -697,7 +784,8 @@ pub extern "C" fn main() -> i32 {
     if ok == 15 { 0 } else { ok as i32 }
 }
 "#;
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/dyn_assoc_names/src/main.rs".to_string(), main.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 edition");
     let user = UserCrate {
@@ -716,29 +804,58 @@ pub extern "C" fn main() -> i32 {
     // 1. Consteval via `ConstsWorld`.
     {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front =
+            Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         let mut buckets = None;
         let prepared = &Prepares::new();
         let root = names.root(0);
         let lib = |name: &'static str| {
-            names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-                .ok()
-                .and_then(|f| f.whole(1))
-                .map(|d| d.key)
-                .unwrap_or_else(|| panic!("`{name}` from crate root"))
+            names::path(
+                &names,
+                root,
+                Namespace::Values,
+                Written { kind: PathKind::Plain, segments: &[name] },
+            )
+            .ok()
+            .and_then(|f| f.whole(1))
+            .map(|d| d.key)
+            .unwrap_or_else(|| panic!("`{name}` from crate root"))
         };
         let cases = [
-            ("ITER", "dyn core::iter::traits::iterator::Iterator<Item = u8> + core::marker::Sync + core::marker::Send"),
-            ("FN_TRAIT", "dyn core::ops::function::Fn<(u8,), Output = u16> + core::marker::Sync + core::marker::Send"),
-            ("SUB", "dyn dyn_assoc_names::Sub<OwnAssoc = bool, SuperAssoc = i32> + core::marker::Send"),
-            ("DYN_IMPL_LOCAL", "<dyn dyn_assoc_names::Sub<OwnAssoc = bool, SuperAssoc = i32>>::local_in_dyn_impl::_f"),
+            (
+                "ITER",
+                "dyn core::iter::traits::iterator::Iterator<Item = u8> + core::marker::Sync + core::marker::Send",
+            ),
+            (
+                "FN_TRAIT",
+                "dyn core::ops::function::Fn<(u8,), Output = u16> + core::marker::Sync + core::marker::Send",
+            ),
+            (
+                "SUB",
+                "dyn dyn_assoc_names::Sub<OwnAssoc = bool, SuperAssoc = i32> + core::marker::Send",
+            ),
+            (
+                "DYN_IMPL_LOCAL",
+                "<dyn dyn_assoc_names::Sub<OwnAssoc = bool, SuperAssoc = i32>>::local_in_dyn_impl::_f",
+            ),
         ];
-        let keys = cases.map(|(name, _)| front.keys.item(lib(name)).unwrap_or_else(|_| panic!("{name}'s key")));
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let keys = cases
+            .map(|(name, _)| front.keys.item(lib(name)).unwrap_or_else(|_| panic!("{name}'s key")));
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let mut consts = Consts::new();
         for ((name, want), &key) in cases.iter().zip(keys.iter()) {
-            let rec = consts.value(&mut records, prepared, key).unwrap_or_else(|e| panic!("{name}: refused: {e}"));
+            let rec = consts
+                .value(&mut records, prepared, key)
+                .unwrap_or_else(|e| panic!("{name}: refused: {e}"));
             let root = rec.data.allocs.first().map(|a| a.bytes.as_slice()).unwrap_or(&[]);
             let len = root.get(8..16).map(|b| u64::from_le_bytes(b.try_into().must("eight bytes")));
             let text = rec
@@ -746,7 +863,11 @@ pub extern "C" fn main() -> i32 {
                 .allocs
                 .iter()
                 .skip(1)
-                .find_map(|a| std::str::from_utf8(a.bytes.as_slice()).ok().filter(|t| Some(u64::try_from(t.len()).must("byte length")) == len))
+                .find_map(|a| {
+                    std::str::from_utf8(a.bytes.as_slice())
+                        .ok()
+                        .filter(|t| Some(u64::try_from(t.len()).must("byte length")) == len)
+                })
                 .unwrap_or_else(|| panic!("{name}: record is not a &str: {rec:?}"));
             note(&format!("{name}: {text}"));
             assert_eq!(text, *want, "{name}");
@@ -756,10 +877,12 @@ pub extern "C" fn main() -> i32 {
     // 2. Runtime via `Front2Program` + `build_with` + `run_built`.
     {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut program = Front2Program::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("Front2Program: {e}"));
+        let mut program = Front2Program::new(&names, &frame, &sources)
+            .unwrap_or_else(|e| panic!("Front2Program: {e}"));
         let built = blaze_ladder::run::build_with(&mut program, blaze_build::OverflowChecks::On)
             .unwrap_or_else(|e| panic!("build_with failed: {e}"));
-        let status = blaze_ladder::run::run_built(built, None).unwrap_or_else(|e| panic!("run_built failed: {e}"));
+        let status = blaze_ladder::run::run_built(built, None)
+            .unwrap_or_else(|e| panic!("run_built failed: {e}"));
         assert_eq!(status, 0, "runtime dyn associated type_name checks must match consteval");
     }
 }

@@ -15,16 +15,20 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     if !ran.status.success() {
         return Err(format!(
             "`git {}` in {} exited {}: {}",
-            args.join(" "), root.display(), ran.status,
+            args.join(" "),
+            root.display(),
+            ran.status,
             String::from_utf8_lossy(&ran.stderr).trim(),
         ));
     }
-    String::from_utf8(ran.stdout)
-        .map_err(|error| format!("`git {}` in {} returned non-UTF-8 output: {error}", args.join(" "), root.display()))
+    String::from_utf8(ran.stdout).map_err(|error| {
+        format!("`git {}` in {} returned non-UTF-8 output: {error}", args.join(" "), root.display())
+    })
 }
 
 pub(crate) fn resolve(script: &str, root: &str, base: Option<&str>) -> (PathBuf, Option<String>) {
-    let root = std::fs::canonicalize(root).unwrap_or_else(|e| fail(script, &format!("{root}: {e}")));
+    let root =
+        std::fs::canonicalize(root).unwrap_or_else(|e| fail(script, &format!("{root}: {e}")));
     if !root.is_dir() {
         fail(script, &format!("{} is not a directory", root.display()));
     }

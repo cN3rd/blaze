@@ -50,9 +50,17 @@ fn world() -> World {
     let tr = fx.tr("ToString", 1, alloc::vec::Vec::new(), &[]);
     let to_string = fx.trait_fn(tr, "to_string", true, &[r_self], u8_);
     let t_display = fx.bound(display, &[p0]);
-    let blanket = fx.imp("impl<T: Display + ?Sized> ToString for T", 1, p0, Some((tr, &[])), &[], std::vec![t_display]);
+    let blanket = fx.imp(
+        "impl<T: Display + ?Sized> ToString for T",
+        1,
+        p0,
+        Some((tr, &[])),
+        &[],
+        std::vec![t_display],
+    );
     let blanket_fn = fx.impl_fn(blanket, "to_string", true, &[r_self], u8_);
-    let str_imp = fx.imp("impl ToString for str", 0, str_, Some((tr, &[])), &[], alloc::vec::Vec::new());
+    let str_imp =
+        fx.imp("impl ToString for str", 0, str_, Some((tr, &[])), &[], alloc::vec::Vec::new());
     let r_str = fx.r(Mutbl::Not, str_);
     let str_fn = fx.impl_fn(str_imp, "to_string", true, &[r_str], u8_);
     fx.use_trait(tr);
@@ -74,7 +82,10 @@ fn the_most_specific_impl_wins() {
     let r = crate::resolve_instance(&w.fx, w.to_string, args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving an instance: {e}"));
     assert_eq!(r.item, w.str_fn, "`<str as ToString>::to_string` is the str impl's");
-    assert!(ground.view().list(r.args).expect("the impl's arguments").is_empty(), "the str impl has no parameters");
+    assert!(
+        ground.view().list(r.args).expect("the impl's arguments").is_empty(),
+        "the str impl has no parameters"
+    );
 }
 
 /// `<D as ToString>::to_string`: only the blanket impl holds, so it is chosen at `T = D`.
@@ -125,7 +136,11 @@ fn unrelated_holding_impls_stay_an_overlap() {
     match crate::resolve_instance(&fx, show_fn, args, &mut ground) {
         Err(ResolveError::Overlap { trait_, first, second }) => {
             assert_eq!(trait_, show);
-            assert_eq!([first, second], [via_a, via_b], "the two holding impls, in selection order");
+            assert_eq!(
+                [first, second],
+                [via_a, via_b],
+                "the two holding impls, in selection order"
+            );
         }
         other => panic!("want an Overlap of the two blanket impls, got {other:?}"),
     }

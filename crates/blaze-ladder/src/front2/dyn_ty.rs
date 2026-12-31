@@ -8,15 +8,18 @@ use std::format;
 use std::vec::Vec;
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::ZirBodyView;
-use blaze_zir::body::form as lf;
 use blaze_surface::Range;
 use blaze_typeck::dyn_compat::{FnFacts, MemberShape, Receiver, Unread};
 use blaze_typeck::{ItemKey, List, Name, PClause, PNode, PTy, PathIdx, PortableTys};
+use blaze_zir::body::ZirBodyView;
+use blaze_zir::body::form as lf;
 
 use super::preds::{lifetimes_only, segment_args};
-use super::types::{Bounded, Builder, Env, Heads, SHADOW_BASE, Why, children, children_of, intern, intern_list, path_texts, path_texts_of, subst, subst_clause};
 use super::source::NamesSource;
+use super::types::{
+    Bounded, Builder, Env, Heads, SHADOW_BASE, Why, children, children_of, intern, intern_list,
+    path_texts, path_texts_of, subst, subst_clause,
+};
 use crate::resolve::{Ns, Paths};
 
 /// One written member's dyn-compatibility facts (`v` its lowered text), `module` where its
@@ -37,7 +40,9 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
     use blaze_zir::body::head;
     match detail {
         Member::Const => return Ok(MemberShape::Const),
-        Member::Type => return Ok(MemberShape::Type { generic: !v.rows(v.list(head::GENERICS))?.is_empty() }),
+        Member::Type => {
+            return Ok(MemberShape::Type { generic: !v.rows(v.list(head::GENERICS))?.is_empty() });
+        }
         Member::Fn => {}
     }
     let mut receiver = Receiver::Absent;
@@ -58,7 +63,11 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
                 },
                 None => unread = Some(Unread::TypedReceiver),
             },
-            (0, lf::SelfKind::No) | (1.., lf::SelfKind::No | lf::SelfKind::Value | lf::SelfKind::Ref(_) | lf::SelfKind::Typed) => {
+            (0, lf::SelfKind::No)
+            | (
+                1..,
+                lf::SelfKind::No | lf::SelfKind::Value | lf::SelfKind::Ref(_) | lf::SelfKind::Typed,
+            ) => {
                 written.extend(p.ty.map(|t| (t, false)));
             }
         }
@@ -68,7 +77,8 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
         own_non_lifetime_params: 0,
         where_self_sized: false,
         is_async: *v.head.get(head::FLAGS).ok_or(lf::BadRow { column: "head flags", tag: 0 })?
-            & blaze_zir::body::machine::sig::ASYNC != 0,
+            & blaze_zir::body::machine::sig::ASYNC
+            != 0,
         opaque_return: false,
         self_outside_receiver: false,
     };
@@ -92,8 +102,21 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
             // its mark"): a macro writes `where Self: $crate::__macro_helpers::Sized` in another
             // crate (objc2's `extern_protocol!`), spelled `crate` in the member's text, so read
             // at `module` alone it names the protocol's crate, not objc2.
-            let found = super::item_site::resolve_written(resolver, marks, module, v, p, abs, &texts, Ns::Type, r)?;
-            if !mods.maybe && Some(found.key) == sized && usize::try_from(found.consumed).ok() == Some(texts.len()) {
+            let found = super::item_site::resolve_written(
+                resolver,
+                marks,
+                module,
+                v,
+                p,
+                abs,
+                &texts,
+                Ns::Type,
+                r,
+            )?;
+            if !mods.maybe
+                && Some(found.key) == sized
+                && usize::try_from(found.consumed).ok() == Some(texts.len())
+            {
                 f.where_self_sized = true;
                 break 'clauses;
             }
@@ -133,7 +156,9 @@ pub(crate) fn member<'n, S: NamesSource<'n>>(
         if let lf::TypeRef::Macro(_) = v.ty(t)? {
             let r = v.site(v.type_range(t)?)?;
             let text = v.text_at(v.type_range(t)?)?;
-            let Ok(x) = super::type_expand::expand_type_text(resolver.names, module, owner, text, marks, r) else {
+            let Ok(x) =
+                super::type_expand::expand_type_text(resolver.names, module, owner, text, marks, r)
+            else {
                 return Ok(MemberShape::Unread(Unread::SignatureType));
             };
             let xv = x.view();
@@ -181,7 +206,11 @@ pub(crate) enum Member {
 
 /// One `dyn` bound: its trait path and last segment (`None` for a lifetime, which the checker
 /// erases: typeck.md "Trait objects" (f)).
-pub(super) fn dyn_bound(v: &ZirBodyView<'_>, b: lf::Bound, r: Range) -> Result<Option<(PathIdx, lf::Segment)>, Why> {
+pub(super) fn dyn_bound(
+    v: &ZirBodyView<'_>,
+    b: lf::Bound,
+    r: Range,
+) -> Result<Option<(PathIdx, lf::Segment)>, Why> {
     let (ty, binder, mods) = match b {
         lf::Bound::Trait { ty, binder, mods } => (ty, binder, mods),
         lf::Bound::Lifetime(_) => return Ok(None),
@@ -189,15 +218,23 @@ pub(super) fn dyn_bound(v: &ZirBodyView<'_>, b: lf::Bound, r: Range) -> Result<O
     };
     lifetimes_only(v, binder, r)?;
     if mods.maybe || mods.negative || mods.asyncness || mods.konst || mods.maybe_const {
-        return Err(Why::Unsupported("a modified bound (`?Tr`, `!Tr`, `const Tr`, `async Tr`) in a trait object type", r));
+        return Err(Why::Unsupported(
+            "a modified bound (`?Tr`, `!Tr`, `const Tr`, `async Tr`) in a trait object type",
+            r,
+        ));
     }
-    let lf::TypeRef::Path(p) = v.ty(ty)? else { return Err(Why::Program("a trait object bound that is no path".into(), r)) };
+    let lf::TypeRef::Path(p) = v.ty(ty)? else {
+        return Err(Why::Program("a trait object bound that is no path".into(), r));
+    };
     let segs = v.segments(v.path(p)?)?;
     let mut last = None;
     for (i, &n) in segs.iter().enumerate() {
         let s = lf::Segment::decode(n)?;
         if i + 1 < segs.len() && (s.has_args || s.parenthesized) {
-            return Err(Why::Unsupported("generic arguments before a trait object's last segment", r));
+            return Err(Why::Unsupported(
+                "generic arguments before a trait object's last segment",
+                r,
+            ));
         }
         last = Some(s);
     }
@@ -206,7 +243,12 @@ pub(super) fn dyn_bound(v: &ZirBodyView<'_>, b: lf::Bound, r: Range) -> Result<O
 
 /// The written types of a `dyn` bound's last segment, in the order [`Builder::dyn_ty`] reads
 /// them: `Fn(A, B) -> C` its inputs then `C`; else each type argument and each `Name = T`'s `T`.
-pub(super) fn dyn_arg_types_into(v: &ZirBodyView<'_>, s: &lf::Segment, r: Range, out: &mut impl FnMut(lf::TypeId)) -> Result<(), Why> {
+pub(super) fn dyn_arg_types_into(
+    v: &ZirBodyView<'_>,
+    s: &lf::Segment,
+    r: Range,
+    out: &mut impl FnMut(lf::TypeId),
+) -> Result<(), Why> {
     if s.return_notation {
         return Err(Why::Unsupported("return type notation (`Tr(..)`)", r));
     }
@@ -214,9 +256,14 @@ pub(super) fn dyn_arg_types_into(v: &ZirBodyView<'_>, s: &lf::Segment, r: Range,
         match lf::GenericArg::decode(n)? {
             lf::GenericArg::Type(t) => out(t),
             lf::GenericArg::Lifetime(_) if !s.parenthesized => {}
-            lf::GenericArg::AssocType { args, ty, .. } if !s.parenthesized && args.len == 0 => out(ty),
-            lf::GenericArg::Lifetime(_) | lf::GenericArg::Const(_) | lf::GenericArg::AssocType { .. }
-            | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {
+            lf::GenericArg::AssocType { args, ty, .. } if !s.parenthesized && args.len == 0 => {
+                out(ty)
+            }
+            lf::GenericArg::Lifetime(_)
+            | lf::GenericArg::Const(_)
+            | lf::GenericArg::AssocType { .. }
+            | lf::GenericArg::AssocConst { .. }
+            | lf::GenericArg::AssocBound { .. } => {
                 return Err(Why::Unsupported("this generic argument in a trait object type", r));
             }
         }
@@ -237,7 +284,8 @@ fn mentions(tys: &PortableTys<'_>, l: &[PTy], needle: PTy, r: Range) -> Result<b
         if t == needle {
             return Ok(true);
         }
-        children_of(tys.view(), t, &mut todo).ok_or_else(|| Why::Program("a type refers past the type table".into(), r))?;
+        children_of(tys.view(), t, &mut todo)
+            .ok_or_else(|| Why::Program("a type refers past the type table".into(), r))?;
     }
     Ok(false)
 }
@@ -247,7 +295,15 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// principal's `ExTrait(A, args after Self)`, an `ExProj` per binding (its owner found
     /// through the supertraits), an `ExAuto` per auto trait (an auto trait by its own head), the
     /// lifetime dropped; `Fn(A, B) -> C` is `Fn<(A, B)>` with `Output = C` (`()` when no `->`).
-    pub(super) fn dyn_ty(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, bounds: lf::List, kids: &[PTy], r: Range) -> Result<PTy, Why> {
+    pub(super) fn dyn_ty(
+        &self,
+        tys: &mut PortableTys<'_>,
+        env: &Env<'_>,
+        v: &ZirBodyView<'_>,
+        bounds: lf::List,
+        kids: &[PTy],
+        r: Range,
+    ) -> Result<PTy, Why> {
         self.dyn_ty_inner(tys, env, v, bounds, kids, None, r)
     }
 
@@ -255,7 +311,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// `Param(SHADOW_BASE + k)` placeholders for `real_kids[k]`: supertrait projections whose
     /// un-shadowed `(owner, name, args, term)` already appear in an explicit binding are deduped
     /// identically to the real pass so `shadow` and `made` stay aligned.
-    #[expect(clippy::too_many_arguments, reason = "trait object shadow pass with real_kids for exact supertrait projection dedup")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "trait object shadow pass with real_kids for exact supertrait projection dedup"
+    )]
     pub(super) fn dyn_ty_shadow(
         &self,
         tys: &mut PortableTys<'_>,
@@ -269,7 +328,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         self.dyn_ty_inner(tys, env, v, bounds, kids, Some(real_kids), r)
     }
 
-    #[expect(clippy::too_many_arguments, reason = "trait object bounds, lowered kids, optional shadow-to-real map, and span")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "trait object bounds, lowered kids, optional shadow-to-real map, and span"
+    )]
     fn dyn_ty_inner(
         &self,
         tys: &mut PortableTys<'_>,
@@ -286,7 +348,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let mut at = 0usize;
         let mut take = || {
             at += 1;
-            kids.get(at - 1).copied().ok_or_else(|| Why::Program("a trait object's argument types are not all made".into(), r))
+            kids.get(at - 1).copied().ok_or_else(|| {
+                Why::Program("a trait object's argument types are not all made".into(), r)
+            })
         };
         let mut preds: Vec<PTy> = Vec::new();
         let mut principal: Option<(LibKey, List)> = None;
@@ -297,12 +361,26 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             // `dyn Tr<Assoc: Bound>`: the existential's predicates have no form for a bound on
             // its projection yet.
             if !nested.is_empty() {
-                return Err(Why::Unsupported("an associated type bound in a trait object (`dyn Tr<Assoc: Bound>`)", r));
+                return Err(Why::Unsupported(
+                    "an associated type bound in a trait object (`dyn Tr<Assoc: Bound>`)",
+                    r,
+                ));
             }
             let (abs, texts, _, pr) = path_texts_of(v, p, true)?;
             let target = self.bound_target(env, v, p, abs, &texts, pr)?;
             let shown = v.text_at(v.path_range(p)?)?;
-            self.add_dyn_bound(tys, target, &given, &binds, erased, pr, shown, r, &mut principal, &mut preds)?;
+            self.add_dyn_bound(
+                tys,
+                target,
+                &given,
+                &binds,
+                erased,
+                pr,
+                shown,
+                r,
+                &mut principal,
+                &mut preds,
+            )?;
         }
         if at != kids.len() {
             return Err(Why::Program("a trait object's argument types are not all read".into(), r));
@@ -313,7 +391,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// A Rust 2015/2018 bare trait object written as a single path without `dyn` (`&Error`,
     /// `Box<Iterator<Item = u8>>`, `&Fn(u8) -> u8`): lowered through the same bound and
     /// supertrait-projection machinery as [`Self::dyn_ty`].
-    #[expect(clippy::too_many_arguments, reason = "one bare trait object path, its segments, target, and lowered arguments")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one bare trait object path, its segments, target, and lowered arguments"
+    )]
     pub(super) fn bare_dyn_ty(
         &self,
         tys: &mut PortableTys<'_>,
@@ -331,7 +412,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
     /// Like [`Self::bare_dyn_ty`], appending `extra_given` (shadow params for omitted defaulted
     /// trait type arguments) after the written positional arguments so `bare_dyn_regions` can
     /// place defaulted arguments' region slots in one pass.
-    #[expect(clippy::too_many_arguments, reason = "one bare trait object path, its segments, target, written args, and extra default args")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one bare trait object path, its segments, target, written args, and extra default args"
+    )]
     pub(super) fn bare_dyn_ty_with_extra(
         &self,
         tys: &mut PortableTys<'_>,
@@ -347,7 +431,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         self.bare_dyn_ty_inner(tys, v, p, segs, found_key, is_alias, args, extra_given, None, r)
     }
 
-    #[expect(clippy::too_many_arguments, reason = "bare trait object shadow pass with real_kids for exact supertrait projection dedup")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "bare trait object shadow pass with real_kids for exact supertrait projection dedup"
+    )]
     pub(super) fn bare_dyn_ty_with_extra_shadow(
         &self,
         tys: &mut PortableTys<'_>,
@@ -361,10 +448,24 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         real_kids: &[PTy],
         r: Range,
     ) -> Result<PTy, Why> {
-        self.bare_dyn_ty_inner(tys, v, p, segs, found_key, is_alias, args, extra_given, Some(real_kids), r)
+        self.bare_dyn_ty_inner(
+            tys,
+            v,
+            p,
+            segs,
+            found_key,
+            is_alias,
+            args,
+            extra_given,
+            Some(real_kids),
+            r,
+        )
     }
 
-    #[expect(clippy::too_many_arguments, reason = "one bare trait object path, its segments, target, written args, extra default args, and optional shadow map")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one bare trait object path, its segments, target, written args, extra default args, and optional shadow map"
+    )]
     fn bare_dyn_ty_inner(
         &self,
         tys: &mut PortableTys<'_>,
@@ -382,7 +483,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Err(Why::Program("a bare trait object path with no segments".into(), r));
         };
         if before.iter().any(|s| s.has_args || s.parenthesized) {
-            return Err(Why::Unsupported("generic arguments before a trait object's last segment", r));
+            return Err(Why::Unsupported(
+                "generic arguments before a trait object's last segment",
+                r,
+            ));
         }
         if last.return_notation {
             return Err(Why::Unsupported("return type notation (`Tr(..)`)", r));
@@ -395,13 +499,24 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             for &row in v.rows(last.args)? {
                 match lf::GenericArg::decode(row)? {
                     lf::GenericArg::Type(_) => {
-                        let ty = args.get(at).copied().ok_or_else(|| Why::Program("a trait object's argument types are not all made".into(), r))?;
+                        let ty = args.get(at).copied().ok_or_else(|| {
+                            Why::Program(
+                                "a trait object's argument types are not all made".into(),
+                                r,
+                            )
+                        })?;
                         inputs.push(ty);
                         at += 1;
                     }
-                    lf::GenericArg::Lifetime(_) | lf::GenericArg::Const(_) | lf::GenericArg::AssocType { .. }
-                    | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {
-                        return Err(Why::Program("a parenthesized argument that is no type".into(), r));
+                    lf::GenericArg::Lifetime(_)
+                    | lf::GenericArg::Const(_)
+                    | lf::GenericArg::AssocType { .. }
+                    | lf::GenericArg::AssocConst { .. }
+                    | lf::GenericArg::AssocBound { .. } => {
+                        return Err(Why::Program(
+                            "a parenthesized argument that is no type".into(),
+                            r,
+                        ));
                     }
                 }
             }
@@ -409,7 +524,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             given.push(intern(tys, PNode::Tuple(l))?);
             let output = match last.ty {
                 Some(_) => {
-                    let ty = args.get(at).copied().ok_or_else(|| Why::Program("a trait object's return type is not made".into(), r))?;
+                    let ty = args.get(at).copied().ok_or_else(|| {
+                        Why::Program("a trait object's return type is not made".into(), r)
+                    })?;
                     at += 1;
                     ty
                 }
@@ -420,21 +537,37 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             for &row in v.rows(last.args)? {
                 match lf::GenericArg::decode(row)? {
                     lf::GenericArg::Type(_) | lf::GenericArg::Const(_) => {
-                        let ty = args.get(at).copied().ok_or_else(|| Why::Program("a trait object's argument types are not all made".into(), r))?;
+                        let ty = args.get(at).copied().ok_or_else(|| {
+                            Why::Program(
+                                "a trait object's argument types are not all made".into(),
+                                r,
+                            )
+                        })?;
                         given.push(ty);
                         at += 1;
                     }
                     lf::GenericArg::AssocType { name, args: a_args, .. } if a_args.len == 0 => {
-                        let ty = args.get(at).copied().ok_or_else(|| Why::Program("a trait object's associated type binding is not made".into(), r))?;
+                        let ty = args.get(at).copied().ok_or_else(|| {
+                            Why::Program(
+                                "a trait object's associated type binding is not made".into(),
+                                r,
+                            )
+                        })?;
                         binds.push((Name(v.name(name)?), ty));
                         at += 1;
                     }
                     lf::GenericArg::Lifetime(_) => {}
                     lf::GenericArg::AssocBound { .. } => {
-                        return Err(Why::Unsupported("an associated type bound in a trait object (`dyn Tr<Assoc: Bound>`)", r));
+                        return Err(Why::Unsupported(
+                            "an associated type bound in a trait object (`dyn Tr<Assoc: Bound>`)",
+                            r,
+                        ));
                     }
                     lf::GenericArg::AssocType { .. } | lf::GenericArg::AssocConst { .. } => {
-                        return Err(Why::Unsupported("this generic argument in a trait object type", r));
+                        return Err(Why::Unsupported(
+                            "this generic argument in a trait object type",
+                            r,
+                        ));
                     }
                 }
             }
@@ -448,14 +581,28 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         let shown = v.text_at(v.path_range(p)?)?;
         let mut principal: Option<(LibKey, List)> = None;
         let mut preds: Vec<PTy> = Vec::new();
-        self.add_dyn_bound(tys, target, &given, &binds, erased, r, shown, r, &mut principal, &mut preds)?;
+        self.add_dyn_bound(
+            tys,
+            target,
+            &given,
+            &binds,
+            erased,
+            r,
+            shown,
+            r,
+            &mut principal,
+            &mut preds,
+        )?;
         self.finish_dyn(tys, principal, &mut preds, erased, real_kids, r)
     }
 
     /// Processes one resolved bound (`Bounded::Trait` or `Bounded::Alias`) of a trait object
     /// (`dyn` or Rust 2015/2018 bare trait object), updating `principal` and appending its
     /// existential predicates to `preds`.
-    #[expect(clippy::too_many_arguments, reason = "one trait object bound: target, arguments, bindings, erased Self, sites, and outputs")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one trait object bound: target, arguments, bindings, erased Self, sites, and outputs"
+    )]
     fn add_dyn_bound(
         &self,
         tys: &mut PortableTys<'_>,
@@ -479,10 +626,15 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             Bounded::Trait(key) => {
                 let (key, args) = self.trait_args(tys, key, pr, erased, given)?;
                 if !binds.is_empty() && self.heads.trait_auto(key).ok_or(Why::Need(key))? {
-                    return Err(Why::Program("an auto trait in a trait object takes no arguments".into(), pr));
+                    return Err(Why::Program(
+                        "an auto trait in a trait object takes no arguments".into(),
+                        pr,
+                    ));
                 }
                 for &(name, term) in binds {
-                    let (owner, oargs) = self.assoc_owner(tys, key, args, name, pr, shown)?.ok_or_else(|| Why::AssocNotFound(shown.into(), pr))?;
+                    let (owner, oargs) = self
+                        .assoc_owner(tys, key, args, name, pr, shown)?
+                        .ok_or_else(|| Why::AssocNotFound(shown.into(), pr))?;
                     projs.push((self.heads.checker(owner), name, oargs, term));
                 }
                 traits.push((key, args));
@@ -496,25 +648,67 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 sargs.push(erased);
                 sargs.extend_from_slice(&filled);
                 for &(k, l) in &head.traits {
-                    let PClause::Trait { args, .. } = subst_clause(tys, PClause::Trait { trait_: self.heads.checker(k), args: l }, &sargs)? else { continue };
+                    let PClause::Trait { args, .. } = subst_clause(
+                        tys,
+                        PClause::Trait { trait_: self.heads.checker(k), args: l },
+                        &sargs,
+                    )?
+                    else {
+                        continue;
+                    };
                     traits.push((k, args));
                 }
                 for c in clauses {
                     let (args, proj) = match c {
                         PClause::Trait { args, .. } => (args, None),
-                        PClause::Projection { trait_, args, name, term } => (args, Some((trait_, name, term))),
+                        PClause::Projection { trait_, args, name, term } => {
+                            (args, Some((trait_, name, term)))
+                        }
                         // `trait Alias<'a> = Tr + 'a`: `Self: 'a` is an object-lifetime bound
                         // erased from `PNode::Dynamic` and laid by the region walk.
                         PClause::TypeOutlives { ty, .. } if ty == erased => continue,
-                        PClause::Const { .. } => return Err(Why::Unsupported("a trait alias with `where const` in a trait object", pr)),
-                        PClause::TypeOutlives { .. } => return Err(Why::Unsupported("a trait alias with a type outlives bound (`T: 'a`) in a trait object", pr)),
-                        PClause::RegionOutlives { .. } => return Err(Why::Unsupported("a trait alias with a lifetime outlives bound (`'a: 'b`) in a trait object", pr)),
-                        PClause::ForFields { .. } => return Err(Why::Unsupported("a trait alias with `for<F in fields(..)>` in a trait object", pr)),
-                        PClause::RowLacks { .. } => return Err(Why::Unsupported("a trait alias with `Lacks` in a trait object", pr)),
+                        PClause::Const { .. } => {
+                            return Err(Why::Unsupported(
+                                "a trait alias with `where const` in a trait object",
+                                pr,
+                            ));
+                        }
+                        PClause::TypeOutlives { .. } => {
+                            return Err(Why::Unsupported(
+                                "a trait alias with a type outlives bound (`T: 'a`) in a trait object",
+                                pr,
+                            ));
+                        }
+                        PClause::RegionOutlives { .. } => {
+                            return Err(Why::Unsupported(
+                                "a trait alias with a lifetime outlives bound (`'a: 'b`) in a trait object",
+                                pr,
+                            ));
+                        }
+                        PClause::ForFields { .. } => {
+                            return Err(Why::Unsupported(
+                                "a trait alias with `for<F in fields(..)>` in a trait object",
+                                pr,
+                            ));
+                        }
+                        PClause::RowLacks { .. } => {
+                            return Err(Why::Unsupported(
+                                "a trait alias with `Lacks` in a trait object",
+                                pr,
+                            ));
+                        }
                     };
-                    let first = tys.view().list(args).map_err(|_| Why::Program("a list outside the table".into(), pr))?.first().copied();
+                    let first = tys
+                        .view()
+                        .list(args)
+                        .map_err(|_| Why::Program("a list outside the table".into(), pr))?
+                        .first()
+                        .copied();
                     if first != Some(erased) {
-                        return Err(Why::Unsupported("a trait alias in a trait object whose clauses bound a type other than `Self`", pr));
+                        return Err(Why::Unsupported(
+                            "a trait alias in a trait object whose clauses bound a type other than `Self`",
+                            pr,
+                        ));
                     }
                     if let Some((owner, name, term)) = proj {
                         projs.push((owner, name, args, term));
@@ -535,7 +729,9 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         return Err(Why::AssocNotFound(shown.into(), pr));
                     };
                     for &(name, term) in binds {
-                        let (owner, oargs) = self.assoc_owner(tys, p_key, p_args, name, pr, shown)?.ok_or_else(|| Why::AssocNotFound(shown.into(), pr))?;
+                        let (owner, oargs) = self
+                            .assoc_owner(tys, p_key, p_args, name, pr, shown)?
+                            .ok_or_else(|| Why::AssocNotFound(shown.into(), pr))?;
                         projs.push((self.heads.checker(owner), name, oargs, term));
                     }
                 }
@@ -543,8 +739,17 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         }
         for (key, args) in traits {
             if self.heads.trait_auto(key).ok_or(Why::Need(key))? {
-                if tys.view().list(args).map_err(|_| Why::Program("a list outside the table".into(), pr))?.len() != 1 {
-                    return Err(Why::Program("an auto trait in a trait object takes no arguments".into(), pr));
+                if tys
+                    .view()
+                    .list(args)
+                    .map_err(|_| Why::Program("a list outside the table".into(), pr))?
+                    .len()
+                    != 1
+                {
+                    return Err(Why::Program(
+                        "an auto trait in a trait object takes no arguments".into(),
+                        pr,
+                    ));
                 }
                 preds.push(intern(tys, PNode::ExAuto(self.heads.checker(key)))?);
                 continue;
@@ -590,7 +795,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     continue;
                 }
                 seen.push((t, a));
-                let given_slice = tys.view().list(a).map_err(|_| Why::Program("a list outside the table".into(), r))?;
+                let given_slice = tys
+                    .view()
+                    .list(a)
+                    .map_err(|_| Why::Program("a list outside the table".into(), r))?;
                 let mut given = Vec::with_capacity(given_slice.len());
                 given.extend_from_slice(given_slice);
                 let sps_slice = self.heads.trait_super_projs(t).ok_or(Why::Need(t))?;
@@ -598,11 +806,23 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 sps.extend_from_slice(sps_slice);
                 for sp in sps {
                     let PClause::Projection { trait_: owner, name, args: oargs, term } =
-                        subst_clause(tys, PClause::Projection { trait_: sp.trait_, name: sp.name, args: sp.args, term: sp.term }, &given)?
+                        subst_clause(
+                            tys,
+                            PClause::Projection {
+                                trait_: sp.trait_,
+                                name: sp.name,
+                                args: sp.args,
+                                term: sp.term,
+                            },
+                            &given,
+                        )?
                     else {
                         continue;
                     };
-                    let ol = tys.view().list(oargs).map_err(|_| Why::Program("a list outside the table".into(), r))?;
+                    let ol = tys
+                        .view()
+                        .list(oargs)
+                        .map_err(|_| Why::Program("a list outside the table".into(), r))?;
                     let mut rest_v = Vec::with_capacity(ol.len().saturating_sub(1));
                     rest_v.extend_from_slice(ol.get(1..).unwrap_or(&[]));
                     if mentions(tys, &rest_v, erased, r)? || mentions(tys, &[term], erased, r)? {
@@ -622,7 +842,10 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 let mut supers = Vec::with_capacity(supers_slice.len());
                 supers.extend_from_slice(supers_slice);
                 for (st, sargs) in supers {
-                    let written_slice = tys.view().list(sargs).map_err(|_| Why::Program("a list outside the table".into(), r))?;
+                    let written_slice = tys
+                        .view()
+                        .list(sargs)
+                        .map_err(|_| Why::Program("a list outside the table".into(), r))?;
                     let mut written = Vec::with_capacity(written_slice.len());
                     written.extend_from_slice(written_slice);
                     let mut out = Vec::with_capacity(written.len());
@@ -636,15 +859,17 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 return Err(Why::Unsupported("a supertrait tree past 256 traits", r));
             }
         }
-        tys.dynamic(preds).map_err(|e| Why::Program(format!("the trait object's rows: {e:?}").into_boxed_str(), r))
+        tys.dynamic(preds).map_err(|e| {
+            Why::Program(format!("the trait object's rows: {e:?}").into_boxed_str(), r)
+        })
     }
-
 }
 
 /// A trait's arguments after `Self`, refused where one still names the erased `Self` (E0393, or
 /// a supertrait's argument written with `Self`).
 fn after_self(tys: &mut PortableTys<'_>, args: List, erased: PTy, r: Range) -> Result<List, Why> {
-    let l = tys.view().list(args).map_err(|_| Why::Program("a list outside the table".into(), r))?;
+    let l =
+        tys.view().list(args).map_err(|_| Why::Program("a list outside the table".into(), r))?;
     let mut rest = Vec::with_capacity(l.len());
     rest.extend_from_slice(l.get(1..).unwrap_or(&[]));
     if mentions(tys, &rest, erased, r)? {
@@ -678,28 +903,30 @@ fn unshadow_pty_eq(tys: blaze_typeck::PTys<'_>, a: PTy, b: PTy, real_kids: &[PTy
         }
         t
     };
-    let push_pair = |stack: &mut [(PTy, PTy); MAX_STACK], len: &mut usize, pa: PTy, pb: PTy| -> bool {
-        let Some(slot) = stack.get_mut(*len) else {
-            return false;
+    let push_pair =
+        |stack: &mut [(PTy, PTy); MAX_STACK], len: &mut usize, pa: PTy, pb: PTy| -> bool {
+            let Some(slot) = stack.get_mut(*len) else {
+                return false;
+            };
+            *slot = (pa, pb);
+            *len += 1;
+            true
         };
-        *slot = (pa, pb);
-        *len += 1;
-        true
-    };
-    let push_list = |stack: &mut [(PTy, PTy); MAX_STACK], len: &mut usize, la: List, lb: List| -> bool {
-        let (Ok(xa), Ok(xb)) = (tys.list(la), tys.list(lb)) else {
-            return false;
-        };
-        if xa.len() != xb.len() || *len + xa.len() > MAX_STACK {
-            return false;
-        }
-        for (&ea, &eb) in xa.iter().zip(xb.iter()) {
-            if !push_pair(stack, len, ea, eb) {
+    let push_list =
+        |stack: &mut [(PTy, PTy); MAX_STACK], len: &mut usize, la: List, lb: List| -> bool {
+            let (Ok(xa), Ok(xb)) = (tys.list(la), tys.list(lb)) else {
+                return false;
+            };
+            if xa.len() != xb.len() || *len + xa.len() > MAX_STACK {
                 return false;
             }
-        }
-        true
-    };
+            for (&ea, &eb) in xa.iter().zip(xb.iter()) {
+                if !push_pair(stack, len, ea, eb) {
+                    return false;
+                }
+            }
+            true
+        };
     let mut stack = [(a, b); MAX_STACK];
     let mut len = 1usize;
     let mut steps = 0u32;
@@ -731,10 +958,18 @@ fn unshadow_pty_eq(tys: blaze_typeck::PTys<'_>, a: PTy, b: PTy, real_kids: &[PTy
             PNode::ConstParam(x) => matches!(nb, PNode::ConstParam(y) if x == y),
             PNode::Foreign(x) => matches!(nb, PNode::Foreign(y) if x == y),
             PNode::ExAuto(x) => matches!(nb, PNode::ExAuto(y) if x == y),
-            PNode::Ref(ma, ia) => matches!(nb, PNode::Ref(mb, ib) if ma == mb && push_pair(&mut stack, &mut len, ia, ib)),
-            PNode::Ptr(ma, ia) => matches!(nb, PNode::Ptr(mb, ib) if ma == mb && push_pair(&mut stack, &mut len, ia, ib)),
-            PNode::OutRef(ia) => matches!(nb, PNode::OutRef(ib) if push_pair(&mut stack, &mut len, ia, ib)),
-            PNode::Slice(ia) => matches!(nb, PNode::Slice(ib) if push_pair(&mut stack, &mut len, ia, ib)),
+            PNode::Ref(ma, ia) => {
+                matches!(nb, PNode::Ref(mb, ib) if ma == mb && push_pair(&mut stack, &mut len, ia, ib))
+            }
+            PNode::Ptr(ma, ia) => {
+                matches!(nb, PNode::Ptr(mb, ib) if ma == mb && push_pair(&mut stack, &mut len, ia, ib))
+            }
+            PNode::OutRef(ia) => {
+                matches!(nb, PNode::OutRef(ib) if push_pair(&mut stack, &mut len, ia, ib))
+            }
+            PNode::Slice(ia) => {
+                matches!(nb, PNode::Slice(ib) if push_pair(&mut stack, &mut len, ia, ib))
+            }
             PNode::Array(ia, la) => matches!(
                 nb,
                 PNode::Array(ib, lb) if push_pair(&mut stack, &mut len, ia, ib) && push_pair(&mut stack, &mut len, la, lb)
@@ -743,15 +978,33 @@ fn unshadow_pty_eq(tys: blaze_typeck::PTys<'_>, a: PTy, b: PTy, real_kids: &[PTy
                 nb,
                 PNode::Pat(ib, rb) if push_pair(&mut stack, &mut len, ia, ib) && push_list(&mut stack, &mut len, ra, rb)
             ),
-            PNode::Tuple(la) => matches!(nb, PNode::Tuple(lb) if push_list(&mut stack, &mut len, la, lb)),
-            PNode::Union(la) => matches!(nb, PNode::Union(lb) if push_list(&mut stack, &mut len, la, lb)),
-            PNode::Dynamic(la) => matches!(nb, PNode::Dynamic(lb) if push_list(&mut stack, &mut len, la, lb)),
-            PNode::Record(sa, la) => matches!(nb, PNode::Record(sb, lb) if sa == sb && push_list(&mut stack, &mut len, la, lb)),
-            PNode::Adt(ka, la) => matches!(nb, PNode::Adt(kb, lb) if ka == kb && push_list(&mut stack, &mut len, la, lb)),
-            PNode::Opaque(ka, la) => matches!(nb, PNode::Opaque(kb, lb) if ka == kb && push_list(&mut stack, &mut len, la, lb)),
-            PNode::FnDef(ka, la) => matches!(nb, PNode::FnDef(kb, lb) if ka == kb && push_list(&mut stack, &mut len, la, lb)),
-            PNode::ExTrait(ka, la) => matches!(nb, PNode::ExTrait(kb, lb) if ka == kb && push_list(&mut stack, &mut len, la, lb)),
-            PNode::FnPtr(la, ha) => matches!(nb, PNode::FnPtr(lb, hb) if ha == hb && push_list(&mut stack, &mut len, la, lb)),
+            PNode::Tuple(la) => {
+                matches!(nb, PNode::Tuple(lb) if push_list(&mut stack, &mut len, la, lb))
+            }
+            PNode::Union(la) => {
+                matches!(nb, PNode::Union(lb) if push_list(&mut stack, &mut len, la, lb))
+            }
+            PNode::Dynamic(la) => {
+                matches!(nb, PNode::Dynamic(lb) if push_list(&mut stack, &mut len, la, lb))
+            }
+            PNode::Record(sa, la) => {
+                matches!(nb, PNode::Record(sb, lb) if sa == sb && push_list(&mut stack, &mut len, la, lb))
+            }
+            PNode::Adt(ka, la) => {
+                matches!(nb, PNode::Adt(kb, lb) if ka == kb && push_list(&mut stack, &mut len, la, lb))
+            }
+            PNode::Opaque(ka, la) => {
+                matches!(nb, PNode::Opaque(kb, lb) if ka == kb && push_list(&mut stack, &mut len, la, lb))
+            }
+            PNode::FnDef(ka, la) => {
+                matches!(nb, PNode::FnDef(kb, lb) if ka == kb && push_list(&mut stack, &mut len, la, lb))
+            }
+            PNode::ExTrait(ka, la) => {
+                matches!(nb, PNode::ExTrait(kb, lb) if ka == kb && push_list(&mut stack, &mut len, la, lb))
+            }
+            PNode::FnPtr(la, ha) => {
+                matches!(nb, PNode::FnPtr(lb, hb) if ha == hb && push_list(&mut stack, &mut len, la, lb))
+            }
             PNode::Alias { trait_: ta, name: na_n, args: la } => matches!(
                 nb,
                 PNode::Alias { trait_: tb, name: nb_n, args: lb } if ta == tb && na_n == nb_n && push_list(&mut stack, &mut len, la, lb)

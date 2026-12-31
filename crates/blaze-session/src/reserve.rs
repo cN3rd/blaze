@@ -24,9 +24,8 @@
 
 use core::fmt;
 
-
-use blaze_core::FileName;
 use blaze_cas::storage::{MapWrite, Storage};
+use blaze_core::FileName;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tag(pub u64);
@@ -35,7 +34,9 @@ pub struct Tag(pub u64);
 pub struct IoError(pub String);
 
 impl fmt::Display for IoError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
 }
 
 #[derive(Debug)]
@@ -49,12 +50,22 @@ pub enum Effect {
 
 impl Effect {
     pub fn run(&self, storage: &dyn Storage) -> Done {
-        fn path(file: &FileName) -> &std::path::Path { std::path::Path::new(file.as_str()) }
+        fn path(file: &FileName) -> &std::path::Path {
+            std::path::Path::new(file.as_str())
+        }
         let result = match self {
-            Self::MapWrite { file, len, .. } => storage.map_write(path(file), *len).map(Done::MappedWrite),
-            Self::TruncateExisting { file, len, .. } => storage.truncate_existing(path(file), *len).map(|()| Done::Truncated),
-            Self::SyncExisting { file, .. } => storage.sync_existing(path(file)).map(|()| Done::Synced),
-            Self::Rename { from, to, .. } => storage.rename(path(from), path(to)).map(|()| Done::Renamed),
+            Self::MapWrite { file, len, .. } => {
+                storage.map_write(path(file), *len).map(Done::MappedWrite)
+            }
+            Self::TruncateExisting { file, len, .. } => {
+                storage.truncate_existing(path(file), *len).map(|()| Done::Truncated)
+            }
+            Self::SyncExisting { file, .. } => {
+                storage.sync_existing(path(file)).map(|()| Done::Synced)
+            }
+            Self::Rename { from, to, .. } => {
+                storage.rename(path(from), path(to)).map(|()| Done::Renamed)
+            }
             Self::Remove { file, .. } => storage.remove(path(file)).map(|()| Done::Removed),
         };
         result.unwrap_or_else(|error| Done::Failed(IoError(error.to_string())))
@@ -210,7 +221,6 @@ impl Reserve {
         self.step
     }
 
-
     fn error(&self, why: Why) -> ReserveError {
         // clone: a refcount, the name the error carries.
         ReserveError { file: self.tmp.clone(), step: self.step, why }
@@ -234,7 +244,11 @@ impl Reserve {
             (Step::Cutting, Done::Truncated) if planted => {
                 self.step = Step::Renaming;
                 // clone: refcounts, the names the effect carries.
-                Ok(Next::Ask(Effect::Rename { from: self.tmp.clone(), to: self.key.clone(), tag: self.tag }))
+                Ok(Next::Ask(Effect::Rename {
+                    from: self.tmp.clone(),
+                    to: self.key.clone(),
+                    tag: self.tag,
+                }))
             }
             (Step::Renaming, Done::Renamed) if planted => {
                 self.step = Step::Syncing;
@@ -253,7 +267,11 @@ impl Reserve {
             (Step::Syncing, Done::Synced) => {
                 self.step = Step::Renaming;
                 // clone: refcounts, the names the effect carries.
-                Ok(Next::Ask(Effect::Rename { from: self.tmp.clone(), to: self.key.clone(), tag: self.tag }))
+                Ok(Next::Ask(Effect::Rename {
+                    from: self.tmp.clone(),
+                    to: self.key.clone(),
+                    tag: self.tag,
+                }))
             }
             (Step::Renaming, Done::Renamed) => {
                 self.step = Step::Stored;
@@ -264,9 +282,10 @@ impl Reserve {
                 Ok(Next::Abandoned)
             }
             (Step::Mapped | Step::Stored | Step::Abandoned, _) => Err(self.error(Why::NotNow)),
-            (Step::Mapping | Step::Cutting | Step::Syncing | Step::Renaming | Step::Removing, _) => {
-                Err(self.error(Why::Answer("another effect's completion")))
-            }
+            (
+                Step::Mapping | Step::Cutting | Step::Syncing | Step::Renaming | Step::Removing,
+                _,
+            ) => Err(self.error(Why::Answer("another effect's completion"))),
         }
     }
 
@@ -404,7 +423,9 @@ mod tests {
             asked += 1;
             let done = if fail_one_in != 0 && rng.random_range(0..fail_one_in) == 0 {
                 Done::Failed(super::IoError("injected fault".into()))
-            } else { ask(&sim, effect) };
+            } else {
+                ask(&sim, effect)
+            };
             next = match reserve.answer(done) {
                 Ok(Next::Ask(effect)) => Some(effect),
                 Ok(Next::Write(mut mapping)) => {
@@ -437,13 +458,21 @@ mod tests {
             match left {
                 None => assert!(!done, "seed {seed}: stored, and gone after the crash"),
                 Some(left) => {
-                    assert!(left == record, "seed {seed}: the key holds {} bytes, not the {} written", left.len(), record.len());
+                    assert!(
+                        left == record,
+                        "seed {seed}: the key holds {} bytes, not the {} written",
+                        left.len(),
+                        record.len()
+                    );
                     whole_after_crash += 1;
                 }
             }
         }
         // The cases ran: some reservations were stored, some crashed before.
-        assert!(stored > 100 && whole_after_crash > 100, "stored {stored}, whole {whole_after_crash}");
+        assert!(
+            stored > 100 && whole_after_crash > 100,
+            "stored {stored}, whole {whole_after_crash}"
+        );
     }
 
     #[test]
@@ -478,6 +507,9 @@ mod tests {
         let remove = some(reserve.abandon(Some(mapping)));
         let done = ask(&sim, remove);
         assert!(matches!(reserve.answer(done), Ok(Next::Abandoned)));
-        assert!(!sim.exists(std::path::Path::new(tmp.as_str())) && !sim.exists(std::path::Path::new("records/k3")));
+        assert!(
+            !sim.exists(std::path::Path::new(tmp.as_str()))
+                && !sim.exists(std::path::Path::new("records/k3"))
+        );
     }
 }

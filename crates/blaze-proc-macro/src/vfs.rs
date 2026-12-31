@@ -269,7 +269,9 @@ pub(crate) fn read_bytes(bytes: &[u8], pos: &mut u64, into: &mut [u8]) -> Answer
     let Ok(at) = usize::try_from(*pos) else { return Ok(Ok(0)) };
     let Some(rest) = bytes.get(at..) else { return Ok(Ok(0)) };
     let n = into.len().min(rest.len());
-    let (Some(dst), Some(src)) = (into.get_mut(..n), rest.get(..n)) else { return Ok(Err(Errno::INVAL)) };
+    let (Some(dst), Some(src)) = (into.get_mut(..n), rest.get(..n)) else {
+        return Ok(Err(Errno::INVAL));
+    };
     dst.copy_from_slice(src);
     *pos += crate::wire_len(n);
     Ok(Ok(n))
@@ -299,7 +301,12 @@ pub(crate) fn pack_dir_words(entries: &[(Vec<u8>, Filetype)]) -> Vec<u8> {
     let mut out = Vec::new();
     for (name, _) in entries {
         if let Ok(text) = core::str::from_utf8(name) {
-            if !text.is_empty() && text != "." && text != ".." && !text.contains('/') && !text.contains('\0') {
+            if !text.is_empty()
+                && text != "."
+                && text != ".."
+                && !text.contains('/')
+                && !text.contains('\0')
+            {
                 out.extend_from_slice(text.as_bytes());
                 out.push(0);
             }

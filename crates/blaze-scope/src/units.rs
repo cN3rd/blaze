@@ -32,21 +32,20 @@
 //! [`UnitCrates::join_scripts`] is given the script's outputs record; a unit with a build
 //! script and no record joined is counted apart ([`UnitCrates::build_scripts`]).
 
-
 use core::fmt;
 use core::fmt::Write as _;
 
+use alloc::vec::Vec;
 #[cfg(feature = "build-script")]
 use blaze_build_script::OutputsRef;
 use blaze_expand::seen::{MemberDirError, SeenRoot};
-use hashbrown::HashMap as Map;
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
-use alloc::vec::Vec;
 use blaze_surface::Edition;
 use blaze_toolchain::{Role, ToolchainView, UnitKind as ToolchainKind};
 use blaze_unit_graph::{Implicit, StdIs, Unit, UnitGraph, UnitId, UnitKind, implicit};
 use edition::PackageEdition;
+use hashbrown::HashMap as Map;
 
 use crate::graph::{CrateId, Sysroot};
 use crate::resolve::CrateInput;
@@ -213,9 +212,15 @@ impl<'a> UnitCrates<'a> {
     /// Refused: a list of another length, a record for a crate with no build script, and a
     /// crate joined twice.
     #[cfg(feature = "build-script")]
-    pub fn join_scripts(&mut self, scripts: &[Option<OutputsRef<'a>>]) -> Result<(), UnitsError<'a>> {
+    pub fn join_scripts(
+        &mut self,
+        scripts: &[Option<OutputsRef<'a>>],
+    ) -> Result<(), UnitsError<'a>> {
         if scripts.len() != self.crates.len() {
-            return Err(UnitsError::ScriptsCount { crates: self.crates.len(), given: scripts.len() });
+            return Err(UnitsError::ScriptsCount {
+                crates: self.crates.len(),
+                given: scripts.len(),
+            });
         }
         // Refuse the whole batch before changing keys, cfgs or the remaining count.
         let mut remaining = self.build_scripts;
@@ -229,7 +234,9 @@ impl<'a> UnitCrates<'a> {
             if c.script.is_some() {
                 return Err(UnitsError::ScriptJoinedTwice { krate: c.name });
             }
-            remaining = remaining.checked_sub(1).ok_or(UnitsError::RecordWithoutScript { krate: c.name })?;
+            remaining = remaining
+                .checked_sub(1)
+                .ok_or(UnitsError::RecordWithoutScript { krate: c.name })?;
         }
         for (c, record) in self.crates.iter_mut().zip(scripts) {
             let Some(record) = *record else { continue };
@@ -275,7 +282,13 @@ pub enum UnitsError<'a> {
     /// A target dependency names a row outside its unit table.
     MissingToolchainRow { index: usize, rows: usize },
     /// A kept crate depends on a unit this list does not keep.
-    DependencyNotKept { krate: &'a str, kind: &'static str, dep: &'a str, dep_kind: &'static str, dep_for_host: bool },
+    DependencyNotKept {
+        krate: &'a str,
+        kind: &'static str,
+        dep: &'a str,
+        dep_kind: &'static str,
+        dep_for_host: bool,
+    },
     /// A toolchain crate has an unknown package edition.
     ToolchainEdition { krate: &'a str, written: &'a str, error: edition::NoEdition },
     /// A toolchain unit or its crate index cannot be encoded.
@@ -300,29 +313,48 @@ pub enum UnitsError<'a> {
 impl fmt::Display for UnitsError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            UnitsError::NoTarget { triple } => write!(f, "the toolchain holds no sysroot for `{triple}`"),
-            UnitsError::MissingUnitRow { index, rows } => write!(f, "workspace unit index {index} outside {rows} rows"),
-            UnitsError::MissingToolchainRow { index, rows } => write!(f, "toolchain dependency index {index} outside {rows} target rows"),
+            UnitsError::NoTarget { triple } => {
+                write!(f, "the toolchain holds no sysroot for `{triple}`")
+            }
+            UnitsError::MissingUnitRow { index, rows } => {
+                write!(f, "workspace unit index {index} outside {rows} rows")
+            }
+            UnitsError::MissingToolchainRow { index, rows } => {
+                write!(f, "toolchain dependency index {index} outside {rows} target rows")
+            }
             UnitsError::DependencyNotKept { krate, kind, dep, dep_kind, dep_for_host } => write!(
                 f,
                 "crate `{krate}` ({kind}) depends on `{dep}`, a {dep_kind} unit (for host: {dep_for_host}) the workspace's crates do not keep"
             ),
-            UnitsError::IndexOverflow { krate, index } => write!(f, "toolchain crate `{krate}` index {index} exceeds u32"),
+            UnitsError::IndexOverflow { krate, index } => {
+                write!(f, "toolchain crate `{krate}` index {index} exceeds u32")
+            }
             UnitsError::ToolchainEdition { krate, written, error } => {
                 write!(f, "the toolchain crate `{krate}` has the edition `{written}`: {error}")
             }
-            UnitsError::RootLeavesPackage { krate, root } => write!(f, "crate `{krate}`: its root `{root}` leaves its package's folder"),
+            UnitsError::RootLeavesPackage { krate, root } => {
+                write!(f, "crate `{krate}`: its root `{root}` leaves its package's folder")
+            }
             #[cfg(feature = "build-script")]
             UnitsError::ScriptsCount { crates, given } => {
-                write!(f, "build-script records were given for {given} crates; the crate list holds {crates} (one entry per crate, by index)")
+                write!(
+                    f,
+                    "build-script records were given for {given} crates; the crate list holds {crates} (one entry per crate, by index)"
+                )
             }
             #[cfg(feature = "build-script")]
             UnitsError::RecordWithoutScript { krate } => {
-                write!(f, "crate `{krate}` was given a build-script outputs record and has no build script")
+                write!(
+                    f,
+                    "crate `{krate}` was given a build-script outputs record and has no build script"
+                )
             }
             #[cfg(feature = "build-script")]
             UnitsError::ScriptJoinedTwice { krate } => {
-                write!(f, "crate `{krate}` was given a build-script outputs record twice (rule 21: one record per crate)")
+                write!(
+                    f,
+                    "crate `{krate}` was given a build-script outputs record twice (rule 21: one record per crate)"
+                )
             }
             UnitsError::NoMacroToolchain { krate, target } => write!(
                 f,
@@ -367,12 +399,26 @@ fn unit_crates_in<'a>(
     // are not: a member's are the macro side's (`macro_side`), a dependency's come from the
     // module store.
     let macro_crates = macro_crate::MacroCrates::new(units);
-    let target_kind = |u: &Unit| matches!(u.kind, UnitKind::Lib | UnitKind::Bin(_) | UnitKind::Test { .. } | UnitKind::IntegrationTest(_) | UnitKind::Example(_) | UnitKind::Bench(_));
+    let target_kind = |u: &Unit| {
+        matches!(
+            u.kind,
+            UnitKind::Lib
+                | UnitKind::Bin(_)
+                | UnitKind::Test { .. }
+                | UnitKind::IntegrationTest(_)
+                | UnitKind::Example(_)
+                | UnitKind::Bench(_)
+        )
+    };
     for (at, u) in units.iter().enumerate() {
         // UnitGraph and Lock are separate public inputs. Validate the dense
         // indices once, before either side walks edges or reads package keys.
         let invalid = |dep, dep_kind| UnitsError::DependencyNotKept {
-            krate: u.crate_name.as_str(), kind: kind_name(&u.kind), dep, dep_kind, dep_for_host: u.for_host,
+            krate: u.crate_name.as_str(),
+            kind: kind_name(&u.kind),
+            dep,
+            dep_kind,
+            dep_for_host: u.for_host,
         };
         if u32::try_from(at).is_err() {
             return Err(invalid(u.name.as_str(), "unit outside the u32 index space"));
@@ -386,16 +432,22 @@ fn unit_crates_in<'a>(
         // A member's test unit is a root too (the graph makes one only when tests are asked:
         // `Ask::tests`): left out, `--tests` solved no unit with `test` in its cfg. A member
         // proc macro's harness is one though it is a host unit.
-        if members.contains_key(&u.package) && ((!u.for_host && target_kind(u)) || (u.kind != UnitKind::ProcMacro && macro_crates.is_macro_crate(u))) {
+        if members.contains_key(&u.package)
+            && ((!u.for_host && target_kind(u))
+                || (u.kind != UnitKind::ProcMacro && macro_crates.is_macro_crate(u)))
+        {
             todo.push(at);
         }
     }
     let rows = toolchain.units(triple).ok_or(UnitsError::NoTarget { triple })?;
     let all = Vec::from_iter(rows);
-    let sys = blaze_toolchain::sysroot(&toolchain, triple, false).ok_or(UnitsError::NoTarget { triple })?;
+    let sys = blaze_toolchain::sysroot(&toolchain, triple, false)
+        .ok_or(UnitsError::NoTarget { triple })?;
     let mut at_of = Vec::from_iter(core::iter::repeat_n(usize::MAX, units.len()));
     while let Some(at) = todo.pop() {
-        let (Some(seen), Some(slot), Some(u)) = (reached.get_mut(at), at_of.get_mut(at), units.get(at)) else {
+        let (Some(seen), Some(slot), Some(u)) =
+            (reached.get_mut(at), at_of.get_mut(at), units.get(at))
+        else {
             return Err(UnitsError::MissingUnitRow { index: at, rows: units.len() });
         };
         if *seen || *slot != usize::MAX {
@@ -413,20 +465,31 @@ fn unit_crates_in<'a>(
     };
     // The program's own need of Rust's std is its own edge; a toolchain crate's is its row's
     // (blaze_toolchain::implied): std is listed iff a crate of the closure names it.
-    let rust_std = units
-        .iter()
-        .enumerate()
-        .any(|(at, u)| reached[at] && kept(at) && matches!(macro_crates.unit_implicit(u).std, StdIs::Rust));
+    let rust_std = units.iter().enumerate().any(|(at, u)| {
+        reached[at] && kept(at) && matches!(macro_crates.unit_implicit(u).std, StdIs::Rust)
+    });
     let rust_test = units.iter().enumerate().any(|(at, u)| {
         reached[at]
             && kept(at)
             && !macro_crates.is_macro_crate(u)
             && matches!(macro_crates.unit_implicit(u).std, StdIs::Rust)
-            && matches!(u.kind, UnitKind::Bench(_) | UnitKind::Test { .. } | UnitKind::IntegrationTest(_))
+            && matches!(
+                u.kind,
+                UnitKind::Bench(_) | UnitKind::Test { .. } | UnitKind::IntegrationTest(_)
+            )
     });
 
     let mut crates: Vec<UnitCrate<'a>> = Vec::new();
-    let (sysroot, test_crate) = toolchain_crates(toolchain, triple, sys, &all, at_of.as_mut_slice(), rust_std, rust_test, &mut crates)?;
+    let (sysroot, test_crate) = toolchain_crates(
+        toolchain,
+        triple,
+        sys,
+        &all,
+        at_of.as_mut_slice(),
+        rust_std,
+        rust_test,
+        &mut crates,
+    )?;
     let first = crates.len();
 
     let mut next = first;
@@ -439,13 +502,15 @@ fn unit_crates_in<'a>(
     let at_of = at_of.as_slice();
     let mut build_scripts = 0;
     for (at, u) in units.iter().enumerate() {
-        let &slot = at_of.get(at).ok_or(UnitsError::MissingUnitRow { index: at, rows: at_of.len() })?;
+        let &slot =
+            at_of.get(at).ok_or(UnitsError::MissingUnitRow { index: at, rows: at_of.len() })?;
         if slot == usize::MAX || slot < first {
             continue;
         }
         let name = u.crate_name.as_str();
         let base = numbered("/package/", u.package.0);
-        let root = joined_root(&base, u.root.as_str()).ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
+        let root = joined_root(&base, u.root.as_str())
+            .ok_or(UnitsError::RootLeavesPackage { krate: name, root: u.root.as_str() })?;
         let mut deps = Vec::new();
         // A proc macro's code's dependencies are the host's, not in this list (a member's are
         // pointed at the macro side's copies by `macro_side`).
@@ -466,7 +531,10 @@ fn unit_crates_in<'a>(
             }
             if let Some(tc_test) = test_crate {
                 if matches!(macro_crates.unit_implicit(u).std, StdIs::Rust)
-                    && matches!(u.kind, UnitKind::Bench(_) | UnitKind::Test { .. } | UnitKind::IntegrationTest(_))
+                    && matches!(
+                        u.kind,
+                        UnitKind::Bench(_) | UnitKind::Test { .. } | UnitKind::IntegrationTest(_)
+                    )
                     && !deps.iter().any(|(n, _)| *n == "test")
                 {
                     deps.push(("test", tc_test));
@@ -480,8 +548,14 @@ fn unit_crates_in<'a>(
         build_scripts += usize::from(u.build_script.is_some());
         crates.push(UnitCrate {
             name,
-            origin: Origin::Unit(UnitId(u32::try_from(at).map_err(|_| UnitsError::DependencyNotKept {
-                krate: name, kind: kind_name(&u.kind), dep: u.name.as_str(), dep_kind: "unit outside the u32 index space", dep_for_host: u.for_host,
+            origin: Origin::Unit(UnitId(u32::try_from(at).map_err(|_| {
+                UnitsError::DependencyNotKept {
+                    krate: name,
+                    kind: kind_name(&u.kind),
+                    dep: u.name.as_str(),
+                    dep_kind: "unit outside the u32 index space",
+                    dep_for_host: u.for_host,
+                }
             })?)),
             key: unit_key(u, lock.package(u.package).source_text.as_str()),
             edition: edition_of(u.edition.syntax),
@@ -503,11 +577,31 @@ fn unit_crates_in<'a>(
     let mut refused = Vec::new();
     let macro_from = crates.len();
     let mut built_for_macro = Vec::new();
-    macro_side::add_macro_side(graph, &macro_crates, lock, members, toolchain, at_of, &mut crates, &mut build_scripts, &mut refused, &mut built_for_macro)?;
+    macro_side::add_macro_side(
+        graph,
+        &macro_crates,
+        lock,
+        members,
+        toolchain,
+        at_of,
+        &mut crates,
+        &mut build_scripts,
+        &mut refused,
+        &mut built_for_macro,
+    )?;
     built_for_macro.sort_unstable();
     built_for_macro.dedup();
     let bins = crate::crate_env::PackageBins::of(graph);
-    Ok(UnitCrates { crates, bins, sysroot, toolchain: first, build_scripts, refused, macro_from, built_for_macro })
+    Ok(UnitCrates {
+        crates,
+        bins,
+        sysroot,
+        toolchain: first,
+        build_scripts,
+        refused,
+        macro_from,
+        built_for_macro,
+    })
 }
 
 /// Follow target dependencies once per row. Proc macros' dependencies live on the host.
@@ -559,7 +653,9 @@ fn toolchain_crates<'a>(
         todo.push(tu.0 as usize);
     }
     let keep = toolchain_closure(all, todo)?;
-    let kept = |row: &blaze_toolchain::UnitRow<'_>| row.kind == ToolchainKind::ProcMacro || (row.kind == ToolchainKind::Lib && !row.for_host);
+    let kept = |row: &blaze_toolchain::UnitRow<'_>| {
+        row.kind == ToolchainKind::ProcMacro || (row.kind == ToolchainKind::Lib && !row.for_host)
+    };
     let first = out.len();
     let mut at_of = Vec::from_iter(core::iter::repeat_n(usize::MAX, all.len()));
     let mut n = 0;
@@ -572,7 +668,9 @@ fn toolchain_crates<'a>(
     let at_of = at_of.as_slice();
     for slot in substitutions {
         if *slot != usize::MAX {
-            *slot = *at_of.get(*slot).ok_or(UnitsError::MissingToolchainRow { index: *slot, rows: at_of.len() })?;
+            *slot = *at_of
+                .get(*slot)
+                .ok_or(UnitsError::MissingToolchainRow { index: *slot, rows: at_of.len() })?;
         }
     }
     let target_cfg = view.cfg(triple).ok_or_else(no_target)?;
@@ -587,10 +685,12 @@ fn toolchain_crates<'a>(
             continue;
         }
         let krate = view.krate(row.krate);
-        let (edition, implicit) = toolchain_edition(krate.edition, row.kind)
-            .map_err(|error| UnitsError::ToolchainEdition { krate: krate.lib, written: krate.edition, error })?;
+        let (edition, implicit) = toolchain_edition(krate.edition, row.kind).map_err(|error| {
+            UnitsError::ToolchainEdition { krate: krate.lib, written: krate.edition, error }
+        })?;
         let proc_macro = row.kind == ToolchainKind::ProcMacro;
-        let unit = u32::try_from(u).map_err(|_| UnitsError::IndexOverflow { krate: krate.lib, index: u })?;
+        let unit = u32::try_from(u)
+            .map_err(|_| UnitsError::IndexOverflow { krate: krate.lib, index: u })?;
         let base = numbered("/toolchain/", unit);
         // A tree crate's pack paths start with its directory; a registry crate's do not.
         let mut root = String::from(base.as_str());
@@ -626,7 +726,10 @@ fn toolchain_crates<'a>(
             cfg.push(("enable_unstable_features", None));
             test_crate = Some(at_of[u]);
         }
-        let id = Some(CrateId(u32::try_from(at_of[u]).map_err(|_| UnitsError::IndexOverflow { krate: krate.lib, index: at_of[u] })?));
+        let id = Some(CrateId(
+            u32::try_from(at_of[u])
+                .map_err(|_| UnitsError::IndexOverflow { krate: krate.lib, index: at_of[u] })?,
+        ));
         if !row.for_host {
             match krate.role {
                 Role::Core => sysroot.core = id,
@@ -636,7 +739,8 @@ fn toolchain_crates<'a>(
                 Role::Library | Role::Blaze | Role::Registry => {}
             }
         }
-        let key = toolchain_unit_hasher(&krate.pack, row.kind, krate.edition, features.iter().copied());
+        let key =
+            toolchain_unit_hasher(&krate.pack, row.kind, krate.edition, features.iter().copied());
         out.push(UnitCrate {
             name: krate.lib,
             origin: Origin::Toolchain { unit, krate: row.krate },
@@ -689,12 +793,19 @@ fn unit_key(u: &Unit, source: &str) -> CrateItemKey {
         UnitKind::Bin(name) | UnitKind::Test { bin: Some(name) } => (name.as_str(), 0u8),
         // Two integration tests (or examples, benches) of one package are two crates, and
         // toggling `harness` changes whether `cfg(test)` and the test runner are injected.
-        UnitKind::IntegrationTest(x) | UnitKind::Example(x) | UnitKind::Bench(x) => (x.name.as_str(), u8::from(x.harness)),
-        UnitKind::Lib | UnitKind::ProcMacro | UnitKind::BuildScript | UnitKind::Test { bin: None } => ("", 0u8),
+        UnitKind::IntegrationTest(x) | UnitKind::Example(x) | UnitKind::Bench(x) => {
+            (x.name.as_str(), u8::from(x.harness))
+        }
+        UnitKind::Lib
+        | UnitKind::ProcMacro
+        | UnitKind::BuildScript
+        | UnitKind::Test { bin: None } => ("", 0u8),
     };
     bytes.push(unit_kind_tag(&u.kind));
     bytes.push(harness);
-    for part in [u.name.as_str(), u.crate_name.as_str(), u.version.as_str(), source, bin, u.root.as_str()] {
+    for part in
+        [u.name.as_str(), u.crate_name.as_str(), u.version.as_str(), source, bin, u.root.as_str()]
+    {
         bytes.extend_from_slice(part.as_bytes());
         bytes.push(0);
     }
@@ -774,7 +885,10 @@ pub fn toolchain_unit_hasher<'a>(
 
 /// The parser uses the underlying Rust syntax. The prelude and extensions depend on
 /// the full package edition and the unit kind, independently of the row's sysroot edges.
-pub fn toolchain_edition(written: &str, kind: ToolchainKind) -> Result<(Edition, Implicit), edition::NoEdition> {
+pub fn toolchain_edition(
+    written: &str,
+    kind: ToolchainKind,
+) -> Result<(Edition, Implicit), edition::NoEdition> {
     let package = PackageEdition::of_manifest(written)?;
     let kind = match kind {
         ToolchainKind::Lib => UnitKind::Lib,

@@ -1,16 +1,22 @@
 //! [`Commit`] derives cell moves and reverse postings from each row or tombstone.
 //! Both [`Commit::finish`] and [`compact`] produce [`Effects`], the segments followed by the root.
 
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Name};
 use blaze_ids::id::ContentId;
-use alloc::collections::BTreeMap;
-use alloc::vec::Vec;
 
 use crate::answer::{AnswerView, SegmentRef, encode_root};
 use crate::bytes::{bits, len64, pack, packed_bytes};
-use crate::segment::{DictBuilder, RowHead, RowView, RowsBuilder, RunSums, SegmentKind, encode_cells, encode_owed, encode_run};
-use crate::{AnswerError, CellDigest, CellNo, Flags, LinesKey, MAX_CELLS, MAX_READS_PER_ROW, MAX_RUNS, MAX_SEGMENTS, MAX_SUMMARY, MAX_TASKS, Plant, Serial, TaskId, TreeDigest};
+use crate::segment::{
+    DictBuilder, RowHead, RowView, RowsBuilder, RunSums, SegmentKind, encode_cells, encode_owed,
+    encode_run,
+};
+use crate::{
+    AnswerError, CellDigest, CellNo, Flags, LinesKey, MAX_CELLS, MAX_READS_PER_ROW, MAX_RUNS,
+    MAX_SEGMENTS, MAX_SUMMARY, MAX_TASKS, Plant, Serial, TaskId, TreeDigest,
+};
 
 /// A row's fields as the engine's `Row` gives them, less its reads and defines (passed beside it
 /// as cell numbers) and its causes and findings (which are records, not the row's).
@@ -72,11 +78,12 @@ struct EffectBuffers {
 
 impl Effects {
     fn new(serial: Serial, lines: LinesKey) -> Self {
-        let buffers = EffectBuffers { writes: Vec::new(), segments: Vec::new(), records: Vec::new() };
+        let buffers =
+            EffectBuffers { writes: Vec::new(), segments: Vec::new(), records: Vec::new() };
         Self { serial, lines, buffers }
     }
 
-    fn push_segment(&mut self, kind: SegmentKind,  bytes: Vec<u8>) {
+    fn push_segment(&mut self, kind: SegmentKind, bytes: Vec<u8>) {
         let buffers = &mut self.buffers;
         {
             // Own the bytes locally until neither table can fail to grow.
@@ -134,7 +141,8 @@ impl Effects {
 
     /// The root's bytes.
     pub fn root(&self) -> &[u8] {
-        self.buffers.writes
+        self.buffers
+            .writes
             .iter()
             .find_map(|write| match write {
                 Write::Root { bytes } => Some(bytes.as_slice()),
@@ -216,11 +224,14 @@ impl<'v, 'a> Commit<'v, 'a> {
         let has = new.is_some_and(|(_, flags, findings)| has_findings(findings, flags));
         match (had, has) {
             (false, true) => self.buffers.findings.push((0, task.0, 1)),
-            (true, false) if self.plant != Plant::FindingsKeptOnClear => self.buffers.findings.push((0, task.0, -1)),
+            (true, false) if self.plant != Plant::FindingsKeptOnClear => {
+                self.buffers.findings.push((0, task.0, -1))
+            }
             (false, false) | (true, true) | (true, false) => {}
         }
         let owed_now = new.is_some_and(|(_, flags, _)| flags.0 & Flags::OWED != 0);
-        let kept = self.plant == Plant::OwedKeptOnRetire && new.is_none() && self.last.is_owed(task);
+        let kept =
+            self.plant == Plant::OwedKeptOnRetire && new.is_none() && self.last.is_owed(task);
         self.owed.insert(task.0, owed_now || kept);
     }
 
@@ -234,7 +245,11 @@ impl<'v, 'a> Commit<'v, 'a> {
                     return Err(AnswerError::UnknownCell { cell: *cell });
                 }
                 if at.0 == 0 || *at > self.serial {
-                    return Err(AnswerError::Bounds { segment: crate::ROOT, section: "owed cell movement serial", at: i });
+                    return Err(AnswerError::Bounds {
+                        segment: crate::ROOT,
+                        section: "owed cell movement serial",
+                        at: i,
+                    });
                 }
                 sorted.push((cell.0, at.0));
             }
@@ -252,7 +267,9 @@ impl<'v, 'a> Commit<'v, 'a> {
     /// The owed tasks after this request, ascending: the last's under this request's changes.
     fn owed_after(&self) -> Vec<u32> {
         let mut out = Vec::new();
-        out.extend(self.last.owed().map(|task| task.0).filter(|task| !self.owed.contains_key(task)));
+        out.extend(
+            self.last.owed().map(|task| task.0).filter(|task| !self.owed.contains_key(task)),
+        );
         out.extend(self.owed.iter().filter(|(_, owed)| **owed).map(|(task, _)| *task));
         out.sort_unstable();
         out
@@ -279,7 +296,9 @@ impl<'v, 'a> Commit<'v, 'a> {
             return Err(AnswerError::Cap { what: "task ids", cap: u64::from(MAX_TASKS) });
         }
         let task = TaskId(self.tasks());
-        {  self.buffers.dict.push_task(name); }
+        {
+            self.buffers.dict.push_task(name);
+        }
         self.new_tasks.insert(name, task);
         Ok(task)
     }
@@ -287,14 +306,20 @@ impl<'v, 'a> Commit<'v, 'a> {
     /// The number of the cell `cell` of `definer`, given now when the answer has none.
     pub fn cell(&mut self, definer: TaskId, cell: Cell) -> Result<CellNo, AnswerError> {
         self.known_task(definer)?;
-        if let Some(no) = self.last.cell_of(definer, &cell).or_else(|| self.new_cells.get(&(definer, cell.0)).copied()) {
+        if let Some(no) = self
+            .last
+            .cell_of(definer, &cell)
+            .or_else(|| self.new_cells.get(&(definer, cell.0)).copied())
+        {
             return Ok(no);
         }
         if self.cells() >= MAX_CELLS {
             return Err(AnswerError::Cap { what: "cell numbers", cap: u64::from(MAX_CELLS) });
         }
         let no = CellNo(self.cells());
-        {  self.buffers.dict.push_cell(definer, cell); }
+        {
+            self.buffers.dict.push_cell(definer, cell);
+        }
         self.new_cells.insert((definer, cell.0), no);
         Ok(no)
     }
@@ -311,7 +336,11 @@ impl<'v, 'a> Commit<'v, 'a> {
             return self.last.definer(cell).ok_or(AnswerError::UnknownCell { cell });
         }
         match cell.0 < self.cells() {
-            true => self.buffers.dict.definer((cell.0 - self.last.cells()) as usize).ok_or(AnswerError::UnknownCell { cell }),
+            true => self
+                .buffers
+                .dict
+                .definer((cell.0 - self.last.cells()) as usize)
+                .ok_or(AnswerError::UnknownCell { cell }),
             false => Err(AnswerError::UnknownCell { cell }),
         }
     }
@@ -328,7 +357,9 @@ impl<'v, 'a> Commit<'v, 'a> {
     fn moves(&mut self, task: TaskId, cell: CellNo, digest: CellDigest) {
         let mut at = self.serial.0;
         if self.plant == Plant::GenerationByDigest {
-            if let Some(older) = self.last.versions(task).find(|row| row.digest_of(cell) == Some(digest)) {
+            if let Some(older) =
+                self.last.versions(task).find(|row| row.digest_of(cell) == Some(digest))
+            {
                 at = older.serial().0;
             }
         }
@@ -338,7 +369,13 @@ impl<'v, 'a> Commit<'v, 'a> {
     /// `task`'s row as this request made it: `reads` in the order it read them, `defines` in any
     /// order. Each define whose digest differs from the cell's today moves the cell, and each cell
     /// the old row defined and this one does not moves to absent.
-    pub fn put_row(&mut self, task: TaskId, row: &RowIn, reads: &[CellNo], defines: &[(CellNo, CellDigest)]) -> Result<(), AnswerError> {
+    pub fn put_row(
+        &mut self,
+        task: TaskId,
+        row: &RowIn,
+        reads: &[CellNo],
+        defines: &[(CellNo, CellDigest)],
+    ) -> Result<(), AnswerError> {
         self.put_row_from(task, row, reads, defines, self.serial)
     }
 
@@ -346,16 +383,28 @@ impl<'v, 'a> Commit<'v, 'a> {
     /// (blaze-engine overlay.rs "Generations": a row that saw a digest the request does not end
     /// with stands from the one before; a carried row's plan changed keeps its own). Past this
     /// request's serial is [`AnswerError::RowSerial`].
-    pub fn put_row_from(&mut self, task: TaskId, row: &RowIn, reads: &[CellNo], defines: &[(CellNo, CellDigest)], from: Serial) -> Result<(), AnswerError> {
+    pub fn put_row_from(
+        &mut self,
+        task: TaskId,
+        row: &RowIn,
+        reads: &[CellNo],
+        defines: &[(CellNo, CellDigest)],
+        from: Serial,
+    ) -> Result<(), AnswerError> {
         if from > self.serial {
             return Err(AnswerError::RowSerial { task, serial: from });
         }
         if !crate::segment::valid_flags(row.flags, reads.len(), defines.len()) {
-            return Err(AnswerError::Bounds { segment: crate::ROOT, section: "row flags", at: (task.0 as usize) });
+            return Err(AnswerError::Bounds {
+                segment: crate::ROOT,
+                section: "row flags",
+                at: (task.0 as usize),
+            });
         }
         self.check_value(task)?;
         self.known_task(row.file)?;
-        let read_count = u32::try_from(reads.len()).ok()
+        let read_count = u32::try_from(reads.len())
+            .ok()
             .filter(|count| (*count as usize) <= MAX_READS_PER_ROW)
             .ok_or(AnswerError::Cap { what: "reads a row", cap: len64(MAX_READS_PER_ROW) })?;
         for cell in reads.iter() {
@@ -391,12 +440,16 @@ impl<'v, 'a> Commit<'v, 'a> {
             }
             if let Some(old) = old {
                 for (cell, was) in old.defines() {
-                    if was != CellDigest::ABSENT && sorted.binary_search_by_key(&cell, |(c, _)| *c).is_err() {
+                    if was != CellDigest::ABSENT
+                        && sorted.binary_search_by_key(&cell, |(c, _)| *c).is_err()
+                    {
                         self.moves(task, cell, CellDigest::ABSENT);
                     }
                 }
             }
-            let (base, top) = reads.iter().fold((u32::MAX, 0u32), |(lo, hi), cell| (lo.min(cell.0), hi.max(cell.0)));
+            let (base, top) = reads
+                .iter()
+                .fold((u32::MAX, 0u32), |(lo, hi), cell| (lo.min(cell.0), hi.max(cell.0)));
             let base = if reads.is_empty() { 0 } else { base };
             let width = if reads.is_empty() { 0 } else { bits(top - base) };
             let mut packed = Vec::with_capacity(4 + packed_bytes(reads.len(), width));
@@ -416,7 +469,12 @@ impl<'v, 'a> Commit<'v, 'a> {
                 findings: row.findings,
                 record: row.record.0.0,
             };
-            self.buffers.rows.push(head, meta, &packed, sorted.iter().map(|(cell, digest)| (cell.0, digest.0)));
+            self.buffers.rows.push(
+                head,
+                meta,
+                &packed,
+                sorted.iter().map(|(cell, digest)| (cell.0, digest.0)),
+            );
             if row.record != Key::default() {
                 self.buffers.records.push((name, row.record));
             }
@@ -436,7 +494,7 @@ impl<'v, 'a> Commit<'v, 'a> {
                 self.moves(task, cell, CellDigest::ABSENT);
             }
         }
-        { 
+        {
             self.buffers.rows.tomb(task);
             self.index(task, Some(old), None);
         }
@@ -452,7 +510,12 @@ impl<'v, 'a> Commit<'v, 'a> {
     }
 
     /// Rows preserve order and repetitions. Each distinct cell has just one posting per reader.
-    fn replace_reads(&mut self, task: TaskId, old: Option<RowView<'_>>, new: &[CellNo]) -> Result<(), AnswerError> {
+    fn replace_reads(
+        &mut self,
+        task: TaskId,
+        old: Option<RowView<'_>>,
+        new: &[CellNo],
+    ) -> Result<(), AnswerError> {
         if old.is_none() && new.is_empty() {
             return Ok(());
         }
@@ -476,7 +539,9 @@ impl<'v, 'a> Commit<'v, 'a> {
                 if added.next_if_eq(&cell).is_some() {
                     continue;
                 }
-                if self.plant == Plant::LastReaderRemovalDropped && self.last.readers(cell)?.as_slice() == [task] {
+                if self.plant == Plant::LastReaderRemovalDropped
+                    && self.last.readers(cell)?.as_slice() == [task]
+                {
                     continue;
                 }
                 self.buffers.entries.push((cell.0, task.0, -1));
@@ -504,7 +569,12 @@ impl<'v, 'a> Commit<'v, 'a> {
     /// The next answer: its new segments and its root over them and every live segment of the
     /// last. Past [`MAX_SEGMENTS`] segments or [`MAX_RUNS`] runs it is
     /// [`AnswerError::CompactionOwed`], and nothing is written.
-    pub fn finish(mut self, tree: &TreeDigest, summary: &[u8], lines: &LinesKey) -> Result<Effects, AnswerError> {
+    pub fn finish(
+        mut self,
+        tree: &TreeDigest,
+        summary: &[u8],
+        lines: &LinesKey,
+    ) -> Result<Effects, AnswerError> {
         if self.serial.0 == u64::MAX {
             return Err(AnswerError::Cap { what: "request serial", cap: u64::MAX - 1 });
         }
@@ -516,7 +586,11 @@ impl<'v, 'a> Commit<'v, 'a> {
         core::mem::swap(&mut effects.buffers.records, &mut self.buffers.records);
         {
             let buffers = &mut self.buffers;
-            for (kind, entries) in [(SegmentKind::Run, &mut buffers.entries), (SegmentKind::Plans, &mut buffers.plans), (SegmentKind::Findings, &mut buffers.findings)] {
+            for (kind, entries) in [
+                (SegmentKind::Run, &mut buffers.entries),
+                (SegmentKind::Plans, &mut buffers.plans),
+                (SegmentKind::Findings, &mut buffers.findings),
+            ] {
                 let run = encode_run(kind, entries, RunSums::Request, self.plant, serial)?;
                 if let Some(run) = run {
                     effects.push_segment(kind, run);
@@ -525,7 +599,10 @@ impl<'v, 'a> Commit<'v, 'a> {
             if !self.moved.is_empty() {
                 let mut moved = Vec::with_capacity(self.moved.len().min(4096));
                 moved.extend(self.moved.iter().map(|(cell, at)| (*cell, *at)));
-                effects.push_segment(SegmentKind::Cells, encode_cells(SegmentKind::Cells, &moved, serial)?);
+                effects.push_segment(
+                    SegmentKind::Cells,
+                    encode_cells(SegmentKind::Cells, &moved, serial)?,
+                );
             }
             // The whole sets: written when they changed, the last's then dropped from the root; an
             // emptied set is an empty segment, so it shadows the last's.
@@ -534,10 +611,16 @@ impl<'v, 'a> Commit<'v, 'a> {
                 effects.push_segment(SegmentKind::Owed, encode_owed(&owed, serial)?);
             }
             if let Some(cells) = self.buffers.owed_cells.as_ref() {
-                let changed = !cells.iter().copied().eq(self.last.owed_cells().map(|(cell, at)| (cell.0, at.0)));
+                let changed = !cells
+                    .iter()
+                    .copied()
+                    .eq(self.last.owed_cells().map(|(cell, at)| (cell.0, at.0)));
                 let dropped = self.plant == Plant::OwedCellsEmptyDropped && cells.is_empty();
                 if changed && !dropped {
-                    effects.push_segment(SegmentKind::OwedCells, encode_cells(SegmentKind::OwedCells, cells, serial)?);
+                    effects.push_segment(
+                        SegmentKind::OwedCells,
+                        encode_cells(SegmentKind::OwedCells, cells, serial)?,
+                    );
                 }
             }
             if !self.buffers.rows.is_empty() {
@@ -555,15 +638,28 @@ impl<'v, 'a> Commit<'v, 'a> {
             }
         }
         let refs = &mut effects.buffers.segments;
-        let replaced = refs.iter().filter(|one| one.kind.is_whole()).fold(0u16, |mask, one| mask | (1 << one.kind.as_u8()));
+        let replaced = refs
+            .iter()
+            .filter(|one| one.kind.is_whole())
+            .fold(0u16, |mask, one| mask | (1 << one.kind.as_u8()));
         refs.reserve(self.last.segments().len().min(MAX_SEGMENTS));
-        refs.extend(self.last.segments().iter().filter(|one| replaced & (1 << one.kind.as_u8()) == 0).copied());
+        refs.extend(
+            self.last
+                .segments()
+                .iter()
+                .filter(|one| replaced & (1 << one.kind.as_u8()) == 0)
+                .copied(),
+        );
         let runs = refs.iter().filter(|one| one.kind.is_run()).count();
         if runs > MAX_RUNS {
             return Err(AnswerError::CompactionOwed { what: "runs", count: runs, cap: MAX_RUNS });
         }
         if refs.len() > MAX_SEGMENTS {
-            return Err(AnswerError::CompactionOwed { what: "segments", count: refs.len(), cap: MAX_SEGMENTS });
+            return Err(AnswerError::CompactionOwed {
+                what: "segments",
+                count: refs.len(),
+                cap: MAX_SEGMENTS,
+            });
         }
         Ok(effects.finish(tree, summary, self.plant))
     }
@@ -627,7 +723,10 @@ pub fn compact(last: &AnswerView<'_>, plant: Plant) -> Result<Effects, AnswerErr
             }
         }
         if !moved.is_empty() {
-            effects.push_segment(SegmentKind::Cells, encode_cells(SegmentKind::Cells, &moved, serial)?);
+            effects.push_segment(
+                SegmentKind::Cells,
+                encode_cells(SegmentKind::Cells, &moved, serial)?,
+            );
         }
         let mut owed = Vec::new();
         owed.extend(last.owed().map(|task| task.0));
@@ -637,7 +736,10 @@ pub fn compact(last: &AnswerView<'_>, plant: Plant) -> Result<Effects, AnswerErr
         let mut owed_cells = Vec::new();
         owed_cells.extend(last.owed_cells().map(|(cell, at)| (cell.0, at.0)));
         if !owed_cells.is_empty() {
-            effects.push_segment(SegmentKind::OwedCells, encode_cells(SegmentKind::OwedCells, &owed_cells, serial)?);
+            effects.push_segment(
+                SegmentKind::OwedCells,
+                encode_cells(SegmentKind::OwedCells, &owed_cells, serial)?,
+            );
         }
         if !rows.is_empty() {
             effects.push_segment(SegmentKind::Rows, rows.encode(serial)?);
@@ -652,16 +754,16 @@ pub fn compact(last: &AnswerView<'_>, plant: Plant) -> Result<Effects, AnswerErr
 #[cfg(test)]
 mod tests {
 
-use blaze_drive::cells::Cell;
+    use alloc::vec::Vec;
+    use blaze_drive::cells::Cell;
     use blaze_drive::key::{Key, Kind, Name};
     use blaze_ids::id::ContentId;
-    use alloc::vec::Vec;
 
     use super::{Commit, Effects, RowIn, Write};
     use crate::segment::RunView;
     use crate::{
-        AnswerError, AnswerView, CellDigest, CellNo, Flags, LinesKey, Plant, SegmentKind,
-        Serial, TaskId, TreeDigest, must_ok, must_some,
+        AnswerError, AnswerView, CellDigest, CellNo, Flags, LinesKey, Plant, SegmentKind, Serial,
+        TaskId, TreeDigest, must_ok, must_some,
     };
 
     fn segment<'a>(effects: &'a Effects, id: ContentId) -> Option<&'a [u8]> {
@@ -687,36 +789,56 @@ use blaze_drive::cells::Cell;
 
     #[test]
     fn rejected_values_leave_the_task_available_for_retry() {
-
         let empty = AnswerView::empty(Plant::None);
         let mut commit = Commit::new(&empty, Plant::None);
-        let task = must_ok(commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
+        let task = must_ok(
+            commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }),
+            "register task",
+        );
         let cell = must_ok(commit.cell(task, Cell([2; 16])), "register cell");
         let row = input(task);
         let define = (cell, CellDigest::of(&row.out));
         assert_eq!(commit.retire(task), Err(AnswerError::NoRow { task }));
-        assert_eq!(commit.put_row(task, &input(TaskId(1)), &[], &[]), Err(AnswerError::UnknownTask { task: TaskId(1) }));
-        assert_eq!(commit.put_row(task, &row, &[CellNo(1)], &[]), Err(AnswerError::UnknownCell { cell: CellNo(1) }));
-        assert_eq!(commit.put_row(task, &row, &[], &[define, define]), Err(AnswerError::DefinedTwice { task, cell }));
+        assert_eq!(
+            commit.put_row(task, &input(TaskId(1)), &[], &[]),
+            Err(AnswerError::UnknownTask { task: TaskId(1) })
+        );
+        assert_eq!(
+            commit.put_row(task, &row, &[CellNo(1)], &[]),
+            Err(AnswerError::UnknownCell { cell: CellNo(1) })
+        );
+        assert_eq!(
+            commit.put_row(task, &row, &[], &[define, define]),
+            Err(AnswerError::DefinedTwice { task, cell })
+        );
         must_ok(commit.put_row(task, &row, &[cell], &[define]), "write row");
         assert_eq!(commit.retire(task), Err(AnswerError::TwoValues { task }));
-        let effects = must_ok(commit.finish(&TreeDigest::default(), &[], &LinesKey::default()), "finish commit");
-        let view = must_ok(AnswerView::open(effects.root(), |at| segment(&effects, at.id), Plant::None), "open answer");
+        let effects = must_ok(
+            commit.finish(&TreeDigest::default(), &[], &LinesKey::default()),
+            "finish commit",
+        );
+        let view = must_ok(
+            AnswerView::open(effects.root(), |at| segment(&effects, at.id), Plant::None),
+            "open answer",
+        );
         assert_eq!(view.digest(cell), define.1);
         assert_eq!(must_ok(view.readers(cell), "read postings").as_slice(), &[task]);
     }
 
     #[test]
     fn failed_rows_cannot_define_and_unmade_rows_cannot_read_or_define() {
-
         let empty = AnswerView::empty(Plant::None);
         let mut commit = Commit::new(&empty, Plant::None);
-        let task = must_ok(commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
+        let task = must_ok(
+            commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }),
+            "register task",
+        );
         let cell = must_ok(commit.cell(task, Cell([2; 16])), "register cell");
         let failed = RowIn { flags: Flags(Flags::FAILED), ..input(task) };
         let unmade = RowIn { flags: Flags(Flags::UNMADE | Flags::OWED), ..input(task) };
         let defines = [(cell, CellDigest::of(&failed.out))];
-        let invalid = Err(AnswerError::Bounds { segment: crate::ROOT, section: "row flags", at: 0 });
+        let invalid =
+            Err(AnswerError::Bounds { segment: crate::ROOT, section: "row flags", at: 0 });
         assert_eq!(commit.put_row(task, &failed, &[], &defines), invalid);
         assert_eq!(commit.put_row(task, &unmade, &[], &defines), invalid);
         assert_eq!(commit.put_row(task, &unmade, &[cell], &[]), invalid);
@@ -725,10 +847,12 @@ use blaze_drive::cells::Cell;
 
     #[test]
     fn invalid_debt_cannot_replace_the_pending_set_or_hide_a_row() {
-
         let empty = AnswerView::empty(Plant::None);
         let mut commit = Commit::new(&empty, Plant::None);
-        let task = must_ok(commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
+        let task = must_ok(
+            commit.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }),
+            "register task",
+        );
         let cell = must_ok(commit.cell(task, Cell([2; 16])), "register cell");
         let owed = (cell, commit.serial());
         must_ok(commit.owe_cells(&[owed]), "record owed cells");
@@ -737,15 +861,21 @@ use blaze_drive::cells::Cell;
         }
         for flags in [Flags(Flags::UNMADE), Flags(0x80)] {
             let row = RowIn { flags, ..input(task) };
-            assert!(matches!(commit.put_row(task, &row, &[], &[]), Err(AnswerError::Bounds { .. })));
+            assert!(matches!(
+                commit.put_row(task, &row, &[], &[]),
+                Err(AnswerError::Bounds { .. })
+            ));
         }
         must_ok(commit.put_row(task, &input(task), &[], &[]), "write row");
-        let effects = must_ok(commit.finish(&TreeDigest([3; 32]), &[], &LinesKey([0; 32])), "finish commit");
-        let view = must_ok(AnswerView::open(effects.root(), |at| segment(&effects, at.id), Plant::None), "open answer");
+        let effects =
+            must_ok(commit.finish(&TreeDigest([3; 32]), &[], &LinesKey([0; 32])), "finish commit");
+        let view = must_ok(
+            AnswerView::open(effects.root(), |at| segment(&effects, at.id), Plant::None),
+            "open answer",
+        );
         assert!(view.owed_cells().eq([owed]));
         assert_eq!(must_some(view.row(task), "committed row").flags(), Flags(0));
     }
-
 
     /// An edit replaces one of the reader's producers and reorders its remaining observations.
     /// The run has exactly the two membership changes. After restart the removed producer has
@@ -754,45 +884,85 @@ use blaze_drive::cells::Cell;
     fn reader_postings_equal_the_membership_difference() {
         const UNCHANGED: u32 = 100_000;
 
-
         let empty = AnswerView::empty(Plant::None);
         let mut first = Commit::new(&empty, Plant::None);
-        let producer = must_ok(first.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }), "register task");
-        let reader = must_ok(first.task(Name { kind: Kind::BodyCheck, subject: ContentId([2; 32]) }), "register task");
+        let producer = must_ok(
+            first.task(Name { kind: Kind::BodyCheck, subject: ContentId([1; 32]) }),
+            "register task",
+        );
+        let reader = must_ok(
+            first.task(Name { kind: Kind::BodyCheck, subject: ContentId([2; 32]) }),
+            "register task",
+        );
         let row = input(reader);
         {
             let mut reads = Vec::new();
             reads.extend((0..UNCHANGED + 2).map(|i| {
-                must_ok(first.cell(producer, Cell(u128::from(i).to_le_bytes())), "register producer cell")
+                must_ok(
+                    first.cell(producer, Cell(u128::from(i).to_le_bytes())),
+                    "register producer cell",
+                )
             }));
             let removed = reads[0];
             let added = must_some(reads.pop(), "spare cell");
             must_ok(first.put_row(reader, &row, &reads, &[]), "write row");
-            let base = must_ok(first.finish(&TreeDigest([1; 32]), &[], &LinesKey([0; 32])), "finish commit");
-            let last = must_ok(AnswerView::open(base.root(), |at| segment(&base, at.id), Plant::None), "open answer");
+            let base = must_ok(
+                first.finish(&TreeDigest([1; 32]), &[], &LinesKey([0; 32])),
+                "finish commit",
+            );
+            let last = must_ok(
+                AnswerView::open(base.root(), |at| segment(&base, at.id), Plant::None),
+                "open answer",
+            );
             reads.reverse();
             let mut reorder = Commit::new(&last, Plant::None);
             must_ok(reorder.put_row(reader, &row, &reads, &[]), "write row");
-            let reordered = must_ok(reorder.finish(&TreeDigest([2; 32]), &[], &LinesKey([0; 32])), "finish commit");
-            assert!(reordered.written_run().is_none(), "observation order leaves posting membership unchanged");
+            let reordered = must_ok(
+                reorder.finish(&TreeDigest([2; 32]), &[], &LinesKey([0; 32])),
+                "finish commit",
+            );
+            assert!(
+                reordered.written_run().is_none(),
+                "observation order leaves posting membership unchanged"
+            );
 
             *must_some(reads.last_mut(), "last read") = added;
             let mut next = Commit::new(&last, Plant::None);
             must_ok(next.put_row(reader, &row, &reads, &[]), "write row");
-            let edited = must_ok(next.finish(&TreeDigest([2; 32]), &[], &LinesKey([0; 32])), "finish commit");
+            let edited = must_ok(
+                next.finish(&TreeDigest([2; 32]), &[], &LinesKey([0; 32])),
+                "finish commit",
+            );
             let run = must_some(edited.written_run(), "postings for changed membership");
             let changes = must_ok(RunView::open(run, SegmentKind::Run, 0), "open postings");
             assert!(changes.all().eq([(removed.0, reader.0, -1), (added.0, reader.0, 1)]));
             let reopened = must_ok(
-                AnswerView::open(edited.root(), |at| segment(&edited, at.id).or_else(|| segment(&base, at.id)), Plant::None),
+                AnswerView::open(
+                    edited.root(),
+                    |at| segment(&edited, at.id).or_else(|| segment(&base, at.id)),
+                    Plant::None,
+                ),
                 "reopen edited answer",
             );
-            assert!(must_some(reopened.row(reader), "committed row").reads().eq(reads.iter().copied()));
+            assert!(
+                must_some(reopened.row(reader), "committed row").reads().eq(reads.iter().copied())
+            );
             assert_eq!(must_ok(reopened.readers(added), "read postings").as_slice(), &[reader]);
             let mut moved = Commit::new(&reopened, Plant::None);
-            must_ok(moved.put_row(producer, &row, &[], &[(removed, CellDigest::of(&ContentId([7; 32])))]), "write row");
+            must_ok(
+                moved.put_row(
+                    producer,
+                    &row,
+                    &[],
+                    &[(removed, CellDigest::of(&ContentId([7; 32])))],
+                ),
+                "write row",
+            );
             assert!(moved.moved().eq([removed]));
-            assert!(must_ok(reopened.readers(removed), "read postings").is_empty(), "moving the removed producer schedules no reader");
+            assert!(
+                must_ok(reopened.readers(removed), "read postings").is_empty(),
+                "moving the removed producer schedules no reader"
+            );
         }
     }
 }

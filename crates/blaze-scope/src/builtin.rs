@@ -3,7 +3,6 @@
 //! binding of the name (`core`'s `pub mod u8` included). `core/src/primitive.rs` imports them
 //! by name (`pub use bool;`).
 
-
 use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::{Def, DefKind};
 
@@ -86,7 +85,11 @@ fn arbitrary_int(name: &str) -> Option<(bool, u8)> {
         (b'i', digits) => (true, digits),
         _ => return None,
     };
-    if digits.is_empty() || digits.len() > 3 || digits[0] == b'0' || !digits.iter().all(u8::is_ascii_digit) {
+    if digits.is_empty()
+        || digits.len() > 3
+        || digits[0] == b'0'
+        || !digits.iter().all(u8::is_ascii_digit)
+    {
         return None;
     }
     let mut bits = 0u16;
@@ -116,7 +119,9 @@ pub fn builtin_of(key: ItemKey) -> Option<Builtin> {
     }
     match b[8] {
         0 => None,
-        at if at & !1 == ARBITRARY_INT => arbitrary_width(b[9]).then_some(Builtin::Int { signed: at & 1 == 1, bits: b[9] }),
+        at if at & !1 == ARBITRARY_INT => {
+            arbitrary_width(b[9]).then_some(Builtin::Int { signed: at & 1 == 1, bits: b[9] })
+        }
         SMALL_FLOAT if b[9] >= 1 => {
             SMALL_FLOAT_TYPES.get(usize::from(b[9] - 1)).map(|&name| Builtin::SmallFloat(name))
         }
@@ -132,12 +137,14 @@ pub fn is_builtin_type(key: ItemKey) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::format;
     use alloc::vec::Vec;
+    use std::format;
 
     use blaze_ids::id::ItemKey;
 
-    use super::{BUILTIN_TYPES, Builtin, arbitrary_int_type, builtin_of, builtin_type, builtin_type_in};
+    use super::{
+        BUILTIN_TYPES, Builtin, arbitrary_int_type, builtin_of, builtin_type, builtin_type_in,
+    };
     use crate::tests::{V, World, solve};
     use crate::{DefKind, Edition, Namespace};
 
@@ -147,7 +154,9 @@ mod tests {
     /// `i200`, `u08`, `u24x` are no type. Each key turns back into its type.
     #[test]
     fn arbitrary_widths_are_builtin_types_by_one_spelling() {
-        for (name, signed, bits) in [("i80", true, 80), ("u24", false, 24), ("u1", false, 1), ("i127", true, 127)] {
+        for (name, signed, bits) in
+            [("i80", true, 80), ("u24", false, 24), ("u1", false, 1), ("i127", true, 127)]
+        {
             let key = builtin_type_in(name, true).map(|d| d.key);
             assert_eq!(key, arbitrary_int_type(signed, bits).map(|d| d.key));
             assert_eq!(key.and_then(builtin_of), Some(Builtin::Int { signed, bits }), "{name}");
@@ -165,7 +174,8 @@ mod tests {
         for name in ["u0", "i200", "u08", "u24x", "u", "i", "x24", "u-1", "u256"] {
             assert_eq!(builtin_type_in(name, true), None, "{name}");
         }
-        let mut keys: Vec<ItemKey> = BUILTIN_TYPES.iter().filter_map(|n| builtin_type(n)).map(|d| d.key).collect();
+        let mut keys: Vec<ItemKey> =
+            BUILTIN_TYPES.iter().filter_map(|n| builtin_type(n)).map(|d| d.key).collect();
         for bits in 1..=127u16 {
             for sign in ["u", "i"] {
                 let name = format!("{sign}{bits}");
@@ -177,7 +187,11 @@ mod tests {
         let n = keys.len();
         keys.sort_unstable();
         keys.dedup();
-        assert_eq!((n, keys.len()), (19 + 2 * 123, 19 + 2 * 123), "every builtin type has its own key");
+        assert_eq!(
+            (n, keys.len()),
+            (19 + 2 * 123, 19 + 2 * 123),
+            "every builtin type has its own key"
+        );
     }
 
     /// Rule (arbitrary-ints.md: "They are real primitive types, shadowed like `u8`"; "a crate
@@ -201,13 +215,20 @@ mod tests {
                 Ok(s) => s,
                 Err(e) => panic!("the driver failed: {e}"),
             };
-            assert_eq!(s.def(root, Namespace::Types, "mine"), Some(local), "attribute: {arbitrary_ints}");
+            assert_eq!(
+                s.def(root, Namespace::Types, "mine"),
+                Some(local),
+                "attribute: {arbitrary_ints}"
+            );
             let i80 = s.def(p, Namespace::Types, "i80");
             let u24 = s.def(p, Namespace::Types, "u24");
             if arbitrary_ints {
                 assert!(s.errors(p).is_empty(), "{:?}", s.errors(p));
                 assert_eq!(i80.and_then(builtin_of), Some(Builtin::Int { signed: true, bits: 80 }));
-                assert_eq!(u24.and_then(builtin_of), Some(Builtin::Int { signed: false, bits: 24 }));
+                assert_eq!(
+                    u24.and_then(builtin_of),
+                    Some(Builtin::Int { signed: false, bits: 24 })
+                );
             } else {
                 assert_eq!((i80, u24), (None, None));
             }
@@ -225,7 +246,10 @@ mod tests {
             assert_eq!(def.and_then(|d| builtin_of(d.key)), Some(Builtin::SmallFloat(name)));
             assert_eq!(builtin_type_in(name, false), None, "{name} must not leak without opt-in");
         }
-        assert_eq!(builtin_type_in("f16", false).and_then(|d| builtin_of(d.key)), Some(Builtin::Named("f16")));
+        assert_eq!(
+            builtin_type_in("f16", false).and_then(|d| builtin_of(d.key)),
+            Some(Builtin::Named("f16"))
+        );
 
         for arbitrary_ints in [true, false] {
             let mut w = World::new();
@@ -262,13 +286,22 @@ mod tests {
             let f8e5m2_ty = s.def(sub, Namespace::Types, "f8e5m2");
             if arbitrary_ints {
                 assert!(s.errors(sub).is_empty(), "{:?}", s.errors(sub));
-                assert_eq!(u4_ty.and_then(builtin_of), Some(Builtin::Int { signed: false, bits: 4 }));
-                assert_eq!(i4_ty.and_then(builtin_of), Some(Builtin::Int { signed: true, bits: 4 }));
+                assert_eq!(
+                    u4_ty.and_then(builtin_of),
+                    Some(Builtin::Int { signed: false, bits: 4 })
+                );
+                assert_eq!(
+                    i4_ty.and_then(builtin_of),
+                    Some(Builtin::Int { signed: true, bits: 4 })
+                );
                 assert_eq!(bf16_ty.and_then(builtin_of), Some(Builtin::SmallFloat("bf16")));
                 assert_eq!(f8e4m3_ty.and_then(builtin_of), Some(Builtin::SmallFloat("f8e4m3")));
                 assert_eq!(f8e5m2_ty.and_then(builtin_of), Some(Builtin::SmallFloat("f8e5m2")));
             } else {
-                assert_eq!((u4_ty, i4_ty, bf16_ty, f8e4m3_ty, f8e5m2_ty), (None, None, None, None, None));
+                assert_eq!(
+                    (u4_ty, i4_ty, bf16_ty, f8e4m3_ty, f8e5m2_ty),
+                    (None, None, None, None, None)
+                );
             }
         }
     }
@@ -288,6 +321,10 @@ mod tests {
         };
         assert!(s.errors(root).is_empty(), "{:?}", s.errors(root));
         assert_eq!(s.def(root, Namespace::Types, "alias_u5"), Some(user_u5));
-        assert_eq!(s.def(sub, Namespace::Types, "u5"), None, "u5 must not resolve as a builtin in plain Rust 2024");
+        assert_eq!(
+            s.def(sub, Namespace::Types, "u5"),
+            None,
+            "u5 must not resolve as a builtin in plain Rust 2024"
+        );
     }
 }

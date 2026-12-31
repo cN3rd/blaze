@@ -1,7 +1,7 @@
 //! Sparse multiplication over packed Boolean relations and distributive gen/kill transfers.
 
-use std::vec::Vec;
 use crate::Bound;
+use std::vec::Vec;
 
 /// A read-only row-major Boolean matrix. Unused bits in each row's last word are zero.
 #[derive(Clone, Copy)]
@@ -110,12 +110,7 @@ fn set_columns(row: &[u64], mut visit: impl FnMut(usize)) {
     }
 }
 
-fn multiply_rows(
-    a: BitMatrixView<'_>,
-    rows: &[u64],
-    row_words: usize,
-    result: &mut [u64],
-) {
+fn multiply_rows(a: BitMatrixView<'_>, rows: &[u64], row_words: usize, result: &mut [u64]) {
     for i in 0..a.rows {
         let out = &mut result[i * row_words..(i + 1) * row_words];
         out.fill(0);
@@ -129,10 +124,7 @@ fn multiply_rows(
 }
 
 /// Computes Boolean matrix multiplication by visiting only set bits in each left row.
-pub fn spgemm(
-    a: BitMatrixView<'_>,
-    b: BitMatrixView<'_>
-) -> Result<Vec<u64>, Bound> {
+pub fn spgemm(a: BitMatrixView<'_>, b: BitMatrixView<'_>) -> Result<Vec<u64>, Bound> {
     if a.cols != b.rows {
         return Err(Bound::InvalidFlow { table: "matrix product dimensions" });
     }
@@ -187,7 +179,7 @@ pub fn reflexive_transitive_closure(
 pub fn apply_closure_to_rows(
     closure: BitMatrixView<'_>,
     rows: &[u64],
-    row_words: usize
+    row_words: usize,
 ) -> Result<Vec<u64>, Bound> {
     if closure.cols.checked_mul(row_words) != Some(rows.len()) {
         return Err(Bound::InvalidFlow { table: "closure fact dimensions" });
@@ -360,24 +352,20 @@ mod tests {
         let mut matrix = crate::must_ok(BitMatrixMut::new(1, 1, &mut data), "one bit");
         assert!(matrix.set(0, 1).is_err());
         assert!(matrix.as_view().row(1).is_err());
-        { assert!(alloc_bit_matrix(usize::MAX, 64).is_err());
-            assert!(solve_gen_kill_squaring(1, &[(0, 1)], &[0], &[0], 1)
-                .is_err());
+        {
+            assert!(alloc_bit_matrix(usize::MAX, 64).is_err());
+            assert!(solve_gen_kill_squaring(1, &[(0, 1)], &[0], &[0], 1).is_err());
         }
     }
 
     fn check_reachability(n: usize, edges: &[(usize, usize)]) {
-        let mut adj_data = {
-            crate::must_ok(alloc_bit_matrix(n, n), "bounded test graph")
-        };
+        let mut adj_data = { crate::must_ok(alloc_bit_matrix(n, n), "bounded test graph") };
         let mut adj = crate::must_ok(BitMatrixMut::new(n, n, &mut adj_data), "zeroed adjacency");
         for &(b, s) in edges {
             crate::must_ok(adj.set(b, s), "valid graph edge");
         }
-        let (closure, stats) = crate::must_ok(
-            { reflexive_transitive_closure(adj.as_view()) },
-            "valid test graph",
-        );
+        let (closure, stats) =
+            crate::must_ok({ reflexive_transitive_closure(adj.as_view()) }, "valid test graph");
         let closure = { closure };
         assert!(stats.squaring_steps <= squaring_limit(n));
 
@@ -407,7 +395,11 @@ mod tests {
         let actual = { actual };
         let steps = stats.squaring_steps;
         assert_eq!(actual.as_slice(), expected.as_slice());
-        assert_eq!((rounds, steps), (n, expected_steps), "{n} nodes: worklist {rounds}, squaring {steps}");
+        assert_eq!(
+            (rounds, steps),
+            (n, expected_steps),
+            "{n} nodes: worklist {rounds}, squaring {steps}"
+        );
         std::println!("{n} nodes: worklist {rounds} rounds, transfer squaring {steps} steps");
     }
 

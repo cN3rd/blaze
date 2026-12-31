@@ -71,7 +71,9 @@ pub(super) fn check_first_loop(
         {
             continue;
         }
-        let Some(for2_idx) = matches_temp_vec_second_loop(view, v.name, body1_close, v.data.block_close) else {
+        let Some(for2_idx) =
+            matches_temp_vec_second_loop(view, v.name, body1_close, v.data.block_close)
+        else {
             continue;
         };
         if is_locally_allowed(view, v.let_idx, "temp_vec_between_loops")
@@ -88,19 +90,29 @@ pub(super) fn check_first_loop(
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::TempVecBetweenLoops;
 
     #[test]
     fn piped_push_operand_and_comptime_consumers() {
-        assert_eq!(found(R,
-            "fn f() { let mut v = Vec::new(); for x in xs { v.push(x |> map); } for y in v { emit(y); } }",
-            FILE), [("temp-vec-between-loops", "let mut v = Vec::new();")]);
-        none(R, &[
-            "fn f() { let mut v = Vec::new(); for x in xs { v.push(x); } inline for y in v { emit(y); } }",
-            "fn f() { comptime { let mut v = Vec::new(); for x in xs { v.push(x); } for y in v { emit(y); } } }",
-        ]);
+        assert_eq!(
+            found(
+                R,
+                "fn f() { let mut v = Vec::new(); for x in xs { v.push(x |> map); } for y in v { emit(y); } }",
+                FILE
+            ),
+            [("temp-vec-between-loops", "let mut v = Vec::new();")]
+        );
+        none(
+            R,
+            &[
+                "fn f() { let mut v = Vec::new(); for x in xs { v.push(x); } inline for y in v { emit(y); } }",
+                "fn f() { comptime { let mut v = Vec::new(); for x in xs { v.push(x); } for y in v { emit(y); } } }",
+            ],
+        );
     }
 
     #[test]

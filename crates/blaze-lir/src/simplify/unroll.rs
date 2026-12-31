@@ -13,7 +13,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -22,8 +21,7 @@ use super::{
     dce::{
         EmitVal, Item, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, each,
         emit_data_val, for_each_use, forward_fixups_with_aliases, push_bin, push_bin_emit,
-        push_br_emit, push_icmp_emit, push_iconst, push_jump_emit, push_raw_inst,
-        scratch_owners,
+        push_br_emit, push_icmp_emit, push_iconst, push_jump_emit, push_raw_inst, scratch_owners,
     },
     decode::IntMode::ZeroIndex,
     idx_or_zero as to_idx, scratch_filled, scratch_vec, set_at, to_u32,
@@ -133,11 +131,7 @@ struct UnrollPlan {
     promoted_exits: GuardedVec<usize>,
 }
 
-fn find_unrollable_loop(
-    view: &View<'_>,
-) -> Option<UnrollPlan> {
-
-
+fn find_unrollable_loop(view: &View<'_>) -> Option<UnrollPlan> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 2 {
@@ -767,10 +761,7 @@ struct UnrollPtrStream {
 }
 
 /// Unrolls an eligible scalar integer reduction loop 4x with 4 independent accumulators.
-pub fn unroll_scalar_loops(
-    view: View<'_>,
-) -> Result<UnrollOutput, SimplifyError> {
-
+pub fn unroll_scalar_loops(view: View<'_>) -> Result<UnrollOutput, SimplifyError> {
     let Some(plan) = find_unrollable_loop(&view) else {
         return Ok(UnrollOutput { func: view.to_func_in(), stats: UnrollStats::default() });
     };
@@ -1878,9 +1869,7 @@ pub struct RotateOutput {
 /// or a header parameter, which becomes a new parameter of a dedicated exit fed from the guard
 /// and from every latch (LCSSA form); the use scan sees every use, block arguments included
 /// (`dce::for_each_use`).
-pub fn rotate_loops(
-    view: View<'_>,
-) -> Result<RotateOutput, SimplifyError> {
+pub fn rotate_loops(view: View<'_>) -> Result<RotateOutput, SimplifyError> {
     let mut cur = view.to_func_in();
     let mut total_rotated = 0u32;
     let mut declined = RotateDeclines::default();
@@ -1945,10 +1934,7 @@ struct RotatePlan {
     in_loop: Map<u32, (), FixedState>,
 }
 
-fn rotate_one_loop(
-    view: View<'_>,
-) -> Result<Scan, SimplifyError> {
-
+fn rotate_one_loop(view: View<'_>) -> Result<Scan, SimplifyError> {
     let blocks = view.blocks();
     let mut declines = RotateDeclines::default();
     if blocks < 3 {
@@ -1977,11 +1963,7 @@ struct RotateCfg {
     uses: GuardedVec<(u32, Option<usize>)>,
 }
 
-fn rotate_cfg(
-    view: View<'_>,
-) -> RotateCfg {
-
-
+fn rotate_cfg(view: View<'_>) -> RotateCfg {
     let inst_block = scratch_owners(&view);
     let preds = AllPreds::build(&view);
     let mut use_heads = scratch_filled(view.len(), None::<usize>);
@@ -2005,13 +1987,7 @@ use NotRotated as No;
 
 /// The plan for rotating the loop headed by block `h`, or why there is none. Every condition
 /// the rewrite ([`rewrite_rotation`]) relies on is checked here; it checks nothing again.
-fn plan_rotation(
-    view: View<'_>,
-    h: usize,
-    cfg: &RotateCfg,
-) -> Result<RotatePlan, Refusal> {
-
-
+fn plan_rotation(view: View<'_>, h: usize, cfg: &RotateCfg) -> Result<RotatePlan, Refusal> {
     let no = |reason: NotRotated| Err(Refusal::Declined(reason));
     let preds = &cfg.preds;
     let inst_block: &[u32] = &cfg.inst_block;
@@ -2318,11 +2294,7 @@ fn plan_rotation(
 /// block dropped, or kept as the guard block when the preheader ends in a `br`) and onto every
 /// latch, the header's parameters made the parameters of the body's first block, and each
 /// promoted parameter a new parameter of `exit`. Takes only a plan [`plan_rotation`] made.
-fn rewrite_rotation(
-    view: View<'_>,
-    plan: &RotatePlan,
-) -> Result<Func, SimplifyError> {
-
+fn rewrite_rotation(view: View<'_>, plan: &RotatePlan) -> Result<Func, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
 
@@ -2706,9 +2678,7 @@ mod tests {
         let result = b.binary(Op::Sub, Flags::NONE, total, mask);
         b.ret(&[result]);
         let func = must_ok(b.finish_checked());
-        let plan = must_some(find_unrollable_loop(
-            &func.view(),
-        ));
+        let plan = must_some(find_unrollable_loop(&func.view()));
         assert_eq!(plan.reductions.len(), 2);
         assert!(plan.reductions.iter().all(|red| red.kind == RedKind::AssocInt));
         let out = must_ok(unroll_scalar_loops(func.view()));
@@ -2748,16 +2718,13 @@ mod tests {
         assert_eq!(out.stats.loops_unrolled, 1);
 
         for &nv in &[1u128, 2, 3, 4, 5, 7, 8, 9, 15, 33] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000))
             else {
                 panic!("orig eval");
             };
-            let Outcome::Returned(b) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(nv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(b) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 10_000))
+            else {
                 panic!("unroll eval");
             };
             assert_eq!(a, b, "unroll mismatch at n={nv}");
@@ -2799,16 +2766,13 @@ mod tests {
         assert_eq!(out.stats.loops_rotated, 1);
 
         for &nv in &[0u128, 1, 2, 3, 7, 16, 65] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000))
             else {
                 panic!("orig eval");
             };
-            let Outcome::Returned(b) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(nv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(b) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 10_000))
+            else {
                 panic!("rotated eval");
             };
             assert_eq!(a, b, "rotate_loops mismatch at n={nv}");
@@ -2873,16 +2837,13 @@ mod tests {
         assert_eq!(u_loads, 4);
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 13, 16] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000))
             else {
                 panic!("orig arx eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(nv)],
-                50_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 50_000))
+            else {
                 panic!("unroll arx eval");
             };
             assert_eq!(a, c, "arx_mix unroll mismatch at n={nv}");
@@ -2940,16 +2901,13 @@ mod tests {
         assert_eq!(uv.block(Block(2)).filter(|&inst| uv.op(inst) == Op::Load).count(), 4);
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 13, 16] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000))
             else {
                 panic!("orig div_const eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(nv)],
-                50_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 50_000))
+            else {
                 panic!("unroll div_const eval");
             };
             assert_eq!(a, c, "div_const_sum unroll mismatch at n={nv}");
@@ -3018,14 +2976,10 @@ mod tests {
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 13, 16] {
             let args = [Val::Int(nv), Val::Int(0x1234_5678_9abc_def0)];
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &args, 50_000))
-            else {
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &args, 50_000)) else {
                 panic!("orig wyhash eval");
             };
-            let Outcome::Returned(c) =
-                must_ok(eval::run_in(out.func.view(), &args, 50_000))
-            else {
+            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &args, 50_000)) else {
                 panic!("unroll wyhash eval");
             };
             assert_eq!(a, c, "wyhash serial unroll mismatch at n={nv}");
@@ -3114,14 +3068,10 @@ mod tests {
             &[(0u128, 0u128), (0, 4), (0, 17), (3, 3), (3, 6), (3, 7), (3, 8), (3, 19), (3, 20)]
         {
             let args = [Val::Int(s), Val::Int(nv)];
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &args, 50_000))
-            else {
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &args, 50_000)) else {
                 panic!("orig arx ptr-iv eval");
             };
-            let Outcome::Returned(c) =
-                must_ok(eval::run_in(out.func.view(), &args, 50_000))
-            else {
+            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &args, 50_000)) else {
                 panic!("unroll arx ptr-iv eval");
             };
             assert_eq!(a, c, "arx_mix ptr-iv mismatch at start={s}, n={nv}");
@@ -3217,14 +3167,10 @@ mod tests {
 
         for &(nq, na) in &[(0u128, 0u128), (0, 8), (1, 0), (1, 1), (1, 8), (3, 5), (8, 8)] {
             let args = [Val::Int(nq), Val::Int(na)];
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &args, 50_000))
-            else {
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &args, 50_000)) else {
                 panic!("orig bsearch_batch eval");
             };
-            let Outcome::Returned(c) =
-                must_ok(eval::run_in(out.func.view(), &args, 50_000))
-            else {
+            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &args, 50_000)) else {
                 panic!("rotated bsearch_batch eval");
             };
             assert_eq!(a, c, "bsearch_batch rotation mismatch at n_q={nq}, n_arr={na}");
@@ -3279,16 +3225,13 @@ mod tests {
         assert_eq!((0..rv.len()).filter(|&k| rv.op(k) == Op::Jump).count(), 0);
 
         for &nv in &[0u128, 1, 2, 3, 5, 11, 20] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 50_000))
             else {
                 panic!("orig multi-latch eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(nv)],
-                50_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 50_000))
+            else {
                 panic!("rotated multi-latch eval");
             };
             assert_eq!(a, c, "multi-latch rotation mismatch at n={nv}");
@@ -3371,14 +3314,10 @@ mod tests {
 
         for &(nq, na) in &[(0u128, 0u128), (0, 5), (1, 0), (1, 1), (1, 5), (4, 0), (4, 6), (7, 3)] {
             let args = [Val::Int(nq), Val::Int(na)];
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &args, 50_000))
-            else {
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &args, 50_000)) else {
                 panic!("orig unswitched outer eval");
             };
-            let Outcome::Returned(c) =
-                must_ok(eval::run_in(out.func.view(), &args, 50_000))
-            else {
+            let Outcome::Returned(c) = must_ok(eval::run_in(out.func.view(), &args, 50_000)) else {
                 panic!("rotated unswitched outer eval");
             };
             assert_eq!(a, c, "unswitched preheader-Br rotation mismatch at n_q={nq}, n_arr={na}");
@@ -3386,12 +3325,7 @@ mod tests {
     }
 
     /// `before` and `after` return the same on every `n` in `ns` (one `i64` argument each).
-    fn agree_on(
-        before: &Func,
-        after: &Func,
-        ns: &[u128],
-        what: &str,
-    ) {
+    fn agree_on(before: &Func, after: &Func, ns: &[u128], what: &str) {
         for &n in ns {
             let args = [Val::Int(n)];
             let a = must_ok(eval::run_in(before.view(), &args, 50_000));
@@ -3489,11 +3423,10 @@ mod tests {
         assert!(seen_as_use, "the full use walk must see the edge argument");
 
         let cfg = rotate_cfg(view);
-        let mut plan =
-            match plan_rotation(view, 1, &cfg) {
-                Ok(plan) => plan,
-                Err(why) => panic!("the loop must be planned: {why:?}"),
-            };
+        let mut plan = match plan_rotation(view, 1, &cfg) {
+            Ok(plan) => plan,
+            Err(why) => panic!("the loop must be planned: {why:?}"),
+        };
         assert_eq!(
             plan.promoted_params.as_slice(),
             &[1usize],
@@ -3670,9 +3603,6 @@ mod tests {
         agree_on(&func, &out.func, &[0, 1, 2, 3, 4, 6], "nested, inner param on the outer latch");
     }
 
-
-
-
     /// The oracle catches the old rewiring (no exit parameter for a header parameter live past
     /// the loop) on the same generator.
 
@@ -3711,10 +3641,7 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok_msg(
-            unroll_scalar_loops(func.view()),
-            "unroll must verify",
-        );
+        let out = must_ok_msg(unroll_scalar_loops(func.view()), "unroll must verify");
         assert_eq!(
             out.stats.loops_unrolled, 1,
             "HeaderBody loop with assume(keep) must still unroll 4x"
@@ -3722,16 +3649,13 @@ mod tests {
         assert!(verify(out.func.view()).is_ok());
 
         for &nv in &[0u128, 1, 2, 3, 4, 5, 7, 8, 9, 15, 33] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 20_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 20_000))
             else {
                 panic!("orig eval at n={nv}");
             };
-            let Outcome::Returned(b_res) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(nv)],
-                20_000,
-            )) else {
+            let Outcome::Returned(b_res) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(nv)], 20_000))
+            else {
                 panic!("unroll eval at n={nv}");
             };
             assert_eq!(a, b_res, "unroll mismatch at n={nv}");
@@ -4023,13 +3947,12 @@ mod tests {
                         .map_err(|e| Broke::Harness(format!("single_block build failed: {e}")))?
                 };
 
-                let out =
-                    unroll_scalar_loops(func.view()).map_err(|why| {
-                        Broke::Oracle(format!(
-                            "unroll_scalar_loops failed: {why:?}\n{}",
-                            crate::print(func.view())
-                        ))
-                    })?;
+                let out = unroll_scalar_loops(func.view()).map_err(|why| {
+                    Broke::Oracle(format!(
+                        "unroll_scalar_loops failed: {why:?}\n{}",
+                        crate::print(func.view())
+                    ))
+                })?;
                 verify(out.func.view()).map_err(|why| {
                     Broke::Oracle(format!(
                         "unrolled function failed verify: {why}\n{}",
@@ -4052,18 +3975,13 @@ mod tests {
                     &[0, 1, 2, 3, 4, 5, 8, 9, 13]
                 };
                 for &nv in trip_counts {
-                    let a =
-                        eval::run_in(func.view(), &[Val::Int(nv)], 20_000)
-                            .map_err(|e| Broke::Harness(format!("orig eval err: {e:?}")))?;
+                    let a = eval::run_in(func.view(), &[Val::Int(nv)], 20_000)
+                        .map_err(|e| Broke::Harness(format!("orig eval err: {e:?}")))?;
                     if matches!(a, Outcome::Undefined { .. } | Outcome::OutOfFuel) {
                         continue;
                     }
-                    let b_res = eval::run_in(
-                        out.func.view(),
-                        &[Val::Int(nv)],
-                        20_000,
-                    )
-                    .map_err(|e| Broke::Oracle(format!("unroll eval err: {e:?}")))?;
+                    let b_res = eval::run_in(out.func.view(), &[Val::Int(nv)], 20_000)
+                        .map_err(|e| Broke::Oracle(format!("unroll eval err: {e:?}")))?;
                     if a != b_res {
                         return Err(Broke::Oracle(format!(
                             "eval mismatch at n={nv}: orig={a:?} unroll={b_res:?}\n{}",

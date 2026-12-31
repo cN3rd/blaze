@@ -13,37 +13,49 @@
 //! A new stage: it changes what no existing producer makes, so no key domain is bumped.
 
 use blaze_expand::AttrLiteralError;
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
 use blaze_ids::id::{CrateItemKey, ItemKey};
-use blaze_zir::body::{AttrMeta, ZirBody, head};
 use blaze_native::resolve::VERBATIM;
-use std::string::String;
-use std::vec::Vec;
-use elsa::FrozenVec;
 use blaze_scope::attr_values::{RowRefusal, RowValue, ValueRow, is_call, row};
 use blaze_scope::resolve::{At, CrateNames, ExpansionText};
 use blaze_surface::{CallShape, Edition, Item, ItemDetail, ItemIndex, Range};
+use blaze_zir::body::{AttrMeta, ZirBody, head};
 use blaze_zir::file_items::Outline;
 use blaze_zir::nested::{NestedEnd, NestedItem, NestedKind};
+use elsa::FrozenVec;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
+use std::string::String;
+use std::vec::Vec;
 
 use super::heads::CrateCfg;
 
 /// The kind of a `#[link]` library (Reference, items.extern.attributes.link: `dylib` is the
 /// default when `kind` is not given).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum LinkKind { Dylib, Static, Framework }
+pub(crate) enum LinkKind {
+    Dylib,
+    Static,
+    Framework,
+}
 
 /// The modifiers that change what goes on the link line (NATIVE.md 3.2): `+whole-archive` pulls
 /// every member, `+verbatim` names the file itself. `bundle` and `as-needed` are accepted and
 /// change nothing in one image.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct Modifiers { pub(crate) whole_archive: bool, pub(crate) verbatim: bool }
+pub(crate) struct Modifiers {
+    pub(crate) whole_archive: bool,
+    pub(crate) verbatim: bool,
+}
 
 /// One `#[link(..)]` that holds under the crate's cfg, on the extern block at `block` (an
 /// item index of its text's outline: item-relative, rule 71).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct LinkDecl<'a> { pub name: &'a str, pub(crate) kind: LinkKind, pub(crate) modifiers: Modifiers, pub(crate) block: ItemIndex }
+pub struct LinkDecl<'a> {
+    pub name: &'a str,
+    pub(crate) kind: LinkKind,
+    pub(crate) modifiers: Modifiers,
+    pub(crate) block: ItemIndex,
+}
 
 /// What [`crate_links`] gives.
 pub struct CrateLinks<'a> {
@@ -62,12 +74,7 @@ pub struct CrateLinks<'a> {
 
 impl<'a> CrateLinks<'a> {
     pub(crate) fn new() -> Self {
-        Self {
-            decls: Vec::new(),
-            foreign: Vec::new(),
-            exports: Vec::new(),
-            inits: Vec::new(),
-        }
+        Self { decls: Vec::new(), foreign: Vec::new(), exports: Vec::new(), inits: Vec::new() }
     }
 }
 
@@ -142,22 +149,50 @@ pub(crate) enum SymbolWhy<'a> {
 pub(crate) enum LinksError<'a> {
     /// A malformed `#[link(..)]` (or `link_name`/`export_name`), or a form not taken; `why`
     /// names the rule.
-    Attr { krate: &'a str, at: ItemIndex, why: &'static str },
+    Attr {
+        krate: &'a str,
+        at: ItemIndex,
+        why: &'static str,
+    },
     /// A `link_name` or `export_name` whose value names no symbol: the crate, the text the item
     /// is in, its entry and its path within that text, the attribute, its value as written, and
     /// why.
-    Symbol { krate: &'a str, text: TextOf<'a>, at: ItemIndex, item: &'a str, attr: &'static str, written: &'a str, why: SymbolWhy<'a> },
+    Symbol {
+        krate: &'a str,
+        text: TextOf<'a>,
+        at: ItemIndex,
+        item: &'a str,
+        attr: &'static str,
+        written: &'a str,
+        why: SymbolWhy<'a>,
+    },
     /// `kind = "raw-dylib"`: Windows only (Reference, items.extern.attributes.link.raw-dylib).
-    RawDylib { krate: &'a str, at: ItemIndex },
-    UnknownKind { krate: &'a str, kind: &'a str },
-    UnknownModifier { krate: &'a str, text: &'a str },
+    RawDylib {
+        krate: &'a str,
+        at: ItemIndex,
+    },
+    UnknownKind {
+        krate: &'a str,
+        kind: &'a str,
+    },
+    UnknownModifier {
+        krate: &'a str,
+        text: &'a str,
+    },
     /// An item's `cfg` (or a `#[link(cfg(..))]`) the crate's cfg set does not answer.
-    Cfg { krate: &'a str, at: ItemIndex },
+    Cfg {
+        krate: &'a str,
+        at: ItemIndex,
+    },
     /// Two items of the crate export one symbol name (Reference, [abi.no_mangle] and
     /// [abi.export_name]: the symbol is the identifier or the given name, and
     /// [abi.no_mangle.unsafe]: an unmangled symbol "may collide with another symbol with the same
     /// name"; one crate exporting one name twice is an error). `first` and `second` in key order.
-    TwoExports { krate: &'a str, first: CrateExport<'a>, second: CrateExport<'a> },
+    TwoExports {
+        krate: &'a str,
+        first: CrateExport<'a>,
+        second: CrateExport<'a>,
+    },
     /// An entry the names give no item key where the walk needs one (`needs`): the crate, the
     /// text, the entry, its line in that text (1-based; a body's block is named by its body's
     /// entry and path), and its path (the names of the entries it is written in and its own).
@@ -165,10 +200,20 @@ pub(crate) enum LinksError<'a> {
     /// an extern block could not find its expansion, a body could not say which of its blocks
     /// the names library writes. Every item, member and attribute macro's input of a crate's
     /// texts has an answer ([`scope_links`]'s `entry_of`), so this names a names bug.
-    Unkeyed { krate: &'a str, text: TextOf<'a>, at: ItemIndex, line: u32, item: &'a str, needs: KeyFor<'a> },
+    Unkeyed {
+        krate: &'a str,
+        text: TextOf<'a>,
+        at: ItemIndex,
+        line: u32,
+        item: &'a str,
+        needs: KeyFor<'a>,
+    },
     /// A macro call inside an extern block (its key `call`) whose expansion the names refused:
     /// the block's entries it writes are not known, so its roots are not either.
-    ForeignCall { krate: &'a str, call: ItemKey },
+    ForeignCall {
+        krate: &'a str,
+        call: ItemKey,
+    },
     Alloc,
 }
 
@@ -244,7 +289,14 @@ fn taken_inputs<'a>(c: &CrateNames<'a>) -> Result<Vec<Spot>, LinksError<'a>> {
 /// owner's body is the member at its entry with no writing call, one a member-position call
 /// wrote (an entry at the top of that call's expansion) the member that call wrote at its
 /// entry. prost-derive's `impl Message for T { fn merge_field(..) { .. } }` is such a member.
-fn entry_of(c: &CrateNames<'_>, by_place: &dyn Fn(At, ItemIndex) -> Option<ItemKey>, inputs: &[Spot], at: At, outline: &Outline, item: ItemIndex) -> Entry {
+fn entry_of(
+    c: &CrateNames<'_>,
+    by_place: &dyn Fn(At, ItemIndex) -> Option<ItemKey>,
+    inputs: &[Spot],
+    at: At,
+    outline: &Outline,
+    item: ItemIndex,
+) -> Entry {
     if let Some(key) = by_place(at, item) {
         return Entry::Keyed(key);
     }
@@ -252,14 +304,20 @@ fn entry_of(c: &CrateNames<'_>, by_place: &dyn Fn(At, ItemIndex) -> Option<ItemK
         return Entry::Input;
     }
     let (owner, written_by) = match outline.item(item).parent {
-        Some(p) if matches!(outline.item(p).detail, ItemDetail::Impl | ItemDetail::Trait) => (by_place(at, p), None),
+        Some(p) if matches!(outline.item(p).detail, ItemDetail::Impl | ItemDetail::Trait) => {
+            (by_place(at, p), None)
+        }
         Some(_) => return Entry::Unkeyed,
         None => match at {
-            At::Expansion(call) => (c.tables.calls.get(&call).and_then(|src| src.owner), Some(call)),
+            At::Expansion(call) => {
+                (c.tables.calls.get(&call).and_then(|src| src.owner), Some(call))
+            }
             At::File(_) => return Entry::Unkeyed,
         },
     };
-    let member = owner.and_then(|o| c.tables.members.get(&o)).and_then(|list| list.iter().find(|m| m.item == item && m.written_by == written_by));
+    let member = owner
+        .and_then(|o| c.tables.members.get(&o))
+        .and_then(|list| list.iter().find(|m| m.item == item && m.written_by == written_by));
     member.map_or(Entry::Unkeyed, |m| Entry::Keyed(m.key))
 }
 
@@ -288,14 +346,22 @@ fn has_extern_word(text: &str) -> bool {
 /// the expansions of the macro calls written in it (and theirs, in source order: [`expand_met`]);
 /// then the expansions of calls no text holds as an entry (an attribute macro's, a derive's, a
 /// body's), ordered by the call's key, never by the map.
-pub(crate) fn scope_links<'n, 'b>(c: &CrateNames<'n>, strings: &'b FrozenVec<String>) -> Result<CrateLinks<'b>, LinksError<'b>>
+pub(crate) fn scope_links<'n, 'b>(
+    c: &CrateNames<'n>,
+    strings: &'b FrozenVec<String>,
+) -> Result<CrateLinks<'b>, LinksError<'b>>
 where
     'n: 'b,
 {
     // When `c.tables.by_place` was skipped during record-only solve (saving ~15-20 MB on `core`'s
     // crate frame), build the reverse map once in the ephemeral scratch `alloc` (freed on return).
     let local_by_place = if c.tables.by_place.is_empty() && !c.tables.texts.is_empty() {
-        let mut map = { Map::with_capacity_and_hasher(c.tables.texts.len(), foldhash::fast::FixedState::default()) };
+        let mut map = {
+            Map::with_capacity_and_hasher(
+                c.tables.texts.len(),
+                foldhash::fast::FixedState::default(),
+            )
+        };
         for (k, (t, at)) in c.tables.texts.iter() {
             map.insert((*at, t.item), *k);
         }
@@ -329,8 +395,13 @@ where
     // The calls whose expansion was walked, sorted: each is walked once.
     let mut walked = Vec::new();
     for (n, file) in c.files.iter().enumerate() {
-        let at = At::File(u32::try_from(n).map_err(|_| gather.attr_err(ItemIndex(0), "file index exceeds u32"))?);
-        gather.text(TextOf::File(file.shown), file.text, &file.outline, &|item| entry_of(c, &by_place, &inputs, at, &file.outline, item))?;
+        let at = At::File(
+            u32::try_from(n)
+                .map_err(|_| gather.attr_err(ItemIndex(0), "file index exceeds u32"))?,
+        );
+        gather.text(TextOf::File(file.shown), file.text, &file.outline, &|item| {
+            entry_of(c, &by_place, &inputs, at, &file.outline, item)
+        })?;
         gather.met.reverse();
         ({ expand_met(c, &by_place, &inputs, &mut gather, &mut walked) })?;
     }
@@ -345,7 +416,12 @@ where
     let mut rest: Vec<(ItemKey, &'b ExpansionText<'n>)> = Vec::new();
     for (call, expansion) in c.expansions.iter() {
         let Some(m) = expansion.made else { continue };
-        let entry = c.tables.calls.get(call).and_then(|src| src.place.as_ref()).and_then(|p| Some((p.text?, p.item)));
+        let entry = c
+            .tables
+            .calls
+            .get(call)
+            .and_then(|src| src.place.as_ref())
+            .and_then(|p| Some((p.text?, p.item)));
         if entry.is_some_and(|(at, item)| by_place(at, item) == Some(*call)) {
             continue;
         }
@@ -360,7 +436,9 @@ where
             .ok()
             .flatten()
             .is_some_and(|abi| !NO_SYMBOL_ABIS.contains(&abi));
-        let walk = gather.text(TextOf::Expansion(call), m.text, &m.outline, &|item| entry_of(c, &by_place, &inputs, at, &m.outline, item));
+        let walk = gather.text(TextOf::Expansion(call), m.text, &m.outline, &|item| {
+            entry_of(c, &by_place, &inputs, at, &m.outline, item)
+        });
         gather.top_foreign = false;
         walk?;
         gather.met.reverse();
@@ -375,7 +453,13 @@ where
 /// read as that block's entries (the Reference, items.extern: an extern block's items may be
 /// macro invocations; ring's `prefixed_extern!` writes `extern "C" { prefixed_item! { .. } }`,
 /// each `prefixed_item!` one `#[link_name = ..] fn`), never as the module's items.
-fn expand_met<'n, 'b>(c: &CrateNames<'n>, by_place: &dyn Fn(At, ItemIndex) -> Option<ItemKey>, inputs: &[Spot], gather: &mut Gather<'b, '_>, walked: &mut Vec<ItemKey>) -> Result<(), LinksError<'b>>
+fn expand_met<'n, 'b>(
+    c: &CrateNames<'n>,
+    by_place: &dyn Fn(At, ItemIndex) -> Option<ItemKey>,
+    inputs: &[Spot],
+    gather: &mut Gather<'b, '_>,
+    walked: &mut Vec<ItemKey>,
+) -> Result<(), LinksError<'b>>
 where
     'n: 'b,
 {
@@ -390,11 +474,18 @@ where
         let base = gather.met.len();
         let at = At::Expansion(call);
         gather.top_foreign = foreign;
-        let walk = gather.text(TextOf::Expansion(call), m.text, &m.outline, &|item| entry_of(c, by_place, inputs, at, &m.outline, item));
+        let walk = gather.text(TextOf::Expansion(call), m.text, &m.outline, &|item| {
+            entry_of(c, by_place, inputs, at, &m.outline, item)
+        });
         gather.top_foreign = false;
         walk?;
         // The calls this text wrote, first written popped first.
-        gather.met.as_mut_slice().get_mut(base..).ok_or(LinksError::ForeignCall { krate: gather.krate, call })?.reverse();
+        gather
+            .met
+            .as_mut_slice()
+            .get_mut(base..)
+            .ok_or(LinksError::ForeignCall { krate: gather.krate, call })?
+            .reverse();
     }
     Ok(())
 }
@@ -410,7 +501,9 @@ pub(crate) fn text_links<'a>(
 ) -> Result<CrateLinks<'a>, LinksError<'a>> {
     let outline = blaze_zir::file_items::outline(text, Edition::E2021);
     let mut gather = Gather::new(krate, Edition::E2021, atoms, &[], strings);
-    gather.text(TextOf::File("src/lib.rs"), text, &outline, &|at| Entry::Keyed(exports_tests::index_key(at)))?;
+    gather.text(TextOf::File("src/lib.rs"), text, &outline, &|at| {
+        Entry::Keyed(exports_tests::index_key(at))
+    })?;
     gather.finish()
 }
 
@@ -488,11 +581,16 @@ fn plain_str(text: &str) -> Option<&str> {
 /// on every name it must not have mangled (`#[link_name = "\u{1}_proc_listpids"]`): the rest is
 /// the exact symbol, with no platform prefix ([`VERBATIM`], blaze-native `resolve::mangle`).
 /// Refused: an empty name (or the mark alone) and a NUL byte.
-pub(crate) fn symbol_value(written: &str, edition: Edition) -> Result<std::borrow::Cow<'_, str>, SymbolWhy<'_>> {
+pub(crate) fn symbol_value(
+    written: &str,
+    edition: Edition,
+) -> Result<std::borrow::Cow<'_, str>, SymbolWhy<'_>> {
     use std::borrow::Cow;
     let value = match plain_str(written) {
         Some(plain) => Cow::Borrowed(plain),
-        None => Cow::Owned(blaze_expand::attr_literal(written, edition).map_err(SymbolWhy::NotAString)?),
+        None => {
+            Cow::Owned(blaze_expand::attr_literal(written, edition).map_err(SymbolWhy::NotAString)?)
+        }
     };
     checked(&value)?;
     Ok(value)
@@ -560,7 +658,8 @@ const NO_SYMBOL_ABIS: [&str; 1] = ["llvm-intrinsic"];
 /// ([`NO_SYMBOL_ABIS`]). A bare `extern` is "C" (Reference, items.extern.abi: "If the ABI string
 /// is omitted, it defaults to \"C\""): it declares symbols.
 fn declares_no_symbol(written: &str) -> bool {
-    let abi = written.split_once('"').and_then(|(_, rest)| rest.split_once('"')).map(|(abi, _)| abi);
+    let abi =
+        written.split_once('"').and_then(|(_, rest)| rest.split_once('"')).map(|(abi, _)| abi);
     abi.is_some_and(|abi| NO_SYMBOL_ABIS.contains(&abi))
 }
 
@@ -581,7 +680,11 @@ fn declares_no_symbol(written: &str) -> bool {
 /// value namespace, itself a foreign item (`extern_abi`), written in that module. `lib` itself
 /// when there is none (a block the library wrote no module for: then a value written as a
 /// call is [`SymbolWhy::InBody`]).
-pub(crate) fn values_key<'n, S: super::source::NamesSource<'n>>(names: S, store: &super::heads::Store<'_>, lib: ItemKey) -> ItemKey {
+pub(crate) fn values_key<'n, S: super::source::NamesSource<'n>>(
+    names: S,
+    store: &super::heads::Store<'_>,
+    lib: ItemKey,
+) -> ItemKey {
     if !lib.is_inner() {
         return lib;
     }
@@ -589,7 +692,11 @@ pub(crate) fn values_key<'n, S: super::source::NamesSource<'n>>(names: S, store:
 }
 
 /// [`values_key`]'s twin of the body's foreign declaration `lib`.
-fn body_twin<'n, S: super::source::NamesSource<'n>>(names: S, store: &super::heads::Store<'_>, lib: ItemKey) -> Option<ItemKey> {
+fn body_twin<'n, S: super::source::NamesSource<'n>>(
+    names: S,
+    store: &super::heads::Store<'_>,
+    lib: ItemKey,
+) -> Option<ItemKey> {
     let ck = super::keys::checker_of(lib);
     store.locals.foreign(ck)?;
     let h = store.locals.head(ck)?;
@@ -607,7 +714,8 @@ fn body_twin<'n, S: super::source::NamesSource<'n>>(names: S, store: &super::hea
         }
     }
     let segments = [name];
-    let written = blaze_scope::names::Written { kind: blaze_surface::PathKind::Plain, segments: &segments };
+    let written =
+        blaze_scope::names::Written { kind: blaze_surface::PathKind::Plain, segments: &segments };
     let found = names.walk(h.names_at, blaze_surface::Namespace::Values, written).ok()?.whole(1)?;
     let declared_here = names.text_of(found.key)?.module == h.names_at;
     (declared_here && matches!(names.extern_abi(found.key), Some(Some(_)))).then_some(found.key)
@@ -630,7 +738,11 @@ fn checked<'a>(value: &str) -> Result<&str, SymbolWhy<'a>> {
 /// plain, escaped or raw, read as [`symbol_value`] reads one. A list entry takes a literal
 /// only (no macro call: the meta item grammar's list entries hold literals), so anything that
 /// does not start as a string literal is `None`.
-fn list_value<'a>(written: &'a str, edition: Edition, strings: &'a FrozenVec<String>) -> Option<&'a str> {
+fn list_value<'a>(
+    written: &'a str,
+    edition: Edition,
+    strings: &'a FrozenVec<String>,
+) -> Option<&'a str> {
     if let Some(plain) = plain_str(written) {
         return Some(plain);
     }
@@ -640,7 +752,13 @@ fn list_value<'a>(written: &'a str, edition: Edition, strings: &'a FrozenVec<Str
 }
 
 impl<'a, 'c> Gather<'a, 'c> {
-    fn new(krate: &'a str, edition: Edition, atoms: &'c [(&'c str, Option<&'c str>)], values: &'c [ValueRow<'a>], strings: &'a FrozenVec<String>) -> Gather<'a, 'c> {
+    fn new(
+        krate: &'a str,
+        edition: Edition,
+        atoms: &'c [(&'c str, Option<&'c str>)],
+        values: &'c [ValueRow<'a>],
+        strings: &'a FrozenVec<String>,
+    ) -> Gather<'a, 'c> {
         Gather {
             krate,
             edition,
@@ -666,15 +784,26 @@ impl<'a, 'c> Gather<'a, 'c> {
 
     /// The 1-based line of `part` (an entry's text) in the walked text of the crate.
     fn line_of(&self, part: &str, at: ItemIndex) -> Result<u32, LinksError<'a>> {
-        let start = blaze_scope::expansion_origins::offset_in(self.whole, part).ok_or(self.attr_err(at, "an entry outside the text walked"))?;
-        let before = self.whole.as_bytes().get(..(start as usize)).ok_or(self.attr_err(at, "an entry outside the text walked"))?;
+        let start = blaze_scope::expansion_origins::offset_in(self.whole, part)
+            .ok_or(self.attr_err(at, "an entry outside the text walked"))?;
+        let before = self
+            .whole
+            .as_bytes()
+            .get(..(start as usize))
+            .ok_or(self.attr_err(at, "an entry outside the text walked"))?;
         let lines = before.iter().filter(|b| **b == b'\n').count();
         Ok(u32::try_from(lines).unwrap_or(u32::MAX).saturating_add(1))
     }
 
     /// The refusal of entry `at` (of `text`, outline `outline`) that has no key where `needs`
     /// one: its path and line, or, in a body's extern block, its body's path.
-    fn unkeyed(&self, text: &'a str, outline: &Outline, at: ItemIndex, needs: KeyFor<'a>) -> LinksError<'a> {
+    fn unkeyed(
+        &self,
+        text: &'a str,
+        outline: &Outline,
+        at: ItemIndex,
+        needs: KeyFor<'a>,
+    ) -> LinksError<'a> {
         let entry_text = match cut(text, outline.item(at).range) {
             Some(t) => t,
             None => return self.attr_err(at, "an outline entry outside its text"),
@@ -684,7 +813,14 @@ impl<'a, 'c> Gather<'a, 'c> {
             None => self.item_path(text, outline, at),
         };
         match (path, self.line_of(entry_text, at)) {
-            (Ok(item), Ok(line)) => LinksError::Unkeyed { krate: self.krate, text: self.place, at: self.at(at), line, item, needs },
+            (Ok(item), Ok(line)) => LinksError::Unkeyed {
+                krate: self.krate,
+                text: self.place,
+                at: self.at(at),
+                line,
+                item,
+                needs,
+            },
             (Err(e), _) | (_, Err(e)) => e,
         }
     }
@@ -700,13 +836,19 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// source writes: passed over too, so an item of a block is named as written there. The
     /// parent chain ends at the text's top (an outline's parent precedes its child), so the
     /// walk is bounded by `at`.
-    fn item_path(&self, text: &'a str, outline: &Outline, at: ItemIndex) -> Result<&'a str, LinksError<'a>> {
+    fn item_path(
+        &self,
+        text: &'a str,
+        outline: &Outline,
+        at: ItemIndex,
+    ) -> Result<&'a str, LinksError<'a>> {
         let mut names = Vec::new();
         let mut next = Some(at);
         while let Some(i) = next {
             let item = outline.item(i);
             let name = cut(text, item.range).and_then(|t| item.name.and_then(|r| cut(t, r)));
-            let block = self.body_of.is_none() && matches!(item.detail, ItemDetail::Mod { .. })
+            let block = self.body_of.is_none()
+                && matches!(item.detail, ItemDetail::Mod { .. })
                 && matches!(self.place, TextOf::Expansion(call) if self.blocks.contains(&(call, i)));
             if let Some(name) = name.filter(|_| !block) {
                 names.push(name);
@@ -727,9 +869,22 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// naming the crate, the text, the entry's path, the attribute and the value as written.
     /// A value written as a macro call is the names' row of the entry's item (`key`) and the
     /// attribute: expanded once, at the item, where its macros are in scope (rule 77).
-    fn symbol(&self, w: Written<'a>, attr: &'static str, text: &'a str, outline: &Outline, at: ItemIndex, key: Option<ItemKey>) -> Result<&'a str, LinksError<'a>> {
+    fn symbol(
+        &self,
+        w: Written<'a>,
+        attr: &'static str,
+        text: &'a str,
+        outline: &Outline,
+        at: ItemIndex,
+        key: Option<ItemKey>,
+    ) -> Result<&'a str, LinksError<'a>> {
         let values = self.values;
-        match symbol_of(w.args, key, |key| Some(row(values, key, attr).map(|found| found.answer())), self.edition) {
+        match symbol_of(
+            w.args,
+            key,
+            |key| Some(row(values, key, attr).map(|found| found.answer())),
+            self.edition,
+        ) {
             Ok(std::borrow::Cow::Borrowed(symbol)) => Ok(symbol),
             Ok(std::borrow::Cow::Owned(symbol)) => Ok(self.strings.push_get(symbol)),
             Err(why) => {
@@ -739,7 +894,15 @@ impl<'a, 'c> Gather<'a, 'c> {
                     (SymbolWhy::NoValue, Some(_)) => SymbolWhy::InBody,
                     (why, _) => why,
                 };
-                Err(LinksError::Symbol { krate: self.krate, text: self.place, at: self.at(at), item, attr, written: w.args, why })
+                Err(LinksError::Symbol {
+                    krate: self.krate,
+                    text: self.place,
+                    at: self.at(at),
+                    item,
+                    attr,
+                    written: w.args,
+                    why,
+                })
             }
         }
     }
@@ -749,7 +912,13 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// off is passed over with everything written inside it. `place` is which text of the crate
     /// it is (a refusal names it); `key_of` gives what the names hold for an entry of this text
     /// ([`entry_of`]): an attribute macro's input is passed over with what it holds.
-    fn text(&mut self, place: TextOf<'a>, text: &'a str, outline: &Outline, key_of: &dyn Fn(ItemIndex) -> Entry) -> Result<(), LinksError<'a>> {
+    fn text(
+        &mut self,
+        place: TextOf<'a>,
+        text: &'a str,
+        outline: &Outline,
+        key_of: &dyn Fn(ItemIndex) -> Entry,
+    ) -> Result<(), LinksError<'a>> {
         self.place = place;
         if self.body_of.is_none() {
             self.whole = text;
@@ -757,29 +926,51 @@ impl<'a, 'c> Gather<'a, 'c> {
         let items = outline.items();
         let mut at = 0usize;
         while let Some(&item) = items.get(at) {
-            let index = ItemIndex(u32::try_from(at).map_err(|_| self.attr_err(ItemIndex(u32::MAX), "outline index exceeds u32"))?);
-            let item_text = cut(text, item.range).ok_or(self.attr_err(index, "an outline entry outside its text"))?;
+            let index =
+                ItemIndex(u32::try_from(at).map_err(|_| {
+                    self.attr_err(ItemIndex(u32::MAX), "outline index exceeds u32")
+                })?);
+            let item_text = cut(text, item.range)
+                .ok_or(self.attr_err(index, "an outline entry outside its text"))?;
             let in_block = match item.parent {
-                Some(p) => matches!(items.get(p.at()).ok_or(self.attr_err(index, "parent outside the outline"))?.detail, ItemDetail::ExternBlock { .. }),
+                Some(p) => matches!(
+                    items
+                        .get(p.at())
+                        .ok_or(self.attr_err(index, "parent outside the outline"))?
+                        .detail,
+                    ItemDetail::ExternBlock { .. }
+                ),
                 None => self.top_foreign,
             };
             let entry = key_of(index);
             // The call's expansion holds what it declares, walked as its own text.
             let off = if entry == Entry::Input {
                 true
-            } else if in_block && !matches!(item.detail, ItemDetail::MacroCall { .. } | ItemDetail::ExternBlock { .. }) {
+            } else if in_block
+                && !matches!(
+                    item.detail,
+                    ItemDetail::MacroCall { .. } | ItemDetail::ExternBlock { .. }
+                )
+            {
                 self.foreign_entry(text, outline, &item, item_text, index, entry.key())?
             } else {
                 match item.detail {
-                    ItemDetail::MacroCall { .. } => self.call(text, outline, &item, index, in_block, entry)?,
+                    ItemDetail::MacroCall { .. } => {
+                        self.call(text, outline, &item, index, in_block, entry)?
+                    }
                     // A block that declares no symbol an image imports (`extern "llvm-intrinsic"`):
                     // passed over with its entries and its `#[link]`s, as a `cfg`-off block is. Core's
                     // SVE predicates write their `link_name` as `concat!(..)` inside a body a macro
                     // wrote; read as a symbol, that refused core's whole table (2026-11-21, t82).
-                    ItemDetail::ExternBlock { abi: Some(abi) } if declares_no_symbol(item.text(text, abi)) => true,
+                    ItemDetail::ExternBlock { abi: Some(abi) }
+                        if declares_no_symbol(item.text(text, abi)) =>
+                    {
+                        true
+                    }
                     ItemDetail::ExternBlock { .. } => self.extern_block(item_text, index)?,
                     ItemDetail::Fn { .. } | ItemDetail::Static { .. } => {
-                        let off = self.exported(text, outline, &item, item_text, index, entry.key())?;
+                        let off =
+                            self.exported(text, outline, &item, item_text, index, entry.key())?;
                         if !off {
                             self.body_blocks(text, outline, item_text, index, entry.key())?;
                         }
@@ -787,7 +978,8 @@ impl<'a, 'c> Gather<'a, 'c> {
                     }
                     ItemDetail::Const { .. } => {
                         // Lowered only when its attributes can turn it off.
-                        let sig = cut(item_text, item.signature).ok_or(self.attr_err(index, "a signature outside its entry"))?;
+                        let sig = cut(item_text, item.signature)
+                            .ok_or(self.attr_err(index, "a signature outside its entry"))?;
                         let off = sig.contains("cfg") && self.is_cfg_out(item_text, index)?;
                         if !off {
                             self.body_blocks(text, outline, item_text, index, entry.key())?;
@@ -796,13 +988,23 @@ impl<'a, 'c> Gather<'a, 'c> {
                     }
                     ItemDetail::Mod { .. } | ItemDetail::Impl | ItemDetail::Trait => {
                         // A container is lowered only when its attributes can turn it off.
-                        let sig = cut(item_text, item.signature).ok_or(self.attr_err(index, "a signature outside its entry"))?;
+                        let sig = cut(item_text, item.signature)
+                            .ok_or(self.attr_err(index, "a signature outside its entry"))?;
                         sig.contains("cfg") && self.is_cfg_out(item_text, index)?
                     }
-                    ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union | ItemDetail::TraitAlias
-                    | ItemDetail::TypeAlias | ItemDetail::Use { .. } | ItemDetail::ExternCrate { .. }
-                    | ItemDetail::MacroRules { .. } | ItemDetail::MacroDef | ItemDetail::Variant { .. }
-                    | ItemDetail::Field { .. } | ItemDetail::Error | ItemDetail::Unhandled { .. } => false,
+                    ItemDetail::Struct
+                    | ItemDetail::Enum
+                    | ItemDetail::Union
+                    | ItemDetail::TraitAlias
+                    | ItemDetail::TypeAlias
+                    | ItemDetail::Use { .. }
+                    | ItemDetail::ExternCrate { .. }
+                    | ItemDetail::MacroRules { .. }
+                    | ItemDetail::MacroDef
+                    | ItemDetail::Variant { .. }
+                    | ItemDetail::Field { .. }
+                    | ItemDetail::Error
+                    | ItemDetail::Unhandled { .. } => false,
                 }
             };
             at = if off { item.end.at().max(at + 1) } else { at + 1 };
@@ -832,7 +1034,12 @@ impl<'a, 'c> Gather<'a, 'c> {
         Ok(self.out)
     }
 
-    fn with_lower<R>(&self, item_text: &str, at: ItemIndex, f: impl FnOnce(&ZirBody<'_>) -> Result<R, LinksError<'a>>) -> Result<R, LinksError<'a>> {
+    fn with_lower<R>(
+        &self,
+        item_text: &str,
+        at: ItemIndex,
+        f: impl FnOnce(&ZirBody<'_>) -> Result<R, LinksError<'a>>,
+    ) -> Result<R, LinksError<'a>> {
         let low = blaze_zir::body::lower_signature(item_text, self.edition, &mut { self.cfg })
             .map_err(|_| LinksError::Cfg { krate: self.krate, at: self.at(at) })?;
         f(&low)
@@ -866,7 +1073,14 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// declares no extern block and is not scanned; the body's key is asked only when the body
     /// writes a block and an extern block can stand in it. A work list over texts, each a
     /// strict part of the one it is in: the walk ends.
-    fn body_blocks(&mut self, text: &'a str, outline: &Outline, item_text: &'a str, at: ItemIndex, key: Option<ItemKey>) -> Result<(), LinksError<'a>> {
+    fn body_blocks(
+        &mut self,
+        text: &'a str,
+        outline: &Outline,
+        item_text: &'a str,
+        at: ItemIndex,
+        key: Option<ItemKey>,
+    ) -> Result<(), LinksError<'a>> {
         if !has_extern_word(item_text) {
             return Ok(());
         }
@@ -882,10 +1096,20 @@ impl<'a, 'c> Gather<'a, 'c> {
                 // text holds the word (its own body is scanned in turn).
                 let candidate = |item: &NestedItem| match item.kind {
                     NestedKind::ExternBlock => true,
-                    NestedKind::Fn | NestedKind::Const | NestedKind::Static => cut(body, item.range).is_some_and(has_extern_word),
-                    NestedKind::Impl | NestedKind::Use | NestedKind::ExternCrate | NestedKind::Struct
-                    | NestedKind::Enum | NestedKind::Union | NestedKind::Trait | NestedKind::TypeAlias
-                    | NestedKind::Mod | NestedKind::MacroRules | NestedKind::Macro => false,
+                    NestedKind::Fn | NestedKind::Const | NestedKind::Static => {
+                        cut(body, item.range).is_some_and(has_extern_word)
+                    }
+                    NestedKind::Impl
+                    | NestedKind::Use
+                    | NestedKind::ExternCrate
+                    | NestedKind::Struct
+                    | NestedKind::Enum
+                    | NestedKind::Union
+                    | NestedKind::Trait
+                    | NestedKind::TypeAlias
+                    | NestedKind::Mod
+                    | NestedKind::MacroRules
+                    | NestedKind::Macro => false,
                 };
                 if !nested.items.iter().any(candidate) {
                     continue;
@@ -894,18 +1118,27 @@ impl<'a, 'c> Gather<'a, 'c> {
                 // writes them (blaze-scope `block_modules`; `None`: not written).
                 let written = match (top && nested.writes(), self.crate_key, key) {
                     (false, ..) => None,
-                    (true, Some(krate), Some(key)) => Some(blaze_scope::blocks::block_modules(krate, key, &nested)),
+                    (true, Some(krate), Some(key)) => {
+                        Some(blaze_scope::blocks::block_modules(krate, key, &nested))
+                    }
                     (true, ..) => return Err(self.unkeyed(text, outline, at, KeyFor::Body)),
                 };
                 for item in nested.items.iter() {
-                    if written.as_ref().is_some_and(|w| w.get(item.block as usize).copied().flatten().is_some()) {
+                    if written
+                        .as_ref()
+                        .is_some_and(|w| w.get(item.block as usize).copied().flatten().is_some())
+                    {
                         continue;
                     }
                     if !candidate(item) {
                         continue;
                     }
-                    let walk_in = matches!(item.kind, NestedKind::Fn | NestedKind::Const | NestedKind::Static);
-                    let t = cut(body, item.range).ok_or(self.attr_err(at, "a block item outside its body"))?;
+                    let walk_in = matches!(
+                        item.kind,
+                        NestedKind::Fn | NestedKind::Const | NestedKind::Static
+                    );
+                    let t = cut(body, item.range)
+                        .ok_or(self.attr_err(at, "a block item outside its body"))?;
                     if !self.block_holds(body, &nested, item.block, at)? {
                         continue;
                     }
@@ -925,7 +1158,11 @@ impl<'a, 'c> Gather<'a, 'c> {
                         None => Outer { at, path: self.item_path(text, outline, at)? },
                     };
                     let block = blaze_zir::file_items::outline_with_syntax(
-                        t, self.edition, blaze_zir::Bodies::Skipped, outline.extensions(), self.cfg.verification,
+                        t,
+                        self.edition,
+                        blaze_zir::Bodies::Skipped,
+                        outline.extensions(),
+                        self.cfg.verification,
                     );
                     let (place, outer) = (self.place, self.body_of.replace(here));
                     let walk = self.text(place, t, &block, &|_| Entry::Unkeyed);
@@ -942,16 +1179,28 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// under the crate's cfg: a block's statement's outer attributes are read as the names
     /// library's module text writes them, on an item (blaze-scope expanded_blocks.rs `render`:
     /// on the block's `mod`), by the one signature lowering.
-    fn block_holds(&self, body: &'a str, nested: &blaze_zir::nested::Nested, b: u32, at: ItemIndex) -> Result<bool, LinksError<'a>> {
+    fn block_holds(
+        &self,
+        body: &'a str,
+        nested: &blaze_zir::nested::Nested,
+        b: u32,
+        at: ItemIndex,
+    ) -> Result<bool, LinksError<'a>> {
         let mut next = Some(b);
         // A chain is at most as long as the body's blocks.
         for _ in 0..nested.blocks.len() {
             let Some(here) = next else { break };
-            let block = nested.blocks.get(here as usize).ok_or(self.attr_err(at, "a block the scan of its body does not hold"))?;
-            let attrs = cut(body, block.attrs).ok_or(self.attr_err(at, "a block's attributes outside its body"))?;
+            let block = nested
+                .blocks
+                .get(here as usize)
+                .ok_or(self.attr_err(at, "a block the scan of its body does not hold"))?;
+            let attrs = cut(body, block.attrs)
+                .ok_or(self.attr_err(at, "a block's attributes outside its body"))?;
             // Outer ones only, as the library reads them: an inner `#![..]` at the start of the
             // block around is that block's own.
-            if attrs.contains("cfg") && attrs.strip_prefix('#').is_some_and(|rest| rest.trim_start().starts_with('[')) {
+            if attrs.contains("cfg")
+                && attrs.strip_prefix('#').is_some_and(|rest| rest.trim_start().starts_with('['))
+            {
                 let item = std::format!("{attrs}\nmod __blaze_block {{}}");
                 if self.is_cfg_out(&item, at)? {
                     return Ok(false);
@@ -964,7 +1213,12 @@ impl<'a, 'c> Gather<'a, 'c> {
 
     /// The attribute rows of a lowered item, their texts cut from `item_text` (so they live as
     /// long as the crate's text, not the lowering).
-    fn written(&self, low: &ZirBody<'_>, item_text: &'a str, at: ItemIndex) -> Result<Vec<Written<'a>>, LinksError<'a>> {
+    fn written(
+        &self,
+        low: &ZirBody<'_>,
+        item_text: &'a str,
+        at: ItemIndex,
+    ) -> Result<Vec<Written<'a>>, LinksError<'a>> {
         let v = low.view();
         let bad = || self.attr_err(at, "an attribute row the signature's lowering does not hold");
         let mut out = Vec::new();
@@ -1005,9 +1259,16 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// One `#[link(..)]` (Reference, items.extern.attributes.link: "It uses the
     /// MetaListNameValueStr syntax"): `name`, `kind`, `modifiers` and `cfg(..)` taken; `None`
     /// when its `cfg` is false.
-    fn link_attr(&self, w: Written<'a>, at: ItemIndex) -> Result<Option<LinkDecl<'a>>, LinksError<'a>> {
+    fn link_attr(
+        &self,
+        w: Written<'a>,
+        at: ItemIndex,
+    ) -> Result<Option<LinkDecl<'a>>, LinksError<'a>> {
         if w.meta != AttrMeta::Tokens {
-            return Err(self.attr_err(at, "`#[link]` is a list: `#[link(name = \"..\")]` (Reference: MetaListNameValueStr)"));
+            return Err(self.attr_err(
+                at,
+                "`#[link]` is a list: `#[link(name = \"..\")]` (Reference: MetaListNameValueStr)",
+            ));
         }
         let inner = w
             .args
@@ -1015,11 +1276,17 @@ impl<'a, 'c> Gather<'a, 'c> {
             .and_then(|t| t.strip_suffix(')'))
             .ok_or(self.attr_err(at, "`#[link]` takes its list in parentheses"))?;
         let entries = self.split_list(inner, at)?;
-        let (mut name, mut kind, mut modifiers, mut cfg): (Option<&'a str>, Option<&'a str>, Option<&'a str>, Option<&'a str>) =
-            (None, None, None, None);
+        let (mut name, mut kind, mut modifiers, mut cfg): (
+            Option<&'a str>,
+            Option<&'a str>,
+            Option<&'a str>,
+            Option<&'a str>,
+        ) = (None, None, None, None);
         let mut wasm_module: Option<&'a str> = None;
         for &entry in entries.iter() {
-            let key_end = entry.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(entry.len());
+            let key_end = entry
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(entry.len());
             let (key, rest) = entry.split_at(key_end);
             let rest = rest.trim_start();
             if let Some(list) = rest.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
@@ -1031,16 +1298,30 @@ impl<'a, 'c> Gather<'a, 'c> {
                 }
                 continue;
             }
-            let value = rest.strip_prefix('=').ok_or(self.attr_err(at, "an entry of `#[link(..)]` that is no `key = \"..\"`"))?;
-            let value = list_value(value, self.edition, self.strings).ok_or(self.attr_err(at, "a `#[link]` value that is no string literal (Reference: MetaListNameValueStr)"))?;
-            let slot = match key {
-                "name" => &mut name,
-                "kind" => &mut kind,
-                "modifiers" => &mut modifiers,
-                "wasm_import_module" => &mut wasm_module,
-                "import_name_type" => return Err(self.attr_err(at, "`import_name_type` (Windows x86 only) is not taken (NATIVE.md 3.2)")),
-                _ => return Err(self.attr_err(at, "an unknown key in `#[link(..)]` (Reference: name, kind, modifiers, cfg)")),
-            };
+            let value = rest
+                .strip_prefix('=')
+                .ok_or(self.attr_err(at, "an entry of `#[link(..)]` that is no `key = \"..\"`"))?;
+            let value = list_value(value, self.edition, self.strings).ok_or(self.attr_err(
+                at,
+                "a `#[link]` value that is no string literal (Reference: MetaListNameValueStr)",
+            ))?;
+            let slot =
+                match key {
+                    "name" => &mut name,
+                    "kind" => &mut kind,
+                    "modifiers" => &mut modifiers,
+                    "wasm_import_module" => &mut wasm_module,
+                    "import_name_type" => {
+                        return Err(self.attr_err(
+                            at,
+                            "`import_name_type` (Windows x86 only) is not taken (NATIVE.md 3.2)",
+                        ));
+                    }
+                    _ => return Err(self.attr_err(
+                        at,
+                        "an unknown key in `#[link(..)]` (Reference: name, kind, modifiers, cfg)",
+                    )),
+                };
             if slot.replace(value).is_some() {
                 return Err(self.attr_err(at, "a key given twice in one `#[link]`"));
             }
@@ -1058,8 +1339,9 @@ impl<'a, 'c> Gather<'a, 'c> {
             return Ok(None);
         }
         if let Some(predicate) = cfg {
-            let tokens = blaze_expand::lex(predicate, self.edition)
-                .map_err(|_| self.attr_err(at, "a `#[link(cfg(..))]` whose predicate does not lex"))?;
+            let tokens = blaze_expand::lex(predicate, self.edition).map_err(|_| {
+                self.attr_err(at, "a `#[link(cfg(..))]` whose predicate does not lex")
+            })?;
             let holds = blaze_zir::body::cfg_outcome(&tokens, &mut { self.cfg })
                 .map_err(|_| LinksError::Cfg { krate: self.krate, at })?;
             if !holds {
@@ -1076,7 +1358,9 @@ impl<'a, 'c> Gather<'a, 'c> {
             None | Some("dylib") => LinkKind::Dylib,
             Some("static") => LinkKind::Static,
             Some("framework") => LinkKind::Framework,
-            Some("raw-dylib") => return Err(LinksError::RawDylib { krate: self.krate, at: self.at(at) }),
+            Some("raw-dylib") => {
+                return Err(LinksError::RawDylib { krate: self.krate, at: self.at(at) });
+            }
             Some(other) => return Err(LinksError::UnknownKind { krate: self.krate, kind: other }),
         };
         let modifiers = match modifiers {
@@ -1110,13 +1394,18 @@ impl<'a, 'c> Gather<'a, 'c> {
                 b'"' => in_str = true,
                 b'(' | b'[' | b'{' => depth += 1,
                 b')' | b']' | b'}' => {
-                    depth = depth.checked_sub(1).ok_or(self.attr_err(at, "an unbalanced group in `#[link(..)]`"))?;
+                    depth = depth
+                        .checked_sub(1)
+                        .ok_or(self.attr_err(at, "an unbalanced group in `#[link(..)]`"))?;
                 }
                 b',' if depth == 0 => {
                     if end && in_str {
                         return Err(self.attr_err(at, "an unclosed string in `#[link(..)]`"));
                     }
-                    let entry = inner.get(start..i).ok_or(self.attr_err(at, "invalid byte range in `#[link(..)]`"))?.trim();
+                    let entry = inner
+                        .get(start..i)
+                        .ok_or(self.attr_err(at, "invalid byte range in `#[link(..)]`"))?
+                        .trim();
                     if !entry.is_empty() {
                         out.push(entry);
                     }
@@ -1126,7 +1415,9 @@ impl<'a, 'c> Gather<'a, 'c> {
             }
         }
         if depth != 0 || in_str {
-            return Err(self.attr_err(at, "an unbalanced group or unclosed string in `#[link(..)]`"));
+            return Err(
+                self.attr_err(at, "an unbalanced group or unclosed string in `#[link(..)]`")
+            );
         }
         Ok(out)
     }
@@ -1136,7 +1427,12 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// modifier prefixed with either a + or -"). Only whole-archive, bundle, verbatim and
     /// as-needed are taken; one named twice is refused (modifiers-multiple: "multiple identical
     /// modifiers in the same modifiers argument is not currently supported").
-    fn modifiers(&self, list: &'a str, kind: LinkKind, at: ItemIndex) -> Result<Modifiers, LinksError<'a>> {
+    fn modifiers(
+        &self,
+        list: &'a str,
+        kind: LinkKind,
+        at: ItemIndex,
+    ) -> Result<Modifiers, LinksError<'a>> {
         let mut out = Modifiers { whole_archive: false, verbatim: false };
         // whole-archive, bundle, verbatim, as-needed: seen yet.
         let mut seen = [false; 4];
@@ -1159,7 +1455,10 @@ impl<'a, 'c> Gather<'a, 'c> {
             };
             let was_seen = seen.get_mut(slot).ok_or(unknown)?;
             if *was_seen {
-                return Err(self.attr_err(at, "a modifier named twice in one `modifiers` (Reference: modifiers-multiple)"));
+                return Err(self.attr_err(
+                    at,
+                    "a modifier named twice in one `modifiers` (Reference: modifiers-multiple)",
+                ));
             }
             *was_seen = true;
             // Reference, modifiers-whole-archive.allowed-kinds and modifiers-bundle.allowed-kinds:
@@ -1183,14 +1482,25 @@ impl<'a, 'c> Gather<'a, 'c> {
     /// not be found. One elsewhere with no key is walked by [`scope_links`]'s `rest` (every
     /// expansion of the crate). Never off: a call under a false `cfg` is not expanded, so it
     /// has no expansion to walk.
-    fn call(&mut self, text: &'a str, outline: &Outline, item: &Item, at: ItemIndex, foreign: bool, entry: Entry) -> Result<bool, LinksError<'a>> {
+    fn call(
+        &mut self,
+        text: &'a str,
+        outline: &Outline,
+        item: &Item,
+        at: ItemIndex,
+        foreign: bool,
+        entry: Entry,
+    ) -> Result<bool, LinksError<'a>> {
         match entry {
             Entry::Keyed(key) => self.met.push((key, foreign)),
             Entry::Unkeyed if foreign => {
                 let ItemDetail::MacroCall { path: Some(path), .. } = item.detail else {
                     return Err(self.attr_err(at, "a macro call with no path in its outline"));
                 };
-                let mac = item.checked_in_file(path).and_then(|r| cut(text, r)).ok_or(self.attr_err(at, "a macro call's path outside its entry"))?;
+                let mac = item
+                    .checked_in_file(path)
+                    .and_then(|r| cut(text, r))
+                    .ok_or(self.attr_err(at, "a macro call's path outside its entry"))?;
                 return Err(self.unkeyed(text, outline, at, KeyFor::Call { mac: mac.trim() }));
             }
             Entry::Unkeyed | Entry::Input => {}
@@ -1214,11 +1524,27 @@ impl<'a, 'c> Gather<'a, 'c> {
             ItemDetail::TypeAlias => return Ok(false),
             // Met by `text` as a call ([`Gather::call`]): its expansion's entries are read.
             ItemDetail::MacroCall { .. } => return Ok(false),
-            ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union | ItemDetail::Trait | ItemDetail::TraitAlias
-            | ItemDetail::Impl | ItemDetail::Const { .. } | ItemDetail::Mod { .. } | ItemDetail::Use { .. }
-            | ItemDetail::ExternCrate { .. } | ItemDetail::ExternBlock { .. } | ItemDetail::MacroRules { .. }
-            | ItemDetail::MacroDef | ItemDetail::Variant { .. } | ItemDetail::Field { .. } | ItemDetail::Error
-            | ItemDetail::Unhandled { .. } => return Err(self.attr_err(at, "an entry of an extern block that is no fn, static or type")),
+            ItemDetail::Struct
+            | ItemDetail::Enum
+            | ItemDetail::Union
+            | ItemDetail::Trait
+            | ItemDetail::TraitAlias
+            | ItemDetail::Impl
+            | ItemDetail::Const { .. }
+            | ItemDetail::Mod { .. }
+            | ItemDetail::Use { .. }
+            | ItemDetail::ExternCrate { .. }
+            | ItemDetail::ExternBlock { .. }
+            | ItemDetail::MacroRules { .. }
+            | ItemDetail::MacroDef
+            | ItemDetail::Variant { .. }
+            | ItemDetail::Field { .. }
+            | ItemDetail::Error
+            | ItemDetail::Unhandled { .. } => {
+                return Err(
+                    self.attr_err(at, "an entry of an extern block that is no fn, static or type")
+                );
+            }
         }
         let symbol = self.with_lower(item_text, at, |low| {
             if low.view().cfg_out() {
@@ -1231,7 +1557,10 @@ impl<'a, 'c> Gather<'a, 'c> {
                 // MetaNameValueStr syntax."
                 if w.path == "link_name" {
                     if w.meta != AttrMeta::KeyValue {
-                        return Err(self.attr_err(at, "`link_name` is `#[link_name = \"..\"]` (Reference: MetaNameValueStr)"));
+                        return Err(self.attr_err(
+                            at,
+                            "`link_name` is `#[link_name = \"..\"]` (Reference: MetaNameValueStr)",
+                        ));
                     }
                     let value = self.symbol(*w, "link_name", text, outline, at, key)?;
                     if symbol.replace(value).is_some() {
@@ -1266,9 +1595,14 @@ impl<'a, 'c> Gather<'a, 'c> {
         at: ItemIndex,
         key: Option<ItemKey>,
     ) -> Result<bool, LinksError<'a>> {
-        let sig = cut(item_text, item.signature).ok_or(self.attr_err(at, "a signature outside its entry"))?;
+        let sig = cut(item_text, item.signature)
+            .ok_or(self.attr_err(at, "a signature outside its entry"))?;
         let is_static = matches!(item.detail, ItemDetail::Static { .. });
-        if !(sig.contains("no_mangle") || sig.contains("export_name") || sig.contains("cfg") || (is_static && sig.contains("link_section"))) {
+        if !(sig.contains("no_mangle")
+            || sig.contains("export_name")
+            || sig.contains("cfg")
+            || (is_static && sig.contains("link_section")))
+        {
             return Ok(false);
         }
         let outcome = self.with_lower(item_text, at, |low| {
@@ -1314,7 +1648,9 @@ impl<'a, 'c> Gather<'a, 'c> {
             return Ok(true);
         }
         if let Some(symbol) = outcome.1 {
-            let Some(key) = key else { return Err(self.unkeyed(text, outline, at, KeyFor::Export)) };
+            let Some(key) = key else {
+                return Err(self.unkeyed(text, outline, at, KeyFor::Export));
+            };
             let ident = self.identifier(item, item_text, at)?;
             self.out.exports.push(CrateExport { name: symbol, item: key, ident });
         }
@@ -1326,8 +1662,16 @@ impl<'a, 'c> Gather<'a, 'c> {
     }
 
     /// An item's identifier as its symbol: `r#` dropped (the raw form is the same identifier).
-    fn identifier(&self, item: &Item, item_text: &'a str, at: ItemIndex) -> Result<&'a str, LinksError<'a>> {
-        let name = item.name.and_then(|r| cut(item_text, r)).ok_or(self.attr_err(at, "a fn or static without a name in its outline"))?;
+    fn identifier(
+        &self,
+        item: &Item,
+        item_text: &'a str,
+        at: ItemIndex,
+    ) -> Result<&'a str, LinksError<'a>> {
+        let name = item
+            .name
+            .and_then(|r| cut(item_text, r))
+            .ok_or(self.attr_err(at, "a fn or static without a name in its outline"))?;
         Ok(name.strip_prefix("r#").unwrap_or(name))
     }
 }
@@ -1366,14 +1710,23 @@ mod exports_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{CrateLinks, Edition, Entry, Gather, ItemIndex, KeyFor, LinkDecl, LinkKind, LinksError, Modifiers, RowRefusal, String, SymbolWhy, TextOf, ValueRow, cut, declares_no_symbol, has_extern_word, scope_links};
     use super::exports_tests::index_key;
+    use super::{
+        CrateLinks, Edition, Entry, Gather, ItemIndex, KeyFor, LinkDecl, LinkKind, LinksError,
+        Modifiers, RowRefusal, String, SymbolWhy, TextOf, ValueRow, cut, declares_no_symbol,
+        has_extern_word, scope_links,
+    };
 
     /// The facts of one file `text` as the only text of crate `t`, under `atoms`.
-    fn links_of<'a>(text: &'a str, atoms: &[(&str, Option<&str>)], bump: &'a elsa::FrozenVec<String>) -> Result<CrateLinks<'a>, LinksError<'a>> {
+    fn links_of<'a>(
+        text: &'a str,
+        atoms: &[(&str, Option<&str>)],
+        bump: &'a elsa::FrozenVec<String>,
+    ) -> Result<CrateLinks<'a>, LinksError<'a>> {
         let outline = blaze_zir::file_items::outline(text, Edition::E2021);
         let mut gather = Gather::new("t", Edition::E2021, atoms, &[], bump);
-        gather.text(TextOf::File("src/lib.rs"), text, &outline, &|at| Entry::Keyed(index_key(at)))?;
+        gather
+            .text(TextOf::File("src/lib.rs"), text, &outline, &|at| Entry::Keyed(index_key(at)))?;
         gather.finish()
     }
 
@@ -1386,11 +1739,16 @@ mod tests {
         let outline = blaze_zir::file_items::outline(text, Edition::E2021);
         let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump);
         let call = index_key(ItemIndex(7));
-        { gather.blocks.insert((call, ItemIndex(0))) };
+        {
+            gather.blocks.insert((call, ItemIndex(0)))
+        };
         gather.place = TextOf::Expansion(call);
         assert_eq!(gather.item_path(text, &outline, ItemIndex(2)), Ok("__blaze_block_0::f"));
         gather.place = TextOf::Expansion(index_key(ItemIndex(8)));
-        assert_eq!(gather.item_path(text, &outline, ItemIndex(2)), Ok("__blaze_block_0::__blaze_block_0::f"));
+        assert_eq!(
+            gather.item_path(text, &outline, ItemIndex(2)),
+            Ok("__blaze_block_0::__blaze_block_0::f")
+        );
     }
 
     /// Reference, items.extern.attributes.link: "The link attribute specifies the name of a
@@ -1418,8 +1776,18 @@ mod tests {
         assert_eq!(
             links.decls.as_slice(),
             [
-                LinkDecl { name: "z", kind: LinkKind::Dylib, modifiers: plain, block: ItemIndex(0) },
-                LinkDecl { name: "CoreFoundation", kind: LinkKind::Framework, modifiers: plain, block: ItemIndex(3) },
+                LinkDecl {
+                    name: "z",
+                    kind: LinkKind::Dylib,
+                    modifiers: plain,
+                    block: ItemIndex(0)
+                },
+                LinkDecl {
+                    name: "CoreFoundation",
+                    kind: LinkKind::Framework,
+                    modifiers: plain,
+                    block: ItemIndex(3)
+                },
             ]
         );
         assert_eq!(links.foreign.as_slice(), ["f", "g2"]);
@@ -1445,8 +1813,13 @@ mod tests {
         let intrinsic = "extern \"llvm-intrinsic\" { #[link_name = \"llvm.x.y\"] fn top(); }\n\
                          extern \"C\" { fn real(); }\n\
                          pub fn sve() { unsafe extern \"llvm-intrinsic\" { #[link_name = concat!(\"llvm.a\", \"b\")] fn inner(); } }\n";
-        let links = links_of(intrinsic, MAC, bump).unwrap_or_else(|e| panic!("an llvm-intrinsic block was read for symbols: {e:?}"));
-        assert_eq!(links.foreign.as_slice(), ["real"], "only the \"C\" block's entry is a foreign symbol");
+        let links = links_of(intrinsic, MAC, bump)
+            .unwrap_or_else(|e| panic!("an llvm-intrinsic block was read for symbols: {e:?}"));
+        assert_eq!(
+            links.foreign.as_slice(),
+            ["real"],
+            "only the \"C\" block's entry is a foreign symbol"
+        );
         assert!(links.decls.is_empty());
         // CONTROL: as "C", the module-level entry is a symbol and the in-body call is refused.
         let top_c = "extern \"C\" { #[link_name = \"llvm.x.y\"] fn top(); }\n";
@@ -1454,12 +1827,27 @@ mod tests {
         assert_eq!(links.foreign.as_slice(), ["llvm.x.y"]);
         let body_c = "pub fn sve() { unsafe extern \"C\" { #[link_name = concat!(\"llvm.a\", \"b\")] fn inner(); } }\n";
         let refused = links_of(body_c, MAC, bump);
-        assert!(matches!(refused, Err(LinksError::Symbol { attr: "link_name", why: SymbolWhy::InBody, .. })), "{:?}", refused.as_ref().err());
+        assert!(
+            matches!(
+                refused,
+                Err(LinksError::Symbol { attr: "link_name", why: SymbolWhy::InBody, .. })
+            ),
+            "{:?}",
+            refused.as_ref().err()
+        );
         // The ABI string, not its bytes elsewhere: a bare `extern` is "C".
-        for (written, none) in [("extern \"llvm-intrinsic\"", true), ("extern \"C\"", false), ("extern", false), ("extern \"C-unwind\"", false), ("extern \"rust-intrinsic\"", false)] {
+        for (written, none) in [
+            ("extern \"llvm-intrinsic\"", true),
+            ("extern \"C\"", false),
+            ("extern", false),
+            ("extern \"C-unwind\"", false),
+            ("extern \"rust-intrinsic\"", false),
+        ] {
             assert_eq!(declares_no_symbol(written), none, "`{written}`");
         }
-        std::println!("links: llvm-intrinsic blocks declare no symbol; as \"C\" the same entries are read");
+        std::println!(
+            "links: llvm-intrinsic blocks declare no symbol; as \"C\" the same entries are read"
+        );
     }
 
     /// Reference, items.extern.attributes.link.raw-dylib: "raw-dylib ... This is only valid for
@@ -1471,7 +1859,10 @@ mod tests {
     fn raw_dylib_and_modifiers() {
         let bump = &elsa::FrozenVec::new();
         let raw = "#[link(name = \"x\", kind = \"raw-dylib\")] extern \"C\" { fn x(); }\n";
-        assert_eq!(links_of(raw, MAC, bump).err(), Some(LinksError::RawDylib { krate: "t", at: ItemIndex(0) }));
+        assert_eq!(
+            links_of(raw, MAC, bump).err(),
+            Some(LinksError::RawDylib { krate: "t", at: ItemIndex(0) })
+        );
         let whole = "#[link(name = \"blst\", kind = \"static\", modifiers = \"+whole-archive,-bundle\")] extern \"C\" {}\n";
         let links = links_of(whole, MAC, bump).unwrap_or_else(|e| panic!("refused: {e:?}"));
         assert_eq!(
@@ -1483,8 +1874,12 @@ mod tests {
                 block: ItemIndex(0),
             }]
         );
-        let odd = "#[link(name = \"q\", kind = \"static\", modifiers = \"+lazy\")] extern \"C\" {}\n";
-        assert_eq!(links_of(odd, MAC, bump).err(), Some(LinksError::UnknownModifier { krate: "t", text: "+lazy" }));
+        let odd =
+            "#[link(name = \"q\", kind = \"static\", modifiers = \"+lazy\")] extern \"C\" {}\n";
+        assert_eq!(
+            links_of(odd, MAC, bump).err(),
+            Some(LinksError::UnknownModifier { krate: "t", text: "+lazy" })
+        );
     }
 
     /// The Reference, items.extern.attributes.link_name: "The link_name attribute uses the
@@ -1515,29 +1910,56 @@ mod tests {
                     #[link_name = r#\"q\"uote\"#] fn e();\n\
                     }\n";
         let links = links_of(text, MAC, bump).unwrap_or_else(|e| panic!("refused: {e:?}"));
-        assert_eq!(links.foreign.as_slice(), ["\u{1}__ZL9UUID_NULL", "Ab", "plain", "q\"uote", "raw\\name"]);
+        assert_eq!(
+            links.foreign.as_slice(),
+            ["\u{1}__ZL9UUID_NULL", "Ab", "plain", "q\"uote", "raw\\name"]
+        );
 
         // Each refusal names the crate, the file, the entry's path in it, the attribute and
         // the value as written.
         let refused = |value: &'static str| {
-            let text: &'static str = std::boxed::Box::leak(std::format!("mod m {{ extern \"C\" {{ #[link_name = {value}] fn x(); }} }}\n").into_boxed_str());
+            let text: &'static str = std::boxed::Box::leak(
+                std::format!("mod m {{ extern \"C\" {{ #[link_name = {value}] fn x(); }} }}\n")
+                    .into_boxed_str(),
+            );
             match links_of(text, MAC, bump) {
-                Err(LinksError::Symbol { krate: "t", text: TextOf::File("src/lib.rs"), item: "m::x", attr: "link_name", written, why, .. }) => {
+                Err(LinksError::Symbol {
+                    krate: "t",
+                    text: TextOf::File("src/lib.rs"),
+                    item: "m::x",
+                    attr: "link_name",
+                    written,
+                    why,
+                    ..
+                }) => {
                     assert_eq!(written, value);
                     why
                 }
-                other => panic!("`{value}` was not refused by name: {:?}", other.map(|l| l.foreign.len())),
+                other => panic!(
+                    "`{value}` was not refused by name: {:?}",
+                    other.map(|l| l.foreign.len())
+                ),
             }
         };
-        assert!(matches!(refused("5"), SymbolWhy::NotAString(_)), "an integer is no string literal");
+        assert!(
+            matches!(refused("5"), SymbolWhy::NotAString(_)),
+            "an integer is no string literal"
+        );
         assert_eq!(refused("\"a\\0b\""), SymbolWhy::Nul { at: 1 }, "a NUL byte is in no symbol");
         assert_eq!(refused("\"\\u{1}\""), SymbolWhy::Empty, "the mark alone names no symbol");
         // A macro call is never expanded here: with no row of the names for it, it is refused.
-        assert_eq!(refused("concat!(\"con\", \"cat\")"), SymbolWhy::NoValue, "a call the names did not expand");
+        assert_eq!(
+            refused("concat!(\"con\", \"cat\")"),
+            SymbolWhy::NoValue,
+            "a call the names did not expand"
+        );
         // An `export_name` is read by the same rule.
         let export = "#[export_name = \"\\u{1}_exact\"] pub extern \"C\" fn g() {}\n";
         let links = links_of(export, MAC, bump).unwrap_or_else(|e| panic!("refused: {e:?}"));
-        assert_eq!(links.exports.iter().map(|e| e.name).collect::<std::vec::Vec<_>>(), ["\u{1}_exact"]);
+        assert_eq!(
+            links.exports.iter().map(|e| e.name).collect::<std::vec::Vec<_>>(),
+            ["\u{1}_exact"]
+        );
         std::println!("links: link_name read as a string literal: 5 symbols; 4 refusals named");
     }
 
@@ -1560,37 +1982,77 @@ mod tests {
         let with = |rows: &'static [ValueRow<'static>]| {
             let outline = blaze_zir::file_items::outline(text, Edition::E2021);
             let mut gather = Gather::new("t", Edition::E2021, MAC, rows, bump);
-            gather.text(TextOf::File("src/lib.rs"), text, &outline, &|at| Entry::Keyed(index_key(at)))?;
+            gather.text(TextOf::File("src/lib.rs"), text, &outline, &|at| {
+                Entry::Keyed(index_key(at))
+            })?;
             gather.finish()
         };
         let f = index_key(ItemIndex(1));
         let g = index_key(ItemIndex(2));
         let mut rows = [
             ValueRow { item: f, attr: "link_name", value: Ok("ring_core_0_17_14__f"), reads: &[] },
-            ValueRow { item: g, attr: "export_name", value: Ok("ring_core_0_17_14__g"), reads: &[] },
+            ValueRow {
+                item: g,
+                attr: "export_name",
+                value: Ok("ring_core_0_17_14__g"),
+                reads: &[],
+            },
         ];
         rows.sort_by(|a, b| (a.item, a.attr).cmp(&(b.item, b.attr)));
         let rows: &'static [ValueRow<'static>] = std::boxed::Box::leak(std::boxed::Box::new(rows));
         let links = with(rows).unwrap_or_else(|e| panic!("refused: {e:?}"));
         assert_eq!(links.foreign.as_slice(), ["ring_core_0_17_14__f"]);
-        assert_eq!(links.exports.iter().map(|e| (e.name, e.item)).collect::<std::vec::Vec<_>>(), [("ring_core_0_17_14__g", g)]);
+        assert_eq!(
+            links.exports.iter().map(|e| (e.name, e.item)).collect::<std::vec::Vec<_>>(),
+            [("ring_core_0_17_14__g", g)]
+        );
 
         // A refused row is the link table's refusal, naming the macro.
         let why = ValueWhy::TooDeep { mac: "prefix" };
         let refusal = ValueRefused { item: f, attr: "link_name", why, form: "prefix ! ()" };
-        let refused: &'static [ValueRow<'static>] = std::boxed::Box::leak(std::boxed::Box::new([
-            ValueRow { item: f, attr: "link_name", value: Err(refusal), reads: &[] },
-        ]));
+        let refused: &'static [ValueRow<'static>] =
+            std::boxed::Box::leak(std::boxed::Box::new([ValueRow {
+                item: f,
+                attr: "link_name",
+                value: Err(refusal),
+                reads: &[],
+            }]));
         assert!(
-            matches!(with(refused), Err(LinksError::Symbol { attr: "link_name", item: "f", why: SymbolWhy::Value(RowRefusal::Typed(ValueRefused { why: ValueWhy::TooDeep { mac: "prefix" }, .. })), .. })),
+            matches!(
+                with(refused),
+                Err(LinksError::Symbol {
+                    attr: "link_name",
+                    item: "f",
+                    why: SymbolWhy::Value(RowRefusal::Typed(ValueRefused {
+                        why: ValueWhy::TooDeep { mac: "prefix" },
+                        ..
+                    })),
+                    ..
+                })
+            ),
             "the row's refusal is the table's"
         );
         // `concat!()`'s empty value names no symbol.
-        let empty: &'static [ValueRow<'static>] = std::boxed::Box::leak(std::boxed::Box::new([ValueRow { item: f, attr: "link_name", value: Ok(""), reads: &[] }]));
+        let empty: &'static [ValueRow<'static>] =
+            std::boxed::Box::leak(std::boxed::Box::new([ValueRow {
+                item: f,
+                attr: "link_name",
+                value: Ok(""),
+                reads: &[],
+            }]));
         assert!(matches!(with(empty), Err(LinksError::Symbol { why: SymbolWhy::Empty, .. })));
         // TWIN: the row of another item (`g`'s key under `link_name`) is not `f`'s.
-        let other: &'static [ValueRow<'static>] = std::boxed::Box::leak(std::boxed::Box::new([ValueRow { item: g, attr: "link_name", value: Ok("ring_core_0_17_14__f"), reads: &[] }]));
-        assert!(matches!(with(other), Err(LinksError::Symbol { item: "f", why: SymbolWhy::NoValue, .. })));
+        let other: &'static [ValueRow<'static>] =
+            std::boxed::Box::leak(std::boxed::Box::new([ValueRow {
+                item: g,
+                attr: "link_name",
+                value: Ok("ring_core_0_17_14__f"),
+                reads: &[],
+            }]));
+        assert!(matches!(
+            with(other),
+            Err(LinksError::Symbol { item: "f", why: SymbolWhy::NoValue, .. })
+        ));
         std::println!("links: values written as calls are the names' rows ({})", links.foreign[0]);
     }
 
@@ -1602,7 +2064,10 @@ mod tests {
         let bump = &elsa::FrozenVec::new();
         let text = "#[link(name = r\"z\", kind = \"st\\x61tic\")] extern \"C\" {}\n";
         let links = links_of(text, MAC, bump).unwrap_or_else(|e| panic!("refused: {e:?}"));
-        assert_eq!(links.decls.iter().map(|d| (d.name, d.kind)).collect::<std::vec::Vec<_>>(), [("z", LinkKind::Static)]);
+        assert_eq!(
+            links.decls.iter().map(|d| (d.name, d.kind)).collect::<std::vec::Vec<_>>(),
+            [("z", LinkKind::Static)]
+        );
         let bad = "#[link(name = z)] extern \"C\" {}\n";
         assert!(matches!(links_of(bad, MAC, bump), Err(LinksError::Attr { krate: "t", .. })));
     }
@@ -1637,27 +2102,55 @@ mod tests {
         let bump = &elsa::FrozenVec::new();
         let file = "extern \"C\" {\n    prefixed_item! { link_name f { fn f(); } }\n}\n";
         let expansion = "#[link_name = \"ring_core_f\"] fn f();\n";
-        fn walk<'a>(file: &'a str, expansion: &'a str, top_foreign: bool, bump: &'a elsa::FrozenVec<String>) -> Result<CrateLinks<'a>, LinksError<'a>> {
+        fn walk<'a>(
+            file: &'a str,
+            expansion: &'a str,
+            top_foreign: bool,
+            bump: &'a elsa::FrozenVec<String>,
+        ) -> Result<CrateLinks<'a>, LinksError<'a>> {
             let outline = blaze_zir::file_items::outline(file, Edition::E2021);
             let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump);
-            gather.text(TextOf::File("src/lib.rs"), file, &outline, &|at| Entry::Keyed(index_key(at)))?;
-            assert_eq!(gather.met.as_slice(), [(index_key(ItemIndex(1)), true)], "the call is met inside the block");
+            gather.text(TextOf::File("src/lib.rs"), file, &outline, &|at| {
+                Entry::Keyed(index_key(at))
+            })?;
+            assert_eq!(
+                gather.met.as_slice(),
+                [(index_key(ItemIndex(1)), true)],
+                "the call is met inside the block"
+            );
             let made = blaze_zir::file_items::outline(expansion, Edition::E2021);
             gather.top_foreign = top_foreign;
-            gather.text(TextOf::Expansion(index_key(ItemIndex(1))), expansion, &made, &|at| Entry::Keyed(index_key(at)))?;
+            gather.text(TextOf::Expansion(index_key(ItemIndex(1))), expansion, &made, &|at| {
+                Entry::Keyed(index_key(at))
+            })?;
             gather.finish()
         }
         let read = walk(file, expansion, true, bump).unwrap_or_else(|e| panic!("refused: {e:?}"));
         assert_eq!(read.foreign.as_slice(), ["ring_core_f"]);
-        let as_items = walk(file, expansion, false, bump).unwrap_or_else(|e| panic!("refused: {e:?}"));
-        assert!(as_items.foreign.is_empty(), "control: a module's bodiless fn is no root: {:?}", as_items.foreign.as_slice());
+        let as_items =
+            walk(file, expansion, false, bump).unwrap_or_else(|e| panic!("refused: {e:?}"));
+        assert!(
+            as_items.foreign.is_empty(),
+            "control: a module's bodiless fn is no root: {:?}",
+            as_items.foreign.as_slice()
+        );
         let outline = blaze_zir::file_items::outline(file, Edition::E2021);
         let mut unkeyed = Gather::new("t", Edition::E2021, MAC, &[], bump);
         assert_eq!(
             unkeyed.text(TextOf::File("src/lib.rs"), file, &outline, &|_| Entry::Unkeyed).err(),
-            Some(LinksError::Unkeyed { krate: "t", text: TextOf::File("src/lib.rs"), at: ItemIndex(1), line: 2, item: "", needs: KeyFor::Call { mac: "prefixed_item" } })
+            Some(LinksError::Unkeyed {
+                krate: "t",
+                text: TextOf::File("src/lib.rs"),
+                at: ItemIndex(1),
+                line: 2,
+                item: "",
+                needs: KeyFor::Call { mac: "prefixed_item" }
+            })
         );
-        std::println!("links: a macro call in an extern block: met in the block, its fn a root ({})", read.foreign[0]);
+        std::println!(
+            "links: a macro call in an extern block: met in the block, its fn a root ({})",
+            read.foreign[0]
+        );
     }
 
     /// gcloud-sdk 0.29.0 (the run of 08:40 on tempo: `Unkeyed { krate: "gcloud_sdk", at:
@@ -1685,31 +2178,61 @@ mod tests {
         let walk = |text: &'static str| {
             let outline = blaze_zir::file_items::outline(text, Edition::E2021);
             let mut gather = Gather::new("gcloud_sdk", Edition::E2021, MAC, &[], bump);
-            gather.text(TextOf::Expansion(index_key(ItemIndex(9))), text, &outline, &|_| Entry::Unkeyed)?;
+            gather.text(TextOf::Expansion(index_key(ItemIndex(9))), text, &outline, &|_| {
+                Entry::Unkeyed
+            })?;
             gather.finish()
         };
         let links = walk(gcloud).unwrap_or_else(|e| panic!("gcloud's shape was refused: {e:?}"));
-        assert!(links.foreign.is_empty() && links.exports.is_empty() && links.decls.is_empty(), "nothing to link");
+        assert!(
+            links.foreign.is_empty() && links.exports.is_empty() && links.decls.is_empty(),
+            "nothing to link"
+        );
 
         // The cause's CONTROL: what the old rule refused on.
         let outline = blaze_zir::file_items::outline(gcloud, Edition::E2021);
         let member = outline.item(ItemIndex(2));
-        let body = cut(gcloud, member.range).unwrap_or_else(|| panic!("entry 2 is outside its text"));
-        assert!(body.contains("extern") && !has_extern_word(body), "the bytes `extern` are there, the word is not");
-        assert!(blaze_zir::nested::scan(body).writes(), "the body writes a block (its `stringify!` call)");
+        let body =
+            cut(gcloud, member.range).unwrap_or_else(|| panic!("entry 2 is outside its text"));
+        assert!(
+            body.contains("extern") && !has_extern_word(body),
+            "the bytes `extern` are there, the word is not"
+        );
+        assert!(
+            blaze_zir::nested::scan(body).writes(),
+            "the body writes a block (its `stringify!` call)"
+        );
 
         // CONTROL: the same member declaring an extern block needs its key, and names itself.
-        let declares: &'static str = std::boxed::Box::leak(gcloud.replace("let name", "extern \"C\" { fn real(); }\nlet name").into_boxed_str());
+        let declares: &'static str = std::boxed::Box::leak(
+            gcloud.replace("let name", "extern \"C\" { fn real(); }\nlet name").into_boxed_str(),
+        );
         assert_eq!(
             walk(declares).err(),
-            Some(LinksError::Unkeyed { krate: "gcloud_sdk", text: TextOf::Expansion(index_key(ItemIndex(9))), at: ItemIndex(2), line: 3, item: "merge_field", needs: KeyFor::Body })
+            Some(LinksError::Unkeyed {
+                krate: "gcloud_sdk",
+                text: TextOf::Expansion(index_key(ItemIndex(9))),
+                at: ItemIndex(2),
+                line: 3,
+                item: "merge_field",
+                needs: KeyFor::Body
+            })
         );
 
         // The word, not its bytes.
-        for (text, word) in [("extern \"C\" {}", true), ("x.external_id", false), ("my_extern()", false), ("{extern}", true), ("éextern", false), ("", false)] {
+        for (text, word) in [
+            ("extern \"C\" {}", true),
+            ("x.external_id", false),
+            ("my_extern()", false),
+            ("{extern}", true),
+            ("éextern", false),
+            ("", false),
+        ] {
             assert_eq!(has_extern_word(text), word, "`{text}`");
         }
-        std::println!("links: gcloud's merge_field: no extern word, no key asked; with one: Unkeyed (Body)");
+        std::println!(
+            "links: gcloud's merge_field: no extern word, no key asked; with one: Unkeyed (Body)"
+        );
     }
 
     /// The Reference, "Attribute macros": "The item to which the attribute is applied is
@@ -1725,15 +2248,26 @@ mod tests {
         let walk = |input: bool| {
             let outline = blaze_zir::file_items::outline(text, Edition::E2021);
             let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump);
-            let key_of = |at: ItemIndex| if input && at == ItemIndex(0) { Entry::Input } else { Entry::Keyed(index_key(at)) };
-            gather.text(TextOf::File("src/lib.rs"), text, &outline, &key_of).unwrap_or_else(|e| panic!("refused: {e:?}"));
+            let key_of = |at: ItemIndex| {
+                if input && at == ItemIndex(0) { Entry::Input } else { Entry::Keyed(index_key(at)) }
+            };
+            gather
+                .text(TextOf::File("src/lib.rs"), text, &outline, &key_of)
+                .unwrap_or_else(|e| panic!("refused: {e:?}"));
             gather.finish().unwrap_or_else(|e| panic!("refused: {e:?}"))
         };
         let passed = walk(true);
         assert_eq!(passed.exports.iter().map(|e| e.name).collect::<std::vec::Vec<_>>(), ["kept"]);
-        assert!(passed.foreign.is_empty(), "the input's body is not read: {:?}", passed.foreign.as_slice());
+        assert!(
+            passed.foreign.is_empty(),
+            "the input's body is not read: {:?}",
+            passed.foreign.as_slice()
+        );
         let keyed = walk(false);
-        assert_eq!(keyed.exports.iter().map(|e| e.name).collect::<std::vec::Vec<_>>(), ["kept", "taken"]);
+        assert_eq!(
+            keyed.exports.iter().map(|e| e.name).collect::<std::vec::Vec<_>>(),
+            ["kept", "taken"]
+        );
         assert_eq!(keyed.foreign.as_slice(), ["inside"]);
     }
 
@@ -1747,7 +2281,14 @@ mod tests {
         let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump);
         assert_eq!(
             gather.text(TextOf::File("src/ffi.rs"), file, &outline, &|_| Entry::Unkeyed).err(),
-            Some(LinksError::Unkeyed { krate: "t", text: TextOf::File("src/ffi.rs"), at: ItemIndex(2), line: 3, item: "ffi", needs: KeyFor::Call { mac: "prefixed_item" } })
+            Some(LinksError::Unkeyed {
+                krate: "t",
+                text: TextOf::File("src/ffi.rs"),
+                at: ItemIndex(2),
+                line: 3,
+                item: "ffi",
+                needs: KeyFor::Call { mac: "prefixed_item" }
+            })
         );
     }
 
@@ -1758,7 +2299,10 @@ mod tests {
     /// recorded in `CrateLinks::foreign`.
     #[test]
     fn attr_proc_macro_inside_extern_block_collects_foreign_link_name() {
-        use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
+        use blaze_expand::{
+            HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced,
+            Transparency, lex,
+        };
         use blaze_ids::id::{ContentId, CrateItemKey};
         use blaze_scope::graph::Sysroot;
         use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
@@ -1794,25 +2338,44 @@ pub fn own() {}
             fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
                 (krate == 1).then_some(RUNNER)
             }
-            fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+            fn run_proc_macro(
+                &self,
+                _: usize,
+                def: &MacroDefinition,
+                call: ProcCall<'_>,
+            ) -> Result<Produced, HostError> {
                 let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
-                let has_ident = |needle: &str| (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle);
+                let has_ident = |needle: &str| {
+                    (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle)
+                };
                 let text = match (call.kind, def.proc_name()) {
-                    (ProcKind::Attr, Some("versioned_link")) if has_ident("wasmtime_jit_debug_descriptor") => {
+                    (ProcKind::Attr, Some("versioned_link"))
+                        if has_ident("wasmtime_jit_debug_descriptor") =>
+                    {
                         "#[link_name = \"wasmtime_jit_debug_descriptor_50_0_1\"] fn wasmtime_jit_debug_descriptor();"
                     }
                     (ProcKind::Attr, Some("versioned_link")) => {
                         "#[link_name = \"wasmtime_libunwind_50_0_1\"] fn wasmtime_libunwind();"
                     }
-                    (ProcKind::FnLike | ProcKind::Derive, _) | (ProcKind::Attr, None | Some(_)) => return Err(refused),
+                    (ProcKind::FnLike | ProcKind::Derive, _) | (ProcKind::Attr, None | Some(_)) => {
+                        return Err(refused);
+                    }
                 };
                 let tokens = lex(text, Edition::E2021).map_err(|_| refused)?;
                 Ok(crate::proc_macro_fixture::produced(tokens, Transparency::Transparent))
             }
         }
         static FILES: Runner = Runner;
-        let implicit_user = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
-        let implicit_pm = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
+        let implicit_user = Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: false,
+        };
+        let implicit_pm = Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: true,
+        };
         let inputs = [
             CrateInput {
                 name: "user",
@@ -1840,9 +2403,15 @@ pub fn own() {}
             },
         ];
         let scopes = blaze_scope::resolve::ScopeStorage::default();
-        let names = crate::must_ok(resolve_crates(&inputs, Sysroot::default(), &FILES, &Serial, &scopes), "resolve");
+        let names = crate::must_ok(
+            resolve_crates(&inputs, Sysroot::default(), &FILES, &Serial, &scopes),
+            "resolve",
+        );
         let strings = elsa::FrozenVec::new();
-        let links = crate::must_ok(scope_links(crate::must_some(names.try_krate(0), "root crate"), &strings), "scope_links");
+        let links = crate::must_ok(
+            scope_links(crate::must_some(names.try_krate(0), "root crate"), &strings),
+            "scope_links",
+        );
         assert_eq!(
             links.foreign.as_slice(),
             ["wasmtime_jit_debug_descriptor_50_0_1", "wasmtime_libunwind_50_0_1"],

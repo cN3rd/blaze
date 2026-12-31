@@ -6,7 +6,9 @@ use blaze_air::const_eval_seam::{
     compute_requires_proof_digest,
 };
 pub use blaze_typeck::const_requires::BuiltinRequiresOp as BuiltinPredicate;
-use blaze_typeck::const_requires::{BuiltinRequiresEvaluator, BuiltinRequiresRegistry, MAX_CONTRACT_VARS};
+use blaze_typeck::const_requires::{
+    BuiltinRequiresEvaluator, BuiltinRequiresRegistry, MAX_CONTRACT_VARS,
+};
 use blaze_typeck::{ExprId, ItemKey};
 
 use crate::{ConstWorld, PtrBytes, TargetLayout};
@@ -95,24 +97,32 @@ impl<W: ConstWorld> RequiresConstEvaluator for ConstevalRequiresEvaluator<'_, W>
                 Some(true) => DischargedTrue {
                     proof_digest: compute_requires_proof_digest(callee_key, pred_expr, args),
                 },
-                Some(false) => FailedFalse(RequiresFailureWitness::from_parts(call_expr, pred_expr, pred_name, args)),
+                Some(false) => FailedFalse(RequiresFailureWitness::from_parts(
+                    call_expr, pred_expr, pred_name, args,
+                )),
                 None => RuntimeFallback,
             };
         }
 
-        let Some(entry) = self.builtins.iter().flatten()
+        let Some(entry) = self
+            .builtins
+            .iter()
+            .flatten()
             .find(|&&(key, expr, _)| (key, expr) == (callee, ExprId(pred_expr)))
-        else { return RuntimeFallback };
+        else {
+            return RuntimeFallback;
+        };
         let registry = BuiltinRequiresRegistry::new(core::slice::from_ref(entry));
-        BuiltinRequiresEvaluator::new(registry).eval_requires_predicate(
-            callee_key, pred_expr, pred_name, call_expr, args,
-        )
+        BuiltinRequiresEvaluator::new(registry)
+            .eval_requires_predicate(callee_key, pred_expr, pred_name, call_expr, args)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BuiltinPredicate, ConstevalRequiresEvaluator, MAX_CONTRACT_VARS, RegistrationError};
+    use super::{
+        BuiltinPredicate, ConstevalRequiresEvaluator, MAX_CONTRACT_VARS, RegistrationError,
+    };
     use crate::FnKind;
     use crate::fixture::World;
     use blaze_air::const_eval_seam::{
@@ -129,8 +139,14 @@ mod tests {
             assert_eq!(evaluator.register_builtin(key, 0, BuiltinPredicate::Lt), Ok(()));
         }
         assert_eq!(evaluator.register_builtin(0, 0, BuiltinPredicate::Lt), Ok(()));
-        assert_eq!(evaluator.register_builtin(0, 0, BuiltinPredicate::Gt), Err(RegistrationError::Conflict));
-        assert_eq!(evaluator.register_builtin(0, 1, BuiltinPredicate::Lt), Err(RegistrationError::Full));
+        assert_eq!(
+            evaluator.register_builtin(0, 0, BuiltinPredicate::Gt),
+            Err(RegistrationError::Conflict)
+        );
+        assert_eq!(
+            evaluator.register_builtin(0, 1, BuiltinPredicate::Lt),
+            Err(RegistrationError::Full)
+        );
     }
 
     #[test]
@@ -144,7 +160,9 @@ mod tests {
         ];
         assert_eq!(
             evaluator.eval_requires_predicate(4, 2, "<", 9, &args),
-            RequiresEvalOutcome::DischargedTrue { proof_digest: compute_requires_proof_digest(4, 2, &args) },
+            RequiresEvalOutcome::DischargedTrue {
+                proof_digest: compute_requires_proof_digest(4, 2, &args)
+            },
         );
         let [low, _] = &mut args;
         low.value = RequiresConstVal::Int(-1);
@@ -164,14 +182,19 @@ mod tests {
         world.requires = Some((callee, ExprId(7), item));
         world.assert_build();
         let check = |w: &World, args: &[RequiresArgBinding<'_>]| {
-            ConstevalRequiresEvaluator::new(w).eval_requires_predicate(callee.0, 7, "positive", 8, args)
+            ConstevalRequiresEvaluator::new(w)
+                .eval_requires_predicate(callee.0, 7, "positive", 8, args)
         };
         let good = [RequiresArgBinding { param_name: "x", value: RequiresConstVal::Int(1) }];
         let bad = [RequiresArgBinding { param_name: "x", value: RequiresConstVal::Int(-1) }];
-        assert_eq!(check(&world, &good), DischargedTrue {
-            proof_digest: compute_requires_proof_digest(callee.0, 7, &good),
-        });
-        assert_eq!(check(&world, &bad), FailedFalse(RequiresFailureWitness::from_parts(8, 7, "positive", &bad)));
+        assert_eq!(
+            check(&world, &good),
+            DischargedTrue { proof_digest: compute_requires_proof_digest(callee.0, 7, &good) }
+        );
+        assert_eq!(
+            check(&world, &bad),
+            FailedFalse(RequiresFailureWitness::from_parts(8, 7, "positive", &bad))
+        );
         assert_eq!(check(&world, &[]), RuntimeFallback);
         world.set_kind("positive", FnKind::NotConst);
         assert_eq!(check(&world, &good), RuntimeFallback);

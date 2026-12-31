@@ -5,14 +5,19 @@
 use blaze_sim::{Config, Tape};
 
 use crate::image::{
-    Base, Bases, Image, ImageError, ImageLimits, Input, LONGEST, Records, StaticAt, VERSION, Why, lay_with_limits,
+    Base, Bases, Image, ImageError, ImageLimits, Input, LONGEST, Records, StaticAt, VERSION, Why,
+    lay_with_limits,
 };
 use crate::record::{Datum, Fixup, Kind, Place, Record, To, Unwind, What};
 use crate::wire::{Arch, Bind, List, Os, RecordId, StaticDef};
 use crate::{CodeId, Slot, Tier};
 
 /// [`lay_with_limits`] with the shipped caps.
-fn lay<'r>(input: &Input<'_>, records: &Records<'r>, bases: &Bases<'_>) -> Result<Image, ImageError<'r>> {
+fn lay<'r>(
+    input: &Input<'_>,
+    records: &Records<'r>,
+    bases: &Bases<'_>,
+) -> Result<Image, ImageError<'r>> {
     lay_with_limits(input, records, bases, ImageLimits::SHIPPED)
 }
 
@@ -69,7 +74,13 @@ fn program(addend: i64) -> Program {
         unwind: None,
         name: "app::ZEROES",
     };
-    let first = Datum { id: [7; 32], align: 8, bytes: leak(vec![0x11; 16]), fixups: List::of(&[]), writable: false };
+    let first = Datum {
+        id: [7; 32],
+        align: 8,
+        bytes: leak(vec![0x11; 16]),
+        fixups: List::of(&[]),
+        writable: false,
+    };
     let second = Datum {
         id: [8; 32],
         align: 8,
@@ -135,7 +146,11 @@ fn program(addend: i64) -> Program {
     };
     // The first function's pool: a cell for the static, the outside symbol and the datum.
     let binds = leak(vec![bind(0, 3, 48 + 24, vec![0, 1]), bind(1, 4, 16, vec![])]);
-    Program { records: vec![(id(1), holds), (id(2), zeroes), (id(3), reaches), (id(4), small)], statics, binds }
+    Program {
+        records: vec![(id(1), holds), (id(2), zeroes), (id(3), reaches), (id(4), small)],
+        statics,
+        binds,
+    }
 }
 
 impl Program {
@@ -205,7 +220,8 @@ fn an_image_rebased_is_the_placement() {
 fn the_oracle_catches_an_image_that_leaves_a_fix_out() {
     let program = program(4);
     let outside = [0x7000_1000];
-    let bases = Bases { code: 0x5000_0000, data: 0x9000_0000, outside: &outside, tls_thunk: 0, tls: &[] };
+    let bases =
+        Bases { code: 0x5000_0000, data: 0x9000_0000, outside: &outside, tls_thunk: 0, tls: &[] };
     let placed = program.lay(&bases);
     assert_eq!(kept(&program, &bases, false), (placed.area.clone(), placed.data.clone())); // clone: a test's copy
     assert_ne!(kept(&program, &bases, true), (placed.area, placed.data));
@@ -279,9 +295,16 @@ fn a_thread_local_is_rebased_through_its_descriptor() {
         entry: Slot(0),
         inits: &[],
     };
-    let records = |of: &RecordId| if *of == id(1) { Some(local) } else { (*of == id(2)).then_some(reads) };
+    let records =
+        |of: &RecordId| if *of == id(1) { Some(local) } else { (*of == id(2)).then_some(reads) };
     let tls = [0xabc0_0000];
-    let bases = Bases { code: 0x1_0000_0000, data: 0x2_0000_0000, outside: &[], tls_thunk: 0x7777_0000, tls: &tls };
+    let bases = Bases {
+        code: 0x1_0000_0000,
+        data: 0x2_0000_0000,
+        outside: &[],
+        tls_thunk: 0x7777_0000,
+        tls: &tls,
+    };
     let placed = lay(&input, &records, &bases).unwrap_or_else(|why| panic!("{why}"));
     let mut image = lay(&input, &records, &Bases::NONE).unwrap_or_else(|why| panic!("{why}"));
     assert_eq!(image.tls.len(), 1);
@@ -319,7 +342,13 @@ fn what_is_no_image_of_this_layout_is_refused_by_name() {
 /// moved apart from the data: there is no image of it, and the refusal names it.
 #[test]
 fn code_relative_to_what_is_outside_the_mapping_has_no_image() {
-    let datum = Datum { id: [5; 32], align: 8, bytes: leak(vec![1; 8]), fixups: List::of(&[]), writable: false };
+    let datum = Datum {
+        id: [5; 32],
+        align: 8,
+        bytes: leak(vec![1; 8]),
+        fixups: List::of(&[]),
+        writable: false,
+    };
     let record = Record {
         arch: Arch::X86_64,
         what: What::Code,
@@ -360,14 +389,28 @@ fn code_relative_to_what_is_outside_the_mapping_has_no_image() {
 /// A program of one static `record` and no function, for a launcher of `arch`.
 fn of_one_static(arch: Arch, record: Record<'static>) -> Result<Image, ImageError<'static>> {
     let statics = leak(vec![StaticDef { number: 0, record: id(1), refs: List::of(&[]) }]);
-    let input =
-        Input { arch, os: Os::Linux, page: 4096, slots: 1, statics, binds: &[], entry: Slot(0), inits: &[] };
+    let input = Input {
+        arch,
+        os: Os::Linux,
+        page: 4096,
+        slots: 1,
+        statics,
+        binds: &[],
+        entry: Slot(0),
+        inits: &[],
+    };
     // `move`: `Records<'static>` is `dyn Fn + 'static`, so the closure owns its copy of `record`.
     let records = move |of: &RecordId| (*of == id(1)).then_some(record);
     lay(&input, &records, &Bases::NONE)
 }
 
-fn zeroes(arch: Arch, align: u32, size: u64, thread_local: bool, name: &'static str) -> Record<'static> {
+fn zeroes(
+    arch: Arch,
+    align: u32,
+    size: u64,
+    thread_local: bool,
+    name: &'static str,
+) -> Record<'static> {
     Record {
         arch,
         what: What::Static { mutable: true, thread_local },
@@ -388,17 +431,24 @@ fn zeroes(arch: Arch, align: u32, size: u64, thread_local: bool, name: &'static 
 /// no image, [`what_is_no_image_of_this_layout_is_refused_by_name`].)
 #[test]
 fn each_case_of_no_image_is_refused_by_its_name() {
-    let refused = of_one_static(Arch::X86_64, zeroes(Arch::X86_64, 8192, 8, false, "app::WIDE")).unwrap_err();
+    let refused =
+        of_one_static(Arch::X86_64, zeroes(Arch::X86_64, 8192, 8, false, "app::WIDE")).unwrap_err();
     assert_eq!((refused.why(), refused.why().name()), (Why::Alignment, "aligned past a page"));
     assert_eq!(refused.record(), Some("app::WIDE"), "{refused}");
-    let refused = of_one_static(Arch::X86_64, zeroes(Arch::X86_64, 8, 8, true, "app::LOCAL")).unwrap_err();
+    let refused =
+        of_one_static(Arch::X86_64, zeroes(Arch::X86_64, 8, 8, true, "app::LOCAL")).unwrap_err();
     assert_eq!(refused.why(), Why::ThreadLocal);
     assert_eq!(refused.record(), Some("app::LOCAL"), "{refused}");
-    let refused =
-        of_one_static(Arch::X86_64, zeroes(Arch::X86_64, 8, crate::wide(LONGEST) + 1, false, "app::LONG")).unwrap_err();
+    let refused = of_one_static(
+        Arch::X86_64,
+        zeroes(Arch::X86_64, 8, crate::wide(LONGEST) + 1, false, "app::LONG"),
+    )
+    .unwrap_err();
     assert_eq!(refused.why(), Why::Long);
     // And a static a page wide, of a page: an image.
-    assert!(of_one_static(Arch::X86_64, zeroes(Arch::X86_64, 4096, 4096, false, "app::PAGE")).is_ok());
+    assert!(
+        of_one_static(Arch::X86_64, zeroes(Arch::X86_64, 4096, 4096, false, "app::PAGE")).is_ok()
+    );
     // A record that was not given is no case of the program's: the input's fault.
     let input = Input {
         arch: Arch::X86_64,
@@ -426,8 +476,17 @@ fn placement_refuses_impossible_ranges_before_growth() {
     let records = |id: &RecordId| p.records.iter().find(|it| it.0 == *id).map(|it| it.1);
     let why = lay(&p.input(), &records, &Bases::NONE).unwrap_err();
     assert!(matches!(why, ImageError::PastAddressSpace { of: "app::ZEROES", .. }));
-    let local = zeroes(Arch::Aarch64, 8, u64::try_from(isize::MAX).expect("positive limit"), true, "app::LOCAL");
-    assert!(matches!(of_one_static(Arch::Aarch64, local), Err(ImageError::PastAddressSpace { .. })));
+    let local = zeroes(
+        Arch::Aarch64,
+        8,
+        u64::try_from(isize::MAX).expect("positive limit"),
+        true,
+        "app::LOCAL",
+    );
+    assert!(matches!(
+        of_one_static(Arch::Aarch64, local),
+        Err(ImageError::PastAddressSpace { .. })
+    ));
 }
 
 #[test]
@@ -471,7 +530,8 @@ fn bad_geometry_and_mapping_addresses_are_refused() {
     }
     image.fixes.last_mut().unwrap().at = u64::MAX;
     let before = (image.area.clone(), image.data.clone()); // clone: compare both buffers after refusal
-    let bases = Bases { code: 0x5000_0000, data: 0x9000_0000, outside: &[0x7000_1000], ..Bases::NONE };
+    let bases =
+        Bases { code: 0x5000_0000, data: 0x9000_0000, outside: &[0x7000_1000], ..Bases::NONE };
     assert_eq!(image.rebase(&bases), Err(ImageError::FixPastBytes { at: u64::MAX }));
     assert_eq!((image.area, image.data), before);
 }

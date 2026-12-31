@@ -31,13 +31,19 @@ fn every_reserved_tag_is_unique_and_apart_from_the_kinds() {
 #[test]
 fn an_expansion_is_not_an_index() {
     assert_ne!(ReservedTag::Expansion.tag(), ReservedTag::Index.tag());
-    assert_ne!(ReservedTag::Expansion.tag(), Tag(u16::MAX - 6), "the expansion's tag is the one it shared with the index");
+    assert_ne!(
+        ReservedTag::Expansion.tag(),
+        Tag(u16::MAX - 6),
+        "the expansion's tag is the one it shared with the index"
+    );
     assert_eq!(reach_of(ReservedTag::Expansion.tag()), TagReach::Opaque);
     assert!(!ReservedTag::Expansion.follows_keys());
     assert_eq!(reach_of(ReservedTag::Index.tag()), TagReach::IndexKeys);
-    let followed: Vec<ReservedTag> = ReservedTag::ALL.into_iter().filter(|it| it.reach() == TagReach::IndexKeys).collect();
+    let followed: Vec<ReservedTag> =
+        ReservedTag::ALL.into_iter().filter(|it| it.reach() == TagReach::IndexKeys).collect();
     assert_eq!(followed, [ReservedTag::Index]);
-    let keys: Vec<ReservedTag> = ReservedTag::ALL.into_iter().filter(|it| it.follows_keys()).collect();
+    let keys: Vec<ReservedTag> =
+        ReservedTag::ALL.into_iter().filter(|it| it.follows_keys()).collect();
     assert_eq!(keys, [ReservedTag::Root, ReservedTag::Index, ReservedTag::IndexedRoot]);
 }
 

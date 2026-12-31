@@ -35,9 +35,13 @@ fn a_shelf_without_llvm_nm_is_refused_by_name() {
     let sdk = root.join("no-sdk");
     let sdk_text = sdk.to_str().required("a UTF-8 temp folder");
 
-    let refused = native_setting(shelf_text, sdk_text, work_text, HOST).expect_err("a shelf without llvm-nm");
+    let refused =
+        native_setting(shelf_text, sdk_text, work_text, HOST).expect_err("a shelf without llvm-nm");
     let said = refused.to_string();
-    assert!(matches!(refused, NativeSettingError::ShelfIncomplete { member: "bin/llvm-nm", .. }), "{said}");
+    assert!(
+        matches!(refused, NativeSettingError::ShelfIncomplete { member: "bin/llvm-nm", .. }),
+        "{said}"
+    );
     assert!(said.contains("/bin/llvm-nm"), "{said}");
 
     // With the member there, the shelf passes and the missing SDK is what is refused.

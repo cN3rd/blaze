@@ -25,7 +25,9 @@ use super::entry::input;
 use crate::CallShape;
 use crate::call_refusal::{CallRefusal, RefusalKind};
 use crate::graph::Sysroot;
-use crate::names_record::{FailedRow, NamesRecord, NamesRecordError, Verified, encode, refused_row};
+use crate::names_record::{
+    FailedRow, NamesRecord, NamesRecordError, Verified, encode, refused_row,
+};
 use crate::resolve::{CrateInput, ProcUnusable, SourceTexts, aligned, resolve_crates};
 use crate::task::Serial;
 
@@ -65,7 +67,8 @@ const RUNNER: CrateItemKey = CrateItemKey(ContentId([7; 32]));
 
 /// What the runner says of `procs`'s module: the words blaze-proc-macro's `Finding` gives a
 /// module the store does not hold under the key asked.
-const MISSING: &str = "procs 0.1.0: no compiled module in the store or the cache (module key k-procs)";
+const MISSING: &str =
+    "procs 0.1.0: no compiled module in the store or the cache (module key k-procs)";
 
 struct Files(&'static [&'static [(&'static str, &'static str)]]);
 
@@ -78,7 +81,12 @@ impl SourceTexts<'static> for Files {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        _: &MacroDefinition,
+        _: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused })
     }
 
@@ -87,7 +95,8 @@ impl SourceTexts<'static> for Files {
     }
 }
 
-static FILES: Files = Files(&[&[("/user/lib.rs", USER)], &[("/procs/lib.rs", PROCS)], &[("/bare/lib.rs", BARE)]]);
+static FILES: Files =
+    Files(&[&[("/user/lib.rs", USER)], &[("/procs/lib.rs", PROCS)], &[("/bare/lib.rs", BARE)]]);
 
 /// What blaze-proc-macro's `CallError` says of a member's run its sandbox stopped on a path
 /// (`Limit { limit: Paths, .. }`'s words): the path as the macro named it, in its mount.
@@ -106,8 +115,16 @@ impl SourceTexts<'static> for Stopped {
         FILES.proc_macro_key(krate)
     }
 
-    fn run_proc_macro(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
-        Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Limit(blaze_expand::ProcLimit::Paths) })
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        _: &MacroDefinition,
+        _: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
+        Err(HostError {
+            ask: HostAsk::ProcMacro,
+            why: HostWhy::Limit(blaze_expand::ProcLimit::Paths),
+        })
     }
 
     fn proc_macro_unusable(&self, _: usize, _: &MacroDefinition) -> Option<ProcUnusable<'static>> {
@@ -131,10 +148,13 @@ fn a_run_the_sandbox_stopped_is_refused_by_the_path_it_named() {
         CrateInput { implicit: PROC, ..input("procs", "/procs/lib.rs", &[]) },
         CrateInput { implicit: PROC, ..input("bare", "/bare/lib.rs", &[]) },
     ];
-    let names = resolve_crates(&crates, Sysroot::default(), &Stopped, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &Stopped, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let user = names.krate(0);
     let written = encode(user).unwrap_or_else(|e| panic!("encode: {e:?}"));
-    let record = NamesRecord::open(Verified::check(aligned(&written, bump)).unwrap_or_else(|e| panic!("check: {e:?}")));
+    let record = NamesRecord::open(
+        Verified::check(aligned(&written, bump)).unwrap_or_else(|e| panic!("check: {e:?}")),
+    );
     let show = user
         .expansions
         .iter()
@@ -142,14 +162,27 @@ fn a_run_the_sandbox_stopped_is_refused_by_the_path_it_named() {
         .filter_map(|(call, _)| record.failed(*call).unwrap_or_else(|e| panic!("failed: {e:?}")))
         .find(|row| row.path == "procs::Show")
         .unwrap_or_else(|| panic!("the derive `procs::Show` has a row"));
-    let note = std::format!("not checked because the call of `{}` ({}) in {} failed: {}", show.path, show.shape.name(), show.file, show.why);
+    let note = std::format!(
+        "not checked because the call of `{}` ({}) in {} failed: {}",
+        show.path,
+        show.shape.name(),
+        show.file,
+        show.why
+    );
     assert_eq!(show.why.kind(), RefusalKind::HostRead, "{note}");
-    assert!(note.contains("named /workspace/../x, outside /workspace"), "the note names the path the macro named: {note}");
+    assert!(
+        note.contains("named /workspace/../x, outside /workspace"),
+        "the note names the path the macro named: {note}"
+    );
     assert!(!note.contains("Limit(Paths)"), "the bare limit stands in for the words: {note}");
     std::println!("{note}");
 }
 
-const PROC: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
+const PROC: Implicit = Implicit {
+    std: StdIs::Rust,
+    prelude: Prelude::Rust(edition::Edition::Edition2021),
+    proc_macro: true,
+};
 
 /// Rule: each call the solve stored refused has a row, read back by its key equal to the
 /// solve's own join ([`refused_row`]), with the macro's path as written, its shape, its file and
@@ -164,22 +197,37 @@ fn every_refused_call_leaves_a_row_that_reads_back() {
         CrateInput { implicit: PROC, ..input("procs", "/procs/lib.rs", &[]) },
         CrateInput { implicit: PROC, ..input("bare", "/bare/lib.rs", &[]) },
     ];
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let user = names.krate(0);
     let written = encode(user).unwrap_or_else(|e| panic!("encode: {e:?}"));
-    let record = NamesRecord::open(Verified::check(aligned(&written, bump)).unwrap_or_else(|e| panic!("check: {e:?}")));
+    let record = NamesRecord::open(
+        Verified::check(aligned(&written, bump)).unwrap_or_else(|e| panic!("check: {e:?}")),
+    );
 
-    let mut refused: Vec<ItemKey> = user.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(k, _)| *k).collect();
+    let mut refused: Vec<ItemKey> =
+        user.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(k, _)| *k).collect();
     refused.sort_unstable();
     let mut rows: Vec<FailedRow<'_>> = Vec::new();
     for call in refused {
         let row = record.failed(call).unwrap_or_else(|e| panic!("failed: {e:?}"));
         let row = row.unwrap_or_else(|| panic!("the refused call {call:?} has a row"));
-        assert_eq!(Some(&row), refused_row(user, call).as_ref(), "the row reads back as the solve's join");
+        assert_eq!(
+            Some(&row),
+            refused_row(user, call).as_ref(),
+            "the row reads back as the solve's join"
+        );
         rows.push(row);
     }
-    let shown: Vec<String> = rows.iter().map(|r| std::format!("{} ({}) in {}: {}", r.path, r.shape.name(), r.file, r.why)).collect();
-    let by = |path: &str| rows.iter().find(|r| r.path == path).unwrap_or_else(|| panic!("`{path}` has a row; rows: {shown:#?}"));
+    let shown: Vec<String> = rows
+        .iter()
+        .map(|r| std::format!("{} ({}) in {}: {}", r.path, r.shape.name(), r.file, r.why))
+        .collect();
+    let by = |path: &str| {
+        rows.iter()
+            .find(|r| r.path == path)
+            .unwrap_or_else(|| panic!("`{path}` has a row; rows: {shown:#?}"))
+    };
 
     let make = by("make");
     assert_eq!((make.shape, make.file), (CallShape::FnLike, "/user/lib.rs"));
@@ -194,14 +242,27 @@ fn every_refused_call_leaves_a_row_that_reads_back() {
     assert!(include.why.to_string().contains("`NOPE`"), "the variable is named: {}", include.why);
 
     let show = by("procs::Show");
-    assert_eq!((show.shape, show.why.kind()), (CallShape::Derive, RefusalKind::ProcModule), "{}", show.why);
+    assert_eq!(
+        (show.shape, show.why.kind()),
+        (CallShape::Derive, RefusalKind::ProcModule),
+        "{}",
+        show.why
+    );
     assert!(show.why.to_string().contains(MISSING), "the runner's words: {}", show.why);
 
     let plain = by("bare::Plain");
-    assert_eq!((plain.shape, plain.why.kind()), (CallShape::Derive, RefusalKind::ProcModule), "{}", plain.why);
+    assert_eq!(
+        (plain.shape, plain.why.kind()),
+        (CallShape::Derive, RefusalKind::ProcModule),
+        "{}",
+        plain.why
+    );
     assert!(plain.why.to_string().contains("known to no proc-macro runner"), "{}", plain.why);
 
-    assert!(rows.iter().all(|r| r.why.kind() != RefusalKind::Unnoted), "every refusal noted its reason: {shown:#?}");
+    assert!(
+        rows.iter().all(|r| r.why.kind() != RefusalKind::Unnoted),
+        "every refusal noted its reason: {shown:#?}"
+    );
     // The control of the lookup: a key that is no refused call.
     assert!(record.failed(user.root).unwrap_or_else(|e| panic!("failed: {e:?}")).is_none());
     // Deterministic: a second encode writes equal bytes.

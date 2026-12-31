@@ -5,7 +5,6 @@
 //! rules. Integer traps and broken float conversion promises stop the entire instruction.
 //! Scalable vectors, pointer vectors and vectors wider than 128 bits are unsupported.
 
-
 use super::{EvalError, Outcome, Resume, Run, Val, promises};
 use crate::{
     Flags, FloatCond, IntCond, Op, Scalar, Ty, Value,
@@ -548,7 +547,6 @@ impl Run<'_> {
 #[cfg(test)]
 mod tests {
 
-
     use super::{Flags, FloatCond, IntCond, Op, Outcome, Scalar, Ty, Val, Value};
     use crate::tests::{must_ok_msg, must_some};
     use crate::{
@@ -557,10 +555,7 @@ mod tests {
         func::{BlockKind, Conv},
     };
 
-    fn run(
-        ret: Ty,
-        body: impl FnOnce(&mut Builder<Full>) -> Value,
-    ) -> Outcome {
+    fn run(ret: Ty, body: impl FnOnce(&mut Builder<Full>) -> Value) -> Outcome {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(ret)]);
         b.set_signature(sig);
@@ -585,14 +580,8 @@ mod tests {
         for op in [Op::Sdiv, Op::Udiv, Op::Srem, Op::Urem] {
             assert_eq!(divide(op, 2), Outcome::Trapped(Trap::DivByZero));
         }
-        assert_eq!(
-            divide(Op::Sdiv, 0xff02),
-            Outcome::Trapped(Trap::DivOverflow)
-        );
-        assert_eq!(
-            divide(Op::Srem, 0xff02),
-            Outcome::Returned([Val::Int(1)].to_vec())
-        );
+        assert_eq!(divide(Op::Sdiv, 0xff02), Outcome::Trapped(Trap::DivOverflow));
+        assert_eq!(divide(Op::Srem, 0xff02), Outcome::Returned([Val::Int(1)].to_vec()));
     }
 
     #[test]
@@ -605,10 +594,7 @@ mod tests {
                 b.binary(Op::Shl, flags, x, count)
             })
         };
-        assert_eq!(
-            shift(Flags::NONE),
-            Outcome::Returned([Val::Int(0x0402)].to_vec())
-        );
+        assert_eq!(shift(Flags::NONE), Outcome::Returned([Val::Int(0x0402)].to_vec()));
         assert!(matches!(shift(Flags::IN_RANGE), Outcome::Undefined { .. }));
         let count = run(ty, |b| {
             let x = b.vconst(ty, &[1]);
@@ -635,10 +621,7 @@ mod tests {
                 b.convert(Op::Sext, Flags::NONE, must_some(Ty::vector(Scalar::I16, 2)), chosen);
             b.convert(Op::Bitcast, Flags::NONE, Ty::I32, wide)
         });
-        assert_eq!(
-            result,
-            Outcome::Returned([Val::Int(0xff80_0002)].to_vec())
-        );
+        assert_eq!(result, Outcome::Returned([Val::Int(0xff80_0002)].to_vec()));
     }
 
     #[test]
@@ -652,10 +635,7 @@ mod tests {
                 b.convert(Op::FptoSi, flags, ty, wide)
             })
         };
-        assert_eq!(
-            convert(Flags::NONE),
-            Outcome::Returned([Val::Int(0x7fff)].to_vec())
-        );
+        assert_eq!(convert(Flags::NONE), Outcome::Returned([Val::Int(0x7fff)].to_vec()));
         assert!(matches!(convert(Flags::IN_RANGE), Outcome::Undefined { .. }));
     }
 
@@ -670,9 +650,6 @@ mod tests {
             let v = b.ternary(Op::Fma, Flags::NONE, y, y, addend);
             b.convert(Op::ReduceFmin, Flags::NONE, Ty::F32, v)
         });
-        assert_eq!(
-            result,
-            Outcome::Returned([Val::Int(0x4000_0000)].to_vec())
-        );
+        assert_eq!(result, Outcome::Returned([Val::Int(0x4000_0000)].to_vec()));
     }
 }

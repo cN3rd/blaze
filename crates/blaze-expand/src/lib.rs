@@ -92,8 +92,8 @@ mod extent;
 mod extent_tests;
 mod failed;
 mod guarded;
-pub use guarded::GuardedVec;
 pub use blaze_ids::id::CrateItemKey;
+pub use guarded::GuardedVec;
 mod global_allocator;
 mod item;
 pub mod kept;
@@ -114,45 +114,51 @@ mod writes;
 #[cfg(test)]
 mod writes_tests;
 
-pub use crate::writes::{AnyWhy, By, CallWrites, Callee, Callees, MOST_NESTED, MOST_WALK_DEPTH, MacroWrites, Nested, Written, WrittenNs, macro_writes};
 pub use crate::attr_path::{PathWord, PathWords, path_words, same_path};
 pub use crate::attr_value::{AttrLiteralError, MOST_ATTR_VALUE_DEPTH, attr_literal};
-pub use crate::literal::{Buf as GuardedString, decode_name_value_str, decode_str_literal, meta_list_ident};
+pub use crate::literal::{
+    Buf as GuardedString, decode_name_value_str, decode_str_literal, meta_list_ident,
+};
 pub use crate::rules::{CopyPlant, rules_copy_plant, rules_oracle, rules_oracle_counts};
+pub use crate::writes::{
+    AnyWhy, By, CallWrites, Callee, Callees, MOST_NESTED, MOST_WALK_DEPTH, MacroWrites, Nested,
+    Written, WrittenNs, macro_writes,
+};
 pub use crate::{
-    batch::{BatchCall, BatchPar, BatchPlant, SerialPar, expand_batch_prepared, expand_batch_prepared_with_plant},
+    batch::{
+        BatchCall, BatchPar, BatchPlant, SerialPar, expand_batch_prepared,
+        expand_batch_prepared_with_plant,
+    },
     body::{
         BodyWord, BodyWords, Fragment, ParserWords, body_words, glued_in_text, local_hygiene,
         parser_words, raw_str_fits, spell_token, write_token, write_tokens,
     },
     call::{AlsoCopy, Call, CallKind, CallShape, CallSite, Constness, DeriveFacts, Eager, Inside},
     cfg::{
-        CfgAttrError, CfgPredicateError, Tri, cfg_attr_metas, cfg_attr_metas_with_version, cfg_predicate,
-        cfg_predicate_at, cfg_predicate_at_with_version, cfg_predicate_tri, cfg_predicate_with_version,
-        eval_cfg_version_literal,
+        CfgAttrError, CfgPredicateError, Tri, cfg_attr_metas, cfg_attr_metas_with_version,
+        cfg_predicate, cfg_predicate_at, cfg_predicate_at_with_version, cfg_predicate_tri,
+        cfg_predicate_with_version, eval_cfg_version_literal,
     },
-    derive::{attr_call, derive_attr, derive_meta},
     cx::{
-        CallPath, ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, OutsideRoot, Place, PlaceOf,
-        ProcCall, ProcDiagnostic, ProcLimit, Produced, ReadRoot, SourceOrigin, include_target,
-        is_root_relative,
+        CallPath, ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, OutsideRoot, Place,
+        PlaceOf, ProcCall, ProcDiagnostic, ProcLimit, Produced, ReadRoot, SourceOrigin,
+        include_target, is_root_relative,
     },
     def::{
         BuiltinAttr, BuiltinDerive, BuiltinFn, DefAt, DefinitionError, DefinitionRecords, Export,
         LocalInner, MacroContent, MacroDefinition, MacroKind, ProcKind,
     },
+    derive::{attr_call, derive_attr, derive_meta},
     error::{ExpandError, LexError, RulesLimit, Stream, StreamError, Table, Unbuilt},
-    failed::Failed,
-    extent::{Extent, ExtentError, ExtentWhy, Words as SyntaxExtents},
     expand::{Prepared, expand, expand_prepared, prepare},
     expansion::{
-        Diagnostic, Expanded, Expansion, Held, Hole, HoleOf, IncludeFailure, NestedCall, NestedKind,
-        PathScope, ProcLevel, Range, Read, ReadAnswer, ReadKind, Reads, TokenOrigin,
+        Diagnostic, Expanded, Expansion, Held, Hole, HoleOf, IncludeFailure, NestedCall,
+        NestedKind, PathScope, ProcLevel, Range, Read, ReadAnswer, ReadKind, Reads, TokenOrigin,
     },
+    extent::{Extent, ExtentError, ExtentWhy, Words as SyntaxExtents},
+    failed::Failed,
     item::{AttrCall, DeriveUse, Derives, ItemAttrs, ItemAttrsError, NextAttr},
-    key::{
-        CallKey, ExpansionKey, call_key, call_key_of, expansion_key, kept_key,
-    },
+    key::{CallKey, ExpansionKey, call_key, call_key_of, expansion_key, kept_key},
     limit::{Depth, LimitReached, RecursionLimit},
     nested::find_calls,
     record::{

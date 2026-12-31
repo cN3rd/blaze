@@ -95,7 +95,13 @@ impl Stream {
         Self { marked_trait: Trait::Search, root_next: 0 }
     }
 
-    pub(crate) fn token(&mut self, v: &View<'_, '_>, sink: &mut Sink<'_>, cands: &mut Vec<Cand>, i: usize) {
+    pub(crate) fn token(
+        &mut self,
+        v: &View<'_, '_>,
+        sink: &mut Sink<'_>,
+        cands: &mut Vec<Cand>,
+        i: usize,
+    ) {
         let Some(token) = v.tok(i) else { return };
         if v.scope.query && i >= self.root_next {
             match token.k {
@@ -106,24 +112,45 @@ impl Stream {
                     fact(v, i, sink);
                     self.root_next = usize::MAX;
                 }
-                K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+                K::Ident
+                | K::Raw
+                | K::Life
+                | K::Int
+                | K::Float
+                | K::Lit
+                | K::P(_)
+                | K::Hole
+                | K::Other => {}
             }
         }
         match &mut self.marked_trait {
-            Trait::Search if token.k == K::Ident && token.word() == W_TRAIT && marks_query(v, i) => {
+            Trait::Search
+                if token.k == K::Ident && token.word() == W_TRAIT && marks_query(v, i) =>
+            {
                 self.marked_trait = Trait::Header;
             }
             Trait::Header if token.k == K::P(b'{') => {
-                self.marked_trait = v.closing(i).map_or(Trait::Unclosed, |close| Trait::Body { close, next: i + 1 });
+                self.marked_trait = v
+                    .closing(i)
+                    .map_or(Trait::Unclosed, |close| Trait::Body { close, next: i + 1 });
             }
             Trait::Body { close, .. } if i == *close => self.marked_trait = Trait::Search,
             Trait::Body { close, next } if i >= *next => match token.k {
                 K::P(b'{' | b'(' | b'[') => *next = v.closing(i).map_or(*close, |end| end + 1),
                 K::Ident if token.word() == W_FN => {
-                    let mut trait_sink = Sink { refused: sink.refused, cands, template: Template::QueryOption };
+                    let mut trait_sink =
+                        Sink { refused: sink.refused, cands, template: Template::QueryOption };
                     fact(v, i, &mut trait_sink);
                 }
-                K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+                K::Ident
+                | K::Raw
+                | K::Life
+                | K::Int
+                | K::Float
+                | K::Lit
+                | K::P(_)
+                | K::Hole
+                | K::Other => {}
             },
             Trait::Search | Trait::Header | Trait::Body { .. } | Trait::Unclosed => {}
         }
@@ -151,13 +178,25 @@ pub(crate) fn marks_query(v: &View<'_, '_>, at: usize) -> bool {
             }
             Some(K::P(b']')) => {
                 let Some(open) = v.opening(prev) else { return false };
-                let Some(hash) = open.checked_sub(1).filter(|&h| v.punct(h, b'#')) else { return false };
+                let Some(hash) = open.checked_sub(1).filter(|&h| v.punct(h, b'#')) else {
+                    return false;
+                };
                 if is_query_attr(v, open, prev) {
                     return true;
                 }
                 j = hash;
             }
-            Some(K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other)
+            Some(
+                K::Ident
+                | K::Raw
+                | K::Life
+                | K::Int
+                | K::Float
+                | K::Lit
+                | K::P(_)
+                | K::Hole
+                | K::Other,
+            )
             | None => return false,
         }
     }
@@ -165,7 +204,10 @@ pub(crate) fn marks_query(v: &View<'_, '_>, at: usize) -> bool {
 
 /// `[blaze::query]` from `open` to `close`.
 fn is_query_attr(v: &View<'_, '_>, open: usize, close: usize) -> bool {
-    close == open + 5 && v.is_ident(open + 1, "blaze") && v.colons(open + 2) && v.is_ident(open + 4, "query")
+    close == open + 5
+        && v.is_ident(open + 1, "blaze")
+        && v.colons(open + 2)
+        && v.is_ident(open + 4, "query")
 }
 
 /// The fn whose keyword is at `f`: its return type, reported by its shape.
@@ -197,15 +239,36 @@ fn return_type(v: &View<'_, '_>, f: usize) -> Option<(usize, usize)> {
         match v.kind(k) {
             Some(K::P(b'<')) => angle += 1,
             // A `->` inside (`Option<Box<dyn Fn() -> u8>>`) closes nothing.
-            Some(K::P(b'>')) if !(v.punct(k - 1, b'-') && v.touching(k - 1)) => angle = angle.saturating_sub(1),
+            Some(K::P(b'>')) if !(v.punct(k - 1, b'-') && v.touching(k - 1)) => {
+                angle = angle.saturating_sub(1)
+            }
             Some(K::P(b'(' | b'[')) => {
                 k = v.closing(k)? + 1;
                 continue;
             }
             Some(K::P(b'{' | b';') | K::Hole) if angle == 0 => break,
-            Some(K::Ident) if angle == 0 && k > from && !v.colons(k - 2)
-                && matches!(v.ident(k), Some("where" | "using" | "requires" | "ensures" | "decreases" | "expect")) => break,
-            Some(K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other)
+            Some(K::Ident)
+                if angle == 0
+                    && k > from
+                    && !v.colons(k - 2)
+                    && matches!(
+                        v.ident(k),
+                        Some("where" | "using" | "requires" | "ensures" | "decreases" | "expect")
+                    ) =>
+            {
+                break;
+            }
+            Some(
+                K::Ident
+                | K::Raw
+                | K::Life
+                | K::Int
+                | K::Float
+                | K::Lit
+                | K::P(_)
+                | K::Hole
+                | K::Other,
+            )
             | None => {}
         }
         k += 1;
@@ -272,7 +335,12 @@ mod tests {
         let marked = "#[blaze::query]\npub trait Facts {\n    fn impl_of(&self, k: Key) -> Option<Key>;\n    fn is_auto(&self, k: Key) -> bool;\n    fn read(&self, k: Key) -> Result<Option<&[u8]>, Unread>;\n    fn has(&self, k: Key) -> Result<bool, Unread>;\n    fn answer(&self, k: Key) -> Result<Answer<Key, Need>, Unread>;\n}";
         assert_eq!(
             found(R, marked, FILE),
-            [("option", "Option<Key>"), ("bool", "bool"), ("result-option", "Result<Option<&[u8]>, Unread>"), ("result-bool", "Result<bool, Unread>")]
+            [
+                ("option", "Option<Key>"),
+                ("bool", "bool"),
+                ("result-option", "Result<Option<&[u8]>, Unread>"),
+                ("result-bool", "Result<bool, Unread>")
+            ]
         );
         none(R, &[&marked["#[blaze::query]\n".len()..]]);
     }
@@ -287,9 +355,10 @@ mod tests {
             comptime fn ty(&self) -> type;
             fn ok(&self) -> bool ensures ready(self);
         }";
-        assert_eq!(found(R, facts, FILE), [
-            ("bool", "bool"), ("option", "Option<Key>"), ("bool", "bool"),
-        ]);
+        assert_eq!(
+            found(R, facts, FILE),
+            [("bool", "bool"), ("option", "Option<Key>"), ("bool", "bool"),]
+        );
         none(
             R,
             &[
@@ -298,8 +367,20 @@ mod tests {
                 "#[blaze::sans_io]\ntrait F { fn a(&self) -> Option<u8>; }",
             ],
         );
-        assert_eq!(kinds(R, "#[blaze::query]\npub(crate) trait F { fn a(&self) -> core::option::Option<u8>; }"), ["option"]);
-        assert_eq!(kinds(R, "#[blaze::query]\n#[doc = \"x\"]\npub unsafe trait F { fn a<T>(&self) -> bool where T: Copy; }"), ["bool"]);
+        assert_eq!(
+            kinds(
+                R,
+                "#[blaze::query]\npub(crate) trait F { fn a(&self) -> core::option::Option<u8>; }"
+            ),
+            ["option"]
+        );
+        assert_eq!(
+            kinds(
+                R,
+                "#[blaze::query]\n#[doc = \"x\"]\npub unsafe trait F { fn a<T>(&self) -> bool where T: Copy; }"
+            ),
+            ["bool"]
+        );
     }
 
     /// A marked trait whose fns are holes gives each `Scope::query` (and so a key apart), and
@@ -317,7 +398,9 @@ mod tests {
             let holes = [Span::new(first, end)];
             let unit = Unit { text, holes: &holes, scope: FILE };
             match lint(&RuleSet::only(&[R]), &unit, &mut out) {
-                Ok(linted) => crate::rules::tests::Rows::from_iter(linted.children.iter().map(|child| child.query)),
+                Ok(linted) => crate::rules::tests::Rows::from_iter(
+                    linted.children.iter().map(|child| child.query),
+                ),
                 Err(error) => panic!("lint refused {text:?}: {error:?}"),
             }
         };
@@ -332,6 +415,9 @@ mod tests {
     /// Test code is held too (`exempt: TestBits::NONE`): a query trait in a test is still one.
     #[test]
     fn test_code_is_not_exempt() {
-        assert_eq!(kinds(R, "#[cfg(test)]\nmod t {\n#[blaze::query]\ntrait F { fn a(&self) -> bool; }\n}"), ["bool"]);
+        assert_eq!(
+            kinds(R, "#[cfg(test)]\nmod t {\n#[blaze::query]\ntrait F { fn a(&self) -> bool; }\n}"),
+            ["bool"]
+        );
     }
 }

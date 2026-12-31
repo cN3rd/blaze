@@ -27,7 +27,8 @@ pub(crate) const RESERVED: usize = 2;
 /// with no shared jobserver), the test binaries `blaze test`'s live view runs at once. Four:
 /// the -sys build scripts of a workspace mostly run in a burst of a handful, and four children
 /// at a quarter each fill the budget; a lone one on the critical path still gets a quarter.
-#[cfg(test)] pub(crate) const NESTED: usize = 4;
+#[cfg(test)]
+pub(crate) const NESTED: usize = 4;
 
 /// What `BLAZE_CORES` says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,7 +142,6 @@ impl Cores {
         !matches!(self.setting, Setting::All)
     }
 
-
     /// Whether a process with `other` runs work the same way: the same budget at the same
     /// priority (`BLAZE_CORES` unset and `BLAZE_CORES=<the default budget>` agree).
     pub(crate) fn agrees(&self, other: &Cores) -> bool {
@@ -236,10 +236,12 @@ impl core::error::Error for CoresError {}
 /// # Errors
 ///
 /// As [`parse`].
-pub(crate) fn of(value: Option<&std::ffi::OsStr>, machine: NonZero<usize>) -> Result<Cores, CoresError> {
+pub(crate) fn of(
+    value: Option<&std::ffi::OsStr>,
+    machine: NonZero<usize>,
+) -> Result<Cores, CoresError> {
     parse(value).map(|setting| Cores::resolve(setting, machine))
 }
-
 
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "sysctlbyname writes the count into a stack integer")]
@@ -248,8 +250,13 @@ fn performance_cores() -> Option<u32> {
     let mut size = core::mem::size_of::<u32>();
     // SAFETY: the name is NUL-terminated and count is a writable u32.
     let result = unsafe {
-        libc::sysctlbyname(c"hw.perflevel0.physicalcpu".as_ptr(), (&raw mut count).cast(),
-            &raw mut size, core::ptr::null_mut(), 0)
+        libc::sysctlbyname(
+            c"hw.perflevel0.physicalcpu".as_ptr(),
+            (&raw mut count).cast(),
+            &raw mut size,
+            core::ptr::null_mut(),
+            0,
+        )
     };
     (result == 0 && size == core::mem::size_of::<u32>() && count != 0).then_some(count)
 }
@@ -265,9 +272,8 @@ pub fn detect_host_environment(
     is_ci: bool,
     has_display: bool,
 ) -> HostEnvironment {
-    let perf_cores = performance_cores()
-        .and_then(|n| usize::try_from(n).ok())
-        .and_then(NonZero::new);
+    let perf_cores =
+        performance_cores().and_then(|n| usize::try_from(n).ok()).and_then(NonZero::new);
     HostEnvironment {
         total_cores,
         perf_cores,
@@ -276,7 +282,6 @@ pub fn detect_host_environment(
         is_macos: cfg!(target_os = "macos"),
     }
 }
-
 
 /// Why the process's priority was not lowered: the call, and what the OS said.
 #[derive(Debug)]
@@ -321,7 +326,6 @@ pub fn apply_power_plan(plan: &PowerPlan) -> Result<(), PriorityError> {
     Ok(())
 }
 
-
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn nice_at_least(nice: i32) -> Result<(), PriorityError> {
     // A refused read is taken as below `nice`, so the set below decides and reports the error.
@@ -352,8 +356,8 @@ mod tests {
     use std::ffi::OsStr;
 
     use super::{
-        Cores, CoresError, HostEnvironment, NESTED, NICE, NonZero, PowerMode, PowerPlan,
-        QosPolicy, Setting, default_budget, of, parse, split,
+        Cores, CoresError, HostEnvironment, NESTED, NICE, NonZero, PowerMode, PowerPlan, QosPolicy,
+        Setting, default_budget, of, parse, split,
     };
 
     fn ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {

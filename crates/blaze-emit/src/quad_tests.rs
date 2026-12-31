@@ -71,7 +71,11 @@ fn quad_and_half_encodings() {
         (enc::umov_h0(9, 2), 0b0_0_0_01110000_00010_0_0111_1_00010_01001, "umov w9, v2.h[0]"),
         // C7.2 FCVT: M=0 0 S=0 11110 ftype 1 0001 opc 10000 Rn Rd; ftype 11 half, 00 single,
         // 01 double (the source); opc 00 single, 01 double, 11 half (the destination).
-        (enc::fcvt_from_h(false, 0, 0), 0b0_0_0_11110_11_1_0001_00_10000_00000_00000, "fcvt s0, h0"),
+        (
+            enc::fcvt_from_h(false, 0, 0),
+            0b0_0_0_11110_11_1_0001_00_10000_00000_00000,
+            "fcvt s0, h0",
+        ),
         (enc::fcvt_from_h(true, 0, 1), 0b0_0_0_11110_11_1_0001_01_10000_00001_00000, "fcvt d0, h1"),
         (enc::fcvt_to_h(false, 0, 0), 0b0_0_0_11110_00_1_0001_11_10000_00000_00000, "fcvt h0, s0"),
         (enc::fcvt_to_h(true, 2, 0), 0b0_0_0_11110_01_1_0001_11_10000_00000_00010, "fcvt h2, d0"),
@@ -91,7 +95,12 @@ fn quad_and_half_encodings() {
 fn unlegalized_f128_arithmetic_is_refused_by_name() {
     let mut code = Code::new();
     let func = add_f128();
-    let refused = emit(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], ISA, &mut code);
+    let refused = emit(
+        must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"),
+        &[],
+        ISA,
+        &mut code,
+    );
     assert!(
         matches!(refused, Err(EmitError::Legalize(blaze_lir::legalize::LegalizeError::NoRoutine(r))) if r.symbol() == "__addtf3"),
         "an unlegalized f128 add: {refused:?}"
@@ -118,13 +127,18 @@ fn an_f128_add_calls_addtf3_in_q_registers() {
     let mut places = RoutinePlaces::NONE;
     places.bind(SoftFloat::AddTf3, 0);
     let func = add_f128();
-    let (legal, called) =
-        legalized(func.view(), &places).unwrap_or_else(|why| panic!("an f128 add with `__addtf3` bound legalizes: {why}"));
+    let (legal, called) = legalized(func.view(), &places)
+        .unwrap_or_else(|why| panic!("an f128 add with `__addtf3` bound legalizes: {why}"));
     assert!(called.contains(SoftFloat::AddTf3), "{called:?}");
     let legal = must_some_msg(legal, "an f128 add is rewritten");
     let mut code = Code::new();
-    emit(must_ok_msg(blaze_lir::verify(legal.view()), "the legalized function is LIR"), &[Via::Address], ISA, &mut code)
-        .unwrap_or_else(|why| panic!("the legalized f128 add emits on the Reference tier: {why:?}"));
+    emit(
+        must_ok_msg(blaze_lir::verify(legal.view()), "the legalized function is LIR"),
+        &[Via::Address],
+        ISA,
+        &mut code,
+    )
+    .unwrap_or_else(|why| panic!("the legalized f128 add emits on the Reference tier: {why:?}"));
     assert_eq!(code.fixups.len(), 1, "one literal word: __addtf3's");
     assert_eq!(code.fixups[0].place, 0);
 
@@ -146,9 +160,15 @@ fn an_f128_add_calls_addtf3_in_q_registers() {
     let after = w[blr + 1];
     assert!(is(after, str_q(0)), "the call's result stored from q0: {after:#010x}");
     let cell = (after & imm_mask) >> 10;
-    assert!(w[blr..ret].contains(&enc::ldr_q(0, 31, cell)), "the return loads q0 from the call's cell {cell}");
+    assert!(
+        w[blr..ret].contains(&enc::ldr_q(0, 31, cell)),
+        "the return loads q0 from the call's cell {cell}"
+    );
     // No `f128` moved through the `x` registers' `fmov`s (a q register is never split).
-    assert!(!w[..ret].iter().any(|&it| is(it, ldr_q(2)) || is(it, str_q(2))), "only q0 and q1 move");
+    assert!(
+        !w[..ret].iter().any(|&it| is(it, ldr_q(2)) || is(it, str_q(2))),
+        "only q0 and q1 move"
+    );
 
     use core::arch::{asm, naked_asm};
 
@@ -238,7 +258,9 @@ fn f16_moves_and_converts_in_h_registers() {
     };
     let ext = convert(Op::Fpext, Ty::F16, Ty::F32);
     for (half, want) in [
-        (0x3c00u32, 1.0f32), (0x7bff, 65504.0), (0xb800, -0.5),
+        (0x3c00u32, 1.0f32),
+        (0x7bff, 65504.0),
+        (0xb800, -0.5),
         (0x0001, f32::from_bits(0x3380_0000)),
         (0xfe55, f32::from_bits(0xffca_a000)),
     ] {
@@ -248,7 +270,10 @@ fn f16_moves_and_converts_in_h_registers() {
     }
     let trunc = convert(Op::Fptrunc, Ty::F32, Ty::F16);
     for (x, want) in [
-        (1.0f32 / 3.0, 0x3555u32), (1e5, 0x7c00), (65519.0, 0x7bff), (-0.5, 0xb800),
+        (1.0f32 / 3.0, 0x3555u32),
+        (1e5, 0x7c00),
+        (65519.0, 0x7bff),
+        (-0.5, 0xb800),
         (f32::from_bits(0x3f80_1000), 0x3c00),
         (f32::from_bits(0x3f80_3000), 0x3c02),
         (f32::from_bits(0xffca_a000), 0xfe55),

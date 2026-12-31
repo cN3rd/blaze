@@ -1,5 +1,5 @@
-use blaze_typeck::borrow_air::FieldRegion::{Arg, Bound, Lifetime, Static};
 use blaze_ids::id::ContentId;
+use blaze_typeck::borrow_air::FieldRegion::{Arg, Bound, Lifetime, Static};
 
 use super::super::head_tests::world_of;
 use super::{FreezeFailure, FrozenError, FrozenHead, file_frozen, freeze};
@@ -30,18 +30,32 @@ fn wrapper(text: &'static str) -> (ContentId, CoherenceMarks) {
         }
     });
     let lib = crate::must_some(key, "fixture Wrapper");
-    let built = crate::must_ok(freeze(names, sized, Pointers::NOT_LOOKED_UP, Want::Adt(lib), frame, ), "freeze Wrapper");
+    let built = crate::must_ok(
+        freeze(names, sized, Pointers::NOT_LOOKED_UP, Want::Adt(lib), frame),
+        "freeze Wrapper",
+    );
     let frozen = crate::must_ok(FrozenHead::read(&built.bytes), "read frozen Wrapper");
     let store = Store::new(sized, frame);
     let keys = Keys::new_in();
     let wrong = Want::Fn(lib);
-    let error = crate::must_err(file_frozen(names, wrong, frozen, &store, &keys), "a body can only import the requested cell");
-    assert!(matches!(error.failure(), Some(FreezeFailure::Read { want, error: FrozenError::WrongCell { found } }) if *want == wrong && *found == Want::Adt(lib)));
-    crate::must_ok(file_frozen(names, Want::Adt(lib), frozen, &store, &keys), "import the completed Wrapper record");
+    let error = crate::must_err(
+        file_frozen(names, wrong, frozen, &store, &keys),
+        "a body can only import the requested cell",
+    );
+    assert!(
+        matches!(error.failure(), Some(FreezeFailure::Read { want, error: FrozenError::WrongCell { found } }) if *want == wrong && *found == Want::Adt(lib))
+    );
+    crate::must_ok(
+        file_frozen(names, Want::Adt(lib), frozen, &store, &keys),
+        "import the completed Wrapper record",
+    );
     let row = crate::must_some(store.adts.get(&checker_of(lib)), "imported Wrapper");
     assert_eq!(row.lifetimes, 2);
     assert_eq!(row.field_regions.at[..], [(0, 2), (2, 1), (3, 1), (4, 0), (4, 2)]);
-    assert_eq!(row.field_regions.list[..], [Lifetime(1), Arg(0), Lifetime(0), Static, Bound(0), Bound(0)]);
+    assert_eq!(
+        row.field_regions.list[..],
+        [Lifetime(1), Arg(0), Lifetime(0), Static, Bound(0), Bound(0)]
+    );
     (frozen.meaning(), row.marks)
 }
 
@@ -50,7 +64,9 @@ fn coherence_and_field_regions_survive_freezing() {
     let (both, marks) = wrapper(WRAPPER);
     assert!(marks.fundamental && marks.incoherent);
 
-    for (attr, fundamental, incoherent) in [("#[fundamental]", false, true), ("#[rustc_has_incoherent_inherent_impls]", true, false)] {
+    for (attr, fundamental, incoherent) in
+        [("#[fundamental]", false, true), ("#[rustc_has_incoherent_inherent_impls]", true, false)]
+    {
         let edit = WRAPPER.replace(attr, "");
         let (one, marks) = wrapper(std::boxed::Box::leak(edit.into_boxed_str()));
         assert_eq!((marks.fundamental, marks.incoherent), (fundamental, incoherent));

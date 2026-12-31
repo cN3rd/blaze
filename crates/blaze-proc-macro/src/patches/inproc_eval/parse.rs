@@ -1,7 +1,8 @@
 //! Parse the entire file before allowing host queries, including untaken arms.
 //! Only names on the import list below can denote library operations.
 
-use super::{BailReason, Expr, Function, Pattern, Program};use BailReason::{Limit, Syntax, Unsupported};
+use super::{BailReason, Expr, Function, Pattern, Program};
+use BailReason::{Limit, Syntax, Unsupported};
 
 type Parsed<T> = Result<T, BailReason>;
 
@@ -18,8 +19,13 @@ struct Parser<'a> {
 
 pub(super) fn parse(tokens: &[&str]) -> Parsed<Program> {
     let mut p = Parser {
-        rest: tokens, functions: Vec::new(), constants: Vec::new(),
-        imports: Vec::new(), depth: 0, links: 0, checks: 0,
+        rest: tokens,
+        functions: Vec::new(),
+        constants: Vec::new(),
+        imports: Vec::new(),
+        depth: 0,
+        links: 0,
+        checks: 0,
     };
     // Functions can call later definitions. Also exclude constant patterns from
     // the set of names that can be parsed as fresh bindings.
@@ -75,7 +81,9 @@ pub(super) fn parse(tokens: &[&str]) -> Parsed<Program> {
 }
 
 fn literal(s: &str) -> bool {
-    matches!(s, "true" | "false") || s.contains('"') || s.starts_with("b'")
+    matches!(s, "true" | "false")
+        || s.contains('"')
+        || s.starts_with("b'")
         || (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
 }
 
@@ -116,8 +124,10 @@ impl<'a> Parser<'a> {
     fn binding(&mut self) -> Parsed<String> {
         self.eat("mut");
         let name = self.ident()?;
-        if self.constants.contains(&name) || self.functions.contains(&name)
-            || matches!(name, "Some" | "None" | "Ok" | "Err") {
+        if self.constants.contains(&name)
+            || self.functions.contains(&name)
+            || matches!(name, "Some" | "None" | "Ok" | "Err")
+        {
             return Err(Unsupported);
         }
         Ok(name.to_owned())
@@ -154,13 +164,27 @@ impl<'a> Parser<'a> {
                 _unknown => return Err(Unsupported),
             };
         }
-        if !matches!(path.as_str(),
-            "std::env" | "std::env::var" | "std::env::var_os" | "std::env::current_dir"
-            | "std::process" | "std::process::Command" | "std::path" | "std::path::Path"
-            | "std::path::PathBuf" | "std::string::String" | "std::option::Option"
-            | "core::option::Option" | "std::result::Result" | "core::result::Result"
-            | "std::str" | "core::str"
-        ) || self.functions.contains(&name) || self.imports.iter().any(|(n, _)| *n == name) {
+        if !matches!(
+            path.as_str(),
+            "std::env"
+                | "std::env::var"
+                | "std::env::var_os"
+                | "std::env::current_dir"
+                | "std::process"
+                | "std::process::Command"
+                | "std::path"
+                | "std::path::Path"
+                | "std::path::PathBuf"
+                | "std::string::String"
+                | "std::option::Option"
+                | "core::option::Option"
+                | "std::result::Result"
+                | "core::result::Result"
+                | "std::str"
+                | "core::str"
+        ) || self.functions.contains(&name)
+            || self.imports.iter().any(|(n, _)| *n == name)
+        {
             return Err(Unsupported);
         }
         self.imports.push((name, path));
@@ -169,20 +193,29 @@ impl<'a> Parser<'a> {
 
     fn path(&mut self) -> Parsed<String> {
         let first = self.ident()?;
-        let mut path = if let Some((_, full)) = self.imports.iter().rev().find(|(name, _)| *name == first) {
-            full.clone()
-        } else {
-            first.to_owned()
-        };
+        let mut path =
+            if let Some((_, full)) = self.imports.iter().rev().find(|(name, _)| *name == first) {
+                full.clone()
+            } else {
+                first.to_owned()
+            };
         while self.eat("::") {
             path.push_str("::");
             path.push_str(self.ident()?);
         }
         Ok(match path.as_str() {
-            "Option::Some" | "std::option::Option::Some" | "core::option::Option::Some" => "Some".to_owned(),
-            "Option::None" | "std::option::Option::None" | "core::option::Option::None" => "None".to_owned(),
-            "Result::Ok" | "std::result::Result::Ok" | "core::result::Result::Ok" => "Ok".to_owned(),
-            "Result::Err" | "std::result::Result::Err" | "core::result::Result::Err" => "Err".to_owned(),
+            "Option::Some" | "std::option::Option::Some" | "core::option::Option::Some" => {
+                "Some".to_owned()
+            }
+            "Option::None" | "std::option::Option::None" | "core::option::Option::None" => {
+                "None".to_owned()
+            }
+            "Result::Ok" | "std::result::Result::Ok" | "core::result::Result::Ok" => {
+                "Ok".to_owned()
+            }
+            "Result::Err" | "std::result::Result::Err" | "core::result::Result::Err" => {
+                "Err".to_owned()
+            }
             "std::string::String::from" => "String::from".to_owned(),
             "std::string::String::from_utf8_lossy" => "String::from_utf8_lossy".to_owned(),
             spelling => spelling.to_owned(),
@@ -211,8 +244,12 @@ impl<'a> Parser<'a> {
         }
         let name = self.path()?;
         match name.as_str() {
-            "Option" | "core::option::Option" | "std::option::Option"
-            | "Result" | "core::result::Result" | "std::result::Result" => {
+            "Option"
+            | "core::option::Option"
+            | "std::option::Option"
+            | "Result"
+            | "core::result::Result"
+            | "std::result::Result" => {
                 self.require_token("<")?;
                 self.ty(depth + 1)?;
                 if name.ends_with("Result") {
@@ -221,9 +258,22 @@ impl<'a> Parser<'a> {
                 }
                 self.require_token(">")
             }
-            "str" | "bool" | "String" | "std::string::String" | "std::path::PathBuf"
-            | "std::path::Path" | "usize" | "isize" | "u8" | "u16" | "u32" | "u64"
-            | "i8" | "i16" | "i32" | "i64" => Ok(()),
+            "str"
+            | "bool"
+            | "String"
+            | "std::string::String"
+            | "std::path::PathBuf"
+            | "std::path::Path"
+            | "usize"
+            | "isize"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64" => Ok(()),
             _unknown => Err(Unsupported),
         }
     }
@@ -236,9 +286,8 @@ impl<'a> Parser<'a> {
         let start = self.rest;
         let value = self.expr(0)?;
         // Do not execute a runtime expression as a const initializer.
-        if self.consumed(start)?.iter().any(|s| {
-            !literal(s) && !matches!(*s, "&" | "[" | "]" | ",")
-        }) {
+        if self.consumed(start)?.iter().any(|s| !literal(s) && !matches!(*s, "&" | "[" | "]" | ","))
+        {
             return Err(Unsupported);
         }
         self.require_token(";")?;
@@ -262,7 +311,10 @@ impl<'a> Parser<'a> {
         if name == "None" {
             return Ok(Pattern::Variant(name, String::new()));
         }
-        if name.contains("::") || self.constants.contains(&name.as_str()) || self.functions.contains(&name.as_str()) {
+        if name.contains("::")
+            || self.constants.contains(&name.as_str())
+            || self.functions.contains(&name.as_str())
+        {
             return Err(Unsupported);
         }
         Ok(Pattern::Bind(name))
@@ -286,8 +338,10 @@ impl<'a> Parser<'a> {
                 if self.eat(":") {
                     let start = self.rest;
                     self.ty(0)?;
-                    path_buf = matches!(self.consumed(start)?,
-                        ["PathBuf"] | ["std", "::", "path", "::", "PathBuf"]);
+                    path_buf = matches!(
+                        self.consumed(start)?,
+                        ["PathBuf"] | ["std", "::", "path", "::", "PathBuf"]
+                    );
                 }
                 self.require_token("=")?;
                 let mut value = self.expr(0)?;
@@ -313,7 +367,9 @@ impl<'a> Parser<'a> {
             }
         }
         self.imports.truncate(scope);
-        if constants.is_empty() { return Ok(Expr::Block(body)); }
+        if constants.is_empty() {
+            return Ok(Expr::Block(body));
+        }
         constants.extend(body);
         Ok(Expr::Block(constants))
     }
@@ -392,7 +448,8 @@ impl<'a> Parser<'a> {
             let method = self.ident()?;
             self.require_token("(")?;
             let args = self.args(")")?;
-            if !matches!((method, args.len()), ("arg" | "args" | "current_dir", 1) | ("output", 0)) {
+            if !matches!((method, args.len()), ("arg" | "args" | "current_dir", 1) | ("output", 0))
+            {
                 return Err(BailReason::Command);
             }
             receiver = Expr::Method(Box::new(receiver), method.to_owned(), args);
@@ -415,8 +472,10 @@ impl<'a> Parser<'a> {
             let mutable = self.eat("mut");
             let value = self.expr(4)?;
             // Aliasing a mutable place cannot be modeled by copying a value.
-            if mutable && !matches!(&value, Expr::Array(..) | Expr::Literal(..) | Expr::Call(..))
-                && !(matches!(&value, Expr::Name(..)) && self.rest.starts_with(&[")", ".", "push", "("]))
+            if mutable
+                && !matches!(&value, Expr::Array(..) | Expr::Literal(..) | Expr::Call(..))
+                && !(matches!(&value, Expr::Name(..))
+                    && self.rest.starts_with(&[")", ".", "push", "("]))
             {
                 return Err(Unsupported);
             }
@@ -483,7 +542,8 @@ impl<'a> Parser<'a> {
                 let pattern = self.pattern()?;
                 self.require_token("=>")?;
                 let arm = self.expr(0)?;
-                if !self.eat(",") && self.peek()? != "}"
+                if !self.eat(",")
+                    && self.peek()? != "}"
                     && !matches!(&arm, Expr::Block(..) | Expr::If(..) | Expr::Match(..))
                 {
                     return Err(Syntax);
@@ -503,12 +563,23 @@ impl<'a> Parser<'a> {
             name.push('!');
         }
         if self.eat("(") {
-            if !matches!(name.as_str(),
-                "std::env::var" | "std::env::var_os" | "std::env::current_dir"
-                | "std::process::Command::new" | "std::path::Path::new" | "std::path::PathBuf::from"
-                | "String::from" | "String::from_utf8_lossy" | "Some" | "Ok" | "Err"
-                | "println!" | "format!"
-            ) && !self.functions.contains(&name.as_str()) {
+            if !matches!(
+                name.as_str(),
+                "std::env::var"
+                    | "std::env::var_os"
+                    | "std::env::current_dir"
+                    | "std::process::Command::new"
+                    | "std::path::Path::new"
+                    | "std::path::PathBuf::from"
+                    | "String::from"
+                    | "String::from_utf8_lossy"
+                    | "Some"
+                    | "Ok"
+                    | "Err"
+                    | "println!"
+                    | "format!"
+            ) && !self.functions.contains(&name.as_str())
+            {
                 return Err(Unsupported);
             }
             let args = self.args(")")?;
@@ -526,7 +597,9 @@ impl<'a> Parser<'a> {
                     [] | [_, _, ..] => return Err(Syntax),
                 }
             }
-            if name.ends_with('!') && !matches!(args.first(), Some(Expr::Literal(s)) if s.contains('"') && !s.starts_with('b')) {
+            if name.ends_with('!')
+                && !matches!(args.first(), Some(Expr::Literal(s)) if s.contains('"') && !s.starts_with('b'))
+            {
                 return Err(Unsupported);
             }
             return Ok(Expr::Call(name, args));

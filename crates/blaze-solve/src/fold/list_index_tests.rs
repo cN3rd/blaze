@@ -20,14 +20,30 @@ fn a_child_list_past_lists_is_refused() {
     let nodes = [TyKind::Bool, TyKind::Tuple(List { start: 0, len: 2 })];
 
     let short = [Ty(0)];
-    let got = import(&mut tys, &mut s, Portable { nodes: &nodes, lists: &short }, Ty(1), Inst { args: &[], bound: &[] });
+    let got = import(
+        &mut tys,
+        &mut s,
+        Portable { nodes: &nodes, lists: &short },
+        Ty(1),
+        Inst { args: &[], bound: &[] },
+    );
     assert_eq!(got, Err(SolveError::Malformed(Malformed::PortableIndex { node: 0, len: 1 })));
 
     let whole = [Ty(0), Ty(0)];
-    let got = import(&mut tys, &mut s, Portable { nodes: &nodes, lists: &whole }, Ty(1), Inst { args: &[], bound: &[] });
+    let got = import(
+        &mut tys,
+        &mut s,
+        Portable { nodes: &nodes, lists: &whole },
+        Ty(1),
+        Inst { args: &[], bound: &[] },
+    );
     let tuple = match got {
         Ok(t) => t,
         Err(e) => panic!("a tuple whose list is in range was refused: {e:?}"),
     };
-    assert!(matches!(tys.kind(tuple), TyKind::Tuple(l) if l.len == 2), "not a 2-tuple: {:?}", tys.kind(tuple));
+    assert!(
+        matches!(tys.kind(tuple), TyKind::Tuple(l) if l.len == 2),
+        "not a 2-tuple: {:?}",
+        tys.kind(tuple)
+    );
 }

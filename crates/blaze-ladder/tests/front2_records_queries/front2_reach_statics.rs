@@ -58,10 +58,18 @@ fn run() -> i32 {
 fn initializers_reach_what_they_name() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/inits/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "inits", dir: "/inits/", root: "/inits/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "inits",
+        dir: "/inits/",
+        root: "/inits/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -70,24 +78,43 @@ fn initializers_reach_what_they_name() {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let lib = |name: &'static str| {
-        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let run = lib("run");
-    let [a, b, c, table] = ["a", "b", "c", "TABLE"].map(|n| front.keys.item(lib(n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}")));
+    let [a, b, c, table] = ["a", "b", "c", "TABLE"]
+        .map(|n| front.keys.item(lib(n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}")));
     let prepared = &Prepares::new();
     let mut buckets = None;
-    store.ensure(&names, &mut front.keys, Want::Fn(run)).unwrap_or_else(|e| panic!("run's head: {e:?}"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, run).unwrap_or_else(|e| panic!("run lowers: {e}"));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(run))
+        .unwrap_or_else(|e| panic!("run's head: {e:?}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, run)
+        .unwrap_or_else(|e| panic!("run lowers: {e}"));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let view = body.lowered.view();
     let spell = Spelling::of(&view).must("run's spelling");
     let scope = body.scope(&spell);
-    let mut checked = check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("run checks: {e:?}"));
-    let census = reach(&mut records, prepared, body.owner, First::CheckedBody(&body, &mut checked), &scope);
+    let mut checked =
+        check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("run checks: {e:?}"));
+    let census =
+        reach(&mut records, prepared, body.owner, First::CheckedBody(&body, &mut checked), &scope);
     let outcome = |k| census.fns.iter().find(|(f, _)| *f == k).map(|(_, o)| o);
     let shown = |k| match outcome(k) {
         Some(Reached::Checked) => String::from("Checked"),
@@ -95,9 +122,19 @@ fn initializers_reach_what_they_name() {
         None => String::from("not reached"),
     };
     let edge = census.edges.iter().any(|&(from, to)| from == table && to == a);
-    let line = format!("reached by initializers: a {}, b {}, c {}; edge TABLE -> a{}", shown(a), shown(b), shown(c), if edge { "" } else { " missing" });
+    let line = format!(
+        "reached by initializers: a {}, b {}, c {}; edge TABLE -> a{}",
+        shown(a),
+        shown(b),
+        shown(c),
+        if edge { "" } else { " missing" }
+    );
     eprintln!("{line}");
     assert_eq!(line, "reached by initializers: a Checked, b Checked, c Checked; edge TABLE -> a");
     // The initializer is no fn of the census: it is not built as code.
-    assert!(outcome(table).is_none(), "TABLE is a static, never a fn of the census: {:?}", outcome(table));
+    assert!(
+        outcome(table).is_none(),
+        "TABLE is a static, never a fn of the census: {:?}",
+        outcome(table)
+    );
 }

@@ -3,7 +3,6 @@
 
 use core::fmt;
 
-
 use blaze_drive::{Key, Name};
 use std::vec::Vec;
 
@@ -11,16 +10,38 @@ use crate::CliError;
 
 #[derive(Debug)]
 pub(crate) enum PublishError {
-    #[expect(dead_code, reason = "matched by engine_answer::reach_error but never emitted by page verification")]
+    #[expect(
+        dead_code,
+        reason = "matched by engine_answer::reach_error but never emitted by page verification"
+    )]
     Command(CliError),
     Cas(blaze_cas::plain::LentError),
     /// A `CrateScope` record a page lists whose expansion records could not be read from it.
-    ScopeRecord { record: Key, why: ScopeRecordWhy },
-    MissingPayload { name: Name, record: Key, key: Key },
-    InvalidPayload { record: Key, what: &'static str },
-    #[expect(dead_code, reason = "matched by engine_answer::reach_error but never emitted by page verification")]
-    RowsIndex { segment: Key, index: Key },
-    RowsReach { segment: Key, cap: usize },
+    ScopeRecord {
+        record: Key,
+        why: ScopeRecordWhy,
+    },
+    MissingPayload {
+        name: Name,
+        record: Key,
+        key: Key,
+    },
+    InvalidPayload {
+        record: Key,
+        what: &'static str,
+    },
+    #[expect(
+        dead_code,
+        reason = "matched by engine_answer::reach_error but never emitted by page verification"
+    )]
+    RowsIndex {
+        segment: Key,
+        index: Key,
+    },
+    RowsReach {
+        segment: Key,
+        cap: usize,
+    },
 }
 
 /// Why a page's `CrateScope` record could not supply its expansion and sidecar records.
@@ -45,11 +66,17 @@ impl ScopeRecordWhy {
     pub(crate) fn says(&self) -> &'static str {
         match self {
             Self::Missing => "a names record its page lists is not in the store",
-            Self::MissingChild { .. } => "an expansion or sidecar record a names record lists is not in the store",
+            Self::MissingChild { .. } => {
+                "an expansion or sidecar record a names record lists is not in the store"
+            }
             Self::NotWhole => "a names record its page lists is a shape, not a whole record",
             Self::Wire(_) => "a names record its page lists is not a drive record",
-            Self::Sections(_) => "a names record its page lists has no CrateScope payload of this form",
-            Self::Directory(_) => "a names record its page lists has an expansions directory that does not read",
+            Self::Sections(_) => {
+                "a names record its page lists has no CrateScope payload of this form"
+            }
+            Self::Directory(_) => {
+                "a names record its page lists has an expansions directory that does not read"
+            }
         }
     }
 }
@@ -72,10 +99,17 @@ impl fmt::Display for PublishError {
             Self::Command(why) => write!(f, "{why}"),
             Self::Cas(why) => write!(f, "answer publication: {why}"),
             Self::ScopeRecord { record, why } => write!(f, "names record {record:?}: {why}"),
-            Self::MissingPayload { name, record, key } => write!(f, "{name:?} record {record:?} requires missing store key {key:?}"),
+            Self::MissingPayload { name, record, key } => {
+                write!(f, "{name:?} record {record:?} requires missing store key {key:?}")
+            }
             Self::InvalidPayload { record, what } => write!(f, "answer record {record:?}: {what}"),
-            Self::RowsIndex { segment, index } => write!(f, "rows segment {segment:?} is missing its admitted local payload index {index:?}"),
-            Self::RowsReach { segment, cap } => write!(f, "rows segment {segment:?} reaches more than {cap} record keys"),
+            Self::RowsIndex { segment, index } => write!(
+                f,
+                "rows segment {segment:?} is missing its admitted local payload index {index:?}"
+            ),
+            Self::RowsReach { segment, cap } => {
+                write!(f, "rows segment {segment:?} reaches more than {cap} record keys")
+            }
         }
     }
 }
@@ -87,7 +121,12 @@ impl fmt::Display for PublishError {
 /// `engine_store.rs` `put_all` filed beside `record` from `made.extras.records` (`names.rs`
 /// `encode_expansions_section` + `engine_names.rs` `d189_extras`), read strictly from the record's
 /// own content-addressed bytes so they are a pure function of it (rule 21).
-fn scope_owned_keys_into(name: Name, record: Key, bytes: &[u8], out: &mut Vec<blaze_cas::Key>) -> Result<usize, PublishError> {
+fn scope_owned_keys_into(
+    name: Name,
+    record: Key,
+    bytes: &[u8],
+    out: &mut Vec<blaze_cas::Key>,
+) -> Result<usize, PublishError> {
     let start = out.len();
     let refused = |why| PublishError::ScopeRecord { record, why };
     let view = match blaze_drive::record::open(bytes) {
@@ -98,8 +137,10 @@ fn scope_owned_keys_into(name: Name, record: Key, bytes: &[u8], out: &mut Vec<bl
     if view.name != name {
         return Err(PublishError::InvalidPayload { record, what: "scope belongs to another task" });
     }
-    let parts = crate::names::sections::sections(view.payload).map_err(|why| refused(ScopeRecordWhy::Sections(why)))?;
-    let directory = blaze_scope::expansion_records::Directory::open(parts.expansions).map_err(|why| refused(ScopeRecordWhy::Directory(why)))?;
+    let parts = crate::names::sections::sections(view.payload)
+        .map_err(|why| refused(ScopeRecordWhy::Sections(why)))?;
+    let directory = blaze_scope::expansion_records::Directory::open(parts.expansions)
+        .map_err(|why| refused(ScopeRecordWhy::Directory(why)))?;
     let d189 = crate::engine_body_plan::d189_parts_of(view.name, &view);
     out.reserve(directory.len().saturating_add(if d189.is_some() { 3 } else { 0 }));
     for i in 0..directory.len() {
@@ -107,7 +148,13 @@ fn scope_owned_keys_into(name: Name, record: Key, bytes: &[u8], out: &mut Vec<bl
         out.push(blaze_cas::Key(entry.record));
     }
     let listed_start = out.len();
-    if let Some(crate::engine_body_plan::CrateD189Parts { held_bodies, held_count: _, tree_record, effect_items }) = d189 {
+    if let Some(crate::engine_body_plan::CrateD189Parts {
+        held_bodies,
+        held_count: _,
+        tree_record,
+        effect_items,
+    }) = d189
+    {
         out.push(blaze_cas::Key(held_bodies.0));
         out.push(blaze_cas::Key(tree_record.0));
         if let Some(effect_items) = effect_items {
@@ -123,7 +170,10 @@ fn scope_owned_keys_into(name: Name, record: Key, bytes: &[u8], out: &mut Vec<bl
     // Only the inline links digest can legitimately contribute no store key.
     let links = Name::links_of(name);
     if view.parts().filter(|part| part.name != links).count() != out.len() - listed_start {
-        return Err(PublishError::InvalidPayload { record, what: "incomplete, duplicate or unknown scope sidecar" });
+        return Err(PublishError::InvalidPayload {
+            record,
+            what: "incomplete, duplicate or unknown scope sidecar",
+        });
     }
     Ok(owned)
 }
@@ -143,7 +193,9 @@ fn verify_scope_record_owned(
 ) -> Result<usize, PublishError> {
     let owned_from = out.len();
     let read = lent
-        .with_bytes(&blaze_cas::Key(record.0), |_, _, bytes| scope_owned_keys_into(name, record, bytes, out))
+        .with_bytes(&blaze_cas::Key(record.0), |_, _, bytes| {
+            scope_owned_keys_into(name, record, bytes, out)
+        })
         .map_err(PublishError::Cas)?;
     let owned = match read {
         Some(read) => read?,
@@ -169,54 +221,83 @@ pub(crate) fn verify_page_record(
     record: Key,
     out: &mut Vec<blaze_cas::Key>,
 ) -> Result<(usize, bool), PublishError> {
-    use blaze_drive::{Kind, Locate, record::Stored};
     use crate::engine_body_facts::{self, BodyFacts};
+    use blaze_drive::{Kind, Locate, record::Stored};
 
     match name.kind {
-        Kind::CrateScope => return verify_scope_record_owned(lent, name, record, out).map(|owned| (owned, false)),
+        Kind::CrateScope => {
+            return verify_scope_record_owned(lent, name, record, out).map(|owned| (owned, false));
+        }
         Kind::BodyCheck | Kind::Signature => {}
         // Fetch is the engine's source receipt. The pack manifest of the drive
         // protocol is not persisted in an engine answer.
-        Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems | Kind::ModuleScope
-        | Kind::Group | Kind::Expansion | Kind::ImplBucket | Kind::Code | Kind::Test
-        | Kind::MacroModule | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links
-        | Kind::Native | Kind::Given | Kind::Lint => return Ok((0, false)),
+        Kind::Units
+        | Kind::UnitGraph
+        | Kind::Fetch
+        | Kind::FileItems
+        | Kind::ModuleScope
+        | Kind::Group
+        | Kind::Expansion
+        | Kind::ImplBucket
+        | Kind::Code
+        | Kind::Test
+        | Kind::MacroModule
+        | Kind::Surface
+        | Kind::Owners
+        | Kind::Script
+        | Kind::Links
+        | Kind::Native
+        | Kind::Given
+        | Kind::Lint => return Ok((0, false)),
     }
     let start = out.len();
     let invalid = |what| PublishError::InvalidPayload { record, what };
     let missing = |key| PublishError::MissingPayload { name, record, key };
-    let shared = lent.with_bytes(&blaze_cas::Key(record.0), |_, _, bytes| {
-        let view = match blaze_drive::record::open(bytes) {
-            Ok(Stored::Whole(view)) => view,
-            Ok(Stored::Shape(_)) => return Err(invalid("run facts require a whole drive record")),
-            Err(_) => return Err(invalid("invalid drive record for run facts")),
-        };
-        if name.kind == Kind::Signature {
-            // A shared constructor record names its backing Names/Heads shard
-            // and all members' BSD1 parts. Its closure must be row-independent.
-            if view.name != name {
-                if view.name != Name::new(Kind::Signature, view.source) {
-                    return Err(invalid("signature belongs to another task"));
+    let shared = lent
+        .with_bytes(&blaze_cas::Key(record.0), |_, _, bytes| {
+            let view = match blaze_drive::record::open(bytes) {
+                Ok(Stored::Whole(view)) => view,
+                Ok(Stored::Shape(_)) => {
+                    return Err(invalid("run facts require a whole drive record"));
                 }
-                out.push(blaze_cas::Key(view.source));
-            }
-            for part in view.parts() {
-                match part.locate {
-                    Locate::Source(id) => out.push(blaze_cas::Key(id)),
-                    Locate::File { .. } | Locate::Key(_) => return Err(invalid("invalid signature semantic dependency")),
+                Err(_) => return Err(invalid("invalid drive record for run facts")),
+            };
+            if name.kind == Kind::Signature {
+                // A shared constructor record names its backing Names/Heads shard
+                // and all members' BSD1 parts. Its closure must be row-independent.
+                if view.name != name {
+                    if view.name != Name::new(Kind::Signature, view.source) {
+                        return Err(invalid("signature belongs to another task"));
+                    }
+                    out.push(blaze_cas::Key(view.source));
                 }
+                for part in view.parts() {
+                    match part.locate {
+                        Locate::Source(id) => out.push(blaze_cas::Key(id)),
+                        Locate::File { .. } | Locate::Key(_) => {
+                            return Err(invalid("invalid signature semantic dependency"));
+                        }
+                    }
+                }
+            } else if view.name != name {
+                return Err(invalid("body facts belong to another task"));
             }
-        } else if view.name != name {
-            return Err(invalid("body facts belong to another task"));
-        }
-        let facts = crate::engine_run_answer::facts_of(name, view.payload).map_err(invalid)?;
-        let BodyFacts { class: _, covers: _, typed, body_ir, semantic_deps } =
-            engine_body_facts::read(facts).map_err(|_| invalid("malformed BRF2 run facts"))?;
-        if let Some(key) = typed { out.push(blaze_cas::Key(key.0)); }
-        if let Some(key) = body_ir { out.push(key); }
-        if let Some(key) = semantic_deps { out.push(blaze_cas::Key(key.0)); }
-        Ok(view.name != name)
-    }).map_err(PublishError::Cas)?.ok_or_else(|| missing(record))??;
+            let facts = crate::engine_run_answer::facts_of(name, view.payload).map_err(invalid)?;
+            let BodyFacts { class: _, covers: _, typed, body_ir, semantic_deps } =
+                engine_body_facts::read(facts).map_err(|_| invalid("malformed BRF2 run facts"))?;
+            if let Some(key) = typed {
+                out.push(blaze_cas::Key(key.0));
+            }
+            if let Some(key) = body_ir {
+                out.push(key);
+            }
+            if let Some(key) = semantic_deps {
+                out.push(blaze_cas::Key(key.0));
+            }
+            Ok(view.name != name)
+        })
+        .map_err(PublishError::Cas)?
+        .ok_or_else(|| missing(record))??;
     for &child in &out[start..] {
         if lent.tag_of(&child).map_err(PublishError::Cas)?.is_none() {
             return Err(missing(Key(child.0)));
@@ -231,7 +312,7 @@ pub(crate) use pages::PagesAnswer;
 #[cfg(test)]
 mod pages {
 
-use core::sync::atomic::{AtomicU64, Ordering};
+    use core::sync::atomic::{AtomicU64, Ordering};
 
     use blaze_answer::{CellDigest, Flags, Serial, TreeDigest};
     use blaze_drive::cells::Cell;
@@ -288,11 +369,19 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
     impl<'k, 'a> PagesAnswer<'k, 'a> {
         /// `bytes`: the pages' bytes `load_answer` read (`Root::bytes`): the load touched them all.
-        pub(crate) fn new(kept: &'k Kept<'a>, bytes: u64, facts: Facts, answered: Option<TreeDigest>) -> PagesAnswer<'k, 'a> {
+        pub(crate) fn new(
+            kept: &'k Kept<'a>,
+            bytes: u64,
+            facts: Facts,
+            answered: Option<TreeDigest>,
+        ) -> PagesAnswer<'k, 'a> {
             let answer = &kept.answer;
             let counters = Counters::default();
             Counters::add(&counters.rows, len64(answer.rows.len()));
-            Counters::add(&counters.reads, answer.rows.values().map(|row| len64(row.reads.len())).sum::<u64>());
+            Counters::add(
+                &counters.reads,
+                answer.rows.values().map(|row| len64(row.reads.len())).sum::<u64>(),
+            );
             Counters::add(&counters.bytes, bytes);
             PagesAnswer { kept, facts, answered, counters }
         }
@@ -396,7 +485,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
             if owed.is_some() {
                 flags |= Flags::OWED;
             }
-            let (phase, file, source) = owed.map_or((row.phase, row.file, row.source), |planned| (planned.phase, planned.file, planned.source));
+            let (phase, file, source) = owed.map_or((row.phase, row.file, row.source), |planned| {
+                (planned.phase, planned.file, planned.source)
+            });
             Ok(Some(LastRow {
                 key: row.key,
                 out: row.out,
@@ -466,7 +557,10 @@ use core::sync::atomic::{AtomicU64, Ordering};
             }
         }
 
-        fn seen(&self, task: Name) -> Option<core::iter::Copied<core::slice::Iter<'_, (CellId, ContentId)>>> {
+        fn seen(
+            &self,
+            task: Name,
+        ) -> Option<core::iter::Copied<core::slice::Iter<'_, (CellId, ContentId)>>> {
             let reads = match self.kept.answer.rows.get(&task) {
                 Some(row) => &row.reads[..],
                 None if self.kept.answer.owed_tasks.contains_key(&task) => &[],
@@ -508,7 +602,12 @@ use core::sync::atomic::{AtomicU64, Ordering};
         fn with_findings(&self) -> Result<CapVec<(Name, u32)>, LastError> {
             let answer = &self.kept.answer;
             let mut out = std::vec::Vec::new();
-            out.extend(answer.with_findings.iter().map(|name| (*name, answer.rows.get(name).map_or(0, |row| row.findings))));
+            out.extend(
+                answer
+                    .with_findings
+                    .iter()
+                    .map(|name| (*name, answer.rows.get(name).map_or(0, |row| row.findings))),
+            );
             Ok(out)
         }
 

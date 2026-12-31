@@ -110,24 +110,48 @@ fn local_macro_param(log: u8, block: u8) -> u8 {
 /// Each free fn by its path from the root; `Some(true)`: must check clean, `Some(false)`: must
 /// be E0425 (`UnresolvedPath`), `None`: a probe, printed only.
 const FREE: [(&[&str], Option<bool>, &str); 8] = [
-    (&["made", "inner"], Some(true), "group 1: `BYTECODE` from its own module, a `#[rustfmt::skip]` static of an expansion"),
+    (
+        &["made", "inner"],
+        Some(true),
+        "group 1: `BYTECODE` from its own module, a `#[rustfmt::skip]` static of an expansion",
+    ),
     (&["outer"], Some(true), "group 1: `made::BYTECODE` from outside its module"),
-    (&["outer_const"], Some(true), "group 1: a `#[rustfmt::skip]` const of an expansion, from outside"),
+    (
+        &["outer_const"],
+        Some(true),
+        "group 1: a `#[rustfmt::skip]` const of an expansion, from outside",
+    ),
     (&["tr_value"], Some(true), "group 4: `let f = Tr::m;` and `Tr::m(&x)`"),
-    (&["tr_value_reexported"], Some(true), "group 4: the same through `pub use` of a nested module's trait"),
+    (
+        &["tr_value_reexported"],
+        Some(true),
+        "group 4: the same through `pub use` of a nested module's trait",
+    ),
     (&["missing"], Some(false), "a name no module declares stays E0425"),
     (&["missing_method"], Some(false), "a trait's fn it does not declare stays E0425"),
-    (&["local_macro_param"], None, "group 3 probe: a body-local macro's template naming the fn's parameters (blaze-zir hygiene)"),
+    (
+        &["local_macro_param"],
+        None,
+        "group 3 probe: a body-local macro's template naming the fn's parameters (blaze-zir hygiene)",
+    ),
 ];
 
 #[test]
 fn e0425_value_paths() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/vals/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "vals", dir: "/vals/", root: "/vals/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "vals",
+        dir: "/vals/",
+        root: "/vals/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -142,11 +166,15 @@ fn e0425_value_paths() {
     let mut bodies = Vec::new();
     for (path, want, proves) in FREE {
         let shown = path.join("::");
-        let Some(key) = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: path })
-            .ok()
-            .and_then(|f| f.whole(path.len()))
-            .map(|d| d.key)
-        else {
+        let Some(key) = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: path },
+        )
+        .ok()
+        .and_then(|f| f.whole(path.len()))
+        .map(|d| d.key) else {
             notes.push(format!("{shown}: not found from the crate's root ({proves})"));
             if want.is_some() {
                 failed.push(shown);
@@ -172,7 +200,15 @@ fn e0425_value_paths() {
         let view = body.lowered.view();
         let spell = crate::must_ok(Spelling::of(&view), "spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let said = match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => format!("Ok with {} diagnostics", done.diags.len()),
@@ -186,12 +222,19 @@ fn e0425_value_paths() {
                 notes.push(format!("{name}: {brief}"));
                 let ok = if *w { said == "clean" } else { said.contains("UnresolvedPath") };
                 if !ok {
-                    notes.push(format!("  wanted {}: {proves}", if *w { "clean" } else { "UnresolvedPath (E0425)" }));
+                    notes.push(format!(
+                        "  wanted {}: {proves}",
+                        if *w { "clean" } else { "UnresolvedPath (E0425)" }
+                    ));
                     failed.push(name.clone());
                 }
             }
         }
     }
     println!("{}", notes.join("\n"));
-    assert!(failed.is_empty(), "bodies that did not say what they must: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "bodies that did not say what they must: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

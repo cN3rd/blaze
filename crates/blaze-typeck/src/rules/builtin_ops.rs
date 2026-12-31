@@ -83,17 +83,43 @@ pub(crate) enum Decision {
 /// The shape of a resolved type's top level.
 pub(crate) fn shape(v: TyView) -> Shape {
     match v {
-        TyView::Int(_) | TyView::Uint(_) | TyView::Infer(Var { kind: VarKind::Int, .. }) => Shape::Integral,
+        TyView::Int(_) | TyView::Uint(_) | TyView::Infer(Var { kind: VarKind::Int, .. }) => {
+            Shape::Integral
+        }
         TyView::Float(_) | TyView::Infer(Var { kind: VarKind::Float, .. }) => Shape::Floating,
         TyView::Bool => Shape::Bool,
         TyView::Char => Shape::Char,
-        TyView::Str | TyView::Never | TyView::Tuple(..) | TyView::Record(..) | TyView::Union(..) | TyView::Ref(..)
-        | TyView::OutRef(..) | TyView::Ptr(..) | TyView::Array(..) | TyView::Slice(..) | TyView::Pat(..)
-        | TyView::Adt(..) | TyView::FnDef(..) | TyView::FnPtr(..) | TyView::Closure(..) | TyView::ClosureOf { .. }
-        | TyView::CoroutineOf { .. } | TyView::Future(..) | TyView::Param(..) | TyView::Alias { .. }
-        | TyView::Opaque(..) | TyView::Infer(..) | TyView::Error | TyView::ConstValue { .. }
-        | TyView::ConstParam(..) | TyView::ConstInfer(..) | TyView::Dynamic(..) | TyView::ExTrait(..)
-        | TyView::ExProj { .. } | TyView::ExAuto(..) | TyView::Foreign(..) => Shape::Other,
+        TyView::Str
+        | TyView::Never
+        | TyView::Tuple(..)
+        | TyView::Record(..)
+        | TyView::Union(..)
+        | TyView::Ref(..)
+        | TyView::OutRef(..)
+        | TyView::Ptr(..)
+        | TyView::Array(..)
+        | TyView::Slice(..)
+        | TyView::Pat(..)
+        | TyView::Adt(..)
+        | TyView::FnDef(..)
+        | TyView::FnPtr(..)
+        | TyView::Closure(..)
+        | TyView::ClosureOf { .. }
+        | TyView::CoroutineOf { .. }
+        | TyView::Future(..)
+        | TyView::Param(..)
+        | TyView::Alias { .. }
+        | TyView::Opaque(..)
+        | TyView::Infer(..)
+        | TyView::Error
+        | TyView::ConstValue { .. }
+        | TyView::ConstParam(..)
+        | TyView::ConstInfer(..)
+        | TyView::Dynamic(..)
+        | TyView::ExTrait(..)
+        | TyView::ExProj { .. }
+        | TyView::ExAuto(..)
+        | TyView::Foreign(..) => Shape::Other,
     }
 }
 
@@ -160,28 +186,80 @@ mod tests {
     fn the_reference_table_by_shape() {
         use Shape::{Bool, Char, Floating, Integral, Other};
         // (a) arithmetic
-        assert_eq!(classify(BinOp::Add, false, Integral, Integral), B_UNIFY_LEFT, "{{integer}} + u8");
-        assert_eq!(classify(BinOp::Mul, false, Floating, Floating), B_UNIFY_LEFT, "1.0 * x, x: f32");
-        assert_eq!(classify(BinOp::Add, false, Integral, Floating), Decision::Ask, "1 + 1.0 is not built in");
-        assert_eq!(classify(BinOp::Add, false, Bool, Bool), Decision::Ask, "bool + bool is not built in");
-        assert_eq!(classify(BinOp::Add, false, Integral, Other), Decision::Ask, "1 + &u32 asks the solver");
+        assert_eq!(
+            classify(BinOp::Add, false, Integral, Integral),
+            B_UNIFY_LEFT,
+            "{{integer}} + u8"
+        );
+        assert_eq!(
+            classify(BinOp::Mul, false, Floating, Floating),
+            B_UNIFY_LEFT,
+            "1.0 * x, x: f32"
+        );
+        assert_eq!(
+            classify(BinOp::Add, false, Integral, Floating),
+            Decision::Ask,
+            "1 + 1.0 is not built in"
+        );
+        assert_eq!(
+            classify(BinOp::Add, false, Bool, Bool),
+            Decision::Ask,
+            "bool + bool is not built in"
+        );
+        assert_eq!(
+            classify(BinOp::Add, false, Integral, Other),
+            Decision::Ask,
+            "1 + &u32 asks the solver"
+        );
         // (b) bit operators
         assert_eq!(classify(BinOp::BitAnd, false, Integral, Integral), B_UNIFY_LEFT, "1 & 2");
         assert_eq!(classify(BinOp::BitXor, false, Bool, Bool), B_UNIFY_LEFT, "true ^ b");
-        assert_eq!(classify(BinOp::BitOr, false, Floating, Floating), Decision::Ask, "f32 | f32: no float row");
+        assert_eq!(
+            classify(BinOp::BitOr, false, Floating, Floating),
+            Decision::Ask,
+            "f32 | f32: no float row"
+        );
         // (c) shifts
-        assert_eq!(classify(BinOp::Shl, false, Integral, Integral), Decision::Builtin { unify: false, yields: Yields::Left }, "1 << 2u8");
+        assert_eq!(
+            classify(BinOp::Shl, false, Integral, Integral),
+            Decision::Builtin { unify: false, yields: Yields::Left },
+            "1 << 2u8"
+        );
         assert_eq!(classify(BinOp::Shr, false, Floating, Integral), Decision::Ask, "1.0 >> 2");
         // (d) comparisons
-        assert_eq!(classify(BinOp::Eq, false, Integral, Integral), Decision::Builtin { unify: true, yields: Yields::Bool }, "a == 0");
-        assert_eq!(classify(BinOp::Lt, false, Char, Char), Decision::Builtin { unify: true, yields: Yields::Bool }, "'a' < c");
+        assert_eq!(
+            classify(BinOp::Eq, false, Integral, Integral),
+            Decision::Builtin { unify: true, yields: Yields::Bool },
+            "a == 0"
+        );
+        assert_eq!(
+            classify(BinOp::Lt, false, Char, Char),
+            Decision::Builtin { unify: true, yields: Yields::Bool },
+            "'a' < c"
+        );
         assert_eq!(classify(BinOp::Eq, false, Integral, Char), Decision::Ask, "1 == 'c'");
-        assert_eq!(classify(BinOp::Eq, false, Other, Other), Decision::Ask, "&u8 == &u8 asks the solver");
+        assert_eq!(
+            classify(BinOp::Eq, false, Other, Other),
+            Decision::Ask,
+            "&u8 == &u8 asks the solver"
+        );
         // (e) compound assignment
-        assert_eq!(classify(BinOp::Add, true, Integral, Integral), Decision::Builtin { unify: true, yields: Yields::Unit }, "a += 1");
-        assert_eq!(classify(BinOp::Shl, true, Integral, Integral), Decision::Builtin { unify: false, yields: Yields::Unit }, "a <<= 1");
+        assert_eq!(
+            classify(BinOp::Add, true, Integral, Integral),
+            Decision::Builtin { unify: true, yields: Yields::Unit },
+            "a += 1"
+        );
+        assert_eq!(
+            classify(BinOp::Shl, true, Integral, Integral),
+            Decision::Builtin { unify: false, yields: Yields::Unit },
+            "a <<= 1"
+        );
         // (f) lazy
-        assert_eq!(classify(BinOp::And, false, Bool, Bool), Decision::Lazy, "&& is no operator trait");
+        assert_eq!(
+            classify(BinOp::And, false, Bool, Bool),
+            Decision::Lazy,
+            "&& is no operator trait"
+        );
         // deferral
         assert!(defers(BinOp::Add, false, Integral), "{{integer}} + ? may be built in");
         assert!(!defers(BinOp::Shl, false, Floating), "1.0 << ? is never built in");

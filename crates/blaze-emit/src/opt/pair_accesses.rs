@@ -24,7 +24,13 @@ struct PairAccess {
 
 impl PairAccess {
     fn decode(op: MOp, flags: MInstFlags) -> Option<Self> {
-        let access = if let MOp::Ldr { dst, addr: AddrMode::BaseOff { base, off }, size, signed: false } = op {
+        let access = if let MOp::Ldr {
+            dst,
+            addr: AddrMode::BaseOff { base, off },
+            size,
+            signed: false,
+        } = op
+        {
             Self { reg: dst, base, off, size, store: false }
         } else if let MOp::Str { src, addr: AddrMode::BaseOff { base, off }, size } = op {
             Self { reg: src, base, off, size, store: true }
@@ -74,11 +80,23 @@ impl PairAccess {
         let size = self.size;
         Some(if self.store {
             MOp::Stp {
-                src0: low.reg, src1: high.reg, base, off, size, post_idx: false, pre_idx: false,
+                src0: low.reg,
+                src1: high.reg,
+                base,
+                off,
+                size,
+                post_idx: false,
+                pre_idx: false,
             }
         } else {
             MOp::Ldp {
-                dst0: low.reg, dst1: high.reg, base, off, size, post_idx: false, pre_idx: false,
+                dst0: low.reg,
+                dst1: high.reg,
+                base,
+                off,
+                size,
+                post_idx: false,
+                pre_idx: false,
             }
         })
     }
@@ -99,21 +117,85 @@ fn can_cross(op: MOp) -> bool {
     match op {
         // Even a plain read can fault before the load we would hoist.
         MOp::Ldr { .. } | MOp::Ldp { .. } => false,
-        MOp::Str { .. } | MOp::Stp { .. } | MOp::Ldar { .. } | MOp::Stlr { .. } | MOp::LseRmw { .. } | MOp::LseCas { .. }
-        | MOp::Ldxr { .. } | MOp::Stxr { .. } | MOp::Prfm { .. } | MOp::RawWord { .. } | MOp::ParallelCopy { .. }
-        | MOp::Bl | MOp::Blr { .. } | MOp::BExt | MOp::B { .. } | MOp::Br { .. } | MOp::BCond { .. } | MOp::Cbz { .. }
-        | MOp::Cbnz { .. } | MOp::Tbz { .. } | MOp::Tbnz { .. } | MOp::Ret | MOp::Brk { .. } | MOp::Udf => false,
-        MOp::Mov { .. } | MOp::MovImm { .. } | MOp::MovSp { .. } | MOp::AddImm { .. } | MOp::SubImm { .. }
-        | MOp::AddReg { .. } | MOp::SubReg { .. } | MOp::AddExt { .. } | MOp::SubExt { .. } | MOp::LogicalImm { .. }
-        | MOp::LogicalReg { .. } | MOp::Mvn { .. } | MOp::ShiftVar { .. } | MOp::Ubfm { .. } | MOp::Sbfm { .. }
-        | MOp::Bfxil { .. } | MOp::Extr { .. } | MOp::Rbit { .. } | MOp::Clz { .. } | MOp::Rev { .. } | MOp::Mul { .. }
-        | MOp::Madd { .. } | MOp::Msub { .. } | MOp::Umulh { .. } | MOp::Smulh { .. } | MOp::CarryAddSub { .. }
-        | MOp::Udiv { .. } | MOp::Sdiv { .. } | MOp::Umin { .. } | MOp::Umax { .. } | MOp::Smin { .. } | MOp::Smax { .. }
-        | MOp::CmpImm { .. } | MOp::CmpReg { .. } | MOp::TstImm { .. } | MOp::TstReg { .. } | MOp::CcmpImm { .. }
-        | MOp::CcmpReg { .. } | MOp::Csel { .. } | MOp::Csinc { .. } | MOp::Csinv { .. } | MOp::Csneg { .. }
-        | MOp::FpAlu { .. } | MOp::FpCmp { .. } | MOp::Fcsel { .. } | MOp::VecAlu { .. } | MOp::Adrp { .. }
-        | MOp::AddLo12 { .. } | MOp::AdrTable { .. } | MOp::Crc32 { .. } | MOp::Sha256H { .. } | MOp::Sha256H2 { .. }
-        | MOp::Sha256Su0 { .. } | MOp::Sha256Su1 { .. } | MOp::Nop => true,
+        MOp::Str { .. }
+        | MOp::Stp { .. }
+        | MOp::Ldar { .. }
+        | MOp::Stlr { .. }
+        | MOp::LseRmw { .. }
+        | MOp::LseCas { .. }
+        | MOp::Ldxr { .. }
+        | MOp::Stxr { .. }
+        | MOp::Prfm { .. }
+        | MOp::RawWord { .. }
+        | MOp::ParallelCopy { .. }
+        | MOp::Bl
+        | MOp::Blr { .. }
+        | MOp::BExt
+        | MOp::B { .. }
+        | MOp::Br { .. }
+        | MOp::BCond { .. }
+        | MOp::Cbz { .. }
+        | MOp::Cbnz { .. }
+        | MOp::Tbz { .. }
+        | MOp::Tbnz { .. }
+        | MOp::Ret
+        | MOp::Brk { .. }
+        | MOp::Udf => false,
+        MOp::Mov { .. }
+        | MOp::MovImm { .. }
+        | MOp::MovSp { .. }
+        | MOp::AddImm { .. }
+        | MOp::SubImm { .. }
+        | MOp::AddReg { .. }
+        | MOp::SubReg { .. }
+        | MOp::AddExt { .. }
+        | MOp::SubExt { .. }
+        | MOp::LogicalImm { .. }
+        | MOp::LogicalReg { .. }
+        | MOp::Mvn { .. }
+        | MOp::ShiftVar { .. }
+        | MOp::Ubfm { .. }
+        | MOp::Sbfm { .. }
+        | MOp::Bfxil { .. }
+        | MOp::Extr { .. }
+        | MOp::Rbit { .. }
+        | MOp::Clz { .. }
+        | MOp::Rev { .. }
+        | MOp::Mul { .. }
+        | MOp::Madd { .. }
+        | MOp::Msub { .. }
+        | MOp::Umulh { .. }
+        | MOp::Smulh { .. }
+        | MOp::CarryAddSub { .. }
+        | MOp::Udiv { .. }
+        | MOp::Sdiv { .. }
+        | MOp::Umin { .. }
+        | MOp::Umax { .. }
+        | MOp::Smin { .. }
+        | MOp::Smax { .. }
+        | MOp::CmpImm { .. }
+        | MOp::CmpReg { .. }
+        | MOp::TstImm { .. }
+        | MOp::TstReg { .. }
+        | MOp::CcmpImm { .. }
+        | MOp::CcmpReg { .. }
+        | MOp::Csel { .. }
+        | MOp::Csinc { .. }
+        | MOp::Csinv { .. }
+        | MOp::Csneg { .. }
+        | MOp::FpAlu { .. }
+        | MOp::FpCmp { .. }
+        | MOp::Fcsel { .. }
+        | MOp::VecAlu { .. }
+        | MOp::Adrp { .. }
+        | MOp::AddLo12 { .. }
+        | MOp::AdrTable { .. }
+        | MOp::Crc32 { .. }
+        | MOp::Sha256H { .. }
+        | MOp::Sha256H2 { .. }
+        | MOp::Sha256Su0 { .. }
+        | MOp::Sha256Su1 { .. }
+        | MOp::Nop => true,
     }
 }
 
@@ -136,8 +218,12 @@ fn partial_store(func: &MFunc, start: usize, i: usize, base: MReg, off: i32, byt
     for k in (start..i).rev() {
         let op = op_at(func, k);
         let flags = flags_at(func, k);
-        if flags.contains(MInstFlags::CALL) || flags.contains(MInstFlags::MEM_BARRIER)
-            || matches!(op, MOp::Bl | MOp::Blr { .. } | MOp::BExt | MOp::RawWord { is_mem_barrier: true, .. })
+        if flags.contains(MInstFlags::CALL)
+            || flags.contains(MInstFlags::MEM_BARRIER)
+            || matches!(
+                op,
+                MOp::Bl | MOp::Blr { .. } | MOp::BExt | MOp::RawWord { is_mem_barrier: true, .. }
+            )
         {
             break;
         }
@@ -149,14 +235,24 @@ fn partial_store(func: &MFunc, start: usize, i: usize, base: MReg, off: i32, byt
         } else if let MOp::Stp { base, off, size, post_idx: false, pre_idx: false, .. } = op {
             Some((base, i32::from(off), 2 * size.byte_size()))
         } else if let MOp::Str { size, .. } = op {
-            if size.byte_size() < bytes { return true; }
+            if size.byte_size() < bytes {
+                return true;
+            }
             None
         } else if let MOp::Stp { size, .. } = op {
-            if 2 * size.byte_size() < bytes { return true; }
+            if 2 * size.byte_size() < bytes {
+                return true;
+            }
             None
         } else if flags.contains(MInstFlags::MEM_WRITE)
-            || matches!(op, MOp::RawWord { .. } | MOp::Stlr { .. } | MOp::Stxr { .. }
-                | MOp::LseRmw { .. } | MOp::LseCas { .. })
+            || matches!(
+                op,
+                MOp::RawWord { .. }
+                    | MOp::Stlr { .. }
+                    | MOp::Stxr { .. }
+                    | MOp::LseRmw { .. }
+                    | MOp::LseCas { .. }
+            )
         {
             return true;
         } else {
@@ -185,7 +281,9 @@ pub(super) fn pair_accesses(func: &mut MFunc, stats: &mut MOptStats) {
     for bi in 0..func.block_order.len() {
         let Some((_, start, end)) = ordered_block_range(func, bi) else { continue };
         for i in start..end {
-            let Some(first) = PairAccess::decode(op_at(func, i), flags_at(func, i)) else { continue };
+            let Some(first) = PairAccess::decode(op_at(func, i), flags_at(func, i)) else {
+                continue;
+            };
             if (first.store && first.size == MemSize::Q128)
                 || motion_barrier(func, i)
                 || (!first.store && (first.reg == first.base || first.reg == MReg::P(PReg::FP)))
@@ -204,7 +302,8 @@ pub(super) fn pair_accesses(func: &mut MFunc, stats: &mut MOptStats) {
                 });
                 if let Some(pair) = candidate {
                     let (keep, remove) = if first.store { (j, i) } else { (i, j) };
-                    let access = if first.store { MInstFlags::MEM_WRITE } else { MInstFlags::MEM_READ };
+                    let access =
+                        if first.store { MInstFlags::MEM_WRITE } else { MInstFlags::MEM_READ };
                     let flags = access.union(flags_at(func, keep)).union(flags_at(func, remove));
                     set_at(&mut func.ops, keep, pair);
                     set_at(&mut func.flags, keep, flags);
@@ -212,14 +311,17 @@ pub(super) fn pair_accesses(func: &mut MFunc, stats: &mut MOptStats) {
                     stats.pairs_formed = stats.pairs_formed.saturating_add(1);
                     break;
                 }
-                if !can_cross(op) || flags.contains(MInstFlags::MEM_WRITE)
+                if !can_cross(op)
+                    || flags.contains(MInstFlags::MEM_WRITE)
                     || flags.contains(MInstFlags::MEM_READ)
                 {
                     break;
                 }
                 let mut clobber = false;
                 visit_op_defs(&op, &func.copy_pairs, |dst| {
-                    clobber |= dst == first.base || dst == MReg::SP || dst == MReg::P(PReg::FP)
+                    clobber |= dst == first.base
+                        || dst == MReg::SP
+                        || dst == MReg::P(PReg::FP)
                         || (first.store && dst == first.reg && dst != MReg::XZR);
                 });
                 if clobber {
@@ -232,10 +334,10 @@ pub(super) fn pair_accesses(func: &mut MFunc, stats: &mut MOptStats) {
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::must_ok_msg;
     use super::{AddrMode, MFunc, MInstFlags, MOp, MOptStats, MReg, MemSize, pair_accesses};
     use crate::opt::mfunc::{DEFAULT_RET_LIVE_GPRS, MFuncOpts, mencode, mverify};
     use crate::opt::mopt::optimize_mfunc;
+    use crate::test_support::must_ok_msg;
     use blaze_tier::Os;
 
     const A: MReg = MReg::gpr(0);
@@ -245,7 +347,9 @@ mod tests {
 
     fn block(ops: &[MOp]) -> MFunc {
         let mut func = MFunc::new(MFuncOpts {
-            os: Os::MacOs, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
+            os: Os::MacOs,
+            is_ssa: false,
+            ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
         });
         let entry = func.new_block(false);
         func.begin_block(entry);
@@ -305,7 +409,12 @@ mod tests {
     }
 
     fn load(dst: MReg, off: i32) -> MOp {
-        MOp::Ldr { dst, addr: AddrMode::BaseOff { base: BASE, off }, size: MemSize::X64, signed: false }
+        MOp::Ldr {
+            dst,
+            addr: AddrMode::BaseOff { base: BASE, off },
+            size: MemSize::X64,
+            signed: false,
+        }
     }
 
     fn store(src: MReg, off: i32) -> MOp {
@@ -358,20 +467,25 @@ mod tests {
         assert_eq!(pairs(&[load(A, 0), load(BASE, 8)]), 1);
         assert_eq!(pairs(&[store(A, 0), store(A, 8)]), 1);
         let vec_load = |off| MOp::Ldr {
-            dst: MReg::vec(1), addr: AddrMode::BaseOff { base: BASE, off },
-            size: MemSize::Q128, signed: false,
+            dst: MReg::vec(1),
+            addr: AddrMode::BaseOff { base: BASE, off },
+            size: MemSize::Q128,
+            signed: false,
         };
         assert_eq!(pairs(&[vec_load(0), vec_load(16)]), 0);
         // Never pair two 16-byte `str q` stores into a 32-byte `stp q`.
         let vec_store = |r, off| MOp::Str {
-            src: MReg::vec(r), addr: AddrMode::BaseOff { base: BASE, off },
+            src: MReg::vec(r),
+            addr: AddrMode::BaseOff { base: BASE, off },
             size: MemSize::Q128,
         };
         assert_eq!(pairs(&[vec_store(0, 0), vec_store(1, 16)]), 0);
         assert_eq!(pairs(&[vec_store(1, 16), vec_store(0, 0)]), 0);
         let signed = |off| MOp::Ldr {
-            dst: if off == 0 { A } else { B }, addr: AddrMode::BaseOff { base: BASE, off },
-            size: MemSize::W32, signed: true,
+            dst: if off == 0 { A } else { B },
+            addr: AddrMode::BaseOff { base: BASE, off },
+            size: MemSize::W32,
+            signed: true,
         };
         assert_eq!(pairs(&[signed(0), signed(4)]), 0);
     }
@@ -412,8 +526,13 @@ mod tests {
             signed: false,
         };
         let ldp = MOp::Ldp {
-            dst0: MReg::gpr(1), dst1: MReg::gpr(5), base: MReg::gpr(4), off: 0,
-            size: MemSize::X64, post_idx: false, pre_idx: false,
+            dst0: MReg::gpr(1),
+            dst1: MReg::gpr(5),
+            base: MReg::gpr(4),
+            off: 0,
+            size: MemSize::X64,
+            post_idx: false,
+            pre_idx: false,
         };
         for middle in [ldr(1, 4, 0), ldp] {
             let ops = [ldr(0, 3, 0), middle, ldr(2, 3, 8)];
@@ -435,17 +554,32 @@ mod tests {
             assert_eq!(run(&mut stores), 0);
         }
         for op in [
-            store(TMP, 4), store(TMP, 64), MOp::Bl, MOp::Ldar { dst: TMP, base: BASE, size: MemSize::X64 },
-            MOp::MovSp { dst: MReg::SP, src: TMP }, mov(MReg::gpr(29), TMP),
+            store(TMP, 4),
+            store(TMP, 64),
+            MOp::Bl,
+            MOp::Ldar { dst: TMP, base: BASE, size: MemSize::X64 },
+            MOp::MovSp { dst: MReg::SP, src: TMP },
+            mov(MReg::gpr(29), TMP),
             MOp::RawWord {
-                word: 0xd503_201f, defs_gpr: 0, uses_gpr: 0, defs_fp: 0, uses_fp: 0,
-                writes_flags: false, reads_flags: false, is_mem_barrier: false,
+                word: 0xd503_201f,
+                defs_gpr: 0,
+                uses_gpr: 0,
+                defs_fp: 0,
+                uses_fp: 0,
+                writes_flags: false,
+                reads_flags: false,
+                is_mem_barrier: false,
             },
         ] {
             assert_eq!(pairs(&[load(A, 0), op, load(B, 8)]), 0);
             assert_eq!(pairs(&[store(A, 0), op, store(B, 8)]), 0);
         }
-        for flag in [MInstFlags::VOLATILE, MInstFlags::MEM_BARRIER, MInstFlags::PINNED, MInstFlags::MAY_TRAP] {
+        for flag in [
+            MInstFlags::VOLATILE,
+            MInstFlags::MEM_BARRIER,
+            MInstFlags::PINNED,
+            MInstFlags::MAY_TRAP,
+        ] {
             for idx in 0..3 {
                 let mut func = block(&[load(A, 0), mov(TMP, A), load(B, 8)]);
                 func.flags[idx] = func.flags[idx].union(flag);
@@ -457,12 +591,19 @@ mod tests {
     #[test]
     fn partial_stores_block_forwarding_but_exact_pairs_do_not() {
         let narrow = |base, off| MOp::Str {
-            src: TMP, addr: AddrMode::BaseOff { base, off }, size: MemSize::W32,
+            src: TMP,
+            addr: AddrMode::BaseOff { base, off },
+            size: MemSize::W32,
         };
         for op in [
-            narrow(BASE, -2), narrow(BASE, 12), narrow(TMP, 128), store(A, 0),
+            narrow(BASE, -2),
+            narrow(BASE, 12),
+            narrow(TMP, 128),
+            store(A, 0),
             MOp::Str {
-                src: A, addr: AddrMode::ScaledIdx { base: BASE, idx: TMP, shift: 0 }, size: MemSize::W32,
+                src: A,
+                addr: AddrMode::ScaledIdx { base: BASE, idx: TMP, shift: 0 },
+                size: MemSize::W32,
             },
         ] {
             assert_eq!(pairs(&[op, load(B, 8), load(A, 0)]), 0);
@@ -473,7 +614,13 @@ mod tests {
         assert_eq!(pairs(&[store(A, 64), mov(BASE, TMP), load(A, 0), load(B, 8)]), 0);
         assert_eq!(pairs(&[store(A, 0), store(B, 8), load(A, 0), load(B, 8)]), 2);
         let stp = |size, off| MOp::Stp {
-            src0: A, src1: B, base: BASE, off, size, pre_idx: false, post_idx: false,
+            src0: A,
+            src1: B,
+            base: BASE,
+            off,
+            size,
+            pre_idx: false,
+            post_idx: false,
         };
         assert_eq!(pairs(&[stp(MemSize::X64, 0), load(A, 0), load(B, 8)]), 1);
         assert_eq!(pairs(&[stp(MemSize::X64, 16), load(A, 0), load(B, 8)]), 1);

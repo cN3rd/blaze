@@ -18,17 +18,19 @@
 //! strategy (rule 78): [`FromMeta`] at the command edge.
 
 use blaze_drive::{WireError, WireWhy};
-pub(crate) use blaze_driver::edition::source_slot::{AT_BL, AT_MOD_RS, BOTH, MODULE, module_slot_stem};
+pub(crate) use blaze_driver::edition::source_slot::{
+    AT_BL, AT_MOD_RS, BOTH, MODULE, module_slot_stem,
+};
 pub(crate) use blaze_driver::edition::source_slot::{
     alternate_paths, both_id, real_path, real_path_parts, split_above,
 };
 use blaze_ids::ContentId;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::vec::Vec;
 use std::io::{self, Read};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::vec::Vec;
 
 use crate::CliError;
 use crate::home::{self, Older};
@@ -71,7 +73,8 @@ fn read_c_probe_reply(
     active_answerer: &ContentId,
     active_sdk: &[u8; 32],
 ) -> Result<ContentId, CliError> {
-    let Some(active_pin) = blaze_proc_macro::probe_clang::active_clang_pin(crate::graph::TRIPLE) else {
+    let Some(active_pin) = blaze_proc_macro::probe_clang::active_clang_pin(crate::graph::TRIPLE)
+    else {
         return Ok(crate::engine_script_reads::NONE);
     };
     read_c_probe_reply_with(home, parsed, key_hex, active_answerer, &active_pin, active_sdk)
@@ -85,7 +88,10 @@ fn read_c_probe_reply_with(
     active_pin: &[u8; 32],
     active_sdk: &[u8; 32],
 ) -> Result<ContentId, CliError> {
-    if parsed.answerer != *active_answerer || parsed.clang != *active_pin || parsed.sdk != *active_sdk {
+    if parsed.answerer != *active_answerer
+        || parsed.clang != *active_pin
+        || parsed.sdk != *active_sdk
+    {
         return Ok(crate::engine_script_reads::NONE);
     }
     let Some(dir) = home else {
@@ -97,12 +103,16 @@ fn read_c_probe_reply_with(
     let path = dir.join("build-script/records/c-probe").join(key_hex);
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(crate::engine_script_reads::NONE),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(crate::engine_script_reads::NONE);
+        }
         Err(error) => return Err(CliError::Fs(error)),
     };
     let len_u64 = match file.metadata() {
         Ok(meta) => meta.len(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(crate::engine_script_reads::NONE),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(crate::engine_script_reads::NONE);
+        }
         Err(error) => return Err(CliError::Fs(error)),
     };
     if len_u64 > blaze_proc_macro::probe_clang::MAX_RECORD_BYTES {
@@ -110,7 +120,8 @@ fn read_c_probe_reply_with(
     }
     let mut raw = std::vec::Vec::with_capacity(len_u64 as usize);
     file.take(blaze_proc_macro::probe_clang::MAX_RECORD_BYTES + 1)
-        .read_to_end(&mut raw).map_err(CliError::Fs)?;
+        .read_to_end(&mut raw)
+        .map_err(CliError::Fs)?;
     if raw.len() as u64 > blaze_proc_macro::probe_clang::MAX_RECORD_BYTES {
         return Ok(crate::engine_script_reads::NONE);
     }
@@ -143,10 +154,13 @@ impl<'a> FactFiles<'a> {
             let id = match self.home_path {
                 Some(home) if self.home.is_some() => {
                     blaze_proc_macro::probe_clang::HermeticClangProbe::strategy_id_for_home(
-                        home, crate::graph::TRIPLE
+                        home,
+                        crate::graph::TRIPLE,
                     )
-                        .map_err(|_| CliError::Text { what: "cannot compute active c-probe runtime closure identity" })?
-                        .unwrap_or_else(blaze_proc_macro::probe_clang::HermeticClangProbe::strategy_id)
+                    .map_err(|_| CliError::Text {
+                        what: "cannot compute active c-probe runtime closure identity",
+                    })?
+                    .unwrap_or_else(blaze_proc_macro::probe_clang::HermeticClangProbe::strategy_id)
                 }
                 _ => blaze_proc_macro::probe_clang::HermeticClangProbe::strategy_id(),
             };
@@ -164,29 +178,44 @@ impl<'a> FactFiles<'a> {
                 if let Some(key_hex) = subject.rsplit('\n').next() {
                     let active_sdk = self.active_sdk_digest()?;
                     let active_answerer = self.active_answerer_id()?;
-                    return read_c_probe_reply(self.home, parsed, key_hex, &active_answerer, &active_sdk);
+                    return read_c_probe_reply(
+                        self.home,
+                        parsed,
+                        key_hex,
+                        &active_answerer,
+                        &active_sdk,
+                    );
                 }
             }
         }
         if path == SHIM_FILE {
             #[cfg(test)]
-            let fixture_image = TEST_FACT_INPUTS.with_borrow(|inputs| inputs.as_ref().and_then(|(_, image)| image.clone()));
+            let fixture_image = TEST_FACT_INPUTS
+                .with_borrow(|inputs| inputs.as_ref().and_then(|(_, image)| image.clone()));
             let installed = || {
                 #[cfg(test)]
                 if let Some(image) = fixture_image {
                     return Ok::<_, CliError>(image);
                 }
                 if let Some(dir) = self.exe_dir {
-                    return Ok::<_, CliError>(std::path::Path::new(dir).join(blaze_build_script::fact_shim::SHIM_NAME));
+                    return Ok::<_, CliError>(
+                        std::path::Path::new(dir).join(blaze_build_script::fact_shim::SHIM_NAME),
+                    );
                 }
-                let exe = std::env::current_exe().map_err(|_| CliError::Text { what: "cannot locate blaze to follow the native fact shim image" })?;
-                let dir = exe.parent().ok_or_else(|| CliError::Text { what: "blaze has no parent folder for its native fact shim" })?;
+                let exe = std::env::current_exe().map_err(|_| CliError::Text {
+                    what: "cannot locate blaze to follow the native fact shim image",
+                })?;
+                let dir = exe.parent().ok_or_else(|| CliError::Text {
+                    what: "blaze has no parent folder for its native fact shim",
+                })?;
                 Ok::<_, CliError>(dir.join(blaze_build_script::fact_shim::SHIM_NAME))
             };
             let shim = installed()?;
             return match blaze_proc_macro::native_facts::image_digest(&shim) {
                 Ok(digest) => Ok(digest),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(crate::engine_script_reads::NONE),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    Ok(crate::engine_script_reads::NONE)
+                }
                 Err(error) => Err(CliError::FactShim { kind: error.kind() }),
             };
         }
@@ -194,10 +223,17 @@ impl<'a> FactFiles<'a> {
         let setting = if let Some(setting) = &mut self.setting {
             setting
         } else {
-            let from_host = || command_spawn_setting(crate::graph::TRIPLE)
-                .map_err(|_| CliError::Text { what: "cannot obtain the command's pinned userland and clang setting to replay a build-script fact" });
+            let from_host = || {
+                command_spawn_setting(crate::graph::TRIPLE)
+                .map_err(|_| CliError::Text { what: "cannot obtain the command's pinned userland and clang setting to replay a build-script fact" })
+            };
             #[cfg(test)]
-            let read = TEST_FACT_INPUTS.with_borrow(|inputs| inputs.as_ref().map(|(pins, _)| blaze_proc_macro::spawn_route::SpawnSetting::facts_only(pins.clone())))
+            let read = TEST_FACT_INPUTS
+                .with_borrow(|inputs| {
+                    inputs.as_ref().map(|(pins, _)| {
+                        blaze_proc_macro::spawn_route::SpawnSetting::facts_only(pins.clone())
+                    })
+                })
                 .map_or_else(from_host, Ok)?;
             #[cfg(not(test))]
             let read = from_host()?;
@@ -209,11 +245,15 @@ impl<'a> FactFiles<'a> {
         if path == EXECUTOR_FILE {
             return Ok(setting.executor_id().unwrap_or(crate::engine_script_reads::NONE));
         }
-        let subject = path.strip_prefix(REPLY_FILES).ok_or_else(|| CliError::Text { what: "unknown file in the saved build-script fact mount" })?;
+        let subject = path.strip_prefix(REPLY_FILES).ok_or_else(|| CliError::Text {
+            what: "unknown file in the saved build-script fact mount",
+        })?;
         match fact_now(subject, setting.pins.as_ref()) {
             FactNow::Answer(Some(answer)) => Ok(answer),
             FactNow::Answer(None) | FactNow::NoPins => Ok(crate::engine_script_reads::NONE),
-            FactNow::NotAFact => Err(CliError::Text { what: "saved build-script reply names no question in the pinned fact table" }),
+            FactNow::NotAFact => Err(CliError::Text {
+                what: "saved build-script reply names no question in the pinned fact table",
+            }),
         }
     }
 }
@@ -225,12 +265,20 @@ std::thread_local! {
     static TEST_FACT_INPUTS: core::cell::RefCell<Option<TestFactInputs>> = const { core::cell::RefCell::new(None) };
 }
 #[cfg(test)]
-pub(crate) fn with_fact_inputs<R>(pins: &blaze_proc_macro::spawn_route::FactPins, image: Option<&std::path::Path>, run: impl FnOnce() -> R) -> R {
+pub(crate) fn with_fact_inputs<R>(
+    pins: &blaze_proc_macro::spawn_route::FactPins,
+    image: Option<&std::path::Path>,
+    run: impl FnOnce() -> R,
+) -> R {
     struct Restore(Option<TestFactInputs>);
     impl Drop for Restore {
-        fn drop(&mut self) { TEST_FACT_INPUTS.set(self.0.take()); }
+        fn drop(&mut self) {
+            TEST_FACT_INPUTS.set(self.0.take());
+        }
     }
-    let _restore = Restore(TEST_FACT_INPUTS.replace(Some((pins.clone(), image.map(std::path::Path::to_owned)))));
+    let _restore = Restore(
+        TEST_FACT_INPUTS.replace(Some((pins.clone(), image.map(std::path::Path::to_owned)))),
+    );
     run()
 }
 
@@ -276,7 +324,13 @@ impl Stamp {
             let [a, b, c, d, e, f, g, h] = *words.next()? else { return None };
             Some(u64::from_le_bytes([a, b, c, d, e, f, g, h]))
         };
-        Some(Stamp { len: part()?, mtime_ns: part()?, ctime_ns: part()?, ino: part()?, dev: part()? })
+        Some(Stamp {
+            len: part()?,
+            mtime_ns: part()?,
+            ctime_ns: part()?,
+            ino: part()?,
+            dev: part()?,
+        })
     }
 }
 
@@ -298,7 +352,13 @@ pub(crate) struct FromMeta {
 
 impl FromMeta {
     pub(crate) fn now() -> FromMeta {
-        FromMeta { swept_at_ns: SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos().min(u128::from(u64::MAX)) as u64 }
+        FromMeta {
+            swept_at_ns: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+                .min(u128::from(u64::MAX)) as u64,
+        }
     }
 }
 
@@ -316,7 +376,6 @@ impl Stamps for FromMeta {
         // HZ=100); APFS's in ns. Use the coarser bound on all filesystems.
         10_000_000
     }
-
 }
 
 /// A file's content id: re-exported from `blaze_zir::FILE_ITEMS_DOMAIN` (one digest of a file in
@@ -350,11 +409,8 @@ struct SourceBucket {
 
 const BUCKET_BYTES: usize = 1 << 20;
 const BUCKET_ENTRIES: usize = 256;
-static SOURCES: [parking_lot::Mutex<SourceBucket>; 256] = [const {
-    parking_lot::Mutex::new(SourceBucket {
-        bytes: 0, entries: Vec::new(),
-    })
-}; 256];
+static SOURCES: [parking_lot::Mutex<SourceBucket>; 256] =
+    [const { parking_lot::Mutex::new(SourceBucket { bytes: 0, entries: Vec::new() }) }; 256];
 
 fn remember_source(path: &str, digest: ContentId, data: &[u8]) {
     if !edition::is_source_path(path) || data.len() > BUCKET_BYTES {
@@ -370,7 +426,8 @@ fn remember_source(path: &str, digest: ContentId, data: &[u8]) {
     let mut expired = 0;
     let mut retained = bucket.bytes;
     for (_, source) in bucket.entries.iter() {
-        if retained + text.len() <= BUCKET_BYTES && bucket.entries.len() - expired < BUCKET_ENTRIES {
+        if retained + text.len() <= BUCKET_BYTES && bucket.entries.len() - expired < BUCKET_ENTRIES
+        {
             break;
         }
         retained -= source.text.as_str().len();
@@ -384,13 +441,17 @@ fn remember_source(path: &str, digest: ContentId, data: &[u8]) {
 fn cached_source(path: &[u8], matches: impl Fn(ContentId) -> bool) -> Option<SourceSnapshot> {
     let id = blaze_drive::Name::file(path).subject;
     let bucket = SOURCES.get(usize::from(id.0[0]))?.lock();
-    bucket.entries.iter().rev().find_map(|(key, source)| {
-        (*key == id && matches(source.digest)).then(|| source.clone())
-    })
+    bucket
+        .entries
+        .iter()
+        .rev()
+        .find_map(|(key, source)| (*key == id && matches(source.digest)).then(|| source.clone()))
 }
 
 pub(crate) fn outlined_source(one: &crate::engine_tasks::Outlined) -> Option<SourceSnapshot> {
-    cached_source(&one.path, |digest| crate::engine_tasks::edition_source(digest, one.edition) == one.source)
+    cached_source(&one.path, |digest| {
+        crate::engine_tasks::edition_source(digest, one.edition) == one.source
+    })
 }
 
 const LISTING_DOMAIN: &str = "blaze-cli listing 1";
@@ -481,13 +542,20 @@ impl LeafKind {
     /// read a separately projected, writable directory, even on GitHub runs.
     pub(crate) fn in_snapshot(self, path: &str) -> bool {
         matches!(self, Self::Slot | Self::Manifest | Self::MacroFile | Self::Listing)
-            && !path.starts_with('/') && split_above(path).is_none()
+            && !path.starts_with('/')
+            && split_above(path).is_none()
     }
 
     /// A row a build script's read made: followed by engine_script_reads.rs `now`, read by a
     /// `Given` cell and never by the layout.
     pub(crate) fn by_script(self) -> bool {
-        matches!(self, LeafKind::ScriptFile | LeafKind::ScriptListing | LeafKind::ScriptStat | LeafKind::ScriptGit)
+        matches!(
+            self,
+            LeafKind::ScriptFile
+                | LeafKind::ScriptListing
+                | LeafKind::ScriptStat
+                | LeafKind::ScriptGit
+        )
     }
 }
 
@@ -559,7 +627,10 @@ impl CapTexts {
     }
 
     pub(crate) fn try_push(&mut self, text: &str) -> Result<u32, &'static str> {
-        let end = self.bytes.len().checked_add(text.len())
+        let end = self
+            .bytes
+            .len()
+            .checked_add(text.len())
             .and_then(|end| u32::try_from(end).ok())
             .ok_or("sweep text exceeds 4 GiB")?;
         let index = u32::try_from(self.len()).map_err(|_| "too many sweep text entries")?;
@@ -639,7 +710,11 @@ impl Rows {
         self.rows
             .iter()
             .rev()
-            .find(|leaf| leaf.kind == LeafKind::Manifest && Self::is_lock_row(self.path(leaf)) && !leaf.absent())
+            .find(|leaf| {
+                leaf.kind == LeafKind::Manifest
+                    && Self::is_lock_row(self.path(leaf))
+                    && !leaf.absent()
+            })
             .map(|leaf| leaf.id)
     }
 
@@ -647,7 +722,14 @@ impl Rows {
         self.names.text(leaf.path as usize)
     }
 
-    pub(crate) fn push(&mut self, kind: LeafKind, flags: u8, path: &str, stamp: Option<Stamp>, id: ContentId) {
+    pub(crate) fn push(
+        &mut self,
+        kind: LeafKind,
+        flags: u8,
+        path: &str,
+        stamp: Option<Stamp>,
+        id: ContentId,
+    ) {
         let path = self.names.push(path);
         self.rows.push(Leaf { kind, flags, path, stamp, id });
     }
@@ -671,7 +753,9 @@ pub(crate) fn units_source<'r>(rows: impl Iterator<Item = (&'r str, &'r Leaf)>) 
     let mut sorted = std::vec::Vec::new();
     // A build script's read is a cell its script reads, and a post-graph macro closure row is
     // tracked per `MacroModule` task: neither enters the layout's source.
-    sorted.extend(rows.filter(|(_, leaf)| leaf.kind != LeafKind::Slot && !leaf.kind.by_script() && !leaf.post_graph_macro()));
+    sorted.extend(rows.filter(|(_, leaf)| {
+        leaf.kind != LeafKind::Slot && !leaf.kind.by_script() && !leaf.post_graph_macro()
+    }));
     sorted.sort_unstable_by(|a, b| (a.1.kind, a.0).cmp(&(b.1.kind, b.0)));
     let mut h = blaze_ids::Hasher::new(UNITS_SOURCE_DOMAIN);
     for (path, leaf) in sorted.iter() {
@@ -699,10 +783,15 @@ pub(crate) fn look(
 }
 
 fn checkout_path(root: &Path, path: &str) -> Result<std::path::PathBuf, Unread> {
-    if path.is_empty() || Path::new(path).is_absolute()
-        || (split_above(path).is_none() && path.split('/').any(|part| matches!(part, "" | "." | "..")))
+    if path.is_empty()
+        || Path::new(path).is_absolute()
+        || (split_above(path).is_none()
+            && path.split('/').any(|part| matches!(part, "" | "." | "..")))
     {
-        return Err(Unread::Fs(io::Error::new(io::ErrorKind::InvalidInput, "invalid checkout-relative path")));
+        return Err(Unread::Fs(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid checkout-relative path",
+        )));
     }
     Ok(root.join(path))
 }
@@ -711,10 +800,19 @@ fn metadata_stat(meta: &std::fs::Metadata) -> Stat {
     #[cfg(unix)]
     let stamp = {
         use std::os::unix::fs::MetadataExt;
-        let ns = |secs: i64, nanos: i64| u64::try_from(secs).unwrap_or(0).saturating_mul(1_000_000_000)
-            .saturating_add(u64::try_from(nanos).unwrap_or(0));
-        Some(Stamp { len: meta.len(), mtime_ns: ns(meta.mtime(), meta.mtime_nsec()),
-            ctime_ns: ns(meta.ctime(), meta.ctime_nsec()), ino: meta.ino(), dev: meta.dev() })
+        let ns = |secs: i64, nanos: i64| {
+            u64::try_from(secs)
+                .unwrap_or(0)
+                .saturating_mul(1_000_000_000)
+                .saturating_add(u64::try_from(nanos).unwrap_or(0))
+        };
+        Some(Stamp {
+            len: meta.len(),
+            mtime_ns: ns(meta.mtime(), meta.mtime_nsec()),
+            ctime_ns: ns(meta.ctime(), meta.ctime_nsec()),
+            ino: meta.ino(),
+            dev: meta.dev(),
+        })
     };
     #[cfg(not(unix))]
     let stamp = None;
@@ -732,13 +830,20 @@ pub(crate) fn stat_checkout_entry(root: &Path, path: &str) -> Result<Option<Stat
     let path = checkout_path(root, path)?;
     match std::fs::metadata(path) {
         Ok(meta) => Ok(Some(metadata_stat(&meta))),
-        Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => Ok(None),
+        Err(error)
+            if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) =>
+        {
+            Ok(None)
+        }
         Err(error) => Err(Unread::Fs(error)),
     }
 }
 
 /// Only `Ok(None)` permits a disk read. Absence in a complete tree is authoritative.
-pub(crate) fn read_active_tree(path: &str, into: &mut std::vec::Vec<u8>) -> Result<Option<usize>, Unread> {
+pub(crate) fn read_active_tree(
+    path: &str,
+    into: &mut std::vec::Vec<u8>,
+) -> Result<Option<usize>, Unread> {
     use crate::source_tree::Lookup;
     let Some(tree) = crate::source_tree::active_source_tree() else { return Ok(None) };
     match tree.read_file(path, into).map_err(Unread::Fs)? {
@@ -750,7 +855,11 @@ pub(crate) fn read_active_tree(path: &str, into: &mut std::vec::Vec<u8>) -> Resu
 
 /// Reads all bytes of a checkout-relative path or canonical above-checkout path
 /// (`"../../far/code.rs"`) into `into`.
-pub(crate) fn read_checkout_file(root: &Path, path: &str, into: &mut std::vec::Vec<u8>) -> Result<usize, Unread> {
+pub(crate) fn read_checkout_file(
+    root: &Path,
+    path: &str,
+    into: &mut std::vec::Vec<u8>,
+) -> Result<usize, Unread> {
     if let Some(n) = read_active_tree(path, into)? {
         return Ok(n);
     }
@@ -786,7 +895,9 @@ fn look_at(
     let _ = checkout_path(root, path)?;
     let seen = stamps.stamp(path, meta);
     let stamp = match plant {
-        Plant::None | Plant::AbsentForgotten => seen.filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
+        Plant::None | Plant::AbsentForgotten => {
+            seen.filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns()))
+        }
     };
     if let (Some(now), Some((was, id))) = (stamp, old) {
         if now == was {
@@ -801,14 +912,21 @@ fn look_at(
             Ok(Some((stamp, digest)))
         }
         // A symbolic link to a directory: no file.
-        Err(Unread::Fs(error)) if matches!(error.kind(), io::ErrorKind::IsADirectory | io::ErrorKind::NotFound) => Ok(None),
+        Err(Unread::Fs(error))
+            if matches!(error.kind(), io::ErrorKind::IsADirectory | io::ErrorKind::NotFound) =>
+        {
+            Ok(None)
+        }
         Err(error) => Err(error),
     }
 }
 
 /// The two conflicting candidate files currently present on disk for a [`BOTH`] module slot.
 /// Falls back to `(slot, x/mod.rs)` if disk state changed between sweep and outline.
-pub(crate) fn both_paths<'s>(root: &Path, slot: &'s str) -> Result<(Cow<'s, str>, Cow<'s, str>), Unread> {
+pub(crate) fn both_paths<'s>(
+    root: &Path,
+    slot: &'s str,
+) -> Result<(Cow<'s, str>, Cow<'s, str>), Unread> {
     let [mod_rs, bl, mod_bl] = alternate_paths(slot);
     let mut first = None;
     for candidate in [bl, Cow::Borrowed(slot), mod_bl, mod_rs] {
@@ -846,15 +964,18 @@ fn slot_now(
     let rs = file_meta(root, slot)?;
     if !module {
         return Ok(match rs {
-            Some(meta) => match look_at(root, stamps, plant, slot, &meta, was(false, false), bytes)? {
-                Some((stamp, id)) => (base, stamp, id),
-                None => absent,
-            },
+            Some(meta) => {
+                match look_at(root, stamps, plant, slot, &meta, was(false, false), bytes)? {
+                    Some((stamp, id)) => (base, stamp, id),
+                    None => absent,
+                }
+            }
             None => absent,
         });
     }
     // The planted bug: a probe absent last time is not looked at again.
-    let forgotten = plant == Plant::AbsentForgotten && old.map_or(false, |leaf| leaf.flags & (AT_MOD_RS | AT_BL | BOTH) == 0);
+    let forgotten = plant == Plant::AbsentForgotten
+        && old.map_or(false, |leaf| leaf.flags & (AT_MOD_RS | AT_BL | BOTH) == 0);
     let [mod_rs, bl, mod_bl] = alternate_paths(slot);
     let (at_mod_rs, at_bl, at_mod_bl) = match forgotten {
         true => (None, None, None),
@@ -897,7 +1018,12 @@ fn slot_now(
 }
 
 /// A slot's flags, stamp and id as requested by the drive (`Effect::Open`).
-pub(crate) fn probe_slot(root: &Path, stamps: &impl Stamps, slot: &str, module: bool) -> Result<Probed, Unread> {
+pub(crate) fn probe_slot(
+    root: &Path,
+    stamps: &impl Stamps,
+    slot: &str,
+    module: bool,
+) -> Result<Probed, Unread> {
     let mut bytes = std::vec::Vec::new();
     slot_now(root, stamps, Plant::None, slot, module, None, &mut bytes)
 }
@@ -954,7 +1080,11 @@ pub(crate) fn cargo_target_tagged(root: &Path) -> Result<bool, CliError> {
     use std::io::Read;
     let file = match std::fs::File::open(root.join(TARGET_TAG)) {
         Ok(file) => file,
-        Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => return Ok(false),
+        Err(error)
+            if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) =>
+        {
+            return Ok(false);
+        }
         Err(error) => return Err(error.into()),
     };
     let mut head = std::vec::Vec::new();
@@ -981,7 +1111,11 @@ pub(crate) fn list_dir(root: &Path, dir: &str) -> Result<Option<Listing>, CliErr
     let path = if dir.is_empty() { root.to_path_buf() } else { checkout_path(root, dir)? };
     let listed = match std::fs::read_dir(path) {
         Ok(entries) => entries.collect::<io::Result<std::vec::Vec<_>>>().map_err(CliError::Fs)?,
-        Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => return Ok(None),
+        Err(error)
+            if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) =>
+        {
+            return Ok(None);
+        }
         Err(error) => return Err(CliError::Fs(error)),
     };
     // Only the root's listing asks: only there is a `target` cargo's.
@@ -993,7 +1127,9 @@ pub(crate) fn list_dir(root: &Path, dir: &str) -> Result<Option<Listing>, CliErr
         let name = entry.file_name();
         let Some(first) = name.to_str() else { continue };
         let kind = entry.file_type().map_err(CliError::Fs)?;
-        if !kind.is_file() && !kind.is_dir() && !kind.is_symlink() { continue; }
+        if !kind.is_file() && !kind.is_dir() && !kind.is_symlink() {
+            continue;
+        }
         let is_dir = kind.is_dir();
         if wanted(last, first, is_dir, target_tagged) {
             listing.try_push(first, is_dir)?;
@@ -1052,9 +1188,13 @@ impl Listing {
     }
 
     pub(crate) fn try_push(&mut self, name: &str, is_dir: bool) -> Result<(), CliError> {
-        { 
-            self.dirs.try_reserve(1).map_err(|_| CliError::Text { what: "cannot reserve directory entry flags" })?;
-            self.names.try_push(name).map_err(|_| CliError::Text { what: "cannot store directory entry names in the 32-bit text slab" })?;
+        {
+            self.dirs
+                .try_reserve(1)
+                .map_err(|_| CliError::Text { what: "cannot reserve directory entry flags" })?;
+            self.names.try_push(name).map_err(|_| CliError::Text {
+                what: "cannot store directory entry names in the 32-bit text slab",
+            })?;
             self.dirs.push(is_dir);
         }
         Ok(())
@@ -1070,7 +1210,9 @@ impl Listing {
 }
 
 /// The digest of a listing as handed to the layout: (name, is a directory), in name order.
-pub(crate) fn listing_id<'e>(entries: Option<impl Iterator<Item = (&'e str, bool)>>) -> (u8, ContentId) {
+pub(crate) fn listing_id<'e>(
+    entries: Option<impl Iterator<Item = (&'e str, bool)>>,
+) -> (u8, ContentId) {
     let Some(entries) = entries else { return (ABSENT, ContentId([0; 32])) };
     let mut h = blaze_ids::Hasher::new(LISTING_DOMAIN);
     for (name, is_dir) in entries {
@@ -1080,7 +1222,12 @@ pub(crate) fn listing_id<'e>(entries: Option<impl Iterator<Item = (&'e str, bool
 }
 
 /// The stamp of directory `dir` (its entries' last change), settled, or none.
-pub(crate) fn dir_stamp(root: &Path, stamps: &impl Stamps, plant: Plant, dir: &str) -> Result<Option<Option<Stamp>>, CliError> {
+pub(crate) fn dir_stamp(
+    root: &Path,
+    stamps: &impl Stamps,
+    plant: Plant,
+    dir: &str,
+) -> Result<Option<Option<Stamp>>, CliError> {
     if dir.is_empty() {
         // The checkout's root: its stamp is not asked (a listing of it is listed again).
         return Ok(Some(None));
@@ -1091,9 +1238,9 @@ pub(crate) fn dir_stamp(root: &Path, stamps: &impl Stamps, plant: Plant, dir: &s
     };
     Ok(match meta {
         Some(meta) if meta.dir => Some(match plant {
-            Plant::None | Plant::AbsentForgotten => {
-                stamps.stamp(dir, &meta).filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns()))
-            }
+            Plant::None | Plant::AbsentForgotten => stamps
+                .stamp(dir, &meta)
+                .filter(|it| it.settled(stamps.swept_at_ns(), stamps.granularity_ns())),
         }),
         None | Some(_) => None,
     })
@@ -1116,7 +1263,12 @@ pub(crate) fn read_listing(
 /// The row of `dir` under blaze's folder in the home (`home`; none with no home, or no such
 /// folder: an absent row), onto `rows`: a [`LeafKind::HomeListing`]. Read once per layout; the
 /// sweep follows it as it follows a listing in the checkout.
-pub(crate) fn read_home_listing(home: Option<&Path>, stamps: &impl Stamps, dir: &str, rows: &mut Rows) -> Result<(), CliError> {
+pub(crate) fn read_home_listing(
+    home: Option<&Path>,
+    stamps: &impl Stamps,
+    dir: &str,
+    rows: &mut Rows,
+) -> Result<(), CliError> {
     let (flags, stamp, id) = home_listing_now(home, stamps, Plant::None, dir, None)?;
     rows.push(LeafKind::HomeListing, flags, dir, stamp, id);
     Ok(())
@@ -1135,7 +1287,9 @@ fn home_listing_now(
     let _checkout = crate::source_tree::ActiveSourceTreeGuard::enter(None);
     Ok(match (dir_stamp(home, stamps, plant, dir)?, old) {
         (None, _) => (ABSENT, None, ContentId([0; 32])),
-        (Some(Some(stamp)), Some(old)) if old.stamp == Some(stamp) && !old.absent() => (0, Some(stamp), old.id),
+        (Some(Some(stamp)), Some(old)) if old.stamp == Some(stamp) && !old.absent() => {
+            (0, Some(stamp), old.id)
+        }
         (Some(stamp), _) => {
             let entries = list_dir(home, dir)?;
             let (flags, id) = listing_id(entries.as_ref().map(Listing::entries));
@@ -1182,7 +1336,12 @@ impl Followed {
 impl<S: Stamps> Follow<S> {
     #[cfg(test)]
     /// Follow the last answer's rows on disk. `home` is Blaze's folder in the home.
-    pub(crate) fn follow(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>) -> Result<Followed, CliError> {
+    pub(crate) fn follow(
+        &self,
+        root: &Path,
+        home: Option<&Path>,
+        last: &Leaves<'_>,
+    ) -> Result<Followed, CliError> {
         self.follow_marked(root, home, last, None).map(|(followed, _)| followed)
     }
 
@@ -1192,7 +1351,13 @@ impl<S: Stamps> Follow<S> {
     /// it (journal_sweep.rs says why that is sound: the journal named no change to it since
     /// its read). A [`LeafKind::MacroFiles`] row is decided by its files' and folders' rows
     /// either way, and not counted.
-    pub(crate) fn follow_marked(&self, root: &Path, home: Option<&Path>, last: &Leaves<'_>, marked: Option<&[bool]>) -> Result<(Followed, u32), CliError> {
+    pub(crate) fn follow_marked(
+        &self,
+        root: &Path,
+        home: Option<&Path>,
+        last: &Leaves<'_>,
+        marked: Option<&[bool]>,
+    ) -> Result<(Followed, u32), CliError> {
         self.follow_served(root, home, last, marked, None)
     }
 
@@ -1211,7 +1376,10 @@ impl<S: Stamps> Follow<S> {
 
     /// [`Follow::follow_served`] carrying lazy active SDK identity and dependency-probe resolvers
     /// (each invoked at most once, only if `last` contains a `cc-probe` or `DepProbes` leaf).
-    #[expect(clippy::too_many_arguments, reason = "sweep follow: each input one capability or proof")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "sweep follow: each input one capability or proof"
+    )]
     pub(crate) fn follow_served_with_sdk(
         &self,
         root: &Path,
@@ -1231,7 +1399,10 @@ impl<S: Stamps> Follow<S> {
     /// is journal_sweep.rs `ServedReach`'s, folded into `marked`, so an unmarked row is kept
     /// here as any other. Each served row's ask is bracketed by two events in a span naming its
     /// kind, so the profile says what the served reads cost.
-    #[expect(clippy::too_many_arguments, reason = "sweep follow: each input one capability or proof")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "sweep follow: each input one capability or proof"
+    )]
     fn follow_served_rows(
         &self,
         root: &Path,
@@ -1260,13 +1431,16 @@ impl<S: Stamps> Follow<S> {
         // after them in the table's (kind, path) order.
         let mut crates = std::vec::Vec::new();
         if marked.map_or(false, |marks| marks.len() != last.len()) {
-            return Err(CliError::Text { what: "sweep journal marks do not match the leaf table length" });
+            return Err(CliError::Text {
+                what: "sweep journal marks do not match the leaf table length",
+            });
         }
         let unmarked = |i: usize| marked.and_then(|marks| marks.get(i)) == Some(&false);
         let active_source_tree = crate::source_tree::active_source_tree();
         let snapshot = active_source_tree.as_deref().filter(|tree| !tree.has_disk_backing());
         let initial_root = snapshot.map(crate::source_tree::SourceTree::workspace_lthash);
-        let same_tree = self.plant == Plant::None && initial_root.as_ref().map_or(false, |root| last.matches_root(root));
+        let same_tree = self.plant == Plant::None
+            && initial_root.as_ref().map_or(false, |root| last.matches_root(root));
         let from_virtual = last.has_snapshot();
         for i in 0..last.len() {
             let mut old = last.row(i);
@@ -1274,14 +1448,20 @@ impl<S: Stamps> Follow<S> {
             let old_state = old.state();
             let fact_file = old.kind == LeafKind::ScriptFile && path.starts_with(FACT_MOUNT);
             let covered = old.kind.in_snapshot(path);
-            let script_path = matches!(old.kind, LeafKind::ScriptFile | LeafKind::ScriptListing | LeafKind::ScriptStat) && !fact_file;
+            let script_path = matches!(
+                old.kind,
+                LeafKind::ScriptFile | LeafKind::ScriptListing | LeafKind::ScriptStat
+            ) && !fact_file;
             let virtual_rows = snapshot.is_some() || from_virtual;
             if virtual_rows && !same_tree && (covered || script_path) && unmarked(i) {
                 // dirty_rows only visits marked slots. Never report success
                 // for an edit it would omit after a concurrent root change.
-                return Err(CliError::Text { what: "source tree changed after journal marking, retry the sweep" });
+                return Err(CliError::Text {
+                    what: "source tree changed after journal marking, retry the sweep",
+                });
             }
-            if from_virtual && snapshot.is_none() && (covered || old.kind == LeafKind::MacroFolder) {
+            if from_virtual && snapshot.is_none() && (covered || old.kind == LeafKind::MacroFolder)
+            {
                 // A synthetic stamp (or a supplied overlay stamp) proves nothing on disk.
                 old.stamp = None;
             }
@@ -1291,7 +1471,9 @@ impl<S: Stamps> Follow<S> {
             let reuse = if virtual_rows && covered {
                 same_tree
             } else {
-                unmarked(i) && !fact_file && !matches!(old.kind, LeafKind::MacroFiles | LeafKind::DepProbes)
+                unmarked(i)
+                    && !fact_file
+                    && !matches!(old.kind, LeafKind::MacroFiles | LeafKind::DepProbes)
             };
             if reuse {
                 now.push(old.kind, old.flags, path, old.stamp, old.id);
@@ -1302,7 +1484,9 @@ impl<S: Stamps> Follow<S> {
                 statted = statted.saturating_add(1);
             }
             if let Some(tree) = snapshot.filter(|_| self.plant == Plant::None) {
-                if let crate::source_tree::Lookup::Hit((flags, stamp, id)) = tree.follow_leaf(old.kind, old.flags, path) {
+                if let crate::source_tree::Lookup::Hit((flags, stamp, id)) =
+                    tree.follow_leaf(old.kind, old.flags, path)
+                {
                     now.push(old.kind, flags, path, stamp, id);
                     was.push(old_state);
                     if old.kind != LeafKind::Slot
@@ -1316,8 +1500,18 @@ impl<S: Stamps> Follow<S> {
                 }
             }
             let (flags, stamp, id) = match old.kind {
-                LeafKind::Slot => slot_now(root, &self.stamps, self.plant, path, old.flags & MODULE != 0, Some(&old), &mut bytes)?,
-                LeafKind::Manifest if old.absent() && self.plant == Plant::AbsentForgotten => (ABSENT, None, old.id),
+                LeafKind::Slot => slot_now(
+                    root,
+                    &self.stamps,
+                    self.plant,
+                    path,
+                    old.flags & MODULE != 0,
+                    Some(&old),
+                    &mut bytes,
+                )?,
+                LeafKind::Manifest if old.absent() && self.plant == Plant::AbsentForgotten => {
+                    (ABSENT, None, old.id)
+                }
                 LeafKind::Manifest | LeafKind::MacroFile => {
                     let post_graph = old.flags & POST_GRAPH_MACRO;
                     let reuse = old.stamp.filter(|_| !old.absent()).map(|stamp| (stamp, old.id));
@@ -1333,17 +1527,23 @@ impl<S: Stamps> Follow<S> {
                         None => (ABSENT | post_graph, None, ContentId([0; 32])),
                     }
                 }
-                LeafKind::Listing if old.absent() && self.plant == Plant::AbsentForgotten => (ABSENT, None, old.id),
+                LeafKind::Listing if old.absent() && self.plant == Plant::AbsentForgotten => {
+                    (ABSENT, None, old.id)
+                }
                 LeafKind::Listing => match dir_stamp(root, &self.stamps, self.plant, path)? {
                     None => (ABSENT, None, ContentId([0; 32])),
-                    Some(Some(stamp)) if old.stamp == Some(stamp) && !old.absent() => (0, Some(stamp), old.id),
+                    Some(Some(stamp)) if old.stamp == Some(stamp) && !old.absent() => {
+                        (0, Some(stamp), old.id)
+                    }
                     Some(stamp) => {
                         let entries = list_dir(root, path)?;
                         let (flags, id) = listing_id(entries.as_ref().map(Listing::entries));
                         (flags, stamp.filter(|_| flags & ABSENT == 0), id)
                     }
                 },
-                LeafKind::HomeListing => home_listing_now(home, &self.stamps, self.plant, path, Some(&old))?,
+                LeafKind::HomeListing => {
+                    home_listing_now(home, &self.stamps, self.plant, path, Some(&old))?
+                }
                 // Kept here and decided below, when its files' and folders' rows are followed.
                 LeafKind::MacroFiles => {
                     crates.push(i);
@@ -1354,11 +1554,22 @@ impl<S: Stamps> Follow<S> {
                     // come first in the table's (kind, path) order, so all are in `crates` here.
                     let post_graph = old.flags & POST_GRAPH_MACRO;
                     let own = crates.binary_search_by(|&at| last.path(at).cmp(path)).is_ok();
-                    let place = if own { blaze_build_script::served::InPackage::Root } else { blaze_build_script::served::InPackage::Beneath };
+                    let place = if own {
+                        blaze_build_script::served::InPackage::Root
+                    } else {
+                        blaze_build_script::served::InPackage::Beneath
+                    };
                     // A virtual directory's synthetic inode hashes only its
                     // path, so it cannot vouch for the package listing.
                     let prior = snapshot.is_none().then_some(&old);
-                    let (flags, stamp, id) = crate::macro_files::folder_now(root, &self.stamps, self.plant, path, place, prior)?;
+                    let (flags, stamp, id) = crate::macro_files::folder_now(
+                        root,
+                        &self.stamps,
+                        self.plant,
+                        path,
+                        place,
+                        prior,
+                    )?;
                     (flags | post_graph, stamp, id)
                 }
                 LeafKind::DepProbes => {
@@ -1370,22 +1581,43 @@ impl<S: Stamps> Follow<S> {
                 }
                 LeafKind::ScriptFile if fact_file => (0, None, fact_files.read(path)?),
                 LeafKind::ScriptFile if split_above(path).is_some() => {
-                    crate::engine_script_reads::now(root, &self.stamps, self.plant, crate::engine_script_reads::ReadKind::File, path, Some((old.stamp, old.id)))?
+                    crate::engine_script_reads::now(
+                        root,
+                        &self.stamps,
+                        self.plant,
+                        crate::engine_script_reads::ReadKind::File,
+                        path,
+                        Some((old.stamp, old.id)),
+                    )?
                 }
-                LeafKind::ScriptFile | LeafKind::ScriptListing | LeafKind::ScriptStat | LeafKind::ScriptGit => {
+                LeafKind::ScriptFile
+                | LeafKind::ScriptListing
+                | LeafKind::ScriptStat
+                | LeafKind::ScriptGit => {
                     let kind = crate::engine_script_reads::ReadKind::of_leaf(old.kind).ok_or_else(|| CliError::Text { what: "a script read's leaf row has no read kind (sweep.rs `follow_served`)" })?;
                     match (served.as_deref_mut(), snapshot, kind) {
                         (Some(checkout), _, _) => {
                             // The served tree's reads go around the effect layer (std paths,
                             // a git status's walk): timed by the two events, not by a wait.
-                                                        let before_stamp = match kind {
-                                crate::engine_script_reads::ReadKind::File | crate::engine_script_reads::ReadKind::Listing => {
-                                    crate::engine_script_reads::settled_path_stamp(root, &self.stamps, self.plant, path)
+                            let before_stamp = match kind {
+                                crate::engine_script_reads::ReadKind::File
+                                | crate::engine_script_reads::ReadKind::Listing => {
+                                    crate::engine_script_reads::settled_path_stamp(
+                                        root,
+                                        &self.stamps,
+                                        self.plant,
+                                        path,
+                                    )
                                 }
-                                crate::engine_script_reads::ReadKind::Stat | crate::engine_script_reads::ReadKind::Git => None,
+                                crate::engine_script_reads::ReadKind::Stat
+                                | crate::engine_script_reads::ReadKind::Git => None,
                             };
                             if old.flags & DIRECT_PATH != 0
-                                && matches!(kind, crate::engine_script_reads::ReadKind::File | crate::engine_script_reads::ReadKind::Listing)
+                                && matches!(
+                                    kind,
+                                    crate::engine_script_reads::ReadKind::File
+                                        | crate::engine_script_reads::ReadKind::Listing
+                                )
                                 && before_stamp.is_some()
                                 && before_stamp == old.stamp
                                 && old.id != crate::engine_script_reads::NONE
@@ -1398,18 +1630,40 @@ impl<S: Stamps> Follow<S> {
                                 let (flags, _, id) = checkout.row(kind, path)?;
                                 let meta_only = match kind {
                                     crate::engine_script_reads::ReadKind::Stat => true,
-                                    crate::engine_script_reads::ReadKind::File => id == crate::engine_script_reads::NOT_A_FILE,
-                                    crate::engine_script_reads::ReadKind::Listing => id == crate::engine_script_reads::NOT_A_FOLDER,
+                                    crate::engine_script_reads::ReadKind::File => {
+                                        id == crate::engine_script_reads::NOT_A_FILE
+                                    }
+                                    crate::engine_script_reads::ReadKind::Listing => {
+                                        id == crate::engine_script_reads::NOT_A_FOLDER
+                                    }
                                     crate::engine_script_reads::ReadKind::Git => false,
                                 };
                                 let stamp = if meta_only {
-                                    crate::engine_script_reads::settled_meta_stamp(root, &self.stamps, self.plant, kind, path, id)
-                                } else if matches!(kind, crate::engine_script_reads::ReadKind::File | crate::engine_script_reads::ReadKind::Listing)
-                                    && before_stamp.is_some()
+                                    crate::engine_script_reads::settled_meta_stamp(
+                                        root,
+                                        &self.stamps,
+                                        self.plant,
+                                        kind,
+                                        path,
+                                        id,
+                                    )
+                                } else if matches!(
+                                    kind,
+                                    crate::engine_script_reads::ReadKind::File
+                                        | crate::engine_script_reads::ReadKind::Listing
+                                ) && before_stamp.is_some()
                                     && id != crate::engine_script_reads::NONE
                                     && id != crate::engine_script_reads::DENIED
                                 {
-                                    let after_stamp = crate::engine_script_reads::settled_meta_stamp(root, &self.stamps, self.plant, kind, path, id);
+                                    let after_stamp =
+                                        crate::engine_script_reads::settled_meta_stamp(
+                                            root,
+                                            &self.stamps,
+                                            self.plant,
+                                            kind,
+                                            path,
+                                            id,
+                                        );
                                     (after_stamp == before_stamp).then_some(before_stamp).flatten()
                                 } else {
                                     None
@@ -1417,13 +1671,17 @@ impl<S: Stamps> Follow<S> {
                                 (flags, stamp, id)
                             }
                         }
-                        (None, Some(tree), crate::engine_script_reads::ReadKind::Listing) if split_above(path).is_none() =>
+                        (None, Some(tree), crate::engine_script_reads::ReadKind::Listing)
+                            if split_above(path).is_none() =>
                         {
                             // The simulated reader lists the disk directory,
                             // which may be an empty anchor for this checkout.
                             let id = match tree.list_dir(path) {
-                                crate::source_tree::Lookup::Hit(Some(entries)) =>
-                                    blaze_proc_macro::script_sandbox::listing_answer(entries.iter().map(|(name, dir)| (name.as_bytes(), *dir))),
+                                crate::source_tree::Lookup::Hit(Some(entries)) => {
+                                    blaze_proc_macro::script_sandbox::listing_answer(
+                                        entries.iter().map(|(name, dir)| (name.as_bytes(), *dir)),
+                                    )
+                                }
                                 crate::source_tree::Lookup::Hit(None) => {
                                     if stat_checkout_entry(root, path)?.is_some() {
                                         crate::engine_script_reads::NOT_A_FOLDER
@@ -1431,22 +1689,38 @@ impl<S: Stamps> Follow<S> {
                                         crate::engine_script_reads::NONE
                                     }
                                 }
-                                crate::source_tree::Lookup::Miss => return Err(CliError::Text { what: "virtual checkout missed a script directory" }),
+                                crate::source_tree::Lookup::Miss => {
+                                    return Err(CliError::Text {
+                                        what: "virtual checkout missed a script directory",
+                                    });
+                                }
                             };
                             (0, None, id)
                         }
                         (None, _, _) => {
                             // A simulated read may consult the live overlay. Its
                             // directory inode is path-derived, not a listing proof.
-                            let prior = (snapshot.is_none() && !from_virtual).then_some((old.stamp, old.id));
-                            crate::engine_script_reads::now(root, &self.stamps, self.plant, kind, path, prior)?
+                            let prior = (snapshot.is_none() && !from_virtual)
+                                .then_some((old.stamp, old.id));
+                            crate::engine_script_reads::now(
+                                root,
+                                &self.stamps,
+                                self.plant,
+                                kind,
+                                path,
+                                prior,
+                            )?
                         }
                     }
                 }
             };
             now.push(old.kind, flags, path, stamp, id);
             was.push(old_state);
-            if old.kind != LeafKind::Slot && !old.kind.by_script() && !old.post_graph_macro() && now.rows.get(i).map_or(false, |r| r.state() != old_state) {
+            if old.kind != LeafKind::Slot
+                && !old.kind.by_script()
+                && !old.post_graph_macro()
+                && now.rows.get(i).map_or(false, |r| r.state() != old_state)
+            {
                 layout_moved = true;
             }
         }
@@ -1460,7 +1734,8 @@ impl<S: Stamps> Follow<S> {
         // crates, index changed paths once instead of rescanning every row
         // for each crate. The table orders folders by path within their kind.
         let macro_rows = if crates.len() > 1 {
-            now.rows.iter()
+            now.rows
+                .iter()
                 .filter(|leaf| matches!(leaf.kind, LeafKind::MacroFolder | LeafKind::MacroFile))
                 .count()
         } else {
@@ -1473,7 +1748,9 @@ impl<S: Stamps> Follow<S> {
                 if leaf.kind == LeafKind::MacroFolder {
                     folders.push(last.path(i));
                 }
-                if matches!(leaf.kind, LeafKind::MacroFolder | LeafKind::MacroFile) && Some(&leaf.state()) != was.get(i) {
+                if matches!(leaf.kind, LeafKind::MacroFolder | LeafKind::MacroFile)
+                    && Some(&leaf.state()) != was.get(i)
+                {
                     changed.push(last.path(i));
                 }
             }
@@ -1488,8 +1765,14 @@ impl<S: Stamps> Follow<S> {
                 // the directory itself and its first descendant.
                 let prefix = dir.bytes().chain(core::iter::once(b'/'));
                 let at = changed.partition_point(|path| path.bytes().lt(prefix.clone()));
-                let beneath = changed.get(at).map_or(false, |path| path.strip_prefix(dir).map_or(false, |tail| tail.starts_with('/')));
-                let moved = if dir.is_empty() { !changed.is_empty() } else { changed.binary_search(&dir).is_ok() || beneath };
+                let beneath = changed.get(at).map_or(false, |path| {
+                    path.strip_prefix(dir).map_or(false, |tail| tail.starts_with('/'))
+                });
+                let moved = if dir.is_empty() {
+                    !changed.is_empty()
+                } else {
+                    changed.binary_search(&dir).is_ok() || beneath
+                };
                 folders.binary_search(&dir).is_ok() && !moved
             };
             if !stands {
@@ -1505,7 +1788,9 @@ impl<S: Stamps> Follow<S> {
         }
         if let (Some(tree), Some(root)) = (snapshot, initial_root) {
             if tree.workspace_lthash() != root {
-                return Err(CliError::Text { what: "source tree changed during the sweep, retry the sweep" });
+                return Err(CliError::Text {
+                    what: "source tree changed during the sweep, retry the sweep",
+                });
             }
         }
         Ok((Followed { now, was, layout_moved, looks: LookCounts::default() }, statted))
@@ -1515,7 +1800,8 @@ impl<S: Stamps> Follow<S> {
 /// What an [`Older`] leaf table is named as: it is the pointer file's second part (seal.rs).
 const LEAVES_PREFIX: &str = "a pointer in ";
 const LEAVES_SUFFIX: &str = " (its leaf table)";
-const LEAVES_LEN: usize = LEAVES_PREFIX.len() + blaze_paths::checkout::AT.len() + LEAVES_SUFFIX.len();
+const LEAVES_LEN: usize =
+    LEAVES_PREFIX.len() + blaze_paths::checkout::AT.len() + LEAVES_SUFFIX.len();
 const LEAVES_BUF: &[u8; LEAVES_LEN] = &{
     let prefix = LEAVES_PREFIX.as_bytes();
     let at = blaze_paths::checkout::AT.as_bytes();
@@ -1584,7 +1870,8 @@ fn word(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 impl<'f> Leaves<'f> {
-    pub(crate) const EMPTY: Leaves<'static> = Leaves { bytes: &[], rows: 0, names: "", ends: 0, row_at: 0 };
+    pub(crate) const EMPTY: Leaves<'static> =
+        Leaves { bytes: &[], rows: 0, names: "", ends: 0, row_at: 0 };
 
     /// The table in `bytes`, the pointer file's (seal.rs): none when there are none, empty with
     /// an [`Older`] when they are another form's.
@@ -1592,7 +1879,8 @@ impl<'f> Leaves<'f> {
         if bytes.is_empty() {
             return Ok((Leaves::EMPTY, None));
         }
-        let label = core::str::from_utf8(LEAVES_BUF).map_err(|_| CliError::Text { what: "invalid UTF-8 in the leaf table label" })?;
+        let label = core::str::from_utf8(LEAVES_BUF)
+            .map_err(|_| CliError::Text { what: "invalid UTF-8 in the leaf table label" })?;
         if let Err(older) = home::current(label, bytes, LEAVES_MAGIC) {
             return Ok((Leaves::EMPTY, Some(older)));
         }
@@ -1601,7 +1889,13 @@ impl<'f> Leaves<'f> {
 
     /// Bytes of this form, checked once: every count, end, kind, flag and order (rule 74).
     fn parse(bytes: &'f [u8]) -> Result<Leaves<'f>, CliError> {
-        let refuse = |at: usize, why| CliError::Leaves(WireError { what: "leaf table", at: u32::try_from(at).unwrap_or(u32::MAX), why });
+        let refuse = |at: usize, why| {
+            CliError::Leaves(WireError {
+                what: "leaf table",
+                at: u32::try_from(at).unwrap_or(u32::MAX),
+                why,
+            })
+        };
         if bytes.len() < HEADER {
             return Err(refuse(bytes.len(), WireWhy::Short));
         }
@@ -1611,7 +1905,9 @@ impl<'f> Leaves<'f> {
         let names = HEADER;
         // Bound both columns before multiplying or adding untrusted counts,
         // including on 32-bit readers.
-        if name_bytes > bytes.len() - names || count > (bytes.len() - names - name_bytes) / (4 + ROW) {
+        if name_bytes > bytes.len() - names
+            || count > (bytes.len() - names - name_bytes) / (4 + ROW)
+        {
             return Err(refuse(bytes.len(), WireWhy::Short));
         }
         let ends = names + name_bytes;
@@ -1627,8 +1923,10 @@ impl<'f> Leaves<'f> {
         if bytes.len() - end > trailer {
             return Err(refuse(end, WireWhy::Trailing));
         }
-        let text = core::str::from_utf8(bytes.get(names..ends).ok_or_else(|| refuse(names, WireWhy::Short))?)
-            .map_err(|error| refuse(names + error.valid_up_to(), WireWhy::Utf8))?;
+        let text = core::str::from_utf8(
+            bytes.get(names..ends).ok_or_else(|| refuse(names, WireWhy::Short))?,
+        )
+        .map_err(|error| refuse(names + error.valid_up_to(), WireWhy::Utf8))?;
         let leaves = Leaves { bytes, rows, names: text, ends, row_at };
         let mut start = 0;
         let mut previous = None;
@@ -1653,8 +1951,13 @@ impl<'f> Leaves<'f> {
                 LeafKind::Slot => MODULE | AT_MOD_RS | AT_BL | ABSENT | BOTH,
                 LeafKind::Manifest => ABSENT,
                 LeafKind::Listing | LeafKind::HomeListing => ABSENT,
-                LeafKind::MacroFiles | LeafKind::MacroFile | LeafKind::MacroFolder => ABSENT | POST_GRAPH_MACRO,
-                LeafKind::ScriptFile | LeafKind::ScriptListing | LeafKind::ScriptStat | LeafKind::ScriptGit => DIRECT_PATH,
+                LeafKind::MacroFiles | LeafKind::MacroFile | LeafKind::MacroFolder => {
+                    ABSENT | POST_GRAPH_MACRO
+                }
+                LeafKind::ScriptFile
+                | LeafKind::ScriptListing
+                | LeafKind::ScriptStat
+                | LeafKind::ScriptGit => DIRECT_PATH,
                 LeafKind::DepProbes => POST_GRAPH_MACRO,
             };
             if flags & !allowed != 0 {
@@ -1700,7 +2003,8 @@ impl<'f> Leaves<'f> {
     /// Row `k`, its `path` the row's own index.
     pub(crate) fn row(&self, k: usize) -> Leaf {
         let path = u32::try_from(k).unwrap_or(u32::MAX);
-        let absent = Leaf { kind: LeafKind::Slot, flags: ABSENT, path, stamp: None, id: ContentId([0; 32]) };
+        let absent =
+            Leaf { kind: LeafKind::Slot, flags: ABSENT, path, stamp: None, id: ContentId([0; 32]) };
         if k >= self.len() {
             return absent;
         }
@@ -1733,20 +2037,18 @@ impl<'f> Leaves<'f> {
         let mut order: Vec<&Leaf> = Vec::with_capacity(rows.rows.len());
         order.extend(rows.rows.iter().rev());
         // Stable, from the last pushed: the dedup below keeps a path's newest row.
-        order.sort_by(|a, b| {
-            (a.kind, rows.path(a)).cmp(&(b.kind, rows.path(b)))
-        });
-        order.dedup_by(|a, b| {
-            (a.kind, rows.path(a)) == (b.kind, rows.path(b))
-        });
-        let name_bytes = order.iter().try_fold(0usize, |size, leaf| {
-            size.checked_add(rows.path(leaf).len())
-        }).ok_or_else(|| CliError::Text { what: "leaf name column size overflow" })?;
+        order.sort_by(|a, b| (a.kind, rows.path(a)).cmp(&(b.kind, rows.path(b))));
+        order.dedup_by(|a, b| (a.kind, rows.path(a)) == (b.kind, rows.path(b)));
+        let name_bytes = order
+            .iter()
+            .try_fold(0usize, |size, leaf| size.checked_add(rows.path(leaf).len()))
+            .ok_or_else(|| CliError::Text { what: "leaf name column size overflow" })?;
         let name_count = u32::try_from(name_bytes).map_err(too_big)?;
         // Rows may come from another answer or precede an overlay edit. Certify
         // each covered observation at seal time, including absent alternatives.
         // The root commits to paths and contents, never the anchor's spelling.
-        let snapshot = crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing());
+        let snapshot =
+            crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing());
         let marker = snapshot.as_ref().and_then(|tree| {
             let root = tree.workspace_lthash();
             for &leaf in order.iter() {
@@ -1755,17 +2057,28 @@ impl<'f> Leaves<'f> {
                     continue;
                 }
                 match tree.follow_leaf(leaf.kind, leaf.flags, path) {
-                    crate::source_tree::Lookup::Hit((flags, _, id)) if flags == leaf.flags && id == leaf.id => {}
-                    crate::source_tree::Lookup::Hit(_) | crate::source_tree::Lookup::Miss => return None,
+                    crate::source_tree::Lookup::Hit((flags, _, id))
+                        if flags == leaf.flags && id == leaf.id => {}
+                    crate::source_tree::Lookup::Hit(_) | crate::source_tree::Lookup::Miss => {
+                        return None;
+                    }
                 }
             }
             (root == tree.workspace_lthash()).then(|| root.checksum())
         });
         // An unproven virtual table still cannot be vouched for by a quiet
         // disk journal after a checkout switch. Retain its provenance.
-        let tag = if marker.is_some() { 1u32 } else if snapshot.is_some() { 2 } else { 0 };
+        let tag = if marker.is_some() {
+            1u32
+        } else if snapshot.is_some() {
+            2
+        } else {
+            0
+        };
         let trailer = if snapshot.is_some() { SNAPSHOT_BYTES } else { 0 };
-        let size = order.len().checked_mul(4 + ROW)
+        let size = order
+            .len()
+            .checked_mul(4 + ROW)
             .and_then(|n| n.checked_add(HEADER + trailer))
             .and_then(|n| n.checked_add(name_bytes))
             .ok_or_else(|| CliError::Text { what: "leaf table size overflow" })?;
@@ -1779,13 +2092,16 @@ impl<'f> Leaves<'f> {
         }
         let mut end = 0u32;
         for r in order.iter() {
-            end = end.checked_add(u32::try_from(rows.path(r).len()).map_err(too_big)?)
+            end = end
+                .checked_add(u32::try_from(rows.path(r).len()).map_err(too_big)?)
                 .ok_or_else(|| CliError::Text { what: "leaf name offset overflow" })?;
             bytes.extend_from_slice(&end.to_le_bytes());
         }
         for &leaf in order.iter() {
             bytes.extend_from_slice(&[leaf.kind.tag(), leaf.flags, 0, 0]);
-            leaf.stamp.unwrap_or(Stamp { len: 0, mtime_ns: 0, ctime_ns: 0, ino: 0, dev: 0 }).put(&mut bytes);
+            leaf.stamp
+                .unwrap_or(Stamp { len: 0, mtime_ns: 0, ctime_ns: 0, ino: 0, dev: 0 })
+                .put(&mut bytes);
             bytes.extend_from_slice(&leaf.id.0);
         }
         if snapshot.is_some() {
@@ -1858,7 +2174,10 @@ mod tests {
         let stamp = Stamp { len: 3, mtime_ns: 1, ctime_ns: 1, ino: 9, dev: 1 };
         let meta = Stat { len: 3, dir: false, stamp: Some(stamp) };
         assert_eq!(stamps.stamp("src/main.rs", &meta), Some(stamp));
-        assert_eq!(stamps.stamp("src/main.rs", &Stat { stamp: Some(Stamp { ino: 0, ..stamp }), ..meta }), None);
+        assert_eq!(
+            stamps.stamp("src/main.rs", &Stat { stamp: Some(Stamp { ino: 0, ..stamp }), ..meta }),
+            None
+        );
     }
 
     #[test]
@@ -1939,11 +2258,14 @@ mod tests {
         write(&home, "proc-macro/modules/aaaa/wasm-sha256", b"x");
         let stamps = FromMeta { swept_at_ns: 0 };
         let mut rows = Rows::new();
-        read_home_listing(Some(&home), &stamps, crate::macros::MODULE_LISTING, &mut rows).expect("listing");
+        read_home_listing(Some(&home), &stamps, crate::macros::MODULE_LISTING, &mut rows)
+            .expect("listing");
         let source = |rows: &Rows| units_source(rows.rows.iter().map(|row| (rows.path(row), row)));
         let bytes = Leaves::bytes(&rows).expect("seal");
         let (last, _) = Leaves::of(&bytes).expect("parse");
-        let follow = || Follow { stamps, plant: Plant::None }.follow(&root, Some(&home), &last).expect("follow");
+        let follow = || {
+            Follow { stamps, plant: Plant::None }.follow(&root, Some(&home), &last).expect("follow")
+        };
         let same = follow();
         assert!(!same.layout_moved);
         assert_eq!(source(&same.now), source(&rows));
@@ -1958,10 +2280,20 @@ mod tests {
         struct Fixed;
         impl Stamps for Fixed {
             fn stamp(&self, _: &str, meta: &Stat) -> Option<Stamp> {
-                meta.stamp.map(|stamp| Stamp { len: stamp.len, mtime_ns: 1, ctime_ns: 1, ino: 7, dev: 1 })
+                meta.stamp.map(|stamp| Stamp {
+                    len: stamp.len,
+                    mtime_ns: 1,
+                    ctime_ns: 1,
+                    ino: 7,
+                    dev: 1,
+                })
             }
-            fn swept_at_ns(&self) -> u64 { 2 }
-            fn granularity_ns(&self) -> u64 { 10 }
+            fn swept_at_ns(&self) -> u64 {
+                2
+            }
+            fn granularity_ns(&self) -> u64 {
+                10
+            }
         }
         let temp = workspace();
         let root = temp.path();
@@ -1973,7 +2305,8 @@ mod tests {
             let bytes = Leaves::bytes(&rows).expect("seal");
             let (last, _) = Leaves::of(&bytes).expect("parse");
             let (edited, count) = Follow { stamps: Fixed, plant: Plant::None }
-                .follow_marked(root, None, &last, None).expect("follow");
+                .follow_marked(root, None, &last, None)
+                .expect("follow");
             assert_eq!(count, 1);
             assert!(edited.changed(0));
             assert_eq!(edited.now.rows[0].id, ContentId::of(FILE_DOMAIN, text));
@@ -1993,23 +2326,40 @@ mod tests {
         let mut rows = Rows::new();
         let mut text = std::vec::Vec::new();
         read_manifest(root, &stamps, "Cargo.toml", &mut rows, &mut text).expect("manifest");
-        read_manifest(root, &stamps, "m/Cargo.toml", &mut rows, &mut text).expect("absent manifest");
+        read_manifest(root, &stamps, "m/Cargo.toml", &mut rows, &mut text)
+            .expect("absent manifest");
         read_listing(root, &stamps, "src", &mut rows).expect("listing");
-        opened("src/main.rs", probe_slot(root, &stamps, "src/main.rs", false).unwrap_or_else(|_| panic!("slot")), &mut rows);
-        opened("src/a.rs", probe_slot(root, &stamps, "src/a.rs", true).unwrap_or_else(|_| panic!("absent module")), &mut rows);
+        opened(
+            "src/main.rs",
+            probe_slot(root, &stamps, "src/main.rs", false).unwrap_or_else(|_| panic!("slot")),
+            &mut rows,
+        );
+        opened(
+            "src/a.rs",
+            probe_slot(root, &stamps, "src/a.rs", true).unwrap_or_else(|_| panic!("absent module")),
+            &mut rows,
+        );
         let bytes = Leaves::bytes(&rows).expect("seal");
         let (last, _) = Leaves::of(&bytes).expect("parse");
-        let sweep = || Follow { stamps, plant: Plant::None }.follow(root, None, &last).expect("follow");
+        let sweep =
+            || Follow { stamps, plant: Plant::None }.follow(root, None, &last).expect("follow");
         assert!((0..last.len()).all(|i| !sweep().changed(i)));
         write(root, "notes.txt", b"an unrelated edit");
         assert!((0..last.len()).all(|i| !sweep().changed(i)));
         write(root, "src/a/mod.rs", b"pub fn a() {}\n");
         let found = sweep();
-        assert_eq!((0..last.len()).filter(|&i| found.changed(i)).map(|i| last.path(i)).collect::<std::vec::Vec<_>>(), ["src/a.rs"]);
+        assert_eq!(
+            (0..last.len())
+                .filter(|&i| found.changed(i))
+                .map(|i| last.path(i))
+                .collect::<std::vec::Vec<_>>(),
+            ["src/a.rs"]
+        );
         write(root, "m/Cargo.toml", b"[package]\nname = \"m\"\n");
         let found = sweep();
         assert!(found.layout_moved);
-        let manifest = (0..last.len()).find(|&i| last.path(i) == "m/Cargo.toml").expect("manifest row");
+        let manifest =
+            (0..last.len()).find(|&i| last.path(i) == "m/Cargo.toml").expect("manifest row");
         assert!(found.changed(manifest));
         write(root, "src/main.rs", b"fn main() { println!(\"hi\"); }\n");
         let found = sweep();
@@ -2025,16 +2375,30 @@ mod tests {
         write(temp.path(), "far_under/code.rs", b"pub fn under() -> u32 { 7 }");
         write(temp.path(), "sub/sibling/a.rs", b"pub fn a() -> u32 { 1 }");
         let mut buf = std::vec::Vec::new();
-        assert!(stat_checkout_entry(&root, "../../far_under/code.rs").unwrap_or_else(|_| panic!("stat")).is_some());
-        read_checkout_file(&root, "../../far_under/code.rs", &mut buf).unwrap_or_else(|_| panic!("read"));
+        assert!(
+            stat_checkout_entry(&root, "../../far_under/code.rs")
+                .unwrap_or_else(|_| panic!("stat"))
+                .is_some()
+        );
+        read_checkout_file(&root, "../../far_under/code.rs", &mut buf)
+            .unwrap_or_else(|_| panic!("read"));
         assert_eq!(buf, b"pub fn under() -> u32 { 7 }");
         buf.clear();
-        assert!(stat_checkout_entry(&root, "../../sub/sibling/a.rs").unwrap_or_else(|_| panic!("stat")).is_some());
-        read_checkout_file(&root, "../../sub/sibling/a.rs", &mut buf).unwrap_or_else(|_| panic!("read"));
+        assert!(
+            stat_checkout_entry(&root, "../../sub/sibling/a.rs")
+                .unwrap_or_else(|_| panic!("stat"))
+                .is_some()
+        );
+        read_checkout_file(&root, "../../sub/sibling/a.rs", &mut buf)
+            .unwrap_or_else(|_| panic!("read"));
         assert_eq!(buf, b"pub fn a() -> u32 { 1 }");
         let beyond = "../".repeat(root.components().count() + 2) + "nope.rs";
-        assert!(stat_checkout_entry(&root, &beyond).unwrap_or_else(|_| panic!("past top")).is_none());
-        assert!(matches!(read_checkout_file(&root, &beyond, &mut buf), Err(Unread::Fs(error)) if error.kind() == std::io::ErrorKind::NotFound));
+        assert!(
+            stat_checkout_entry(&root, &beyond).unwrap_or_else(|_| panic!("past top")).is_none()
+        );
+        assert!(
+            matches!(read_checkout_file(&root, &beyond, &mut buf), Err(Unread::Fs(error)) if error.kind() == std::io::ErrorKind::NotFound)
+        );
     }
 
     #[test]
@@ -2060,12 +2424,24 @@ mod tests {
         let workspace = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("checkout");
         let root = workspace.path();
         std::fs::create_dir_all(root.join("src")).expect("src");
-        std::fs::write(root.join("src/main.rs"), b"fn main() {}
-").expect("source");
+        std::fs::write(
+            root.join("src/main.rs"),
+            b"fn main() {}
+",
+        )
+        .expect("source");
         let stamps = FromMeta { swept_at_ns: u64::MAX };
         let mut rows = Rows::new();
-        opened("src/main.rs", probe_slot(root, &stamps, "src/main.rs", false).unwrap_or_else(|_| panic!("main")), &mut rows);
-        opened("src/extra.rs", probe_slot(root, &stamps, "src/extra.rs", true).unwrap_or_else(|_| panic!("absent")), &mut rows);
+        opened(
+            "src/main.rs",
+            probe_slot(root, &stamps, "src/main.rs", false).unwrap_or_else(|_| panic!("main")),
+            &mut rows,
+        );
+        opened(
+            "src/extra.rs",
+            probe_slot(root, &stamps, "src/extra.rs", true).unwrap_or_else(|_| panic!("absent")),
+            &mut rows,
+        );
         let bytes = Leaves::bytes(&rows).expect("seal");
         let (last, _) = Leaves::of(&bytes).expect("parse");
         let follow = Follow { stamps, plant: Plant::None };
@@ -2074,8 +2450,12 @@ mod tests {
         std::fs::write(root.join("unread.txt"), b"ignored").expect("unread");
         let unrelated = follow.follow(root, None, &last).expect("unrelated follow");
         assert!((0..last.len()).all(|i| !unrelated.changed(i)));
-        std::fs::write(root.join("src/extra.rs"), b"pub fn new() {}
-").expect("new module");
+        std::fs::write(
+            root.join("src/extra.rs"),
+            b"pub fn new() {}
+",
+        )
+        .expect("new module");
         let changed = follow.follow(root, None, &last).expect("module follow");
         let extra = (0..last.len()).find(|&i| last.path(i) == "src/extra.rs").expect("extra row");
         let main = (0..last.len()).find(|&i| last.path(i) == "src/main.rs").expect("main row");
@@ -2085,11 +2465,17 @@ mod tests {
 
     #[test]
     fn probe_record_checks_pin_and_size_before_decoding() {
-        use blaze_build_script::c_tasks_probe::{ProbeAnswer, ProbeKey, encode_answer, canonical_reply_digest};
+        use blaze_build_script::c_tasks_probe::{
+            ProbeAnswer, ProbeKey, canonical_reply_digest, encode_answer,
+        };
         use blaze_build_script::facts::cc_probe_subject;
         let home = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("home");
         let key = ProbeKey(ContentId([0x11; 32]));
-        let answer = ProbeAnswer { code: 0, stdout: std::string::String::from("ok"), stderr: std::string::String::new() };
+        let answer = ProbeAnswer {
+            code: 0,
+            stdout: std::string::String::from("ok"),
+            stderr: std::string::String::new(),
+        };
         let mut raw = std::vec::Vec::new();
         encode_answer(&answer, &mut raw);
         let mut sealed = raw.as_slice().to_vec();
@@ -2102,16 +2488,56 @@ mod tests {
         let path = home.path().join("build-script/records/c-probe");
         std::fs::create_dir_all(&path).expect("probe folder");
         std::fs::write(path.join(key_hex), &sealed).expect("sealed answer");
-        let parsed = blaze_build_script::facts::parse_cc_probe_subject(subject.as_str()).expect("subject");
-        assert_eq!(read_c_probe_reply_with(Some(home.path()), parsed, key_hex, &active_answerer, &pin, &sdk).expect("valid"), canonical_reply_digest(&answer));
-        assert_eq!(read_c_probe_reply_with(Some(home.path()), parsed, key_hex, &active_answerer, &[0x77; 32], &sdk).expect("stale"), crate::engine_script_reads::NONE);
-        std::fs::write(path.join(key_hex), vec![0u8; blaze_proc_macro::probe_clang::MAX_RECORD_BYTES as usize + 1]).expect("oversize");
-        assert_eq!(read_c_probe_reply_with(Some(home.path()), parsed, key_hex, &active_answerer, &pin, &sdk).expect("oversize"), crate::engine_script_reads::NONE);
+        let parsed =
+            blaze_build_script::facts::parse_cc_probe_subject(subject.as_str()).expect("subject");
+        assert_eq!(
+            read_c_probe_reply_with(
+                Some(home.path()),
+                parsed,
+                key_hex,
+                &active_answerer,
+                &pin,
+                &sdk
+            )
+            .expect("valid"),
+            canonical_reply_digest(&answer)
+        );
+        assert_eq!(
+            read_c_probe_reply_with(
+                Some(home.path()),
+                parsed,
+                key_hex,
+                &active_answerer,
+                &[0x77; 32],
+                &sdk
+            )
+            .expect("stale"),
+            crate::engine_script_reads::NONE
+        );
+        std::fs::write(
+            path.join(key_hex),
+            vec![0u8; blaze_proc_macro::probe_clang::MAX_RECORD_BYTES as usize + 1],
+        )
+        .expect("oversize");
+        assert_eq!(
+            read_c_probe_reply_with(
+                Some(home.path()),
+                parsed,
+                key_hex,
+                &active_answerer,
+                &pin,
+                &sdk
+            )
+            .expect("oversize"),
+            crate::engine_script_reads::NONE
+        );
     }
 
     #[test]
     fn sweep_c_probe_reply_validates_selectively_through_home_dir() {
-        use blaze_build_script::c_tasks_probe::{ProbeAnswer, ProbeKey, canonical_reply_digest, encode_answer};
+        use blaze_build_script::c_tasks_probe::{
+            ProbeAnswer, ProbeKey, canonical_reply_digest, encode_answer,
+        };
         use blaze_build_script::facts::cc_probe_subject;
         let home = workspace();
         let answerer = blaze_proc_macro::probe_clang::default_answerer_strategy_id();
@@ -2119,8 +2545,16 @@ mod tests {
         let sdk = blaze_build_script::facts::sdk_id_digest("");
         let keys = [ProbeKey(ContentId([0x11; 32])), ProbeKey(ContentId([0x22; 32]))];
         let answers = [
-            ProbeAnswer { code: 0, stdout: std::string::String::from("first"), stderr: std::string::String::new() },
-            ProbeAnswer { code: 0, stdout: std::string::String::from("second"), stderr: std::string::String::new() },
+            ProbeAnswer {
+                code: 0,
+                stdout: std::string::String::from("first"),
+                stderr: std::string::String::new(),
+            },
+            ProbeAnswer {
+                code: 0,
+                stdout: std::string::String::from("second"),
+                stderr: std::string::String::new(),
+            },
         ];
         let subjects = keys.map(|key| cc_probe_subject(&answerer, &pin, &sdk, &key));
         let path = home.path().join("build-script/records/c-probe");
@@ -2129,21 +2563,30 @@ mod tests {
             let mut bytes = std::vec::Vec::new();
             encode_answer(answer, &mut bytes);
             let mut sealed = bytes.as_slice().to_vec();
-            sealed.extend_from_slice(&ContentId::of("blaze expansion record seal 1", bytes.as_slice()).0);
+            sealed.extend_from_slice(
+                &ContentId::of("blaze expansion record seal 1", bytes.as_slice()).0,
+            );
             let key = subjects[index].as_str().rsplit('\n').next().expect("key");
             std::fs::write(path.join(key), sealed).expect("record");
         };
         let read = |index: usize| {
             let key = subjects[index].as_str().rsplit('\n').next().expect("key");
-            let parsed = blaze_build_script::facts::parse_cc_probe_subject(subjects[index].as_str()).expect("subject");
-            read_c_probe_reply_with(Some(home.path()), parsed, key, &answerer, &pin, &sdk).expect("reply")
+            let parsed =
+                blaze_build_script::facts::parse_cc_probe_subject(subjects[index].as_str())
+                    .expect("subject");
+            read_c_probe_reply_with(Some(home.path()), parsed, key, &answerer, &pin, &sdk)
+                .expect("reply")
         };
         for (index, answer) in answers.iter().enumerate() {
             put(index, answer);
             assert_eq!(read(index), canonical_reply_digest(answer));
         }
         let before_b = read(1);
-        let changed = ProbeAnswer { code: 1, stdout: std::string::String::new(), stderr: std::string::String::from("changed") };
+        let changed = ProbeAnswer {
+            code: 1,
+            stdout: std::string::String::new(),
+            stderr: std::string::String::from("changed"),
+        };
         put(0, &changed);
         assert_eq!(read(0), canonical_reply_digest(&changed));
         assert_ne!(read(0), canonical_reply_digest(&answers[0]));
@@ -2152,7 +2595,9 @@ mod tests {
 
     #[test]
     fn served_script_file_and_listing_rows_validate_by_batched_stamp_and_rehash_on_edit() {
-        use crate::engine_script_reads::{CheckoutSweep, NOT_A_FILE, NONE, ReadKind, settled_meta_stamp};
+        use crate::engine_script_reads::{
+            CheckoutSweep, NONE, NOT_A_FILE, ReadKind, settled_meta_stamp,
+        };
         use blaze_proc_macro::script_sandbox::{self, Tree};
 
         let temp = workspace();
@@ -2163,26 +2608,83 @@ mod tests {
         let file_id = script_sandbox::file_answer(first);
         let dir_id = script_sandbox::listing_answer([(b"data.txt".as_slice(), false)].into_iter());
         let racy = FromMeta::now();
-        assert_eq!(settled_meta_stamp(root, &racy, Plant::None, ReadKind::File, "crates/pkg/data.txt", file_id), None);
+        assert_eq!(
+            settled_meta_stamp(
+                root,
+                &racy,
+                Plant::None,
+                ReadKind::File,
+                "crates/pkg/data.txt",
+                file_id
+            ),
+            None
+        );
         std::thread::sleep(std::time::Duration::from_millis(30));
         let settled = FromMeta::now();
-        let file_stamp = settled_meta_stamp(root, &settled, Plant::None, ReadKind::File, "crates/pkg/data.txt", file_id).expect("settled file");
-        let dir_stamp = settled_meta_stamp(root, &settled, Plant::None, ReadKind::Listing, "crates/pkg", dir_id).expect("settled directory");
-        assert_eq!(settled_meta_stamp(root, &settled, Plant::None, ReadKind::File, "crates/pkg/data.txt", NOT_A_FILE), None);
-        assert_eq!(settled_meta_stamp(root, &settled, Plant::None, ReadKind::File, "crates/pkg/data.txt", NONE), None);
+        let file_stamp = settled_meta_stamp(
+            root,
+            &settled,
+            Plant::None,
+            ReadKind::File,
+            "crates/pkg/data.txt",
+            file_id,
+        )
+        .expect("settled file");
+        let dir_stamp = settled_meta_stamp(
+            root,
+            &settled,
+            Plant::None,
+            ReadKind::Listing,
+            "crates/pkg",
+            dir_id,
+        )
+        .expect("settled directory");
+        assert_eq!(
+            settled_meta_stamp(
+                root,
+                &settled,
+                Plant::None,
+                ReadKind::File,
+                "crates/pkg/data.txt",
+                NOT_A_FILE
+            ),
+            None
+        );
+        assert_eq!(
+            settled_meta_stamp(
+                root,
+                &settled,
+                Plant::None,
+                ReadKind::File,
+                "crates/pkg/data.txt",
+                NONE
+            ),
+            None
+        );
         let mut rows = Rows::new();
-        rows.push(LeafKind::ScriptFile, DIRECT_PATH, "crates/pkg/data.txt", Some(file_stamp), file_id);
+        rows.push(
+            LeafKind::ScriptFile,
+            DIRECT_PATH,
+            "crates/pkg/data.txt",
+            Some(file_stamp),
+            file_id,
+        );
         rows.push(LeafKind::ScriptListing, DIRECT_PATH, "crates/pkg", Some(dir_stamp), dir_id);
         let bytes = Leaves::bytes(&rows).expect("seal");
         let (last, _) = Leaves::of(&bytes).expect("parse");
         let canary = Tree::Mem {
-            files: std::sync::Arc::new(vec![("crates/pkg/data.txt".to_owned(), b"CANARY-MUST-NOT-BE-READ".to_vec())]),
+            files: std::sync::Arc::new(vec![(
+                "crates/pkg/data.txt".to_owned(),
+                b"CANARY-MUST-NOT-BE-READ".to_vec(),
+            )]),
             submodules: std::sync::Arc::from([]),
             git: None,
         };
         let mut canary_sweep = CheckoutSweep::new(canary);
         let follow = Follow { stamps: FromMeta::now(), plant: Plant::None };
-        let (unchanged, _) = follow.follow_served(root, None, &last, None, Some(&mut canary_sweep)).expect("unchanged");
+        let (unchanged, _) = follow
+            .follow_served(root, None, &last, None, Some(&mut canary_sweep))
+            .expect("unchanged");
         assert!(!unchanged.changed(0) && !unchanged.changed(1));
         assert_eq!(unchanged.now.rows[0].id, file_id, "a settled stamp must not read canary bytes");
 
@@ -2194,7 +2696,8 @@ mod tests {
         };
         let mut edited_sweep = CheckoutSweep::new(edited);
         let (changed, _) = Follow { stamps: FromMeta::now(), plant: Plant::None }
-            .follow_served(root, None, &last, None, Some(&mut edited_sweep)).expect("edited");
+            .follow_served(root, None, &last, None, Some(&mut edited_sweep))
+            .expect("edited");
         assert!(changed.changed(0));
         assert_eq!(changed.now.rows[0].id, script_sandbox::file_answer(second));
         assert!(!changed.changed(1));

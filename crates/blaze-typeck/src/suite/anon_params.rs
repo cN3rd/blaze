@@ -58,17 +58,23 @@ fn call(written: &[UintTy]) -> (Fx, ItemKey, Bb, crate::columns::Checked<'static
 #[test]
 fn turbofish_gives_only_the_declared_parameters() {
     for written in [&[UintTy::U8][..], &[][..]] {
-    let (fx, _, b, c) = call(written);
-    expect(
-        &fx,
-        &b,
-        &c,
-        &Want {
-            exprs: &[(ExprId(0), "fn f<u8, u16>"), (ExprId(1), "u8"), (ExprId(2), "u16"), (ExprId(3), "()"), (ExprId(4), "()")],
-            pats: &[(PatId(0), "u8"), (PatId(1), "u16")],
-            diags: &[],
-        },
-    );
+        let (fx, _, b, c) = call(written);
+        expect(
+            &fx,
+            &b,
+            &c,
+            &Want {
+                exprs: &[
+                    (ExprId(0), "fn f<u8, u16>"),
+                    (ExprId(1), "u8"),
+                    (ExprId(2), "u16"),
+                    (ExprId(3), "()"),
+                    (ExprId(4), "()"),
+                ],
+                pats: &[(PatId(0), "u8"), (PatId(1), "u16")],
+                diags: &[],
+            },
+        );
     }
 }
 

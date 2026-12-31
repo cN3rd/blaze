@@ -1,7 +1,10 @@
 //! Linked child process helpers.
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[expect(unsafe_code, reason = "adopt descriptors and pass live argument buffers to vfork or posix_spawn")]
+#[expect(
+    unsafe_code,
+    reason = "adopt descriptors and pass live argument buffers to vfork or posix_spawn"
+)]
 mod spawn;
 
 pub mod linked;
@@ -16,10 +19,11 @@ pub(crate) fn reap(pid: libc::pid_t) -> io::Result<(core::ffi::c_int, libc::rusa
         let clock = crate::wait::Monotonic::new();
         match crate::wait::reap("a child's exit, to reap it", pid, None, &clock) {
             Ok(crate::wait::Waited::Ready(reaped)) => Ok(reaped),
-            Ok(crate::wait::Waited::Deadline) => Err(io::Error::other("a reap with no deadline ended at one")),
+            Ok(crate::wait::Waited::Deadline) => {
+                Err(io::Error::other("a reap with no deadline ended at one"))
+            }
             Err(error) => Err(io::Error::from(error)),
         }
-
     };
     #[cfg(target_os = "macos")]
     let reaped = loop {
@@ -35,4 +39,3 @@ pub(crate) fn reap(pid: libc::pid_t) -> io::Result<(core::ffi::c_int, libc::rusa
 fn kill(pid: libc::pid_t) {
     crate::raw::kill(pid);
 }
-

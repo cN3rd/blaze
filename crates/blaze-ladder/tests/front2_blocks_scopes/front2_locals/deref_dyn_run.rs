@@ -16,7 +16,12 @@
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 const PRELUDE: &str = include_str!("../../../../blaze-cli/tests/ladder/front2/twin-prelude.rs");
 
@@ -239,7 +244,10 @@ fn auto_deref_method(r: &dyn SubPair) -> u32 {
 
 fn run(main: &str) -> u8 {
     let text = [HEAD, main].concat();
-    let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
+    let files = [
+        SourceFile { path: "src/main.rs", text: &text },
+        SourceFile { path: "src/prelude.rs", text: PRELUDE },
+    ];
     blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
         .unwrap_or_else(|e| panic!("the run failed: {e}"))
 }

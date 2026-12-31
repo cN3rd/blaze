@@ -85,7 +85,10 @@ fn a_lookup_derives_no_key_and_a_distinct_read_one() {
         super::count_f64(derived) / super::count_f64(distinct.max(1))
     );
     assert_eq!(log.binding_reads(), lookups, "every lookup reached the log");
-    assert!(lookups > distinct, "the fixture repeats no read: lookups {lookups}, distinct {distinct}");
+    assert!(
+        lookups > distinct,
+        "the fixture repeats no read: lookups {lookups}, distinct {distinct}"
+    );
     assert_eq!(derived, distinct, "a key derived per lookup, not per distinct read");
 
     // Byte-equal: the log's cells are the per-lookup cells, each once, under the same keys.
@@ -93,7 +96,11 @@ fn a_lookup_derives_no_key_and_a_distinct_read_one() {
     want.extend(direct.iter().map(|c| (c.key(), *c)));
     want.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let got = log.cells();
-    assert_eq!(&got[..], &want[..], "the cells logged once per distinct read differ from the cells logged per lookup");
+    assert_eq!(
+        &got[..],
+        &want[..],
+        "the cells logged once per distinct read differ from the cells logged per lookup"
+    );
 }
 
 /// Expected line: `test tests::names_cells_keys::the_memo_keys_each_read_once_and_equal ... ok`.
@@ -113,14 +120,25 @@ fn the_memo_keys_each_read_once_and_equal() {
                     let k = memo.key(module, ns, name);
                     n += 1;
                     fresh += u64::from(k.fresh);
-                    assert_eq!(k.key, cell_key(ns, name), "{name:?} in {ns:?}: another key than cell_key's");
-                    assert_eq!(k.fresh, round == 0, "{name:?} in {ns:?}, round {round}: fresh is wrong");
+                    assert_eq!(
+                        k.key,
+                        cell_key(ns, name),
+                        "{name:?} in {ns:?}: another key than cell_key's"
+                    );
+                    assert_eq!(
+                        k.fresh,
+                        round == 0,
+                        "{name:?} in {ns:?}, round {round}: fresh is wrong"
+                    );
                 }
             }
         }
     }
     let m = (modules.len() * 3 * names.len()) as u64;
-    std::println!("NAMES KEYS memo: lookups {n}, distinct {m}, keys derived {} (floor {m})", memo.derived());
+    std::println!(
+        "NAMES KEYS memo: lookups {n}, distinct {m}, keys derived {} (floor {m})",
+        memo.derived()
+    );
     assert_eq!(memo.derived(), m);
     assert_eq!(fresh, m);
     assert_eq!(memo.asked(), n);

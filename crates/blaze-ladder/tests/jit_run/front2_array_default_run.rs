@@ -19,9 +19,15 @@
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
-const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
 
 const HEAD: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs)]
 #![no_core]
@@ -99,8 +105,12 @@ impl Seedable for Rng {
 /// Builds and runs `HEAD` + `rest`: the status, or the refusal on one line.
 fn run(rest: &str) -> Result<u8, String> {
     let text = [HEAD, rest].concat();
-    let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
+    let files = [
+        SourceFile { path: "src/main.rs", text: &text },
+        SourceFile { path: "src/prelude.rs", text: PRELUDE },
+    ];
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
+        .map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// `<[u8; 4] as Default>::default()` (zeros), `make::<[D; 2]>()` (two `D { v: 7 }`) and
@@ -117,7 +127,11 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
     println!("ARRAY DEFAULT: {got:?}");
-    assert_eq!(got, Ok(49), "the length-4, length-2 (at T = D) and length-32 impls of core's macro");
+    assert_eq!(
+        got,
+        Ok(49),
+        "the length-4, length-2 (at T = D) and length-32 impls of core's macro"
+    );
 }
 
 /// The twin: `make::<[u8; 33]>()`: no impl of length 33 (rustc E0277); refused, and by a
@@ -132,6 +146,11 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
     println!("ARRAY DEFAULT 33: {got:?}");
-    let Err(why) = got else { panic!("`[u8; 33]: Default` holds by no impl (E0277): never run, got {got:?}") };
-    assert!(!why.contains("no answer to"), "the bucket answers (the 33 impls, none of length 33): a decided E0277, not a gap: {why}");
+    let Err(why) = got else {
+        panic!("`[u8; 33]: Default` holds by no impl (E0277): never run, got {got:?}")
+    };
+    assert!(
+        !why.contains("no answer to"),
+        "the bucket answers (the 33 impls, none of length 33): a decided E0277, not a gap: {why}"
+    );
 }

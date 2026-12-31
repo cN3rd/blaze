@@ -23,10 +23,10 @@
 
 use core::time::Duration;
 
-use blaze_core::{FileName, wait::Deadline};
-use crate::storage::{Faults};
-use crate::instructions::{Executor};
+use crate::instructions::Executor;
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
+use blaze_core::{FileName, wait::Deadline};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use foldhash::fast::FixedState as BuildKeyHasher;
@@ -144,7 +144,10 @@ fn compact_until_clean(sim: &mut Sim, store: &mut Plain<&Global>, max_slices: u3
         let sliced = must_some(store.take_sliced(), "sliced outcome");
         slices += 1;
         evicted += sliced.evicted_roots;
-        if !sliced.more || sliced.aborted || (sliced.segments == 0 && sliced.evicted_roots == 0 && sliced.removed == 0) {
+        if !sliced.more
+            || sliced.aborted
+            || (sliced.segments == 0 && sliced.evicted_roots == 0 && sliced.removed == 0)
+        {
             break;
         }
     }
@@ -198,10 +201,15 @@ fn compaction_maps_merge_candidates_without_mapping_an_unrelated_namespace() {
     assert_eq!(gc.checks().full, u64::from(candidates));
     for n in 0..candidates {
         let found = loop {
-            match must_ok(gc.find(&[Namespace::LOCAL], &key(n), sim.wall_ns(), &mut effects), "find merged record") {
+            match must_ok(
+                gc.find(&[Namespace::LOCAL], &key(n), sim.wall_ns(), &mut effects),
+                "find merged record",
+            ) {
                 super::Probe::Hit(found) => break found,
                 super::Probe::Map => settle(&mut sim, &mut gc, &mut effects),
-                super::Probe::Absent => panic!("merged record {n} was not served from the new segment"),
+                super::Probe::Absent => {
+                    panic!("merged record {n} was not served from the new segment")
+                }
             }
         };
         assert_eq!(gc.got(found).bytes, value(n, 64, &root));
@@ -259,8 +267,13 @@ fn s3_fifo_keeps_reused_roots_through_a_one_hit_flood() {
                 reader.release_lease();
                 commit_ok(&mut sim, &mut reader);
             }
-            let mut writer = open_whole(&mut sim, u64::from(i + 1), 1, u64::MAX, false, Plant::None, &root);
-            let name = if i < 4 { names[must_ok(usize::try_from(i), "hot root index fits usize")].to_owned() } else { format!("scan.{i}") };
+            let mut writer =
+                open_whole(&mut sim, u64::from(i + 1), 1, u64::MAX, false, Plant::None, &root);
+            let name = if i < 4 {
+                names[must_ok(usize::try_from(i), "hot root index fits usize")].to_owned()
+            } else {
+                format!("scan.{i}")
+            };
             let k = key(i);
             must_ok(writer.put(k, Namespace::LOCAL, TAG, &value(i, 3000, &root)), "put");
             must_ok(writer.root_for(&name, &[k], ROOT_LIFE_NS), "admit");
@@ -268,13 +281,23 @@ fn s3_fifo_keeps_reused_roots_through_a_one_hit_flood() {
             commit_ok(&mut sim, &mut writer);
         }
         let mut gc = open_whole(&mut sim, 200, 1, CAP, false, plant, &root);
-        assert!(compact_until_clean(&mut sim, &mut gc, 32).1 > 0, "the trace must cause cap eviction");
+        assert!(
+            compact_until_clean(&mut sim, &mut gc, 32).1 > 0,
+            "the trace must cause cap eviction"
+        );
         let reader = open_whole(&mut sim, 201, 1, CAP, false, Plant::None, &root);
-        names.iter().filter(|name| reader.root_named(name).is_some_and(|key| reader.get(&key).is_some())).count()
+        names
+            .iter()
+            .filter(|name| reader.root_named(name).is_some_and(|key| reader.get(&key).is_some()))
+            .count()
     };
     let fifo = run(Plant::None);
     let lru = run(Plant::RootLru);
-    assert_eq!((fifo, lru), (4, 0), "reused-root hit rates {fifo}/4 for S3-FIFO and {lru}/4 for LRU");
+    assert_eq!(
+        (fifo, lru),
+        (4, 0),
+        "reused-root hit rates {fifo}/4 for S3-FIFO and {lru}/4 for LRU"
+    );
 }
 
 /// Verifies that every surviving unexpired root in `store` reads back every key it names
@@ -290,11 +313,15 @@ fn verify_surviving_roots(
         if exp <= now_ns {
             continue;
         }
-        let got_root = store.get(&root_key).unwrap_or_else(|| panic!("surviving root '{name}' record missing"));
+        let got_root = store
+            .get(&root_key)
+            .unwrap_or_else(|| panic!("surviving root '{name}' record missing"));
         for chunk in got_root.bytes.chunks_exact(32) {
             let raw: [u8; 32] = must_ok(chunk.try_into(), "32 bytes");
             let rec_key = Key(ContentId(raw));
-            let got = store.get(&rec_key).unwrap_or_else(|| panic!("surviving root '{name}' has hole at {rec_key:?}"));
+            let got = store
+                .get(&rec_key)
+                .unwrap_or_else(|| panic!("surviving root '{name}' has hole at {rec_key:?}"));
             if let Some(&(n, size)) = model.get(&raw) {
                 let want = value(n, size, root);
                 assert_eq!(got.bytes, want, "corrupt bytes for surviving root '{name}' record {n}");
@@ -311,7 +338,8 @@ fn settings_budget_defaults_and_watermarks() {
     assert_eq!(Settings { max_store_bytes: Some(0), ..Settings::default() }.cap_bytes(), u64::MAX);
     assert_eq!(Settings { cap_mib: Some(0), ..Settings::default() }.cap_bytes(), u64::MAX);
     assert_eq!(
-        Settings { cap_mib: Some(10), max_store_bytes: Some(4096), ..Settings::default() }.cap_bytes(),
+        Settings { cap_mib: Some(10), max_store_bytes: Some(4096), ..Settings::default() }
+            .cap_bytes(),
         4096,
         "max_store_bytes takes precedence over cap_mib"
     );
@@ -353,7 +381,15 @@ fn under_budget_evicts_nothing_and_hysteresis_holds() {
         let v = value(i, 3000, &root);
         model.insert(k.0.0, (i, 3000));
         must_ok(s.put(k, Namespace::LOCAL, TAG, &v), "put");
-        let name = if i == 0 { "r0" } else if i == 1 { "r1" } else if i == 2 { "r2" } else { "r3" };
+        let name = if i == 0 {
+            "r0"
+        } else if i == 1 {
+            "r1"
+        } else if i == 2 {
+            "r2"
+        } else {
+            "r3"
+        };
         must_ok(s.root_for(name, &[k], ROOT_LIFE_NS), "root");
         s.release_lease();
         commit_ok(&mut sim, &mut s);
@@ -375,7 +411,13 @@ fn under_budget_evicts_nothing_and_hysteresis_holds() {
         let v = value(i, 3000, &root);
         model.insert(k.0.0, (i, 3000));
         must_ok(s.put(k, Namespace::LOCAL, TAG, &v), "put");
-        let name = if i == 4 { "r4" } else if i == 5 { "r5" } else { "r6" };
+        let name = if i == 4 {
+            "r4"
+        } else if i == 5 {
+            "r5"
+        } else {
+            "r6"
+        };
         must_ok(s.root_for(name, &[k], ROOT_LIFE_NS), "root");
         s.release_lease();
         commit_ok(&mut sim, &mut s);
@@ -387,7 +429,11 @@ fn under_budget_evicts_nothing_and_hysteresis_holds() {
     assert!(plan.evict_roots >= 2, "dry-run plan should report budget evictions: {plan:?}");
     let (_, evicted) = compact_until_clean(&mut sim, &mut gc, 16);
     assert!(evicted >= 2, "expected oldest roots evicted, got {evicted}");
-    assert!(gc.bytes() <= low + 1024, "after eviction + sweep bytes ({}) should be near/below low watermark ({low})", gc.bytes());
+    assert!(
+        gc.bytes() <= low + 1024,
+        "after eviction + sweep bytes ({}) should be near/below low watermark ({low})",
+        gc.bytes()
+    );
     assert!(gc.root_named("r0").is_none(), "oldest root r0 must be evicted");
     assert!(gc.root_named("r1").is_none(), "second oldest root r1 must be evicted");
     assert!(gc.root_named("r6").is_some(), "newest root r6 must survive");
@@ -431,18 +477,18 @@ fn run_priority_scenario(
 
     let mut add =
         |sim: &mut Sim, name: &str, rec_id: u32, size: usize, life_ns: u64, hold_lease: bool| {
-        sim.advance(HOUR);
-        let mut s = open_whole(sim, n_proc, 1, cap_bytes, false, Plant::None, root);
-        n_proc += 1;
+            sim.advance(HOUR);
+            let mut s = open_whole(sim, n_proc, 1, cap_bytes, false, Plant::None, root);
+            n_proc += 1;
             let k = key(rec_id);
             let v = value(rec_id, size, root);
             must_ok(s.put(k, Namespace::LOCAL, TAG, &v), "put");
             must_ok(s.root_for(name, &[k], life_ns), "root");
             if !hold_lease {
-            s.release_lease();
-        }
-        commit_ok(sim, &mut s);
-    };
+                s.release_lease();
+            }
+            commit_ok(sim, &mut s);
+        };
 
     // 1. Permanent marker root (NEVER).
     add(&mut sim, "perm", 10, 512, u64::MAX, false);
@@ -487,7 +533,8 @@ fn over_budget_evicts_oldest_preserves_touched_leased_and_active_toolchain_last(
     let root = test_root();
     // Budget 24 KiB (high ~20.9 KiB, low ~18.4 KiB): total ~23.7 KiB -> evicts 2 oldest regular roots (ans.1, ans.2), keeping ans.3 + toolchains!
     const CAP_KEEP_NEWEST: u64 = 24 << 10;
-    let (perm, tool_active, tool_old, ans0, ans1, ans2, ans3, leased) = run_priority_scenario(CAP_KEEP_NEWEST, Plant::None, &root);
+    let (perm, tool_active, tool_old, ans0, ans1, ans2, ans3, leased) =
+        run_priority_scenario(CAP_KEEP_NEWEST, Plant::None, &root);
     assert!(perm, "permanent NEVER root must survive");
     assert!(leased, "root under active lease must survive");
     assert!(ans0, "root touched by current command (even Fresh no-op renewal) must survive");
@@ -500,22 +547,29 @@ fn over_budget_evicts_oldest_preserves_touched_leased_and_active_toolchain_last(
     // Tighter budget 16 KiB (low ~12.3 KiB): must evict ALL untouched regular roots AND tool.old,
     // while tool.active (and perm, ans.0, leased) STILL survive!
     const CAP_EVICT_OLD_TOOL: u64 = 16 << 10;
-    let (perm2, tool_active2, tool_old2, ans0_2, ans1_2, ans2_2, ans3_2, leased2) = run_priority_scenario(CAP_EVICT_OLD_TOOL, Plant::None, &root);
+    let (perm2, tool_active2, tool_old2, ans0_2, ans1_2, ans2_2, ans3_2, leased2) =
+        run_priority_scenario(CAP_EVICT_OLD_TOOL, Plant::None, &root);
     assert!(perm2 && leased2 && ans0_2, "protected roots always survive");
     assert!(!ans1_2 && !ans2_2 && !ans3_2, "all untouched regular roots evicted before toolchains");
     assert!(!tool_old2, "old toolchain evicted before active toolchain");
     assert!(tool_active2, "active toolchain root preserved last");
 
     // Control 1: Plant::LruEvictsNewest evicts ans.3 instead of ans.1 -> caught!
-    let (_, _, _, _, p_ans1, _, p_ans3, _) = run_priority_scenario(CAP_KEEP_NEWEST, Plant::LruEvictsNewest, &root);
-    assert!(!p_ans3 && p_ans1, "control LruEvictsNewest must evict newest ans.3 and keep oldest ans.1");
+    let (_, _, _, _, p_ans1, _, p_ans3, _) =
+        run_priority_scenario(CAP_KEEP_NEWEST, Plant::LruEvictsNewest, &root);
+    assert!(
+        !p_ans3 && p_ans1,
+        "control LruEvictsNewest must evict newest ans.3 and keep oldest ans.1"
+    );
 
     // Control 2: Plant::LruEvictsTouched evicts ans.0 (touched by current command) -> caught!
-    let (_, _, _, p_ans0, _, _, _, _) = run_priority_scenario(CAP_KEEP_NEWEST, Plant::LruEvictsTouched, &root);
+    let (_, _, _, p_ans0, _, _, _, _) =
+        run_priority_scenario(CAP_KEEP_NEWEST, Plant::LruEvictsTouched, &root);
     assert!(!p_ans0, "control LruEvictsTouched must evict touched root ans.0");
 
     // Control 3: Plant::LruEvictsToolchainFirst evicts tool.active early -> caught!
-    let (_, p_tool_active, _, _, _, _, _, _) = run_priority_scenario(CAP_KEEP_NEWEST, Plant::LruEvictsToolchainFirst, &root);
+    let (_, p_tool_active, _, _, _, _, _, _) =
+        run_priority_scenario(CAP_KEEP_NEWEST, Plant::LruEvictsToolchainFirst, &root);
     assert!(!p_tool_active, "control LruEvictsToolchainFirst must evict active toolchain early");
 }
 
@@ -531,7 +585,7 @@ fn indexed_roots_charge_shared_records_to_newest_root() {
     let mut model: Map<[u8; 32], (u32, usize), BuildKeyHasher, &Global> =
         Map::with_hasher_in(BuildKeyHasher::default(), &root);
 
-// Shared records: 2 x 2500 B = 5000 B.
+    // Shared records: 2 x 2500 B = 5000 B.
     // Old-only records: 2 x 2500 B = 5000 B.
     // New-only records: 1 x 2500 B = 2500 B.
     // Total live = ~12.5 KiB (> high watermark 10.4 KiB).
@@ -634,20 +688,31 @@ fn concurrent_readers_writers_and_power_cuts_under_budget_lru() {
 
     // Lock-free reader STILL reads every single pre-eviction record intact with zero locks!
     for id in 0..5u32 {
-        let got = reader.get(&key(id)).unwrap_or_else(|| panic!("lock-free reader lost record {id}"));
-        assert_eq!(got.bytes, value(id, 4000, &root), "lock-free reader got corrupt bytes for {id}");
+        let got =
+            reader.get(&key(id)).unwrap_or_else(|| panic!("lock-free reader lost record {id}"));
+        assert_eq!(
+            got.bytes,
+            value(id, 4000, &root),
+            "lock-free reader got corrupt bytes for {id}"
+        );
     }
 
     // 3. Now the concurrent writer commits `c_reuser` naming record 0 (which GC already swept!).
     //    Our concurrent-eviction carry guard MUST carry record 0 forward!
     writer.release_lease();
     commit_ok(&mut sim, &mut writer);
-    assert!(writer.carried() >= 1, "concurrent writer must carry record 0 forward after LRU eviction + sweep");
+    assert!(
+        writer.carried() >= 1,
+        "concurrent writer must carry record 0 forward after LRU eviction + sweep"
+    );
 
     // Fresh reader verifies `c_reuser` and every surviving root are 100% intact with zero holes!
     let check = open_whole(&mut sim, 23, 1, CAP, true, Plant::None, &root);
     assert!(check.root_named("c_reuser").is_some(), "c_reuser committed");
-    assert_eq!(must_some(check.get(&key(0)), "carried record 0 readable").bytes, value(0, 4000, &root));
+    assert_eq!(
+        must_some(check.get(&key(0)), "carried record 0 readable").bytes,
+        value(0, 4000, &root)
+    );
     verify_surviving_roots(&check, sim.wall_ns(), &model, &root);
 
     // 4. Advance past GRACE_NS so retired segments unlink, and verify lock-free reader STILL reads
@@ -655,7 +720,10 @@ fn concurrent_readers_writers_and_power_cuts_under_budget_lru() {
     //    eviction slice recover cleanly!
     sim.advance(Duration::from_nanos(GRACE_NS) + MINUTE);
     for id in 0..5u32 {
-        assert_eq!(must_some(reader.get(&key(id)), "mapped bytes outlive unlink").bytes, value(id, 4000, &root));
+        assert_eq!(
+            must_some(reader.get(&key(id)), "mapped bytes outlive unlink").bytes,
+            value(id, 4000, &root)
+        );
     }
 
     // Power cuts (`sim.crash()` + next boot) at EVERY completion step of a durable eviction slice!
@@ -667,14 +735,16 @@ fn concurrent_readers_writers_and_power_cuts_under_budget_lru() {
         for (i, name) in names.iter().enumerate() {
             branch.advance(HOUR);
             let id = must_ok(u32::try_from(i), "record index fits u32");
-            let mut s = open_whole(&mut branch, u64::from(id) + 1, 1, CAP, true, Plant::None, &root);
+            let mut s =
+                open_whole(&mut branch, u64::from(id) + 1, 1, CAP, true, Plant::None, &root);
             let k = key(id);
             must_ok(s.put(k, Namespace::LOCAL, TAG, &value(id, 4000, &root)), "put");
             must_ok(s.root_for(name, &[k], ROOT_LIFE_NS), "root");
             s.release_lease();
             commit_ok(&mut branch, &mut s);
         }
-        let mut gc_cut = open_whole(&mut branch, 200 + u64::from(cut_at), 1, CAP, true, Plant::None, &root);
+        let mut gc_cut =
+            open_whole(&mut branch, 200 + u64::from(cut_at), 1, CAP, true, Plant::None, &root);
         let mut effects = core::default::Default::default();
         assert!(gc_cut.compact(&mut effects));
         let mut done = core::default::Default::default();
@@ -711,7 +781,8 @@ fn concurrent_readers_writers_and_power_cuts_under_budget_lru() {
         drop(gc_cut);
         branch.crash();
         // Next boot opens and checks every surviving root byte-for-byte!
-        let recovered = open_whole(&mut branch, 500 + u64::from(cut_at), 2, CAP, true, Plant::None, &root);
+        let recovered =
+            open_whole(&mut branch, 500 + u64::from(cut_at), 2, CAP, true, Plant::None, &root);
         verify_surviving_roots(&recovered, branch.wall_ns(), &model, &root);
         if recovered.root_named("c0").is_some() {
             before_flip = true;
@@ -719,7 +790,10 @@ fn concurrent_readers_writers_and_power_cuts_under_budget_lru() {
             after_flip = true;
         }
     }
-    assert!(exhausted && before_flip && after_flip, "expected to cut every eviction completion and recover both manifest generations");
+    assert!(
+        exhausted && before_flip && after_flip,
+        "expected to cut every eviction completion and recover both manifest generations"
+    );
 }
 
 /// Control for concurrent-eviction carry: planting `CarrySkipped` while a concurrent writer
@@ -763,11 +837,11 @@ fn carry_skipped_control_catches_concurrent_eviction_hole() {
 ///    `StoreError::Stalled { waited_for: "compacting" }`.
 #[test]
 fn cpu_work_inside_on_done_does_not_trip_false_stall_while_real_io_stall_does() {
-    use core::cell::Cell;
-    use blaze_core::{Boot, NoBoot};
-use crate::instructions::{Completion, Done, Effect};
-    use blaze_keyed::store::StoreError;
     use super::driven::Driven;
+    use crate::instructions::{Completion, Done, Effect};
+    use blaze_core::{Boot, NoBoot};
+    use blaze_keyed::store::StoreError;
+    use core::cell::Cell;
 
     /// Wraps `Sim` and simulates >120s of CPU work inside `Plain::complete` after `Done::Listed`
     /// is delivered, while rejecting any `poll()` whose deadline is already expired (just like a
@@ -890,9 +964,16 @@ use crate::instructions::{Completion, Done, Effect};
         arm_cpu_stall: Cell::new(false),
         triggered: Cell::new(0),
     };
-    let mut driven = must_ok(Driven::with(slow, "/sim".as_ref(), cfg(50, 1, CAP, false, &root), &root), "driven opens");
-    let slices = must_ok(driven.compact_foreground(16), "CPU work in on_done must not trip false Stalled");
-    assert!(driven.driver().triggered.get() >= 1, "SlowCpuDriver must have injected >120s CPU delay after Done::Listed");
+    let mut driven = must_ok(
+        Driven::with(slow, "/sim".as_ref(), cfg(50, 1, CAP, false, &root), &root),
+        "driven opens",
+    );
+    let slices =
+        must_ok(driven.compact_foreground(16), "CPU work in on_done must not trip false Stalled");
+    assert!(
+        driven.driver().triggered.get() >= 1,
+        "SlowCpuDriver must have injected >120s CPU delay after Done::Listed"
+    );
     assert!(!slices.is_empty(), "compaction ran at least one slice");
     // Verify surviving live roots are still readable.
     for i in 4..8u32 {
@@ -901,11 +982,16 @@ use crate::instructions::{Completion, Done, Effect};
     }
 
     // Part 2 (control): a genuine I/O hang still trips `StoreError::Stalled { waited_for: "compacting" }`.
-    let hung = HungDriver { inner: seed_sim(), extra_clock: Cell::new(Duration::ZERO), hang: false };
-    let mut driven_hung = must_ok(Driven::with(hung, "/sim".as_ref(), cfg(51, 1, CAP, false, &root), &root), "driven opens");
+    let hung =
+        HungDriver { inner: seed_sim(), extra_clock: Cell::new(Duration::ZERO), hang: false };
+    let mut driven_hung = must_ok(
+        Driven::with(hung, "/sim".as_ref(), cfg(51, 1, CAP, false, &root), &root),
+        "driven opens",
+    );
     must_ok(driven_hung.map_all_for_maintenance(), "map_all before hang");
     driven_hung.driver().hang = true;
-    let err = must_err(driven_hung.compact_foreground(4), "genuine I/O hang must fail with Stalled");
+    let err =
+        must_err(driven_hung.compact_foreground(4), "genuine I/O hang must fail with Stalled");
     assert!(
         matches!(err, StoreError::Stalled { waited_for: "compacting" }),
         "expected Stalled {{ waited_for: \"compacting\" }}, got {err:?}"
@@ -947,7 +1033,14 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
         next_id += 1;
         must_ok(s.put(dead, Namespace::LOCAL, TAG, &value(99_000 + r, 2500, &root)), "put dead");
         let name = format!("expiring-{r}");
-        must_ok(s.root_for(&name, &rkeys, 5 * must_ok(u64::try_from(MINUTE.as_nanos()), "minute fits u64 nanoseconds")), "expiring root");
+        must_ok(
+            s.root_for(
+                &name,
+                &rkeys,
+                5 * must_ok(u64::try_from(MINUTE.as_nanos()), "minute fits u64 nanoseconds"),
+            ),
+            "expiring root",
+        );
         s.release_lease();
         commit_ok(&mut sim, &mut s);
     }
@@ -1030,7 +1123,10 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
     }
 
     // Run multi-slice `compact_foreground` under the finite cap.
-    let mut gc = must_ok(Driven::with(sim, "/sim".as_ref(), cfg(200, 1, CAP, false, &root), &root), "gc opens");
+    let mut gc = must_ok(
+        Driven::with(sim, "/sim".as_ref(), cfg(200, 1, CAP, false, &root), &root),
+        "gc opens",
+    );
     let bytes_before = gc.total_bytes();
     let segs_before = gc.core().segments().len();
     assert!(segs_before >= 40, "expected many segments before GC, got {segs_before}");
@@ -1043,9 +1139,15 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
 
     let bytes_after = gc.total_bytes();
     let segs_after = gc.core().segments().len();
-    assert!(bytes_after < bytes_before, "GC must reclaim dead bytes ({bytes_before} -> {bytes_after})");
+    assert!(
+        bytes_after < bytes_before,
+        "GC must reclaim dead bytes ({bytes_before} -> {bytes_after})"
+    );
     assert!(bytes_after <= CAP, "GC must bring store under cap ({bytes_after} <= {CAP})");
-    assert!(segs_after < segs_before, "GC must reduce segment count ({segs_before} -> {segs_after})");
+    assert!(
+        segs_after < segs_before,
+        "GC must reduce segment count ({segs_before} -> {segs_after})"
+    );
 
     // Permanent root and active toolchain root must survive.
     assert!(gc.core().root_named("perm.keep").is_some(), "permanent root must survive");
@@ -1065,7 +1167,10 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
     // Fresh reader opens lazily, verifies every surviving root via both `Plain` and `Snapshot`
     // (exercising `map_all`, `Snapshot::of`, and lazy atomic sidecar CRC verification).
     let lent = Lent::new(
-        must_ok(Driven::with(sim, "/sim".as_ref(), cfg(201, 1, CAP, false, &root), &root), "reader opens"),
+        must_ok(
+            Driven::with(sim, "/sim".as_ref(), cfg(201, 1, CAP, false, &root), &root),
+            "reader opens",
+        ),
         &root,
     );
     let snap = must_ok(lent.snapshot_in(&root), "snapshot succeeds");
@@ -1075,17 +1180,24 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
         if exp <= now_ns {
             continue;
         }
-        let root_got = must_ok(lent.get(&root_key), "lent get root").unwrap_or_else(|| panic!("surviving root '{name}' missing in Lent"));
-        let root_snap = must_ok(snap.get(&root_key), "snap get root").unwrap_or_else(|| panic!("surviving root '{name}' missing in Snapshot"));
-        assert_eq!(root_got.bytes, root_snap, "root '{name}' bytes differ between Lent and Snapshot");
+        let root_got = must_ok(lent.get(&root_key), "lent get root")
+            .unwrap_or_else(|| panic!("surviving root '{name}' missing in Lent"));
+        let root_snap = must_ok(snap.get(&root_key), "snap get root")
+            .unwrap_or_else(|| panic!("surviving root '{name}' missing in Snapshot"));
+        assert_eq!(
+            root_got.bytes, root_snap,
+            "root '{name}' bytes differ between Lent and Snapshot"
+        );
         let check_leaf = |raw: [u8; 32]| {
             let k = Key(ContentId(raw));
             let Some(&(id, sz)) = model.get(&raw) else {
                 return;
             };
             let want = value(id, sz, &root);
-            let g1 = must_ok(lent.get(&k), "lent get").unwrap_or_else(|| panic!("key {id} of '{name}' missing in Lent"));
-            let g2 = must_ok(snap.get(&k), "snap get").unwrap_or_else(|| panic!("key {id} of '{name}' missing in Snapshot"));
+            let g1 = must_ok(lent.get(&k), "lent get")
+                .unwrap_or_else(|| panic!("key {id} of '{name}' missing in Lent"));
+            let g2 = must_ok(snap.get(&k), "snap get")
+                .unwrap_or_else(|| panic!("key {id} of '{name}' missing in Snapshot"));
             assert_eq!(g1.bytes, want, "Lent mismatch for key {id}");
             assert_eq!(g2, want, "Snapshot mismatch for key {id}");
         };
@@ -1096,7 +1208,10 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
                 checked += 1;
             } else {
                 // Indexed root: follow one level to its index record.
-                let idx_bytes = must_some(must_ok(snap.get(&Key(ContentId(raw))), "snap get index"), "index record present");
+                let idx_bytes = must_some(
+                    must_ok(snap.get(&Key(ContentId(raw))), "snap get index"),
+                    "index record present",
+                );
                 for key_chunk in idx_bytes.chunks_exact(32) {
                     let key_raw: [u8; 32] = must_ok(key_chunk.try_into(), "32 bytes");
                     check_leaf(key_raw);
@@ -1105,7 +1220,10 @@ fn multi_slice_compact_foreground_reclaims_many_segments_and_roots_soundly() {
             }
         }
     }
-    assert!(checked >= 10, "expected >= 10 live records verified across surviving roots, got {checked}");
+    assert!(
+        checked >= 10,
+        "expected >= 10 live records verified across surviving roots, got {checked}"
+    );
 }
 
 /// Over-budget GC must prioritize 100%-dead segments first (0 bytes written, zero write
@@ -1156,7 +1274,10 @@ fn over_budget_gc_prioritizes_all_dead_segments_with_zero_write_amp() {
     };
 
     let fixed = run_one_slice(Plant::None);
-    assert_eq!(fixed.bytes_out, 0, "over-budget GC must pick 100%-dead segment first with 0 write amp: {fixed:?}");
+    assert_eq!(
+        fixed.bytes_out, 0,
+        "over-budget GC must pick 100%-dead segment first with 0 write amp: {fixed:?}"
+    );
     assert!(fixed.bytes_in >= 6000, "must drop the 6000-byte 100%-dead segment: {fixed:?}");
 
     // Planted bug control (rule 43): legacy first-fit scan hits Seg 0 first and copies 4000 B of live data.
@@ -1219,13 +1340,22 @@ fn retired_files_unlink_first_before_copy_and_plant_is_caught() {
     };
 
     let (fixed, remaining) = run_case(Plant::None);
-    assert_eq!(fixed.bytes_out, 0, "first slice with retired files ready must be metadata-only (0 bytes copied): {fixed:?}");
-    assert!(fixed.removed >= 1, "metadata-only slice must unlink retired files immediately: {fixed:?}");
+    assert_eq!(
+        fixed.bytes_out, 0,
+        "first slice with retired files ready must be metadata-only (0 bytes copied): {fixed:?}"
+    );
+    assert!(
+        fixed.removed >= 1,
+        "metadata-only slice must unlink retired files immediately: {fixed:?}"
+    );
     assert_eq!(remaining, 0, "zero retired files left ready after metadata-only slice");
 
     // Planted bug control (rule 43): mixing retired unlink with segment copy copies >= 3000 B in the same slice.
     let (control, _) = run_case(Plant::MixRetiredWithCopy);
-    assert!(control.bytes_out >= 3000, "control must mix retired unlink with copying Seg 0's live bytes: {control:?}");
+    assert!(
+        control.bytes_out >= 3000,
+        "control must mix retired unlink with copying Seg 0's live bytes: {control:?}"
+    );
 }
 
 /// What the fate oracle saw ([`run_fate_scenario`]).
@@ -1279,7 +1409,9 @@ fn fate_oracle(store: &Plain<&Global>, now_ns: u64, groups: u32, seen: &mut Fate
     // not; a dead root's record may still be on disk until its sweep, as in the CLI's failure).
     let kept = |want: &Key| {
         roots.iter().filter(|(_, _, exp)| *exp > now_ns).any(|(_, root_key, _)| {
-            store.get(root_key).is_some_and(|got| got.bytes.chunks_exact(32).any(|chunk| chunk == want.0.0.as_slice()))
+            store.get(root_key).is_some_and(|got| {
+                got.bytes.chunks_exact(32).any(|chunk| chunk == want.0.0.as_slice())
+            })
         })
     };
     for g in 0..groups {
@@ -1295,7 +1427,12 @@ fn fate_oracle(store: &Plain<&Global>, now_ns: u64, groups: u32, seen: &mut Fate
             // The root's record is its key list ([`Plain::root_for`]); its one key is the head
             // record, whose payload names the member's record by content (reach does not follow
             // it: as an answer's pointer names its pages, kept by the `.reach*` roots alone).
-            let first_key = |record: &Key| store.get(record).and_then(|got| got.bytes.first_chunk::<32>().copied()).map(|raw| Key(ContentId(raw)));
+            let first_key = |record: &Key| {
+                store
+                    .get(record)
+                    .and_then(|got| got.bytes.first_chunk::<32>().copied())
+                    .map(|raw| Key(ContentId(raw)))
+            };
             let Some(list) = store.root_named(head) else { continue };
             let Some(head_record) = first_key(&list) else {
                 seen.dangling += 1;
@@ -1367,10 +1504,16 @@ fn run_fate_lru(plant: Plant, case: FateCase, root: &Global) -> FateSeen {
     if let FateCase::Rewritten = case {
         let mut s = open_whole(&mut sim, 20, 1, CAP, false, plant, root);
         let k_head = key(3000 + 1);
-        must_ok(s.put(k_head, Namespace::LOCAL, TAG, &fate_head_value(0, 1, root)), "put head again");
+        must_ok(
+            s.put(k_head, Namespace::LOCAL, TAG, &fate_head_value(0, 1, root)),
+            "put head again",
+        );
         must_ok(s.root_for("g0", &[k_head], ROOT_LIFE_NS), "head root again");
         let renewed = s.renew_root("g0.reach.00", ROOT_LIFE_NS, sim.wall_ns());
-        assert!(matches!(renewed, super::core::Renewed::Fresh(_)), "the member renewed in place: {renewed:?}");
+        assert!(
+            matches!(renewed, super::core::Renewed::Fresh(_)),
+            "the member renewed in place: {renewed:?}"
+        );
         s.release_lease();
         commit_ok(&mut sim, &mut s);
     }
@@ -1411,10 +1554,16 @@ fn run_fate_expiry(plant: Plant, root: &Global) -> FateSeen {
     sim.advance(5 * HOUR);
     {
         let mut s = open_whole(&mut sim, 2, 1, CAP, false, plant, root);
-        must_ok(s.put(key(3001), Namespace::LOCAL, TAG, &fate_head_value(0, 1, root)), "put head again");
+        must_ok(
+            s.put(key(3001), Namespace::LOCAL, TAG, &fate_head_value(0, 1, root)),
+            "put head again",
+        );
         must_ok(s.root_for("g0", &[key(3001)], ROOT_LIFE_NS), "head root again");
         let renewed = s.renew_root("g0.reach.00", ROOT_LIFE_NS, sim.wall_ns());
-        assert!(matches!(renewed, super::core::Renewed::Fresh(_)), "the member renewed in place: {renewed:?}");
+        assert!(
+            matches!(renewed, super::core::Renewed::Fresh(_)),
+            "the member renewed in place: {renewed:?}"
+        );
         s.release_lease();
         commit_ok(&mut sim, &mut s);
     }
@@ -1447,21 +1596,48 @@ fn an_evicted_group_goes_whole_and_its_head_never_dangles() {
         // One whole group goes: g1 (the oldest by its newest member) when g0 was saved again,
         // else g0 (the oldest).
         let lru = run_fate_lru(Plant::None, case, &root);
-        assert_eq!((lru.split, lru.dangling, lru.unreadable), (0, 0, 0), "{case:?}: no group split, no live head naming a record no root keeps or a read misses: {lru:?}");
-        assert_eq!((lru.evicted_whole, lru.evicted_roots), (1, 2), "{case:?}: one group evicted whole: {lru:?}");
+        assert_eq!(
+            (lru.split, lru.dangling, lru.unreadable),
+            (0, 0, 0),
+            "{case:?}: no group split, no live head naming a record no root keeps or a read misses: {lru:?}"
+        );
+        assert_eq!(
+            (lru.evicted_whole, lru.evicted_roots),
+            (1, 2),
+            "{case:?}: one group evicted whole: {lru:?}"
+        );
 
         // Control: each root alone. Eviction takes g0's member (the oldest root, or the
         // name tie's first) and stops under the low watermark with g0's head kept.
         let control = run_fate_lru(Plant::FateSplit, case, &root);
-        assert_eq!((control.split, control.dangling), (1, 1), "{case:?}: control FateSplit must split g0 and leave its head naming a record no root keeps: {control:?}");
-        assert_eq!(control.unreadable, 1, "{case:?}: control FateSplit: after the sweep a read through g0's live head must miss its member's record: {control:?}");
-        assert_eq!((control.evicted_whole, control.evicted_roots), (0, 1), "{case:?}: control FateSplit evicts g0's member alone: {control:?}");
+        assert_eq!(
+            (control.split, control.dangling),
+            (1, 1),
+            "{case:?}: control FateSplit must split g0 and leave its head naming a record no root keeps: {control:?}"
+        );
+        assert_eq!(
+            control.unreadable, 1,
+            "{case:?}: control FateSplit: after the sweep a read through g0's live head must miss its member's record: {control:?}"
+        );
+        assert_eq!(
+            (control.evicted_whole, control.evicted_roots),
+            (0, 1),
+            "{case:?}: control FateSplit evicts g0's member alone: {control:?}"
+        );
     }
 
     let expiry = run_fate_expiry(Plant::None, &root);
-    assert_eq!((expiry.split, expiry.dangling, expiry.evicted_whole), (0, 0, 0), "the member lives as long as its head: {expiry:?}");
+    assert_eq!(
+        (expiry.split, expiry.dangling, expiry.evicted_whole),
+        (0, 0, 0),
+        "the member lives as long as its head: {expiry:?}"
+    );
     let control = run_fate_expiry(Plant::FateSplit, &root);
-    assert_eq!((control.split, control.dangling), (1, 1), "control FateSplit must expire the member under a live head: {control:?}");
+    assert_eq!(
+        (control.split, control.dangling),
+        (1, 1),
+        "control FateSplit must expire the member under a live head: {control:?}"
+    );
 }
 
 /// A multi-root answer family without a bare `<prefix>` head root (such as legacy
@@ -1478,14 +1654,31 @@ fn headless_answer_family_evicts_and_expires_as_one_fate_group() {
         let groups = ["jit.aaaa000011112222", "jit.bbbb000011112222"];
         for (g, prefix) in groups.iter().enumerate() {
             sim.advance(HOUR);
-            let mut s = open_whole(&mut sim, must_ok(u64::try_from(g), "group index fits u64") + 1, 1, CAP, false, plant, root);
+            let mut s = open_whole(
+                &mut sim,
+                must_ok(u64::try_from(g), "group index fits u64") + 1,
+                1,
+                CAP,
+                false,
+                plant,
+                root,
+            );
             let base = must_ok(u32::try_from(g), "group index fits u32") * 100;
             let k_ans = key(5000 + base);
             let k_p0 = key(5001 + base);
             let k_p1 = key(5002 + base);
-            must_ok(s.put(k_ans, Namespace::LOCAL, TAG, &value(5000 + base, 512, root)), "put answer");
-            must_ok(s.put(k_p0, Namespace::LOCAL, TAG, &value(5001 + base, PAGE, root)), "put shard 0");
-            must_ok(s.put(k_p1, Namespace::LOCAL, TAG, &value(5002 + base, PAGE, root)), "put shard 1");
+            must_ok(
+                s.put(k_ans, Namespace::LOCAL, TAG, &value(5000 + base, 512, root)),
+                "put answer",
+            );
+            must_ok(
+                s.put(k_p0, Namespace::LOCAL, TAG, &value(5001 + base, PAGE, root)),
+                "put shard 0",
+            );
+            must_ok(
+                s.put(k_p1, Namespace::LOCAL, TAG, &value(5002 + base, PAGE, root)),
+                "put shard 1",
+            );
             // Register `.reach.*` shards before `.answer` (matching production write order and
             // `run_fate_lru`): under `Plant::None` the whole headless family shares one fate group
             // and evicts together (4 roots); under `Plant::FateSplit` S3-FIFO evicts `.reach.00`/`.01`
@@ -1532,11 +1725,18 @@ fn headless_answer_family_evicts_and_expires_as_one_fate_group() {
     };
     let root = test_root();
     let (split, dangling, evicted) = run(Plant::None, &root);
-    assert_eq!((split, dangling), (0, 0), "headless jit.<cert>.{{answer,reach.*}} family must never split: evicted={evicted}");
+    assert_eq!(
+        (split, dangling),
+        (0, 0),
+        "headless jit.<cert>.{{answer,reach.*}} family must never split: evicted={evicted}"
+    );
     assert_eq!(evicted, 4, "one whole 4-root headless family evicted together, got {evicted}");
 
     let (ctrl_split, ctrl_dangling, ctrl_evicted) = run(Plant::FateSplit, &root);
-    assert!(ctrl_split >= 1 && ctrl_dangling >= 1, "control FateSplit must split headless family and sweep a page: split={ctrl_split} dangling={ctrl_dangling} evicted={ctrl_evicted}");
+    assert!(
+        ctrl_split >= 1 && ctrl_dangling >= 1,
+        "control FateSplit must split headless family and sweep a page: split={ctrl_split} dangling={ctrl_dangling} evicted={ctrl_evicted}"
+    );
 }
 
 #[test]
@@ -1547,7 +1747,8 @@ fn interleaved_keys_pack_into_one_segment_per_lifetime_stream() {
     let mut sim = Sim::new(9_104, Faults::default());
     let mut store = open_whole(&mut sim, 1, 1, u64::MAX, true, Plant::None, &frame);
     let temperatures = [Temperature::Cold, Temperature::Warm, Temperature::Hot];
-    let mut batches = temperatures.map(|temperature| Batch::new(Namespace::LOCAL).with_temperature(temperature));
+    let mut batches =
+        temperatures.map(|temperature| Batch::new(Namespace::LOCAL).with_temperature(temperature));
     let mut keys = [key(1), key(2), key(3), key(4), key(5), key(6)];
     keys.sort_unstable_by_key(|key| key.0);
     for (i, &key) in keys.iter().enumerate() {
@@ -1561,14 +1762,18 @@ fn interleaved_keys_pack_into_one_segment_per_lifetime_stream() {
         );
     }
     let mut effects = core::default::Default::default();
-    must_ok(store.commit(&[&batches[0], &batches[1], &batches[2]], sim.wall_ns(), &mut effects), "commit starts");
+    must_ok(
+        store.commit(&[&batches[0], &batches[1], &batches[2]], sim.wall_ns(), &mut effects),
+        "commit starts",
+    );
     settle(&mut sim, &mut store, &mut effects);
     must_ok(must_some(store.take_committed(), "commit outcome"), "commit lands");
     let rows = store.named_rows();
     assert_eq!(rows.len(), 3);
     for (i, key) in keys.iter().enumerate() {
         let placed = must_some(store.locate(key), "record committed");
-        let row = must_some(rows.iter().find(|row| row.digest == placed.segment), "record's segment");
+        let row =
+            must_some(rows.iter().find(|row| row.digest == placed.segment), "record's segment");
         assert_eq!(row.temperature, temperatures[i % temperatures.len()]);
         assert_eq!(row.count, 2);
     }
@@ -1596,9 +1801,16 @@ fn lifetime_streams_drop_dead_edits_without_copying_cold_records() {
         must_ok(store.commit(&[&cold, &edits], sim.wall_ns(), &mut effects), "commit starts");
         settle(&mut sim, &mut store, &mut effects);
         must_ok(must_some(store.take_committed(), "commit outcome"), "commit lands");
-        let cold_id = must_some(store.named_rows().iter().find(|seg| seg.temperature == Temperature::Cold), "cold segment").id;
+        let cold_id = must_some(
+            store.named_rows().iter().find(|seg| seg.temperature == Temperature::Cold),
+            "cold segment",
+        )
+        .id;
         let initial_segment_bytes = store.named_rows().iter().map(|seg| seg.file_len()).sum();
-        assert_eq!(store.named_rows().len(), if edit_temperature == Temperature::Hot { 2 } else { 1 });
+        assert_eq!(
+            store.named_rows().len(),
+            if edit_temperature == Temperature::Hot { 2 } else { 1 }
+        );
         assert!(store.compact(&mut effects));
         settle(&mut sim, &mut store, &mut effects);
         let stats = must_some(store.take_sliced(), "GC outcome");

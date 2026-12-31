@@ -16,11 +16,11 @@ use blaze_ids::id::ItemKey;
 
 use super::entry::{Texts, input};
 use super::names_groups::Groups;
+use crate::NameGroup;
 use crate::cells::{Demanded, Members, OneGroup, Solved, demand};
 use crate::crate_scope::{CrateScopeError, Ready, resolve_by_records};
 use crate::graph::Sysroot;
 use crate::task::{Par, Serial};
-use crate::NameGroup;
 
 const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 const MODULES: usize = 500;
@@ -62,8 +62,10 @@ fn text() -> &'static Texts {
         t.push_str(&std::format!("pub mod m{i} {{ {body} }}\n"));
     }
     let text: &'static str = std::boxed::Box::leak(t.into_boxed_str());
-    let file: &'static [(&'static str, &'static str)] = std::boxed::Box::leak(std::vec![("/k0/lib.rs", text)].into_boxed_slice());
-    let crates: &'static [&'static [(&'static str, &'static str)]] = std::boxed::Box::leak(std::vec![file].into_boxed_slice());
+    let file: &'static [(&'static str, &'static str)] =
+        std::boxed::Box::leak(std::vec![("/k0/lib.rs", text)].into_boxed_slice());
+    let crates: &'static [&'static [(&'static str, &'static str)]] =
+        std::boxed::Box::leak(std::vec![file].into_boxed_slice());
     std::boxed::Box::leak(std::boxed::Box::new(Texts(crates)))
 }
 
@@ -89,18 +91,28 @@ fn predicted(whole: &Groups, asked: &[ItemKey]) -> BTreeSet<ItemKey> {
 
 /// The asked modules' groups on demand, `order` giving the demands (one call each).
 fn on_demand(texts: &'static Texts, order: &[&[ItemKey]]) -> Demanded {
-    let solve_crate = move |members: Members<'_>| -> Result<Solved<'static>, CrateScopeError<'static>> {
-        let bump = crate::tests::retained();
-        let inputs = [input("k0", "/k0/lib.rs", &[])];
-        let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Only { members }, &Ready::serial(WAIT), bump).map_err(|(_, e)| e)?;
-        let mut out: Vec<NameGroup> = Vec::new();
-        out.extend(solved[0].names.groups.iter().cloned());
-        Ok(Solved { groups: out, tree: solved[0].names.tree_record })
-    };
+    let solve_crate =
+        move |members: Members<'_>| -> Result<Solved<'static>, CrateScopeError<'static>> {
+            let bump = crate::tests::retained();
+            let inputs = [input("k0", "/k0/lib.rs", &[])];
+            let (solved, _) = resolve_by_records(
+                &inputs,
+                Sysroot::default(),
+                texts,
+                &Only { members },
+                &Ready::serial(WAIT),
+                bump,
+            )
+            .map_err(|(_, e)| e)?;
+            let mut out: Vec<NameGroup> = Vec::new();
+            out.extend(solved[0].names.groups.iter().cloned());
+            Ok(Solved { groups: out, tree: solved[0].names.tree_record })
+        };
     let mut solver = OneGroup { solve_crate, tree: None };
     let mut into = Demanded::new();
     for asked in order {
-        demand(asked, &mut solver, &mut into).unwrap_or_else(|e| panic!("demand of {asked:?}: {e:?}"));
+        demand(asked, &mut solver, &mut into)
+            .unwrap_or_else(|e| panic!("demand of {asked:?}: {e:?}"));
     }
     into
 }
@@ -109,10 +121,17 @@ fn on_demand(texts: &'static Texts, order: &[&[ItemKey]]) -> Demanded {
 fn names_groups_lazy_three_asked_of_five_hundred_solve_their_closure_alone() {
     let texts = text();
     let whole = Groups::solve(texts);
-    let key = |path: &str| -> ItemKey { whole.groups.iter().find_map(|(ps, g)| ps.iter().position(|p| p == path).map(|i| g.members[i])).unwrap_or_else(|| panic!("no module {path}")) };
+    let key = |path: &str| -> ItemKey {
+        whole
+            .groups
+            .iter()
+            .find_map(|(ps, g)| ps.iter().position(|p| p == path).map(|i| g.members[i]))
+            .unwrap_or_else(|| panic!("no module {path}"))
+    };
     let asked = [key("k0::m1"), key("k0::m2"), key("k0::m3")];
     let want = predicted(&whole, &asked);
-    let by_first: BTreeMap<ItemKey, &(Vec<String>, NameGroup)> = whole.groups.iter().map(|e| (e.1.members[0], e)).collect();
+    let by_first: BTreeMap<ItemKey, &(Vec<String>, NameGroup)> =
+        whole.groups.iter().map(|e| (e.1.members[0], e)).collect();
     let paths: Vec<&Vec<String>> = want.iter().map(|k| &by_first[k].0).collect();
 
     let forward = on_demand(texts, &[&asked]);
@@ -128,15 +147,27 @@ fn names_groups_lazy_three_asked_of_five_hundred_solve_their_closure_alone() {
             got.deepest,
             want.len()
         );
-        assert_eq!(solved, want, "{name}: the groups solved are not the closure the whole solve's records predict ({paths:?})");
+        assert_eq!(
+            solved, want,
+            "{name}: the groups solved are not the closure the whole solve's records predict ({paths:?})"
+        );
         for g in got.groups.iter() {
             let (p, w) = by_first[&g.members[0]];
-            assert!(g.members[..] == w.members[..], "{name}: {p:?}: other members than the whole solve's");
-            assert!(g.bytes[..] == w.bytes[..] && g.defines[..] == w.defines[..] && g.cells_read[..] == w.cells_read[..], "{name}: {p:?}: its record differs from the whole solve's group");
+            assert!(
+                g.members[..] == w.members[..],
+                "{name}: {p:?}: other members than the whole solve's"
+            );
+            assert!(
+                g.bytes[..] == w.bytes[..]
+                    && g.defines[..] == w.defines[..]
+                    && g.cells_read[..] == w.cells_read[..],
+                "{name}: {p:?}: its record differs from the whole solve's group"
+            );
         }
         assert!(!got.holds(key("k0::m5")), "{name}: m5, which nothing asked, was solved");
     }
-    let cycle = by_first.values().find(|(ps, _)| ps.iter().any(|p| p == "k0::m3")).expect("m3's group");
+    let cycle =
+        by_first.values().find(|(ps, _)| ps.iter().any(|p| p == "k0::m3")).expect("m3's group");
     assert_eq!(cycle.0.len(), 2, "m3 and m4 are one group: {:?}", cycle.0);
     assert!(want.len() < 12, "the closure is a handful of groups: {paths:?}");
 }

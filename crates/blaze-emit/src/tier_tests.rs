@@ -17,19 +17,16 @@
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
 use core::cell::RefCell;
 
+use alloc::{collections::BTreeMap, string::String};
 use blaze_code::image::ImageError;
 use blaze_code::place::{At, PlaceError, Words};
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_launch_rt::exec::Executable;
 use blaze_lir::eval::{self, Outcome, Val};
 use blaze_lir::{Block, Value, View};
-use alloc::{collections::BTreeMap, string::String};
 use blaze_sim::{Broke, Config, Tape};
 use blaze_tier::record::{encoded, place, read, seal};
-use blaze_tier::{
-    Arch, Emitted, Machine, Named, Names, Os, Outside, TierError,
-    TierName,
-};
+use blaze_tier::{Arch, Emitted, Machine, Named, Names, Os, Outside, TierError, TierName};
 
 use crate::POLL_PAGE;
 use crate::tests::{FUEL, addr_u64, low_u64, mask, run, sum_func};
@@ -59,9 +56,7 @@ struct Row {
 }
 
 /// Every tier the harness runs.
-const TIERS: [Row; 1] = [
-    Row { name: TierName::Fast, emit: emit_fast, covers_the_generator: true },
-];
+const TIERS: [Row; 1] = [Row { name: TierName::Fast, emit: emit_fast, covers_the_generator: true }];
 
 fn host_arm64() -> Machine {
     Machine {
@@ -71,10 +66,21 @@ fn host_arm64() -> Machine {
     }
 }
 
-fn emit_fast(func: View<'_>, names: &dyn Names, machine: Machine) -> Result<Emitted, RecordEmitError> {
+fn emit_fast(
+    func: View<'_>,
+    names: &dyn Names,
+    machine: Machine,
+) -> Result<Emitted, RecordEmitError> {
     let verified = must_ok_msg(blaze_lir::verify(func), "the harness's function is LIR");
-    emit_opt_record_with_profile(verified, names, &names.routines(), machine, EmitProfile::Fast, &[])
-        .map(|(record, _, _)| record)
+    emit_opt_record_with_profile(
+        verified,
+        names,
+        &names.routines(),
+        machine,
+        EmitProfile::Fast,
+        &[],
+    )
+    .map(|(record, _, _)| record)
 }
 
 /// Generated programs name nothing outside themselves: a tier that asks for a name has made a
@@ -124,7 +130,8 @@ fn carve_poll_page(data: &mut [u8]) -> (u64, &mut [u8]) {
 }
 
 fn import_word_offset(skip: usize, relro_len: usize) -> usize {
-    let padded = must_some_msg(crate::scalar::ceil_usize(relro_len, 8).checked_mul(8), "aligned relro fits");
+    let padded =
+        must_some_msg(crate::scalar::ceil_usize(relro_len, 8).checked_mul(8), "aligned relro fits");
     must_some_msg(skip.checked_add(padded), "import word offset fits")
 }
 
@@ -133,26 +140,33 @@ fn import_word_offset(skip: usize, relro_len: usize) -> usize {
 /// alignment in the data after it.
 fn placed(e: Emitted, tier: TierName) -> Result<Executable, Broke> {
     let name = tier.as_str();
-    let sealed = seal(e).map_err(|error| Broke::Oracle(format!("the {name} tier's record does not seal: {error}")))?;
+    let sealed = seal(e).map_err(|error| {
+        Broke::Oracle(format!("the {name} tier's record does not seal: {error}"))
+    })?;
     let bytes = encoded(&sealed);
-    let view = read(bytes.as_slice()).map_err(|error| Broke::Oracle(format!("the {name} tier's record does not read back: {error}")))?;
+    let view = read(bytes.as_slice()).map_err(|error| {
+        Broke::Oracle(format!("the {name} tier's record does not read back: {error}"))
+    })?;
     let relro_len = view.relro().len();
     let align = 1usize << view.relro_align();
     let symbol = Symbol::of_name("blaze-emit tier_tests: the function under test");
     let mut done: Result<(), PlaceError> = Ok(());
-    let exec = must_ok_msg(Executable::written(view.code().len(), POLL_PAGE_ROOM + relro_len + align, |code, data| {
-        let (page, rest) = carve_poll_page(data);
-        let skip = (align - rest.as_ptr().addr() % align) % align;
-        let relro = &mut rest[skip..skip + relro_len];
-        let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
-        let mut words = PollOnly { page };
-        done = place(&view, symbol, at, &mut words, code, relro);
-    }), "the code maps");
-    done.map_err(|error| Broke::Oracle(format!("the {name} tier's record does not place: {error}")))?;
+    let exec = must_ok_msg(
+        Executable::written(view.code().len(), POLL_PAGE_ROOM + relro_len + align, |code, data| {
+            let (page, rest) = carve_poll_page(data);
+            let skip = (align - rest.as_ptr().addr() % align) % align;
+            let relro = &mut rest[skip..skip + relro_len];
+            let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
+            let mut words = PollOnly { page };
+            done = place(&view, symbol, at, &mut words, code, relro);
+        }),
+        "the code maps",
+    );
+    done.map_err(|error| {
+        Broke::Oracle(format!("the {name} tier's record does not place: {error}"))
+    })?;
     Ok(exec)
 }
-
-
 
 /// What a run could not compare, and what it did: per tier, and per (who, reason).
 struct Tally {
@@ -192,7 +206,12 @@ impl Tally {
     fn print(&self, title: &str) {
         println!("{title}: {} programs", self.cases);
         for row in TIERS.iter() {
-            println!("  {}: compared {} of {}", row.name.as_str(), self.compared_of(row.name), self.cases);
+            println!(
+                "  {}: compared {} of {}",
+                row.name.as_str(),
+                self.compared_of(row.name),
+                self.cases
+            );
         }
         for ((who, why), n) in self.not.iter() {
             println!("  not compared, {who}: {n} x {why}");
@@ -200,11 +219,14 @@ impl Tally {
     }
 }
 
-
 /// A tier's refusal as its count's reason: the reason without the instruction's number, so one
 /// form is one line.
 fn reason(error: RecordEmitError) -> String {
-    if let RecordEmitError::Emit(EmitError::Selector { error: TierError::Refused { what, .. }, .. }) = &error {
+    if let RecordEmitError::Emit(EmitError::Selector {
+        error: TierError::Refused { what, .. },
+        ..
+    }) = &error
+    {
         return format!("refused: {what}");
     }
     format!("{error}")
@@ -216,8 +238,9 @@ fn evaluated(view: View<'_>, args: &[Val]) -> Result<u64, String> {
         Err(why) => Err(format!("refused: {why}")),
         Ok(Outcome::Returned(values)) => match values.first() {
             Some(Val::Int(it)) => Ok(low_u64(*it)),
-            None | Some(Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }) =>
-                Err("a return other than one integer".into()),
+            None | Some(Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }) => {
+                Err("a return other than one integer".into())
+            }
         },
         // A trap stops this process; traps are run in a child (tests.rs `traps_stop_with_sigtrap`).
         Ok(Outcome::Trapped(_)) => Err("the run traps".into()),
@@ -234,7 +257,8 @@ fn tiers_agree(tape: &Tape, machine: Machine, tally: &RefCell<Tally>) -> Result<
         .map_err(|why| Broke::Harness(format!("a generated program does not build: {why:?}")))?;
     let view = program.func().view();
     let args = program.args();
-    blaze_lir::verify(view).map_err(|why| Broke::Harness(format!("a generated program does not verify: {why}")))?;
+    blaze_lir::verify(view)
+        .map_err(|why| Broke::Harness(format!("a generated program does not verify: {why}")))?;
     tally.borrow_mut().cases += 1;
     let want = match evaluated(view, args) {
         Ok(want) => want,
@@ -246,7 +270,9 @@ fn tiers_agree(tape: &Tape, machine: Machine, tally: &RefCell<Tally>) -> Result<
     let garbage = tape.next_u64("garbage above the arguments' widths");
     let mut regs = [0u64; 4];
     for (at, (inst, arg)) in view.params(Block(0)).zip(args).enumerate() {
-        let Val::Int(bits) = *arg else { return Err(Broke::Harness("a pointer argument".to_owned())) };
+        let Val::Int(bits) = *arg else {
+            return Err(Broke::Harness("a pointer argument".to_owned()));
+        };
         let width = view.ty(Value(must_ok(u32::try_from(inst)))).bits(64);
         regs[at] = low_u64(bits) | (garbage & !mask(width));
     }

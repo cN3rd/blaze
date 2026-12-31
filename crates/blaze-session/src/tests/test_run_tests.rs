@@ -54,7 +54,8 @@ enum Script {
 }
 
 fn draw_script(tape: &Tape) -> Script {
-    [Script::Pass, Script::Panic, Script::Signal, Script::NoReport, Script::Hang][tape.index(5, "script")]
+    [Script::Pass, Script::Panic, Script::Signal, Script::NoReport, Script::Hang]
+        [tape.index(5, "script")]
 }
 
 fn id(i: usize) -> TestId {
@@ -77,7 +78,10 @@ fn tests_record<'a>(n: usize, storage: &'a blaze_scope::resolve::ScopeStorage<'_
         let mut spans = std::vec::Vec::new();
         for i in 0..n {
             let path = format!("m::t{i}");
-            spans.push((u32::try_from(strings.len()).expect("fixture size fits u32"), u32::try_from(path.len()).expect("fixture size fits u32")));
+            spans.push((
+                u32::try_from(strings.len()).expect("fixture size fits u32"),
+                u32::try_from(path.len()).expect("fixture size fits u32"),
+            ));
             strings.extend_from_slice(path.as_bytes());
         }
         let mut out = std::vec::Vec::new();
@@ -190,7 +194,8 @@ impl<'t> SimZygote<'t> {
     }
 
     fn send(&mut self, at: Nanos, item: Item) {
-        let when = at.after(Nanos(self.tape.below(5_000_000, "channel latency"))).max(self.last_sent);
+        let when =
+            at.after(Nanos(self.tape.below(5_000_000, "channel latency"))).max(self.last_sent);
         self.last_sent = when;
         self.channel.push_back((when, item));
     }
@@ -255,26 +260,41 @@ impl<'t> SimZygote<'t> {
                 child.gone = true;
                 moved = true;
                 let line = format!("row {} says this before it ends\n", child.row);
-                pool.bytes(child.child, Stream::Output, line.as_bytes(), t, &mut effects).expect("the sim's output by the pool's protocol");
+                pool.bytes(child.child, Stream::Output, line.as_bytes(), t, &mut effects)
+                    .expect("the sim's output by the pool's protocol");
                 let status = match (killed, child.script) {
                     (true, _) | (false, Script::Hang) => Status::Signaled { number: 9 },
                     (false, Script::Pass | Script::Panic) => {
-                        let entered = [FnName([u8::try_from(child.row).expect("fixture id fits u8") + 1; 32])];
+                        let entered = [FnName(
+                            [u8::try_from(child.row).expect("fixture id fits u8") + 1; 32],
+                        )];
                         let outcome = match child.script {
                             Script::Panic => Outcome::Panicked { message: "boom", at: None },
-                            Script::Pass | Script::Signal | Script::NoReport | Script::Hang => Outcome::Returned,
+                            Script::Pass | Script::Signal | Script::NoReport | Script::Hang => {
+                                Outcome::Returned
+                            }
                         };
-                        let report = Report { row: child.row, outcome, keep: Ok(()), entered: &entered, reads: &[] };
+                        let report = Report {
+                            row: child.row,
+                            outcome,
+                            keep: Ok(()),
+                            entered: &entered,
+                            reads: &[],
+                        };
                         let bytes = wire::encode(&report).expect("a sim report encodes");
-                        pool.bytes(child.child, Stream::Report, bytes.as_slice(), t, &mut effects).expect("the sim's report by the pool's protocol");
+                        pool.bytes(child.child, Stream::Report, bytes.as_slice(), t, &mut effects)
+                            .expect("the sim's report by the pool's protocol");
                         Status::Exited { code: 0 }
                     }
                     (false, Script::Signal) => Status::Signaled { number: 6 },
                     (false, Script::NoReport) => Status::Exited { code: 1 },
                 };
-                pool.closed(child.child, Stream::Output, t).expect("the sim's close by the pool's protocol");
-                pool.closed(child.child, Stream::Report, t).expect("the sim's close by the pool's protocol");
-                pool.exited(child.child, status, t, &mut effects).expect("the sim's reap by the pool's protocol");
+                pool.closed(child.child, Stream::Output, t)
+                    .expect("the sim's close by the pool's protocol");
+                pool.closed(child.child, Stream::Report, t)
+                    .expect("the sim's close by the pool's protocol");
+                pool.exited(child.child, status, t, &mut effects)
+                    .expect("the sim's reap by the pool's protocol");
             }
             for effect in effects.iter() {
                 match *effect {
@@ -287,15 +307,28 @@ impl<'t> SimZygote<'t> {
                             Script::Hang => None,
                             Script::Pass if self.stagger => Some(t.after(Nanos(BUDGET.0 * 3 / 4))),
                             Script::Pass | Script::Panic | Script::Signal | Script::NoReport => {
-                                Some(t.after(Nanos(1_000_000 + self.tape.below(BUDGET.0 / 2, "duration"))))
+                                Some(t.after(Nanos(
+                                    1_000_000 + self.tape.below(BUDGET.0 / 2, "duration"),
+                                )))
                             }
                         };
-                        {  self.children.push(SimChild { child, row, script, ends, killed: None, gone: false }); }
+                        {
+                            self.children.push(SimChild {
+                                child,
+                                row,
+                                script,
+                                ends,
+                                killed: None,
+                                gone: false,
+                            });
+                        }
                     }
                     // The hang ignores its stacks request.
                     PoolEffect::Stacks { .. } => {}
                     PoolEffect::Kill { child } => {
-                        if let Some(it) = self.children.iter_mut().find(|it| it.child == child && !it.gone) {
+                        if let Some(it) =
+                            self.children.iter_mut().find(|it| it.child == child && !it.gone)
+                        {
                             it.killed = Some(t);
                         }
                     }
@@ -307,7 +340,9 @@ impl<'t> SimZygote<'t> {
         }
         let mut done = Vec::new();
         while let Some(finished) = pool.next_finished() {
-            {  done.push(finished); }
+            {
+                done.push(finished);
+            }
         }
         let idle = pool.idle();
         done.reverse();
@@ -381,18 +416,26 @@ impl Zygotes for SimZygote<'_> {
                 (a, b) => a.or(b),
             };
             let internal = self.next_internal();
-            if let Some(at) = heard.filter(|at| *at <= until && internal.map_or(true, |internal| *at <= internal)) {
+            if let Some(at) =
+                heard.filter(|at| *at <= until && internal.map_or(true, |internal| *at <= internal))
+            {
                 self.now = self.now.max(at);
                 while self.channel.front().is_some_and(|(at, _)| *at <= self.now) {
                     if let Some((_, item)) = self.channel.pop_front() {
-                        {  self.heard.push(item); }
+                        {
+                            self.heard.push(item);
+                        }
                     }
                 }
-                if let Some((_, status)) = self.reap.filter(|(at, _)| !self.reaped && *at <= self.now) {
+                if let Some((_, status)) =
+                    self.reap.filter(|(at, _)| !self.reaped && *at <= self.now)
+                {
                     self.reaped = true;
                     // The reap lands anywhere in the batch: a pipe read and a `waitpid` race.
                     let place = self.tape.index(self.heard.len() + 1, "where the reap falls");
-                    {  self.heard.insert(place, Item::Exited(status)); }
+                    {
+                        self.heard.insert(place, Item::Exited(status));
+                    }
                 }
                 return Ok(());
             }
@@ -408,7 +451,11 @@ impl Zygotes for SimZygote<'_> {
                 }
             }
         }
-        Err(RunError::Seam { call: "the simulated zygote's wait did not settle in 100,000 events", errno: 0, suite: None })
+        Err(RunError::Seam {
+            call: "the simulated zygote's wait did not settle in 100,000 events",
+            errno: 0,
+            suite: None,
+        })
     }
 
     fn heard_len(&self) -> usize {
@@ -477,7 +524,16 @@ struct Driven {
 
 fn config(width: u32) -> LoopConfig<'static> {
     LoopConfig {
-        plan: Config { width, deadline: BUDGET, run_all: false, ignored: Ignored::Skip, benches: false, filter: Filter::All, skip: &[], fail_fast: blaze_run::plan::FailFast::Off },
+        plan: Config {
+            width,
+            deadline: BUDGET,
+            run_all: false,
+            ignored: Ignored::Skip,
+            benches: false,
+            filter: Filter::All,
+            skip: &[],
+            fail_fast: blaze_run::plan::FailFast::Off,
+        },
         style: Style::text(80, false),
         output: crate::test_args::OutputMode::Quiet,
         list: false,
@@ -512,9 +568,16 @@ fn drive<Z: Zygotes>(runner: &mut Runner<Z>, width: u32, n: usize) -> Result<Dri
                         break 'request;
                     }
                 }
-                Effect::Print { text } => driven.text.push_str(core::str::from_utf8(text.as_slice()).map_err(harness)?),
+                Effect::Print { text } => {
+                    driven.text.push_str(core::str::from_utf8(text.as_slice()).map_err(harness)?)
+                }
                 Effect::Done { status } => driven.status = Some(*status),
-                Effect::Moved { .. } | Effect::Look { .. } | Effect::File { .. } | Effect::Flaky { .. } | Effect::WriteHead { .. } | Effect::WritePostings { .. } => {}
+                Effect::Moved { .. }
+                | Effect::Look { .. }
+                | Effect::File { .. }
+                | Effect::Flaky { .. }
+                | Effect::WriteHead { .. }
+                | Effect::WritePostings { .. } => {}
             }
         }
         if driven.status.is_some() {
@@ -524,12 +587,20 @@ fn drive<Z: Zygotes>(runner: &mut Runner<Z>, width: u32, n: usize) -> Result<Dri
             return Ok(driven);
         }
         if open {
-            let event = Event::Opened { suite: SuiteId(0), tests: record, ids: &ids[..n], head: None, postings: None };
+            let event = Event::Opened {
+                suite: SuiteId(0),
+                tests: record,
+                ids: &ids[..n],
+                head: None,
+                postings: None,
+            };
             machine.step(event, runner.zygotes().now(), &mut out).map_err(harness)?;
             continue;
         }
         if !runner.busy() {
-            return Err(Broke::Harness("the request waits for nothing, runs nothing and gave no status".into()));
+            return Err(Broke::Harness(
+                "the request waits for nothing, runs nothing and gave no status".into(),
+            ));
         }
         if let Err(error) = runner.step(&mut machine, &mut answers, &mut out) {
             driven.stopped = Some(error);
@@ -547,7 +618,9 @@ fn request(tape: &Tape, plant: RunPlant) -> Result<(), Broke> {
     let width = 1 + u32::try_from(tape.index(4, "width")).expect("fixture size fits u32");
     let mut scripts = Vec::new();
     for _ in 0..n {
-        {  scripts.push(draw_script(tape)); }
+        {
+            scripts.push(draw_script(tape));
+        }
     }
     let dies_after = match tape.coin("the zygote dies") {
         true => Some(tape.index(n, "results before it dies")),
@@ -576,25 +649,47 @@ fn request(tape: &Tape, plant: RunPlant) -> Result<(), Broke> {
             let status = driven.status.ok_or_else(|| Broke::Harness("no status".into()))?;
             let text = &driven.text;
             for (row, asked) in zygote.asks.iter().enumerate() {
-                oracle(*asked == 1, || format!("row {row} was asked {asked} times; every test runs once"))?;
+                oracle(*asked == 1, || {
+                    format!("row {row} was asked {asked} times; every test runs once")
+                })?;
             }
             let (f, p) = (failing.len(), n - failing.len());
-            oracle(text.contains(&format!("ran {n}: {p} passed, {f} failed")), || format!("the summary's counts are not ran {n}: {p} passed, {f} failed:\n{text}"))?;
-            oracle(usize::try_from(status.failed).unwrap_or(usize::MAX) == f, || format!("the status counts {} failures of {f}", status.failed))?;
+            oracle(text.contains(&format!("ran {n}: {p} passed, {f} failed")), || {
+                format!("the summary's counts are not ran {n}: {p} passed, {f} failed:\n{text}")
+            })?;
+            oracle(usize::try_from(status.failed).unwrap_or(usize::MAX) == f, || {
+                format!("the status counts {} failures of {f}", status.failed)
+            })?;
             for row in failing.iter() {
-                oracle(text.contains(&format!("m::t{row}")), || format!("the failure of m::t{row} is not printed:\n{text}"))?;
+                oracle(text.contains(&format!("m::t{row}")), || {
+                    format!("the failure of m::t{row} is not printed:\n{text}")
+                })?;
             }
-            oracle(!hangs || text.contains("killed past its deadline"), || format!("a hang is not reported killed past its deadline:\n{text}"))?;
+            oracle(!hangs || text.contains("killed past its deadline"), || {
+                format!("a hang is not reported killed past its deadline:\n{text}")
+            })?;
             let per_test = BUDGET.0 + 3 * GRACE.0 + 50_000_000;
-            let bound = Nanos(u64::try_from(n).expect("fixture size fits u64") * per_test + 100_000_000);
-            oracle(zygote.now <= bound, || format!("the request took until {} ns, past {} ns: a hang blocked other tests", zygote.now.0, bound.0))
+            let bound =
+                Nanos(u64::try_from(n).expect("fixture size fits u64") * per_test + 100_000_000);
+            oracle(zygote.now <= bound, || {
+                format!(
+                    "the request took until {} ns, past {} ns: a hang blocked other tests",
+                    zygote.now.0, bound.0
+                )
+            })
         }
         (Some(after), Some(RunError::ZygoteDied { .. })) => {
             let answered = usize::try_from(runner.answered()).unwrap_or(usize::MAX);
             let sent = zygote.sent;
-            oracle(answered == sent, || format!("lost a result the zygote sent before it died: {answered} answered of {sent} sent (it died after {after})"))
+            oracle(answered == sent, || {
+                format!(
+                    "lost a result the zygote sent before it died: {answered} answered of {sent} sent (it died after {after})"
+                )
+            })
         }
-        (Some(after), None) => Err(Broke::Oracle(format!("the zygote died after {after} results and the request ended without an error"))),
+        (Some(after), None) => Err(Broke::Oracle(format!(
+            "the zygote died after {after} results and the request ended without an error"
+        ))),
         (_, Some(error)) => Err(Broke::Oracle(format!("the request stopped: {error}"))),
     }
 }
@@ -616,18 +711,32 @@ fn a_siblings_timeout_does_not_cut_a_later_childs_allowance() {
             let mut runner = Runner::new(zygote, &config(2).plan, Host::Macos);
             runner.plant = plant;
             let driven = drive(&mut runner, 2, 2)?;
-            oracle(driven.stopped.is_none() && driven.text.contains("ran 2: 1 passed, 1 failed"), || format!("the later child lost its own allowance: {:?}\n{}", driven.stopped, driven.text))
+            oracle(
+                driven.stopped.is_none() && driven.text.contains("ran 2: 1 passed, 1 failed"),
+                || {
+                    format!(
+                        "the later child lost its own allowance: {:?}\n{}",
+                        driven.stopped, driven.text
+                    )
+                },
+            )
         };
         let expected = "the later child lost its own allowance";
-        blaze_sim::check_given(oracle_config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, RunPlant::None))
-            .expect("the clean run must pass");
-        let verdict = blaze_sim::search(oracle_config, |tape| match run(tape, RunPlant::TickBeforeSibling) {
-            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
-            result => result,
-        });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        blaze_sim::check_given(oracle_config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, RunPlant::None)
+        })
+        .expect("the clean run must pass");
+        let verdict =
+            blaze_sim::search(oracle_config, |tape| match run(tape, RunPlant::TickBeforeSibling) {
+                Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+                result => result,
+            });
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }
 
@@ -637,15 +746,21 @@ fn control_a_runner_that_acts_on_the_exit_first_loses_a_result() {
         let config = SimConfig::cases(4_000);
         let run = request;
         let expected = "lost a result the zygote sent before it died";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, RunPlant::None))
-            .expect("the clean run must pass");
-        let verdict = blaze_sim::search(config, |tape| match run(tape, RunPlant::ExitBeforeDrain) {
-            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
-            result => result,
-        });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, RunPlant::None)
+        })
+        .expect("the clean run must pass");
+        let verdict =
+            blaze_sim::search(config, |tape| match run(tape, RunPlant::ExitBeforeDrain) {
+                Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+                result => result,
+            });
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }
 
@@ -656,15 +771,22 @@ fn control_a_runner_that_acts_on_the_exit_first_loses_a_result() {
 fn on_unsupported_host_every_run_is_refused_for_want_of_a_sandbox() {
     let tape = Tape::new(&[], blaze_sim::Tail::Calm, 1_000);
     let mut scripts = Vec::new();
-    {  scripts.resize(3, Script::Pass); }
-    let mut runner = Runner::new(SimZygote::new(&tape, scripts, None), &config(2).plan, Host::Other);
+    {
+        scripts.resize(3, Script::Pass);
+    }
+    let mut runner =
+        Runner::new(SimZygote::new(&tape, scripts, None), &config(2).plan, Host::Other);
     let driven = drive(&mut runner, 2, 3).expect("the request ends");
     assert_eq!(runner.zygotes().starts, 0, "no zygote starts without the launcher");
     assert!(driven.stopped.is_none(), "{:?}", driven.stopped);
     for row in 0..3 {
         assert!(driven.text.contains(&format!("NOT RUN m::t{row}: cannot be run yet: the test launcher FD protocol is not available on this host")), "{}", driven.text);
     }
-    assert!(driven.status.is_some_and(|status| status.not_run == 3 && !status.passed()), "{:?}", driven.status.map(|status| status.not_run));
+    assert!(
+        driven.status.is_some_and(|status| status.not_run == 3 && !status.passed()),
+        "{:?}",
+        driven.status.map(|status| status.not_run)
+    );
 }
 
 /// This build's zygote source: every test keeps today's line, and nothing is asked of a zygote.
@@ -718,7 +840,9 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
 
     impl Zygotes for TwoWave {
         fn start(&mut self, _suite: SuiteId, _width: u32) -> Result<Start, RunError> {
-            {  self.batch.push(WaveItem::Ready); }
+            {
+                self.batch.push(WaveItem::Ready);
+            }
             Ok(Start::Running)
         }
         fn ask(&mut self, row: u32, test: TestId, _budget: Nanos) -> Result<(), RunError> {
@@ -726,7 +850,7 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
             Ok(())
         }
         fn end(&mut self) -> Result<(), RunError> {
-            { 
+            {
                 self.batch.push(WaveItem::Closed);
                 self.batch.push(WaveItem::Exited(Status::Exited { code: 0 }));
             }
@@ -745,7 +869,9 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
                     // Past BUDGET (1 s) + ANSWER_SLACK (1.4 s) = 2.4 s: row 1 arrives first.
                     self.now = Nanos(3_000_000_000);
                     if let Some(test) = self.rows[1] {
-                        {  self.batch.push(Self::finished(1, test)); }
+                        {
+                            self.batch.push(Self::finished(1, test));
+                        }
                     }
                 }
                 1 => {
@@ -754,7 +880,9 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
                     if self.answer_row_zero_on_drain
                         && let Some(test) = self.rows[0]
                     {
-                        {  self.batch.push(Self::finished(0, test)); }
+                        {
+                            self.batch.push(Self::finished(0, test));
+                        }
                     }
                 }
                 _ => {}
@@ -784,15 +912,35 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
     }
 
     // Ready completion drained before `watch`: both tests pass with zero `ZygoteSilent`.
-    let drained_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: true, batch: Vec::new(), rows: [None, None] };
+    let drained_zygote = TwoWave {
+        now: Nanos(0),
+        step: 0,
+        answer_row_zero_on_drain: true,
+        batch: Vec::new(),
+        rows: [None, None],
+    };
     let mut runner = Runner::new(drained_zygote, &config(2).plan, Host::Macos);
     let driven = drive(&mut runner, 2, 2).expect("request completes");
-    assert!(driven.stopped.is_none(), "expected drain before ZygoteSilent, got {:?}", driven.stopped);
+    assert!(
+        driven.stopped.is_none(),
+        "expected drain before ZygoteSilent, got {:?}",
+        driven.stopped
+    );
     assert!(driven.text.contains("ran 2: 2 passed, 0 failed"), "{}", driven.text);
 
     // Control: genuinely silent row 0 still triggers `RunError::ZygoteSilent`.
-    let silent_zygote = TwoWave { now: Nanos(0), step: 0, answer_row_zero_on_drain: false, batch: Vec::new(), rows: [None, None] };
+    let silent_zygote = TwoWave {
+        now: Nanos(0),
+        step: 0,
+        answer_row_zero_on_drain: false,
+        batch: Vec::new(),
+        rows: [None, None],
+    };
     let mut runner = Runner::new(silent_zygote, &config(2).plan, Host::Macos);
     let driven = drive(&mut runner, 2, 2).expect("request stops cleanly");
-    assert!(matches!(driven.stopped, Some(RunError::ZygoteSilent { row: 0, .. })), "expected ZygoteSilent for row 0, got {:?}", driven.stopped);
+    assert!(
+        matches!(driven.stopped, Some(RunError::ZygoteSilent { row: 0, .. })),
+        "expected ZygoteSilent for row 0, got {:?}",
+        driven.stopped
+    );
 }

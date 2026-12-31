@@ -22,7 +22,6 @@
 //! Control: with job_texts.rs's `proc_macro_key` answering `None` again (the trait's default), it
 //! fails with "the body call was looked up as a source definition (NoDefinition)".
 
-
 pub mod support;
 
 use std::fs::File;
@@ -43,16 +42,33 @@ const NO_DEFINITION: &str = "NoDefinition";
 fn workspace(dir: &Path) {
     let files: [(&str, &str); 6] = [
         ("Cargo.toml", "[workspace]\nmembers = [\"mac\", \"app\"]\nresolver = \"2\"\n"),
-        ("Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"mac\",\n]\n\n[[package]]\nname = \"mac\"\nversion = \"0.1.0\"\n"),
-        ("mac/Cargo.toml", "[package]\nname = \"mac\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nproc-macro = true\n"),
-        ("mac/src/lib.rs", "use proc_macro::TokenStream;\n\n#[proc_macro]\npub fn same(input: TokenStream) -> TokenStream {\n    input\n}\n"),
-        ("app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nmac = { path = \"../mac\" }\n"),
-        ("app/src/main.rs", "fn main() {\n    let x: u32 = mac::same!(1 + 2);\n    let _ = x;\n}\n"),
+        (
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"mac\",\n]\n\n[[package]]\nname = \"mac\"\nversion = \"0.1.0\"\n",
+        ),
+        (
+            "mac/Cargo.toml",
+            "[package]\nname = \"mac\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nproc-macro = true\n",
+        ),
+        (
+            "mac/src/lib.rs",
+            "use proc_macro::TokenStream;\n\n#[proc_macro]\npub fn same(input: TokenStream) -> TokenStream {\n    input\n}\n",
+        ),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nmac = { path = \"../mac\" }\n",
+        ),
+        (
+            "app/src/main.rs",
+            "fn main() {\n    let x: u32 = mac::same!(1 + 2);\n    let _ = x;\n}\n",
+        ),
     ];
     for (path, text) in files {
         let at = dir.join(path);
-        std::fs::create_dir_all(at.parent().expect("a file's folder")).unwrap_or_else(|error| panic!("making the folder of {}: {error}", at.display()));
-        std::fs::write(&at, text).unwrap_or_else(|error| panic!("writing {}: {error}", at.display()));
+        std::fs::create_dir_all(at.parent().expect("a file's folder"))
+            .unwrap_or_else(|error| panic!("making the folder of {}: {error}", at.display()));
+        std::fs::write(&at, text)
+            .unwrap_or_else(|error| panic!("writing {}: {error}", at.display()));
     }
 }
 
@@ -60,7 +76,8 @@ fn workspace(dir: &Path) {
 /// a file; waited for in a loop bounded by [`DEADLINE`].
 fn check(dir: &Path, home: &Path) -> String {
     let said = dir.with_extension("said");
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg("check")
@@ -86,7 +103,10 @@ fn check(dir: &Path, home: &Path) -> String {
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze check` in {} did not end within {DEADLINE:?} (rule 18)", dir.display());
+                panic!(
+                    "`blaze check` in {} did not end within {DEADLINE:?} (rule 18)",
+                    dir.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -96,7 +116,8 @@ fn check(dir: &Path, home: &Path) -> String {
             }
         }
     };
-    let text = std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
+    let text = std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
     assert!(status.success(), "`blaze check` in {} exited with {status}:\n{text}", dir.display());
     text
 }
@@ -109,15 +130,32 @@ fn a_body_call_of_a_fn_like_proc_macro_goes_to_the_runner() {
     let user_home = home.join("home");
     workspace(&at);
     let said = check(&at, &user_home);
-    assert!(!said.contains(NO_DEFINITION), "the body call was looked up as a source definition (NoDefinition):\n{said}");
-    assert!(!said.contains("error[macro-call-failed]"), "the self-compiled native proc-macro failed to expand in body position:\n{said}");
-    assert!(!said.contains("error[types]"), "type checking failed after expanding `mac::same!(1 + 2)`:\n{said}");
-    assert!(said.lines().any(|line| line == "0 errors: blaze check"), "missing successful check after macro expansion:\n{said}");
+    assert!(
+        !said.contains(NO_DEFINITION),
+        "the body call was looked up as a source definition (NoDefinition):\n{said}"
+    );
+    assert!(
+        !said.contains("error[macro-call-failed]"),
+        "the self-compiled native proc-macro failed to expand in body position:\n{said}"
+    );
+    assert!(
+        !said.contains("error[types]"),
+        "type checking failed after expanding `mac::same!(1 + 2)`:\n{said}"
+    );
+    assert!(
+        said.lines().any(|line| line == "0 errors: blaze check"),
+        "missing successful check after macro expansion:\n{said}"
+    );
     let modules_dir = user_home.join(blaze_paths::home::PROC_MACRO).join("modules");
     let published: Vec<_> = std::fs::read_dir(&modules_dir)
         .unwrap_or_else(|e| panic!("reading {}: {e}", modules_dir.display()))
         .map(|entry| entry.expect("a published module directory entry"))
         .filter(|entry| entry.path().join(blaze_proc_macro::module::NATIVE_MODULE_FILE).is_file())
         .collect();
-    assert_eq!(published.len(), 1, "expected 1 self-compiled native proc-macro module in {}:\n{said}", modules_dir.display());
+    assert_eq!(
+        published.len(),
+        1,
+        "expected 1 self-compiled native proc-macro module in {}:\n{said}",
+        modules_dir.display()
+    );
 }

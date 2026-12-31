@@ -159,15 +159,29 @@ fn a() -> std::alloc::Global {
 }
 
 fn sysroot() -> Sysroot {
-    Sysroot { core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))), ..Sysroot::default() }
+    Sysroot {
+        core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))),
+        ..Sysroot::default()
+    }
 }
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+) -> CrateInput<'static> {
     CrateInput {
         name,
-        key: CrateItemKey(ContentId::of("blaze-ladder prim self foreign impl probe crate", name.as_bytes())),
+        key: CrateItemKey(ContentId::of(
+            "blaze-ladder prim self foreign impl probe crate",
+            name.as_bytes(),
+        )),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: false,
+        },
         root,
         shown_from: "/",
         features: &[],
@@ -178,13 +192,15 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 fn names() -> &'static Names<'static> {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [
         input("app", "/app/lib.rs", &[("core", CORE_AT), ("big", BIG_AT)]),
         input("core", "/core/lib.rs", &[]),
         input("big", "/big/lib.rs", &[("core", CORE_AT)]),
     ];
-    let names = resolve_crates(&crates, sysroot(), &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, sysroot(), &Texts, &Serial, scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
@@ -203,7 +219,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -221,16 +241,37 @@ fn records() -> &'static Records<'static> {
     let mut crate_names: Vec<&'static str> = Vec::new();
     let mut keys: Vec<CrateItemKey> = Vec::new();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.names.push(aligned(
+            &names_record::encode(c)
+                .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode(c)
+                .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), f.text)).collect());
         crate_names.push(c.name);
         keys.push(c.key);
     }
-    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    std::boxed::Box::leak(std::boxed::Box::new(
+        blaze_ladder::front2::locals::LocalSources::default(),
+    ));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
+    Box::leak(Box::new(Records::new(
+        Vec::leak(keys),
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )))
 }
 
 /// One case: the body's name, the impl's crate, its self path as written, the goal's shape
@@ -252,8 +293,11 @@ const CASES: [Case; 3] = [
 fn a_primitive_self_impl_outside_core_answers_its_goal() {
     let records = records();
     a();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut world = ProjectWorld::from_records(records, frame, &[APP_AT, CORE_AT]).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let mut world = ProjectWorld::from_records(records, frame, &[APP_AT, CORE_AT])
+        .unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mul = world.front.index.lang("mul").must("the lang table has `mul`");
     let mut wrong: Vec<String> = Vec::new();
     for case in CASES.iter() {
@@ -264,20 +308,42 @@ fn a_primitive_self_impl_outside_core_answers_its_goal() {
                 row = Some(r);
             }
         });
-        let row = row.unwrap_or_else(|| panic!("{}: no impl row with self `{}` in crate {}", case.body, case.self_path, case.krate));
+        let row = row.unwrap_or_else(|| {
+            panic!(
+                "{}: no impl row with self `{}` in crate {}",
+                case.body, case.self_path, case.krate
+            )
+        });
 
         // STAGE walk: the reader's walk of the self path, against the bucket key the question
         // asks (`heads_of`: `builtin_type` for a primitive; the ADT's library key).
         let segments = [case.self_path];
-        let walked = NamesSource::walk(records, row.module, Namespace::Types, Written { kind: PathKind::Plain, segments: &segments[..] });
+        let walked = NamesSource::walk(
+            records,
+            row.module,
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &segments[..] },
+        );
         let (self_key, walk_line) = match (walked, case.prim) {
             (Ok(r), Some(_)) => {
                 let want = blaze_scope::builtin_type(case.self_path).must("a builtin name").key;
-                (want, if r.def.key == want && r.consumed == 1 { "key matches".to_string() } else { format!("key DIFFERS: walked {:?} consumed {}", r.def, r.consumed) })
+                (
+                    want,
+                    if r.def.key == want && r.consumed == 1 {
+                        "key matches".to_string()
+                    } else {
+                        format!("key DIFFERS: walked {:?} consumed {}", r.def, r.consumed)
+                    },
+                )
             }
             (Ok(r), None) => (r.def.key, "key matches".to_string()),
-            (Err(e), Some(_)) => (blaze_scope::builtin_type(case.self_path).must("a builtin name").key, format!("failed {e:?}")),
-            (Err(e), None) => panic!("{}: the ADT `{}` did not walk: {e:?}", case.body, case.self_path),
+            (Err(e), Some(_)) => (
+                blaze_scope::builtin_type(case.self_path).must("a builtin name").key,
+                format!("failed {e:?}"),
+            ),
+            (Err(e), None) => {
+                panic!("{}: the ADT `{}` did not walk: {e:?}", case.body, case.self_path)
+            }
         };
         println!("STAGE walk {}: {walk_line}", case.body);
         if walk_line != "key matches" {
@@ -286,7 +352,12 @@ fn a_primitive_self_impl_outside_core_answers_its_goal() {
 
         // STAGE filed: where the writer of the impl's crate's items record filed it.
         let mut in_bucket = false;
-        NamesSource::bucket(records, case.krate, &BucketKey::of_trait(mul, Head::Named(self_key)), &mut |it| in_bucket |= it.key == row.key);
+        NamesSource::bucket(
+            records,
+            case.krate,
+            &BucketKey::of_trait(mul, Head::Named(self_key)),
+            &mut |it| in_bucket |= it.key == row.key,
+        );
         let mut unfiled = None;
         NamesSource::unfiled(records, case.krate, &mut |r, why| {
             if r.key == row.key {
@@ -310,10 +381,17 @@ fn a_primitive_self_impl_outside_core_answers_its_goal() {
         let mut b = Buckets::lazy_in(records);
         b.admit(records, Homes::ANY);
         let keys = Keys::new_in();
-        b.admit_asked(records, &keys, Homes::ANY, Ask::Trait(checker_of(mul), shape)).unwrap_or_else(|e| panic!("admit `Mul` at {shape:?}: {e}"));
+        b.admit_asked(records, &keys, Homes::ANY, Ask::Trait(checker_of(mul), shape))
+            .unwrap_or_else(|e| panic!("admit `Mul` at {shape:?}: {e}"));
         let candidates = b.trait_candidates(checker_of(mul), shape, Homes::ANY);
         let held = candidates.contains(&row.key);
-        println!("STAGE candidate {}: {} (filed_from_rows {}, {} candidates)", case.body, if held { "yes" } else { "NO" }, b.index().filed_from_rows, candidates.len());
+        println!(
+            "STAGE candidate {}: {} (filed_from_rows {}, {} candidates)",
+            case.body,
+            if held { "yes" } else { "NO" },
+            b.index().filed_from_rows,
+            candidates.len()
+        );
         if !held {
             wrong.push(format!("candidate {}", case.body));
         }
@@ -332,7 +410,12 @@ fn a_primitive_self_impl_outside_core_answers_its_goal() {
             println!("STAGE check {}: clean", case.body);
         } else {
             let gaps: Vec<String> = v.gaps.iter().map(|gap| format!("{gap}")).collect();
-            println!("STAGE check {}: NOT clean: diagnostics {:?}, gaps {gaps:?}, refused {:?}", case.body, v.diagnostics, v.refused.as_ref().map(|r| r.text()));
+            println!(
+                "STAGE check {}: NOT clean: diagnostics {:?}, gaps {gaps:?}, refused {:?}",
+                case.body,
+                v.diagnostics,
+                v.refused.as_ref().map(|r| r.text())
+            );
             wrong.push(format!("check {}", case.body));
         }
     }

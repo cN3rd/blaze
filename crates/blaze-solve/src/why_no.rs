@@ -18,11 +18,10 @@
 //! Every table is bounded (rule 18): past [`MAX_WHY_ROWS`] rows nothing more is kept and a walk
 //! that needs a row not kept ends at [`Leaf::NotKept`], named, never a guess.
 
-use foldhash::fast::FixedState;
-use hashbrown::HashMap as Map;
 use alloc::vec::Vec as CapVec;
 use alloc::vec::Vec;
-
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 
 use crate::assembly::{BuiltinSource, Source};
 use crate::term::{Def, GoalSource, TyKind};
@@ -125,25 +124,43 @@ pub enum Reached {
 impl Reached {
     /// How a goal added by `cand` (`None`: by the frame before its candidates) with `reach`
     /// stands to the goal above it, whose self type is of kind `above` (one level, resolved).
-    pub fn of(cand: Option<Choice>, goal_source: GoalSource, reach: Reach, above: Option<TyKind>) -> Reached {
+    pub fn of(
+        cand: Option<Choice>,
+        goal_source: GoalSource,
+        reach: Reach,
+        above: Option<TyKind>,
+    ) -> Reached {
         match (cand.map(|c| c.source), reach, above) {
-            (Some(Source::Impl(impl_)), Reach::Clause(clause), _) => Reached::ImplClause { impl_, clause },
+            (Some(Source::Impl(impl_)), Reach::Clause(clause), _) => {
+                Reached::ImplClause { impl_, clause }
+            }
             (_, Reach::Field(field), Some(TyKind::Adt(adt, _))) => Reached::Field { adt, field },
             (_, Reach::AdtArg(arg), Some(TyKind::Adt(adt, _))) => Reached::AdtArg { adt, arg },
             (_, Reach::Pointee, Some(TyKind::Ref(..) | TyKind::OutRef(..))) => Reached::RefTarget,
             (_, Reach::Pointee, Some(TyKind::RawPtr(..))) => Reached::PtrTarget,
             (_, Reach::Pointee, _) => Reached::Element,
             (_, Reach::Element(index), _) => Reached::TupleElement { index },
-            (_, Reach::Captures, Some(TyKind::Closure(closure, _))) => Reached::Captures { closure },
-            (_, Reach::Interior, Some(TyKind::Coroutine(coroutine, _))) => Reached::Interior { coroutine },
+            (_, Reach::Captures, Some(TyKind::Closure(closure, _))) => {
+                Reached::Captures { closure }
+            }
+            (_, Reach::Interior, Some(TyKind::Coroutine(coroutine, _))) => {
+                Reached::Interior { coroutine }
+            }
             (_, Reach::Phantom, _) => Reached::Phantom,
             (_, Reach::Hidden, Some(TyKind::Alias(_, _, opaque, _))) => Reached::Hidden { opaque },
             (source, Reach::Nth(nth), _) => Reached::Other { source, goal_source, nth },
             // A reach whose goal above is not of the kind the rule reads it from (never by
             // construction): said as the rule's own order, not guessed.
-            (source, Reach::Clause(_) | Reach::Field(_) | Reach::AdtArg(_) | Reach::Captures | Reach::Interior | Reach::Hidden, _) => {
-                Reached::Other { source, goal_source, nth: u32::MAX }
-            }
+            (
+                source,
+                Reach::Clause(_)
+                | Reach::Field(_)
+                | Reach::AdtArg(_)
+                | Reach::Captures
+                | Reach::Interior
+                | Reach::Hidden,
+                _,
+            ) => Reached::Other { source, goal_source, nth: u32::MAX },
         }
     }
 }
@@ -212,10 +229,7 @@ pub(crate) struct NoLog {
 
 impl NoLog {
     pub(crate) fn new() -> NoLog {
-        NoLog {
-            rows: CapVec::new(),
-            index: Map::with_hasher(FixedState::default()),
-        }
+        NoLog { rows: CapVec::new(), index: Map::with_hasher(FixedState::default()) }
     }
 
     /// Empty, for the next `why_no`.
@@ -257,7 +271,15 @@ impl NoLog {
             return None;
         }
         let Ok(idx) = u32::try_from(self.rows.len()) else { return None };
-        {  self.rows.push(Row { input, failed: None, refused: 0, first_refused: None, negative: None }) };
+        {
+            self.rows.push(Row {
+                input,
+                failed: None,
+                refused: 0,
+                first_refused: None,
+                negative: None,
+            })
+        };
         self.index.insert(input, idx);
         self.rows.last_mut()
     }
@@ -294,7 +316,7 @@ impl NoLog {
     }
 
     /// The chain from `root` (see the module doc). `holds`: the root's answer was not No.
-    pub(crate) fn walk(&self, root: u32, holds: bool, ) -> WhyNo {
+    pub(crate) fn walk(&self, root: u32, holds: bool) -> WhyNo {
         let mut steps: Vec<WhyStep> = Vec::new();
         steps.push(WhyStep { input: root, reached: Reached::Root });
         if holds {
@@ -322,9 +344,16 @@ impl NoLog {
                     break match (row.negative, row.first_refused) {
                         (Some(impl_), _) => Leaf::NegativeImpl { impl_ },
                         (None, Some((first, why))) => match first.source {
-                            Source::Builtin(source) if row.refused == 1 => Leaf::BuiltinNo { source },
-                            Source::Builtin(_) | Source::ParamEnv { .. } | Source::AliasBound { .. }
-                            | Source::Impl(_) | Source::CoherenceUnknowable => Leaf::Refused { first, why, count: row.refused },
+                            Source::Builtin(source) if row.refused == 1 => {
+                                Leaf::BuiltinNo { source }
+                            }
+                            Source::Builtin(_)
+                            | Source::ParamEnv { .. }
+                            | Source::AliasBound { .. }
+                            | Source::Impl(_)
+                            | Source::CoherenceUnknowable => {
+                                Leaf::Refused { first, why, count: row.refused }
+                            }
                         },
                         (None, None) => Leaf::NoImpl,
                     };
@@ -345,7 +374,8 @@ pub(crate) fn fold_tuples(steps: &mut [WhyStep]) -> usize {
     for i in 0..steps.len() {
         let Some(mut step) = steps.get(i).copied() else { return written };
         if let Reached::TupleElement { index } = step.reached {
-            if let Some(prev) = written.checked_sub(1).and_then(|j| steps.get(j)).map(|s| s.reached) {
+            if let Some(prev) = written.checked_sub(1).and_then(|j| steps.get(j)).map(|s| s.reached)
+            {
                 if let Reached::Captures { closure } = prev {
                     step.reached = Reached::Capture { closure, capture: index };
                     written -= 1;

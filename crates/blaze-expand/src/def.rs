@@ -7,11 +7,10 @@
 //! [`TokenStream::write_record`] record named by its digest: [`MacroDefinition::write`] gives
 //! the three, [`MacroDefinition::from`] reads them back and checks they are one definition.
 
-
 use core::fmt;
 
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_ids::Hasher;
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, Portable};
 
 use alloc::vec::Vec;
 use blaze_surface::{BuildError, MacroDef, MacroDefHead, MacroDefView};
@@ -19,7 +18,9 @@ use blaze_surface::{BuildError, MacroDef, MacroDefHead, MacroDefView};
 use crate::{
     error::{StreamError, Table},
     record::{RecordBytes, RecordError, stream_record_id},
-    tokens::{Buffered, DefSite, Edition, Mark, MarkOf, Sink, Text, TokenStream, Transparency, push_text},
+    tokens::{
+        Buffered, DefSite, Edition, Mark, MarkOf, Sink, Text, TokenStream, Transparency, push_text,
+    },
 };
 
 /// The macro words, defined once in the schema: the builtin names, how a proc macro is called,
@@ -81,10 +82,7 @@ impl Names {
     }
 
     fn clone(&self) -> Names {
-        Names {
-            bytes: self.bytes.clone(),
-            helpers: self.helpers.clone(),
-        }
+        Names { bytes: self.bytes.clone(), helpers: self.helpers.clone() }
     }
 }
 
@@ -151,7 +149,9 @@ impl fmt::Display for DefinitionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             DefinitionError::Stream(error) => write!(f, "a macro's token stream record: {error}"),
-            DefinitionError::Names { item, error } => write!(f, "storing names of macro {:x}: {error}", item.0),
+            DefinitionError::Names { item, error } => {
+                write!(f, "storing names of macro {:x}: {error}", item.0)
+            }
             DefinitionError::Mismatch { item, what } => {
                 write!(f, "the records of macro {:x} are not one definition: {what}", item.0)
             }
@@ -181,17 +181,11 @@ impl MacroDefinition {
 
     /// `macro_rules! m { body }`: `body` the tokens inside the braces.
     pub fn rules(body: TokenStream, at: DefAt) -> MacroDefinition {
-
         MacroDefinition::make(MacroKind::Rules, body, None, at)
     }
 
     /// `macro m { body }` (`params` `None`), or `macro m(params) { body }`.
-    pub fn macro2(
-        params: Option<TokenStream>,
-        body: TokenStream,
-        at: DefAt,
-    ) -> MacroDefinition {
-
+    pub fn macro2(params: Option<TokenStream>, body: TokenStream, at: DefAt) -> MacroDefinition {
         MacroDefinition::make(MacroKind::Macro2, body, params, at)
     }
 
@@ -328,9 +322,7 @@ impl MacroDefinition {
         let stream = |id: Option<ContentId>, bytes: Option<&[u8]>| match (id, bytes) {
             (None, None) => Ok(None),
             (Some(id), Some(bytes)) if stream_record_id(bytes) == id => {
-                TokenStream::read_record(bytes)
-                    .map(Some)
-                    .map_err(DefinitionError::Stream)
+                TokenStream::read_record(bytes).map(Some).map_err(DefinitionError::Stream)
             }
             (Some(_), Some(_)) => Err(mismatch("a token stream whose digest is not the head's")),
             (Some(_), None) => Err(mismatch("a token stream the head names, not given")),
@@ -347,19 +339,16 @@ impl MacroDefinition {
         };
         let proc_name = match head.kind {
             MacroKind::ProcMacro { .. } => head.name,
-            MacroKind::Rules | MacroKind::Macro2 | MacroKind::BuiltinFn(_)
-            | MacroKind::BuiltinAttr(_) | MacroKind::BuiltinDerive(_) => "",
+            MacroKind::Rules
+            | MacroKind::Macro2
+            | MacroKind::BuiltinFn(_)
+            | MacroKind::BuiltinAttr(_)
+            | MacroKind::BuiltinDerive(_) => "",
         };
-        let def = MacroDefinition::with_names(
-            head.kind,
-            body,
-            params,
-            proc_name,
-            view.helpers(),
-            at,
-        )
-        .map_err(|error| DefinitionError::Names { item: head.item, error })?
-        .with_dollar_crate(head.dollar_crate);
+        let def =
+            MacroDefinition::with_names(head.kind, body, params, proc_name, view.helpers(), at)
+                .map_err(|error| DefinitionError::Names { item: head.item, error })?
+                .with_dollar_crate(head.dollar_crate);
         if def.transparency != head.transparency {
             return Err(mismatch("a transparency that is not the written one or the kind's"));
         }
@@ -410,7 +399,8 @@ impl MacroDefinition {
 
     /// A proc macro's export name.
     pub fn proc_name(&self) -> Option<&str> {
-        matches!(self.kind, MacroKind::ProcMacro { .. }).then(|| self.proc_name.of(&self.names.bytes))
+        matches!(self.kind, MacroKind::ProcMacro { .. })
+            .then(|| self.proc_name.of(&self.names.bytes))
     }
 
     /// A derive's helper attributes, in the order declared.

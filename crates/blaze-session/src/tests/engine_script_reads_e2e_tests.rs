@@ -64,9 +64,8 @@ impl crate::engine_scripts::ScriptRunner for Double {
             std::vec::Vec::new();
         let mut flag = self.prints == Prints::Fixed;
         for (kind, path) in READS.iter() {
-            let (_, _, answer) =
-                reads::now(root, &NoStamps, Plant::None, *kind, path, None)
-                    .expect("the double's read is answered");
+            let (_, _, answer) = reads::now(root, &NoStamps, Plant::None, *kind, path, None)
+                .expect("the double's read is answered");
             let word = match kind {
                 ReadKind::File => "file",
                 ReadKind::Listing => "dir",
@@ -427,12 +426,7 @@ mod same_wave_given_conflict {
                 &outputs,
                 "pkg",
             );
-            crate::scripts::PooledScript {
-                did: Ok(did),
-
-                checkout: cells,
-                unkept: None,
-            }
+            crate::scripts::PooledScript { did: Ok(did), checkout: cells, unkept: None }
         }
     }
 
@@ -468,8 +462,12 @@ mod same_wave_given_conflict {
             let mut err = std::vec::Vec::new();
             let mut phases = super::super::engine_check_tests::boxed(Phases::new);
             let render_storage = crate::print::RenderStorage::default();
-            let mut shown =
-                print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
+            let mut shown = print::Shown::new(
+                blaze_report::frame::Caps::LINES,
+                View::Person,
+                "/ws",
+                &render_storage,
+            );
             engine_check::check(io.root(), opts, &mut shown, &mut phases, &mut out, &mut err)
         })
     }
@@ -509,12 +507,7 @@ mod parallel {
     fn script(package: &str) -> Name {
         Name::new(
             Kind::Script,
-            blaze_world::script_subject(
-                package,
-                "0.1.0",
-                blaze_world::Side::Target,
-                &[],
-            ),
+            blaze_world::script_subject(package, "0.1.0", blaze_world::Side::Target, &[]),
         )
     }
 
@@ -562,7 +555,7 @@ mod parallel {
                     crate::sweep::Plant::None,
                     ReadKind::File,
                     path,
-                    None
+                    None,
                 )
                 .expect("read input");
                 if name == self.a
@@ -641,7 +634,7 @@ mod parallel {
                 "fixture",
             );
             self.spans.lock().expect("spans lock").push((name, start, Instant::now()));
-            crate::scripts::PooledScript { did: Ok(did),  checkout, unkept: None }
+            crate::scripts::PooledScript { did: Ok(did), checkout, unkept: None }
         }
     }
 
@@ -845,12 +838,7 @@ mod parallel {
         let name = |package| {
             Name::new(
                 Kind::Script,
-                blaze_world::script_subject(
-                    package,
-                    "0.1.0",
-                    blaze_world::Side::Target,
-                    &[],
-                ),
+                blaze_world::script_subject(package, "0.1.0", blaze_world::Side::Target, &[]),
             )
         };
         const SEC: u64 = 1_000_000_000;
@@ -959,7 +947,7 @@ mod status_after {
                 &outputs,
                 "a member 0.1.0",
             );
-            crate::scripts::PooledScript { did: Ok(did),  checkout, unkept: None }
+            crate::scripts::PooledScript { did: Ok(did), checkout, unkept: None }
         }
     }
 

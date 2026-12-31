@@ -54,12 +54,23 @@ fn request(io: &TestWorld, jobs: HeadJobs) -> ListingCounts {
 /// Its units.
 fn cold_units(cold: &ListingCounts) -> u32 {
     let units = cold.crates;
-    assert!(units >= 1, "the cold request listed the crate in at least one unit (the check ran): {cold:?}");
+    assert!(
+        units >= 1,
+        "the cold request listed the crate in at least one unit (the check ran): {cold:?}"
+    );
     assert_eq!(cold.read, 0, "a cold store holds no listing: {cold:?}");
     assert_eq!(cold.made, units, "cold: each unit's listing made once: {cold:?}");
-    assert_eq!(cold.parts_made, FILES * units, "cold: each of the {FILES} files' parts made, once a unit: {cold:?}");
+    assert_eq!(
+        cold.parts_made,
+        FILES * units,
+        "cold: each of the {FILES} files' parts made, once a unit: {cold:?}"
+    );
     assert_eq!(cold.parts_read, 0, "cold: no part read: {cold:?}");
-    assert_eq!(cold.damaged + cold.unstored + cold.faulted + cold.unequal + cold.full, 0, "cold: nothing refused, damaged or unstored: {cold:?}");
+    assert_eq!(
+        cold.damaged + cold.unstored + cold.faulted + cold.unequal + cold.full,
+        0,
+        "cold: nothing refused, damaged or unstored: {cold:?}"
+    );
     units
 }
 
@@ -68,9 +79,13 @@ fn cold_units(cold: &ListingCounts) -> u32 {
 /// a restore read equals the fresh build's under its key (the digest is its rows', checked
 /// against them at its open).
 fn first_unequal(restored: &ListingCounts, fresh: &ListingCounts) -> Option<std::string::String> {
-    restored.each.shown().iter().find_map(|(krate, files, digest)| match fresh.each.at(*krate, *files) {
-        Some(other) if other == *digest => None,
-        other => Some(format!("crate {krate:?} files {files:?}: restored rows {digest:?}, fresh {other:?}")),
+    restored.each.shown().iter().find_map(|(krate, files, digest)| {
+        match fresh.each.at(*krate, *files) {
+            Some(other) if other == *digest => None,
+            other => Some(format!(
+                "crate {krate:?} files {files:?}: restored rows {digest:?}, fresh {other:?}"
+            )),
+        }
     })
 }
 
@@ -79,15 +94,27 @@ fn first_unequal(restored: &ListingCounts, fresh: &ListingCounts) -> Option<std:
 fn a_one_body_edit_reads_the_listing_and_makes_none() {
     let io = two_files(41, A);
     let cold = request(&io, HeadJobs::RULE);
-    println!("cold: made {}, read {}, parts {} made {} read, {} crates, {} asks", cold.made, cold.read, cold.parts_made, cold.parts_read, cold.crates, cold.asks);
+    println!(
+        "cold: made {}, read {}, parts {} made {} read, {} crates, {} asks",
+        cold.made, cold.read, cold.parts_made, cold.parts_read, cold.crates, cold.asks
+    );
     let units = cold_units(&cold);
 
     write(&io, "one/src/a.rs", A_BODY);
     let edit = request(&io, HeadJobs::RULE);
-    println!("body edit: made {}, read {}, parts {} made {} read, {} crates, {} asks", edit.made, edit.read, edit.parts_made, edit.parts_read, edit.crates, edit.asks);
-    assert!(edit.crates <= units, "the edit asks no unit the cold run did not list: {edit:?} of {units} units");
+    println!(
+        "body edit: made {}, read {}, parts {} made {} read, {} crates, {} asks",
+        edit.made, edit.read, edit.parts_made, edit.parts_read, edit.crates, edit.asks
+    );
+    assert!(
+        edit.crates <= units,
+        "the edit asks no unit the cold run did not list: {edit:?} of {units} units"
+    );
     assert_eq!(edit.made, 0, "THE FLOOR: a one-body edit makes no listing in any unit: {edit:?}");
-    assert_eq!(edit.read, 0, "THE O(1) FLOOR (SOTA-v10): a plain file-item body edit places directly without opening any crate listing: {edit:?}");
+    assert_eq!(
+        edit.read, 0,
+        "THE O(1) FLOOR (SOTA-v10): a plain file-item body edit places directly without opening any crate listing: {edit:?}"
+    );
     assert_eq!(edit.parts_made + edit.parts_read, 0, "a body edit opens no file's part: {edit:?}");
     assert_eq!(edit.damaged, 0, "nothing damaged: {edit:?}");
 
@@ -108,18 +135,42 @@ fn an_item_added_to_one_file_makes_that_files_part_alone() {
     let units = cold_units(&request(&io, HeadJobs::RULE));
     write(&io, "one/src/a.rs", A_ITEM);
     let added = request(&io, HeadJobs::RULE);
-    println!("item added: made {}, read {}, parts {} made {} read, {} crates", added.made, added.read, added.parts_made, added.parts_read, added.crates);
-    assert!(added.crates >= 1 && added.crates <= units, "the edit asked a listing in at most the cold run's units: {added:?} of {units}");
-    assert_eq!(added.read, 0, "the join's key moved with the file's entries, in every unit: {added:?}");
+    println!(
+        "item added: made {}, read {}, parts {} made {} read, {} crates",
+        added.made, added.read, added.parts_made, added.parts_read, added.crates
+    );
+    assert!(
+        added.crates >= 1 && added.crates <= units,
+        "the edit asked a listing in at most the cold run's units: {added:?} of {units}"
+    );
+    assert_eq!(
+        added.read, 0,
+        "the join's key moved with the file's entries, in every unit: {added:?}"
+    );
     assert_eq!(added.made, added.crates, "each unit's crate is joined again: {added:?}");
-    assert_eq!(added.parts_made, added.made, "the edited file's part alone is made, once a unit: {added:?}");
-    assert_eq!(added.parts_read, added.made * (FILES - 1), "the other file's part is read by its key, once a unit: {added:?}");
-    assert_eq!(added.damaged + added.unstored + added.faulted, 0, "nothing damaged or unstored: {added:?}");
+    assert_eq!(
+        added.parts_made, added.made,
+        "the edited file's part alone is made, once a unit: {added:?}"
+    );
+    assert_eq!(
+        added.parts_read,
+        added.made * (FILES - 1),
+        "the other file's part is read by its key, once a unit: {added:?}"
+    );
+    assert_eq!(
+        added.damaged + added.unstored + added.faulted,
+        0,
+        "nothing damaged or unstored: {added:?}"
+    );
 
     // CONTROL: the same tree in a fresh home makes every part, so the reads above were the
     // store's and not the request's own.
     let fresh = request(&two_files(43, A_ITEM), HeadJobs::RULE);
-    assert_eq!((fresh.parts_made, fresh.parts_read), (FILES * fresh.made, 0), "CONTROL: a fresh home makes each part, once a unit: {fresh:?}");
+    assert_eq!(
+        (fresh.parts_made, fresh.parts_read),
+        (FILES * fresh.made, 0),
+        "CONTROL: a fresh home makes each part, once a unit: {fresh:?}"
+    );
 }
 
 /// Expected line: `restore: R listings read, each equal to the fresh build's (of F)`.
@@ -140,15 +191,31 @@ fn a_restored_listing_equals_a_fresh_one_in_rows_and_bytes() {
     // Both paths ran (rule 61): one read, one made.
     assert!(restored.read > 0 && restored.made == 0, "the restore read its listings: {restored:?}");
     assert!(fresh.made > 0 && fresh.read == 0, "the fresh build made its listings: {fresh:?}");
-    assert_eq!((restored.each.over, fresh.each.over), (0, 0), "every listing shown: {restored:?} {fresh:?}");
-    assert_eq!(u32::from(restored.each.len), restored.crates, "each listing read is shown: {restored:?}");
+    assert_eq!(
+        (restored.each.over, fresh.each.over),
+        (0, 0),
+        "every listing shown: {restored:?} {fresh:?}"
+    );
+    assert_eq!(
+        u32::from(restored.each.len),
+        restored.crates,
+        "each listing read is shown: {restored:?}"
+    );
     println!("restore: {} listings read, fresh: {} made", restored.each.len, fresh.each.len);
     // Key by key: the request-wide digests (`rows`, `bytes`) cover the set each request asked,
     // and an edit's request asks only the units it places reads in.
-    assert_eq!(first_unequal(&restored, &fresh), None, "a restored listing is the fresh build's under its key (rule 26)");
+    assert_eq!(
+        first_unequal(&restored, &fresh),
+        None,
+        "a restored listing is the fresh build's under its key (rule 26)"
+    );
     // Asked the same set, the request-wide digests agree too.
     if restored.crates == fresh.crates {
-        assert_eq!((restored.rows, restored.bytes), (fresh.rows, fresh.bytes), "the same listings asked: the same rows and join bytes");
+        assert_eq!(
+            (restored.rows, restored.bytes),
+            (fresh.rows, fresh.bytes),
+            "the same listings asked: the same rows and join bytes"
+        );
     }
 
     // CONTROL: a tree whose listing differs (an item added) differs under the same key, so the
@@ -156,5 +223,8 @@ fn a_restored_listing_equals_a_fresh_one_in_rows_and_bytes() {
     let other = request(&two_files(47, A_MAC_ITEM), HeadJobs::RULE);
     let unequal = first_unequal(&other, &fresh);
     println!("control: {unequal:?}");
-    assert!(unequal.is_some(), "CONTROL: another listing under the same key is found unequal: {other:?} {fresh:?}");
+    assert!(
+        unequal.is_some(),
+        "CONTROL: another listing under the same key is found unequal: {other:?} {fresh:?}"
+    );
 }

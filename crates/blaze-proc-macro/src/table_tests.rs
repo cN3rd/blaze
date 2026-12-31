@@ -1,8 +1,8 @@
 use blaze_ids::ContentId;
 
-use crate::TestValue as _;
-use super::{Answer, Kept, Table, Whole, file_of};
 use super::super::{DirStore, SEAL_LEN};
+use super::{Answer, Kept, Table, Whole, file_of};
+use crate::TestValue as _;
 
 fn krate() -> ContentId {
     ContentId::of("blaze-proc-macro table test crate", b"one")
@@ -27,16 +27,19 @@ fn answer(k: u32) -> Vec<u8> {
 
 fn table_bytes(order: &[u32]) -> Vec<u8> {
     let owned: Vec<_> = order.iter().map(|&k| (key(k), list(), answer(k))).collect();
-    let mut rows: Vec<_> = owned.iter().map(|(key, list, answer)| (&key.0[..], &list[..], Answer::Loose(&answer[..]))).collect();
-    file_of(&krate(), None, &mut rows)
-        .required("canonical table").as_slice().to_vec()
+    let mut rows: Vec<_> = owned
+        .iter()
+        .map(|(key, list, answer)| (&key.0[..], &list[..], Answer::Loose(&answer[..])))
+        .collect();
+    file_of(&krate(), None, &mut rows).required("canonical table").as_slice().to_vec()
 }
 
 #[test]
 fn table_is_canonical_and_reads_back_complete() {
     let one = table_bytes(&[2, 1, 3]);
     assert_eq!(one, table_bytes(&[3, 2, 1]));
-    let table = Table::of(Whole { body: one[..one.len() - SEAL_LEN].to_vec() }).required("table shape");
+    let table =
+        Table::of(Whole { body: one[..one.len() - SEAL_LEN].to_vec() }).required("table shape");
     assert_eq!(table.len(), 3);
     for k in 1..=3 {
         let range = table.rows_of(&key(k));
@@ -47,7 +50,8 @@ fn table_is_canonical_and_reads_back_complete() {
 
 #[test]
 fn table_store_publishes_whole_and_reopens() {
-    let dir = tempfile::Builder::new().prefix("blaze-pm-table-").tempdir_in(".").required("fixture");
+    let dir =
+        tempfile::Builder::new().prefix("blaze-pm-table-").tempdir_in(".").required("fixture");
     let store = DirStore::expansions(dir.path());
     let first = super::open(&store, krate()).required("open empty");
     first.insert_bytes(key(1), list(), answer(1)).required("insert");

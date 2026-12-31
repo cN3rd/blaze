@@ -54,7 +54,10 @@ fn sealing_outside_names_on_success_and_error() {
         d.weak_outside("puts");
         if invalid {
             d.target(Target { space: Space::WeakOutside, symbol: Symbol::of_name("missing") });
-            assert_eq!(d.seal().err(), Some(DatumError::NoName { symbol: Symbol::of_name("missing") }));
+            assert_eq!(
+                d.seal().err(),
+                Some(DatumError::NoName { symbol: Symbol::of_name("missing") })
+            );
         } else {
             let out = encode(d);
             assert_eq!(DatumView::read(&out).map(|view| view.targets()), Ok(2));
@@ -68,7 +71,6 @@ fn sealing_outside_names_on_success_and_error() {
 /// and fill".
 #[test]
 fn a_datum_round_trips_and_fills() -> Result<(), DatumError> {
-
     {
         let mut plain = Datum::new(Place::ReadOnly, 0);
         plain.bytes.extend_from_slice(b"Hello, world!\n");
@@ -95,7 +97,11 @@ fn a_datum_round_trips_and_fills() -> Result<(), DatumError> {
         };
         let one = worded([static_("s"), func("f")]);
         let two = worded([func("f"), static_("s")]);
-        assert_eq!(one.as_slice(), two.as_slice(), "the builder's order of targets leaves no trace");
+        assert_eq!(
+            one.as_slice(),
+            two.as_slice(),
+            "the builder's order of targets leaves no trace"
+        );
         let view = DatumView::read(&one)?;
         assert_eq!((view.words(), view.targets()), (3, 2));
         let at = 0x5_0000_0008;
@@ -115,7 +121,6 @@ fn a_datum_round_trips_and_fills() -> Result<(), DatumError> {
 /// its control".
 #[test]
 fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
-
     {
         let base = || {
             let mut d = Datum::new(Place::Writable, 3);
@@ -149,7 +154,11 @@ fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
         assert_eq!(seal(d), Err(DatumError::Space { space: Space::Tls, symbol: tls.symbol }));
 
         let mut d = Datum::new(Place::Zeroed { len: 64 }, 3);
-        assert_eq!(seal(Datum::new(Place::Zeroed { len: 64 }, 3)), Ok(()), "a zeroed control seals");
+        assert_eq!(
+            seal(Datum::new(Place::Zeroed { len: 64 }, 3)),
+            Ok(()),
+            "a zeroed control seals"
+        );
         d.bytes.push(1);
         assert_eq!(seal(d), Err(DatumError::ZeroedHolds));
 
@@ -165,8 +174,15 @@ fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
         let view = DatumView::read(&bytes)?;
         let mut out = [0u8; 16];
         let sym = Symbol::of_name("q");
-        assert_eq!(fill(&view, sym, 0x1004, &mut Run, &mut out), Err(FillError::Misaligned { symbol: sym, at: 0x1004, align: 8 }));
-        assert_eq!(fill(&view, sym, 0x1008, &mut Run, &mut out), Ok(()), "the aligned control fills");
+        assert_eq!(
+            fill(&view, sym, 0x1004, &mut Run, &mut out),
+            Err(FillError::Misaligned { symbol: sym, at: 0x1004, align: 8 })
+        );
+        assert_eq!(
+            fill(&view, sym, 0x1008, &mut Run, &mut out),
+            Ok(()),
+            "the aligned control fills"
+        );
         let mut d = base();
         let gone_at = d.target(static_("gone"));
         d.words.push(Word { at: 8, target: gone_at, addend: 0 });
@@ -174,7 +190,10 @@ fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
         let view = DatumView::read(&bytes)?;
         assert_eq!(
             fill(&view, sym, 0x1008, &mut Run, &mut out),
-            Err(FillError::Word { symbol: sym, why: ImageError::Unbound { target: static_("gone") } })
+            Err(FillError::Word {
+                symbol: sym,
+                why: ImageError::Unbound { target: static_("gone") }
+            })
         );
     }
     Ok(())
@@ -185,7 +204,6 @@ fn a_datum_that_breaks_the_form_is_refused_by_name() -> Result<(), DatumError> {
 /// refused; a forged space and order refused".
 #[test]
 fn bytes_that_are_no_datum_do_not_read() {
-
     {
         let mut d = Datum::new(Place::ReadOnly, 3);
         d.bytes.extend_from_slice(&[0; 16]);
@@ -205,7 +223,10 @@ fn bytes_that_are_no_datum_do_not_read() {
         let first = 40 + 16;
         let mut forged = bytes.clone();
         forged[first] = Space::Tls.byte();
-        assert!(matches!(DatumView::read(&forged), Err(DatumError::Space { space: Space::Tls, .. })));
+        assert!(matches!(
+            DatumView::read(&forged),
+            Err(DatumError::Space { space: Space::Tls, .. })
+        ));
         let mut swapped = bytes.clone();
         let (one, two) = swapped[first..first + 80].split_at_mut(40);
         one.swap_with_slice(two);
@@ -229,9 +250,12 @@ impl Words for ByName<'_> {
         match target.space {
             Space::Outside if self.0.name(target.symbol) == Some("puts") => Ok(PUTS_AT),
             Space::Func if target == func("f") => Ok(F_THUNK),
-            Space::Func | Space::Static | Space::Vtable | Space::Tls | Space::Outside | Space::WeakOutside => {
-                Err(ImageError::Unbound { target })
-            }
+            Space::Func
+            | Space::Static
+            | Space::Vtable
+            | Space::Tls
+            | Space::Outside
+            | Space::WeakOutside => Err(ImageError::Unbound { target }),
         }
     }
 }
@@ -245,7 +269,6 @@ impl Words for ByName<'_> {
 /// Prints "datum: C names seal, read, fill; 4 refusals".
 #[test]
 fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
-
     {
         let table = |puts_first: bool| {
             let mut d = Datum::new(Place::ReadOnly, 3);
@@ -265,13 +288,24 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
             encode(d)
         };
         let one = table(true);
-        assert_eq!(one.as_slice(), table(false).as_slice(), "the builder's order of targets and names leaves no trace");
+        assert_eq!(
+            one.as_slice(),
+            table(false).as_slice(),
+            "the builder's order of targets and names leaves no trace"
+        );
         let view = DatumView::read(&one)?;
         assert_eq!(view.targets(), 2, "`puts` twice is one target");
         assert_eq!(view.name(Symbol::of_name("puts")), Some("puts"));
-        assert_eq!(view.name(Symbol::of_name("printf")), None, "a name the datum does not name has no text");
+        assert_eq!(
+            view.name(Symbol::of_name("printf")),
+            None,
+            "a name the datum does not name has no text"
+        );
         let mut out = [0u8; 24];
-        assert_eq!(fill(&view, Symbol::of_name("table"), 0x4000, &mut ByName(view), &mut out), Ok(()));
+        assert_eq!(
+            fill(&view, Symbol::of_name("table"), 0x4000, &mut ByName(view), &mut out),
+            Ok(())
+        );
         let word = |i: usize| u64::from_le_bytes(core::array::from_fn(|j| out[i + j]));
         assert_eq!((word(0), word(8), word(16)), (F_THUNK, PUTS_AT, PUTS_AT + 4));
 
@@ -281,7 +315,11 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
         let f = plain.target(func("f"));
         plain.words.push(Word { at: 0, target: f, addend: 0 });
         let plain = encode(plain);
-        assert_eq!(&plain[36..40], &[0; 4], "a datum naming no C name keeps the old form's fourth count");
+        assert_eq!(
+            &plain[36..40],
+            &[0; 4],
+            "a datum naming no C name keeps the old form's fourth count"
+        );
         assert_eq!(plain.len(), 40 + 8 + 40 + 16, "and no names section");
 
         // A C name as a bare target has no text: refused at the seal.
@@ -296,7 +334,10 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
         let section = 40 + 24 + 2 * 40 + 3 * 16;
         let mut forged = one.clone();
         forged[section + 8] = b'q';
-        assert_eq!(DatumView::read(&forged).err(), Some(DatumError::NameWrong { symbol: puts.symbol }));
+        assert_eq!(
+            DatumView::read(&forged).err(),
+            Some(DatumError::NameWrong { symbol: puts.symbol })
+        );
         forged[section + 10] = 0xff;
         assert!(matches!(
             DatumView::read(&forged),
@@ -305,11 +346,17 @@ fn a_datum_names_a_c_name_by_its_text() -> Result<(), DatumError> {
         ));
         let mut forged = one.clone();
         forged[section + 12] = 1;
-        assert!(matches!(DatumView::read(&forged), Err(DatumError::Names { .. })), "nonzero padding is refused");
+        assert!(
+            matches!(DatumView::read(&forged), Err(DatumError::Names { .. })),
+            "nonzero padding is refused"
+        );
         let mut forged = plain.clone();
         forged[36] = 8;
         forged.extend_from_slice(&[0; 8]);
-        assert!(matches!(DatumView::read(&forged), Err(DatumError::Names { .. })), "a section with no C name is refused");
+        assert!(
+            matches!(DatumView::read(&forged), Err(DatumError::Names { .. })),
+            "a section with no C name is refused"
+        );
     }
     Ok(())
 }
@@ -331,13 +378,18 @@ fn datum_weak_and_strong_outside_targets_round_trip_and_fill() {
                 (Space::WeakOutside, Some("puts")) => Ok(PUTS_AT),
                 (Space::WeakOutside, Some("weak_present")) => Ok(WEAK_PRESENT_AT),
                 (Space::WeakOutside, Some("weak_missing")) => Ok(0),
-                (Space::Func | Space::Static | Space::Vtable | Space::Tls | Space::Outside | Space::WeakOutside, Some(_) | None) => {
-                    Err(ImageError::Unbound { target })
-                }
+                (
+                    Space::Func
+                    | Space::Static
+                    | Space::Vtable
+                    | Space::Tls
+                    | Space::Outside
+                    | Space::WeakOutside,
+                    Some(_) | None,
+                ) => Err(ImageError::Unbound { target }),
             }
         }
     }
-
 
     {
         let mut d = Datum::new(Place::ReadOnly, 3);
@@ -361,7 +413,8 @@ fn datum_weak_and_strong_outside_targets_round_trip_and_fill() {
         assert_eq!(view.name(Symbol::of_name("other")), None);
 
         let mut out = [0xAAu8; 32];
-        let filled = fill(&view, Symbol::of_name("weak_table"), 0x4000, &mut WeakRun(view), &mut out);
+        let filled =
+            fill(&view, Symbol::of_name("weak_table"), 0x4000, &mut WeakRun(view), &mut out);
         assert!(filled.is_ok(), "fill must succeed: {filled:?}");
         let word = |i: usize| {
             let mut buf = [0u8; 8];
@@ -380,7 +433,6 @@ fn datum_weak_and_strong_outside_targets_round_trip_and_fill() {
 
 #[test]
 fn datum_requires_canonical_padding_and_exact_section_lengths() {
-
     {
         let mut d = Datum::new(Place::ReadOnly, 0);
         d.bytes.push(7);
@@ -396,13 +448,18 @@ fn datum_requires_canonical_padding_and_exact_section_lengths() {
         // Use a header-only control so an unrelated length mismatch cannot mask it.
         let empty = encode(Datum::new(Place::ReadOnly, 0));
         assert!(DatumView::read(&empty).is_ok());
-        for (offset, count) in [(24, u32::MAX), (28, 0x2000_0000), (32, 0x1000_0000), (36, u32::MAX)] {
+        for (offset, count) in
+            [(24, u32::MAX), (28, 0x2000_0000), (32, 0x1000_0000), (36, u32::MAX)]
+        {
             let mut bad = empty.clone();
             bad[offset..offset + 4].copy_from_slice(&count.to_le_bytes());
             if offset == 24 {
                 bad[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
             }
-            assert!(matches!(DatumView::read(&bad), Err(DatumError::Length { .. } | DatumError::TooLarge { .. })));
+            assert!(matches!(
+                DatumView::read(&bad),
+                Err(DatumError::Length { .. } | DatumError::TooLarge { .. })
+            ));
         }
         bytes.push(0);
         assert!(matches!(DatumView::read(&bytes), Err(DatumError::Length { .. })));
@@ -411,7 +468,6 @@ fn datum_requires_canonical_padding_and_exact_section_lengths() {
 
 #[test]
 fn datum_rejects_nul_and_overlong_name_rows() {
-
     {
         let mut d = Datum::new(Place::ReadOnly, 0);
         d.weak_outside("a\0b");
@@ -432,7 +488,6 @@ fn datum_rejects_nul_and_overlong_name_rows() {
 
 #[test]
 fn datum_addresses_cannot_wrap() -> Result<(), DatumError> {
-
     {
         let symbol = Symbol::of_name("p");
         let mut d = Datum::new(Place::ReadOnly, 3);
@@ -470,7 +525,6 @@ fn datum_addresses_cannot_wrap() -> Result<(), DatumError> {
 #[test]
 #[should_panic(expected = "datum target index out of range")]
 fn target_row_stride_cannot_wrap() {
-
     {
         let mut d = Datum::new(Place::ReadOnly, 0);
         d.target(func("f"));
@@ -486,7 +540,6 @@ fn target_row_stride_cannot_wrap() {
 #[test]
 #[should_panic(expected = "datum word index out of range")]
 fn word_row_stride_cannot_wrap() {
-
     {
         let mut d = Datum::new(Place::ReadOnly, 3);
         d.bytes.extend_from_slice(&[0; 8]);

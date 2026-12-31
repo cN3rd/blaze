@@ -35,11 +35,14 @@ use core::cell::{Cell, OnceCell};
 
 pub use blaze_consteval::code_id::{CrateInputs, HashedEnvironment};
 use blaze_expand::seen::SeenRoot;
-use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
+use blaze_expand::{
+    ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf,
+    ProcCall, Produced, TokenStream,
+};
 use blaze_ids::id::ItemKey as LibKey;
-use std::string::String;
 use blaze_scope::resolve::{At, SourceTexts};
 use blaze_zir::body::{BodyCall, BodyOut, CallInput, Expand, Expansion};
+use std::string::String;
 
 use super::heads::CrateCfg;
 use super::source::{FilePaths, NamesSource};
@@ -58,7 +61,12 @@ pub trait BodySources {
     /// Bytes of a data include at `path`, with the calling file for the job's read list.
     fn read_data(&self, krate: usize, from: &str, path: &str) -> Option<&[u8]>;
     /// Fallible sources keep an unread include distinct from an absent file.
-    fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
+    fn source_data(
+        &self,
+        krate: usize,
+        from: &str,
+        path: &str,
+    ) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
         Ok(self.read_data(krate, from, path))
     }
     /// The variable `name` of the crate's environment: `Ok(None)` when it is unset; refused
@@ -66,7 +74,8 @@ pub trait BodySources {
     fn env(&self, krate: usize, name: &str) -> Result<Option<&str>, HostError>;
     /// Cover even environment names supplied by a deferred macro expansion.
     /// A point lookup alone cannot certify the complete environment.
-    fn code_environment(&self, krate: usize, inputs: &mut CrateInputs) -> Option<HashedEnvironment>;
+    fn code_environment(&self, krate: usize, inputs: &mut CrateInputs)
+    -> Option<HashedEnvironment>;
     /// The crate's package folder with its trailing `/` (`/package/N/`): an include's bound.
     fn folder(&self, krate: usize) -> Option<&str>;
     /// The root the crate sees (D96: `/package`, `/workspace/<dir>`): an absolute include path
@@ -79,7 +88,7 @@ pub trait BodySources {
     /// host's answer (`blaze_scope::crate_env::CrateEnv::shown_file`, D96 (4)). `None`: no
     /// environment naming the package, and the read is refused.
     fn shown_file(&self, krate: usize, path: &str) -> Option<String> {
-    let alloc = std::alloc::Global;
+        let alloc = std::alloc::Global;
 
         let _ = (krate, path, alloc);
         None
@@ -90,12 +99,23 @@ pub trait BodySources {
     /// under it (or the crate has no joined record).
     fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, HostError>>;
     /// Runs the proc macro `def` on `call`, written in the crate at `krate`.
-    fn run_proc_macro(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError>;
+    fn run_proc_macro(
+        &self,
+        krate: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError>;
     /// Decision D111: files, as findings at `call`, the reads of `reads` in `span` a member's
     /// proc macro made outside its own dir, through blaze-scope's one filing
     /// (`blaze_scope::left_reads::file_left_reads`), the item host's own; returns how many.
     /// Required, never defaulted: no body source can leave the finding out (super::body_left).
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>) -> u32;
+    fn file_left_reads(
+        &self,
+        krate: usize,
+        call: blaze_scope::left_reads::CallAt<'_>,
+        reads: &blaze_expand::Reads,
+        span: core::ops::Range<usize>,
+    ) -> u32;
     /// Decision D111: an include a body's call made whose file lies outside its member's own
     /// package and inside the workspace, told as `left` to the item host's one sink
     /// (`SourceTexts::left_package`: a warning at the call). Required, never defaulted: no body
@@ -126,7 +146,12 @@ where
         self.0.read_data(krate, from, path)
     }
 
-    fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
+    fn source_data(
+        &self,
+        krate: usize,
+        from: &str,
+        path: &str,
+    ) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
         self.0.source_data(krate, from, path)
     }
 
@@ -135,7 +160,11 @@ where
         env.get(name).map_err(|_| refused(HostAsk::Env))
     }
 
-    fn code_environment(&self, krate: usize, inputs: &mut CrateInputs) -> Option<HashedEnvironment> {
+    fn code_environment(
+        &self,
+        krate: usize,
+        inputs: &mut CrateInputs,
+    ) -> Option<HashedEnvironment> {
         let env = self.0.crate_env(krate)?;
         Some(inputs.environment_inventory(env.vars(), env.unknown()))
     }
@@ -158,14 +187,27 @@ where
         // A stored file (a native script's `OUT_DIR` file) is read from the record's file
         // area, this one file only; one it cannot read is an unreadable include, never no file.
         let unreadable = |_| HostError { ask: HostAsk::Include, why: HostWhy::Unreadable };
-        script.file_at(path).map(|file| file.map(|file| script.bytes_of(file).map_err(unreadable)).transpose())
+        script
+            .file_at(path)
+            .map(|file| file.map(|file| script.bytes_of(file).map_err(unreadable)).transpose())
     }
 
-    fn run_proc_macro(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        krate: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         self.0.run_proc_macro(krate, def, call)
     }
 
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>) -> u32 {
+    fn file_left_reads(
+        &self,
+        krate: usize,
+        call: blaze_scope::left_reads::CallAt<'_>,
+        reads: &blaze_expand::Reads,
+        span: core::ops::Range<usize>,
+    ) -> u32 {
         blaze_scope::left_reads::file_left_reads(&*self.0, krate, call, reads, span)
     }
 
@@ -176,7 +218,11 @@ where
 
 /// #4006 keeps an include's expansion for hygiene and a separate physical
 /// location for its source. Check only the held slice, as RecordHost does.
-pub(super) fn included_body<'n, S: NamesSource<'n>>(names: S, krate: usize, item: LibKey) -> Option<blaze_scope::task::Loc> {
+pub(super) fn included_body<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    item: LibKey,
+) -> Option<blaze_scope::task::Loc> {
     let solved = names.solved()?.crates().get(krate)?;
     let index = solved.bodies.binary_search_by_key(&item, |body| body.src.key).ok()?;
     let src = solved.bodies.get(index)?.src;
@@ -188,13 +234,21 @@ pub(super) fn included_body<'n, S: NamesSource<'n>>(names: S, krate: usize, item
 }
 
 /// Signatures, bodies and expanded types share the enclosing item's syntax.
-pub(super) fn item_extensions<'n, S: NamesSource<'n>>(names: S, krate: usize, _item: LibKey) -> parser::Extensions {
+pub(super) fn item_extensions<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    _item: LibKey,
+) -> parser::Extensions {
     names.blaze_extensions(krate)
 }
 
 /// The file the body of `item` is written in (the outermost call's file for a body a macro
 /// wrote): where its includes are placed from (here, and super::body_left's D111 filing).
-pub(super) fn body_file<'h, S: NamesSource<'h>>(names: S, krate: usize, item: LibKey) -> Option<FilePaths<'h>> {
+pub(super) fn body_file<'h, S: NamesSource<'h>>(
+    names: S,
+    krate: usize,
+    item: LibKey,
+) -> Option<FilePaths<'h>> {
     if let Some(loc) = included_body(names, krate, item) {
         return names.file_paths(krate, loc.file);
     }
@@ -225,7 +279,11 @@ pub(super) fn body_file<'h, S: NamesSource<'h>>(names: S, krate: usize, item: Li
     for _ in 0..super::expansion_origin::MOST_LEVELS {
         // A macro invoked inside an included file inherits that file. Its
         // origin column can still point through the include to another file.
-        if let Some(src) = names.solved().and_then(|s| s.crates().get(krate)).and_then(|c| c.tables.calls.get(&call)) {
+        if let Some(src) = names
+            .solved()
+            .and_then(|s| s.crates().get(krate))
+            .and_then(|c| c.tables.calls.get(&call))
+        {
             return names.file_paths(krate, src.loc.file);
         }
         match names.call_text(krate, call)? {
@@ -288,16 +346,29 @@ impl<'h> Placed<'h> {
     fn of<S: NamesSource<'h>>(names: S, krate: usize, at: BodyAt<'h>) -> Option<Placed<'h>> {
         if let Some(loc) = included_body(names, krate, at.lib) {
             let text = names.file_text(krate, loc.file)?;
-            return Some(Placed { text, start: loc.offset.checked_add(at.off)?, sub: at.sub, fixed: at.fixed, edits: at.edits });
+            return Some(Placed {
+                text,
+                start: loc.offset.checked_add(at.off)?,
+                sub: at.sub,
+                fixed: at.fixed,
+                edits: at.edits,
+            });
         }
-        let (in_crate, text, start, by_call) = crate::front2::program::lazy::body_place(names, at.lib).ok()?;
+        let (in_crate, text, start, by_call) =
+            crate::front2::program::lazy::body_place(names, at.lib).ok()?;
         if in_crate != krate {
             return None;
         }
         if by_call {
             return Some(Placed { text, start, sub: 0, fixed: true, edits: &[] });
         }
-        Some(Placed { text, start: start.checked_add(at.off)?, sub: at.sub, fixed: at.fixed, edits: at.edits })
+        Some(Placed {
+            text,
+            start: start.checked_add(at.off)?,
+            sub: at.sub,
+            fixed: at.fixed,
+            edits: at.edits,
+        })
     }
 }
 
@@ -330,7 +401,11 @@ impl<'a> IncludeFiles<'a> {
         Self { paths, current: Cell::new(None), supplied: Cell::new(None) }
     }
 
-    pub(super) fn track<'s, E: Expand>(&'s self, inner: &'s mut E, sites: &'s mut hashbrown::HashMap<u32, (&'a str, u32), foldhash::fast::FixedState>) -> impl Expand + 's {
+    pub(super) fn track<'s, E: Expand>(
+        &'s self,
+        inner: &'s mut E,
+        sites: &'s mut hashbrown::HashMap<u32, (&'a str, u32), foldhash::fast::FixedState>,
+    ) -> impl Expand + 's {
         Tracking { files: self, inner, sites, origins: Vec::new() }
     }
 }
@@ -353,16 +428,30 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
         self.files.supplied.set(None);
     }
 
-    fn expand_body(&mut self, call: BodyCall<'_>, cfg: &mut dyn blaze_zir::body::Cfg, out: &mut BodyOut) -> Expansion {
+    fn expand_body(
+        &mut self,
+        call: BodyCall<'_>,
+        cfg: &mut dyn blaze_zir::body::Cfg,
+        out: &mut BodyOut,
+    ) -> Expansion {
         let parent = match call.input {
             CallInput::Text(_) => None,
-            CallInput::Expanded { expansion, .. } => self.origins.binary_search_by_key(&expansion, |row| row.0).ok()
-                .and_then(|i| self.origins.get(i)).map(|(_, site, words)| {
+            CallInput::Expanded { expansion, .. } => self
+                .origins
+                .binary_search_by_key(&expansion, |row| row.0)
+                .ok()
+                .and_then(|i| self.origins.get(i))
+                .map(|(_, site, words)| {
                     let mut site = *site;
                     if !words.is_empty() {
-                        site.byte = call.expansions.holding(call.range.start).and_then(|(_, offset)| {
-                            words.binary_search_by_key(&offset, |w| w.0).ok().and_then(|j| words.get(j)).map(|w| w.1)
-                        });
+                        site.byte =
+                            call.expansions.holding(call.range.start).and_then(|(_, offset)| {
+                                words
+                                    .binary_search_by_key(&offset, |w| w.0)
+                                    .ok()
+                                    .and_then(|j| words.get(j))
+                                    .map(|w| w.1)
+                            });
                     }
                     site
                 }),
@@ -433,24 +522,52 @@ pub(crate) struct BodyHost<'h, F = fn() -> Option<FilePaths<'h>>, G = fn() -> Op
     shown_file: OnceCell<Option<String>>,
     module_path: Option<&'h str>,
     cfg: CrateCfg<'h>,
-
 }
 
 impl<'h> BodyHost<'h> {
     /// The host of the body of `item` (a fn, or a member's container), written in `module` of
     /// the crate at `krate`; `sources` is the run's ([`super::heads::Store::sources`]): `None`
     /// refuses every env read, include and proc macro by name.
-    pub(crate) fn of<'n: 'h, S: NamesSource<'n>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey) -> impl ExpandCx {
-        Self::of_body(names, sources, krate, item, Some(BodyAt { lib: item, off: 0, sub: 0, fixed: false, edits: &[] }), module, None)
+    pub(crate) fn of<'n: 'h, S: NamesSource<'n>>(
+        names: S,
+        sources: Option<&'h dyn BodySources>,
+        krate: usize,
+        item: LibKey,
+        module: LibKey,
+    ) -> impl ExpandCx {
+        Self::of_body(
+            names,
+            sources,
+            krate,
+            item,
+            Some(BodyAt { lib: item, off: 0, sub: 0, fixed: false, edits: &[] }),
+            module,
+            None,
+        )
     }
 
     /// [`Self::of`] for a body the lowering placed ([`BodyAt`]: a local item's is its
     /// enclosing item's): `file!()` and the includes are `at.lib`'s file, `line!()`/`column!()`
     /// count from its place. `None`: a text with no place in a file (an anonymous constant's
     /// rendering): `file!()` is `item`'s, `line!()` refused by name.
-    pub(super) fn of_body<'n: 'h, S: NamesSource<'n>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, at: Option<BodyAt<'n>>, module: LibKey, includes: Option<&'h IncludeFiles<'h>>) -> impl ExpandCx {
+    pub(super) fn of_body<'n: 'h, S: NamesSource<'n>>(
+        names: S,
+        sources: Option<&'h dyn BodySources>,
+        krate: usize,
+        item: LibKey,
+        at: Option<BodyAt<'n>>,
+        module: LibKey,
+        includes: Option<&'h IncludeFiles<'h>>,
+    ) -> impl ExpandCx {
         let file_of = at.map_or(item, |at| at.lib);
-        let mut host = Self::from_file_lookup(names, sources, krate, module, move || body_file(names, krate, file_of), move || at.and_then(|at| Placed::of(names, krate, at)));
+        let mut host = Self::from_file_lookup(
+            names,
+            sources,
+            krate,
+            module,
+            move || body_file(names, krate, file_of),
+            move || at.and_then(|at| Placed::of(names, krate, at)),
+        );
         host.includes = includes;
         host
     }
@@ -459,24 +576,48 @@ impl<'h> BodyHost<'h> {
     /// The host of a body whose item was written by a macro. The body stage supplies the
     /// physical file of the invocation because records do not retain the expansion-origin
     /// column needed to recover it from the item key alone.
-    pub(crate) fn of_with_file<S: NamesSource<'h>>(names: S, sources: Option<&'h dyn BodySources>, krate: usize, item: LibKey, module: LibKey, file: FilePaths<'h>) -> impl ExpandCx {
+    pub(crate) fn of_with_file<S: NamesSource<'h>>(
+        names: S,
+        sources: Option<&'h dyn BodySources>,
+        krate: usize,
+        item: LibKey,
+        module: LibKey,
+        file: FilePaths<'h>,
+    ) -> impl ExpandCx {
         Self::from_file_lookup(
             names,
             sources,
             krate,
             module,
             move || match names.place_of(item) {
-                Some(place) if place.krate == krate && matches!(place.at, At::Expansion(_)) => Some(file),
+                Some(place) if place.krate == krate && matches!(place.at, At::Expansion(_)) => {
+                    Some(file)
+                }
                 Some(_) | None => body_file(names, krate, item),
             },
-            move || Placed::of(names, krate, BodyAt { lib: item, off: 0, sub: 0, fixed: false, edits: &[] }),
+            move || {
+                Placed::of(
+                    names,
+                    krate,
+                    BodyAt { lib: item, off: 0, sub: 0, fixed: false, edits: &[] },
+                )
+            },
         )
     }
 
-    fn from_file_lookup<'n: 'h, S: NamesSource<'n>, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>>(
-        names: S, sources: Option<&'h dyn BodySources>, krate: usize, module: LibKey, file: F, placed: G,
+    fn from_file_lookup<
+        'n: 'h,
+        S: NamesSource<'n>,
+        F: FnOnce() -> Option<FilePaths<'h>>,
+        G: FnOnce() -> Option<Placed<'h>>,
+    >(
+        names: S,
+        sources: Option<&'h dyn BodySources>,
+        krate: usize,
+        module: LibKey,
+        file: F,
+        placed: G,
     ) -> BodyHost<'h, F, G> {
-
         BodyHost {
             includes: None,
             sources,
@@ -490,12 +631,33 @@ impl<'h> BodyHost<'h> {
     }
 
     #[cfg(test)]
-    pub(super) fn planted_solved_file<S: NamesSource<'h>>(names: S, sources: &'h dyn BodySources, krate: usize, item: LibKey, module: LibKey) -> impl ExpandCx {
-        Self::from_file_lookup(names, Some(sources), krate, module, move || body_file(names.solved()?, krate, item), move || Placed::of(names, krate, BodyAt { lib: item, off: 0, sub: 0, fixed: false, edits: &[] }))
+    pub(super) fn planted_solved_file<S: NamesSource<'h>>(
+        names: S,
+        sources: &'h dyn BodySources,
+        krate: usize,
+        item: LibKey,
+        module: LibKey,
+    ) -> impl ExpandCx {
+        Self::from_file_lookup(
+            names,
+            Some(sources),
+            krate,
+            module,
+            move || body_file(names.solved()?, krate, item),
+            move || {
+                Placed::of(
+                    names,
+                    krate,
+                    BodyAt { lib: item, off: 0, sub: 0, fixed: false, edits: &[] },
+                )
+            },
+        )
     }
 }
 
-impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>> ExpandCx for BodyHost<'h, F, G> {
+impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>> ExpandCx
+    for BodyHost<'h, F, G>
+{
     fn env(&self, name: &str) -> Result<Option<&str>, HostError> {
         let sources = self.sources.ok_or(refused(HostAsk::Env))?;
         let value = sources.env(self.krate, name)?;
@@ -503,7 +665,12 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
             && name == "STD_ENV_ARCH"
             && sources.env(self.krate, "CARGO_CRATE_NAME").ok().flatten() == Some("std")
         {
-            if let Some(arch) = self.cfg.atoms.iter().find_map(|&(k, v)| (k == "target_arch").then_some(v).flatten()) {
+            if let Some(arch) = self
+                .cfg
+                .atoms
+                .iter()
+                .find_map(|&(k, v)| (k == "target_arch").then_some(v).flatten())
+            {
                 return Ok(Some(arch));
             }
         }
@@ -529,7 +696,8 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
                         None => IncludeOrigin::Script,
                         Some(package) => {
                             let paths = blaze_scope::resolve::ScopeStorage::default();
-                            let relative = blaze_scope::package_path::PackagePath::of(path, package, &paths);
+                            let relative =
+                                blaze_scope::package_path::PackagePath::of(path, package, &paths);
                             let shown = sources.shown_file(self.krate, relative.as_str());
                             IncludeOrigin::Package(shown.map(|s| files.paths.push_get(s)))
                         }
@@ -545,10 +713,13 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
             bytes.map_or(Included::Missing, Included::Bytes)
         };
         let current = self.includes.and_then(|files| files.current.get());
-        if let Some(site) = current.filter(|s| matches!(s.origin, IncludeOrigin::Script) && !written.starts_with('/')) {
+        if let Some(site) = current
+            .filter(|s| matches!(s.origin, IncludeOrigin::Script) && !written.starts_with('/'))
+        {
             // Normalize relative to the generated file. Only the joined record
             // can serve the result, so leaving OUT_DIR cannot reach package data.
-            let Some(path) = blaze_scope::included::included_file("/", None, site.path, written) else {
+            let Some(path) = blaze_scope::included::included_file("/", None, site.path, written)
+            else {
                 return Ok(Included::Outside);
             };
             return match sources.script_file(self.krate, &path) {
@@ -571,7 +742,9 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
         };
         // The one place an include's path is made, the item host's too (D96 (4): an absolute
         // path under the root the crate sees is its package's).
-        let Some(path) = blaze_scope::included::included_file(package, sources.seen(self.krate), from, written) else {
+        let Some(path) =
+            blaze_scope::included::included_file(package, sources.seen(self.krate), from, written)
+        else {
             return Ok(Included::Outside);
         };
         // Every kind is a read of the file's bytes, listed with the calling file (the body's
@@ -580,7 +753,8 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
         // text, as blaze-scope's item host reads a body's `include!` (resolve.rs
         // `Host::include`). Read as a module text it was in no read list, and an edit of the
         // file left the body's check standing.
-        let bytes = sources.source_data(self.krate, from, &path)
+        let bytes = sources
+            .source_data(self.krate, from, &path)
             .map_err(|_| HostError { ask: HostAsk::Include, why: HostWhy::Unreadable })?;
         Ok(supply(&path, Some(package), bytes))
     }
@@ -592,13 +766,15 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
                 if let Some(site) = self.includes.and_then(|files| files.current.get()) {
                     return match site.origin {
                         IncludeOrigin::Script => Ok(Place::Text(site.path)),
-                        IncludeOrigin::Package(shown) => shown.map(Place::Text).ok_or(refused(HostAsk::Place)),
+                        IncludeOrigin::Package(shown) => {
+                            shown.map(Place::Text).ok_or(refused(HostAsk::Place))
+                        }
                     };
                 }
                 let file = self.file.get().ok_or(refused(HostAsk::Place))?;
-                let shown = self.shown_file.get_or_init(|| {
-                    self.sources?.shown_file(self.krate, file.shown)
-                });
+                let shown = self
+                    .shown_file
+                    .get_or_init(|| self.sources?.shown_file(self.krate, file.shown));
                 shown.as_ref().map(|text| Place::Text(text.as_str())).ok_or(refused(HostAsk::Place))
             }
             PlaceOf::ModulePath => self.module_path.map(Place::Text).ok_or(refused(HostAsk::Place)),
@@ -622,9 +798,13 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
             PlaceOf::Line | PlaceOf::Column => {
                 if let Some(site) = self.includes.and_then(|files| files.current.get()) {
                     let byte = site.byte.ok_or(refused(HostAsk::Place))?;
-                    return what.counted(site.text, byte as usize).map(Place::Number).ok_or(refused(HostAsk::Place));
+                    return what
+                        .counted(site.text, byte as usize)
+                        .map(Place::Number)
+                        .ok_or(refused(HostAsk::Place));
                 }
-                let Placed { text, start, sub, fixed, edits } = self.placed.get().ok_or(refused(HostAsk::Place))?;
+                let Placed { text, start, sub, fixed, edits } =
+                    self.placed.get().ok_or(refused(HostAsk::Place))?;
                 let unreadable = HostError { ask: HostAsk::Place, why: HostWhy::Unreadable };
                 let at = if fixed {
                     start
@@ -639,14 +819,21 @@ impl<'h, F: FnOnce() -> Option<FilePaths<'h>>, G: FnOnce() -> Option<Placed<'h>>
         }
     }
 
-    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         self.sources.ok_or(refused(HostAsk::ProcMacro))?.run_proc_macro(self.krate, def, call)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced};
+    use blaze_expand::{
+        ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place,
+        PlaceOf, ProcCall, Produced,
+    };
 
     use super::{BodyHost, BodySources, FilePaths, Lookup, OnceCell, Placed};
 
@@ -659,9 +846,15 @@ mod tests {
             (krate == 0 && path == "/package/3/src/abi.json").then_some("[]")
         }
         fn read_data(&self, krate: usize, from: &str, path: &str) -> Option<&[u8]> {
-            (krate == 0 && from == "/package/3/src/lib.rs" && path == "/package/3/src/abi.json").then_some(b"[]")
+            (krate == 0 && from == "/package/3/src/lib.rs" && path == "/package/3/src/abi.json")
+                .then_some(b"[]")
         }
-        fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
+        fn source_data(
+            &self,
+            krate: usize,
+            from: &str,
+            path: &str,
+        ) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
             const UNREAD: &str = "/package/3/src/unread";
             if path == UNREAD {
                 return Err(blaze_scope::resolve::Unread { path: UNREAD, why: &"denied" });
@@ -671,15 +864,23 @@ mod tests {
         fn env(&self, krate: usize, name: &str) -> Result<Option<&str>, HostError> {
             match (krate, name) {
                 (0, "CARGO_PKG_NAME") => Ok(Some("tempo-node")),
-                (0, "CARGO_PKG_AUTHORS") => Err(HostError { ask: HostAsk::Env, why: HostWhy::Refused }),
+                (0, "CARGO_PKG_AUTHORS") => {
+                    Err(HostError { ask: HostAsk::Env, why: HostWhy::Refused })
+                }
                 _ => Ok(None),
             }
         }
-        fn code_environment(&self, krate: usize, inputs: &mut super::CrateInputs) -> Option<super::HashedEnvironment> {
-            (krate == 0).then(|| inputs.environment_inventory(
-                [("CARGO_PKG_NAME", "tempo-node")].into_iter(),
-                ["CARGO_PKG_AUTHORS"].into_iter(),
-            ))
+        fn code_environment(
+            &self,
+            krate: usize,
+            inputs: &mut super::CrateInputs,
+        ) -> Option<super::HashedEnvironment> {
+            (krate == 0).then(|| {
+                inputs.environment_inventory(
+                    [("CARGO_PKG_NAME", "tempo-node")].into_iter(),
+                    ["CARGO_PKG_AUTHORS"].into_iter(),
+                )
+            })
         }
         fn folder(&self, krate: usize) -> Option<&str> {
             (krate == 0).then_some("/package/3/")
@@ -696,11 +897,22 @@ mod tests {
         fn script_file(&self, _: usize, _: &str) -> Option<Result<Option<&[u8]>, HostError>> {
             None
         }
-        fn run_proc_macro(&self, _: usize, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+        fn run_proc_macro(
+            &self,
+            _: usize,
+            _: &MacroDefinition,
+            _: ProcCall<'_>,
+        ) -> Result<Produced, HostError> {
             Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed })
         }
         // Its macros never run: nothing to file.
-        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>) -> u32 {
+        fn file_left_reads(
+            &self,
+            _: usize,
+            _: blaze_scope::left_reads::CallAt<'_>,
+            _: &blaze_expand::Reads,
+            _: core::ops::Range<usize>,
+        ) -> u32 {
             0
         }
         // Its one data file is in its package: nothing to tell.
@@ -712,16 +924,29 @@ mod tests {
     const TEXT: &str = "fn a() {}\nfn b() {\n    tracing::info!(\"x\");\n}\n";
 
     fn host(sources: Option<&'static dyn BodySources>) -> BodyHost<'static> {
-        host_with(sources, || Some(Placed { text: TEXT, start: 10, sub: 0, fixed: false, edits: &[] }))
+        host_with(sources, || {
+            Some(Placed { text: TEXT, start: 10, sub: 0, fixed: false, edits: &[] })
+        })
     }
 
     /// [`host`] whose body is placed by `placed` ([`super::Placed::of`]'s answer).
-    fn host_with(sources: Option<&'static dyn BodySources>, placed: fn() -> Option<Placed<'static>>) -> BodyHost<'static> {
+    fn host_with(
+        sources: Option<&'static dyn BodySources>,
+        placed: fn() -> Option<Placed<'static>>,
+    ) -> BodyHost<'static> {
         BodyHost {
             includes: None,
             sources,
             krate: 0,
-            file: Lookup::new(|| Some(FilePaths { package: crate::must_ok(blaze_scope::package_path::PackagePath::new("src/lib.rs"), "package path"), shown: "src/lib.rs" })),
+            file: Lookup::new(|| {
+                Some(FilePaths {
+                    package: crate::must_ok(
+                        blaze_scope::package_path::PackagePath::new("src/lib.rs"),
+                        "package path",
+                    ),
+                    shown: "src/lib.rs",
+                })
+            }),
             placed: Lookup::new(placed),
             shown_file: OnceCell::new(),
             module_path: Some("tempo_node::rpc"),
@@ -744,12 +969,18 @@ mod tests {
         assert_eq!(h.place(PlaceOf::File), Ok(Place::Text("tempo-node-1.0.0/src/lib.rs")));
         assert_eq!(h.place(PlaceOf::ModulePath), Ok(Place::Text("tempo_node::rpc")));
         assert_eq!(h.include("abi.json", IncludeAs::Str), Ok(Included::Bytes(&b"[]"[..])));
-        assert_eq!(h.include("unread", IncludeAs::Bytes), Err(HostError { ask: HostAsk::Include, why: HostWhy::Unreadable }));
+        assert_eq!(
+            h.include("unread", IncludeAs::Bytes),
+            Err(HostError { ask: HostAsk::Include, why: HostWhy::Unreadable })
+        );
         assert_eq!(h.include("missing", IncludeAs::Bytes), Ok(Included::Missing));
         assert_eq!(h.include("../../outside.rs", IncludeAs::Str), Ok(Included::Outside));
         // D96 (4): `include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/abi.json"))` reads the
         // package's file; any other absolute path names the machine and stays outside.
-        assert_eq!(h.include("/package/src/abi.json", IncludeAs::Str), Ok(Included::Bytes(&b"[]"[..])));
+        assert_eq!(
+            h.include("/package/src/abi.json", IncludeAs::Str),
+            Ok(Included::Bytes(&b"[]"[..]))
+        );
         assert_eq!(h.include("/etc/abi.json", IncludeAs::Str), Ok(Included::Outside));
     }
 
@@ -766,7 +997,10 @@ mod tests {
         assert_eq!(h.env("TEMPO_NOT_SET"), Ok(None));
         assert_eq!(h.env("CARGO_PKG_AUTHORS"), Err(env_refused));
         assert_eq!(host(None).env("CARGO_PKG_NAME"), Err(env_refused));
-        assert_eq!(h.place(PlaceOf::Line), Err(HostError { ask: HostAsk::Place, why: HostWhy::Refused }));
+        assert_eq!(
+            h.place(PlaceOf::Line),
+            Err(HostError { ask: HostAsk::Place, why: HostWhy::Refused })
+        );
     }
 
     /// tempo t1855d: tracing's `event!` writes `concat!(file!(), ":", line!())` in a body;
@@ -782,15 +1016,34 @@ mod tests {
     fn a_body_call_s_line_is_its_written_call_s_in_the_file() {
         static SOURCES: One = One;
         let h = host(Some(&SOURCES));
-        assert_eq!((h.place_of_call(PlaceOf::Line, 13), h.place_of_call(PlaceOf::Column, 13)), (Ok(Place::Number(3)), Ok(Place::Number(5))));
-        assert_eq!((h.place_of_call(PlaceOf::Line, 0), h.place_of_call(PlaceOf::Column, 0)), (Ok(Place::Number(2)), Ok(Place::Number(1))), "twin: the item's own first byte");
+        assert_eq!(
+            (h.place_of_call(PlaceOf::Line, 13), h.place_of_call(PlaceOf::Column, 13)),
+            (Ok(Place::Number(3)), Ok(Place::Number(5)))
+        );
+        assert_eq!(
+            (h.place_of_call(PlaceOf::Line, 0), h.place_of_call(PlaceOf::Column, 0)),
+            (Ok(Place::Number(2)), Ok(Place::Number(1))),
+            "twin: the item's own first byte"
+        );
         let refused = HostError { ask: HostAsk::Place, why: HostWhy::Refused };
         assert_eq!(h.place(PlaceOf::Line), Err(refused), "control: no call told");
-        assert_eq!(h.place_of_call(PlaceOf::File, 13), h.place(PlaceOf::File), "control: `file!()` is the body's file either way");
+        assert_eq!(
+            h.place_of_call(PlaceOf::File, 13),
+            h.place(PlaceOf::File),
+            "control: `file!()` is the body's file either way"
+        );
         let written_by_a_macro = host_with(Some(&SOURCES), || None);
-        assert_eq!(written_by_a_macro.place_of_call(PlaceOf::Line, 13), Err(refused), "control: an item a macro wrote is not placed here");
+        assert_eq!(
+            written_by_a_macro.place_of_call(PlaceOf::Line, 13),
+            Err(refused),
+            "control: an item a macro wrote is not placed here"
+        );
         let past = h.place_of_call(PlaceOf::Line, 1000);
-        assert_eq!(past, Err(HostError { ask: HostAsk::Place, why: HostWhy::Unreadable }), "a call past the file is unreadable, never a line");
+        assert_eq!(
+            past,
+            Err(HostError { ask: HostAsk::Place, why: HostWhy::Unreadable }),
+            "a call past the file is unreadable, never a line"
+        );
     }
 
     /// tempo rt-loop a2000 (394 items not checked): tracing's `event!` writes its callsite
@@ -806,15 +1059,54 @@ mod tests {
     #[test]
     fn a_call_in_a_local_a_macro_wrote_is_placed_at_the_outermost_call() {
         static SOURCES: One = One;
-        let copy = host_with(Some(&SOURCES), || Some(Placed { text: TEXT, start: 23, sub: 0, fixed: true, edits: &[] }));
-        assert_eq!((copy.place_of_call(PlaceOf::Line, 0), copy.place_of_call(PlaceOf::Column, 0)), (Ok(Place::Number(3)), Ok(Place::Number(5))));
-        assert_eq!((copy.place_of_call(PlaceOf::Line, 400), copy.place_of_call(PlaceOf::Column, 400)), (Ok(Place::Number(3)), Ok(Place::Number(5))), "any byte of the copy: the call's place");
-        let written = host_with(Some(&SOURCES), || Some(Placed { text: TEXT, start: 23, sub: 0, fixed: false, edits: &[] }));
-        assert_eq!((written.place_of_call(PlaceOf::Line, 0), written.place_of_call(PlaceOf::Column, 5)), (Ok(Place::Number(3)), Ok(Place::Number(10))), "twin: a written local counts its own byte");
-        let prefixed = host_with(Some(&SOURCES), || Some(Placed { text: TEXT, start: 10, sub: 18, fixed: false, edits: &[] }));
-        assert_eq!((prefixed.place_of_call(PlaceOf::Line, 18), prefixed.place_of_call(PlaceOf::Column, 18)), (Ok(Place::Number(2)), Ok(Place::Number(1))), "prefix byte maps to expression start");
-        assert_eq!((prefixed.place_of_call(PlaceOf::Line, 31), prefixed.place_of_call(PlaceOf::Column, 31)), (Ok(Place::Number(3)), Ok(Place::Number(5))), "prefix-shifted call preserves line and column");
-        assert_eq!(prefixed.place_of_call(PlaceOf::Line, 17), Err(HostError { ask: HostAsk::Place, why: HostWhy::Unreadable }), "call inside synthetic prefix is unreadable");
-        assert_eq!(copy.place(PlaceOf::Line), Err(HostError { ask: HostAsk::Place, why: HostWhy::Refused }), "control: no call told");
+        let copy = host_with(Some(&SOURCES), || {
+            Some(Placed { text: TEXT, start: 23, sub: 0, fixed: true, edits: &[] })
+        });
+        assert_eq!(
+            (copy.place_of_call(PlaceOf::Line, 0), copy.place_of_call(PlaceOf::Column, 0)),
+            (Ok(Place::Number(3)), Ok(Place::Number(5)))
+        );
+        assert_eq!(
+            (copy.place_of_call(PlaceOf::Line, 400), copy.place_of_call(PlaceOf::Column, 400)),
+            (Ok(Place::Number(3)), Ok(Place::Number(5))),
+            "any byte of the copy: the call's place"
+        );
+        let written = host_with(Some(&SOURCES), || {
+            Some(Placed { text: TEXT, start: 23, sub: 0, fixed: false, edits: &[] })
+        });
+        assert_eq!(
+            (written.place_of_call(PlaceOf::Line, 0), written.place_of_call(PlaceOf::Column, 5)),
+            (Ok(Place::Number(3)), Ok(Place::Number(10))),
+            "twin: a written local counts its own byte"
+        );
+        let prefixed = host_with(Some(&SOURCES), || {
+            Some(Placed { text: TEXT, start: 10, sub: 18, fixed: false, edits: &[] })
+        });
+        assert_eq!(
+            (
+                prefixed.place_of_call(PlaceOf::Line, 18),
+                prefixed.place_of_call(PlaceOf::Column, 18)
+            ),
+            (Ok(Place::Number(2)), Ok(Place::Number(1))),
+            "prefix byte maps to expression start"
+        );
+        assert_eq!(
+            (
+                prefixed.place_of_call(PlaceOf::Line, 31),
+                prefixed.place_of_call(PlaceOf::Column, 31)
+            ),
+            (Ok(Place::Number(3)), Ok(Place::Number(5))),
+            "prefix-shifted call preserves line and column"
+        );
+        assert_eq!(
+            prefixed.place_of_call(PlaceOf::Line, 17),
+            Err(HostError { ask: HostAsk::Place, why: HostWhy::Unreadable }),
+            "call inside synthetic prefix is unreadable"
+        );
+        assert_eq!(
+            copy.place(PlaceOf::Line),
+            Err(HostError { ask: HostAsk::Place, why: HostWhy::Refused }),
+            "control: no call told"
+        );
     }
 }

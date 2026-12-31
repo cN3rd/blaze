@@ -51,8 +51,14 @@ pub(crate) fn is_magic_number_token(k: K, raw: &str) -> bool {
         return false;
     }
     match k {
-        K::Int => is_hex_0x20(raw) || is_number_value(raw, 1024) || is_number_value(raw, 1_000_000_000),
-        K::Float => is_float_value(raw, "1024") || is_float_value(raw, "1000000000") || is_scientific_1e9(raw),
+        K::Int => {
+            is_hex_0x20(raw) || is_number_value(raw, 1024) || is_number_value(raw, 1_000_000_000)
+        }
+        K::Float => {
+            is_float_value(raw, "1024")
+                || is_float_value(raw, "1000000000")
+                || is_scientific_1e9(raw)
+        }
         K::Ident | K::Raw | K::Life | K::Lit | K::P(_) | K::Hole | K::Other => false,
     }
 }
@@ -62,7 +68,8 @@ pub(crate) fn is_magic_number_token(k: K, raw: &str) -> bool {
 pub(crate) fn check_hex_lit(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some(tok) = view.tok(i) else { return };
     if tok.end.saturating_sub(tok.start) >= 18
-        && string_or_bytes_content(view.str_at(i)).is_some_and(|s| s.eq_ignore_ascii_case("0123456789abcdef"))
+        && string_or_bytes_content(view.str_at(i))
+            .is_some_and(|s| s.eq_ignore_ascii_case("0123456789abcdef"))
     {
         sink.report(view.span(i, i), HEX_LUT);
     }
@@ -264,7 +271,8 @@ fn is_number_value(raw: &str, target: u64) -> bool {
             return false;
         }
         saw_digit = true;
-        let Some(next) = val.checked_mul(10).and_then(|v| v.checked_add(u64::from(b - b'0'))) else {
+        let Some(next) = val.checked_mul(10).and_then(|v| v.checked_add(u64::from(b - b'0')))
+        else {
             return false;
         };
         val = next;
@@ -322,10 +330,7 @@ mod tests {
             found(R, "const HEX: &[u8] = b\"0123456789abcdef\";", FILE),
             [("hex-lut", "b\"0123456789abcdef\"")]
         );
-        assert_eq!(
-            kinds(R, "const HEX_UP: &str = \"0123456789ABCDEF\";"),
-            ["hex-lut"]
-        );
+        assert_eq!(kinds(R, "const HEX_UP: &str = \"0123456789ABCDEF\";"), ["hex-lut"]);
         assert_eq!(
             kinds(R, "fn esc(b: u8) { if b < 0x20 { let _ = \"\\\\u00\"; } }"),
             ["json-escape"]
@@ -335,23 +340,38 @@ mod tests {
             ["json-escape"]
         );
         assert_eq!(
-            kinds(R, r#"fn fmt_units(n: u64) -> &str using { alloc: Alloc<'_> } { if n >= 1024 { "KiB" } else { "B" } }"#),
+            kinds(
+                R,
+                r#"fn fmt_units(n: u64) -> &str using { alloc: Alloc<'_> } { if n >= 1024 { "KiB" } else { "B" } }"#
+            ),
             ["unit-format"]
         );
         assert_eq!(
-            kinds(R, "fn fmt_bytes(n: u64) -> &'static str { if n >= 1024 { \"KiB\" } else { \"B\" } }"),
+            kinds(
+                R,
+                "fn fmt_bytes(n: u64) -> &'static str { if n >= 1024 { \"KiB\" } else { \"B\" } }"
+            ),
             ["unit-format"]
         );
         assert_eq!(
-            kinds(R, "fn fmt_mem(n: f64) -> &'static str { if n >= 1_024.0_f64 { \"{:.1} MiB\" } else { \"B\" } }"),
+            kinds(
+                R,
+                "fn fmt_mem(n: f64) -> &'static str { if n >= 1_024.0_f64 { \"{:.1} MiB\" } else { \"B\" } }"
+            ),
             ["unit-format"]
         );
         assert_eq!(
-            kinds(R, "fn fmt_dur(ns: u64) -> &'static str { if ns >= 1_000_000_000 { \"s\" } else { \"ms\" } }"),
+            kinds(
+                R,
+                "fn fmt_dur(ns: u64) -> &'static str { if ns >= 1_000_000_000 { \"s\" } else { \"ms\" } }"
+            ),
             ["unit-format"]
         );
         assert_eq!(
-            kinds(R, "fn fmt_dur2(ns: f64) -> &'static str { if ns >= 1e9 { \"s\" } else { \"{}ns\" } }"),
+            kinds(
+                R,
+                "fn fmt_dur2(ns: f64) -> &'static str { if ns >= 1e9 { \"s\" } else { \"{}ns\" } }"
+            ),
             ["unit-format"]
         );
     }
@@ -374,11 +394,16 @@ mod tests {
         let fmt_scope = FILE.in_fmt_impl();
         assert!(found(R, "const HEX: &[u8] = b\"0123456789abcdef\";", fmt_scope).is_empty());
         assert!(
-            found(R, "fn esc(b: u8) { if b < 0x20 { let _ = \"\\\\u00\"; } }", fmt_scope).is_empty()
+            found(R, "fn esc(b: u8) { if b < 0x20 { let _ = \"\\\\u00\"; } }", fmt_scope)
+                .is_empty()
         );
         assert!(
-            found(R, "fn fmt_b(n: u64) -> &'static str { if n >= 1024 { \"KiB\" } else { \"B\" } }", fmt_scope)
-                .is_empty()
+            found(
+                R,
+                "fn fmt_b(n: u64) -> &'static str { if n >= 1024 { \"KiB\" } else { \"B\" } }",
+                fmt_scope
+            )
+            .is_empty()
         );
         assert_ne!(fmt_scope.key(), FILE.key());
 

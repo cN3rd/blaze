@@ -41,44 +41,66 @@ fn rpit() -> impl Two { loop {} }
 fn dyn_types_through_front2() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/dyns/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "dyns", dir: "/dyns/", root: "/dyns/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "dyns",
+        dir: "/dyns/",
+        root: "/dyns/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let sized_key = checker_of(crate::must_some(front.index.lang("sized"), "core's `Sized` is a lang item"));
+    let sized_key =
+        checker_of(crate::must_some(front.index.lang("sized"), "core's `Sized` is a lang item"));
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let mut head = |name: &'static str| {
         let k = lib(name);
         let made = store.ensure(&names, &mut front.keys, Want::Fn(k));
         println!("{name}: {made:?}");
-        made.map(|()| crate::must_some(store.fns.get(&checker_of(k)), "a made head").inputs.first().copied())
+        made.map(|()| {
+            crate::must_some(store.fns.get(&checker_of(k)), "a made head").inputs.first().copied()
+        })
     };
 
     // Auto traits: order and repeats do not change the type (the Reference, "Trait objects").
     let a = crate::must_ok(head("auto_order"), "auto_order's head");
     let b = crate::must_ok(head("auto_again"), "auto_again's head");
-    assert_eq!(a, b, "`dyn Tr<X = u8> + Send + Sync` and `dyn Sync + Tr<X = u8> + Send + Send` are one type");
+    assert_eq!(
+        a, b,
+        "`dyn Tr<X = u8> + Send + Sync` and `dyn Sync + Tr<X = u8> + Send + Send` are one type"
+    );
     // A binding is part of the type.
     let c = crate::must_ok(head("binding"), "binding's head");
     assert_ne!(a, c, "`X = u8` and `X = u16` are two types");
     // `Fn(A) -> B` inside `dyn`: `Fn<(A,)>` with the `Output = B` binding.
     crate::must_ok(head("fn_in_dyn"), "`dyn Fn(u8) -> u16` is built");
     // Two non-auto traits: refused (E0225).
-    assert!(matches!(head("two_principals"), Err(HeadError::Item(_, why)) if matches!(*why, Why::TwoPrincipals(..))), "two non-auto traits in one `dyn` are refused");
+    assert!(
+        matches!(head("two_principals"), Err(HeadError::Item(_, why)) if matches!(*why, Why::TwoPrincipals(..))),
+        "two non-auto traits in one `dyn` are refused"
+    );
     // One associated type bound twice: refused (E0719).
     assert!(head("bound_twice").is_err(), "`X` bound twice is refused");
     // `Fn(A) -> B` in an ordinary bound: still refused, by its reason (printed).
@@ -86,8 +108,12 @@ fn dyn_types_through_front2() {
     println!("fn_bound (ordinary `F: Fn(u8) -> u16`): {fb:?}");
     // A fn pointer type: its inputs then its output (`()` when none is written), its ABI and
     // safety in the header (core's `impl<Ret, T> .. for fn(T) -> Ret` headers need it).
-    let p = crate::must_some(crate::must_ok(head("fn_ptr"), "`fn(u8) -> u16` is built"), "an input");
-    let u = crate::must_some(crate::must_ok(head("fn_ptr_unit"), "`unsafe extern \"C\" fn(u8)` is built"), "an input");
+    let p =
+        crate::must_some(crate::must_ok(head("fn_ptr"), "`fn(u8) -> u16` is built"), "an input");
+    let u = crate::must_some(
+        crate::must_ok(head("fn_ptr_unit"), "`unsafe extern \"C\" fn(u8)` is built"),
+        "an input",
+    );
     // (`impl Trait` parameters, read below.)
     crate::must_ok(head("apit"), "`impl Trait` parameters are built");
     // In return position it is an opaque type (the Reference, "Impl trait", "Abstract return
@@ -96,12 +122,20 @@ fn dyn_types_through_front2() {
     let tys = store.tys.view();
     match (tys.node(p), tys.node(u)) {
         (Ok(blaze_typeck::PNode::FnPtr(lp, hp)), Ok(blaze_typeck::PNode::FnPtr(lu, hu))) => {
-            let (lp, lu) = (crate::must_ok(tys.list(lp), "a list"), crate::must_ok(tys.list(lu), "a list"));
-            println!("fn_ptr: {:?} {hp:?}; fn_ptr_unit: {:?} {hu:?}", lp.iter().map(|t| tys.node(*t)).collect::<Vec<_>>(), lu.iter().map(|t| tys.node(*t)).collect::<Vec<_>>());
+            let (lp, lu) =
+                (crate::must_ok(tys.list(lp), "a list"), crate::must_ok(tys.list(lu), "a list"));
+            println!(
+                "fn_ptr: {:?} {hp:?}; fn_ptr_unit: {:?} {hu:?}",
+                lp.iter().map(|t| tys.node(*t)).collect::<Vec<_>>(),
+                lu.iter().map(|t| tys.node(*t)).collect::<Vec<_>>()
+            );
             assert_eq!((lp.len(), lu.len()), (2, 2), "one input and the output each");
             assert_eq!((hp.abi, hp.safety), (blaze_typeck::Abi::Rust, blaze_typeck::Safety::Safe));
             assert_eq!((hu.abi, hu.safety), (blaze_typeck::Abi::C, blaze_typeck::Safety::Unsafe));
-            assert!(matches!(tys.node(lu[1]), Ok(blaze_typeck::PNode::Tuple(l)) if l.len == 0), "no written output is `()`");
+            assert!(
+                matches!(tys.node(lu[1]), Ok(blaze_typeck::PNode::Tuple(l)) if l.len == 0),
+                "no written output is `()`"
+            );
         }
         other => panic!("fn pointer types: {other:?}"),
     }
@@ -118,17 +152,30 @@ fn dyn_types_through_front2() {
         let params: Vec<_> = f.inputs.iter().map(|t| tys.node(*t)).collect();
         println!("apit: own {} inputs {params:?}", f.own);
         assert_eq!(f.own, 5, "one declared and four anonymous type parameters");
-        assert!(matches!(tys.node(f.inputs[1]), Ok(blaze_typeck::PNode::Param(1))), "`impl Two` is parameter 1");
-        assert!(matches!(tys.node(f.inputs[2]), Ok(blaze_typeck::PNode::Ref(_, t)) if matches!(tys.node(t), Ok(blaze_typeck::PNode::Param(2)))), "`&(impl Tr + ?Sized)` is a reference to parameter 2");
-        assert!(matches!(tys.node(f.inputs[3]), Ok(blaze_typeck::PNode::Param(3))), "`impl Into<impl Two>` is parameter 3");
+        assert!(
+            matches!(tys.node(f.inputs[1]), Ok(blaze_typeck::PNode::Param(1))),
+            "`impl Two` is parameter 1"
+        );
+        assert!(
+            matches!(tys.node(f.inputs[2]), Ok(blaze_typeck::PNode::Ref(_, t)) if matches!(tys.node(t), Ok(blaze_typeck::PNode::Param(2)))),
+            "`&(impl Tr + ?Sized)` is a reference to parameter 2"
+        );
+        assert!(
+            matches!(tys.node(f.inputs[3]), Ok(blaze_typeck::PNode::Param(3))),
+            "`impl Into<impl Two>` is parameter 3"
+        );
         let p = crate::must_some(store.preds.get(&ak), "apit's predicates");
         let sized = sized_key;
         let on = |i: u32| {
-            p.clauses.iter().filter_map(|c| {
-                let blaze_typeck::PClause::Trait { trait_, args, .. } = c else { return None };
-                let self_ty = tys.list(*args).ok()?.first().copied()?;
-                matches!(tys.node(self_ty), Ok(blaze_typeck::PNode::Param(j)) if j == i).then_some(*trait_)
-            }).collect::<Vec<_>>()
+            p.clauses
+                .iter()
+                .filter_map(|c| {
+                    let blaze_typeck::PClause::Trait { trait_, args, .. } = c else { return None };
+                    let self_ty = tys.list(*args).ok()?.first().copied()?;
+                    matches!(tys.node(self_ty), Ok(blaze_typeck::PNode::Param(j)) if j == i)
+                        .then_some(*trait_)
+                })
+                .collect::<Vec<_>>()
         };
         println!("apit clauses by parameter: {:?}", (0..5).map(on).collect::<Vec<_>>());
         assert_eq!(on(1).len(), 2, "`impl Two`: `Two` and `Sized`");
@@ -137,8 +184,14 @@ fn dyn_types_through_front2() {
         // pub trait MetaSized: PointeeSized`, `pub trait Sized: MetaSized`): `?Sized` relaxes
         // `Sized` to `MetaSized`, not to nothing (front2_bounds' `relaxed_meta`). Judge-changed
         // 2026-11-16 by the checks integrator (was "`Tr` only") after the MetaSized piece landed.
-        let meta = checker_of(crate::must_some(front.index.lang("meta_sized"), "core's `MetaSized` is a lang item"));
-        assert!(!on(2).contains(&sized) && on(2).contains(&meta) && on(2).len() == 2, "`impl Tr + ?Sized`: `Tr` and `MetaSized`, no `Sized`");
+        let meta = checker_of(crate::must_some(
+            front.index.lang("meta_sized"),
+            "core's `MetaSized` is a lang item",
+        ));
+        assert!(
+            !on(2).contains(&sized) && on(2).contains(&meta) && on(2).len() == 2,
+            "`impl Tr + ?Sized`: `Tr` and `MetaSized`, no `Sized`"
+        );
         assert_eq!(on(4).len(), 2, "the `impl Two` inside `Into<..>`: `Two` and `Sized`");
     }
 
@@ -146,14 +199,26 @@ fn dyn_types_through_front2() {
     let prepared = &Prepares::new();
     let user_fn = lib("not_dyn_user");
     let mut buckets = None;
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, user_fn).unwrap_or_else(|e| panic!("not_dyn_user lowers: {e}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, user_fn)
+        .unwrap_or_else(|e| panic!("not_dyn_user lowers: {e}"));
     let view = body.lowered.view();
     let spell = crate::must_ok(Spelling::of(&view), "spelling");
     let scope = body.scope(&spell);
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     match check_body(&mut records, &body, &scope) {
         Err(CheckFail::Diags { diags, .. }) => {
-            assert!(diags.iter().any(|(c, _, _)|*c == blaze_typeck::DiagCode::DynIncompatible), "E0038 for `dyn NotDyn`, got {diags:?}");
+            assert!(
+                diags.iter().any(|(c, _, _)| *c == blaze_typeck::DiagCode::DynIncompatible),
+                "E0038 for `dyn NotDyn`, got {diags:?}"
+            );
         }
         other => panic!("not_dyn_user: E0038 expected, got {:?}", other.map(|_| "checked clean")),
     }
@@ -162,12 +227,17 @@ fn dyn_types_through_front2() {
     let _ = view;
 
     // A body with a type error is never a checked body (the planted bug: ignoring `diags`).
-    let bad = lower_fn(&names, prepared, records.keys, records.store, lib("type_error")).unwrap_or_else(|e| panic!("type_error lowers: {e}"));
+    let bad = lower_fn(&names, prepared, records.keys, records.store, lib("type_error"))
+        .unwrap_or_else(|e| panic!("type_error lowers: {e}"));
     let view = bad.lowered.view();
     let spell = crate::must_ok(Spelling::of(&view), "spelling");
     let scope = bad.scope(&spell);
     let got = check_body(&mut records, &bad, &scope);
-    assert!(matches!(got, Err(CheckFail::Diags { .. })), "`fn type_error() -> u8 {{ true }}` must not count as checked, got {:?}", got.map(|_| "checked clean"));
+    assert!(
+        matches!(got, Err(CheckFail::Diags { .. })),
+        "`fn type_error() -> u8 {{ true }}` must not count as checked, got {:?}",
+        got.map(|_| "checked clean")
+    );
 }
 
 const RECEIVERS: &str = "extern crate alloc;
@@ -229,10 +299,18 @@ fn f(x: core::pin::Pin<alloc::boxed::Box<dyn core::future::Future<Output = u8> +
 fn typed_receivers_through_front2() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/rcvs/src/main.rs".to_string(), RECEIVERS.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "rcvs", dir: "/rcvs/", root: "/rcvs/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "rcvs",
+        dir: "/rcvs/",
+        root: "/rcvs/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -244,18 +322,27 @@ fn typed_receivers_through_front2() {
     // A library key's `Debug` prints only its crate: prove `Box`, `Rc` and `Arc` are three items.
     {
         use blaze_ladder::front2::receiver::Pointer;
-        let (Pointer::At(b), Pointer::At(r), Pointer::At(a)) = (pointers.boxed, pointers.rc, pointers.arc) else { panic!("alloc's Box, Rc and Arc are all found: {pointers:?}") };
+        let (Pointer::At(b), Pointer::At(r), Pointer::At(a)) =
+            (pointers.boxed, pointers.rc, pointers.arc)
+        else {
+            panic!("alloc's Box, Rc and Arc are all found: {pointers:?}")
+        };
         assert!(b != r && b != a && r != a, "`Box`, `Rc` and `Arc` are three different items");
     }
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     store.pointers = pointers;
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -284,7 +371,15 @@ fn typed_receivers_through_front2() {
         let view = body.lowered.view();
         let spell = crate::must_ok(Spelling::of(&view), "spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let got = check_body(&mut records, &body, &scope);
         match (want_clean, got) {
             (true, Ok(_)) => clean += 1,
@@ -296,22 +391,42 @@ fn typed_receivers_through_front2() {
     for w in &wrong {
         println!("{w}");
     }
-    assert!(wrong.is_empty(), "{} of {} receiver cases wrong (printed above)", wrong.len(), cases.len());
+    assert!(
+        wrong.is_empty(),
+        "{} of {} receiver cases wrong (printed above)",
+        wrong.len(),
+        cases.len()
+    );
 
     // The control: the cause removed. A store that never looked up `Box`, `Rc`, `Arc` and `Pin`
     // reads no typed receiver, so `dyn Recv` is the checker's named gap again.
     let mut bare = Store::new(front.index.lang("sized"), front.frame);
     let mut bare_buckets = None;
     let k = lib("use_recv");
-    bare.ensure(&names, &mut front.keys, Want::Fn(k)).unwrap_or_else(|e| panic!("use_recv's head over the bare store: {e:?}"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut bare, k).unwrap_or_else(|e| panic!("use_recv lowers over the bare store: {e}"));
+    bare.ensure(&names, &mut front.keys, Want::Fn(k))
+        .unwrap_or_else(|e| panic!("use_recv's head over the bare store: {e:?}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut bare, k)
+        .unwrap_or_else(|e| panic!("use_recv lowers over the bare store: {e}"));
     let view = body.lowered.view();
     let spell = crate::must_ok(Spelling::of(&view), "spelling");
     let scope = body.scope(&spell);
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut bare, buckets: &mut bare_buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut bare,
+        buckets: &mut bare_buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let got = format!("{:?}", check_body(&mut records, &body, &scope).map(|_| "checked clean"));
-    assert!(got.contains("DynUndecided"), "without the pointer types `dyn Recv` must stay undecided, got {got}");
-    println!("receivers: {clean} clean, `dyn Mine` refused (E0038), undecided without the pointer types");
+    assert!(
+        got.contains("DynUndecided"),
+        "without the pointer types `dyn Recv` must stay undecided, got {got}"
+    );
+    println!(
+        "receivers: {clean} clean, `dyn Mine` refused (E0038), undecided without the pointer types"
+    );
 }
 
 mod supertrait_args {
@@ -682,10 +797,14 @@ pub extern \"C\" fn main() -> i32 {
         let mut refused = Default::default();
         let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::Off)
             .unwrap_or_else(|e| panic!("{label}: build_survey: {e}"));
-        assert!(refused.is_empty(), "{label}: refused {refused:?} ({}/{})", counts.built, counts.tried);
+        assert!(
+            refused.is_empty(),
+            "{label}: refused {refused:?} ({}/{})",
+            counts.built,
+            counts.tried
+        );
         assert!(counts.built > 0, "{label}: expected built instances");
     }
-
 
     #[test]
     fn buffer_as_ref_as_mut_u8_slice_calls_and_upcasts() {
@@ -705,7 +824,11 @@ pub extern \"C\" fn main() -> i32 {
     fn transitive_supertrait_concrete_and_compound_args() {
         survey_clean(TRANSITIVE_PROGRAM, "Transitive");
         #[cfg(target_arch = "aarch64")]
-        assert_eq!(run(TRANSITIVE_PROGRAM), Ok(73), "transitive concrete & compound supertraits + upcasts");
+        assert_eq!(
+            run(TRANSITIVE_PROGRAM),
+            Ok(73),
+            "transitive concrete & compound supertraits + upcasts"
+        );
     }
 
     fn shape_for(arg_ty: &str) -> (blaze_ids::ContentId, blaze_ids::ContentId) {
@@ -728,13 +851,24 @@ pub extern \"C\" fn main() -> i32 {{
         let text = [HEAD, &tail].concat();
         let files = [SourceFile { path: "src/main.rs", text: &text }];
         let tc = Toolchain::none();
-        let texts = crate::must_ok(ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind), "texts");
+        let texts = crate::must_ok(
+            ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind),
+            "texts",
+        );
         let user = texts.user();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "inputs");
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "names");
         let key = |ns: Namespace, name: &'static str| {
-            let found = crate::must_ok(names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[name] }), "path");
+            let found = crate::must_ok(
+                names::path(
+                    &names,
+                    names.root(0),
+                    ns,
+                    Written { kind: PathKind::Plain, segments: &[name] },
+                ),
+                "path",
+            );
             checker_of(crate::must_some(found.whole(1), "whole").key)
         };
         let sub = key(Namespace::Types, "Sub");
@@ -743,7 +877,8 @@ pub extern \"C\" fn main() -> i32 {{
         let wf = blaze_ladder::front2::locals::LocalSources::default();
         let lf = blaze_ladder::front2::locals::LocalSources::default();
         let whole = crate::must_ok(Front2Program::new(&names, &wf, &files), "whole program");
-        let mut lazy = crate::must_ok(LazyProgram::new(&names, &lf, &files, Some(main)), "lazy program");
+        let mut lazy =
+            crate::must_ok(LazyProgram::new(&names, &lf, &files, Some(main)), "lazy program");
         crate::must_some(crate::must_ok(lazy.check_one(use_sub), "check_one"), "use_sub fn");
         let w_shape = crate::must_some(whole.object_trait(sub), "whole Sub object_trait").shape;
         let l_shape = crate::must_some(lazy.object_trait(sub), "lazy Sub object_trait").shape;
@@ -756,7 +891,10 @@ pub extern \"C\" fn main() -> i32 {{
         let (w_u16, l_u16) = shape_for("[u16]");
         assert_eq!(w_u8, l_u8, "whole and lazy object_trait shapes must agree for AsRef<[u8]>");
         assert_eq!(w_u16, l_u16, "whole and lazy object_trait shapes must agree for AsRef<[u16]>");
-        assert_ne!(w_u8, w_u16, "changing supertrait argument [u8] -> [u16] must change ObjectTable::shape");
+        assert_ne!(
+            w_u8, w_u16,
+            "changing supertrait argument [u8] -> [u16] must change ObjectTable::shape"
+        );
     }
 
     const AUTOREF_PROMOTED_DYN_PROGRAM: &str = "#![feature(no_core, lang_items, rustc_attrs, auto_traits)]
@@ -890,7 +1028,8 @@ pub extern \"C\" fn main() -> i32 {
         let files = [SourceFile { path: "src/main.rs", text: AUTOREF_PROMOTED_DYN_PROGRAM }];
         #[cfg(target_arch = "aarch64")]
         assert_eq!(
-            blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global).map_err(|e| format!("{e}")),
+            blaze_ladder::run::run(&files, "src/main.rs", None, NEW, std::alloc::Global)
+                .map_err(|e| format!("{e}")),
             Ok(55),
             "promoted autoref `&'static Fork` (33) + `(&Fork::Homestead).score()` (22)"
         );
@@ -1003,7 +1142,11 @@ pub extern \"C\" fn main() -> i32 {
         survey_clean(CONST_AND_STATIC_DYN_PROGRAM, "ConstAndStaticDyn");
         // 11 + 7 + 11 + 5 + 6 + 7 + 12 + 21 + 14 + 7 = 101
         #[cfg(target_arch = "aarch64")]
-        assert_eq!(run(CONST_AND_STATIC_DYN_PROGRAM), Ok(101), "const and static &dyn Trait dispatch");
+        assert_eq!(
+            run(CONST_AND_STATIC_DYN_PROGRAM),
+            Ok(101),
+            "const and static &dyn Trait dispatch"
+        );
     }
 }
 
@@ -1015,7 +1158,6 @@ mod box_dyn_fnonce {
 
     use blaze_ladder::refusal::SourceFile;
     use blaze_ladder::run::NewFront;
-
 
     const NO_CORE_PROGRAM: &str = "#![feature(no_core, lang_items, unboxed_closures, fn_traits, unsized_fn_params, rustc_attrs, intrinsics)]
 #![no_core]
@@ -1362,8 +1504,8 @@ pub extern \"C\" fn main() -> i32 {
     fn walk_lazy_twice(text: &str) {
         let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
         use blaze_emit::{Isa, Os};
-        use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
         use blaze_ids::Hasher;
+        use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
         use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
         use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
         use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
@@ -1401,7 +1543,12 @@ pub extern \"C\" fn main() -> i32 {
         struct StrictBodyIds;
         impl BodyIds for StrictBodyIds {
             fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-                Some(BodyId { key: Hasher::new("box dyn fnonce body").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+                Some(BodyId {
+                    key: Hasher::new("box dyn fnonce body")
+                        .part(&item.0.to_le_bytes()[..])
+                        .finish(),
+                    reads: &READS,
+                })
             }
             fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
                 (*fact == READS[0].fact).then_some(READS[0].digest)
@@ -1416,22 +1563,43 @@ pub extern \"C\" fn main() -> i32 {
 
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 edition");
         let files = [("/ladder/src/main.rs".into(), text.into())];
-        let user = UserCrate { name: "ladder", dir: "/ladder/", root: "/ladder/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "ladder",
+            dir: "/ladder/",
+            root: "/ladder/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let tc = Toolchain::none();
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
         let crates = inputs.crates();
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
         let c = &names.crates()[0];
-        let names_bytes = aligned(&crate::must_ok(names_record::encode(c), "names record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
-        let items_bytes = aligned(&crate::must_ok(items_record::encode_with(c, &names), "items record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
+        let names_bytes = aligned(
+            &crate::must_ok(names_record::encode(c), "names record"),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        );
+        let items_bytes = aligned(
+            &crate::must_ok(items_record::encode_with(c, &names), "items record"),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        );
         let keys_slice: [CrateItemKey; 1] = [c.key];
         let crate_names: [&str; 1] = ["ladder"];
         let lang_crates: [usize; 1] = [0];
-        let producer: ProducerId<CodeBuilder> = Producers::for_tests(b"box dyn fnonce").get::<CodeBuilder>();
+        let producer: ProducerId<CodeBuilder> =
+            Producers::for_tests(b"box dyn fnonce").get::<CodeBuilder>();
         let builder = Builder {
             isa: Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs },
             tier: TierName::Reference,
-            settings: Settings::baseline(blaze_build::OverflowChecks::Off, blaze_build::Panic::Unwind),
+            settings: Settings::baseline(
+                blaze_build::OverflowChecks::Off,
+                blaze_build::Panic::Unwind,
+            ),
             toolchain: ToolchainId([7; 32]),
             producer,
             edition,
@@ -1444,14 +1612,24 @@ pub extern \"C\" fn main() -> i32 {
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
         let rec1 = &(Records::new(&keys_slice, load1, log1, &reader_storage));
         let mut main_key = None;
-        assert!(rec1.each_item(0, &mut |key, _| if main_key.is_none() && rec1.kind_of_item(key) == Some(ItemKind::Function) && rec1.name_of(key) == Some("main") {
+        assert!(rec1.each_item(0, &mut |key, _| if main_key.is_none()
+            && rec1.kind_of_item(key) == Some(ItemKind::Function)
+            && rec1.name_of(key) == Some("main")
+        {
             main_key = Some(checker_of(key));
         }));
         let main = crate::must_some(main_key, "main fn");
-        let nr1 = NamesRecords { records: rec1, frame: &frame1, lang_crates: &lang_crates, body_sources: None, impl_shelf: None };
+        let nr1 = NamesRecords {
+            records: rec1,
+            frame: &frame1,
+            lang_crates: &lang_crates,
+            body_sources: None,
+            impl_shelf: None,
+        };
         let mut maker1 = Maker::new(nr1, Some(main), &builder);
-        let (_, counts1) = walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker1)
-            .unwrap_or_else(|e| panic!("first lazy walk refused: {e}"));
+        let (_, counts1) =
+            walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker1)
+                .unwrap_or_else(|e| panic!("first lazy walk refused: {e}"));
         assert!(counts1.made > 0, "first walk must build entries");
 
         let frame2 = blaze_ladder::front2::locals::LocalSources::default();
@@ -1459,11 +1637,21 @@ pub extern \"C\" fn main() -> i32 {
         let load2 = &(SingleCrate { names: names_bytes, items: items_bytes, text });
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
         let rec2 = &(Records::new(&keys_slice, load2, log2, &reader_storage));
-        let nr2 = NamesRecords { records: rec2, frame: &frame2, lang_crates: &lang_crates, body_sources: None, impl_shelf: None };
+        let nr2 = NamesRecords {
+            records: rec2,
+            frame: &frame2,
+            lang_crates: &lang_crates,
+            body_sources: None,
+            impl_shelf: None,
+        };
         let mut maker2 = Maker::new(nr2, Some(main), &builder);
-        let (_, counts2) = walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker2)
-            .unwrap_or_else(|e| panic!("second lazy walk refused: {e}"));
-        assert_eq!(counts2.made, 0, "second walk must reuse all cached entries including VTableShims: {counts2}");
+        let (_, counts2) =
+            walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker2)
+                .unwrap_or_else(|e| panic!("second lazy walk refused: {e}"));
+        assert_eq!(
+            counts2.made, 0,
+            "second walk must reuse all cached entries including VTableShims: {counts2}"
+        );
     }
 
     #[test]
@@ -1472,9 +1660,18 @@ pub extern \"C\" fn main() -> i32 {
         #[cfg(target_arch = "aarch64")]
         {
             let files = [SourceFile { path: "src/main.rs", text: NO_CORE_PROGRAM }];
-            let status = blaze_ladder::run::run(&files, "src/main.rs", None, NEW_NO_CORE, std::alloc::Global)
-                .unwrap_or_else(|e| panic!("box_dyn_fnonce no_core run refused: {e}"));
-            assert_eq!(status, 0, "all 10 Box<dyn FnOnce> cases must pass, failed at step {status}");
+            let status = blaze_ladder::run::run(
+                &files,
+                "src/main.rs",
+                None,
+                NEW_NO_CORE,
+                std::alloc::Global,
+            )
+            .unwrap_or_else(|e| panic!("box_dyn_fnonce no_core run refused: {e}"));
+            assert_eq!(
+                status, 0,
+                "all 10 Box<dyn FnOnce> cases must pass, failed at step {status}"
+            );
         }
     }
 
@@ -1619,17 +1816,19 @@ fn main() {
 
 mod box_dyn_supertrait_dispatch {
 
-
-
-
-
     #[test]
     fn box_dyn_supertrait_service_dispatch() {
         #[cfg(target_arch = "aarch64")]
         {
             let files = [SourceFile { path: "src/main.rs", text: REPRO_PROGRAM }];
-            let status = blaze_ladder::run::run(&files, "src/main.rs", None, NEW_NO_CORE, std::alloc::Global)
-                .unwrap_or_else(|e| panic!("box_dyn_supertrait run refused: {e}"));
+            let status = blaze_ladder::run::run(
+                &files,
+                "src/main.rs",
+                None,
+                NEW_NO_CORE,
+                std::alloc::Global,
+            )
+            .unwrap_or_else(|e| panic!("box_dyn_supertrait run refused: {e}"));
             assert_eq!(status, 0, "box_dyn_supertrait failed with status {status}");
         }
     }

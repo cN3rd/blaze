@@ -116,7 +116,8 @@ impl Stream {
                 if self.pending_body == Some(i) {
                     self.pending_body = None;
                     if self.frames_len < FRAMES {
-                        self.frames[self.frames_len] = Frame { depth: self.depth, digest: self.sig_digest };
+                        self.frames[self.frames_len] =
+                            Frame { depth: self.depth, digest: self.sig_digest };
                         self.frames_len += 1;
                     }
                 }
@@ -161,7 +162,11 @@ impl Stream {
                         open.raw = true;
                     }
                 }
-                MAX if i >= 3 && in_digest && v.colons(i - 2) && matches!(v.ident(i - 3), Some("u32" | "u64" | "usize")) => {
+                MAX if i >= 3
+                    && in_digest
+                    && v.colons(i - 2)
+                    && matches!(v.ident(i - 3), Some("u32" | "u64" | "usize")) =>
+                {
                     sink.report(v.span(i - 3, i), SENTINEL);
                 }
                 _ => {}
@@ -198,7 +203,13 @@ mod tests {
     fn finds_each_shape_and_keeps_quiet_without_a_digest() {
         let signature = "fn key(h: Hasher, f: fn([u8; 4])) using { alloc: Alloc<'_> } { h.update(n.as_bytes()); }";
         assert_eq!(found(R, signature, FILE), [("raw-bytes", ".update(n.as_bytes())")]);
-        assert!(kinds(R, "fn crc(f: fn([u8; 4])) using { alloc: Alloc<'_> } { h.update(n.as_bytes()); }").is_empty());
+        assert!(
+            kinds(
+                R,
+                "fn crc(f: fn([u8; 4])) using { alloc: Alloc<'_> } { h.update(n.as_bytes()); }"
+            )
+            .is_empty()
+        );
         let raw = "fn key(x: u64) -> ContentId { let mut h = Hasher::new(\"d\"); h.update(&x.to_le_bytes()); h.finish() }";
         assert_eq!(found(R, raw, FILE), [("raw-bytes", ".update(&x.to_le_bytes())")]);
         let sentinel = "fn key(i: Option<u32>) -> ContentId { let mut h = Hasher::new(\"d\"); h.part(&i.unwrap_or(u32::MAX).to_le_bytes()); h.finish() }";
@@ -207,9 +218,21 @@ mod tests {
         let text = "fn name(n: &str) -> ContentId { let mut h = Hasher::new(\"d\"); h.update(n.as_bytes()); h.finish() }";
         assert_eq!(kinds(R, text), ["raw-bytes"]);
         // The digest named in the body, not the signature.
-        assert_eq!(kinds(R, "fn key(x: u64) { let mut h = Hasher::new(\"d\"); h.update(&x.to_le_bytes()); }"), ["raw-bytes"]);
+        assert_eq!(
+            kinds(
+                R,
+                "fn key(x: u64) { let mut h = Hasher::new(\"d\"); h.update(&x.to_le_bytes()); }"
+            ),
+            ["raw-bytes"]
+        );
         // A function after a digest's is read on its own.
-        assert_eq!(kinds(R, "fn key(x: u64) -> ContentId { h.update(&x.to_le_bytes()) }\nfn next() { u64::MAX; }"), ["raw-bytes"]);
+        assert_eq!(
+            kinds(
+                R,
+                "fn key(x: u64) -> ContentId { h.update(&x.to_le_bytes()) }\nfn next() { u64::MAX; }"
+            ),
+            ["raw-bytes"]
+        );
 
         // The cause removed: no digest named, a typed writer, a sentinel with no digest,
         // comments and strings.
@@ -235,7 +258,20 @@ mod tests {
                 "#[test] fn t() -> ContentId { h.update(&1u8.to_le_bytes()); u32::MAX }",
             ],
         );
-        assert!(found(R, "fn t() -> ContentId { h.update(&1u8.to_le_bytes()) }", Scope::file(TestBits::ANY, false, false)).is_empty());
-        assert_eq!(kinds(R, "#[cfg(test)] mod t { fn a() {} }\nfn key(x: u64) -> ContentId { h.update(&x.to_le_bytes()) }"), ["raw-bytes"]);
+        assert!(
+            found(
+                R,
+                "fn t() -> ContentId { h.update(&1u8.to_le_bytes()) }",
+                Scope::file(TestBits::ANY, false, false)
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            kinds(
+                R,
+                "#[cfg(test)] mod t { fn a() {} }\nfn key(x: u64) -> ContentId { h.update(&x.to_le_bytes()) }"
+            ),
+            ["raw-bytes"]
+        );
     }
 }

@@ -36,26 +36,26 @@ extern crate alloc;
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
+pub mod check_scope;
 #[cfg(feature = "std")]
 mod checkout;
-pub mod check_scope;
 pub mod crate_list;
 #[cfg(any(test, feature = "std"))]
 pub mod fixture;
 pub mod lib_features_record;
-#[cfg(feature = "procs")]
-pub mod procs;
 mod list;
 pub mod panic;
+#[cfg(feature = "procs")]
+pub mod procs;
 mod script;
 pub mod script_setting;
 #[cfg(test)]
 mod script_setting_tests;
 #[cfg(feature = "std")]
 mod stored_files;
-mod toolchain;
 #[cfg(test)]
 mod tests;
+mod toolchain;
 
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::fmt;
@@ -65,18 +65,23 @@ use blaze_fetch::PackView;
 use blaze_fetch::pack::FileBytes;
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_scope::resolve::Unread;
 use blaze_scope::crate_env::{CrateEnv, MemberDirError, RepoDirError};
 use blaze_scope::graph::Sysroot;
-use blaze_scope::resolve::{CrateInput, Names, NamesError, ScopeStorage, SourceTexts, resolve_crates};
+use blaze_scope::resolve::Unread;
+use blaze_scope::resolve::{
+    CrateInput, Names, NamesError, ScopeStorage, SourceTexts, resolve_crates,
+};
 use blaze_scope::task::Par;
 use blaze_scope::units::{RefusedCrate, UnitsError};
-use blaze_unit_graph::{SourceError, StoreSources, UnitId};
 use blaze_unit_graph::sources::Records;
+use blaze_unit_graph::{SourceError, StoreSources, UnitId};
 
 #[cfg(feature = "std")]
 pub use checkout::Checkout;
-pub use list::{Listed, ScriptWorld, Side, crate_list, needs, open_list, open_list_light, script_world, world, world_from_list};
+pub use list::{
+    Listed, ScriptWorld, Side, crate_list, needs, open_list, open_list_light, script_world, world,
+    world_from_list,
+};
 pub use script::{ScriptRecords, ScriptRecordsError, joined, script_subject};
 #[cfg(feature = "std")]
 pub use stored_files::StoredFiles;
@@ -113,18 +118,29 @@ impl WorldStorage {
     }
 
     fn cfg(&self, cfg: Vec<CfgAtom<'_>>) -> &[CfgAtom<'_>] {
-        let rows = cfg.into_iter().map(|(key, value)| (String::from(key), value.map(String::from))).collect();
-        let config = Config::new(rows, |rows| rows.iter().map(|(key, value)| (key.as_str(), value.as_deref())).collect());
+        let rows = cfg
+            .into_iter()
+            .map(|(key, value)| (String::from(key), value.map(String::from)))
+            .collect();
+        let config = Config::new(rows, |rows| {
+            rows.iter().map(|(key, value)| (key.as_str(), value.as_deref())).collect()
+        });
         self.cfg.push_get(Box::new(config)).borrow_dependent()
     }
 
     fn deps(&self, deps: Vec<Dependency<'_>>) -> &[Dependency<'_>] {
         let rows = deps.into_iter().map(|(name, index)| (String::from(name), index)).collect();
-        let list = Dependencies::new(rows, |rows| rows.iter().map(|(name, index)| (name.as_str(), *index)).collect());
+        let list = Dependencies::new(rows, |rows| {
+            rows.iter().map(|(name, index)| (name.as_str(), *index)).collect()
+        });
         self.deps.push_get(Box::new(list)).borrow_dependent()
     }
 
-    fn pack_bytes<'a>(&'a self, pack: PackView<'a>, path: &str) -> Result<Option<&'a [u8]>, blaze_fetch::PackRefused> {
+    fn pack_bytes<'a>(
+        &'a self,
+        pack: PackView<'a>,
+        path: &str,
+    ) -> Result<Option<&'a [u8]>, blaze_fetch::PackRefused> {
         Ok(pack.read(path)?.map(|file| match file.bytes {
             FileBytes::Borrowed(bytes) => bytes,
             FileBytes::Owned(bytes) => self.bytes.push_get(bytes),
@@ -212,7 +228,13 @@ fn manifest_error<'w>(
     why: blaze_toolchain::record::RecordRefused,
 ) -> WorldError<'w> {
     use blaze_toolchain::shelf::{ToolchainError, What, Why};
-    WorldError::Toolchain(ToolchainError { toolchain: id, what: What::Manifest, digest: id.0, shelf, why: Why::Record(why) })
+    WorldError::Toolchain(ToolchainError {
+        toolchain: id,
+        what: What::Manifest,
+        digest: id.0,
+        shelf,
+        why: Why::Record(why),
+    })
 }
 
 // A shelf's AsRef implementation need not return the same slice on every call.
@@ -221,7 +243,8 @@ fn manifest_view<'b, 'w>(
     id: blaze_toolchain::ToolchainId,
     shelf: &impl blaze_toolchain::Shelf,
 ) -> Result<blaze_toolchain::ToolchainView<'b>, WorldError<'w>> {
-    blaze_toolchain::ToolchainView::open(bytes, id).map_err(|why| manifest_error(id, shelf.at(), why))
+    blaze_toolchain::ToolchainView::open(bytes, id)
+        .map_err(|why| manifest_error(id, shelf.at(), why))
 }
 
 /// A tree of files a crate is read from: a path is `/`-separated, relative to the tree's root,
@@ -229,7 +252,11 @@ fn manifest_view<'b, 'w>(
 pub trait Tree {
     /// Optional checkout inventory for a tree-relative root. Return paths in
     /// [`SourceTexts::dir_modules`] form, held by the tree or the world arena.
-    fn dir_modules<'w>(&'w self, _root: &str, _storage: &'w WorldStorage) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
+    fn dir_modules<'w>(
+        &'w self,
+        _root: &str,
+        _storage: &'w WorldStorage,
+    ) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
         Ok(None)
     }
 
@@ -299,7 +326,12 @@ pub struct Fetched<'s, 'l, 'w, R: Records<'w>> {
     pub storage: &'w WorldStorage,
 }
 
-fn checkout_place<'w>(paths: &[CheckoutPath<'w>], package: LockId, name: &str, storage: &'w WorldStorage) -> Result<Place<'w>, WorldError<'w>> {
+fn checkout_place<'w>(
+    paths: &[CheckoutPath<'w>],
+    package: LockId,
+    name: &str,
+    storage: &'w WorldStorage,
+) -> Result<Place<'w>, WorldError<'w>> {
     let mut entries = paths.iter().filter(|entry| entry.id == package);
     let Some(first) = entries.next() else {
         return Err(WorldError::PathNotPlaced { package: storage.text(name) });
@@ -315,7 +347,11 @@ fn checkout_place<'w>(paths: &[CheckoutPath<'w>], package: LockId, name: &str, s
 
 impl<'w, R: Records<'w>> Packages<'w> for Fetched<'_, '_, 'w, R> {
     fn place(&mut self, package: LockId) -> Result<Place<'w>, WorldError<'w>> {
-        let p = self.lock.packages.get(package.index()).ok_or(WorldError::SourceRecord { package: "invalid lock package index" })?;
+        let p = self
+            .lock
+            .packages
+            .get(package.index())
+            .ok_or(WorldError::SourceRecord { package: "invalid lock package index" })?;
         if matches!(p.source, blaze_manifest::lock::LockSource::Path) {
             return checkout_place(self.paths, package, &p.name, self.storage);
         }
@@ -400,7 +436,12 @@ impl<'w> World<'w> {
     }
 
     /// Every crate's names, resolved together.
-    pub fn resolve<P: Par>(&self, inputs: &[CrateInput<'w>], par: &P, storage: &'w ScopeStorage<'w>) -> Result<Names<'w>, NamesError<'w>> {
+    pub fn resolve<P: Par>(
+        &self,
+        inputs: &[CrateInput<'w>],
+        par: &P,
+        storage: &'w ScopeStorage<'w>,
+    ) -> Result<Names<'w>, NamesError<'w>> {
         resolve_crates(inputs, self.sysroot, &self.texts, par, storage)
     }
 
@@ -410,13 +451,11 @@ impl<'w> World<'w> {
     pub fn write(&self, out: &mut Vec<u8>) {
         // Preserve compact fields below u32::MAX. Escape larger values, including
         // the marker itself, so different inputs cannot alias by truncation.
-        let number = |out: &mut Vec<u8>, n: usize| {
-            match u32::try_from(n) {
-                Ok(small) if small != u32::MAX => out.extend_from_slice(&small.to_le_bytes()),
-                Ok(_) | Err(_) => {
-                    out.extend_from_slice(&u32::MAX.to_le_bytes());
-                    out.extend_from_slice(&len_bytes(n));
-                }
+        let number = |out: &mut Vec<u8>, n: usize| match u32::try_from(n) {
+            Ok(small) if small != u32::MAX => out.extend_from_slice(&small.to_le_bytes()),
+            Ok(_) | Err(_) => {
+                out.extend_from_slice(&u32::MAX.to_le_bytes());
+                out.extend_from_slice(&len_bytes(n));
             }
         };
         let text = |out: &mut Vec<u8>, s: &str| {
@@ -488,9 +527,16 @@ fn len_bytes(n: usize) -> [u8; 8] {
 fn implicit_bytes(i: &blaze_unit_graph::Implicit) -> [u8; 5] {
     use blaze_unit_graph::{Prelude, StdIs};
     // The Rust case keeps its original zero std, prelude-kind and entry bytes.
-    let std = match i.std { StdIs::Rust => 0 };
+    let std = match i.std {
+        StdIs::Rust => 0,
+    };
     let (kind, edition) = match i.prelude {
-        Prelude::Rust(edition) => (0, u8::from(edition.at_least_2018()) + u8::from(edition.at_least_2021()) + u8::from(edition.at_least_2024())),
+        Prelude::Rust(edition) => (
+            0,
+            u8::from(edition.at_least_2018())
+                + u8::from(edition.at_least_2021())
+                + u8::from(edition.at_least_2024()),
+        ),
     };
     [std, kind, edition, u8::from(i.proc_macro), 0]
 }
@@ -523,7 +569,6 @@ pub struct Texts<'w> {
     storage: &'w WorldStorage,
 }
 
-
 impl<'w> Texts<'w> {
     /// The trees after the checkout: the toolchain's packs, then the fetched packages'.
     pub fn packs(&self) -> &[PackView<'w>] {
@@ -552,14 +597,17 @@ impl<'w> Texts<'w> {
         let Some((tree, inner)) = tree_path(path) else {
             return Ok(None);
         };
-        if let Some((_, _, text)) = self.corrected.iter().find(|(t, p, _)| index(*t) == tree && *p == inner) {
+        if let Some((_, _, text)) =
+            self.corrected.iter().find(|(t, p, _)| index(*t) == tree && *p == inner)
+        {
             return Ok(Some(text.as_bytes()));
         }
         match tree {
             0 => self.checkout.source(inner),
             n => {
                 let Some(pack) = self.packs.get(n - 1) else { return Ok(None) };
-                self.storage.pack_bytes(*pack, inner)
+                self.storage
+                    .pack_bytes(*pack, inner)
                     .map_err(|why| self.storage.unread(path, PackReadRefused(why)))
             }
         }
@@ -635,7 +683,9 @@ impl<'w> SourceTexts<'w> for Texts<'w> {
         };
         let pack = self.packs.get(at).ok_or_else(invalid)?;
         let (prefix, entry) = inner.split_at(inner.rfind('/').map_or(0, |i| i + 1));
-        let row = |index| pack.try_entry(index).map_err(|cause| self.storage.unread(root, PackReadRefused(cause)));
+        let row = |index| {
+            pack.try_entry(index).map_err(|cause| self.storage.unread(root, PackReadRefused(cause)))
+        };
         // A git pack may contain many packages. Seek to this directory's first
         // row, then walk only its contiguous range of verified metadata.
         let (mut low, mut high) = (0, pack.len());
@@ -686,7 +736,12 @@ impl<'w> SourceTexts<'w> for Texts<'w> {
 
     /// Data (`include_bytes!`, `include_str!`) is bytes: a file that is not UTF-8 is read as it
     /// is, never absent (the table default read it through [`SourceTexts::read`]'s UTF-8 check).
-    fn source_data(&self, _krate: usize, _from: &str, path: &str) -> Result<Option<&'w [u8]>, Unread<'w>> {
+    fn source_data(
+        &self,
+        _krate: usize,
+        _from: &str,
+        path: &str,
+    ) -> Result<Option<&'w [u8]>, Unread<'w>> {
         self.bytes(path)
     }
 
@@ -748,31 +803,66 @@ impl fmt::Display for WorldError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             WorldError::Source(e) => write!(f, "{e}"),
-            WorldError::MemberDir { package, error } => write!(f, "the member `{package}`: {error}"),
-            WorldError::RepoDir { package, error } => write!(f, "the git package `{package}`: {error}"),
+            WorldError::MemberDir { package, error } => {
+                write!(f, "the member `{package}`: {error}")
+            }
+            WorldError::RepoDir { package, error } => {
+                write!(f, "the git package `{package}`: {error}")
+            }
             WorldError::Env(e) => write!(f, "{e}"),
             WorldError::ScriptClash { first, second } => write!(
                 f,
                 "ambiguous build-script identity for `{first}` and `{second}` (one crate key names different runs or distinct lock entries share a script subject)"
             ),
-            WorldError::PathNotPlaced { package } => write!(f, "the path package `{package}` has no unambiguous directory and membership in the workspace layout"),
-            WorldError::Correction { package, version, why } => write!(f, "{package} {version}: {why}"),
+            WorldError::PathNotPlaced { package } => write!(
+                f,
+                "the path package `{package}` has no unambiguous directory and membership in the workspace layout"
+            ),
+            WorldError::Correction { package, version, why } => {
+                write!(f, "{package} {version}: {why}")
+            }
             WorldError::Units(e) => write!(f, "the crate list: {e}"),
-            WorldError::ToolchainCrateNotOpened { krate } => write!(f, "the toolchain crate `{krate}` of the crate list was not opened from the shelf"),
-            WorldError::ToolchainRoot { krate, root } => write!(f, "the macro side's toolchain crate `{krate}`: its root `{root}` is not under its folder"),
-            WorldError::Cycle { krate } => write!(f, "the crates' dependencies make a cycle through `{krate}`"),
+            WorldError::ToolchainCrateNotOpened { krate } => write!(
+                f,
+                "the toolchain crate `{krate}` of the crate list was not opened from the shelf"
+            ),
+            WorldError::ToolchainRoot { krate, root } => write!(
+                f,
+                "the macro side's toolchain crate `{krate}`: its root `{root}` is not under its folder"
+            ),
+            WorldError::Cycle { krate } => {
+                write!(f, "the crates' dependencies make a cycle through `{krate}`")
+            }
             WorldError::Toolchain(e) => write!(f, "{e}"),
-            WorldError::NoTarget { triple } => write!(f, "the toolchain holds no units for `{triple}`"),
+            WorldError::NoTarget { triple } => {
+                write!(f, "the toolchain holds no units for `{triple}`")
+            }
             WorldError::NoStdScriptCfg { triple } => {
-                write!(f, "std's build-script cfg is not known for `{triple}` (blaze-world toolchain.rs STD_SCRIPT_CFG: its build script is not run yet)")
+                write!(
+                    f,
+                    "std's build-script cfg is not known for `{triple}` (blaze-world toolchain.rs STD_SCRIPT_CFG: its build script is not run yet)"
+                )
             }
-            WorldError::NoToolchainCrate { role } => write!(f, "the toolchain holds no `{role}` crate, which the graph needs"),
-            WorldError::ToolchainEdition { krate, written } => write!(f, "the toolchain crate `{krate}` has the edition `{written}`, neither a Rust edition nor a Blaze edition"),
-            WorldError::ToolchainCycle { krate } => write!(f, "the toolchain crate `{krate}` is in a dependency cycle among the toolchain's crates"),
+            WorldError::NoToolchainCrate { role } => {
+                write!(f, "the toolchain holds no `{role}` crate, which the graph needs")
+            }
+            WorldError::ToolchainEdition { krate, written } => write!(
+                f,
+                "the toolchain crate `{krate}` has the edition `{written}`, neither a Rust edition nor a Blaze edition"
+            ),
+            WorldError::ToolchainCycle { krate } => write!(
+                f,
+                "the toolchain crate `{krate}` is in a dependency cycle among the toolchain's crates"
+            ),
             WorldError::ToolchainDependencyNotKept { krate, dep } => {
-                write!(f, "the toolchain crate `{krate}` depends on `{dep}`, which is not a target-side library of the toolchain")
+                write!(
+                    f,
+                    "the toolchain crate `{krate}` depends on `{dep}`, which is not a target-side library of the toolchain"
+                )
             }
-            WorldError::Pack { krate, cause } => write!(f, "the toolchain's pack of `{krate}` was refused: {cause:?}"),
+            WorldError::Pack { krate, cause } => {
+                write!(f, "the toolchain's pack of `{krate}` was refused: {cause:?}")
+            }
             WorldError::SourceRecord { package } => write!(
                 f,
                 "no matching crate row or verified source record for `{package}` in the locked fetch plan"
@@ -832,7 +922,9 @@ fn correct_pack<'w>(
         .map_err(|why| {
             let mut words = alloc::string::String::new();
             let formatted = match failure {
-                Some((path, error)) => fmt::write(&mut words, format_args!("{}: {error}", path.as_str())),
+                Some((path, error)) => {
+                    fmt::write(&mut words, format_args!("{}: {error}", path.as_str()))
+                }
                 None => fmt::write(&mut words, format_args!("{why}")),
             };
             let why: &str = match formatted {
@@ -843,11 +935,12 @@ fn correct_pack<'w>(
         })?;
     let mut predicates = 0usize;
     for (file, fixed) in files.iter() {
-        predicates = predicates.checked_add(fixed.replaced.len()).ok_or(WorldError::Correction {
-            package: &unit.name,
-            version: &unit.version,
-            why: "source correction predicate count overflow",
-        })?;
+        predicates =
+            predicates.checked_add(fixed.replaced.len()).ok_or(WorldError::Correction {
+                package: &unit.name,
+                version: &unit.version,
+                why: "source correction predicate count overflow",
+            })?;
         corrected.push((tree, storage.text(path_of(file)), storage.text(fixed.text.as_str())));
     }
     used.push(Corrected {
@@ -872,7 +965,11 @@ pub struct Corrected<'w> {
 
 impl fmt::Display for Corrected<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "corrected: {} {}: {} predicates ({})", self.package, self.version, self.predicates, self.decision)
+        write!(
+            f,
+            "corrected: {} {}: {} predicates ({})",
+            self.package, self.version, self.predicates, self.decision
+        )
     }
 }
 
@@ -895,9 +992,14 @@ fn push_u32(out: &mut alloc::string::String, mut n: u32) {
 /// Rust's `std` (whose key holds `alloc`'s and `core`'s) and `proc_macro`
 /// (in the extern prelude of a proc-macro unit, and nameable by `extern crate proc_macro;`
 /// on any Rust-edition unit). A toolchain change moves it, so it moves every unit's key.
-pub fn implicit_key<'w, B: AsRef<[u8]>>(toolchain: &Toolchain<'w, B>, implicit: blaze_unit_graph::Implicit) -> Result<CrateItemKey, WorldError<'w>> {
+pub fn implicit_key<'w, B: AsRef<[u8]>>(
+    toolchain: &Toolchain<'w, B>,
+    implicit: blaze_unit_graph::Implicit,
+) -> Result<CrateItemKey, WorldError<'w>> {
     let (std, role) = (toolchain.std(), "std");
-    let std = std.and_then(|at| toolchain.crates().get(at)).ok_or(WorldError::NoToolchainCrate { role })?;
+    let std = std
+        .and_then(|at| toolchain.crates().get(at))
+        .ok_or(WorldError::NoToolchainCrate { role })?;
     let pm_key = if matches!(implicit.std, blaze_unit_graph::StdIs::Rust) || implicit.proc_macro {
         let pm = toolchain
             .proc_macro()
@@ -908,7 +1010,9 @@ pub fn implicit_key<'w, B: AsRef<[u8]>>(toolchain: &Toolchain<'w, B>, implicit: 
         [0; 32]
     };
     let mut bytes = [0u8; 69];
-    for (slot, byte) in bytes.iter_mut().zip(std.key.0.0.into_iter().chain(pm_key).chain(implicit_bytes(&implicit))) {
+    for (slot, byte) in
+        bytes.iter_mut().zip(std.key.0.0.into_iter().chain(pm_key).chain(implicit_bytes(&implicit)))
+    {
         *slot = byte;
     }
     Ok(CrateItemKey(ContentId::of("blaze world implicit 3", &bytes)))

@@ -23,10 +23,14 @@ use alloc::vec::Vec as StdVec;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
 use blaze_typeck::{BinOp, Capture, ExprId, PatId};
 
-use super::{Prog, Ran, Script, async_body, async_fn, bin, call_await, let_u64, lit, open_world, run, run_laid, tuple_field};
+use super::{
+    Prog, Ran, Script, async_body, async_fn, bin, call_await, let_u64, lit, open_world, run,
+    run_laid, tuple_field,
+};
 use crate::BuildError;
 use crate::coroutine_state::{
-    LaidState, StateName, StateNames, StatePlan, StatePlant, UNNAMED_ACROSS, lay_state, lay_state_with_flags, lay_state_with_upvar_flags,
+    LaidState, StateName, StateNames, StatePlan, StatePlant, UNNAMED_ACROSS, lay_state,
+    lay_state_with_flags, lay_state_with_upvar_flags,
 };
 
 /// A state laid from a written table: each saved local's identity, layout and whether it needs
@@ -39,10 +43,15 @@ pub(super) struct Laid {
 
 impl Laid {
     /// `saved` laid after an upvars' tuple of `env`, with `points` suspensions.
-    pub(super) fn new(env: (u64, u8), saved: &[(Identity, (u64, u8), bool)], points: u32, plant: StatePlant) -> Laid {
+    pub(super) fn new(
+        env: (u64, u8),
+        saved: &[(Identity, (u64, u8), bool)],
+        points: u32,
+        plant: StatePlant,
+    ) -> Laid {
         let sizes: StdVec<(u64, u8)> = saved.iter().map(|s| s.1).collect();
         let flags: StdVec<bool> = saved.iter().map(|s| s.2).collect();
-        let l = lay_state(env, &sizes, &flags, points, ).unwrap_or_else(|e| panic!("lay_state: {e}"));
+        let l = lay_state(env, &sizes, &flags, points).unwrap_or_else(|e| panic!("lay_state: {e}"));
         let mut rows: StdVec<StateName> = saved
             .iter()
             .enumerate()
@@ -59,13 +68,17 @@ impl Laid {
     }
 
     pub(super) fn plan(&self) -> StatePlan<'_> {
-        let names = StateNames::new(&self.rows, self.laid.region).unwrap_or_else(|e| panic!("the written table: {e}"));
+        let names = StateNames::new(&self.rows, self.laid.region)
+            .unwrap_or_else(|e| panic!("the written table: {e}"));
         StatePlan { laid: self.laid, names, plant: self.plant }
     }
 }
 
 /// `two`'s body in `b`, giving the root, `a`'s pattern and the `.await`.
-fn two(b: &mut blaze_typeck::fixture::Bb, lits: &mut StdVec<(ExprId, u128)>) -> (ExprId, PatId, ExprId) {
+fn two(
+    b: &mut blaze_typeck::fixture::Bb,
+    lits: &mut StdVec<(ExprId, u128)>,
+) -> (ExprId, PatId, ExprId) {
     let forty = lit(b, lits, 40);
     let (s0, a) = let_u64(b, "a", forty);
     let awaited = call_await(b, "twice");
@@ -95,7 +108,8 @@ fn every_slot_kept_across_a_suspension_names_a_flow_local() {
 
     // The run: built into the laid state, every kept slot named; it behaves as the unlaid build.
     let laid = Laid::new((0, 0), &saved, 1, StatePlant::None);
-    let ran = run_laid(&w, &progs, Script::Complete, Some(&laid)).unwrap_or_else(|e| panic!("the laid build: {e}"));
+    let ran = run_laid(&w, &progs, Script::Complete, Some(&laid))
+        .unwrap_or_else(|e| panic!("the laid build: {e}"));
     assert_eq!(ran, unlaid);
     assert_eq!(ran, Ran { value: 42, polls: 3, drops: 0, made: 1 });
 
@@ -103,7 +117,11 @@ fn every_slot_kept_across_a_suspension_names_a_flow_local() {
     let planted = Laid::new((0, 0), &saved, 1, StatePlant::BuilderSlot);
     match run_laid(&w, &progs, Script::Complete, Some(&planted)) {
         Err(BuildError::Unsupported { expr, what }) => {
-            assert_eq!((expr, what), (awaited, UNNAMED_ACROSS), "the planted slot is named at its `.await`");
+            assert_eq!(
+                (expr, what),
+                (awaited, UNNAMED_ACROSS),
+                "the planted slot is named at its `.await`"
+            );
         }
         other => panic!("the planted builder-made slot went uncaught: {other:?}"),
     }
@@ -116,7 +134,9 @@ fn every_slot_kept_across_a_suspension_names_a_flow_local() {
     };
     std::println!(
         "state names: laid ready({}) at poll {}; builder-made slot refused at the await; without a's row refused (expression {})",
-        ran.value, ran.polls, refused.0
+        ran.value,
+        ran.polls,
+        refused.0
     );
 }
 
@@ -124,7 +144,7 @@ fn every_slot_kept_across_a_suspension_names_a_flow_local() {
 fn lay_state_with_upvar_flags_places_flags_inside_region() {
     let saved_sizes = [(8u64, 3u8), (16, 3)];
     let saved_flags = [true, false];
-    let laid = lay_state_with_upvar_flags((24, 3), &saved_sizes, &saved_flags, 2, 1, )
+    let laid = lay_state_with_upvar_flags((24, 3), &saved_sizes, &saved_flags, 2, 1)
         .unwrap_or_else(|e| panic!("lay_state_with_upvar_flags: {e}"));
     assert_eq!(laid.upvar_flag.len(), 2);
     let region = laid.state.region;
@@ -141,7 +161,10 @@ fn lay_state_with_upvar_flags_places_flags_inside_region() {
     }
     for (i, &(size, _)) in saved_sizes.iter().enumerate() {
         rows.push(StateName {
-            identity: Identity::Binding(PatId(fixture_ok(u32::try_from(i + 10), "fixture fits u32"))),
+            identity: Identity::Binding(PatId(fixture_ok(
+                u32::try_from(i + 10),
+                "fixture fits u32",
+            ))),
             offset: laid.field[i],
             size: fixture_ok(u32::try_from(size), "fixture fits u32"),
             flag: laid.flag[i],
@@ -150,8 +173,14 @@ fn lay_state_with_upvar_flags_places_flags_inside_region() {
     }
     rows.sort_unstable_by_key(|r| r.identity);
     let names = StateNames::new(&rows, region).unwrap_or_else(|e| panic!("StateNames::new: {e}"));
-    assert_eq!(names.get(Identity::Binding(PatId(0))).and_then(|r| r.flag), Some(laid.upvar_flag[0]));
-    assert_eq!(names.get(Identity::Binding(PatId(1))).and_then(|r| r.flag), Some(laid.upvar_flag[1]));
+    assert_eq!(
+        names.get(Identity::Binding(PatId(0))).and_then(|r| r.flag),
+        Some(laid.upvar_flag[0])
+    );
+    assert_eq!(
+        names.get(Identity::Binding(PatId(1))).and_then(|r| r.flag),
+        Some(laid.upvar_flag[1])
+    );
     assert_ne!(laid.upvar_flag[0], laid.upvar_flag[1]);
 }
 
@@ -163,7 +192,12 @@ fn bool_lit(b: &mut blaze_typeck::fixture::Bb, v: bool) -> ExprId {
 }
 
 /// `if cond { then } else { else_ }`.
-fn if_expr(b: &mut blaze_typeck::fixture::Bb, cond: ExprId, then: ExprId, else_: Option<ExprId>) -> ExprId {
+fn if_expr(
+    b: &mut blaze_typeck::fixture::Bb,
+    cond: ExprId,
+    then: ExprId,
+    else_: Option<ExprId>,
+) -> ExprId {
     let e = b.int(None);
     b.exprs[e.ix()] = blaze_typeck::Expr::If { cond, then, else_ };
     e
@@ -378,12 +412,28 @@ fn partially_moved_local_across_await_keeps_rest_word_in_state() {
     let saved_sizes = [(16u64, 3u8), (16u64, 3u8)];
     let needs_flag = [true, false];
     let needs_rest = [true, false];
-    let l = lay_state_with_flags((0, 0), &saved_sizes, &needs_flag, &needs_rest, &[], &[], 1, )
+    let l = lay_state_with_flags((0, 0), &saved_sizes, &needs_flag, &needs_rest, &[], &[], 1)
         .unwrap_or_else(|e| panic!("lay_state_with_flags: {e}"));
-    assert!(l.rest[0].is_some_and(|w| w % 8 == 0 && w >= l.state.region.start && w + 8 <= l.state.region.end));
+    assert!(
+        l.rest[0].is_some_and(|w| w % 8 == 0
+            && w >= l.state.region.start
+            && w + 8 <= l.state.region.end)
+    );
     let mut rows = StdVec::from([
-        StateName { identity: Identity::Binding(pair), offset: l.field[0], size: 16, flag: l.flag[0], rest: l.rest[0] },
-        StateName { identity: Identity::Temp(awaited, Role::Awaitee), offset: l.field[1], size: 16, flag: l.flag[1], rest: l.rest[1] },
+        StateName {
+            identity: Identity::Binding(pair),
+            offset: l.field[0],
+            size: 16,
+            flag: l.flag[0],
+            rest: l.rest[0],
+        },
+        StateName {
+            identity: Identity::Temp(awaited, Role::Awaitee),
+            offset: l.field[1],
+            size: 16,
+            flag: l.flag[1],
+            rest: l.rest[1],
+        },
     ]);
     rows.sort_unstable_by_key(|r| r.identity);
     let laid = Laid { laid: l.state, rows, plant: StatePlant::None };
@@ -450,7 +500,8 @@ fn branch_moved_flagged_local_before_await_needs_no_state_slot() {
 #[test]
 fn saved_local_moved_before_first_await_stays_named_for_second_branch() {
     let mut w = open_world();
-    let item = async_fn(&mut w, "moved_one_branch_kept_other", "moved_one_branch_kept_other_future");
+    let item =
+        async_fn(&mut w, "moved_one_branch_kept_other", "moved_one_branch_kept_other_future");
     w.fx.finish();
     let mut b = async_body();
     let lits = StdVec::new();
@@ -523,11 +574,23 @@ fn partially_moved_temp_across_await_keeps_rest_word_in_state() {
     let saved_sizes = [(16u64, 3u8), (16u64, 3u8)];
     let needs_flag = [true, false];
     let needs_rest = [true, false];
-    let l = lay_state_with_flags((0, 0), &saved_sizes, &needs_flag, &needs_rest, &[], &[], 1, )
+    let l = lay_state_with_flags((0, 0), &saved_sizes, &needs_flag, &needs_rest, &[], &[], 1)
         .unwrap_or_else(|e| panic!("lay_state_with_flags: {e}"));
     let mut rows = StdVec::from([
-        StateName { identity: Identity::Temp(tup, Role::Value), offset: l.field[0], size: 16, flag: l.flag[0], rest: l.rest[0] },
-        StateName { identity: Identity::Temp(awaited, Role::Awaitee), offset: l.field[1], size: 16, flag: l.flag[1], rest: l.rest[1] },
+        StateName {
+            identity: Identity::Temp(tup, Role::Value),
+            offset: l.field[0],
+            size: 16,
+            flag: l.flag[0],
+            rest: l.rest[0],
+        },
+        StateName {
+            identity: Identity::Temp(awaited, Role::Awaitee),
+            offset: l.field[1],
+            size: 16,
+            flag: l.flag[1],
+            rest: l.rest[1],
+        },
     ]);
     rows.sort_unstable_by_key(|r| r.identity);
     let laid = Laid { laid: l.state, rows, plant: StatePlant::None };
@@ -579,7 +642,11 @@ fn loop_break_before_await_ends_dropped_local_slot() {
 }
 
 /// `&operand` (`Expr::Ref`).
-fn ref_expr(b: &mut blaze_typeck::fixture::Bb, mutbl: blaze_typeck::Mutbl, operand: ExprId) -> ExprId {
+fn ref_expr(
+    b: &mut blaze_typeck::fixture::Bb,
+    mutbl: blaze_typeck::Mutbl,
+    operand: ExprId,
+) -> ExprId {
     let e = b.int(None);
     b.exprs[e.ix()] = blaze_typeck::Expr::Ref { mutbl, operand };
     e
@@ -642,7 +709,10 @@ fn copy_sret_local_used_in_sibling_branch_before_await_ends_its_slot() {
         (Identity::Temp(awaited, Role::Awaitee), (16, 3), false),
     ];
     let laid = Laid::new((0, 0), &saved, 1, StatePlant::None);
-    assert_ran(run_laid(&w, &progs, Script::Complete, Some(&laid)), Ran { value: 42, polls: 3, drops: 0, made: 1 });
+    assert_ran(
+        run_laid(&w, &progs, Script::Complete, Some(&laid)),
+        Ran { value: 42, polls: 3, drops: 0, made: 1 },
+    );
 }
 
 /// A flagged `Drop` local with a partial-move `rest` word (partially moved in one branch, whole-
@@ -699,8 +769,14 @@ fn moved_partial_local_before_await_ends_slot_and_rest_word() {
     // Neither `pair` (nor its flag/rest) nor `moved` crosses the suspension — only `awaited`!
     let saved = [(Identity::Temp(awaited, Role::Awaitee), (16, 3), false)];
     let laid = Laid::new((0, 0), &saved, 1, StatePlant::None);
-    assert_ran(run_laid(&w, &progs, Script::Complete, Some(&laid)), Ran { value: 2, polls: 3, drops: 2, made: 1 });
-    assert_ran(run_laid(&w, &progs, Script::CancelAfter(1), Some(&laid)), Ran { value: u64::MAX, polls: 1, drops: 2, made: 1 });
+    assert_ran(
+        run_laid(&w, &progs, Script::Complete, Some(&laid)),
+        Ran { value: 2, polls: 3, drops: 2, made: 1 },
+    );
+    assert_ran(
+        run_laid(&w, &progs, Script::CancelAfter(1), Some(&laid)),
+        Ran { value: u64::MAX, polls: 1, drops: 2, made: 1 },
+    );
 }
 
 /// A reference local (`r: &u64`) evaluated as an operand waiting across `.await` (`(r, twice().await)`)
@@ -744,7 +820,10 @@ fn waiting_ref_local_across_await_reloads_from_named_slot() {
         (Identity::Temp(awaited, Role::Awaitee), (16, 3), false),
     ];
     let laid = Laid::new((0, 0), &saved, 1, StatePlant::None);
-    assert_ran(run_laid(&w, &progs, Script::Complete, Some(&laid)), Ran { value: 42, polls: 3, drops: 0, made: 1 });
+    assert_ran(
+        run_laid(&w, &progs, Script::Complete, Some(&laid)),
+        Ran { value: 42, polls: 3, drops: 0, made: 1 },
+    );
 }
 
 /// An extended non-dropping `sret` temporary (`let r = &mk_big(); let v = sum_big(*r);`) whose
@@ -784,7 +863,10 @@ fn unsaved_extended_copy_temp_borrowed_before_await_ends_its_slot() {
         (Identity::Temp(awaited, Role::Awaitee), (16, 3), false),
     ];
     let laid = Laid::new((0, 0), &saved, 1, StatePlant::None);
-    assert_ran(run_laid(&w, &progs, Script::Complete, Some(&laid)), Ran { value: 42, polls: 3, drops: 0, made: 1 });
+    assert_ran(
+        run_laid(&w, &progs, Script::Complete, Some(&laid)),
+        Ran { value: 42, polls: 3, drops: 0, made: 1 },
+    );
 }
 
 /// Regression: `if let Some((a, b)) = pending` (`Expr::Let`) partially moves out of a local
@@ -857,5 +939,8 @@ fn await_result_temp_borrowed_across_second_await_uses_result_role() {
         (Identity::Temp(second, Role::Awaitee), (16, 3), false),
     ];
     let laid = Laid::new((0, 0), &saved, 2, StatePlant::None);
-    assert_ran(run_laid(&w, &progs, Script::Complete, Some(&laid)), Ran { value: 4, polls: 5, drops: 0, made: 2 });
+    assert_ran(
+        run_laid(&w, &progs, Script::Complete, Some(&laid)),
+        Ran { value: 4, polls: 5, drops: 0, made: 2 },
+    );
 }

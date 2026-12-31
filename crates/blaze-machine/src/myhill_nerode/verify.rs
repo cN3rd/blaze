@@ -85,8 +85,10 @@ pub fn verify_minimality_with_terminals(
     if min.entry != StateId(0) || actual != Some(min.entry) {
         return Err(QuotientError::EntryMismatch { expected: StateId(0), actual });
     }
-    if min.name != original.name || min.grace_max_steps != original.grace_max_steps
-        || map.entries().len() != original.states.len() || map.class_count() != count
+    if min.name != original.name
+        || min.grace_max_steps != original.grace_max_steps
+        || map.entries().len() != original.states.len()
+        || map.class_count() != count
         || map.reachable_count() != index.order.len()
     {
         return Err(InvalidMetadata);
@@ -113,9 +115,7 @@ pub fn verify_minimality_with_terminals(
             let b = usize::from(*classes.get(u).ok_or(InvalidMetadata)?);
             let head = first.get_mut(b).ok_or(InvalidMetadata)?;
             let mut rep = *head;
-            while rep != NONE_U16
-                && !index.same_signature(u, usize::from(rep), &classes)?
-            {
+            while rep != NONE_U16 && !index.same_signature(u, usize::from(rep), &classes)? {
                 rep = *next.get(usize::from(rep)).ok_or(InvalidMetadata)?;
             }
             let class = if rep == NONE_U16 {
@@ -145,19 +145,27 @@ pub fn verify_minimality_with_terminals(
     let mut deterministic = true;
     for &u in index.order.as_slice() {
         let state = original.states.get(u).ok_or(InvalidOriginal)?.id;
-        let class = map.entries().get(u).ok_or(InvalidMetadata)?.minimized
+        let class = map
+            .entries()
+            .get(u)
+            .ok_or(InvalidMetadata)?
+            .minimized
             .ok_or(QuotientError::UnmappedReachableState(state))?;
         let c = usize::from(class.0);
         if c >= count {
-            return Err(QuotientError::InvalidClassId { state, class, class_count: map.class_count });
+            return Err(QuotientError::InvalidClassId {
+                state,
+                class,
+                class_count: map.class_count,
+            });
         }
         let block = *classes.get(u).ok_or(InvalidMetadata)?;
         let representative = representatives.get_mut(c).ok_or(InvalidMetadata)?;
         if let Some(v) = *representative {
             if block != *classes.get(v).ok_or(InvalidMetadata)? {
                 let state_a = original.states.get(v).ok_or(InvalidOriginal)?.id;
-                let observable_mismatch =
-                    initial.get(u).ok_or(InvalidMetadata)? != initial.get(v).ok_or(InvalidMetadata)?;
+                let observable_mismatch = initial.get(u).ok_or(InvalidMetadata)?
+                    != initial.get(v).ok_or(InvalidMetadata)?;
                 return Err(if observable_mismatch {
                     QuotientError::ObservableMismatch { state_a, state_b: state, class }
                 } else {
@@ -202,7 +210,8 @@ pub fn verify_minimality_with_terminals(
         let rep = original.states.get(u).ok_or(InvalidOriginal)?;
         let initial_handles = if c == 0 { rep.initial_handles } else { 0 };
         if *classes.get(u).ok_or(InvalidMetadata)? != class.0
-            || node.id != class || node.name != rep.name
+            || node.id != class
+            || node.name != rep.name
             || node.loop_state != rep.loop_state
             || node.initial_handles != initial_handles
         {

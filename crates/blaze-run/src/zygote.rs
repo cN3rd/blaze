@@ -57,7 +57,6 @@
 //! The machine reads no clock, makes no call and starts nothing: the driver forks, reads,
 //! reaps and kills as the [`Effect`]s say, and gives each event with its time.
 
-
 use core::fmt;
 
 use foldhash::fast::FixedState;

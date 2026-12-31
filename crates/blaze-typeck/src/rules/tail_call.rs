@@ -28,7 +28,6 @@
 //!
 //! [`tail_call_signatures`]: Machine::tail_call_signatures
 
-
 use crate::body::Expr;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Malformed, Stop};
@@ -78,8 +77,12 @@ fn head(v: TyView) -> TyView {
         TyView::FnDef(k, _) => TyView::FnDef(k, L),
         TyView::FnPtr(_, h) => TyView::FnPtr(L, h),
         TyView::Closure(e, _) => TyView::Closure(e, T),
-        TyView::ClosureOf { owner, ordinal, kind, .. } => TyView::ClosureOf { owner, ordinal, args: L, sig: T, kind, upvars: None },
-        TyView::CoroutineOf { owner, ordinal, .. } => TyView::CoroutineOf { owner, ordinal, args: L, output: T, interior: T },
+        TyView::ClosureOf { owner, ordinal, kind, .. } => {
+            TyView::ClosureOf { owner, ordinal, args: L, sig: T, kind, upvars: None }
+        }
+        TyView::CoroutineOf { owner, ordinal, .. } => {
+            TyView::CoroutineOf { owner, ordinal, args: L, output: T, interior: T }
+        }
         TyView::Future(e, ..) => TyView::Future(e, T, T),
         TyView::Alias { trait_, name, .. } => TyView::Alias { trait_, name, args: L },
         TyView::Opaque(k, _) => TyView::Opaque(k, L),
@@ -107,7 +110,12 @@ fn head(v: TyView) -> TyView {
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `become value`: the context and the operand's form (state 0), the operand checked as
     /// `return value`'s is, then the callee's signature noted (state 1). Diverges (`!`).
-    pub(crate) fn expr_become(&mut self, mut f: Frame, e: ExprId, value: ExprId) -> Result<Flow, Stop> {
+    pub(crate) fn expr_become(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        value: ExprId,
+    ) -> Result<Flow, Stop> {
         if f.state == 0 {
             let Some(&site) = self.ret_sites.last() else {
                 return Err(CheckError::Malformed(Malformed::BreakTarget(e)).into());
@@ -117,13 +125,19 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 self.diag(
                     DiagCode::BecomeOutsideFn,
                     At::Expr(e),
-                    About::Rule { rule: "rfc3407.become-in-fn", says: "`become` is only allowed in the body of a function." },
+                    About::Rule {
+                        rule: "rfc3407.become-in-fn",
+                        says: "`become` is only allowed in the body of a function.",
+                    },
                 );
             } else if self.ret_sites.len() > 1 {
                 self.diag(
                     DiagCode::BecomeInClosure,
                     At::Expr(e),
-                    About::Rule { rule: "rfc3407.become-not-in-closure", says: "`become` is not allowed in closures or async blocks." },
+                    About::Rule {
+                        rule: "rfc3407.become-not-in-closure",
+                        says: "`become` is not allowed in closures or async blocks.",
+                    },
                 );
             } else {
                 let mut x = value;
@@ -145,19 +159,52 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         operand = OPERAND_METHOD;
                         f.c = x.0;
                     }
-                    Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
-                    | Expr::Block { .. } | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. }
-                    | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. }
-                    | Expr::Become { .. } | Expr::Field { .. } | Expr::TupleField { .. } | Expr::Unary { .. }
-                    | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. }
-                    | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-                    | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. }
-                    | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..) | Expr::Defer(..)
-                    | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
-                    | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => self.diag(
+                    Expr::Missing
+                    | Expr::Lit(..)
+                    | Expr::Local(..)
+                    | Expr::Path(..)
+                    | Expr::Paren(..)
+                    | Expr::Block { .. }
+                    | Expr::If { .. }
+                    | Expr::Let { .. }
+                    | Expr::Match { .. }
+                    | Expr::Loop { .. }
+                    | Expr::Break { .. }
+                    | Expr::Continue { .. }
+                    | Expr::Return { .. }
+                    | Expr::Become { .. }
+                    | Expr::Field { .. }
+                    | Expr::TupleField { .. }
+                    | Expr::Unary { .. }
+                    | Expr::Binary { .. }
+                    | Expr::Assign { .. }
+                    | Expr::AssignOp { .. }
+                    | Expr::Ref { .. }
+                    | Expr::Cast { .. }
+                    | Expr::Tuple { .. }
+                    | Expr::Array { .. }
+                    | Expr::Repeat { .. }
+                    | Expr::Struct { .. }
+                    | Expr::Record { .. }
+                    | Expr::Index { .. }
+                    | Expr::Closure { .. }
+                    | Expr::FormatArgs { .. }
+                    | Expr::Await(..)
+                    | Expr::Do(..)
+                    | Expr::Defer(..)
+                    | Expr::AsyncBlock { .. }
+                    | Expr::Underscore
+                    | Expr::OffsetOf { .. }
+                    | Expr::RawRef { .. }
+                    | Expr::OutRef { .. }
+                    | Expr::ConstBlock { .. }
+                    | Expr::Asm { .. } => self.diag(
                         DiagCode::BecomeNotACall,
                         At::Expr(value),
-                        About::Rule { rule: "rfc3407.operand-is-a-call", says: "`become` requires a function call." },
+                        About::Rule {
+                            rule: "rfc3407.operand-is-a-call",
+                            says: "`become` requires a function call.",
+                        },
                     ),
                 }
             }
@@ -179,27 +226,61 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// call) of the `become` at `e`, noted for [`Self::tail_call_signatures`]; a callee that is
     /// no fn item and no fn pointer is `BecomeCallee`. Nothing is noted in a body that already
     /// has a finding (the comparison does not run there).
-    fn note_tail_call(&mut self, e: ExprId, call: ExprId, callee: Option<ExprId>) -> Result<(), Stop> {
+    fn note_tail_call(
+        &mut self,
+        e: ExprId,
+        call: ExprId,
+        callee: Option<ExprId>,
+    ) -> Result<(), Stop> {
         if self.errors > 0 {
             return Ok(());
         }
         let noted = match callee {
             Some(c) => {
-                let t = self.expr_ty.get(c.ix()).copied().ok_or(CheckError::Malformed(Malformed::Expr(c)))?;
+                let t = self
+                    .expr_ty
+                    .get(c.ix())
+                    .copied()
+                    .ok_or(CheckError::Malformed(Malformed::Expr(c)))?;
                 match self.view(t) {
                     TyView::FnDef(k, fargs) => self.tail_fn_def(e, c, t, k, fargs)?,
                     TyView::FnPtr(l, h) => {
                         let (inputs, output) = self.fn_ptr_sig(l)?;
                         Some((inputs, output, h.abi))
                     }
-                    TyView::Bool | TyView::Char | TyView::Int(..) | TyView::Uint(..) | TyView::Float(..)
-                    | TyView::Str | TyView::Never | TyView::Tuple(..) | TyView::Record(..) | TyView::Union(..)
-                    | TyView::Ref(..) | TyView::OutRef(..) | TyView::Ptr(..) | TyView::Array(..)
-                    | TyView::Slice(..) | TyView::Pat(..) | TyView::Adt(..) | TyView::Closure(..)
-                    | TyView::ClosureOf { .. } | TyView::CoroutineOf { .. } | TyView::Future(..)
-                    | TyView::Param(..) | TyView::Alias { .. } | TyView::Opaque(..) | TyView::Infer(..)
-                    | TyView::Error | TyView::ConstValue { .. } | TyView::ConstParam(..) | TyView::ConstInfer(..)
-                    | TyView::Dynamic(..) | TyView::ExTrait(..) | TyView::ExProj { .. } | TyView::ExAuto(..)
+                    TyView::Bool
+                    | TyView::Char
+                    | TyView::Int(..)
+                    | TyView::Uint(..)
+                    | TyView::Float(..)
+                    | TyView::Str
+                    | TyView::Never
+                    | TyView::Tuple(..)
+                    | TyView::Record(..)
+                    | TyView::Union(..)
+                    | TyView::Ref(..)
+                    | TyView::OutRef(..)
+                    | TyView::Ptr(..)
+                    | TyView::Array(..)
+                    | TyView::Slice(..)
+                    | TyView::Pat(..)
+                    | TyView::Adt(..)
+                    | TyView::Closure(..)
+                    | TyView::ClosureOf { .. }
+                    | TyView::CoroutineOf { .. }
+                    | TyView::Future(..)
+                    | TyView::Param(..)
+                    | TyView::Alias { .. }
+                    | TyView::Opaque(..)
+                    | TyView::Infer(..)
+                    | TyView::Error
+                    | TyView::ConstValue { .. }
+                    | TyView::ConstParam(..)
+                    | TyView::ConstInfer(..)
+                    | TyView::Dynamic(..)
+                    | TyView::ExTrait(..)
+                    | TyView::ExProj { .. }
+                    | TyView::ExAuto(..)
                     | TyView::Foreign(..) => {
                         self.diag(DiagCode::BecomeCallee, At::Expr(c), About::found(t));
                         None
@@ -210,7 +291,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 let Some(&(_, k, fargs)) = self.callees.iter().rev().find(|r| r.0 == call) else {
                     return Err(CheckError::Malformed(Malformed::TailCallee(e)).into());
                 };
-                let t = self.expr_ty.get(call.ix()).copied().ok_or(CheckError::Malformed(Malformed::Expr(call)))?;
+                let t = self
+                    .expr_ty
+                    .get(call.ix())
+                    .copied()
+                    .ok_or(CheckError::Malformed(Malformed::Expr(call)))?;
                 self.tail_fn_def(e, call, t, k, fargs)?
             }
         };
@@ -223,7 +308,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The fn item `k`'s declared signature at `fargs` and its ABI; `None` (with a
     /// `BecomeCallee` at `at`, about `t`) for an item the world gives no fn signature (a
     /// constructor).
-    fn tail_fn_def(&mut self, e: ExprId, at: ExprId, t: Ty, k: ItemKey, fargs: TyList) -> Result<Option<(TyList, Ty, Abi)>, Stop> {
+    fn tail_fn_def(
+        &mut self,
+        e: ExprId,
+        at: ExprId,
+        t: Ty,
+        k: ItemKey,
+        fargs: TyList,
+    ) -> Result<Option<(TyList, Ty, Abi)>, Stop> {
         let abi = match self.reads.fn_sig(k)? {
             Some(sig) => sig.header.abi,
             None => {
@@ -244,7 +336,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if self.errors > 0 {
             return Ok(());
         }
-        let Some(first) = self.deferred.tail_calls.first().map(|call| call.at) else { return Ok(()) };
+        let Some(first) = self.deferred.tail_calls.first().map(|call| call.at) else {
+            return Ok(());
+        };
         let Some((own_inputs, own_output)) = self.own_sig else {
             return Err(CheckError::Malformed(Malformed::TailCallee(first)).into());
         };
@@ -274,7 +368,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     fn sig_as_fn_ptr(&mut self, inputs: TyList, output: Ty, abi: Abi) -> Result<Ty, Stop> {
         let mut all = alloc::vec::Vec::<Ty>::new();
         let n = self.ty.list_len(inputs);
-        { 
+        {
             for i in 0..n {
                 all.push(self.ty.list_get(inputs, i));
             }
@@ -285,7 +379,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     /// Whether two signatures are the same types, input by input and then the output.
-    fn same_sig(&mut self, a_inputs: TyList, a_output: Ty, b_inputs: TyList, b_output: Ty) -> Result<bool, Stop> {
+    fn same_sig(
+        &mut self,
+        a_inputs: TyList,
+        a_output: Ty,
+        b_inputs: TyList,
+        b_output: Ty,
+    ) -> Result<bool, Stop> {
         let n = self.ty.list_len(a_inputs);
         if n != self.ty.list_len(b_inputs) {
             return Ok(false);

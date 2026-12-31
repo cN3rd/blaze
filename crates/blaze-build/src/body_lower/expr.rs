@@ -1,27 +1,27 @@
-
-use blaze_typeck::typed_body::{
-    AggregateKind, AirTy, AssertKind, BinOp, Block, BlockKind, BorrowKind, Callee, CalleeId,
-    CastKind, ConstKind, LocalKind, Operand, PlaceId, Proj, Range, Span, StmtKind, SuspendKind, SwitchCase,
-    UnOp, Unwind, Value, ref_flags, ref_kind,
-};
 use alloc::vec::Vec as CapVec;
+#[cfg(feature = "regex")]
+use blaze_typeck::PatId;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
 #[cfg(feature = "regex")]
 use blaze_typeck::regex_dfa::{
     CompiledMultiDfa, RegexArm, RegexDfaErrorKind, RegexDfaLimits, check_regex_match,
 };
+use blaze_typeck::typed_body::{
+    AggregateKind, AirTy, AssertKind, BinOp, Block, BlockKind, BorrowKind, Callee, CalleeId,
+    CastKind, ConstKind, LocalKind, Operand, PlaceId, Proj, Range, Span, StmtKind, SuspendKind,
+    SwitchCase, UnOp, Unwind, Value, ref_flags, ref_kind,
+};
 use blaze_typeck::{
     AdjustKind, AdtKind, BinOp as RustBin, CaptureKind, CtorKind, Def, Expr, ExprId, ItemKey, List,
     Lit, Mutbl, PNode, PTy, Pat, StructBase, UintTy, UnOp as RustUn, UsingCap, UsingPassMode,
 };
-#[cfg(feature = "regex")]
-use blaze_typeck::PatId;
 
 use super::place::{PlaceKind, is_copy_pty};
 use super::{
-    Abi, Adjustments, BecomeRefusal, BuildError, CallAlloc, DropAction, FnTrait, IndexSlots, Instance, IntRepr, Intrinsic,
-    LayoutCx, Layouts, Lower, NonParamLocalKind, OriginRegion, SimdOp, StatePlant, Which, WitnessBuiltin,
-    adjustments, expr_def, ground, ix, layout_error, malformed, missing_record,
+    Abi, Adjustments, BecomeRefusal, BuildError, CallAlloc, DropAction, FnTrait, IndexSlots,
+    Instance, IntRepr, Intrinsic, LayoutCx, Layouts, Lower, NonParamLocalKind, OriginRegion,
+    SimdOp, StatePlant, Which, WitnessBuiltin, adjustments, expr_def, ground, ix, layout_error,
+    malformed, missing_record,
 };
 
 #[path = "fmt.rs"]
@@ -29,7 +29,9 @@ mod fmt;
 
 /// A pointer relocation is a placeholder, never a scalar's bit pattern.
 pub(super) fn scalar_record_bits(
-    record: &dyn crate::data::DataRead, width_bytes: usize, ptr_bytes: crate::layout::PtrBytes,
+    record: &dyn crate::data::DataRead,
+    width_bytes: usize,
+    ptr_bytes: crate::layout::PtrBytes,
 ) -> Result<Option<u128>, BuildError> {
     let root = record.alloc(0).ok_or(malformed("a scalar constant without its value"))?;
     if root.bytes.len() != width_bytes || !root.relocs.is_empty() {
@@ -37,7 +39,8 @@ pub(super) fn scalar_record_bits(
     }
     record.check_for_ptr_size(ptr_bytes.bytes_u64()).map_err(|error| malformed(error.reason()))?;
     let mut word = [0; 16];
-    word.get_mut(..width_bytes).ok_or(malformed("a scalar constant wider than u128"))?
+    word.get_mut(..width_bytes)
+        .ok_or(malformed("a scalar constant wider than u128"))?
         .copy_from_slice(root.bytes);
     Ok(Some(u128::from_le_bytes(word)))
 }
@@ -79,9 +82,7 @@ impl StructField {
         Self { name, value: None, spread: None, next_winner: None }
     }
 
-    fn index(
-        fields: &[Self],
-    ) -> Result<IndexSlots, BuildError> {
+    fn index(fields: &[Self]) -> Result<IndexSlots, BuildError> {
         let mut slots = IndexSlots::new();
         for (i, field) in fields.iter().enumerate() {
             let prefix = fields.get(..=i).ok_or(malformed("struct field index prefix"))?;
@@ -143,8 +144,7 @@ impl ExprScratch {
 }
 
 impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
-    pub(super) fn lower_into(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-{
+    pub(super) fn lower_into(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError> {
         let expr = self.unadjusted_parens(expr)?;
         if self.depth == 256 {
             return Err(self.unsupported(expr, "AIR expression nesting exceeds 256 levels"));
@@ -170,7 +170,11 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             self.lower_never(expr)
         } else if widen {
             self.operand(expr).and_then(|operand| {
-                self.assign(dest, Value::Cast { kind: CastKind::IntToInt, operand, ty }, self.span(expr))
+                self.assign(
+                    dest,
+                    Value::Cast { kind: CastKind::IntToInt, operand, ty },
+                    self.span(expr),
+                )
             })
         } else if adjusted.is_empty() {
             self.unadjusted(expr, dest)
@@ -184,9 +188,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
 
     pub(super) fn unadjusted_parens(&self, mut expr: ExprId) -> Result<ExprId, BuildError> {
         while let Expr::Paren(inner) = self.expr(expr)? {
-            if !self.adjustments(expr).is_empty()
-                || self.outlined_cold_expr(expr).is_some()
-            {
+            if !self.adjustments(expr).is_empty() || self.outlined_cold_expr(expr).is_some() {
                 break;
             }
             expr = inner;
@@ -198,8 +200,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         adjustments(self.checked, expr)
     }
 
-    pub(super) fn adjusted_type(&mut self, expr: ExprId) -> Result<AirTy, BuildError>
-    {
+    pub(super) fn adjusted_type(&mut self, expr: ExprId) -> Result<AirTy, BuildError> {
         let ty =
             self.adjustments(expr).last().map_or_else(|| self.raw_ty(expr), |(_, ty)| Ok(ty))?;
         self.check_type(ty)
@@ -208,20 +209,18 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
     pub(super) fn consume(&self, place: PlaceId) -> Result<Operand, BuildError> {
         let ty = self.place_row(place)?.ty;
         // Checked AIR has no trait-level Copy answer for a grounded nominal type.
-        let copy = is_copy_pty(
-            self.subst.ground.view(), self.ground_row(ty)?, None
-        )?;
+        let copy = is_copy_pty(self.subst.ground.view(), self.ground_row(ty)?, None)?;
         Ok(if copy { Operand::Copy(place) } else { Operand::Move(place) })
     }
 
-    fn to_place(&mut self, operand: Operand, expr: ExprId) -> Result<PlaceId, BuildError>
-{
+    fn to_place(&mut self, operand: Operand, expr: ExprId) -> Result<PlaceId, BuildError> {
         match operand {
             Operand::Copy(place) | Operand::Move(place) => Ok(place),
             Operand::Const(_) => {
                 let ty = self.operand_type(operand)?;
                 self.assert_no_forbidden_stack_copy(
-                    self.classify_place_expr(expr)?, self.ground_row(ty)?,
+                    self.classify_place_expr(expr)?,
+                    self.ground_row(ty)?,
                 )?;
                 self.materialize(operand, expr)
             }
@@ -239,7 +238,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         let raw = self.check_type(self.raw_ty(base_expr)?)?;
         let pointee = self.ground_row(raw)?;
         let reference = self.new_type(PNode::Ref(mutbl, pointee))?;
-        let address = self.constant(reference, ConstKind::Promoted(self.body.source_expr(record_expr).0))?;
+        let address =
+            self.constant(reference, ConstKind::Promoted(self.body.source_expr(record_expr).0))?;
         let address = self.to_place(address, base_expr)?;
         self.project(address, Proj::Deref, raw)
     }
@@ -248,8 +248,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         &mut self,
         expr: ExprId,
         adjusted: Adjustments<'_>,
-    ) -> Result<Operand, BuildError>
-{
+    ) -> Result<Operand, BuildError> {
         let deref_prefix = adjusted
             .iter()
             .take_while(|(kind, _)| matches!(kind, AdjustKind::Deref { .. }))
@@ -268,16 +267,23 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             (promoted, adjusted.first())
         {
             let ty = self.check_type(ty)?;
-            (self.constant(ty, ConstKind::Promoted(self.body.source_expr(expr).0))?, adjusted.suffix(1))
+            (
+                self.constant(ty, ConstKind::Promoted(self.body.source_expr(expr).0))?,
+                adjusted.suffix(1),
+            )
         } else if promoted
-            && matches!(adjusted.first(), Some((AdjustKind::Deref { overloaded: Some(Mutbl::Not) }, _)))
+            && matches!(
+                adjusted.first(),
+                Some((AdjustKind::Deref { overloaded: Some(Mutbl::Not) }, _))
+            )
         {
             // The implicit borrow is promoted. Deref itself still runs at runtime.
             (Operand::Copy(self.promoted_place(expr, expr, Mutbl::Not)?), adjusted)
         } else if matches!(
             adjusted.first(),
             Some((AdjustKind::Borrow { .. } | AdjustKind::Deref { .. }, _))
-        ) && place_kind.is_some() {
+        ) && place_kind.is_some()
+        {
             // The first adjustment uses the place without reading its value.
             (Operand::Copy(self.place(expr)?), adjusted)
         } else {
@@ -292,8 +298,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         mut current: Operand,
         adjusted: Adjustments<'_>,
     ) -> Result<Operand, BuildError> {
-        let static_expr =
-            matches!(self.classify_place_expr(expr)?, Some(PlaceKind::Static { .. }));
+        let static_expr = matches!(self.classify_place_expr(expr)?, Some(PlaceKind::Static { .. }));
         for (step, (kind, ty)) in adjusted.iter().enumerate() {
             let target = self.check_type(ty)?;
             let span = self.span(expr);
@@ -367,9 +372,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     };
                     self.consume(place)?
                 }
-                AdjustKind::UnionWiden => {
-                    self.lower_union_widen(expr, current, target, span)?
-                }
+                AdjustKind::UnionWiden => self.lower_union_widen(expr, current, target, span)?,
                 AdjustKind::RecordProject => {
                     return Err(self.unsupported(expr, "a structural widening adjustment"));
                 }
@@ -383,7 +386,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         expr: ExprId,
         payload: Operand,
         target: AirTy,
-        variant: u32
+        variant: u32,
     ) -> Result<Operand, BuildError> {
         if !matches!(self.node(target)?, PNode::Union(members) if variant < members.len) {
             return Err(malformed("union injection without a valid destination member"));
@@ -403,7 +406,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         expr: ExprId,
         operand: Operand,
         ty: AirTy,
-        kind: CastKind
+        kind: CastKind,
     ) -> Result<Operand, BuildError> {
         let dest = self.temp(ty, expr)?;
         self.assign(dest, Value::Cast { kind, operand, ty }, self.span(expr))?;
@@ -436,7 +439,6 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         transfer: UnionTransfer,
         span: Span,
     ) -> Result<(), BuildError> {
-
         let src_ty = self.place_row(src_place)?.ty;
         let target = self.place_row(dest)?.ty;
         let PNode::Union(src_list) = self.node(src_ty)? else {
@@ -446,18 +448,20 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             return Err(malformed("a non-union destination for union remapping"));
         };
         let ground = self.subst.ground.view();
-        let src_members = ground.list(src_list)
-            .map_err(BuildError::Erasure)?;
-        let dst_members = ground.list(dst_list)
-            .map_err(BuildError::Erasure)?;
+        let src_members = ground.list(src_list).map_err(BuildError::Erasure)?;
+        let dst_members = ground.list(dst_list).map_err(BuildError::Erasure)?;
         // Grounding preserves variant order, not PTy index order. Index the
         // destination slice directly so its row numbers remain the ABI tags.
-        let scratch_error = |cause| BuildError::AirBody(blaze_typeck::typed_body::BodyError::Scratch(cause));
-        let destinations = IndexSlots::try_for_slice(dst_members, |ty| u64::from(ty.0))
+        let scratch_error =
+            |cause| BuildError::AirBody(blaze_typeck::typed_body::BodyError::Scratch(cause));
+        let destinations =
+            IndexSlots::try_for_slice(dst_members, |ty| u64::from(ty.0)).map_err(scratch_error)?;
+        let mut remap = crate::reserve::exact(src_members.len().min(dst_members.len()))
             .map_err(scratch_error)?;
-        let mut remap = crate::reserve::exact(src_members.len().min(dst_members.len())).map_err(scratch_error)?;
         for (src_idx, &member) in src_members.iter().enumerate() {
-            let Some(dst_idx) = destinations.find_by(dst_members, u64::from(member.0), |&dm| dm == member) else {
+            let Some(dst_idx) =
+                destinations.find_by(dst_members, u64::from(member.0), |&dm| dm == member)
+            else {
                 if !matches!(transfer, UnionTransfer::Widen) {
                     continue;
                 }
@@ -502,9 +506,13 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         };
         for (ordinal, &(src_idx, dst_idx, member_pty)) in remap.iter().enumerate() {
             if let Some((cases, _)) = switch {
-                let block = self.air.cases.get(cases.range())
+                let block = self
+                    .air
+                    .cases
+                    .get(cases.range())
                     .and_then(|cases| cases.get(ordinal))
-                    .ok_or(malformed("a missing union remap case"))?.target;
+                    .ok_or(malformed("a missing union remap case"))?
+                    .target;
                 self.begin(block)?;
             }
             let member_ty = self.air_type(member_pty)?;
@@ -534,8 +542,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         Ok(())
     }
 
-    pub(super) fn operand(&mut self, expr: ExprId) -> Result<Operand, BuildError>
-    {
+    pub(super) fn operand(&mut self, expr: ExprId) -> Result<Operand, BuildError> {
         let expr = self.unadjusted_parens(expr)?;
         let adjusts = self.adjustments(expr);
         if adjusts.is_empty() {
@@ -545,8 +552,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         }
     }
 
-    fn raw_operand(&mut self, expr: ExprId) -> Result<Operand, BuildError>
-    {
+    fn raw_operand(&mut self, expr: ExprId) -> Result<Operand, BuildError> {
         let ty = self.check_type(self.raw_ty(expr)?)?;
         if self.node(ty)? == PNode::Never {
             self.lower_never(expr)?;
@@ -569,9 +575,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             self.expr_def(expr),
             Some(Def::Static(item, _)) if !self.is_extern_weak_static(item)
         ) {
-            return Err(malformed(
-                "a static lowered as a temporary value instead of a place",
-            ));
+            return Err(malformed("a static lowered as a temporary value instead of a place"));
         }
         let dest = self.temp(ty, expr)?;
         self.unadjusted(expr, dest)?;
@@ -596,8 +600,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         Ok(())
     }
 
-    pub(super) fn discard(&mut self, expr: ExprId) -> Result<(), BuildError>
-    {
+    pub(super) fn discard(&mut self, expr: ExprId) -> Result<(), BuildError> {
         let ty =
             self.adjustments(expr).last().map_or_else(|| self.raw_ty(expr), |(_, ty)| Ok(ty))?;
         let ty = self.check_type(ty)?;
@@ -605,8 +608,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         self.lower_into(expr, place)
     }
 
-    pub(super) fn place(&mut self, expr: ExprId) -> Result<PlaceId, BuildError>
-    {
+    pub(super) fn place(&mut self, expr: ExprId) -> Result<PlaceId, BuildError> {
         let mut expr = self.unadjusted_parens(expr)?;
         let form = loop {
             if let Some(place) = self.captured_place(expr, 0)? {
@@ -639,9 +641,17 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 if rows.get(row) != Some(&expr) {
                     return Err(malformed("missing checked field projection"));
                 }
-                let &variant = self.checked.fields.column::<1>().get(row)
+                let &variant = self
+                    .checked
+                    .fields
+                    .column::<1>()
+                    .get(row)
                     .ok_or(malformed("a checked field without a variant"))?;
-                let &index = self.checked.fields.column::<2>().get(row)
+                let &index = self
+                    .checked
+                    .fields
+                    .column::<2>()
+                    .get(row)
                     .ok_or(malformed("a checked field without an index"))?;
                 let base = self.place_base(base)?;
                 let base = self.variant_place(base, variant)?;
@@ -782,8 +792,11 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 let ptr = self.new_type(PNode::Ptr(mutbl, ground))?;
                 let item = self.item(item, ref_kind::STATIC)?;
                 if facts.thread_local {
-                    self.air.refs.get_mut(item.index())
-                        .ok_or(malformed("an AIR thread-local reference"))?.flags |= ref_flags::IS_THREAD_LOCAL;
+                    self.air
+                        .refs
+                        .get_mut(item.index())
+                        .ok_or(malformed("an AIR thread-local reference"))?
+                        .flags |= ref_flags::IS_THREAD_LOCAL;
                 }
                 let addr = self.constant(ptr, ConstKind::StaticAddr(item))?;
                 let tmp = self.temp(ptr, expr)?;
@@ -838,8 +851,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         self.project(output, Proj::Deref, result)
     }
 
-    pub(super) fn place_base(&mut self, expr: ExprId) -> Result<PlaceId, BuildError>
-{
+    pub(super) fn place_base(&mut self, expr: ExprId) -> Result<PlaceId, BuildError> {
         let expr = self.unadjusted_parens(expr)?;
         if self.adjustments(expr).is_empty() && self.classify_place_expr(expr)?.is_some() {
             self.place(expr)
@@ -864,29 +876,34 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
     }
 
     /// Fold only a direct usize constant, using the same ground arguments as Stage B.
-    fn fixed_index(
-        &mut self, operand: Operand, len: u128
-    ) -> Result<Option<Proj>, BuildError> {
+    fn fixed_index(&mut self, operand: Operand, len: u128) -> Result<Option<Proj>, BuildError> {
         let Operand::Const(id) = operand else { return Ok(None) };
         let width = self.adts.target_layout().ptr_bytes;
-        let kind = self.air.consts.get(id.index())
-            .ok_or(malformed("an AIR index constant"))?.kind;
+        let kind = self.air.consts.get(id.index()).ok_or(malformed("an AIR index constant"))?.kind;
         let bits = if let ConstKind::Scalar { bits } = kind {
             bits
         } else {
             let record = if let ConstKind::Anon(index) = kind {
                 self.adts.const_block_record(self.body.owner, ExprId(index), self.subst.args)
             } else if let ConstKind::Item { item, args } = kind {
-                let args = self.air.tys.view().list(args)
+                let args = self
+                    .air
+                    .tys
+                    .view()
+                    .list(args)
                     .ok_or(malformed("array index constant arguments"))?;
                 let ground = &mut self.expr_scratch.ground;
                 let mark = ground.len();
                 for arg in args {
-                    ground.push(*self.ground_types.get(arg.index())
-                        .ok_or(malformed("an array index constant argument type"))?);
+                    ground.push(
+                        *self
+                            .ground_types
+                            .get(arg.index())
+                            .ok_or(malformed("an array index constant argument type"))?,
+                    );
                 }
-                let &key = self.refs.get(item.index())
-                    .ok_or(malformed("an array index constant item"))?;
+                let &key =
+                    self.refs.get(item.index()).ok_or(malformed("an array index constant item"))?;
                 let args = ground.get(mark..).ok_or(malformed("an array index argument mark"))?;
                 let record = self.adts.const_record(key, args);
                 ground.truncate(mark);
@@ -911,17 +928,16 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         // from the end of the fixed array. Otherwise retain the checked path.
         if let Ok(min_length) = u32::try_from(bits + 1) {
             return Ok(Some(Proj::ConstIndex {
-                offset: min_length - 1, min_length, from_end: false,
+                offset: min_length - 1,
+                min_length,
+                from_end: false,
             }));
         }
         let Ok(offset) = u32::try_from(len - bits) else { return Ok(None) };
-        Ok(Some(Proj::ConstIndex {
-            offset, min_length: offset, from_end: true,
-        }))
+        Ok(Some(Proj::ConstIndex { offset, min_length: offset, from_end: true }))
     }
 
-    fn literal(&mut self, expr: ExprId, lit: Lit) -> Result<Operand, BuildError>
-{
+    fn literal(&mut self, expr: ExprId, lit: Lit) -> Result<Operand, BuildError> {
         let ty = self.check_type(self.raw_ty(expr)?)?;
         let owner = self.body.owner;
         // Literal payloads are stored by source id even after projection compacts AIR inputs.
@@ -943,7 +959,9 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             Lit::Float(_) => {
                 ConstKind::Scalar { bits: self.adts.float_lit(owner, source).ok_or(missing)? }
             }
-            Lit::Char => ConstKind::Scalar { bits: self.adts.int_lit(owner, source).ok_or(missing)? },
+            Lit::Char => {
+                ConstKind::Scalar { bits: self.adts.int_lit(owner, source).ok_or(missing)? }
+            }
             Lit::Str | Lit::ByteStr(_) | Lit::CStr => {
                 let adts = self.adts;
                 let data = if matches!(lit, Lit::Str) {
@@ -978,9 +996,17 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         if rows.get(row) != Some(&expr) {
             return Ok(None);
         }
-        let &item = self.checked.callees.column::<1>().get(row)
+        let &item = self
+            .checked
+            .callees
+            .column::<1>()
+            .get(row)
             .ok_or(malformed("a checked callee without an item"))?;
-        let &args = self.checked.callees.column::<2>().get(row)
+        let &args = self
+            .checked
+            .callees
+            .column::<2>()
+            .get(row)
             .ok_or(malformed("a checked callee without arguments"))?;
         Ok(Some((item, args)))
     }
@@ -993,10 +1019,12 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             let ground = self.ground_type(ty)?;
             self.expr_scratch.ground.push(ground);
         }
-        let result = self.subst
+        let result = self
+            .subst
             .ground
-            .intern_list(self.expr_scratch.ground.get(mark..)
-                .ok_or(malformed("a call argument mark"))?)
+            .intern_list(
+                self.expr_scratch.ground.get(mark..).ok_or(malformed("a call argument mark"))?,
+            )
             .map_err(BuildError::Erasure);
         self.expr_scratch.ground.truncate(mark);
         result
@@ -1035,10 +1063,12 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         self.emit_call_ranges(callee, args, using_args, dest, expr, false)
     }
 
-    pub(super) fn commit_operands(&mut self, mark: usize) -> Result<Range, BuildError>
-{
+    pub(super) fn commit_operands(&mut self, mark: usize) -> Result<Range, BuildError> {
         let start = ix(self.air.operands.len())?;
-        let operands = self.expr_scratch.operands.get(mark..)
+        let operands = self
+            .expr_scratch
+            .operands
+            .get(mark..)
             .ok_or(malformed("an invalid call operand mark"))?;
         self.air.operands.extend_from_slice(operands);
         self.expr_scratch.operands.truncate(mark);
@@ -1050,7 +1080,10 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
     }
 
     fn resolved_call_passes_alloc(
-        &mut self, expr: ExprId, callee: CalleeId, using_args: Range,
+        &mut self,
+        expr: ExprId,
+        callee: CalleeId,
+        using_args: Range,
     ) -> Result<CallAlloc, BuildError> {
         let Some(super::CalleeTarget::Direct(instance)) = self.callees.get(callee.index()) else {
             return Ok(CallAlloc::None);
@@ -1058,8 +1091,13 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         let rows = self.checked.call_using_args_of(expr);
         let count = using_args.len() as usize;
         let classify = |this: &Self, i: usize, eligible: bool| -> Result<CallAlloc, BuildError> {
-            let args = this.air.operands.get(using_args.range()).ok_or(malformed("AIR capability operands"))?;
-            if eligible && rows.len() == count
+            let args = this
+                .air
+                .operands
+                .get(using_args.range())
+                .ok_or(malformed("AIR capability operands"))?;
+            if eligible
+                && rows.len() == count
                 && let Some(row) = rows.get(i)
                 && (row.ordinal as usize) == i
                 && matches!(row.pass, UsingPassMode::CopyLocal | UsingPassMode::Convert { .. })
@@ -1071,11 +1109,15 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             }
             Ok(CallAlloc::Foreign)
         };
-        if instance.item == self.body.owner && let Some((i, mutbl)) = self.own_alloc_ordinal {
+        if instance.item == self.body.owner
+            && let Some((i, mutbl)) = self.own_alloc_ordinal
+        {
             return classify(self, i, mutbl == Mutbl::Not);
         }
         if let Some(params) = self.adts.using_params(instance.item) {
-            let Some((i, param)) = params.iter().enumerate().find(|(_, p)| p.cap() == UsingCap::Alloc) else {
+            let Some((i, param)) =
+                params.iter().enumerate().find(|(_, p)| p.cap() == UsingCap::Alloc)
+            else {
                 return Ok(CallAlloc::None);
             };
             return classify(self, i, param.mutbl == Mutbl::Not && params.len() == count);
@@ -1091,11 +1133,16 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         // Frontends without signatures still identify alloc by binding and target type.
         for (i, row) in rows.iter().enumerate() {
             if matches!(row.pass, UsingPassMode::CopyLocal | UsingPassMode::Convert { .. })
-                && matches!(self.pat(row.binding)?, Pat::Bind { name: blaze_typeck::UsingParam::ALLOC_NAME, .. })
+                && matches!(
+                    self.pat(row.binding)?,
+                    Pat::Bind { name: blaze_typeck::UsingParam::ALLOC_NAME, .. }
+                )
             {
                 let target = self.ground_type(row.target_ty)?;
                 if crate::body_layout::is_canonical_alloc(
-                    self.adts.type_names(), target, self.subst.ground.view(),
+                    self.adts.type_names(),
+                    target,
+                    self.subst.ground.view(),
                 )? || self.adts.is_bump_alloc(target, self.subst.ground)
                 {
                     return classify(self, i, self.is_active_provider(self.binding(row.binding)?));
@@ -1171,11 +1218,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
 
                 let node = self.node(ty)?;
                 let is_char = self.unrefined_node(ty)? == PNode::Char;
-                let shape = if is_char {
-                    Some((32, false))
-                } else {
-                    self.int_shape(ty)?
-                };
+                let shape = if is_char { Some((32, false)) } else { self.int_shape(ty)? };
                 let valid = if node == PNode::Bool {
                     bits <= 1
                 } else if let PNode::Float(float) = node {
@@ -1189,26 +1232,37 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     // Check width before WrappingRange masks the two's-complement bits.
                     let mask = crate::layout::mask(width);
                     if bits > mask
-                        || (is_char && !u32::try_from(bits).is_ok_and(|n| char::from_u32(n).is_some()))
+                        || (is_char
+                            && !u32::try_from(bits).is_ok_and(|n| char::from_u32(n).is_some()))
                     {
                         false
                     } else if let PNode::Pat(base, ranges) = node {
                         let types = self.subst.ground.view();
                         let bounds = types.list(ranges).map_err(BuildError::Erasure)?;
-                        if bounds.is_empty() || !matches!(
-                            types.node(base).map_err(BuildError::Erasure)?,
-                            PNode::Int(_) | PNode::Uint(_) | PNode::Char
-                        ) {
-                            return Err(malformed("unverifiable scalar parameter default refinement"));
+                        if bounds.is_empty()
+                            || !matches!(
+                                types.node(base).map_err(BuildError::Erasure)?,
+                                PNode::Int(_) | PNode::Uint(_) | PNode::Char
+                            )
+                        {
+                            return Err(malformed(
+                                "unverifiable scalar parameter default refinement",
+                            ));
                         }
                         let bound = |id: PTy| {
-                            let PNode::ConstValue { ty, bits } = types.node(id).map_err(BuildError::Erasure)? else {
-                                return Err(malformed("non-constant scalar parameter default bound"));
+                            let PNode::ConstValue { ty, bits } =
+                                types.node(id).map_err(BuildError::Erasure)?
+                            else {
+                                return Err(malformed(
+                                    "non-constant scalar parameter default bound",
+                                ));
                             };
                             // Portable negative isize bounds may be sign-extended to 128 bits.
                             let normalized = bits & mask;
                             let fits = bits == normalized
-                                || (signed && crate::layout::sign_extend(normalized, width) == i128::from_le_bytes(bits.to_le_bytes()));
+                                || (signed
+                                    && crate::layout::sign_extend(normalized, width)
+                                        == i128::from_le_bytes(bits.to_le_bytes()));
                             if ty != base || !fits {
                                 return Err(malformed("mismatched scalar parameter default bound"));
                             }
@@ -1225,7 +1279,9 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                                 end: bound(*hi)?,
                             };
                             if is_char && !range.is_char_range() {
-                                return Err(malformed("invalid char range for scalar parameter default"));
+                                return Err(malformed(
+                                    "invalid char range for scalar parameter default",
+                                ));
                             }
                             member |= range.contains(bits, width);
                         }
@@ -1237,7 +1293,9 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     false
                 };
                 if !valid {
-                    return Err(malformed("invalid scalar parameter default for the declared input"));
+                    return Err(malformed(
+                        "invalid scalar parameter default for the declared input",
+                    ));
                 }
                 self.constant(ty, ConstKind::Scalar { bits })
             }
@@ -1285,7 +1343,9 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     // The type determines the target, but computing the function
                     // item can still run code or check a place (e.g. table[i]()).
                     let value = self.unadjusted_parens(callee)?;
-                    if !matches!(self.expr(value)?, Expr::Path(_)) || !self.adjustments(value).is_empty() {
+                    if !matches!(self.expr(value)?, Expr::Path(_))
+                        || !self.adjustments(value).is_empty()
+                    {
                         self.discard(value)?;
                         if self.current.is_none() {
                             return Ok(());
@@ -1299,7 +1359,10 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     }
                 } else if matches!(node, PNode::FnPtr(..)) {
                     None
-                } else if matches!(node, PNode::Closure { .. }) && !through_fn_trait && dest.is_some() {
+                } else if matches!(node, PNode::Closure { .. })
+                    && !through_fn_trait
+                    && dest.is_some()
+                {
                     prefix = Some(self.closure_callee(callee, ty)?);
                     None
                 } else {
@@ -1314,7 +1377,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 }
             }
             None => {
-                let (key, written) = checked.ok_or(malformed("a method call without a resolved callee"))?;
+                let (key, written) =
+                    checked.ok_or(malformed("a method call without a resolved callee"))?;
                 Some((key, self.ground_args(written)?))
             }
         };
@@ -1339,7 +1403,9 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         let function = callee;
         let callee = match (prefix, direct) {
             (Some((callee, _)), _) => callee,
-            (None, Some((key, args))) => self.direct_callee(key, args, receiver.is_some() || overloaded)?,
+            (None, Some((key, args))) => {
+                self.direct_callee(key, args, receiver.is_some() || overloaded)?
+            }
             (None, None) => {
                 let expr =
                     callee.ok_or(malformed("an indirect call without a callee expression"))?;
@@ -1352,7 +1418,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         // AIR already passes the receiver separately and flattens Args.
         let mut ground_inputs = None;
         let spread_tuple = if prefix.is_some() || overloaded {
-            let Some(super::CalleeTarget::Direct(instance)) = self.callees.get(callee.index()) else {
+            let Some(super::CalleeTarget::Direct(instance)) = self.callees.get(callee.index())
+            else {
                 return Err(malformed("an indirect Fn trait method instance"));
             };
             let ground = self.subst.ground.view();
@@ -1369,7 +1436,10 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             false
         } else if let Callee::Value(value) = self.callee_row(callee)? {
             if let PNode::FnPtr(types, header) = self.node(self.operand_type(value)?)? {
-                let len = types.len.checked_sub(1).ok_or(malformed("a function pointer without an output"))?;
+                let len = types
+                    .len
+                    .checked_sub(1)
+                    .ok_or(malformed("a function pointer without an output"))?;
                 ground_inputs = Some(List { len, ..types });
                 header.abi == blaze_typeck::Abi::RustCall
             } else {
@@ -1399,13 +1469,17 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         // A recursive call can reuse the owner's declaration even when the
         // adapter supplies only ABI metadata. Ground it with the call's args.
         let sig = ordinary.and_then(|(item, _)| {
-            adts.fn_call_sig(item).or_else(|| self.owner_sig.filter(|_| item == self.body.owner).copied())
+            adts.fn_call_sig(item)
+                .or_else(|| self.owner_sig.filter(|_| item == self.body.owner).copied())
         });
-        let plan = ordinary.and_then(|_| adts.call_arg_binding(self.body.owner, self.body.source_expr(expr)));
+        let plan = ordinary
+            .and_then(|_| adts.call_arg_binding(self.body.owner, self.body.source_expr(expr)));
         let invalid = || malformed("inconsistent checked call argument binding");
         if let Some(plan) = plan {
             if plan.source_order.len() != expressions.len()
-                || sig.is_some_and(|s| s.explicit_input_count().checked_sub(offset) != Some(plan.param_to_source.len()))
+                || sig.is_some_and(|s| {
+                    s.explicit_input_count().checked_sub(offset) != Some(plan.param_to_source.len())
+                })
             {
                 return Err(invalid());
             }
@@ -1422,7 +1496,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             }
             let param = if let Some(plan) = plan {
                 let row = plan.source_order.get(i).ok_or_else(invalid)?;
-                if row.source_index != i || row.expr != self.body.source_expr(arg)
+                if row.source_index != i
+                    || row.expr != self.body.source_expr(arg)
                     || plan.param_to_source.get(row.param_index) != Some(&i)
                 {
                     return Err(invalid());
@@ -1437,8 +1512,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                         self.adts.intrinsic(key),
                         Some(Intrinsic::Table(Which::Simd(SimdOp::Shuffle)))
                     )
-                })
-            {
+                }) {
                 self.constant_operand(arg, None)?
             } else {
                 None
@@ -1448,13 +1522,23 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 None => self.call_argument(arg)?,
             };
             let slot = param.checked_add(offset).ok_or_else(invalid)?;
-            let target = if (sig.is_none() && ground_inputs.is_none()) || !self.is_integer(self.operand_type(operand)?)? {
+            let target = if (sig.is_none() && ground_inputs.is_none())
+                || !self.is_integer(self.operand_type(operand)?)?
+            {
                 None
-            } else if let (Some(sig), Some((_, args))) = (sig.filter(|s| slot < s.explicit_input_count()), ordinary) {
+            } else if let (Some(sig), Some((_, args))) =
+                (sig.filter(|s| slot < s.explicit_input_count()), ordinary)
+            {
                 let input = *sig.inputs.get(slot).ok_or_else(invalid)?;
                 Some(self.ground_member(sig.types, input, args)?)
             } else if let Some(inputs) = ground_inputs {
-                self.subst.ground.view().list(inputs).map_err(BuildError::Erasure)?.get(slot).copied()
+                self.subst
+                    .ground
+                    .view()
+                    .list(inputs)
+                    .map_err(BuildError::Erasure)?
+                    .get(slot)
+                    .copied()
             } else {
                 None
             };
@@ -1473,21 +1557,33 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 let end = self.expr_scratch.operands.len();
                 for (param, &source) in plan.param_to_source.iter().enumerate() {
                     let value = if source == usize::MAX {
-                        self.default_argument(expr, item, args, param.checked_add(offset).ok_or_else(invalid)?, sig)?
+                        self.default_argument(
+                            expr,
+                            item,
+                            args,
+                            param.checked_add(offset).ok_or_else(invalid)?,
+                            sig,
+                        )?
                     } else {
                         if plan.source_order.get(source).map(|row| row.param_index) != Some(param) {
                             return Err(invalid());
                         }
-                        *self.expr_scratch.operands.get(written..end)
-                            .and_then(|values| values.get(source)).ok_or_else(invalid)?
+                        *self
+                            .expr_scratch
+                            .operands
+                            .get(written..end)
+                            .and_then(|values| values.get(source))
+                            .ok_or_else(invalid)?
                     };
                     self.expr_scratch.operands.push(value);
                 }
                 let values = &mut self.expr_scratch.operands;
                 values.copy_within(end.., written);
-                values.truncate(written.checked_add(plan.param_to_source.len()).ok_or_else(invalid)?);
+                values
+                    .truncate(written.checked_add(plan.param_to_source.len()).ok_or_else(invalid)?);
             } else if let Some(sig) = sig {
-                let supplied = self.expr_scratch.operands.len().checked_sub(mark).ok_or_else(invalid)?;
+                let supplied =
+                    self.expr_scratch.operands.len().checked_sub(mark).ok_or_else(invalid)?;
                 for slot in supplied..sig.explicit_input_count() {
                     let value = self.default_argument(expr, item, args, slot, Some(sig))?;
                     self.expr_scratch.operands.push(value);
@@ -1498,7 +1594,11 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             let tuple = self.expr_scratch.operands.pop().ok_or_else(invalid)?;
             self.spread_call_tuple(tuple, expressions.last().copied().unwrap_or(expr))?;
         }
-        let explicit = self.expr_scratch.operands.len().checked_sub(mark)
+        let explicit = self
+            .expr_scratch
+            .operands
+            .len()
+            .checked_sub(mark)
             .ok_or(malformed("an invalid explicit argument mark"))?;
         for row in self.checked.call_using_args_of(expr) {
             let target = self.check_type(row.target_ty)?;
@@ -1510,9 +1610,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 UsingPassMode::Borrow { mutbl } | UsingPassMode::Reborrow { mutbl } => {
                     let place = self.binding(row.binding)?;
                     let place = if matches!(row.pass, UsingPassMode::Reborrow { .. }) {
-                        let PNode::Ref(_, pointee) =
-                            self.node(self.place_row(place)?.ty)?
-                        else {
+                        let PNode::Ref(_, pointee) = self.node(self.place_row(place)?.ty)? else {
                             return Err(malformed(
                                 "an implicit capability reborrow of a non-reference",
                             ));
@@ -1529,9 +1627,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 UsingPassMode::Unsize { reborrow } | UsingPassMode::Convert { reborrow, .. } => {
                     let place = self.binding(row.binding)?;
                     let source = if reborrow {
-                        let PNode::Ref(_, pointee) =
-                            self.node(self.place_row(place)?.ty)?
-                        else {
+                        let PNode::Ref(_, pointee) = self.node(self.place_row(place)?.ty)? else {
                             return Err(malformed(
                                 "an implicit capability conversion reborrow of a non-reference",
                             ));
@@ -1541,8 +1637,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     } else {
                         place
                     };
-                    let source_ground =
-                        self.ground_row(self.place_row(source)?.ty)?;
+                    let source_ground = self.ground_row(self.place_row(source)?.ty)?;
                     let ref_ty = self.new_type(PNode::Ref(Mutbl::Not, source_ground))?;
                     let tmp = self.temp(ref_ty, expr)?;
                     self.borrow(tmp, source, BorrowKind::Shared, self.span(expr))?;
@@ -1550,7 +1645,10 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     if let UsingPassMode::Convert { fn_key, .. } = row.pass {
                         // Match typeck's Provide<C> obligation: [Self, C] and one &Self receiver.
                         let capability = self.ground_row(target)?;
-                        let args = self.subst.ground.intern_list(&[source_ground, capability])
+                        let args = self
+                            .subst
+                            .ground
+                            .intern_list(&[source_ground, capability])
                             .map_err(BuildError::Erasure)?;
                         let provide = self.direct_callee(fn_key, args, true)?;
                         let output = self.temp(target, expr)?;
@@ -1571,25 +1669,42 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             self.expr_scratch.operands.push(operand);
         }
         for i in activation_mark..self.expr_scratch.activations.len() {
-            let &loan = self.expr_scratch.activations.get(i)
+            let &loan = self
+                .expr_scratch
+                .activations
+                .get(i)
                 .ok_or(malformed("a missing two-phase activation"))?;
             self.emit(StmtKind::TwoPhaseActivate(loan), self.span(expr))?;
         }
         self.expr_scratch.activations.truncate(activation_mark);
         let args = self.commit_operands(mark)?;
-        let split = args.start.checked_add(ix(explicit)?)
+        let split = args
+            .start
+            .checked_add(ix(explicit)?)
             .filter(|&split| split <= args.end)
             .ok_or(malformed("explicit arguments outside the call operand range"))?;
         let explicit_args = Range { end: split, ..args };
         let using_args = Range { start: split, ..args };
         if dest.is_some() {
-            return self.emit_call_ranges(callee, explicit_args, using_args, dest, expr, prefix.is_some());
+            return self.emit_call_ranges(
+                callee,
+                explicit_args,
+                using_args,
+                dest,
+                expr,
+                prefix.is_some(),
+            );
         }
         // A tail call bypasses both CallPoly write tracking and return_now.
         // Check the two ranges before cleanup and the terminal move resets.
         let call_alloc = self.resolved_call_passes_alloc(expr, callee, using_args)?;
         let origin = self.call_origin(
-            self.ret, explicit_args, using_args, call_alloc, self.callee_row(callee)?, false,
+            self.ret,
+            explicit_args,
+            using_args,
+            call_alloc,
+            self.callee_row(callee)?,
+            false,
         )?;
         if let (Some(ret), Some(entry)) = (self.ret, self.entry_alloc_region)
             && self.ty_is_contextual(self.ground_row(self.place_row(ret)?.ty)?)?
@@ -1637,11 +1752,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             } else {
                 PNode::Adt(witness_adt, List::EMPTY)
             };
-            let witness_ground = self
-                .subst
-                .ground
-                .intern(witness_node)
-                .map_err(BuildError::Erasure)?;
+            let witness_ground =
+                self.subst.ground.intern(witness_node).map_err(BuildError::Erasure)?;
             let witness_air = self.air_type(witness_ground)?;
             let witness_place = self.synthesize_zst_using(expr, witness_air)?;
             let ref_ground = self
@@ -1662,19 +1774,14 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         }
     }
 
-    fn synthesize_zst_using(&mut self, expr: ExprId, ty: AirTy) -> Result<PlaceId, BuildError>
-    {
+    fn synthesize_zst_using(&mut self, expr: ExprId, ty: AirTy) -> Result<PlaceId, BuildError> {
         let kind = if matches!(self.node(ty)?, PNode::Tuple(_)) {
             AggregateKind::Tuple
         } else {
             AggregateKind::Adt(0)
         };
         let tmp = self.temp(ty, expr)?;
-        self.assign(
-            tmp,
-            Value::Aggregate { kind, ty, operands: Range::EMPTY },
-            self.span(expr),
-        )?;
+        self.assign(tmp, Value::Aggregate { kind, ty, operands: Range::EMPTY }, self.span(expr))?;
         Ok(tmp)
     }
 
@@ -1705,11 +1812,16 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         }
     }
 
-    fn emit_tail_call(&mut self, callee: CalleeId, args: Range, expr: ExprId) -> Result<(), BuildError>
-{
+    fn emit_tail_call(
+        &mut self,
+        callee: CalleeId,
+        args: Range,
+        expr: ExprId,
+    ) -> Result<(), BuildError> {
         let pointer = match self.callee_row(callee)? {
             Callee::Value(value) => {
-                if matches!(self.node(self.operand_type(value)?)?, PNode::FnPtr(_, header) if header.c_variadic) {
+                if matches!(self.node(self.operand_type(value)?)?, PNode::FnPtr(_, header) if header.c_variadic)
+                {
                     return Err(BuildError::Become { expr, why: BecomeRefusal::CVariadic });
                 }
                 Some(value)
@@ -1722,8 +1834,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         let span = self.span(expr);
         // Keep the already evaluated argument homes across the caller's cleanup.
         // Putting them first also leaves them live on a destructor's unwind edge.
-        let operands = self.air.operands.get(args.range())
-            .ok_or(malformed("tail call operands"))?;
+        let operands =
+            self.air.operands.get(args.range()).ok_or(malformed("tail call operands"))?;
         let kept = |live: &super::Live| -> Result<bool, BuildError> {
             let local = self.place_row(live.place)?.local;
             for operand in operands.iter().copied().chain(pointer) {
@@ -1751,18 +1863,15 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             live.cleanup = None;
         }
         core::mem::swap(&mut self.work.live, &mut ordered);
-        let result = self.run_defers(0, span)
+        let result = self
+            .run_defers(0, span)
             .and_then(|()| self.drop_entries(mark, span))
             .and_then(|()| self.emit(StmtKind::TailCall { callee, args }, span));
         core::mem::swap(&mut self.work.live, &mut ordered);
         result
     }
 
-    fn spread_call_tuple(
-        &mut self,
-        operand: Operand,
-        expr: ExprId,
-    ) -> Result<(), BuildError> {
+    fn spread_call_tuple(&mut self, operand: Operand, expr: ExprId) -> Result<(), BuildError> {
         let ty = self.operand_type(operand)?;
         let PNode::Tuple(fields) = self.node(ty)? else {
             return Err(malformed("a call argument to unpack that is not a tuple"));
@@ -1773,8 +1882,14 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         }
         let tuple = self.to_place(operand, expr)?;
         for field in 0..count {
-            let ty = *self.subst.ground.view().list(fields).map_err(BuildError::Erasure)?
-                .get(field).ok_or(malformed("a missing call argument tuple field"))?;
+            let ty = *self
+                .subst
+                .ground
+                .view()
+                .list(fields)
+                .map_err(BuildError::Erasure)?
+                .get(field)
+                .ok_or(malformed("a missing call argument tuple field"))?;
             let ty = self.air_type(ty)?;
             let place = self.project(tuple, Proj::Field(ix(field)?), ty)?;
             let value = self.consume(place)?;
@@ -1798,13 +1913,23 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         self.operand(const_fn)?;
         let function = self.operand(runtime_fn)?;
         let PNode::FnDef(item, generics) = self.node(self.operand_type(function)?)? else {
-            return Err(self.unsupported(expr, "const_eval_select with a run-time function that is not a function item"));
+            return Err(self.unsupported(
+                expr,
+                "const_eval_select with a run-time function that is not a function item",
+            ));
         };
         let mark = self.expr_scratch.operands.len();
         self.spread_call_tuple(operand, tuple)?;
         let callee = self.direct_callee(item, generics, false)?;
         let args = self.commit_operands(mark)?;
-        self.emit_call_ranges(callee, args, Range { start: args.end, end: args.end }, Some(dest), expr, false)
+        self.emit_call_ranges(
+            callee,
+            args,
+            Range { start: args.end, end: args.end },
+            Some(dest),
+            expr,
+            false,
+        )
     }
 
     fn layout_builtin(
@@ -1825,9 +1950,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             return Ok(None);
         }
         let types = self.subst.ground.view();
-        let [ground] =
-            types.list(args).map_err(BuildError::Erasure)?
-        else {
+        let [ground] = types.list(args).map_err(BuildError::Erasure)? else {
             return Err(
                 self.unsupported(expr, "a layout intrinsic without exactly one type argument")
             );
@@ -1843,11 +1966,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         Ok(Some(if size { Value::SizeOf(ty) } else { Value::AlignOf(ty) }))
     }
 
-    fn call_argument(
-        &mut self,
-        expr: ExprId,
-    ) -> Result<Operand, BuildError>
-{
+    fn call_argument(&mut self, expr: ExprId) -> Result<Operand, BuildError> {
         let first = self.air.loans.len();
         let value = self.operand(expr)?;
         let adjusted = self.adjustments(expr);
@@ -1857,7 +1976,13 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             .iter()
             .any(|(kind, _)| matches!(kind, AdjustKind::Borrow { two_phase: true, .. }))
         {
-            if let Some((i, _)) = self.air.loans.iter().enumerate().skip(first).rev()
+            if let Some((i, _)) = self
+                .air
+                .loans
+                .iter()
+                .enumerate()
+                .skip(first)
+                .rev()
                 .find(|(_, loan)| loan.kind == BorrowKind::TwoPhase)
             {
                 self.expr_scratch.activations.push(ix(i)?);
@@ -1877,7 +2002,9 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
     // Keep the constant as an operand for array indexing and SIMD shuffle.
     // Const generic parameters here are scalars, never shuffle vectors.
     fn constant_operand(
-        &mut self, expr: ExprId, index_ty: Option<AirTy>,
+        &mut self,
+        expr: ExprId,
+        index_ty: Option<AirTy>,
     ) -> Result<Option<Operand>, BuildError> {
         let expr = self.unadjusted_parens(expr)?;
         if !self.adjustments(expr).is_empty() {
@@ -1970,19 +2097,34 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             let variant = match self.expr_def(expr) {
                 Some(Def::Ctor { variant, .. }) => variant,
                 Some(Def::Adt(_)) => 0,
-                None | Some(Def::Fn(_) | Def::Const(_) | Def::Static(..) | Def::Trait(_)
-                    | Def::TyParam(_) | Def::Prim(_) | Def::SelfTy | Def::Alias(_)) => {
+                None
+                | Some(
+                    Def::Fn(_)
+                    | Def::Const(_)
+                    | Def::Static(..)
+                    | Def::Trait(_)
+                    | Def::TyParam(_)
+                    | Def::Prim(_)
+                    | Def::SelfTy
+                    | Def::Alias(_),
+                ) => {
                     return Err(malformed("an unresolved struct constructor"));
                 }
             };
             let adt = self.adts.adt(item).ok_or(BuildError::NoAdt { adt: item })?;
             let index = usize::try_from(variant).map_err(|_| malformed("struct variant index"))?;
             let def = adt.variants.get(index).ok_or(malformed("struct variant index"))?;
-            let start = usize::try_from(def.fields.start).map_err(|_| malformed("variant start"))?;
+            let start =
+                usize::try_from(def.fields.start).map_err(|_| malformed("variant start"))?;
             let count = usize::try_from(def.fields.len).map_err(|_| malformed("variant length"))?;
-            let fields = adt.fields.get(start..).and_then(|tail| tail.get(..count))
+            let fields = adt
+                .fields
+                .get(start..)
+                .and_then(|tail| tail.get(..count))
                 .ok_or(malformed("variant field types"))?;
-            self.expr_scratch.fields.extend(fields.iter().map(|field| StructField::new(field.name)));
+            self.expr_scratch
+                .fields
+                .extend(fields.iter().map(|field| StructField::new(field.name)));
             (variant, adt.kind == AdtKind::Union)
         } else if let PNode::Record(schema, _) = node {
             let fields = self
@@ -2003,8 +2145,13 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             if base != StructBase::None {
                 return Err(malformed("a union initializer with a base"));
             }
-            let index = self.expr_scratch.fields.get(mark..).ok_or(malformed("union fields"))?
-                .iter().position(|slot| slot.name == field.name)
+            let index = self
+                .expr_scratch
+                .fields
+                .get(mark..)
+                .ok_or(malformed("union fields"))?
+                .iter()
+                .position(|slot| slot.name == field.name)
                 .ok_or(malformed("a union initializer's selected field"))?;
             self.expr_scratch.fields.truncate(mark);
             let index = ix(index)?;
@@ -2022,7 +2169,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         let names = StructField::index(targets)?;
         for field in fields {
             let targets = self.expr_scratch.fields.get(mark..).ok_or(malformed("struct fields"))?;
-            let index = names.find_by(targets, field.name.0, |slot| slot.name == field.name)
+            let index = names
+                .find_by(targets, field.name.0, |slot| slot.name == field.name)
                 .ok_or(malformed("a named field absent from its constructor"))?;
             let operand = self.operand(field.expr)?;
             let operand = if self.is_integer(self.operand_type(operand)?)? {
@@ -2035,8 +2183,12 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             // another initializer can modify its source.
             let place = self.materialize(operand, field.expr)?;
             let value = self.consume(place)?;
-            self.expr_scratch.fields.get_mut(mark..).and_then(|fields| fields.get_mut(index))
-                .ok_or(malformed("struct initializer field"))?.value = Some(value);
+            self.expr_scratch
+                .fields
+                .get_mut(mark..)
+                .and_then(|fields| fields.get_mut(index))
+                .ok_or(malformed("struct initializer field"))?
+                .value = Some(value);
         }
         if let Some(spreads) = blaze_typeck::zir::multi_spread_bases(self.body, expr, base) {
             // Multi-spread structural record literal (`.{ ..a, ..b, c: 3 }`):
@@ -2058,11 +2210,15 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     .view()
                     .record_names(spread_schema)
                     .ok_or(malformed("record spread field names"))?;
-                let targets = self.expr_scratch.fields.get_mut(mark..)
+                let targets = self
+                    .expr_scratch
+                    .fields
+                    .get_mut(mark..)
                     .ok_or(malformed("spread target fields"))?;
                 for (src_pos, &name) in spread_names.iter().enumerate() {
                     if let Some(index) = names.find_by(targets, name.0, |slot| slot.name == name) {
-                        let slot = targets.get_mut(index).ok_or(malformed("spread target field"))?;
+                        let slot =
+                            targets.get_mut(index).ok_or(malformed("spread target field"))?;
                         if slot.value.is_none() {
                             slot.spread = Some((spread_idx, ix(src_pos)?));
                         }
@@ -2072,8 +2228,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             }
             // Group winners in destination order without rescanning all targets per spread.
             let scratch = &mut self.expr_scratch;
-            let sources = scratch.spreads.get_mut(spread_mark..)
-                .ok_or(malformed("spread sources"))?;
+            let sources =
+                scratch.spreads.get_mut(spread_mark..).ok_or(malformed("spread sources"))?;
             for (index, slot) in scratch.fields.iter_mut().enumerate().skip(mark).rev() {
                 if let Some((spread, _)) = slot.spread {
                     let source = sources.get_mut(spread).ok_or(malformed("winning spread"))?;
@@ -2081,7 +2237,10 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 }
             }
             for (spread_idx, &spread_expr) in spreads.iter().enumerate() {
-                let &(spread_air_ty, mut winner) = self.expr_scratch.spreads.get(spread_mark..)
+                let &(spread_air_ty, mut winner) = self
+                    .expr_scratch
+                    .spreads
+                    .get(spread_mark..)
                     .and_then(|sources| sources.get(spread_idx))
                     .ok_or(malformed("spread source"))?;
                 let mut source: Option<PlaceId> = None;
@@ -2090,26 +2249,29 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     self.place_base(spread_expr)?;
                 }
                 while let Some(target_idx) = winner {
-                    let field = self.expr_scratch.fields.get(target_idx)
+                    let field = self
+                        .expr_scratch
+                        .fields
+                        .get(target_idx)
                         .ok_or(malformed("winning spread field"))?;
                     winner = field.next_winner;
-                    let (_, src_field_idx) = field.spread.ok_or(malformed("missing spread source"))?;
-                    let place = if let Some(place) =
-                        self.captured_field(spread_expr, 0, src_field_idx)?
-                    {
-                        place
-                    } else {
-                        let src = match source {
-                            Some(src) => src,
-                            None => {
-                                let src = self.place_base(spread_expr)?;
-                                source = Some(src);
-                                src
-                            }
+                    let (_, src_field_idx) =
+                        field.spread.ok_or(malformed("missing spread source"))?;
+                    let place =
+                        if let Some(place) = self.captured_field(spread_expr, 0, src_field_idx)? {
+                            place
+                        } else {
+                            let src = match source {
+                                Some(src) => src,
+                                None => {
+                                    let src = self.place_base(spread_expr)?;
+                                    source = Some(src);
+                                    src
+                                }
+                            };
+                            let field_ty = self.field_type(spread_air_ty, 0, src_field_idx)?;
+                            self.project(src, Proj::Field(src_field_idx), field_ty)?
                         };
-                        let field_ty = self.field_type(spread_air_ty, 0, src_field_idx)?;
-                        self.project(src, Proj::Field(src_field_idx), field_ty)?
-                    };
                     let op = self.consume(place)?;
                     let value = if has_later_spread {
                         let mat = self.materialize(op, spread_expr)?;
@@ -2117,8 +2279,11 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     } else {
                         op
                     };
-                    self.expr_scratch.fields.get_mut(target_idx)
-                        .ok_or(malformed("winning spread field"))?.value = Some(value);
+                    self.expr_scratch
+                        .fields
+                        .get_mut(target_idx)
+                        .ok_or(malformed("winning spread field"))?
+                        .value = Some(value);
                 }
             }
             self.expr_scratch.spreads.truncate(spread_mark);
@@ -2142,9 +2307,12 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     self.project(src, Proj::Field(index), ty)?
                 };
                 let value = self.consume(place)?;
-                self.expr_scratch.fields.get_mut(mark..)
+                self.expr_scratch
+                    .fields
+                    .get_mut(mark..)
                     .and_then(|fields| fields.get_mut(index as usize))
-                    .ok_or(malformed("a struct update field outside its constructor"))?.value = Some(value);
+                    .ok_or(malformed("a struct update field outside its constructor"))?
+                    .value = Some(value);
             }
             if indices.is_empty() {
                 self.place_base(base)?;
@@ -2160,14 +2328,19 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 };
                 let item = self.item(item, ref_kind::CONST)?;
                 let value = self.constant(field_ty, ConstKind::Item { item, args })?;
-                self.expr_scratch.fields.get_mut(mark..)
+                self.expr_scratch
+                    .fields
+                    .get_mut(mark..)
                     .and_then(|fields| fields.get_mut(index as usize))
-                    .ok_or(malformed("a default field outside its constructor"))?.value = Some(value);
+                    .ok_or(malformed("a default field outside its constructor"))?
+                    .value = Some(value);
             }
         }
         let start = ix(self.air.operands.len())?;
         for slot in self.expr_scratch.fields.get(mark..).ok_or(malformed("struct fields"))? {
-            self.air.operands.push(slot.value.ok_or(malformed("missing struct initializer field"))?);
+            self.air
+                .operands
+                .push(slot.value.ok_or(malformed("missing struct initializer field"))?);
         }
         self.expr_scratch.fields.truncate(mark);
         let operands = Range { start, end: ix(self.air.operands.len())? };
@@ -2182,8 +2355,12 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
     pub(super) fn operand_type(&self, operand: Operand) -> Result<AirTy, BuildError> {
         match operand {
             Operand::Copy(place) | Operand::Move(place) => Ok(self.place_row(place)?.ty),
-            Operand::Const(id) => self.air.consts.get(id.index())
-                .map(|row| row.ty).ok_or(malformed("an AIR constant operand")),
+            Operand::Const(id) => self
+                .air
+                .consts
+                .get(id.index())
+                .map(|row| row.ty)
+                .ok_or(malformed("an AIR constant operand")),
         }
     }
 
@@ -2192,8 +2369,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         ty: AirTy,
         variant: u32,
         field: u32,
-    ) -> Result<AirTy, BuildError>
-    {
+    ) -> Result<AirTy, BuildError> {
         let ty = self.field_ground_type(self.ground_row(ty)?, variant, field)?;
         self.air_type(ty)
     }
@@ -2202,9 +2378,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         &mut self,
         ty: PTy,
         variant: u32,
-        field: u32
-    ) -> Result<PTy, BuildError>
-    {
+        field: u32,
+    ) -> Result<PTy, BuildError> {
         let node = self.subst.ground.view().node(ty).map_err(BuildError::Erasure)?;
         if let PNode::Tuple(fields) | PNode::Record(_, fields) = node {
             let ty = self
@@ -2242,7 +2417,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 if field >= fields.len {
                     return Err(malformed("an ADT field index"));
                 }
-                let absolute = fields.start.checked_add(field).ok_or(malformed("ADT field overflow"))?;
+                let absolute =
+                    fields.start.checked_add(field).ok_or(malformed("ADT field overflow"))?;
                 let index = usize::try_from(absolute).map_err(|_| malformed("ADT field index"))?;
                 let ty = adt.fields.get(index).ok_or(malformed("ADT field type"))?.ty;
                 (adt.types, ty, args, Some((item, absolute)))
@@ -2250,16 +2426,21 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 if variant != 0 || field != 0 {
                     return Err(malformed("a closure environment field index"));
                 }
-                let facts = self.adts.facts().closure(owner, ordinal)
+                let facts = self
+                    .adts
+                    .facts()
+                    .closure(owner, ordinal)
                     .ok_or(BuildError::ClosureOwnerUnchecked { owner, ordinal })?;
                 (facts.types, facts.env, args, None)
             } else {
                 return Err(malformed("a field on a non-aggregate type"));
             };
-            self.ground_member(types, ty, args).map_err(|error| if let Some((item, absolute)) = path {
-                error.in_field(item, absolute)
-            } else {
-                error
+            self.ground_member(types, ty, args).map_err(|error| {
+                if let Some((item, absolute)) = path {
+                    error.in_field(item, absolute)
+                } else {
+                    error
+                }
             })
         }
     }
@@ -2269,13 +2450,11 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         &mut self,
         types: blaze_typeck::PTys<'_>,
         ty: PTy,
-        args: List
+        args: List,
     ) -> Result<PTy, BuildError> {
         let view = self.subst.ground.view();
         let mark = self.expr_scratch.ground.len();
-        self.expr_scratch.ground.extend_from_slice(
-            view.list(args).map_err(BuildError::Erasure)?,
-        );
+        self.expr_scratch.ground.extend_from_slice(view.list(args).map_err(BuildError::Erasure)?);
         let result = ground(
             types,
             ty,
@@ -2291,8 +2470,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         &mut self,
         base: PlaceId,
         variant: u32,
-    ) -> Result<PlaceId, BuildError>
-{
+    ) -> Result<PlaceId, BuildError> {
         let ty = self.place_row(base)?.ty;
         let node = self.node(ty)?;
         if let PNode::Adt(item, _) = node {
@@ -2321,11 +2499,15 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         let source = self.place_row(residual)?.ty;
         let ret = self.ret.ok_or(malformed("a return without an AIR return place"))?;
         let ty = self.place_row(ret)?.ty;
-        let (PNode::Adt(item, _), PNode::Adt(output, _)) = (self.node(source)?, self.node(ty)?) else {
+        let (PNode::Adt(item, _), PNode::Adt(output, _)) = (self.node(source)?, self.node(ty)?)
+        else {
             return Err(malformed("a union residual outside Result"));
         };
         let adt = self.adts.adt(item).ok_or(BuildError::NoAdt { adt: item })?;
-        let err = ix(adt.variants.iter().position(|v| v.name == blaze_typeck::Name::of("Err"))
+        let err = ix(adt
+            .variants
+            .iter()
+            .position(|v| v.name == blaze_typeck::Name::of("Err"))
             .ok_or(malformed("a residual without Err"))?)?;
         let target = self.check_type(target)?;
         if item != output || self.field_type(ty, err, 0)? != target {
@@ -2350,9 +2532,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         self.return_now(span)
     }
 
-    fn unadjusted(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-    {
-
+    fn unadjusted(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError> {
         if let Some(region) = self.outlined_cold_expr(expr) {
             return self.emit_outline(region, None, expr);
         }
@@ -2370,9 +2550,9 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             Expr::Path(_) => self.path(expr, dest, span),
             Expr::Paren(inner) => self.lower_into(inner, dest),
             Expr::Block { stmts, tail, .. } => self.lower_block(expr, stmts, tail, dest),
-            Expr::If { cond, then, else_ } => self.in_control(|cx| {
-                cx.lower_if(expr, cond, then, else_, dest)
-            }),
+            Expr::If { cond, then, else_ } => {
+                self.in_control(|cx| cx.lower_if(expr, cond, then, else_, dest))
+            }
             Expr::Match { scrutinee, arms } => {
                 let site = blaze_typeck::const_try::detect_desugared_try_match(self.body, expr);
                 self.in_control(|cx| {
@@ -2383,9 +2563,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     cx.lower_match(expr, scrutinee, arms, dest, site)
                 })
             }
-            Expr::Loop { body } => self.in_control(|cx| {
-                cx.lower_loop(expr, body, dest)
-            }),
+            Expr::Loop { body } => self.in_control(|cx| cx.lower_loop(expr, body, dest)),
             Expr::Break { value, target } => self.lower_break(expr, value, target),
             Expr::Continue { target } => self.lower_continue(expr, target),
             Expr::Return { value } => {
@@ -2403,7 +2581,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             Expr::Unary { op, operand } => {
                 // Rust permits the minimum signed literal even with parentheses
                 // between the minus and its magnitude, e.g. -(128i8).
-                let literal_negation = matches!(self.expr(self.unadjusted_parens(operand)?)?, Expr::Lit(Lit::Int(_)));
+                let literal_negation =
+                    matches!(self.expr(self.unadjusted_parens(operand)?)?, Expr::Lit(Lit::Int(_)));
                 let operand = self.operand(operand)?;
                 if let Some((item, args)) = self.callee_of(expr)? {
                     let args = self.ground_args(args)?;
@@ -2418,30 +2597,36 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     }
                 };
                 let operand = self.scalar_base_operand(expr, operand)?;
-                if op == UnOp::Neg
-                    && !literal_negation
-                    && self.adts.overflow_checks().on()
-                {
+                if op == UnOp::Neg && !literal_negation && self.adts.overflow_checks().on() {
                     if let Some(min) = self.int_min(self.operand_type(operand)?)? {
-                        let min =
-                            self.constant(self.operand_type(operand)?, ConstKind::Scalar { bits: min })?;
+                        let min = self.constant(
+                            self.operand_type(operand)?,
+                            ConstKind::Scalar { bits: min },
+                        )?;
                         let overflow = self.test_value(expr, BinOp::Eq, operand, min)?;
                         self.assert(expr, overflow, false, AssertKind::OverflowNeg, &[])?;
                     }
                 }
                 self.assign(dest, Value::Unary { op, operand }, span)
             }
-            Expr::Binary { op: RustBin::And | RustBin::Or, lhs, rhs } => self.in_control(|cx| {
-                cx.short_circuit(expr, lhs, rhs, dest)
-            }),
+            Expr::Binary { op: RustBin::And | RustBin::Or, lhs, rhs } => {
+                self.in_control(|cx| cx.short_circuit(expr, lhs, rhs, dest))
+            }
             Expr::Binary { op, lhs, rhs } => {
                 if matches!(
                     op,
-                    RustBin::Eq | RustBin::Ne | RustBin::Lt | RustBin::Le | RustBin::Gt | RustBin::Ge
+                    RustBin::Eq
+                        | RustBin::Ne
+                        | RustBin::Lt
+                        | RustBin::Le
+                        | RustBin::Gt
+                        | RustBin::Ge
                 ) {
                     if let Some((item, args)) = self.callee_of(expr)? {
-                        let (lhs, _) = self.operator_reference(lhs, Mutbl::Not, BorrowKind::Shared)?;
-                        let (rhs, _) = self.operator_reference(rhs, Mutbl::Not, BorrowKind::Shared)?;
+                        let (lhs, _) =
+                            self.operator_reference(lhs, Mutbl::Not, BorrowKind::Shared)?;
+                        let (rhs, _) =
+                            self.operator_reference(rhs, Mutbl::Not, BorrowKind::Shared)?;
                         let args = self.ground_args(args)?;
                         let callee = self.direct_callee(item, args, true)?;
                         return self.emit_call(callee, &[lhs, rhs], &[], Some(dest), expr);
@@ -2491,7 +2676,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             }
             Expr::Ref { mutbl, operand } => {
                 if self.checked.promoted.binary_search(&expr).is_ok() {
-                    let value = self.constant(ty, ConstKind::Promoted(self.body.source_expr(expr).0))?;
+                    let value =
+                        self.constant(ty, ConstKind::Promoted(self.body.source_expr(expr).0))?;
                     return self.assign(dest, Value::Use(value), span);
                 }
                 let src = self.place_base(operand)?;
@@ -2554,8 +2740,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 let element = self.air_type(element)?;
                 let operand = self.widen_integer(operand, element, elem)?;
                 let count_ty = self.new_type(PNode::Uint(blaze_typeck::UintTy::Usize))?;
-                let Operand::Const(count) = self.constant(count_ty, kind)?
-                else {
+                let Operand::Const(count) = self.constant(count_ty, kind)? else {
                     return Err(malformed("a repeat constant"));
                 };
                 self.assign(dest, Value::Repeat { operand, count }, span)
@@ -2586,13 +2771,16 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 self.work.defers.push(cleanup);
                 self.unit(dest, span)
             }
-            Expr::Let { .. } if {
-                let is_pattern = self.body.is_pattern_expr(expr).is_some();
-                #[cfg(test)]
-                let is_pattern = is_pattern || self.adts.fixture_pattern_boolean() == Some(expr);
-                is_pattern
-            } => {
-                self.in_control(|cx| { cx.pattern_boolean(expr, dest) })
+            Expr::Let { .. }
+                if {
+                    let is_pattern = self.body.is_pattern_expr(expr).is_some();
+                    #[cfg(test)]
+                    let is_pattern =
+                        is_pattern || self.adts.fixture_pattern_boolean() == Some(expr);
+                    is_pattern
+                } =>
+            {
+                self.in_control(|cx| cx.pattern_boolean(expr, dest))
             }
             Expr::Let { .. } => {
                 Err(self.unsupported(expr, "an AIR let expression outside a condition"))
@@ -2608,15 +2796,22 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             }
             Expr::OffsetOf { ty, fields } => self.offset_of(expr, ty, fields, dest),
             Expr::FormatArgs { args, uses } => self.format_args(expr, dest, args, uses),
-            Expr::Missing | Expr::Underscore | Expr::Local(_) | Expr::Field { .. }
-            | Expr::TupleField { .. } | Expr::Index { .. } => {
+            Expr::Missing
+            | Expr::Underscore
+            | Expr::Local(_)
+            | Expr::Field { .. }
+            | Expr::TupleField { .. }
+            | Expr::Index { .. } => {
                 Err(malformed("an expression sent to non-place AIR value lowering"))
             }
         }
     }
 
     pub(super) fn track_write(
-        &mut self, kind: StmtKind, call_alloc: CallAlloc, closure_dispatch: bool,
+        &mut self,
+        kind: StmtKind,
+        call_alloc: CallAlloc,
+        closure_dispatch: bool,
     ) -> Result<(), BuildError> {
         use super::RefTarget;
 
@@ -2638,9 +2833,16 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                             self.record_origin(dest, origin)?;
                             if let DropAction::Fields { start, end } = self.write_action(dest)? {
                                 for index in start..end {
-                                    let &(field, drop) = self.work.drop_fields.get(index)
+                                    let &(field, drop) = self
+                                        .work
+                                        .drop_fields
+                                        .get(index)
                                         .ok_or(malformed("an AIR assembly output field"))?;
-                                    if matches!(drop, DropAction::Context { region: Some(_), .. } | DropAction::Unresolved) {
+                                    if matches!(
+                                        drop,
+                                        DropAction::Context { region: Some(_), .. }
+                                            | DropAction::Unresolved
+                                    ) {
                                         self.record_origin(field, origin)?;
                                     }
                                 }
@@ -2673,7 +2875,12 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     Range::EMPTY
                 };
                 call = self.call_origin(
-                    dest, args, using_args, call_alloc, self.callee_row(callee)?, closure_dispatch,
+                    dest,
+                    args,
+                    using_args,
+                    call_alloc,
+                    self.callee_row(callee)?,
+                    closure_dispatch,
                 )?;
                 let Some(dest) = dest else { return Ok(()) };
                 (dest, WriteSource::Ambient)
@@ -2681,48 +2888,81 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             // These operations do not transfer ownership of an operand.
             StmtKind::Assign {
                 dest,
-                value: Value::Binary { .. } | Value::CheckedBinary { .. } | Value::Unary { .. }
-                    | Value::Len(_) | Value::Discriminant(_) | Value::SizeOf(_) | Value::AlignOf(_)
-                    | Value::ThreadLocalAddr(_) | Value::OffsetOf { .. } | Value::FormatArgs { .. },
+                value:
+                    Value::Binary { .. }
+                    | Value::CheckedBinary { .. }
+                    | Value::Unary { .. }
+                    | Value::Len(_)
+                    | Value::Discriminant(_)
+                    | Value::SizeOf(_)
+                    | Value::AlignOf(_)
+                    | Value::ThreadLocalAddr(_)
+                    | Value::OffsetOf { .. }
+                    | Value::FormatArgs { .. },
             }
             | StmtKind::MakeClosure { dest, .. }
-            | StmtKind::Suspend { kind: SuspendKind::Do { dest, .. }, .. } => (dest, WriteSource::Ambient),
+            | StmtKind::Suspend { kind: SuspendKind::Do { dest, .. }, .. } => {
+                (dest, WriteSource::Ambient)
+            }
             StmtKind::Suspend { kind: SuspendKind::Await, .. }
-            | StmtKind::Nop | StmtKind::TwoPhaseActivate(_)
-            | StmtKind::DropPlace { .. } | StmtKind::DropWith { .. }
-            | StmtKind::StorageLive(_) | StmtKind::StorageDead(_)
-            | StmtKind::SwitchInt { .. } | StmtKind::Goto(_) | StmtKind::Return
-            | StmtKind::Resume | StmtKind::Unreachable
-            | StmtKind::Assert { .. } | StmtKind::Assume(_) | StmtKind::RefineCheck { .. }
-            | StmtKind::SetDiscriminant { .. } | StmtKind::Cancelled | StmtKind::Terminate
-            | StmtKind::FakeRead(_) | StmtKind::Deinit(_) | StmtKind::Defer(_)
+            | StmtKind::Nop
+            | StmtKind::TwoPhaseActivate(_)
+            | StmtKind::DropPlace { .. }
+            | StmtKind::DropWith { .. }
+            | StmtKind::StorageLive(_)
+            | StmtKind::StorageDead(_)
+            | StmtKind::SwitchInt { .. }
+            | StmtKind::Goto(_)
+            | StmtKind::Return
+            | StmtKind::Resume
+            | StmtKind::Unreachable
+            | StmtKind::Assert { .. }
+            | StmtKind::Assume(_)
+            | StmtKind::RefineCheck { .. }
+            | StmtKind::SetDiscriminant { .. }
+            | StmtKind::Cancelled
+            | StmtKind::Terminate
+            | StmtKind::FakeRead(_)
+            | StmtKind::Deinit(_)
+            | StmtKind::Defer(_)
             | StmtKind::TailCall { .. } => return Ok(()),
         };
         // Reference values generally have no destructor. Propagate their
         // targets before taking the non-contextual fast path.
         self.invalidate_aggregate_write(dest)?;
         // A repeat inherits its element's origin, but the array itself is never a reference.
-        if !matches!(kind, StmtKind::CallPoly { .. } | StmtKind::Intrinsic { .. }
-            | StmtKind::Assign { value: Value::Repeat { .. }, .. })
-        {
+        if !matches!(
+            kind,
+            StmtKind::CallPoly { .. }
+                | StmtKind::Intrinsic { .. }
+                | StmtKind::Assign { value: Value::Repeat { .. }, .. }
+        ) {
             let src = match source {
                 WriteSource::Place(src) => Some(src),
                 WriteSource::Ambient | WriteSource::Aggregate(_) => None,
             };
             let target = src.map(|place| self.referent(place)).transpose()?.flatten();
             if target.is_some() || self.referent(dest)?.is_some() || self.is_reference(dest)? {
-                self.write_referent(dest, target.unwrap_or(RefTarget::Ambiguous), src.map(|p| (p, false)))?;
+                self.write_referent(
+                    dest,
+                    target.unwrap_or(RefTarget::Ambiguous),
+                    src.map(|p| (p, false)),
+                )?;
             }
         }
         let action = self.write_action(dest)?;
-        if matches!(action, DropAction::None | DropAction::Ordinary | DropAction::Context { region: None, .. }) {
+        if matches!(
+            action,
+            DropAction::None | DropAction::Ordinary | DropAction::Context { region: None, .. }
+        ) {
             return Ok(());
         }
         let fallback = if call != OriginRegion::Unwritten {
             call
-        } else if matches!(kind, StmtKind::Assign {
-            value: Value::Aggregate { kind: AggregateKind::Closure, .. }, ..
-        }) {
+        } else if matches!(
+            kind,
+            StmtKind::Assign { value: Value::Aggregate { kind: AggregateKind::Closure, .. }, .. }
+        ) {
             OriginRegion::Unwritten
         } else {
             self.active_alloc_region().map_or(OriginRegion::Unwritten, OriginRegion::Exact)
@@ -2730,16 +2970,24 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         if let DropAction::Fields { start, end } = action {
             // The product plan is flat, even for nested tuples and structs.
             for i in start..end {
-                let &(field, drop) = self.work.drop_fields.get(i).ok_or(malformed("an AIR write field"))?;
-                if matches!(drop, DropAction::Context { region: Some(_), .. } | DropAction::Unresolved) {
-                    let (child, leaf_fallback) = self.field_source(dest, field, source, fallback, 0)?;
+                let &(field, drop) =
+                    self.work.drop_fields.get(i).ok_or(malformed("an AIR write field"))?;
+                if matches!(
+                    drop,
+                    DropAction::Context { region: Some(_), .. } | DropAction::Unresolved
+                ) {
+                    let (child, leaf_fallback) =
+                        self.field_source(dest, field, source, fallback, 0)?;
                     let incoming = self.source_origin(child, leaf_fallback)?;
                     if let WriteSource::Place(src) = child {
                         self.record_flow(src, field)?;
-                    } else if let WriteSource::Place(src) = source && self.has_deref(src)? {
+                    } else if let WriteSource::Place(src) = source
+                        && self.has_deref(src)?
+                    {
                         // The source field may never have been projected in AIR.
                         self.record_flow(src, field)?;
-                    } else if matches!(kind, StmtKind::CallPoly { .. } | StmtKind::Intrinsic { .. }) {
+                    } else if matches!(kind, StmtKind::CallPoly { .. } | StmtKind::Intrinsic { .. })
+                    {
                         // Call arguments flow to the result root. Share that
                         // join across the contextual leaves of the result.
                         self.record_flow(dest, field)?;
@@ -2754,9 +3002,10 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             self.record_flow(src, dest)?;
         }
         // Like a repeat, an array inherits its elements' allocator when known.
-        let is_array = matches!(kind, StmtKind::Assign {
-            value: Value::Aggregate { kind: AggregateKind::Array, .. }, ..
-        });
+        let is_array = matches!(
+            kind,
+            StmtKind::Assign { value: Value::Aggregate { kind: AggregateKind::Array, .. }, .. }
+        );
         if !is_array {
             self.record_origin(dest, origin)?;
         }
@@ -2765,7 +3014,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             // A whole-value destructor must agree with the origins of the
             // contextual values consumed by its constructor.
             for i in operands.range() {
-                let operand = *self.air.operands.get(i).ok_or(malformed("an AIR aggregate operand"))?;
+                let operand =
+                    *self.air.operands.get(i).ok_or(malformed("an AIR aggregate operand"))?;
                 if let WriteSource::Place(place) = WriteSource::operand(operand) {
                     self.record_flow(place, dest)?;
                     let incoming = self.contextual_origin(place)?;
@@ -2782,7 +3032,11 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         Ok(())
     }
 
-    fn source_origin(&mut self, source: WriteSource, fallback: OriginRegion) -> Result<OriginRegion, BuildError> {
+    fn source_origin(
+        &mut self,
+        source: WriteSource,
+        fallback: OriginRegion,
+    ) -> Result<OriginRegion, BuildError> {
         use super::RefTarget;
         if let WriteSource::Place(place) = source {
             // A reused projection can still hold the origin of a previous
@@ -2807,13 +3061,20 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
     // Replay the destination field path on the source without creating
     // projections. An aggregate's first field selects its operand instead.
     fn field_source(
-        &mut self, dest: PlaceId, field: PlaceId, source: WriteSource, origin: OriginRegion, depth: u32,
+        &mut self,
+        dest: PlaceId,
+        field: PlaceId,
+        source: WriteSource,
+        origin: OriginRegion,
+        depth: u32,
     ) -> Result<(WriteSource, OriginRegion), BuildError> {
         if field == dest || matches!(source, WriteSource::Ambient) {
             return Ok((source, origin));
         }
         if depth >= 256 {
-            return Err(BuildError::UnsupportedSig { what: "contextual drop exceeds 256 nested products" });
+            return Err(BuildError::UnsupportedSig {
+                what: "contextual drop exceeds 256 nested products",
+            });
         }
         let row = self.place_row(field)?;
         let (Some(parent), Some(Proj::Field(k))) = (row.parent, row.projection) else {
@@ -2831,7 +3092,11 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 WriteSource::Place(child)
             }
             WriteSource::Aggregate(operands) => {
-                let operand = self.air.operands.get(operands.range()).and_then(|ops| ops.get(k as usize))
+                let operand = self
+                    .air
+                    .operands
+                    .get(operands.range())
+                    .and_then(|ops| ops.get(k as usize))
                     .ok_or(malformed("a missing contextual field operand"))?;
                 WriteSource::operand(*operand)
             }
@@ -2865,7 +3130,9 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             let current = self.current.take();
             let resume = match unwind {
                 Unwind::Cleanup(block) => block,
-                Unwind::Continue | Unwind::Unreachable | Unwind::Terminate => self.resume_block(span)?,
+                Unwind::Continue | Unwind::Unreachable | Unwind::Terminate => {
+                    self.resume_block(span)?
+                }
             };
             let replace = self.block(BlockKind::Cleanup)?;
             self.begin(replace)?;
@@ -2886,14 +3153,16 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         dest: PlaceId,
     ) -> Result<(), BuildError> {
         let adts = self.adts;
-        let ground = ground(
-            self.body.types, written, self.subst.args, self.subst.ground,
-            adts.facts(),
-        )?;
+        let ground =
+            ground(self.body.types, written, self.subst.args, self.subst.ground, adts.facts())?;
         let owner = self.air_type(ground)?;
         let mut ty = owner;
-        let steps = self.body.segments.get(super::list_range(fields)?)
-            .filter(|steps| !steps.is_empty()).ok_or(malformed("an offset_of field path"))?;
+        let steps = self
+            .body
+            .segments
+            .get(super::list_range(fields)?)
+            .filter(|steps| !steps.is_empty())
+            .ok_or(malformed("an offset_of field path"))?;
         let mut layouts = Layouts::with_target_layout_in(adts.target_layout());
         let mut total = 0u64;
         let start = ix(self.air.data.len())?;
@@ -2905,26 +3174,34 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     return Err(self.unsupported(expr, "offset_of through an enum variant"));
                 }
                 let fields = adt.variants.first().ok_or(malformed("an ADT without fields"))?.fields;
-                adt.fields.get(super::list_range(fields)?).ok_or(malformed("offset_of ADT fields"))?
-                    .iter().position(|field| field.name == step.name)
+                adt.fields
+                    .get(super::list_range(fields)?)
+                    .ok_or(malformed("offset_of ADT fields"))?
+                    .iter()
+                    .position(|field| field.name == step.name)
             } else if let PNode::Record(schema, _) = node {
-                self.subst.ground.view().record_names(schema)
+                self.subst
+                    .ground
+                    .view()
+                    .record_names(schema)
                     .and_then(|names| names.iter().position(|name| *name == step.name))
             } else if let PNode::Tuple(fields) = node {
                 (0..fields.len).position(|index| blaze_typeck::Name::of_index(index) == step.name)
             } else {
                 return Err(self.unsupported(expr, "offset_of through a non-product type"));
-            }.ok_or(malformed("an offset_of step naming a missing field"))?;
+            }
+            .ok_or(malformed("an offset_of step naming a missing field"))?;
             let index = ix(index)?;
             if adts.symbolic_air() {
                 // Symbolic AIR keeps declaration indices until the layouts are ground.
                 self.air.data.extend_from_slice(&index.to_le_bytes());
             } else {
                 let ground = self.ground_row(ty)?;
-                let layout = layouts.of(ground, &mut LayoutCx {
-                    ground: self.subst.ground, facts: adts.facts()
-                }).map_err(layout_error)?;
-                let offset = layouts.field_offset(layout, index)
+                let layout = layouts
+                    .of(ground, &mut LayoutCx { ground: self.subst.ground, facts: adts.facts() })
+                    .map_err(layout_error)?;
+                let offset = layouts
+                    .field_offset(layout, index)
                     .ok_or(malformed("an offset_of field without a layout offset"))?;
                 total = total.checked_add(offset).ok_or(malformed("an offset_of path past u64"))?;
             }
@@ -2956,9 +3233,10 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
     }
 
     fn capture_env_tuple(
-        &mut self, expr: ExprId, closure_dest: Option<PlaceId>,
-    ) -> Result<(PlaceId, Option<super::AllocRegionId>, OriginRegion), BuildError>
-{
+        &mut self,
+        expr: ExprId,
+        closure_dest: Option<PlaceId>,
+    ) -> Result<(PlaceId, Option<super::AllocRegionId>, OriginRegion), BuildError> {
         let provider = self.captured_alloc_region(expr)?;
         let captured_alloc = provider.map(|(_, region)| region);
         let mut closure_region = captured_alloc;
@@ -2971,8 +3249,12 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 use blaze_typeck::env_fields::CaptureProj;
                 let (kind, ty) = self
                     .checked
-                    .capture_proj(field.start.checked_add(offset)
-                        .ok_or(malformed("closure capture projection overflow"))?)
+                    .capture_proj(
+                        field
+                            .start
+                            .checked_add(offset)
+                            .ok_or(malformed("closure capture projection overflow"))?,
+                    )
                     .ok_or(malformed("closure capture projection"))?;
                 let ty = self.check_type(ty)?;
                 let projection = match kind {
@@ -3000,7 +3282,9 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 if self.ty_reaches_provider(root, |this, field| this.is_alloc_provider(field))? {
                     let direct = self.is_alloc_provider(root)?
                         || matches!(self.node(ty)?, PNode::Ref(Mutbl::Not, inner) if self.is_alloc_provider(inner)?);
-                    if !direct || self.operand_provider_region(Operand::Copy(place))? != Some(region) {
+                    if !direct
+                        || self.operand_provider_region(Operand::Copy(place))? != Some(region)
+                    {
                         closure_region = None;
                     } else {
                         self.record_checked_provider(place, region)?;
@@ -3013,10 +3297,13 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 self.record_checked_capture(expr, place, captured_alloc, is_ref)?;
                 // Building the tuple can end a moved owner's epoch.
                 if let Some(dest) = closure_dest {
-                    let target = if is_ref { self.referent(place)? } else { self.deref_target(place)? };
+                    let target =
+                        if is_ref { self.referent(place)? } else { self.deref_target(place)? };
                     let local = self.place_row(dest)?.local;
                     origin = origin.join(self.contextual_origin(place)?, local);
-                    if let Some(super::RefTarget::Place(owner)) = target && owner != place {
+                    if let Some(super::RefTarget::Place(owner)) = target
+                        && owner != place
+                    {
                         self.record_flow(owner, dest)?;
                         origin = origin.join(self.contextual_origin(owner)?, local);
                     } else {
@@ -3043,8 +3330,12 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         let list = self
             .subst
             .ground
-            .intern_list(self.expr_scratch.ground.get(type_mark..)
-                .ok_or(malformed("a closure environment type mark"))?)
+            .intern_list(
+                self.expr_scratch
+                    .ground
+                    .get(type_mark..)
+                    .ok_or(malformed("a closure environment type mark"))?,
+            )
             .map_err(BuildError::Erasure)?;
         self.expr_scratch.ground.truncate(type_mark);
         let tuple_ty = self.new_type(PNode::Tuple(list))?;
@@ -3058,8 +3349,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         Ok((tuple, closure_region, origin))
     }
 
-    fn closure_value(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-{
+    fn closure_value(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError> {
         let ty = self.place_row(dest)?.ty;
         let PNode::Closure { .. } = self.node(ty)? else {
             return Err(malformed("a closure expression's AIR type"));
@@ -3078,8 +3368,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         Ok(())
     }
 
-    fn coroutine_value(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError>
-{
+    fn coroutine_value(&mut self, expr: ExprId, dest: PlaceId) -> Result<(), BuildError> {
         let ty = self.place_row(dest)?.ty;
         let PNode::Coroutine { .. } = self.node(ty)? else {
             return Err(malformed("a coroutine expression's AIR type"));
@@ -3112,7 +3401,10 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
     }
 
     pub(super) fn variant_discriminant(
-        &self, item: ItemKey, variant: u32, variant_count: usize,
+        &self,
+        item: ItemKey,
+        variant: u32,
+        variant_count: usize,
     ) -> Result<u128, BuildError> {
         if (variant as usize) >= variant_count {
             return Err(malformed("an AIR discriminant outside the enum variant table"));
@@ -3137,9 +3429,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         operand: ExprId,
         dest: PlaceId,
     ) -> Result<(), BuildError> {
-        let coro = self
-            .coro
-            .ok_or(malformed("an AIR `.await` outside a coroutine body"))?;
+        let coro = self.coro.ok_or(malformed("an AIR `.await` outside a coroutine body"))?;
         let span = self.span(expr);
         let poll_item = self
             .adts
@@ -3183,12 +3473,20 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             let op_row = self.place_row(op_place)?;
             if op_row.parent.is_none()
                 && matches!(
-                    self.air.locals.get(op_row.local.index())
-                        .ok_or(malformed("a missing await operand local"))?.kind,
+                    self.air
+                        .locals
+                        .get(op_row.local.index())
+                        .ok_or(malformed("a missing await operand local"))?
+                        .kind,
                     LocalKind::Temp(_)
                 )
             {
-                if let Some((idx, _)) = self.work.live.iter().enumerate().skip(op_mark)
+                if let Some((idx, _)) = self
+                    .work
+                    .live
+                    .iter()
+                    .enumerate()
+                    .skip(op_mark)
                     .rfind(|(_, live)| live.place == op_place && live.storage)
                 {
                     self.remove_live_range(idx, idx + 1)?;
@@ -3209,9 +3507,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         // Test-only planted-bug control (`StatePlant::BuilderSlot`): keep an unnamed
         // local alive across the suspend and read it on `ready` so `split_in` must
         // refuse it at `expr` with `UNNAMED_ACROSS`.
-        let planted = if cfg!(test)
-            && coro.plant == StatePlant::BuilderSlot
-        {
+        let planted = if cfg!(test) && coro.plant == StatePlant::BuilderSlot {
             let u64_ty = self.new_type(PNode::Uint(UintTy::U64))?;
             let slot = self.local_with_identity(
                 u64_ty,
@@ -3234,23 +3530,14 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         let out_never = matches!(self.node(out_ty)?, PNode::Never);
         let fut_ref_ty = self.new_type(PNode::Ref(Mutbl::Mut, held_ground))?;
         let fut_ref_ground = self.ground_row(fut_ref_ty)?;
-        let pin_args = self
-            .subst
-            .ground
-            .intern_list(&[fut_ref_ground])
-            .map_err(BuildError::Erasure)?;
+        let pin_args =
+            self.subst.ground.intern_list(&[fut_ref_ground]).map_err(BuildError::Erasure)?;
         let pin_ty = self.new_type(PNode::Adt(coro.items.pin, pin_args))?;
-        let poll_args = self
-            .subst
-            .ground
-            .intern_list(&[out_ground])
-            .map_err(BuildError::Erasure)?;
+        let poll_args =
+            self.subst.ground.intern_list(&[out_ground]).map_err(BuildError::Erasure)?;
         let poll_ty = self.new_type(PNode::Adt(coro.items.poll, poll_args))?;
-        let poll_callee_args = self
-            .subst
-            .ground
-            .intern_list(&[held_ground])
-            .map_err(BuildError::Erasure)?;
+        let poll_callee_args =
+            self.subst.ground.intern_list(&[held_ground]).map_err(BuildError::Erasure)?;
         let poll_callee = self.direct_callee(poll_item, poll_callee_args, true)?;
 
         // Loop-local scratch slots: live strictly within one poll iteration,
@@ -3339,7 +3626,8 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             let tag_local = self.place_row(tag)?.local;
             self.emit(StmtKind::StorageLive(tag_local), span)?;
             self.assign(tag, Value::Discriminant(poll_res), span)?;
-            let ready_disc = self.variant_discriminant(coro.items.poll, coro.items.ready, variants)?;
+            let ready_disc =
+                self.variant_discriminant(coro.items.poll, coro.items.ready, variants)?;
             let case_start = ix(self.air.cases.len())?;
             self.air.cases.push(SwitchCase { value: ready_disc, target: ready });
             let cases = Range { start: case_start, end: ix(self.air.cases.len())? };
@@ -3410,15 +3698,18 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         Ok(())
     }
 
-    fn capture_source(&mut self, field: blaze_typeck::EnvField) -> Result<(PlaceId, u32), BuildError>
-{
+    fn capture_source(
+        &mut self,
+        field: blaze_typeck::EnvField,
+    ) -> Result<(PlaceId, u32), BuildError> {
         if let Some(place) = self.work.bindings.get(field.base.ix()).copied().flatten() {
             return Ok((place, 0));
         }
         // A nested closure can capture a place that the enclosing closure
         // holds only by projection. Start at that field of its environment.
         let (index, outer) = self
-            .work.capture_fields
+            .work
+            .capture_fields
             .iter()
             .copied()
             .enumerate()
@@ -3433,15 +3724,15 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
             .ok_or(malformed("a nested closure capture without an enclosing binding or capture"))?;
 
         let place = self
-            .work.captures
+            .work
+            .captures
             .get(index)
             .map(|capture| capture.referent)
             .ok_or(malformed("an enclosing closure capture without an AIR place"))?;
         Ok((place, outer.len))
     }
 
-    fn path(&mut self, expr: ExprId, dest: PlaceId, span: Span) -> Result<(), BuildError>
-{
+    fn path(&mut self, expr: ExprId, dest: PlaceId, span: Span) -> Result<(), BuildError> {
         let ty = self.place_row(dest)?.ty;
         let kind = if let PNode::FnDef(key, args) = self.node(ty)? {
             ConstKind::FnItem {
@@ -3467,8 +3758,15 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                         return self.assign(dest, Value::Use(self.consume(place)?), span);
                     }
                 }
-                None | Some(Def::Fn(_) | Def::Adt(_) | Def::Trait(_) | Def::Prim(_)
-                    | Def::SelfTy | Def::Alias(_)) => {
+                None
+                | Some(
+                    Def::Fn(_)
+                    | Def::Adt(_)
+                    | Def::Trait(_)
+                    | Def::Prim(_)
+                    | Def::SelfTy
+                    | Def::Alias(_),
+                ) => {
                     return Err(self.unsupported(expr, "an unresolved AIR value path"));
                 }
             }
@@ -3477,25 +3775,36 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         self.assign(dest, Value::Use(value), span)
     }
 
-    pub(super) fn const_path_kind(&mut self, expr: ExprId) -> Result<ConstKind, BuildError>
-{
+    pub(super) fn const_path_kind(&mut self, expr: ExprId) -> Result<ConstKind, BuildError> {
         match self.expr_def(expr) {
             Some(Def::Const(key)) => {
-                let args = self.ground_args(self.checked.const_args_of(expr).unwrap_or(List::EMPTY))?;
+                let args =
+                    self.ground_args(self.checked.const_args_of(expr).unwrap_or(List::EMPTY))?;
                 Ok(ConstKind::Item {
                     item: self.item(key, ref_kind::CONST)?,
                     args: self.type_list(args, 0)?,
                 })
             }
             Some(Def::TyParam(index)) => {
-                let arg = self.subst.args.get(index as usize).copied()
+                let arg = self
+                    .subst
+                    .args
+                    .get(index as usize)
+                    .copied()
                     .ok_or(malformed("a const generic argument"))?;
                 self.const_arg_kind(arg)
             }
-            None | Some(Def::Fn(_) | Def::Static(..) | Def::Ctor { .. } | Def::Adt(_)
-                | Def::Trait(_) | Def::Prim(_) | Def::SelfTy | Def::Alias(_)) => {
-                Err(self.unsupported(expr, "an AIR const path without a resolved constant"))
-            }
+            None
+            | Some(
+                Def::Fn(_)
+                | Def::Static(..)
+                | Def::Ctor { .. }
+                | Def::Adt(_)
+                | Def::Trait(_)
+                | Def::Prim(_)
+                | Def::SelfTy
+                | Def::Alias(_),
+            ) => Err(self.unsupported(expr, "an AIR const path without a resolved constant")),
         }
     }
 
@@ -3515,11 +3824,11 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         expr: ExprId,
         source: PlaceId,
         item: ItemKey,
-    ) -> Result<Operand, BuildError>
-{
+    ) -> Result<Operand, BuildError> {
         let (ty, variants) = self.enum_discriminant_info(expr, item)?;
         let constant = if variants == 1 {
-            let value = self.adts.facts().discriminant(item, 0).map_err(missing_record)?.unwrap_or(0);
+            let value =
+                self.adts.facts().discriminant(item, 0).map_err(missing_record)?.unwrap_or(0);
             Some(u128::from_ne_bytes(value.to_ne_bytes()))
         } else {
             None
@@ -3533,15 +3842,17 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         Ok(Operand::Copy(tag))
     }
 
-    pub(super) fn freeze(&mut self, operand: Operand, expr: ExprId) -> Result<Operand, BuildError>
-{
+    pub(super) fn freeze(&mut self, operand: Operand, expr: ExprId) -> Result<Operand, BuildError> {
         if matches!(operand, Operand::Const(_)) {
             return Ok(operand);
         }
         if let Operand::Copy(place) | Operand::Move(place) = operand {
             let row = self.place_row(place)?;
             if row.parent.is_none()
-                && matches!(self.air.locals.get(row.local.index()).map(|local| local.kind), Some(LocalKind::Temp(_)))
+                && matches!(
+                    self.air.locals.get(row.local.index()).map(|local| local.kind),
+                    Some(LocalKind::Temp(_))
+                )
             {
                 return Ok(operand);
             }
@@ -3550,8 +3861,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         self.consume(tmp)
     }
 
-    fn materialize(&mut self, operand: Operand, expr: ExprId) -> Result<PlaceId, BuildError>
-{
+    fn materialize(&mut self, operand: Operand, expr: ExprId) -> Result<PlaceId, BuildError> {
         let tmp = self.temp(self.operand_type(operand)?, expr)?;
         self.assign(tmp, Value::Use(operand), self.span(expr))?;
         Ok(tmp)
@@ -3579,7 +3889,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         &mut self,
         value: Operand,
         dst_ty: AirTy,
-        expr: ExprId
+        expr: ExprId,
     ) -> Result<Operand, BuildError> {
         let src = self.operand_type(value)?;
         if src != dst_ty && self.is_integer(dst_ty)? && self.is_integer(src)? {
@@ -3593,8 +3903,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         &mut self,
         expr: ExprId,
         operand: Operand,
-    ) -> Result<Operand, BuildError>
-{
+    ) -> Result<Operand, BuildError> {
         let ty = self.operand_type(operand)?;
         let PNode::Pat(mut base, _) = self.node(ty)? else {
             return Ok(operand);
@@ -3674,7 +3983,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         ty: AirTy,
         op: BinOp,
         lhs: Operand,
-        rhs: Operand
+        rhs: Operand,
     ) -> Result<Operand, BuildError> {
         let place = self.temp(ty, expr)?;
         self.assign(place, Value::Binary { op, lhs, rhs }, self.span(expr))?;
@@ -3687,7 +3996,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
         cond: Operand,
         expected: bool,
         kind: AssertKind,
-        msg: &[Operand]
+        msg: &[Operand],
     ) -> Result<(), BuildError> {
         let span = self.span(expr);
         let next = self.block(BlockKind::Normal)?;
@@ -3782,9 +4091,14 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                 let signed_rem = reduce == BinOp::Rem && rhs_signed;
                 let count_ty = if signed_rem {
                     // Converting -1 to unsigned first adds 2^N before the remainder.
-                    let int = if rhs_width > 64 { blaze_typeck::IntTy::I128 } else { blaze_typeck::IntTy::I64 };
+                    let int = if rhs_width > 64 {
+                        blaze_typeck::IntTy::I128
+                    } else {
+                        blaze_typeck::IntTy::I64
+                    };
                     self.new_type(PNode::Int(int))?
-                } else if reduce == BinOp::Rem || rhs_width - u32::from(rhs_signed) < width.ilog2() {
+                } else if reduce == BinOp::Rem || rhs_width - u32::from(rhs_signed) < width.ilog2()
+                {
                     // The mask must fit the positive range too, or a later widening
                     // cast can sign-extend the reduced count (e.g. i3 into u8).
                     let unsigned = if rhs_width > 64 { UintTy::U128 } else { UintTy::U64 };
@@ -3829,8 +4143,7 @@ impl<'b> Lower<'b, '_, '_, '_, '_, '_> {
                     let first = self.emit_binary(expr, ty, BinOp::BitXor, lhs, result)?;
                     let second_base = if op == BinOp::Add { result } else { lhs };
                     let second = self.emit_binary(expr, ty, BinOp::BitXor, rhs, second_base)?;
-                    let overflow_bits =
-                        self.emit_binary(expr, ty, BinOp::BitAnd, first, second)?;
+                    let overflow_bits = self.emit_binary(expr, ty, BinOp::BitAnd, first, second)?;
                     let zero = self.constant(ty, ConstKind::Scalar { bits: 0 })?;
                     self.test_value(expr, BinOp::Lt, overflow_bits, zero)?
                 };
@@ -3961,9 +4274,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
 
     /// Pure type-only check (emits zero AIR) verifying `scrutinee` peels through `<= 256`
     /// references to `PNode::Str`, preventing double evaluation of `scrutinee` on fast-path bailout.
-    fn scrutinee_peels_to_str(&mut self, scrutinee: ExprId) -> Result<bool, BuildError>
-{
-    let alloc = alloc::alloc::Global;
+    fn scrutinee_peels_to_str(&mut self, scrutinee: ExprId) -> Result<bool, BuildError> {
+        let alloc = alloc::alloc::Global;
 
         let mut ty = self.adjusted_type(scrutinee, alloc)?;
         for _ in 0..256 {
@@ -3978,9 +4290,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         Ok(false)
     }
 
-    fn regex_str_place(&mut self, mut source: PlaceId) -> Result<Option<PlaceId>, BuildError>
-{
-    let alloc = alloc::alloc::Global;
+    fn regex_str_place(&mut self, mut source: PlaceId) -> Result<Option<PlaceId>, BuildError> {
+        let alloc = alloc::alloc::Global;
 
         for _ in 0..256 {
             let ty = self.place_row(source)?.ty;
@@ -4007,7 +4318,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         fail: Block,
         expr: ExprId,
     ) -> Result<(), BuildError> {
-    let alloc = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
 
         let Some(str_place) = self.regex_str_place(source, alloc)? else {
             return Err(BuildError::UnsupportedPat {
@@ -4015,13 +4326,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 what: "a regex pattern with an incompatible non-`str` scrutinee",
             });
         };
-        let pattern = self
-            .body
-            .regex_text_at(first, len)
-            .map_err(BuildError::Erasure)?;
+        let pattern = self.body.regex_text_at(first, len).map_err(BuildError::Erasure)?;
         let arms = [RegexArm { pattern }];
-        let report = check_regex_match(&arms, true, RegexDfaLimits::SHIPPED)
-            .map_err(|error| BuildError::UnsupportedPat {
+        let report = check_regex_match(&arms, true, RegexDfaLimits::SHIPPED).map_err(|error| {
+            BuildError::UnsupportedPat {
                 pat,
                 what: match error.kind {
                     RegexDfaErrorKind::Parse { .. } => "a regex pattern that failed to parse",
@@ -4030,7 +4338,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                     RegexDfaErrorKind::NfaStateBudgetExceeded => "a regex exceeding the NFA budget",
                     RegexDfaErrorKind::DfaStateBudgetExceeded => "a regex exceeding the DFA budget",
                 },
-            })?;
+            }
+        })?;
         if report.named_captures {
             return Err(BuildError::UnsupportedPat {
                 pat,
@@ -4039,7 +4348,15 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         }
         let matched = self.block(BlockKind::Normal)?;
         let span = self.pat_span(pat);
-        self.emit_compiled_regex_dispatch(&report.compiled, str_place, &[matched], fail, expr, span, alloc)?;
+        self.emit_compiled_regex_dispatch(
+            &report.compiled,
+            str_place,
+            &[matched],
+            fail,
+            expr,
+            span,
+            alloc,
+        )?;
         self.begin(matched)
     }
 
@@ -4054,13 +4371,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         arms_list: List,
         dest: PlaceId,
     ) -> Result<bool, BuildError> {
-    let alloc = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
 
-        let arms = self
-            .body
-            .arms
-            .get(super::list_range(arms_list)?)
-            .ok_or(malformed("AIR match arms"))?;
+        let arms =
+            self.body.arms.get(super::list_range(arms_list)?).ok_or(malformed("AIR match arms"))?;
         if arms.is_empty() || !self.scrutinee_peels_to_str(scrutinee, alloc)? {
             return Ok(false);
         }
@@ -4096,10 +4410,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 }
                 match self.pat(pid)? {
                     Pat::Regex { first, len } => {
-                        let pattern = self
-                            .body
-                            .regex_text_at(first, len)
-                            .map_err(BuildError::Erasure)?;
+                        let pattern =
+                            self.body.regex_text_at(first, len).map_err(BuildError::Erasure)?;
                         regex_arms.push(RegexArm { pattern });
                         regex_arm_owner.push(arm_idx);
                         arm_has_regex = true;
@@ -4121,9 +4433,16 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                             work.push(alt);
                         }
                     }
-                    Pat::Missing | Pat::Bind { ty: Some(_), .. } | Pat::Tuple { .. }
-                    | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::TupleStruct { .. }
-                    | Pat::Struct { .. } | Pat::Record { .. } | Pat::Slice { .. }
+                    Pat::Missing
+                    | Pat::Bind { ty: Some(_), .. }
+                    | Pat::Tuple { .. }
+                    | Pat::Lit(_)
+                    | Pat::NegLit(_)
+                    | Pat::Path(_)
+                    | Pat::TupleStruct { .. }
+                    | Pat::Struct { .. }
+                    | Pat::Record { .. }
+                    | Pat::Slice { .. }
                     | Pat::Range { .. } => return Ok(false),
                 }
             }
@@ -4164,7 +4483,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         let outer_defers = self.work.defers.len();
         let scrutinee_place = self.place_base(scrutinee, alloc)?;
         let Some(str_place) = self.regex_str_place(scrutinee_place, alloc)? else {
-            return Err(malformed("a regex match scrutinee whose type peeled to `str` failed deref"));
+            return Err(malformed(
+                "a regex match scrutinee whose type peeled to `str` failed deref",
+            ));
         };
 
         let join = self.block(BlockKind::Normal)?;
@@ -4203,7 +4524,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             alloc,
         )?;
 
-        for ((arm, &entry), &has_bindings) in arms.iter().zip(arm_entry_blocks.iter()).zip(arm_has_bindings.iter()) {
+        for ((arm, &entry), &has_bindings) in
+            arms.iter().zip(arm_entry_blocks.iter()).zip(arm_has_bindings.iter())
+        {
             let Some(entry) = entry else {
                 continue;
             };
@@ -4245,7 +4568,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         expr: ExprId,
         span: Span,
     ) -> Result<(), BuildError> {
-    let alloc = alloc::alloc::Global;
+        let alloc = alloc::alloc::Global;
 
         let len = self.pattern_len(str_place, expr, span, alloc)?;
         let usize_ty = self.operand_type(len)?;
@@ -4256,7 +4579,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         let cls = self.local(byte_ty, NonParamLocalKind::Temp(expr.0), true)?;
         let zero = self.constant(usize_ty, ConstKind::Scalar { bits: 0 })?;
         let one = self.constant(usize_ty, ConstKind::Scalar { bits: 1 })?;
-        let start = self.constant(u32_ty, ConstKind::Scalar { bits: u128::from(compiled.start) })?;
+        let start =
+            self.constant(u32_ty, ConstKind::Scalar { bits: u128::from(compiled.start) })?;
         self.assign(idx, Value::Use(zero), span)?;
         self.assign(state, Value::Use(start), span)?;
         let loop_head = self.block(BlockKind::Normal)?;
@@ -4267,27 +4591,41 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         self.begin(loop_head)?;
         let more = self.test_value(expr, BinOp::Lt, Operand::Copy(idx), len, alloc)?;
         self.test_switch(more, 0, accept, span)?;
-        let byte = self.project(str_place, Proj::Index(self.place_row(idx)?.local), byte_ty, alloc)?;
+        let byte =
+            self.project(str_place, Proj::Index(self.place_row(idx)?.local), byte_ty, alloc)?;
         let byte_local = self.local(byte_ty, NonParamLocalKind::Temp(expr.0), false)?;
         self.assign(byte_local, Value::Use(Operand::Copy(byte)), span)?;
-        self.assign(idx, Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: one }, span)?;
+        self.assign(
+            idx,
+            Value::Binary { op: BinOp::Add, lhs: Operand::Copy(idx), rhs: one },
+            span,
+        )?;
 
         let mut class_blocks = CapVec::<Block>::new();
         let num_classes = compiled.states.first().map_or(0, |s| s.transitions.len());
-        for _ in 0..num_classes { class_blocks.push(self.block(BlockKind::Normal)?); }
+        for _ in 0..num_classes {
+            class_blocks.push(self.block(BlockKind::Normal)?);
+        }
         let class_cases_start = ix(self.air.cases.len())?;
         for (byte, &class) in compiled.classes.iter().enumerate() {
-            if class == compiled.classes[0] { continue; }
-            let target = *class_blocks.get(usize::from(class)).ok_or(malformed("a regex byte class"))?;
+            if class == compiled.classes[0] {
+                continue;
+            }
+            let target =
+                *class_blocks.get(usize::from(class)).ok_or(malformed("a regex byte class"))?;
             self.air.cases.push(SwitchCase { value: (byte as u128), target });
         }
-        let default_class = *class_blocks.get(usize::from(compiled.classes[0]))
+        let default_class = *class_blocks
+            .get(usize::from(compiled.classes[0]))
             .ok_or(malformed("a default regex byte class"))?;
-        self.emit(StmtKind::SwitchInt {
-            on: Operand::Copy(byte_local),
-            cases: Range { start: class_cases_start, end: ix(self.air.cases.len())? },
-            otherwise: default_class,
-        }, span)?;
+        self.emit(
+            StmtKind::SwitchInt {
+                on: Operand::Copy(byte_local),
+                cases: Range { start: class_cases_start, end: ix(self.air.cases.len())? },
+                otherwise: default_class,
+            },
+            span,
+        )?;
         for (class, &block) in class_blocks.iter().enumerate() {
             self.begin(block)?;
             let value = self.constant(byte_ty, ConstKind::Scalar { bits: (class as u128) })?;
@@ -4303,7 +4641,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             dispatch_blocks.push(if s.dead { fallback } else { self.block(BlockKind::Normal)? });
         }
         for (index, s) in compiled.states.iter().enumerate() {
-            if s.dead { continue; }
+            if s.dead {
+                continue;
+            }
             let block = *next_blocks.get(index).ok_or(malformed("a regex next state"))?;
             self.begin(block)?;
             let value = self.constant(u32_ty, ConstKind::Scalar { bits: (index as u128) })?;
@@ -4315,30 +4655,44 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         for (index, &target) in dispatch_blocks.iter().enumerate() {
             self.air.cases.push(SwitchCase { value: (index as u128), target });
         }
-        self.emit(StmtKind::SwitchInt {
-            on: Operand::Copy(state),
-            cases: Range { start: state_cases_start, end: ix(self.air.cases.len())? },
-            otherwise: fallback,
-        }, span)?;
+        self.emit(
+            StmtKind::SwitchInt {
+                on: Operand::Copy(state),
+                cases: Range { start: state_cases_start, end: ix(self.air.cases.len())? },
+                otherwise: fallback,
+            },
+            span,
+        )?;
         for (index, s) in compiled.states.iter().enumerate() {
-            if s.dead { continue; }
+            if s.dead {
+                continue;
+            }
             self.begin(*dispatch_blocks.get(index).ok_or(malformed("a regex dispatch state"))?)?;
-            let default = *next_blocks.get(usize::try_from(*s.transitions.first()
-                .ok_or(malformed("an empty regex alphabet"))?).map_err(|_| malformed("a regex next index"))?)
+            let default = *next_blocks
+                .get(
+                    usize::try_from(
+                        *s.transitions.first().ok_or(malformed("an empty regex alphabet"))?,
+                    )
+                    .map_err(|_| malformed("a regex next index"))?,
+                )
                 .ok_or(malformed("a regex next state"))?;
             let cases_start = ix(self.air.cases.len())?;
             for (class, &next) in s.transitions.iter().enumerate().skip(1) {
-                let target = *next_blocks.get(usize::try_from(next).map_err(|_| malformed("a regex next index"))?)
+                let target = *next_blocks
+                    .get(usize::try_from(next).map_err(|_| malformed("a regex next index"))?)
                     .ok_or(malformed("a regex next state"))?;
                 if target != default {
                     self.air.cases.push(SwitchCase { value: (class as u128), target });
                 }
             }
-            self.emit(StmtKind::SwitchInt {
-                on: Operand::Copy(cls),
-                cases: Range { start: cases_start, end: ix(self.air.cases.len())? },
-                otherwise: default,
-            }, span)?;
+            self.emit(
+                StmtKind::SwitchInt {
+                    on: Operand::Copy(cls),
+                    cases: Range { start: cases_start, end: ix(self.air.cases.len())? },
+                    otherwise: default,
+                },
+                span,
+            )?;
         }
         self.begin(accept)?;
         let accept_start = ix(self.air.cases.len())?;
@@ -4348,13 +4702,15 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 self.air.cases.push(SwitchCase { value: (index as u128), target });
             }
         }
-        self.emit(StmtKind::SwitchInt {
-            on: Operand::Copy(state),
-            cases: Range { start: accept_start, end: ix(self.air.cases.len())? },
-            otherwise: fallback,
-        }, span)
+        self.emit(
+            StmtKind::SwitchInt {
+                on: Operand::Copy(state),
+                cases: Range { start: accept_start, end: ix(self.air.cases.len())? },
+                otherwise: fallback,
+            },
+            span,
+        )
     }
-
 }
 
 #[cfg(test)]
@@ -4363,10 +4719,6 @@ mod record_multi_spread_tests {
         BinOp, BuildError, CapVec, StructField, shift_upper_bound, signed_shift_count,
         wrapping_shift_reduction,
     };
-
-
-
-
 
     #[test]
     fn shift_bounds_fit_the_count_type_and_wrapping_preserves_valid_counts() {
@@ -4384,8 +4736,10 @@ mod record_multi_spread_tests {
     fn negative_wrapping_shift_counts_are_euclidean_for_u7() -> Result<(), BuildError> {
         fn evaluate<T>(op: BinOp, lhs: T, rhs: T) -> Result<T, BuildError>
         where
-            T: core::ops::Rem<Output = T> + core::ops::Shr<T, Output = T>
-                + core::ops::BitAnd<Output = T> + core::ops::Add<Output = T>,
+            T: core::ops::Rem<Output = T>
+                + core::ops::Shr<T, Output = T>
+                + core::ops::BitAnd<Output = T>
+                + core::ops::Add<Output = T>,
         {
             if op == BinOp::Rem {
                 Ok(lhs % rhs)
@@ -4421,6 +4775,4 @@ mod record_multi_spread_tests {
         assert_eq!(names.find_by(&fields, missing.0, |f| f.name == missing), None);
         Ok(())
     }
-
-
 }

@@ -1,21 +1,23 @@
 //! Single-pass scalar x86-64 selector. Each SSA index names a fixed frame home.
 //! This makes forward block references and calls independent of register state.
 
-use alloc::vec::Vec;
-use blaze_code::unwind::Frame;
-use blaze_lir::{Block, ConversionOp, FloatCond, IntCond, LegalOp, Op, Ty, View, Verified};
-use blaze_lir::func::{Conv, Ext, FnAttrs, ParamKind, ParamRec, RefId, Sig, SigId, SigRec};
-use blaze_tier::{Emitted, Machine, Names, Reloc, RelocKind, TierError};
-use crate::lower_shared::{ConversionPlan, ConversionReject, ConversionShape, emit_x64_fp_to_i128, i128_to_fp_name};
+use crate::lower_shared::{
+    ConversionPlan, ConversionReject, ConversionShape, emit_x64_fp_to_i128, i128_to_fp_name,
+};
 use crate::opt::CallMode;
-use crate::opt::enc_x64::{self as x64, Cc, RAX, RBP, RCX, RDI, RDX, RSI, RSP, R10, R11, XReg};
+use crate::opt::enc_x64::{self as x64, Cc, R10, R11, RAX, RBP, RCX, RDI, RDX, RSI, RSP, XReg};
 use crate::opt::x86_64::{
-    X64Abi, X64ArgLoc, X64EmitCtx, cc_of, emit_fp_to_integer, emit_int_to_fp,
-    emit_scalar_count, emit_scalar_div, emit_scalar_fcmp, emit_scalar_round,
-    emit_scalar_minmax, emit_x64_intrinsic_trap, extract_const_u64, mem_bytes_of,
-    next_x64_arg, patch_rel32, resolve_x64_func,
+    X64Abi, X64ArgLoc, X64EmitCtx, cc_of, emit_fp_to_integer, emit_int_to_fp, emit_scalar_count,
+    emit_scalar_div, emit_scalar_fcmp, emit_scalar_minmax, emit_scalar_round,
+    emit_x64_intrinsic_trap, extract_const_u64, mem_bytes_of, next_x64_arg, patch_rel32,
+    resolve_x64_func,
 };
 use crate::scalar::{align_u32, to_idx, u32_or_max as u32_of};
+use alloc::vec::Vec;
+use blaze_code::unwind::Frame;
+use blaze_lir::func::{Conv, Ext, FnAttrs, ParamKind, ParamRec, RefId, Sig, SigId, SigRec};
+use blaze_lir::{Block, ConversionOp, FloatCond, IntCond, LegalOp, Op, Ty, Verified, View};
+use blaze_tier::{Emitted, Machine, Names, Reloc, RelocKind, TierError};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TpdeX64Bail {
@@ -62,10 +64,14 @@ fn signature(sig: Sig<'_>) -> Result<(X64Abi, bool), Bail> {
         let ty = Ty(p.ty);
         match ParamKind::from_byte(p.kind) {
             Some(ParamKind::Value) if scalar_ty(ty) => {}
-            Some(ParamKind::Value) if ty == Ty::I128 && abi == X64Abi::SysV64
-                && (k < sig.params.len() || sig.rets.len() == 1) => {}
+            Some(ParamKind::Value)
+                if ty == Ty::I128
+                    && abi == X64Abi::SysV64
+                    && (k < sig.params.len() || sig.rets.len() == 1) => {}
             Some(ParamKind::Sret) if k == 0 && ty == Ty::PTR && sig.rets.is_empty() => {}
-            Some(ParamKind::Value | ParamKind::Sret | ParamKind::Byval) | None => return Err(Bail::Abi),
+            Some(ParamKind::Value | ParamKind::Sret | ParamKind::Byval) | None => {
+                return Err(Bail::Abi);
+            }
         }
     }
     Ok((abi, Conv::from_byte(sig.conv) == Some(Conv::BlazeResult)))
@@ -94,7 +100,11 @@ fn send_gpr(code: &mut Vec<u8>, p: &ParamRec, reg: XReg, src: i32) {
 /// move can destroy another source, since either all sources or all destinations
 /// are frame homes. R10 is outside both argument banks.
 fn arguments(
-    code: &mut Vec<u8>, view: &View<'_>, sig: Sig<'_>, abi: X64Abi, outgoing: Option<&[u32]>,
+    code: &mut Vec<u8>,
+    view: &View<'_>,
+    sig: Sig<'_>,
+    abi: X64Abi,
+    outgoing: Option<&[u32]>,
 ) -> Result<u32, Bail> {
     let (mut gp, mut fp, mut stack) = (0, 0, 0);
     for (k, p) in sig.params.iter().enumerate() {
@@ -120,10 +130,13 @@ fn arguments(
                 }
             }
             X64ArgLoc::Stack(off) => {
-                let base = if outgoing.is_some() { abi.shadow_bytes() } else { abi.incoming_stack_base() };
-                let disp = base.checked_add_unsigned(off).ok_or(Bail::Error(TierError::TooLarge {
-                    tier: blaze_tier::TierName::Fast, what: "x86-64 stack argument displacement",
-                }))?;
+                let base =
+                    if outgoing.is_some() { abi.shadow_bytes() } else { abi.incoming_stack_base() };
+                let disp =
+                    base.checked_add_unsigned(off).ok_or(Bail::Error(TierError::TooLarge {
+                        tier: blaze_tier::TierName::Fast,
+                        what: "x86-64 stack argument displacement",
+                    }))?;
                 if outgoing.is_some() {
                     send_gpr(code, p, R10, slot);
                     x64::store_disp(&mut *code, 8, R10, RSP, disp);
@@ -143,9 +156,12 @@ fn arguments(
                 }
             }
             X64ArgLoc::StackPair(off) => {
-                let base = if outgoing.is_some() { abi.shadow_bytes() } else { abi.incoming_stack_base() };
+                let base =
+                    if outgoing.is_some() { abi.shadow_bytes() } else { abi.incoming_stack_base() };
                 let disp = base.checked_add_unsigned(off).ok_or(Bail::Limit)?;
-                for (local, remote) in [(slot, disp), (high_home(view, slot), disp.checked_add(8).ok_or(Bail::Limit)?)] {
+                for (local, remote) in
+                    [(slot, disp), (high_home(view, slot), disp.checked_add(8).ok_or(Bail::Limit)?)]
+                {
                     if outgoing.is_some() {
                         x64::load_disp(&mut *code, 8, R10, RBP, local);
                         x64::store_disp(&mut *code, 8, R10, RSP, remote);
@@ -156,14 +172,20 @@ fn arguments(
                 }
             }
             X64ArgLoc::SysVByval { .. }
-            | X64ArgLoc::Win64ByvalGpr { .. } | X64ArgLoc::Win64ByvalStack { .. } => return Err(Bail::Abi),
+            | X64ArgLoc::Win64ByvalGpr { .. }
+            | X64ArgLoc::Win64ByvalStack { .. } => return Err(Bail::Abi),
         }
     }
     stack.checked_add_signed(abi.shadow_bytes()).ok_or(Bail::Limit)
 }
 
 fn results(
-    code: &mut Vec<u8>, view: &View<'_>, sig: Sig<'_>, carry: bool, homes: &[i32; 2], returning: bool,
+    code: &mut Vec<u8>,
+    view: &View<'_>,
+    sig: Sig<'_>,
+    carry: bool,
+    homes: &[i32; 2],
+    returning: bool,
 ) {
     if carry {
         let &[first, second] = homes;
@@ -220,8 +242,12 @@ fn results(
 /// Reuse the outgoing area for phi copies. All reads precede every write,
 /// including on self edges that permute their own block parameters.
 fn edge(
-    code: &mut Vec<u8>, view: View<'_>, at: usize, patches: &mut alloc::vec::Vec<(usize, u32)>,
-    outgoing: &mut u32, next_block: Option<u32>
+    code: &mut Vec<u8>,
+    view: View<'_>,
+    at: usize,
+    patches: &mut alloc::vec::Vec<(usize, u32)>,
+    outgoing: &mut u32,
+    next_block: Option<u32>,
 ) -> Result<(), Bail> {
     let target = *view.extra.get(at).ok_or(Bail::Abi)?;
     let n = *view.extra.get(at + 1).ok_or(Bail::Abi)?;
@@ -287,14 +313,19 @@ fn postorder(view: View<'_>) -> Result<alloc::vec::Vec<u32>, Bail> {
 }
 
 pub(crate) fn emit(
-    func: Verified<'_>, names: &dyn Names, machine: Machine, call_mode: CallMode,
+    func: Verified<'_>,
+    names: &dyn Names,
+    machine: Machine,
+    call_mode: CallMode,
 ) -> Result<Emitted, Bail> {
     let view = func.view();
     if view.head.ptr_bits != 64 || view.head.attrs & FnAttrs::NAKED != 0 || view.blocks() == 0 {
         return Err(Bail::Abi);
     }
-    if view.len() > to_idx(MAX_FRAME / 8) || view.slots.len() > 128
-        || view.blocks() > MAX_BLOCKS || view.extra.len() > 16_384
+    if view.len() > to_idx(MAX_FRAME / 8)
+        || view.slots.len() > 128
+        || view.blocks() > MAX_BLOCKS
+        || view.extra.len() > 16_384
     {
         return Err(Bail::Limit);
     }
@@ -302,7 +333,10 @@ pub(crate) fn emit(
 }
 
 fn emit_body(
-    view: View<'_>, names: &dyn Names, machine: Machine, call_mode: CallMode,
+    view: View<'_>,
+    names: &dyn Names,
+    machine: Machine,
+    call_mode: CallMode,
 ) -> Result<Emitted, Bail> {
     let sig = view.sig(SigId(view.head.sig));
     let (abi, entry_carry) = signature(sig)?;
@@ -371,13 +405,21 @@ fn emit_body(
                     return Err(Bail::Abi);
                 }
                 let args = view.extra.get(at + 3..at + 3 + callee.params.len()).ok_or(Bail::Abi)?;
-                outgoing = outgoing.max(arguments(&mut code, &view, callee, callee_abi, Some(args))?);
+                outgoing =
+                    outgoing.max(arguments(&mut code, &view, callee, callee_abi, Some(args))?);
                 if op == Op::Call {
                     let rec = view.reference(RefId(*view.extra.get(at).ok_or(Bail::Abi)?));
-                    let target = resolve_x64_func(names, rec.place, &mut out, i).map_err(Bail::Error)?;
+                    let target =
+                        resolve_x64_func(names, rec.place, &mut out, i).map_err(Bail::Error)?;
                     relocated_call(&mut code, &mut out, call_mode, target);
                 } else {
-                    x64::load_disp(&mut code, 8, R11, RBP, home(*view.extra.get(at).ok_or(Bail::Abi)?));
+                    x64::load_disp(
+                        &mut code,
+                        8,
+                        R11,
+                        RBP,
+                        home(*view.extra.get(at).ok_or(Bail::Abi)?),
+                    );
                     x64::call_r64(&mut code, R11);
                 }
                 if callee.rets.len() == 2 {
@@ -387,12 +429,20 @@ fn emit_body(
                     locals = align_u32(locals, 8).ok_or(Bail::Limit)? + 8;
                     *second.as_mut_slice().get_mut(i).ok_or(Bail::Abi)? = -locals.cast_signed();
                 }
-                results(&mut code, &view, callee, callee_carry, &[dst, -locals.cast_signed()], false);
+                results(
+                    &mut code,
+                    &view,
+                    callee,
+                    callee_carry,
+                    &[dst, -locals.cast_signed()],
+                    false,
+                );
                 continue;
             }
             if ty == Ty::I128 {
                 if matches!(op, Op::Iconst | Op::IconstWide) {
-                    let (lo, hi) = crate::opt::misel::extract_const_i128(&view, i).ok_or(Bail::Unsupported(op))?;
+                    let (lo, hi) = crate::opt::misel::extract_const_i128(&view, i)
+                        .ok_or(Bail::Unsupported(op))?;
                     for (word, disp) in [(lo, dst), (hi, high_home(&view, dst))] {
                         x64::mov_imm64(&mut code, R10, word);
                         x64::store_disp(&mut code, 8, R10, RBP, disp);
@@ -409,11 +459,19 @@ fn emit_body(
                 continue;
             }
             if op == Op::SlotAddr {
-                x64::lea_base_disp(&mut code, true, R10, RBP, *slots.as_slice().get(at).ok_or(Bail::Abi)?);
+                x64::lea_base_disp(
+                    &mut code,
+                    true,
+                    R10,
+                    RBP,
+                    *slots.as_slice().get(at).ok_or(Bail::Abi)?,
+                );
                 x64::store_disp(&mut code, 8, R10, RBP, dst);
             } else if matches!(op, Op::DataAddr | Op::FuncAddr) {
-                crate::opt::x86_64::emit_symbol_addr(&mut code, &mut out, &view, names, i, R10, &mut rows)
-                    .map_err(Bail::Error)?;
+                crate::opt::x86_64::emit_symbol_addr(
+                    &mut code, &mut out, &view, names, i, R10, &mut rows,
+                )
+                .map_err(Bail::Error)?;
                 x64::store_disp(&mut code, 8, R10, RBP, dst);
             } else if op == Op::Project {
                 let src = *view.extra.get(at).ok_or(Bail::Abi)?;
@@ -469,7 +527,11 @@ fn emit_body(
                     *slot = home(*view.extra.get(at + 1 + k).ok_or(Bail::Abi)?);
                 }
                 results(&mut code, &view, sig, entry_carry, &homes, true);
-                if sig.params.first().is_some_and(|p| ParamKind::from_byte(p.kind) == Some(ParamKind::Sret)) {
+                if sig
+                    .params
+                    .first()
+                    .is_some_and(|p| ParamKind::from_byte(p.kind) == Some(ParamKind::Sret))
+                {
                     x64::load_disp(&mut code, 8, RAX, RBP, home(0));
                 }
                 if abi == X64Abi::Win64 {
@@ -484,7 +546,12 @@ fn emit_body(
                 }
                 x64::ret(&mut code);
             } else if op == Op::Unreachable {
-                emit_x64_intrinsic_trap(&mut code, &mut out, Some(offsets.get(to_idx(b)).ok_or(Bail::Abi)?.1)).map_err(Bail::Error)?;
+                emit_x64_intrinsic_trap(
+                    &mut code,
+                    &mut out,
+                    Some(offsets.get(to_idx(b)).ok_or(Bail::Abi)?.1),
+                )
+                .map_err(Bail::Error)?;
             } else if op == Op::Trap {
                 x64::ud2(&mut code);
             } else {
@@ -496,9 +563,13 @@ fn emit_body(
     if frame > MAX_FRAME {
         return Err(Bail::Limit);
     }
-    code.as_mut_slice().get_mut(frame_at..frame_at + 4).ok_or(Bail::Limit)?.copy_from_slice(&frame.to_le_bytes());
+    code.as_mut_slice()
+        .get_mut(frame_at..frame_at + 4)
+        .ok_or(Bail::Limit)?
+        .copy_from_slice(&frame.to_le_bytes());
     for &(at, target) in patches.as_slice() {
-        patch_rel32(code.as_mut_slice(), at, offsets.get(to_idx(target)).ok_or(Bail::Abi)?.0).map_err(Bail::Error)?;
+        patch_rel32(code.as_mut_slice(), at, offsets.get(to_idx(target)).ok_or(Bail::Abi)?.0)
+            .map_err(Bail::Error)?;
     }
     out.frame = frame;
     out.unwind_frame = Some(Frame::PLAIN);
@@ -506,9 +577,7 @@ fn emit_body(
     Ok(out)
 }
 
-fn relocated_call(
-    code: &mut Vec<u8>, out: &mut Emitted, call_mode: CallMode, target: u32
-) {
+fn relocated_call(code: &mut Vec<u8>, out: &mut Emitted, call_mode: CallMode, target: u32) {
     let (disp, kind) = match call_mode {
         CallMode::GotSlot => (x64::call_rip_got(&mut *code), RelocKind::GotPc32),
         CallMode::DirectBl => (x64::call_rel32(&mut *code), RelocKind::Pc32),
@@ -521,8 +590,13 @@ fn relocated_call(
 /// cross register classes. Win64 uses volatile xmm0..2. Only SysV may
 /// call the compiler-rt i128 helpers and use their extra scratch registers.
 fn scalar(
-    code: &mut Vec<u8>, view: View<'_>, i: usize, features: u64, abi: X64Abi,
-    call_mode: CallMode, out: &mut Emitted,
+    code: &mut Vec<u8>,
+    view: View<'_>,
+    i: usize,
+    features: u64,
+    abi: X64Abi,
+    call_mode: CallMode,
+    out: &mut Emitted,
 ) -> Result<(), Bail> {
     let op = view.op(i);
     let ty = Ty(*view.tys.get(i).ok_or(Bail::Abi)?);
@@ -534,8 +608,10 @@ fn scalar(
     let data = *view.data.get(i).ok_or(Bail::Abi)?;
     let arg = |k: usize| view.extra.get(to_idx(data) + k).copied().ok_or(Bail::Unsupported(op));
     let ty_of = |v: u32| view.tys.get(to_idx(v)).copied().map(Ty).ok_or(Bail::Unsupported(op));
-    let memory_width = |ty: Ty| mem_bytes_of(ty).map(|(bytes, _)| bytes).ok_or(Bail::Unsupported(op));
-    let get = |code: &mut Vec<u8>, reg: XReg, v: u32| x64::load_disp(&mut *code, 8, reg, RBP, home(v));
+    let memory_width =
+        |ty: Ty| mem_bytes_of(ty).map(|(bytes, _)| bytes).ok_or(Bail::Unsupported(op));
+    let get =
+        |code: &mut Vec<u8>, reg: XReg, v: u32| x64::load_disp(&mut *code, 8, reg, RBP, home(v));
     let binary = |code: &mut Vec<u8>| -> Result<(), Bail> {
         get(code, R10, arg(0)?);
         get(code, R11, arg(1)?);
@@ -578,11 +654,19 @@ fn scalar(
     match op.legal_op() {
         LegalOp::Null | LegalOp::Uninit => x64::mov_imm64(&mut *code, R10, 0),
         LegalOp::Iconst | LegalOp::IconstWide => {
-            x64::mov_imm64(&mut *code, R10, extract_const_u64(&view, i).ok_or(Bail::Unsupported(op))?);
+            x64::mov_imm64(
+                &mut *code,
+                R10,
+                extract_const_u64(&view, i).ok_or(Bail::Unsupported(op))?,
+            );
         }
         LegalOp::Fconst => x64::mov_imm64(&mut *code, R10, u64::from(data)),
-        LegalOp::FconstWide => x64::mov_imm64(&mut *code, R10, u64::from(arg(0)?) | (u64::from(arg(1)?) << 32)),
-        LegalOp::Freeze | LegalOp::PtrAddr | LegalOp::Expose | LegalOp::FromExposed => get(code, R10, data),
+        LegalOp::FconstWide => {
+            x64::mov_imm64(&mut *code, R10, u64::from(arg(0)?) | (u64::from(arg(1)?) << 32))
+        }
+        LegalOp::Freeze | LegalOp::PtrAddr | LegalOp::Expose | LegalOp::FromExposed => {
+            get(code, R10, data)
+        }
         LegalOp::PtrWithAddr => get(code, R10, arg(1)?),
         LegalOp::Load => {
             let bytes = memory_width(ty)?;
@@ -826,7 +910,12 @@ fn scalar(
             x64::alu_rr(&mut *code, wide, 0x21, R11, RAX);
             x64::alu_rr(&mut *code, wide, 0x31, R10, R11);
         }
-        LegalOp::Sqrt | LegalOp::Floor | LegalOp::Ceil | LegalOp::Ftrunc | LegalOp::Nearest | LegalOp::Fround => {
+        LegalOp::Sqrt
+        | LegalOp::Floor
+        | LegalOp::Ceil
+        | LegalOp::Ftrunc
+        | LegalOp::Nearest
+        | LegalOp::Fround => {
             x64::load_fp_disp(&mut *code, wide, 0, RBP, home(data));
             if op == Op::Sqrt {
                 x64::sqrts(&mut *code, wide, 0, 0);
@@ -894,7 +983,8 @@ fn scalar(
                         get(code, R10, data);
                         // The shared emitter explicitly clears unsigned high bits
                         // after loading the home, including MOV r10d,r10d for u32.
-                        emit_int_to_fp(code, wide, signed, src.bits(64), 0, R10).map_err(Bail::Error)?;
+                        emit_int_to_fp(code, wide, signed, src.bits(64), 0, R10)
+                            .map_err(Bail::Error)?;
                     }
                     x64::mov_xmm_to_gpr(&mut *code, wide, R10, 0);
                 }
@@ -909,7 +999,8 @@ fn scalar(
                         emit_x64_fp_to_i128(code, signed, double, |buf, name| {
                             let target = out.outside(name);
                             relocated_call(buf, out, call_mode, target);
-                        }).map_err(Bail::Error)?;
+                        })
+                        .map_err(Bail::Error)?;
                         x64::store_disp(&mut *code, 8, RDX, RBP, hi);
                         x64::mov_rr(&mut *code, true, R10, RAX);
                     } else {
@@ -920,20 +1011,77 @@ fn scalar(
                 }
             }
         }
-        LegalOp::Param | LegalOp::Vconst | LegalOp::UaddOverflow | LegalOp::SaddOverflow
-        | LegalOp::UsubOverflow | LegalOp::SsubOverflow | LegalOp::UmulOverflow | LegalOp::SmulOverflow | LegalOp::Frem
-        | LegalOp::Assume | LegalOp::FuncAddr
-        | LegalOp::DataAddr | LegalOp::TlsAddr | LegalOp::SlotAddr | LegalOp::SlotLive | LegalOp::SlotDead
-        | LegalOp::Memmove | LegalOp::Memcmp | LegalOp::AtomicLoad | LegalOp::AtomicStore | LegalOp::AtomicRmw
-        | LegalOp::Cmpxchg | LegalOp::Fence | LegalOp::Splat | LegalOp::Extract | LegalOp::Insert | LegalOp::Shuffle | LegalOp::Swizzle
-        | LegalOp::ReduceAdd | LegalOp::ReduceMul | LegalOp::ReduceAnd | LegalOp::ReduceOr | LegalOp::ReduceXor | LegalOp::ReduceUmin
-        | LegalOp::ReduceUmax | LegalOp::ReduceSmin | LegalOp::ReduceSmax | LegalOp::ReduceFadd | LegalOp::ReduceFmul
-        | LegalOp::ReduceFmin | LegalOp::ReduceFmax | LegalOp::Bitmask | LegalOp::Call | LegalOp::CallIndirect | LegalOp::TargetIntrinsic | LegalOp::Asm | LegalOp::Project
-        | LegalOp::FrameAddress | LegalOp::ReturnAddress | LegalOp::StackPointer | LegalOp::Jump | LegalOp::Br | LegalOp::Switch
-        | LegalOp::Return | LegalOp::Unreachable | LegalOp::Trap | LegalOp::Resume | LegalOp::Invoke | LegalOp::InvokeIndirect
-        | LegalOp::TailCall | LegalOp::TailCallIndirect | LegalOp::AsmBr | LegalOp::NonCpu(_) | LegalOp::DynAlloca | LegalOp::StackSave | LegalOp::StackRestore => return Err(Bail::Unsupported(op)),
+        LegalOp::Param
+        | LegalOp::Vconst
+        | LegalOp::UaddOverflow
+        | LegalOp::SaddOverflow
+        | LegalOp::UsubOverflow
+        | LegalOp::SsubOverflow
+        | LegalOp::UmulOverflow
+        | LegalOp::SmulOverflow
+        | LegalOp::Frem
+        | LegalOp::Assume
+        | LegalOp::FuncAddr
+        | LegalOp::DataAddr
+        | LegalOp::TlsAddr
+        | LegalOp::SlotAddr
+        | LegalOp::SlotLive
+        | LegalOp::SlotDead
+        | LegalOp::Memmove
+        | LegalOp::Memcmp
+        | LegalOp::AtomicLoad
+        | LegalOp::AtomicStore
+        | LegalOp::AtomicRmw
+        | LegalOp::Cmpxchg
+        | LegalOp::Fence
+        | LegalOp::Splat
+        | LegalOp::Extract
+        | LegalOp::Insert
+        | LegalOp::Shuffle
+        | LegalOp::Swizzle
+        | LegalOp::ReduceAdd
+        | LegalOp::ReduceMul
+        | LegalOp::ReduceAnd
+        | LegalOp::ReduceOr
+        | LegalOp::ReduceXor
+        | LegalOp::ReduceUmin
+        | LegalOp::ReduceUmax
+        | LegalOp::ReduceSmin
+        | LegalOp::ReduceSmax
+        | LegalOp::ReduceFadd
+        | LegalOp::ReduceFmul
+        | LegalOp::ReduceFmin
+        | LegalOp::ReduceFmax
+        | LegalOp::Bitmask
+        | LegalOp::Call
+        | LegalOp::CallIndirect
+        | LegalOp::TargetIntrinsic
+        | LegalOp::Asm
+        | LegalOp::Project
+        | LegalOp::FrameAddress
+        | LegalOp::ReturnAddress
+        | LegalOp::StackPointer
+        | LegalOp::Jump
+        | LegalOp::Br
+        | LegalOp::Switch
+        | LegalOp::Return
+        | LegalOp::Unreachable
+        | LegalOp::Trap
+        | LegalOp::Resume
+        | LegalOp::Invoke
+        | LegalOp::InvokeIndirect
+        | LegalOp::TailCall
+        | LegalOp::TailCallIndirect
+        | LegalOp::AsmBr
+        | LegalOp::NonCpu(_)
+        | LegalOp::DynAlloca
+        | LegalOp::StackSave
+        | LegalOp::StackRestore => return Err(Bail::Unsupported(op)),
     }
-    if ty.is_int() && bits < 64 && !matches!(op, Op::Icmp | Op::Fcmp | Op::Load | Op::Select | Op::FptoUi | Op::FptoSi) {
+    if ty.is_int()
+        && bits < 64
+        && !matches!(op, Op::Icmp | Op::Fcmp | Op::Load | Op::Select | Op::FptoUi | Op::FptoSi)
+    {
         X64EmitCtx::narrow_x64(&mut *code, R10, bits);
     }
     x64::store_disp(&mut *code, 8, R10, RBP, home(u32_of(i)));
@@ -999,7 +1147,8 @@ mod tests {
                 }
                 assert!(out.relocs.is_empty());
                 // Check the SSE precision prefix and register form on non-x86 hosts too.
-                let prefix = if from == Ty::F64 || (from.is_int() && to == Ty::F64) { 0xf2 } else { 0xf3 };
+                let prefix =
+                    if from == Ty::F64 || (from.is_int() && to == Ty::F64) { 0xf2 } else { 0xf3 };
                 if matches!(op, Op::SitoFp | Op::UitoFp | Op::FptoSi | Op::FptoUi) {
                     let cvt = if from.is_int() {
                         let rex = if op == Op::SitoFp && from.bits(64) < 64 { 0x41 } else { 0x49 };
@@ -1007,7 +1156,10 @@ mod tests {
                     } else {
                         [prefix, 0x4c, 0x0f, 0x2c, 0xd0]
                     };
-                    assert!(code.windows(5).any(|w| w == cvt), "{op:?} {from:?} -> {to:?} {flags:?}");
+                    assert!(
+                        code.windows(5).any(|w| w == cvt),
+                        "{op:?} {from:?} -> {to:?} {flags:?}"
+                    );
                     if op == Op::UitoFp && from.bits(64) < 64 {
                         let sequences: &[(Ty, &[u8])] = &[
                             (Ty::I1, &[0x41, 0x83, 0xe2, 1]),
@@ -1015,8 +1167,13 @@ mod tests {
                             (Ty::I16, &[0x45, 0x0f, 0xb7, 0xd2]),
                             (Ty::I32, &[0x45, 0x89, 0xd2]),
                         ];
-                        let clean = must_some(sequences.iter().find_map(|&(ty, bytes)| (from == ty).then_some(bytes)));
-                        assert!(code.windows(clean.len() + cvt.len()).any(|w| w.starts_with(clean) && w.ends_with(&cvt)));
+                        let clean = must_some(
+                            sequences.iter().find_map(|&(ty, bytes)| (from == ty).then_some(bytes)),
+                        );
+                        assert!(
+                            code.windows(clean.len() + cvt.len())
+                                .any(|w| w.starts_with(clean) && w.ends_with(&cvt))
+                        );
                     }
                 } else if matches!(op, Op::Fpext | Op::Fptrunc) {
                     assert!(code.windows(4).any(|w| w == [prefix, 0x0f, 0x5a, 0xc0]));
@@ -1069,15 +1226,21 @@ mod tests {
         check(Op::FromExposed, Ty::I64, Ty::PTR, Flags::NONE);
         for &op in blaze_lir::ALL_OPS {
             let exercised = *must_some(emitted.get(usize::from(op.to_byte())));
-            assert_eq!(exercised, matches!(op.legal_op(),
-                blaze_lir::LegalOp::Conversion(_) | blaze_lir::LegalOp::PtrAddr
-                | blaze_lir::LegalOp::Expose | blaze_lir::LegalOp::FromExposed), "{op:?}");
+            assert_eq!(
+                exercised,
+                matches!(
+                    op.legal_op(),
+                    blaze_lir::LegalOp::Conversion(_)
+                        | blaze_lir::LegalOp::PtrAddr
+                        | blaze_lir::LegalOp::Expose
+                        | blaze_lir::LegalOp::FromExposed
+                ),
+                "{op:?}"
+            );
         }
     }
 
-    fn stack_to_float(
-        op: Op, float: Ty,
-    ) -> blaze_lir::VerifiedFunc {
+    fn stack_to_float(op: Op, float: Ty) -> blaze_lir::VerifiedFunc {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I128); 4], &[Param::of(float)]);
         b.set_signature(sig);
@@ -1107,13 +1270,16 @@ mod tests {
     #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
     mod sysv_wide {
         use super::{
-            BASELINE, BlockKind, Builder, Callee, CallMode, Conv, Flags, Full, Op, Param,
+            BASELINE, BlockKind, Builder, CallMode, Callee, Conv, Flags, Full, Op, Param,
             RelocKind, Symbol, Ty, Variadic, emit, must_ok, must_some, stack_to_float,
         };
         use crate::Routine;
         use crate::tests::{FUEL, addr_u64};
         use blaze_launch_rt::exec::Executable;
-        use blaze_lir::{VerifiedFunc, eval::{self, Outcome, Val}};
+        use blaze_lir::{
+            VerifiedFunc,
+            eval::{self, Outcome, Val},
+        };
 
         // SAFETY: compiler runtime signatures for SysV x86-64. Taking the addresses
         // directly also works when the runtime is linked into the test executable.
@@ -1142,7 +1308,11 @@ mod tests {
                 code.copy_from_slice(&out.code);
                 got.copy_from_slice(&addr_u64(entry).to_le_bytes());
                 let offset = must_some(got.as_ptr().addr().checked_sub(code.as_ptr().addr()));
-                must_ok(crate::opt::x86_64::patch_rel32(code, must_ok(usize::try_from(r.at)), offset));
+                must_ok(crate::opt::x86_64::patch_rel32(
+                    code,
+                    must_ok(usize::try_from(r.at)),
+                    offset,
+                ));
             }))
         }
 
@@ -1159,22 +1329,33 @@ mod tests {
                 // Halfway and one sticky bit beyond it at 2^64 expose a lost low word.
                 let half = if float == Ty::F64 { 1u128 << 11 } else { 1u128 << 40 };
                 for x in [
-                    0, 1, u128::from(u64::MAX), (1 << 64) + half, (1 << 64) + half + 1,
+                    0,
+                    1,
+                    u128::from(u64::MAX),
+                    (1 << 64) + half,
+                    (1 << 64) + half + 1,
                     0x0123_4567_89ab_cdef_fedc_ba98_7654_3210,
                     0xfedc_ba98_7654_3210_0123_4567_89ab_cdef,
-                    (1 << 127) - 1, 1 << 127, u128::MAX,
+                    (1 << 127) - 1,
+                    1 << 127,
+                    u128::MAX,
                 ] {
                     let args = [0x1111_2222_3333_4444_5555_6666_7777_8888, 2, 3, x];
                     let [a, b, c, d] = args;
-                    let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args.map(Val::Int), FUEL))
-                    else { panic!("expected a float result") };
+                    let Outcome::Returned(vals) =
+                        must_ok(eval::run_in(func.view(), &args.map(Val::Int), FUEL))
+                    else {
+                        panic!("expected a float result")
+                    };
                     let actual = if float == Ty::F64 {
                         // SAFETY: four SysV pairs, last on stack, returning the selected XMM0 width.
-                        let run: extern "C" fn(u128, u128, u128, u128) -> f64 = unsafe { exec.as_fn() };
+                        let run: extern "C" fn(u128, u128, u128, u128) -> f64 =
+                            unsafe { exec.as_fn() };
                         u128::from(run(a, b, c, d).to_bits())
                     } else {
                         // SAFETY: same live mapping contract with the f32 result signature.
-                        let run: extern "C" fn(u128, u128, u128, u128) -> f32 = unsafe { exec.as_fn() };
+                        let run: extern "C" fn(u128, u128, u128, u128) -> f32 =
+                            unsafe { exec.as_fn() };
                         u128::from(run(a, b, c, d).to_bits())
                     };
                     assert_eq!(vals.as_slice(), &[Val::Int(actual)], "{op:?} {float:?} {x:#x}");
@@ -1191,7 +1372,8 @@ mod tests {
                 (Op::FptoUi, Ty::F64, Routine::Fixunsdfti, __fixunsdfti as *const ()),
             ] {
                 let mut b = Builder::<Full>::new(64);
-                let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(float)], &[Param::of(Ty::I128)]);
+                let sig =
+                    b.sig(Conv::SysV64, Variadic::No, &[Param::of(float)], &[Param::of(Ty::I128)]);
                 b.set_signature(sig);
                 let block = b.create_block(BlockKind::Normal);
                 b.begin(block);
@@ -1203,7 +1385,9 @@ mod tests {
                 let check = |bits: u64| {
                     let args = [Val::Int(u128::from(bits))];
                     let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args, FUEL))
-                    else { panic!("expected an integer pair") };
+                    else {
+                        panic!("expected an integer pair")
+                    };
                     let actual = if float == Ty::F64 {
                         // SAFETY: the mapping takes f64 in XMM0 and returns the full RDX:RAX pair.
                         let run: extern "C" fn(f64) -> u128 = unsafe { exec.as_fn() };
@@ -1215,12 +1399,30 @@ mod tests {
                     };
                     assert_eq!(vals.as_slice(), &[Val::Int(actual)], "{op:?} {float:?} {bits:#x}");
                 };
-                for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -3.75, -1.0, -0.75, -0.0, 0.0, 3.75] {
-                    check(if float == Ty::F64 { f64::from(x).to_bits() } else { u64::from(x.to_bits()) });
+                for x in [
+                    f32::NAN,
+                    f32::INFINITY,
+                    f32::NEG_INFINITY,
+                    -3.75,
+                    -1.0,
+                    -0.75,
+                    -0.0,
+                    0.0,
+                    3.75,
+                ] {
+                    check(if float == Ty::F64 {
+                        f64::from(x).to_bits()
+                    } else {
+                        u64::from(x.to_bits())
+                    });
                 }
                 // 2^64 + 1 ulp sets both result words. 2^128 encodes +inf for f32.
                 for exponent in [64, 127, 128] {
-                    let power = if float == Ty::F64 { (1023u64 + exponent) << 52 } else { (127u64 + exponent) << 23 };
+                    let power = if float == Ty::F64 {
+                        (1023u64 + exponent) << 52
+                    } else {
+                        (127u64 + exponent) << 23
+                    };
                     for bits in [power - 1, power, power + 1] {
                         check(bits);
                         check(bits | (1 << (float.bits(64) - 1)));
@@ -1247,7 +1449,12 @@ mod tests {
                     b.begin(entry);
                     let mut x = b.param(Ty::I64);
                     if from.bits(64) < 64 {
-                        x = b.convert(Op::Trunc, Flags::NONE, if to_float { int } else { Ty::I32 }, x);
+                        x = b.convert(
+                            Op::Trunc,
+                            Flags::NONE,
+                            if to_float { int } else { Ty::I32 },
+                            x,
+                        );
                     }
                     if !to_float {
                         x = b.convert(Op::Bitcast, Flags::NONE, float, x);
@@ -1269,23 +1476,55 @@ mod tests {
                     let run: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
                     let check = |input: u64| {
                         let args = [Val::Int(u128::from(input))];
-                        let Outcome::Returned(vals) = must_ok(
-                            eval::run_in(func.view(), &args, crate::tests::FUEL),
-                        )
-                        else { panic!("expected a conversion result") };
-                        assert_eq!(vals.as_slice(), &[Val::Int(u128::from(run(input)))], "{op:?} {int:?} {float:?} {input:#x}");
+                        let Outcome::Returned(vals) =
+                            must_ok(eval::run_in(func.view(), &args, crate::tests::FUEL))
+                        else {
+                            panic!("expected a conversion result")
+                        };
+                        assert_eq!(
+                            vals.as_slice(),
+                            &[Val::Int(u128::from(run(input)))],
+                            "{op:?} {int:?} {float:?} {input:#x}"
+                        );
                     };
                     if to_float {
                         // Both halfway cases at 2^63, plus one sticky bit.
-                        for x in [0, 1, u64::from(u32::MAX), 1 << 63, (1 << 63) + 1025, (1 << 63) + (1 << 39) + 1, u64::MAX] {
+                        for x in [
+                            0,
+                            1,
+                            u64::from(u32::MAX),
+                            1 << 63,
+                            (1 << 63) + 1025,
+                            (1 << 63) + (1 << 39) + 1,
+                            u64::MAX,
+                        ] {
                             check(x);
                         }
                     } else {
-                        for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -129.5, -1.0, -0.0, 1.0, 127.5, 256.0, 65536.0] {
-                            check(if float == Ty::F64 { f64::from(x).to_bits() } else { u64::from(x.to_bits()) });
+                        for x in [
+                            f32::NAN,
+                            f32::INFINITY,
+                            f32::NEG_INFINITY,
+                            -129.5,
+                            -1.0,
+                            -0.0,
+                            1.0,
+                            127.5,
+                            256.0,
+                            65536.0,
+                        ] {
+                            check(if float == Ty::F64 {
+                                f64::from(x).to_bits()
+                            } else {
+                                u64::from(x.to_bits())
+                            });
                         }
                         for exp in [31, 32, 63, 64] {
-                            let power = if float == Ty::F64 { (1023u64 + exp) << 52 } else { (127u64 + exp) << 23 };
+                            let power = if float == Ty::F64 {
+                                (1023u64 + exp) << 52
+                            } else {
+                                (127u64 + exp) << 23
+                            };
                             for bits in [power - 1, power, power + 1] {
                                 check(bits);
                                 check(bits | (1 << (float.bits(64) - 1)));
@@ -1317,8 +1556,16 @@ mod tests {
         };
         for int in [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64] {
             for op in [
-                Op::Umulhi, Op::Smulhi, Op::UaddSat, Op::SaddSat, Op::UsubSat, Op::SsubSat,
-                Op::Umin, Op::Umax, Op::Smin, Op::Smax,
+                Op::Umulhi,
+                Op::Smulhi,
+                Op::UaddSat,
+                Op::SaddSat,
+                Op::UsubSat,
+                Op::SsubSat,
+                Op::Umin,
+                Op::Umax,
+                Op::Smin,
+                Op::Smax,
             ] {
                 check(int, op);
             }
@@ -1344,7 +1591,9 @@ mod tests {
             let result = b.call(Flags::NONE, callee, sig, &args);
             b.ret(&[result]);
             let func = must_ok(b.finish_verified());
-            for (mode, kind) in [(CallMode::DirectBl, RelocKind::Pc32), (CallMode::GotSlot, RelocKind::GotPc32)] {
+            for (mode, kind) in
+                [(CallMode::DirectBl, RelocKind::Pc32), (CallMode::GotSlot, RelocKind::GotPc32)]
+            {
                 let out = must_ok(emit(func.verified(), &Callee, BASELINE, mode));
                 let code = out.code.as_slice();
                 assert!(out.is_x86_64);
@@ -1373,8 +1622,13 @@ mod tests {
                     assert!(has(&[0xf2, 0x0f, 0x10, 0x5d, 0xe0]));
                     assert!(code.ends_with(&[0x48, 0x8d, 0x65, 0, 0x5d, 0xc3]));
                     assert!(out.frame >= 5 * 8 + 32 + 8);
-                    assert!(code.windows(4).any(|w| w[1] == 0x8b && w[2] & 0xc7 == 0x45 && w[3] == 48));
-                    assert!(code.windows(5).any(|w| w[1] == 0x89 && w[2] & 0xc7 == 0x44 && w[3..] == [0x24, 32]));
+                    assert!(
+                        code.windows(4).any(|w| w[1] == 0x8b && w[2] & 0xc7 == 0x45 && w[3] == 48)
+                    );
+                    assert!(
+                        code.windows(5)
+                            .any(|w| w[1] == 0x89 && w[2] & 0xc7 == 0x44 && w[3..] == [0x24, 32])
+                    );
                 } else {
                     // Independent SysV cursors select rdi, xmm0, rsi, xmm1, rdx.
                     assert!(has(&[0x48, 0x8b, 0x7d, 0xf8]));
@@ -1469,7 +1723,8 @@ mod tests {
             let func = must_ok(b.finish_verified());
             let out = must_ok(emit(func.verified(), &Callee, BASELINE, CallMode::GotSlot));
             assert!(out.relocs.is_empty());
-            let call = must_some(out.code.windows(2).position(|w| w[0] == 0xff && w[1] & 0x38 == 0x10));
+            let call =
+                must_some(out.code.windows(2).position(|w| w[0] == 0xff && w[1] & 0x38 == 0x10));
             assert!(out.code[call + 2..].windows(4).any(|w| w == [0x48, 0x8b, 0x45, 0xf8]));
         }
     }
@@ -1495,7 +1750,8 @@ mod tests {
     #[test]
     fn swapping_loop_parameters_patches_a_backward_edge() {
         let mut b = Builder::<Full>::new(64);
-        let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I64); 2], &[Param::of(Ty::I64)]);
+        let sig =
+            b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::I64); 2], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let [entry, header, exit] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
         b.begin(entry);
@@ -1544,14 +1800,30 @@ mod tests {
         assert_eq!(sites.next(), Some((0, 1)));
         assert_eq!(sites.next(), None);
         let (standalone, stats) = must_ok(emit_with_opt_tier(
-            func.verified(), &Callee, BASELINE, OptTier::FastDev, CallMode::GotSlot,
+            func.verified(),
+            &Callee,
+            BASELINE,
+            OptTier::FastDev,
+            CallMode::GotSlot,
         ));
         assert!(stats.tpde_stream);
         assert!(standalone.traps.iter().all(|row| row.site.is_none()));
-        let source = TrapSource { ordinal: 1, kind: TrapKind::AfterPanic, site: Some((19, 27)), subject: None };
-        let record = |sources: &[TrapSource]| emit_opt_record_with_profile(
-            func.verified(), &Callee, &RoutinePlaces::NONE, BASELINE, EmitProfile::Fast, sources,
-        );
+        let source = TrapSource {
+            ordinal: 1,
+            kind: TrapKind::AfterPanic,
+            site: Some((19, 27)),
+            subject: None,
+        };
+        let record = |sources: &[TrapSource]| {
+            emit_opt_record_with_profile(
+                func.verified(),
+                &Callee,
+                &RoutinePlaces::NONE,
+                BASELINE,
+                EmitProfile::Fast,
+                sources,
+            )
+        };
         let (recorded, _, _) = must_ok(record(&[source]));
         let row = must_some(recorded.traps.iter().find(|row| row.site == source.site));
         assert_eq!(row.kind, source.kind);

@@ -227,11 +227,7 @@ impl Variants {
     /// No enum, no site: what a file without the word `enum` has.
     pub const fn new() -> Self {
         let tables = VariantTables { enums: Vec::new(), names: Vec::new(), sites: Vec::new() };
-        Variants {
-            tables,
-            count_mask: 0,
-            has_large: false,
-        }
+        Variants { tables, count_mask: 0, has_large: false }
     }
 
     /// The fact of the whole file `text`: one lex of it. A
@@ -265,11 +261,16 @@ impl Variants {
                     if !top.quiet && matches!(wlen, 3 | 4 | 11) {
                         let next = toks.get(i + 1).copied();
                         match (word(t), next) {
-                            ("mod", Some(n)) if n.g == G::Ident => pending = Pending::Mod(Span::new(n.start, n.end)),
-                            ("enum", Some(n)) if n.g == G::Ident => {
-                                pending = Pending::Enum(Span::new(n.start, n.end), is(i + 2, G::P(b'<')));
+                            ("mod", Some(n)) if n.g == G::Ident => {
+                                pending = Pending::Mod(Span::new(n.start, n.end))
                             }
-                            ("macro_rules", Some(n)) if n.g == G::P(b'!') => pending = Pending::Macro,
+                            ("enum", Some(n)) if n.g == G::Ident => {
+                                pending =
+                                    Pending::Enum(Span::new(n.start, n.end), is(i + 2, G::P(b'<')));
+                            }
+                            ("macro_rules", Some(n)) if n.g == G::P(b'!') => {
+                                pending = Pending::Macro
+                            }
                             (_, Some(_) | None) => {}
                         }
                     }
@@ -277,7 +278,10 @@ impl Variants {
                 G::Int if !top.quiet => {
                     if let Some(site) = site_at(text, &toks, i, top) {
                         if count(made.tables.sites.len())? >= MAX_SITES {
-                            return Err(LintError::Capped { what: "variant-count sites in one file", cap: MAX_SITES });
+                            return Err(LintError::Capped {
+                                what: "variant-count sites in one file",
+                                cap: MAX_SITES,
+                            });
                         }
                         made.tables.sites.push(site);
                     }
@@ -291,7 +295,10 @@ impl Variants {
                         let turbofish = i >= 2 && is(i - 2, G::P(b':')) && is(i - 1, G::P(b':'));
                         if e.angles != 0 || turbofish || (i >= 1 && is(i - 1, G::P(b'='))) {
                             e.angles += 1;
-                        } else if toks.get(i + 1).is_some_and(|n| n.g == G::P(b'<') && n.start == t.end) {
+                        } else if toks
+                            .get(i + 1)
+                            .is_some_and(|n| n.g == G::P(b'<') && n.start == t.end)
+                        {
                             let _ = indices.next();
                         } else {
                             e.skip = true;
@@ -320,7 +327,10 @@ impl Variants {
                 }
                 G::P(open_char @ (b'{' | b'(' | b'[')) => {
                     if count(frames.len())? >= MAX_DEPTH {
-                        return Err(LintError::Capped { what: "bracket nesting in one file", cap: MAX_DEPTH });
+                        return Err(LintError::Capped {
+                            what: "bracket nesting in one file",
+                            cap: MAX_DEPTH,
+                        });
                     }
                     let frame = match open_char {
                         // A macro definition can delimit its rules with any of {}, () or [].
@@ -344,10 +354,25 @@ impl Variants {
                                         module: top.module,
                                         in_block: top.in_block,
                                     });
-                                    Frame { f: F::Enum(at), module: top.module, in_block: top.in_block, quiet: true }
+                                    Frame {
+                                        f: F::Enum(at),
+                                        module: top.module,
+                                        in_block: top.in_block,
+                                        quiet: true,
+                                    }
                                 }
-                                Pending::Macro => Frame { f: F::Macro, module: top.module, in_block: true, quiet: true },
-                                Pending::None => Frame { f: F::Block, module: top.module, in_block: true, quiet: top.quiet },
+                                Pending::Macro => Frame {
+                                    f: F::Macro,
+                                    module: top.module,
+                                    in_block: true,
+                                    quiet: true,
+                                },
+                                Pending::None => Frame {
+                                    f: F::Block,
+                                    module: top.module,
+                                    in_block: true,
+                                    quiet: top.quiet,
+                                },
                             };
                             pending = Pending::None;
                             made_frame
@@ -361,7 +386,10 @@ impl Variants {
                                 // one number, so the enum is no fact.
                                 if let F::Enum(at) = top.f {
                                     let cfg = toks.get(i + 1).is_some_and(|n| {
-                                        matches!(word(*n).trim_start_matches("r#"), "cfg" | "cfg_attr")
+                                        matches!(
+                                            word(*n).trim_start_matches("r#"),
+                                            "cfg" | "cfg_attr"
+                                        )
                                     });
                                     if cfg {
                                         open[crate::index(at)].skip = true;
@@ -384,10 +412,16 @@ impl Variants {
                         let total = e.count + u32::from(e.named);
                         if !e.skip && e.angles == 0 && total >= MIN_COUNT {
                             if count(made.tables.enums.len())? >= MAX_ENUMS {
-                                return Err(LintError::Capped { what: "variant-count enums in one file", cap: MAX_ENUMS });
+                                return Err(LintError::Capped {
+                                    what: "variant-count enums in one file",
+                                    cap: MAX_ENUMS,
+                                });
                             }
                             let from = count(made.tables.names.len())?;
-                            crate::try_extend_from_slice(&mut made.tables.names, e.name.of(text).as_bytes())?;
+                            crate::try_extend_from_slice(
+                                &mut made.tables.names,
+                                e.name.of(text).as_bytes(),
+                            )?;
                             let name = Run { from, to: count(made.tables.names.len())? };
                             made.tables.enums.push(EnumFact {
                                 name,
@@ -419,7 +453,9 @@ impl Variants {
                 previous = Some(e.count);
                 bytes = 0;
             }
-            bytes = bytes.saturating_add(16).saturating_add((e.name.to - e.name.from).saturating_mul(2));
+            bytes = bytes
+                .saturating_add(16)
+                .saturating_add((e.name.to - e.name.from).saturating_mul(2));
             e.match_bytes = bytes;
         }
         let view = made.view();
@@ -427,10 +463,11 @@ impl Variants {
         for site in view.sites {
             if view.may_match(site.value) {
                 if let Some(first) = view.matching(site.value).first() {
-                    remaining = remaining.checked_sub(first.match_bytes).ok_or(LintError::Capped {
-                        what: "variant-count match bytes in one file",
-                        cap: MAX_MATCH_BYTES,
-                    })?;
+                    remaining =
+                        remaining.checked_sub(first.match_bytes).ok_or(LintError::Capped {
+                            what: "variant-count match bytes in one file",
+                            cap: MAX_MATCH_BYTES,
+                        })?;
                 }
             }
         }
@@ -460,7 +497,12 @@ impl Variants {
 
     /// The findings of `variant-count` in `unit`, which starts at `base` of the file this fact
     /// was gathered from, pushed onto `out`.
-    pub(crate) fn find(&self, unit: &Unit<'_>, base: u32, out: &mut Findings) -> Result<(), LintError> {
+    pub(crate) fn find(
+        &self,
+        unit: &Unit<'_>,
+        base: u32,
+        out: &mut Findings,
+    ) -> Result<(), LintError> {
         self.view().find(unit, base, out)
     }
 }
@@ -494,24 +536,28 @@ impl<'a> VariantsView<'a> {
 
     #[inline(always)]
     fn may_match(&self, value: u32) -> bool {
-        if value < 64 {
-            (self.count_mask & (1u64 << value)) != 0
-        } else {
-            self.has_large
-        }
+        if value < 64 { (self.count_mask & (1u64 << value)) != 0 } else { self.has_large }
     }
     /// The digest [`Variants::unit_key`] makes, its sites' places own places ([`crate::own_place`]):
     /// what a unit linted as its own text reads of the rest of the file, with no child's length.
     pub fn unit_key_own(&self, at: Geometry<'_>) -> Option<[u8; 32]> {
         let mut place = crate::units::own_places(at.holes);
-        self.key_of(at.base, at.len, at.holes, |range| Span::new(place(range.start), place(range.end)))
+        self.key_of(at.base, at.len, at.holes, |range| {
+            Span::new(place(range.start), place(range.end))
+        })
     }
 
     /// The findings of `variant-count` in the unit at `at`, linted as its own text, each placed
     /// in that text ([`crate::own_place`]), pushed onto `out`.
     pub(crate) fn find_own(&self, at: Geometry<'_>, out: &mut Findings) -> Result<(), LintError> {
         let mut place = crate::units::own_places(at.holes);
-        self.find_in(at.base, at.len, at.holes, |range| Span::new(place(range.start), place(range.end)), out)
+        self.find_in(
+            at.base,
+            at.len,
+            at.holes,
+            |range| Span::new(place(range.start), place(range.end)),
+            out,
+        )
     }
 
     fn unit_key(&self, base: u32, len: u32, holes: &[Span]) -> Option<[u8; 32]> {
@@ -529,7 +575,12 @@ impl<'a> VariantsView<'a> {
 
     /// The sites in the own bytes of the unit at `base` of `len` bytes with `holes`
     /// (item-relative, in order), each with its item-relative range.
-    fn sites_of<'s>(&'s self, base: u32, len: u32, holes: &'s [Span]) -> impl Iterator<Item = (Span, Site)> + 's {
+    fn sites_of<'s>(
+        &'s self,
+        base: u32,
+        len: u32,
+        holes: &'s [Span],
+    ) -> impl Iterator<Item = (Span, Site)> + 's {
         let end = base.saturating_add(len);
         let mut from = self.sites.partition_point(|s| s.start < base);
         core::iter::from_fn(move || {
@@ -553,7 +604,13 @@ impl<'a> VariantsView<'a> {
     }
 
     /// [`Variants::unit_key`], each site's place made by `place` from its item-relative range.
-    fn key_of(&self, base: u32, len: u32, holes: &[Span], mut place: impl FnMut(Span) -> Span) -> Option<[u8; 32]> {
+    fn key_of(
+        &self,
+        base: u32,
+        len: u32,
+        holes: &[Span],
+        mut place: impl FnMut(Span) -> Span,
+    ) -> Option<[u8; 32]> {
         if self.enums.is_empty() {
             return None;
         }
@@ -564,7 +621,9 @@ impl<'a> VariantsView<'a> {
             }
             let range = place(range);
             for e in self.matching(site.value) {
-                let h = hasher.get_or_insert_with(|| blake3::Hasher::new_derive_key("blaze-lint variant-count unit 1"));
+                let h = hasher.get_or_insert_with(|| {
+                    blake3::Hasher::new_derive_key("blaze-lint variant-count unit 1")
+                });
                 h.update(&range.start.to_le_bytes());
                 h.update(&site.value.to_le_bytes());
                 h.update(&site.module.to_le_bytes());
@@ -580,11 +639,18 @@ impl<'a> VariantsView<'a> {
 
     /// The findings of `variant-count` in the unit at `base` of `len` bytes with `holes`, each
     /// placed by `place` from its item-relative range, pushed onto `out`.
-    fn find_in(&self, base: u32, len: u32, holes: &[Span], mut place: impl FnMut(Span) -> Span, out: &mut Findings) -> Result<(), LintError> {
+    fn find_in(
+        &self,
+        base: u32,
+        len: u32,
+        holes: &[Span],
+        mut place: impl FnMut(Span) -> Span,
+        out: &mut Findings,
+    ) -> Result<(), LintError> {
         if self.enums.is_empty() {
             return Ok(());
         }
-        { 
+        {
             for (range, site) in self.sites_of(base, len, holes) {
                 if !self.may_match(site.value) {
                     continue;
@@ -623,10 +689,12 @@ impl<'a> VariantsView<'a> {
                     let text = Run { from, to: count(out.text.len())? };
                     let edits_from = count(out.edits.len())?;
                     out.edits.push(Edit { range, text });
-                    out.fixes.push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } });
+                    out.fixes
+                        .push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } });
                 }
                 let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };
-                let template = if many { Template::VariantCountMany } else { Template::VariantCount };
+                let template =
+                    if many { Template::VariantCountMany } else { Template::VariantCount };
                 out.list.push(Finding { template, range, args, fixes });
             }
         }
@@ -641,7 +709,10 @@ fn lex(text: &str, toks: &mut Vec<T>) -> Result<(), LintError> {
     for token in tokenize(text, FrontmatterAllowed::No) {
         let (start, end) = (pos, pos + token.len);
         pos = end;
-        if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
+        if matches!(
+            token.kind,
+            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+        ) {
             continue;
         }
         if matches!(token.kind, TokenKind::Eof) {
@@ -651,7 +722,9 @@ fn lex(text: &str, toks: &mut Vec<T>) -> Result<(), LintError> {
             // Keep r# for keywords. Attribute names compare as identifiers.
             K::Ident | K::Raw => G::Ident,
             K::Int => G::Int,
-            K::P(b'@' | b'~' | b'?' | b'$') | K::Life | K::Float | K::Lit | K::Hole | K::Other => G::Other,
+            K::P(b'@' | b'~' | b'?' | b'$') | K::Life | K::Float | K::Lit | K::Hole | K::Other => {
+                G::Other
+            }
             K::P(byte) => G::P(byte),
         };
         toks.push(T { start, end, g });
@@ -671,19 +744,31 @@ fn site_at(text: &str, toks: &[T], i: usize, top: Frame) -> Option<Site> {
         return None;
     }
     let t = toks[i];
-    let IntLiteral { value, suffix_usize } = int_value(&text[crate::index(t.start)..crate::index(t.end)])?;
+    let IntLiteral { value, suffix_usize } =
+        int_value(&text[crate::index(t.start)..crate::index(t.end)])?;
     if value < MIN_COUNT {
         return None;
     }
-    let joined = |a: Option<T>, b: Option<T>| matches!((a, b), (Some(a), Some(b)) if a.end == b.start);
+    let joined =
+        |a: Option<T>, b: Option<T>| matches!((a, b), (Some(a), Some(b)) if a.end == b.start);
     let next = at(i + 1);
-    let site = |usize_typed: bool| Site { start: t.start, end: t.end, value, module: top.module, usize_typed };
+    let site = |usize_typed: bool| Site {
+        start: t.start,
+        end: t.end,
+        value,
+        module: top.module,
+        usize_typed,
+    };
     // (b) `[T; 21]`, `[x; 21]`: always a `usize`.
     if p(prev, b';') && p(next, b']') && top.f == F::Bracket {
         return Some(site(suffix_usize));
     }
     // (c) `a..21`, `..21`, the range alone up to a closer: not `..=`, not `...`.
-    if p(prev, b'.') && p(back(2), b'.') && joined(back(2), prev) && !(p(back(3), b'.') && joined(back(3), back(2))) {
+    if p(prev, b'.')
+        && p(back(2), b'.')
+        && joined(back(2), prev)
+        && !(p(back(3), b'.') && joined(back(3), back(2)))
+    {
         let ends = match next {
             None => true,
             Some(n) => matches!(n.g, G::P(b')' | b']' | b'}' | b',' | b';' | b'{')),
@@ -696,7 +781,24 @@ fn site_at(text: &str, toks: &[T], i: usize, top: Frame) -> Option<Site> {
     if p(prev, b'=') && p(next, b';') {
         let before = back(2);
         let compound = joined(before, prev)
-            && before.is_some_and(|b| matches!(b.g, G::P(b'=' | b'<' | b'>' | b'!' | b'+' | b'-' | b'*' | b'/' | b'%' | b'^' | b'&' | b'|')));
+            && before.is_some_and(|b| {
+                matches!(
+                    b.g,
+                    G::P(
+                        b'=' | b'<'
+                            | b'>'
+                            | b'!'
+                            | b'+'
+                            | b'-'
+                            | b'*'
+                            | b'/'
+                            | b'%'
+                            | b'^'
+                            | b'&'
+                            | b'|'
+                    )
+                )
+            });
         if compound {
             return None;
         }
@@ -705,7 +807,9 @@ fn site_at(text: &str, toks: &[T], i: usize, top: Frame) -> Option<Site> {
             Some(_) | None => None,
         };
         // `: usize =`, not `::usize =`.
-        let typed = word(before) == Some("usize") && p(back(3), b':') && !(p(back(4), b':') && joined(back(4), back(3)));
+        let typed = word(before) == Some("usize")
+            && p(back(3), b':')
+            && !(p(back(4), b':') && joined(back(4), back(3)));
         let mut depth = 0usize;
         for n in 2..=LOOK_BACK + 1 {
             let Some(b) = back(n) else { return None };
@@ -764,7 +868,10 @@ fn reject_excessive_variant_name_expansion_before_emitting() {
         for _ in 0..2048 {
             src.push_str("enum E { A, B, C } const N: usize = 3;\n");
         }
-        assert!(matches!(Variants::gather(src.as_str()), Err(LintError::Capped { cap: MAX_MATCH_BYTES, .. })));
+        assert!(matches!(
+            Variants::gather(src.as_str()),
+            Err(LintError::Capped { cap: MAX_MATCH_BYTES, .. })
+        ));
     }
 }
 
@@ -774,7 +881,8 @@ fn ordered_variant_sites_skip_whole_holes_and_keep_relative_offsets() {
     let child = "fn f() { let a = [0; 3]; let b = [0; 3]; }";
     let text = "enum E { A, B, C } const N: usize = 3;fn f() { let a = [0; 3]; let b = [0; 3]; }const M: usize = 3;";
     let own = "enum E { A, B, C } const N: usize = 3;{}const M: usize = 3;";
-    let holes = [Span::new(crate::low_u32(prefix.len()), crate::low_u32(prefix.len() + child.len()))];
+    let holes =
+        [Span::new(crate::low_u32(prefix.len()), crate::low_u32(prefix.len() + child.len()))];
     let actual = Variants::gather(text);
     let expected = Variants::gather(own);
     assert!(actual.is_ok() && expected.is_ok());

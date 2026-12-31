@@ -6,11 +6,11 @@
 // lint's `blaze::std_use` reads it as test code.
 #![cfg(test)]
 
-use core::cell::RefCell;
 use alloc::collections::BTreeMap;
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::RefCell;
+use std::format;
 
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_sim::Tape;
@@ -65,13 +65,22 @@ fn in_dependency_order(w: &World) -> Result<Vec<(CrateItemKey, ItemKey)>, String
     let mut left: BTreeMap<CrateItemKey, (ItemKey, Vec<CrateItemKey>)> = BTreeMap::new();
     for (krate, cr) in w.roots.iter() {
         let cr = &cr;
-        left.insert(*krate, (cr.head.root_module, cr.deps.iter().map(|d| d.krate).filter(|d| d != krate).collect()));
+        left.insert(
+            *krate,
+            (cr.head.root_module, cr.deps.iter().map(|d| d.krate).filter(|d| d != krate).collect()),
+        );
     }
     let mut out: Vec<(CrateItemKey, ItemKey)> = Vec::new();
     while !left.is_empty() {
-        let ready = left.iter().find(|(_, (_, deps))| deps.iter().all(|d| !left.contains_key(d))).map(|(k, (root, _))| (*k, *root));
+        let ready = left
+            .iter()
+            .find(|(_, (_, deps))| deps.iter().all(|d| !left.contains_key(d)))
+            .map(|(k, (root, _))| (*k, *root));
         let Some((krate, root)) = ready else {
-            return Err(format!("the crates {:x?} depend on each other: no order solves them", left.keys().collect::<Vec<_>>()));
+            return Err(format!(
+                "the crates {:x?} depend on each other: no order solves them",
+                left.keys().collect::<Vec<_>>()
+            ));
         };
         left.remove(&krate);
         out.push((krate, root));
@@ -83,20 +92,28 @@ fn in_dependency_order(w: &World) -> Result<Vec<(CrateItemKey, ItemKey)>, String
 /// [`solve_world`] solves it: every crate before it in dependency order is solved first and read
 /// as its dependency, so the scopes the tables are judged against are the decided ones (a crate
 /// run alone leaves what reads its dependencies unknown, which the check refuses).
-pub(crate) fn links_agree_world(w: &World, root: ItemKey) -> Result<super::Agreed, super::Disagreement<N>> {
+pub(crate) fn links_agree_world(
+    w: &World,
+    root: ItemKey,
+) -> Result<super::Agreed, super::Disagreement<N>> {
     w.expanded.borrow_mut().clear();
-    let solved: &'static SolvedCrates = alloc::boxed::Box::leak(alloc::boxed::Box::new(SolvedCrates { crates: RefCell::new(Vec::new()) }));
+    let solved: &'static SolvedCrates =
+        alloc::boxed::Box::leak(alloc::boxed::Box::new(SolvedCrates {
+            crates: RefCell::new(Vec::new()),
+        }));
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
     };
     let order = in_dependency_order(w).expect("a test world's crates have no dependency cycle");
     for (krate, at) in order {
-        let mut c = Cells::load_planted(w, at, Some(solved), CellPlant::None).map_err(super::Disagreement::Unsolved)?;
+        let mut c = Cells::load_planted(w, at, Some(solved), CellPlant::None)
+            .map_err(super::Disagreement::Unsolved)?;
         c.run(w, &expand, &[]).map_err(super::Disagreement::Unsolved)?;
         if at == root {
             return c.links_agree();
         }
-        let held: &'static RefCell<Cells<'static, N>> = alloc::boxed::Box::leak(alloc::boxed::Box::new(RefCell::new(c)));
+        let held: &'static RefCell<Cells<'static, N>> =
+            alloc::boxed::Box::leak(alloc::boxed::Box::new(RefCell::new(c)));
         solved.crates.borrow_mut().push((krate, at, held));
     }
     panic!("{root:x} is the root of no crate of the world");
@@ -114,31 +131,46 @@ pub(crate) fn solve_world<F: ScopeFacts<Name = N>>(
     plant: CellPlant,
 ) -> Result<BTreeMap<ItemKey, Resolved<N>>, String> {
     w.expanded.borrow_mut().clear();
-    let solved: &'static SolvedCrates = alloc::boxed::Box::leak(alloc::boxed::Box::new(SolvedCrates { crates: RefCell::new(Vec::new()) }));
+    let solved: &'static SolvedCrates =
+        alloc::boxed::Box::leak(alloc::boxed::Box::new(SolvedCrates {
+            crates: RefCell::new(Vec::new()),
+        }));
     let expand = |call: ItemKey, _: crate::Def| {
         w.expanded.borrow_mut().insert(call);
     };
     let mut by: BTreeMap<ItemKey, Resolved<N>> = BTreeMap::new();
     for (krate, root) in in_dependency_order(w)? {
-        let mut c = Cells::load_planted(facts, root, Some(solved), plant).map_err(|e| format!("crate {krate:?}: the load: {e}"))?;
+        let mut c = Cells::load_planted(facts, root, Some(solved), plant)
+            .map_err(|e| format!("crate {krate:?}: the load: {e}"))?;
         let mut order: Vec<u32> = Vec::new();
         if let Some(tape) = tape {
-            let mut left: Vec<u32> = (0..u32::try_from(c.items.len()).expect("fixture fits u32")).collect();
+            let mut left: Vec<u32> =
+                (0..u32::try_from(c.items.len()).expect("fixture fits u32")).collect();
             while !left.is_empty() {
                 order.push(left.remove(tape.index(left.len(), "push order")));
             }
         }
         c.run(facts, &expand, &order).map_err(|e| format!("crate {krate:?}: the run: {e}"))?;
-        let ix = c.write_index().map_err(|module| format!("module {module:?}: textual cut too large"))?;
-        let keys: Vec<ItemKey> = c.modules.iter().filter(|m| !m.foreign && !m.unread && m.text != FragId::MAX).map(|m| m.key).collect();
+        let ix = c
+            .write_index()
+            .map_err(|module| format!("module {module:?}: textual cut too large"))?;
+        let keys: Vec<ItemKey> = c
+            .modules
+            .iter()
+            .filter(|m| !m.foreign && !m.unread && m.text != FragId::MAX)
+            .map(|m| m.key)
+            .collect();
         for k in keys {
             let Some((scope, unknown)) = ({ c.scope(&ix, k) }) else { continue };
             if unknown > 0 {
-                return Err(format!("module {k:x}: {unknown} imports or calls the cell core left unknown"));
+                return Err(format!(
+                    "module {k:x}: {unknown} imports or calls the cell core left unknown"
+                ));
             }
             by.insert(k, Resolved { scope });
         }
-        let held: &'static RefCell<Cells<'static, N>> = alloc::boxed::Box::leak(alloc::boxed::Box::new(RefCell::new(c)));
+        let held: &'static RefCell<Cells<'static, N>> =
+            alloc::boxed::Box::leak(alloc::boxed::Box::new(RefCell::new(c)));
         solved.crates.borrow_mut().push((krate, root, held));
     }
     Ok(by)

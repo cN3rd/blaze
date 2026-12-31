@@ -10,21 +10,33 @@ use std::vec;
 use blaze_flow::record::check;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
-    Capture, Checked, Def, ExprId, IntSuffix, IntTy, InferCtx, ItemKey, LangItem, Mutbl, Name, Needs, Outcome, PNode, PTy,
-    UintTy,
+    Capture, Checked, Def, ExprId, InferCtx, IntSuffix, IntTy, ItemKey, LangItem, Mutbl, Name,
+    Needs, Outcome, PNode, PTy, UintTy,
 };
 
-use crate::lower::coroutine::{InteriorPlant, interior_planted};
-use crate::lower::{AdtFacts, CalleeFacts, Facts, LoweredAsync, Region, lower_async, lower_async_witness};
 use super::region_fixture::{Decls, FnHead, Regions, WithRegions};
 use super::test_support::{lower_async_checked, witness_differs};
+use crate::lower::coroutine::{InteriorPlant, interior_planted};
+use crate::lower::{
+    AdtFacts, CalleeFacts, Facts, LoweredAsync, Region, lower_async, lower_async_witness,
+};
 
 /// Fn `item`'s region head as its world declares it: `slots.len()` lifetimes, each elided
 /// (so late-bound, none in a bound), numbered in order of appearance; its column over
 /// `fn(inputs) -> output` `slots`. Laid into the checked record's own table
 /// ([`Decls::lay`]), never the world's.
-pub(super) fn declare(decls: &mut Decls, item: ItemKey, inputs: &[PTy], output: PTy, slots: &[Region]) {
-    let lifetimes = slots.iter().filter_map(|r| if let Region::Param(i) = *r { Some(i + 1) } else { None }).max().unwrap_or(0);
+pub(super) fn declare(
+    decls: &mut Decls,
+    item: ItemKey,
+    inputs: &[PTy],
+    output: PTy,
+    slots: &[Region],
+) {
+    let lifetimes = slots
+        .iter()
+        .filter_map(|r| if let Region::Param(i) = *r { Some(i + 1) } else { None })
+        .max()
+        .unwrap_or(0);
     let late: vec::Vec<u32> = (0..lifetimes).collect();
     decls.func(item, FnHead { lifetimes, late: &late, outlives: &[], inputs, output, slots });
 }
@@ -46,7 +58,10 @@ impl Facts for AsyncFacts {
     fn adt_variances(&self, _: blaze_typeck::ItemKey) -> Option<&[crate::lower::Variance]> {
         None
     }
-    fn implied_bounds(&self) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])> {
+    fn implied_bounds(
+        &self,
+    ) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])>
+    {
         None
     }
     fn constant_initializer(&self) -> bool {
@@ -88,17 +103,35 @@ impl Facts for AsyncFacts {
     fn field_param(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<u32> {
         None
     }
-    fn field_lead(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<crate::lower::FieldLead> {
+    fn field_lead(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<crate::lower::FieldLead> {
         None
     }
-    fn field_regions(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<&[crate::lower::FieldRegion]> {
+    fn field_regions(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<&[crate::lower::FieldRegion]> {
         None
     }
     fn copy_args(&self, _: blaze_typeck::ItemKey) -> Option<&[bool]> {
         None
     }
     fn adt(&self, _: ItemKey) -> Option<AdtFacts> {
-        Some(AdtFacts { copy: false, drop_impl: false, needs_drop: true, lifetimes: 0, union: false, is_enum: false, is_box: false })
+        Some(AdtFacts {
+            copy: false,
+            drop_impl: false,
+            needs_drop: true,
+            lifetimes: 0,
+            union: false,
+            is_enum: false,
+            is_box: false,
+        })
     }
     fn callee(&self, _: ItemKey) -> Option<CalleeFacts> {
         Some(CalleeFacts { writes_lifetimes: false, self_ref: false, c_variadic: false })
@@ -156,7 +189,14 @@ fn world(read_laid: bool) -> (Fx, Items, Decls) {
     );
     let ready = fx.strukt("Ready", 0, &[]);
     let ready_t = fx.adt(ready, &[]);
-    fx.imp("impl Future for Ready", 0, ready_t, Some((future, &[])), &[("Output", unit)], vec::Vec::new());
+    fx.imp(
+        "impl Future for Ready",
+        0,
+        ready_t,
+        Some((future, &[])),
+        &[("Output", unit)],
+        vec::Vec::new(),
+    );
     let rc = fx.strukt("Rc", 1, &[]);
     let rc_i32 = fx.adt(rc, &[i32_]);
     let ru8 = fx.r(Mutbl::Not, u8_);
@@ -259,8 +299,8 @@ fn interior_of(k: &Case, plant: InteriorPlant) -> vec::Vec<PTy> {
 
 #[test]
 fn uninitialized_super_let_ends_before_the_next_statement() {
-    use blaze_flow::flow::StmtKind;
     use crate::lower::identity::Identity;
+    use blaze_flow::flow::StmtKind;
 
     let k = case(|b| {
         let x = b.bind("x");
@@ -282,14 +322,17 @@ fn uninitialized_super_let_ends_before_the_next_statement() {
     let end = crate::must_some(l.flow.stmts.iter().position(|row| {
         matches!(row.kind, StmtKind::StorageDead(local) if matches!(l.identity[local.index()], Identity::Binding(_)))
     }), "binding storage ends");
-    let suspend = crate::must_some(l.flow.stmts.iter().position(|row| matches!(row.kind, StmtKind::Suspend { .. })), "await");
+    let suspend = crate::must_some(
+        l.flow.stmts.iter().position(|row| matches!(row.kind, StmtKind::Suspend { .. })),
+        "await",
+    );
     assert!(end < suspend);
 }
 
 #[test]
 fn cancellation_shares_one_block_per_binding_delta() {
-    use blaze_flow::flow::StmtKind;
     use crate::lower::identity::Identity;
+    use blaze_flow::flow::StmtKind;
 
     let k = case(|b| {
         let mut stmts = vec::Vec::new();
@@ -341,7 +384,15 @@ fn cancellation_shares_one_block_per_binding_delta() {
     let second = paths[1][0].0;
     assert_ne!(first, second);
     assert_eq!(paths[0], vec![(first, bindings[1]), (first, bindings[0])]);
-    assert_eq!(paths[1], vec![(second, bindings[3]), (second, bindings[2]), (first, bindings[1]), (first, bindings[0])]);
+    assert_eq!(
+        paths[1],
+        vec![
+            (second, bindings[3]),
+            (second, bindings[2]),
+            (first, bindings[1]),
+            (first, bindings[0])
+        ]
+    );
 }
 
 /// `let x = 1u8; let r = &x; ready().await; read(r)`.
@@ -416,13 +467,19 @@ fn a_borrow_held_across_an_await_is_accepted() {
     }
     assert_eq!(l.point_of.len(), 1, "one `.await`, one suspension");
     assert!(found.is_empty(), "no finding: {found:?}");
-    std::println!("a borrow held across an await: {} suspension, {} findings", l.point_of.len(), found.len());
+    std::println!(
+        "a borrow held across an await: {} suspension, {} findings",
+        l.point_of.len(),
+        found.len()
+    );
 }
 
 /// What the interior must not hold: a type of a local moved out before every suspension.
 fn rc_not_in(interior: &[PTy], rc: Option<PTy>) -> Result<(), String> {
     match rc {
-        Some(rc) if interior.contains(&rc) => Err(String::from("Rc<i32> must not be in the interior: it was moved before the await")),
+        Some(rc) if interior.contains(&rc) => {
+            Err(String::from("Rc<i32> must not be in the interior: it was moved before the await"))
+        }
         Some(_) | None => Ok(()),
     }
 }
@@ -441,7 +498,11 @@ fn a_moved_local_is_not_in_the_interior() {
     assert!(rc.is_some(), "the record names Rc<i32>");
     let got = interior_of(&k, InteriorPlant::None);
     assert_eq!(rc_not_in(&got, rc), Ok(()));
-    assert_eq!(got, vec![crate::must_some(adt_ty(&k.c, k.it.ready), "Ready")], "the interior is the awaited future alone");
+    assert_eq!(
+        got,
+        vec![crate::must_some(adt_ty(&k.c, k.it.ready), "Ready")],
+        "the interior is the awaited future alone"
+    );
     std::println!("interior without the moved Rc: ok");
     let planted = interior_of(&k, InteriorPlant::EveryLocal);
     match rc_not_in(&planted, rc) {
@@ -487,8 +548,13 @@ fn a_region_refusal_leaves_the_witness() {
     let with = WithRegions { base: &unlaid.facts, regions: &unlaid.regions };
     let refused = lower_async(&view, &unlaid.c, unlaid.block, &with);
     match refused {
-        Err(r) => assert!(matches!(r.form, crate::lower::Form::RegionsUnread { .. }), "the borrow check's lowering refuses by region: {r:?}"),
-        Ok(_) => panic!("the borrow check's lowering must refuse a call of an unlaid head with a reference"),
+        Err(r) => assert!(
+            matches!(r.form, crate::lower::Form::RegionsUnread { .. }),
+            "the borrow check's lowering refuses by region: {r:?}"
+        ),
+        Ok(_) => panic!(
+            "the borrow check's lowering must refuse a call of an unlaid head with a reference"
+        ),
     }
     let w = match lower_async_witness(&view, &unlaid.c, unlaid.block, &with) {
         Ok(w) => w,
@@ -504,14 +570,21 @@ fn a_region_refusal_leaves_the_witness() {
 
     // The control: one `StorageDead` changed.
     let mut planted = lowered(&laid);
-    let at = planted.flow.stmts.iter().position(|s| matches!(s.kind, blaze_flow::flow::StmtKind::StorageDead(_)));
+    let at = planted
+        .flow
+        .stmts
+        .iter()
+        .position(|s| matches!(s.kind, blaze_flow::flow::StmtKind::StorageDead(_)));
     let Some(at) = at else { panic!("the block's lowering ends some local's storage") };
     if let blaze_flow::flow::StmtKind::StorageDead(l) = planted.flow.stmts[at].kind {
         planted.flow.stmts[at].kind = blaze_flow::flow::StmtKind::StorageLive(l);
     }
     let mut detected = false;
     witness_differs(&planted, w.lowered_for_oracle(), |_| detected = true);
-    assert!(detected, "CONTROL: a lowering with one StorageDead changed must differ from the witness");
+    assert!(
+        detected,
+        "CONTROL: a lowering with one StorageDead changed must differ from the witness"
+    );
 }
 
 /// The whole path of an auto trait on an async block's future (async plan P13).

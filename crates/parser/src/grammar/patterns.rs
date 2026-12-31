@@ -1,30 +1,21 @@
 use super::{
-    CompletedMarker, Parser, Sink, SyntaxKind, TokenSet, attributes, depth_limit_error, error_block,
-    expressions, items, name_r, name_ref_or_index, paths, types,
+    CompletedMarker, Parser, Sink, SyntaxKind, TokenSet, attributes, depth_limit_error,
+    error_block, expressions, items, name_r, name_ref_or_index, paths, types,
 };
 use crate::SyntaxKind::{
     AMP, AT, BANG, BOX_KW, BOX_PAT, BUILTIN_KW, CFG_KW, CFG_PRED_PAT, COLON, COLON2, COMMA,
     CONST_BLOCK_PAT, CONST_KW, DEREF_KW, DEREF_PAT, DOT, DOT2, DOT2EQ, DOT3, EOF, EQ, ERROR,
-    FLOAT_NUMBER, GUARD_PAT, IDENT, IDENT_PAT, IF_KW, INT_NUMBER, LET_KW, LITERAL_PAT, LOOP_KW, L_ANGLE, L_BRACK, L_CURLY, L_PAREN, MACRO_CALL, MACRO_PAT, MATCH_GUARD, MATCH_KW, MINUS,
-    MUT_KW, NEQ, NOT_NULL, NULL_KW, OR_PAT, PAREN_PAT, PATH_PAT, PIN_KW, PIPE, PIPE2, PIPEEQ, PIPE_GT,
-    POUND, RANGE_PAT, RECORD_PAT, RECORD_PAT_FIELD, RECORD_PAT_FIELD_LIST, REF_KW, REF_PAT,
-    REGEX_PAT, REGEX_STRING, REST_PAT, R_BRACK, R_CURLY, R_PAREN, SLICE_PAT, STRING, TUPLE_PAT,
-    TUPLE_STRUCT_PAT, UNDERSCORE, WHERE_KW, WHILE_KW, WILDCARD_PAT,
+    FLOAT_NUMBER, GUARD_PAT, IDENT, IDENT_PAT, IF_KW, INT_NUMBER, L_ANGLE, L_BRACK, L_CURLY,
+    L_PAREN, LET_KW, LITERAL_PAT, LOOP_KW, MACRO_CALL, MACRO_PAT, MATCH_GUARD, MATCH_KW, MINUS,
+    MUT_KW, NEQ, NOT_NULL, NULL_KW, OR_PAT, PAREN_PAT, PATH_PAT, PIN_KW, PIPE, PIPE_GT, PIPE2,
+    PIPEEQ, POUND, R_BRACK, R_CURLY, R_PAREN, RANGE_PAT, RECORD_PAT, RECORD_PAT_FIELD,
+    RECORD_PAT_FIELD_LIST, REF_KW, REF_PAT, REGEX_PAT, REGEX_STRING, REST_PAT, SLICE_PAT, STRING,
+    TUPLE_PAT, TUPLE_STRUCT_PAT, UNDERSCORE, WHERE_KW, WHILE_KW, WILDCARD_PAT,
 };
 
 pub(super) const PATTERN_FIRST: TokenSet =
     expressions::LITERAL_FIRST.union(paths::PATH_FIRST).union(TokenSet::new(&[
-        BOX_KW,
-        REF_KW,
-        MUT_KW,
-        CONST_KW,
-        L_PAREN,
-        L_BRACK,
-        AMP,
-        UNDERSCORE,
-        MINUS,
-        DOT,
-        BANG,
+        BOX_KW, REF_KW, MUT_KW, CONST_KW, L_PAREN, L_BRACK, AMP, UNDERSCORE, MINUS, DOT, BANG,
     ]));
 
 const PAT_TOP_FIRST: TokenSet = PATTERN_FIRST.union(TokenSet::new(&[PIPE]));
@@ -105,7 +96,6 @@ enum PatternContext {
 pub(super) fn type_pattern<S: Sink>(p: &mut Parser<'_, S>) {
     pattern_list(p, PAT_RECOVERY_SET, PatternContext::Type);
 }
-
 
 fn pattern_list<S: Sink>(
     p: &mut Parser<'_, S>,
@@ -297,7 +287,8 @@ fn pattern_single_r_here<S: Sink>(
             // A `::` starts the path the range ends at, where a `:` ends the pattern.
             // In an expression or type only a possible bound can continue `1..`. Leave
             // operators, statement terminators and condition bodies to the caller.
-            let open_range = (in_expr || matches!(context, PatternContext::Type)) && !at_optional_bound(p);
+            let open_range =
+                (in_expr || matches!(context, PatternContext::Type)) && !at_optional_bound(p);
             let at_boundary = !p.at(COLON2)
                 && matches!(
                     p.current(),
@@ -390,17 +381,7 @@ fn builtin_pat<S: Sink>(p: &mut Parser<'_, S>) -> Option<CompletedMarker> {
 }
 
 const PAT_RECOVERY_SET: TokenSet = TokenSet::new(&[
-    LET_KW,
-    IF_KW,
-    WHILE_KW,
-    LOOP_KW,
-    MATCH_KW,
-    R_PAREN,
-    R_BRACK,
-    R_CURLY,
-    COMMA,
-    EQ,
-    AMP,
+    LET_KW, IF_KW, WHILE_KW, LOOP_KW, MATCH_KW, R_PAREN, R_BRACK, R_CURLY, COMMA, EQ, AMP,
 ]);
 
 fn atom_pat<S: Sink>(
@@ -761,7 +742,11 @@ fn pat_list<S: Sink>(p: &mut Parser<'_, S>, ket: SyntaxKind) {
 //     let e @ _ = ();
 //     let ref mut f @ g @ _ = ();
 // }
-fn ident_pat<S: Sink>(p: &mut Parser<'_, S>, with_at: bool, context: PatternContext) -> CompletedMarker {
+fn ident_pat<S: Sink>(
+    p: &mut Parser<'_, S>,
+    with_at: bool,
+    context: PatternContext,
+) -> CompletedMarker {
     assert!(matches!(p.current(), REF_KW | MUT_KW | IDENT));
     let m = p.start();
     p.eat(REF_KW);

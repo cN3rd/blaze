@@ -2,18 +2,18 @@
 
 use core::fmt::{self, Write as _};
 
-use blaze_cas::plain::{self, Entry, PlaceName, ENTRY, FOOTER, HEADER};
-use std::vec::Vec;
+use blaze_cas::plain::{self, ENTRY, Entry, FOOTER, HEADER, PlaceName};
 use blaze_paths::home::names::{BINS, BINS_CURRENT, BINS_GENERATIONS, BINS_PREVIOUS};
 use blaze_report::frame::{self, Caps, FixBox, FixOption};
 use blaze_report::palette::{Depth, Ground, Token};
 use blaze_report::ui::Theme;
 use blaze_toolchain::shelf::{self, Shelf};
+use serde::Serialize;
 use std::fs::{self, Metadata};
 use std::io::{Read as _, Write as IoWrite};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
-use serde::Serialize;
+use std::vec::Vec;
 
 use crate::bin_shelf::{DEFAULT_KEEP_RECENT, doctor_history, is_snapshot_hash_name};
 use crate::store::HomeRoot;
@@ -22,7 +22,8 @@ use crate::{CliError, toolchain};
 
 const STORE_CLEAN: &str = "blaze clean --store";
 const STORE_VERIFY: &str = "blaze doctor --verify-store";
-const STORE_QUARANTINE: &str = "Move the store aside after stopping all Blaze processes, then run blaze warm-toolchain";
+const STORE_QUARANTINE: &str =
+    "Move the store aside after stopping all Blaze processes, then run blaze warm-toolchain";
 const SHELF_LIST: &str = "blaze doctor --json";
 const SHELF_GC: &str = "blaze gc";
 const TOOLCHAIN_WARM: &str = "blaze warm-toolchain";
@@ -93,8 +94,11 @@ struct StoreFacts {
 
 impl StoreFacts {
     fn corrupt(self) -> bool {
-        self.head == Looked::Invalid || self.flip == Looked::Invalid
-            || self.verification.map_or(false, |scan| scan.corrupt_segments != 0 || scan.corrupt_records != 0)
+        self.head == Looked::Invalid
+            || self.flip == Looked::Invalid
+            || self
+                .verification
+                .map_or(false, |scan| scan.corrupt_segments != 0 || scan.corrupt_records != 0)
     }
 }
 
@@ -148,18 +152,32 @@ impl fmt::Display for Detail {
                     Looked::Missing => "flip lock file absent",
                     Looked::Invalid => "flip lock path invalid",
                 };
-                write!(out, "{}: {head}, {lock}, {} stale temporary files", format.as_str(), store.stale)?;
+                write!(
+                    out,
+                    "{}: {head}, {lock}, {} stale temporary files",
+                    format.as_str(),
+                    store.stale
+                )?;
                 if let Some(manifest) = store.committed {
-                    write!(out, ". Generation {}, {} active local segments, {} retired segments",
-                        manifest.generation, manifest.active, manifest.retired)?;
+                    write!(
+                        out,
+                        ". Generation {}, {} active local segments, {} retired segments",
+                        manifest.generation, manifest.active, manifest.retired
+                    )?;
                 }
                 if store.recovered_head {
                     out.write_str(". A newer or torn head slot could not be verified")?;
                 }
                 if let Some(scan) = store.verification {
-                    write!(out, ". Segments: {} verified, {} corrupt, {} unreadable. Records: {} verified, {} corrupt (where the index was readable)",
-                        scan.good_segments, scan.corrupt_segments, scan.unreadable_segments,
-                        scan.good_records, scan.corrupt_records)?;
+                    write!(
+                        out,
+                        ". Segments: {} verified, {} corrupt, {} unreadable. Records: {} verified, {} corrupt (where the index was readable)",
+                        scan.good_segments,
+                        scan.corrupt_segments,
+                        scan.unreadable_segments,
+                        scan.good_records,
+                        scan.corrupt_records
+                    )?;
                 }
                 if store.custom_home && store.corrupt() {
                     out.write_str(". Stop other Blaze processes before moving this store aside")?;
@@ -167,7 +185,11 @@ impl fmt::Display for Detail {
                 Ok(())
             }
             Self::Generations(bins) => {
-                write!(out, "{} generations, {} broken targets, {} snapshots eligible for GC", bins.generations, bins.broken, bins.evictable)?;
+                write!(
+                    out,
+                    "{} generations, {} broken targets, {} snapshots eligible for GC",
+                    bins.generations, bins.broken, bins.evictable
+                )?;
                 if bins.invalid_snapshots != 0 {
                     write!(out, ", {} malformed snapshots", bins.invalid_snapshots)?;
                 }
@@ -180,12 +202,16 @@ impl fmt::Display for Detail {
                 match bins.current {
                     Looked::Present => out.write_str(". Current link resolves to a shelf binary"),
                     Looked::Missing => out.write_str(". Current link is missing"),
-                    Looked::Invalid => out.write_str(". Current link has an invalid or broken target"),
+                    Looked::Invalid => {
+                        out.write_str(". Current link has an invalid or broken target")
+                    }
                 }
             }
             Self::Devices(devices @ [checkout, home, temp]) => {
                 let mut first = true;
-                for (title, device) in [("checkout", checkout), ("Blaze home", home), ("staging", temp)] {
+                for (title, device) in
+                    [("checkout", checkout), ("Blaze home", home), ("staging", temp)]
+                {
                     if !first {
                         out.write_str(", ")?;
                     }
@@ -247,10 +273,14 @@ fn evaluate_doctor(snapshot: &DoctorSnapshot) -> DoctorReport {
 
     let store = snapshot.store;
     let (status, detail, remedy) = match (store.root, store.format) {
-        (Looked::Invalid, _) | (_, Looked::Invalid) =>
-            (Fail, Text("The store root or current format directory cannot be read as a directory"), Some(STORE_VERIFY)),
-        (Looked::Missing, _) | (_, Looked::Missing) =>
-            (Warn, Text("The current store format directory is missing"), Some(TOOLCHAIN_WARM)),
+        (Looked::Invalid, _) | (_, Looked::Invalid) => (
+            Fail,
+            Text("The store root or current format directory cannot be read as a directory"),
+            Some(STORE_VERIFY),
+        ),
+        (Looked::Missing, _) | (_, Looked::Missing) => {
+            (Warn, Text("The current store format directory is missing"), Some(TOOLCHAIN_WARM))
+        }
         (Looked::Present, Looked::Present) => {
             let unreadable = store.verification.map_or(false, |scan| scan.unreadable_segments != 0);
             let (status, remedy) = if store.corrupt() {
@@ -259,7 +289,9 @@ fn evaluate_doctor(snapshot: &DoctorSnapshot) -> DoctorReport {
                 (Fail, Some(STORE_VERIFY))
             } else if store.recovered_head {
                 (Warn, Some(STORE_VERIFY))
-            } else if store.stale != 0 || (store.head == Looked::Present && store.flip != Looked::Present) {
+            } else if store.stale != 0
+                || (store.head == Looked::Present && store.flip != Looked::Present)
+            {
                 (Warn, Some("blaze gc --dry-run"))
             } else {
                 (Pass, None)
@@ -267,11 +299,16 @@ fn evaluate_doctor(snapshot: &DoctorSnapshot) -> DoctorReport {
             (status, Detail::Store(store), remedy)
         }
     };
-    let store_check = DoctorCheck { id: "store_integrity", title: "Store integrity", status, detail, remedy };
+    let store_check =
+        DoctorCheck { id: "store_integrity", title: "Store integrity", status, detail, remedy };
 
     let bins = snapshot.bins;
-    let (status, remedy) = if bins.directory == Looked::Invalid || bins.history == Looked::Invalid
-        || bins.current == Looked::Invalid || bins.broken != 0 || bins.invalid_snapshots != 0 || bins.invalid_previous
+    let (status, remedy) = if bins.directory == Looked::Invalid
+        || bins.history == Looked::Invalid
+        || bins.current == Looked::Invalid
+        || bins.broken != 0
+        || bins.invalid_snapshots != 0
+        || bins.invalid_previous
         || (bins.current == Looked::Missing && bins.generations != 0)
     {
         (Fail, Some(SHELF_LIST))
@@ -283,13 +320,18 @@ fn evaluate_doctor(snapshot: &DoctorSnapshot) -> DoctorReport {
         (Pass, None)
     };
     let bins_check = DoctorCheck {
-        id: "bins_generations", title: "Binary generations", status, detail: Detail::Generations(bins), remedy,
+        id: "bins_generations",
+        title: "Binary generations",
+        status,
+        detail: Detail::Generations(bins),
+        remedy,
     };
 
     let detail = Detail::Devices(snapshot.devices);
     let mismatch = devices_differ(snapshot.devices);
     let [checkout, home, _] = snapshot.devices;
-    let (status, remedy) = if checkout.zip(home).map_or(false, |(checkout, home)| checkout != home) {
+    let (status, remedy) = if checkout.zip(home).map_or(false, |(checkout, home)| checkout != home)
+    {
         (Warn, Some(HOME_ON_CHECKOUT_FS))
     } else if mismatch {
         (Warn, Some("TMPDIR=\"$PWD\" blaze doctor"))
@@ -298,14 +340,29 @@ fn evaluate_doctor(snapshot: &DoctorSnapshot) -> DoctorReport {
     } else {
         (Pass, None)
     };
-    let device_check = DoctorCheck { id: "cross_fs_exdev", title: "Filesystem devices", status, detail, remedy };
+    let device_check =
+        DoctorCheck { id: "cross_fs_exdev", title: "Filesystem devices", status, detail, remedy };
 
     let (status, detail, remedy) = match snapshot.pin {
         Looked::Present => (Pass, "Pinned manifest digest and shelf pack lengths match", None),
-        Looked::Missing => (Warn, "The pinned manifest or one of its packs is missing. Reinstall this Blaze toolchain if warming fails", Some(TOOLCHAIN_WARM)),
-        Looked::Invalid => (Fail, "The pinned manifest or one of its pack lengths does not match the pin. Reinstall this Blaze toolchain if warming fails", Some(TOOLCHAIN_WARM)),
+        Looked::Missing => (
+            Warn,
+            "The pinned manifest or one of its packs is missing. Reinstall this Blaze toolchain if warming fails",
+            Some(TOOLCHAIN_WARM),
+        ),
+        Looked::Invalid => (
+            Fail,
+            "The pinned manifest or one of its pack lengths does not match the pin. Reinstall this Blaze toolchain if warming fails",
+            Some(TOOLCHAIN_WARM),
+        ),
     };
-    let pin_check = DoctorCheck { id: "toolchain_manifest", title: "Pinned toolchain", status, detail: Text(detail), remedy };
+    let pin_check = DoctorCheck {
+        id: "toolchain_manifest",
+        title: "Pinned toolchain",
+        status,
+        detail: Text(detail),
+        remedy,
+    };
 
     let (status, detail, remedy) = if !snapshot.unix_modes {
         (Warn, "Unix mode checks are unavailable on this host", Some("blaze doctor --json"))
@@ -314,15 +371,33 @@ fn evaluate_doctor(snapshot: &DoctorSnapshot) -> DoctorReport {
     } else if snapshot.home_mode.map_or(false, |mode| mode & 0o002 != 0) {
         (Fail, "Blaze home is world-writable", Some("chmod o-w \"${BLAZE_HOME:-$HOME/.blaze}\""))
     } else if snapshot.store_access == Some(false) {
-        (Fail, "The store requires owner read, write and search access and must be protected from world writes", Some("ls -ld \"${BLAZE_HOME:-$HOME/.blaze}/store\""))
+        (
+            Fail,
+            "The store requires owner read, write and search access and must be protected from world writes",
+            Some("ls -ld \"${BLAZE_HOME:-$HOME/.blaze}/store\""),
+        )
     } else if snapshot.bins_access == Some(false) {
-        (Fail, "The bins directory requires owner read, write and search access and must be protected from world writes", Some("ls -ld \"${BLAZE_HOME:-$HOME/.blaze}/bins\""))
+        (
+            Fail,
+            "The bins directory requires owner read, write and search access and must be protected from world writes",
+            Some("ls -ld \"${BLAZE_HOME:-$HOME/.blaze}/bins\""),
+        )
     } else if snapshot.bins.active_mode.map_or(false, |mode| mode & 0o111 == 0) {
-        (Fail, "The active Blaze binary has no execute bit", Some("chmod u+x \"${BLAZE_HOME:-$HOME/.blaze}/bins/current/blaze\""))
+        (
+            Fail,
+            "The active Blaze binary has no execute bit",
+            Some("chmod u+x \"${BLAZE_HOME:-$HOME/.blaze}/bins/current/blaze\""),
+        )
     } else {
         (Pass, "Home is protected and existing store and bins mode bits permit access", None)
     };
-    let permission_check = DoctorCheck { id: "permissions", title: "Permissions", status, detail: Text(detail), remedy };
+    let permission_check = DoctorCheck {
+        id: "permissions",
+        title: "Permissions",
+        status,
+        detail: Text(detail),
+        remedy,
+    };
 
     DoctorReport { checks: [store_check, bins_check, device_check, pin_check, permission_check] }
 }
@@ -331,8 +406,8 @@ fn verify_segment(bytes: &[u8], id: u64, counts: &mut Verification) {
     let len = bytes.len() as u64;
     let described = plain::check_segment(bytes);
     let footer = bytes.len().checked_sub(FOOTER).and_then(|at| bytes.get(at..));
-    let structurally_readable = bytes.get(..HEADER).zip(footer)
-        .and_then(|(head, foot)| plain::describe(head, foot, len));
+    let structurally_readable =
+        bytes.get(..HEADER).zip(footer).and_then(|(head, foot)| plain::describe(head, foot, len));
     let corrupt_before = counts.corrupt_records;
     let index = structurally_readable.and_then(|desc| {
         let at = usize::try_from(desc.index_at).ok()?;
@@ -347,7 +422,9 @@ fn verify_segment(bytes: &[u8], id: u64, counts: &mut Verification) {
                     (at >= HEADER && end <= index_at).then_some(())?;
                     bytes.get(at..end)
                 };
-                payload().map_or(false, |payload| plain::record_crc(&entry.key, entry.tag, payload) == entry.crc)
+                payload().map_or(false, |payload| {
+                    plain::record_crc(&entry.key, entry.tag, payload) == entry.crc
+                })
             });
             if verified {
                 counts.good_records += 1;
@@ -365,7 +442,9 @@ fn verify_segment(bytes: &[u8], id: u64, counts: &mut Verification) {
     }
 }
 
-fn directory(path: &Path) -> std::io::Result<Option<std::vec::Vec<(std::string::String, Metadata)>>> {
+fn directory(
+    path: &Path,
+) -> std::io::Result<Option<std::vec::Vec<(std::string::String, Metadata)>>> {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -385,8 +464,11 @@ fn directory(path: &Path) -> std::io::Result<Option<std::vec::Vec<(std::string::
 }
 
 fn modified_ns(meta: &Metadata) -> u64 {
-    meta.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .and_then(|time| u64::try_from(time.as_nanos()).ok()).unwrap_or(0)
+    meta.modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .and_then(|time| u64::try_from(time.as_nanos()).ok())
+        .unwrap_or(0)
 }
 
 fn store_facts(home: &Path, now_ns: u64, verify: bool) -> Result<StoreFacts, CliError> {
@@ -442,13 +524,19 @@ fn store_facts(home: &Path, now_ns: u64, verify: bool) -> Result<StoreFacts, Cli
         facts.flip = if meta.file_type().is_file() { Looked::Present } else { Looked::Invalid };
     }
     for (name, meta) in &entries {
-        if name.starts_with("ribbon-tmp-") && plain::store_leaf(name)
+        if name.starts_with("ribbon-tmp-")
+            && plain::store_leaf(name)
             && now_ns.saturating_sub(modified_ns(meta)) >= STALE_NS
         {
             facts.stale += 1;
         }
-        let Some(id) = name.strip_prefix("seg-").filter(|_| plain::store_leaf(name))
-            .and_then(|hex| u64::from_str_radix(hex, 16).ok()) else { continue };
+        let Some(id) = name
+            .strip_prefix("seg-")
+            .filter(|_| plain::store_leaf(name))
+            .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+        else {
+            continue;
+        };
         if facts.committed.is_none() {
             facts.head = Looked::Invalid;
         }
@@ -468,7 +556,9 @@ fn store_facts(home: &Path, now_ns: u64, verify: bool) -> Result<StoreFacts, Cli
             continue;
         };
         let mut bytes = std::vec::Vec::new();
-        match fs::File::open(format.join(name)).and_then(|file| file.take((len + 1) as u64).read_to_end(&mut bytes)) {
+        match fs::File::open(format.join(name))
+            .and_then(|file| file.take((len + 1) as u64).read_to_end(&mut bytes))
+        {
             Ok(read) if read == len => verify_segment(&bytes, id, &mut counts),
             _ => counts.unreadable_segments += 1,
         }
@@ -495,10 +585,17 @@ fn bins_facts(home: &Path) -> Result<BinsFacts, CliError> {
         if !is_snapshot_hash_name(hash) {
             continue;
         }
-        let info = meta.file_type().is_dir().then(|| fs::symlink_metadata(bins.join(hash).join(blaze_paths::BLAZE_BIN)).ok()).flatten();
+        let info = meta
+            .file_type()
+            .is_dir()
+            .then(|| fs::symlink_metadata(bins.join(hash).join(blaze_paths::BLAZE_BIN)).ok())
+            .flatten();
         if let Some(info) = info.filter(|info| info.file_type().is_file()) {
             #[cfg(unix)]
-            let mode = { use std::os::unix::fs::PermissionsExt; info.permissions().mode() };
+            let mode = {
+                use std::os::unix::fs::PermissionsExt;
+                info.permissions().mode()
+            };
             #[cfg(not(unix))]
             let mode = 0;
             snapshots.push((hash.as_str(), mode, modified_ns(meta)));
@@ -508,11 +605,13 @@ fn bins_facts(home: &Path) -> Result<BinsFacts, CliError> {
     }
 
     let current_index = entries.iter().find(|(name, _)| name == BINS_CURRENT);
-    let link = current_index.filter(|(_, meta)| meta.file_type().is_symlink())
+    let link = current_index
+        .filter(|(_, meta)| meta.file_type().is_symlink())
         .and_then(|_| fs::read_link(bins.join(BINS_CURRENT)).ok());
     // Activation writes a relative symlink with exactly one hash component.
     let current = if let Some(link) = link.as_ref() {
-        link.to_str().filter(|hash| is_snapshot_hash_name(hash))
+        link.to_str()
+            .filter(|hash| is_snapshot_hash_name(hash))
             .and_then(|hash| snapshots.binary_search_by(|&(name, _, _)| name.cmp(hash)).ok())
             .and_then(|index| snapshots.get(index).copied())
     } else {
@@ -528,11 +627,15 @@ fn bins_facts(home: &Path) -> Result<BinsFacts, CliError> {
 
     if let Some((_, meta)) = entries.iter().find(|(name, _)| name == BINS_GENERATIONS) {
         let history = (meta.file_type().is_file() && meta.len() <= 8 * 1024 * 1024)
-            .then(|| fs::read(bins.join(BINS_GENERATIONS)).ok()).flatten();
+            .then(|| fs::read(bins.join(BINS_GENERATIONS)).ok())
+            .flatten();
         if let Some(history) = history {
-            let exists = |hash: &str| snapshots.binary_search_by(|&(name, _, _)| name.cmp(hash)).is_ok();
+            let exists =
+                |hash: &str| snapshots.binary_search_by(|&(name, _, _)| name.cmp(hash)).is_ok();
             let hashes = snapshots.iter().map(|&(hash, _, _)| hash);
-            if let Ok((generations, broken, evictable)) = doctor_history(&history, current, exists, hashes) {
+            if let Ok((generations, broken, evictable)) =
+                doctor_history(&history, current, exists, hashes)
+            {
                 facts.history = Looked::Present;
                 facts.generations = generations;
                 facts.broken = broken;
@@ -546,22 +649,29 @@ fn bins_facts(home: &Path) -> Result<BinsFacts, CliError> {
     } else {
         facts.generations = snapshots.len();
         // Legacy GC preserves the most recent directories plus both activation links.
-        let previous = entries.iter().find(|(name, _)| name == BINS_PREVIOUS)
+        let previous = entries
+            .iter()
+            .find(|(name, _)| name == BINS_PREVIOUS)
             .filter(|(_, meta)| meta.file_type().is_symlink())
             .and_then(|_| fs::read_link(bins.join(BINS_PREVIOUS)).ok());
         let previous = previous.as_ref().and_then(|link| link.to_str());
         facts.invalid_previous = entries.iter().any(|(name, _)| name == BINS_PREVIOUS)
             && !previous.map_or(false, is_snapshot_hash_name);
         snapshots.sort_unstable_by_key(|&(hash, _, modified)| core::cmp::Reverse((modified, hash)));
-        facts.evictable = snapshots.iter().skip(DEFAULT_KEEP_RECENT)
-            .filter(|&&(hash, _, _)| Some(hash) != current && Some(hash) != previous).count();
+        facts.evictable = snapshots
+            .iter()
+            .skip(DEFAULT_KEEP_RECENT)
+            .filter(|&&(hash, _, _)| Some(hash) != current && Some(hash) != previous)
+            .count();
     }
     Ok(facts)
 }
 
 fn toolchain_facts(user_home: Option<&str>) -> Looked {
     let Some(user_home) = user_home else { return Looked::Missing };
-    let Ok(path) = HomeRoot::UserHome(user_home).format_subpath(blaze_paths::home::names::TOOLCHAIN) else {
+    let Ok(path) =
+        HomeRoot::UserHome(user_home).format_subpath(blaze_paths::home::names::TOOLCHAIN)
+    else {
         return Looked::Invalid;
     };
     match directory(&path) {
@@ -604,9 +714,13 @@ fn native_stat(raw: &str) -> Result<rustix::fs::Stat, rustix::io::Errno> {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn native_device(meta: &rustix::fs::Stat) -> u64 {
     #[cfg(target_os = "linux")]
-    { meta.st_dev }
+    {
+        meta.st_dev
+    }
     #[cfg(target_os = "macos")]
-    { u64::from(u32::from_ne_bytes(meta.st_dev.to_ne_bytes())) }
+    {
+        u64::from(u32::from_ne_bytes(meta.st_dev.to_ne_bytes()))
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -620,9 +734,13 @@ fn native_facts(snapshot: &mut DoctorSnapshot, home: Option<HomeRoot<'_>>, tmp: 
     if let Ok(meta) = native_stat(&full.to_string_lossy()) {
         snapshot.devices[1] = Some(native_device(&meta));
         #[cfg(target_os = "linux")]
-        { snapshot.home_mode = Some(meta.st_mode); }
+        {
+            snapshot.home_mode = Some(meta.st_mode);
+        }
         #[cfg(target_os = "macos")]
-        { snapshot.home_mode = Some(u32::from(meta.st_mode)); }
+        {
+            snapshot.home_mode = Some(u32::from(meta.st_mode));
+        }
     }
     let uid = rustix::process::geteuid().as_raw();
     let access = |relative| {
@@ -630,8 +748,12 @@ fn native_facts(snapshot: &mut DoctorSnapshot, home: Option<HomeRoot<'_>>, tmp: 
         match native_stat(&full.to_string_lossy()) {
             Ok(meta) => {
                 let mode = meta.st_mode;
-                Some(meta.st_uid == uid && mode & 0o170000 == 0o040000
-                    && mode & 0o700 == 0o700 && mode & 0o002 == 0)
+                Some(
+                    meta.st_uid == uid
+                        && mode & 0o170000 == 0o040000
+                        && mode & 0o700 == 0o700
+                        && mode & 0o002 == 0,
+                )
             }
             Err(rustix::io::Errno::NOENT) => None,
             Err(_) => Some(false),
@@ -651,14 +773,15 @@ fn collect_doctor_snapshot(verify: bool) -> Result<DoctorSnapshot, CliError> {
     let blaze_home = crate::blaze_home()?;
     let user_home = crate::user_home()?;
     let home = HomeRoot::resolve(blaze_home.as_deref(), user_home.as_deref());
-    let mut snapshot = DoctorSnapshot {
-        pin: toolchain_facts(user_home.as_deref()),
-        ..DoctorSnapshot::default()
-    };
+    let mut snapshot =
+        DoctorSnapshot { pin: toolchain_facts(user_home.as_deref()), ..DoctorSnapshot::default() };
     if let Some(home) = home {
         let dir = home.store_dir();
-        let now_ns = SystemTime::now().duration_since(UNIX_EPOCH).ok()
-            .and_then(|time| u64::try_from(time.as_nanos()).ok()).unwrap_or(0);
+        let now_ns = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|time| u64::try_from(time.as_nanos()).ok())
+            .unwrap_or(0);
         snapshot.store = store_facts(&dir, now_ns, verify)?;
         snapshot.store.custom_home = matches!(home, HomeRoot::BlazeHome(_));
         snapshot.bins = bins_facts(&dir)?;
@@ -670,7 +793,11 @@ fn collect_doctor_snapshot(verify: bool) -> Result<DoctorSnapshot, CliError> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let staging = crate::env_var("TMPDIR")?;
-        native_facts(&mut snapshot, home, staging.as_deref().filter(|path| !path.is_empty()).unwrap_or("/tmp"));
+        native_facts(
+            &mut snapshot,
+            home,
+            staging.as_deref().filter(|path| !path.is_empty()).unwrap_or("/tmp"),
+        );
     }
     Ok(snapshot)
 }
@@ -684,7 +811,11 @@ fn render_doctor_human(report: &DoctorReport, caps: Caps) -> Result<String, CliE
             frame::Colour::Ansi256 => Depth::Ansi256,
             frame::Colour::True => Depth::True,
         },
-        ground: if caps.background == frame::Background::Light { Ground::Light } else { Ground::Dark },
+        ground: if caps.background == frame::Background::Light {
+            Ground::Light
+        } else {
+            Ground::Dark
+        },
         width: usize::from(caps.width),
     };
     for check in &report.checks {
@@ -723,13 +854,17 @@ fn render_doctor_json(report: &DoctorReport) -> Result<String, CliError> {
     }
     let [pass, warn, fail] = report.counts();
     let document = Document {
-        checks: report.checks.iter().map(|check| Check {
-            detail: format!("{}", check.detail),
-            id: check.id,
-            remedy: check.remedy,
-            status: check.status.label(),
-            title: check.title,
-        }).collect(),
+        checks: report
+            .checks
+            .iter()
+            .map(|check| Check {
+                detail: format!("{}", check.detail),
+                id: check.id,
+                remedy: check.remedy,
+                status: check.status.label(),
+                title: check.title,
+            })
+            .collect(),
         summary: Summary { fail, healthy: fail == 0, pass, warn },
     };
     serde_json::to_string(&document)
@@ -762,10 +897,10 @@ pub(crate) fn run_options(
 #[cfg(test)]
 mod tests {
     use super::{
-        BinsFacts, Caps, CheckStatus, Committed, DoctorReport, DoctorSnapshot,
-        HEADER, Looked, SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY,
-        StoreFacts, TOOLCHAIN_WARM, Vec, Verification, evaluate_doctor,
-        plain, render_doctor_human, render_doctor_json, verify_segment,
+        BinsFacts, Caps, CheckStatus, Committed, DoctorReport, DoctorSnapshot, HEADER, Looked,
+        SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY, StoreFacts, TOOLCHAIN_WARM, Vec,
+        Verification, evaluate_doctor, plain, render_doctor_human, render_doctor_json,
+        verify_segment,
     };
     use blaze_ids::ContentId;
     use blaze_keyed::exec::RecordRef;
@@ -781,7 +916,11 @@ mod tests {
                 flip: Looked::Present,
                 custom_home: false,
                 stale: 0,
-                verification: Some(Verification { good_segments: 1, good_records: 2, ..Verification::default() }),
+                verification: Some(Verification {
+                    good_segments: 1,
+                    good_records: 2,
+                    ..Verification::default()
+                }),
             },
             bins: BinsFacts {
                 directory: Looked::Present,
@@ -819,7 +958,10 @@ mod tests {
         let root = tempfile::Builder::new().prefix("doctor-").tempdir_in(".").expect("fixture");
         std::fs::create_dir(root.path().join("real")).expect("real directory");
         symlink("real", root.path().join(super::STORE_ROOT)).expect("linked store");
-        assert_eq!(super::store_facts(root.path(), 0, false).expect("store facts").root, Looked::Invalid);
+        assert_eq!(
+            super::store_facts(root.path(), 0, false).expect("store facts").root,
+            Looked::Invalid
+        );
     }
 
     #[test]
@@ -869,7 +1011,9 @@ mod tests {
     fn corrupt_store(snapshot: &mut DoctorSnapshot) {
         let record = RecordRef { key: ContentId([5; 32]), tag: plain::Tag(1) };
         let mut segment = std::vec::Vec::new();
-        let description = plain::seal_segment(plain::Namespace(2), &[(record, b"record")], &mut segment).expect("seal fixture");
+        let description =
+            plain::seal_segment(plain::Namespace(2), &[(record, b"record")], &mut segment)
+                .expect("seal fixture");
         let id = plain::Segment::of(&description, segment.len() as u64).id;
         let mut before = Verification::default();
         verify_segment(&segment, id, &mut before);
@@ -916,7 +1060,10 @@ mod tests {
         let summary = root.get("summary").expect("summary object");
         assert_eq!(summary.get("fail").and_then(serde_json::Value::as_u64), Some(1));
         assert_eq!(summary.get("healthy").and_then(serde_json::Value::as_bool), Some(false));
-        assert_eq!(root.get("checks").and_then(serde_json::Value::as_array).expect("checks").len(), 5);
+        assert_eq!(
+            root.get("checks").and_then(serde_json::Value::as_array).expect("checks").len(),
+            5
+        );
     }
 
     #[test]
@@ -928,8 +1075,20 @@ mod tests {
         assert!(human.as_str().contains('╭') && human.as_str().contains(SHELF_GC));
         let lines = render_doctor_human(&report, Caps::LINES).expect("render report");
         assert!(lines.as_str().contains(SHELF_GC));
-        assert!(!lines.as_str().contains('\x1b') && !lines.as_str().contains('╭') && !lines.as_str().contains('│'));
-        for remedy in [SHELF_GC, SHELF_LIST, STORE_CLEAN, STORE_VERIFY, TOOLCHAIN_WARM, "blaze gc --dry-run", "blaze doctor --json"] {
+        assert!(
+            !lines.as_str().contains('\x1b')
+                && !lines.as_str().contains('╭')
+                && !lines.as_str().contains('│')
+        );
+        for remedy in [
+            SHELF_GC,
+            SHELF_LIST,
+            STORE_CLEAN,
+            STORE_VERIFY,
+            TOOLCHAIN_WARM,
+            "blaze gc --dry-run",
+            "blaze doctor --json",
+        ] {
             let mut words = Vec::new();
             words.extend(remedy.split_ascii_whitespace().skip(1));
             assert!(blaze_cli_spec::clap_app::parse(words.as_slice()).is_ok(), "{remedy}");

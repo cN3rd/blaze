@@ -69,10 +69,18 @@ fn main() {}
 fn a_constant_body_reads_the_same_in_any_order() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/bounds/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "bounds", dir: "/bounds/", root: "/bounds/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "bounds",
+        dir: "/bounds/",
+        root: "/bounds/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -82,11 +90,16 @@ fn a_constant_body_reads_the_same_in_any_order() {
     let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let mut keys = Vec::new();
     for name in ["LIMIT", "FLOOR", "YEARS"] {
@@ -106,13 +119,23 @@ fn a_constant_body_reads_the_same_in_any_order() {
         let mut buckets = None;
         for at in order {
             let (name, key) = keys[at];
-            let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+            let mut records = Records {
+                names: &names,
+                keys: &mut front.keys,
+                index: &front.index,
+                store: &mut store,
+                buckets: &mut buckets,
+                order: BuildOrder::AsAsked,
+                consts: None,
+            };
             let mut consts = Consts::new();
             let got = consts.value(&mut records, prepared, key).map(|r| int_of(r));
             println!("order {order:?}: {name}: {got:?}");
             match got {
                 Ok(Some(v)) if v & u128::from(u64::MAX) == want(name) & u128::from(u64::MAX) => {}
-                Ok(other) => failed.push(format!("order {order:?}: {name} = {other:?}, want {}", want(name))),
+                Ok(other) => {
+                    failed.push(format!("order {order:?}: {name} = {other:?}, want {}", want(name)))
+                }
                 Err(e) => failed.push(format!("order {order:?}: {name}: {e}")),
             }
         }

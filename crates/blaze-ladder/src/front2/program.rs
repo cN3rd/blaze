@@ -12,54 +12,55 @@ use std::vec::Vec;
 use blaze_build::data::DataRecord;
 use blaze_build::layout::ReprAttrs;
 use blaze_build::{Abi, Intrinsic, StaticItem};
-use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::body_macros::Prepares;
 use blaze_scope::names::{self, Written};
 use blaze_scope::resolve::Names;
 use blaze_surface::{Namespace, PathKind};
 use blaze_typeck as tc;
 use blaze_typeck::{
-    Adt, Checked, ExprId, FnSig, ItemKey, LangItem, List, PTy, PTys, PatId, PortableTys, ResolveError, resolve_instance,
+    Adt, Checked, ExprId, FnSig, ItemKey, LangItem, List, PTy, PTys, PatId, PortableTys,
+    ResolveError, resolve_instance,
 };
 
 use super::Front2;
 use super::body::{Body, BodyError, lower_again};
-use super::lower_made::{LowerTarget, lower_made};
 use super::buckets::Buckets;
 use super::check::{BuildOrder, CheckFail, Records, check_body};
 use super::consts::Consts;
 use super::heads::{CrateCfg, Store};
 use super::keys::{MemberKind, checker_of};
+use super::lower_made::{LowerTarget, lower_made};
 use super::reach::{First, Reached, Start, fn_shown, reach_all};
-use super::test_entry::{EntryShape, TestEntryRefusal};
 use super::spell::Spelling;
+use super::test_entry::{EntryShape, TestEntryRefusal};
 use super::types::Why;
 use super::world_items::BodyWorld;
 use crate::front_words::{At, FnKind, FnLang, HOSTED_START, LitTexts, int_value, string_bytes};
-use hashbrown::HashMap;
-use hashbrown::HashSet as Set;
-use std::vec::Vec as CapVec;
+use crate::refusal::SourceFile;
+use crate::seam::{FnFacts, FrontEnd};
 use crate::sorted::dedup_sorted;
 use blaze_zir::body::head;
+use hashbrown::HashMap;
+use hashbrown::HashSet as Set;
 use std::boxed::Box;
 use std::format;
 use std::string::String;
-use crate::refusal::SourceFile;
-use crate::seam::{FnFacts, FrontEnd};
+use std::vec::Vec as CapVec;
 
 mod float_text;
 mod head_abi;
-pub mod suite;
-pub mod run_entry;
-mod tabled;
 mod left_out;
-/// `symbols_of` and the link table on ring's in-body `prefixed_extern!`: one symbol.
-#[cfg(test)]
-mod ring_in_body_tests;
 /// `#[linkage = ".."]` read once (`linkage_of`), honoured or refused by name, never absent.
 #[cfg(test)]
 mod linkage_tests;
+/// `symbols_of` and the link table on ring's in-body `prefixed_extern!`: one symbol.
+#[cfg(test)]
+mod ring_in_body_tests;
+pub mod run_entry;
+pub mod suite;
+mod tabled;
 pub use left_out::{LeftAt, LeftOut};
 pub mod lazy;
 pub use lazy::{IntoWorldBridge, WorldBridge, WorldImage};
@@ -67,7 +68,11 @@ pub mod walk_report;
 
 /// Rebind after projection, including bodies loaded from checked records which
 /// retain the callee but do not store CheckExtrasReport.
-fn bind_exec(store: &Store<'_>, body: &mut Body<'_>, checked: &Checked<'_>) -> Result<(), CheckFail> {
+fn bind_exec(
+    store: &Store<'_>,
+    body: &mut Body<'_>,
+    checked: &Checked<'_>,
+) -> Result<(), CheckFail> {
     if body.lowered.view().has_call_arg_labels() {
         let view = body.typeck.view(PTys::EMPTY);
         let plans = super::borrows::call_arguments(store, body, view, checked, Some)?;
@@ -77,13 +82,25 @@ fn bind_exec(store: &Store<'_>, body: &mut Body<'_>, checked: &Checked<'_>) -> R
 }
 
 /// The const interpreter still accepts only source-ordered calls.
-pub(super) fn require_source_order(store: &Store<'_>, body: &Body<'_>, checked: &Checked<'_>) -> Result<(), CheckFail> {
+pub(super) fn require_source_order(
+    store: &Store<'_>,
+    body: &Body<'_>,
+    checked: &Checked<'_>,
+) -> Result<(), CheckFail> {
     super::check::visit_labels(body, |call, input, spec, at| {
-        let index = checked.callees.column::<0>().binary_search(&call)
+        let index = checked
+            .callees
+            .column::<0>()
+            .binary_search(&call)
             .map_err(|_| Why::Unsupported("missing executable call target", at))?;
-        let &key = checked.callees.column::<1>().get(index)
+        let &key = checked
+            .callees
+            .column::<1>()
+            .get(index)
             .ok_or(Why::Unsupported("missing executable call target", at))?;
-        let param = store.fns.get(&key)
+        let param = store
+            .fns
+            .get(&key)
             .and_then(|head| head.input_names.as_slice().get(input))
             .ok_or(Why::Unsupported("missing executable call parameter metadata", at))?;
         if *param != spec.label {
@@ -134,7 +151,13 @@ pub enum Front2Refusal {
     /// [`blaze_scope::failed_call::FailedCall`]: the call and its module by key, the macro's
     /// path and the matcher's typed reason (`diagnostic`, its
     /// texts ranges of `notes`; [`blaze_expand::Failed::from_parts`]) (rule 19).
-    MainNotWritten { call: LibKey, module: LibKey, path: Box<str>, diagnostic: blaze_expand::Diagnostic, notes: Box<[u8]> },
+    MainNotWritten {
+        call: LibKey,
+        module: LibKey,
+        path: Box<str>,
+        diagnostic: blaze_expand::Diagnostic,
+        notes: Box<[u8]>,
+    },
     /// `main`'s body did not lower.
     Lower(BodyError),
     /// `main`'s names could not be spelled back from its lowering.
@@ -160,7 +183,14 @@ pub enum Front2Refusal {
     /// `cap` is the walk's ([`super::reach::Census::cap`]): sized by the `items` the names
     /// held, unless `forced` (the caller's); `report` is what the walk met
     /// ([`super::reach::capped_report`]: by crate, keys tabled twice, the fns still queued).
-    Capped { entry: Box<str>, queued: usize, cap: usize, items: usize, forced: bool, report: Box<str> },
+    Capped {
+        entry: Box<str>,
+        queued: usize,
+        cap: usize,
+        items: usize,
+        forced: bool,
+        report: Box<str>,
+    },
     /// A tabled fn has no head in front2's store.
     NoHead { function: Box<str> },
     /// A fn's attributes could not be read from its signature's lowering.
@@ -246,10 +276,17 @@ impl core::fmt::Display for Front2Refusal {
             }
             Front2Refusal::Lazy(e) => write!(f, "{e}"),
             Front2Refusal::NoRowPath(e) => write!(f, "{e}"),
-            Front2Refusal::ItemMacro { name, error, .. } => write!(f, "front2: item macro `{name}`: {error}"),
+            Front2Refusal::ItemMacro { name, error, .. } => {
+                write!(f, "front2: item macro `{name}`: {error}")
+            }
             Front2Refusal::NoMain => write!(f, "front2: the crate root has no `main`"),
             Front2Refusal::MainTakenBy { call, path, why } => {
-                let taken = blaze_scope::main_call::MainCall { call: *call, path: &**path, at: None, why: *why };
+                let taken = blaze_scope::main_call::MainCall {
+                    call: *call,
+                    path: &**path,
+                    at: None,
+                    why: *why,
+                };
                 write!(f, "front2: the crate root's {taken}")
             }
             Front2Refusal::MainNotWritten { call, module, path, diagnostic, notes } => {
@@ -266,13 +303,27 @@ impl core::fmt::Display for Front2Refusal {
             Front2Refusal::Lower(e) => write!(f, "front2: `main` did not lower: {e:?}"),
             Front2Refusal::Spell(e) => write!(f, "front2: `main`'s names: {e:?}"),
             Front2Refusal::Check(e) => write!(f, "front2: `main` did not check: {e:?}"),
-            Front2Refusal::Asked { function, error } => write!(f, "front2: an answer an instance of `{function}` asked was not made: {error:?}"),
+            Front2Refusal::Asked { function, error } => write!(
+                f,
+                "front2: an answer an instance of `{function}` asked was not made: {error:?}"
+            ),
             Front2Refusal::Unchecked { function, class, first } => {
-                write!(f, "front2: `{function}`, reached from `main`, is not checked ({class}): {first}")
+                write!(
+                    f,
+                    "front2: `{function}`, reached from `main`, is not checked ({class}): {first}"
+                )
             }
-            Front2Refusal::NoBody { function } => write!(f, "front2: `{function}`, reached from `main`, has no body (front2's)"),
-            Front2Refusal::Const { constant, why } => write!(f, "front2: the constant `{constant}`, read by a body of the program, was not evaluated: {why}"),
-            Front2Refusal::Static { static_, why } => write!(f, "front2: the static `{static_}`, reached by the program, was not made: {why}"),
+            Front2Refusal::NoBody { function } => {
+                write!(f, "front2: `{function}`, reached from `main`, has no body (front2's)")
+            }
+            Front2Refusal::Const { constant, why } => write!(
+                f,
+                "front2: the constant `{constant}`, read by a body of the program, was not evaluated: {why}"
+            ),
+            Front2Refusal::Static { static_, why } => write!(
+                f,
+                "front2: the static `{static_}`, reached by the program, was not made: {why}"
+            ),
             Front2Refusal::Capped { entry, queued, cap, items, forced: false, report } => write!(
                 f,
                 "front2: `{entry}` reaches more than {cap} fns, the cap: {} x the {items} items, members and variants the program's names hold (under {}); {queued} still queued: the walk tabled more fns than exist, so it does not end\n{report}",
@@ -280,35 +331,71 @@ impl core::fmt::Display for Front2Refusal {
                 super::reach::MOST_FNS_CEILING
             ),
             Front2Refusal::Capped { entry, queued, cap, items, forced: true, report } => {
-                write!(f, "front2: `{entry}` reaches more than {cap} fns, the cap its caller set (the names hold {items} items, members and variants); {queued} still queued\n{report}")
+                write!(
+                    f,
+                    "front2: `{entry}` reaches more than {cap} fns, the cap its caller set (the names hold {items} items, members and variants); {queued} still queued\n{report}"
+                )
             }
-            Front2Refusal::NoHead { function } => write!(f, "front2: `{function}` has no head in the store (front2's)"),
-            Front2Refusal::Attrs { function, why } => write!(f, "front2: `{function}`'s attributes: {why}"),
+            Front2Refusal::NoHead { function } => {
+                write!(f, "front2: `{function}` has no head in the store (front2's)")
+            }
+            Front2Refusal::Attrs { function, why } => {
+                write!(f, "front2: `{function}`'s attributes: {why}")
+            }
             Front2Refusal::Linkage { item, refused } => write!(f, "front2: `{item}`: {refused}"),
-            Front2Refusal::Unlisted { krate } => write!(f, "front2: the items of crate {krate} were not listed by the names source"),
-            Front2Refusal::Unplaced { function } => write!(f, "front2: whether an `extern` block declares `{function}` was not answered by the names source"),
-            Front2Refusal::Abi { function, abi } => write!(f, "front2: `{function}`'s ABI {abi:?} is neither Rust nor C"),
+            Front2Refusal::Unlisted { krate } => {
+                write!(f, "front2: the items of crate {krate} were not listed by the names source")
+            }
+            Front2Refusal::Unplaced { function } => write!(
+                f,
+                "front2: whether an `extern` block declares `{function}` was not answered by the names source"
+            ),
+            Front2Refusal::Abi { function, abi } => {
+                write!(f, "front2: `{function}`'s ABI {abi:?} is neither Rust nor C")
+            }
             Front2Refusal::Literal { function, what, range } => {
-                write!(f, "front2: `{function}` at {}..{}: {what} (front2's)", range.start, range.end)
+                write!(
+                    f,
+                    "front2: `{function}` at {}..{}: {what} (front2's)",
+                    range.start, range.end
+                )
             }
             Front2Refusal::Intrinsic { function, unbuilt, at } => write!(
                 f,
                 "front2: `{function}` is an intrinsic the build's table does not name (blaze-build intrinsics), and its declaration at {at} cannot be built from: {unbuilt} (front2/intrinsic_rule.rs)"
             ),
             Front2Refusal::TargetIntrinsic { function, symbol } => {
-                write!(f, "front2: `{function}` is a target intrinsic (`{symbol}`) outside the set the builder builds (blaze-build intrinsics/target.rs)")
+                write!(
+                    f,
+                    "front2: `{function}` is a target intrinsic (`{symbol}`) outside the set the builder builds (blaze-build intrinsics/target.rs)"
+                )
             }
             Front2Refusal::AdtRow { adt, why } => write!(f, "front2: the ADT `{adt}`'s row: {why}"),
-            Front2Refusal::ObjectTrait { trait_, why } => write!(f, "front2: the trait `{trait_}` as a trait object sees it: {why}"),
-            Front2Refusal::Lang { item, why } => write!(f, "front2: the lang item {item:?}: {why}"),
-            Front2Refusal::OwnLeftOut { item, why } => write!(f, "front2: `{item}`, of the program's own crate and reached from `main`, is not checked: {why}"),
-            Front2Refusal::TwoEntries { symbol, first, second } => {
-                write!(f, "front2: `{first}) and `{second}) are both exported as `{symbol}`, the process's entry")
+            Front2Refusal::ObjectTrait { trait_, why } => {
+                write!(f, "front2: the trait `{trait_}` as a trait object sees it: {why}")
             }
-            Front2Refusal::NoLangStart { shelf } => write!(f, "the shelf has no `#[lang = \"start\"]` item: {shelf}"),
-            Front2Refusal::Start { item, what } => write!(f, "front2: the Rust start: `{item}` {what}"),
+            Front2Refusal::Lang { item, why } => write!(f, "front2: the lang item {item:?}: {why}"),
+            Front2Refusal::OwnLeftOut { item, why } => write!(
+                f,
+                "front2: `{item}`, of the program's own crate and reached from `main`, is not checked: {why}"
+            ),
+            Front2Refusal::TwoEntries { symbol, first, second } => {
+                write!(
+                    f,
+                    "front2: `{first}) and `{second}) are both exported as `{symbol}`, the process's entry"
+                )
+            }
+            Front2Refusal::NoLangStart { shelf } => {
+                write!(f, "the shelf has no `#[lang = \"start\"]` item: {shelf}")
+            }
+            Front2Refusal::Start { item, what } => {
+                write!(f, "front2: the Rust start: `{item}` {what}")
+            }
             Front2Refusal::StartFact { krate, what } => {
-                write!(f, "front2: the program's start: the names source did not answer {what} of crate {krate} (the start rule reads it: program.rs `start_of`)")
+                write!(
+                    f,
+                    "front2: the program's start: the names source did not answer {what} of crate {krate} (the start rule reads it: program.rs `start_of`)"
+                )
             }
         }
     }
@@ -490,11 +577,16 @@ const SEAM_LANGS: [LangItem; 17] = [
     LangItem::FmtDebug,
 ];
 
-fn lang_of(front: &Front2<'_>, item: LangItem) -> Result<Option<ItemKey>, crate::seam::LangRefusal> {
+fn lang_of(
+    front: &Front2<'_>,
+    item: LangItem,
+) -> Result<Option<ItemKey>, crate::seam::LangRefusal> {
     match super::langs::find(&front.index, front.resolver, item) {
         // A `#[lang]` member (`Future::poll`) is asked by its member key, filing its origin so
         // `resolve_instance` / `assoc_parent` always sees its trait container.
-        Ok(found) => found.map(|lib| front.keys.file_asked_key(front.names, lib)).transpose()
+        Ok(found) => found
+            .map(|lib| front.keys.file_asked_key(front.names, lib))
+            .transpose()
             .map_err(|error| crate::seam::LangRefusal { item, why: error.reason() }),
         Err(why) => Err(crate::seam::LangRefusal { item, why }),
     }
@@ -530,11 +622,18 @@ pub(super) fn method_dispatch(
     allow_by_value_self: bool,
 ) -> blaze_build::vtable::MethodDispatch {
     use blaze_build::vtable::MethodDispatch;
-    if f.where_self_sized || tc::dyn_compat::member_verdict(m) != tc::dyn_compat::MemberVerdict::Compatible {
+    if f.where_self_sized
+        || tc::dyn_compat::member_verdict(m) != tc::dyn_compat::MemberVerdict::Compatible
+    {
         return MethodDispatch::None;
     }
     if f.receiver == tc::dyn_compat::Receiver::Value {
-        if allow_by_value_self && f.own_non_lifetime_params == 0 && !f.self_outside_receiver && !f.is_async && !f.opaque_return {
+        if allow_by_value_self
+            && f.own_non_lifetime_params == 0
+            && !f.self_outside_receiver
+            && !f.is_async
+            && !f.opaque_return
+        {
             return MethodDispatch::ByValueShim;
         }
         return MethodDispatch::None;
@@ -567,7 +666,10 @@ fn made_statics(
             Some(out) => {
                 let class = format!("the static {static_}: {why}").into_boxed_str();
                 left.insert(k, class.clone());
-                out.push((static_.clone(), LeftOut::named(class, Front2Refusal::Static { static_, why })));
+                out.push((
+                    static_.clone(),
+                    LeftOut::named(class, Front2Refusal::Static { static_, why }),
+                ));
             }
             None => return Err(Front2Refusal::Static { static_, why }),
         }
@@ -588,8 +690,14 @@ fn body_references(
             tc::Def::Fn(k) => function(k),
             tc::Def::Const(k) if args.binary_search(e).is_err() => consts.push(k),
             tc::Def::Static(k, _) => statics.push(k),
-            tc::Def::Const(_) | tc::Def::Ctor { .. } | tc::Def::Adt(_) | tc::Def::Trait(_)
-            | tc::Def::TyParam(_) | tc::Def::Prim(_) | tc::Def::SelfTy | tc::Def::Alias(_) => {}
+            tc::Def::Const(_)
+            | tc::Def::Ctor { .. }
+            | tc::Def::Adt(_)
+            | tc::Def::Trait(_)
+            | tc::Def::TyParam(_)
+            | tc::Def::Prim(_)
+            | tc::Def::SelfTy
+            | tc::Def::Alias(_) => {}
         }
     }
     let pat_args = checked.pat_const_args.column::<0>();
@@ -602,7 +710,10 @@ fn body_references(
     }
 }
 
-fn eval_const<'n, S: super::source::NamesSource<'n>>(r: &mut Records<'_, 'n, S>, key: ItemKey) -> Result<DataRecord, Box<str>> {
+fn eval_const<'n, S: super::source::NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    key: ItemKey,
+) -> Result<DataRecord, Box<str>> {
     let Some((consts, prepared)) = r.consts.take() else {
         return Err(Box::from("no evaluator: the program's records hold none"));
     };
@@ -665,7 +776,9 @@ pub(super) enum WantError {
 impl core::fmt::Display for WantError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            WantError::Const { key, error } => write!(f, "the constant {key:x} its head names: {error:?}"),
+            WantError::Const { key, error } => {
+                write!(f, "the constant {key:x} its head names: {error:?}")
+            }
             WantError::Head(e) => write!(f, "{e:?}"),
         }
     }
@@ -697,7 +810,7 @@ pub(super) fn ensure_want<'n, S: super::source::NamesSource<'n>>(
 /// Add each missing trait in `asked` and its supertraits to
 /// `tables` (the whole program passes an empty map once; the lazy program its own map, per
 /// body, so a trait is made once per command).
-fn object_tables<'n, S: super::source::NamesSource<'n>, >(
+fn object_tables<'n, S: super::source::NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     mut asked: Vec<ItemKey>,
     tables: &mut HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState>,
@@ -713,9 +826,12 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, >(
         }
         let why: Result<Option<ObjectTable>, String> = (|| {
             if steps > 4 * MOST_OBJECT_TRAITS {
-                return Err(String::from("more traits under its objects than the most one program's objects reach"));
+                return Err(String::from(
+                    "more traits under its objects than the most one program's objects reach",
+                ));
             }
-            let lib = r.keys.library_in(r.names, k).ok_or_else(|| String::from("no library key"))?;
+            let lib =
+                r.keys.library_in(r.names, k).ok_or_else(|| String::from("no library key"))?;
             if let Err(e) = ensure_want(r, super::heads::Want::Head(lib)) {
                 let s = std::fmt::format(format_args!("its head: {e}"));
                 return Err(s.as_str().into());
@@ -724,17 +840,30 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, >(
                 let s = std::fmt::format(format_args!("its members: {e}"));
                 return Err(s.as_str().into());
             }
-            let head = r.store.maps.traits.get(&lib).ok_or_else(|| String::from("made, but no head filed under its key"))?;
-            let supers_written = r.store.maps.supers.get(&lib).ok_or_else(|| String::from("made, but no supertraits filed under its key"))?;
+            let head = r
+                .store
+                .maps
+                .traits
+                .get(&lib)
+                .ok_or_else(|| String::from("made, but no head filed under its key"))?;
+            let supers_written = r
+                .store
+                .maps
+                .supers
+                .get(&lib)
+                .ok_or_else(|| String::from("made, but no supertraits filed under its key"))?;
             let view = r.store.tys.view();
-            let err_super = |sk: ItemKey, detail: core::fmt::Arguments<'_>| format!("its supertrait {}: {detail}", fn_shown(r, sk));
+            let err_super = |sk: ItemKey, detail: core::fmt::Arguments<'_>| {
+                format!("its supertrait {}: {detail}", fn_shown(r, sk))
+            };
             let mut supers = Vec::with_capacity(supers_written.len());
             let mut super_tys: Option<PortableTys<'static>> = None;
             let mut copied: Vec<PTy> = Vec::new();
             let mut waiting = false;
             for &(s, args) in supers_written.iter() {
                 let sk = checker_of(s);
-                let written = view.list(args).map_err(|e| err_super(sk, format_args!("arguments: {e:?}")))?;
+                let written =
+                    view.list(args).map_err(|e| err_super(sk, format_args!("arguments: {e:?}")))?;
                 // `Self` is the first argument (always the trait's own `Self`); each one after
                 // it is copied as a portable type tree parameterized over this trait's own
                 // parameters (`Self` 0, its parameters from 1): both bare parameters
@@ -745,13 +874,18 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, >(
                     let tys = super_tys.get_or_insert_with(|| PortableTys::new());
                     copied.clear();
                     for &a in written.iter().skip(1) {
-                        let c = tys.copy_from(view, a, None).map_err(|e| err_super(sk, format_args!("argument: {e:?}")))?;
+                        let c = tys
+                            .copy_from(view, a, None)
+                            .map_err(|e| err_super(sk, format_args!("argument: {e:?}")))?;
                         copied.push(c);
                     }
-                    if tys.view().nodes().any(|n| matches!(n, tc::PNode::Infer | tc::PNode::Error | tc::PNode::Future(..))) {
+                    if tys.view().nodes().any(|n| {
+                        matches!(n, tc::PNode::Infer | tc::PNode::Error | tc::PNode::Future(..))
+                    }) {
                         return Err(err_super(sk, format_args!("non-portable argument type")));
                     }
-                    tys.intern_list(&copied).map_err(|e| err_super(sk, format_args!("arguments: {e:?}")))?
+                    tys.intern_list(&copied)
+                        .map_err(|e| err_super(sk, format_args!("arguments: {e:?}")))?
                 } else {
                     List::EMPTY
                 };
@@ -772,11 +906,21 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, >(
             let mut methods = Vec::with_capacity(head.members.len());
             for m in head.members.iter() {
                 let dispatch = match &m.shape {
-                    tc::dyn_compat::MemberShape::Fn(f) => method_dispatch(m, f, allow_by_value_self),
-                    tc::dyn_compat::MemberShape::Unread(u) => return Err(format!("a member the front end could not read ({u:?})")),
-                    tc::dyn_compat::MemberShape::Const | tc::dyn_compat::MemberShape::Type { .. } => continue,
+                    tc::dyn_compat::MemberShape::Fn(f) => {
+                        method_dispatch(m, f, allow_by_value_self)
+                    }
+                    tc::dyn_compat::MemberShape::Unread(u) => {
+                        return Err(format!("a member the front end could not read ({u:?})"));
+                    }
+                    tc::dyn_compat::MemberShape::Const
+                    | tc::dyn_compat::MemberShape::Type { .. } => continue,
                 };
-                let item = head.fns.iter().find(|(n, _)| *n == m.name).map(|(_, f)| *f).ok_or_else(|| String::from("a method with no fn filed under its name"))?;
+                let item = head
+                    .fns
+                    .iter()
+                    .find(|(n, _)| *n == m.name)
+                    .map(|(_, f)| *f)
+                    .ok_or_else(|| String::from("a method with no fn filed under its name"))?;
                 methods.push(blaze_build::vtable::ObjectMethod { item, dispatch });
             }
             // Version 5 hashes supertrait arguments with the canonical DAG stream of
@@ -794,8 +938,12 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, >(
             let super_view = super_tys.as_ref().map_or(PTys::EMPTY, PortableTys::view);
             for s in supers.iter() {
                 let below = tables.get(&s.trait_).map_or([0; 32], |t| t.shape.0);
-                h.update(&s.trait_.0.to_le_bytes()).update(&below).update(&s.args.len.to_le_bytes());
-                let list = super_view.list(s.args).map_err(|e| err_super(s.trait_, format_args!("arguments: {e:?}")))?;
+                h.update(&s.trait_.0.to_le_bytes())
+                    .update(&below)
+                    .update(&s.args.len.to_le_bytes());
+                let list = super_view
+                    .list(s.args)
+                    .map_err(|e| err_super(s.trait_, format_args!("arguments: {e:?}")))?;
                 for &a in list {
                     crate::code_records::reads::term(&mut h, a, super_view)
                         .map_err(|e| err_super(s.trait_, format_args!("argument digest: {e:?}")))?;
@@ -811,14 +959,30 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, >(
             }
             Err(why) => {
                 asked.retain(|a| *a != k);
-                { refused.insert(k); }
+                {
+                    refused.insert(k);
+                }
                 let (trait_, why) = (fn_shown(r, k).into_boxed_str(), why.into_boxed_str());
                 match left_out.as_deref_mut() {
                     Some(out) => {
                         let class = format!("object trait: {why}").into_boxed_str();
-                        out.push((trait_, LeftOut::named(class, Front2Refusal::ObjectTrait { trait_: super::item_shown::refused(r, k), why })));
+                        out.push((
+                            trait_,
+                            LeftOut::named(
+                                class,
+                                Front2Refusal::ObjectTrait {
+                                    trait_: super::item_shown::refused(r, k),
+                                    why,
+                                },
+                            ),
+                        ));
                     }
-                    None => return Err(Front2Refusal::ObjectTrait { trait_: super::item_shown::refused(r, k), why }),
+                    None => {
+                        return Err(Front2Refusal::ObjectTrait {
+                            trait_: super::item_shown::refused(r, k),
+                            why,
+                        });
+                    }
                 }
             }
         }
@@ -838,8 +1002,7 @@ struct ReloweredBodies<'n> {
     tys: PortableTys<'static>,
     main: Vec<(Body<'n>, Checked<'static>, super::row_path::RowPath)>,
     bodies: Vec<(Body<'n>, Checked<'static>, super::row_path::RowPath)>,
-    spec_lowered: Vec<(ItemKey, Vec<PTy>, Body<'n>, Checked<'static>, super::row_path::RowPath),
-    >,
+    spec_lowered: Vec<(ItemKey, Vec<PTy>, Body<'n>, Checked<'static>, super::row_path::RowPath)>,
 }
 
 struct TabledProgram<'n> {
@@ -886,22 +1049,29 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 let written = Written { kind: PathKind::Plain, segments: &["main"] };
                 // A miss behind a failed call names that call and why (blaze-scope failed_call.rs), never "no `main`"; one
                 // behind an attribute call that wrote no `main` names that call (main_call.rs).
-                let root = names.try_root(0).ok_or(Front2Refusal::StartFact { krate: 0, what: "its root module" })?;
-                let found = names::path(names, root, Namespace::Values, written).map_err(|error| {
-                    match blaze_scope::failed_call::FailedCall::of(names, &error, "main") {
-                        Some(failed) => Front2Refusal::MainNotWritten {
-                            call: failed.call,
-                            module: failed.module,
-                            path: failed.path.into(),
-                            diagnostic: failed.failed.diagnostic,
-                            notes: failed.failed.notes().into(),
-                        },
-                        None => match blaze_scope::main_call::MainCall::of(names, 0) {
-                            Some(taken) => Front2Refusal::MainTakenBy { call: taken.call, path: taken.path.into(), why: taken.why },
-                            None => Front2Refusal::NoMain,
-                        },
-                    }
-                })?;
+                let root = names
+                    .try_root(0)
+                    .ok_or(Front2Refusal::StartFact { krate: 0, what: "its root module" })?;
+                let found =
+                    names::path(names, root, Namespace::Values, written).map_err(|error| {
+                        match blaze_scope::failed_call::FailedCall::of(names, &error, "main") {
+                            Some(failed) => Front2Refusal::MainNotWritten {
+                                call: failed.call,
+                                module: failed.module,
+                                path: failed.path.into(),
+                                diagnostic: failed.failed.diagnostic,
+                                notes: failed.failed.notes().into(),
+                            },
+                            None => match blaze_scope::main_call::MainCall::of(names, 0) {
+                                Some(taken) => Front2Refusal::MainTakenBy {
+                                    call: taken.call,
+                                    path: taken.path.into(),
+                                    why: taken.why,
+                                },
+                                None => Front2Refusal::NoMain,
+                            },
+                        }
+                    })?;
                 let rust_main: LibKey = found.whole(1).ok_or(Front2Refusal::NoMain)?.key;
                 // The process's entry: an exported one ([`exported_entry`]); else the root's
                 // start by THE rule the record walk takes too (run_entry.rs `RootStart`, decided
@@ -914,7 +1084,9 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 // (run.rs `entry_start`): one home.
                 let entry = match start_of(names)? {
                     StartOf::Exported(e) => e,
-                    StartOf::LangStart(lang_start) => super::start::Entry2::Rust(super::start::rust_start(names, lang_start, rust_main, store, keys)?),
+                    StartOf::LangStart(lang_start) => super::start::Entry2::Rust(
+                        super::start::rust_start(names, lang_start, rust_main, store, keys)?,
+                    ),
                     StartOf::Direct => super::start::Entry2::Direct(rust_main),
                 };
                 self.roots.push(entry.root());
@@ -930,7 +1102,11 @@ impl<'a, 'n> MakeState<'a, 'n> {
     }
 
     #[inline(never)]
-    fn lower_root_bodies(&mut self, records: &mut Records<'_, 'n>, within_survey: bool) -> Result<(), Front2Refusal> {
+    fn lower_root_bodies(
+        &mut self,
+        records: &mut Records<'_, 'n>,
+        within_survey: bool,
+    ) -> Result<(), Front2Refusal> {
         let mut mains = Vec::with_capacity(self.roots.len());
         let mut kept = Vec::with_capacity(self.roots.len());
         for &lib in self.roots.iter() {
@@ -946,7 +1122,8 @@ impl<'a, 'n> MakeState<'a, 'n> {
                     break;
                 }
             }
-            let lowered = lowered.and_then(|()| lower_made(records, self.prepared, LowerTarget::Free(lib)));
+            let lowered =
+                lowered.and_then(|()| lower_made(records, self.prepared, LowerTarget::Free(lib)));
             match (lowered, self.left_out.as_deref_mut()) {
                 (Ok(m), _) => {
                     mains.push(m);
@@ -959,7 +1136,10 @@ impl<'a, 'n> MakeState<'a, 'n> {
                     // it by its crate; its key only when the names hold no path.
                     let item = super::item_shown::ItemShown::of_lib(records.names, lib);
                     let shown: Box<str> = item.path().map_or_else(|| item.boxed(), Into::into);
-                    out.push((shown, LeftOut::named("lower: root".into(), Front2Refusal::Lower(e))));
+                    out.push((
+                        shown,
+                        LeftOut::named("lower: root".into(), Front2Refusal::Lower(e)),
+                    ));
                 }
                 (Err(e), _) => return Err(Front2Refusal::Lower(e)),
             }
@@ -995,9 +1175,15 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 Err(e) => match self.left_out.as_deref_mut() {
                     Some(out) => {
                         let d = format!("{e:?}");
-                        let class = format!("check: {}", d.split(['(', ' ', '{']).next().unwrap_or(&d));
+                        let class =
+                            format!("check: {}", d.split(['(', ' ', '{']).next().unwrap_or(&d));
                         let whole = format!("{e}").into_boxed_str();
-                        let row = LeftOut::reached(records, class.into_boxed_str(), whole, Front2Refusal::Check(e));
+                        let row = LeftOut::reached(
+                            records,
+                            class.into_boxed_str(),
+                            whole,
+                            Front2Refusal::Check(e),
+                        );
                         out.push((fn_shown(records, m.owner).into_boxed_str(), row));
                         None
                     }
@@ -1010,7 +1196,11 @@ impl<'a, 'n> MakeState<'a, 'n> {
     }
 
     #[inline(never)]
-    fn collect_extra_roots(&mut self, records: &mut Records<'_, 'n>, linked: &super::linked::Linked) -> Result<(), Front2Refusal> {
+    fn collect_extra_roots(
+        &mut self,
+        records: &mut Records<'_, 'n>,
+        linked: &super::linked::Linked,
+    ) -> Result<(), Front2Refusal> {
         // A test's entry, from its head alone (test_entry.rs): a refusal is that test's own (the
         // runner fails it by name; the rest of the suite goes on). A `Report` entry's `report`
         // fn is a root of the walk, so it is tabled and in the test's reach.
@@ -1026,9 +1216,14 @@ impl<'a, 'n> MakeState<'a, 'n> {
             }
             if has_report {
                 if let Some(term_lib) = records.index.lang(super::test_entry::TERMINATION_LANG) {
-                    if records.store.ensure(records.names, records.keys, super::heads::Want::Members(term_lib)).is_ok() {
+                    if records
+                        .store
+                        .ensure(records.names, records.keys, super::heads::Want::Members(term_lib))
+                        .is_ok()
+                    {
                         if let Ok(term_key) = records.keys.item(term_lib) {
-                            self.termination_report_fn = records.keys.filed_member(term_key, MemberKind::Fn, "report");
+                            self.termination_report_fn =
+                                records.keys.filed_member(term_key, MemberKind::Fn, "report");
                         }
                     }
                 }
@@ -1093,27 +1288,49 @@ impl<'a, 'n> MakeState<'a, 'n> {
         };
         let mut census = reach_all(records, self.prepared, walk_from, &self.also, within);
         if census.capped {
-            let entry = self.mains.first().map_or_else(|| "the suite's tests".into(), |m| fn_shown(records, m.owner).into_boxed_str());
+            let entry = self.mains.first().map_or_else(
+                || "the suite's tests".into(),
+                |m| fn_shown(records, m.owner).into_boxed_str(),
+            );
             let report = super::reach::capped_report(records, &census).into_boxed_str();
-            return Err(Front2Refusal::Capped { entry, queued: census.queued, cap: census.cap, items: census.items, forced: census.forced, report });
+            return Err(Front2Refusal::Capped {
+                entry,
+                queued: census.queued,
+                cap: census.cap,
+                items: census.items,
+                forced: census.forced,
+                report,
+            });
         }
         // Specialize any reached generic `inline for` functions at every concrete call site and
         // merge newly discovered callees into `census`.
-        self.inline_specs = super::inline_for::specialize_generic_inline_fors(records, self.prepared, &self.mains, &mut self.checked, &mut census)
-            .map_err(Front2Refusal::Check)?;
+        self.inline_specs = super::inline_for::specialize_generic_inline_fors(
+            records,
+            self.prepared,
+            &self.mains,
+            &mut self.checked,
+            &mut census,
+        )
+        .map_err(Front2Refusal::Check)?;
         self.reached_by_crate = super::reach::by_crate(records, &census.fns);
         Ok(census)
     }
 
     #[inline(never)]
-    fn classify_reached_fns(&mut self, records: &Records<'_, 'n>, census: &mut super::reach::Census<'n>) -> Result<(), Front2Refusal> {
+    fn classify_reached_fns(
+        &mut self,
+        records: &Records<'_, 'n>,
+        census: &mut super::reach::Census<'n>,
+    ) -> Result<(), Front2Refusal> {
         // Every fn the walk met is checked clean, or the program is refused by its first one
         // that is not: a fn with any diagnostic or gap is never built.
         // Each row's path, or why none is built: decided per fn by `tabled::left_out_or_stop`
         // in the table loop below (a survey files it and goes on), never returned from here.
         for (k, outcome) in census.fns.iter_mut() {
             match outcome {
-                Reached::Failed { class, detail, refusal } if let Some(out) = self.left_out.as_deref_mut() => {
+                Reached::Failed { class, detail, refusal }
+                    if let Some(out) = self.left_out.as_deref_mut() =>
+                {
                     // The cause a caller's build names ([`RunError::LeftOut`]'s `why`): the class
                     // and its WHOLE detail, on one line (rule 19: an error names the thing; a cut
                     // at 160 characters hid the failing goal of Class O, 2026-11-16).
@@ -1128,9 +1345,18 @@ impl<'a, 'n> MakeState<'a, 'n> {
                     // named its cause by text only keeps the refusal a run stops with.
                     let refusal = match refusal.take() {
                         Some(r) => *r,
-                        None => Front2Refusal::Unchecked { function: super::item_shown::refused(records, *k), class: (&**class).into(), first: (&**detail).into() },
+                        None => Front2Refusal::Unchecked {
+                            function: super::item_shown::refused(records, *k),
+                            class: (&**class).into(),
+                            first: (&**detail).into(),
+                        },
                     };
-                    let row = LeftOut::reached(records, core::mem::take(class), core::mem::take(detail), refusal);
+                    let row = LeftOut::reached(
+                        records,
+                        core::mem::take(class),
+                        core::mem::take(detail),
+                        refusal,
+                    );
                     out.push((fn_shown(records, *k).into_boxed_str(), row));
                 }
                 Reached::Failed { class, detail, .. } => {
@@ -1140,13 +1366,17 @@ impl<'a, 'n> MakeState<'a, 'n> {
                         first: core::mem::take(detail),
                     });
                 }
-                Reached::NoBody => self.bodiless.push((*k, super::row_path::row_path_of(records, *k))),
+                Reached::NoBody => {
+                    self.bodiless.push((*k, super::row_path::row_path_of(records, *k)))
+                }
                 // A ctor is the language's: tabled as one, the build makes its value.
                 Reached::Ctor => self.ctors.push((*k, super::row_path::row_path_of(records, *k))),
                 // A call on a parameter or `dyn` is resolved by the back half at the instance,
                 // to an impl fn the walk tabled (reach.rs `Instances`); the trait's fn itself is
                 // tabled as declared: the build reads its ABI at the call before resolving it.
-                Reached::AtInstance | Reached::AtObject => self.declared.push((*k, super::row_path::row_path_of(records, *k))),
+                Reached::AtInstance | Reached::AtObject => {
+                    self.declared.push((*k, super::row_path::row_path_of(records, *k)))
+                }
                 Reached::Checked => {}
             }
         }
@@ -1155,12 +1385,22 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // the call, then resolves it to the impl's fn the walk reached. Tabled as declared.
         let mut met = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for &(key, _) in census.fns.iter() {
-            { met.insert(key); }
+            {
+                met.insert(key);
+            }
         }
         for m in self.mains.iter() {
-            { met.insert(m.owner); }
+            {
+                met.insert(m.owner);
+            }
         }
-        for c in self.checked.iter().flatten().chain(census.bodies.iter().map(|(_, c)| c)).chain(self.inline_specs.iter().map(|s| &s.checked)) {
+        for c in self
+            .checked
+            .iter()
+            .flatten()
+            .chain(census.bodies.iter().map(|(_, c)| c))
+            .chain(self.inline_specs.iter().map(|s| &s.checked))
+        {
             for &item in c.callees.column::<1>() {
                 let of_trait = matches!(records.keys.origin(item), Some(super::keys::Origin::Member { container, kind: MemberKind::Fn, .. }) if !records.store.impls.contains_key(container));
                 if of_trait && ({ met.insert(item) }) {
@@ -1201,7 +1441,9 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 for n in v.nodes() {
                     if let tc::PNode::Adt(k, _) = n {
                         if !records.store.adts.contains_key(k) && !given_up.contains(k) {
-                            {  missing.push(*k); }
+                            {
+                                missing.push(*k);
+                            }
                         }
                     }
                 }
@@ -1209,21 +1451,28 @@ impl<'a, 'n> MakeState<'a, 'n> {
             if let Some(lib) = records.index.lang("panic_location") {
                 let k = super::keys::asked_key(records.names, lib);
                 if !records.store.adts.contains_key(&k) && !given_up.contains(&k) {
-                    {  missing.push(k); }
+                    {
+                        missing.push(k);
+                    }
                 }
             }
             missing.sort_unstable();
             dedup_sorted(&mut missing);
             let Some(&first) = missing.first() else { break };
             if round == super::reach::MOST_FNS {
-                return Err(Front2Refusal::AdtRow { adt: super::item_shown::refused(records, first), why: "rows still missing after the most rounds".into() });
+                return Err(Front2Refusal::AdtRow {
+                    adt: super::item_shown::refused(records, first),
+                    why: "rows still missing after the most rounds".into(),
+                });
             }
             for &k in missing.iter() {
                 let why: Option<Box<str>> = match records.keys.library_in(records.names, k) {
                     None => Some("no library key".into()),
                     Some(lib) => match ensure_want(records, super::heads::Want::Adt(lib)) {
                         Err(e) => Some(format!("{e}").into_boxed_str()),
-                        Ok(()) if !records.store.adts.contains_key(&k) => Some("made, but no row filed under its key".into()),
+                        Ok(()) if !records.store.adts.contains_key(&k) => {
+                            Some("made, but no row filed under its key".into())
+                        }
                         Ok(()) => None,
                     },
                 };
@@ -1231,13 +1480,33 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 let adt = fn_shown(records, k).into_boxed_str();
                 match self.left_out.as_deref_mut() {
                     Some(out) => {
-                        let cut = why.char_indices().nth(160).and_then(|(i, _)| why.get(..i)).unwrap_or(&why);
+                        let cut = why
+                            .char_indices()
+                            .nth(160)
+                            .and_then(|(i, _)| why.get(..i))
+                            .unwrap_or(&why);
                         let class = format!("ADT row: {cut}").into_boxed_str();
                         self.left.insert(k, (&*class).into());
-                        out.push((adt, LeftOut::named(class, Front2Refusal::AdtRow { adt: super::item_shown::refused(records, k), why })));
-                        { given_up.insert(k); }
+                        out.push((
+                            adt,
+                            LeftOut::named(
+                                class,
+                                Front2Refusal::AdtRow {
+                                    adt: super::item_shown::refused(records, k),
+                                    why,
+                                },
+                            ),
+                        ));
+                        {
+                            given_up.insert(k);
+                        }
                     }
-                    None => return Err(Front2Refusal::AdtRow { adt: super::item_shown::refused(records, k), why }),
+                    None => {
+                        return Err(Front2Refusal::AdtRow {
+                            adt: super::item_shown::refused(records, k),
+                            why,
+                        });
+                    }
                 }
             }
         }
@@ -1250,7 +1519,10 @@ impl<'a, 'n> MakeState<'a, 'n> {
         records: &mut Records<'_, 'n>,
         census_bodies: &[(Body<'n>, Checked<'static>)],
     ) -> Result<ProgramAssets, Front2Refusal> {
-        let bodies = self.checked.iter().flatten()
+        let bodies = self
+            .checked
+            .iter()
+            .flatten()
             .chain(census_bodies.iter().map(|(_, c)| c))
             .chain(self.inline_specs.iter().map(|s| &s.checked));
         let mut static_keys = Vec::new();
@@ -1261,15 +1533,32 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 Some(out) => {
                     let class = format!("constant: {why}").into_boxed_str();
                     self.left.insert(k, (&*class).into());
-                    out.push((constant, LeftOut::named(class, Front2Refusal::Const { constant: super::item_shown::refused(records, k), why })));
+                    out.push((
+                        constant,
+                        LeftOut::named(
+                            class,
+                            Front2Refusal::Const {
+                                constant: super::item_shown::refused(records, k),
+                                why,
+                            },
+                        ),
+                    ));
                 }
-                None => return Err(Front2Refusal::Const { constant: super::item_shown::refused(records, k), why }),
+                None => {
+                    return Err(Front2Refusal::Const {
+                        constant: super::item_shown::refused(records, k),
+                        why,
+                    });
+                }
             }
         }
-        let statics = made_statics(records, static_keys, self.left_out.as_deref_mut(), &mut self.left)?;
-        let views = core::iter::once(records.store.tys.view()).chain(bodies.map(|c| c.types.view()));
+        let statics =
+            made_statics(records, static_keys, self.left_out.as_deref_mut(), &mut self.left)?;
+        let views =
+            core::iter::once(records.store.tys.view()).chain(bodies.map(|c| c.types.view()));
         let asked = dyn_principals(views);
-        let mut objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut objects: HashMap<ItemKey, ObjectTable, foldhash::fast::FixedState> =
+            HashMap::with_hasher(foldhash::fast::FixedState::default());
         object_tables(records, asked, &mut objects, self.left_out.as_deref_mut())?;
         Ok(ProgramAssets { values, statics, objects })
     }
@@ -1310,32 +1599,82 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // body's own table is a copy of the records' at its lowering, so two bodies' own types
         // would share indices; the records' table never holds a body's type.)
         // A table error names the first root (the crate's root module when a suite has none).
-        let table_item = self.roots.first().copied().or_else(|| records.names.try_root(0))
+        let table_item = self
+            .roots
+            .first()
+            .copied()
+            .or_else(|| records.names.try_root(0))
             .ok_or(Front2Refusal::StartFact { krate: 0, what: "its root module" })?;
-        let mut tys = records.store.tys.fork_in().map_err(|error| Front2Refusal::Lower(BodyError::Table { item: table_item, error }))?;
+        let mut tys =
+            records.store.tys.fork_in().map_err(|error| {
+                Front2Refusal::Lower(BodyError::Table { item: table_item, error })
+            })?;
         // A bodied fn is lowered again only when its row path is built; no path, or a body that
         // does not lower again, is that ONE fn's refusal (tabled.rs `lowered_row`), decided
         // where every fn's is (`left_out_or_stop`): a survey files it and goes on, a run stops.
         let mut main = Vec::with_capacity(self.mains.len());
-        for ((m, c), path) in self.mains.iter().zip(checked.into_iter()).zip(main_paths.into_iter()) {
+        for ((m, c), path) in self.mains.iter().zip(checked.into_iter()).zip(main_paths.into_iter())
+        {
             let (Some(c), Some(path)) = (c, path) else { continue };
-            match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, m, &mut tys, path) {
+            match tabled::lowered_row(
+                records.names,
+                self.prepared,
+                records.keys,
+                records.store,
+                m,
+                &mut tys,
+                path,
+            ) {
                 Ok((body, path)) => main.push((body, c, path)),
-                Err((shown, refusal)) => tabled::left_out_or_stop(m.owner, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
+                Err((shown, refusal)) => tabled::left_out_or_stop(
+                    m.owner,
+                    shown,
+                    refusal,
+                    &mut self.left,
+                    self.left_out.as_deref_mut(),
+                )?,
             }
         }
         let mut bodies = Vec::with_capacity(census_bodies.len());
         for ((b, c), path) in census_bodies.into_iter().zip(body_paths.into_iter()) {
-            match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &b, &mut tys, path) {
+            match tabled::lowered_row(
+                records.names,
+                self.prepared,
+                records.keys,
+                records.store,
+                &b,
+                &mut tys,
+                path,
+            ) {
                 Ok((body, path)) => bodies.push((body, c, path)),
-                Err((shown, refusal)) => tabled::left_out_or_stop(b.owner, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
+                Err((shown, refusal)) => tabled::left_out_or_stop(
+                    b.owner,
+                    shown,
+                    refusal,
+                    &mut self.left,
+                    self.left_out.as_deref_mut(),
+                )?,
             }
         }
         let mut spec_lowered = Vec::with_capacity(inline_specs.len());
         for (s, path) in inline_specs.into_iter().zip(spec_paths.into_iter()) {
-            match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &s.body, &mut tys, path) {
+            match tabled::lowered_row(
+                records.names,
+                self.prepared,
+                records.keys,
+                records.store,
+                &s.body,
+                &mut tys,
+                path,
+            ) {
                 Ok((body, path)) => spec_lowered.push((s.orig, s.args, body, s.checked, path)),
-                Err((shown, refusal)) => tabled::left_out_or_stop(s.spec_key, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
+                Err((shown, refusal)) => tabled::left_out_or_stop(
+                    s.spec_key,
+                    shown,
+                    refusal,
+                    &mut self.left,
+                    self.left_out.as_deref_mut(),
+                )?,
             }
         }
         Ok(ReloweredBodies { tys, main, bodies, spec_lowered })
@@ -1361,7 +1700,9 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let mut by_key = HashMap::with_hasher(foldhash::fast::FixedState::default());
         let all = main.into_iter().chain(bodies.into_iter());
         let mut inline_for_specs = Vec::with_capacity(spec_lowered.len());
-        let bodied = all.map(|(body, checked, path)| (body.owner, Some((body, checked)), Ok(path), false, None));
+        let bodied = all.map(|(body, checked, path)| {
+            (body.owner, Some((body, checked)), Ok(path), false, None)
+        });
         let bodiless = bodiless.into_iter().map(|(k, path)| (k, None, path, false, None));
         let declared = declared.into_iter().map(|(k, path)| (k, None, path, true, None));
         let specs = spec_lowered.into_iter().map(|(orig, args, body, checked, path)| {
@@ -1369,16 +1710,35 @@ impl<'a, 'n> MakeState<'a, 'n> {
         });
         let rows = bodied.chain(bodiless).chain(declared).chain(specs);
         for (index, (key, body, path, of_trait, spec)) in rows.enumerate() {
-            match tabled::table_one(names, &front.keys, store, front.index.scope(), key, body, path, of_trait) {
+            match tabled::table_one(
+                names,
+                &front.keys,
+                store,
+                front.index.scope(),
+                key,
+                body,
+                path,
+                of_trait,
+            ) {
                 tabled::Verdict::Tabled(row) => {
                     if let Some((orig, args)) = spec {
-                        inline_for_specs.push(super::inline_for::SpecRow { orig, args, row: fns.len() });
+                        inline_for_specs.push(super::inline_for::SpecRow {
+                            orig,
+                            args,
+                            row: fns.len(),
+                        });
                     }
                     by_key.insert(key, fns.len());
                     fns.push(row);
                 }
                 tabled::Verdict::LeftOut { path, refusal } => {
-                    tabled::left_out_or_stop(key, path, refusal, &mut self.left, self.left_out.as_deref_mut())?;
+                    tabled::left_out_or_stop(
+                        key,
+                        path,
+                        refusal,
+                        &mut self.left,
+                        self.left_out.as_deref_mut(),
+                    )?;
                     // If the survey left out main, row zero belongs to some other function.
                     if index == 0 {
                         entry = None;
@@ -1390,7 +1750,13 @@ impl<'a, 'n> MakeState<'a, 'n> {
             let path = match path {
                 Ok(path) => path,
                 Err(no) => {
-                    tabled::left_out_or_stop(key, no.item.boxed(), Front2Refusal::NoRowPath(no), &mut self.left, self.left_out.as_deref_mut())?;
+                    tabled::left_out_or_stop(
+                        key,
+                        no.item.boxed(),
+                        Front2Refusal::NoRowPath(no),
+                        &mut self.left,
+                        self.left_out.as_deref_mut(),
+                    )?;
                     continue;
                 }
             };
@@ -1398,17 +1764,42 @@ impl<'a, 'n> MakeState<'a, 'n> {
             // goes on (a call of it is then a refused callee), a run stops, named.
             if !store.ctors.contains_key(&key) {
                 let function = path.into_text();
-                tabled::left_out_or_stop(key, (&*function).into(), Front2Refusal::NoHead { function }, &mut self.left, self.left_out.as_deref_mut())?;
+                tabled::left_out_or_stop(
+                    key,
+                    (&*function).into(),
+                    Front2Refusal::NoHead { function },
+                    &mut self.left,
+                    self.left_out.as_deref_mut(),
+                )?;
                 continue;
             }
             by_key.insert(key, fns.len());
             let at = head_abi::placed_ctor(names, front.keys.library_in(names, key));
             let none = "".into();
-            fns.push(Tabled { key, body: None, checked: None, kind: FnKind::Ctor, path: path.into_text(), at, abi: Abi::Rust, nounwind: false, track_caller: false, fn_attrs: blaze_lir::func::FnAttrs::default(), symbol: none, export: None, lits: Literals::new(), intrinsic: None });
+            fns.push(Tabled {
+                key,
+                body: None,
+                checked: None,
+                kind: FnKind::Ctor,
+                path: path.into_text(),
+                at,
+                abi: Abi::Rust,
+                nounwind: false,
+                track_caller: false,
+                fn_attrs: blaze_lir::func::FnAttrs::default(),
+                symbol: none,
+                export: None,
+                lits: Literals::new(),
+                intrinsic: None,
+            });
         }
         let mut langs = [(LangItem::Drop, None); SEAM_LANGS.len()];
         for (slot, item) in langs.iter_mut().zip(SEAM_LANGS) {
-            *slot = (item, lang_of(front, item).map_err(|l| Front2Refusal::Lang { item: l.item, why: l.why })?);
+            *slot = (
+                item,
+                lang_of(front, item)
+                    .map_err(|l| Front2Refusal::Lang { item: l.item, why: l.why })?,
+            );
         }
         Ok((tys, TabledProgram { fns, by_key, entry, inline_for_specs, langs }))
     }
@@ -1419,7 +1810,11 @@ impl<'n> Front2Program<'n> {
     /// where the back half would ask what front2 cannot answer yet.
     /// `frame` is the caller's, alive for the command (`Front2::new`); `alloc` is the check's,
     /// handed down from the program's entry (`'static`, as the head store's tables are).
-    pub fn new(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>]) -> Result<Front2Program<'n>, Front2Refusal> {
+    pub fn new(
+        names: &'n Names<'n>,
+        frame: &'n crate::front2::locals::LocalSources,
+        user: &[SourceFile<'_>],
+    ) -> Result<Front2Program<'n>, Front2Refusal> {
         Self::make(names, frame, user, None)
     }
 
@@ -1431,7 +1826,12 @@ impl<'n> Front2Program<'n> {
     /// The program with every fn that checks clean tabled and every other one LEFT OUT (each
     /// named in `left_out` with its cause), for a survey of what the back half builds
     /// ([`crate::run::build_survey`]); never run: a left-out fn's caller cannot be built.
-    pub fn survey(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], left_out: &mut Vec<(Box<str>, LeftOut)>) -> Result<Front2Program<'n>, Front2Refusal> {
+    pub fn survey(
+        names: &'n Names<'n>,
+        frame: &'n crate::front2::locals::LocalSources,
+        user: &[SourceFile<'_>],
+        left_out: &mut Vec<(Box<str>, LeftOut)>,
+    ) -> Result<Front2Program<'n>, Front2Refusal> {
         Self::make(names, frame, user, Some(left_out))
     }
 
@@ -1453,14 +1853,18 @@ impl<'n> Front2Program<'n> {
         left_out: &mut Vec<(Box<str>, LeftOut)>,
         body_sources: Option<&'n dyn super::body_host::BodySources>,
     ) -> Result<Front2Program<'n>, Front2Refusal> {
-        Self::make_from(names, frame, user, Some(left_out), Starts::Tests(roots), body_sources).map(|made| made.program)
+        Self::make_from(names, frame, user, Some(left_out), Starts::Tests(roots), body_sources)
+            .map(|made| made.program)
     }
 
     /// [`Front2Program::survey_from`] limited by `within` (reach.rs [`super::reach::Within`]):
     /// only fns of its crates are lowered, checked and walked (another crate's fn is a left-out
     /// row of class [`super::reach::OUTSIDE`], so the builds survey builds none of it), and a
     /// root that does not lower is a left-out row (`lower: root`), not the survey's stop.
-    #[expect(clippy::too_many_arguments, reason = "survey_from's inputs and the limit, each read once")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "survey_from's inputs and the limit, each read once"
+    )]
     pub fn survey_within(
         names: &'n Names<'n>,
         frame: &'n crate::front2::locals::LocalSources,
@@ -1470,7 +1874,15 @@ impl<'n> Front2Program<'n> {
         left_out: &mut Vec<(Box<str>, LeftOut)>,
         body_sources: Option<&'n dyn super::body_host::BodySources>,
     ) -> Result<Front2Program<'n>, Front2Refusal> {
-        Self::make_from(names, frame, user, Some(left_out), Starts::Within { roots, within }, body_sources).map(|made| made.program)
+        Self::make_from(
+            names,
+            frame,
+            user,
+            Some(left_out),
+            Starts::Within { roots, within },
+            body_sources,
+        )
+        .map(|made| made.program)
     }
 
     /// The walk's fns by crate: (crate index, fns tabled), most first, then by crate
@@ -1514,12 +1926,19 @@ impl<'n> Front2Program<'n> {
                 Some(of) => format!("{of}::{name}").into_boxed_str(),
                 None => Box::from(&**name),
             },
-            Some(Origin::Item(_)) | None => self.item_named(key).unwrap_or_else(|| format!("{:#x}", key.0).into_boxed_str()),
+            Some(Origin::Item(_)) | None => {
+                self.item_named(key).unwrap_or_else(|| format!("{:#x}", key.0).into_boxed_str())
+            }
         };
         Some((shown, Box::from(why)))
     }
 
-    fn make(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>], left_out: Option<&mut Vec<(Box<str>, LeftOut)>>) -> Result<Front2Program<'n>, Front2Refusal> {
+    fn make(
+        names: &'n Names<'n>,
+        frame: &'n crate::front2::locals::LocalSources,
+        user: &[SourceFile<'_>],
+        left_out: Option<&mut Vec<(Box<str>, LeftOut)>>,
+    ) -> Result<Front2Program<'n>, Front2Refusal> {
         // A program of given files (a hello world, a fixture): no package, no proc-macro
         // runner, so no body sources.
         Self::make_from(names, frame, user, left_out, Starts::Main, None).map(|made| made.program)
@@ -1538,14 +1957,15 @@ impl<'n> Front2Program<'n> {
         starts: Starts<'_>,
         body_sources: Option<&'n dyn super::body_host::BodySources>,
     ) -> Result<Made<'n>, Front2Refusal> {
-
         if matches!(starts, Starts::Main) {
             let own_str = |s: &str| {
                 let mut out = String::new();
                 out.push_str(s);
                 out
             };
-            let krate = names.try_krate(0).ok_or(Front2Refusal::StartFact { krate: 0, what: "its crate names" })?;
+            let krate = names
+                .try_krate(0)
+                .ok_or(Front2Refusal::StartFact { krate: 0, what: "its crate names" })?;
             for note in krate.tree.notes.iter() {
                 match note {
                     blaze_scope::task::WalkNote::AmbiguousFiles { name, first, second, .. } => {
@@ -1581,10 +2001,13 @@ impl<'n> Front2Program<'n> {
         // a walk's roots) are the program of their crates.
         let linked = match starts {
             Starts::Main => super::linked::Linked::of(names, &[0]),
-            Starts::Tests(keys) | Starts::Within { roots: keys, .. } => super::linked::Linked::of_keys(names, keys),
+            Starts::Tests(keys) | Starts::Within { roots: keys, .. } => {
+                super::linked::Linked::of_keys(names, keys)
+            }
         }
         .map_err(|e| Front2Refusal::Front(super::FrontError::Roots(e)))?;
-        let mut front = Front2::for_program_in(names, frame, user, &linked).map_err(Front2Refusal::Front)?;
+        let mut front =
+            Front2::for_program_in(names, frame, user, &linked).map_err(Front2Refusal::Front)?;
         // Made before the roots: a Rust program's start reads `main`'s head (start.rs).
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = super::receiver::Pointers::find(&front.index, front.resolver);
@@ -1637,16 +2060,42 @@ impl<'n> Front2Program<'n> {
         let mut census = state.reach_and_specialize(&mut records, starts)?;
         state.classify_reached_fns(&records, &mut census)?;
         state.ensure_program_adts(&mut records, &census.bodies)?;
-        let ProgramAssets { values, statics, objects } = state.populate_consts_statics_objects(&mut records, &census.bodies)?;
+        let ProgramAssets { values, statics, objects } =
+            state.populate_consts_statics_objects(&mut records, &census.bodies)?;
         let relowered = state.relower_program_bodies(&mut records, census)?;
         drop(records);
-        let (tys, TabledProgram { fns, by_key, entry, inline_for_specs, langs }) = state.table_program_fns(names, &front, &store, relowered)?;
+        let (tys, TabledProgram { fns, by_key, entry, inline_for_specs, langs }) =
+            state.table_program_fns(names, &front, &store, relowered)?;
         // Each root's row: `None` for one left out (a survey) or that did not check.
         let mut rows = Vec::with_capacity(state.mains.len());
         rows.extend(state.mains.iter().map(|m| (m.owner, by_key.get(&m.owner).copied())));
         // The evaluator is kept, not dropped: the build pulls constants at instances' ground
         // arguments from it (`FrontEnd::const_at`, const_at.rs).
-        let program = Front2Program { front, store, tys, buckets, fns, by_key, entry, objects, langs, left: state.left, const_values: values, statics, projection_why: core::cell::RefCell::new(None), asked: RefCell::new(Vec::new()), asked_gaps: RefCell::new(Vec::new()), definers: super::tait::Definers::new(), edges: state.edges, consts, prepared, start: state.start2, recipes: state.recipes, reached_by_crate: state.reached_by_crate, inline_for_specs };
+        let program = Front2Program {
+            front,
+            store,
+            tys,
+            buckets,
+            fns,
+            by_key,
+            entry,
+            objects,
+            langs,
+            left: state.left,
+            const_values: values,
+            statics,
+            projection_why: core::cell::RefCell::new(None),
+            asked: RefCell::new(Vec::new()),
+            asked_gaps: RefCell::new(Vec::new()),
+            definers: super::tait::Definers::new(),
+            edges: state.edges,
+            consts,
+            prepared,
+            start: state.start2,
+            recipes: state.recipes,
+            reached_by_crate: state.reached_by_crate,
+            inline_for_specs,
+        };
         Ok(Made { program, roots: rows, shapes: state.shapes })
     }
 
@@ -1654,13 +2103,31 @@ impl<'n> Front2Program<'n> {
     /// built as a fn by blaze-build's `build_ctor_fn`) its ADT's (`ctor_world`). Any other row
     /// with no body, or a body whose spelling cannot be made, has no world: the question is the
     /// world's own refusal naming the fn, and only the instance that asked it is refused.
-    fn in_world<T>(&self, i: usize, f: impl FnOnce(&BodyWorld<'_, 'n>) -> T) -> Result<T, ResolveError> {
-        let row = self.fns.get(i).ok_or(ResolveError::Check(tc::CheckError::Malformed(tc::Malformed::List {
-            column: "front2 function rows", start: u32::try_from(i).unwrap_or(u32::MAX), len: 1,
-        })))?;
+    fn in_world<T>(
+        &self,
+        i: usize,
+        f: impl FnOnce(&BodyWorld<'_, 'n>) -> T,
+    ) -> Result<T, ResolveError> {
+        let row = self.fns.get(i).ok_or(ResolveError::Check(tc::CheckError::Malformed(
+            tc::Malformed::List {
+                column: "front2 function rows",
+                start: u32::try_from(i).unwrap_or(u32::MAX),
+                len: 1,
+            },
+        )))?;
         let key = row.key;
         let Some(body) = row.body.as_ref() else {
-            return super::world_items::ctor_world(self.front.names, &self.front.keys, &self.front.index, &self.store, self.buckets.as_ref(), key, &self.asked, &self.asked_gaps, f);
+            return super::world_items::ctor_world(
+                self.front.names,
+                &self.front.keys,
+                &self.front.index,
+                &self.store,
+                self.buckets.as_ref(),
+                key,
+                &self.asked,
+                &self.asked_gaps,
+                f,
+            );
         };
         let view = body.lowered.view();
         // A function of the lowering alone, made once when the body was checked.
@@ -1734,12 +2201,17 @@ pub fn start_of<'n, S: super::source::NamesSource<'n>>(names: S) -> Result<Start
     if names.crate_count() == 0 {
         return Err(Front2Refusal::NoMain);
     }
-    let start = run_entry::RootStart::of_names(names).ok_or(Front2Refusal::StartFact { krate: 0, what: "its `Implicit::std` and its root's `#![no_core]`/`#![no_std]`" })?;
+    let start = run_entry::RootStart::of_names(names).ok_or(Front2Refusal::StartFact {
+        krate: 0,
+        what: "its `Implicit::std` and its root's `#![no_core]`/`#![no_std]`",
+    })?;
     match start {
-        run_entry::RootStart::LangStart | run_entry::RootStart::Direct => match super::start::linked_lang_start(names)? {
-            Some(lang_start) => Ok(StartOf::LangStart(lang_start)),
-            None => Ok(StartOf::Direct),
-        },
+        run_entry::RootStart::LangStart | run_entry::RootStart::Direct => {
+            match super::start::linked_lang_start(names)? {
+                Some(lang_start) => Ok(StartOf::LangStart(lang_start)),
+                None => Ok(StartOf::Direct),
+            }
+        }
     }
 }
 
@@ -1751,7 +2223,9 @@ pub fn start_of<'n, S: super::source::NamesSource<'n>>(names: S) -> Result<Start
 /// the names library ([`Names::items`]); two fns under one symbol is [`Front2Refusal::TwoEntries`].
 /// The answer is a function of the program: candidates are ordered by key, never by the map.
 /// `alloc` holds the candidate lists and each signature's lowering for the call.
-fn exported_entry<'n, S: super::source::NamesSource<'n>>(names: S) -> Result<Option<super::start::Entry2>, Front2Refusal> {
+fn exported_entry<'n, S: super::source::NamesSource<'n>>(
+    names: S,
+) -> Result<Option<super::start::Entry2>, Front2Refusal> {
     // Crate 0's fn rows, in key order (both sources list by key).
     let mut fns: Vec<LibKey> = Vec::new();
     let listed = names.each_item(0, &mut |key, _module| {
@@ -1911,8 +2385,14 @@ impl core::fmt::Display for LinkageRefused {
                 "`#[linkage = \"{}\"]` is not supported yet: blaze's code records carry a strong external definition and a weak undefined reference only (program.rs `Linkage::carried`)",
                 value.written()
             ),
-            LinkageRefused::Unknown { written } => write!(f, "`#[linkage = \"{written}\"]`: invalid linkage specified (not one of the nine values Rust reads)"),
-            LinkageRefused::Malformed { written } => write!(f, "`#[linkage{written}]`: the attribute takes one string, `#[linkage = \"..\"]`"),
+            LinkageRefused::Unknown { written } => write!(
+                f,
+                "`#[linkage = \"{written}\"]`: invalid linkage specified (not one of the nine values Rust reads)"
+            ),
+            LinkageRefused::Malformed { written } => write!(
+                f,
+                "`#[linkage{written}]`: the attribute takes one string, `#[linkage = \"..\"]`"
+            ),
         }
     }
 }
@@ -1920,7 +2400,10 @@ impl core::fmt::Display for LinkageRefused {
 /// Parses a `#[linkage]` attribute's lowering (`meta` and `args`, where `blaze_zir::body` stores
 /// `AttrMeta::KeyValue` with `args` already stripped of the leading `=`) into one of the nine
 /// [`Linkage`] values Rust reads, or refuses an unknown or malformed attribute.
-pub(crate) fn parse_linkage(meta: blaze_zir::body::AttrMeta, args: &str) -> Result<Linkage, LinkageRefused> {
+pub(crate) fn parse_linkage(
+    meta: blaze_zir::body::AttrMeta,
+    args: &str,
+) -> Result<Linkage, LinkageRefused> {
     if meta != blaze_zir::body::AttrMeta::KeyValue {
         return Err(LinkageRefused::Malformed { written: args.into() });
     }
@@ -1933,21 +2416,27 @@ pub(crate) fn parse_linkage(meta: blaze_zir::body::AttrMeta, args: &str) -> Resu
             .ok_or_else(|| LinkageRefused::Unknown { written: decoded.into() })
     };
     // Fast zero-allocation path for plain unescaped string literals (`"external"`, `"weak"`, ..).
-    if let Some(inner) = lit.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+    if let Some(inner) = lit
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
         .filter(|inner| !inner.contains('\\') && !inner.contains('"'))
     {
         return match_name(inner);
     }
     // Raw strings (`r#"weak"#`) and escaped string literals (`"\x77eak"`, `"\u{65}xtern_weak"`):
     // decoded through `blaze_expand::attr_literal`, the single attribute-literal reader (Rule 30).
-    let decoded = blaze_expand::attr_literal(lit, blaze_surface::Edition::E2021).map_err(|_| malformed())?;
+    let decoded =
+        blaze_expand::attr_literal(lit, blaze_surface::Edition::E2021).map_err(|_| malformed())?;
     match_name(&decoded)
 }
 
 /// Reads a `#[linkage]` attribute (`meta`, `args`) into a value blaze builds as Rust does, or
 /// refuses it: an unknown or malformed value, or one blaze's records cannot carry
 /// ([`Linkage::carried`]).
-pub(crate) fn linkage_of(meta: blaze_zir::body::AttrMeta, args: &str) -> Result<Linkage, LinkageRefused> {
+pub(crate) fn linkage_of(
+    meta: blaze_zir::body::AttrMeta,
+    args: &str,
+) -> Result<Linkage, LinkageRefused> {
     let value = parse_linkage(meta, args)?;
     if value.carried() { Ok(value) } else { Err(LinkageRefused::Unsupported { value }) }
 }
@@ -1964,20 +2453,51 @@ fn declared_identifier<'b>(v: &blaze_zir::body::ZirBodyView<'b>) -> Option<&'b s
 /// `values_at`: the key whose value rows a `link_name`/`export_name` written as a macro call
 /// reads (links.rs `values_key`: `lib` itself, or a body's foreign declaration's library twin).
 /// `scratch` holds the signature's lowering for the call.
-fn symbols_of<'n, S: super::source::NamesSource<'n>>(names: S, lib: LibKey, values_at: LibKey, text: &str, path: &str) -> Result<Symbols, Front2Refusal> {
-    let refuse = |why: String| Front2Refusal::Attrs { function: path.into(), why: why.into_boxed_str() };
+fn symbols_of<'n, S: super::source::NamesSource<'n>>(
+    names: S,
+    lib: LibKey,
+    values_at: LibKey,
+    text: &str,
+    path: &str,
+) -> Result<Symbols, Front2Refusal> {
+    let refuse =
+        |why: String| Front2Refusal::Attrs { function: path.into(), why: why.into_boxed_str() };
     let krate = names.crate_of(lib).ok_or_else(|| refuse(format!("no crate holds {:x}", lib)))?;
-    let atoms = names.cfg_atoms(krate).ok_or_else(|| refuse(format!("crate {krate}'s cfg atoms are not read")))?;
-    let edition = names.edition_of(krate).ok_or_else(|| refuse(format!("crate {krate}'s edition is not read")))?;
+    let atoms = names
+        .cfg_atoms(krate)
+        .ok_or_else(|| refuse(format!("crate {krate}'s cfg atoms are not read")))?;
+    let edition = names
+        .edition_of(krate)
+        .ok_or_else(|| refuse(format!("crate {krate}'s edition is not read")))?;
     let extensions = names.blaze_extensions(krate);
-    let sig = blaze_zir::body::lower_signature_with_extensions(text, edition, extensions, &mut CrateCfg::of(names, krate, atoms))
-        .map_err(|need| refuse(format!("its signature needs a `cfg` the crate does not answer: {need:?}")))?;
+    let sig = blaze_zir::body::lower_signature_with_extensions(
+        text,
+        edition,
+        extensions,
+        &mut CrateCfg::of(names, krate, atoms),
+    )
+    .map_err(|need| {
+        refuse(format!("its signature needs a `cfg` the crate does not answer: {need:?}"))
+    })?;
     let v = sig.view();
     // A body (`{ .. }`, not `;`) is the signature lowering's own flag (blaze-zir machine.rs
     // `sig::HAS_BODY`), as the frozen fn head's qualifiers read by const_fn_fact.rs.
-    let has_body = *v.head.get(head::FLAGS).ok_or_else(|| refuse(String::from("missing signature flags")))? & blaze_zir::body::machine::sig::HAS_BODY != 0;
-    let intrinsic_declared = super::intrinsic_rule::Declared { has_body, must_be_overridden: false };
-    let mut out = Symbols { export: None, link_name: None, intrinsic: false, intrinsic_declared, nounwind: false, track_caller: false, fn_attrs: blaze_lir::func::FnAttrs::default(), extern_weak: false };
+    let has_body =
+        *v.head.get(head::FLAGS).ok_or_else(|| refuse(String::from("missing signature flags")))?
+            & blaze_zir::body::machine::sig::HAS_BODY
+            != 0;
+    let intrinsic_declared =
+        super::intrinsic_rule::Declared { has_body, must_be_overridden: false };
+    let mut out = Symbols {
+        export: None,
+        link_name: None,
+        intrinsic: false,
+        intrinsic_declared,
+        nounwind: false,
+        track_caller: false,
+        fn_attrs: blaze_lir::func::FnAttrs::default(),
+        extern_weak: false,
+    };
     for &n in v.rows(v.list(head::ATTRS)).map_err(|e| refuse(format!("{e:?}")))? {
         let a = v.attr(n).map_err(|e| refuse(format!("{e:?}")))?;
         // The cooked string, as the native image reads it (links.rs `symbol_of`): escapes
@@ -1986,22 +2506,35 @@ fn symbols_of<'n, S: super::source::NamesSource<'n>>(names: S, lib: LibKey, valu
         // expanded once by its crate's solve: the link table's symbol, over records too.
         let value = |attr: &'static str| {
             let t = v.text_at(a.args).map_err(|e| refuse(format!("{e:?}")))?;
-            super::links::with_symbol_of(t, Some(values_at), |item| names.attr_value(item, attr), edition, |res| {
-                res.map(Box::<str>::from).map_err(|why| refuse(format!("`#[{attr} = {t}]`: {why:?}")))
-            })
+            super::links::with_symbol_of(
+                t,
+                Some(values_at),
+                |item| names.attr_value(item, attr),
+                edition,
+                |res| {
+                    res.map(Box::<str>::from)
+                        .map_err(|why| refuse(format!("`#[{attr} = {t}]`: {why:?}")))
+                },
+            )
         };
         match v.text_at(a.path).map_err(|e| refuse(format!("{e:?}")))?.trim() {
             // The fn's own identifier, from its signature; never the shown `path`, which for a
             // fn declared in a block is no name (check.rs `item_shown` prints its key):
             // hello-entry-shape, runner 9's "`ItemKey(..)`: it takes parameters".
             "no_mangle" if out.export.is_none() => {
-                let name = declared_identifier(&v).ok_or_else(|| refuse(String::from("a `#[no_mangle]` fn whose signature's lowering holds no name")))?;
+                let name = declared_identifier(&v).ok_or_else(|| {
+                    refuse(String::from(
+                        "a `#[no_mangle]` fn whose signature's lowering holds no name",
+                    ))
+                })?;
                 out.export = Some(name.into());
             }
             "export_name" => out.export = Some(value("export_name")?),
             "link_name" => out.link_name = Some(value("link_name")?),
             "rustc_intrinsic" => out.intrinsic = true,
-            super::intrinsic_rule::MUST_BE_OVERRIDDEN => out.intrinsic_declared.must_be_overridden = true,
+            super::intrinsic_rule::MUST_BE_OVERRIDDEN => {
+                out.intrinsic_declared.must_be_overridden = true
+            }
             "rustc_nounwind" => out.nounwind = true,
             "track_caller" => out.track_caller = true,
             "cold" => out.fn_attrs.0 |= blaze_lir::func::FnAttrs::COLD,
@@ -2013,16 +2546,25 @@ fn symbols_of<'n, S: super::source::NamesSource<'n>>(names: S, lib: LibKey, valu
             // the rest are refused here ([`Linkage::carried`]).
             "linkage" => {
                 let t = v.text_at(a.args).map_err(|e| refuse(format!("{e:?}")))?;
-                match parse_linkage(a.meta, t).map_err(|refused| Front2Refusal::Linkage { item: path.into(), refused })? {
+                match parse_linkage(a.meta, t)
+                    .map_err(|refused| Front2Refusal::Linkage { item: path.into(), refused })?
+                {
                     Linkage::ExternWeak => out.extern_weak = true,
                     Linkage::External => {}
-                    Linkage::Weak if super::builtins_shim::is_compiler_builtins_crate(names, krate) => {}
-                    other => return Err(Front2Refusal::Linkage { item: path.into(), refused: LinkageRefused::Unsupported { value: other } }),
+                    Linkage::Weak
+                        if super::builtins_shim::is_compiler_builtins_crate(names, krate) => {}
+                    other => {
+                        return Err(Front2Refusal::Linkage {
+                            item: path.into(),
+                            refused: LinkageRefused::Unsupported { value: other },
+                        });
+                    }
                 }
             }
             "inline" => {
                 let args = v.text_at(a.args).map_err(|e| refuse(format!("{e:?}")))?.trim();
-                let inner = args.strip_prefix('(').and_then(|s| s.strip_suffix(')')).unwrap_or(args).trim();
+                let inner =
+                    args.strip_prefix('(').and_then(|s| s.strip_suffix(')')).unwrap_or(args).trim();
                 let mode = match inner {
                     "always" => blaze_lir::func::Inline::Always,
                     "never" => blaze_lir::func::Inline::Never,
@@ -2054,7 +2596,12 @@ pub(super) fn item_at<'n, S: super::source::NamesSource<'n>>(names: S, lib: LibK
 /// it (lazy/fill.rs `row`). The Reference, "External blocks", "Statics": it is declared with
 /// no initializer, so it has no value to evaluate; its storage is the foreign object's.
 /// `Ok(None)`: no block declares it. `Err`: why it could not be told, in words.
-pub(super) fn foreign_static_symbol<'n, S: super::source::NamesSource<'n>>(names: S, keys: &super::keys::Keys, store: &Store<'n>, k: ItemKey) -> Result<Option<Box<str>>, Box<str>> {
+pub(super) fn foreign_static_symbol<'n, S: super::source::NamesSource<'n>>(
+    names: S,
+    keys: &super::keys::Keys,
+    store: &Store<'n>,
+    k: ItemKey,
+) -> Result<Option<Box<str>>, Box<str>> {
     let said = |e: Front2Refusal| Box::<str>::from(format!("{e}"));
     // Whether an `extern` block declares it is asked BEFORE its head is read: a Rust static's
     // head is made by its evaluation (statics.rs `one_static`: "made by the path's resolution
@@ -2067,7 +2614,9 @@ pub(super) fn foreign_static_symbol<'n, S: super::source::NamesSource<'n>>(names
         Some(_) => true,
         None if store.locals.head(k).is_some() => false,
         None => {
-            let lib = keys.library_in(names, k).ok_or_else(|| Box::<str>::from("no library key: the static is no item the names hold"))?;
+            let lib = keys.library_in(names, k).ok_or_else(|| {
+                Box::<str>::from("no library key: the static is no item the names hold")
+            })?;
             let (_, block) = placed(names, lib).map_err(|missing| {
                 format!("the names source did not answer whether an `extern` block declares it (`extern_abi`): {:x}", missing.key).into_boxed_str()
             })?;
@@ -2078,20 +2627,27 @@ pub(super) fn foreign_static_symbol<'n, S: super::source::NamesSource<'n>>(names
         return Ok(None);
     }
     let Some(head) = store.fns.get(&k) else {
-        return Err(Box::from("no head of the foreign static in the store (heads.rs `Store::fns`)"));
+        return Err(Box::from(
+            "no head of the foreign static in the store (heads.rs `Store::fns`)",
+        ));
     };
     let (lib, text) = (head.lib, head.text);
-    let row_path = super::row_path::RowPath::of(names, keys, store, k).map_err(|no| said(Front2Refusal::NoRowPath(no)))?;
+    let row_path = super::row_path::RowPath::of(names, keys, store, k)
+        .map_err(|no| said(Front2Refusal::NoRowPath(no)))?;
     let values_at = super::links::values_key(names, store, lib);
     let symbols = symbols_of(names, lib, values_at, text, row_path.text()).map_err(said)?;
-    let declared = super::panic_entry::local_name(store, k).map_err(|why| Box::<str>::from(why.form()))?;
+    let declared =
+        super::panic_entry::local_name(store, k).map_err(|why| Box::<str>::from(why.form()))?;
     Ok(Some(Box::from(symbols.link_name.as_deref().or(declared).unwrap_or(row_path.ident()))))
 }
 
 /// Where `lib`'s text begins ([`item_at`]) and the abi of the `extern` block declaring it
 /// (`None`: none does). `Err`: the source did not answer whether a block declares it (its
 /// error is in the source's log): a fn is never taken for a Rust fn by a missing answer.
-pub(super) fn placed<'n, S: super::source::NamesSource<'n>>(names: S, lib: LibKey) -> Result<(At, Option<&'n str>), Unplaced> {
+pub(super) fn placed<'n, S: super::source::NamesSource<'n>>(
+    names: S,
+    lib: LibKey,
+) -> Result<(At, Option<&'n str>), Unplaced> {
     let abi = names.extern_abi(lib).ok_or(Unplaced { key: lib })?;
     Ok((item_at(names, lib), abi))
 }
@@ -2100,10 +2656,20 @@ pub(super) fn placed<'n, S: super::source::NamesSource<'n>>(names: S, lib: LibKe
 /// seam's `last_projection`, the one printer of the eager and the lazy program: the trait,
 /// `Self`'s form (an ADT by its path, else the node's kind: `FnDef`, `Opaque`, `Coroutine`..),
 /// and the solver's whole error (at most 300 bytes), or that its step gave none.
-pub(super) fn projection_why<P: crate::seam::FrontEnd>(program: &P, trait_: ItemKey, name: tc::Name, args: &[PTy], ground: &PortableTys<'_>, out: &Result<Option<PTy>, ResolveError>) -> Box<str> {
-    let trait_shown = program.item_named(trait_).unwrap_or_else(|| format!("{:#x}", trait_.0).into_boxed_str());
+pub(super) fn projection_why<P: crate::seam::FrontEnd>(
+    program: &P,
+    trait_: ItemKey,
+    name: tc::Name,
+    args: &[PTy],
+    ground: &PortableTys<'_>,
+    out: &Result<Option<PTy>, ResolveError>,
+) -> Box<str> {
+    let trait_shown =
+        program.item_named(trait_).unwrap_or_else(|| format!("{:#x}", trait_.0).into_boxed_str());
     let self_shown = match args.first().map(|&a| ground.view().node(a)) {
-        Some(Ok(tc::PNode::Adt(k, _))) => program.item_named(k).map_or_else(|| format!("ADT {:#x}", k.0), |p| format!("`{p}`")),
+        Some(Ok(tc::PNode::Adt(k, _))) => {
+            program.item_named(k).map_or_else(|| format!("ADT {:#x}", k.0), |p| format!("`{p}`"))
+        }
         Some(Ok(n)) => {
             let d = format!("{n:?}");
             String::from(d.split(['(', ' ', '{']).next().unwrap_or(&d))
@@ -2125,7 +2691,8 @@ pub(super) fn projection_why<P: crate::seam::FrontEnd>(program: &P, trait_: Item
         }
         Ok(_) => String::from("the solver's step gave no type"),
     };
-    format!("`{trait_shown}`'s associated type {:#x} at Self = {self_shown}: {why}", name.0).into_boxed_str()
+    format!("`{trait_shown}`'s associated type {:#x} at Self = {self_shown}: {why}", name.0)
+        .into_boxed_str()
 }
 
 /// The names source did not answer whether an `extern` block declares the item `key`.
@@ -2150,30 +2717,48 @@ fn literals(body: &Body<'_>, path: &str) -> Result<Literals, Front2Refusal> {
     for (e, x) in t.exprs.iter().enumerate() {
         let tc::Expr::Lit(lit) = x else { continue };
         let range = *t.expr_ranges.get(e).ok_or_else(|| Front2Refusal::Literal {
-            function: path.into(), what: "a missing literal expr range", range: tc::Range { start: 0, end: 0 },
+            function: path.into(),
+            what: "a missing literal expr range",
+            range: tc::Range { start: 0, end: 0 },
         })?;
         let refuse = |what| Front2Refusal::Literal { function: path.into(), what, range };
-        let id = t.source_expr(ExprId(u32::try_from(e).map_err(|_| refuse("a literal expr index exceeding u32"))?));
-        let text = view.expr_range(id).ok().and_then(|r| view.text_at(r).ok()).ok_or_else(|| refuse("a literal whose text the lowering does not hold"))?;
-        let start = u32::try_from(out.texts.text.len()).map_err(|_| refuse("literal text exceeding u32"))?;
-        let end = start.checked_add(u32::try_from(text.len()).map_err(|_| refuse("literal text exceeding u32"))?)
+        let id = t.source_expr(ExprId(
+            u32::try_from(e).map_err(|_| refuse("a literal expr index exceeding u32"))?,
+        ));
+        let text = view
+            .expr_range(id)
+            .ok()
+            .and_then(|r| view.text_at(r).ok())
+            .ok_or_else(|| refuse("a literal whose text the lowering does not hold"))?;
+        let start = u32::try_from(out.texts.text.len())
+            .map_err(|_| refuse("literal text exceeding u32"))?;
+        let end = start
+            .checked_add(
+                u32::try_from(text.len()).map_err(|_| refuse("literal text exceeding u32"))?,
+            )
             .ok_or_else(|| refuse("literal text exceeding u32"))?;
         out.texts.text.push_str(text);
         out.texts.exprs.push(id);
         out.texts.expr_ranges.push(tc::Range { start, end });
         match lit {
             tc::Lit::Str | tc::Lit::ByteStr(_) => {
-                let bytes = string_bytes(text).ok_or_else(|| refuse("this escape in a string literal"))?;
+                let bytes =
+                    string_bytes(text).ok_or_else(|| refuse("this escape in a string literal"))?;
                 out.strings.push((id, bytes.into_boxed_slice()));
             }
             // `c".."` / `cr".."`: the bytes without the nul the builder adds (its `byte_str`).
             tc::Lit::CStr => {
-                let bytes = string_bytes(text).ok_or_else(|| refuse("this escape in a C string literal"))?;
+                let bytes = string_bytes(text)
+                    .ok_or_else(|| refuse("this escape in a C string literal"))?;
                 out.strings.push((id, bytes.into_boxed_slice()));
             }
-            tc::Lit::Int(_) | tc::Lit::Char => out.ints.push((id, int_value(text).ok_or_else(|| refuse("this integer or char literal"))?)),
+            tc::Lit::Int(_) | tc::Lit::Char => out
+                .ints
+                .push((id, int_value(text).ok_or_else(|| refuse("this integer or char literal"))?)),
             tc::Lit::Float(_) => match float_text::float_text(text) {
-                float_text::FloatText::Bits { wide, narrow } => out.floats.push((id, (wide, narrow))),
+                float_text::FloatText::Bits { wide, narrow } => {
+                    out.floats.push((id, (wide, narrow)))
+                }
                 // An `f16` or `f128` literal: the seam carries no value for it and the builder
                 // refuses its type by name before asking one (walk/numbers.rs `float_repr`).
                 float_text::FloatText::NoSeamForm(_) => {}
@@ -2185,34 +2770,52 @@ fn literals(body: &Body<'_>, path: &str) -> Result<Literals, Front2Refusal> {
     for (p, x) in t.pats.iter().enumerate() {
         let (tc::Pat::Lit(lit) | tc::Pat::NegLit(lit)) = x else { continue };
         let range = *t.pat_ranges.get(p).ok_or_else(|| Front2Refusal::Literal {
-            function: path.into(), what: "a missing literal pat range", range: tc::Range { start: 0, end: 0 },
+            function: path.into(),
+            what: "a missing literal pat range",
+            range: tc::Range { start: 0, end: 0 },
         })?;
         let refuse = |what| Front2Refusal::Literal { function: path.into(), what, range };
-        let id = t.source_pat(PatId(u32::try_from(p).map_err(|_| refuse("a literal pat index exceeding u32"))?));
-        let text = view.pat_range(id).ok().and_then(|r| view.text_at(r).ok()).ok_or_else(|| refuse("a literal pattern whose text the lowering does not hold"))?;
-        let start = u32::try_from(out.texts.text.len()).map_err(|_| refuse("literal text exceeding u32"))?;
-        let end = start.checked_add(u32::try_from(text.len()).map_err(|_| refuse("literal text exceeding u32"))?)
+        let id = t.source_pat(PatId(
+            u32::try_from(p).map_err(|_| refuse("a literal pat index exceeding u32"))?,
+        ));
+        let text = view
+            .pat_range(id)
+            .ok()
+            .and_then(|r| view.text_at(r).ok())
+            .ok_or_else(|| refuse("a literal pattern whose text the lowering does not hold"))?;
+        let start = u32::try_from(out.texts.text.len())
+            .map_err(|_| refuse("literal text exceeding u32"))?;
+        let end = start
+            .checked_add(
+                u32::try_from(text.len()).map_err(|_| refuse("literal text exceeding u32"))?,
+            )
             .ok_or_else(|| refuse("literal text exceeding u32"))?;
         out.texts.text.push_str(text);
         out.texts.pats.push(id);
         out.texts.pat_ranges.push(tc::Range { start, end });
         match lit {
             tc::Lit::Int(_) | tc::Lit::Char => {
-                out.int_pats.push((id, int_value(text).ok_or_else(|| refuse("this literal pattern"))?));
+                out.int_pats
+                    .push((id, int_value(text).ok_or_else(|| refuse("this literal pattern"))?));
             }
             // The magnitude: a `NegLit`'s text may hold its `-`; the build flips the sign.
             tc::Lit::Float(_) => {
                 let magnitude = text.trim().trim_start_matches('-').trim();
                 match float_text::float_text(magnitude) {
-                    float_text::FloatText::Bits { wide, narrow } => out.float_pats.push((id, (wide, narrow))),
+                    float_text::FloatText::Bits { wide, narrow } => {
+                        out.float_pats.push((id, (wide, narrow)))
+                    }
                     // As a literal expression's: the builder refuses the pattern's type by name.
                     float_text::FloatText::NoSeamForm(_) => {}
-                    float_text::FloatText::Unread => return Err(refuse("this float literal pattern")),
+                    float_text::FloatText::Unread => {
+                        return Err(refuse("this float literal pattern"));
+                    }
                 }
             }
             // `".."` and `b".."` alike (`string_bytes` reads both forms, as for expressions).
             tc::Lit::Str | tc::Lit::ByteStr(_) => {
-                let bytes = string_bytes(text).ok_or_else(|| refuse("this escape in a string literal pattern"))?;
+                let bytes = string_bytes(text)
+                    .ok_or_else(|| refuse("this escape in a string literal pattern"))?;
                 out.str_pats.push((id, bytes.into_boxed_slice()));
             }
             // The builder asks no other literal pattern's value (a C string's, a `bool`'s).
@@ -2248,7 +2851,11 @@ impl FrontEnd for Front2Program<'_> {
         })
     }
 
-    fn const_eval_call_decision(&self, caller: ItemKey, callee: ItemKey) -> Result<blaze_driver::world_hooks::ConstCallDecision, ItemKey> {
+    fn const_eval_call_decision(
+        &self,
+        caller: ItemKey,
+        callee: ItemKey,
+    ) -> Result<blaze_driver::world_hooks::ConstCallDecision, ItemKey> {
         super::const_fn_fact::call_decision(self.front.names, &self.store, caller, callee)
     }
 
@@ -2274,7 +2881,18 @@ impl FrontEnd for Front2Program<'_> {
         // blaze-build `Adts::abi`. Read from the declaration, the caller passed the address of
         // its `Alignment` where the default reads the value (std hello's trap, 2026-11-17).
         let key = super::alloc_shim::bound(self.front.names, &self.front.index, &self.store, key)
-            .or_else(|| lazy::seam_rules::export_binding(self.front.names, &self.front.keys, &self.store, self.front.index.scope(), key, || Ok(())).ok().flatten())
+            .or_else(|| {
+                lazy::seam_rules::export_binding(
+                    self.front.names,
+                    &self.front.keys,
+                    &self.store,
+                    self.front.index.scope(),
+                    key,
+                    || Ok(()),
+                )
+                .ok()
+                .flatten()
+            })
             .unwrap_or(key);
         let tabled = self.by_key.get(&key).and_then(|&i| self.fns.get(i)).map(|row| row.abi);
         lazy::seam_rules::fn_abi(tabled, self.front.names, &self.store, key)
@@ -2294,7 +2912,8 @@ impl FrontEnd for Front2Program<'_> {
             super::type_name::local_impl_header(local.text)
         } else {
             let lib = self.front.keys.library_in(self.front.names, container)?;
-            super::source::NamesSource::signature_text_of(self.front.names, lib).and_then(|t| t.impl_header)
+            super::source::NamesSource::signature_text_of(self.front.names, lib)
+                .and_then(|t| t.impl_header)
         };
         header.filter(|h| !h.is_empty())
     }
@@ -2305,20 +2924,32 @@ impl FrontEnd for Front2Program<'_> {
 
     fn body_types(&self, i: usize) -> PTys<'_> {
         let types = self.tys.view();
-        self.fns.get(i).and_then(|f| f.body.as_ref())
+        self.fns
+            .get(i)
+            .and_then(|f| f.body.as_ref())
             .map_or(types, |body| body.typeck.view(types).types)
     }
 
-    fn resolve(&self, i: usize, item: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError> {
+    fn resolve(
+        &self,
+        i: usize,
+        item: ItemKey,
+        args: List,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<(ItemKey, List), ResolveError> {
         // A call of core's `#[lang = "panic_impl"]` declaration runs the program's one
         // `#[panic_handler]` fn, which takes no generic arguments (front2/panic_entry.rs).
-        if let Some(handler) = super::panic_entry::bound(self.front.names, &self.front.index, &self.store, item) {
+        if let Some(handler) =
+            super::panic_entry::bound(self.front.names, &self.front.index, &self.store, item)
+        {
             return Ok((handler, List::EMPTY));
         }
         // A call of one of alloc's `extern "Rust"` allocator declarations (`__rust_alloc` ..)
         // runs its default, std's `__rdl_*` fn, which takes no generic arguments
         // (front2/alloc_shim.rs).
-        if let Some(default) = super::alloc_shim::bound(self.front.names, &self.front.index, &self.store, item) {
+        if let Some(default) =
+            super::alloc_shim::bound(self.front.names, &self.front.index, &self.store, item)
+        {
             return Ok((default, List::EMPTY));
         }
         // A call of any other `extern "Rust"` `#[rustc_std_internal_symbol]` declaration
@@ -2327,21 +2958,46 @@ impl FrontEnd for Front2Program<'_> {
         // The program's strategy, read from its inputs (crate 0's cfg, derived from
         // `UserCrate::panic`: crate::panic_strategy). An unreadable one was refused by name by
         // the reach walk at the declaration, so no call of it is built to come here.
-        if let Ok(Some(def)) = lazy::seam_rules::internal_binding(self.front.names, &self.front.keys, &self.store, item, || Ok(())) {
+        if let Ok(Some(def)) = lazy::seam_rules::internal_binding(
+            self.front.names,
+            &self.front.keys,
+            &self.store,
+            item,
+            || Ok(()),
+        ) {
             return Ok((def, List::EMPTY));
         }
-        if let Ok(Some(def)) = lazy::seam_rules::export_binding(self.front.names, &self.front.keys, &self.store, self.front.index.scope(), item, || Ok(())) {
+        if let Ok(Some(def)) = lazy::seam_rules::export_binding(
+            self.front.names,
+            &self.front.keys,
+            &self.store,
+            self.front.index.scope(),
+            item,
+            || Ok(()),
+        ) {
             return Ok((def, List::EMPTY));
         }
         let r = self.in_world(i, |w| resolve_instance(w, item, args, ground))??;
         Ok((r.item, r.args))
     }
 
-    fn holds(&self, i: usize, trait_: ItemKey, ty: PTy, ground: &mut PortableTys<'_>) -> Result<bool, ResolveError> {
+    fn holds(
+        &self,
+        i: usize,
+        trait_: ItemKey,
+        ty: PTy,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<bool, ResolveError> {
         self.holds_args(i, trait_, &[ty], ground)
     }
 
-    fn holds_args(&self, i: usize, trait_: ItemKey, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<bool, ResolveError> {
+    fn holds_args(
+        &self,
+        i: usize,
+        trait_: ItemKey,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<bool, ResolveError> {
         self.in_world(i, |w| blaze_typeck::holds(w, trait_, args, ground))?
     }
 
@@ -2351,16 +3007,23 @@ impl FrontEnd for Front2Program<'_> {
         super::builtins_shim::find(self.front.names, self.front.index.scope())
     }
 
-    fn adt_drop_impl(&self, i: usize, drop_trait: ItemKey, adt: ItemKey) -> Result<Option<ItemKey>, ResolveError> {
+    fn adt_drop_impl(
+        &self,
+        i: usize,
+        drop_trait: ItemKey,
+        adt: ItemKey,
+    ) -> Result<Option<ItemKey>, ResolveError> {
         self.in_world(i, |w| blaze_typeck::adt_drop_impl(w, drop_trait, adt))?
     }
 
     /// The fills the instance questions' worlds noted, made as the body check makes its own
     /// (check.rs `make_all`).
     fn make_asked(&mut self, i: usize) -> Result<bool, crate::run::RunError> {
-        let row = self.fns.get(i).ok_or_else(|| crate::run::RunError::Front2(Front2Refusal::NoHead {
-            function: format!("function row {i}").into_boxed_str(),
-        }))?;
+        let row = self.fns.get(i).ok_or_else(|| {
+            crate::run::RunError::Front2(Front2Refusal::NoHead {
+                function: format!("function row {i}").into_boxed_str(),
+            })
+        })?;
         let fills = core::mem::replace(self.asked.get_mut(), Vec::new());
         let mut gaps = core::mem::replace(self.asked_gaps.get_mut(), Vec::new());
         let owner = row.key;
@@ -2371,7 +3034,10 @@ impl FrontEnd for Front2Program<'_> {
             }
             gaps.sort_unstable_by_key(|g| format!("{g:?}"));
             gaps.dedup_by_key(|g| format!("{g:?}"));
-            return Err(crate::run::RunError::Front2(Front2Refusal::Asked { function: row.path.clone(), error: CheckFail::Gap { owner, gaps } }));
+            return Err(crate::run::RunError::Front2(Front2Refusal::Asked {
+                function: row.path.clone(),
+                error: CheckFail::Gap { owner, gaps },
+            }));
         }
         // With the evaluator the program keeps, as the lazy program's `make_asked` (its
         // comment says why: a head these fills make may name a constant).
@@ -2384,8 +3050,9 @@ impl FrontEnd for Front2Program<'_> {
             order: BuildOrder::AsAsked,
             consts: Some((&mut self.consts, self.prepared)),
         };
-        super::check::make_all(&mut records, fills, owner)
-            .map_err(|error| crate::run::RunError::Front2(Front2Refusal::Asked { function: row.path.clone(), error }))?;
+        super::check::make_all(&mut records, fills, owner).map_err(|error| {
+            crate::run::RunError::Front2(Front2Refusal::Asked { function: row.path.clone(), error })
+        })?;
         Ok(true)
     }
 
@@ -2410,14 +3077,21 @@ impl FrontEnd for Front2Program<'_> {
         }
         let orig = self.fns.get(i)?.key;
         for s in self.inline_for_specs.iter() {
-            if s.orig == orig && super::inline_for::args_equal(ground, args, self.tys.view(), &s.args) {
+            if s.orig == orig
+                && super::inline_for::args_equal(ground, args, self.tys.view(), &s.args)
+            {
                 return Some(s.row);
             }
         }
         None
     }
 
-    fn specialize_inline_for(&mut self, i: usize, args: &[PTy], ground: PTys<'_>) -> Result<Option<(usize, Option<Checked<'static>>)>, crate::run::RunError> {
+    fn specialize_inline_for(
+        &mut self,
+        i: usize,
+        args: &[PTy],
+        ground: PTys<'_>,
+    ) -> Result<Option<(usize, Option<Checked<'static>>)>, crate::run::RunError> {
         let Some(row) = self.specialized_row(i, args, ground) else {
             return Ok(None);
         };
@@ -2426,7 +3100,11 @@ impl FrontEnd for Front2Program<'_> {
 
     /// The digest filed in the store when fn `i`'s body was checked: its `Checked` holds no
     /// list (front2 body_reads.rs).
-    fn body_reads(&self, i: usize, _checked: &Checked<'static>) -> Option<super::body_reads::ReadsDigest> {
+    fn body_reads(
+        &self,
+        i: usize,
+        _checked: &Checked<'static>,
+    ) -> Option<super::body_reads::ReadsDigest> {
         self.store.reads.get(self.fns.get(i)?.key)
     }
 
@@ -2448,11 +3126,16 @@ impl FrontEnd for Front2Program<'_> {
     /// D106: fn `key`'s body, checked in `new` (the whole reach, today), handed over once: the
     /// record walk's maker asks each key once a run. A stage: the lazy program (piece Y) checks
     /// only this body here, and this table goes when it is tested equal.
-    fn check_one(&mut self, key: ItemKey) -> Result<Option<(usize, Checked<'static>)>, crate::run::RunError> {
+    fn check_one(
+        &mut self,
+        key: ItemKey,
+    ) -> Result<Option<(usize, Checked<'static>)>, crate::run::RunError> {
         let Some(i) = self.by_key.get(&key).copied() else { return Ok(None) };
-        let row = self.fns.get_mut(i).ok_or_else(|| crate::run::RunError::Front2(Front2Refusal::NoHead {
-            function: format!("{key:?} at row {i}").into_boxed_str(),
-        }))?;
+        let row = self.fns.get_mut(i).ok_or_else(|| {
+            crate::run::RunError::Front2(Front2Refusal::NoHead {
+                function: format!("{key:?} at row {i}").into_boxed_str(),
+            })
+        })?;
         Ok(row.checked.take().map(|done| (i, done)))
     }
 
@@ -2478,16 +3161,13 @@ impl FrontEnd for Front2Program<'_> {
         self.store.adts.get(&adt).is_some_and(|r| r.linear.holds())
     }
 
-    fn adt_is_bump_alloc(
-        &self,
-        i: usize,
-        adt: ItemKey,
-    ) -> Result<bool, ResolveError> {
+    fn adt_is_bump_alloc(&self, i: usize, adt: ItemKey) -> Result<bool, ResolveError> {
         if self.store.adts.get(&adt).is_some_and(|r| r.linear.bump_alloc()) {
             return Ok(true);
         }
         if let Some(bump_tr) = self.lang_named("blaze_bump_alloc") {
-            let keys = self.in_world(i, |w| tc::drop_with_impls(w, bump_tr, tc::Shape::Adt(adt)))??;
+            let keys =
+                self.in_world(i, |w| tc::drop_with_impls(w, bump_tr, tc::Shape::Adt(adt)))??;
             if !keys.is_empty() {
                 return Ok(true);
             }
@@ -2510,7 +3190,11 @@ impl FrontEnd for Front2Program<'_> {
         let mut out = Vec::with_capacity(keys.len());
         for &imp in keys.iter() {
             if let Some(h) = self.store.impls.get(&imp) {
-                let clauses = self.store.preds.get(&imp).map_or(&[] as &[tc::PClause], |p| p.clauses.as_slice());
+                let clauses = self
+                    .store
+                    .preds
+                    .get(&imp)
+                    .map_or(&[] as &[tc::PClause], |p| p.clauses.as_slice());
                 let pat = super::drop_with::extract_pattern(
                     drop_with_trait,
                     tys,
@@ -2554,7 +3238,8 @@ impl FrontEnd for Front2Program<'_> {
         &self,
         owner: ItemKey,
         ordinal: u32,
-    ) -> Option<Result<&blaze_borrow::lower::state_recipe::StateRecipe, blaze_borrow::lower::Refusal>> {
+    ) -> Option<Result<&blaze_borrow::lower::state_recipe::StateRecipe, blaze_borrow::lower::Refusal>>
+    {
         super::coroutine_recipes::find(&self.recipes, owner, ordinal)
     }
 
@@ -2572,14 +3257,23 @@ impl FrontEnd for Front2Program<'_> {
     /// [`super::tait::defining_fn`] of the alias's library key.
     fn alias_definer(&self, alias: ItemKey) -> Result<ItemKey, super::tait::DefinerMiss> {
         let names = self.front.names;
-        let lib = self.front.keys.library_in(names, alias).ok_or(super::tait::DefinerMiss::NoLibraryKey)?;
+        let lib = self
+            .front
+            .keys
+            .library_in(names, alias)
+            .ok_or(super::tait::DefinerMiss::NoLibraryKey)?;
         super::tait::defining_fn(&self.definers, names, lib).map(super::keys::checker_of)
     }
 
     fn object_trait(&self, t: ItemKey) -> Option<blaze_build::vtable::ObjectTrait<'_>> {
         let o = self.objects.get(&t)?;
         let tys = o.super_tys.as_ref().map_or(PTys::EMPTY, PortableTys::view);
-        Some(blaze_build::vtable::ObjectTrait { supers: &o.supers, tys, methods: &o.methods, shape: o.shape })
+        Some(blaze_build::vtable::ObjectTrait {
+            supers: &o.supers,
+            tys,
+            methods: &o.methods,
+            shape: o.shape,
+        })
     }
 
     fn trait_of_method(&self, method: ItemKey) -> Option<ItemKey> {
@@ -2588,9 +3282,15 @@ impl FrontEnd for Front2Program<'_> {
             return None;
         }
         match self.front.keys.origin(method) {
-            Some(super::keys::Origin::Member { container, kind: MemberKind::Fn, .. }) => Some(*container),
-            Some(super::keys::Origin::Member { kind: MemberKind::Const | MemberKind::Type | MemberKind::Ctor | MemberKind::Anon, .. })
-            | Some(super::keys::Origin::Item(_)) | None => None,
+            Some(super::keys::Origin::Member { container, kind: MemberKind::Fn, .. }) => {
+                Some(*container)
+            }
+            Some(super::keys::Origin::Member {
+                kind: MemberKind::Const | MemberKind::Type | MemberKind::Ctor | MemberKind::Anon,
+                ..
+            })
+            | Some(super::keys::Origin::Item(_))
+            | None => None,
         }
     }
 
@@ -2605,12 +3305,19 @@ impl FrontEnd for Front2Program<'_> {
         let names = self.front.names;
         let lib = self.front.keys.library_in(names, tr)?;
         let mut declared = false;
-        super::source::NamesSource::each_member(names, lib, &mut |m| declared |= m.kind == blaze_surface::ItemKind::Function && m.name == Some(name));
+        super::source::NamesSource::each_member(names, lib, &mut |m| {
+            declared |= m.kind == blaze_surface::ItemKind::Function && m.name == Some(name)
+        });
         if !declared {
             return None;
         }
         let tr = self.front.keys.item(lib).unwrap_or(tr);
-        Some(self.front.keys.member(tr, MemberKind::Fn, name).unwrap_or_else(|_| super::keys::member_key_of(tr, MemberKind::Fn, name)))
+        Some(
+            self.front
+                .keys
+                .member(tr, MemberKind::Fn, name)
+                .unwrap_or_else(|_| super::keys::member_key_of(tr, MemberKind::Fn, name)),
+        )
     }
 
     fn termination_report(&self) -> Option<ItemKey> {
@@ -2620,17 +3327,30 @@ impl FrontEnd for Front2Program<'_> {
             return Some(filed);
         }
         let mut declared = false;
-        super::source::NamesSource::each_member(self.front.names, lib, &mut |m| declared |= m.kind == blaze_surface::ItemKind::Function && m.name == Some("report"));
+        super::source::NamesSource::each_member(self.front.names, lib, &mut |m| {
+            declared |= m.kind == blaze_surface::ItemKind::Function && m.name == Some("report")
+        });
         if !declared {
             return None;
         }
         let tr = self.front.keys.item(lib).unwrap_or(tr);
-        Some(self.front.keys.member(tr, MemberKind::Fn, "report").unwrap_or_else(|_| super::keys::member_key_of(tr, MemberKind::Fn, "report")))
+        Some(
+            self.front
+                .keys
+                .member(tr, MemberKind::Fn, "report")
+                .unwrap_or_else(|_| super::keys::member_key_of(tr, MemberKind::Fn, "report")),
+        )
     }
 
     fn adt(&self, key: ItemKey) -> Option<Adt<'_>> {
         let a = self.store.adts.get(&key)?;
-        Some(Adt { kind: a.kind, generics: a.generics, variants: &a.variants, fields: &a.fields, types: self.tys.view() })
+        Some(Adt {
+            kind: a.kind,
+            generics: a.generics,
+            variants: &a.variants,
+            fields: &a.fields,
+            types: self.tys.view(),
+        })
     }
 
     fn left_out(&self, key: ItemKey) -> Option<&str> {
@@ -2647,7 +3367,9 @@ impl FrontEnd for Front2Program<'_> {
         let mut cur = key;
         let mut members = [""; 64];
         let mut count = 0usize;
-        while let Some(super::keys::Origin::Member { container, name, .. }) = self.front.keys.origin(cur) {
+        while let Some(super::keys::Origin::Member { container, name, .. }) =
+            self.front.keys.origin(cur)
+        {
             let Some(slot) = members.get_mut(count) else {
                 return None;
             };
@@ -2685,7 +3407,10 @@ impl FrontEnd for Front2Program<'_> {
 
     fn format_template(&self, owner: ItemKey, e: ExprId) -> Option<&[blaze_build::FmtPiece<'_>]> {
         let s = &self.fns.get(self.fn_index(owner)?)?.lits.templates;
-        s.binary_search_by_key(&e.0, |(x, _)| x.0).ok().and_then(|i| s.get(i)).map(|row| row.1.pieces())
+        s.binary_search_by_key(&e.0, |(x, _)| x.0)
+            .ok()
+            .and_then(|i| s.get(i))
+            .map(|row| row.1.pieces())
     }
 
     /// Core's `#[lang = "format_argument"] pub struct Argument<'a>` (library/core/src/fmt/rt.rs).
@@ -2717,14 +3442,24 @@ impl FrontEnd for Front2Program<'_> {
 
     /// In the first tabled body's world: selection and the projection step read the impls and
     /// the traits, never a body's own scope, so any body's world answers alike.
-    fn normalize(&self, trait_: ItemKey, name: tc::Name, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<Option<PTy>, ResolveError> {
+    fn normalize(
+        &self,
+        trait_: ItemKey,
+        name: tc::Name,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<Option<PTy>, ResolveError> {
         let Some(i) = self.fns.iter().position(|f| f.body.is_some()) else {
-            *self.projection_why.borrow_mut() = Some(Box::from("the program tables no body to ask in"));
+            *self.projection_why.borrow_mut() =
+                Some(Box::from("the program tables no body to ask in"));
             return Ok(None);
         };
-        let out = self.in_world(i, |w| blaze_typeck::normalize_projection(w, trait_, name, args, ground)).and_then(|o| o);
+        let out = self
+            .in_world(i, |w| blaze_typeck::normalize_projection(w, trait_, name, args, ground))
+            .and_then(|o| o);
         if !matches!(out, Ok(Some(_))) {
-            *self.projection_why.borrow_mut() = Some(projection_why(self, trait_, name, args, ground, &out));
+            *self.projection_why.borrow_mut() =
+                Some(projection_why(self, trait_, name, args, ground, &out));
         }
         out
     }
@@ -2739,7 +3474,13 @@ impl FrontEnd for Front2Program<'_> {
     /// a const block or a promoted borrow of a body (`Consts::body_value`, under its key over
     /// the owner's text: `ConstNeed::in_body`). The evaluator checks any body and makes any
     /// impl row the value needs.
-    fn const_at(&mut self, need: super::const_at::ConstNeed, from: tc::PTys<'_>, args: &[tc::PTy], build: super::const_at::BuildFacts<'_>) -> Result<DataRecord, super::const_at::ConstAtWhy> {
+    fn const_at(
+        &mut self,
+        need: super::const_at::ConstNeed,
+        from: tc::PTys<'_>,
+        args: &[tc::PTy],
+        build: super::const_at::BuildFacts<'_>,
+    ) -> Result<DataRecord, super::const_at::ConstAtWhy> {
         let mut records = Records {
             names: self.front.names,
             keys: &mut self.front.keys,
@@ -2752,14 +3493,36 @@ impl FrontEnd for Front2Program<'_> {
             consts: None,
         };
         let made = match need {
-            super::const_at::ConstNeed::Item(item) => self.consts.value_with_args(&mut records, self.prepared, item, from, args, Some(build)),
-            super::const_at::ConstNeed::Block { .. } | super::const_at::ConstNeed::Promoted { .. } => {
+            super::const_at::ConstNeed::Item(item) => self.consts.value_with_args(
+                &mut records,
+                self.prepared,
+                item,
+                from,
+                args,
+                Some(build),
+            ),
+            super::const_at::ConstNeed::Block { .. }
+            | super::const_at::ConstNeed::Promoted { .. } => {
                 let owner = need.item();
                 let in_body = records.store.fns.get(&owner).and_then(|h| need.in_body(h.text));
                 let Some((owner, root, key)) = in_body else {
-                    return Err(super::const_at::ConstAtWhy::Eval(super::consts::ConstFail::Body { item: owner, error: super::body::BodyError::NoHead(owner) }));
+                    return Err(super::const_at::ConstAtWhy::Eval(
+                        super::consts::ConstFail::Body {
+                            item: owner,
+                            error: super::body::BodyError::NoHead(owner),
+                        },
+                    ));
                 };
-                self.consts.body_value(&mut records, self.prepared, owner, root, key, from, args, Some(build))
+                self.consts.body_value(
+                    &mut records,
+                    self.prepared,
+                    owner,
+                    root,
+                    key,
+                    from,
+                    args,
+                    Some(build),
+                )
             }
         };
         made.map(super::const_at::data_record).map_err(super::const_at::ConstAtWhy::Eval)
@@ -2767,11 +3530,19 @@ impl FrontEnd for Front2Program<'_> {
 
     /// From the evaluator the program kept: the record that holds the fn word names its
     /// instance (consts.rs `Consts::fn_instance`).
-    fn const_fn_instance(&self, key: blaze_build::InstanceKey, ground: &mut tc::PortableTys<'_>) -> Option<blaze_build::Instance> {
+    fn const_fn_instance(
+        &self,
+        key: blaze_build::InstanceKey,
+        ground: &mut tc::PortableTys<'_>,
+    ) -> Option<blaze_build::Instance> {
         self.consts.fn_instance(key, ground)
     }
 
-    fn const_vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut tc::PortableTys<'_>) -> Option<blaze_build::vtable::VtableRef> {
+    fn const_vtable_ref(
+        &self,
+        key: blaze_build::vtable::VtableKey,
+        ground: &mut tc::PortableTys<'_>,
+    ) -> Option<blaze_build::vtable::VtableRef> {
         self.consts.vtable_ref(key, ground)
     }
 
@@ -2790,7 +3561,10 @@ impl FrontEnd for Front2Program<'_> {
 
     /// The row's `rustc_layout_scalar_valid_range_*` bounds (heads.rs `AdtRow::valid`); no row:
     /// `Missing`, as [`Self::repr`].
-    fn valid_range(&self, key: ItemKey) -> Result<blaze_build::layout::ValidRange, blaze_build::layout::Missing> {
+    fn valid_range(
+        &self,
+        key: ItemKey,
+    ) -> Result<blaze_build::layout::ValidRange, blaze_build::layout::Missing> {
         self.store.adts.get(&key).map(|a| a.valid).ok_or(blaze_build::layout::Missing { item: key })
     }
 
@@ -2809,29 +3583,59 @@ impl FrontEnd for Front2Program<'_> {
     /// KNOWN FALLBACK, the lazy front end's (lazy/front_end.rs `fn_attrs`): no row answers no
     /// attributes until blaze-build's `Adts::fn_attrs` can say "not tabled".
     fn fn_attrs(&self, key: ItemKey) -> blaze_lir::func::FnAttrs {
-        self.by_key.get(&key).and_then(|&i| self.fns.get(i)).map_or_else(blaze_lir::func::FnAttrs::default, |r| r.fn_attrs)
+        self.by_key
+            .get(&key)
+            .and_then(|&i| self.fns.get(i))
+            .map_or_else(blaze_lir::func::FnAttrs::default, |r| r.fn_attrs)
     }
 
     /// From the fn's row; a trait impl's method that does not say it itself answers with the
     /// row of its trait's declaration of the method of its name (`None` when that row is not
     /// tabled: never guessed `false`).
     fn track_caller(&self, key: ItemKey) -> Option<bool> {
-        lazy::seam_rules::track_caller_from(self.front.names, &self.front.keys, &self.store, key, |k| Some(self.fns.get(*self.by_key.get(&k)?)?.track_caller))
+        lazy::seam_rules::track_caller_from(
+            self.front.names,
+            &self.front.keys,
+            &self.store,
+            key,
+            |k| Some(self.fns.get(*self.by_key.get(&k)?)?.track_caller),
+        )
     }
 
     /// From `owner`'s lowered body (`ZirBodyView::site`: item-relative, or the outermost macro call's
     /// range) and the solved file the item is written in, by its shown name (seam_rules.rs).
-    fn caller_site(&self, owner: ItemKey, expr: ExprId) -> Result<blaze_build::CallerSite<'_>, blaze_build::SiteGap> {
+    fn caller_site(
+        &self,
+        owner: ItemKey,
+        expr: ExprId,
+    ) -> Result<blaze_build::CallerSite<'_>, blaze_build::SiteGap> {
         let not_live = blaze_build::SiteGap::NotLive { owner };
         let row = self.by_key.get(&owner).and_then(|&i| self.fns.get(i)).ok_or(not_live)?;
         let body = row.body.as_ref().ok_or(not_live)?;
         let anchor_owner = body.param_subst.as_ref().map_or(owner, |(orig, _)| *orig);
-        lazy::seam_rules::caller_site(self.front.names, &self.front.keys, &self.store, anchor_owner, body, expr, None)
+        lazy::seam_rules::caller_site(
+            self.front.names,
+            &self.front.keys,
+            &self.store,
+            anchor_owner,
+            body,
+            expr,
+            None,
+        )
     }
 
     /// By seam_rules.rs `caller_site_at`, for item-relative AIR statement spans.
-    fn caller_site_at(&self, owner: ItemKey, offset: u32) -> Result<blaze_build::CallerSite<'_>, blaze_build::SiteGap> {
-        let (anchor_owner, offset) = match self.by_key.get(&owner).and_then(|&i| self.fns.get(i)).and_then(|r| r.body.as_ref()) {
+    fn caller_site_at(
+        &self,
+        owner: ItemKey,
+        offset: u32,
+    ) -> Result<blaze_build::CallerSite<'_>, blaze_build::SiteGap> {
+        let (anchor_owner, offset) = match self
+            .by_key
+            .get(&owner)
+            .and_then(|&i| self.fns.get(i))
+            .and_then(|r| r.body.as_ref())
+        {
             Some(body) => {
                 let anchor_owner = body.param_subst.as_ref().map_or(owner, |(orig, _)| *orig);
                 let offset = if body.expanded_text.is_some() { 0 } else { offset };
@@ -2846,7 +3650,14 @@ impl FrontEnd for Front2Program<'_> {
                 (anchor, offset)
             }
         };
-        lazy::seam_rules::caller_site_at(self.front.names, &self.front.keys, &self.store, anchor_owner, offset, None)
+        lazy::seam_rules::caller_site_at(
+            self.front.names,
+            &self.front.keys,
+            &self.store,
+            anchor_owner,
+            offset,
+            None,
+        )
     }
 
     /// By seam_rules.rs `def_site`, from the item's head and the names source.
@@ -2867,8 +3678,19 @@ impl FrontEnd for Front2Program<'_> {
     /// From the item's present first byte in today's text of its file (`NamesSource::item_start`,
     /// item_grain.rs) and that text's line starts: an edit above the item moves the answer and
     /// no record (seam_rules.rs).
-    fn source_position(&self, item: ItemKey, site: u32) -> Result<(u32, u32), crate::seam::PositionGap> {
-        lazy::seam_rules::source_position(self.front.names, &self.front.keys, &self.store, item, site, None)
+    fn source_position(
+        &self,
+        item: ItemKey,
+        site: u32,
+    ) -> Result<(u32, u32), crate::seam::PositionGap> {
+        lazy::seam_rules::source_position(
+            self.front.names,
+            &self.front.keys,
+            &self.store,
+            item,
+            site,
+            None,
+        )
     }
 
     /// A static the program reaches: its head's mutability and `#[thread_local]` (statics.rs).
@@ -2887,9 +3709,16 @@ impl FrontEnd for Front2Program<'_> {
     /// A tuple struct's or variant's ctor: its ADT and the variant's index there.
     /// From the ADT's row: every variant's value, explicit or implicit (heads.rs `discrs`).
     /// No row: `Missing`, never `None` (which numbers the variants by index).
-    fn discriminant(&self, adt: ItemKey, variant: u32) -> Result<Option<i128>, blaze_build::layout::Missing> {
+    fn discriminant(
+        &self,
+        adt: ItemKey,
+        variant: u32,
+    ) -> Result<Option<i128>, blaze_build::layout::Missing> {
         let row = self.store.adts.get(&adt).ok_or(blaze_build::layout::Missing { item: adt })?;
-        Ok(usize::try_from(variant).ok().and_then(|index| row.discrs.as_slice().get(index)).copied())
+        Ok(usize::try_from(variant)
+            .ok()
+            .and_then(|index| row.discrs.as_slice().get(index))
+            .copied())
     }
 
     fn ctor_of(&self, key: ItemKey) -> Option<(ItemKey, u32)> {
@@ -2907,7 +3736,10 @@ impl FrontEnd for Front2Program<'_> {
         // The evaluator's identity (consts.rs `item_code_id`): a static's fn pointer keys its
         // instance by it, and the run finds that fn's slot by the same key.
         // Its text as the evaluator reads it: a local item's kept text, a library item's own.
-        let text = match (self.store.locals.head(owner), self.front.keys.library_in(self.front.names, owner)) {
+        let text = match (
+            self.store.locals.head(owner),
+            self.front.keys.library_in(self.front.names, owner),
+        ) {
             (Some(local), _) => Some(local.text),
             // `NamesSource::text_of`'s answer: the names library's item text.
             (None, Some(lib)) => self.front.names.item_text(lib).map(|t| t.text),
@@ -2922,7 +3754,12 @@ impl blaze_build::type_name::TypeNames for Front2Program<'_> {
         super::type_name::item_path(self.front.names, &self.front.keys, &self.store, item, out)
     }
 
-    fn assoc_type_name(&self, trait_: ItemKey, name: blaze_typeck::Name, out: &mut dyn FnMut(&str)) -> bool {
+    fn assoc_type_name(
+        &self,
+        trait_: ItemKey,
+        name: blaze_typeck::Name,
+        out: &mut dyn FnMut(&str),
+    ) -> bool {
         super::type_name::assoc_type_name(self.front.names, &self.front.keys, trait_, name, out)
     }
 
@@ -2930,7 +3767,13 @@ impl blaze_build::type_name::TypeNames for Front2Program<'_> {
         super::type_name::variant_name(self.front.names, &self.front.keys, adt, variant, out)
     }
 
-    fn field_name(&self, adt: ItemKey, variant: u32, field: u32, out: &mut dyn FnMut(&str)) -> bool {
+    fn field_name(
+        &self,
+        adt: ItemKey,
+        variant: u32,
+        field: u32,
+        out: &mut dyn FnMut(&str),
+    ) -> bool {
         super::type_name::field_name(self.front.names, &self.front.keys, adt, variant, field, out)
     }
 }
@@ -2957,7 +3800,10 @@ fn main() {
         let toolchain = fixture_toolchain();
         let files = [("/verify/src/main.rs".to_owned(), SOURCE.to_owned())];
         let user = UserCrate {
-            name: "verify", dir: "/verify/", root: "/verify/src/main.rs", files: &files,
+            name: "verify",
+            dir: "/verify/",
+            root: "/verify/src/main.rs",
+            files: &files,
             edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
             panic: blaze_build::Panic::Unwind,
         };
@@ -2967,36 +3813,58 @@ fn main() {
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
         let key = |name: &str| -> blaze_typeck::ItemKey {
-            crate::must_some(names.items(0)
-                .find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some(name)).then_some(checker_of(item))), "fixture item")
+            crate::must_some(
+                names.items(0).find_map(|(item, _, _)| {
+                    (names.item_text(item).and_then(|t| t.name) == Some(name))
+                        .then_some(checker_of(item))
+                }),
+                "fixture item",
+            )
         };
-        let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, None), "lazy program");
+        let mut lazy =
+            crate::must_ok(LazyProgram::new(&names, &frame, &sources, None), "lazy program");
         let main = key("main");
-        let (row, checked) = crate::must_some(crate::must_ok(lazy.check_one(main), "check main"), "runtime body");
+        let (row, checked) =
+            crate::must_some(crate::must_ok(lazy.check_one(main), "check main"), "runtime body");
         let absent = lazy.fn_count();
         assert!(lazy.function(absent).is_none());
         assert!(lazy.sig(absent).is_none());
         assert!(lazy.code_of(absent).is_none());
-        let (body, _) = crate::must_some(lazy.function(row).and_then(|facts| facts.body), "published body");
+        let (body, _) =
+            crate::must_some(lazy.function(row).and_then(|facts| facts.body), "published body");
         let view = body.view(blaze_typeck::PTys::EMPTY);
         assert!(blaze_typeck::CheckedExecBody::from_published(&view, &checked).is_some());
         assert_eq!(checked.callees.len(), 1);
         assert_eq!(checked.callees.get(0).map(|(_, key, _)| *key), Some(key("model")));
-        let literal = crate::must_some(view.exprs.iter().position(|e| matches!(e, blaze_typeck::Expr::Lit(_))), "runtime literal");
+        let literal = crate::must_some(
+            view.exprs.iter().position(|e| matches!(e, blaze_typeck::Expr::Lit(_))),
+            "runtime literal",
+        );
         let literal = crate::must_ok(u32::try_from(literal), "fixture literal index");
         let source = view.source_expr(blaze_typeck::ExprId(literal));
         assert!(source.0 >= literal);
         assert_eq!(lazy.int_lit(main, source), Some(42));
 
         // A cache hit reconstructs the same runtime nodes from the original syntax.
-        let mut replay = crate::must_ok(LazyProgram::new(&names, &frame, &sources, None), "replay program");
-        let bytes = crate::must_ok(blaze_typeck::checked_record::encode(&checked), "encode runtime check");
+        let mut replay =
+            crate::must_ok(LazyProgram::new(&names, &frame, &sources, None), "replay program");
+        let bytes =
+            crate::must_ok(blaze_typeck::checked_record::encode(&checked), "encode runtime check");
         let mut records = super::lazy::typed::Given {
             key: main,
-            got: Some(Ok(crate::must_ok(blaze_typeck::checked_record::decode(&bytes), "decode runtime check"))),
+            got: Some(Ok(crate::must_ok(
+                blaze_typeck::checked_record::decode(&bytes),
+                "decode runtime check",
+            ))),
         };
-        let (restored, columns) = crate::must_some(crate::must_ok(replay.check_one_typed(main, &mut records), "replay"), "runtime body");
-        let (rebuilt, _) = crate::must_some(replay.function(restored).and_then(|facts| facts.body), "rebuilt body");
+        let (restored, columns) = crate::must_some(
+            crate::must_ok(replay.check_one_typed(main, &mut records), "replay"),
+            "runtime body",
+        );
+        let (rebuilt, _) = crate::must_some(
+            replay.function(restored).and_then(|facts| facts.body),
+            "rebuilt body",
+        );
         assert_eq!(rebuilt.source_exprs.as_slice(), view.source_exprs);
         assert_eq!(columns.expr_ty.as_slice(), checked.expr_ty.as_slice());
         assert_eq!(replay.int_lit(main, source), Some(42));
@@ -3041,38 +3909,58 @@ fn main() {
 
     #[test]
     fn object_shape_hashes_supertrait_arguments_in_the_dag_domain() {
-        let source = "pub trait Parent<T> {} pub trait Child: Parent<bool> { type Value; } fn main() {}";
+        let source =
+            "pub trait Parent<T> {} pub trait Child: Parent<bool> { type Value; } fn main() {}";
         with_object_table(source, "Child", |lazy, key| {
             let child = crate::must_some(lazy.object_trait(key), "Child table");
             assert!(child.methods.is_empty(), "an associated type occupies no method slot");
             let [edge] = child.supers else { panic!("expected one supertrait") };
             let parent = crate::must_some(lazy.object_trait(edge.trait_), "Parent table");
             let mut expected = blaze_ids::Hasher::new("blaze-ladder front2 object trait 5");
-            expected.update(&key.0.to_le_bytes()).update(&edge.trait_.0.to_le_bytes())
-                .update(&parent.shape.0).update(&1u32.to_le_bytes());
+            expected
+                .update(&key.0.to_le_bytes())
+                .update(&edge.trait_.0.to_le_bytes())
+                .update(&parent.shape.0)
+                .update(&1u32.to_le_bytes());
             // Pin the term encoding independently of the writer: DAG v1, Bool, end.
             expected.part(&[255]).part(&[0]).part(&[254]);
             assert_eq!(child.shape, expected.finish());
         });
     }
 
-    fn with_object_table(source: &str, name: &str, verify: impl FnOnce(&LazyProgram<'_>, blaze_typeck::ItemKey)) {
+    fn with_object_table(
+        source: &str,
+        name: &str,
+        verify: impl FnOnce(&LazyProgram<'_>, blaze_typeck::ItemKey),
+    ) {
         let tc = fixture_toolchain();
         let files = [("/obj_const/src/main.rs".to_owned(), source.to_owned())];
         let user = UserCrate {
-            name: "obj_const", dir: "/obj_const/", root: "/obj_const/src/main.rs", files: &files,
-            edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+            name: "obj_const",
+            dir: "/obj_const/",
+            root: "/obj_const/src/main.rs",
+            files: &files,
+            edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+            panic: blaze_build::Panic::Unwind,
         };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: source }];
-        let trait_key = crate::must_some(names
-            .items(0)
-            .find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some(name)).then_some(checker_of(item))), "fixture trait");
-        let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, None), "lazy program");
-        assert!(crate::must_ok(lazy.object_table(trait_key), "build trait object table"), "object_table must build and cache {name}");
+        let trait_key = crate::must_some(
+            names.items(0).find_map(|(item, _, _)| {
+                (names.item_text(item).and_then(|t| t.name) == Some(name))
+                    .then_some(checker_of(item))
+            }),
+            "fixture trait",
+        );
+        let mut lazy =
+            crate::must_ok(LazyProgram::new(&names, &frame, &sources, None), "lazy program");
+        assert!(
+            crate::must_ok(lazy.object_table(trait_key), "build trait object table"),
+            "object_table must build and cache {name}"
+        );
         verify(&lazy, trait_key);
     }
 
@@ -3087,7 +3975,10 @@ fn main() {
             match lazy.resolve(anchor_row, item, args, ground) {
                 Ok((resolved, _)) => return resolved,
                 Err(blaze_typeck::ResolveError::Missing(_)) => {
-                    assert!(crate::must_ok(lazy.make_asked(anchor_row), "make_asked"), "expected fills for {item:?}");
+                    assert!(
+                        crate::must_ok(lazy.make_asked(anchor_row), "make_asked"),
+                        "expected fills for {item:?}"
+                    );
                 }
                 Err(other) => panic!("unexpected resolve error for {item:?}: {other:?}"),
             }
@@ -3178,7 +4069,9 @@ pub fn anchor() {}
             }
         }
 
-        let mk = |name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]| CrateInput {
+        let mk = |name: &'static str,
+                  root: &'static str,
+                  deps: &'static [(&'static str, usize)]| CrateInput {
             name,
             key: CrateItemKey(ContentId::of("blaze-ladder drop origin test", name.as_bytes())),
             edition: Edition::E2021,
@@ -3197,20 +4090,29 @@ pub fn anchor() {}
         let crates = [mk("app", "/app/lib.rs", &[("core", 1)]), mk("core", "/core/lib.rs", &[])];
         let sysroot = Sysroot { core: Some(CrateId(1)), ..Sysroot::default() };
         let frame = crate::front2::locals::LocalSources::default();
-        let names = crate::must_ok(resolve_crates(&crates, sysroot, &MiniTexts, &Serial, &scope_storage), "resolve mini crates");
+        let names = crate::must_ok(
+            resolve_crates(&crates, sysroot, &MiniTexts, &Serial, &scope_storage),
+            "resolve mini crates",
+        );
         let sources = [SourceFile { path: "/app/lib.rs", text: APP }];
 
         let find_item = |target: &str| {
             names
                 .items(0)
-                .find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some(target)).then_some(checker_of(item)))
+                .find_map(|(item, _, _)| {
+                    (names.item_text(item).and_then(|t| t.name) == Some(target))
+                        .then_some(checker_of(item))
+                })
                 .unwrap_or_else(|| panic!("fixture item `{target}`"))
         };
         let guard_key = find_item("Guard");
         let defaulted_key = find_item("Defaulted");
         let anchor_key = find_item("anchor");
 
-        let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, Some(anchor_key)), "lazy program");
+        let mut lazy = crate::must_ok(
+            LazyProgram::new(&names, &frame, &sources, Some(anchor_key)),
+            "lazy program",
+        );
         let _checked = crate::must_ok(lazy.check_one(anchor_key), "check anchor");
         let anchor_row = crate::must_some(lazy.fn_index(anchor_key), "anchor row");
 
@@ -3227,12 +4129,16 @@ pub fn anchor() {}
         );
 
         let mut ground = PortableTys::new();
-        let guard_ty = crate::must_ok(ground.intern(PNode::Adt(guard_key, blaze_typeck::List::EMPTY)), "Guard PTy");
+        let guard_ty = crate::must_ok(
+            ground.intern(PNode::Adt(guard_key, blaze_typeck::List::EMPTY)),
+            "Guard PTy",
+        );
         let guard_args = crate::must_ok(ground.intern_list(&[guard_ty]), "Guard args");
 
         // 2. Resolving `Drop::drop` for `Guard` must select `impl<'a> Drop for Guard<'a>::drop`,
         //    NEVER `Drop::drop`'s default no-op body.
-        let resolved_drop = resolve_with_fills(&mut lazy, anchor_row, drop_fn, guard_args, &mut ground);
+        let resolved_drop =
+            resolve_with_fills(&mut lazy, anchor_row, drop_fn, guard_args, &mut ground);
         assert_ne!(
             resolved_drop, drop_fn,
             "Drop::drop for Guard must resolve to impl Drop::drop, not the trait default body"
@@ -3258,7 +4164,8 @@ pub fn anchor() {}
             !lazy.can_share_resolve(unfiled_run, Some(unfiled_run)),
             "unfiled member key must never poison SharedLazyFront with an identity resolution"
         );
-        let resolved_run = resolve_with_fills(&mut lazy, anchor_row, unfiled_run, guard_args, &mut ground);
+        let resolved_run =
+            resolve_with_fills(&mut lazy, anchor_row, unfiled_run, guard_args, &mut ground);
         assert_ne!(
             resolved_run, unfiled_run,
             "unfiled Defaulted::run for Guard must resolve to impl Defaulted::run, not default body"

@@ -2,8 +2,7 @@
 //! used across the AArch64 (`misel`), x86-64 (`x86_64`), and module (`mod`/`module`) backends.
 
 use blaze_code::record::{
-    MOST_PART_ALIGN, OWN_RELRO, PositionField, PositionPart, PositionRow, Space, Target,
-    Word,
+    MOST_PART_ALIGN, OWN_RELRO, PositionField, PositionPart, PositionRow, Space, Target, Word,
 };
 use blaze_lir::func::{DataId, RefId, RefKind};
 use blaze_lir::{Ty, View};
@@ -24,9 +23,7 @@ impl ScratchOrder {
     pub const DEFAULT: Self = Self {
         gpr: [9, 10, 11, 12, 13, 14, 15, 8, 0, 1, 2, 3, 4, 5, 6, 7],
         fp: [
-            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
-            0, 1, 2, 3, 4, 5, 6, 7,
-            29, 30, 31,
+            16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 0, 1, 2, 3, 4, 5, 6, 7, 29, 30, 31,
         ],
     };
 }
@@ -114,7 +111,12 @@ pub(crate) fn is_vec_mask_ty(ty: Ty) -> Option<u32> {
 
 /// A sole immediate branch can read C directly. Require every use of the
 /// tuple to be an adjacent projection so no later tag use needs a register.
-pub(super) fn result_branch(view: &View<'_>, uses: &[u32], call: usize, lanes: usize) -> Option<u32> {
+pub(super) fn result_branch(
+    view: &View<'_>,
+    uses: &[u32],
+    call: usize,
+    lanes: usize,
+) -> Option<u32> {
     use blaze_lir::Op;
     if !matches!(view.op(call), Op::Call | Op::CallIndirect) {
         return None;
@@ -143,7 +145,9 @@ pub(super) fn result_branch(view: &View<'_>, uses: &[u32], call: usize, lanes: u
         }
         tag?
     };
-    if uses.get(tag) != Some(&1) || next >= view.len() || view.op(next) != Op::Br
+    if uses.get(tag) != Some(&1)
+        || next >= view.len()
+        || view.op(next) != Op::Br
         || view.operands(next).value().index() != tag
     {
         return None;
@@ -262,12 +266,18 @@ pub(super) fn resolve_outside_emitted(
     let u32_of = |v: usize| u32::try_from(v).unwrap_or(u32::MAX);
     match names.name(of) {
         Some(Named::Symbol(symbol)) => Ok(out.target(Target { space, symbol })),
-        Some(Named::C(_) | Named::WeakC(_)) if !allow_c_name => {
-            Err(TierError::Refused { tier: TIER, inst: Some(u32_of(inst)), what: "C name for non-func/static" })
-        }
+        Some(Named::C(_) | Named::WeakC(_)) if !allow_c_name => Err(TierError::Refused {
+            tier: TIER,
+            inst: Some(u32_of(inst)),
+            what: "C name for non-func/static",
+        }),
         Some(Named::C(name)) => Ok(out.outside(name)),
         Some(Named::WeakC(_)) if matches!(of, Outside::TlsDesc | Outside::TlsGetter) => {
-            Err(TierError::Refused { tier: TIER, inst: Some(u32_of(inst)), what: "weak indexed TLS runtime symbol" })
+            Err(TierError::Refused {
+                tier: TIER,
+                inst: Some(u32_of(inst)),
+                what: "weak indexed TLS runtime symbol",
+            })
         }
         Some(Named::WeakC(name)) => Ok(out.weak_outside(name)),
         None => Err(TierError::NoName { tier: TIER, of }),
@@ -287,7 +297,7 @@ impl DataOutput<'_> {
         &mut self,
         tables: &blaze_lir::LirTablesView<'_>,
         row: DataId,
-        start: u32
+        start: u32,
     ) -> Result<(), DataError> {
         let (bytes, positions, direct) = match self {
             Self::Emitted(o) => (&mut o.relro, &mut o.position_slots, false),
@@ -304,9 +314,12 @@ impl DataOutput<'_> {
             let at = if direct {
                 start.saturating_add(p.offset)
             } else {
-                let at = start.checked_add(p.offset).ok_or_else(|| data_too_large("relro position offset"))?;
+                let at = start
+                    .checked_add(p.offset)
+                    .ok_or_else(|| data_too_large("relro position offset"))?;
                 let begin = at as usize;
-                let slot = bytes.get_mut(begin..begin.saturating_add(4))
+                let slot = bytes
+                    .get_mut(begin..begin.saturating_add(4))
                     .ok_or(DataError::Unsupported("data position past row end"))?;
                 slot.fill(0);
                 at
@@ -392,7 +405,8 @@ pub(super) fn place_data_rows(
         while let Some(&row) = queue.get(cursor) {
             cursor += 1;
             let data = tables.datas.get(row.index()).ok_or(Unsupported("missing data row"))?;
-            let slot = offsets.get_mut(row.index()).ok_or(Unsupported("missing data relro offset"))?;
+            let slot =
+                offsets.get_mut(row.index()).ok_or(Unsupported("missing data relro offset"))?;
             if slot.is_some() {
                 continue;
             }
@@ -407,12 +421,16 @@ pub(super) fn place_data_rows(
             let align = if direct { align } else { align.max(8) };
             let relocs = tables.data_relocs_of(row);
             let size_error = if direct { "relro" } else { "relro bytes" };
-            let cur = crate::scalar::u32_of(bytes.len()).ok_or_else(|| data_too_large(size_error))?;
-            let mut start = super::misel::align_up_u32(cur, align).ok_or_else(|| data_too_large(size_error))?;
+            let cur =
+                crate::scalar::u32_of(bytes.len()).ok_or_else(|| data_too_large(size_error))?;
+            let mut start =
+                super::misel::align_up_u32(cur, align).ok_or_else(|| data_too_large(size_error))?;
             // Word.at must be 8-aligned. A packed row can put the first pointer
             // at a nonzero byte offset, so align the pointer, preserving row alignment.
             if let (true, Some(first)) = (direct, relocs.first()) {
-                let at = start.checked_add(first.offset).ok_or_else(|| data_too_large("relro word offset"))?;
+                let at = start
+                    .checked_add(first.offset)
+                    .ok_or_else(|| data_too_large("relro word offset"))?;
                 let padding = (8 - at % 8) % 8;
                 if padding % align != 0 {
                     return Err(Unsupported("invalid data reloc offset"));
@@ -434,10 +452,14 @@ pub(super) fn place_data_rows(
             *slot = Some(start);
 
             if !direct {
-                { out.place_positions(tables, row, start)?; }
+                {
+                    out.place_positions(tables, row, start)?;
+                }
             }
             for r in relocs {
-                let at = start.checked_add(r.offset).ok_or_else(|| data_too_large("relro word offset"))?;
+                let at = start
+                    .checked_add(r.offset)
+                    .ok_or_else(|| data_too_large("relro word offset"))?;
                 if at % 8 != 0 || u64::from(r.offset) + 8 > u64::from(data.bytes_len) {
                     return Err(Unsupported("invalid data reloc offset"));
                 }
@@ -447,11 +469,14 @@ pub(super) fn place_data_rows(
                         Emitted(o) => &mut o.relro,
                         Selected(o, _) | Direct(o, _) => &mut o.relro,
                     };
-                    let slot = bytes.get_mut(begin..begin.saturating_add(8))
+                    let slot = bytes
+                        .get_mut(begin..begin.saturating_add(8))
                         .ok_or(Unsupported("invalid data reloc offset"))?;
                     slot.fill(0);
                 }
-                let target = tables.refs.get(RefId(r.target).index())
+                let target = tables
+                    .refs
+                    .get(RefId(r.target).index())
                     .ok_or(Unsupported("data reloc target out of bounds"))?;
                 let place = target.place;
                 let (of, space, allow_c) = match RefKind::from_word(target.kind) {
@@ -467,7 +492,11 @@ pub(super) fn place_data_rows(
                         continue;
                     }
                     Some(RefKind::Tls) | None => {
-                        let what = if direct { "unsupported reloc in data row" } else { "tls reloc in data" };
+                        let what = if direct {
+                            "unsupported reloc in data row"
+                        } else {
+                            "tls reloc in data"
+                        };
                         return Err(Unsupported(what));
                     }
                 };
@@ -476,7 +505,8 @@ pub(super) fn place_data_rows(
                     Selected(_, targets) | Direct(_, targets) => {
                         targets.intern_outside(of, space, allow_c, names, inst)
                     }
-                }.map_err(Tier)?;
+                }
+                .map_err(Tier)?;
                 out.push_word(Word { at, target, addend: r.addend });
             }
             if direct {
@@ -484,14 +514,19 @@ pub(super) fn place_data_rows(
             }
         }
         for &(at, row, addend) in pending.iter() {
-            let off = offsets.get(row.index()).copied().flatten()
+            let off = offsets
+                .get(row.index())
+                .copied()
+                .flatten()
                 .ok_or(Unsupported("missing data relro offset"))?;
             // Match the record placer's wrapping address arithmetic in every tier.
             let addend = i64::from(off).wrapping_add(addend);
             out.push_word(Word { at, target: OWN_RELRO, addend });
         }
-        offsets.get(root.index()).copied().flatten().ok_or(Unsupported(
-            if direct { "data placement failed" } else { "missing root data relro offset" },
-        ))
+        offsets.get(root.index()).copied().flatten().ok_or(Unsupported(if direct {
+            "data placement failed"
+        } else {
+            "missing root data relro offset"
+        }))
     })()
 }

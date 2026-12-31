@@ -36,10 +36,18 @@ fn the_probe_words() {
     // `nop`: HINT #0.
     assert_eq!(enc_probe::NOP, 0xd503_201f, "nop");
     // `sub sp, sp, x17` (extended, UXTX): sf=1 op=1 S=0 01011 00 1 Rm=10001 011 000 11111 11111.
-    assert_eq!(enc_probe::sub_ext_uxtx(SP, SP, X17), 0b1_1_0_01011_00_1_10001_011_000_11111_11111, "sub sp, sp, x17, uxtx");
+    assert_eq!(
+        enc_probe::sub_ext_uxtx(SP, SP, X17),
+        0b1_1_0_01011_00_1_10001_011_000_11111_11111,
+        "sub sp, sp, x17, uxtx"
+    );
     assert_eq!(enc_probe::sub_ext_uxtx(SP, SP, X17), 0xcb31_63ff, "sub sp, sp, x17, uxtx");
     // `cmp x17, #1, lsl #12`: sf=1 op=1 S=1 100010 sh=1 imm12=1 Rn=10001 Rd=11111.
-    assert_eq!(enc_probe::cmp_imm_lsl12(X17, 1), 0b1_1_1_100010_1_000000000001_10001_11111, "cmp x17, #1, lsl #12");
+    assert_eq!(
+        enc_probe::cmp_imm_lsl12(X17, 1),
+        0b1_1_1_100010_1_000000000001_10001_11111,
+        "cmp x17, #1, lsl #12"
+    );
     assert_eq!(enc_probe::cmp_imm_lsl12(X17, 1), 0xf140_063f, "cmp x17, #1, lsl #12");
     // enc.rs's forms, as the tail calls them.
     assert_eq!(enc::sub_imm(SP, SP, 1, true), 0xd140_07ff, "sub sp, sp, #1, lsl #12");
@@ -109,7 +117,10 @@ fn walk(code: &[u8], entry: u64) -> Walk {
         } else if w == 0xf900_03ff {
             touched.push(sp);
         } else if w & 0xffc0_03ff == 0xd140_0231 {
-            x17 = must_some_msg(x17.checked_sub(u64::from((w >> 10) & 0xfff) << 12), "the tail's count never goes below zero");
+            x17 = must_some_msg(
+                x17.checked_sub(u64::from((w >> 10) & 0xfff) << 12),
+                "the tail's count never goes below zero",
+            );
         } else if w & 0xffc0_03ff == 0xf140_023f {
             hs = x17 >= u64::from((w >> 10) & 0xfff) << 12;
         } else if w & 0xff00_001f == 0x5400_0002 {
@@ -139,30 +150,65 @@ fn a_1_mib_frame_touches_each_4096_bytes() {
     // 4080: frame 4080 (`ret` takes 0 cell bytes), 16 + 4080 = 4096, at the bound: no probe.
     let code = must_ok_msg(emitted(framed(4080).view(), &[]), "emits");
     let bytes = &code.bytes;
-    assert_eq!(word(bytes, FRAME_AT), enc::sub_imm(SP, SP, 0, true), "a 4080-byte frame keeps its first `sub`");
-    assert_eq!(word(bytes, FRAME_AT + 4), enc::sub_imm(SP, SP, 4080, false), "a 4080-byte frame keeps its second `sub`");
+    assert_eq!(
+        word(bytes, FRAME_AT),
+        enc::sub_imm(SP, SP, 0, true),
+        "a 4080-byte frame keeps its first `sub`"
+    );
+    assert_eq!(
+        word(bytes, FRAME_AT + 4),
+        enc::sub_imm(SP, SP, 4080, false),
+        "a 4080-byte frame keeps its second `sub`"
+    );
 
     let entry: u64 = 1 << 40;
     for slot in [4096u32, 8192, (1 << 20) - 16, 1 << 20] {
-        let frame = must_some_msg(crate::scalar::align_u64(u64::from(slot), 16), "a u32 slot fits a u64 frame");
+        let frame = must_some_msg(
+            crate::scalar::align_u64(u64::from(slot), 16),
+            "a u32 slot fits a u64 frame",
+        );
         let code = must_ok_msg(emitted(framed(slot).view(), &[]), "emits");
         let bytes = &code.bytes;
         let first = word(bytes, FRAME_AT);
-        assert_eq!(first & 0xfc00_0000, 0x1400_0000, "a {frame}-byte frame's prologue word is a `b`: {first:#010x}");
-        assert_eq!(word(bytes, FRAME_AT + 4), enc_probe::NOP, "a {frame}-byte frame's second word is a `nop`");
+        assert_eq!(
+            first & 0xfc00_0000,
+            0x1400_0000,
+            "a {frame}-byte frame's prologue word is a `b`: {first:#010x}"
+        );
+        assert_eq!(
+            word(bytes, FRAME_AT + 4),
+            enc_probe::NOP,
+            "a {frame}-byte frame's second word is a `nop`"
+        );
         let walk = walk(bytes, entry);
-        assert!(walk.looped || frame < 2 * STEP, "a {frame}-byte frame's tail holds a loop that ran");
-        assert_eq!(walk.sp, entry - 16 - frame, "a {frame}-byte frame's tail moves `sp` by the frame");
+        assert!(
+            walk.looped || frame < 2 * STEP,
+            "a {frame}-byte frame's tail holds a loop that ran"
+        );
+        assert_eq!(
+            walk.sp,
+            entry - 16 - frame,
+            "a {frame}-byte frame's tail moves `sp` by the frame"
+        );
         for pair in walk.touched.windows(2) {
             let (above, below) = (pair[0], pair[1]);
             assert!(below < above, "a {frame}-byte frame's writes go down");
             let gap = above - (below + 8);
-            assert!(gap < STEP, "a {frame}-byte frame leaves {gap} bytes untouched between writes at {above:#x} and {below:#x}");
+            assert!(
+                gap < STEP,
+                "a {frame}-byte frame leaves {gap} bytes untouched between writes at {above:#x} and {below:#x}"
+            );
         }
         let last = *must_some_msg(walk.touched.last(), "the `stp` wrote");
         let rest = last - walk.sp;
-        assert!(rest < STEP, "a {frame}-byte frame leaves {rest} bytes untouched under its last write");
-        assert!(must_ok(u64::try_from(walk.touched.len())) >= frame / STEP, "a {frame}-byte frame touches each step");
+        assert!(
+            rest < STEP,
+            "a {frame}-byte frame leaves {rest} bytes untouched under its last write"
+        );
+        assert!(
+            must_ok(u64::try_from(walk.touched.len())) >= frame / STEP,
+            "a {frame}-byte frame touches each step"
+        );
     }
     println!("a 1 MiB frame touches each 4096 bytes");
 }
@@ -209,12 +255,15 @@ fn the_guard_stops_a_320_kib_frame() {
     must_ok_msg(file.set_len(must_ok(u64::try_from(native::CANARY))), "zero-filled canary");
     drop(file);
     let exe = must_ok_msg(std::env::current_exe(), "the test binary's path");
-    let mut child = must_ok_msg(Command::new(&exe)
-        .args(["--exact", "probe_tests::the_guard_stops_a_320_kib_frame", "--test-threads=1"])
-        .env(PROBE_CHILD, &canary_file.0)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn(), "the child starts");
+    let mut child = must_ok_msg(
+        Command::new(&exe)
+            .args(["--exact", "probe_tests::the_guard_stops_a_320_kib_frame", "--test-threads=1"])
+            .env(PROBE_CHILD, &canary_file.0)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn(),
+        "the child starts",
+    );
     let deadline = Instant::now() + Duration::from_secs(60);
     let status = loop {
         if let Some(status) = must_ok_msg(child.try_wait(), "the child is waited on") {
@@ -230,7 +279,10 @@ fn the_guard_stops_a_320_kib_frame() {
     let canary = must_ok_msg(std::fs::read(&canary_file.0), "the canary file reads back");
     drop(canary_file);
     let written = canary.iter().filter(|&&b| b != 0).count();
-    assert_eq!(written, 0, "{written} bytes of the mapping under the guard were written (the frame stepped over it); the child ended {status:?}");
+    assert_eq!(
+        written, 0,
+        "{written} bytes of the mapping under the guard were written (the frame stepped over it); the child ended {status:?}"
+    );
     assert!(
         matches!(status.signal(), Some(native::SIGSEGV | native::SIGBUS)),
         "the child ended {status:?}, not by SIGSEGV or SIGBUS at the guard"
@@ -246,7 +298,11 @@ mod native {
     use std::alloc::Global;
     use std::os::fd::AsRawFd;
 
-    use blaze_lir::{Flags, Ty, builder::MemAttrs, func::{Func, SlotKind}};
+    use blaze_lir::{
+        Flags, Ty,
+        builder::MemAttrs,
+        func::{Func, SlotKind},
+    };
 
     use crate::tests::{emitted, one, run};
 
@@ -306,7 +362,14 @@ mod native {
         fn getpagesize() -> c_int;
         fn munmap(addr: *mut c_void, len: usize) -> c_int;
         fn pthread_attr_destroy(attr: *mut Attr) -> c_int;
-        fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut c_void;
+        fn mmap(
+            addr: *mut c_void,
+            len: usize,
+            prot: c_int,
+            flags: c_int,
+            fd: c_int,
+            offset: i64,
+        ) -> *mut c_void;
         fn mprotect(addr: *mut c_void, len: usize, prot: c_int) -> c_int;
         fn sigaltstack(new: *const AltStack, old: *mut AltStack) -> c_int;
         fn pthread_attr_init(attr: *mut Attr) -> c_int;
@@ -372,15 +435,25 @@ mod native {
         let stack = AltStack { sp: start.alternate, size: ALT_STACK, flags: 0 };
         // SAFETY: the alternate region is disjoint from the stack and remains mapped
         // through thread exit, including signal handling with sp inside the guard.
-        assert_eq!(unsafe { sigaltstack(&stack, ptr::null_mut()) }, 0, "the alternate signal stack is set");
+        assert_eq!(
+            unsafe { sigaltstack(&stack, ptr::null_mut()) },
+            0,
+            "the alternate signal stack is set"
+        );
         (start.run)();
         ptr::null_mut()
     }
 
     /// The child's work (see the test's doc). Returns only if the function returned: no fault.
     pub(super) fn child(path: &std::ffi::OsStr) {
-        let file = must_ok_msg(std::fs::OpenOptions::new().read(true).write(true).open(path), "the canary file opens");
-        assert_eq!(must_ok_msg(file.metadata(), "canary size").len(), must_ok(u64::try_from(CANARY)));
+        let file = must_ok_msg(
+            std::fs::OpenOptions::new().read(true).write(true).open(path),
+            "the canary file opens",
+        );
+        assert_eq!(
+            must_ok_msg(file.metadata(), "canary size").len(),
+            must_ok(u64::try_from(CANARY))
+        );
         // SAFETY: getpagesize takes no arguments and has no preconditions.
         let page = unsafe { getpagesize() };
         assert!(matches!(page, 4096 | 16384 | 65536), "unsupported page size {page}");
@@ -400,13 +473,22 @@ mod native {
         // on page boundaries. The alternate stack needs only ABI alignment (16 bytes).
         // Derive all three before MAP_FIXED replaces the disjoint low canary pages.
         let (guard, stack, alternate) = unsafe {
-            (base.byte_add(CANARY), base.byte_add(CANARY + guard_len), base.byte_add(total - ALT_STACK))
+            (
+                base.byte_add(CANARY),
+                base.byte_add(CANARY + guard_len),
+                base.byte_add(total - ALT_STACK),
+            )
         };
         // SAFETY: only the reserved low 64 KiB are replaced. The file covers that range.
-        let canary = unsafe { mmap(base, CANARY, PROT_RW, MAP_SHARED | MAP_FIXED, file.as_raw_fd(), 0) };
+        let canary =
+            unsafe { mmap(base, CANARY, PROT_RW, MAP_SHARED | MAP_FIXED, file.as_raw_fd(), 0) };
         assert_eq!(canary, base, "the canary maps over the region's low end");
         // SAFETY: the page-aligned guard ends at the stack base and is still unused.
-        assert_eq!(unsafe { mprotect(guard, guard_len, PROT_NONE) }, 0, "the guard is made inaccessible");
+        assert_eq!(
+            unsafe { mprotect(guard, guard_len, PROT_NONE) },
+            0,
+            "the guard is made inaccessible"
+        );
         // Opaque pthread storage can contain uninitialized padding even after init.
         let mut attr = Attr(core::mem::MaybeUninit::uninit());
         // SAFETY: attr has sufficient storage and alignment on both hosts.
@@ -415,12 +497,23 @@ mod native {
         // SAFETY: the writable stack starts on a page boundary and ends at the
         // separate alternate stack, 16-byte aligned even with 64 KiB Linux pages.
         // Both regions remain mapped through join.
-        assert_eq!(unsafe { pthread_attr_setstack(&mut *attr.0, stack, stack_len) }, 0, "the thread's stack is set");
+        assert_eq!(
+            unsafe { pthread_attr_setstack(&mut *attr.0, stack, stack_len) },
+            0,
+            "the thread's stack is set"
+        );
         // SAFETY: storing emits a C function () -> i64. Its mapping lives through join.
         let start = Start { alternate, run: unsafe { exec.as_fn() } };
         let mut thread = core::mem::MaybeUninit::<Thread>::uninit();
         // SAFETY: the output is writable and enter receives a live, immutable Start.
-        let made = unsafe { pthread_create(thread.as_mut_ptr(), &*attr.0, enter, (&raw const start).cast_mut().cast()) };
+        let made = unsafe {
+            pthread_create(
+                thread.as_mut_ptr(),
+                &*attr.0,
+                enter,
+                (&raw const start).cast_mut().cast(),
+            )
+        };
         assert_eq!(made, 0, "the thread starts");
         // SAFETY: successful creation initialized thread. Never unwind past Start or
         // unmap the code/stack if the thread might still be running.

@@ -7,9 +7,12 @@ use std::string::String;
 use std::vec::Vec;
 
 use super::lex::{Class, Classes, highlighter};
-use super::text::{PATH_PUNCTUATION, encoded};
 use super::text::{Cell, Diff, Ink, Pen, Show, Style, Under, push_cells, safe_width};
-use super::{Background, Caps, Colour, Finding, FixBox, Fixes, Input, Output, digits, frame_size, index_of, ink, line_col, tint};
+use super::text::{PATH_PUNCTUATION, encoded};
+use super::{
+    Background, Caps, Colour, Finding, FixBox, Fixes, Input, Output, digits, frame_size, index_of,
+    ink, line_col, tint,
+};
 
 /// The glyphs of the frame, Unicode or ASCII.
 struct Glyphs {
@@ -83,7 +86,11 @@ impl Lines {
         match index_of(line).checked_add(1).and_then(|at| self.starts.get(at)) {
             Some(&next) => {
                 let end = next - 1;
-                if end > self.start(line) && text.get(index_of(end) - 1) == Some(&b'\r') { end - 1 } else { end }
+                if end > self.start(line) && text.get(index_of(end) - 1) == Some(&b'\r') {
+                    end - 1
+                } else {
+                    end
+                }
             }
             None => self.len,
         }
@@ -136,10 +143,14 @@ impl Window {
             return window;
         }
         let at = cells.iter().find(|cell| cell.byte >= focus).map_or(width, |cell| cell.col);
-        let span = cells.iter().filter(|cell| cell.ink != Ink::None && cell.col >= at).fold(0u32, |sum, cell| sum.saturating_add(cell.width));
+        let span = cells
+            .iter()
+            .filter(|cell| cell.ink != Ink::None && cell.col >= at)
+            .fold(0u32, |sum, cell| sum.saturating_add(cell.width));
         if at.saturating_add(span.min(budget / 2) + ellipsis + 1) > budget {
             let want = at.saturating_sub(budget / 3);
-            window.offset = cells.iter().map(|cell| cell.col).find(|&col| col >= want).unwrap_or(want);
+            window.offset =
+                cells.iter().map(|cell| cell.col).find(|&col| col >= want).unwrap_or(want);
         }
         window
     }
@@ -150,14 +161,17 @@ impl Window {
         // An empty line stays empty: nothing of it is hidden.
         let left = if self.offset > 0 && line_width > 0 { self.ellipsis } else { 0 };
         let right = line_width.saturating_sub(self.offset) > self.budget.saturating_sub(left);
-        let limit = self.offset.saturating_add(self.budget.saturating_sub(left + if right { self.ellipsis } else { 0 }));
+        let limit = self.offset.saturating_add(
+            self.budget.saturating_sub(left + if right { self.ellipsis } else { 0 }),
+        );
         (left, limit, right)
     }
 
     /// Where `cell` is on the screen (from the code's first column), if it is drawn.
     fn screen(&self, cell: &Cell<'_>, line_width: u32) -> Option<u32> {
         let (left, limit, _) = self.span(line_width);
-        (cell.col >= self.offset && cell.col <= limit && cell.width <= limit - cell.col).then(|| cell.col - self.offset + left)
+        (cell.col >= self.offset && cell.col <= limit && cell.width <= limit - cell.col)
+            .then(|| cell.col - self.offset + left)
     }
 }
 
@@ -188,7 +202,10 @@ pub(super) fn frames(
         let file = lead.file;
         let Some(source) = input.sources.get(index_of(file)) else { break };
         lines.reset(source.text);
-        let classes = Classes::of(highlighter(source.shown), source.text.get(..index_of(lines.len)).unwrap_or(source.text));
+        let classes = Classes::of(
+            highlighter(source.shown),
+            source.text.get(..index_of(lines.len)).unwrap_or(source.text),
+        );
         while let Some(&(_, first)) = order.get(at) {
             if first.file != file {
                 break;
@@ -259,7 +276,8 @@ fn group(
             .chain(finding.secondary.iter().map(|mark| (*mark, Ink::Secondary, mark.label)));
         for (mark, ink, label) in spans {
             let first = lines.of_byte(mark.start);
-            let last = if mark.end > mark.start { lines.of_byte(mark.end - 1).max(first) } else { first };
+            let last =
+                if mark.end > mark.start { lines.of_byte(mark.end - 1).max(first) } else { first };
             marks.push(Drawn { start: mark.start, end: mark.end, first, last, ink, label });
         }
     }
@@ -304,7 +322,9 @@ fn group(
         if filled.last() == Some(&line) {
             continue;
         }
-        if filled.last().is_some_and(|&previous| line - previous == 2) && !lines.blank(line - 1, text) {
+        if filled.last().is_some_and(|&previous| line - previous == 2)
+            && !lines.blank(line - 1, text)
+        {
             filled.push(line - 1);
         }
         filled.push(line);
@@ -395,18 +415,26 @@ fn group(
             pending += 1;
         }
         visible.sort_unstable();
-        let first_text = cells.iter().find(|cell| !cell.is_space()).map_or(line_end, |cell| cell.byte);
+        let first_text =
+            cells.iter().find(|cell| !cell.is_space()).map_or(line_end, |cell| cell.byte);
         let mut focus = None;
         hung.clear();
         edges.clear();
-        for (index, mark) in visible.iter().filter_map(|&index| marks.get(index).map(|mark| (index, mark))) {
+        for (index, mark) in
+            visible.iter().filter_map(|&index| marks.get(index).map(|mark| (index, mark)))
+        {
             let from = if line == mark.first { mark.start.min(line_end) } else { first_text };
             let to = if line == mark.last { mark.end.min(line_end) } else { line_end };
             // All points at the end of a line share one synthetic cell.
             if from == line_end && cells.last().map_or(true, |cell| cell.byte != line_end) {
                 cells.push(Cell {
-                    byte: line_end, col: line_width, width: 1, show: Show::Spaces(1),
-                    class: Class::Plain, diff: Diff::Same, ink: Ink::None,
+                    byte: line_end,
+                    col: line_width,
+                    width: 1,
+                    show: Show::Spaces(1),
+                    class: Class::Plain,
+                    diff: Diff::Same,
+                    ink: Ink::None,
                 });
             }
             let begin = cells.partition_point(|cell| cell.byte <= from).saturating_sub(1);
@@ -437,15 +465,26 @@ fn group(
         // A stronger span may supply the ink without moving a weaker span's hook.
         let left = cells.partition_point(|cell| cell.col < window.offset);
         for &(begin, entering, (_, index)) in edges.iter() {
-            if let Some(mark) = marks.get(index).filter(|mark| entering && line == mark.last && !mark.label.is_empty()) {
-                let at = cells.get(begin.max(left))
+            if let Some(mark) = marks
+                .get(index)
+                .filter(|mark| entering && line == mark.last && !mark.label.is_empty())
+            {
+                let at = cells
+                    .get(begin.max(left))
                     .filter(|cell| begin >= left || cell.byte < mark.end)
                     .and_then(|cell| window.screen(cell, width))
                     .unwrap_or(0);
                 hung.push(Label { at, ink: mark.ink, text: mark.label });
             }
         }
-        code_line(pen, &frame, &cells, Some(first_line.saturating_add(line).saturating_add(1)), window, focus.is_some());
+        code_line(
+            pen,
+            &frame,
+            &cells,
+            Some(first_line.saturating_add(line).saturating_add(1)),
+            window,
+            focus.is_some(),
+        );
         if !(caps.curly && caps.colour != Colour::None) {
             carets(pen, &frame, &cells, window);
         }
@@ -504,8 +543,14 @@ fn class_style(class: Class, caps: Caps) -> Style {
             Some(rgb) => Style { rgb: Some(rgb), ..Style::PLAIN },
             None => Style::DIM,
         },
-        Class::Plain | Class::Keyword | Class::Type | Class::Function | Class::Macro
-        | Class::Lifetime | Class::Escape | Class::Code => Style::PLAIN,
+        Class::Plain
+        | Class::Keyword
+        | Class::Type
+        | Class::Function
+        | Class::Macro
+        | Class::Lifetime
+        | Class::Escape
+        | Class::Code => Style::PLAIN,
     }
 }
 
@@ -524,7 +569,8 @@ fn cell_style(cell: &Cell<'_>, line: bool, frame: &Frame<'_>) -> Style {
         Diff::Same => class_style(cell.class, caps),
     };
     style.inverse = cell.class == Class::Escape;
-    if caps.curly && caps.colour != Colour::None && cell.ink != Ink::None && cell.diff == Diff::Same {
+    if caps.curly && caps.colour != Colour::None && cell.ink != Ink::None && cell.diff == Diff::Same
+    {
         (style.under, style.under_colour) = match cell.ink {
             Ink::Secondary => (Under::Single, None),
             Ink::None | Ink::Error | Ink::Warning | Ink::Note => (Under::Curly, cell.ink.colour()),
@@ -554,7 +600,14 @@ fn gutter(pen: &mut Pen<'_>, frame: &Frame<'_>, number: Option<u32>, plus: bool)
 }
 
 /// A line of code through `window`; `line` when the span is on it (else it is context, dim).
-fn code_line(pen: &mut Pen<'_>, frame: &Frame<'_>, cells: &[Cell<'_>], number: Option<u32>, window: Window, line: bool) {
+fn code_line(
+    pen: &mut Pen<'_>,
+    frame: &Frame<'_>,
+    cells: &[Cell<'_>],
+    number: Option<u32>,
+    window: Window,
+    line: bool,
+) {
     gutter(pen, frame, number, number.is_none());
     let width = cells.last().map_or(0, |cell| cell.col.saturating_add(cell.width));
     let (left, limit, right) = window.span(width);
@@ -664,7 +717,10 @@ fn wrap(cells: &[Cell<'_>], first: u32, rest: u32) -> (Vec<Word>, Vec<(usize, us
     if let [.., before, last] = rows.as_mut_slice() {
         if last.1 - last.0 == 1 && before.1 - before.0 >= 2 {
             if let (Some(moved), Some(alone)) = (words.get(before.1 - 1), words.get(last.0)) {
-                if !alone.glued && !moved.glued && moved.width.saturating_add(1).saturating_add(alone.width) <= rest {
+                if !alone.glued
+                    && !moved.glued
+                    && moved.width.saturating_add(1).saturating_add(alone.width) <= rest
+                {
                     before.1 -= 1;
                     last.0 -= 1;
                 }
@@ -675,7 +731,13 @@ fn wrap(cells: &[Cell<'_>], first: u32, rest: u32) -> (Vec<Word>, Vec<(usize, us
 }
 
 /// One row of wrapped words.
-fn wrapped_row(pen: &mut Pen<'_>, cells: &[Cell<'_>], words: &[Word], (from, to): (usize, usize), style: &dyn Fn(Class) -> Style) {
+fn wrapped_row(
+    pen: &mut Pen<'_>,
+    cells: &[Cell<'_>],
+    words: &[Word],
+    (from, to): (usize, usize),
+    style: &dyn Fn(Class) -> Style,
+) {
     let Some(row) = words.get(from..to) else { return };
     for (index, word) in row.iter().enumerate() {
         if index > 0 && !word.glued {
@@ -713,7 +775,9 @@ fn carets(pen: &mut Pen<'_>, frame: &Frame<'_>, cells: &[Cell<'_>], window: Wind
         }
         let (glyph, style) = match cell.ink {
             Ink::Secondary => ("-", Style::DIM),
-            Ink::None | Ink::Error | Ink::Warning | Ink::Note => ("^", Style { fg: cell.ink.colour(), ..Style::PLAIN }),
+            Ink::None | Ink::Error | Ink::Warning | Ink::Note => {
+                ("^", Style { fg: cell.ink.colour(), ..Style::PLAIN })
+            }
         };
         for _ in 0..cell.width {
             pen.put(style, glyph, 1);
@@ -793,7 +857,9 @@ fn label_rows(pen: &mut Pen<'_>, frame: &Frame<'_>, labels: &[Label<'_>]) {
                 pen.spaces(label.at - col);
                 pen.put(Style::DIM, glyphs.bar, 1);
                 col = label.at + 1;
-                later = later.get(..later.partition_point(|other| other.at > label.at)).unwrap_or_default();
+                later = later
+                    .get(..later.partition_point(|other| other.at > label.at))
+                    .unwrap_or_default();
             }
             pen.spaces(edge - col);
             if row == 0 && matches!(shape, Hang::Right | Hang::Wrapped) {
@@ -819,7 +885,11 @@ fn headline(pen: &mut Pen<'_>, finding: &Finding<'_>) {
     let caps = pen.caps;
     let word = finding.severity.label();
     let ink = ink(finding.severity);
-    pen.put(Style { bold: true, ..Style { fg: ink.colour(), ..Style::PLAIN } }, word, frame_size(word.len()));
+    pen.put(
+        Style { bold: true, ..Style { fg: ink.colour(), ..Style::PLAIN } },
+        word,
+        frame_size(word.len()),
+    );
     pen.spaces(2);
     let indent = frame_size(word.len()) + 2;
     let room = caps.width().saturating_sub(indent).max(1);
@@ -829,8 +899,17 @@ fn headline(pen: &mut Pen<'_>, finding: &Finding<'_>) {
         Class::Code => Style::BOLD,
         Class::Tick => Style::DIM,
         Class::Escape => Style { inverse: true, ..Style::PLAIN },
-        Class::Plain | Class::Keyword | Class::Type | Class::Function | Class::Macro | Class::Str
-        | Class::Number | Class::Comment | Class::Lifetime | Class::Attribute | Class::Punct => Style::PLAIN,
+        Class::Plain
+        | Class::Keyword
+        | Class::Type
+        | Class::Function
+        | Class::Macro
+        | Class::Str
+        | Class::Number
+        | Class::Comment
+        | Class::Lifetime
+        | Class::Attribute
+        | Class::Punct => Style::PLAIN,
     };
     let (words_of, rows) = wrap(&cells, room, room);
     for (row, &range) in rows.iter().enumerate() {
@@ -853,7 +932,8 @@ fn location(pen: &mut Pen<'_>, frame: &Frame<'_>, input: &Input<'_>, lead: &Find
     let Some(source) = input.sources.get(index_of(lead.file)) else { return };
     let index = frame.lines.of_byte(lead.primary.start);
     let start = frame.lines.start(index);
-    let (_, col) = line_col(frame.text.get(index_of(start)..).unwrap_or_default(), lead.primary.start - start);
+    let (_, col) =
+        line_col(frame.text.get(index_of(start)..).unwrap_or_default(), lead.primary.start - start);
     let line = index.saturating_add(1).saturating_add(source.first_line);
     let path = safe_width(source.shown, caps.unicode);
     let place = 2 + digits(line) + digits(col);
@@ -891,13 +971,15 @@ fn location(pen: &mut Pen<'_>, frame: &Frame<'_>, input: &Input<'_>, lead: &Find
         }
     }
     pen.style(Style::DIM);
-    pen.out.write_str(":").unwrap();  write!(pen.out, "{}", line).unwrap();
+    pen.out.write_str(":").unwrap();
+    write!(pen.out, "{}", line).unwrap();
     pen.cols += digits(line) + 1;
     if place > room {
         pen.end();
         pen.style(Style::DIM);
     }
-    pen.out.write_str(":").unwrap();  write!(pen.out, "{}", col).unwrap();
+    pen.out.write_str(":").unwrap();
+    write!(pen.out, "{}", col).unwrap();
     pen.cols += digits(col) + 1;
     if link {
         pen.out.write_str("\x1b]8;;\x1b\\").unwrap();
@@ -912,7 +994,11 @@ fn url(out: &mut dyn Output, template: &str, path: &str, line: u32, col: u32) {
     while let Some((&byte, tail)) = rest.split_first() {
         if let Some(after) = rest.strip_prefix(b"{path}") {
             for &byte in path.as_bytes() {
-                encoded(byte, PATH_PUNCTUATION, |c| { { out.write_char(c).unwrap(); }; });
+                encoded(byte, PATH_PUNCTUATION, |c| {
+                    {
+                        out.write_char(c).unwrap();
+                    };
+                });
             }
             rest = after;
         } else if let Some(after) = rest.strip_prefix(b"{line}") {
@@ -922,7 +1008,11 @@ fn url(out: &mut dyn Output, template: &str, path: &str, line: u32, col: u32) {
             write!(out, "{}", col).unwrap();
             rest = after;
         } else {
-            encoded(byte, b"/-._~:?#[]@!$&'()*+,;=%{}", |c| { { out.write_char(c).unwrap(); }; });
+            encoded(byte, b"/-._~:?#[]@!$&'()*+,;=%{}", |c| {
+                {
+                    out.write_char(c).unwrap();
+                };
+            });
             rest = tail;
         }
     }
@@ -1009,7 +1099,15 @@ fn fix<'t>(pen: &mut Pen<'_>, frame: &Frame<'t>, finding: &Finding<'t>, cells: &
                 marker(cells, &mut col, "{+", Diff::Inserted);
             }
             for (visible, _, newline) in preview_lines(edit.insert.as_bytes()) {
-                col = push_cells(cells, visible, u32::MAX, col, &|_| Class::Plain, Diff::Inserted, unicode);
+                col = push_cells(
+                    cells,
+                    visible,
+                    u32::MAX,
+                    col,
+                    &|_| Class::Plain,
+                    Diff::Inserted,
+                    unicode,
+                );
                 if newline && flush(pen, cells, &mut col) {
                     return;
                 }
@@ -1025,7 +1123,13 @@ fn fix<'t>(pen: &mut Pen<'_>, frame: &Frame<'t>, finding: &Finding<'t>, cells: &
 
 /// `╰─ fix: blaze check --fix · blaze explain <rule>`, all of it dim, as far as it fits; where
 /// the command cannot apply fixes ([`Fixes::ByHand`]), `apply by hand` in place of the command.
-fn footer(pen: &mut Pen<'_>, frame: &Frame<'_>, input: &Input<'_>, group: &[(usize, &Finding<'_>)], single_fix: bool) {
+fn footer(
+    pen: &mut Pen<'_>,
+    frame: &Frame<'_>,
+    input: &Input<'_>,
+    group: &[(usize, &Finding<'_>)],
+    single_fix: bool,
+) {
     let caps = frame.caps;
     pen.spaces(frame.gutter + 1);
     pen.put(Style::DIM, frame.glyphs.bottom, 2);
@@ -1047,7 +1151,8 @@ fn footer(pen: &mut Pen<'_>, frame: &Frame<'_>, input: &Input<'_>, group: &[(usi
         safe_width(id, caps.unicode)
             .saturating_add(pen.cols)
             .saturating_add(1)
-            .saturating_add(frame_size(words.len())) <= room
+            .saturating_add(frame_size(words.len()))
+            <= room
     }) {
         pen.spaces(1);
         pen.put(Style::DIM, words, frame_size(words.len()));
@@ -1088,25 +1193,11 @@ struct CalloutBox {
     dot: &'static str,
 }
 
-const CALLOUT_UNICODE: CalloutBox = CalloutBox {
-    tl: "╭",
-    tr: "╮",
-    bl: "╰",
-    br: "╯",
-    h: "─",
-    v: "│",
-    dot: " · ",
-};
+const CALLOUT_UNICODE: CalloutBox =
+    CalloutBox { tl: "╭", tr: "╮", bl: "╰", br: "╯", h: "─", v: "│", dot: " · " };
 
-const CALLOUT_ASCII: CalloutBox = CalloutBox {
-    tl: "+",
-    tr: "+",
-    bl: "+",
-    br: "+",
-    h: "-",
-    v: "|",
-    dot: " - ",
-};
+const CALLOUT_ASCII: CalloutBox =
+    CalloutBox { tl: "+", tr: "+", bl: "+", br: "+", h: "-", v: "|", dot: " - " };
 
 /// Styles for [`fix_callout`]: emerald border + bold title, clean teal accent for file/section
 /// hints, high-contrast bold for copy-pasteable commands/code, and muted labels.
@@ -1131,10 +1222,9 @@ fn fix_callout_styles(caps: Caps) -> (Style, Style, Style, Style, Style) {
         Colour::None => Style::PLAIN,
     };
     let accent = match caps.colour {
-        Colour::True => Style {
-            rgb: Some(if dark { [126, 224, 210] } else { [15, 107, 98] }),
-            ..Style::PLAIN
-        },
+        Colour::True => {
+            Style { rgb: Some(if dark { [126, 224, 210] } else { [15, 107, 98] }), ..Style::PLAIN }
+        }
         Colour::Ansi256 | Colour::Ansi16 => Style::fg(6),
         Colour::None => Style::PLAIN,
     };
@@ -1160,7 +1250,13 @@ fn draw_callout(out: &mut dyn Output, fix: &FixBox<'_>, caps: Caps) {
     let boxed = width >= 5;
     let indent = if width >= 16 { 2 } else { 0 };
     let max_inner = if boxed { width - indent - 2 } else { width };
-    let pad = if width >= 20 { 2 } else if width >= 10 { 1 } else { 0 };
+    let pad = if width >= 20 {
+        2
+    } else if width >= 10 {
+        1
+    } else {
+        0
+    };
     let mut heading = String::new();
     let mut head = Pen::new(&mut heading, caps);
     head.field(title, title_style, Some(title_style));
@@ -1208,7 +1304,11 @@ fn draw_callout(out: &mut dyn Output, fix: &FixBox<'_>, caps: Caps) {
             scratch.clear();
             let trimmed = line.trim();
             let section = trimmed.starts_with('[') && trimmed.ends_with(']');
-            Pen::new(&mut scratch, caps).field(line, if section { accent } else { cmd_style }, None);
+            Pen::new(&mut scratch, caps).field(
+                line,
+                if section { accent } else { cmd_style },
+                None,
+            );
             add(lead, scratch.as_str());
         }
     }

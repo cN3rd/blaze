@@ -15,9 +15,15 @@
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
-const PRELUDE: &str = include_str!("../../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const PRELUDE: &str =
+    include_str!("../../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
 
 const HEAD: &str = r#"#![feature(no_core, lang_items, intrinsics, rustc_attrs)]
 #![no_core]
@@ -81,7 +87,10 @@ fn consume_probe(p: Probe) -> u8 {
 
 fn run(rest: &str) -> Result<u8, String> {
     let text = std::fmt::format(format_args!("{HEAD}{rest}"));
-    let files = [SourceFile { path: "src/main.rs", text: text.as_str() }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
+    let files = [
+        SourceFile { path: "src/main.rs", text: text.as_str() },
+        SourceFile { path: "src/prelude.rs", text: PRELUDE },
+    ];
     blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
         .map_err(|e| std::fmt::format(format_args!("{e}")))
 }
@@ -402,8 +411,5 @@ pub extern "C" fn main() -> i32 {
     let Err(why) = got else {
         panic!("guarded or-pattern moving a dropping value must be refused, got {got:?}");
     };
-    assert!(
-        why.contains("guarded arm"),
-        "expected clean guarded-arm refusal, got: {why}"
-    );
+    assert!(why.contains("guarded arm"), "expected clean guarded-arm refusal, got: {why}");
 }

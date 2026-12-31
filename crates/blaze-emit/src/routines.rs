@@ -75,7 +75,6 @@ impl Called {
 mod tests {
     use crate::test_support::{must_ok_msg, must_some_msg};
 
-
     use blaze_lir::builder::{Param, Variadic};
     use blaze_lir::func::Conv;
     use blaze_lir::legalize::{LegalizeError, SoftFloat};
@@ -115,8 +114,13 @@ mod tests {
         for (place, r) in (100u32..).zip(SoftFloat::ALL) {
             places.bind(r, place);
         }
-        let (legal, called) = legalized(func.view(), &places).unwrap_or_else(|why| panic!("an f128 add with every routine bound legalizes: {why}"));
-        assert_eq!(called.iter().collect::<alloc::vec::Vec<_>>(), [SoftFloat::AddTf3], "{called:?}");
+        let (legal, called) = legalized(func.view(), &places)
+            .unwrap_or_else(|why| panic!("an f128 add with every routine bound legalizes: {why}"));
+        assert_eq!(
+            called.iter().collect::<alloc::vec::Vec<_>>(),
+            [SoftFloat::AddTf3],
+            "{called:?}"
+        );
         assert_eq!(called, Called::of_bits(SoftFloat::AddTf3.bit()));
         let legal = must_some_msg(legal, "an f128 add is rewritten");
         let view = legal.view();
@@ -128,7 +132,10 @@ mod tests {
             .iter()
             .position(|r| RefKind::from_word(r.kind) == Some(RefKind::Func) && r.place == add_place)
             .unwrap_or_else(|| panic!("no reference row at __addtf3's place {add_place}:\n{text}"));
-        assert!(text.lines().any(|l| l.contains("= call") && l.contains(&format!("ref{row}"))), "no call of ref{row} (__addtf3):\n{text}");
+        assert!(
+            text.lines().any(|l| l.contains("= call") && l.contains(&format!("ref{row}"))),
+            "no call of ref{row} (__addtf3):\n{text}"
+        );
         assert!(!text.contains("fadd"), "an `fadd` is left:\n{text}");
 
         let refused = legalized(func.view(), &RoutinePlaces::NONE).map(|_| ());

@@ -22,9 +22,8 @@
 //! field of a type that outlives one request may hold a `Kind::Root` or bytes read from the
 //! store, outside a `Memo` implementation.
 
-
-use alloc::vec::Vec;
 use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 use core::any::TypeId;
 
 use blaze_format::Aligned;
@@ -116,7 +115,9 @@ impl Resident {
 
     fn table(&mut self, arena: Arena) -> &mut Table {
         self.arenas.entry(arena).or_insert_with(|| Table {
-            entries: Vec::new(), bytes: 0, last_manifest: None,
+            entries: Vec::new(),
+            bytes: 0,
+            last_manifest: None,
         })
     }
 }
@@ -153,7 +154,8 @@ impl Memo for Resident {
         }
         let table = self.table(arena);
         let wanted = (TypeId::of::<K>(), key.id());
-        let Err(at) = table.entries.binary_search_by(|(kind, id, _)| (*kind, *id).cmp(&wanted)) else {
+        let Err(at) = table.entries.binary_search_by(|(kind, id, _)| (*kind, *id).cmp(&wanted))
+        else {
             return;
         };
         table.entries.insert(at, (wanted.0, wanted.1, Aligned::copy_from(record)));
@@ -244,7 +246,10 @@ mod tests {
     fn sparse_arenas_allocate_only_live_tables() {
         let key = Key::<Mark>::from_id(ContentId([1; 32]));
         let bytes = Aligned::copy_from(&record::write_mark(
-            &key, ContentId([2; 32]), ContentId([3; 32]), ContentId([4; 32])
+            &key,
+            ContentId([2; 32]),
+            ContentId([3; 32]),
+            ContentId([4; 32]),
         ));
         let len = crate::wide(bytes.len());
         let mut memo = Resident::new(2 * len);

@@ -23,12 +23,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use blaze_build_script::record::{Kind, Store, Tally};
 use blaze_expand::{
-    CallPath, Ctx, Delim, Edition, LitKind, ProcCall, ProcDiagnostic, ProcKind, ProcLevel, Produced, Raw, ReadAnswer, Reads, Spacing, Text,
-    TokenKind, TokenOrigin, TokenStream, Transparency,
+    CallPath, Ctx, Delim, Edition, LitKind, ProcCall, ProcDiagnostic, ProcKind, ProcLevel,
+    Produced, Raw, ReadAnswer, Reads, Spacing, Text, TokenKind, TokenOrigin, TokenStream,
+    Transparency,
 };
 use blaze_ids::{ContentId, Hasher};
-use blaze_build_script::record::{Kind, Store, Tally};
 
 use crate::module::Exported;
 
@@ -74,7 +75,12 @@ pub struct OnDir {
 impl OnDir {
     fn path(&self, name: &RecordName) -> Result<PathBuf, FilesError> {
         let text = name.as_str();
-        if text.is_empty() || Path::new(text).is_absolute() || Path::new(text).components().any(|part| !matches!(part, std::path::Component::Normal(_))) {
+        if text.is_empty()
+            || Path::new(text).is_absolute()
+            || Path::new(text)
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
             return Err(FilesError::Name { name: *name });
         }
         Ok(self.dir.join(text))
@@ -103,17 +109,23 @@ impl OnDir {
         let mut bytes = buffer(cap);
         let mut filled = 0usize;
         while filled < cap {
-            let dst = bytes.get_mut(filled..cap).ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
+            let dst = bytes
+                .get_mut(filled..cap)
+                .ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
             let n = file.read(dst).map_err(FilesError::Effect)?;
             if n == 0 {
                 break;
             }
-            filled = filled.checked_add(n).ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
+            filled = filled
+                .checked_add(n)
+                .ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
         }
         if filled >= cap {
             return Err(FilesError::OtherBytes { name: *name });
         }
-        let read = bytes.get(..filled).ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
+        let read = bytes
+            .get(..filled)
+            .ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
         let Some(body_len) = unseal_record(read).map(<[u8]>::len) else {
             return Ok(None);
         };
@@ -137,17 +149,24 @@ impl OnDir {
         }
         let cap = name.read_capacity(len)?;
         let mut bytes = Vec::new();
-        bytes.try_reserve_exact(cap).map_err(|cause| FilesError::Stopped { name: *name, cause: RecordStop::Reserve(cause) })?;
+        bytes.try_reserve_exact(cap).map_err(|cause| FilesError::Stopped {
+            name: *name,
+            cause: RecordStop::Reserve(cause),
+        })?;
         bytes.resize(cap, 0u8);
         let mut read = file.read(&mut bytes).map_err(FilesError::Effect)?;
         let first = read;
         while read != 0 && read < cap {
-            let dst = bytes.get_mut(read..).ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
+            let dst = bytes
+                .get_mut(read..)
+                .ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
             let step = file.read(dst).map_err(FilesError::Effect)?;
             if step == 0 {
                 break;
             }
-            read = read.checked_add(step).ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
+            read = read
+                .checked_add(step)
+                .ok_or(FilesError::Stopped { name: *name, cause: RecordStop::Limit })?;
         }
         if read >= cap {
             return Ok(Held::Replaced);
@@ -162,8 +181,11 @@ impl OnDir {
     /// copies it or bounds its length.
     fn publish(&self, name: &RecordName, whole: &[u8]) -> Result<(), FilesError> {
         let path = self.path(name)?;
-        fs::create_dir_all(path.parent().expect("record name has a parent")).map_err(FilesError::Effect)?;
-        let mut temp = tempfile::NamedTempFile::new_in(path.parent().expect("record name has a parent")).map_err(FilesError::Effect)?;
+        fs::create_dir_all(path.parent().expect("record name has a parent"))
+            .map_err(FilesError::Effect)?;
+        let mut temp =
+            tempfile::NamedTempFile::new_in(path.parent().expect("record name has a parent"))
+                .map_err(FilesError::Effect)?;
         temp.write_all(whole).map_err(FilesError::Effect)?;
         temp.as_file().sync_all().map_err(FilesError::Effect)?;
         temp.persist(&path).map_err(|e| FilesError::Effect(e.error))?;
@@ -174,8 +196,11 @@ impl OnDir {
     /// returning `Ok(true)` if created or `Ok(false)` if another file already occupies `name`.
     fn publish_if_absent(&self, name: &RecordName, whole: &[u8]) -> Result<bool, FilesError> {
         let path = self.path(name)?;
-        fs::create_dir_all(path.parent().expect("record name has a parent")).map_err(FilesError::Effect)?;
-        let mut temp = tempfile::NamedTempFile::new_in(path.parent().expect("record name has a parent")).map_err(FilesError::Effect)?;
+        fs::create_dir_all(path.parent().expect("record name has a parent"))
+            .map_err(FilesError::Effect)?;
+        let mut temp =
+            tempfile::NamedTempFile::new_in(path.parent().expect("record name has a parent"))
+                .map_err(FilesError::Effect)?;
         temp.write_all(whole).map_err(FilesError::Effect)?;
         temp.as_file().sync_all().map_err(FilesError::Effect)?;
         match fs::hard_link(temp.path(), path) {
@@ -189,8 +214,15 @@ impl OnDir {
     /// corrupted/oversized record repair across concurrent commands.
     fn lock_exclusive(&self, name: &RecordName) -> Result<File, FilesError> {
         let path = self.path(name)?;
-        fs::create_dir_all(path.parent().expect("record name has a parent")).map_err(FilesError::Effect)?;
-        let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path).map_err(FilesError::Effect)?;
+        fs::create_dir_all(path.parent().expect("record name has a parent"))
+            .map_err(FilesError::Effect)?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(FilesError::Effect)?;
         file.lock().map_err(FilesError::Effect)?;
         Ok(file)
     }
@@ -220,7 +252,11 @@ impl OnDir {
                 Held::Replaced => return Err(FilesError::OtherBytes { name: *name }),
                 Held::Whole(bytes) | Held::Split(bytes) => {
                     if let Some(body) = unseal_record(&bytes) {
-                        return if body == expected { Ok(()) } else { Err(FilesError::OtherBytes { name: *name }) };
+                        return if body == expected {
+                            Ok(())
+                        } else {
+                            Err(FilesError::OtherBytes { name: *name })
+                        };
                     }
                 }
             }
@@ -251,11 +287,18 @@ impl core::fmt::Display for RecordStop {
 #[derive(Debug)]
 pub enum FilesError {
     Effect(std::io::Error),
-    Name { name: RecordName },
+    Name {
+        name: RecordName,
+    },
     /// `name` holds a whole record of other bytes than the put's (rule 21).
-    OtherBytes { name: RecordName },
+    OtherBytes {
+        name: RecordName,
+    },
     /// The task or a resource limit stopped the operation.
-    Stopped { name: RecordName, cause: RecordStop },
+    Stopped {
+        name: RecordName,
+        cause: RecordStop,
+    },
     /// Both the primary record repair operation and releasing its repair lock failed.
     RepairAndUnlock {
         op: std::boxed::Box<FilesError>,
@@ -267,9 +310,13 @@ impl core::fmt::Display for FilesError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             FilesError::Effect(error) => write!(f, "a record: {error}"),
-            FilesError::Name { name } => write!(f, "the record name {name} is no path under the store"),
+            FilesError::Name { name } => {
+                write!(f, "the record name {name} is no path under the store")
+            }
             FilesError::Stopped { name, cause } => write!(f, "the record {name}: {cause}"),
-            FilesError::OtherBytes { name } => write!(f, "the record {name} holds other bytes than its put's (rule 21)"),
+            FilesError::OtherBytes { name } => {
+                write!(f, "the record {name} holds other bytes than its put's (rule 21)")
+            }
             FilesError::RepairAndUnlock { op, unlock } => {
                 write!(f, "{op}; releasing repair lock also failed: {unlock}")
             }
@@ -288,10 +335,7 @@ fn combine_repair_and_unlock(
         (Ok(()), Err(unlock)) => Err(unlock),
         (Err(op), Ok(())) => Err(op),
         (Err(op), Err(unlock)) => {
-            Err(FilesError::RepairAndUnlock {
-                op: Box::new(op),
-                unlock: Box::new(unlock),
-            })
+            Err(FilesError::RepairAndUnlock { op: Box::new(op), unlock: Box::new(unlock) })
         }
     }
 }
@@ -353,7 +397,10 @@ impl DirStore {
 
     /// How many results tables this store found torn, and how many it hashed whole.
     pub fn torn_and_hashed(&self) -> (u64, u64) {
-        (self.torn.load(core::sync::atomic::Ordering::Relaxed), self.hashed.load(core::sync::atomic::Ordering::Relaxed))
+        (
+            self.torn.load(core::sync::atomic::Ordering::Relaxed),
+            self.hashed.load(core::sync::atomic::Ordering::Relaxed),
+        )
     }
 
     fn name(kind: Kind, key: &ContentId) -> RecordName {
@@ -373,7 +420,9 @@ impl DirStore {
         if at == 0 || at > 8 {
             return RecordName::INVALID;
         }
-        let Some(dst) = name.bytes.get_mut(at..at + digits.len()) else { return RecordName::INVALID };
+        let Some(dst) = name.bytes.get_mut(at..at + digits.len()) else {
+            return RecordName::INVALID;
+        };
         dst.copy_from_slice(&digits);
         name.len += 64;
         name
@@ -389,7 +438,8 @@ pub struct RecordName {
 
 impl RecordName {
     fn read_capacity(&self, len: u64) -> Result<usize, FilesError> {
-        let len = usize::try_from(len).map_err(|_| FilesError::Stopped { name: *self, cause: RecordStop::Limit })?;
+        let len = usize::try_from(len)
+            .map_err(|_| FilesError::Stopped { name: *self, cause: RecordStop::Limit })?;
         len.checked_add(1).ok_or(FilesError::Stopped { name: *self, cause: RecordStop::Limit })
     }
 
@@ -398,7 +448,9 @@ impl RecordName {
     }
 
     fn sealed_len(&self, body: usize, limit: u64) -> Result<usize, FilesError> {
-        let len = body.checked_add(SEAL_LEN).ok_or(FilesError::Stopped { name: *self, cause: RecordStop::Limit })?;
+        let len = body
+            .checked_add(SEAL_LEN)
+            .ok_or(FilesError::Stopped { name: *self, cause: RecordStop::Limit })?;
         if self.offset(len)? > limit {
             return Err(FilesError::Stopped { name: *self, cause: RecordStop::Limit });
         }
@@ -497,11 +549,12 @@ impl DirStore {
     pub(crate) fn get_c_probe(&self, key: &ContentId) -> Result<Option<Vec<u8>>, FilesError> {
         let name = Self::named(b"c-probe/", key);
         // Read straight into the CProbeStore return type.
-        let held = self.files.read_sealed_bounded(&name, crate::probe_clang::MAX_RECORD_BYTES, |len| {
-            let mut bytes = crate::initial_vec(len);
-            bytes.resize(len, 0);
-            bytes
-        })?;
+        let held =
+            self.files.read_sealed_bounded(&name, crate::probe_clang::MAX_RECORD_BYTES, |len| {
+                let mut bytes = crate::initial_vec(len);
+                bytes.resize(len, 0);
+                bytes
+            })?;
         Ok(held.map(|(mut bytes, len)| {
             bytes.truncate(len);
             bytes
@@ -524,12 +577,17 @@ impl DirStore {
             return Ok(());
         }
         // Reuse the attempted publication as read storage. A repair builds a fresh seal.
-        let held = self.files.read_sealed_bounded(&name, crate::probe_clang::MAX_RECORD_BYTES, |len| {
-            whole.resize(len, 0);
-            whole
-        })?;
+        let held =
+            self.files.read_sealed_bounded(&name, crate::probe_clang::MAX_RECORD_BYTES, |len| {
+                whole.resize(len, 0);
+                whole
+            })?;
         if let Some((held, len)) = held {
-            return if held.as_slice().get(..len) == Some(bytes) { Ok(()) } else { Err(FilesError::OtherBytes { name }) };
+            return if held.as_slice().get(..len) == Some(bytes) {
+                Ok(())
+            } else {
+                Err(FilesError::OtherBytes { name })
+            };
         }
         self.repair_c_probe_after_invalid(&name, bytes)
     }
@@ -538,11 +596,18 @@ impl DirStore {
     /// read found it invalid (torn/corrupted/oversized): acquires `c-probe/.repair.lock`, re-checks
     /// under the lock so a concurrent valid repair is never overwritten, and atomically publishes.
     #[cfg(feature = "runtime")]
-    fn repair_c_probe_after_invalid(&self, name: &RecordName, bytes: &[u8]) -> Result<(), FilesError> {
+    fn repair_c_probe_after_invalid(
+        &self,
+        name: &RecordName,
+        bytes: &[u8],
+    ) -> Result<(), FilesError> {
         let whole = sealed_probe(bytes);
         let lock_name = RecordName::from_ascii(b"c-probe/.repair.lock");
         self.files.repair_sealed(
-            lock_name, name, bytes, whole.as_slice(),
+            lock_name,
+            name,
+            bytes,
+            whole.as_slice(),
             Some(crate::probe_clang::MAX_RECORD_BYTES),
         )
     }
@@ -574,7 +639,9 @@ impl DirStore {
         }
         let len = name.sealed_len(bytes.len(), MAX_RECORD)?;
         let mut whole = std::vec::Vec::new();
-        whole.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Reserve(cause) })?;
+        whole
+            .try_reserve_exact(len)
+            .map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Reserve(cause) })?;
         whole.extend_from_slice(bytes);
         whole.extend_from_slice(&ContentId::of(SEAL, bytes).0);
         if self.files.publish_if_absent(&name, &whole)? {
@@ -662,7 +729,9 @@ pub(crate) fn lit_of(tag: u8, n: u8) -> Option<LitKind> {
 /// A token's kind in eight bytes: tag, then its fields.
 fn token_bytes(kind: TokenKind) -> [u8; 8] {
     match kind {
-        TokenKind::Ident { raw, spacing } => [0, u8::from(raw == Raw::Yes), spacing_byte(spacing), 0, 0, 0, 0, 0],
+        TokenKind::Ident { raw, spacing } => {
+            [0, u8::from(raw == Raw::Yes), spacing_byte(spacing), 0, 0, 0, 0, 0]
+        }
         TokenKind::Punct { char, spacing } => {
             let [a, b, c, d] = u32::from(char).to_le_bytes();
             [1, spacing_byte(spacing), 0, 0, a, b, c, d]
@@ -681,9 +750,16 @@ fn token_of(bytes: [u8; 8]) -> Option<TokenKind> {
     let [tag, first, second, third, a, b, c, d] = bytes;
     let word = u32::from_le_bytes([a, b, c, d]);
     let kind = match tag {
-        0 => TokenKind::Ident { raw: if first == 1 { Raw::Yes } else { Raw::No }, spacing: spacing_of(second)? },
+        0 => TokenKind::Ident {
+            raw: if first == 1 { Raw::Yes } else { Raw::No },
+            spacing: spacing_of(second)?,
+        },
         1 => TokenKind::Punct { char: char::from_u32(word)?, spacing: spacing_of(first)? },
-        2 => TokenKind::Literal { kind: lit_of(second, third)?, suffix_len: word, spacing: spacing_of(first)? },
+        2 => TokenKind::Literal {
+            kind: lit_of(second, third)?,
+            suffix_len: word,
+            spacing: spacing_of(first)?,
+        },
         3 => TokenKind::Open(delim_of(first)?),
         4 => TokenKind::Close(delim_of(first)?),
         _ => return None,
@@ -728,19 +804,37 @@ fn stream_pieces(stream: &TokenStream, mut out: impl FnMut(&[u8])) {
 pub const HOST_VERSION: u32 = 12;
 
 /// The base of `call`'s record: computed from text, before the run.
-pub fn base_key(module_wasm_sha256: &str, export: &Exported, edition: Edition, call: &ProcCall<'_>) -> ContentId {
+pub fn base_key(
+    module_wasm_sha256: &str,
+    export: &Exported,
+    edition: Edition,
+    call: &ProcCall<'_>,
+) -> ContentId {
     base_key_under(HOST_VERSION, module_wasm_sha256, export, edition, call)
 }
 
 /// [`base_key`] as the host of `host_version` computes it: an answer kept by another host
 /// version is under another key, so it is never read.
-pub(crate) fn base_key_under(host_version: u32, module_wasm_sha256: &str, export: &Exported, edition: Edition, call: &ProcCall<'_>) -> ContentId {
+pub(crate) fn base_key_under(
+    host_version: u32,
+    module_wasm_sha256: &str,
+    export: &Exported,
+    edition: Edition,
+    call: &ProcCall<'_>,
+) -> ContentId {
     // Streamed into the hasher, never gathered: the digest of the same bytes in the same
     // order (BLAKE3 hashes the concatenation), so the keys are those a buffer gave, and a
     // lookup allocates nothing for its key.
     let name_len = u32::try_from(export.name.len());
-    let mut hasher = Hasher::new(if name_len.is_ok() { "blaze proc-macro expansion 1" } else { "blaze proc-macro expansion wide name" });
-    hasher.update(&host_version.to_le_bytes()).update(b"module ").update(module_wasm_sha256.as_bytes());
+    let mut hasher = Hasher::new(if name_len.is_ok() {
+        "blaze proc-macro expansion 1"
+    } else {
+        "blaze proc-macro expansion wide name"
+    });
+    hasher
+        .update(&host_version.to_le_bytes())
+        .update(b"module ")
+        .update(module_wasm_sha256.as_bytes());
     hasher.update(&export.index.to_le_bytes()).update(&[kind_byte(export.kind)]);
     match name_len {
         Ok(len) => hasher.update(&len.to_le_bytes()),
@@ -881,8 +975,14 @@ fn answer_len(produced: &Produced) -> usize {
 pub enum Corrupt {
     Shape(&'static str),
     #[cfg(feature = "runtime")]
-    Field { what: &'static str, cause: blaze_format::cursor::Error },
-    Utf8 { what: &'static str, cause: core::str::Utf8Error },
+    Field {
+        what: &'static str,
+        cause: blaze_format::cursor::Error,
+    },
+    Utf8 {
+        what: &'static str,
+        cause: core::str::Utf8Error,
+    },
     Stream(blaze_expand::StreamError),
     Atoms(blaze_expand::atoms::AtomsError),
     Allocation(std::collections::TryReserveError),
@@ -1082,7 +1182,9 @@ fn tail_of(mut c: Cursor<'_>, out: &mut Produced) -> Result<(), Corrupt> {
                 };
                 ProcDiagnostic::Emitted { level, message, at }
             }
-            1 => ProcDiagnostic::Panicked { message: Text { at: c.u32("a message")?, len: c.u32("a message")? } },
+            1 => ProcDiagnostic::Panicked {
+                message: Text { at: c.u32("a message")?, len: c.u32("a message")? },
+            },
             _ => return Err(Corrupt::Shape("a diagnostic's tag")),
         };
         out.diagnostics.push(diagnostic);
@@ -1094,12 +1196,18 @@ fn tail_of(mut c: Cursor<'_>, out: &mut Produced) -> Result<(), Corrupt> {
     if !c.bytes.is_empty() {
         return Err(Corrupt::Shape("bytes after the record's end"));
     }
-    let messages = core::str::from_utf8(text).map_err(|cause| Corrupt::Utf8 { what: "diagnostic text", cause })?;
+    let messages = core::str::from_utf8(text)
+        .map_err(|cause| Corrupt::Utf8 { what: "diagnostic text", cause })?;
     for diagnostic in out.diagnostics.iter() {
         let message = match *diagnostic {
-            ProcDiagnostic::Emitted { message, .. } | ProcDiagnostic::Panicked { message } => message,
+            ProcDiagnostic::Emitted { message, .. } | ProcDiagnostic::Panicked { message } => {
+                message
+            }
         };
-        let end = message.at.checked_add(message.len).ok_or(Corrupt::Shape("diagnostic range overflow"))?;
+        let end = message
+            .at
+            .checked_add(message.len)
+            .ok_or(Corrupt::Shape("diagnostic range overflow"))?;
         let start = Corrupt::Shape("diagnostic range overflow").index(message.at)?;
         let end = Corrupt::Shape("diagnostic range overflow").index(end)?;
         messages.get(start..end).ok_or(Corrupt::Shape("diagnostic range outside text"))?;
@@ -1144,21 +1252,35 @@ pub enum RecordError {
 impl core::fmt::Display for RecordError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            RecordError::Corrupt { base, what } => write!(f, "the expansion record of base {base:x}: {what}"),
+            RecordError::Corrupt { base, what } => {
+                write!(f, "the expansion record of base {base:x}: {what}")
+            }
             RecordError::Unkeepable { base, read } => {
-                write!(f, "the expansion of base {base:x}: its read {read} has an answer that is neither absent nor a digest")
+                write!(
+                    f,
+                    "the expansion of base {base:x}: its read {read} has an answer that is neither absent nor a digest"
+                )
             }
             RecordError::TwoAnswers { base } => write!(
                 f,
                 "the expansion of base {base:x}: another answer is kept under the same reads and digests; the run read something its key does not name (rule 21)"
             ),
             RecordError::Files(error) => write!(f, "a crate's proc-macro results table: {error}"),
-            RecordError::Table { krate, what } => write!(f, "the proc-macro results table of crate {krate:x} (crate/{krate:x}): {what}"),
+            RecordError::Table { krate, what } => write!(
+                f,
+                "the proc-macro results table of crate {krate:x} (crate/{krate:x}): {what}"
+            ),
             RecordError::TooLarge { krate, what, count } => {
-                write!(f, "the proc-macro results of crate {krate:x}: {count} {what}, more than the table's 32-bit word for it holds; not kept")
+                write!(
+                    f,
+                    "the proc-macro results of crate {krate:x}: {count} {what}, more than the table's 32-bit word for it holds; not kept"
+                )
             }
             RecordError::NoRoom { base, cause } => {
-                write!(f, "proc-macro results for {base:x} could not allocate row or scratch storage: {cause}")
+                write!(
+                    f,
+                    "proc-macro results for {base:x} could not allocate row or scratch storage: {cause}"
+                )
             }
         }
     }

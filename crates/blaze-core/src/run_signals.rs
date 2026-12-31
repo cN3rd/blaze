@@ -201,9 +201,16 @@ impl fmt::Display for SignalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rule = "the run parent's signals while the program runs (D103)";
         match self {
-            SignalError::AlreadyHeld => write!(f, "{rule}: already held in this process; a second program cannot be run beside the first"),
+            SignalError::AlreadyHeld => write!(
+                f,
+                "{rule}: already held in this process; a second program cannot be run beside the first"
+            ),
             SignalError::Sigaction { signal, os } => {
-                write!(f, "{rule}: sigaction of signal {signal}{} failed (os error {os})", crate::signal::described(*signal))
+                write!(
+                    f,
+                    "{rule}: sigaction of signal {signal}{} failed (os error {os})",
+                    crate::signal::described(*signal)
+                )
             }
         }
     }
@@ -226,7 +233,9 @@ pub enum By {
 impl By {
     /// The request's word back as its signal; 0 is none.
     fn of_number(number: u8) -> Option<By> {
-        [By::Interrupt, By::Terminate, By::Info, By::User1].into_iter().find(|by| by.number() == number)
+        [By::Interrupt, By::Terminate, By::Info, By::User1]
+            .into_iter()
+            .find(|by| by.number() == number)
     }
 
     /// The signal's name as `kill -l` prints it, with its `SIG`.
@@ -272,7 +281,8 @@ impl Requests {
     /// Asked to stop by `by`. The first ask is kept: a Ctrl-C after a SIGTERM still names the
     /// SIGTERM, which is what began the stop.
     pub fn ask_stop(&self, by: By) {
-        let _first = self.stop.compare_exchange(0, by.number(), Ordering::AcqRel, Ordering::Acquire);
+        let _first =
+            self.stop.compare_exchange(0, by.number(), Ordering::AcqRel, Ordering::Acquire);
     }
 
     /// Asked for the status by `by`; asked twice before a look, it is written once.
@@ -306,9 +316,9 @@ pub use self::native::{Asked, Held};
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "installing sigaction and encoding a handler address on Unix")]
 mod native {
-    use libc::{self as sig, sighandler_t};
     use core::ffi::c_int;
     use core::sync::atomic::{AtomicBool, Ordering};
+    use libc::{self as sig, sighandler_t};
 
     use super::{By, ParentSignals, Requests, SignalError};
 
@@ -373,10 +383,17 @@ mod native {
         // SAFETY: the action belongs to this signal; libc writes the entire old action.
         let mut before = core::mem::MaybeUninit::<Action>::uninit();
         let changed = unsafe {
-            sig::sigaction(signal, new.map_or(core::ptr::null(), core::ptr::from_ref), before.as_mut_ptr())
+            sig::sigaction(
+                signal,
+                new.map_or(core::ptr::null(), core::ptr::from_ref),
+                before.as_mut_ptr(),
+            )
         };
         if changed < 0 {
-            Err(SignalError::Sigaction { signal, os: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) })
+            Err(SignalError::Sigaction {
+                signal,
+                os: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
+            })
         } else {
             // SAFETY: successful sigaction wrote the old action completely.
             Ok(unsafe { before.assume_init() })
@@ -611,7 +628,12 @@ mod native {
 
     impl core::fmt::Debug for Asked {
         fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            write!(f, "Asked(interrupt caught: {}, terminate caught: {})", self.interrupt.is_some(), self.terminate.is_some())
+            write!(
+                f,
+                "Asked(interrupt caught: {}, terminate caught: {})",
+                self.interrupt.is_some(),
+                self.terminate.is_some()
+            )
         }
     }
 
@@ -626,9 +648,9 @@ mod native {
         use core::time::Duration;
 
         use super::{Asked, By, Held, ParentSignals, Plant, SignalError, caught_action, sigaction};
-        use libc::{self as sig, sighandler_t};
-        use core::ffi::c_int;
         use crate::ok;
+        use core::ffi::c_int;
+        use libc::{self as sig, sighandler_t};
 
         /// SIGINT's and SIGQUIT's handler for the test's own "before" state: a distinct
         /// address to see come back, and a stray signal does not end the test binary.
@@ -651,19 +673,30 @@ mod native {
             let first_term = ok(sigaction(sig::SIGTERM, None));
             {
                 let mut held = ok(Held::hold());
-                assert_eq!(Held::hold().map(drop), Err(SignalError::AlreadyHeld), "one holder per process");
+                assert_eq!(
+                    Held::hold().map(drop),
+                    Err(SignalError::AlreadyHeld),
+                    "one holder per process"
+                );
                 assert_eq!(handler(sig::SIGINT), sig::SIG_IGN);
                 assert_eq!(handler(sig::SIGQUIT), sig::SIG_IGN);
                 assert_eq!(unsafe { sig::raise(sig::SIGINT) }, 0);
                 assert_eq!(unsafe { sig::raise(sig::SIGQUIT) }, 0);
-                assert!(!held.take_terminate(Duration::ZERO), "an ignored SIGINT or SIGQUIT is no SIGTERM");
+                assert!(
+                    !held.take_terminate(Duration::ZERO),
+                    "an ignored SIGINT or SIGQUIT is no SIGTERM"
+                );
                 assert_eq!(unsafe { sig::raise(sig::SIGTERM) }, 0);
                 assert!(held.take_terminate(Duration::ZERO), "a caught SIGTERM is taken");
                 assert!(!held.take_terminate(Duration::ZERO), "taking it clears it");
             }
             assert_eq!(handler(sig::SIGINT), mine, "SIGINT back after a return");
             assert_eq!(handler(sig::SIGQUIT), mine, "SIGQUIT back after a return");
-            assert_eq!(handler(sig::SIGTERM), first_term.sa_sigaction, "SIGTERM back after a return");
+            assert_eq!(
+                handler(sig::SIGTERM),
+                first_term.sa_sigaction,
+                "SIGTERM back after a return"
+            );
             let unwound = std::panic::catch_unwind(|| {
                 let _held = ok(Held::hold());
                 panic!("an unwind through a hold");
@@ -673,7 +706,10 @@ mod native {
             assert_eq!(handler(sig::SIGQUIT), mine, "SIGQUIT back after an unwind");
             drop(ok(Held::hold_with(Plant::RestoreSkipsQuit)));
             let planted_caught = handler(sig::SIGQUIT) != mine;
-            assert!(planted_caught, "the planted drop that skips SIGQUIT is seen by the after-check");
+            assert!(
+                planted_caught,
+                "the planted drop that skips SIGQUIT is seen by the after-check"
+            );
             ok(sigaction(sig::SIGQUIT, Some(&first_quit)));
             // A command's own signals (`Asked`), in this one function for the same reason:
             // SIGINT and SIGTERM are a stop (the first kept), SIGUSR1 a status taken once.
@@ -682,7 +718,11 @@ mod native {
             {
                 let asked = ok(Asked::hold());
                 assert!(Asked::current_requests().is_some());
-                assert_eq!(Held::hold().map(drop), Err(SignalError::AlreadyHeld), "one holder of the dispositions: Held beside Asked");
+                assert_eq!(
+                    Held::hold().map(drop),
+                    Err(SignalError::AlreadyHeld),
+                    "one holder of the dispositions: Held beside Asked"
+                );
                 assert_eq!(Asked::hold().map(drop), Err(SignalError::AlreadyHeld), "one Asked");
                 let requests = asked.requests();
                 assert_eq!(requests.stop(), None);
@@ -693,12 +733,25 @@ mod native {
                 assert_eq!(unsafe { sig::raise(sig::SIGINT) }, 0);
                 assert_eq!(requests.stop(), Some(By::Terminate), "the first stop is kept");
             }
-            assert!(Asked::current_requests().is_none(), "a past request must not cancel later commands");
+            assert!(
+                Asked::current_requests().is_none(),
+                "a past request must not cancel later commands"
+            );
             assert_eq!(handler(sig::SIGINT), mine, "SIGINT back after an asked hold");
-            assert_eq!(handler(sig::SIGTERM), first_term.sa_sigaction, "SIGTERM back after an asked hold");
-            assert_eq!(handler(sig::SIGUSR1), first_usr1.sa_sigaction, "SIGUSR1 back after an asked hold");
+            assert_eq!(
+                handler(sig::SIGTERM),
+                first_term.sa_sigaction,
+                "SIGTERM back after an asked hold"
+            );
+            assert_eq!(
+                handler(sig::SIGUSR1),
+                first_usr1.sa_sigaction,
+                "SIGUSR1 back after an asked hold"
+            );
             ok(sigaction(sig::SIGINT, Some(&first_int)));
-            println!("run signals: held ignores INT and QUIT, catches TERM, restores on return and unwind; the planted skipped restore is caught; asked takes INT and TERM as a stop, USR1 as a status, and restores");
+            println!(
+                "run signals: held ignores INT and QUIT, catches TERM, restores on return and unwind; the planted skipped restore is caught; asked takes INT and TERM as a stop, USR1 as a status, and restores"
+            );
         }
     }
 }
@@ -716,7 +769,11 @@ mod tests {
         assert_eq!(relay.turn(s(1), false), RelayAct::Nothing);
         assert_eq!(relay.turn(s(2), true), RelayAct::Forward);
         assert_eq!(relay.bound(), Deadline::at(s(12)));
-        assert_eq!(relay.turn(s(3), true), RelayAct::Nothing, "a second SIGTERM is not forwarded again");
+        assert_eq!(
+            relay.turn(s(3), true),
+            RelayAct::Nothing,
+            "a second SIGTERM is not forwarded again"
+        );
         assert_eq!(relay.turn(s(12) - Duration::from_nanos(1), false), RelayAct::Nothing);
         assert_eq!(relay.turn(s(12), false), RelayAct::Kill);
         assert_eq!(relay.turn(s(13), true), RelayAct::Nothing, "killed once");
@@ -728,7 +785,12 @@ mod tests {
     #[test]
     fn scripted_discards_the_ignored_and_takes_terminate() {
         let ms = Duration::from_millis;
-        let arrivals = [(ms(5), Arrived::Interrupt), (ms(6), Arrived::Quit), (ms(30), Arrived::Terminate), (ms(31), Arrived::Interrupt)];
+        let arrivals = [
+            (ms(5), Arrived::Interrupt),
+            (ms(6), Arrived::Quit),
+            (ms(30), Arrived::Terminate),
+            (ms(31), Arrived::Interrupt),
+        ];
         let mut signals = Scripted::new(&arrivals);
         assert!(!signals.take_terminate(ms(10)));
         assert_eq!(signals.ignored(), 2);
@@ -737,6 +799,8 @@ mod tests {
         assert_eq!(signals.terminate_taken(), Some(ms(40)));
         assert!(!signals.take_terminate(ms(50)), "taken once");
         assert_eq!(signals.ignored(), 3);
-        println!("run signals: scripted INT and QUIT are discarded, TERM is taken at the next look");
+        println!(
+            "run signals: scripted INT and QUIT are discarded, TERM is taken at the next look"
+        );
     }
 }

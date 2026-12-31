@@ -34,9 +34,9 @@
 //!    [`LassoCounterexample`] with an independent [`LassoCounterexample::verify`] oracle. On
 //!    success, mints [`LivenessProof`].
 
-use arrayvec::ArrayVec;
-use crate::graph::{EdgeKind, MAX_GRAPH_STATES, MachineGraph, StateId, StateNode};
 use self::BuchiError::WitnessLimit;
+use crate::graph::{EdgeKind, MAX_GRAPH_STATES, MachineGraph, StateId, StateNode};
+use arrayvec::ArrayVec;
 
 const NONE_U16: u16 = u16::MAX;
 const PROD_CAP: usize = MAX_GRAPH_STATES * 2;
@@ -73,12 +73,7 @@ impl<'a> LivenessSpec<'a> {
     /// fairness assumptions and normal `Ask` transitions only.
     #[inline]
     pub const fn new(request_states: &'a [StateId], accepting_states: &'a [StateId]) -> Self {
-        Self {
-            request_states,
-            accepting_states,
-            fairness: &[],
-            include_cancel_edges: false,
-        }
+        Self { request_states, accepting_states, fairness: &[], include_cancel_edges: false }
     }
 
     /// Creates a specification with explicit [`FairnessRule`] constraints.
@@ -88,12 +83,7 @@ impl<'a> LivenessSpec<'a> {
         accepting_states: &'a [StateId],
         fairness: &'a [FairnessRule],
     ) -> Self {
-        Self {
-            request_states,
-            accepting_states,
-            fairness,
-            include_cancel_edges: false,
-        }
+        Self { request_states, accepting_states, fairness, include_cancel_edges: false }
     }
 }
 
@@ -182,7 +172,8 @@ impl LassoCounterexample {
                     if cycle.contains(&from) {
                         let mut rule_enabled = false;
                         for e in graph.edges {
-                            if e.from == from && e.label == label
+                            if e.from == from
+                                && e.label == label
                                 && monitored(e.kind, spec.include_cancel_edges)
                             {
                                 rule_enabled = true;
@@ -271,18 +262,27 @@ impl LivenessProof {
 /// Typed error returned by [`verify_buchi_liveness`] on invalid graph/spec or liveness violation.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum BuchiError {
-    TooManyStates { count: usize, max: usize },
+    TooManyStates {
+        count: usize,
+        max: usize,
+    },
     DuplicateStateId(StateId),
     InvalidEntry(StateId),
     InvalidEdgeSource(StateId),
-    InvalidEdgeTarget { from: StateId, to: StateId },
+    InvalidEdgeTarget {
+        from: StateId,
+        to: StateId,
+    },
     InvalidSpecState(StateId),
     InvalidTerminalState(StateId),
     TransitionFromTerminalState(StateId),
     DeadNonTerminalState(StateId),
     /// A fixed-size witness, worklist or parent link cannot hold the search.
     WitnessLimit,
-    SpecCountOverflow { accepting: usize, fairness: usize },
+    SpecCountOverflow {
+        accepting: usize,
+        fairness: usize,
+    },
     LivenessViolation(LassoCounterexample),
 }
 
@@ -325,10 +325,9 @@ fn edge_target(kind: EdgeKind, include_cancel: bool) -> Option<StateId> {
     match kind {
         EdgeKind::Ask { to } => Some(to),
         EdgeKind::CancelCleanup { to } if include_cancel => Some(to),
-        EdgeKind::CancelCleanup { .. }
-        | EdgeKind::Done
-        | EdgeKind::Fail
-        | EdgeKind::Abandon => None,
+        EdgeKind::CancelCleanup { .. } | EdgeKind::Done | EdgeKind::Fail | EdgeKind::Abandon => {
+            None
+        }
     }
 }
 
@@ -346,10 +345,7 @@ fn has_monitored_edge(
     to: StateId,
     include_cancel: bool,
 ) -> bool {
-    graph
-        .edges
-        .iter()
-        .any(|e| e.from == from && edge_target(e.kind, include_cancel) == Some(to))
+    graph.edges.iter().any(|e| e.from == from && edge_target(e.kind, include_cancel) == Some(to))
 }
 
 fn state_has_escape_edge(graph: &MachineGraph<'_>, state: StateId, include_cancel: bool) -> bool {
@@ -575,9 +571,10 @@ fn verify_liveness(
             }
             if terminal_states.is_some()
                 && !read(&is_terminal, u)?
-                && !graph.edges.iter().any(|e| {
-                    e.from == state.id && monitored(e.kind, spec.include_cancel_edges)
-                })
+                && !graph
+                    .edges
+                    .iter()
+                    .any(|e| e.from == state.id && monitored(e.kind, spec.include_cancel_edges))
             {
                 return Err(BuchiError::DeadNonTerminalState(state.id));
             }
@@ -597,8 +594,8 @@ fn verify_liveness(
                 let FairnessRule::StrongEdge { from, label } = *rule else {
                     continue;
                 };
-                let from_idx = find_state_idx(graph.states, from)
-                    .ok_or(BuchiError::InvalidSpecState(from))?;
+                let from_idx =
+                    find_state_idx(graph.states, from).ok_or(BuchiError::InvalidSpecState(from))?;
                 if read(&fair_excluded, from_idx)? {
                     continue;
                 }
@@ -623,8 +620,14 @@ fn verify_liveness(
                         continue;
                     }
                     if shortest_path_in_allowed(
-                        graph, to_idx, from_idx, &fair_excluded, spec.include_cancel_edges,
-                    )?.is_some() {
+                        graph,
+                        to_idx,
+                        from_idx,
+                        &fair_excluded,
+                        spec.include_cancel_edges,
+                    )?
+                    .is_some()
+                    {
                         can_cycle_via_fair_edge = true;
                         break;
                     }
@@ -656,7 +659,8 @@ fn verify_liveness(
     let mut red_stack: ArrayVec<(u16, usize), MAX_GRAPH_STATES> = ArrayVec::new();
 
     for root in 0..n {
-        if !read(tracking_reachable, root)? || read(&fair_excluded, root)?
+        if !read(tracking_reachable, root)?
+            || read(&fair_excluded, root)?
             || !mark(&mut blue_visited, root)?
         {
             continue;
@@ -884,8 +888,8 @@ fn build_lasso(
 
     // Check length-1 self-loop first when permitted by weak fairness.
     let weak_escape = read(weak_fair_escape, cycle_entry)?;
-    let self_loop_allowed = !weak_escape
-        && has_monitored_edge(graph, entry_id, entry_id, spec.include_cancel_edges);
+    let self_loop_allowed =
+        !weak_escape && has_monitored_edge(graph, entry_id, entry_id, spec.include_cancel_edges);
     if self_loop_allowed {
         cycle_indices.try_push(cycle_entry).map_err(witness_full)?;
     } else {
@@ -966,8 +970,8 @@ fn build_lasso(
                 continue;
             };
             let nodes = cycle_indices.as_slice();
-            let source = find_state_idx(graph.states, from)
-                .ok_or(BuchiError::InvalidSpecState(from))?;
+            let source =
+                find_state_idx(graph.states, from).ok_or(BuchiError::InvalidSpecState(from))?;
             let Some(pos) = nodes.iter().position(|&idx| idx == source) else {
                 continue;
             };
@@ -993,7 +997,11 @@ fn build_lasso(
                 }
                 if detour.is_none() {
                     detour = shortest_path_in_allowed(
-                        graph, target, source, fair_excluded, spec.include_cancel_edges,
+                        graph,
+                        target,
+                        source,
+                        fair_excluded,
+                        spec.include_cancel_edges,
                     )?;
                 }
             }

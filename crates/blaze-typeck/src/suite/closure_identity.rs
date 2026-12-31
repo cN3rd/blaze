@@ -129,7 +129,14 @@ fn world(with_facts: bool) -> (Fx, Items) {
     let unit = fx.tuple(&[]);
     let b = fx.bound(fn_, &[p0, unit]);
     let ret = fx.proj(fn_once, &[p0, unit], "Output", u8_);
-    let next_map = fx.imp("impl Next for Map", 1, map_f, Some((next, &[])), &[("Out", u8_)], std::vec![b, ret]);
+    let next_map = fx.imp(
+        "impl Next for Map",
+        1,
+        map_f,
+        Some((next, &[])),
+        &[("Out", u8_)],
+        std::vec![b, ret],
+    );
     let out_t = fx.alias(next, "Out", &[p0]);
     let b = fx.bound(next, &[p0]);
     fx.func("run", 1, &[p0], out_t, std::vec![b]);
@@ -137,8 +144,14 @@ fn world(with_facts: bool) -> (Fx, Items) {
 
     // enum Option<T> { None, Some(T) }   fn if_let(o: Option<u32>)
     let (option, _) = fx.enum_("Option", 1, &[("None", &[]), ("Some", &[p0])]);
-    fx.lang_def(LangItem::OptionNone, crate::world::Def::Ctor { adt: option, variant: 0, kind: crate::world::CtorKind::Unit });
-    fx.lang_def(LangItem::OptionSome, crate::world::Def::Ctor { adt: option, variant: 1, kind: crate::world::CtorKind::Tuple });
+    fx.lang_def(
+        LangItem::OptionNone,
+        crate::world::Def::Ctor { adt: option, variant: 0, kind: crate::world::CtorKind::Unit },
+    );
+    fx.lang_def(
+        LangItem::OptionSome,
+        crate::world::Def::Ctor { adt: option, variant: 1, kind: crate::world::CtorKind::Tuple },
+    );
     let u32_ = fx.u32();
     let opt_u32 = fx.adt(option, &[u32_]);
     let unit = fx.unit();
@@ -177,7 +190,11 @@ fn a_closure_returned_from_another_body_is_called_through_its_bound() {
         let c = check_body(&fx, &b, it.main, root, Plant::None, InferPlant::None);
         let d: Vec<_> = c.diags.iter().map(|d| (d.code, d.at)).collect();
         assert_eq!(d, Vec::new(), "direct {direct}");
-        assert_eq!(closure_of(&c, c.expr_ty[made.ix()]), Some((it.make, 0, Vec::new())), "direct {direct}");
+        assert_eq!(
+            closure_of(&c, c.expr_ty[made.ix()]),
+            Some((it.make, 0, Vec::new())),
+            "direct {direct}"
+        );
     }
 }
 
@@ -224,7 +241,9 @@ fn a_closure_stored_in_an_adaptor_meets_the_impls_bound() {
     let c = check_body(&fx, &b, it.main, root, Plant::None, InferPlant::None);
     let d: Vec<_> = c.diags.iter().map(|d| (d.code, d.at)).collect();
     assert_eq!(d, Vec::new());
-    let PNode::Adt(_, l) = c.types.view().node(c.expr_ty[wrapped.ix()]).unwrap() else { panic!("Map<..>") };
+    let PNode::Adt(_, l) = c.types.view().node(c.expr_ty[wrapped.ix()]).unwrap() else {
+        panic!("Map<..>")
+    };
     let f = c.types.view().list(l).unwrap()[0];
     assert_eq!(closure_of(&c, f), Some((it.make, 0, Vec::new())));
 }
@@ -292,8 +311,18 @@ fn a_closure_of_a_generic_fn_at_two_instances_is_two_types() {
     assert_eq!(d, Vec::new());
     let (ta, tb) = (c.expr_ty[ga.ix()], c.expr_ty[gb.ix()]);
     assert_ne!(ta, tb, "two instances, two types");
-    let u8_ = c.types.view().nodes().position(|n| *n == PNode::Uint(UintTy::U8)).map(|i| PTy(crate::fixture::ordinal(i)));
-    let u16_ = c.types.view().nodes().position(|n| *n == PNode::Uint(UintTy::U16)).map(|i| PTy(crate::fixture::ordinal(i)));
+    let u8_ = c
+        .types
+        .view()
+        .nodes()
+        .position(|n| *n == PNode::Uint(UintTy::U8))
+        .map(|i| PTy(crate::fixture::ordinal(i)));
+    let u16_ = c
+        .types
+        .view()
+        .nodes()
+        .position(|n| *n == PNode::Uint(UintTy::U16))
+        .map(|i| PTy(crate::fixture::ordinal(i)));
     assert_eq!(closure_of(&c, ta), Some((it.gen_, 0, u8_.into_iter().collect())));
     assert_eq!(closure_of(&c, tb), Some((it.gen_, 0, u16_.into_iter().collect())));
 }
@@ -348,15 +377,29 @@ fn the_kinds_and_captures_are_recorded_by_ordinal() {
     let c = check_body(&fx, &b, it.kinds, root, Plant::None, InferPlant::None);
     let d: Vec<_> = c.diags.iter().map(|d| (d.code, d.at)).collect();
     assert_eq!(d, Vec::new());
-    let rows: Vec<_> = (0..c.closures.len()).map(|i| (c.closures.column::<0>()[i], c.closures.column::<1>()[i])).collect();
-    let want_kinds = [ClosureKind::Fn, ClosureKind::FnMut, ClosureKind::FnOnce, ClosureKind::Fn, ClosureKind::Fn];
+    let rows: Vec<_> = (0..c.closures.len())
+        .map(|i| (c.closures.column::<0>()[i], c.closures.column::<1>()[i]))
+        .collect();
+    let want_kinds = [
+        ClosureKind::Fn,
+        ClosureKind::FnMut,
+        ClosureKind::FnOnce,
+        ClosureKind::Fn,
+        ClosureKind::Fn,
+    ];
     let want: Vec<_> = cls.iter().copied().zip(want_kinds).collect();
     assert_eq!(rows, want, "closures by ordinal: (expression, kind)");
     for (i, &cl) in cls.iter().enumerate() {
-        assert_eq!(closure_of(&c, c.expr_ty[cl.ix()]), Some((it.kinds, crate::fixture::ordinal(i), Vec::new())), "closure #{i}'s type");
+        assert_eq!(
+            closure_of(&c, c.expr_ty[cl.ix()]),
+            Some((it.kinds, crate::fixture::ordinal(i), Vec::new())),
+            "closure #{i}'s type"
+        );
     }
     let caps: Vec<_> = (0..c.captures.len())
-        .map(|i| (c.captures.column::<0>()[i], c.captures.column::<1>()[i], c.captures.column::<2>()[i]))
+        .map(|i| {
+            (c.captures.column::<0>()[i], c.captures.column::<1>()[i], c.captures.column::<2>()[i])
+        })
         .collect();
     let want = std::vec![
         (cls[0], x, CaptureKind::ByRef),
@@ -399,7 +442,13 @@ fn an_if_let_binding_in_a_closure_is_not_a_capture() {
     let d: Vec<_> = c.diags.iter().map(|d| (d.code, d.at)).collect();
     assert_eq!(d, Vec::new());
     let caps: Vec<_> = (0..c.captures.len())
-        .map(|i| (c.captures.column::<0>()[i], c.captures.column::<1>()[i], c.captures.column::<2>()[i]))
+        .map(|i| {
+            (c.captures.column::<0>()[i], c.captures.column::<1>()[i], c.captures.column::<2>()[i])
+        })
         .collect();
-    assert_eq!(caps, std::vec![(cl, o, CaptureKind::ByValue)], "captures: (closure, binding, mode)");
+    assert_eq!(
+        caps,
+        std::vec![(cl, o, CaptureKind::ByValue)],
+        "captures: (closure, binding, mode)"
+    );
 }

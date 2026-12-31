@@ -1,11 +1,12 @@
 use super::{ITEM_RECOVERY_SET, item_or_macro};
 use crate::SyntaxKind::{
-    ASSOC_ITEM_LIST, BANG, BY_KW, COLON, COLON2, COMMA, CONST_KW, EOF, EQ, FOR_KW, IDENT, IMPL, IMPL_DELEGATE, IMPL_KW, LIFETIME_IDENT,
-    L_ANGLE, L_CURLY, POUND, R_ANGLE, R_CURLY, SEMICOLON, TRAIT,
-    TRAIT_KW, UNSAFE_KW,
+    ASSOC_ITEM_LIST, BANG, BY_KW, COLON, COLON2, COMMA, CONST_KW, EOF, EQ, FOR_KW, IDENT, IMPL,
+    IMPL_DELEGATE, IMPL_KW, L_ANGLE, L_CURLY, LIFETIME_IDENT, POUND, R_ANGLE, R_CURLY, SEMICOLON,
+    TRAIT, TRAIT_KW, UNSAFE_KW,
 };
 use crate::grammar::{
-    Marker, Parser, Sink, attributes, error_block, expressions, generic_params, name_r, paths, types,
+    Marker, Parser, Sink, attributes, error_block, expressions, generic_params, name_r, paths,
+    types,
 };
 
 // test trait_item
@@ -154,17 +155,8 @@ pub(crate) fn impl_item<S: Sink>(p: &mut Parser<'_, S>, stop_on_r_curly: bool) {
     item_or_macro(p, stop_on_r_curly, false, false);
 }
 
-
-
-
-
-
-
 /// Parses `comptime for <ident> in <expr> { <assoc-items>* }` inside an `impl` block
 /// (Blaze edition / extensions gated, bounded by parser recursion depth).
-
-
-
 
 // test impl_type_params
 // impl<const N: u32> Bar<N> {}
@@ -186,9 +178,8 @@ fn not_a_qualified_path<S: Sink>(p: &Parser<'_, S>) -> bool {
     // because this is what almost always expected in practice, qualified paths in impls
     // (`impl <Type>::AssocTy { ... }`) aren't even allowed by type checker at the moment.
     // Both `<out T>` and `<u8 is 1 as Tr>` start with two identifiers.
-    let after_name = |n| {
-        matches!(p.nth(n), R_ANGLE | COMMA | EQ) || (p.nth(n) == COLON && !p.nth_at(n, COLON2))
-    };
+    let after_name =
+        |n| matches!(p.nth(n), R_ANGLE | COMMA | EQ) || (p.nth(n) == COLON && !p.nth_at(n, COLON2));
     [POUND, R_ANGLE, CONST_KW].contains(&p.nth(1))
         || (generic_params::variance(p, 1) && after_name(3))
         || ([LIFETIME_IDENT, IDENT].contains(&p.nth(1)) && after_name(2))
@@ -240,10 +231,16 @@ mod tests {
             let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
             assert!(errors.is_empty(), "{src}: {errors:?}");
             assert_eq!(tree.iter().filter(|s| s.as_str() == "TYPE_PARAM").count(), types, "{src}");
-            assert_eq!(tree.iter().filter(|s| s.as_str() == "CONST_PARAM").count(), constants, "{src}");
+            assert_eq!(
+                tree.iter().filter(|s| s.as_str() == "CONST_PARAM").count(),
+                constants,
+                "{src}"
+            );
         }
         // Source-aware lowering validates the spelling of a modifier.
-        for src in ["struct S<inv T>;", "struct S<out T>;", "struct S<in T>;", "struct S<comptime N: T>;"] {
+        for src in
+            ["struct S<inv T>;", "struct S<out T>;", "struct S<in T>;", "struct S<comptime N: T>;"]
+        {
             let (_, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
             assert!(!errors.is_empty(), "{src}");
         }
@@ -292,7 +289,10 @@ mod tests {
             let input = lexed.to_input(Edition::Edition2024);
             let output = entry.parse(input.tokens().with_extensions(ext));
             assert!(output.iter().any(|s| matches!(s, Step::Error { .. })), "{src}");
-            assert!(!output.iter().any(|s| matches!(s, Step::Enter { kind: SPEC_CLAUSE })), "{src}");
+            assert!(
+                !output.iter().any(|s| matches!(s, Step::Enter { kind: SPEC_CLAUSE })),
+                "{src}"
+            );
         }
     }
 
@@ -326,8 +326,7 @@ mod tests {
         "#;
 
         {
-            let (tree, errors) =
-                parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
+            let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, Extensions::NONE);
             assert!(!errors.is_empty(), "{errors:#?}\n{tree:#?}");
             assert!(!tree.iter().any(|it| *it == "SPEC_CLAUSE"), "{tree:#?}");
             assert_eq!(
@@ -341,10 +340,7 @@ mod tests {
         // items while leaving ordinary `fn law` / `fn proof` methods 100% untouched.
         for edition in Edition::iter() {
             let (_, errors) = parse_with_extensions(src, edition, Extensions::NONE);
-            assert!(
-                !errors.is_empty(),
-                "plain Rust {edition:?} must reject `law`/`proof` syntax"
-            );
+            assert!(!errors.is_empty(), "plain Rust {edition:?} must reject `law`/`proof` syntax");
 
             let plain = r#"
                 trait Plain {

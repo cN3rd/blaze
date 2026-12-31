@@ -38,7 +38,11 @@ fn core_f128_constants() {
     w.konst("TENTH", "f128", "0.1_f128");
     w.konst("MAX_BITS", "u128", "to_bits(MAX)");
     w.konst("ROUND_TRIP", "bool", "from_bits(0x7ffe_ffff_ffff_ffff_ffff_ffff_ffff_ffff) == MAX");
-    w.konst("ORDERED", "bool", "MIN < -1.0 && MIN_POSITIVE > 0.0 && EPSILON < 1.0 && !(NAN == NAN)");
+    w.konst(
+        "ORDERED",
+        "bool",
+        "MIN < -1.0 && MIN_POSITIVE > 0.0 && EPSILON < 1.0 && !(NAN == NAN)",
+    );
     w.konst("AS_U8", "u8", "3.9_f128 as u8");
     w.konst("AS_F64", "f64", "0.1_f128 as f64");
     w.assert_build();

@@ -4,14 +4,14 @@
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use blaze_ladder::front2::source::{NamesSource as _, Records};
-use crossbeam_utils::CachePadded;
-use std::vec::Vec;
 use blaze_cli_core::status::{
     ActiveGroupRef, ActiveItemRef, Activity, MAX_GROUP_ITEMS, RUN_EVERY_MS, Step, Watch, WorkKind,
 };
+use blaze_ladder::front2::source::{NamesSource as _, Records};
 use blaze_typeck::ItemKey;
+use crossbeam_utils::CachePadded;
 use std::time::Instant;
+use std::vec::Vec;
 
 use super::sched::MAX_WORKERS;
 use crate::engine_status::{Label, SlotHandle};
@@ -83,8 +83,13 @@ impl ActiveWorkerSlots {
     /// Samples up to [`MAX_GROUP_ITEMS`] slowest currently active `(row, elapsed_ms)` entries
     /// (descending by `elapsed_ms`, ties broken deterministically by lowest worker index) plus
     /// the total count of active slots.
-    pub(crate) fn sample_top(&self, now_ms: u64) -> ([Option<(usize, u64)>; MAX_GROUP_ITEMS], usize) {
-        const { assert!(MAX_GROUP_ITEMS <= 64); }
+    pub(crate) fn sample_top(
+        &self,
+        now_ms: u64,
+    ) -> ([Option<(usize, u64)>; MAX_GROUP_ITEMS], usize) {
+        const {
+            assert!(MAX_GROUP_ITEMS <= 64);
+        }
         let mut top: [Option<(usize, u64)>; MAX_GROUP_ITEMS] = [None; MAX_GROUP_ITEMS];
         if !self.enabled {
             return (top, 0);
@@ -99,7 +104,9 @@ impl ActiveWorkerSlots {
             let started = slot.started_ms.load(Ordering::Relaxed);
             let elapsed = now_ms.saturating_sub(started);
             active = active.saturating_add(1);
-            if let Some(at) = top.iter().position(|existing| existing.map_or(true, |(_, e)| elapsed > e)) {
+            if let Some(at) =
+                top.iter().position(|existing| existing.map_or(true, |(_, e)| elapsed > e))
+            {
                 top.copy_within(at..MAX_GROUP_ITEMS - 1, at + 1);
                 if let Some(cell) = top.get_mut(at) {
                     *cell = Some((row, elapsed));
@@ -112,23 +119,13 @@ impl ActiveWorkerSlots {
 
 /// Unified live progress sink for any closure walk (native AOT, proc-macro, `build.rs`).
 pub(crate) enum WalkProgress<'a> {
-
     /// Updates one `Board` slot in place (`<prefix> · <phase> <done>/<total> · <slowest_item>`).
     /// Used by `native_module_compile.rs` (`proc-macro` and `build.rs` inside `engine_scripts.rs`).
-    Slot {
-        handle: SlotHandle<'a>,
-        prefix: &'a str,
-        phase: &'static str,
-    },
+    Slot { handle: SlotHandle<'a>, prefix: &'a str, phase: &'static str },
     /// Emits multi-item [`Step::Activity`] snapshots to [`Watch`] (up to 3 active items with
     /// per-item `elapsed_ms`, `+N` extra, `(done, total)` progress bar, active worker count).
     /// Used by `build/walk.rs` (`blaze build --release` / `--standalone`).
-    Screen {
-        watch: &'a dyn Watch,
-        verb: &'static str,
-        hint: &'static str,
-        bin: &'a str,
-    },
+    Screen { watch: &'a dyn Watch, verb: &'static str, hint: &'static str, bin: &'a str },
 }
 
 impl WalkProgress<'_> {
@@ -164,7 +161,12 @@ pub(crate) fn format_slot_label(
 
 /// Writes a concise item path into `out` while preferring to keep the leaf `name` intact within
 /// `max_bytes` (zero heap allocation).
-pub(crate) fn write_short_path(mod_path: Option<&str>, name: Option<&str>, max_bytes: usize, out: &mut Label) {
+pub(crate) fn write_short_path(
+    mod_path: Option<&str>,
+    name: Option<&str>,
+    max_bytes: usize,
+    out: &mut Label,
+) {
     let m = mod_path.filter(|s| !s.is_empty());
     let n = name.filter(|s| !s.is_empty());
     match (m, n) {
@@ -172,7 +174,8 @@ pub(crate) fn write_short_path(mod_path: Option<&str>, name: Option<&str>, max_b
             if m.len().saturating_add(2).saturating_add(n.len()) <= max_bytes {
                 let _ = write!(out, "{m}::{n}");
             } else if let Some(last) = m.rsplit("::").next().filter(|last| {
-                !last.is_empty() && last.len().saturating_add(2).saturating_add(n.len()) <= max_bytes
+                !last.is_empty()
+                    && last.len().saturating_add(2).saturating_add(n.len()) <= max_bytes
             }) {
                 let _ = write!(out, "{last}::{n}");
             } else {
@@ -320,10 +323,13 @@ impl<'a> ProgressReporter<'a> {
                     u32::try_from(total).unwrap_or(u32::MAX),
                 ));
                 let active_cap = slots.capacity().max(1);
-                let active_total = u32::try_from(active_slots.max(in_flight.min(active_cap)).max(1)).unwrap_or(u32::MAX);
+                let active_total =
+                    u32::try_from(active_slots.max(in_flight.min(active_cap)).max(1))
+                        .unwrap_or(u32::MAX);
                 if count == 0 {
                     let items = [ActiveItemRef { label: bin, elapsed_ms: now_ms }];
-                    let groups = [ActiveGroupRef { kind: WorkKind::Blaze, items: &items, extra: 0 }];
+                    let groups =
+                        [ActiveGroupRef { kind: WorkKind::Blaze, items: &items, extra: 0 }];
                     watch.see(Step::Activity(Activity {
                         verb,
                         progress,
@@ -332,7 +338,8 @@ impl<'a> ProgressReporter<'a> {
                         groups: &groups,
                     }));
                 } else {
-                    let mut item_refs = [ActiveItemRef { label: "", elapsed_ms: 0 }; MAX_GROUP_ITEMS];
+                    let mut item_refs =
+                        [ActiveItemRef { label: "", elapsed_ms: 0 }; MAX_GROUP_ITEMS];
                     for i in 0..count {
                         if let (Some(dst), Some(lbl), Some(&ms)) =
                             (item_refs.get_mut(i), labels.get(i), elapsed.get(i))
@@ -340,7 +347,8 @@ impl<'a> ProgressReporter<'a> {
                             *dst = ActiveItemRef { label: lbl.as_str(), elapsed_ms: ms };
                         }
                     }
-                    let extra = u16::try_from(active_slots.saturating_sub(count)).unwrap_or(u16::MAX);
+                    let extra =
+                        u16::try_from(active_slots.saturating_sub(count)).unwrap_or(u16::MAX);
                     let groups = [ActiveGroupRef {
                         kind: WorkKind::Blaze,
                         items: item_refs.get(..count).unwrap_or(&[]),
@@ -370,15 +378,16 @@ mod tests {
     use core::fmt::Write as _;
     use core::time::Duration;
 
-    use blaze_engine::Stage;
     use blaze_cli_core::status::{Activity, MAX_GROUP_ITEMS, RUN_EVERY_MS, Step, Watch, WorkKind};
+    use blaze_engine::Stage;
 
-    use super::{ActiveWorkerSlots, ProgressReporter, WalkProgress, format_slot_label, write_short_path};
+    use super::{
+        ActiveWorkerSlots, ProgressReporter, WalkProgress, format_slot_label, write_short_path,
+    };
     use crate::engine_status::{Asking, Board, Heading, Label, write_status};
 
     #[test]
     fn active_worker_slots_ranks_slowest_three_and_noop_when_disabled() {
-
         // Enabled slots rank slowest-first with deterministic lowest-worker tie-breaking.
         let slots = ActiveWorkerSlots::new(6, true);
         assert!(slots.is_enabled());
@@ -410,7 +419,8 @@ mod tests {
 
     #[test]
     fn format_slot_label_and_write_short_path_fit_within_96_bytes() {
-        let with_item = format_slot_label("serde_derive", "compiling", 42, 318, Some("deserialize_struct"));
+        let with_item =
+            format_slot_label("serde_derive", "compiling", 42, 318, Some("deserialize_struct"));
         assert_eq!(with_item.as_str(), "serde_derive · compiling 42/318 · deserialize_struct");
 
         let without_item = format_slot_label("serde_derive", "compiling", 0, 12, None);
@@ -454,9 +464,11 @@ mod tests {
         slots.begin(0, 7, 100);
         slots.begin(1, 3, 20); // slower -> should be picked for Slot label
 
-        let reporter = ProgressReporter::new(
-            WalkProgress::Slot { handle, prefix: "serde_derive", phase: "compiling" },
-        );
+        let reporter = ProgressReporter::new(WalkProgress::Slot {
+            handle,
+            prefix: "serde_derive",
+            phase: "compiling",
+        });
         reporter.report_at(250, &slots, 42, 318, 2, |row, out| {
             let name = if row == 3 { "deserialize_struct" } else { "helper" };
             let _ = out.write_str(name);
@@ -477,7 +489,15 @@ mod tests {
 
     struct CaptureWatch {
         want_paths: bool,
-        events: RefCell<std::vec::Vec<(std::string::String, Option<(u32, u32)>, u32, u16, std::vec::Vec<(std::string::String, u64)>)>>,
+        events: RefCell<
+            std::vec::Vec<(
+                std::string::String,
+                Option<(u32, u32)>,
+                u32,
+                u16,
+                std::vec::Vec<(std::string::String, u64)>,
+            )>,
+        >,
     }
 
     impl Watch for CaptureWatch {
@@ -491,7 +511,13 @@ mod tests {
                         items.push((std::string::String::from(it.label), it.elapsed_ms));
                     }
                 }
-                self.events.borrow_mut().push((std::string::String::from(verb), progress, active, extra, items));
+                self.events.borrow_mut().push((
+                    std::string::String::from(verb),
+                    progress,
+                    active,
+                    extra,
+                    items,
+                ));
             }
         }
 
@@ -510,9 +536,12 @@ mod tests {
         slots.begin(3, 3, 30);
         slots.begin(4, 4, 40);
 
-        let mut reporter = ProgressReporter::new(
-            WalkProgress::Screen { watch: &watch, verb: "building", hint: "compiling", bin: "rg" },
-        );
+        let mut reporter = ProgressReporter::new(WalkProgress::Screen {
+            watch: &watch,
+            verb: "building",
+            hint: "compiling",
+            bin: "rg",
+        });
         assert!(reporter.is_active());
 
         // First call at t=100ms emits immediately.
@@ -547,9 +576,12 @@ mod tests {
 
         // Control: unwatched Screen (`paths() == false`) is inactive and emits nothing.
         let silent = CaptureWatch { want_paths: false, events: RefCell::new(std::vec::Vec::new()) };
-        let mut silent_rep = ProgressReporter::new(
-            WalkProgress::Screen { watch: &silent, verb: "building", hint: "compiling", bin: "rg" },
-        );
+        let mut silent_rep = ProgressReporter::new(WalkProgress::Screen {
+            watch: &silent,
+            verb: "building",
+            hint: "compiling",
+            bin: "rg",
+        });
         assert!(!silent_rep.is_active());
         silent_rep.maybe_report_at(200, &slots, 20, 100, 5, |_, _| {});
         assert!(silent.events.borrow().is_empty());
@@ -557,32 +589,47 @@ mod tests {
 
     #[test]
     fn walk_progress_screen_caps_in_flight_to_worker_slots_capacity() {
-
         // 4-vCPU Linux runner: 3 walk workers with PER_WORKER_IN_FLIGHT = 4 -> 12 in-flight jobs
         // must report at most 3 active workers (never 12).
-        let watch_linux = CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
+        let watch_linux =
+            CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
         let slots_linux = ActiveWorkerSlots::new(3, true);
         slots_linux.begin(0, 1, 0);
         slots_linux.begin(1, 2, 0);
-        let mut rep_linux = ProgressReporter::new(
-            WalkProgress::Screen { watch: &watch_linux, verb: "compiling", hint: "lowering", bin: "blaze" },
-        );
+        let mut rep_linux = ProgressReporter::new(WalkProgress::Screen {
+            watch: &watch_linux,
+            verb: "compiling",
+            hint: "lowering",
+            bin: "blaze",
+        });
         rep_linux.maybe_report_at(100, &slots_linux, 10, 100, 12, |row, out| {
             let _ = write!(out, "fn_{row}");
         });
-        assert_eq!(watch_linux.events.borrow()[0].2, 3, "must cap reported workers to slots capacity (3), not in_flight (12)");
+        assert_eq!(
+            watch_linux.events.borrow()[0].2,
+            3,
+            "must cap reported workers to slots capacity (3), not in_flight (12)"
+        );
 
         // 3-vCPU macOS runner: 2 walk workers with PER_WORKER_IN_FLIGHT = 4 -> 8 in-flight jobs
         // must report at most 2 active workers (never 8).
-        let watch_mac = CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
+        let watch_mac =
+            CaptureWatch { want_paths: true, events: RefCell::new(std::vec::Vec::new()) };
         let slots_mac = ActiveWorkerSlots::new(2, true);
         slots_mac.begin(0, 1, 0);
-        let mut rep_mac = ProgressReporter::new(
-            WalkProgress::Screen { watch: &watch_mac, verb: "compiling", hint: "lowering", bin: "blaze" },
-        );
+        let mut rep_mac = ProgressReporter::new(WalkProgress::Screen {
+            watch: &watch_mac,
+            verb: "compiling",
+            hint: "lowering",
+            bin: "blaze",
+        });
         rep_mac.maybe_report_at(100, &slots_mac, 5, 100, 8, |row, out| {
             let _ = write!(out, "fn_{row}");
         });
-        assert_eq!(watch_mac.events.borrow()[0].2, 2, "must cap reported workers to slots capacity (2), not in_flight (8)");
+        assert_eq!(
+            watch_mac.events.borrow()[0].2,
+            2,
+            "must cap reported workers to slots capacity (2), not in_flight (8)"
+        );
     }
 }

@@ -98,7 +98,9 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use crate::cell_table::CellTable;
-use crate::engine::{Answer, Cause, CellId, EngineError, Gen, Phase, Plant, Planned, Row, SMap, SSet, SVec, Stage};
+use crate::engine::{
+    Answer, Cause, CellId, EngineError, Gen, Phase, Planned, Plant, Row, SMap, SSet, SVec, Stage,
+};
 use crate::last::{BatchReads, Found, LastAnswer, LastError, LastRow, Touched, collect_column};
 use crate::pages::bep7::{sat_u32, sat_u64};
 use crate::readers::{NameKey, ReaderEdits, canonicalize, merge_readers};
@@ -344,7 +346,9 @@ impl ReadAudit {
         answer.visit_rows(|reader| {
             if answer.row_facts(reader)?.is_some_and(|row| row.phase.stage == Stage::Heads) {
                 audit.heads = audit.heads.checked_add(1).ok_or(LastError::CertificateCount {
-                    task: reader, column: "heads", previous: u32::MAX,
+                    task: reader,
+                    column: "heads",
+                    previous: u32::MAX,
                 })?;
             }
             for cell in answer.read_cells(reader)?.into_iter().flatten() {
@@ -362,7 +366,12 @@ impl ReadAudit {
     }
 
     pub fn record(&self, base: Key) -> ReadAuditRecord<impl Iterator<Item = (Name, CellId)> + '_> {
-        ReadAuditRecord { base, heads: sat_u64(self.heads), signatures: self.signatures, missing: self.missing.iter().copied() }
+        ReadAuditRecord {
+            base,
+            heads: sat_u64(self.heads),
+            signatures: self.signatures,
+            missing: self.missing.iter().copied(),
+        }
     }
 
     pub(crate) fn from_answer(answer: &Answer<'_>) -> Self {
@@ -443,8 +452,11 @@ impl ReadAudit {
                 self.signatures.checked_add(1)
             } else {
                 self.signatures.checked_sub(1)
-            }.ok_or(LastError::CertificateCount {
-                task: reader, column: "undefined signature reads", previous: u32::try_from(self.signatures).unwrap_or(u32::MAX),
+            }
+            .ok_or(LastError::CertificateCount {
+                task: reader,
+                column: "undefined signature reads",
+                previous: u32::try_from(self.signatures).unwrap_or(u32::MAX),
             })?;
         } else {
             self.ordinary_membership(reader, id, missing);
@@ -453,9 +465,14 @@ impl ReadAudit {
     }
 
     fn ordinary_membership(&mut self, reader: Name, id: CellId, missing: bool) {
-        let changed = if missing { self.missing.insert((reader, id)) } else { self.missing.remove(&(reader, id)) };
+        let changed = if missing {
+            self.missing.insert((reader, id))
+        } else {
+            self.missing.remove(&(reader, id))
+        };
         // A failure after all eight reported readers cannot change their examples.
-        self.examples_changed |= changed && !matches!(self.examples.last(), Some(Some((last, _))) if reader > *last);
+        self.examples_changed |=
+            changed && !matches!(self.examples.last(), Some(Some((last, _))) if reader > *last);
     }
 
     /// First reclassify standing memberships whose definer or cell changed presence.
@@ -467,13 +484,24 @@ impl ReadAudit {
         let has_cell = |id: &CellId| {
             work.cells.get(id).map_or_else(|| before.cells.contains_key(id), Option::is_some)
         };
-        self.examples_changed |= self.examples.iter().flatten().any(|(reader, _)| work.rows.contains_key(reader));
+        self.examples_changed |=
+            self.examples.iter().flatten().any(|(reader, _)| work.rows.contains_key(reader));
         for (&name, row) in work.rows.iter() {
             let old = before.rows.get(&name);
-            self.heads = self.heads.checked_sub(usize::from(old.is_some_and(|r| r.phase.stage == Stage::Heads)))
+            self.heads = self
+                .heads
+                .checked_sub(usize::from(old.is_some_and(|r| r.phase.stage == Stage::Heads)))
                 .ok_or(LastError::CertificateCount { task: name, column: "heads", previous: 0 })?;
-            self.heads = self.heads.checked_add(usize::from(row.as_ref().is_some_and(|r| r.phase.stage == Stage::Heads)))
-                .ok_or(LastError::CertificateCount { task: name, column: "heads", previous: u32::MAX })?;
+            self.heads = self
+                .heads
+                .checked_add(usize::from(
+                    row.as_ref().is_some_and(|r| r.phase.stage == Stage::Heads),
+                ))
+                .ok_or(LastError::CertificateCount {
+                    task: name,
+                    column: "heads",
+                    previous: u32::MAX,
+                })?;
             if old.is_some() == row.is_some() || work.plant == Plant::SkipDefinerReaders {
                 continue;
             }
@@ -621,7 +649,9 @@ impl<'a> Answer<'a> {
             let mut count = 0u64;
             self.visit_rows(|task| {
                 count = count.checked_add(1).ok_or(LastError::CertificateCount {
-                    task, column: "rows", previous: u32::MAX,
+                    task,
+                    column: "rows",
+                    previous: u32::MAX,
                 })?;
                 Ok(())
             })?;
@@ -630,17 +660,27 @@ impl<'a> Answer<'a> {
             sat_u64(self.rows.len())
         };
         let edges = rows.saturating_mul(sat_u64(crate::READS_CAP));
-        for (field, count, limit) in [("heads", record.heads, rows), ("undefined signature reads", record.signatures, edges)] {
+        for (field, count, limit) in
+            [("heads", record.heads, rows), ("undefined signature reads", record.signatures, edges)]
+        {
             if count > limit {
                 return Err(EngineError::AuditCount { base, field, count, limit });
             }
         }
         let Ok(heads) = usize::try_from(record.heads) else {
-            return Err(EngineError::AuditCount { base, field: "heads", count: record.heads, limit: sat_u64(usize::MAX) });
+            return Err(EngineError::AuditCount {
+                base,
+                field: "heads",
+                count: record.heads,
+                limit: sat_u64(usize::MAX),
+            });
         };
         let mut audit = ReadAudit {
-            heads, signatures: record.signatures,
-            missing: BTreeSet::new(), examples: [None; 8], examples_changed: false,
+            heads,
+            signatures: record.signatures,
+            missing: BTreeSet::new(),
+            examples: [None; 8],
+            examples_changed: false,
         };
         let mut last = None;
         // Generation rows have no seen digests. Decode each reader's delta-coded
@@ -654,7 +694,9 @@ impl<'a> Answer<'a> {
                 }
             }
             if last.is_some_and(|pair| pair >= (reader, id))
-                || id.of.kind == Kind::Signature || self.row_facts(id.of)?.is_some() || self.has_cell(&id)?
+                || id.of.kind == Kind::Signature
+                || self.row_facts(id.of)?.is_some()
+                || self.has_cell(&id)?
                 || !reads.contains(&id)
             {
                 return Err(EngineError::AuditWitness { base, reader, cell: id });
@@ -789,7 +831,9 @@ impl Work {
             return Err(error);
         }
         if self.base_serial != answer.serial || self.serial <= self.base_serial {
-            return Err(LastError::Pages(crate::pages::PagesError::Base { serial: self.base_serial }));
+            return Err(LastError::Pages(crate::pages::PagesError::Base {
+                serial: self.base_serial,
+            }));
         }
         Ok(())
     }
@@ -824,7 +868,8 @@ impl Work {
         }
         let mut read_audit = answer.read_audit.take();
         if let Some(Ok(audit)) = read_audit.as_mut() {
-            let advanced = if cold { audit.advance_cold(&self) } else { audit.advance(answer, &self) };
+            let advanced =
+                if cold { audit.advance_cold(&self) } else { audit.advance(answer, &self) };
             if let Err(error) = advanced {
                 answer.read_audit = Some(Err(error.clone()));
                 return Err(error);
@@ -961,7 +1006,10 @@ impl<'a> Fold for Answer<'a> {
 
 /// The walk `Plant::LinearSaw` restores: what the first read matching `is` holds, and the reads
 /// compared to reach it (all of them when none matches).
-pub(crate) fn walked<C, T>(reads: impl Iterator<Item = (C, T)>, mut is: impl FnMut(&C) -> bool) -> (Option<T>, u32) {
+pub(crate) fn walked<C, T>(
+    reads: impl Iterator<Item = (C, T)>,
+    mut is: impl FnMut(&C) -> bool,
+) -> (Option<T>, u32) {
     let mut compared = 0u32;
     for (read, what) in reads {
         compared = compared.saturating_add(1);
@@ -1042,7 +1090,6 @@ impl<L: LastAnswer> Overlay<L> {
             }
         }
         let work = Work {
-
             base_serial,
             refusal: None,
             serial,
@@ -1133,7 +1180,8 @@ impl<L: LastAnswer> Overlay<L> {
     /// Whether `name` is a made record no plan lists: re-validated only while still needed
     /// (engine.rs invariant 10).
     pub fn made_only(&self, name: Name) -> Result<bool, EngineError> {
-        Ok(!self.work.owed_tasks.contains_key(&name) && self.row(name)?.is_some_and(|row| row.inline))
+        Ok(!self.work.owed_tasks.contains_key(&name)
+            && self.row(name)?.is_some_and(|row| row.inline))
     }
 
     /// The cells `name`'s row defines, by cell; none for no row.
@@ -1251,7 +1299,8 @@ impl<L: LastAnswer> Overlay<L> {
             let Some((facts, fast_reads, fast_defines, last_has_grown)) = fast else {
                 return Ok(None);
             };
-            let mut taken = Taken { facts, reads: fast_reads, defines: fast_defines, from_last: true };
+            let mut taken =
+                Taken { facts, reads: fast_reads, defines: fast_defines, from_last: true };
             taken.defines.sort_unstable_by_key(|(cell, _)| *cell);
             let has_grown = last_has_grown || self.work.by_file.contains_key(&name);
             let _ = self.work.rows.insert(name, None);
@@ -1324,7 +1373,9 @@ impl<L: LastAnswer> Overlay<L> {
                         Some(cell) if self.plant == Plant::GenSawIgnoresRequest => {
                             self.last.moved(cell) <= row_serial
                         }
-                        Some(cell) => !self.moved_now(id, cell) && self.last.moved(cell) <= row_serial,
+                        Some(cell) => {
+                            !self.moved_now(id, cell) && self.last.moved(cell) <= row_serial
+                        }
                     };
                     if !saw {
                         pending.push(*id);
@@ -1405,7 +1456,11 @@ impl<L: LastAnswer> Overlay<L> {
     /// The first read of `name`'s row, in its read order, whose cell moved since the row saw it,
     /// and how many reads were looked up to find it: the walk stops there (engine.rs invariant 9).
     /// `reverse` walks from the last read: `Plant::LaterReadFirst` alone. No row: nothing moved.
-    pub fn first_moved(&self, name: Name, reverse: bool) -> Result<(Option<Cause>, u32), EngineError> {
+    pub fn first_moved(
+        &self,
+        name: Name,
+        reverse: bool,
+    ) -> Result<(Option<Cause>, u32), EngineError> {
         // Infallible iterators and cell queries may return placeholders while
         // recording a page failure. No such walk can certify a standing row.
         let result = self.first_moved_inner(name, reverse)?;
@@ -1413,7 +1468,11 @@ impl<L: LastAnswer> Overlay<L> {
         Ok(result)
     }
 
-    fn first_moved_inner(&self, name: Name, reverse: bool) -> Result<(Option<Cause>, u32), EngineError> {
+    fn first_moved_inner(
+        &self,
+        name: Name,
+        reverse: bool,
+    ) -> Result<(Option<Cause>, u32), EngineError> {
         if let Some(slot) = self.work.rows.get(&name) {
             let Some(row) = slot else { return Ok((None, 0)) };
             let mut compared = 0u32;
@@ -1431,9 +1490,13 @@ impl<L: LastAnswer> Overlay<L> {
         let Some(task) = self.last.task(&name) else { return Ok((None, 0)) };
         let Some(facts) = self.last_facts(task)? else { return Ok((None, 0)) };
         match self.last.seen(task) {
-            Some(seen) => self.walk(name, facts.serial, seen.map(|(cell, saw)| (cell, Some(saw))), reverse),
+            Some(seen) => {
+                self.walk(name, facts.serial, seen.map(|(cell, saw)| (cell, Some(saw))), reverse)
+            }
             None => match self.last.reads(task) {
-                Some(reads) => self.walk(name, facts.serial, reads.map(|cell| (cell, None)), reverse),
+                Some(reads) => {
+                    self.walk(name, facts.serial, reads.map(|cell| (cell, None)), reverse)
+                }
                 None => Ok((None, 0)),
             },
         }
@@ -1475,7 +1538,13 @@ impl<L: LastAnswer> Overlay<L> {
     /// the form kept what the row saw, else by generation (the module's "Generations": moved in
     /// the last answer after the row, or left another digest by this request; its `was` is then
     /// the last answer's digest).
-    fn moved_read(&self, name: Name, serial: Gen, cell: L::Cell, saw: Option<ContentId>) -> Result<Option<Cause>, EngineError> {
+    fn moved_read(
+        &self,
+        name: Name,
+        serial: Gen,
+        cell: L::Cell,
+        saw: Option<ContentId>,
+    ) -> Result<Option<Cause>, EngineError> {
         let id = self.id_of(cell, name)?;
         let now = self.digest(&id);
         Ok(match saw {
@@ -1526,7 +1595,9 @@ impl<L: LastAnswer> Overlay<L> {
         // Only retired and owed cells can be queried. A wide reader may
         // reference millions of unrelated cells, which must not be retained.
         let target = |id: &CellId| {
-            owed.and_then(|cells| cells.get(id)).copied().or_else(|| self.cell_tombstoned(id).then_some(ABSENT))
+            owed.and_then(|cells| cells.get(id))
+                .copied()
+                .or_else(|| self.cell_tombstoned(id).then_some(ABSENT))
         };
         if let Some(slot) = self.work.rows.get(&reader) {
             let Some(row) = slot else { return Ok(BatchRow::Missing) };
@@ -1588,7 +1659,9 @@ impl<L: LastAnswer> Overlay<L> {
             BatchRow::Made { generation, matches, .. } => {
                 let current = match generation {
                     None => true,
-                    Some(serial) => cell.last_cell.is_some() && !cell.moved_now && cell.last_moved <= *serial,
+                    Some(serial) => {
+                        cell.last_cell.is_some() && !cell.moved_now && cell.last_moved <= *serial
+                    }
                 };
                 Ok(Some(current && matches.contains(&cell.id)))
             }
@@ -1596,12 +1669,18 @@ impl<L: LastAnswer> Overlay<L> {
     }
 
     /// [`Self::saw`] using precomputed loop-invariant [`SawCell`] state for `cell.id`.
-    pub(crate) fn saw_prepared(&self, reader: Name, cell: &SawCell<L::Cell>) -> Result<(Option<bool>, u32), EngineError> {
+    pub(crate) fn saw_prepared(
+        &self,
+        reader: Name,
+        cell: &SawCell<L::Cell>,
+    ) -> Result<(Option<bool>, u32), EngineError> {
         let linear = self.plant == Plant::LinearSaw;
         if let Some(slot) = self.work.rows.get(&reader) {
             let Some(row) = slot else { return Ok((None, 0)) };
             let (seen, compared) = match linear {
-                true => walked(row.reads.iter().map(|(read, seen)| (*read, *seen)), |read| *read == cell.id),
+                true => walked(row.reads.iter().map(|(read, seen)| (*read, *seen)), |read| {
+                    *read == cell.id
+                }),
                 false => row.try_read_of(&cell.id)?,
             };
             return Ok((Some(seen == Some(cell.now)), compared));
@@ -1626,7 +1705,9 @@ impl<L: LastAnswer> Overlay<L> {
                 Found::ReadAt(serial) if self.plant == Plant::GenSawIgnoresRequest => {
                     (Some(cell.last_moved <= serial), read.compared)
                 }
-                Found::ReadAt(serial) => (Some(!cell.moved_now && cell.last_moved <= serial), read.compared),
+                Found::ReadAt(serial) => {
+                    (Some(!cell.moved_now && cell.last_moved <= serial), read.compared)
+                }
             });
         }
         let Some(facts) = self.last_facts(task)? else { return Ok((None, 0)) };
@@ -1637,14 +1718,19 @@ impl<L: LastAnswer> Overlay<L> {
                 (saw.map_or(Found::NotRead, Found::Saw), compared)
             }
             None => {
-                let (read, compared) = walked(self.last.reads(task).into_iter().flatten().map(|read| (read, ())), |read| *read == last_cell);
+                let (read, compared) = walked(
+                    self.last.reads(task).into_iter().flatten().map(|read| (read, ())),
+                    |read| *read == last_cell,
+                );
                 (read.map_or(Found::NotRead, |()| Found::ReadAt(Serial(facts.serial.0))), compared)
             }
         };
         let saw = match found {
             Found::NotRead => false,
             Found::Saw(seen) => seen == cell.now,
-            Found::ReadAt(serial) if self.plant == Plant::GenSawIgnoresRequest => cell.last_moved <= serial,
+            Found::ReadAt(serial) if self.plant == Plant::GenSawIgnoresRequest => {
+                cell.last_moved <= serial
+            }
             Found::ReadAt(serial) => !cell.moved_now && cell.last_moved <= serial,
         };
         Ok((Some(saw), compared))
@@ -1655,13 +1741,20 @@ impl<L: LastAnswer> Overlay<L> {
     /// and the reads compared to say so: a binary search, O(log reads), in this request's row
     /// (`Row::read_of`) and in the last answer's (`LastAnswer::read_of`). `Plant::LinearSaw`
     /// walks the read list, as before plan row B1.
-    pub fn saw(&self, reader: Name, id: CellId, now: ContentId) -> Result<(Option<bool>, u32), EngineError> {
+    pub fn saw(
+        &self,
+        reader: Name,
+        id: CellId,
+        now: ContentId,
+    ) -> Result<(Option<bool>, u32), EngineError> {
         let linear = self.plant == Plant::LinearSaw;
         if let Some(slot) = self.work.rows.get(&reader) {
             self.check_last()?;
             let Some(row) = slot else { return Ok((None, 0)) };
             let (seen, compared) = match linear {
-                true => walked(row.reads.iter().map(|(read, seen)| (*read, *seen)), |read| *read == id),
+                true => {
+                    walked(row.reads.iter().map(|(read, seen)| (*read, *seen)), |read| *read == id)
+                }
                 false => row.try_read_of(&id)?,
             };
             return Ok((Some(seen == Some(now)), compared));
@@ -1794,7 +1887,9 @@ impl<L: LastAnswer> Overlay<L> {
             }
             if !query_tasks.is_empty() {
                 self.last.for_each_reader_bloom(cell, &query_tasks, |t_idx, bloom| {
-                    if let Some(slot) = query_indices.get(t_idx).and_then(|&index| blooms.get_mut(index)) {
+                    if let Some(slot) =
+                        query_indices.get(t_idx).and_then(|&index| blooms.get_mut(index))
+                    {
                         *slot = Some(bloom);
                     }
                 });
@@ -1837,7 +1932,7 @@ impl<L: LastAnswer> Overlay<L> {
 
     /// The request's writes to the reverse index, at its end (the engine's finish).
     pub fn put_readers(&mut self, mut edits: ReaderEdits) -> Result<(), EngineError> {
-// Within a phase and across waves the live index always answers with the latest
+        // Within a phase and across waves the live index always answers with the latest
         // write. At the fold, omit writes that restored a reader's original membership.
         // A row changed only once emitted a symmetric difference already.
         if !self.replaced_again.is_empty() {
@@ -1862,7 +1957,9 @@ impl<L: LastAnswer> Overlay<L> {
                                             }
                                             Some(ids)
                                         }
-                                        BatchReads::Point | BatchReads::Missing | BatchReads::Seen(..) => None,
+                                        BatchReads::Point
+                                        | BatchReads::Missing
+                                        | BatchReads::Seen(..) => None,
                                     };
                                     entry.insert(ids)
                                 }
@@ -1931,7 +2028,9 @@ impl<L: LastAnswer> Overlay<L> {
             let mut names = Vec::try_with_capacity(members.len())?;
             for &(one, key) in members.iter() {
                 let name = self.name_of(one, file)?;
-                {  names.push(name) };
+                {
+                    names.push(name)
+                };
                 if let Some(key) = key {
                     standing.try_reserve(1).map_err(|error| EngineError::HashAlloc { error })?;
                     standing.insert(NameKey(name), key);
@@ -2210,7 +2309,6 @@ mod cold_apply_tests {
 
         let readers = if use_paired { paired.try_finish() } else { mapped.try_finish() }?;
         Ok(Work {
-
             base_serial: Gen(0),
             refusal: None,
             serial: Gen(1),
@@ -2294,20 +2392,33 @@ mod cold_apply_tests {
                 .apply_to(&mut ans_cold)
                 .map_err(|e| broke_oracle(format_args!("cold fold: {e}")))?;
 
-            let audit_ref = ans_ref.read_audit().map_err(|e| broke_harness(format_args!("ref audit failed: {e}")))?;
-            let audit_cold = ans_cold.read_audit().map_err(|e| broke_oracle(format_args!("cold audit failed: {e}")))?;
+            let audit_ref = ans_ref
+                .read_audit()
+                .map_err(|e| broke_harness(format_args!("ref audit failed: {e}")))?;
+            let audit_cold = ans_cold
+                .read_audit()
+                .map_err(|e| broke_oracle(format_args!("cold audit failed: {e}")))?;
 
             if audit_ref.heads != audit_cold.heads {
-                return Err(broke_oracle(format_args!("heads mismatch: {} vs {}", audit_ref.heads, audit_cold.heads)));
+                return Err(broke_oracle(format_args!(
+                    "heads mismatch: {} vs {}",
+                    audit_ref.heads, audit_cold.heads
+                )));
             }
             if audit_ref.signatures != audit_cold.signatures {
-                return Err(broke_oracle(format_args!("signatures mismatch: {} vs {}", audit_ref.signatures, audit_cold.signatures)));
+                return Err(broke_oracle(format_args!(
+                    "signatures mismatch: {} vs {}",
+                    audit_ref.signatures, audit_cold.signatures
+                )));
             }
             oracle_msg(audit_ref.missing == audit_cold.missing, "missing set mismatch")?;
             oracle_msg(audit_ref.examples == audit_cold.examples, "examples mismatch")?;
             oracle_msg(ans_ref.rows == ans_cold.rows, "rows mismatch")?;
             oracle_msg(ans_ref.cells == ans_cold.cells, "cells mismatch")?;
-            oracle_msg(ans_ref.cells.iter().eq(ans_cold.cells.iter()), "cells iter order mismatch")?;
+            oracle_msg(
+                ans_ref.cells.iter().eq(ans_cold.cells.iter()),
+                "cells iter order mismatch",
+            )?;
             oracle_msg(ans_ref.readers == ans_cold.readers, "readers mismatch")?;
             oracle_msg(ans_ref.by_file == ans_cold.by_file, "by_file mismatch")?;
             oracle_msg(ans_ref.with_findings == ans_cold.with_findings, "with_findings mismatch")?;
@@ -2319,12 +2430,9 @@ mod cold_apply_tests {
     #[test]
     fn invalid_detached_work_cannot_change_the_answer() -> Result<(), EngineError> {
         let id = mk_cell(mk_name(Kind::Given, 1), 1);
-        for (base, next, target, refused) in [
-            (0, 0, 0, false),
-            (u64::MAX, 0, u64::MAX, false),
-            (1, 2, 0, false),
-            (1, 2, 1, true),
-        ] {
+        for (base, next, target, refused) in
+            [(0, 0, 0, false), (u64::MAX, 0, u64::MAX, false), (1, 2, 0, false), (1, 2, 1, true)]
+        {
             for direct in [false, true] {
                 let mut last = Answer::new();
                 last.serial = Gen(base);
@@ -2352,12 +2460,23 @@ mod cold_apply_tests {
     fn refused_cell_lookup_cannot_certify_absence() {
         struct Refused;
         impl crate::StoredPages for Refused {
-            fn page(&self, _: Name) -> Result<Option<&crate::pages::VerifiedPage<'_>>, crate::pages::PagesError> {
+            fn page(
+                &self,
+                _: Name,
+            ) -> Result<Option<&crate::pages::VerifiedPage<'_>>, crate::pages::PagesError>
+            {
                 Err(crate::pages::PagesError::Base { serial: Gen(1) })
             }
-            fn finding(&self, _: Name) -> Option<u32> { None }
-            fn refusal(&self) -> Option<crate::pages::PagesError> { None }
-            fn visit_rows(&self, _: &mut dyn FnMut(Name) -> Result<(), LastError>) -> Result<(), LastError> {
+            fn finding(&self, _: Name) -> Option<u32> {
+                None
+            }
+            fn refusal(&self) -> Option<crate::pages::PagesError> {
+                None
+            }
+            fn visit_rows(
+                &self,
+                _: &mut dyn FnMut(Name) -> Result<(), LastError>,
+            ) -> Result<(), LastError> {
                 Err(LastError::Pages(crate::pages::PagesError::Base { serial: Gen(1) }))
             }
         }
@@ -2425,9 +2544,10 @@ mod cold_apply_tests {
         let mut view = Overlay::new_in(answer, Gen(1), Plant::None)?;
         assert!(view.take_row(name)?.is_some());
         let (answer, work) = view.into_parts();
-        assert!(matches!(answer.fold(work), Err(EngineError::Last {
-            error: LastError::CertificateCount { column: "heads", .. }
-        })));
+        assert!(matches!(
+            answer.fold(work),
+            Err(EngineError::Last { error: LastError::CertificateCount { column: "heads", .. } })
+        ));
         Ok(())
     }
 

@@ -35,7 +35,11 @@ impl fmt::Display for Older {
 
 /// `bytes` when they are form `magic` (or too short to name a form, which the reader refuses
 /// as torn); [`Older`] when their first four bytes name another.
-pub(crate) fn current<'b>(file: &'static str, bytes: &'b [u8], magic: &'static [u8; 4]) -> Result<&'b [u8], Older> {
+pub(crate) fn current<'b>(
+    file: &'static str,
+    bytes: &'b [u8],
+    magic: &'static [u8; 4],
+) -> Result<&'b [u8], Older> {
     if let &[a, b, c, d, ..] = bytes {
         let found = [a, b, c, d];
         if &found != magic {
@@ -101,9 +105,18 @@ impl RecordVersions {
                     .update(&self.body_scope.to_le_bytes())
                     .update(&self.held_bodies.to_le_bytes());
             }
-            Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::Given | Kind::Test
-            | Kind::MacroModule | Kind::Script | Kind::Expansion | Kind::Code | Kind::Lint
-            | Kind::Links | Kind::Native => return base,
+            Kind::Units
+            | Kind::UnitGraph
+            | Kind::Fetch
+            | Kind::Given
+            | Kind::Test
+            | Kind::MacroModule
+            | Kind::Script
+            | Kind::Expansion
+            | Kind::Code
+            | Kind::Lint
+            | Kind::Links
+            | Kind::Native => return base,
         }
         h.finish()
     }
@@ -116,7 +129,10 @@ impl RecordVersions {
 /// `blaze_lint::RuleSet::id`) joins the `FileItems` tool (whether it lists lint units) and the
 /// `Lint` tool (which rules a unit's findings are of): another step or another added rule is
 /// another key for those two kinds alone (rule 65).
-pub(crate) fn tools(producers: &Producers, lints: blaze_lint::RuleSet) -> [Tool; blaze_drive::key::KINDS] {
+pub(crate) fn tools(
+    producers: &Producers,
+    lints: blaze_lint::RuleSet,
+) -> [Tool; blaze_drive::key::KINDS] {
     tools_with_versions(producers, lints, RecordVersions::CURRENT)
 }
 
@@ -135,10 +151,24 @@ pub(crate) fn tools_with_versions(
                 chained[32..].copy_from_slice(&rules);
                 ContentId::of("blaze-cli kind tool with lints 1", &chained)
             }
-            Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::Given | Kind::Test
-            | Kind::MacroModule | Kind::Script | Kind::Expansion | Kind::Code
-            | Kind::Links | Kind::Native | Kind::Surface | Kind::Owners | Kind::CrateScope
-            | Kind::ModuleScope | Kind::Group | Kind::Signature | Kind::ImplBucket
+            Kind::Units
+            | Kind::UnitGraph
+            | Kind::Fetch
+            | Kind::Given
+            | Kind::Test
+            | Kind::MacroModule
+            | Kind::Script
+            | Kind::Expansion
+            | Kind::Code
+            | Kind::Links
+            | Kind::Native
+            | Kind::Surface
+            | Kind::Owners
+            | Kind::CrateScope
+            | Kind::ModuleScope
+            | Kind::Group
+            | Kind::Signature
+            | Kind::ImplBucket
             | Kind::BodyCheck => ContentId::of("blaze-cli kind tool 1", &row),
         };
         with_forms(versions.mix(kind, base))
@@ -185,7 +215,9 @@ pub(crate) fn row_of(kind: Kind) -> Row {
 
 /// `id` chained with every form this build writes: a form's bump is a new key (rule 21).
 fn with_forms(mut id: ContentId) -> Tool {
-    for magic in blaze_drive::FORMATS.iter().map(|(_, magic)| *magic).chain([crate::sweep::LEAVES_MAGIC]) {
+    for magic in
+        blaze_drive::FORMATS.iter().map(|(_, magic)| *magic).chain([crate::sweep::LEAVES_MAGIC])
+    {
         let mut chained = [0u8; 36];
         chained[..32].copy_from_slice(&id.0);
         chained[32..].copy_from_slice(magic);
@@ -204,13 +236,23 @@ mod tests {
     #[test]
     fn another_form_is_older_and_this_form_or_a_torn_one_is_read() {
         let older = current(blaze_paths::checkout::LEAVES, b"BCL1rest", b"BCL2");
-        assert_eq!(older, Err(Older { file: blaze_paths::checkout::LEAVES, found: *b"BCL1", writes: b"BCL2" }));
+        assert_eq!(
+            older,
+            Err(Older { file: blaze_paths::checkout::LEAVES, found: *b"BCL1", writes: b"BCL2" })
+        );
         assert_eq!(
             older.map_err(|error| std::format!("{error}")),
-            Err(std::format!("`{}` is form BCL1, not this build's BCL2: rebuilding it", blaze_paths::checkout::LEAVES))
+            Err(std::format!(
+                "`{}` is form BCL1, not this build's BCL2: rebuilding it",
+                blaze_paths::checkout::LEAVES
+            ))
         );
         assert_eq!(current("f", b"BCL2rest", b"BCL2"), Ok(&b"BCL2rest"[..]));
-        assert_eq!(current("f", b"BC", b"BCL2"), Ok(&b"BC"[..]), "too short to name a form: the reader refuses it");
+        assert_eq!(
+            current("f", b"BC", b"BCL2"),
+            Ok(&b"BC"[..]),
+            "too short to name a form: the reader refuses it"
+        );
     }
 
     /// Only build-bound producers change keys across otherwise identical images.
@@ -248,12 +290,16 @@ mod tests {
 
         let file_name = blaze_drive::Name::file(b"crates/blaze-scope/src/items_record.rs");
         let file_src = ContentId::of("version test file", b"pub const VERSION: u32 = 22;");
-        let base_file_key = blaze_drive::key::task_key(base[Kind::FileItems.index()], file_name, &file_src);
+        let base_file_key =
+            blaze_drive::key::task_key(base[Kind::FileItems.index()], file_name, &file_src);
 
         let bumped_items = tools_with_versions(
             &producers,
             rules,
-            RecordVersions { items_record: RecordVersions::CURRENT.items_record + 1, ..RecordVersions::CURRENT },
+            RecordVersions {
+                items_record: RecordVersions::CURRENT.items_record + 1,
+                ..RecordVersions::CURRENT
+            },
         );
         let bumped_file_key =
             blaze_drive::key::task_key(bumped_items[Kind::FileItems.index()], file_name, &file_src);
@@ -280,7 +326,10 @@ mod tests {
         let bumped_head = tools_with_versions(
             &producers,
             rules,
-            RecordVersions { head_record: RecordVersions::CURRENT.head_record + 1, ..RecordVersions::CURRENT },
+            RecordVersions {
+                head_record: RecordVersions::CURRENT.head_record + 1,
+                ..RecordVersions::CURRENT
+            },
         );
         for kind in [Kind::Signature, Kind::ImplBucket, Kind::BodyCheck] {
             assert_ne!(
@@ -298,7 +347,10 @@ mod tests {
         let bumped_tables = tools_with_versions(
             &producers,
             rules,
-            RecordVersions { tables_head: RecordVersions::CURRENT.tables_head + 1, ..RecordVersions::CURRENT },
+            RecordVersions {
+                tables_head: RecordVersions::CURRENT.tables_head + 1,
+                ..RecordVersions::CURRENT
+            },
         );
         for kind in [Kind::Signature, Kind::ImplBucket, Kind::BodyCheck] {
             assert_ne!(
@@ -311,21 +363,30 @@ mod tests {
         let bumped_names = tools_with_versions(
             &producers,
             rules,
-            RecordVersions { names_record: RecordVersions::CURRENT.names_record + 1, ..RecordVersions::CURRENT },
+            RecordVersions {
+                names_record: RecordVersions::CURRENT.names_record + 1,
+                ..RecordVersions::CURRENT
+            },
         );
         assert_ne!(base[Kind::CrateScope.index()], bumped_names[Kind::CrateScope.index()]);
 
         let bumped_scope = tools_with_versions(
             &producers,
             rules,
-            RecordVersions { scope_record: RecordVersions::CURRENT.scope_record + 1, ..RecordVersions::CURRENT },
+            RecordVersions {
+                scope_record: RecordVersions::CURRENT.scope_record + 1,
+                ..RecordVersions::CURRENT
+            },
         );
         assert_ne!(base[Kind::CrateScope.index()], bumped_scope[Kind::CrateScope.index()]);
 
         let bumped_body_scope = tools_with_versions(
             &producers,
             rules,
-            RecordVersions { body_scope: RecordVersions::CURRENT.body_scope + 1, ..RecordVersions::CURRENT },
+            RecordVersions {
+                body_scope: RecordVersions::CURRENT.body_scope + 1,
+                ..RecordVersions::CURRENT
+            },
         );
         assert_ne!(base[Kind::CrateScope.index()], bumped_body_scope[Kind::CrateScope.index()]);
         assert_ne!(base[Kind::BodyCheck.index()], bumped_body_scope[Kind::BodyCheck.index()]);
@@ -333,7 +394,10 @@ mod tests {
         let bumped_held_bodies = tools_with_versions(
             &producers,
             rules,
-            RecordVersions { held_bodies: RecordVersions::CURRENT.held_bodies + 1, ..RecordVersions::CURRENT },
+            RecordVersions {
+                held_bodies: RecordVersions::CURRENT.held_bodies + 1,
+                ..RecordVersions::CURRENT
+            },
         );
         for kind in [Kind::CrateScope, Kind::ModuleScope, Kind::Group, Kind::BodyCheck] {
             assert_ne!(base[kind.index()], bumped_held_bodies[kind.index()]);

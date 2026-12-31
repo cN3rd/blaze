@@ -7,7 +7,10 @@
 //! changing the runtime behavior. That is, the promoted expression can be evaluated at
 //! compile-time and the resulting value does not contain interior mutability or destructors".
 
-use super::{BodyBuf, Expr, ItemKey, List, Mutbl, PNode, TestWorld, U32, build, function_constant, one, record};
+use super::{
+    BodyBuf, Expr, ItemKey, List, Mutbl, PNode, TestWorld, U32, build, function_constant, one,
+    record,
+};
 
 /// `fn main() -> u32 { *&7 }`: the checker lists `&7` (a literal of `u32`, `Freeze` with no
 /// drop glue); the evaluator's record of it is the four bytes `07 00 00 00`. The built function
@@ -29,7 +32,10 @@ fn a_promoted_vtable_outlives_its_fn() {
     w.promoted.push((r, Some(record(&[7, 0, 0, 0], 2))));
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     let text = blaze_lir::print(built.func.view());
-    assert!(text.contains("bytes \"07000000\"") && text.contains("data_addr"), "a promoted borrow must not point into the frame:\n{text}");
+    assert!(
+        text.contains("bytes \"07000000\"") && text.contains("data_addr"),
+        "a promoted borrow must not point into the frame:\n{text}"
+    );
     assert_eq!(one(&built, &[]), 7);
 
     w.promoted[0].1 = None;
@@ -84,19 +90,27 @@ fn a_promoted_autoref_uses_constant_row_not_frame_temporary() {
     let imp_u32 = ItemKey(200);
     let imp_ref = ItemKey(201);
     let u32_ref_ty = w.ty(u32_ref);
-    { 
+    {
         w.methods.push((
-                blaze_typeck::Shape::Uint(blaze_typeck::UintTy::U32),
-                blaze_typeck::Name::of("read_ref"),
-                blaze_typeck::AssocItem { container: imp_u32, item: ItemKey(20), kind: blaze_typeck::AssocKind::Fn { self_param: true } },
-                u32_t,
-            ));
+            blaze_typeck::Shape::Uint(blaze_typeck::UintTy::U32),
+            blaze_typeck::Name::of("read_ref"),
+            blaze_typeck::AssocItem {
+                container: imp_u32,
+                item: ItemKey(20),
+                kind: blaze_typeck::AssocKind::Fn { self_param: true },
+            },
+            u32_t,
+        ));
         w.methods.push((
-                blaze_typeck::Shape::Ref(Mutbl::Not),
-                blaze_typeck::Name::of("read_ref_ref"),
-                blaze_typeck::AssocItem { container: imp_ref, item: ItemKey(21), kind: blaze_typeck::AssocKind::Fn { self_param: true } },
-                u32_ref_ty,
-            ));
+            blaze_typeck::Shape::Ref(Mutbl::Not),
+            blaze_typeck::Name::of("read_ref_ref"),
+            blaze_typeck::AssocItem {
+                container: imp_ref,
+                item: ItemKey(21),
+                kind: blaze_typeck::AssocKind::Fn { self_param: true },
+            },
+            u32_ref_ty,
+        ));
     }
 
     // Case 1: `7u32.read_ref()` -> `7u32` is autoref-promoted to a constant row.

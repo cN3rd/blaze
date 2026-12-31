@@ -8,9 +8,13 @@ use blaze_launch::wire::run::{Declared, Down, Needed, Symbol as WireSymbol, Up};
 use blaze_launch::wire::{List, RecordId, split};
 use blaze_launch::{Slot, Thread, Tier};
 use blaze_run::{Nanos, SlotId};
-use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, Sealed, declare, encoded, seal};
+use blaze_tier::record::{
+    BasicDeclares, Emitted, Reloc, RelocKind, Sealed, declare, encoded, seal,
+};
 
-use super::{Act, Event, Memory, Outside, Placing, Plant, RecordSource, RunMode, RunModeError, ThreadKey};
+use super::{
+    Act, Event, Memory, Outside, Placing, Plant, RecordSource, RunMode, RunModeError, ThreadKey,
+};
 use crate::code_unwind::Step;
 
 const ADRP_X16: u32 = 0x9000_0010;
@@ -36,14 +40,20 @@ fn close_refuses_a_partial_frame_or_record_even_without_waiters() {
     let mut partial = RunMode::new();
     let cut = wire.as_slice().len() - 1;
     partial.on(Event::Frame(&wire.as_slice()[..cut]), &mut acts).unwrap();
-    assert_eq!(partial.on(Event::Closed, &mut acts), Err(RunModeError::Wire(super::WireError::Short { at: cut })));
+    assert_eq!(
+        partial.on(Event::Closed, &mut acts),
+        Err(RunModeError::Wire(super::WireError::Short { at: cut }))
+    );
 
     let mut mode = RunMode::new();
     mode.on(Event::Frame(wire.as_slice()), &mut acts).unwrap();
-    assert_eq!(mode.on(Event::Closed, &mut acts), Err(RunModeError::Sent {
-        record: id,
-        why: super::SentRefused::Partial { got: 1, total: 2 },
-    }));
+    assert_eq!(
+        mode.on(Event::Closed, &mut acts),
+        Err(RunModeError::Sent {
+            record: id,
+            why: super::SentRefused::Partial { got: 1, total: 2 },
+        })
+    );
 }
 
 #[test]
@@ -148,8 +158,20 @@ fn record() -> Vec<u8> {
             r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let g = r.target(Target { space: Space::Func, symbol: G });
-        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 });
-        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: g, addend: 0 });
+        r.relocs.push(Reloc {
+            at: 0,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: g,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: g,
+            addend: 0,
+        });
         r.unwind_frame = Some(Frame::PLAIN);
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
@@ -225,8 +247,19 @@ impl Memory for Sim {
         THUNKS + 16 * u64::from(slot.0)
     }
 
-    fn outside(&mut self, record: RecordId, symbol: Symbol, name: &str, _weak: bool) -> Result<Outside, RunModeError> {
-        Err(RunModeError::Outside { record, symbol, name: super::CName::new(name), why: "the simulation binds no C names" })
+    fn outside(
+        &mut self,
+        record: RecordId,
+        symbol: Symbol,
+        name: &str,
+        _weak: bool,
+    ) -> Result<Outside, RunModeError> {
+        Err(RunModeError::Outside {
+            record,
+            symbol,
+            name: super::CName::new(name),
+            why: "the simulation binds no C names",
+        })
     }
 
     fn reserve(&mut self, len: usize, align: usize) -> Result<u64, RunModeError> {
@@ -266,7 +299,13 @@ impl Memory for Sim {
         Err(RunModeError::NotBuilt { what: "this scenario places no static" })
     }
 
-    fn publish_static(&mut self, _index: u32, _at: u64, _bytes: &[u8], _room: super::Room) -> Result<(), RunModeError> {
+    fn publish_static(
+        &mut self,
+        _index: u32,
+        _at: u64,
+        _bytes: &[u8],
+        _room: super::Room,
+    ) -> Result<(), RunModeError> {
         Err(RunModeError::NotBuilt { what: "this scenario places no static" })
     }
 
@@ -304,16 +343,26 @@ fn carry(
         next += 1;
         match act {
             Act::Stub { slot } => memory.stub(slot).expect("a stub"),
-            Act::Place { slot, record } => mode.place(slot, record, source, memory, plant, acts).expect("the record places"),
-            Act::Promote { slot, record } => mode.promote(slot, record, source, memory, plant).expect("the record promotes"),
-            Act::InstallOsr { slot, header, record } => {
-                mode.install_osr(slot, header, record, source, memory).expect("the OSR record installs")
+            Act::Place { slot, record } => {
+                mode.place(slot, record, source, memory, plant, acts).expect("the record places")
             }
+            Act::Promote { slot, record } => {
+                mode.promote(slot, record, source, memory, plant).expect("the record promotes")
+            }
+            Act::InstallOsr { slot, header, record } => mode
+                .install_osr(slot, header, record, source, memory)
+                .expect("the OSR record installs"),
             Act::Wake { thread, slot } => {
-                woken.push((thread, slot, memory.stored.get(slot.index()).copied().unwrap_or(false)));
+                woken.push((
+                    thread,
+                    slot,
+                    memory.stored.get(slot.index()).copied().unwrap_or(false),
+                ));
             }
             Act::Stop(stop) => panic!("the run stopped: {stop:?}"),
-            Act::Native { record } => panic!("this simulation's parent sends no native library: {record:?}"),
+            Act::Native { record } => {
+                panic!("this simulation's parent sends no native library: {record:?}")
+            }
             Act::Statics => panic!("this simulation's parent sends no static"),
             Act::ThreadLocals => panic!("this simulation's parent sends no thread-local"),
             Act::Hook { slot, kind } => mode.hook(slot, kind, memory).expect("hook"),
@@ -328,10 +377,7 @@ fn carry(
 /// record, its bytes split across two reads.
 fn scenario(plant: Plant) -> Seen {
     let bytes = record();
-    let source = One {
-        id: RecordId(*blake3::hash(bytes.as_slice()).as_bytes()),
-        bytes,
-    };
+    let source = One { id: RecordId(*blake3::hash(bytes.as_slice()).as_bytes()), bytes };
     let mut memory = Sim::new();
     let mut mode = RunMode::new();
     let mut acts = Vec::new();
@@ -349,7 +395,9 @@ fn scenario(plant: Plant) -> Seen {
     let mut needs = Vec::new();
     let mut up = mode.outbox();
     while let Some((item, took)) = split(up).expect("a frame") {
-        let (_, Up::Need { need, thread }) = Up::decode(item).expect("a run-wire message") else { panic!("the outbox holds a fault report, and nothing crashed") };
+        let (_, Up::Need { need, thread }) = Up::decode(item).expect("a run-wire message") else {
+            panic!("the outbox holds a fault report, and nothing crashed")
+        };
         needs.push((need, thread));
         up = &up[took..];
     }
@@ -359,13 +407,16 @@ fn scenario(plant: Plant) -> Seen {
     let mut down = Vec::new();
     let pairs = [Declared { symbol: WireSymbol(F.0), slot: Slot(7) }];
     Down::Declare { pairs: List::of(&pairs) }.encode(1, &mut down).expect("Declare encodes");
-    Down::Publish { slot: Slot(7), tier: Tier::Zero, record: source.id }.encode(2, &mut down).expect("Publish encodes");
+    Down::Publish { slot: Slot(7), tier: Tier::Zero, record: source.id }
+        .encode(2, &mut down)
+        .expect("Publish encodes");
     let half = down.as_slice().len() / 2;
     mode.on(Event::Frame(&down.as_slice()[..half]), &mut acts).expect("the first half");
     mode.on(Event::Frame(&down.as_slice()[half..]), &mut acts).expect("the second half");
     carry(&mut mode, &mut acts, &source, &mut memory, plant, &mut woken);
 
-    let copies = memory.log.iter().filter(|&&(slot, step)| slot == entry && step == Step::Copy).count();
+    let copies =
+        memory.log.iter().filter(|&&(slot, step)| slot == entry && step == Step::Copy).count();
     let g_stubbed = memory.stubbed.get(1).copied().unwrap_or(false);
     Seen { needs, copies, woken, g_stubbed, unwalkable: memory.unwalkable }
 }
@@ -379,9 +430,17 @@ fn scenario(plant: Plant) -> Seen {
 fn one_need_one_placement_and_the_order_holds() {
     let seen = scenario(Plant::None);
     assert_eq!(seen.needs.len(), 1, "one need for two threads: {:?}", seen.needs.as_slice());
-    assert_eq!(seen.needs[0], (Needed::Symbol(WireSymbol(F.0)), Thread(1)), "the need names the symbol before the parent declared it");
+    assert_eq!(
+        seen.needs[0],
+        (Needed::Symbol(WireSymbol(F.0)), Thread(1)),
+        "the need names the symbol before the parent declared it"
+    );
     assert_eq!(seen.copies, 1, "one placement");
-    assert_eq!(seen.woken.as_slice(), &[(Thread(1), SlotId(0), true), (Thread(2), SlotId(0), true)], "both woken once, after the store");
+    assert_eq!(
+        seen.woken.as_slice(),
+        &[(Thread(1), SlotId(0), true), (Thread(2), SlotId(0), true)],
+        "both woken once, after the store"
+    );
     assert!(seen.g_stubbed, "the callee's stub is written before the caller's word is stored");
     assert_eq!(seen.unwalkable, 0, "the entry is registered before the word at every point");
 
@@ -419,22 +478,47 @@ impl core::fmt::Debug for CaptureMem {
 
 impl CaptureMem {
     fn new(base: u64) -> Self {
-        Self { next: base, code: Vec::new(), code_at: 0, relro: Vec::new(), relro_at: 0, eh: Vec::new() }
+        Self {
+            next: base,
+            code: Vec::new(),
+            code_at: 0,
+            relro: Vec::new(),
+            relro_at: 0,
+            eh: Vec::new(),
+        }
     }
 }
 
 impl Memory for CaptureMem {
-    fn stub(&mut self, _: SlotId) -> Result<(), RunModeError> { Ok(()) }
-    fn word(&self, slot: SlotId) -> u64 { WORDS + u64::from(slot.0) * 8 }
-    fn address_word(&self, slot: SlotId) -> u64 { ADDRESS_WORDS + u64::from(slot.0) * 8 }
-    fn thunk(&self, slot: SlotId) -> u64 { THUNKS + u64::from(slot.0) * 16 }
-    fn outside(&mut self, _: RecordId, _: Symbol, _: &str, _: bool) -> Result<Outside, RunModeError> { unreachable!() }
+    fn stub(&mut self, _: SlotId) -> Result<(), RunModeError> {
+        Ok(())
+    }
+    fn word(&self, slot: SlotId) -> u64 {
+        WORDS + u64::from(slot.0) * 8
+    }
+    fn address_word(&self, slot: SlotId) -> u64 {
+        ADDRESS_WORDS + u64::from(slot.0) * 8
+    }
+    fn thunk(&self, slot: SlotId) -> u64 {
+        THUNKS + u64::from(slot.0) * 16
+    }
+    fn outside(
+        &mut self,
+        _: RecordId,
+        _: Symbol,
+        _: &str,
+        _: bool,
+    ) -> Result<Outside, RunModeError> {
+        unreachable!()
+    }
     fn reserve(&mut self, len: usize, align: usize) -> Result<u64, RunModeError> {
         let at = self.next.next_multiple_of(crate::wide(align));
         self.next = at + crate::wide(len);
         Ok(at)
     }
-    fn reserve_hot(&mut self, len: usize, align: usize) -> Result<u64, RunModeError> { self.reserve(len, align) }
+    fn reserve_hot(&mut self, len: usize, align: usize) -> Result<u64, RunModeError> {
+        self.reserve(len, align)
+    }
     fn carry(&mut self, step: Step, placing: &Placing<'_>) -> Result<(), RunModeError> {
         if step == Step::Copy {
             self.code = <[_]>::to_vec(placing.code);
@@ -447,11 +531,27 @@ impl Memory for CaptureMem {
         }
         Ok(())
     }
-    fn reserve_data(&mut self, _: usize, _: usize) -> Result<u64, RunModeError> { unreachable!() }
-    fn static_word(&self, _: u32) -> u64 { unreachable!() }
-    fn publish_static(&mut self, _: u32, _: u64, _: &[u8], _: super::Room) -> Result<(), RunModeError> { unreachable!() }
-    fn thread_key(&mut self, _: u64) -> Result<ThreadKey, RunModeError> { unreachable!() }
-    fn write(&mut self, _: u64, _: &[u8]) -> Result<(), RunModeError> { unreachable!() }
+    fn reserve_data(&mut self, _: usize, _: usize) -> Result<u64, RunModeError> {
+        unreachable!()
+    }
+    fn static_word(&self, _: u32) -> u64 {
+        unreachable!()
+    }
+    fn publish_static(
+        &mut self,
+        _: u32,
+        _: u64,
+        _: &[u8],
+        _: super::Room,
+    ) -> Result<(), RunModeError> {
+        unreachable!()
+    }
+    fn thread_key(&mut self, _: u64) -> Result<ThreadKey, RunModeError> {
+        unreachable!()
+    }
+    fn write(&mut self, _: u64, _: &[u8]) -> Result<(), RunModeError> {
+        unreachable!()
+    }
 }
 
 /// `Abs64` relro pointer, and System V AMD64 `eh_frame` entry generation) plus loud `OutOfReach`
@@ -471,27 +571,39 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
     e.is_x86_64 = true;
     {
         e.code.extend_from_slice(&[
-            0x55, 0x48, 0x89, 0xE5,
-            0xFF, 0x15, 0, 0, 0, 0,
-            0x48, 0x8B, 0x05, 0, 0, 0, 0,
-            0x48, 0x8D, 0x0D, 0, 0, 0, 0,
-            0x5D, 0xC3,
+            0x55, 0x48, 0x89, 0xE5, 0xFF, 0x15, 0, 0, 0, 0, 0x48, 0x8B, 0x05, 0, 0, 0, 0, 0x48,
+            0x8D, 0x0D, 0, 0, 0, 0, 0x5D, 0xC3,
         ]);
         e.relro.resize(8, 0);
         let g = e.target(Target { space: Space::Func, symbol: G });
-        e.relocs.push(Reloc { at: 6, in_relro: false, kind: RelocKind::GotPc32, target: g, addend: -4 });
-        e.relocs.push(Reloc { at: 13, in_relro: false, kind: RelocKind::GotPc32, target: g, addend: -4 });
-        e.relocs.push(Reloc { at: 20, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: -4 });
+        e.relocs.push(Reloc {
+            at: 6,
+            in_relro: false,
+            kind: RelocKind::GotPc32,
+            target: g,
+            addend: -4,
+        });
+        e.relocs.push(Reloc {
+            at: 13,
+            in_relro: false,
+            kind: RelocKind::GotPc32,
+            target: g,
+            addend: -4,
+        });
+        e.relocs.push(Reloc {
+            at: 20,
+            in_relro: false,
+            kind: RelocKind::Pc32,
+            target: OWN_RELRO,
+            addend: -4,
+        });
         e.words.push(Word { at: 0, target: g, addend: 0 });
         e.unwind_frame = Some(Frame::PLAIN);
     }
     declare(&mut e, &BasicDeclares).expect("declare x86_64 record");
     let bytes = { encoded_record(&seal(e).expect("seal x86_64 record")) };
     let id = RecordId(*blake3::hash(bytes.as_slice()).as_bytes());
-    let source = One {
-        id,
-        bytes,
-    };
+    let source = One { id, bytes };
 
     let place_at = |base: u64| -> Result<CaptureMem, RunModeError> {
         let mut mode = RunMode::new();
@@ -499,7 +611,9 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
         let mut mem = CaptureMem::new(base);
         let entry = mode.start(F, &mut acts)?;
         for &act in acts.as_slice() {
-            if let Act::Stub { slot } = act { mem.stub(slot)?; }
+            if let Act::Stub { slot } = act {
+                mem.stub(slot)?;
+            }
         }
         acts.clear();
         mode.on(Event::Fired { thread: Thread(1), slot: entry }, &mut acts)?;
@@ -507,7 +621,9 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
         let mut down = Vec::new();
         let pairs = [Declared { symbol: WireSymbol(F.0), slot: Slot(7) }];
         Down::Declare { pairs: List::of(&pairs) }.encode(1, &mut down).expect("Declare");
-        Down::Publish { slot: Slot(7), tier: Tier::Zero, record: id }.encode(2, &mut down).expect("Publish");
+        Down::Publish { slot: Slot(7), tier: Tier::Zero, record: id }
+            .encode(2, &mut down)
+            .expect("Publish");
         mode.on(Event::Frame(down.as_slice()), &mut acts)?;
         let mut next = 0;
         while next < acts.as_slice().len() {
@@ -528,7 +644,11 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
     let load_target = (mem.code_at + 17).wrapping_add_signed(i64::from(disp_at(13)));
     let relro_target = (mem.code_at + 24).wrapping_add_signed(i64::from(disp_at(20)));
     assert_eq!(call_target, mem.word(g_slot), "GotPc32 FF 15 call must target G's slot word");
-    assert_eq!(load_target, mem.address_word(g_slot), "GotPc32 48 8B 05 load must target G's address word");
+    assert_eq!(
+        load_target,
+        mem.address_word(g_slot),
+        "GotPc32 48 8B 05 load must target G's address word"
+    );
     assert_eq!(relro_target, mem.relro_at, "Pc32 OWN_RELRO lea must target relro base");
     let relro_word = u64::from_le_bytes(mem.relro[0..8].try_into().unwrap());
     assert_eq!(relro_word, mem.thunk(g_slot), "relro word must hold G's entry thunk");
@@ -541,7 +661,10 @@ fn x86_64_bzcode10_run_mode_relocates_gotpc32_pc32_abs64_and_eh_and_refuses_over
     // 2. Out-of-range placement (code > 2 GiB past WORDS): refused loudly with OutOfReach!
     let far = place_at(WORDS + 0x1_0000_0000);
     assert!(
-        matches!(far, Err(RunModeError::Place { why: PlaceError::Site(ImageError::OutOfReach { .. }), .. })),
+        matches!(
+            far,
+            Err(RunModeError::Place { why: PlaceError::Site(ImageError::OutOfReach { .. }), .. })
+        ),
         "x86-64 displacement > 2 GiB must be refused loudly with OutOfReach, got {far:?}"
     );
 }

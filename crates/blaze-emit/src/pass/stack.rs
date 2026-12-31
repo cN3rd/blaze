@@ -37,7 +37,6 @@
 //! first puts `sp` back where the prologue left it ([`Pass::restore_sp`]), from `x29` and the
 //! frame's size, patched once the frame is known.
 
-
 use blaze_lir::{Ty, Value};
 
 use super::probe::PROBE_STEP;
@@ -122,9 +121,17 @@ impl Pass<'_, '_> {
     /// An entry parameter of `ty` stacked at `slot` (the caller's area, `x29 + 16` up) to
     /// `inst`'s cell, zero-extended from its width (the cell invariant: a Linux slot's bits above
     /// the value are unspecified).
-    pub(super) fn stacked_in(&mut self, inst: usize, ty: Ty, slot: Stacked) -> Result<(), EmitError> {
-        let bits = self.cell_bits(ty).ok_or(EmitError::Signature { why: "a stacked parameter that is not a scalar" })?;
-        let too_far = || EmitError::TooLarge { what: "a stacked parameter's signed 32-bit offset from x29" };
+    pub(super) fn stacked_in(
+        &mut self,
+        inst: usize,
+        ty: Ty,
+        slot: Stacked,
+    ) -> Result<(), EmitError> {
+        let bits = self
+            .cell_bits(ty)
+            .ok_or(EmitError::Signature { why: "a stacked parameter that is not a scalar" })?;
+        let too_far =
+            || EmitError::TooLarge { what: "a stacked parameter's signed 32-bit offset from x29" };
         let Ok(offset) = i32::try_from(slot.at) else { return Err(too_far()) };
         let from = offset.checked_add(16).ok_or(too_far())?;
         if bits == 128 {
@@ -217,7 +224,9 @@ impl Pass<'_, '_> {
     /// (the unwinder restored `sp` to its value at the call, lower by an open area). The two
     /// `sub`s are patched with the frame's size in `finish` ([`Pass::patch_restores`]).
     pub(super) fn restore_sp(&mut self) {
-        {  self.sp_fixes.push(self.here()); }
+        {
+            self.sp_fixes.push(self.here());
+        }
         self.put(enc::sub_imm(X16, FP, 0, true));
         self.put(enc::sub_imm(X16, X16, 0, false));
         if self.most_align > 16 {
@@ -230,16 +239,15 @@ impl Pass<'_, '_> {
 
     /// Writes the frame's size `frame` into every [`Pass::restore_sp`].
     pub(super) fn patch_restores(&mut self, frame: u32) -> Result<(), EmitError> {
-        let fixes = {
-            core::mem::replace(&mut self.sp_fixes, alloc::vec::Vec::new())
-        };
+        let fixes = { core::mem::replace(&mut self.sp_fixes, alloc::vec::Vec::new()) };
         for &at in fixes.as_slice().iter() {
             self.set(at, enc::sub_imm(X16, FP, frame >> 12, true))?;
-            let second = at.checked_add(4)
-                .ok_or(EmitError::TooLarge { what: "the second stack restore instruction's offset" })?;
+            let second = at.checked_add(4).ok_or(EmitError::TooLarge {
+                what: "the second stack restore instruction's offset",
+            })?;
             self.set(second, enc::sub_imm(X16, X16, frame & 0xfff, false))?;
         }
-        { 
+        {
             drop(core::mem::replace(&mut self.sp_fixes, fixes));
         }
         Ok(())

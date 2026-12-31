@@ -17,10 +17,9 @@
 //! evaluation alone (rule 25); a writer that wants another order sorts once where it writes.
 
 use alloc::vec::Vec;
+use alloc::vec::Vec as CapVec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use alloc::vec::Vec as CapVec;
-
 
 use crate::error::SolveError;
 use crate::facts::{Log, Read};
@@ -116,7 +115,11 @@ impl SegLog {
                 *last = p;
                 continue;
             }
-            let (Some(dst), Some(prev)) = (columns.log.get_mut(crate::index(w)), columns.prev.get_mut(crate::index(w))) else { return };
+            let (Some(dst), Some(prev)) =
+                (columns.log.get_mut(crate::index(w)), columns.prev.get_mut(crate::index(w)))
+            else {
+                return;
+            };
             *dst = id;
             *prev = p;
             *last = w;
@@ -169,7 +172,8 @@ impl ReadLog {
     /// Appends the reads of the open segment from `lo` to `out`, as reads.
     pub fn export(&self, lo: usize, out: &mut impl Log) -> Result<(), SolveError> {
         for &id in self.seg.from(lo) {
-            let read = self.read(id).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
+            let read =
+                self.read(id).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
             out.note(read)?;
         }
         Ok(())

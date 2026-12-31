@@ -77,7 +77,10 @@ pub enum EscapeError {
 impl EscapeError {
     /// Whether the literal is refused; the two warnings are not.
     pub fn is_fatal(&self) -> bool {
-        !matches!(self, EscapeError::UnskippedWhitespaceWarning | EscapeError::MultipleSkippedLinesWarning)
+        !matches!(
+            self,
+            EscapeError::UnskippedWhitespaceWarning | EscapeError::MultipleSkippedLinesWarning
+        )
     }
 }
 
@@ -214,7 +217,10 @@ pub fn unescape_byte_str(src: &str, callback: impl FnMut(Range<usize>, Result<u8
 }
 
 /// Each value of `c".."`'s text, with the range it came from.
-pub fn unescape_c_str(src: &str, callback: impl FnMut(Range<usize>, Result<MixedUnit, EscapeError>)) {
+pub fn unescape_c_str(
+    src: &str,
+    callback: impl FnMut(Range<usize>, Result<MixedUnit, EscapeError>),
+) {
     quoted(src, line_break_len, callback);
 }
 
@@ -229,13 +235,18 @@ pub fn check_raw_byte_str(src: &str, callback: impl FnMut(Range<usize>, Result<u
 }
 
 /// Each character of `cr".."`'s text.
-pub fn check_raw_c_str(src: &str, callback: impl FnMut(Range<usize>, Result<NonZero<char>, EscapeError>)) {
+pub fn check_raw_c_str(
+    src: &str,
+    callback: impl FnMut(Range<usize>, Result<NonZero<char>, EscapeError>),
+) {
     raw(src, |c| NonZero::new(c).ok_or(EscapeError::NulInCStr), callback);
 }
 
 /// Only the errors (and warnings) of a literal of `mode`, with their ranges.
 pub fn check_for_errors(src: &str, mode: Mode, mut error: impl FnMut(Range<usize>, EscapeError)) {
-    fn errors<T>(error: &mut impl FnMut(Range<usize>, EscapeError)) -> impl FnMut(Range<usize>, Result<T, EscapeError>) {
+    fn errors<T>(
+        error: &mut impl FnMut(Range<usize>, EscapeError),
+    ) -> impl FnMut(Range<usize>, Result<T, EscapeError>) {
         move |range, value| {
             if let Err(e) = value {
                 error(range, e);

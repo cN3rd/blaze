@@ -3,9 +3,12 @@
 
 use std::vec::Vec;
 
-use crate::{must_err, must_ok, must_some};
-use crate::flow::{BorrowKind, Bound, Flow, FlowBuilder, Loan, Local, Operand, Place, Point, Proj, Span, Stmt, StmtKind};
+use crate::flow::{
+    BorrowKind, Bound, Flow, FlowBuilder, Loan, Local, Operand, Place, Point, Proj, Span, Stmt,
+    StmtKind,
+};
 use crate::record::Plant;
+use crate::{must_err, must_ok, must_some};
 
 use super::solver::{LIMIT, Meter, solve, solve_with_stats};
 use super::{BorrowFinding, TierOne, facts, tier_one, tier_two_oracle, tier_two_oracle_counted};
@@ -70,7 +73,10 @@ fn issue_start_sees_the_previous_iteration_only_on_a_back_edge() {
         let f = must_ok(facts(&flow), "entry facts");
         let mut queries = LocalBorrowQueries::new(&flow);
         let state = queries.local_borrow_state(&f, flow.loan(loan).at, Local(1));
-        assert_eq!(state, if loops { LocalBorrowState::MutablyBorrowed } else { LocalBorrowState::Unborrowed });
+        assert_eq!(
+            state,
+            if loops { LocalBorrowState::MutablyBorrowed } else { LocalBorrowState::Unborrowed }
+        );
         assert_eq!(must_ok(tier_two(&flow, &f, Plant::None), "loan analysis").is_empty(), !loops);
     }
 }
@@ -79,7 +85,6 @@ fn issue_start_sees_the_previous_iteration_only_on_a_back_edge() {
 fn storage_live_invalidates_a_loan_carried_across_the_back_edge() {
     use crate::cert::{FlowCertError, certify_flow};
     use crate::soundness_oracle::{DEFAULT_MAX_STATES, UbKind, explore_concrete_ub};
-
 
     for use_after in [false, true] {
         // _1 is an argument on first entry and borrows the old _2 on reentry.
@@ -106,10 +111,19 @@ fn storage_live_invalidates_a_loan_carried_across_the_back_edge() {
         if use_after {
             assert!(matches!(must_some(ub, "old reference used").kind,
                 UbKind::WriteWhileBorrowed { stmt, local: Local(2), .. } if stmt == reset));
-            assert_eq!(record.borrows.as_slice(), &[BorrowFinding::Invalidated {
-                at: Point::start(reset), loan, span: SPAN, returned: false,
-            }]);
-            assert_eq!(cert.err(), Some(FlowCertError::LoanConflict { point: reset.0, loan: loan.0 }));
+            assert_eq!(
+                record.borrows.as_slice(),
+                &[BorrowFinding::Invalidated {
+                    at: Point::start(reset),
+                    loan,
+                    span: SPAN,
+                    returned: false,
+                }]
+            );
+            assert_eq!(
+                cert.err(),
+                Some(FlowCertError::LoanConflict { point: reset.0, loan: loan.0 })
+            );
         } else {
             assert!(ub.is_none());
             assert!(record.borrows.is_empty());
@@ -184,7 +198,8 @@ fn generated_logging_bodies_stay_within_quadratic_steps() {
         assert!(meter.used() > 0 && meter.used() <= bound);
         std::println!(
             "N={n} steps={} old_cells={} bound={bound} findings={n}",
-            meter.used(), dense_steps(n)
+            meter.used(),
+            dense_steps(n)
         );
     }
 }
@@ -231,7 +246,10 @@ fn exhausted_budget_names_function_and_dimensions() {
         solve(BODY, &flow, &facts, Plant::None, &mut Meter::new(budget)),
         "one fewer step refuses the body",
     );
-    assert_eq!(refusal, Bound::TierTwo { function: BODY, points: 98, origins: 16, loans: 16, budget });
+    assert_eq!(
+        refusal,
+        Bound::TierTwo { function: BODY, points: 98, origins: 16, loans: 16, budget }
+    );
     let anonymous = must_err(
         solve((), &flow, &facts, Plant::None, &mut Meter::new(budget)),
         "the driver's anonymous flow carries the same dimensions",
@@ -239,7 +257,9 @@ fn exhausted_budget_names_function_and_dimensions() {
     assert_eq!(refusal, anonymous.in_function(BODY));
     assert_eq!(
         std::format!("{refusal}"),
-        std::format!("tier two exceeded {budget} steps in function `generated::log_tempo_event` (98 points, 16 origins, 16 loans)")
+        std::format!(
+            "tier two exceeded {budget} steps in function `generated::log_tempo_event` (98 points, 16 origins, 16 loans)"
+        )
     );
 }
 
@@ -271,15 +291,25 @@ fn subset_survives_a_dead_bridge_and_cycles_are_point_local() {
         solve("outlives", &flow, &facts, Plant::None, &mut Meter::new(u64::MAX)),
         "the two relations converge",
     );
-    let oracle = must_ok(
-        tier_two_oracle(&flow, &facts, Plant::None),
-        "two placeholder relations",
-    );
+    let oracle = must_ok(tier_two_oracle(&flow, &facts, Plant::None), "two placeholder relations");
     assert_eq!(found.as_slice(), oracle.as_slice());
-    assert_eq!(found.as_slice(), &[
-        BorrowFinding::UnprovenOutlives { at: Point::mid(forward), from: a, into: b, span: SPAN },
-        BorrowFinding::UnprovenOutlives { at: Point::mid(reverse), from: b, into: a, span: SPAN },
-    ]);
+    assert_eq!(
+        found.as_slice(),
+        &[
+            BorrowFinding::UnprovenOutlives {
+                at: Point::mid(forward),
+                from: a,
+                into: b,
+                span: SPAN
+            },
+            BorrowFinding::UnprovenOutlives {
+                at: Point::mid(reverse),
+                from: b,
+                into: a,
+                span: SPAN
+            },
+        ]
+    );
 }
 
 #[test]
@@ -308,10 +338,8 @@ fn later_return_marks_invalidated_loans_on_both_sides_of_word_boundary() {
         solve("returned", &flow, &facts, Plant::None, &mut Meter::new(u64::MAX)),
         "all loans reach the return origin",
     );
-    let oracle = must_ok(
-        tier_two_oracle(&flow, &facts, Plant::None),
-        "65 loans reach the return origin",
-    );
+    let oracle =
+        must_ok(tier_two_oracle(&flow, &facts, Plant::None), "65 loans reach the return origin");
     assert_eq!(found.as_slice(), oracle.as_slice());
     assert_eq!(found.len(), 65);
     for (l, item) in found.iter().enumerate() {
@@ -358,10 +386,18 @@ fn candidates_keep_an_unloaned_placeholder_bridge_and_drop_an_unobservable_loan(
     assert_eq!(keep.loans.as_slice(), &[true, false]);
     assert_eq!(keep.origins.as_slice(), &[true, false, true, true, true, false]);
     let found = must_ok(super::tier_two(&flow, &facts, Plant::None), "loan analysis converges");
-    assert_eq!(found.as_slice(), &[
-        BorrowFinding::Invalidated { at: Point::start(write), loan: Loan(0), span: SPAN, returned: false },
-        BorrowFinding::UnprovenOutlives { at: Point::mid(end), from: a, into: z, span: SPAN },
-    ]);
+    assert_eq!(
+        found.as_slice(),
+        &[
+            BorrowFinding::Invalidated {
+                at: Point::start(write),
+                loan: Loan(0),
+                span: SPAN,
+                returned: false
+            },
+            BorrowFinding::UnprovenOutlives { at: Point::mid(end), from: a, into: z, span: SPAN },
+        ]
+    );
 }
 
 /// Models a huge function like `engine_bodies`: 20,000 statements across 200 blocks, 2 known
@@ -396,7 +432,8 @@ fn huge_multi_placeholder_hot_local_body_stays_far_below_tier_two_budget() {
     for bi in 0..N_BLOCKS {
         b.start(bbs[bi]);
         if bi == 0 {
-            conflict_loan = b.borrow(Place(cross_ref.0), BorrowKind::Shared, Place(2), o_cross, SPAN);
+            conflict_loan =
+                b.borrow(Place(cross_ref.0), BorrowKind::Shared, Place(2), o_cross, SPAN);
             b.subset(ph_a, o_cross);
             b.subset(o_cross, ph_b);
         }
@@ -487,7 +524,8 @@ fn nested_chain_body(n: u32, origins_per_leaf: u32, force_tier_two: bool) -> Flo
     let block = b.block();
     b.start(block);
 
-    let deref_state = b.project_in(Place(1), crate::flow::Proj::Deref, crate::flow::PlaceMark::SharedDeref);
+    let deref_state =
+        b.project_in(Place(1), crate::flow::Proj::Deref, crate::flow::PlaceMark::SharedDeref);
 
     if force_tier_two {
         // Assign local 2, borrow it into local 3, use local 3, then overwrite local 2 after the
@@ -545,7 +583,11 @@ fn nested_chain_body(n: u32, origins_per_leaf: u32, force_tier_two: bool) -> Flo
                 b.subset(*src, *dst);
             }
         } else {
-            b.call(&[Operand::Move(Place(prev_acc_local)), Operand::Move(Place(leaf_l))], Place(acc_l), SPAN);
+            b.call(
+                &[Operand::Move(Place(prev_acc_local)), Operand::Move(Place(leaf_l))],
+                Place(acc_l),
+                SPAN,
+            );
             for (src, dst) in prev_acc_origs.iter().zip(acc_origs.iter()) {
                 b.subset(*src, *dst);
                 if force_tier_two {
@@ -671,7 +713,11 @@ fn nested_chain_origins_scale_without_n5_blowup_and_stay_sound() {
         "dead-end dead chain must be pruned in O(L + D), not O(L * D) = ~16,384 steps",
     );
     assert!(out.is_empty(), "dead-end dead chain emits no projected edges");
-    assert!(proj_meter.used() < 2_000, "pruned project steps={} must stay linear", proj_meter.used());
+    assert!(
+        proj_meter.used() < 2_000,
+        "pruned project steps={} must stay linear",
+        proj_meter.used()
+    );
 }
 
 /// Polonius Alpha test (a): NLL Problem Case #3 (conditional `&mut` return).
@@ -729,7 +775,10 @@ fn polonius_alpha_nll_problem_case_3_conditional_mut_return() {
     );
     let oracle = must_ok(tier_two_oracle(&flow, &f, Plant::None), "oracle converges");
     assert_eq!(found.as_slice(), oracle.as_slice());
-    assert!(found.is_empty(), "conditional &mut return must be accepted by Polonius Alpha: {found:?}");
+    assert!(
+        found.is_empty(),
+        "conditional &mut return must be accepted by Polonius Alpha: {found:?}"
+    );
     assert!(stats.loans_traversed >= 1, "at least one candidate loan must be lazily traversed");
     assert!(stats.visited_states > 0);
 
@@ -757,12 +806,8 @@ fn polonius_alpha_nll_problem_case_3_conditional_mut_return() {
 fn polonius_alpha_lending_iterator_loop_pattern() {
     let mut b = FlowBuilder::new(6, 1);
     let oa = b.origin(true);
-    let (o_cur, o_val, o_next, o_opt) = (
-        b.origin(false),
-        b.origin(false),
-        b.origin(false),
-        b.origin(false),
-    );
+    let (o_cur, o_val, o_next, o_opt) =
+        (b.origin(false), b.origin(false), b.origin(false), b.origin(false));
     b.mentions(0, oa);
     b.mentions(1, o_cur);
     b.mentions(2, o_val);
@@ -834,7 +879,6 @@ fn polonius_alpha_lazy_traversal_skips_unreachable_dead_region_point_pairs() {
     let o_active = b.origin(false);
     b.mentions(2, o_active);
 
-
     let mut dead_origins = { Vec::with_capacity(crate::wide(DEAD_ORIGINS)) };
     for i in 0..DEAD_ORIGINS {
         let od = b.origin(false);
@@ -898,7 +942,10 @@ fn polonius_alpha_lazy_traversal_skips_unreachable_dead_region_point_pairs() {
     );
 
     let cartesian = (2 * flow.stmts.len()) * crate::wide(flow.origins);
-    assert!(cartesian > 25_000, "test must exercise a large Cartesian (origin, point) space: {cartesian}");
+    assert!(
+        cartesian > 25_000,
+        "test must exercise a large Cartesian (origin, point) space: {cartesian}"
+    );
     assert_eq!(stats.loans_traversed, 1, "only the single active loan should be traversed");
     assert!(
         stats.visited_states > 0 && stats.visited_states <= 8,

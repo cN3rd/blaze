@@ -47,7 +47,6 @@
 
 use alloc::vec::Vec;
 
-
 use crate::fixture::Fx;
 use crate::ids::{Abi, FnPtrHeader, ItemKey, LangItem, List, Mutbl, Name, Safety, UintTy};
 use crate::instance::ResolveError;
@@ -106,7 +105,14 @@ fn world() -> World {
     let flat_uf = fx.adt(flat_k, &[p0, p1]);
     let f_once = fx.bound(fn_once, &[p1, unit]);
     let f_out = fx.proj(fn_once, &[p1, unit], "Output", p0);
-    let flat_imp = fx.imp("impl Iterator for Flat", 2, flat_uf, Some((iterator, &[])), &[], std::vec![f_once, f_out]);
+    let flat_imp = fx.imp(
+        "impl Iterator for Flat",
+        2,
+        flat_uf,
+        Some((iterator, &[])),
+        &[],
+        std::vec![f_once, f_out],
+    );
     let m_flat = fx.r(Mutbl::Mut, flat_uf);
     let flat_next = fx.impl_fn(flat_imp, "next", true, &[m_flat], u8_);
 
@@ -147,15 +153,25 @@ fn flat_of(w: &World, ground: &mut PortableTys<'_>, u: PTy) -> List {
 fn a_recursive_boxed_future_reveals_one_layer_at_an_instance() {
     let w = world();
     let mut ground = PortableTys::new();
-    let future = ground.intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY }).expect("intern");
+    let future = ground
+        .intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY })
+        .expect("intern");
     let args = flat_of(&w, &mut ground, future);
     let r = crate::resolve_instance(&w.fx, w.next, args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving next at Flat<f's future, fn f>: {e}"));
-    assert_eq!(r.item, w.flat_next, "`<Flat<f's future, fn f> as Iterator>::next` is `Flat`'s impl's `next`");
+    assert_eq!(
+        r.item, w.flat_next,
+        "`<Flat<f's future, fn f> as Iterator>::next` is `Flat`'s impl's `next`"
+    );
 }
 
 /// Ground type `t` of `ground` in `cx`, its bodies' types read through `reads`.
-fn import_ground(cx: &mut crate::InferCtx<'static>, reads: &mut crate::world::Reads<'_, Fx>, ground: &PortableTys<'_>, t: PTy) -> Ty {
+fn import_ground(
+    cx: &mut crate::InferCtx<'static>,
+    reads: &mut crate::world::Reads<'_, Fx>,
+    ground: &PortableTys<'_>,
+    t: PTy,
+) -> Ty {
     let mut src = crate::instance::Asked { reads };
     crate::instance::import(cx, &mut src, ground.view(), t, &[], 0).expect("a ground type imports")
 }
@@ -169,7 +185,9 @@ fn import_ground(cx: &mut crate::InferCtx<'static>, reads: &mut crate::world::Re
 fn each_where_clause_of_the_recursive_instance_holds_alone() {
     let w = world();
     let mut ground = PortableTys::new();
-    let future = ground.intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY }).expect("intern");
+    let future = ground
+        .intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY })
+        .expect("intern");
     let f_g = ground.intern(PNode::FnDef(w.f, List::EMPTY)).expect("intern");
     let unit = ground.intern(PNode::Tuple(List::EMPTY)).expect("intern");
     match crate::holds(&w.fx, w.fn_once, &[f_g, unit], &mut ground) {
@@ -183,11 +201,15 @@ fn each_where_clause_of_the_recursive_instance_holds_alone() {
     let unit_t = import_ground(&mut cx, &mut reads, &ground, unit);
     let future_t = import_ground(&mut cx, &mut reads, &ground, future);
     let args = cx.mk_list(&[f_t, unit_t]).expect("the goal's arguments");
-    let goal = Goal::Projection { trait_: w.fn_once, args, name: Name::of("Output"), term: future_t };
+    let goal =
+        Goal::Projection { trait_: w.fn_once, args, name: Name::of("Output"), term: future_t };
     cx.register(Obligation { goal, cause: Cause::Body }).expect("registers");
     cx.select_all(&mut reads).expect("selects");
     if let Some(e) = cx.next_error() {
-        panic!("`<fn f as FnOnce<()>>::Output == f's future` (the term given) after type checking: {:?}", e.kind);
+        panic!(
+            "`<fn f as FnOnce<()>>::Output == f's future` (the term given) after type checking: {:?}",
+            e.kind
+        );
     }
     // The same clause with its term a variable first unified with the future, as
     // `unify_header` binds the impl's `U` (blaze-ty generalizes `f`'s opaque inside the
@@ -198,7 +220,10 @@ fn each_where_clause_of_the_recursive_instance_holds_alone() {
     cx.register(Obligation { goal, cause: Cause::Body }).expect("registers");
     cx.select_all(&mut reads).expect("selects");
     if let Some(e) = cx.next_error() {
-        panic!("`<fn f as FnOnce<()>>::Output == ?U`, `?U` unified with f's future, after type checking: {:?}", e.kind);
+        panic!(
+            "`<fn f as FnOnce<()>>::Output == ?U`, `?U` unified with f's future, after type checking: {:?}",
+            e.kind
+        );
     }
 }
 
@@ -211,7 +236,9 @@ fn each_where_clause_of_the_recursive_instance_holds_alone() {
 fn the_recursive_instance_output_is_no_other_type() {
     let w = world();
     let mut ground = PortableTys::new();
-    let future = ground.intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY }).expect("intern");
+    let future = ground
+        .intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY })
+        .expect("intern");
     let f_g = ground.intern(PNode::FnDef(w.f, List::EMPTY)).expect("intern");
     let unit = ground.intern(PNode::Tuple(List::EMPTY)).expect("intern");
     let u8_ = ground.intern(PNode::Uint(UintTy::U8)).expect("intern");
@@ -232,8 +259,12 @@ fn the_recursive_instance_output_is_no_other_type() {
         cx.register(Obligation { goal, cause: Cause::Body }).expect("registers");
         cx.select_all(&mut reads).expect("selects");
         match cx.next_error().map(|e| e.kind) {
-            Some(crate::ty::FulfillErrorKind::Mismatch | crate::ty::FulfillErrorKind::Unsatisfied) => {}
-            other => panic!("Output == ?U, ?U unified with {which}: expected a decided no, got {other:?}"),
+            Some(
+                crate::ty::FulfillErrorKind::Mismatch | crate::ty::FulfillErrorKind::Unsatisfied,
+            ) => {}
+            other => panic!(
+                "Output == ?U, ?U unified with {which}: expected a decided no, got {other:?}"
+            ),
         }
     }
 }

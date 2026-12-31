@@ -6,15 +6,17 @@
 //! the answers, they read the input with each call replaced by its answer, whose tokens take
 //! the origin of the call's path.
 
-
-use alloc::vec::Vec;
 use crate::atoms::wide;
 use crate::limit::reserve_table;
+use alloc::vec::Vec;
 
 use crate::{
     call::Inside,
     cfg::{CfgPredicateError, TrailingComma},
-    cx::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, Place, PlaceOf, Recorder, RecorderOpts},
+    cx::{
+        ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, Place, PlaceOf, Recorder,
+        RecorderOpts,
+    },
     def::BuiltinFn,
     error::{ExpandError, Stream, StreamError, Table, Unbuilt},
     expand::Out,
@@ -43,7 +45,6 @@ pub(crate) fn expand(
     out: &mut Out<'_>,
     cx: &impl ExpandCx,
 ) -> Result<Step, ExpandError> {
-
     let mut reads = core::mem::replace(&mut out.exp.reads, Reads::new());
     let edition = out.call.site.edition;
     let step = {
@@ -144,21 +145,38 @@ impl Args<'_> {
         match tokens {
             [token] => match token.kind {
                 TokenKind::Literal { kind, suffix_len, .. } => Atom::Lit {
-                    kind, text: self.stream.text_of(token), suffix_len, negative: false, at: range.start,
+                    kind,
+                    text: self.stream.text_of(token),
+                    suffix_len,
+                    negative: false,
+                    at: range.start,
                 },
                 TokenKind::Ident { raw: Raw::No, .. } => match self.stream.text_of(token) {
                     "true" => Atom::Bool(true),
                     "false" => Atom::Bool(false),
                     _ => Atom::Other { at: range.start },
                 },
-                TokenKind::Ident { raw: Raw::Yes, .. } | TokenKind::Punct { .. }
-                | TokenKind::Open(_) | TokenKind::Close(_) => Atom::Other { at: range.start },
+                TokenKind::Ident { raw: Raw::Yes, .. }
+                | TokenKind::Punct { .. }
+                | TokenKind::Open(_)
+                | TokenKind::Close(_) => Atom::Other { at: range.start },
             },
             [minus, number] if matches!(minus.kind, TokenKind::Punct { char: '-', .. }) => {
-                let TokenKind::Literal { kind: kind @ (LitKind::Integer | LitKind::Float), suffix_len, .. } = number.kind else {
+                let TokenKind::Literal {
+                    kind: kind @ (LitKind::Integer | LitKind::Float),
+                    suffix_len,
+                    ..
+                } = number.kind
+                else {
                     return Atom::Other { at: range.start };
                 };
-                Atom::Lit { kind, text: self.stream.text_of(number), suffix_len, negative: true, at: range.start + 1 }
+                Atom::Lit {
+                    kind,
+                    text: self.stream.text_of(number),
+                    suffix_len,
+                    negative: true,
+                    at: range.start + 1,
+                }
             }
             [] | [_, _] | [_, _, _, ..] => Atom::Other { at: range.start },
         }
@@ -188,8 +206,10 @@ fn eager(
 ) -> Result<Step, ExpandError> {
     let call = out.call;
     let input = call.input();
-    let end = if matches!(which, BuiltinFn::FormatArgs | BuiltinFn::FormatArgsNl | BuiltinFn::ConstFormatArgs)
-    {
+    let end = if matches!(
+        which,
+        BuiltinFn::FormatArgs | BuiltinFn::FormatArgsNl | BuiltinFn::ConstFormatArgs
+    ) {
         // Only the template is expanded first (`format_args!(concat!(..), x)`): the first
         // argument, an expression; one that is none is refused here, where it stops.
         match Words::new(input).extent(Prefix::Expr, 0) {
@@ -276,21 +296,27 @@ fn run_eager(
         BuiltinFn::CompileError => compile_error(args, out),
         BuiltinFn::FormatArgs | BuiltinFn::ConstFormatArgs => format_args(args, out, Newline::No),
         BuiltinFn::FormatArgsNl => format_args(args, out, Newline::Yes),
-        BuiltinFn::Stringify | BuiltinFn::Cfg | BuiltinFn::CfgSelect | BuiltinFn::Assert
-        | BuiltinFn::Line | BuiltinFn::Column | BuiltinFn::File | BuiltinFn::ModulePath
-        | BuiltinFn::Panic | BuiltinFn::Unreachable | BuiltinFn::PatternType | BuiltinFn::Asm
-        | BuiltinFn::GlobalAsm | BuiltinFn::NakedAsm | BuiltinFn::TraceMacros | BuiltinFn::LogSyntax => {
-            Err(ExpandError::NotBuilt { what: Unbuilt::BuiltinFn(which) })
-        }
+        BuiltinFn::Stringify
+        | BuiltinFn::Cfg
+        | BuiltinFn::CfgSelect
+        | BuiltinFn::Assert
+        | BuiltinFn::Line
+        | BuiltinFn::Column
+        | BuiltinFn::File
+        | BuiltinFn::ModulePath
+        | BuiltinFn::Panic
+        | BuiltinFn::Unreachable
+        | BuiltinFn::PatternType
+        | BuiltinFn::Asm
+        | BuiltinFn::GlobalAsm
+        | BuiltinFn::NakedAsm
+        | BuiltinFn::TraceMacros
+        | BuiltinFn::LogSyntax => Err(ExpandError::NotBuilt { what: Unbuilt::BuiltinFn(which) }),
     }
 }
 
 /// A builtin's own error about its arguments.
-fn refuse(
-    out: &mut Out<'_>,
-    message: &str,
-    at: Option<TokenOrigin>,
-) -> Result<(), ExpandError> {
+fn refuse(out: &mut Out<'_>, message: &str, at: Option<TokenOrigin>) -> Result<(), ExpandError> {
     let message = out.note(message)?;
     out.diagnose(Diagnostic::Builtin { message, at });
     Ok(())
@@ -301,7 +327,9 @@ fn refuse(
 fn args_refused(args: &Args<'_>, error: ExtentError) -> (&'static str, Option<TokenOrigin>) {
     let message = match error.why {
         ExtentWhy::Unseparated => "expected `,` between the arguments",
-        ExtentWhy::Refused | ExtentWhy::Trailing | ExtentWhy::Unbalanced => "an argument is not an expression",
+        ExtentWhy::Refused | ExtentWhy::Trailing | ExtentWhy::Unbalanced => {
+            "an argument is not an expression"
+        }
     };
     (message, at_token(args, wide(error.token)))
 }
@@ -311,7 +339,7 @@ fn arguments(
     args: &Args<'_>,
     out: &mut Out<'_>,
 ) -> Result<Option<Vec<core::ops::Range<usize>>>, ExpandError> {
-    let split = {  args.split() };
+    let split = { args.split() };
     match split {
         Ok(pieces) => Ok(Some(pieces)),
         Err(error) => {
@@ -350,10 +378,7 @@ fn string_arg(
 }
 
 /// Pushes a made string literal whose value is `value`.
-fn push_str_literal(
-    out: &mut Out<'_>,
-    value: &str,
-) -> Result<(), ExpandError> {
+fn push_str_literal(out: &mut Out<'_>, value: &str) -> Result<(), ExpandError> {
     let mut text = Buf::new();
     literal::escape_str(value, &mut text)?;
     let kind = TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, spacing: Spacing::Alone };
@@ -364,19 +389,12 @@ fn ident(out: &mut Out<'_>, name: &str) -> Result<(), ExpandError> {
     out.made(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, name, MADE)
 }
 
-fn punct(
-    out: &mut Out<'_>,
-    char: char,
-    spacing: Spacing,
-) -> Result<(), ExpandError> {
+fn punct(out: &mut Out<'_>, char: char, spacing: Spacing) -> Result<(), ExpandError> {
     out.made(TokenKind::Punct { char, spacing }, "", MADE)
 }
 
 /// `::name` for each name, after `$crate`.
-fn crate_path(
-    out: &mut Out<'_>,
-    names: &[&str],
-) -> Result<(), ExpandError> {
+fn crate_path(out: &mut Out<'_>, names: &[&str]) -> Result<(), ExpandError> {
     ident(out, "$crate")?;
     for name in names {
         punct(out, ':', Spacing::Joint)?;
@@ -386,10 +404,7 @@ fn crate_path(
     Ok(())
 }
 
-fn concat(
-    args: &Args<'_>,
-    out: &mut Out<'_>,
-) -> Result<(), ExpandError> {
+fn concat(args: &Args<'_>, out: &mut Out<'_>) -> Result<(), ExpandError> {
     let mut value = Buf::new();
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
     for range in pieces.iter().cloned() {
@@ -415,13 +430,8 @@ fn concat(
 
 /// `concat_bytes!`: byte and byte string literals, and arrays (`[1, b'a']`, `[b'a'; 3]`) of
 /// byte and `u8` literals, as one byte string literal (rustc's `expand_concat_bytes`).
-fn concat_bytes(
-    args: &Args<'_>,
-    out: &mut Out<'_>,
-) -> Result<(), ExpandError> {
-    {
-        concat_bytes_in(args, out)
-    }
+fn concat_bytes(args: &Args<'_>, out: &mut Out<'_>) -> Result<(), ExpandError> {
+    { concat_bytes_in(args, out) }
 }
 
 fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_>) -> Result<(), ExpandError> {
@@ -443,7 +453,9 @@ fn concat_bytes_in(args: &Args<'_>, out: &mut Out<'_>) -> Result<(), ExpandError
                     literal::bytes_piece(kind, text, suffix_len, &mut value)
                         .map_err(|error| (error.message(), at_token(args, at)))
                 }
-                Atom::Lit { at, .. } | Atom::Other { at } => Err(("expected a byte literal", at_token(args, at))),
+                Atom::Lit { at, .. } | Atom::Other { at } => {
+                    Err(("expected a byte literal", at_token(args, at)))
+                }
                 Atom::Bool(_) => Err(("cannot concatenate a boolean literal", None)),
             }
         };
@@ -465,23 +477,30 @@ fn bytes_array(
     array: core::ops::Range<usize>,
     value: &mut Buf,
 ) -> Result<(), (&'static str, Option<TokenOrigin>)> {
-    let element = |range: core::ops::Range<usize>| -> Result<u8, (&'static str, Option<TokenOrigin>)> {
-        if args.bracketed(&range).is_some() {
-            return Err(("cannot concatenate a doubly nested array", at_token(args, range.start)));
-        }
-        match args.atom(range) {
-            Atom::Lit { kind, text, suffix_len, negative: false, at } => {
-                literal::byte_element(kind, text, suffix_len)
-                    .map_err(|error| (error.message(), at_token(args, at)))
+    let element =
+        |range: core::ops::Range<usize>| -> Result<u8, (&'static str, Option<TokenOrigin>)> {
+            if args.bracketed(&range).is_some() {
+                return Err((
+                    "cannot concatenate a doubly nested array",
+                    at_token(args, range.start),
+                ));
             }
-            Atom::Lit { at, .. } | Atom::Other { at } => {
-                Err(("expected a byte or a `u8` literal", at_token(args, at)))
+            match args.atom(range) {
+                Atom::Lit { kind, text, suffix_len, negative: false, at } => {
+                    literal::byte_element(kind, text, suffix_len)
+                        .map_err(|error| (error.message(), at_token(args, at)))
+                }
+                Atom::Lit { at, .. } | Atom::Other { at } => {
+                    Err(("expected a byte or a `u8` literal", at_token(args, at)))
+                }
+                Atom::Bool(_) => Err(("cannot concatenate a boolean literal", None)),
             }
-            Atom::Bool(_) => Err(("cannot concatenate a boolean literal", None)),
-        }
-    };
+        };
     let root = 0;
-    let mut elements = tree.children(root).filter(|&child| !tree.is_token(child)).map(|child| args.stream.peel_invisible(tree.range(child)));
+    let mut elements = tree
+        .children(root)
+        .filter(|&child| !tree.is_token(child))
+        .map(|child| args.stream.peel_invisible(tree.range(child)));
     if tree.child(root, parser::SyntaxKind::SEMICOLON).is_some() {
         let (Some(byte), Some(count)) = (elements.next(), elements.next()) else {
             return Err(("the repeated array does not parse", at_token(args, array.start)));
@@ -557,7 +576,8 @@ fn env(
         (Some(value), Optional::No) => push_str_literal(out, value),
         (None, Optional::No) => {
             let name = out.note(name.as_str())?;
-            let message = if message_range.is_some() { Some(out.note(message.as_str())?) } else { None };
+            let message =
+                if message_range.is_some() { Some(out.note(message.as_str())?) } else { None };
             out.diagnose(Diagnostic::EnvNotDefined { name, message });
             Ok(())
         }
@@ -661,11 +681,7 @@ fn include(
 /// without pushing `core::include`'s mark: rustc parses the file with its own spans, which no
 /// `include!` expansion marks, so its names and any `macro_rules! { ... $crate ... }` inside it
 /// resolve where the call is.
-fn included_tokens(
-    out: &mut Out<'_>,
-    path: &str,
-    text: &str,
-) -> Result<(), ExpandError> {
+fn included_tokens(out: &mut Out<'_>, path: &str, text: &str) -> Result<(), ExpandError> {
     // Match all three BOM bytes even during bootstrap. LexedStr already
     // distinguishes shebangs from inner attributes with intervening comments.
     let text = text.strip_prefix("\u{feff}").unwrap_or(text);
@@ -704,7 +720,11 @@ fn assert(out: &mut Out<'_>) -> Result<(), ExpandError> {
     let input = out.call.input();
     let args = Args { stream: input, from: None };
     let Some(end) = args.expr_end() else {
-        return refuse(out, "`assert!` takes a boolean expression, then optionally `,` and a message", None);
+        return refuse(
+            out,
+            "`assert!` takes a boolean expression, then optionally `,` and a message",
+            None,
+        );
     };
     let cond = args.stream.peel_invisible(0..end);
     if cond.is_empty() {
@@ -759,13 +779,26 @@ fn assert(out: &mut Out<'_>) -> Result<(), ExpandError> {
 /// being a `}`: such an arm of `cfg_select!` may be followed by the next arm with no `,`.
 fn block_like(stream: &TokenStream, range: &core::ops::Range<usize>) -> bool {
     let tokens = stream.tokens();
-    let closes = range.end > range.start && matches!(tokens.get(range.end - 1).map(|t| t.kind), Some(TokenKind::Close(Delim::Brace)));
+    let closes = range.end > range.start
+        && matches!(
+            tokens.get(range.end - 1).map(|t| t.kind),
+            Some(TokenKind::Close(Delim::Brace))
+        );
     let opens = match tokens.get(range.start).map(|t| t.kind) {
-        Some(TokenKind::Ident { raw: Raw::No, .. }) => matches!(stream.text_at(range.start), "if" | "match" | "loop" | "while" | "for" | "unsafe"),
+        Some(TokenKind::Ident { raw: Raw::No, .. }) => matches!(
+            stream.text_at(range.start),
+            "if" | "match" | "loop" | "while" | "for" | "unsafe"
+        ),
         // A label: its `'` (a lifetime is a joint `'` and an identifier).
         Some(TokenKind::Punct { char: '\'', .. }) => true,
-        Some(TokenKind::Ident { raw: Raw::Yes, .. } | TokenKind::Punct { .. } | TokenKind::Open(_)
-            | TokenKind::Close(_) | TokenKind::Literal { .. }) | None => false,
+        Some(
+            TokenKind::Ident { raw: Raw::Yes, .. }
+            | TokenKind::Punct { .. }
+            | TokenKind::Open(_)
+            | TokenKind::Close(_)
+            | TokenKind::Literal { .. },
+        )
+        | None => false,
     };
     closes && opens
 }
@@ -774,10 +807,7 @@ fn block_like(stream: &TokenStream, range: &core::ops::Range<usize>) -> bool {
 /// first arm whose predicate holds (`_` always does), or its expression up to its `,`. Every
 /// arm is read; the predicates are evaluated in order up to the first that holds, each atom's
 /// outcome recorded ([`Recorder::cfg`]).
-fn cfg_select(
-    out: &mut Out<'_>,
-    rec: &mut Recorder<'_, impl ExpandCx>,
-) -> Result<(), ExpandError> {
+fn cfg_select(out: &mut Out<'_>, rec: &mut Recorder<'_, impl ExpandCx>) -> Result<(), ExpandError> {
     let input = out.call.input();
     let tokens = input.tokens();
     let words = Words::new(input);
@@ -792,7 +822,8 @@ fn cfg_select(
                 TokenKind::Open(_) => depth += 1,
                 TokenKind::Close(_) => {
                     depth = depth.checked_sub(1).ok_or(ExpandError::Unbalanced {
-                        stream: Stream::Input, token: index(at),
+                        stream: Stream::Input,
+                        token: index(at),
                     })?;
                 }
                 // A cfg predicate (`unix`, `any(..)`, `feature = ".."`) holds no `<` or `>`:
@@ -831,18 +862,36 @@ fn cfg_select(
                     at = close + 1;
                     open + 1..close
                 }
-                None => return refuse(out, "a `{` in `cfg_select!` that does not close", input_at(open)),
+                None => {
+                    return refuse(
+                        out,
+                        "a `{` in `cfg_select!` that does not close",
+                        input_at(open),
+                    );
+                }
             },
-            None => return refuse(out, "expected an arm after `=>` in `cfg_select!`", input_at(arrow)),
+            None => {
+                return refuse(out, "expected an arm after `=>` in `cfg_select!`", input_at(arrow));
+            }
             Some(_) => {
                 let Ok(end) = words.extent(Prefix::Expr, open) else {
-                    return refuse(out, "expected an expression or a `{ .. }` arm after `=>` in `cfg_select!`", input_at(open));
+                    return refuse(
+                        out,
+                        "expected an expression or a `{ .. }` arm after `=>` in `cfg_select!`",
+                        input_at(open),
+                    );
                 };
                 let complete = block_like(input, &(open..end));
                 match words.after(end) {
                     After::End | After::Comma => {}
                     After::Other if complete => {}
-                    After::Other => return refuse(out, "expected `,` after a `cfg_select!` arm's expression", input_at(end)),
+                    After::Other => {
+                        return refuse(
+                            out,
+                            "expected `,` after a `cfg_select!` arm's expression",
+                            input_at(end),
+                        );
+                    }
                 }
                 at = end;
                 open..end
@@ -852,13 +901,18 @@ fn cfg_select(
             at += 1;
         }
         let wildcard = arrow == start + 1
-            && match tokens.get(start).ok_or(ExpandError::ForeignOrigin {
-                origin: TokenOrigin::Input(index(start)),
-            })?.kind {
+            && match tokens
+                .get(start)
+                .ok_or(ExpandError::ForeignOrigin { origin: TokenOrigin::Input(index(start)) })?
+                .kind
+            {
                 TokenKind::Ident { raw: Raw::No, .. } => input.text_at(start) == "_",
                 TokenKind::Punct { char: '_', .. } => true,
-                TokenKind::Ident { raw: Raw::Yes, .. } | TokenKind::Punct { .. }
-                | TokenKind::Open(_) | TokenKind::Close(_) | TokenKind::Literal { .. } => false,
+                TokenKind::Ident { raw: Raw::Yes, .. }
+                | TokenKind::Punct { .. }
+                | TokenKind::Open(_)
+                | TokenKind::Close(_)
+                | TokenKind::Literal { .. } => false,
             };
         let holds = if wildcard {
             true
@@ -866,8 +920,12 @@ fn cfg_select(
             // The remaining arms still have to parse. Ignore feature gates and
             // atom values here so they add no dependencies to the expansion.
             if let Err(error) = crate::cfg::cfg_predicate_with_version_hook(
-                input, start..arrow, TrailingComma::Deny, true,
-                &mut |_, _, _| Ok(false), &mut || {},
+                input,
+                start..arrow,
+                TrailingComma::Deny,
+                true,
+                &mut |_, _, _| Ok(false),
+                &mut || {},
             ) {
                 return refuse_predicate(out, error);
             }
@@ -893,10 +951,7 @@ fn cfg_select(
     Ok(())
 }
 
-fn compile_error(
-    args: &Args<'_>,
-    out: &mut Out<'_>,
-) -> Result<(), ExpandError> {
+fn compile_error(args: &Args<'_>, out: &mut Out<'_>) -> Result<(), ExpandError> {
     let Some(pieces) = arguments(args, out)? else { return Ok(()) };
     let mut message = Buf::new();
     let [range] = pieces.as_slice() else {
@@ -918,11 +973,7 @@ enum Newline {
 
 /// `builtin # format_args ( args )`, the form the parser reads `format_args!` in; for
 /// `format_args_nl!`, the template with `\n` added.
-fn format_args(
-    args: &Args<'_>,
-    out: &mut Out<'_>,
-    newline: Newline,
-) -> Result<(), ExpandError> {
+fn format_args(args: &Args<'_>, out: &mut Out<'_>, newline: Newline) -> Result<(), ExpandError> {
     let template = if newline == Newline::Yes {
         let Some(pieces) = arguments(args, out)? else { return Ok(()) };
         let Some(first) = pieces.first().cloned() else {
@@ -959,7 +1010,9 @@ fn format_args(
     out.made(TokenKind::Open(Delim::Paren), "", MADE)?;
     let mut at = 0;
     while let Some(token) = args.stream.tokens().get(at) {
-        if let Some((range, literal_at, text)) = template.as_ref().filter(|(range, _, _)| at == range.start) {
+        if let Some((range, literal_at, text)) =
+            template.as_ref().filter(|(range, _, _)| at == range.start)
+        {
             let kind =
                 TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, spacing: Spacing::Alone };
             let origin = at_token(args, *literal_at).ok_or(ExpandError::ForeignOrigin {
@@ -969,9 +1022,8 @@ fn format_args(
             at = range.end;
             continue;
         }
-        let origin = at_token(args, at).ok_or(ExpandError::ForeignOrigin {
-            origin: TokenOrigin::Input(index(at)),
-        })?;
+        let origin = at_token(args, at)
+            .ok_or(ExpandError::ForeignOrigin { origin: TokenOrigin::Input(index(at)) })?;
         out.push(token.kind, args.stream.text_of(token), origin)?;
         at += 1;
     }
@@ -1038,10 +1090,7 @@ fn stringify(out: &mut Out<'_>) -> Result<(), ExpandError> {
 /// One pass over the tokens, the trees of each level paired on an explicit stack: the space
 /// between two trees is decided when the second one starts. Also what an attribute's
 /// `= stringify!(..)` value reads to ([`crate::attr_value`]).
-pub(crate) fn stringified(
-    stream: &TokenStream,
-    into: &mut Buf,
-) -> Result<(), ExpandError> {
+pub(crate) fn stringified(stream: &TokenStream, into: &mut Buf) -> Result<(), ExpandError> {
     if let Some(token) = stream.unbalanced() {
         return Err(ExpandError::Unbalanced { stream: Stream::Input, token });
     }
@@ -1055,9 +1104,9 @@ pub(crate) fn stringified(
     for (at, token) in tokens.iter().enumerate() {
         let next = match token.kind {
             TokenKind::Close(delim) => {
-                let spaced = levels.pop().ok_or(ExpandError::Unbalanced {
-                    stream: Stream::Input, token: index(at),
-                })?;
+                let spaced = levels
+                    .pop()
+                    .ok_or(ExpandError::Unbalanced { stream: Stream::Input, token: index(at) })?;
                 into.push_output(match (delim, spaced) {
                     (Delim::Brace, true) => " }",
                     (Delim::Brace, false) => "}",
@@ -1065,7 +1114,8 @@ pub(crate) fn stringified(
                     (Delim::Paren, _) => ")",
                     (Delim::Invisible, _) => "",
                 })?;
-                prev = Some(Printed::Group { delim, joint: token.kind.spacing() != Spacing::Alone });
+                prev =
+                    Some(Printed::Group { delim, joint: token.kind.spacing() != Spacing::Alone });
                 prev_joint_dot = false;
                 continue;
             }
@@ -1095,15 +1145,19 @@ pub(crate) fn stringified(
                 keyword: raw == Raw::No && is_keyword(stream.text_of(token)),
                 joint: spacing != Spacing::Alone,
             },
-            TokenKind::Literal { spacing, .. } => Printed::Literal { joint: spacing != Spacing::Alone },
+            TokenKind::Literal { spacing, .. } => {
+                Printed::Literal { joint: spacing != Spacing::Alone }
+            }
         };
         if matches!(prev, Some(prev) if prev.space_before(next)) {
             into.push_output(" ")?;
         }
         match token.kind {
             TokenKind::Open(delim) => {
-                let empty = matches!(tokens.get(at + 1), Some(t) if matches!(t.kind, TokenKind::Close(_)));
-                let spaced = delim == Delim::Brace && !empty && token.kind.spacing() == Spacing::Alone;
+                let empty =
+                    matches!(tokens.get(at + 1), Some(t) if matches!(t.kind, TokenKind::Close(_)));
+                let spaced =
+                    delim == Delim::Brace && !empty && token.kind.spacing() == Spacing::Alone;
                 into.push_output(match (delim, spaced) {
                     (Delim::Brace, true) => "{ ",
                     (Delim::Brace, false) => "{",
@@ -1111,7 +1165,9 @@ pub(crate) fn stringified(
                     (Delim::Paren, _) => "(",
                     (Delim::Invisible, _) => "",
                 })?;
-                levels.try_reserve(1).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
+                levels
+                    .try_reserve(1)
+                    .map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
                 levels.push(spaced);
                 prev = None;
                 prev_joint_dot = false;
@@ -1133,10 +1189,13 @@ pub(crate) fn stringified(
                     .map_err(|_| StreamError::TooLarge { table: Table::Text })?;
                 into.push_output(suffix.nfc(&mut scratch)?)?;
             }
-            TokenKind::Close(_) => return Err(ExpandError::Unbalanced { stream: Stream::Input, token: index(at) }),
+            TokenKind::Close(_) => {
+                return Err(ExpandError::Unbalanced { stream: Stream::Input, token: index(at) });
+            }
         }
         prev = Some(next);
-        prev_joint_dot = matches!(token.kind, TokenKind::Punct { char: '.', spacing: Spacing::Joint });
+        prev_joint_dot =
+            matches!(token.kind, TokenKind::Punct { char: '.', spacing: Spacing::Joint });
     }
     Ok(())
 }
@@ -1147,22 +1206,76 @@ pub(crate) fn stringified(
 enum Printed {
     /// `compound` is true when `.` or `!` is part of a multi-character operator (`..`, `..=`,
     /// `...`, `!=`), so single-punct `space_between` rules do not fire on it.
-    Punct { char: char, joint: bool, compound: bool },
-    Ident { keyword: bool, joint: bool },
-    Literal { joint: bool },
-    Group { delim: Delim, joint: bool },
+    Punct {
+        char: char,
+        joint: bool,
+        compound: bool,
+    },
+    Ident {
+        keyword: bool,
+        joint: bool,
+    },
+    Literal {
+        joint: bool,
+    },
+    Group {
+        delim: Delim,
+        joint: bool,
+    },
 }
 
 /// The words `space_between` writes no space between and a parenthesis.
 fn is_keyword(word: &str) -> bool {
     matches!(
         word,
-        "as" | "break" | "const" | "continue" | "crate" | "else" | "enum" | "extern" | "false"
-            | "for" | "if" | "impl" | "in" | "let" | "loop" | "match" | "mod" | "move" | "mut"
-            | "ref" | "return" | "self" | "static" | "struct" | "super" | "trait" | "true"
-            | "type" | "unsafe" | "use" | "where" | "while" | "async" | "await" | "dyn"
-            | "abstract" | "become" | "box" | "do" | "final" | "macro" | "override" | "priv"
-            | "typeof" | "unsized" | "virtual" | "yield" | "try" | "gen"
+        "as" | "break"
+            | "const"
+            | "continue"
+            | "crate"
+            | "else"
+            | "enum"
+            | "extern"
+            | "false"
+            | "for"
+            | "if"
+            | "impl"
+            | "in"
+            | "let"
+            | "loop"
+            | "match"
+            | "mod"
+            | "move"
+            | "mut"
+            | "ref"
+            | "return"
+            | "self"
+            | "static"
+            | "struct"
+            | "super"
+            | "trait"
+            | "true"
+            | "type"
+            | "unsafe"
+            | "use"
+            | "where"
+            | "while"
+            | "async"
+            | "await"
+            | "dyn"
+            | "abstract"
+            | "become"
+            | "box"
+            | "do"
+            | "final"
+            | "macro"
+            | "override"
+            | "priv"
+            | "typeof"
+            | "unsized"
+            | "virtual"
+            | "yield"
+            | "try"
+            | "gen"
     )
 }
 
@@ -1191,18 +1304,30 @@ impl Printed {
         }
         // rustc's `space_between`.
         match (self, next) {
-            (Printed::Punct { char: '.', compound: false, .. }, _) if next.punct().is_none() => false,
+            (Printed::Punct { char: '.', compound: false, .. }, _) if next.punct().is_none() => {
+                false
+            }
             (_, Printed::Ident { .. }) if self.punct() == Some('$') => false,
             // astlog-ignore: expand-hand-extent (stringify's spacing between printed tokens)
             (_, Printed::Punct { char: ',' | ';', .. }) if self.punct().is_none() => false,
-            (_, Printed::Punct { char: '.', compound: false, .. }) if self.punct().is_none() => false,
+            (_, Printed::Punct { char: '.', compound: false, .. }) if self.punct().is_none() => {
+                false
+            }
             (
                 Printed::Ident { keyword: false, .. } | Printed::Group { .. },
                 Printed::Punct { char: '!', compound: false, .. },
             ) => false,
             (Printed::Ident { keyword, .. }, Printed::Group { delim: Delim::Paren, .. }) => keyword,
-            (_, Printed::Group { delim, .. }) if self.punct() == Some('#') => delim != Delim::Bracket,
-            (Printed::Ident { .. } | Printed::Literal { .. } | Printed::Group { .. } | Printed::Punct { .. }, _) => true,
+            (_, Printed::Group { delim, .. }) if self.punct() == Some('#') => {
+                delim != Delim::Bracket
+            }
+            (
+                Printed::Ident { .. }
+                | Printed::Literal { .. }
+                | Printed::Group { .. }
+                | Printed::Punct { .. },
+                _,
+            ) => true,
         }
     }
 }
@@ -1284,9 +1409,7 @@ fn place(
             };
             out.made(kind, text.as_str(), MADE)
         }
-        (Place::Text(value), false) => {
-            push_str_literal(out, value)
-        }
+        (Place::Text(value), false) => push_str_literal(out, value),
         // The context answered a number for a path or a path for a number.
         (Place::Number(_), false) | (Place::Text(_), true) => Err(wrong.into()),
     }
@@ -1314,8 +1437,8 @@ fn panic(out: &mut Out<'_>, name: &str) -> Result<(), ExpandError> {
 
 #[cfg(test)]
 fn test_builtin(which: BuiltinFn) -> crate::MacroDefinition {
-    use blaze_ids::id::{ContentId, CrateItemKey};
     use crate::{DefAt, DefSite, Edition, Export, LocalInner, MacroDefinition};
+    use blaze_ids::id::{ContentId, CrateItemKey};
 
     let at = DefAt {
         site: DefSite { krate: CrateItemKey(ContentId([7; 32])), module: None },
@@ -1330,8 +1453,8 @@ fn test_builtin(which: BuiltinFn) -> crate::MacroDefinition {
 #[cfg(test)]
 #[test]
 fn stringify_normalizes_only_identifiers_and_retains_rawness() {
-
-    let input = crate::ok(crate::lex("cafe\u{301} r#e\u{301} \"e\u{301}\"e\u{301}", crate::Edition::E2021));
+    let input =
+        crate::ok(crate::lex("cafe\u{301} r#e\u{301} \"e\u{301}\"e\u{301}", crate::Edition::E2021));
     let mut text = Buf::new();
     crate::ok(stringified(&input, &mut text));
     assert_eq!(text.as_str(), "café r#é \"e\u{301}\"é");
@@ -1342,7 +1465,6 @@ fn stringify_normalizes_only_identifiers_and_retains_rawness() {
 #[test]
 fn concat_bytes_charges_the_escaped_repeat_and_prior_arguments() {
     use crate::{Call, CallSite, Edition, Expansion};
-
 
     let edition = Edition::E2021;
     let def = test_builtin(BuiltinFn::ConcatBytes);
@@ -1361,7 +1483,6 @@ fn concat_bytes_charges_the_escaped_repeat_and_prior_arguments() {
 #[test]
 fn concat_bytes_consumes_many_distinct_array_trees() {
     use crate::{Call, CallSite, Edition, Expansion};
-
 
     let edition = Edition::E2021;
     let def = test_builtin(BuiltinFn::ConcatBytes);
@@ -1386,8 +1507,14 @@ fn concat_bytes_consumes_many_distinct_array_trees() {
     assert_eq!(out.exp.tokens.text_at(0), expected.as_str());
 
     for rejected in [
-        "[1; 2bogus]", "[1; 2f32]", "[1; -1]", "[1; 2 + 1]", "[1; 340282366920938463463374607431768211456]",
-        "[-1]", "[1i8]", "[1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10], b'a'",
+        "[1; 2bogus]",
+        "[1; 2f32]",
+        "[1; -1]",
+        "[1; 2 + 1]",
+        "[1; 340282366920938463463374607431768211456]",
+        "[-1]",
+        "[1i8]",
+        "[1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10], b'a'",
     ] {
         let input = crate::ok(crate::lex(rejected, edition));
         let call = Call::fn_like(&input, CallSite::root(edition));
@@ -1401,7 +1528,6 @@ fn concat_bytes_consumes_many_distinct_array_trees() {
 #[test]
 fn include_preserves_inner_attributes_after_a_bom() {
     use crate::{Call, CallSite, Edition, Expansion};
-
 
     let edition = Edition::E2021;
     let def = test_builtin(BuiltinFn::Include);

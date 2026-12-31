@@ -80,8 +80,8 @@ pub(crate) fn symbol(link_name: Option<&str>) -> Result<&str, Refused> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_zir::body::{Cfg, CfgAnswer};
     use blaze_surface::Edition;
+    use blaze_zir::body::{Cfg, CfgAnswer};
 
     use super::super::foreign_locals::{ForeignKind, Refused as LocalRefused, declared};
     use super::super::heads::CrateCfg;

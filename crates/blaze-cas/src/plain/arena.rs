@@ -83,7 +83,8 @@ pub(crate) struct ArenaCaps {
 }
 
 impl ArenaCaps {
-    pub(crate) const DEFAULT: Self = Self { blocks: ARENA_BLOCKS, records: ARENA_RECORDS, runs: ARENA_RUNS };
+    pub(crate) const DEFAULT: Self =
+        Self { blocks: ARENA_BLOCKS, records: ARENA_RECORDS, runs: ARENA_RUNS };
 }
 
 /// A shared arena's memory failure, retained by value in a cloneable `LentError`.
@@ -149,7 +150,11 @@ impl<T> Column<T> {
 
     /// # Safety
     /// The caller must hold the arena's writer lock.
-    unsafe fn try_extend_with(&self, count: usize, mut make: impl FnMut(usize) -> T) -> Option<u32> {
+    unsafe fn try_extend_with(
+        &self,
+        count: usize,
+        mut make: impl FnMut(usize) -> T,
+    ) -> Option<u32> {
         let start = self.len() as usize;
         let end = start.checked_add(count)?;
         if end > self.slots.len() || u32::try_from(end).is_err() {
@@ -305,19 +310,19 @@ impl Arena {
                     return Block16(*block);
                 }
                 let mut block = [0; 16];
-            let mut remaining = block.as_mut_slice();
-            while !remaining.is_empty() {
-                if rest.is_empty() {
-                    let Some(part) = next.next() else { break };
-                    rest = part;
+                let mut remaining = block.as_mut_slice();
+                while !remaining.is_empty() {
+                    if rest.is_empty() {
+                        let Some(part) = next.next() else { break };
+                        rest = part;
+                    }
+                    let take = rest.len().min(remaining.len());
+                    let (src, tail) = rest.split_at(take);
+                    let (dst, unused) = remaining.split_at_mut(take);
+                    dst.copy_from_slice(src);
+                    rest = tail;
+                    remaining = unused;
                 }
-                let take = rest.len().min(remaining.len());
-                let (src, tail) = rest.split_at(take);
-                let (dst, unused) = remaining.split_at_mut(take);
-                dst.copy_from_slice(src);
-                rest = tail;
-                remaining = unused;
-            }
                 Block16(block)
             })
         };
@@ -372,7 +377,9 @@ impl Arena {
             });
         }
         let len = u32::try_from(count).map_err(|failure| LentError::ArenaReserve {
-            what: "record entries in one run", wanted: count, why: Some(ArenaMemError::Narrow(failure)),
+            what: "record entries in one run",
+            wanted: count,
+            why: Some(ArenaMemError::Narrow(failure)),
         })?;
         // Reserve the run slot before appending entries. If their commit fails, this slot
         // stays invisible to readers and can be reused by the next snapshot take.
@@ -452,9 +459,7 @@ pub(super) struct ArenaView {
 }
 
 impl ArenaView {
-    pub(super) fn of_slabs(
-        slabs: &[Arc<Arena>],
-    ) -> Result<Option<Self>, LentError> {
+    pub(super) fn of_slabs(slabs: &[Arc<Arena>]) -> Result<Option<Self>, LentError> {
         let slabs = match slabs {
             [] => return Ok(None),
             [slab] => ArenaViewSlabs::One(SlabView::of(slab)),
@@ -500,7 +505,9 @@ impl ArenaView {
     /// `unbounded`: the planted bug `SnapshotPlant::SeesLater`).
     pub(super) fn find(&self, key: &[u8; 32], unbounded: bool) -> Option<(usize, RunEntry)> {
         self.views().iter().enumerate().rev().find_map(|(idx, slab)| {
-            slab.arena.find(if unbounded { u32::MAX } else { slab.runs }, key).map(|entry| (idx, entry))
+            slab.arena
+                .find(if unbounded { u32::MAX } else { slab.runs }, key)
+                .map(|entry| (idx, entry))
         })
     }
 

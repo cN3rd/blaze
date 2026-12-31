@@ -10,8 +10,8 @@
 //! otherwise (`attrs`, `locs`, a parameter's facts, a range); one that is a parent or an
 //! optional place is [`NONE`] for none.
 
+use alloc::vec::Vec;
 use core::{fmt, ops::Range};
-use alloc::{vec::Vec};
 
 use blaze_format::SpanRef;
 use blaze_ids::ContentId;
@@ -653,7 +653,7 @@ pub enum RefKind {
     /// its row of `datas`.
     Data,
     /// A vtable (docs/plan/design/codegen.md, "Trait objects"), by place: the builder's
-        /// `Built::vtables` names the (concrete type, principal trait) record at each place. Its
+    /// `Built::vtables` names the (concrete type, principal trait) record at each place. Its
     /// address is a relocation, like a static's.
     Vtable,
 }
@@ -669,7 +669,8 @@ impl RefKind {
         }
     }
 
-    pub const ALL: [RefKind; 5] = [RefKind::Func, RefKind::Static, RefKind::Tls, RefKind::Data, RefKind::Vtable];
+    pub const ALL: [RefKind; 5] =
+        [RefKind::Func, RefKind::Static, RefKind::Tls, RefKind::Data, RefKind::Vtable];
 
     pub const fn from_word(word: u32) -> Option<RefKind> {
         match word {
@@ -833,12 +834,8 @@ impl SlotKind {
         }
     }
 
-    pub const ALL: [SlotKind; 4] = [
-        SlotKind::Temp,
-        SlotKind::Named,
-        SlotKind::ArgSpill,
-        SlotKind::WorkgroupShared,
-    ];
+    pub const ALL: [SlotKind; 4] =
+        [SlotKind::Temp, SlotKind::Named, SlotKind::ArgSpill, SlotKind::WorkgroupShared];
 
     pub const fn from_byte(byte: u8) -> Option<SlotKind> {
         match byte {
@@ -1617,7 +1614,10 @@ impl<'a> View<'a> {
 impl Func {
     /// Zero-copy assembly of a full [`Func<A>`] from [`LirTables<A>`] and the 9
     /// per-instruction/block op columns.
-    #[expect(clippy::too_many_arguments, reason = "zero-copy assembly of the 9 columnar op vectors with LirTables")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "zero-copy assembly of the 9 columnar op vectors with LirTables"
+    )]
     pub(crate) fn from_parts(
         tables: LirTables,
         ops: Vec<u8>,
@@ -1673,7 +1673,10 @@ impl Func {
 
 impl<'a> LirTablesView<'a> {
     /// Combines borrowed metadata tables with borrowed op/block columns into a [`View`].
-    #[expect(clippy::too_many_arguments, reason = "zero-copy view construction from split LirTablesView and op slices")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "zero-copy view construction from split LirTablesView and op slices"
+    )]
     pub fn with_ops(
         self,
         ops: &'a [u8],
@@ -1831,7 +1834,9 @@ impl<'a> LirTablesView<'a> {
 const _: () = assert!(size_of::<crate::Op>() == 1);
 const _: () = assert!(size_of::<Value>() == 4);
 const _: () = assert!(size_of::<Block>() == 4);
-const _: () = assert!(size_of::<crate::Op>() + size_of::<crate::Flags>() + size_of::<Ty>() + size_of::<u32>() == 8);
+const _: () = assert!(
+    size_of::<crate::Op>() + size_of::<crate::Flags>() + size_of::<Ty>() + size_of::<u32>() == 8
+);
 const _: () = assert!(size_of::<SigRec>() == 12);
 const _: () = assert!(size_of::<ParamRec>() == 8);
 const _: () = assert!(size_of::<MemAttrsRec>() == 8);
@@ -1856,11 +1861,16 @@ impl<'a> Sig<'a> {
             return false;
         }
         let Some((flag, values)) = self.rets.split_last() else { return false };
-        Ty(flag.ty) == Ty::I1 && Ext::from_byte(flag.ext) == Some(Ext::None)
-            && (values.is_empty() || matches!(values, [ok] if matches!(
-                Ty(ok.ty), Ty::I1 | Ty::I8 | Ty::I16 | Ty::I32 | Ty::I64 | Ty::PTR
-            )))
-            && self.params.iter().chain(self.rets)
+        Ty(flag.ty) == Ty::I1
+            && Ext::from_byte(flag.ext) == Some(Ext::None)
+            && (values.is_empty()
+                || matches!(values, [ok] if matches!(
+                    Ty(ok.ty), Ty::I1 | Ty::I8 | Ty::I16 | Ty::I32 | Ty::I64 | Ty::PTR
+                )))
+            && self
+                .params
+                .iter()
+                .chain(self.rets)
                 .all(|p| ParamKind::from_byte(p.kind) == Some(ParamKind::Value))
     }
 
@@ -1935,7 +1945,8 @@ impl<'a> View<'a> {
 
     /// Instruction `inst`'s operands, as its layout says.
     pub fn operands(&self, inst: usize) -> Operands<'a> {
-        Operands::try_of(*self, inst).unwrap_or_else(|| Operands::from_words(&[], self.tys, Ty::NONE))
+        Operands::try_of(*self, inst)
+            .unwrap_or_else(|| Operands::from_words(&[], self.tys, Ty::NONE))
     }
 
     /// Visit value uses in order. On failure the visitor may have seen a prefix.
@@ -1986,7 +1997,8 @@ impl<'a> View<'a> {
     pub fn block(&self, block: Block) -> Range<usize> {
         let Some(&start) = self.block_starts.get(block.index()) else { return 0..0 };
         let start = crate::index(start);
-        let end = self.block_starts.get(block.index() + 1).map_or(self.len(), |&it| crate::index(it));
+        let end =
+            self.block_starts.get(block.index() + 1).map_or(self.len(), |&it| crate::index(it));
         if start > end || end > self.len() {
             return 0..0;
         }

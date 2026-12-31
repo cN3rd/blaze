@@ -222,7 +222,10 @@ fn main() {}
 #[test]
 fn closure_signatures_elaborate_supertraits_end_to_end() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let toolchain = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let files = [("/closure_super/src/main.rs".to_owned(), PROGRAM.to_owned())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
     let user = UserCrate {

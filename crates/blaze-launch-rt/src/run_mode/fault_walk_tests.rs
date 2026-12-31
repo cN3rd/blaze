@@ -9,7 +9,9 @@
 
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_launch::wire::RecordId;
-use blaze_launch::wire::fault::{Arm64, Around, Fault, MOST_CALLERS, NAMED_CALLERS, Placed, Regs, Signal, WalkEnd, AROUND};
+use blaze_launch::wire::fault::{
+    AROUND, Arm64, Around, Fault, MOST_CALLERS, NAMED_CALLERS, Placed, Regs, Signal, WalkEnd,
+};
 use blaze_launch::wire::run::{Symbol, Up};
 use blaze_launch::wire::split;
 
@@ -25,7 +27,10 @@ const CODE: u64 = 0x70_0200_0000;
 /// A reader of `stack` planted at [`BASE`]: panics on an address outside it or off 8 bytes.
 fn reader(stack: &[u64; WORDS]) -> impl FnMut(u64) -> Option<u64> + '_ {
     move |at| {
-        assert!(at >= BASE && at < BASE + 8 * crate::wide(WORDS), "the walk read {at:#x}, outside the planted stack");
+        assert!(
+            at >= BASE && at < BASE + 8 * crate::wide(WORDS),
+            "the walk read {at:#x}, outside the planted stack"
+        );
         assert_eq!(at % 8, 0, "the walk read {at:#x}, off 8 bytes");
         Some(stack[usize::try_from((at - BASE) / 8).expect("stack index")])
     }
@@ -90,7 +95,10 @@ fn the_walk_takes_three_frames_and_ends_at_a_bad_fp_without_a_wild_read() {
     assert_eq!(walk_frames(BASE, None, &mut never), (0, [0; MOST_CALLERS], WalkEnd::NoBounds));
     // A record whose second word is past the top: out of the stack, its first word unread.
     let top = BASE + 8 * crate::wide(WORDS);
-    assert_eq!(walk_frames((top - 8) & !15,Some((BASE, top - 8)), &mut reader(&stack)).2, WalkEnd::OutOfStack);
+    assert_eq!(
+        walk_frames((top - 8) & !15, Some((BASE, top - 8)), &mut reader(&stack)).2,
+        WalkEnd::OutOfStack
+    );
     // A word the reader cannot read: the walk ends there.
     let mut unread = |_at: u64| -> Option<u64> { None };
     assert_eq!(walk_frames(BASE, BOUNDS, &mut unread), (0, [0; MOST_CALLERS], WalkEnd::Unread));
@@ -98,7 +106,10 @@ fn the_walk_takes_three_frames_and_ends_at_a_bad_fp_without_a_wild_read() {
     let mut zero_ret = three_frames(0);
     zero_ret[5] = 0;
     assert_eq!(walk_frames(BASE, BOUNDS, &mut reader(&zero_ret)).0, 1);
-    std::println!("fault walk: three frames; ends {:?} for each bad fp", ends.map(|(_, end)| end.name()));
+    std::println!(
+        "fault walk: three frames; ends {:?} for each bad fp",
+        ends.map(|(_, end)| end.name())
+    );
 }
 
 /// A chain longer than the cap: 32 return addresses, ended as the cap, the 33rd record unread.
@@ -129,14 +140,27 @@ fn the_walk_stops_at_the_cap() {
 #[test]
 fn the_callers_are_named_by_the_rows_and_fit_the_room() {
     let f = Row::new(Kind::Code, CODE, 0x1000, CodeSymbol([0xa1; 32]), RecordId([0x1a; 32]));
-    let g = Row::new(Kind::Code, CODE + 0x1000, 0x1000, CodeSymbol([0xb2; 32]), RecordId([0x2b; 32]));
-    let d = Row::new(Kind::ReadOnlyDatum, CODE + 0x3000, 0x100, CodeSymbol([0xc3; 32]), RecordId([0x3c; 32]));
+    let g =
+        Row::new(Kind::Code, CODE + 0x1000, 0x1000, CodeSymbol([0xb2; 32]), RecordId([0x2b; 32]));
+    let d = Row::new(
+        Kind::ReadOnlyDatum,
+        CODE + 0x3000,
+        0x100,
+        CodeSymbol([0xc3; 32]),
+        RecordId([0x3c; 32]),
+    );
     let rows = [f, g, d];
     let named = return_spot(CODE + 0x154, &rows).expect("in f");
-    assert_eq!((named.symbol, named.offset, named.placed), (Symbol([0xa1; 32]), 0x154, Placed::Code));
+    assert_eq!(
+        (named.symbol, named.offset, named.placed),
+        (Symbol([0xa1; 32]), 0x154, Placed::Code)
+    );
     let last = return_spot(CODE + 0x1000, &rows).expect("f's last call");
     assert_eq!((last.symbol, last.offset), (Symbol([0xa1; 32]), 0x1000));
-    assert_eq!(return_spot(CODE + 0x1000 + 0x1c0, &rows).map(|s| (s.symbol, s.offset)), Some((Symbol([0xb2; 32]), 0x1c0)));
+    assert_eq!(
+        return_spot(CODE + 0x1000 + 0x1c0, &rows).map(|s| (s.symbol, s.offset)),
+        Some((Symbol([0xb2; 32]), 0x1c0))
+    );
     assert_eq!(return_spot(CODE + 0x3010, &rows), None, "a datum is no caller");
     assert_eq!(return_spot(CODE + 0x9000, &rows), None);
     assert_eq!(return_spot(0, &rows), None);
@@ -158,9 +182,24 @@ fn the_callers_are_named_by_the_rows_and_fit_the_room() {
     let walked = callers_from(walk_frames(BASE, BOUNDS, &mut reader(&full)), &rows);
     assert_eq!(walked.spots().len(), NAMED_CALLERS);
     let at = walked.spots()[0];
-    let regs = Regs::Arm64(Arm64 { x: [u64::MAX; 31], sp: u64::MAX, pc: u64::MAX, pstate: u64::MAX });
-    let code = Around { start: u64::MAX - crate::wide(AROUND), len: u8::try_from(AROUND).expect("code window length"), bytes: [0xff; AROUND] };
-    let fault = Fault { signal: Signal::Trap, pc: Some(u64::MAX - 1), at, code: Some(code), regs: Some(regs), address: u64::MAX, touched: at, write: Some(true), callers: Some(walked) };
+    let regs =
+        Regs::Arm64(Arm64 { x: [u64::MAX; 31], sp: u64::MAX, pc: u64::MAX, pstate: u64::MAX });
+    let code = Around {
+        start: u64::MAX - crate::wide(AROUND),
+        len: u8::try_from(AROUND).expect("code window length"),
+        bytes: [0xff; AROUND],
+    };
+    let fault = Fault {
+        signal: Signal::Trap,
+        pc: Some(u64::MAX - 1),
+        at,
+        code: Some(code),
+        regs: Some(regs),
+        address: u64::MAX,
+        touched: at,
+        write: Some(true),
+        callers: Some(walked),
+    };
     let mut frame = { std::vec::Vec::with_capacity(4096) };
     fault_frame(&fault, &mut frame).expect("the longest frame fits the handler's room");
     let (item, _) = split(frame.as_slice()).expect("a frame").expect("a whole frame");

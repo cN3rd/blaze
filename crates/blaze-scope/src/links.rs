@@ -29,16 +29,17 @@
 //! of the made table; the preludes, `$crate`, a `use` of an extern crate and an enum's variants
 //! (each an [`Unfollowed`] kind the core keeps).
 
-use hashbrown::HashMap;
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{
-    Asker, BindingState, CellSeen, DECLARED_VIS, ImportsView, LinksView, Passed, RecordBytes, RowVis, Segments, SeenFrom,
-    Table, TableRefused, TargetView, imports_part, links_part, mark_cell, merge,
+    Asker, BindingState, CellSeen, DECLARED_VIS, ImportsView, LinksView, Passed, RecordBytes,
+    RowVis, SeenFrom, Segments, Table, TableRefused, TargetView, imports_part, links_part,
+    mark_cell, merge,
 };
+use hashbrown::HashMap;
 
 use crate::cell_key::{CellKey, cell_key, textual_cut_key};
+pub use crate::cells::{Agreed, Answer, AnswersDiffer, Asked, Disagreement};
 use crate::cells::{CellError, Cells, TablesError};
-pub use crate::cells::{Agreed, AnswersDiffer, Answer, Asked, Disagreement};
 use crate::facts::ScopeFacts;
 use crate::{Def, DefKind, Namespace, PathKind, Visibility};
 use alloc::vec::Vec;
@@ -71,8 +72,12 @@ impl ModuleRecords {
     /// Every byte of the module's records: what the names at module grain cost.
     pub fn bytes(&self) -> usize {
         let opt = |b: &Option<RecordBytes>| b.as_ref().map_or(0, |b| b.len());
-        self.outline.len().saturating_add(opt(&self.made)).saturating_add(self.imports.len())
-            .saturating_add(opt(&self.textual)).saturating_add(opt(&self.exported))
+        self.outline
+            .len()
+            .saturating_add(opt(&self.made))
+            .saturating_add(self.imports.len())
+            .saturating_add(opt(&self.textual))
+            .saturating_add(opt(&self.exported))
     }
 }
 
@@ -87,7 +92,11 @@ impl core::fmt::Display for RecordsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             RecordsError::Cells(e) => write!(f, "the names of the crate were not solved: {e}"),
-            RecordsError::Tables(e) => write!(f, "the names records of module {:x} were not written: {}", e.module, e.error),
+            RecordsError::Tables(e) => write!(
+                f,
+                "the names records of module {:x} were not written: {}",
+                e.module, e.error
+            ),
         }
     }
 }
@@ -111,7 +120,9 @@ pub fn module_records<F: ScopeFacts>(
 }
 
 /// One module's tables written as its records.
-pub(crate) fn write_tables<'a>(mut t: crate::cells::Tables<'a>) -> Result<ModuleRecords, blaze_surface::BuildError> {
+pub(crate) fn write_tables<'a>(
+    mut t: crate::cells::Tables<'a>,
+) -> Result<ModuleRecords, blaze_surface::BuildError> {
     let opt = |b: &Option<blaze_surface::LinksBuilder<'_>>| match b {
         Some(b) => b.write().map(Some),
         None => Ok(None),
@@ -236,7 +247,12 @@ impl Unfollowed {
     pub const fn core_only(self) -> bool {
         matches!(
             self,
-            Unfollowed::Prelude | Unfollowed::DollarCrate | Unfollowed::ExternCrateUse | Unfollowed::NotAModule | Unfollowed::Unheld | Unfollowed::BlockTextualCut
+            Unfollowed::Prelude
+                | Unfollowed::DollarCrate
+                | Unfollowed::ExternCrateUse
+                | Unfollowed::NotAModule
+                | Unfollowed::Unheld
+                | Unfollowed::BlockTextualCut
         )
     }
 
@@ -280,11 +296,18 @@ pub enum TextualHop {
 /// Why a lookup stopped, naming the module.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LookupError {
-    Refused { module: ItemKey, why: TableRefused },
+    Refused {
+        module: ItemKey,
+        why: TableRefused,
+    },
     /// A module the walk reached has no outline or no chain among the tables given.
-    NoTable { module: ItemKey },
+    NoTable {
+        module: ItemKey,
+    },
     /// The walk passed [`MAX_HOPS`] lookups deep (rule 18).
-    TooDeep { module: ItemKey },
+    TooDeep {
+        module: ItemKey,
+    },
 }
 
 /// How many lookups deep one walk may go.
@@ -340,7 +363,11 @@ fn lookup_in<'b>(
     let asker = Asker { krate: tables.krate(), chain };
     let made = tables.table(module, Table::Made);
     // The root's `#[macro_export]` macros, after what its text and calls bind.
-    let exported = if ns == Namespace::Macros && chain.len() == 1 { tables.table(module, Table::Exported) } else { None };
+    let exported = if ns == Namespace::Macros && chain.len() == 1 {
+        tables.table(module, Table::Exported)
+    } else {
+        None
+    };
     let refused = |why| LookupError::Refused { module, why };
     for view in [Some(outline), made, exported].into_iter().flatten() {
         let row = view.get(cell.0).map_err(refused)?;
@@ -359,23 +386,42 @@ fn lookup_in<'b>(
             },
         };
         match r.to {
-            TargetView::Def(def) => return Ok((Hop::Found(Passed { def, vis, state: BindingState::Determined }), via)),
-            TargetView::Path { kind, segments } => match follow(tables, module, kind, segments, ns, log, stack)? {
-                // A `use` is as visible as the narrower of itself and its target (E0364, E0365).
-                Hop::Found(p) => return Ok((Hop::Found(Passed { vis: Visibility::narrower(vis, p.vis, asker), ..p }), via)),
-                // The path row covers the import, but a miss in this namespace
-                // also depends on this table's globs (including there being none).
-                // A missing cell reads precisely that digest. No import binds
-                // the empty spelling; refuse a key collision before using it.
-                Hop::NotInTables => {
-                    let probe = cell_key(ns, "");
-                    if view.get(probe.0).map_err(refused)?.is_some() {
-                        return Err(refused(TableRefused { what: "a link occupies the empty-name glob probe" }));
+            TargetView::Def(def) => {
+                return Ok((Hop::Found(Passed { def, vis, state: BindingState::Determined }), via));
+            }
+            TargetView::Path { kind, segments } => {
+                match follow(tables, module, kind, segments, ns, log, stack)? {
+                    // A `use` is as visible as the narrower of itself and its target (E0364, E0365).
+                    Hop::Found(p) => {
+                        return Ok((
+                            Hop::Found(Passed {
+                                vis: Visibility::narrower(vis, p.vis, asker),
+                                ..p
+                            }),
+                            via,
+                        ));
                     }
-                    log.push(CellRead { module, record: Record::Links(view.table()), cell: probe, seen: view.part(probe.0) });
+                    // The path row covers the import, but a miss in this namespace
+                    // also depends on this table's globs (including there being none).
+                    // A missing cell reads precisely that digest. No import binds
+                    // the empty spelling; refuse a key collision before using it.
+                    Hop::NotInTables => {
+                        let probe = cell_key(ns, "");
+                        if view.get(probe.0).map_err(refused)?.is_some() {
+                            return Err(refused(TableRefused {
+                                what: "a link occupies the empty-name glob probe",
+                            }));
+                        }
+                        log.push(CellRead {
+                            module,
+                            record: Record::Links(view.table()),
+                            cell: probe,
+                            seen: view.part(probe.0),
+                        });
+                    }
+                    h @ Hop::Unfollowed(..) => return Ok((h, via)),
                 }
-                h @ Hop::Unfollowed(..) => return Ok((h, via)),
-            },
+            }
         }
     }
     let mut acc: Option<Passed> = None;
@@ -384,13 +430,19 @@ fn lookup_in<'b>(
             let glob = view.glob(i).map_err(refused)?;
             let source = match glob.to {
                 TargetView::Def(def) if def.kind == DefKind::Module => def.key,
-                TargetView::Def(_) => return Ok((Hop::Unfollowed(module, Unfollowed::NotAModule), Via::Later)),
-                TargetView::Path { kind, segments } => match walk(tables, module, kind, segments, segments.len(), log, stack)? {
-                    Walk::At(m) => m,
-                    // The core refused the glob (a finding): it brings nothing.
-                    Walk::Absent => continue,
-                    Walk::Unfollowed(why) => return Ok((Hop::Unfollowed(module, why), Via::Later)),
-                },
+                TargetView::Def(_) => {
+                    return Ok((Hop::Unfollowed(module, Unfollowed::NotAModule), Via::Later));
+                }
+                TargetView::Path { kind, segments } => {
+                    match walk(tables, module, kind, segments, segments.len(), log, stack)? {
+                        Walk::At(m) => m,
+                        // The core refused the glob (a finding): it brings nothing.
+                        Walk::Absent => continue,
+                        Walk::Unfollowed(why) => {
+                            return Ok((Hop::Unfollowed(module, why), Via::Later));
+                        }
+                    }
+                }
             };
             match lookup_name(tables, source, ns, cell, log, stack)?.0 {
                 Hop::NotInTables => {}
@@ -409,7 +461,12 @@ fn lookup_in<'b>(
 
 /// The decided visibility of a definition whose row holds its `pub(in path)` as written: the
 /// module's `Imports` row of the cell with index [`DECLARED_VIS`], one cell read.
-fn declared_vis<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, cell: CellKey, log: &mut Vec<CellRead>) -> Result<Option<Visibility>, LookupError> {
+fn declared_vis<'b>(
+    tables: &dyn LinkTables<'b>,
+    module: ItemKey,
+    cell: CellKey,
+    log: &mut Vec<CellRead>,
+) -> Result<Option<Visibility>, LookupError> {
     let Some(view) = tables.imports(module) else { return Ok(None) };
     let row = view.get(cell.0).map_err(|why| LookupError::Refused { module, why })?;
     log.push(CellRead { module, record: Record::Imports, cell, seen: view.part(cell.0) });
@@ -420,7 +477,12 @@ fn declared_vis<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, cell: CellKey,
 /// sequence's last definition of the name, else each ancestor's sequence cut at the `mod` line
 /// of the child the walk came up from (its mark row), every table read one cell, and one more
 /// (the cut row) where the name is defined on both sides of that line.
-pub fn lookup_textual<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, name: &str, log: &mut Vec<CellRead>) -> Result<TextualHop, LookupError> {
+pub fn lookup_textual<'b>(
+    tables: &dyn LinkTables<'b>,
+    module: ItemKey,
+    name: &str,
+    log: &mut Vec<CellRead>,
+) -> Result<TextualHop, LookupError> {
     let cell = cell_key(Namespace::Macros, name);
     let chain = tables.chain(module).ok_or(LookupError::NoTable { module })?;
     let mut previous = None;
@@ -433,7 +495,12 @@ pub fn lookup_textual<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, name: &s
             Some(child) => {
                 let mark = CellKey(mark_cell(child));
                 let row = view.get(mark.0).map_err(refused)?;
-                log.push(CellRead { module: m, record: Record::Links(Table::Textual), cell: mark, seen: view.part(mark.0) });
+                log.push(CellRead {
+                    module: m,
+                    record: Record::Links(Table::Textual),
+                    cell: mark,
+                    seen: view.part(mark.0),
+                });
                 match row {
                     Some(r) => Some((child, r.order)),
                     None => return Ok(TextualHop::Unfollowed(m, Unfollowed::TextualCut)),
@@ -441,7 +508,12 @@ pub fn lookup_textual<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, name: &s
             }
         };
         let row = view.get(cell.0).map_err(refused)?;
-        log.push(CellRead { module: m, record: Record::Links(Table::Textual), cell, seen: view.part(cell.0) });
+        log.push(CellRead {
+            module: m,
+            record: Record::Links(Table::Textual),
+            cell,
+            seen: view.part(cell.0),
+        });
         let Some(mut r) = row else { continue };
         match cut {
             // Every definition of the name is after the child's `mod` line: none is seen.
@@ -450,12 +522,27 @@ pub fn lookup_textual<'b>(tables: &dyn LinkTables<'b>, module: ItemKey, name: &s
             Some((child, len)) if r.order >= len => {
                 let at = textual_cut_key(child, name);
                 let row = view.get(at.0).map_err(refused)?;
-                log.push(CellRead { module: m, record: Record::Links(Table::Textual), cell: at, seen: view.part(at.0) });
-                r = row.ok_or(LookupError::Refused { module: m, why: TableRefused { what: "a textual row cut by a child's `mod` line with no cut row" } })?;
+                log.push(CellRead {
+                    module: m,
+                    record: Record::Links(Table::Textual),
+                    cell: at,
+                    seen: view.part(at.0),
+                });
+                r = row.ok_or(LookupError::Refused {
+                    module: m,
+                    why: TableRefused {
+                        what: "a textual row cut by a child's `mod` line with no cut row",
+                    },
+                })?;
             }
             Some(_) | None => {}
         }
-        let TargetView::Def(def) = r.to else { return Err(LookupError::Refused { module: m, why: TableRefused { what: "a textual row that is no definition" } }) };
+        let TargetView::Def(def) = r.to else {
+            return Err(LookupError::Refused {
+                module: m,
+                why: TableRefused { what: "a textual row that is no definition" },
+            });
+        };
         return Ok(TextualHop::Found(def, r.expansion));
     }
     Ok(TextualHop::NotInTables)
@@ -525,12 +612,18 @@ fn follow<'b>(
             PathKind::Crate if ns == Namespace::Types => {
                 let chain = tables.chain(from).ok_or(LookupError::NoTable { module: from })?;
                 let root = *chain.last().ok_or(LookupError::NoTable { module: from })?;
-                Hop::Found(Passed { def: Def::module(root), vis: Visibility::Public, state: BindingState::Determined })
+                Hop::Found(Passed {
+                    def: Def::module(root),
+                    vis: Visibility::Public,
+                    state: BindingState::Determined,
+                })
             }
             PathKind::Crate => Hop::NotInTables,
-            PathKind::Plain | PathKind::SelfMod | PathKind::Abs | PathKind::Super(_) | PathKind::DollarCrate(_) => {
-                Hop::Unfollowed(from, Unfollowed::EmptyPath)
-            }
+            PathKind::Plain
+            | PathKind::SelfMod
+            | PathKind::Abs
+            | PathKind::Super(_)
+            | PathKind::DollarCrate(_) => Hop::Unfollowed(from, Unfollowed::EmptyPath),
         });
     }
     let m = match walk(tables, from, kind, segments, n - 1, log, stack)? {
@@ -586,16 +679,23 @@ fn walk<'b>(
     };
     for i in 0..upto {
         let seg = segments.get(i).map_err(|why| LookupError::Refused { module: from, why })?;
-        let (hop, via) = lookup_name(tables, at, Namespace::Types, cell_key(Namespace::Types, seg), log, stack)?;
+        let (hop, via) =
+            lookup_name(tables, at, Namespace::Types, cell_key(Namespace::Types, seg), log, stack)?;
         match hop {
             // A plain first segment a call made or a glob brought: an outer candidate (the
             // extern prelude, a prelude module) may make it ambiguous or have been taken first
             // (R6), which the core decides.
-            Hop::Found(_) if i == 0 && kind == PathKind::Plain && via == Via::Later => return Ok(Walk::Unfollowed(Unfollowed::Prelude)),
-            Hop::Found(p) if p.state != BindingState::Determined || !p.vis.visible_from(asker) => return Ok(Walk::Absent),
+            Hop::Found(_) if i == 0 && kind == PathKind::Plain && via == Via::Later => {
+                return Ok(Walk::Unfollowed(Unfollowed::Prelude));
+            }
+            Hop::Found(p) if p.state != BindingState::Determined || !p.vis.visible_from(asker) => {
+                return Ok(Walk::Absent);
+            }
             Hop::Found(p) if p.def.kind == DefKind::Module => at = p.def.key,
             Hop::Found(_) => return Ok(Walk::Unfollowed(Unfollowed::NotAModule)),
-            Hop::NotInTables if i == 0 && kind == PathKind::Plain => return Ok(Walk::Unfollowed(Unfollowed::Prelude)),
+            Hop::NotInTables if i == 0 && kind == PathKind::Plain => {
+                return Ok(Walk::Unfollowed(Unfollowed::Prelude));
+            }
             Hop::NotInTables => return Ok(Walk::Absent),
             Hop::Unfollowed(_, why) => return Ok(Walk::Unfollowed(why)),
         }

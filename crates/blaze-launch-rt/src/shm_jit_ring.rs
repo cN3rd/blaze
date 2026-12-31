@@ -37,9 +37,9 @@ use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 #[cfg(unix)]
-use std::os::fd::BorrowedFd;
-#[cfg(unix)]
 use rustix::mm::{MapFlags, ProtFlags, mmap, mmap_anonymous, munmap};
+#[cfg(unix)]
+use std::os::fd::BorrowedFd;
 
 use crate::sys::SysError;
 
@@ -182,11 +182,7 @@ pub struct ShmRingConfig {
 
 impl ShmRingConfig {
     /// Balanced default capacities for a 1-process Blaze JIT runtime.
-    pub const DEFAULT: Self = Self {
-        req_capacity: 256,
-        done_capacity: 256,
-        slot_count: 16_384,
-    };
+    pub const DEFAULT: Self = Self { req_capacity: 256, done_capacity: 256, slot_count: 16_384 };
 }
 
 /// Typed failure returned when creating, validating, or attaching a [`ShmPromoteRing`] (Rule 19).
@@ -219,7 +215,11 @@ impl fmt::Display for ShmRingError {
         match *self {
             ShmRingError::InvalidCapacity { what, value } => {
                 if value > crate::run_mode::MOST_SLOTS {
-                    write!(f, "shm_jit_ring: {what} ({value}) exceeds {} launcher slots", crate::run_mode::MOST_SLOTS)
+                    write!(
+                        f,
+                        "shm_jit_ring: {what} ({value}) exceeds {} launcher slots",
+                        crate::run_mode::MOST_SLOTS
+                    )
                 } else {
                     write!(f, "shm_jit_ring: {what} ({value}) must be a power of two >= 2")
                 }
@@ -529,12 +529,11 @@ impl ShmRingLayout {
             return Err(ShmRingError::ZeroSlots);
         }
         let pending_word_count = config.slot_count.div_ceil(64);
-        let req_cells_offset = align_up_64(size_of::<ShmPromoteRingHeader>())
-            .ok_or(ShmRingError::LayoutOverflow)?;
+        let req_cells_offset =
+            align_up_64(size_of::<ShmPromoteRingHeader>()).ok_or(ShmRingError::LayoutOverflow)?;
         let req_cap_usize = config.req_capacity as usize;
-        let req_bytes = req_cap_usize
-            .checked_mul(size_of::<ReqCell>())
-            .ok_or(ShmRingError::LayoutOverflow)?;
+        let req_bytes =
+            req_cap_usize.checked_mul(size_of::<ReqCell>()).ok_or(ShmRingError::LayoutOverflow)?;
         let done_cells_offset = req_cells_offset
             .checked_add(req_bytes)
             .and_then(align_up_64)
@@ -622,13 +621,17 @@ impl ShmPromoteRing {
     /// ring protocol, including the atomic claim of the first word before initialization.
     #[cfg(unix)]
     // SAFETY: Only the caller can exclude truncation and conflicting access through other aliases.
-    pub unsafe fn create_on_shared_fd(fd: BorrowedFd<'_>, config: ShmRingConfig) -> Result<Self, ShmRingError> {
+    pub unsafe fn create_on_shared_fd(
+        fd: BorrowedFd<'_>,
+        config: ShmRingConfig,
+    ) -> Result<Self, ShmRingError> {
         let layout = ShmRingLayout::compute(config)?;
         let base = map_shared_fd(fd, layout.total_bytes)?;
         // SAFETY: the mapping starts with an aligned atomic magic word. Claim it
         // before touching any cells so another creator cannot reset a live queue.
         let magic = unsafe { &*base.as_ptr().cast::<AtomicU64>() };
-        if let Err(found) = magic.compare_exchange(0, u64::MAX, Ordering::AcqRel, Ordering::Acquire) {
+        if let Err(found) = magic.compare_exchange(0, u64::MAX, Ordering::AcqRel, Ordering::Acquire)
+        {
             unmap_region(base, layout.total_bytes);
             return Err(ShmRingError::BackingNotFresh { magic: found });
         }
@@ -647,7 +650,10 @@ impl ShmPromoteRing {
     /// the specified atomic accesses to the remaining fields while any view exists.
     #[cfg(unix)]
     // SAFETY: Structural validation cannot enforce the backing lifetime or peer access protocol.
-    pub unsafe fn attach_shared_fd(fd: BorrowedFd<'_>, mapped_len: usize) -> Result<Self, ShmRingError> {
+    pub unsafe fn attach_shared_fd(
+        fd: BorrowedFd<'_>,
+        mapped_len: usize,
+    ) -> Result<Self, ShmRingError> {
         let min_len = size_of::<ShmPromoteRingHeader>();
         if mapped_len < min_len {
             return Err(ShmRingError::MappingTooSmall { mapped_len, required_bytes: min_len });
@@ -740,7 +746,8 @@ impl ShmPromoteRing {
     #[inline]
     fn pending_words(&self) -> &[AtomicU64] {
         // SAFETY: `self.layout.pending_bits_offset` is 64-byte aligned and strictly within `0..self.mapped_len`.
-        let ptr = unsafe { self.base.as_ptr().add(self.layout.pending_bits_offset) }.cast::<AtomicU64>();
+        let ptr =
+            unsafe { self.base.as_ptr().add(self.layout.pending_bits_offset) }.cast::<AtomicU64>();
         let len = self.layout.pending_word_count as usize;
         // SAFETY: `len` initialized `AtomicU64` words live at `ptr` for the entire lifetime of `&self`.
         unsafe { core::slice::from_raw_parts(ptr.cast_const(), len) }
@@ -1056,10 +1063,16 @@ impl ShmPromoteRing {
         mut before_swap: impl FnMut(PromoteDone, usize),
         after_swap: impl FnMut(PromoteDone, usize),
     ) -> DrainReport {
-        self.drain_checked(slot_table, native_base, max_drain, |done, addr| {
-            before_swap(done, addr);
-            true
-        }, after_swap)
+        self.drain_checked(
+            slot_table,
+            native_base,
+            max_drain,
+            |done, addr| {
+                before_swap(done, addr);
+                true
+            },
+            after_swap,
+        )
     }
 
     /// Reject completions without publishing an address if metadata cannot be installed.
@@ -1086,8 +1099,12 @@ impl ShmPromoteRing {
             });
 
             match (slot, native_addr) {
-                (Some(slot_word), Some(addr)) if done.slot_idx < self.slot_count()
-                    && addr != 0 && done.code_len > 0 && before_swap(done, addr) => {
+                (Some(slot_word), Some(addr))
+                    if done.slot_idx < self.slot_count()
+                        && addr != 0
+                        && done.code_len > 0
+                        && before_swap(done, addr) =>
+                {
                     // Release (`STLR` on AArch64): publishes the compiled native machine code
                     // (synchronized via `Acquire` on `DoneCell::seq`) and `before_swap` metadata
                     // before any mutator thread's `Acquire` load of `slot_word` observes `addr`.
@@ -1153,14 +1170,18 @@ fn map_shared_fd(fd: BorrowedFd<'_>, len: usize) -> Result<NonNull<u8>, ShmRingE
     }
     // SAFETY: The file covers the requested extent, which the caller keeps backed.
     // The kernel chooses the mapping address. Callers initialize or validate before use.
-    unsafe { mmap(ptr::null_mut(), len, ProtFlags::READ | ProtFlags::WRITE, MapFlags::SHARED, fd, 0) }
-        .and_then(|raw| NonNull::new(raw.cast()).ok_or(rustix::io::Errno::NOMEM))
-        .map_err(|err| ShmRingError::OsMap(SysError {
+    unsafe {
+        mmap(ptr::null_mut(), len, ProtFlags::READ | ProtFlags::WRITE, MapFlags::SHARED, fd, 0)
+    }
+    .and_then(|raw| NonNull::new(raw.cast()).ok_or(rustix::io::Errno::NOMEM))
+    .map_err(|err| {
+        ShmRingError::OsMap(SysError {
             call: "mmap (shm_jit_ring shared fd)",
             errno: err.raw_os_error(),
             at: 0,
             len,
-        }))
+        })
+    })
 }
 
 fn map_anonymous(len: usize) -> Result<NonNull<u8>, ShmRingError> {
@@ -1188,10 +1209,15 @@ fn map_anonymous(len: usize) -> Result<NonNull<u8>, ShmRingError> {
     }
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_RESERVE, MEM_COMMIT, PAGE_READWRITE};
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
+        };
         // SAFETY: null base allocates a fresh committed RW page-aligned region of `len` bytes.
-        let raw = NonNull::new(unsafe { VirtualAlloc(ptr::null_mut(), len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }.cast::<u8>())
-            .ok_or_else(|| {
+        let raw = NonNull::new(
+            unsafe { VirtualAlloc(ptr::null_mut(), len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }
+                .cast::<u8>(),
+        )
+        .ok_or_else(|| {
             ShmRingError::OsMap(SysError {
                 call: "VirtualAlloc (shm_jit_ring)",
                 errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
@@ -1214,7 +1240,7 @@ fn unmap_region(base: NonNull<u8>, len: usize) {
 
 #[cfg(windows)]
 fn unmap_region(base: NonNull<u8>, _len: usize) {
-    use windows_sys::Win32::System::Memory::{VirtualFree, MEM_RELEASE};
+    use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
     // SAFETY: `base` is the exact reservation returned by `virtual_alloc` and no references
     // into it remain (`Drop` takes `&mut self`).
     if unsafe { VirtualFree(base.as_ptr().cast(), 0, MEM_RELEASE) } == 0 {
@@ -1455,12 +1481,14 @@ mod tests {
         // SAFETY: The unlinked file remains open and unchanged except through
         // these ring APIs until both views have been dropped.
         unsafe {
-            let ring = ShmPromoteRing::create_on_shared_fd(fd, config).expect("initialize exact fit");
+            let ring =
+                ShmPromoteRing::create_on_shared_fd(fd, config).expect("initialize exact fit");
             assert_eq!(
                 ShmPromoteRing::create_on_shared_fd(fd, config).err(),
                 Some(ShmRingError::BackingNotFresh { magic: super::SHM_RING_MAGIC_U64 })
             );
-            let view = ShmPromoteRing::attach_shared_fd(fd, required_bytes).expect("attach exact fit");
+            let view =
+                ShmPromoteRing::attach_shared_fd(fd, required_bytes).expect("attach exact fit");
             assert_eq!(view.mapped_len(), ring.mapped_len());
         }
     }
@@ -1468,15 +1496,24 @@ mod tests {
     #[test]
     fn malformed_completions_cannot_publish_entry_points() {
         let ring = ShmPromoteRing::create_anonymous(ShmRingConfig {
-            req_capacity: 2, done_capacity: 4, slot_count: 1,
-        }).expect("tiny ring");
+            req_capacity: 2,
+            done_capacity: 4,
+            slot_count: 1,
+        })
+        .expect("tiny ring");
         let slots = [AtomicUsize::new(7), AtomicUsize::new(8)];
-        for (slot_idx, native_offset, code_len) in [(1, 1, 4), (0, u64::MAX - 2, 4), (0, 0, 4), (0, 1, 0)] {
+        for (slot_idx, native_offset, code_len) in
+            [(1, 1, 4), (0, u64::MAX - 2, 4), (0, 0, 4), (0, 1, 0)]
+        {
             let done = PromoteDone { slot_idx, native_offset, code_len, epoch: 1 };
             assert_eq!(ring.try_push_done(done), DonePushStatus::Pushed);
         }
         let report = ring.drain_ready_slots_with_hooks(
-            &slots, 0, 4, |_, _| panic!("before invalid swap"), |_, _| panic!("after invalid swap"),
+            &slots,
+            0,
+            4,
+            |_, _| panic!("before invalid swap"),
+            |_, _| panic!("after invalid swap"),
         );
         assert_eq!(report.rejected, 4);
         assert_eq!(report.swapped, 0);
@@ -1567,11 +1604,13 @@ mod tests {
 
     #[test]
     fn bridge_observes_published_head_across_u64_wrap() {
-        let bridge = crate::run_mode::in_process::InProcessBridge::with_ring_config(ShmRingConfig {
-            req_capacity: 2,
-            done_capacity: 2,
-            slot_count: 2,
-        }).expect("bridge");
+        let bridge =
+            crate::run_mode::in_process::InProcessBridge::with_ring_config(ShmRingConfig {
+                req_capacity: 2,
+                done_capacity: 2,
+                slot_count: 2,
+            })
+            .expect("bridge");
         let ring = bridge.promote_ring();
         let header = ring.header();
         // Empty at MAX. Cell 1 is next, then cell 0 at position zero.
@@ -1849,7 +1888,8 @@ mod tests {
         assert_eq!(stats.done_rejected_total, 0);
 
         for slot_idx in 0..TOTAL_ITEMS {
-            let expected_addr = NATIVE_BASE + usize::try_from(u64::from(slot_idx + 1) * 0x100).unwrap();
+            let expected_addr =
+                NATIVE_BASE + usize::try_from(u64::from(slot_idx + 1) * 0x100).unwrap();
             assert_eq!(
                 slot_table[usize::try_from(slot_idx).unwrap()].load(Ordering::Acquire),
                 expected_addr,

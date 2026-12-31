@@ -6,15 +6,14 @@
 //! code_store_tests.rs opens it): each crate's whole `CrateScope` record put, committed into a
 //! segment, and read back through the one reader `blaze check` reads through.
 
-
 use blaze_cas::plain::{Lent, NotInPlace, Settings as StoreSettings};
-use blaze_core::FileName;
 use blaze_cas::storage::StoreIo as Sim;
+use blaze_core::FileName;
 use blaze_drive::{Input, Key, Name};
 use blaze_fetch::Mode;
 use blaze_fetch::pack::{Builder, Kind as PackKind, Limits as PackLimits, PackView};
-use blaze_ids::id::CrateItemKey;
 use blaze_ids::ContentId;
+use blaze_ids::id::CrateItemKey;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts};
 use blaze_surface::Edition;
@@ -28,10 +27,15 @@ use crate::names::sections;
 use crate::store::plain_place::{Facts, PlainPlace, StoreAlloc, config, open};
 use crate::store::{Held, Store, StoreKept};
 
-const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
+const RUST: Implicit = Implicit {
+    std: StdIs::Rust,
+    prelude: Prelude::Rust(edition::Edition::Edition2021),
+    proc_macro: false,
+};
 
 /// Three crates: `app` reads `lib`, `lib` reads `base`.
-const APP: &str = "#![no_core]\nuse lib::m::make;\npub struct Own;\nfn main() { let _ = make(); }\n";
+const APP: &str =
+    "#![no_core]\nuse lib::m::make;\npub struct Own;\nfn main() { let _ = make(); }\n";
 const LIB: &str = "#![no_core]\npub mod m {\n    pub struct Thing;\n    pub fn make() -> Thing { Thing }\n}\npub use base::b;\n";
 const BASE: &str = "#![no_core]\npub fn b() {}\npub struct Base;\n";
 
@@ -48,10 +52,17 @@ impl<'a> SourceTexts<'a> for Files {
     }
 }
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+) -> CrateInput<'static> {
     CrateInput {
         name,
-        key: CrateItemKey(ContentId::of("blaze-cli run records in place test crate", name.as_bytes())),
+        key: CrateItemKey(ContentId::of(
+            "blaze-cli run records in place test crate",
+            name.as_bytes(),
+        )),
         edition: Edition::E2021,
         implicit: RUST,
         root,
@@ -79,10 +90,20 @@ struct Stored {
 /// The three crates solved in memory and each one's whole `CrateScope` record (a plain head,
 /// then the payload: blaze-drive record.rs), as the store holds it.
 fn stored() -> std::vec::Vec<Stored> {
-    let inputs = [input("app", "/0/app/lib.rs", &[("lib", 1)]), input("lib", "/1/lib/lib.rs", &[("base", 2)]), input("base", "/2/base/lib.rs", &[])];
+    let inputs = [
+        input("app", "/0/app/lib.rs", &[("lib", 1)]),
+        input("lib", "/1/lib/lib.rs", &[("base", 2)]),
+        input("base", "/2/base/lib.rs", &[]),
+    ];
     let sysroot = Sysroot::default();
     let storage = blaze_scope::resolve::ScopeStorage::default();
-    let names: Names<'_> = match blaze_scope::resolve::resolve_crates(&inputs, sysroot, &Files, &blaze_scope::task::Serial, &storage) {
+    let names: Names<'_> = match blaze_scope::resolve::resolve_crates(
+        &inputs,
+        sysroot,
+        &Files,
+        &blaze_scope::task::Serial,
+        &storage,
+    ) {
         Ok(value) => value,
         Err(e) => panic!("the three crates' names: {e:?}"),
     };
@@ -106,13 +127,16 @@ fn stored() -> std::vec::Vec<Stored> {
             Ok(value) => value,
             Err(e) => panic!("expansions of `{}`: {e}", c.name),
         };
-        let extras: std::vec::Vec<(Key, std::vec::Vec<u8>)> = split.records.iter().map(|r| (Key(r.key), r.bytes.to_vec())).collect();
-        let payload = sections::write(0, [&e[..], &[], &n[..], &i[..], &[], &split.directory[..], &[], &[]]);
+        let extras: std::vec::Vec<(Key, std::vec::Vec<u8>)> =
+            split.records.iter().map(|r| (Key(r.key), r.bytes.to_vec())).collect();
+        let payload =
+            sections::write(0, [&e[..], &[], &n[..], &i[..], &[], &split.directory[..], &[], &[]]);
         let parts = match sections::sections(&payload) {
             Ok(value) => value,
             Err(e) => panic!("the sections of `{}`: {e}", c.name),
         };
-        let (names_bytes, items_bytes, expansions_bytes) = (parts.names.to_vec(), parts.items.to_vec(), parts.expansions.to_vec());
+        let (names_bytes, items_bytes, expansions_bytes) =
+            (parts.names.to_vec(), parts.items.to_vec(), parts.expansions.to_vec());
         let name = blaze_drive::key::crate_scope_name(&c.key);
         let source = ContentId::of("blaze-cli run records in place test source", c.name.as_bytes());
         let made = ContentId::of("blaze-cli run records in place test out", c.name.as_bytes());
@@ -122,20 +146,36 @@ fn stored() -> std::vec::Vec<Stored> {
         whole.extend_from_slice(head);
         whole.extend_from_slice(&payload);
         let at = Key(ContentId::of("blaze-cli run records in place test key", c.name.as_bytes()));
-        out.push(Stored { key: c.key, input: Input { name, at, out: made }, whole, names: names_bytes, items: items_bytes, expansions: expansions_bytes, extras });
+        out.push(Stored {
+            key: c.key,
+            input: Input { name, at, out: made },
+            whole,
+            names: names_bytes,
+            items: items_bytes,
+            expansions: expansions_bytes,
+            extras,
+        });
     }
     assert_eq!(out.len(), 3, "the fixture is three crates");
     // The three crates call no macro: no expansion record, so each directory is empty and the
     // counts below (3 records, 3 gets) are the crates' records alone. A macro call here adds a
     // record read and a get per expansion record served (engine_records.rs `InPlaceRecords`).
-    assert!(out.iter().all(|one| one.extras.is_empty()), "the fixture grew a macro call: its counts no longer hold");
+    assert!(
+        out.iter().all(|one| one.extras.is_empty()),
+        "the fixture grew a macro call: its counts no longer hold"
+    );
     out
 }
 
 /// Process `n` of one boot over `sim`: the command's store as `open_for_command` opens it.
 fn process(sim: Sim, n: u64) -> Lent<Sim, StoreAlloc> {
     let alloc = std::alloc::Global;
-    let cfg = config(FileName::new("store").expect("a name"), &StoreSettings::default(), Facts { boot: Some(1), nonce: 9100 + n }, alloc);
+    let cfg = config(
+        FileName::new("store").expect("a name"),
+        &StoreSettings::default(),
+        Facts { boot: Some(1), nonce: 9100 + n },
+        alloc,
+    );
     open(sim, cfg, alloc).expect("the store opens")
 }
 
@@ -156,14 +196,23 @@ impl<'m> Store<'m> for Placed<'m> {
     fn put_parts(&mut self, key: Key, parts: &[&[u8]]) -> Result<(), CliError> {
         Ok(self.place.put_parts(key, false, parts)?)
     }
-    fn put_record(&mut self, key: Key, tag: blaze_keyed::kind::Tag, _owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
+    fn put_record(
+        &mut self,
+        key: Key,
+        tag: blaze_keyed::kind::Tag,
+        _owner: &[&[u8]],
+        bytes: &[u8],
+    ) -> Result<blaze_keyed::store::Put, CliError> {
         // Every put here is local (`put` and `put_parts` above), so the owner's namespace is too.
         Ok(self.place.put_record(key, false, tag, bytes)?)
     }
     fn map_all_for_maintenance(&mut self) -> Result<(), CliError> {
         Ok(())
     }
-    fn after_answer(&mut self, _profile: &mut blaze_drive::profile::Profile) -> Result<(), CliError> {
+    fn after_answer(
+        &mut self,
+        _profile: &mut blaze_drive::profile::Profile,
+    ) -> Result<(), CliError> {
         Ok(())
     }
     fn public_crates(&mut self, _subjects: &[ContentId]) {}
@@ -199,7 +248,12 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
             panic!("the put of {:?}: {e}", one.input.name);
         }
         for (key, bytes) in one.extras.iter() {
-            if let Err(e) = store.put_record(*key, blaze_keyed::kind::ReservedTag::Expansion.tag(), &[&one.whole], bytes) {
+            if let Err(e) = store.put_record(
+                *key,
+                blaze_keyed::kind::ReservedTag::Expansion.tag(),
+                &[&one.whole],
+                bytes,
+            ) {
                 panic!("the expansion record {key:?} of {:?}: {e}", one.input.name);
             }
         }
@@ -222,16 +276,30 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
             Ok(None) => panic!("the record is held"),
             Err(e) => panic!("the get: {e:?}"),
         };
-        assert!(held.place.is_ok(), "the record was lent from the arena, not a segment: {:?}", held.place.as_ref().err());
+        assert!(
+            held.place.is_ok(),
+            "the record was lent from the arena, not a segment: {:?}",
+            held.place.as_ref().err()
+        );
         let mapped = held.bytes.as_ptr_range();
-        assert!(mapped.contains(&records.names.as_ptr()), "the names section is not borrowed from the segment's mapping");
-        assert!(mapped.contains(&records.items.as_ptr()), "the items section is not borrowed from the segment's mapping");
-        sections_read += u64::try_from(one.names.len() + one.items.len() + one.expansions.len()).expect("fixture length fits u64");
+        assert!(
+            mapped.contains(&records.names.as_ptr()),
+            "the names section is not borrowed from the segment's mapping"
+        );
+        assert!(
+            mapped.contains(&records.items.as_ptr()),
+            "the items section is not borrowed from the segment's mapping"
+        );
+        sections_read += u64::try_from(one.names.len() + one.items.len() + one.expansions.len())
+            .expect("fixture length fits u64");
     }
     let first = read.counts();
     assert_eq!(first.records, 3, "each crate's record opened once: {first:?}");
     assert_eq!(first.copied, 0, "a byte of a section was copied: {first:?}");
-    assert_eq!(first.sections, sections_read, "the sections' bytes are not counted read: {first:?}");
+    assert_eq!(
+        first.sections, sections_read,
+        "the sections' bytes are not counted read: {first:?}"
+    );
     assert_eq!(store.gets, 3, "one store get a crate");
     // (b) The same crate asked again: a hit, no get, the same bytes where they lie.
     let again = match read.records(&mut store, &crates[1].input, crates[1].key) {
@@ -245,10 +313,21 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
     assert_eq!(store.gets, 3, "a second ask went to the store");
     assert_eq!(again.names.as_ptr(), once.names.as_ptr(), "a hit handed out other bytes");
     let after = read.counts();
-    assert_eq!((after.records, after.hits, after.copied), (3, 2, 0), "the asks again were not hits: {after:?}");
+    assert_eq!(
+        (after.records, after.hits, after.copied),
+        (3, 2, 0),
+        "the asks again were not hits: {after:?}"
+    );
     let line = crate::run_names::NamesRead::of(after, &TreesSeen::default()).to_string();
-    assert!(line.starts_with("names read: crates 3, sections in place ") && line.contains("copied 0 bytes; trees opened 0 of 0"), "{line}");
-    println!("run records: 3 crates read in place ({} section bytes, 0 copied), a second ask a hit", after.sections);
+    assert!(
+        line.starts_with("names read: crates 3, sections in place ")
+            && line.contains("copied 0 bytes; trees opened 0 of 0"),
+        "{line}"
+    );
+    println!(
+        "run records: 3 crates read in place ({} section bytes, 0 copied), a second ask a hit",
+        after.sections
+    );
 }
 
 /// (d) Under `Visibility::AfterCommit`, a record this command put and did not commit is lent from
@@ -260,8 +339,15 @@ fn the_runs_reader_reads_each_crates_sections_in_place() {
 fn a_record_still_in_the_arena_is_refused_by_name() {
     let g: std::alloc::Global = std::alloc::Global;
     let crates = stored();
-    let cfg = config(FileName::new("store").expect("a name"), &StoreSettings::default(), Facts { boot: Some(1), nonce: 9101 }, g);
-    let driven = blaze_cas::plain::Driven::with(Sim::simulated(43), std::path::Path::new("/"), cfg, g).expect("the store opens");
+    let cfg = config(
+        FileName::new("store").expect("a name"),
+        &StoreSettings::default(),
+        Facts { boot: Some(1), nonce: 9101 },
+        g,
+    );
+    let driven =
+        blaze_cas::plain::Driven::with(Sim::simulated(43), std::path::Path::new("/"), cfg, g)
+            .expect("the store opens");
     let lent = Lent::with_visibility(driven, g, blaze_cas::plain::Visibility::AfterCommit);
     let mut store = Placed { place: PlainPlace::new(&lent, false), gets: 0 };
     let one = &crates[2];
@@ -304,7 +390,10 @@ fn a_record_still_in_the_arena_is_refused_by_name() {
 fn a_misaligned_section_is_refused_by_name() {
     let storage = blaze_scope::resolve::ScopeStorage::default();
     let base = blaze_scope::resolve::aligned(&[7u8; 64], &storage);
-    let name: Name = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId::of("blaze-cli run records in place test crate", b"bent")));
+    let name: Name = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId::of(
+        "blaze-cli run records in place test crate",
+        b"bent",
+    )));
     let mut counts = crate::engine_records::ReadCounts::default();
     let whole = match InPlace.section(name, "names section", &base[..32], &mut counts) {
         Ok(value) => value,
@@ -324,7 +413,13 @@ fn a_misaligned_section_is_refused_by_name() {
 /// Three packs of one file each, `src/lib.rs` saying which tree it is.
 fn pack(k: usize) -> blaze_core::Mapping {
     let limits = PackLimits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
-    let mut builder = Builder::new(PackKind::Crate, [u8::try_from(k).expect("fixture id fits u8"); 32], limits, 0).expect("a builder");
+    let mut builder = Builder::new(
+        PackKind::Crate,
+        [u8::try_from(k).expect("fixture id fits u8"); 32],
+        limits,
+        0,
+    )
+    .expect("a builder");
     let text = format!("pub fn tree_{k}() {{}}\n");
     builder.file("src/lib.rs", Mode::File, text.as_bytes()).expect("a file");
     blaze_core::Mapping::copy(&builder.finish().expect("a pack"))
@@ -340,9 +435,13 @@ impl OpenTree for Counted {
     fn open(&self, k: usize) -> Result<MappedTree, &'static str> {
         self.opens.set(self.opens.get() + 1);
         match k {
-            1 | 2 => MappedTree::try_new(self.packs[k - 1].clone(), |mapping| PackView::open(mapping.bytes()))
-                .map_err(|_| "invalid test pack"),
-            _ => Err("tree 3 of the crate list, `<home>/shelf/..`, could not be mapped (the test's)"),
+            1 | 2 => MappedTree::try_new(self.packs[k - 1].clone(), |mapping| {
+                PackView::open(mapping.bytes())
+            })
+            .map_err(|_| "invalid test pack"),
+            _ => {
+                Err("tree 3 of the crate list, `<home>/shelf/..`, could not be mapped (the test's)")
+            }
         }
     }
 }
@@ -363,18 +462,39 @@ fn a_tree_opens_at_the_first_read_of_a_text_from_it() {
     let text = packs.read_slice(&storage, 1, "src/lib.rs");
     assert_eq!(text, Some(&b"pub fn tree_1() {}\n"[..]), "tree 1's text");
     assert_eq!(seen.opened(), (1, 3), "one read of tree 1 opened other trees");
-    assert!(packs.tree(1).is_some() && packs.tree(0).is_none(), "tree 1 again, and tree 0 is the checkout");
-    assert_eq!((opener.opens.get(), seen.opened()), (1, (1, 3)), "a second read of tree 1 opened it again");
+    assert!(
+        packs.tree(1).is_some() && packs.tree(0).is_none(),
+        "tree 1 again, and tree 0 is the checkout"
+    );
+    assert_eq!(
+        (opener.opens.get(), seen.opened()),
+        (1, (1, 3)),
+        "a second read of tree 1 opened it again"
+    );
     assert!(seen.refused().is_none(), "a refusal before any failed open");
-    assert!(packs.tree(3).is_none() && packs.tree(3).is_none(), "a tree that could not be opened was served");
+    assert!(
+        packs.tree(3).is_none() && packs.tree(3).is_none(),
+        "a tree that could not be opened was served"
+    );
     assert_eq!(opener.opens.get(), 2, "a refused tree was opened again at its second read");
-    assert!(seen.refused().is_some_and(|why| why.starts_with("tree 3 of the crate list")), "the refusal was not kept: {:?}", seen.refused());
+    assert!(
+        seen.refused().is_some_and(|why| why.starts_with("tree 3 of the crate list")),
+        "the refusal was not kept: {:?}",
+        seen.refused()
+    );
     assert!(packs.tree(4).is_none(), "a tree past the list's");
     assert_eq!(seen.opened(), (2, 3));
     // CONTROL: the opened slice, every tree before any read, serves the same text.
-    let views = opener.packs.each_ref().map(|mapping| PackView::open(mapping.bytes()).expect("open fixture"));
+    let views = opener
+        .packs
+        .each_ref()
+        .map(|mapping| PackView::open(mapping.bytes()).expect("open fixture"));
     let open: Packs<'_> = Packs::from(&views[..]);
-    assert_eq!(open.read_slice(&storage, 1, "src/lib.rs"), text, "the two schedules serve other texts");
+    assert_eq!(
+        open.read_slice(&storage, 1, "src/lib.rs"),
+        text,
+        "the two schedules serve other texts"
+    );
 }
 
 #[test]
@@ -391,11 +511,19 @@ fn exports_cache_serves_repeat_reads_without_store_gets() {
         panic!("commit: {e:?}");
     }
     let mut read = EngineRecords::new();
-    let first = read.exports(&mut store, &crates[0].input, crate::engine_records::InPlace).expect("first exports read");
+    let first = read
+        .exports(&mut store, &crates[0].input, crate::engine_records::InPlace)
+        .expect("first exports read");
     assert_eq!(store.gets, 1, "first read hits the store once");
     for _ in 0..10 {
-        let again = read.exports(&mut store, &crates[0].input, crate::engine_records::InPlace).expect("cached exports read");
-        assert_eq!(again.exports.as_ptr(), first.exports.as_ptr(), "cached borrow points to same mapping");
+        let again = read
+            .exports(&mut store, &crates[0].input, crate::engine_records::InPlace)
+            .expect("cached exports read");
+        assert_eq!(
+            again.exports.as_ptr(),
+            first.exports.as_ptr(),
+            "cached borrow points to same mapping"
+        );
     }
     assert_eq!(store.gets, 1, "repeat exports reads never hit the store again");
     assert_eq!(read.counts().records, 1);

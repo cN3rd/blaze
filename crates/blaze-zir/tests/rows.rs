@@ -5,7 +5,6 @@
 //! the grammar saw them. Each test states what the text says by the Rust Reference, and that
 //! leaving bodies unparsed gives the rows a parse of every body gives.
 
-
 use blaze_surface::{Edition, ErrorOrigin, Item, ItemDetail, ItemFlags, Range};
 use blaze_zir::file_items::{Bodies, Outline, OutlineScratch, TokenColumns, TokensRefused};
 
@@ -18,19 +17,12 @@ fn byte_offset(text: &str, needle: &str) -> Result<u32, String> {
 
 /// The outline, bodies left unparsed.
 fn unparsed(text: &str) -> Outline {
-    OutlineScratch::new().outline(
-        text,
-        Edition::E2024,
-    )
+    OutlineScratch::new().outline(text, Edition::E2024)
 }
 
 /// The outline with every body parsed with the rest.
 fn parsed(text: &str) -> Outline {
-    OutlineScratch::new().outline_with(
-        text,
-        Edition::E2024,
-        Bodies::Parsed,
-    )
+    OutlineScratch::new().outline_with(text, Edition::E2024, Bodies::Parsed)
 }
 
 /// The first entry named `name`.
@@ -154,7 +146,7 @@ fn parser_said(outline: &Outline) -> Vec<(Range, String)> {
 /// over and from the text written: the two outlines and the text they are of.
 fn both_ways(text: &str) -> Result<(Outline, Outline, String), String> {
     let (mut again, mut written) = (String::new(), Vec::new());
-    let mut columns = {  TokenColumns::new() };
+    let mut columns = { TokenColumns::new() };
     render::rerender(text, Edition::E2024, &mut again, &mut columns, &mut written)
         .map_err(|e| format!("rendering lexer tokens for {text:?}: {e:?}"))?;
     assert!(
@@ -215,11 +207,8 @@ fn the_tokens_handed_over_read_as_their_text() -> Result<(), String> {
     let (from_tokens, _, again) = both_ways(texts[0])?;
     let findings = parser_said(&from_tokens);
     // A name and its `:` are written together, so they are in the text written as they were.
-    let (b, c, d) = (
-        byte_offset(&again, "B:")?,
-        byte_offset(&again, "C:")?,
-        byte_offset(&again, "D:")?,
-    );
+    let (b, c, d) =
+        (byte_offset(&again, "B:")?, byte_offset(&again, "C:")?, byte_offset(&again, "D:")?);
     assert!(findings.iter().any(|(range, _)| range.start < b), "`> =` is no `>=`: {findings:?}");
     assert!(
         findings.iter().any(|(range, _)| range.start >= c && range.start < d),
@@ -245,7 +234,7 @@ fn tokens_that_are_not_a_texts_are_refused_by_name() -> Result<(), String> {
         parser::Edition::Edition2024,
     );
     let word = |kind| parser::word(kind, parser::SyntaxKind::EOF, parser::Edition::Edition2024);
-    let mut columns = {  TokenColumns::new() };
+    let mut columns = { TokenColumns::new() };
     assert_eq!(columns.push(ident, 3, 3), Err(TokensRefused::Empty { token: 0, start: 3, end: 3 }));
     assert_eq!(
         columns.push(word(parser::SyntaxKind::WHITESPACE), 0, 1),

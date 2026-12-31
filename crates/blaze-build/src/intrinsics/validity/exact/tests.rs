@@ -41,8 +41,18 @@ fn validity_is_exact_for_every_type() {
     let repr_u8 = ReprAttrs { int: Some(IntRepr::Unsigned(UintTy::U8)), ..ReprAttrs::RUST };
     let tagged = w.def(AdtKind::Enum, 1, &[&[F::P(0)], &[]], repr_u8);
     let later = w.def(AdtKind::Enum, 1, &[&[], &[F::P(0)]], repr_u8);
-    let half = w.def(AdtKind::Enum, 0, &[&[F::Leaf(PNode::Never)], &[F::Leaf(PNode::Uint(UintTy::U8))]], ReprAttrs::RUST);
-    let void2 = w.def(AdtKind::Enum, 0, &[&[F::Leaf(PNode::Never)], &[F::Leaf(PNode::Never)]], ReprAttrs::RUST);
+    let half = w.def(
+        AdtKind::Enum,
+        0,
+        &[&[F::Leaf(PNode::Never)], &[F::Leaf(PNode::Uint(UintTy::U8))]],
+        ReprAttrs::RUST,
+    );
+    let void2 = w.def(
+        AdtKind::Enum,
+        0,
+        &[&[F::Leaf(PNode::Never)], &[F::Leaf(PNode::Never)]],
+        ReprAttrs::RUST,
+    );
 
     let mut g = G::new();
     let u8_ = g.n(PNode::Uint(UintTy::U8));
@@ -54,7 +64,9 @@ fn validity_is_exact_for_every_type() {
     let opt_ref = g.adt(option, &[ref_u8]);
     let one_bit = g.n(PNode::ConstValue { ty: u8_, bits: 1 });
     let all_bits = g.n(PNode::ConstValue { ty: u8_, bits: 255 });
-    let Ok(ends) = g.t.intern_list(&[one_bit, all_bits]) else { panic!("failed to intern pattern bounds") };
+    let Ok(ends) = g.t.intern_list(&[one_bit, all_bits]) else {
+        panic!("failed to intern pattern bounds")
+    };
     let nz_inner = g.n(PNode::Pat(u8_, ends));
     let nz = g.adt(nonzero, &[nz_inner]);
     let opt_nz = g.adt(option, &[nz]);
@@ -116,19 +128,33 @@ fn union_validity_is_exact() {
     let ref_u64 = g.r(u64_);
     let pair_never = g.tuple(&[u8_, never]);
 
-    let Ok(l_ref_unit) = g.t.intern_list(&[ref_u64, unit]) else { panic!("failed to intern union fields") };
+    let Ok(l_ref_unit) = g.t.intern_list(&[ref_u64, unit]) else {
+        panic!("failed to intern union fields")
+    };
     let u_ref_unit = g.n(PNode::Union(l_ref_unit));
-    let Ok(l_refs) = g.t.intern_list(&[ref_u64, ref_u8]) else { panic!("failed to intern union fields") };
+    let Ok(l_refs) = g.t.intern_list(&[ref_u64, ref_u8]) else {
+        panic!("failed to intern union fields")
+    };
     let u_refs = g.n(PNode::Union(l_refs));
-    let Ok(l_bool_unit) = g.t.intern_list(&[bool_, unit]) else { panic!("failed to intern union fields") };
+    let Ok(l_bool_unit) = g.t.intern_list(&[bool_, unit]) else {
+        panic!("failed to intern union fields")
+    };
     let u_bool_unit = g.n(PNode::Union(l_bool_unit));
-    let Ok(l_u64_never) = g.t.intern_list(&[u64_, never]) else { panic!("failed to intern union fields") };
+    let Ok(l_u64_never) = g.t.intern_list(&[u64_, never]) else {
+        panic!("failed to intern union fields")
+    };
     let u_u64_never = g.n(PNode::Union(l_u64_never));
-    let Ok(l_never_u64) = g.t.intern_list(&[never, u64_]) else { panic!("failed to intern union fields") };
+    let Ok(l_never_u64) = g.t.intern_list(&[never, u64_]) else {
+        panic!("failed to intern union fields")
+    };
     let u_never_u64 = g.n(PNode::Union(l_never_u64));
-    let Ok(l_never_ref) = g.t.intern_list(&[never, ref_u64]) else { panic!("failed to intern union fields") };
+    let Ok(l_never_ref) = g.t.intern_list(&[never, ref_u64]) else {
+        panic!("failed to intern union fields")
+    };
     let u_never_ref = g.n(PNode::Union(l_never_ref));
-    let Ok(l_uninhab) = g.t.intern_list(&[pair_never, never]) else { panic!("failed to intern union fields") };
+    let Ok(l_uninhab) = g.t.intern_list(&[pair_never, never]) else {
+        panic!("failed to intern union fields")
+    };
     let u_uninhab = g.n(PNode::Union(l_uninhab));
     let u_empty = g.n(PNode::Union(List::EMPTY));
 

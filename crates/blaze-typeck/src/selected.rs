@@ -35,7 +35,6 @@
 //! where its where-clauses do (`impl<T: Clone> Clone for Vec<T>` at `Vec<&'x u8>` asks
 //! `&'x u8: Clone`).
 
-
 use alloc::vec::Vec;
 
 use crate::error::{CheckError, Limit, Malformed};
@@ -118,7 +117,9 @@ pub(crate) struct TypeStack {
 
 impl TypeStack {
     pub(crate) fn new(roots: &[PTy]) -> Result<Self, CheckError> {
-        let remaining = (MOST_NODES as usize).checked_sub(roots.len()).ok_or(CheckError::Limit(Limit::Solver))?;
+        let remaining = (MOST_NODES as usize)
+            .checked_sub(roots.len())
+            .ok_or(CheckError::Limit(Limit::Solver))?;
         let mut pending = Vec::with_capacity(roots.len());
         for &root in roots {
             pending.push(root);
@@ -130,7 +131,12 @@ impl TypeStack {
         self.pending.pop()
     }
 
-    pub(crate) fn children(&mut self, tys: PTys<'_>, parent: PTy, node: PNode) -> Result<(), CheckError> {
+    pub(crate) fn children(
+        &mut self,
+        tys: PTys<'_>,
+        parent: PTy,
+        node: PNode,
+    ) -> Result<(), CheckError> {
         let mut children = Children { stack: self, parent, result: Ok(()) };
         tys.children_of(node, &mut children)?;
         children.result
@@ -150,7 +156,10 @@ impl Extend<PTy> for Children<'_> {
                 break;
             }
             if ty >= self.parent {
-                self.result = Err(CheckError::Malformed(Malformed::TypeOrder { node: self.parent.0, child: ty.0 }));
+                self.result = Err(CheckError::Malformed(Malformed::TypeOrder {
+                    node: self.parent.0,
+                    child: ty.0,
+                }));
                 break;
             }
             if self.stack.remaining == 0 {
@@ -188,14 +197,41 @@ pub(crate) fn may_relate(tys: PTys<'_>, roots: &[PTy]) -> Result<bool, CheckErro
     while let Some(t) = stack.pop() {
         let node = tys.node(t)?;
         match node {
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never
-            | PNode::ConstParam(_) | PNode::ConstValue { .. } | PNode::ExAuto(_) => {}
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::ConstParam(_)
+            | PNode::ConstValue { .. }
+            | PNode::ExAuto(_) => {}
             // An extern type has no generics, so no region.
             PNode::Foreign(_) => {}
-            PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Array(..) | PNode::Slice(_) | PNode::Ptr(..) | PNode::Pat(..) => stack.children(tys, t, node)?,
-            PNode::Ref(..) | PNode::OutRef(_) | PNode::Dynamic(_) | PNode::Param(_) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-            | PNode::Closure { .. } | PNode::Coroutine { .. } | PNode::Future(..) | PNode::Opaque(..) | PNode::Alias { .. }
-            | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::Infer | PNode::Error => return Ok(true),
+            PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Union(_)
+            | PNode::Array(..)
+            | PNode::Slice(_)
+            | PNode::Ptr(..)
+            | PNode::Pat(..) => stack.children(tys, t, node)?,
+            PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Dynamic(_)
+            | PNode::Param(_)
+            | PNode::Adt(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Closure { .. }
+            | PNode::Coroutine { .. }
+            | PNode::Future(..)
+            | PNode::Opaque(..)
+            | PNode::Alias { .. }
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::Infer
+            | PNode::Error => return Ok(true),
         }
     }
     Ok(false)

@@ -9,14 +9,13 @@
 //! Capped ([`GoalTableOpts::most`], rule 18): a full table refuses a put by type and the goal
 //! stays the body's.
 
-
-use core::sync::atomic::{AtomicUsize, Ordering};
-use blaze_solve::{Certainty, Def};
 use blaze_solve::assembly::Via;
 use blaze_solve::facts::{Question, Read};
-pub use blaze_solve::share::{GoalShare, ReplayMode, ShareOpts};
 use blaze_solve::share::{GoalKey, ShareRefused, SharedAns, SharedGoal};
+pub use blaze_solve::share::{GoalShare, ReplayMode, ShareOpts};
 use blaze_solve::term::Shape;
+use blaze_solve::{Certainty, Def};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// The most goals a request's table holds by default: a million-line workspace's bodies ask
 /// some 10^6 distinct root goals; each row is some hundred bytes. AT THE CAP a put is refused
@@ -41,10 +40,26 @@ fn shape_is_body_local(shape: Shape) -> bool {
     match shape {
         Shape::Closure(_) | Shape::Coroutine(_) => true,
         Shape::Adt(d) | Shape::Foreign(d) | Shape::FnDef(d) | Shape::Dynamic(d) => is_inner_def(d),
-        Shape::Pat | Shape::Bool | Shape::Char | Shape::Int(_) | Shape::Uint(_) | Shape::Float(_)
-        | Shape::Str | Shape::Never | Shape::Tuple(_) | Shape::Record(..) | Shape::Union(_)
-        | Shape::Ref(_) | Shape::OutRef | Shape::Ptr(_) | Shape::Array | Shape::Slice
-        | Shape::FnPtr(_) | Shape::AnyInt | Shape::AnyFloat | Shape::Blanket => false,
+        Shape::Pat
+        | Shape::Bool
+        | Shape::Char
+        | Shape::Int(_)
+        | Shape::Uint(_)
+        | Shape::Float(_)
+        | Shape::Str
+        | Shape::Never
+        | Shape::Tuple(_)
+        | Shape::Record(..)
+        | Shape::Union(_)
+        | Shape::Ref(_)
+        | Shape::OutRef
+        | Shape::Ptr(_)
+        | Shape::Array
+        | Shape::Slice
+        | Shape::FnPtr(_)
+        | Shape::AnyInt
+        | Shape::AnyFloat
+        | Shape::Blanket => false,
     }
 }
 
@@ -95,12 +110,10 @@ pub struct GoalTable {
     opts: GoalTableOpts,
     rows: papaya::HashMap<u128, Row, foldhash::fast::FixedState>,
     slots: AtomicUsize,
-
 }
 
 impl GoalTable {
     pub fn new(opts: GoalTableOpts) -> GoalTable {
-
         GoalTable {
             opts,
             rows: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()),
@@ -133,14 +146,28 @@ impl GoalShare for GoalTable {
         Ok(true)
     }
 
-    fn get(&self, key: GoalKey<'_>, see: &mut dyn FnMut(SharedGoal<'_>)) -> Result<bool, ShareRefused> {
+    fn get(
+        &self,
+        key: GoalKey<'_>,
+        see: &mut dyn FnMut(SharedGoal<'_>),
+    ) -> Result<bool, ShareRefused> {
         let rows = self.rows.pin();
         let Some(r) = rows.get(&key.digest) else { return Ok(false) };
         if r.words.as_slice() != key.words {
             return Err(ShareRefused::Collision { digest: key.digest });
         }
-        let ans = r.ans.map(|(certainty, via)| SharedAns { certainty, via, words: r.ans_words.as_slice() });
-        see(SharedGoal { ans, required_depth: r.required_depth, overflow: r.overflow, reads: r.reads.as_slice(), reads_digest: r.reads_digest });
+        let ans = r.ans.map(|(certainty, via)| SharedAns {
+            certainty,
+            via,
+            words: r.ans_words.as_slice(),
+        });
+        see(SharedGoal {
+            ans,
+            required_depth: r.required_depth,
+            overflow: r.overflow,
+            reads: r.reads.as_slice(),
+            reads_digest: r.reads_digest,
+        });
         Ok(true)
     }
 
@@ -150,7 +177,11 @@ impl GoalShare for GoalTable {
         }
         let rows = self.rows.pin();
         if let Some(r) = rows.get(&key.digest) {
-            return if r.words.as_slice() == key.words { Ok(false) } else { Err(ShareRefused::Collision { digest: key.digest }) };
+            return if r.words.as_slice() == key.words {
+                Ok(false)
+            } else {
+                Err(ShareRefused::Collision { digest: key.digest })
+            };
         }
         let most = self.opts.most;
         let mut count = self.slots.load(Ordering::Acquire);
@@ -165,7 +196,12 @@ impl GoalShare for GoalTable {
                 }
                 return Err(ShareRefused::Full { most });
             }
-            match self.slots.compare_exchange_weak(count, count + 1, Ordering::AcqRel, Ordering::Acquire) {
+            match self.slots.compare_exchange_weak(
+                count,
+                count + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
                 Ok(_) => break,
                 Err(updated) => count = updated,
             }
@@ -186,7 +222,11 @@ impl GoalShare for GoalTable {
             Ok(_) => Ok(true),
             Err(lost) => {
                 self.slots.fetch_sub(1, Ordering::AcqRel);
-                if lost.current.words.as_slice() == key.words { Ok(false) } else { Err(ShareRefused::Collision { digest: key.digest }) }
+                if lost.current.words.as_slice() == key.words {
+                    Ok(false)
+                } else {
+                    Err(ShareRefused::Collision { digest: key.digest })
+                }
             }
         }
     }
@@ -203,7 +243,8 @@ mod tests {
 
     #[test]
     fn goal_table_contains_same_scope_and_skips_inner() {
-        let table = GoalTable::new(GoalTableOpts { share: share_opts_same_scope(), most: MOST_GOALS });
+        let table =
+            GoalTable::new(GoalTableOpts { share: share_opts_same_scope(), most: MOST_GOALS });
         assert_eq!(table.opts(), share_opts_same_scope());
         assert_eq!(table.opts().replay, ReplayMode::SameScope);
         assert!(table.is_empty());

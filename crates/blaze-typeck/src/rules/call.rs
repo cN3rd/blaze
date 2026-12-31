@@ -48,7 +48,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 FnMode::Spec => "Specifications can call only spec functions.",
                 FnMode::Proof => "Proofs can call only proof and spec functions.",
             };
-            self.diag(DiagCode::ModeCall, At::Expr(call), About::Rule { rule: "blaze.verify.call", says });
+            self.diag(
+                DiagCode::ModeCall,
+                At::Expr(call),
+                About::Rule { rule: "blaze.verify.call", says },
+            );
         }
     }
 
@@ -67,16 +71,20 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     pub(super) fn check_logical_operations(&mut self) -> Result<(), Stop> {
         for i in 0..self.callees.len() {
             let &(e, item, args) = self.callees.get(i).ok_or_else(|| missing_row("callees", i))?;
-            if matches!(self.body.expr(e)?, crate::body::Expr::Binary { .. }
-                | crate::body::Expr::Unary { .. } | crate::body::Expr::AssignOp { .. })
-                && !self.operator_settled_builtin(e, args)?
+            if matches!(
+                self.body.expr(e)?,
+                crate::body::Expr::Binary { .. }
+                    | crate::body::Expr::Unary { .. }
+                    | crate::body::Expr::AssignOp { .. }
+            ) && !self.operator_settled_builtin(e, args)?
             {
                 self.check_item_call(e, item)?;
                 self.record_operator_effect()?;
             }
         }
         for i in 0..self.unresolved_operators.len() {
-            let &(e, args) = self.unresolved_operators.get(i).ok_or_else(|| missing_row("operators", i))?;
+            let &(e, args) =
+                self.unresolved_operators.get(i).ok_or_else(|| missing_row("operators", i))?;
             if !self.operator_settled_builtin(e, args)? {
                 self.record_operator_effect()?;
             }
@@ -85,8 +93,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         // Check the actual method even in an ordinary executable body: its
         // trait may come from another file that enables verification.
         for i in 0..self.projected.len() {
-            let &(e, tr, name, _) = self.projected.get(i).ok_or_else(|| missing_row("projections", i))?;
-            if name == Some(Name::of("Output")) && matches!(self.body.expr(e)?, crate::body::Expr::Index { .. })
+            let &(e, tr, name, _) =
+                self.projected.get(i).ok_or_else(|| missing_row("projections", i))?;
+            if name == Some(Name::of("Output"))
+                && matches!(self.body.expr(e)?, crate::body::Expr::Index { .. })
                 && self.lang(LangItem::Index)? == Some(tr)
             {
                 if self.index_mut.binary_search(&e).is_ok() {
@@ -110,10 +120,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     self.check_place_method(e, tr, Name::of(name))?;
                 }
             }
-            if self.has_logical_code() && self.expr_mode(e) != FnMode::Exec
+            if self.has_logical_code()
+                && self.expr_mode(e) != FnMode::Exec
                 && matches!(kind, AdjustKind::Borrow { mutbl: crate::Mutbl::Mut, .. })
             {
-                self.diag(DiagCode::ModeMutation, At::Expr(e), About::found(self.checked_expr_ty(e)?));
+                self.diag(
+                    DiagCode::ModeMutation,
+                    At::Expr(e),
+                    About::found(self.checked_expr_ty(e)?),
+                );
             }
         }
         Ok(())
@@ -140,28 +155,44 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// A fn item's inputs and output, instantiated with `args`.
     /// `cause` is the place that instantiates it: a projection in the signature that fails is
     /// reported there.
-    pub(crate) fn fn_def_sig(&mut self, k: ItemKey, args: TyList, cause: Cause) -> Result<Option<(TyList, Ty)>, Stop> {
+    pub(crate) fn fn_def_sig(
+        &mut self,
+        k: ItemKey,
+        args: TyList,
+        cause: Cause,
+    ) -> Result<Option<(TyList, Ty)>, Stop> {
         let Some(sig) = self.reads.fn_sig(k)? else { return Ok(None) };
         let first_row = self.projected.len();
         let mut inputs = alloc::vec::Vec::<Ty>::new();
-        ({  inputs.try_reserve(sig.inputs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        ({ inputs.try_reserve(sig.inputs.len().min(super::MAX_INITIAL_CAPACITY)) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         for &t in sig.inputs {
             let value = self.lower(sig.types, t, Lower::Args(args), cause)?;
             inputs.push(value);
         }
         if k == self.body.owner && self.inferred_output_ty.is_some() {
-            self.diag(DiagCode::InferredErrorSetCycle, At::of(cause), About::found(self.common.err));
+            self.diag(
+                DiagCode::InferredErrorSetCycle,
+                At::of(cause),
+                About::found(self.common.err),
+            );
             let inputs = self.mk_list(&inputs)?;
             return Ok(Some((inputs, self.common.err)));
         }
         // A trait fn's `impl Trait` at a concrete `Self` is the impl's type (rules/rpitit_use.rs).
         let output = self.with_rpitit_rows(
-            super::rpitit_use::RpititSite::Call { method: k, args }, sig.types, sig.output,
+            super::rpitit_use::RpititSite::Call { method: k, args },
+            sig.types,
+            sig.output,
             |m| m.lower(sig.types, sig.output, Lower::Args(args), cause),
         )?;
         if let Cause::Expr(call) = cause {
             if self.ty.list_len(args) != 0
-                && matches!(self.body.expr(call)?, crate::body::Expr::Call { .. } | crate::body::Expr::MethodCall { .. })
+                && matches!(
+                    self.body.expr(call)?,
+                    crate::body::Expr::Call { .. } | crate::body::Expr::MethodCall { .. }
+                )
             {
                 self.record_lifetime_impls(call, k, args, first_row)?;
             }
@@ -179,25 +210,41 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// resolved (writeback/selected_rows.rs); where the caller's own where-clause may answer a
     /// ground row instead of an impl is decided there too. A clause whose written arguments
     /// hold a projection is not noted ([`crate::selected::holds_alias`]).
-    pub(crate) fn record_lifetime_impls(&mut self, call: ExprId, item: ItemKey, args: TyList, first: usize) -> Result<(), Stop> {
+    pub(crate) fn record_lifetime_impls(
+        &mut self,
+        call: ExprId,
+        item: ItemKey,
+        args: TyList,
+        first: usize,
+    ) -> Result<(), Stop> {
         let preds = self.reads.predicates(item)?;
         for &clause in preds.clauses {
             let (trait_, name, formal) = match clause {
                 crate::world::PClause::Trait { trait_, args: formal } => (trait_, None, formal),
-                crate::world::PClause::Projection { trait_, args: formal, name, .. } => (trait_, Some(name), formal),
-                crate::world::PClause::Const { .. } | crate::world::PClause::TypeOutlives { .. }
-                | crate::world::PClause::RegionOutlives { .. } | crate::world::PClause::ForFields { .. }
+                crate::world::PClause::Projection { trait_, args: formal, name, .. } => {
+                    (trait_, Some(name), formal)
+                }
+                crate::world::PClause::Const { .. }
+                | crate::world::PClause::TypeOutlives { .. }
+                | crate::world::PClause::RegionOutlives { .. }
+                | crate::world::PClause::ForFields { .. }
                 | crate::world::PClause::RowLacks { .. } => continue,
             };
             let actual = self.lower_list(preds.types, formal, args, Cause::Expr(call))?;
             // One row per trait reference (or projection) at a call: a projection row of the
             // same trait at the same arguments (`T: Tr` beside `T::Out`) is this bound's row too,
             // since a projection is proven through its trait reference's source.
-            let projections = self.projected.get(first..)
+            let projections = self
+                .projected
+                .get(first..)
                 .ok_or(crate::CheckError::Malformed(crate::error::Malformed::Expr(call)))?;
             let dup = match name {
-                None => projections.iter().any(|&(e, tr, _, a)| e == call && tr == trait_ && a == actual),
-                Some(n) => projections.iter().any(|&(e, tr, m, a)| e == call && tr == trait_ && m == Some(n) && a == actual),
+                None => projections
+                    .iter()
+                    .any(|&(e, tr, _, a)| e == call && tr == trait_ && a == actual),
+                Some(n) => projections
+                    .iter()
+                    .any(|&(e, tr, m, a)| e == call && tr == trait_ && m == Some(n) && a == actual),
             };
             if !dup {
                 self.projected.push((call, trait_, name, actual));
@@ -223,13 +270,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     pub(super) fn check_committed_captures(
-        &mut self, targets: &[(ExprId, blaze_ty::CallableCapture)],
+        &mut self,
+        targets: &[(ExprId, blaze_ty::CallableCapture)],
     ) -> Result<(), Stop> {
         if self.captures.is_empty() {
             return Ok(());
         }
         for i in 0..self.adjust.len() {
-            let (&expr, &kind, &target) = self.adjust.get(i).ok_or_else(|| missing_row("adjustments", i))?;
+            let (&expr, &kind, &target) =
+                self.adjust.get(i).ok_or_else(|| missing_row("adjustments", i))?;
             if kind != AdjustKind::ClosureFnPointer {
                 continue;
             }
@@ -237,8 +286,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             if self.is_err(source) {
                 continue;
             }
-            let permitted = targets.binary_search_by_key(&expr, |slot| slot.0).ok()
-                .and_then(|index| targets.get(index)).map_or(blaze_ty::CallableCapture::None, |slot| slot.1);
+            let permitted = targets
+                .binary_search_by_key(&expr, |slot| slot.0)
+                .ok()
+                .and_then(|index| targets.get(index))
+                .map_or(blaze_ty::CallableCapture::None, |slot| slot.1);
             if !owner.is_some_and(|id| {
                 let first = self.captures.partition_point(|row| row.0 < id);
                 self.captures.iter().skip(first).take_while(|row| row.0 == id).all(|row| {
@@ -257,10 +309,16 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     pub(super) fn closure_pointer_source(
-        &mut self, i: usize, expr: ExprId,
+        &mut self,
+        i: usize,
+        expr: ExprId,
     ) -> Result<(Ty, Option<ExprId>), Stop> {
         let source = match self.adjust.rows_rev(expr).find(|&row| row < i) {
-            Some(row) => *self.adjust.column::<2>().get(row).ok_or_else(|| missing_row("adjustments", row))?,
+            Some(row) => *self
+                .adjust
+                .column::<2>()
+                .get(row)
+                .ok_or_else(|| missing_row("adjustments", row))?,
             None => self.checked_expr_ty(expr)?,
         };
         // Coercion can see a closure behind an associated type while expr_ty
@@ -285,7 +343,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `Box<Closure, A>` where the closure received an `FnMut` or `FnOnce` bound from a helper
     /// like `fn_mut(...)` / `fn_once(...)`). Prevents `overloaded_call` from prematurely picking
     /// `Fn` while the closure's own kind inference variable is still unconstrained.
-    fn overloaded_call_min_kind(&mut self, root: Ty) -> Result<Option<crate::ty::ClosureKind>, Stop> {
+    fn overloaded_call_min_kind(
+        &mut self,
+        root: Ty,
+    ) -> Result<Option<crate::ty::ClosureKind>, Stop> {
         const MAX_EDGES: u32 = 65_536;
         let mut stack = alloc::vec::Vec::<Ty>::new();
         stack.push(root);
@@ -307,24 +368,51 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     }
                 }
                 TyView::Ref(_, inner) | TyView::Ptr(_, inner) => {
-                    remaining = remaining.checked_sub(1).ok_or(crate::CheckError::Limit(crate::Limit::Steps))?;
+                    remaining = remaining
+                        .checked_sub(1)
+                        .ok_or(crate::CheckError::Limit(crate::Limit::Steps))?;
                     stack.push(inner);
                 }
                 TyView::Adt(_, args) | TyView::Tuple(args) => {
                     let n = self.ty.list_len(args);
-                    remaining = remaining.checked_sub(n).ok_or(crate::CheckError::Limit(crate::Limit::Steps))?;
+                    remaining = remaining
+                        .checked_sub(n)
+                        .ok_or(crate::CheckError::Limit(crate::Limit::Steps))?;
                     for i in 0..n {
                         stack.push(self.ty.list_get(args, i));
                     }
                 }
-                TyView::Bool | TyView::Char | TyView::Int(_) | TyView::Uint(_) | TyView::Float(_)
-                | TyView::Str | TyView::Never | TyView::Record(..) | TyView::Union(_) | TyView::OutRef(_)
-                | TyView::Array(..) | TyView::Slice(_) | TyView::Pat(..) | TyView::FnDef(..)
-                | TyView::FnPtr(..) | TyView::ClosureOf { .. } | TyView::CoroutineOf { .. }
-                | TyView::Future(..) | TyView::Param(_) | TyView::Alias { .. } | TyView::Opaque(..)
-                | TyView::Infer(_) | TyView::Error | TyView::ConstValue { .. } | TyView::ConstParam(_)
-                | TyView::ConstInfer(_) | TyView::Dynamic(_) | TyView::ExTrait(..) | TyView::ExProj { .. }
-                | TyView::ExAuto(_) | TyView::Foreign(_) => {}
+                TyView::Bool
+                | TyView::Char
+                | TyView::Int(_)
+                | TyView::Uint(_)
+                | TyView::Float(_)
+                | TyView::Str
+                | TyView::Never
+                | TyView::Record(..)
+                | TyView::Union(_)
+                | TyView::OutRef(_)
+                | TyView::Array(..)
+                | TyView::Slice(_)
+                | TyView::Pat(..)
+                | TyView::FnDef(..)
+                | TyView::FnPtr(..)
+                | TyView::ClosureOf { .. }
+                | TyView::CoroutineOf { .. }
+                | TyView::Future(..)
+                | TyView::Param(_)
+                | TyView::Alias { .. }
+                | TyView::Opaque(..)
+                | TyView::Infer(_)
+                | TyView::Error
+                | TyView::ConstValue { .. }
+                | TyView::ConstParam(_)
+                | TyView::ConstInfer(_)
+                | TyView::Dynamic(_)
+                | TyView::ExTrait(..)
+                | TyView::ExProj { .. }
+                | TyView::ExAuto(_)
+                | TyView::Foreign(_) => {}
             }
         }
         Ok(min_kind)
@@ -333,7 +421,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Probe each callable trait with a fresh argument tuple. The selected method determines
     /// the receiver adjustment and the result projection. For an async call the expression
     /// produces the call future. Awaiting that future yields the declared output.
-    fn overloaded_call(&mut self, e: ExprId, callee: ExprId, t: Ty, n: usize) -> Result<Option<(TyList, Ty)>, Stop> {
+    fn overloaded_call(
+        &mut self,
+        e: ExprId,
+        callee: ExprId,
+        t: Ty,
+        n: usize,
+    ) -> Result<Option<(TyList, Ty)>, Stop> {
         let min_kind = self.overloaded_call_min_kind(t)?;
         let mut missing = None;
         for method in super::closure::CALL_METHODS {
@@ -346,7 +440,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 continue;
             }
             let Some(tr) = self.lang(method.trait_)? else {
-                if missing.is_none() && matches!(method.trait_, LangItem::Fn | LangItem::FnMut | LangItem::FnOnce) {
+                if missing.is_none()
+                    && matches!(method.trait_, LangItem::Fn | LangItem::FnMut | LangItem::FnOnce)
+                {
                     missing = Some(method.trait_);
                 }
                 continue;
@@ -371,7 +467,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             self.record_callable_effect()?;
             if let Some(mutbl) = method.borrow {
                 let borrowed = self.mk(TyView::Ref(mutbl, t))?;
-                self.adjust.push((callee, AdjustKind::Borrow { mutbl, two_phase: false, raw: false }, borrowed));
+                self.adjust.push((
+                    callee,
+                    AdjustKind::Borrow { mutbl, two_phase: false, raw: false },
+                    borrowed,
+                ));
             }
             self.select()?;
             let tuple = self.structurally_resolve(tuple, At::Expr(callee))?;
@@ -383,9 +483,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             };
             // The count is checked here, as E0057 (the caller passes no count check on).
             if crate::u32_to_usize(self.ty.list_len(inputs)) != n {
-                self.diag(DiagCode::FnTraitArgCount, At::Expr(e), About::Count {
-                    expected: self.ty.list_len(inputs), got: crate::table_index(n)?, found: Some(t),
-                });
+                self.diag(
+                    DiagCode::FnTraitArgCount,
+                    At::Expr(e),
+                    About::Count {
+                        expected: self.ty.list_len(inputs),
+                        got: crate::table_index(n)?,
+                        found: Some(t),
+                    },
+                );
                 return Ok(Some((self.err_list(n)?, self.common.err)));
             }
             return Ok(Some((inputs, output)));
@@ -406,21 +512,23 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Keep the selected autoderef step. The operand itself may still have a
     /// reference type when the effect pass runs after inference.
-    fn record_indirect_call(
-        &mut self, call: ExprId, args: List,
-    ) -> Result<(), Stop> {
+    fn record_indirect_call(&mut self, call: ExprId, args: List) -> Result<(), Stop> {
         self.reject_arg_labels(call, args)?;
         self.check_call_mode(call, FnMode::Exec);
         self.record_callable_effect()
     }
 
-    fn record_callable_effect(
-        &mut self,
-    ) -> Result<(), Stop> {
+    fn record_callable_effect(&mut self) -> Result<(), Stop> {
         Ok(())
     }
 
-    pub(crate) fn expr_call(&mut self, f: Frame, e: ExprId, callee: ExprId, args: List) -> Result<Flow, Stop> {
+    pub(crate) fn expr_call(
+        &mut self,
+        f: Frame,
+        e: ExprId,
+        callee: ExprId,
+        args: List,
+    ) -> Result<Flow, Stop> {
         let arg_ids = self.body.expr_list(args)?;
         match f.state {
             0 => {
@@ -438,32 +546,40 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 let (steps, limit) = self.autoderef(callee_ty, false)?;
                 for (i, step) in steps.iter().enumerate() {
                     let sig = match self.view(step.ty) {
-                        TyView::FnDef(k, fargs) => match self.fn_def_sig(k, fargs, Cause::Expr(e))? {
-                            Some((inputs, output)) => {
-                                self.record_callee(e, k, fargs);
-                                // Hidden ABI operands are not explicit call inputs.
-                                let using_len = self.check_item_call(e, k)?;
-                                let inputs = if using_len > 0 {
-                                    let all = self.list(inputs)?;
-                                    let explicit_end = all.len().checked_sub(using_len)
-                                        .ok_or_else(|| missing_row("using inputs", all.len()))?;
-                                    let (explicit, _) = all.split_at_checked(explicit_end)
-                                        .ok_or_else(|| missing_row("using inputs", all.len()))?;
-                                    self.mk_list(explicit)?
-                                } else {
-                                    inputs
-                                };
-                                // A C-variadic `k`: one fresh input per argument past the
-                                // declared ones (rules/c_variadic.rs).
-                                let inputs = self.c_variadic_inputs(k, inputs, arg_ids.len())?;
-                                // `#[rustc_legacy_const_generics]`: the const parameters' types at
-                                // the listed positions (rules/legacy_const.rs).
-                                let inputs = self.legacy_const_inputs(callee, k, inputs, arg_ids.len())?;
-                                self.reject_arg_labels(e, args)?;
-                                Some((inputs, output))
+                        TyView::FnDef(k, fargs) => {
+                            match self.fn_def_sig(k, fargs, Cause::Expr(e))? {
+                                Some((inputs, output)) => {
+                                    self.record_callee(e, k, fargs);
+                                    // Hidden ABI operands are not explicit call inputs.
+                                    let using_len = self.check_item_call(e, k)?;
+                                    let inputs = if using_len > 0 {
+                                        let all = self.list(inputs)?;
+                                        let explicit_end =
+                                            all.len().checked_sub(using_len).ok_or_else(|| {
+                                                missing_row("using inputs", all.len())
+                                            })?;
+                                        let (explicit, _) =
+                                            all.split_at_checked(explicit_end).ok_or_else(
+                                                || missing_row("using inputs", all.len()),
+                                            )?;
+                                        self.mk_list(explicit)?
+                                    } else {
+                                        inputs
+                                    };
+                                    // A C-variadic `k`: one fresh input per argument past the
+                                    // declared ones (rules/c_variadic.rs).
+                                    let inputs =
+                                        self.c_variadic_inputs(k, inputs, arg_ids.len())?;
+                                    // `#[rustc_legacy_const_generics]`: the const parameters' types at
+                                    // the listed positions (rules/legacy_const.rs).
+                                    let inputs =
+                                        self.legacy_const_inputs(callee, k, inputs, arg_ids.len())?;
+                                    self.reject_arg_labels(e, args)?;
+                                    Some((inputs, output))
+                                }
+                                None => None,
                             }
-                            None => None,
-                        },
+                        }
                         // Calling through `unsafe extern "C" fn(A, ...)`: extend the formal inputs
                         // with one fresh variable per extra argument; `check_c_variadic_args` enforces
                         // C's default argument promotions (E0617) after all arguments are typed.
@@ -487,34 +603,63 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                                 // wrong count is the Fn-trait call's E0057, not a fn item's E0061.
                                 if crate::u32_to_usize(self.ty.list_len(inputs)) != arg_ids.len() {
                                     self.adjust_autoderef(callee, &steps, i);
-                                    let count = About::Count { expected: self.ty.list_len(inputs), got: args.len, found: Some(callee_ty) };
+                                    let count = About::Count {
+                                        expected: self.ty.list_len(inputs),
+                                        got: args.len,
+                                        found: Some(callee_ty),
+                                    };
                                     self.diag(DiagCode::FnTraitArgCount, At::Expr(e), count);
-                                    return self.start_args(f, e, arg_ids, inputs, output, 2, false);
+                                    return self
+                                        .start_args(f, e, arg_ids, inputs, output, 2, false);
                                 }
                                 Some((inputs, output))
                             } else {
                                 None
                             }
-                        },
+                        }
                         TyView::Error => {
                             let errs = self.err_list(arg_ids.len())?;
                             return self.start_args(f, e, arg_ids, errs, self.common.err, 2, false);
                         }
                         TyView::Infer(var) if var.kind == crate::ty::VarKind::Ty => None,
-                        TyView::Bool | TyView::Char | TyView::Int(_) | TyView::Uint(_) | TyView::Float(_)
-                        | TyView::Str | TyView::Never | TyView::Tuple(_) | TyView::Record(..) | TyView::Union(_)
-                        | TyView::Ref(..) | TyView::Ptr(..) | TyView::OutRef(_) | TyView::Array(..)
-                        | TyView::Slice(_) | TyView::Pat(..) | TyView::Adt(..) | TyView::CoroutineOf { .. }
-                        | TyView::Future(..) | TyView::Param(_) | TyView::Alias { .. } | TyView::Opaque(..)
-                        | TyView::Infer(_) | TyView::ConstValue { .. } | TyView::ConstParam(_) | TyView::ConstInfer(_)
-                        | TyView::Dynamic(_) | TyView::ExTrait(..) | TyView::ExProj { .. }
-                        | TyView::ExAuto(_) | TyView::Foreign(_) => {
+                        TyView::Bool
+                        | TyView::Char
+                        | TyView::Int(_)
+                        | TyView::Uint(_)
+                        | TyView::Float(_)
+                        | TyView::Str
+                        | TyView::Never
+                        | TyView::Tuple(_)
+                        | TyView::Record(..)
+                        | TyView::Union(_)
+                        | TyView::Ref(..)
+                        | TyView::Ptr(..)
+                        | TyView::OutRef(_)
+                        | TyView::Array(..)
+                        | TyView::Slice(_)
+                        | TyView::Pat(..)
+                        | TyView::Adt(..)
+                        | TyView::CoroutineOf { .. }
+                        | TyView::Future(..)
+                        | TyView::Param(_)
+                        | TyView::Alias { .. }
+                        | TyView::Opaque(..)
+                        | TyView::Infer(_)
+                        | TyView::ConstValue { .. }
+                        | TyView::ConstParam(_)
+                        | TyView::ConstInfer(_)
+                        | TyView::Dynamic(_)
+                        | TyView::ExTrait(..)
+                        | TyView::ExProj { .. }
+                        | TyView::ExAuto(_)
+                        | TyView::Foreign(_) => {
                             let before = self.adjust.len();
                             self.adjust_autoderef(callee, &steps, i);
                             match self.overloaded_call(e, callee, step.ty, arg_ids.len())? {
                                 Some((inputs, output)) => {
                                     self.reject_arg_labels(e, args)?;
-                                    return self.start_args(f, e, arg_ids, inputs, output, 2, false);
+                                    return self
+                                        .start_args(f, e, arg_ids, inputs, output, 2, false);
                                 }
                                 None => {
                                     self.adjust.truncate(before);
@@ -557,7 +702,6 @@ mod tests {
 
     use crate::InferCtx;
 
-
     #[test]
     fn callable_kind_reaches_the_first_field_of_a_wide_tuple() -> Result<(), crate::Stop> {
         use crate::columns::SigFrom;
@@ -588,5 +732,4 @@ mod tests {
         assert_eq!(m.overloaded_call_min_kind(tuple)?, Some(ClosureKind::FnOnce));
         Ok(())
     }
-
 }

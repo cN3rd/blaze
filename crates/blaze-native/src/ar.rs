@@ -55,13 +55,17 @@ fn validate(bytes: &[u8]) -> Result<(), ArError> {
     let mut at = 8;
     let mut long_names: Option<&[u8]> = None;
     while at < bytes.len() {
-        let header = bytes.get(at..at + 60).ok_or(ArError::Malformed { at, why: "truncated member header" })?;
+        let header = bytes
+            .get(at..at + 60)
+            .ok_or(ArError::Malformed { at, why: "truncated member header" })?;
         if header.get(58..60) != Some(&b"`\n"[..]) {
             return Err(ArError::Malformed { at, why: "invalid member terminator" });
         }
         let size = decimal(&header[48..58])
             .ok_or(ArError::Malformed { at, why: "invalid member size" })?;
-        let end = at.checked_add(60).and_then(|n| n.checked_add(size))
+        let end = at
+            .checked_add(60)
+            .and_then(|n| n.checked_add(size))
             .ok_or(ArError::Malformed { at, why: "member size overflow" })?;
         if bytes.get(at + 60..end).is_none() {
             return Err(ArError::Malformed { at, why: "truncated member" });
@@ -80,25 +84,39 @@ fn validate(bytes: &[u8]) -> Result<(), ArError> {
             } else {
                 data
             };
-            if table.split_inclusive(|&b| b == b'\n')
-                .any(|entry| entry.len() <= 2 || !entry.ends_with(b"/\n") || entry.contains(&0)) {
+            if table
+                .split_inclusive(|&b| b == b'\n')
+                .any(|entry| entry.len() <= 2 || !entry.ends_with(b"/\n") || entry.contains(&0))
+            {
                 return Err(ArError::Malformed { at, why: "invalid GNU name table" });
             }
             long_names = Some(table);
         } else if let Some(digits) = raw.strip_prefix(b"#1/") {
-            let len = decimal(digits).ok_or(ArError::Malformed { at, why: "invalid BSD name length" })?;
-            let name = data.get(..len).ok_or(ArError::Malformed { at, why: "BSD name exceeds member" })?;
-            if name.first() == Some(&0) || name.iter().position(|&b| b == 0)
-                .is_some_and(|first| name[first..].iter().any(|&b| b != 0)) {
+            let len =
+                decimal(digits).ok_or(ArError::Malformed { at, why: "invalid BSD name length" })?;
+            let name =
+                data.get(..len).ok_or(ArError::Malformed { at, why: "BSD name exceeds member" })?;
+            if name.first() == Some(&0)
+                || name
+                    .iter()
+                    .position(|&b| b == 0)
+                    .is_some_and(|first| name[first..].iter().any(|&b| b != 0))
+            {
                 return Err(ArError::Malformed { at, why: "invalid BSD name padding" });
             }
         } else if raw != b"/" && raw != b"/SYM64/" && raw != b"/<ECSYMBOLS>/" {
             if let Some(digits) = raw.strip_prefix(b"/") {
-                let index = decimal(digits).ok_or(ArError::Malformed { at, why: "invalid GNU name offset" })?;
-                let names = long_names.ok_or(ArError::Malformed { at, why: "GNU name without table" })?;
+                let index = decimal(digits)
+                    .ok_or(ArError::Malformed { at, why: "invalid GNU name offset" })?;
+                let names =
+                    long_names.ok_or(ArError::Malformed { at, why: "GNU name without table" })?;
                 if (index != 0 && names.get(index - 1) != Some(&b'\n'))
-                    || names.get(index..).is_none() {
-                    return Err(ArError::Malformed { at, why: "GNU name offset is not an entry start" });
+                    || names.get(index..).is_none()
+                {
+                    return Err(ArError::Malformed {
+                        at,
+                        why: "GNU name offset is not an entry start",
+                    });
                 }
             } else if raw.contains(&0) {
                 return Err(ArError::Malformed { at, why: "NUL in short name" });
@@ -107,7 +125,8 @@ fn validate(bytes: &[u8]) -> Result<(), ArError> {
         if size & 1 != 0 && bytes.get(end) != Some(&b'\n') {
             return Err(ArError::Malformed { at, why: "invalid member padding" });
         }
-        at = end.checked_add(size & 1)
+        at = end
+            .checked_add(size & 1)
             .ok_or(ArError::Malformed { at, why: "member offset overflow" })?;
     }
     Ok(())
@@ -122,7 +141,9 @@ pub fn read(bytes: &[u8]) -> Result<Archive<'_>, ArError> {
     let mut members = Vec::new();
     for item in archive.members() {
         let member = item.map_err(ArError::Parse)?;
-        let header = member.header().ok_or(ArError::Malformed { at: 0, why: "unsupported archive member" })?;
+        let header = member
+            .header()
+            .ok_or(ArError::Malformed { at: 0, why: "unsupported archive member" })?;
         let mut raw = &header.name[..];
         while let Some(rest) = raw.strip_suffix(b" ") {
             raw = rest;
@@ -132,8 +153,17 @@ pub fn read(bytes: &[u8]) -> Result<Archive<'_>, ArError> {
         } else {
             member.name()
         };
-        if [b"/".as_slice(), b"/SYM64/", b"//", b"__.SYMDEF", b"__.SYMDEF SORTED",
-            b"__.SYMDEF_64", b"__.SYMDEF_64 SORTED"].contains(&name) {
+        if [
+            b"/".as_slice(),
+            b"/SYM64/",
+            b"//",
+            b"__.SYMDEF",
+            b"__.SYMDEF SORTED",
+            b"__.SYMDEF_64",
+            b"__.SYMDEF_64 SORTED",
+        ]
+        .contains(&name)
+        {
             continue;
         }
         if members.len() >= MOST_MEMBERS {
@@ -141,21 +171,19 @@ pub fn read(bytes: &[u8]) -> Result<Archive<'_>, ArError> {
         }
         let (data_offset, _) = member.file_range();
         let extended_name = if header.name.starts_with(b"#1/") {
-            decimal(&header.name[3..]).ok_or(ArError::Malformed { at: 0, why: "invalid BSD name length" })?
+            decimal(&header.name[3..])
+                .ok_or(ArError::Malformed { at: 0, why: "invalid BSD name length" })?
         } else {
             0
         };
-        let offset = data_offset.checked_sub(60 + extended_name as u64)
+        let offset = data_offset
+            .checked_sub(60 + extended_name as u64)
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(ArError::Malformed { at: 0, why: "member header offset overflow" })?;
         if name.is_empty() || name.contains(&0) {
             return Err(ArError::Malformed { at: offset as usize, why: "invalid member name" });
         }
-        members.push(Member {
-            name,
-            offset,
-            bytes: member.data(bytes).map_err(ArError::Parse)?,
-        });
+        members.push(Member { name, offset, bytes: member.data(bytes).map_err(ArError::Parse)? });
     }
     Ok(Archive { members })
 }

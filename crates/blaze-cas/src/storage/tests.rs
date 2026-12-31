@@ -1,7 +1,9 @@
 use super::*;
 use std::{path::Path, time::Duration};
 
-fn p(path: &str) -> &Path { Path::new(path) }
+fn p(path: &str) -> &Path {
+    Path::new(path)
+}
 
 #[test]
 fn per_sector_loss_is_seeded_and_keeps_synced_bytes() {
@@ -23,7 +25,11 @@ fn per_sector_loss_is_seeded_and_keeps_synced_bytes() {
         }
         seen.insert(got);
     }
-    assert!(seen.iter().any(|v| v.chunks(SECTOR).any(|s| s[0] == 0x11) && v.chunks(SECTOR).any(|s| s[0] == 0x22)));
+    assert!(
+        seen.iter()
+            .any(|v| v.chunks(SECTOR).any(|s| s[0] == 0x11)
+                && v.chunks(SECTOR).any(|s| s[0] == 0x22))
+    );
     let disk = FaultStorage::seeded(3);
     disk.write(p("d/file"), &old).unwrap();
     disk.write_at(p("d/file"), 0, &new).unwrap();
@@ -62,7 +68,9 @@ fn names_need_directory_sync_and_rename_restores_both_names() {
         disk.truncate(p("d/file"), 2).unwrap();
         disk.sync(p("d/file")).unwrap();
         disk.crash();
-        if !disk.exists(p("d/file")) { lost = true; }
+        if !disk.exists(p("d/file")) {
+            lost = true;
+        }
         let disk = FaultStorage::seeded(seed);
         disk.truncate(p("d/file"), 2).unwrap();
         disk.sync(p("d/file")).unwrap();
@@ -103,7 +111,9 @@ fn flock_modes_contention_and_crash() {
     assert!(matches!(a, LockResult::Locked(_)));
     assert!(matches!(b, LockResult::Locked(_)));
     assert_eq!(disk.lock(p("lock"), LockMode::Exclusive).unwrap(), LockResult::Contended);
-    if let LockResult::Locked(a) = a { disk.unlock(a).unwrap(); }
+    if let LockResult::Locked(a) = a {
+        disk.unlock(a).unwrap();
+    }
     assert_eq!(disk.lock(p("lock"), LockMode::Exclusive).unwrap(), LockResult::Contended);
     drop(b);
     let a = disk.lock(p("lock"), LockMode::Exclusive).unwrap();
@@ -220,5 +230,8 @@ fn short_positioned_reads_are_completed_before_decoding() {
     let mut bytes = [0u8; 9];
     assert_eq!(disk.read_up_to_at(p("statement"), 0, &mut bytes).unwrap(), 8);
     assert_eq!(&bytes[..8], b"complete");
-    assert_eq!(disk.read_exact_at(p("statement"), 0, &mut bytes).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+    assert_eq!(
+        disk.read_exact_at(p("statement"), 0, &mut bytes).unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
 }

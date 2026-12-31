@@ -29,7 +29,6 @@
 //! [`open`] checks every length, tag and unused field once and reads failure text and tails in
 //! place (rule 74). Equal values encode to equal bytes (rule 25).
 
-
 use core::fmt;
 
 use crate::guarded::GuardedVec;

@@ -92,7 +92,10 @@ pub fn choose(waits: Waits) {
     let active = select(waits);
     if active != waits {
         use std::io::Write as _;
-        _ = writeln!(std::io::stderr(), "wait driver already fixed at {active:?}, requested {waits:?}");
+        _ = writeln!(
+            std::io::stderr(),
+            "wait driver already fixed at {active:?}, requested {waits:?}"
+        );
     }
 }
 

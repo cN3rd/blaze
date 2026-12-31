@@ -57,5 +57,3 @@ impl Bytes for alloc::vec::Vec<u8> {
         alloc::vec::Vec::resize(self, len, byte);
     }
 }
-
-

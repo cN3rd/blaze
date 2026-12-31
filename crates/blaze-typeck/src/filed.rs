@@ -12,7 +12,6 @@
 //! blaze-real's census, blaze-ladder): `Checked` without the two fields and the check's outcome
 //! returning `Filed` beside it, so keeping a list by accident does not type-check.
 
-
 use crate::columns::Checked;
 use crate::world::{Needs, Question, ReadList};
 
@@ -37,7 +36,11 @@ fn read_list_bytes(list: &ReadList) -> usize {
 
 /// The bytes `needs` holds, by capacity.
 fn needs_bytes(needs: &Needs) -> usize {
-    needs.questions.capacity().saturating_add(needs.missing.capacity()).saturating_mul(core::mem::size_of::<Question>())
+    needs
+        .questions
+        .capacity()
+        .saturating_add(needs.missing.capacity())
+        .saturating_mul(core::mem::size_of::<Question>())
 }
 
 impl<'a> Checked<'a> {
@@ -45,7 +48,8 @@ impl<'a> Checked<'a> {
     /// keeps an empty list and empty needs, which allocate nothing. Called once, where the
     /// check finished: a second call returns empty ones.
     pub fn file_out(&mut self) -> Filed {
-        let reads = core::mem::replace(&mut self.reads, ReadList { rows: crate::columns::ReadRows::new() });
+        let reads =
+            core::mem::replace(&mut self.reads, ReadList { rows: crate::columns::ReadRows::new() });
         let needs = core::mem::replace(&mut self.needs, Needs::new());
         Filed { reads, needs }
     }

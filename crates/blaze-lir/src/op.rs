@@ -235,41 +235,118 @@ pub struct OpInfo {
 
 /// Which operand(s) can escape a frame pointer; the remaining uses escape all operands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FrameEscape { None, First, Second, Third, SecondAndThird, All }
+pub enum FrameEscape {
+    None,
+    First,
+    Second,
+    Third,
+    SecondAndThird,
+    All,
+}
 
 /// Operations recognized while deriving edge facts and decoding guards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FactOp { Br, Switch, Freeze, Not, Xor, Icmp, Trunc, And, Select, Shl, Extend, Other }
+pub enum FactOp {
+    Br,
+    Switch,
+    Freeze,
+    Not,
+    Xor,
+    Icmp,
+    Trunc,
+    And,
+    Select,
+    Shl,
+    Extend,
+    Other,
+}
 
 /// The scalar transfer used by value analysis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueTransfer {
-    Opaque, Count, SignedAddOverflow, UnsignedAddOverflow, SignedSubOverflow, UnsignedSubOverflow,
-    SignedMulOverflow, UnsignedMulOverflow, Project, Freeze, Not, Zext, Sext, Trunc, And, Or, Xor,
-    Shl, Lshr, Ashr, Add, Sub, Mul, Udiv, Urem, Umin, Umax, UaddSat, UsubSat, Select, Icmp,
+    Opaque,
+    Count,
+    SignedAddOverflow,
+    UnsignedAddOverflow,
+    SignedSubOverflow,
+    UnsignedSubOverflow,
+    SignedMulOverflow,
+    UnsignedMulOverflow,
+    Project,
+    Freeze,
+    Not,
+    Zext,
+    Sext,
+    Trunc,
+    And,
+    Or,
+    Xor,
+    Shl,
+    Lshr,
+    Ashr,
+    Add,
+    Sub,
+    Mul,
+    Udiv,
+    Urem,
+    Umin,
+    Umax,
+    UaddSat,
+    UsubSat,
+    Select,
+    Icmp,
 }
 
 const fn fact_from(code: u8) -> FactOp {
     match code {
-        1 => FactOp::Br, 2 => FactOp::Switch, 3 => FactOp::Freeze, 4 => FactOp::Not,
-        5 => FactOp::Xor, 6 => FactOp::Icmp, 7 => FactOp::Trunc, 8 => FactOp::And,
-        9 => FactOp::Select, 10 => FactOp::Shl, 11 => FactOp::Extend, _ => FactOp::Other,
+        1 => FactOp::Br,
+        2 => FactOp::Switch,
+        3 => FactOp::Freeze,
+        4 => FactOp::Not,
+        5 => FactOp::Xor,
+        6 => FactOp::Icmp,
+        7 => FactOp::Trunc,
+        8 => FactOp::And,
+        9 => FactOp::Select,
+        10 => FactOp::Shl,
+        11 => FactOp::Extend,
+        _ => FactOp::Other,
     }
 }
 
 const fn transfer_from(code: u8) -> ValueTransfer {
     match code {
-        1 => ValueTransfer::Count, 2 => ValueTransfer::SignedAddOverflow, 3 => ValueTransfer::UnsignedAddOverflow,
-        4 => ValueTransfer::SignedSubOverflow, 5 => ValueTransfer::UnsignedSubOverflow,
-        6 => ValueTransfer::SignedMulOverflow, 7 => ValueTransfer::UnsignedMulOverflow,
-        8 => ValueTransfer::Project, 9 => ValueTransfer::Freeze, 10 => ValueTransfer::Not,
-        11 => ValueTransfer::Zext, 12 => ValueTransfer::Sext, 13 => ValueTransfer::Trunc,
-        14 => ValueTransfer::And, 15 => ValueTransfer::Or, 16 => ValueTransfer::Xor,
-        17 => ValueTransfer::Shl, 18 => ValueTransfer::Lshr, 19 => ValueTransfer::Ashr,
-        20 => ValueTransfer::Add, 21 => ValueTransfer::Sub, 22 => ValueTransfer::Mul,
-        23 => ValueTransfer::Udiv, 24 => ValueTransfer::Urem, 25 => ValueTransfer::Umin,
-        26 => ValueTransfer::Umax, 27 => ValueTransfer::UaddSat, 28 => ValueTransfer::UsubSat,
-        29 => ValueTransfer::Select, 30 => ValueTransfer::Icmp, _ => ValueTransfer::Opaque,
+        1 => ValueTransfer::Count,
+        2 => ValueTransfer::SignedAddOverflow,
+        3 => ValueTransfer::UnsignedAddOverflow,
+        4 => ValueTransfer::SignedSubOverflow,
+        5 => ValueTransfer::UnsignedSubOverflow,
+        6 => ValueTransfer::SignedMulOverflow,
+        7 => ValueTransfer::UnsignedMulOverflow,
+        8 => ValueTransfer::Project,
+        9 => ValueTransfer::Freeze,
+        10 => ValueTransfer::Not,
+        11 => ValueTransfer::Zext,
+        12 => ValueTransfer::Sext,
+        13 => ValueTransfer::Trunc,
+        14 => ValueTransfer::And,
+        15 => ValueTransfer::Or,
+        16 => ValueTransfer::Xor,
+        17 => ValueTransfer::Shl,
+        18 => ValueTransfer::Lshr,
+        19 => ValueTransfer::Ashr,
+        20 => ValueTransfer::Add,
+        21 => ValueTransfer::Sub,
+        22 => ValueTransfer::Mul,
+        23 => ValueTransfer::Udiv,
+        24 => ValueTransfer::Urem,
+        25 => ValueTransfer::Umin,
+        26 => ValueTransfer::Umax,
+        27 => ValueTransfer::UaddSat,
+        28 => ValueTransfer::UsubSat,
+        29 => ValueTransfer::Select,
+        30 => ValueTransfer::Icmp,
+        _ => ValueTransfer::Opaque,
     }
 }
 
@@ -302,165 +379,165 @@ const U: u32 = 1 << 25;
 const TERM: u32 = 1 << 26;
 
 const OP_PROPERTIES: [(u32, u8, u8, u8); Op::COUNT] = [
-    (I|J, 0, 0, 0), // Param
-    (R|I|G|T|S|H|F|C|Z|Q|W, 1, 0, 0), // Iconst
-    (R|I|G|T|S|H|F|C|Z|Q|W, 1, 0, 0), // IconstWide
-    (R|I|G|T|S|H|F|C|Z|Q|W, 1, 0, 0), // Fconst
-    (R|I|G|T|S|H|F|C|Z|Q|W, 1, 0, 0), // FconstWide
-    (R|I|G|C|NEST, 1, 0, 0), // Vconst
-    (R|I|G|T|F|C|Q|NEST, 1, 0, 0), // Null
-    (R|I|T|Q, 1, 0, 0), // Uninit
-    (R|I|P|G|T|S|H|F|W|U, 1, 0, 20), // Add
-    (R|I|P|G|T|S|H|F|W|U, 1, 0, 21), // Sub
-    (R|I|P|G|T|S|H|F|W|U, 4, 0, 22), // Mul
-    (R|I|P|G|T|S|H|F|W|U, 1, 0, 0), // Neg
-    (I|Y|U, 4, 0, 23), // Udiv
-    (I|Y|U, 4, 0, 0), // Sdiv
-    (I|Y|U, 4, 0, 24), // Urem
-    (I|Y|U, 4, 0, 0), // Srem
-    (R|I|P|G|T|S|H|F|W|U, 1, 8, 14), // And
-    (R|I|P|G|T|S|H|F|W|U, 1, 0, 15), // Or
-    (R|I|P|G|T|S|H|F|W|U, 1, 5, 16), // Xor
-    (R|I|P|G|T|S|H|F|W|U, 1, 4, 10), // Not
-    (R|I|P|G|T|S|H|F|W|U, 1, 10, 17), // Shl
-    (R|I|P|G|T|S|H|F|W|U, 1, 0, 18), // Lshr
-    (R|I|P|G|T|S|H|F|W|U, 1, 0, 19), // Ashr
-    (R|I|P|G|T|S|H|F|W|U, 1, 0, 0), // Rotl
-    (R|I|P|G|T|S|H|F|W|U, 1, 0, 0), // Rotr
-    (R|I|P|G|S|H|F|W|U, 4, 0, 0), // Umulhi
-    (R|I|P|G|S|H|F|W|U, 4, 0, 0), // Smulhi
-    (R|I|P|G|S|F|U|NEST, 1, 0, 27), // UaddSat
-    (R|I|P|G|S|F|U|NEST, 1, 0, 0), // SaddSat
-    (R|I|P|G|S|F|U|NEST, 1, 0, 28), // UsubSat
-    (R|I|P|G|S|F|U|NEST, 1, 0, 0), // SsubSat
-    (R|I|P|G|T|S|H|F|U|NEST, 1, 0, 25), // Umin
-    (R|I|P|G|T|S|H|F|U|NEST, 1, 0, 26), // Umax
-    (R|I|P|G|T|S|H|F|U|NEST, 1, 0, 0), // Smin
-    (R|I|P|G|T|S|H|F|U|NEST, 1, 0, 0), // Smax
-    (R|I, 1, 0, 3), // UaddOverflow
-    (R|I, 1, 0, 2), // SaddOverflow
-    (R|I, 1, 0, 5), // UsubOverflow
-    (R|I, 1, 0, 4), // SsubOverflow
-    (R|I, 4, 0, 7), // UmulOverflow
-    (R|I, 4, 0, 6), // SmulOverflow
-    (R|I|P|G|S|H|F|U|NEST, 1, 0, 1), // Clz
-    (R|I|P|G|S|H|F|U|NEST, 1, 0, 1), // Ctz
-    (R|I|P|G|S|H|F|U|NEST, 1, 0, 1), // Popcnt
-    (R|I|P|G|S|H|F|U|NEST, 1, 0, 0), // Bswap
-    (R|I|P|G|S|H|F|U|NEST, 1, 0, 0), // Bitrev
-    (R|I|P|G|T|S|H|F|Q|J|W, 1, 6, 30), // Icmp
-    (R|I|P|G|S|H|F|Q|W, 1, 0, 0), // Fcmp
-    (R|I|P|G|T|S|H|F|K|W|U, 1, 9, 29), // Select
-    (R|I|P|G|T|S|H|F|W|U, 1, 11, 11), // Zext
-    (R|I|P|G|T|S|H|F|W|U, 1, 11, 12), // Sext
-    (R|I|P|G|T|S|H|F|W|U, 1, 7, 13), // Trunc
-    (R|I|P|G|S|F|W|U, 1, 0, 0), // Fpext
-    (R|I|P|G|S|F|W|U, 1, 0, 0), // Fptrunc
-    (R|I|P|G|U|NEST, 1, 0, 0), // FptoUi
-    (R|I|P|G|U|NEST, 1, 0, 0), // FptoSi
-    (R|I|P|G|S|F|W|U, 1, 0, 0), // UitoFp
-    (R|I|P|G|S|F|W|U, 1, 0, 0), // SitoFp
-    (R|I|P|G|T|S|H|F|W|U, 1, 0, 0), // Bitcast
-    (R|I|P|G|S|H|F|W|U, 1, 0, 0), // Fadd
-    (R|I|P|G|S|H|F|W|U, 1, 0, 0), // Fsub
-    (R|I|P|G|S|H|F|W|U, 4, 0, 0), // Fmul
-    (R|I|D|U, 4, 0, 0), // Fdiv
-    (R|I, 4, 0, 0), // Frem
-    (R|I|P|G|S|F|D, 1, 0, 0), // FminNum
-    (R|I|P|G|S|F|D, 1, 0, 0), // FmaxNum
-    (R|I|P|G|S|F|D, 1, 0, 0), // Fminimum
-    (R|I|P|G|S|F|D, 1, 0, 0), // Fmaximum
-    (R|I|P|S|F|D, 1, 0, 0), // Fcopysign
-    (R|I|P|G|S|H|F|W|U, 1, 0, 0), // Fneg
-    (R|I|P|G|S|H|F|W|U, 1, 0, 0), // Fabs
-    (R|I|P|D, 4, 0, 0), // Sqrt
-    (R|I|P|D, 1, 0, 0), // Floor
-    (R|I|P|D, 1, 0, 0), // Ceil
-    (R|I|P|D, 1, 0, 0), // Ftrunc
-    (R|I|P|D, 1, 0, 0), // Nearest
-    (R|I|P|D, 1, 0, 0), // Fround
-    (R|I|G|H|W, 4, 0, 0), // Fma
-    (R|G|H|NEST, 4, 0, 0), // Fmuladd
-    (R|I|G|T|S|J|U, 1, 3, 9), // Freeze
-    (I|J, 0, 0, 0), // Assume
-    (R|I|G|T|S|H|L|W, 1, 0, 0), // PtrAdd
-    (R|T|S|D, 1, 0, 0), // PtrAddr
-    (0, 1, 0, 0), // Expose
-    (T, 1, 0, 0), // FromExposed
-    (R|T|S|L, 1, 0, 0), // PtrWithAddr
-    (R|T|M|Q|D, 1, 0, 0), // FuncAddr
-    (R|T|M|Q|D, 1, 0, 0), // DataAddr
-    (T, 1, 0, 0), // TlsAddr
-    (R|I|G|T|M|Q|A|J|W, 1, 0, 0), // SlotAddr
-    (I|E|J, 0, 0, 0), // SlotLive
-    (I|E|J, 0, 0, 0), // SlotDead
-    (I|H|E|Y|J, 3, 0, 0), // Load
-    (I|E|Y|K, 3, 0, 0), // Store
-    (E|Y|N, 3, 0, 0), // Memcpy
-    (E|Y|N, 3, 0, 0), // Memmove
-    (E|Y|O, 3, 0, 0), // Memset
-    (E|Y|N, 3, 0, 0), // Memcmp
-    (E|Y|J, 3, 0, 0), // AtomicLoad
-    (E|Y|K, 3, 0, 0), // AtomicStore
-    (E|Y, 3, 0, 0), // AtomicRmw
-    (E|Y, 3, 0, 0), // Cmpxchg
-    (E, 3, 0, 0), // Fence
-    (R|I|H|D, 2, 0, 0), // Splat
-    (R|I, 2, 0, 0), // Extract
-    (R|I, 2, 0, 0), // Insert
-    (R|I, 2, 0, 0), // Shuffle
-    (I, 2, 0, 0), // Swizzle
-    (R|I, 2, 0, 0), // ReduceAdd
-    (R|I, 4, 0, 0), // ReduceMul
-    (R|I, 2, 0, 0), // ReduceAnd
-    (R|I, 2, 0, 0), // ReduceOr
-    (R|I, 2, 0, 0), // ReduceXor
-    (R|I, 2, 0, 0), // ReduceUmin
-    (R|I, 2, 0, 0), // ReduceUmax
-    (R|I, 2, 0, 0), // ReduceSmin
-    (R|I, 2, 0, 0), // ReduceSmax
-    (R|I, 2, 0, 0), // ReduceFadd
-    (R|I, 4, 0, 0), // ReduceFmul
-    (R|I, 2, 0, 0), // ReduceFmin
-    (R|I, 2, 0, 0), // ReduceFmax
-    (R|I, 2, 0, 0), // Bitmask
-    (E|Y|J, 3, 0, 0), // MaskedLoad
-    (E|Y|K, 3, 0, 0), // MaskedStore
-    (E|Y, 3, 0, 0), // Gather
-    (E|Y, 3, 0, 0), // Scatter
-    (I|B|Y, 5, 0, 0), // Call
-    (B|Y, 5, 0, 0), // CallIndirect
-    (Y, 5, 0, 0), // TargetIntrinsic
-    (X|Y, 5, 0, 0), // Asm
-    (R|I|U, 1, 0, 8), // Project
-    (X|A|J, 1, 0, 0), // FrameAddress
-    (X, 1, 0, 0), // ReturnAddress
-    (X|A|J, 1, 0, 0), // StackPointer
-    (I|J|TERM, 1, 0, 0), // Jump
-    (I|K|TERM, 1, 1, 0), // Br
-    (I|K|TERM, 1, 2, 0), // Switch
-    (I|TERM, 1, 0, 0), // Return
-    (I|Y|TERM, 1, 0, 0), // Unreachable
-    (I|Y|TERM, 1, 0, 0), // Trap
-    (Y|TERM, 1, 0, 0), // Resume
-    (B|Y|TERM, 5, 0, 0), // Invoke
-    (B|Y|TERM, 5, 0, 0), // InvokeIndirect
-    (I|X|B|Y|TERM, 5, 0, 0), // TailCall
-    (X|B|Y|TERM, 5, 0, 0), // TailCallIndirect
-    (X|Y|TERM, 5, 0, 0), // AsmBr
-    (X|Y|TERM, 1, 0, 0), // Suspend
-    (X|Y|TERM, 1, 0, 0), // Cancelled
-    (0, 1, 0, 0), // AddrSpaceCast
-    (E, 1, 0, 0), // GpuBarrier
-    (0, 1, 0, 0), // SubgroupOp
-    (0, 1, 0, 0), // GpuBuiltin
-    (Y|TERM, 1, 0, 0), // GpuDiscard
-    (0, 1, 0, 0), // GpuDeriv
-    (0, 1, 0, 0), // TexSample
-    (0, 1, 0, 0), // RayQuery
-    (X|A|E|Y, 1, 0, 0), // DynAlloca
-    (X|A|E|J, 1, 0, 0), // StackSave
-    (X|E, 1, 0, 0), // StackRestore
+    (I | J, 0, 0, 0),                                      // Param
+    (R | I | G | T | S | H | F | C | Z | Q | W, 1, 0, 0),  // Iconst
+    (R | I | G | T | S | H | F | C | Z | Q | W, 1, 0, 0),  // IconstWide
+    (R | I | G | T | S | H | F | C | Z | Q | W, 1, 0, 0),  // Fconst
+    (R | I | G | T | S | H | F | C | Z | Q | W, 1, 0, 0),  // FconstWide
+    (R | I | G | C | NEST, 1, 0, 0),                       // Vconst
+    (R | I | G | T | F | C | Q | NEST, 1, 0, 0),           // Null
+    (R | I | T | Q, 1, 0, 0),                              // Uninit
+    (R | I | P | G | T | S | H | F | W | U, 1, 0, 20),     // Add
+    (R | I | P | G | T | S | H | F | W | U, 1, 0, 21),     // Sub
+    (R | I | P | G | T | S | H | F | W | U, 4, 0, 22),     // Mul
+    (R | I | P | G | T | S | H | F | W | U, 1, 0, 0),      // Neg
+    (I | Y | U, 4, 0, 23),                                 // Udiv
+    (I | Y | U, 4, 0, 0),                                  // Sdiv
+    (I | Y | U, 4, 0, 24),                                 // Urem
+    (I | Y | U, 4, 0, 0),                                  // Srem
+    (R | I | P | G | T | S | H | F | W | U, 1, 8, 14),     // And
+    (R | I | P | G | T | S | H | F | W | U, 1, 0, 15),     // Or
+    (R | I | P | G | T | S | H | F | W | U, 1, 5, 16),     // Xor
+    (R | I | P | G | T | S | H | F | W | U, 1, 4, 10),     // Not
+    (R | I | P | G | T | S | H | F | W | U, 1, 10, 17),    // Shl
+    (R | I | P | G | T | S | H | F | W | U, 1, 0, 18),     // Lshr
+    (R | I | P | G | T | S | H | F | W | U, 1, 0, 19),     // Ashr
+    (R | I | P | G | T | S | H | F | W | U, 1, 0, 0),      // Rotl
+    (R | I | P | G | T | S | H | F | W | U, 1, 0, 0),      // Rotr
+    (R | I | P | G | S | H | F | W | U, 4, 0, 0),          // Umulhi
+    (R | I | P | G | S | H | F | W | U, 4, 0, 0),          // Smulhi
+    (R | I | P | G | S | F | U | NEST, 1, 0, 27),          // UaddSat
+    (R | I | P | G | S | F | U | NEST, 1, 0, 0),           // SaddSat
+    (R | I | P | G | S | F | U | NEST, 1, 0, 28),          // UsubSat
+    (R | I | P | G | S | F | U | NEST, 1, 0, 0),           // SsubSat
+    (R | I | P | G | T | S | H | F | U | NEST, 1, 0, 25),  // Umin
+    (R | I | P | G | T | S | H | F | U | NEST, 1, 0, 26),  // Umax
+    (R | I | P | G | T | S | H | F | U | NEST, 1, 0, 0),   // Smin
+    (R | I | P | G | T | S | H | F | U | NEST, 1, 0, 0),   // Smax
+    (R | I, 1, 0, 3),                                      // UaddOverflow
+    (R | I, 1, 0, 2),                                      // SaddOverflow
+    (R | I, 1, 0, 5),                                      // UsubOverflow
+    (R | I, 1, 0, 4),                                      // SsubOverflow
+    (R | I, 4, 0, 7),                                      // UmulOverflow
+    (R | I, 4, 0, 6),                                      // SmulOverflow
+    (R | I | P | G | S | H | F | U | NEST, 1, 0, 1),       // Clz
+    (R | I | P | G | S | H | F | U | NEST, 1, 0, 1),       // Ctz
+    (R | I | P | G | S | H | F | U | NEST, 1, 0, 1),       // Popcnt
+    (R | I | P | G | S | H | F | U | NEST, 1, 0, 0),       // Bswap
+    (R | I | P | G | S | H | F | U | NEST, 1, 0, 0),       // Bitrev
+    (R | I | P | G | T | S | H | F | Q | J | W, 1, 6, 30), // Icmp
+    (R | I | P | G | S | H | F | Q | W, 1, 0, 0),          // Fcmp
+    (R | I | P | G | T | S | H | F | K | W | U, 1, 9, 29), // Select
+    (R | I | P | G | T | S | H | F | W | U, 1, 11, 11),    // Zext
+    (R | I | P | G | T | S | H | F | W | U, 1, 11, 12),    // Sext
+    (R | I | P | G | T | S | H | F | W | U, 1, 7, 13),     // Trunc
+    (R | I | P | G | S | F | W | U, 1, 0, 0),              // Fpext
+    (R | I | P | G | S | F | W | U, 1, 0, 0),              // Fptrunc
+    (R | I | P | G | U | NEST, 1, 0, 0),                   // FptoUi
+    (R | I | P | G | U | NEST, 1, 0, 0),                   // FptoSi
+    (R | I | P | G | S | F | W | U, 1, 0, 0),              // UitoFp
+    (R | I | P | G | S | F | W | U, 1, 0, 0),              // SitoFp
+    (R | I | P | G | T | S | H | F | W | U, 1, 0, 0),      // Bitcast
+    (R | I | P | G | S | H | F | W | U, 1, 0, 0),          // Fadd
+    (R | I | P | G | S | H | F | W | U, 1, 0, 0),          // Fsub
+    (R | I | P | G | S | H | F | W | U, 4, 0, 0),          // Fmul
+    (R | I | D | U, 4, 0, 0),                              // Fdiv
+    (R | I, 4, 0, 0),                                      // Frem
+    (R | I | P | G | S | F | D, 1, 0, 0),                  // FminNum
+    (R | I | P | G | S | F | D, 1, 0, 0),                  // FmaxNum
+    (R | I | P | G | S | F | D, 1, 0, 0),                  // Fminimum
+    (R | I | P | G | S | F | D, 1, 0, 0),                  // Fmaximum
+    (R | I | P | S | F | D, 1, 0, 0),                      // Fcopysign
+    (R | I | P | G | S | H | F | W | U, 1, 0, 0),          // Fneg
+    (R | I | P | G | S | H | F | W | U, 1, 0, 0),          // Fabs
+    (R | I | P | D, 4, 0, 0),                              // Sqrt
+    (R | I | P | D, 1, 0, 0),                              // Floor
+    (R | I | P | D, 1, 0, 0),                              // Ceil
+    (R | I | P | D, 1, 0, 0),                              // Ftrunc
+    (R | I | P | D, 1, 0, 0),                              // Nearest
+    (R | I | P | D, 1, 0, 0),                              // Fround
+    (R | I | G | H | W, 4, 0, 0),                          // Fma
+    (R | G | H | NEST, 4, 0, 0),                           // Fmuladd
+    (R | I | G | T | S | J | U, 1, 3, 9),                  // Freeze
+    (I | J, 0, 0, 0),                                      // Assume
+    (R | I | G | T | S | H | L | W, 1, 0, 0),              // PtrAdd
+    (R | T | S | D, 1, 0, 0),                              // PtrAddr
+    (0, 1, 0, 0),                                          // Expose
+    (T, 1, 0, 0),                                          // FromExposed
+    (R | T | S | L, 1, 0, 0),                              // PtrWithAddr
+    (R | T | M | Q | D, 1, 0, 0),                          // FuncAddr
+    (R | T | M | Q | D, 1, 0, 0),                          // DataAddr
+    (T, 1, 0, 0),                                          // TlsAddr
+    (R | I | G | T | M | Q | A | J | W, 1, 0, 0),          // SlotAddr
+    (I | E | J, 0, 0, 0),                                  // SlotLive
+    (I | E | J, 0, 0, 0),                                  // SlotDead
+    (I | H | E | Y | J, 3, 0, 0),                          // Load
+    (I | E | Y | K, 3, 0, 0),                              // Store
+    (E | Y | N, 3, 0, 0),                                  // Memcpy
+    (E | Y | N, 3, 0, 0),                                  // Memmove
+    (E | Y | O, 3, 0, 0),                                  // Memset
+    (E | Y | N, 3, 0, 0),                                  // Memcmp
+    (E | Y | J, 3, 0, 0),                                  // AtomicLoad
+    (E | Y | K, 3, 0, 0),                                  // AtomicStore
+    (E | Y, 3, 0, 0),                                      // AtomicRmw
+    (E | Y, 3, 0, 0),                                      // Cmpxchg
+    (E, 3, 0, 0),                                          // Fence
+    (R | I | H | D, 2, 0, 0),                              // Splat
+    (R | I, 2, 0, 0),                                      // Extract
+    (R | I, 2, 0, 0),                                      // Insert
+    (R | I, 2, 0, 0),                                      // Shuffle
+    (I, 2, 0, 0),                                          // Swizzle
+    (R | I, 2, 0, 0),                                      // ReduceAdd
+    (R | I, 4, 0, 0),                                      // ReduceMul
+    (R | I, 2, 0, 0),                                      // ReduceAnd
+    (R | I, 2, 0, 0),                                      // ReduceOr
+    (R | I, 2, 0, 0),                                      // ReduceXor
+    (R | I, 2, 0, 0),                                      // ReduceUmin
+    (R | I, 2, 0, 0),                                      // ReduceUmax
+    (R | I, 2, 0, 0),                                      // ReduceSmin
+    (R | I, 2, 0, 0),                                      // ReduceSmax
+    (R | I, 2, 0, 0),                                      // ReduceFadd
+    (R | I, 4, 0, 0),                                      // ReduceFmul
+    (R | I, 2, 0, 0),                                      // ReduceFmin
+    (R | I, 2, 0, 0),                                      // ReduceFmax
+    (R | I, 2, 0, 0),                                      // Bitmask
+    (E | Y | J, 3, 0, 0),                                  // MaskedLoad
+    (E | Y | K, 3, 0, 0),                                  // MaskedStore
+    (E | Y, 3, 0, 0),                                      // Gather
+    (E | Y, 3, 0, 0),                                      // Scatter
+    (I | B | Y, 5, 0, 0),                                  // Call
+    (B | Y, 5, 0, 0),                                      // CallIndirect
+    (Y, 5, 0, 0),                                          // TargetIntrinsic
+    (X | Y, 5, 0, 0),                                      // Asm
+    (R | I | U, 1, 0, 8),                                  // Project
+    (X | A | J, 1, 0, 0),                                  // FrameAddress
+    (X, 1, 0, 0),                                          // ReturnAddress
+    (X | A | J, 1, 0, 0),                                  // StackPointer
+    (I | J | TERM, 1, 0, 0),                               // Jump
+    (I | K | TERM, 1, 1, 0),                               // Br
+    (I | K | TERM, 1, 2, 0),                               // Switch
+    (I | TERM, 1, 0, 0),                                   // Return
+    (I | Y | TERM, 1, 0, 0),                               // Unreachable
+    (I | Y | TERM, 1, 0, 0),                               // Trap
+    (Y | TERM, 1, 0, 0),                                   // Resume
+    (B | Y | TERM, 5, 0, 0),                               // Invoke
+    (B | Y | TERM, 5, 0, 0),                               // InvokeIndirect
+    (I | X | B | Y | TERM, 5, 0, 0),                       // TailCall
+    (X | B | Y | TERM, 5, 0, 0),                           // TailCallIndirect
+    (X | Y | TERM, 5, 0, 0),                               // AsmBr
+    (X | Y | TERM, 1, 0, 0),                               // Suspend
+    (X | Y | TERM, 1, 0, 0),                               // Cancelled
+    (0, 1, 0, 0),                                          // AddrSpaceCast
+    (E, 1, 0, 0),                                          // GpuBarrier
+    (0, 1, 0, 0),                                          // SubgroupOp
+    (0, 1, 0, 0),                                          // GpuBuiltin
+    (Y | TERM, 1, 0, 0),                                   // GpuDiscard
+    (0, 1, 0, 0),                                          // GpuDeriv
+    (0, 1, 0, 0),                                          // TexSample
+    (0, 1, 0, 0),                                          // RayQuery
+    (X | A | E | Y, 1, 0, 0),                              // DynAlloca
+    (X | A | E | J, 1, 0, 0),                              // StackSave
+    (X | E, 1, 0, 0),                                      // StackRestore
 ];
 
 #[cfg(test)]
@@ -611,11 +688,15 @@ enum MemoryEffect {
 impl Op {
     /// The facts recognized while threading branches and decoding guards.
     #[inline]
-    pub const fn fact(self) -> FactOp { self.properties().fact }
+    pub const fn fact(self) -> FactOp {
+        self.properties().fact
+    }
 
     /// Scalar facts transferred by value analysis.
     #[inline]
-    pub const fn value_transfer(self) -> ValueTransfer { self.properties().value_transfer }
+    pub const fn value_transfer(self) -> ValueTransfer {
+        self.properties().value_transfer
+    }
 
     /// Opcode-level facts shared by optimization and execution. The operand schema remains
     /// available separately through [`Self::info`].
@@ -647,9 +728,19 @@ impl Op {
             const_dependency: flags & U != 0,
             fact: fact_from(fact),
             value_transfer: transfer_from(transfer),
-            frame_escape: if flags & J != 0 { FrameEscape::None } else if flags & K != 0 { FrameEscape::First }
-                else if flags & L != 0 { FrameEscape::Second } else if flags & N != 0 { FrameEscape::Third }
-                else if flags & O != 0 { FrameEscape::SecondAndThird } else { FrameEscape::All },
+            frame_escape: if flags & J != 0 {
+                FrameEscape::None
+            } else if flags & K != 0 {
+                FrameEscape::First
+            } else if flags & L != 0 {
+                FrameEscape::Second
+            } else if flags & N != 0 {
+                FrameEscape::Third
+            } else if flags & O != 0 {
+                FrameEscape::SecondAndThird
+            } else {
+                FrameEscape::All
+            },
             cost,
         }
     }
@@ -859,14 +950,23 @@ impl Op {
     fn memory_effect(self) -> MemoryEffect {
         match self.memory_role() {
             MemoryRole::None => MemoryEffect::None,
-            MemoryRole::Load | MemoryRole::MaskedLoad | MemoryRole::Gather
-            | MemoryRole::Memcmp => MemoryEffect::Read,
-            MemoryRole::Store | MemoryRole::MaskedStore | MemoryRole::Scatter
-            | MemoryRole::Memset | MemoryRole::AtomicStore | MemoryRole::Fence
-            | MemoryRole::GpuBarrier | MemoryRole::SlotLifetime
+            MemoryRole::Load | MemoryRole::MaskedLoad | MemoryRole::Gather | MemoryRole::Memcmp => {
+                MemoryEffect::Read
+            }
+            MemoryRole::Store
+            | MemoryRole::MaskedStore
+            | MemoryRole::Scatter
+            | MemoryRole::Memset
+            | MemoryRole::AtomicStore
+            | MemoryRole::Fence
+            | MemoryRole::GpuBarrier
+            | MemoryRole::SlotLifetime
             | MemoryRole::FrameAlloc => MemoryEffect::Clobber,
-            MemoryRole::Memcpy | MemoryRole::Memmove | MemoryRole::AtomicLoad
-            | MemoryRole::AtomicRmw | MemoryRole::Cmpxchg => MemoryEffect::ReadAndClobber,
+            MemoryRole::Memcpy
+            | MemoryRole::Memmove
+            | MemoryRole::AtomicLoad
+            | MemoryRole::AtomicRmw
+            | MemoryRole::Cmpxchg => MemoryEffect::ReadAndClobber,
             MemoryRole::CallOrOpaque => {
                 if self == Op::TexSample || self == Op::RayQuery {
                     MemoryEffect::Read
@@ -935,15 +1035,12 @@ impl Op {
             Op::DataAddr => Class { constant: ConstKind::DataAddr, ..root },
             Op::SlotAddr => Class { constant: ConstKind::SlotAddr, ..root },
             // TlsAddr can call the slow TLS getter on first access.
-            Op::TlsAddr => Class {
-                constant: ConstKind::TlsAddr,
-                memory: MemoryRole::CallOrOpaque,
-                ..root
-            },
-            Op::Freeze | Op::AddrSpaceCast => Class {
-                pointer: PtrDerivation::Identity,
-                ..Class::new(1)
-            },
+            Op::TlsAddr => {
+                Class { constant: ConstKind::TlsAddr, memory: MemoryRole::CallOrOpaque, ..root }
+            }
+            Op::Freeze | Op::AddrSpaceCast => {
+                Class { pointer: PtrDerivation::Identity, ..Class::new(1) }
+            }
             Op::PtrAdd => Class { pointer: PtrDerivation::OffsetAdd, ..Class::new(1) },
             Op::PtrWithAddr => Class { pointer: PtrDerivation::WithAddr, ..Class::new(1) },
             Op::Zext => Class { extend: IntExtendKind::Zero, ..Class::new(1) },
@@ -992,10 +1089,9 @@ impl Op {
             Op::Cmpxchg => Class { memory: MemoryRole::Cmpxchg, ..Class::new(8) },
             Op::Fence => Class { memory: MemoryRole::Fence, ..Class::new(10) },
             Op::GpuBarrier => Class { memory: MemoryRole::GpuBarrier, ..Class::new(10) },
-            Op::SlotLive | Op::SlotDead => Class {
-                memory: MemoryRole::SlotLifetime,
-                ..Class::new(0)
-            },
+            Op::SlotLive | Op::SlotDead => {
+                Class { memory: MemoryRole::SlotLifetime, ..Class::new(0) }
+            }
             Op::DynAlloca => Class {
                 pointer: PtrDerivation::Root,
                 memory: MemoryRole::FrameAlloc,
@@ -1013,22 +1109,82 @@ impl Op {
             Op::TexSample | Op::RayQuery => Class { latency: 4, ..opaque },
 
             Op::FrameAddress | Op::ReturnAddress | Op::StackPointer => Class::new(0),
-            Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem
-            | Op::Fdiv | Op::Frem | Op::Sqrt => Class::new(8),
-            Op::Umulhi | Op::Smulhi | Op::UmulOverflow | Op::SmulOverflow
-            | Op::Fsub | Op::Fminimum | Op::Fmaximum | Op::Floor | Op::Ceil
-            | Op::Ftrunc | Op::Nearest | Op::Fround | Op::Fma | Op::Fmuladd => Class::new(3),
-            Op::Sub | Op::Neg | Op::Not | Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr
-            | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat
-            | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow
-            | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev
-            | Op::Icmp | Op::Fcmp | Op::Select | Op::Trunc | Op::Fpext | Op::Fptrunc
-            | Op::FptoUi | Op::FptoSi | Op::UitoFp | Op::SitoFp | Op::Bitcast
-            | Op::Fcopysign | Op::Fneg | Op::Fabs | Op::Assume | Op::PtrAddr | Op::Expose
-            | Op::FromExposed | Op::Splat | Op::Extract | Op::Insert | Op::Shuffle | Op::Swizzle
-            | Op::Bitmask | Op::Project | Op::Jump | Op::Br | Op::Switch | Op::Return
-            | Op::Unreachable | Op::Trap | Op::Resume | Op::Cancelled | Op::SubgroupOp
-            | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv | Op::StackSave => Class::new(1),
+            Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::Fdiv | Op::Frem | Op::Sqrt => {
+                Class::new(8)
+            }
+            Op::Umulhi
+            | Op::Smulhi
+            | Op::UmulOverflow
+            | Op::SmulOverflow
+            | Op::Fsub
+            | Op::Fminimum
+            | Op::Fmaximum
+            | Op::Floor
+            | Op::Ceil
+            | Op::Ftrunc
+            | Op::Nearest
+            | Op::Fround
+            | Op::Fma
+            | Op::Fmuladd => Class::new(3),
+            Op::Sub
+            | Op::Neg
+            | Op::Not
+            | Op::Shl
+            | Op::Lshr
+            | Op::Ashr
+            | Op::Rotl
+            | Op::Rotr
+            | Op::UaddSat
+            | Op::SaddSat
+            | Op::UsubSat
+            | Op::SsubSat
+            | Op::UaddOverflow
+            | Op::SaddOverflow
+            | Op::UsubOverflow
+            | Op::SsubOverflow
+            | Op::Clz
+            | Op::Ctz
+            | Op::Popcnt
+            | Op::Bswap
+            | Op::Bitrev
+            | Op::Icmp
+            | Op::Fcmp
+            | Op::Select
+            | Op::Trunc
+            | Op::Fpext
+            | Op::Fptrunc
+            | Op::FptoUi
+            | Op::FptoSi
+            | Op::UitoFp
+            | Op::SitoFp
+            | Op::Bitcast
+            | Op::Fcopysign
+            | Op::Fneg
+            | Op::Fabs
+            | Op::Assume
+            | Op::PtrAddr
+            | Op::Expose
+            | Op::FromExposed
+            | Op::Splat
+            | Op::Extract
+            | Op::Insert
+            | Op::Shuffle
+            | Op::Swizzle
+            | Op::Bitmask
+            | Op::Project
+            | Op::Jump
+            | Op::Br
+            | Op::Switch
+            | Op::Return
+            | Op::Unreachable
+            | Op::Trap
+            | Op::Resume
+            | Op::Cancelled
+            | Op::SubgroupOp
+            | Op::GpuBuiltin
+            | Op::GpuDiscard
+            | Op::GpuDeriv
+            | Op::StackSave => Class::new(1),
         }
     }
 }
@@ -1050,9 +1206,14 @@ const _: () = {
         if !matches!(op.int_extend_kind(), IntExtendKind::None) {
             assert!(op.estimated_latency() == 1);
         }
-        if matches!(op.constant_kind(), ConstKind::Null | ConstKind::FuncAddr
-            | ConstKind::DataAddr | ConstKind::SlotAddr | ConstKind::TlsAddr)
-        {
+        if matches!(
+            op.constant_kind(),
+            ConstKind::Null
+                | ConstKind::FuncAddr
+                | ConstKind::DataAddr
+                | ConstKind::SlotAddr
+                | ConstKind::TlsAddr
+        ) {
             assert!(matches!(op.pointer_derivation(), PtrDerivation::Root));
         }
         ops = rest;
@@ -1352,25 +1513,41 @@ pub const ALL_OPS: &[Op] = Op::ALL;
 /// Unary operations whose lowering depends on both source and destination types.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ConversionOp {
-    Bitcast, Sext, Zext, Trunc, SitoFp, UitoFp, FptoSi, FptoUi, Fpext, Fptrunc,
+    Bitcast,
+    Sext,
+    Zext,
+    Trunc,
+    SitoFp,
+    UitoFp,
+    FptoSi,
+    FptoUi,
+    Fpext,
+    Fptrunc,
 }
 
 impl ConversionOp {
     pub const fn from_op(op: Op) -> Option<Self> {
-        if let LegalOp::Conversion(conversion) = op.legal_op() {
-            Some(conversion)
-        } else {
-            None
-        }
+        if let LegalOp::Conversion(conversion) = op.legal_op() { Some(conversion) } else { None }
     }
 }
 
 /// Operations for another target or an earlier legalization pass.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum NonCpuOp {
-    Suspend, Cancelled,
-    MaskedLoad, MaskedStore, Gather, Scatter,
-    AddrSpaceCast, GpuBarrier, SubgroupOp, GpuBuiltin, GpuDiscard, GpuDeriv, TexSample, RayQuery,
+    Suspend,
+    Cancelled,
+    MaskedLoad,
+    MaskedStore,
+    Gather,
+    Scatter,
+    AddrSpaceCast,
+    GpuBarrier,
+    SubgroupOp,
+    GpuBuiltin,
+    GpuDiscard,
+    GpuDeriv,
+    TexSample,
+    RayQuery,
 }
 
 /// Lossless instruction-selection vocabulary. CPU operations remain individually
@@ -1378,39 +1555,154 @@ pub enum NonCpuOp {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum LegalOp {
     // Constants.
-    Iconst, IconstWide, Fconst, FconstWide, Vconst, Null, Uninit,
+    Iconst,
+    IconstWide,
+    Fconst,
+    FconstWide,
+    Vconst,
+    Null,
+    Uninit,
     // Integer arithmetic and bit operations.
-    Add, Sub, Mul, Neg, And, Or, Xor, Not, Shl, Lshr, Ashr, Rotl, Rotr, Clz, Ctz, Popcnt,
-    Bswap, Bitrev, Udiv, Sdiv, Urem, Srem, UaddSat, SaddSat, UsubSat, SsubSat, Umin, Umax, Smin, Smax,
+    Add,
+    Sub,
+    Mul,
+    Neg,
+    And,
+    Or,
+    Xor,
+    Not,
+    Shl,
+    Lshr,
+    Ashr,
+    Rotl,
+    Rotr,
+    Clz,
+    Ctz,
+    Popcnt,
+    Bswap,
+    Bitrev,
+    Udiv,
+    Sdiv,
+    Urem,
+    Srem,
+    UaddSat,
+    SaddSat,
+    UsubSat,
+    SsubSat,
+    Umin,
+    Umax,
+    Smin,
+    Smax,
     // High products.
-    Umulhi, Smulhi,
+    Umulhi,
+    Smulhi,
     // Arithmetic returning a result and an overflow flag.
-    UaddOverflow, SaddOverflow, UsubOverflow, SsubOverflow, UmulOverflow, SmulOverflow,
+    UaddOverflow,
+    SaddOverflow,
+    UsubOverflow,
+    SsubOverflow,
+    UmulOverflow,
+    SmulOverflow,
     // Floating-point arithmetic.
-    Fadd, Fsub, Fmul, Fdiv, FminNum, FmaxNum, Fminimum, Fmaximum, Fneg, Fabs, Sqrt, Floor,
-    Ceil, Ftrunc, Nearest, Fround, Fma, Fmuladd,
+    Fadd,
+    Fsub,
+    Fmul,
+    Fdiv,
+    FminNum,
+    FmaxNum,
+    Fminimum,
+    Fmaximum,
+    Fneg,
+    Fabs,
+    Sqrt,
+    Floor,
+    Ceil,
+    Ftrunc,
+    Nearest,
+    Fround,
+    Fma,
+    Fmuladd,
     // Special floating-point operations.
-    Frem, Fcopysign,
+    Frem,
+    Fcopysign,
     Conversion(ConversionOp),
     // Comparisons and selection.
-    Icmp, Fcmp, Select,
+    Icmp,
+    Fcmp,
+    Select,
     // Addresses, provenance and slot lifetime.
-    PtrAdd, PtrAddr, Expose, FromExposed, PtrWithAddr, FuncAddr, DataAddr, TlsAddr, SlotAddr,
-    SlotLive, SlotDead,
+    PtrAdd,
+    PtrAddr,
+    Expose,
+    FromExposed,
+    PtrWithAddr,
+    FuncAddr,
+    DataAddr,
+    TlsAddr,
+    SlotAddr,
+    SlotLive,
+    SlotDead,
     // Memory and bulk memory.
-    Load, Store, Memcpy, Memmove, Memset, Memcmp,
+    Load,
+    Store,
+    Memcpy,
+    Memmove,
+    Memset,
+    Memcmp,
     // Atomics.
-    AtomicLoad, AtomicStore, AtomicRmw, Cmpxchg, Fence,
+    AtomicLoad,
+    AtomicStore,
+    AtomicRmw,
+    Cmpxchg,
+    Fence,
     // SIMD lanes, masks and reductions.
-    Splat, Extract, Insert, Shuffle, Swizzle, Bitmask,
-    ReduceAdd, ReduceMul, ReduceAnd, ReduceOr, ReduceXor, ReduceUmin, ReduceUmax, ReduceSmin,
-    ReduceSmax, ReduceFadd, ReduceFmul, ReduceFmin, ReduceFmax,
+    Splat,
+    Extract,
+    Insert,
+    Shuffle,
+    Swizzle,
+    Bitmask,
+    ReduceAdd,
+    ReduceMul,
+    ReduceAnd,
+    ReduceOr,
+    ReduceXor,
+    ReduceUmin,
+    ReduceUmax,
+    ReduceSmin,
+    ReduceSmax,
+    ReduceFadd,
+    ReduceFmul,
+    ReduceFmin,
+    ReduceFmax,
     // Calls and projections.
-    Call, CallIndirect, TailCall, TailCallIndirect, Invoke, InvokeIndirect, Project,
+    Call,
+    CallIndirect,
+    TailCall,
+    TailCallIndirect,
+    Invoke,
+    InvokeIndirect,
+    Project,
     // Control flow, traps and facts.
-    Param, Jump, Br, Switch, Return, Unreachable, Trap, Resume, Freeze, Assume,
+    Param,
+    Jump,
+    Br,
+    Switch,
+    Return,
+    Unreachable,
+    Trap,
+    Resume,
+    Freeze,
+    Assume,
     // Stack, frame, assembly and intrinsics.
-    StackSave, StackRestore, DynAlloca, TargetIntrinsic, Asm, AsmBr, FrameAddress, ReturnAddress,
+    StackSave,
+    StackRestore,
+    DynAlloca,
+    TargetIntrinsic,
+    Asm,
+    AsmBr,
+    FrameAddress,
+    ReturnAddress,
     StackPointer,
     NonCpu(NonCpuOp),
 }
@@ -1750,33 +2042,165 @@ impl Op {
 
     /// Every operation, in wire order.
     pub const ALL: &'static [Op] = &[
-        Op::Param, Op::Iconst, Op::IconstWide, Op::Fconst, Op::FconstWide, Op::Vconst,
-        Op::Null, Op::Uninit, Op::Add, Op::Sub, Op::Mul, Op::Neg,
-        Op::Udiv, Op::Sdiv, Op::Urem, Op::Srem, Op::And, Op::Or,
-        Op::Xor, Op::Not, Op::Shl, Op::Lshr, Op::Ashr, Op::Rotl,
-        Op::Rotr, Op::Umulhi, Op::Smulhi, Op::UaddSat, Op::SaddSat, Op::UsubSat,
-        Op::SsubSat, Op::Umin, Op::Umax, Op::Smin, Op::Smax, Op::UaddOverflow,
-        Op::SaddOverflow, Op::UsubOverflow, Op::SsubOverflow, Op::UmulOverflow, Op::SmulOverflow, Op::Clz,
-        Op::Ctz, Op::Popcnt, Op::Bswap, Op::Bitrev, Op::Icmp, Op::Fcmp,
-        Op::Select, Op::Zext, Op::Sext, Op::Trunc, Op::Fpext, Op::Fptrunc,
-        Op::FptoUi, Op::FptoSi, Op::UitoFp, Op::SitoFp, Op::Bitcast, Op::Fadd,
-        Op::Fsub, Op::Fmul, Op::Fdiv, Op::Frem, Op::FminNum, Op::FmaxNum,
-        Op::Fminimum, Op::Fmaximum, Op::Fcopysign, Op::Fneg, Op::Fabs, Op::Sqrt,
-        Op::Floor, Op::Ceil, Op::Ftrunc, Op::Nearest, Op::Fround, Op::Fma,
-        Op::Fmuladd, Op::Freeze, Op::Assume, Op::PtrAdd, Op::PtrAddr, Op::Expose,
-        Op::FromExposed, Op::PtrWithAddr, Op::FuncAddr, Op::DataAddr, Op::TlsAddr, Op::SlotAddr,
-        Op::SlotLive, Op::SlotDead, Op::Load, Op::Store, Op::Memcpy, Op::Memmove,
-        Op::Memset, Op::Memcmp, Op::AtomicLoad, Op::AtomicStore, Op::AtomicRmw, Op::Cmpxchg,
-        Op::Fence, Op::Splat, Op::Extract, Op::Insert, Op::Shuffle, Op::Swizzle,
-        Op::ReduceAdd, Op::ReduceMul, Op::ReduceAnd, Op::ReduceOr, Op::ReduceXor, Op::ReduceUmin,
-        Op::ReduceUmax, Op::ReduceSmin, Op::ReduceSmax, Op::ReduceFadd, Op::ReduceFmul, Op::ReduceFmin,
-        Op::ReduceFmax, Op::Bitmask, Op::MaskedLoad, Op::MaskedStore, Op::Gather, Op::Scatter,
-        Op::Call, Op::CallIndirect, Op::TargetIntrinsic, Op::Asm, Op::Project, Op::FrameAddress,
-        Op::ReturnAddress, Op::StackPointer, Op::Jump, Op::Br, Op::Switch, Op::Return,
-        Op::Unreachable, Op::Trap, Op::Resume, Op::Invoke, Op::InvokeIndirect, Op::TailCall,
-        Op::TailCallIndirect, Op::AsmBr, Op::Suspend, Op::Cancelled, Op::AddrSpaceCast, Op::GpuBarrier,
-        Op::SubgroupOp, Op::GpuBuiltin, Op::GpuDiscard, Op::GpuDeriv, Op::TexSample, Op::RayQuery,
-        Op::DynAlloca, Op::StackSave, Op::StackRestore,
+        Op::Param,
+        Op::Iconst,
+        Op::IconstWide,
+        Op::Fconst,
+        Op::FconstWide,
+        Op::Vconst,
+        Op::Null,
+        Op::Uninit,
+        Op::Add,
+        Op::Sub,
+        Op::Mul,
+        Op::Neg,
+        Op::Udiv,
+        Op::Sdiv,
+        Op::Urem,
+        Op::Srem,
+        Op::And,
+        Op::Or,
+        Op::Xor,
+        Op::Not,
+        Op::Shl,
+        Op::Lshr,
+        Op::Ashr,
+        Op::Rotl,
+        Op::Rotr,
+        Op::Umulhi,
+        Op::Smulhi,
+        Op::UaddSat,
+        Op::SaddSat,
+        Op::UsubSat,
+        Op::SsubSat,
+        Op::Umin,
+        Op::Umax,
+        Op::Smin,
+        Op::Smax,
+        Op::UaddOverflow,
+        Op::SaddOverflow,
+        Op::UsubOverflow,
+        Op::SsubOverflow,
+        Op::UmulOverflow,
+        Op::SmulOverflow,
+        Op::Clz,
+        Op::Ctz,
+        Op::Popcnt,
+        Op::Bswap,
+        Op::Bitrev,
+        Op::Icmp,
+        Op::Fcmp,
+        Op::Select,
+        Op::Zext,
+        Op::Sext,
+        Op::Trunc,
+        Op::Fpext,
+        Op::Fptrunc,
+        Op::FptoUi,
+        Op::FptoSi,
+        Op::UitoFp,
+        Op::SitoFp,
+        Op::Bitcast,
+        Op::Fadd,
+        Op::Fsub,
+        Op::Fmul,
+        Op::Fdiv,
+        Op::Frem,
+        Op::FminNum,
+        Op::FmaxNum,
+        Op::Fminimum,
+        Op::Fmaximum,
+        Op::Fcopysign,
+        Op::Fneg,
+        Op::Fabs,
+        Op::Sqrt,
+        Op::Floor,
+        Op::Ceil,
+        Op::Ftrunc,
+        Op::Nearest,
+        Op::Fround,
+        Op::Fma,
+        Op::Fmuladd,
+        Op::Freeze,
+        Op::Assume,
+        Op::PtrAdd,
+        Op::PtrAddr,
+        Op::Expose,
+        Op::FromExposed,
+        Op::PtrWithAddr,
+        Op::FuncAddr,
+        Op::DataAddr,
+        Op::TlsAddr,
+        Op::SlotAddr,
+        Op::SlotLive,
+        Op::SlotDead,
+        Op::Load,
+        Op::Store,
+        Op::Memcpy,
+        Op::Memmove,
+        Op::Memset,
+        Op::Memcmp,
+        Op::AtomicLoad,
+        Op::AtomicStore,
+        Op::AtomicRmw,
+        Op::Cmpxchg,
+        Op::Fence,
+        Op::Splat,
+        Op::Extract,
+        Op::Insert,
+        Op::Shuffle,
+        Op::Swizzle,
+        Op::ReduceAdd,
+        Op::ReduceMul,
+        Op::ReduceAnd,
+        Op::ReduceOr,
+        Op::ReduceXor,
+        Op::ReduceUmin,
+        Op::ReduceUmax,
+        Op::ReduceSmin,
+        Op::ReduceSmax,
+        Op::ReduceFadd,
+        Op::ReduceFmul,
+        Op::ReduceFmin,
+        Op::ReduceFmax,
+        Op::Bitmask,
+        Op::MaskedLoad,
+        Op::MaskedStore,
+        Op::Gather,
+        Op::Scatter,
+        Op::Call,
+        Op::CallIndirect,
+        Op::TargetIntrinsic,
+        Op::Asm,
+        Op::Project,
+        Op::FrameAddress,
+        Op::ReturnAddress,
+        Op::StackPointer,
+        Op::Jump,
+        Op::Br,
+        Op::Switch,
+        Op::Return,
+        Op::Unreachable,
+        Op::Trap,
+        Op::Resume,
+        Op::Invoke,
+        Op::InvokeIndirect,
+        Op::TailCall,
+        Op::TailCallIndirect,
+        Op::AsmBr,
+        Op::Suspend,
+        Op::Cancelled,
+        Op::AddrSpaceCast,
+        Op::GpuBarrier,
+        Op::SubgroupOp,
+        Op::GpuBuiltin,
+        Op::GpuDiscard,
+        Op::GpuDeriv,
+        Op::TexSample,
+        Op::RayQuery,
+        Op::DynAlloca,
+        Op::StackSave,
+        Op::StackRestore,
     ];
     pub const COUNT: usize = Op::ALL.len();
 
@@ -1784,640 +2208,1288 @@ impl Op {
     pub const fn info(self) -> &'static Info {
         match self {
             Self::Param => &Info {
-                name: "param", layout: NONE, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "param",
+                layout: NONE,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Iconst => &Info {
-                name: "iconst", layout: IMM, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "iconst",
+                layout: IMM,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::IconstWide => &Info {
-                name: "iconst_wide", layout: CONST, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "iconst_wide",
+                layout: CONST,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fconst => &Info {
-                name: "fconst", layout: IMM, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "fconst",
+                layout: IMM,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::FconstWide => &Info {
-                name: "fconst_wide", layout: CONST, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "fconst_wide",
+                layout: CONST,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Vconst => &Info {
-                name: "vconst", layout: CONST, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "vconst",
+                layout: CONST,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Null => &Info {
-                name: "null", layout: NONE, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "null",
+                layout: NONE,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Uninit => &Info {
-                name: "uninit", layout: NONE, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "uninit",
+                layout: NONE,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Add => &Info {
-                name: "add", layout: VV, result: Res::Some,
-                flags: FlagClass::Wrap, attrs: AttrUse::None, end: End::No,
+                name: "add",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Wrap,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Sub => &Info {
-                name: "sub", layout: VV, result: Res::Some,
-                flags: FlagClass::Wrap, attrs: AttrUse::None, end: End::No,
+                name: "sub",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Wrap,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Mul => &Info {
-                name: "mul", layout: VV, result: Res::Some,
-                flags: FlagClass::Wrap, attrs: AttrUse::None, end: End::No,
+                name: "mul",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Wrap,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Neg => &Info {
-                name: "neg", layout: V, result: Res::Some,
-                flags: FlagClass::Neg, attrs: AttrUse::None, end: End::No,
+                name: "neg",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Neg,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Udiv => &Info {
-                name: "udiv", layout: VV, result: Res::Some,
-                flags: FlagClass::Div, attrs: AttrUse::None, end: End::No,
+                name: "udiv",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Div,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Sdiv => &Info {
-                name: "sdiv", layout: VV, result: Res::Some,
-                flags: FlagClass::Div, attrs: AttrUse::None, end: End::No,
+                name: "sdiv",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Div,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Urem => &Info {
-                name: "urem", layout: VV, result: Res::Some,
-                flags: FlagClass::Rem, attrs: AttrUse::None, end: End::No,
+                name: "urem",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Rem,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Srem => &Info {
-                name: "srem", layout: VV, result: Res::Some,
-                flags: FlagClass::Rem, attrs: AttrUse::None, end: End::No,
+                name: "srem",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Rem,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::And => &Info {
-                name: "and", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "and",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Or => &Info {
-                name: "or", layout: VV, result: Res::Some,
-                flags: FlagClass::Or, attrs: AttrUse::None, end: End::No,
+                name: "or",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Or,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Xor => &Info {
-                name: "xor", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "xor",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Not => &Info {
-                name: "not", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "not",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Shl => &Info {
-                name: "shl", layout: VV, result: Res::Some,
-                flags: FlagClass::Shl, attrs: AttrUse::None, end: End::No,
+                name: "shl",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Shl,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Lshr => &Info {
-                name: "lshr", layout: VV, result: Res::Some,
-                flags: FlagClass::Shr, attrs: AttrUse::None, end: End::No,
+                name: "lshr",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Shr,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Ashr => &Info {
-                name: "ashr", layout: VV, result: Res::Some,
-                flags: FlagClass::Shr, attrs: AttrUse::None, end: End::No,
+                name: "ashr",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Shr,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Rotl => &Info {
-                name: "rotl", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "rotl",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Rotr => &Info {
-                name: "rotr", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "rotr",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Umulhi => &Info {
-                name: "umulhi", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "umulhi",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Smulhi => &Info {
-                name: "smulhi", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "smulhi",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::UaddSat => &Info {
-                name: "uadd_sat", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "uadd_sat",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SaddSat => &Info {
-                name: "sadd_sat", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "sadd_sat",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::UsubSat => &Info {
-                name: "usub_sat", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "usub_sat",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SsubSat => &Info {
-                name: "ssub_sat", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "ssub_sat",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Umin => &Info {
-                name: "umin", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "umin",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Umax => &Info {
-                name: "umax", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "umax",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Smin => &Info {
-                name: "smin", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "smin",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Smax => &Info {
-                name: "smax", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "smax",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::UaddOverflow => &Info {
-                name: "uadd_overflow", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "uadd_overflow",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SaddOverflow => &Info {
-                name: "sadd_overflow", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "sadd_overflow",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::UsubOverflow => &Info {
-                name: "usub_overflow", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "usub_overflow",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SsubOverflow => &Info {
-                name: "ssub_overflow", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "ssub_overflow",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::UmulOverflow => &Info {
-                name: "umul_overflow", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "umul_overflow",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SmulOverflow => &Info {
-                name: "smul_overflow", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "smul_overflow",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Clz => &Info {
-                name: "clz", layout: V, result: Res::Some,
-                flags: FlagClass::Count, attrs: AttrUse::None, end: End::No,
+                name: "clz",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Count,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Ctz => &Info {
-                name: "ctz", layout: V, result: Res::Some,
-                flags: FlagClass::Count, attrs: AttrUse::None, end: End::No,
+                name: "ctz",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Count,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Popcnt => &Info {
-                name: "popcnt", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "popcnt",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Bswap => &Info {
-                name: "bswap", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "bswap",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Bitrev => &Info {
-                name: "bitrev", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "bitrev",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Icmp => &Info {
-                name: "icmp", layout: Layout::Extra(&[Field::IntCond, Field::Value, Field::Value]), result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "icmp",
+                layout: Layout::Extra(&[Field::IntCond, Field::Value, Field::Value]),
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fcmp => &Info {
-                name: "fcmp", layout: Layout::Extra(&[Field::FloatCond, Field::Value, Field::Value]), result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "fcmp",
+                layout: Layout::Extra(&[Field::FloatCond, Field::Value, Field::Value]),
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Select => &Info {
-                name: "select", layout: VVV, result: Res::Some,
-                flags: FlagClass::Select, attrs: AttrUse::None, end: End::No,
+                name: "select",
+                layout: VVV,
+                result: Res::Some,
+                flags: FlagClass::Select,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Zext => &Info {
-                name: "zext", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "zext",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Sext => &Info {
-                name: "sext", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "sext",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Trunc => &Info {
-                name: "trunc", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "trunc",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fpext => &Info {
-                name: "fpext", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "fpext",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fptrunc => &Info {
-                name: "fptrunc", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "fptrunc",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::FptoUi => &Info {
-                name: "fptoui", layout: V, result: Res::Some,
-                flags: FlagClass::Cvt, attrs: AttrUse::None, end: End::No,
+                name: "fptoui",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Cvt,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::FptoSi => &Info {
-                name: "fptosi", layout: V, result: Res::Some,
-                flags: FlagClass::Cvt, attrs: AttrUse::None, end: End::No,
+                name: "fptosi",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Cvt,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::UitoFp => &Info {
-                name: "uitofp", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "uitofp",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SitoFp => &Info {
-                name: "sitofp", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "sitofp",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Bitcast => &Info {
-                name: "bitcast", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "bitcast",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fadd => &Info {
-                name: "fadd", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fadd",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fsub => &Info {
-                name: "fsub", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fsub",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fmul => &Info {
-                name: "fmul", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fmul",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fdiv => &Info {
-                name: "fdiv", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fdiv",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Frem => &Info {
-                name: "frem", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "frem",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::FminNum => &Info {
-                name: "fmin_num", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fmin_num",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::FmaxNum => &Info {
-                name: "fmax_num", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fmax_num",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fminimum => &Info {
-                name: "fminimum", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fminimum",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fmaximum => &Info {
-                name: "fmaximum", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fmaximum",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fcopysign => &Info {
-                name: "fcopysign", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fcopysign",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fneg => &Info {
-                name: "fneg", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fneg",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fabs => &Info {
-                name: "fabs", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fabs",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Sqrt => &Info {
-                name: "sqrt", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "sqrt",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Floor => &Info {
-                name: "floor", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "floor",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Ceil => &Info {
-                name: "ceil", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "ceil",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Ftrunc => &Info {
-                name: "ftrunc", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "ftrunc",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Nearest => &Info {
-                name: "nearest", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "nearest",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fround => &Info {
-                name: "fround", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fround",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fma => &Info {
-                name: "fma", layout: VVV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fma",
+                layout: VVV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Fmuladd => &Info {
-                name: "fmuladd", layout: VVV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "fmuladd",
+                layout: VVV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Freeze => &Info {
-                name: "freeze", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "freeze",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Assume => &Info {
-                name: "assume", layout: V, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "assume",
+                layout: V,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::PtrAdd => &Info {
-                name: "ptr_add", layout: VV, result: Res::Some,
-                flags: FlagClass::PtrAdd, attrs: AttrUse::None, end: End::No,
+                name: "ptr_add",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::PtrAdd,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::PtrAddr => &Info {
-                name: "ptr_addr", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "ptr_addr",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Expose => &Info {
-                name: "expose", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "expose",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::FromExposed => &Info {
-                name: "from_exposed", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "from_exposed",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::PtrWithAddr => &Info {
-                name: "ptr_with_addr", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "ptr_with_addr",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::FuncAddr => &Info {
-                name: "func_addr", layout: REF, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "func_addr",
+                layout: REF,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::DataAddr => &Info {
-                name: "data_addr", layout: REF, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "data_addr",
+                layout: REF,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::TlsAddr => &Info {
-                name: "tls_addr", layout: REF, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "tls_addr",
+                layout: REF,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SlotAddr => &Info {
-                name: "slot_addr", layout: SLOT, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "slot_addr",
+                layout: SLOT,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SlotLive => &Info {
-                name: "slot_live", layout: SLOT, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "slot_live",
+                layout: SLOT,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SlotDead => &Info {
-                name: "slot_dead", layout: SLOT, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "slot_dead",
+                layout: SLOT,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Load => &Info {
-                name: "load", layout: Layout::Extra(&[Field::Value, Field::Offset]), result: Res::Some,
-                flags: FlagClass::Mem, attrs: AttrUse::Mem, end: End::No,
+                name: "load",
+                layout: Layout::Extra(&[Field::Value, Field::Offset]),
+                result: Res::Some,
+                flags: FlagClass::Mem,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Store => &Info {
-                name: "store", layout: Layout::Extra(&[Field::Value, Field::Value, Field::Offset]), result: Res::None,
-                flags: FlagClass::Mem, attrs: AttrUse::Mem, end: End::No,
+                name: "store",
+                layout: Layout::Extra(&[Field::Value, Field::Value, Field::Offset]),
+                result: Res::None,
+                flags: FlagClass::Mem,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Memcpy => &Info {
-                name: "memcpy", layout: VVV, result: Res::None,
-                flags: FlagClass::Bulk, attrs: AttrUse::Mem, end: End::No,
+                name: "memcpy",
+                layout: VVV,
+                result: Res::None,
+                flags: FlagClass::Bulk,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Memmove => &Info {
-                name: "memmove", layout: VVV, result: Res::None,
-                flags: FlagClass::Bulk, attrs: AttrUse::Mem, end: End::No,
+                name: "memmove",
+                layout: VVV,
+                result: Res::None,
+                flags: FlagClass::Bulk,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Memset => &Info {
-                name: "memset", layout: VVV, result: Res::None,
-                flags: FlagClass::Bulk, attrs: AttrUse::Mem, end: End::No,
+                name: "memset",
+                layout: VVV,
+                result: Res::None,
+                flags: FlagClass::Bulk,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Memcmp => &Info {
-                name: "memcmp", layout: VVV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::Mem, end: End::No,
+                name: "memcmp",
+                layout: VVV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::AtomicLoad => &Info {
-                name: "atomic_load", layout: V, result: Res::Some,
-                flags: FlagClass::Atomic, attrs: AttrUse::Mem, end: End::No,
+                name: "atomic_load",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Atomic,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::AtomicStore => &Info {
-                name: "atomic_store", layout: VV, result: Res::None,
-                flags: FlagClass::Atomic, attrs: AttrUse::Mem, end: End::No,
+                name: "atomic_store",
+                layout: VV,
+                result: Res::None,
+                flags: FlagClass::Atomic,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::AtomicRmw => &Info {
-                name: "atomic_rmw", layout: Layout::Extra(&[Field::Rmw, Field::Value, Field::Value]), result: Res::Some,
-                flags: FlagClass::Atomic, attrs: AttrUse::Mem, end: End::No,
+                name: "atomic_rmw",
+                layout: Layout::Extra(&[Field::Rmw, Field::Value, Field::Value]),
+                result: Res::Some,
+                flags: FlagClass::Atomic,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Cmpxchg => &Info {
-                name: "cmpxchg", layout: VVV, result: Res::Some,
-                flags: FlagClass::Cmpxchg, attrs: AttrUse::Mem, end: End::No,
+                name: "cmpxchg",
+                layout: VVV,
+                result: Res::Some,
+                flags: FlagClass::Cmpxchg,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Fence => &Info {
-                name: "fence", layout: NONE, result: Res::None,
-                flags: FlagClass::Fence, attrs: AttrUse::None, end: End::No,
+                name: "fence",
+                layout: NONE,
+                result: Res::None,
+                flags: FlagClass::Fence,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Splat => &Info {
-                name: "splat", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "splat",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Extract => &Info {
-                name: "extract", layout: Layout::Extra(&[Field::Value, Field::Imm]), result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "extract",
+                layout: Layout::Extra(&[Field::Value, Field::Imm]),
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Insert => &Info {
-                name: "insert", layout: Layout::Extra(&[Field::Value, Field::Value, Field::Imm]), result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "insert",
+                layout: Layout::Extra(&[Field::Value, Field::Value, Field::Imm]),
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Shuffle => &Info {
-                name: "shuffle", layout: Layout::Extra(&[Field::Value, Field::Value, Field::Mask]), result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "shuffle",
+                layout: Layout::Extra(&[Field::Value, Field::Value, Field::Mask]),
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Swizzle => &Info {
-                name: "swizzle", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "swizzle",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceAdd => &Info {
-                name: "reduce_add", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "reduce_add",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceMul => &Info {
-                name: "reduce_mul", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "reduce_mul",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceAnd => &Info {
-                name: "reduce_and", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "reduce_and",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceOr => &Info {
-                name: "reduce_or", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "reduce_or",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceXor => &Info {
-                name: "reduce_xor", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "reduce_xor",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceUmin => &Info {
-                name: "reduce_umin", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "reduce_umin",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceUmax => &Info {
-                name: "reduce_umax", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "reduce_umax",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceSmin => &Info {
-                name: "reduce_smin", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "reduce_smin",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceSmax => &Info {
-                name: "reduce_smax", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "reduce_smax",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceFadd => &Info {
-                name: "reduce_fadd", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "reduce_fadd",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceFmul => &Info {
-                name: "reduce_fmul", layout: VV, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "reduce_fmul",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceFmin => &Info {
-                name: "reduce_fmin", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "reduce_fmin",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReduceFmax => &Info {
-                name: "reduce_fmax", layout: V, result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "reduce_fmax",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Bitmask => &Info {
-                name: "bitmask", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "bitmask",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::MaskedLoad => &Info {
-                name: "masked_load", layout: VVV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::Mem, end: End::No,
+                name: "masked_load",
+                layout: VVV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::MaskedStore => &Info {
-                name: "masked_store", layout: VVV, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::Mem, end: End::No,
+                name: "masked_store",
+                layout: VVV,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Gather => &Info {
-                name: "gather", layout: VVV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::Mem, end: End::No,
+                name: "gather",
+                layout: VVV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Scatter => &Info {
-                name: "scatter", layout: VVV, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::Mem, end: End::No,
+                name: "scatter",
+                layout: VVV,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::Mem,
+                end: End::No,
             },
             Self::Call => &Info {
-                name: "call", layout: Layout::Extra(&[Field::Ref, Field::Sig, Field::Values]), result: Res::Any,
-                flags: FlagClass::Call, attrs: AttrUse::None, end: End::No,
+                name: "call",
+                layout: Layout::Extra(&[Field::Ref, Field::Sig, Field::Values]),
+                result: Res::Any,
+                flags: FlagClass::Call,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::CallIndirect => &Info {
-                name: "call_indirect", layout: Layout::Extra(&[Field::Value, Field::Sig, Field::Values]), result: Res::Any,
-                flags: FlagClass::Call, attrs: AttrUse::None, end: End::No,
+                name: "call_indirect",
+                layout: Layout::Extra(&[Field::Value, Field::Sig, Field::Values]),
+                result: Res::Any,
+                flags: FlagClass::Call,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::TargetIntrinsic => &Info {
-                name: "target_intrinsic", layout: Layout::Extra(&[Field::Intrinsic, Field::Values]), result: Res::Any,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "target_intrinsic",
+                layout: Layout::Extra(&[Field::Intrinsic, Field::Values]),
+                result: Res::Any,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Asm => &Info {
-                name: "asm", layout: Layout::Extra(&[Field::Asm, Field::Values]), result: Res::Any,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "asm",
+                layout: Layout::Extra(&[Field::Asm, Field::Values]),
+                result: Res::Any,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Project => &Info {
-                name: "project", layout: Layout::Extra(&[Field::Value, Field::Imm]), result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "project",
+                layout: Layout::Extra(&[Field::Value, Field::Imm]),
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::FrameAddress => &Info {
-                name: "frame_address", layout: NONE, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "frame_address",
+                layout: NONE,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::ReturnAddress => &Info {
-                name: "return_address", layout: NONE, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "return_address",
+                layout: NONE,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::StackPointer => &Info {
-                name: "stack_pointer", layout: NONE, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "stack_pointer",
+                layout: NONE,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::Jump => &Info {
-                name: "jump", layout: Layout::Extra(&[Field::Target]), result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "jump",
+                layout: Layout::Extra(&[Field::Target]),
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::Br => &Info {
-                name: "br", layout: Layout::Extra(&[Field::Value, Field::Target, Field::Target]), result: Res::None,
-                flags: FlagClass::Br, attrs: AttrUse::None, end: End::Yes,
+                name: "br",
+                layout: Layout::Extra(&[Field::Value, Field::Target, Field::Target]),
+                result: Res::None,
+                flags: FlagClass::Br,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::Switch => &Info {
-                name: "switch", layout: Layout::Extra(&[Field::Value, Field::Target, Field::Cases]), result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "switch",
+                layout: Layout::Extra(&[Field::Value, Field::Target, Field::Cases]),
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::Return => &Info {
-                name: "return", layout: Layout::Extra(&[Field::Values]), result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "return",
+                layout: Layout::Extra(&[Field::Values]),
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::Unreachable => &Info {
-                name: "unreachable", layout: NONE, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "unreachable",
+                layout: NONE,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::Trap => &Info {
-                name: "trap", layout: IMM, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "trap",
+                layout: IMM,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::Resume => &Info {
-                name: "resume", layout: V, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "resume",
+                layout: V,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::Invoke => &Info {
-                name: "invoke", layout: Layout::Extra(&[Field::Ref, Field::Sig, Field::Block, Field::Block, Field::Values]), result: Res::Any,
-                flags: FlagClass::Call, attrs: AttrUse::None, end: End::Yes,
+                name: "invoke",
+                layout: Layout::Extra(&[
+                    Field::Ref,
+                    Field::Sig,
+                    Field::Block,
+                    Field::Block,
+                    Field::Values,
+                ]),
+                result: Res::Any,
+                flags: FlagClass::Call,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::InvokeIndirect => &Info {
-                name: "invoke_indirect", layout: Layout::Extra(&[Field::Value, Field::Sig, Field::Block, Field::Block, Field::Values]), result: Res::Any,
-                flags: FlagClass::Call, attrs: AttrUse::None, end: End::Yes,
+                name: "invoke_indirect",
+                layout: Layout::Extra(&[
+                    Field::Value,
+                    Field::Sig,
+                    Field::Block,
+                    Field::Block,
+                    Field::Values,
+                ]),
+                result: Res::Any,
+                flags: FlagClass::Call,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::TailCall => &Info {
-                name: "tail_call", layout: Layout::Extra(&[Field::Ref, Field::Sig, Field::Values]), result: Res::None,
-                flags: FlagClass::Call, attrs: AttrUse::None, end: End::Yes,
+                name: "tail_call",
+                layout: Layout::Extra(&[Field::Ref, Field::Sig, Field::Values]),
+                result: Res::None,
+                flags: FlagClass::Call,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::TailCallIndirect => &Info {
-                name: "tail_call_indirect", layout: Layout::Extra(&[Field::Value, Field::Sig, Field::Values]), result: Res::None,
-                flags: FlagClass::Call, attrs: AttrUse::None, end: End::Yes,
+                name: "tail_call_indirect",
+                layout: Layout::Extra(&[Field::Value, Field::Sig, Field::Values]),
+                result: Res::None,
+                flags: FlagClass::Call,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::AsmBr => &Info {
-                name: "asm_br", layout: Layout::Extra(&[Field::Asm, Field::Block, Field::Blocks, Field::Values]), result: Res::Any,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "asm_br",
+                layout: Layout::Extra(&[Field::Asm, Field::Block, Field::Blocks, Field::Values]),
+                result: Res::Any,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::Suspend => &Info {
-                name: "suspend", layout: Layout::Extra(&[Field::Imm, Field::Block, Field::Block, Field::Values]), result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "suspend",
+                layout: Layout::Extra(&[Field::Imm, Field::Block, Field::Block, Field::Values]),
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::Cancelled => &Info {
-                name: "cancelled", layout: NONE, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "cancelled",
+                layout: NONE,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::AddrSpaceCast => &Info {
-                name: "addrspace_cast", layout: V, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "addrspace_cast",
+                layout: V,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::GpuBarrier => &Info {
-                name: "gpu_barrier", layout: IMM, result: Res::None,
-                flags: FlagClass::Fence, attrs: AttrUse::None, end: End::No,
+                name: "gpu_barrier",
+                layout: IMM,
+                result: Res::None,
+                flags: FlagClass::Fence,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::SubgroupOp => &Info {
-                name: "subgroup_op", layout: Layout::Extra(&[Field::Imm, Field::Values]), result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "subgroup_op",
+                layout: Layout::Extra(&[Field::Imm, Field::Values]),
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::GpuBuiltin => &Info {
-                name: "gpu_builtin", layout: IMM, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "gpu_builtin",
+                layout: IMM,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::GpuDiscard => &Info {
-                name: "gpu_discard", layout: NONE, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::Yes,
+                name: "gpu_discard",
+                layout: NONE,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::Yes,
             },
             Self::GpuDeriv => &Info {
-                name: "gpu_deriv", layout: Layout::Extra(&[Field::Imm, Field::Value]), result: Res::Some,
-                flags: FlagClass::Float, attrs: AttrUse::None, end: End::No,
+                name: "gpu_deriv",
+                layout: Layout::Extra(&[Field::Imm, Field::Value]),
+                result: Res::Some,
+                flags: FlagClass::Float,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::TexSample => &Info {
-                name: "tex_sample", layout: Layout::Extra(&[Field::Imm, Field::Value, Field::Value, Field::Values]), result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "tex_sample",
+                layout: Layout::Extra(&[Field::Imm, Field::Value, Field::Value, Field::Values]),
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::RayQuery => &Info {
-                name: "ray_query", layout: Layout::Extra(&[Field::Imm, Field::Values]), result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "ray_query",
+                layout: Layout::Extra(&[Field::Imm, Field::Values]),
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::DynAlloca => &Info {
-                name: "dyn_alloca", layout: VV, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "dyn_alloca",
+                layout: VV,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::StackSave => &Info {
-                name: "stack_save", layout: NONE, result: Res::Some,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "stack_save",
+                layout: NONE,
+                result: Res::Some,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
             Self::StackRestore => &Info {
-                name: "stack_restore", layout: V, result: Res::None,
-                flags: FlagClass::None, attrs: AttrUse::None, end: End::No,
+                name: "stack_restore",
+                layout: V,
+                result: Res::None,
+                flags: FlagClass::None,
+                attrs: AttrUse::None,
+                end: End::No,
             },
         }
     }
@@ -2549,9 +3621,8 @@ const PURE_X86_EXACT: &[&str] = &[
     "ssse3.psign.w.128",
 ];
 
-const PURE_X86_BMI: &[&str] = &[
-    "bextr.32", "bextr.64", "bzhi.32", "bzhi.64", "pdep.32", "pdep.64", "pext.32", "pext.64",
-];
+const PURE_X86_BMI: &[&str] =
+    &["bextr.32", "bextr.64", "bzhi.32", "bzhi.64", "pdep.32", "pdep.64", "pext.32", "pext.64"];
 
 const PURE_X86_AESNI: &[&str] = &[
     "aesdec",
@@ -2592,9 +3663,8 @@ const PURE_LLVM_FP_STEMS: &[&str] = &[
 const PURE_LLVM_FP_SUFFIXES: &[&str] = &["f32", "f64", "v1f64", "v2f32", "v2f64", "v4f32"];
 
 const PURE_AARCH64_V8_V16_V4_V2_I: &[&str] = &["v16i8", "v2i32", "v4i16", "v4i32", "v8i16", "v8i8"];
-const PURE_AARCH64_SHIFT_I: &[&str] = &[
-    "v16i8", "v1i64", "v2i32", "v2i64", "v4i16", "v4i32", "v8i16", "v8i8",
-];
+const PURE_AARCH64_SHIFT_I: &[&str] =
+    &["v16i8", "v1i64", "v2i32", "v2i64", "v4i16", "v4i32", "v8i16", "v8i8"];
 const PURE_AARCH64_VEC_ALL: &[&str] = &["v16i8", "v2i64", "v4i32", "v8i16"];
 const PURE_AARCH64_NARROW_V: &[&str] = &["v2i32", "v4i16", "v8i8"];
 const PURE_AARCH64_MULH_V: &[&str] = &["v2i32", "v4i16", "v4i32", "v8i16"];
@@ -2623,8 +3693,14 @@ pub fn is_pure_target_intrinsic(name: &str) -> bool {
         }
         if has_sorted(
             &[
-                "neon.tbl1", "neon.tbl2", "neon.tbl3", "neon.tbl4", "neon.tbx1", "neon.tbx2",
-                "neon.tbx3", "neon.tbx4",
+                "neon.tbl1",
+                "neon.tbl2",
+                "neon.tbl3",
+                "neon.tbl4",
+                "neon.tbx1",
+                "neon.tbx2",
+                "neon.tbx3",
+                "neon.tbx4",
             ],
             stem,
         ) {
@@ -2924,7 +4000,9 @@ pub const fn table_code() -> [u64; Op::COUNT] {
         code = code.wrapping_mul(37).wrapping_add(info.end.schema_code());
         let mut name = info.name.as_bytes();
         while let [byte, remaining @ ..] = name {
-            code = code.wrapping_mul(131).wrapping_add(u64::from_le_bytes([*byte, 0, 0, 0, 0, 0, 0, 0]));
+            code = code
+                .wrapping_mul(131)
+                .wrapping_add(u64::from_le_bytes([*byte, 0, 0, 0, 0, 0, 0, 0]));
             name = remaining;
         }
         *slot = code;
@@ -3496,11 +4574,23 @@ mod tests {
             }
         }
         for name in [
-            "blaze.a64.crc32cx", "blaze.a64.sha256su1", "blaze.neon.tbl64", "blaze.neon.sdot",
-            "blaze.neon.bf16.widen.hi", "llvm.aarch64.neon.pmull64", "llvm.aarch64.neon.tbl1.v16i8",
-            "llvm.aarch64.neon.sqshrn.i32", "llvm.aarch64.crypto.aese", "llvm.aarch64.crypto.sha256h",
-            "llvm.aarch64.crypto.bcaxu.v2i64", "llvm.x86.sse42.crc32.32.8", "llvm.x86.ssse3.pshuf.b.128",
-            "llvm.x86.avx2.pshuf.b", "llvm.x86.aesni.aesenc.256", "llvm.x86.bmi.pext.64", "llvm.fabs.v4f32",
+            "blaze.a64.crc32cx",
+            "blaze.a64.sha256su1",
+            "blaze.neon.tbl64",
+            "blaze.neon.sdot",
+            "blaze.neon.bf16.widen.hi",
+            "llvm.aarch64.neon.pmull64",
+            "llvm.aarch64.neon.tbl1.v16i8",
+            "llvm.aarch64.neon.sqshrn.i32",
+            "llvm.aarch64.crypto.aese",
+            "llvm.aarch64.crypto.sha256h",
+            "llvm.aarch64.crypto.bcaxu.v2i64",
+            "llvm.x86.sse42.crc32.32.8",
+            "llvm.x86.ssse3.pshuf.b.128",
+            "llvm.x86.avx2.pshuf.b",
+            "llvm.x86.aesni.aesenc.256",
+            "llvm.x86.bmi.pext.64",
+            "llvm.fabs.v4f32",
         ] {
             assert!(is_pure_target_intrinsic(name), "{name}");
         }
@@ -3509,16 +4599,45 @@ mod tests {
     #[test]
     fn target_effects_and_unrecognized_spellings_stay_opaque() {
         for name in [
-            "llvm.aarch64.neon.ld1.v16i8", "llvm.aarch64.neon.st1.v16i8", "llvm.x86.avx2.gather.d.d",
-            "llvm.x86.avx512.scatter.dpi.512", "llvm.masked.load.v4i32.p0", "llvm.masked.store.v4i32.p0",
-            "llvm.x86.sse2.maskmov.dqu", "llvm.atomic.load.add.i32", "llvm.aarch64.dmb", "llvm.aarch64.isb",
-            "llvm.aarch64.dsb", "llvm.x86.sse2.mfence", "llvm.trap", "llvm.aarch64.brk", "llvm.x86.ud2",
-            "llvm.prefetch.p0", "blaze.prefetch.r1", "llvm.x86.sse2.clflush", "llvm.x86.sse2.pause",
-            "llvm.aarch64.hint", "llvm.aarch64.yield", "llvm.x86.cpuid", "llvm.x86.xgetbv", "llvm.read_register.i64",
-            "llvm.x86.rdrand.64", "llvm.x86.rdseed.32", "llvm.x86.rdtsc", "llvm.aarch64.cntvct",
-            "blaze.sme2.gemm_f32", "blaze.va_start", "llvm.nearbyint.f32", "llvm.rint.v4f32",
-            "llvm.aarch64.neon.tbl1.v4i16", "llvm.aarch64.crypto.eor3u.v1i64", "llvm.x86.aesni.aesenc.load",
-            "llvm.x86.avx2.unknown", "blaze.a64.crc32cx.extra", "unknown", "",
+            "llvm.aarch64.neon.ld1.v16i8",
+            "llvm.aarch64.neon.st1.v16i8",
+            "llvm.x86.avx2.gather.d.d",
+            "llvm.x86.avx512.scatter.dpi.512",
+            "llvm.masked.load.v4i32.p0",
+            "llvm.masked.store.v4i32.p0",
+            "llvm.x86.sse2.maskmov.dqu",
+            "llvm.atomic.load.add.i32",
+            "llvm.aarch64.dmb",
+            "llvm.aarch64.isb",
+            "llvm.aarch64.dsb",
+            "llvm.x86.sse2.mfence",
+            "llvm.trap",
+            "llvm.aarch64.brk",
+            "llvm.x86.ud2",
+            "llvm.prefetch.p0",
+            "blaze.prefetch.r1",
+            "llvm.x86.sse2.clflush",
+            "llvm.x86.sse2.pause",
+            "llvm.aarch64.hint",
+            "llvm.aarch64.yield",
+            "llvm.x86.cpuid",
+            "llvm.x86.xgetbv",
+            "llvm.read_register.i64",
+            "llvm.x86.rdrand.64",
+            "llvm.x86.rdseed.32",
+            "llvm.x86.rdtsc",
+            "llvm.aarch64.cntvct",
+            "blaze.sme2.gemm_f32",
+            "blaze.va_start",
+            "llvm.nearbyint.f32",
+            "llvm.rint.v4f32",
+            "llvm.aarch64.neon.tbl1.v4i16",
+            "llvm.aarch64.crypto.eor3u.v1i64",
+            "llvm.x86.aesni.aesenc.load",
+            "llvm.x86.avx2.unknown",
+            "blaze.a64.crc32cx.extra",
+            "unknown",
+            "",
         ] {
             assert!(!is_pure_target_intrinsic(name), "{name}");
         }
@@ -3529,7 +4648,11 @@ mod tests {
         for (byte, &op) in Op::ALL.iter().enumerate() {
             assert_eq!(usize::from(op.to_byte()), byte);
             assert_eq!(Op::from_name(op.name()), Some(op), "{}", op.name());
-            assert!(!op.name().contains('.'), "{} has a dot, which the text form splits flags at", op.name());
+            assert!(
+                !op.name().contains('.'),
+                "{} has a dot, which the text form splits flags at",
+                op.name()
+            );
         }
         assert!(Op::COUNT <= usize::from(u8::MAX));
     }

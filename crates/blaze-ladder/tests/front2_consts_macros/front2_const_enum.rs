@@ -80,26 +80,48 @@ enum Says {
 
 /// The bodies, each with what it proves.
 const BODIES: [(&str, Says, &str); 5] = [
-    ("la", Says::Clean, "`load::<u8, { Ord::A }>(p)`: a unit variant is a value of the parameter's enum type"),
+    (
+        "la",
+        Says::Clean,
+        "`load::<u8, { Ord::A }>(p)`: a unit variant is a value of the parameter's enum type",
+    ),
     ("lb", Says::Clean, "`load::<u8, { Ord::B }>(p)`: so is the other variant"),
     ("same", Says::Clean, "`W<{ Ord::A }>` is `W<{ Ord::A }>`: one variant is one value"),
-    ("differ", Says::Mismatch, "`W<{ Ord::A }>` is not `W<{ Ord::B }>`: two variants are two values"),
-    ("other", Says::Mismatch, "`{ Other::X }` where an `Ord` is expected: the value carries its enum"),
+    (
+        "differ",
+        Says::Mismatch,
+        "`W<{ Ord::A }>` is not `W<{ Ord::B }>`: two variants are two values",
+    ),
+    (
+        "other",
+        Says::Mismatch,
+        "`{ Other::X }` where an `Ord` is expected: the value carries its enum",
+    ),
 ];
 
 /// The fns whose head must be refused, each with a text its refusal must hold.
-const NO_HEAD: [(&str, &str, &str); 1] = [
-    ("bad", "mismatched types", "`W<{ Other::X }>` in a signature: a variant of another enum than the parameter's"),
-];
+const NO_HEAD: [(&str, &str, &str); 1] = [(
+    "bad",
+    "mismatched types",
+    "`W<{ Other::X }>` in a signature: a variant of another enum than the parameter's",
+)];
 
 #[test]
 fn enum_const_params_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/cen/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "cen", dir: "/cen/", root: "/cen/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "cen",
+        dir: "/cen/",
+        root: "/cen/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -112,11 +134,16 @@ fn enum_const_params_through_front2() {
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let key_of = |name: &str| {
-        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"))
+        names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"))
     };
 
     // The head of `load` builds: its const parameter's type is a fieldless enum.
@@ -166,11 +193,20 @@ fn enum_const_params_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let said = match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => {
-                let codes: Vec<String> = done.diags.iter().map(|d| format!("{:?}", d.code)).collect();
+                let codes: Vec<String> =
+                    done.diags.iter().map(|d| format!("{:?}", d.code)).collect();
                 format!("diagnostics {codes:?}")
             }
             Err(CheckFail::Diags { diags, .. }) => {
@@ -192,5 +228,9 @@ fn enum_const_params_through_front2() {
         }
     }
     assert_eq!(bodies.len(), BODIES.len(), "every body lowered\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "cases that did not say what is stated: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "cases that did not say what is stated: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

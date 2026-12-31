@@ -5,8 +5,8 @@ use crate::fixture::Fx;
 use crate::infer::FactCache;
 use crate::instance::select_owning;
 use crate::{
-    FnPtrHeader, ImplPolarity, InferCtx, ItemKey, List, Mutbl, PNode, PortableTys, Question, ReadList,
-    Reads, ResolveError, Shape, TyView, TypeCtx, VarKind,
+    FnPtrHeader, ImplPolarity, InferCtx, ItemKey, List, Mutbl, PNode, PortableTys, Question,
+    ReadList, Reads, ResolveError, Shape, TyView, TypeCtx, VarKind,
 };
 
 /// As in the worker, combine observations made by this body with the facts
@@ -51,8 +51,13 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     let bounds = fx.list(&[principal]);
     let mut other = Vec::new();
     for ty in [
-        b, fx.r(Mutbl::Not, b), fx.ty(PNode::Ptr(Mutbl::Mut, b)), fx.ty(PNode::Slice(b)),
-        fx.array(b, 7), fx.tuple(&[b]), fx.ty(PNode::FnPtr(io, FnPtrHeader::RUST)),
+        b,
+        fx.r(Mutbl::Not, b),
+        fx.ty(PNode::Ptr(Mutbl::Mut, b)),
+        fx.ty(PNode::Slice(b)),
+        fx.array(b, 7),
+        fx.tuple(&[b]),
+        fx.ty(PNode::FnPtr(io, FnPtrHeader::RUST)),
         fx.ty(PNode::Dynamic(bounds)),
     ] {
         let imp = fx.imp("other head", 0, ty, Some((tr, &[])), &[], Default::default());
@@ -88,7 +93,10 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
         facts.begin_body_reuse(ItemKey(owner));
         let mut cx = InferCtx::analysis_with_facts_in(facts);
         let mut reads = Reads::new_in(&fx);
-        assert_eq!(select_owning(&mut cx, &mut reads, None, tr, &[arg], &mut ground), Ok(Some((chosen, List::EMPTY))));
+        assert_eq!(
+            select_owning(&mut cx, &mut reads, None, tr, &[arg], &mut ground),
+            Ok(Some((chosen, List::EMPTY)))
+        );
         assert_eq!(cx.facts.has_replayed_reads(), replayed);
         let direct = reads.finish().0;
         assert!(direct.holds(&Question::ImplsOf(tr, shape)));
@@ -106,7 +114,9 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     let hole = cx.fresh(VarKind::Ty)?;
     let goal = cx.mk_list(&[hole])?;
     for head in [
-        cx.view(hole), TyView::Param(0), TyView::Error,
+        cx.view(hole),
+        TyView::Param(0),
+        TyView::Error,
         TyView::Alias { trait_: tr, name: crate::Name::of("Output"), args: goal },
     ] {
         assert_eq!(super::shape_of(head, &cx), None);
@@ -123,7 +133,9 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     cx.rollback_to(snap);
     out.clear();
     cx.prefilter_impls(tr, shape, bucket, goal, &mut reads, &mut out)?;
-    assert!(out.iter().copied().eq(exact.iter().map(|&(_, imp)| imp).chain(core::iter::once(blanket))));
+    assert!(
+        out.iter().copied().eq(exact.iter().map(|&(_, imp)| imp).chain(core::iter::once(blanket)))
+    );
     Ok(())
 }
 
@@ -179,7 +191,9 @@ fn specialization_checks_the_prefix_and_rejects_equivalent_winners() -> Result<(
     fx.finish();
     let mut cx = InferCtx::post_analysis_in();
     let mut reads = Reads::new_in(&fx);
-    for (rows, chosen) in [([first, generic, any], 0), ([generic, first, any], 1), ([any, generic, first], 2)] {
+    for (rows, chosen) in
+        [([first, generic, any], 0), ([generic, first, any], 1), ([any, generic, first], 2)]
+    {
         assert_eq!(crate::specialize::most_specific(&mut cx, &mut reads, tr, &rows)?, chosen);
     }
     assert_eq!(

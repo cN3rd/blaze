@@ -22,7 +22,10 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads, TokenKind, TokenStream};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads, TokenKind,
+    TokenStream,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{CallRole, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -33,9 +36,6 @@ use crate::names::Written;
 use crate::resolve::{CrateInput, CrateNames, Names, SourceTexts, resolve_crates};
 use crate::task::{AttrOrder, Serial};
 use crate::{CallShape, ScopeError, Unresolved};
-
-
-
 
 /// reth-codecs-derive in miniature: the attribute macros `add_tests` (`add_arbitrary_tests`) and
 /// `mark`, the derive `Arb` (arbitrary's), and `Ser`, a derive with the helper `serde`.
@@ -80,7 +80,12 @@ struct World {
 }
 
 impl World {
-    fn new(user: &'static str, order: AttrOrder, tests_out: &'static str, mark_out: &'static str) -> World {
+    fn new(
+        user: &'static str,
+        order: AttrOrder,
+        tests_out: &'static str,
+        mark_out: &'static str,
+    ) -> World {
         let zero = || AtomicU32::new(0);
         World {
             user,
@@ -104,7 +109,10 @@ impl World {
 
 /// Whether `stream` holds the identifier `name`.
 fn has_ident(stream: &TokenStream, name: &str) -> bool {
-    stream.tokens().iter().any(|t| matches!(t.kind, TokenKind::Ident { .. }) && stream.text_of(t) == name)
+    stream
+        .tokens()
+        .iter()
+        .any(|t| matches!(t.kind, TokenKind::Ident { .. }) && stream.text_of(t) == name)
 }
 
 impl<'a> SourceTexts<'a> for World {
@@ -125,7 +133,12 @@ impl<'a> SourceTexts<'a> for World {
         self.order
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let bump = |n: &AtomicU32, yes: bool| {
             if yes {
@@ -161,13 +174,18 @@ impl<'a> SourceTexts<'a> for World {
 /// The three crates of `world` resolved into `root`.
 fn solve<'r>(root: &'r crate::resolve::ScopeStorage<'r>, world: &World) -> Names<'r> {
     let derive = input("codecs_derive", "/codecs_derive/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
     let crates = [
         CrateInput { cfg: USER_CFG, ..input("user", "/user/lib.rs", &[("codecs", 1)]) },
         input("codecs", "/codecs/lib.rs", &[("codecs_derive", 2)]),
         CrateInput { implicit, ..derive },
     ];
-    resolve_crates(&crates, Sysroot::default(), world, &Serial, root).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(&crates, Sysroot::default(), world, &Serial, root)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 /// The user root's macro errors, as (path, why), sorted.
@@ -194,12 +212,23 @@ fn no_macro_errors(names: &Names<'_>) {
 fn roles(names: &Names<'_>, path: &str) -> Vec<CallRole> {
     let user = names.krate(0);
     let decls = &user.decls.get(&user.root).expect("the root is lowered").1;
-    decls.calls.iter().filter(|c| c.kind == CallShape::Attr && c.path.segments.join("::") == path).map(|c| c.role).collect()
+    decls
+        .calls
+        .iter()
+        .filter(|c| c.kind == CallShape::Attr && c.path.segments.join("::") == path)
+        .map(|c| c.role)
+        .collect()
 }
 
 /// Whether the type `name` is declared in the user root, the lookup's scratch in `alloc`.
 fn declared(names: &Names<'_>, name: &str) -> bool {
-    names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &[name] }).is_ok()
+    names
+        .item_at(
+            names.root(0),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .is_ok()
 }
 
 /// The brief's miniature: `add_tests` in a compound `cfg_attr`, then `derive(Arb)` in another.
@@ -220,12 +249,29 @@ pub enum E { A }
 #[test]
 fn an_attribute_macro_in_a_cfg_attr_takes_the_item_with_its_later_derive() {
     let root = crate::resolve::ScopeStorage::default();
-    let world = World::new(MINIATURE, AttrOrder::Written, "#[derive(codecs::Arb)] pub enum E { A } pub mod e_tests {}", "");
+    let world = World::new(
+        MINIATURE,
+        AttrOrder::Written,
+        "#[derive(codecs::Arb)] pub enum E { A } pub mod e_tests {}",
+        "",
+    );
     let names = solve(&root, &world);
     no_macro_errors(&names);
-    assert_eq!(roles(&names, "codecs::add_tests"), [CallRole::Call], "the macro is the item's one call");
-    assert_eq!((World::get(&world.tests), World::get(&world.tests_saw_arb)), (1, 1), "`add_tests` ran once, `derive(Arb)` in its input");
-    assert_eq!(World::get(&world.arb), 1, "`Arb` ran once, in the macro's output, never on the item as written");
+    assert_eq!(
+        roles(&names, "codecs::add_tests"),
+        [CallRole::Call],
+        "the macro is the item's one call"
+    );
+    assert_eq!(
+        (World::get(&world.tests), World::get(&world.tests_saw_arb)),
+        (1, 1),
+        "`add_tests` ran once, `derive(Arb)` in its input"
+    );
+    assert_eq!(
+        World::get(&world.arb),
+        1,
+        "`Arb` ran once, in the macro's output, never on the item as written"
+    );
     assert!(declared(&names, "e_tests"), "the macro's output is declared");
 }
 
@@ -244,7 +290,8 @@ pub struct P { f: u8 }
 
 /// What `add_tests` gives back for [`TEMPO`]: the item as its input holds it (`Ser`'s derive
 /// gone, the helper and the later derive kept), and a test module.
-const TEMPO_OUT: &str = "#[serde(x)] #[derive(codecs::Arb)] pub struct P { f: u8 } pub mod p_tests {}";
+const TEMPO_OUT: &str =
+    "#[serde(x)] #[derive(codecs::Arb)] pub struct P { f: u8 } pub mod p_tests {}";
 
 /// Rule: `Ser` runs first, on the item as written; then `add_tests` takes the item as an
 /// after-derive call (`CallRole::AfterDerive`, never `AfterDeriveBeforeDerive`) with `serde(x)`
@@ -260,10 +307,18 @@ fn tempo_shape_with_a_derive_on_each_side() {
     let world = World::new(TEMPO, AttrOrder::Written, TEMPO_OUT, "");
     let names = solve(&root, &world);
     no_macro_errors(&names);
-    assert_eq!(roles(&names, "codecs::add_tests"), [CallRole::AfterDerive], "the macro goes after `Ser`, with no derive sent after it");
+    assert_eq!(
+        roles(&names, "codecs::add_tests"),
+        [CallRole::AfterDerive],
+        "the macro goes after `Ser`, with no derive sent after it"
+    );
     assert_eq!(World::get(&world.ser), 1, "`Ser` ran once");
     assert_eq!(
-        (World::get(&world.tests), World::get(&world.tests_saw_arb), World::get(&world.tests_saw_ser)),
+        (
+            World::get(&world.tests),
+            World::get(&world.tests_saw_arb),
+            World::get(&world.tests_saw_ser)
+        ),
         (1, 1, 0),
         "`add_tests` ran once, `derive(Arb)` in its input and `derive(Ser)` not"
     );
@@ -283,8 +338,17 @@ fn the_old_order_refuses_the_tempo_shape() {
     let world = World::new(TEMPO, AttrOrder::DerivesAtOnce, TEMPO_OUT, "");
     let names = solve(&root, &world);
     let user = names.krate(0);
-    assert_eq!(roles(&names, "codecs::add_tests"), [CallRole::AfterDeriveBeforeDerive], "the planted order sends the later derive with the macro");
-    assert_eq!(macro_errors(user), [(String::from("codecs::add_tests"), Unresolved::DeriveAfterAttrMacro)], "notes {:?}", names.notes(0));
+    assert_eq!(
+        roles(&names, "codecs::add_tests"),
+        [CallRole::AfterDeriveBeforeDerive],
+        "the planted order sends the later derive with the macro"
+    );
+    assert_eq!(
+        macro_errors(user),
+        [(String::from("codecs::add_tests"), Unresolved::DeriveAfterAttrMacro)],
+        "notes {:?}",
+        names.notes(0)
+    );
     assert_eq!(World::get(&world.tests), 0, "the refused macro never ran");
 }
 
@@ -302,7 +366,11 @@ fn a_derive_then_an_attribute_macro() {
     no_macro_errors(&names);
     assert_eq!(roles(&names, "codecs::add_tests"), [CallRole::AfterDerive]);
     assert_eq!(World::get(&world.arb), 1, "`Arb` ran once, on the item as written");
-    assert_eq!((World::get(&world.tests), World::get(&world.tests_saw_arb)), (1, 0), "`add_tests` ran once, the derive cut from its input");
+    assert_eq!(
+        (World::get(&world.tests), World::get(&world.tests_saw_arb)),
+        (1, 0),
+        "`add_tests` ran once, the derive cut from its input"
+    );
     assert!(declared(&names, "d_tests"));
 }
 
@@ -330,10 +398,18 @@ pub struct T;
     let names = solve(&root, &world);
     no_macro_errors(&names);
     assert_eq!(roles(&names, "codecs::add_tests"), [CallRole::AfterDerive]);
-    assert_eq!(roles(&names, "codecs::mark"), [CallRole::AfterDerive], "one stage: both names after `Ser`, before `Arb`");
+    assert_eq!(
+        roles(&names, "codecs::mark"),
+        [CallRole::AfterDerive],
+        "one stage: both names after `Ser`, before `Arb`"
+    );
     assert_eq!(World::get(&world.ser), 1);
     assert_eq!((World::get(&world.tests), World::get(&world.tests_saw_arb)), (1, 1));
-    assert_eq!((World::get(&world.mark), World::get(&world.mark_saw_arb)), (1, 1), "`mark` ran once, in `add_tests`' output");
+    assert_eq!(
+        (World::get(&world.mark), World::get(&world.mark_saw_arb)),
+        (1, 1),
+        "`mark` ran once, in `add_tests`' output"
+    );
     assert_eq!(World::get(&world.arb), 1, "`Arb` ran once, in `mark`'s output");
     assert!(declared(&names, "t_tests"));
     assert!(declared(&names, "t_marked"));
@@ -352,13 +428,22 @@ fn a_cfg_attr_holding_a_derive_and_an_attribute_macro() {
 #[derive(codecs::Arb)]
 pub struct C;
 ";
-    let world = World::new(user_text, AttrOrder::Written, "#[derive(codecs::Arb)] pub struct C; pub mod c_tests {}", "");
+    let world = World::new(
+        user_text,
+        AttrOrder::Written,
+        "#[derive(codecs::Arb)] pub struct C; pub mod c_tests {}",
+        "",
+    );
     let names = solve(&root, &world);
     no_macro_errors(&names);
     assert_eq!(roles(&names, "codecs::add_tests"), [CallRole::AfterDerive]);
     assert_eq!(World::get(&world.ser), 1);
     assert_eq!(
-        (World::get(&world.tests), World::get(&world.tests_saw_arb), World::get(&world.tests_saw_ser)),
+        (
+            World::get(&world.tests),
+            World::get(&world.tests_saw_arb),
+            World::get(&world.tests_saw_ser)
+        ),
         (1, 1, 0),
         "`add_tests` ran once, `derive(Arb)` in its input and `derive(Ser)` not"
     );

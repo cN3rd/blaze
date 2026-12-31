@@ -29,19 +29,19 @@ pub mod channel;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod run;
 
+#[cfg(target_os = "macos")]
+use std::os::fd::AsRawFd as _;
 pub use std::os::fd::BorrowedFd;
+#[cfg(target_os = "macos")]
+use std::os::fd::FromRawFd as _;
 use std::{
     io,
     os::fd::{OwnedFd, RawFd},
     path::PathBuf,
 };
-#[cfg(target_os = "macos")]
-use std::os::fd::AsRawFd as _;
-#[cfg(target_os = "macos")]
-use std::os::fd::FromRawFd as _;
 
+use libc::{SIGKILL, pid_t};
 use rustix::io::Errno;
-use libc::{pid_t, SIGKILL};
 
 mod signal {
     use rustix::io::Errno;
@@ -50,7 +50,9 @@ mod signal {
     pub(super) fn kill(pid: libc::pid_t, signal: libc::c_int) -> Result<(), Errno> {
         // SAFETY: kill reads only the integer process ID and signal number.
         if unsafe { libc::kill(pid, signal) } == -1 {
-            Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)))
+            Err(Errno::from_raw_os_error(
+                std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+            ))
         } else {
             Ok(())
         }
@@ -176,7 +178,11 @@ impl LinkedChild {
 
     /// As [`LinkedChild::wait_until`], `deadline` on `clock` (a driver's own, so a task's
     /// deadline and this wait agree).
-    pub(crate) fn wait_until_on(self, deadline: Deadline, clock: &impl Clock) -> Result<Waited<LinkedChild>, LinkError> {
+    pub(crate) fn wait_until_on(
+        self,
+        deadline: Deadline,
+        clock: &impl Clock,
+    ) -> Result<Waited<LinkedChild>, LinkError> {
         match self.exited_by(deadline, clock)? {
             true => {
                 if self.own_group {
@@ -189,7 +195,9 @@ impl LinkedChild {
                         // macOS can report EPERM for a group whose members all exited.
                         #[cfg(target_os = "macos")]
                         Err(Errno::PERM) => {}
-                        Err(errno) => return Err(self.error(LinkOp::KillGroup, errno.raw_os_error())),
+                        Err(errno) => {
+                            return Err(self.error(LinkOp::KillGroup, errno.raw_os_error()));
+                        }
                     }
                 }
                 self.reap_now().map(Waited::Ended)
@@ -255,8 +263,16 @@ impl LinkedChild {
         let mut event = core::mem::MaybeUninit::<libc::kevent>::uninit();
         // SAFETY: kqueue and event storage remain live throughout the wait; no changes are sent.
         let waited = unsafe {
-            crate::wait::kevent("a linked child's exit", self.watch.as_raw_fd(),
-                core::ptr::null(), 0, event.as_mut_ptr(), 1, deadline.finite(), clock)
+            crate::wait::kevent(
+                "a linked child's exit",
+                self.watch.as_raw_fd(),
+                core::ptr::null(),
+                0,
+                event.as_mut_ptr(),
+                1,
+                deadline.finite(),
+                clock,
+            )
         };
         match waited {
             Ok(crate::wait::Waited::Ready(_)) => Ok(true),
@@ -276,7 +292,8 @@ impl LinkedChild {
     fn reap_now(mut self) -> Result<Exit, LinkError> {
         // Clear interrupt PGID registration BEFORE reaping so a reused PID is never signalled.
         drop(self.interrupt_pgid.take());
-        let (status, _used) = super::reap(self.pid).map_err(|error| self.error(LinkOp::Reap, os_of(&error)))?;
+        let (status, _used) =
+            super::reap(self.pid).map_err(|error| self.error(LinkOp::Reap, os_of(&error)))?;
         // Reaped: the drop below kills nothing.
         self.reaped = true;
         if libc::WIFEXITED(status) {
@@ -324,19 +341,28 @@ fn copy_past(fd: BorrowedFd<'_>, lowest: RawFd) -> io::Result<OwnedFd> {
 #[expect(unsafe_code, reason = "take ownership of the new kqueue descriptor")]
 fn watch_exit(pid: pid_t) -> io::Result<OwnedFd> {
     let raw = unsafe { libc::kqueue() };
-    if raw == -1 { return Err(io::Error::last_os_error()); }
+    if raw == -1 {
+        return Err(io::Error::last_os_error());
+    }
     let kq: OwnedFd = unsafe { OwnedFd::from_raw_fd(raw) };
     crate::net::set_cloexec(kq.as_raw_fd())?;
     let change = libc::kevent {
-        ident: pid as libc::uintptr_t, filter: libc::EVFILT_PROC,
-        flags: libc::EV_ADD | libc::EV_ONESHOT, fflags: libc::NOTE_EXIT,
-        data: 0, udata: core::ptr::null_mut(),
+        ident: pid as libc::uintptr_t,
+        filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT,
+        fflags: libc::NOTE_EXIT,
+        data: 0,
+        udata: core::ptr::null_mut(),
     };
     // SAFETY: the registered pid is a child and the borrowed change remains live during kevent.
-    let result = unsafe { libc::kevent(kq.as_raw_fd(), &change, 1, core::ptr::null_mut(), 0, core::ptr::null()) };
+    let result = unsafe {
+        libc::kevent(kq.as_raw_fd(), &change, 1, core::ptr::null_mut(), 0, core::ptr::null())
+    };
     if result == -1 {
         let err = io::Error::last_os_error();
-        if err.raw_os_error() != Some(libc::ESRCH) { return Err(err); }
+        if err.raw_os_error() != Some(libc::ESRCH) {
+            return Err(err);
+        }
     }
     Ok(kq)
 }

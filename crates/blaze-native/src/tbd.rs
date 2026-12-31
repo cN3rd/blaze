@@ -53,20 +53,28 @@ pub enum TbdError {
     /// The first document has no `tbd-version`.
     NoVersion,
     /// The `tbd-version` is not 4, the only form read.
-    Version { line: u32 },
+    Version {
+        line: u32,
+    },
     /// The first document has no `install-name`.
     NoInstallName,
     /// The `install-name` is not a plain absolute path (a quoted one with an escape in it, an
     /// empty or a relative one).
-    InstallName { line: u32 },
+    InstallName {
+        line: u32,
+    },
     /// The first document has no `targets`.
     NoTargets,
     /// The target flow list is malformed, unclosed or oversized.
-    Targets { line: u32 },
+    Targets {
+        line: u32,
+    },
     /// The targets do not list arm64 macOS.
     NotForMacosArm64,
     /// A key of the first document given twice.
-    Twice { line: u32 },
+    Twice {
+        line: u32,
+    },
 }
 
 impl fmt::Display for TbdError {
@@ -75,13 +83,23 @@ impl fmt::Display for TbdError {
             TbdError::NotUtf8 => write!(f, "its bytes are not UTF-8"),
             TbdError::NotTapi => write!(f, "malformed, oversized or unsupported TAPI text stub"),
             TbdError::NoVersion => write!(f, "its first document has no `tbd-version`"),
-            TbdError::Version { line } => write!(f, "its `tbd-version` (line {line}) is not 4, the only form read"),
+            TbdError::Version { line } => {
+                write!(f, "its `tbd-version` (line {line}) is not 4, the only form read")
+            }
             TbdError::NoInstallName => write!(f, "its first document has no `install-name`"),
-            TbdError::InstallName { line } => write!(f, "its `install-name` (line {line}) is not a plain absolute path"),
+            TbdError::InstallName { line } => {
+                write!(f, "its `install-name` (line {line}) is not a plain absolute path")
+            }
             TbdError::NoTargets => write!(f, "its first document has no `targets`"),
-            TbdError::Targets { line } => write!(f, "malformed or oversized target list (line {line})"),
-            TbdError::NotForMacosArm64 => write!(f, "its `targets` list neither `arm64-macos` nor `arm64e-macos`"),
-            TbdError::Twice { line } => write!(f, "a key of its first document is given twice (line {line})"),
+            TbdError::Targets { line } => {
+                write!(f, "malformed or oversized target list (line {line})")
+            }
+            TbdError::NotForMacosArm64 => {
+                write!(f, "its `targets` list neither `arm64-macos` nor `arm64e-macos`")
+            }
+            TbdError::Twice { line } => {
+                write!(f, "a key of its first document is given twice (line {line})")
+            }
         }
     }
 }
@@ -93,9 +111,11 @@ pub fn read(bytes: &[u8]) -> Result<Stub<'_>, TbdError> {
         return Err(TbdError::NotTapi);
     }
     let Ok(text) = core::str::from_utf8(bytes) else { return Err(TbdError::NotUtf8) };
-    if text.lines().enumerate().any(|(i, s)| {
-        i >= MAX_LINES || s.len() > MAX_LINE || s.contains(['\0', '\r'])
-    }) {
+    if text
+        .lines()
+        .enumerate()
+        .any(|(i, s)| i >= MAX_LINES || s.len() > MAX_LINE || s.contains(['\0', '\r']))
+    {
         return Err(TbdError::NotTapi);
     }
     // Even a stub consisting entirely of newlines fits in this range.
@@ -146,7 +166,9 @@ pub fn read(bytes: &[u8]) -> Result<Stub<'_>, TbdError> {
     }
     let (written, line) = install.ok_or(TbdError::NoInstallName)?;
     let install_name = scalar(written)
-        .filter(|path| path.len() > 1 && path.starts_with('/') && !path.chars().any(char::is_control))
+        .filter(|path| {
+            path.len() > 1 && path.starts_with('/') && !path.chars().any(char::is_control)
+        })
         .ok_or(TbdError::InstallName { line })?;
     if ended {
         for (line, _) in lines {
@@ -201,13 +223,21 @@ fn scalar(value: &str) -> Option<&str> {
         let inner = inner.strip_suffix('"')?;
         return (!inner.contains(['"', '\\'])).then_some(inner);
     }
-    (!value.is_empty() && !value.contains(" #") && !value.contains("\t#")
-        && !value.contains(": ") && !value.contains(":\t")).then_some(value)
+    (!value.is_empty()
+        && !value.contains(" #")
+        && !value.contains("\t#")
+        && !value.contains(": ")
+        && !value.contains(":\t"))
+    .then_some(value)
 }
 
 /// Whether the flow list that opens `value` (on line `at`) and runs on over `lines` names arm64
 /// macOS; the lines it runs over are consumed.
-fn flow_list_has_macos_arm64<'t>(value: &'t str, at: u32, lines: &mut impl Iterator<Item = (&'t str, u32)>) -> Result<bool, TbdError> {
+fn flow_list_has_macos_arm64<'t>(
+    value: &'t str,
+    at: u32,
+    lines: &mut impl Iterator<Item = (&'t str, u32)>,
+) -> Result<bool, TbdError> {
     let invalid = TbdError::Targets { line: at };
     let mut text = value.strip_prefix('[').ok_or(invalid)?;
     if text.starts_with('#') {
@@ -314,8 +344,14 @@ install-name:    '/usr/lib/system/libcache.dylib'
     /// plain `arm64-macos` on its second line is taken.
     #[test]
     fn the_install_name_is_the_first_documents() {
-        assert_eq!(name(FOUNDATION), Ok("/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"));
-        assert_eq!(name(NO_EXPORTS), Ok("/System/Library/Frameworks/PushToTalk.framework/Versions/A/PushToTalk"));
+        assert_eq!(
+            name(FOUNDATION),
+            Ok("/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation")
+        );
+        assert_eq!(
+            name(NO_EXPORTS),
+            Ok("/System/Library/Frameworks/PushToTalk.framework/Versions/A/PushToTalk")
+        );
         assert_eq!(name(UMBRELLA), Ok("/usr/lib/libSystem.B.dylib"));
         let intel = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: '/usr/lib/libz.1.dylib'\n...\n";
         assert_eq!(name(intel), Err(TbdError::NotForMacosArm64));
@@ -349,7 +385,8 @@ install-name:    '/usr/lib/system/libcache.dylib'
         }
         let twice = "--- !tapi-tbd\ntbd-version: 4\ntargets: [arm64-macos]\ninstall-name: /a\n'install-name': /b";
         assert_eq!(name(twice), Err(TbdError::Twice { line: 5 }));
-        let escaped = "--- !tapi-tbd\ntbd-version: 4\ntargets: [arm64-macos]\ninstall-name: \"/a\\\"b\"";
+        let escaped =
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [arm64-macos]\ninstall-name: \"/a\\\"b\"";
         assert_eq!(name(escaped), Err(TbdError::InstallName { line: 4 }));
     }
 
@@ -357,30 +394,47 @@ install-name:    '/usr/lib/system/libcache.dylib'
     fn malformed_targets_are_rejected_even_after_a_match() {
         for start in ["[# comment", "[arm64-macos,# comment"] {
             let mut lines = core::iter::once((" arm64-macos ]", 4));
-            assert_eq!(super::flow_list_has_macos_arm64(start, 3, &mut lines),
-                       Err(TbdError::Targets { line: 3 }));
+            assert_eq!(
+                super::flow_list_has_macos_arm64(start, 3, &mut lines),
+                Err(TbdError::Targets { line: 3 })
+            );
         }
-        for value in ["[arm64-macos, '']", "[arm64-macos, [x]]", "[arm64-macos]junk",
-                      "[arm64-macos]#junk", "[arm64-macos,,x-y]", "[arm64-macos,"] {
-            assert_eq!(super::flow_list_has_macos_arm64(value, 3, &mut core::iter::empty()),
-                       Err(TbdError::Targets { line: 3 }));
+        for value in [
+            "[arm64-macos, '']",
+            "[arm64-macos, [x]]",
+            "[arm64-macos]junk",
+            "[arm64-macos]#junk",
+            "[arm64-macos,,x-y]",
+            "[arm64-macos,",
+        ] {
+            assert_eq!(
+                super::flow_list_has_macos_arm64(value, 3, &mut core::iter::empty()),
+                Err(TbdError::Targets { line: 3 })
+            );
         }
     }
 
     #[test]
     fn target_and_line_limits() -> Result<(), &'static str> {
-        let mut lines = core::iter::repeat(("x86_64-macos,", 4)).take(super::MAX_TARGETS - 1)
+        let mut lines = core::iter::repeat(("x86_64-macos,", 4))
+            .take(super::MAX_TARGETS - 1)
             .chain(core::iter::once(("]", 5)));
         assert_eq!(super::flow_list_has_macos_arm64("[arm64-macos,", 3, &mut lines), Ok(true));
-        let mut excess = core::iter::repeat(("x86_64-macos,", 4)).take(super::MAX_TARGETS)
+        let mut excess = core::iter::repeat(("x86_64-macos,", 4))
+            .take(super::MAX_TARGETS)
             .chain(core::iter::once(("]", 5)));
-        assert_eq!(super::flow_list_has_macos_arm64("[arm64-macos,", 3, &mut excess),
-                   Err(TbdError::Targets { line: 3 }));
+        assert_eq!(
+            super::flow_list_has_macos_arm64("[arm64-macos,", 3, &mut excess),
+            Err(TbdError::Targets { line: 3 })
+        );
         let prefix = b"--- !tapi-tbd\ntbd-version: 4\ntargets: [arm64-macos]\ninstall-name: /a\n";
         let mut bytes = [b'#'; super::MAX_LINE + 128];
         bytes.get_mut(..prefix.len()).ok_or("short fixture")?.copy_from_slice(prefix);
         let limit = prefix.len() + super::MAX_LINE;
-        assert_eq!(read(bytes.get(..limit).ok_or("short fixture")?), Ok(Stub { install_name: "/a" }));
+        assert_eq!(
+            read(bytes.get(..limit).ok_or("short fixture")?),
+            Ok(Stub { install_name: "/a" })
+        );
         assert_eq!(read(bytes.get(..=limit).ok_or("short fixture")?), Err(TbdError::NotTapi));
         Ok(())
     }
@@ -392,15 +446,42 @@ install-name:    '/usr/lib/system/libcache.dylib'
         assert_eq!(name(good), Ok("/usr/lib/libz.1.dylib"));
         let cases: [(&str, TbdError); 10] = [
             ("{\"tapi_tbd_version\": 5}", TbdError::NotTapi),
-            ("--- !tapi-tbd\ntbd-version: 3\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libz.1.dylib'\n", TbdError::Version { line: 2 }),
-            ("--- !tapi-tbd\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libz.1.dylib'\n", TbdError::NoVersion),
-            ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\n...\ninstall-name: '/usr/lib/libz.1.dylib'\n", TbdError::NoInstallName),
-            ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: 'libz.1.dylib'\n", TbdError::InstallName { line: 4 }),
-            ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos,\n", TbdError::Targets { line: 3 }),
-            ("--- !tapi-tbd\ntbd-version: 4\ninstall-name: '/usr/lib/libz.1.dylib'\n", TbdError::NoTargets),
-            ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/a'\ninstall-name: '/b'\n", TbdError::Twice { line: 5 }),
-            ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: /a\ninstall-name : /b\n", TbdError::Twice { line: 5 }),
-            ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: /a\t# comment\n", TbdError::InstallName { line: 4 }),
+            (
+                "--- !tapi-tbd\ntbd-version: 3\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libz.1.dylib'\n",
+                TbdError::Version { line: 2 },
+            ),
+            (
+                "--- !tapi-tbd\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libz.1.dylib'\n",
+                TbdError::NoVersion,
+            ),
+            (
+                "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\n...\ninstall-name: '/usr/lib/libz.1.dylib'\n",
+                TbdError::NoInstallName,
+            ),
+            (
+                "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: 'libz.1.dylib'\n",
+                TbdError::InstallName { line: 4 },
+            ),
+            (
+                "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos,\n",
+                TbdError::Targets { line: 3 },
+            ),
+            (
+                "--- !tapi-tbd\ntbd-version: 4\ninstall-name: '/usr/lib/libz.1.dylib'\n",
+                TbdError::NoTargets,
+            ),
+            (
+                "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/a'\ninstall-name: '/b'\n",
+                TbdError::Twice { line: 5 },
+            ),
+            (
+                "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: /a\ninstall-name : /b\n",
+                TbdError::Twice { line: 5 },
+            ),
+            (
+                "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: /a\t# comment\n",
+                TbdError::InstallName { line: 4 },
+            ),
         ];
         for (text, refused) in cases {
             assert_eq!(name(text), Err(refused), "{text}");

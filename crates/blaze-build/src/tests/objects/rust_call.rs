@@ -18,10 +18,13 @@
 use alloc::alloc::Global;
 use alloc::vec::Vec as StdVec;
 
-use blaze_typeck::fixture::Bb;
-use blaze_typeck::{Abi as TAbi, BinOp, Expr, ExprId, FnPtrHeader, ItemKey, LangItem, Mutbl, PNode, PortableTys, Safety, UnOp};
 #[cfg(target_arch = "aarch64")]
 use blaze_typeck::List;
+use blaze_typeck::fixture::Bb;
+use blaze_typeck::{
+    Abi as TAbi, BinOp, Expr, ExprId, FnPtrHeader, ItemKey, LangItem, Mutbl, PNode, PortableTys,
+    Safety, UnOp,
+};
 
 use super::super::{Tables, run_native_vt};
 use super::{World, build, dyn_ty, ground_of, world};
@@ -48,7 +51,11 @@ fn world_call2() -> (World, ItemKey, ItemKey, ItemKey) {
     let f = fx.impl_fn(i, "c", true, &[r_u64, pair], u64_);
     fx.set_header(f, rust_call);
     fx.finish();
-    w.traits.push((call2, StdVec::new(), alloc::vec![ObjectMethod { item: c, dispatch: MethodDispatch::Direct }]));
+    w.traits.push((
+        call2,
+        StdVec::new(),
+        alloc::vec![ObjectMethod { item: c, dispatch: MethodDispatch::Direct }],
+    ));
     w.rust_call.extend([c, f]);
     (w, call2, c, f)
 }
@@ -118,8 +125,15 @@ fn a_rust_call_method_of_an_object_takes_its_tuple_spread() {
     let impls = [(c, gu64, f)];
     let sizes = [(gu64, 8, 8, None)];
     let facts = |t| w.object_trait(t);
-    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: StdVec::new() };
-    let fns: [(ItemKey, Option<blaze_typeck::List>, &crate::Built); 2] = [(f, None, &impl_built), (w.main, None, &main)];
+    let mut tables = Tables {
+        facts: &facts,
+        impls: &impls,
+        sizes: &sizes,
+        ground: &mut ground,
+        placed: StdVec::new(),
+    };
+    let fns: [(ItemKey, Option<blaze_typeck::List>, &crate::Built); 2] =
+        [(f, None, &impl_built), (w.main, None, &main)];
     assert_eq!(run_native_vt(&[], &fns, Some(&mut tables)), 523);
 }
 
@@ -134,7 +148,6 @@ fn a_rust_call_method_of_an_object_takes_its_tuple_spread() {
 #[test]
 #[cfg(target_arch = "aarch64")]
 fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
-
     let mut w = world();
     let fx = &mut w.fx;
     let rust_call = FnPtrHeader { abi: TAbi::RustCall, safety: Safety::Safe, c_variadic: false };
@@ -167,7 +180,11 @@ fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
     let main_drop = fx.func("main_drop", 0, &[], u64_, Default::default());
 
     fx.finish();
-    w.traits.push((once2, Default::default(), [ObjectMethod { item: call_once_tr, dispatch: MethodDispatch::ByValueShim }].into()));
+    w.traits.push((
+        once2,
+        Default::default(),
+        [ObjectMethod { item: call_once_tr, dispatch: MethodDispatch::ByValueShim }].into(),
+    ));
     w.rust_call.extend([call_once_tr, call_once_a, box_call_once]);
 
     let mut ground = PortableTys::new();
@@ -257,7 +274,9 @@ fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
 
     // Build drop glues for `A` and `Box<dyn Once2>`.
     let Ok(a_ground) = ground.copy_from(w.fx.t.view(), a_ty, None) else { panic!("copy A") };
-    let Ok(box_dyn_ground) = ground.copy_from(w.fx.t.view(), box_dyn, None) else { panic!("copy Box<dyn Once2>") };
+    let Ok(box_dyn_ground) = ground.copy_from(w.fx.t.view(), box_dyn, None) else {
+        panic!("copy Box<dyn Once2>")
+    };
     let glues = super::glues(&w, &mut ground, &[a_ground, box_dyn_ground]);
     let [(glue_a_args, glue_a), (glue_box_dyn_args, glue_box_dyn)] = glues.as_slice() else {
         panic!("expected drop glue for A and Box<dyn Once2>");
@@ -270,7 +289,13 @@ fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
 
     // 1. Calling `Box<dyn Once2>`: returns 123, drops `A(1)` ONCE inside `call_once`, then frees 8-byte `Box` ONCE.
     super::LOG.with(|l| l.borrow_mut().clear());
-    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: Default::default() };
+    let mut tables = Tables {
+        facts: &facts,
+        impls: &impls,
+        sizes: &sizes,
+        ground: &mut ground,
+        placed: Default::default(),
+    };
     let fns = [
         (w.boxes.dip, Some(*glue_a_args), glue_a),
         (w.boxes.dip, Some(*glue_box_dyn_args), glue_box_dyn),
@@ -281,7 +306,11 @@ fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
     ];
     let got = run_native_vt(&w.boxes.host, &fns, Some(&mut tables));
     assert_eq!(got, 123, "Box<dyn Once2>::call_once return value");
-    assert_eq!(super::logged(), [1, 108], "A(1) dropped once inside call_once, then Box freed once (no double-drop, no leak)");
+    assert_eq!(
+        super::logged(),
+        [1, 108],
+        "A(1) dropped once inside call_once, then Box freed once (no double-drop, no leak)"
+    );
 
     // 2. Dropping `Box<dyn Once2>` uncalled: returns 99, drops `A(1)` ONCE via dyn_glue, then frees 8-byte `Box` ONCE.
     super::LOG.with(|l| l.borrow_mut().clear());
@@ -295,5 +324,9 @@ fn box_dyn_fnonce_by_value_dispatch_drops_once_and_frees_box() {
     ];
     let got2 = run_native_vt(&w.boxes.host, &fns2, Some(&mut tables));
     assert_eq!(got2, 99);
-    assert_eq!(super::logged(), [1, 108], "uncalled Box<dyn Once2> drops A(1) once via dyn_glue then frees Box once");
+    assert_eq!(
+        super::logged(),
+        [1, 108],
+        "uncalled Box<dyn Once2> drops A(1) once via dyn_glue then frees Box once"
+    );
 }

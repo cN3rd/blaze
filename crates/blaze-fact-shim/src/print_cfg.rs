@@ -29,7 +29,9 @@ pub(super) fn answer(folder: &Path, args: &[&str], requested: Option<&str>) -> R
         }
         let mut env = Vec::new();
         for (key, value) in std::env::vars_os() {
-            if matches!(key.to_str(), Some("HOST" | "TARGET")) || key.as_encoded_bytes().starts_with(b"CARGO_CFG_") {
+            if matches!(key.to_str(), Some("HOST" | "TARGET"))
+                || key.as_encoded_bytes().starts_with(b"CARGO_CFG_")
+            {
                 let key = String::from_utf8(key.into_encoded_bytes())
                     .map_err(|cause| format!("non-UTF-8 cfg name: {}", cause.utf8_error()))?;
                 let value = String::from_utf8(value.into_encoded_bytes())
@@ -46,20 +48,17 @@ fn reply(args: &[&str], result: Result<(String, String), String>) -> Reply {
     match result {
         Ok((target, text)) => {
             let digest = reply_digest(0, text.as_bytes(), b"");
-            let key = blaze_ids::Hasher::new("blaze static rustc cfg 1").part(target.as_bytes()).id(&digest).finish();
+            let key = blaze_ids::Hasher::new("blaze static rustc cfg 1")
+                .part(target.as_bytes())
+                .id(&digest)
+                .finish();
             let subject = format!("{RUSTC_PROBE_PREFIX}{key:x}\n{digest:x}");
-            Reply {
-                answered: true, code: 0, subject, stdout: text,
-                stderr: String::new(),
-            }
+            Reply { answered: true, code: 0, subject, stdout: text, stderr: String::new() }
         }
         Err(why) => {
             let subject = format_rustc_subject(args);
             let stderr = format!("{SHIM_NAME}: `{}` refused: {why}\n", subject.replace('\n', " "));
-            Reply {
-                answered: false, code: REFUSED_CODE, subject,
-                stdout: String::new(), stderr,
-            }
+            Reply { answered: false, code: REFUSED_CODE, subject, stdout: String::new(), stderr }
         }
     }
 }
@@ -67,16 +66,19 @@ fn reply(args: &[&str], result: Result<(String, String), String>) -> Reply {
 // Only read the canonical, compiled-in pin format. Match whole target rows,
 // require both complete arrays and panic, and reject unexpected escapes.
 fn pinned(target: &str) -> Result<BTreeSet<String>, String> {
-    if target.is_empty() || target.starts_with('-')
+    if target.is_empty()
+        || target.starts_with('-')
         || !target.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     {
         return Err(format!("invalid rustc target {target:?}"));
     }
     let header = format!("\n  \"{target}\": {{\n");
-    let mut rows = [RUSTC_ANSWERS, OWN_TARGET_ANSWERS].into_iter()
-        .flat_map(|table| table.match_indices(header.as_str()).map(move |(pos, _)| table.get(pos..)));
+    let mut rows = [RUSTC_ANSWERS, OWN_TARGET_ANSWERS].into_iter().flat_map(|table| {
+        table.match_indices(header.as_str()).map(move |(pos, _)| table.get(pos..))
+    });
     let invalid = || format!("malformed pinned cfg for {target}");
-    let row = rows.next().ok_or_else(|| format!("no pinned cfg for {target}"))?.ok_or_else(invalid)?;
+    let row =
+        rows.next().ok_or_else(|| format!("no pinned cfg for {target}"))?.ok_or_else(invalid)?;
     if rows.next().is_some() {
         return Err(invalid());
     }
@@ -93,7 +95,10 @@ fn pinned(target: &str) -> Result<BTreeSet<String>, String> {
         let (_, list) = row.split_once(start.as_str()).ok_or_else(invalid)?;
         let (list, _) = list.split_once("\n   ],").ok_or_else(invalid)?;
         for line in list.split(",\n") {
-            let atom = line.strip_prefix("    \"").and_then(|s| s.strip_suffix('"')).ok_or_else(invalid)?;
+            let atom = line
+                .strip_prefix("    \"")
+                .and_then(|s| s.strip_suffix('"'))
+                .ok_or_else(invalid)?;
             let atom = atom.replace("\\\"", "\"");
             if atom.is_empty() || atom.contains(['\\', '\n']) {
                 return Err(invalid());
@@ -107,16 +112,25 @@ fn pinned(target: &str) -> Result<BTreeSet<String>, String> {
 // Mirror script::answer_rustc_print and pinned_cfg_text. The shared argv
 // classifier already consumes both spellings and rejects repeated targets.
 fn project<'e>(
-    args: &[&str], requested: Option<&str>, host: &str, env: impl Iterator<Item = (&'e str, &'e str)>,
+    args: &[&str],
+    requested: Option<&str>,
+    host: &str,
+    env: impl Iterator<Item = (&'e str, &'e str)>,
 ) -> Result<(String, String), String> {
     if args.iter().filter(|arg| **arg == "--print" || arg.starts_with("--print=")).count() != 1 {
         return Err("multiple --print requests".to_owned());
     }
     if args.iter().any(|arg| {
-        arg.starts_with("-C") || arg.starts_with("-Z") || arg.starts_with("--codegen")
-            || matches!(*arg, "--test" | "--cfg") || arg.starts_with("--cfg=")
+        arg.starts_with("-C")
+            || arg.starts_with("-Z")
+            || arg.starts_with("--codegen")
+            || matches!(*arg, "--test" | "--cfg")
+            || arg.starts_with("--cfg=")
             || arg.strip_prefix('-').is_some_and(|flags| {
-                flags.bytes().take_while(|b| matches!(*b, b'V' | b'v' | b'O' | b'g')).any(|b| b == b'O')
+                flags
+                    .bytes()
+                    .take_while(|b| matches!(*b, b'V' | b'v' | b'O' | b'g'))
+                    .any(|b| b == b'O')
             })
     }) {
         return Err("unsupported cfg-changing rustc flags".to_owned());
@@ -139,12 +153,16 @@ fn project<'e>(
             return Err("empty or repeated TARGET".to_owned());
         }
         if let Some(raw) = key.strip_prefix("CARGO_CFG_") {
-            if raw.is_empty() || raw == "_" || raw.as_bytes().first().is_some_and(u8::is_ascii_digit)
+            if raw.is_empty()
+                || raw == "_"
+                || raw.as_bytes().first().is_some_and(u8::is_ascii_digit)
                 || !raw.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
             {
                 return Err(format!("invalid cfg name {key:?}"));
             }
-            if value.chars().any(char::is_control) || (!value.is_empty() && value.split(',').any(str::is_empty)) {
+            if value.chars().any(char::is_control)
+                || (!value.is_empty() && value.split(',').any(str::is_empty))
+            {
                 return Err(format!("invalid cfg value for {key}"));
             }
             if vars.insert(raw.to_ascii_lowercase(), value).is_some() {
@@ -168,9 +186,20 @@ fn project<'e>(
     let mut lines = pinned(unit)?;
     let mut overrides = BTreeMap::new();
     for (name, value) in vars {
-        if matches!(name.as_str(), "target_arch" | "target_os" | "target_env" | "target_abi"
-            | "target_pointer_width" | "target_endian" | "target_vendor" | "target_family" | "unix" | "windows")
-            || name.starts_with("target_has_") || name == "target_thread_local"
+        if matches!(
+            name.as_str(),
+            "target_arch"
+                | "target_os"
+                | "target_env"
+                | "target_abi"
+                | "target_pointer_width"
+                | "target_endian"
+                | "target_vendor"
+                | "target_family"
+                | "unix"
+                | "windows"
+        ) || name.starts_with("target_has_")
+            || name == "target_thread_local"
         {
             let valid = if matches!(name.as_str(), "unix" | "windows") {
                 value.is_empty() && lines.contains(&name)
@@ -183,13 +212,17 @@ fn project<'e>(
                 lines.contains(&format!("{name}={value:?}"))
             };
             if !valid {
-                return Err(format!("CARGO_CFG_{}={value:?} contradicts {unit}", name.to_ascii_uppercase()));
+                return Err(format!(
+                    "CARGO_CFG_{}={value:?} contradicts {unit}",
+                    name.to_ascii_uppercase()
+                ));
             }
         } else {
             if (name == "panic" && !matches!(value, "abort" | "unwind"))
-                || (name == "target_feature" && !value.bytes().all(|b| {
-                    b.is_ascii_alphanumeric() || matches!(b, b',' | b'.' | b'_' | b'-')
-                }))
+                || (name == "target_feature"
+                    && !value.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b',' | b'.' | b'_' | b'-')
+                    }))
             {
                 return Err(format!("invalid CARGO_CFG_{}={value:?}", name.to_ascii_uppercase()));
             }
@@ -231,7 +264,9 @@ mod tests {
 
     fn probe(args: &[&str], env: &[(&str, &str)]) -> Reply {
         let result = match probe_ask::classify(args) {
-            Ok(Ask::Print { what: "cfg", target }) => project(args, target, HOST, env.iter().copied()),
+            Ok(Ask::Print { what: "cfg", target }) => {
+                project(args, target, HOST, env.iter().copied())
+            }
             Ok(Ask::Print { .. } | Ask::Version { .. } | Ask::Compile(_)) => panic!("expected cfg"),
             Err(_) => return fact_shim::ask("rustc", args, None),
         };
@@ -242,7 +277,8 @@ mod tests {
     fn empty_probe_host_never_defaults_to_the_cross_target() {
         let env = [("TARGET", WASM)];
         assert!(project(&["--print=cfg"], None, "", env.iter().copied()).is_err());
-        let explicit = project(&["--print=cfg", "--target", WASM], Some(WASM), "", env.iter().copied());
+        let explicit =
+            project(&["--print=cfg", "--target", WASM], Some(WASM), "", env.iter().copied());
         assert!(matches!(explicit, Ok((target, _)) if target == WASM));
         let env = [("TARGET", WASM), ("HOST", HOST)];
         let native = project(&["--print=cfg"], None, "", env.iter().copied());
@@ -286,17 +322,26 @@ mod tests {
             let refused = probe(&["--print=cfg"], env);
             assert!(!refused.answered && refused.code == REFUSED_CODE, "{env:?}");
         }
-        assert!(project(&["--target", WASM, "--print=cfg"], Some(WASM), "bad\nhost", [].into_iter()).is_err());
+        assert!(
+            project(&["--target", WASM, "--print=cfg"], Some(WASM), "bad\nhost", [].into_iter())
+                .is_err()
+        );
     }
 
     #[test]
     fn cross_cfg_defaults_to_host_and_only_overrides_the_served_target() {
         let env = [
-            ("HOST", HOST), ("TARGET", WASM), ("CARGO_CFG_TARGET_ARCH", "wasm32"),
-            ("CARGO_CFG_TARGET_FEATURE", "simd128,bulk-memory,simd128"), ("CARGO_CFG_CUSTOM", ""),
+            ("HOST", HOST),
+            ("TARGET", WASM),
+            ("CARGO_CFG_TARGET_ARCH", "wasm32"),
+            ("CARGO_CFG_TARGET_FEATURE", "simd128,bulk-memory,simd128"),
+            ("CARGO_CFG_CUSTOM", ""),
         ];
         let host = probe(&["--print=cfg"], &env);
-        assert_eq!(host.stdout.as_str(), probe(&["--target", HOST, "--print", "cfg"], &env).stdout.as_str());
+        assert_eq!(
+            host.stdout.as_str(),
+            probe(&["--target", HOST, "--print", "cfg"], &env).stdout.as_str()
+        );
         assert!(host.stdout.as_str().contains("target_arch=\"aarch64\"\n"));
         assert!(!host.stdout.as_str().contains("simd128"));
         let wasm = probe(&["--target", WASM, "--print=cfg"], &env);
@@ -310,9 +355,15 @@ mod tests {
         assert!(wasm.subject.as_str().ends_with(format!("\n{digest:x}").as_str()));
         assert!(text.ends_with('\n'));
         assert!(text.lines().zip(text.lines().skip(1)).all(|(a, b)| a < b));
-        for atom in ["custom", "target_arch=\"wasm32\"", "target_os=\"wasi\"", "target_env=\"p1\"",
-            "panic=\"abort\"", "target_feature=\"bulk-memory\"", "target_feature=\"simd128\""]
-        {
+        for atom in [
+            "custom",
+            "target_arch=\"wasm32\"",
+            "target_os=\"wasi\"",
+            "target_env=\"p1\"",
+            "panic=\"abort\"",
+            "target_feature=\"bulk-memory\"",
+            "target_feature=\"simd128\"",
+        ] {
             assert!(text.lines().any(|line| line == atom), "missing {atom}");
         }
         assert!(!text.contains("crt-static"));
@@ -325,7 +376,9 @@ mod tests {
     fn cfg_reads_both_pin_tables_and_empty_features_remove_defaults() {
         for table in [RUSTC_ANSWERS, OWN_TARGET_ANSWERS] {
             let mut count = 0;
-            for target in table.lines().filter_map(|line| line.strip_prefix("  \"")?.strip_suffix("\": {")) {
+            for target in
+                table.lines().filter_map(|line| line.strip_prefix("  \"")?.strip_suffix("\": {"))
+            {
                 let lines = pinned(target).expect("complete pin row");
                 assert!(lines.contains("fmt_debug=\"full\""));
                 assert!(lines.iter().any(|line| line.starts_with("target_arch=")));
@@ -333,7 +386,8 @@ mod tests {
             }
             assert!(count > 0);
         }
-        let native = probe(&["--print", "cfg"], &[("TARGET", HOST), ("CARGO_CFG_TARGET_FEATURE", "")]);
+        let native =
+            probe(&["--print", "cfg"], &[("TARGET", HOST), ("CARGO_CFG_TARGET_FEATURE", "")]);
         assert!(native.answered);
         assert!(!native.stdout.as_str().contains("target_feature"));
     }
@@ -341,10 +395,16 @@ mod tests {
     #[test]
     fn cfg_refusals_preserve_the_question_and_exit_code() {
         for args in [
-            &["--target", "--print=cfg"][..], &["--print=cfg", "--target"], &["--target=", "--print=cfg"],
-            &["--print=cfg", "--target=bogus"], &["--print=cfg", "--target", WASM, "--target", HOST],
-            &["--print=cfg", "--print", "cfg"], &["--print=cfg", "-gO"], &["--print=cfg", "--test"],
-            &["--cfg=foo", "--print=cfg"], &["--print=cfg", "-Ctarget-feature=+atomics"],
+            &["--target", "--print=cfg"][..],
+            &["--print=cfg", "--target"],
+            &["--target=", "--print=cfg"],
+            &["--print=cfg", "--target=bogus"],
+            &["--print=cfg", "--target", WASM, "--target", HOST],
+            &["--print=cfg", "--print", "cfg"],
+            &["--print=cfg", "-gO"],
+            &["--print=cfg", "--test"],
+            &["--cfg=foo", "--print=cfg"],
+            &["--print=cfg", "-Ctarget-feature=+atomics"],
         ] {
             let refused = probe(args, &[]);
             assert!(!refused.answered && refused.code == REFUSED_CODE, "{args:?}");

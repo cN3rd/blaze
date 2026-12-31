@@ -16,7 +16,8 @@ use crate::world::{ImplHeader, ImplPolarity, Question, Reads, Shape, World};
 
 /// A header can be present even when its trait's arity check met a hole.
 pub(crate) fn checked_header<'w, W: World>(
-    reads: &mut Reads<'w, W>, imp: ItemKey,
+    reads: &mut Reads<'w, W>,
+    imp: ItemKey,
 ) -> Result<ImplHeader<'w>, ResolveError> {
     let header = reads.impl_header(imp)?;
     if let Some(q) = reads.first_hole() {
@@ -25,8 +26,13 @@ pub(crate) fn checked_header<'w, W: World>(
     header.ok_or(ResolveError::Missing(Question::ImplHeader(imp)))
 }
 
-pub(crate) fn matches_drop(h: &ImplHeader<'_>, tr: ItemKey, adt: ItemKey) -> Result<bool, ResolveError> {
-    Ok(h.trait_ == Some(tr) && h.polarity == ImplPolarity::Positive
+pub(crate) fn matches_drop(
+    h: &ImplHeader<'_>,
+    tr: ItemKey,
+    adt: ItemKey,
+) -> Result<bool, ResolveError> {
+    Ok(h.trait_ == Some(tr)
+        && h.polarity == ImplPolarity::Positive
         && matches!(h.types.node(h.self_ty)?, PNode::Adt(k, _) if k == adt))
 }
 
@@ -35,7 +41,11 @@ pub(crate) fn matches_drop(h: &ImplHeader<'_>, tr: ItemKey, adt: ItemKey) -> Res
 /// ADT has none. Two such impls are a malformed library (coherence refuses the second):
 /// [`ResolveError::Overlap`] naming both. An impl the world lists but cannot describe is
 /// [`ResolveError::Missing`] naming its header.
-pub fn adt_drop_impl<W: World>(world: &W, drop_trait: ItemKey, adt: ItemKey) -> Result<Option<ItemKey>, ResolveError> {
+pub fn adt_drop_impl<W: World>(
+    world: &W,
+    drop_trait: ItemKey,
+    adt: ItemKey,
+) -> Result<Option<ItemKey>, ResolveError> {
     let mut reads = Reads::new_in(world);
     // An unmade bucket is a hole whose stand-in lists no impl: "no `Drop`" is no answer then.
     let impls = reads.impls_of(drop_trait, Shape::Adt(adt))?;
@@ -43,7 +53,9 @@ pub fn adt_drop_impl<W: World>(world: &W, drop_trait: ItemKey, adt: ItemKey) -> 
         return Err(ResolveError::Missing(q));
     }
     if let [imp] = impls {
-        if let (Some(cache), Some(scope)) = (world.obligation_cache(), world.impl_scope_fingerprint()) {
+        if let (Some(cache), Some(scope)) =
+            (world.obligation_cache(), world.impl_scope_fingerprint())
+        {
             return cache.drop_header(&mut reads, scope, drop_trait, adt, *imp);
         }
     }

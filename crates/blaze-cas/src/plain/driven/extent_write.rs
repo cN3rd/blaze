@@ -2,8 +2,8 @@
 //! writes, concurrent with sealing for large payloads. Both sync before the flip.
 use core::alloc::Allocator;
 
+use crate::instructions::{Done, Effect, Executor, Tag as EffectTag};
 use blaze_core::FileName;
-use crate::instructions::{Done, Executor, Effect, Tag as EffectTag};
 use blaze_ids::extent::STORE_EXTENT_ALIGNMENT;
 
 use blaze_keyed::{
@@ -81,12 +81,15 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         let second = if large { range.end } else { range.start };
         let mut tail = vec![0; len - second];
         let (key, desc) = if large {
-            let (left, right) = data.split_at(crate::round_up(crate::ceil_ratio(data.len(), 2), 4096));
+            let (left, right) =
+                data.split_at(crate::round_up(crate::ceil_ratio(data.len(), 2), 4096));
             let pieces = [
                 (STORE_EXTENT_ALIGNMENT, left.to_vec()),
                 (STORE_EXTENT_ALIGNMENT + (left.len() as u64), right.to_vec()),
             ];
-            self.write_pair(temp, pieces, || seal_segment_parts(ns, spec, &mut head, data, &mut tail))??
+            self.write_pair(temp, pieces, || {
+                seal_segment_parts(ns, spec, &mut head, data, &mut tail)
+            })??
         } else {
             let (payload, footer) = tail.split_at_mut(data.len());
             payload.copy_from_slice(data);
@@ -206,7 +209,10 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         match self.core.take_committed() {
             Some(Ok(_)) => Ok(loc.admitted(key)),
             Some(Err(why)) => self.abandon_extent(temp, why.into()),
-            None => self.abandon_extent(temp, StoreError::Unfinished { what: "publishing a mapped extent" }.into()),
+            None => self.abandon_extent(
+                temp,
+                StoreError::Unfinished { what: "publishing a mapped extent" }.into(),
+            ),
         }
     }
 
@@ -231,7 +237,10 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         if (bytes.len() as u64) != len {
             return Err(ExtentError::CorruptEnvelope);
         }
-        let range = spec.extent.checked_range(STORE_EXTENT_ALIGNMENT, len).ok_or_else(|| ExtentError::LengthOverflow)?;
+        let range = spec
+            .extent
+            .checked_range(STORE_EXTENT_ALIGNMENT, len)
+            .ok_or_else(|| ExtentError::LengthOverflow)?;
         fill(bytes.get_mut(range.clone()).ok_or(ExtentError::CorruptEnvelope)?)?;
         let (key, described) = seal_segment_in_place(ns, spec, bytes)?;
         let mut seg = Segment::of(&described, len);
@@ -260,11 +269,18 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
                 Probe::Hit(found) => {
                     let held = self.core.got(found);
                     // A merged record may include exactly one alignment pad.
-                    let len = prefix.len().checked_add(payload.len()).ok_or(ExtentError::LengthOverflow)?;
+                    let len = prefix
+                        .len()
+                        .checked_add(payload.len())
+                        .ok_or(ExtentError::LengthOverflow)?;
                     let padded = record_len(payload.len() as u64, true).map(|n| n as usize);
-                    if held.tag != EXTENT_TAG || self.core.placed(found).is_none()
+                    if held.tag != EXTENT_TAG
+                        || self.core.placed(found).is_none()
                         || (held.bytes.len() != len && Some(held.bytes.len()) != padded)
-                        || !held.bytes.strip_prefix(prefix).and_then(|rest| rest.strip_prefix(payload))
+                        || !held
+                            .bytes
+                            .strip_prefix(prefix)
+                            .and_then(|rest| rest.strip_prefix(payload))
                             .is_some_and(|pad| pad.iter().all(|&b| b == 0))
                     {
                         return Err(ExtentError::Conflict);
@@ -287,22 +303,29 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
             return Err(why);
         }
         #[cfg(test)]
-        if matches!(self.cut, Some(super::Cut::After(0))) && matches!(&why, ExtentError::Store(StoreError::Unfinished { .. })) {
+        if matches!(self.cut, Some(super::Cut::After(0)))
+            && matches!(&why, ExtentError::Store(StoreError::Unfinished { .. }))
+        {
             // The simulated process has stopped. A removal would run after the cut.
             return Err(why);
         }
         let doing = "removing a private extent";
-        let cleanup = match self.extent_effect(doing, |tag| Effect::Remove { file: temp.clone(), tag }) {
-            Ok(Done::Removed) => return Err(why),
-            Ok(other) => extent_io(doing, &temp, other),
-            Err(error) => error,
-        };
+        let cleanup =
+            match self.extent_effect(doing, |tag| Effect::Remove { file: temp.clone(), tag }) {
+                Ok(Done::Removed) => return Err(why),
+                Ok(other) => extent_io(doing, &temp, other),
+                Err(error) => error,
+            };
         tracing::warn!(target: "blaze_cas::plain", file = %temp, "extent admission failed ({why}), staging cleanup failed: {cleanup}");
         Err(why)
     }
 
     /// One driver-owned request at a time, disjoint from Plain's completion tags.
-    pub(super) fn extent_effect(&mut self, what: &'static str, ask: impl FnOnce(EffectTag) -> Effect) -> Result<Done, StoreError> {
+    pub(super) fn extent_effect(
+        &mut self,
+        what: &'static str,
+        ask: impl FnOnce(EffectTag) -> Effect,
+    ) -> Result<Done, StoreError> {
         let tag = EffectTag(self.driver_tags() + 2);
         // A stalled request can still deliver its mapping. Never accept that
         // mapping as the writable file for a subsequent admission.
@@ -312,7 +335,8 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         let cleaning_broken_store = self.core.broken().is_some();
         self.effects.push(ask(tag));
         let result = self.run(what);
-        let done = self.own.iter().position(|c| c.tag == tag).map(|at| self.own.swap_remove(at).done);
+        let done =
+            self.own.iter().position(|c| c.tag == tag).map(|at| self.own.swap_remove(at).done);
         // run reports a pre-existing store failure even after completing
         // Remove. The caller already holds that failure and needs Remove's
         // actual result to diagnose a second failure during cleanup.

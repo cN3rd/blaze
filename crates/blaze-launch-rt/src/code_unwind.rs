@@ -119,9 +119,12 @@ mod tests {
     #[test]
     fn the_entry_is_registered_before_the_word_is_published() {
         assert_eq!(first_unwind_without_entry(Plant::None), None);
-        let caught = first_unwind_without_entry(Plant::RegisterAfterStore).expect("the plant is caught");
+        let caught =
+            first_unwind_without_entry(Plant::RegisterAfterStore).expect("the plant is caught");
         assert_eq!(caught, 3);
-        println!("publish: the entry is registered before the word at every point; registration after the store caught after step {caught}");
+        println!(
+            "publish: the entry is registered before the word at every point; registration after the store caught after step {caught}"
+        );
     }
 
     /// The symbols the unwind path calls are in the process (rule `macos-private-apis` asks

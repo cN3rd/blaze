@@ -57,9 +57,16 @@ fn a_pass_a_failure_and_a_hang() {
     let _ = std::fs::remove_dir_all(&base);
     let said = String::from_utf8_lossy(&output.stdout);
     let errors = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "a failing suite fails the command\n{said}\n{errors}");
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "a failing suite fails the command\n{said}\n{errors}"
+    );
     assert!(said.contains("test result: FAILED. ran 3: 1 passed, 2 failed"), "{said}\n{errors}");
-    assert!(said.contains("FAILED tests::fails: panicked") && said.contains("one and one"), "{said}");
+    assert!(
+        said.contains("FAILED tests::fails: panicked") && said.contains("one and one"),
+        "{said}"
+    );
     assert!(said.contains("1 killed past its deadline: tests::hangs"), "{said}");
     assert!(!said.contains("NOT RUN"), "{said}");
 }

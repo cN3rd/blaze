@@ -7,7 +7,6 @@
 //! Built as branchless scalar LIR operations from the Arm Architecture Reference Manual
 //! `PolynomialMult` definition so every backend and the LIR reference evaluator compute exact bits.
 
-
 use blaze_lir::builder::Sink;
 use blaze_lir::{Builder, Flags, Op, Ty, Value};
 
@@ -195,7 +194,10 @@ mod tests {
         assert_eq!(Target::Pmull(PmullFn::Pmull64).link_name(), "llvm.aarch64.neon.pmull64");
 
         assert_eq!(named("llvm.aarch64.neon.pmull.v8i16"), Some(PmullFn::PmullV8I16));
-        assert_eq!(target_named("llvm.aarch64.neon.pmull.v8i16"), Ok(Target::Pmull(PmullFn::PmullV8I16)));
+        assert_eq!(
+            target_named("llvm.aarch64.neon.pmull.v8i16"),
+            Ok(Target::Pmull(PmullFn::PmullV8I16))
+        );
         assert_eq!(Target::Pmull(PmullFn::PmullV8I16).link_name(), "llvm.aarch64.neon.pmull.v8i16");
 
         let pairs64 = [
@@ -211,14 +213,25 @@ mod tests {
             let want = ref_pmull64(a, b);
             assert_eq!(got, want, "pmull64({a:#x}, {b:#x})");
             #[cfg(all(target_arch = "aarch64", target_feature = "aes"))]
-            #[expect(unsafe_code, reason = "compare with hardware polynomial multiplication on AES-enabled AArch64")]
+            #[expect(
+                unsafe_code,
+                reason = "compare with hardware polynomial multiplication on AES-enabled AArch64"
+            )]
             unsafe {
                 let hw = core::arch::aarch64::vmull_p64(a, b);
                 assert_eq!(got, hw, "hw mismatch pmull64({a:#x}, {b:#x})");
             }
         }
 
-        let pairs8 = [(0u8, 0u8), (1, 1), (0b11, 0b11), (0x80, 0x80), (0xff, 0xff), (0x5a, 0xa5), (0x1b, 0x73)];
+        let pairs8 = [
+            (0u8, 0u8),
+            (1, 1),
+            (0b11, 0b11),
+            (0x80, 0x80),
+            (0xff, 0xff),
+            (0x5a, 0xa5),
+            (0x1b, 0x73),
+        ];
         for (a, b) in pairs8 {
             let got = run_pmull8_lir(a, b);
             let want = ref_pmull8(a, b);

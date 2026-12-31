@@ -79,7 +79,8 @@ pub fn statics_of_path(path: &str) -> u16 {
         return 0;
     };
     let in_crate = |name: &str| {
-        rest.strip_prefix(name).is_some_and(|after| after.starts_with('/') || after.starts_with('\\'))
+        rest.strip_prefix(name)
+            .is_some_and(|after| after.starts_with('/') || after.starts_with('\\'))
     };
     let mut mask = if in_crate("blaze-own") { BLAZE_OWN } else { 0 };
     for (at, row) in ALLOWED_STATICS.iter().enumerate() {

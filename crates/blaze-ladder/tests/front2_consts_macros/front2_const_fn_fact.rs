@@ -57,10 +57,17 @@ fn shelf() -> String {
 /// The real command's front over one `src/main.rs`: `Ok(())` or the refusal, on one line.
 fn build(edition: &str, text: &str) -> Result<(), String> {
     let shelf = shelf();
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [SourceFile { path: "src/main.rs", text }];
-    let new = NewFront { package: "fnfact", edition, shelf: Some(&shelf), overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "fnfact",
+        edition,
+        shelf: Some(&shelf),
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -71,7 +78,10 @@ fn build(edition: &str, text: &str) -> Result<(), String> {
 /// `P(3)` in a body static: a tuple struct's constructor is const.
 #[test]
 fn body_static_calls_a_tuple_ctor() {
-    let got = build("2024", "struct P(u8);\n\nfn main() {\n    static L: P = P(3);\n    let _kept = &L;\n}\n");
+    let got = build(
+        "2024",
+        "struct P(u8);\n\nfn main() {\n    static L: P = P(3);\n    let _kept = &L;\n}\n",
+    );
     note(&format!("tuple ctor: {}", got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")));
     assert_eq!(got, Ok(()), "a tuple struct's ctor is const");
 }
@@ -80,8 +90,14 @@ fn body_static_calls_a_tuple_ctor() {
 /// the shape of protobuf's `SpecialFields::new()` and alloc's `Vec::new()`.
 #[test]
 fn body_static_calls_another_crates_const_fn() {
-    let got = build("2024", "fn main() {\n    static L: std::grant::Param = std::grant::Param::new(\"out\", std::grant::Kind::Out);\n    let _kept = &L;\n}\n");
-    note(&format!("other crate's const fn: {}", got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")));
+    let got = build(
+        "2024",
+        "fn main() {\n    static L: std::grant::Param = std::grant::Param::new(\"out\", std::grant::Kind::Out);\n    let _kept = &L;\n}\n",
+    );
+    note(&format!(
+        "other crate's const fn: {}",
+        got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")
+    ));
     assert_eq!(got, Ok(()), "`Param::new` is a `const fn` of bstd");
 }
 
@@ -93,8 +109,14 @@ fn body_static_calls_another_crates_const_fn() {
 /// "its kind is not known: its head was not read: no text is held for it".
 #[test]
 fn static_calls_a_const_fn_declared_in_a_body() {
-    let got = build("2024", "const fn three() -> u8 {\n    const fn inner() -> u8 {\n        3\n    }\n    inner()\n}\n\nstatic L: u8 = three();\n\nfn main() {\n    let _kept = &L;\n}\n");
-    note(&format!("const fn declared in a body: {}", got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")));
+    let got = build(
+        "2024",
+        "const fn three() -> u8 {\n    const fn inner() -> u8 {\n        3\n    }\n    inner()\n}\n\nstatic L: u8 = three();\n\nfn main() {\n    let _kept = &L;\n}\n",
+    );
+    note(&format!(
+        "const fn declared in a body: {}",
+        got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")
+    ));
     assert_eq!(got, Ok(()), "a `const fn` declared in a body is const");
 }
 
@@ -106,7 +128,10 @@ fn static_calls_a_const_fn_a_macro_declared_in_a_body() {
         "2024",
         "macro_rules! checked {\n    ($e:expr) => {{\n        const fn check(x: u8) -> u8 {\n            x\n        }\n        check($e)\n    }};\n}\n\nconst fn three() -> u8 {\n    checked!(3)\n}\n\nstatic L: u8 = three();\n\nfn main() {\n    let _kept = &L;\n}\n",
     );
-    note(&format!("const fn a macro declared in a body: {}", got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")));
+    note(&format!(
+        "const fn a macro declared in a body: {}",
+        got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")
+    ));
     assert_eq!(got, Ok(()), "a `const fn` a macro call declared in a body is const");
 }
 
@@ -116,9 +141,12 @@ fn static_calls_a_const_fn_a_macro_declared_in_a_body() {
 fn body_static_calls_an_unmarked_function_by_edition() {
     let source = "fn three() -> u8 {\n    3\n}\n\nfn main() {\n    static L: u8 = three();\n    let _kept = &L;\n}\n";
     let got = build("2024", source);
-    let Err(e) = got else { panic!("a call of a fn that is not `const` in a static's initializer is an error") };
+    let Err(e) = got else {
+        panic!("a call of a fn that is not `const` in a static's initializer is an error")
+    };
     assert!(
-        e.contains(blaze_typeck::DiagCode::NonConstCall.code()) || e.contains("which is not a `const fn`"),
+        e.contains(blaze_typeck::DiagCode::NonConstCall.code())
+            || e.contains("which is not a `const fn`"),
         "expected non-const call refusal from the checker or evaluator: {e}"
     );
     assert!(e.contains("three"), "the refusal names the callee by its path: {e}");
@@ -133,11 +161,18 @@ fn body_static_calls_an_unmarked_function_by_edition() {
 #[test]
 fn ctors_without_rows_and_a_missing_fact() {
     let shelf = shelf();
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let text = "struct P(u8);\n\nenum E {\n    A(u8),\n}\n\nfn main() {}\n";
     let files = [SourceFile { path: "src/main.rs", text }];
-    let new = NewFront { package: "fnfact", edition: "2024", shelf: Some(&shelf), overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "fnfact",
+        edition: "2024",
+        shelf: Some(&shelf),
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -147,30 +182,48 @@ fn ctors_without_rows_and_a_missing_fact() {
     let store = Store::new(front.index.lang("sized"), front.frame);
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Types, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let (p, e) = (lib("P"), lib("E"));
     // `P(..)`: the struct's `Ctor` member, as heads.rs files it, with no ctor row.
     let pk = front.keys.item(p).must("P's key");
     let ctor = front.keys.member(pk, MemberKind::Ctor, "").must("P's ctor key");
     assert!(store.ctors.get(&ctor).is_none(), "the fresh store holds no ctor row for P");
-    assert_eq!(fn_fact(&names, &front.keys, &front.index, &store, ctor), FnKind::Ctor { adt: pk, variant: 0 });
+    assert_eq!(
+        fn_fact(&names, &front.keys, &front.index, &store, ctor),
+        FnKind::Ctor { adt: pk, variant: 0 }
+    );
 
     // `E::A(..)`: the variant's own key, with no ctor row.
-    let a = NamesSource::variants(&names, e).and_then(|vs| vs.iter().find(|v| v.name == "A")).map(|v| v.key).must("E::A in the names library");
+    let a = NamesSource::variants(&names, e)
+        .and_then(|vs| vs.iter().find(|v| v.name == "A"))
+        .map(|v| v.key)
+        .must("E::A in the names library");
     let ak = front.keys.item(a).must("E::A's key");
     assert!(store.ctors.get(&ak).is_none(), "the fresh store holds no ctor row for E::A");
-    assert_eq!(fn_fact(&names, &front.keys, &front.index, &store, ak), FnKind::Ctor { adt: checker_of(e), variant: 0 });
+    assert_eq!(
+        fn_fact(&names, &front.keys, &front.index, &store, ak),
+        FnKind::Ctor { adt: checker_of(e), variant: 0 }
+    );
     note("ctor rows absent: struct P and variant E::A answered as ctors");
 
     // A key in no crate's prefix and in no row: nothing files it.
     let nobody = ItemKey(0xffff_ffff_ffff_ffff_0000_0000_0000_0001);
     let got = fn_fact(&names, &front.keys, &front.index, &store, nobody);
-    assert_eq!(got, FnKind::Missing(Fact::Origin), "a key nothing files is the gap Origin, never `NotConst`");
+    assert_eq!(
+        got,
+        FnKind::Missing(Fact::Origin),
+        "a key nothing files is the gap Origin, never `NotConst`"
+    );
     note(&format!("gap: {got:?}: {}", Fact::Origin));
 }
 
@@ -187,6 +240,9 @@ fn array_length_calls_an_intrinsic_with_a_body() {
         "2024",
         "#![feature(core_intrinsics)]\n\nfn main() {\n    static D: [u8; u32::MAX.ilog(16) as usize + 1] = [0; 8];\n    static K: [u8; core::intrinsics::is_val_statically_known(3u8) as usize] = [];\n    let _kept = (&D, &K);\n}\n",
     );
-    note(&format!("intrinsic with a body: {}", got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")));
+    note(&format!(
+        "intrinsic with a body: {}",
+        got.as_ref().map_or_else(|e| e.as_str(), |()| "ok")
+    ));
     assert_eq!(got, Ok(()), "an intrinsic with a body is that body in a constant");
 }

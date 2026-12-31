@@ -20,10 +20,10 @@
 
 use std::{alloc::Global, time::Duration};
 
-use blaze_core::{FileName, wait::Deadline};
-use crate::storage::{Faults};
-use crate::instructions::{Completion, Done, Executor, Effect, Tag as EffectTag};
+use crate::instructions::{Completion, Done, Effect, Executor, Tag as EffectTag};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
+use blaze_core::{FileName, wait::Deadline};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag},
@@ -82,7 +82,9 @@ pub(super) fn key(n: u32) -> Key {
 /// Record `n`'s one value: 40 to 440 bytes; a dead one ([`dead`]) 2,000 more.
 pub(super) fn value(n: u32) -> Vec<u8> {
     let long = if (DEAD_FROM..DEAD_FROM + DEAD).contains(&n) { 2000 } else { 0 };
-    (0..40 + long + ((n as usize) * 37) % 400).map(|i| (n as usize).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..40 + long + ((n as usize) * 37) % 400)
+        .map(|i| (n as usize).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0])
+        .collect()
 }
 
 const PLAIN_FROM: u32 = 10_000;
@@ -148,11 +150,18 @@ impl<'f> World<'f> {
 
     /// One command: `puts` then `roots` (each given the store), one slice folded when `fold`,
     /// the lease let go of, one commit.
-    pub(super) fn command(&mut self, puts: &[u32], roots: impl FnOnce(&mut Store<'f>) -> Result<(), String>, fold: bool) -> Result<(), String> {
+    pub(super) fn command(
+        &mut self,
+        puts: &[u32],
+        roots: impl FnOnce(&mut Store<'f>) -> Result<(), String>,
+        fold: bool,
+    ) -> Result<(), String> {
         let mut store = self.open(self.plant)?;
         let mut effects = Vec::new();
         for &n in puts {
-            store.put(key(n), Namespace::LOCAL, TAG, &value(n)).map_err(|why| super::oracle_text(&format!("a put of record {n}"), why))?;
+            store
+                .put(key(n), Namespace::LOCAL, TAG, &value(n))
+                .map_err(|why| super::oracle_text(&format!("a put of record {n}"), why))?;
         }
         roots(&mut store)?;
         if fold {
@@ -178,11 +187,15 @@ impl<'f> World<'f> {
             self.sim.submit(&mut effects);
             self.sim.poll(&mut done, Deadline::after(self.sim.now(), Duration::from_secs(1)));
         }
-        let Some(Completion { done: Done::Listed(listed), .. }) = done.pop() else { panic!("a listing") };
-        listed.into_iter().filter(|(name, meta)| !meta.dir && name.as_str().contains("/seg-"))
-            .fold((0u64, 0u64), |(bytes, count), (name, _)| {
+        let Some(Completion { done: Done::Listed(listed), .. }) = done.pop() else {
+            panic!("a listing")
+        };
+        listed.into_iter().filter(|(name, meta)| !meta.dir && name.as_str().contains("/seg-")).fold(
+            (0u64, 0u64),
+            |(bytes, count), (name, _)| {
                 (bytes + (self.sim.contents(&name).len() as u64), count + 1)
-            })
+            },
+        )
     }
 }
 
@@ -207,15 +220,23 @@ pub(super) fn readable(
 
 /// The live bytes: each record reached (its aligned payload and index entry), the roots' and
 /// the index's records too, read in a fresh reader.
-fn live_bytes(w: &mut World<'_>, records: impl Iterator<Item = u32>, extra: &[Key]) -> Result<u64, String> {
+fn live_bytes(
+    w: &mut World<'_>,
+    records: impl Iterator<Item = u32>,
+    extra: &[Key],
+) -> Result<u64, String> {
     let r = w.open(Plant::None)?;
     let mut live = 0u64;
     for k in records.map(key).chain(extra.iter().copied()) {
-        let Some(got) = r.get(&k) else { return Err(format!("a live record {:?} does not read", k.0)) };
+        let Some(got) = r.get(&k) else {
+            return Err(format!("a live record {:?} does not read", k.0));
+        };
         live += aligned(got.bytes.len() as u64) + (ENTRY as u64);
     }
     for (_, root) in r.roots() {
-        let Some(got) = r.get(&root) else { return Err("a root's record does not read".to_owned()) };
+        let Some(got) = r.get(&root) else {
+            return Err("a root's record does not read".to_owned());
+        };
         live += aligned(got.bytes.len() as u64) + (ENTRY as u64);
     }
     Ok(live)
@@ -239,9 +260,15 @@ fn history(plant: Plant, root: &Global) -> Result<Vec<String>, String> {
         &puts,
         |store| {
             let at = store.index(&named).map_err(|why| format!("the index: {why}"))?;
-            store.root_through("program", &[at], ROOT_LIFE_NS).map_err(|why| format!("the program's root: {why}"))?;
-            store.root_through("toolchain", &[at], 2 * ROOT_LIFE_NS).map_err(|why| format!("the toolchain's root: {why}"))?;
-            store.root_for("plain", &direct, ROOT_LIFE_NS).map_err(|why| format!("the plain root: {why}"))?;
+            store
+                .root_through("program", &[at], ROOT_LIFE_NS)
+                .map_err(|why| format!("the program's root: {why}"))?;
+            store
+                .root_through("toolchain", &[at], 2 * ROOT_LIFE_NS)
+                .map_err(|why| format!("the toolchain's root: {why}"))?;
+            store
+                .root_for("plain", &direct, ROOT_LIFE_NS)
+                .map_err(|why| format!("the plain root: {why}"))?;
             index = Some(at);
             Ok(())
         },
@@ -251,10 +278,20 @@ fn history(plant: Plant, root: &Global) -> Result<Vec<String>, String> {
     {
         let r = w.open(Plant::None)?;
         match r.get(&index) {
-            Some(got) if ReservedTag::Index.is(got.tag) && got.bytes.len() == (PROGRAM as usize) * 32 => {}
-            other => problems.push(format!("the index does not read as an index of {PROGRAM} keys: {:?}", other.map(|it| (it.tag, it.bytes.len())))),
+            Some(got)
+                if ReservedTag::Index.is(got.tag) && got.bytes.len() == (PROGRAM as usize) * 32 => {
+            }
+            other => problems.push(format!(
+                "the index does not read as an index of {PROGRAM} keys: {:?}",
+                other.map(|it| (it.tag, it.bytes.len()))
+            )),
         }
-        let indexed = r.roots().into_iter().filter(|(name, _)| name == "program" || name == "toolchain").filter(|(_, root)| r.get(root).is_some_and(|it| ReservedTag::IndexedRoot.is(it.tag))).count();
+        let indexed = r
+            .roots()
+            .into_iter()
+            .filter(|(name, _)| name == "program" || name == "toolchain")
+            .filter(|(_, root)| r.get(root).is_some_and(|it| ReservedTag::IndexedRoot.is(it.tag)))
+            .count();
         if indexed != 2 {
             problems.push(format!("{indexed} of the two indexed roots are filed as indexed roots"));
         }
@@ -273,7 +310,11 @@ fn history(plant: Plant, root: &Global) -> Result<Vec<String>, String> {
     }
     let lost = unreadable(&mut w, program().chain(plain()))?;
     if !lost.is_empty() {
-        problems.push(format!("{} records a live root reaches do not read back after the sweep (first: {})", lost.len(), lost[0]));
+        problems.push(format!(
+            "{} records a live root reaches do not read back after the sweep (first: {})",
+            lost.len(),
+            lost[0]
+        ));
     }
     let kept = readable(&mut w, dead())?;
     if !kept.is_empty() {
@@ -282,10 +323,14 @@ fn history(plant: Plant, root: &Global) -> Result<Vec<String>, String> {
     // A scanned fold unlinks what the earlier slices retired, a grace later.
     w.sim.advance(Duration::from_nanos(GRACE_NS) + MINUTE);
     let scanned_ns = w.sim.wall_ns();
-    w.command(&[], |store| {
-        store.set_external_reader_since(None, scanned_ns);
-        Ok(())
-    }, true)?;
+    w.command(
+        &[],
+        |store| {
+            store.set_external_reader_since(None, scanned_ns);
+            Ok(())
+        },
+        true,
+    )?;
     if problems.is_empty() {
         let live = live_bytes(&mut w, program().chain(plain()), &[index])?;
         let (disk, segments) = w.disk();
@@ -312,7 +357,8 @@ fn history(plant: Plant, root: &Global) -> Result<Vec<String>, String> {
     }
     let kept = readable(&mut w, program())?;
     if !kept.is_empty() {
-        problems.push(format!("{} records of an index no unexpired root names were kept", kept.len()));
+        problems
+            .push(format!("{} records of an index no unexpired root names were kept", kept.len()));
     }
     Ok(problems)
 }
@@ -328,7 +374,9 @@ fn an_indexed_root_keeps_what_its_indexes_hold() {
     {
         let problems = must_ok(history(Plant::None, &root), "run indexed root history");
         assert!(problems.is_empty(), "{:?}", problems.as_slice());
-        std::println!("indexed roots: {PROGRAM} records through one index kept by 2 roots; {DEAD} dead swept; expiry lets go");
+        std::println!(
+            "indexed roots: {PROGRAM} records through one index kept by 2 roots; {DEAD} dead swept; expiry lets go"
+        );
     }
 }
 

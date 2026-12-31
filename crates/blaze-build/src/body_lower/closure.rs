@@ -1,12 +1,11 @@
-
-use blaze_typeck::typed_body::{AirTy, BlockKind, CalleeId, Local, Operand, PlaceId, Proj, Value};
 use alloc::vec::Vec;
 use blaze_typeck::env_fields::{Cover, PathError, Step, cover, use_path};
+use blaze_typeck::typed_body::{AirTy, BlockKind, CalleeId, Local, Operand, PlaceId, Proj, Value};
 use blaze_typeck::{CaptureKind, Expr, ExprId, Mutbl, PNode, Pat, PatId, Stmt, UsingParam};
 
 use super::{
-    AbiParamTy, AllocRegionId, BuildError, FnTrait, Lower, NonParamLocalKind, OriginRegion, RefTarget,
-    WRONG_ALLOC_DROP, closure_method_instance, ix, malformed,
+    AbiParamTy, AllocRegionId, BuildError, FnTrait, Lower, NonParamLocalKind, OriginRegion,
+    RefTarget, WRONG_ALLOC_DROP, closure_method_instance, ix, malformed,
 };
 
 #[derive(Clone, Copy)]
@@ -29,8 +28,12 @@ pub(super) enum CaptureReceiver {
 }
 
 impl Lower<'_, '_, '_, '_, '_, '_> {
-    pub(super) fn closure(&mut self, expr: ExprId, which: FnTrait, owner_alloc: OwnerAlloc) -> Result<(), BuildError>
-{
+    pub(super) fn closure(
+        &mut self,
+        expr: ExprId,
+        which: FnTrait,
+        owner_alloc: OwnerAlloc,
+    ) -> Result<(), BuildError> {
         let Expr::Closure { body, params, is_async, .. } = self.expr(expr)? else {
             return Err(malformed("an AIR closure entry with a non-closure expression"));
         };
@@ -55,11 +58,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             stored.push(self.ground_row(wrapped)?);
             referents.push((field, wrapped, referent));
         }
-        let fields = self
-            .subst
-            .ground
-            .intern_list(&stored)
-            .map_err(BuildError::Erasure)?;
+        let fields = self.subst.ground.intern_list(&stored).map_err(BuildError::Erasure)?;
         let storage = self.new_type(PNode::Tuple(fields))?;
         let receiver = match which {
             FnTrait::Fn => self.new_type(PNode::Ref(Mutbl::Not, closure_pty))?,
@@ -79,7 +78,11 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             .iter()
             .position(|&e| e == expr)
             .ok_or(malformed("a closure without a checked signature"))?;
-        let sig = *self.checked.closures.column::<2>().get(sig_row)
+        let sig = *self
+            .checked
+            .closures
+            .column::<2>()
+            .get(sig_row)
             .ok_or(malformed("a missing closure signature type"))?;
         let sig = self.check_type(sig)?;
         let PNode::FnPtr(sig_items, _) = self.node(sig)? else {
@@ -87,13 +90,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         };
         let mut param_tys = Vec::with_capacity(pats.len());
         {
-            let list = self
-                .subst
-                .ground
-                .view()
-                .list(sig_items)
-                .map_err(BuildError::Erasure)?;
-            let (_, inputs) = list.split_last().ok_or(malformed("a closure signature without its output"))?;
+            let list = self.subst.ground.view().list(sig_items).map_err(BuildError::Erasure)?;
+            let (_, inputs) =
+                list.split_last().ok_or(malformed("a closure signature without its output"))?;
             if inputs.len() != pats.len() {
                 return Err(malformed("a closure's signature arity does not match its parameters"));
             }
@@ -174,7 +173,12 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         // fields for nested closures. A declaration region only tells us
         // where a local was introduced, never whether it is the provider.
         self.captured_allocator(expr, |_, source| {
-            Ok(self.work.alloc_scopes.iter().rev().find(|s| s.source == source)
+            Ok(self
+                .work
+                .alloc_scopes
+                .iter()
+                .rev()
+                .find(|s| s.source == source)
                 .map(|scope| (source, scope.region)))
         })
     }
@@ -214,7 +218,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         &mut self,
         expr: ExprId,
         receiver: CaptureReceiver,
-        owner_alloc: OwnerAlloc
+        owner_alloc: OwnerAlloc,
     ) -> Result<(), BuildError> {
         let provider = self.captured_allocator(expr, |pat, source| {
             // A parameter named alloc (including &mut T) is not sufficient.
@@ -253,10 +257,14 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             let place = self.captured_alloc_local(source, expr, receiver)?;
             self.set_entry_alloc_scope((source, place))?;
         }
-        let owned = matches!(receiver, CaptureReceiver::Closure(FnTrait::FnOnce) | CaptureReceiver::Coroutine);
+        let owned = matches!(
+            receiver,
+            CaptureReceiver::Closure(FnTrait::FnOnce) | CaptureReceiver::Coroutine
+        );
         // The live stack unwinds in reverse. Match tuple field order.
         for index in (0..self.work.capture_fields.len()).rev() {
-            let capture = self.work.capture_fields.get(index).ok_or(malformed("a capture field"))?;
+            let capture =
+                self.work.capture_fields.get(index).ok_or(malformed("a capture field"))?;
             let CapturePlace { field, referent } =
                 *self.work.captures.get(index).ok_or(malformed("a captured place"))?;
             if owned && capture.how == CaptureKind::ByValue {
@@ -277,13 +285,17 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         &mut self,
         source: PlaceId,
         expr: ExprId,
-        receiver: CaptureReceiver
+        receiver: CaptureReceiver,
     ) -> Result<PlaceId, BuildError> {
         let ty = self.place_row(source)?.ty;
         if crate::body_layout::is_canonical_alloc(
-            self.adts.type_names(), self.ground_row(ty)?, self.subst.ground.view(),
-        )? || matches!(self.consume(source)?, Operand::Copy(_)) {
-            let dest = self.local_with_identity(ty, NonParamLocalKind::Temp(expr.0), true, None, None)?;
+            self.adts.type_names(),
+            self.ground_row(ty)?,
+            self.subst.ground.view(),
+        )? || matches!(self.consume(source)?, Operand::Copy(_))
+        {
+            let dest =
+                self.local_with_identity(ty, NonParamLocalKind::Temp(expr.0), true, None, None)?;
             match receiver {
                 CaptureReceiver::Closure(_) => {
                     // The receiver is initialized here, before any body moves.
@@ -343,18 +355,26 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             return Ok(None);
         }
         let projection_error = |error| match error {
-            PathError::TooDeep => self.unsupported(expr, "a capture exceeding the projection depth limit"),
-            PathError::NoFieldRow(field) => self.unsupported(field, "a captured field without a field row"),
+            PathError::TooDeep => {
+                self.unsupported(expr, "a capture exceeding the projection depth limit")
+            }
+            PathError::NoFieldRow(field) => {
+                self.unsupported(field, "a captured field without a field row")
+            }
             PathError::Malformed(at) => self.unsupported(at, "a malformed capture projection"),
         };
-        let Some(path) = use_path(self.body, self.checked, expr, adjusted).map_err(projection_error)? else {
+        let Some(path) =
+            use_path(self.body, self.checked, expr, adjusted).map_err(projection_error)?
+        else {
             return Ok(None);
         };
         let path = match field {
             Some(step) => path.with_step(step).map_err(projection_error)?,
             None => path,
         };
-        let capture = |index: usize| self.work.captures.get(index).ok_or(malformed("an AIR closure capture index"));
+        let capture = |index: usize| {
+            self.work.captures.get(index).ok_or(malformed("an AIR closure capture index"))
+        };
         Ok(match cover(self.checked, &self.work.capture_fields, &path) {
             Cover::Exact(index) => Some(capture(index)?.referent),
             Cover::RefOf(index) => Some(capture(index)?.field),
@@ -366,8 +386,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         &mut self,
         expr: ExprId,
         ty: AirTy,
-    ) -> Result<(CalleeId, Operand), BuildError>
-{
+    ) -> Result<(CalleeId, Operand), BuildError> {
         let PNode::Closure { owner, ordinal, .. } = self.node(ty)? else {
             return Err(malformed("an AIR closure call with a non-closure callee"));
         };
@@ -377,10 +396,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             .closure(owner, ordinal)
             .ok_or(BuildError::ClosureOwnerUnchecked { owner, ordinal })?;
         let closure = self.ground_row(ty)?;
-        let instance = closure_method_instance(
-            closure, facts.kind, self.subst.ground, self.adts
-        )
-        .map_err(|mut error| {
+        let instance = closure_method_instance(closure, facts.kind, self.subst.ground, self.adts)
+            .map_err(|mut error| {
             if let BuildError::NoLangFn { expr: site, .. } = &mut error {
                 *site = Some(expr);
             }

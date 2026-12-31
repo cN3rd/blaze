@@ -8,7 +8,6 @@
 //! without a loop-carried argument, a memory escape, or a capture. We reject
 //! all three. The slot is per call site, and any initialization stays *at* it.
 
-
 use super::{
     SimplifyError,
     dce::{
@@ -127,7 +126,6 @@ fn analyze(
     edits: &[Edit],
     refused: &mut [Refusal],
 ) -> Option<()> {
-
     // Every block on a cycle lies in the RPO interval of a retreating
     // edge. Overestimate those intervals even for irreducible control flow.
     // Confine a loan created there to its defining block, including its free.
@@ -445,7 +443,6 @@ pub fn stack_promo(
     view: View<'_>,
     classify: impl Fn(u32, usize) -> StackAllocRole,
 ) -> Result<StackPromoOutput, SimplifyError> {
-
     let invalid =
         |inst| SimplifyError::Refused { inst, what: "stack promotion index outside its column" };
     let mut stats = StackPromoStats::default();
@@ -838,8 +835,7 @@ mod tests {
     fn differential(case: Case, examples: &[(u128, u128)]) {
         let input = program(case);
         let view = input.view();
-        let out =
-            must_ok(stack_promo(view, |id, _| classify(view, case, id)));
+        let out = must_ok(stack_promo(view, |id, _| classify(view, case, id)));
         assert_eq!(out.stats.candidates, 1);
         assert_eq!(out.stats.promoted, 1);
         assert_eq!(out.stats.deallocs_elided, 1);
@@ -864,8 +860,7 @@ mod tests {
     fn refused(case: Case) {
         let input = program(case);
         let view = input.view();
-        let out =
-            must_ok(stack_promo(view, |id, _| classify(view, case, id)));
+        let out = must_ok(stack_promo(view, |id, _| classify(view, case, id)));
         assert_eq!(out.stats.candidates, 1, "{case:?}");
         assert_eq!(out.stats.promoted, 0, "{case:?}");
         assert_eq!(out.stats.deallocs_elided, 0);
@@ -917,10 +912,7 @@ mod tests {
         b.ret(&[word]);
         let input = must_ok(b.finish_checked());
         let view = input.view();
-        let out = must_ok(stack_promo(
-            view,
-            |id, _| classify(view, Case::Zeroed, id),
-        ));
+        let out = must_ok(stack_promo(view, |id, _| classify(view, Case::Zeroed, id)));
         assert_eq!(out.stats.promoted, 1);
         assert_eq!(out.stats.deallocs_elided, 1);
         let after = out.func.view();
@@ -1009,8 +1001,7 @@ mod tests {
                 AllocRole::Dealloc { ptr_arg: 0 }
             }
         };
-        let out =
-            must_ok(crate::escape::promote_heap_to_stack(view, classify));
+        let out = must_ok(crate::escape::promote_heap_to_stack(view, classify));
         if !nonnull {
             assert_eq!(out.stats.promoted_to_stack, 0);
             assert_eq!(out.stats.deallocs_elided, 0);
@@ -1021,12 +1012,8 @@ mod tests {
         assert_eq!(out.stats.deallocs_elided, 1);
         must_ok(verify::verify_in(out.func.view()));
         let mut mem = EvalMem::new();
-        let result = interp::eval(
-            out.func.view(),
-            &[SimVal::Scalar(73)],
-            &mut mem,
-            &interp::NoCallees,
-        );
+        let result =
+            interp::eval(out.func.view(), &[SimVal::Scalar(73)], &mut mem, &interp::NoCallees);
         assert_eq!(result.outcome, EvalOutcome::Returned([73, 0], 1));
     }
 
@@ -1041,10 +1028,8 @@ mod tests {
         for (size, expected) in [(256, 1), (257, 0)] {
             let input = program(Case::Layout(Some(size), 16));
             let view = input.view();
-            let out = must_ok(crate::simplify::escape::promote_heap_to_stack(
-                view,
-                |id| role(view, id),
-            ));
+            let out =
+                must_ok(crate::simplify::escape::promote_heap_to_stack(view, |id| role(view, id)));
             assert_eq!(out.stats.promoted_to_stack, expected);
             assert_eq!(out.stats.deallocs_elided, expected);
         }

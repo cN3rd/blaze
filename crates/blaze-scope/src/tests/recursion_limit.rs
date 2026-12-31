@@ -71,11 +71,21 @@ fn try_solve_one<'a>(
 ) -> Result<&'a CrateNames<'a>, (usize, CrateScopeError<'a>)> {
     let texts = CrateFiles(files);
     let crates = [input("k", "/k/lib.rs", &[])];
-    let (solved, _) = resolve_by_records(&crates, Sysroot::default(), &texts, &Serial, &Ready::serial(WAIT), bump)?;
+    let (solved, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &texts,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )?;
     Ok(solved[0].names)
 }
 
-fn solve_one<'a>(files: &'a [(&'a str, &'a str)], bump: &'a crate::resolve::ScopeStorage<'a>) -> &'a CrateNames<'a> {
+fn solve_one<'a>(
+    files: &'a [(&'a str, &'a str)],
+    bump: &'a crate::resolve::ScopeStorage<'a>,
+) -> &'a CrateNames<'a> {
     try_solve_one(files, bump).unwrap_or_else(|e| panic!("resolve_by_records failed: {e:?}"))
 }
 
@@ -97,7 +107,10 @@ fn crate_root_recursion_limit_unblocks_deep_macro_chain() {
     );
     let default_root_scope = &names_default.done.get(&names_default.root).expect("root done").scope;
     assert!(
-        !default_root_scope.bindings.iter().any(|b| b.ns == Namespace::Types && b.name == "DecodingError"),
+        !default_root_scope
+            .bindings
+            .iter()
+            .any(|b| b.ns == Namespace::Types && b.name == "DecodingError"),
         "DecodingError must not resolve when macro expansion hits RecursionLimit"
     );
 
@@ -108,7 +121,11 @@ fn crate_root_recursion_limit_unblocks_deep_macro_chain() {
     let names_raised = solve_one(&raised_files, bump);
     assert_eq!(names_raised.root_attrs.recursion_limit, 256);
     assert_eq!(names_raised.crate_root.head.recursion_limit, 256);
-    assert_eq!(recursion_limit_errors(names_raised), 0, "no RecursionLimit errors with #![recursion_limit = \"256\"]");
+    assert_eq!(
+        recursion_limit_errors(names_raised),
+        0,
+        "no RecursionLimit errors with #![recursion_limit = \"256\"]"
+    );
 
     let raised_root_scope = &names_raised.done.get(&names_raised.root).expect("root done").scope;
     let decoding_err = raised_root_scope
@@ -148,7 +165,8 @@ fn submodule_recursion_limit_does_not_override_crate_root() {
     );
 
     // Inline submodule with `#![recursion_limit = "256"]`.
-    let root_inline = format!("#![no_core]\nmod decoder {{\n#![recursion_limit = \"256\"]\n{peel}\n}}\n");
+    let root_inline =
+        format!("#![no_core]\nmod decoder {{\n#![recursion_limit = \"256\"]\n{peel}\n}}\n");
     let erased2 = crate::resolve::ScopeStorage::default();
     let files2 = [("/k/lib.rs", root_inline.as_str())];
     let names2 = solve_one(&files2, &erased2);
@@ -175,7 +193,10 @@ fn cfg_attr_recursion_limit_respects_predicate() {
     let files_off = [("/k/lib.rs", root_off.as_str())];
     let names_off = solve_one(&files_off, &erased_off);
     assert_eq!(names_off.root_attrs.recursion_limit, u32::from(crate::RECURSION_LIMIT));
-    assert!(recursion_limit_errors(names_off) >= 1, "false cfg_attr must not raise recursion limit");
+    assert!(
+        recursion_limit_errors(names_off) >= 1,
+        "false cfg_attr must not raise recursion limit"
+    );
 }
 
 #[test]
@@ -200,7 +221,10 @@ fn recursion_limit_accepts_comments_escapes_and_raw_strings() {
         let files = [("/k/lib.rs", root.as_str())];
         let names = solve_one(&files, &erased);
         assert_eq!(names.root_attrs.recursion_limit, 256, "attr `{attr}` must parse to 256");
-        assert_eq!(names.crate_root.head.recursion_limit, 256, "attr `{attr}` must set head limit to 256");
+        assert_eq!(
+            names.crate_root.head.recursion_limit, 256,
+            "attr `{attr}` must set head limit to 256"
+        );
     }
 
     // Suffixed, byte, c-string, and invalid-escape string literals must be rejected.
@@ -217,7 +241,10 @@ fn recursion_limit_accepts_comments_escapes_and_raw_strings() {
         let files = [("/k/lib.rs", root.as_str())];
         let err = try_solve_one(&files, &erased).expect_err("invalid string literal must fail");
         assert!(
-            matches!(err, (0, CrateScopeError::Names(NamesError::InvalidRecursionLimit { krate: "k", .. }))),
+            matches!(
+                err,
+                (0, CrateScopeError::Names(NamesError::InvalidRecursionLimit { krate: "k", .. }))
+            ),
             "attr `{attr}` must return NamesError::InvalidRecursionLimit, got {err:?}"
         );
     }
@@ -243,20 +270,29 @@ fn large_recursion_limit_above_4096_is_preserved() {
 fn duplicate_recursion_limit_preserves_first_valid_and_rejects_malformed() {
     // rustc keeps the first active valid `#![recursion_limit]` when duplicated.
     let peel = quick_peel_body(135);
-    let dup_valid = format!("#![no_core]\n#![recursion_limit = \"256\"]\n#![recursion_limit = \"64\"]\n{peel}");
+    let dup_valid =
+        format!("#![no_core]\n#![recursion_limit = \"256\"]\n#![recursion_limit = \"64\"]\n{peel}");
     let erased = crate::resolve::ScopeStorage::default();
     let files = [("/k/lib.rs", dup_valid.as_str())];
     let names = solve_one(&files, &erased);
     assert_eq!(names.root_attrs.recursion_limit, 256, "first valid recursion_limit must win");
     assert_eq!(names.crate_root.head.recursion_limit, 256);
-    assert_eq!(recursion_limit_errors(names), 0, "depth-135 chain must use first limit 256, not 64");
+    assert_eq!(
+        recursion_limit_errors(names),
+        0,
+        "depth-135 chain must use first limit 256, not 64"
+    );
 
     // A malformed duplicate after a valid attribute is still rejected with a typed error.
     let valid_then_bad = "#![no_core]\n#![recursion_limit = \"256\"]\n#![recursion_limit = \"abc\"]\npub struct S;\n";
     let erased_bad = crate::resolve::ScopeStorage::default();
     let files_bad = [("/k/lib.rs", valid_then_bad)];
-    let err = try_solve_one(&files_bad, &erased_bad).expect_err("valid + malformed duplicate must fail");
-    assert!(matches!(err, (0, CrateScopeError::Names(NamesError::InvalidRecursionLimit { krate: "k", .. }))));
+    let err =
+        try_solve_one(&files_bad, &erased_bad).expect_err("valid + malformed duplicate must fail");
+    assert!(matches!(
+        err,
+        (0, CrateScopeError::Names(NamesError::InvalidRecursionLimit { krate: "k", .. }))
+    ));
 }
 
 #[test]
@@ -284,7 +320,10 @@ fn malformed_recursion_limit_is_rejected_with_typed_error() {
         let files = [("/k/lib.rs", root.as_str())];
         let err = try_solve_one(&files, &erased).expect_err("malformed recursion_limit must fail");
         assert!(
-            matches!(err, (0, CrateScopeError::Names(NamesError::InvalidRecursionLimit { krate: "k", .. }))),
+            matches!(
+                err,
+                (0, CrateScopeError::Names(NamesError::InvalidRecursionLimit { krate: "k", .. }))
+            ),
             "attr `{attr}` must return NamesError::InvalidRecursionLimit, got {err:?}"
         );
     }
@@ -340,7 +379,10 @@ fn zero_recursion_limit_rejects_macros_but_preserves_lexical_block_depth() {
     let names_blocks = solve_one(&files_blocks, &erased_blocks);
     assert_eq!(names_blocks.root_attrs.recursion_limit, 0);
     assert!(
-        !names_blocks.notes.iter().any(|n| matches!(n, NamesNote::Made { note: MadeNote::TooMany, .. })),
+        !names_blocks
+            .notes
+            .iter()
+            .any(|n| matches!(n, NamesNote::Made { note: MadeNote::TooMany, .. })),
         "70 nested lexical blocks must not hit MadeNote::TooMany under #![recursion_limit = \"0\"]: {:?}",
         names_blocks.notes
     );
@@ -356,7 +398,9 @@ fn lowering_depth_propagates_u32_past_u16_max() {
     use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
     use blaze_surface::Edition;
 
-    use crate::task::{AttrOrder, Cfg, Fragment, FragmentTokens, LowerCx, ProcDecls, Tree, Where, lower_in_out};
+    use crate::task::{
+        AttrOrder, Cfg, Fragment, FragmentTokens, LowerCx, ProcDecls, Tree, Where, lower_in_out,
+    };
 
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
@@ -421,7 +465,8 @@ fn macro_chain_at_high_depth_emitting_many_nested_blocks_resolves_all() {
         nested.push_str("}\n");
     }
 
-    let mut src = String::from("#![no_core]\n#![recursion_limit = \"256\"]\nmacro_rules! deep_blocks {\n");
+    let mut src =
+        String::from("#![no_core]\n#![recursion_limit = \"256\"]\nmacro_rules! deep_blocks {\n");
     src.push_str("\t($head:tt $($rest:tt)+) => { deep_blocks!($($rest)+); };\n");
     src.push_str("\t($last:tt) => {\n");
     src.push_str(&nested);

@@ -13,7 +13,6 @@
 
 use core::{fmt, ops::Range};
 
-
 use alloc::vec::Vec as CapVec;
 use parser::SyntaxKind;
 
@@ -56,11 +55,18 @@ impl<E: fmt::Debug> fmt::Display for ItemAttrsError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ItemAttrsError::Stream(e) => write!(f, "an item's attributes: {e}"),
-            ItemAttrsError::CfgAttr { token, error } => write!(f, "the `#[cfg_attr]` at token {token} of an item: {error:?}"),
-            ItemAttrsError::Cfg { token, error } => write!(f, "the `#[cfg]` at token {token} of an item: {error}"),
+            ItemAttrsError::CfgAttr { token, error } => {
+                write!(f, "the `#[cfg_attr]` at token {token} of an item: {error:?}")
+            }
+            ItemAttrsError::Cfg { token, error } => {
+                write!(f, "the `#[cfg]` at token {token} of an item: {error}")
+            }
             ItemAttrsError::Syntax(error) => write!(f, "the item a derive sees: {error}"),
             ItemAttrsError::InnerCfg { token } => {
-                write!(f, "an inner `#![cfg]` or `#![cfg_attr]` at token {token} of the item a derive sees: not applied, refused")
+                write!(
+                    f,
+                    "an inner `#![cfg]` or `#![cfg_attr]` at token {token} of the item a derive sees: not applied, refused"
+                )
             }
         }
     }
@@ -133,7 +139,11 @@ impl Derives {
 
     /// The [`CallSite`] of the derive at `use_index` in [`Derives::uses`], with its path's
     /// context imported into [`Derives::input`].
-    pub fn call_site(&mut self, use_index: usize, fallback_edition: Edition) -> Result<CallSite, StreamError> {
+    pub fn call_site(
+        &mut self,
+        use_index: usize,
+        fallback_edition: Edition,
+    ) -> Result<CallSite, StreamError> {
         let Some(used) = self.uses.get(use_index) else {
             return Ok(CallSite::root(fallback_edition));
         };
@@ -173,8 +183,10 @@ impl ItemAttrs {
     /// The next outer attribute that may be an attribute macro, each `#[cfg_attr]` and
     /// `#[cfg]` before it applied. Derive attributes and `#[name = value]` ones (doc comments)
     /// are passed over.
-    pub fn next<E>(&mut self, atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>) -> Result<NextAttr, ItemAttrsError<E>> {
-
+    pub fn next<E>(
+        &mut self,
+        atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
+    ) -> Result<NextAttr, ItemAttrsError<E>> {
         loop {
             let at = self.at;
             let Some(close) = outer_attr(&self.item, at)? else { return Ok(NextAttr::End) };
@@ -217,7 +229,9 @@ impl ItemAttrs {
                                 match &mut error {
                                     CfgPredicateError::Malformed { token }
                                     | CfgPredicateError::NotTakesOne { token }
-                                    | CfgPredicateError::UnstableCfgVersion { token } => *token -= index(end - at),
+                                    | CfgPredicateError::UnstableCfgVersion { token } => {
+                                        *token -= index(end - at)
+                                    }
                                     CfgPredicateError::Atom(_) => {}
                                 }
                                 break Err(ItemAttrsError::Cfg { token, error });
@@ -234,9 +248,7 @@ impl ItemAttrs {
                 }
                 _ => {
                     let attr = attr_copy(&self.item, at, close, meta)?;
-                    let is_derive = {
-                        derive_meta(&attr, 2..index(attr.len() - 1)).is_some()
-                    };
+                    let is_derive = { derive_meta(&attr, 2..index(attr.len() - 1)).is_some() };
                     if is_derive {
                         self.at = close + 1;
                         continue;
@@ -262,7 +274,11 @@ impl ItemAttrs {
 
     /// Each `#[cfg_attr(..)]` among the outer attributes from token `from` on replaced in place
     /// by what it leaves (nested ones applied by [`cfg_attr_metas`]); a loop, read once each.
-    fn apply_later_cfg_attrs<E>(&mut self, from: usize, atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>) -> Result<(), ItemAttrsError<E>> {
+    fn apply_later_cfg_attrs<E>(
+        &mut self,
+        from: usize,
+        atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
+    ) -> Result<(), ItemAttrsError<E>> {
         if self.later_applied {
             return Ok(());
         }
@@ -308,7 +324,10 @@ impl ItemAttrs {
                 // Materialize the full replacement before reporting its error.
                 let inner = attr.peel_invisible(wide(range.start)..wide(range.end));
                 if outcome.is_ok() && meta_name(&attr, &inner) == "cfg_attr" {
-                    outcome = Err(ItemAttrsError::CfgAttr { token: index(out.len()), error: CfgAttrError::NotCfgAttr });
+                    outcome = Err(ItemAttrsError::CfgAttr {
+                        token: index(out.len()),
+                        error: CfgAttrError::NotCfgAttr,
+                    });
                 }
                 push_attr(&mut out, &attr, range.clone())?;
             }
@@ -340,12 +359,12 @@ impl ItemAttrs {
     /// A derive written first is expanded first (rustc_expand `take_first_attr`), so it is not
     /// in the macro's input; [`AttrCall::derives_taken`] counts its paths for the caller.
     pub fn attr_call(&self, attr: Range<u32>) -> Result<AttrCall, StreamError> {
-
         let (start, end) = (wide(attr.start), wide(attr.end));
         if start >= end || outer_attr(&self.item, start)? != Some(end - 1) {
             return Err(StreamError::MalformedAttribute { token: attr.start });
         }
-        let tokens = attr_copy(&self.item, start, end - 1, meta_at(&self.item, start + 1, end - 1))?;
+        let tokens =
+            attr_copy(&self.item, start, end - 1, meta_at(&self.item, start + 1, end - 1))?;
         let (path_range, args) = match attr_call(&tokens) {
             Some((path, Some(r))) => (Some(path), Some(tokens.copy(wide(r.start)..wide(r.end))?)),
             Some((path, None)) => (Some(path), None),
@@ -360,9 +379,7 @@ impl ItemAttrs {
                 return Err(StreamError::MalformedAttribute { token: attr.start });
             };
             let written = attr_copy(&self.item, at, close, meta_at(&self.item, at + 1, close))?;
-            let derive = {
-                derive_meta(&written, 2..index(written.len() - 1))
-            };
+            let derive = { derive_meta(&written, 2..index(written.len() - 1)) };
             match derive {
                 Some((_, paths)) => derives_taken += paths.len(),
                 None => {
@@ -377,13 +394,15 @@ impl ItemAttrs {
             item.push_from(&self.item, t)?;
         }
         let site_ctx = match path_range {
-            Some(path) => match usize::try_from(path.start).ok().zip(usize::try_from(path.end).ok()) {
-                Some((s, e)) => match crate::call::path_ctx_in(&tokens, s..e) {
-                    Some(ctx) => Some(item.import_ctx(&tokens, ctx)?),
+            Some(path) => {
+                match usize::try_from(path.start).ok().zip(usize::try_from(path.end).ok()) {
+                    Some((s, e)) => match crate::call::path_ctx_in(&tokens, s..e) {
+                        Some(ctx) => Some(item.import_ctx(&tokens, ctx)?),
+                        None => None,
+                    },
                     None => None,
-                },
-                None => None,
-            },
+                }
+            }
             None => None,
         };
         Ok(AttrCall { args, item, derives_taken, site_ctx })
@@ -401,7 +420,9 @@ impl ItemAttrs {
         let meta = meta_at(&self.item, wide(attr.start) + 1, wide(attr.end) - 1);
         let start = meta.start;
         match crate::attr_path::path_end(&self.item, start) {
-            Some(end) if end <= meta.end => crate::attr_path::same_path(&self.item, start..end, path, 0..path.len()),
+            Some(end) if end <= meta.end => {
+                crate::attr_path::same_path(&self.item, start..end, path, 0..path.len())
+            }
             Some(_) | None => false,
         }
     }
@@ -409,7 +430,10 @@ impl ItemAttrs {
     /// When no attribute macro took the item: the rest of its outer attributes applied, then its
     /// derives in order and the item as they see it. `None` when a `#[cfg]` of the item is
     /// false.
-    pub fn derives<E>(mut self, atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>) -> Result<Option<Derives>, ItemAttrsError<E>> {
+    pub fn derives<E>(
+        mut self,
+        atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
+    ) -> Result<Option<Derives>, ItemAttrsError<E>> {
         loop {
             match self.next(atom)? {
                 NextAttr::End => break,
@@ -422,9 +446,7 @@ impl ItemAttrs {
         let mut at = 0;
         while let Some(close) = outer_attr(&self.item, at)? {
             let attr = attr_copy(&self.item, at, close, meta_at(&self.item, at + 1, close))?;
-            let derive = {
-                derive_meta(&attr, 2..index(attr.len() - 1))
-            };
+            let derive = { derive_meta(&attr, 2..index(attr.len() - 1)) };
             if let Some((constness, paths)) = derive {
                 for p in paths.iter() {
                     uses.try_reserve(1, Table::Tokens)?;
@@ -438,9 +460,7 @@ impl ItemAttrs {
             true => AlsoCopy::Yes,
             false => AlsoCopy::No,
         };
-        let input = {
-            derive_input(&self.item, self.cfg_version, atom)
-        };
+        let input = { derive_input(&self.item, self.cfg_version, atom) };
         let Some(mut input) = input? else { return Ok(None) };
         // The stripped item need not contain the paths' marks. Assign their context
         // indices in source order, even when callers resolve only a subset of derives.
@@ -474,26 +494,34 @@ fn meta_at(item: &TokenStream, open: usize, close: usize) -> Range<usize> {
 #[cfg(test)]
 #[test]
 fn missing_attribute_close_is_not_the_end_of_the_walk() {
-
     for source in ["#[bad]", "#[first] #[bad]", "#[cfg(enabled)] #[bad]"] {
         let stream = crate::ok(crate::lex(source, Edition::E2021));
         let mut walk = ItemAttrs::new(crate::ok(stream.copy(0..stream.len() - 1)));
         let mut atom = |_: &str, _: Option<&str>| Ok::<bool, ()>(true);
         let token = if source.starts_with("#[first]") { 4 } else { 0 };
-        assert_eq!(walk.next(&mut atom).expect_err("unclosed attribute"),
-            ItemAttrsError::Stream(StreamError::MalformedAttribute { token }));
+        assert_eq!(
+            walk.next(&mut atom).expect_err("unclosed attribute"),
+            ItemAttrsError::Stream(StreamError::MalformedAttribute { token })
+        );
     }
 }
 
 #[cfg(test)]
 #[test]
 fn missing_close_after_cfg_attr_keeps_the_replacement_and_rebases_the_error() {
-
-    let item = crate::ok(crate::lex("#[first] #[cfg_attr(all(), second)] #[third] #[bad]", Edition::E2021));
+    let item = crate::ok(crate::lex(
+        "#[first] #[cfg_attr(all(), second)] #[third] #[bad]",
+        Edition::E2021,
+    ));
     let mut walk = ItemAttrs::new(crate::ok(item.copy(0..item.len() - 1)));
-    assert_eq!(walk.next(&mut |_, _| Ok::<bool, ()>(true)).expect_err("unclosed attribute"),
-        ItemAttrsError::Stream(StreamError::MalformedAttribute { token: 12 }));
-    let words = walk.item().tokens().iter()
+    assert_eq!(
+        walk.next(&mut |_, _| Ok::<bool, ()>(true)).expect_err("unclosed attribute"),
+        ItemAttrsError::Stream(StreamError::MalformedAttribute { token: 12 })
+    );
+    let words = walk
+        .item()
+        .tokens()
+        .iter()
         .filter(|token| matches!(token.kind, TokenKind::Ident { .. }))
         .map(|token| walk.item().text_of(token));
     assert!(words.eq(["first", "second", "third", "bad"]));
@@ -502,7 +530,6 @@ fn missing_close_after_cfg_attr_keeps_the_replacement_and_rebases_the_error() {
 #[cfg(test)]
 #[test]
 fn attr_is_rejects_ranges_outside_the_item() {
-
     let item = ItemAttrs::new(crate::ok(crate::lex("#[a] struct S;", Edition::E2021)));
     let path = crate::ok(crate::lex("a", Edition::E2021));
     assert!(item.attr_is(0..4, &path));
@@ -520,17 +547,26 @@ fn cfg_holds<E>(
 ) -> Result<bool, ItemAttrsError<E>> {
     let open = meta.start + 1;
     let inside = match item.close_of(open) {
-        Some(end) if end + 1 == meta.end
-            && item.tokens().get(open).map(|t| t.kind) == Some(TokenKind::Open(Delim::Paren))
-            && item.tokens().get(end).map(|t| t.kind) == Some(TokenKind::Close(Delim::Paren)) => open + 1..end,
+        Some(end)
+            if end + 1 == meta.end
+                && item.tokens().get(open).map(|t| t.kind)
+                    == Some(TokenKind::Open(Delim::Paren))
+                && item.tokens().get(end).map(|t| t.kind)
+                    == Some(TokenKind::Close(Delim::Paren)) =>
+        {
+            open + 1..end
+        }
         Some(_) | None => open..open,
     };
-    cfg_predicate_at_with_version(item, inside, cfg_version, atom).map_err(|error| ItemAttrsError::Cfg { token: index(at), error })
+    cfg_predicate_at_with_version(item, inside, cfg_version, atom)
+        .map_err(|error| ItemAttrsError::Cfg { token: index(at), error })
 }
 
 /// The first name of the meta `meta` (`cfg` of `cfg(..)`), or `""`.
 fn meta_name<'s>(item: &'s TokenStream, meta: &Range<usize>) -> &'s str {
-    if meta.start < meta.end && matches!(item.tokens().get(meta.start).map(|t| t.kind), Some(TokenKind::Ident { .. })) {
+    if meta.start < meta.end
+        && matches!(item.tokens().get(meta.start).map(|t| t.kind), Some(TokenKind::Ident { .. }))
+    {
         item.text_at(meta.start)
     } else {
         ""
@@ -540,8 +576,12 @@ fn meta_name<'s>(item: &'s TokenStream, meta: &Range<usize>) -> &'s str {
 /// The attribute `#[meta]` at `at`..=`close` as a stream of its own, `meta` its meta's
 /// tokens: the item's tokens copied, the invisible groups that were all of the meta (a
 /// `$attr:meta` fragment's) left out, so cfg.rs reads `#[cfg_attr(..)]` as written.
-fn attr_copy(item: &TokenStream, at: usize, close: usize, meta: Range<usize>) -> Result<TokenStream, StreamError> {
-
+fn attr_copy(
+    item: &TokenStream,
+    at: usize,
+    close: usize,
+    meta: Range<usize>,
+) -> Result<TokenStream, StreamError> {
     if meta.start == at + 2 && meta.end == close {
         return item.copy(at..close + 1);
     }
@@ -560,13 +600,16 @@ fn path_text(attr: &TokenStream, path: Range<u32>) -> Result<crate::GuardedStrin
     let mut out = crate::GuardedString::new();
     let mut scratch = crate::GuardedString::new();
     for at in path {
-        let token = attr.tokens().get(wide(at)).ok_or(StreamError::MalformedAttribute { token: at })?;
+        let token =
+            attr.tokens().get(wide(at)).ok_or(StreamError::MalformedAttribute { token: at })?;
         match token.kind {
             TokenKind::Punct { char, .. } => {
                 out.check_output(char.len_utf8())?;
                 out.push_char(char);
             }
-            TokenKind::Ident { .. } => out.push_output(Ident(attr.text_of(token)).nfc(&mut scratch)?)?,
+            TokenKind::Ident { .. } => {
+                out.push_output(Ident(attr.text_of(token)).nfc(&mut scratch)?)?
+            }
             TokenKind::Literal { .. } | TokenKind::Open(_) | TokenKind::Close(_) => {
                 out.push_output(attr.text_of(token))?;
             }
@@ -575,7 +618,11 @@ fn path_text(attr: &TokenStream, path: Range<u32>) -> Result<crate::GuardedStrin
     Ok(out)
 }
 
-fn push_attr(out: &mut TokenStream, attr: &TokenStream, meta: Range<u32>) -> Result<(), StreamError> {
+fn push_attr(
+    out: &mut TokenStream,
+    attr: &TokenStream,
+    meta: Range<u32>,
+) -> Result<(), StreamError> {
     out.push_from(attr, 0)?;
     out.push_from(attr, 1)?;
     for m in meta {
@@ -586,7 +633,12 @@ fn push_attr(out: &mut TokenStream, attr: &TokenStream, meta: Range<u32>) -> Res
 
 /// `item` with the tokens `cut` replaced by `#[meta]` for each meta range of `attr` (an
 /// attribute's tokens, from its `#`).
-fn splice(item: &TokenStream, cut: Range<usize>, attr: &TokenStream, metas: &[Range<u32>]) -> Result<TokenStream, StreamError> {
+fn splice(
+    item: &TokenStream,
+    cut: Range<usize>,
+    attr: &TokenStream,
+    metas: &[Range<u32>],
+) -> Result<TokenStream, StreamError> {
     let mut out = TokenStream::new();
     for t in 0..cut.start {
         out.push_from(item, t)?;
@@ -622,7 +674,7 @@ struct Edit {
 /// false `cfg` is asked. No comma or `<`/`>` is counted here: reth-ethereum-forks'
 /// `ChainHardforks` (`map: BTreeMap<&'static str, ForkCondition>,` under a false `cfg`,
 /// tempo-chainspec t1545) had a walk that did cut the field at its type's comma.
-fn derive_input< E>(
+fn derive_input<E>(
     item: &TokenStream,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
@@ -644,7 +696,9 @@ fn derive_input< E>(
         let at = tree.token(this);
         let malformed = || StreamError::MalformedAttribute { token: index(at) };
         let mut close = attr.end.checked_sub(1).ok_or_else(malformed)?;
-        while close > at && list.get(close).ok_or_else(malformed)?.kind == TokenKind::Close(Delim::Invisible) {
+        while close > at
+            && list.get(close).ok_or_else(malformed)?.kind == TokenKind::Close(Delim::Invisible)
+        {
             close -= 1;
         }
         node = tree.past(this);
@@ -743,17 +797,17 @@ fn derive_input< E>(
 #[cfg(test)]
 #[test]
 fn cfg_cannot_silently_discard_trailing_tokens() {
-
     let item = crate::ok(crate::lex("#[cfg(on) extra] struct S;", Edition::E2021));
     let mut walk = ItemAttrs::new(item);
-    assert!(matches!(walk.next(&mut |_, _| Ok::<bool, ()>(true)),
-        Err(ItemAttrsError::Cfg { error: CfgPredicateError::Malformed { .. }, .. })));
+    assert!(matches!(
+        walk.next(&mut |_, _| Ok::<bool, ()>(true)),
+        Err(ItemAttrsError::Cfg { error: CfgPredicateError::Malformed { .. }, .. })
+    ));
 }
 
 #[cfg(test)]
 #[test]
 fn resolution_normalizes_names_but_keeps_cfg_strings_and_input_spelling() {
-
     let item = crate::ok(crate::lex(
         "#[cfg(cafe\u{301} = \"e\u{301}\")] #[a::r#e\u{301}] struct S;",
         Edition::E2021,
@@ -771,7 +825,6 @@ fn resolution_normalizes_names_but_keeps_cfg_strings_and_input_spelling() {
 #[cfg(test)]
 #[test]
 fn outer_cfg_runs_keep_the_first_unresolved_predicate_and_its_coordinates() {
-
     let item = crate::ok(crate::lex(
         "#[cfg(all())] #[cfg(on)] #[cfg(not())] #[cfg(later)] struct S;",
         Edition::E2021,
@@ -781,17 +834,16 @@ fn outer_cfg_runs_keep_the_first_unresolved_predicate_and_its_coordinates() {
         assert_eq!(name, "on");
         Ok::<bool, ()>(true)
     });
-    assert!(matches!(result, Err(ItemAttrsError::Cfg {
-        token: 0,
-        error: CfgPredicateError::NotTakesOne { token: 4 },
-    })));
+    assert!(matches!(
+        result,
+        Err(ItemAttrsError::Cfg { token: 0, error: CfgPredicateError::NotTakesOne { token: 4 } })
+    ));
     assert_eq!(walk.item().text_at(4), "not");
 }
 
 #[cfg(test)]
 #[test]
 fn outer_cfg_attr_batch_expands_once_before_later_cfg_checks() {
-
     let item = crate::ok(crate::lex(
         "#[first] #[cfg_attr(a, second, cfg(b))] #[cfg_attr(c, gone)] #[last] struct S;",
         Edition::E2021,
@@ -816,16 +868,19 @@ fn outer_cfg_attr_batch_expands_once_before_later_cfg_checks() {
 #[cfg(test)]
 #[test]
 fn later_cfg_attr_error_keeps_prior_replacements_and_the_unread_tail() {
-
     let item = crate::ok(crate::lex(
         "#[first] #[cfg_attr(all(), second)] #[third] #[cfg_attr(, bad)] #[last] struct S;",
         Edition::E2021,
     ));
     let mut walk = ItemAttrs::new(item);
-    assert!(matches!(walk.next(&mut |_, _| Ok::<bool, ()>(true)), Err(ItemAttrsError::CfgAttr {
-        token: 12, error: CfgAttrError::NoPredicate { .. },
-    })));
-    let words = walk.item().tokens().iter()
+    assert!(matches!(
+        walk.next(&mut |_, _| Ok::<bool, ()>(true)),
+        Err(ItemAttrsError::CfgAttr { token: 12, error: CfgAttrError::NoPredicate { .. } })
+    ));
+    let words = walk
+        .item()
+        .tokens()
+        .iter()
         .filter(|token| matches!(token.kind, TokenKind::Ident { .. }))
         .map(|token| walk.item().text_of(token));
     assert!(words.eq(["first", "second", "third", "cfg_attr", "bad", "last", "struct", "S"]));
@@ -834,14 +889,18 @@ fn later_cfg_attr_error_keeps_prior_replacements_and_the_unread_tail() {
 #[cfg(test)]
 #[test]
 fn unresolved_later_cfg_attr_does_not_skip_the_pending_call() {
-
     let item = crate::ok(crate::lex(
         "#[first] #[cfg_attr(a, second)] #[cfg_attr(b, third)] struct S;",
         Edition::E2021,
     ));
     let mut walk = ItemAttrs::new(item);
-    assert!(matches!(walk.next(&mut |name, _| if name == "a" { Ok(true) } else { Err(()) }),
-        Err(ItemAttrsError::CfgAttr { token: 8, error: CfgAttrError::Predicate(CfgPredicateError::Atom(())) })));
+    assert!(matches!(
+        walk.next(&mut |name, _| if name == "a" { Ok(true) } else { Err(()) }),
+        Err(ItemAttrsError::CfgAttr {
+            token: 8,
+            error: CfgAttrError::Predicate(CfgPredicateError::Atom(()))
+        })
+    ));
     let NextAttr::Call { path, attr } = crate::ok(walk.next(&mut |name, _| {
         assert_eq!(name, "b");
         Ok::<bool, ()>(true)
@@ -856,7 +915,6 @@ fn unresolved_later_cfg_attr_does_not_skip_the_pending_call() {
 #[cfg(test)]
 #[test]
 fn field_cfg_keeps_meta_order_and_discards_superseded_edits() {
-
     let item = crate::ok(crate::lex(
         "struct S {
             #[cfg_attr(on, first, cfg(on), second, derive(Clone), third)] x: u8,
@@ -865,10 +923,13 @@ fn field_cfg_keeps_meta_order_and_discards_superseded_edits() {
         }",
         Edition::E2021,
     ));
-    let derives = crate::some(crate::ok(ItemAttrs::new(item)
-        .derives(&mut |name, _| Ok::<bool, ()>(name == "on"))));
+    let derives = crate::some(crate::ok(
+        ItemAttrs::new(item).derives(&mut |name, _| Ok::<bool, ()>(name == "on")),
+    ));
     let input = &derives.input;
-    let words = input.tokens().iter()
+    let words = input
+        .tokens()
+        .iter()
         .filter(|token| matches!(token.kind, TokenKind::Ident { .. }))
         .map(|token| input.text_of(token));
     assert!(words.eq(["struct", "S", "first", "second", "third", "x", "u8", "last", "z", "u8"]));
@@ -877,10 +938,10 @@ fn field_cfg_keeps_meta_order_and_discards_superseded_edits() {
 #[cfg(test)]
 #[test]
 fn field_cfg_attr_applies_forwarded_metas() {
-
     let edition = Edition::E2021;
     let ctx = Ctx::root(edition);
-    let template = crate::ok(crate::lex("struct S { #[cfg_attr(on, fragment)] x: u8, y: u8 }", edition));
+    let template =
+        crate::ok(crate::lex("struct S { #[cfg_attr(on, fragment)] x: u8, y: u8 }", edition));
     for (meta, keep) in [("cfg(off)", false), ("cfg(on)", true), ("derive(Clone)", true)] {
         let mut item = TokenStream::new();
         for at in 0..template.len() {
@@ -895,8 +956,9 @@ fn field_cfg_attr_applies_forwarded_metas() {
                 crate::ok(item.push_from(&template, at));
             }
         }
-        let derives = crate::some(crate::ok(ItemAttrs::new(item)
-            .derives(&mut |name, _| Ok::<bool, ()>(name == "on"))));
+        let derives = crate::some(crate::ok(
+            ItemAttrs::new(item).derives(&mut |name, _| Ok::<bool, ()>(name == "on")),
+        ));
         let input = &derives.input;
         let has = |name: &str| input.tokens().iter().any(|token| input.text_of(token) == name);
         assert_eq!(has("x"), keep);

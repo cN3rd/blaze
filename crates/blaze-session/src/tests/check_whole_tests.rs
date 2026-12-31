@@ -12,7 +12,9 @@
 //! lists this file" for each item of a test-only file, and the check closed incomplete.
 
 use super::MANIFEST;
-use super::engine_check_tests::{TestWorld, check_world as check, stdout_world as stdout, write_world as write};
+use super::engine_check_tests::{
+    TestWorld, check_world as check, stdout_world as stdout, write_world as write,
+};
 
 /// A library whose test code holds one type error in each place test code is written: an inline
 /// `#[cfg(test)]` module, a `#[cfg(test)]` module of its own file, a top-level `#[test]` fn.
@@ -39,8 +41,14 @@ fn test_code_is_checked_by_its_test_unit_alone() {
     let out = stdout(&io);
     std::println!("failures {}; errors {}; words {:?}", seen.failures, seen.errors, seen.words);
     assert_eq!(seen.failures, 0, "{out}\n{}", seen.profile);
-    assert!(!out.contains("front2 lists no body"), "the library's owner named a test fn it does not hold:\n{out}");
-    assert!(!out.contains("no longer lists this file"), "the library's owner named a test-only file it does not hold:\n{out}");
+    assert!(
+        !out.contains("front2 lists no body"),
+        "the library's owner named a test fn it does not hold:\n{out}"
+    );
+    assert!(
+        !out.contains("no longer lists this file"),
+        "the library's owner named a test-only file it does not hold:\n{out}"
+    );
     assert!(!out.contains("could not check"), "an item was left unchecked:\n{out}");
     assert_eq!(seen.errors, 3, "each test fn's type error is reported, once:\n{out}");
     let notes = seen.ids.iter().filter(|(code, _)| code.contains("not-checked")).count();
@@ -72,12 +80,22 @@ fn a_wrong_typed_initializer_is_an_error_at_its_item() {
     let out = stdout(&io);
     std::println!("failures {}; errors {}; words {:?}", seen.failures, seen.errors, seen.words);
     assert_eq!(seen.failures, 0, "{out}\n{}", seen.profile);
-    assert!(!out.contains("front2 checks fn bodies only"), "an initializer was left to a note:\n{out}");
+    assert!(
+        !out.contains("front2 checks fn bodies only"),
+        "an initializer was left to a note:\n{out}"
+    );
     assert!(!out.contains("could not check"), "an item was left unchecked:\n{out}");
-    let lines: std::vec::Vec<u32> =
-        out.lines().filter(|l| l.contains("error[types]")).filter_map(|l| l.strip_prefix("src/lib.rs:")?.split(':').next()?.parse().ok()).collect();
+    let lines: std::vec::Vec<u32> = out
+        .lines()
+        .filter(|l| l.contains("error[types]"))
+        .filter_map(|l| l.strip_prefix("src/lib.rs:")?.split(':').next()?.parse().ok())
+        .collect();
     std::println!("initializers: errors {} at {lines:?}", seen.errors);
-    assert_eq!(lines, [1, 2, 5, 9], "one error at each wrong initializer's line, none at the others:\n{out}");
+    assert_eq!(
+        lines,
+        [1, 2, 5, 9],
+        "one error at each wrong initializer's line, none at the others:\n{out}"
+    );
     assert_eq!(seen.errors, 4, "{out}");
 }
 
@@ -95,13 +113,21 @@ fn a_wrong_typed_initializer_is_an_error_at_its_item() {
 fn a_block_use_a_macro_wrote_names_the_macros_crate() {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"d\"]\nresolver = \"2\"\n");
-    write(&io, "d/Cargo.toml", "[package]\nname = \"d\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "d/Cargo.toml",
+        "[package]\nname = \"d\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(
         &io,
         "d/src/lib.rs",
         "pub mod m {\n    pub trait Tr {\n        fn go(&self) -> u8 {\n            1\n        }\n    }\n    impl Tr for u8 {}\n}\n\n#[macro_export]\nmacro_rules! go {\n    ($e:expr) => {{\n        use $crate::m::Tr as _;\n        $e.go()\n    }};\n}\n",
     );
-    write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nd = { path = \"../d\" }\n");
+    write(
+        &io,
+        "a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nd = { path = \"../d\" }\n",
+    );
     write(&io, "a/src/lib.rs", "pub fn f() -> u8 {\n    let _x: u8 = true;\n    d::go!(3u8)\n}\n");
     let seen = check(&io);
     let out = stdout(&io);
@@ -122,19 +148,33 @@ fn a_block_use_a_macro_wrote_names_the_macros_crate() {
 fn an_initializer_edit_rechecks_that_initializer_alone() {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
-    write(&io, "src/lib.rs", "pub fn f() -> u8 {\n    1\n}\npub const C: u8 = 1;\npub static S: u8 = 3;\n");
+    write(
+        &io,
+        "src/lib.rs",
+        "pub fn f() -> u8 {\n    1\n}\npub const C: u8 = 1;\npub static S: u8 = 3;\n",
+    );
     let cold = check(&io);
     let out = stdout(&io);
     assert_eq!(cold.failures, 0, "{out}\n{}", cold.profile);
     assert!(!out.contains("could not check"), "cold, every body is checked:\n{out}");
-    write(&io, "src/lib.rs", "pub fn f() -> u8 {\n    1\n}\npub const C: u8 = 2;\npub static S: u8 = 3;\n");
+    write(
+        &io,
+        "src/lib.rs",
+        "pub fn f() -> u8 {\n    1\n}\npub const C: u8 = 2;\npub static S: u8 = 3;\n",
+    );
     let edit = check(&io);
     let out = stdout(&io);
     assert_eq!(edit.failures, 0, "{out}\n{}", edit.profile);
     // The engine's `Bodies` entries (the old checker's `BodyCheck` made rows until 2026-11-19).
-    let (before, after) = (cold.entered(blaze_engine::Stage::Bodies), edit.entered(blaze_engine::Stage::Bodies));
+    let (before, after) =
+        (cold.entered(blaze_engine::Stage::Bodies), edit.entered(blaze_engine::Stage::Bodies));
     std::println!("initializer edit: Bodies entered {before} then {after}");
     // D191: every unit that holds a body checks it, a row each; the library and its test build
     // hold all three, so a body is 2 rows.
-    assert_eq!((before, after), (6, 2), "cold: f, C and S; after C's value moved: C alone; each body in its 2 units' rows (D191)\n{}\n{out}", edit.profile);
+    assert_eq!(
+        (before, after),
+        (6, 2),
+        "cold: f, C and S; after C's value moved: C alone; each body in its 2 units' rows (D191)\n{}\n{out}",
+        edit.profile
+    );
 }

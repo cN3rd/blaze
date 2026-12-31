@@ -90,26 +90,12 @@ const SEMANTIC_COLLECT_TYPES: [&str; 26] = [
 ];
 
 /// Explicit sequential buffer types safe to deforest on single-use `let` bindings.
-const VEC_LIKE_COLLECT_TYPES: [&str; 7] = [
-    "Vec",
-    "SVec",
-    "StdVec",
-    "SmallVec",
-    "TinyVec",
-    "ArrayVec",
-    "VecDeque",
-];
+const VEC_LIKE_COLLECT_TYPES: [&str; 7] =
+    ["Vec", "SVec", "StdVec", "SmallVec", "TinyVec", "ArrayVec", "VecDeque"];
 
 /// Iterator methods that require `DoubleEndedIterator` or a materialized slice/exact length.
-const NON_LINEAR_ITER_METHODS: [&str; 7] = [
-    "rev",
-    "rposition",
-    "nth_back",
-    "next_back",
-    "as_slice",
-    "len",
-    "is_empty",
-];
+const NON_LINEAR_ITER_METHODS: [&str; 7] =
+    ["rev", "rposition", "nth_back", "next_back", "as_slice", "len", "is_empty"];
 
 /// Terminal iterator consumers that produce a value rather than returning an iterator that could
 /// depend on owned storage outliving a local borrow.
@@ -136,7 +122,8 @@ fn after_unary_call(view: &View<'_, '_>, args: usize, pipe: bool) -> Option<usiz
     }
     let close = view.closing(args)?;
     let empty = close == args + 1;
-    let placeholder = pipe && view.is_ident(args + 1, "_")
+    let placeholder = pipe
+        && view.is_ident(args + 1, "_")
         && (close == args + 2 || (close == args + 3 && view.punct(args + 2, b',')));
     (empty || placeholder).then_some(close + 1)
 }
@@ -214,11 +201,12 @@ fn check_let_binding(
         return;
     };
     let after_name = if view.is_ident(let_idx + 1, "mut") { let_idx + 3 } else { let_idx + 2 };
-    let ty_range = if view.punct(after_name, b':') && !view.colons(after_name) && after_name + 1 < eq_idx {
-        Some((after_name + 1, eq_idx))
-    } else {
-        None
-    };
+    let ty_range =
+        if view.punct(after_name, b':') && !view.colons(after_name) && after_name + 1 < eq_idx {
+            Some((after_name + 1, eq_idx))
+        } else {
+            None
+        };
 
     // Require at least one explicit sequential Vec-like type annotation or turbofish so custom
     // `FromIterator` / set / map / Result / Option types NEVER produce false positives.
@@ -263,8 +251,12 @@ fn check_let_binding(
     let source_root = extract_source_root(view, eq_idx + 1, dot);
 
     // Form A: `for <pat> in tmp` / `&tmp` / `&mut tmp` / `&uniq tmp` / `tmp.iter()` / `tmp.into_iter()`.
-    if let Some((for_idx, loop_close)) = match_sole_for_consumer(view, semi_idx + 1, block_close, use_idx, name) {
-        if source_root.is_some_and(|root| range_mentions_ident(view, semi_idx + 1, loop_close + 1, root)) {
+    if let Some((for_idx, loop_close)) =
+        match_sole_for_consumer(view, semi_idx + 1, block_close, use_idx, name)
+    {
+        if source_root
+            .is_some_and(|root| range_mentions_ident(view, semi_idx + 1, loop_close + 1, root))
+        {
             return;
         }
         if is_locally_allowed(view, let_idx, "collect_then_iter")
@@ -277,7 +269,9 @@ fn check_let_binding(
     }
 
     // Form B: direct chained iterator pipeline `tmp.into_iter().<adapter>...` / `tmp.iter().<adapter>...`.
-    if let Some(consumer_end) = match_sole_pipeline_consumer(view, semi_idx + 1, block_close, use_idx) {
+    if let Some(consumer_end) =
+        match_sole_pipeline_consumer(view, semi_idx + 1, block_close, use_idx)
+    {
         if source_root.is_some_and(|root| {
             range_mentions_ident(view, semi_idx + 1, (consumer_end + 1).min(block_close), root)
         }) {
@@ -317,7 +311,18 @@ fn find_enclosing_let(view: &View<'_, '_>, dot: usize) -> Option<(usize, usize)>
                 let is_cmp_or_op_eq = p > 0
                     && matches!(
                         view.kind(p - 1),
-                        Some(K::P(b'!' | b'<' | b'>' | b'+' | b'-' | b'*' | b'/' | b'%' | b'&' | b'|' | b'^'))
+                        Some(K::P(
+                            b'!' | b'<'
+                                | b'>'
+                                | b'+'
+                                | b'-'
+                                | b'*'
+                                | b'/'
+                                | b'%'
+                                | b'&'
+                                | b'|'
+                                | b'^'
+                        ))
                     )
                     && view.touching(p - 1);
                 if !is_eq_eq && !is_fat_arrow && !is_cmp_or_op_eq {
@@ -325,7 +330,15 @@ fn find_enclosing_let(view: &View<'_, '_>, dot: usize) -> Option<(usize, usize)>
                     break;
                 }
             }
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
     }
     let eq = eq_idx?;
@@ -350,7 +363,12 @@ fn find_enclosing_let(view: &View<'_, '_>, dot: usize) -> Option<(usize, usize)>
             }
             K::P(b'<') => angle_depth = angle_depth.saturating_sub(1),
             K::P(b'(' | b'[' | b'{' | b';') => return None,
-            K::Ident if angle_depth == 0 && !tok.after_dot() && !tok.after_colons() && view.is_ident(q, "let") => {
+            K::Ident
+                if angle_depth == 0
+                    && !tok.after_dot()
+                    && !tok.after_colons()
+                    && view.is_ident(q, "let") =>
+            {
                 // Verify `skip_let_type_to_eq` agrees with `eq` (ensuring a clean simple `let`).
                 let after_name = if view.is_ident(q + 1, "mut") { q + 3 } else { q + 2 };
                 if skip_let_type_to_eq(view, after_name) == Some(eq) {
@@ -358,7 +376,15 @@ fn find_enclosing_let(view: &View<'_, '_>, dot: usize) -> Option<(usize, usize)>
                 }
                 return None;
             }
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
     }
     None
@@ -396,8 +422,12 @@ fn find_sole_use(view: &View<'_, '_>, from: usize, to: usize, name: &str) -> Opt
                     let mut r = eq + 1;
                     while r < semi {
                         if view.tok(r).is_some_and(|rtok| {
-                            !rtok.in_attr() && !rtok.after_dot() && !rtok.after_colons() && !rtok.is_decl_name()
-                        }) && view.is_ident(r, name) {
+                            !rtok.in_attr()
+                                && !rtok.after_dot()
+                                && !rtok.after_colons()
+                                && !rtok.is_decl_name()
+                        }) && view.is_ident(r, name)
+                        {
                             if found_idx.is_some() {
                                 return None;
                             }
@@ -414,7 +444,15 @@ fn find_sole_use(view: &View<'_, '_>, from: usize, to: usize, name: &str) -> Opt
                     found_idx = Some(k);
                 }
             }
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
         k += 1;
     }
@@ -466,7 +504,15 @@ fn match_sole_for_consumer(
                 for_idx = Some(p);
                 break;
             }
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
     }
     let for_i = for_idx?;
@@ -496,9 +542,7 @@ fn match_sole_pipeline_consumer(
     if !view.punct(use_idx + 1, b'.') {
         return None;
     }
-    if !view
-        .tok(use_idx + 2)
-        .is_some_and(|t| matches!(t.word(), W_INTO_ITER | W_ITER | W_ITER_MUT))
+    if !view.tok(use_idx + 2).is_some_and(|t| matches!(t.word(), W_INTO_ITER | W_ITER | W_ITER_MUT))
     {
         return None;
     }
@@ -583,7 +627,15 @@ fn is_return_or_tail(
             K::Ident if !tok.after_dot() && !tok.after_colons() && view.is_ident(p, "return") => {
                 return true;
             }
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
     }
     false
@@ -622,7 +674,9 @@ fn range_has_await(view: &View<'_, '_>, from: usize, to: usize) -> bool {
             k = (end + 1).min(to);
             continue;
         }
-        if view.tok(k).is_some_and(|tok| !tok.in_attr() && tok.after_dot()) && view.is_ident(k, "await") {
+        if view.tok(k).is_some_and(|tok| !tok.in_attr() && tok.after_dot())
+            && view.is_ident(k, "await")
+        {
             return true;
         }
         k += 1;
@@ -667,7 +721,9 @@ fn outermost_type_is_vec_like(view: &View<'_, '_>, from: usize, to: usize) -> bo
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::CollectThenIter;
 
@@ -678,17 +734,24 @@ mod tests {
             [("collect-then-iter", "|> collect::<Vec<_>> |> into_iter")]
         );
         assert_eq!(
-            found(R, "fn f() { let v: Vec<_> = xs.iter() |> collect(_); for x in v { emit(x); } }", FILE),
+            found(
+                R,
+                "fn f() { let v: Vec<_> = xs.iter() |> collect(_); for x in v { emit(x); } }",
+                FILE
+            ),
             [("collect-let-then-iter", "let v: Vec<_> = xs.iter() |> collect(_);")]
         );
-        none(R, &[
-            "fn f() { xs.iter() |> collect::<HashSet<_>> |> into_iter; }",
-            "fn f() { xs.iter().collect::<Vec<_>>() |> iter::consume; }",
-            "fn f() { xs.iter().collect::<Vec<_>>() |> iter!(); }",
-            "fn f() { xs.iter().collect::<Vec<_>>() |> into_iter |> rev; }",
-            "fn f() { let v: Vec<_> = xs.iter().collect(); v.into_iter().match { it => consume(it) }; }",
-            "fn f() { comptime { xs.iter().collect::<Vec<_>>().iter(); } }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() { xs.iter() |> collect::<HashSet<_>> |> into_iter; }",
+                "fn f() { xs.iter().collect::<Vec<_>>() |> iter::consume; }",
+                "fn f() { xs.iter().collect::<Vec<_>>() |> iter!(); }",
+                "fn f() { xs.iter().collect::<Vec<_>>() |> into_iter |> rev; }",
+                "fn f() { let v: Vec<_> = xs.iter().collect(); v.into_iter().match { it => consume(it) }; }",
+                "fn f() { comptime { xs.iter().collect::<Vec<_>>().iter(); } }",
+            ],
+        );
     }
 
     #[test]
@@ -713,20 +776,29 @@ mod tests {
     #[test]
     fn flags_collect_immediately_followed_by_iter_or_into_iter() {
         assert!(
-            found(R, "fn f(xs: &[u32]) { for x in xs.iter().map(|x| x + 1).collect::<Vec<_>>().into_iter() {} }", FILE)
-                == [("collect-then-iter", ".collect::<Vec<_>>().into_iter()")]
+            found(
+                R,
+                "fn f(xs: &[u32]) { for x in xs.iter().map(|x| x + 1).collect::<Vec<_>>().into_iter() {} }",
+                FILE
+            ) == [("collect-then-iter", ".collect::<Vec<_>>().into_iter()")]
         );
         assert!(
-            found(R, "fn f(xs: &[u32]) -> usize { xs.iter().filter(|x| **x > 0).collect::<Vec<_>>().iter().count() }", FILE)
-                == [("collect-then-iter", ".collect::<Vec<_>>().iter()")]
+            found(
+                R,
+                "fn f(xs: &[u32]) -> usize { xs.iter().filter(|x| **x > 0).collect::<Vec<_>>().iter().count() }",
+                FILE
+            ) == [("collect-then-iter", ".collect::<Vec<_>>().iter()")]
         );
         assert!(
             found(R, "fn f(xs: &[u32]) { let _ = xs.iter().collect().into_iter(); }", FILE)
                 == [("collect-then-iter", ".collect().into_iter()")]
         );
         assert!(
-            found(R, "fn f(xs: &[u32]) { let _ = xs.iter().collect::<std::vec::Vec<u32>>().iter_mut(); }", FILE)
-                == [("collect-then-iter", ".collect::<std::vec::Vec<u32>>().iter_mut()")]
+            found(
+                R,
+                "fn f(xs: &[u32]) { let _ = xs.iter().collect::<std::vec::Vec<u32>>().iter_mut(); }",
+                FILE
+            ) == [("collect-then-iter", ".collect::<std::vec::Vec<u32>>().iter_mut()")]
         );
         assert!(
             found(R, "fn f(xs: &[u32]) { let _ = xs.iter().collect().iter(); }", FILE)
@@ -751,7 +823,10 @@ mod tests {
                 R,
                 "fn f(xs: &[u32]) { let tmp: Vec<_> = xs.iter().map(|x| x + 1).collect(); for x in tmp { emit(x); } }",
                 FILE,
-            ) == [("collect-let-then-iter", "let tmp: Vec<_> = xs.iter().map(|x| x + 1).collect();")]
+            ) == [(
+                "collect-let-then-iter",
+                "let tmp: Vec<_> = xs.iter().map(|x| x + 1).collect();"
+            )]
         );
         assert!(
             found(
@@ -786,7 +861,10 @@ mod tests {
                 R,
                 "fn f(xs: &[u32]) { if flag { work(); } let tmp: Vec<_> = xs.iter().map(|x| { x * 2 }).collect(); tmp.iter().for_each(|x| emit(*x)); }",
                 FILE,
-            ) == [("collect-let-then-iter", "let tmp: Vec<_> = xs.iter().map(|x| { x * 2 }).collect();")]
+            ) == [(
+                "collect-let-then-iter",
+                "let tmp: Vec<_> = xs.iter().map(|x| { x * 2 }).collect();"
+            )]
         );
         // Source referenced ONLY AFTER the consuming loop still fires cleanly.
         assert!(
@@ -852,6 +930,13 @@ mod tests {
 
         let partial = "fn f(xs: &[u32]) { #[allow(blaze::collect_then_iter)] let _ = xs.iter().collect().into_iter(); let _ = xs.iter().collect::<Vec<_>>().iter(); }";
         assert!(found(R, partial, FILE) == [("collect-then-iter", ".collect::<Vec<_>>().iter()")]);
-        assert!(found(R, "fn f(xs: &[u32]) { let _ = xs.iter().collect().into_iter(); }", Scope::file(TestBits::CFG, false, false)).is_empty());
+        assert!(
+            found(
+                R,
+                "fn f(xs: &[u32]) { let _ = xs.iter().collect().into_iter(); }",
+                Scope::file(TestBits::CFG, false, false)
+            )
+            .is_empty()
+        );
     }
 }

@@ -1,6 +1,5 @@
 //! Compare function facts over solved names and the two records written from the same solve.
 
-
 use crate::test_assert::Must;
 use blaze_build::{Abi, Intrinsic, OverflowChecks, Panic, intrinsics::target::Target};
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
@@ -8,8 +7,8 @@ use blaze_engine::{CellId, Made, Phase, Planned, SVec, Stage, Task};
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front_words::{At, FnKind};
-use blaze_ladder::front2::keys::{MemberKind, checker_of, member_key_of};
 use blaze_ladder::front2::internal_symbol::{InternalRefused, definition};
+use blaze_ladder::front2::keys::{MemberKind, checker_of, member_key_of};
 use blaze_ladder::front2::program::{Front2Program, Front2Refusal, lazy::LazyProgram};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::tables::recorder::{Recorder, TableRead};
@@ -19,14 +18,14 @@ use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, RunError};
 use blaze_ladder::seam::FrontEnd;
-use std::vec::Vec as CapVec;
-use blaze_scope::package_path::PackagePath;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::names_cells::{NameCell, Section};
+use blaze_scope::package_path::PackagePath;
 use blaze_scope::resolve::{CrateInput, Names, ScopeStorage, SourceTexts, aligned, resolve_crates};
 use blaze_scope::task::Serial;
 use blaze_scope::{items_record, names_record};
 use blaze_typeck::{Expr, ExprId, ItemKey, List, PortableTys};
+use std::vec::Vec as CapVec;
 
 const ROOT: &str = "src/main.rs";
 const ISB: &str = "llvm.aarch64.isb";
@@ -148,37 +147,53 @@ impl<'a> Load<'a> for Kept<'a> {
     fn expansion(&self, krate: usize, call: LibKey) -> Option<LoadedExpansion<'a>> {
         let row = self.0.get(krate)?.expansions.iter().find(|e| e.0 == call)?;
         let bytes = row.2;
-        let origins = if bytes.is_empty() { (&[][..], &[][..]) } else { blaze_scope::expansion_origins::split(bytes).must("the fixture expansion's origin column") };
+        let origins = if bytes.is_empty() {
+            (&[][..], &[][..])
+        } else {
+            blaze_scope::expansion_origins::split(bytes)
+                .must("the fixture expansion's origin column")
+        };
         Some(LoadedExpansion { text: row.1, origins: Some(origins) })
     }
 }
 
 fn keep<'a>(names: &Names<'a>, storage: &'a ScopeStorage<'_>) -> Kept<'a> {
-    let crates = names.crates().iter().map(|c| {
-        let file = &c.files[0];
-        KeptCrate {
-            key: c.key,
-            names: aligned(&names_record::encode(c).must("names record"), storage),
-            items: aligned(&items_record::encode_with(c, names).must("items record"), storage),
-            path: file.package.as_str(),
-            text: file.text,
-            expansions: c.expansions.iter().filter_map(|(call, e)| {
-                use blaze_scope::expansion_origins::OriginsError;
-                let made = e.made?;
-                let origins: &[u8] = match made.origins {
-                    Ok(bytes) => bytes,
-                    Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => &[],
-                    Err(error) => panic!("origins of expansion {call:x}: {error}"),
-                };
-                Some((*call, made.text, origins))
-            }).collect(),
-        }
-    }).collect();
+    let crates = names
+        .crates()
+        .iter()
+        .map(|c| {
+            let file = &c.files[0];
+            KeptCrate {
+                key: c.key,
+                names: aligned(&names_record::encode(c).must("names record"), storage),
+                items: aligned(&items_record::encode_with(c, names).must("items record"), storage),
+                path: file.package.as_str(),
+                text: file.text,
+                expansions: c
+                    .expansions
+                    .iter()
+                    .filter_map(|(call, e)| {
+                        use blaze_scope::expansion_origins::OriginsError;
+                        let made = e.made?;
+                        let origins: &[u8] = match made.origins {
+                            Ok(bytes) => bytes,
+                            Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => {
+                                &[]
+                            }
+                            Err(error) => panic!("origins of expansion {call:x}: {error}"),
+                        };
+                        Some((*call, made.text, origins))
+                    })
+                    .collect(),
+            }
+        })
+        .collect();
     Kept(crates)
 }
 
 fn on_checker_stack<R: Send + 'static>(run: impl FnOnce() -> R + Send + 'static) -> R {
-    match std::thread::Builder::new().stack_size(256 << 20).spawn(run).must("fixture thread").join() {
+    match std::thread::Builder::new().stack_size(256 << 20).spawn(run).must("fixture thread").join()
+    {
         Ok(result) => result,
         Err(panic) => std::panic::resume_unwind(panic),
     }
@@ -205,7 +220,9 @@ struct Row<'a> {
 }
 
 fn row(front: &dyn FrontEnd, key: ItemKey) -> Row<'_> {
-    let f = front.function(front.fn_index(key).must("the caller reached the declaration")).must("indexed function row");
+    let f = front
+        .function(front.fn_index(key).must("the caller reached the declaration"))
+        .must("indexed function row");
     Row {
         key: f.key,
         path: f.path,
@@ -225,20 +242,35 @@ fn row(front: &dyn FrontEnd, key: ItemKey) -> Row<'_> {
     }
 }
 
-fn with_programs<R: Send + 'static>(text: &'static str, inspect: impl for<'n> FnOnce(&'n Names<'n>, &dyn FrontEnd, &mut dyn FrontEnd) -> R + Send + 'static) -> R {
+fn with_programs<R: Send + 'static>(
+    text: &'static str,
+    inspect: impl for<'n> FnOnce(&'n Names<'n>, &dyn FrontEnd, &mut dyn FrontEnd) -> R + Send + 'static,
+) -> R {
     let run = move || {
-        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+            std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+        );
         let files = [SourceFile { path: ROOT, text }];
         let tc = Toolchain::none();
-        let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
-        let texts = ProgramTexts::new(&files, ROOT, new, &tc, Panic::Unwind).unwrap_or_else(|e| panic!("fixture texts: {e}"));
+        let new = NewFront {
+            package: "ladder",
+            edition: "2024",
+            shelf: None,
+            overflow: OverflowChecks::Off,
+        };
+        let texts = ProgramTexts::new(&files, ROOT, new, &tc, Panic::Unwind)
+            .unwrap_or_else(|e| panic!("fixture texts: {e}"));
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("fixture inputs: {e}"));
         let crates = inputs.crates();
         let scope_storage = ScopeStorage::default();
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("fixture names: {e}"));
-        let whole = Front2Program::new(&names, frame, &files).unwrap_or_else(|e| panic!("whole program: {e}"));
-        let entry = whole.function(whole.entry().must("the fixture exports main")).must("indexed function row").key;
+        let whole = Front2Program::new(&names, frame, &files)
+            .unwrap_or_else(|e| panic!("whole program: {e}"));
+        let entry = whole
+            .function(whole.entry().must("the fixture exports main"))
+            .must("indexed function row")
+            .key;
 
         let c = names.krate(0);
         let kept = keep(&names, &scope_storage);
@@ -246,9 +278,13 @@ fn with_programs<R: Send + 'static>(text: &'static str, inspect: impl for<'n> Fn
         let record_keys = &[c.key];
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
         let records = &(Records::new(record_keys, &kept, log, &reader_storage));
-        let mut lazy = LazyProgram::from_records(records, frame, &[0], Some(entry)).unwrap_or_else(|e| panic!("lazy program: {e}"));
-        lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).unwrap_or_else(|e| panic!("lazy entry: {e}"));
-        lazy.check_one(entry).unwrap_or_else(|e| panic!("checking main: {e}")).must("main has a body");
+        let mut lazy = LazyProgram::from_records(records, frame, &[0], Some(entry))
+            .unwrap_or_else(|e| panic!("lazy program: {e}"));
+        lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule)
+            .unwrap_or_else(|e| panic!("lazy entry: {e}"));
+        lazy.check_one(entry)
+            .unwrap_or_else(|e| panic!("checking main: {e}"))
+            .must("main has a body");
         let result = inspect(&names, &whole, &mut lazy);
         assert!(records.errors().is_empty(), "fixture record reads: {:?}", records.errors());
         result
@@ -256,9 +292,17 @@ fn with_programs<R: Send + 'static>(text: &'static str, inspect: impl for<'n> Fn
     on_checker_stack(run)
 }
 
-fn compare(text: &'static str, name: &'static str, block: &'static str, inspect: fn(Row<'_>, Row<'_>)) {
+fn compare(
+    text: &'static str,
+    name: &'static str,
+    block: &'static str,
+    inspect: fn(Row<'_>, Row<'_>),
+) {
     with_programs(text, move |names, whole, lazy| {
-        let lib = names.items(0).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some(name) && names.extern_abi(k) == Some(Some(block)))
+        let lib = names
+            .items(0)
+            .map(|(k, _, _)| k)
+            .find(|&k| names.name_of(k) == Some(name) && names.extern_abi(k) == Some(Some(block)))
             .unwrap_or_else(|| panic!("no declaration of {name} in an extern {block} block"));
         let key = checker_of(lib);
         let (w, l) = (row(whole, key), row(lazy, key));
@@ -283,7 +327,10 @@ fn llvm_declaration_rows_agree() {
 #[test]
 fn c_declaration_keeps_its_link_name() {
     compare(LLVM, "c_isb", "C", |w, _| {
-        assert_eq!((w.kind, w.symbol, w.abi, w.nounwind, w.intrinsic), (FnKind::Foreign, ISB, Abi::C, Some(true), None));
+        assert_eq!(
+            (w.kind, w.symbol, w.abi, w.nounwind, w.intrinsic),
+            (FnKind::Foreign, ISB, Abi::C, Some(true), None)
+        );
         println!("c_isb has the foreign symbol llvm.aarch64.isb");
     });
 }
@@ -291,7 +338,10 @@ fn c_declaration_keeps_its_link_name() {
 #[test]
 fn internal_declaration_rows_agree() {
     compare(INTERNAL, "__rust_drop_panic", "Rust", |w, _| {
-        assert_eq!((w.kind, w.symbol, w.abi, w.nounwind, w.intrinsic), (FnKind::Free, "", Abi::Rust, Some(false), None));
+        assert_eq!(
+            (w.kind, w.symbol, w.abi, w.nounwind, w.intrinsic),
+            (FnKind::Free, "", Abi::Rust, Some(false), None)
+        );
         println!("__rust_drop_panic has a symbol-less free Rust row");
     });
 }
@@ -353,35 +403,76 @@ impl<'a> Make<'a> for Kept<'_> {
             }
             let syms = NameCell::InternalSymbols { krate: c.key.prefix() };
             if want.of == blaze_drive::key::crate_scope_name(&c.key) && want.cell.0 == syms.key() {
-                let record = blaze_scope::names_record::NamesRecord::open(blaze_scope::names_record::Verified::check(c.names).must("names record"));
+                let record = blaze_scope::names_record::NamesRecord::open(
+                    blaze_scope::names_record::Verified::check(c.names).must("names record"),
+                );
                 let text = c.text;
                 let current_files = &ScopeStorage::default();
                 let read_file = move |index, _, _, edition| {
-                    if index != 0 { return Ok(None); }
-                    blaze_scope::items_record::CurrentFile::from_text(index, text, edition, current_files).map(Some)
+                    if index != 0 {
+                        return Ok(None);
+                    }
+                    blaze_scope::items_record::CurrentFile::from_text(
+                        index,
+                        text,
+                        edition,
+                        current_files,
+                    )
+                    .map(Some)
                 };
-                let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(c.items, &read_file).must("items record");
+                let items_rec =
+                    blaze_scope::items_record::ItemsRecord::open_with_files(c.items, &read_file)
+                        .must("items record");
                 let read = |of: blaze_scope::items_record::TextOf<'_>| match of {
                     blaze_scope::items_record::TextOf::File { index: 0, .. } => Some(text),
-                    blaze_scope::items_record::TextOf::File { .. } | blaze_scope::items_record::TextOf::Expansion { .. } => None,
+                    blaze_scope::items_record::TextOf::File { .. }
+                    | blaze_scope::items_record::TextOf::Expansion { .. } => None,
                 };
-                return Ok(blaze_scope::names_cells::seen_by_record(&record, Some((&items_rec, &read)), &[], syms).must("internal symbols cell").unwrap_or(ABSENT));
+                return Ok(blaze_scope::names_cells::seen_by_record(
+                    &record,
+                    Some((&items_rec, &read)),
+                    &[],
+                    syms,
+                )
+                .must("internal symbols cell")
+                .unwrap_or(ABSENT));
             }
             let exports = NameCell::Exports { krate: c.key.prefix() };
-            if want.of == blaze_drive::key::crate_scope_name(&c.key) && want.cell.0 == exports.key() {
-                let record = blaze_scope::names_record::NamesRecord::open(blaze_scope::names_record::Verified::check(c.names).must("names record"));
+            if want.of == blaze_drive::key::crate_scope_name(&c.key) && want.cell.0 == exports.key()
+            {
+                let record = blaze_scope::names_record::NamesRecord::open(
+                    blaze_scope::names_record::Verified::check(c.names).must("names record"),
+                );
                 let text = c.text;
                 let current_files = &ScopeStorage::default();
                 let read_file = move |index, _, _, edition| {
-                    if index != 0 { return Ok(None); }
-                    blaze_scope::items_record::CurrentFile::from_text(index, text, edition, current_files).map(Some)
+                    if index != 0 {
+                        return Ok(None);
+                    }
+                    blaze_scope::items_record::CurrentFile::from_text(
+                        index,
+                        text,
+                        edition,
+                        current_files,
+                    )
+                    .map(Some)
                 };
-                let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(c.items, &read_file).must("items record");
+                let items_rec =
+                    blaze_scope::items_record::ItemsRecord::open_with_files(c.items, &read_file)
+                        .must("items record");
                 let read = |of: blaze_scope::items_record::TextOf<'_>| match of {
                     blaze_scope::items_record::TextOf::File { index: 0, .. } => Some(text),
-                    blaze_scope::items_record::TextOf::File { .. } | blaze_scope::items_record::TextOf::Expansion { .. } => None,
+                    blaze_scope::items_record::TextOf::File { .. }
+                    | blaze_scope::items_record::TextOf::Expansion { .. } => None,
                 };
-                return Ok(blaze_scope::names_cells::seen_by_record(&record, Some((&items_rec, &read)), &[], exports).must("exports cell").unwrap_or(ABSENT));
+                return Ok(blaze_scope::names_cells::seen_by_record(
+                    &record,
+                    Some((&items_rec, &read)),
+                    &[],
+                    exports,
+                )
+                .must("exports cell")
+                .unwrap_or(ABSENT));
             }
         }
         Ok(ContentId::of("internal binding fixture cell", &want.cell.0))
@@ -399,10 +490,17 @@ impl<'a> SourceTexts<'a> for FixtureFiles<'_> {
 /// its caller, the crate keys and the definition's signature identical.
 fn compare_binding(provider: &'static str, plant: bool) {
     on_checker_stack(move || {
-        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+            std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+        );
         let files = [SourceFile { path: ROOT, text: CALLER }];
         let tc = Toolchain::none();
-        let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+        let new = NewFront {
+            package: "ladder",
+            edition: "2024",
+            shelf: None,
+            overflow: OverflowChecks::Off,
+        };
         let texts = ProgramTexts::new(&files, ROOT, new, &tc, Panic::Unwind).must("fixture texts");
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).must("fixture inputs");
@@ -410,18 +508,38 @@ fn compare_binding(provider: &'static str, plant: bool) {
         let crates = [
             CrateInput { deps: &[("provider", 1)], ..app },
             CrateInput {
-                name: "provider", key: CrateItemKey(ContentId::of("binding fixture crate", b"provider")),
-                implicit: blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib),
-                root: "/provider/src/lib.rs", shown_from: "/provider", deps: &[], ..app
+                name: "provider",
+                key: CrateItemKey(ContentId::of("binding fixture crate", b"provider")),
+                implicit: blaze_unit_graph::implicit(
+                    user.edition,
+                    &blaze_unit_graph::UnitKind::Lib,
+                ),
+                root: "/provider/src/lib.rs",
+                shown_from: "/provider",
+                deps: &[],
+                ..app
             },
         ];
         let scope_storage = ScopeStorage::default();
         let solve = |provider| {
             let roots = [(app.root, CALLER), (crates[1].root, provider)];
-            resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names")
+            resolve_crates(
+                &crates,
+                Sysroot::default(),
+                &FixtureFiles(&roots),
+                &Serial,
+                &scope_storage,
+            )
+            .must("fixture names")
         };
         let names = solve(provider);
-        let lib = |krate, name| names.items(krate).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some(name)).must("named fixture item");
+        let lib = |krate, name| {
+            names
+                .items(krate)
+                .map(|(k, _, _)| k)
+                .find(|&k| names.name_of(k) == Some(name))
+                .must("named fixture item")
+        };
         let declaration = lib(0, DROP_PANIC);
         let main = lib(0, "main");
         let entry = checker_of(main);
@@ -438,48 +556,87 @@ fn compare_binding(provider: &'static str, plant: bool) {
         let record_keys = &[crates[0].key, crates[1].key];
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
         let records = &(Records::new(record_keys, &kept, log, &reader_storage));
-        let mut lazy = LazyProgram::from_records(records, frame, &[0], Some(entry)).must("lazy fixture");
+        let mut lazy =
+            LazyProgram::from_records(records, frame, &[0], Some(entry)).must("lazy fixture");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let checked = lazy.check_one(entry);
 
         // Empty searches read the items section too. Adding an attributed definition to the
         // provider must invalidate the answer just as moving an existing definition does.
         let recorder = Recorder::new();
-        let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0], reads: &recorder });
+        let view =
+            Tables::new(TablesOpts { records, impls: None, lang_crates: &[0], reads: &recorder });
         let target = definition(view, DROP_PANIC, Panic::Unwind);
         let planned = Planned {
-            name: Name::new(Kind::BodyCheck, main.0), phase: Phase::new(Stage::Bodies, 0),
-            source: ABSENT, file: Name::new(Kind::FileItems, ABSENT),
+            name: Name::new(Kind::BodyCheck, main.0),
+            phase: Phase::new(Stage::Bodies, 0),
+            source: ABSENT,
+            file: Name::new(Kind::FileItems, ABSENT),
         };
-        let body = BodyFrame { frame, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All,
-        heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let body = BodyFrame {
+            frame,
+            plant_drop: None,
+            cost: None,
+            needs: blaze_ladder::front2::heads::NeedsMet::All,
+            heads: None,
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
         let filed = check_body(view, &Task { planned, key: Key(ABSENT) }, &body, &kept)
             .must("the caller's BodyCheck read list");
         let reads = recorder.finish().must("binding reads");
         for c in crates {
             let syms = TableRead::Names(NameCell::InternalSymbols { krate: c.key.prefix() });
-            let items = TableRead::Names(NameCell::Whole { krate: c.key.prefix(), section: Section::Items });
-            assert!(lazy.internal_binding_reads(entry).contains(&syms), "lazy main must record its internal-symbol lookup in {}", c.name);
+            let items = TableRead::Names(NameCell::Whole {
+                krate: c.key.prefix(),
+                section: Section::Items,
+            });
+            assert!(
+                lazy.internal_binding_reads(entry).contains(&syms),
+                "lazy main must record its internal-symbol lookup in {}",
+                c.name
+            );
             assert!(reads.contains(&items), "lookup read {}'s items", c.name);
-            assert!(filed.reads.contains(&syms), "the caller must retain the lookup's read of {}'s internal symbols", c.name);
+            assert!(
+                filed.reads.contains(&syms),
+                "the caller must retain the lookup's read of {}'s internal symbols",
+                c.name
+            );
         }
         assert!(records.errors().is_empty(), "record reads: {:?}", records.errors());
         if provider == DECOY {
             let why = InternalRefused::NoDefinition { name: DROP_PANIC.into() };
             assert_eq!(target, Err(why.clone()));
-            let Err(Front2Refusal::Unchecked { function, class, first }) = whole else { panic!("whole front must refuse the missing definition") };
-            let Err(RunError::Front2(Front2Refusal::Unchecked { function: lf, class: lc, first: ld })) = checked else { panic!("lazy front must refuse the missing definition") };
-            let shown = blaze_ladder::front2::item_shown::ItemShown::of_lib(&names, declaration).boxed();
+            let Err(Front2Refusal::Unchecked { function, class, first }) = whole else {
+                panic!("whole front must refuse the missing definition")
+            };
+            let Err(RunError::Front2(Front2Refusal::Unchecked {
+                function: lf,
+                class: lc,
+                first: ld,
+            })) = checked
+            else {
+                panic!("lazy front must refuse the missing definition")
+            };
+            let shown =
+                blaze_ladder::front2::item_shown::ItemShown::of_lib(&names, declaration).boxed();
             assert_eq!((&*function, &*class, &*first), (&*shown, why.class(), &*why.detail()));
             assert_eq!((lf, lc, ld), (function, class, first));
             return;
         }
         let whole = whole.must("whole fixture");
         let (i, checked) = checked.must("lazy check").must("main has a body");
-        let &[called] = checked.callees.column::<1>() else { panic!("main calls just the declaration") };
+        let &[called] = checked.callees.column::<1>() else {
+            panic!("main calls just the declaration")
+        };
         assert_eq!(called, checker_of(declaration));
         let mut ground = PortableTys::new();
-        let w = whole.resolve(whole.entry().must("whole main"), called, List::EMPTY, &mut ground).must("whole binding");
+        let w = whole
+            .resolve(whole.entry().must("whole main"), called, List::EMPTY, &mut ground)
+            .must("whole binding");
         let l = lazy.resolve(i, called, List::EMPTY, &mut ground).must("lazy binding");
         assert_eq!(w, (checker_of(lib(1, DROP_PANIC)), List::EMPTY));
         assert_eq!(l, (checker_of(target.must("record definition")), List::EMPTY));
@@ -487,32 +644,71 @@ fn compare_binding(provider: &'static str, plant: bool) {
             assert_ne!(w, l, "the comparison must catch the other module's definition");
             let syms = NameCell::InternalSymbols { krate: crates[1].key.prefix() };
             let bump = &blaze_scope::resolve::ScopeStorage::default();
-            let orig_names = blaze_scope::resolve::aligned(&blaze_scope::names_record::encode(names.krate(1)).must("original provider names"), bump);
-            let orig_items = blaze_scope::resolve::aligned(&items_record::encode_with(names.krate(1), &names).must("original provider items"), bump);
+            let orig_names = blaze_scope::resolve::aligned(
+                &blaze_scope::names_record::encode(names.krate(1)).must("original provider names"),
+                bump,
+            );
+            let orig_items = blaze_scope::resolve::aligned(
+                &items_record::encode_with(names.krate(1), &names).must("original provider items"),
+                bump,
+            );
             let digest_of = |n_bytes: &[u8], i_bytes: &[u8], text: &str| {
-                let record = blaze_scope::names_record::NamesRecord::open(blaze_scope::names_record::Verified::check(n_bytes).must("names record"));
+                let record = blaze_scope::names_record::NamesRecord::open(
+                    blaze_scope::names_record::Verified::check(n_bytes).must("names record"),
+                );
                 let current_files = &ScopeStorage::default();
                 let read_file = move |index, _, _, edition| {
-                    if index != 0 { return Ok(None); }
-                    blaze_scope::items_record::CurrentFile::from_text(index, text, edition, current_files).map(Some)
+                    if index != 0 {
+                        return Ok(None);
+                    }
+                    blaze_scope::items_record::CurrentFile::from_text(
+                        index,
+                        text,
+                        edition,
+                        current_files,
+                    )
+                    .map(Some)
                 };
-                let items_rec = blaze_scope::items_record::ItemsRecord::open_with_files(i_bytes, &read_file).must("items record");
+                let items_rec =
+                    blaze_scope::items_record::ItemsRecord::open_with_files(i_bytes, &read_file)
+                        .must("items record");
                 let read = |of: blaze_scope::items_record::TextOf<'_>| match of {
                     blaze_scope::items_record::TextOf::File { index: 0, .. } => Some(text),
-                    blaze_scope::items_record::TextOf::File { .. } | blaze_scope::items_record::TextOf::Expansion { .. } => None,
+                    blaze_scope::items_record::TextOf::File { .. }
+                    | blaze_scope::items_record::TextOf::Expansion { .. } => None,
                 };
-                blaze_scope::names_cells::seen_by_record(&record, Some((&items_rec, &read)), &[], syms).must("internal symbols").unwrap_or(ABSENT)
+                blaze_scope::names_cells::seen_by_record(
+                    &record,
+                    Some((&items_rec, &read)),
+                    &[],
+                    syms,
+                )
+                .must("internal symbols")
+                .unwrap_or(ABSENT)
             };
             let before = digest_of(&orig_names, &orig_items, provider);
             let after = digest_of(kept.0[1].names, kept.0[1].items, kept.0[1].text);
-            assert_ne!(before, after, "moving the definition must change the recorded internal-symbol cell");
-            let id = CellId { of: blaze_drive::key::crate_scope_name(&crates[1].key), cell: blaze_drive::cells::Cell(syms.key()) };
-            assert!(filed.done.reads.contains(&(id, after)), "the body record must carry the changed provider digest");
+            assert_ne!(
+                before, after,
+                "moving the definition must change the recorded internal-symbol cell"
+            );
+            let id = CellId {
+                of: blaze_drive::key::crate_scope_name(&crates[1].key),
+                cell: blaze_drive::cells::Cell(syms.key()),
+            };
+            assert!(
+                filed.done.reads.contains(&(id, after)),
+                "the body record must carry the changed provider digest"
+            );
         } else {
             assert_eq!(w, l);
             assert!(lazy.check_one(l.0).must("check the resolved definition").is_some());
         }
-        assert!(records.errors().is_empty(), "resolution read every required record: {:?}", records.errors());
+        assert!(
+            records.errors().is_empty(),
+            "resolution read every required record: {:?}",
+            records.errors()
+        );
     });
 }
 
@@ -558,10 +754,17 @@ pub extern "C" fn main() -> i32 {
 "#;
     on_checker_stack(|| {
         for (panic, selected, other) in [(Panic::Abort, 2, 1), (Panic::Unwind, 1, 2)] {
-            let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+            let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+                std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+            );
             let files = [SourceFile { path: ROOT, text: MAIN }];
             let tc = Toolchain::none();
-            let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+            let new = NewFront {
+                package: "ladder",
+                edition: "2024",
+                shelf: None,
+                overflow: OverflowChecks::Off,
+            };
             let texts = ProgramTexts::new(&files, ROOT, new, &tc, panic).must("program texts");
             let user = texts.user();
             let inputs = Inputs::new(&user, &tc).must("program inputs");
@@ -569,9 +772,17 @@ pub extern "C" fn main() -> i32 {
             // As in panic_strategy.rs, the runtime crates keep the toolchain's cfg.
             let target = tc.program_cfg(Panic::Unwind);
             let runtime = |name: &'static str, root: &'static str| CrateInput {
-                name, key: CrateItemKey(ContentId::of("runtime fixture crate", name.as_bytes())),
-                implicit: blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib),
-                root, shown_from: "/", deps: &[], cfg: &target, ..app
+                name,
+                key: CrateItemKey(ContentId::of("runtime fixture crate", name.as_bytes())),
+                implicit: blaze_unit_graph::implicit(
+                    user.edition,
+                    &blaze_unit_graph::UnitKind::Lib,
+                ),
+                root,
+                shown_from: "/",
+                deps: &[],
+                cfg: &target,
+                ..app
             };
             let crates = [
                 CrateInput { deps: &[("panic_unwind", 1), ("panic_abort", 2)], ..app },
@@ -580,19 +791,34 @@ pub extern "C" fn main() -> i32 {
             ];
             let roots = [(app.root, MAIN), (crates[1].root, RUNTIME), (crates[2].root, RUNTIME)];
             let scope_storage = ScopeStorage::default();
-            let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
+            let names = resolve_crates(
+                &crates,
+                Sysroot::default(),
+                &FixtureFiles(&roots),
+                &Serial,
+                &scope_storage,
+            )
+            .must("fixture names");
             let key = |krate, name: &str| {
-                let (lib, _, _) = names.items(krate).find(|(lib, _, _)| names.name_of(*lib) == Some(name)).must("named fixture item");
+                let (lib, _, _) = names
+                    .items(krate)
+                    .find(|(lib, _, _)| names.name_of(*lib) == Some(name))
+                    .must("named fixture item");
                 checker_of(lib)
             };
             let entry = key(0, "main");
             let whole = Front2Program::new(&names, frame, &files).must("whole program");
             let kept = keep(&names, &scope_storage);
-            let log = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(&["ladder", "panic_unwind", "panic_abort"])));
+            let log = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(&[
+                "ladder",
+                "panic_unwind",
+                "panic_abort",
+            ])));
             let record_keys = &crates.map(|c| c.key);
             let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
             let records = &(Records::new(record_keys, &kept, log, &reader_storage));
-            let mut lazy = LazyProgram::from_records(records, frame, &[0], Some(entry)).must("lazy program");
+            let mut lazy =
+                LazyProgram::from_records(records, frame, &[0], Some(entry)).must("lazy program");
             lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
             let (i, checked) = lazy.check_one(entry).must("check main").must("main has a body");
             for symbol in ["__rust_start_panic", "__rust_panic_cleanup"] {
@@ -600,25 +826,44 @@ pub extern "C" fn main() -> i32 {
                 assert!(checked.callees.column::<1>().contains(&decl));
                 let expected = key(selected, symbol);
                 let mut ground = PortableTys::new();
-                let w = whole.resolve(whole.entry().must("whole main"), decl, List::EMPTY, &mut ground).must("whole binding");
+                let w = whole
+                    .resolve(whole.entry().must("whole main"), decl, List::EMPTY, &mut ground)
+                    .must("whole binding");
                 let l = lazy.resolve(i, decl, List::EMPTY, &mut ground).must("lazy binding");
                 assert_eq!(w, (expected, List::EMPTY), "{panic:?} {symbol}");
                 assert_eq!(l, w, "{panic:?} {symbol}");
-                assert!(whole.fn_index(key(other, symbol)).is_none(), "the other runtime is unreachable");
-                lazy.check_one(l.0).must("check the selected runtime").must("the definition has a body");
+                assert!(
+                    whole.fn_index(key(other, symbol)).is_none(),
+                    "the other runtime is unreachable"
+                );
+                lazy.check_one(l.0)
+                    .must("check the selected runtime")
+                    .must("the definition has a body");
                 for front in [&whole as &dyn FrontEnd, &lazy as &dyn FrontEnd] {
-                    assert!(front.function(front.fn_index(decl).must("declaration row")).must("indexed function row").body.is_none());
-                    let body = front.function(front.fn_index(expected).must("selected definition row")).must("indexed function row");
+                    assert!(
+                        front
+                            .function(front.fn_index(decl).must("declaration row"))
+                            .must("indexed function row")
+                            .body
+                            .is_none()
+                    );
+                    let body = front
+                        .function(front.fn_index(expected).must("selected definition row"))
+                        .must("indexed function row");
                     assert!(body.body.is_some());
                     assert_eq!(body.key, expected, "{panic:?} {symbol}");
-                    let lib = records.key_beginning(body.key.0.to_be_bytes()).must("the definition row's library key");
+                    let lib = records
+                        .key_beginning(body.key.0.to_be_bytes())
+                        .must("the definition row's library key");
                     assert_eq!(names.crate_of(lib), Some(selected), "{panic:?} {symbol}");
                 }
             }
             assert!(records.errors().is_empty(), "runtime record reads: {:?}", records.errors());
         }
     });
-    println!("both front ends bind start and cleanup to panic_abort for Abort and panic_unwind for Unwind");
+    println!(
+        "both front ends bind start and cleanup to panic_abort for Abort and panic_unwind for Unwind"
+    );
 }
 
 /// Identify an impl by one of its methods. Both the trait and its impl declare `inherited`,
@@ -626,7 +871,9 @@ pub extern "C" fn main() -> i32 {
 fn impl_with<'n>(names: &'n Names<'n>, method: &str) -> ItemKey {
     let mut owners = names.items(0).map(|(k, _, _)| k).filter(|&k| {
         names.kind_of_item(k) == Some(blaze_surface::ItemKind::Impl)
-            && names.members(k).is_some_and(|members| members.iter().any(|m| m.name == Some(method)))
+            && names
+                .members(k)
+                .is_some_and(|members| members.iter().any(|m| m.name == Some(method)))
     });
     let key = owners.next().unwrap_or_else(|| panic!("fixture impl declaring {method}"));
     assert!(owners.next().is_none(), "two fixture impls declare {method}");
@@ -641,7 +888,10 @@ fn tracking(whole: &dyn FrontEnd, lazy: &dyn FrontEnd, key: ItemKey) -> [Option<
 fn track_caller_reads_the_function_and_its_trait_declaration() {
     with_programs(TRACKED, |names, whole, lazy| {
         let item = |name: &str| {
-            let (key, _, _) = names.items(0).find(|&(k, _, _)| names.name_of(k) == Some(name)).unwrap_or_else(|| panic!("fixture item {name}"));
+            let (key, _, _) = names
+                .items(0)
+                .find(|&(k, _, _)| names.name_of(k) == Some(name))
+                .unwrap_or_else(|| panic!("fixture item {name}"));
             checker_of(key)
         };
         let location = impl_with(names, "caller");
@@ -651,7 +901,10 @@ fn track_caller_reads_the_function_and_its_trait_declaration() {
         let caller = member(location, "caller");
         // main names the sibling in the same impl. Only tracked_free's body calls caller.
         assert!(lazy.fn_index(caller).is_none(), "caller must have no lazy function row yet");
-        assert!(lazy.fn_index(item("plain_free")).is_none(), "plain_free must have no lazy function row yet");
+        assert!(
+            lazy.fn_index(item("plain_free")).is_none(),
+            "plain_free must have no lazy function row yet"
+        );
         for (key, label, expected) in [
             (caller, "Location::caller before its row", true),
             (member(location, "plain_member"), "Location::plain_member", false),
@@ -668,7 +921,9 @@ fn track_caller_reads_the_function_and_its_trait_declaration() {
         }
         lazy.check_one(caller).must("checking Location::caller").must("caller has a body");
         assert_eq!(tracking(whole, lazy, caller), [Some(true); 2], "Location::caller with its row");
-        println!("both front ends track Location::caller, tracked_free, and annotated or inheriting methods");
+        println!(
+            "both front ends track Location::caller, tracked_free, and annotated or inheriting methods"
+        );
     });
 }
 
@@ -688,18 +943,24 @@ fn a_missing_lazy_track_caller_is_caught() {
 #[test]
 fn a_stored_caller_site_uses_the_current_file_before_building_a_body() {
     with_programs(TRACKED, |names, whole, lazy| {
-        let (lib, _, _) = names.items(0).find(|&(k, _, _)| names.name_of(k) == Some("main")).must("main function");
+        let (lib, _, _) = names
+            .items(0)
+            .find(|&(k, _, _)| names.name_of(k) == Some("main"))
+            .must("main function");
         let key = checker_of(lib);
         let (_, start) = names.item_start(lib).must("main is written in the fixture file");
         let call = TRACKED.find("    tracked_free();").must("tracked call") + 4;
         let site = u32::try_from(call).must("source offset") - start;
-        let line = 1 + u32::try_from(TRACKED[..call].bytes().filter(|&b| b == b'\n').count()).must("source position");
+        let line = 1 + u32::try_from(TRACKED[..call].bytes().filter(|&b| b == b'\n').count())
+            .must("source position");
         assert_eq!(whole.source_position(key, site), Ok((line, 5)));
         assert_eq!(lazy.source_position(key, site), Ok((line, 5)));
 
         // Use the original names and items bytes over the changed file, exactly as a
         // first-call store hit does. No program has been made over these records.
-        std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::locals::LocalSources::default(),
+        ));
         let c = names.krate(0);
         let scope_storage = ScopeStorage::default();
         let mut kept = keep(names, &scope_storage);
@@ -725,7 +986,12 @@ impl Copy for u8 {}
 "#;
 
 /// Place a previously sealed site using the original names records and today's file.
-fn cold_position(names: &Names<'_>, current: &'static str, item: ItemKey, offset: u32) -> Result<(u32, u32), blaze_ladder::seam::PositionGap> {
+fn cold_position(
+    names: &Names<'_>,
+    current: &'static str,
+    item: ItemKey,
+    offset: u32,
+) -> Result<(u32, u32), blaze_ladder::seam::PositionGap> {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let mut kept = keep(names, &scope_storage);
     kept.0[0].text = current;
@@ -743,68 +1009,127 @@ fn cold_position(names: &Names<'_>, current: &'static str, item: ItemKey, offset
 /// Each fixture has exactly one direct call in the body under inspection. The expected
 /// coordinates come from the written program, independently of the lowering and either
 /// front's idea of the beginning of the item.
-fn check_site(decls: &str, main: &str, owner: &'static str, written: &'static str, insert_before: &str) {
-    let text = format!("{SITE_HEAD}{decls}\n#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 {{ {main} }}");
+fn check_site(
+    decls: &str,
+    main: &str,
+    owner: &'static str,
+    written: &'static str,
+    insert_before: &str,
+) {
+    let text = format!(
+        "{SITE_HEAD}{decls}\n#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 {{ {main} }}"
+    );
     let insert = text.find(insert_before).must("edit anchor");
     let mut moved = text.clone();
     moved.insert_str(insert, "\n\n\n");
-    let inspect = |text: &'static str, current: &'static str, shift: u32| with_programs(text, move |names, whole, lazy| {
-        let at = text.find(written).must("the invocation is written in the fixture");
-        assert_eq!(text.matches(written).count(), 1);
-        let prefix = &text[..at];
-        let line = 1 + u32::try_from(prefix.bytes().filter(|&b| b == b'\n').count()).must("source position");
-        let col = 1 + u32::try_from(prefix.rsplit('\n').next().must("first head").chars().count()).must("source position");
-        let ident = owner.split_whitespace().last().must("fixture owner name");
-        let mut owners = (0..whole.fn_count()).map(|i| whole.function(i).must("indexed function row"))
-            .filter(|f| f.body.is_some() && f.path.rsplit("::").next() == Some(ident));
-        let body = owners.next().unwrap_or_else(|| panic!("no live body for {owner}"));
-        assert!(owners.next().is_none(), "ambiguous owner {owner}");
-        if let Some((outer, _, _)) = names.items(0).find(|&(k, _, _)| names.name_of(k) == Some("outer") && names.kind_of_item(k) == Some(blaze_surface::ItemKind::Function)) {
-            lazy.check_one(checker_of(outer)).must("check the enclosing body that declares the local item").must("enclosing body");
-        }
-        lazy.check_one(body.key).must("check the caller").must("the caller has a body");
-        let site = |label: &str, front: &dyn FrontEnd| {
-            let row = front.function(front.fn_index(body.key).must("owner row")).must("indexed function row");
-            let exprs = &row.body.must("live caller").0.exprs;
-            let mut calls = exprs.iter().enumerate().filter(|(_, e)| matches!(e, Expr::Call { .. }));
-            let (i, _) = calls.next().must("a direct call to tracked");
-            assert!(calls.next().is_none(), "only the tracked call belongs to this body");
-            let s = front.caller_site(row.key, ExprId(u32::try_from(i).must("ExprId index"))).unwrap_or_else(|gap| panic!("{label}: call in {owner} has no source site: {gap}"));
-            assert!(s.file.ends_with(ROOT), "shown path {}", s.file);
-            if written.starts_with("tracked(") {
-                let start = prefix.rfind(owner).must("written declaration containing the tracked call");
-                assert_eq!(usize::try_from(s.offset).must("s.offset fits usize"), at - start, "{label}: offset from the written declaration");
+    let inspect = |text: &'static str, current: &'static str, shift: u32| {
+        with_programs(text, move |names, whole, lazy| {
+            let at = text.find(written).must("the invocation is written in the fixture");
+            assert_eq!(text.matches(written).count(), 1);
+            let prefix = &text[..at];
+            let line = 1 + u32::try_from(prefix.bytes().filter(|&b| b == b'\n').count())
+                .must("source position");
+            let col =
+                1 + u32::try_from(prefix.rsplit('\n').next().must("first head").chars().count())
+                    .must("source position");
+            let ident = owner.split_whitespace().last().must("fixture owner name");
+            let mut owners = (0..whole.fn_count())
+                .map(|i| whole.function(i).must("indexed function row"))
+                .filter(|f| f.body.is_some() && f.path.rsplit("::").next() == Some(ident));
+            let body = owners.next().unwrap_or_else(|| panic!("no live body for {owner}"));
+            assert!(owners.next().is_none(), "ambiguous owner {owner}");
+            if let Some((outer, _, _)) = names.items(0).find(|&(k, _, _)| {
+                names.name_of(k) == Some("outer")
+                    && names.kind_of_item(k) == Some(blaze_surface::ItemKind::Function)
+            }) {
+                lazy.check_one(checker_of(outer))
+                    .must("check the enclosing body that declares the local item")
+                    .must("enclosing body");
             }
-            if owner == "const SAMPLE" || owner == "static SAMPLE" {
-                let (lib, _, _) = names.items(0).find(|&(k, _, _)| names.name_of(k) == Some(ident)).must("initializer item");
-                assert_eq!(s.item, checker_of(lib), "the initializer owns its tracked call");
-            }
-            assert_eq!(front.source_position(s.item, s.offset), Ok((line, col)), "{label}: {owner}");
-            (s.file.to_owned(), s.item, s.offset)
-        };
-        let saved = site("lazy", lazy);
-        assert_eq!(whole.source_position(saved.1, saved.2), Ok((line, col)), "site from a different front before this front produced it");
-        assert_eq!(site("whole", whole), saved);
-        assert_eq!(cold_position(names, current, saved.1, saved.2), Ok((line + shift, col)), "cold publication");
-        (saved, line, col)
-    });
+            lazy.check_one(body.key).must("check the caller").must("the caller has a body");
+            let site = |label: &str, front: &dyn FrontEnd| {
+                let row = front
+                    .function(front.fn_index(body.key).must("owner row"))
+                    .must("indexed function row");
+                let exprs = &row.body.must("live caller").0.exprs;
+                let mut calls =
+                    exprs.iter().enumerate().filter(|(_, e)| matches!(e, Expr::Call { .. }));
+                let (i, _) = calls.next().must("a direct call to tracked");
+                assert!(calls.next().is_none(), "only the tracked call belongs to this body");
+                let s = front
+                    .caller_site(row.key, ExprId(u32::try_from(i).must("ExprId index")))
+                    .unwrap_or_else(|gap| {
+                        panic!("{label}: call in {owner} has no source site: {gap}")
+                    });
+                assert!(s.file.ends_with(ROOT), "shown path {}", s.file);
+                if written.starts_with("tracked(") {
+                    let start =
+                        prefix.rfind(owner).must("written declaration containing the tracked call");
+                    assert_eq!(
+                        usize::try_from(s.offset).must("s.offset fits usize"),
+                        at - start,
+                        "{label}: offset from the written declaration"
+                    );
+                }
+                if owner == "const SAMPLE" || owner == "static SAMPLE" {
+                    let (lib, _, _) = names
+                        .items(0)
+                        .find(|&(k, _, _)| names.name_of(k) == Some(ident))
+                        .must("initializer item");
+                    assert_eq!(s.item, checker_of(lib), "the initializer owns its tracked call");
+                }
+                assert_eq!(
+                    front.source_position(s.item, s.offset),
+                    Ok((line, col)),
+                    "{label}: {owner}"
+                );
+                (s.file.to_owned(), s.item, s.offset)
+            };
+            let saved = site("lazy", lazy);
+            assert_eq!(
+                whole.source_position(saved.1, saved.2),
+                Ok((line, col)),
+                "site from a different front before this front produced it"
+            );
+            assert_eq!(site("whole", whole), saved);
+            assert_eq!(
+                cold_position(names, current, saved.1, saved.2),
+                Ok((line + shift, col)),
+                "cold publication"
+            );
+            (saved, line, col)
+        })
+    };
     let text = Box::leak(text.into_boxed_str());
     let moved = Box::leak(moved.into_boxed_str());
     let (saved, line, col) = inspect(text, moved, 3);
     let after = inspect(moved, moved, 0);
     assert_eq!(after, (saved, line + 3, col));
-    println!("{owner}: both fronts and cold records place the call three lines later in the same column");
+    println!(
+        "{owner}: both fronts and cold records place the call three lines later in the same column"
+    );
 }
 
 #[test]
 fn a_free_function_call_site_moves_with_its_item() {
-    check_site("fn sample() -> u8 { tracked(1) }", "sample() as i32", "fn sample", "tracked(1)", "fn sample");
+    check_site(
+        "fn sample() -> u8 { tracked(1) }",
+        "sample() as i32",
+        "fn sample",
+        "tracked(1)",
+        "fn sample",
+    );
 }
 
 #[test]
 fn an_inherent_method_call_site_starts_at_the_method() {
-    check_site("struct S;\nimpl S {\n    fn sibling() {}\n    fn sample() -> u8 { tracked(2) }\n}",
-        "S::sample() as i32", "fn sample", "tracked(2)", "    fn sample");
+    check_site(
+        "struct S;\nimpl S {\n    fn sibling() {}\n    fn sample() -> u8 { tracked(2) }\n}",
+        "S::sample() as i32",
+        "fn sample",
+        "tracked(2)",
+        "    fn sample",
+    );
 }
 
 #[test]
@@ -817,9 +1142,14 @@ fn a_member_offset_applied_to_the_impl_start_is_caught() {
         let &[call] = checked.callees.column::<0>() else { panic!("sample calls tracked once") };
         let site = lazy.caller_site(key, call).must("method's call site");
         let offset = u32::try_from("fn sample() -> u8 { ".len()).must("source offset");
-        let expected = (u32::try_from(SITE_HEAD.lines().count()).must("source position") + 4, 5 + offset);
+        let expected =
+            (u32::try_from(SITE_HEAD.lines().count()).must("source position") + 4, 5 + offset);
         for (label, front) in [("whole", whole), ("lazy", &*lazy)] {
-            assert_eq!(front.source_position(site.item, site.offset), Ok(expected), "{label}: method's own declaration");
+            assert_eq!(
+                front.source_position(site.item, site.offset),
+                Ok(expected),
+                "{label}: method's own declaration"
+            );
             let planted = front.source_position(imp, offset).must("the impl has a start");
             assert_ne!(planted, expected, "using the impl's start must change the answer");
         }
@@ -829,32 +1159,57 @@ fn a_member_offset_applied_to_the_impl_start_is_caught() {
 
 #[test]
 fn a_trait_impl_method_call_site_starts_at_the_method() {
-    check_site("struct S;\ntrait T { fn sample(&self) -> u8; }\nimpl T for S {\n    fn sample(&self) -> u8 { tracked(3) }\n}",
-        "T::sample(&S) as i32", "fn sample", "tracked(3)", "    fn sample");
+    check_site(
+        "struct S;\ntrait T { fn sample(&self) -> u8; }\nimpl T for S {\n    fn sample(&self) -> u8 { tracked(3) }\n}",
+        "T::sample(&S) as i32",
+        "fn sample",
+        "tracked(3)",
+        "    fn sample",
+    );
 }
 
 #[test]
 fn a_provided_method_call_site_starts_at_the_method() {
-    check_site("struct S;\ntrait T {\n    fn sample(&self) -> u8 { tracked(4) }\n}\nimpl T for S {}",
-        "T::sample(&S) as i32", "fn sample", "tracked(4)", "    fn sample");
+    check_site(
+        "struct S;\ntrait T {\n    fn sample(&self) -> u8 { tracked(4) }\n}\nimpl T for S {}",
+        "T::sample(&S) as i32",
+        "fn sample",
+        "tracked(4)",
+        "    fn sample",
+    );
 }
 
 #[test]
 fn a_closures_call_site_uses_its_enclosing_method() {
-    check_site("struct S;\nimpl S {\n    fn sample() { let _f = || tracked(5); }\n}",
-        "S::sample(); 0", "fn sample", "tracked(5)", "    fn sample");
+    check_site(
+        "struct S;\nimpl S {\n    fn sample() { let _f = || tracked(5); }\n}",
+        "S::sample(); 0",
+        "fn sample",
+        "tracked(5)",
+        "    fn sample",
+    );
 }
 
 #[test]
 fn an_async_blocks_call_site_uses_its_enclosing_method() {
-    check_site("struct S;\nimpl S {\n    fn sample() { let _f = async { tracked(6) }; }\n}",
-        "S::sample(); 0", "fn sample", "tracked(6)", "    fn sample");
+    check_site(
+        "struct S;\nimpl S {\n    fn sample() { let _f = async { tracked(6) }; }\n}",
+        "S::sample(); 0",
+        "fn sample",
+        "tracked(6)",
+        "    fn sample",
+    );
 }
 
 #[test]
 fn a_nested_functions_call_site_uses_its_own_body() {
-    check_site("fn outer() -> u8 {\n    fn sample() -> u8 { tracked(7) }\n    sample()\n}",
-        "outer() as i32", "fn sample", "tracked(7)", "    fn sample");
+    check_site(
+        "fn outer() -> u8 {\n    fn sample() -> u8 { tracked(7) }\n    sample()\n}",
+        "outer() as i32",
+        "fn sample",
+        "tracked(7)",
+        "    fn sample",
+    );
 }
 
 /// curve25519-dalek 4.1.3 field.rs:116's shape: a fn local to a body, two doc comments and
@@ -866,8 +1221,13 @@ fn a_nested_functions_call_site_uses_its_own_body() {
 /// the control, with no comment, [`a_nested_functions_call_site_uses_its_own_body`].
 #[test]
 fn a_documented_attributed_nested_functions_call_site_uses_its_own_body() {
-    check_site("fn outer() -> u8 {\n    /// Helper to multiply.\n    /// Two lines.\n    #[inline(always)]\n    fn sample() -> u8 { tracked(17) }\n    sample()\n}",
-        "outer() as i32", "#[inline(always)]\n    fn sample", "tracked(17)", "    /// Helper");
+    check_site(
+        "fn outer() -> u8 {\n    /// Helper to multiply.\n    /// Two lines.\n    #[inline(always)]\n    fn sample() -> u8 { tracked(17) }\n    sample()\n}",
+        "outer() as i32",
+        "#[inline(always)]\n    fn sample",
+        "tracked(17)",
+        "    /// Helper",
+    );
 }
 
 /// A fn declared in a body is printed by the path of the item whose body declares it and its
@@ -878,15 +1238,31 @@ fn a_documented_attributed_nested_functions_call_site_uses_its_own_body() {
 /// for it, and the printer has no path (`None`), as every body-local item had before the fix.
 #[test]
 fn a_body_local_fn_is_named_by_its_enclosing_items_path() {
-    let text = format!("{SITE_HEAD}fn outer() -> u8 {{\n    fn sample() -> u8 {{ 1 }}\n    sample()\n}}\n#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 {{ outer() as i32 }}");
+    let text = format!(
+        "{SITE_HEAD}fn outer() -> u8 {{\n    fn sample() -> u8 {{ 1 }}\n    sample()\n}}\n#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 {{ outer() as i32 }}"
+    );
     let text: &'static str = Box::leak(text.into_boxed_str());
     with_programs(text, |names, whole, lazy| {
-        let local = (0..whole.fn_count()).map(|i| whole.function(i).must("indexed function row")).find(|f| f.path.rsplit("::").next() == Some("sample")).must("the local fn's row in the whole program");
+        let local = (0..whole.fn_count())
+            .map(|i| whole.function(i).must("indexed function row"))
+            .find(|f| f.path.rsplit("::").next() == Some("sample"))
+            .must("the local fn's row in the whole program");
         let key = local.key;
-        assert_eq!(lazy.item_named(key), None, "control: no local row before its enclosing body is checked");
-        let (outer, _, _) = names.items(0).find(|&(k, _, _)| names.name_of(k) == Some("outer") && names.kind_of_item(k) == Some(blaze_surface::ItemKind::Function)).must("outer");
+        assert_eq!(
+            lazy.item_named(key),
+            None,
+            "control: no local row before its enclosing body is checked"
+        );
+        let (outer, _, _) = names
+            .items(0)
+            .find(|&(k, _, _)| {
+                names.name_of(k) == Some("outer")
+                    && names.kind_of_item(k) == Some(blaze_surface::ItemKind::Function)
+            })
+            .must("outer");
         lazy.check_one(checker_of(outer)).must("check the enclosing body").must("outer has a body");
-        let named = lazy.item_named(key).must("a body-local fn has a path through its enclosing item");
+        let named =
+            lazy.item_named(key).must("a body-local fn has a path through its enclosing item");
         println!("BODY-LOCAL FN NAMED: {named}");
         assert!(named.ends_with("outer::sample"), "rustc's spelling of a local item: {named}");
     });
@@ -895,26 +1271,46 @@ fn a_body_local_fn_is_named_by_its_enclosing_items_path() {
 /// The twin: a doc comment and no attribute; the site counts from `fn`.
 #[test]
 fn a_documented_nested_functions_call_site_uses_its_own_body() {
-    check_site("fn outer() -> u8 {\n    /** Block doc. */\n    /// Line doc.\n    fn sample() -> u8 { tracked(18) }\n    sample()\n}",
-        "outer() as i32", "fn sample", "tracked(18)", "    /** Block");
+    check_site(
+        "fn outer() -> u8 {\n    /** Block doc. */\n    /// Line doc.\n    fn sample() -> u8 { tracked(18) }\n    sample()\n}",
+        "outer() as i32",
+        "fn sample",
+        "tracked(18)",
+        "    /** Block",
+    );
 }
 
 #[test]
 fn a_method_in_a_function_local_impl_uses_its_written_declaration() {
-    check_site("fn outer() -> u8 {\n    struct S;\n    impl S {\n        fn sample() -> u8 { tracked(13) }\n    }\n    S::sample()\n}",
-        "outer() as i32", "fn sample", "tracked(13)", "        fn sample");
+    check_site(
+        "fn outer() -> u8 {\n    struct S;\n    impl S {\n        fn sample() -> u8 { tracked(13) }\n    }\n    S::sample()\n}",
+        "outer() as i32",
+        "fn sample",
+        "tracked(13)",
+        "        fn sample",
+    );
 }
 
 #[test]
 fn an_edit_inside_outer_moves_the_local_closures_caller() {
-    check_site("fn outer() {\n    fn sample() { let _f = || tracked(14); }\n    sample()\n}",
-        "outer(); 0", "fn sample", "tracked(14)", "    fn sample");
+    check_site(
+        "fn outer() {\n    fn sample() { let _f = || tracked(14); }\n    sample()\n}",
+        "outer(); 0",
+        "fn sample",
+        "tracked(14)",
+        "    fn sample",
+    );
 }
 
 #[test]
 fn an_edit_inside_a_local_impl_moves_its_methods_closure() {
-    check_site("fn outer() {\n    struct S;\n    impl S {\n        fn sibling() {}\n        fn sample() { let _f = || tracked(15); }\n    }\n    S::sample()\n}",
-        "outer(); 0", "fn sample", "tracked(15)", "        fn sample");
+    check_site(
+        "fn outer() {\n    struct S;\n    impl S {\n        fn sibling() {}\n        fn sample() { let _f = || tracked(15); }\n    }\n    S::sample()\n}",
+        "outer(); 0",
+        "fn sample",
+        "tracked(15)",
+        "        fn sample",
+    );
 }
 
 #[test]
@@ -922,47 +1318,84 @@ fn removing_a_function_local_method_refuses_its_stored_site() {
     let text: &'static str = Box::leak(format!("{SITE_HEAD}fn outer() -> u8 {{ struct S; impl S {{ fn sample() -> u8 {{ tracked(16) }} }} S::sample() }}\n#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 {{ outer() as i32 }}").into_boxed_str());
     let changed = Box::leak(text.replace("sample", "sibling").into_boxed_str());
     with_programs(text, move |names, _, _| {
-        let member = names.items(0).find_map(|(lib, _, _)| {
-            names.members(lib)?.iter().find(|m| m.name == Some("sample")).map(|m| m.key)
-        }).must("the original method row");
+        let member = names
+            .items(0)
+            .find_map(|(lib, _, _)| {
+                names.members(lib)?.iter().find(|m| m.name == Some("sample")).map(|m| m.key)
+            })
+            .must("the original method row");
         let offset = u32::try_from("fn sample() -> u8 { ".len()).must("source offset");
-        let col = u32::try_from(text.lines().find_map(|line| line.find("tracked(16)")).must("original call") + 1).must("column");
-        assert_eq!(cold_position(names, text, checker_of(member), offset), Ok((u32::try_from(SITE_HEAD.lines().count()).must("source position") + 1, col)));
-        assert_eq!(cold_position(names, changed, checker_of(member), offset), Err(blaze_ladder::seam::PositionGap::NoItem));
+        let col = u32::try_from(
+            text.lines().find_map(|line| line.find("tracked(16)")).must("original call") + 1,
+        )
+        .must("column");
+        assert_eq!(
+            cold_position(names, text, checker_of(member), offset),
+            Ok((u32::try_from(SITE_HEAD.lines().count()).must("source position") + 1, col))
+        );
+        assert_eq!(
+            cold_position(names, changed, checker_of(member), offset),
+            Err(blaze_ladder::seam::PositionGap::NoItem)
+        );
         println!("removed local method: NoItem for its stored site");
     });
 }
 
 #[test]
 fn an_expanded_calls_site_is_its_outermost_invocation() {
-    check_site("macro_rules! inner { () => { tracked(8) } }\nmacro_rules! outer { () => { inner!() } }\nfn sample() -> u8 { outer!() }",
-        "sample() as i32", "fn sample", "outer!()", "fn sample");
+    check_site(
+        "macro_rules! inner { () => { tracked(8) } }\nmacro_rules! outer { () => { inner!() } }\nfn sample() -> u8 { outer!() }",
+        "sample() as i32",
+        "fn sample",
+        "outer!()",
+        "fn sample",
+    );
 }
 
 #[test]
 fn a_macro_generated_functions_call_site_is_the_item_invocation() {
-    check_site("macro_rules! define { () => { fn sample() -> u8 { tracked(9) } } }\ndefine!();",
-        "sample() as i32", "fn sample", "define!()", "define!();");
+    check_site(
+        "macro_rules! define { () => { fn sample() -> u8 { tracked(9) } } }\ndefine!();",
+        "sample() as i32",
+        "fn sample",
+        "define!()",
+        "define!();",
+    );
 }
 
 #[test]
 fn a_macro_generated_methods_call_site_is_the_member_invocation() {
-    check_site("macro_rules! define_method { () => { fn sample() -> u8 { tracked(12) } } }\nstruct S;\nimpl S {\n    define_method!();\n}",
-        "S::sample() as i32", "fn sample", "define_method!()", "    define_method!();");
+    check_site(
+        "macro_rules! define_method { () => { fn sample() -> u8 { tracked(12) } } }\nstruct S;\nimpl S {\n    define_method!();\n}",
+        "S::sample() as i32",
+        "fn sample",
+        "define_method!()",
+        "    define_method!();",
+    );
 }
 
 // A closure gives the whole-program census a live owner row. Its value is the
 // empty environment. Only the direct const fn call supplies the initializer's value.
 #[test]
 fn a_const_initializers_call_site_uses_the_constant() {
-    check_site("const SAMPLE: u8 = { let _ = || (); tracked(10) };",
-        "SAMPLE as i32", "const SAMPLE", "tracked(10)", "const SAMPLE");
+    check_site(
+        "const SAMPLE: u8 = { let _ = || (); tracked(10) };",
+        "SAMPLE as i32",
+        "const SAMPLE",
+        "tracked(10)",
+        "const SAMPLE",
+    );
 }
 
 #[test]
 fn a_static_initializers_call_site_uses_the_static() {
-    check_site("static SAMPLE: u8 = { let _ = || (); tracked(11) };",
-        "SAMPLE as i32", "static SAMPLE", "tracked(11)", "static SAMPLE");
+    check_site(
+        "static SAMPLE: u8 = { let _ = || (); tracked(11) };",
+        "SAMPLE as i32",
+        "static SAMPLE",
+        "tracked(11)",
+        "static SAMPLE",
+    );
 }
 
 #[test]
@@ -971,17 +1404,28 @@ fn pure_initializers_place_their_calls_without_a_runtime_function_row() {
         let text = Box::leak(format!("{SITE_HEAD}{space}const C: u8 = tracked(1);\nstatic S: u8 = tracked(2);\n#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 {{ let _ = C; S as i32 }}").into_boxed_str());
         with_programs(text, move |names, whole, lazy| {
             ["C", "S"].map(|name| {
-                let (lib, _, _) = names.items(0).find(|&(lib, _, _)| names.name_of(lib) == Some(name)).must("initializer");
+                let (lib, _, _) = names
+                    .items(0)
+                    .find(|&(lib, _, _)| names.name_of(lib) == Some(name))
+                    .must("initializer");
                 let key = checker_of(lib);
-                let (_, checked) = lazy.check_one(key).must("check initializer as a body").must("initializer body");
-                let &[call] = checked.callees.column::<0>() else { panic!("one tracked call in {name}") };
+                let (_, checked) = lazy
+                    .check_one(key)
+                    .must("check initializer as a body")
+                    .must("initializer body");
+                let &[call] = checked.callees.column::<0>() else {
+                    panic!("one tracked call in {name}")
+                };
                 let site = lazy.caller_site(key, call).must("initializer call site");
                 assert!(site.file.ends_with(ROOT));
                 let (line, col) = match name {
                     "C" => (1, "const C: u8 = ".len() + 1),
                     _ => (2, "static S: u8 = ".len() + 1),
                 };
-                let expected = (u32::try_from(SITE_HEAD.lines().count()).must("source position") + line + shift, u32::try_from(col).must("column"));
+                let expected = (
+                    u32::try_from(SITE_HEAD.lines().count()).must("source position") + line + shift,
+                    u32::try_from(col).must("column"),
+                );
                 assert_eq!(whole.source_position(site.item, site.offset), Ok(expected));
                 assert_eq!(lazy.source_position(site.item, site.offset), Ok(expected));
                 (site.file.to_owned(), site.item, site.offset)
@@ -1027,7 +1471,12 @@ mod inner {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let files = [SourceFile { path: ROOT, text: caller }];
         let tc = Toolchain::none();
-        let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+        let new = NewFront {
+            package: "ladder",
+            edition: "2024",
+            shelf: None,
+            overflow: OverflowChecks::Off,
+        };
         let texts = ProgramTexts::new(&files, ROOT, new, &tc, Panic::Unwind).must("fixture texts");
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).must("fixture inputs");
@@ -1037,7 +1486,10 @@ mod inner {
             CrateInput {
                 name: "provider",
                 key: CrateItemKey(ContentId::of("export binding fixture crate", b"provider")),
-                implicit: blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib),
+                implicit: blaze_unit_graph::implicit(
+                    user.edition,
+                    &blaze_unit_graph::UnitKind::Lib,
+                ),
                 root: "/provider/src/lib.rs",
                 shown_from: "/provider",
                 deps: &[],
@@ -1046,8 +1498,21 @@ mod inner {
         ];
         let roots = [(app.root, caller), (crates[1].root, provider)];
         let scope_storage = ScopeStorage::default();
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
-        let lib = |krate, name| names.items(krate).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some(name)).must("named item");
+        let names = resolve_crates(
+            &crates,
+            Sysroot::default(),
+            &FixtureFiles(&roots),
+            &Serial,
+            &scope_storage,
+        )
+        .must("fixture names");
+        let lib = |krate, name| {
+            names
+                .items(krate)
+                .map(|(k, _, _)| k)
+                .find(|&k| names.name_of(k) == Some(name))
+                .must("named item")
+        };
         let main = lib(0, "main");
         let entry = checker_of(main);
         let decl_nm = checker_of(lib(0, "rt_no_mangle"));
@@ -1063,17 +1528,30 @@ mod inner {
         let record_keys = &[crates[0].key, crates[1].key];
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
         let records = &(Records::new(record_keys, &kept, log, &reader_storage));
-        let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("lazy program");
+        let mut lazy =
+            LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = lazy.check_one(entry).must("lazy check main").must("main has a body");
         let wi = whole.entry().must("whole main");
 
         let mut ground = PortableTys::new();
         // Strong Rust exports resolve identically in whole and lazy to their Rust definitions and become FnKind::Free.
-        assert_eq!(whole.resolve(wi, decl_nm, List::EMPTY, &mut ground).must("whole no_mangle"), (def_nm, List::EMPTY));
-        assert_eq!(lazy.resolve(li, decl_nm, List::EMPTY, &mut ground).must("lazy no_mangle"), (def_nm, List::EMPTY));
-        assert_eq!(whole.resolve(wi, decl_alias, List::EMPTY, &mut ground).must("whole export_name"), (def_custom, List::EMPTY));
-        assert_eq!(lazy.resolve(li, decl_alias, List::EMPTY, &mut ground).must("lazy export_name"), (def_custom, List::EMPTY));
+        assert_eq!(
+            whole.resolve(wi, decl_nm, List::EMPTY, &mut ground).must("whole no_mangle"),
+            (def_nm, List::EMPTY)
+        );
+        assert_eq!(
+            lazy.resolve(li, decl_nm, List::EMPTY, &mut ground).must("lazy no_mangle"),
+            (def_nm, List::EMPTY)
+        );
+        assert_eq!(
+            whole.resolve(wi, decl_alias, List::EMPTY, &mut ground).must("whole export_name"),
+            (def_custom, List::EMPTY)
+        );
+        assert_eq!(
+            lazy.resolve(li, decl_alias, List::EMPTY, &mut ground).must("lazy export_name"),
+            (def_custom, List::EMPTY)
+        );
 
         let check_row = |front: &dyn FrontEnd, key, want_kind, want_sym: &str| {
             let idx = front.fn_index(key).must("tabled fn");
@@ -1093,7 +1571,8 @@ mod inner {
 
         // BodyCheck and LazyProgram both record NameCell::Exports for every crate in scope (Rule 21).
         let recorder = Recorder::new();
-        let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0], reads: &recorder });
+        let view =
+            Tables::new(TablesOpts { records, impls: None, lang_crates: &[0], reads: &recorder });
         let planned = Planned {
             name: Name::new(Kind::BodyCheck, main.0),
             phase: Phase::new(Stage::Bodies, 0),
@@ -1101,15 +1580,31 @@ mod inner {
             file: Name::new(Kind::FileItems, ABSENT),
         };
         let body = BodyFrame {
-            frame: &frame, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All,
-            heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None,
+            frame: &frame,
+            plant_drop: None,
+            cost: None,
+            needs: blaze_ladder::front2::heads::NeedsMet::All,
+            heads: None,
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
         };
         let filed = check_body(view, &Task { planned, key: Key(ABSENT) }, &body, &kept)
             .must("caller BodyCheck read list");
         for c in crates {
             let exports = TableRead::Names(NameCell::Exports { krate: c.key.prefix() });
-            assert!(lazy.export_binding_reads(entry).contains(&exports), "lazy main must record Exports read in {}", c.name);
-            assert!(filed.reads.contains(&exports), "BodyCheck must retain Exports read of {}", c.name);
+            assert!(
+                lazy.export_binding_reads(entry).contains(&exports),
+                "lazy main must record Exports read in {}",
+                c.name
+            );
+            assert!(
+                filed.reads.contains(&exports),
+                "BodyCheck must retain Exports read of {}",
+                c.name
+            );
         }
         assert!(records.errors().is_empty(), "record reads: {:?}", records.errors());
     });
@@ -1136,7 +1631,12 @@ mod b { #[unsafe(export_name = "dup_sym")] pub unsafe extern "C" fn other() -> i
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let files = [SourceFile { path: ROOT, text: caller }];
         let tc = Toolchain::none();
-        let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+        let new = NewFront {
+            package: "ladder",
+            edition: "2024",
+            shelf: None,
+            overflow: OverflowChecks::Off,
+        };
         let texts = ProgramTexts::new(&files, ROOT, new, &tc, Panic::Unwind).must("fixture texts");
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).must("fixture inputs");
@@ -1146,7 +1646,10 @@ mod b { #[unsafe(export_name = "dup_sym")] pub unsafe extern "C" fn other() -> i
             CrateInput {
                 name: "provider",
                 key: CrateItemKey(ContentId::of("dup export fixture crate", b"provider")),
-                implicit: blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib),
+                implicit: blaze_unit_graph::implicit(
+                    user.edition,
+                    &blaze_unit_graph::UnitKind::Lib,
+                ),
                 root: "/provider/src/lib.rs",
                 shown_from: "/provider",
                 deps: &[],
@@ -1155,8 +1658,19 @@ mod b { #[unsafe(export_name = "dup_sym")] pub unsafe extern "C" fn other() -> i
         ];
         let roots = [(app.root, caller), (crates[1].root, provider)];
         let scope_storage = ScopeStorage::default();
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
-        let main = names.items(0).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some("main")).must("main");
+        let names = resolve_crates(
+            &crates,
+            Sysroot::default(),
+            &FixtureFiles(&roots),
+            &Serial,
+            &scope_storage,
+        )
+        .must("fixture names");
+        let main = names
+            .items(0)
+            .map(|(k, _, _)| k)
+            .find(|&k| names.name_of(k) == Some("main"))
+            .must("main");
         let entry = checker_of(main);
 
         let whole = Front2Program::new(&names, &frame, &files);
@@ -1165,14 +1679,18 @@ mod b { #[unsafe(export_name = "dup_sym")] pub unsafe extern "C" fn other() -> i
         let record_keys = &[crates[0].key, crates[1].key];
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
         let records = &(Records::new(record_keys, &kept, log, &reader_storage));
-        let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("lazy program");
+        let mut lazy =
+            LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let checked = lazy.check_one(entry);
 
         let Err(Front2Refusal::Unchecked { class: wc, first: wd, .. }) = whole else {
             panic!("whole front must refuse duplicate exported symbol");
         };
-        let Err(RunError::Front2(Front2Refusal::Lazy(blaze_ladder::front2::program::lazy::LazyRefusal::Row { refusal, .. }))) = checked else {
+        let Err(RunError::Front2(Front2Refusal::Lazy(
+            blaze_ladder::front2::program::lazy::LazyRefusal::Row { refusal, .. },
+        ))) = checked
+        else {
             panic!("lazy front must refuse duplicate exported symbol: got {checked:?}");
         };
         let Front2Refusal::Unchecked { class: lc, first: ld, .. } = *refusal else {
@@ -1180,7 +1698,10 @@ mod b { #[unsafe(export_name = "dup_sym")] pub unsafe extern "C" fn other() -> i
         };
         assert_eq!(wc, lc);
         assert_eq!(wd, ld);
-        assert!(wd.contains("dup_sym") && wd.contains("defined twice"), "unexpected refusal detail: {wd}");
+        assert!(
+            wd.contains("dup_sym") && wd.contains("defined twice"),
+            "unexpected refusal detail: {wd}"
+        );
     });
 }
 
@@ -1226,7 +1747,12 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let files = [SourceFile { path: ROOT, text: caller }];
         let tc = Toolchain::none();
-        let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+        let new = NewFront {
+            package: "ladder",
+            edition: "2024",
+            shelf: None,
+            overflow: OverflowChecks::Off,
+        };
         let texts = ProgramTexts::new(&files, ROOT, new, &tc, Panic::Unwind).must("fixture texts");
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).must("fixture inputs");
@@ -1236,7 +1762,10 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
             CrateInput {
                 name: "provider",
                 key: CrateItemKey(ContentId::of("wasm import fixture crate", b"provider")),
-                implicit: blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib),
+                implicit: blaze_unit_graph::implicit(
+                    user.edition,
+                    &blaze_unit_graph::UnitKind::Lib,
+                ),
                 root: "/provider/src/lib.rs",
                 shown_from: "/provider",
                 deps: &[],
@@ -1245,8 +1774,21 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
         ];
         let roots = [(app.root, caller), (crates[1].root, provider)];
         let scope_storage = ScopeStorage::default();
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
-        let lib = |krate, name| names.items(krate).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some(name)).must("named item");
+        let names = resolve_crates(
+            &crates,
+            Sysroot::default(),
+            &FixtureFiles(&roots),
+            &Serial,
+            &scope_storage,
+        )
+        .must("fixture names");
+        let lib = |krate, name| {
+            names
+                .items(krate)
+                .map(|(k, _, _)| k)
+                .find(|&k| names.name_of(k) == Some(name))
+                .must("named item")
+        };
         let main = lib(0, "main");
         let entry = checker_of(main);
         let decl_unlink = checker_of(lib(0, "unlink"));
@@ -1261,7 +1803,8 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
         let record_keys = &[crates[0].key, crates[1].key];
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
         let records = &(Records::new(record_keys, &kept, log, &reader_storage));
-        let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("lazy program");
+        let mut lazy =
+            LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, checked) = lazy.check_one(entry).must("lazy check main").must("main has a body");
         let wi = whole.entry().must("whole main");
@@ -1270,7 +1813,12 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
             .callees
             .column::<1>()
             .iter()
-            .find(|&&k| k != decl_unlink && k != decl_same_arity_host && k != decl_mismatch && k != decl_matched)
+            .find(|&&k| {
+                k != decl_unlink
+                    && k != decl_same_arity_host
+                    && k != decl_mismatch
+                    && k != decl_matched
+            })
             .must("body-local wasm import callee");
 
         let check_row = |front: &dyn FrontEnd, key, want_kind, want_sym: &str| {
@@ -1292,8 +1840,14 @@ pub unsafe extern "C" fn matched_rt(x: i32) -> i32 { x + 50 }
 
         // Plain extern with matching arity still binds to the same-program Rust export.
         let mut ground = PortableTys::new();
-        assert_eq!(whole.resolve(wi, decl_matched, List::EMPTY, &mut ground).must("whole matched_rt"), (def_matched, List::EMPTY));
-        assert_eq!(lazy.resolve(li, decl_matched, List::EMPTY, &mut ground).must("lazy matched_rt"), (def_matched, List::EMPTY));
+        assert_eq!(
+            whole.resolve(wi, decl_matched, List::EMPTY, &mut ground).must("whole matched_rt"),
+            (def_matched, List::EMPTY)
+        );
+        assert_eq!(
+            lazy.resolve(li, decl_matched, List::EMPTY, &mut ground).must("lazy matched_rt"),
+            (def_matched, List::EMPTY)
+        );
         check_row(&whole, decl_matched, FnKind::Free, "");
         check_row(&lazy, decl_matched, FnKind::Free, "");
         assert!(records.errors().is_empty(), "record reads: {:?}", records.errors());
@@ -1336,12 +1890,18 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let files = [SourceFile { path: ROOT, text: app_src }];
         let tc = Toolchain::none();
-        let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+        let new = NewFront {
+            package: "ladder",
+            edition: "2024",
+            shelf: None,
+            overflow: OverflowChecks::Off,
+        };
         let texts = ProgramTexts::new(&files, ROOT, new, &tc, Panic::Unwind).must("fixture texts");
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).must("fixture inputs");
         let app = inputs.crates()[0];
-        let lib_implicit = blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib);
+        let lib_implicit =
+            blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib);
         let crates = [
             // Crate 0 depends only on base_rt (crate 1), NOT on shim_a (crate 2) or shim_b (crate 3).
             CrateInput { deps: &[("base_rt", 1)], ..app },
@@ -1380,8 +1940,21 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
             (crates[3].root, shim_b_src),
         ];
         let scope_storage = ScopeStorage::default();
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
-        let lib = |krate, name| names.items(krate).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some(name)).must("named item");
+        let names = resolve_crates(
+            &crates,
+            Sysroot::default(),
+            &FixtureFiles(&roots),
+            &Serial,
+            &scope_storage,
+        )
+        .must("fixture names");
+        let lib = |krate, name| {
+            names
+                .items(krate)
+                .map(|(k, _, _)| k)
+                .find(|&k| names.name_of(k) == Some(name))
+                .must("named item")
+        };
         let entry = checker_of(lib(0, "main"));
         let decl_getenv = checker_of(lib(0, "rt_getenv"));
         let decl_other = checker_of(lib(0, "rt_other"));
@@ -1397,35 +1970,53 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
 
         // An unlinked sysroot crate can supply lang rows. Its exports stay out of the
         // program even when the same symbol exists in a workspace dependency.
-        let mut ordinary = LazyProgram::from_records(records, &frame, &[0, 2], Some(entry)).must("lang rows from shim_a");
+        let mut ordinary = LazyProgram::from_records(records, &frame, &[0, 2], Some(entry))
+            .must("lang rows from shim_a");
         ordinary.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = ordinary.check_one(entry).must("lazy check main").must("main has a body");
         let mut ground = PortableTys::new();
-        assert_eq!(ordinary.resolve(li, decl_getenv, List::EMPTY, &mut ground).must("workspace getenv"), (base_getenv, List::EMPTY));
+        assert_eq!(
+            ordinary.resolve(li, decl_getenv, List::EMPTY, &mut ground).must("workspace getenv"),
+            (base_getenv, List::EMPTY)
+        );
 
         // Replacing shim_b must also remove it from the link roots or its rt_other
         // would still conflict with base_rt. Only shim_a overrides rt_getenv.
-        let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("lazy program");
+        let mut lazy =
+            LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("lazy program");
         lazy.set_export_override_crates(&[3]);
         lazy.set_export_override_crates(&[2]);
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = lazy.check_one(entry).must("lazy check main").must("main has a body");
         let mut ground = PortableTys::new();
-        assert_eq!(lazy.resolve(li, decl_getenv, List::EMPTY, &mut ground).must("override getenv"), (shim_a_getenv, List::EMPTY));
-        assert_eq!(lazy.resolve(li, decl_other, List::EMPTY, &mut ground).must("fallback other"), (base_other, List::EMPTY));
+        assert_eq!(
+            lazy.resolve(li, decl_getenv, List::EMPTY, &mut ground).must("override getenv"),
+            (shim_a_getenv, List::EMPTY)
+        );
+        assert_eq!(
+            lazy.resolve(li, decl_other, List::EMPTY, &mut ground).must("fallback other"),
+            (base_other, List::EMPTY)
+        );
 
         // Two injected overrides still conflict.
-        let mut ov_dup = LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("override dup lazy");
+        let mut ov_dup =
+            LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("override dup lazy");
         ov_dup.set_export_override_crates(&[2, 3]);
         ov_dup.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let err = ov_dup.check_one(entry);
-        let Err(RunError::Front2(Front2Refusal::Lazy(blaze_ladder::front2::program::lazy::LazyRefusal::Row { refusal, .. }))) = err else {
+        let Err(RunError::Front2(Front2Refusal::Lazy(
+            blaze_ladder::front2::program::lazy::LazyRefusal::Row { refusal, .. },
+        ))) = err
+        else {
             panic!("duplicate strong `rt_getenv` inside override_crates must refuse, got {err:?}");
         };
         let Front2Refusal::Unchecked { first, .. } = *refusal else {
             panic!("expected Unchecked payload, got {refusal:?}");
         };
-        assert!(first.contains("rt_getenv") && first.contains("defined twice"), "unexpected refusal: {first}");
+        assert!(
+            first.contains("rt_getenv") && first.contains("defined twice"),
+            "unexpected refusal: {first}"
+        );
 
         assert!(records.errors().is_empty(), "record reads: {:?}", records.errors());
 
@@ -1436,26 +2027,47 @@ pub unsafe extern "C" fn rt_other() -> i32 { 30 }
             let scope_storage = ScopeStorage::default();
             let mut linked = crates;
             linked[0].deps = &deps;
-            linked[0].key = CrateItemKey(ContentId::of("override fixture app with dependency", dep.0.as_bytes()));
-            let names = resolve_crates(&linked, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("linked names");
-            let main = names.items(0).map(|(k, _, _)| k).find(|&k| names.name_of(k) == Some("main")).must("linked main");
+            linked[0].key = CrateItemKey(ContentId::of(
+                "override fixture app with dependency",
+                dep.0.as_bytes(),
+            ));
+            let names = resolve_crates(
+                &linked,
+                Sysroot::default(),
+                &FixtureFiles(&roots),
+                &Serial,
+                &scope_storage,
+            )
+            .must("linked names");
+            let main = names
+                .items(0)
+                .map(|(k, _, _)| k)
+                .find(|&k| names.name_of(k) == Some("main"))
+                .must("linked main");
             let entry = checker_of(main);
             let log = &(Log::new(&["ladder", "base_rt", "shim_a", "shim_b"]));
             let kept = keep(&names, &scope_storage);
             let keys = &*(&linked.map(|c| c.key)).to_vec();
             let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
             let records = &(Records::new(keys, &kept, log, &reader_storage));
-            let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry)).must("linked program");
+            let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(entry))
+                .must("linked program");
             lazy.set_export_override_crates(overrides);
             lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
             let err = lazy.check_one(entry);
-            let Err(RunError::Front2(Front2Refusal::Lazy(blaze_ladder::front2::program::lazy::LazyRefusal::Row { refusal, .. }))) = err else {
+            let Err(RunError::Front2(Front2Refusal::Lazy(
+                blaze_ladder::front2::program::lazy::LazyRefusal::Row { refusal, .. },
+            ))) = err
+            else {
                 panic!("duplicate strong `{symbol}` must refuse, got {err:?}");
             };
             let Front2Refusal::Unchecked { first, .. } = *refusal else {
                 panic!("expected Unchecked payload, got {refusal:?}");
             };
-            assert!(first.contains(symbol) && first.contains("defined twice"), "unexpected refusal: {first}");
+            assert!(
+                first.contains(symbol) && first.contains("defined twice"),
+                "unexpected refusal: {first}"
+            );
             assert!(records.errors().is_empty(), "record reads: {:?}", records.errors());
         };
         duplicate(("shim_a", 2), &[], "rt_getenv");
@@ -1640,7 +2252,12 @@ pub extern "C" fn __rust_enable_lse() {}
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let files = [SourceFile { path: ROOT, text: app_src }];
         let tc = Toolchain::none();
-        let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+        let new = NewFront {
+            package: "ladder",
+            edition: "2024",
+            shelf: None,
+            overflow: OverflowChecks::Off,
+        };
         let texts = ProgramTexts::new(&files, ROOT, new, &tc, Panic::Unwind).must("fixture texts");
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).must("fixture inputs");
@@ -1650,7 +2267,10 @@ pub extern "C" fn __rust_enable_lse() {}
             CrateInput {
                 name: "compiler_builtins",
                 key: CrateItemKey(ContentId::of("cb weak export fixture", b"compiler_builtins")),
-                implicit: blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib),
+                implicit: blaze_unit_graph::implicit(
+                    user.edition,
+                    &blaze_unit_graph::UnitKind::Lib,
+                ),
                 root: "/compiler_builtins/src/lib.rs",
                 shown_from: "/compiler_builtins",
                 deps: &[],
@@ -1659,7 +2279,10 @@ pub extern "C" fn __rust_enable_lse() {}
             CrateInput {
                 name: "other_rt",
                 key: CrateItemKey(ContentId::of("cb weak export fixture", b"other_rt")),
-                implicit: blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib),
+                implicit: blaze_unit_graph::implicit(
+                    user.edition,
+                    &blaze_unit_graph::UnitKind::Lib,
+                ),
                 root: "/other_rt/src/lib.rs",
                 shown_from: "/other_rt",
                 deps: &[],
@@ -1668,7 +2291,10 @@ pub extern "C" fn __rust_enable_lse() {}
             CrateInput {
                 name: "strong_lse",
                 key: CrateItemKey(ContentId::of("cb weak export fixture", b"strong_lse")),
-                implicit: blaze_unit_graph::implicit(user.edition, &blaze_unit_graph::UnitKind::Lib),
+                implicit: blaze_unit_graph::implicit(
+                    user.edition,
+                    &blaze_unit_graph::UnitKind::Lib,
+                ),
                 root: "/strong_lse/src/lib.rs",
                 shown_from: "/strong_lse",
                 deps: &[],
@@ -1682,19 +2308,32 @@ pub extern "C" fn __rust_enable_lse() {}
             (crates[3].root, strong_override_src),
         ];
         let scope_storage = ScopeStorage::default();
-        let names = resolve_crates(&crates, Sysroot::default(), &FixtureFiles(&roots), &Serial, &scope_storage).must("fixture names");
+        let names = resolve_crates(
+            &crates,
+            Sysroot::default(),
+            &FixtureFiles(&roots),
+            &Serial,
+            &scope_storage,
+        )
+        .must("fixture names");
         let lib = |krate, name| {
             names
                 .items(krate)
                 .map(|(k, _, _)| k)
-                .find(|&k| names.name_of(k) == Some(name) && names.kind_of_item(k) == Some(blaze_surface::ItemKind::Function))
+                .find(|&k| {
+                    names.name_of(k) == Some(name)
+                        && names.kind_of_item(k) == Some(blaze_surface::ItemKind::Function)
+                })
                 .unwrap_or_else(|| panic!("named fn `{name}` in crate {krate}"))
         };
         let lib_static = |krate, name| {
             names
                 .items(krate)
                 .map(|(k, _, _)| k)
-                .find(|&k| names.name_of(k) == Some(name) && names.kind_of_item(k) == Some(blaze_surface::ItemKind::Static))
+                .find(|&k| {
+                    names.name_of(k) == Some(name)
+                        && names.kind_of_item(k) == Some(blaze_surface::ItemKind::Static)
+                })
                 .unwrap_or_else(|| panic!("named static `{name}` in crate {krate}"))
         };
         // Inside compiler_builtins, pick the inner `#[unsafe(no_mangle)]` wrapper fn.
@@ -1721,41 +2360,77 @@ pub extern "C" fn __rust_enable_lse() {}
         let crate_keys = &*(&[crates[0].key, crates[1].key, crates[2].key, crates[3].key]).to_vec();
         let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
         let records = &(Records::new(crate_keys, &kept, log, &reader_storage));
-        let mut lazy = LazyProgram::from_records(records, &frame, &[0], Some(main_key)).must("lazy program");
+        let mut lazy =
+            LazyProgram::from_records(records, &frame, &[0], Some(main_key)).must("lazy program");
         lazy.decide_start(blaze_ladder::run::special::MakerStart::ByRule).must("exported main");
         let (li, _) = lazy.check_one(main_key).must("lazy check main").must("main has body");
         let wi = whole.entry().must("whole main");
         let mut ground = PortableTys::new();
 
-        for sym in ["__rust_divhc3", "__powitf2", "__aarch64_cas4_acq_rel", "sqrtf128", "fmaximum"] {
+        for sym in ["__rust_divhc3", "__powitf2", "__aarch64_cas4_acq_rel", "sqrtf128", "fmaximum"]
+        {
             let decl = checker_of(lib(0, sym));
             let def = checker_of(cb_wrapper(sym));
-            assert_eq!(whole.resolve(wi, decl, List::EMPTY, &mut ground).must(sym), (def, List::EMPTY), "whole must bind `{sym}` to compiler_builtins");
-            assert_eq!(lazy.resolve(li, decl, List::EMPTY, &mut ground).must(sym), (def, List::EMPTY), "lazy must bind `{sym}` to compiler_builtins");
+            assert_eq!(
+                whole.resolve(wi, decl, List::EMPTY, &mut ground).must(sym),
+                (def, List::EMPTY),
+                "whole must bind `{sym}` to compiler_builtins"
+            );
+            assert_eq!(
+                lazy.resolve(li, decl, List::EMPTY, &mut ground).must(sym),
+                (def, List::EMPTY),
+                "lazy must bind `{sym}` to compiler_builtins"
+            );
             let wf = whole.function(whole.fn_index(decl).must(sym)).must("indexed function row");
             let lf = lazy.function(lazy.fn_index(decl).must(sym)).must("indexed function row");
-            assert_eq!((wf.kind, wf.symbol), (FnKind::Free, ""), "whole `{sym}` must be FnKind::Free");
-            assert_eq!((lf.kind, lf.symbol), (FnKind::Free, ""), "lazy `{sym}` must be FnKind::Free");
+            assert_eq!(
+                (wf.kind, wf.symbol),
+                (FnKind::Free, ""),
+                "whole `{sym}` must be FnKind::Free"
+            );
+            assert_eq!(
+                (lf.kind, lf.symbol),
+                (FnKind::Free, ""),
+                "lazy `{sym}` must be FnKind::Free"
+            );
         }
         // Negative controls: standard C99 libm fallbacks (`fma`, `roundeven`) and non-cb weak stay Foreign!
         for sym in ["fma", "roundeven", "__non_cb_weak_rt"] {
             let decl = checker_of(lib(0, sym));
             let wf = whole.function(whole.fn_index(decl).must(sym)).must("indexed function row");
             let lf = lazy.function(lazy.fn_index(decl).must(sym)).must("indexed function row");
-            assert_eq!((wf.kind, wf.symbol), (FnKind::Foreign, sym), "whole control `{sym}` must stay FnKind::Foreign");
-            assert_eq!((lf.kind, lf.symbol), (FnKind::Foreign, sym), "lazy control `{sym}` must stay FnKind::Foreign");
+            assert_eq!(
+                (wf.kind, wf.symbol),
+                (FnKind::Foreign, sym),
+                "whole control `{sym}` must stay FnKind::Foreign"
+            );
+            assert_eq!(
+                (lf.kind, lf.symbol),
+                (FnKind::Foreign, sym),
+                "lazy control `{sym}` must stay FnKind::Foreign"
+            );
         }
         // Strong override control: when `strong_lse` (crate 3) is linked alongside `compiler_builtins`,
         // strong `__rust_enable_lse` wins over `compiler_builtins`'s weak definition.
         let strong_def = lib(3, "__rust_enable_lse");
         let cb_lse_def = cb_wrapper("__rust_enable_lse");
         assert_eq!(
-            blaze_ladder::front2::export_shim::definition(&names, &[0], "__rust_enable_lse", Some((0, false))),
+            blaze_ladder::front2::export_shim::definition(
+                &names,
+                &[0],
+                "__rust_enable_lse",
+                Some((0, false))
+            ),
             Ok(Some(cb_lse_def)),
             "without strong override, __rust_enable_lse binds to compiler_builtins weak wrapper"
         );
         assert_eq!(
-            blaze_ladder::front2::export_shim::definition(&names, &[0, 3], "__rust_enable_lse", Some((0, false))),
+            blaze_ladder::front2::export_shim::definition(
+                &names,
+                &[0, 3],
+                "__rust_enable_lse",
+                Some((0, false))
+            ),
             Ok(Some(strong_def)),
             "strong Rust export must beat compiler_builtins weak wrapper"
         );
@@ -1766,11 +2441,14 @@ pub extern "C" fn __rust_enable_lse() {}
         //    `#[linkage = "weak"]` in `symbols_of`) and exports a Linux AArch64 ELF with ZERO undefined
         //    `__rust_enable_lse` (or sibling compiler_builtins) dynamic symbols!
         struct EveryItem;
-        const READS: [blaze_ladder::body_ids::Read; 1] = [blaze_ladder::body_ids::Read { fact: [1; 32], digest: [2; 32] }];
+        const READS: [blaze_ladder::body_ids::Read; 1] =
+            [blaze_ladder::body_ids::Read { fact: [1; 32], digest: [2; 32] }];
         impl blaze_ladder::body_ids::BodyIds for EveryItem {
             fn body_check(&self, item: ItemKey) -> Option<blaze_ladder::body_ids::BodyId<'_>> {
                 Some(blaze_ladder::body_ids::BodyId {
-                    key: blaze_ids::Hasher::new("cb weak elf test item").part(&item.0.to_le_bytes()[..]).finish(),
+                    key: blaze_ids::Hasher::new("cb weak elf test item")
+                        .part(&item.0.to_le_bytes()[..])
+                        .finish(),
                     reads: &READS,
                 })
             }
@@ -1783,11 +2461,19 @@ pub extern "C" fn __rust_enable_lse() {}
                 Some(blaze_ladder::body_ids::Read { fact: [8; 32], digest: [9; 32] })
             }
         }
-        let producer = blaze_ids::producer::Producers::for_tests(b"cb weak elf").get::<blaze_ids::producer::CodeBuilder>();
+        let producer = blaze_ids::producer::Producers::for_tests(b"cb weak elf")
+            .get::<blaze_ids::producer::CodeBuilder>();
         let builder = blaze_ladder::code_records::Builder {
-            isa: blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: false, os: blaze_emit::Os::Linux },
+            isa: blaze_emit::Isa {
+                arch: blaze_emit::Arch::Arm64,
+                lse: false,
+                os: blaze_emit::Os::Linux,
+            },
             tier: blaze_ladder::code_records::TierName::Reference,
-            settings: blaze_ladder::code_records::Settings::baseline(OverflowChecks::Off, Panic::Abort),
+            settings: blaze_ladder::code_records::Settings::baseline(
+                OverflowChecks::Off,
+                Panic::Abort,
+            ),
             toolchain: blaze_toolchain::ToolchainId([9; 32]),
             producer,
             edition: edition::PackageEdition::of_manifest("2024").must("edition 2024"),
@@ -1801,16 +2487,33 @@ pub extern "C" fn __rust_enable_lse() {}
             impl_shelf: None,
         };
         let mut store = blaze_ladder::code_records::MemoryStore::new();
-        let mut maker = blaze_ladder::run::make_one::Maker::new(names_rec, Some(main_key), &builder);
+        let mut maker =
+            blaze_ladder::run::make_one::Maker::new(names_rec, Some(main_key), &builder);
         let mut walk = blaze_ladder::body_ids::Walk::new();
         let mut main_name = blaze_ladder::body_ids::EntryBuffer::new();
         {
-            blaze_ladder::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut main_name).must("encode main");
+            blaze_ladder::symbols::encode_instance_into(
+                main_key,
+                List::EMPTY,
+                ground.view(),
+                &mut main_name,
+            )
+            .must("encode main");
         }
         let main_row = walk.root::<RunError>((main_key, &main_name), 256).must("root main");
-        let init_row = walk.root_static::<RunError>(rust_lse_init_key, 256).must("root RUST_LSE_INIT");
-        walk.run((main_key, &main_name), &EveryItem, &mut store, &builder, &producer, &mut maker, &blaze_ladder::body_ids::EntryForm, 256)
-            .unwrap_or_else(|e| panic!("walk run failed: {e}"));
+        let init_row =
+            walk.root_static::<RunError>(rust_lse_init_key, 256).must("root RUST_LSE_INIT");
+        walk.run(
+            (main_key, &main_name),
+            &EveryItem,
+            &mut store,
+            &builder,
+            &producer,
+            &mut maker,
+            &blaze_ladder::body_ids::EntryForm,
+            256,
+        )
+        .unwrap_or_else(|e| panic!("walk run failed: {e}"));
         assert!(records.errors().is_empty(), "record reads after walk: {:?}", records.errors());
 
         let main_sym = walk.symbol(main_row);
@@ -1820,17 +2523,26 @@ pub extern "C" fn __rust_enable_lse() {}
         let mut exported_data = CapVec::<blaze_export::Data<'_>>::new();
         for r in 0..walk.len() {
             let key = walk.key(r).unwrap_or_else(|| panic!("row {r} missing code key"));
-            let entry_bytes = blaze_ladder::code_records::entry_of(&store, key).must("read store").must("entry bytes");
+            let entry_bytes = blaze_ladder::code_records::entry_of(&store, key)
+                .must("read store")
+                .must("entry bytes");
             let sym = walk.symbol(r);
             match walk.kind(r) {
                 blaze_ladder::body_ids::RowKind::Instance => {
-                    let view = blaze_ladder::code_records::EntryView::read(entry_bytes).must("entry view");
-                    { 
-                        exported_fns.push(blaze_export::RecordFunction { symbol: sym, record: view.record, tier: blaze_export::Tier::Fast });
+                    let view =
+                        blaze_ladder::code_records::EntryView::read(entry_bytes).must("entry view");
+                    {
+                        exported_fns.push(blaze_export::RecordFunction {
+                            symbol: sym,
+                            record: view.record,
+                            tier: blaze_export::Tier::Fast,
+                        });
                     }
                 }
                 blaze_ladder::body_ids::RowKind::Static => {
-                    let se = blaze_ladder::code_records::statics::StaticEntryView::read(entry_bytes).must("static entry");
+                    let se =
+                        blaze_ladder::code_records::statics::StaticEntryView::read(entry_bytes)
+                            .must("static entry");
                     let dv = se.datum;
                     let mut words = CapVec::<blaze_export::DataWord>::new();
                     for wi in 0..dv.words() {
@@ -1841,20 +2553,29 @@ pub extern "C" fn __rust_enable_lse() {}
                             let idx = usize::try_from(w.target).must("target idx");
                             Some(dv.target(idx))
                         };
-                        { 
-                            words.push(blaze_export::DataWord { at: w.at, target, addend: w.addend });
+                        {
+                            words.push(blaze_export::DataWord {
+                                at: w.at,
+                                target,
+                                addend: w.addend,
+                            });
                         }
                     }
                     let place = match dv.place() {
                         blaze_code::datum::Place::ReadOnly => blaze_export::DataPlace::ReadOnly,
                         blaze_code::datum::Place::Writable => blaze_export::DataPlace::Writable,
-                        blaze_code::datum::Place::Zeroed { len } => blaze_export::DataPlace::Zeroed { len },
+                        blaze_code::datum::Place::Zeroed { len } => {
+                            blaze_export::DataPlace::Zeroed { len }
+                        }
                     };
                     let align = u32::try_from(dv.align()).must("datum align");
                     let words_slice = data_words.push_get(words);
-                    { 
+                    {
                         exported_data.push(blaze_export::Data {
-                            target: blaze_code::record::Target { space: blaze_code::record::Space::Static, symbol: sym },
+                            target: blaze_code::record::Target {
+                                space: blaze_code::record::Space::Static,
+                                symbol: sym,
+                            },
                             bytes: dv.bytes(),
                             align,
                             words: words_slice,
@@ -1894,8 +2615,13 @@ pub extern "C" fn __rust_enable_lse() {}
         )
         .must("in-memory ELF sink is infallible")
         .must("Linux AArch64 ELF export");
-        let elf_facts = blaze_export::check::elf(&elf_bytes).must("exported Linux AArch64 ELF must validate");
-        assert!(elf_facts.init_array.is_some_and(|(_, sz)| sz == 8), "DT_INIT_ARRAY must contain RUST_LSE_INIT (8 bytes): {:?}", elf_facts.init_array);
+        let elf_facts =
+            blaze_export::check::elf(&elf_bytes).must("exported Linux AArch64 ELF must validate");
+        assert!(
+            elf_facts.init_array.is_some_and(|(_, sz)| sz == 8),
+            "DT_INIT_ARRAY must contain RUST_LSE_INIT (8 bytes): {:?}",
+            elf_facts.init_array
+        );
 
         // Parse ELF `.dynsym` + `.dynstr` and assert ZERO undefined compiler_builtins runtime symbols!
         let u16_at = |at: usize| u16::from_le_bytes(elf_bytes[at..at + 2].try_into().must("u16"));
@@ -1956,7 +2682,14 @@ pub extern "C" fn __rust_enable_lse() {}
                 undef_dynsyms.push(name);
             }
         }
-        for must_be_resolved in ["__rust_enable_lse", "__rust_divhc3", "__powitf2", "__aarch64_cas4_acq_rel", "sqrtf128", "fmaximum"] {
+        for must_be_resolved in [
+            "__rust_enable_lse",
+            "__rust_divhc3",
+            "__powitf2",
+            "__aarch64_cas4_acq_rel",
+            "sqrtf128",
+            "fmaximum",
+        ] {
             assert!(
                 !undef_dynsyms.contains(&must_be_resolved),
                 "Linux AArch64 ELF must NOT leave `{must_be_resolved}` as an undefined dynamic symbol; got {undef_dynsyms:?}"

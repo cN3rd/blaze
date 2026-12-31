@@ -106,7 +106,8 @@ pub(super) fn written(kind: TokenKind) -> TokenKind {
             TokenKind::Punct { char, spacing: Spacing::Alone }
         }
         TokenKind::Punct { spacing: Spacing::Joint | Spacing::Alone, .. }
-        | TokenKind::Open(_) | TokenKind::Close(_) => kind,
+        | TokenKind::Open(_)
+        | TokenKind::Close(_) => kind,
     }
 }
 
@@ -118,8 +119,10 @@ pub(super) fn written_input(kind: TokenKind) -> TokenKind {
         TokenKind::Literal { kind, suffix_len, spacing } => {
             TokenKind::Literal { kind: kind.without_doc_provenance(), suffix_len, spacing }
         }
-        other @ (TokenKind::Ident { .. } | TokenKind::Punct { .. }
-        | TokenKind::Open(_) | TokenKind::Close(_)) => other,
+        other @ (TokenKind::Ident { .. }
+        | TokenKind::Punct { .. }
+        | TokenKind::Open(_)
+        | TokenKind::Close(_)) => other,
     }
 }
 
@@ -156,7 +159,8 @@ pub(super) fn joint(out: &Out<'_>, a: TokenOrigin, b: TokenOrigin) -> bool {
 /// made `Alone`.
 pub(super) fn set_last_alone(out: &mut Out<'_>) {
     let tokens = out.exp.tokens.tokens();
-    let last = tokens.iter().enumerate().rev().find(|(_, t)| !matches!(t.kind, TokenKind::Close(_)));
+    let last =
+        tokens.iter().enumerate().rev().find(|(_, t)| !matches!(t.kind, TokenKind::Close(_)));
     if let Some((at, _)) = last.filter(|(_, t)| matches!(t.kind, TokenKind::Punct { .. })) {
         out.exp.tokens.set_spacing(at, Spacing::Alone);
     }
@@ -191,7 +195,12 @@ pub(super) fn copy_frags(
         for at in toks.at..end {
             let origin = view.origin(at);
             if matches!(prev, Some(before) if joint(out, before, origin)) {
-                let last = out.exp.tokens.len().checked_sub(1).ok_or(ExpandError::ForeignOrigin { origin })?;
+                let last = out
+                    .exp
+                    .tokens
+                    .len()
+                    .checked_sub(1)
+                    .ok_or(ExpandError::ForeignOrigin { origin })?;
                 out.exp.tokens.set_spacing(last, Spacing::JointHidden);
             }
             let this = source_key(out, origin)?;
@@ -210,7 +219,8 @@ pub(super) fn copy_frags(
                 | TokenKind::Literal { .. }
                 | TokenKind::Punct { spacing: Spacing::Alone, .. } => Some(origin),
                 TokenKind::Punct { spacing: Spacing::Joint | Spacing::JointHidden, .. }
-                | TokenKind::Open(_) | TokenKind::Close(_) => None,
+                | TokenKind::Open(_)
+                | TokenKind::Close(_) => None,
             };
         }
         if alone {
@@ -218,7 +228,12 @@ pub(super) fn copy_frags(
             if out.exp.tokens.tokens().last().map_or(false, |last| {
                 matches!(last.kind, TokenKind::Punct { spacing: Spacing::Alone, .. })
             }) {
-                prev = Some(*out.exp.origins.last().ok_or(ExpandError::ForeignOrigin { origin: super::SITE })?);
+                prev = Some(
+                    *out.exp
+                        .origins
+                        .last()
+                        .ok_or(ExpandError::ForeignOrigin { origin: super::SITE })?,
+                );
             }
         }
     }

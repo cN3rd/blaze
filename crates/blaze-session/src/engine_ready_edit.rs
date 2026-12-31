@@ -44,11 +44,26 @@ use crate::engine_check::EngineCheckError;
 /// `reach`: which member units reach each file (engine_body_plan.rs `Reach`, D191), made once a
 /// request by engine_bodies.rs `BodiesStage::plan_reach`: a body's row is planned at each unit
 /// that reaches its file; `None` (no crate list) plans each body's base row alone.
-pub(crate) fn file_tasks(outlined: &[crate::engine_tasks::Outlined], skipped: &[Name], external: &[Name], heads: bool, rules: Option<&blaze_lint::RuleSet>, reach: Option<&crate::engine_body_plan::Reach>, into: &mut SVec<blaze_engine::Planned>) -> Result<(), EngineCheckError> {
+pub(crate) fn file_tasks(
+    outlined: &[crate::engine_tasks::Outlined],
+    skipped: &[Name],
+    external: &[Name],
+    heads: bool,
+    rules: Option<&blaze_lint::RuleSet>,
+    reach: Option<&crate::engine_body_plan::Reach>,
+    into: &mut SVec<blaze_engine::Planned>,
+) -> Result<(), EngineCheckError> {
     for one in outlined.iter() {
-        into.push(blaze_engine::Planned { name: one.name, phase: blaze_engine::Phase::new(blaze_engine::Stage::Outlines, 0), source: one.outline_source, file: one.name });
+        into.push(blaze_engine::Planned {
+            name: one.name,
+            phase: blaze_engine::Phase::new(blaze_engine::Stage::Outlines, 0),
+            source: one.outline_source,
+            file: one.name,
+        });
     }
-    into.extend(crate::engine_bodies::plan_views::<blaze_drive::view::Production>(outlined, skipped, external, reach)?);
+    into.extend(crate::engine_bodies::plan_views::<blaze_drive::view::Production>(
+        outlined, skipped, external, reach,
+    )?);
     if heads {
         into.extend(crate::engine_heads::plan_items(outlined, external));
     }
@@ -87,41 +102,83 @@ impl Driver {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum CommitPlant {
     None,
-    #[cfg_attr(not(test), expect(dead_code, reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
     DropsMovedPage,
     /// The ready path's head entries, found on their pages (engine_seeds.rs `PagedHeads`),
     /// answer every name "no head task": a body reading a member's head is refused, so the
     /// answer is not the phase path's (the control of rule 78's seam).
-    #[cfg_attr(not(test), expect(dead_code, reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
     PagedHeadsMiss,
     /// The ready setup's members taken from the members record (engine_members_record.rs) give
     /// no head subjects: a body reading a standing member's head is placed otherwise or refused,
     /// so the answer is not the phase path's (the control of the setup's seam, rule 78).
-    #[cfg_attr(not(test), expect(dead_code, reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
     StandingDropsHeads,
     /// The ready setup reads back no visited member's tree (engine_check.rs `read_needed` gets no
     /// `closed` names, only the entering tasks' files): a visited member's file the edit did not
     /// touch has no outline, so its walk is refused by name (`Unoutlined`), typed. The control of
     /// piece B2: the reads it chooses are the ones the bodies' setup needs.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
     ReadsNoVisitedTree,
     /// Every member's listing row keyed by its unit and the tool alone, without its names
     /// record's `out` or its files' heads (engine_member_rows.rs `row_key`), on either driver:
     /// an edit that moves a row's fields reads the old row. The control of the row's key (piece
     /// A): the tests' oracle (`RowCounts::unequal`) sees it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
     RowKeyUnitOnly,
     /// The ready setup's stand below the heads (engine_bodies.rs `groups`, piece A) compares a
     /// moved held file by its text, not its listing facts: no member holding an edited file
     /// stands, so every holder is visited again (the control of the visit count: a file two
     /// units hold is visited twice).
-    #[cfg_attr(not(test), expect(dead_code, reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
     HoldersKeyedByText,
     /// The ready setup never visits a member it stood below its heads, even where an entered
     /// body no unit ranked before it holds needs its claims (engine_bodies.rs `groups`, piece A):
     /// a body only the test unit holds is then decided by no unit, so the answer is not the
     /// phase path's (the control of the deferral's decision).
-    #[cfg_attr(not(test), expect(dead_code, reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the plant: only tests/engine_ready_edit_tests.rs takes it (rule 23)"
+        )
+    )]
     DeferredNeverVisited,
 }
 
@@ -147,7 +204,6 @@ pub(crate) fn changed_leaves(followed: &crate::sweep::Followed) -> SVec<Changed>
 pub(crate) fn dirty_rows(
     followed: &crate::sweep::Followed,
     marked: Option<&[bool]>,
-
 ) -> Result<(bool, Option<blaze_run::guarded::GuardedVec<usize>>), CliError> {
     use crate::sweep::{FACT_MOUNT, LeafKind};
     let rows = &followed.now;
@@ -155,13 +211,20 @@ pub(crate) fn dirty_rows(
         return Err(CliError::Text { what: "the sweep's previous and current leaf counts differ" });
     }
     let Some(marks) = marked else {
-        return Ok((followed.layout_moved || (0..rows.rows.len()).any(|at| followed.changed(at)), None));
+        return Ok((
+            followed.layout_moved || (0..rows.rows.len()).any(|at| followed.changed(at)),
+            None,
+        ));
     };
     if marks.len() != rows.rows.len() {
-        return Err(CliError::Text { what: "the journal mark count differs from the sweep's leaf count" });
+        return Err(CliError::Text {
+            what: "the journal mark count differs from the sweep's leaf count",
+        });
     }
     let mut ids = blaze_run::guarded::GuardedVec::new();
-    for (kind, prefix) in [(LeafKind::MacroFiles, ""), (LeafKind::ScriptFile, FACT_MOUNT), (LeafKind::DepProbes, "")] {
+    for (kind, prefix) in
+        [(LeafKind::MacroFiles, ""), (LeafKind::ScriptFile, FACT_MOUNT), (LeafKind::DepProbes, "")]
+    {
         let start = rows.rows.partition_point(|leaf| (leaf.kind, rows.path(leaf)) < (kind, prefix));
         for (at, leaf) in rows.rows.iter().enumerate().skip(start) {
             if leaf.kind != kind || !rows.path(leaf).starts_with(prefix) {
@@ -172,7 +235,12 @@ pub(crate) fn dirty_rows(
             }
         }
     }
-    ids.extend(marks.iter().enumerate().filter_map(|(at, &marked)| (marked && followed.changed(at)).then_some(at)));
+    ids.extend(
+        marks
+            .iter()
+            .enumerate()
+            .filter_map(|(at, &marked)| (marked && followed.changed(at)).then_some(at)),
+    );
     Ok((followed.layout_moved || !ids.is_empty(), Some(ids)))
 }
 
@@ -194,7 +262,9 @@ pub(crate) fn changed_at(
         let was_absent = followed.was.get(at).map_or(true, |was| was.0 & crate::sweep::ABSENT != 0);
         changed.push(Changed { kind: now.kind, both: !now.absent() && !was_absent });
     }
-    if followed.layout_moved && changed.iter().all(|one| matches!(one.kind, crate::sweep::LeafKind::Slot)) {
+    if followed.layout_moved
+        && changed.iter().all(|one| matches!(one.kind, crate::sweep::LeafKind::Slot))
+    {
         changed.push(Changed { kind: crate::sweep::LeafKind::Manifest, both: true });
     }
     changed
@@ -340,7 +410,8 @@ impl ReadyRefused {
 /// unsupported task is refused by name ([`ReadyRefused::Kind`]). Reads no page: a name carries
 /// its kind.
 pub(crate) fn admit(names: &[Name]) -> Result<EditPath<'_>, ReadyRefused> {
-    let entering = Entering::new(names).map_err(|unsorted| ReadyRefused::Unsorted { at: unsorted.at })?;
+    let entering =
+        Entering::new(names).map_err(|unsorted| ReadyRefused::Unsorted { at: unsorted.at })?;
     if names.iter().any(|name| name.kind == blaze_drive::Kind::Script) {
         return Err(ReadyRefused::Root(PhasesWhy::ScriptRead));
     }
@@ -359,7 +430,10 @@ pub enum PhasesWhy {
     NoAnswer,
     /// The stored answer owes tasks or cells (a fault, a fetch that failed): the request that
     /// reaches them enters them, which the phase path's plan does today.
-    Owed { tasks: usize, cells: usize },
+    Owed {
+        tasks: usize,
+        cells: usize,
+    },
     /// A leaf that is not a source file moved (a manifest, the lock, a listing, the home's
     /// module listing): the units stage's facts may move, which only the phase path plans yet.
     Layout,
@@ -393,7 +467,9 @@ pub enum PhasesWhy {
     NoList,
     /// `targets` target(s) skipped by their features have no note in the last lines record
     /// (written by a request on the phase path).
-    SkippedTargets { targets: usize },
+    SkippedTargets {
+        targets: usize,
+    },
 }
 
 /// What the stored answer a request starts from is to it: a precondition of the certificate
@@ -452,27 +528,57 @@ impl PhasesWhy {
             PhasesWhy::Owed { .. } => "the stored answer owes tasks or cells",
             PhasesWhy::Layout => "a manifest, the lock or a listing moved",
             PhasesWhy::FileAddedOrRemoved => "a source file came or went",
-            PhasesWhy::ScriptRead => "a build script's read of the checkout moved (a `Given` cell and the `Script` tasks reading it, not on the ready path yet)",
+            PhasesWhy::ScriptRead => {
+                "a build script's read of the checkout moved (a `Given` cell and the `Script` tasks reading it, not on the ready path yet)"
+            }
             PhasesWhy::NothingMoved => "nothing moved",
-            PhasesWhy::ToolsMoved => "a tool moved since the stored answer (its rows are entered by their keys)",
-            PhasesWhy::ScopedCoverage => "no verified scoped overlap or the delta needs units, names or file retirement",
+            PhasesWhy::ToolsMoved => {
+                "a tool moved since the stored answer (its rows are entered by their keys)"
+            }
+            PhasesWhy::ScopedCoverage => {
+                "no verified scoped overlap or the delta needs units, names or file retirement"
+            }
             PhasesWhy::MissingProducer => "a standing row lacks its producer record",
             PhasesWhy::ReadyKind(kind) => match kind {
-                blaze_drive::Kind::Signature => "the edit enters a Signature task (not on the ready path yet)",
-                blaze_drive::Kind::CrateScope => "the edit enters a CrateScope task (not on the ready path yet)",
-                blaze_drive::Kind::ImplBucket => "the edit enters an ImplBucket task (not on the ready path yet)",
-                blaze_drive::Kind::Units | blaze_drive::Kind::UnitGraph | blaze_drive::Kind::Fetch
-                | blaze_drive::Kind::FileItems | blaze_drive::Kind::ModuleScope | blaze_drive::Kind::Group
-                | blaze_drive::Kind::Expansion | blaze_drive::Kind::BodyCheck | blaze_drive::Kind::Code
-                | blaze_drive::Kind::Test | blaze_drive::Kind::MacroModule | blaze_drive::Kind::Surface
-                | blaze_drive::Kind::Owners | blaze_drive::Kind::Script | blaze_drive::Kind::Links
-                | blaze_drive::Kind::Native | blaze_drive::Kind::Given | blaze_drive::Kind::Lint => "the edit enters a task kind not on the ready path yet",
+                blaze_drive::Kind::Signature => {
+                    "the edit enters a Signature task (not on the ready path yet)"
+                }
+                blaze_drive::Kind::CrateScope => {
+                    "the edit enters a CrateScope task (not on the ready path yet)"
+                }
+                blaze_drive::Kind::ImplBucket => {
+                    "the edit enters an ImplBucket task (not on the ready path yet)"
+                }
+                blaze_drive::Kind::Units
+                | blaze_drive::Kind::UnitGraph
+                | blaze_drive::Kind::Fetch
+                | blaze_drive::Kind::FileItems
+                | blaze_drive::Kind::ModuleScope
+                | blaze_drive::Kind::Group
+                | blaze_drive::Kind::Expansion
+                | blaze_drive::Kind::BodyCheck
+                | blaze_drive::Kind::Code
+                | blaze_drive::Kind::Test
+                | blaze_drive::Kind::MacroModule
+                | blaze_drive::Kind::Surface
+                | blaze_drive::Kind::Owners
+                | blaze_drive::Kind::Script
+                | blaze_drive::Kind::Links
+                | blaze_drive::Kind::Native
+                | blaze_drive::Kind::Given
+                | blaze_drive::Kind::Lint => {
+                    "the edit enters a task kind not on the ready path yet"
+                }
             },
             PhasesWhy::ModuleTree => "an edited file's module tree moved",
-            PhasesWhy::Members => "no members record over today's unit graph holds every member unit",
+            PhasesWhy::Members => {
+                "no members record over today's unit graph holds every member unit"
+            }
             PhasesWhy::NoLines => "no last lines record was read",
             PhasesWhy::NoList => "the stored unit graph was sealed with no crate list",
-            PhasesWhy::SkippedTargets { .. } => "a target skipped by its features has no note in the last lines record",
+            PhasesWhy::SkippedTargets { .. } => {
+                "a target skipped by its features has no note in the last lines record"
+            }
         }
     }
 }
@@ -480,7 +586,9 @@ impl PhasesWhy {
 impl core::fmt::Display for EditPath<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            EditPath::Ready(entering) => write!(f, "driver: ready ({} tasks entering)", entering.len()),
+            EditPath::Ready(entering) => {
+                write!(f, "driver: ready ({} tasks entering)", entering.len())
+            }
             EditPath::Phases(why) => write!(f, "driver: phases ({})", why.words()),
         }
     }
@@ -513,7 +621,10 @@ pub(crate) struct DriverFacts<'r> {
 /// admit it, else the phase path and why; under `--driver=ready` the wake, or the refusal that
 /// stops the request (`Ok(Err(`[`ReadyRefused::Root`]`))`), never the phase path in its place.
 /// The decision is the profile's `driver:` line (engine_check.rs `DriverLine`) every request.
-pub(crate) fn choose_driver(facts: &DriverFacts<'_>, script_wakes: impl FnOnce() -> Result<bool, CliError>) -> Result<Result<Chosen, ReadyRefused>, CliError> {
+pub(crate) fn choose_driver(
+    facts: &DriverFacts<'_>,
+    script_wakes: impl FnOnce() -> Result<bool, CliError>,
+) -> Result<Result<Chosen, ReadyRefused>, CliError> {
     if facts.forced == Some(Driver::Phases) {
         return Ok(Ok(Chosen::Phases(PhasesWhy::Chosen)));
     }
@@ -523,7 +634,11 @@ pub(crate) fn choose_driver(facts: &DriverFacts<'_>, script_wakes: impl FnOnce()
     };
     let scoped = matches!(facts.base, StoredBase::ScopedNarrow { .. });
     let Some(root) = facts.root else {
-        return if scoped { refuse(PhasesWhy::ScopedCoverage) } else { Ok(Ok(Chosen::Wake { files: 0 })) };
+        return if scoped {
+            refuse(PhasesWhy::ScopedCoverage)
+        } else {
+            Ok(Ok(Chosen::Wake { files: 0 }))
+        };
     };
     match facts.base {
         StoredBase::Own | StoredBase::OtherCheckout => {}
@@ -536,18 +651,24 @@ pub(crate) fn choose_driver(facts: &DriverFacts<'_>, script_wakes: impl FnOnce()
     // `wake`), while any owed cell or non-leaf owed task (Units/Graph/Fetch/Script/Names/Heads)
     // still refuses up front.
     let blocking_owed = !root.owed_cells.is_empty()
-        || root
-            .owed_tasks
-            .keys()
-            .any(|name| !matches!(name.kind, blaze_drive::Kind::BodyCheck | blaze_drive::Kind::Lint));
+        || root.owed_tasks.keys().any(|name| {
+            !matches!(name.kind, blaze_drive::Kind::BodyCheck | blaze_drive::Kind::Lint)
+        });
     if blocking_owed {
-        return refuse(PhasesWhy::Owed { tasks: root.owed_tasks.len(), cells: root.owed_cells.len() });
+        return refuse(PhasesWhy::Owed {
+            tasks: root.owed_tasks.len(),
+            cells: root.owed_cells.len(),
+        });
     }
     let changed = facts.changed;
     if changed.is_empty() && !scoped {
         return refuse(PhasesWhy::NothingMoved);
     }
-    if !facts.stood || changed.iter().any(|one| !matches!(one.kind, crate::sweep::LeafKind::Slot) && !one.kind.by_script()) {
+    if !facts.stood
+        || changed
+            .iter()
+            .any(|one| !matches!(one.kind, crate::sweep::LeafKind::Slot) && !one.kind.by_script())
+    {
         return refuse(PhasesWhy::Layout);
     }
     if changed.iter().any(|one| matches!(one.kind, crate::sweep::LeafKind::Slot) && !one.both) {
@@ -571,12 +692,24 @@ pub(crate) fn cold_candidates(
 ) -> Result<(SVec<Name>, SVec<blaze_engine::Task>), ReadyRefused> {
     use blaze_drive::Kind;
     if let Some(one) = planned.iter().find(|one| {
-        !matches!(one.name.kind, Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems | Kind::Lint | Kind::BodyCheck)
+        !matches!(
+            one.name.kind,
+            Kind::Units
+                | Kind::UnitGraph
+                | Kind::Fetch
+                | Kind::FileItems
+                | Kind::Lint
+                | Kind::BodyCheck
+        )
     }) {
         return Err(ReadyRefused::Kind { name: one.name });
     }
     let mut tasks = SVec::with_capacity(planned.len());
-    tasks.extend(planned.iter().map(|&one| blaze_engine::Task { planned: one, key: tools.key(one.name, &one.source) }));
+    tasks.extend(
+        planned
+            .iter()
+            .map(|&one| blaze_engine::Task { planned: one, key: tools.key(one.name, &one.source) }),
+    );
     tasks.sort_unstable_by_key(|task| task.planned.name);
     let mut names = SVec::with_capacity(tasks.len());
     names.extend(tasks.iter().map(|task| task.planned.name));
@@ -589,10 +722,15 @@ pub(crate) fn cold_candidates(
 /// stored answer ([`ReadyRefused::not_ready_edit`]) chooses the phase path, named on the
 /// profile's `driver:` line; under `--driver=ready` every refusal is the request's error; a
 /// refusal that is a failure is the request's error under every driver (rule 3).
-pub(crate) fn decide_ready(forced: Option<Driver>, refused: ReadyRefused) -> Result<PhasesWhy, crate::engine_check::EngineCheckError> {
+pub(crate) fn decide_ready(
+    forced: Option<Driver>,
+    refused: ReadyRefused,
+) -> Result<PhasesWhy, crate::engine_check::EngineCheckError> {
     match (forced, refused.not_ready_edit()) {
         (None, Some(why)) => Ok(why),
-        (Some(_), _) | (None, None) => Err(crate::engine_check::EngineCheckError::ReadyRefused(refused)),
+        (Some(_), _) | (None, None) => {
+            Err(crate::engine_check::EngineCheckError::ReadyRefused(refused))
+        }
     }
 }
 
@@ -622,7 +760,10 @@ pub(crate) fn wakes_script(
         for &script in &scripts {
             let Some(row) = row_for(stored, script)? else { continue };
             let enters = if row.is_gen_reads() {
-                let Some(tasks) = stored.task_table().map_err(crate::engine_answer::page_error)? else { continue };
+                let Some(tasks) = stored.task_table().map_err(crate::engine_answer::page_error)?
+                else {
+                    continue;
+                };
                 row.read_of_gen(&change.id, tasks).0.is_some()
             } else {
                 row.read_of(&change.id).0.map_or(false, |digest| digest != change.now)
@@ -647,11 +788,18 @@ fn changed_questions<'a>(
         };
         let leaf = followed.now.rows.get(at)?;
         let kind = crate::engine_script_reads::ReadKind::of_leaf(leaf.kind)?;
-        followed.changed(at).then(|| (crate::engine_script_reads::cell_name(kind, followed.now.path(leaf)), leaf.id))
+        followed.changed(at).then(|| {
+            (crate::engine_script_reads::cell_name(kind, followed.now.path(leaf)), leaf.id)
+        })
     })
 }
 
-fn moved_given(stored: &Stored<'_>, file: Name, answer: ContentId, moved: &mut SVec<Moved>) -> Result<(), CliError> {
+fn moved_given(
+    stored: &Stored<'_>,
+    file: Name,
+    answer: ContentId,
+    moved: &mut SVec<Moved>,
+) -> Result<(), CliError> {
     let now = [(crate::engine_tasks::WHOLE, answer)];
     if let Some(row) = row_for(stored, file)? {
         moved_cells(file, row.defines(), &now, moved);
@@ -663,7 +811,8 @@ fn moved_given(stored: &Stored<'_>, file: Name, answer: ContentId, moved: &mut S
 
 #[cfg(test)]
 #[test]
-fn sparse_feed_visits_only_supplied_questions_and_retains_always_followed_facts() -> Result<(), CliError> {
+fn sparse_feed_visits_only_supplied_questions_and_retains_always_followed_facts()
+-> Result<(), CliError> {
     use crate::sweep::{Followed, LeafKind, Rows};
     let mut now = Rows::new();
     let mut was = Vec::new();
@@ -676,11 +825,13 @@ fn sparse_feed_visits_only_supplied_questions_and_retains_always_followed_facts(
     let followed = Followed { now, was, layout_moved: false, looks: Default::default() };
     let (moved, ids) = dirty_rows(&followed, Some(&[false, true, true, true]))?;
     assert!(moved);
-    let ids = ids.ok_or_else(|| CliError::Text { what: "expected journal row IDs for a marked feed" })?;
+    let ids =
+        ids.ok_or_else(|| CliError::Text { what: "expected journal row IDs for a marked feed" })?;
     assert_eq!(ids.as_slice(), &[0, 2, 3]);
     assert_eq!(changed_at(&followed, ids.iter().copied()), changed_leaves(&followed));
     // An index selecting only b must not observe either of the other differences.
-    let wanted = crate::engine_script_reads::cell_name(crate::engine_script_reads::ReadKind::File, "b");
+    let wanted =
+        crate::engine_script_reads::cell_name(crate::engine_script_reads::ReadKind::File, "b");
     assert!(changed_questions(&followed, Some(&[2])).eq([(wanted, new)]));
     assert_eq!(changed_questions(&followed, Some(&[])).count(), 0);
     assert_eq!(changed_questions(&followed, None).count(), 3);
@@ -753,12 +904,19 @@ impl Moved {
 }
 
 /// [`page`] asked for `ask`'s purpose (engine_answer.rs `AskedByKind` tells asks by it).
-pub(crate) fn page_for<'s, 'a>(stored: &'s Stored<'a>, name: Name, ask: blaze_engine::Ask) -> Result<Option<&'s VerifiedPage<'a>>, CliError> {
+pub(crate) fn page_for<'s, 'a>(
+    stored: &'s Stored<'a>,
+    name: Name,
+    ask: blaze_engine::Ask,
+) -> Result<Option<&'s VerifiedPage<'a>>, CliError> {
     stored.named_page(name, ask).map_err(crate::engine_answer::page_error)
 }
 
 /// `name`'s stored row from its content page, routing compact `BEP7` pages through `TaskTable`.
-pub(crate) fn row_for<'a>(stored: &Stored<'a>, name: Name) -> Result<Option<blaze_engine::pages::StoredRow<'a>>, CliError> {
+pub(crate) fn row_for<'a>(
+    stored: &Stored<'a>,
+    name: Name,
+) -> Result<Option<blaze_engine::pages::StoredRow<'a>>, CliError> {
     let Some(page) = page_for(stored, name, blaze_engine::Ask::Row)? else {
         return Ok(None);
     };
@@ -768,7 +926,12 @@ pub(crate) fn row_for<'a>(stored: &Stored<'a>, name: Name) -> Result<Option<blaz
 /// Step 1: `file`'s cells that moved, `stored` its stored row's defines and `today` the ones its
 /// outline defines now, both sorted by cell. Appended to `into` sorted by cell id (one definer),
 /// so [`forward`] can binary-search them.
-pub(crate) fn moved_cells(file: Name, stored: impl Iterator<Item = (Cell, ContentId)>, today: &[(Cell, ContentId)], into: &mut SVec<Moved>) {
+pub(crate) fn moved_cells(
+    file: Name,
+    stored: impl Iterator<Item = (Cell, ContentId)>,
+    today: &[(Cell, ContentId)],
+    into: &mut SVec<Moved>,
+) {
     moved_cells_masked(file, stored, today, &[], into);
 }
 
@@ -839,7 +1002,10 @@ pub(crate) fn keyed(old: &[Part], new: &[Part], into: &mut SVec<(Name, Woken)>) 
                     let _ = new_it.next();
                 }
                 core::cmp::Ordering::Equal => {
-                    if (matches!(o.locate, Locate::Source(_)) || matches!(n.locate, Locate::Source(_))) && o.locate != n.locate {
+                    if (matches!(o.locate, Locate::Source(_))
+                        || matches!(n.locate, Locate::Source(_)))
+                        && o.locate != n.locate
+                    {
                         into.push((n.name, Woken::Keyed));
                     }
                     let _ = old_it.next();
@@ -859,9 +1025,15 @@ pub(crate) fn keyed(old: &[Part], new: &[Part], into: &mut SVec<(Name, Woken)>) 
         }
         return;
     }
-    let source_of = |parts: &[Part], name: Name| parts.iter().find(|part| part.name == name).map(|part| part.locate);
-    for part in new.iter().chain(old.iter().filter(|part| new.iter().all(|now| now.name != part.name))) {
-        if matches!(part.locate, Locate::Source(_)) && source_of(new, part.name) != source_of(old, part.name) {
+    let source_of = |parts: &[Part], name: Name| {
+        parts.iter().find(|part| part.name == name).map(|part| part.locate)
+    };
+    for part in
+        new.iter().chain(old.iter().filter(|part| new.iter().all(|now| now.name != part.name)))
+    {
+        if matches!(part.locate, Locate::Source(_))
+            && source_of(new, part.name) != source_of(old, part.name)
+        {
             into.push((part.name, Woken::Keyed));
         }
     }
@@ -878,7 +1050,11 @@ pub(crate) struct ReaderCount {
 /// Step 3: every reader of each `moved` cell, from the readers section of the cell's own page
 /// (blaze-engine pages.rs `readers_slot`), appended to `woken` as [`Woken::Reader`]; then
 /// `woken` sorted by name, each name once (its keyed entry kept).
-pub(crate) fn readers(stored: &Stored<'_>, moved: &[Moved], woken: &mut SVec<(Name, Woken)>) -> Result<ReaderCount, CliError> {
+pub(crate) fn readers(
+    stored: &Stored<'_>,
+    moved: &[Moved],
+    woken: &mut SVec<(Name, Woken)>,
+) -> Result<ReaderCount, CliError> {
     let mut count = ReaderCount::default();
     for moved in moved {
         let entries = visit_readers(stored, moved, |name| woken.push((name, Woken::Reader)))?;
@@ -893,11 +1069,19 @@ pub(crate) fn readers(stored: &Stored<'_>, moved: &[Moved], woken: &mut SVec<(Na
     Ok(count)
 }
 
-fn visit_readers(stored: &Stored<'_>, moved: &Moved, visit: impl FnMut(Name)) -> Result<usize, CliError> {
-    let Some(page) = page_for(stored, blaze_engine::pages::readers_slot(&moved.id), blaze_engine::Ask::Readers)? else {
+fn visit_readers(
+    stored: &Stored<'_>,
+    moved: &Moved,
+    visit: impl FnMut(Name),
+) -> Result<usize, CliError> {
+    let Some(page) =
+        page_for(stored, blaze_engine::pages::readers_slot(&moved.id), blaze_engine::Ask::Readers)?
+    else {
         return Ok(0);
     };
-    stored.for_each_woken_reader_on(page, moved.delta(), visit).map_err(crate::engine_answer::page_error)
+    stored
+        .for_each_woken_reader_on(page, moved.delta(), visit)
+        .map_err(crate::engine_answer::page_error)
 }
 
 /// What [`wake`] did, for the profile's `wake:` line.
@@ -919,7 +1103,14 @@ impl core::fmt::Display for Woke {
         write!(
             f,
             "wake: {} edited file(s), {} cell(s) moved, {} task(s) woken, {} reader entries (largest list {}), {} read-list entries scanned ({} on moved cells), {} woken with no row, zir cutoff: {}",
-            self.files, self.moved, self.woken, self.readers.entries, self.readers.largest, self.forward.scanned, self.forward.on_moved, self.forward.no_row,
+            self.files,
+            self.moved,
+            self.woken,
+            self.readers.entries,
+            self.readers.largest,
+            self.forward.scanned,
+            self.forward.on_moved,
+            self.forward.no_row,
             self.zir_cutoff,
         )
     }
@@ -927,7 +1118,10 @@ impl core::fmt::Display for Woke {
 
 /// The files an outline's `parts` name, in order: the module tree the phase path's walk follows.
 fn files_of(parts: &[Part]) -> impl Iterator<Item = (Name, Locate)> + '_ {
-    parts.iter().filter(|part| matches!(part.locate, Locate::File { .. })).map(|part| (part.name, part.locate))
+    parts
+        .iter()
+        .filter(|part| matches!(part.locate, Locate::File { .. }))
+        .map(|part| (part.name, part.locate))
 }
 
 /// THE FORWARD WAKE of `check --driver=ready` (steps 1 to 4 above, the dry run's, rule 30) over
@@ -948,7 +1142,6 @@ pub(crate) fn wake(
     files: &[(Name, &[blaze_engine::Planned])],
     uncovered: &[Name],
 ) -> Result<(SVec<Name>, Woke), CliError> {
-
     let mut woke = Woke::default();
     let mut moved: SVec<Moved> = SVec::new();
     let mut woken: SVec<(Name, Woken)> = SVec::new();
@@ -983,7 +1176,12 @@ pub(crate) fn wake(
             continue;
         }
         let planned = group.iter().find(|one| one.name == file).ok_or(EngineCheckError::ReadyHost { task: file, what: "an edited file with no outline task in today's plan (engine_ready_edit.rs `wake`)" })?;
-        let at = outlined.binary_search_by(|one| one.name.cmp(&file)).map_err(|_| EngineCheckError::ReadyHost { task: file, what: "an edited file none of today's outlines holds (engine_ready_edit.rs `wake`)" })?;
+        let at = outlined.binary_search_by(|one| one.name.cmp(&file)).map_err(|_| {
+            EngineCheckError::ReadyHost {
+                task: file,
+                what: "an edited file none of today's outlines holds (engine_ready_edit.rs `wake`)",
+            }
+        })?;
         // 1. Today's row of the file, by the `FileItems` kind's own code.
         let task = blaze_engine::Task { planned: *planned, key: tools.key(file, &planned.source) };
         let today = crate::engine_tasks::Tasks { outlined }.outline(&task);
@@ -992,10 +1190,15 @@ pub(crate) fn wake(
         // 2. Its cells and its parts against the stored row's and record's.
         moved_cells(file, row.defines(), &today.defines, &mut moved);
         let record_key = stored.record_on(row_page, file).map_err(crate::engine_answer::page_error)?.ok_or(EngineCheckError::ReadyHost { task: file, what: "an edited file whose stored outline row names no record (engine_ready_edit.rs `wake`)" })?;
-        let held = store.get(record_key)?.ok_or(EngineCheckError::OutlineBack(crate::engine_store::OutlineBack::Missing { name: file, key: record_key }))?;
-        let old = crate::engine_store::outline_from(file, record_key, held.bytes).map_err(EngineCheckError::OutlineBack)?;
+        let held = store.get(record_key)?.ok_or(EngineCheckError::OutlineBack(
+            crate::engine_store::OutlineBack::Missing { name: file, key: record_key },
+        ))?;
+        let old = crate::engine_store::outline_from(file, record_key, held.bytes)
+            .map_err(EngineCheckError::OutlineBack)?;
         if let Ok(new_record) = &outlined[at].made {
-            if let (Ok(old_bytes), Ok(new_bytes)) = (old.payload_bytes(), new_record.payload_bytes()) {
+            if let (Ok(old_bytes), Ok(new_bytes)) =
+                (old.payload_bytes(), new_record.payload_bytes())
+            {
                 if !old_bytes.is_empty() && !new_bytes.is_empty() {
                     if let (Ok(old_view), Ok(new_view)) = (
                         blaze_surface::FileItemsView::read(old_bytes),
@@ -1070,12 +1273,20 @@ pub(crate) fn entering_tasks(
     files: &[(Name, &[blaze_engine::Planned])],
     names: &[Name],
 ) -> Result<SVec<blaze_engine::Task>, CliError> {
-    let task_of = |planned: blaze_engine::Planned| blaze_engine::Task { planned, key: tools.key(planned.name, &planned.source) };
+    let task_of = |planned: blaze_engine::Planned| blaze_engine::Task {
+        planned,
+        key: tools.key(planned.name, &planned.source),
+    };
     let mut tasks: SVec<blaze_engine::Task> = SVec::with_capacity(names.len());
     let mut edited_files = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     for &(file, group) in files.iter() {
         edited_files.insert(file);
-        tasks.extend(group.iter().filter(|one| names.binary_search(&one.name).is_ok()).map(|one| task_of(*one)));
+        tasks.extend(
+            group
+                .iter()
+                .filter(|one| names.binary_search(&one.name).is_ok())
+                .map(|one| task_of(*one)),
+        );
     }
     tasks.sort_unstable_by_key(|task| task.planned.name);
     let edited = tasks.len();
@@ -1088,7 +1299,12 @@ pub(crate) fn entering_tasks(
         if facts.inline || edited_files.contains(&facts.file) {
             continue;
         }
-        tasks.push(task_of(blaze_engine::Planned { name, phase: facts.phase, source: facts.source, file: facts.file }));
+        tasks.push(task_of(blaze_engine::Planned {
+            name,
+            phase: facts.phase,
+            source: facts.source,
+            file: facts.file,
+        }));
     }
     tasks.sort_unstable_by_key(|task| task.planned.name);
     Ok(tasks)
@@ -1109,7 +1325,13 @@ pub(crate) struct Forward {
 /// Step 4: of `woken` (sorted, each name once), the tasks that enter, appended to `entering`:
 /// a keyed one always; a reader when one of its reads of a `moved` cell (sorted by id) saw
 /// another digest than today's. `each_read` sees every read scanned (the dry run's grain count).
-pub(crate) fn forward(stored: &Stored<'_>, moved: &[Moved], woken: &[(Name, Woken)], entering: &mut SVec<(Name, Woken)>, mut each_read: impl FnMut(CellId)) -> Result<Forward, CliError> {
+pub(crate) fn forward(
+    stored: &Stored<'_>,
+    moved: &[Moved],
+    woken: &[(Name, Woken)],
+    entering: &mut SVec<(Name, Woken)>,
+    mut each_read: impl FnMut(CellId),
+) -> Result<Forward, CliError> {
     let mut count = Forward::default();
     for &(name, why) in woken {
         let Some(row) = row_for(stored, name)? else {

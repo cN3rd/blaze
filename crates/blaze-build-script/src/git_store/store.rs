@@ -14,8 +14,6 @@
 //! Every length is checked before it is used; a malformed file is a [`StoreWhy`] with the
 //! offset, which the caller pairs with the file it read.
 
-
-
 use std::io::Read as _;
 use std::vec::Vec;
 
@@ -30,19 +28,30 @@ pub enum StoreWhy {
     /// The pack index is shorter than its header, fan-out and tables say.
     IdxShort,
     IdxMagic,
-    IdxVersion { version: u32 },
+    IdxVersion {
+        version: u32,
+    },
     /// A fan-out count smaller than the one before it.
-    IdxFanout { byte: u8 },
-    IdxOver { count: u32, most: u32 },
+    IdxFanout {
+        byte: u8,
+    },
+    IdxOver {
+        count: u32,
+        most: u32,
+    },
     /// An offset naming an 8-byte entry past the table, or past the pack's end.
-    IdxOffset { entry: u32 },
+    IdxOffset {
+        entry: u32,
+    },
     /// A pack entry: its header, type, inflate, size or delta.
     Entry(PackWhy),
     /// A loose object's `<kind> <size>\0` header is not what git writes.
     LooseHeader,
     Loose(InflateFailure),
     /// The bytes do not hash to the id they were found under.
-    Id { want: Oid },
+    Id {
+        want: Oid,
+    },
 }
 
 /// A version 1 or version 2 pack index, borrowed.
@@ -87,7 +96,8 @@ impl<'i> Idx<'i> {
             }
             // Each row requires a 20-byte id, 4-byte CRC and 4-byte offset.
             let rows = (last as usize).checked_mul(28).ok_or((0, StoreWhy::IdxShort))?;
-            let extra = (bytes.len() - IDS - 40).checked_sub(rows).ok_or((0, StoreWhy::IdxShort))?;
+            let extra =
+                (bytes.len() - IDS - 40).checked_sub(rows).ok_or((0, StoreWhy::IdxShort))?;
             if extra % 8 != 0 {
                 return Err((0, StoreWhy::IdxShort));
             }
@@ -125,7 +135,8 @@ impl<'i> Idx<'i> {
         let Some(body_len) = self.bytes.len().checked_sub(20) else {
             return Err((0, StoreWhy::IdxShort));
         };
-        let (Some(body), Some(trailer)) = (self.bytes.get(..body_len), self.bytes.get(body_len..)) else {
+        let (Some(body), Some(trailer)) = (self.bytes.get(..body_len), self.bytes.get(body_len..))
+        else {
             return Err((0, StoreWhy::IdxShort));
         };
         let Ok(want) = <[u8; 20]>::try_from(trailer) else {
@@ -216,7 +227,10 @@ impl<'i> Idx<'i> {
                 return Err(((small_at as u64), StoreWhy::IdxOffset { entry: at }));
             }
             let big_at = IDS + (self.count as usize) * 28 + entry * 8;
-            let bytes = self.bytes.get(big_at..).and_then(|rest| rest.first_chunk::<8>())
+            let bytes = self
+                .bytes
+                .get(big_at..)
+                .and_then(|rest| rest.first_chunk::<8>())
                 .ok_or(((big_at as u64), StoreWhy::IdxShort))?;
             u64::from_be_bytes(*bytes)
         };
@@ -251,8 +265,12 @@ pub(crate) fn shared_hex(a: &[u8], b: &[u8]) -> usize {
 pub(crate) enum Base {
     Whole(Kind),
     /// The base starts this many bytes before the entry.
-    Ofs { back: u64 },
-    Ref { base: Oid },
+    Ofs {
+        back: u64,
+    },
+    Ref {
+        base: Oid,
+    },
 }
 
 /// A pack entry's header: its base and its inflated size, and where its zlib starts.
@@ -266,22 +284,34 @@ pub(crate) struct EntryHead {
 /// The header of the entry at the start of `window` (the pack from the entry's offset on).
 pub(crate) fn entry_head(window: &[u8]) -> Result<EntryHead, StoreWhy> {
     let mut pos = 0;
-    let (number, size) = pack::entry_header(window, &mut pos).ok_or(StoreWhy::Entry(PackWhy::Header))?;
+    let (number, size) =
+        pack::entry_header(window, &mut pos).ok_or(StoreWhy::Entry(PackWhy::Header))?;
     let base = match number {
-        6 => Base::Ofs { back: pack::ofs_back(window, &mut pos).ok_or(StoreWhy::Entry(PackWhy::Header))? },
+        6 => Base::Ofs {
+            back: pack::ofs_back(window, &mut pos).ok_or(StoreWhy::Entry(PackWhy::Header))?,
+        },
         7 => {
-            let id = window.get(pos..).and_then(|rest| rest.first_chunk::<20>())
+            let id = window
+                .get(pos..)
+                .and_then(|rest| rest.first_chunk::<20>())
                 .ok_or(StoreWhy::Entry(PackWhy::Header))?;
             pos += 20;
             Base::Ref { base: Oid(*id) }
         }
-        number => Base::Whole(Kind::of_pack(number).ok_or(StoreWhy::Entry(PackWhy::Type { number }))?),
+        number => {
+            Base::Whole(Kind::of_pack(number).ok_or(StoreWhy::Entry(PackWhy::Type { number }))?)
+        }
     };
     Ok(EntryHead { base, size, data: pos })
 }
 
 /// The entry's body (or delta) inflated into `out`, refused past `most` bytes.
-pub(crate) fn inflate_entry(window: &[u8], head: &EntryHead, most: u64, out: &mut Vec<u8>) -> Result<(), StoreWhy> {
+pub(crate) fn inflate_entry(
+    window: &[u8],
+    head: &EntryHead,
+    most: u64,
+    out: &mut Vec<u8>,
+) -> Result<(), StoreWhy> {
     let input = entry_input(window, head, most)?;
     out.clear();
     let size = pack::inflated_len(input, head.size).map_err(StoreWhy::Entry)?;
@@ -314,7 +344,12 @@ fn check_consumed(input: &[u8], used: usize) -> Result<(), StoreWhy> {
 }
 
 /// `delta` applied to `base` into `out`, the result refused past `most` bytes.
-pub(crate) fn apply_delta(base: &[u8], delta: &[u8], most: u64, out: &mut Vec<u8>) -> Result<(), StoreWhy> {
+pub(crate) fn apply_delta(
+    base: &[u8],
+    delta: &[u8],
+    most: u64,
+    out: &mut Vec<u8>,
+) -> Result<(), StoreWhy> {
     out.clear();
     let result = pack::apply(base, delta, most, |chunk| {
         out.try_reserve(chunk.len())?;
@@ -329,33 +364,48 @@ pub(crate) fn apply_delta(base: &[u8], delta: &[u8], most: u64, out: &mut Vec<u8
 
 /// A loose object's file inflated into `out` (header and body), refused past `most` bytes:
 /// returns its kind and where its body starts. The bytes are checked to hash to `want`.
-pub(crate) fn loose(file: &[u8], want: &Oid, most: u64, out: &mut Vec<u8>) -> Result<(Kind, usize), (u64, StoreWhy)> {
+pub(crate) fn loose(
+    file: &[u8],
+    want: &Oid,
+    most: u64,
+    out: &mut Vec<u8>,
+) -> Result<(Kind, usize), (u64, StoreWhy)> {
     out.clear();
-    let most_out = most.saturating_add(32).min((file.len() as u64).saturating_mul(1032).saturating_add(4096));
+    let most_out =
+        most.saturating_add(32).min((file.len() as u64).saturating_mul(1032).saturating_add(4096));
     let mut zlib = flate2::bufread::ZlibDecoder::new(file);
     let mut inflated = std::vec::Vec::new();
-    zlib.by_ref().take(most_out.saturating_add(1)).read_to_end(&mut inflated)
+    zlib.by_ref()
+        .take(most_out.saturating_add(1))
+        .read_to_end(&mut inflated)
         .map_err(|error| (0, StoreWhy::Loose(pack::inflate_io_failure(&error))))?;
     if (inflated.len() as u64) > most_out {
-        return Err(((file.len() as u64), StoreWhy::Loose(InflateFailure::OutputOver { most: most_out })));
+        return Err((
+            (file.len() as u64),
+            StoreWhy::Loose(InflateFailure::OutputOver { most: most_out }),
+        ));
     }
-    out.try_reserve(inflated.len()).map_err(|failure| (0, StoreWhy::Entry(PackWhy::Alloc(failure))))?;
+    out.try_reserve(inflated.len())
+        .map_err(|failure| (0, StoreWhy::Entry(PackWhy::Alloc(failure))))?;
     out.extend_from_slice(&inflated);
     let file_len = file.len() as u64;
     let stream_len = file.len().saturating_sub(zlib.into_inner().len()) as u64;
     if stream_len != file_len {
         out.clear();
-        return Err((stream_len, StoreWhy::Entry(PackWhy::Size {
-            declared: file_len,
-            got: stream_len,
-        })));
+        return Err((
+            stream_len,
+            StoreWhy::Entry(PackWhy::Size { declared: file_len, got: stream_len }),
+        ));
     }
     const BAD_HEADER: (u64, StoreWhy) = (0, StoreWhy::LooseHeader);
     let nul = out.iter().take(32).position(|b| *b == 0).ok_or(BAD_HEADER)?;
     let header = core::str::from_utf8(&out[..nul])
         .map_err(|e| ((e.valid_up_to() as u64), StoreWhy::LooseHeader))?;
     let (name, size) = header.split_once(' ').ok_or(BAD_HEADER)?;
-    let kind = [Kind::Commit, Kind::Tree, Kind::Blob, Kind::Tag].into_iter().find(|kind| kind.name() == name).ok_or(BAD_HEADER)?;
+    let kind = [Kind::Commit, Kind::Tree, Kind::Blob, Kind::Tag]
+        .into_iter()
+        .find(|kind| kind.name() == name)
+        .ok_or(BAD_HEADER)?;
     if size.is_empty() || (size.len() > 1 && size.starts_with('0')) {
         return Err(BAD_HEADER);
     }
@@ -364,8 +414,7 @@ pub(crate) fn loose(file: &[u8], want: &Oid, most: u64, out: &mut Vec<u8>) -> Re
         if !digit.is_ascii_digit() {
             return Err(invalid);
         }
-        n.checked_mul(10).and_then(|n| n.checked_add(u64::from(digit - b'0')))
-            .ok_or(invalid)
+        n.checked_mul(10).and_then(|n| n.checked_add(u64::from(digit - b'0'))).ok_or(invalid)
     })?;
     if size > most {
         return Err((0, StoreWhy::Entry(PackWhy::ObjectOver { size, most })));
@@ -414,7 +463,10 @@ fn parse_identity_date(line: &[u8], prefix: &[u8]) -> Option<(i64, i32)> {
         return None;
     }
     let zone_bytes = zone.as_bytes();
-    if zone_bytes.len() != 5 || !matches!(zone_bytes[0], b'+' | b'-') || !zone_bytes[1..].iter().all(u8::is_ascii_digit) {
+    if zone_bytes.len() != 5
+        || !matches!(zone_bytes[0], b'+' | b'-')
+        || !zone_bytes[1..].iter().all(u8::is_ascii_digit)
+    {
         return None;
     }
     let magnitude: i32 = zone[1..].parse().ok()?;
@@ -447,12 +499,19 @@ impl<'c> Commit<'c> {
         if !line.starts_with(b"author ") {
             return Err(header(at));
         }
-        let (authored, author_zone) = parse_identity_date(line, b"author ").ok_or(((at as u64), CommitWhy::Author))?;
+        let (authored, author_zone) =
+            parse_identity_date(line, b"author ").ok_or(((at as u64), CommitWhy::Author))?;
         let committer_at = next;
         let bad = ((committer_at as u64), CommitWhy::Committer);
         let (line, _) = line_at(committer_at).ok_or(bad)?;
         let (committed, zone) = parse_identity_date(line, b"committer ").ok_or(bad)?;
-        Ok(Commit { tree, _body: core::marker::PhantomData, authored, author_zone, committed, zone })
+        Ok(Commit {
+            tree,
+            _body: core::marker::PhantomData,
+            authored,
+            author_zone,
+            committed,
+            zone,
+        })
     }
 }
-

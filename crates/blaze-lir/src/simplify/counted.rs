@@ -1,6 +1,5 @@
 //! Loop budgets, natural-loop membership and edge decoding for counted-loop passes.
 
-
 use crate::{GuardedVec, guard_vec};
 use alloc::vec::Vec;
 
@@ -20,12 +19,7 @@ pub(super) fn else_edge_at(view: &View<'_>, branch: usize, then_count: usize) ->
 }
 
 /// Validate the full edge payload before allocating from its encoded arity.
-pub(super) fn edge_args_in(
-    view: &View<'_>,
-    start: usize,
-    count: usize,
-) -> Option<GuardedVec<u32>> {
-
+pub(super) fn edge_args_in(view: &View<'_>, start: usize, count: usize) -> Option<GuardedVec<u32>> {
     let args = view.extra.get(start..start.checked_add(count)?)?;
     Some(guard_vec({ <[_]>::to_vec(args) }))
 }
@@ -90,7 +84,6 @@ impl CfgInfo {
         header: u32,
         latches: &[u32],
     ) -> Option<(GuardedVec<bool>, GuardedVec<u32>)> {
-
         let mut inside = super::scratch_filled(self.graph.blocks, false);
         let mut members = super::scratch_vec(0);
         set_at(&mut inside, to_idx(header), true);
@@ -140,10 +133,7 @@ fn read_br(view: &View<'_>, term: usize) -> Option<BrInfo> {
     Some(BrInfo { cond, t_blk, t_args, e_blk, e_args })
 }
 
-fn read_jump(
-    view: &View<'_>,
-    term: usize,
-) -> Option<(u32, GuardedVec<u32>)> {
+fn read_jump(view: &View<'_>, term: usize) -> Option<(u32, GuardedVec<u32>)> {
     if view.op(term) != Op::Jump {
         return None;
     }
@@ -209,11 +199,7 @@ pub(super) struct LoopExit {
 }
 
 /// Normalize either polarity of a header or latch branch with one arm outside the loop.
-pub(super) fn read_loop_exit(
-    view: &View<'_>,
-    block: u32,
-    in_loop: &[bool],
-) -> Option<LoopExit> {
+pub(super) fn read_loop_exit(view: &View<'_>, block: u32, in_loop: &[bool]) -> Option<LoopExit> {
     let br = read_br(view, view.terminator(Block(block)))?;
     let stay_is_then = at(in_loop, to_idx(br.t_blk));
     if stay_is_then == at(in_loop, to_idx(br.e_blk)) {

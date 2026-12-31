@@ -54,7 +54,10 @@ impl<T> Channel<T> {
             return Err(SendError::Closed(value));
         }
         if crate::check_cancelled().is_err() {
-            return Err(SendError::Stopped { value, stopped: std::io::Error::from(std::io::ErrorKind::Interrupted) });
+            return Err(SendError::Stopped {
+                value,
+                stopped: std::io::Error::from(std::io::ErrorKind::Interrupted),
+            });
         }
         if state.pending.len() == self.capacity {
             return Err(SendError::Full { value });
@@ -71,7 +74,10 @@ impl<T> Channel<T> {
                 return Err(SendError::Closed(value));
             }
             if crate::check_cancelled().is_err() {
-                return Err(SendError::Stopped { value, stopped: std::io::Error::from(std::io::ErrorKind::Interrupted) });
+                return Err(SendError::Stopped {
+                    value,
+                    stopped: std::io::Error::from(std::io::ErrorKind::Interrupted),
+                });
             }
             if state.pending.len() < self.capacity {
                 state.pending.push_back(value);
@@ -79,10 +85,16 @@ impl<T> Channel<T> {
                 return Ok(());
             }
             let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-                return Err(SendError::Stopped { value, stopped: std::io::Error::from(std::io::ErrorKind::TimedOut) });
+                return Err(SendError::Stopped {
+                    value,
+                    stopped: std::io::Error::from(std::io::ErrorKind::TimedOut),
+                });
             };
-            state = self.changed.wait_timeout(state, remaining.min(std::time::Duration::from_millis(25)))
-                .unwrap_or_else(std::sync::PoisonError::into_inner).0;
+            state = self
+                .changed
+                .wait_timeout(state, remaining.min(std::time::Duration::from_millis(25)))
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
         }
     }
 
@@ -109,13 +121,18 @@ impl<T> Channel<T> {
                 return Err(RecvError::Closed {});
             }
             if crate::check_cancelled().is_err() {
-                return Err(RecvError::Stopped(std::io::Error::from(std::io::ErrorKind::Interrupted)));
+                return Err(RecvError::Stopped(std::io::Error::from(
+                    std::io::ErrorKind::Interrupted,
+                )));
             }
             let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
                 return Err(RecvError::Stopped(std::io::Error::from(std::io::ErrorKind::TimedOut)));
             };
-            state = self.changed.wait_timeout(state, remaining.min(std::time::Duration::from_millis(25)))
-                .unwrap_or_else(std::sync::PoisonError::into_inner).0;
+            state = self
+                .changed
+                .wait_timeout(state, remaining.min(std::time::Duration::from_millis(25)))
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
         }
     }
 }
@@ -130,7 +147,10 @@ mod tests {
         let channel = Channel::new("test", 1);
         channel.try_send(1).unwrap();
         assert!(matches!(channel.try_send(2), Err(SendError::Full { value: 2 })));
-        assert!(matches!(channel.send(Instant::now(), 3), Err(SendError::Stopped { value: 3, .. })));
+        assert!(matches!(
+            channel.send(Instant::now(), 3),
+            Err(SendError::Stopped { value: 3, .. })
+        ));
         channel.close();
         assert!(matches!(channel.try_send(4), Err(SendError::Closed(4))));
         assert_eq!(channel.recv(Instant::now() + Duration::from_millis(1)).unwrap(), 1);

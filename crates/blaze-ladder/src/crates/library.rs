@@ -24,8 +24,13 @@ pub struct Library<'t> {
 impl<'t> Library<'t> {
     /// The names of every crate of `crates` (`inputs.crates()`) but the program's (index 0),
     /// on this thread. The program crate's name and edition are read, but its files are not.
-    pub fn solve(inputs: &'t Inputs<'t>, crates: &[CrateInput<'t>]) -> Result<Library<'t>, ApartError<'t>> {
-        let apart = inputs.texts().resolving(crates, |texts| Apart::solve(crates, 0, inputs.sysroot, texts, &Serial, &inputs.scope))??;
+    pub fn solve(
+        inputs: &'t Inputs<'t>,
+        crates: &[CrateInput<'t>],
+    ) -> Result<Library<'t>, ApartError<'t>> {
+        let apart = inputs.texts().resolving(crates, |texts| {
+            Apart::solve(crates, 0, inputs.sysroot, texts, &Serial, &inputs.scope)
+        })??;
         Ok(Library { inputs, apart })
     }
 
@@ -59,7 +64,11 @@ impl<'t> Library<'t> {
     /// Every crate's names for the program of `inputs` ([`Library::inputs_for`]; `crates` its
     /// `crates()`): the program's crate resolved now, over the library. What
     /// [`Inputs::resolve`] answers for the same program.
-    pub fn names(&self, inputs: &'t Inputs<'t>, crates: &[CrateInput<'t>]) -> Result<Names<'t>, ApartError<'t>> {
+    pub fn names(
+        &self,
+        inputs: &'t Inputs<'t>,
+        crates: &[CrateInput<'t>],
+    ) -> Result<Names<'t>, ApartError<'t>> {
         inputs.texts().resolving(crates, |texts| self.apart.finish(crates, texts, &Serial))?
     }
 }

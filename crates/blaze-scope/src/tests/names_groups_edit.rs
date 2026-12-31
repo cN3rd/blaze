@@ -20,13 +20,18 @@ use std::vec::Vec;
 use blaze_ids::id::{ContentId, ItemKey};
 
 use super::entry::{Texts, input};
-use super::names_groups::{CUT_T, CYCLE_EDIT_T, CYCLE_T, Groups, PLAIN_FN_T, PLAIN_T, RECUT_T, RULES_ABOVE_T, RULES_BELOW_T, USE_ADDED_T, USE_T};
-use crate::cells::{Edit, EditError, EditPlant, Edited, Members, OneGroup, OneGroupRefusal, Solved, re_solve_planted};
+use super::names_groups::{
+    CUT_T, CYCLE_EDIT_T, CYCLE_T, Groups, PLAIN_FN_T, PLAIN_T, RECUT_T, RULES_ABOVE_T,
+    RULES_BELOW_T, USE_ADDED_T, USE_T,
+};
+use crate::cells::{
+    Edit, EditError, EditPlant, Edited, Members, OneGroup, OneGroupRefusal, Solved,
+    re_solve_planted,
+};
 use crate::crate_scope::{CrateScopeError, resolve_members};
 use crate::graph::Sysroot;
 use crate::task::{Par, Serial};
 use crate::{GroupRead, NameGroup};
-
 
 /// The clock's marks of one edit, in order: each part lasts until the next mark (rule 16).
 type Marks = core::cell::RefCell<Vec<(String, std::time::Instant)>>;
@@ -73,40 +78,79 @@ type Refused = EditError<OneGroupRefusal<CrateScopeError<'static>>>;
 /// The driver over `before`'s records after the edit to `texts` (`after` is their fresh solve),
 /// with the real one-group solve: what it wrote, the modules of each group entered (by path),
 /// and the old groups replaced; or its typed refusal.
-fn drive_or(before: &Groups, after: &Groups, texts: &'static Texts, moved: &[([u8; 16], ContentId)], plant: EditPlant) -> Result<(Edited, Vec<Vec<String>>), Refused> {
+fn drive_or(
+    before: &Groups,
+    after: &Groups,
+    texts: &'static Texts,
+    moved: &[([u8; 16], ContentId)],
+    plant: EditPlant,
+) -> Result<(Edited, Vec<Vec<String>>), Refused> {
     drive_marked(before, after, texts, moved, plant, &Marks::default())
 }
 
 /// [`drive_or`] with its parts marked on `marks`: the driver's own work, and each crate
 /// solve's stages and cell parts.
-fn drive_marked(before: &Groups, after: &Groups, texts: &'static Texts, moved: &[([u8; 16], ContentId)], plant: EditPlant, marks: &Marks) -> Result<(Edited, Vec<Vec<String>>), Refused> {
+fn drive_marked(
+    before: &Groups,
+    after: &Groups,
+    texts: &'static Texts,
+    moved: &[([u8; 16], ContentId)],
+    plant: EditPlant,
+    marks: &Marks,
+) -> Result<(Edited, Vec<Vec<String>>), Refused> {
     mark(marks, String::from("driver"));
     let old: Vec<NameGroup> = before.groups.iter().map(|(_, g)| g.clone()).collect();
     // Every module now with its own text: what the outlines give the engine.
-    let mut own: Vec<(ItemKey, ContentId)> = after.groups.iter().flat_map(|(_, g)| g.members.iter().copied().zip(g.own.iter().copied())).collect();
+    let mut own: Vec<(ItemKey, ContentId)> = after
+        .groups
+        .iter()
+        .flat_map(|(_, g)| g.members.iter().copied().zip(g.own.iter().copied()))
+        .collect();
     own.sort();
     let edit = Edit { old: &old, own: &own, moved };
-    let solve_crate = move |members: Members<'_>| -> Result<Solved<'static>, CrateScopeError<'static>> {
-        mark(marks, String::from("graph"));
-        let g = crate::tests::retained();
-        let solved = resolve_members(&input("k0", "/k0/lib.rs", &[]), &[], Sysroot::default(), texts, 0, &Only { marks }, members, g)?;
-        mark(marks, String::from("driver.re_solve"));
-        Ok(solved)
-    };
+    let solve_crate =
+        move |members: Members<'_>| -> Result<Solved<'static>, CrateScopeError<'static>> {
+            mark(marks, String::from("graph"));
+            let g = crate::tests::retained();
+            let solved = resolve_members(
+                &input("k0", "/k0/lib.rs", &[]),
+                &[],
+                Sysroot::default(),
+                texts,
+                0,
+                &Only { marks },
+                members,
+                g,
+            )?;
+            mark(marks, String::from("driver.re_solve"));
+            Ok(solved)
+        };
     mark(marks, String::from("driver.re_solve"));
     // The module tree record as the records were written: the solve reads its members' files.
     // A solve that walks again hands its new record on (`OneGroup::tree`).
-    let edited = re_solve_planted(edit, &mut OneGroup { solve_crate, tree: Some(before.tree) }, plant)?;
+    let edited =
+        re_solve_planted(edit, &mut OneGroup { solve_crate, tree: Some(before.tree) }, plant)?;
     mark(marks, String::from("driver.paths"));
     let path = |k: &ItemKey| {
-        before.groups.iter().chain(after.groups.iter()).find_map(|(paths, g)| g.members.iter().position(|m| m == k).map(|i| paths[i].clone())).unwrap_or_else(|| std::format!("{k:?}"))
+        before
+            .groups
+            .iter()
+            .chain(after.groups.iter())
+            .find_map(|(paths, g)| g.members.iter().position(|m| m == k).map(|i| paths[i].clone()))
+            .unwrap_or_else(|| std::format!("{k:?}"))
     };
     let entered = edited.entered.iter().map(|ms| ms.iter().map(path).collect()).collect();
     mark(marks, String::from("end"));
     Ok((edited, entered))
 }
 
-fn drive(before: &Groups, after: &Groups, texts: &'static Texts, moved: &[([u8; 16], ContentId)], plant: EditPlant) -> (Edited, Vec<Vec<String>>) {
+fn drive(
+    before: &Groups,
+    after: &Groups,
+    texts: &'static Texts,
+    moved: &[([u8; 16], ContentId)],
+    plant: EditPlant,
+) -> (Edited, Vec<Vec<String>>) {
     drive_or(before, after, texts, moved, plant).unwrap_or_else(|e| panic!("edit: {e:?}"))
 }
 
@@ -122,23 +166,41 @@ fn differ(edited: &Edited, fresh: &Groups) -> Vec<String> {
     for (a, (paths, b)) in edited.groups.iter().zip(want) {
         if a.members[..] != b.members[..] {
             out.push(std::format!("{paths:?}: other members"));
-        } else if a.bytes[..] != b.bytes[..] || a.defines[..] != b.defines[..] || a.cells_read[..] != b.cells_read[..] {
-            out.push(std::format!("{paths:?}: bytes {}, defines {}, reads {}", a.bytes[..] == b.bytes[..], a.defines[..] == b.defines[..], a.cells_read[..] == b.cells_read[..]));
+        } else if a.bytes[..] != b.bytes[..]
+            || a.defines[..] != b.defines[..]
+            || a.cells_read[..] != b.cells_read[..]
+        {
+            out.push(std::format!(
+                "{paths:?}: bytes {}, defines {}, reads {}",
+                a.bytes[..] == b.bytes[..],
+                a.defines[..] == b.defines[..],
+                a.cells_read[..] == b.cells_read[..]
+            ));
         }
     }
     out
 }
 
-fn equal(edited:&Edited, fresh: &Groups) -> bool {
+fn equal(edited: &Edited, fresh: &Groups) -> bool {
     differ(edited, fresh).is_empty()
 }
 
 fn case(name: &str, before: &'static Texts, after: &'static Texts) -> (Edited, Vec<Vec<String>>) {
     let (b, a) = (Groups::solve(before), Groups::solve(after));
     let (edited, entered) = drive(&b, &a, after, &[], EditPlant::None);
-    std::println!("NAMES EDIT: {name}: entered {} group(s) of {} ({entered:?}), replaced {} old", entered.len(), a.groups.len(), edited.replaced);
+    std::println!(
+        "NAMES EDIT: {name}: entered {} group(s) of {} ({entered:?}), replaced {} old",
+        entered.len(),
+        a.groups.len(),
+        edited.replaced
+    );
     let wrong = differ(&edited, &a);
-    assert!(wrong.is_empty(), "{name}: the driver's records are not a fresh solve's: {wrong:?}; before {:?}, after {:?}", b.groups.iter().map(|(p, _)| p).collect::<Vec<_>>(), a.groups.iter().map(|(p, _)| p).collect::<Vec<_>>());
+    assert!(
+        wrong.is_empty(),
+        "{name}: the driver's records are not a fresh solve's: {wrong:?}; before {:?}, after {:?}",
+        b.groups.iter().map(|(p, _)| p).collect::<Vec<_>>(),
+        a.groups.iter().map(|(p, _)| p).collect::<Vec<_>>()
+    );
     (edited, entered)
 }
 
@@ -185,15 +247,25 @@ static PLAIN_READER_T: Texts = Texts(&[&[("/k0/lib.rs", PLAIN_READER)]]);
 fn names_groups_edit_a_new_reader_leaves_the_read_group() {
     let (_, entered) = case("a new reader of a glob", &PLAIN_T, &PLAIN_READER_T);
     // The root's text holds the new `mod` line: its group is entered too (floor 2).
-    assert!(entered.contains(&one("k0::e")) && entered.len() == 2, "floor 2: the new module's group and the root's: {entered:?}");
-    assert!(!entered.iter().flatten().any(|p| p == "k0::c" || p == "k0::a"), "a module read was entered: {entered:?}");
+    assert!(
+        entered.contains(&one("k0::e")) && entered.len() == 2,
+        "floor 2: the new module's group and the root's: {entered:?}"
+    );
+    assert!(
+        !entered.iter().flatten().any(|p| p == "k0::c" || p == "k0::a"),
+        "a module read was entered: {entered:?}"
+    );
 }
 
 #[test]
 fn names_groups_edit_a_pub_use_added_enters_its_reader() {
     let (_, mut entered) = case("a pub use added", &USE_T, &USE_ADDED_T);
     entered.sort();
-    assert_eq!(entered, std::vec![one("k0::a"), one("k0::r")], "floor 2: `a`'s and its reader `r`'s");
+    assert_eq!(
+        entered,
+        std::vec![one("k0::a"), one("k0::r")],
+        "floor 2: `a`'s and its reader `r`'s"
+    );
 }
 
 // USE_ADDED with `b`'s text other than its record: `b` no longer declares `T`, which `a`'s new
@@ -236,7 +308,11 @@ fn names_groups_edit_modules_outside_the_group_come_from_records() {
 #[test]
 fn names_groups_edit_an_item_added_in_a_glob_cycle_enters_the_cycle() {
     let (_, entered) = case("an item added in a glob cycle", &CYCLE_T, &CYCLE_EDIT_T);
-    assert_eq!(entered, std::vec![std::vec![String::from("k0::a"), String::from("k0::b")]], "floor 1: the cycle's group");
+    assert_eq!(
+        entered,
+        std::vec![std::vec![String::from("k0::a"), String::from("k0::b")]],
+        "floor 1: the cycle's group"
+    );
 }
 
 #[test]
@@ -259,24 +335,62 @@ struct FreshRecords<'g>(&'g Groups);
 
 impl crate::cells::GroupRecords for FreshRecords<'_> {
     fn group_of(&self, module: ItemKey) -> Option<crate::cells::GroupRef<'_>> {
-        self.0.groups.iter().find(|(_, g)| g.members.contains(&module)).map(|(_, g)| crate::cells::GroupRef::of(g))
+        self.0
+            .groups
+            .iter()
+            .find(|(_, g)| g.members.contains(&module))
+            .map(|(_, g)| crate::cells::GroupRef::of(g))
     }
 }
 
 /// The one-group solve of `paths` in `texts` with `records` outside, from `tree` (or walking).
-fn solve_alone(texts: &'static Texts, records: &Groups, paths: &[&str], tree: Option<&[u8]>) -> Vec<NameGroup> {
-    let mut members: Vec<ItemKey> = records.groups.iter().flat_map(|(ps, g)| ps.iter().zip(g.members.iter()).filter(|(p, _)| paths.contains(&p.as_str())).map(|(_, k)| *k)).collect();
+fn solve_alone(
+    texts: &'static Texts,
+    records: &Groups,
+    paths: &[&str],
+    tree: Option<&[u8]>,
+) -> Vec<NameGroup> {
+    let mut members: Vec<ItemKey> = records
+        .groups
+        .iter()
+        .flat_map(|(ps, g)| {
+            ps.iter()
+                .zip(g.members.iter())
+                .filter(|(p, _)| paths.contains(&p.as_str()))
+                .map(|(_, k)| *k)
+        })
+        .collect();
     members.sort();
     let g = crate::tests::retained();
     let members = Members { members: &members, records: &FreshRecords(records), tree };
-    resolve_members(&input("k0", "/k0/lib.rs", &[]), &[], Sysroot::default(), texts, 0, &Serial, members, g).unwrap_or_else(|e| panic!("solve alone: {e:?}")).groups.iter().cloned().collect()
+    resolve_members(
+        &input("k0", "/k0/lib.rs", &[]),
+        &[],
+        Sysroot::default(),
+        texts,
+        0,
+        &Serial,
+        members,
+        g,
+    )
+    .unwrap_or_else(|e| panic!("solve alone: {e:?}"))
+    .groups
+    .iter()
+    .cloned()
+    .collect()
 }
 
 /// Where two answers of one solve differ: groups, members, then each list's first unequal row.
 fn first_differences(walk: &[NameGroup], record: &[NameGroup]) -> Vec<String> {
     let mut out = Vec::new();
     if walk.len() != record.len() {
-        out.push(std::format!("{} groups walking, {} from the record: walking {:?}, record {:?}", walk.len(), record.len(), walk.iter().map(|g| &g.members[..]).collect::<Vec<_>>(), record.iter().map(|g| &g.members[..]).collect::<Vec<_>>()));
+        out.push(std::format!(
+            "{} groups walking, {} from the record: walking {:?}, record {:?}",
+            walk.len(),
+            record.len(),
+            walk.iter().map(|g| &g.members[..]).collect::<Vec<_>>(),
+            record.iter().map(|g| &g.members[..]).collect::<Vec<_>>()
+        ));
     }
     for (w, r) in walk.iter().zip(record) {
         if w.members[..] != r.members[..] {
@@ -285,9 +399,15 @@ fn first_differences(walk: &[NameGroup], record: &[NameGroup]) -> Vec<String> {
         if w.own[..] != r.own[..] {
             out.push(std::format!("own {:?} / {:?}", &w.own[..], &r.own[..]));
         }
-        let only = |a: &[GroupRead], b: &[GroupRead]| a.iter().filter(|x| !b.contains(x)).copied().collect::<Vec<_>>();
+        let only = |a: &[GroupRead], b: &[GroupRead]| {
+            a.iter().filter(|x| !b.contains(x)).copied().collect::<Vec<_>>()
+        };
         if w.reads[..] != r.reads[..] {
-            out.push(std::format!("reads walking only {:?}; record only {:?}", only(&w.reads, &r.reads), only(&r.reads, &w.reads)));
+            out.push(std::format!(
+                "reads walking only {:?}; record only {:?}",
+                only(&w.reads, &r.reads),
+                only(&r.reads, &w.reads)
+            ));
         }
         if w.defines[..] != r.defines[..] {
             let a: Vec<_> = w.defines.iter().filter(|x| !r.defines.contains(x)).collect();
@@ -300,7 +420,12 @@ fn first_differences(walk: &[NameGroup], record: &[NameGroup]) -> Vec<String> {
             out.push(std::format!("cells read walking only {a:?}; record only {b:?}"));
         }
         if w.bytes[..] != r.bytes[..] {
-            let at = w.bytes.iter().zip(r.bytes.iter()).position(|(x, y)| x != y).unwrap_or(w.bytes.len().min(r.bytes.len()));
+            let at = w
+                .bytes
+                .iter()
+                .zip(r.bytes.iter())
+                .position(|(x, y)| x != y)
+                .unwrap_or(w.bytes.len().min(r.bytes.len()));
             out.push(std::format!("bytes differ at {at} of {} / {}", w.bytes.len(), r.bytes.len()));
         }
     }
@@ -343,10 +468,19 @@ fn names_groups_edit_the_tree_record_answers_as_the_walk() {
 /// is named by its place, and its module's `ModuleDecls` holds no body).
 fn expansions_moved(before: &Groups, after: &Groups) -> Vec<([u8; 16], ContentId)> {
     let rows = |g: &Groups| -> Vec<(ItemKey, [u8; 16], ContentId)> {
-        g.groups.iter().flat_map(|(_, g)| g.reads.iter().filter(|r| matches!(r, GroupRead::Expansion { .. })).map(|r| r.engine().unwrap_or_else(|m| panic!("speculated {m:?}")))).collect()
+        g.groups
+            .iter()
+            .flat_map(|(_, g)| {
+                g.reads
+                    .iter()
+                    .filter(|r| matches!(r, GroupRead::Expansion { .. }))
+                    .map(|r| r.engine().unwrap_or_else(|m| panic!("speculated {m:?}")))
+            })
+            .collect()
     };
     let old = rows(before);
-    let mut moved: Vec<([u8; 16], ContentId)> = rows(after).into_iter().filter(|n| !old.contains(n)).map(|(_, c, d)| (c, d)).collect();
+    let mut moved: Vec<([u8; 16], ContentId)> =
+        rows(after).into_iter().filter(|n| !old.contains(n)).map(|(_, c, d)| (c, d)).collect();
     moved.sort();
     moved
 }
@@ -360,11 +494,15 @@ fn names_groups_edit_two_macros_swapped_enter_the_caller_by_its_expansion() {
     let (b, a) = (Groups::solve(&RULES_BELOW_T), Groups::solve(&RULES_ABOVE_T));
     let moved = expansions_moved(&b, &a);
     assert!(!moved.is_empty(), "the swap moved no expansion");
-    let (edited, entered) = drive_or(&b, &a, &RULES_ABOVE_T, &moved, EditPlant::None).unwrap_or_else(|e| panic!("two macros swapped: {e:?}"));
+    let (edited, entered) = drive_or(&b, &a, &RULES_ABOVE_T, &moved, EditPlant::None)
+        .unwrap_or_else(|e| panic!("two macros swapped: {e:?}"));
     std::println!("NAMES EDIT: two macros swapped across a mod line: entered {entered:?}");
     assert!(entered.contains(&one("k0::m")), "the caller's group was not entered: {entered:?}");
     let wrong = differ(&edited, &a);
-    assert!(wrong.is_empty(), "the caller's walk out of its group was not the whole solve's: {wrong:?}");
+    assert!(
+        wrong.is_empty(),
+        "the caller's walk out of its group was not the whole solve's: {wrong:?}"
+    );
     // The control: without the expansion cells the caller keeps its old record, and is caught.
     let (stale, _) = drive(&b, &a, &RULES_ABOVE_T, &[], EditPlant::None);
     assert!(!equal(&stale, &a), "the oracle did not catch the expansion left out");
@@ -523,9 +661,11 @@ static MACRO_USE_ROOT_T: Texts = Texts(&[&[("/k0/lib.rs", MACRO_USE_ROOT)]]);
 /// holding the child's from the child's record. Both byte-equal to a fresh solve.
 #[test]
 fn names_groups_edit_a_macro_use_child_outside_the_group_comes_from_its_record() {
-    let (_, entered) = case("a call through a #[macro_use] child outside", &MACRO_USE_T, &MACRO_USE_M_T);
+    let (_, entered) =
+        case("a call through a #[macro_use] child outside", &MACRO_USE_T, &MACRO_USE_M_T);
     assert_eq!(entered, std::vec![one("k0::m")], "floor 1: `m`'s group alone");
-    let (_, entered) = case("the root beside a #[macro_use] child outside", &MACRO_USE_T, &MACRO_USE_ROOT_T);
+    let (_, entered) =
+        case("the root beside a #[macro_use] child outside", &MACRO_USE_T, &MACRO_USE_ROOT_T);
     assert_eq!(entered, std::vec![one("k0")], "floor 1: the root's group alone");
 }
 
@@ -572,14 +712,21 @@ fn names_groups_edit_a_first_macro_and_its_call_in_one_edit() {
     assert!(b.tree != a.tree, "the fixture: the first macro moved no tree record row");
     let moved = expansions_moved(&b, &a);
     let marks = Marks::default();
-    let (edited, entered) = drive_marked(&b, &a, &FIRST_MACRO_CALLED_T, &moved, EditPlant::None, &marks).unwrap_or_else(|e| panic!("a first macro and its call: {e:?}"));
+    let (edited, entered) =
+        drive_marked(&b, &a, &FIRST_MACRO_CALLED_T, &moved, EditPlant::None, &marks)
+            .unwrap_or_else(|e| panic!("a first macro and its call: {e:?}"));
     let again = marks.borrow().iter().filter(|(p, _)| p == ".TreeAgain").count();
-    std::println!("NAMES EDIT: a first macro and its call in one edit: entered {entered:?}; tree walked again {again} time(s)");
+    std::println!(
+        "NAMES EDIT: a first macro and its call in one edit: entered {entered:?}; tree walked again {again} time(s)"
+    );
     assert!(entered.contains(&one("k0::m")), "the caller's group was not entered: {entered:?}");
     let wrong = differ(&edited, &a);
     assert!(wrong.is_empty(), "the call did not resolve as a fresh solve's: {wrong:?}");
     // One walk again: the first solve that saw the moved row; every later solve took its record.
-    assert_eq!(again, 1, "the tree was walked again {again} times: the new record was not handed on");
+    assert_eq!(
+        again, 1,
+        "the tree was walked again {again} times: the new record was not handed on"
+    );
 }
 
 /// E4's cost (rule 67, the floor is one group's own work): a generated crate of 2,000 modules
@@ -599,19 +746,35 @@ fn names_groups_edit_cost_of_one_module_in_two_thousand() {
         let mut files: Vec<(&'static str, &'static str)> = Vec::with_capacity(MODULES + 1);
         for i in 0..MODULES {
             let (name, body) = if i == 0 {
-                (String::from("m0"), String::from("pub struct S;\npub struct S0;\npub fn f0() {}\n"))
+                (
+                    String::from("m0"),
+                    String::from("pub struct S;\npub struct S0;\npub fn f0() {}\n"),
+                )
             } else if i < CHAIN {
-                (std::format!("m{i}"), std::format!("pub use crate::m{}::S;\npub struct S{i};\npub fn f{i}() {{}}\n", i - 1))
+                (
+                    std::format!("m{i}"),
+                    std::format!(
+                        "pub use crate::m{}::S;\npub struct S{i};\npub fn f{i}() {{}}\n",
+                        i - 1
+                    ),
+                )
             } else {
                 let extra = if added && i == MODULES - 1 { "fn added() {}\n" } else { "" };
-                (std::format!("o{i}"), std::format!("pub struct X;\npub enum E {{ A, B }}\npub fn g() {{}}\npub use crate::m0::S0 as Y;\n{extra}"))
+                (
+                    std::format!("o{i}"),
+                    std::format!(
+                        "pub struct X;\npub enum E {{ A, B }}\npub fn g() {{}}\npub use crate::m0::S0 as Y;\n{extra}"
+                    ),
+                )
             };
             root.push_str(&std::format!("pub mod {name};\n"));
             files.push((leak(std::format!("/k0/{name}.rs")), leak(body)));
         }
         files.insert(0, ("/k0/lib.rs", leak(root)));
-        let file: &'static [(&'static str, &'static str)] = std::boxed::Box::leak(files.into_boxed_slice());
-        let crates: &'static [&'static [(&'static str, &'static str)]] = std::boxed::Box::leak(std::vec![file].into_boxed_slice());
+        let file: &'static [(&'static str, &'static str)] =
+            std::boxed::Box::leak(files.into_boxed_slice());
+        let crates: &'static [&'static [(&'static str, &'static str)]] =
+            std::boxed::Box::leak(std::vec![file].into_boxed_slice());
         std::boxed::Box::leak(std::boxed::Box::new(Texts(crates)))
     };
     let (before_t, after_t) = (text(false), text(true));
@@ -621,7 +784,8 @@ fn names_groups_edit_cost_of_one_module_in_two_thousand() {
     let whole = start.elapsed().as_secs_f64();
     let marks = Marks::default();
     let start = std::time::Instant::now();
-    let (edited, entered) = drive_marked(&b, &a, after_t, &[], EditPlant::None, &marks).unwrap_or_else(|e| panic!("edit: {e:?}"));
+    let (edited, entered) = drive_marked(&b, &a, after_t, &[], EditPlant::None, &marks)
+        .unwrap_or_else(|e| panic!("edit: {e:?}"));
     let one = start.elapsed().as_secs_f64();
     std::println!("NAMES EDIT COST PARTS (us): {}", parts(&marks));
     // The edits whose one-group solve found the tree record's inputs moved and walked again.
@@ -677,7 +841,8 @@ static GLOB_CHAIN_M_T: Texts = Texts(&[&[("/k0/lib.rs", GLOB_CHAIN_M)]]);
 /// byte-equal.
 #[test]
 fn names_groups_edit_a_two_step_glob_chain_outside_comes_from_records() {
-    let (_, entered) = case("a two-step glob chain outside the group", &GLOB_CHAIN_T, &GLOB_CHAIN_M_T);
+    let (_, entered) =
+        case("a two-step glob chain outside the group", &GLOB_CHAIN_T, &GLOB_CHAIN_M_T);
     assert_eq!(entered, std::vec![one("k0::m")], "floor 1: `m`'s group alone");
 }
 
@@ -695,8 +860,10 @@ fn chain_text(head: &str) -> &'static Texts {
         t.push_str(&std::format!("pub mod o{i} {{ pub struct X; }}\n"));
     }
     let text: &'static str = std::boxed::Box::leak(t.into_boxed_str());
-    let file: &'static [(&'static str, &'static str)] = std::boxed::Box::leak(std::vec![("/k0/lib.rs", text)].into_boxed_slice());
-    let crates: &'static [&'static [(&'static str, &'static str)]] = std::boxed::Box::leak(std::vec![file].into_boxed_slice());
+    let file: &'static [(&'static str, &'static str)] =
+        std::boxed::Box::leak(std::vec![("/k0/lib.rs", text)].into_boxed_slice());
+    let crates: &'static [&'static [(&'static str, &'static str)]] =
+        std::boxed::Box::leak(std::vec![file].into_boxed_slice());
     std::boxed::Box::leak(std::boxed::Box::new(Texts(crates)))
 }
 
@@ -705,9 +872,16 @@ fn names_groups_edit_the_head_of_a_chain_enters_the_chain_alone() {
     let after = chain_text("pub enum S {}");
     let (b, a) = (Groups::solve(chain_text("pub struct S;")), Groups::solve(after));
     let (edited, entered) = drive(&b, &a, after, &[], EditPlant::None);
-    std::println!("NAMES EDIT: the head of a 100-module re-export chain in 201 modules: entered {} group(s) of {}", entered.len(), a.groups.len());
+    std::println!(
+        "NAMES EDIT: the head of a 100-module re-export chain in 201 modules: entered {} group(s) of {}",
+        entered.len(),
+        a.groups.len()
+    );
     let wrong = differ(&edited, &a);
     assert!(wrong.is_empty(), "the driver's records are not a fresh solve's: {wrong:?}");
-    assert!(entered.iter().all(|ms| ms.iter().all(|m| m.starts_with("k0::m"))), "a module off the chain was entered: {entered:?}");
+    assert!(
+        entered.iter().all(|ms| ms.iter().all(|m| m.starts_with("k0::m"))),
+        "a module off the chain was entered: {entered:?}"
+    );
     assert_eq!(entered.len(), 100, "floor: the 100 modules of the chain, each once");
 }

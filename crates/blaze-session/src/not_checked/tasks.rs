@@ -84,8 +84,7 @@ mod tests {
     #[test]
     fn one_cause_is_one_line_with_its_count() -> Result<(), std::boxed::Box<dyn core::error::Error>>
     {
-        let mut kept: super::GuardedVec<NotRun<'_>> =
-            super::GuardedVec::new();
+        let mut kept: super::GuardedVec<NotRun<'_>> = super::GuardedVec::new();
         for cause in ["the crates' inputs", "the crates' inputs", "a lock", "the crates' inputs"] {
             keep(&mut kept, Kind::BodyCheck, cause.as_bytes())?;
         }

@@ -184,12 +184,19 @@ struct Said {
 /// Each free fn by name.
 fn verdicts(free: &[&'static str]) -> Vec<Said> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/shapes/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "shapes", dir: "/shapes/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2021"), "Rust 2021"), panic: blaze_build::Panic::Unwind,
+        name: "shapes",
+        dir: "/shapes/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2021"), "Rust 2021"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
@@ -199,7 +206,12 @@ fn verdicts(free: &[&'static str]) -> Vec<Said> {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for &name in free {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        );
         let v = world.check(BodyRef::Free(key));
         let said = Said {
             name,
@@ -209,9 +221,15 @@ fn verdicts(free: &[&'static str]) -> Vec<Said> {
             stopped: !(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none()),
         };
         // The verdicts first, every one, before any assertion.
-        println!("{name}: clean {} codes {:?} stopped {} {:?}", said.clean, said.codes, said.stopped, said.texts);
+        println!(
+            "{name}: clean {} codes {:?} stopped {} {:?}",
+            said.clean, said.codes, said.stopped, said.texts
+        );
         if said.stopped {
-            println!("  stopped by: gaps {:?} undecided {:?} refused {:?}", v.gaps, v.undecided, v.refused);
+            println!(
+                "  stopped by: gaps {:?} undecided {:?} refused {:?}",
+                v.gaps, v.undecided, v.refused
+            );
         }
         out.push(said);
     }
@@ -228,8 +246,15 @@ fn judge(rows: &[Said], clean: &[&str], not_send: &[(&str, &[&str])]) {
     for &(n, traits) in not_send {
         let s = crate::must_some(rows.iter().find(|s| s.name == n), "checked above");
         assert!(!s.stopped, "TWIN `{n}`: a gap where rustc decides E0277: {s:?}");
-        assert!(s.codes.iter().all(|c| *c == "E0277"), "TWIN `{n}`: rustc reports E0277 only: {s:?}");
-        assert_eq!(s.codes.len(), traits.len(), "TWIN `{n}`: rustc reports one E0277 per failing predicate {traits:?}: {s:?}");
+        assert!(
+            s.codes.iter().all(|c| *c == "E0277"),
+            "TWIN `{n}`: rustc reports E0277 only: {s:?}"
+        );
+        assert_eq!(
+            s.codes.len(),
+            traits.len(),
+            "TWIN `{n}`: rustc reports one E0277 per failing predicate {traits:?}: {s:?}"
+        );
         for t in ["Send", "Sync"] {
             let want = traits.iter().filter(|x| **x == t).count();
             let got = s.texts.iter().filter(|x| x.lines().next().unwrap_or("").contains(t)).count();
@@ -241,13 +266,21 @@ fn judge(rows: &[Said], clean: &[&str], not_send: &[(&str, &[&str])]) {
 #[test]
 fn role_shapes_have_their_closure_witness() {
     let rows = verdicts(&["role_select", "role_select_rc", "role_returned", "role_returned_rc"]);
-    judge(&rows, &["role_select", "role_returned"], &[("role_select_rc", &["Send"]), ("role_returned_rc", &["Send"])]);
+    judge(
+        &rows,
+        &["role_select", "role_returned"],
+        &[("role_select_rc", &["Send"]), ("role_returned_rc", &["Send"])],
+    );
 }
 
 #[test]
 fn rpc_shapes_have_their_coroutine_witness() {
     let rows = verdicts(&["rpc_register", "rpc_register_rc", "rpc_boxed", "rpc_boxed_rc"]);
-    judge(&rows, &["rpc_register", "rpc_boxed"], &[("rpc_register_rc", &["Send", "Send", "Sync"]), ("rpc_boxed_rc", &["Send"])]);
+    judge(
+        &rows,
+        &["rpc_register", "rpc_boxed"],
+        &[("rpc_register_rc", &["Send", "Send", "Sync"]), ("rpc_boxed_rc", &["Send"])],
+    );
 }
 
 #[test]

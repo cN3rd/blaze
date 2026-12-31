@@ -194,7 +194,11 @@ impl<'a> Checked<'a> {
     /// [`Places`], whose layout holds the places alone: the stage-2 switch empties it.
     pub fn moved_whole_beside_places(&self, e: ExprId) -> impl Iterator<Item = PatId> + '_ {
         let places = self.capture_places_of(e);
-        let rows = if places.is_empty() || <ActiveEnv as EnvRule>::PLACES { 0..0 } else { self.whole_captures_of(e) };
+        let rows = if places.is_empty() || <ActiveEnv as EnvRule>::PLACES {
+            0..0
+        } else {
+            self.whole_captures_of(e)
+        };
         let caps = &self.captures;
         let pl = &self.capture_places;
         // Places follow first use, not binding order. Index only large joins,
@@ -219,9 +223,9 @@ impl<'a> Checked<'a> {
                     of.next().filter(|_| of.next().is_none())
                 }
             };
-            let exact = sole.and_then(|j| pl.get(j)).is_some_and(|(_, _, _, &len, &how, _)| {
-                len == 0 && how == CaptureKind::ByValue
-            });
+            let exact = sole
+                .and_then(|j| pl.get(j))
+                .is_some_and(|(_, _, _, &len, &how, _)| len == 0 && how == CaptureKind::ByValue);
             (!exact).then_some(base)
         })
     }
@@ -252,7 +256,10 @@ pub enum Step {
     /// place the analysis may capture through; any other's place is a temporary, which no
     /// captured place reaches through.
     OverDeref,
-    Field { variant: u32, field: u32 },
+    Field {
+        variant: u32,
+        field: u32,
+    },
     /// A builtin element of an array or slice at a `usize`.
     Index,
 }
@@ -300,9 +307,16 @@ pub enum PathError {
 impl core::fmt::Display for PathError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
-            PathError::TooDeep => write!(f, "a captured place deeper than {MOST_PATH} projections (blaze-typeck env_fields.rs)"),
-            PathError::NoFieldRow(e) => write!(f, "field expression {e:?} has no field row (blaze-typeck env_fields.rs)"),
-            PathError::Malformed(e) => write!(f, "expression {e:?} past its body's tables (blaze-typeck env_fields.rs)"),
+            PathError::TooDeep => write!(
+                f,
+                "a captured place deeper than {MOST_PATH} projections (blaze-typeck env_fields.rs)"
+            ),
+            PathError::NoFieldRow(e) => {
+                write!(f, "field expression {e:?} has no field row (blaze-typeck env_fields.rs)")
+            }
+            PathError::Malformed(e) => {
+                write!(f, "expression {e:?} past its body's tables (blaze-typeck env_fields.rs)")
+            }
         }
     }
 }
@@ -344,10 +358,17 @@ fn apply_rows(ck: &Checked<'_>, x: ExprId, n: u32, path: &mut UsePath) -> Result
                 }
             }
             AdjustKind::Deref { overloaded: Some(_) } => path.push(Step::OverDeref)?,
-            AdjustKind::NeverToAny | AdjustKind::Borrow { .. } | AdjustKind::ReifyFnPointer
-            | AdjustKind::ClosureFnPointer | AdjustKind::UnsafeFnPointer | AdjustKind::MutToConstPointer
-            | AdjustKind::Unsize | AdjustKind::UnionInject { .. } | AdjustKind::UnionWiden
-            | AdjustKind::RecordProject | AdjustKind::UniformityWiden => return Ok(false),
+            AdjustKind::NeverToAny
+            | AdjustKind::Borrow { .. }
+            | AdjustKind::ReifyFnPointer
+            | AdjustKind::ClosureFnPointer
+            | AdjustKind::UnsafeFnPointer
+            | AdjustKind::MutToConstPointer
+            | AdjustKind::Unsize
+            | AdjustKind::UnionInject { .. }
+            | AdjustKind::UnionWiden
+            | AdjustKind::RecordProject
+            | AdjustKind::UniformityWiden => return Ok(false),
         }
         before = target;
     }
@@ -364,15 +385,25 @@ fn index_is_builtin(ck: &Checked<'_>, base: ExprId, index: ExprId) -> Result<boo
         None => *ck.expr_ty.get(base.ix()).ok_or(PathError::Malformed(base))?,
     };
     let i = *ck.expr_ty.get(index.ix()).ok_or(PathError::Malformed(index))?;
-    Ok(matches!(tys.get(t).copied().ok_or(PathError::Malformed(base))?, PNode::Array(..) | PNode::Slice(_))
-        && matches!(tys.get(i).copied().ok_or(PathError::Malformed(index))?, PNode::Uint(UintTy::Usize)))
+    Ok(matches!(
+        tys.get(t).copied().ok_or(PathError::Malformed(base))?,
+        PNode::Array(..) | PNode::Slice(_)
+    ) && matches!(
+        tys.get(i).copied().ok_or(PathError::Malformed(index))?,
+        PNode::Uint(UintTy::Usize)
+    ))
 }
 
 /// The place `e` names (after its first `adjusted` adjustment rows: 0 is `e` itself,
 /// `u32::MAX` all of them), when it is a binding or a projection of one, as capture_places.rs
 /// `cat` walks it from the record alone; `Ok(None)` for any other value (a call's, a
 /// temporary's, an overloaded index's).
-pub fn use_path(body: &BodyView<'_>, ck: &Checked<'_>, e: ExprId, adjusted: u32) -> Result<Option<UsePath>, PathError> {
+pub fn use_path(
+    body: &BodyView<'_>,
+    ck: &Checked<'_>,
+    e: ExprId,
+    adjusted: u32,
+) -> Result<Option<UsePath>, PathError> {
     const MOST_CHAIN: usize = 2 * MOST_PATH;
     let mut chain = [ExprId(0); MOST_CHAIN];
     let mut n = 0usize;
@@ -390,8 +421,11 @@ pub fn use_path(body: &BodyView<'_>, ck: &Checked<'_>, e: ExprId, adjusted: u32)
             }
             break p;
         }
-        let (Expr::Paren(base) | Expr::Field { base, .. } | Expr::TupleField { base, .. }
-            | Expr::Index { base, .. } | Expr::Unary { op: UnOp::Deref, operand: base }) = expr
+        let (Expr::Paren(base)
+        | Expr::Field { base, .. }
+        | Expr::TupleField { base, .. }
+        | Expr::Index { base, .. }
+        | Expr::Unary { op: UnOp::Deref, operand: base }) = expr
         else {
             return Ok(None);
         };
@@ -461,10 +495,14 @@ pub enum Cover {
 fn same(s: Step, p: CaptureProj) -> bool {
     match (s, p) {
         (Step::Deref | Step::OverDeref, CaptureProj::Deref) => true,
-        (Step::Field { variant, field }, CaptureProj::Field { variant: v, field: f }) => variant == v && field == f,
+        (Step::Field { variant, field }, CaptureProj::Field { variant: v, field: f }) => {
+            variant == v && field == f
+        }
         (Step::Deref | Step::OverDeref, CaptureProj::Field { .. } | CaptureProj::Index)
         | (Step::Field { .. }, CaptureProj::Deref | CaptureProj::Index)
-        | (Step::Index, CaptureProj::Deref | CaptureProj::Field { .. } | CaptureProj::Index) => false,
+        | (Step::Index, CaptureProj::Deref | CaptureProj::Field { .. } | CaptureProj::Index) => {
+            false
+        }
     }
 }
 
@@ -478,7 +516,11 @@ pub fn cover(ck: &Checked<'_>, fields: &[EnvField], path: &UsePath) -> Cover {
         let j = fields.partition_point(|f| f.base < path.root);
         if let Some(f) = fields.get(j) {
             if f.base == path.root && f.stored.is_none() && f.is_whole() && f.in_bounds(ck) {
-                return if steps.is_empty() { Cover::Exact(j) } else { Cover::Under { j, taken: 0 } };
+                return if steps.is_empty() {
+                    Cover::Exact(j)
+                } else {
+                    Cover::Under { j, taken: 0 }
+                };
             }
         }
     }
@@ -488,11 +530,16 @@ pub fn cover(ck: &Checked<'_>, fields: &[EnvField], path: &UsePath) -> Cover {
             continue;
         }
         let n = f.len as usize;
-        let common = (0..f.len).zip(steps.iter()).take_while(|&(i, &step)| {
-            f.proj(ck, i).is_some_and(|(p, _)| same(step, p))
-        }).count();
+        let common = (0..f.len)
+            .zip(steps.iter())
+            .take_while(|&(i, &step)| f.proj(ck, i).is_some_and(|(p, _)| same(step, p)))
+            .count();
         if common == n {
-            return if n == steps.len() { Cover::Exact(j) } else { Cover::Under { j, taken: f.len } };
+            return if n == steps.len() {
+                Cover::Exact(j)
+            } else {
+                Cover::Under { j, taken: f.len }
+            };
         }
         if common == steps.len() {
             // `path` is above field `j`'s place: its value is the field's when the field is a
@@ -502,9 +549,14 @@ pub fn cover(ck: &Checked<'_>, fields: &[EnvField], path: &UsePath) -> Cover {
                 && f.proj(ck, f.len - 1).is_some_and(|(p, _)| p == CaptureProj::Deref)
                 && f.ty_before(ck, f.len - 1).is_some_and(|ty| {
                     let Ok(t) = ck.types.view().node(ty) else { return false };
-                    matches!((t, f.how),
+                    matches!(
+                        (t, f.how),
                         (PNode::Ref(Mutbl::Not, _), CaptureKind::ByRef)
-                        | (PNode::Ref(Mutbl::Mut, _), CaptureKind::ByMutRef | CaptureKind::ByRef))
+                            | (
+                                PNode::Ref(Mutbl::Mut, _),
+                                CaptureKind::ByMutRef | CaptureKind::ByRef
+                            )
+                    )
                 })
             {
                 return Cover::RefOf(j);

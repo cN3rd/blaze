@@ -53,11 +53,13 @@ use core::fmt;
 use core::marker::PhantomData;
 
 use blaze_cas::Key as CasKey;
-use blaze_cas::plain::{INDEX_KEYS_MOST, IndexedRootUnion, Lent, LentError, ROOT_LIFE_NS, Sliced, beside_key};
+use blaze_cas::plain::{
+    INDEX_KEYS_MOST, IndexedRootUnion, Lent, LentError, ROOT_LIFE_NS, Sliced, beside_key,
+};
 use blaze_keyed::kind::{ReservedTag, Tag, TagReach, reach_of};
 
-use hashbrown::HashSet as Set;
 use blaze_toolchain::ToolchainId;
+use hashbrown::HashSet as Set;
 
 use crate::start_list;
 use crate::store::plain_place::StoreAlloc;
@@ -207,7 +209,9 @@ pub enum RootError {
 impl fmt::Display for RootError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RootError::Store { class, root, why } => write!(f, "the root `{}` of {class} was not set: {why}", root.as_str()),
+            RootError::Store { class, root, why } => {
+                write!(f, "the root `{}` of {class} was not set: {why}", root.as_str())
+            }
             RootError::List(why) => write!(f, "the program's root: {why}"),
             RootError::MissingIndexRecord { class, root, key } => {
                 f.write_str("the root `")?;
@@ -229,7 +233,13 @@ impl fmt::Display for RootError {
                 f.write_str(" (absent from the store)")
             }
             RootError::NotIndexed { class, root, key, tag } => {
-                write!(f, "the root `{}` of {class} names {:?} with tag {}, which is not an indexed root or an index record (blaze-keyed `ReservedTag::IndexedRoot`, `ReservedTag::Index`)", root.as_str(), key.0, tag.0)
+                write!(
+                    f,
+                    "the root `{}` of {class} names {:?} with tag {}, which is not an indexed root or an index record (blaze-keyed `ReservedTag::IndexedRoot`, `ReservedTag::Index`)",
+                    root.as_str(),
+                    key.0,
+                    tag.0
+                )
             }
         }
     }
@@ -252,14 +262,21 @@ pub(crate) struct ProgramKept {
 /// `today.name` ([`RootName::program`]) for blaze-cas `ROOT_LIFE_NS` (renewed by each run that
 /// names it again). Called once a run, after the list is written and before the commit after
 /// the answer: the index, the root and the run's records ride that one flip.
-pub(crate) fn keep_program(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, today: &start_list::Today, list: Option<&[u8]>, walked: &[CasKey]) -> Result<(Rooted<Program>, ProgramKept), RootError> {
+pub(crate) fn keep_program(
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    today: &start_list::Today,
+    list: Option<&[u8]>,
+    walked: &[CasKey],
+) -> Result<(Rooted<Program>, ProgramKept), RootError> {
     let root = RootName::program(&today.name);
-    let mut keys: std::vec::Vec<CasKey, StoreAlloc> = std::vec::Vec::with_capacity(walked.len() + 64);
+    let mut keys: std::vec::Vec<CasKey, StoreAlloc> =
+        std::vec::Vec::with_capacity(walked.len() + 64);
     keys.extend_from_slice(walked);
     keys.extend_from_slice(&today.tables);
     let mut kept = ProgramKept::default();
     if let Some(bytes) = list {
-        kept.stale_rows = start_list::rooted_keys(lent, &today.name, bytes, &mut keys).map_err(RootError::List)?;
+        kept.stale_rows = start_list::rooted_keys(lent, &today.name, bytes, &mut keys)
+            .map_err(RootError::List)?;
     }
     // The index sorts and dedups (blaze-cas `Plain::index`); its cap is the store's refusal.
     let store = |why| RootError::Store { class: Program::WHAT, root, why };
@@ -309,7 +326,10 @@ pub(crate) fn keep_run_ids_anchor(
 /// the JIT code/start-list root alive without replacing it).
 ///
 /// Renews the canonical start-list root if one exists.
-pub(crate) fn renew_program(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, name: &crate::start_list::ListName) {
+pub(crate) fn renew_program(
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    name: &crate::start_list::ListName,
+) {
     let root = RootName::program(name);
     // Harmless: `Renewed` is no failure; `Missing` (no `blaze run` rooted it yet, or it expired)
     // has nothing to renew, and the next run roots it anew.
@@ -318,7 +338,11 @@ pub(crate) fn renew_program(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>
 
 /// Pins a test suite's kept incremental state (pointer, state record, head, postings, result
 /// records) under `test.<id>` for [`ROOT_LIFE_NS`].
-pub(crate) fn keep_test_suite(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, suite: &blaze_ids::ContentId, keys: &[CasKey]) -> Result<Rooted<TestSuite>, RootError> {
+pub(crate) fn keep_test_suite(
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    suite: &blaze_ids::ContentId,
+    keys: &[CasKey],
+) -> Result<Rooted<TestSuite>, RootError> {
     let root = RootName::test_suite(suite);
     let store = |why| RootError::Store { class: TestSuite::WHAT, root, why };
     let index = lent.index(keys).map_err(store)?;
@@ -390,8 +414,9 @@ pub(crate) fn keep_warm_boot_image_with_placed(
 ) -> Result<Rooted<WarmBootImage>, RootError> {
     let root = RootName::warm_boot_image(image);
     let store = |why| RootError::Store { class: WarmBootImage::WHAT, root, why };
-    let mut all: std::vec::Vec<CasKey, StoreAlloc> =
-        std::vec::Vec::with_capacity(image_keys.len().saturating_add(placed_keys.len().saturating_mul(2)));
+    let mut all: std::vec::Vec<CasKey, StoreAlloc> = std::vec::Vec::with_capacity(
+        image_keys.len().saturating_add(placed_keys.len().saturating_mul(2)),
+    );
     all.extend_from_slice(image_keys);
     collect_code_keys_with_targets(lent, placed_keys, &mut all).map_err(store)?;
     let index = lent.index(&all).map_err(store)?;
@@ -452,7 +477,9 @@ fn toolchain_target(
 /// Already-missing leaves or dangling pointers from pre-fix roots are skipped
 /// here so GC still preserves every remaining live target; `warm-toolchain` and
 /// `sysroot` detect and repair broken roots loudly.
-pub(crate) fn register_toolchain_targets(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>) -> Result<(), RootError> {
+pub(crate) fn register_toolchain_targets(
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+) -> Result<(), RootError> {
     for (name, base, expires) in lent.roots_expiring() {
         let Some(id) = name.strip_prefix("tool.") else { continue };
         let Some(id) = blaze_toolchain::parse_hex(id.as_bytes()) else { continue };
@@ -508,7 +535,11 @@ pub(crate) fn register_toolchain_targets(lent: &Lent<blaze_cas::storage::StoreIo
                 indexes.push(idx);
                 added.push(idx);
             }
-            let union = IndexedRootUnion { indexes: indexes.as_slice(), added: added.as_slice(), expected_base: Some(base) };
+            let union = IndexedRootUnion {
+                indexes: indexes.as_slice(),
+                added: added.as_slice(),
+                expected_base: Some(base),
+            };
             lent.root_through_union(root.as_str(), union, life).map_err(store)?;
             lent.release_lease();
             lent.commit().map_err(store)?;
@@ -528,14 +559,21 @@ pub(crate) fn register_toolchain_targets(lent: &Lent<blaze_cas::storage::StoreIo
 /// to name: no earlier root and nothing made. `beside`: index records made with records of
 /// `made` (blaze-cas `Plain::index_beside`: a names record's expansion records), named by the
 /// root as they are, so reach keeps what they hold too (one level).
-pub(crate) fn keep_toolchain(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, toolchain: ToolchainId, made: &[CasKey], beside: &[CasKey]) -> Result<Option<Rooted<Toolchain>>, RootError> {
+pub(crate) fn keep_toolchain(
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    toolchain: ToolchainId,
+    made: &[CasKey],
+    beside: &[CasKey],
+) -> Result<Option<Rooted<Toolchain>>, RootError> {
     let root = RootName::toolchain(toolchain);
     // O(1) fast path on incremental edits where no new toolchain records were written: renew the
     // existing `tool.<id>` root lease in the manifest without reading, copying, sorting, or
     // re-probing every toolchain index record.
     if made.is_empty() && beside.is_empty() {
         return Ok(match lent.renew_root(root.as_str(), TOOLCHAIN_LIFE_NS) {
-            blaze_cas::plain::Renewed::Fresh(key) | blaze_cas::plain::Renewed::Extended(key) => Some(Rooted::new(key)),
+            blaze_cas::plain::Renewed::Fresh(key) | blaze_cas::plain::Renewed::Extended(key) => {
+                Some(Rooted::new(key))
+            }
             blaze_cas::plain::Renewed::Missing => None,
         });
     }
@@ -545,12 +583,14 @@ pub(crate) fn keep_toolchain(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc
     let mut indexes = Vec::new();
     let expected_base = lent.root_named(root.as_str());
     if let Some(key) = expected_base {
-        let held = toolchain_keys(lent, root, key, TagReach::Indexes)?.ok_or_else(|| missing_record(key))?;
+        let held = toolchain_keys(lent, root, key, TagReach::Indexes)?
+            .ok_or_else(|| missing_record(key))?;
         indexes.extend(held.iter().map(|&raw| CasKey(blaze_ids::ContentId(raw))));
     }
     // Partition only after deduplication so repeated keys cannot spill into another index.
     let append_indexes = |keys: &mut std::vec::Vec<CasKey>,
-                          out: &mut std::vec::Vec<CasKey>| -> Result<(), RootError> {
+                          out: &mut std::vec::Vec<CasKey>|
+     -> Result<(), RootError> {
         keys.as_mut_slice().sort_unstable();
         keys.dedup();
         for chunk in keys.as_slice().chunks(INDEX_KEYS_MOST) {
@@ -558,7 +598,8 @@ pub(crate) fn keep_toolchain(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc
         }
         Ok(())
     };
-    let mut added = { Vec::with_capacity(usize::from(!made.is_empty()).saturating_add(beside.len())) };
+    let mut added =
+        { Vec::with_capacity(usize::from(!made.is_empty()).saturating_add(beside.len())) };
     if !made.is_empty() {
         // A caller may have written only a new pointer to previously committed code.
         // Close this delta before indexing it, including when the pointer was retargeted.
@@ -571,8 +612,12 @@ pub(crate) fn keep_toolchain(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc
         }
         append_indexes(&mut keys, &mut added)?;
     }
-    { added.extend_from_slice(beside); }
-    { indexes.extend_from_slice(added.as_slice()); }
+    {
+        added.extend_from_slice(beside);
+    }
+    {
+        indexes.extend_from_slice(added.as_slice());
+    }
     // An equal index made again (the same keys, the same key) is one index (rule 25).
     indexes.as_mut_slice().sort_unstable();
     indexes.dedup();
@@ -586,7 +631,8 @@ pub(crate) fn keep_toolchain(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc
         added.clear();
         let mut keys = Vec::new();
         for &index in indexes.as_slice() {
-            let held = toolchain_keys(lent, root, index, TagReach::IndexKeys)?.ok_or_else(|| missing_record(index))?;
+            let held = toolchain_keys(lent, root, index, TagReach::IndexKeys)?
+                .ok_or_else(|| missing_record(index))?;
             if held.len() >= INDEX_KEYS_MOST {
                 added.push(index);
             } else {
@@ -599,7 +645,11 @@ pub(crate) fn keep_toolchain(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc
     added.dedup();
     let candidate = if fold { added.as_slice() } else { indexes.as_slice() };
     let at = lent
-        .root_through_union(root.as_str(), IndexedRootUnion { indexes: candidate, added: added.as_slice(), expected_base }, TOOLCHAIN_LIFE_NS)
+        .root_through_union(
+            root.as_str(),
+            IndexedRootUnion { indexes: candidate, added: added.as_slice(), expected_base },
+            TOOLCHAIN_LIFE_NS,
+        )
         .map_err(store)?;
     Ok(Some(Rooted::new(at)))
 }
@@ -644,7 +694,11 @@ impl fmt::Display for CleanupLine {
             self.carried,
             self.leases,
         )?;
-        write!(f, "\nstore put    before the answer's commit: {}\nstore put    from the answer's commit on: {}", self.put.before_answer, self.put.after_answer)
+        write!(
+            f,
+            "\nstore put    before the answer's commit: {}\nstore put    from the answer's commit on: {}",
+            self.put.before_answer, self.put.after_answer
+        )
     }
 }
 
@@ -653,10 +707,15 @@ impl CleanupLine {
     /// the keys they name (blaze-cas `Plain::named`), its folded slice (`slice`, the commit's
     /// `take_sliced`: an aborted one swept nothing), what its commits carried forward, and the
     /// leases the head names (each flip drops the expired ones).
-    pub(crate) fn of(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, slice: Option<Sliced>) -> CleanupLine {
+    pub(crate) fn of(
+        lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+        slice: Option<Sliced>,
+    ) -> CleanupLine {
         let named = lent.named();
         let (swept_bytes, slices) = match slice {
-            Some(slice) if slice.segments > 0 && !slice.aborted => (slice.bytes_in.saturating_sub(slice.bytes_out), 1),
+            Some(slice) if slice.segments > 0 && !slice.aborted => {
+                (slice.bytes_in.saturating_sub(slice.bytes_out), 1)
+            }
             Some(_) | None => (0, 0),
         };
         CleanupLine {
@@ -702,7 +761,11 @@ mod tests {
     use super::{RootError, TOOLCHAIN_INDEXES_FOLD, keep_toolchain};
     use crate::store::plain_place::{Facts, StoreAlloc, config, open};
 
-    fn open_shared(sim: &std::rc::Rc<core::cell::RefCell<Sim>>, nonce: u64, alloc: StoreAlloc) -> blaze_cas::plain::Lent<Sim, StoreAlloc> {
+    fn open_shared(
+        sim: &std::rc::Rc<core::cell::RefCell<Sim>>,
+        nonce: u64,
+        alloc: StoreAlloc,
+    ) -> blaze_cas::plain::Lent<Sim, StoreAlloc> {
         let dir = FileName::new("roots_unit").expect("dir");
         let mut cfg = config(dir, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
         cfg.liveness = Liveness::Reached;
@@ -745,7 +808,8 @@ mod tests {
             s.point(code, &ptr, &target).expect("live pointer");
             s.point(code, &stale, &dead).expect("control pointer");
             s.point(code, &moved, &target).expect("initial pointer");
-            keep_toolchain(&s, tc, &[ptr, moved, pinned], &[]).expect("publish without explicit target");
+            keep_toolchain(&s, tc, &[ptr, moved, pinned], &[])
+                .expect("publish without explicit target");
             s.release_lease();
             s.commit().expect("commit pointers");
             s.point(code, &moved, &latest).expect("retarget without updating the toolchain");
@@ -763,7 +827,9 @@ mod tests {
         assert_eq!(s.pointed(code, &moved).expect("resolve latest"), Some(latest));
         assert_eq!(s.get(&target).expect("read").expect("target").bytes, b"live");
         match keep_toolchain(&s, tc, &[stale], &[]) {
-            Err(RootError::Store { why: super::LentError::TargetGone { name, target }, .. }) => {
+            Err(RootError::Store {
+                why: super::LentError::TargetGone { name, target }, ..
+            }) => {
                 assert_eq!(name, stale);
                 assert_eq!(target, dead);
             }
@@ -778,7 +844,10 @@ mod tests {
         // GC target registration on a pre-fix broken root must still pin remaining live
         // targets without aborting on already-swept `stale -> dead`.
         super::register_toolchain_targets(&s).expect("register targets on pre-fix broken root");
-        assert_eq!(s.pointed(code, &moved).expect("resolve latest after pre-fix register"), Some(latest));
+        assert_eq!(
+            s.pointed(code, &moved).expect("resolve latest after pre-fix register"),
+            Some(latest)
+        );
     }
 
     /// Concurrent `keep_toolchain` across two stale processes MUST monotonically union-merge their
@@ -793,7 +862,8 @@ mod tests {
         let k_base = key("tc base", 0);
         {
             let s = open_shared(&sim, 1, alloc);
-            s.put(&k_base, Namespace::LOCAL, ReservedTag::Code.tag(), b"base-code").expect("put base");
+            s.put(&k_base, Namespace::LOCAL, ReservedTag::Code.tag(), b"base-code")
+                .expect("put base");
             keep_toolchain(&s, tc, &[k_base], &[]).expect("seed keep_toolchain");
             s.release_lease();
             s.commit().expect("seed commit");
@@ -837,7 +907,10 @@ mod tests {
             }
         }
         assert!(reachable.contains(&k_base), "base key must remain reachable");
-        assert!(reachable.contains(&k_a), "concurrent proc_a key must NOT be dropped by stale proc_b");
+        assert!(
+            reachable.contains(&k_a),
+            "concurrent proc_a key must NOT be dropped by stale proc_b"
+        );
         assert!(reachable.contains(&k_b), "proc_b key must be reachable");
         assert_eq!(gc.get(&k_a).expect("get a").expect("a present").bytes, b"code-a");
         assert_eq!(gc.get(&k_b).expect("get b").expect("b present").bytes, b"code-b");
@@ -912,24 +985,29 @@ mod tests {
             let mut valid_indexes = std::vec::Vec::new();
             for i in 0..TOOLCHAIN_INDEXES_FOLD {
                 let k = key("fold item", u32::try_from(i).expect("fixture index"));
-                s.put(&k, Namespace::LOCAL, ReservedTag::Code.tag(), &i.to_le_bytes()).expect("put");
+                s.put(&k, Namespace::LOCAL, ReservedTag::Code.tag(), &i.to_le_bytes())
+                    .expect("put");
                 valid_indexes.push(s.index(&[k]).expect("index"));
             }
             let root_name = super::RootName::toolchain(tc_missing);
-            s.root_through(root_name.as_str(), &valid_indexes, super::TOOLCHAIN_LIFE_NS).expect("root_through");
+            s.root_through(root_name.as_str(), &valid_indexes, super::TOOLCHAIN_LIFE_NS)
+                .expect("root_through");
             s.release_lease();
             s.commit().expect("commit");
 
             let absent_index = key("missing index record", 999);
             match keep_toolchain(&s, tc_missing, &[], &[absent_index]) {
                 Err(RootError::MissingIndexRecord { key: k, .. }) => assert_eq!(k, absent_index),
-                other => panic!("expected RootError::MissingIndexRecord({absent_index:?}), got {other:?}"),
+                other => panic!(
+                    "expected RootError::MissingIndexRecord({absent_index:?}), got {other:?}"
+                ),
             }
 
             // Control: an EXISTING record with a non-index tag passed as `beside` during fold
             // MUST report `RootError::NotIndexed` with its actual tag!
             let wrong_tag_rec = key("wrong tag record", 1000);
-            s.put(&wrong_tag_rec, Namespace::LOCAL, Tag(42), b"not-an-index").expect("put wrong tag");
+            s.put(&wrong_tag_rec, Namespace::LOCAL, Tag(42), b"not-an-index")
+                .expect("put wrong tag");
             match keep_toolchain(&s, tc_missing, &[], &[wrong_tag_rec]) {
                 Err(RootError::NotIndexed { key: k, tag, .. }) => {
                     assert_eq!(k, wrong_tag_rec);
@@ -961,14 +1039,30 @@ mod tests {
 
         {
             let s = open_shared(&sim, 1, alloc);
-            let keys = crate::boot_image::save_cas(&s, image, b"image bytes").expect("save boot extent");
-            s.put(&meta_rec, Namespace::LOCAL, ReservedTag::Image.tag(), b"warm-meta").expect("put meta_rec");
+            let keys =
+                crate::boot_image::save_cas(&s, image, b"image bytes").expect("save boot extent");
+            s.put(&meta_rec, Namespace::LOCAL, ReservedTag::Image.tag(), b"warm-meta")
+                .expect("put meta_rec");
             s.point(ReservedTag::Image.tag(), &meta_ptr, &meta_rec).expect("point meta_ptr");
 
-            s.put(&placed_code_content, Namespace::LOCAL, ReservedTag::Code.tag(), b"placed-fn-entry").expect("put placed content");
-            s.point(ReservedTag::Code.tag(), &placed_code_ptr, &placed_code_content).expect("point placed ptr");
-            s.put(&placed_direct_content, Namespace::LOCAL, ReservedTag::Code.tag(), b"placed-direct-entry").expect("put direct content");
-            s.put(&unrooted_control, Namespace::LOCAL, ReservedTag::Code.tag(), b"unrooted-entry").expect("put control");
+            s.put(
+                &placed_code_content,
+                Namespace::LOCAL,
+                ReservedTag::Code.tag(),
+                b"placed-fn-entry",
+            )
+            .expect("put placed content");
+            s.point(ReservedTag::Code.tag(), &placed_code_ptr, &placed_code_content)
+                .expect("point placed ptr");
+            s.put(
+                &placed_direct_content,
+                Namespace::LOCAL,
+                ReservedTag::Code.tag(),
+                b"placed-direct-entry",
+            )
+            .expect("put direct content");
+            s.put(&unrooted_control, Namespace::LOCAL, ReservedTag::Code.tag(), b"unrooted-entry")
+                .expect("put control");
 
             super::keep_warm_boot_image_with_placed(
                 &s,
@@ -994,21 +1088,35 @@ mod tests {
             let gc = open_shared(&sim, 3, alloc);
             let _ = gc.compact_foreground(32).expect("gc compact pass 2");
             let (keys, bytes) = crate::boot_image::load_cas(&gc, image)
-                .expect("verify local manifest and extent").expect("boot image survives GC");
+                .expect("verify local manifest and extent")
+                .expect("boot image survives GC");
             assert_eq!(bytes, b"image bytes");
-            assert_eq!(crate::boot_image::probe_cas(&gc, image).expect("probe image"), Some(keys.record));
-            assert_eq!(gc.get(&meta_rec).expect("get meta_rec").expect("meta_rec survives GC").bytes, b"warm-meta");
             assert_eq!(
-                gc.pointed(ReservedTag::Code.tag(), &placed_code_ptr).expect("pointed placed_code_ptr"),
+                crate::boot_image::probe_cas(&gc, image).expect("probe image"),
+                Some(keys.record)
+            );
+            assert_eq!(
+                gc.get(&meta_rec).expect("get meta_rec").expect("meta_rec survives GC").bytes,
+                b"warm-meta"
+            );
+            assert_eq!(
+                gc.pointed(ReservedTag::Code.tag(), &placed_code_ptr)
+                    .expect("pointed placed_code_ptr"),
                 Some(placed_code_content),
                 "placed code pointer must survive GC under boot.<id>"
             );
             assert_eq!(
-                gc.get(&placed_code_content).expect("get placed_code_content").expect("placed content survives GC").bytes,
+                gc.get(&placed_code_content)
+                    .expect("get placed_code_content")
+                    .expect("placed content survives GC")
+                    .bytes,
                 b"placed-fn-entry"
             );
             assert_eq!(
-                gc.get(&placed_direct_content).expect("get placed_direct_content").expect("direct placed content survives GC").bytes,
+                gc.get(&placed_direct_content)
+                    .expect("get placed_direct_content")
+                    .expect("direct placed content survives GC")
+                    .bytes,
                 b"placed-direct-entry"
             );
             assert!(

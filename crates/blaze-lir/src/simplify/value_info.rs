@@ -13,8 +13,6 @@
 //! inference (`egraph.rs`), and dominating branch upper-bound analysis (`vectorize.rs`) under
 //! one deterministic, `#![forbid(unsafe_code)]`, sans-IO analysis pass.
 
-
-
 use alloc::vec::Vec;
 
 use super::{
@@ -717,21 +715,37 @@ enum Transfer {
 fn transfer(op: Op) -> Transfer {
     use crate::ValueTransfer as V;
     match op.properties().value_transfer {
-        V::Opaque => Transfer::Opaque, V::Count => Transfer::Count,
+        V::Opaque => Transfer::Opaque,
+        V::Count => Transfer::Count,
         V::SignedAddOverflow => Transfer::Overflow(ExprKind::Add, ExprKind::SaddOverflowFlag),
         V::UnsignedAddOverflow => Transfer::Overflow(ExprKind::Add, ExprKind::UaddOverflowFlag),
         V::SignedSubOverflow => Transfer::Overflow(ExprKind::Sub, ExprKind::SsubOverflowFlag),
         V::UnsignedSubOverflow => Transfer::Overflow(ExprKind::Sub, ExprKind::UsubOverflowFlag),
         V::SignedMulOverflow => Transfer::Overflow(ExprKind::Mul, ExprKind::SmulOverflowFlag),
         V::UnsignedMulOverflow => Transfer::Overflow(ExprKind::Mul, ExprKind::UmulOverflowFlag),
-        V::Project => Transfer::Project, V::Freeze => Transfer::Freeze, V::Not => Transfer::Not,
-        V::Zext => Transfer::Zext, V::Sext => Transfer::Sext, V::Trunc => Transfer::Trunc,
-        V::And => Transfer::And, V::Or => Transfer::Or, V::Xor => Transfer::Xor,
-        V::Shl => Transfer::Shl, V::Lshr => Transfer::Lshr, V::Ashr => Transfer::Ashr,
-        V::Add => Transfer::Add, V::Sub => Transfer::Sub, V::Mul => Transfer::Mul,
-        V::Udiv => Transfer::Udiv, V::Urem => Transfer::Urem, V::Umin => Transfer::Umin,
-        V::Umax => Transfer::Umax, V::UaddSat => Transfer::UaddSat, V::UsubSat => Transfer::UsubSat,
-        V::Select => Transfer::Select, V::Icmp => Transfer::Icmp,
+        V::Project => Transfer::Project,
+        V::Freeze => Transfer::Freeze,
+        V::Not => Transfer::Not,
+        V::Zext => Transfer::Zext,
+        V::Sext => Transfer::Sext,
+        V::Trunc => Transfer::Trunc,
+        V::And => Transfer::And,
+        V::Or => Transfer::Or,
+        V::Xor => Transfer::Xor,
+        V::Shl => Transfer::Shl,
+        V::Lshr => Transfer::Lshr,
+        V::Ashr => Transfer::Ashr,
+        V::Add => Transfer::Add,
+        V::Sub => Transfer::Sub,
+        V::Mul => Transfer::Mul,
+        V::Udiv => Transfer::Udiv,
+        V::Urem => Transfer::Urem,
+        V::Umin => Transfer::Umin,
+        V::Umax => Transfer::Umax,
+        V::UaddSat => Transfer::UaddSat,
+        V::UsubSat => Transfer::UsubSat,
+        V::Select => Transfer::Select,
+        V::Icmp => Transfer::Icmp,
     }
 }
 
@@ -1867,7 +1881,6 @@ impl<'c, 'id> CompactCfg<'c, 'id> {
         }
     }
 
-
     #[inline]
     fn incoming_of(&self, b: u32) -> &[InEdge] {
         let idx = to_idx(b);
@@ -2168,10 +2181,7 @@ struct AnalyzeInstSoa<'id> {
 }
 
 impl<'id> AnalyzeInstSoa<'id> {
-    fn from_elem_in(
-        row: AnalyzeInstRow,
-        len: usize,
-    ) -> Self {
+    fn from_elem_in(row: AnalyzeInstRow, len: usize) -> Self {
         Self {
             ref_stamp: alloc::vec![row.ref_stamp; len],
             flags: alloc::vec![row.flags; len],
@@ -2215,10 +2225,7 @@ struct AnalyzeBlockSoa<'id> {
 }
 
 impl<'id> AnalyzeBlockSoa<'id> {
-    fn from_elem_in(
-        row: AnalyzeBlockRow,
-        len: usize,
-    ) -> Self {
+    fn from_elem_in(row: AnalyzeBlockRow, len: usize) -> Self {
         Self {
             cur_span: alloc::vec![row.cur_span; len],
             cur_nearest_ref_dom: alloc::vec![row.cur_nearest_ref_dom; len],
@@ -4070,7 +4077,6 @@ impl<'v, 'a, 'c, 'id> Analyzer<'v, 'a, 'c, 'id> {
 impl<'id> ValueInfo<'id> {
     /// Runs unified abstract interpretation over `view` in branded allocator `alloc`.
     pub fn analyze(view: View<'_>) -> ValueInfo<'id> {
-
         let len = view.len();
         let blocks = view.blocks();
 
@@ -4480,10 +4486,7 @@ impl<'id> ValueInfo<'id> {
 
     /// Lazily populates `slot` with [`ValueInfo::analyze`] if `None` and returns a shared
     /// reference, preserving linearity with zero implicit drop.
-    pub fn get_or_analyze<'s>(
-        slot: &'s mut Option<Self>,
-        view: View<'_>,
-    ) -> &'s Self {
+    pub fn get_or_analyze<'s>(slot: &'s mut Option<Self>, view: View<'_>) -> &'s Self {
         slot.get_or_insert_with(|| Self::analyze(view))
     }
 
@@ -5563,10 +5566,7 @@ mod tests {
     fn linear_work_on_256_way_switch_and_deep_diamond_cfg() {
         use crate::{Func, Value};
 
-        fn build_switch_cfg(
-            k: usize,
-        ) -> (Func, Block, GuardedVec<Block>, Value, Value, Value) {
-
+        fn build_switch_cfg(k: usize) -> (Func, Block, GuardedVec<Block>, Value, Value, Value) {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(
                 Conv::C,

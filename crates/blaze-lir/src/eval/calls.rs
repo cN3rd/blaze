@@ -73,9 +73,8 @@ pub fn run_calls_in(
     fuel: u64,
     bodies: &dyn Bodies,
 ) -> Result<Outcome, EvalError> {
-
-    let proof = crate::verify_in(view)
-        .map_err(|error| EvalError::InvalidBody { body: root, error })?;
+    let proof =
+        crate::verify_in(view).map_err(|error| EvalError::InvalidBody { body: root, error })?;
     let view = proof.view();
     let entry = view.params(Block(0));
     if entry.len() != args.len() {
@@ -151,16 +150,12 @@ pub fn run_calls_in(
         cause,
     })?;
     verified.push((root, proof));
-    let mut run =
-        Run { view, values, memory, base, tuples, body: root, verified, frames, bodies };
+    let mut run = Run { view, values, memory, base, tuples, body: root, verified, frames, bodies };
     run.go(Block(0), fuel)
 }
 
 /// A body's values, none set. Its stack slots are opened in the run's memory.
-fn fresh(
-    view: View<'_>,
-) -> Result<crate::GuardedVec<Option<Val>>, EvalError> {
-
+fn fresh(view: View<'_>) -> Result<crate::GuardedVec<Option<Val>>, EvalError> {
     let mut values = crate::guard_vec(alloc::vec::Vec::new());
     values.try_reserve_exact(view.len()).map_err(|cause| EvalError::Allocation {
         inst: 0,

@@ -22,13 +22,23 @@ fn build_script(unit: UnitId) -> Option<UnitId> {
 
 /// World order: 0 a toolchain crate, 1 the target library (unit 0), 2 the macro-side copy
 /// (unit 2), 3 the scriptless library (unit 4).
-const ORIGINS: [Origin; 4] = [Origin::Toolchain(0), Origin::Unit(UnitId(0)), Origin::Unit(UnitId(2)), Origin::Unit(UnitId(4))];
+const ORIGINS: [Origin; 4] = [
+    Origin::Toolchain(0),
+    Origin::Unit(UnitId(0)),
+    Origin::Unit(UnitId(2)),
+    Origin::Unit(UnitId(4)),
+];
 
 /// Expected: `test names::script_units_tests::a_macro_side_copy_reads_its_units_script ... ok`.
 #[test]
 fn a_macro_side_copy_reads_its_units_script() {
-    let found: std::vec::Vec<(usize, UnitId)> = super::script_units(ORIGINS.into_iter(), build_script).collect();
-    assert_eq!(found, [(1, UnitId(1)), (2, UnitId(3))], "both sides' crates read their unit's build script; the toolchain's and the scriptless one none");
+    let found: std::vec::Vec<(usize, UnitId)> =
+        super::script_units(ORIGINS.into_iter(), build_script).collect();
+    assert_eq!(
+        found,
+        [(1, UnitId(1)), (2, UnitId(3))],
+        "both sides' crates read their unit's build script; the toolchain's and the scriptless one none"
+    );
 }
 
 /// The cause, removed and watched (rule 23): the old derivation walked `crate_of_unit`, the
@@ -42,9 +52,15 @@ fn the_target_sides_map_misses_the_macro_side() {
     let crate_of_unit: [Option<u32>; 5] = [Some(1), None, None, None, Some(3)];
     let old: std::vec::Vec<(usize, UnitId)> = (0u32..)
         .zip(crate_of_unit)
-        .filter_map(|(unit, at)| Some((usize::try_from(at?).unwrap_or(usize::MAX), build_script(UnitId(unit))?)))
+        .filter_map(|(unit, at)| {
+            Some((usize::try_from(at?).unwrap_or(usize::MAX), build_script(UnitId(unit))?))
+        })
         .collect();
     assert_eq!(old, [(1, UnitId(1))], "the target side's map has no row for the macro-side copy");
-    let new: std::vec::Vec<(usize, UnitId)> = super::script_units(ORIGINS.into_iter(), build_script).collect();
-    assert!(new.contains(&(2, UnitId(3))), "the crates themselves name the macro-side copy's script");
+    let new: std::vec::Vec<(usize, UnitId)> =
+        super::script_units(ORIGINS.into_iter(), build_script).collect();
+    assert!(
+        new.contains(&(2, UnitId(3))),
+        "the crates themselves name the macro-side copy's script"
+    );
 }

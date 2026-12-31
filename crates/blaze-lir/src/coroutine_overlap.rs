@@ -48,9 +48,7 @@ pub(super) struct Addressed {
 /// The pass's may-analysis of slot storage (the module's first rule): the one place it is
 /// computed, read by `kept_slots` (which slots a suspend sees) and by [`conflicts`] (which
 /// pairs share a point).
-pub(super) fn addressed(
-    body: &Body<'_>,
-) -> Result<Addressed, CoroutineError> {
+pub(super) fn addressed(body: &Body<'_>) -> Result<Addressed, CoroutineError> {
     let view = &body.view;
     let (blocks, slots) = (view.blocks(), view.slots.len());
     let words = crate::arith::ceil_div_usize(slots, 64);

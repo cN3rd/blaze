@@ -23,7 +23,6 @@
 //! Control: with macros.rs's `list` passing `|_| None` again, it fails with "the folder of a
 //! member macro crate was not given".
 
-
 pub mod support;
 
 use std::fs::File;
@@ -48,16 +47,30 @@ const LIB: &str = "use proc_macro::TokenStream;\n\n#[proc_macro]\npub fn same(in
 fn workspace(dir: &Path, lib: &str) {
     let files: [(&str, &str); 6] = [
         ("Cargo.toml", "[workspace]\nmembers = [\"mac\", \"app\"]\nresolver = \"2\"\n"),
-        ("Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"mac\",\n]\n\n[[package]]\nname = \"mac\"\nversion = \"0.1.0\"\n"),
-        ("mac/Cargo.toml", "[package]\nname = \"mac\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nproc-macro = true\n"),
+        (
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"mac\",\n]\n\n[[package]]\nname = \"mac\"\nversion = \"0.1.0\"\n",
+        ),
+        (
+            "mac/Cargo.toml",
+            "[package]\nname = \"mac\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nproc-macro = true\n",
+        ),
         ("mac/src/lib.rs", lib),
-        ("app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nmac = { path = \"../mac\" }\n"),
-        ("app/src/main.rs", "fn main() {\n    let x: u32 = mac::same!(1 + 2);\n    let _ = x;\n}\n"),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nmac = { path = \"../mac\" }\n",
+        ),
+        (
+            "app/src/main.rs",
+            "fn main() {\n    let x: u32 = mac::same!(1 + 2);\n    let _ = x;\n}\n",
+        ),
     ];
     for (path, text) in files {
         let at = dir.join(path);
-        std::fs::create_dir_all(at.parent().expect("a file's folder")).unwrap_or_else(|error| panic!("making the folder of {}: {error}", at.display()));
-        std::fs::write(&at, text).unwrap_or_else(|error| panic!("writing {}: {error}", at.display()));
+        std::fs::create_dir_all(at.parent().expect("a file's folder"))
+            .unwrap_or_else(|error| panic!("making the folder of {}: {error}", at.display()));
+        std::fs::write(&at, text)
+            .unwrap_or_else(|error| panic!("writing {}: {error}", at.display()));
     }
 }
 
@@ -66,7 +79,8 @@ fn workspace(dir: &Path, lib: &str) {
 /// bounded by [`DEADLINE`], killed and reaped within [`REAP`] at it.
 fn check(dir: &Path, home: &Path) -> String {
     let said = dir.with_extension("said");
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg("check")
@@ -92,7 +106,10 @@ fn check(dir: &Path, home: &Path) -> String {
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze check` in {} did not end within {DEADLINE:?} (rule 18)", dir.display());
+                panic!(
+                    "`blaze check` in {} did not end within {DEADLINE:?} (rule 18)",
+                    dir.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -102,19 +119,34 @@ fn check(dir: &Path, home: &Path) -> String {
             }
         }
     };
-    let text = std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
+    let text = std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
     assert!(status.success(), "`blaze check` in {} exited with {status}:\n{text}", dir.display());
     text
 }
 
 /// The published module key(s) under `<home>/.blaze/proc-macro/modules` (64 hex chars each).
 fn published_keys(home: &Path, said: &str, at: &Path) -> Vec<String> {
-    assert!(!said.contains(NOT_GIVEN), "the folder of a member macro crate was not given ({}):\n{said}", at.display());
-    assert!(!said.contains("error[macro-call-failed]"), "the self-compiled native proc-macro failed ({}):\n{said}", at.display());
-    assert!(said.lines().any(|line| line == "0 errors: blaze check"), "missing successful check in {}:\n{said}", at.display());
+    assert!(
+        !said.contains(NOT_GIVEN),
+        "the folder of a member macro crate was not given ({}):\n{said}",
+        at.display()
+    );
+    assert!(
+        !said.contains("error[macro-call-failed]"),
+        "the self-compiled native proc-macro failed ({}):\n{said}",
+        at.display()
+    );
+    assert!(
+        said.lines().any(|line| line == "0 errors: blaze check"),
+        "missing successful check in {}:\n{said}",
+        at.display()
+    );
     let dir = home.join(blaze_paths::home::PROC_MACRO).join("modules");
     let mut keys: Vec<String> = std::fs::read_dir(&dir)
-        .unwrap_or_else(|error| panic!("reading {} after check ({}): {error}\n{said}", dir.display(), at.display()))
+        .unwrap_or_else(|error| {
+            panic!("reading {} after check ({}): {error}\n{said}", dir.display(), at.display())
+        })
         .map(|entry| entry.expect("a published module directory entry"))
         .filter(|entry| entry.path().join(blaze_proc_macro::module::NATIVE_MODULE_FILE).is_file())
         .map(|entry| entry.file_name().into_string().expect("a UTF-8 module key"))
@@ -166,9 +198,14 @@ fn an_edit_of_a_member_macro_crate_moves_its_module_lookup() {
     let keys1_again = published_keys(&home, &check(&at, &home), &at);
     assert_eq!(keys1_again, vec![k1.clone()], "unchanged files reuse the cached module");
     // Editing one byte of `mac/src/lib.rs` moves the module key and self-compiles a second module.
-    std::fs::write(at.join("mac/src/lib.rs"), format!("{LIB}\n")).expect("the edit of mac/src/lib.rs");
+    std::fs::write(at.join("mac/src/lib.rs"), format!("{LIB}\n"))
+        .expect("the edit of mac/src/lib.rs");
     let keys2 = published_keys(&home, &check(&at, &home), &at);
-    assert_eq!(keys2.len(), 2, "an edit of mac/src/lib.rs must publish a new module key alongside {k1}: {keys2:?}");
+    assert_eq!(
+        keys2.len(),
+        2,
+        "an edit of mac/src/lib.rs must publish a new module key alongside {k1}: {keys2:?}"
+    );
     let k2 = keys2.into_iter().find(|k| k != &k1).expect("a distinct second key");
     assert_ne!(k1, k2, "the edited files' module key is another");
     println!("edited: {k1} then {k2}");

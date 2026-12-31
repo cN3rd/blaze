@@ -21,8 +21,8 @@ mod shortcuts;
 mod sink;
 pub mod split;
 mod syntax_kind;
-mod token_set;
 pub mod token_key;
+mod token_set;
 pub mod unescape;
 
 #[cfg(test)]
@@ -31,13 +31,15 @@ mod tests;
 pub(crate) use token_set::TokenSet;
 
 pub use edition::{
-    UnsafeHazard, UnsafeHazardSet,
-    Edition, Extensions, VerificationEnabled, is_blaze_source_ext, is_source_path,
+    Edition, Extensions, UnsafeHazard, UnsafeHazardSet, VerificationEnabled, is_blaze_source_ext,
+    is_source_path,
 };
 
 pub use crate::{
     grammar::valid_fn_decoration,
-    input::{FRAGMENT, Input, JOINT, MissingToken, Tokens, WordRefused, token_word, word, word_kind},
+    input::{
+        FRAGMENT, Input, JOINT, MissingToken, Tokens, WordRefused, token_word, word, word_kind,
+    },
     lexed_str::LexedStr,
     outline::lazy_block_len,
     output::{FnQualifier, OutlineStep, Output, Step},
@@ -52,11 +54,17 @@ pub use crate::{
 const fn wide(n: u32) -> usize {
     let [a, b, c, d] = n.to_le_bytes();
     #[cfg(target_pointer_width = "64")]
-    { usize::from_le_bytes([a, b, c, d, 0, 0, 0, 0]) }
+    {
+        usize::from_le_bytes([a, b, c, d, 0, 0, 0, 0])
+    }
     #[cfg(target_pointer_width = "32")]
-    { usize::from_le_bytes([a, b, c, d]) }
+    {
+        usize::from_le_bytes([a, b, c, d])
+    }
     #[cfg(target_pointer_width = "16")]
-    { usize::from_le_bytes([a, b]) }
+    {
+        usize::from_le_bytes([a, b])
+    }
 }
 
 /// Extract a kind from a masked word.
@@ -141,7 +149,10 @@ impl TopEntryPoint {
     /// Run one grammar invocation to produce both resolved [`Output`] and a caller's projection.
     /// The caller's sink sees every grammar callback and controls early satisfaction.
     pub fn parse_with_sink<'t, S: Sink>(
-        &self, input: impl Into<Tokens<'t>>, outline: bool, sink: S,
+        &self,
+        input: impl Into<Tokens<'t>>,
+        outline: bool,
+        sink: S,
     ) -> (Output, S) {
         let input = input.into();
         let mirror = sink::EventMirror::new(input.len(), sink);
@@ -161,7 +172,9 @@ impl TopEntryPoint {
         sink: &mut S,
     ) -> bool {
         #[cfg(feature = "trace")]
-        let _p = tracing::info_span!(target: "blaze", "TopEntryPoint::parse_into_tree", ?self, outline).entered();
+        let _p =
+            tracing::info_span!(target: "blaze", "TopEntryPoint::parse_into_tree", ?self, outline)
+                .entered();
         let input = input.into();
         if *self == Self::SourceFile && input.len() >= split::TARGET {
             return drive_tree(lexed, sink, |drive| {

@@ -36,18 +36,17 @@
 //! sorted entries, whatever order the entries were made in; two entries of one key with
 //! different values are [`KeptError::TwoValues`] (rule 21).
 
-
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
-use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
+use alloc::vec::Vec as CapVec;
 
 use crate::{
     atoms::{ATOM, Atoms, AtomsBuilder, AtomsError},
     error::Table,
     expansion::Expansion,
-    kept::{AskedIter, KeptEntry, KeptError, narrow, KeptError::OutOfMemory as oom, u32_at},
+    kept::{AskedIter, KeptEntry, KeptError, KeptError::OutOfMemory as oom, narrow, u32_at},
     key::CallKey,
     limit::check_table,
     record::{COLUMNS, RecordColumn, RecordError, ctx_of, edition_of, token_of},
@@ -189,7 +188,9 @@ impl<'k> KeptSet<'k> {
         if at != bytes.len() {
             return Err(KeptError::Trailing);
         }
-        for (i, (prev, next)) in keys.chunks_exact(KEY).zip(keys.chunks_exact(KEY).skip(1)).enumerate() {
+        for (i, (prev, next)) in
+            keys.chunks_exact(KEY).zip(keys.chunks_exact(KEY).skip(1)).enumerate()
+        {
             if prev >= next {
                 return Err(KeptError::KeyOrder { index: i + 1 });
             }
@@ -204,7 +205,10 @@ impl<'k> KeptSet<'k> {
                 before = end;
             }
             if before != *len {
-                return Err(KeptError::Table { what: "a column's bytes past its last entry", index: column });
+                return Err(KeptError::Table {
+                    what: "a column's bytes past its last entry",
+                    index: column,
+                });
             }
         }
         let atoms = Atoms::of(atom_table, text).map_err(|error| KeptError::Atoms { error })?;
@@ -301,7 +305,11 @@ fn bad(column: RecordColumn, at: usize, what: &'static str) -> RecordError {
 
 fn leb_in(bytes: &[u8], at: &mut usize, column: RecordColumn) -> Result<u64, RecordError> {
     let start = *at;
-    crate::record::read_uleb(bytes, at).map_err(|error| RecordError::Leb { column, at: start, error })
+    crate::record::read_uleb(bytes, at).map_err(|error| RecordError::Leb {
+        column,
+        at: start,
+        error,
+    })
 }
 
 impl<'k> SetEntry<'k> {
@@ -323,19 +331,34 @@ impl<'k> SetEntry<'k> {
 
     fn expansion_in(&self) -> Result<Expansion, RecordError> {
         let set = &self.set;
-        let range = |column, record| set.range(column, self.index)
-            .map_err(|error| RecordError::Kept { column: record, index: self.index, error });
+        let range = |column, record| {
+            set.range(column, self.index).map_err(|error| RecordError::Kept {
+                column: record,
+                index: self.index,
+                error,
+            })
+        };
         let rows = range(SetColumn::Tokens, RecordColumn::Tokens)?;
         if rows.len() % 4 != 0 {
-            return Err(bad(RecordColumn::Tokens, rows.len(), "a token row cut off by the column's end"));
+            return Err(bad(
+                RecordColumn::Tokens,
+                rows.len(),
+                "a token row cut off by the column's end",
+            ));
         }
         let count = rows.len() / 4;
         let ctxs = range(SetColumn::Ctxs, RecordColumn::Ctxs)?;
         if ctxs.len() < count || range(SetColumn::Origins, RecordColumn::Origins)?.len() < count {
-            return Err(bad(RecordColumn::Tokens, rows.len(), "more tokens than contexts or origins"));
+            return Err(bad(
+                RecordColumn::Tokens,
+                rows.len(),
+                "more tokens than contexts or origins",
+            ));
         }
         let mut stream = TokenStream::new();
-        stream.check_growth(count, 0).map_err(|error| RecordError::Stream { column: RecordColumn::Tokens, error })?;
+        stream
+            .check_growth(count, 0)
+            .map_err(|error| RecordError::Stream { column: RecordColumn::Tokens, error })?;
         let mut nodes = CapVec::new();
         let contexts = range(SetColumn::Contexts, RecordColumn::Contexts)?;
         let column = RecordColumn::Contexts;
@@ -343,12 +366,14 @@ impl<'k> SetEntry<'k> {
         while at < contexts.len() {
             let start = at;
             let parent = leb_in(contexts, &mut at, column)?;
-            let parent = ctx_of(parent, &nodes).ok_or_else(|| bad(column, start, "a parent context not before it"))?;
+            let parent = ctx_of(parent, &nodes)
+                .ok_or_else(|| bad(column, start, "a parent context not before it"))?;
             let flags = *contexts.get(at).ok_or_else(|| bad(column, at, "cut off by its end"))?;
             at += 1;
-            let transparency =
-                Transparency::from_byte(flags >> 1 & 0b11).ok_or_else(|| bad(column, start, "a mark of no transparency"))?;
-            let edition = edition_of(u64::from(flags >> 3 & 0b11)).ok_or_else(|| bad(column, start, "a mark of no edition"))?;
+            let transparency = Transparency::from_byte(flags >> 1 & 0b11)
+                .ok_or_else(|| bad(column, start, "a mark of no transparency"))?;
+            let edition = edition_of(u64::from(flags >> 3 & 0b11))
+                .ok_or_else(|| bad(column, start, "a mark of no edition"))?;
             if flags >> 7 != 0 {
                 return Err(bad(column, start, "a mark's flags with bits set no field uses"));
             }
@@ -367,8 +392,11 @@ impl<'k> SetEntry<'k> {
                 0 => None,
                 _ => Some(ItemKey(key()?)),
             };
-            let mark = Mark { of, transparency, edition, site: DefSite { krate, module }, local_inner };
-            let ctx = stream.context(CtxNode { parent, mark }).map_err(|error| RecordError::Stream { column, error })?;
+            let mark =
+                Mark { of, transparency, edition, site: DefSite { krate, module }, local_inner };
+            let ctx = stream
+                .context(CtxNode { parent, mark })
+                .map_err(|error| RecordError::Stream { column, error })?;
             if ctx.node() != Some(index(nodes.len())) {
                 return Err(bad(column, start, "a context the table already holds"));
             }
@@ -381,25 +409,46 @@ impl<'k> SetEntry<'k> {
         for _ in 0..count {
             let ctx_start = ctx_at;
             let raw_ctx = leb_in(ctxs, &mut ctx_at, RecordColumn::Ctxs)?;
-            let ctx = ctx_of(raw_ctx, &nodes).ok_or_else(|| bad(RecordColumn::Ctxs, ctx_start, "a token's context its table does not have"))?;
+            let ctx = ctx_of(raw_ctx, &nodes).ok_or_else(|| {
+                bad(RecordColumn::Ctxs, ctx_start, "a token's context its table does not have")
+            })?;
             token_ctxs.push(ctx);
         }
         if ctx_at != ctxs.len() {
-            return Err(bad(RecordColumn::Ctxs, ctx_at, "a context count that is not the token count"));
+            return Err(bad(
+                RecordColumn::Ctxs,
+                ctx_at,
+                "a context count that is not the token count",
+            ));
         }
-        set.atoms.try_extend_rows(&mut stream, rows, |token| {
-            token_ctxs.get(token).copied().ok_or(AtomsError::Stream(
-                crate::error::StreamError::TooLarge { table: Table::Contexts },
-            ))
-        }).map_err(|error| match error {
-            AtomsError::Stream(error) => RecordError::Stream { column: RecordColumn::Tokens, error },
-            AtomsError::NoSuchAtom { row, .. } => bad(RecordColumn::Tokens, row * 4, "an atom id past the set's atoms"),
-            AtomsError::CutRow { len } => bad(RecordColumn::Tokens, len, "token rows cut off by the column's end"),
-            AtomsError::TooLarge => bad(RecordColumn::Tokens, rows.len(), "token rows exceed stream limits"),
-            AtomsError::CutAtom { .. } | AtomsError::TextNotUtf8(_) | AtomsError::TextEnd { .. }
-            | AtomsError::TextLeft { .. } | AtomsError::Word { .. } | AtomsError::Suffix { .. } =>
-                bad(RecordColumn::Tokens, 0, "invalid token atom table"),
-        })?;
+        set.atoms
+            .try_extend_rows(&mut stream, rows, |token| {
+                token_ctxs.get(token).copied().ok_or(AtomsError::Stream(
+                    crate::error::StreamError::TooLarge { table: Table::Contexts },
+                ))
+            })
+            .map_err(|error| match error {
+                AtomsError::Stream(error) => {
+                    RecordError::Stream { column: RecordColumn::Tokens, error }
+                }
+                AtomsError::NoSuchAtom { row, .. } => {
+                    bad(RecordColumn::Tokens, row * 4, "an atom id past the set's atoms")
+                }
+                AtomsError::CutRow { len } => {
+                    bad(RecordColumn::Tokens, len, "token rows cut off by the column's end")
+                }
+                AtomsError::TooLarge => {
+                    bad(RecordColumn::Tokens, rows.len(), "token rows exceed stream limits")
+                }
+                AtomsError::CutAtom { .. }
+                | AtomsError::TextNotUtf8(_)
+                | AtomsError::TextEnd { .. }
+                | AtomsError::TextLeft { .. }
+                | AtomsError::Word { .. }
+                | AtomsError::Suffix { .. } => {
+                    bad(RecordColumn::Tokens, 0, "invalid token atom table")
+                }
+            })?;
         let mut rest: [&[u8]; COLUMNS] = [&[]; COLUMNS];
         for (set_column, record_column) in VERBATIM {
             if set_column != SetColumn::Ctxs {
@@ -451,13 +500,22 @@ struct Uses {
 /// `uses`. A made entry's columns are the record's (a literal's suffix length from the record's
 /// suffix column, into its atom); a kept one's are the earlier set's, its atoms and key ids
 /// looked up there.
-fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses) -> Result<Shape<'s>, KeptError> {
+fn gather<'s>(
+    source: SetSource<'s>,
+    index: usize,
+    uses: &mut Uses,
+) -> Result<Shape<'s>, KeptError> {
     let bad = |what: &'static str| KeptError::Table { what, index };
     let atoms_error = |error| KeptError::Atoms { error };
     let stream_error = |error| KeptError::Stream { index, error };
     let leb = |bytes: &[u8], at: &mut usize, column| {
         let start = *at;
-        crate::record::read_uleb(bytes, at).map_err(|error| KeptError::Leb { index, column, at: start, error })
+        crate::record::read_uleb(bytes, at).map_err(|error| KeptError::Leb {
+            index,
+            column,
+            at: start,
+            error,
+        })
     };
     let (tokens_before, nodes_before) = (uses.tokens.len(), uses.nodes.len());
     let mut verbatim: [&'s [u8]; VERBATIM.len()] = [&[]; VERBATIM.len()];
@@ -486,11 +544,13 @@ fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses) -> Result<Sh
                 let len = usize::try_from(len).map_err(|_| bad("an entry's token texts"))?;
                 let end = text_at.checked_add(len).ok_or_else(|| bad("an entry's token texts"))?;
                 let part = text.get(text_at..end).ok_or_else(|| bad("an entry's token texts"))?;
-                let token_text = core::str::from_utf8(part).map_err(|error| KeptError::TokenUtf8 { index, at: text_at, error })?;
+                let token_text = core::str::from_utf8(part)
+                    .map_err(|error| KeptError::TokenUtf8 { index, at: text_at, error })?;
                 let mut kind = token_of(word).ok_or_else(|| bad("an entry's token word"))?;
                 if let TokenKind::Literal { kind: lit, spacing, .. } = kind {
                     let suffix_len = leb(suffixes, &mut suffix_at, RecordColumn::Suffixes)?;
-                    let suffix_len = u32::try_from(suffix_len).map_err(|_| bad("an entry's literal suffixes"))?;
+                    let suffix_len = u32::try_from(suffix_len)
+                        .map_err(|_| bad("an entry's literal suffixes"))?;
                     kind = TokenKind::Literal { kind: lit, suffix_len, spacing };
                 }
                 let id = uses.atoms.intern(kind, token_text).map_err(atoms_error)?;
@@ -510,7 +570,9 @@ fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses) -> Result<Sh
                 at += 1;
                 uses.nodes.push((parent, flags));
                 for _ in 0..keys_of(flags) {
-                    let key = contexts.get(at..at + ID).ok_or_else(|| bad("an entry's context keys cut off"))?;
+                    let key = contexts
+                        .get(at..at + ID)
+                        .ok_or_else(|| bad("an entry's context keys cut off"))?;
                     let mut id = [0u8; ID];
                     id.copy_from_slice(key);
                     uses.ids.push(id);
@@ -548,7 +610,8 @@ fn gather<'s>(source: SetSource<'s>, index: usize, uses: &mut Uses) -> Result<Sh
                 check_table::<CtxNode>(uses.nodes.len() - nodes_before, 1, Table::Contexts)
                     .map_err(stream_error)?;
                 let parent = leb(contexts, &mut at, RecordColumn::Contexts)?;
-                let flags = *contexts.get(at).ok_or_else(|| bad("a kept entry's contexts cut off"))?;
+                let flags =
+                    *contexts.get(at).ok_or_else(|| bad("a kept entry's contexts cut off"))?;
                 at += 1;
                 uses.nodes.push((parent, flags));
                 for _ in 0..keys_of(flags) {
@@ -606,9 +669,7 @@ fn same(key: CallKey, a: SetSource<'_>, b: SetSource<'_>) -> Result<bool, KeptEr
 /// For each of `uses`, its id; and for each id, its first use. Equal uses share an id; ids
 /// count up in the order of each value's first use, so the table is a function of the uses'
 /// sequence alone (rule 25). No hashing: one sort of the use indices.
-fn intern< T: Ord>(
-    uses: &[T],
-) -> Result<(CapVec<u32>, CapVec<u32>), KeptError> {
+fn intern<T: Ord>(uses: &[T]) -> Result<(CapVec<u32>, CapVec<u32>), KeptError> {
     let n = uses.len();
     let n32 = narrow(n)?;
     let mut order_storage = CapVec::<u32>::new();
@@ -643,7 +704,9 @@ fn intern< T: Ord>(
     first_of_storage.try_reserve_exact(groups).map_err(oom)?;
     let first_of = &mut first_of_storage;
     for (index, place) in group.iter_mut().enumerate() {
-        let id = order.get_mut(wide(*place)).ok_or(KeptError::Table { what: "an invalid use group", index })?;
+        let id = order
+            .get_mut(wide(*place))
+            .ok_or(KeptError::Table { what: "an invalid use group", index })?;
         if *id == u32::MAX {
             *id = narrow(first_of.len())?;
             first_of.push(narrow(index)?);
@@ -655,7 +718,8 @@ fn intern< T: Ord>(
 
 fn put_leb(out: &mut CapVec<u8>, value: u64) -> Result<(), KeptError> {
     let mut bytes = [0u8; 10];
-    let len = leb128::write::unsigned(&mut &mut bytes[..], value).map_err(|_| KeptError::TooLarge)?;
+    let len =
+        leb128::write::unsigned(&mut &mut bytes[..], value).map_err(|_| KeptError::TooLarge)?;
     out.extend_from_slice(bytes.get(..len).ok_or(KeptError::TooLarge)?);
     Ok(())
 }
@@ -682,7 +746,7 @@ pub fn write_set_planted(
     shape_storage.try_reserve_exact(entries.len()).map_err(oom)?;
     let shapes = &mut shape_storage;
     let mut uses = Uses {
-        atoms: AtomsBuilder::new( ATOM_SEED),
+        atoms: AtomsBuilder::new(ATOM_SEED),
         tokens: CapVec::new(),
         nodes: CapVec::new(),
         ids: CapVec::new(),
@@ -763,12 +827,17 @@ pub fn write_set_planted(
         let tokens = &mut columns.get_mut(SetColumn::Tokens.idx()).ok_or(KeptError::TooLarge)?;
         for _ in 0..shape.tokens {
             let id = *token_ids.next().ok_or(KeptError::Short { what: "token ids" })?;
-            let atom = built.ids.get(wide(id)).ok_or(KeptError::Table { what: "an invalid token id", index })?;
+            let atom = built
+                .ids
+                .get(wide(id))
+                .ok_or(KeptError::Table { what: "an invalid token id", index })?;
             tokens.extend_from_slice(&atom.to_le_bytes());
         }
-        let contexts = &mut columns.get_mut(SetColumn::Contexts.idx()).ok_or(KeptError::TooLarge)?;
+        let contexts =
+            &mut columns.get_mut(SetColumn::Contexts.idx()).ok_or(KeptError::TooLarge)?;
         for _ in 0..shape.nodes {
-            let &(parent, flags) = nodes.next().ok_or(KeptError::Short { what: "context nodes" })?;
+            let &(parent, flags) =
+                nodes.next().ok_or(KeptError::Short { what: "context nodes" })?;
             put_leb(contexts, parent)?;
             contexts.push(flags);
             for _ in 0..keys_of(flags) {
@@ -804,7 +873,9 @@ pub fn write_set_planted(
     out.extend_from_slice(atom_table);
     out.extend_from_slice(text);
     for &first in key_first.iter() {
-        let key = id_uses.get(wide(first)).ok_or(KeptError::Table { what: "an invalid first use", index: wide(first) })?;
+        let key = id_uses
+            .get(wide(first))
+            .ok_or(KeptError::Table { what: "an invalid first use", index: wide(first) })?;
         out.extend_from_slice(key);
     }
     for column in &columns {

@@ -22,15 +22,15 @@
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use std::vec::Vec;
 use blaze_tier::sample::SampleEntry;
+use std::vec::Vec;
 
+pub mod attribute;
 pub mod clock;
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
-pub mod attribute;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod register;
 pub mod ring;
@@ -57,7 +57,9 @@ fn slots<T>(
 fn full(len: usize) -> SampleError {
     match u32::try_from(len) {
         Ok(capacity) => SampleError::Full { capacity },
-        Err(_) => SampleError::Alloc { what: "the sampler's thread table", count: crate::wide(len) },
+        Err(_) => {
+            SampleError::Alloc { what: "the sampler's thread table", count: crate::wide(len) }
+        }
     }
 }
 
@@ -146,7 +148,9 @@ pub(crate) fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
         iov_len: N,
     };
     // SAFETY: local is writable for N bytes; the kernel validates the remote numeric address.
-    let copied = unsafe { libc::process_vm_readv(rustix::process::getpid().as_raw_pid(), &local, 1, &remote, 1, 0) };
+    let copied = unsafe {
+        libc::process_vm_readv(rustix::process::getpid().as_raw_pid(), &local, 1, &remote, 1, 0)
+    };
     (copied == isize::try_from(N).ok()?).then_some(word)
 }
 
@@ -191,7 +195,10 @@ pub(crate) enum FramePlant {
     None,
     /// Checks only that `fp` is in `low..high`, not that the whole frame record is, nor its
     /// alignment: a frame pointer in the stack's last 8 bytes reads past `high`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the frame check's planted-bug control (sample/tests.rs)"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the frame check's planted-bug control (sample/tests.rs)")
+    )]
     LowOnly,
 }
 
@@ -206,7 +213,11 @@ pub const fn frame_ret_address(fp: u64, bounds: Bounds) -> Option<u64> {
     Some(fp + 8)
 }
 
-pub(crate) const fn frame_ret_address_with(fp: u64, bounds: Bounds, plant: FramePlant) -> Option<u64> {
+pub(crate) const fn frame_ret_address_with(
+    fp: u64,
+    bounds: Bounds,
+    plant: FramePlant,
+) -> Option<u64> {
     match plant {
         FramePlant::None => frame_ret_address(fp, bounds),
         FramePlant::LowOnly => {
@@ -231,7 +242,13 @@ pub const fn word_address(pc: u64, code: CodeRange, align: u64) -> Option<u64> {
 /// One entry from a stopped thread's registers: the frame record's return address and the code
 /// word are read only through checked addresses, and are 0 where the check failed. Takes no lock,
 /// allocates nothing and cannot panic: the drivers call it with a thread stopped.
-pub fn capture<M: Memory>(regs: Regs, bounds: Bounds, code: CodeRange, thread: u32, mem: &M) -> SampleEntry {
+pub fn capture<M: Memory>(
+    regs: Regs,
+    bounds: Bounds,
+    code: CodeRange,
+    thread: u32,
+    mem: &M,
+) -> SampleEntry {
     capture_with(regs, bounds, code, thread, mem, FramePlant::None)
 }
 
@@ -300,9 +317,13 @@ pub enum Stop {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     /// Take at most `budget` entries now.
-    Sample { budget: u64 },
+    Sample {
+        budget: u64,
+    },
     /// Sleep until this time.
-    Sleep { until_ns: u64 },
+    Sleep {
+        until_ns: u64,
+    },
     Done(Stop),
 }
 
@@ -348,7 +369,8 @@ impl Pace {
         self.taken = self.taken.saturating_add(count);
         let period = self.plan.period_ns.max(1);
         let periods = started_ns.saturating_sub(self.start_ns) / period;
-        self.next_ns = self.start_ns.saturating_add(periods.saturating_add(1).saturating_mul(period));
+        self.next_ns =
+            self.start_ns.saturating_add(periods.saturating_add(1).saturating_mul(period));
     }
 }
 
@@ -361,7 +383,10 @@ pub struct Rotation {
 
 impl Rotation {
     /// The slots of a table of `len`, in this pass's order.
-    pub fn pass(&self, len: usize) -> core::iter::Chain<core::ops::Range<usize>, core::ops::Range<usize>> {
+    pub fn pass(
+        &self,
+        len: usize,
+    ) -> core::iter::Chain<core::ops::Range<usize>, core::ops::Range<usize>> {
         let start = if len == 0 { 0 } else { self.start % len };
         (start..len).chain(0..start)
     }
@@ -400,26 +425,32 @@ impl fmt::Display for SampleError {
         match *self {
             SampleError::Zero { what } => write!(f, "the sampler (D100 point 4): {what} is zero"),
             SampleError::Alloc { what, count } => {
-                write!(f, "the sampler (D100 point 4): could not allocate {what} of {count} entries")
+                write!(
+                    f,
+                    "the sampler (D100 point 4): could not allocate {what} of {count} entries"
+                )
             }
             SampleError::Full { capacity } => {
                 write!(f, "the sampler (D100 point 4): its thread table of {capacity} is full")
             }
-            SampleError::WrongTable => {
-                f.write_str("the sampler (D100 point 4): the registration belongs to another thread table")
-            }
+            SampleError::WrongTable => f.write_str(
+                "the sampler (D100 point 4): the registration belongs to another thread table",
+            ),
             SampleError::Kernel { call, code, thread } => {
-                write!(f, "the sampler (D100 point 4): {call} failed with {code} for thread {thread}")
+                write!(
+                    f,
+                    "the sampler (D100 point 4): {call} failed with {code} for thread {thread}"
+                )
             }
             SampleError::SignalTaken { signal } => {
                 write!(f, "the sampler (D100 point 4): signal {signal} already has a handler")
             }
-            SampleError::AlreadyStarted => {
-                f.write_str("the sampler (D100 point 4): a sampler is already started in this process")
-            }
-            SampleError::NotStarted => {
-                f.write_str("the sampler (D100 point 4): a thread was registered before the sampler started")
-            }
+            SampleError::AlreadyStarted => f.write_str(
+                "the sampler (D100 point 4): a sampler is already started in this process",
+            ),
+            SampleError::NotStarted => f.write_str(
+                "the sampler (D100 point 4): a thread was registered before the sampler started",
+            ),
         }
     }
 }

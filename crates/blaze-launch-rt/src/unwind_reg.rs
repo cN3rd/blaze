@@ -51,7 +51,6 @@ use blaze_code::eh::{self, EhError, Entry, Placed};
 use blaze_code::unwind::{self, UnwindError};
 use blaze_tier::Emitted;
 
-
 /// How many times a reader re-counts itself when the writer flipped sides under it. A flip
 /// happens once an edit, so this is never reached unless a writer edits in a tight loop while a
 /// throw runs; then the throw is told "not found" and [`Registry::missed`] counts it (the stop
@@ -121,20 +120,41 @@ impl fmt::Display for RegError {
                 f,
                 "the system's unwinder has no `{symbol}`, through which placed code is found when a panic unwinds (rule 45; macOS 14 or later has it) {rule}"
             ),
-            RegError::Refused { symbol, code } => write!(f, "`{symbol}` refused the registry's finder with code {code} {rule}"),
-            RegError::WriterTaken => write!(f, "the unwind registry's writer is taken: the control thread is its one writer {rule}"),
-            RegError::Alloc { cap } => write!(f, "the unwind registry for {cap} records could not be allocated {rule}"),
-            RegError::Full { cap } => write!(f, "the unwind registry holds its {cap} records: it is sized when the launcher starts (rule 18) {rule}"),
-            RegError::Empty { code_lo, code_hi } => write!(f, "the placed record at {code_lo:#x}..{code_hi:#x} has no code or an empty or overflowing unwind extent {rule}"),
-            RegError::Overlaps { code_lo, other_lo } => {
-                write!(f, "the placed record at {code_lo:#x} overlaps the one registered at {other_lo:#x} {rule}")
+            RegError::Refused { symbol, code } => {
+                write!(f, "`{symbol}` refused the registry's finder with code {code} {rule}")
             }
-            RegError::NotRegistered { code_lo } => write!(f, "no placed record is registered at {code_lo:#x} {rule}"),
+            RegError::WriterTaken => write!(
+                f,
+                "the unwind registry's writer is taken: the control thread is its one writer {rule}"
+            ),
+            RegError::Alloc { cap } => {
+                write!(f, "the unwind registry for {cap} records could not be allocated {rule}")
+            }
+            RegError::Full { cap } => write!(
+                f,
+                "the unwind registry holds its {cap} records: it is sized when the launcher starts (rule 18) {rule}"
+            ),
+            RegError::Empty { code_lo, code_hi } => write!(
+                f,
+                "the placed record at {code_lo:#x}..{code_hi:#x} has no code or an empty or overflowing unwind extent {rule}"
+            ),
+            RegError::Overlaps { code_lo, other_lo } => {
+                write!(
+                    f,
+                    "the placed record at {code_lo:#x} overlaps the one registered at {other_lo:#x} {rule}"
+                )
+            }
+            RegError::NotRegistered { code_lo } => {
+                write!(f, "no placed record is registered at {code_lo:#x} {rule}")
+            }
             RegError::ReadersHeld { code_lo } => write!(
                 f,
                 "a throw held the unwind registry for {DRAIN_SPINS} spins before editing the record at {code_lo:#x} {rule}"
             ),
-            RegError::CodeTooLarge { len } => write!(f, "a placed record's {len} bytes of code are past what its unwind entry holds {rule}"),
+            RegError::CodeTooLarge { len } => write!(
+                f,
+                "a placed record's {len} bytes of code are past what its unwind entry holds {rule}"
+            ),
             RegError::Rows(error) => write!(f, "{error}"),
             RegError::Eh(error) => write!(f, "{error}"),
         }
@@ -150,7 +170,8 @@ pub fn eh_bytes(record: &Emitted, at: Placed, out: &mut Vec<u8>) -> Result<Made,
     let len = record.code.len();
     let code_len = u32::try_from(len).map_err(|_| RegError::CodeTooLarge { len })?;
     let of_rows = if record.is_x86_64 { unwind::of_rows_x86_64 } else { unwind::of_rows };
-    let rows = of_rows(record.unwind_frame, record.unwind.as_slice(), code_len).map_err(RegError::Rows)?;
+    let rows =
+        of_rows(record.unwind_frame, record.unwind.as_slice(), code_len).map_err(RegError::Rows)?;
     let entry = eh::entry(&rows, at, &mut *out).map_err(RegError::Eh)?;
     let eh_len = crate::wide(entry.lsda.unwrap_or(out.len()));
     Ok(Made { entry, eh_len })
@@ -177,7 +198,10 @@ pub fn insert(spans: &mut Vec<Span>, span: Span) -> Result<(), RegError> {
 }
 
 fn insertion_at(spans: &[Span], capacity: usize, span: Span) -> Result<usize, RegError> {
-    if span.code_lo >= span.code_hi || span.eh_len == 0 || span.eh_at.checked_add(span.eh_len).is_none() {
+    if span.code_lo >= span.code_hi
+        || span.eh_len == 0
+        || span.eh_at.checked_add(span.eh_len).is_none()
+    {
         return Err(RegError::Empty { code_lo: span.code_lo, code_hi: span.code_hi });
     }
     // Fast path for monotonic bump allocation (`Region::Area`): O(1) append with zero shifting.
@@ -191,7 +215,9 @@ fn insertion_at(spans: &[Span], capacity: usize, span: Span) -> Result<usize, Re
     if let Some(next) = spans.get(at).filter(|next| next.code_lo < span.code_hi) {
         return Err(RegError::Overlaps { code_lo: span.code_lo, other_lo: next.code_lo });
     }
-    if let Some(before) = at.checked_sub(1).and_then(|i| spans.get(i)).filter(|before| before.code_hi > span.code_lo) {
+    if let Some(before) =
+        at.checked_sub(1).and_then(|i| spans.get(i)).filter(|before| before.code_hi > span.code_lo)
+    {
         return Err(RegError::Overlaps { code_lo: span.code_lo, other_lo: before.code_lo });
     }
     if spans.len() == capacity {
@@ -323,7 +349,9 @@ impl RunRegistry {
         let run = Arc::new(Self { registry: Registry::new_in(cap)? });
         #[cfg(any(target_os = "macos", test))]
         // SAFETY: the Arc keeps the registry stationary until Drop detaches it and drains readers.
-        unsafe { active::attach(&run.registry) };
+        unsafe {
+            active::attach(&run.registry)
+        };
         Ok(run)
     }
 
@@ -377,7 +405,10 @@ impl Drop for Writer<'_> {
 
 impl<'r> Writer<'r> {
     fn claim(owner: Owner<'r>) -> Result<Self, RegError> {
-        owner.registry().writer.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+        owner
+            .registry()
+            .writer
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
             .map_err(|_| RegError::WriterTaken)?;
         Ok(Self { owner, _one_thread: PhantomData })
     }
@@ -392,57 +423,61 @@ impl<'r> Writer<'r> {
         change: impl FnOnce(&mut Vec<Span>) -> Result<T, RegError>,
     ) -> Result<T, RegError> {
         let registry = self.owner.registry();
-        { 
-        let live = registry.current.load(Ordering::SeqCst) & 1;
-        let spare = live ^ 1;
-        for spin in 0..DRAIN_SPINS {
-            if side_of(&registry.readers, spare).load(Ordering::SeqCst) == 0 {
-                break;
+        {
+            let live = registry.current.load(Ordering::SeqCst) & 1;
+            let spare = live ^ 1;
+            for spin in 0..DRAIN_SPINS {
+                if side_of(&registry.readers, spare).load(Ordering::SeqCst) == 0 {
+                    break;
+                }
+                if spin + 1 == DRAIN_SPINS {
+                    return Err(RegError::ReadersHeld { code_lo });
+                }
+                core::hint::spin_loop();
             }
-            if spin + 1 == DRAIN_SPINS {
-                return Err(RegError::ReadersHeld { code_lo });
+            // SAFETY: `spare` is the side `current` does not name, drained above.
+            // A reader that counts itself on it now sees `current == live` on
+            // its second load and backs off without reading. So nothing reads it, and this writer is
+            // the one writer.
+            let next = unsafe { &mut *side_of(&registry.sides, spare).get() };
+            // SAFETY: `spare_state` is owned exclusively by the one writer while `writer` is true.
+            let spare_state = unsafe { &mut *registry.spare_state.get() };
+            match *spare_state {
+                SpareState::Synced => {}
+                // Invariant `spare-is-live-minus-one-edit`: `spare` held what `live` held before its
+                // last edit, and that edit succeeded on `live`, so replaying it here cannot be
+                // refused; a refusal means the two sides drifted apart, a registry bug.
+                SpareState::Behind(PendingEdit::Add(span)) => {
+                    insert(next, span)?;
+                }
+                SpareState::Behind(PendingEdit::Remove(prev_lo)) => {
+                    remove(next, prev_lo)?;
+                }
             }
-            core::hint::spin_loop();
-        }
-        // SAFETY: `spare` is the side `current` does not name, drained above.
-        // A reader that counts itself on it now sees `current == live` on
-        // its second load and backs off without reading. So nothing reads it, and this writer is
-        // the one writer.
-        let next = unsafe { &mut *side_of(&registry.sides, spare).get() };
-        // SAFETY: `spare_state` is owned exclusively by the one writer while `writer` is true.
-        let spare_state = unsafe { &mut *registry.spare_state.get() };
-        match *spare_state {
-            SpareState::Synced => {}
-            // Invariant `spare-is-live-minus-one-edit`: `spare` held what `live` held before its
-            // last edit, and that edit succeeded on `live`, so replaying it here cannot be
-            // refused; a refusal means the two sides drifted apart, a registry bug.
-            SpareState::Behind(PendingEdit::Add(span)) => {
-                insert(next, span)?;
+            *spare_state = SpareState::Synced;
+            let out = change(next)?;
+            *spare_state = next_state;
+            registry.current.store(spare, Ordering::SeqCst);
+            if matches!(next_state, SpareState::Behind(PendingEdit::Remove(_))) {
+                // A removed entry cannot be deregistered until pre-flip readers finish.
+                drain(side_of(&registry.readers, live));
             }
-            SpareState::Behind(PendingEdit::Remove(prev_lo)) => {
-                remove(next, prev_lo)?;
-            }
-        }
-        *spare_state = SpareState::Synced;
-        let out = change(next)?;
-        *spare_state = next_state;
-        registry.current.store(spare, Ordering::SeqCst);
-        if matches!(next_state, SpareState::Behind(PendingEdit::Remove(_))) {
-            // A removed entry cannot be deregistered until pre-flip readers finish.
-            drain(side_of(&registry.readers, live));
-        }
-        Ok(out)
+            Ok(out)
         }
     }
 
     /// Internal table-only add (without calling OS unwinder registration).
     fn add_table(&mut self, span: Span) -> Result<(), RegError> {
-        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans| insert(spans, span))
+        self.run_edit(span.code_lo, SpareState::Behind(PendingEdit::Add(span)), |spans| {
+            insert(spans, span)
+        })
     }
 
     /// Internal table-only remove (without calling OS unwinder deregistration).
     fn remove_table(&mut self, code_lo: u64) -> Result<Span, RegError> {
-        self.run_edit(code_lo, SpareState::Behind(PendingEdit::Remove(code_lo)), |spans| remove(spans, code_lo))
+        self.run_edit(code_lo, SpareState::Behind(PendingEdit::Remove(code_lo)), |spans| {
+            remove(spans, code_lo)
+        })
     }
 
     /// Registers `span`: from the return, a throw through its code finds its entry.
@@ -516,7 +551,11 @@ unsafe fn os_remove(span: Span) {
     // SAFETY: `__deregister_frame(p)` only drops libunwind's cached FDE rows whose image base
     // is `p` (LLVM libunwind: `__unw_remove_dynamic_fde`, "remove all with that mh"); it reads
     // nothing at `p`. `p` is the `dso_base` the finder gave for this span.
-    unsafe { macos::__deregister_frame(core::ptr::with_exposed_provenance(usize::from_ne_bytes(span.code_lo.to_ne_bytes()))) }
+    unsafe {
+        macos::__deregister_frame(core::ptr::with_exposed_provenance(usize::from_ne_bytes(
+            span.code_lo.to_ne_bytes(),
+        )))
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -536,8 +575,8 @@ fn drain(readers: &AtomicUsize) {
 #[cfg(any(target_os = "macos", test))]
 mod active {
     use super::{AtomicUsize, Ordering::SeqCst, Registry, Span, drain};
-    use parking_lot::Mutex;
     use core::sync::atomic::AtomicPtr;
+    use parking_lot::Mutex;
 
     static EDIT: Mutex<()> = Mutex::new(());
     static HEAD: AtomicPtr<Registry> = AtomicPtr::new(core::ptr::null_mut());
@@ -616,9 +655,9 @@ pub use macos::FINDER_SYMBOL;
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use libc::{RTLD_DEFAULT, dlsym};
-    use core::ffi::{c_int, c_void};
     use super::{RegError, active};
+    use core::ffi::{c_int, c_void};
+    use libc::{RTLD_DEFAULT, dlsym};
 
     /// The finder's registration (rule 45: private by convention, looked up at run time).
     pub const FINDER_SYMBOL: &str = "__unw_add_find_dynamic_unwind_sections";

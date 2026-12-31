@@ -56,21 +56,39 @@ pub enum Needed {
 
 /// The need a lowering's error stands for, with the item it names; `None` for every other
 /// error (a refusal that stays: a real one). A `Need` of the item itself is the cycle error.
-fn need_of(store_need: impl Fn(LibKey) -> Want, e: &BodyError) -> Option<Result<(LibKey, Needed), BodyError>> {
+fn need_of(
+    store_need: impl Fn(LibKey) -> Want,
+    e: &BodyError,
+) -> Option<Result<(LibKey, Needed), BodyError>> {
     match e {
-        BodyError::Convert { item, .. } | BodyError::Head { item, .. } => e.need_const().map(|c| Ok((*item, Needed::Const(c)))),
-        BodyError::Generics { item, why: Why::NeedConst(c, _) } => Some(Ok((*item, Needed::Const(*c)))),
+        BodyError::Convert { item, .. } | BodyError::Head { item, .. } => {
+            e.need_const().map(|c| Ok((*item, Needed::Const(c))))
+        }
+        BodyError::Generics { item, why: Why::NeedConst(c, _) } => {
+            Some(Ok((*item, Needed::Const(*c))))
+        }
         BodyError::Generics { item, why: Why::Need(k) } if k == item => {
             let mut ks = Vec::with_capacity(1);
             ks.push(*item);
             Some(Err(BodyError::Head { item: *item, error: HeadError::Cycle(ks) }))
         }
-        BodyError::Generics { item, why: Why::Need(k) } => Some(Ok((*item, Needed::Head(store_need(*k))))),
-        BodyError::NoText(_) | BodyError::Cfg(_) | BodyError::Generics { .. }
-        | BodyError::Record { .. } | BodyError::Lowered { .. } | BodyError::Calls { .. }
-        | BodyError::Rounds { .. } | BodyError::Table { .. }
-        | BodyError::PatternName { .. } | BodyError::Traits { .. } | BodyError::NoHead(_)
-        | BodyError::NoBody(_) | BodyError::Const { .. } | BodyError::Made { .. } => None,
+        BodyError::Generics { item, why: Why::Need(k) } => {
+            Some(Ok((*item, Needed::Head(store_need(*k)))))
+        }
+        BodyError::NoText(_)
+        | BodyError::Cfg(_)
+        | BodyError::Generics { .. }
+        | BodyError::Record { .. }
+        | BodyError::Lowered { .. }
+        | BodyError::Calls { .. }
+        | BodyError::Rounds { .. }
+        | BodyError::Table { .. }
+        | BodyError::PatternName { .. }
+        | BodyError::Traits { .. }
+        | BodyError::NoHead(_)
+        | BodyError::NoBody(_)
+        | BodyError::Const { .. }
+        | BodyError::Made { .. } => None,
     }
 }
 
@@ -78,7 +96,11 @@ fn need_of(store_need: impl Fn(LibKey) -> Want, e: &BodyError) -> Option<Result<
 /// ([`Why::NeedConst`]) its lowering asks for first, then lowering again; at most
 /// [`MOST_MADE`] makes. The one loop every driver calls (rule 30): an error it returns is a
 /// refusal that stays.
-pub fn lower_made<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: &Prepares, target: LowerTarget) -> Result<Body<'n>, BodyError> {
+pub fn lower_made<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    prepared: &Prepares,
+    target: LowerTarget,
+) -> Result<Body<'n>, BodyError> {
     let mut makes = 0u32;
     // The need made last: asked again at once, it was made and the lowering still reads it
     // as missing (no progress), which is refused by name.
@@ -109,12 +131,17 @@ pub fn lower_made<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: 
             made_last = Some(need);
             match need {
                 Needed::Const(c) => {
-                    eval_len(r, c).map_err(|error| BodyError::Const { item: c, error: Box::new(error) })?;
+                    eval_len(r, c)
+                        .map_err(|error| BodyError::Const { item: c, error: Box::new(error) })?;
                     break;
                 }
                 Needed::Head(w) => match r.store.ensure(r.names, r.keys, w) {
                     Ok(()) => break,
-                    Err(error) => need = Needed::Const(error.need_const().ok_or_else(|| BodyError::Head { item, error })?),
+                    Err(error) => {
+                        need = Needed::Const(
+                            error.need_const().ok_or_else(|| BodyError::Head { item, error })?,
+                        )
+                    }
                 },
             }
         }

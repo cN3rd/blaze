@@ -12,7 +12,6 @@
 //! blaze-proc-macro, outside this crate: a `stat:` row is a [`blaze_roots::Seen::File`] or
 //! [`blaze_roots::Seen::Listing`] here (host.rs keys a stat by content).
 
-
 use blaze_roots::Entry;
 
 use crate::comptime::host::Fact;
@@ -31,10 +30,26 @@ pub struct Outcome<'r> {
 pub enum Difference<'r> {
     /// The first byte at which the token streams differ (bridge wire), with the byte on each
     /// side.
-    Tokens { at: usize, wasm: Option<u8>, native: Option<u8> },
-    Diagnostic { at: usize, wasm: Option<&'r [u8]>, native: Option<&'r [u8]> },
-    Read { at: usize, wasm: Option<Entry<'r>>, native: Option<Entry<'r>> },
-    Fact { at: usize, wasm: Option<Fact<'r>>, native: Option<Fact<'r>> },
+    Tokens {
+        at: usize,
+        wasm: Option<u8>,
+        native: Option<u8>,
+    },
+    Diagnostic {
+        at: usize,
+        wasm: Option<&'r [u8]>,
+        native: Option<&'r [u8]>,
+    },
+    Read {
+        at: usize,
+        wasm: Option<Entry<'r>>,
+        native: Option<Entry<'r>>,
+    },
+    Fact {
+        at: usize,
+        wasm: Option<Fact<'r>>,
+        native: Option<Fact<'r>>,
+    },
 }
 
 fn first<T: Copy + PartialEq>(wasm: &[T], native: &[T]) -> Option<(usize, Option<T>, Option<T>)> {

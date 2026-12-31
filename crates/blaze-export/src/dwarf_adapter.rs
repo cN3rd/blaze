@@ -2,11 +2,12 @@
 
 pub use crate::dwarf_core::{
     DebugFunctionLines, DebugLineFile, DebugLineInfo, DebugLineProgram, DebugLineRow,
-    DebugLineSequence, DecodedLineTable, DwarfError, ResolvedLine, decode_debug_line, encode_debug_line,
+    DebugLineSequence, DecodedLineTable, DwarfError, ResolvedLine, decode_debug_line,
+    encode_debug_line,
 };
 use crate::dwarf_core::{FunctionRange, encode_placed};
-use alloc::vec::Vec;
 use crate::{input::Platform, layout::Placed};
+use alloc::vec::Vec;
 
 /// Resolve functions after final placement. Folded functions share bytes, so their address uses
 /// the canonical function's lines if present, or the lowest-symbol alias with lines otherwise.
@@ -18,7 +19,10 @@ pub fn encode_debug_line_for_layout(
 ) -> Result<Vec<u8>, DwarfError> {
     let min_inst_len = if platform.is_x86_64() { 1 } else { 4 };
     let ranges = placed.iter().map(|item| FunctionRange {
-        symbol: item.symbol, at: item.at, len: item.len, folded: item.folded,
+        symbol: item.symbol,
+        at: item.at,
+        len: item.len,
+        folded: item.folded,
     });
     encode_placed(info, ranges, min_inst_len, image_base)
 }

@@ -17,8 +17,8 @@
 
 use alloc::vec::Vec;
 
-use crate::{GuardedVec, guard_filled, guard_vec, scratch_vec};
 use crate::func::views_equal;
+use crate::{GuardedVec, guard_filled, guard_vec, scratch_vec};
 use alloc::vec::Vec as OwnVec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
@@ -62,9 +62,7 @@ pub struct ModuleBody {
     pub func: Func,
 }
 
-fn index_module(
-    module: &[ModuleBody],
-) -> Result<Map<BodyId, usize, FixedState>, SimplifyError> {
+fn index_module(module: &[ModuleBody]) -> Result<Map<BodyId, usize, FixedState>, SimplifyError> {
     let mut index = Map::with_capacity_and_hasher(module.len(), FixedState::default());
     for (idx, mb) in module.iter().enumerate() {
         if index.insert(mb.id, idx).is_some() {
@@ -202,12 +200,7 @@ impl SccOrder {
 /// Emits components in **reverse topological order** (sink/leaf SCCs first, root callers last),
 /// with nodes inside each SCC sorted ascending by node index. Invalid CSR input returns
 /// an empty order with no offsets (a valid empty graph has a single zero offset).
-pub fn tarjan_sccs(
-    node_count: usize,
-    adj_offsets: &[u32],
-    adj: &[u32],
-) -> SccOrder {
-
+pub fn tarjan_sccs(node_count: usize, adj_offsets: &[u32], adj: &[u32]) -> SccOrder {
     match checked_sccs(node_count, adj_offsets, adj) {
         Some(order) => order,
         None => SccOrder { nodes: alloc::vec::Vec::new(), offsets: alloc::vec::Vec::new() },
@@ -225,7 +218,6 @@ pub(crate) fn checked_sccs(
     adj_offsets: &[u32],
     adj: &[u32],
 ) -> Option<SccOrder> {
-
     u32::try_from(node_count).ok()?;
     if adj_offsets.len() != node_count.checked_add(1)?
         || adj_offsets.first() != Some(&0)
@@ -443,9 +435,7 @@ fn has_jump_terminator(view: View<'_>) -> bool {
 /// when `thread_jumps` made no changes) while staying 100% bit-identical to the full 7-pass chain.
 ///
 /// Returns `(simplified_func, subpasses_skipped)`.
-fn simplify_body_counted(
-    view: View<'_>,
-) -> Result<(Func, usize), SimplifyError> {
+fn simplify_body_counted(view: View<'_>) -> Result<(Func, usize), SimplifyError> {
     let mut skipped = 0usize;
 
     let scalarized = if has_bulk_memop(view) {
@@ -517,8 +507,6 @@ fn build_module_call_graph(
     id_to_index: &Map<BodyId, usize, FixedState>,
     external: &dyn Bodies,
 ) -> Result<(GuardedVec<u32>, GuardedVec<u32>), SimplifyError> {
-
-
     let n = module.len();
     let oversized = SimplifyError::Refused { inst: 0, what: "too many LTO nodes" };
     if u32::try_from(n).is_err() {
@@ -562,10 +550,8 @@ fn build_module_call_graph(
             }
             // Transitive external closure: walk external bodies reachable from `callee_id` until
             // hitting module bodies, caching the discovered module target indices for `callee_id`.
-            let mut seen_ext: Map<BodyId, (), FixedState> =
-                Map::with_hasher(FixedState::default());
-            let mut ext_stack: GuardedVec<(BodyId, View<'_>)> =
-                guard_vec(alloc::vec::Vec::new());
+            let mut seen_ext: Map<BodyId, (), FixedState> = Map::with_hasher(FixedState::default());
+            let mut ext_stack: GuardedVec<(BodyId, View<'_>)> = guard_vec(alloc::vec::Vec::new());
             let mut found: GuardedVec<u32> = guard_vec(alloc::vec::Vec::new());
             let _previous = seen_ext.insert(callee_id, ());
             ext_stack.push((callee_id, callee_view));
@@ -777,7 +763,6 @@ pub fn summarize_escape_with_callees(
     view: View<'_>,
     callee_escape_mask: impl Fn(RefId) -> Option<u64>,
 ) -> EscapeSummary {
-
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 || len == 0 {
@@ -893,7 +878,6 @@ pub fn promote_body_heap_to_stack_with_escape(
     classify_forward: impl Fn(RefId, usize) -> HeapFwdCallRole,
     callee_escape_mask: impl Fn(RefId) -> Option<u64>,
 ) -> Result<Option<(Func, u32)>, SimplifyError> {
-
     let len = view.len();
     let mut has_alloc = false;
     for inst in 0..len {
@@ -966,10 +950,9 @@ pub fn promote_body_heap_to_stack_with_escape(
         }
     }
 
-    let out = promote_heap_to_stack(
-        view,
-        |r| roles.get(to_idx(r)).copied().unwrap_or(AllocRole::EscapingCall),
-    )?;
+    let out = promote_heap_to_stack(view, |r| {
+        roles.get(to_idx(r)).copied().unwrap_or(AllocRole::EscapingCall)
+    })?;
     if out.stats.promoted_to_stack == 0 {
         return Ok(forwarded.map(|func| (func, 0)));
     }
@@ -1009,13 +992,11 @@ pub fn lto_optimize_module_with_budget(
     policy: InlinePolicy,
     reg_budget: RegBudget,
 ) -> Result<ModuleLto, SimplifyError> {
-
     let n = module.len();
     let id_to_index = index_module(module)?;
 
     // Build intra-module call graph (including transitive external callback edges) in CSR form.
-    let (adj_offsets, adj) =
-        build_module_call_graph(module, &id_to_index, external)?;
+    let (adj_offsets, adj) = build_module_call_graph(module, &id_to_index, external)?;
 
     // Condense call graph into reverse-topological SCCs (callees before callers).
     let sccs = checked_sccs(n, &adj_offsets, &adj)
@@ -1139,8 +1120,7 @@ pub fn lto_optimize_module_with_budget(
                             .get(idx)
                             .is_some_and(|mb| !views_equal(mb.func.view(), inlined.func.view()));
                     if inlined_changed {
-                        let (simplified, skipped) =
-                            simplify_body_counted(inlined.func.view())?;
+                        let (simplified, skipped) = simplify_body_counted(inlined.func.view())?;
                         simplify_stats.simplify_body_runs += 1;
                         simplify_stats.simplify_subpasses_skipped += skipped;
                         if let Some(mb) = module.get_mut(idx) {
@@ -1206,17 +1186,14 @@ pub fn lto_optimize_module_with_budget(
                         id_to_index: &id_to_index,
                         external,
                     };
-                    let refined = summarize_escape_with_callees(
-                        final_view,
-                        |ref_id| {
-                            let (callee_id, _) = overlay.callee(body_id, ref_id)?;
-                            let &c_idx = id_to_index.get(&callee_id)?;
-                            if node_scc.get(c_idx).copied() == Some(my_scc) {
-                                return None;
-                            }
-                            summaries.get(&callee_id).map(|s| s.escape_mask)
-                        },
-                    );
+                    let refined = summarize_escape_with_callees(final_view, |ref_id| {
+                        let (callee_id, _) = overlay.callee(body_id, ref_id)?;
+                        let &c_idx = id_to_index.get(&callee_id)?;
+                        if node_scc.get(c_idx).copied() == Some(my_scc) {
+                            return None;
+                        }
+                        summaries.get(&callee_id).map(|s| s.escape_mask)
+                    });
                     if refined.param_escapes != final_summary.escape_mask {
                         final_summary = final_summary.with_escape_mask(refined.param_escapes);
                     }
@@ -1272,14 +1249,8 @@ pub fn lto_optimize_module_with_budget(
                     valid: |caller: BodyId| caller == body_id && unchanged.get(idx) == Some(&true),
                 };
                 let caller_policy = if phase1_summary.has_loops {
-                    plan_reg_pressure_inline(
-                        phase1_view,
-                        body_id,
-                        weights,
-                        policy,
-                        reg_budget,
-                    )
-                    .effective_policy
+                    plan_reg_pressure_inline(phase1_view, body_id, weights, policy, reg_budget)
+                        .effective_policy
                 } else {
                     policy
                 };
@@ -1360,17 +1331,14 @@ pub fn lto_optimize_module_with_budget(
                     id_to_index: &id_to_index,
                     external,
                 };
-                let refined = summarize_escape_with_callees(
-                    final_view,
-                    |ref_id| {
-                        let (callee_id, _) = overlay.callee(body_id, ref_id)?;
-                        let &c_idx = id_to_index.get(&callee_id)?;
-                        if node_scc.get(c_idx).copied() == Some(my_scc) {
-                            return None;
-                        }
-                        summaries.get(&callee_id).map(|s| s.escape_mask)
-                    },
-                );
+                let refined = summarize_escape_with_callees(final_view, |ref_id| {
+                    let (callee_id, _) = overlay.callee(body_id, ref_id)?;
+                    let &c_idx = id_to_index.get(&callee_id)?;
+                    if node_scc.get(c_idx).copied() == Some(my_scc) {
+                        return None;
+                    }
+                    summaries.get(&callee_id).map(|s| s.escape_mask)
+                });
                 if refined.param_escapes != final_summary.escape_mask {
                     final_summary = final_summary.with_escape_mask(refined.param_escapes);
                 }
@@ -1716,11 +1684,7 @@ where
 /// Runs `f(idx)` for every `idx` in `0..count` and returns results in exact ascending `idx`
 /// order (Rule 25).
 pub trait LtoRunner {
-    fn par_map<T: Send, F>(
-        &self,
-        count: usize,
-        f: F,
-    ) -> Result<OwnVec<T>, SimplifyError>
+    fn par_map<T: Send, F>(&self, count: usize, f: F) -> Result<OwnVec<T>, SimplifyError>
     where
         F: Fn(usize) -> T + Sync;
 
@@ -1748,14 +1712,7 @@ pub trait LtoRunner {
     where
         F: Fn(usize, &dyn DagOutputs<T>) -> T + Sync,
     {
-        run_dag_sequential(
-            node_count,
-            deps_count,
-            dependents_offsets,
-            dependents,
-            priorities,
-            f,
-        )
+        run_dag_sequential(node_count, deps_count, dependents_offsets, dependents, priorities, f)
     }
 }
 
@@ -1788,11 +1745,7 @@ impl Drop for LtoNodeWatchGuard<'_> {
 pub struct SequentialLtoRunner;
 
 impl LtoRunner for SequentialLtoRunner {
-    fn par_map<T: Send, F>(
-        &self,
-        count: usize,
-        f: F,
-    ) -> Result<OwnVec<T>, SimplifyError>
+    fn par_map<T: Send, F>(&self, count: usize, f: F) -> Result<OwnVec<T>, SimplifyError>
     where
         F: Fn(usize) -> T + Sync,
     {
@@ -1949,14 +1902,7 @@ pub fn lto_optimize_module_par<R: LtoRunner>(
     policy: InlinePolicy,
     runner: &R,
 ) -> Result<ModuleLto, SimplifyError> {
-    lto_optimize_module_par_with_watch(
-        module,
-        external,
-        weights,
-        policy,
-        runner,
-        &NoopLtoNodeWatch,
-    )
+    lto_optimize_module_par_with_watch(module, external, weights, policy, runner, &NoopLtoNodeWatch)
 }
 
 /// Same as [`lto_optimize_module_par`], notifying `watch` around each node's Phase-1 and Phase-2
@@ -2001,7 +1947,6 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     runner: &R,
     watch: &dyn LtoNodeWatch,
 ) -> Result<ModuleLto, SimplifyError> {
-
     let n = module.len();
     if n == 0 {
         return Ok(ModuleLto {
@@ -2015,8 +1960,7 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     let id_to_index = index_module(module)?;
 
     // Build intra-module call graph (including transitive external callback edges) in CSR form.
-    let (adj_offsets, adj) =
-        build_module_call_graph(module, &id_to_index, external)?;
+    let (adj_offsets, adj) = build_module_call_graph(module, &id_to_index, external)?;
 
     // Condense call graph into reverse-topological SCCs (callees before callers).
     let sccs = checked_sccs(n, &adj_offsets, &adj)
@@ -2030,11 +1974,7 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
     let module_ref = &*module;
     let pre_results = runner.par_map(
         n,
-        |idx|
-         -> Result<
-            (FnSummary, FnSummary, Option<Func>, usize),
-            SimplifyError,
-        > {
+        |idx| -> Result<(FnSummary, FnSummary, Option<Func>, usize), SimplifyError> {
             let _guard = LtoNodeWatchGuard { watch, slot: watch.begin_node(idx) };
             let Some(mb) = module_ref.get(idx) else {
                 return Err(SimplifyError::Refused { inst: 0, what: "module index out of range" });
@@ -2282,14 +2222,8 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
                     },
                 };
                 let caller_policy = if phase1_has_loops {
-                    plan_reg_pressure_inline(
-                        phase1_view,
-                        body_id,
-                        weights,
-                        policy,
-                        reg_budget,
-                    )
-                    .effective_policy
+                    plan_reg_pressure_inline(phase1_view, body_id, weights, policy, reg_budget)
+                        .effective_policy
                 } else {
                     policy
                 };
@@ -2326,8 +2260,7 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
                 let inlined_changed =
                     spliced_count > 0 && !views_equal(phase1_view, inlined.func.view());
                 if inlined_changed {
-                    let (simplified, skipped) =
-                        simplify_body_counted(inlined.func.view())?;
+                    let (simplified, skipped) = simplify_body_counted(inlined.func.view())?;
                     node_stats.simplify_body_runs += 1;
                     node_stats.simplify_subpasses_skipped += skipped;
                     cur_scratch = Some(simplified);
@@ -2353,8 +2286,7 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
                     id_to_index: id_to_index_ref,
                     external,
                 };
-                let tce =
-                    eliminate_self_tail_calls_if_any(cur_view, body_id, &tce_overlay)?;
+                let tce = eliminate_self_tail_calls_if_any(cur_view, body_id, &tce_overlay)?;
                 if let Some((tce_func, _)) = tce.filter(|(f, _)| !views_equal(cur_view, f.view())) {
                     let (post_tce, skipped) = simplify_body_counted(tce_func.view())?;
                     node_stats.simplify_body_runs += 1;
@@ -2391,14 +2323,11 @@ pub fn lto_optimize_module_par_with_budget_and_watch<R: LtoRunner>(
                     id_to_index: id_to_index_ref,
                     external,
                 };
-                let refined = summarize_escape_with_callees(
-                    final_view,
-                    |ref_id| {
-                        let (callee_id, _) = esc_overlay.callee(body_id, ref_id)?;
-                        let &c_idx = id_to_index_ref.get(&callee_id)?;
-                        esc_overlay.completed_node(c_idx).map(|done| done.summary.escape_mask)
-                    },
-                );
+                let refined = summarize_escape_with_callees(final_view, |ref_id| {
+                    let (callee_id, _) = esc_overlay.callee(body_id, ref_id)?;
+                    let &c_idx = id_to_index_ref.get(&callee_id)?;
+                    esc_overlay.completed_node(c_idx).map(|done| done.summary.escape_mask)
+                });
                 if refined.param_escapes != final_summary.escape_mask {
                     final_summary = final_summary.with_escape_mask(refined.param_escapes);
                 }
@@ -2471,7 +2400,6 @@ pub fn advise_jit_tier_up(
     pgo: &PgoSiteTable,
     min_weight: u64,
 ) -> Result<alloc::vec::Vec<TierUpCandidate>, alloc::collections::TryReserveError> {
-
     let mut out = guard_vec(alloc::vec::Vec::new());
     out.try_reserve_exact(bodies.len())?;
     for b in bodies {
@@ -2551,11 +2479,7 @@ impl Default for OptLtoOpts {
 /// Stamps `Flags::PURE` onto every direct `Op::Call` in `func` whose resolved callee carries
 /// verified `FnAttrs::PURE` (Rule 74: propagates the verified proof bit across call edges without
 /// re-verifying purity).
-fn stamp_pure_call_flags(
-    func: &mut Func,
-    body_id: BodyId,
-    bodies: &dyn Bodies,
-) -> u32 {
+fn stamp_pure_call_flags(func: &mut Func, body_id: BodyId, bodies: &dyn Bodies) -> u32 {
     let mut stamped = 0u32;
     let len = func.ops.len();
     for inst in 0..len {
@@ -2588,13 +2512,8 @@ fn stamp_pure_call_flags(
 
 /// Runs the full cross-function post-inline optimizer pipeline on one body:
 /// `SROA -> prop -> if_convert(4) -> thread_jumps -> prop -> DCE -> stream_fusion -> semproof -> aegraph -> LICM -> BCE -> Loop Unswitching -> if_convert(32) -> Memory LICM/DSE -> local AoS->SoA -> 4x SIMD Auto-Vectorization -> 4x Scalar Unrolling -> Bounded E-Graph Superopt`.
-fn opt_optimize_body(
-    view: View<'_>,
-    opts: OptLtoOpts,
-) -> Result<Func, SimplifyError> {
-
-    let mut cur =
-        if !view.slots.is_empty() { scalar_replace(view)? } else { view.to_func_in() };
+fn opt_optimize_body(view: View<'_>, opts: OptLtoOpts) -> Result<Func, SimplifyError> {
+    let mut cur = if !view.slots.is_empty() { scalar_replace(view)? } else { view.to_func_in() };
     cur = propagate(cur.view())?;
     if cur.view().blocks() >= 3 {
         let ifc4 = if_convert(cur.view(), 4)?;
@@ -2670,10 +2589,7 @@ fn opt_optimize_body(
         false
     };
     if bce_changed || unsw_changed || ifc_changed {
-        cur = aegraph_optimize(cur.view(), AegraphOpts::new(true))?
-            .func
-            .view()
-            .to_func_in();
+        cur = aegraph_optimize(cur.view(), AegraphOpts::new(true))?.func.view().to_func_in();
     }
     let stores = (0..cur.view().len()).filter(|&i| cur.view().op(i) == Op::Store).count();
     if has_loops || stores >= 2 {
@@ -2773,7 +2689,6 @@ pub fn specialize_body_const_param(
     const_val: u64,
     opts: OptLtoOpts,
 ) -> Result<Func, SimplifyError> {
-
     use crate::{
         Block, Flags, Ty,
         simplify::dce::{apply_val_fixups, copy_remapped_with_fixups},
@@ -2924,7 +2839,6 @@ fn is_tail_trailing_allowed(view: &View<'_>, inst: usize) -> bool {
 /// `StackSlot` in `Op::Memmove`) do NOT escape and remain 100% sound to reuse across loop
 /// iterations after tail-call elimination.
 fn any_slot_escapes(view: &View<'_>) -> Result<bool, SimplifyError> {
-
     use crate::{
         Block,
         op::{MemoryRole, PtrDerivation},
@@ -3358,7 +3272,6 @@ fn eliminate_self_tail_calls_if_any(
     self_id: BodyId,
     bodies: &dyn Bodies,
 ) -> Result<Option<(Func, SelfTceStats)>, SimplifyError> {
-
     use crate::{
         Block, BlockKind, Flags, Ty,
         func::{ParamKind, SigId, SigRec},
@@ -3837,8 +3750,6 @@ fn devirt_module_cha_and_pgo(
     indirect: &dyn IndirectProfiles,
     min_hit_percent: u8,
 ) -> Result<GuardedVec<GuardedVec<ImportedRef>>, SimplifyError> {
-
-
     /// Dominant monomorphic threshold for `BPG1` PIC: when target #0 accounts for `>= 90%` of
     /// executions, emit a single fast branch without a second cold check arm.
     const PIC_DOMINANT_PERCENT: u8 = 90;
@@ -4033,8 +3944,7 @@ fn devirt_module_cha_and_pgo(
         };
 
         // Step 2a: Direct unguarded devirt (FuncAddr, exact known vtable).
-        let mut direct_targets: GuardedVec<DirectTarget> =
-            guard_vec(alloc::vec::Vec::new());
+        let mut direct_targets: GuardedVec<DirectTarget> = guard_vec(alloc::vec::Vec::new());
         let mut pending_cha_direct: GuardedVec<(u32, SigId, ChaImplEntry)> =
             guard_vec(alloc::vec::Vec::new());
         {
@@ -4187,8 +4097,7 @@ fn devirt_module_cha_and_pgo(
                 }
             }
             if !pending_pic.is_empty() {
-                let mut pic_targets: GuardedVec<IndirectTarget> =
-                    scratch_vec(pending_pic.len());
+                let mut pic_targets: GuardedVec<IndirectTarget> = scratch_vec(pending_pic.len());
                 for p in pending_pic.iter() {
                     let Some(r1) = ensure_cha_callee_ref(mb.id, &mut mb.func, p.e1, external, imps)
                     else {
@@ -4226,8 +4135,7 @@ fn devirt_module_cha_and_pgo(
             e1: ChaImplEntry,
             e2: Option<ChaImplEntry>,
         }
-        let mut pending_guarded: GuardedVec<PendingGuarded> =
-            guard_vec(alloc::vec::Vec::new());
+        let mut pending_guarded: GuardedVec<PendingGuarded> = guard_vec(alloc::vec::Vec::new());
         {
             let view = mb.func.view();
             for inst in 0..view.len() {
@@ -4320,8 +4228,7 @@ fn devirt_module_cha_and_pgo(
                 guarded_targets.push(target);
             }
             if !guarded_targets.is_empty() {
-                let dev =
-                    speculative_devirt(mb.func.view(), guarded_targets.as_slice(), 80)?;
+                let dev = speculative_devirt(mb.func.view(), guarded_targets.as_slice(), 80)?;
                 if dev.stats.sites_devirtualized > 0 {
                     let _new = renumbered.insert(mb.id);
                     mb.func = dev.func;
@@ -4341,10 +4248,8 @@ fn devirt_module_cha_and_pgo(
             cand_start: usize,
             cand_len: usize,
         }
-        let mut pending_defunc: GuardedVec<PendingDefunc> =
-            guard_vec(alloc::vec::Vec::new());
-        let mut pending_entries: GuardedVec<ChaImplEntry> =
-            guard_vec(alloc::vec::Vec::new());
+        let mut pending_defunc: GuardedVec<PendingDefunc> = guard_vec(alloc::vec::Vec::new());
+        let mut pending_entries: GuardedVec<ChaImplEntry> = guard_vec(alloc::vec::Vec::new());
         {
             let view = mb.func.view();
             for inst in 0..view.len() {
@@ -4370,8 +4275,7 @@ fn devirt_module_cha_and_pgo(
                 let cand_start = pending_entries.len();
                 let mut overflowed = false;
                 if let Some(method_off) = dynamic_method_offset(view, inst) {
-                    let mut seen_ids: GuardedVec<BodyId> =
-                        guard_vec(alloc::vec::Vec::new());
+                    let mut seen_ids: GuardedVec<BodyId> = guard_vec(alloc::vec::Vec::new());
                     for &ve in vtable_slots.iter() {
                         if ve.slot_offset == VtableSlotOffset::Method(method_off) && ve.sig_fp == fp
                         {
@@ -4468,8 +4372,7 @@ fn devirt_module_cha_and_pgo(
                         .with_default_policy(ClosedDefault::ColdIndirectFallback),
                     );
                 }
-                let (def_func, def_stats) =
-                    defunctionalize(mb.func.view(), sites.as_slice())?;
+                let (def_func, def_stats) = defunctionalize(mb.func.view(), sites.as_slice())?;
                 if def_stats.sites_defunctionalized > 0 || def_stats.sites_devirt_direct > 0 {
                     let _new = renumbered.insert(mb.id);
                     mb.func = def_func;
@@ -4532,7 +4435,6 @@ pub fn lto_optimize_module_opt_with_alloc_classifier(
     opts: OptLtoOpts,
     classify_alloc: impl Fn(BodyId, RefId) -> Option<AllocRole>,
 ) -> Result<ModuleLto, SimplifyError> {
-
     let pre_id_to_index = index_module(module)?;
     // Phase 0a: Whole-program automatic defunctionalization (`defunctionalize_auto`) BEFORE
     // CHA / call-graph construction so closed `CallIndirect` closures / `dyn Fn` combinators
@@ -4575,13 +4477,8 @@ pub fn lto_optimize_module_opt_with_alloc_classifier(
     // bottom-up SCC escape summaries.
     let profile =
         InputSiteWeights { input: weights, valid: |caller: BodyId| !renumbered.contains(&caller) };
-    let mut lto = lto_optimize_module_with_budget(
-        module,
-        &cha_overlay,
-        &profile,
-        policy,
-        opts.reg_budget,
-    )?;
+    let mut lto =
+        lto_optimize_module_with_budget(module, &cha_overlay, &profile, policy, opts.reg_budget)?;
 
     // Merge any CHA-synthesized `ImportedRef` entries into each `OptimizedBody::imported_refs`
     // so downstream callers resolving `RefId`s see them identically to inline-imported refs.
@@ -4829,7 +4726,6 @@ pub fn lto_optimize_module_opt_with_alloc_classifier(
 /// exact callee, signature and argument words and spell the tail as call + return.
 #[cfg(test)]
 pub(crate) fn for_eval(view: View<'_>) -> Func {
-
     use crate::simplify::dce::copy_remapped_checked;
     use crate::tests::must_ok;
 
@@ -5043,12 +4939,8 @@ mod tests {
             let mut module = OwnVec::new();
             module.push(ModuleBody { id: caller, func: driver });
             module.push(ModuleBody { id: callee, func: leaf.view().to_func_in() });
-            let out = must_ok(lto_optimize_module(
-                module,
-                &bank,
-                &NoWeights,
-                InlinePolicy::default(),
-            ));
+            let out =
+                must_ok(lto_optimize_module(module, &bank, &NoWeights, InlinePolicy::default()));
             let optimized = &out.bodies[0];
             let view = optimized.func.view();
             must_ok(verify(view));
@@ -5056,8 +4948,7 @@ mod tests {
             assert_eq!(optimized.read.contains(&callee), folded);
             if folded {
                 let expected = if returns_value { wide } else { 7 };
-                let Outcome::Returned(values) = must_ok(eval::run_in(view, &[], 10_000))
-                else {
+                let Outcome::Returned(values) = must_ok(eval::run_in(view, &[], 10_000)) else {
                     panic!("empty call did not return");
                 };
                 assert_eq!(values.as_slice(), &[Val::Int(expected)]);
@@ -5138,8 +5029,7 @@ mod tests {
         let callable = for_eval(fast);
         for x in [0, 15, 16, 41] {
             let args = [Val::Int(x)];
-            let before =
-                must_ok(eval::run_calls_in(original.view(), id, &args, 1000, &bank));
+            let before = must_ok(eval::run_calls_in(original.view(), id, &args, 1000, &bank));
             let view = if x < 16 { fast } else { callable.view() };
             let after = must_ok(eval::run_calls_in(view, id, &args, 1000, &overlay));
             assert_eq!(after, before, "input {x}");
@@ -5190,8 +5080,7 @@ mod tests {
 
         for &(nv, accv) in &[(0u64, 5u64), (1, 0), (10, 0), (25, 100)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(accv))];
-            let before =
-                must_ok(eval::run_calls_in(func.view(), self_id, &args, 100_000, &bank));
+            let before = must_ok(eval::run_calls_in(func.view(), self_id, &args, 100_000, &bank));
             let after = must_ok(eval::run_in(out.func.view(), &args, 100_000));
             assert_eq!(before, after, "tail-recursive sum mismatch on ({nv}, {accv})");
             let expected = accv + nv * (nv + 1) / 2;
@@ -5208,12 +5097,8 @@ mod tests {
         // Also verify `lto_optimize_module` itself eliminates the direct self-tail-call.
         let mut plain_module = OwnVec::with_capacity(1);
         plain_module.push(ModuleBody { id: self_id, func: func.view().to_func_in() });
-        let plain_lto = must_ok(lto_optimize_module(
-            plain_module,
-            &bank,
-            &NoWeights,
-            InlinePolicy::default(),
-        ));
+        let plain_lto =
+            must_ok(lto_optimize_module(plain_module, &bank, &NoWeights, InlinePolicy::default()));
         let plain_view = must_some_msg(plain_lto.bodies.first(), "one body").func.view();
         must_ok(verify(plain_view));
         let plain_calls = (0..plain_view.len()).filter(|&i| plain_view.op(i) == Op::Call).count();
@@ -5245,8 +5130,7 @@ mod tests {
         must_ok(verify(lto_view));
         let lto_calls = (0..lto_view.len()).filter(|&i| lto_view.op(i) == Op::Call).count();
         assert_eq!(lto_calls, 0, "expected lto_optimize_module_opt to eliminate self-tail-call");
-        let after_lto =
-            must_ok(eval::run_in(lto_view, &[Val::Int(25), Val::Int(100)], 100_000));
+        let after_lto = must_ok(eval::run_in(lto_view, &[Val::Int(25), Val::Int(100)], 100_000));
         assert_eq!(
             after_lto,
             must_ok(eval::run_calls_in(
@@ -5261,7 +5145,6 @@ mod tests {
 
     #[test]
     fn self_tce_divide_and_conquer_keeps_first_call_eliminates_tail_call_with_memmove_slot() {
-
         // Build `dc(ptr: PTR, lo: I64, hi: I64) -> ()`:
         //   if lo >= hi { return; }
         //   swap(ptr[lo], ptr[hi]) using a local non-escaping 8-byte StackSlot + Op::Memmove;
@@ -5449,7 +5332,6 @@ mod tests {
 
     #[test]
     fn lto_optimize_module_par_matches_sequential() {
-
         // Build a 4-body multi-level DAG:
         //   leaf(x)   = x + 7
         //   mid(x)    = leaf(x) * 3
@@ -5606,7 +5488,6 @@ mod tests {
 
     #[test]
     fn lto_optimize_module_par_matches_sequential_with_transitive_external_callback() {
-
         // Module contains `[A, B, C]` in that order (`A` at index 0, `B` at index 1, `C` at index 2).
         // `A(x)` calls external `E(x)` (not in module, provided by `Bodies::callee`), which calls
         // back into module body `B(x)`, which has a local stack-slot store/load simplified by
@@ -5752,13 +5633,8 @@ mod tests {
         let sites = CheckedSites { b_id, original_b: b_func.view() };
         let policy = InlinePolicy::default();
         let seq = must_ok(lto_optimize_module(seq_mod, &bank, &sites, policy));
-        let par = must_ok(lto_optimize_module_par(
-            par_mod,
-            &bank,
-            &sites,
-            policy,
-            &SequentialLtoRunner,
-        ));
+        let par =
+            must_ok(lto_optimize_module_par(par_mod, &bank, &sites, policy, &SequentialLtoRunner));
 
         assert_eq!(par.scc_count, seq.scc_count);
         assert_eq!(par.total_inlined_bodies, seq.total_inlined_bodies);
@@ -5783,7 +5659,6 @@ mod tests {
     #[test]
     fn internal_call_does_not_close_dispatch_to_external_vtables() {
         use crate::body::{Datum, DatumId, DatumReloc};
-
 
         // Single known caller `&dyn Trait` / `using` capability program with 1 concrete impl:
         //   impl_a(self_ptr: PTR, x: I64) -> I64 { *self_ptr + x * 3 + 5 }
@@ -5981,34 +5856,18 @@ mod tests {
         };
         for x in [0u64, 1, 7, 42, 1000] {
             let args = [Val::Int(u128::from(x))];
-            let before = must_ok(eval::run_calls_in(
-                root_func.view(),
-                root_id,
-                &args,
-                100_000,
-                &bank,
-            ));
-            let after = must_ok(eval::run_calls_in(
-                root_func.view(),
-                root_id,
-                &args,
-                100_000,
-                &adapted,
-            ));
+            let before =
+                must_ok(eval::run_calls_in(root_func.view(), root_id, &args, 100_000, &bank));
+            let after =
+                must_ok(eval::run_calls_in(root_func.view(), root_id, &args, 100_000, &adapted));
             assert_eq!(before, after, "guarded CHA mismatch for x={x}");
-            assert_eq!(
-                after,
-                Outcome::Returned(
-                    [Val::Int(u128::from(100 + x * 3 + 5))].to_vec()
-                )
-            );
+            assert_eq!(after, Outcome::Returned([Val::Int(u128::from(100 + x * 3 + 5))].to_vec()));
         }
     }
 
     #[test]
     fn bpg1_pic_emits_guarded_vtable_direct_call_and_inlines_dominant_impl_a() {
         use crate::inline::WithImported;
-
 
         // Two-impl `&dyn Trait` / `using` program:
         //   impl_a(self_ptr: PTR, x: I64) -> I64 { *self_ptr + x * 3 + 5 }   (95% hot in BPG1!)
@@ -6297,13 +6156,8 @@ mod tests {
             (1u64, 25u64, 100u64 + 25 * 7 + 11),
         ] {
             let args = [Val::Int(u128::from(which)), Val::Int(u128::from(x))];
-            let before = must_ok(eval::run_calls_in(
-                harness_func.view(),
-                harness_id,
-                &args,
-                100_000,
-                &bank,
-            ));
+            let before =
+                must_ok(eval::run_calls_in(harness_func.view(), harness_id, &args, 100_000, &bank));
             let after = must_ok(eval::run_calls_in(
                 harness_func.view(),
                 harness_id,
@@ -6312,10 +6166,7 @@ mod tests {
                 &adapted,
             ));
             assert_eq!(before, after, "BPG1 PIC eval mismatch for which={which}, x={x}");
-            assert_eq!(
-                after,
-                Outcome::Returned([Val::Int(u128::from(expected))].to_vec())
-            );
+            assert_eq!(after, Outcome::Returned([Val::Int(u128::from(expected))].to_vec()));
         }
     }
 
@@ -6332,12 +6183,14 @@ mod tests {
         assert_eq!(heap.pop(), Some((10, 3)));
         assert_eq!(heap.pop(), None);
 
-        let invalid = run_dag_sequential(0, &[], &[0], &[0], &[], |_, _| { let u = ::alloc::alloc::Global; u });
+        let invalid = run_dag_sequential(0, &[], &[0], &[0], &[], |_, _| {
+            let u = ::alloc::alloc::Global;
+            u
+        });
         assert!(invalid.is_err());
-        let invalid =
-            run_dag_sequential(2, &[0, 0], &[0, 1, 1], &[1], &[0, 1], |_, _| -> usize {
-                panic!("task ran before dependency validation")
-            });
+        let invalid = run_dag_sequential(2, &[0, 0], &[0, 1, 1], &[1], &[0, 1], |_, _| -> usize {
+            panic!("task ran before dependency validation")
+        });
         assert!(invalid.is_err());
 
         // Diamond DAG: 0 -> {1, 2} -> 3; priority(2) > priority(1) so 2 runs before 1.
@@ -6383,14 +6236,15 @@ mod tests {
         let cyc_off = [0u32, 1, 2];
         let cyc_dep = [1u32, 0];
         let cyc_prio = [1u64, 1];
-        let err =
-            run_dag_sequential(2, &cyc_deps, &cyc_off, &cyc_dep, &cyc_prio, |_, _| { let u = ::alloc::alloc::Global; u });
+        let err = run_dag_sequential(2, &cyc_deps, &cyc_off, &cyc_dep, &cyc_prio, |_, _| {
+            let u = ::alloc::alloc::Global;
+            u
+        });
         assert!(err.is_err(), "cyclic DAG must fail with SimplifyError::Refused");
     }
 
     #[test]
     fn lto_optimize_module_par_matches_sequential_on_skewed_dag_and_multi_node_scc() {
-
         // Construct a module with:
         // - leaf `L` (node 0): x + 3
         // - 8-node mutually-recursive SCC `R0..R7` (nodes 1..=8): each `Ri` calls `L` and `R_{(i+1)%8}`
@@ -6408,8 +6262,7 @@ mod tests {
             ids.push(BodyId(bytes));
         }
 
-        let mut funcs: alloc::vec::Vec<Func> =
-            alloc::vec::Vec::with_capacity(TOTAL_N);
+        let mut funcs: alloc::vec::Vec<Func> = alloc::vec::Vec::with_capacity(TOTAL_N);
         // Node 0: leaf(x) = x + 3
         {
             let mut b = Builder::<Full>::new(64);
@@ -6508,11 +6361,7 @@ mod tests {
             max_ready_frontier: core::sync::atomic::AtomicUsize,
         }
         impl LtoRunner for FrontierProbeRunner {
-            fn par_map<T: Send, F>(
-                &self,
-                count: usize,
-                f: F,
-            ) -> Result<OwnVec<T>, SimplifyError>
+            fn par_map<T: Send, F>(&self, count: usize, f: F) -> Result<OwnVec<T>, SimplifyError>
             where
                 F: Fn(usize) -> T + Sync,
             {
@@ -6580,8 +6429,7 @@ mod tests {
         let probe =
             FrontierProbeRunner { max_ready_frontier: core::sync::atomic::AtomicUsize::new(0) };
         let seq = must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy));
-        let par =
-            must_ok(lto_optimize_module_par(par_mod, &bank, &NoWeights, policy, &probe));
+        let par = must_ok(lto_optimize_module_par(par_mod, &bank, &NoWeights, policy, &probe));
 
         assert_eq!(par.scc_count, 3, "leaf + 8-node recursive ring + root = 3 SCCs");
         assert_eq!(par.scc_count, seq.scc_count);
@@ -6605,7 +6453,6 @@ mod tests {
 
     #[test]
     fn lto_unchanged_and_leaf_bodies_skip_redundant_simplify_rounds() {
-
         // Build 32 module bodies:
         // - 0..24: tiny leaf bodies (no calls/invokes -> Phase 2 skips inline, TCE, both simplify
         //   rounds, and summary recomputation).
@@ -6751,7 +6598,6 @@ mod tests {
 
     #[test]
     fn reg_pressure_aware_inlining_boosts_with_headroom_and_throttles_near_spill() {
-
         // 30-instruction pure non-folding leaf `work(x: i64) -> i64`.
         let work_func = {
             let mut b = Builder::<Full>::new(64);
@@ -6952,13 +6798,8 @@ mod tests {
             "throttled high-pressure loop must retain its call to avoid spills"
         );
 
-        let before = must_ok(eval::run_calls_in(
-            low_func.view(),
-            low_id,
-            &[Val::Int(4)],
-            100_000,
-            &bank,
-        ));
+        let before =
+            must_ok(eval::run_calls_in(low_func.view(), low_id, &[Val::Int(4)], 100_000, &bank));
         let after = must_ok(eval::run_in(opt_low.func.view(), &[Val::Int(4)], 100_000));
         assert_eq!(before, after);
     }

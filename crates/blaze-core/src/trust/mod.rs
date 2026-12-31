@@ -22,20 +22,16 @@
 //!
 //! Sizes are bounded before anything is kept ([`MOST_FILE`], [`MOST_ROOTS`], [`MOST_DER`]).
 
-use std::{
-    alloc::Allocator,
-    fmt,
-    path::PathBuf,
-};
+use std::{alloc::Allocator, fmt, path::PathBuf};
 
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "Security.framework and CoreFoundation calls, opened at first use")]
 pub mod macos;
+pub mod pem;
 #[cfg(target_os = "windows")]
 pub mod windows;
-pub mod pem;
 
 /// The most bytes of one bundle file read.
 pub(crate) const MOST_FILE: u64 = 16 << 20;
@@ -73,8 +69,6 @@ impl<A: Allocator + Clone> Roots<A> {
 }
 
 impl<A: Allocator> Roots<A> {
-
-
     pub(crate) fn is_empty(&self) -> bool {
         self.ends.is_empty()
     }
@@ -226,30 +220,44 @@ pub(crate) struct Places<'e> {
 /// The machine's roots, read now: the effect a driver answers on the first connection's
 /// asking, never at start.
 #[cfg(target_os = "macos")]
-pub(crate) fn system<A: Allocator + Clone>(_places: Places<'_>, alloc: A) -> Result<Roots<A>, TrustError> {
+pub(crate) fn system<A: Allocator + Clone>(
+    _places: Places<'_>,
+    alloc: A,
+) -> Result<Roots<A>, TrustError> {
     macos::roots(alloc)
 }
 
 /// The machine's roots, read now: the effect a driver answers on the first connection's
 /// asking, never at start.
 #[cfg(target_os = "linux")]
-pub(crate) fn system<A: Allocator + Clone>(places: Places<'_>, alloc: A) -> Result<Roots<A>, TrustError> {
+pub(crate) fn system<A: Allocator + Clone>(
+    places: Places<'_>,
+    alloc: A,
+) -> Result<Roots<A>, TrustError> {
     linux::roots(places, alloc)
 }
 
 /// The machine's roots, read now: the effect a driver answers on the first connection's
 /// asking, never at start.
 #[cfg(target_os = "windows")]
-pub(crate) fn system<A: Allocator + Clone>(_places: Places<'_>, alloc: A) -> Result<Roots<A>, TrustError> {
+pub(crate) fn system<A: Allocator + Clone>(
+    _places: Places<'_>,
+    alloc: A,
+) -> Result<Roots<A>, TrustError> {
     windows::roots(alloc)
 }
 
 /// Non-Linux/macOS/Windows targets refuse loudly until native OS root-store enumeration is wired.
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-pub(crate) fn system<A: Allocator + Clone>(_places: Places<'_>, _alloc: A) -> Result<Roots<A>, TrustError> {
+pub(crate) fn system<A: Allocator + Clone>(
+    _places: Places<'_>,
+    _alloc: A,
+) -> Result<Roots<A>, TrustError> {
     Err(TrustError {
         looked: [Looked {
-            place: Place::System("native OS root certificate store (not implemented for this target)"),
+            place: Place::System(
+                "native OS root certificate store (not implemented for this target)",
+            ),
             why: Why::Missing { symbol: None },
         }]
         .into(),

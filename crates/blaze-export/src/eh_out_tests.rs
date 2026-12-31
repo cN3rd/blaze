@@ -23,18 +23,20 @@
 //!   FDE's offset in `__eh_frame` in the low 24 bits; regular second-level pages
 //!   (`UNWIND_SECOND_LEVEL_REGULAR`, 2) of (function offset, encoding).
 
-use blaze_code::record::{Space, Symbol, Target};
-use blaze_code::unwind::{Action, Frame, Row};
+use crate::tests::guard_bytes;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::fmt::Write as _;
-use crate::tests::guard_bytes;
+use blaze_code::record::{Space, Symbol, Target};
+use blaze_code::unwind::{Action, Frame, Row};
 use blaze_tier::record::{
-    BasicDeclares, Emitted, FormError, RecordBytes, Reloc, RelocKind, declare, encoded, read as read_v2,
-    seal,
+    BasicDeclares, Emitted, FormError, RecordBytes, Reloc, RelocKind, declare, encoded,
+    read as read_v2, seal,
 };
+use core::fmt::Write as _;
 
-use super::{COMPACT_DWARF, COMPACT_FRAME, EhSections, ROOM_SLACK, TABLES_ALIGN, eh_room, eh_sections};
+use super::{
+    COMPACT_DWARF, COMPACT_FRAME, EhSections, ROOM_SLACK, TABLES_ALIGN, eh_room, eh_sections,
+};
 use crate::error::ExportError;
 use crate::export::{Panics, export_records};
 use crate::input::{Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier};
@@ -56,7 +58,11 @@ fn read_i64(bytes: &[u8], at: &mut usize) -> Result<i64, leb128::read::Error> {
 }
 
 fn members_of<'a>(records: &'a [RecordBytes; 3]) -> Result<[Member<'a>; 3], FormError> {
-    Ok(functions_of(records)?.map(|f| Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) }))
+    Ok(functions_of(records)?.map(|f| Member {
+        symbol: f.symbol,
+        record: f.record,
+        tier: Some(f.tier),
+    }))
 }
 
 const STP: u32 = 0xA9BF_7BFD; // stp x29, x30, [sp, #-16]!
@@ -84,20 +90,50 @@ fn sym(name: &str) -> Symbol {
 
 /// A sealed, encoded `bzcode10` record of `code` with GOT call/load sites `(at, target)`, calls
 /// of C names, and (when `frame` is given) its unwind rows.
-fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> Result<RecordBytes, FormError> {
+fn rec(
+    code: &[u32],
+    sites: &[(u32, Target)],
+    outside: &[(u32, &str)],
+    frame: Option<Frame>,
+    rows: &[Row],
+) -> Result<RecordBytes, FormError> {
     let mut r = Emitted::new();
     for &inst in code {
         r.code.extend_from_slice(&inst.to_le_bytes());
     }
     for &(at, target) in sites {
         let index = r.target(target);
-        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+        r.relocs.push(Reloc {
+            at,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: index,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: at + 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: index,
+            addend: 0,
+        });
     }
     for &(at, name) in outside {
         let index = r.outside(name);
-        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+        r.relocs.push(Reloc {
+            at,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: index,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: at + 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: index,
+            addend: 0,
+        });
     }
     if let Some(frame) = frame {
         r.unwind_frame = Some(frame);
@@ -111,7 +147,10 @@ fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Op
 /// exception through `_Unwind_RaiseException`), `personality` (no frame description).
 fn records() -> Result<[RecordBytes; 3], FormError> {
     let main = rec(
-        &[STP, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, MOV_W0_1, B_PLUS_8, MOV_W0_42, ADRP_X16, LDR_X16, BLR_X16],
+        &[
+            STP, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, MOV_W0_1, B_PLUS_8, MOV_W0_42, ADRP_X16,
+            LDR_X16, BLR_X16,
+        ],
         &[(8, Target { space: Space::Func, symbol: sym("thrower") })],
         &[(32, "exit")],
         Some(Frame::PLAIN),
@@ -132,13 +171,39 @@ fn functions_of<'a>(records: &'a [RecordBytes; 3]) -> Result<[RecordFunction<'a>
     let [main, thrower, personality] = records;
     Ok([
         RecordFunction { symbol: sym("main"), record: read_v2(main.as_slice())?, tier: Tier::Fast },
-        RecordFunction { symbol: sym("thrower"), record: read_v2(thrower.as_slice())?, tier: Tier::Fast },
-        RecordFunction { symbol: sym("personality"), record: read_v2(personality.as_slice())?, tier: Tier::Fast },
+        RecordFunction {
+            symbol: sym("thrower"),
+            record: read_v2(thrower.as_slice())?,
+            tier: Tier::Fast,
+        },
+        RecordFunction {
+            symbol: sym("personality"),
+            record: read_v2(personality.as_slice())?,
+            tier: Tier::Fast,
+        },
     ])
 }
 
-fn program<'r>(functions: &'r [RecordFunction<'r>], personality: Option<Symbol>) -> RecordsProgramIn<'r> {
-    RecordsProgramIn { name: "unwinds", functions, data: &[], entry: Entry::CMain { main: sym("main") }, panic: Panic::Unwind, personality, tls: None, profile: None, natives: None, exports: &[], inits: &[], bootstrap_init: None, symbol_names: &[], producer: None }
+fn program<'r>(
+    functions: &'r [RecordFunction<'r>],
+    personality: Option<Symbol>,
+) -> RecordsProgramIn<'r> {
+    RecordsProgramIn {
+        name: "unwinds",
+        functions,
+        data: &[],
+        entry: Entry::CMain { main: sym("main") },
+        panic: Panic::Unwind,
+        personality,
+        tls: None,
+        profile: None,
+        natives: None,
+        exports: &[],
+        inits: &[],
+        bootstrap_init: None,
+        symbol_names: &[],
+        producer: None,
+    }
 }
 
 fn get32(b: &[u8], at: usize) -> u32 {
@@ -237,7 +302,13 @@ fn read_eh_frame(b: &[u8], section_at: u64) -> crate::TestResult<Vec<FdeRead>> {
                     None
                 }
             };
-            fdes.push(FdeRead { offset: u32::try_from(at)?, pc_begin, pc_range, personality: cie.personality, lsda });
+            fdes.push(FdeRead {
+                offset: u32::try_from(at)?,
+                pc_begin,
+                pc_range,
+                personality: cie.personality,
+                lsda,
+            });
         }
         at += 4 + len;
     }
@@ -275,7 +346,10 @@ fn home(laid: &Laid<'_>, name: &str) -> crate::TestResult<(u64, u64)> {
 
 /// The checks shared by both platforms; returns the FDEs read back.
 fn read_back(laid: &Laid<'_>, eh: &EhSections) -> crate::TestResult<Vec<FdeRead>> {
-    assert!(eh.eh_frame_at >= laid.text_end() && eh.end() <= laid.const_at, "the tables sit between the code and the const region");
+    assert!(
+        eh.eh_frame_at >= laid.text_end() && eh.end() <= laid.const_at,
+        "the tables sit between the code and the const region"
+    );
     let fdes = read_eh_frame(&eh.eh_frame, eh.eh_frame_at)?;
     let (main_at, main_len) = home(laid, "main")?;
     let (thrower_at, thrower_len) = home(laid, "thrower")?;
@@ -294,18 +368,32 @@ fn read_back(laid: &Laid<'_>, eh: &EhSections) -> crate::TestResult<Vec<FdeRead>
     assert_eq!(main.personality, Some(personality_at), "main's CIE names the personality routine");
     let lsda = main.lsda.ok_or("main lands, so its FDE points to an LSDA")?;
     let except_end = eh.except_tab_at + crate::par::usize_to_u64(eh.except_tab.len());
-    assert!(lsda >= eh.except_tab_at && lsda < except_end, "the LSDA pointer points into except_tab");
+    assert!(
+        lsda >= eh.except_tab_at && lsda < except_end,
+        "the LSDA pointer points into except_tab"
+    );
     let rows = read_lsda(&eh.except_tab, usize::try_from(lsda - eh.except_tab_at)?)?;
-    assert_eq!(&rows[..], &[(MAIN_ROW.start, MAIN_ROW.len, MAIN_ROW.landing, 0)], "the call site equals main's cleanup row");
+    assert_eq!(
+        &rows[..],
+        &[(MAIN_ROW.start, MAIN_ROW.len, MAIN_ROW.landing, 0)],
+        "the call site equals main's cleanup row"
+    );
     drop(rows);
     if eh.platform != Platform::MacosArm64 {
-        let thrower = fdes.iter().find(|f| f.pc_begin == thrower_at).ok_or("an FDE covers thrower")?;
-        assert_eq!((thrower.pc_range, thrower.personality, thrower.lsda), (thrower_len, None, None));
+        let thrower =
+            fdes.iter().find(|f| f.pc_begin == thrower_at).ok_or("an FDE covers thrower")?;
+        assert_eq!(
+            (thrower.pc_range, thrower.personality, thrower.lsda),
+            (thrower_len, None, None)
+        );
     }
     Ok(fdes)
 }
 
-fn laid_tables(platform: Platform, check_index: impl Fn(&Laid<'_>, &EhSections, &[FdeRead]) -> crate::TestResult) -> crate::TestResult {
+fn laid_tables(
+    platform: Platform,
+    check_index: impl Fn(&Laid<'_>, &EhSections, &[FdeRead]) -> crate::TestResult,
+) -> crate::TestResult {
     {
         let records = records()?;
         let members = members_of(&records)?;
@@ -347,7 +435,11 @@ fn eh_out_macho_tables_describe_every_row() -> crate::TestResult {
             let (thrower_at, _) = home(laid, "thrower")?;
             if at == main_at {
                 let fde = fdes.iter().find(|f| f.pc_begin == main_at).ok_or("missing main FDE")?;
-                assert_eq!(encoding, COMPACT_DWARF | fde.offset, "main has an LSDA: DWARF mode, naming its FDE");
+                assert_eq!(
+                    encoding,
+                    COMPACT_DWARF | fde.offset,
+                    "main has an LSDA: DWARF mode, naming its FDE"
+                );
                 seen += 1;
             } else if at == thrower_at {
                 assert_eq!(encoding, COMPACT_FRAME, "thrower's plain frame is compact frame mode");
@@ -357,8 +449,18 @@ fn eh_out_macho_tables_describe_every_row() -> crate::TestResult {
             }
         }
         assert_eq!(seen, 2);
-        let last = laid.placed.iter().filter(|p| !p.folded).map(|p| p.at + p.len).max().ok_or("no placed function")?;
-        assert_eq!(u64::from(get32(u, index_at + 12)), last, "the sentinel ends at the last function's end");
+        let last = laid
+            .placed
+            .iter()
+            .filter(|p| !p.folded)
+            .map(|p| p.at + p.len)
+            .max()
+            .ok_or("no placed function")?;
+        assert_eq!(
+            u64::from(get32(u, index_at + 12)),
+            last,
+            "the sentinel ends at the last function's end"
+        );
         Ok(())
     })
 }
@@ -370,7 +472,11 @@ fn eh_out_elf_tables_describe_every_row() -> crate::TestResult {
         let h = &eh.eh_frame_hdr;
         let hdr = eh.eh_frame_hdr_at;
         assert!(eh.unwind_info.is_empty());
-        assert_eq!(&h[..4], &[1, 0x1b, 0x03, 0x3b], "version 1, pcrel|sdata4, udata4, datarel|sdata4");
+        assert_eq!(
+            &h[..4],
+            &[1, 0x1b, 0x03, 0x3b],
+            "version 1, pcrel|sdata4, udata4, datarel|sdata4"
+        );
         assert_eq!(pcrel(h, 4, hdr)?, eh.eh_frame_at, "eh_frame_ptr points at eh_frame");
         let count = usize::try_from(get32(h, 8))?;
         assert_eq!(count, fdes.len());
@@ -380,7 +486,10 @@ fn eh_out_elf_tables_describe_every_row() -> crate::TestResult {
             let fde = relative(h, 16 + 8 * k, hdr)?;
             assert!(loc >= last, "the table is sorted by initial location");
             last = loc;
-            let read = fdes.iter().find(|f| eh.eh_frame_at + u64::from(f.offset) == fde).ok_or("each entry names an FDE")?;
+            let read = fdes
+                .iter()
+                .find(|f| eh.eh_frame_at + u64::from(f.offset) == fde)
+                .ok_or("each entry names an FDE")?;
             assert_eq!(read.pc_begin, loc, "and that FDE begins at the entry's location");
         }
         Ok(())
@@ -414,9 +523,16 @@ fn eh_out_the_room_is_the_measure_and_a_byte_short_is_refused_by_type() -> crate
             let eh = eh_sections(&laid, &members, personality, platform)?;
             let start = crate::error::up(laid.text_end(), TABLES_ALIGN)?;
             assert_eq!(eh.eh_frame_at, start, "the first table starts aligned after the code");
-            assert_eq!(eh.end() - start, room - ROOM_SLACK, "every function placed: the tables are exactly the measure from their start");
+            assert_eq!(
+                eh.end() - start,
+                room - ROOM_SLACK,
+                "every function placed: the tables are exactly the measure from their start"
+            );
             let need = eh.end() - laid.text_end();
-            assert!(need <= room && laid.const_at - laid.text_end() >= need, "the page the const region starts on holds them");
+            assert!(
+                need <= room && laid.const_at - laid.text_end() >= need,
+                "the page the const region starts on holds them"
+            );
 
             laid.tables_room = need - 1;
             let refused = match eh_sections(&laid, &members, personality, platform) {
@@ -446,7 +562,8 @@ fn eh_out_a_landing_row_without_personality_is_refused() -> crate::TestResult {
         let records = records()?;
         let functions = functions_of(&records)?;
         let mut out = guard_bytes(Vec::new());
-        let Err(error) = export_records(&program(&functions, None), Platform::MacosArm64, &mut out) else {
+        let Err(error) = export_records(&program(&functions, None), Platform::MacosArm64, &mut out)
+        else {
             panic!("a landing row was exported with no personality routine");
         };
         assert_eq!(error, ExportError::NoPersonality { symbol: sym("main") });
@@ -465,7 +582,8 @@ fn eh_out_export_reports_and_checks() -> crate::TestResult {
         let functions = functions_of(&records)?;
         for platform in [Platform::MacosArm64, Platform::LinuxArm64] {
             let mut out = guard_bytes(Vec::new());
-            let exported = export_records(&program(&functions, Some(sym("personality"))), platform, &mut out)?;
+            let exported =
+                export_records(&program(&functions, Some(sym("personality"))), platform, &mut out)?;
             assert_eq!(exported.panics, Panics::Unwind { functions: 2 });
             let checked = match platform {
                 Platform::MacosArm64 => check::macho(&out).map(|_| ()),

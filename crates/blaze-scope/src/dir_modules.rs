@@ -1,17 +1,17 @@
 //! Opt-in directory children for a single fragment or a whole crate walk.
 
-
-use hashbrown::HashMap;
-use hashbrown::HashSet;
-use blaze_ids::id::{CrateItemKey, ItemKey};
 use crate::resolve::ScopeStorage;
-use blaze_surface::{ChildModDecl, DirModule, DirModuleError, WrittenVis};
 use alloc::string::String;
 use alloc::vec::Vec;
+use blaze_ids::id::{CrateItemKey, ItemKey};
+use blaze_surface::{ChildModDecl, DirModule, DirModuleError, WrittenVis};
+use hashbrown::HashMap;
+use hashbrown::HashSet;
 
 use crate::task::{
     Cfg, Files, Fragment, Loc, LowerCx, Lowered, MOST_MODULES, Module, Tree, WalkNote, Walked,
-    file_attrs, inventory_target, joined, key_of, lower, module_candidates, pop_dir, read_item_attrs, unraw,
+    file_attrs, inventory_target, joined, key_of, lower, module_candidates, pop_dir,
+    read_item_attrs, unraw,
 };
 
 /// The fragment has insufficient source positions for its implicit children.
@@ -62,8 +62,7 @@ pub fn lower_with_dir_modules<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
             }
         }
     }
-    let tree = claims.discover(paths)
-        .map_err(LowerDirModulesError::Discovery)?;
+    let tree = claims.discover(paths).map_err(LowerDirModulesError::Discovery)?;
     finish_lowering(lower(cx, fragment, bump), tree.children(parent_dir), key)
 }
 
@@ -88,7 +87,8 @@ impl<'t> Lowered<'t> {
         mut key: impl FnMut(DirModule<'t>) -> ItemKey,
     ) -> Result<(), PositionOverflow> {
         let decls = &self.decls;
-        let written = decls.mods.iter().map(|m| m.name).chain(self.reserved_mod_names.iter().copied());
+        let written =
+            decls.mods.iter().map(|m| m.name).chain(self.reserved_mod_names.iter().copied());
         let names = WrittenNames::new(written);
         let missing = children.iter().copied().filter(|child| !names.contains(child.name));
         self.lower_with_dir_modules(missing, |child| (child.name, key(child), false))
@@ -107,7 +107,10 @@ impl<'t> Lowered<'t> {
             return Ok(());
         }
         let decls = &mut self.decls;
-        let last = decls.mods.iter().map(|m| m.pos)
+        let last = decls
+            .mods
+            .iter()
+            .map(|m| m.pos)
             .chain(decls.uses.iter().map(|u| u.pos))
             .chain(decls.extern_crates.iter().map(|e| e.pos))
             .chain(decls.macro_rules.iter().map(|r| r.pos))
@@ -154,7 +157,11 @@ struct Claims<'a> {
 
 impl<'a> Claims<'a> {
     fn new(root: &'a str) -> Self {
-        Self { root, paths: HashSet::with_hasher(foldhash::fast::FixedState::default()), slots: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
+        Self {
+            root,
+            paths: HashSet::with_hasher(foldhash::fast::FixedState::default()),
+            slots: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+        }
     }
 
     fn file<'f>(&self, target: &'f str) -> Option<&'f str> {
@@ -173,9 +180,10 @@ impl<'a> Claims<'a> {
         }
     }
 
-    fn discover<'t>(&self, paths: &[&'t str])
-        -> Result<blaze_surface::DirModules<'t>, DirModuleError<'t>>
-    {
+    fn discover<'t>(
+        &self,
+        paths: &[&'t str],
+    ) -> Result<blaze_surface::DirModules<'t>, DirModuleError<'t>> {
         let mut candidates = Vec::with_capacity(paths.len());
         for file in paths {
             if self.paths.contains(relative(file)) {
@@ -231,7 +239,9 @@ impl<'t, 'a> DirWalk<'t, 'a> {
             children: HashMap::with_hasher(foldhash::fast::FixedState::default()),
         };
         walk.owners.push(ClaimOwner {
-            parent: None, next_parent: None, targets: Vec::new(),
+            parent: None,
+            next_parent: None,
+            targets: Vec::new(),
             slots: Vec::new(),
         });
         // Index without validating identifiers. A parent file must get to
@@ -244,7 +254,9 @@ impl<'t, 'a> DirWalk<'t, 'a> {
             let mut path = stem.strip_suffix("/mod").unwrap_or(stem);
             for depth in 0..=path.matches('/').count() {
                 let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-                walk.inventory.entry(parent).or_insert_with(|| Vec::new())
+                walk.inventory
+                    .entry(parent)
+                    .or_insert_with(|| Vec::new())
                     .push((name, depth, file));
                 path = parent;
             }
@@ -292,11 +304,17 @@ impl<'t, 'a> DirWalk<'t, 'a> {
 
     /// A plain declaration also owns the directory-only fallback at this level.
     pub(crate) fn claim_plain(
-        &mut self, at: usize, dir: &str, name: &str, candidates: &[String; 4],
+        &mut self,
+        at: usize,
+        dir: &str,
+        name: &str,
+        candidates: &[String; 4],
     ) {
         let Some(&id) = self.current.get(&at) else { return };
         let Some(node) = self.owners.get_mut(id) else { return };
-        let parent = if dir == self.claims.root { "" } else {
+        let parent = if dir == self.claims.root {
+            ""
+        } else {
             let Some(parent) = self.claims.file(dir) else { return };
             parent
         };
@@ -323,11 +341,13 @@ impl<'t, 'a> DirWalk<'t, 'a> {
             }
         }
         for node in self.owners.iter_mut() {
-            node.parent = node.next_parent.take().or_else(|| {
-                node.parent.filter(|&parent| visited.get(parent) == Some(&false))
-            });
+            node.parent = node
+                .next_parent
+                .take()
+                .or_else(|| node.parent.filter(|&parent| visited.get(parent) == Some(&false)));
         }
-        if self.claims.paths.is_empty() && self.claims.slots.is_empty()
+        if self.claims.paths.is_empty()
+            && self.claims.slots.is_empty()
             && self.owners.iter().all(|node| node.targets.is_empty() && node.slots.is_empty())
         {
             self.previous.clear();
@@ -339,8 +359,7 @@ impl<'t, 'a> DirWalk<'t, 'a> {
         for (at, module) in self.owners.iter().enumerate() {
             remaining.push(usize::from(module.parent.is_some()));
             if let Some(parent) = module.parent {
-                edges.entry(parent).or_insert_with(|| Vec::new())
-                    .push(Requirement::Parent(at));
+                edges.entry(parent).or_insert_with(|| Vec::new()).push(Requirement::Parent(at));
             } else {
                 // Only the root is reachable without a structural parent.
                 ready.push((at, at == 0));
@@ -355,7 +374,9 @@ impl<'t, 'a> DirWalk<'t, 'a> {
                         *count += 1;
                     }
                 }
-                edges.entry(at).or_insert_with(|| Vec::new())
+                edges
+                    .entry(at)
+                    .or_insert_with(|| Vec::new())
                     .push(Requirement::Claim(file, target));
             }
         }
@@ -363,7 +384,13 @@ impl<'t, 'a> DirWalk<'t, 'a> {
         while let Some((at, reachable)) = ready.pop() {
             if let Some(owner) = self.owners.get(at).filter(|_| reachable) {
                 for (dir, name) in &owner.slots {
-                    fresh.slots.entry(dir.clone()).or_insert_with(|| HashSet::with_hasher(foldhash::fast::FixedState::default())).insert(name.clone());
+                    fresh
+                        .slots
+                        .entry(dir.clone())
+                        .or_insert_with(|| {
+                            HashSet::with_hasher(foldhash::fast::FixedState::default())
+                        })
+                        .insert(name.clone());
                 }
             }
             let Some(outgoing) = edges.get(&at) else { continue };
@@ -387,9 +414,7 @@ impl<'t, 'a> DirWalk<'t, 'a> {
                 }
             }
         }
-        let same = |claims: &Claims<'a>| {
-            claims.paths == fresh.paths && claims.slots == fresh.slots
-        };
+        let same = |claims: &Claims<'a>| claims.paths == fresh.paths && claims.slots == fresh.slots;
         // A changed claim can restore a file parent that shadows a provisional cycle.
         if same(&self.claims) {
             self.previous.clear();
@@ -413,8 +438,13 @@ impl<'t, 'a> DirWalk<'t, 'a> {
     }
 
     pub(crate) fn append<F: Files<'t> + ?Sized>(
-        &mut self, tree: &mut Tree<'t>, at: usize, depth: usize, files: &F,
-        cfg: &Cfg<'_>, krate: CrateItemKey,
+        &mut self,
+        tree: &mut Tree<'t>,
+        at: usize,
+        depth: usize,
+        files: &F,
+        cfg: &Cfg<'_>,
+        krate: CrateItemKey,
     ) {
         let Some(parent) = tree.modules.get(at) else { return };
         let Some(&parent_owner) = self.current.get(&at) else { return };
@@ -458,7 +488,9 @@ impl<'t, 'a> DirWalk<'t, 'a> {
             for &(_, _, source) in direct {
                 if unclaimed(&source) {
                     candidates.push(source);
-                } else if let Some(node) = self.implicit.get(relative(source))
+                } else if let Some(node) = self
+                    .implicit
+                    .get(relative(source))
                     .and_then(|&owner| self.owners.get_mut(owner))
                 {
                     node.next_parent = Some(parent_owner);
@@ -467,17 +499,16 @@ impl<'t, 'a> DirWalk<'t, 'a> {
             // This is a provisional edge only. A sibling may still claim an
             // invalid spelling. validate() checks every unclaimed source,
             // including those that supplied no edge, before lowering.
-            let edge = |sources: &[&'t str]| {
-                match blaze_surface::discover_dir_modules(sources) {
-                    Ok(found) => found.children(&path).first().copied(),
-                    Err(DirModuleError::InvalidIdentifier { .. }
-                        | DirModuleError::InvalidPath { .. }
-                        | DirModuleError::Duplicate { .. }) => None,
-                }
+            let edge = |sources: &[&'t str]| match blaze_surface::discover_dir_modules(sources) {
+                Ok(found) => found.children(&path).first().copied(),
+                Err(
+                    DirModuleError::InvalidIdentifier { .. }
+                    | DirModuleError::InvalidPath { .. }
+                    | DirModuleError::Duplicate { .. },
+                ) => None,
             };
             let child = if candidates.is_empty() {
-                descendants.iter().map(|row| row.2).filter(unclaimed)
-                    .find_map(|file| edge(&[file]))
+                descendants.iter().map(|row| row.2).filter(unclaimed).find_map(|file| edge(&[file]))
             } else {
                 edge(&candidates)
             };
@@ -485,9 +516,13 @@ impl<'t, 'a> DirWalk<'t, 'a> {
                 // A directory can disappear solely because all its valid
                 // descendants were claimed. Retain its subtree in that case.
                 if candidates.is_empty() && !self.directories.is_empty() {
-                    let directory = descendants.iter().map(|row| row.2)
-                        .filter(|file| !unclaimed(file)).find_map(|file| edge(&[file]));
-                    if let Some(node) = directory.and_then(|dir| self.directories.get(dir.path))
+                    let directory = descendants
+                        .iter()
+                        .map(|row| row.2)
+                        .filter(|file| !unclaimed(file))
+                        .find_map(|file| edge(&[file]));
+                    if let Some(node) = directory
+                        .and_then(|dir| self.directories.get(dir.path))
                         .and_then(|&owner| self.owners.get_mut(owner))
                     {
                         node.next_parent = Some(parent_owner);
@@ -535,7 +570,9 @@ impl<'t, 'a> DirWalk<'t, 'a> {
             };
             if owner == next {
                 self.owners.push(ClaimOwner {
-                    parent: None, next_parent: None, targets: Vec::new(),
+                    parent: None,
+                    next_parent: None,
+                    targets: Vec::new(),
                     slots: Vec::new(),
                 });
                 self.previous.clear();
@@ -546,8 +583,14 @@ impl<'t, 'a> DirWalk<'t, 'a> {
             self.current.insert(tree.modules.len(), owner);
             tree.modules.push(Module {
                 key: module,
-                parent: Some(at), name: Some(child.name), file: id, item: None,
-                dir, path_dir, path, no_implicit_prelude: attrs.no_implicit_prelude,
+                parent: Some(at),
+                name: Some(child.name),
+                file: id,
+                item: None,
+                dir,
+                path_dir,
+                path,
+                no_implicit_prelude: attrs.no_implicit_prelude,
                 macro_use: attrs.macro_use,
             });
             accepted.push((child.name, module, attrs.macro_use));
@@ -591,8 +634,10 @@ impl<'t> WrittenNames<'t> {
 
     fn contains(&self, name: &str) -> bool {
         self.ascii.binary_search(&name).is_ok()
-            || self.non_ascii.iter().any(|w| unicode_normalization::UnicodeNormalization::nfd(*w)
-                .eq(unicode_normalization::UnicodeNormalization::nfd(name)))
+            || self.non_ascii.iter().any(|w| {
+                unicode_normalization::UnicodeNormalization::nfd(*w)
+                    .eq(unicode_normalization::UnicodeNormalization::nfd(name))
+            })
     }
 }
 

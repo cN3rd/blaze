@@ -65,12 +65,19 @@ fn main() {}
 #[test]
 fn send_depends_on_captures_and_suspended_state() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/eb6/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "eb6", dir: "/eb6/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "eb6",
+        dir: "/eb6/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture and standard library");
     let crates = inputs.crates();
@@ -79,16 +86,29 @@ fn send_depends_on_captures_and_suspended_state() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     for (name, send) in [
-        ("captures", true), ("captures_rc", false), ("only_returns_rc", true),
-        ("borrows_cell", false), ("owns_cell", true), ("holds_rc", false),
-        ("holds_byte", true), ("stores_closure_output", true), ("stores_non_send_output", false),
-        ("returned_byte", true), ("returned_rc", false),
+        ("captures", true),
+        ("captures_rc", false),
+        ("only_returns_rc", true),
+        ("borrows_cell", false),
+        ("owns_cell", true),
+        ("holds_rc", false),
+        ("holds_byte", true),
+        ("stores_closure_output", true),
+        ("stores_non_send_output", false),
+        ("returned_byte", true),
+        ("returned_rc", false),
     ] {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| {
-            (names.item_text(key)?.name == Some(name)).then_some(key)
-        }), "fixture body");
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            "fixture body",
+        );
         let (v, _) = world.check_borrows(BodyRef::Free(key));
-        assert!(v.refused.is_none() && v.gaps.is_empty() && v.undecided.is_empty(), "{name}: {v:?}");
+        assert!(
+            v.refused.is_none() && v.gaps.is_empty() && v.undecided.is_empty(),
+            "{name}: {v:?}"
+        );
         if send {
             assert!(v.is_clean() && v.reads.is_some(), "{name}: {v:?}");
             println!("{name}: clean");

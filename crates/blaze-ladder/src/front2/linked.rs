@@ -41,9 +41,16 @@ impl core::fmt::Display for RootsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             RootsError::NoSuchCrate { krate, crates } => {
-                write!(f, "a program's root is crate {krate}, and the names hold {crates} crates (front2 linked.rs)")
+                write!(
+                    f,
+                    "a program's root is crate {krate}, and the names hold {crates} crates (front2 linked.rs)"
+                )
             }
-            RootsError::NoCrateOf { root } => write!(f, "a program's root {:#x} is of no crate of the names (front2 linked.rs)", root.0),
+            RootsError::NoCrateOf { root } => write!(
+                f,
+                "a program's root {:#x} is of no crate of the names (front2 linked.rs)",
+                root.0
+            ),
         }
     }
 }
@@ -80,7 +87,9 @@ impl Linked {
             |at, link| {
                 let missing = RootsError::NoSuchCrate { krate: at, crates: crates.len() };
                 let c = crates.get(at).ok_or(missing)?;
-                let externs = graph.try_externs(CrateId(u32::try_from(at).map_err(|_| missing)?), c.root_attrs).ok_or(missing)?;
+                let externs = graph
+                    .try_externs(CrateId(u32::try_from(at).map_err(|_| missing)?), c.root_attrs)
+                    .ok_or(missing)?;
                 for dep in externs.prelude.iter() {
                     link(dep.krate.index());
                 }
@@ -98,7 +107,12 @@ impl Linked {
                 }
                 Ok::<(), RootsError>(())
             },
-            |i| crates.get(i).map(|c| c.implicit.proc_macro).ok_or(RootsError::NoSuchCrate { krate: i, crates: crates.len() }),
+            |i| {
+                crates
+                    .get(i)
+                    .map(|c| c.implicit.proc_macro)
+                    .ok_or(RootsError::NoSuchCrate { krate: i, crates: crates.len() })
+            },
         );
         closure?
     }

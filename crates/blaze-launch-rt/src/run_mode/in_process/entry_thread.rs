@@ -4,7 +4,10 @@
 use std::thread;
 
 /// Join explicitly. Returning from the entry closure alone does not end the OS thread.
-pub(crate) fn run<R: Send>(stack_bytes: usize, entry: impl FnOnce() -> R + Send) -> Result<R, &'static str> {
+pub(crate) fn run<R: Send>(
+    stack_bytes: usize,
+    entry: impl FnOnce() -> R + Send,
+) -> Result<R, &'static str> {
     thread::scope(|scope| {
         let handle = thread::Builder::new()
             .name("blaze-jit-inproc-main".to_owned())
@@ -40,7 +43,8 @@ fn large_caller_joins_guest_tls_before_shutdown() {
                 let guest = Guest(Arc::clone(&dropped));
                 GUEST.with(|cell| assert!(cell.set(guest).is_ok()));
                 7
-            }).expect("guest");
+            })
+            .expect("guest");
             assert_eq!(status, 7);
             assert!(dropped.load(Ordering::Acquire), "guest TLS still live at control shutdown");
         })

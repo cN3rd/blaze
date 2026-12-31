@@ -21,8 +21,8 @@
 //! When the body's words add a head or constant path, a fourth field keeps the original
 //! reason for grouping across heads.
 
-pub(crate) use blaze_driver::head_notes::{MOST_GROUPS, RootKind, leak, seed_words};
 use blaze_driver::head_notes as notes;
+pub(crate) use blaze_driver::head_notes::{MOST_GROUPS, RootKind, leak, seed_words};
 use core::fmt;
 
 use blaze_drive::Name;
@@ -30,7 +30,10 @@ use blaze_drive::cells::Cell;
 use blaze_ladder::front2::consts::ConstFail;
 use blaze_ladder::front2::heads::{HeadError, Variant, Want};
 use blaze_ladder::front2::source::{NamesSource, Records};
-use blaze_ladder::front2::tables::head::{CellFailure, ConstRefused, FreezeError, FreezeFailure, HeadDone, MOST_MAKING, NotTheirs, SeededHeads, want_bytes};
+use blaze_ladder::front2::tables::head::{
+    CellFailure, ConstRefused, FreezeError, FreezeFailure, HeadDone, MOST_MAKING, NotTheirs,
+    SeededHeads, want_bytes,
+};
 use blaze_ladder::front2::types::Why;
 use blaze_ladder::resolve::ResolveError;
 
@@ -76,7 +79,9 @@ impl Failed {
     /// This request's refusals and, for each head task this request did not enter, the head
     /// notes of its block in the last lines record (the row stood, so its block holds).
     pub(crate) fn of(heads: &HeadsStage, last: Option<&Last<'_>>) -> Result<Failed, CliError> {
-        let full = CliError::Text { what: "more heads failed than a request keeps (engine_head_notes.rs `MOST_FAILED`)" };
+        let full = CliError::Text {
+            what: "more heads failed than a request keeps (engine_head_notes.rs `MOST_FAILED`)",
+        };
         let mut rows: std::vec::Vec<Refused> = std::vec::Vec::new();
         if heads.refused.len() > MOST_FAILED {
             return Err(full);
@@ -84,7 +89,10 @@ impl Failed {
         rows.extend_from_slice(&heads.refused);
         rows.sort_unstable();
         let refused_now = &rows[..];
-        let entered = |name: Name| heads.result(name).is_some() || refused_now.binary_search_by(|one| one.name.cmp(&name)).is_ok();
+        let entered = |name: Name| {
+            heads.result(name).is_some()
+                || refused_now.binary_search_by(|one| one.name.cmp(&name)).is_ok()
+        };
         let mut stood: std::vec::Vec<Refused> = std::vec::Vec::new();
         for (name, block) in last.into_iter().flat_map(|last| last.blocks()) {
             if !is_head_task(name) || entered(name) {
@@ -95,7 +103,12 @@ impl Failed {
                 Some((cell, kind, head, words, group)) => {
                     let words = leak(format_args!("{words}"));
                     let group = group.map_or(words, |why| leak(format_args!("{why}")));
-                    stood.push(Refused { name, cell, head: leak(format_args!("{head}")), cause: Cause { kind, words, group } });
+                    stood.push(Refused {
+                        name,
+                        cell,
+                        head: leak(format_args!("{head}")),
+                        cause: Cause { kind, words, group },
+                    });
                 }
                 None => {
                     bad.get_or_insert(());
@@ -103,7 +116,9 @@ impl Failed {
             })
             .map_err(|why| CliError::Text { what: why.what })?;
             if bad.is_some() {
-                return Err(CliError::Text { what: "a head note of the last lines record is not `<cell>\\x1F<head>\\x1F<why>` (engine_head_notes.rs `parse`)" });
+                return Err(CliError::Text {
+                    what: "a head note of the last lines record is not `<cell>\\x1F<head>\\x1F<why>` (engine_head_notes.rs `parse`)",
+                });
             }
             if rows.len() + stood.len() > MOST_FAILED {
                 return Err(full);
@@ -118,7 +133,9 @@ impl Failed {
     /// The failure of head task `task` that a reader of its cell `cell` meets: that head's own,
     /// or the task's whole failure.
     pub(crate) fn find(&self, task: Name, cell: Cell) -> Option<&Refused> {
-        let at = |want: Option<Cell>| self.rows.binary_search_by(|one| (one.name, one.cell).cmp(&(task, want))).ok();
+        let at = |want: Option<Cell>| {
+            self.rows.binary_search_by(|one| (one.name, one.cell).cmp(&(task, want))).ok()
+        };
         at(Some(cell)).or_else(|| at(None)).map(|at| &self.rows[at])
     }
 
@@ -161,7 +178,15 @@ impl Failed {
             lines.note(name, Class::Waited, b"");
             return;
         }
-        let lost = Refused { name, cell: None, head: "?", cause: Cause::new(RootKind::Engine, "its head task has findings and the Heads stage kept no reason (engine_head_notes.rs `Failed::note`)") };
+        let lost = Refused {
+            name,
+            cell: None,
+            head: "?",
+            cause: Cause::new(
+                RootKind::Engine,
+                "its head task has findings and the Heads stage kept no reason (engine_head_notes.rs `Failed::note`)",
+            ),
+        };
         lines.note(name, Class::Head, words(lost).as_bytes());
     }
 }
@@ -189,7 +214,11 @@ fn parse(words: &str) -> Option<(Option<Cell>, RootKind, &str, &str, Option<&str
 }
 
 /// The closing lines (module docs): every head note of `blocks`, grouped by reason.
-pub(crate) fn print_grouped<'b>(blocks: impl Iterator<Item = (Name, &'b [u8])>, shown: &print::Shown<'_>, out: &impl print::RenderOutput) -> Result<(), CliError> {
+pub(crate) fn print_grouped<'b>(
+    blocks: impl Iterator<Item = (Name, &'b [u8])>,
+    shown: &print::Shown<'_>,
+    out: &impl print::RenderOutput,
+) -> Result<(), CliError> {
     // (why, head) of every note.
     let mut all: std::vec::Vec<(&'b str, &'b str)> = std::vec::Vec::new();
     for (name, block) in blocks {
@@ -206,10 +235,14 @@ pub(crate) fn print_grouped<'b>(blocks: impl Iterator<Item = (Name, &'b [u8])>, 
         })
         .map_err(|why| CliError::Text { what: why.what })?;
         if bad {
-            return Err(CliError::Text { what: "a head note is not `<cell>\\x1F<head>\\x1F<why>` (engine_head_notes.rs `parse`)" });
+            return Err(CliError::Text {
+                what: "a head note is not `<cell>\\x1F<head>\\x1F<why>` (engine_head_notes.rs `parse`)",
+            });
         }
         if all.len() > MOST_FAILED {
-            return Err(CliError::Text { what: "more head notes than a request prints (engine_head_notes.rs `MOST_FAILED`)" });
+            return Err(CliError::Text {
+                what: "more head notes than a request prints (engine_head_notes.rs `MOST_FAILED`)",
+            });
         }
     }
     let groups = notes::groups(&mut all);
@@ -217,7 +250,15 @@ pub(crate) fn print_grouped<'b>(blocks: impl Iterator<Item = (Name, &'b [u8])>, 
         print::note_from(shown, out, || group.digest(), || Ok(group.line()))?;
     }
     if groups.len() > MOST_GROUPS {
-        print::note(std::fmt::format(core::format_args!("heads: and {} more reason(s)", groups.len() - MOST_GROUPS)).as_str(), shown, out)?;
+        print::note(
+            std::fmt::format(core::format_args!(
+                "heads: and {} more reason(s)",
+                groups.len() - MOST_GROUPS
+            ))
+            .as_str(),
+            shown,
+            out,
+        )?;
     }
     Ok(())
 }
@@ -232,11 +273,22 @@ impl FreezeRoot for RootKind {
         let Some(failure) = error.failure() else { return Self::Engine };
         match failure {
             FreezeFailure::Const { .. } => Self::Constant,
-            FreezeFailure::NotACell { .. } | FreezeFailure::Read { .. } | FreezeFailure::OwnerScope { .. }
-            | FreezeFailure::NotTheirs { why: NotTheirs::NoCell { .. } | NotTheirs::OtherUnits { .. }, .. } => Self::Engine,
-            FreezeFailure::Fill { .. } | FreezeFailure::NoWant { .. } | FreezeFailure::Head { .. }
-            | FreezeFailure::Record { .. } | FreezeFailure::TooBig { .. } | FreezeFailure::NoText { .. }
-            | FreezeFailure::TooDeep { .. } | FreezeFailure::Steps { .. } | FreezeFailure::Again { .. }
+            FreezeFailure::NotACell { .. }
+            | FreezeFailure::Read { .. }
+            | FreezeFailure::OwnerScope { .. }
+            | FreezeFailure::NotTheirs {
+                why: NotTheirs::NoCell { .. } | NotTheirs::OtherUnits { .. },
+                ..
+            } => Self::Engine,
+            FreezeFailure::Fill { .. }
+            | FreezeFailure::NoWant { .. }
+            | FreezeFailure::Head { .. }
+            | FreezeFailure::Record { .. }
+            | FreezeFailure::TooBig { .. }
+            | FreezeFailure::NoText { .. }
+            | FreezeFailure::TooDeep { .. }
+            | FreezeFailure::Steps { .. }
+            | FreezeFailure::Again { .. }
             | FreezeFailure::NotTheirs { why: NotTheirs::Failed { .. }, .. } => Self::Head,
         }
     }
@@ -259,7 +311,11 @@ impl Cause {
         Self::from_reason(error, leak(format_args!("{}", Reason(error))), records)
     }
 
-    pub(crate) fn from_reason<'n>(error: &FreezeError, why: &'static str, records: &'n Records<'n>) -> Self {
+    pub(crate) fn from_reason<'n>(
+        error: &FreezeError,
+        why: &'static str,
+        records: &'n Records<'n>,
+    ) -> Self {
         let mut cause = Self::new(RootKind::of(error), why);
         if let Some(FreezeFailure::Const { c, .. }) = error.failure() {
             let constant = cause_label(records, Want::Head(*c));
@@ -270,13 +326,18 @@ impl Cause {
         // in one module, so the closing lines rank the paths by how many heads each stops
         // (check-11, 2026-11-28: "heads: 1322 head(s) failed: a path did not resolve (Path)"
         // named no path). No key in either (module docs): the module by its path.
-        if let Some(FreezeFailure::Head { error: HeadError::Item(item, reason), .. }) = error.failure() {
+        if let Some(FreezeFailure::Head { error: HeadError::Item(item, reason), .. }) =
+            error.failure()
+        {
             let Why::Resolve(ResolveError::Path(e), r) = reason.as_ref() else { return cause };
             let module = blaze_ladder::front2::item_shown::ItemShown::of_lib(records, e.module);
             let module = module.path().unwrap_or("an unnamed module");
             let detail = match written_path(records, *item, r.start, r.end, e.at) {
                 Some(text) => leak(format_args!("{why}: `{text}`: {e}; looked up in `{module}`")),
-                None => leak(format_args!("{why}: {e}; looked up in `{module}`; its text is not shown: its range {}..{} cuts no path of the item's own text (it is of a member's text or of a type macro's expansion)", r.start, r.end)),
+                None => leak(format_args!(
+                    "{why}: {e}; looked up in `{module}`; its text is not shown: its range {}..{} cuts no path of the item's own text (it is of a member's text or of a type macro's expansion)",
+                    r.start, r.end
+                )),
             };
             cause.group = detail;
             cause.words = detail;
@@ -325,9 +386,18 @@ pub(crate) fn cause_label<'n>(records: &'n Records<'n>, want: Want) -> &'static 
 /// error does not name (front2 header_written.rs says the same of an impl's member). So the
 /// text is shown for a head lowered over its own text alone, and only when the slice is
 /// spelled as a path: another text's range is never shown as this one's path.
-fn written_path<'n>(records: &'n Records<'n>, item: blaze_ids::id::ItemKey, start: u32, end: u32, at: usize) -> Option<&'n str> {
+fn written_path<'n>(
+    records: &'n Records<'n>,
+    item: blaze_ids::id::ItemKey,
+    start: u32,
+    end: u32,
+    at: usize,
+) -> Option<&'n str> {
     use blaze_surface::ItemDetail;
-    if matches!(records.detail_of(item)?, ItemDetail::Trait | ItemDetail::TraitAlias | ItemDetail::Impl) {
+    if matches!(
+        records.detail_of(item)?,
+        ItemDetail::Trait | ItemDetail::TraitAlias | ItemDetail::Impl
+    ) {
         return None;
     }
     notes::written_path(records.signature_text_of(item)?.text, start, end, at)
@@ -340,7 +410,11 @@ pub(crate) enum Step {
 }
 
 impl Step {
-    pub(crate) fn retained<'n>(cell: Want, failure: CellFailure<'_>, records: &'n Records<'n>) -> Self {
+    pub(crate) fn retained<'n>(
+        cell: Want,
+        failure: CellFailure<'_>,
+        records: &'n Records<'n>,
+    ) -> Self {
         match failure {
             CellFailure::Needs(next) => Self::Needs(next),
             CellFailure::Own(error) => Self::End(cell, Cause::own(error, records)),
@@ -364,7 +438,11 @@ pub(crate) fn source_failure<'n>(records: &'n Records<'n>) -> Option<&'static st
 /// Publish only the cell's own error (and the constant's name in its records) or its
 /// first failed direct need. Both are fixed by the cell's demand order. The caller's
 /// chain and the order workers reach the cell do not enter the shared row.
-pub(crate) fn published<'n>(want: Want, failure: CellFailure<'_>, records: &'n Records<'n>) -> Option<(Cause, Option<Want>)> {
+pub(crate) fn published<'n>(
+    want: Want,
+    failure: CellFailure<'_>,
+    records: &'n Records<'n>,
+) -> Option<(Cause, Option<Want>)> {
     match failure {
         CellFailure::Own(error) => Some((Cause::own(error, records), None)),
         CellFailure::Needs(next) => {
@@ -395,14 +473,28 @@ pub(crate) fn root_cause(
             Some(Step::Needs(next)) => {
                 seen.insert(want_bytes(cell));
                 if seen.contains(&want_bytes(next)) {
-                    return Cause::new(RootKind::Engine, leak(format_args!("cycle in failed head needs at `{}`", label(next))));
+                    return Cause::new(
+                        RootKind::Engine,
+                        leak(format_args!("cycle in failed head needs at `{}`", label(next))),
+                    );
                 }
                 cell = next;
             }
-            None => return Cause::new(RootKind::Engine, leak(format_args!("no retained failure for the head of `{}`", label(cell)))),
+            None => {
+                return Cause::new(
+                    RootKind::Engine,
+                    leak(format_args!("no retained failure for the head of `{}`", label(cell))),
+                );
+            }
         }
     }
-    Cause::new(RootKind::Engine, leak(format_args!("failed head chain reaches `{}` beyond the limit of {MOST_MAKING} needs", label(cell))))
+    Cause::new(
+        RootKind::Engine,
+        leak(format_args!(
+            "failed head chain reaches `{}` beyond the limit of {MOST_MAKING} needs",
+            label(cell)
+        )),
+    )
 }
 
 /// Resolve a head task's failure while its names and source are still available. A need
@@ -415,19 +507,31 @@ pub(crate) fn head_result<'n, N: NamesSource<'n>>(
     made: HeadDone,
 ) -> Result<HeadDone, Cause> {
     let Some(error) = &made.failed else { return Ok(made) };
-    if source.failure(asked).is_none() && !matches!(error.failure(), Some(FreezeFailure::Again { .. } | FreezeFailure::NotTheirs { why: NotTheirs::Failed { .. }, .. })) {
+    if source.failure(asked).is_none()
+        && !matches!(
+            error.failure(),
+            Some(
+                FreezeFailure::Again { .. }
+                    | FreezeFailure::NotTheirs { why: NotTheirs::Failed { .. }, .. }
+            )
+        )
+    {
         return Err(Cause::own(error, job.records));
     }
-    Err(root_cause(asked, |cell| {
-        if let Some(entry) = job.once.look_failed(cell) {
-            return Some(match entry.needs {
-                Some(need) => Step::Needs(need),
-                None => Step::End(cell, entry.cause),
-            });
-        }
-        let (failure, _) = source.failure(cell)?;
-        Some(Step::retained(cell, failure, job.records))
-    }, |cell| cause_label(job.records, cell)))
+    Err(root_cause(
+        asked,
+        |cell| {
+            if let Some(entry) = job.once.look_failed(cell) {
+                return Some(match entry.needs {
+                    Some(need) => Step::Needs(need),
+                    None => Step::End(cell, entry.cause),
+                });
+            }
+            let (failure, _) = source.failure(cell)?;
+            Some(Step::retained(cell, failure, job.records))
+        },
+        |cell| cause_label(job.records, cell),
+    ))
 }
 
 /// Why a freeze failed, in words that hold no key: two heads refused for one reason print one
@@ -441,25 +545,43 @@ impl fmt::Display for Reason<'_> {
         };
         match failure {
             FreezeFailure::OwnerScope { why, .. } => f.write_str(why),
-            FreezeFailure::NotACell { .. } => write!(f, "its want is no item's whole want (front2 tables/head.rs `NotACell`)"),
-            FreezeFailure::Fill { error, .. } => write!(f, "no want makes a head it needs ({})", Variant(error)),
-            FreezeFailure::NoWant { error, .. } => write!(f, "no want makes a head cell it reads ({})", Variant(error)),
+            FreezeFailure::NotACell { .. } => {
+                write!(f, "its want is no item's whole want (front2 tables/head.rs `NotACell`)")
+            }
+            FreezeFailure::Fill { error, .. } => {
+                write!(f, "no want makes a head it needs ({})", Variant(error))
+            }
+            FreezeFailure::NoWant { error, .. } => {
+                write!(f, "no want makes a head cell it reads ({})", Variant(error))
+            }
             FreezeFailure::Head { error, .. } => head_words(error, f),
             FreezeFailure::Const { error, .. } => {
                 write!(f, "the value of a constant its type holds: ")?;
                 match error {
                     ConstRefused::NoEvaluator => write!(f, "the freeze has no constant evaluator"),
                     ConstRefused::Eval(fail) => const_words(fail, f),
-                    ConstRefused::NotFiled => write!(f, "evaluated, and asked for again: its value was not filed"),
-                    ConstRefused::TooMany { most } => write!(f, "the head asks for more than {most} constants"),
-                    ConstRefused::TypeNeedsConst { .. } => write!(f, "its own type needs another constant's value first"),
+                    ConstRefused::NotFiled => {
+                        write!(f, "evaluated, and asked for again: its value was not filed")
+                    }
+                    ConstRefused::TooMany { most } => {
+                        write!(f, "the head asks for more than {most} constants")
+                    }
+                    ConstRefused::TypeNeedsConst { .. } => {
+                        write!(f, "its own type needs another constant's value first")
+                    }
                 }
             }
-            FreezeFailure::Record { error, .. } => write!(f, "its head record could not be written ({})", Variant(error)),
+            FreezeFailure::Record { error, .. } => {
+                write!(f, "its head record could not be written ({})", Variant(error))
+            }
             FreezeFailure::TooBig { what, .. } => write!(f, "{what} past what the form holds"),
-            FreezeFailure::Read { error, .. } => write!(f, "a frozen head did not read back ({})", Variant(error)),
+            FreezeFailure::Read { error, .. } => {
+                write!(f, "a frozen head did not read back ({})", Variant(error))
+            }
             FreezeFailure::NoText { .. } => write!(f, "the names library has no text of its item"),
-            FreezeFailure::TooDeep { .. } => write!(f, "a chain of cells, each needing the next, deeper than a freeze follows"),
+            FreezeFailure::TooDeep { .. } => {
+                write!(f, "a chain of cells, each needing the next, deeper than a freeze follows")
+            }
             FreezeFailure::Steps { most, .. } => write!(f, "more than {most} freeze attempts"),
             FreezeFailure::Again { .. } => write!(f, "a head it reads failed when first frozen"),
             FreezeFailure::NotTheirs { why, .. } => write!(f, "{}", why.said()),
@@ -470,14 +592,27 @@ impl fmt::Display for Reason<'_> {
 fn head_words(error: &HeadError, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match error {
         HeadError::NoText(_) => write!(f, "the names library holds no text of an item it needs"),
-        HeadError::Cfg(_) => write!(f, "an item asks for cfg atoms its crate's set does not answer"),
-        HeadError::NotAHead(_, what) => write!(f, "an item it needs is {what}, not a struct, enum, union, trait, impl or fn"),
-        HeadError::Cycle(keys) => write!(f, "{} items need each other's heads in a cycle", keys.len()),
-        HeadError::NeedMade { .. } => write!(f, "a head was asked again after it was made (its lookup reads what that want does not make)"),
+        HeadError::Cfg(_) => {
+            write!(f, "an item asks for cfg atoms its crate's set does not answer")
+        }
+        HeadError::NotAHead(_, what) => {
+            write!(f, "an item it needs is {what}, not a struct, enum, union, trait, impl or fn")
+        }
+        HeadError::Cycle(keys) => {
+            write!(f, "{} items need each other's heads in a cycle", keys.len())
+        }
+        HeadError::NeedMade { .. } => write!(
+            f,
+            "a head was asked again after it was made (its lookup reads what that want does not make)"
+        ),
         HeadError::Key(_) => write!(f, "two origins under one checker key"),
         HeadError::Item(_, why) => why_words(why, f),
-        HeadError::Seed { .. } => write!(f, "a head it needs could not be seeded from its frozen record"),
-        HeadError::Filed { what, .. } => write!(f, "a head of its record could not be filed: {what}"),
+        HeadError::Seed { .. } => {
+            write!(f, "a head it needs could not be seeded from its frozen record")
+        }
+        HeadError::Filed { what, .. } => {
+            write!(f, "a head of its record could not be filed: {what}")
+        }
     }
 }
 
@@ -505,19 +640,37 @@ fn why_words(why: &Why, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 fn const_words(fail: &ConstFail, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match fail {
         ConstFail::Body { .. } => write!(f, "a body its value needs could not be lowered"),
-        ConstFail::RequiredBody { .. } | ConstFail::Try(_) | ConstFail::Purity { .. } => write!(f, "{fail}"),
+        ConstFail::RequiredBody { .. } | ConstFail::Try(_) | ConstFail::Purity { .. } => {
+            write!(f, "{fail}")
+        }
         ConstFail::Spelling { why, .. } => why_words(why, f),
         ConstFail::Check { .. } => write!(f, "a body its value needs did not check"),
         ConstFail::Diag { code, .. } => write!(f, "a body its value needs has error {code}"),
         ConstFail::Eval(what) => write!(f, "the evaluator refused: {what}"),
-        ConstFail::NotConstFn { shown, .. } => write!(f, "it calls `{shown}`, which is no const fn"),
-        ConstFail::Literal { .. } | ConstFail::MissingRecord { .. } | ConstFail::UnknownIntrinsic { .. }
-        | ConstFail::Steps { .. } | ConstFail::Nested { .. } | ConstFail::NotUsize { .. }
-        | ConstFail::TooManyLengths { .. } | ConstFail::AdtRow { .. } | ConstFail::TraitConstNoSelf { .. }
-        | ConstFail::NoImplConst { .. } | ConstFail::NoTraitConst { .. } | ConstFail::QPathType { .. }
-        | ConstFail::QPathCycle { .. } | ConstFail::QPathDepth { .. } | ConstFail::QPathKey { .. }
-        | ConstFail::NotConstBlock { .. } | ConstFail::NotPromoted { .. } | ConstFail::Projection { .. }
-        | ConstFail::SelectConst { .. } | ConstFail::UnstableConstFn { .. } | ConstFail::FnFact { .. }
+        ConstFail::NotConstFn { shown, .. } => {
+            write!(f, "it calls `{shown}`, which is no const fn")
+        }
+        ConstFail::Literal { .. }
+        | ConstFail::MissingRecord { .. }
+        | ConstFail::UnknownIntrinsic { .. }
+        | ConstFail::Steps { .. }
+        | ConstFail::Nested { .. }
+        | ConstFail::NotUsize { .. }
+        | ConstFail::TooManyLengths { .. }
+        | ConstFail::AdtRow { .. }
+        | ConstFail::TraitConstNoSelf { .. }
+        | ConstFail::NoImplConst { .. }
+        | ConstFail::NoTraitConst { .. }
+        | ConstFail::QPathType { .. }
+        | ConstFail::QPathCycle { .. }
+        | ConstFail::QPathDepth { .. }
+        | ConstFail::QPathKey { .. }
+        | ConstFail::NotConstBlock { .. }
+        | ConstFail::NotPromoted { .. }
+        | ConstFail::Projection { .. }
+        | ConstFail::SelectConst { .. }
+        | ConstFail::UnstableConstFn { .. }
+        | ConstFail::FnFact { .. }
         | ConstFail::Cycle { .. } => write!(f, "the evaluator refused ({})", Variant(fail)),
     }
 }

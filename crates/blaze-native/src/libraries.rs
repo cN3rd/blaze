@@ -148,7 +148,11 @@ impl<'a> StubPath<'a> {
     /// The library linked as the stub `bytes` states (its install name, borrowed from them).
     pub fn linked(self, bytes: &'a [u8]) -> Result<Linked<'a>, TbdError> {
         let stub = tbd::read(bytes)?;
-        Ok(Linked { library: self.library, platform: Platform::MacosArm64, install: stub.install_name })
+        Ok(Linked {
+            library: self.library,
+            platform: Platform::MacosArm64,
+            install: stub.install_name,
+        })
     }
 }
 
@@ -190,14 +194,21 @@ pub fn source(platform: Platform, library: Library<'_>) -> Result<Source<'_>, Li
             }
             Ok(Source::Stub(StubPath { library }))
         }
-        (Platform::LinuxArm64 | Platform::LinuxX86_64, LibraryKind::Framework) => Err(LibraryError::FrameworkOffMac { name: library.name }),
+        (Platform::LinuxArm64 | Platform::LinuxX86_64, LibraryKind::Framework) => {
+            Err(LibraryError::FrameworkOffMac { name: library.name })
+        }
         (Platform::LinuxArm64 | Platform::LinuxX86_64, LibraryKind::Dylib) => {
             if library.name == "stdc++" {
-                return Err(LibraryError::Undecided { name: library.name, question: STDCXX_QUESTION });
+                return Err(LibraryError::Undecided {
+                    name: library.name,
+                    question: STDCXX_QUESTION,
+                });
             }
             match find(LINUX, library.name) {
                 Some(soname) => Ok(Source::Linked(Linked { library, platform, install: soname })),
-                None => Err(LibraryError::Unknown { platform, kind: library.kind, name: library.name }),
+                None => {
+                    Err(LibraryError::Unknown { platform, kind: library.kind, name: library.name })
+                }
             }
         }
     }

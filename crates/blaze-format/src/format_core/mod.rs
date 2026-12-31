@@ -622,7 +622,8 @@ impl<O: Offset> Slice<u8, O> {
 /// `bytes`, a part of `buffer`, as text, refused when it is not UTF-8.
 fn utf8<'a>(bytes: &'a [u8], buffer: &[u8]) -> Result<&'a str, FormatError> {
     core::str::from_utf8(bytes).map_err(|error| FormatError::Invalid {
-        at: crate::format_core::raw::offset_in(bytes, buffer).saturating_add(wire_size(error.valid_up_to())),
+        at: crate::format_core::raw::offset_in(bytes, buffer)
+            .saturating_add(wire_size(error.valid_up_to())),
         what: "text that is not UTF-8",
     })
 }
@@ -1376,8 +1377,10 @@ mod check_ctx {
         let end = start
             .checked_add(dest.layout.bytes().len())
             .ok_or(FormatError::OutOfBounds { at: dest.at })?;
-        let invalid =
-            || FormatError::Invalid { at: crate::format_core::wire_size(start), what: "text that is not UTF-8" };
+        let invalid = || FormatError::Invalid {
+            at: crate::format_core::wire_size(start),
+            what: "text that is not UTF-8",
+        };
         let Some(slot) = guard.slot else {
             return super::utf8(dest.layout.bytes(), buffer).map(|_| ());
         };

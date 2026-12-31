@@ -180,7 +180,6 @@ fn overlaps(a: &Range<usize>, b: &Range<usize>) -> bool {
 
 impl SliceAliasTracker {
     fn check_aliases(&self) -> Result<(), EvalOutcome> {
-
         // Tokens index the registration order. Sort only a temporary index of live ranges.
         let mut active = guard_vec(Vec::new());
         for slice in self.slices.iter() {
@@ -226,7 +225,6 @@ impl EvalMem {
         align: u8,
         ptr_bits: u32,
     ) -> Result<AllocId, EvalOutcome> {
-
         // u32::MAX is reserved for pointers without provenance.
         let Ok(raw_id) = u32::try_from(self.bufs.len()) else {
             return Err(EvalOutcome::EvalFailed("allocation ID space exhausted"));
@@ -306,13 +304,7 @@ impl EvalMem {
         Ok(())
     }
 
-    fn seed(
-        &mut self,
-        len: usize,
-        state: ByteState,
-        readonly: bool,
-        align: u8,
-    ) -> AllocId {
+    fn seed(&mut self, len: usize, state: ByteState, readonly: bool, align: u8) -> AllocId {
         // The guest pointer width is unknown until frame entry.
         match self.allocate(len, state, readonly, align, 64) {
             Ok(id) => id,
@@ -328,12 +320,7 @@ impl EvalMem {
         self.seed(len, ByteState::Init, false, 16).0
     }
 
-    pub fn alloc_bytes(
-        &mut self,
-        bytes: &[u8],
-        readonly: bool,
-        align: u8,
-    ) -> AllocId {
+    pub fn alloc_bytes(&mut self, bytes: &[u8], readonly: bool, align: u8) -> AllocId {
         self.alloc_bytes_with_state(bytes, ByteState::Init, readonly, align)
     }
 
@@ -810,8 +797,7 @@ impl EvalMem {
         let Ok(align) = u8::try_from(record.align) else {
             return Err(EvalOutcome::EvalFailed("invalid data alignment"));
         };
-        let id =
-            self.allocate(bytes.len(), ByteState::Init, true, align, view.head.ptr_bits)?.0;
+        let id = self.allocate(bytes.len(), ByteState::Init, true, align, view.head.ptr_bits)?.0;
         // Publish before visiting edges. Cycles and long chains consume no host stack.
         let buf =
             self.bufs.as_mut_slice().get_mut(crate::index(id)).ok_or(EvalOutcome::OutOfBounds)?;
@@ -830,7 +816,6 @@ impl EvalMem {
         reference: RefId,
         data_bufs: &mut DataBuffers,
     ) -> Result<u32, EvalOutcome> {
-
         let mut pending = guard_vec(Vec::new());
         let id = self.queue_data(view, reference, data_bufs, &mut pending)?;
         let width = view.head.ptr_bits;
@@ -839,8 +824,7 @@ impl EvalMem {
             NonZeroU8::new(bounded(u8::try_from(width))?).ok_or(EvalOutcome::OutOfBounds)?;
         while let Some((data, owner)) = pending.pop() {
             for reloc in view.data_relocs_of(data) {
-                let target =
-                    self.queue_data(view, RefId(reloc.target), data_bufs, &mut pending)?;
+                let target = self.queue_data(view, RefId(reloc.target), data_bufs, &mut pending)?;
                 let offset = pointer_offset(
                     u128::from_ne_bytes(i128::from(reloc.addend).to_ne_bytes()),
                     width,
@@ -1308,7 +1292,9 @@ fn unmodelled_float_flags(op: Op, flags: Flags) -> bool {
 /// Operations eligible for isolated direct execution of verified LIR bodies.
 /// The caller must bound frame storage and resolve
 /// every direct call to a signature-compatible body in the same closed program.
-fn supports_op(op: Op) -> bool { op.properties().interpreter }
+fn supports_op(op: Op) -> bool {
+    op.properties().interpreter
+}
 
 impl<'m, C: CalleeProvider> Interpreter<'m, C> {
     fn volatile_access(
@@ -1334,7 +1320,6 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
         verified: crate::Verified<'v>,
         args: &[SimVal],
     ) -> Result<CallFrame<'v>, EvalOutcome> {
-
         let view = verified.view();
         let ptr_bits = view.head.ptr_bits;
         self.mem.check_layout(ptr_bits)?;
@@ -1346,40 +1331,36 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                 }
             }
         }
-        let mut vals = guard_vec(
-            {
-                let Ok(values) = ({
-                    let item = SimVal::Uninit;
-                    let len = view.len();
-                    let mut out = alloc::vec::Vec::new();
-                    out.try_reserve(len).map(|()| {
-                        out.resize(len, item);
-                        out
-                    })
-                }) else {
-                    return Err(EvalOutcome::EvalFailed("frame allocation failed"));
-                };
-                values
-            },
-        );
+        let mut vals = guard_vec({
+            let Ok(values) = ({
+                let item = SimVal::Uninit;
+                let len = view.len();
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(len).map(|()| {
+                    out.resize(len, item);
+                    out
+                })
+            }) else {
+                return Err(EvalOutcome::EvalFailed("frame allocation failed"));
+            };
+            values
+        });
         let second = guard_vec(Vec::<Option<SimVal>>::new());
         // Mark freeze and ordinary uses separately so each load checks its users in O(1).
-        let mut uses = guard_vec(
-            {
-                let Ok(values) = ({
-                    let item = 0u8;
-                    let len = view.len();
-                    let mut out = alloc::vec::Vec::new();
-                    out.try_reserve(len).map(|()| {
-                        out.resize(len, item);
-                        out
-                    })
-                }) else {
-                    return Err(EvalOutcome::EvalFailed("frame allocation failed"));
-                };
-                values
-            },
-        );
+        let mut uses = guard_vec({
+            let Ok(values) = ({
+                let item = 0u8;
+                let len = view.len();
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(len).map(|()| {
+                    out.resize(len, item);
+                    out
+                })
+            }) else {
+                return Err(EvalOutcome::EvalFailed("frame allocation failed"));
+            };
+            values
+        });
         // Frame slots form a contiguous allocation range before any heap or static allocations.
         let first_slot = self.mem.bufs.len();
         for slot in view.slots {
@@ -1466,7 +1447,6 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
     where
         'm: 'v,
     {
-
         let view = entry.view();
         let sig = view.sig(SigId(view.head.sig));
         same_sig(sig, sig).map_err(EvalOutcome::EvalFailed)?;
@@ -1542,11 +1522,7 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                         SimVal::Uninit
                     }
                     Op::DataAddr => {
-                        let id = self.mem.materialize_data(
-                            view,
-                            o.reference(),
-                            self.data_bufs,
-                        )?;
+                        let id = self.mem.materialize_data(view, o.reference(), self.data_bufs)?;
                         SimVal::Ptr { alloc: id, offset: 0 }
                     }
                     Op::SlotAddr => SimVal::Ptr {
@@ -2196,7 +2172,9 @@ impl<'m, C: CalleeProvider> Interpreter<'m, C> {
                             0 => sim_value(vals.as_slice(), v)?,
                             1 => other,
                             2.. => {
-                                return Err(EvalOutcome::EvalFailed("compound member out of range"));
+                                return Err(EvalOutcome::EvalFailed(
+                                    "compound member out of range",
+                                ));
                             }
                         }
                     }
@@ -2333,7 +2311,6 @@ pub fn eval_with_config<C: CalleeProvider>(
     callees: &C,
     config: InterpConfig,
 ) -> EvalReport {
-
     let writes_before = mem.writes;
     let mut data_bufs = DataBuffers::new();
     let mut interpreter = Interpreter {
@@ -2345,11 +2322,8 @@ pub fn eval_with_config<C: CalleeProvider>(
         vec_ops: 0,
         volatile: blake3::Hasher::new(),
     };
-    let aliases = if config.check_slice_aliasing {
-        interpreter.mem.aliases.check_aliases()
-    } else {
-        Ok(())
-    };
+    let aliases =
+        if config.check_slice_aliasing { interpreter.mem.aliases.check_aliases() } else { Ok(()) };
     let result = aliases.and_then(|()| {
         let first = interpreter.mem.bufs.len();
         let result = crate::verify_in(view)
@@ -2588,13 +2562,8 @@ mod tests {
             let mut mem = EvalMem::new();
             let depth = if tail { 0 } else { 64 };
             let config = InterpConfig { max_call_depth: depth, ..InterpConfig::default() };
-            let report = eval_with_config(
-                body.view(),
-                &[SimVal::Scalar(64)],
-                &mut mem,
-                &provider,
-                config,
-            );
+            let report =
+                eval_with_config(body.view(), &[SimVal::Scalar(64)], &mut mem, &provider, config);
             assert_eq!(report.outcome, EvalOutcome::Returned([u128::from(depth), 0], 1));
             if !tail {
                 let report = eval_with_config(
@@ -2675,12 +2644,8 @@ mod tests {
         b.ret(&[x]);
         let wrong = must_ok_msg(b.finish_verified(), "verified incompatible callee");
         let mut mem = EvalMem::new();
-        let result = eval(
-            caller.view(),
-            &[SimVal::Scalar(2)],
-            &mut mem,
-            &OneCallee(target, wrong.view()),
-        );
+        let result =
+            eval(caller.view(), &[SimVal::Scalar(2)], &mut mem, &OneCallee(target, wrong.view()));
         assert_eq!(result.outcome, EvalOutcome::EvalFailed("callee signature mismatch"));
         for view in [caller.view(), double.view()] {
             assert!(supports_body(view));
@@ -2696,13 +2661,8 @@ mod tests {
         {
             let mut mem = EvalMem::new();
             let config = InterpConfig { max_steps, ..InterpConfig::default() };
-            let report = eval_with_config(
-                caller.view(),
-                &[SimVal::Scalar(21)],
-                &mut mem,
-                &callees,
-                config,
-            );
+            let report =
+                eval_with_config(caller.view(), &[SimVal::Scalar(21)], &mut mem, &callees, config);
             assert_eq!(report.outcome, expected);
             assert_eq!(report.steps_executed, max_steps);
         }
@@ -2901,8 +2861,7 @@ mod tests {
             b.ret(&[y]);
             let func = must_ok_msg(b.finish_verified(), "verified conversion");
             let mut mem = EvalMem::new();
-            let report =
-                eval(func.view(), &[SimVal::Scalar(input_bits)], &mut mem, &NoCallees);
+            let report = eval(func.view(), &[SimVal::Scalar(input_bits)], &mut mem, &NoCallees);
             let EvalOutcome::Returned([bits, _], 1) = report.outcome else {
                 panic!("{op:?} {from_ty:?}->{to_ty:?} unexpected outcome: {:?}", report.outcome);
             };

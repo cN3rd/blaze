@@ -2,7 +2,6 @@
 
 use blaze_surface::ScopeBuilder;
 
-
 /// A module's finished scope.
 #[derive(Debug)]
 pub struct Resolved<N> {

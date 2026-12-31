@@ -1,15 +1,17 @@
 //! Borrowed item outlines over BZZIR01's directory and token spans.
 
-use blaze_ids::ContentId;
-use alloc::vec::Vec;
 use crate::syntax::wide;
-use blaze_surface::{Attr, ErrorOrigin, FileItem, FileItemsView, Item, ItemIndex, Range, SyntaxError, WrittenVis};
+use alloc::vec::Vec;
+use blaze_ids::ContentId;
+use blaze_surface::{
+    Attr, ErrorOrigin, FileItem, FileItemsView, Item, ItemIndex, Range, SyntaxError, WrittenVis,
+};
 use parser::{OutlineStep, Step, SyntaxKind as K, Tokens, TopEntryPoint};
 
 use crate::{
-    detect_verification_enabled, BpTreeView, ByTokens, Compress, Edition, Extensions, Feed,
-    ItemFingerprint, ItemIdx, ItemKind, ItemMetadata, ParseError, RangeU32, SideBySide, ZirFile,
-    ZirTag, ZirView,
+    BpTreeView, ByTokens, Compress, Edition, Extensions, Feed, ItemFingerprint, ItemIdx, ItemKind,
+    ItemMetadata, ParseError, RangeU32, SideBySide, ZirFile, ZirTag, ZirView,
+    detect_verification_enabled,
 };
 
 pub use crate::lower::OutlineScratch;
@@ -42,23 +44,37 @@ pub struct Outline<'a> {
 }
 
 impl<'a> Outline<'a> {
-    pub fn view(self) -> ZirView<'a> { self.view }
-
-    pub fn source(self) -> &'a str {
-        core::str::from_utf8(self.view.strings.get(..wide(self.view.source_len)).unwrap_or_default())
-            .unwrap_or_default()
+    pub fn view(self) -> ZirView<'a> {
+        self.view
     }
 
-    pub fn topology(self) -> BpTreeView<'a> { self.topology }
+    pub fn source(self) -> &'a str {
+        core::str::from_utf8(
+            self.view.strings.get(..wide(self.view.source_len)).unwrap_or_default(),
+        )
+        .unwrap_or_default()
+    }
 
-    pub fn edition(self) -> Edition { self.view.edition }
+    pub fn topology(self) -> BpTreeView<'a> {
+        self.topology
+    }
 
-    pub fn extensions(self) -> Extensions { self.view.extensions }
+    pub fn edition(self) -> Edition {
+        self.view.edition
+    }
 
-    pub fn verification(self) -> parser::VerificationEnabled { self.view.verification }
+    pub fn extensions(self) -> Extensions {
+        self.view.extensions
+    }
+
+    pub fn verification(self) -> parser::VerificationEnabled {
+        self.view.verification
+    }
 
     /// Exact declaration rows used by name resolution and incremental keys.
-    pub fn file_items(self) -> Option<FileItemsView<'a>> { self.file_items }
+    pub fn file_items(self) -> Option<FileItemsView<'a>> {
+        self.file_items
+    }
 
     pub fn surface(self) -> Option<ContentId> {
         self.file_items.map(|_| ContentId(self.view.surface_digest))
@@ -76,15 +92,20 @@ impl<'a> Outline<'a> {
         let item = *item;
         // A foreign attribute span must never reach FileItemsView::attrs. The
         // last descendant leads back to this item along its parent chain.
-        self.file_items.into_iter().filter(move |file| {
-            let mut index = item.end.0.checked_sub(1).map(ItemIndex);
-            while let Some(at) = index {
-                let Some(row) = file.item(at) else { return false };
-                if row.attrs == item.attrs { return true; }
-                index = row.parent.filter(|parent| parent.0 < at.0);
-            }
-            false
-        }).flat_map(move |file| file.attrs(&item))
+        self.file_items
+            .into_iter()
+            .filter(move |file| {
+                let mut index = item.end.0.checked_sub(1).map(ItemIndex);
+                while let Some(at) = index {
+                    let Some(row) = file.item(at) else { return false };
+                    if row.attrs == item.attrs {
+                        return true;
+                    }
+                    index = row.parent.filter(|parent| parent.0 < at.0);
+                }
+                false
+            })
+            .flat_map(move |file| file.attrs(&item))
     }
 
     pub fn file_attrs(self) -> impl Iterator<Item = Attr> + 'a {
@@ -112,7 +133,8 @@ impl<'a> Outline<'a> {
     }
 
     fn collect_errors(self) -> OutlineErrors {
-        let mut errors = OutlineErrors { rows: alloc::vec::Vec::new(), messages: alloc::vec::Vec::new() };
+        let mut errors =
+            OutlineErrors { rows: alloc::vec::Vec::new(), messages: alloc::vec::Vec::new() };
         let mut existing = self.errors().peekable();
         let mut words = alloc::vec::Vec::<u32>::new();
         for (i, &tag) in self.view.tags.iter().enumerate() {
@@ -124,13 +146,20 @@ impl<'a> Outline<'a> {
             let Some(first) = rows.first() else { break };
             let start = first.start;
             let Some(raw) = self.view.raw_tokens.get(range.as_range()) else { break };
-            if raw.iter().any(|&word| !crate::body::valid_word(word)
-                || parser::word_kind(word).is_trivia())
+            if raw
+                .iter()
+                .any(|&word| !crate::body::valid_word(word) || parser::word_kind(word).is_trivia())
             {
-                errors.push(Range::new(start, start), ErrorOrigin::Parser, "invalid deferred body tokens");
+                errors.push(
+                    Range::new(start, start),
+                    ErrorOrigin::Parser,
+                    "invalid deferred body tokens",
+                );
                 break;
             }
-            while existing.peek().is_some_and(|error| error.origin == ErrorOrigin::Parser && error.range.start <= start) {
+            while existing.peek().is_some_and(|error| {
+                error.origin == ErrorOrigin::Parser && error.range.start <= start
+            }) {
                 let Some(error) = existing.next() else { break };
                 if let Some(file) = self.file_items {
                     errors.push(error.range, error.origin, file.message(&error));
@@ -139,7 +168,8 @@ impl<'a> Outline<'a> {
             words.clear();
             words.extend_from_slice(raw);
             words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
-            let input = Tokens::new(&words, true).with_extensions(self.extensions())
+            let input = Tokens::new(&words, true)
+                .with_extensions(self.extensions())
                 .with_verification(self.verification());
             let output = TopEntryPoint::Expr.parse(input);
             let mut at = range.start;
@@ -147,14 +177,24 @@ impl<'a> Outline<'a> {
             while let Some(step) = steps.next(&output) {
                 match step {
                     OutlineStep::Step(Step::Error { msg }) => {
-                        let byte = if at == range.start { start } else {
-                            self.view.token_ranges.get(wide(at.saturating_sub(1))).map_or(start, |row| row.end)
+                        let byte = if at == range.start {
+                            start
+                        } else {
+                            self.view
+                                .token_ranges
+                                .get(wide(at.saturating_sub(1)))
+                                .map_or(start, |row| row.end)
                         };
                         errors.push(Range::new(byte, byte), ErrorOrigin::Parser, msg);
                     }
-                    OutlineStep::Step(Step::Token { n_input_tokens, .. }) => at = at.saturating_add(u32::from(n_input_tokens)).min(range.end),
-                    OutlineStep::Step(Step::FloatSplit { .. }) => at = at.saturating_add(1).min(range.end),
-                    OutlineStep::Step(Step::Enter { .. } | Step::Exit) | OutlineStep::Lazy { .. } => {}
+                    OutlineStep::Step(Step::Token { n_input_tokens, .. }) => {
+                        at = at.saturating_add(u32::from(n_input_tokens)).min(range.end)
+                    }
+                    OutlineStep::Step(Step::FloatSplit { .. }) => {
+                        at = at.saturating_add(1).min(range.end)
+                    }
+                    OutlineStep::Step(Step::Enter { .. } | Step::Exit)
+                    | OutlineStep::Lazy { .. } => {}
                 }
             }
         }
@@ -176,16 +216,21 @@ impl<'a> Outline<'a> {
         self.file_items.map(|_| self.view.surface_bytes())
     }
 
-    pub fn len(self) -> usize { self.view.item_kind.len() }
+    pub fn len(self) -> usize {
+        self.view.item_kind.len()
+    }
 
-    pub fn is_empty(self) -> bool { self.len() == 0 }
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
 
     pub fn item(self, idx: ItemIdx) -> Option<OutlineItem<'a>> {
         (wide(idx.0) < self.len()).then_some(OutlineItem { outline: self, idx })
     }
 
     pub fn items(self) -> impl ExactSizeIterator<Item = OutlineItem<'a>> + 'a {
-        (0..u32::try_from(self.len()).unwrap_or(u32::MAX)).map(move |idx| OutlineItem { outline: self, idx: ItemIdx(idx) })
+        (0..u32::try_from(self.len()).unwrap_or(u32::MAX))
+            .map(move |idx| OutlineItem { outline: self, idx: ItemIdx(idx) })
     }
 
     pub fn children(self, parent: Option<ItemIdx>) -> impl Iterator<Item = OutlineItem<'a>> + 'a {
@@ -206,37 +251,59 @@ impl ZirFile {
     pub fn using_capabilities(&self, item: ItemIdx) -> Option<impl Iterator<Item = &str>> {
         let view = self.view();
         let item = view.outline().item(item)?;
-        if item.kind() != ItemKind::Fn { return None; }
-        Some(item.direct_nodes().filter_map(move |inst| {
-            if view.tags.get(inst) != Some(&ZirTag::UsingClause.byte()) { return None; }
-            let Ok(start) = u32::try_from(inst) else { return None };
-            let Ok(size) = u32::try_from(*view.data.get(inst)? >> 32) else { return None };
-            Some(RangeU32 { start, end: start.checked_add(size)? })
-        }).flat_map(move |range| OutlineItem::child_nodes(view, range)).filter_map(move |inst| {
-            if view.tags.get(inst) != Some(&ZirTag::Capability.byte()) { return None; }
-            let mut tokens = view.inst_tokens.get(inst)?.as_range();
-            let first = tokens.next()?;
-            let index = if view.raw_token_text(first) == "mut" { tokens.next()? } else { first };
-            let name = view.raw_token_text(index);
-            Some(name.strip_prefix("r#").unwrap_or(name))
-        }))
+        if item.kind() != ItemKind::Fn {
+            return None;
+        }
+        Some(
+            item.direct_nodes()
+                .filter_map(move |inst| {
+                    if view.tags.get(inst) != Some(&ZirTag::UsingClause.byte()) {
+                        return None;
+                    }
+                    let Ok(start) = u32::try_from(inst) else { return None };
+                    let Ok(size) = u32::try_from(*view.data.get(inst)? >> 32) else { return None };
+                    Some(RangeU32 { start, end: start.checked_add(size)? })
+                })
+                .flat_map(move |range| OutlineItem::child_nodes(view, range))
+                .filter_map(move |inst| {
+                    if view.tags.get(inst) != Some(&ZirTag::Capability.byte()) {
+                        return None;
+                    }
+                    let mut tokens = view.inst_tokens.get(inst)?.as_range();
+                    let first = tokens.next()?;
+                    let index =
+                        if view.raw_token_text(first) == "mut" { tokens.next()? } else { first };
+                    let name = view.raw_token_text(index);
+                    Some(name.strip_prefix("r#").unwrap_or(name))
+                }),
+        )
     }
 
     /// Only an outer attribute directly on the function selects the native harness.
     pub fn is_blaze_test(&self, item: ItemIdx) -> bool {
         let view = self.view();
         let Some(item) = view.outline().item(item) else { return false };
-        item.kind() == ItemKind::Fn && item.direct_nodes().any(|inst| {
-            view.tags.get(inst) == Some(&ZirTag::Attr.byte())
-                && view.inst_tokens.get(inst).is_some_and(|tokens| {
-                    let Some(start) = tokens.start.checked_add(2) else { return false };
-                    let Some(member) = crate::lower::blaze_member(self, start) else { return false };
-                    member.checked_add(2) == Some(tokens.end)
-                        && tokens.as_range().take(2).map(|i| view.raw_token_text(i)).eq(["#", "["])
-                        && crate::lower::token_text(self, member) == "test"
-                        && tokens.as_range().next_back().is_some_and(|i| view.raw_token_text(i) == "]")
-                })
-        })
+        item.kind() == ItemKind::Fn
+            && item.direct_nodes().any(|inst| {
+                view.tags.get(inst) == Some(&ZirTag::Attr.byte())
+                    && view.inst_tokens.get(inst).is_some_and(|tokens| {
+                        let Some(start) = tokens.start.checked_add(2) else { return false };
+                        let Some(member) = crate::lower::blaze_member(self, start) else {
+                            return false;
+                        };
+                        member.checked_add(2) == Some(tokens.end)
+                            && tokens
+                                .as_range()
+                                .take(2)
+                                .map(|i| view.raw_token_text(i))
+                                .eq(["#", "["])
+                            && crate::lower::token_text(self, member) == "test"
+                            && tokens
+                                .as_range()
+                                .next_back()
+                                .is_some_and(|i| view.raw_token_text(i) == "]")
+                    })
+            })
     }
 }
 
@@ -261,15 +328,22 @@ impl OutlineErrors {
             if let Some(end) = start.checked_add(len) {
                 self.messages.extend_from_slice(message.as_bytes());
                 end
-            } else { start }
-        } else { start };
+            } else {
+                start
+            }
+        } else {
+            start
+        };
         self.rows.push(SyntaxError { range, origin, message: Range::new(start, end) });
     }
 
-    pub fn errors(&self) -> &[SyntaxError] { &self.rows }
+    pub fn errors(&self) -> &[SyntaxError] {
+        &self.rows
+    }
 
     pub fn message(&self, error: &SyntaxError) -> &str {
-        core::str::from_utf8(self.messages.get(error.message.to_usize()).unwrap_or_default()).unwrap_or_default()
+        core::str::from_utf8(self.messages.get(error.message.to_usize()).unwrap_or_default())
+            .unwrap_or_default()
     }
 }
 
@@ -281,38 +355,56 @@ pub struct OutlineItem<'a> {
 }
 
 impl<'a> OutlineItem<'a> {
-    pub fn idx(self) -> ItemIdx { self.idx }
-
-    pub fn kind(self) -> ItemKind {
-        self.outline.view.item_kind.get(wide(self.idx.0)).copied()
-            .and_then(ItemKind::from_byte).unwrap_or(ItemKind::Field)
+    pub fn idx(self) -> ItemIdx {
+        self.idx
     }
 
-    pub fn flags(self) -> u16 { self.outline.view.item_flags.get(wide(self.idx.0)).copied().unwrap_or_default() }
+    pub fn kind(self) -> ItemKind {
+        self.outline
+            .view
+            .item_kind
+            .get(wide(self.idx.0))
+            .copied()
+            .and_then(ItemKind::from_byte)
+            .unwrap_or(ItemKind::Field)
+    }
 
-    pub fn metadata(self) -> ItemMetadata { self.outline.view.item_metadata(wide(self.idx.0)) }
+    pub fn flags(self) -> u16 {
+        self.outline.view.item_flags.get(wide(self.idx.0)).copied().unwrap_or_default()
+    }
+
+    pub fn metadata(self) -> ItemMetadata {
+        self.outline.view.item_metadata(wide(self.idx.0))
+    }
 
     pub fn name(self) -> Option<&'a str> {
         let name = self.outline.view.item_name_text(wide(self.idx.0));
         (!name.is_empty()).then_some(name)
     }
 
-    pub fn parent(self) -> Option<ItemIdx> { self.outline.topology.parent(self.idx.0).map(ItemIdx) }
+    pub fn parent(self) -> Option<ItemIdx> {
+        self.outline.topology.parent(self.idx.0).map(ItemIdx)
+    }
 
     /// The preorder index immediately following this item's descendants.
     pub fn end(self) -> ItemIdx {
         ItemIdx(self.idx.0.saturating_add(self.outline.topology.subtree_size(self.idx.0)))
     }
 
-    pub fn disambiguator(self) -> u32 { self.outline.view.item_disambig.get(wide(self.idx.0)).copied().unwrap_or_default() }
+    pub fn disambiguator(self) -> u32 {
+        self.outline.view.item_disambig.get(wide(self.idx.0)).copied().unwrap_or_default()
+    }
 
-    pub fn token_range(self) -> RangeU32 { self.outline.view.item_tokens.get(wide(self.idx.0)).copied().unwrap_or_default() }
+    pub fn token_range(self) -> RangeU32 {
+        self.outline.view.item_tokens.get(wide(self.idx.0)).copied().unwrap_or_default()
+    }
 
     pub fn range(self) -> RangeU32 {
         let view = self.outline.view;
         let tokens = self.token_range();
         token_bytes(view, tokens).unwrap_or_else(|| {
-            let start = view.token_ranges.get(wide(tokens.start)).map_or(view.source_len, |r| r.start);
+            let start =
+                view.token_ranges.get(wide(tokens.start)).map_or(view.source_len, |r| r.start);
             RangeU32 { start, end: start }
         })
     }
@@ -326,15 +418,17 @@ impl<'a> OutlineItem<'a> {
                 tokens.end = input.start;
             }
         } else if let Some(body) = self.adt_body() {
-            if let Some(row) = view.inst_tokens.get(body) { tokens.end = row.start; }
+            if let Some(row) = view.inst_tokens.get(body) {
+                tokens.end = row.start;
+            }
         } else if tokens.end > tokens.start
-            && view.raw_tokens.get(wide(tokens.end.saturating_sub(1)))
-                .is_some_and(|&word| crate::body::valid_word(word) && parser::word_kind(word) == K::SEMICOLON)
+            && view.raw_tokens.get(wide(tokens.end.saturating_sub(1))).is_some_and(|&word| {
+                crate::body::valid_word(word) && parser::word_kind(word) == K::SEMICOLON
+            })
         {
             tokens.end -= 1;
         }
-        token_bytes(view, tokens)
-            .unwrap_or(RangeU32 { start, end: start })
+        token_bytes(view, tokens).unwrap_or(RangeU32 { start, end: start })
     }
 
     pub fn body(self) -> Option<RangeU32> {
@@ -364,7 +458,10 @@ impl<'a> OutlineItem<'a> {
         let view = self.outline.view;
         let inst = crate::ZirInst(view.item_sig_range.get(wide(self.idx.0))?.start);
         let call = view.macro_call(inst)?;
-        (call.delim != 0).then_some(RangeU32 { start: call.tok_start, end: call.tok_start.checked_add(call.tok_len)? })
+        (call.delim != 0).then_some(RangeU32 {
+            start: call.tok_start,
+            end: call.tok_start.checked_add(call.tok_len)?,
+        })
     }
 
     fn adt_body(self) -> Option<usize> {
@@ -374,14 +471,27 @@ impl<'a> OutlineItem<'a> {
                 self.direct_nodes().find(|&inst| {
                     let Some(&data) = view.data.get(inst) else { return false };
                     let kind = data & u64::from(u16::MAX);
-                    kind == u64::from(u16::from(K::VARIANT_LIST)) || kind == u64::from(u16::from(K::RECORD_FIELD_LIST))
+                    kind == u64::from(u16::from(K::VARIANT_LIST))
+                        || kind == u64::from(u16::from(K::RECORD_FIELD_LIST))
                         || kind == u64::from(u16::from(K::TUPLE_FIELD_LIST))
                 })
             }
-            ItemKind::Fn | ItemKind::Trait | ItemKind::Impl | ItemKind::Mod | ItemKind::Use
-            | ItemKind::Const | ItemKind::Static | ItemKind::Type | ItemKind::MacroDef
-            | ItemKind::MacroCall | ItemKind::ExternBlock | ItemKind::ExternCrate | ItemKind::Field
-            | ItemKind::MacroRules | ItemKind::TraitAlias | ItemKind::Machine => None,
+            ItemKind::Fn
+            | ItemKind::Trait
+            | ItemKind::Impl
+            | ItemKind::Mod
+            | ItemKind::Use
+            | ItemKind::Const
+            | ItemKind::Static
+            | ItemKind::Type
+            | ItemKind::MacroDef
+            | ItemKind::MacroCall
+            | ItemKind::ExternBlock
+            | ItemKind::ExternCrate
+            | ItemKind::Field
+            | ItemKind::MacroRules
+            | ItemKind::TraitAlias
+            | ItemKind::Machine => None,
         }
     }
 
@@ -395,15 +505,20 @@ impl<'a> OutlineItem<'a> {
         let first = nodes.start.saturating_add(1);
         core::iter::successors((first < nodes.end).then_some(first), move |&at| {
             let tag = *view.tags.get(wide(at))?;
-            let size = if matches!(ZirTag::from_byte(tag), Some(ZirTag::MacroCall | ZirTag::Token)) {
+            let size = if matches!(ZirTag::from_byte(tag), Some(ZirTag::MacroCall | ZirTag::Token))
+            {
                 1
             } else {
                 u32::try_from(*view.data.get(wide(at))? >> 32).ok()?
             };
-            if size == 0 { return None; }
+            if size == 0 {
+                return None;
+            }
             let next = at.checked_add(size)?;
             (next < nodes.end).then_some(next)
-        }).map(wide).filter(move |&inst| {
+        })
+        .map(wide)
+        .filter(move |&inst| {
             let Some(&tag) = view.tags.get(inst) else { return false };
             !matches!(ZirTag::from_byte(tag), Some(ZirTag::MacroCall | ZirTag::Token))
         })
@@ -442,8 +557,11 @@ impl<'a> OutlineItem<'a> {
     fn visibility_parts(self) -> (WrittenVis<Range>, bool) {
         let view = self.outline.view;
         let private = (WrittenVis::Private, false);
-        let Some(inst) = self.direct_nodes().find(|&inst| view.data.get(inst)
-            .is_some_and(|&data| data & u64::from(u16::MAX) == u64::from(u16::from(K::VISIBILITY)))) else {
+        let Some(inst) = self.direct_nodes().find(|&inst| {
+            view.data.get(inst).is_some_and(|&data| {
+                data & u64::from(u16::MAX) == u64::from(u16::from(K::VISIBILITY))
+            })
+        }) else {
             return private;
         };
         let Some(tokens) = view.inst_tokens.get(inst) else { return private };
@@ -454,12 +572,17 @@ impl<'a> OutlineItem<'a> {
     }
 
     /// The source slice occupied by the item, including its outer attributes.
-    pub fn text(self) -> &'a str { self.outline.source().get(self.range().as_range()).unwrap_or_default() }
+    pub fn text(self) -> &'a str {
+        self.outline.source().get(self.range().as_range()).unwrap_or_default()
+    }
 }
 
 /// The same token columns drive both the surface row and borrowed item view.
 pub(crate) fn visibility_from_words(
-    source: &[u8], extensions: Extensions, words: &[u32], ranges: &[RangeU32],
+    source: &[u8],
+    extensions: Extensions,
+    words: &[u32],
+    ranges: &[RangeU32],
 ) -> Option<(WrittenVis<Range>, bool)> {
     if words.len() != ranges.len() || words.iter().any(|&word| !crate::body::valid_word(word)) {
         return None;
@@ -482,7 +605,10 @@ pub(crate) fn visibility_from_words(
 /// result distinguishes `pub(pkg)` from `pub(crate)` even though both project
 /// to [`WrittenVis::Crate`]. Only the exact, unescaped identifier qualifies.
 pub fn visibility_with_source(
-    source: &[u8], extensions: Extensions, len: usize, token: impl Fn(usize) -> (K, Range),
+    source: &[u8],
+    extensions: Extensions,
+    len: usize,
+    token: impl Fn(usize) -> (K, Range),
 ) -> (WrittenVis<Range>, bool) {
     let _ = (source, extensions);
     (written_visibility(len, token), false)
@@ -493,9 +619,7 @@ pub fn visibility_with_source(
 /// Token kinds alone cannot distinguish `pkg` from `r#pkg` or any other identifier,
 /// so `pub(IDENT)` returns [`WrittenVis::WithoutIn`]. Use [`visibility_with_source`]
 /// when the source bytes are available.
-pub fn written_visibility(
-    len: usize, token: impl Fn(usize) -> (K, Range),
-) -> WrittenVis<Range> {
+pub fn written_visibility(len: usize, token: impl Fn(usize) -> (K, Range)) -> WrittenVis<Range> {
     if len == 0 {
         return WrittenVis::Private;
     }
@@ -558,20 +682,23 @@ pub fn outline_item(text: &str, edition: Edition) -> Result<ZirFile, ParseError>
     outline(text, edition)
 }
 
-pub fn outline_with(
-    text: &str, edition: Edition, bodies: Bodies,
-) -> Result<ZirFile, ParseError> {
+pub fn outline_with(text: &str, edition: Edition, bodies: Bodies) -> Result<ZirFile, ParseError> {
     outline_with_extensions(text, edition, bodies, Extensions::NONE)
 }
 
 pub fn outline_auto_extensions(
-    text: &str, edition: Edition, bodies: Bodies,
+    text: &str,
+    edition: Edition,
+    bodies: Bodies,
 ) -> Result<ZirFile, ParseError> {
     OutlineScratch::new().outline_auto_extensions(text, edition, bodies)
 }
 
 pub fn outline_with_extensions(
-    text: &str, edition: Edition, bodies: Bodies, extensions: Extensions,
+    text: &str,
+    edition: Edition,
+    bodies: Bodies,
+    extensions: Extensions,
 ) -> Result<ZirFile, ParseError> {
     OutlineScratch::new().outline_with_extensions(text, edition, bodies, extensions)
 }
@@ -582,13 +709,19 @@ impl OutlineScratch {
     }
 
     pub fn outline_with(
-        &mut self, text: &str, edition: Edition, bodies: Bodies,
+        &mut self,
+        text: &str,
+        edition: Edition,
+        bodies: Bodies,
     ) -> Result<ZirFile, ParseError> {
         self.outline_with_extensions(text, edition, bodies, Extensions::NONE)
     }
 
     pub fn outline_auto_extensions(
-        &mut self, text: &str, edition: Edition, bodies: Bodies,
+        &mut self,
+        text: &str,
+        edition: Edition,
+        bodies: Bodies,
     ) -> Result<ZirFile, ParseError> {
         let (extensions, verification) = crate::syntax_settings(text);
         self.parse::<SideBySide, ByTokens>(text, edition, bodies, extensions, verification)
@@ -596,30 +729,67 @@ impl OutlineScratch {
 
     /// Reuse the parser stack and span workspace across source files.
     pub fn outline_with_extensions(
-        &mut self, text: &str, edition: Edition, bodies: Bodies, extensions: Extensions,
+        &mut self,
+        text: &str,
+        edition: Edition,
+        bodies: Bodies,
+        extensions: Extensions,
     ) -> Result<ZirFile, ParseError> {
-        self.parse::<SideBySide, ByTokens>(text, edition, bodies, extensions, detect_verification_enabled(text))
+        self.parse::<SideBySide, ByTokens>(
+            text,
+            edition,
+            bodies,
+            extensions,
+            detect_verification_enabled(text),
+        )
     }
 
     pub fn outline_fed_by<F: Feed>(
-        &mut self, text: &str, edition: Edition,
+        &mut self,
+        text: &str,
+        edition: Edition,
     ) -> Result<ZirFile, ParseError> {
-        self.parse::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text))
+        self.parse::<SideBySide, F>(
+            text,
+            edition,
+            Bodies::Skipped,
+            Extensions::NONE,
+            detect_verification_enabled(text),
+        )
     }
 
     pub fn outline_hashed_by<C: Compress>(
-        &mut self, text: &str, edition: Edition, bodies: Bodies,
+        &mut self,
+        text: &str,
+        edition: Edition,
+        bodies: Bodies,
     ) -> Result<ZirFile, ParseError> {
-        self.parse::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text))
+        self.parse::<C, ByTokens>(
+            text,
+            edition,
+            bodies,
+            Extensions::NONE,
+            detect_verification_enabled(text),
+        )
     }
 
     fn parse<C: Compress, F: Feed>(
-        &mut self, text: &str, edition: Edition, bodies: Bodies, extensions: Extensions,
+        &mut self,
+        text: &str,
+        edition: Edition,
+        bodies: Bodies,
+        extensions: Extensions,
         verification: parser::VerificationEnabled,
     ) -> Result<ZirFile, ParseError> {
         crate::lower::parse_entry_in::<C, F>(
-            text, edition, extensions, verification,
-            TopEntryPoint::SourceFile, bodies == Bodies::Skipped, true, self,
+            text,
+            edition,
+            extensions,
+            verification,
+            TopEntryPoint::SourceFile,
+            bodies == Bodies::Skipped,
+            true,
+            self,
         )
     }
 }
@@ -629,7 +799,9 @@ pub fn outline_fed_by<F: Feed>(text: &str, edition: Edition) -> Result<ZirFile, 
 }
 
 pub fn outline_hashed_by<C: Compress>(
-    text: &str, edition: Edition, bodies: Bodies,
+    text: &str,
+    edition: Edition,
+    bodies: Bodies,
 ) -> Result<ZirFile, ParseError> {
     OutlineScratch::new().outline_hashed_by::<C>(text, edition, bodies)
 }
@@ -647,7 +819,11 @@ pub enum TokensRefused {
 /// Outlines pretokenized source without running the lexer. The supplied words carry
 /// their own editions and joint markers; token ranges must be ordered UTF-8 slices.
 pub fn outline_tokens(
-    text: &str, words: &[u32], ranges: &[RangeU32], edition: Edition, extensions: Extensions,
+    text: &str,
+    words: &[u32],
+    ranges: &[RangeU32],
+    edition: Edition,
+    extensions: Extensions,
 ) -> Result<ZirFile, TokensRefused> {
     OutlineScratch::new().outline_tokens(text, words, ranges, edition, extensions)
 }
@@ -655,7 +831,11 @@ pub fn outline_tokens(
 impl OutlineScratch {
     /// Reuse the parser workspace for already packed source tokens.
     pub fn outline_tokens(
-        &mut self, text: &str, words: &[u32], ranges: &[RangeU32], edition: Edition,
+        &mut self,
+        text: &str,
+        words: &[u32],
+        ranges: &[RangeU32],
+        edition: Edition,
         extensions: Extensions,
     ) -> Result<ZirFile, TokensRefused> {
         let Ok(source_len) = u32::try_from(text.len()) else {
@@ -669,7 +849,8 @@ impl OutlineScratch {
         }
         let mut previous_end = 0;
         for (token, (&word, &range)) in words.iter().zip(ranges).enumerate() {
-            if range.start < previous_end || range.start >= range.end
+            if range.start < previous_end
+                || range.start >= range.end
                 || text.get(range.as_range()).is_none()
             {
                 return Err(TokensRefused::Range { token, range });
@@ -684,15 +865,27 @@ impl OutlineScratch {
             previous_end = range.end;
         }
         let verification = detect_verification_enabled(text);
-        let file = crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
-            file.source_len = source_len;
-            crate::scratch::try_extend(&mut file.strings, text.as_bytes()).map_err(ParseError::allocation)?;
-            crate::scratch::try_extend(&mut file.raw_tokens, words).map_err(ParseError::allocation)?;
-            crate::scratch::try_extend(&mut file.token_ranges, ranges).map_err(ParseError::allocation)
-        }).map_err(TokensRefused::Parse)?;
+        let file =
+            crate::lower::fill_file(ZirFile::empty(edition, extensions, verification), |file| {
+                file.source_len = source_len;
+                crate::scratch::try_extend(&mut file.strings, text.as_bytes())
+                    .map_err(ParseError::allocation)?;
+                crate::scratch::try_extend(&mut file.raw_tokens, words)
+                    .map_err(ParseError::allocation)?;
+                crate::scratch::try_extend(&mut file.token_ranges, ranges)
+                    .map_err(ParseError::allocation)
+            })
+            .map_err(TokensRefused::Parse)?;
         crate::lower::lower_tokens_in::<SideBySide, ByTokens>(
-            file, TopEntryPoint::SourceFile, true, true, None, false, self,
-        ).map_err(TokensRefused::Parse)
+            file,
+            TopEntryPoint::SourceFile,
+            true,
+            true,
+            None,
+            false,
+            self,
+        )
+        .map_err(TokensRefused::Parse)
     }
 }
 
@@ -722,8 +915,8 @@ mod tests {
 
     #[test]
     fn visibility_spelling_agrees_across_outline_rows_and_signatures() -> Result<(), &'static str> {
-        use crate::body::{self, Field, TestCfg, Vis, head, lower_signature_with_extensions};
         use super::{Bodies, Extensions, outline_with_extensions};
+        use crate::body::{self, Field, TestCfg, Vis, head, lower_signature_with_extensions};
 
         let ext = Extensions::NONE;
         for (ext, text, expected, package) in [
@@ -740,11 +933,13 @@ mod tests {
             assert_eq!(item.visibility().map(|path| path.of(text)), expected);
             assert_eq!(item.vis_is_pkg(), package);
 
-            let sig = lower_signature_with_extensions(text, body::Edition::E2024, ext, &mut TestCfg)
-                .map_err(|_| "lower visibility")?;
+            let sig =
+                lower_signature_with_extensions(text, body::Edition::E2024, ext, &mut TestCfg)
+                    .map_err(|_| "lower visibility")?;
             let view = sig.view();
-            let &[field] = view.rows(view.list(head::FIELDS)).map_err(|_| "field rows")?
-                else { return Err("expected one field") };
+            let &[field] = view.rows(view.list(head::FIELDS)).map_err(|_| "field rows")? else {
+                return Err("expected one field");
+            };
             assert_eq!(view.vis_is_pkg(), Some(package));
             assert_eq!(view.field_vis_is_pkg(field), Some(package));
             // The compact body stores both path spellings in Vis::In. Only
@@ -762,30 +957,40 @@ mod tests {
 
     #[test]
     fn package_visibility_uses_the_identifiers_own_mark() -> Result<(), &'static str> {
-        use crate::body::{self, ItemWords, TestCfg, Vis};
         use super::Extensions;
+        use crate::body::{self, ItemWords, TestCfg, Vis};
 
         let text = "pub(pkg) struct S;";
         let lexed = parser::LexedStr::new(Edition::CURRENT, text);
         let (_, ranges) = { body::input_columns(&lexed, Edition::CURRENT) };
-        let base = { outline(text, Edition::CURRENT) }
-            .map_err(|_| "plain outline")?;
+        let base = { outline(text, Edition::CURRENT) }.map_err(|_| "plain outline")?;
         for (start, package) in [(2, false), (3, false)] {
             let mut input = lexed.to_input(Edition::CURRENT);
             input.mark_extensions(start, Extensions::NONE);
             let words = input.words();
             let unpadded = words.get(..ranges.len()).ok_or("short input")?;
             let file = {
-                outline_tokens(text, unpadded, base.view().token_ranges, Edition::CURRENT, Extensions::NONE)
-            }.map_err(|_| "marked outline")?;
+                outline_tokens(
+                    text,
+                    unpadded,
+                    base.view().token_ranges,
+                    Edition::CURRENT,
+                    Extensions::NONE,
+                )
+            }
+            .map_err(|_| "marked outline")?;
             let outline = file.view().outline();
             let item = outline.item(ItemIdx(0)).ok_or("missing item")?;
             let row = outline.surface_items().next().ok_or("missing row")?;
             assert_eq!(item.vis_is_pkg(), package);
             assert_eq!(row.visibility, item.visibility());
             let sig = body::lower_signature_words(
-                text, ItemWords { words, ranges: &ranges }, body::Edition::E2024, &mut TestCfg,
-            ).map_err(|_| "marked signature")?;
+                text,
+                ItemWords { words, ranges: &ranges },
+                body::Edition::E2024,
+                &mut TestCfg,
+            )
+            .map_err(|_| "marked signature")?;
             assert_eq!(sig.view().vis_is_pkg(), Some(package));
             assert_eq!(sig.view().vis() == Vis::Crate, package);
         }
@@ -831,11 +1036,19 @@ mod tests {
 
         let module = roots.next().ok_or("missing module")?;
         let member = outline.children(Some(module.idx())).next().ok_or("missing member")?;
-        assert!(matches!(member.visibility(), WrittenVis::In(path) if path.of(text) == "crate::children"));
+        assert!(
+            matches!(member.visibility(), WrittenVis::In(path) if path.of(text) == "crate::children")
+        );
         assert!(roots.next().is_none());
 
         let replay = {
-            let result = outline_tokens(text, view.raw_tokens, view.token_ranges, view.edition, view.extensions);
+            let result = outline_tokens(
+                text,
+                view.raw_tokens,
+                view.token_ranges,
+                view.edition,
+                view.extensions,
+            );
             result.map_err(|err| std::format!("token outline: {err:?}"))?
         };
         assert!(view == replay.view());

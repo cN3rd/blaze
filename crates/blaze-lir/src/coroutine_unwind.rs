@@ -54,11 +54,7 @@ pub struct Panics {
 
 /// [`super::split`] of a body that may unwind, `poll` going to `panics`' blocks on a finished
 /// state.
-pub fn split_with(
-    view: View<'_>,
-    shape: Shape,
-    panics: Panics,
-) -> Result<Split, CoroutineError> {
+pub fn split_with(view: View<'_>, shape: Shape, panics: Panics) -> Result<Split, CoroutineError> {
     split_planted_with(view, shape, panics, Plant::None)
 }
 
@@ -85,11 +81,7 @@ pub(super) struct Unwinds {
 /// Reads the body's `invoke`s: their landing blocks, and per normal block its `invoke`. An
 /// invoke's value is defined at the head of its normal block, so `defined_in` (per
 /// instruction, the block its value is defined in) names that block for it.
-pub(super) fn unwinds(
-    view: &View<'_>,
-    defined_in: &mut [u32],
-) -> Result<Unwinds, CoroutineError> {
-
+pub(super) fn unwinds(view: &View<'_>, defined_in: &mut [u32]) -> Result<Unwinds, CoroutineError> {
     let blocks = view.blocks();
     let mut landings = guard_vec(alloc::vec::Vec::new());
     let mut invoked = try_filled(blocks, NONE)?;

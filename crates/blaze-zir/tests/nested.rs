@@ -1,32 +1,23 @@
-
 mod support;
 
 mod tests {
     use blaze_zir::nested::{
-        self,
-        NestedEnd, NestedKind, after_first_top_level_comma, may_declare_format_args, scan,
+        self, NestedEnd, NestedKind, after_first_top_level_comma, may_declare_format_args, scan,
     };
     use std::string::String;
     use std::vec::Vec;
 
     fn shape(text: &str) -> (bool, Vec<u8>) {
         let mut buf = Vec::<u8>::new();
-        let whole = {
-            nested::digest_body_blocks(text, &mut |bytes| {
-                buf.extend_from_slice(bytes)
-            })
-        };
+        let whole = { nested::digest_body_blocks(text, &mut |bytes| buf.extend_from_slice(bytes)) };
         (whole, buf)
     }
 
     /// (kind, block, text) of each item found.
     fn items(text: &str) -> std::vec::Vec<(NestedKind, u32, &str)> {
-        let n = {  scan(text) };
+        let n = { scan(text) };
         assert_eq!(n.end, NestedEnd::Whole, "{text}");
-        n.items
-            .iter()
-            .map(|i| (i.kind, i.block, &text[i.range.to_usize()]))
-            .collect()
+        n.items.iter().map(|i| (i.kind, i.block, &text[i.range.to_usize()])).collect()
     }
 
     #[test]
@@ -43,7 +34,7 @@ mod tests {
             "{}",
             got[2].2
         );
-        let n = {  scan(text) };
+        let n = { scan(text) };
         assert_eq!(n.blocks.len(), 2);
         assert_eq!((n.blocks[0].parent, n.blocks[1].parent), (None, Some(0)));
         assert_eq!(
@@ -78,10 +69,9 @@ mod tests {
         assert_eq!(got.len(), 1, "{got:?}");
         assert_eq!(got[0].2, "impl L for M {}");
         let text = "fn f() { a::b!{ impl G for H {} } c!(); let x = d!(); if !(x) { e! { } } }";
-        let n = {  scan(text) };
+        let n = { scan(text) };
         assert!(n.items.is_empty());
-        let calls: std::vec::Vec<&str> =
-            n.calls.iter().map(|c| &text[c.path.to_usize()]).collect();
+        let calls: std::vec::Vec<&str> = n.calls.iter().map(|c| &text[c.path.to_usize()]).collect();
         assert_eq!(
             calls,
             ["a::b", "c", "d", "e"],
@@ -95,7 +85,9 @@ mod tests {
             "const X: u8 = { const K: u8 = { 1 }; static S: u8 = 2; const fn c() {} async fn a() {} extern \"C\" fn e() {} extern \"C\" { fn x(); } union U { a: u8 } type T = u8; enum E { A } trait R {} mod m {} macro_rules! mr { () => {} } unsafe extern \"C\" fn u() {} let union = 1; let default = union; default };",
         );
         let kinds: std::vec::Vec<_> = got.iter().map(|g| g.0).collect();
-        use NestedKind::{Const, Enum, ExternBlock, Fn, MacroRules, Mod, Static, Trait, TypeAlias, Union};
+        use NestedKind::{
+            Const, Enum, ExternBlock, Fn, MacroRules, Mod, Static, Trait, TypeAlias, Union,
+        };
         assert_eq!(
             kinds,
             [
@@ -134,7 +126,7 @@ mod tests {
             got[0].2,
             "#[warn(unused_extern_crates, clippy::useless_attribute)]\n    extern crate serde as _serde;"
         );
-        let n = {  scan(text) };
+        let n = { scan(text) };
         assert_eq!(
             n.blocks.len(),
             1,
@@ -208,7 +200,7 @@ mod tests {
     #[test]
     fn a_statement_call_has_its_whole_range() {
         let text = "fn f() { a::b!{ impl G for H {} } c!(1, (2)); let x = d!(); e![x]; }";
-        let n = {  scan(text) };
+        let n = { scan(text) };
         let calls: std::vec::Vec<&str> =
             n.calls.iter().map(|c| &text[c.range.to_usize()]).collect();
         assert_eq!(calls, ["a::b!{ impl G for H {} }", "c!(1, (2))", "d!()", "e![x]"]);
@@ -229,18 +221,11 @@ mod tests {
     #[test]
     fn a_call_in_an_expression_is_listed_under_its_block() {
         let paths = |text: &str| -> std::vec::Vec<(u32, std::string::String)> {
-            let n = {  scan(text) };
+            let n = { scan(text) };
             assert_eq!(n.end, NestedEnd::Whole, "{text}");
             n.calls
                 .iter()
-                .map(|c| {
-                    (
-                        c.block,
-                        std::string::String::from(
-                            &text[c.path.to_usize()],
-                        ),
-                    )
-                })
+                .map(|c| (c.block, std::string::String::from(&text[c.path.to_usize()])))
                 .collect()
         };
         let s = std::string::String::from;
@@ -275,18 +260,14 @@ mod tests {
     #[test]
     fn an_expression_call_carries_its_statements_outer_attributes() {
         let attrs = |text: &str| -> std::vec::Vec<(std::string::String, std::string::String)> {
-            let n = {  scan(text) };
+            let n = { scan(text) };
             assert_eq!(n.end, NestedEnd::Whole, "{text}");
             n.calls
                 .iter()
                 .map(|c| {
                     (
-                        std::string::String::from(
-                            &text[c.path.to_usize()],
-                        ),
-                        std::string::String::from(
-                            &text[c.attrs.to_usize()],
-                        ),
+                        std::string::String::from(&text[c.path.to_usize()]),
+                        std::string::String::from(&text[c.attrs.to_usize()]),
                     )
                 })
                 .collect()
@@ -312,12 +293,9 @@ mod tests {
         );
         // A statement call's own outer attributes stay in `range` while `path` starts at the path.
         let stmt_attr = "fn f() { #[cfg(x)] s!(); }";
-        let n = {  scan(stmt_attr) };
+        let n = { scan(stmt_attr) };
         assert_eq!(&stmt_attr[n.calls[0].path.to_usize()], "s");
-        assert_eq!(
-            &stmt_attr[n.calls[0].range.to_usize()],
-            "#[cfg(x)] s!()"
-        );
+        assert_eq!(&stmt_attr[n.calls[0].range.to_usize()], "#[cfg(x)] s!()");
     }
 
     /// tokio 1.53.3 macros/select.rs: the entry arm expands to `$crate::select!(@{ .. })`, and
@@ -328,11 +306,12 @@ mod tests {
     /// Prints nothing; without the `$crate` arm
     /// the first assertion fails with `[]` for the lowered text.
     #[test]
-    fn a_dollar_crate_statement_call_is_listed_as_its_crate_spelling_is() -> Result<(), &'static str> {
+    fn a_dollar_crate_statement_call_is_listed_as_its_crate_spelling_is() -> Result<(), &'static str>
+    {
         let lowered = "{ $crate :: select ! (@ { start = 0 ; () } _ = f => {}) \n}";
         let rendered = "{ crate :: select ! (@ { start = 0 ; () } _ = f => {}) \n}";
         let paths = |text: &str| -> std::vec::Vec<(u32, u32, u32)> {
-            let n = {  scan(text) };
+            let n = { scan(text) };
             assert_eq!(n.end, NestedEnd::Whole, "{text}");
             n.calls.iter().map(|c| (c.block, c.range.start, c.range.end - c.range.start)).collect()
         };
@@ -347,10 +326,10 @@ mod tests {
         );
         // The same call at the same block and ordinal in the library's spelling.
         assert_eq!(paths(rendered).len(), 1);
-        let attr = "{ #[warn(unreachable_code)] $crate::count!(_ _) ; let x = $crate::m!(); $crater!(); }";
-        let n = {  scan(attr) };
-        let paths: std::vec::Vec<&str> =
-            n.calls.iter().map(|c| &attr[c.path.to_usize()]).collect();
+        let attr =
+            "{ #[warn(unreachable_code)] $crate::count!(_ _) ; let x = $crate::m!(); $crater!(); }";
+        let n = { scan(attr) };
+        let paths: std::vec::Vec<&str> = n.calls.iter().map(|c| &attr[c.path.to_usize()]).collect();
         assert_eq!(
             paths,
             ["$crate::count", "$crate::m"],
@@ -461,10 +440,7 @@ mod tests {
         let alone = "fn f() { trait T { fn m(&self) -> u8 { 1 } } 0u8.m(); }";
         let got = items(alone);
         assert_eq!(got, [(NestedKind::Trait, 0, "trait T { fn m(&self) -> u8 { 1 } }")]);
-        assert!(
-            scan(alone).makes_module(),
-            "a block's trait makes no module"
-        );
+        assert!(scan(alone).makes_module(), "a block's trait makes no module");
         let write_fmt = "fn write_fmt(&mut self, args: Arguments<'_>) -> Result { trait SpecWriteFmt { fn spec_write_fmt(self, args: Arguments<'_>) -> Result; } impl<W: Write + ?Sized> SpecWriteFmt for &mut W { fn spec_write_fmt(self, args: Arguments<'_>) -> Result { write(self, args) } } self.spec_write_fmt(args) }";
         let kinds: std::vec::Vec<NestedKind> = items(write_fmt).iter().map(|i| i.0).collect();
         assert_eq!(kinds, [NestedKind::Trait, NestedKind::Impl]);
@@ -476,13 +452,8 @@ mod tests {
             NestedKind::Trait,
             NestedKind::Trait
         ]));
-        assert!(
-            scan(advance_by).makes_module(),
-            "a block's const trait makes no module"
-        );
-        assert!(
-            !scan("fn f() { fn g() {} g() }").makes_module()
-        );
+        assert!(scan(advance_by).makes_module(), "a block's const trait makes no module");
+        assert!(!scan("fn f() { fn g() {} g() }").makes_module());
     }
 
     /// A local fn whose own body declares a `mod` (std's `init` > `reset_sigpipe` >
@@ -492,7 +463,7 @@ mod tests {
     #[test]
     fn a_local_fn_whose_body_writes_writes_its_block() {
         let init = "unsafe fn init(s: u8) { reset(s); unsafe fn reset(s: u8) { #[cfg(all())] { mod sigpipe { pub const DEFAULT: u8 = 0; } match s { sigpipe::DEFAULT => {} _ => {} } } } }";
-        let n = {  scan(init) };
+        let n = { scan(init) };
         assert_eq!(n.end, NestedEnd::Whole);
         assert!(!n.makes_module(), "the mod is the local fn's, not init's");
         assert_eq!(n.items.len(), 1);
@@ -502,12 +473,9 @@ mod tests {
         );
         assert!(n.writes());
         let deep = "fn a() { fn b() { fn c() { m!(); } } }";
-        assert!(
-            scan(deep).writes(),
-            "a statement call two bodies deep writes nothing"
-        );
+        assert!(scan(deep).writes(), "a statement call two bodies deep writes nothing");
         let plain = "fn a() { fn b() -> u8 { 1 } const K: u8 = 1; b() + K }";
-        let n = {  scan(plain) };
+        let n = { scan(plain) };
         assert!(!n.writes() && n.items.iter().all(|i| !i.body_writes));
     }
 
@@ -568,7 +536,7 @@ mod tests {
     #[test]
     fn a_body_is_surface_by_its_text_only_for_what_leaves_it() {
         let surface = |text: &str| {
-            let n = {  scan(text) };
+            let n = { scan(text) };
             n.surface_by_text
         };
         assert!(surface("fn f() { impl Tr for X {} }"), "an impl in item position");
@@ -635,13 +603,13 @@ mod tests {
         ] {
             assert!(!surface(twin), "a plain item inside: {twin}");
         }
-        let n = {  scan("fn f() { impl Tr for X {} struct S; }") };
+        let n = { scan("fn f() { impl Tr for X {} struct S; }") };
         assert_eq!(
             n.items.iter().map(|i| i.surface).collect::<std::vec::Vec<_>>(),
             [true, false],
             "the bit is the item's own"
         );
-        let open = {  scan("fn f() { struct S; ") };
+        let open = { scan("fn f() { struct S; ") };
         assert!(
             open.end == NestedEnd::Unbalanced && open.surface_by_text,
             "a body that does not parse"
@@ -668,25 +636,41 @@ mod tests {
             "#[test]\nfn t() { let x = 99; assert_eq!(x, 99); println!(\"bye {} {}\", x, x + 1); }",
         );
         assert!(!w1 && !w2, "bare std expr macros must not force whole=true");
-        assert_eq!(s1.as_slice(), s2.as_slice(), "editing expressions inside assert_eq!/println! must keep shape equal");
+        assert_eq!(
+            s1.as_slice(),
+            s2.as_slice(),
+            "editing expressions inside assert_eq!/println! must keep shape equal"
+        );
 
         // Adding a non-block-writing `if` does not move the written-block shape.
         let (w3, s3) =
             shape("#[test]\nfn t() { if true { let y = 2; } assert_eq!(y, 2); println!(\"ok\"); }");
         assert!(!w3);
-        assert_eq!(s1.as_slice(), s3.as_slice(), "non-written sub-block must not change written-block shape");
+        assert_eq!(
+            s1.as_slice(),
+            s3.as_slice(),
+            "non-written sub-block must not change written-block shape"
+        );
 
         // Switching assert_eq! arm from 2 args to 3 args (adds format_args! expansion block) MUST move shape.
         let (w4, s4) = shape(
             "#[test]\nfn t() { let x = 1; assert_eq!(x, 1, \"msg\"); println!(\"hi {}\", x); }",
         );
         assert!(!w4);
-        assert_ne!(s1.as_slice(), s4.as_slice(), "changing assert_eq! from 2 to 3 args must move shape");
+        assert_ne!(
+            s1.as_slice(),
+            s4.as_slice(),
+            "changing assert_eq! from 2 to 3 args must move shape"
+        );
 
         // Moving assert_eq! into a nested block MUST move shape.
         let (w5, s5) = shape("#[test]\nfn t() { if true { assert_eq!(1, 1); } println!(\"hi\"); }");
         assert!(!w5);
-        assert_ne!(s1.as_slice(), s5.as_slice(), "moving a call into a nested block must move shape");
+        assert_ne!(
+            s1.as_slice(),
+            s5.as_slice(),
+            "moving a call into a nested block must move shape"
+        );
 
         // Every non-std / qualified / raw / item-bearing macro call and inner item MUST move the
         // body-elided surface digest when edited, while editing ordinary statements outside them
@@ -748,10 +732,15 @@ mod tests {
             let (wm, dm) = shape(moved);
             assert!(!wa && !wb && !wm, "balanced body must elide ordinary statements: {same_a}");
             assert_eq!(
-                da.as_slice(), db.as_slice(),
+                da.as_slice(),
+                db.as_slice(),
                 "ordinary statement edit outside item/macro must keep digest equal: {same_a}"
             );
-            assert_ne!(da.as_slice(), dm.as_slice(), "editing name-affecting construct must move digest: {moved}");
+            assert_ne!(
+                da.as_slice(),
+                dm.as_slice(),
+                "editing name-affecting construct must move digest: {moved}"
+            );
         }
 
         // Unbalanced delimiters MUST still force `whole = true` without emitting partial bytes.
@@ -769,14 +758,9 @@ mod tests {
     #[test]
     fn match_arm_and_struct_field_commas_reset_outer_attributes() {
         let block_attrs = |text: &str| -> std::vec::Vec<std::string::String> {
-            let n = {  scan(text) };
+            let n = { scan(text) };
             assert_eq!(n.end, NestedEnd::Whole, "{text}");
-            n.blocks
-                .iter()
-                .map(|b| {
-                    std::string::String::from(&text[b.attrs.to_usize()])
-                })
-                .collect()
+            n.blocks.iter().map(|b| std::string::String::from(&text[b.attrs.to_usize()])).collect()
         };
         let s = std::string::String::from;
 
@@ -845,12 +829,9 @@ fn h() {
         true => unreachable!(),
     };
 }";
-        let n = {  scan(match_call) };
+        let n = { scan(match_call) };
         assert_eq!(n.calls.len(), 1);
-        assert_eq!(
-            &match_call[n.calls[0].attrs.to_usize()],
-            "#[cfg(not(feature = \"x\"))]"
-        );
+        assert_eq!(&match_call[n.calls[0].attrs.to_usize()], "#[cfg(not(feature = \"x\"))]");
     }
 
     #[test]
@@ -915,15 +896,12 @@ fn h() {
         // `scan` records unbraced head calls in `head_calls` and marks `writes() == true`, while
         // ignoring attributes.
         let text = "#[doc = concat!(\"a\", \"b\")] type A = [u8; make_len!()];";
-        let n = {  scan(text) };
+        let n = { scan(text) };
         assert_eq!(n.end, NestedEnd::Whole);
         assert!(n.blocks.is_empty());
         assert!(n.calls.is_empty());
         assert_eq!(n.head_calls.len(), 1);
-        assert_eq!(
-            &text[n.head_calls[0].range.to_usize()],
-            "make_len!()"
-        );
+        assert_eq!(&text[n.head_calls[0].range.to_usize()], "make_len!()");
         assert!(n.writes());
 
         // `digest_body_blocks` hashes direct head macro calls verbatim so editing them moves the digest.
@@ -939,30 +917,17 @@ fn h() {
 
     #[test]
     fn cfg_attrs_are_preserved_on_head_calls_and_adt_fields_and_filtered_to_cfg() {
-
         // Fn params: cfg(any()) stays on param 0 and clears before param 1.
         let fn_src = "fn f(#[warn(unused)] #[cfg(any())] _: [u8; missing!()], #[cfg(all())] _ok: [u8; make_len!()]) {}";
-        let n = {  scan(fn_src) };
+        let n = { scan(fn_src) };
         assert_eq!(n.head_calls.len(), 2);
-        assert_eq!(
-            &fn_src[n.head_calls[0].attrs.to_usize()],
-            "#[warn(unused)] #[cfg(any())]"
-        );
-        assert_eq!(
-            &fn_src[n.head_calls[1].attrs.to_usize()],
-            "#[cfg(all())]"
-        );
+        assert_eq!(&fn_src[n.head_calls[0].attrs.to_usize()], "#[warn(unused)] #[cfg(any())]");
+        assert_eq!(&fn_src[n.head_calls[1].attrs.to_usize()], "#[cfg(all())]");
         let mut cfgs = String::new();
-        nested::for_each_cfg_attr(
-            fn_src,
-            n.head_calls[0].attrs,
-            |piece| {
-                match piece {
-                    nested::CfgEmit::Lit(s) => cfgs.push_str(s),
-                    nested::CfgEmit::Src(r) => cfgs.push_str(&fn_src[r.to_usize()]),
-                }
-            },
-        );
+        nested::for_each_cfg_attr(fn_src, n.head_calls[0].attrs, |piece| match piece {
+            nested::CfgEmit::Lit(s) => cfgs.push_str(s),
+            nested::CfgEmit::Src(r) => cfgs.push_str(&fn_src[r.to_usize()]),
+        });
         assert_eq!(cfgs.as_str(), "#[cfg(any())]\n");
 
         // `cfg_attr` with only non-gating payloads emits nothing; mixed/nested `cfg_attr` emits
@@ -971,16 +936,12 @@ fn h() {
             // All fixtures are literals or twenty short nested attributes.
             let end = u32::try_from(src.len()).expect("fixture integer fits");
             let mut out = String::new();
-            nested::for_each_cfg_attr(
-                src,
-                blaze_surface::Range { start: 0, end },
-                |piece| {
-                    match piece {
-                        nested::CfgEmit::Lit(s) => out.push_str(s),
-                        nested::CfgEmit::Src(r) => out.push_str(&src[r.to_usize()]),
-                    }
-                },
-            );
+            nested::for_each_cfg_attr(src, blaze_surface::Range { start: 0, end }, |piece| {
+                match piece {
+                    nested::CfgEmit::Lit(s) => out.push_str(s),
+                    nested::CfgEmit::Src(r) => out.push_str(&src[r.to_usize()]),
+                }
+            });
             assert_eq!(out.as_str(), expected, "{src}");
         };
         check_cfg("#[cfg_attr(all(), non_exhaustive)]", "");
@@ -999,8 +960,14 @@ fn h() {
         check_cfg("#[r#cfg_attr(all(), r#cfg(any()))]", "#[cfg_attr(all(), cfg(any()))]\n");
         check_cfg("#[cfg_attr(all(), r#cfg(any()))]", "#[cfg_attr(all(), cfg(any()))]\n");
         check_cfg("#[cfg_attr(all(), cfg(any()))]", "#[cfg_attr(all(), cfg(any()))]\n");
-        check_cfg("#[cfg_attr(all(), non_exhaustive, cfg(any()), allow(dead_code))]", "#[cfg_attr(all(), cfg(any()))]\n");
-        check_cfg("#[cfg_attr(all(), non_exhaustive, cfg_attr(any(), derive(Clone), cfg(any())))]", "#[cfg_attr(all(), cfg_attr(any(), cfg(any())))]\n");
+        check_cfg(
+            "#[cfg_attr(all(), non_exhaustive, cfg(any()), allow(dead_code))]",
+            "#[cfg_attr(all(), cfg(any()))]\n",
+        );
+        check_cfg(
+            "#[cfg_attr(all(), non_exhaustive, cfg_attr(any(), derive(Clone), cfg(any())))]",
+            "#[cfg_attr(all(), cfg_attr(any(), cfg(any())))]\n",
+        );
         // 20 nested `cfg_attr(all(), ...)` levels ending in `cfg(any())` must not be truncated.
         let mut deep = String::new();
         let mut expected = String::new();
@@ -1019,53 +986,35 @@ fn h() {
 
         // Tuple struct fields: cfg(any()) stays on field 0 and clears on `,`.
         let tup_src = "struct T(#[cfg(any())] pub [u8; missing!()], [u8; make_len!()]);";
-        let n = {  scan(tup_src) };
+        let n = { scan(tup_src) };
         assert_eq!(n.head_calls.len(), 2);
-        assert_eq!(
-            &tup_src[n.head_calls[0].attrs.to_usize()],
-            "#[cfg(any())]"
-        );
+        assert_eq!(&tup_src[n.head_calls[0].attrs.to_usize()], "#[cfg(any())]");
         assert_eq!(n.head_calls[1].attrs.start, n.head_calls[1].attrs.end);
 
         // Record struct fields: cfg(any()) on field 0 clears on `,`, and cfg(any()) on field 1 after a plain field is captured.
         let rec_src = "pub struct S { #[cfg(any())] pub a: Foo<u8, [u8; missing!()]>, b: [u8; make_len!()], #[cfg(any())] pub c: [u8; gone!()] }";
-        let n = {  scan(rec_src) };
+        let n = { scan(rec_src) };
         assert_eq!(n.calls.len(), 3);
-        assert_eq!(
-            &rec_src[n.calls[0].attrs.to_usize()],
-            "#[cfg(any())]"
-        );
+        assert_eq!(&rec_src[n.calls[0].attrs.to_usize()], "#[cfg(any())]");
         assert_eq!(n.calls[1].attrs.start, n.calls[1].attrs.end);
-        assert_eq!(
-            &rec_src[n.calls[2].attrs.to_usize()],
-            "#[cfg(any())]"
-        );
+        assert_eq!(&rec_src[n.calls[2].attrs.to_usize()], "#[cfg(any())]");
 
         // Enum tuple variant with nested cfg on both variant and field.
         let enum_src =
             "pub enum E { #[cfg(any())] V(#[cfg(all())] [u8; missing!()]), B([u8; make_len!()]) }";
-        let n = {  scan(enum_src) };
+        let n = { scan(enum_src) };
         assert_eq!(n.calls.len(), 2);
-        assert_eq!(
-            &enum_src[n.calls[0].attrs.to_usize()],
-            "#[cfg(any())]"
-        );
-        assert_eq!(
-            &enum_src[n.calls[0].elem_attrs.to_usize()],
-            "#[cfg(all())]"
-        );
+        assert_eq!(&enum_src[n.calls[0].attrs.to_usize()], "#[cfg(any())]");
+        assert_eq!(&enum_src[n.calls[0].elem_attrs.to_usize()], "#[cfg(all())]");
         assert_eq!(n.calls[1].attrs.start, n.calls[1].attrs.end);
         assert_eq!(n.calls[1].elem_attrs.start, n.calls[1].elem_attrs.end);
 
         // Generic param with cfg(any()).
         let gen_src =
             "struct G<#[cfg(any())] const N: usize = missing!(), const M: usize = make_len!()>;";
-        let n = {  scan(gen_src) };
+        let n = { scan(gen_src) };
         assert_eq!(n.head_calls.len(), 2);
-        assert_eq!(
-            &gen_src[n.head_calls[0].attrs.to_usize()],
-            "#[cfg(any())]"
-        );
+        assert_eq!(&gen_src[n.head_calls[0].attrs.to_usize()], "#[cfg(any())]");
         assert_eq!(n.head_calls[1].attrs.start, n.head_calls[1].attrs.end);
     }
 
@@ -1079,7 +1028,9 @@ fn h() {
             }
             text.push_str("#[cfg(");
             text.push_str(cfg);
-            text.push_str(")] _: [u8; { usize::from(matches!(0, 0)) }], _: [u8; 1]) { println!(); }");
+            text.push_str(
+                ")] _: [u8; { usize::from(matches!(0, 0)) }], _: [u8; 1]) { println!(); }",
+            );
             text
         };
         let any = make("any()");

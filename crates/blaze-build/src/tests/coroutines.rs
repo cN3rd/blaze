@@ -4,8 +4,8 @@
 //! value, an await pending twice, drop while suspended, nested) come with the emit points.
 
 use crate::tests::fixture_ok;
-use core::cell::Cell;
 use alloc::format;
+use core::cell::Cell;
 use std::println;
 
 use blaze_lir::Ty;
@@ -36,7 +36,9 @@ fn coroutine_fixture() -> Fixture<CoroutineData> {
     Fixture {
         coroutine: |f, owner, ordinal| {
             (owner == OWNER && ordinal == 0).then(|| CoroutineFacts {
-                types: f.data.types.view(), env: f.data.env, output: f.data.output,
+                types: f.data.types.view(),
+                env: f.data.env,
+                output: f.data.output,
             })
         },
         coroutine_state: |f, owner, ordinal, args, _| {
@@ -79,10 +81,15 @@ fn a_coroutine_is_laid_out_as_its_upvars_then_the_pass_state() {
         Ok(_) => panic!("a coroutine was laid out before its body was built and split"),
         Err(error) => format!("{error}"),
     };
-    assert!(early.contains("is not made yet"), "the refusal does not name a missing record: {early}");
+    assert!(
+        early.contains("is not made yet"),
+        "the refusal does not name a missing record: {early}"
+    );
 
     world.data.state.set(Some(StateShape { size: 40, align: 3, tag_offset: 32, tag_ty: Ty::I8 }));
-    let id = ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &world }).unwrap_or_else(|error| panic!("the refusal was cached: {error}"));
+    let id = ls
+        .of(t, &mut LayoutCx { ground: &mut ground, facts: &world })
+        .unwrap_or_else(|error| panic!("the refusal was cached: {error}"));
     let row = ls.get(id);
     assert_eq!((row.size, row.align), (40, 3));
     assert!(row.scalar.is_none() && row.pair.is_none(), "a coroutine's state has no scalar form");
@@ -97,8 +104,13 @@ fn a_coroutine_is_laid_out_as_its_upvars_then_the_pass_state() {
         Ok(_) => panic!("a state smaller than its upvars was laid out"),
         Err(error) => format!("{error}"),
     };
-    assert!(refused.contains("smaller than its upvars"), "the refusal does not name the rule: {refused}");
-    println!("coroutine state: missing first, then size 40 align 8; a 8-byte state under 16 bytes of upvars refused");
+    assert!(
+        refused.contains("smaller than its upvars"),
+        "the refusal does not name the rule: {refused}"
+    );
+    println!(
+        "coroutine state: missing first, then size 40 align 8; a 8-byte state under 16 bytes of upvars refused"
+    );
 }
 
 /// A coroutine is named by its owner, its ordinal among the owner body's async blocks and the
@@ -119,12 +131,16 @@ fn a_coroutine_is_named_by_owner_ordinal_and_arguments() {
     let t = coroutine_ty(&mut from);
     let none = fixture_ok(from.intern_list(&[]), "intern type list");
     let output = fixture_ok(from.intern(PNode::Uint(UintTy::U64)), "intern type");
-    assert_eq!(coroutine_of(from.view(), t), Some(CoroutineOf { owner: OWNER, owner_args: none, ordinal: 0 }));
+    assert_eq!(
+        coroutine_of(from.view(), t),
+        Some(CoroutineOf { owner: OWNER, owner_args: none, ordinal: 0 })
+    );
     let second = fixture_ok(coroutine_identity(&mut from, OWNER, 1, none), "coroutine identity");
     assert_ne!(t, second, "two async blocks of one body share a type");
 
     let mut out = PortableTys::new();
-    let copied = crate::ground(from.view(), t, &[], &mut out, &world).unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
+    let copied = crate::ground(from.view(), t, &[], &mut out, &world)
+        .unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
     let Some(read) = coroutine_of(out.view(), copied) else {
         panic!("the copy is not a coroutine");
     };
@@ -138,8 +154,14 @@ fn a_coroutine_is_named_by_owner_ordinal_and_arguments() {
         Ok(_) => panic!("a future named by its expression entered a ground table"),
         Err(error) => format!("{error}"),
     };
-    assert!(refused.contains("named by its expression"), "the refusal does not name the form: {refused}");
-    println!("coroutine identity: owner {:#x} ordinal 0 read back; ordinals 0 and 1 differ; a future named by its expression refused", OWNER.0);
+    assert!(
+        refused.contains("named by its expression"),
+        "the refusal does not name the form: {refused}"
+    );
+    println!(
+        "coroutine identity: owner {:#x} ordinal 0 read back; ordinals 0 and 1 differ; a future named by its expression refused",
+        OWNER.0
+    );
 }
 
 /// A body's own `PNode::Future` nested inside another type (e.g. a tuple or combinator ADT saved
@@ -159,7 +181,10 @@ fn ground_own_rewrites_nested_future_to_coroutine_identity() {
     let mut out = PortableTys::new();
     let err = match crate::ground(from.view(), wrapped, &[], &mut out, &world) {
         Err(err) => err,
-        Ok(ty) => panic!("{}: got Ok({ty:?})", "`ground` without an owning body must refuse a nested PNode::Future"),
+        Ok(ty) => panic!(
+            "{}: got Ok({ty:?})",
+            "`ground` without an owning body must refuse a nested PNode::Future"
+        ),
     };
     assert!(format!("{err}").contains("named by its expression"), "{err}");
 
@@ -179,7 +204,10 @@ fn ground_own_rewrites_nested_future_to_coroutine_identity() {
     };
     assert_eq!(fixture_ok(out.view().node(g0), "read type"), PNode::Uint(UintTy::U64));
     let owner_args = fixture_ok(out.intern_list(&[]), "intern type list");
-    assert_eq!(coroutine_of(out.view(), g1), Some(CoroutineOf { owner: OWNER, owner_args, ordinal: 0 }));
+    assert_eq!(
+        coroutine_of(out.view(), g1),
+        Some(CoroutineOf { owner: OWNER, owner_args, ordinal: 0 })
+    );
 }
 
 /// The key of `enum Option<T> { None, Some(T) }` in [`NicheData`].
@@ -246,7 +274,9 @@ fn niche_fixture(answer_niche: bool) -> Fixture<NicheData> {
         },
         coroutine: |f, owner, ordinal| {
             (owner == OWNER && ordinal == 0).then(|| CoroutineFacts {
-                types: f.data.types.view(), env: f.data.env, output: f.data.output,
+                types: f.data.types.view(),
+                env: f.data.env,
+                output: f.data.output,
             })
         },
         coroutine_state: |f, owner, ordinal, args, _| {
@@ -256,7 +286,14 @@ fn niche_fixture(answer_niche: bool) -> Fixture<NicheData> {
             Ok(if owner == OWNER && ordinal == 0 && args.is_empty() { f.data.niche } else { None })
         },
         ..Fixture::new(NicheData {
-            types, env, output: wide, state, niche, option_types, option_variants: [none, some], option_fields,
+            types,
+            env,
+            output: wide,
+            state,
+            niche,
+            option_types,
+            option_variants: [none, some],
+            option_fields,
         })
     }
 }
@@ -290,7 +327,9 @@ fn option_of_a_future_takes_the_tag_niche() {
     let option = fixture_ok(ground.intern(PNode::Adt(OPTION, arg)), "intern type");
     let mut ls = Layouts::new();
 
-    let id = ls.of(t, &mut LayoutCx { ground: &mut ground, facts: &world }).unwrap_or_else(|error| panic!("the future was refused: {error}"));
+    let id = ls
+        .of(t, &mut LayoutCx { ground: &mut ground, facts: &world })
+        .unwrap_or_else(|error| panic!("the future was refused: {error}"));
     let future = *ls.get(id);
     assert_eq!((future.size, future.align), (16, 3));
     let Some(niche) = future.niche else {
@@ -298,15 +337,25 @@ fn option_of_a_future_takes_the_tag_niche() {
     };
     assert_eq!(niche.offset, 8, "the niche is not the tag's");
     assert_eq!(niche.scalar.prim, Prim::Int { bytes: 1, signed: false });
-    assert_eq!(niche.scalar.valid, WrappingRange { start: 0, end: 3 }, "one point: tags 0..=3 are valid");
+    assert_eq!(
+        niche.scalar.valid,
+        WrappingRange { start: 0, end: 3 },
+        "one point: tags 0..=3 are valid"
+    );
 
-    let id = ls.of(option, &mut LayoutCx { ground: &mut ground, facts: &world }).unwrap_or_else(|error| panic!("Option<future> was refused: {error}"));
+    let id = ls
+        .of(option, &mut LayoutCx { ground: &mut ground, facts: &world })
+        .unwrap_or_else(|error| panic!("Option<future> was refused: {error}"));
     let row = *ls.get(id);
     assert!(row.size == 16, "Option<future> must use the tag's niche: {} != 16", row.size);
     match row.variants {
         // rustc's `Niche::reserve` for ONE value over tags 0..=3: the side nearer zero as a
         // signed number: below 0 is -1 (0xff), nearer than 4 (compiler/rustc_abi, `count == 1`).
-        Variants::Multiple { tag_offset: 8, encoding: TagEncoding::Niche { untagged: 1, first: 0, last: 0, start: 255 }, .. } => {}
+        Variants::Multiple {
+            tag_offset: 8,
+            encoding: TagEncoding::Niche { untagged: 1, first: 0, last: 0, start: 255 },
+            ..
+        } => {}
         other => panic!("None is not the tag value 255 at offset 8: {other:?}"),
     }
 
@@ -317,9 +366,14 @@ fn option_of_a_future_takes_the_tag_niche() {
     let arg = fixture_ok(ground.intern_list(&[t]), "intern type list");
     let option = fixture_ok(ground.intern(PNode::Adt(OPTION, arg)), "intern type");
     let mut ls = Layouts::new();
-    let id = ls.of(option, &mut LayoutCx { ground: &mut ground, facts: &plain }).unwrap_or_else(|error| panic!("Option<future> was refused: {error}"));
+    let id = ls
+        .of(option, &mut LayoutCx { ground: &mut ground, facts: &plain })
+        .unwrap_or_else(|error| panic!("Option<future> was refused: {error}"));
     let unanswered = ls.get(id).size;
-    assert_eq!(unanswered, 24, "with no niche Option<future> is the tag at 0 then the 16-byte future at 8");
+    assert_eq!(
+        unanswered, 24,
+        "with no niche Option<future> is the tag at 0 then the 16-byte future at 8"
+    );
 
     // Control 2: an answer about another tag than the state's is refused by name.
     let mut other = niche_fixture(true);
@@ -332,5 +386,8 @@ fn option_of_a_future_takes_the_tag_niche() {
         Err(error) => format!("{error}"),
     };
     assert!(refused.contains("another tag"), "the refusal does not name the rule: {refused}");
-    println!("tag niche: future 16 bytes, niche at 8 valid 0..=3; Option<future> {} bytes, None is 4 at 8; unanswered {unanswered} bytes; another tag's answer refused", row.size);
+    println!(
+        "tag niche: future 16 bytes, niche at 8 valid 0..=3; Option<future> {} bytes, None is 4 at 8; unanswered {unanswered} bytes; another tag's answer refused",
+        row.size
+    );
 }

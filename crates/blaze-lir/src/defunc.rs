@@ -22,7 +22,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only, zero stored-allocator ADTs.
 
-
 use crate::{GuardedVec, guard_filled, scratch_vec};
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
@@ -154,7 +153,6 @@ pub fn defunctionalize(
     view: View<'_>,
     sites: &[DefuncSite<'_>],
 ) -> Result<(Func, DefuncStats), SimplifyError> {
-
     if sites.is_empty() {
         return Ok((view.to_func_in(), DefuncStats::default()));
     }
@@ -239,7 +237,6 @@ pub fn defunctionalize_auto(
     max_targets: u32,
     default_policy: ClosedDefault,
 ) -> Result<(Func, DefuncStats), SimplifyError> {
-
     let mut calls = scratch_vec(0);
     let mut analyzed = 0u32;
     for ci in 0..view.len() {
@@ -304,7 +301,6 @@ impl TraceIndex {
         calls: &[(u32, SigId, u32)],
         cap: usize,
     ) -> Result<Self, SimplifyError> {
-
         let invalid = || SimplifyError::Refused { inst: 0, what: "invalid defunc trace graph" };
         let mut node = scratch_vec(0);
         let mut ranges = scratch_vec(0);
@@ -370,8 +366,7 @@ impl TraceIndex {
             let end = to_idx(*offsets.get(n.checked_add(1)?)?);
             edges.get(start..end)
         };
-        let order =
-            crate::lto::checked_sccs(values.len(), &offsets, &edges).ok_or_else(invalid)?;
+        let order = crate::lto::checked_sccs(values.len(), &offsets, &edges).ok_or_else(invalid)?;
         let mut component = guard_filled(values.len(), NONE);
         let mut seen = guard_filled(view.refs.len(), NONE);
         ranges.resize(values.len(), 0..0);
@@ -489,7 +484,6 @@ fn plan_site<'a>(
     site: DefuncSite<'a>,
     arm_by_ref: &mut [(u32, u32)],
 ) -> Option<Plan<'a>> {
-
     let ci = to_idx(site.call_inst);
     if view.op(ci) != Op::CallIndirect || site.candidates.is_empty() {
         return None;
@@ -549,11 +543,7 @@ fn plan_site<'a>(
 }
 
 // Indirect and direct calls have identical extra layouts except for word zero.
-fn make_direct(
-    func: &mut Func,
-    inst: usize,
-    candidates: &[RefId],
-) -> Result<(), SimplifyError> {
+fn make_direct(func: &mut Func, inst: usize, candidates: &[RefId]) -> Result<(), SimplifyError> {
     let invalid = || SimplifyError::Refused { inst, what: "invalid direct call plan" };
     let [callee] = candidates else { return Err(invalid()) };
     let start = to_idx(*func.data.get(inst).ok_or_else(invalid)?);
@@ -568,7 +558,6 @@ fn emit_batch(
     blk_map: &[u32],
     mut func: Func,
 ) -> Result<Func, SimplifyError> {
-
     func.ops.clear();
     func.flags.clear();
     func.tys.clear();
@@ -793,9 +782,8 @@ fn emit_batch(
 mod tests {
 
     use super::{
-        BlockKind, ClosedDefault, DEFAULT_MAX_AUTO_TARGETS, DEFUNC_INVALID_TAG_TRAP,
-        DefuncSite, Flags, Func, Op, RefId, RefKind, Ty, View, defunctionalize,
-        defunctionalize_auto,
+        BlockKind, ClosedDefault, DEFAULT_MAX_AUTO_TARGETS, DEFUNC_INVALID_TAG_TRAP, DefuncSite,
+        Flags, Func, Op, RefId, RefKind, Ty, View, defunctionalize, defunctionalize_auto,
     };
     use crate::tests::must_ok;
     use crate::{
@@ -931,27 +919,12 @@ mod tests {
         assert_eq!(opt.view().blocks(), orig.view().blocks());
 
         for xv in [0u128, 1, 17, 1000] {
-            let before = must_ok(eval::run_calls_in(
-                orig.view(),
-                CALLER_ID,
-                &[Val::Int(xv)],
-                FUEL,
-                &prog,
-            ));
-            let after = must_ok(eval::run_calls_in(
-                opt.view(),
-                CALLER_ID,
-                &[Val::Int(xv)],
-                FUEL,
-                &prog,
-            ));
+            let before =
+                must_ok(eval::run_calls_in(orig.view(), CALLER_ID, &[Val::Int(xv)], FUEL, &prog));
+            let after =
+                must_ok(eval::run_calls_in(opt.view(), CALLER_ID, &[Val::Int(xv)], FUEL, &prog));
             assert_eq!(before, after);
-            assert_eq!(
-                after,
-                Outcome::Returned(
-                    [Val::Int(xv * 3 + 7)].to_vec()
-                )
-            );
+            assert_eq!(after, Outcome::Returned([Val::Int(xv * 3 + 7)].to_vec()));
         }
     }
 
@@ -1047,20 +1020,10 @@ mod tests {
                 let args = [Val::Int(tag_v), Val::Int(xv)];
                 let before =
                     must_ok(eval::run_calls_in(orig.view(), CALLER_ID, &args, FUEL, &prog));
-                let after_auto = must_ok(eval::run_calls_in(
-                    opt_auto.view(),
-                    CALLER_ID,
-                    &args,
-                    FUEL,
-                    &prog,
-                ));
-                let after_last = must_ok(eval::run_calls_in(
-                    opt_last.view(),
-                    CALLER_ID,
-                    &args,
-                    FUEL,
-                    &prog,
-                ));
+                let after_auto =
+                    must_ok(eval::run_calls_in(opt_auto.view(), CALLER_ID, &args, FUEL, &prog));
+                let after_last =
+                    must_ok(eval::run_calls_in(opt_last.view(), CALLER_ID, &args, FUEL, &prog));
                 assert_eq!(before, after_auto);
                 assert_eq!(before, after_last);
             }
@@ -1122,12 +1085,7 @@ mod tests {
                 FUEL,
                 &prog,
             ));
-            assert_eq!(
-                res,
-                Outcome::Returned(
-                    [Val::Int(expected)].to_vec()
-                )
-            );
+            assert_eq!(res, Outcome::Returned([Val::Int(expected)].to_vec()));
         }
         // Out-of-range tag `3` MUST trap deterministically with `DEFUNC_INVALID_TAG_TRAP`.
         let trapped = must_ok(eval::run_calls_in(
@@ -1137,10 +1095,7 @@ mod tests {
             FUEL,
             &prog,
         ));
-        assert_eq!(
-            trapped,
-            Outcome::Trapped(Trap::Code(DEFUNC_INVALID_TAG_TRAP))
-        );
+        assert_eq!(trapped, Outcome::Trapped(Trap::Code(DEFUNC_INVALID_TAG_TRAP)));
 
         // Two tags share one call arm without renumbering the third tag.
         let dispatch = |candidates: &[RefId], policy| {
@@ -1155,17 +1110,11 @@ mod tests {
         let dup = dispatch(&[r0, r0, r1], ClosedDefault::Trap);
         assert_eq!(count_op(dup.view(), Op::Call), 2);
         for (t, expected) in [(0, 107), (1, 107), (2, 207)] {
-            assert_eq!(
-                run(&dup, t),
-                Outcome::Returned([Val::Int(expected)].to_vec())
-            );
+            assert_eq!(run(&dup, t), Outcome::Returned([Val::Int(expected)].to_vec()));
         }
         assert_eq!(run(&dup, 3), trapped);
         let last = dispatch(&[r0, r1, r0], ClosedDefault::LastCandidate);
-        assert_eq!(
-            run(&last, 2),
-            Outcome::Returned([Val::Int(107)].to_vec())
-        );
+        assert_eq!(run(&last, 2), Outcome::Returned([Val::Int(107)].to_vec()));
         let single = dispatch(&[r0, r0], ClosedDefault::Trap);
         assert_eq!(run(&single, 2), trapped);
         let fallback = dispatch(&[r0], ClosedDefault::ColdIndirectFallback);
@@ -1174,10 +1123,7 @@ mod tests {
 
         // i8 can encode exactly 256 distinct tag indices, even with a single unique arm.
         let full = dispatch(&[r0; 256], ClosedDefault::Trap);
-        assert_eq!(
-            run(&full, 255),
-            Outcome::Returned([Val::Int(107)].to_vec())
-        );
+        assert_eq!(run(&full, 255), Outcome::Returned([Val::Int(107)].to_vec()));
         let refused = dispatch(&[r0; 257], ClosedDefault::Trap);
         assert_eq!(count_op(refused.view(), Op::CallIndirect), 1);
         assert_eq!(count_op(refused.view(), Op::Switch), 0);
@@ -1208,8 +1154,7 @@ mod tests {
         let last = b.call_indirect(Flags::NONE, fp, sig, &[middle]);
         b.ret(&[last]);
         let orig = must_ok(b.finish_checked());
-        let (opt, stats) =
-            must_ok(defunctionalize_auto(orig.view(), 2, ClosedDefault::Trap));
+        let (opt, stats) = must_ok(defunctionalize_auto(orig.view(), 2, ClosedDefault::Trap));
         assert_eq!(stats.sites_defunctionalized, 2);
         assert_eq!(stats.sites_devirt_direct, 1);
         assert_eq!(count_op(opt.view(), Op::CallIndirect), 0);
@@ -1229,8 +1174,7 @@ mod tests {
             };
             assert_eq!(run(&orig), run(&opt));
         }
-        let (limited, _) =
-            must_ok(defunctionalize_auto(orig.view(), 1, ClosedDefault::Trap));
+        let (limited, _) = must_ok(defunctionalize_auto(orig.view(), 1, ClosedDefault::Trap));
         assert_eq!(count_op(limited.view(), Op::CallIndirect), 2);
     }
 
@@ -1286,19 +1230,9 @@ mod tests {
         assert_eq!(count_op(fallback.view(), Op::Switch), 2);
         assert_eq!(count_op(fallback.view(), Op::CallIndirect), 1);
         for func in [&orig, &opt, &fallback] {
-            let out = must_ok(eval::run_calls_in(
-                func.view(),
-                CALLER_ID,
-                &[Val::Int(7)],
-                FUEL,
-                &prog,
-            ));
-            assert_eq!(
-                out,
-                Outcome::Returned(
-                    [Val::Int(207)].to_vec()
-                )
-            );
+            let out =
+                must_ok(eval::run_calls_in(func.view(), CALLER_ID, &[Val::Int(7)], FUEL, &prog));
+            assert_eq!(out, Outcome::Returned([Val::Int(207)].to_vec()));
         }
     }
 
@@ -1354,20 +1288,10 @@ mod tests {
             for c in [0u128, 1] {
                 for xv in [0u128, 5, 100] {
                     let args = [Val::Int(c), Val::Int(xv)];
-                    let before = must_ok(eval::run_calls_in(
-                        orig.view(),
-                        CALLER_ID,
-                        &args,
-                        FUEL,
-                        &prog,
-                    ));
-                    let after = must_ok(eval::run_calls_in(
-                        opt.view(),
-                        CALLER_ID,
-                        &args,
-                        FUEL,
-                        &prog,
-                    ));
+                    let before =
+                        must_ok(eval::run_calls_in(orig.view(), CALLER_ID, &args, FUEL, &prog));
+                    let after =
+                        must_ok(eval::run_calls_in(opt.view(), CALLER_ID, &args, FUEL, &prog));
                     assert!(before == after);
                 }
             }

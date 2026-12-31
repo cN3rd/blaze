@@ -7,7 +7,6 @@
 //! or file-relative spans (Rule 21), and is validated against invalid Rust identifiers, duplicate
 //! field names, and direct or indirect recursive value-embedding cycles before registration.
 
-
 use alloc::collections::TryReserveError;
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::fmt;

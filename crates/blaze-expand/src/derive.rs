@@ -11,7 +11,6 @@
 
 use core::ops::Range;
 
-
 use alloc::vec::Vec;
 
 use crate::atoms::wide;
@@ -33,15 +32,15 @@ const MADE: Transparency = Transparency::Opaque;
 const UNIONS: &str = "this trait cannot be derived for unions";
 
 /// Expands the derive `which` of the item in `out`.
-pub(crate) fn expand(
-    which: BuiltinDerive,
-    out: &mut Out<'_>,
-) -> Result<(), ExpandError> {
+pub(crate) fn expand(which: BuiltinDerive, out: &mut Out<'_>) -> Result<(), ExpandError> {
     let input = out.call.input();
     let facts = match out.call.kind {
         CallKind::Derive { facts, .. } => facts,
         CallKind::FnLike { .. } | CallKind::Attr { .. } => {
-            return Err(ExpandError::WrongCallKind { def: CallShape::Derive, call: out.call.shape() });
+            return Err(ExpandError::WrongCallKind {
+                def: CallShape::Derive,
+                call: out.call.shape(),
+            });
         }
     };
     let adt = match adt::read(input) {
@@ -62,11 +61,7 @@ pub(crate) fn expand(
         return refuse(out, UNIONS);
     }
 
-    let mut w = W {
-        out, input, adt: &adt, facts,
-        text: Buf::new(),
-        normalized: Buf::new(),
-    };
+    let mut w = W { out, input, adt: &adt, facts, text: Buf::new(), normalized: Buf::new() };
     match which {
         BuiltinDerive::Copy => w.derive_copy(),
         BuiltinDerive::Eq => w.derive_eq(),
@@ -87,7 +82,8 @@ pub(crate) fn expand(
 /// names that).
 pub fn derive_attr(attr: &TokenStream) -> Option<(Constness, GuardedVec<Range<u32>>)> {
     let tokens = attr.tokens();
-    let is_hash = matches!(tokens.first().map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. }));
+    let is_hash =
+        matches!(tokens.first().map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. }));
     let is_bracket = matches!(tokens.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Bracket)));
     if !(is_hash && is_bracket) {
         return None;
@@ -182,7 +178,9 @@ pub fn derive_meta(
 pub fn attr_call(attr: &TokenStream) -> Option<(Range<u32>, Option<Range<u32>>)> {
     let tokens = attr.tokens();
     let punct = |at: usize, want: char| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char, .. }) if char == want);
-    if !(punct(0, '#') && matches!(tokens.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Bracket)))) {
+    if !(punct(0, '#')
+        && matches!(tokens.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Bracket))))
+    {
         return None;
     }
     let close = attr.close_of(1)?;
@@ -201,7 +199,10 @@ pub fn attr_call(attr: &TokenStream) -> Option<(Range<u32>, Option<Range<u32>>)>
             let args_close = attr.close_of(at)?;
             (args_close + 1 == close).then(|| (path, Some(index(at + 1)..index(args_close))))
         }
-        TokenKind::Close(_) | TokenKind::Punct { .. } | TokenKind::Ident { .. } | TokenKind::Literal { .. } => None,
+        TokenKind::Close(_)
+        | TokenKind::Punct { .. }
+        | TokenKind::Ident { .. }
+        | TokenKind::Literal { .. } => None,
     }
 }
 
@@ -281,7 +282,8 @@ impl W<'_, '_> {
     /// then the side's suffix.
     fn binding(&mut self, field: usize, side: Side) -> Written {
         let (input, adt) = (self.input, self.adt);
-        let field = adt.fields().get(field).ok_or(StreamError::TooLarge { table: Table::Tokens })?;
+        let field =
+            adt.fields().get(field).ok_or(StreamError::TooLarge { table: Table::Tokens })?;
         self.text.clear();
         match field.name {
             Some(at) => self.text.push_output(input.text_at(at))?,
@@ -295,7 +297,10 @@ impl W<'_, '_> {
     /// A made string literal of the name the item's token `at` is (`r#` not included).
     fn name_literal(&mut self, at: usize) -> Written {
         self.text.clear();
-        literal::escape_str(Ident(self.input.text_at(at)).nfc(&mut self.normalized)?, &mut self.text)?;
+        literal::escape_str(
+            Ident(self.input.text_at(at)).nfc(&mut self.normalized)?,
+            &mut self.text,
+        )?;
         let kind =
             TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, spacing: Spacing::Alone };
         self.out.made(kind, self.text.as_str(), MADE)
@@ -458,7 +463,12 @@ impl W<'_, '_> {
             FieldsKind::Record => {
                 self.code("{")?;
                 for i in v.fields.clone() {
-                    if let Some(name) = adt.fields().get(i).ok_or(StreamError::TooLarge { table: Table::Tokens })?.name {
+                    if let Some(name) = adt
+                        .fields()
+                        .get(i)
+                        .ok_or(StreamError::TooLarge { table: Table::Tokens })?
+                        .name
+                    {
                         self.input(name)?;
                         self.code(":")?;
                     }
@@ -489,7 +499,8 @@ impl W<'_, '_> {
         let adt = self.adt;
         let Some(v) = adt.variants().first() else { return Ok(()) };
         for i in v.fields.clone() {
-            let field = adt.fields().get(i).ok_or(StreamError::TooLarge { table: Table::Tokens })?;
+            let field =
+                adt.fields().get(i).ok_or(StreamError::TooLarge { table: Table::Tokens })?;
             self.code("let")?;
             self.binding(i, side)?;
             self.code("= {")?;
@@ -512,7 +523,10 @@ impl W<'_, '_> {
         if adt.packed_struct() {
             self.code("{")?;
             self.packed_lets(Side::This)?;
-            body(self, adt.variants().get(0).ok_or(StreamError::TooLarge { table: Table::Tokens })?)?;
+            body(
+                self,
+                adt.variants().get(0).ok_or(StreamError::TooLarge { table: Table::Tokens })?,
+            )?;
             return self.code("}");
         }
         self.code("match self {")?;
@@ -540,7 +554,10 @@ impl W<'_, '_> {
             self.code("{")?;
             self.packed_lets(Side::This)?;
             self.packed_lets(Side::Other)?;
-            body(self, adt.variants().get(0).ok_or(StreamError::TooLarge { table: Table::Tokens })?)?;
+            body(
+                self,
+                adt.variants().get(0).ok_or(StreamError::TooLarge { table: Table::Tokens })?,
+            )?;
             return self.code("}");
         }
         self.code("match (self, other) {")?;
@@ -610,8 +627,13 @@ impl W<'_, '_> {
     fn derive_default(&mut self) -> Written {
         let adt = self.adt;
         let (v, bound) = match adt.kind {
-            AdtKind::Struct => (adt.variants().get(0).ok_or(StreamError::TooLarge { table: Table::Tokens })?, true),
-            AdtKind::Enum { default_variant: Some(at) } => (adt.variants().get(at).ok_or(StreamError::TooLarge { table: Table::Tokens })?, false),
+            AdtKind::Struct => {
+                (adt.variants().get(0).ok_or(StreamError::TooLarge { table: Table::Tokens })?, true)
+            }
+            AdtKind::Enum { default_variant: Some(at) } => (
+                adt.variants().get(at).ok_or(StreamError::TooLarge { table: Table::Tokens })?,
+                false,
+            ),
             AdtKind::Enum { default_variant: None } => {
                 return refuse(self.out, "no default declared");
             }
@@ -619,7 +641,10 @@ impl W<'_, '_> {
         };
         self.header("$crate::default::Default", bound, false)?;
         self.code("{ fn default() -> Self {")?;
-        let fields = adt.fields().get(v.fields.clone()).ok_or(StreamError::TooLarge { table: Table::Tokens })?;
+        let fields = adt
+            .fields()
+            .get(v.fields.clone())
+            .ok_or(StreamError::TooLarge { table: Table::Tokens })?;
         if v.kind == FieldsKind::Record && fields.iter().any(|f| f.defaulted) {
             // A field's declared default is its value (RFC 3681, as rustc's derive): each other
             // field is `Default::default()`, and `..` with no base takes the declared ones.
@@ -670,7 +695,9 @@ impl W<'_, '_> {
             w.code(");")?;
             for i in v.fields.clone() {
                 w.code(field)?;
-                if let Some(name) = adt.fields().get(i).ok_or(StreamError::TooLarge { table: Table::Tokens })?.name {
+                if let Some(name) =
+                    adt.fields().get(i).ok_or(StreamError::TooLarge { table: Table::Tokens })?.name
+                {
                     w.name_literal(name)?;
                     w.code(",")?;
                 }
@@ -847,23 +874,15 @@ mod tests {
 
     use crate::{
         Call, CallSite, Ctx, DefAt, DefSite, DeriveFacts, Edition, Export, LocalInner,
-        MacroDefinition,
-        def::BuiltinDerive,
-        expand::Out,
-        expansion::Expansion,
-        tokens::lex,
+        MacroDefinition, def::BuiltinDerive, expand::Out, expansion::Expansion, tokens::lex,
     };
 
     fn expand_derive(which: BuiltinDerive, src: &str) -> Expansion {
-
         let input = crate::ok(lex(src, Edition::E2021));
         let def = MacroDefinition::builtin_derive(
             which,
             DefAt {
-                site: DefSite {
-                    krate: CrateItemKey(ContentId([1; 32])),
-                    module: None,
-                },
+                site: DefSite { krate: CrateItemKey(ContentId([1; 32])), module: None },
                 edition: Edition::E2021,
                 export: Export::Local,
                 local_inner: LocalInner::No,
@@ -873,7 +892,11 @@ mod tests {
         let call = Call::derive(
             &input,
             DeriveFacts::PLAIN,
-            CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) },
+            CallSite {
+                edition: Edition::E2021,
+                panic_edition: Edition::E2021,
+                ctx: Ctx::root(Edition::E2021),
+            },
         );
         let mut out = Out { exp: Expansion::new(), def: &def, call: &call };
         crate::ok(super::expand(which, &mut out));
@@ -887,7 +910,6 @@ mod tests {
     #[test]
     fn attribute_readers_require_matched_delimiters() {
         use super::Delim;
-
 
         let ctx = Ctx::root(Edition::E2021);
         let mut attr = crate::ok(crate::ok(lex("#[derive(Clone)]", Edition::E2021)).copy(0..5));
@@ -906,8 +928,13 @@ mod tests {
 
         let debug = expand_derive(BuiltinDerive::Debug, "struct Cafe\u{301} { e\u{301}: u8 }");
         assert!(debug.diagnostics.is_empty());
-        let names = debug.tokens.tokens().iter()
-            .filter(|token| matches!(token.kind, super::TokenKind::Literal { kind: super::LitKind::Str, .. }))
+        let names = debug
+            .tokens
+            .tokens()
+            .iter()
+            .filter(|token| {
+                matches!(token.kind, super::TokenKind::Literal { kind: super::LitKind::Str, .. })
+            })
             .map(|token| debug.tokens.text_of(token));
         assert!(names.eq(["Café", "é"]));
     }
@@ -929,8 +956,9 @@ mod tests {
             let exp = expand_derive(BuiltinDerive::Eq, src);
             assert!(exp.diagnostics.is_empty(), "{src}");
             let text = |i| exp.tokens.text_at(i);
-            let method = crate::some((0..exp.tokens.len())
-                .find(|&i| text(i) == "assert_receiver_is_total_eq"));
+            let method = crate::some(
+                (0..exp.tokens.len()).find(|&i| text(i) == "assert_receiver_is_total_eq"),
+            );
             assert_eq!(exp.origins[method], TokenOrigin::Made(MADE));
             let body = method + 1..exp.tokens.len();
             let checks = body.clone().filter(|&i| text(i) == "AssertParamIsEq");
@@ -969,7 +997,10 @@ mod tests {
 
     #[test]
     fn derive_on_repr_wire_treats_fields_as_packed() {
-        let packed = expand_derive(BuiltinDerive::PartialEq, "#[repr(packed)] struct Frame { a: u8, b: u32 }");
+        let packed = expand_derive(
+            BuiltinDerive::PartialEq,
+            "#[repr(packed)] struct Frame { a: u8, b: u32 }",
+        );
         let plain = expand_derive(BuiltinDerive::PartialEq, "struct Frame { a: u8, b: u32 }");
         assert!(packed.diagnostics.is_empty() && plain.diagnostics.is_empty());
         assert_ne!(

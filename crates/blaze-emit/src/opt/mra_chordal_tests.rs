@@ -1,9 +1,9 @@
 //! Chordal allocation probes requiring a counting allocator or executable memory.
 
 use crate::test_support::must_ok_msg;
-use blaze_ra::mra_chordal::testing::{allocate_passthrough, sparse_chain};
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 use blaze_ra::mra_chordal::testing::{Shape, allocated_loop};
+use blaze_ra::mra_chordal::testing::{allocate_passthrough, sparse_chain};
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 use blaze_tier::CallClobbers;
 
@@ -34,9 +34,8 @@ fn native_parity(shape: Shape) -> super::mra::MRaOut {
     let call: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
     for base in [0u64, 1, 42, 0x1234] {
         let swap = if shape.rounds % 2 == 0 { 2 * 5 + 19 } else { 2 * 19 + 5 };
-        let gprs: u64 = (1..=u64::from(shape.gprs))
-            .map(|i| if i % 4 == 0 { i } else { base + i })
-            .sum();
+        let gprs: u64 =
+            (1..=u64::from(shape.gprs)).map(|i| if i % 4 == 0 { i } else { base + i }).sum();
         let fps: u64 = (1..=u64::from(shape.fps)).map(|i| base + i).sum();
         assert_eq!(call(base, callee.code_address()), swap + gprs + fps);
     }
@@ -56,7 +55,11 @@ fn apple_silicon_unspilled_loop_with_phi_swaps() {
 #[test]
 fn apple_silicon_spills_both_banks_across_calls() {
     let out = native_parity(Shape {
-        gprs: 38, fps: 33, rounds: 4, arms: 2, call: Some(CallClobbers::C_ABI_ARM64),
+        gprs: 38,
+        fps: 33,
+        rounds: 4,
+        arms: 2,
+        call: Some(CallClobbers::C_ABI_ARM64),
         ..Shape::default()
     });
     assert!(out.stats.chordal.spills_inserted > 0 && out.spill_bytes > 0);
@@ -68,7 +71,12 @@ fn apple_silicon_spills_both_banks_across_calls() {
 fn apple_silicon_nested_loop_preserves_live_values_across_calls() {
     // The target, two swap values and counter leave one of five nonvolatile GPRs free.
     let out = native_parity(Shape {
-        gprs: 1, fps: 3, rounds: 5, arms: 4, nested: true, call: Some(CallClobbers::C_ABI_ARM64),
+        gprs: 1,
+        fps: 3,
+        rounds: 5,
+        arms: 4,
+        nested: true,
+        call: Some(CallClobbers::C_ABI_ARM64),
         ..Shape::default()
     });
     assert_ne!(out.used_callee_saved_gprs, 0);

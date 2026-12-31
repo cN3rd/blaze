@@ -26,7 +26,6 @@
 //! private layer (D100 point 8; blaze-tier key.rs `OptimizedKeyIn::observed`), which is the
 //! optimizer's to key, not this machine's.
 
-
 use core::fmt;
 
 use alloc::{collections::BTreeMap, vec::Vec};

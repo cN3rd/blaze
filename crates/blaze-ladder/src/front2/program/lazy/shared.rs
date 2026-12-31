@@ -34,21 +34,23 @@ use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::sync::Arc;
 
-use blaze_build::data::{DataAlloc, DataRecord, DataTarget};
+use String as OwnString;
 use blaze_build::StaticItem;
-use parking_lot::{Mutex, RwLock, Condvar};
+use blaze_build::data::{DataAlloc, DataRecord, DataTarget};
 use blaze_core::wait::{Clock as _, Monotonic};
+use blaze_ids::ContentId;
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
+use blaze_typeck::ItemKey;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
-use blaze_ids::ContentId;
-use String as OwnString;
-use blaze_typeck::ItemKey;
+use parking_lot::{Condvar, Mutex, RwLock};
 
+use crate::front_words::{At, FnKind};
 use crate::front2::keys::MemberKind;
 use crate::front2::poly_canon::{OptTier, PolyShapeKey};
-use crate::front2::tables::head::{FrozenImportPlans, WANT_BYTES, VerifiedTextCache, VerifiedTextKey};
-use crate::front_words::{At, FnKind};
+use crate::front2::tables::head::{
+    FrozenImportPlans, VerifiedTextCache, VerifiedTextKey, WANT_BYTES,
+};
 
 /// Number of cache-line-padded shards per hot concurrent table. Power of two so shard selection is
 /// a single bitmask with zero division and zero false sharing across 128-core ARM64 servers and
@@ -231,7 +233,8 @@ impl ShardCounters {
     }
 
     fn snapshot(&self) -> SharedLazyFrontStats {
-        let add = |sum: u64, counter: &AtomicU64| sum.saturating_add(counter.load(Ordering::Relaxed));
+        let add =
+            |sum: u64, counter: &AtomicU64| sum.saturating_add(counter.load(Ordering::Relaxed));
         let mut out = SharedLazyFrontStats::<u64>::default();
         for CachePadded(row) in &self.rows {
             out = SharedLazyFrontStats {
@@ -239,8 +242,14 @@ impl ShardCounters {
                 head_backing_hits: add(out.head_backing_hits, &row.head_backing_hits),
                 head_misses: add(out.head_misses, &row.head_misses),
                 head_puts: add(out.head_puts, &row.head_puts),
-                head_singleflight_waits: add(out.head_singleflight_waits, &row.head_singleflight_waits),
-                head_singleflight_hits: add(out.head_singleflight_hits, &row.head_singleflight_hits),
+                head_singleflight_waits: add(
+                    out.head_singleflight_waits,
+                    &row.head_singleflight_waits,
+                ),
+                head_singleflight_hits: add(
+                    out.head_singleflight_hits,
+                    &row.head_singleflight_hits,
+                ),
                 const_bit_hits: add(out.const_bit_hits, &row.const_bit_hits),
                 const_bit_misses: add(out.const_bit_misses, &row.const_bit_misses),
                 pure_const_hits: add(out.pure_const_hits, &row.pure_const_hits),
@@ -252,8 +261,14 @@ impl ShardCounters {
                 typed_hits: add(out.typed_hits, &row.typed_hits),
                 typed_misses: add(out.typed_misses, &row.typed_misses),
                 typed_puts: add(out.typed_puts, &row.typed_puts),
-                typed_singleflight_waits: add(out.typed_singleflight_waits, &row.typed_singleflight_waits),
-                typed_singleflight_hits: add(out.typed_singleflight_hits, &row.typed_singleflight_hits),
+                typed_singleflight_waits: add(
+                    out.typed_singleflight_waits,
+                    &row.typed_singleflight_waits,
+                ),
+                typed_singleflight_hits: add(
+                    out.typed_singleflight_hits,
+                    &row.typed_singleflight_hits,
+                ),
                 poly_usage_hits: add(out.poly_usage_hits, &row.poly_usage_hits),
                 poly_usage_misses: add(out.poly_usage_misses, &row.poly_usage_misses),
                 poly_usage_puts: add(out.poly_usage_puts, &row.poly_usage_puts),
@@ -264,9 +279,15 @@ impl ShardCounters {
                 adt_param_use_misses: add(out.adt_param_use_misses, &row.adt_param_use_misses),
                 adt_param_use_puts: add(out.adt_param_use_puts, &row.adt_param_use_puts),
                 poly_generic_calls: add(out.poly_generic_calls, &row.poly_generic_calls),
-                poly_canonicalized_calls: add(out.poly_canonicalized_calls, &row.poly_canonicalized_calls),
+                poly_canonicalized_calls: add(
+                    out.poly_canonicalized_calls,
+                    &row.poly_canonicalized_calls,
+                ),
                 poly_dedup_hits: add(out.poly_dedup_hits, &row.poly_dedup_hits),
-                poly_dedup_saved_items: add(out.poly_dedup_saved_items, &row.poly_dedup_saved_items),
+                poly_dedup_saved_items: add(
+                    out.poly_dedup_saved_items,
+                    &row.poly_dedup_saved_items,
+                ),
                 verified_text_hits: add(out.verified_text_hits, &row.verified_text_hits),
                 verified_text_misses: add(out.verified_text_misses, &row.verified_text_misses),
                 verified_text_puts: add(out.verified_text_puts, &row.verified_text_puts),
@@ -323,10 +344,8 @@ impl<K: Eq + core::hash::Hash, V> ShardedMap<K, V> {
         let mut shards = Vec::with_capacity(shard_count);
         for _ in 0..shard_count {
             let map = Map::with_hasher(FixedState::default());
-            shards.push(CachePadded(MapShard {
-                map: RwLock::new(map),
-                count: AtomicUsize::new(0),
-            }));
+            shards
+                .push(CachePadded(MapShard { map: RwLock::new(map), count: AtomicUsize::new(0) }));
         }
         Self { shards, shard_mask: shard_count - 1, per_shard_cap: cap / shard_count }
     }
@@ -390,7 +409,13 @@ impl<K: Eq + core::hash::Hash, V> ShardedMap<K, V> {
 
     /// Returns a shared handle to the existing value for `key`, or constructs `make_val()` outside
     /// the shard write lock, caches it if under the shard cap, and returns the canonical value.
-    fn get_or_insert(&self, shard: usize, key: K, make_val: impl FnOnce() -> V, share: impl Fn(&V) -> V) -> V {
+    fn get_or_insert(
+        &self,
+        shard: usize,
+        key: K,
+        make_val: impl FnOnce() -> V,
+        share: impl Fn(&V) -> V,
+    ) -> V {
         let Some(bucket) = self.shards.get(shard & self.shard_mask) else {
             return make_val();
         };
@@ -470,7 +495,12 @@ enum ProbeResult<V> {
 
 impl<V> ProbeResult<V> {
     /// A timeout never starts a backing read. Only a genuine miss may do so.
-    fn resolve(self, waits: &AtomicU64, waited_hits: &AtomicU64, on_miss: impl FnOnce() -> Option<V>) -> Option<V> {
+    fn resolve(
+        self,
+        waits: &AtomicU64,
+        waited_hits: &AtomicU64,
+        on_miss: impl FnOnce() -> Option<V>,
+    ) -> Option<V> {
         match self {
             Self::Hit(value) => Some(value),
             Self::WaitedHit(value) => {
@@ -488,7 +518,13 @@ impl<V> ProbeResult<V> {
 }
 
 impl SingleflightClaim {
-    fn counted(self, hits: &AtomicU64, misses: &AtomicU64, waits: &AtomicU64, waited_hits: &AtomicU64) -> Self {
+    fn counted(
+        self,
+        hits: &AtomicU64,
+        misses: &AtomicU64,
+        waits: &AtomicU64,
+        waited_hits: &AtomicU64,
+    ) -> Self {
         let counter = match &self {
             Self::Hit(_) => hits,
             Self::WaitedHit(_) => {
@@ -510,7 +546,9 @@ impl SingleflightClaim {
 #[inline]
 fn current_thread_id() -> u64 {
     #[cfg(target_os = "linux")]
-    { u64::from_ne_bytes(i64::from(rustix::thread::gettid().as_raw_pid()).to_ne_bytes()) }
+    {
+        u64::from_ne_bytes(i64::from(rustix::thread::gettid().as_raw_pid()).to_ne_bytes())
+    }
     #[cfg(target_os = "macos")]
     {
         let mut id = 0u64;
@@ -519,9 +557,13 @@ fn current_thread_id() -> u64 {
         id
     }
     #[cfg(windows)]
-    { u64::from(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }) }
+    {
+        u64::from(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() })
+    }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-    { 0 }
+    {
+        0
+    }
 }
 
 impl<K: Copy + Eq + core::hash::Hash> ShardedSingleflight<K> {
@@ -711,9 +753,7 @@ pub(crate) fn is_self_contained_data_record(record: &DataRecord) -> bool {
     })
 }
 
-fn copy_record(
-    record: &DataRecord,
-) -> DataRecord {
+fn copy_record(record: &DataRecord) -> DataRecord {
     let mut allocs = std::vec::Vec::with_capacity(record.allocs.len());
     for a in &record.allocs {
         allocs.push(DataAlloc {
@@ -752,11 +792,7 @@ pub(super) struct SharedMemberIndex {
 
 impl SharedMemberIndex {
     pub(super) fn new_in(containers: u32) -> Self {
-        Self {
-            rows: Map::with_hasher(FixedState::default()),
-            names: String::new(),
-            containers,
-        }
+        Self { rows: Map::with_hasher(FixedState::default()), names: String::new(), containers }
     }
 
     pub(super) fn put(&mut self, key: ItemKey, container: LibKey, kind: MemberKind, name: &str) {
@@ -843,7 +879,11 @@ fn shard_of_poly_code(key: &SharedPolyCodeKey) -> usize {
         ^ shard_of_bytes(&key.body_digest.0)
         ^ shard_of_bytes(&key.config_digest.0)
         ^ usize::from(key.sink_variant)
-        ^ match key.opt_tier { OptTier::Cold => 0, OptTier::Baseline => 1, OptTier::Hot => 2 })
+        ^ match key.opt_tier {
+            OptTier::Cold => 0,
+            OptTier::Baseline => 1,
+            OptTier::Hot => 2,
+        })
         & (SHARDS - 1)
 }
 
@@ -860,7 +900,8 @@ fn shard_of_bytes(bytes: &[u8]) -> usize {
     let b = bytes.get(n / 2).copied().unwrap_or(0);
     let c = bytes.last().copied().unwrap_or(0);
     let d = bytes.get(n.saturating_sub(2)).copied().unwrap_or(0);
-    (usize::from(a) ^ (usize::from(b) << 1) ^ (usize::from(c) << 2) ^ (usize::from(d) << 3) ^ n) & (SHARDS - 1)
+    (usize::from(a) ^ (usize::from(b) << 1) ^ (usize::from(c) << 2) ^ (usize::from(d) << 3) ^ n)
+        & (SHARDS - 1)
 }
 
 #[inline]
@@ -976,11 +1017,7 @@ pub enum SharedKeyOrigin {
     /// A module-level library item (ADT, free fn, enum variant, etc.).
     Item(LibKey),
     /// A member of a non-local trait, impl, or struct container (keyed by container's [`LibKey`]).
-    Member {
-        container: LibKey,
-        kind: MemberKind,
-        name: OwnString,
-    },
+    Member { container: LibKey, kind: MemberKind, name: OwnString },
 }
 
 impl SharedKeyOrigin {
@@ -1061,7 +1098,6 @@ pub(crate) struct SharedAdtParamUse {
 /// Command-scoped shared immutable/sharded front-end cache shared across all parallel export
 /// workers and across worker epoch resets (module docs).
 pub struct SharedLazyFront {
-
     profile_witness_calls: bool,
     witness_specializations: Vec<crate::run::make_one::CallContextKey>,
     witness_specializations_digest: ContentId,
@@ -1118,7 +1154,6 @@ impl SharedLazyFront {
         max_pure_statics: usize,
         max_typed: usize,
     ) -> Self {
-
         Self {
             profile_witness_calls: false,
             witness_specializations: Vec::new(),
@@ -1127,21 +1162,33 @@ impl SharedLazyFront {
             backing_poly_code: None,
             heads: ShardedMap::new("lazy.shared.heads", max_heads),
             imports: FrozenImportPlans::new(),
-            heads_flight: ShardedSingleflight::new("lazy.shared.heads.flight", "lazy.shared.heads.wait"),
+            heads_flight: ShardedSingleflight::new(
+                "lazy.shared.heads.flight",
+                "lazy.shared.heads.wait",
+            ),
             const_bits: ShardedMap::new("lazy.shared.const_bits", max_const_bits),
             pure_consts: ShardedMap::new("lazy.shared.pure_consts", max_pure_consts),
             pure_statics: ShardedMap::new("lazy.shared.pure_statics", max_pure_statics),
             typed: ShardedMap::new("lazy.shared.typed", max_typed),
-            typed_flight: ShardedSingleflight::new("lazy.shared.typed.flight", "lazy.shared.typed.wait"),
+            typed_flight: ShardedSingleflight::new(
+                "lazy.shared.typed.flight",
+                "lazy.shared.typed.wait",
+            ),
             poly_usage: ShardedMap::new("lazy.shared.poly_usage", MAX_POLY_USAGE),
             poly_witness_free: ShardedMap::new("lazy.shared.poly_witness_free", MAX_POLY_USAGE),
-            poly_code_entries: ShardedMap::new("lazy.shared.poly_code_entries", MAX_POLY_CODE_ENTRIES),
+            poly_code_entries: ShardedMap::new(
+                "lazy.shared.poly_code_entries",
+                MAX_POLY_CODE_ENTRIES,
+            ),
             adt_param_use: ShardedMap::new("lazy.shared.adt_param_use", MAX_POLY_USAGE),
             crate_members: ShardedMap::new("lazy.shared.crate_members", MAX_CRATE_MEMBER_INDEXES),
-            opaque_catalogs: ShardedMap::new("lazy.shared.opaque_catalogs", MAX_CRATE_MEMBER_INDEXES),
+            opaque_catalogs: ShardedMap::new(
+                "lazy.shared.opaque_catalogs",
+                MAX_CRATE_MEMBER_INDEXES,
+            ),
             crate_members_flight: ShardedSingleflight::new(
                 "lazy.shared.crate_members.flight",
-                "lazy.shared.crate_members.wait"
+                "lazy.shared.crate_members.wait",
             ),
             lang_members: ShardedMap::new("lazy.shared.lang_members", MAX_CRATE_MEMBER_INDEXES),
             verify_answers: ShardedMap::new("lazy.shared.verify_answers", MAX_VERIFY_ANSWERS),
@@ -1149,7 +1196,10 @@ impl SharedLazyFront {
             fn_row_facts: ShardedMap::new("lazy.shared.fn_row_facts", MAX_FN_ROW_FACTS),
             resolve_cache: ShardedMap::new("lazy.shared.resolve_cache", MAX_RESOLVE_CACHE),
             drop_impl_cache: ShardedMap::new("lazy.shared.drop_impl_cache", MAX_DROP_IMPL_CACHE),
-            track_caller_cache: ShardedMap::new("lazy.shared.track_caller_cache", MAX_TRACK_CALLER_CACHE),
+            track_caller_cache: ShardedMap::new(
+                "lazy.shared.track_caller_cache",
+                MAX_TRACK_CALLER_CACHE,
+            ),
             counters: ShardCounters::new(),
         }
     }
@@ -1168,13 +1218,19 @@ impl SharedLazyFront {
     }
 
     /// Attaches canonical poly code from the command's verified store snapshot.
-    pub fn with_backing_poly_code(mut self, backing: impl Into<Option<BackingPolyCodeHandle>>) -> Self {
+    pub fn with_backing_poly_code(
+        mut self,
+        backing: impl Into<Option<BackingPolyCodeHandle>>,
+    ) -> Self {
         self.backing_poly_code = backing.into();
         self
     }
 
     /// Loads canonical bytes for verification and publication into the shared entry table.
-    pub(crate) fn load_backing_poly_code(&self, key: crate::code_records::CodeKey) -> Option<LoadedPolyCode> {
+    pub(crate) fn load_backing_poly_code(
+        &self,
+        key: crate::code_records::CodeKey,
+    ) -> Option<LoadedPolyCode> {
         self.backing_poly_code.as_ref()?.load_poly_code(key)
     }
 
@@ -1183,12 +1239,19 @@ impl SharedLazyFront {
     }
 
     /// Returns an immutable shared entry, releasing the shard lock before verification.
-    pub(crate) fn get_poly_code_entry(&self, key: &SharedPolyCodeKey) -> Option<Arc<SharedPolyCodeEntry>> {
+    pub(crate) fn get_poly_code_entry(
+        &self,
+        key: &SharedPolyCodeKey,
+    ) -> Option<Arc<SharedPolyCodeEntry>> {
         self.poly_code_entries.get_cloned(shard_of_poly_code(key), key)
     }
 
     /// Publishes an immutable entry if its key is absent and the shard is below its cap.
-    pub(crate) fn put_poly_code_entry(&self, key: SharedPolyCodeKey, entry: SharedPolyCodeEntry) -> bool {
+    pub(crate) fn put_poly_code_entry(
+        &self,
+        key: SharedPolyCodeKey,
+        entry: SharedPolyCodeEntry,
+    ) -> bool {
         self.put_poly_code_handle(key, Arc::new(entry))
     }
 
@@ -1211,7 +1274,10 @@ impl SharedLazyFront {
     }
 
     /// Supplies the approved call contexts for this command's code builder.
-    pub fn with_witness_specializations(mut self, selected: &[crate::run::make_one::CallContextKey]) -> Self {
+    pub fn with_witness_specializations(
+        mut self,
+        selected: &[crate::run::make_one::CallContextKey],
+    ) -> Self {
         self.witness_specializations.extend(selected.iter().copied());
         self.witness_specializations.sort_unstable();
         let mut digest = blaze_ids::Hasher::new("blaze-ladder witness specializations 1");
@@ -1247,17 +1313,20 @@ impl SharedLazyFront {
     }
 
     /// Number of distinct frozen head cells currently stored.
-    #[cfg(test)] pub(crate) fn heads_len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn heads_len(&self) -> usize {
         self.heads.len()
     }
 
     /// Number of distinct `const_bits` entries currently stored.
-    #[cfg(test)] pub(crate) fn const_bits_len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn const_bits_len(&self) -> usize {
         self.const_bits.len()
     }
 
     /// Number of distinct pure constant [`DataRecord`]s currently stored.
-    #[cfg(test)] pub(crate) fn pure_consts_len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn pure_consts_len(&self) -> usize {
         self.pure_consts.len()
     }
 
@@ -1270,14 +1339,16 @@ impl SharedLazyFront {
 
     /// Looks up a previously frozen `BZFZ` head cell by `want_bytes(cell)`, waiting if a sibling
     /// worker holds an active singleflight claim, without leaving a stuck claim on miss/error.
-    #[cfg(test)] pub(crate) fn get_head(&self, key: &[u8; WANT_BYTES]) -> Option<SharedBytes> {
+    #[cfg(test)]
+    pub(crate) fn get_head(&self, key: &[u8; WANT_BYTES]) -> Option<SharedBytes> {
         self.probe_head(key, None)
     }
 
     /// Looks up a previously frozen `BZFZ` head cell by [`crate::front2::heads::Want`], checking
     /// the in-memory sharded table first and consulting [`Self::backing_heads`] on miss (caching
     /// any backing hit in memory so subsequent lookups never re-probe CAS).
-    #[cfg(test)] pub(crate) fn get_head_want(&self, cell: crate::front2::heads::Want) -> Option<SharedBytes> {
+    #[cfg(test)]
+    pub(crate) fn get_head_want(&self, cell: crate::front2::heads::Want) -> Option<SharedBytes> {
         self.probe_head(&crate::front2::tables::head::want_bytes(cell), Some(cell))
     }
 
@@ -1291,15 +1362,20 @@ impl SharedLazyFront {
         Some(HeadHit { bytes: hit, imports: Some(&self.imports) })
     }
 
-    fn probe_head(&self, key: &[u8; WANT_BYTES], cell: Option<crate::front2::heads::Want>) -> Option<SharedBytes> {
+    fn probe_head(
+        &self,
+        key: &[u8; WANT_BYTES],
+        cell: Option<crate::front2::heads::Want>,
+    ) -> Option<SharedBytes> {
         let shard = shard_of_want(key);
         let row = self.counters.row(shard);
         let probe = self.heads_flight.probe_or_wait(shard, key, HEAD_SINGLEFLIGHT_WAIT, || {
             self.heads.get_cloned(shard, key)
         });
-        let bytes = probe.resolve(&row.head_singleflight_waits, &row.head_singleflight_hits, || {
-            self.load_backing_head(shard, key, cell?).map(|hit| hit.bytes)
-        });
+        let bytes =
+            probe.resolve(&row.head_singleflight_waits, &row.head_singleflight_hits, || {
+                self.load_backing_head(shard, key, cell?).map(|hit| hit.bytes)
+            });
         counted(bytes, &row.head_hits, &row.head_misses)
     }
 
@@ -1371,12 +1447,22 @@ impl SharedLazyFront {
     }
 
     /// Explicit key-sharded bounded singleflight probe for frozen head `key` (Rule 18).
-    #[cfg(test)] pub(crate) fn claim_or_wait_head(&self, key: &[u8; WANT_BYTES], max_wait: Duration) -> SingleflightClaim {
+    #[cfg(test)]
+    pub(crate) fn claim_or_wait_head(
+        &self,
+        key: &[u8; WANT_BYTES],
+        max_wait: Duration,
+    ) -> SingleflightClaim {
         let shard = shard_of_want(key);
         let row = self.counters.row(shard);
-        self.heads_flight.claim_or_wait(shard, *key, max_wait, || {
-            self.heads.get_cloned(shard, key)
-        }).counted(&row.head_hits, &row.head_misses, &row.head_singleflight_waits, &row.head_singleflight_hits)
+        self.heads_flight
+            .claim_or_wait(shard, *key, max_wait, || self.heads.get_cloned(shard, key))
+            .counted(
+                &row.head_hits,
+                &row.head_misses,
+                &row.head_singleflight_waits,
+                &row.head_singleflight_hits,
+            )
     }
 
     /// Releases an in-flight head singleflight claim without publishing (e.g. on error).
@@ -1392,9 +1478,7 @@ impl SharedLazyFront {
     /// Publishes canonical `BZFZ` frozen head bytes for `key`. Returns `true` if newly inserted.
     pub(crate) fn put_head(&self, key: [u8; WANT_BYTES], bytes: &[u8]) -> bool {
         let shard = shard_of_want(&key);
-        let inserted = self.heads.insert_if_absent(shard, key, || {
-            shared_bytes(bytes)
-        });
+        let inserted = self.heads.insert_if_absent(shard, key, || shared_bytes(bytes));
         if inserted || self.heads.contains(shard, &key) {
             self.heads_flight.finish(shard, &key);
         } else {
@@ -1412,7 +1496,12 @@ impl SharedLazyFront {
         counted(found, &row.const_bit_hits, &row.const_bit_misses)
     }
 
-    pub(crate) fn put_const_bit(&self, key: LibKey, bits: u128, ty: Option<blaze_typeck::PNode>) -> bool {
+    pub(crate) fn put_const_bit(
+        &self,
+        key: LibKey,
+        bits: u128,
+        ty: Option<blaze_typeck::PNode>,
+    ) -> bool {
         self.const_bits.insert_if_absent(shard_of_lib_key(key), key, || (bits, ty))
     }
 
@@ -1425,7 +1514,8 @@ impl SharedLazyFront {
         let shard = shard_of_item_key(key);
         let found = self.pure_consts.get_cloned(shard, &key);
         let row = self.counters.row(shard);
-        counted(found, &row.pure_const_hits, &row.pure_const_misses).map(|rec| rec.to_global_record())
+        counted(found, &row.pure_const_hits, &row.pure_const_misses)
+            .map(|rec| rec.to_global_record())
     }
 
     pub(crate) fn put_pure_const(&self, key: ItemKey, record: &DataRecord) -> bool {
@@ -1446,10 +1536,16 @@ impl SharedLazyFront {
         let shard = shard_of_item_key(key);
         let found = self.pure_statics.get_cloned(shard, &key);
         let row = self.counters.row(shard);
-        counted(found, &row.pure_static_hits, &row.pure_static_misses).map(|(rec, kind)| (rec.to_global_record(), kind))
+        counted(found, &row.pure_static_hits, &row.pure_static_misses)
+            .map(|(rec, kind)| (rec.to_global_record(), kind))
     }
 
-    pub(crate) fn put_pure_static(&self, key: ItemKey, record: &DataRecord, kind: StaticItem) -> bool {
+    pub(crate) fn put_pure_static(
+        &self,
+        key: ItemKey,
+        record: &DataRecord,
+        kind: StaticItem,
+    ) -> bool {
         if is_body_local(key) || !is_self_contained_data_record(record) {
             return false;
         }
@@ -1462,8 +1558,10 @@ impl SharedLazyFront {
 
     pub(super) fn opaque_catalog(&self, krate: CrateItemKey) -> super::opaque::SharedCatalog {
         self.opaque_catalogs.get_or_insert(
-            shard_of_crate_key(krate), krate,
-            || Arc::new(super::opaque::Catalog::new()), Arc::clone,
+            shard_of_crate_key(krate),
+            krate,
+            || Arc::new(super::opaque::Catalog::new()),
+            Arc::clone,
         )
     }
 
@@ -1570,7 +1668,8 @@ impl SharedLazyFront {
         let probe = self.typed_flight.probe_or_wait(shard, &key, TYPED_SINGLEFLIGHT_WAIT, || {
             self.typed.get_cloned(shard, &key).map(|slot| slot.bytes())
         });
-        let bytes = probe.resolve(&row.typed_singleflight_waits, &row.typed_singleflight_hits, || None);
+        let bytes =
+            probe.resolve(&row.typed_singleflight_waits, &row.typed_singleflight_hits, || None);
         counted(bytes, &row.typed_hits, &row.typed_misses)
     }
 
@@ -1583,15 +1682,21 @@ impl SharedLazyFront {
         let row = self.counters.row(shard);
         // Complete the flight's race-closing probe before any fallible
         // encoding. An unwind during encoding must leave no claim behind.
-        let result = self.typed_flight.claim_or_wait_val(shard, key, max_wait, || {
-            self.typed.get_cloned(shard, &key)
-        });
+        let result = self
+            .typed_flight
+            .claim_or_wait_val(shard, key, max_wait, || self.typed.get_cloned(shard, &key));
         match result {
             FlightResult::Hit(slot) => SingleflightClaim::Hit(slot.bytes()),
             FlightResult::WaitedHit(slot) => SingleflightClaim::WaitedHit(slot.bytes()),
             FlightResult::Claimed => SingleflightClaim::Claimed,
             FlightResult::TimedOut => SingleflightClaim::TimedOut,
-        }.counted(&row.typed_hits, &row.typed_misses, &row.typed_singleflight_waits, &row.typed_singleflight_hits)
+        }
+        .counted(
+            &row.typed_hits,
+            &row.typed_misses,
+            &row.typed_singleflight_waits,
+            &row.typed_singleflight_hits,
+        )
     }
 
     /// Releases an in-flight `Typed` singleflight claim without publishing (e.g. on error).
@@ -1613,9 +1718,10 @@ impl SharedLazyFront {
     pub(super) fn claim_slot(&self, key: ItemKey) -> (Option<Arc<super::typed::Slot>>, bool) {
         let shard = shard_of_item_key(key);
         let row = self.counters.row(shard);
-        let result = self.typed_flight.claim_or_wait_val(shard, key, TYPED_SINGLEFLIGHT_WAIT, || {
-            self.typed.get_cloned(shard, &key)
-        });
+        let result =
+            self.typed_flight.claim_or_wait_val(shard, key, TYPED_SINGLEFLIGHT_WAIT, || {
+                self.typed.get_cloned(shard, &key)
+            });
         let (slot, claimed) = match result {
             FlightResult::Hit(slot) => (Some(slot), false),
             FlightResult::WaitedHit(slot) => {
@@ -1735,10 +1841,7 @@ impl SharedLazyFront {
 
     /// Looks up the cached per-ADT [`crate::front2::poly_canon::AdtParamUse`] summary for
     /// non-local generic ADT `key`.
-    pub(crate) fn get_adt_param_use(
-        &self,
-        key: ItemKey,
-    ) -> Option<Arc<SharedAdtParamUse>> {
+    pub(crate) fn get_adt_param_use(&self, key: ItemKey) -> Option<Arc<SharedAdtParamUse>> {
         let shard = shard_of_item_key(key);
         let found = self.adt_param_use.get_cloned(shard, &key);
         let row = self.counters.row(shard);
@@ -1810,24 +1913,22 @@ impl SharedLazyFront {
     }
 
     /// Number of verified fn-text proofs currently retained.
-    #[cfg(test)] pub(crate) fn verified_texts_len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn verified_texts_len(&self) -> usize {
         self.verified_texts.len()
     }
 
     // ---- Shared immutable `FnRow` head facts ----
 
     /// Number of immutable `FnRow` head-fact entries currently retained.
-    #[cfg(test)] pub(crate) fn fn_row_facts_len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn fn_row_facts_len(&self) -> usize {
         self.fn_row_facts.len()
     }
 
     /// Looks up cached immutable head facts for `(key, of_trait)`.
     #[inline]
-    pub fn get_fn_row_facts(
-        &self,
-        key: ItemKey,
-        of_trait: bool,
-    ) -> Option<Arc<SharedFnRowFacts>> {
+    pub fn get_fn_row_facts(&self, key: ItemKey, of_trait: bool) -> Option<Arc<SharedFnRowFacts>> {
         let shard = shard_of_item_key(key);
         let found = self.fn_row_facts.get_cloned(shard, &(key, of_trait));
         let row = self.counters.row(shard);
@@ -1856,20 +1957,18 @@ impl SharedLazyFront {
             let owned_path = (path).to_owned();
             let owned_symbol = (symbol).to_owned();
             let owned_export = export.map(|e| (e).to_owned());
-            Arc::new(
-                SharedFnRowFacts {
-                    kind,
-                    abi,
-                    nounwind,
-                    track_caller,
-                    fn_attrs,
-                    at,
-                    path: owned_path,
-                    symbol: owned_symbol,
-                    export: owned_export,
-                    intrinsic,
-                },
-            )
+            Arc::new(SharedFnRowFacts {
+                kind,
+                abi,
+                nounwind,
+                track_caller,
+                fn_attrs,
+                at,
+                path: owned_path,
+                symbol: owned_symbol,
+                export: owned_export,
+                intrinsic,
+            })
         });
         count_put(inserted, &self.counters.row(shard).fn_row_facts_puts)
     }
@@ -1877,7 +1976,8 @@ impl SharedLazyFront {
     // ---- Shared canonical front-end query caches (`resolve`, `drop_impl`, `track_caller`) ----
 
     /// Number of canonical `resolve` entries currently retained.
-    #[cfg(test)] pub(crate) fn resolve_cache_len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn resolve_cache_len(&self) -> usize {
         self.resolve_cache.len()
     }
 
@@ -1900,14 +2000,14 @@ impl SharedLazyFront {
             return false;
         }
         let owned_key = (key_bytes).to_vec();
-        let inserted = self.resolve_cache.insert_if_absent(shard, owned_key, || {
-            shared_bytes(val_bytes)
-        });
+        let inserted =
+            self.resolve_cache.insert_if_absent(shard, owned_key, || shared_bytes(val_bytes));
         count_put(inserted, &self.counters.row(shard).resolve_puts)
     }
 
     /// Number of `adt_drop_impl` entries currently retained.
-    #[cfg(test)] pub(crate) fn drop_impl_cache_len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn drop_impl_cache_len(&self) -> usize {
         self.drop_impl_cache.len()
     }
 
@@ -1936,7 +2036,8 @@ impl SharedLazyFront {
     }
 
     /// Number of `track_caller` entries currently retained.
-    #[cfg(test)] pub(crate) fn track_caller_cache_len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn track_caller_cache_len(&self) -> usize {
         self.track_caller_cache.len()
     }
 
@@ -1983,10 +2084,17 @@ impl VerifiedTextCache for SharedLazyFront {
 
 #[cfg(test)]
 mod tests {
-    use std::thread;
-    use super::{Arc, At, AtomicU64, AtomicUsize, BackingHeadsHandle, ContentId, CrateItemKey, DataAlloc, DataRecord, DataTarget, Duration, FnKind, FrozenHeadSource, HeadGuardOutcome, ItemKey, LibKey, MemberKind, Ordering, SHARDS, SharedBytes, SharedKeyOrigin, SharedLazyFront, SharedMemberIndex, SharedPolyItem, SharedVerifiedTexts, SingleflightClaim, VerifiedTextCache, VerifiedTextKey, WANT_BYTES, current_thread_id, is_body_local, is_self_contained_data_record, shard_of_want, shared_bytes};
-    use blaze_build::data::DataReloc;
+    use super::{
+        Arc, At, AtomicU64, AtomicUsize, BackingHeadsHandle, ContentId, CrateItemKey, DataAlloc,
+        DataRecord, DataTarget, Duration, FnKind, FrozenHeadSource, HeadGuardOutcome, ItemKey,
+        LibKey, MemberKind, Ordering, SHARDS, SharedBytes, SharedKeyOrigin, SharedLazyFront,
+        SharedMemberIndex, SharedPolyItem, SharedVerifiedTexts, SingleflightClaim,
+        VerifiedTextCache, VerifiedTextKey, WANT_BYTES, current_thread_id, is_body_local,
+        is_self_contained_data_record, shard_of_want, shared_bytes,
+    };
     use blaze_build::InstanceKey;
+    use blaze_build::data::DataReloc;
+    use std::thread;
 
     fn make_pure_record(val: u8) -> DataRecord {
         let mut bytes = std::vec::Vec::new();
@@ -2003,7 +2111,8 @@ mod tests {
         let mut bytes = std::vec::Vec::new();
         bytes.extend_from_slice(&[0u8; 8]);
         let mut relocs = std::vec::Vec::new();
-        relocs.push(DataReloc { offset: 0, target: DataTarget::Fn(InstanceKey(ContentId([7; 32]))) });
+        relocs
+            .push(DataReloc { offset: 0, target: DataTarget::Fn(InstanceKey(ContentId([7; 32]))) });
         let mut allocs = std::vec::Vec::new();
         allocs.push(DataAlloc { bytes, align: 3, mutable: false, relocs });
         DataRecord { allocs }
@@ -2027,7 +2136,10 @@ mod tests {
         assert_eq!(got.allocs[0].relocs.len(), 2);
 
         let fn_key = ItemKey(0x0000_0000_0000_0001_0000_0000_0000_0043);
-        assert!(!shared.put_pure_const(fn_key, &with_fn), "evaluator-local Fn reloc must not be cached");
+        assert!(
+            !shared.put_pure_const(fn_key, &with_fn),
+            "evaluator-local Fn reloc must not be cached"
+        );
         assert!(shared.get_pure_const(fn_key).is_none());
 
         // Set `LibKey::INNER` bit in byte 8.
@@ -2036,7 +2148,10 @@ mod tests {
         let local_key = ItemKey(u128::from_be_bytes(local_bytes));
         assert!(is_body_local(local_key));
         assert!(!shared.put_pure_const(local_key, &pure), "body-local const must never be shared");
-        assert!(!shared.put_typed_bytes(local_key, b"typed"), "body-local typed record must never be shared");
+        assert!(
+            !shared.put_typed_bytes(local_key, b"typed"),
+            "body-local typed record must never be shared"
+        );
     }
 
     #[test]
@@ -2099,7 +2214,8 @@ mod tests {
 
                         let ik = ItemKey(((idx) as u128) + 1000);
                         let _ = s.put_typed_bytes(ik, &payload);
-                        let got_t = crate::must_some(s.get_typed_bytes(ik), "typed present after put");
+                        let got_t =
+                            crate::must_some(s.get_typed_bytes(ik), "typed present after put");
                         assert_eq!(got_t.as_slice(), &payload);
                     }
                 });
@@ -2150,15 +2266,9 @@ mod tests {
             key: root_key,
             origin: SharedKeyOrigin::member_in(impl_lib, MemberKind::Fn, "take"),
         });
-        deps.push(SharedPolyItem {
-            key: helper_ck,
-            origin: SharedKeyOrigin::Item(helper_lib),
-        });
+        deps.push(SharedPolyItem { key: helper_ck, origin: SharedKeyOrigin::Item(helper_lib) });
         let mut adt_deps = Vec::new();
-        adt_deps.push(SharedPolyItem {
-            key: adt_ck,
-            origin: SharedKeyOrigin::Item(adt_lib),
-        });
+        adt_deps.push(SharedPolyItem { key: adt_ck, origin: SharedKeyOrigin::Item(adt_lib) });
 
         let usage = [ParamUse::BY_VALUE];
         assert!(shared.put_poly_usage(root_key, &root_origin, &usage, deps, adt_deps, true));
@@ -2227,7 +2337,8 @@ mod tests {
         let wf_usage = [ParamUse::OPAQUE_PTR];
         assert!(shared.get_poly_witness_free(root_key).is_none());
         assert!(shared.put_poly_witness_free(root_key, &root_origin, &wf_usage, &[adt_ck], true));
-        let got_wf = crate::must_some(shared.get_poly_witness_free(root_key), "poly_witness_free hit");
+        let got_wf =
+            crate::must_some(shared.get_poly_witness_free(root_key), "poly_witness_free hit");
         assert!(got_wf.can_canon);
         assert_eq!(got_wf.usage.as_slice(), &wf_usage);
         assert_eq!(got_wf.adt_deps.as_slice(), &[adt_ck]);
@@ -2236,10 +2347,19 @@ mod tests {
             "body-local key must be rejected by poly_witness_free"
         );
         assert!(
-            shared.put_poly_witness_free(other_root, &other_origin, &[ParamUse::BY_VALUE], &[adt_ck], true),
+            shared.put_poly_witness_free(
+                other_root,
+                &other_origin,
+                &[ParamUse::BY_VALUE],
+                &[adt_ck],
+                true
+            ),
             "LayoutOnly witness-free usage must be cached in poly_witness_free"
         );
-        let got_layout = crate::must_some(shared.get_poly_witness_free(other_root), "LayoutOnly poly_witness_free hit");
+        let got_layout = crate::must_some(
+            shared.get_poly_witness_free(other_root),
+            "LayoutOnly poly_witness_free hit",
+        );
         assert_eq!(got_layout.usage.as_slice(), &[ParamUse::BY_VALUE]);
         assert_eq!(got_layout.adt_deps.as_slice(), &[adt_ck]);
         let wf_stats = shared.stats();
@@ -2251,13 +2371,25 @@ mod tests {
         use crate::front2::poly_canon::AdtParamUse;
         let adt_origin = SharedKeyOrigin::Item(adt_lib);
         assert!(shared.get_adt_param_use(adt_ck).is_none());
-        assert!(shared.put_adt_param_use(adt_ck, &adt_origin, &[AdtParamUse::OpaquePtr], false, &[adt_ck]));
+        assert!(shared.put_adt_param_use(
+            adt_ck,
+            &adt_origin,
+            &[AdtParamUse::OpaquePtr],
+            false,
+            &[adt_ck]
+        ));
         let got_adt = crate::must_some(shared.get_adt_param_use(adt_ck), "adt_param_use hit");
         assert_eq!(got_adt.uses.as_slice(), &[AdtParamUse::OpaquePtr]);
         assert!(!got_adt.has_drop_impl);
         assert_eq!(got_adt.adt_deps.as_slice(), &[adt_ck]);
         assert!(
-            !shared.put_adt_param_use(local_adt_ck, &local_root_origin, &[AdtParamUse::Unused], false, &[]),
+            !shared.put_adt_param_use(
+                local_adt_ck,
+                &local_root_origin,
+                &[AdtParamUse::Unused],
+                false,
+                &[]
+            ),
             "body-local ADT key must be rejected by adt_param_use"
         );
         let adt_stats = shared.stats();
@@ -2308,7 +2440,11 @@ mod tests {
 
     #[derive(Debug)]
     enum ConstBitDstErr {
-        BeforeInsert { seed: u64, step: usize, idx: usize },
+        BeforeInsert {
+            seed: u64,
+            step: usize,
+            idx: usize,
+        },
         StepMismatch {
             seed: u64,
             step: usize,
@@ -2318,7 +2454,12 @@ mod tests {
             bits: u128,
             expected_ty: Option<blaze_typeck::PNode>,
         },
-        CapExceeded { seed: u64, step: usize, len: usize, cap: usize },
+        CapExceeded {
+            seed: u64,
+            step: usize,
+            len: usize,
+            cap: usize,
+        },
         SweepMismatch {
             seed: u64,
             idx: usize,
@@ -2332,12 +2473,18 @@ mod tests {
     impl core::fmt::Display for ConstBitDstErr {
         fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
             match self {
-                Self::BeforeInsert { seed, step, idx } => write!(f, "seed {seed} step {step}: key {idx} returned before any insert"),
-                Self::StepMismatch { seed, step, idx, got_bits, got_ty, bits, expected_ty } => write!(
-                    f,
-                    "seed {seed} step {step}: key {idx} mismatch: got ({got_bits:#x}, {got_ty:?}), expected ({bits:#x}, {expected_ty:?})"
-                ),
-                Self::CapExceeded { seed, step, len, cap } => write!(f, "seed {seed} step {step}: len {len} exceeded cap {cap}"),
+                Self::BeforeInsert { seed, step, idx } => {
+                    write!(f, "seed {seed} step {step}: key {idx} returned before any insert")
+                }
+                Self::StepMismatch { seed, step, idx, got_bits, got_ty, bits, expected_ty } => {
+                    write!(
+                        f,
+                        "seed {seed} step {step}: key {idx} mismatch: got ({got_bits:#x}, {got_ty:?}), expected ({bits:#x}, {expected_ty:?})"
+                    )
+                }
+                Self::CapExceeded { seed, step, len, cap } => {
+                    write!(f, "seed {seed} step {step}: len {len} exceeded cap {cap}")
+                }
                 Self::SweepMismatch { seed, idx, got_bits, got_ty, bits, expected_ty } => write!(
                     f,
                     "seed {seed} sweep: key {idx} mismatch: got ({got_bits:#x}, {got_ty:?}), expected ({bits:#x}, {expected_ty:?})"
@@ -2346,7 +2493,13 @@ mod tests {
         }
     }
 
-    fn run_const_bit_dst_schedule(seed: u64, cap: usize, universe: usize, steps: usize, planted: PlantedConstBitBug) -> Result<(), ConstBitDstErr> {
+    fn run_const_bit_dst_schedule(
+        seed: u64,
+        cap: usize,
+        universe: usize,
+        steps: usize,
+        planted: PlantedConstBitBug,
+    ) -> Result<(), ConstBitDstErr> {
         let shared = SharedLazyFront::with_caps_in(16, cap, 16, 16, 16);
         let mut rng = seed ^ 0x9E37_79B9_7F4A_7C15;
         let mut inserted_any = Vec::with_capacity(universe);
@@ -2369,11 +2522,24 @@ mod tests {
                     return Err(ConstBitDstErr::BeforeInsert { seed, step, idx });
                 }
                 if got_bits != bits || got_ty != expected_ty {
-                    return Err(ConstBitDstErr::StepMismatch { seed, step, idx, got_bits, got_ty, bits, expected_ty });
+                    return Err(ConstBitDstErr::StepMismatch {
+                        seed,
+                        step,
+                        idx,
+                        got_bits,
+                        got_ty,
+                        bits,
+                        expected_ty,
+                    });
                 }
             }
             if shared.const_bits_len() > cap {
-                return Err(ConstBitDstErr::CapExceeded { seed, step, len: shared.const_bits_len(), cap });
+                return Err(ConstBitDstErr::CapExceeded {
+                    seed,
+                    step,
+                    len: shared.const_bits_len(),
+                    cap,
+                });
             }
         }
         // Final full-universe sweep verifying every cached entry matches the oracle exactly.
@@ -2381,7 +2547,14 @@ mod tests {
             let (key, bits, expected_ty) = oracle_const_entry(idx);
             if let Some((got_bits, got_ty)) = shared.get_const_bit(key) {
                 if got_bits != bits || got_ty != expected_ty {
-                    return Err(ConstBitDstErr::SweepMismatch { seed, idx, got_bits, got_ty, bits, expected_ty });
+                    return Err(ConstBitDstErr::SweepMismatch {
+                        seed,
+                        idx,
+                        got_bits,
+                        got_ty,
+                        bits,
+                        expected_ty,
+                    });
                 }
             }
         }
@@ -2458,12 +2631,18 @@ mod tests {
                             std::thread::sleep(Duration::from_millis(10));
                             let _ = s.put_typed_bytes(key, b"typed-payload");
                         }
-                        SingleflightClaim::TimedOut => panic!("bounded wait should not time out when owner publishes"),
+                        SingleflightClaim::TimedOut => {
+                            panic!("bounded wait should not time out when owner publishes")
+                        }
                     }
                 });
             }
         });
-        assert_eq!(producers.load(Ordering::SeqCst), 1, "singleflight must run producer exactly once");
+        assert_eq!(
+            producers.load(Ordering::SeqCst),
+            1,
+            "singleflight must run producer exactly once"
+        );
         let stats = shared.stats();
         assert_eq!(stats.typed_singleflight_hits, ((threads - 1) as u64));
 
@@ -2489,7 +2668,9 @@ mod tests {
                             std::thread::sleep(Duration::from_millis(10));
                             let _ = s.put_head(head_key, b"head-payload");
                         }
-                        SingleflightClaim::TimedOut => panic!("head singleflight should not time out"),
+                        SingleflightClaim::TimedOut => {
+                            panic!("head singleflight should not time out")
+                        }
                     }
                 });
             }
@@ -2512,13 +2693,16 @@ mod tests {
             "same-thread re-entry must never block"
         );
         let s2 = Arc::clone(&shared);
-        let timed_out = crate::must_ok(std::thread::spawn(move || {
-            matches!(
-                s2.claim_or_wait_typed(stalled_key, Duration::from_millis(5)),
-                SingleflightClaim::TimedOut
-            )
-        })
-        .join(), "waiter thread");
+        let timed_out = crate::must_ok(
+            std::thread::spawn(move || {
+                matches!(
+                    s2.claim_or_wait_typed(stalled_key, Duration::from_millis(5)),
+                    SingleflightClaim::TimedOut
+                )
+            })
+            .join(),
+            "waiter thread",
+        );
         assert!(timed_out, "sibling must exit cleanly after bounded wait (Rule 18)");
         shared.abandon_typed_claim(stalled_key);
 
@@ -2526,14 +2710,20 @@ mod tests {
         let uncached_typed = ItemKey(0x0000_0000_0000_0002_0000_0000_0000_0999);
         assert!(shared.get_typed_bytes(uncached_typed).is_none());
         let s3 = Arc::clone(&shared);
-        let immediate_claim = crate::must_ok(std::thread::spawn(move || {
-            matches!(
-                s3.claim_or_wait_typed(uncached_typed, Duration::from_millis(50)),
-                SingleflightClaim::Claimed
-            )
-        })
-        .join(), "claim thread");
-        assert!(immediate_claim, "get_typed_bytes miss must never leave a stuck singleflight claim");
+        let immediate_claim = crate::must_ok(
+            std::thread::spawn(move || {
+                matches!(
+                    s3.claim_or_wait_typed(uncached_typed, Duration::from_millis(50)),
+                    SingleflightClaim::Claimed
+                )
+            })
+            .join(),
+            "claim thread",
+        );
+        assert!(
+            immediate_claim,
+            "get_typed_bytes miss must never leave a stuck singleflight claim"
+        );
         shared.abandon_typed_claim(uncached_typed);
 
         let mut uncached_head = [0u8; WANT_BYTES];
@@ -2541,13 +2731,16 @@ mod tests {
         uncached_head[9] = 0x77;
         assert!(shared.get_head(&uncached_head).is_none());
         let s4 = Arc::clone(&shared);
-        let immediate_head_claim = crate::must_ok(std::thread::spawn(move || {
-            matches!(
-                s4.claim_or_wait_head(&uncached_head, Duration::from_millis(50)),
-                SingleflightClaim::Claimed
-            )
-        })
-        .join(), "head claim thread");
+        let immediate_head_claim = crate::must_ok(
+            std::thread::spawn(move || {
+                matches!(
+                    s4.claim_or_wait_head(&uncached_head, Duration::from_millis(50)),
+                    SingleflightClaim::Claimed
+                )
+            })
+            .join(),
+            "head claim thread",
+        );
         assert!(immediate_head_claim, "get_head miss must never leave a stuck singleflight claim");
         shared.abandon_head_claim(&uncached_head);
     }
@@ -2574,12 +2767,14 @@ mod tests {
                 let cnt = &builds;
                 scope.spawn(move || {
                     b.wait();
-                    let ix = crate::must_ok(s
-                        .get_or_build_crate_members(krate, || -> Result<_, ()> {
+                    let ix = crate::must_ok(
+                        s.get_or_build_crate_members(krate, || -> Result<_, ()> {
                             cnt.fetch_add(1, Ordering::SeqCst);
                             std::thread::sleep(Duration::from_millis(10));
                             Ok(SharedMemberIndex::new_in(7))
-                        }), "crate member index built");
+                        }),
+                        "crate member index built",
+                    );
                     assert_eq!(ix.containers, 7);
                 });
             }
@@ -2610,9 +2805,11 @@ mod tests {
 
         let target = Want::Head(LibKey(ContentId([0x41; 32])));
         let missing = Want::Head(LibKey(ContentId([0x42; 32])));
-        let backing = Arc::new(
-            StubBacking { target, payload: b"BZFZ-stub-payload", loads: AtomicU64::new(0) }
-        );
+        let backing = Arc::new(StubBacking {
+            target,
+            payload: b"BZFZ-stub-payload",
+            loads: AtomicU64::new(0),
+        });
         let backing_dyn: BackingHeadsHandle = Arc::clone(&backing) as BackingHeadsHandle;
         let shared = SharedLazyFront::new().with_backing_heads(backing_dyn.clone());
 
@@ -2635,7 +2832,8 @@ mod tests {
 
         // Missing cell probes backing once and returns Claimed guard.
         let miss_key = want_bytes(missing);
-        let HeadGuardOutcome::Claimed(guard) = shared.claim_head_guard_for(missing, &miss_key) else {
+        let HeadGuardOutcome::Claimed(guard) = shared.claim_head_guard_for(missing, &miss_key)
+        else {
             panic!("expected Claimed for missing cell");
         };
         drop(guard);
@@ -2649,7 +2847,8 @@ mod tests {
 
         let resident = crate::must_some(shared.resident_head(target), "resident after claim");
         assert!(core::ptr::eq(plans, &*crate::must_some(resident.imports, "resident plans")));
-        let capped = SharedLazyFront::with_caps_in(0, 1, 1, 1, 1).with_backing_heads(backing_dyn.clone());
+        let capped =
+            SharedLazyFront::with_caps_in(0, 1, 1, 1, 1).with_backing_heads(backing_dyn.clone());
         let HeadGuardOutcome::Hit(uncached) = capped.claim_head_guard_for(target, &key) else {
             panic!("backing read should succeed even when the shard is full");
         };
@@ -2658,19 +2857,28 @@ mod tests {
         assert!(capped.resident_head(target).is_none());
         // A late publisher whose lease expired cannot release the new
         // owner's claim when the cap prevented publication.
-        assert!(matches!(capped.claim_or_wait_head(&key, Duration::ZERO), SingleflightClaim::Claimed));
+        assert!(matches!(
+            capped.claim_or_wait_head(&key, Duration::ZERO),
+            SingleflightClaim::Claimed
+        ));
         std::thread::scope(|scope| {
             scope.spawn(|| assert!(!capped.put_head(key, b"late")));
         });
         let flight = &capped.heads_flight.shards[shard_of_want(&key) & (SHARDS - 1)].0;
-        assert_eq!(flight.state.lock().get(&key).map(|entry| entry.owner), Some(current_thread_id()));
+        assert_eq!(
+            flight.state.lock().get(&key).map(|entry| entry.owner),
+            Some(current_thread_id())
+        );
         capped.abandon_head_claim(&key);
 
         // Model a sibling publishing between a cold probe and the backing
         // read finishing. Only the winner may supply bytes for this plan.
         let race = SharedLazyFront::new().with_backing_heads(backing_dyn);
         assert!(race.put_head(key, b"winner"));
-        let late = crate::must_some(race.load_backing_head(shard_of_want(&key), &key, target), "late read");
+        let late = crate::must_some(
+            race.load_backing_head(shard_of_want(&key), &key, target),
+            "late read",
+        );
         let winner = crate::must_some(race.resident_head(target), "published head");
         assert!(Arc::ptr_eq(&late.bytes, &winner.bytes));
         assert_eq!(late.bytes.as_slice(), b"winner");
@@ -2683,8 +2891,10 @@ mod tests {
     fn verified_texts_shares_proofs_across_threads_and_bounds_cap() {
         let shared = Arc::new(SharedLazyFront::new());
 
-        let entry_a: VerifiedTextKey = (ItemKey(0x101), Some(4), [0xAA; 32], 64, 0x1122_3344_5566_7788);
-        let entry_b: VerifiedTextKey = (ItemKey(0x202), None, [0xBB; 32], 128, 0x9988_7766_5544_3322);
+        let entry_a: VerifiedTextKey =
+            (ItemKey(0x101), Some(4), [0xAA; 32], 64, 0x1122_3344_5566_7788);
+        let entry_b: VerifiedTextKey =
+            (ItemKey(0x202), None, [0xBB; 32], 128, 0x9988_7766_5544_3322);
 
         // Before insert, both direct `SharedVerifiedTexts` and `&dyn VerifiedTextCache` miss.
         let as_dyn: &dyn VerifiedTextCache = &*shared;
@@ -2699,7 +2909,10 @@ mod tests {
                 let s = Arc::clone(&shared);
                 scope.spawn(move || {
                     let cache: &dyn VerifiedTextCache = &*s;
-                    assert!(cache.contains(entry_a), "sibling thread {t} must hit shared verified text proof");
+                    assert!(
+                        cache.contains(entry_a),
+                        "sibling thread {t} must hit shared verified text proof"
+                    );
                     cache.insert(entry_b);
                     assert!(cache.contains(entry_b));
                 });
@@ -2715,7 +2928,13 @@ mod tests {
         // Bounded cap enforcement on `SharedVerifiedTexts` (Rule 18).
         let tiny = SharedVerifiedTexts::new_in(4);
         for i in 0..16u128 {
-            tiny.insert((ItemKey(i + 1), None, [crate::must_ok(u8::try_from(i), "fixture index fits"); 32], 16, crate::must_ok(u64::try_from(i), "fixture index fits")));
+            tiny.insert((
+                ItemKey(i + 1),
+                None,
+                [crate::must_ok(u8::try_from(i), "fixture index fits"); 32],
+                16,
+                crate::must_ok(u64::try_from(i), "fixture index fits"),
+            ));
         }
         assert_eq!(tiny.len(), 4, "SharedVerifiedTexts must strictly enforce its entry cap");
     }
@@ -2787,10 +3006,14 @@ mod tests {
                     assert_eq!(free_row.at, at);
                     assert_eq!(free_row.path.as_str(), "core::option::Option::unwrap");
                     assert_eq!(free_row.symbol.as_str(), "");
-                    assert_eq!(free_row.export.as_ref().map(|e| e.as_str()), Some("exported_unwrap"));
+                    assert_eq!(
+                        free_row.export.as_ref().map(|e| e.as_str()),
+                        Some("exported_unwrap")
+                    );
                     assert_eq!(free_row.intrinsic, None);
 
-                    let trait_row = crate::must_some(s.get_fn_row_facts(key, true), "trait row hit");
+                    let trait_row =
+                        crate::must_some(s.get_fn_row_facts(key, true), "trait row hit");
                     assert_eq!(trait_row.kind, FnKind::Trait(0));
                     assert!(!trait_row.nounwind);
                     assert!(!trait_row.track_caller);
@@ -2829,8 +3052,15 @@ mod tests {
         local_bytes[8] |= LibKey::INNER;
         let local_adt = ItemKey(u128::from_be_bytes(local_bytes));
         assert!(is_body_local(local_adt));
-        assert!(!shared.put_drop_impl(local_adt, Some(drop_impl_key)), "body-local ADT must not be cached");
-        assert!(!shared.put_drop_impl(ItemKey(0x0000_0001_0000_0000_0000_0000_0000_00DD), Some(local_adt)), "body-local Drop impl must not be cached");
+        assert!(
+            !shared.put_drop_impl(local_adt, Some(drop_impl_key)),
+            "body-local ADT must not be cached"
+        );
+        assert!(
+            !shared
+                .put_drop_impl(ItemKey(0x0000_0001_0000_0000_0000_0000_0000_00DD), Some(local_adt)),
+            "body-local Drop impl must not be cached"
+        );
         assert_eq!(shared.get_drop_impl(local_adt), None);
 
         // 3. `track_caller_cache`: caches both `true` and `false`.
@@ -2886,16 +3116,19 @@ mod tests {
                         core::hint::spin_loop();
                     }
                     for i in 0..crates {
-                        let krate = CrateItemKey(ContentId::of("sharded-members-test", &i.to_le_bytes()));
+                        let krate =
+                            CrateItemKey(ContentId::of("sharded-members-test", &i.to_le_bytes()));
                         let count = crate::must_ok(u32::try_from(i), "fixture index fits");
                         let cm = s.put_crate_members(krate, SharedMemberIndex::new_in(count));
                         assert!(cm.containers == count);
-                        let cm_got = crate::must_some(s.get_crate_members(krate), "crate_members hit");
+                        let cm_got =
+                            crate::must_some(s.get_crate_members(krate), "crate_members hit");
                         assert!(core::ptr::eq(&*cm, &*cm_got));
 
                         let lm = s.put_lang_members(krate, SharedMemberIndex::new_in(count + 1000));
                         assert!(lm.containers == count + 1000);
-                        let lm_got = crate::must_some(s.get_lang_members(krate), "lang_members hit");
+                        let lm_got =
+                            crate::must_some(s.get_lang_members(krate), "lang_members hit");
                         assert!(core::ptr::eq(&*lm, &*lm_got));
                     }
                 });

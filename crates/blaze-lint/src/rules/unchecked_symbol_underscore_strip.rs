@@ -1,10 +1,10 @@
 //! An ELF symbol's initial underscore is part of its identity.
 
-use hashbrown::HashMap as Map;
-use std::vec::Vec;
 use super::{K, Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, scope_track};
 use crate::allowed::{ALLOW_SYMBOL_STRIP, SYMBOL_CONTEXT};
 use crate::{Rule, Template, TestBits};
+use hashbrown::HashMap as Map;
+use std::vec::Vec;
 
 pub(crate) const RULE: Module = Module {
     rule: Rule::UncheckedSymbolUnderscoreStrip,
@@ -21,17 +21,32 @@ pub(crate) const RULE: Module = Module {
 };
 
 fn symbol(name: &str) -> bool {
-    name.split('_').any(|part| matches!(part, "symbol" | "symbols" | "sym" | "syms" | "dlsym" | "mangled" | "extern"))
-        || ["extern_name", "fn_name", "func_name", "function_name", "link_name",
-            "export_name", "import_name", "c_name", "abi_name"].iter()
-            .any(|suffix| name.strip_suffix(*suffix).is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('_')))
+    name.split('_').any(|part| {
+        matches!(part, "symbol" | "symbols" | "sym" | "syms" | "dlsym" | "mangled" | "extern")
+    }) || [
+        "extern_name",
+        "fn_name",
+        "func_name",
+        "function_name",
+        "link_name",
+        "export_name",
+        "import_name",
+        "c_name",
+        "abi_name",
+    ]
+    .iter()
+    .any(|suffix| {
+        name.strip_suffix(*suffix).is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('_'))
+    })
 }
 
 fn macho(name: &str) -> bool {
-    name.split('_').any(|part| ["macho", "darwin", "macos", "apple"].iter()
-        .any(|target| part.eq_ignore_ascii_case(target)))
-        || name.split('_').zip(name.split('_').skip(1))
-            .any(|(a, b)| a.eq_ignore_ascii_case("mach") && b.eq_ignore_ascii_case("o"))
+    name.split('_').any(|part| {
+        ["macho", "darwin", "macos", "apple"].iter().any(|target| part.eq_ignore_ascii_case(target))
+    }) || name
+        .split('_')
+        .zip(name.split('_').skip(1))
+        .any(|(a, b)| a.eq_ignore_ascii_case("mach") && b.eq_ignore_ascii_case("o"))
 }
 
 struct Binding<'u> {
@@ -54,8 +69,12 @@ pub(crate) struct Context<'u> {
 impl<'u> Context<'u> {
     pub(crate) const fn new() -> Self {
         Self {
-            symbol_end: 0, gated_end: 0, blocks: Vec::new(), pending: Vec::new(),
-            bindings: Vec::new(), verbatim: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            symbol_end: 0,
+            gated_end: 0,
+            blocks: Vec::new(),
+            pending: Vec::new(),
+            bindings: Vec::new(),
+            verbatim: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         }
     }
 
@@ -67,9 +86,13 @@ impl<'u> Context<'u> {
     }
 
     pub(crate) fn bits(&self, i: usize) -> u16 {
-        if i < self.gated_end { ALLOW_SYMBOL_STRIP }
-        else if i < self.symbol_end { SYMBOL_CONTEXT }
-        else { 0 }
+        if i < self.gated_end {
+            ALLOW_SYMBOL_STRIP
+        } else if i < self.symbol_end {
+            SYMBOL_CONTEXT
+        } else {
+            0
+        }
     }
 
     pub(crate) fn observe(&mut self, v: &View<'u, '_>, i: usize) {
@@ -118,7 +141,8 @@ impl<'u> Context<'u> {
             }
             let Some(close) = v.closing(open) else { return };
             if cfg_guard(v, open + 3, close - 1) == Some(true) {
-                self.gated_end = if inner { block_end } else { scope_track::annotated_end(v, close + 1) + 1 };
+                self.gated_end =
+                    if inner { block_end } else { scope_track::annotated_end(v, close + 1) + 1 };
             }
         } else if v.is_ident(i, "if") {
             let Some(body) = find_loop_body_open(v, i + 1) else { return };
@@ -132,7 +156,8 @@ impl<'u> Context<'u> {
                                 self.pending.push((end + 2, stop));
                             }
                         }
-                    } else if i > 0 && matches!(v.kind(i - 1), Some(K::P(b'{' | b';' | b'}') | K::Hole))
+                    } else if i > 0
+                        && matches!(v.kind(i - 1), Some(K::P(b'{' | b';' | b'}') | K::Hole))
                         && exits_block(v, body, end)
                     {
                         self.pending.push((end + 1, block_end));
@@ -176,13 +201,17 @@ fn verbatim_binding<'u>(v: &View<'u, '_>, i: usize, block_end: usize) -> Option<
     let eq = super::func_scan::skip_let_type_to_eq(v, after)?;
     let mut j = eq + 1;
     while j < block_end && !matches!(v.kind(j), Some(K::P(b';' | b'{' | b'}' | b','))) {
-        if v.punct(j, b'.') && v.is_ident(j + 1, "strip_prefix") && v.punct(j + 2, b'(')
+        if v.punct(j, b'.')
+            && v.is_ident(j + 1, "strip_prefix")
+            && v.punct(j + 2, b'(')
             && matches!(v.str_at(j + 3), "'\\x01'" | "\"\\x01\"" | "'\\u{1}'" | "'\x01'")
         {
             let start = v.closing(j + 2)? + 1;
             let end = if i > 0 && matches!(v.ident(i - 1), Some("if" | "while")) {
                 v.closing(find_loop_body_open(v, start)?)?
-            } else { block_end };
+            } else {
+                block_end
+            };
             return Some(Binding { name, start, end });
         }
         if v.punct(j, b'!') || v.is_ident(j, "let") || v.pair(j, b'&', b'&') {
@@ -247,8 +276,11 @@ fn predicate(v: &View<'_, '_>, start: usize, mut end: usize, cfg: bool, fuel: u8
             let value = v.plain_string(start + 2)?;
             return ((v.is_ident(start, "target_vendor") && value == "apple")
                 || (v.is_ident(start, "target_os")
-                    && matches!(value, "macos" | "darwin" | "ios" | "tvos" | "watchos" | "visionos")))
-                .then_some(true);
+                    && matches!(
+                        value,
+                        "macos" | "darwin" | "ios" | "tvos" | "watchos" | "visionos"
+                    )))
+            .then_some(true);
         }
         if !v.punct(start + 1, b'(') || v.closing(start + 1)? != end - 1 {
             return None;
@@ -318,7 +350,8 @@ fn predicate(v: &View<'_, '_>, start: usize, mut end: usize, cfg: bool, fuel: u8
                 return Some(predicate(v, other, stop, false, left)? == same);
             }
         }
-        return (platform_pattern(v, start, op) || platform_pattern(v, op + 2, end)).then_some(equal);
+        return (platform_pattern(v, start, op) || platform_pattern(v, op + 2, end))
+            .then_some(equal);
     }
     if v.punct(start, b'!') {
         return Some(!predicate(v, start + 1, end, false, left)?);
@@ -346,12 +379,10 @@ fn predicate(v: &View<'_, '_>, start: usize, mut end: usize, cfg: bool, fuel: u8
     }
     // Only the final field or method identifies the predicate. Never inspect
     // another call's arguments or a macro's token tree for platform words.
-    let name = if v.punct(end - 1, b')') {
-        v.opening(end - 1)?.checked_sub(1)?
-    } else {
-        end - 1
-    };
-    if name < start || !(name == start || v.punct(name - 1, b'.') || name >= 2 && v.colons(name - 2)) {
+    let name = if v.punct(end - 1, b')') { v.opening(end - 1)?.checked_sub(1)? } else { end - 1 };
+    if name < start
+        || !(name == start || v.punct(name - 1, b'.') || name >= 2 && v.colons(name - 2))
+    {
         return None;
     }
     let mut scan = start;
@@ -394,7 +425,12 @@ fn platform_pattern(v: &View<'_, '_>, mut start: usize, end: usize) -> bool {
         while start + 2 < end && v.path_ident(start).is_some() && v.colons(start + 1) {
             start += 3;
         }
-        if start >= end || !matches!(v.path_ident(start), Some("MachO" | "Darwin" | "MacOS" | "MacOs" | "Apple")) {
+        if start >= end
+            || !matches!(
+                v.path_ident(start),
+                Some("MachO" | "Darwin" | "MacOS" | "MacOs" | "Apple")
+            )
+        {
             return false;
         }
         start += 1;
@@ -411,7 +447,12 @@ fn platform_pattern(v: &View<'_, '_>, mut start: usize, end: usize) -> bool {
 
 /// Follow fields, calls and projections back to their receiver. Skip call arguments
 /// so that e.g. parser.text(symbol) does not itself become a symbol.
-fn symbol_receiver(v: &View<'_, '_>, mut end: usize, verbatim: &Map<&str, usize, foldhash::fast::FixedState>, resolution: bool) -> bool {
+fn symbol_receiver(
+    v: &View<'_, '_>,
+    mut end: usize,
+    verbatim: &Map<&str, usize, foldhash::fast::FixedState>,
+    resolution: bool,
+) -> bool {
     // A repeated strip_prefix chain can trigger at every projection.
     for _ in 0..256 {
         if end == 0 {
@@ -446,7 +487,8 @@ fn symbol_receiver(v: &View<'_, '_>, mut end: usize, verbatim: &Map<&str, usize,
             continue;
         }
         let Some(name) = v.path_ident(at) else { return false };
-        if symbol(name) || verbatim.get(name).is_some_and(|&start| start <= at)
+        if symbol(name)
+            || verbatim.get(name).is_some_and(|&start| start <= at)
             || (resolution && matches!(name, "s" | "name" | "raw" | "verbatim" | "spelling"))
         {
             return true;
@@ -488,13 +530,17 @@ fn underscore(lit: &str) -> bool {
         let Some((before, after)) = raw.split_once("\"_\"") else { return false };
         return before == after && before.bytes().all(|b| b == b'#');
     }
-    let body = lit.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))
+    let body = lit
+        .strip_prefix('\'')
+        .and_then(|s| s.strip_suffix('\''))
         .or_else(|| lit.strip_prefix('"').and_then(|s| s.strip_suffix('"')));
     let Some(body) = body else { return false };
     if matches!(body, "_" | "\\x5f" | "\\x5F") {
         return true;
     }
-    let Some(hex) = body.strip_prefix("\\u{").and_then(|s| s.strip_suffix('}')) else { return false };
+    let Some(hex) = body.strip_prefix("\\u{").and_then(|s| s.strip_suffix('}')) else {
+        return false;
+    };
     // Rust permits separators only after a digit. Six hex digits fit in u32.
     if hex.is_empty() || hex.starts_with('_') {
         return false;
@@ -533,17 +579,22 @@ impl Context<'_> {
         let target = if path >= 2 && v.colons(path - 2) { path - 2 } else { path };
         let receiver_end = if v.punct(i - 1, b'.') && end == open + 2 {
             i - 1
-        } else if target >= 3 && v.after_pipe(target)
+        } else if target >= 3
+            && v.after_pipe(target)
             && (path == i || (i >= 3 && v.path_ident(i - 3) == Some("str")))
-            && (end == open + 2 || (end == open + 4 && v.is_ident(open + 1, "_") && v.punct(open + 2, b',')))
+            && (end == open + 2
+                || (end == open + 4 && v.is_ident(open + 1, "_") && v.punct(open + 2, b',')))
         {
             let last = target - 3;
             if !v.direct_pipe_input(last) {
                 return;
             }
             last + 1
-        } else if i >= 3 && v.colons(i - 2) && v.path_ident(i - 3) == Some("str")
-            && end >= open + 4 && v.punct(end - 2, b',')
+        } else if i >= 3
+            && v.colons(i - 2)
+            && v.path_ident(i - 3) == Some("str")
+            && end >= open + 4
+            && v.punct(end - 2, b',')
         {
             // str::strip_prefix(receiver, pattern) has the same receiver as a method call.
             end - 2
@@ -570,13 +621,20 @@ mod tests {
             "fn f() { sym.as_str() |> str::strip_prefix(_, '_'); }",
             "fn f() { fmt.match { Elf => sym |> str::strip_prefix('_'), _ => None } }",
         ] {
-            assert_eq!(found(RULE.rule, src, FILE), [("unchecked-symbol-underscore-strip", "strip_prefix")], "{src}");
+            assert_eq!(
+                found(RULE.rule, src, FILE),
+                [("unchecked-symbol-underscore-strip", "strip_prefix")],
+                "{src}"
+            );
         }
-        none(RULE.rule, &[
-            "fn f() { other |> str::strip_prefix('_'); }",
-            "fn f() { sym |> other::strip_prefix('_'); }",
-            "fn f() { fmt.match { MachO => sym |> str::strip_prefix('_'), _ => None } }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn f() { other |> str::strip_prefix('_'); }",
+                "fn f() { sym |> other::strip_prefix('_'); }",
+                "fn f() { fmt.match { MachO => sym |> str::strip_prefix('_'), _ => None } }",
+            ],
+        );
     }
 
     #[test]
@@ -587,12 +645,19 @@ mod tests {
             "fn f() { sym.strip_prefix(\"\\u{00005f}\"); }",
             "fn f() { sym.strip_prefix('\\u{0_0__5_F_}'); }",
         ] {
-            assert_eq!(found(RULE.rule, text, FILE), [("unchecked-symbol-underscore-strip", "strip_prefix")], "{text}");
+            assert_eq!(
+                found(RULE.rule, text, FILE),
+                [("unchecked-symbol-underscore-strip", "strip_prefix")],
+                "{text}"
+            );
         }
-        none(RULE.rule, &[
-            "fn f() { sym.strip_prefix('\\u{005e}'); }",
-            "fn f() { sym.strip_prefix(r\"\\u{005F}\"); }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn f() { sym.strip_prefix('\\u{005e}'); }",
+                "fn f() { sym.strip_prefix(r\"\\u{005F}\"); }",
+            ],
+        );
         for lit in ["'\\u{_5f}'", "'\\u{000005f}'", "'\\u{110000}'", "'\\u{5g}'"] {
             assert!(!super::underscore(lit), "{lit}");
         }
@@ -601,12 +666,21 @@ mod tests {
     #[test]
     fn symbol_names_and_resolution_helpers() {
         for (text, method) in [
-            ("fn lookup_name(name: &str) -> &str { if let Some(verbatim) = name.strip_prefix('\\x01') { return verbatim.strip_prefix('_').unwrap_or(verbatim); } name }", "strip_prefix"),
-            ("fn f() { let x = name.strip_prefix('\\x01')?; x.trim_start_matches('_'); }", "trim_start_matches"),
+            (
+                "fn lookup_name(name: &str) -> &str { if let Some(verbatim) = name.strip_prefix('\\x01') { return verbatim.strip_prefix('_').unwrap_or(verbatim); } name }",
+                "strip_prefix",
+            ),
+            (
+                "fn f() { let x = name.strip_prefix('\\x01')?; x.trim_start_matches('_'); }",
+                "trim_start_matches",
+            ),
             ("fn strip_leading_underscore() { sym.strip_prefix('_'); }", "strip_prefix"),
             ("fn f() { sym.as_ref::<str>().strip_prefix('\\x5f'); }", "strip_prefix"),
             ("fn f() { str::strip_prefix(&sym, '_',); }", "strip_prefix"),
-            ("fn f() { core::primitive::str::trim_start_matches::<char>(symbol.as_str(), '_'); }", "trim_start_matches"),
+            (
+                "fn f() { core::primitive::str::trim_start_matches::<char>(symbol.as_str(), '_'); }",
+                "trim_start_matches",
+            ),
             ("fn f() { (*sym).strip_prefix::<char>(\n'_',); }", "strip_prefix"),
             ("fn f() { sym.trim_start_matches::<&str>(\"\\u{5F}\"); }", "trim_start_matches"),
             ("fn f() { symbols[i].0.strip_prefix(\"\\x5f\"); }", "strip_prefix"),
@@ -614,13 +688,28 @@ mod tests {
             ("fn f() { sym.strip_prefix(r#\"_\"#); }", "strip_prefix"),
             ("fn f() { if label == \"macos\" { sym.strip_prefix('_'); } }", "strip_prefix"),
             ("fn f() { if is_macho || is_elf { sym.strip_prefix('_'); } }", "strip_prefix"),
-            ("fn f() { if enabled ^ target.is_macho() { sym.strip_prefix('_'); } }", "strip_prefix"),
-            ("fn f() { if !is_macho && enabled {} else { sym.strip_prefix('_'); } }", "strip_prefix"),
+            (
+                "fn f() { if enabled ^ target.is_macho() { sym.strip_prefix('_'); } }",
+                "strip_prefix",
+            ),
+            (
+                "fn f() { if !is_macho && enabled {} else { sym.strip_prefix('_'); } }",
+                "strip_prefix",
+            ),
             ("fn f() { if is_macho == false { sym.strip_prefix('_'); } }", "strip_prefix"),
-            ("fn f() { if sym.strip_prefix('_').is_some() && is_macho { sym.trim_start_matches('_'); } }", "strip_prefix"),
-            ("fn f() { match fmt { Elf | MachO => sym.strip_prefix('_'), Other => None } }", "strip_prefix"),
+            (
+                "fn f() { if sym.strip_prefix('_').is_some() && is_macho { sym.trim_start_matches('_'); } }",
+                "strip_prefix",
+            ),
+            (
+                "fn f() { match fmt { Elf | MachO => sym.strip_prefix('_'), Other => None } }",
+                "strip_prefix",
+            ),
             ("fn f() { stringify!(MachO => value); sym.strip_prefix('_'); }", "strip_prefix"),
-            ("#[cfg(any(target_os = \"macos\", target_os = \"linux\"))] fn f() { sym.strip_prefix('_'); }", "strip_prefix"),
+            (
+                "#[cfg(any(target_os = \"macos\", target_os = \"linux\"))] fn f() { sym.strip_prefix('_'); }",
+                "strip_prefix",
+            ),
             ("fn f() { symbol.strip_prefix('_'); }", "strip_prefix"),
             ("fn f() { obj.raw_sym.as_str().strip_prefix(\"_\"); }", "strip_prefix"),
             ("fn f() { lib.extern_name(id)?.trim_start_matches('_'); }", "trim_start_matches"),
@@ -628,56 +717,77 @@ mod tests {
             ("fn resolve_symbol() { s.strip_prefix('_'); }", "strip_prefix"),
             ("fn lookup_dlsym() { name.strip_prefix('_'); }", "strip_prefix"),
             ("fn f() { dlsym(handle, name.strip_prefix('_')); }", "strip_prefix"),
-            ("fn f() { if is_macho { sym.trim_start_matches('_'); } else { sym.strip_prefix('_'); } }", "strip_prefix"),
+            (
+                "fn f() { if is_macho { sym.trim_start_matches('_'); } else { sym.strip_prefix('_'); } }",
+                "strip_prefix",
+            ),
             ("fn f() { if !is_macho { sym.strip_prefix('_'); } }", "strip_prefix"),
-            ("#[cfg(not(target_os = \"macos\"))] fn f() { sym.strip_prefix('_'); }", "strip_prefix"),
-            ("fn f() { if format != ObjectFormat::MachO { sym.strip_prefix('_'); } }", "strip_prefix"),
-            ("fn f() { #[allow(blaze::unchecked_symbol_underscore_strip)] let x = sym.trim_start_matches('_'); sym.strip_prefix('_'); }", "strip_prefix"),
+            (
+                "#[cfg(not(target_os = \"macos\"))] fn f() { sym.strip_prefix('_'); }",
+                "strip_prefix",
+            ),
+            (
+                "fn f() { if format != ObjectFormat::MachO { sym.strip_prefix('_'); } }",
+                "strip_prefix",
+            ),
+            (
+                "fn f() { #[allow(blaze::unchecked_symbol_underscore_strip)] let x = sym.trim_start_matches('_'); sym.strip_prefix('_'); }",
+                "strip_prefix",
+            ),
         ] {
-            assert_eq!(found(RULE.rule, text, FILE), [("unchecked-symbol-underscore-strip", method)], "{text}");
+            assert_eq!(
+                found(RULE.rule, text, FILE),
+                [("unchecked-symbol-underscore-strip", method)],
+                "{text}"
+            );
         }
-        for name in ["fn_name", "func_name", "export_name", "import_name", "c_name", "abi_name", "mangled"] {
+        for name in
+            ["fn_name", "func_name", "export_name", "import_name", "c_name", "abi_name", "mangled"]
+        {
             assert!(super::symbol(name), "{name}");
         }
     }
 
     #[test]
     fn unrelated_text_and_gated_operations() {
-        none(RULE.rule, &[
-            "fn parse() { s.strip_prefix('_'); identifier.trim_start_matches(\"_\"); }",
-            "fn parse_symbol() { s.strip_prefix('_'); }",
-            "fn f() { parser.text(symbol).strip_prefix('_'); symbolic.strip_prefix('_'); }",
-            "fn f() { sym.strip_prefix(\"__\"); sym.strip_prefix(prefix); sym.trim_end_matches('_'); }",
-            "fn f() { str::strip_prefix(line, '_'); other::strip_prefix(sym, '_'); }",
-            "fn f() { if is_macho { str::strip_prefix(sym, '_'); } }",
-            "fn f() { sym.strip_prefix::<char>('a'); other.trim_start_matches::<char>('_'); }",
-            "fn strip_macho_symbol() { symbol.strip_prefix('_'); }",
-            "fn darwin_lookup() { fn_name.strip_prefix('_'); }",
-            "fn resolve_symbol() { line.strip_prefix('_'); path.strip_prefix('_'); tag.strip_prefix('_'); prefix.strip_prefix('_'); flag.strip_prefix('_'); }",
-            "fn f() { if !is_macho { return None; } sym.strip_prefix('_'); }",
-            "fn f() { loop { if false == is_macho { break; } sym.strip_prefix('_'); } }",
-            "fn f() { loop { if fmt != Format::MachO { continue; } sym.strip_prefix('_'); } }",
-            "fn f() { if !!target.is_mach_o() { sym.strip_prefix('_'); } }",
-            "fn f() { if target.is_apple { sym.strip_prefix('_'); } }",
-            "fn f() { if is_macho == false {} else { sym.strip_prefix('_'); } }",
-            "fn f() { match fmt { MachO if enabled => if ready { sym.strip_prefix('_') } else { sym.strip_prefix('_') }, Elf => None } }",
-            "#[cfg(any(target_os = \"macos\", target_os = \"ios\"))] fn f() { sym.strip_prefix('_'); }",
-            "#[cfg(not(not(target_vendor = \"apple\")))] fn f() { sym.strip_prefix('_'); }",
-            "fn f() { if let Some(x) = name.strip_prefix('\\x01') {} x.strip_prefix('_'); }",
-            "#[cfg(target_os = \"macos\")] fn f() { sym.strip_prefix('_'); }",
-            "#[cfg(all(not(mblaze), target_os = \"macos\"))] fn f() { sym.strip_prefix('_'); }",
-            "fn f() { if is_macho && !disabled { sym.strip_prefix('_'); } }",
-            "fn f() { if !is_macho { return; } else { sym.strip_prefix('_'); } }",
-            "fn f() { if cfg!(target_os = \"macos\") { sym.strip_prefix('_'); } }",
-            "fn f() { if format == ObjectFormat::MachO { sym.strip_prefix('_'); } }",
-            "fn f() { match fmt { ObjectFormat::MachO => sym.strip_prefix('_'), Elf => None } }",
-            "fn f() { stringify!(sym.strip_prefix('_')); /* sym.strip_prefix('_') */ }",
-            "#[test] fn f() { sym.strip_prefix('_'); }",
-            "#[cfg(test)] mod tests { fn f() { sym.strip_prefix('_'); } }",
-            "#[allow(blaze::unchecked_symbol_underscore_strip)] fn f() { sym.strip_prefix('_'); }",
-            "fn f() { #[expect(blaze::unchecked_symbol_underscore_strip)] let x = sym.strip_prefix('_'); }",
-            "#![allow(blaze::unchecked_symbol_underscore_strip)] fn f() { sym.strip_prefix('_'); }",
-            "mod m { #![expect(blaze::unchecked_symbol_underscore_strip)] fn f() { sym.strip_prefix('_'); } }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn parse() { s.strip_prefix('_'); identifier.trim_start_matches(\"_\"); }",
+                "fn parse_symbol() { s.strip_prefix('_'); }",
+                "fn f() { parser.text(symbol).strip_prefix('_'); symbolic.strip_prefix('_'); }",
+                "fn f() { sym.strip_prefix(\"__\"); sym.strip_prefix(prefix); sym.trim_end_matches('_'); }",
+                "fn f() { str::strip_prefix(line, '_'); other::strip_prefix(sym, '_'); }",
+                "fn f() { if is_macho { str::strip_prefix(sym, '_'); } }",
+                "fn f() { sym.strip_prefix::<char>('a'); other.trim_start_matches::<char>('_'); }",
+                "fn strip_macho_symbol() { symbol.strip_prefix('_'); }",
+                "fn darwin_lookup() { fn_name.strip_prefix('_'); }",
+                "fn resolve_symbol() { line.strip_prefix('_'); path.strip_prefix('_'); tag.strip_prefix('_'); prefix.strip_prefix('_'); flag.strip_prefix('_'); }",
+                "fn f() { if !is_macho { return None; } sym.strip_prefix('_'); }",
+                "fn f() { loop { if false == is_macho { break; } sym.strip_prefix('_'); } }",
+                "fn f() { loop { if fmt != Format::MachO { continue; } sym.strip_prefix('_'); } }",
+                "fn f() { if !!target.is_mach_o() { sym.strip_prefix('_'); } }",
+                "fn f() { if target.is_apple { sym.strip_prefix('_'); } }",
+                "fn f() { if is_macho == false {} else { sym.strip_prefix('_'); } }",
+                "fn f() { match fmt { MachO if enabled => if ready { sym.strip_prefix('_') } else { sym.strip_prefix('_') }, Elf => None } }",
+                "#[cfg(any(target_os = \"macos\", target_os = \"ios\"))] fn f() { sym.strip_prefix('_'); }",
+                "#[cfg(not(not(target_vendor = \"apple\")))] fn f() { sym.strip_prefix('_'); }",
+                "fn f() { if let Some(x) = name.strip_prefix('\\x01') {} x.strip_prefix('_'); }",
+                "#[cfg(target_os = \"macos\")] fn f() { sym.strip_prefix('_'); }",
+                "#[cfg(all(not(mblaze), target_os = \"macos\"))] fn f() { sym.strip_prefix('_'); }",
+                "fn f() { if is_macho && !disabled { sym.strip_prefix('_'); } }",
+                "fn f() { if !is_macho { return; } else { sym.strip_prefix('_'); } }",
+                "fn f() { if cfg!(target_os = \"macos\") { sym.strip_prefix('_'); } }",
+                "fn f() { if format == ObjectFormat::MachO { sym.strip_prefix('_'); } }",
+                "fn f() { match fmt { ObjectFormat::MachO => sym.strip_prefix('_'), Elf => None } }",
+                "fn f() { stringify!(sym.strip_prefix('_')); /* sym.strip_prefix('_') */ }",
+                "#[test] fn f() { sym.strip_prefix('_'); }",
+                "#[cfg(test)] mod tests { fn f() { sym.strip_prefix('_'); } }",
+                "#[allow(blaze::unchecked_symbol_underscore_strip)] fn f() { sym.strip_prefix('_'); }",
+                "fn f() { #[expect(blaze::unchecked_symbol_underscore_strip)] let x = sym.strip_prefix('_'); }",
+                "#![allow(blaze::unchecked_symbol_underscore_strip)] fn f() { sym.strip_prefix('_'); }",
+                "mod m { #![expect(blaze::unchecked_symbol_underscore_strip)] fn f() { sym.strip_prefix('_'); } }",
+            ],
+        );
     }
 }

@@ -48,11 +48,11 @@
 //! `<usize as SizedTypeProperties>::SIZE` in the pinned core).
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::ZirBodyView;
-use blaze_zir::body::form as lf;
 use blaze_scope::crate_roots::TextMarks;
 use blaze_surface::Range;
 use blaze_typeck::{ExprId, ItemKey, Name, PNode, PTy, PTys, PathIdx};
+use blaze_zir::body::ZirBodyView;
+use blaze_zir::body::form as lf;
 
 use super::body::BodyError;
 use super::check::{CheckFail, Records};
@@ -77,18 +77,47 @@ pub(super) const MOST_FIRSTS: u32 = 1024;
 /// refusal it failed with.
 pub(super) fn needed_first(e: &ConstFail) -> Option<LibKey> {
     match e {
-        ConstFail::Check { error: CheckFail::Const { key, error, .. }, .. } if matches!(**error, ConstFail::Nested { .. }) => Some(*key),
-        ConstFail::Body { error: BodyError::Const { item, error }, .. } if matches!(**error, ConstFail::Nested { .. }) => Some(*item),
+        ConstFail::Check { error: CheckFail::Const { key, error, .. }, .. }
+            if matches!(**error, ConstFail::Nested { .. }) =>
+        {
+            Some(*key)
+        }
+        ConstFail::Body { error: BodyError::Const { item, error }, .. }
+            if matches!(**error, ConstFail::Nested { .. }) =>
+        {
+            Some(*item)
+        }
         ConstFail::Body { error, .. } => error.need_const(),
-        ConstFail::RequiredBody { .. } | ConstFail::Spelling { .. } | ConstFail::Check { .. }
-        | ConstFail::Diag { .. } | ConstFail::Literal { .. } | ConstFail::MissingRecord { .. } | ConstFail::UnknownIntrinsic { .. }
-        | ConstFail::Eval(..) | ConstFail::Try(..) | ConstFail::Purity { .. } | ConstFail::Steps { .. } | ConstFail::Nested { .. } | ConstFail::NotUsize { .. }
-        | ConstFail::TooManyLengths { .. } | ConstFail::AdtRow { .. } | ConstFail::TraitConstNoSelf { .. }
-        | ConstFail::NoImplConst { .. } | ConstFail::NoTraitConst { .. } | ConstFail::QPathType { .. }
-        | ConstFail::QPathCycle { .. } | ConstFail::QPathDepth { .. } | ConstFail::QPathKey { .. }
-        | ConstFail::NotConstBlock { .. } | ConstFail::NotPromoted { .. } | ConstFail::Projection { .. }
-        | ConstFail::SelectConst { .. } | ConstFail::NotConstFn { .. } | ConstFail::UnstableConstFn { .. }
-        | ConstFail::FnFact { .. } | ConstFail::Cycle { .. } => None,
+        ConstFail::RequiredBody { .. }
+        | ConstFail::Spelling { .. }
+        | ConstFail::Check { .. }
+        | ConstFail::Diag { .. }
+        | ConstFail::Literal { .. }
+        | ConstFail::MissingRecord { .. }
+        | ConstFail::UnknownIntrinsic { .. }
+        | ConstFail::Eval(..)
+        | ConstFail::Try(..)
+        | ConstFail::Purity { .. }
+        | ConstFail::Steps { .. }
+        | ConstFail::Nested { .. }
+        | ConstFail::NotUsize { .. }
+        | ConstFail::TooManyLengths { .. }
+        | ConstFail::AdtRow { .. }
+        | ConstFail::TraitConstNoSelf { .. }
+        | ConstFail::NoImplConst { .. }
+        | ConstFail::NoTraitConst { .. }
+        | ConstFail::QPathType { .. }
+        | ConstFail::QPathCycle { .. }
+        | ConstFail::QPathDepth { .. }
+        | ConstFail::QPathKey { .. }
+        | ConstFail::NotConstBlock { .. }
+        | ConstFail::NotPromoted { .. }
+        | ConstFail::Projection { .. }
+        | ConstFail::SelectConst { .. }
+        | ConstFail::NotConstFn { .. }
+        | ConstFail::UnstableConstFn { .. }
+        | ConstFail::FnFact { .. }
+        | ConstFail::Cycle { .. } => None,
     }
 }
 
@@ -97,12 +126,17 @@ pub(super) fn needed_first(e: &ConstFail) -> Option<LibKey> {
 /// its signature from there (the enclosing body's check makes it when a path names it:
 /// world_paths.rs, `Fill::Store(Want::Fn(..))`; an array repeat length is no path of the
 /// checked body). Any other item: nothing to do.
-pub(super) fn local_head<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, item: ItemKey) -> Result<(), ConstFail> {
+pub(super) fn local_head<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    item: ItemKey,
+) -> Result<(), ConstFail> {
     let Some(lib) = r.store.locals.head(item).map(|h| h.lib) else { return Ok(()) };
     if r.store.fns.contains_key(&item) {
         return Ok(());
     }
-    r.store.ensure(r.names, &mut *r.keys, Want::Fn(lib)).map_err(|error| ConstFail::Body { item, error: BodyError::Head { item: lib, error } })
+    r.store
+        .ensure(r.names, &mut *r.keys, Want::Fn(lib))
+        .map_err(|error| ConstFail::Body { item, error: BodyError::Head { item: lib, error } })
 }
 
 /// `Self`'s type and node when the constant expression `text` names `Self`, names no generic
@@ -112,11 +146,22 @@ pub(super) fn local_head<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, ite
 /// that does not name `Self` (the module's anonymous constant, as before), and an OPEN one
 /// (a parameter named; `Self` in a trait, where it is a parameter; a `Self` with generic
 /// arguments, whose identity is not one key), which the caller refuses by name.
-pub(super) fn ground_self(tys: PTys<'_>, env: &Env<'_>, edition: parser::Edition, text: &str) -> Option<(PTy, PNode)> {
+pub(super) fn ground_self(
+    tys: PTys<'_>,
+    env: &Env<'_>,
+    edition: parser::Edition,
+    text: &str,
+) -> Option<(PTy, PNode)> {
     ground_self_in(tys, env.self_, env.params, edition, text)
 }
 
-pub(super) fn ground_self_in(tys: PTys<'_>, self_: SelfTy, params: &[(Name, u32)], edition: parser::Edition, text: &str) -> Option<(PTy, PNode)> {
+pub(super) fn ground_self_in(
+    tys: PTys<'_>,
+    self_: SelfTy,
+    params: &[(Name, u32)],
+    edition: parser::Edition,
+    text: &str,
+) -> Option<(PTy, PNode)> {
     let named = super::anon::named(edition, text, params);
     if !named.self_ty || named.param {
         return None;
@@ -124,13 +169,41 @@ pub(super) fn ground_self_in(tys: PTys<'_>, self_: SelfTy, params: &[(Name, u32)
     let SelfTy::Ty(t, _) = self_ else { return None };
     let node = tys.get(t).copied()?;
     match node {
-        PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str => Some((t, node)),
+        PNode::Bool
+        | PNode::Char
+        | PNode::Int(_)
+        | PNode::Uint(_)
+        | PNode::Float(_)
+        | PNode::Str => Some((t, node)),
         PNode::Adt(_, args) if args.len == 0 => Some((t, node)),
-        PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..)
-        | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-        | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..) | PNode::Alias { .. }
-        | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::Dynamic(..)
-        | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(..) | PNode::Foreign(..) => None,
+        PNode::Never
+        | PNode::Tuple(..)
+        | PNode::Record(..)
+        | PNode::Union(..)
+        | PNode::Ref(..)
+        | PNode::OutRef(..)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(..)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(..)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(..)
+        | PNode::Dynamic(..)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(..)
+        | PNode::Foreign(..) => None,
     }
 }
 
@@ -161,19 +234,30 @@ fn resolve_use_target<'n, S: NamesSource<'n>>(
     ns: Ns,
     range: Range,
 ) -> Result<Option<Target>, Why> {
-    super::block_type_uses::glob_nearer(locals, owner, scope, row).map_err(|form| Why::Unsupported(form, range))?;
+    super::block_type_uses::glob_nearer(locals, owner, scope, row)
+        .map_err(|form| Why::Unsupported(form, range))?;
     let mut at_module = match path {
-        Some(p) => super::item_site::written_site(resolver, marks, module, view, p, false, name, range)?.module,
+        Some(p) => {
+            super::item_site::written_site(resolver, marks, module, view, p, false, name, range)?
+                .module
+        }
         None => module,
     };
     if let Some(&head) = row.path.first() {
         if !row.abs {
-            if let Some(item) = locals.find(owner, Some(row.scope), head, LocalNs::Type).filter(|i| i.kind.in_block_module()) {
+            if let Some(item) = locals
+                .find(owner, Some(row.scope), head, LocalNs::Type)
+                .filter(|i| i.kind.in_block_module())
+            {
                 at_module = item.module.ok_or(Why::Unsupported(item.kind.unplaced(), range))?;
             }
         }
     }
-    let dollar = if row.abs { None } else { super::glob_uses::dollar_of(row.path.first().copied(), row.first_mark) };
+    let dollar = if row.abs {
+        None
+    } else {
+        super::glob_uses::dollar_of(row.path.first().copied(), row.first_mark)
+    };
     match resolver.path_with(at_module, dollar, row.abs, &row.path, ns) {
         Ok(t) if usize::try_from(t.consumed).ok() == Some(row.path.len()) => Ok(Some(t)),
         Ok(_) | Err(ResolveError::Path(_)) => Ok(None),
@@ -183,7 +267,12 @@ fn resolve_use_target<'n, S: NamesSource<'n>>(
 
 /// Reads the evaluated bits of a `const` item `key` from `heads`, surfacing a recorded
 /// evaluation failure by name or requesting evaluation via [`Why::NeedConst`].
-fn const_item_bits<H: Heads + ?Sized>(heads: &H, key: LibKey, name: &str, range: Range) -> Result<u128, Why> {
+fn const_item_bits<H: Heads + ?Sized>(
+    heads: &H,
+    key: LibKey,
+    name: &str,
+    range: Range,
+) -> Result<u128, Why> {
     if let Some(bits) = heads.const_bits(key) {
         return Ok(bits);
     }
@@ -227,7 +316,20 @@ pub(super) fn local_const_in_scope<'n, H: Heads + ?Sized, S: NamesSource<'n>>(
     let repeat = site == ArrayLenSite::Repeat;
     match row.kind {
         LocalKind::Const => value(row.key),
-        LocalKind::Use => match resolve_use_target(resolver, marks, locals, owner, module, view, scope, path, name, &row, Ns::Value, range)? {
+        LocalKind::Use => match resolve_use_target(
+            resolver,
+            marks,
+            locals,
+            owner,
+            module,
+            view,
+            scope,
+            path,
+            name,
+            &row,
+            Ns::Value,
+            range,
+        )? {
             Some(target) if target.kind == Kind::Const => value(target.key),
             Some(_) => Err(Why::Unsupported(
                 if repeat {
@@ -241,15 +343,41 @@ pub(super) fn local_const_in_scope<'n, H: Heads + ?Sized, S: NamesSource<'n>>(
                 // If the `use` only imported into the type namespace (e.g. a braced struct),
                 // it does not shadow the value namespace: let the caller read the module's
                 // value namespace (which resolves any module const or reports unresolved).
-                if resolve_use_target(resolver, marks, locals, owner, module, view, scope, path, name, &row, Ns::Type, range)?.is_some() {
+                if resolve_use_target(
+                    resolver,
+                    marks,
+                    locals,
+                    owner,
+                    module,
+                    view,
+                    scope,
+                    path,
+                    name,
+                    &row,
+                    Ns::Type,
+                    range,
+                )?
+                .is_some()
+                {
                     return Ok(None);
                 }
                 Err(Why::Unsupported(super::block_type_uses::NAMED_TYPE_TARGET, range))
             }
         },
-        LocalKind::Fn | LocalKind::Static | LocalKind::Struct | LocalKind::Enum | LocalKind::Union | LocalKind::Trait
-        | LocalKind::TypeAlias | LocalKind::Impl | LocalKind::Mod | LocalKind::ExternBlock | LocalKind::ExternCrate
-        | LocalKind::MacroRules | LocalKind::MacroDef | LocalKind::Other => Err(Why::Unsupported(
+        LocalKind::Fn
+        | LocalKind::Static
+        | LocalKind::Struct
+        | LocalKind::Enum
+        | LocalKind::Union
+        | LocalKind::Trait
+        | LocalKind::TypeAlias
+        | LocalKind::Impl
+        | LocalKind::Mod
+        | LocalKind::ExternBlock
+        | LocalKind::ExternCrate
+        | LocalKind::MacroRules
+        | LocalKind::MacroDef
+        | LocalKind::Other => Err(Why::Unsupported(
             if repeat {
                 "an array repeat length naming an item of the body that is not a constant"
             } else {
@@ -286,7 +414,8 @@ pub(super) fn local_const<'n, H: Heads + ?Sized, S: NamesSource<'n>>(
     if let Some(inner) = name.strip_prefix('{').and_then(|t| t.strip_suffix('}')) {
         name = inner.trim();
     }
-    let ident = name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let ident = name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_');
     if !ident {
         return Ok(None);
     }
@@ -303,20 +432,67 @@ pub(super) fn local_const<'n, H: Heads + ?Sized, S: NamesSource<'n>>(
             }
             lf::Expr::Paren(inner) => at = inner,
             lf::Expr::Block { stmts, tail: Some(tail), .. } if stmts.len == 0 => at = tail,
-            lf::Expr::Missing | lf::Expr::Lit(..) | lf::Expr::Local { .. } | lf::Expr::Block { .. } | lf::Expr::If { .. }
-            | lf::Expr::Let { .. } | lf::Expr::Match { .. } | lf::Expr::Loop { .. } | lf::Expr::Break { .. }
-            | lf::Expr::Continue { .. } | lf::Expr::Return { .. } | lf::Expr::Become { .. } | lf::Expr::Yield { .. }
-            | lf::Expr::Call { .. } | lf::Expr::MethodCall { .. } | lf::Expr::Field { .. } | lf::Expr::TupleField { .. }
-            | lf::Expr::Unary { .. } | lf::Expr::Binary { .. } | lf::Expr::Assign { .. } | lf::Expr::AssignOp { .. }
-            | lf::Expr::Ref { .. } | lf::Expr::OutRef { .. } | lf::Expr::Cast { .. } | lf::Expr::Tuple { .. }
-            | lf::Expr::Array { .. } | lf::Expr::Repeat { .. } | lf::Expr::Struct { .. } | lf::Expr::Index { .. }
-            | lf::Expr::ReflectedField { .. } | lf::Expr::Closure { .. } | lf::Expr::FormatArgs { .. } | lf::Expr::MacroCall { .. }
-            | lf::Expr::Asm { .. } | lf::Expr::OffsetOf { .. } | lf::Expr::Underscore | lf::Expr::Await(..) | lf::Expr::Do(..)
-            | lf::Expr::Defer(..) | lf::Expr::Record { .. } | lf::Expr::InlineFor { .. } | lf::Expr::InferredVariant { .. } => return Ok(None),
+            lf::Expr::Missing
+            | lf::Expr::Lit(..)
+            | lf::Expr::Local { .. }
+            | lf::Expr::Block { .. }
+            | lf::Expr::If { .. }
+            | lf::Expr::Let { .. }
+            | lf::Expr::Match { .. }
+            | lf::Expr::Loop { .. }
+            | lf::Expr::Break { .. }
+            | lf::Expr::Continue { .. }
+            | lf::Expr::Return { .. }
+            | lf::Expr::Become { .. }
+            | lf::Expr::Yield { .. }
+            | lf::Expr::Call { .. }
+            | lf::Expr::MethodCall { .. }
+            | lf::Expr::Field { .. }
+            | lf::Expr::TupleField { .. }
+            | lf::Expr::Unary { .. }
+            | lf::Expr::Binary { .. }
+            | lf::Expr::Assign { .. }
+            | lf::Expr::AssignOp { .. }
+            | lf::Expr::Ref { .. }
+            | lf::Expr::OutRef { .. }
+            | lf::Expr::Cast { .. }
+            | lf::Expr::Tuple { .. }
+            | lf::Expr::Array { .. }
+            | lf::Expr::Repeat { .. }
+            | lf::Expr::Struct { .. }
+            | lf::Expr::Index { .. }
+            | lf::Expr::ReflectedField { .. }
+            | lf::Expr::Closure { .. }
+            | lf::Expr::FormatArgs { .. }
+            | lf::Expr::MacroCall { .. }
+            | lf::Expr::Asm { .. }
+            | lf::Expr::OffsetOf { .. }
+            | lf::Expr::Underscore
+            | lf::Expr::Await(..)
+            | lf::Expr::Do(..)
+            | lf::Expr::Defer(..)
+            | lf::Expr::Record { .. }
+            | lf::Expr::InlineFor { .. }
+            | lf::Expr::InferredVariant { .. } => return Ok(None),
         }
     }
-    let Some((owner, scope)) = locals.scope_or_declared(owner, scope.map(|s| s.0)) else { return Ok(None) };
-    local_const_in_scope(resolver, marks, locals, owner, module, heads, view, scope, found_path, name, range, ArrayLenSite::Repeat)
+    let Some((owner, scope)) = locals.scope_or_declared(owner, scope.map(|s| s.0)) else {
+        return Ok(None);
+    };
+    local_const_in_scope(
+        resolver,
+        marks,
+        locals,
+        owner,
+        module,
+        heads,
+        view,
+        scope,
+        found_path,
+        name,
+        range,
+        ArrayLenSite::Repeat,
+    )
 }
 
 /// What a generic argument written as ONE plain name means when an item declared in the body
@@ -355,23 +531,63 @@ pub(super) fn local_arg<'n, H: Heads + ?Sized, S: NamesSource<'n>>(
     range: Range,
 ) -> Result<Option<LocalArg>, Why> {
     let lf::TypeRef::Path(p) = view.ty(t)? else { return Ok(None) };
-    let Some((owner, scope)) = locals.scope_or_declared(owner, view.path(p)?.scope.map(|s| s.0)) else { return Ok(None) };
+    let Some((owner, scope)) = locals.scope_or_declared(owner, view.path(p)?.scope.map(|s| s.0))
+    else {
+        return Ok(None);
+    };
     if let Some(row) = locals.find(owner, Some(scope), name, LocalNs::Type) {
         if row.kind != LocalKind::Use {
             return Ok(Some(LocalArg::Type));
         }
-        let ty_target = resolve_use_target(resolver, marks, locals, owner, module, view, scope, Some(p), name, &row, Ns::Type, range)?;
+        let ty_target = resolve_use_target(
+            resolver,
+            marks,
+            locals,
+            owner,
+            module,
+            view,
+            scope,
+            Some(p),
+            name,
+            &row,
+            Ns::Type,
+            range,
+        )?;
         if let Some(target) = ty_target {
-            if matches!(target.kind, Kind::Struct | Kind::Enum | Kind::Union | Kind::TypeAlias | Kind::Builtin(_) | Kind::WideInt { .. }) {
+            if matches!(
+                target.kind,
+                Kind::Struct
+                    | Kind::Enum
+                    | Kind::Union
+                    | Kind::TypeAlias
+                    | Kind::Builtin(_)
+                    | Kind::WideInt { .. }
+            ) {
                 return Ok(Some(LocalArg::Type));
             }
         }
-        return match resolve_use_target(resolver, marks, locals, owner, module, view, scope, Some(p), name, &row, Ns::Value, range)? {
+        return match resolve_use_target(
+            resolver,
+            marks,
+            locals,
+            owner,
+            module,
+            view,
+            scope,
+            Some(p),
+            name,
+            &row,
+            Ns::Value,
+            range,
+        )? {
             Some(target) if target.kind == Kind::Const => {
                 let bits = const_item_bits(heads, target.key, name, range)?;
                 Ok(Some(LocalArg::Const(bits, heads.const_ty(target.key))))
             }
-            Some(_) => Err(Why::Unsupported("a const argument named through a `use` declared in the body that is not a constant", range)),
+            Some(_) => Err(Why::Unsupported(
+                "a const argument named through a `use` declared in the body that is not a constant",
+                range,
+            )),
             None => {
                 if ty_target.is_some() {
                     Ok(Some(LocalArg::Type))
@@ -387,9 +603,24 @@ pub(super) fn local_arg<'n, H: Heads + ?Sized, S: NamesSource<'n>>(
             let bits = const_item_bits(heads, row.key, name, range)?;
             Ok(Some(LocalArg::Const(bits, heads.const_ty(row.key))))
         }
-        LocalKind::Fn | LocalKind::Static | LocalKind::Struct | LocalKind::Enum | LocalKind::Union | LocalKind::Trait
-        | LocalKind::TypeAlias | LocalKind::Impl | LocalKind::Use | LocalKind::Mod | LocalKind::ExternBlock
-        | LocalKind::ExternCrate | LocalKind::MacroRules | LocalKind::MacroDef | LocalKind::Other => Err(Why::Unsupported("a const argument naming an item of the body that is not a constant", range)),
+        LocalKind::Fn
+        | LocalKind::Static
+        | LocalKind::Struct
+        | LocalKind::Enum
+        | LocalKind::Union
+        | LocalKind::Trait
+        | LocalKind::TypeAlias
+        | LocalKind::Impl
+        | LocalKind::Use
+        | LocalKind::Mod
+        | LocalKind::ExternBlock
+        | LocalKind::ExternCrate
+        | LocalKind::MacroRules
+        | LocalKind::MacroDef
+        | LocalKind::Other => Err(Why::Unsupported(
+            "a const argument naming an item of the body that is not a constant",
+            range,
+        )),
     }
 }
 
@@ -403,7 +634,8 @@ mod tests {
 
     fn check_fn(app: &'static str, name: &str) -> Result<std::vec::Vec<&'static str>, String> {
         let (names, _, frame) = world_of(app);
-        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
+        let mut world =
+            crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
         let mut target = None;
         NamesSource::each_item(names, 0, &mut |key, _| {
             if NamesSource::name_of(names, key) == Some(name) {
@@ -536,19 +768,32 @@ pub fn local_const_repeat_sibling_const_ok() -> [u8; 4] {
             assert!(diags.is_empty(), "`{ok}` had unexpected diagnostics: {diags:?}");
         }
         // Negative type-check controls: verify the evaluated value (4), not a hole, was used.
-        let wrong_repeat = crate::must_ok(check_fn(APP, "repeat_use_wrong_len"), "repeat_use_wrong_len should typecheck with E0308");
+        let wrong_repeat = crate::must_ok(
+            check_fn(APP, "repeat_use_wrong_len"),
+            "repeat_use_wrong_len should typecheck with E0308",
+        );
         assert!(wrong_repeat.contains(&"E0308"), "expected E0308, got {wrong_repeat:?}");
-        let wrong_arg = crate::must_ok(check_fn(APP, "turbofish_use_const_wrong_len"), "turbofish_use_const_wrong_len should typecheck with E0308");
+        let wrong_arg = crate::must_ok(
+            check_fn(APP, "turbofish_use_const_wrong_len"),
+            "turbofish_use_const_wrong_len should typecheck with E0308",
+        );
         assert!(wrong_arg.contains(&"E0308"), "expected E0308, got {wrong_arg:?}");
-        let wrong_local_sig = crate::must_ok(check_fn(APP, "local_fn_sig_const_array_len_wrong"), "local_fn_sig_const_array_len_wrong should typecheck with E0308");
+        let wrong_local_sig = crate::must_ok(
+            check_fn(APP, "local_fn_sig_const_array_len_wrong"),
+            "local_fn_sig_const_array_len_wrong should typecheck with E0308",
+        );
         assert!(wrong_local_sig.contains(&"E0308"), "expected E0308, got {wrong_local_sig:?}");
     }
 
     #[test]
     fn body_use_non_const_still_refuses_by_name() {
-        for bad in ["repeat_use_fn_refused", "type_len_use_fn_refused", "turbofish_use_fn_refused"] {
+        for bad in ["repeat_use_fn_refused", "type_len_use_fn_refused", "turbofish_use_fn_refused"]
+        {
             let err = crate::must_err(check_fn(APP, bad), &format!("`{bad}` must be refused"));
-            assert!(err.contains("is not a constant"), "`{bad}` refusal did not name non-const: {err}");
+            assert!(
+                err.contains("is not a constant"),
+                "`{bad}` refusal did not name non-const: {err}"
+            );
         }
     }
 
@@ -623,12 +868,19 @@ pub fn ptr_refused_check() -> [u8; 1] { [0u8; ptr_refused()] }
             "const_arr3_hit_ok",
             "const_arr3_miss_ok",
         ] {
-            let diags = check_fn(BYTESTR_APP, ok).unwrap_or_else(|e| panic!("`{ok}` was refused: {e}"));
+            let diags =
+                check_fn(BYTESTR_APP, ok).unwrap_or_else(|e| panic!("`{ok}` was refused: {e}"));
             assert!(diags.is_empty(), "`{ok}` had unexpected diagnostics: {diags:?}");
         }
-        let wrong = crate::must_ok(check_fn(BYTESTR_APP, "slice_match_wrong"), "slice_match_wrong should typecheck with E0308");
+        let wrong = crate::must_ok(
+            check_fn(BYTESTR_APP, "slice_match_wrong"),
+            "slice_match_wrong should typecheck with E0308",
+        );
         assert!(wrong.contains(&"E0308"), "expected E0308, got {wrong:?}");
-        let refused = crate::must_err(check_fn(BYTESTR_APP, "ptr_refused_check"), "non-byte-array `&u32` pattern must be refused");
+        let refused = crate::must_err(
+            check_fn(BYTESTR_APP, "ptr_refused_check"),
+            "non-byte-array `&u32` pattern must be refused",
+        );
         assert!(refused.contains("value of this shape"), "expected shape refusal, got: {refused}");
     }
 }

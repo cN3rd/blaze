@@ -19,15 +19,15 @@
 //! texts and `FmtPiece::Arg` specs), which the checker's body form does not keep.
 
 use super::{
-    Adt, Adts, AssocItem, BinOp, BodyBuf, Built, Def, Expr, ExprId, Fetch, FieldInit,
-    FnSig, Hidden, ImplHeader, InferCtx, IntSuffix, Intrinsic, ItemKey, LangItem, List, MAIN,
-    Mutbl, Name, Needs, Outcome, PNode, PTy, PTys, PatId, PathIdx, PortableTys, Predicates, ScopeId, Seal, Shape,
-    Stmt, String, Subst, TestAdts, TestWorld, TypeAttrs, U32, U8, USIZE, UintTy, World, build_instance, emits,
-    format, test_adts,
+    Adt, Adts, AssocItem, BinOp, BodyBuf, Built, Def, Expr, ExprId, Fetch, FieldInit, FnSig,
+    Hidden, ImplHeader, InferCtx, IntSuffix, Intrinsic, ItemKey, LangItem, List, MAIN, Mutbl, Name,
+    Needs, Outcome, PNode, PTy, PTys, PatId, PathIdx, PortableTys, Predicates, ScopeId, Seal,
+    Shape, Stmt, String, Subst, TestAdts, TestWorld, TypeAttrs, U8, U32, USIZE, UintTy, World,
+    build_instance, emits, format, test_adts,
 };
-use crate::test_fixtures::Fixture;
 #[cfg(target_arch = "aarch64")]
 use super::{host_bounds, run_native_with};
+use crate::test_fixtures::Fixture;
 
 /// The stand-in `core::fmt::Arguments` (lang `format_arguments`).
 const ARGUMENTS: ItemKey = ItemKey(60);
@@ -56,14 +56,29 @@ fn fmt_world() -> FmtWorld {
     w.bounds_fn();
     let u8_ = w.ty(U8);
     let arg_ty = w.ty(PNode::Adt(ARGUMENT, List::EMPTY));
-    w.strukt(ARGUMENTS.0, "Arguments", &[("template", PNode::Ptr(Mutbl::Not, u8_)), ("args", PNode::Ptr(Mutbl::Not, arg_ty))]);
+    w.strukt(
+        ARGUMENTS.0,
+        "Arguments",
+        &[("template", PNode::Ptr(Mutbl::Not, u8_)), ("args", PNode::Ptr(Mutbl::Not, arg_ty))],
+    );
     w.strukt(ARGUMENT.0, "Argument", &[("value", USIZE), ("code", U64)]);
     let t_param = w.ty(PNode::Param(0));
-    w.generic_func(NEW_DISPLAY.0, "new_display", 1, &[PNode::Ref(Mutbl::Not, t_param)], PNode::Adt(ARGUMENT, List::EMPTY));
+    w.generic_func(
+        NEW_DISPLAY.0,
+        "new_display",
+        1,
+        &[PNode::Ref(Mutbl::Not, t_param)],
+        PNode::Adt(ARGUMENT, List::EMPTY),
+    );
     let usize_w = w.ty(USIZE);
-    w.func(FROM_USIZE.0, "from_usize", &[PNode::Ref(Mutbl::Not, usize_w)], PNode::Adt(ARGUMENT, List::EMPTY));
+    w.func(
+        FROM_USIZE.0,
+        "from_usize",
+        &[PNode::Ref(Mutbl::Not, usize_w)],
+        PNode::Adt(ARGUMENT, List::EMPTY),
+    );
     w.generic_func(TRANSMUTE.0, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { 
+    {
         w.intrinsics.push((TRANSMUTE, Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let u32_ = w.ty(U32);
@@ -74,7 +89,7 @@ fn fmt_world() -> FmtWorld {
 fn argument_ctor(code: u128) -> (BodyBuf, ExprId) {
     let mut c = BodyBuf::new();
     let xp = c.bind("x");
-    { 
+    {
         c.params.push(xp);
     }
     let path = c.path("Argument");
@@ -82,11 +97,15 @@ fn argument_ctor(code: u128) -> (BodyBuf, ExprId) {
     let value = c.call("transmute", &[x_e]);
     let k = c.int(code, None);
     let Ok(start) = u32::try_from(c.field_inits.len()) else { panic!("fixture fits u32") };
-    { 
+    {
         c.field_inits.push(FieldInit { name: Name::of("value"), expr: value });
         c.field_inits.push(FieldInit { name: Name::of("code"), expr: k });
     }
-    let lit = c.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
+    let lit = c.e(Expr::Struct {
+        path,
+        fields: List { start, len: 2 },
+        base: blaze_typeck::StructBase::None,
+    });
     let croot = c.block(&[], Some(lit));
     (c, croot)
 }
@@ -96,7 +115,12 @@ impl World for FmtWorld {
         self.w.fn_sig(s, item)
     }
 
-    fn closure(&self, s: Seal, owner: ItemKey, ordinal: u32) -> Fetch<Option<blaze_typeck::ClosureFacts<'_>>> {
+    fn closure(
+        &self,
+        s: Seal,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Fetch<Option<blaze_typeck::ClosureFacts<'_>>> {
         World::closure(&self.w, s, owner, ordinal)
     }
 
@@ -110,7 +134,11 @@ impl World for FmtWorld {
 
     fn impls_of(&self, s: Seal, trait_: ItemKey, shape: Shape) -> Fetch<&[ItemKey]> {
         if trait_ == DISPLAY {
-            return Ok(if matches!(shape, Shape::Uint(UintTy::U32)) { &[DISPLAY_U32] } else { &[] });
+            return Ok(if matches!(shape, Shape::Uint(UintTy::U32)) {
+                &[DISPLAY_U32]
+            } else {
+                &[]
+            });
         }
         self.w.impls_of(s, trait_, shape)
     }
@@ -143,7 +171,13 @@ impl World for FmtWorld {
         self.w.traits_in_scope(s, scope)
     }
 
-    fn resolve_path(&self, s: Seal, scope: ScopeId, path: PathIdx, segments: &[Name]) -> Fetch<blaze_typeck::PathAnswer> {
+    fn resolve_path(
+        &self,
+        s: Seal,
+        scope: ScopeId,
+        path: PathIdx,
+        segments: &[Name],
+    ) -> Fetch<blaze_typeck::PathAnswer> {
         self.w.resolve_path(s, scope, path, segments)
     }
 
@@ -193,7 +227,13 @@ impl World for FmtWorld {
         self.w.assoc_parent(s, item)
     }
 
-    fn const_holds(&self, s: Seal, cond: ItemKey, args: &[PTy], types: PTys<'_>) -> Fetch<blaze_typeck::ConstHolds> {
+    fn const_holds(
+        &self,
+        s: Seal,
+        cond: ItemKey,
+        args: &[PTy],
+        types: PTys<'_>,
+    ) -> Fetch<blaze_typeck::ConstHolds> {
         self.w.const_holds(s, cond, args, types)
     }
 
@@ -223,8 +263,14 @@ fn fmt_adts<'a>(
         fmt_argument_new: |_, trait_| match trait_ {
             FmtTrait::Display => Some(NEW_DISPLAY),
             FmtTrait::Count => Some(FROM_USIZE),
-            FmtTrait::Debug | FmtTrait::LowerHex | FmtTrait::UpperHex | FmtTrait::Octal | FmtTrait::Binary
-            | FmtTrait::LowerExp | FmtTrait::UpperExp | FmtTrait::Pointer => None,
+            FmtTrait::Debug
+            | FmtTrait::LowerHex
+            | FmtTrait::UpperHex
+            | FmtTrait::Octal
+            | FmtTrait::Binary
+            | FmtTrait::LowerExp
+            | FmtTrait::UpperExp
+            | FmtTrait::Pointer => None,
         },
         fmt_argument_adt: |_| Some(ARGUMENT),
         ..Fixture::new((inner, template))
@@ -262,8 +308,12 @@ fn format_args_builds_the_pinned_arguments_from_one_display_argument() {
     let Ok(six) = b.types.usize_value(6) else { panic!("a length interns") };
     let Ok(arr) = b.types.intern(PNode::Array(u8_b, six)) else { panic!("a type interns") };
     let Ok(arr_ref) = b.types.intern(PNode::Ref(Mutbl::Not, arr)) else { panic!("a type interns") };
-    let Ok(argument_b) = b.types.intern(PNode::Adt(ARGUMENT, List::EMPTY)) else { panic!("a type interns") };
-    let Ok(arg_ref) = b.types.intern(PNode::Ref(Mutbl::Not, argument_b)) else { panic!("a type interns") };
+    let Ok(argument_b) = b.types.intern(PNode::Adt(ARGUMENT, List::EMPTY)) else {
+        panic!("a type interns")
+    };
+    let Ok(arg_ref) = b.types.intern(PNode::Ref(Mutbl::Not, argument_b)) else {
+        panic!("a type interns")
+    };
     let (x, a, t, g, v) = (b.bind("x"), b.bind("a"), b.bind("t"), b.bind("g"), b.bind("v"));
     let x_init = b.int(5, Some(IntSuffix::Uint(UintTy::U32)));
     let x_arg = b.local(x);
@@ -323,20 +373,31 @@ fn format_args_builds_the_pinned_arguments_from_one_display_argument() {
         Some(sum),
     );
 
-    let template = [crate::FmtPiece::Text("a"), crate::FmtPiece::Arg { spec: "" }, crate::FmtPiece::Text("b")];
+    let template =
+        [crate::FmtPiece::Text("a"), crate::FmtPiece::Arg { spec: "" }, crate::FmtPiece::Text("b")];
     let mut ground = PortableTys::new();
-    let main = build_fmt(&world, &b, &uses, &template, root, &mut ground).unwrap_or_else(|e| panic!("{e}"));
-    assert!(main.refs.iter().any(|r| r.item == NEW_DISPLAY), "the constructor is called: {:?}", main.refs);
+    let main = build_fmt(&world, &b, &uses, &template, root, &mut ground)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        main.refs.iter().any(|r| r.item == NEW_DISPLAY),
+        "the constructor is called: {:?}",
+        main.refs
+    );
 
     // new_display<T>, at [u32].
     let (c, croot) = argument_ctor(1);
     let Ok(u32_g) = ground.intern(U32) else { panic!("a type interns") };
-    let ctor = build_instance(&world.w, &c, NEW_DISPLAY, croot, &[u32_g], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let ctor = build_instance(&world.w, &c, NEW_DISPLAY, croot, &[u32_g], &mut ground)
+        .unwrap_or_else(|e| panic!("{e}"));
 
     #[cfg(target_arch = "aarch64")]
     {
-        let host = [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
-        assert_eq!(run_native_with(&host, &[(NEW_DISPLAY, None, &ctor), (MAIN, None, &main)]), 1_111_192);
+        let host =
+            [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
+        assert_eq!(
+            run_native_with(&host, &[(NEW_DISPLAY, None, &ctor), (MAIN, None, &main)]),
+            1_111_192
+        );
     }
     let _ = ctor;
 }
@@ -374,11 +435,18 @@ fn format_args_reads_a_width_from_an_argument() {
     let Ok(eight) = b.types.usize_value(8) else { panic!("a length interns") };
     let Ok(arr) = b.types.intern(PNode::Array(u8_b, eight)) else { panic!("a type interns") };
     let Ok(arr_ref) = b.types.intern(PNode::Ref(Mutbl::Not, arr)) else { panic!("a type interns") };
-    let Ok(argument_b) = b.types.intern(PNode::Adt(ARGUMENT, List::EMPTY)) else { panic!("a type interns") };
+    let Ok(argument_b) = b.types.intern(PNode::Adt(ARGUMENT, List::EMPTY)) else {
+        panic!("a type interns")
+    };
     let Ok(two) = b.types.usize_value(2) else { panic!("a length interns") };
-    let Ok(args_arr) = b.types.intern(PNode::Array(argument_b, two)) else { panic!("a type interns") };
-    let Ok(args_ref) = b.types.intern(PNode::Ref(Mutbl::Not, args_arr)) else { panic!("a type interns") };
-    let (x, wd, a, t, g, v) = (b.bind("x"), b.bind("w"), b.bind("a"), b.bind("t"), b.bind("g"), b.bind("v"));
+    let Ok(args_arr) = b.types.intern(PNode::Array(argument_b, two)) else {
+        panic!("a type interns")
+    };
+    let Ok(args_ref) = b.types.intern(PNode::Ref(Mutbl::Not, args_arr)) else {
+        panic!("a type interns")
+    };
+    let (x, wd, a, t, g, v) =
+        (b.bind("x"), b.bind("w"), b.bind("a"), b.bind("t"), b.bind("g"), b.bind("v"));
     let x_init = b.int(5, Some(IntSuffix::Uint(UintTy::U32)));
     let w_init = b.int(7, Some(IntSuffix::Uint(UintTy::Usize)));
     let x_arg = b.local(x);
@@ -448,21 +516,32 @@ fn format_args_reads_a_width_from_an_argument() {
 
     let template = [crate::FmtPiece::Arg { spec: "1$" }];
     let mut ground = PortableTys::new();
-    let main = build_fmt(&world, &b, &uses, &template, root, &mut ground).unwrap_or_else(|e| panic!("{e}"));
-    assert!(main.refs.iter().any(|r| r.item == FROM_USIZE), "the count's constructor is called: {:?}", main.refs);
+    let main = build_fmt(&world, &b, &uses, &template, root, &mut ground)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        main.refs.iter().any(|r| r.item == FROM_USIZE),
+        "the count's constructor is called: {:?}",
+        main.refs
+    );
 
     // new_display<T> at [u32], code 1; from_usize, code 2.
     let (dc, droot) = argument_ctor(1);
     let Ok(u32_g) = ground.intern(U32) else { panic!("a type interns") };
-    let display = build_instance(&world.w, &dc, NEW_DISPLAY, droot, &[u32_g], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let display = build_instance(&world.w, &dc, NEW_DISPLAY, droot, &[u32_g], &mut ground)
+        .unwrap_or_else(|e| panic!("{e}"));
     let (uc, uroot) = argument_ctor(2);
-    let count = build_instance(&world.w, &uc, FROM_USIZE, uroot, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let count = build_instance(&world.w, &uc, FROM_USIZE, uroot, &[], &mut ground)
+        .unwrap_or_else(|e| panic!("{e}"));
 
     #[cfg(target_arch = "aarch64")]
     {
-        let host = [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
+        let host =
+            [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
         assert_eq!(
-            run_native_with(&host, &[(NEW_DISPLAY, None, &display), (FROM_USIZE, None, &count), (MAIN, None, &main)]),
+            run_native_with(
+                &host,
+                &[(NEW_DISPLAY, None, &display), (FROM_USIZE, None, &count), (MAIN, None, &main)]
+            ),
             1_121_211
         );
     }
@@ -483,10 +562,16 @@ fn format_args_reads_a_width_from_a_borrowed_usize() {
     let Ok(eight) = b.types.usize_value(8) else { panic!("a length interns") };
     let Ok(arr) = b.types.intern(PNode::Array(u8_b, eight)) else { panic!("a type interns") };
     let Ok(arr_ref) = b.types.intern(PNode::Ref(Mutbl::Not, arr)) else { panic!("a type interns") };
-    let Ok(argument_b) = b.types.intern(PNode::Adt(ARGUMENT, List::EMPTY)) else { panic!("a type interns") };
+    let Ok(argument_b) = b.types.intern(PNode::Adt(ARGUMENT, List::EMPTY)) else {
+        panic!("a type interns")
+    };
     let Ok(two) = b.types.usize_value(2) else { panic!("a length interns") };
-    let Ok(args_arr) = b.types.intern(PNode::Array(argument_b, two)) else { panic!("a type interns") };
-    let Ok(args_ref) = b.types.intern(PNode::Ref(Mutbl::Not, args_arr)) else { panic!("a type interns") };
+    let Ok(args_arr) = b.types.intern(PNode::Array(argument_b, two)) else {
+        panic!("a type interns")
+    };
+    let Ok(args_ref) = b.types.intern(PNode::Ref(Mutbl::Not, args_arr)) else {
+        panic!("a type interns")
+    };
     let (x, wd, r, rr, a, t, g, v) = (
         b.bind("x"),
         b.bind("w"),
@@ -572,20 +657,31 @@ fn format_args_reads_a_width_from_a_borrowed_usize() {
 
     let template = [crate::FmtPiece::Arg { spec: "1$" }];
     let mut ground = PortableTys::new();
-    let main = build_fmt(&world, &b, &uses, &template, root, &mut ground).unwrap_or_else(|e| panic!("{e}"));
-    assert!(main.refs.iter().any(|r| r.item == FROM_USIZE), "the count's constructor is called: {:?}", main.refs);
+    let main = build_fmt(&world, &b, &uses, &template, root, &mut ground)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        main.refs.iter().any(|r| r.item == FROM_USIZE),
+        "the count's constructor is called: {:?}",
+        main.refs
+    );
 
     let (dc, droot) = argument_ctor(1);
     let Ok(u32_g) = ground.intern(U32) else { panic!("a type interns") };
-    let display = build_instance(&world.w, &dc, NEW_DISPLAY, droot, &[u32_g], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let display = build_instance(&world.w, &dc, NEW_DISPLAY, droot, &[u32_g], &mut ground)
+        .unwrap_or_else(|e| panic!("{e}"));
     let (uc, uroot) = argument_ctor(2);
-    let count = build_instance(&world.w, &uc, FROM_USIZE, uroot, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let count = build_instance(&world.w, &uc, FROM_USIZE, uroot, &[], &mut ground)
+        .unwrap_or_else(|e| panic!("{e}"));
 
     #[cfg(target_arch = "aarch64")]
     {
-        let host = [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
+        let host =
+            [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
         assert_eq!(
-            run_native_with(&host, &[(NEW_DISPLAY, None, &display), (FROM_USIZE, None, &count), (MAIN, None, &main)]),
+            run_native_with(
+                &host,
+                &[(NEW_DISPLAY, None, &display), (FROM_USIZE, None, &count), (MAIN, None, &main)]
+            ),
             1_121_211
         );
     }
@@ -616,7 +712,8 @@ fn build_fmt(
     let sig = world.w.sig(MAIN).ok_or_else(|| String::from("no signature for main"))?;
     let mut subst = Subst { args: &[], ground };
     let adts = fmt_adts(test_adts(&world.w, body), template);
-    let built = crate::build(&view, &checked, &sig, &mut subst, &adts).map_err(|error| format!("the build failed: {error}"))?;
+    let built = crate::build(&view, &checked, &sig, &mut subst, &adts)
+        .map_err(|error| format!("the build failed: {error}"))?;
     blaze_lir::verify(built.func.view()).map_err(|error| format!("does not verify: {error}"))?;
     emits(&built, &[]);
     Ok(built)

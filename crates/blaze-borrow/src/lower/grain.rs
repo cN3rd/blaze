@@ -25,9 +25,8 @@
 //! `OneRuleWhy::Count { at: CountAt::Place }`, the body's own item as its `callee` (no call
 //! made it), never a guessed number (rule 3).
 
-
-use alloc::vec::Vec;
 use crate::{Columns, Kids, RegionTypes, SlotCount, Unknown, Variance, Why};
+use alloc::vec::Vec;
 
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
@@ -36,7 +35,9 @@ use blaze_typeck::regions::Region;
 use blaze_typeck::{CaptureKind, Checked, ExprId, ItemKey, Name, PNode, PTy};
 
 use crate::lower::one_call::{CallRule, CountAt, FactsArity, OneRuleWhy};
-use crate::lower::{Facts, Form, Lower, MOST_POSITIONS, ProjectionCause, ProjectionUnbound, Refusal, TyD};
+use crate::lower::{
+    Facts, Form, Lower, MOST_POSITIONS, ProjectionCause, ProjectionUnbound, Refusal, TyD,
+};
 
 /// The most body types nested by capture one count walks through (a closure capturing a
 /// closure capturing ...): past it, `Form::Bound` (rule 18), never an unbounded recursion.
@@ -58,11 +59,17 @@ impl CaptureWalk {
 
 /// Borrow lowering uses the same place layout and indexed whole-binding
 /// fallback as typeck, including owners with no captures.
-pub(super) fn capture_fields<'a, 'c>(ck: &'a Checked<'c>, expr: ExprId) -> blaze_typeck::EnvFields<'a, 'c> {
+pub(super) fn capture_fields<'a, 'c>(
+    ck: &'a Checked<'c>,
+    expr: ExprId,
+) -> blaze_typeck::EnvFields<'a, 'c> {
     ck.env_fields_by::<blaze_typeck::Places>(expr)
 }
 
-pub(super) fn whole_fields<'a, 'c>(ck: &'a Checked<'c>, expr: ExprId) -> blaze_typeck::EnvFields<'a, 'c> {
+pub(super) fn whole_fields<'a, 'c>(
+    ck: &'a Checked<'c>,
+    expr: ExprId,
+) -> blaze_typeck::EnvFields<'a, 'c> {
     ck.env_fields_by::<blaze_typeck::WholeBindings>(expr)
 }
 
@@ -91,9 +98,18 @@ pub trait Grain {
     /// `true` for [`RegionSlots`].
     const SLOTS: bool;
     /// How many origins a value of type `t` has.
-    fn count<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: PTy, e: ExprId) -> Result<u32, Refusal>;
+    fn count<F: Facts, R: CallRule>(
+        l: &Lower<'_, '_, F, R>,
+        t: PTy,
+        e: ExprId,
+    ) -> Result<u32, Refusal>;
     /// The variance of each origin of `t`, in its order, relative to the whole at covariant.
-    fn variances<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: TyD, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal>;
+    fn variances<F: Facts, R: CallRule>(
+        l: &Lower<'_, '_, F, R>,
+        t: TyD,
+        out: &mut Vec<Variance>,
+        e: ExprId,
+    ) -> Result<(), Refusal>;
     /// The column `slots` of the body's own declared type `declared` laid over the body's type
     /// `body_t` of the same value: one entry per origin of `body_t`, its region, or `None` for a
     /// placeholder. `false` where the two do not walk in step (the caller refuses by name).
@@ -113,10 +129,19 @@ pub(crate) struct Positions;
 
 impl Grain for Positions {
     const SLOTS: bool = false;
-    fn count<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
+    fn count<F: Facts, R: CallRule>(
+        l: &Lower<'_, '_, F, R>,
+        t: PTy,
+        e: ExprId,
+    ) -> Result<u32, Refusal> {
         l.npos_positions(t, e)
     }
-    fn variances<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: TyD, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal> {
+    fn variances<F: Facts, R: CallRule>(
+        l: &Lower<'_, '_, F, R>,
+        t: TyD,
+        out: &mut Vec<Variance>,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         l.variances_by_positions(t, out, e)
     }
     fn lay<F: Facts, R: CallRule>(
@@ -137,10 +162,19 @@ pub struct RegionSlots;
 
 impl Grain for RegionSlots {
     const SLOTS: bool = true;
-    fn count<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: PTy, e: ExprId) -> Result<u32, Refusal> {
+    fn count<F: Facts, R: CallRule>(
+        l: &Lower<'_, '_, F, R>,
+        t: PTy,
+        e: ExprId,
+    ) -> Result<u32, Refusal> {
         l.region_slots(t, e)
     }
-    fn variances<F: Facts, R: CallRule>(l: &Lower<'_, '_, F, R>, t: TyD, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal> {
+    fn variances<F: Facts, R: CallRule>(
+        l: &Lower<'_, '_, F, R>,
+        t: TyD,
+        out: &mut Vec<Variance>,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         l.variances_by_slots(t, out, e)
     }
     fn lay<F: Facts, R: CallRule>(
@@ -258,7 +292,13 @@ impl FrameSlots<'_> {
         }
     }
 
-    fn push_mapped(&self, at: usize, count: usize, binds: Option<&ImplBinds>, out: &mut Vec<Option<Region>>) -> bool {
+    fn push_mapped(
+        &self,
+        at: usize,
+        count: usize,
+        binds: Option<&ImplBinds>,
+        out: &mut Vec<Option<Region>>,
+    ) -> bool {
         let Some(end) = at.checked_add(count) else { return false };
         match self {
             FrameSlots::Borrowed(s) => {
@@ -296,11 +336,23 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             return Ok(cached);
         }
         let node = self.node(t, e)?;
-        if matches!(node,
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
-            | PNode::Never | PNode::Param(_) | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-            | PNode::ExAuto(_) | PNode::Foreign(_)
-        ) || matches!(node, PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) if l.len == 0) {
+        if matches!(
+            node,
+            PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Param(_)
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(_)
+                | PNode::ExAuto(_)
+                | PNode::Foreign(_)
+        ) || matches!(node, PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) if l.len == 0)
+        {
             self.npos_cache_set(t, 0);
             return Ok(0);
         }
@@ -336,7 +388,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// Into `table`, each body type of this body `t` holds (not already there) and its own
     /// slots ([`BodyTypes`]). A node whose children are not known is left to the count, which
     /// names it.
-    pub(crate) fn body_slots(&self, t: PTy, table: &mut Vec<(PTy, SlotCount)>, e: ExprId) -> Result<(), Refusal> {
+    pub(crate) fn body_slots(
+        &self,
+        t: PTy,
+        table: &mut Vec<(PTy, SlotCount)>,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         let mut seen = BTreeSet::new();
         for &(ty, _) in table.iter() {
             seen.insert(ty);
@@ -382,7 +439,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             let node = self.node(t, e)?;
             let local = matches!(node, PNode::Closure { owner, .. } if owner == self.body.owner);
             let (expr, row, future_out) = if local {
-                let PNode::Closure { ordinal, .. } = node else { return self.refuse(Form::Malformed, e) };
+                let PNode::Closure { ordinal, .. } = node else {
+                    return self.refuse(Form::Malformed, e);
+                };
                 let Ok(row) = usize::try_from(ordinal) else { return self.refuse(Form::Bound, e) };
                 let Some(&ce) = self.ck.closures.column::<0>().get(row) else {
                     return self.refuse(Form::Malformed, e);
@@ -397,7 +456,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     Err(u) if matches!(u.why, Why::BodyType | Why::Hole) => continue,
                     Err(u) => return self.uncounted(u, e),
                 };
-                let Some(left) = remaining.checked_sub(kids.len()) else { return self.refuse(Form::Bound, e) };
+                let Some(left) = remaining.checked_sub(kids.len()) else {
+                    return self.refuse(Form::Bound, e);
+                };
                 remaining = left;
                 for k in 0..kids.len() {
                     let Some(c) = kids.get(k) else { return self.refuse(Form::Malformed, e) };
@@ -433,7 +494,14 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// `Checked::closures`, or an async block): each capture in row order, by reference its
     /// reference's slot then the captured variable's type's slots (`Checked::local_ty`, as
     /// lib.rs `closure_value` lays them), then a closure's owner-bound signature slots.
-    fn captured_slots(&self, expr: ExprId, row: Option<usize>, future_out: Option<PTy>, path: &mut CaptureWalk, e: ExprId) -> Result<u32, Refusal> {
+    fn captured_slots(
+        &self,
+        expr: ExprId,
+        row: Option<usize>,
+        future_out: Option<PTy>,
+        path: &mut CaptureWalk,
+        e: ExprId,
+    ) -> Result<u32, Refusal> {
         let ck: &'c Checked<'c> = self.ck;
         let mut n = match row {
             Some(r) => self.owner_sig_count(r, e)?,
@@ -447,7 +515,10 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 return self.refuse(Form::Malformed, e);
             };
             let m = self.region_slots_in(t, path, e)?;
-            n = match n.checked_add(u32::from(f.how != CaptureKind::ByValue)).and_then(|n| n.checked_add(m)) {
+            n = match n
+                .checked_add(u32::from(f.how != CaptureKind::ByValue))
+                .and_then(|n| n.checked_add(m))
+            {
                 Some(n) if n <= MOST_POSITIONS => n,
                 Some(_) | None => return self.refuse(Form::Bound, e),
             };
@@ -459,8 +530,16 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     pub(crate) fn uncounted<T>(&self, u: Unknown, e: ExprId) -> Result<T, Refusal> {
         match u.why {
             Why::Bound | Why::Overflow => self.refuse(Form::Bound, e),
-            Why::Fact(blaze_typeck::regions::Unknown::AdtLifetimes(_)) => self.refuse(Form::UnknownAdt, e),
-            Why::Fact(_) | Why::BodyType | Why::Hole | Why::Table | Why::Read(_) => self.refuse(Form::OneRule { callee: self.body.owner, why: OneRuleWhy::counted(u, CountAt::Place) }, e),
+            Why::Fact(blaze_typeck::regions::Unknown::AdtLifetimes(_)) => {
+                self.refuse(Form::UnknownAdt, e)
+            }
+            Why::Fact(_) | Why::BodyType | Why::Hole | Why::Table | Why::Read(_) => self.refuse(
+                Form::OneRule {
+                    callee: self.body.owner,
+                    why: OneRuleWhy::counted(u, CountAt::Place),
+                },
+                e,
+            ),
         }
     }
 
@@ -516,7 +595,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             ParamSub,
             /// A projection can fail after laying nested opaques, including ones with
             /// no output slots. Save all three column lengths independently.
-            ImplProj { trait_: ItemKey, body_ty: PTy, before: usize, rpit_before: (usize, usize, usize) },
+            ImplProj {
+                trait_: ItemKey,
+                body_ty: PTy,
+                before: usize,
+                rpit_before: (usize, usize, usize),
+            },
         }
 
         struct Frame<'s> {
@@ -531,7 +615,14 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let mut root_stack: Vec<(PTy, PTy)> = Vec::new();
         root_stack.push((declared, body_t));
         let mut frames: Vec<Frame<'_>> = Vec::new();
-        frames.push(Frame { slots: FrameSlots::Borrowed(slots), at: 0, binds: None, stack: root_stack, failed: false, kind: FrameKind::Root });
+        frames.push(Frame {
+            slots: FrameSlots::Borrowed(slots),
+            at: 0,
+            binds: None,
+            stack: root_stack,
+            failed: false,
+            kind: FrameKind::Root,
+        });
         // Charge the whole expansion, including substitutions and speculative
         // projections. A fresh budget per frame permits exponential fanout.
         let mut remaining = MOST_POSITIONS - 1;
@@ -545,7 +636,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 }
                 let (dn, bn) = (self.head_node(d, e)?, self.node(b, e)?);
                 // A const argument holds no slot: equal by the type checker.
-                if matches!(dn, PNode::ConstValue { .. } | PNode::ConstParam(_)) && matches!(bn, PNode::ConstValue { .. } | PNode::ConstParam(_)) {
+                if matches!(dn, PNode::ConstValue { .. } | PNode::ConstParam(_))
+                    && matches!(bn, PNode::ConstValue { .. } | PNode::ConstParam(_))
+                {
                     continue;
                 }
                 // Inside an impl's associated type value, substitute a bound impl type parameter
@@ -561,7 +654,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     // This child has no bindings and cannot substitute again.
                     // Comparing the raw impl parameter would instead use the
                     // owner's unrelated parameter with the same number.
-                    let Some(left) = remaining.checked_sub(1) else { return self.refuse(Form::Bound, e) };
+                    let Some(left) = remaining.checked_sub(1) else {
+                        return self.refuse(Form::Bound, e);
+                    };
                     remaining = left;
                     let owned = sub_slots.to_vec();
                     let mut child_stack = Vec::new();
@@ -585,9 +680,18 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 // so the outer alias normalizes into the inner alias cleanly.
                 let same_head = crate::head_eq(dn, bn)
                     && (!matches!(dn, PNode::Alias { .. })
-                        || self.alias_args_compatible(&heads, &body, frame.binds.as_ref(), d, b, e)?);
+                        || self.alias_args_compatible(
+                            &heads,
+                            &body,
+                            frame.binds.as_ref(),
+                            d,
+                            b,
+                            e,
+                        )?);
                 if same_head {
-                    let (Ok(own), Ok(dk), Ok(bo), Ok(bk)) = (heads.own(d), heads.kids(d), body.own(b), body.kids(b)) else {
+                    let (Ok(own), Ok(dk), Ok(bo), Ok(bk)) =
+                        (heads.own(d), heads.kids(d), body.own(b), body.kids(b))
+                    else {
                         aligned = false;
                         break;
                     };
@@ -600,10 +704,14 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                         break;
                     }
                     frame.at += own.len();
-                    let Some(left) = remaining.checked_sub(dk.len()) else { return self.refuse(Form::Bound, e) };
+                    let Some(left) = remaining.checked_sub(dk.len()) else {
+                        return self.refuse(Form::Bound, e);
+                    };
                     remaining = left;
                     for k in (0..dk.len()).rev() {
-                        let (Some(x), Some(y)) = (dk.get(k), bk.get(k)) else { return self.refuse(Form::Malformed, e) };
+                        let (Some(x), Some(y)) = (dk.get(k), bk.get(k)) else {
+                            return self.refuse(Form::Malformed, e);
+                        };
                         frame.stack.push((x, y));
                     }
                     continue;
@@ -614,18 +722,41 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     break;
                 };
                 let mut mine_mapped: Vec<Option<Region>> = Vec::with_capacity(dc.len());
-                if !frame.slots.push_mapped(frame.at, dc.len(), frame.binds.as_ref(), &mut mine_mapped) {
+                if !frame.slots.push_mapped(
+                    frame.at,
+                    dc.len(),
+                    frame.binds.as_ref(),
+                    &mut mine_mapped,
+                ) {
                     aligned = false;
                     break;
                 }
                 frame.at += dc.len();
                 match dn {
                     PNode::Alias { trait_, .. } if frames.len() >= MAX_IMPL_PROJ_DEPTH => {
-                        self.coarse_step(Form::ProjectionUnbound { trait_, why: ProjectionUnbound::InsideImplValue, cause: None }, e);
+                        self.coarse_step(
+                            Form::ProjectionUnbound {
+                                trait_,
+                                why: ProjectionUnbound::InsideImplValue,
+                                cause: None,
+                            },
+                            e,
+                        );
                     }
                     PNode::Alias { trait_, name, .. } => {
-                        if let Some((vty, vslots, bound)) = self.through_impl(&heads, trait_, name, d, &mine_mapped, frame.binds.as_ref(), frames.len(), e)? {
-                            let Some(left) = remaining.checked_sub(1) else { return self.refuse(Form::Bound, e) };
+                        if let Some((vty, vslots, bound)) = self.through_impl(
+                            &heads,
+                            trait_,
+                            name,
+                            d,
+                            &mine_mapped,
+                            frame.binds.as_ref(),
+                            frames.len(),
+                            e,
+                        )? {
+                            let Some(left) = remaining.checked_sub(1) else {
+                                return self.refuse(Form::Bound, e);
+                            };
                             remaining = left;
                             let before = out.len();
                             let rpit_before = match rpit.as_deref() {
@@ -641,7 +772,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                                 binds: bound,
                                 stack: child_stack,
                                 failed: false,
-                                kind: FrameKind::ImplProj { trait_, body_ty: b, before, rpit_before },
+                                kind: FrameKind::ImplProj {
+                                    trait_,
+                                    body_ty: b,
+                                    before,
+                                    rpit_before,
+                                },
                             });
                             continue 'frames;
                         }
@@ -652,18 +788,26 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                             Err(u) => return self.uncounted(u, e),
                         };
                         if let Some(rp) = rpit.as_deref_mut() {
-                            let Ok(cap_start) = u32::try_from(rp.caps.len()) else { return self.refuse(Form::Bound, e) };
+                            let Ok(cap_start) = u32::try_from(rp.caps.len()) else {
+                                return self.refuse(Form::Bound, e);
+                            };
                             for &r in mine_mapped.iter() {
                                 if let Some(rr) = r {
                                     rp.caps.push(rr);
                                 }
                             }
-                            let Ok(cap_end) = u32::try_from(rp.caps.len()) else { return self.refuse(Form::Bound, e) };
+                            let Ok(cap_end) = u32::try_from(rp.caps.len()) else {
+                                return self.refuse(Form::Bound, e);
+                            };
                             let cap_len = cap_end.saturating_sub(cap_start);
-                            let Ok(gid) = u32::try_from(rp.groups.len()) else { return self.refuse(Form::Bound, e) };
+                            let Ok(gid) = u32::try_from(rp.groups.len()) else {
+                                return self.refuse(Form::Bound, e);
+                            };
                             rp.groups.push((cap_start, cap_len, opaque_k));
                             for _ in 0..n {
-                                let Ok(slot_idx) = u32::try_from(out.len()) else { return self.refuse(Form::Bound, e) };
+                                let Ok(slot_idx) = u32::try_from(out.len()) else {
+                                    return self.refuse(Form::Bound, e);
+                                };
                                 rp.slots.push((slot_idx, gid));
                                 out.push(None);
                             }
@@ -675,13 +819,36 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                         continue;
                     }
                     PNode::FnDef(..) | PNode::Param(_) => {}
-                    PNode::Bool | PNode::Char | PNode::Str | PNode::Never | PNode::Int(_) | PNode::Uint(_)
-                    | PNode::Float(_) | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..)
-                    | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..) | PNode::Pat(..) | PNode::Slice(_)
-                    | PNode::Adt(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Coroutine { .. }
-                    | PNode::Future(..) | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_)
-                    | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_)
-                    | PNode::Infer | PNode::Error => {
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Int(_)
+                    | PNode::Uint(_)
+                    | PNode::Float(_)
+                    | PNode::Tuple(_)
+                    | PNode::Record(..)
+                    | PNode::Union(_)
+                    | PNode::Ref(..)
+                    | PNode::OutRef(_)
+                    | PNode::Ptr(..)
+                    | PNode::Array(..)
+                    | PNode::Pat(..)
+                    | PNode::Slice(_)
+                    | PNode::Adt(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Closure { .. }
+                    | PNode::Coroutine { .. }
+                    | PNode::Future(..)
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(_)
+                    | PNode::Dynamic(_)
+                    | PNode::ExTrait(..)
+                    | PNode::ExProj { .. }
+                    | PNode::ExAuto(_)
+                    | PNode::Foreign(_)
+                    | PNode::Infer
+                    | PNode::Error => {
                         aligned = false;
                         break;
                     }
@@ -718,7 +885,14 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                             rp.groups.truncate(groups);
                             rp.caps.truncate(caps);
                         }
-                        self.coarse_step(Form::ProjectionUnbound { trait_, why: ProjectionUnbound::ValueUnaligned, cause: None }, e);
+                        self.coarse_step(
+                            Form::ProjectionUnbound {
+                                trait_,
+                                why: ProjectionUnbound::ValueUnaligned,
+                                cause: None,
+                            },
+                            e,
+                        );
                         let n = match body.count(b) {
                             Ok(n) => n.get(),
                             Err(u) => return self.uncounted(u, e),
@@ -751,7 +925,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     ) -> Result<bool, Refusal> {
         const MAX_CHECK_STACK: usize = 32;
         const MAX_CHECK_STEPS: u32 = 64;
-        let (Ok(own), Ok(dk), Ok(bo), Ok(bk)) = (heads.own(d), heads.kids(d), body.own(b), body.kids(b)) else {
+        let (Ok(own), Ok(dk), Ok(bo), Ok(bk)) =
+            (heads.own(d), heads.kids(d), body.own(b), body.kids(b))
+        else {
             return Ok(false);
         };
         if own != bo || dk.len() != bk.len() {
@@ -763,7 +939,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             if len >= MAX_CHECK_STACK {
                 return Ok(true);
             }
-            let (Some(x), Some(y)) = (dk.get(k), bk.get(k)) else { return self.refuse(Form::Malformed, e) };
+            let (Some(x), Some(y)) = (dk.get(k), bk.get(k)) else {
+                return self.refuse(Form::Malformed, e);
+            };
             stack[len] = (x, y, true);
             len += 1;
         }
@@ -788,13 +966,18 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     continue;
                 }
             }
-            if matches!(xdn, PNode::Alias { .. } | PNode::Opaque(..) | PNode::FnDef(..) | PNode::Param(_)) {
+            if matches!(
+                xdn,
+                PNode::Alias { .. } | PNode::Opaque(..) | PNode::FnDef(..) | PNode::Param(_)
+            ) {
                 continue;
             }
             if !crate::head_eq(xdn, xbn) {
                 return Ok(false);
             }
-            let (Ok(o1), Ok(k1), Ok(o2), Ok(k2)) = (heads.own(xd), heads.kids(xd), body.own(xb), body.kids(xb)) else {
+            let (Ok(o1), Ok(k1), Ok(o2), Ok(k2)) =
+                (heads.own(xd), heads.kids(xd), body.own(xb), body.kids(xb))
+            else {
                 return Ok(false);
             };
             if o1 != o2 || k1.len() != k2.len() {
@@ -804,7 +987,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 if len >= MAX_CHECK_STACK {
                     return Ok(true);
                 }
-                let (Some(x), Some(y)) = (k1.get(k), k2.get(k)) else { return self.refuse(Form::Malformed, e) };
+                let (Some(x), Some(y)) = (k1.get(k), k2.get(k)) else {
+                    return self.refuse(Form::Malformed, e);
+                };
                 stack[len] = (x, y, use_binds);
                 len += 1;
             }
@@ -821,7 +1006,10 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     ///
     /// Read list (rule 21): the impl's head record, as `lay_through_impl`'s (blaze-ladder
     /// borrows.rs files a head read for every impl a `selected` row names).
-    #[expect(clippy::too_many_arguments, reason = "projection head, slots, outer bindings, depth, and site")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "projection head, slots, outer bindings, depth, and site"
+    )]
     fn through_impl(
         &self,
         heads: &Columns<'_>,
@@ -837,10 +1025,14 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             self.coarse_step(Form::ProjectionUnbound { trait_, why, cause: None }, e);
             Ok(None)
         };
-        let Ok(Kids::List(raw_args)) = heads.kids(d) else { return note(ProjectionUnbound::SelfTypeUnread) };
+        let Ok(Kids::List(raw_args)) = heads.kids(d) else {
+            return note(ProjectionUnbound::SelfTypeUnread);
+        };
         let Ok(own) = heads.own(d) else { return note(ProjectionUnbound::GatLifetimes) };
         let own_len = own.len();
-        let Some(after_own) = mine.get(own_len..) else { return note(ProjectionUnbound::GatLifetimes) };
+        let Some(after_own) = mine.get(own_len..) else {
+            return note(ProjectionUnbound::GatLifetimes);
+        };
         // Resolve each argument of `d` through `outer`'s type bindings (and if an argument is
         // itself a concrete outer projection like `Self::Parameters<'a>`, normalize it one step
         // so both `sig_impl` disambiguation and impl-header matching see its normalized head).
@@ -849,9 +1041,15 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let mut arg_slots: Vec<Option<Region>> = Vec::new();
         let mut cursor = 0usize;
         for &raw_arg in raw_args {
-            let Ok(raw_n) = heads.count(raw_arg) else { return note(ProjectionUnbound::SelfTypeUnread) };
-            let Some(end) = cursor.checked_add(raw_n.len()) else { return note(ProjectionUnbound::SelfTypeUnread) };
-            let Some(raw_slice) = after_own.get(cursor..end) else { return note(ProjectionUnbound::SelfTypeUnread) };
+            let Ok(raw_n) = heads.count(raw_arg) else {
+                return note(ProjectionUnbound::SelfTypeUnread);
+            };
+            let Some(end) = cursor.checked_add(raw_n.len()) else {
+                return note(ProjectionUnbound::SelfTypeUnread);
+            };
+            let Some(raw_slice) = after_own.get(cursor..end) else {
+                return note(ProjectionUnbound::SelfTypeUnread);
+            };
             cursor = end;
             let substitution = if let Ok(PNode::Param(p)) = heads.node(raw_arg) {
                 outer.and_then(|o| o.ty_param(p))
@@ -865,8 +1063,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             // `(sol_data::Address, ...)`) so selecting the outer trait sees the concrete tuple.
             let mut norm_steps = 0usize;
             while depth + norm_steps + 1 < MAX_IMPL_PROJ_DEPTH {
-                let Ok(PNode::Alias { trait_: at, name: an, .. }) = heads.node(cur_ty) else { break };
-                let Some(slice) = arg_slots.get(cur_start..) else { return note(ProjectionUnbound::SelfTypeUnread) };
+                let Ok(PNode::Alias { trait_: at, name: an, .. }) = heads.node(cur_ty) else {
+                    break;
+                };
+                let Some(slice) = arg_slots.get(cur_start..) else {
+                    return note(ProjectionUnbound::SelfTypeUnread);
+                };
                 match self.through_impl_quiet(heads, at, an, cur_ty, slice, e)? {
                     Some((nty, nslots, nbinds)) => {
                         let s = arg_slots.len();
@@ -926,28 +1128,56 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let mut ty_slots: Vec<Option<Region>> = Vec::new();
         // Bind `Self` (`self_col` against `arg_tys[0]`), structurally so generic impls like
         // `impl<T0, T1> SolType for (T0, T1)` bind both lifetimes and type parameters `T0, T1`.
-        let Some(&self_ty) = arg_tys.first() else { return note(ProjectionUnbound::SelfTypeUnread) };
+        let Some(&self_ty) = arg_tys.first() else {
+            return note(ProjectionUnbound::SelfTypeUnread);
+        };
         let Some(decl_self) = arg_spans.first().and_then(|span| arg_slots.get(span.clone())) else {
             return note(ProjectionUnbound::SelfTypeUnread);
         };
         {
-            let Some(param_regs) = regs.get_mut(..gat_base) else { return note(ProjectionUnbound::SelfRegionUnnumbered) };
-            if let Err(why) = self.bind_header_ty(heads, self_col.ty(), self_col.as_slice(), self_ty, decl_self, param_regs, &mut ty_binds, &mut ty_slots, e)? {
+            let Some(param_regs) = regs.get_mut(..gat_base) else {
+                return note(ProjectionUnbound::SelfRegionUnnumbered);
+            };
+            if let Err(why) = self.bind_header_ty(
+                heads,
+                self_col.ty(),
+                self_col.as_slice(),
+                self_ty,
+                decl_self,
+                param_regs,
+                &mut ty_binds,
+                &mut ty_slots,
+                e,
+            )? {
                 return note(why);
             }
             // Also bind any trait type arguments (`trait_col.child(k)` against `arg_tys[k]` for `k >= 1`)
             // so impl lifetimes or type params appearing in trait arguments are bound too.
             if let Some(tc) = trait_col {
-                let Ok(Kids::List(hkids)) = heads.kids(tc.ty()) else { return note(ProjectionUnbound::SelfTypeUnread) };
+                let Ok(Kids::List(hkids)) = heads.kids(tc.ty()) else {
+                    return note(ProjectionUnbound::SelfTypeUnread);
+                };
                 for k in 1..arg_tys.len().min(hkids.len()) {
                     let Some(&h_arg) = hkids.get(k) else { break };
                     let Ok(k32) = u32::try_from(k) else { break };
                     let Some(h_slots) = tc.child(k32) else { break };
                     let Some(&a_ty) = arg_tys.get(k) else { break };
-                    let Some(a_slots) = arg_spans.get(k).and_then(|span| arg_slots.get(span.clone())) else {
+                    let Some(a_slots) =
+                        arg_spans.get(k).and_then(|span| arg_slots.get(span.clone()))
+                    else {
                         return note(ProjectionUnbound::SelfTypeUnread);
                     };
-                    if let Err(why) = self.bind_header_ty(heads, h_arg, h_slots, a_ty, a_slots, param_regs, &mut ty_binds, &mut ty_slots, e)? {
+                    if let Err(why) = self.bind_header_ty(
+                        heads,
+                        h_arg,
+                        h_slots,
+                        a_ty,
+                        a_slots,
+                        param_regs,
+                        &mut ty_binds,
+                        &mut ty_slots,
+                        e,
+                    )? {
                         return note(why);
                     }
                 }
@@ -977,7 +1207,11 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 }
             }
         }
-        Ok(Some((value.ty(), FrameSlots::Borrowed(value.as_slice()), Some(ImplBinds { regs, gat_base, tys: ty_binds, ty_slots }))))
+        Ok(Some((
+            value.ty(),
+            FrameSlots::Borrowed(value.as_slice()),
+            Some(ImplBinds { regs, gat_base, tys: ty_binds, ty_slots }),
+        )))
     }
 
     /// Resolves a signature projection `<S as trait_>::name` (`arg_tys`, `own_len`, `mine`) through
@@ -1001,7 +1235,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let tys = self.facts.region_tys().unwrap_or(self.tys);
         let mut matched: Option<(PTy, Vec<Option<Region>>)> = None;
         let Ok(arity) = u32::try_from(arg_tys.len()) else { return None };
-        let group = self.param_implied.projection_group(owner_clauses, tys, (trait_, name, arity))?;
+        let group =
+            self.param_implied.projection_group(owner_clauses, tys, (trait_, name, arity))?;
         for row in group.matching(tys, arg_tys, mine) {
             let cv = owner_clauses.get(row)?;
             let Ok(PNode::ExProj { trait_: ct, name: cn, .. }) = heads.node(cv.col.ty()) else {
@@ -1110,9 +1345,13 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let gat = mine.get(tl..own_len).ok_or((ProjectionUnbound::GatLifetimes, None))?;
         let count = params.count();
         let gat_base = usize::try_from(count).map_err(|cause| {
-            (ProjectionUnbound::SelfRegionUnnumbered, Some(ProjectionCause::ParameterCount { count, cause }))
+            (
+                ProjectionUnbound::SelfRegionUnnumbered,
+                Some(ProjectionCause::ParameterCount { count, cause }),
+            )
         })?;
-        let count = gat_base.checked_add(gat.len()).ok_or((ProjectionUnbound::GatLifetimes, None))?;
+        let count =
+            gat_base.checked_add(gat.len()).ok_or((ProjectionUnbound::GatLifetimes, None))?;
         if count > crate::index32(MOST_POSITIONS) {
             return Err((ProjectionUnbound::GatLifetimes, None));
         }
@@ -1140,8 +1379,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let Ok(own) = heads.own(d) else { return Ok(None) };
         let own_len = own.len();
         let Some(after_own) = mine.get(own_len..) else { return Ok(None) };
-        let Ok(Some(imp)) = self.sig_impl(heads, trait_, name, Some(raw_args)) else { return Ok(None) };
-        let Ok(ProjectionHeader { self_col, value, mut regs, gat_base, .. }) = self.projection_header(imp, name, own_len, mine) else {
+        let Ok(Some(imp)) = self.sig_impl(heads, trait_, name, Some(raw_args)) else {
+            return Ok(None);
+        };
+        let Ok(ProjectionHeader { self_col, value, mut regs, gat_base, .. }) =
+            self.projection_header(imp, name, own_len, mine)
+        else {
             return Ok(None);
         };
         let Some(&self_ty) = raw_args.first() else { return Ok(None) };
@@ -1150,10 +1393,27 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let mut ty_binds: Vec<Option<(PTy, usize, usize)>> = Vec::new();
         let mut ty_slots: Vec<Option<Region>> = Vec::new();
         let Some(param_regs) = regs.get_mut(..gat_base) else { return Ok(None) };
-        if self.bind_header_ty(heads, self_col.ty(), self_col.as_slice(), self_ty, decl_self, param_regs, &mut ty_binds, &mut ty_slots, e)?.is_err() {
+        if self
+            .bind_header_ty(
+                heads,
+                self_col.ty(),
+                self_col.as_slice(),
+                self_ty,
+                decl_self,
+                param_regs,
+                &mut ty_binds,
+                &mut ty_slots,
+                e,
+            )?
+            .is_err()
+        {
             return Ok(None);
         }
-        Ok(Some((value.ty(), FrameSlots::Borrowed(value.as_slice()), Some(ImplBinds { regs, gat_base, tys: ty_binds, ty_slots }))))
+        Ok(Some((
+            value.ty(),
+            FrameSlots::Borrowed(value.as_slice()),
+            Some(ImplBinds { regs, gat_base, tys: ty_binds, ty_slots }),
+        )))
     }
 
     /// Structurally match an impl header type (`h_ty`, `h_slots`) against a concrete declared
@@ -1188,11 +1448,15 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 return self.refuse(Form::Bound, e);
             }
             let (hn, an) = (self.head_node(ht, e)?, self.head_node(at, e)?);
-            if matches!(hn, PNode::ConstValue { .. } | PNode::ConstParam(_)) && matches!(an, PNode::ConstValue { .. } | PNode::ConstParam(_)) {
+            if matches!(hn, PNode::ConstValue { .. } | PNode::ConstParam(_))
+                && matches!(an, PNode::ConstValue { .. } | PNode::ConstParam(_))
+            {
                 continue;
             }
             if let PNode::Param(p) = hn {
-                let Ok(ac) = heads.count(at) else { return Ok(Err(ProjectionUnbound::SelfTypeUnread)) };
+                let Ok(ac) = heads.count(at) else {
+                    return Ok(Err(ProjectionUnbound::SelfTypeUnread));
+                };
                 let Some(aend) = aat.checked_add(ac.len()) else { return Ok(Err(differ())) };
                 let Some(aslice) = a_slots.get(aat..aend) else { return Ok(Err(differ())) };
                 aat = aend;
@@ -1207,7 +1471,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 if let Some((previous, start, len)) = *slot {
                     // Equal region columns alone cannot distinguish e.g. u8 from bool.
                     let tys = self.facts.region_tys().unwrap_or(self.tys);
-                    if previous != at && !crate::lower::param_outlives::erased_pty_eq(tys, previous, tys, at) {
+                    if previous != at
+                        && !crate::lower::param_outlives::erased_pty_eq(tys, previous, tys, at)
+                    {
                         return Ok(Err(ProjectionUnbound::ValueUnaligned));
                     }
                     let Some(end) = start.checked_add(len) else { return Ok(Err(differ())) };
@@ -1224,7 +1490,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             if !crate::head_eq(hn, an) {
                 return Ok(Err(differ()));
             }
-            let (Ok(ho), Ok(hk), Ok(ao), Ok(ak)) = (heads.own(ht), heads.kids(ht), heads.own(at), heads.kids(at)) else {
+            let (Ok(ho), Ok(hk), Ok(ao), Ok(ak)) =
+                (heads.own(ht), heads.kids(ht), heads.own(at), heads.kids(at))
+            else {
                 return Ok(Err(ProjectionUnbound::SelfTypeUnread));
             };
             if ho != ao || hk.len() != ak.len() {
@@ -1232,7 +1500,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             }
             let Some(hend) = hat.checked_add(ho.len()) else { return Ok(Err(differ())) };
             let Some(aend) = aat.checked_add(ao.len()) else { return Ok(Err(differ())) };
-            let (Some(hslice), Some(aslice)) = (h_slots.get(hat..hend), a_slots.get(aat..aend)) else {
+            let (Some(hslice), Some(aslice)) = (h_slots.get(hat..hend), a_slots.get(aat..aend))
+            else {
                 return Ok(Err(differ()));
             };
             hat = hend;
@@ -1243,7 +1512,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 }
             }
             for k in (0..hk.len()).rev() {
-                let (Some(hc), Some(ac)) = (hk.get(k), ak.get(k)) else { return self.refuse(Form::Malformed, e) };
+                let (Some(hc), Some(ac)) = (hk.get(k), ak.get(k)) else {
+                    return self.refuse(Form::Malformed, e);
+                };
                 stack.push((hc, ac));
             }
         }
@@ -1254,11 +1525,19 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     }
 }
 
-fn bind_one_region(reg_binds: &mut [Option<Region>], ir: Region, dr_opt: Option<Region>) -> Result<(), ProjectionUnbound> {
+fn bind_one_region(
+    reg_binds: &mut [Option<Region>],
+    ir: Region,
+    dr_opt: Option<Region>,
+) -> Result<(), ProjectionUnbound> {
     match ir {
         Region::Param(i) => {
-            let Ok(idx) = usize::try_from(i) else { return Err(ProjectionUnbound::SelfRegionUnnumbered) };
-            let Some(slot) = reg_binds.get_mut(idx) else { return Err(ProjectionUnbound::SelfRegionUnnumbered) };
+            let Ok(idx) = usize::try_from(i) else {
+                return Err(ProjectionUnbound::SelfRegionUnnumbered);
+            };
+            let Some(slot) = reg_binds.get_mut(idx) else {
+                return Err(ProjectionUnbound::SelfRegionUnnumbered);
+            };
             if let Some(dr) = dr_opt {
                 match *slot {
                     Some(x) if x != dr => return Err(ProjectionUnbound::BoundTwice),

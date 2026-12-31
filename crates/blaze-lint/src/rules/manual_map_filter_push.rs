@@ -117,8 +117,11 @@ fn matches_sole_push(view: &View<'_, '_>, from: usize, to: usize, name: &str) ->
 /// Matches `from..to` consisting solely of `if <pure_cond> { <name>.push(<pure_expr>)[;] }[;]`
 /// (no `else` branch; supports both `if <cond>` and `if let <pat> = <expr>`).
 fn matches_sole_if_push(view: &View<'_, '_>, from: usize, to: usize, name: &str) -> bool {
-    let Some((cond_from, _, then_open, then_close)) = super::manual_any_all_find::match_sole_if_no_else(view, from, to)
-    else { return false };
+    let Some((cond_from, _, then_open, then_close)) =
+        super::manual_any_all_find::match_sole_if_no_else(view, from, to)
+    else {
+        return false;
+    };
     if range_has_early_exit(view, cond_from, then_open)
         || range_has_assignment(view, cond_from, then_open)
         || range_mentions_ident(view, cond_from, then_open, name)
@@ -131,19 +134,29 @@ fn matches_sole_if_push(view: &View<'_, '_>, from: usize, to: usize, name: &str)
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::ManualMapFilterPush;
 
     #[test]
     fn pipe_predicates_and_postfix_match_preserve_early_exits() {
-        assert_eq!(found(R,
-            "fn f() { let mut v = Vec::new(); for x in xs { if x |> keep { v.push(x.match { y => y }); } } }",
-            FILE), [("manual-filter-map-push", "for x in xs")]);
-        none(R, &[
-            "fn f() { let mut v = Vec::new(); for x in xs { if x |> keep { v.push(x.match { y => read(y)? }); } } }",
-            "fn f() { let mut v = Vec::new(); inline for x in xs { v.push(x |> map); } }",
-        ]);
+        assert_eq!(
+            found(
+                R,
+                "fn f() { let mut v = Vec::new(); for x in xs { if x |> keep { v.push(x.match { y => y }); } } }",
+                FILE
+            ),
+            [("manual-filter-map-push", "for x in xs")]
+        );
+        none(
+            R,
+            &[
+                "fn f() { let mut v = Vec::new(); for x in xs { if x |> keep { v.push(x.match { y => read(y)? }); } } }",
+                "fn f() { let mut v = Vec::new(); inline for x in xs { v.push(x |> map); } }",
+            ],
+        );
     }
 
     #[test]

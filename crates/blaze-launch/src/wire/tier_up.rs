@@ -69,7 +69,9 @@ pub enum TierUpUp<'a> {
     Request(TierUpRequest),
     /// Real observed call counts `(slot: u32 LE, calls: u32 LE)` flushed on child exit so
     /// persisted `BPG1` ranks truly hot functions accurately instead of flat cold weights.
-    Heat { entries: &'a [u8] },
+    Heat {
+        entries: &'a [u8],
+    },
     /// Non-blocking mid-loop OSR request for loop header index `header` of hot function `slot`
     /// (`loop_depth`: 0 = outermost loop; `urgency`: 3-bit `0..=7`).
     OsrRequest {
@@ -244,10 +246,16 @@ impl<'a> TierUpUp<'a> {
                 let urgency_at = from.at();
                 let urgency_raw = from.uint()?;
                 let Ok(urgency) = u8::try_from(urgency_raw) else {
-                    return Err(WireError::Range { at: urgency_at, what: "OSR urgency must be 0..=7" });
+                    return Err(WireError::Range {
+                        at: urgency_at,
+                        what: "OSR urgency must be 0..=7",
+                    });
                 };
                 if urgency > OSR_URGENCY_MAX {
-                    return Err(WireError::Range { at: urgency_at, what: "OSR urgency must be 0..=7" });
+                    return Err(WireError::Range {
+                        at: urgency_at,
+                        what: "OSR urgency must be 0..=7",
+                    });
                 }
                 from.key("loop_depth")?;
                 let depth_at = from.at();
@@ -281,7 +289,14 @@ impl<'a> TierUpDown<'a> {
                 to.text("max_inflight");
                 to.uint(u64::from(max_inflight));
             }
-            TierUpDown::Ready(TierUpReady { slot, symbol, record, code_record, values, inlined }) => {
+            TierUpDown::Ready(TierUpReady {
+                slot,
+                symbol,
+                record,
+                code_record,
+                values,
+                inlined,
+            }) => {
                 variant(to, "TierUpReady", 6);
                 to.text("slot");
                 to.uint(u64::from(slot.0));
@@ -335,13 +350,19 @@ impl<'a> TierUpDown<'a> {
                 let threshold_at = from.at();
                 let threshold = from.uint32("a tier-up threshold past 32 bits")?;
                 if threshold == 0 {
-                    return Err(WireError::Range { at: threshold_at, what: "tier-up threshold must be at least 1" });
+                    return Err(WireError::Range {
+                        at: threshold_at,
+                        what: "tier-up threshold must be at least 1",
+                    });
                 }
                 from.key("max_inflight")?;
                 let inflight_at = from.at();
                 let max_inflight = from.uint32("a tier-up inflight bound past 32 bits")?;
                 if max_inflight == 0 {
-                    return Err(WireError::Range { at: inflight_at, what: "tier-up max_inflight must be at least 1" });
+                    return Err(WireError::Range {
+                        at: inflight_at,
+                        what: "tier-up max_inflight must be at least 1",
+                    });
                 }
                 TierUpDown::Enable { threshold, max_inflight }
             }
@@ -362,7 +383,14 @@ impl<'a> TierUpDown<'a> {
                 if code_record.is_empty() {
                     return Err(WireError::Range { at: code_at, what: "an empty opt code record" });
                 }
-                TierUpDown::Ready(TierUpReady { slot, symbol, record, code_record, values, inlined })
+                TierUpDown::Ready(TierUpReady {
+                    slot,
+                    symbol,
+                    record,
+                    code_record,
+                    values,
+                    inlined,
+                })
             }
             "TierUpSkip" => {
                 from.map(2, "TierUpSkip, a map of 2")?;
@@ -417,7 +445,10 @@ mod tests {
         assert!(is_tier_up_frame(item));
         // The frame ends immediately after "tu", before its schema or body.
         assert!(!is_tier_up_frame(&item[..8]));
-        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(
+            crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")),
+            Ok(())
+        );
         assert_eq!(TierUpUp::decode(item), Ok((9, req)));
         assert!(TierUpDown::decode(item).is_err());
         assert!(Up::decode(item).is_err());
@@ -433,7 +464,10 @@ mod tests {
         enable.encode_into(1, &mut buf).expect("encode TierUpEnable");
         let (item, _) = split(&buf).expect("split").expect("whole");
         assert!(is_tier_up_frame(item));
-        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(
+            crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")),
+            Ok(())
+        );
         assert_eq!(TierUpDown::decode(item), Ok((1, enable)));
         let at = item.len();
         buf.extend_from_slice(&[0]);
@@ -451,7 +485,10 @@ mod tests {
         ready.encode_into(10, &mut buf).expect("encode TierUpReady");
         let (item, _) = split(&buf).expect("split").expect("whole");
         assert!(is_tier_up_frame(item));
-        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(
+            crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")),
+            Ok(())
+        );
         assert_eq!(TierUpDown::decode(item), Ok((10, ready)));
         assert!(TierUpUp::decode(item).is_err());
         for cut in 0..item.len() {
@@ -464,7 +501,10 @@ mod tests {
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
-        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(
+            crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")),
+            Ok(())
+        );
         assert_eq!(TierUpDown::decode(item), Ok((11, skip)));
         assert!(TierUpUp::decode(item).is_err());
         assert!(Up::decode(item).is_err());
@@ -474,7 +514,9 @@ mod tests {
 
         // Ordinary run-wire `Up::Need` must NOT be classified as a tier-up frame.
         buf.clear();
-        Up::Need { need: Needed::Slot(Slot(3)), thread: Thread(1) }.encode(1, &mut buf).expect("encode Up::Need");
+        Up::Need { need: Needed::Slot(Slot(3)), thread: Thread(1) }
+            .encode(1, &mut buf)
+            .expect("encode Up::Need");
         let (run_item, _) = split(&buf).expect("split").expect("whole");
         assert!(!is_tier_up_frame(run_item));
 
@@ -504,7 +546,10 @@ mod tests {
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
-        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(
+            crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")),
+            Ok(())
+        );
         assert_eq!(TierUpUp::decode(item), Ok((12, heat)));
         assert!(iter_heat_entries(&heat_bytes).eq([(Slot(5), 42), (Slot(99), 64)]));
 
@@ -531,7 +576,10 @@ mod tests {
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
-        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(
+            crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")),
+            Ok(())
+        );
         assert_eq!(TierUpUp::decode(item), Ok((21, osr_req)));
         assert!(TierUpDown::decode(item).is_err());
         assert!(Up::decode(item).is_err());
@@ -566,7 +614,10 @@ mod tests {
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
-        assert_eq!(crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")), Ok(()));
+        assert_eq!(
+            crate::wire::cbor::check_deterministic(item).map_err(|e| alloc::format!("{e}")),
+            Ok(())
+        );
         assert_eq!(TierUpDown::decode(item), Ok((23, osr_ready)));
         assert!(TierUpUp::decode(item).is_err());
         assert!(Up::decode(item).is_err());

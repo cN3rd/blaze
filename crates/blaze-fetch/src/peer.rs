@@ -12,11 +12,9 @@
 //! - **`HAS`** (peer -> client unicast, 24 bytes fixed):
 //!   `b"BLZP" | version:u8(1) | kind:u8(2) | tcp_port:u16_le | nonce:u64_le | mask:u32_le | active_transfers:u32_le`
 
-
 use alloc::string::String;
 use core::fmt::Write as _;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-
 
 /// Four-byte packet magic identifying the blaze LAN peer protocol.
 pub const MAGIC: [u8; 4] = *b"BLZP";

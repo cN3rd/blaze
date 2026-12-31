@@ -23,15 +23,14 @@
 //! operation compiled, so a world that never answers costs each evaluation a bounded amount and
 //! the refusal (`Refusal::StepLimit`, `at` naming the recompiled body) says which body.
 
-
 use blaze_typeck::{ItemKey, Name, Range};
 
 #[cfg(test)]
 use super::code::Codes;
 use super::{Machine, Need, Plant, R, Stop};
+use crate::ConstWorld;
 use crate::error::{At, Refusal};
 use crate::layout::Layout;
-use crate::ConstWorld;
 
 /// What a reached `Op::Late` stops with.
 #[derive(Debug)]
@@ -68,9 +67,16 @@ impl Wait {
     pub(crate) fn of(r: &Refusal) -> Option<Wait> {
         match r {
             Refusal::Missing { what, item } => Some(Wait::Missing { what: *what, item: *item }),
-            Refusal::Projection { trait_, name } => Some(Wait::Projection { trait_: *trait_, name: *name }),
+            Refusal::Projection { trait_, name } => {
+                Some(Wait::Projection { trait_: *trait_, name: *name })
+            }
             Refusal::FieldGround { adt, field, name, projection: Some(p) } => {
-                Some(Wait::FieldProjection { adt: *adt, field: *field, name: *name, projection: *p })
+                Some(Wait::FieldProjection {
+                    adt: *adt,
+                    field: *field,
+                    name: *name,
+                    projection: *p,
+                })
             }
             // An opaque type or another grounding refusal: not a projection a later impl answers.
             Refusal::FieldGround { projection: None, .. } => None,
@@ -121,9 +127,16 @@ impl Wait {
         match *self {
             Wait::Need(n) => Stop::Need(n),
             Wait::Missing { what, item } => Stop::Refused(Refusal::Missing { what, item }),
-            Wait::Projection { trait_, name } => Stop::Refused(Refusal::Projection { trait_, name }),
+            Wait::Projection { trait_, name } => {
+                Stop::Refused(Refusal::Projection { trait_, name })
+            }
             Wait::FieldProjection { adt, field, name, projection } => {
-                Stop::Refused(Refusal::FieldGround { adt, field, name, projection: Some(projection) })
+                Stop::Refused(Refusal::FieldGround {
+                    adt,
+                    field,
+                    name,
+                    projection: Some(projection),
+                })
             }
             Wait::FnFact { item, fact } => Stop::Refused(Refusal::FnFact { item, fact }),
         }
@@ -149,8 +162,12 @@ impl Late {
         match self {
             Late::Final(_) => false,
             Late::Pending(Wait::Need(_)) => true,
-            Late::Pending(Wait::Missing { .. } | Wait::Projection { .. }
-                | Wait::FieldProjection { .. } | Wait::FnFact { .. }) => plant != Plant::KeepPendingCode,
+            Late::Pending(
+                Wait::Missing { .. }
+                | Wait::Projection { .. }
+                | Wait::FieldProjection { .. }
+                | Wait::FnFact { .. },
+            ) => plant != Plant::KeepPendingCode,
         }
     }
 

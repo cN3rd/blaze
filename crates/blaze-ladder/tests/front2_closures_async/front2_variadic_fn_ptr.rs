@@ -44,20 +44,35 @@ fn wrong(f: unsafe extern \"C\" fn(u8) -> u8) -> Option<u16> { pick(f) }
 /// The bodies that must check clean, each with what it proves.
 const CLEAN: [(&str, &str); 2] = [
     ("ask", "`unsafe extern \"C\" fn(u8) -> u8: E` selects only `fn(A) -> R`'s impl (`K = u8`)"),
-    ("ask_v", "`unsafe extern \"C\" fn(u8, ...) -> u8: E` selects only `fn(A, ...) -> R`'s impl (`K = u16`)"),
+    (
+        "ask_v",
+        "`unsafe extern \"C\" fn(u8, ...) -> u8: E` selects only `fn(A, ...) -> R`'s impl (`K = u16`)",
+    ),
 ];
 
 /// The bodies that must be refused, each with the diagnostic it must give.
-const REFUSED: [(&str, &str, &str); 1] = [("wrong", "Mismatch", "the non-variadic pointer's `K` is `u8`, never the variadic impl's `u16`: E0308")];
+const REFUSED: [(&str, &str, &str); 1] = [(
+    "wrong",
+    "Mismatch",
+    "the non-variadic pointer's `K` is `u8`, never the variadic impl's `u16`: E0308",
+)];
 
 #[test]
 fn c_variadic_fn_pointer_types_through_front2() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/vfp/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "vfp", dir: "/vfp/", root: "/vfp/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "vfp",
+        dir: "/vfp/",
+        root: "/vfp/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -67,11 +82,16 @@ fn c_variadic_fn_pointer_types_through_front2() {
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let mut failed: Vec<String> = Vec::new();
 
@@ -108,7 +128,9 @@ fn c_variadic_fn_pointer_types_through_front2() {
     match selves.as_slice() {
         [(a, ta), (b, tb)] if a != b => {
             if ta == tb {
-                failed.push(format!("the two impls' self types are one type ({ta:?}): `...` is not part of the type"));
+                failed.push(format!(
+                    "the two impls' self types are one type ({ta:?}): `...` is not part of the type"
+                ));
             }
         }
         other => failed.push(format!("want one variadic and one plain impl head, got {other:?}")),
@@ -134,17 +156,31 @@ fn c_variadic_fn_pointer_types_through_front2() {
         let view = body.lowered.view();
         let spell = crate::must_ok(Spelling::of(&view), "spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, &body, &scope) {
             Ok(_) => clean += 1,
-            Err(CheckFail::Diags { diags, .. }) => failed.push(format!("{name}: diagnostics {diags:?} ({proves})")),
+            Err(CheckFail::Diags { diags, .. }) => {
+                failed.push(format!("{name}: diagnostics {diags:?} ({proves})"))
+            }
             Err(other) => failed.push(format!("{name}: {other:?} ({proves})")),
         }
     }
     for (name, code, proves) in REFUSED {
-        let body = match store.ensure(&names, &mut front.keys, Want::Fn(lib(name))).map_err(|e| format!("{e:?}")).and_then(|_| {
-            lower_fn(&names, prepared, &mut front.keys, &mut store, lib(name)).map_err(|e| format!("{e}"))
-        }) {
+        let body = match store
+            .ensure(&names, &mut front.keys, Want::Fn(lib(name)))
+            .map_err(|e| format!("{e:?}"))
+            .and_then(|_| {
+                lower_fn(&names, prepared, &mut front.keys, &mut store, lib(name))
+                    .map_err(|e| format!("{e}"))
+            }) {
             Ok(b) => b,
             Err(e) => {
                 failed.push(format!("{name}: no body to refuse: {e} ({proves})"));
@@ -154,17 +190,38 @@ fn c_variadic_fn_pointer_types_through_front2() {
         let view = body.lowered.view();
         let spell = crate::must_ok(Spelling::of(&view), "spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, &body, &scope) {
-            Err(CheckFail::Diags { diags, .. }) if format!("{diags:?}").contains(code) => refused += 1,
-            Ok(_) => failed.push(format!("{name}: checked clean, not refused with {code} ({proves})")),
-            Err(other) => failed.push(format!("{name}: not refused with {code} ({proves}): {other:?}")),
+            Err(CheckFail::Diags { diags, .. }) if format!("{diags:?}").contains(code) => {
+                refused += 1
+            }
+            Ok(_) => {
+                failed.push(format!("{name}: checked clean, not refused with {code} ({proves})"))
+            }
+            Err(other) => {
+                failed.push(format!("{name}: not refused with {code} ({proves}): {other:?}"))
+            }
         }
     }
     for f in &failed {
         println!("{f}");
     }
-    println!("variadic fn pointers: {heads} heads, {clean} clean, {refused} refused, {} failed", failed.len());
-    assert!(failed.is_empty(), "{} of the variadic fn pointer cases failed (lines above)", failed.len());
+    println!(
+        "variadic fn pointers: {heads} heads, {clean} clean, {refused} refused, {} failed",
+        failed.len()
+    );
+    assert!(
+        failed.is_empty(),
+        "{} of the variadic fn pointer cases failed (lines above)",
+        failed.len()
+    );
     assert_eq!((heads, clean, refused), (2, CLEAN.len(), REFUSED.len()));
 }

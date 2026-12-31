@@ -41,7 +41,12 @@ pub(super) fn table_one<'n>(
 ) -> Verdict<'n> {
     let path = match path {
         Ok(path) => path,
-        Err(no) => return Verdict::LeftOut { path: no.item.boxed(), refusal: Front2Refusal::NoRowPath(no) },
+        Err(no) => {
+            return Verdict::LeftOut {
+                path: no.item.boxed(),
+                refusal: Front2Refusal::NoRowPath(no),
+            };
+        }
     };
     // Keep the fallible work local so the returned closure captures only the
     // finished row data. Both outcomes can then take ownership of the path.
@@ -53,29 +58,67 @@ pub(super) fn table_one<'n>(
         let Some(head) = store.fns.get(&key) else {
             return Err(Front2Refusal::NoHead { function: function() });
         };
-        let symbols = symbols_of(names, head.lib, crate::front2::links::values_key(names, store, head.lib), head.text, path)?;
+        let symbols = symbols_of(
+            names,
+            head.lib,
+            crate::front2::links::values_key(names, store, head.lib),
+            head.text,
+            path,
+        )?;
         if symbols.extern_weak {
             return Err(Front2Refusal::Attrs {
                 function: function(),
                 why: "`#[linkage = \"extern_weak\"]` is only supported on foreign statics".into(),
             });
         }
-        let (at, foreign) = super::head_abi::placed_fn(names, store, key, head.lib).map_err(|_| Front2Refusal::Unplaced { function: function() })?;
+        let (at, foreign) = super::head_abi::placed_fn(names, store, key, head.lib)
+            .map_err(|_| Front2Refusal::Unplaced { function: function() })?;
         // A fn an `extern` block in a BODY declares is foreign as a module-level one is: the
         // names library places no local item, so its block's ABI and its declared name are the
         // store's (front2/panic_entry.rs `local_abi`, `local_name`).
-        let local = |why: crate::front2::panic_entry::Refused| Front2Refusal::Attrs { function: function(), why: why.form().into() };
+        let local = |why: crate::front2::panic_entry::Refused| Front2Refusal::Attrs {
+            function: function(),
+            why: why.form().into(),
+        };
         let foreign = foreign.or_else(|| crate::front2::panic_entry::local_abi(store, key));
         // Consume the path only after all fallible work, so a refusal can take it instead.
-        let finish = move |body, checked, kind, build: head_abi::BuildAbi, track_caller, symbol, lits, intrinsic| {
+        let finish = move |body,
+                           checked,
+                           kind,
+                           build: head_abi::BuildAbi,
+                           track_caller,
+                           symbol,
+                           lits,
+                           intrinsic| {
             move |path| Tabled {
-                key, path, body, checked, kind, at, abi: build.abi, nounwind: build.nounwind,
-                track_caller, fn_attrs: symbols.fn_attrs, symbol, export: symbols.export, lits, intrinsic,
+                key,
+                path,
+                body,
+                checked,
+                kind,
+                at,
+                abi: build.abi,
+                nounwind: build.nounwind,
+                track_caller,
+                fn_attrs: symbols.fn_attrs,
+                symbol,
+                export: symbols.export,
+                lits,
+                intrinsic,
             }
         };
-        if let Some(llvm) = lazy::seam_rules::llvm_row(foreign, symbols.link_name.as_deref(), path)? {
-            return Ok(finish(None, None, llvm.kind, llvm.build, llvm.track_caller, llvm.symbol.into(),
-                Literals::new(), Some(llvm.intrinsic)));
+        if let Some(llvm) = lazy::seam_rules::llvm_row(foreign, symbols.link_name.as_deref(), path)?
+        {
+            return Ok(finish(
+                None,
+                None,
+                llvm.kind,
+                llvm.build,
+                llvm.track_caller,
+                llvm.symbol.into(),
+                Literals::new(),
+                Some(llvm.intrinsic),
+            ));
         }
         // The head's ABI, a foreign block's overriding it (head_abi.rs: one rule for the table's
         // rows and for the builder's question of a fn left out): the calling convention AND the
@@ -91,12 +134,24 @@ pub(super) fn table_one<'n>(
         // `__rust_no_alloc_shim_is_unstable_v2` is built in place as nothing (front2/alloc_shim.rs).
         let alloc_shim = crate::front2::alloc_shim::declares(names, store, key)
             .map_err(|why| Front2Refusal::Attrs { function: function(), why: why.detail() })?;
-        let export_bound = if !panic_entry && alloc_shim.is_none() && foreign.is_some() && head.container.is_none() {
+        let export_bound = if !panic_entry
+            && alloc_shim.is_none()
+            && foreign.is_some()
+            && head.container.is_none()
+        {
             lazy::seam_rules::export_binding(names, keys, store, roots, key, || Ok(()))?.is_some()
         } else {
             false
         };
-        let bound = lazy::seam_rules::bound_decl_row(names, store, key, panic_entry, alloc_shim, export_bound, path)?;
+        let bound = lazy::seam_rules::bound_decl_row(
+            names,
+            store,
+            key,
+            panic_entry,
+            alloc_shim,
+            export_bound,
+            path,
+        )?;
         let (body, checked, kind, symbol, lits) = match (body, bound) {
             (Some((mut body, checked)), Some(_) | None) => {
                 super::bind_exec(store, &mut body, &checked).map_err(Front2Refusal::Check)?;
@@ -109,7 +164,9 @@ pub(super) fn table_one<'n>(
             // A declaration in an `extern` block is called by its symbol: its `#[link_name]`,
             // else its name.
             (None, None) if foreign.is_some() && head.container.is_none() => {
-                let symbol = symbols.link_name.unwrap_or_else(|| declared_name.unwrap_or(row_path.ident()).into());
+                let symbol = symbols
+                    .link_name
+                    .unwrap_or_else(|| declared_name.unwrap_or(row_path.ident()).into());
                 (None, None, FnKind::Foreign, symbol, Literals::new())
             }
             (None, None) => {
@@ -126,16 +183,30 @@ pub(super) fn table_one<'n>(
                 match built(row_path.ident(), symbols.intrinsic_declared) {
                     Ok(Built::Table(which)) => Some(Intrinsic::Table(which)),
                     // A body the declaration has and this walk did not lower: no body to build.
-                    Ok(Built::FallbackBody) => return Err(Front2Refusal::NoBody { function: function() }),
-                    Err(unbuilt) => return Err(Front2Refusal::Intrinsic { function: function(), unbuilt, at: declared_at(names, head.lib) }),
+                    Ok(Built::FallbackBody) => {
+                        return Err(Front2Refusal::NoBody { function: function() });
+                    }
+                    Err(unbuilt) => {
+                        return Err(Front2Refusal::Intrinsic {
+                            function: function(),
+                            unbuilt,
+                            at: declared_at(names, head.lib),
+                        });
+                    }
                 }
             }
             (false, None) if alloc_shim == Some(crate::front2::alloc_shim::Shim::Marker) => {
-                match blaze_build::intrinsics::Which::named(crate::front2::alloc_shim::Shim::Marker.declared()) {
+                match blaze_build::intrinsics::Which::named(
+                    crate::front2::alloc_shim::Shim::Marker.declared(),
+                ) {
                     Ok(which) => Some(Intrinsic::Table(which)),
                     Err(_) => {
                         let at = crate::front2::intrinsic_rule::declared_at(names, head.lib);
-                        return Err(Front2Refusal::Intrinsic { function: function(), unbuilt: crate::front2::intrinsic_rule::Unbuilt::NoBody, at });
+                        return Err(Front2Refusal::Intrinsic {
+                            function: function(),
+                            unbuilt: crate::front2::intrinsic_rule::Unbuilt::NoBody,
+                            at,
+                        });
                     }
                 }
             }
@@ -158,15 +229,22 @@ pub(super) fn table_one<'n>(
 pub(super) fn class(refusal: &Front2Refusal) -> Box<str> {
     match refusal {
         Front2Refusal::NoHead { .. } => Box::from("no head in the store (front2's)"),
-        Front2Refusal::Abi { abi, .. } => format!("ABI {abi:?}: neither Rust nor C").into_boxed_str(),
+        Front2Refusal::Abi { abi, .. } => {
+            format!("ABI {abi:?}: neither Rust nor C").into_boxed_str()
+        }
         Front2Refusal::NoBody { .. } => Box::from("no body (front2's)"),
         Front2Refusal::TargetIntrinsic { .. } => Box::from("a target intrinsic"),
         Front2Refusal::Intrinsic { function, .. } => {
             let name = function.rsplit("::").next().unwrap_or(function);
-            format!("the intrinsic `{name}`, which the build's table does not name").into_boxed_str()
+            format!("the intrinsic `{name}`, which the build's table does not name")
+                .into_boxed_str()
         }
-        Front2Refusal::Literal { what, .. } => format!("a literal front2 does not read: {what}").into_boxed_str(),
-        Front2Refusal::Attrs { why, .. } => format!("its attributes do not read: {why}").into_boxed_str(),
+        Front2Refusal::Literal { what, .. } => {
+            format!("a literal front2 does not read: {what}").into_boxed_str()
+        }
+        Front2Refusal::Attrs { why, .. } => {
+            format!("its attributes do not read: {why}").into_boxed_str()
+        }
         Front2Refusal::NoRowPath(no) => format!("no row path: {}", no.why).into_boxed_str(),
         Front2Refusal::Front(..)
         | Front2Refusal::MissingModule { .. }
@@ -236,10 +314,15 @@ pub(super) fn lowered_row<'n>(
             // Relowering changes the shared type table but starts from the original
             // source. Restore the same dense IDs as the already projected record.
             if !tc::project_owned_body(&mut again.typeck) {
-                return Err((path.into_text(), Front2Refusal::Check(CheckFail::Check {
-                    owner: body.owner,
-                    error: tc::CheckError::Malformed(tc::Malformed::ExecProjection { owner: body.owner }),
-                })));
+                return Err((
+                    path.into_text(),
+                    Front2Refusal::Check(CheckFail::Check {
+                        owner: body.owner,
+                        error: tc::CheckError::Malformed(tc::Malformed::ExecProjection {
+                            owner: body.owner,
+                        }),
+                    }),
+                ));
             }
             Ok((again, path))
         }
@@ -249,11 +332,17 @@ pub(super) fn lowered_row<'n>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Box, Front2Refusal, HashMap, ItemKey, Store, Vec, class, format, left_out_or_stop, tc};
     use super::super::{SourceFile, String};
+    use super::{
+        Box, Front2Refusal, HashMap, ItemKey, Store, Vec, class, format, left_out_or_stop, tc,
+    };
 
     fn literal() -> Front2Refusal {
-        Front2Refusal::Literal { function: Box::from("core::default::default"), what: "this float literal", range: tc::Range { start: 94, end: 100 } }
+        Front2Refusal::Literal {
+            function: Box::from("core::default::default"),
+            what: "this float literal",
+            range: tc::Range { start: 94, end: 100 },
+        }
     }
 
     /// The walk's fault of 2026-11-16 (list-AG.txt: "BUILDS: no survey: front2:
@@ -266,15 +355,28 @@ mod tests {
         let key = ItemKey(7);
         let mut left = HashMap::with_hasher(foldhash::fast::FixedState::default());
         let mut out = Vec::new();
-        let went_on = left_out_or_stop(key, Box::from("core::default::default"), literal(), &mut left, Some(&mut out));
+        let went_on = left_out_or_stop(
+            key,
+            Box::from("core::default::default"),
+            literal(),
+            &mut left,
+            Some(&mut out),
+        );
         assert!(went_on.is_ok(), "a survey goes on after one fn's refusal");
         assert_eq!(out.len(), 1);
         assert_eq!(&*out[0].0, "core::default::default");
         assert_eq!(&*out[0].1.class, "a literal front2 does not read: this float literal");
-        assert!(matches!(out[0].1.refusal, Front2Refusal::Literal { what: "this float literal", .. }), "the row keeps the typed refusal");
-        assert_eq!(left.get(&key).map(|c| &**c), Some("a literal front2 does not read: this float literal"));
+        assert!(
+            matches!(out[0].1.refusal, Front2Refusal::Literal { what: "this float literal", .. }),
+            "the row keeps the typed refusal"
+        );
+        assert_eq!(
+            left.get(&key).map(|c| &**c),
+            Some("a literal front2 does not read: this float literal")
+        );
         // A run has no list to file in: the same refusal stops it, named.
-        let stopped = left_out_or_stop(key, Box::from("core::default::default"), literal(), &mut left, None);
+        let stopped =
+            left_out_or_stop(key, Box::from("core::default::default"), literal(), &mut left, None);
         assert!(matches!(stopped, Err(Front2Refusal::Literal { what: "this float literal", .. })));
     }
 
@@ -302,18 +404,29 @@ mod tests {
         const HELLO: &str = "fn main() {}\n";
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
         let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-        let tc = crate::crates::Toolchain::open(&mut crate::crates::DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+        let tc = crate::crates::Toolchain::open(&mut crate::crates::DirShelf::new(shelf.clone()))
+            .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
         let files = [(String::from("/hello-world/src/main.rs"), String::from(HELLO))];
-        let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-        let user = crate::crates::UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let edition =
+            crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
+        let user = crate::crates::UserCrate {
+            name: "hello_world",
+            dir: "/hello-world/",
+            root: "/hello-world/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
-        let inputs = crate::crates::Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
+        let inputs =
+            crate::crates::Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
         // The store's tables are `'static` (heads.rs `Store::new`): until the test grant hands
         // one down, the global allocator is the only `Alloc<'static>` a test can name.
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: HELLO }];
-        let front = crate::front2::Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let front = crate::front2::Front2::new(&names, &frame, &sources)
+            .unwrap_or_else(|e| panic!("front2: {e}"));
         let store = Store::new(front.index.lang("sized"), front.frame);
         let ghost = ItemKey(0x2980e808e42ac8c9057e8231da5614fc);
         let made = crate::front2::row_path::RowPath::of(&names, &front.keys, &store, ghost);
@@ -322,22 +435,48 @@ mod tests {
         // A survey: one row, by the item's whole key, under the class; `left` holds the cause.
         let mut left = HashMap::with_hasher(foldhash::fast::FixedState::default());
         let mut out = Vec::new();
-        let went_on = left_out_or_stop(ghost, no.item.boxed(), Front2Refusal::NoRowPath(no.clone()), &mut left, Some(&mut out));
+        let went_on = left_out_or_stop(
+            ghost,
+            no.item.boxed(),
+            Front2Refusal::NoRowPath(no.clone()),
+            &mut left,
+            Some(&mut out),
+        );
         assert!(went_on.is_ok(), "a survey goes on past an item with no row path");
         assert_eq!(out.len(), 1);
         println!("NO ROW PATH: survey: {} -> {}", out[0].0, out[0].1);
-        assert!(out[0].0.contains("2980e808e42ac8c9057e8231da5614fc"), "filed by its whole key: {}", out[0].0);
-        assert_eq!(&*out[0].1.class, "no row path: the key map and the names source hold no item under its key");
-        assert_eq!(left.get(&ghost).map(|c| &**c), Some("no row path: the key map and the names source hold no item under its key"));
+        assert!(
+            out[0].0.contains("2980e808e42ac8c9057e8231da5614fc"),
+            "filed by its whole key: {}",
+            out[0].0
+        );
+        assert_eq!(
+            &*out[0].1.class,
+            "no row path: the key map and the names source hold no item under its key"
+        );
+        assert_eq!(
+            left.get(&ghost).map(|c| &**c),
+            Some("no row path: the key map and the names source hold no item under its key")
+        );
         // A run: the same item refuses the program, named (no fallback, rule 3).
-        let stopped = left_out_or_stop(ghost, no.item.boxed(), Front2Refusal::NoRowPath(no.clone()), &mut left, None);
+        let stopped = left_out_or_stop(
+            ghost,
+            no.item.boxed(),
+            Front2Refusal::NoRowPath(no.clone()),
+            &mut left,
+            None,
+        );
         let Err(refusal) = stopped else { panic!("a run stops on an item with no row path") };
         let said = format!("{refusal}");
         println!("NO ROW PATH: run: {said}");
         assert!(matches!(refusal, Front2Refusal::NoRowPath(ref r) if *r == no));
-        assert!(said.contains("2980e808e42ac8c9057e8231da5614fc"), "the run's refusal names the key: {said}");
+        assert!(
+            said.contains("2980e808e42ac8c9057e8231da5614fc"),
+            "the run's refusal names the key: {said}"
+        );
         // CONTROL: the form before -3 refused in every mode, a survey's too.
-        let before: Result<crate::front2::row_path::RowPath, Front2Refusal> = made.map_err(Front2Refusal::NoRowPath);
+        let before: Result<crate::front2::row_path::RowPath, Front2Refusal> =
+            made.map_err(Front2Refusal::NoRowPath);
         assert!(before.is_err(), "control: `row_path_of(..).map_err(NoRowPath)?` ends a survey");
     }
 
@@ -347,9 +486,15 @@ mod tests {
     #[test]
     fn the_filed_causes_keep_their_texts() {
         let f = || Box::<str>::from("a::b::ctpop_like");
-        assert_eq!(&*class(&Front2Refusal::NoHead { function: f() }), "no head in the store (front2's)");
+        assert_eq!(
+            &*class(&Front2Refusal::NoHead { function: f() }),
+            "no head in the store (front2's)"
+        );
         assert_eq!(&*class(&Front2Refusal::NoBody { function: f() }), "no body (front2's)");
         let unbuilt = crate::front2::intrinsic_rule::Unbuilt::NoBody;
-        assert_eq!(&*class(&Front2Refusal::Intrinsic { function: f(), unbuilt, at: Box::from("a.rs:1") }), "the intrinsic `ctpop_like`, which the build's table does not name");
+        assert_eq!(
+            &*class(&Front2Refusal::Intrinsic { function: f(), unbuilt, at: Box::from("a.rs:1") }),
+            "the intrinsic `ctpop_like`, which the build's table does not name"
+        );
     }
 }

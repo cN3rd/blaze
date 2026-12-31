@@ -119,10 +119,8 @@ impl CallSite {
         let Some(mark) = mark else {
             return Ok(CallSite::root(fallback_edition));
         };
-        let ctx = input.context(CtxNode {
-            parent: Ctx::root(fallback_edition),
-            mark: mark.as_outer_mark(),
-        })?;
+        let ctx = input
+            .context(CtxNode { parent: Ctx::root(fallback_edition), mark: mark.as_outer_mark() })?;
         Ok(CallSite { edition: mark.edition, panic_edition: mark.edition, ctx })
     }
 }
@@ -136,7 +134,12 @@ pub(crate) fn path_ctx_in(stream: &TokenStream, range: core::ops::Range<usize>) 
     }
     slice
         .iter()
-        .find(|t| !matches!(t.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)))
+        .find(|t| {
+            !matches!(
+                t.kind,
+                TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)
+            )
+        })
         .map(|t| t.ctx)
 }
 
@@ -145,7 +148,10 @@ pub(crate) fn path_ctx_in(stream: &TokenStream, range: core::ops::Range<usize>) 
 fn path_ctx_before_open(stream: &TokenStream, open: usize) -> Option<Ctx> {
     let tokens = stream.tokens();
     let invisible = |i: usize| {
-        matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)))
+        matches!(
+            tokens.get(i).map(|t| t.kind),
+            Some(TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible))
+        )
     };
     let prev = |mut i: usize| -> Option<usize> {
         while i > 0 {
@@ -156,7 +162,9 @@ fn path_ctx_before_open(stream: &TokenStream, open: usize) -> Option<Ctx> {
         }
         None
     };
-    let colon = |i: usize| matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Punct { char: ':', .. }));
+    let colon = |i: usize| {
+        matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Punct { char: ':', .. }))
+    };
     let bang = prev(open.min(tokens.len()))?;
     if !matches!(tokens.get(bang).map(|t| t.kind), Some(TokenKind::Punct { char: '!', .. })) {
         return None;
@@ -274,7 +282,11 @@ impl<'a> Call<'a> {
         &self,
         mut pair: impl FnMut(Stream, u32, u32),
     ) -> Result<Checked, ExpandError> {
-        crate::limit::check_table::<&TokenStream>(0, self.eager.answers.len(), crate::error::Table::Tokens)?;
+        crate::limit::check_table::<&TokenStream>(
+            0,
+            self.eager.answers.len(),
+            crate::error::Table::Tokens,
+        )?;
         for (stream, tokens) in self.streams() {
             if let Some(token) = tokens.check_groups(|open, close| pair(stream, open, close)) {
                 return Err(ExpandError::Unbalanced { stream, token });
@@ -283,7 +295,9 @@ impl<'a> Call<'a> {
                 return Err(ExpandError::Unsealed { stream });
             }
         }
-        if self.site.ctx.node().map_or(false, |at| usize::try_from(at).map_or(true, |at| at >= self.input().contexts().len())) {
+        if self.site.ctx.node().map_or(false, |at| {
+            usize::try_from(at).map_or(true, |at| at >= self.input().contexts().len())
+        }) {
             return Err(ExpandError::Stream {
                 stream: Some(Stream::Input),
                 error: StreamError::NoSuchContext { ctx: self.site.ctx.raw() },
@@ -299,7 +313,6 @@ impl<'a> Call<'a> {
 pub(crate) struct Checked(());
 
 impl Call<'_> {
-
     /// The call's canonical bytes: its kind, call site, eager facts and every stream.
     pub(crate) fn encode<S: Sink>(&self, out: &mut S) {
         let shape = self.shape().byte();

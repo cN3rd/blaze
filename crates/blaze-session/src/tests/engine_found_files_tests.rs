@@ -15,7 +15,10 @@
 //! `mod a;` in the module of the call; "Modules": its file is `a.rs` beside a `mod.rs`-less
 //! module's directory; "Conditional compilation": a module under a false `cfg` is no module.
 
-use super::engine_check_tests::{TestWorld, engine_from, entries, error_lines, opts, stdout_world as stdout, write_world as write};
+use super::engine_check_tests::{
+    TestWorld, engine_from, entries, error_lines, opts, stdout_world as stdout,
+    write_world as write,
+};
 use super::engine_macro_mods_tests::{BAD, GOOD, checked, good_and_bad, refused};
 use super::{MANIFEST, View, engine_check, print};
 
@@ -33,19 +36,36 @@ const LITERAL_LIB: &str = "mod a;\npub fn top() -> u8 { a::f() }\n";
 
 /// What the stored answer says of one file: its plan's digest (the root's `files`), its place,
 /// and its outline's row with the request's serial masked (the rest is from text).
-type FileSaid = (Option<Option<blaze_ids::ContentId>>, Option<blaze_engine::pages::FilePlace>, Option<blaze_engine::last::LastRow>);
+type FileSaid = (
+    Option<Option<blaze_ids::ContentId>>,
+    Option<blaze_engine::pages::FilePlace>,
+    Option<blaze_engine::last::LastRow>,
+);
 
 pub(super) fn stored_file(io: &TestWorld, path: &str) -> FileSaid {
     use blaze_engine::last::LastAnswer as _;
     let file = Name::file(path.as_bytes());
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
-        let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
-        let directory = crate::engine_answer::open_root(store, pointer.root).expect("the store reads").expect("its root reads");
+        let pointer = crate::engine_answer::load_pointer(store, &root)
+            .expect("the store reads")
+            .expect("an answer is stored")
+            .expect("its pointer reads");
+        let directory = crate::engine_answer::open_root(store, pointer.root)
+            .expect("the store reads")
+            .expect("its root reads");
         let snapshot = store.snapshot_in().expect("a snapshot of the store");
-        let stored = crate::engine_answer::Stored::new(&directory, &snapshot, &pointer.headers, blaze_engine::pages::Check::Store);
+        let stored = crate::engine_answer::Stored::new(
+            &directory,
+            &snapshot,
+            &pointer.headers,
+            blaze_engine::pages::Check::Store,
+        );
         let rows = stored.answer();
-        let row = rows.task(&file).and_then(|task| rows.row(task).expect("a row reads")).map(|row| blaze_engine::last::LastRow { serial: blaze_answer::Serial(0), ..row });
+        let row = rows
+            .task(&file)
+            .and_then(|task| rows.row(task).expect("a row reads"))
+            .map(|row| blaze_engine::last::LastRow { serial: blaze_answer::Serial(0), ..row });
         (directory.files.get(&file).copied(), directory.places.get(&file).copied(), row)
     })
 }
@@ -53,18 +73,39 @@ pub(super) fn stored_file(io: &TestWorld, path: &str) -> FileSaid {
 /// The place with the found flags masked: the one difference a found file's may have.
 fn unflagged(said: FileSaid) -> FileSaid {
     let (plan, place, row) = said;
-    (plan, place.map(|place| blaze_engine::pages::FilePlace { flags: place.flags & !crate::engine_check::PLACE_FOUND, ..place }), row)
+    (
+        plan,
+        place.map(|place| blaze_engine::pages::FilePlace {
+            flags: place.flags & !crate::engine_check::PLACE_FOUND,
+            ..place
+        }),
+        row,
+    )
 }
 
 /// Every file of the stored answer, by name: its plan's digest and its place with the found
 /// flags masked (the one difference a found file's may have).
-fn stored_plans(io: &TestWorld) -> std::vec::Vec<(Name, Option<blaze_ids::ContentId>, Option<blaze_engine::pages::FilePlace>)> {
+fn stored_plans(
+    io: &TestWorld,
+) -> std::vec::Vec<(Name, Option<blaze_ids::ContentId>, Option<blaze_engine::pages::FilePlace>)> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
-        let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("an answer is stored").expect("its pointer reads");
-        let directory = crate::engine_answer::open_root(store, pointer.root).expect("the store reads").expect("its root reads");
-        let mask = |place: blaze_engine::pages::FilePlace| blaze_engine::pages::FilePlace { flags: place.flags & !crate::engine_check::PLACE_FOUND, ..place };
-        directory.files.iter().map(|(file, plan)| (*file, *plan, directory.places.get(file).copied().map(mask))).collect()
+        let pointer = crate::engine_answer::load_pointer(store, &root)
+            .expect("the store reads")
+            .expect("an answer is stored")
+            .expect("its pointer reads");
+        let directory = crate::engine_answer::open_root(store, pointer.root)
+            .expect("the store reads")
+            .expect("its root reads");
+        let mask = |place: blaze_engine::pages::FilePlace| blaze_engine::pages::FilePlace {
+            flags: place.flags & !crate::engine_check::PLACE_FOUND,
+            ..place
+        };
+        directory
+            .files
+            .iter()
+            .map(|(file, plan)| (*file, *plan, directory.places.get(file).copied().map(mask)))
+            .collect()
     })
 }
 
@@ -114,12 +155,20 @@ fn an_edit_of_a_found_file_enters_what_the_literal_twin_enters() {
         write(&io, "src/a.rs", "pub fn f() -> u8 { 2 }\n");
         let (_, edited) = engine_from(&io, 2, false);
         println!("edit under {lib:?}: {}", entries(&edited));
-        (edited.stages[Stage::Outlines.index()].entered, edited.stages[Stage::Names.index()].entered, edited.stages[Stage::Bodies.index()].entered, edited.entered)
+        (
+            edited.stages[Stage::Outlines.index()].entered,
+            edited.stages[Stage::Names.index()].entered,
+            edited.stages[Stage::Bodies.index()].entered,
+            edited.entered,
+        )
     };
     let found = entered(&found_lib());
     let literal = entered(LITERAL_LIB);
     assert!(found.2 > 0, "the edited body is entered: {found:?}");
-    assert_eq!(found, literal, "(outlines, names, bodies, all) entered: the found file's as the literal twin's");
+    assert_eq!(
+        found, literal,
+        "(outlines, names, bodies, all) entered: the found file's as the literal twin's"
+    );
 }
 
 /// THE FOUND FILE IS THE LITERAL ONE (condition 1): its plan's digest (every task's name, phase
@@ -130,7 +179,11 @@ fn an_edit_of_a_found_file_enters_what_the_literal_twin_enters() {
 fn a_found_file_is_planned_as_its_literal_twin() {
     let cases = [
         (found_lib(), LITERAL_LIB.to_owned(), "src/a.rs"),
-        (std::format!("{COMPUTED}mod outer {{\n    m!(inner);\n}}\n"), "mod outer {\n    mod inner;\n}\n".to_owned(), "src/outer/inner.rs"),
+        (
+            std::format!("{COMPUTED}mod outer {{\n    m!(inner);\n}}\n"),
+            "mod outer {\n    mod inner;\n}\n".to_owned(),
+            "src/outer/inner.rs",
+        ),
     ];
     for (found, literal, path) in cases.iter() {
         let path: &str = path;
@@ -138,10 +191,17 @@ fn a_found_file_is_planned_as_its_literal_twin() {
         let literal_io = world(25, &[("src/lib.rs", literal.as_str()), (path, GOOD)]);
         let (by_macro, by_mod) = (stored_file(&found_io, path), stored_file(&literal_io, path));
         println!("{path}: found {by_macro:?}\nliteral {by_mod:?}");
-        assert!(by_mod.0.is_some() && by_mod.1.is_some() && by_mod.2.is_some(), "the literal twin plans {path}");
+        assert!(
+            by_mod.0.is_some() && by_mod.1.is_some() && by_mod.2.is_some(),
+            "the literal twin plans {path}"
+        );
         let flags = by_macro.1.map(|place| place.flags & crate::engine_check::PLACE_FOUND);
         assert_eq!(flags, Some(crate::engine_check::PLACE_FOUND), "both units' names read {path}");
-        assert_eq!(unflagged(by_macro), unflagged(by_mod), "{path}: plan, place (found flags masked) and outline row equal");
+        assert_eq!(
+            unflagged(by_macro),
+            unflagged(by_mod),
+            "{path}: plan, place (found flags masked) and outline row equal"
+        );
     }
 }
 
@@ -162,9 +222,15 @@ fn a_path_dependency_s_found_file_is_planned_as_its_literal_twin() {
     let said = |dep_lib: &str, body: &str| {
         let files = [
             ("Cargo.toml", "[workspace]\nmembers = [\"app\"]\nresolver = \"2\"\n"),
-            ("app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n"),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n",
+            ),
             ("app/src/lib.rs", "pub fn top() -> u8 {\n    dep::a::f()\n}\n"),
-            ("dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+            (
+                "dep/Cargo.toml",
+                "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
             ("dep/src/lib.rs", dep_lib),
             (path, body),
         ];
@@ -180,20 +246,54 @@ fn a_path_dependency_s_found_file_is_planned_as_its_literal_twin() {
         let failed = checked.status == 1;
         let mut plans = stored_plans(&io);
         plans.retain(|(file, ..)| *file != lib_file);
-        (failed, errors, plans, unflagged(stored_file(&io, path)), stored_file(&io, path).1, printed)
+        (
+            failed,
+            errors,
+            plans,
+            unflagged(stored_file(&io, path)),
+            stored_file(&io, path).1,
+            printed,
+        )
     };
     for (body, wrong) in [(GOOD, false), (BAD, true)] {
         let found = said(DEP_COMPUTED, body);
         let literal = said(DEP_LITERAL, body);
-        println!("path dependency (wrong {wrong}): found {:?}\nliteral {:?}\n{}", found.4, literal.4, found.5);
-        assert!(!found.5.contains("which its plan did not hand it"), "the read of {path} is served:\n{}", found.5);
-        assert_eq!(found.0, wrong, "the check fails exactly when {path} holds the bad body:\n{}", found.5);
-        assert_eq!(found.1.len(), usize::from(wrong), "the bad body's one error and no other:\n{}", found.5);
-        assert!(found.1.iter().all(|line| line.contains("dep/src/a.rs:")), "the error is placed in {path}:\n{}", found.5);
+        println!(
+            "path dependency (wrong {wrong}): found {:?}\nliteral {:?}\n{}",
+            found.4, literal.4, found.5
+        );
+        assert!(
+            !found.5.contains("which its plan did not hand it"),
+            "the read of {path} is served:\n{}",
+            found.5
+        );
+        assert_eq!(
+            found.0, wrong,
+            "the check fails exactly when {path} holds the bad body:\n{}",
+            found.5
+        );
+        assert_eq!(
+            found.1.len(),
+            usize::from(wrong),
+            "the bad body's one error and no other:\n{}",
+            found.5
+        );
+        assert!(
+            found.1.iter().all(|line| line.contains("dep/src/a.rs:")),
+            "the error is placed in {path}:\n{}",
+            found.5
+        );
         let place = found.4.expect("the found file has a place");
-        assert!(place.flags & crate::engine_check::PLACE_FOUND_LIB != 0 && place.unit == lib_file, "found by dep's lib unit, placed under dep's root: {place:?}");
+        assert!(
+            place.flags & crate::engine_check::PLACE_FOUND_LIB != 0 && place.unit == lib_file,
+            "found by dep's lib unit, placed under dep's root: {place:?}"
+        );
         assert!(literal.3.2.is_some(), "the literal twin outlines {path}");
-        assert_eq!((found.0, &found.1, &found.2, &found.3), (literal.0, &literal.1, &literal.2, &literal.3), "printed errors, every other file's plan and place, and {path}'s plan, place and row: the literal twin's");
+        assert_eq!(
+            (found.0, &found.1, &found.2, &found.3),
+            (literal.0, &literal.1, &literal.2, &literal.3),
+            "printed errors, every other file's plan and place, and {path}'s plan, place and row: the literal twin's"
+        );
     }
 }
 
@@ -215,11 +315,19 @@ fn a_found_file_s_body_edit_on_the_ready_driver_is_the_literal_twin_s() {
         let (_, checked) = super::engine_check_tests::engine_opts(&io, ready);
         let printed = stdout(&io).split_off(before);
         println!("ready edit under {lib:?}: {}\n{printed}", entries(&checked));
-        (checked.status == 1, error_lines(&printed), checked.entered, unflagged(stored_file(&io, "src/a.rs")))
+        (
+            checked.status == 1,
+            error_lines(&printed),
+            checked.entered,
+            unflagged(stored_file(&io, "src/a.rs")),
+        )
     };
     let found = edited(&found_lib());
     let literal = edited(LITERAL_LIB);
-    assert!(found.0 && found.1.len() == 1 && found.1[0].contains("src/a.rs:"), "the ready driver checks the found file's bad body, once: {found:?}");
+    assert!(
+        found.0 && found.1.len() == 1 && found.1[0].contains("src/a.rs:"),
+        "the ready driver checks the found file's bad body, once: {found:?}"
+    );
     assert_eq!(found, literal, "(failed, errors, entered, the stored file): the literal twin's");
 }
 
@@ -232,27 +340,44 @@ fn a_found_file_s_body_edit_on_the_ready_driver_is_the_literal_twin_s() {
 /// finds it: no ownerless body. Both check clean with a bad body there.
 #[test]
 fn a_found_file_under_a_false_cfg_is_never_outlined() {
-    let found = std::format!("{COMPUTED}#[cfg(any())]\nmod outer {{\n    m!(inner);\n}}\npub fn top() -> u8 {{ 1 }}\n");
+    let found = std::format!(
+        "{COMPUTED}#[cfg(any())]\nmod outer {{\n    m!(inner);\n}}\npub fn top() -> u8 {{ 1 }}\n"
+    );
     let literal = "#[cfg(any())]\nmod outer {\n    mod inner;\n}\npub fn top() -> u8 { 1 }\n";
     let path = "src/outer/inner.rs";
     let (failed, said) = checked(26, &[("src/lib.rs", found.as_str()), (path, BAD)]);
-    assert!(!failed && error_lines(&said).is_empty(), "a module under a false cfg is no module:\n{said}");
+    assert!(
+        !failed && error_lines(&said).is_empty(),
+        "a module under a false cfg is no module:\n{said}"
+    );
     let found_io = world(26, &[("src/lib.rs", found.as_str()), (path, BAD)]);
-    let (literal_io, literal_checked, literal_said) = ownerless_world(&[("src/lib.rs", literal), (path, BAD)]);
+    let (literal_io, literal_checked, literal_said) =
+        ownerless_world(&[("src/lib.rs", literal), (path, BAD)]);
     let literal_failed = literal_checked.status == 1;
-    assert!(!literal_failed && error_lines(&literal_said).is_empty(), "the literal twin under a false cfg checks clean:\n{literal_said}");
+    assert!(
+        !literal_failed && error_lines(&literal_said).is_empty(),
+        "the literal twin under a false cfg checks clean:\n{literal_said}"
+    );
     let (ownerless, ownerless_paths) = &literal_checked.ownerless;
-    assert!(*ownerless == 1 && ownerless_paths.iter().any(|one| one.as_str() == path), "the literal twin's one body is ownerless, in {path}: {ownerless} in {ownerless_paths:?}");
+    assert!(
+        *ownerless == 1 && ownerless_paths.iter().any(|one| one.as_str() == path),
+        "the literal twin's one body is ownerless, in {path}: {ownerless} in {ownerless_paths:?}"
+    );
     let (by_macro, by_mod) = (stored_file(&found_io, path), stored_file(&literal_io, path));
     println!("cfg(any()): found {by_macro:?}\nliteral {by_mod:?}");
     assert_eq!(by_macro, (None, None, None), "no names read it: never outlined, no place, no row");
-    assert!(by_mod.1.is_some() && by_mod.2.is_some(), "the cfg-blind walk outlines the literal twin's file");
+    assert!(
+        by_mod.1.is_some() && by_mod.2.is_some(),
+        "the cfg-blind walk outlines the literal twin's file"
+    );
 }
 
 /// A fresh check of `files` in a world kept for the next request, with what it printed and its
 /// [`engine_check::Checked`] as it is: no helper's `ownerless == 0` asserted (the literal twin
 /// of a file under a false cfg holds an ownerless body by design).
-fn ownerless_world(files: &[(&str, &str)]) -> (TestWorld, engine_check::Checked, std::string::String) {
+fn ownerless_world(
+    files: &[(&str, &str)],
+) -> (TestWorld, engine_check::Checked, std::string::String) {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     for (path, text) in files {
@@ -262,9 +387,11 @@ fn ownerless_world(files: &[(&str, &str)]) -> (TestWorld, engine_check::Checked,
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(crate::phases::Phases::new);
     let render_storage = crate::print::RenderStorage::default();
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
-    let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
-        .expect("engine-check answers");
+    let mut shown =
+        print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
+    let checked =
+        engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
+            .expect("engine-check answers");
     io.append_output(&out);
     let said = std::string::String::from_utf8(out).expect("UTF-8 output");
     (io, checked, said)
@@ -274,14 +401,20 @@ fn ownerless_world(files: &[(&str, &str)]) -> (TestWorld, engine_check::Checked,
 /// its flag is set (the lib unit reaches no row of the file) and the test unit checks its body.
 #[test]
 fn a_found_file_under_cfg_test_is_the_test_units_alone() {
-    let lib = std::format!("{COMPUTED}#[cfg(test)]\nmod outer {{\n    m!(inner);\n}}\npub fn top() -> u8 {{ 1 }}\n");
+    let lib = std::format!(
+        "{COMPUTED}#[cfg(test)]\nmod outer {{\n    m!(inner);\n}}\npub fn top() -> u8 {{ 1 }}\n"
+    );
     let path = "src/outer/inner.rs";
     let (failed, said) = checked(27, &[("src/lib.rs", lib.as_str()), (path, BAD)]);
     println!("cfg(test): failed {failed}\n{said}");
     let errors = error_lines(&said);
-    assert!(failed && errors.len() == 1 && errors[0].contains("src/outer/inner.rs:"), "the test unit checks the bad body, once:\n{said}");
+    assert!(
+        failed && errors.len() == 1 && errors[0].contains("src/outer/inner.rs:"),
+        "the test unit checks the bad body, once:\n{said}"
+    );
     let io = world(27, &[("src/lib.rs", lib.as_str()), (path, BAD)]);
-    let flags = stored_file(&io, path).1.map(|place| place.flags & crate::engine_check::PLACE_FOUND);
+    let flags =
+        stored_file(&io, path).1.map(|place| place.flags & crate::engine_check::PLACE_FOUND);
     assert_eq!(flags, Some(crate::engine_check::PLACE_FOUND_TEST), "the test unit's flag alone");
 }
 
@@ -293,7 +426,10 @@ fn a_found_file_is_dropped_when_no_names_read_it() {
     let lib = found_lib();
     let io = world(28, &[("src/lib.rs", lib.as_str()), ("src/a.rs", GOOD)]);
     let before = stored_file(&io, "src/a.rs");
-    assert!(before.0.is_some() && before.1.is_some() && before.2.is_some(), "control: the found file is planned: {before:?}");
+    assert!(
+        before.0.is_some() && before.1.is_some() && before.2.is_some(),
+        "control: the found file is planned: {before:?}"
+    );
     write(&io, "src/lib.rs", "pub fn top() -> u8 { 1 }\n");
     write(&io, "src/a.rs", BAD);
     let printed = stdout(&io).len();
@@ -301,7 +437,11 @@ fn a_found_file_is_dropped_when_no_names_read_it() {
     let said = stdout(&io).split_off(printed);
     println!("dropped: {}\n{said}", entries(&after));
     assert!(error_lines(&said).is_empty(), "a dropped file's body is not checked:\n{said}");
-    assert_eq!(stored_file(&io, "src/a.rs"), (None, None, None), "no plan, place or row of the dropped file");
+    assert_eq!(
+        stored_file(&io, "src/a.rs"),
+        (None, None, None),
+        "no plan, place or row of the dropped file"
+    );
 }
 
 /// THE CAP (condition 3, rule 18): a crate whose names find more files than the found cap
@@ -315,32 +455,43 @@ fn found_files_past_the_cap_are_refused() {
         for at in 0..count {
             lib.push_str(&std::format!("m!(a{at});\n"));
         }
-        let paths: std::vec::Vec<std::string::String> = (0..count).map(|at| std::format!("src/a{at}.rs")).collect();
+        let paths: std::vec::Vec<std::string::String> =
+            (0..count).map(|at| std::format!("src/a{at}.rs")).collect();
         (lib, paths)
     };
     let (lib, paths) = crate_of(CAP);
-    let mut files: std::vec::Vec<(&str, &str)> = std::vec::Vec::from([("src/lib.rs", lib.as_str())]);
+    let mut files: std::vec::Vec<(&str, &str)> =
+        std::vec::Vec::from([("src/lib.rs", lib.as_str())]);
     files.extend(paths.iter().map(|path| (path.as_str(), GOOD)));
     let (failed, said) = crate::engine_check::with_found_cap(CAP, || checked(29, &files));
-    assert!(!failed && error_lines(&said).is_empty(), "control: {CAP} found files under a cap of {CAP} are served:\n{said}");
+    assert!(
+        !failed && error_lines(&said).is_empty(),
+        "control: {CAP} found files under a cap of {CAP} are served:\n{said}"
+    );
     let (lib, paths) = crate_of(CAP + 1);
-    let mut files: std::vec::Vec<(&str, &str)> = std::vec::Vec::from([("src/lib.rs", lib.as_str())]);
+    let mut files: std::vec::Vec<(&str, &str)> =
+        std::vec::Vec::from([("src/lib.rs", lib.as_str())]);
     files.extend(paths.iter().map(|path| (path.as_str(), GOOD)));
     let words = crate::engine_check::with_found_cap(CAP, || refused(29, &files));
     println!("past the cap: {words}");
     let counted = std::format!("read {} files", CAP + 1);
     let cap = std::format!("past the cap of {CAP} files");
-    assert!(words.contains("crate `") && words.contains(&counted) && words.contains(&cap), "the cap's refusal names the crate, the count and the cap:\n{words}");
+    assert!(
+        words.contains("crate `") && words.contains(&counted) && words.contains(&cap),
+        "the cap's refusal names the crate, the count and the cap:\n{words}"
+    );
 }
 
 /// ONE ANSWER WHATEVER THE ORDER (rule 25): two found files declared in either order are planned
 /// alike: each file's plan, place and outline row are equal, and so are the errors printed.
 #[test]
 fn two_found_files_in_either_order_are_one_answer() {
-    let orders = [std::format!("{COMPUTED}m!(a);\nm!(b);\n"), std::format!("{COMPUTED}m!(b);\nm!(a);\n")];
+    let orders =
+        [std::format!("{COMPUTED}m!(a);\nm!(b);\n"), std::format!("{COMPUTED}m!(b);\nm!(a);\n")];
     let mut saids = std::vec::Vec::new();
     for lib in orders.iter() {
-        let (failed, printed) = checked(30, &[("src/lib.rs", lib.as_str()), ("src/a.rs", BAD), ("src/b.rs", BAD)]);
+        let (failed, printed) =
+            checked(30, &[("src/lib.rs", lib.as_str()), ("src/a.rs", BAD), ("src/b.rs", BAD)]);
         let mut errors = error_lines(&printed);
         errors.sort();
         assert!(failed && errors.len() == 2, "each found file's bad body is checked:\n{printed}");
@@ -361,11 +512,7 @@ fn cfg_attr_path_mod_rs_with_cross_file_calls_checks_whole() {
     let sub_child = "pub fn call() -> i32 { super::helper() }\n";
     let (failed, said) = checked(
         31,
-        &[
-            ("src/lib.rs", lib),
-            ("src/sub/mod.rs", sub_mod),
-            ("src/sub/child.rs", sub_child),
-        ],
+        &[("src/lib.rs", lib), ("src/sub/mod.rs", sub_mod), ("src/sub/child.rs", sub_child)],
     );
     assert!(
         !failed && !said.contains("NOT checked: types"),

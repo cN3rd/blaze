@@ -8,7 +8,8 @@ use super::Remap;
 use crate::error::table_alloc;
 use crate::portable::BodyMetadata;
 use crate::table_index as index;
-use crate::zir::{InlineForKind, InlineForSite, PathNs, TypeckBody, push_run};use crate::{
+use crate::zir::{InlineForKind, InlineForSite, PathNs, TypeckBody, push_run};
+use crate::{
     AsmPiece, AsmReg, BodyView, CheckError, Expr, ExprId, Limit, List, Malformed, Pat, PatId,
     PathIdx, Stmt, StmtId, StructBase,
 };
@@ -53,7 +54,8 @@ fn reachable(body: &BodyView<'_>, inline_fors: &[InlineForSite]) -> Result<Remap
                 // wire_inline_fors replaces sites with blocks. Their placeholder body,
                 // pattern and synthetic iterator are reachable only through the site.
                 if let Ok(at) = inline_fors.binary_search_by_key(&id, |site| site.expr) {
-                    let site = inline_fors.get(at).ok_or(CheckError::Malformed(Malformed::Expr(id)))?;
+                    let site =
+                        inline_fors.get(at).ok_or(CheckError::Malformed(Malformed::Expr(id)))?;
                     pats.push(site.pat);
                     exprs.push(site.iter);
                     exprs.push(site.body);
@@ -62,7 +64,8 @@ fn reachable(body: &BodyView<'_>, inline_fors: &[InlineForSite]) -> Result<Remap
                         exprs.push(rhs);
                     }
                 }
-                if let Expr::Block { stmts, tail, .. } | Expr::ConstBlock { stmts, tail, .. } = node {
+                if let Expr::Block { stmts, tail, .. } | Expr::ConstBlock { stmts, tail, .. } = node
+                {
                     for &s in body.stmt_list(stmts)? {
                         let stmt = body.stmt(s)?;
                         // A statement slot can vanish. An expression slot needs a unit node.
@@ -72,7 +75,9 @@ fn reachable(body: &BodyView<'_>, inline_fors: &[InlineForSite]) -> Result<Remap
                             Stmt::Item => false,
                         };
                         if !skip {
-                            *ids.stmts.get_mut(s.ix()).ok_or(CheckError::Malformed(Malformed::Stmt(s)))? = Some(s);
+                            *ids.stmts
+                                .get_mut(s.ix())
+                                .ok_or(CheckError::Malformed(Malformed::Stmt(s)))? = Some(s);
                             match stmt {
                                 Stmt::Let { pat, init, else_, .. } => {
                                     pats.push(pat);
@@ -96,7 +101,8 @@ fn reachable(body: &BodyView<'_>, inline_fors: &[InlineForSite]) -> Result<Remap
                         }
                     }
                     if let Expr::Closure { params, .. } = node {
-                        crate::error::extend(&mut pats, body.pat_list(params)?).map_err(table_alloc)?;
+                        crate::error::extend(&mut pats, body.pat_list(params)?)
+                            .map_err(table_alloc)?;
                     }
                 }
             }
@@ -107,11 +113,20 @@ fn reachable(body: &BodyView<'_>, inline_fors: &[InlineForSite]) -> Result<Remap
         if slot.is_none() {
             *slot = Some(id);
             match body.pat(id)? {
-                Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
+                Pat::Missing
+                | Pat::Wild
+                | Pat::Lit(_)
+                | Pat::NegLit(_)
+                | Pat::Path(_)
+                | Pat::Regex { .. } => {}
                 Pat::Bind { sub, .. } => pats.extend(sub),
                 Pat::Ref { inner, .. } => pats.push(inner),
-                Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Or { alts: elems }
-                | Pat::Slice { elems, .. } => crate::error::extend(&mut pats, body.pat_list(elems)?).map_err(table_alloc)?,
+                Pat::Tuple { elems, .. }
+                | Pat::TupleStruct { elems, .. }
+                | Pat::Or { alts: elems }
+                | Pat::Slice { elems, .. } => {
+                    crate::error::extend(&mut pats, body.pat_list(elems)?).map_err(table_alloc)?
+                }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for field in body.field_pat_list(fields)? {
                         pats.push(field.pat);
@@ -133,7 +148,7 @@ fn reachable(body: &BodyView<'_>, inline_fors: &[InlineForSite]) -> Result<Remap
 
 fn append<T>(
     column: &mut Column<T>,
-    rows: impl IntoIterator<Item = Result<T, CheckError>>
+    rows: impl IntoIterator<Item = Result<T, CheckError>>,
 ) -> Result<List, CheckError> {
     let start = index(column.len())?;
     for row in rows {
@@ -161,20 +176,32 @@ impl CopyNodes<'_> {
 
     fn expressions(&mut self, list: List) -> Result<List, CheckError> {
         let ids = self.ids;
-        append(&mut self.out.expr_lists, self.source.expr_list(list)?.iter()
-            .map(|&id| ids.expr(id)?.ok_or(CheckError::Malformed(Malformed::Expr(id)))))
+        append(
+            &mut self.out.expr_lists,
+            self.source
+                .expr_list(list)?
+                .iter()
+                .map(|&id| ids.expr(id)?.ok_or(CheckError::Malformed(Malformed::Expr(id)))),
+        )
     }
 
     fn patterns(&mut self, list: List) -> Result<List, CheckError> {
         let ids = self.ids;
-        append(&mut self.out.pat_lists, self.source.pat_list(list)?.iter()
-            .map(|&id| ids.pat(id)?.ok_or(CheckError::Malformed(Malformed::Pat(id)))))
+        append(
+            &mut self.out.pat_lists,
+            self.source
+                .pat_list(list)?
+                .iter()
+                .map(|&id| ids.pat(id)?.ok_or(CheckError::Malformed(Malformed::Pat(id)))),
+        )
     }
 
     fn generic_args(&mut self, list: List) -> Result<List, CheckError> {
         let types = self.source.type_list(list)?;
         for i in list.range() {
-            self.out.type_list_ranges.push(self.source.type_list_ranges.get(i).copied().unwrap_or_default());
+            self.out
+                .type_list_ranges
+                .push(self.source.type_list_ranges.get(i).copied().unwrap_or_default());
         }
         append(&mut self.out.type_lists, types.iter().copied().map(Ok))
     }
@@ -186,7 +213,9 @@ impl CopyNodes<'_> {
         for (i, mut segment) in list.range().zip(segments.iter().copied()) {
             segment.generic_args = self.generic_args(segment.generic_args)?;
             self.out.segments.push(segment);
-            self.out.segment_ranges.push(self.source.segment_ranges.get(i).copied().unwrap_or_default());
+            self.out
+                .segment_ranges
+                .push(self.source.segment_ranges.get(i).copied().unwrap_or_default());
         }
         Ok(List { start, len: list.len })
     }
@@ -229,11 +258,18 @@ impl CopyNodes<'_> {
         Ok(start)
     }
 
-    fn assembly(&mut self, pieces: &mut List, operands: &mut List, abis: &mut List) -> Result<(), CheckError> {
+    fn assembly(
+        &mut self,
+        pieces: &mut List,
+        operands: &mut List,
+        abis: &mut List,
+    ) -> Result<(), CheckError> {
         let source = self.source;
         let start = index(self.out.asm_pieces.len())?;
         start.checked_add(pieces.len).ok_or(CheckError::Limit(Limit::Table))?;
-        for mut piece in crate::body::slice("asm_pieces", source.asm_pieces, *pieces)?.iter().copied() {
+        for mut piece in
+            crate::body::slice("asm_pieces", source.asm_pieces, *pieces)?.iter().copied()
+        {
             if let AsmPiece::Text { first, len } = &mut piece {
                 *first = self.text(*first, *len)?;
             }
@@ -272,15 +308,26 @@ impl CopyNodes<'_> {
             Expr::Missing | Expr::Lit(_) | Expr::Underscore => {}
             Expr::Local(p) => *p = self.pat(*p)?,
             Expr::Path(path) => *path = self.path(*path, PathNs::Value)?,
-            Expr::Paren(x) | Expr::Await(x) | Expr::Do(x) | Expr::Defer(x)
-            | Expr::Loop { body: x } | Expr::Continue { target: x } | Expr::Become { value: x }
-            | Expr::Field { base: x, .. } | Expr::TupleField { base: x, .. }
-            | Expr::Unary { operand: x, .. } | Expr::Ref { operand: x, .. }
-            | Expr::RawRef { operand: x, .. } | Expr::OutRef { operand: x }
-            | Expr::Cast { operand: x, .. } | Expr::AsyncBlock { body: x, .. } => *x = self.expr(*x)?,
+            Expr::Paren(x)
+            | Expr::Await(x)
+            | Expr::Do(x)
+            | Expr::Defer(x)
+            | Expr::Loop { body: x }
+            | Expr::Continue { target: x }
+            | Expr::Become { value: x }
+            | Expr::Field { base: x, .. }
+            | Expr::TupleField { base: x, .. }
+            | Expr::Unary { operand: x, .. }
+            | Expr::Ref { operand: x, .. }
+            | Expr::RawRef { operand: x, .. }
+            | Expr::OutRef { operand: x }
+            | Expr::Cast { operand: x, .. }
+            | Expr::AsyncBlock { body: x, .. } => *x = self.expr(*x)?,
             Expr::Block { stmts, tail, .. } | Expr::ConstBlock { stmts, tail, .. } => {
-                *stmts = append(&mut self.out.stmt_lists, source.stmt_list(*stmts)?.iter()
-                    .filter_map(|&id| ids.stmt(id).transpose()))?;
+                *stmts = append(
+                    &mut self.out.stmt_lists,
+                    source.stmt_list(*stmts)?.iter().filter_map(|&id| ids.stmt(id).transpose()),
+                )?;
                 *tail = tail.map(|id| self.expr(id)).transpose()?;
             }
             Expr::If { cond, then, else_ } => {
@@ -318,7 +365,9 @@ impl CopyNodes<'_> {
                 *generic_args = self.generic_args(*generic_args)?;
                 *args = self.expressions(*args)?;
             }
-            Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. }
+            Expr::Binary { lhs, rhs, .. }
+            | Expr::Assign { lhs, rhs }
+            | Expr::AssignOp { lhs, rhs, .. }
             | Expr::Index { base: lhs, index: rhs } => {
                 *lhs = self.expr(*lhs)?;
                 *rhs = self.expr(*rhs)?;
@@ -342,15 +391,23 @@ impl CopyNodes<'_> {
             }
             Expr::Closure { params, param_tys, body, .. } => {
                 *params = self.patterns(*params)?;
-                *param_tys = append(&mut self.out.opt_types, source.opt_type_list(*param_tys)?.iter().copied().map(Ok))?;
+                *param_tys = append(
+                    &mut self.out.opt_types,
+                    source.opt_type_list(*param_tys)?.iter().copied().map(Ok),
+                )?;
                 *body = self.expr(*body)?;
             }
             Expr::FormatArgs { args, uses } => {
                 *args = self.expressions(*args)?;
-                *uses = append(&mut self.out.fmt_uses, source.fmt_use_list(*uses)?.iter().copied().map(Ok))?;
+                *uses = append(
+                    &mut self.out.fmt_uses,
+                    source.fmt_use_list(*uses)?.iter().copied().map(Ok),
+                )?;
             }
             Expr::OffsetOf { fields, .. } => *fields = self.segments(*fields)?,
-            Expr::Asm { pieces, operands, clobber_abis, .. } => self.assembly(pieces, operands, clobber_abis)?,
+            Expr::Asm { pieces, operands, clobber_abis, .. } => {
+                self.assembly(pieces, operands, clobber_abis)?
+            }
         }
         if let Expr::Struct { path, .. } = &mut node {
             *path = self.path(*path, PathNs::Type)?;
@@ -398,15 +455,17 @@ impl CopyNodes<'_> {
         if let Some(original) = self.original {
             // Const gaps carry source ranges, not dense IDs. Erasing a clause cannot
             // turn an unresolved constant into a successful check.
-            crate::error::extend(&mut self.out.const_gaps, &original.const_gaps).map_err(table_alloc)?;
+            crate::error::extend(&mut self.out.const_gaps, &original.const_gaps)
+                .map_err(table_alloc)?;
             for site in original.inline_fors.iter() {
                 if let Some(expr) = ids.expr(site.expr)? {
                     let kind = match site.kind {
-                        InlineForKind::Single { iter } => InlineForKind::Single { iter: self.expr(iter)? },
-                        InlineForKind::Zip { lhs, rhs } => InlineForKind::Zip {
-                            lhs: self.expr(lhs)?,
-                            rhs: self.expr(rhs)?,
-                        },
+                        InlineForKind::Single { iter } => {
+                            InlineForKind::Single { iter: self.expr(iter)? }
+                        }
+                        InlineForKind::Zip { lhs, rhs } => {
+                            InlineForKind::Zip { lhs: self.expr(lhs)?, rhs: self.expr(rhs)? }
+                        }
                         InlineForKind::Variants { .. } | InlineForKind::Fields { .. } => site.kind,
                     };
                     let row = InlineForSite {
@@ -426,8 +485,16 @@ impl CopyNodes<'_> {
         }
         // Removing nodes in source order cannot introduce more edition runs.
         // Reserve before push_run, whose append is infallible at the call site.
-        self.out.expr_editions.try_reserve_exact(body.expr_editions.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
-        self.out.pat_editions.try_reserve_exact(body.pat_editions.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        self.out
+            .expr_editions
+            .try_reserve_exact(body.expr_editions.len())
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
+        self.out
+            .pat_editions
+            .try_reserve_exact(body.pat_editions.len())
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         for (i, &new) in ids.exprs.iter().enumerate() {
             if let Some(id) = new {
                 let old = ExprId(index(i)?);
@@ -474,7 +541,7 @@ impl CopyNodes<'_> {
 fn copy_rows<T: Copy>(
     ids: &Remap,
     source: &[(ExprId, T)],
-    dest: &mut Column<(ExprId, T)>
+    dest: &mut Column<(ExprId, T)>,
 ) -> Result<(), CheckError> {
     for &(old, value) in source {
         if let Some(id) = ids.operation(old)? {
@@ -484,8 +551,7 @@ fn copy_rows<T: Copy>(
     Ok(())
 }
 
-fn side_columns(body: &BodyView<'_>, ids: &Remap, out: &mut TypeckBody) -> Result<(), CheckError>
-{
+fn side_columns(body: &BodyView<'_>, ids: &Remap, out: &mut TypeckBody) -> Result<(), CheckError> {
     out.coroutine = body.coroutine;
     for (source, dest) in [
         (body.super_lets, &mut out.super_lets),
@@ -544,7 +610,9 @@ fn side_columns(body: &BodyView<'_>, ids: &Remap, out: &mut TypeckBody) -> Resul
             out.for_indices_loops.push(crate::ForIndicesLoop {
                 loop_expr,
                 pat: ids.pat(row.pat)?.ok_or(CheckError::Malformed(Malformed::Pat(row.pat)))?,
-                col_root: ids.pat(row.col_root)?.ok_or(CheckError::Malformed(Malformed::Pat(row.col_root)))?,
+                col_root: ids
+                    .pat(row.col_root)?
+                    .ok_or(CheckError::Malformed(Malformed::Pat(row.col_root)))?,
             });
         }
     }
@@ -562,22 +630,21 @@ pub(super) fn compact(
     index(body.paths.len())?;
     let mut paths = alloc::vec::Vec::<Option<PathIdx>>::new();
     crate::error::resize(&mut paths, body.paths.len(), None).map_err(table_alloc)?;
-    CopyNodes {
-        source: body,
-        original,
-        ids: &ids,
-        paths: paths.as_mut_slice(),
-        out: &mut out,
-    }.copy_nodes()?;
+    CopyNodes { source: body, original, ids: &ids, paths: paths.as_mut_slice(), out: &mut out }
+        .copy_nodes()?;
     side_columns(body, &ids, &mut out)?;
     // Only occurrence IDs change. Keep the source table available to verification.
     let types = body.types;
-    if types.fn_hazards.is_some() || !types.param_callables.is_empty() || !types.block_hazards.is_empty()
-        || !types.callables.is_empty() || !types.is_patterns.is_empty()
+    if types.fn_hazards.is_some()
+        || !types.param_callables.is_empty()
+        || !types.block_hazards.is_empty()
+        || !types.callables.is_empty()
+        || !types.is_patterns.is_empty()
     {
         let mut rows = BodyMetadata::new();
         rows.fn_hazards = body.fn_hazards();
-        crate::error::extend(&mut rows.param_callables, types.param_callables).map_err(table_alloc)?;
+        crate::error::extend(&mut rows.param_callables, types.param_callables)
+            .map_err(table_alloc)?;
         for &(old, hazards) in types.block_hazards {
             if let Some(id) = ids.operation(old)? {
                 rows.block_hazards.push((id, hazards));
@@ -590,8 +657,12 @@ pub(super) fn compact(
         }
         for &(old, origin) in types.is_patterns {
             if let Some(id) = ids.operation(old)? {
-                let scrutinee = ids.expr(origin.scrutinee)?.ok_or(CheckError::Malformed(Malformed::Expr(origin.scrutinee)))?;
-                let pat = ids.pat(origin.pat)?.ok_or(CheckError::Malformed(Malformed::Pat(origin.pat)))?;
+                let scrutinee = ids
+                    .expr(origin.scrutinee)?
+                    .ok_or(CheckError::Malformed(Malformed::Expr(origin.scrutinee)))?;
+                let pat = ids
+                    .pat(origin.pat)?
+                    .ok_or(CheckError::Malformed(Malformed::Pat(origin.pat)))?;
                 let mapped = blaze_zir::body::view::IsPatternExpr { scrutinee, pat, ..origin };
                 rows.is_patterns.push((id, mapped));
             }
@@ -649,7 +720,10 @@ fn compact_keeps_shared_runtime_nodes_and_rebuilds_lists_in_source_order() {
     assert_eq!(v.expr_lists, &[ExprId(2), ExprId(0), ExprId(2)]);
     assert_eq!(v.expr_editions, &[(ExprId(0), Edition::E2018), (ExprId(2), Edition::E2024)]);
     assert_eq!(v.stmt_lists, &[StmtId(0)]);
-    assert_eq!(v.stmts, &[Stmt::Let { pat: PatId(0), ty: None, init: Some(ExprId(1)), else_: None }]);
+    assert_eq!(
+        v.stmts,
+        &[Stmt::Let { pat: PatId(0), ty: None, init: Some(ExprId(1)), else_: None }]
+    );
     assert_eq!(v.paths.len(), 1);
     assert_eq!(v.segments.len(), 1);
     assert!(v.ghost_lets.is_empty() && v.ghost_blocks.is_empty() && v.proof_blocks.is_empty());
@@ -696,7 +770,10 @@ fn compact_rejects_expression_key_after_integer_patterns() {
         ..b.view(ItemKey(2), root)
     };
     let result = { compact(&body, None) };
-    assert!(matches!(result, Err(CheckError::Malformed(Malformed::ExecProjection { owner: ItemKey(2) }))));
+    assert!(matches!(
+        result,
+        Err(CheckError::Malformed(Malformed::ExecProjection { owner: ItemKey(2) }))
+    ));
 }
 
 #[cfg(test)]
@@ -755,14 +832,24 @@ fn wired_inline_for_block_retains_its_unlinked_placeholders() {
     let mut original = TypeckBody::empty(owner, Edition::E2024, root);
     let (result, _) = {
         original.inline_fors.push(InlineForSite {
-            expr: site, pat, iter, body: template, kind: InlineForKind::Zip { lhs, rhs },
+            expr: site,
+            pat,
+            iter,
+            body: template,
+            kind: InlineForKind::Zip { lhs, rhs },
         });
         crate::tests::success(compact(&body, Some(&original)))
     };
     assert_eq!(result.source_exprs.as_slice(), &[lhs, rhs, iter, template, site, root]);
     assert_eq!(result.source_pats.as_slice(), &[pat]);
-    assert_eq!(result.inline_fors.as_slice(), &[InlineForSite {
-        expr: ExprId(4), pat: PatId(0), iter: ExprId(2), body: ExprId(3),
-        kind: InlineForKind::Zip { lhs: ExprId(0), rhs: ExprId(1) },
-    }]);
+    assert_eq!(
+        result.inline_fors.as_slice(),
+        &[InlineForSite {
+            expr: ExprId(4),
+            pat: PatId(0),
+            iter: ExprId(2),
+            body: ExprId(3),
+            kind: InlineForKind::Zip { lhs: ExprId(0), rhs: ExprId(1) },
+        }]
+    );
 }

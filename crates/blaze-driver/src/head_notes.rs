@@ -31,7 +31,11 @@ impl RootKind {
 
     /// Each field includes its little-endian u64 byte length.
     pub fn digest(self, domain: &'static str, words: &str, group: &str) -> ContentId {
-        Hasher::new(domain).part(self.tag().as_bytes()).part(words.as_bytes()).part(group.as_bytes()).finish()
+        Hasher::new(domain)
+            .part(self.tag().as_bytes())
+            .part(words.as_bytes())
+            .part(group.as_bytes())
+            .finish()
     }
 }
 
@@ -52,9 +56,7 @@ fn push_part(out: &mut String, part: &str) {
 }
 
 /// Encode a cell as 32 lowercase hex digits or a dash, then the separated fields.
-pub fn words(
-    cell: Option<[u8; 16]>, kind: RootKind, head: &str, why: &str, group: &str,
-) -> String {
+pub fn words(cell: Option<[u8; 16]>, kind: RootKind, head: &str, why: &str, group: &str) -> String {
     let mut out = String::new();
     out.push_str(kind.tag());
     match cell {
@@ -121,7 +123,8 @@ impl Group<'_, '_> {
     /// Cache exactly the fields printed in the group line.
     pub fn digest(&self) -> ContentId {
         let mut h = Hasher::new("blaze-cli rendered head group 1");
-        h.update(&u64::try_from(self.rows.len()).unwrap_or(u64::MAX).to_le_bytes()).part(self.why.as_bytes());
+        h.update(&u64::try_from(self.rows.len()).unwrap_or(u64::MAX).to_le_bytes())
+            .part(self.why.as_bytes());
         for (_, head) in self.rows.iter().take(NAMED) {
             h.part(head.as_bytes());
         }
@@ -155,15 +158,40 @@ pub fn groups<'a, 'b>(all: &'a mut Vec<(&'b str, &'b str)>) -> Vec<Group<'a, 'b>
             groups.push(Group { why: first.0, rows });
         }
     }
-    groups.as_mut_slice().sort_unstable_by(|a, b| b.rows.len().cmp(&a.rows.len()).then(a.why.cmp(b.why)));
+    groups
+        .as_mut_slice()
+        .sort_unstable_by(|a, b| b.rows.len().cmp(&a.rows.len()).then(a.why.cmp(b.why)));
     groups
 }
 
 /// Only show an unresolved path when the range cuts path text with the
 /// failed segment in the item's own signature.
 pub fn written_path(signature: &str, start: u32, end: u32, at: usize) -> Option<&str> {
-    let text = signature.get(usize::try_from(start).unwrap_or(usize::MAX)..usize::try_from(end).unwrap_or(usize::MAX))?;
-    let spelled = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '<' | '>' | ',' | ' ' | '$' | '\'' | '&' | '(' | ')' | '[' | ']' | ';' | '=' | '\n'));
+    let text = signature.get(
+        usize::try_from(start).unwrap_or(usize::MAX)..usize::try_from(end).unwrap_or(usize::MAX),
+    )?;
+    let spelled = !text.is_empty()
+        && text.chars().all(|c| {
+            c.is_alphanumeric()
+                || matches!(
+                    c,
+                    '_' | ':'
+                        | '<'
+                        | '>'
+                        | ','
+                        | ' '
+                        | '$'
+                        | '\''
+                        | '&'
+                        | '('
+                        | ')'
+                        | '['
+                        | ']'
+                        | ';'
+                        | '='
+                        | '\n'
+                )
+        });
     (spelled && text.split("::").count() > at).then_some(text)
 }
 

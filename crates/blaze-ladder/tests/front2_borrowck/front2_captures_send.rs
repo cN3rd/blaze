@@ -117,12 +117,19 @@ struct Said {
 
 fn verdicts(edition: &str, wanted: &[&str]) -> Vec<Said> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/caps/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "caps", dir: "/caps/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest(edition), "edition"), panic: blaze_build::Panic::Unwind,
+        name: "caps",
+        dir: "/caps/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest(edition), "edition"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
@@ -132,7 +139,12 @@ fn verdicts(edition: &str, wanted: &[&str]) -> Vec<Said> {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for &name in wanted {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        );
         let v = world.check(BodyRef::Free(key));
         let said = Said {
             name: format!("{name} ({edition})"),
@@ -142,9 +154,15 @@ fn verdicts(edition: &str, wanted: &[&str]) -> Vec<Said> {
             stopped: !(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none()),
         };
         // The verdicts first, every one, before any assertion.
-        println!("{}: clean {} codes {:?} stopped {} {:?}", said.name, said.clean, said.codes, said.stopped, said.texts);
+        println!(
+            "{}: clean {} codes {:?} stopped {} {:?}",
+            said.name, said.clean, said.codes, said.stopped, said.texts
+        );
         if said.stopped {
-            println!("  stopped by: gaps {:?} undecided {:?} refused {:?}", v.gaps, v.undecided, v.refused);
+            println!(
+                "  stopped by: gaps {:?} undecided {:?} refused {:?}",
+                v.gaps, v.undecided, v.refused
+            );
         }
         out.push(said);
     }
@@ -152,12 +170,18 @@ fn verdicts(edition: &str, wanted: &[&str]) -> Vec<Said> {
 }
 
 fn clean(rows: &[Said], name: &str) {
-    let s = crate::must_some(rows.iter().find(|s| s.name.starts_with(name) && s.name[name.len()..].starts_with(' ')), "checked above");
+    let s = crate::must_some(
+        rows.iter().find(|s| s.name.starts_with(name) && s.name[name.len()..].starts_with(' ')),
+        "checked above",
+    );
     assert!(s.clean && !s.stopped, "`{}`: rustc accepts it: {s:?}", s.name);
 }
 
 fn not_send(rows: &[Said], name: &str) {
-    let s = crate::must_some(rows.iter().find(|s| s.name.starts_with(name) && s.name[name.len()..].starts_with(' ')), "checked above");
+    let s = crate::must_some(
+        rows.iter().find(|s| s.name.starts_with(name) && s.name[name.len()..].starts_with(' ')),
+        "checked above",
+    );
     assert!(!s.stopped, "`{}`: a gap where rustc decides E0277: {s:?}", s.name);
     assert_eq!(s.codes.as_slice(), ["E0277"], "`{}`: rustc reports one E0277: {s:?}", s.name);
     assert!(s.texts[0].contains("Send"), "`{}`: the E0277 names `Send`: {s:?}", s.name);
@@ -165,10 +189,20 @@ fn not_send(rows: &[Said], name: &str) {
 
 #[test]
 fn captured_places_decide_send() {
-    let rows = verdicts("2021", &[
-        "mixed", "mixed_move", "field_rc", "whole_rc", "field_ref", "move_through_mut", "ref_through_mut",
-        "holds_closure", "holds_closure_rc",
-    ]);
+    let rows = verdicts(
+        "2021",
+        &[
+            "mixed",
+            "mixed_move",
+            "field_rc",
+            "whole_rc",
+            "field_ref",
+            "move_through_mut",
+            "ref_through_mut",
+            "holds_closure",
+            "holds_closure_rc",
+        ],
+    );
     for n in ["mixed_move", "whole_rc", "field_ref", "ref_through_mut", "holds_closure"] {
         clean(&rows, n);
     }

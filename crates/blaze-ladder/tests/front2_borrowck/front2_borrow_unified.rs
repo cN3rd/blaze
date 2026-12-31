@@ -71,7 +71,10 @@ fn variance(w: blaze_borrow::lower::Unified) -> bool {
 #[test]
 fn unified_relations_are_recorded_stricter_steps() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/unified/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
@@ -89,37 +92,72 @@ fn unified_relations_are_recorded_stricter_steps() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut check = |name: &str| {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            "fixture body",
+        );
         let (types, borrows) = world.check_borrows(BodyRef::Free(key));
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         let codes: Vec<&str> = borrows.findings.iter().map(|d| d.code).collect();
-        std::println!("{name}: codes {codes:?}, refused {:?}", borrows.refused.as_ref().map(|r| std::format!("{r}")));
+        std::println!(
+            "{name}: codes {codes:?}, refused {:?}",
+            borrows.refused.as_ref().map(|r| std::format!("{r}"))
+        );
         (codes, borrows.refused)
     };
 
     // Print every verdict first.
     let rows: Vec<(&str, (Vec<&str>, Option<BorrowRefused>))> =
-        ["binop", "binop_one", "binop_escapes", "widen", "same", "narrow"].into_iter().map(|n| (n, check(n))).collect();
+        ["binop", "binop_one", "binop_escapes", "widen", "same", "narrow"]
+            .into_iter()
+            .map(|n| (n, check(n)))
+            .collect();
     let of = |n: &str| &crate::must_some(rows.iter().find(|r| r.0 == n), "checked above").1;
 
     let (codes, refused) = of("binop");
-    assert!(codes.is_empty(), "ORACLE `binop`: rustc accepts it; no finding may be reported: {codes:?} {refused:?}");
-    assert!(refused.is_none(), "`binop`: primitive operands are related exactly (nothing): checked clean, no step: {refused:?}");
+    assert!(
+        codes.is_empty(),
+        "ORACLE `binop`: rustc accepts it; no finding may be reported: {codes:?} {refused:?}"
+    );
+    assert!(
+        refused.is_none(),
+        "`binop`: primitive operands are related exactly (nothing): checked clean, no step: {refused:?}"
+    );
     let _ = binary;
 
     let (codes, refused) = of("binop_one");
-    assert!(codes.is_empty() && refused.is_none(), "TWIN `binop_one`: no step, checked clean: {codes:?} {refused:?}");
+    assert!(
+        codes.is_empty() && refused.is_none(),
+        "TWIN `binop_one`: no step, checked clean: {codes:?} {refused:?}"
+    );
 
     let (codes, refused) = of("binop_escapes");
-    assert!(!codes.is_empty() || refused.is_some(), "TWIN `binop_escapes`: rustc refuses it; it must not check clean: {codes:?} {refused:?}");
+    assert!(
+        !codes.is_empty() || refused.is_some(),
+        "TWIN `binop_escapes`: rustc refuses it; it must not check clean: {codes:?} {refused:?}"
+    );
 
     let (codes, refused) = of("widen");
-    assert!(codes.is_empty(), "ORACLE `widen`: rustc accepts it (Option is covariant); no finding may be reported: {codes:?} {refused:?}");
-    assert!(refused.as_ref().map_or(true, |r| is_unified(r, variance)), "`widen`: clean, or refused by VarianceUnknown: {refused:?}");
+    assert!(
+        codes.is_empty(),
+        "ORACLE `widen`: rustc accepts it (Option is covariant); no finding may be reported: {codes:?} {refused:?}"
+    );
+    assert!(
+        refused.as_ref().map_or(true, |r| is_unified(r, variance)),
+        "`widen`: clean, or refused by VarianceUnknown: {refused:?}"
+    );
 
     let (codes, refused) = of("same");
-    assert!(codes.is_empty() && refused.is_none(), "TWIN `same`: a step with no finding depending on it checks clean: {codes:?} {refused:?}");
+    assert!(
+        codes.is_empty() && refused.is_none(),
+        "TWIN `same`: a step with no finding depending on it checks clean: {codes:?} {refused:?}"
+    );
 
     let (codes, refused) = of("narrow");
-    assert!(!codes.is_empty() || refused.is_some(), "TWIN `narrow`: rustc refuses it; it must not check clean: {codes:?} {refused:?}");
+    assert!(
+        !codes.is_empty() || refused.is_some(),
+        "TWIN `narrow`: rustc refuses it; it must not check clean: {codes:?} {refused:?}"
+    );
 }

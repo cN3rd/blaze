@@ -40,8 +40,8 @@
 
 #[path = "mra_fast.rs"]
 pub mod mra_fast;
-pub use mra_fast::allocate_mfunc_fast;
 pub use super::mra_chordal::ChordalRaStats;
+pub use mra_fast::allocate_mfunc_fast;
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -85,9 +85,8 @@ const CALLEE_SAVED_GPRS: [u8; 10] = a64_abi::CALLEE_SAVED_GPRS;
 const FP_SCRATCHES: [u8; 3] = [30, 31, 29];
 
 /// Caller-saved FP/NEON allocation order (`V16..=V28, V0..=V7`; `V29`/`V30`/`V31` reserved).
-const FP_SCRATCH_POOL: [u8; 21] = [
-    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 0, 1, 2, 3, 4, 5, 6, 7,
-];
+const FP_SCRATCH_POOL: [u8; 21] =
+    [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 0, 1, 2, 3, 4, 5, 6, 7];
 
 /// Callee-saved FP/NEON pool (`V8..=V15`).
 const CALLEE_SAVED_FPS: [u8; 8] = a64_abi::CALLEE_SAVED_FPS;
@@ -305,7 +304,6 @@ pub fn is_redundant_self_move(op: MOp) -> bool {
     }
 }
 
-
 #[inline]
 pub fn to_idx(v: u32) -> usize {
     v as usize
@@ -379,7 +377,11 @@ impl<'t> BoundCallClobbers<'t> {
             u32_of(table.len()).ok_or(MRaError::FunctionTooLarge)?;
             rows.resize(func.ops.len(), NONE_U32);
             for (i, &(orig, _)) in table.iter().enumerate() {
-                slice_set(rows.as_mut_slice(), to_idx(orig), u32_of(i).ok_or(MRaError::FunctionTooLarge)?);
+                slice_set(
+                    rows.as_mut_slice(),
+                    to_idx(orig),
+                    u32_of(i).ok_or(MRaError::FunctionTooLarge)?,
+                );
             }
         }
         Ok(Self { table, rows, n_insts: func.ops.len() })
@@ -636,12 +638,7 @@ impl RegPools {
             }
         }
 
-        Self {
-            gpr_scratch,
-            gpr_scratch_len: len,
-            gpr_callee,
-            gpr_callee_len,
-        }
+        Self { gpr_scratch, gpr_scratch_len: len, gpr_callee, gpr_callee_len }
     }
 
     #[inline]
@@ -925,8 +922,10 @@ fn exclude_physical(
     for (vi, &m) in meta.iter().enumerate() {
         let v = u32_of(vi).ok_or(MRaError::FunctionTooLarge)?;
         for &(start, end) in meta_ranges(ranges, m) {
-            let head = heads.as_mut_slice().get_mut(to_idx(end)).ok_or(MRaError::FunctionTooLarge)?;
-            let index = u32_of(links.len()).filter(|&i| i != NONE_U32).ok_or(MRaError::FunctionTooLarge)?;
+            let head =
+                heads.as_mut_slice().get_mut(to_idx(end)).ok_or(MRaError::FunctionTooLarge)?;
+            let index =
+                u32_of(links.len()).filter(|&i| i != NONE_U32).ok_or(MRaError::FunctionTooLarge)?;
             links.push((v, start, *head));
             *head = index;
         }
@@ -950,7 +949,9 @@ fn exclude_physical(
                 touched |= bits;
                 clobbers &= !bits;
                 while bits != 0 {
-                    *cold_through.get_mut(to_idx(bits.trailing_zeros())).ok_or(MRaError::FunctionTooLarge)? = point;
+                    *cold_through
+                        .get_mut(to_idx(bits.trailing_zeros()))
+                        .ok_or(MRaError::FunctionTooLarge)? = point;
                     bits &= bits - 1;
                 }
             }
@@ -958,13 +959,16 @@ fn exclude_physical(
         touched |= mask | clobbers;
         for (mut bits, limit) in [(clobbers, point), (mask, point + 1)] {
             while bits != 0 {
-                *through.get_mut(to_idx(bits.trailing_zeros())).ok_or(MRaError::FunctionTooLarge)? = limit;
+                *through
+                    .get_mut(to_idx(bits.trailing_zeros()))
+                    .ok_or(MRaError::FunctionTooLarge)? = limit;
                 bits &= bits - 1;
             }
         }
         let mut link = head;
         while link != NONE_U32 {
-            let (v, start, next) = *links.as_slice().get(to_idx(link)).ok_or(MRaError::FunctionTooLarge)?;
+            let (v, start, next) =
+                *links.as_slice().get(to_idx(link)).ok_or(MRaError::FunctionTooLarge)?;
             link = next;
             let m = meta.get_mut(to_idx(v)).ok_or(MRaError::FunctionTooLarge)?;
             let bank = match m.bank {
@@ -976,7 +980,10 @@ fn exclude_physical(
                 let bit = candidates.trailing_zeros();
                 candidates &= candidates - 1;
                 if start < *through.get(to_idx(bit)).ok_or(MRaError::FunctionTooLarge)?
-                    || (bit < 16 && !m.has(VRegMeta::USED_IN_HOT) && start < *cold_through.get(to_idx(bit)).ok_or(MRaError::FunctionTooLarge)?)
+                    || (bit < 16
+                        && !m.has(VRegMeta::USED_IN_HOT)
+                        && start
+                            < *cold_through.get(to_idx(bit)).ok_or(MRaError::FunctionTooLarge)?)
                 {
                     m.forbidden_phys.0 |= 1u64 << bit;
                 }
@@ -1027,7 +1034,9 @@ fn is_sp_write(op: &MOp, copy_pairs: &[(MReg, MReg)]) -> bool {
     if let MOp::ParallelCopy { start, len } = *op {
         let start = to_idx(start);
         let end = start.saturating_add(usize::from(len));
-        return subslice(copy_pairs, start, end).iter().any(|&(dst, src)| dst == MReg::SP && src != dst);
+        return subslice(copy_pairs, start, end)
+            .iter()
+            .any(|&(dst, src)| dst == MReg::SP && src != dst);
     }
     let mut writes = false;
     visit_op_defs(op, copy_pairs, |dst| writes |= dst == MReg::SP);
@@ -1344,18 +1353,26 @@ fn is_rematerializable_def(
         return dst == target && (!used_in_hot || mov_imm_inst_cost(imm, wide) <= 1);
     }
     if let MOp::VecAlu { op: VecAluOp::Zero | VecAluOp::MoviImm { .. }, dst, .. }
-        | MOp::FpAlu { op: FpAluOp::MovFromGpr, dst, rn: MReg::P(PReg::Xzr), rm: None, ra: None, .. } = *op
+    | MOp::FpAlu {
+        op: FpAluOp::MovFromGpr,
+        dst,
+        rn: MReg::P(PReg::Xzr),
+        rm: None,
+        ra: None,
+        ..
+    } = *op
     {
         return dst == target;
     }
     // A hint cannot make PC-relative definitions position independent.
     // Unrelocated ADRP reads its own page, and a new ADR site need not
     // be within reach of the jump table.
-    sp_unchanged && matches!(*op,
-        MOp::AddImm { dst, rn: MReg::P(PReg::Sp), sets_flags: false, .. }
-        | MOp::SubImm { dst, rn: MReg::P(PReg::Sp), sets_flags: false, .. }
-        | MOp::MovSp { dst, src: MReg::P(PReg::Sp) } if dst == target
-    )
+    sp_unchanged
+        && matches!(*op,
+            MOp::AddImm { dst, rn: MReg::P(PReg::Sp), sets_flags: false, .. }
+            | MOp::SubImm { dst, rn: MReg::P(PReg::Sp), sets_flags: false, .. }
+            | MOp::MovSp { dst, src: MReg::P(PReg::Sp) } if dst == target
+        )
 }
 
 /// Discard the entire rewrite if either visitor encounters a missing assignment.
@@ -1372,13 +1389,17 @@ fn assign_virtuals(
             MReg::V(v)
         }
     };
-    let rewritten = remap_op_regs(op, |r| match r {
-        MReg::P(_) => r,
-        MReg::V(v) => assign(v, read(v)),
-    }, |r, _| match r {
-        MReg::P(_) => r,
-        MReg::V(v) => assign(v, write(v)),
-    });
+    let rewritten = remap_op_regs(
+        op,
+        |r| match r {
+            MReg::P(_) => r,
+            MReg::V(v) => assign(v, read(v)),
+        },
+        |r, _| match r {
+            MReg::P(_) => r,
+            MReg::V(v) => assign(v, write(v)),
+        },
+    );
     match missing.get() {
         Some(vreg) => Err(MRaError::UndefinedVReg { vreg }),
         None => Ok(rewritten),
@@ -1394,27 +1415,59 @@ fn remap_op_regs(
     mut map_write: impl FnMut(MReg, bool) -> MReg,
 ) -> MOp {
     match op {
-        MOp::Mov { dst, src, wide } => MOp::Mov { dst: map_write(dst, false), src: map_use(src), wide },
+        MOp::Mov { dst, src, wide } => {
+            MOp::Mov { dst: map_write(dst, false), src: map_use(src), wide }
+        }
         MOp::MovImm { dst, imm, wide } => MOp::MovImm { dst: map_write(dst, false), imm, wide },
         MOp::MovSp { dst, src } => MOp::MovSp { dst: map_write(dst, false), src: map_use(src) },
-        MOp::AddImm { dst, rn, imm12, shift12, wide, sets_flags } => {
-            MOp::AddImm { dst: map_write(dst, false), rn: map_use(rn), imm12, shift12, wide, sets_flags }
-        }
-        MOp::SubImm { dst, rn, imm12, shift12, wide, sets_flags } => {
-            MOp::SubImm { dst: map_write(dst, false), rn: map_use(rn), imm12, shift12, wide, sets_flags }
-        }
-        MOp::AddReg { dst, rn, rm, shift, wide, sets_flags } => {
-            MOp::AddReg { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), shift, wide, sets_flags }
-        }
-        MOp::SubReg { dst, rn, rm, shift, wide, sets_flags } => {
-            MOp::SubReg { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), shift, wide, sets_flags }
-        }
-        MOp::AddExt { dst, rn, rm, ext, wide, sets_flags } => {
-            MOp::AddExt { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), ext, wide, sets_flags }
-        }
-        MOp::SubExt { dst, rn, rm, ext, wide, sets_flags } => {
-            MOp::SubExt { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), ext, wide, sets_flags }
-        }
+        MOp::AddImm { dst, rn, imm12, shift12, wide, sets_flags } => MOp::AddImm {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            imm12,
+            shift12,
+            wide,
+            sets_flags,
+        },
+        MOp::SubImm { dst, rn, imm12, shift12, wide, sets_flags } => MOp::SubImm {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            imm12,
+            shift12,
+            wide,
+            sets_flags,
+        },
+        MOp::AddReg { dst, rn, rm, shift, wide, sets_flags } => MOp::AddReg {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            rm: map_use(rm),
+            shift,
+            wide,
+            sets_flags,
+        },
+        MOp::SubReg { dst, rn, rm, shift, wide, sets_flags } => MOp::SubReg {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            rm: map_use(rm),
+            shift,
+            wide,
+            sets_flags,
+        },
+        MOp::AddExt { dst, rn, rm, ext, wide, sets_flags } => MOp::AddExt {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            rm: map_use(rm),
+            ext,
+            wide,
+            sets_flags,
+        },
+        MOp::SubExt { dst, rn, rm, ext, wide, sets_flags } => MOp::SubExt {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            rm: map_use(rm),
+            ext,
+            wide,
+            sets_flags,
+        },
         MOp::LogicalImm { dst, rn, imm, kind, wide } => {
             MOp::LogicalImm { dst: map_write(dst, false), rn: map_use(rn), imm, kind, wide }
         }
@@ -1427,10 +1480,16 @@ fn remap_op_regs(
             kind,
             wide,
         },
-        MOp::Mvn { dst, rm, shift, wide } => MOp::Mvn { dst: map_write(dst, false), rm: map_use(rm), shift, wide },
-        MOp::ShiftVar { dst, rn, rm, kind, wide } => {
-            MOp::ShiftVar { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), kind, wide }
+        MOp::Mvn { dst, rm, shift, wide } => {
+            MOp::Mvn { dst: map_write(dst, false), rm: map_use(rm), shift, wide }
         }
+        MOp::ShiftVar { dst, rn, rm, kind, wide } => MOp::ShiftVar {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            rm: map_use(rm),
+            kind,
+            wide,
+        },
         MOp::Ubfm { dst, rn, immr, imms, wide } => {
             MOp::Ubfm { dst: map_write(dst, false), rn: map_use(rn), immr, imms, wide }
         }
@@ -1443,20 +1502,38 @@ fn remap_op_regs(
         MOp::Extr { dst, rn, rm, lsb, wide } => {
             MOp::Extr { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), lsb, wide }
         }
-        MOp::Rbit { dst, rn, wide } => MOp::Rbit { dst: map_write(dst, false), rn: map_use(rn), wide },
-        MOp::Clz { dst, rn, wide } => MOp::Clz { dst: map_write(dst, false), rn: map_use(rn), wide },
-        MOp::Rev { dst, rn, wide } => MOp::Rev { dst: map_write(dst, false), rn: map_use(rn), wide },
+        MOp::Rbit { dst, rn, wide } => {
+            MOp::Rbit { dst: map_write(dst, false), rn: map_use(rn), wide }
+        }
+        MOp::Clz { dst, rn, wide } => {
+            MOp::Clz { dst: map_write(dst, false), rn: map_use(rn), wide }
+        }
+        MOp::Rev { dst, rn, wide } => {
+            MOp::Rev { dst: map_write(dst, false), rn: map_use(rn), wide }
+        }
         MOp::Mul { dst, rn, rm, wide } => {
             MOp::Mul { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), wide }
         }
-        MOp::Madd { dst, rn, rm, ra, wide } => {
-            MOp::Madd { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), ra: map_use(ra), wide }
+        MOp::Madd { dst, rn, rm, ra, wide } => MOp::Madd {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            rm: map_use(rm),
+            ra: map_use(ra),
+            wide,
+        },
+        MOp::Msub { dst, rn, rm, ra, wide } => MOp::Msub {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            rm: map_use(rm),
+            ra: map_use(ra),
+            wide,
+        },
+        MOp::Umulh { dst, rn, rm } => {
+            MOp::Umulh { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm) }
         }
-        MOp::Msub { dst, rn, rm, ra, wide } => {
-            MOp::Msub { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), ra: map_use(ra), wide }
+        MOp::Smulh { dst, rn, rm } => {
+            MOp::Smulh { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm) }
         }
-        MOp::Umulh { dst, rn, rm } => MOp::Umulh { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm) },
-        MOp::Smulh { dst, rn, rm } => MOp::Smulh { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm) },
         MOp::CarryAddSub { dst, rn, rm, is_sub, sets_flags } => MOp::CarryAddSub {
             dst: map_write(dst, false),
             rn: map_use(rn),
@@ -1517,8 +1594,12 @@ fn remap_op_regs(
                 AddrMode::UxtwIdx { base, idx, shift } => {
                     AddrMode::UxtwIdx { base: map_use(base), idx: map_use(idx), shift }
                 }
-                AddrMode::PostIdx { base, off } => AddrMode::PostIdx { base: map_write(base, true), off },
-                AddrMode::PreIdx { base, off } => AddrMode::PreIdx { base: map_write(base, true), off },
+                AddrMode::PostIdx { base, off } => {
+                    AddrMode::PostIdx { base: map_write(base, true), off }
+                }
+                AddrMode::PreIdx { base, off } => {
+                    AddrMode::PreIdx { base: map_write(base, true), off }
+                }
             };
             MOp::Ldr { dst: map_write(dst, false), addr: new_addr, size, signed }
         }
@@ -1532,8 +1613,12 @@ fn remap_op_regs(
                 AddrMode::UxtwIdx { base, idx, shift } => {
                     AddrMode::UxtwIdx { base: map_use(base), idx: map_use(idx), shift }
                 }
-                AddrMode::PostIdx { base, off } => AddrMode::PostIdx { base: map_write(base, true), off },
-                AddrMode::PreIdx { base, off } => AddrMode::PreIdx { base: map_write(base, true), off },
+                AddrMode::PostIdx { base, off } => {
+                    AddrMode::PostIdx { base: map_write(base, true), off }
+                }
+                AddrMode::PreIdx { base, off } => {
+                    AddrMode::PreIdx { base: map_write(base, true), off }
+                }
             };
             MOp::Str { src: new_src, addr: new_addr, size }
         }
@@ -1553,7 +1638,15 @@ fn remap_op_regs(
             let new_src0 = map_use(src0);
             let new_src1 = map_use(src1);
             let new_base = if post_idx || pre_idx { map_write(base, true) } else { map_use(base) };
-            MOp::Stp { src0: new_src0, src1: new_src1, base: new_base, off, size, post_idx, pre_idx }
+            MOp::Stp {
+                src0: new_src0,
+                src1: new_src1,
+                base: new_base,
+                off,
+                size,
+                post_idx,
+                pre_idx,
+            }
         }
         MOp::FpAlu { op: fp_op, dst, rn, rm, ra, double } => MOp::FpAlu {
             op: fp_op,
@@ -1564,12 +1657,22 @@ fn remap_op_regs(
             double,
         },
         MOp::FpCmp { rn, rm, double } => MOp::FpCmp { rn: map_use(rn), rm: map_use(rm), double },
-        MOp::Fcsel { dst, rn, rm, cond, double } => {
-            MOp::Fcsel { dst: map_write(dst, false), rn: map_use(rn), rm: map_use(rm), cond, double }
-        }
+        MOp::Fcsel { dst, rn, rm, cond, double } => MOp::Fcsel {
+            dst: map_write(dst, false),
+            rn: map_use(rn),
+            rm: map_use(rm),
+            cond,
+            double,
+        },
         MOp::VecAlu { op: vec_op, dst, rn, rm, elem_size } => {
             if matches!(vec_op, VecAluOp::Zero | VecAluOp::MoviImm { .. }) {
-                MOp::VecAlu { op: vec_op, dst: map_write(dst, false), rn: MReg::vec(0), rm: None, elem_size }
+                MOp::VecAlu {
+                    op: vec_op,
+                    dst: map_write(dst, false),
+                    rn: MReg::vec(0),
+                    rm: None,
+                    elem_size,
+                }
             } else {
                 let new_dst = map_write(dst, vec_op.is_rmw());
                 MOp::VecAlu {
@@ -1598,26 +1701,19 @@ fn remap_op_regs(
             castagnoli,
             size,
         },
-        MOp::Sha256H { dst, rn, rm } => MOp::Sha256H {
-            dst: map_write(dst, true),
-            rn: map_use(rn),
-            rm: map_use(rm),
-        },
-        MOp::Sha256H2 { dst, rn, rm } => MOp::Sha256H2 {
-            dst: map_write(dst, true),
-            rn: map_use(rn),
-            rm: map_use(rm),
-        },
-        MOp::Sha256Su0 { dst, rn } => MOp::Sha256Su0 {
-            dst: map_write(dst, true),
-            rn: map_use(rn),
-        },
-        MOp::Sha256Su1 { dst, rn, rm } => MOp::Sha256Su1 {
-            dst: map_write(dst, true),
-            rn: map_use(rn),
-            rm: map_use(rm),
-        },
-        MOp::Ldar { dst, base, size } => MOp::Ldar { dst: map_write(dst, false), base: map_use(base), size },
+        MOp::Sha256H { dst, rn, rm } => {
+            MOp::Sha256H { dst: map_write(dst, true), rn: map_use(rn), rm: map_use(rm) }
+        }
+        MOp::Sha256H2 { dst, rn, rm } => {
+            MOp::Sha256H2 { dst: map_write(dst, true), rn: map_use(rn), rm: map_use(rm) }
+        }
+        MOp::Sha256Su0 { dst, rn } => MOp::Sha256Su0 { dst: map_write(dst, true), rn: map_use(rn) },
+        MOp::Sha256Su1 { dst, rn, rm } => {
+            MOp::Sha256Su1 { dst: map_write(dst, true), rn: map_use(rn), rm: map_use(rm) }
+        }
+        MOp::Ldar { dst, base, size } => {
+            MOp::Ldar { dst: map_write(dst, false), base: map_use(base), size }
+        }
         MOp::Stlr { src, base, size } => MOp::Stlr { src: map_use(src), base: map_use(base), size },
         MOp::LseRmw { op, dst, val, base, size, acq, rel } => MOp::LseRmw {
             op,
@@ -1636,12 +1732,9 @@ fn remap_op_regs(
             acq,
             rel,
         },
-        MOp::Ldxr { dst, base, size, acq } => MOp::Ldxr {
-            dst: map_write(dst, false),
-            base: map_use(base),
-            size,
-            acq,
-        },
+        MOp::Ldxr { dst, base, size, acq } => {
+            MOp::Ldxr { dst: map_write(dst, false), base: map_use(base), size, acq }
+        }
         MOp::Stxr { status, src, base, size, rel } => MOp::Stxr {
             status: map_write(status, false),
             src: map_use(src),
@@ -1668,10 +1761,7 @@ fn remap_op_regs(
 
 #[inline]
 /// Builds a compact CSR `(offsets, data)` from `(key, value)` pairs for `key in 0..n_keys`.
-fn build_u32_csr(
-    n_keys: usize,
-    pairs: &[(u32, u32)],
-) -> Result<(Vec<u32>, Vec<u32>), MRaError> {
+fn build_u32_csr(n_keys: usize, pairs: &[(u32, u32)]) -> Result<(Vec<u32>, Vec<u32>), MRaError> {
     let len = n_keys.checked_add(1).ok_or(MRaError::FunctionTooLarge)?;
     let mut off = { Vec::from_iter(core::iter::repeat_n(0u32, len)) };
     for &(k, _) in pairs {
@@ -1743,7 +1833,9 @@ fn validate_live_ins(
                 && live_in_epoch.get(pb) != Some(&epoch)
             {
                 *live_in_epoch.get_mut(pb).ok_or(MRaError::FunctionTooLarge)? = epoch;
-                {  stack.push(pred); }
+                {
+                    stack.push(pred);
+                }
             }
         }
     }
@@ -1760,7 +1852,10 @@ fn validate_live_ins(
 ///
 /// `observe_live(g, blk_id, is_live_out)` is invoked once per newly discovered `(g, blk_id)` live-in
 /// (`false`) or live-out (`true`) fact; production callers pass a no-op closure.
-#[expect(clippy::too_many_arguments, reason = "internal sparse liveness kernel taking pre-linearized slices")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal sparse liveness kernel taking pre-linearized slices"
+)]
 fn compute_sparse_vreg_liveness_with(
     func: &MFunc,
     block_lin_range: &[(u32, u32)],
@@ -1793,7 +1888,7 @@ fn compute_sparse_vreg_liveness_with(
     let (def_off, def_blocks) = build_u32_csr(n_global, global_defs)?;
 
     // Reusable `O(n_blocks)` epoch scratch (zero per-vreg heap allocations).
-    let epochs = || { Vec::from_iter(core::iter::repeat_n(0u32, n_blocks)) };
+    let epochs = || Vec::from_iter(core::iter::repeat_n(0u32, n_blocks));
     let mut def_epoch = epochs();
     let mut live_in_epoch = epochs();
     let mut live_out_epoch = epochs();
@@ -1804,9 +1899,8 @@ fn compute_sparse_vreg_liveness_with(
     let mut def_and_live_out_pairs = { Vec::with_capacity(n_global) };
 
     let track_hot = !block_is_hot.is_empty();
-    let mut vreg_crosses_hot = {
-        Vec::from_iter(core::iter::repeat_n(false, if track_hot { n_global } else { 0 }))
-    };
+    let mut vreg_crosses_hot =
+        { Vec::from_iter(core::iter::repeat_n(false, if track_hot { n_global } else { 0 })) };
 
     let entry = func.block_order.first().copied();
     for g in 0..n_global {
@@ -1844,7 +1938,9 @@ fn compute_sparse_vreg_liveness_with(
                 if track_hot && slice_at(block_is_hot, bi, false) {
                     crosses_hot = true;
                 }
-                {  bfs_stack.push(MBlock(ub)); }
+                {
+                    bfs_stack.push(MBlock(ub));
+                }
             }
         }
 
@@ -1853,17 +1949,23 @@ fn compute_sparse_vreg_liveness_with(
         // Charge candidate expansion before reading any incoming edges.
         while let Some(blk) = bfs_stack.pop() {
             if let Some((bank, credits)) = limit {
-                let count = expansions.as_mut_slice().get_mut(to_idx(blk.0))
-                    .and_then(|counts| counts.get_mut(bank)).ok_or(MRaError::FunctionTooLarge)?;
+                let count = expansions
+                    .as_mut_slice()
+                    .get_mut(to_idx(blk.0))
+                    .and_then(|counts| counts.get_mut(bank))
+                    .ok_or(MRaError::FunctionTooLarge)?;
                 if usize::from(*count) == credits {
-                    *forced_spill.as_mut_slice().get_mut(g).ok_or(MRaError::FunctionTooLarge)? = true;
+                    *forced_spill.as_mut_slice().get_mut(g).ok_or(MRaError::FunctionTooLarge)? =
+                        true;
                     // Local ranges still describe every explicit operand.
                     // Discard incomplete propagation before transposition.
                     pass_blocks.truncate(pass_start);
                     def_and_live_out_pairs.truncate(def_start);
                     // Keep the unexpanded frontier, including this block, for
                     // the definition check. Already expanded blocks stay marked.
-                    {  bfs_stack.push(blk); }
+                    {
+                        bfs_stack.push(blk);
+                    }
                     break;
                 }
                 // Each bank has at most 32 architectural registers (2K <= 64).
@@ -1899,7 +2001,9 @@ fn compute_sparse_vreg_liveness_with(
                     if track_hot && slice_at(block_is_hot, pb, false) {
                         crosses_hot = true;
                     }
-                    {  bfs_stack.push(pred); }
+                    {
+                        bfs_stack.push(pred);
+                    }
                 }
             }
         }
@@ -1908,7 +2012,9 @@ fn compute_sparse_vreg_liveness_with(
         // use reaching entry lacks a definition on at least one path, even
         // if a backedge or another branch defines the same virtual register.
         // Entry may have already been popped before the budget ran out.
-        if budget.is_some() && entry.is_some_and(|b| live_in_epoch.as_slice().get(to_idx(b.0)) == Some(&epoch)) {
+        if budget.is_some()
+            && entry.is_some_and(|b| live_in_epoch.as_slice().get(to_idx(b.0)) == Some(&epoch))
+        {
             return Err(MRaError::UndefinedVReg { vreg: VReg(v_u32) });
         }
         if *forced_spill.as_slice().get(g).ok_or(MRaError::FunctionTooLarge)? {
@@ -1934,7 +2040,8 @@ fn compute_sparse_vreg_liveness_with(
     if pass_blocks.is_empty() {
         let mut pass_through_off = use_off;
         pass_through_off.as_mut_slice().fill(0);
-        let (def_lo_off, def_lo_vregs) = build_u32_csr(n_blocks, def_and_live_out_pairs.as_slice())?;
+        let (def_lo_off, def_lo_vregs) =
+            build_u32_csr(n_blocks, def_and_live_out_pairs.as_slice())?;
         return Ok(SparseVRegLiveness {
             forced_spill,
             def_lo_off,
@@ -1963,8 +2070,10 @@ fn compute_sparse_vreg_liveness_with(
     pass_blocks.clear();
     for g in 0..n_global {
         let start = to_idx(*pass_through_off.as_slice().get(g).ok_or(MRaError::FunctionTooLarge)?);
-        let end = to_idx(*pass_through_off.as_slice().get(g + 1).ok_or(MRaError::FunctionTooLarge)?);
-        *pass_through_off.as_mut_slice().get_mut(g).ok_or(MRaError::FunctionTooLarge)? = u32_of(pass_blocks.len()).ok_or(MRaError::FunctionTooLarge)?;
+        let end =
+            to_idx(*pass_through_off.as_slice().get(g + 1).ok_or(MRaError::FunctionTooLarge)?);
+        *pass_through_off.as_mut_slice().get_mut(g).ok_or(MRaError::FunctionTooLarge)? =
+            u32_of(pass_blocks.len()).ok_or(MRaError::FunctionTooLarge)?;
         let mut span: Option<(u32, u32)> = None;
         for &b in subslice(blocks.as_slice(), start, end) {
             let (ls, le) = *block_lin_range.get(to_idx(b)).ok_or(MRaError::FunctionTooLarge)?;
@@ -1975,7 +2084,9 @@ fn compute_sparse_vreg_liveness_with(
                     span = Some((first, hi));
                     continue;
                 }
-                { pass_blocks.push((first, last)); }
+                {
+                    pass_blocks.push((first, last));
+                }
             }
             span = Some((lo, hi));
         }
@@ -1983,7 +2094,8 @@ fn compute_sparse_vreg_liveness_with(
             pass_blocks.push(range);
         }
     }
-    *pass_through_off.as_mut_slice().get_mut(n_global).ok_or(MRaError::FunctionTooLarge)? = u32_of(pass_blocks.len()).ok_or(MRaError::FunctionTooLarge)?;
+    *pass_through_off.as_mut_slice().get_mut(n_global).ok_or(MRaError::FunctionTooLarge)? =
+        u32_of(pass_blocks.len()).ok_or(MRaError::FunctionTooLarge)?;
     let (def_lo_off, def_lo_vregs) = build_u32_csr(n_blocks, def_and_live_out_pairs.as_slice())?;
 
     Ok(SparseVRegLiveness {
@@ -1999,12 +2111,7 @@ fn compute_sparse_vreg_liveness_with(
 /// Seeds, uses and dead defs arrive in reverse half-point order. Shortening a
 /// definition changes only the start, so no insert can extend past the head's
 /// end or bridge a gap to its successor.
-fn range_list_add(
-    head: &mut u32,
-    nodes: &mut Vec<RangeNode>,
-    s: u32,
-    e: u32,
-) {
+fn range_list_add(head: &mut u32, nodes: &mut Vec<RangeNode>, s: u32, e: u32) {
     if let Some(front) = nodes.as_mut_slice().get_mut(to_idx(*head)) {
         if e.saturating_add(1) >= front.start {
             front.start = front.start.min(s);
@@ -2013,7 +2120,9 @@ fn range_list_add(
         }
     }
     let idx = u32_of(nodes.len()).unwrap_or(NONE_U32);
-    {  nodes.push(RangeNode { start: s, end: e, next: *head }); }
+    {
+        nodes.push(RangeNode { start: s, end: e, next: *head });
+    }
     *head = idx;
 }
 
@@ -2062,13 +2171,10 @@ impl SpillSlots {
         let slot_bytes = align;
         let rel = align_up(self.cur_rel_off, align)
             .ok_or(MRaError::InvalidSpillOffset { off: u32::MAX })?;
-        let abs_off = self
-            .base_off
-            .checked_add(rel)
-            .ok_or(MRaError::InvalidSpillOffset { off: u32::MAX })?;
-        let next_rel = rel
-            .checked_add(slot_bytes)
-            .ok_or(MRaError::InvalidSpillOffset { off: abs_off })?;
+        let abs_off =
+            self.base_off.checked_add(rel).ok_or(MRaError::InvalidSpillOffset { off: u32::MAX })?;
+        let next_rel =
+            rel.checked_add(slot_bytes).ok_or(MRaError::InvalidSpillOffset { off: abs_off })?;
         // The aligned frame end must fit too, even when the slot starts
         // below the offset limit. Reject before committing the allocation.
         align_up(next_rel, 16)
@@ -2081,8 +2187,7 @@ impl SpillSlots {
 
     #[inline]
     fn total_bytes_aligned16(&self) -> Result<u32, MRaError> {
-        align_up(self.cur_rel_off, 16)
-            .ok_or(MRaError::InvalidSpillOffset { off: self.cur_rel_off })
+        align_up(self.cur_rel_off, 16).ok_or(MRaError::InvalidSpillOffset { off: self.cur_rel_off })
     }
 }
 
@@ -2216,11 +2321,7 @@ impl RegWrites {
     ) -> Result<MRaOut, MRaError> {
         // The pool option only controls virtual assignments. An explicit
         // physical write to LR in a leaf still needs a save and restore.
-        let callee = if !has_calls {
-            CALLEE_SAVED_GPR_LEAF_LR_MASK
-        } else {
-            CALLEE_SAVED_GPR_MASK
-        };
+        let callee = if !has_calls { CALLEE_SAVED_GPR_LEAF_LR_MASK } else { CALLEE_SAVED_GPR_MASK };
         let body = RegSet(u64::from(self.gprs) | (u64::from(self.fps) << 32));
         let clobbered = if has_calls { body.union(call_mask).with(Reg(30)) } else { body };
         let spill_bytes = spills.total_bytes_aligned16()?;
@@ -2303,8 +2404,13 @@ impl RewriteOut {
 
     #[inline]
     fn mark_spill(&mut self, off: u32, flag: u8) -> Result<(), MRaError> {
-        let rel = off.checked_sub(self.spill_base_off).ok_or(MRaError::InvalidSpillOffset { off })?;
-        let slot = self.spill_flags.as_mut_slice().get_mut(to_idx(rel / 8)).ok_or(MRaError::InvalidSpillOffset { off })?;
+        let rel =
+            off.checked_sub(self.spill_base_off).ok_or(MRaError::InvalidSpillOffset { off })?;
+        let slot = self
+            .spill_flags
+            .as_mut_slice()
+            .get_mut(to_idx(rel / 8))
+            .ok_or(MRaError::InvalidSpillOffset { off })?;
         slot.set(flag);
         Ok(())
     }
@@ -2313,7 +2419,7 @@ impl RewriteOut {
     fn push(&mut self, op: MOp, flags: MInstFlags, vdef: u32, vuse: u32, note: u32) {
         // The checked block end rejects oversized output before it is published.
         self.writes.record(&op);
-        { 
+        {
             self.ops.push(op);
             self.flags.push(flags);
             self.vflag_def.push(vdef);
@@ -2332,20 +2438,39 @@ trait SpillEmitter {
     fn record_store(&mut self, off: u32) -> Result<(), MRaError>;
 
     fn emit_park_gpr_in_fp(&mut self, fp: PReg, gpr: PReg) {
-        self.spill_op(MOp::FpAlu {
-            op: FpAluOp::MovFromGpr, dst: MReg::P(fp), rn: MReg::P(gpr),
-            rm: None, ra: None, double: true,
-        }, MInstFlags::NONE);
+        self.spill_op(
+            MOp::FpAlu {
+                op: FpAluOp::MovFromGpr,
+                dst: MReg::P(fp),
+                rn: MReg::P(gpr),
+                rm: None,
+                ra: None,
+                double: true,
+            },
+            MInstFlags::NONE,
+        );
     }
 
     fn emit_unpark_gpr_from_fp(&mut self, gpr: PReg, fp: PReg) {
-        self.spill_op(MOp::FpAlu {
-            op: FpAluOp::MovToGpr, dst: MReg::P(gpr), rn: MReg::P(fp),
-            rm: None, ra: None, double: true,
-        }, MInstFlags::NONE);
+        self.spill_op(
+            MOp::FpAlu {
+                op: FpAluOp::MovToGpr,
+                dst: MReg::P(gpr),
+                rn: MReg::P(fp),
+                rm: None,
+                ra: None,
+                double: true,
+            },
+            MInstFlags::NONE,
+        );
     }
 
-    fn spill_addr(&mut self, off: u32, size: MemSize, addr_scratch: PReg) -> Result<AddrMode, MRaError> {
+    fn spill_addr(
+        &mut self,
+        off: u32,
+        size: MemSize,
+        addr_scratch: PReg,
+    ) -> Result<AddrMode, MRaError> {
         let base = MReg::P(self.spill_base());
         if spill_fits_direct(off, size) {
             let off = i32_of(off).ok_or(MRaError::InvalidSpillOffset { off })?;
@@ -2364,14 +2489,29 @@ trait SpillEmitter {
         Ok(AddrMode::BaseOff { base: scratch, off: i32::from(lo) })
     }
 
-    fn emit_spill_load(&mut self, dst: PReg, off: u32, size: MemSize, addr_scratch: PReg) -> Result<(), MRaError> {
+    fn emit_spill_load(
+        &mut self,
+        dst: PReg,
+        off: u32,
+        size: MemSize,
+        addr_scratch: PReg,
+    ) -> Result<(), MRaError> {
         self.record_load(off)?;
         let addr = self.spill_addr(off, size, addr_scratch)?;
-        self.spill_op(MOp::Ldr { dst: MReg::P(dst), addr, size, signed: false }, MInstFlags::MEM_READ);
+        self.spill_op(
+            MOp::Ldr { dst: MReg::P(dst), addr, size, signed: false },
+            MInstFlags::MEM_READ,
+        );
         Ok(())
     }
 
-    fn emit_spill_store(&mut self, src: PReg, off: u32, size: MemSize, addr_scratch: PReg) -> Result<(), MRaError> {
+    fn emit_spill_store(
+        &mut self,
+        src: PReg,
+        off: u32,
+        size: MemSize,
+        addr_scratch: PReg,
+    ) -> Result<(), MRaError> {
         self.record_store(off)?;
         let addr = self.spill_addr(off, size, addr_scratch)?;
         self.spill_op(MOp::Str { src: MReg::P(src), addr, size }, MInstFlags::MEM_WRITE);
@@ -2384,7 +2524,11 @@ trait SpillEmitter {
         }
         let op = match (dst, src) {
             (PReg::V(_), PReg::V(_)) => MOp::VecAlu {
-                op: VecAluOp::Mov, dst: MReg::P(dst), rn: MReg::P(src), rm: None, elem_size: 0,
+                op: VecAluOp::Mov,
+                dst: MReg::P(dst),
+                rn: MReg::P(src),
+                rm: None,
+                elem_size: 0,
             },
             (PReg::Sp, PReg::Gpr(_)) | (PReg::Gpr(_), PReg::Sp) => {
                 MOp::MovSp { dst: MReg::P(dst), src: MReg::P(src) }
@@ -2392,8 +2536,10 @@ trait SpillEmitter {
             (PReg::Gpr(_) | PReg::Xzr, PReg::Gpr(_) | PReg::Xzr) => {
                 MOp::Mov { dst: MReg::P(dst), src: MReg::P(src), wide: true }
             }
-            (PReg::V(_) | PReg::Nzcv, _) | (_, PReg::V(_) | PReg::Nzcv)
-            | (PReg::Sp, PReg::Sp | PReg::Xzr) | (PReg::Xzr, PReg::Sp) => {
+            (PReg::V(_) | PReg::Nzcv, _)
+            | (_, PReg::V(_) | PReg::Nzcv)
+            | (PReg::Sp, PReg::Sp | PReg::Xzr)
+            | (PReg::Xzr, PReg::Sp) => {
                 return Err(MRaError::InvalidParallelCopy { inst });
             }
         };
@@ -2433,10 +2579,14 @@ impl RewriteOut {
         // is_rematerializable_def admitted a single pure definition with
         // invariant physical inputs. Use the same exhaustive opcode mapping as
         // the normal rewrite so a newly admitted opcode cannot disappear.
-        let def_op = *orig_ops.get(di).ok_or(MRaError::InputMalformed(MVerifyError::ColumnLengthMismatch))?;
+        let def_op = *orig_ops
+            .get(di)
+            .ok_or(MRaError::InputMalformed(MVerifyError::ColumnLengthMismatch))?;
         let rewritten = remap_op_regs(def_op, |reg| reg, |_, _| MReg::P(dst));
         // Eligibility requires a note-free definition.
-        let head = *orig_note_idx.get(di).ok_or(MRaError::InputMalformed(MVerifyError::ColumnLengthMismatch))?;
+        let head = *orig_note_idx
+            .get(di)
+            .ok_or(MRaError::InputMalformed(MVerifyError::ColumnLengthMismatch))?;
         self.push(rewritten, MInstFlags::REMATERIALIZABLE, NO_VFLAG, NO_VFLAG, head);
         Ok(())
     }
@@ -2562,8 +2712,7 @@ fn parallel_copy_pairs(
     inst: MInst,
 ) -> Result<&[(MReg, MReg)], MRaError> {
     let end = start.checked_add(u32::from(len)).ok_or(MRaError::InvalidParallelCopy { inst })?;
-    pairs.get(to_idx(start)..to_idx(end))
-        .ok_or(MRaError::InvalidParallelCopy { inst })
+    pairs.get(to_idx(start)..to_idx(end)).ok_or(MRaError::InvalidParallelCopy { inst })
 }
 
 /// Resolve the parallel assignment before sharing the fast allocator's scheduler.
@@ -2592,7 +2741,9 @@ fn lower_parallel_copy(
             return Err(MRaError::InvalidParallelCopy { inst });
         }
         // Keep identities until the scheduler checks for duplicate destinations.
-        {  pending.push((dst, src)); }
+        {
+            pending.push((dst, src));
+        }
     }
 
     mra_fast::lower_parallel_copy_locs(inst, pending, workspace, protected, |dst, src, live| {
@@ -2697,11 +2848,14 @@ fn rewrite_single_inst(
     if let Some(e) = error {
         return Err(e);
     }
-    let reads = reads.get(..reads.iter().take_while(|&&v| v != NONE_U32).count()).ok_or(exhausted)?;
-    let writes = writes.get(..writes.iter().take_while(|&&v| v != NONE_U32).count()).ok_or(exhausted)?;
+    let reads =
+        reads.get(..reads.iter().take_while(|&&v| v != NONE_U32).count()).ok_or(exhausted)?;
+    let writes =
+        writes.get(..writes.iter().take_while(|&&v| v != NONE_U32).count()).ok_or(exhausted)?;
     if def_count == 1 {
         if let Some(&v) = writes.first() {
-            if matches!(*alloc_loc.get(to_idx(v)).ok_or(MRaError::FunctionTooLarge)?, AllocLoc::Remat { def_inst } if def_inst == inst.0) {
+            if matches!(*alloc_loc.get(to_idx(v)).ok_or(MRaError::FunctionTooLarge)?, AllocLoc::Remat { def_inst } if def_inst == inst.0)
+            {
                 return Ok(());
             }
         }
@@ -2730,7 +2884,12 @@ fn rewrite_single_inst(
             if !is_read && matches!(op, MOp::Stxr { .. }) {
                 busy |= inputs;
             }
-            let sc = if vreg_meta.get(to_idx(id)).ok_or(MRaError::UndefinedVReg { vreg: VReg(id) })?.bank == RegBank::Fp {
+            let sc = if vreg_meta
+                .get(to_idx(id))
+                .ok_or(MRaError::UndefinedVReg { vreg: VReg(id) })?
+                .bank
+                == RegBank::Fp
+            {
                 copy_fp_scratch(inst, busy)?
             } else if busy & preg_mask(PReg::X16) == 0 {
                 PReg::X16
@@ -2750,8 +2909,12 @@ fn rewrite_single_inst(
                     }
                     gpr
                 } else {
-                    let gpr = DEFAULT_GPR_SCRATCH.iter().copied().map(PReg::Gpr)
-                        .find(|&p| busy & preg_mask(p) == 0).ok_or(exhausted)?;
+                    let gpr = DEFAULT_GPR_SCRATCH
+                        .iter()
+                        .copied()
+                        .map(PReg::Gpr)
+                        .find(|&p| busy & preg_mask(p) == 0)
+                        .ok_or(exhausted)?;
                     let fp = copy_fp_scratch(inst, busy | inputs)?;
                     fixed |= preg_mask(fp);
                     parked = Some((gpr, fp));
@@ -2775,7 +2938,9 @@ fn rewrite_single_inst(
     let mut live = fixed;
     for bank in [RegBank::Fp, RegBank::Gpr] {
         for &id in reads {
-            if vreg_meta.get(to_idx(id)).ok_or(MRaError::UndefinedVReg { vreg: VReg(id) })?.bank != bank {
+            if vreg_meta.get(to_idx(id)).ok_or(MRaError::UndefinedVReg { vreg: VReg(id) })?.bank
+                != bank
+            {
                 continue;
             }
             let sc = bound(id).ok_or(exhausted)?;
@@ -2804,15 +2969,25 @@ fn rewrite_single_inst(
     live = fixed | outputs;
     for bank in [RegBank::Gpr, RegBank::Fp] {
         for &id in writes {
-            if vreg_meta.get(to_idx(id)).ok_or(MRaError::UndefinedVReg { vreg: VReg(id) })?.bank != bank {
+            if vreg_meta.get(to_idx(id)).ok_or(MRaError::UndefinedVReg { vreg: VReg(id) })?.bank
+                != bank
+            {
                 continue;
             }
             let sc = bound(id).ok_or(exhausted)?;
-            let AllocLoc::Spill { off, size } = *alloc_loc.get(to_idx(id)).ok_or(MRaError::UndefinedVReg { vreg: VReg(id) })? else {
+            let AllocLoc::Spill { off, size } =
+                *alloc_loc.get(to_idx(id)).ok_or(MRaError::UndefinedVReg { vreg: VReg(id) })?
+            else {
                 return Err(MRaError::UndefinedVReg { vreg: VReg(id) });
             };
-            emit_copy_loc(out, inst, CopyLoc::Spill { off, size }, CopyLoc::Reg(sc), live,
-                |_, _, _| Err(MRaError::InvalidParallelCopy { inst }))?;
+            emit_copy_loc(
+                out,
+                inst,
+                CopyLoc::Spill { off, size },
+                CopyLoc::Reg(sc),
+                live,
+                |_, _, _| Err(MRaError::InvalidParallelCopy { inst }),
+            )?;
             live &= !preg_mask(sc);
         }
     }
@@ -2871,7 +3046,9 @@ fn propagate_phys(
             f.set(BlockRaFlags::IN_ORDER);
             if slice_at(send, b, 0) != 0 && !f.has(BlockRaFlags::IN_WORKLIST) {
                 f.set(BlockRaFlags::IN_WORKLIST);
-                {  worklist.push(blk); }
+                {
+                    worklist.push(blk);
+                }
             }
         }
     }
@@ -2913,7 +3090,9 @@ fn propagate_phys(
                 slice_set(send, i, sent | fresh);
                 if !f.has(BlockRaFlags::IN_WORKLIST) {
                     f.set(BlockRaFlags::IN_WORKLIST);
-                    {  worklist.push(next); }
+                    {
+                        worklist.push(next);
+                    }
                 }
             }
         }
@@ -2924,10 +3103,7 @@ fn propagate_phys(
 /// Allocates physical AArch64 registers for an SSA [`MFunc`], lowering all [`VReg`]s and
 /// [`MOp::ParallelCopy`]s in place, setting `func.is_ssa = false`, and returning exact
 /// [`CallClobbers`], callee-saved register masks, stack spill size, and telemetry.
-pub fn allocate_mfunc(
-    func: &mut MFunc,
-    opts: MRaOpts<'_>,
-) -> Result<MRaOut, MRaError> {
+pub fn allocate_mfunc(func: &mut MFunc, opts: MRaOpts<'_>) -> Result<MRaOut, MRaError> {
     allocate_mfunc_with::<false>(func, opts, |_, _, _, _, _| {})
 }
 
@@ -2994,10 +3170,13 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     {
         let mut stack = Vec::new();
         for &block in func.block_order.iter() {
-            let rank = block_ord_pos.get_mut(to_idx(block.0))
+            let rank = block_ord_pos
+                .get_mut(to_idx(block.0))
                 .ok_or(MRaError::InputMalformed(MVerifyError::BlockOutOfBounds { block }))?;
             if *rank != NONE_U32 {
-                return Err(MRaError::InputMalformed(MVerifyError::DuplicateBlockInOrder { block }));
+                return Err(MRaError::InputMalformed(MVerifyError::DuplicateBlockInOrder {
+                    block,
+                }));
             }
             *rank = 0;
         }
@@ -3007,7 +3186,8 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
             }
             stack.push((root, false));
             while let Some((block, leaving)) = stack.pop() {
-                let rank = block_ord_pos.get_mut(to_idx(block.0)).ok_or(MRaError::FunctionTooLarge)?;
+                let rank =
+                    block_ord_pos.get_mut(to_idx(block.0)).ok_or(MRaError::FunctionTooLarge)?;
                 if leaving {
                     *rank = 2;
                     continue;
@@ -3020,13 +3200,20 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                 stack.push((block, true));
                 for &succ in func.block_succs(block).iter().rev() {
                     // An edge to a completed sibling in a diamond is not a loop.
-                    let state = *block_ord_pos.get(to_idx(succ.0)).ok_or(MRaError::FunctionTooLarge)?;
+                    let state =
+                        *block_ord_pos.get(to_idx(succ.0)).ok_or(MRaError::FunctionTooLarge)?;
                     if state == 1 {
-                        block_flags.get_mut(to_idx(block.0)).ok_or(MRaError::FunctionTooLarge)?.set(BlockRaFlags::HAS_BACKEDGE);
+                        block_flags
+                            .get_mut(to_idx(block.0))
+                            .ok_or(MRaError::FunctionTooLarge)?
+                            .set(BlockRaFlags::HAS_BACKEDGE);
                         if block_raw_weight(opts.block_weights, block) > COLD_EXIT_WEIGHT_MAX
                             && block_raw_weight(opts.block_weights, succ) >= HOT_BLOCK_WEIGHT_MIN
                         {
-                            block_flags.get_mut(to_idx(block.0)).ok_or(MRaError::FunctionTooLarge)?.set(BlockRaFlags::HOT_BACKEDGE);
+                            block_flags
+                                .get_mut(to_idx(block.0))
+                                .ok_or(MRaError::FunctionTooLarge)?
+                                .set(BlockRaFlags::HOT_BACKEDGE);
                         }
                     } else if state == 0 {
                         stack.push((succ, false));
@@ -3038,7 +3225,8 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
 
     for (ord_pos, &blk) in preorder.iter().enumerate() {
         let b = to_idx(blk.0);
-        *block_ord_pos.get_mut(b).ok_or(MRaError::FunctionTooLarge)? = u32_of(ord_pos).ok_or(MRaError::FunctionTooLarge)?;
+        *block_ord_pos.get_mut(b).ok_or(MRaError::FunctionTooLarge)? =
+            u32_of(ord_pos).ok_or(MRaError::FunctionTooLarge)?;
         let lin_s = u32_of(lin_to_orig.len()).ok_or(MRaError::FunctionTooLarge)?;
         // Incoming arguments reach uses in the entry block and, unless killed
         // by a call here, successors even when no instruction writes them.
@@ -3051,7 +3239,9 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
         let (orig_s, orig_e) = slice_at(&func.block_insts, b, (0, 0));
         if orig_s > orig_e || to_idx(orig_e) > func.ops.len() {
             return Err(MRaError::InputMalformed(MVerifyError::InvalidBlockRange {
-                block: blk, start: orig_s, end: orig_e,
+                block: blk,
+                start: orig_s,
+                end: orig_e,
             }));
         }
         for orig in to_idx(orig_s)..to_idx(orig_e) {
@@ -3106,7 +3296,8 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
         slice_set(block_phys_kill, b, kill);
     }
 
-    let max_half_pt = lin_to_orig.len()
+    let max_half_pt = lin_to_orig
+        .len()
         .checked_mul(2)
         .and_then(|x| x.checked_add(2))
         .ok_or(MRaError::FunctionTooLarge)?;
@@ -3120,8 +3311,13 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // -------------------------------------------------------------------------
     let mut worklist = { Vec::with_capacity(func.block_order.len()) };
     propagate_phys(
-        func, LivenessPhase::PhysDefReach, phys_reach_out, block_phys_kill,
-        phys_reach_in, block_flags, &mut worklist,
+        func,
+        LivenessPhase::PhysDefReach,
+        phys_reach_out,
+        block_phys_kill,
+        phys_reach_in,
+        block_flags,
+        &mut worklist,
     )?;
 
     // Only calls and returns carry implicit uses. Phase 3 traverses these same
@@ -3171,7 +3367,8 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                 continue;
             };
             let fl = slice_at(&func.flags, orig, MInstFlags::NONE);
-            let use_point = u32_of(p).and_then(|p| p.checked_mul(2)).ok_or(MRaError::FunctionTooLarge)?;
+            let use_point =
+                u32_of(p).and_then(|p| p.checked_mul(2)).ok_or(MRaError::FunctionTooLarge)?;
             let mut invalid = None;
             visit_op_uses(op, &func.copy_pairs, |r| {
                 if let MReg::V(v) = r {
@@ -3226,7 +3423,8 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
             });
             if let Some(vreg) = invalid {
                 return Err(MRaError::InputMalformed(MVerifyError::VRegOutOfBounds {
-                    inst: MInst(orig_u32), vreg,
+                    inst: MInst(orig_u32),
+                    vreg,
                 }));
             }
         }
@@ -3263,7 +3461,13 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     }
 
     propagate_phys(
-        func, LivenessPhase::PhysLive, p_live_in, p_def, p_live_out, block_flags, &mut worklist,
+        func,
+        LivenessPhase::PhysLive,
+        p_live_in,
+        p_def,
+        p_live_out,
+        block_flags,
+        &mut worklist,
     )?;
     drop(worklist);
 
@@ -3293,7 +3497,16 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // Unified sparse per-global-`VReg` backward CFG BFS (`O(n_blocks)` scratch, zero dense
     // `n_blocks * n_global_vregs` matrices).
     let sparse_liveness = compute_sparse_vreg_liveness_with(
-        func, block_lin_range, block_ord_pos, &preorder, hot_slice, &global_to_vreg, &upward_uses, &global_defs, Some((&*vreg_meta, &pools)), |_, _, _| {}
+        func,
+        block_lin_range,
+        block_ord_pos,
+        &preorder,
+        hot_slice,
+        &global_to_vreg,
+        &upward_uses,
+        &global_defs,
+        Some((&*vreg_meta, &pools)),
+        |_, _, _| {},
     )?;
 
     // -------------------------------------------------------------------------
@@ -3303,12 +3516,8 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     let mut live_through = alloc::vec![0u64; func.ops.len()];
     let mut busy = alloc::vec![0u64; max_half_pt];
 
-    let mut vreg_range_nodes = {
-        Vec::with_capacity(n_vregs.saturating_mul(2))
-    };
-    let mut raw_copy_edges = {
-        Vec::with_capacity(func.copy_pairs.len().saturating_add(16))
-    };
+    let mut vreg_range_nodes = { Vec::with_capacity(n_vregs.saturating_mul(2)) };
+    let mut raw_copy_edges = { Vec::with_capacity(func.copy_pairs.len().saturating_add(16)) };
 
     // Single reverse pass over the DFS order constructs exact multi-range intervals with holes.
     for &blk in preorder.iter().rev() {
@@ -3354,7 +3563,9 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
             let (op_pu, op_pd) = explicit_phys_masks(op, &func.copy_pairs);
             let call = is_call_op(op, fl);
             let implicit = if call || matches!(*op, MOp::Ret) {
-                implicit_uses.pop().ok_or(MRaError::InputMalformed(MVerifyError::ColumnLengthMismatch))?
+                implicit_uses
+                    .pop()
+                    .ok_or(MRaError::InputMalformed(MVerifyError::ColumnLengthMismatch))?
             } else {
                 0
             };
@@ -3370,7 +3581,8 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
             // A fixed Stxr status must also exclude virtual src/base operands
             // that die here. It is not a use propagated to earlier points.
             let early = matches!(*op, MOp::Stxr { .. });
-            *busy.get_mut(to_idx(use_pt)).ok_or(MRaError::FunctionTooLarge)? = p_live | if early { op_pd } else { 0 };
+            *busy.get_mut(to_idx(use_pt)).ok_or(MRaError::FunctionTooLarge)? =
+                p_live | if early { op_pd } else { 0 };
 
             // 2. Virtual defs FIRST (backward order: shorten active range to `def_pt`).
             //    `Stxr` status register is architecturally early-clobber (must not alias `src`/`base`).
@@ -3379,7 +3591,12 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                 if let MReg::V(v) = r {
                     let vi = to_idx(v.0);
                     if let Some(head) = vreg_range_heads.get_mut(vi) {
-                        range_list_shorten_def(head, &mut vreg_range_nodes, blk_start_pt, eff_def_pt);
+                        range_list_shorten_def(
+                            head,
+                            &mut vreg_range_nodes,
+                            blk_start_pt,
+                            eff_def_pt,
+                        );
                     }
                     if let Some(meta) = vreg_meta.get_mut(vi) {
                         meta.def_count = meta.def_count.saturating_add(1);
@@ -3415,14 +3632,7 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
             });
 
             // 4. Coalescing hints from `Mov`, `FpAlu::Mov`, `VecAlu::Mov`, and `ParallelCopy`.
-            collect_copy_hints(
-                op,
-                &func.copy_pairs,
-                eff_w,
-                edge,
-                vreg_meta,
-                &mut raw_copy_edges,
-            );
+            collect_copy_hints(op, &func.copy_pairs, eff_w, edge, vreg_meta, &mut raw_copy_edges);
         }
     }
 
@@ -3442,17 +3652,21 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
             if let Some(
                 &MOp::LogicalImm { dst: MReg::V(vd), rn: MReg::V(vs), .. }
                 | &MOp::Ubfm { dst: MReg::V(vd), rn: MReg::V(vs), .. },
-            ) = func.ops.get(di) {
+            ) = func.ops.get(di)
+            {
                 if to_idx(vd.0) != vi || vd == vs {
                     continue;
                 }
                 let si = to_idx(vs.0);
-                if vreg_meta.get(si).is_some_and(|smeta| smeta.use_count == 1
-                    && smeta.fixed_hint_reg != NO_REG
-                    && smeta.bank == meta.bank)
-                {
+                if vreg_meta.get(si).is_some_and(|smeta| {
+                    smeta.use_count == 1
+                        && smeta.fixed_hint_reg != NO_REG
+                        && smeta.bank == meta.bank
+                }) {
                     let w = block_eff_weight(opts.block_weights, MBlock(meta.def_block));
-                    {  raw_copy_edges.push((vd.0, vs.0, w)); }
+                    {
+                        raw_copy_edges.push((vd.0, vs.0, w));
+                    }
                 }
             }
         }
@@ -3460,7 +3674,8 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
 
     // Compact `vreg_range_heads` merged with pass-through `live_out` spans into contiguous CSR
     // `vreg_ranges`, and populate endpoints, spill penalties, interference and allocation flags.
-    let range_capacity = vreg_range_nodes.len().saturating_add(sparse_liveness.pass_through_ranges.len());
+    let range_capacity =
+        vreg_range_nodes.len().saturating_add(sparse_liveness.pass_through_ranges.len());
     let mut vreg_ranges = Vec::<(u32, u32)>::with_capacity(range_capacity);
     for vi in 0..n_vregs {
         let start_idx = u32_of(vreg_ranges.len()).ok_or(MRaError::FunctionTooLarge)?;
@@ -3628,7 +3843,11 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
             let vi = to_idx(*global_to_vreg.get(g).ok_or(MRaError::FunctionTooLarge)?);
             let loc = alloc_loc.get_mut(vi).ok_or(MRaError::FunctionTooLarge)?;
             if *loc == AllocLoc::Unassigned {
-                super::mra_chordal::spill(*vreg_meta.get(vi).ok_or(MRaError::FunctionTooLarge)?, loc, &mut spills)?;
+                super::mra_chordal::spill(
+                    *vreg_meta.get(vi).ok_or(MRaError::FunctionTooLarge)?,
+                    loc,
+                    &mut spills,
+                )?;
                 stats.chordal.spills_inserted += 1;
             }
         }
@@ -3648,7 +3867,16 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     let (use_offsets, use_points) = build_u32_csr(n_vregs, &uses)?;
     drop(uses);
     super::mra_chordal::allocate::<PLANT_SKIP_CONFLICT_EDGE>(
-        use_offsets.as_slice(), use_points.as_slice(), raw_copy_edges.as_slice(), vreg_meta, &vreg_ranges, max_half_pt, &pools, alloc_loc, &mut spills, &mut stats
+        use_offsets.as_slice(),
+        use_points.as_slice(),
+        raw_copy_edges.as_slice(),
+        vreg_meta,
+        &vreg_ranges,
+        max_half_pt,
+        &pools,
+        alloc_loc,
+        &mut spills,
+        &mut stats,
     )?;
     observe(func, vreg_meta, &vreg_ranges, alloc_loc, block_lin_range);
     drop(use_offsets);
@@ -3675,7 +3903,11 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                         break;
                     }
                     if site.cold && site.clobbers.clobbered.0 & u64::from(bit) != 0 {
-                        let orig = to_idx(*lin_to_orig.get(to_idx(site.def_pt / 2)).ok_or(MRaError::FunctionTooLarge)?);
+                        let orig = to_idx(
+                            *lin_to_orig
+                                .get(to_idx(site.def_pt / 2))
+                                .ok_or(MRaError::FunctionTooLarge)?,
+                        );
                         let saved = cold_saves.get_mut(orig).ok_or(MRaError::FunctionTooLarge)?;
                         *saved |= bit;
                         // No two calls' local saves overlap. Reuse slots by register rank.
@@ -3712,7 +3944,10 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // Phase 5: Rewrite Every Block (ParallelCopy Lowering + Spills/Remats)
     // -------------------------------------------------------------------------
     let mut out = RewriteOut::new(
-        func.ops.len().saturating_add(to_idx(spills.count).saturating_mul(3)), opts.spill_base_off, opts.spill_base_reg, spills.cur_rel_off
+        func.ops.len().saturating_add(to_idx(spills.count).saturating_mul(3)),
+        opts.spill_base_off,
+        opts.spill_base_reg,
+        spills.cur_rel_off,
     );
     let mut new_block_insts = alloc::vec![(0u32, 0u32); n_blocks];
 
@@ -3737,7 +3972,9 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                 let inst = MInst(u32_of(orig).unwrap_or(NONE_U32));
                 lower_parallel_copy(
                     inst,
-                    *live_through.get(orig).ok_or(MRaError::FunctionTooLarge)? | u64::from(opts.reserved_gprs) | preg_mask(opts.spill_base_reg),
+                    *live_through.get(orig).ok_or(MRaError::FunctionTooLarge)?
+                        | u64::from(opts.reserved_gprs)
+                        | preg_mask(opts.spill_base_reg),
                     parallel_copy_pairs(&func.copy_pairs, start, len, inst)?,
                     alloc_loc,
                     vreg_meta,
@@ -3799,7 +4036,7 @@ pub(super) fn allocate_mfunc_with<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // -------------------------------------------------------------------------
     out.writes.check_sp_base(func, opts, &spills)?;
     // The rewrite buffers now own the old columns.
-    { 
+    {
         core::mem::swap(&mut func.ops, &mut out.ops);
         core::mem::swap(&mut func.flags, &mut out.flags);
         core::mem::swap(&mut func.vflag_def, &mut out.vflag_def);
@@ -3830,8 +4067,11 @@ fn collect_copy_hints(
             }
             let di = to_idx(vd.0);
             let si = to_idx(vs.0);
-            if matches!((vreg_meta.get(di), vreg_meta.get(si)), (Some(dm), Some(sm)) if dm.bank == sm.bank) {
-                {  raw_copy_edges.push((vd.0, vs.0, v_w)); }
+            if matches!((vreg_meta.get(di), vreg_meta.get(si)), (Some(dm), Some(sm)) if dm.bank == sm.bank)
+            {
+                {
+                    raw_copy_edges.push((vd.0, vs.0, v_w));
+                }
             }
         }
         (MReg::V(v), MReg::P(p)) | (MReg::P(p), MReg::V(v)) => {
@@ -3841,7 +4081,8 @@ fn collect_copy_hints(
                     (RegBank::Gpr, PReg::Gpr(hw)) | (RegBank::Fp, PReg::V(hw)) => {
                         meta.add_fixed_hint(hw, p_w);
                     }
-                    (RegBank::Fp, PReg::Gpr(_)) | (RegBank::Gpr, PReg::V(_))
+                    (RegBank::Fp, PReg::Gpr(_))
+                    | (RegBank::Gpr, PReg::V(_))
                     | (RegBank::Gpr | RegBank::Fp, PReg::Sp | PReg::Nzcv | PReg::Xzr) => {}
                 }
             }
@@ -3850,8 +4091,8 @@ fn collect_copy_hints(
     };
 
     if let MOp::Mov { dst, src, .. }
-        | MOp::FpAlu { op: FpAluOp::Mov, dst, rn: src, .. }
-        | MOp::VecAlu { op: VecAluOp::Mov, dst, rn: src, .. } = *op
+    | MOp::FpAlu { op: FpAluOp::Mov, dst, rn: src, .. }
+    | MOp::VecAlu { op: VecAluOp::Mov, dst, rn: src, .. } = *op
     {
         let v_w = eff_w.saturating_mul(2);
         let p_w = eff_w.saturating_mul(4);
@@ -3896,11 +4137,7 @@ pub mod fixtures {
 
     // Most fixtures return a single integer in X0.
     pub fn new_ssa(os: Os) -> MFunc {
-        MFunc::new(MFuncOpts {
-            os,
-            is_ssa: true,
-            ret_live_gprs: VOID_RET_LIVE_GPRS | 1,
-        })
+        MFunc::new(MFuncOpts { os, is_ssa: true, ret_live_gprs: VOID_RET_LIVE_GPRS | 1 })
     }
 }
 
@@ -3910,12 +4147,9 @@ mod tests {
     use alloc::vec::Vec;
     use blaze_tier::{CallClobbers, Os, Reg, RegSet};
 
-    use super::{MRaOpts, allocate_mfunc, mov_imm_inst_cost};
-    use crate::mfunc::{
-        MCond, MFunc, MInstFlags, MOp, MReg, PReg,
-        VReg, VRegClass, mverify,
-    };
     use super::fixtures::{VOID_RET_LIVE_GPRS, new_ssa};
+    use super::{MRaOpts, allocate_mfunc, mov_imm_inst_cost};
+    use crate::mfunc::{MCond, MFunc, MInstFlags, MOp, MReg, PReg, VReg, VRegClass, mverify};
 
     #[test]
     fn worklist_covers_each_physical_register_per_block() {
@@ -3928,7 +4162,10 @@ mod tests {
         let entry = f.new_block(false);
         let vreg = f.alloc_vreg(VRegClass::Gpr64);
         f.begin_block(entry);
-        f.push_parallel_copy(&[(MReg::gpr(0), MReg::V(vreg)), (MReg::V(vreg), MReg::gpr(1))], MInstFlags::NONE);
+        f.push_parallel_copy(
+            &[(MReg::gpr(0), MReg::V(vreg)), (MReg::V(vreg), MReg::gpr(1))],
+            MInstFlags::NONE,
+        );
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(entry);
         assert_eq!(
@@ -3939,24 +4176,30 @@ mod tests {
     }
 
     #[test]
-    fn sfi_state_stays_pinned_even_when_the_caller_leaves_it_available() -> Result<(), super::MRaError> {
+    fn sfi_state_stays_pinned_even_when_the_caller_leaves_it_available()
+    -> Result<(), super::MRaError> {
         // X23..X28 are the only candidates offered. All three allocators must use X28.
         for forward in [None, Some(false), Some(true)] {
             let mut f = new_ssa(Os::Linux);
             let block = f.new_block(false);
             let tmp = MReg::V(f.alloc_vreg(VRegClass::Gpr64));
             f.begin_block(block);
-            f.push_inst(MOp::AddImm {
-                dst: tmp, rn: MReg::gpr(0), imm12: 1, shift12: false, wide: true, sets_flags: false,
-            }, MInstFlags::NONE);
+            f.push_inst(
+                MOp::AddImm {
+                    dst: tmp,
+                    rn: MReg::gpr(0),
+                    imm12: 1,
+                    shift12: false,
+                    wide: true,
+                    sets_flags: false,
+                },
+                MInstFlags::NONE,
+            );
             f.push_inst(MOp::Mov { dst: MReg::gpr(0), src: tmp, wide: true }, MInstFlags::NONE);
             f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
             f.end_block(block);
-            let opts = MRaOpts {
-                reserved_gprs: 0x0078_ffff,
-                verify_ir: true,
-                ..MRaOpts::default()
-            };
+            let opts =
+                MRaOpts { reserved_gprs: 0x0078_ffff, verify_ir: true, ..MRaOpts::default() };
             let out = match forward {
                 None => allocate_mfunc(&mut f, opts)?,
                 Some(false) => super::allocate_mfunc_fast(&mut f, opts)?,
@@ -3981,7 +4224,9 @@ mod tests {
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(entry);
         let opts = MRaOpts { verify_ir: false, ..MRaOpts::default() };
-        for spill_base_reg in [PReg::X16, PReg::X17, PReg::X23, PReg::X26, PReg::X27, PReg::Gpr(32), PReg::V(0)] {
+        for spill_base_reg in
+            [PReg::X16, PReg::X17, PReg::X23, PReg::X26, PReg::X27, PReg::Gpr(32), PReg::V(0)]
+        {
             assert_eq!(
                 must_err(allocate_mfunc(&mut f, MRaOpts { spill_base_reg, ..opts })),
                 super::MRaError::InvalidSpillOffset { off: 0 },
@@ -4011,13 +4256,20 @@ mod tests {
         f.rebuild_cfg();
         let mut flags = [BlockRaFlags::NONE; 3];
         let mut work = Vec::new();
-        for (phase, expected) in [
-            (LivenessPhase::PhysDefReach, [2u64, 3, 2]),
-            (LivenessPhase::PhysLive, [2, 3, 3]),
-        ] {
+        for (phase, expected) in
+            [(LivenessPhase::PhysDefReach, [2u64, 3, 2]), (LivenessPhase::PhysLive, [2, 3, 3])]
+        {
             let mut sent = [3, 0, 0];
             let mut received = [0; 3];
-            must_ok(propagate_phys(&f, phase, &mut sent, &[0, 1, 0], &mut received, &mut flags, &mut work));
+            must_ok(propagate_phys(
+                &f,
+                phase,
+                &mut sent,
+                &[0, 1, 0],
+                &mut received,
+                &mut flags,
+                &mut work,
+            ));
             assert_eq!(received, expected);
             assert!(work.is_empty());
         }
@@ -4030,10 +4282,18 @@ mod tests {
         let block = f.new_block(false);
         let tmp = MReg::V(f.alloc_vreg(VRegClass::Gpr64));
         f.begin_block(block);
-        f.push_inst(MOp::Mov { dst: MReg::gpr(9), src: MReg::gpr(0), wide: true }, MInstFlags::NONE);
+        f.push_inst(
+            MOp::Mov { dst: MReg::gpr(9), src: MReg::gpr(0), wide: true },
+            MInstFlags::NONE,
+        );
         f.push_inst(
             MOp::AddImm {
-                dst: tmp, rn: MReg::gpr(1), imm12: 1, shift12: false, wide: true, sets_flags: false,
+                dst: tmp,
+                rn: MReg::gpr(1),
+                imm12: 1,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
             },
             MInstFlags::NONE,
         );
@@ -4062,8 +4322,14 @@ mod tests {
             f.begin_block(entry);
             let call = f.push_inst(
                 MOp::RawWord {
-                    word: 0x9400_0000, defs_gpr, uses_gpr: 0, defs_fp: 0, uses_fp: 0,
-                    writes_flags: true, reads_flags: false, is_mem_barrier: true,
+                    word: 0x9400_0000,
+                    defs_gpr,
+                    uses_gpr: 0,
+                    defs_fp: 0,
+                    uses_fp: 0,
+                    writes_flags: true,
+                    reads_flags: false,
+                    is_mem_barrier: true,
                 },
                 MInstFlags::CALL,
             );
@@ -4072,7 +4338,12 @@ mod tests {
             f.begin_block(exit);
             f.push_inst(
                 MOp::AddImm {
-                    dst: tmp, rn: MReg::gpr(9), imm12: 1, shift12: false, wide: true, sets_flags: false,
+                    dst: tmp,
+                    rn: MReg::gpr(9),
+                    imm12: 1,
+                    shift12: false,
+                    wide: true,
+                    sets_flags: false,
                 },
                 MInstFlags::NONE,
             );
@@ -4114,9 +4385,10 @@ mod tests {
             let bound = must_ok(BoundCallClobbers::bind(&f, &rows[..n]));
             assert_eq!(bound.checked(0, block), Ok(CallClobbers::EMPTY));
             for i in [1, u32::MAX] {
-                assert_eq!(bound.checked(i, block), Err(MRaError::MissingCallClobbers {
-                    inst: MInst(i), block,
-                }));
+                assert_eq!(
+                    bound.checked(i, block),
+                    Err(MRaError::MissingCallClobbers { inst: MInst(i), block })
+                );
             }
         }
     }
@@ -4145,9 +4417,10 @@ mod tests {
         for &(i, mask) in rows.as_slice().iter() {
             assert_eq!(bound.checked(i, block), Ok(mask));
         }
-        assert_eq!(bound.checked(17, block), Err(super::MRaError::MissingCallClobbers {
-            inst: MInst(17), block,
-        }));
+        assert_eq!(
+            bound.checked(17, block),
+            Err(super::MRaError::MissingCallClobbers { inst: MInst(17), block })
+        );
         let mut meta = Vec::new();
         let mut ranges = Vec::new();
         for start in 0..=34 {
@@ -4200,7 +4473,14 @@ mod tests {
                     let dst = MReg::V(f.alloc_vreg(VRegClass::Gpr64));
                     values.push(dst);
                     f.push_inst(
-                        MOp::AddImm { dst, rn: MReg::gpr(0), imm12, shift12: false, wide: true, sets_flags: false },
+                        MOp::AddImm {
+                            dst,
+                            rn: MReg::gpr(0),
+                            imm12,
+                            shift12: false,
+                            wide: true,
+                            sets_flags: false,
+                        },
                         MInstFlags::NONE,
                     );
                 }
@@ -4218,7 +4498,12 @@ mod tests {
                 f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
                 f.end_block(block);
                 let calls = [(call.0, CallClobbers::C_ABI_ARM64)];
-                let opts = MRaOpts { fast_mode, call_clobbers: &calls, verify_ir: true, ..MRaOpts::default() };
+                let opts = MRaOpts {
+                    fast_mode,
+                    call_clobbers: &calls,
+                    verify_ir: true,
+                    ..MRaOpts::default()
+                };
                 let out = must_ok(allocate_mfunc(&mut f, opts));
                 assert_eq!(out.spill_bytes % 16, 0);
                 if count == 2 {
@@ -4241,8 +4526,16 @@ mod tests {
                     if let MOp::AddReg { rn, rm, .. } = *op {
                         assert_ne!(rn, rm);
                     }
-                    if let MOp::Ldr { addr: AddrMode::BaseOff { off, .. }, size: MemSize::X64, .. }
-                        | MOp::Str { addr: AddrMode::BaseOff { off, .. }, size: MemSize::X64, .. } = *op
+                    if let MOp::Ldr {
+                        addr: AddrMode::BaseOff { off, .. },
+                        size: MemSize::X64,
+                        ..
+                    }
+                    | MOp::Str {
+                        addr: AddrMode::BaseOff { off, .. },
+                        size: MemSize::X64,
+                        ..
+                    } = *op
                     {
                         let byte = must_ok(u32::try_from(off));
                         assert!(byte < out.spill_bytes && byte % 8 == 0 && byte / 8 < 64);
@@ -4273,9 +4566,15 @@ mod tests {
             let b0 = f.new_block(false);
             let v_live = f.alloc_vreg(VRegClass::Gpr64);
             f.begin_block(b0);
-            f.push_inst(MOp::Mov { dst: MReg::V(v_live), src: MReg::p(PReg::X0), wide: true }, MInstFlags::NONE);
+            f.push_inst(
+                MOp::Mov { dst: MReg::V(v_live), src: MReg::p(PReg::X0), wide: true },
+                MInstFlags::NONE,
+            );
             let bl = f.push_inst(MOp::Bl, MInstFlags::CALL);
-            f.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_live), wide: true }, MInstFlags::NONE);
+            f.push_inst(
+                MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_live), wide: true },
+                MInstFlags::NONE,
+            );
             f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
             f.end_block(b0);
             (f, b0, bl)
@@ -4289,12 +4588,14 @@ mod tests {
 
         let (mut f_given, _, bl) = build();
         let table = [(bl.0, CallClobbers::C_ABI_ARM64)];
-        must_ok(allocate_mfunc(&mut f_given, MRaOpts { call_clobbers: &table, ..MRaOpts::default() }));
+        must_ok(allocate_mfunc(
+            &mut f_given,
+            MRaOpts { call_clobbers: &table, ..MRaOpts::default() },
+        ));
     }
 
     #[test]
     fn mra_respects_ipra_call_clobbers_x29_leaf_and_fp_parallel_copy_cycle() {
-
         // 1. IPRA custom `call_clobbers`: callee only clobbers `X0`, preserving `X9..X15`!
         //    A live vreg crossing `Bl` must stay in an IPRA-preserved scratch GPR (`used_callee_saved_gprs == 0`).
         let mut f_ipra = new_ssa(Os::MacOs);
@@ -4302,7 +4603,10 @@ mod tests {
         let v_live = f_ipra.alloc_vreg(VRegClass::Gpr64);
         let v_sum = f_ipra.alloc_vreg(VRegClass::Gpr64);
         f_ipra.begin_block(b0);
-        f_ipra.push_inst(MOp::Mov { dst: MReg::V(v_live), src: MReg::p(PReg::X0), wide: true }, MInstFlags::NONE);
+        f_ipra.push_inst(
+            MOp::Mov { dst: MReg::V(v_live), src: MReg::p(PReg::X0), wide: true },
+            MInstFlags::NONE,
+        );
         let bl_inst = f_ipra.push_inst(MOp::Bl, MInstFlags::CALL);
         f_ipra.push_inst(
             MOp::AddReg {
@@ -4315,16 +4619,23 @@ mod tests {
             },
             MInstFlags::NONE,
         );
-        f_ipra.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_sum), wide: true }, MInstFlags::NONE);
+        f_ipra.push_inst(
+            MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_sum), wide: true },
+            MInstFlags::NONE,
+        );
         f_ipra.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f_ipra.end_block(b0);
 
         let custom_clob = CallClobbers { clobbered: RegSet::EMPTY.with(Reg(0)) };
         let clob_table = [(bl_inst.0, custom_clob)];
         let out_ipra = must_ok(allocate_mfunc(
-            &mut f_ipra, MRaOpts { call_clobbers: &clob_table, ..MRaOpts::default() }
+            &mut f_ipra,
+            MRaOpts { call_clobbers: &clob_table, ..MRaOpts::default() },
         ));
-        assert_eq!(out_ipra.used_callee_saved_gprs, 0, "IPRA-preserved scratch X9 must avoid callee-saved regs");
+        assert_eq!(
+            out_ipra.used_callee_saved_gprs, 0,
+            "IPRA-preserved scratch X9 must avoid callee-saved regs"
+        );
         assert!(out_ipra.clobbers.clobbers_gpr(0));
         assert!(out_ipra.clobbers.clobbers_gpr(9));
         assert!(out_ipra.clobbers.clobbers_gpr(30));
@@ -4339,7 +4650,10 @@ mod tests {
             gprs.push(f_leaf.alloc_vreg(VRegClass::Gpr64));
         }
         f_leaf.begin_block(lb0);
-        f_leaf.push_inst(MOp::Mov { dst: MReg::V(v_in), src: MReg::p(PReg::X0), wide: true }, MInstFlags::NONE);
+        f_leaf.push_inst(
+            MOp::Mov { dst: MReg::V(v_in), src: MReg::p(PReg::X0), wide: true },
+            MInstFlags::NONE,
+        );
         for k in 0..23 {
             let prev = if k == 0 { v_in } else { gprs.as_slice()[k - 1] };
             f_leaf.push_inst(
@@ -4370,16 +4684,27 @@ mod tests {
             );
             acc = next;
         }
-        f_leaf.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(acc), wide: true }, MInstFlags::NONE);
+        f_leaf.push_inst(
+            MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(acc), wide: true },
+            MInstFlags::NONE,
+        );
         f_leaf.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f_leaf.end_block(lb0);
 
         let out_leaf = must_ok(allocate_mfunc(
-            &mut f_leaf, MRaOpts { allow_x29_leaf: true, ..MRaOpts::default() }
+            &mut f_leaf,
+            MRaOpts { allow_x29_leaf: true, ..MRaOpts::default() },
         ));
-        assert_eq!(out_leaf.stats.spill_slots_used, 0, "X29 and LR must keep 23 live GPRs spill-free");
+        assert_eq!(
+            out_leaf.stats.spill_slots_used, 0,
+            "X29 and LR must keep 23 live GPRs spill-free"
+        );
         assert!(!out_leaf.clobbers.clobbers_gpr(26));
-        assert_ne!(out_leaf.used_callee_saved_gprs & (1u32 << 29), 0, "X29 must be reported in used_callee_saved_gprs");
+        assert_ne!(
+            out_leaf.used_callee_saved_gprs & (1u32 << 29),
+            0,
+            "X29 must be reported in used_callee_saved_gprs"
+        );
         assert_eq!(mverify(&f_leaf), Ok(()));
 
         // 3. FP/NEON 3-register `ParallelCopy` cycle breaks cleanly using `V30`!
@@ -4630,10 +4955,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(cmp, 0);
-        let br = func.push_inst(
-            MOp::BCond { cond: MCond::Lo, target: b_latch },
-            MInstFlags::TERMINATOR,
-        );
+        let br =
+            func.push_inst(MOp::BCond { cond: MCond::Lo, target: b_latch }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br, 0);
         func.push_inst(MOp::B { target: b_exit }, MInstFlags::TERMINATOR);
         func.end_block(b_loop);
@@ -4659,7 +4982,8 @@ mod tests {
         let weights = [2u32, 64, 1, 64];
         func.rebuild_cfg();
         let out = must_ok(allocate_mfunc(
-            &mut func, MRaOpts { block_weights: &weights, ..MRaOpts::default() }
+            &mut func,
+            MRaOpts { block_weights: &weights, ..MRaOpts::default() },
         ));
 
         assert!(!func.is_ssa);
@@ -4772,11 +5096,15 @@ mod tests {
 
         func.rebuild_cfg();
         let out = must_ok(allocate_mfunc(
-            &mut func, MRaOpts { allow_x29_leaf: true, ..MRaOpts::default() }
+            &mut func,
+            MRaOpts { allow_x29_leaf: true, ..MRaOpts::default() },
         ));
 
         assert!(!func.is_ssa);
-        assert_eq!(out.stats.spill_slots_used, 0, "all 23 GPRs + remat must need ZERO stack spills");
+        assert_eq!(
+            out.stats.spill_slots_used, 0,
+            "all 23 GPRs + remat must need ZERO stack spills"
+        );
         assert_eq!(out.spill_bytes, 0);
         assert!(
             out.stats.vregs_rematerialized >= 4,
@@ -4817,10 +5145,7 @@ mod tests {
 
         func.begin_block(b_entry);
         func.push_parallel_copy(
-            &[
-                (MReg::V(v_n), MReg::p(PReg::X0)),
-                (MReg::V(v_base), MReg::p(PReg::X1)),
-            ],
+            &[(MReg::V(v_n), MReg::p(PReg::X0)), (MReg::V(v_base), MReg::p(PReg::X1))],
             MInstFlags::NONE,
         );
         for k in 0..19 {
@@ -4893,7 +5218,10 @@ mod tests {
             cur = t2;
         }
         // Each `sparse_invs[k]` is used ONLY ONCE inside `b_loop` (lowest spill density!).
-        func.push_inst(MOp::Prfm { base: MReg::V(sparse_invs.as_slice()[0]), imm12: 0 }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::Prfm { base: MReg::V(sparse_invs.as_slice()[0]), imm12: 0 },
+            MInstFlags::NONE,
+        );
         for &sv in &sparse_invs.as_slice()[1..] {
             let next = func.alloc_vreg(VRegClass::Gpr64);
             func.push_inst(
@@ -4930,10 +5258,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(cmp, 0);
-        let br = func.push_inst(
-            MOp::BCond { cond: MCond::Lo, target: b_loop },
-            MInstFlags::TERMINATOR,
-        );
+        let br =
+            func.push_inst(MOp::BCond { cond: MCond::Lo, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br, 0);
         func.push_inst(MOp::B { target: b_exit }, MInstFlags::TERMINATOR);
         func.end_block(b_loop);
@@ -4946,7 +5272,8 @@ mod tests {
         let weights = [2u32, 64, 1];
         func.rebuild_cfg();
         let out = must_ok(allocate_mfunc(
-            &mut func, MRaOpts { allow_x29_leaf: true, block_weights: &weights, ..MRaOpts::default() }
+            &mut func,
+            MRaOpts { allow_x29_leaf: true, block_weights: &weights, ..MRaOpts::default() },
         ));
 
         assert!(!func.is_ssa);
@@ -4980,18 +5307,32 @@ mod tests {
         let address = MOp::MovSp { dst, src: MReg::SP };
         for (defs_gpr, stable) in [(1u32 << 9, true), (1 << 31, false)] {
             let raw = MOp::RawWord {
-                word: 0, defs_gpr, uses_gpr: 0, defs_fp: 0, uses_fp: 0,
-                writes_flags: false, reads_flags: false, is_mem_barrier: false,
+                word: 0,
+                defs_gpr,
+                uses_gpr: 0,
+                defs_fp: 0,
+                uses_fp: 0,
+                writes_flags: false,
+                reads_flags: false,
+                is_mem_barrier: false,
             };
             assert_eq!(
-                is_rematerializable_def(&address, MInstFlags::NONE, v, false, !is_sp_write(&raw, &[])),
+                is_rematerializable_def(
+                    &address,
+                    MInstFlags::NONE,
+                    v,
+                    false,
+                    !is_sp_write(&raw, &[])
+                ),
                 stable,
             );
         }
         let imm = MOp::MovImm { dst, imm: 7, wide: true };
         let hint = MInstFlags::REMATERIALIZABLE;
         assert!(is_rematerializable_def(&imm, hint, v, false, true));
-        for flag in [MInstFlags::VOLATILE, MInstFlags::PINNED, MInstFlags::CALL, MInstFlags::MAY_TRAP] {
+        for flag in
+            [MInstFlags::VOLATILE, MInstFlags::PINNED, MInstFlags::CALL, MInstFlags::MAY_TRAP]
+        {
             assert!(!is_rematerializable_def(&imm, hint.union(flag), v, false, true));
         }
     }
@@ -5151,10 +5492,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(cmp, 0);
-        let br = func.push_inst(
-            MOp::BCond { cond: MCond::Lo, target: b_loop },
-            MInstFlags::TERMINATOR,
-        );
+        let br =
+            func.push_inst(MOp::BCond { cond: MCond::Lo, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br, 0);
         func.end_block(b_loop);
 
@@ -5183,7 +5522,8 @@ mod tests {
         let weights = [2u32, 64, 2];
         func.rebuild_cfg();
         let out = must_ok(allocate_mfunc(
-            &mut func, MRaOpts { allow_x29_leaf: true, block_weights: &weights, ..MRaOpts::default() }
+            &mut func,
+            MRaOpts { allow_x29_leaf: true, block_weights: &weights, ..MRaOpts::default() },
         ));
 
         assert!(!func.is_ssa);
@@ -5216,7 +5556,10 @@ mod tests {
                 cheap_in_loop += 1;
             }
         }
-        assert!(cheap_in_loop >= 1, "1-inst MovImm 0x1234 should rematerialize inside b_loop under pressure");
+        assert!(
+            cheap_in_loop >= 1,
+            "1-inst MovImm 0x1234 should rematerialize inside b_loop under pressure"
+        );
     }
 
     #[test]
@@ -5229,10 +5572,16 @@ mod tests {
         let value = MReg::V(f.alloc_vreg(VRegClass::Gpr64));
         f.begin_block(entry);
         f.push_parallel_copy(&[(value, MReg::gpr(0))], MInstFlags::NONE);
-        let inst = f.push_inst(MOp::Stxr {
-            status: value, src: value, base: MReg::gpr(1),
-            size: super::MemSize::X64, rel: true,
-        }, MInstFlags::MEM_WRITE);
+        let inst = f.push_inst(
+            MOp::Stxr {
+                status: value,
+                src: value,
+                base: MReg::gpr(1),
+                size: super::MemSize::X64,
+                rel: true,
+            },
+            MInstFlags::MEM_WRITE,
+        );
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(entry);
         let opts = MRaOpts { verify_ir: false, ..MRaOpts::default() };
@@ -5252,10 +5601,16 @@ mod tests {
             let src = MReg::V(f.alloc_vreg(VRegClass::Gpr64));
             f.begin_block(entry);
             f.push_parallel_copy(&[(src, MReg::gpr(9))], MInstFlags::NONE);
-            f.push_inst(MOp::Stxr {
-                status: MReg::gpr(9), src, base: MReg::gpr(1),
-                size: super::MemSize::X64, rel: true,
-            }, MInstFlags::MEM_WRITE);
+            f.push_inst(
+                MOp::Stxr {
+                    status: MReg::gpr(9),
+                    src,
+                    base: MReg::gpr(1),
+                    size: super::MemSize::X64,
+                    rel: true,
+                },
+                MInstFlags::MEM_WRITE,
+            );
             f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
             f.end_block(entry);
             f.rebuild_cfg();
@@ -5276,7 +5631,8 @@ mod tests {
             busy[10 * i..10 * i + 4].fill(1);
         }
         busy[10] |= 2;
-        let call = CallSite { def_pt: 15, clobbers: CallClobbers { clobbered: RegSet(4) }, cold: false };
+        let call =
+            CallSite { def_pt: 15, clobbers: CallClobbers { clobbered: RegSet(4) }, cold: false };
         busy[15] |= 4;
         let probes: [&[(u32, u32)]; 10] = [
             &[],
@@ -5326,11 +5682,7 @@ mod tests {
         /// 2. `live_out(b, g)` for every block `b` and global VReg `g`,
         /// 3. `vreg_crosses_hot[g]` for every global VReg `g`,
         /// 4. exact Wimmer–Franz `vreg_ranges[v]` for every VReg `v` (including holes & redefs).
-        fn assert_sparse_matches_dense_oracle(
-            name: &str,
-            func: &MFunc,
-            block_weights: &[u32],
-        ) {
+        fn assert_sparse_matches_dense_oracle(name: &str, func: &MFunc, block_weights: &[u32]) {
             let n_blocks = func.block_insts.len();
             let n_vregs = func.vreg_class().len();
 
@@ -5375,7 +5727,10 @@ mod tests {
                     visit_op_uses(op, &func.copy_pairs, |r| {
                         if let MReg::V(v) = r {
                             let vi = to_idx(v.0);
-                            if vi < n_vregs && def_stamp.as_slice()[vi] != stamp && use_stamp.as_slice()[vi] != stamp {
+                            if vi < n_vregs
+                                && def_stamp.as_slice()[vi] != stamp
+                                && use_stamp.as_slice()[vi] != stamp
+                            {
                                 use_stamp.as_mut_slice()[vi] = stamp;
                                 let g = match vreg_to_global.as_slice()[vi] {
                                     NONE_U32 => {
@@ -5435,7 +5790,7 @@ mod tests {
             let n_global = global_to_vreg.len();
             let words_per_block = n_global / 64 + usize::from(n_global & 63 != 0);
             let total_words = n_blocks * words_per_block;
-            let empty_bits = || { Vec::from_iter(core::iter::repeat_n(0u64, total_words)) };
+            let empty_bits = || Vec::from_iter(core::iter::repeat_n(0u64, total_words));
             let mut v_use = empty_bits();
             let mut v_def = empty_bits();
             let mut dense_live_in = empty_bits();
@@ -5458,11 +5813,14 @@ mod tests {
                         for w in 0..words_per_block {
                             let mut new_out = 0u64;
                             for &succ in func.block_succs(blk) {
-                                new_out |= dense_live_in.as_slice()[to_idx(succ.0) * words_per_block + w];
+                                new_out |=
+                                    dense_live_in.as_slice()[to_idx(succ.0) * words_per_block + w];
                             }
                             let idx = base + w;
                             let new_in = v_use.as_slice()[idx] | (new_out & !v_def.as_slice()[idx]);
-                            if new_out != dense_live_out.as_slice()[idx] || new_in != dense_live_in.as_slice()[idx] {
+                            if new_out != dense_live_out.as_slice()[idx]
+                                || new_in != dense_live_in.as_slice()[idx]
+                            {
                                 dense_live_out.as_mut_slice()[idx] = new_out;
                                 dense_live_in.as_mut_slice()[idx] = new_in;
                                 changed = true;
@@ -5481,19 +5839,36 @@ mod tests {
             let mut sparse_live_in = empty_bits();
             let mut sparse_live_out = empty_bits();
             let sparse = must_ok(compute_sparse_vreg_liveness_with(
-                func, block_lin_range.as_slice(), block_ord_pos.as_slice(), &func.block_order, block_is_hot.as_slice(), global_to_vreg.as_slice(), upward_uses.as_slice(), global_defs.as_slice(), None, |g, b_u32, is_live_out| {
+                func,
+                block_lin_range.as_slice(),
+                block_ord_pos.as_slice(),
+                &func.block_order,
+                block_is_hot.as_slice(),
+                global_to_vreg.as_slice(),
+                upward_uses.as_slice(),
+                global_defs.as_slice(),
+                None,
+                |g, b_u32, is_live_out| {
                     let base = to_idx(b_u32) * words_per_block;
                     if is_live_out {
                         dense_bitset_set(sparse_live_out.as_mut_slice(), base, g);
                     } else {
                         dense_bitset_set(sparse_live_in.as_mut_slice(), base, g);
                     }
-                }
+                },
             ));
 
             // Assert exact bit-for-bit equality of `live_in` and `live_out`.
-            assert_eq!(sparse_live_in.as_slice(), dense_live_in.as_slice(), "{name}: live_in mismatch");
-            assert_eq!(sparse_live_out.as_slice(), dense_live_out.as_slice(), "{name}: live_out mismatch");
+            assert_eq!(
+                sparse_live_in.as_slice(),
+                dense_live_in.as_slice(),
+                "{name}: live_in mismatch"
+            );
+            assert_eq!(
+                sparse_live_out.as_slice(),
+                dense_live_out.as_slice(),
+                "{name}: live_out mismatch"
+            );
 
             // Assert exact equality of `vreg_crosses_hot`.
             if !block_is_hot.is_empty() {
@@ -5512,7 +5887,8 @@ mod tests {
                         }
                     }
                     assert_eq!(
-                        sparse.vreg_crosses_hot.as_slice()[g], dense_hot,
+                        sparse.vreg_crosses_hot.as_slice()[g],
+                        dense_hot,
                         "{name}: vreg_crosses_hot mismatch for g={g} (v={})",
                         global_to_vreg.as_slice()[g]
                     );
@@ -5647,17 +6023,23 @@ mod tests {
                         }
                         (None, None) => break,
                     };
-                    if let Some(last) = sparse_vec.as_mut_slice().last_mut().filter(|last| s <= last.1.saturating_add(1))
+                    if let Some(last) = sparse_vec
+                        .as_mut_slice()
+                        .last_mut()
+                        .filter(|last| s <= last.1.saturating_add(1))
                     {
                         last.1 = last.1.max(e);
                     } else {
                         sparse_vec.push((s, e));
                     }
                 }
-                assert_eq!(sparse_vec.as_slice(), dense_vec.as_slice(), "{name}: live range mismatch for vreg {vi}");
+                assert_eq!(
+                    sparse_vec.as_slice(),
+                    dense_vec.as_slice(),
+                    "{name}: live range mismatch for vreg {vi}"
+                );
             }
         }
-
 
         // Case 1: Diamond + partial redef + same-block use-before-def + redef + trailing dead def.
         {
@@ -5795,13 +6177,25 @@ mod tests {
                 ],
                 MInstFlags::NONE,
             );
-            func.push_inst(MOp::MovImm { dst: MReg::V(v_acc), imm: 0, wide: true }, MInstFlags::NONE);
-            func.push_inst(MOp::Mov { dst: MReg::V(v_i), src: MReg::V(v_n), wide: true }, MInstFlags::NONE);
-            func.push_inst(MOp::Cbz { rt: MReg::V(v_i), target: b_exit, wide: true }, MInstFlags::TERMINATOR);
+            func.push_inst(
+                MOp::MovImm { dst: MReg::V(v_acc), imm: 0, wide: true },
+                MInstFlags::NONE,
+            );
+            func.push_inst(
+                MOp::Mov { dst: MReg::V(v_i), src: MReg::V(v_n), wide: true },
+                MInstFlags::NONE,
+            );
+            func.push_inst(
+                MOp::Cbz { rt: MReg::V(v_i), target: b_exit, wide: true },
+                MInstFlags::TERMINATOR,
+            );
             func.end_block(b_entry);
 
             func.begin_block(b_outer);
-            func.push_inst(MOp::Mov { dst: MReg::V(v_j), src: MReg::V(v_m), wide: true }, MInstFlags::NONE);
+            func.push_inst(
+                MOp::Mov { dst: MReg::V(v_j), src: MReg::V(v_m), wide: true },
+                MInstFlags::NONE,
+            );
             func.end_block(b_outer);
 
             // Empty hot pass-through block (0 insts, falls through to b_inner).
@@ -5831,7 +6225,10 @@ mod tests {
                 },
                 MInstFlags::NONE,
             );
-            func.push_inst(MOp::Cbnz { rt: MReg::V(v_j), target: b_inner, wide: true }, MInstFlags::TERMINATOR);
+            func.push_inst(
+                MOp::Cbnz { rt: MReg::V(v_j), target: b_inner, wide: true },
+                MInstFlags::TERMINATOR,
+            );
             func.end_block(b_inner);
 
             func.begin_block(b_outer_latch);
@@ -5846,7 +6243,10 @@ mod tests {
                 },
                 MInstFlags::NONE,
             );
-            func.push_inst(MOp::Cbnz { rt: MReg::V(v_i), target: b_outer, wide: true }, MInstFlags::TERMINATOR);
+            func.push_inst(
+                MOp::Cbnz { rt: MReg::V(v_i), target: b_outer, wide: true },
+                MInstFlags::TERMINATOR,
+            );
             func.end_block(b_outer_latch);
 
             func.begin_block(b_exit);
@@ -5862,7 +6262,10 @@ mod tests {
                 },
                 MInstFlags::NONE,
             );
-            func.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_out), wide: true }, MInstFlags::NONE);
+            func.push_inst(
+                MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_out), wide: true },
+                MInstFlags::NONE,
+            );
             func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
             func.end_block(b_exit);
 
@@ -5870,9 +6273,13 @@ mod tests {
             func.rebuild_cfg();
             assert_sparse_matches_dense_oracle("nested_loops_hot_cold", &func, &weights);
             let out = must_ok(allocate_mfunc(
-                &mut func, MRaOpts { block_weights: &weights, ..MRaOpts::default() }
+                &mut func,
+                MRaOpts { block_weights: &weights, ..MRaOpts::default() },
             ));
-            assert_eq!(out.stats.vregs_cold_split, 1, "v_cold must cold-split across hot nested loop");
+            assert_eq!(
+                out.stats.vregs_cold_split, 1,
+                "v_cold must cold-split across hot nested loop"
+            );
             assert_eq!(mverify(&func), Ok(()));
         }
 
@@ -5902,7 +6309,10 @@ mod tests {
                 ],
                 MInstFlags::NONE,
             );
-            func.push_inst(MOp::Cbz { rt: MReg::V(v_sel), target: b_b, wide: true }, MInstFlags::TERMINATOR);
+            func.push_inst(
+                MOp::Cbz { rt: MReg::V(v_sel), target: b_b, wide: true },
+                MInstFlags::TERMINATOR,
+            );
             func.end_block(b_entry);
 
             // A: uses v_p & v_q, redefs v_p, jumps to B or exit.
@@ -5929,7 +6339,10 @@ mod tests {
                 },
                 MInstFlags::NONE,
             );
-            func.push_inst(MOp::Cbz { rt: MReg::V(v_cnt), target: b_exit, wide: true }, MInstFlags::TERMINATOR);
+            func.push_inst(
+                MOp::Cbz { rt: MReg::V(v_cnt), target: b_exit, wide: true },
+                MInstFlags::TERMINATOR,
+            );
             func.end_block(b_a);
 
             // B: uses v_q & v_p, redefs v_q, branches back to A or falls through to exit.
@@ -5956,7 +6369,10 @@ mod tests {
                 },
                 MInstFlags::NONE,
             );
-            func.push_inst(MOp::Cbnz { rt: MReg::V(v_cnt), target: b_a, wide: true }, MInstFlags::TERMINATOR);
+            func.push_inst(
+                MOp::Cbnz { rt: MReg::V(v_cnt), target: b_a, wide: true },
+                MInstFlags::TERMINATOR,
+            );
             func.end_block(b_b);
 
             func.begin_block(b_exit);
@@ -5972,7 +6388,10 @@ mod tests {
                 },
                 MInstFlags::NONE,
             );
-            func.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_sum), wide: true }, MInstFlags::NONE);
+            func.push_inst(
+                MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_sum), wide: true },
+                MInstFlags::NONE,
+            );
             func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
             func.end_block(b_exit);
 
@@ -5997,18 +6416,23 @@ mod tests {
             func.begin_block(b_detached);
             func.push_inst(MOp::B { target: b_b }, MInstFlags::TERMINATOR);
             func.end_block(b_detached);
-            {  assert_eq!(func.block_order.pop(), Some(b_detached)); }
+            {
+                assert_eq!(func.block_order.pop(), Some(b_detached));
+            }
 
             let weights = [2u32, 32, 32, 1, 1, 64];
             func.rebuild_cfg();
             assert_sparse_matches_dense_oracle("irreducible_and_detached", &func, &weights);
 
             // Restore `b_detached` in `block_order` so `mverify` accepts the full function for `allocate_mfunc`.
-            {  func.block_order.push(b_detached); }
+            {
+                func.block_order.push(b_detached);
+            }
             func.rebuild_cfg();
             assert_sparse_matches_dense_oracle("irreducible_all_in_order", &func, &weights);
             must_ok(allocate_mfunc(
-                &mut func, MRaOpts { block_weights: &weights, ..MRaOpts::default() }
+                &mut func,
+                MRaOpts { block_weights: &weights, ..MRaOpts::default() },
             ));
             assert_eq!(mverify(&func), Ok(()));
         }
@@ -6101,7 +6525,8 @@ mod tests {
             func.rebuild_cfg();
             assert_sparse_matches_dense_oracle("single_block_self_loop", &func, &weights);
             must_ok(allocate_mfunc(
-                &mut func, MRaOpts { block_weights: &weights, ..MRaOpts::default() }
+                &mut func,
+                MRaOpts { block_weights: &weights, ..MRaOpts::default() },
             ));
             assert_eq!(mverify(&func), Ok(()));
         }
@@ -6143,14 +6568,12 @@ mod tests {
             0,
             0,
         ));
-        let fp_ldr_pos = must_some(out
-            .ops
-            .iter()
-            .position(|o| matches!(*o, MOp::Ldr { dst: MReg::P(PReg::V(30)), .. })));
-        let gpr_ldr_pos = must_some(out
-            .ops
-            .iter()
-            .position(|o| matches!(*o, MOp::Ldr { dst: MReg::P(PReg::X16), .. })));
+        let fp_ldr_pos = must_some(
+            out.ops.iter().position(|o| matches!(*o, MOp::Ldr { dst: MReg::P(PReg::V(30)), .. })),
+        );
+        let gpr_ldr_pos = must_some(
+            out.ops.iter().position(|o| matches!(*o, MOp::Ldr { dst: MReg::P(PReg::X16), .. })),
+        );
         assert!(
             fp_ldr_pos < gpr_ldr_pos,
             "FP spill reload must run before GPR reload into X16: ops={:?}",
@@ -6184,14 +6607,12 @@ mod tests {
             0,
             0,
         ));
-        let gpr_str_pos = must_some(out2
-            .ops
-            .iter()
-            .position(|o| matches!(*o, MOp::Str { src: MReg::P(PReg::X16), .. })));
-        let fp_str_pos = must_some(out2
-            .ops
-            .iter()
-            .position(|o| matches!(*o, MOp::Str { src: MReg::P(PReg::V(30)), .. })));
+        let gpr_str_pos = must_some(
+            out2.ops.iter().position(|o| matches!(*o, MOp::Str { src: MReg::P(PReg::X16), .. })),
+        );
+        let fp_str_pos = must_some(
+            out2.ops.iter().position(|o| matches!(*o, MOp::Str { src: MReg::P(PReg::V(30)), .. })),
+        );
         assert!(
             gpr_str_pos < fp_str_pos,
             "GPR post-store must run before FP post-store using X16 as addr scratch: ops={:?}",
@@ -6206,8 +6627,14 @@ mod tests {
         must_ok(slots.alloc_slot(crate::mfunc::MemSize::X64));
         for (reg, bit) in [(PReg::Sp, 31), (PReg::X28, 28)] {
             let opts = MRaOpts { spill_base_reg: reg, ..MRaOpts::default() };
-            let err = must_err(super::RegWrites::default()
-                .finish(&f, opts, true, RegSet(1u64 << bit), &slots, super::MRaStats::default()));
+            let err = must_err(super::RegWrites::default().finish(
+                &f,
+                opts,
+                true,
+                RegSet(1u64 << bit),
+                &slots,
+                super::MRaStats::default(),
+            ));
             assert_eq!(err, super::MRaError::ClobberedSpillBase { reg });
         }
     }
@@ -6242,25 +6669,30 @@ mod tests {
                 f.ret_live_gprs = VOID_RET_LIVE_GPRS;
                 let block = f.new_block(false);
                 let reg = MReg::vec(8);
-                let scalar = MOp::FpAlu {
-                    op: FpAluOp::Mov, dst: reg, rn: reg, rm: None, ra: None, double,
-                };
+                let scalar =
+                    MOp::FpAlu { op: FpAluOp::Mov, dst: reg, rn: reg, rm: None, ra: None, double };
                 f.begin_block(block);
                 f.push_inst(scalar, MInstFlags::NONE);
-                f.push_inst(MOp::VecAlu {
-                    op: VecAluOp::Mov, dst: reg, rn: reg, rm: None, elem_size: 0,
-                }, MInstFlags::NONE);
+                f.push_inst(
+                    MOp::VecAlu { op: VecAluOp::Mov, dst: reg, rn: reg, rm: None, elem_size: 0 },
+                    MInstFlags::NONE,
+                );
                 f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
                 f.end_block(block);
                 let out = match mode {
                     0 => must_ok(allocate_mfunc(&mut f, MRaOpts::default())),
                     1 => must_ok(allocate_mfunc(
-                        &mut f, MRaOpts { fast_mode: true, ..MRaOpts::default() }
+                        &mut f,
+                        MRaOpts { fast_mode: true, ..MRaOpts::default() },
                     )),
-                    _ => must_ok(super::mra_fast::allocate_mfunc_tpde_forward(
-                        &mut f, MRaOpts::default(), true
-                    ))
-                    .0,
+                    _ => {
+                        must_ok(super::mra_fast::allocate_mfunc_tpde_forward(
+                            &mut f,
+                            MRaOpts::default(),
+                            true,
+                        ))
+                        .0
+                    }
                 };
                 assert_eq!(mverify(&f), Ok(()));
                 assert_eq!(f.ops.as_slice(), &[scalar, MOp::Ret]);
@@ -6271,7 +6703,10 @@ mod tests {
 
     #[test]
     fn parallel_copy_small_banks_match_every_simultaneous_assignment() {
-        use super::{CopyLoc, MRaError, mra_fast::{CopyWorkspace, lower_parallel_copy_locs}};
+        use super::{
+            CopyLoc, MRaError,
+            mra_fast::{CopyWorkspace, lower_parallel_copy_locs},
+        };
         use crate::mfunc::MInst;
 
         let mut workspace = CopyWorkspace::new(0);
@@ -6295,29 +6730,47 @@ mod tests {
                     for dst in 0u8..4 {
                         let src = must_ok(u8::try_from(code % 5));
                         code /= 5;
-                        {  pending.push((reg(dst), reg(src))); }
+                        {
+                            pending.push((reg(dst), reg(src)));
+                        }
                         expected[usize::from(dst)] = usize::from(src);
                     }
                     if padded {
                         for r in (5u8..=15).chain([19, 20]) {
-                            {  pending.push((reg(r), reg(r))); }
+                            {
+                                pending.push((reg(r), reg(r)));
+                            }
                         }
                     }
-                    must_ok(lower_parallel_copy_locs(MInst(0), &mut pending, &mut workspace, 0, |d, s, _| {
-                        values[index(d)] = values[index(s)];
-                        Ok(())
-                    }));
+                    must_ok(lower_parallel_copy_locs(
+                        MInst(0),
+                        &mut pending,
+                        &mut workspace,
+                        0,
+                        |d, s, _| {
+                            values[index(d)] = values[index(s)];
+                            Ok(())
+                        },
+                    ));
                     assert_eq!(&values[..4], &expected);
                     assert_eq!(values[4], 4);
                     assert!(pending.is_empty());
                 }
             }
-            {  pending.push((reg(0), reg(1))); }
-            {  pending.push((reg(1), reg(0))); }
+            {
+                pending.push((reg(0), reg(1)));
+            }
+            {
+                pending.push((reg(1), reg(0)));
+            }
             assert_eq!(
-                lower_parallel_copy_locs(MInst(1), &mut pending, &mut workspace, u64::MAX, |_, _, _| {
-                    panic!("no scratch can be overwritten")
-                }),
+                lower_parallel_copy_locs(
+                    MInst(1),
+                    &mut pending,
+                    &mut workspace,
+                    u64::MAX,
+                    |_, _, _| { panic!("no scratch can be overwritten") }
+                ),
                 Err(MRaError::SpillScratchExhausted { inst: MInst(1) }),
             );
             pending.clear();
@@ -6326,8 +6779,8 @@ mod tests {
 
     #[test]
     fn parallel_copy_swaps_and_fanout_match_simultaneous_assignment() {
-        use super::{CopyLoc, MRaError, to_idx};
         use super::mra_fast::{CopyWorkspace, lower_parallel_copy_locs};
+        use super::{CopyLoc, MRaError, to_idx};
         use crate::mfunc::{MInst, MemSize};
 
         let mut workspace = CopyWorkspace::new(0xa000);
@@ -6336,20 +6789,32 @@ mod tests {
         let index = |loc| match loc {
             CopyLoc::Spill { off, .. } => to_idx((off - 0xa000) / 8),
             CopyLoc::Reg(PReg::X17) => 19,
-            CopyLoc::Reg(_) | CopyLoc::Remat { .. } => panic!("expected a spill or X17, X16 is live"),
+            CopyLoc::Reg(_) | CopyLoc::Remat { .. } => {
+                panic!("expected a spill or X17, X16 is live")
+            }
         };
         // Cross the tiny-copy threshold in both directions, reusing the workspace.
         for swaps in [18u32, 2, 18] {
             let mut values = [0u32; 20];
             for i in 0..swaps {
                 values[to_idx(i)] = i + 1;
-                {  pending.push((slot(i), slot(i ^ 1))); }
+                {
+                    pending.push((slot(i), slot(i ^ 1)));
+                }
             }
-            {  pending.push((slot(swaps), slot(0))); }
-            must_ok(lower_parallel_copy_locs(MInst(7), &mut pending, &mut workspace, 1 << 16, |d, s, _| {
-                values[index(d)] = values[index(s)];
-                Ok(())
-            }));
+            {
+                pending.push((slot(swaps), slot(0)));
+            }
+            must_ok(lower_parallel_copy_locs(
+                MInst(7),
+                &mut pending,
+                &mut workspace,
+                1 << 16,
+                |d, s, _| {
+                    values[index(d)] = values[index(s)];
+                    Ok(())
+                },
+            ));
             assert!(pending.is_empty());
             for i in 0..swaps {
                 assert_eq!(values[to_idx(i)], (i ^ 1) + 1);
@@ -6357,9 +6822,13 @@ mod tests {
             assert_eq!(values[to_idx(swaps)], 1);
         }
         for i in 0..17 {
-            {  pending.push((slot(i), slot(i + 1))); }
+            {
+                pending.push((slot(i), slot(i + 1)));
+            }
         }
-        {  pending.push((slot(0), slot(2))); }
+        {
+            pending.push((slot(0), slot(2)));
+        }
         assert_eq!(
             lower_parallel_copy_locs(MInst(8), &mut pending, &mut workspace, 0, |_, _, _| {
                 panic!("duplicate destination must fail before emission")
@@ -6370,7 +6839,10 @@ mod tests {
 
     #[test]
     fn parallel_copy_reads_old_frame_before_replacing_sp() {
-        use super::{CopyLoc, mra_fast::{CopyWorkspace, lower_parallel_copy_locs}};
+        use super::{
+            CopyLoc,
+            mra_fast::{CopyWorkspace, lower_parallel_copy_locs},
+        };
         use crate::mfunc::{MInst, MemSize};
 
         let mut workspace = CopyWorkspace::new(0);
@@ -6380,21 +6852,35 @@ mod tests {
         let slot = CopyLoc::Spill { off: 8, size: MemSize::X64 };
         for padding in [0u8, 15] {
             let mut pending = Vec::new();
-            {  pending.push((sp, x0)); }
-            {  pending.push((x0, slot)); }
+            {
+                pending.push((sp, x0));
+            }
+            {
+                pending.push((x0, slot));
+            }
             // Exercise both scheduler paths with the same dependencies.
             for r in 1..=padding {
                 let reg = CopyLoc::Reg(PReg::Gpr(r));
-                {  pending.push((reg, reg)); }
+                {
+                    pending.push((reg, reg));
+                }
             }
             let mut trace = Vec::new();
-            must_ok(lower_parallel_copy_locs(MInst(0), &mut pending, &mut workspace, 0, |dst, src, live| {
-                if src == slot {
-                    assert_ne!(live & (1 << 16), 0, "saved X0 must survive the reload");
-                }
-                { trace.push((dst, src)); }
-                Ok(())
-            }));
+            must_ok(lower_parallel_copy_locs(
+                MInst(0),
+                &mut pending,
+                &mut workspace,
+                0,
+                |dst, src, live| {
+                    if src == slot {
+                        assert_ne!(live & (1 << 16), 0, "saved X0 must survive the reload");
+                    }
+                    {
+                        trace.push((dst, src));
+                    }
+                    Ok(())
+                },
+            ));
             assert_eq!(trace.as_slice(), &[(tmp, x0), (x0, slot), (sp, tmp)]);
         }
     }
@@ -6411,11 +6897,14 @@ mod tests {
             f.end_block(block);
             let opts = MRaOpts { fast_mode, verify_ir: true, ..MRaOpts::default() };
             must_ok(allocate_mfunc(&mut f, opts));
-            assert_eq!(f.ops.as_slice(), &[
-                MOp::Mov { dst: MReg::gpr(16), src: MReg::XZR, wide: true },
-                MOp::MovSp { dst: MReg::SP, src: MReg::gpr(16) },
-                MOp::Ret,
-            ]);
+            assert_eq!(
+                f.ops.as_slice(),
+                &[
+                    MOp::Mov { dst: MReg::gpr(16), src: MReg::XZR, wide: true },
+                    MOp::MovSp { dst: MReg::SP, src: MReg::gpr(16) },
+                    MOp::Ret,
+                ]
+            );
         }
     }
 
@@ -6433,8 +6922,16 @@ mod tests {
         let mut out = RewriteOut::new(3, 0, PReg::Sp, 0);
         assert_eq!(
             lower_parallel_copy(
-                MInst(2), 0, &[(x0, x0), (x0, x1)], &[], &[], &[], &[],
-                &mut out, &mut pending, &mut workspace,
+                MInst(2),
+                0,
+                &[(x0, x0), (x0, x1)],
+                &[],
+                &[],
+                &[],
+                &[],
+                &mut out,
+                &mut pending,
+                &mut workspace,
             ),
             Err(MRaError::InvalidParallelCopy { inst: MInst(2) }),
         );
@@ -6453,13 +6950,16 @@ mod tests {
                 f.end_block(block);
                 let opts = MRaOpts { fast_mode, verify_ir: true, ..MRaOpts::default() };
                 must_ok(allocate_mfunc(&mut f, opts));
-                assert_eq!(f.ops.as_slice(), &[
-                    MOp::Mov { dst: x17, src: x1, wide: true },
-                    MOp::Mov { dst: x1, src: x0, wide: true },
-                    MOp::Mov { dst: x0, src: x17, wide: true },
-                    consume,
-                    MOp::Ret,
-                ]);
+                assert_eq!(
+                    f.ops.as_slice(),
+                    &[
+                        MOp::Mov { dst: x17, src: x1, wide: true },
+                        MOp::Mov { dst: x1, src: x0, wide: true },
+                        MOp::Mov { dst: x0, src: x17, wide: true },
+                        consume,
+                        MOp::Ret,
+                    ]
+                );
             }
         }
     }
@@ -6483,17 +6983,26 @@ mod tests {
         let m_fp = VRegMeta::new(VRegClass::Fp64);
         let metas = [m_gpr, m_gpr, m_fp, m_fp];
 
-        let gpr_swap = [
-            (MReg::V(VReg(0)), MReg::V(VReg(1))),
-            (MReg::V(VReg(1)), MReg::V(VReg(0))),
-        ];
+        let gpr_swap = [(MReg::V(VReg(0)), MReg::V(VReg(1))), (MReg::V(VReg(1)), MReg::V(VReg(0)))];
         let mut pending = Vec::new();
         let mut workspace = super::mra_fast::CopyWorkspace::new(0xa000);
         must_ok(lower_parallel_copy(
-            MInst(0), 0, &gpr_swap, &alloc_loc, &metas, &[], &[], &mut out, &mut pending, &mut workspace,
+            MInst(0),
+            0,
+            &gpr_swap,
+            &alloc_loc,
+            &metas,
+            &[],
+            &[],
+            &mut out,
+            &mut pending,
+            &mut workspace,
         ));
         // First load saves slot 1 into `X16`; the second load MUST target `X17` (not `X16`)!
-        let load_dsts = out.ops.iter().filter_map(|o| if let MOp::Ldr { dst, .. } = *o { Some(dst) } else { None });
+        let load_dsts = out
+            .ops
+            .iter()
+            .filter_map(|o| if let MOp::Ldr { dst, .. } = *o { Some(dst) } else { None });
         assert!(
             load_dsts.eq([MReg::p(PReg::X16), MReg::p(PReg::X17)]),
             "second load in GPR spill swap must use X17, not clobber live X16: ops={:?}",
@@ -6511,25 +7020,54 @@ mod tests {
         // 2. FP `Spill(0xa010) <-> Spill(0xa018)` swap cycle: `V30` holds saved slot `0xa018`, so
         //    the copy `0xa018 <- 0xa010` MUST use `V31` (never overwriting `V30`)!
         let mut out_fp = RewriteOut::new(32, 0xa000, PReg::Sp, 0x100);
-        let fp_swap = [
-            (MReg::V(VReg(2)), MReg::V(VReg(3))),
-            (MReg::V(VReg(3)), MReg::V(VReg(2))),
-        ];
+        let fp_swap = [(MReg::V(VReg(2)), MReg::V(VReg(3))), (MReg::V(VReg(3)), MReg::V(VReg(2)))];
         // With both address scratches live, the middle transfer needs V29
         // to preserve X16 while V30 and V31 hold the swapped values.
         must_ok(lower_parallel_copy(
-            MInst(0), 3 << 16, &fp_swap, &alloc_loc, &metas, &[], &[], &mut out_fp, &mut pending, &mut workspace,
+            MInst(0),
+            3 << 16,
+            &fp_swap,
+            &alloc_loc,
+            &metas,
+            &[],
+            &[],
+            &mut out_fp,
+            &mut pending,
+            &mut workspace,
         ));
-        let parked = must_some(out_fp.ops.iter().position(|op| matches!(*op, MOp::FpAlu {
-            op: FpAluOp::MovFromGpr, dst: MReg::P(PReg::V(29)), rn: MReg::P(PReg::X16), double: true, ..
-        })));
-        let restored = must_some(out_fp.ops.iter().position(|op| matches!(*op, MOp::FpAlu {
-            op: FpAluOp::MovToGpr, dst: MReg::P(PReg::X16), rn: MReg::P(PReg::V(29)), double: true, ..
-        })));
-        assert!(out_fp.ops[parked..restored].iter().any(|op| matches!(*op, MOp::Str {
-            src: MReg::P(PReg::V(31)), ..
-        })));
-        let fp_load_dsts = out_fp.ops.iter().filter_map(|o| if let MOp::Ldr { dst, .. } = *o { Some(dst) } else { None });
+        let parked = must_some(out_fp.ops.iter().position(|op| {
+            matches!(
+                *op,
+                MOp::FpAlu {
+                    op: FpAluOp::MovFromGpr,
+                    dst: MReg::P(PReg::V(29)),
+                    rn: MReg::P(PReg::X16),
+                    double: true,
+                    ..
+                }
+            )
+        }));
+        let restored = must_some(out_fp.ops.iter().position(|op| {
+            matches!(
+                *op,
+                MOp::FpAlu {
+                    op: FpAluOp::MovToGpr,
+                    dst: MReg::P(PReg::X16),
+                    rn: MReg::P(PReg::V(29)),
+                    double: true,
+                    ..
+                }
+            )
+        }));
+        assert!(
+            out_fp.ops[parked..restored]
+                .iter()
+                .any(|op| matches!(*op, MOp::Str { src: MReg::P(PReg::V(31)), .. }))
+        );
+        let fp_load_dsts = out_fp
+            .ops
+            .iter()
+            .filter_map(|o| if let MOp::Ldr { dst, .. } = *o { Some(dst) } else { None });
         assert!(
             fp_load_dsts.eq([MReg::p(PReg::V(30)), MReg::p(PReg::V(31))]),
             "second load in FP spill swap must use V31, not clobber live V30: ops={:?}",
@@ -6543,8 +7081,11 @@ mod tests {
         use crate::mfunc::{FpAluOp, MemSize};
 
         let op = MOp::Stxr {
-            status: MReg::V(VReg(0)), src: MReg::V(VReg(1)), base: MReg::gpr(2),
-            size: MemSize::X64, rel: true,
+            status: MReg::V(VReg(0)),
+            src: MReg::V(VReg(1)),
+            base: MReg::gpr(2),
+            size: MemSize::X64,
+            rel: true,
         };
         let slots = [
             AllocLoc::Spill { off: 0, size: MemSize::X64 },
@@ -6554,30 +7095,55 @@ mod tests {
         let mut out = RewriteOut::new(5, 0, PReg::Sp, 16);
         let protected = preg_mask(PReg::X16) | preg_mask(PReg::V(30));
         must_ok(rewrite_single_inst(
-            0, op, MInstFlags::MEM_WRITE, super::NO_VFLAG, super::NO_VFLAG,
-            super::NO_NOTE, &slots, &metas, &[op], &[super::NO_NOTE], &mut out, protected, 1 << 9,
+            0,
+            op,
+            MInstFlags::MEM_WRITE,
+            super::NO_VFLAG,
+            super::NO_VFLAG,
+            super::NO_NOTE,
+            &slots,
+            &metas,
+            &[op],
+            &[super::NO_NOTE],
+            &mut out,
+            protected,
+            1 << 9,
         ));
-        assert!(matches!(&out.ops[..], [
-            MOp::FpAlu {
-                op: FpAluOp::MovFromGpr, dst: MReg::P(PReg::V(31)), rn: MReg::P(PReg::Gpr(10)),
-                double: true, ..
-            },
-            MOp::Ldr { dst: MReg::P(PReg::X17), .. },
-            MOp::Stxr {
-                status: MReg::P(PReg::Gpr(10)), src: MReg::P(PReg::X17),
-                base: MReg::P(PReg::Gpr(2)), rel: true, ..
-            },
-            MOp::Str { src: MReg::P(PReg::Gpr(10)), .. },
-            MOp::FpAlu {
-                op: FpAluOp::MovToGpr, dst: MReg::P(PReg::Gpr(10)), rn: MReg::P(PReg::V(31)),
-                double: true, ..
-            },
-        ]));
+        assert!(matches!(
+            &out.ops[..],
+            [
+                MOp::FpAlu {
+                    op: FpAluOp::MovFromGpr,
+                    dst: MReg::P(PReg::V(31)),
+                    rn: MReg::P(PReg::Gpr(10)),
+                    double: true,
+                    ..
+                },
+                MOp::Ldr { dst: MReg::P(PReg::X17), .. },
+                MOp::Stxr {
+                    status: MReg::P(PReg::Gpr(10)),
+                    src: MReg::P(PReg::X17),
+                    base: MReg::P(PReg::Gpr(2)),
+                    rel: true,
+                    ..
+                },
+                MOp::Str { src: MReg::P(PReg::Gpr(10)), .. },
+                MOp::FpAlu {
+                    op: FpAluOp::MovToGpr,
+                    dst: MReg::P(PReg::Gpr(10)),
+                    rn: MReg::P(PReg::V(31)),
+                    double: true,
+                    ..
+                },
+            ]
+        ));
     }
 
     #[test]
     fn rewrite_three_spilled_fp_uses_uses_v29_v30_v31_without_exhaustion() {
-        use super::{AllocLoc, FP_SCRATCHES, RewriteOut, VRegMeta, rewrite_single_inst, visit_op_uses};
+        use super::{
+            AllocLoc, FP_SCRATCHES, RewriteOut, VRegMeta, rewrite_single_inst, visit_op_uses,
+        };
         use crate::mfunc::{FpAluOp, MemSize, VecAluOp};
 
         let orig_notes = [super::NO_NOTE];

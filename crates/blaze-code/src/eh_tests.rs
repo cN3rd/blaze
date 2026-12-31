@@ -50,21 +50,30 @@ fn row(start: u32, landing: u32, action: Action) -> Row {
 /// Prints `unwind rows: frame and 3 rows back as written; 3 broken words and 8 broken rows refused`.
 #[test]
 fn rows_round_trip_and_every_break_is_refused() {
-
     let frame = Frame { x_pairs: 0b10001, d_pairs: 0b0010 };
-    let rows = [row(24, 60, Action::Cleanup), row(40, 0, Action::Continue), row(48, 64, Action::Catch)];
+    let rows =
+        [row(24, 60, Action::Cleanup), row(40, 0, Action::Continue), row(48, 64, Action::Catch)];
     let pads = rows.map(Row::pad);
     let mut raw_bytes = Vec::new();
     encode_raw_pads(&pads, &mut raw_bytes);
-    let read = must_ok(unwind::from_raw_rows(Some(frame), &raw_bytes, 24 * 4, false), "decode raw unwind rows");
+    let read = must_ok(
+        unwind::from_raw_rows(Some(frame), &raw_bytes, 24 * 4, false),
+        "decode raw unwind rows",
+    );
     assert_eq!(read.frame(), Some(frame));
     assert!((0..read.rows()).map(|i| read.row(i)).eq(rows));
     let word = must_ok(frame.word(), "encode frame word");
     assert_eq!(must_ok(Frame::of_word(word), "decode frame word"), Some(frame));
 
-    assert_eq!(Frame::of_word(0x2000_0000), Err(UnwindError::FrameForm { word: 0x2000_0000, form: 2 }));
+    assert_eq!(
+        Frame::of_word(0x2000_0000),
+        Err(UnwindError::FrameForm { word: 0x2000_0000, form: 2 })
+    );
     assert_eq!(Frame::of_word(0x1000_0020), Err(UnwindError::FrameBits { word: 0x1000_0020 }));
-    assert!(matches!(Frame { x_pairs: 0x20, d_pairs: 0 }.word(), Err(UnwindError::FrameBits { .. })));
+    assert!(matches!(
+        Frame { x_pairs: 0x20, d_pairs: 0 }.word(),
+        Err(UnwindError::FrameBits { .. })
+    ));
 
     let pad = |start, len, landing, action| Pad { start, len, landing, action };
     let cases: [(Option<Frame>, &[Pad], UnwindError); 8] = [
@@ -72,10 +81,26 @@ fn rows_round_trip_and_every_break_is_refused() {
         (Some(Frame::PLAIN), &[pad(8, 4, 16, 9)], UnwindError::PadAction { start: 8, action: 9 }),
         (Some(Frame::PLAIN), &[pad(8, 0, 0, 0)], UnwindError::PadShape { start: 8, len: 0 }),
         (Some(Frame::PLAIN), &[pad(10, 4, 0, 0)], UnwindError::PadShape { start: 10, len: 4 }),
-        (Some(Frame::PLAIN), &[pad(4, 4, 0, 0)], UnwindError::PadInPrologue { start: 4, prologue: 8 }),
-        (Some(Frame::PLAIN), &[pad(8, 8, 0, 0), pad(12, 4, 0, 0)], UnwindError::PadsOverlap { start: 12 }),
-        (Some(Frame::PLAIN), &[pad(8, 4, 0, 1)], UnwindError::PadLanding { start: 8, landing: 0, action: Action::Cleanup }),
-        (Some(Frame::PLAIN), &[pad(8, 4, 16, 0)], UnwindError::PadLanding { start: 8, landing: 16, action: Action::Continue }),
+        (
+            Some(Frame::PLAIN),
+            &[pad(4, 4, 0, 0)],
+            UnwindError::PadInPrologue { start: 4, prologue: 8 },
+        ),
+        (
+            Some(Frame::PLAIN),
+            &[pad(8, 8, 0, 0), pad(12, 4, 0, 0)],
+            UnwindError::PadsOverlap { start: 12 },
+        ),
+        (
+            Some(Frame::PLAIN),
+            &[pad(8, 4, 0, 1)],
+            UnwindError::PadLanding { start: 8, landing: 0, action: Action::Cleanup },
+        ),
+        (
+            Some(Frame::PLAIN),
+            &[pad(8, 4, 16, 0)],
+            UnwindError::PadLanding { start: 8, landing: 16, action: Action::Continue },
+        ),
     ];
     for (frame, pads, want) in &cases {
         encode_raw_pads(pads, &mut raw_bytes);
@@ -242,7 +267,8 @@ enum Found {
 /// instruction").
 fn find_action(b: &[u8], lsda: u64, func_start: u64, ret: u64) -> Found {
     let ip = ret - 1;
-    let mut r = Bytes { b, at: must_ok(usize::try_from(lsda - ENTRY_AT), "LSDA offset fits usize") };
+    let mut r =
+        Bytes { b, at: must_ok(usize::try_from(lsda - ENTRY_AT), "LSDA offset fits usize") };
     let start_encoding = r.u8();
     assert_eq!(start_encoding, eh::OMIT);
     let lpad_base = func_start;
@@ -252,7 +278,8 @@ fn find_action(b: &[u8], lsda: u64, func_start: u64, ret: u64) -> Found {
     }
     let call_site_encoding = r.u8();
     assert_eq!(call_site_encoding, eh::UDATA4);
-    let call_site_table_length = must_ok(usize::try_from(r.uleb()), "call-site table length fits usize");
+    let call_site_table_length =
+        must_ok(usize::try_from(r.uleb()), "call-site table length fits usize");
     let action_table = r.at + call_site_table_length;
     while r.at < action_table {
         let cs_start = u64::from(r.u32());
@@ -270,7 +297,8 @@ fn find_action(b: &[u8], lsda: u64, func_start: u64, ret: u64) -> Found {
             if cs_action_entry == 0 {
                 return Found::Cleanup(lpad);
             }
-            let offset = must_ok(usize::try_from(cs_action_entry), "action entry offset fits usize");
+            let offset =
+                must_ok(usize::try_from(cs_action_entry), "action entry offset fits usize");
             let mut a = Bytes { b, at: action_table + offset - 1 };
             let ttype_index = a.sleb();
             let next_action = a.sleb();
@@ -299,19 +327,30 @@ fn expected(row: Row) -> Found {
 /// Builds `rows`' entry (its pads written as `planted` says) and checks every call: each row's
 /// call (its return address the instruction after it) finds its action; a call at `unlisted`
 /// finds `Terminate`. Gives the first mismatch.
-fn check(insts: u32, frame: Frame, rows: &[Row], planted: &[Row], unlisted: &[u32]) -> Result<Unwound, (u32, Found, Found)> {
-
-    let read = must_ok(unwind::of_rows(Some(frame), planted, insts * 4), "validate planted unwind rows");
+fn check(
+    insts: u32,
+    frame: Frame,
+    rows: &[Row],
+    planted: &[Row],
+    unlisted: &[u32],
+) -> Result<Unwound, (u32, Found, Found)> {
+    let read =
+        must_ok(unwind::of_rows(Some(frame), planted, insts * 4), "validate planted unwind rows");
     let mut out = Vec::new();
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: Some(PERSONALITY) };
     let made = must_ok(eh::entry(&read, placed, &mut out), "encode unwind entry");
     let b = out;
     let body = unwind_at(&b, CODE_AT + u64::from(frame.prologue()));
     assert_eq!((body.pc_begin, body.pc_range), (CODE_AT, u64::from(insts) * 4));
-    assert_eq!(body.lsda, made.lsda.map(|at| ENTRY_AT + must_ok(u64::try_from(at), "LSDA offset fits u64")));
+    assert_eq!(
+        body.lsda,
+        made.lsda.map(|at| ENTRY_AT + must_ok(u64::try_from(at), "LSDA offset fits u64"))
+    );
     for r in rows {
         let found = match body.lsda {
-            Some(lsda) => find_action(&b, lsda, body.pc_begin, CODE_AT + u64::from(r.start + r.len)),
+            Some(lsda) => {
+                find_action(&b, lsda, body.pc_begin, CODE_AT + u64::from(r.start + r.len))
+            }
             None => Found::None,
         };
         if found != expected(*r) {
@@ -331,7 +370,6 @@ fn check(insts: u32, frame: Frame, rows: &[Row], planted: &[Row], unlisted: &[u3
 /// Prints `eh: 3 functions' CIE, FDE and LSDA read back as the personality reads them`.
 #[test]
 fn three_functions_read_back() {
-
     // One: a frame and no pads: `zR`, no personality, no LSDA.
     let read = must_ok(unwind::of_rows(Some(Frame::PLAIN), &[], 8 * 4), "validate plain frame");
     let mut out = Vec::new();
@@ -347,27 +385,30 @@ fn three_functions_read_back() {
 
     // Two: a cleanup and a call that unwinds on; the call at 32 has no row.
     let rows = [row(12, 0, Action::Continue), row(20, 40, Action::Cleanup)];
-    let body = must_ok(check(16, Frame::PLAIN, &rows, &rows, &[32]), "check cleanup and continue actions");
+    let body =
+        must_ok(check(16, Frame::PLAIN, &rows, &rows, &[32]), "check cleanup and continue actions");
     assert_eq!(body.personality, Some(PERSONALITY));
 
     // Three: saved pairs, a catch, a terminate and a cleanup.
     let frame = Frame { x_pairs: 0b101, d_pairs: 0b1 };
-    let rows = [row(24, 60, Action::Catch), row(36, 72, Action::Terminate), row(48, 64, Action::Cleanup)];
+    let rows =
+        [row(24, 60, Action::Catch), row(36, 72, Action::Terminate), row(48, 64, Action::Cleanup)];
     let body = must_ok(check(20, frame, &rows, &rows, &[52]), "check saved pairs and actions");
-    let want = [(19, -24), (20, -32), (23, -40), (24, -48), (29, -16), (30, -8), (72, -56), (73, -64)];
+    let want =
+        [(19, -24), (20, -32), (23, -40), (24, -48), (29, -16), (30, -8), (72, -56), (73, -64)];
     assert_eq!((body.cfa, &body.saved[..]), ((29, 16), &want[..]));
 
     // No frame, no entry; a landing with no routine, refused.
     let read = must_ok(unwind::of_rows(None, &[], 4 * 4), "validate empty rows without a frame");
     assert_eq!(eh::entry(&read, placed, &mut out), Err(EhError::NoFrame));
     let one_row = [row(20, 40, Action::Cleanup)];
-    let read = must_ok(unwind::of_rows(Some(Frame::PLAIN), &one_row, 16 * 4), "validate cleanup row");
+    let read =
+        must_ok(unwind::of_rows(Some(Frame::PLAIN), &one_row, 16 * 4), "validate cleanup row");
     assert_eq!(eh::entry(&read, placed, &mut out), Err(EhError::NoPersonality));
 }
 
 #[test]
 fn x86_64_eh_entry_encodes_sysv_amd64_cfa_and_lsda() {
-
     // Saved rbx (bit 0) + r12 (bit 1): prologue is push rbp (1) + mov rbp,rsp (3) + push rbx (1) + push r12 (2) = 7 bytes.
     let frame = Frame { x_pairs: 0b00011, d_pairs: 0 };
     assert_eq!(frame.x64_prologue(), 7);
@@ -379,10 +420,19 @@ fn x86_64_eh_entry_encodes_sysv_amd64_cfa_and_lsda() {
     let entry_state = unwind_at(&out, CODE_AT);
     assert_eq!((entry_state.cfa, &entry_state.saved[..]), ((7, 8), &[(16, -8)][..]));
     let after_push_rbp = unwind_at(&out, CODE_AT + 1);
-    assert_eq!((after_push_rbp.cfa, &after_push_rbp.saved[..]), ((7, 16), &[(6, -16), (16, -8)][..]));
+    assert_eq!(
+        (after_push_rbp.cfa, &after_push_rbp.saved[..]),
+        ((7, 16), &[(6, -16), (16, -8)][..])
+    );
     let body = unwind_at(&out, CODE_AT + 7);
-    assert_eq!((body.cfa, &body.saved[..]), ((6, 16), &[(3, -24), (6, -16), (12, -32), (16, -8)][..]));
-    assert_eq!(body.lsda, made.lsda.map(|at| ENTRY_AT + must_ok(u64::try_from(at), "LSDA offset fits u64")));
+    assert_eq!(
+        (body.cfa, &body.saved[..]),
+        ((6, 16), &[(3, -24), (6, -16), (12, -32), (16, -8)][..])
+    );
+    assert_eq!(
+        body.lsda,
+        made.lsda.map(|at| ENTRY_AT + must_ok(u64::try_from(at), "LSDA offset fits u64"))
+    );
     let lsda = must_some(body.lsda, "expected LSDA address");
     assert_eq!(find_action(&out, lsda, CODE_AT, CODE_AT + 12), Found::Cleanup(CODE_AT + 19));
 }
@@ -402,7 +452,6 @@ fn a_pad_one_instruction_late_is_caught() {
 
 #[test]
 fn placed_ranges_must_fit_through_the_end_of_the_entry() {
-
     let mut out = Vec::new();
     let plain = must_ok(unwind::of_rows(Some(Frame::PLAIN), &[], 32), "validate plain frame");
     let placed = Placed { entry_at: ENTRY_AT, code_at: u64::MAX - 31, personality: None };
@@ -430,7 +479,6 @@ fn placed_ranges_must_fit_through_the_end_of_the_entry() {
 #[test]
 #[should_panic(expected = "invalid AArch64 frame bits")]
 fn a64_program_rejects_unknown_saves() {
-
     let mut out = Vec::new();
     eh::frame_program(Frame { x_pairs: 32, d_pairs: 0 }, &mut out);
 }
@@ -438,7 +486,6 @@ fn a64_program_rejects_unknown_saves() {
 #[test]
 #[should_panic(expected = "System V AMD64 has no saved D pairs")]
 fn x64_program_rejects_arm_saves() {
-
     let mut out = Vec::new();
     eh::x64_frame_program(Frame { x_pairs: 0, d_pairs: 1 }, &mut out);
 }

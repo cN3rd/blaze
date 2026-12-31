@@ -10,9 +10,11 @@ use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{CellSeen, ImportsView, LinksView, Table};
 
 use super::{N, V, World};
-use crate::links::{CellRead, Hop, LinkTables, Record, TextualHop, links_agree, lookup, lookup_textual, module_records};
+use crate::links::{
+    CellRead, Hop, LinkTables, Record, TextualHop, links_agree, lookup, lookup_textual,
+    module_records,
+};
 use crate::{Def, Edition, Namespace, Visibility};
-
 
 /// One module's records as plain bytes.
 struct Bytes {
@@ -63,7 +65,13 @@ fn held(w: &World, root: ItemKey) -> Held {
     let mut records = BTreeMap::new();
     let owned = |b: &Option<blaze_surface::RecordBytes>| b.as_ref().map(|b| b.to_vec());
     module_records(w, root, &|_: ItemKey, _: Def| {}, &mut |r| {
-        let bytes = Bytes { outline: r.outline.to_vec(), made: owned(&r.made), imports: r.imports.to_vec(), textual: owned(&r.textual), exported: owned(&r.exported) };
+        let bytes = Bytes {
+            outline: r.outline.to_vec(),
+            made: owned(&r.made),
+            imports: r.imports.to_vec(),
+            textual: owned(&r.textual),
+            exported: owned(&r.exported),
+        };
         records.insert(r.module, bytes);
     })
     .expect("the crate's names are solved and written");
@@ -113,7 +121,10 @@ fn a_glob_is_a_link_not_a_copy() {
     assert!(s.made.is_none(), "a module with no macro call has no ModuleScope");
     assert_eq!(s.outline, l.outline, "a's outline does not grow with the module it globs");
     assert_eq!(s.imports, l.imports, "a's Imports does not grow with the module it globs");
-    assert!(large.records[&large_root].outline.len() > small.records[&small_root].outline.len() + 4000 * 100);
+    assert!(
+        large.records[&large_root].outline.len()
+            > small.records[&small_root].outline.len() + 4000 * 100
+    );
 }
 
 /// Should print: `test tests::module_links::a_lookup_through_a_glob_reads_one_cell_of_each ... ok`
@@ -123,11 +134,15 @@ fn a_lookup_through_a_glob_reads_one_cell_of_each() {
     let h = held(&w, root);
     let mut log: Vec<CellRead> = Vec::new();
     let mut stack: Vec<(ItemKey, crate::cell_key::CellKey)> = Vec::new();
-    let hop = lookup(&At(&h), a, Namespace::Values, "only_in_root", &mut log, &mut stack).expect("the walk ends");
+    let hop = lookup(&At(&h), a, Namespace::Values, "only_in_root", &mut log, &mut stack)
+        .expect("the walk ends");
     assert!(matches!(hop, Hop::Found(..)), "{hop:?}");
     assert_eq!(log.len(), 2, "{:?}", &log[..]);
     assert_eq!((log[0].module, log[0].record), (a, Record::Links(Table::Outline)));
-    assert!(matches!(log[0].seen, CellSeen::Is(_)), "a miss in a table with globs sees the glob links");
+    assert!(
+        matches!(log[0].seen, CellSeen::Is(_)),
+        "a miss in a table with globs sees the glob links"
+    );
     assert_eq!((log[1].module, log[1].record), (root, Record::Links(Table::Outline)));
     assert!(stack.is_empty());
 }
@@ -148,7 +163,16 @@ fn a_reexported_name_is_written_once() {
     for &n in names.iter() {
         let mut times = 0;
         for r in h.records.values() {
-            for bytes in [Some(&r.outline), r.made.as_ref(), Some(&r.imports), r.textual.as_ref(), r.exported.as_ref()].into_iter().flatten() {
+            for bytes in [
+                Some(&r.outline),
+                r.made.as_ref(),
+                Some(&r.imports),
+                r.textual.as_ref(),
+                r.exported.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            {
                 times += bytes.windows(n.len()).filter(|w| *w == n.as_bytes()).count();
             }
         }
@@ -156,7 +180,8 @@ fn a_reexported_name_is_written_once() {
     }
     let mut log: Vec<CellRead> = Vec::new();
     let mut stack: Vec<(ItemKey, crate::cell_key::CellKey)> = Vec::new();
-    let hop = lookup(&At(&h), root, Namespace::Values, names[7], &mut log, &mut stack).expect("the walk ends");
+    let hop = lookup(&At(&h), root, Namespace::Values, names[7], &mut log, &mut stack)
+        .expect("the walk ends");
     assert!(matches!(hop, Hop::Found(..)), "{hop:?}");
 }
 
@@ -224,7 +249,9 @@ fn a_type_only_import_does_not_hide_a_value_glob_read() {
     let after = held(&w, root);
     assert!(matches!(ask(&after, user, Namespace::Values, "shared").0, Hop::Found(..)));
     let outline = At(&after).table(user, Table::Outline).expect("user outline");
-    assert!(log.iter().any(|r| r.module == user && r.record == Record::Links(Table::Outline) && outline.part(r.cell.0) != r.seen));
+    assert!(log.iter().any(|r| r.module == user
+        && r.record == Record::Links(Table::Outline)
+        && outline.part(r.cell.0) != r.seen));
 }
 
 #[test]
@@ -280,8 +307,14 @@ fn a_textual_macro_reaches_children_after_its_line() {
     assert!(matches!(hop, TextualHop::Found(d, 0) if d.key == before), "{hop:?}");
     assert!(log.iter().all(|r| r.record == Record::Links(Table::Textual)), "{:?}", &log[..]);
     log.clear();
-    assert_eq!(lookup_textual(&At(&h), child, "after", &mut log).expect("the walk ends"), TextualHop::NotInTables);
-    assert!(matches!(lookup_textual(&At(&h), root, "after", &mut log).expect("the walk ends"), TextualHop::Found(..)));
+    assert_eq!(
+        lookup_textual(&At(&h), child, "after", &mut log).expect("the walk ends"),
+        TextualHop::NotInTables
+    );
+    assert!(matches!(
+        lookup_textual(&At(&h), root, "after", &mut log).expect("the walk ends"),
+        TextualHop::Found(..)
+    ));
     agrees(&w, root);
 }
 
@@ -301,7 +334,12 @@ fn a_textual_macro_redefined_after_a_mod_line_is_cut() {
     let mut log: Vec<CellRead> = Vec::new();
     let hop = lookup_textual(&At(&h), child, "mx", &mut log).expect("the walk ends");
     assert!(matches!(hop, TextualHop::Found(d, 0) if d.key == before), "{hop:?}");
-    assert_eq!(log.last().map(|r| r.cell), Some(crate::cell_key::textual_cut_key(child, "mx")), "{:?}", &log[..]);
+    assert_eq!(
+        log.last().map(|r| r.cell),
+        Some(crate::cell_key::textual_cut_key(child, "mx")),
+        "{:?}",
+        &log[..]
+    );
     log.clear();
     let hop = lookup_textual(&At(&h), root, "mx", &mut log).expect("the walk ends");
     assert!(matches!(hop, TextualHop::Found(d, 0) if d.key == after), "{hop:?}");
@@ -321,7 +359,10 @@ fn a_macro_export_is_the_roots_exported_table() {
     let h = held(&w, root);
     assert!(h.records[&root].exported.is_some());
     let (hop, log) = ask(&h, root, Namespace::Macros, "exported_one");
-    assert!(matches!(hop, Hop::Found(p) if p.def.key == exp && p.vis == Visibility::Public), "{hop:?}");
+    assert!(
+        matches!(hop, Hop::Found(p) if p.def.key == exp && p.vis == Visibility::Public),
+        "{hop:?}"
+    );
     assert_eq!(log.last().map(|r| r.record), Some(Record::Links(Table::Exported)));
     let child_outline = LinksView::open(&h.records[&child].outline).expect("opens");
     let cell = crate::cell_key::cell_key(Namespace::Macros, "exported_one");
@@ -381,7 +422,11 @@ fn a_crate_is_judged_after_its_dependencies() {
         w.expanded.borrow_mut().insert(call);
     };
     let alone = links_agree(&w, root, &expand);
-    assert!(matches!(alone, Err(crate::links::Disagreement::Unknown { module, .. }) if module == root), "{:?}", alone.map(|a| a.names));
+    assert!(
+        matches!(alone, Err(crate::links::Disagreement::Unknown { module, .. }) if module == root),
+        "{:?}",
+        alone.map(|a| a.names)
+    );
     match crate::cells::links_agree_world(&w, root) {
         Ok(a) => assert_eq!(a.agreed + a.unfollowed_total(), a.names, "{a}"),
         Err(d) => panic!("{d}"),
@@ -396,7 +441,9 @@ fn drawn(w: &World) -> std::string::String {
     for (&k, d) in w.decls.iter().filter(|(k, _)| k.0.0[0] == 1) {
         let d = &d;
         let what = match (w.modules.get(&k), w.owner.get(&k)) {
-            (Some(m), _) => format!("mod {} (parent {:?})", m.name.unwrap_or("crate"), m.parent.map(id)),
+            (Some(m), _) => {
+                format!("mod {} (parent {:?})", m.name.unwrap_or("crate"), m.parent.map(id))
+            }
             (None, Some(&o)) => format!("call in {}", id(o)),
             (None, None) => std::string::String::from("?"),
         };
@@ -405,10 +452,26 @@ fn drawn(w: &World) -> std::string::String {
             let _ = write!(out, " item {:?} {} #{} {:?};", i.ns, i.name, id(i.def.key), i.vis);
         }
         for m in d.mods.iter() {
-            let _ = write!(out, " mod {} #{} {:?} use={} @{};", m.name, id(m.module), m.vis, m.macro_use, m.pos);
+            let _ = write!(
+                out,
+                " mod {} #{} {:?} use={} @{};",
+                m.name,
+                id(m.module),
+                m.vis,
+                m.macro_use,
+                m.pos
+            );
         }
         for u in d.uses.iter() {
-            let _ = write!(out, " use {:?}{:?} {:?} {:?} @{};", u.path.kind, &u.path.segments[..], u.leaf, u.vis, u.pos);
+            let _ = write!(
+                out,
+                " use {:?}{:?} {:?} {:?} @{};",
+                u.path.kind,
+                &u.path.segments[..],
+                u.leaf,
+                u.vis,
+                u.pos
+            );
         }
         for r in d.macro_rules.iter() {
             let _ = write!(out, " rules {} #{} @{};", r.name, id(r.def), r.pos);
@@ -436,7 +499,10 @@ fn links_agree_on_drawn_crates() {
             // A drawn crate the core refuses, or leaves an import or call of unknown after its
             // dependencies are solved (GAP G8, oracle.rs `a_wide_cold_fill_equals_the_plain_
             // reference`, ignored), is the core's tests' case: no decided scope to judge by.
-            Err(crate::links::Disagreement::Unsolved(_) | crate::links::Disagreement::Unknown { .. }) => Ok(()),
+            Err(
+                crate::links::Disagreement::Unsolved(_)
+                | crate::links::Disagreement::Unknown { .. },
+            ) => Ok(()),
             Err(d) => Err(Broke::Oracle(format!("{d}\n{}", drawn(&w)))),
         }
     });
@@ -506,7 +572,11 @@ fn super_in_a_block_passes_over_the_blocks() {
         w.item(stream, "ContentLength", Namespace::Types, crate::DefKind::Enum, V::Pub);
         let streams = w.module(root, "streams", V::Priv);
         w.item(streams, "OnlyInStreams", Namespace::Types, crate::DefKind::Other, V::Pub);
-        let block = if anonymous { w.block(streams, "__blaze_block_0") } else { w.module(streams, "__blaze_block_0", V::Priv) };
+        let block = if anonymous {
+            w.block(streams, "__blaze_block_0")
+        } else {
+            w.module(streams, "__blaze_block_0", V::Priv)
+        };
         w.glob(block, "super", V::Priv);
         w.use_(block, content_length, V::Priv);
         let nested = w.block(block, "__blaze_block_1");

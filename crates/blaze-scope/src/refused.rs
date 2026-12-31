@@ -15,12 +15,15 @@
 
 use core::cell::Cell;
 
-use blaze_expand::{ExpandCx, HostAsk, HostError, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
-use hashbrown::HashMap;
-use blaze_ids::id::ItemKey;
-use alloc::vec::Vec;
 use crate::resolve::ScopeStorage;
+use alloc::vec::Vec;
+use blaze_expand::{
+    ExpandCx, HostAsk, HostError, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall,
+    Produced, TokenStream,
+};
+use blaze_ids::id::ItemKey;
 use blaze_surface::{RefusedWhy, ScopeError};
+use hashbrown::HashMap;
 
 use crate::resolve::Expansion;
 use crate::scope::Resolved;
@@ -43,12 +46,22 @@ impl<'a> Refused<'a> {
     /// `out_dir_unknown`: the crate's environment holds `OUT_DIR` as set by cargo but not known
     /// here (its package has a build script and no outputs record is joined:
     /// `crate::crate_env::CrateEnv::of`).
-    pub(crate) fn of(src: Option<(ItemKey, &'a str)>, env: Option<&'a str>, out_dir_unknown: bool) -> Refused<'a> {
+    pub(crate) fn of(
+        src: Option<(ItemKey, &'a str)>,
+        env: Option<&'a str>,
+        out_dir_unknown: bool,
+    ) -> Refused<'a> {
         let module = src.map(|(module, _)| module);
         match env {
-            Some(name) if name == "OUT_DIR" && out_dir_unknown => Refused { module, name, why: RefusedWhy::BuildScriptOutputs },
+            Some(name) if name == "OUT_DIR" && out_dir_unknown => {
+                Refused { module, name, why: RefusedWhy::BuildScriptOutputs }
+            }
             Some(name) => Refused { module, name, why: RefusedWhy::UnknownEnv },
-            None => Refused { module, name: src.map_or("", |(_, name)| name), why: RefusedWhy::Expansion },
+            None => Refused {
+                module,
+                name: src.map_or("", |(_, name)| name),
+                why: RefusedWhy::Expansion,
+            },
         }
     }
 }
@@ -91,7 +104,10 @@ impl<'c, 'a, C: ExpandCx> Watched<'c, 'a, C> {
 
     // ScriptCx supplies env and include answers but has no library lookup of its own.
     #[cfg(feature = "build-script")]
-    pub(crate) fn script<'o>(self, out: blaze_build_script::outputs::OutputsRef<'o>) -> Watched<'c, 'a, blaze_build_script::cx::ScriptCx<'o, C>> {
+    pub(crate) fn script<'o>(
+        self,
+        out: blaze_build_script::outputs::OutputsRef<'o>,
+    ) -> Watched<'c, 'a, blaze_build_script::cx::ScriptCx<'o, C>> {
         Watched {
             inner: blaze_build_script::cx::ScriptCx { inner: self.inner, out },
             env: self.env,
@@ -130,7 +146,11 @@ impl<C: ExpandCx> ExpandCx for Watched<'_, '_, C> {
         self.inner.place_of_call(what, call)
     }
 
-    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         self.inner.run_proc_macro(def, call)
     }
 }
@@ -149,8 +169,12 @@ pub(crate) fn write_refused<'a>(
     for (call, r) in refused.iter() {
         let Some(module) = r.module else { continue };
         if let Some(scope) = done.get_mut(&module) {
-            { 
-                scope.scope.errors.push(ScopeError::Refused { call: *call, name: r.name, why: r.why });
+            {
+                scope.scope.errors.push(ScopeError::Refused {
+                    call: *call,
+                    name: r.name,
+                    why: r.why,
+                });
             }
         }
     }

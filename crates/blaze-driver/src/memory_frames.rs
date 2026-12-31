@@ -34,7 +34,11 @@ impl AtEnd {
 
 /// A stage's row at its end, no line's end: the profile's and the status's (engine_status.rs
 /// `write_status`) one form of it.
-pub fn at_end_row(stage: impl Copy + core::fmt::Debug, at: &AtEnd, into: &mut impl core::fmt::Write) -> core::fmt::Result {
+pub fn at_end_row(
+    stage: impl Copy + core::fmt::Debug,
+    at: &AtEnd,
+    into: &mut impl core::fmt::Write,
+) -> core::fmt::Result {
     const RAISED: [&str; 3] = ["regions", "frames", "heap"];
     write!(
         into,
@@ -116,12 +120,14 @@ impl<Name: Copy + Ord, Scope: Copy + Default + ScopePeak> NamesMemory<Name, Scop
         }
         scratch.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let at_once = scratch.len().min(usize::try_from(workers).unwrap_or(usize::MAX));
-        let sum = scratch.iter().take(at_once).fold(0u64, |sum, (bytes, _)| sum.saturating_add(*bytes));
+        let sum =
+            scratch.iter().take(at_once).fold(0u64, |sum, (bytes, _)| sum.saturating_add(*bytes));
         if sum > self.at_once.0 {
             self.at_once = (sum, u32::try_from(at_once).unwrap_or(workers), wave);
         }
         self.tasks += u64::try_from(scratch.len()).unwrap_or(u64::MAX);
-        self.scratch = scratch.iter().fold(self.scratch, |sum, (bytes, _)| sum.saturating_add(*bytes));
+        self.scratch =
+            scratch.iter().fold(self.scratch, |sum, (bytes, _)| sum.saturating_add(*bytes));
         for &(bytes, name) in scratch.iter().take(LARGEST) {
             self.keep(bytes, name);
         }
@@ -129,7 +135,11 @@ impl<Name: Copy + Ord, Scope: Copy + Default + ScopePeak> NamesMemory<Name, Scop
 
     /// `name`'s scratch among the largest kept, if it is.
     fn keep(&mut self, bytes: u64, name: Name) {
-        let Some(at) = self.largest.iter().position(|kept| kept.map_or(true, |(most, other)| bytes > most || (bytes == most && name < other))) else { return };
+        let Some(at) = self.largest.iter().position(|kept| {
+            kept.map_or(true, |(most, other)| bytes > most || (bytes == most && name < other))
+        }) else {
+            return;
+        };
         if let Some(tail) = self.largest.get_mut(at..) {
             tail.rotate_right(1);
             if let Some(first) = tail.first_mut() {
@@ -209,8 +219,8 @@ impl<'l> BodyFrames<'l> {
 
 #[cfg(test)]
 mod tests {
-    use alloc::string::String;
     use super::{AtEnd, BodyFrames, InStretch, NamesMemory, ScopePeak, at_end_row};
+    use alloc::string::String;
 
     #[test]
     fn skipped_bodies_leave_no_line_and_equal_peaks_keep_the_first_label() {

@@ -29,8 +29,8 @@
 //!
 //! The literal-word form refuses all of it by name: it places no unwind entry.
 
-use core::num::NonZeroU32;
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 
 use blaze_code::unwind::{Action, Frame, INST, Row};
 use blaze_lir::{Block, BlockKind, Op, Value, op::Operands};
@@ -75,7 +75,9 @@ impl Rows {
 /// Writes the frame word and the rows into `record` (emit_record's one hook).
 pub(crate) fn into_record(rows: &Rows, record: &mut Emitted) -> Result<(), EmitError> {
     let Ok(word) = Frame::PLAIN.word() else {
-        return Err(EmitError::Record { why: "the plain frame sets unused register-pair bits in its unwind word" });
+        return Err(EmitError::Record {
+            why: "the plain frame sets unused register-pair bits in its unwind word",
+        });
     };
     record.frame = word;
     record.unwind_frame = Some(Frame::PLAIN);
@@ -100,17 +102,25 @@ impl Pass<'_, '_> {
                 None => Ok(()),
                 Some(b) => {
                     let inst = view.block(b).start;
-                    Err(unsupported(inst, view.op(inst), "unwinding in the literal-word form (the record form carries landing pads)"))
+                    Err(unsupported(
+                        inst,
+                        view.op(inst),
+                        "unwinding in the literal-word form (the record form carries landing pads)",
+                    ))
                 }
             };
         };
         rows.cleanup.clear();
-        {  rows.cleanup.resize(blocks, false); }
+        {
+            rows.cleanup.resize(blocks, false);
+        }
         let mut todo = alloc::vec::Vec::<Block>::new();
         for (block, cleanup) in (0..count).map(Block).zip(rows.cleanup.iter_mut()) {
             if matches!(view.block_kind(block), BlockKind::Cleanup | BlockKind::Terminate) {
                 *cleanup = true;
-                {  todo.push(block); }
+                {
+                    todo.push(block);
+                }
             }
         }
         while let Some(block) = todo.pop() {
@@ -119,12 +129,15 @@ impl Pass<'_, '_> {
                 let next = Block(to);
                 // Verified LIR reserves landing blocks for unwind edges.
                 let Some(cleanup) = rows.cleanup.get_mut(next.index()) else {
-                    successors = Err(EmitError::Record { why: "cleanup successor outside the function" });
+                    successors =
+                        Err(EmitError::Record { why: "cleanup successor outside the function" });
                     return;
                 };
                 if !*cleanup && !view.block_kind(next).is_landing() {
                     *cleanup = true;
-                    {  todo.push(next); }
+                    {
+                        todo.push(next);
+                    }
                 }
             });
             successors?;
@@ -163,7 +176,9 @@ impl Pass<'_, '_> {
         let landing = match blocks {
             Some((_, landing)) => {
                 let Some(index) = landing.0.checked_add(1).and_then(NonZeroU32::new) else {
-                    self.fail(EmitError::Record { why: "unwind landing block outside the function" });
+                    self.fail(EmitError::Record {
+                        why: "unwind landing block outside the function",
+                    });
                     return;
                 };
                 Some(index)
@@ -177,7 +192,9 @@ impl Pass<'_, '_> {
                 }
             },
         };
-        {  rows.calls.push(Call { at, landing }); }
+        {
+            rows.calls.push(Call { at, landing });
+        }
     }
 
     /// After an `invoke`'s call and its results: the edge to the block it returns to.
@@ -203,7 +220,9 @@ impl Pass<'_, '_> {
         // `call_routine` ends with the `blr`.
         let at = self.here() - INST;
         if let Some(form) = self.record.as_deref_mut() {
-            {  form.unwind.calls.push(Call { at, landing: None }); }
+            {
+                form.unwind.calls.push(Call { at, landing: None });
+            }
         }
     }
 
@@ -223,18 +242,25 @@ impl Pass<'_, '_> {
                         BlockKind::Catch => Action::Catch,
                         BlockKind::Terminate => Action::Terminate,
                         BlockKind::Normal | BlockKind::Cold => {
-                            return Err(EmitError::Record { why: "an unwind edge to a block that is not a landing block" });
+                            return Err(EmitError::Record {
+                                why: "an unwind edge to a block that is not a landing block",
+                            });
                         }
                     };
-                    let &landing = self.block_at.get(block.index())
-                        .ok_or(EmitError::Record { why: "unwind landing block outside the function" })?;
+                    let &landing = self.block_at.get(block.index()).ok_or(EmitError::Record {
+                        why: "unwind landing block outside the function",
+                    })?;
                     if landing == blaze_lir::func::NONE {
-                        return Err(EmitError::Record { why: "an unwind edge to a block never placed" });
+                        return Err(EmitError::Record {
+                            why: "an unwind edge to a block never placed",
+                        });
                     }
                     Row { start: call.at, len: INST, landing, action }
                 }
             };
-            {  rows.rows.push(row); }
+            {
+                rows.rows.push(row);
+            }
         }
         Ok(())
     }

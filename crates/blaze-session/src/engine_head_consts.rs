@@ -53,11 +53,13 @@ impl<'r, 'n, S> HeadConsts<'r, 'n, S> {
 
     /// Attaches the body expansion sources (`include_str!`, `include_bytes!`, `env!`) used while
     /// lowering constant bodies referenced from heads (e.g. `blaze_pins::ARCHIVES`).
-    pub(crate) fn with_sources(mut self, sources: Option<&'n dyn BodySources>) -> HeadConsts<'r, 'n, S> {
+    pub(crate) fn with_sources(
+        mut self,
+        sources: Option<&'n dyn BodySources>,
+    ) -> HeadConsts<'r, 'n, S> {
         self.sources = sources;
         self
     }
-
 }
 
 impl<'n, S: NamesSource<'n>> ConstValues<'n> for HeadConsts<'_, 'n, S> {
@@ -67,7 +69,8 @@ impl<'n, S: NamesSource<'n>> ConstValues<'n> for HeadConsts<'_, 'n, S> {
         if self.sources.is_some() {
             store.sources = self.sources;
         }
-        let res = StoreConsts { names: self.names, index: self.index, prepared: self.prepared }.eval(store, keys, c);
+        let res = StoreConsts { names: self.names, index: self.index, prepared: self.prepared }
+            .eval(store, keys, c);
         store.sources = prev;
         res
     }
@@ -78,7 +81,11 @@ impl<'n, S: NamesSource<'n>> ConstValues<'n> for HeadConsts<'_, 'n, S> {
 /// task (engine_heads.rs `heads_of`, once a job) and a body stretch's seed freezer
 /// (engine_bodies.rs `run_stretch`, once a stretch) both build by it, each then evaluating
 /// through [`HeadConsts`].
-pub(crate) fn lang_index<'n>(tables: Tables<'_, 'n>, reads: &dyn ReadSink, lang: &[usize]) -> Result<Index<'n>, LangTwice> {
+pub(crate) fn lang_index<'n>(
+    tables: Tables<'_, 'n>,
+    reads: &dyn ReadSink,
+    lang: &[usize],
+) -> Result<Index<'n>, LangTwice> {
     Index::from_source(tables.reading_into(reads), lang)
 }
 
@@ -94,8 +101,7 @@ pub(crate) struct EvalSink {
     binding_keys: core::cell::RefCell<blaze_scope::cell_key::BindingKeys>,
 }
 
-impl EvalSink {
-}
+impl EvalSink {}
 
 impl ReadSink for EvalSink {
     fn read(&self, read: TableRead) {
@@ -108,7 +114,9 @@ impl ReadSink for EvalSink {
             self.full.set(true);
             return;
         }
-        {  reads.push(read); }
+        {
+            reads.push(read);
+        }
     }
 
     fn binding(&self, module: LibKey, ns: blaze_surface::Namespace, name: &str) {
@@ -133,9 +141,15 @@ pub(crate) enum UnplacedWhy {
     /// crate's prefix.
     NoCrate,
     /// Its crate is the records' crate `at`, which has no crate key.
-    NoCrateKey { at: usize },
-    Record { what: &'static str },
-    NoOutline { file: u32 },
+    NoCrateKey {
+        at: usize,
+    },
+    Record {
+        what: &'static str,
+    },
+    NoOutline {
+        file: u32,
+    },
 }
 
 /// [`Unplaced`] with the names of the scope's crates it was looked for in: what a refusal
@@ -153,14 +167,31 @@ impl core::fmt::Display for UnplacedIn<'_, '_> {
         let key = self.unplaced.key;
         let prefix = u64::from_be_bytes(key.crate_prefix());
         match self.unplaced.why {
-            UnplacedWhy::NoCrate => write!(f, "the item of key {key:x} (crate prefix {prefix:016x}) is of no crate of its scope's {} crate(s)", self.crates.len())?,
-            UnplacedWhy::NoCrateKey { at } => write!(f, "the item of key {key:x} is of its scope's crate {at}, which has no crate key")?,
-            UnplacedWhy::Record { what } => write!(f, "cannot place the text of item {key:x}: {what}")?,
-            UnplacedWhy::NoOutline { file } => write!(f, "item {key:x} is in member file {file}, which has no matched checkout outline")?,
+            UnplacedWhy::NoCrate => write!(
+                f,
+                "the item of key {key:x} (crate prefix {prefix:016x}) is of no crate of its scope's {} crate(s)",
+                self.crates.len()
+            )?,
+            UnplacedWhy::NoCrateKey { at } => write!(
+                f,
+                "the item of key {key:x} is of its scope's crate {at}, which has no crate key"
+            )?,
+            UnplacedWhy::Record { what } => {
+                write!(f, "cannot place the text of item {key:x}: {what}")?
+            }
+            UnplacedWhy::NoOutline { file } => write!(
+                f,
+                "item {key:x} is in member file {file}, which has no matched checkout outline"
+            )?,
         }
         for (i, one) in self.crates.iter().take(MOST_NAMED_CRATES).enumerate() {
             let sep = if i == 0 { ": " } else { ", " };
-            write!(f, "{sep}`{}` ({:016x})", one.name, u64::from_be_bytes(one.records.key.prefix()))?;
+            write!(
+                f,
+                "{sep}`{}` ({:016x})",
+                one.name,
+                u64::from_be_bytes(one.records.key.prefix())
+            )?;
         }
         if self.crates.len() > MOST_NAMED_CRATES {
             write!(f, " and {} more", self.crates.len() - MOST_NAMED_CRATES)?;
@@ -170,7 +201,12 @@ impl core::fmt::Display for UnplacedIn<'_, '_> {
 }
 
 /// Each cell that moves when a text the evaluation read moves (module docs), given to `each`.
-pub(crate) fn eval_reads<'n>(records: &'n Records<'n>, subjects: &Subjects, reads: &[TableRead], each: &mut dyn FnMut(CellId)) -> Result<(), Unplaced> {
+pub(crate) fn eval_reads<'n>(
+    records: &'n Records<'n>,
+    subjects: &Subjects,
+    reads: &[TableRead],
+    each: &mut dyn FnMut(CellId),
+) -> Result<(), Unplaced> {
     for one in reads.iter() {
         if let Some(cell) = source_read(records, subjects, *one)? {
             each(cell);
@@ -181,7 +217,11 @@ pub(crate) fn eval_reads<'n>(records: &'n Records<'n>, subjects: &Subjects, read
 
 /// The source facet accompanying a table observation. Its metadata cell is placed by
 /// `tables::task::cell_id`, including when the lookup found no definition.
-pub(crate) fn source_read<'n>(records: &'n Records<'n>, subjects: &Subjects, read: TableRead) -> Result<Option<CellId>, Unplaced> {
+pub(crate) fn source_read<'n>(
+    records: &'n Records<'n>,
+    subjects: &Subjects,
+    read: TableRead,
+) -> Result<Option<CellId>, Unplaced> {
     match read {
         TableRead::Text { key } => text_cell(records, subjects, key),
         TableRead::Signature { key } => signature_text_cell(records, subjects, key),
@@ -194,7 +234,12 @@ pub(crate) fn source_read<'n>(records: &'n Records<'n>, subjects: &Subjects, rea
 /// (e.g. to compute `line!()`/`column!()` coordinates in a head or body). Moving a line in that
 /// file moves its `DATA` cell and invalidates every cached head or body that observed
 /// its line/column positions, even when the file's surface digest (`Section::Items`) is unchanged.
-fn file_cell<'n>(records: &'n Records<'n>, subjects: &Subjects, prefix: [u8; 8], file: u32) -> Result<Option<CellId>, Unplaced> {
+fn file_cell<'n>(
+    records: &'n Records<'n>,
+    subjects: &Subjects,
+    prefix: [u8; 8],
+    file: u32,
+) -> Result<Option<CellId>, Unplaced> {
     if prefix == blaze_scope::BUILTIN_PREFIX {
         return Ok(None);
     }
@@ -205,24 +250,39 @@ fn file_cell<'n>(records: &'n Records<'n>, subjects: &Subjects, prefix: [u8; 8],
             .map_err(|_| {
                 let mut bytes = [0u8; 32];
                 bytes[..8].copy_from_slice(&prefix);
-                Unplaced { key: LibKey(blaze_ids::ContentId(bytes)), why: UnplacedWhy::NoOutline { file } }
+                Unplaced {
+                    key: LibKey(blaze_ids::ContentId(bytes)),
+                    why: UnplacedWhy::NoOutline { file },
+                }
             })?;
-        return Ok(subjects.get(row).map(|subject| CellId { of: subject.slot, cell: crate::engine_tasks::DATA }));
+        return Ok(subjects
+            .get(row)
+            .map(|subject| CellId { of: subject.slot, cell: crate::engine_tasks::DATA }));
     }
     let mut bytes = [0u8; 32];
     bytes[..8].copy_from_slice(&prefix);
     let key = LibKey(blaze_ids::ContentId(bytes));
-    let k = NamesSource::crate_of(records, key).ok_or(Unplaced { key, why: UnplacedWhy::NoCrate })?;
-    let krate = NamesSource::crate_key(records, k).ok_or(Unplaced { key, why: UnplacedWhy::NoCrateKey { at: k } })?;
+    let k =
+        NamesSource::crate_of(records, key).ok_or(Unplaced { key, why: UnplacedWhy::NoCrate })?;
+    let krate = NamesSource::crate_key(records, k)
+        .ok_or(Unplaced { key, why: UnplacedWhy::NoCrateKey { at: k } })?;
     Ok(Some(CellId { of: crate_scope_name(&krate), cell: WHOLE }))
 }
 
 /// The item's full definition, including an initializer or const fn body.
-pub(crate) fn text_cell<'n>(records: &'n Records<'n>, subjects: &Subjects, key: LibKey) -> Result<Option<CellId>, Unplaced> {
+pub(crate) fn text_cell<'n>(
+    records: &'n Records<'n>,
+    subjects: &Subjects,
+    key: LibKey,
+) -> Result<Option<CellId>, Unplaced> {
     text_cell_of(records, subjects, key, crate::engine_tasks::definition_cell)
 }
 
-pub(crate) fn signature_text_cell<'n>(records: &'n Records<'n>, subjects: &Subjects, key: LibKey) -> Result<Option<CellId>, Unplaced> {
+pub(crate) fn signature_text_cell<'n>(
+    records: &'n Records<'n>,
+    subjects: &Subjects,
+    key: LibKey,
+) -> Result<Option<CellId>, Unplaced> {
     text_cell_of(records, subjects, key, crate::engine_tasks::signature_cell)
 }
 
@@ -233,13 +293,18 @@ pub(crate) fn has_no_text(key: LibKey) -> bool {
 }
 
 fn text_cell_of<'n>(
-    records: &'n Records<'n>, subjects: &Subjects, key: LibKey, facet: fn(blaze_drive::Name) -> blaze_drive::cells::Cell,
+    records: &'n Records<'n>,
+    subjects: &Subjects,
+    key: LibKey,
+    facet: fn(blaze_drive::Name) -> blaze_drive::cells::Cell,
 ) -> Result<Option<CellId>, Unplaced> {
     if has_no_text(key) {
         return Ok(None);
     }
-    let k = NamesSource::crate_of(records, key).ok_or(Unplaced { key, why: UnplacedWhy::NoCrate })?;
-    let krate = NamesSource::crate_key(records, k).ok_or(Unplaced { key, why: UnplacedWhy::NoCrateKey { at: k } })?;
+    let k =
+        NamesSource::crate_of(records, key).ok_or(Unplaced { key, why: UnplacedWhy::NoCrate })?;
+    let krate = NamesSource::crate_key(records, k)
+        .ok_or(Unplaced { key, why: UnplacedWhy::NoCrateKey { at: k } })?;
     let scope = crate_scope_name(&krate);
     let prefix = krate.prefix();
     let first = subjects.partition_point(|row| row.prefix < prefix);
@@ -248,10 +313,17 @@ fn text_cell_of<'n>(
     }
     let bad = |what| Unplaced { key, why: UnplacedWhy::Record { what } };
     let items = records.items_record(k).ok_or_else(|| bad("no items record"))?;
-    let (at, owner, member) = if let Some(identity) = items.identity(key).map_err(|_| bad("unreadable item row"))? {
+    let (at, owner, member) = if let Some(identity) =
+        items.identity(key).map_err(|_| bad("unreadable item row"))?
+    {
         (identity.at.ok_or_else(|| bad("item row has no text span"))?, key, None)
-    } else if let Some((owner, _)) = items.member_owner(key).map_err(|_| bad("unreadable member owner"))? {
-        let rows = items.members(owner).map_err(|_| bad("unreadable member rows"))?.ok_or_else(|| bad("owner has no member rows"))?;
+    } else if let Some((owner, _)) =
+        items.member_owner(key).map_err(|_| bad("unreadable member owner"))?
+    {
+        let rows = items
+            .members(owner)
+            .map_err(|_| bad("unreadable member rows"))?
+            .ok_or_else(|| bad("owner has no member rows"))?;
         let mut found = None;
         for row in rows.iter() {
             let row = row.map_err(|_| bad("unreadable member row"))?;
@@ -276,14 +348,21 @@ fn text_cell_of<'n>(
             if items.expansion(call).is_none() {
                 return Err(bad("the item's generating expansion has no text row"));
             }
-            return Ok(Some(CellId { of: scope, cell: blaze_drive::cells::Cell(NameCell::Expansion { call }.key()) }));
+            return Ok(Some(CellId {
+                of: scope,
+                cell: blaze_drive::cells::Cell(NameCell::Expansion { call }.key()),
+            }));
         }
         At::File(file) => file,
     };
-    let row = subjects.binary_search_by(|row| (row.prefix, row.file).cmp(&(prefix, file)))
+    let row = subjects
+        .binary_search_by(|row| (row.prefix, row.file).cmp(&(prefix, file)))
         .map_err(|_| Unplaced { key, why: UnplacedWhy::NoOutline { file } })?;
     let subject = &subjects[row];
-    let chain = items.chain(owner).map_err(|_| bad("unreadable item chain"))?.ok_or_else(|| bad("missing item chain"))?;
+    let chain = items
+        .chain(owner)
+        .map_err(|_| bad("unreadable item chain"))?
+        .ok_or_else(|| bad("missing item chain"))?;
     let entry = subject.signature_file.entry_from_chain(chain);
     let name = match member {
         Some((kind, name)) => crate::engine_tasks::member_entry(entry, kind, name),
@@ -298,7 +377,8 @@ fn text_cell_of<'n>(
 /// bare key (rule 19: the clap and serde projects printed `the item of key e459..`).
 pub(crate) fn head_label<'n>(records: &'n Records<'n>, want: Want) -> &'static str {
     let key = want.key();
-    let module = NamesSource::home_of(records, key).and_then(|m| NamesSource::module_path(records, m));
+    let module =
+        NamesSource::home_of(records, key).and_then(|m| NamesSource::module_path(records, m));
     let name = NamesSource::name_of(records, key);
     let member = match want {
         Want::MemberFn(lib, member) => {
@@ -316,13 +396,23 @@ pub(crate) fn head_label<'n>(records: &'n Records<'n>, want: Want) -> &'static s
     };
     match (module, name, member) {
         (Some(module), Some(name), None) => leak(format_args!("{module}::{name}")),
-        (Some(module), Some(owner), Some(Some(member))) => leak(format_args!("{module}::{owner}::{member}")),
-        (Some(module), None, Some(Some(member))) => leak(format_args!("{module}::<impl>::{member}")),
+        (Some(module), Some(owner), Some(Some(member))) => {
+            leak(format_args!("{module}::{owner}::{member}"))
+        }
+        (Some(module), None, Some(Some(member))) => {
+            leak(format_args!("{module}::<impl>::{member}"))
+        }
         // An item declared in a body (its key's `INNER` bit: front2 locals.rs): the names records
         // hold no row of it, so it has no path; said as what it is, never as a bare key (rule 19).
-        _ if key.is_inner() => leak(format_args!("an item declared in a body, which the names records hold no row of (its key is its body's lowering's, front2 locals.rs: {})", blaze_ladder::front2::item_shown::ItemShown::of_lib(records, key))),
+        _ if key.is_inner() => leak(format_args!(
+            "an item declared in a body, which the names records hold no row of (its key is its body's lowering's, front2 locals.rs: {})",
+            blaze_ladder::front2::item_shown::ItemShown::of_lib(records, key)
+        )),
         // A path-less item the names do hold (an impl): where it is written, by front2
         // item_shown.rs (its module, its file or the macro call that wrote it), then its key.
-        (None, _, _) | (Some(_), None, None) | (Some(_), _, Some(None)) => leak(format_args!("{}", blaze_ladder::front2::item_shown::ItemShown::of_lib(records, key))),
+        (None, _, _) | (Some(_), None, None) | (Some(_), _, Some(None)) => leak(format_args!(
+            "{}",
+            blaze_ladder::front2::item_shown::ItemShown::of_lib(records, key)
+        )),
     }
 }

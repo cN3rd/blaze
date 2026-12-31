@@ -1,18 +1,21 @@
 //! Exercise real sealed records, exported images and the persisted slot table.
 
-use blaze_code::record::{Space, Symbol, Target};
-use blaze_code::a64::branch_target;
-use alloc::vec::Vec as CapVec;
 use crate::tests::{TestBytes, guard_bytes};
-use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal, seal_x86_64};
+use alloc::vec::Vec as CapVec;
+use blaze_code::a64::branch_target;
+use blaze_code::record::{Space, Symbol, Target};
+use blaze_tier::record::{
+    BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal,
+    seal_x86_64,
+};
 
 use crate::{
-    TestResult,
-    ElfLinkMode, Entry, IncrementalLayoutConfig, Panic, PatchCommitState, PatchEdit, PatchSpan, Platform, RecordFunction,
-    RecordsProgramIn, RelinkRequired, SequentialExportRunner, SlotDirectory, SlotPadding,
-    SlotRecord, SlotTable, Tier, VecImageSink, check, export_records_par_into_sink_with_slots,
-    export_records_par_with_padding, export_records_with_padding, export_records_with_slots,
-    plan_inplace_patch, plan_inplace_patch_par, sign, tests::ThreadExportRunner,
+    ElfLinkMode, Entry, IncrementalLayoutConfig, Panic, PatchCommitState, PatchEdit, PatchSpan,
+    Platform, RecordFunction, RecordsProgramIn, RelinkRequired, SequentialExportRunner,
+    SlotDirectory, SlotPadding, SlotRecord, SlotTable, TestResult, Tier, VecImageSink, check,
+    export_records_par_into_sink_with_slots, export_records_par_with_padding,
+    export_records_with_padding, export_records_with_slots, plan_inplace_patch,
+    plan_inplace_patch_par, sign, tests::ThreadExportRunner,
 };
 
 const MAC: Platform = Platform::MacosArm64;
@@ -20,9 +23,8 @@ const SMALL: SlotPadding = SlotPadding::Pow2 { min_bytes: 64 };
 const DYNAMIC: ElfLinkMode = ElfLinkMode::DynamicGlibc;
 const ARM_TRAP: [u8; 4] = 0xd420_0000u32.to_le_bytes();
 
-
 fn snapshot(bytes: &[u8]) -> TestBytes {
-    guard_bytes({  <[_]>::to_vec(bytes) })
+    guard_bytes({ <[_]>::to_vec(bytes) })
 }
 
 fn symbols() -> [Symbol; 3] {
@@ -39,7 +41,7 @@ fn finish(platform: Platform, mut body: Emitted) -> TestResult<RecordBytes> {
 fn function(platform: Platform, nops: usize, callee: Option<Symbol>) -> TestResult<RecordBytes> {
     let mut body = Emitted::new();
     let x86 = platform.is_x86_64();
-    { 
+    {
         for _ in 0..nops {
             if x86 {
                 body.code.push(0x90);
@@ -73,7 +75,10 @@ fn edit(symbol: Symbol, bytes: &[u8]) -> TestResult<PatchEdit<'_>> {
     Ok(PatchEdit::from_record(symbol, read(bytes)?))
 }
 
-fn program<T>(platform: Platform, run: impl FnOnce(&RecordsProgramIn<'_>) -> TestResult<T>) -> TestResult<T> {
+fn program<T>(
+    platform: Platform,
+    run: impl FnOnce(&RecordsProgramIn<'_>) -> TestResult<T>,
+) -> TestResult<T> {
     let [main, middle, leaf] = symbols();
     let records = [
         function(platform, 1, Some(middle))?,
@@ -81,9 +86,21 @@ fn program<T>(platform: Platform, run: impl FnOnce(&RecordsProgramIn<'_>) -> Tes
         function(platform, 0, None)?,
     ];
     let functions = [
-        RecordFunction { symbol: main, record: read(records[0].as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: middle, record: read(records[1].as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: leaf, record: read(records[2].as_slice())?, tier: Tier::Optimized },
+        RecordFunction {
+            symbol: main,
+            record: read(records[0].as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: middle,
+            record: read(records[1].as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: leaf,
+            record: read(records[2].as_slice())?,
+            tier: Tier::Optimized,
+        },
     ];
     run(&RecordsProgramIn {
         name: "slot-test",
@@ -125,16 +142,22 @@ fn tail_target(platform: Platform, image: &[u8], slot: SlotRecord) -> TestResult
     let bytes = image[field..field + 4].try_into()?;
     if platform.is_x86_64() {
         assert_eq!(image[field - 1], 0xe9);
-        Ok((pc + 4).checked_add_signed(i64::from(i32::from_le_bytes(bytes))).ok_or("invalid x86 branch displacement")?)
+        Ok((pc + 4)
+            .checked_add_signed(i64::from(i32::from_le_bytes(bytes)))
+            .ok_or("invalid x86 branch displacement")?)
     } else {
         Ok(branch_target(u32::from_le_bytes(bytes), pc).ok_or("invalid ARM branch destination")?)
     }
 }
 
-fn link(platform: Platform, mode: ElfLinkMode, padding: SlotPadding) -> TestResult<(TestBytes, SlotTable)> {
+fn link(
+    platform: Platform,
+    mode: ElfLinkMode,
+    padding: SlotPadding,
+) -> TestResult<(TestBytes, SlotTable)> {
     let mut image = guard_bytes(CapVec::new());
     let (summary, table) = program(platform, |input| {
-        Ok({  export_records_with_padding(input, platform, mode, padding, &mut image) }?)
+        Ok({ export_records_with_padding(input, platform, mode, padding, &mut image) }?)
     })?;
     assert_eq!(summary.len, crate::par::usize_to_u64(image.len()));
     assert_eq!(table.overflow_remaining(), 0);
@@ -172,7 +195,7 @@ fn capacity_checks_rounding_minima_and_overflow() {
 fn no_headroom_and_empty_edits_have_no_hidden_reservations_or_writes() -> TestResult {
     let mut image = guard_bytes(CapVec::new());
     let (_, mut table) = program(MAC, |input| {
-        Ok({  export_records_with_padding(input, MAC, DYNAMIC, SlotPadding::None, &mut image) }?)
+        Ok({ export_records_with_padding(input, MAC, DYNAMIC, SlotPadding::None, &mut image) }?)
     })?;
     let dir = SlotDirectory::new(&table)?;
     assert!(dir.iter().all(|slot| slot.slot_capacity == slot.code_len));
@@ -202,10 +225,17 @@ fn strong_alignment_and_weak_import_contract_survive_export() -> TestResult {
     let make = |weak: bool| {
         let mut body = Emitted::new();
         body.code_align = 6;
-        let target = if weak { body.weak_outside("optional_fn") } else { body.outside("optional_fn") };
-        { 
+        let target =
+            if weak { body.weak_outside("optional_fn") } else { body.outside("optional_fn") };
+        {
             body.code.extend_from_slice(&0x1400_0000u32.to_le_bytes());
-            body.relocs.push(Reloc { at: 0, kind: RelocKind::Branch26, in_relro: false, target, addend: 0 });
+            body.relocs.push(Reloc {
+                at: 0,
+                kind: RelocKind::Branch26,
+                in_relro: false,
+                target,
+                addend: 0,
+            });
         }
         finish(MAC, body)
     };
@@ -217,7 +247,7 @@ fn strong_alignment_and_weak_import_contract_survive_export() -> TestResult {
         functions[2].record = read(weak.as_slice())?;
         let custom = RecordsProgramIn { functions: &functions, ..*input };
         let padding = SlotPadding::HeadroomPercent { percent: 10, min_bytes: 17 };
-        Ok({  export_records_with_padding(&custom, MAC, DYNAMIC, padding, &mut image) }?)
+        Ok({ export_records_with_padding(&custom, MAC, DYNAMIC, padding, &mut image) }?)
     })?;
     let dir = SlotDirectory::new(&table)?;
     let slot = dir.lookup(leaf).ok_or("missing slot")?;
@@ -239,17 +269,27 @@ fn directory_round_trips_and_matches_parallel_export() -> TestResult {
     let signature = dir.code_signature(&image)?.ok_or("missing code signature")?;
     assert_eq!(signature.code_slots, facts.pages);
     assert_eq!((signature.hash_size, signature.page_shift), (32, 12));
-    assert_eq!(signature.signature_offset + signature.signature_len, crate::par::usize_to_u64(image.len()));
+    assert_eq!(
+        signature.signature_offset + signature.signature_len,
+        crate::par::usize_to_u64(image.len())
+    );
     assert_eq!(signature.code_limit, signature.signature_offset);
     assert_spans(&dir);
-    let encoded = guard_bytes({  table.encode()? });
+    let encoded = guard_bytes({ table.encode()? });
     let restored = SlotTable::decode(&encoded)?;
     assert!(dir.iter().eq(SlotDirectory::new(&restored)?.iter()));
     let mut other = guard_bytes(CapVec::new());
     let (_, _, parallel) = program(MAC, |input| {
-        Ok({  export_records_par_with_padding(
-            input, MAC, DYNAMIC, SMALL, &mut other, &ThreadExportRunner::new_forced(4),
-        ) }?)
+        Ok({
+            export_records_par_with_padding(
+                input,
+                MAC,
+                DYNAMIC,
+                SMALL,
+                &mut other,
+                &ThreadExportRunner::new_forced(4),
+            )
+        }?)
     })?;
     assert_eq!(image.as_slice(), other.as_slice());
     assert!(dir.iter().eq(SlotDirectory::new(&parallel)?.iter()));
@@ -298,12 +338,12 @@ fn same_page_edits_share_one_hash_and_update_sparse_metadata() -> TestResult {
     assert_eq!(tail_target(MAC, &image, a)?, dir.lookup(leaf).ok_or("missing slot")?.vaddr);
     check::macho(&image)?;
     // A stale last update must leave the first slot and generation untouched.
-    let mut stale = SlotTable::decode(&guard_bytes({  table.encode()? }))?;
+    let mut stale = SlotTable::decode(&guard_bytes({ table.encode()? }))?;
     let last = Symbol(ops.slot_updates().last().ok_or("missing patch operation")?.symbol_hash);
     let mut abi = stale.slot_of(last).ok_or("missing slot")?.abi_hash;
     abi[0] ^= 1;
     assert!(stale.set_slot_abi_hash(last, abi));
-    let before = guard_bytes({  stale.encode()? });
+    let before = guard_bytes({ stale.encode()? });
     assert_eq!(ops.apply_slot_updates(&mut stale), Err(RelinkRequired::ImageMismatch));
     assert_eq!(stale.encode()?.as_slice(), before.as_slice());
     ops.apply_slot_updates(&mut table)?;
@@ -314,7 +354,7 @@ fn same_page_edits_share_one_hash_and_update_sparse_metadata() -> TestResult {
     assert_spans(&dir);
     let shrunk = dir.lookup(middle).ok_or("missing slot")?;
     assert_eq!((shrunk.code_len, shrunk.reloc_span.count), (4, 0));
-    let encoded = guard_bytes({  table.encode()? });
+    let encoded = guard_bytes({ table.encode()? });
     let restored = SlotTable::decode(&encoded)?;
     assert!(dir.iter().eq(SlotDirectory::new(&restored)?.iter()));
     traps(MAC, &image, shrunk)?;
@@ -342,10 +382,15 @@ fn crossing_pages_hashes_each_intersected_page_exactly_once() -> TestResult {
     let slot = dir.lookup(middle).ok_or("missing slot")?;
     let long = function(MAC, 1100, Some(leaf))?;
     let ops = plan_inplace_patch_par(
-        &image, &dir, &[edit(middle, long.as_slice())?], &ThreadExportRunner::new_forced(3),
+        &image,
+        &dir,
+        &[edit(middle, long.as_slice())?],
+        &ThreadExportRunner::new_forced(3),
     )?;
     let first = usize::try_from(slot.file_offset)? / 4096;
-    let limit = usize::try_from(slot.file_offset.checked_add(u64::from(slot.slot_capacity)).ok_or("slot end overflow")?)?;
+    let limit = usize::try_from(
+        slot.file_offset.checked_add(u64::from(slot.slot_capacity)).ok_or("slot end overflow")?,
+    )?;
     let end = limit / 4096 + usize::from(limit % 4096 != 0);
     assert!(end - first >= 2);
     assert_eq!(ops.rehashed_pages(), end - first);
@@ -369,7 +414,12 @@ fn final_page_overlay_stops_at_the_code_limit() -> TestResult {
     let span = PatchSpan { file_offset: 4092, data_offset: 0, data_len: 16 };
     let mut hashes = [None; 2];
     sign::hash_pages_with_overlay_par(
-        &payload, &[span], &replacement, &[0, 1], &mut hashes, &SequentialExportRunner,
+        &payload,
+        &[span],
+        &replacement,
+        &[0, 1],
+        &mut hashes,
+        &SequentialExportRunner,
     )?;
     payload[4092..4108].copy_from_slice(&replacement);
     assert_eq!(hashes[0], Some(sign::page_digest(&payload[..4096])));
@@ -432,9 +482,14 @@ fn incremental_patch_rejects_a_slot_crossing_the_text_end() -> TestResult {
     let [_, middle, leaf] = symbols();
     let body = function(platform, 2, Some(leaf))?;
     let edits = [edit(middle, body.as_slice())?];
-    let plan = |slots: &SlotTable| crate::plan_records_par_incremental_patch_checked(
-        &image, slots, &edits, &SequentialExportRunner,
-    );
+    let plan = |slots: &SlotTable| {
+        crate::plan_records_par_incremental_patch_checked(
+            &image,
+            slots,
+            &edits,
+            &SequentialExportRunner,
+        )
+    };
     assert!(matches!(plan(&table)?, crate::IncrementalPatchResult::Patched(_)));
     let slot = table.slot_of(middle).ok_or("missing slot")?;
     table.text_len = slot.at + slot.code_len - table.text_at - 1;
@@ -450,10 +505,17 @@ fn fixed_planning_never_spends_the_overflow_pool() -> TestResult {
     let [_, middle, leaf] = symbols();
     {
         let mut image = guard_bytes(CapVec::new());
-        let config = IncrementalLayoutConfig { overflow_pool_bytes: 65536, ..IncrementalLayoutConfig::PADDED };
+        let config = IncrementalLayoutConfig {
+            overflow_pool_bytes: 65536,
+            ..IncrementalLayoutConfig::PADDED
+        };
         let (_, _, slots) = program(MAC, |input| {
             Ok(export_records_par_into_sink_with_slots(
-                input, &[], MAC, config, &mut VecImageSink::new(&mut image),
+                input,
+                &[],
+                MAC,
+                config,
+                &mut VecImageSink::new(&mut image),
                 &SequentialExportRunner,
             )??)
         })?;
@@ -479,24 +541,38 @@ fn invalid_edits_and_missing_imports_are_refused_by_name() -> TestResult {
     let refuse = |edits: &[PatchEdit<'_>]| {
         plan_inplace_patch(&image, &dir, edits).err().ok_or("invalid edit was accepted")
     };
-    assert!(matches!(refuse(&[change, change])?, RelinkRequired::DuplicateEdit { symbol } if symbol == middle));
+    assert!(
+        matches!(refuse(&[change, change])?, RelinkRequired::DuplicateEdit { symbol } if symbol == middle)
+    );
     let unknown = Symbol::of_name("absent");
-    assert!(matches!(refuse(&[edit(unknown, valid.as_slice())?])?, RelinkRequired::UnknownSymbol { symbol } if symbol == unknown));
+    assert!(
+        matches!(refuse(&[edit(unknown, valid.as_slice())?])?, RelinkRequired::UnknownSymbol { symbol } if symbol == unknown)
+    );
     let mut wrong = change;
     wrong.abi_hash[0] ^= 1;
-    assert!(matches!(refuse(&[wrong])?, RelinkRequired::AbiMismatch { symbol } if symbol == middle));
+    assert!(
+        matches!(refuse(&[wrong])?, RelinkRequired::AbiMismatch { symbol } if symbol == middle)
+    );
     let x86 = function(Platform::LinuxX86_64, 3, None)?;
-    assert!(matches!(refuse(&[edit(middle, x86.as_slice())?])?, RelinkRequired::ArchitectureMismatch));
+    assert!(matches!(
+        refuse(&[edit(middle, x86.as_slice())?])?,
+        RelinkRequired::ArchitectureMismatch
+    ));
     let empty = finish(MAC, Emitted::new())?;
     assert_eq!(refuse(&[edit(middle, empty.as_slice())?])?, RelinkRequired::InvalidPatchOp);
     let mut unaligned = Emitted::new();
-    { unaligned.code.push(0); }
+    {
+        unaligned.code.push(0);
+    }
     let odd = finish(MAC, unaligned)?;
-    assert!(matches!(refuse(&[edit(middle, odd.as_slice())?])?, RelinkRequired::UnalignedCode { symbol, len: 1 } if symbol == middle));
-    for (kind, word) in [(RelocKind::Branch26, 0x1400_0000u32), (RelocKind::GotPage21, 0x9000_0010)] {
+    assert!(
+        matches!(refuse(&[edit(middle, odd.as_slice())?])?, RelinkRequired::UnalignedCode { symbol, len: 1 } if symbol == middle)
+    );
+    for (kind, word) in [(RelocKind::Branch26, 0x1400_0000u32), (RelocKind::GotPage21, 0x9000_0010)]
+    {
         let mut import = Emitted::new();
         let target = import.outside("new_external");
-        { 
+        {
             import.code.extend_from_slice(&word.to_le_bytes());
             import.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend: 0 });
         }
@@ -504,9 +580,13 @@ fn invalid_edits_and_missing_imports_are_refused_by_name() -> TestResult {
         let reason = refuse(&[edit(middle, bytes.as_slice())?])?;
         let external = Symbol::of_name("new_external");
         if kind == RelocKind::Branch26 {
-            assert!(matches!(reason, RelinkRequired::NewExternalSymbol { symbol } if symbol == external));
+            assert!(
+                matches!(reason, RelinkRequired::NewExternalSymbol { symbol } if symbol == external)
+            );
         } else {
-            assert!(matches!(reason, RelinkRequired::GotEntryRequired { symbol } if symbol == external));
+            assert!(
+                matches!(reason, RelinkRequired::GotEntryRequired { symbol } if symbol == external)
+            );
         }
     }
     Ok(())
@@ -519,7 +599,7 @@ fn x86_pc32_overflow_requires_a_longer_reach() -> TestResult {
     let dir = SlotDirectory::new(&table)?;
     let [_, middle, _] = symbols();
     let mut body = Emitted::new();
-    { 
+    {
         body.code.extend_from_slice(&[0xe9, 0, 0, 0, 0]);
         body.relocs.push(Reloc {
             at: 1,
@@ -533,7 +613,9 @@ fn x86_pc32_overflow_requires_a_longer_reach() -> TestResult {
     let bytes = finish(platform, body)?;
     assert!(matches!(
         plan_inplace_patch(&image, &dir, &[edit(middle, bytes.as_slice())?]),
-        Err(RelinkRequired::RelocationOutOfRange { error: crate::ExportError::Displacement { .. } })
+        Err(RelinkRequired::RelocationOutOfRange {
+            error: crate::ExportError::Displacement { .. }
+        })
     ));
     Ok(())
 }
@@ -546,14 +628,17 @@ fn edits_cannot_change_unwind_relro_data_tls_or_interior_references() -> TestRes
     let refuse = |body| -> TestResult<RelinkRequired> {
         let record = finish(MAC, body)?;
         Ok(plan_inplace_patch(&image, &dir, &[edit(middle, record.as_slice())?])
-            .err().ok_or("incompatible body was accepted")?)
+            .err()
+            .ok_or("incompatible body was accepted")?)
     };
     let mut frame = Emitted::new();
-    { frame.code.extend_from_slice(&[0; 16]); }
+    {
+        frame.code.extend_from_slice(&[0; 16]);
+    }
     frame.unwind_frame = Some(blaze_code::unwind::Frame::PLAIN);
     assert_eq!(refuse(frame)?, RelinkRequired::UnwindChanged { symbol: middle });
     let mut relro = Emitted::new();
-    { 
+    {
         relro.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes());
         relro.relro.extend_from_slice(&[0; 8]);
     }
@@ -565,7 +650,7 @@ fn edits_cannot_change_unwind_relro_data_tls_or_interior_references() -> TestRes
     ] {
         let mut body = Emitted::new();
         let target = body.target(Target { space, symbol: leaf });
-        { 
+        {
             body.code.extend_from_slice(&0x9000_0010u32.to_le_bytes());
             body.relocs.push(Reloc { at: 0, in_relro: false, kind, target, addend });
         }
@@ -582,13 +667,18 @@ fn folded_body_cannot_be_patched_through_either_symbol() -> TestResult {
         let mut functions = [input.functions[0], input.functions[1], input.functions[2]];
         functions[1].record = input.functions[2].record;
         let custom = RecordsProgramIn { functions: &functions, ..*input };
-        Ok({  export_records_with_slots(&custom, MAC, &mut image) }?)
+        Ok({ export_records_with_slots(&custom, MAC, &mut image) }?)
     })?;
     let table = slots.ok_or("missing slot table")?;
     let dir = SlotDirectory::new(&table)?;
-    assert_eq!(dir.lookup(middle).ok_or("missing slot")?.file_offset, dir.lookup(leaf).ok_or("missing slot")?.file_offset);
+    assert_eq!(
+        dir.lookup(middle).ok_or("missing slot")?.file_offset,
+        dir.lookup(leaf).ok_or("missing slot")?.file_offset
+    );
     let mut body = Emitted::new();
-    { body.code.extend_from_slice(&ARM_TRAP); }
+    {
+        body.code.extend_from_slice(&ARM_TRAP);
+    }
     let replacement = finish(MAC, body)?;
     for symbol in [middle, leaf] {
         assert_eq!(
@@ -608,7 +698,11 @@ fn stale_last_slot_or_signature_rejects_all_writes_before_apply() -> TestResult 
         let replacement = function(platform, 0, Some(leaf))?;
         let edits = [edit(main, replacement.as_slice())?, edit(middle, replacement.as_slice())?];
         let ops = plan_inplace_patch(&image, &dir, &edits)?;
-        let last = dir.lookup(main).ok_or("missing slot")?.file_offset.max(dir.lookup(middle).ok_or("missing slot")?.file_offset);
+        let last = dir
+            .lookup(main)
+            .ok_or("missing slot")?
+            .file_offset
+            .max(dir.lookup(middle).ok_or("missing slot")?.file_offset);
         let assert_atomic = |changed: &mut [u8], reason: RelinkRequired| {
             let before = snapshot(changed);
             assert_eq!(ops.apply_to_slice(changed), Err(reason));
@@ -621,10 +715,16 @@ fn stale_last_slot_or_signature_rejects_all_writes_before_apply() -> TestResult 
         };
         assert_atomic(corrupt(last)?.as_mut_slice(), RelinkRequired::ImageMismatch);
         if let Some(sig) = dir.code_signature(&image)? {
-            assert_atomic(corrupt(0)?.as_mut_slice(), RelinkRequired::PatchRefused(crate::DeltaRefusal::MachoPatchRefused(
-                crate::PatchSkipReason::HeaderOrLoadCommandMismatch,
-            )));
-            assert_atomic(corrupt(sig.signature_offset)?.as_mut_slice(), RelinkRequired::InvalidCodeSignature);
+            assert_atomic(
+                corrupt(0)?.as_mut_slice(),
+                RelinkRequired::PatchRefused(crate::DeltaRefusal::MachoPatchRefused(
+                    crate::PatchSkipReason::HeaderOrLoadCommandMismatch,
+                )),
+            );
+            assert_atomic(
+                corrupt(sig.signature_offset)?.as_mut_slice(),
+                RelinkRequired::InvalidCodeSignature,
+            );
             let hash = sig.hash_table_offset + (last >> sig.page_shift) * u64::from(sig.hash_size);
             assert_atomic(corrupt(hash)?.as_mut_slice(), RelinkRequired::ImageMismatch);
             // A competing patch can leave the page validly signed but stale.
@@ -647,9 +747,15 @@ fn stale_identity_and_damaged_signature_are_refused() -> TestResult {
         let dir = SlotDirectory::new(&table)?;
         let bytes = function(platform, 0, Some(leaf))?;
         let edits = [edit(middle, bytes.as_slice())?];
-        let id = image.windows(16).position(|window| window == table.binary_uuid()).ok_or("missing image UUID")?;
+        let id = image
+            .windows(16)
+            .position(|window| window == table.binary_uuid())
+            .ok_or("missing image UUID")?;
         image[id] ^= 1;
-        assert!(matches!(plan_inplace_patch(&image, &dir, &edits), Err(RelinkRequired::ImageMismatch)));
+        assert!(matches!(
+            plan_inplace_patch(&image, &dir, &edits),
+            Err(RelinkRequired::ImageMismatch)
+        ));
         image[id] ^= 1;
         if platform == MAC {
             let sig = dir.code_signature(&image)?.ok_or("missing code signature")?;
@@ -663,10 +769,15 @@ fn stale_identity_and_damaged_signature_are_refused() -> TestResult {
                 ));
                 assert!(matches!(
                     crate::plan_records_par_incremental_patch_checked(
-                        &image, &table, &edits, &SequentialExportRunner,
+                        &image,
+                        &table,
+                        &edits,
+                        &SequentialExportRunner,
                     )?,
                     crate::IncrementalPatchResult::RequiresFullLink(
-                        crate::DeltaRefusal::MachoPatchRefused(crate::PatchSkipReason::SignatureMissing)
+                        crate::DeltaRefusal::MachoPatchRefused(
+                            crate::PatchSkipReason::SignatureMissing
+                        )
                     )
                 ));
                 image[offset] ^= 1;

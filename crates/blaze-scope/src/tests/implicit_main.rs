@@ -2,12 +2,18 @@
 fn bare_using_distinguishes_callback_and_entry_return_arrows() {
     use crate::task::SplitTop;
 
-    assert!(SplitTop::using_parameters("() using callback: fn() -> (), out: Out")
-        .is_some_and(|names| names.eq(["callback", "out"])));
-    assert!(SplitTop::using_parameters("() using callback: fn() -> output!{}, out: Out")
-        .is_some_and(|names| names.eq(["callback", "out"])));
-    assert!(SplitTop::using_parameters("() using out: Out -> ()")
-        .is_some_and(|names| names.eq(["out"])));
+    assert!(
+        SplitTop::using_parameters("() using callback: fn() -> (), out: Out")
+            .is_some_and(|names| names.eq(["callback", "out"]))
+    );
+    assert!(
+        SplitTop::using_parameters("() using callback: fn() -> output!{}, out: Out")
+            .is_some_and(|names| names.eq(["callback", "out"]))
+    );
+    assert!(
+        SplitTop::using_parameters("() using out: Out -> ()")
+            .is_some_and(|names| names.eq(["out"]))
+    );
 }
 #[test]
 fn capability_clause_starts_after_a_complete_return_type_and_before_contracts() {
@@ -43,9 +49,17 @@ fn capability_clause_starts_after_a_complete_return_type_and_before_contracts() 
         "() ! {} using (out: Out)",
         "() -> () ! {IO | Panic} using (out: Out)",
     ] {
-        assert!(SplitTop::using_parameters(signature).is_some_and(|names| names.eq(["out"])), "{signature}");
+        assert!(
+            SplitTop::using_parameters(signature).is_some_and(|names| names.eq(["out"])),
+            "{signature}"
+        );
     }
-    assert!(SplitTop::using_parameters("() using where T: Copy").is_some_and(|mut names| names.next().is_none()));
-    assert!(SplitTop::using_parameters("<T: Fn()>(f: T) -> Result<(), E> using (out) ensures using()")
-        .is_some_and(|names| names.eq(["out"])));
+    assert!(
+        SplitTop::using_parameters("() using where T: Copy")
+            .is_some_and(|mut names| names.next().is_none())
+    );
+    assert!(
+        SplitTop::using_parameters("<T: Fn()>(f: T) -> Result<(), E> using (out) ensures using()")
+            .is_some_and(|names| names.eq(["out"]))
+    );
 }

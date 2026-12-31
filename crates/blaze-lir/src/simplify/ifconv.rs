@@ -13,7 +13,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-
 use super::{
     SimplifyError, at_u16, at_u32,
     dce::{
@@ -174,7 +173,11 @@ struct AppliedPattern {
 }
 
 #[inline]
-fn is_speculable_pure(op: Op, flags: Flags) -> bool { op.properties().removable && op.properties().speculable && op.info().flags.meanings_only(flags).0 == 0 }
+fn is_speculable_pure(op: Op, flags: Flags) -> bool {
+    op.properties().removable
+        && op.properties().speculable
+        && op.info().flags.meanings_only(flags).0 == 0
+}
 
 /// Speculates a pure arm instruction unconditionally into `head`, stripping all promise/hint
 /// flags (`INBOUNDS`, `NSW`, `NUW`, `EXACT`, fast-math, etc.) so execution on an untaken path
@@ -497,7 +500,6 @@ fn find_if_pattern(
     target: IfConvTarget,
     profile: BranchProfile<'_>,
 ) -> FindOutcome {
-
     let blocks = view.blocks();
     if blocks < 2 {
         return FindOutcome::Done { predictable_preserved: 0 };
@@ -543,8 +545,7 @@ fn find_if_pattern(
         });
     }
 
-    let defined =
-        known_defined(view, |b| first_pred.get(b).copied().unwrap_or(NONE) != NONE);
+    let defined = known_defined(view, |b| first_pred.get(b).copied().unwrap_or(NONE) != NONE);
     let arm_ok = |head: u32,
                   arm: u32,
                   expected_argc: usize,
@@ -775,12 +776,7 @@ fn find_if_pattern(
 
 /// If `val` is `op(acc, x)` (or `op(x, acc)`) for an associative integer reduction `Add`/`Xor`/`Or`/`And`
 /// with identity `id` (`0` for `Add`/`Xor`/`Or`, `!0` for `And`), returns `Some((op, x, id))`.
-fn match_reduction_on_acc(
-    func: &Func,
-    val: u32,
-    acc: u32,
-    ty: Ty,
-) -> Option<(Op, u32, u64)> {
+fn match_reduction_on_acc(func: &Func, val: u32, acc: u32, ty: Ty) -> Option<(Op, u32, u64)> {
     if val == NONE || acc == NONE || !(ty.is_scalar() && ty.is_int() && ty.bits(64) <= 64) {
         return None;
     }
@@ -813,7 +809,6 @@ fn emit_switch_head(
     fixups: &mut crate::GuardedVec<ValFixup>,
     func: &mut Func,
 ) -> Result<(), SimplifyError> {
-
     // Inline each distinct arm's pure body once into `head`, stripping promise/hint flags so
     // speculative execution on untaken paths cannot introduce UB.
     for a_idx in 0..usize::from(sw.arm_count) {
@@ -942,7 +937,6 @@ fn remap_taken_for_cleanup(
     taken: &[u16],
     fold_trivial: bool,
 ) -> Result<crate::GuardedVec<u16>, SimplifyError> {
-
     let blocks = view.blocks();
     let len = view.len();
     let mut jump = super::scratch_filled(len, NONE);
@@ -1012,8 +1006,6 @@ fn apply_if_pattern(
     freeze_control: bool,
     taken_by_block: &[u16],
 ) -> Result<AppliedPattern, SimplifyError> {
-
-
     let blocks = view.blocks();
     let len = view.len();
     let mut func = view.to_func_in();
@@ -1616,10 +1608,7 @@ fn try_match_select_chain(
     None
 }
 
-fn balance_select_chains_once(
-    view: &View<'_>,
-) -> Result<Option<Func>, SimplifyError> {
-
+fn balance_select_chains_once(view: &View<'_>) -> Result<Option<Func>, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
 
@@ -1747,9 +1736,7 @@ fn balance_select_chains_once(
 /// the integer comparison predicates provably partition the domain (`P1 => c3` and `P2 => !c3`, or
 /// dual), preserving exact instruction count (3 selects -> 3 selects) while strictly reducing
 /// critical-path select depth.
-fn balance_select_chains(
-    mut cur: Func,
-) -> Result<Func, SimplifyError> {
+fn balance_select_chains(mut cur: Func) -> Result<Func, SimplifyError> {
     // Comparisons of the same entry parameter can read different values on successive polls.
     if cur.view().has_suspend() {
         return Ok(cur);
@@ -1774,7 +1761,6 @@ pub fn if_convert_with_opts(
     view: View<'_>,
     opts: IfConvOpts<'_>,
 ) -> Result<IfConvOutput, SimplifyError> {
-
     crate::verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let mut cur = view.to_func_in();
     let mut stats = IfConvStats::default();
@@ -1791,8 +1777,7 @@ pub fn if_convert_with_opts(
     };
     for _ in 0..opts.max_rounds {
         let profile = BranchProfile { taken_permille_by_block: &tracked_taken };
-        let (pat, freeze_control) = match find_if_pattern(&cur.view(), opts.target, profile)
-        {
+        let (pat, freeze_control) = match find_if_pattern(&cur.view(), opts.target, profile) {
             FindOutcome::Matched { pat, freeze_control, predictable_preserved } => {
                 stats.predictable_branches_preserved = predictable_preserved;
                 (pat, freeze_control)
@@ -1802,8 +1787,7 @@ pub fn if_convert_with_opts(
                 break;
             }
         };
-        let applied =
-            apply_if_pattern(&cur.view(), pat, freeze_control, &tracked_taken)?;
+        let applied = apply_if_pattern(&cur.view(), pat, freeze_control, &tracked_taken)?;
         cur = applied.func;
         tracked_taken = applied.taken_by_block;
         stats.branches_converted += 1;
@@ -1816,10 +1800,7 @@ pub fn if_convert_with_opts(
 /// Converts same-target branches (`Br(c, (join, t), (join, e))`), pure diamond/triangle branches,
 /// and small pure `Op::Switch` dispatches into branchless `Op::Select`s (up to `max_rounds`),
 /// canonicalizing conditional reductions and coalescing resulting straight-line blocks.
-pub fn if_convert(
-    view: View<'_>,
-    max_rounds: u32,
-) -> Result<IfConvOutput, SimplifyError> {
+pub fn if_convert(view: View<'_>, max_rounds: u32) -> Result<IfConvOutput, SimplifyError> {
     if_convert_with_opts(
         view,
         IfConvOpts {
@@ -1834,8 +1815,7 @@ pub fn if_convert(
 mod tests {
     use super::{
         Block, BlockKind, BranchProfile, Flags, Func, IfConvOpts, IfConvTarget, IntCond, Op, Ty,
-        at_u8, at_u32, extract_const_cmp, if_convert, if_convert_with_opts,
-        to_idx, verify,
+        at_u8, at_u32, extract_const_cmp, if_convert, if_convert_with_opts, to_idx, verify,
     };
     use crate::{
         builder::{Builder, Full, MemAttrs, Param, Variadic},
@@ -1845,17 +1825,13 @@ mod tests {
         tests::must_ok,
     };
 
-
     #[test]
     fn if_convert_rejects_invalid_input_even_with_zero_rounds() {
         let mut malformed = build_six_op_diamond();
         let empty = Func::new(malformed.head);
         malformed.flags.clear();
         for view in [empty.view(), malformed.view()] {
-            assert!(matches!(
-                if_convert(view, 0),
-                Err(super::SimplifyError::Verify(_))
-            ));
+            assert!(matches!(if_convert(view, 0), Err(super::SimplifyError::Verify(_))));
         }
     }
 
@@ -1880,8 +1856,7 @@ mod tests {
 
         let out = must_ok(if_convert(func.view(), 4));
         assert_eq!(out.stats.branches_converted, 0);
-        let after =
-            must_ok(eval::run_in(out.func.view(), &[Val::Int(0)], 10_000));
+        let after = must_ok(eval::run_in(out.func.view(), &[Val::Int(0)], 10_000));
         assert!(matches!(after, Outcome::Returned(ref vals) if vals.as_slice() == [Val::Int(0)]));
     }
 
@@ -1931,18 +1906,14 @@ mod tests {
         assert_eq!(out.func.view().blocks(), 4);
 
         for &(nv, tv) in &[(0u128, 0u128), (10, 5), (20, 0), (20, 100), (17, 7)] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(
-                func.view(),
-                &[Val::Int(nv), Val::Int(tv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func.view(), &[Val::Int(nv), Val::Int(tv)], 10_000))
+            else {
                 panic!("orig eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(nv), Val::Int(tv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(nv), Val::Int(tv)], 10_000))
+            else {
                 panic!("ifconv eval");
             };
             assert_eq!(a, c, "if_convert mismatch at n={nv}, thresh={tv}");
@@ -2016,16 +1987,13 @@ mod tests {
         assert_eq!(selects, 2);
 
         for &kv in &[0u128, 4, 5, 6, 8, 20, 21, 50, 51, 999] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(kv)], 10_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(kv)], 10_000))
             else {
                 panic!("orig bsearch eval");
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(kv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(kv)], 10_000))
+            else {
                 panic!("ifconv bsearch eval");
             };
             assert_eq!(a, c, "bsearch if_convert mismatch at key={kv}");
@@ -2202,13 +2170,11 @@ mod tests {
         for opv in 0u128..=12 {
             for &(len_v, acc_v) in &[(1u128, 0x1234_5678u128), (14u128, 42u128)] {
                 let args = [Val::Int(opv), Val::Int(len_v), Val::Int(acc_v)];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 50_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 50_000))
                 else {
                     panic!("orig bytecode_vm eval failed");
                 };
-                let Outcome::Returned(conv) =
-                    must_ok(eval::run_in(out.func.view(), &args, 50_000))
+                let Outcome::Returned(conv) = must_ok(eval::run_in(out.func.view(), &args, 50_000))
                 else {
                     panic!("ifconv bytecode_vm eval failed");
                 };
@@ -3440,8 +3406,7 @@ mod tests {
         }
 
         for &nv in &[0u128, 3, 9, 100] {
-            let orig =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000));
+            let orig = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000));
             let after = must_ok(eval::run_in(v, &[Val::Int(nv)], 10_000));
             assert_eq!(orig, after, "mismatch at n={nv}");
             assert!(

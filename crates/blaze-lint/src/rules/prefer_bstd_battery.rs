@@ -19,9 +19,9 @@
 
 use core::iter::Peekable;
 
-use rustc_lexer::{Cursor, FrontmatterAllowed, TokenKind};
 use blaze_lint_defs::batteries::{BATTERY_REPLACEMENTS, lookup_external_crate_index};
 use blaze_surface::{Item, ItemKind};
+use rustc_lexer::{Cursor, FrontmatterAllowed, TokenKind};
 
 use crate::engine::K;
 use crate::rules::lossy_io_in_digest::digest_name;
@@ -95,7 +95,12 @@ pub(crate) fn check_use_at(
 }
 
 /// No-rule parent walks need exactly the same bindings as emitting walks.
-pub(crate) fn record_use_bound_at(view: &View<'_, '_>, use_idx: usize, in_test: bool, bound: &mut u128) {
+pub(crate) fn record_use_bound_at(
+    view: &View<'_, '_>,
+    use_idx: usize,
+    in_test: bool,
+    bound: &mut u128,
+) {
     if !in_test {
         visit_use(view, use_idx, false, bound, |_, _| {});
     }
@@ -304,7 +309,8 @@ fn next_top_level_comma(view: &View<'_, '_>, mut i: usize, limit: usize) -> usiz
 /// matches a battery crate (e.g. `use bstd::url;`, `use bstd::url::{self, Url};`,
 /// `use my_crate::{tar, hex};`, `use bstd::digest as blake3;`).
 fn record_local_use_leaves(view: &View<'_, '_>, start: usize, end: usize, bound: &mut u128) {
-    if view.path_ident(start) == Some("bstd") && view.colons(start + 1)
+    if view.path_ident(start) == Some("bstd")
+        && view.colons(start + 1)
         && has_direct_entry(view, start + 3, end, |at| view.punct(at, b'*'))
     {
         *bound |= BSTD_GLOB;
@@ -317,7 +323,8 @@ fn record_local_use_leaves(view: &View<'_, '_>, start: usize, end: usize, bound:
             if word == W_AS {
                 // `... as alias` binds `alias` if it is an identifier.
                 if k + 1 < end {
-                    if let Some(idx) = view.path_ident(k + 1).and_then(lookup_external_crate_index) {
+                    if let Some(idx) = view.path_ident(k + 1).and_then(lookup_external_crate_index)
+                    {
                         *bound |= 1u128 << idx;
                     }
                 }
@@ -358,7 +365,12 @@ fn record_local_use_leaves(view: &View<'_, '_>, start: usize, end: usize, bound:
 
 /// Anonymous braces preserve the parent path. Jump over named subtrees so
 /// their `self` and glob entries bind only within their own parent.
-fn has_direct_entry(view: &View<'_, '_>, mut i: usize, end: usize, matches: impl Fn(usize) -> bool) -> bool {
+fn has_direct_entry(
+    view: &View<'_, '_>,
+    mut i: usize,
+    end: usize,
+    matches: impl Fn(usize) -> bool,
+) -> bool {
     while i < end {
         if view.punct(i, b'{') || view.punct(i, b'}') || view.punct(i, b',') {
             i += 1;
@@ -442,7 +454,9 @@ fn skip_test_attribute(sig: &mut Peekable<Sig<'_>>) -> bool {
             sig.next_if(|t| t.0 == TokenKind::OpenParen);
         }
         while let Some((_, _, name)) = sig.next_if(|t| t.0 == TokenKind::Ident) {
-            if name == "test" && matches!(sig.peek(), Some(&(TokenKind::Comma | TokenKind::CloseParen, _, _))) {
+            if name == "test"
+                && matches!(sig.peek(), Some(&(TokenKind::Comma | TokenKind::CloseParen, _, _)))
+            {
                 test = true;
                 break;
             }
@@ -548,8 +562,11 @@ impl ScopeImports {
         match root {
             // Only the capability variants have inherent share(). An explicit
             // allocator-generic pointer import also shadows a cap glob.
-            "blaze_own" | "bstd" if module != "cap"
-                && (matches!(name, "Rc" | "Arc") || bits & HASH_TYPES != 0) => self.other |= bits,
+            "blaze_own" | "bstd"
+                if module != "cap" && (matches!(name, "Rc" | "Arc") || bits & HASH_TYPES != 0) =>
+            {
+                self.other |= bits
+            }
             "blaze_own" if name == "cap" => self.cap |= OWN_MODULE,
             "blaze_own" | "bstd" => self.cap |= bits,
             "cap" => self.via_cap |= bits,
@@ -564,15 +581,28 @@ impl ScopeImports {
             "bstd" => parse_collection_bit("cap"),
             "cap" if root == "blaze_own" => OWN_TYPES,
             "cap" => OWN_TYPES | HASH_TYPES,
-            "map" if root == "bstd" => parse_collection_bit("BTreeMap") | parse_collection_bit("HashMap"),
-            "set" if root == "bstd" => parse_collection_bit("BTreeSet") | parse_collection_bit("HashSet"),
-            "blaze_2026_11" => parse_collection_bit("Vec") | parse_collection_bit("String") | parse_collection_bit("Box"),
+            "map" if root == "bstd" => {
+                parse_collection_bit("BTreeMap") | parse_collection_bit("HashMap")
+            }
+            "set" if root == "bstd" => {
+                parse_collection_bit("BTreeSet") | parse_collection_bit("HashSet")
+            }
+            "blaze_2026_11" => {
+                parse_collection_bit("Vec")
+                    | parse_collection_bit("String")
+                    | parse_collection_bit("Box")
+            }
             "vec" => parse_collection_bit("Vec"),
             "boxed" => parse_collection_bit("Box"),
             "string" => parse_collection_bit("String"),
             "mem" if root == "bstd" => parse_collection_bit("String"),
-            "collections" => parse_collection_bit("VecDeque") | parse_collection_bit("BTreeMap")
-                | parse_collection_bit("BTreeSet") | parse_collection_bit("HashMap") | parse_collection_bit("HashSet"),
+            "collections" => {
+                parse_collection_bit("VecDeque")
+                    | parse_collection_bit("BTreeMap")
+                    | parse_collection_bit("BTreeSet")
+                    | parse_collection_bit("HashMap")
+                    | parse_collection_bit("HashSet")
+            }
             "sync" if matches!(root, "std" | "alloc") => parse_collection_bit("Arc"),
             "rc" if matches!(root, "std" | "alloc") => parse_collection_bit("Rc"),
             "super" => u16::MAX,
@@ -628,10 +658,7 @@ impl crate::Scope {
     }
 }
 
-fn scan_use_after_keyword(
-    sig: &mut Peekable<Sig<'_>>,
-    imports: &mut ScopeImports,
-) -> u128 {
+fn scan_use_after_keyword(sig: &mut Peekable<Sig<'_>>, imports: &mut ScopeImports) -> u128 {
     let mut bound = 0u128;
     walk_use_after_keyword(sig, |event| {
         let name = match event {
@@ -705,7 +732,8 @@ pub(crate) fn walk_use_after_keyword<'t>(
             root = word;
             segment = None;
             segments = 0;
-            if matches!(kind, TokenKind::Ident | TokenKind::RawIdent) && matches!(
+            if matches!(kind, TokenKind::Ident | TokenKind::RawIdent)
+                && matches!(
                     sig.peek(),
                     None | Some(&(
                         TokenKind::Colon
@@ -715,7 +743,8 @@ pub(crate) fn walk_use_after_keyword<'t>(
                         _,
                         _,
                     )) | Some(&(TokenKind::Ident, _, "as"))
-                ) {
+                )
+            {
                 visit(UseEvent::Root(word));
             }
         }
@@ -803,7 +832,10 @@ pub(crate) fn walk_use_after_keyword<'t>(
 }
 
 /// Scans `extern crate <name> [as <alias>];` starting immediately after `extern`.
-fn scan_extern_crate_after_keyword(sig: &mut Peekable<Sig<'_>>, imports: &mut ScopeImports) -> u128 {
+fn scan_extern_crate_after_keyword(
+    sig: &mut Peekable<Sig<'_>>,
+    imports: &mut ScopeImports,
+) -> u128 {
     if !matches!(sig.peek(), Some(&(TokenKind::Ident, _, "crate"))) {
         return 0;
     }
@@ -852,16 +884,23 @@ impl ModuleBindings {
     }
 
     /// A text plan lacks item kinds, but still supplies the direct children as ranges.
-    pub(crate) fn text_scope(unit: crate::Unit<'_>, root: bool) -> Result<crate::Scope, crate::LintError> {
+    pub(crate) fn text_scope(
+        unit: crate::Unit<'_>,
+        root: bool,
+    ) -> Result<crate::Scope, crate::LintError> {
         if !root {
             let mut sig = Sig::new(unit.text).peekable();
-            if skip_item_prefix(&mut sig) || !matches!(sig.next(), Some((TokenKind::Ident, _, "mod"))) {
+            if skip_item_prefix(&mut sig)
+                || !matches!(sig.next(), Some((TokenKind::Ident, _, "mod")))
+            {
                 return Ok(unit.scope);
             }
         }
         let mut names = Self::default();
         for (index, &hole) in unit.holes.iter().enumerate() {
-            let slice = unit.text.get(crate::index(hole.start)..crate::index(hole.end))
+            let slice = unit
+                .text
+                .get(crate::index(hole.start)..crate::index(hole.end))
                 .ok_or(crate::LintError::BadHole { index, hole })?;
             names.add_item(slice);
         }
@@ -911,19 +950,39 @@ pub fn module_bindings_zir(view: blaze_zir::ZirView<'_>, unit: usize) -> ModuleB
         let tokens = match ZirKind::from_byte(kind) {
             Some(ZirKind::Use | ZirKind::ExternCrate) => view.item_tokens.get(item),
             Some(ZirKind::Mod) => view.item_sig_tokens.get(item),
-            None | Some(
-                ZirKind::Fn | ZirKind::Struct | ZirKind::Enum | ZirKind::Union | ZirKind::Trait
-                | ZirKind::Impl | ZirKind::Const | ZirKind::Static | ZirKind::Type | ZirKind::MacroDef
-                | ZirKind::MacroCall | ZirKind::ExternBlock | ZirKind::Variant | ZirKind::Field
-                | ZirKind::MacroRules | ZirKind::TraitAlias | ZirKind::Machine
+            None
+            | Some(
+                ZirKind::Fn
+                | ZirKind::Struct
+                | ZirKind::Enum
+                | ZirKind::Union
+                | ZirKind::Trait
+                | ZirKind::Impl
+                | ZirKind::Const
+                | ZirKind::Static
+                | ZirKind::Type
+                | ZirKind::MacroDef
+                | ZirKind::MacroCall
+                | ZirKind::ExternBlock
+                | ZirKind::Variant
+                | ZirKind::Field
+                | ZirKind::MacroRules
+                | ZirKind::TraitAlias
+                | ZirKind::Machine,
             ) => continue,
         };
         let Some(tokens) = tokens else { continue };
-        let Some(last) = tokens.end.checked_sub(1).and_then(|end| view.token_ranges.get(crate::index(end))) else {
+        let Some(last) =
+            tokens.end.checked_sub(1).and_then(|end| view.token_ranges.get(crate::index(end)))
+        else {
             continue;
         };
         let Some(&start) = view.item_file_starts.get(item) else { break };
-        if let Some(text) = view.strings.get(crate::index(start)..crate::index(last.end)).and_then(|bytes| core::str::from_utf8(bytes).ok()) {
+        if let Some(text) = view
+            .strings
+            .get(crate::index(start)..crate::index(last.end))
+            .and_then(|bytes| core::str::from_utf8(bytes).ok())
+        {
             bound.add_item(text);
         }
     }
@@ -980,7 +1039,8 @@ pub fn top_level_battery_bound(text: &str) -> u128 {
                 }
                 "extern" => {
                     if matches!(sig.peek(), Some(&(TokenKind::Ident, _, "crate"))) {
-                        let bits = scan_extern_crate_after_keyword(&mut sig, &mut ScopeImports::default());
+                        let bits =
+                            scan_extern_crate_after_keyword(&mut sig, &mut ScopeImports::default());
                         if !item_is_cfg_test {
                             bound |= bits;
                         }
@@ -995,7 +1055,7 @@ pub fn top_level_battery_bound(text: &str) -> u128 {
 
 #[cfg(test)]
 mod tests {
-use crate::rules::tests::{FILE, Rows, found, message, none};
+    use crate::rules::tests::{FILE, Rows, found, message, none};
     use crate::{
         Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
     };
@@ -1004,16 +1064,22 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
     #[test]
     fn upstream_hash_tables_and_hashers_are_allowed() {
-        none(R, &[
-            "use hashbrown::HashMap; use indexmap::IndexSet;",
-            "use foldhash::fast::FixedState; use rustc_hash::FxBuildHasher;",
-        ]);
+        none(
+            R,
+            &[
+                "use hashbrown::HashMap; use indexmap::IndexSet;",
+                "use foldhash::fast::FixedState; use rustc_hash::FxBuildHasher;",
+            ],
+        );
     }
 
     #[test]
     fn malformed_imports_stop_at_the_next_keyword_even_inside_groups() {
         let expected = super::top_level_battery_bound("use roxmltree;");
-        assert_eq!(super::top_level_battery_bound("use local::Thing use roxmltree::Document;"), expected);
+        assert_eq!(
+            super::top_level_battery_bound("use local::Thing use roxmltree::Document;"),
+            expected
+        );
         {
             let mut src = std::string::String::new();
             for _ in 0..2048 {
@@ -1039,23 +1105,32 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     #[test]
     fn nested_roots_raw_names_and_aliases_agree_across_walks() {
         let source = "use {{r#roxmltree as url}, {csv::Table}}; fn f() { url::parse(); }";
-        assert_eq!(found(R, source, FILE), [
-            ("prefer-bstd-battery", "r#roxmltree"),
-            ("prefer-bstd-battery", "csv"),
-        ]);
+        assert_eq!(
+            found(R, source, FILE),
+            [("prefer-bstd-battery", "r#roxmltree"), ("prefer-bstd-battery", "csv"),]
+        );
         assert_eq!(
             super::top_level_battery_bound(source),
             super::top_level_battery_bound("use roxmltree; use csv; mod url;"),
         );
-        assert_eq!(super::top_level_battery_bound("tokens!(use roxmltree;); tokens![mod url;];"), 0);
+        assert_eq!(
+            super::top_level_battery_bound("tokens!(use roxmltree;); tokens![mod url;];"),
+            0
+        );
         assert_eq!(
             super::top_level_battery_bound("use local::{x as r#use, url, k#csv};"),
             super::top_level_battery_bound("mod url; mod csv;"),
         );
         let deep = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{csv::{self}}}}}}}}}}}}}}}}};";
-        assert_eq!(super::top_level_battery_bound(deep), super::top_level_battery_bound("mod csv;"));
+        assert_eq!(
+            super::top_level_battery_bound(deep),
+            super::top_level_battery_bound("mod csv;")
+        );
         let sibling = "use a::{b::{c::{d::{e::{f::{g::{h::{i::{j::{k::{l::{m::{n::{o::{p::{csv::{x::{y}, self}}}}}}}}}}}}}}}}};";
-        assert_eq!(super::top_level_battery_bound(sibling), super::top_level_battery_bound("mod csv;"));
+        assert_eq!(
+            super::top_level_battery_bound(sibling),
+            super::top_level_battery_bound("mod csv;")
+        );
     }
 
     #[test]
@@ -1078,9 +1153,18 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
     fn deep_sibling_glob_restores_its_named_parent() {
         let csv = super::top_level_battery_bound("mod csv;");
         for (source, local) in [
-            ("use bstd::{{{{{{{{{{{{{{{{{{xml, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", true),
-            ("use bstd::{{{{{{{{{{{{{{{{{{csv::{Value}, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", true),
-            ("use bstd::xml::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }", false),
+            (
+                "use bstd::{{{{{{{{{{{{{{{{{{xml, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }",
+                true,
+            ),
+            (
+                "use bstd::{{{{{{{{{{{{{{{{{{csv::{Value}, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }",
+                true,
+            ),
+            (
+                "use bstd::xml::{{{{{{{{{{{{{{{{{{a::{b}, *}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }",
+                false,
+            ),
         ] {
             assert_eq!(found(R, source, FILE).is_empty(), local, "{source}");
             assert_eq!(super::top_level_battery_bound(source) & csv != 0, local, "{source}");
@@ -1098,15 +1182,22 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             "}}}}}}}}}}}}}}}}}}}}; fn f() { csv::parse(); }",
         );
         assert!(found(R, source, FILE).is_empty());
-        assert_eq!(super::top_level_battery_bound(source), super::top_level_battery_bound("mod csv;"));
+        assert_eq!(
+            super::top_level_battery_bound(source),
+            super::top_level_battery_bound("mod csv;")
+        );
     }
 
     #[test]
     fn absolute_paths_bypass_local_shadows() {
-        assert_eq!(found(R, "use bstd::csv; fn f(){ ::csv::Table::parse(s); }", FILE),
-            [("prefer-bstd-battery", "csv")]);
-        assert_eq!(found(R, "fn f(){ return ::r#csv::Table::parse(s); }", FILE),
-            [("prefer-bstd-battery", "r#csv")]);
+        assert_eq!(
+            found(R, "use bstd::csv; fn f(){ ::csv::Table::parse(s); }", FILE),
+            [("prefer-bstd-battery", "csv")]
+        );
+        assert_eq!(
+            found(R, "fn f(){ return ::r#csv::Table::parse(s); }", FILE),
+            [("prefer-bstd-battery", "r#csv")]
+        );
     }
 
     #[test]
@@ -1123,7 +1214,8 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
             assert!(step.rules().runs(R), "{} must run {}", step.name(), R.name());
             assert!(step.levels().of(R) == Level::Advice);
         }
-        let allow = RootMarks::read("#![allow(blaze::prefer_bstd_battery)]\nuse roxmltree::Document;");
+        let allow =
+            RootMarks::read("#![allow(blaze::prefer_bstd_battery)]\nuse roxmltree::Document;");
         assert!(allow.levels(Step::Suggest.levels()).of(R) == Level::Off);
     }
 
@@ -1132,18 +1224,15 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         assert!(
             found(R, "use roxmltree::Document;", FILE) == [("prefer-bstd-battery", "roxmltree")]
         );
-        assert!(
-            found(R, "pub use roxmltree;", FILE) == [("prefer-bstd-battery", "roxmltree")]
-        );
-        assert!(
-            found(R, "use roxmltree as xml;", FILE) == [("prefer-bstd-battery", "roxmltree")]
-        );
+        assert!(found(R, "pub use roxmltree;", FILE) == [("prefer-bstd-battery", "roxmltree")]);
+        assert!(found(R, "use roxmltree as xml;", FILE) == [("prefer-bstd-battery", "roxmltree")]);
         assert!(found(R, "use ::blake3::Hasher;", FILE).is_empty());
         assert!(
             found(R, "extern crate roxmltree;", FILE) == [("prefer-bstd-battery", "roxmltree")]
         );
         assert!(
-            found(R, "extern crate roxmltree as xml;", FILE) == [("prefer-bstd-battery", "roxmltree")]
+            found(R, "extern crate roxmltree as xml;", FILE)
+                == [("prefer-bstd-battery", "roxmltree")]
         );
         assert!(
             found(R, "use {csv::Reader, semver::Version};", FILE)
@@ -1155,15 +1244,15 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         );
         assert!(found(R, "fn f(buf: &[u8]) { let _ = blake3::hash(buf); }", FILE).is_empty());
         assert!(
-            found(R, "fn f() -> csv::Reader { todo!() }", FILE)
-                == [("prefer-bstd-battery", "csv")]
+            found(R, "fn f() -> csv::Reader { todo!() }", FILE) == [("prefer-bstd-battery", "csv")]
         );
     }
 
     #[test]
     fn deduplicates_qualified_paths_and_formats_exact_message() {
         // `use` suppresses subsequent bare qualified paths for the same crate in the file.
-        let with_use = "use roxmltree::Document;\nfn f(s: &str) { let _ = roxmltree::Document::parse(s); }";
+        let with_use =
+            "use roxmltree::Document;\nfn f(s: &str) { let _ = roxmltree::Document::parse(s); }";
         assert!(found(R, with_use, FILE) == [("prefer-bstd-battery", "roxmltree")]);
 
         // Multiple bare qualified paths emit at most once per (file, external_crate).
@@ -1290,13 +1379,16 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
 
     #[test]
     fn capability_imports_resolve_per_name_after_grouped_and_glob_imports() {
-        none(Rule::AmbientHeap, &[
-            "use cap::Vec; use bstd::cap; fn f() { Vec::new(); }",
-            "use blaze_own::cap; use cap::*; fn f() { Vec::new(); String::new(); }",
-            "use bstd::*; fn f() { cap::Vec::new(); }",
-            "use bstd::cap::*; fn f() using alloc: Alloc<'_> { Arc::new(1); Rc::new(2); }",
-            "use bstd::cap::{Map as HashMap, Set as HashSet}; fn f() { HashMap::new(); HashSet::new(); }",
-        ]);
+        none(
+            Rule::AmbientHeap,
+            &[
+                "use cap::Vec; use bstd::cap; fn f() { Vec::new(); }",
+                "use blaze_own::cap; use cap::*; fn f() { Vec::new(); String::new(); }",
+                "use bstd::*; fn f() { cap::Vec::new(); }",
+                "use bstd::cap::*; fn f() using alloc: Alloc<'_> { Arc::new(1); Rc::new(2); }",
+                "use bstd::cap::{Map as HashMap, Set as HashSet}; fn f() { HashMap::new(); HashSet::new(); }",
+            ],
+        );
         for (src, constructor) in [
             ("use bstd::cap; use cap::*; use std::vec::Vec; fn f() { Vec::new(); }", "Vec::new"),
             ("use other::cap; use cap::Vec; fn f() { Vec::new(); }", "Vec::new"),
@@ -1313,16 +1405,23 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         imports.read_use("bstd::cap::*;");
         imports.read_use("blaze_own::Rc;");
         imports.read_use("bstd::boxed::Arc;");
-        assert_eq!(imports.resolve(0, false) & (super::parse_collection_bit("Rc") | super::parse_collection_bit("Arc")), 0);
+        assert_eq!(
+            imports.resolve(0, false)
+                & (super::parse_collection_bit("Rc") | super::parse_collection_bit("Arc")),
+            0
+        );
     }
 
     #[test]
     fn item_grain_scope_preserves_battery_bindings_and_keys() {
         use blaze_lint_defs::batteries::lookup_external_crate_index;
-        use std::vec::Vec;
         use blaze_zir::ItemKind;
+        use std::vec::Vec;
 
-        use crate::{Geometry, Units, lint_own_in, module_bindings_zir, real_range, tests::parsed_zir, top_level_battery_bound};
+        use crate::{
+            Geometry, Units, lint_own_in, module_bindings_zir, real_range, tests::parsed_zir,
+            top_level_battery_bound,
+        };
 
         // Helper matching the production item-grain driver (`blaze-cli/src/lints.rs`):
         // parent scopes are propagated via `RuleSet::only(&[])`, module units enrich
@@ -1344,7 +1443,8 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                 let mut scope = scopes[at];
                 if scope.test == TestBits::NONE
                     && (at == 0
-                        || view.item_kind
+                        || view
+                            .item_kind
                             .get(at - 1)
                             .is_some_and(|&kind| kind == ItemKind::Mod.byte()))
                 {
@@ -1367,8 +1467,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                         Ok(walked) => walked,
                         Err(err) => panic!("parent scope walk at unit {at}: {err:?}"),
                     };
-                    for (&child, &given) in
-                        units.children_of(at).iter().zip(walked.children.iter())
+                    for (&child, &given) in units.children_of(at).iter().zip(walked.children.iter())
                     {
                         scopes[crate::index(child)] = given;
                     }
@@ -1384,14 +1483,15 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
                     hits.push(range.of(&src[crate::index(plan.base)..crate::index(plan.end)]));
                 }
             }
-            { drop(scopes) };
+            {
+                drop(scopes)
+            };
             hits
         }
 
         // 1. A battery import plus an item body calling that battery
         //    must produce 0 findings under item-grain linting.
-        let with_bstd_csv =
-            "use bstd::csv;\nfn f() { let _ = csv::Reader::parse(\"sample\"); }\n";
+        let with_bstd_csv = "use bstd::csv;\nfn f() { let _ = csv::Reader::parse(\"sample\"); }\n";
         assert!(
             lint_item_grain(with_bstd_csv).is_empty(),
             "unexpected findings with `use bstd::csv;`: {:?}",
@@ -1405,11 +1505,12 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         assert_eq!(top_level_battery_bound(with_bstd_csv), csv_bit);
 
         // 2. Without the battery import, the same item body emits one finding.
-        let without_bstd_csv =
-            "fn f() { let _ = csv::Reader::parse(\"sample\"); }\n";
+        let without_bstd_csv = "fn f() { let _ = csv::Reader::parse(\"sample\"); }\n";
         assert_eq!(lint_item_grain(without_bstd_csv), ["csv"]);
         assert_eq!(
-            lint_item_grain("use bstd::*; fn f() { csv::Reader::parse(s); roxmltree::Document::parse(x); }"),
+            lint_item_grain(
+                "use bstd::*; fn f() { csv::Reader::parse(s); roxmltree::Document::parse(x); }"
+            ),
             ["roxmltree"]
         );
         assert_eq!(top_level_battery_bound(without_bstd_csv), 0);
@@ -1473,10 +1574,7 @@ use crate::rules::tests::{FILE, Rows, found, message, none};
         let high_bit = 1u128 << 80;
         assert_ne!(FILE.with_battery_bound(low_bit).key(), base_key);
         assert_ne!(FILE.with_battery_bound(high_bit).key(), base_key);
-        assert_ne!(
-            FILE.with_battery_bound(low_bit).key(),
-            FILE.with_battery_bound(high_bit).key()
-        );
+        assert_ne!(FILE.with_battery_bound(low_bit).key(), FILE.with_battery_bound(high_bit).key());
         assert_eq!(FILE.with_battery_bound(high_bit).key().battery_bound(), high_bit);
     }
 }

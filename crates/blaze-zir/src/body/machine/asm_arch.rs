@@ -10,8 +10,10 @@ use super::{CfgAnswer, CfgRead, Machine, Name, Range};
 /// The architectures whose `asm!` operand rules blaze tables, asked in this order; the
 /// first that holds is the target's. None holding is kept as no architecture (`None`), which
 /// the conversion to the checker's form refuses by name.
-const ARCHES: [(&str, crate::body::asm::AsmArch); 2] =
-    [("aarch64", crate::body::asm::AsmArch::Aarch64), ("x86_64", crate::body::asm::AsmArch::X86_64)];
+const ARCHES: [(&str, crate::body::asm::AsmArch); 2] = [
+    ("aarch64", crate::body::asm::AsmArch::Aarch64),
+    ("x86_64", crate::body::asm::AsmArch::X86_64),
+];
 
 impl Machine<'_, '_> {
     /// `target_arch` for the `asm!` at `r`: each atom asked is a read of the record (its
@@ -19,10 +21,15 @@ impl Machine<'_, '_> {
     /// and the pass's result is not kept (`Need`), so `None` then is never filed.
     pub(crate) fn asm_arch(&mut self, r: Range) -> Option<crate::body::asm::AsmArch> {
         for (value, arch) in ARCHES {
-            let answer = self.cfg.as_deref_mut().map_or(CfgAnswer::Need, |cfg| cfg.atom("target_arch", Some(value)));
+            let answer = self
+                .cfg
+                .as_deref_mut()
+                .map_or(CfgAnswer::Need, |cfg| cfg.atom("target_arch", Some(value)));
             match answer {
                 CfgAnswer::Need => {
-                    {  self.needs.atoms.push(r) };
+                    {
+                        self.needs.atoms.push(r)
+                    };
                     return None;
                 }
                 CfgAnswer::Yes | CfgAnswer::No => {
@@ -31,7 +38,9 @@ impl Machine<'_, '_> {
                         value: Name::of(value).0,
                         answer: answer == CfgAnswer::Yes,
                     };
-                    {  self.out.buffers.cfg.push(read.encode()) };
+                    {
+                        self.out.buffers.cfg.push(read.encode())
+                    };
                     if answer == CfgAnswer::Yes {
                         return Some(arch);
                     }

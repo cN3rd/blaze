@@ -5,9 +5,9 @@
 //! `?` reaches the body as blaze-zir's `try_op` builds it, its paths lang items
 //! (`BodyPath::lang`), resolved by `World::lang_path`.
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::{Want, callee, check_body, expect};
 use crate::diag::DiagCode;
@@ -26,11 +26,11 @@ use crate::world::{CtorKind, Def};
 /// scan this body passed as clean (the ladder's walk met the same silence on `?`, 2026-11-16).
 #[test]
 fn a_clean_body_never_records_an_unknown_type() {
+    use crate::InferCtx;
     use crate::error::{CheckError, Recorded};
     use crate::fixture::Fx;
-    use crate::{Outcome, check_with};
     use crate::world::Needs;
-    use crate::InferCtx;
+    use crate::{Outcome, check_with};
     let mut fx = Fx::new();
     let unit = fx.unit();
     let err = fx.ty(PNode::Error);
@@ -47,7 +47,9 @@ fn a_clean_body_never_records_an_unknown_type() {
     let got = check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new(), Plant::None);
     match got {
         Err(CheckError::UnknownInCleanBody { at }) => assert_eq!(at, Recorded::ExprTy(call)),
-        Ok(Outcome::Done(c)) => panic!("a clean record with an unknown type passed: {} diagnostics", c.diags.len()),
+        Ok(Outcome::Done(c)) => {
+            panic!("a clean record with an unknown type passed: {} diagnostics", c.diags.len())
+        }
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("{e:?}"),
     }
@@ -74,7 +76,9 @@ fn an_expression_no_list_holds_is_refused_by_name() {
     let mut cx = InferCtx::new();
     match check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new(), Plant::None) {
         Err(CheckError::Malformed(Malformed::Unreached(x))) => assert_eq!(x, orphan),
-        other => panic!("an unplaced literal must be refused as unreached: {:?}", other.map(|_| ())),
+        other => {
+            panic!("an unplaced literal must be refused as unreached: {:?}", other.map(|_| ()))
+        }
     }
 }
 
@@ -97,7 +101,11 @@ fn a_forced_unit_mismatch_carries_the_blocks_range() {
     let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
     let codes: Vec<DiagCode> = c.diags.iter().map(|d| d.code).collect();
     assert_eq!(codes, [DiagCode::Mismatch], "one E0308");
-    assert!(c.diags[0].at.end > c.diags[0].at.start, "the mismatch has the block's place: {:?}", c.diags[0].at);
+    assert!(
+        c.diags[0].at.end > c.diags[0].at.start,
+        "the mismatch has the block's place: {:?}",
+        c.diags[0].at
+    );
 }
 
 /// Negative impls. The Reference, "Special types and traits", auto traits: "if `T` implements
@@ -110,9 +118,9 @@ fn a_forced_unit_mismatch_carries_the_blocks_range() {
 /// refuse `impl !Trait`.
 #[test]
 fn a_negative_impl_keeps_an_auto_trait_from_holding() {
+    use crate::fixture::Fx;
     use crate::ids::Mutbl;
     use crate::world::ImplPolarity;
-    use crate::fixture::Fx;
     let mut fx = Fx::new();
     let send = fx.tr("Send", 1, Vec::new(), &[]);
     fx.auto(send);
@@ -139,7 +147,10 @@ fn a_negative_impl_keeps_an_auto_trait_from_holding() {
     let root = b.block(&[s0], None);
     let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
     let codes: Vec<DiagCode> = c.diags.iter().map(|d| d.code).collect();
-    assert!(!codes.is_empty(), "`*const u8: Send` must not hold under `impl<T> !Send for *const T`: the call checked clean");
+    assert!(
+        !codes.is_empty(),
+        "`*const u8: Send` must not hold under `impl<T> !Send for *const T`: the call checked clean"
+    );
 }
 
 /// The front end once answered an impl header's trait arguments WITH `Self` first, where
@@ -151,8 +162,8 @@ fn a_negative_impl_keeps_an_auto_trait_from_holding() {
 #[test]
 fn an_impl_header_with_self_first_is_refused_by_name() {
     use crate::error::CheckError;
-    use crate::{InferCtx, Outcome, check_with};
     use crate::world::Needs;
+    use crate::{InferCtx, Outcome, check_with};
     let (mut fx, s) = rung_7c();
     let bad = fx.key_of("impl From<Missing> for Error");
     let from = fx.key_of("From");
@@ -173,7 +184,9 @@ fn an_impl_header_with_self_first_is_refused_by_name() {
         Err(CheckError::ImplTraitArity { impl_, trait_, expected, got }) => {
             assert_eq!((impl_, trait_, expected, got), (bad, from, 1, 2));
         }
-        Ok(Outcome::Done(c)) => panic!("a self-first impl header passed with {} diagnostics", c.diags.len()),
+        Ok(Outcome::Done(c)) => {
+            panic!("a self-first impl header passed with {} diagnostics", c.diags.len())
+        }
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("{e:?}"),
     }
@@ -260,17 +273,33 @@ fn question_mark_through_try_and_from_residual() {
     );
     assert_eq!(callee(&fx, &c, ExprId(1)), "need_out<>");
     assert_eq!(callee(&fx, &c, ExprId(3)), "branch<Result<Out, Missing>>");
-    assert_eq!(callee(&fx, &c, ExprId(6)), "from_residual<Result<(), Error>, Result<Infallible, Missing>>");
+    assert_eq!(
+        callee(&fx, &c, ExprId(6)),
+        "from_residual<Result<(), Error>, Result<Infallible, Missing>>"
+    );
     assert_eq!(callee(&fx, &c, ExprId(12)), "line<>");
     // The resolutions the backend switches on: each `?`'s arms name `ControlFlow`'s variants.
-    let defs: Vec<(PatId, Def)> =
-        c.pat_defs.column::<0>().iter().copied().zip(c.pat_defs.column::<1>().iter().copied()).collect();
+    let defs: Vec<(PatId, Def)> = c
+        .pat_defs
+        .column::<0>()
+        .iter()
+        .copied()
+        .zip(c.pat_defs.column::<1>().iter().copied())
+        .collect();
     let brk = Def::Ctor { adt: s.control_flow, variant: 1, kind: CtorKind::Tuple };
     let cont = Def::Ctor { adt: s.control_flow, variant: 0, kind: CtorKind::Tuple };
-    assert_eq!(defs, std::vec![(PatId(3), brk), (PatId(5), cont), (PatId(7), brk), (PatId(9), cont)]);
+    assert_eq!(
+        defs,
+        std::vec![(PatId(3), brk), (PatId(5), cont), (PatId(7), brk), (PatId(9), cont)]
+    );
     let ok = Def::Ctor { adt: s.result, variant: 0, kind: CtorKind::Tuple };
-    let edefs: Vec<(ExprId, Def)> =
-        c.expr_defs.column::<0>().iter().copied().zip(c.expr_defs.column::<1>().iter().copied()).collect();
+    let edefs: Vec<(ExprId, Def)> = c
+        .expr_defs
+        .column::<0>()
+        .iter()
+        .copied()
+        .zip(c.expr_defs.column::<1>().iter().copied())
+        .collect();
     assert!(edefs.contains(&(ExprId(21), ok)), "{edefs:?}");
 }
 
@@ -318,29 +347,54 @@ fn question_mark_in_a_fn_returning_no_try() {
     // impl of `FromResidual` for `u32`, so no leaf under it).
     let d = c.diags[0];
     let want = "u32: FromResidual<Result<Infallible, Missing>>";
-    assert_eq!(d.because.map(|b| bound_name(&fx, c.types.view(), b)), Some(String::from(want)), "{d:?}");
+    assert_eq!(
+        d.because.map(|b| bound_name(&fx, c.types.view(), b)),
+        Some(String::from(want)),
+        "{d:?}"
+    );
     let shown = |t: Option<crate::portable::PTy>| t.map(|t| super::show(&fx, c.types.view(), t));
     assert_eq!(shown(d.found), Some("u32".into()));
 }
 
 /// An unmet goal printed: `Self: Trait<A, ..>`, or `<Self as Trait<..>>::name == Term`.
-fn goal_shown(fx: &crate::fixture::Fx, types: crate::portable::PTys<'_>, g: crate::diag::UnmetGoal) -> String {
+fn goal_shown(
+    fx: &crate::fixture::Fx,
+    types: crate::portable::PTys<'_>,
+    g: crate::diag::UnmetGoal,
+) -> String {
     use crate::diag::UnmetGoal;
     let (UnmetGoal::Trait { trait_, args } | UnmetGoal::Projection { trait_, args, .. }) = g;
-    let all: Vec<String> = types.list(args).expect("in the table").iter().map(|&t| super::show(fx, types, t)).collect();
+    let all: Vec<String> = types
+        .list(args)
+        .expect("in the table")
+        .iter()
+        .map(|&t| super::show(fx, types, t))
+        .collect();
     let (self_, rest) = all.split_first().map_or(("?", &[][..]), |(s, r)| (s.as_str(), r));
-    let tr = if rest.is_empty() { String::from(fx.name_of(trait_)) } else { format!("{}<{}>", fx.name_of(trait_), rest.join(", ")) };
+    let tr = if rest.is_empty() {
+        String::from(fx.name_of(trait_))
+    } else {
+        format!("{}<{}>", fx.name_of(trait_), rest.join(", "))
+    };
     match g {
         UnmetGoal::Trait { .. } => format!("{self_}: {tr}"),
-        UnmetGoal::Projection { name, term, .. } => format!("<{self_} as {tr}>::{name:?} == {}", super::show(fx, types, term)),
+        UnmetGoal::Projection { name, term, .. } => {
+            format!("<{self_} as {tr}>::{name:?} == {}", super::show(fx, types, term))
+        }
     }
 }
 
 /// A finding's reason printed: the unmet goal, and the leaf under it after "because".
-fn bound_name(fx: &crate::fixture::Fx, types: crate::portable::PTys<'_>, b: crate::diag::Because) -> String {
+fn bound_name(
+    fx: &crate::fixture::Fx,
+    types: crate::portable::PTys<'_>,
+    b: crate::diag::Because,
+) -> String {
     match b {
         crate::diag::Because::Unmet { goal, leaf: None } => goal_shown(fx, types, goal),
-        crate::diag::Because::Unmet { goal, leaf: Some(l) } => format!("{} because {}", goal_shown(fx, types, goal), goal_shown(fx, types, l)),
+        crate::diag::Because::Unmet { goal, leaf: Some(l) } => {
+            format!("{} because {}", goal_shown(fx, types, goal), goal_shown(fx, types, l))
+        }
         other => format!("{other:?}"),
     }
 }
@@ -425,8 +479,14 @@ fn core_result_identity_excludes_a_custom_ok_constructor_with_a_from_bound() {
     let root = b.call(ctor, &[site]);
     let mut c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "{:?}", c.diags);
-    let expansion = crate::tests::present(crate::const_try::detect_desugared_try_match(&b.view(owner, root), site));
-    assert_eq!(selected_impl(&fx, items.from_residual_tr, &mut c, expansion.residual_call), Some(expected));
+    let expansion = crate::tests::present(crate::const_try::detect_desugared_try_match(
+        &b.view(owner, root),
+        site,
+    ));
+    assert_eq!(
+        selected_impl(&fx, items.from_residual_tr, &mut c, expansion.residual_call),
+        Some(expected)
+    );
     assert_eq!(c.try_adjustment_of(site), None);
 }
 
@@ -442,8 +502,12 @@ fn custom_residual_impl(
     let residual = fx.adt(custom, &[infallible, e]);
     let try_trait = fx.key_of("Try");
     fx.imp(
-        "impl<T, E> Try for Custom<T, E>", 2, receiver, Some((try_trait, &[])),
-        &[("Output", t), ("Residual", residual)], Vec::new(),
+        "impl<T, E> Try for Custom<T, E>",
+        2,
+        receiver,
+        Some((try_trait, &[])),
+        &[("Output", t), ("Residual", residual)],
+        Vec::new(),
     );
     let destination = fx.adt(custom, &[t, f]);
     let (header, bounds) = if require_from {
@@ -455,7 +519,8 @@ fn custom_residual_impl(
     } else {
         ("impl<T, E, F> FromResidual<Custom<Infallible, E>> for Custom<T, F>", Vec::new())
     };
-    let expected = fx.imp(header, 3, destination, Some((items.from_residual_tr, &[residual])), &[], bounds);
+    let expected =
+        fx.imp(header, 3, destination, Some((items.from_residual_tr, &[residual])), &[], bounds);
     (custom, expected)
 }
 
@@ -529,10 +594,15 @@ fn question_mark_on_result_with_the_same_error_type() {
             diags: &[],
         },
     );
-    assert_eq!(callee(&fx, &c, ExprId(6)), "from_residual<Result<u8, Error>, Result<Infallible, Error>>");
-    assert_eq!(selected_impl(&fx, s.from_residual_tr, &mut c, ExprId(6)), Some(s.result_from_residual));
+    assert_eq!(
+        callee(&fx, &c, ExprId(6)),
+        "from_residual<Result<u8, Error>, Result<Infallible, Error>>"
+    );
+    assert_eq!(
+        selected_impl(&fx, s.from_residual_tr, &mut c, ExprId(6)),
+        Some(s.result_from_residual)
+    );
 }
-
 
 fn check_result_question(
     mut fx: crate::fixture::Fx,
@@ -558,7 +628,9 @@ fn check_result_question(
     let tail = b.call(ctor, &[site]);
     let root = b.block(&[ghost], Some(tail));
     let mut c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
-    if c.diags.is_empty() && let Some((kind, target)) = c.try_adjustment_of(site) {
+    if c.diags.is_empty()
+        && let Some((kind, target)) = c.try_adjustment_of(site)
+    {
         use crate::tests::{present, success};
         let body = crate::BodyView { ghost_lets: &[ghost], ..b.view(owner, root) };
         let projected = { crate::project_exec(&body, &c) };
@@ -569,11 +641,16 @@ fn check_result_question(
         let decoded = success(crate::checked_record::decode(&bytes));
         let (actual, dst) = present(decoded.try_adjustment_of(runtime));
         assert_eq!(actual, kind);
-        assert_eq!(super::show(&fx, decoded.types.view(), dst), super::show(&fx, c.types.view(), target));
+        assert_eq!(
+            super::show(&fx, decoded.types.view(), dst),
+            super::show(&fx, c.types.view(), target)
+        );
         assert_eq!(super::adjusts(&fx, &decoded, runtime), "");
     }
     if c.diags.is_empty() {
-        let Some(expansion) = crate::const_try::detect_desugared_try_match(&b.view(owner, root), site) else {
+        let Some(expansion) =
+            crate::const_try::detect_desugared_try_match(&b.view(owner, root), site)
+        else {
             panic!("missing question mark expansion");
         };
         let selected = selected_impl(&fx, items.from_residual_tr, &mut c, expansion.residual_call);
@@ -583,7 +660,6 @@ fn check_result_question(
     assert_eq!(super::show(&fx, c.types.view(), success), "u8");
     (fx, c, site)
 }
-
 
 #[test]
 fn no_core_result_selects_from_residual_without_a_constructor_in_the_body() {
@@ -626,8 +702,14 @@ fn check_constructor_free_residual(
     let root = b.block(&[stmt], Some(tail));
     let mut c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "{:?}", c.diags);
-    let expansion = crate::tests::present(crate::const_try::detect_desugared_try_match(&b.view(owner, root), site));
-    assert_eq!(selected_impl(&fx, items.from_residual_tr, &mut c, expansion.residual_call), Some(expected));
+    let expansion = crate::tests::present(crate::const_try::detect_desugared_try_match(
+        &b.view(owner, root),
+        site,
+    ));
+    assert_eq!(
+        selected_impl(&fx, items.from_residual_tr, &mut c, expansion.residual_call),
+        Some(expected)
+    );
     assert_eq!(c.try_adjustment_of(site), None);
 }
 
@@ -637,8 +719,6 @@ fn registered_option_without_ok_or_leaves_conversion_to_the_local_result() {
     fx.remove_impl(fx.key_of("impl<T> Option<T>"));
     check_constructor_free_residual(fx, &items, (items.result, items.result_from_residual));
 }
-
-
 
 #[test]
 fn concrete_result_residual_with_from_bound_keeps_its_own_conversion() {
@@ -655,7 +735,11 @@ fn concrete_result_residual_with_from_bound_keeps_its_own_conversion() {
     let bound = fx.bound(fx.key_of("From"), &[errors, flag]);
     items.result_from_residual = fx.imp(
         "impl FromResidual<Result<Infallible, bool>> for Result<u8, bool | char>",
-        0, target, Some((items.from_residual_tr, &[residual])), &[], Vec::from([bound]),
+        0,
+        target,
+        Some((items.from_residual_tr, &[residual])),
+        &[],
+        Vec::from([bound]),
     );
     // Preserve the identity residual required by the generic Try impl.
     let (t, e) = (fx.param(0), fx.param(1));
@@ -663,7 +747,11 @@ fn concrete_result_residual_with_from_bound_keeps_its_own_conversion() {
     let identity = fx.adt(items.result, &[empty, e]);
     fx.imp(
         "impl<T, E> FromResidual<Result<Infallible, E>> for Result<T, E>",
-        2, operand, Some((items.from_residual_tr, &[identity])), &[], Vec::new(),
+        2,
+        operand,
+        Some((items.from_residual_tr, &[identity])),
+        &[],
+        Vec::new(),
     );
     let (_, checked, site) = check_result_question(fx, items, flag, errors);
     assert!(checked.diags.is_empty(), "{:?}", checked.diags);
@@ -694,15 +782,17 @@ fn no_core_result_question_mark_skips_absent_option_paths() {
 
 /// Select the recorded `from_residual` call at its ground arguments (`Self`, `R`).
 fn selected_impl(
-    fx: &crate::fixture::Fx, tr: crate::ids::ItemKey, c: &mut crate::Checked<'_>, call: ExprId,
+    fx: &crate::fixture::Fx,
+    tr: crate::ids::ItemKey,
+    c: &mut crate::Checked<'_>,
+    call: ExprId,
 ) -> Option<crate::ids::ItemKey> {
     let Some((_, _, &list)) = c.callees.iter().find(|&(expr, ..)| *expr == call) else {
         panic!("missing FromResidual callee at {call:?}");
     };
     let args = crate::tests::success(c.types.view().list(list)).to_vec();
-    crate::tests::success(crate::instance::select_impl(
-        fx, tr, &args, &mut c.types,
-    )).map(|(imp, _)| imp)
+    crate::tests::success(crate::instance::select_impl(fx, tr, &args, &mut c.types))
+        .map(|(imp, _)| imp)
 }
 
 /// The Reference, expr.try: "If applied to `None`, it returns `None` from the enclosing
@@ -740,7 +830,10 @@ fn question_mark_on_option() {
             diags: &[],
         },
     );
-    assert_eq!(selected_impl(&fx, s.from_residual_tr, &mut c, ExprId(6)), Some(s.option_from_residual));
+    assert_eq!(
+        selected_impl(&fx, s.from_residual_tr, &mut c, ExprId(6)),
+        Some(s.option_from_residual)
+    );
 }
 
 /// The Reference, expr.try: `Err(e)` returns `Err(From::from(e))`, so the error types must
@@ -759,8 +852,14 @@ fn question_mark_with_no_from_impl_is_e0277() {
         .diags
         .iter()
         .map(|d| {
-            let shown = |t: Option<crate::portable::PTy>| t.map(|t| super::show(&fx, c.types.view(), t));
-            format!("{} {:?} {:?}", d.code.code(), d.because.map(|b| bound_name(&fx, c.types.view(), b)), shown(d.found))
+            let shown =
+                |t: Option<crate::portable::PTy>| t.map(|t| super::show(&fx, c.types.view(), t));
+            format!(
+                "{} {:?} {:?}",
+                d.code.code(),
+                d.because.map(|b| bound_name(&fx, c.types.view(), b)),
+                shown(d.found)
+            )
         })
         .collect();
     // The goal entire, and the leaf a person can fix: the impl's where-clause `Error:
@@ -812,9 +911,10 @@ fn a_projection_that_cannot_hold_names_the_projection_and_its_term() {
         .iter()
         .map(|d| {
             let goal = match d.because {
-                Some(Because::Unmet { goal: g @ UnmetGoal::Projection { trait_, name, .. }, leaf: None }) if trait_ == tr && name == Name::of("Out") => {
-                    goal_shown(&fx, types, g)
-                }
+                Some(Because::Unmet {
+                    goal: g @ UnmetGoal::Projection { trait_, name, .. },
+                    leaf: None,
+                }) if trait_ == tr && name == Name::of("Out") => goal_shown(&fx, types, g),
                 other => format!("not the projection: {other:?}"),
             };
             format!("{} at {} {goal}", d.code.code(), d.at.start)
@@ -824,7 +924,12 @@ fn a_projection_that_cannot_hold_names_the_projection_and_its_term() {
     let want = format!("E0271 at {} <B as Tr>::{:?} == u8", e1.0, Name::of("Out"));
     assert_eq!(got, [want], "{:?}", c.diags);
     let shown = |t: Option<crate::portable::PTy>| t.map(|t| super::show(&fx, types, t));
-    assert_eq!((shown(c.diags[0].expected), shown(c.diags[0].found)), (Some("u8".into()), Some("u16".into())), "{:?}", c.diags);
+    assert_eq!(
+        (shown(c.diags[0].expected), shown(c.diags[0].found)),
+        (Some("u8".into()), Some("u16".into())),
+        "{:?}",
+        c.diags
+    );
 }
 
 /// A lang item the world cannot answer is the one finding naming it: with `ControlFlow::Continue` unanswered, `x?` reports `MissingLangItem` naming
@@ -836,8 +941,12 @@ fn question_mark_without_continue_names_the_lang_item() {
     let (fx, s) = crate::fixture::rung_7c_without(Some(LangItem::ControlFlowContinue));
     let (b, root) = one_try("same", "same");
     let c = check_body(&fx, &b, s.same, root, Plant::None, InferPlant::None);
-    let got: Vec<(DiagCode, Option<Because>)> = c.diags.iter().map(|d| (d.code, d.because)).collect();
-    assert_eq!(got, [(DiagCode::MissingLangItem, Some(Because::NoLangItem(LangItem::ControlFlowContinue)))]);
+    let got: Vec<(DiagCode, Option<Because>)> =
+        c.diags.iter().map(|d| (d.code, d.because)).collect();
+    assert_eq!(
+        got,
+        [(DiagCode::MissingLangItem, Some(Because::NoLangItem(LangItem::ControlFlowContinue)))]
+    );
 }
 
 /// bstd's `#[derive(Clone)] enum Source { Process(&'static [&'static str]), Given(Arc<[String]>) }`
@@ -889,7 +998,13 @@ fn a_pointee_sized_bound_on_an_unsized_argument_holds() {
     let root = b.block(&[s0, s1], None);
     let c = check_body(&fx, &b, main, root, Plant::None, InferPlant::None);
     let want = Want {
-        exprs: &[(e0, "&&[u8]"), (e1, "&[u8]"), (e2, "&Shared<[u8]>"), (e3, "Shared<[u8]>"), (root, "()")],
+        exprs: &[
+            (e0, "&&[u8]"),
+            (e1, "&[u8]"),
+            (e2, "&Shared<[u8]>"),
+            (e3, "Shared<[u8]>"),
+            (root, "()"),
+        ],
         pats: &[(x, "&&[u8]"), (s, "&Shared<[u8]>")],
         diags: &[],
     };

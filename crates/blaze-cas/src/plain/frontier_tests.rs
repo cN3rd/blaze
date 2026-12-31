@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use blaze_core::{FileName};
-use crate::storage::{Faults, FaultIo as Sim};
+use crate::storage::{FaultIo as Sim, Faults};
+use blaze_core::FileName;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use std::alloc::Global;
@@ -40,12 +40,7 @@ fn config(process: u64, boot: u64) -> PlainConfig<Global> {
 fn re_pgm_serves_sealed_sorted_segment_lookups() {
     let alloc = Global;
     let mut store = must_ok(
-        Driven::with(
-            Sim::new(37, Faults::default()),
-            Path::new("/sim"),
-            config(0, 1),
-            alloc,
-        ),
+        Driven::with(Sim::new(37, Faults::default()), Path::new("/sim"), config(0, 1), alloc),
         "open writer",
     );
     for n in 0..128u32 {
@@ -56,10 +51,14 @@ fn re_pgm_serves_sealed_sorted_segment_lookups() {
     assert!(must_ok(store.seal_foreground(), "seal segment"));
     let ribbon = must_some(FileName::new("plain/ribbon"), "ribbon path");
     assert_persisted_accel(&store.driver().contents(&ribbon), 128, false);
-    let mut reader = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2), alloc), "reopen sealed segment");
+    let mut reader = must_ok(
+        Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2), alloc),
+        "reopen sealed segment",
+    );
     assert_eq!(reader.mapped_of_named(), (0, 1));
     for n in 0..128u32 {
-        let found = must_some(must_ok(reader.get(&key(n)), "read committed key"), "committed key present");
+        let found =
+            must_some(must_ok(reader.get(&key(n)), "read committed key"), "committed key present");
         assert_eq!(reader.got(found).bytes, &n.to_le_bytes());
         let mut absent = key(n);
         absent.0.0[31] ^= 1;
@@ -72,7 +71,10 @@ fn re_pgm_serves_sealed_sorted_segment_lookups() {
     let lent = Lent::new(reader, alloc);
     let snapshot = must_ok(lent.snapshot_in(alloc), "snapshot sealed segment");
     for n in 0..128u32 {
-        let found = must_some(must_ok(snapshot.get_proved(&key(n)), "snapshot lookup"), "snapshot key present");
+        let found = must_some(
+            must_ok(snapshot.get_proved(&key(n)), "snapshot lookup"),
+            "snapshot key present",
+        );
         assert_eq!(found.bytes, &n.to_le_bytes());
     }
 }
@@ -81,12 +83,7 @@ fn re_pgm_serves_sealed_sorted_segment_lookups() {
 fn large_sealed_segment_persists_ptrhash_with_zero_cold_rebuild() {
     let alloc = Global;
     let mut store = must_ok(
-        Driven::with(
-            Sim::new(37, Faults::default()),
-            Path::new("/sim"),
-            config(0, 1),
-            alloc,
-        ),
+        Driven::with(Sim::new(37, Faults::default()), Path::new("/sim"), config(0, 1), alloc),
         "open writer",
     );
     let count = 16_500u32;
@@ -98,11 +95,15 @@ fn large_sealed_segment_persists_ptrhash_with_zero_cold_rebuild() {
     assert!(must_ok(store.seal_foreground(), "seal segment"));
     let ribbon = must_some(FileName::new("plain/ribbon"), "ribbon path");
     assert_persisted_accel(&store.driver().contents(&ribbon), count, true);
-    let mut reader = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2), alloc), "reopen sealed segment");
+    let mut reader = must_ok(
+        Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2), alloc),
+        "reopen sealed segment",
+    );
     assert_eq!(reader.mapped_of_named(), (0, 1));
     let keys = [0, count / 2, count - 1];
     for n in keys {
-        let found = must_some(must_ok(reader.get(&key(n)), "read committed key"), "committed key present");
+        let found =
+            must_some(must_ok(reader.get(&key(n)), "read committed key"), "committed key present");
         assert_eq!(reader.got(found).bytes, &n.to_le_bytes());
     }
     for n in count..count + 128 {
@@ -116,7 +117,10 @@ fn large_sealed_segment_persists_ptrhash_with_zero_cold_rebuild() {
     let lent = Lent::new(reader, alloc);
     let snapshot = must_ok(lent.snapshot_in(alloc), "snapshot sealed segment");
     for n in keys {
-        let found = must_some(must_ok(snapshot.get_proved(&key(n)), "snapshot lookup"), "snapshot key present");
+        let found = must_some(
+            must_ok(snapshot.get_proved(&key(n)), "snapshot lookup"),
+            "snapshot key present",
+        );
         assert_eq!(found.bytes, &n.to_le_bytes());
     }
     assert!(must_ok(snapshot.get(&key(count)), "snapshot lookup miss").is_none());
@@ -126,12 +130,7 @@ fn large_sealed_segment_persists_ptrhash_with_zero_cold_rebuild() {
 fn lthash_ribbon_ptrhash_track_and_probe_a_sealed_segment() {
     let alloc = Global;
     let mut store = must_ok(
-        Driven::with(
-            Sim::new(37, Faults::default()),
-            Path::new("/sim"),
-            config(0, 1),
-            alloc,
-        ),
+        Driven::with(Sim::new(37, Faults::default()), Path::new("/sim"), config(0, 1), alloc),
         "open writer",
     );
     let mut expected = LtHash::zero();
@@ -142,25 +141,33 @@ fn lthash_ribbon_ptrhash_track_and_probe_a_sealed_segment() {
         }
         let committed = must_ok(store.commit_with(&[]), "commit records");
         assert_eq!(committed.segments.len(), 1);
-        let (segment, _) = must_some(store.core().segment(committed.segments[0]), "committed segment");
+        let (segment, _) =
+            must_some(store.core().segment(committed.segments[0]), "committed segment");
         expected.add(&segment.digest.0);
         assert_eq!(store.core().segment_set_checksum(), expected.checksum());
     }
     assert!(must_ok(store.seal_foreground(), "seal segments"));
     let ribbon = must_some(FileName::new("plain/ribbon"), "ribbon path");
     assert_persisted_accel(&store.driver().contents(&ribbon), 500, true);
-    let mut store = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2), alloc), "reopen sealed segments");
+    let mut store = must_ok(
+        Driven::with(store.into_driver(), Path::new("/sim"), config(1, 2), alloc),
+        "reopen sealed segments",
+    );
     assert_eq!(store.mapped_of_named(), (0, 2));
     assert_eq!(store.core().segment_set_checksum(), expected.checksum());
     for n in 0..1000u32 {
-        let found = must_some(must_ok(store.get(&key(n)), "read committed key"), "committed key present");
+        let found =
+            must_some(must_ok(store.get(&key(n)), "read committed key"), "committed key present");
         assert_eq!(store.got(found).bytes, &n.to_le_bytes());
     }
     for n in 1000..5000 {
         assert!(must_ok(store.get(&key(n)), "probe missing key").is_none());
     }
     let probes = store.core().sealed_index_probes();
-    println!("Sealed lookup: {} Ribbon rejects, {} PtrHash hits", probes.ribbon_rejects, probes.ptrhash_hits);
+    println!(
+        "Sealed lookup: {} Ribbon rejects, {} PtrHash hits",
+        probes.ribbon_rejects, probes.ptrhash_hits
+    );
     assert_eq!(probes.ptrhash_hits, 1000);
     assert!(probes.ribbon_rejects > 0);
     assert_eq!(probes.cold_rebuilds, 0);

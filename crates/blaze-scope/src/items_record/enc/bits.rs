@@ -11,7 +11,6 @@
 
 use core::simd::{Simd, ToBytes, num::SimdUint};
 
-
 use super::EncError;
 
 /// Values in a block.
@@ -49,7 +48,6 @@ pub(crate) fn get(data: &[u8], i: usize, w: u8) -> u64 {
     get_at(data, (i / 8).saturating_mul(width), (i % 8) * width, w)
 }
 
-
 /// Keep a block's byte base separate from the local bit offset. Converting
 /// the entire column offset to bits would overflow on 32-bit hosts.
 #[inline(always)]
@@ -71,14 +69,21 @@ pub(super) fn get_at(data: &[u8], base: usize, bit: usize, w: u8) -> u64 {
     value & keep
 }
 
-
 /// Packs directly into the reserved region of either kind of output buffer.
-pub(crate) fn pack_into(n: usize, w: u8, dst: &mut [u8], mut values: impl Iterator<Item = u64>) -> Result<(), EncError> {
+pub(crate) fn pack_into(
+    n: usize,
+    w: u8,
+    dst: &mut [u8],
+    mut values: impl Iterator<Item = u64>,
+) -> Result<(), EncError> {
     if w == 0 {
         return Ok(());
     }
     if w > 64 || dst.len() < packed_len(n, w) {
-        return Err(EncError::Corrupt { what: "invalid packed output size or width", at: dst.len() });
+        return Err(EncError::Corrupt {
+            what: "invalid packed output size or width",
+            at: dst.len(),
+        });
     }
     let keep = mask(w);
     let (mut acc, mut held, mut at) = (0u128, 0u32, 0usize);
@@ -87,7 +92,8 @@ pub(crate) fn pack_into(n: usize, w: u8, dst: &mut [u8], mut values: impl Iterat
         acc |= u128::from(v & keep) << held;
         held += u32::from(w);
         if held >= 64 {
-            dst.get_mut(at..at + 8).ok_or(EncError::Corrupt { what: "missing packed word", at })?
+            dst.get_mut(at..at + 8)
+                .ok_or(EncError::Corrupt { what: "missing packed word", at })?
                 .copy_from_slice(&(acc as u64).to_le_bytes());
             acc >>= 64;
             held -= 64;
@@ -95,7 +101,8 @@ pub(crate) fn pack_into(n: usize, w: u8, dst: &mut [u8], mut values: impl Iterat
         }
     }
     let rest = super::groups(held as usize, 8);
-    let tail = dst.get_mut(at..at + rest).ok_or(EncError::Corrupt { what: "missing packed tail", at })?;
+    let tail =
+        dst.get_mut(at..at + rest).ok_or(EncError::Corrupt { what: "missing packed tail", at })?;
     for (byte, value) in tail.iter_mut().zip((acc as u64).to_le_bytes()) {
         *byte = value;
     }
@@ -132,7 +139,8 @@ struct Kernel {
     shift: [u64; GROUP],
 }
 
-const NO_KERNEL: Kernel = Kernel { narrow: false, load: [0; 4], shuffle: [[0; 16]; 4], shift: [0; GROUP] };
+const NO_KERNEL: Kernel =
+    Kernel { narrow: false, load: [0; 4], shuffle: [[0; 16]; 4], shift: [0; GROUP] };
 
 const fn kernel(w: usize) -> Kernel {
     let mut k = NO_KERNEL;
@@ -209,23 +217,31 @@ pub(crate) fn unpack(data: &[u8], w: u8, out: &mut [u64]) {
     let groups = (out.len() / GROUP).min(fit);
     if k.narrow {
         let keep = Simd::<u32, 4>::splat(mask(w) as u32);
-        let shifts = [0, 1].map(|p| Simd::<u32, 4>::from_array(core::array::from_fn(|l| shift[4 * p + l] as u32)));
+        let shifts = [0, 1]
+            .map(|p| Simd::<u32, 4>::from_array(core::array::from_fn(|l| shift[4 * p + l] as u32)));
         let shuffles = [Simd::from_array(k.shuffle[0]), Simd::from_array(k.shuffle[1])];
         for (g, chunk) in out.chunks_exact_mut(GROUP).take(groups).enumerate() {
             let base = g * wide;
             for p in 0..2 {
-                let lanes = Simd::<u32, 4>::from_le_bytes(load16(data, base + k.load[p]).swizzle_dyn(shuffles[p]));
-                ((lanes >> shifts[p]) & keep).cast::<u64>().copy_to_slice(&mut chunk[4 * p..4 * p + 4]);
+                let lanes = Simd::<u32, 4>::from_le_bytes(
+                    load16(data, base + k.load[p]).swizzle_dyn(shuffles[p]),
+                );
+                ((lanes >> shifts[p]) & keep)
+                    .cast::<u64>()
+                    .copy_to_slice(&mut chunk[4 * p..4 * p + 4]);
             }
         }
     } else {
         let keep = Simd::<u64, 2>::splat(mask(w));
-        let shifts = [0, 1, 2, 3].map(|p| Simd::<u64, 2>::from_array([shift[2 * p], shift[2 * p + 1]]));
+        let shifts =
+            [0, 1, 2, 3].map(|p| Simd::<u64, 2>::from_array([shift[2 * p], shift[2 * p + 1]]));
         let shuffles = k.shuffle.map(Simd::from_array);
         for (g, chunk) in out.chunks_exact_mut(GROUP).take(groups).enumerate() {
             let base = g * wide;
             for p in 0..4 {
-                let lanes = Simd::<u64, 2>::from_le_bytes(load16(data, base + k.load[p]).swizzle_dyn(shuffles[p]));
+                let lanes = Simd::<u64, 2>::from_le_bytes(
+                    load16(data, base + k.load[p]).swizzle_dyn(shuffles[p]),
+                );
                 ((lanes >> shifts[p]) & keep).copy_to_slice(&mut chunk[2 * p..2 * p + 2]);
             }
         }

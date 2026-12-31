@@ -42,7 +42,9 @@ fn the_two_strategies_agree_on_own_rows_and_the_table_walls_the_rest() {
     // Comptime Table never claims launcher intercepts (isolation by type).
     assert_eq!(Table::no_data(HOST).intercept("pthread_create"), None);
     assert_eq!(Table::no_data(HOST).intercept("malloc"), None);
-    println!("bind: Own rows equal under both; a row-less name refused by the table only; an undefined name refused by both");
+    println!(
+        "bind: Own rows equal under both; a row-less name refused by the table only; an undefined name refused by both"
+    );
 }
 
 #[test]
@@ -56,13 +58,19 @@ fn launcher_own_intercepts_threads_and_unwind_without_touching_ordinary_symbols(
     assert_eq!(
         own.intercept("pthread_create"),
         // SAFETY: the launcher callback has pthread_create's C signature.
-        Some(unsafe { crate::fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(crate::threads::create) }),
+        Some(unsafe {
+            crate::fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(crate::threads::create)
+        }),
         "user-spawned threads must go through threads::create"
     );
     assert_eq!(
         own.intercept("_Unwind_RaiseException"),
         // SAFETY: the unwind callback is a thin C-unwind pointer.
-        Some(unsafe { crate::fn_address::<unsafe extern "C-unwind" fn(_) -> _>(crate::observe::unwind_raise_exception) }),
+        Some(unsafe {
+            crate::fn_address::<unsafe extern "C-unwind" fn(_) -> _>(
+                crate::observe::unwind_raise_exception,
+            )
+        }),
         "panics must restore span_exit frames before libunwind walks"
     );
     assert!(own.intercept("__dso_handle").is_some());
@@ -90,17 +98,25 @@ fn observed_bind_traces_malloc_and_free_without_user_instrumentation() {
     let mut obs = ObservedBind::new(LauncherOwn::new(Dlsym));
     // LauncherOwn intercepts still win for pthread_create.
     // SAFETY: the launcher callback has pthread_create's C signature.
-    let create = unsafe { crate::fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(crate::threads::create) };
+    let create = unsafe {
+        crate::fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(crate::threads::create)
+    };
     assert_eq!(obs.intercept("pthread_create"), Some(create));
     let malloc_addr = obs.intercept("malloc").expect("malloc intercepted");
     let free_addr = obs.intercept("free").expect("free intercepted");
 
     // SAFETY: ObservedBind exposed traced_malloc with exactly this C signature.
-    let my_malloc: extern "C" fn(usize) -> *mut c_void =
-        unsafe { core::mem::transmute(core::ptr::with_exposed_provenance::<()>(usize::try_from(malloc_addr).expect("native pointer"))) };
+    let my_malloc: extern "C" fn(usize) -> *mut c_void = unsafe {
+        core::mem::transmute(core::ptr::with_exposed_provenance::<()>(
+            usize::try_from(malloc_addr).expect("native pointer"),
+        ))
+    };
     // SAFETY: ObservedBind exposed traced_free with exactly this C signature.
-    let my_free: unsafe extern "C" fn(*mut c_void) =
-        unsafe { core::mem::transmute(core::ptr::with_exposed_provenance::<()>(usize::try_from(free_addr).expect("native pointer"))) };
+    let my_free: unsafe extern "C" fn(*mut c_void) = unsafe {
+        core::mem::transmute(core::ptr::with_exposed_provenance::<()>(
+            usize::try_from(free_addr).expect("native pointer"),
+        ))
+    };
 
     let ptr = my_malloc(128);
     assert!(!ptr.is_null());
@@ -118,11 +134,17 @@ fn observed_bind_traces_malloc_and_free_without_user_instrumentation() {
     unsafe { std::alloc::dealloc(raw, layout) };
     assert_eq!(events.len(), 2, "malloc + free must emit 2 telemetry events: {events:?}");
     assert_eq!(events[0].event_kind(), Some(EventKind::Alloc));
-    assert_eq!(events[0].slot_or_op, crate::telemetry::Event::alloc(0, AllocOp::Malloc, 0, 0, 0, [0; 3]).slot_or_op);
+    assert_eq!(
+        events[0].slot_or_op,
+        crate::telemetry::Event::alloc(0, AllocOp::Malloc, 0, 0, 0, [0; 3]).slot_or_op
+    );
     assert_eq!(events[0].a, address);
     assert_eq!(events[0].b, 128);
     assert_eq!(events[1].event_kind(), Some(EventKind::Free));
-    assert_eq!(events[1].slot_or_op, crate::telemetry::Event::alloc(0, AllocOp::Free, 0, 0, 0, [0; 3]).slot_or_op);
+    assert_eq!(
+        events[1].slot_or_op,
+        crate::telemetry::Event::alloc(0, AllocOp::Free, 0, 0, 0, [0; 3]).slot_or_op
+    );
     assert_eq!(events[1].a, address);
 }
 
@@ -147,7 +169,8 @@ fn glibc_nonshared_symbols_resolve_through_dlsym_rtld_default() {
         .address("pthread_atfork", c"pthread_atfork")
         .expect("`Dlsym` resolves glibc `libc_nonshared.a` `pthread_atfork`");
     // SAFETY: the declared libc function takes three optional callbacks.
-    let host_atfork = unsafe { crate::fn_address::<unsafe extern "C" fn(_, _, _) -> _>(pthread_atfork) };
+    let host_atfork =
+        unsafe { crate::fn_address::<unsafe extern "C" fn(_, _, _) -> _>(pthread_atfork) };
     assert_ne!(atfork, host_atfork, "must bind guest DSO handle wrapper, not launcher stub");
     assert_eq!(Dlsym.address("__pthread_atfork", c"__pthread_atfork"), Ok(atfork));
     let atfork_fn: unsafe extern "C" fn(
@@ -181,8 +204,16 @@ fn glibc_nonshared_symbols_resolve_through_dlsym_rtld_default() {
     let mut own = LauncherOwn::new(Dlsym);
     let guest_dso = own.intercept("__dso_handle").expect("guest __dso_handle");
     // SAFETY: LauncherOwn exposed the static guest handle used to register the live callback.
-    unsafe { __cxa_finalize(core::ptr::with_exposed_provenance_mut(usize::try_from(guest_dso).expect("native pointer"))) };
-    assert_eq!(JIT_ATEXIT_CALLS.load(Ordering::SeqCst), 1, "`__cxa_finalize(__dso_handle)` must run JIT guest `atexit`");
+    unsafe {
+        __cxa_finalize(core::ptr::with_exposed_provenance_mut(
+            usize::try_from(guest_dso).expect("native pointer"),
+        ))
+    };
+    assert_eq!(
+        JIT_ATEXIT_CALLS.load(Ordering::SeqCst),
+        1,
+        "`__cxa_finalize(__dso_handle)` must run JIT guest `atexit`"
+    );
 
     assert!(Dlsym.address("at_quick_exit", c"at_quick_exit").is_ok());
     assert!(Dlsym.address("__stack_chk_fail_local", c"__stack_chk_fail_local").is_ok());

@@ -18,7 +18,9 @@
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{CallRole, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -72,11 +74,18 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Derive, Some("Codec")) => "",
-            (ProcKind::Attr, Some("add_tests")) => "#[codec(crate = \"x\")] pub struct Entry { pub f: u8 } pub mod entry_tests {}",
+            (ProcKind::Attr, Some("add_tests")) => {
+                "#[codec(crate = \"x\")] pub struct Entry { pub f: u8 } pub mod entry_tests {}"
+            }
             (ProcKind::Attr, Some("visited")) => "#[codec(skip)] pub struct Seen;",
             _ => return Err(refused),
         };
@@ -115,23 +124,61 @@ fn macro_errors(names: &CrateNames<'_>) -> Vec<(String, Unresolved)> {
 fn a_derive_helper_stays_inert_in_the_output_of_the_macro_that_took_its_item() {
     let bump = crate::tests::retained();
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..macros }];
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let crates =
+        [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..macros }];
+    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let user = names.krate(0);
     let decls = &user.decls.get(&user.root).expect("the root is lowered").1;
-    let visited: Vec<CallRole> =
-        decls.calls.iter().filter(|c| c.kind == CallShape::Attr && c.path.segments.join("::") == "macros::visited").map(|c| c.role).collect();
+    let visited: Vec<CallRole> = decls
+        .calls
+        .iter()
+        .filter(|c| c.kind == CallShape::Attr && c.path.segments.join("::") == "macros::visited")
+        .map(|c| c.role)
+        .collect();
     let calls: Vec<(CallShape, String, CallRole, Option<u32>, &str)> = decls
         .calls
         .iter()
-        .map(|c| (c.kind, c.path.segments.join("::"), c.role, c.item, user.tables.calls.get(&c.call).map_or("", |s| s.input)))
+        .map(|c| {
+            (
+                c.kind,
+                c.path.segments.join("::"),
+                c.role,
+                c.item,
+                user.tables.calls.get(&c.call).map_or("", |s| s.input),
+            )
+        })
         .collect();
-    assert_eq!(visited, [CallRole::AfterDerive], "the path after the derive is one after-derive call: the root's calls {calls:?}; notes {:?}", names.notes(0));
-    let at = |ns: Namespace, segments: &'static [&'static str]| names.item_at(names.root(0), ns, Written { kind: PathKind::Plain, segments });
-    assert!(at(Namespace::Types, &["Entry"]).is_ok(), "`Entry` is declared: errors {:?}; notes {:?}", macro_errors(user), names.notes(0));
+    assert_eq!(
+        visited,
+        [CallRole::AfterDerive],
+        "the path after the derive is one after-derive call: the root's calls {calls:?}; notes {:?}",
+        names.notes(0)
+    );
+    let at = |ns: Namespace, segments: &'static [&'static str]| {
+        names.item_at(names.root(0), ns, Written { kind: PathKind::Plain, segments })
+    };
+    assert!(
+        at(Namespace::Types, &["Entry"]).is_ok(),
+        "`Entry` is declared: errors {:?}; notes {:?}",
+        macro_errors(user),
+        names.notes(0)
+    );
     assert!(at(Namespace::Types, &["entry_tests"]).is_ok(), "`add_tests`' test module is declared");
-    assert!(at(Namespace::Types, &["Seen"]).is_ok(), "`Seen` is declared: errors {:?}", macro_errors(user));
+    assert!(
+        at(Namespace::Types, &["Seen"]).is_ok(),
+        "`Seen` is declared: errors {:?}",
+        macro_errors(user)
+    );
     let errors = macro_errors(user);
-    assert!(errors.is_empty(), "no helper is called as a macro: {errors:?}; notes {:?}", names.notes(0));
+    assert!(
+        errors.is_empty(),
+        "no helper is called as a macro: {errors:?}; notes {:?}",
+        names.notes(0)
+    );
 }

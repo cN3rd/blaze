@@ -18,7 +18,6 @@
 //!
 //! It needs no toolchain: the program is `#![no_core]` (as tests/front2_survey.rs).
 
-
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::check::CheckFail;
 use blaze_ladder::front2::program::{Front2Program, Front2Refusal, LeftAt};
@@ -77,30 +76,60 @@ fn is_fn(f: &str, name: &str) -> bool {
 fn a_left_out_row_names_the_refused_impl_and_why() {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let _program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let _program = Front2Program::survey(&names, &frame, &files, &mut left_out)
+        .unwrap_or_else(|e| panic!("no survey: {e}"));
     for (f, row) in left_out.iter() {
         println!("LEFT OUT DETAIL: {f}: {} | at {:?}", row.group(), row.at);
     }
     let of: Vec<_> = left_out.iter().filter(|(f, _)| is_fn(f, "same_shape")).collect();
-    assert_eq!(of.len(), 1, "front2 leaves out `same_shape` (its bound's one candidate impl has a refused header)");
+    assert_eq!(
+        of.len(),
+        1,
+        "front2 leaves out `same_shape` (its bound's one candidate impl has a refused header)"
+    );
     let (f, row) = of[0];
     assert_eq!(&*row.class, "check gap: RefusedImpl", "the class as the survey always filed it");
     // The typed refusal itself, not a string: the check's gap, with the impl and its why.
-    let Front2Refusal::Check(CheckFail::Gap { gaps, .. }) = &row.refusal else { panic!("the row keeps the check's gap: {:?}", row.refusal) };
-    let Some(Gap::RefusedImpl { impl_, why, .. }) = gaps.first() else { panic!("the first gap is the refused impl: {gaps:?}") };
-    assert!(row.split.contains("impl Tr for G<Missing>"), "the split names the refused impl by its header (the one printer): {}", row.split);
-    assert!(!why.is_empty() && row.split.ends_with(&**why), "the split ends with the gap's why ({why}): {}", row.split);
+    let Front2Refusal::Check(CheckFail::Gap { gaps, .. }) = &row.refusal else {
+        panic!("the row keeps the check's gap: {:?}", row.refusal)
+    };
+    let Some(Gap::RefusedImpl { impl_, why, .. }) = gaps.first() else {
+        panic!("the first gap is the refused impl: {gaps:?}")
+    };
+    assert!(
+        row.split.contains("impl Tr for G<Missing>"),
+        "the split names the refused impl by its header (the one printer): {}",
+        row.split
+    );
+    assert!(
+        !why.is_empty() && row.split.ends_with(&**why),
+        "the split ends with the gap's why ({why}): {}",
+        row.split
+    );
     assert_eq!(row.at, Some(LeftAt::Lib(*impl_)), "the place is the refused impl's own key");
-    assert!(row.group().starts_with("check gap: RefusedImpl | the impl "), "the census groups by class and split: {}", row.group());
+    assert!(
+        row.group().starts_with("check gap: RefusedImpl | the impl "),
+        "the census groups by class and split: {}",
+        row.group()
+    );
     // CONTROL: the class-only row, as filed before this change.
     let class_only = format!("{f}: {row}");
-    assert!(!class_only.contains("impl Tr for G"), "control: the class-only row holds no path of the impl: {class_only}");
+    assert!(
+        !class_only.contains("impl Tr for G"),
+        "control: the class-only row holds no path of the impl: {class_only}"
+    );
 }

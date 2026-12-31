@@ -29,8 +29,9 @@
 use alloc::vec::Vec;
 
 use super::object::{
-    Bind, Def, Group, Names, Object, Platform, ReadError, Reloc, RelocKind, RelocTo, Section, SectionKind, Symbol, at32, finish_relocs, fits, index, offset,
-    check_place, place_fits, slice, u8_at, u16_at, u32_at, u64_at,
+    Bind, Def, Group, Names, Object, Platform, ReadError, Reloc, RelocKind, RelocTo, Section,
+    SectionKind, Symbol, at32, check_place, finish_relocs, fits, index, offset, place_fits, slice,
+    u8_at, u16_at, u32_at, u64_at,
 };
 
 /// `ELFMAG`.
@@ -153,19 +154,35 @@ pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadErro
     }
     let class = u8_at(bytes, 4)?;
     if class != ELFCLASS64 {
-        return Err(ReadError::Unsupported { what: "elf class (ELFCLASS64 only)", value: u32::from(class), at: 4 });
+        return Err(ReadError::Unsupported {
+            what: "elf class (ELFCLASS64 only)",
+            value: u32::from(class),
+            at: 4,
+        });
     }
     let data = u8_at(bytes, 5)?;
     if data != ELFDATA2LSB {
-        return Err(ReadError::Unsupported { what: "elf data encoding (ELFDATA2LSB only)", value: u32::from(data), at: 5 });
+        return Err(ReadError::Unsupported {
+            what: "elf data encoding (ELFDATA2LSB only)",
+            value: u32::from(data),
+            at: 5,
+        });
     }
     let version = u8_at(bytes, 6)?;
     if version != EV_CURRENT {
-        return Err(ReadError::Unsupported { what: "elf ident version (EV_CURRENT only)", value: u32::from(version), at: 6 });
+        return Err(ReadError::Unsupported {
+            what: "elf ident version (EV_CURRENT only)",
+            value: u32::from(version),
+            at: 6,
+        });
     }
     let e_type = u16_at(bytes, 16)?;
     if e_type != ET_REL {
-        return Err(ReadError::Unsupported { what: "elf type (ET_REL only)", value: u32::from(e_type), at: 16 });
+        return Err(ReadError::Unsupported {
+            what: "elf type (ET_REL only)",
+            value: u32::from(e_type),
+            at: 16,
+        });
     }
     let machine = u16_at(bytes, 18)?;
     let (want_machine, want_msg) = match platform {
@@ -178,13 +195,20 @@ pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadErro
     }
     let version = u32_at(bytes, 20)?;
     if version != u32::from(EV_CURRENT) {
-        return Err(ReadError::Unsupported { what: "elf e_version (EV_CURRENT only)", value: version, at: 20 });
+        return Err(ReadError::Unsupported {
+            what: "elf e_version (EV_CURRENT only)",
+            value: version,
+            at: 20,
+        });
     }
     if u16_at(bytes, 52)? != 64 {
         return Err(ReadError::Malformed { what: "e_ehsize is not sizeof(Elf64_Ehdr)", at: 52 });
     }
     if u64_at(bytes, 32)? != 0 || u16_at(bytes, 56)? != 0 {
-        return Err(ReadError::Malformed { what: "program headers in an elf relocatable object", at: 32 });
+        return Err(ReadError::Malformed {
+            what: "program headers in an elf relocatable object",
+            at: 32,
+        });
     }
     let table_start = u64_at(bytes, 40)?;
     let shoff = index(table_start, 40)?;
@@ -192,7 +216,10 @@ pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadErro
     let e_shnum = u16_at(bytes, 60)?;
     let e_shstrndx = u16_at(bytes, 62)?;
     if shoff < 64 || shoff % 8 != 0 {
-        return Err(ReadError::Malformed { what: "missing, overlapping or misaligned elf section headers", at: 40 });
+        return Err(ReadError::Malformed {
+            what: "missing, overlapping or misaligned elf section headers",
+            at: 40,
+        });
     }
     if usize::from(shentsize) != SHDR_LEN {
         return Err(ReadError::Malformed { what: "e_shentsize is not sizeof(Elf64_Shdr)", at: 58 });
@@ -203,15 +230,23 @@ pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadErro
         return Err(ReadError::Malformed { what: "section zero is not SHT_NULL", at: at32(shoff) });
     }
     let shnum = if e_shnum == 0 { index(first.size, shoff + 32)? } else { usize::from(e_shnum) };
-    let shstrndx = if e_shstrndx == SHN_XINDEX { index(u64::from(first.link), shoff + 40)? } else { usize::from(e_shstrndx) };
+    let shstrndx = if e_shstrndx == SHN_XINDEX {
+        index(u64::from(first.link), shoff + 40)?
+    } else {
+        usize::from(e_shstrndx)
+    };
     if shnum == 0 || e_shnum >= SHN_LORESERVE || (e_shnum != 0 && first.size != 0) {
         return Err(ReadError::Malformed { what: "invalid elf section count", at: 60 });
     }
-    if shstrndx >= shnum || (e_shstrndx != SHN_XINDEX && (e_shstrndx >= SHN_LORESERVE || first.link != 0)) {
+    if shstrndx >= shnum
+        || (e_shstrndx != SHN_XINDEX && (e_shstrndx >= SHN_LORESERVE || first.link != 0))
+    {
         return Err(ReadError::Malformed { what: "invalid elf section name table index", at: 62 });
     }
     let table_len = offset(0, shnum, SHDR_LEN, 60)?;
-    let table_end = shoff.checked_add(table_len).filter(|&end| end <= bytes.len())
+    let table_end = shoff
+        .checked_add(table_len)
+        .filter(|&end| end <= bytes.len())
         .ok_or(ReadError::Truncated { at: at32(shoff) })?;
 
     let mut headers = Vec::<Shdr>::new();
@@ -223,15 +258,30 @@ pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadErro
         // Only section zero carries extended counts. Other SHT_NULL slots
         // retain their index, but every field except sh_type is unspecified.
         let header = if h.kind == SHT_NULL {
-            Shdr { name: 0, kind: SHT_NULL, flags: 0, offset: 0, size: 0, link: 0, info: 0, align: 0, at }
+            Shdr {
+                name: 0,
+                kind: SHT_NULL,
+                flags: 0,
+                offset: 0,
+                size: 0,
+                link: 0,
+                info: 0,
+                align: 0,
+                at,
+            }
         } else {
             h
         };
         headers.push(header);
     }
-    let names_header = *headers.get(shstrndx).ok_or(ReadError::Malformed { what: "e_shstrndx names no section", at: 62 })?;
+    let names_header = *headers
+        .get(shstrndx)
+        .ok_or(ReadError::Malformed { what: "e_shstrndx names no section", at: 62 })?;
     if names_header.kind != SHT_STRTAB {
-        return Err(ReadError::Malformed { what: "e_shstrndx's section is not SHT_STRTAB", at: at32(names_header.at) });
+        return Err(ReadError::Malformed {
+            what: "e_shstrndx's section is not SHT_STRTAB",
+            at: at32(names_header.at),
+        });
     }
     let names = Names::new(contents(bytes, &names_header)?, 0);
 
@@ -248,18 +298,29 @@ pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadErro
     let mut symtab: Option<usize> = None;
     let mut ranges = Vec::new();
     ranges.push((0, 64, 0));
-    let table_end = u64::try_from(table_end)
-        .map_err(|cause| ReadError::Integer { what: "section table end", at: 40, cause })?;
+    let table_end = u64::try_from(table_end).map_err(|cause| ReadError::Integer {
+        what: "section table end",
+        at: 40,
+        cause,
+    })?;
     ranges.push((table_start, table_end, 40));
     for (n, h) in headers.iter().enumerate() {
         let name = names.at(index(u64::from(h.name), h.at)?, h.at)?;
         let kind = kind_of(name, h)?;
         let link = index(u64::from(h.link), h.at + 40)?;
         if link >= shnum {
-            return Err(ReadError::Malformed { what: "sh_link names no section", at: at32(h.at + 40) });
+            return Err(ReadError::Malformed {
+                what: "sh_link names no section",
+                at: at32(h.at + 40),
+            });
         }
-        if h.kind == SHT_SYMTAB_SHNDX && !matches!(headers.get(link), Some(s) if s.kind == SHT_SYMTAB) {
-            return Err(ReadError::Malformed { what: "SHT_SYMTAB_SHNDX's sh_link is not SHT_SYMTAB", at: at32(h.at + 40) });
+        if h.kind == SHT_SYMTAB_SHNDX
+            && !matches!(headers.get(link), Some(s) if s.kind == SHT_SYMTAB)
+        {
+            return Err(ReadError::Malformed {
+                what: "SHT_SYMTAB_SHNDX's sh_link is not SHT_SYMTAB",
+                at: at32(h.at + 40),
+            });
         }
         let stride = match h.kind {
             SHT_SYMTAB => SYM_LEN,
@@ -267,20 +328,36 @@ pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadErro
             SHT_GROUP | SHT_SYMTAB_SHNDX => 4,
             _ => 0,
         };
-        let stride = u64::try_from(stride)
-            .map_err(|cause| ReadError::Integer { what: "sh_entsize", at: at32(h.at + 56), cause })?;
+        let stride = u64::try_from(stride).map_err(|cause| ReadError::Integer {
+            what: "sh_entsize",
+            at: at32(h.at + 56),
+            cause,
+        })?;
         if stride != 0 && u64_at(bytes, h.at + 56)? != stride {
-            return Err(ReadError::Malformed { what: "incorrect sh_entsize for elf table", at: at32(h.at + 56) });
+            return Err(ReadError::Malformed {
+                what: "incorrect sh_entsize for elf table",
+                at: at32(h.at + 56),
+            });
         }
         let align_log2 = match h.align {
             0 | 1 => 0,
-            a if a.is_power_of_two() => u8::try_from(a.trailing_zeros())
-                .map_err(|cause| ReadError::Integer { what: "sh_addralign exponent", at: at32(h.at + 48), cause })?,
-            _ => return Err(ReadError::Malformed { what: "an elf section's sh_addralign is not a power of two", at: at32(h.at + 48) }),
+            a if a.is_power_of_two() => u8::try_from(a.trailing_zeros()).map_err(|cause| {
+                ReadError::Integer { what: "sh_addralign exponent", at: at32(h.at + 48), cause }
+            })?,
+            _ => {
+                return Err(ReadError::Malformed {
+                    what: "an elf section's sh_addralign is not a power of two",
+                    at: at32(h.at + 48),
+                });
+            }
         };
-        let section_bytes: &[u8] = if h.kind == SHT_NOBITS || h.kind == SHT_NULL { &[] } else { contents(bytes, h)? };
+        let section_bytes: &[u8] =
+            if h.kind == SHT_NOBITS || h.kind == SHT_NULL { &[] } else { contents(bytes, h)? };
         if h.align > 1 && u64_at(bytes, h.at + 16)? % h.align != 0 {
-            return Err(ReadError::Malformed { what: "misaligned elf section address", at: at32(h.at + 16) });
+            return Err(ReadError::Malformed {
+                what: "misaligned elf section address",
+                at: at32(h.at + 16),
+            });
         }
         if !section_bytes.is_empty() {
             // contents checked this sum. Overlapping tables can otherwise expand
@@ -289,52 +366,91 @@ pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadErro
         }
         if h.kind == SHT_SYMTAB {
             if symtab.is_some() {
-                return Err(ReadError::Malformed { what: "a second SHT_SYMTAB in a relocatable object", at: at32(h.at) });
+                return Err(ReadError::Malformed {
+                    what: "a second SHT_SYMTAB in a relocatable object",
+                    at: at32(h.at),
+                });
             }
             symtab = Some(n);
         }
-        sections.push(Section { segment: &[], name, kind, align_log2, bytes: section_bytes, size: h.size, relocs: 0..0 });
+        sections.push(Section {
+            segment: &[],
+            name,
+            kind,
+            align_log2,
+            bytes: section_bytes,
+            size: h.size,
+            relocs: 0..0,
+        });
     }
 
     ranges.sort_unstable();
     for (prev, curr) in ranges.iter().zip(ranges.iter().skip(1)) {
         if curr.0 < prev.1 {
-            return Err(ReadError::Malformed { what: "overlapping elf sections", at: at32(curr.2) });
+            return Err(ReadError::Malformed {
+                what: "overlapping elf sections",
+                at: at32(curr.2),
+            });
         }
     }
 
     // The symbols, and for each the section an `STT_SECTION` symbol stands for.
     let mut section_of = Vec::<Option<u32>>::new();
     if let Some(table) = symtab {
-        let h = *headers.get(table).ok_or(ReadError::Malformed { what: "missing SHT_SYMTAB", at: 60 })?;
-        let strings_header = *headers.get(index(u64::from(h.link), h.at + 40)?).ok_or(ReadError::Malformed { what: "SHT_SYMTAB's sh_link names no section", at: at32(h.at + 40) })?;
+        let h = *headers
+            .get(table)
+            .ok_or(ReadError::Malformed { what: "missing SHT_SYMTAB", at: 60 })?;
+        let strings_header =
+            *headers.get(index(u64::from(h.link), h.at + 40)?).ok_or(ReadError::Malformed {
+                what: "SHT_SYMTAB's sh_link names no section",
+                at: at32(h.at + 40),
+            })?;
         if strings_header.kind != SHT_STRTAB {
-            return Err(ReadError::Malformed { what: "SHT_SYMTAB's sh_link is not SHT_STRTAB", at: at32(h.at + 40) });
+            return Err(ReadError::Malformed {
+                what: "SHT_SYMTAB's sh_link is not SHT_STRTAB",
+                at: at32(h.at + 40),
+            });
         }
         let strings = Names::new(contents(bytes, &strings_header)?, 0);
         let entries = contents(bytes, &h)?;
         if entries.is_empty() || entries.len() % SYM_LEN != 0 {
-            return Err(ReadError::Malformed { what: "SHT_SYMTAB must contain a null symbol and whole entries", at: at32(h.at + 32) });
+            return Err(ReadError::Malformed {
+                what: "SHT_SYMTAB must contain a null symbol and whole entries",
+                at: at32(h.at + 32),
+            });
         }
         if slice(entries, 0, SYM_LEN)?.iter().any(|&byte| byte != 0) {
-            return Err(ReadError::Malformed { what: "nonzero elf null symbol", at: at32(index(h.offset, h.at + 24)?) });
+            return Err(ReadError::Malformed {
+                what: "nonzero elf null symbol",
+                at: at32(index(h.offset, h.at + 24)?),
+            });
         }
         if index(u64::from(h.info), h.at + 44)? > entries.len() / SYM_LEN {
-            return Err(ReadError::Malformed { what: "SHT_SYMTAB's sh_info exceeds its symbol count", at: at32(h.at + 44) });
+            return Err(ReadError::Malformed {
+                what: "SHT_SYMTAB's sh_info exceeds its symbol count",
+                at: at32(h.at + 44),
+            });
         }
         let mut extended = None;
-        let table_number = u32::try_from(table)
-            .map_err(|cause| ReadError::Integer { what: "symbol table index", at: at32(h.at), cause })?;
+        let table_number = u32::try_from(table).map_err(|cause| ReadError::Integer {
+            what: "symbol table index",
+            at: at32(h.at),
+            cause,
+        })?;
         for x in headers.iter().filter(|x| x.kind == SHT_SYMTAB_SHNDX && x.link == table_number) {
             let indices = contents(bytes, x)?;
             if extended.is_some() || indices.len() != entries.len() / SYM_LEN * 4 {
-                return Err(ReadError::Malformed { what: "duplicate or incorrectly sized SHT_SYMTAB_SHNDX", at: at32(x.at) });
+                return Err(ReadError::Malformed {
+                    what: "duplicate or incorrectly sized SHT_SYMTAB_SHNDX",
+                    at: at32(x.at),
+                });
             }
             extended = Some(indices);
         }
         let base = index(h.offset, h.at + 24)?;
         for n in 0..entries.len() / SYM_LEN {
-            let (symbol, section) = read_symbol(bytes, base + n * SYM_LEN, n, &strings, extended, sections)?;
+            let (symbol, section) =
+                read_symbol(bytes, base + n * SYM_LEN, n, &strings, extended, sections)?;
             symbols.push(symbol);
             section_of.push(section);
         }
@@ -346,7 +462,17 @@ pub fn read_for(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadErro
                 let group = read_group(bytes, h, symtab, symbols, &section_of, sections)?;
                 groups.push(group);
             }
-            SHT_RELA => read_relas(platform, bytes, h, symtab, symbols, &section_of, sections, &headers, relocs)?,
+            SHT_RELA => read_relas(
+                platform,
+                bytes,
+                h,
+                symtab,
+                symbols,
+                &section_of,
+                sections,
+                &headers,
+                relocs,
+            )?,
             _ => {}
         }
     }
@@ -371,8 +497,14 @@ fn shdr_at(bytes: &[u8], at: usize) -> Result<Shdr, ReadError> {
 /// A section's bytes in the file, bounds-checked.
 fn contents<'a>(bytes: &'a [u8], h: &Shdr) -> Result<&'a [u8], ReadError> {
     let data = slice(bytes, index(h.offset, h.at + 24)?, index(h.size, h.at + 32)?)?;
-    if h.kind == SHT_STRTAB && !data.is_empty() && (data.first() != Some(&0) || data.last() != Some(&0)) {
-        return Err(ReadError::Malformed { what: "elf string table must start and end with NUL", at: at32(h.at + 24) });
+    if h.kind == SHT_STRTAB
+        && !data.is_empty()
+        && (data.first() != Some(&0) || data.last() != Some(&0))
+    {
+        return Err(ReadError::Malformed {
+            what: "elf string table must start and end with NUL",
+            at: at32(h.at + 24),
+        });
     }
     Ok(data)
 }
@@ -397,29 +529,56 @@ const BY_NAME: [(&[u8], SectionKind); 10] = [
 
 fn kind_of(name: &[u8], h: &Shdr) -> Result<SectionKind, ReadError> {
     match h.kind {
-        SHT_NULL | SHT_SYMTAB | SHT_STRTAB | SHT_RELA | SHT_GROUP | SHT_SYMTAB_SHNDX => return Ok(SectionKind::Skip),
-        SHT_REL => return Err(ReadError::Unsupported { what: "elf SHT_REL relocations (RELA only)", value: SHT_REL, at: at32(h.at + 4) }),
+        SHT_NULL | SHT_SYMTAB | SHT_STRTAB | SHT_RELA | SHT_GROUP | SHT_SYMTAB_SHNDX => {
+            return Ok(SectionKind::Skip);
+        }
+        SHT_REL => {
+            return Err(ReadError::Unsupported {
+                what: "elf SHT_REL relocations (RELA only)",
+                value: SHT_REL,
+                at: at32(h.at + 4),
+            });
+        }
         SHT_HASH | SHT_DYNAMIC | SHT_SHLIB | SHT_DYNSYM => {
-            return Err(ReadError::Unsupported { what: "elf section type of a linked file, in a relocatable object", value: h.kind, at: at32(h.at + 4) });
+            return Err(ReadError::Unsupported {
+                what: "elf section type of a linked file, in a relocatable object",
+                value: h.kind,
+                at: at32(h.at + 4),
+            });
         }
         _ => {}
     }
-    if name == b".note.GNU-stack" || name == b".comment" || name.starts_with(b".debug_") || name == b".llvm_addrsig" {
+    if name == b".note.GNU-stack"
+        || name == b".comment"
+        || name.starts_with(b".debug_")
+        || name == b".llvm_addrsig"
+    {
         return Ok(SectionKind::Skip);
     }
     if h.flags & SHF_ALLOC == 0 {
         return Ok(SectionKind::Skip);
     }
     if h.flags & SHF_COMPRESSED != 0 {
-        return Err(ReadError::Unsupported { what: "elf SHF_COMPRESSED on an allocated section", value: h.kind, at: at32(h.at + 8) });
+        return Err(ReadError::Unsupported {
+            what: "elf SHF_COMPRESSED on an allocated section",
+            value: h.kind,
+            at: at32(h.at + 8),
+        });
     }
     if h.kind == SHT_NOBITS {
-        return Ok(if h.flags & SHF_TLS != 0 { SectionKind::ThreadZero } else { SectionKind::ZeroFill });
+        return Ok(if h.flags & SHF_TLS != 0 {
+            SectionKind::ThreadZero
+        } else {
+            SectionKind::ZeroFill
+        });
     }
     for (prefix, kind) in BY_NAME {
         if named(name, prefix) {
             if matches!(kind, SectionKind::ZeroFill | SectionKind::ThreadZero) {
-                return Err(ReadError::Malformed { what: "a .bss or .tbss section that is not SHT_NOBITS", at: at32(h.at + 4) });
+                return Err(ReadError::Malformed {
+                    what: "a .bss or .tbss section that is not SHT_NOBITS",
+                    at: at32(h.at + 4),
+                });
             }
             // SHF_TLS applies even to custom sections named .data.* or .rodata.*.
             if h.kind == SHT_PROGBITS && h.flags & SHF_TLS != 0 {
@@ -448,14 +607,24 @@ fn kind_of(name: &[u8], h: &Shdr) -> Result<SectionKind, ReadError> {
 }
 
 /// Symbol `n`, at `at`; and the section it stands for when it is an `STT_SECTION` symbol.
-fn read_symbol<'a>(bytes: &'a [u8], at: usize, n: usize, strings: &Names<'a>, extended: Option<&[u8]>, sections: &[Section<'_>]) -> Result<(Symbol<'a>, Option<u32>), ReadError> {
+fn read_symbol<'a>(
+    bytes: &'a [u8],
+    at: usize,
+    n: usize,
+    strings: &Names<'a>,
+    extended: Option<&[u8]>,
+    sections: &[Section<'_>],
+) -> Result<(Symbol<'a>, Option<u32>), ReadError> {
     let st_name = u32_at(bytes, at)?;
     let info = u8_at(bytes, at + 4)?;
     let other = u8_at(bytes, at + 5)?;
     let shndx = u16_at(bytes, at + 6)?;
     if let Some(table) = extended {
         if shndx != SHN_XINDEX && u32_at(table, n * 4)? != 0 {
-            return Err(ReadError::Malformed { what: "unexpected extended symbol section index", at: at32(at + 6) });
+            return Err(ReadError::Malformed {
+                what: "unexpected extended symbol section index",
+                at: at32(at + 6),
+            });
         }
     }
     let value = u64_at(bytes, at + 8)?;
@@ -464,13 +633,25 @@ fn read_symbol<'a>(bytes: &'a [u8], at: usize, n: usize, strings: &Names<'a>, ex
     let binding = info >> 4;
     let typ = info & 0xf;
     if typ == STT_GNU_IFUNC {
-        return Err(ReadError::Unsupported { what: "elf STT_GNU_IFUNC symbol", value: u32::from(typ), at: at32(at + 4) });
+        return Err(ReadError::Unsupported {
+            what: "elf STT_GNU_IFUNC symbol",
+            value: u32::from(typ),
+            at: at32(at + 4),
+        });
     }
     let section_index = |number: u32| -> Result<u32, ReadError> {
-        let section = sections.get(index(u64::from(number), at + 6)?).filter(|_| number != 0)
-            .ok_or(ReadError::Malformed { what: "an elf symbol's section index names no section", at: at32(at + 6) })?;
+        let section = sections
+            .get(index(u64::from(number), at + 6)?)
+            .filter(|_| number != 0)
+            .ok_or(ReadError::Malformed {
+                what: "an elf symbol's section index names no section",
+                at: at32(at + 6),
+            })?;
         if value > section.size || size > section.size - value {
-            return Err(ReadError::Malformed { what: "an elf symbol extends past its section", at: at32(at + 8) });
+            return Err(ReadError::Malformed {
+                what: "an elf symbol extends past its section",
+                at: at32(at + 8),
+            });
         }
         Ok(number)
     };
@@ -480,19 +661,36 @@ fn read_symbol<'a>(bytes: &'a [u8], at: usize, n: usize, strings: &Names<'a>, ex
         SHN_COMMON => {
             let align_log2 = match value {
                 0 | 1 => 0,
-                a if a.is_power_of_two() => u8::try_from(a.trailing_zeros())
-                    .map_err(|cause| ReadError::Integer { what: "SHN_COMMON alignment exponent", at: at32(at + 8), cause })?,
-                _ => return Err(ReadError::Malformed { what: "an SHN_COMMON symbol's alignment (st_value) is not a power of two", at: at32(at + 8) }),
+                a if a.is_power_of_two() => {
+                    u8::try_from(a.trailing_zeros()).map_err(|cause| ReadError::Integer {
+                        what: "SHN_COMMON alignment exponent",
+                        at: at32(at + 8),
+                        cause,
+                    })?
+                }
+                _ => {
+                    return Err(ReadError::Malformed {
+                        what: "an SHN_COMMON symbol's alignment (st_value) is not a power of two",
+                        at: at32(at + 8),
+                    });
+                }
             };
             Def::Common { size, align_log2 }
         }
         SHN_XINDEX => {
-            let table = extended.ok_or(ReadError::Malformed { what: "an SHN_XINDEX symbol with no SHT_SYMTAB_SHNDX section", at: at32(at + 6) })?;
+            let table = extended.ok_or(ReadError::Malformed {
+                what: "an SHN_XINDEX symbol with no SHT_SYMTAB_SHNDX section",
+                at: at32(at + 6),
+            })?;
             let number = u32_at(table, n * 4)?;
             Def::In { section: section_index(number)?, offset: value }
         }
         reserved if reserved >= SHN_LORESERVE => {
-            return Err(ReadError::Unsupported { what: "elf reserved section index", value: u32::from(reserved), at: at32(at + 6) });
+            return Err(ReadError::Unsupported {
+                what: "elf reserved section index",
+                value: u32::from(reserved),
+                at: at32(at + 6),
+            });
         }
         number => Def::In { section: section_index(u32::from(number))?, offset: value },
     };
@@ -503,13 +701,24 @@ fn read_symbol<'a>(bytes: &'a [u8], at: usize, n: usize, strings: &Names<'a>, ex
             Def::Undefined => Bind::WeakUndefined,
             Def::Common { .. } | Def::Absolute(_) | Def::In { .. } => Bind::Weak,
         },
-        other => return Err(ReadError::Unsupported { what: "elf symbol binding (STB_LOCAL, STB_GLOBAL, STB_WEAK only)", value: u32::from(other), at: at32(at + 4) }),
+        other => {
+            return Err(ReadError::Unsupported {
+                what: "elf symbol binding (STB_LOCAL, STB_GLOBAL, STB_WEAK only)",
+                value: u32::from(other),
+                at: at32(at + 4),
+            });
+        }
     };
     let hidden = matches!(other & 0x3, STV_HIDDEN | STV_INTERNAL);
     let section = if typ == STT_SECTION {
         match def {
             Def::In { section, .. } => Some(section),
-            Def::Undefined | Def::Common { .. } | Def::Absolute(_) => return Err(ReadError::Malformed { what: "an STT_SECTION symbol not defined in a section", at: at32(at + 6) }),
+            Def::Undefined | Def::Common { .. } | Def::Absolute(_) => {
+                return Err(ReadError::Malformed {
+                    what: "an STT_SECTION symbol not defined in a section",
+                    at: at32(at + 6),
+                });
+            }
         }
     } else {
         None
@@ -526,28 +735,53 @@ fn read_group<'a>(
     sections: &[Section<'a>],
 ) -> Result<Group<'a>, ReadError> {
     if Some(index(u64::from(h.link), h.at + 40)?) != symtab {
-        return Err(ReadError::Malformed { what: "SHT_GROUP's sh_link is not the symbol table", at: at32(h.at + 40) });
+        return Err(ReadError::Malformed {
+            what: "SHT_GROUP's sh_link is not the symbol table",
+            at: at32(h.at + 40),
+        });
     }
     let words = contents(bytes, h)?;
     if words.len() < 4 || words.len() % 4 != 0 {
-        return Err(ReadError::Malformed { what: "SHT_GROUP's size is not a flag word and whole section indexes", at: at32(h.at + 32) });
+        return Err(ReadError::Malformed {
+            what: "SHT_GROUP's size is not a flag word and whole section indexes",
+            at: at32(h.at + 32),
+        });
     }
     let flags = u32_at(words, 0)?;
     if flags != GRP_COMDAT {
-        return Err(ReadError::Unsupported { what: "elf SHT_GROUP flags (GRP_COMDAT only)", value: flags, at: at32(h.at + 24) });
+        return Err(ReadError::Unsupported {
+            what: "elf SHT_GROUP flags (GRP_COMDAT only)",
+            value: flags,
+            at: at32(h.at + 24),
+        });
     }
     let symbol = index(u64::from(h.info), h.at + 44)?;
     let signature = match (section_of.get(symbol), symbols.get(symbol)) {
-        (Some(Some(section)), Some(_) | None) => sections.get(index(u64::from(*section), h.at + 44)?)
-            .ok_or(ReadError::Malformed { what: "invalid SHT_GROUP signature section", at: at32(h.at + 44) })?.name,
+        (Some(Some(section)), Some(_) | None) => {
+            sections
+                .get(index(u64::from(*section), h.at + 44)?)
+                .ok_or(ReadError::Malformed {
+                    what: "invalid SHT_GROUP signature section",
+                    at: at32(h.at + 44),
+                })?
+                .name
+        }
         (Some(None) | None, Some(s)) => s.name,
-        (Some(None) | None, None) => return Err(ReadError::Malformed { what: "SHT_GROUP's sh_info names no symbol", at: at32(h.at + 44) }),
+        (Some(None) | None, None) => {
+            return Err(ReadError::Malformed {
+                what: "SHT_GROUP's sh_info names no symbol",
+                at: at32(h.at + 44),
+            });
+        }
     };
     let mut members = Vec::new();
     for n in 1..words.len() / 4 {
         let number = u32_at(words, n * 4)?;
         if number == 0 || index(u64::from(number), h.at + 24)? >= sections.len() {
-            return Err(ReadError::Malformed { what: "an SHT_GROUP member names no section", at: at32(h.at + 24) });
+            return Err(ReadError::Malformed {
+                what: "an SHT_GROUP member names no section",
+                at: at32(h.at + 24),
+            });
         }
         members.push(number);
     }
@@ -560,7 +794,9 @@ fn reloc_kind_for(platform: Platform, code: u32) -> Option<RelocKind> {
             R_X86_64_64 => RelocKind::Abs64,
             R_X86_64_PC32 => RelocKind::Rel32,
             R_X86_64_PLT32 => RelocKind::Plt32,
-            R_X86_64_GOTPCREL | R_X86_64_GOTPCRELX | R_X86_64_REX_GOTPCRELX => RelocKind::GotPcRel32,
+            R_X86_64_GOTPCREL | R_X86_64_GOTPCRELX | R_X86_64_REX_GOTPCRELX => {
+                RelocKind::GotPcRel32
+            }
             R_X86_64_32 | R_X86_64_32S => RelocKind::Abs32,
             R_X86_64_GOTTPOFF => RelocKind::TlsIePcRel32,
             R_X86_64_TPOFF32 => RelocKind::TlsLe32,
@@ -579,7 +815,9 @@ fn reloc_kind_for(platform: Platform, code: u32) -> Option<RelocKind> {
         R_AARCH64_CONDBR19 => RelocKind::CondBranch19,
         R_AARCH64_TSTBR14 => RelocKind::TestBranch14,
         R_AARCH64_ADR_PREL_PG_HI21 => RelocKind::Page21,
-        R_AARCH64_ADD_ABS_LO12_NC | R_AARCH64_LDST8_ABS_LO12_NC => RelocKind::PageOff12 { scale_log2: 0 },
+        R_AARCH64_ADD_ABS_LO12_NC | R_AARCH64_LDST8_ABS_LO12_NC => {
+            RelocKind::PageOff12 { scale_log2: 0 }
+        }
         R_AARCH64_LDST16_ABS_LO12_NC => RelocKind::PageOff12 { scale_log2: 1 },
         R_AARCH64_LDST32_ABS_LO12_NC => RelocKind::PageOff12 { scale_log2: 2 },
         R_AARCH64_LDST64_ABS_LO12_NC => RelocKind::PageOff12 { scale_log2: 3 },
@@ -599,30 +837,56 @@ fn reloc_kind_for(platform: Platform, code: u32) -> Option<RelocKind> {
 }
 
 /// Validate every `SHT_RELA` entry, lowering only those whose target is kept.
-fn read_relas(platform: Platform, bytes: &[u8], h: &Shdr, symtab: Option<usize>, symbols: &[Symbol<'_>], section_of: &[Option<u32>], sections: &[Section<'_>], headers: &[Shdr], relocs: &mut Vec<Reloc>) -> Result<(), ReadError> {
+fn read_relas(
+    platform: Platform,
+    bytes: &[u8],
+    h: &Shdr,
+    symtab: Option<usize>,
+    symbols: &[Symbol<'_>],
+    section_of: &[Option<u32>],
+    sections: &[Section<'_>],
+    headers: &[Shdr],
+    relocs: &mut Vec<Reloc>,
+) -> Result<(), ReadError> {
     let target = index(u64::from(h.info), h.at + 44)?;
     if target == 0 {
-        return Err(ReadError::Malformed { what: "SHT_RELA targets the null section", at: at32(h.at + 44) });
+        return Err(ReadError::Malformed {
+            what: "SHT_RELA targets the null section",
+            at: at32(h.at + 44),
+        });
     }
-    let section = sections.get(target).ok_or(ReadError::Malformed { what: "SHT_RELA's sh_info names no section", at: at32(h.at + 44) })?;
+    let section = sections.get(target).ok_or(ReadError::Malformed {
+        what: "SHT_RELA's sh_info names no section",
+        at: at32(h.at + 44),
+    })?;
     // Compressed debug relocations address the uncompressed bytes (Elf64_Chdr.ch_size).
     let target_size = if matches!(headers.get(target), Some(t) if t.flags & SHF_COMPRESSED != 0) {
         let header = section.bytes.get(..24).ok_or(ReadError::Malformed {
-            what: "short Elf64_Chdr on relocation target", at: at32(h.at + 44),
+            what: "short Elf64_Chdr on relocation target",
+            at: at32(h.at + 44),
         })?;
         u64_at(header, 8)?
-    } else if section.kind == SectionKind::Skip && section.name.starts_with(b".zdebug_") && section.bytes.starts_with(b"ZLIB") {
+    } else if section.kind == SectionKind::Skip
+        && section.name.starts_with(b".zdebug_")
+        && section.bytes.starts_with(b"ZLIB")
+    {
         // Legacy GNU compression uses a big-endian size even in little-endian files.
         u64_at(section.bytes, 4)?.swap_bytes()
     } else {
         section.size
     };
     if Some(index(u64::from(h.link), h.at + 40)?) != symtab {
-        return Err(ReadError::Malformed { what: "SHT_RELA's sh_link is not the symbol table", at: at32(h.at + 40) });
+        return Err(ReadError::Malformed {
+            what: "SHT_RELA's sh_link is not the symbol table",
+            at: at32(h.at + 40),
+        });
     }
     let entries = contents(bytes, h)?;
     if entries.len() % RELA_LEN != 0 {
-        return Err(ReadError::Malformed { what: "SHT_RELA's size is not a multiple of sizeof(Elf64_Rela)", at: at32(h.at + 32) });
+        return Err(ReadError::Malformed {
+            what: "SHT_RELA's size is not a multiple of sizeof(Elf64_Rela)",
+            at: at32(h.at + 32),
+        });
     }
     let base = index(h.offset, h.at + 24)?;
     for n in 0..entries.len() / RELA_LEN {
@@ -636,28 +900,49 @@ fn read_relas(platform: Platform, bytes: &[u8], h: &Shdr, symtab: Option<usize>,
         // Debug relocation kinds need no lowering, but their references still have to fit.
         if section.kind == SectionKind::Skip {
             if symbol_index >= symbols.len() {
-                return Err(ReadError::Malformed { what: "an elf relocation names no symbol", at: at32(at + 12) });
+                return Err(ReadError::Malformed {
+                    what: "an elf relocation names no symbol",
+                    at: at32(at + 12),
+                });
             }
             if let Some(kind) = kind {
                 check_place(r_offset, kind, target_size, at, platform)?;
             } else if r_offset > target_size {
-                return Err(ReadError::Malformed { what: "an elf relocation's offset exceeds its section", at: at32(at) });
+                return Err(ReadError::Malformed {
+                    what: "an elf relocation's offset exceeds its section",
+                    at: at32(at),
+                });
             }
             continue;
         }
         let addend = i64::from_ne_bytes(u64_at(bytes, at + 16)?.to_ne_bytes());
-        let kind = kind.ok_or(ReadError::Unsupported { what: "elf reloc", value: code, at: at32(at + 8) })?;
-        let entry = symbols.get(symbol_index).filter(|_| symbol != 0)
-            .ok_or(ReadError::Malformed { what: "an elf relocation's symbol index is 0 or names no symbol", at: at32(at + 8) })?;
-        let section_symbol = section_of.get(symbol_index).copied()
-            .ok_or(ReadError::Malformed { what: "missing relocation symbol section mapping", at: at32(at + 8) })?;
+        let kind = kind.ok_or(ReadError::Unsupported {
+            what: "elf reloc",
+            value: code,
+            at: at32(at + 8),
+        })?;
+        let entry =
+            symbols.get(symbol_index).filter(|_| symbol != 0).ok_or(ReadError::Malformed {
+                what: "an elf relocation's symbol index is 0 or names no symbol",
+                at: at32(at + 8),
+            })?;
+        let section_symbol = section_of.get(symbol_index).copied().ok_or(ReadError::Malformed {
+            what: "missing relocation symbol section mapping",
+            at: at32(at + 8),
+        })?;
         let offset = place_fits(r_offset, kind, target_size, at, platform)?;
         let (to, addend) = match section_symbol {
             Some(s) => {
                 let Def::In { offset: base, .. } = entry.def else {
-                    return Err(ReadError::Malformed { what: "undefined STT_SECTION relocation", at: at32(at) });
+                    return Err(ReadError::Malformed {
+                        what: "undefined STT_SECTION relocation",
+                        at: at32(at),
+                    });
                 };
-                let sum = addend.checked_add_unsigned(base).ok_or(ReadError::Malformed { what: "section relocation addend overflow", at: at32(at) })?;
+                let sum = addend.checked_add_unsigned(base).ok_or(ReadError::Malformed {
+                    what: "section relocation addend overflow",
+                    at: at32(at),
+                })?;
                 (RelocTo::Section(s), sum)
             }
             None => (RelocTo::Symbol(symbol), addend),
@@ -724,9 +1009,22 @@ mod tests {
             assert!(!accepts(ARM, &file[..end]));
         }
         for (at, value) in [
-            (0, 0), (4, 1), (5, 2), (6, 0), (16, 2), (18, 62), (20, 0),
-            (32, 64), (40, 8), (52, 0), (56, 1), (58, 0), (60, 7), (62, 6),
-            (NULL + 32, 1), (NULL + 40, 1),
+            (0, 0),
+            (4, 1),
+            (5, 2),
+            (6, 0),
+            (16, 2),
+            (18, 62),
+            (20, 0),
+            (32, 64),
+            (40, 8),
+            (52, 0),
+            (56, 1),
+            (58, 0),
+            (60, 7),
+            (62, 6),
+            (NULL + 32, 1),
+            (NULL + 40, 1),
         ] {
             let mut bad = file;
             bad[at] = value;
@@ -750,8 +1048,15 @@ mod tests {
     fn elf_section_ranges_alignment_and_string_boundaries() {
         let file = fixture();
         for (at, value) in [
-            (64, 1), (67, 1), (DATA, 4), (DATA + 24, 64), (DATA + 24, 160),
-            (DATA + 40, 6), (DATA + 48, 3), (RELA + 24, 80), (104, 4),
+            (64, 1),
+            (67, 1),
+            (DATA, 4),
+            (DATA + 24, 64),
+            (DATA + 24, 160),
+            (DATA + 40, 6),
+            (DATA + 48, 3),
+            (RELA + 24, 80),
+            (104, 4),
         ] {
             let mut bad = file;
             bad[at] = value;
@@ -784,9 +1089,19 @@ mod tests {
         direct[110] = 6;
         assert!(!accepts(ARM, &direct));
         for (at, value) in [
-            (SYMS + 32, 0), (SYMS + 32, 47), (SYMS + 40, 2), (SYMS + 44, 3),
-            (SYMS + 56, 0), (80, 1), (152, 1), (156, 6), (INDICES + 40, 2),
-            (INDICES + 32, 4), (RELA + 44, 0), (RELA + 44, 6), (RELA + 56, 8),
+            (SYMS + 32, 0),
+            (SYMS + 32, 47),
+            (SYMS + 40, 2),
+            (SYMS + 44, 3),
+            (SYMS + 56, 0),
+            (80, 1),
+            (152, 1),
+            (156, 6),
+            (INDICES + 40, 2),
+            (INDICES + 32, 4),
+            (RELA + 44, 0),
+            (RELA + 44, 6),
+            (RELA + 56, 8),
             (140, 0),
         ] {
             let mut bad = file;
@@ -835,7 +1150,9 @@ mod tests {
         assert!(accepts(ARM, &compressed));
         compressed[DATA + 8..DATA + 16].fill(0);
         compressed[STRINGS + 32] = 16;
-        let Ok(names_at) = u64::try_from(compressed.len()) else { panic!("fixture names offset exceeds u64") };
+        let Ok(names_at) = u64::try_from(compressed.len()) else {
+            panic!("fixture names offset exceeds u64")
+        };
         compressed[STRINGS + 24..STRINGS + 32].copy_from_slice(&names_at.to_le_bytes());
         compressed[DATA] = 3;
         compressed[LEN..LEN + 4].copy_from_slice(b"ZLIB");

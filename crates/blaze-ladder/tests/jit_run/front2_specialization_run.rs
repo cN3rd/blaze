@@ -30,9 +30,15 @@
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
-const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
 
 const HEAD: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs, min_specialization)]
 #![no_core]
@@ -95,8 +101,12 @@ struct Bag<T> {
 /// Builds and runs `HEAD` + `rest`: the status, or the refusal on one line.
 fn run(rest: &str) -> Result<u8, String> {
     let text = [HEAD, rest].concat();
-    let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
+    let files = [
+        SourceFile { path: "src/main.rs", text: &text },
+        SourceFile { path: "src/prelude.rs", text: PRELUDE },
+    ];
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
+        .map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// The fix and the run: `via_trusted`'s body is alloc's shape (the method call
@@ -151,7 +161,11 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
     println!("SPECIALIZATION RUN: {got:?}");
-    assert_eq!(got, Ok(221), "TrustedLen impl at a TrustedLen iterator (generic and ground callers), the general impl at a plain one");
+    assert_eq!(
+        got,
+        Ok(221),
+        "TrustedLen impl at a TrustedLen iterator (generic and ground callers), the general impl at a plain one"
+    );
 }
 
 /// The twin (and the control: the same call with the specialization relation removed): two
@@ -206,7 +220,10 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
     println!("OVERLAP TWIN: {got:?}");
-    assert!(got.is_err(), "two impls neither more specific (E0119): never run through one of them, got {got:?}");
+    assert!(
+        got.is_err(),
+        "two impls neither more specific (E0119): never run through one of them, got {got:?}"
+    );
 }
 
 // AN ITEM THE SELECTED IMPL DOES NOT DEFINE, INHERITED FROM AN ANCESTOR: the pinned core's
@@ -308,7 +325,11 @@ pub extern \"C\" fn main() -> i32 {
 fn an_item_the_selected_impl_omits_is_its_ancestors() {
     let got = run(&[CHAIN, LEAF, CALLS].concat());
     println!("INHERITED ITEM: {got:?}");
-    assert_eq!(got, Ok(231), "`pick` from the TrustedLen impl, `other` from the leaf, the plain iterator's general `pick`");
+    assert_eq!(
+        got,
+        Ok(231),
+        "`pick` from the TrustedLen impl, `other` from the leaf, the plain iterator's general `pick`"
+    );
 }
 
 /// The twin: the leaf's own item is still the one called when it defines it (`other`, 30),
@@ -342,7 +363,11 @@ pub extern \"C\" fn main() -> i32 {
     ]
     .concat());
     println!("INHERITED TWIN: {got:?}");
-    assert_eq!(got, Ok(240), "the leaf's `other` at Counted, the general `other` at Plain, the TrustedLen `pick` at Counted");
+    assert_eq!(
+        got,
+        Ok(240),
+        "the leaf's `other` at Counted, the general `other` at Plain, the TrustedLen `pick` at Counted"
+    );
 }
 
 /// The control: the leaf impl removed (the cause), so the `TrustedLen` impl is the selected
@@ -351,5 +376,9 @@ pub extern \"C\" fn main() -> i32 {
 fn control_with_no_leaf_impl_the_middle_is_selected() {
     let got = run(&[CHAIN, CALLS].concat());
     println!("INHERITED CONTROL: {got:?}");
-    assert_eq!(got, Ok(221), "the TrustedLen impl's `pick` and `other` at Counted, the general `pick` at Plain");
+    assert_eq!(
+        got,
+        Ok(221),
+        "the TrustedLen impl's `pick` and `other` at Counted, the general `pick` at Plain"
+    );
 }

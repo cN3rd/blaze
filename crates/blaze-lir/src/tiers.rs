@@ -73,8 +73,7 @@ impl Tier for Text {
     }
 
     fn run(&self, view: View<'_>, args: &[Val]) -> Result<Outcome, String> {
-        let func = parse::parse_in(&print(view))
-            .map_err(|why| format!("{why:?}"))?;
+        let func = parse::parse_in(&print(view)).map_err(|why| format!("{why:?}"))?;
         evaluated(func.view(), args)
     }
 }
@@ -135,10 +134,9 @@ fn tiers_agree(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         .map_err(|why| Broke::Harness(format!("a generated program does not build: {why:?}")))?;
     let view = generated.func().view();
     let args = generated.args();
-    let reference =
-        eval::run_in(view, args, FUEL).map_err(|why: EvalError| {
-            Broke::Harness(format!("the evaluator refused a generated program: {why}"))
-        })?;
+    let reference = eval::run_in(view, args, FUEL).map_err(|why: EvalError| {
+        Broke::Harness(format!("the evaluator refused a generated program: {why}"))
+    })?;
     if let Outcome::Undefined { .. } = reference {
         return Err(Broke::Harness(format!("a generated program is undefined: {reference:?}")));
     }
@@ -169,11 +167,7 @@ fn every_tier_agrees_with_the_evaluator() {
 }
 
 /// `f(params) = body(params)`, returning the one value `body` gives, of type `ret`.
-fn one(
-    params: &[Ty],
-    ret: Ty,
-    body: impl FnOnce(&mut Builder<Full>, &[Value]) -> Value,
-) -> Func {
+fn one(params: &[Ty], ret: Ty, body: impl FnOnce(&mut Builder<Full>, &[Value]) -> Value) -> Func {
     let mut b = Builder::<Full>::new(64);
     let mut sig_params = crate::guard_vec(alloc::vec::Vec::new());
     sig_params.extend_from_iter(params.iter().map(|&ty| Param::of(ty)));
@@ -191,10 +185,7 @@ fn one(
 fn ran(func: &Func, args: &[u128]) -> Outcome {
     let mut inputs = crate::guard_vec(alloc::vec::Vec::new());
     inputs.extend_from_iter(args.iter().map(|&it| Val::Int(it)));
-    must_ok_msg(
-        eval::run_in(func.view(), &inputs, FUEL),
-        "the evaluator runs it",
-    )
+    must_ok_msg(eval::run_in(func.view(), &inputs, FUEL), "the evaluator runs it")
 }
 
 fn returned(value: u128) -> Outcome {
@@ -210,14 +201,8 @@ fn binary(ty: Ty, op: Op, a: u128, b: u128) -> Outcome {
 #[test]
 fn the_evaluator_keeps_lirs_stated_semantics() {
     // Division by zero and `MIN / -1` trap; `MIN % -1` is 0.
-    assert_eq!(
-        binary(Ty::I32, Op::Udiv, 7, 0),
-        Outcome::Trapped(Trap::DivByZero)
-    );
-    assert_eq!(
-        binary(Ty::I8, Op::Sdiv, 0x80, 0xff),
-        Outcome::Trapped(Trap::DivOverflow)
-    );
+    assert_eq!(binary(Ty::I32, Op::Udiv, 7, 0), Outcome::Trapped(Trap::DivByZero));
+    assert_eq!(binary(Ty::I8, Op::Sdiv, 0x80, 0xff), Outcome::Trapped(Trap::DivOverflow));
     assert_eq!(binary(Ty::I8, Op::Srem, 0x80, 0xff), returned(0));
     assert_eq!(binary(Ty::I8, Op::Sdiv, 0xf9, 2), returned(0xfd), "-7 / 2 is -3");
     // A shift masks its amount.
@@ -289,9 +274,6 @@ fn the_evaluator_follows_switches_and_counted_loops() {
     assert_eq!(ran(&func, &[3]), returned(6), "3 + 2 + 1");
     assert_eq!(ran(&func, &[5]), returned(2));
     assert_eq!(ran(&func, &[4]), Outcome::Trapped(Trap::Code(7)));
-    let few = must_ok_msg(
-        eval::run_in(func.view(), &[Val::Int(3)], 4),
-        "the evaluator runs it",
-    );
+    let few = must_ok_msg(eval::run_in(func.view(), &[Val::Int(3)], 4), "the evaluator runs it");
     assert_eq!(few, Outcome::OutOfFuel);
 }

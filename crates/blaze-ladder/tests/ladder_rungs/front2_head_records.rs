@@ -16,9 +16,8 @@
 //! - `front2_head_records: <n> heads of <r> rungs round-trip equal (<s> rungs not of a blaze
 //!   edition left out)`
 
-
-use crate::test_assert::Must;
 use super::rungs;
+use crate::test_assert::Must;
 
 use std::collections::BTreeMap;
 
@@ -26,17 +25,17 @@ use blaze_ids::id::ItemKey as LibKey;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::head_record::{
-    HeadAt, HeadRecordError, HeadRef, decode_retaining as decode, digest, encode, encode_with_origins, from_store, heads_in, reader_digest, regions_digest,
-    same,
+    HeadAt, HeadRecordError, HeadRef, decode_retaining as decode, digest, encode,
+    encode_with_origins, from_store, heads_in, reader_digest, regions_digest, same,
 };
 use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::keys::checker_of;
+use blaze_ladder::front2::lifetimes::LifeOf;
+use blaze_ladder::front2::rows::stable_tys;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::resolve::Paths;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{ItemDetail, Namespace, PathKind};
-use blaze_ladder::front2::lifetimes::LifeOf;
-use blaze_ladder::front2::rows::stable_tys;
 
 const EDITION: &str = "2024";
 
@@ -106,23 +105,34 @@ fn kind(at: HeadAt) -> &'static str {
 fn toolchain() -> Toolchain {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
+    Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
 }
 
 /// Makes every head of crate 0's items (`rel` its files by path under its directory), then
 /// round-trips every head in the store; with `cuts`, every strict prefix of every record too.
 fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: bool) -> Seen {
     let tc = toolchain();
-    let files: Vec<(String, String)> = rel.iter().map(|(p, t)| (format!("/krate/{p}"), t.clone())).collect();
+    let files: Vec<(String, String)> =
+        rel.iter().map(|(p, t)| (format!("/krate/{p}"), t.clone())).collect();
     let edition = edition::PackageEdition::of_manifest(edition).must("a known edition");
-    let user = UserCrate { name: "krate", dir: "/krate/", root: "/krate/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "krate",
+        dir: "/krate/",
+        root: "/krate/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("{what}: the crates: {e}"));
     let crates = inputs.crates();
     // The test's one heap handle, named once (the ambient-heap ratchet counts each line naming it).
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("{what}: resolve_crates: {e}"));
-    let sources: Vec<SourceFile<'_>> = rel.iter().map(|(path, text)| SourceFile { path, text }).collect();
+    let sources: Vec<SourceFile<'_>> =
+        rel.iter().map(|(path, text)| SourceFile { path, text }).collect();
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("{what}: front2: {e}"));
+    let mut front =
+        Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("{what}: front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut seen = Seen::default();
 
@@ -131,12 +141,17 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
     items.sort();
     for k in items {
         let wants = match (Paths { names: &names }).detail(k) {
-            Some(ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union) => vec![Want::Head(k), Want::Adt(k)],
+            Some(ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union) => {
+                vec![Want::Head(k), Want::Adt(k)]
+            }
             Some(ItemDetail::Trait) => vec![Want::Head(k), Want::Members(k)],
             Some(ItemDetail::TraitAlias | ItemDetail::TypeAlias) => vec![Want::Head(k)],
             Some(ItemDetail::Impl) => vec![Want::Impl(k)],
-            Some(ItemDetail::Fn { .. } | ItemDetail::Const { .. } | ItemDetail::Static { .. }) => vec![Want::Fn(k)],
-            None | Some(
+            Some(ItemDetail::Fn { .. } | ItemDetail::Const { .. } | ItemDetail::Static { .. }) => {
+                vec![Want::Fn(k)]
+            }
+            None
+            | Some(
                 ItemDetail::Mod { .. }
                 | ItemDetail::Use { .. }
                 | ItemDetail::ExternCrate { .. }
@@ -159,13 +174,17 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
 
     // The lifetime parts of every fn and ADT, made (or refused) in the store: a record holds them.
     let ats: Vec<HeadAt> = heads_in(&store).iter().copied().collect();
-    let parts: Vec<HeadAt> = ats.iter().copied().filter(|at| matches!(at, HeadAt::Fn(_) | HeadAt::Adt(_))).collect();
+    let parts: Vec<HeadAt> =
+        ats.iter().copied().filter(|at| matches!(at, HeadAt::Fn(_) | HeadAt::Adt(_))).collect();
     store.make_lives(&names, &front.keys, &parts).must("file lifetimes");
 
-    let origin = |key| blaze_ladder::front2::project::head_digest::opaque_origin(&names, &front.keys, &store, key);
+    let origin = |key| {
+        blaze_ladder::front2::project::head_digest::opaque_origin(&names, &front.keys, &store, key)
+    };
     for at in ats {
         let made_life = matches!(store.lives_of(at), Some(LifeOf::Fn(Ok(_)) | LifeOf::Adt(Ok(_))));
-        let made = from_store(&store, at).and_then(|h| Ok((encode_with_origins(h, store.tys.view(), &origin)?, h.text())));
+        let made = from_store(&store, at)
+            .and_then(|h| Ok((encode_with_origins(h, store.tys.view(), &origin)?, h.text())));
         let (bytes, text) = match made {
             Ok(made) => made,
             Err(e @ HeadRecordError::Unencoded { .. }) => {
@@ -174,24 +193,38 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
             }
             Err(e) => panic!("{what}: {at:?}: not encoded: {e}"),
         };
-        let decoded = decode(&bytes, text, &store.tys).unwrap_or_else(|e| panic!("{what}: {at:?}: not decoded: {e}"));
+        let decoded = decode(&bytes, text, &store.tys)
+            .unwrap_or_else(|e| panic!("{what}: {at:?}: not decoded: {e}"));
         let lowered = from_store(&store, at).must("encoded above");
         if let Some(part) = same(lowered, decoded.as_ref(), store.tys.view()) {
             panic!("{what}: {at:?}: the decoded head differs from the lowered one in {part}");
         }
-        let again = decoded.encode(store.tys.view()).unwrap_or_else(|e| panic!("{what}: {at:?}: decoded, not encoded again: {e}"));
+        let again = decoded
+            .encode(store.tys.view())
+            .unwrap_or_else(|e| panic!("{what}: {at:?}: decoded, not encoded again: {e}"));
         assert!(bytes[..] == again[..], "{what}: {at:?}: encoded again, the bytes differ");
         let fresh = stable_tys().must("a fresh stable table");
-        let elsewhere = decode(&bytes, text, &fresh).unwrap_or_else(|e| panic!("{what}: {at:?}: not decoded into a fresh table: {e}"));
-        let from_fresh = elsewhere.encode(fresh.view()).unwrap_or_else(|e| panic!("{what}: {at:?}: not encoded from a fresh table: {e}"));
-        assert!(bytes[..] == from_fresh[..], "{what}: {at:?}: encoded from a fresh table, the bytes differ");
+        let elsewhere = decode(&bytes, text, &fresh)
+            .unwrap_or_else(|e| panic!("{what}: {at:?}: not decoded into a fresh table: {e}"));
+        let from_fresh = elsewhere
+            .encode(fresh.view())
+            .unwrap_or_else(|e| panic!("{what}: {at:?}: not encoded from a fresh table: {e}"));
+        assert!(
+            bytes[..] == from_fresh[..],
+            "{what}: {at:?}: encoded from a fresh table, the bytes differ"
+        );
         if cuts {
             for cut in 0..bytes.len() {
                 let scratch = stable_tys().must("a fresh stable table");
                 match decode(&bytes[..cut], text, &scratch) {
                     Err(HeadRecordError::Short { .. }) => {}
-                    Ok(_) => panic!("{what}: {at:?}: cut at {cut} of {} bytes, decoded", bytes.len()),
-                    Err(e) => panic!("{what}: {at:?}: cut at {cut} of {} bytes, refused but not as short: {e}", bytes.len()),
+                    Ok(_) => {
+                        panic!("{what}: {at:?}: cut at {cut} of {} bytes, decoded", bytes.len())
+                    }
+                    Err(e) => panic!(
+                        "{what}: {at:?}: cut at {cut} of {} bytes, refused but not as short: {e}",
+                        bytes.len()
+                    ),
                 }
             }
         }
@@ -211,9 +244,22 @@ fn round_trip_all(what: &str, rel: &[(String, String)], edition: &str, cuts: boo
 /// fails here.
 #[test]
 fn every_head_round_trips_equal() {
-    let seen = round_trip_all("the small crate", &[("src/main.rs".to_string(), TEXT.to_string())], EDITION, true);
+    let seen = round_trip_all(
+        "the small crate",
+        &[("src/main.rs".to_string(), TEXT.to_string())],
+        EDITION,
+        true,
+    );
     assert!(seen.refused.is_empty(), "refused: {:#?}", seen.refused);
-    for (k, least) in [("fn", 12), ("adt", 5), ("ctor", 1), ("trait", 1), ("impl", 2), ("alias", 1), ("opaque", 1)] {
+    for (k, least) in [
+        ("fn", 12),
+        ("adt", 5),
+        ("ctor", 1),
+        ("trait", 1),
+        ("impl", 2),
+        ("alias", 1),
+        ("opaque", 1),
+    ] {
         assert!(seen.of(k) >= least, "at least {least} {k} heads: {}", seen.of(k));
     }
     assert!(seen.statics >= 1, "the static's head");
@@ -244,7 +290,14 @@ fn one_lifetime_moves_the_digest() {
     let tc = toolchain();
     let files = [("/krate/src/main.rs".to_string(), TEXT.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "krate", dir: "/krate/", root: "/krate/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "krate",
+        dir: "/krate/",
+        root: "/krate/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -253,19 +306,34 @@ fn one_lifetime_moves_the_digest() {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut key = |n: &str| {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
-            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let lib = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("`{n}`: no head: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("`{n}`: no head: {e:?}"));
         checker_of(lib)
     };
     let (kx, ky) = (key("pick_x"), key("pick_y"));
     let regions_x = store.regions.made(kx).must("`pick_x`: its regions filed with its head");
     let regions_y = store.regions.made(ky).must("`pick_y`: its regions filed with its head");
-    let (hx, hy) = (store.fns.get(&kx).must("stored function head"), store.fns.get(&ky).must("stored function head"));
-    assert!(hx.inputs[..] == hy.inputs[..] && hx.output == hy.output, "the two fns' erased types are equal: only a lifetime differs");
+    let (hx, hy) = (
+        store.fns.get(&kx).must("stored function head"),
+        store.fns.get(&ky).must("stored function head"),
+    );
+    assert!(
+        hx.inputs[..] == hy.inputs[..] && hx.output == hy.output,
+        "the two fns' erased types are equal: only a lifetime differs"
+    );
     assert!(!regions_x.regions().same(regions_y.regions()), "the two fns' regions differ");
-    let Ok(HeadRef::Fn { key, head, preds, static_, misses, .. }) = from_store(&store, HeadAt::Fn(kx)) else {
+    let Ok(HeadRef::Fn { key, head, preds, static_, misses, .. }) =
+        from_store(&store, HeadAt::Fn(kx))
+    else {
         panic!("`pick_x`: a fn head")
     };
     // `pick_y`'s regions lie over `pick_x`'s signature: the erased types are one `PTy`.
@@ -273,12 +341,18 @@ fn one_lifetime_moves_the_digest() {
     let planted = HeadRef::Fn { key, head, preds, static_, regions: Some(regions_y), misses };
     let tys = store.tys.view();
     let d = |h| digest(&encode(h, tys).unwrap_or_else(|e| panic!("`pick_x`: not encoded: {e}")));
-    let erased = |h| reader_digest(h, tys).unwrap_or_else(|e| panic!("`pick_x`: no erased digest: {e}"));
-    let regions = |h| regions_digest(h, tys).unwrap_or_else(|e| panic!("`pick_x`: no regions digest: {e}"));
+    let erased =
+        |h| reader_digest(h, tys).unwrap_or_else(|e| panic!("`pick_x`: no erased digest: {e}"));
+    let regions =
+        |h| regions_digest(h, tys).unwrap_or_else(|e| panic!("`pick_x`: no regions digest: {e}"));
     assert_eq!(d(own), d(own), "one head, two encodings, one digest");
     assert_eq!(regions(own), regions(own), "one head, two regions digests");
     assert_ne!(d(own), d(planted), "a head whose regions differ has another record digest");
-    assert_ne!(regions(own), regions(planted), "a head whose regions differ has another regions digest");
+    assert_ne!(
+        regions(own),
+        regions(planted),
+        "a head whose regions differ has another regions digest"
+    );
     assert_eq!(erased(own), erased(planted), "a lifetime-only difference moved the erased digest");
     println!("front2_head_records: two heads differing in one lifetime have different digests");
 }
@@ -296,14 +370,20 @@ fn every_head_of_the_rungs_round_trips_equal() {
     let mut rung_names: Vec<String> = std::fs::read_dir(&dir)
         .must("the ladder's front2 directory")
         .map(|e| e.must("a directory entry").file_name().into_string().must("a UTF-8 rung name"))
-        .filter(|n| (n.starts_with("x-") || n.starts_with("x0-")) && ["Cargo.toml", "expected", "src/main.rs"].iter().all(|f| dir.join(n).join(f).is_file()))
+        .filter(|n| {
+            (n.starts_with("x-") || n.starts_with("x0-"))
+                && ["Cargo.toml", "expected", "src/main.rs"]
+                    .iter()
+                    .all(|f| dir.join(n).join(f).is_file())
+        })
         .collect();
     rung_names.sort();
     let (mut heads, mut ran, mut left_out) = (0, 0, 0);
     for rung in &rung_names {
         let at = dir.join(rung);
         let manifest = std::fs::read_to_string(at.join("Cargo.toml")).must("a rung's Cargo.toml");
-        let line = manifest.lines().find_map(|l| l.trim().strip_prefix("edition")).must("an edition line");
+        let line =
+            manifest.lines().find_map(|l| l.trim().strip_prefix("edition")).must("an edition line");
         let edition = line.trim().trim_start_matches('=').trim().trim_matches('"').to_string();
         if !rungs::x::on_shelf(&at) {
             eprintln!("front2_head_records: {rung} is a no_core twin: left out");
@@ -311,14 +391,20 @@ fn every_head_of_the_rungs_round_trips_equal() {
             continue;
         }
         let seen = round_trip_all(rung, &rungs::sources(&at), &edition, false);
-        let by_record: Vec<&String> = seen.refused.iter().filter(|r| !r.contains("the store refused")).collect();
+        let by_record: Vec<&String> =
+            seen.refused.iter().filter(|r| !r.contains("the store refused")).collect();
         assert!(by_record.is_empty(), "{rung}: heads the record refused: {by_record:#?}");
         if !seen.refused.is_empty() {
-            eprintln!("front2_head_records: {rung}: {} items the store refused", seen.refused.len());
+            eprintln!(
+                "front2_head_records: {rung}: {} items the store refused",
+                seen.refused.len()
+            );
         }
         heads += seen.heads();
         ran += 1;
     }
     assert!(ran > 0, "at least one rung of a blaze edition");
-    println!("front2_head_records: {heads} heads of {ran} rungs round-trip equal ({left_out} rungs not of a blaze edition left out)");
+    println!(
+        "front2_head_records: {heads} heads of {ran} rungs round-trip equal ({left_out} rungs not of a blaze edition left out)"
+    );
 }

@@ -61,11 +61,17 @@ impl<'a> LoadItems<'a> for Kept {
 fn listed(record: &ItemsRecord<'static>) -> Vec<(ItemKey, ItemKey, &'static str)> {
     let mut out = Vec::new();
     for i in 0..record.items() {
-        let row = record.item_at(i).unwrap_or_else(|e| panic!("item row {i}: {e:?}")).unwrap_or_else(|| panic!("no item row {i}"));
+        let row = record
+            .item_at(i)
+            .unwrap_or_else(|e| panic!("item row {i}: {e:?}"))
+            .unwrap_or_else(|| panic!("no item row {i}"));
         if !matches!(row.kind, ItemKind::Trait | ItemKind::Impl) {
             continue;
         }
-        let members = record.members(row.key).unwrap_or_else(|e| panic!("the members of {:?}: {e:?}", row.key)).unwrap_or_else(|| panic!("owner {:?} has no member row", row.key));
+        let members = record
+            .members(row.key)
+            .unwrap_or_else(|e| panic!("the members of {:?}: {e:?}", row.key))
+            .unwrap_or_else(|| panic!("owner {:?} has no member row", row.key));
         for m in members.iter() {
             let m = m.unwrap_or_else(|e| panic!("a member row of {:?}: {e:?}", row.key));
             if let Some(name) = m.name {
@@ -87,7 +93,15 @@ fn with_u32(bytes: &[u8], at: usize, value: u32) -> &'static [u8] {
 fn a_member_finds_its_owner_in_one_search() {
     let bump = crate::tests::retained();
     let inputs = [input("k0", PATH, &[])];
-    let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
+    let (solved, _) = resolve_by_records(
+        &inputs,
+        Sysroot::default(),
+        &TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("solve: {e:?}"));
     let names = solved[0].names;
     let a = encode(names).unwrap_or_else(|e| panic!("encode: {e:?}"));
     let b = encode(names).unwrap_or_else(|e| panic!("encode again: {e:?}"));
@@ -97,12 +111,26 @@ fn a_member_finds_its_owner_in_one_search() {
 
     // Every named member, by its key alone, answers the owner and the name its list holds.
     let members = listed(&record);
-    assert!(members.len() == 5, "the trait's `a` and `b`, the impl's `a` and `b`, the inherent `own`: {} named members listed", members.len());
+    assert!(
+        members.len() == 5,
+        "the trait's `a` and `b`, the impl's `a` and `b`, the inherent `own`: {} named members listed",
+        members.len()
+    );
     for (member, owner, name) in members.iter() {
-        let got = record.member_owner(*member).unwrap_or_else(|e| panic!("the owner of `{name}` ({member:?}): {e:?}"));
-        assert!(got == Some((*owner, *name)), "the owner of `{name}` ({member:?}): the section says {got:?}, its list {owner:?}");
+        let got = record
+            .member_owner(*member)
+            .unwrap_or_else(|e| panic!("the owner of `{name}` ({member:?}): {e:?}"));
+        assert!(
+            got == Some((*owner, *name)),
+            "the owner of `{name}` ({member:?}): the section says {got:?}, its list {owner:?}"
+        );
     }
-    assert!(record.owned_members() == members.len(), "the section has {} rows for {} named members", record.owned_members(), members.len());
+    assert!(
+        record.owned_members() == members.len(),
+        "the section has {} rows for {} named members",
+        record.owned_members(),
+        members.len()
+    );
 
     // A key that is no member: the struct's.
     let s = (0..record.items())
@@ -110,35 +138,65 @@ fn a_member_finds_its_owner_in_one_search() {
         .find(|row| row.kind == ItemKind::Struct)
         .unwrap_or_else(|| panic!("no item row for the struct"))
         .key;
-    assert!(matches!(record.member_owner(s), Ok(None)), "a struct's key is no member's: {:?}", record.member_owner(s));
+    assert!(
+        matches!(record.member_owner(s), Ok(None)),
+        "a struct's key is no member's: {:?}",
+        record.member_owner(s)
+    );
 
     // The reader over a set of crates answers the same.
     let file_source_116 = Kept { record: bytes };
     let read = RecordItems::new(&[names.key], &file_source_116, crate::tests::retained());
     for (member, owner, name) in members.iter() {
-        assert!(matches!(read.member_owner(*member), Ok(Some(got)) if got == (*owner, *name)), "`{name}` through the crates' reader: {:?}", read.member_owner(*member));
+        assert!(
+            matches!(read.member_owner(*member), Ok(Some(got)) if got == (*owner, *name)),
+            "`{name}` through the crates' reader: {:?}",
+            read.member_owner(*member)
+        );
     }
 
     // PLANTED BUG 1: the section's first row names another owner's row.
-    let at = u32::from_le_bytes(bytes[8 + 4 * F_OWNED_AT..][..4].try_into().expect("four bytes")) as usize;
-    assert!(at % 16 == 0 && at + members.len() * OWNED_ROW <= bytes.len(), "the section at {at} lies in the record's {} bytes", bytes.len());
-    let first: ItemKey = record.owned_key_at(0).unwrap_or_else(|e| panic!("first owned key: {e:?}")).unwrap_or_else(|| panic!("no first owned row"));
-    let (_, true_owner, first_name) = *members.iter().find(|m| m.0 == first).unwrap_or_else(|| panic!("the section's first key {first:?} is no listed member"));
+    let at = u32::from_le_bytes(bytes[8 + 4 * F_OWNED_AT..][..4].try_into().expect("four bytes"))
+        as usize;
+    assert!(
+        at % 16 == 0 && at + members.len() * OWNED_ROW <= bytes.len(),
+        "the section at {at} lies in the record's {} bytes",
+        bytes.len()
+    );
+    let first: ItemKey = record
+        .owned_key_at(0)
+        .unwrap_or_else(|e| panic!("first owned key: {e:?}"))
+        .unwrap_or_else(|| panic!("no first owned row"));
+    let (_, true_owner, first_name) = *members
+        .iter()
+        .find(|m| m.0 == first)
+        .unwrap_or_else(|| panic!("the section's first key {first:?} is no listed member"));
     let owner_row = u32::from_le_bytes(bytes[at..][..4].try_into().expect("four bytes"));
     let other_owner = if owner_row == 0 { 1 } else { 0 };
-    let planted = ItemsRecord::open(with_u32(bytes, at, other_owner)).unwrap_or_else(|e| panic!("open the planted record: {e:?}"));
-    let got = planted.member_owner(first).unwrap_or_else(|e| panic!("the planted owner of `{first_name}`: {e:?}"));
-    assert!(got.map_or(false, |(owner, name)| owner != true_owner && name == first_name), "planted bug 1 (another owner's row) was not caught: `{first_name}` answers {got:?}, its owner is {true_owner:?}");
+    let planted = ItemsRecord::open(with_u32(bytes, at, other_owner))
+        .unwrap_or_else(|e| panic!("open the planted record: {e:?}"));
+    let got = planted
+        .member_owner(first)
+        .unwrap_or_else(|e| panic!("the planted owner of `{first_name}`: {e:?}"));
+    assert!(
+        got.map_or(false, |(owner, name)| owner != true_owner && name == first_name),
+        "planted bug 1 (another owner's row) was not caught: `{first_name}` answers {got:?}, its owner is {true_owner:?}"
+    );
 
     // PLANTED BUG 2: the section's first row names another member's row (the 8-byte row looks up
     // the member key directly from `T_MEMBERS`, so `first` is no longer present at row 0), and an
     // out-of-range member row is refused by name.
     let member_row = u32::from_le_bytes(bytes[at + 4..][..4].try_into().expect("four bytes"));
     let other_member = if member_row == 0 { 1 } else { 0 };
-    let planted = ItemsRecord::open(with_u32(bytes, at + 4, other_member)).unwrap_or_else(|e| panic!("open the second planted record: {e:?}"));
+    let planted = ItemsRecord::open(with_u32(bytes, at + 4, other_member))
+        .unwrap_or_else(|e| panic!("open the second planted record: {e:?}"));
     let got = planted.member_owner(first);
-    assert!(matches!(got, Ok(None)), "planted bug 2a (another member's row) was not caught: {got:?}");
-    let planted_oob = ItemsRecord::open(with_u32(bytes, at + 4, u32::MAX)).unwrap_or_else(|e| panic!("open the third planted record: {e:?}"));
+    assert!(
+        matches!(got, Ok(None)),
+        "planted bug 2a (another member's row) was not caught: {got:?}"
+    );
+    let planted_oob = ItemsRecord::open(with_u32(bytes, at + 4, u32::MAX))
+        .unwrap_or_else(|e| panic!("open the third planted record: {e:?}"));
     let got_oob = planted_oob.member_owner(first);
     assert!(
         matches!(got_oob, Err(ItemsRecordError::Short { what: "a member owner's member row", .. })),

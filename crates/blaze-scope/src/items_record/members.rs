@@ -7,7 +7,8 @@ use blaze_ids::id::ItemKey;
 use blaze_surface::{ItemIndex, ItemKind};
 
 use super::{
-    BODY_HOLDS_ITEMS, CTOR_OR_WRITTEN_BY, ItemsRecord, ItemsRecordError, MemberRow, NAMED, T_MEMBERS, T_OWNERS, TextSpan, key_at, le32,
+    BODY_HOLDS_ITEMS, CTOR_OR_WRITTEN_BY, ItemsRecord, ItemsRecordError, MemberRow, NAMED,
+    T_MEMBERS, T_OWNERS, TextSpan, key_at, le32,
 };
 use crate::resolve::At;
 
@@ -71,7 +72,11 @@ impl<'a> ItemsRecord<'a> {
     }
 
     /// Merge the sorted owner table with a nondecreasing stream of item keys.
-    pub fn members_for_item(&self, cursor: &mut usize, item: ItemKey) -> Result<Option<Members<'_, 'a>>, ItemsRecordError> {
+    pub fn members_for_item(
+        &self,
+        cursor: &mut usize,
+        item: ItemKey,
+    ) -> Result<Option<Members<'_, 'a>>, ItemsRecordError> {
         while *cursor < self.counts[T_OWNERS] {
             let owner = key_at(self.bytes, self.row(T_OWNERS, *cursor));
             if owner == item {
@@ -87,7 +92,8 @@ impl<'a> ItemsRecord<'a> {
 
     fn members_at(&self, i: usize) -> Result<Members<'_, 'a>, ItemsRecordError> {
         let r = self.row(T_OWNERS, i);
-        let (first, count) = ((le32(self.bytes, r + 32) as usize), (le32(self.bytes, r + 36) as usize));
+        let (first, count) =
+            ((le32(self.bytes, r + 32) as usize), (le32(self.bytes, r + 36) as usize));
         if first.checked_add(count).map_or(true, |end| end > self.counts[T_MEMBERS]) {
             return Err(ItemsRecordError::Short { what: "an owner's member rows", at: first });
         }
@@ -115,9 +121,14 @@ impl<'a> ItemsRecord<'a> {
         };
         Ok(MemberRow {
             key: self.member_key(k),
-            name: if flags & NAMED != 0 { Some(self.str_at("a member's name", cols.name_at.get_u32(k), name_len)?) } else { None },
+            name: if flags & NAMED != 0 {
+                Some(self.str_at("a member's name", cols.name_at.get_u32(k), name_len)?)
+            } else {
+                None
+            },
             outline,
-            kind: ItemKind::from_byte(kind_byte).ok_or(ItemsRecordError::Byte { what: "a member's kind", byte: kind_byte })?,
+            kind: ItemKind::from_byte(kind_byte)
+                .ok_or(ItemsRecordError::Byte { what: "a member's kind", byte: kind_byte })?,
             body_holds_items: flags & BODY_HOLDS_ITEMS != 0,
             text,
             written_by,

@@ -47,7 +47,9 @@ use core::ops::Deref;
 
 use crate::format_core::declared::Declared;
 use crate::format_core::offset::Unfit;
-use crate::format_core::{FormatError, Offset, Part, Record, Rel, SchemaHash, Slice, raw, schema_of};
+use crate::format_core::{
+    FormatError, Offset, Part, Record, Rel, SchemaHash, Slice, raw, schema_of,
+};
 
 /// A `T` that [`crate::open`] checked with everything it reaches.
 /// It derefs to the `T`; [`Verified::target`], [`Verified::items`],
@@ -252,14 +254,14 @@ impl<S: 'static, F: 'static, const OFFSET: usize> FieldAt<S, F, OFFSET> {
 #[macro_export]
 macro_rules! field {
     ($verified:expr, $record:ty, $field:ident) => {
-        $crate::Verified::<$record>::field::<_, {
-            $crate::declared::Reflected::<$record>::offset::<{
-                $crate::declared::Reflected::<$record>::COUNT
-            }>(::core::stringify!($field))
-        }>(
-            $verified,
-            |record: &$record| &record.$field,
-        )
+        $crate::Verified::<$record>::field::<
+            _,
+            {
+                $crate::declared::Reflected::<$record>::offset::<
+                    { $crate::declared::Reflected::<$record>::COUNT },
+                >(::core::stringify!($field))
+            },
+        >($verified, |record: &$record| &record.$field)
     };
 }
 
@@ -283,7 +285,9 @@ impl<'a, T: Record> Items<'a, T> {
     /// at `offset` from the start of `field`, ending no later than that start.
     #[inline]
     unsafe fn backward<R: Record, O: Offset>(
-        field: &'a Verified<R>, offset: O, len: usize,
+        field: &'a Verified<R>,
+        offset: O,
+        len: usize,
     ) -> Self {
         let empty = Self { bytes: &[], len: 0, of: PhantomData };
         if len == 0 {

@@ -10,7 +10,6 @@ use crate::unpack::UnpackError;
 
 const TOP: &str = "dist_1.0_macosarm64";
 
-
 /// A tar of `entries` (path, bytes; a `None` body is a folder), gzipped.
 fn tar_gz(entries: &[(&str, Option<&[u8]>)], link: Option<(&str, &str)>) -> alloc::vec::Vec<u8> {
     let tar = tar_of(entries, link);

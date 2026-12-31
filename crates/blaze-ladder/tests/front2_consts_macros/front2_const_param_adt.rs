@@ -124,10 +124,18 @@ enum Case {
 fn run(main: &'static str, cases: &[Case]) -> (Vec<String>, Vec<String>) {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/cpa/src/main.rs".to_string(), main.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "cpa", dir: "/cpa/", root: "/cpa/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "cpa",
+        dir: "/cpa/",
+        root: "/cpa/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -164,7 +172,11 @@ fn run(main: &'static str, cases: &[Case]) -> (Vec<String>, Vec<String>) {
                 }
             }
             Case::NoHead(name, holds) => {
-                let said = match store.ensure(&names, &mut front.keys, Want::Fn(key_in(Namespace::Values, name))) {
+                let said = match store.ensure(
+                    &names,
+                    &mut front.keys,
+                    Want::Fn(key_in(Namespace::Values, name)),
+                ) {
                     Ok(_) => "built".to_string(),
                     Err(e) => format!("{e:?}"),
                 };
@@ -196,15 +208,25 @@ fn run(main: &'static str, cases: &[Case]) -> (Vec<String>, Vec<String>) {
                 let view = body.lowered.view();
                 let spell = Spelling::of(&view).must("spelling");
                 let scope = body.scope(&spell);
-                let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+                let mut records = Records {
+                    names: &names,
+                    keys: &mut front.keys,
+                    index: &front.index,
+                    store: &mut store,
+                    buckets: &mut buckets,
+                    order: BuildOrder::AsAsked,
+                    consts: None,
+                };
                 let said = match check_body(&mut records, &body, &scope) {
                     Ok(done) if done.diags.is_empty() => "clean".to_string(),
                     Ok(done) => {
-                        let codes: Vec<String> = done.diags.iter().map(|d| format!("{:?}", d.code)).collect();
+                        let codes: Vec<String> =
+                            done.diags.iter().map(|d| format!("{:?}", d.code)).collect();
                         format!("diagnostics {codes:?}")
                     }
                     Err(CheckFail::Diags { diags, .. }) => {
-                        let codes: Vec<String> = diags.iter().map(|d| format!("{:?}", d.0)).collect();
+                        let codes: Vec<String> =
+                            diags.iter().map(|d| format!("{:?}", d.0)).collect();
                         format!("diagnostics {codes:?}")
                     }
                     Err(other) => format!("{other:?}"),
@@ -237,7 +259,11 @@ fn struct_const_param_has_head() {
         Case::NoHead("wv", "unit variant"),
     ];
     let (failed, notes) = run(STRUCT_MAIN, &cases);
-    assert!(failed.is_empty(), "cases that did not say what is stated: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "cases that did not say what is stated: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }
 
 /// The second case: `&'static str` (core's `ConstParamTy_ for &T` and `for str` under
@@ -251,7 +277,11 @@ fn str_const_param_has_head() {
         Case::NoHead("rv", "value tree"),
     ];
     let (failed, notes) = run(STR_MAIN, &cases);
-    assert!(failed.is_empty(), "cases that did not say what is stated: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "cases that did not say what is stated: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }
 
 /// What is right for a struct with no `ConstParamTy_` impl: the pinned nightly refuses `fn
@@ -264,5 +294,9 @@ fn str_const_param_has_head() {
 #[ignore = "OWED: the item-level check proving `S: ConstParamTy_` (E0741)"]
 fn struct_without_const_param_ty_is_e0741() {
     let (failed, notes) = run(E0741_MAIN, &[Case::NoHead("st", "E0741")]);
-    assert!(failed.is_empty(), "cases that did not say what is stated: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "cases that did not say what is stated: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

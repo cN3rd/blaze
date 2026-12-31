@@ -23,8 +23,8 @@
 //! `Bivariant`: an ADT naming it relates nothing through it); it is answered invariant to the
 //! borrow check, which knows no bivariance (sound: invariance asks more).
 
-use std::vec::Vec;
 use blaze_typeck as tc;
+use std::vec::Vec;
 use tc::regions::{Arity, NotKnown, Region, region_arity};
 
 /// The variance lattice of the fixed point: `Bi` its top (no constraint yet), `In` its bottom.
@@ -149,14 +149,34 @@ pub(crate) const fn is_late(r: Region) -> bool {
 /// The type children of `node`, in the order the one region counter lays their slots
 /// (blaze-typeck regions.rs `kids`): a list, then one more (a reference's pointee, an array's
 /// element, a projection bound's term).
-pub(crate) fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Result<(&'t [tc::PTy], Option<tc::PTy>), LaidError> {
+pub(crate) fn children<'t>(
+    tys: tc::PTys<'t>,
+    t: tc::PTy,
+    node: tc::PNode,
+) -> Result<(&'t [tc::PTy], Option<tc::PTy>), LaidError> {
     use tc::PNode as N;
     let list = |l| tys.list(l).map_err(LaidError::Table);
     Ok(match node {
-        N::Tuple(l) | N::Record(_, l) | N::Union(l) | N::Adt(_, l) | N::FnDef(_, l) | N::FnPtr(l, _) | N::Opaque(_, l) | N::Alias { args: l, .. } | N::Dynamic(l) | N::ExTrait(_, l) => (list(l)?, None),
-        N::Ref(_, c) | N::OutRef(c) | N::Ptr(_, c) | N::Slice(c) | N::Array(c, _) | N::Pat(c, _) => (&[], Some(c)),
+        N::Tuple(l)
+        | N::Record(_, l)
+        | N::Union(l)
+        | N::Adt(_, l)
+        | N::FnDef(_, l)
+        | N::FnPtr(l, _)
+        | N::Opaque(_, l)
+        | N::Alias { args: l, .. }
+        | N::Dynamic(l)
+        | N::ExTrait(_, l) => (list(l)?, None),
+        N::Ref(_, c)
+        | N::OutRef(c)
+        | N::Ptr(_, c)
+        | N::Slice(c)
+        | N::Array(c, _)
+        | N::Pat(c, _) => (&[], Some(c)),
         N::ExProj { args, term, .. } => (list(args)?, Some(term)),
-        N::Infer | N::Closure { .. } | N::Future(..) | N::Coroutine { .. } => return Err(LaidError::BodyType { node: t }),
+        N::Infer | N::Closure { .. } | N::Future(..) | N::Coroutine { .. } => {
+            return Err(LaidError::BodyType { node: t });
+        }
         N::Bool
         | N::Char
         | N::Int(_)
@@ -176,7 +196,13 @@ pub(crate) fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Re
 /// Lays `ty` out over a column of `col_len` slots, appending its nodes to `out` in pre-order
 /// (indices and parents relative to the first appended). The slot cursor must end at
 /// `col_len`, or the column is not this type's.
-pub(crate) fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>) -> Result<(), LaidError> {
+pub(crate) fn lay_out<F: Arity + ?Sized>(
+    tys: tc::PTys<'_>,
+    ty: tc::PTy,
+    arity: &F,
+    col_len: u32,
+    out: &mut Vec<LaidNode>,
+) -> Result<(), LaidError> {
     let base = out.len();
     let mut stack = Vec::<Step>::new();
     stack.push(Step::Enter { ty, parent: NO_PARENT, nth: 0 });
@@ -199,10 +225,21 @@ pub(crate) fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: 
                 let node = tys.node(t).map_err(LaidError::Table)?;
                 let own = region_arity(t, node, arity).map_err(LaidError::Count)?;
                 let (list, last) = children(tys, t, node)?;
-                let kids = u32::try_from(list.len() + usize::from(last.is_some())).map_err(|_| LaidError::Bound { ty })?;
+                let kids = u32::try_from(list.len() + usize::from(last.is_some()))
+                    .map_err(|_| LaidError::Bound { ty })?;
                 let at = out.len();
                 let me = u32::try_from(at - base).map_err(|_| LaidError::Bound { ty })?;
-                out.push(LaidNode { ty: t, node, start: cursor, own, end: cursor, parent, nth, kids, after: me + 1 });
+                out.push(LaidNode {
+                    ty: t,
+                    node,
+                    start: cursor,
+                    own,
+                    end: cursor,
+                    parent,
+                    nth,
+                    kids,
+                    after: me + 1,
+                });
                 cursor = cursor.checked_add(own).ok_or(LaidError::Bound { ty })?;
                 stack.push(Step::Exit(at));
                 // Reversed onto the stack, so the first child is entered first.
@@ -210,7 +247,11 @@ pub(crate) fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: 
                     stack.push(Step::Enter { ty: c, parent: me, nth: kids - 1 });
                 }
                 for (j, &c) in list.iter().enumerate().rev() {
-                    stack.push(Step::Enter { ty: c, parent: me, nth: u32::try_from(j).map_err(|_| LaidError::Bound { ty })? });
+                    stack.push(Step::Enter {
+                        ty: c,
+                        parent: me,
+                        nth: u32::try_from(j).map_err(|_| LaidError::Bound { ty })?,
+                    });
                 }
             }
         }
@@ -253,7 +294,7 @@ pub(crate) fn constrain_field(
     generics: u32,
     of: &dyn VarianceOf,
     ctx: &mut Vec<Solving>,
-    out: &mut [Solving]
+    out: &mut [Solving],
 ) -> Result<(), VarianceRefusal> {
     use tc::PNode as N;
     ctx.clear();
@@ -263,11 +304,21 @@ pub(crate) fn constrain_field(
     // Unmarked subtrees contribute no constraints (Bi) in the forward pass.
     ctx.resize(laid.len(), Solving::Bi);
     for (i, n) in laid.iter().enumerate().rev() {
-        let invalid = VarianceRefusal::ParamPast { index: n.parent, count: u32::try_from(i).unwrap_or(u32::MAX) };
-        let slots = col.get((n.start as usize)..).and_then(|tail| tail.get(..(n.own as usize)))
-            .ok_or(VarianceRefusal::ParamPast { index: n.start, count: u32::try_from(col.len()).unwrap_or(u32::MAX) })?;
+        let invalid = VarianceRefusal::ParamPast {
+            index: n.parent,
+            count: u32::try_from(i).unwrap_or(u32::MAX),
+        };
+        let slots = col
+            .get((n.start as usize)..)
+            .and_then(|tail| tail.get(..(n.own as usize)))
+            .ok_or(VarianceRefusal::ParamPast {
+                index: n.start,
+                count: u32::try_from(col.len()).unwrap_or(u32::MAX),
+            })?;
         let current = ctx.as_mut_slice().get_mut(i).ok_or(invalid)?;
-        if matches!(n.node, N::Param(_) | N::ConstParam(_)) || slots.iter().any(|r| matches!(r, Region::Param(_))) {
+        if matches!(n.node, N::Param(_) | N::ConstParam(_))
+            || slots.iter().any(|r| matches!(r, Region::Param(_)))
+        {
             *current = Solving::Co;
         }
         if n.parent != NO_PARENT {
@@ -280,7 +331,10 @@ pub(crate) fn constrain_field(
         }
     }
     for (i, n) in laid.iter().enumerate() {
-        let invalid = VarianceRefusal::ParamPast { index: n.parent, count: u32::try_from(i).unwrap_or(u32::MAX) };
+        let invalid = VarianceRefusal::ParamPast {
+            index: n.parent,
+            count: u32::try_from(i).unwrap_or(u32::MAX),
+        };
         if *ctx.as_slice().get(i).ok_or(invalid)? == Solving::Bi {
             continue;
         }
@@ -288,7 +342,12 @@ pub(crate) fn constrain_field(
             Solving::Co
         } else {
             let parent = n.parent as usize;
-            child_variance(*laid.get(parent).ok_or(invalid)?, *ctx.as_slice().get(parent).ok_or(invalid)?, n.nth, of)?
+            child_variance(
+                *laid.get(parent).ok_or(invalid)?,
+                *ctx.as_slice().get(parent).ok_or(invalid)?,
+                n.nth,
+                of,
+            )?
         };
         *ctx.as_mut_slice().get_mut(i).ok_or(invalid)? = v;
         if v == Solving::Bi {
@@ -296,18 +355,48 @@ pub(crate) fn constrain_field(
         }
         // Its own slots.
         for s in 0..n.own {
-            let Some(&r) = col.get((n.start as usize)..).and_then(|tail| tail.get(s as usize)) else {
-                return Err(VarianceRefusal::ParamPast { index: n.start.saturating_add(s), count: u32::try_from(col.len()).unwrap_or(u32::MAX) });
+            let Some(&r) = col.get((n.start as usize)..).and_then(|tail| tail.get(s as usize))
+            else {
+                return Err(VarianceRefusal::ParamPast {
+                    index: n.start.saturating_add(s),
+                    count: u32::try_from(col.len()).unwrap_or(u32::MAX),
+                });
             };
             let Region::Param(x) = r else { continue };
             let at = match n.node {
                 N::Ref(..) | N::Dynamic(_) => v,
                 N::Adt(k, _) => declared(v, k.0, s, of)?,
-                N::Tuple(..) | N::Record(..) | N::Union(..) | N::FnDef(..) | N::FnPtr(..) | N::Opaque(..) | N::Alias { .. }
-                | N::ExTrait(..) | N::OutRef(..) | N::Ptr(..) | N::Slice(..) | N::Array(..) | N::Pat(..) | N::ExProj { .. }
-                | N::Infer | N::Closure { .. } | N::Future(..) | N::Coroutine { .. } | N::Bool | N::Char | N::Int(..)
-                | N::Uint(..) | N::Float(..) | N::Str | N::Never | N::Param(..) | N::Error | N::ConstValue { .. }
-                | N::ConstParam(..) | N::ExAuto(..) | N::Foreign(..) => v.then(Solving::In),
+                N::Tuple(..)
+                | N::Record(..)
+                | N::Union(..)
+                | N::FnDef(..)
+                | N::FnPtr(..)
+                | N::Opaque(..)
+                | N::Alias { .. }
+                | N::ExTrait(..)
+                | N::OutRef(..)
+                | N::Ptr(..)
+                | N::Slice(..)
+                | N::Array(..)
+                | N::Pat(..)
+                | N::ExProj { .. }
+                | N::Infer
+                | N::Closure { .. }
+                | N::Future(..)
+                | N::Coroutine { .. }
+                | N::Bool
+                | N::Char
+                | N::Int(..)
+                | N::Uint(..)
+                | N::Float(..)
+                | N::Str
+                | N::Never
+                | N::Param(..)
+                | N::Error
+                | N::ConstValue { .. }
+                | N::ConstParam(..)
+                | N::ExAuto(..)
+                | N::Foreign(..) => v.then(Solving::In),
             };
             let Some(slot) = out.get_mut(x as usize).filter(|_| x < lifetimes) else {
                 return Err(VarianceRefusal::ParamPast { index: x, count: lifetimes });
@@ -318,7 +407,9 @@ pub(crate) fn constrain_field(
             if p >= generics {
                 return Err(VarianceRefusal::ParamPast { index: p, count: generics });
             }
-            (lifetimes as usize).checked_add(p as usize).ok_or(VarianceRefusal::ParamPast { index: p, count: generics })
+            (lifetimes as usize)
+                .checked_add(p as usize)
+                .ok_or(VarianceRefusal::ParamPast { index: p, count: generics })
         };
         match n.node {
             N::Param(p) => {
@@ -333,11 +424,38 @@ pub(crate) fn constrain_field(
                     *slot = slot.meet(Solving::In);
                 }
             }
-            N::Tuple(..) | N::Record(..) | N::Union(..) | N::Adt(..) | N::FnDef(..) | N::FnPtr(..) | N::Opaque(..)
-            | N::Alias { .. } | N::Dynamic(..) | N::ExTrait(..) | N::Ref(..) | N::OutRef(..) | N::Ptr(..) | N::Slice(..)
-            | N::Array(..) | N::Pat(..) | N::ExProj { .. } | N::Infer | N::Closure { .. } | N::Future(..)
-            | N::Coroutine { .. } | N::Bool | N::Char | N::Int(..) | N::Uint(..) | N::Float(..) | N::Str | N::Never
-            | N::Error | N::ConstValue { .. } | N::ExAuto(..) | N::Foreign(..) => {}
+            N::Tuple(..)
+            | N::Record(..)
+            | N::Union(..)
+            | N::Adt(..)
+            | N::FnDef(..)
+            | N::FnPtr(..)
+            | N::Opaque(..)
+            | N::Alias { .. }
+            | N::Dynamic(..)
+            | N::ExTrait(..)
+            | N::Ref(..)
+            | N::OutRef(..)
+            | N::Ptr(..)
+            | N::Slice(..)
+            | N::Array(..)
+            | N::Pat(..)
+            | N::ExProj { .. }
+            | N::Infer
+            | N::Closure { .. }
+            | N::Future(..)
+            | N::Coroutine { .. }
+            | N::Bool
+            | N::Char
+            | N::Int(..)
+            | N::Uint(..)
+            | N::Float(..)
+            | N::Str
+            | N::Never
+            | N::Error
+            | N::ConstValue { .. }
+            | N::ExAuto(..)
+            | N::Foreign(..) => {}
         }
     }
     Ok(())
@@ -345,7 +463,12 @@ pub(crate) fn constrain_field(
 
 /// The variance ADT `adt` declares for `index`, met in context `v`: asked only where it can
 /// matter (an invariant context is invariant whatever the ADT declares).
-fn declared(v: Solving, adt: u128, index: u32, of: &dyn VarianceOf) -> Result<Solving, VarianceRefusal> {
+fn declared(
+    v: Solving,
+    adt: u128,
+    index: u32,
+    of: &dyn VarianceOf,
+) -> Result<Solving, VarianceRefusal> {
     match v {
         Solving::Bi | Solving::In => Ok(v),
         Solving::Co | Solving::Contra => Ok(v.then(of.variance(adt, index)?)),
@@ -353,7 +476,12 @@ fn declared(v: Solving, adt: u128, index: u32, of: &dyn VarianceOf) -> Result<So
 }
 
 /// The context of child `nth` of `p`, whose context is `pv`.
-fn child_variance(p: LaidNode, pv: Solving, nth: u32, of: &dyn VarianceOf) -> Result<Solving, VarianceRefusal> {
+fn child_variance(
+    p: LaidNode,
+    pv: Solving,
+    nth: u32,
+    of: &dyn VarianceOf,
+) -> Result<Solving, VarianceRefusal> {
     use tc::PNode as N;
     Ok(match p.node {
         N::Ref(m, _) | N::Ptr(m, _) => pv.then(match m {
@@ -363,7 +491,14 @@ fn child_variance(p: LaidNode, pv: Solving, nth: u32, of: &dyn VarianceOf) -> Re
         N::Slice(_) | N::Array(..) | N::Pat(..) | N::Tuple(_) | N::Record(..) | N::Union(_) => pv,
         // Argument `nth` is the ADT's parameter `lifetimes + nth`: its lifetimes are its own
         // slots, laid before its children.
-        N::Adt(k, _) => declared(pv, k.0, p.own.checked_add(nth).ok_or(VarianceRefusal::Unsolved { adt: k.0, index: u32::MAX })?, of)?,
+        N::Adt(k, _) => declared(
+            pv,
+            k.0,
+            p.own
+                .checked_add(nth)
+                .ok_or(VarianceRefusal::Unsolved { adt: k.0, index: u32::MAX })?,
+            of,
+        )?,
         N::FnPtr(..) => {
             if nth.checked_add(1) == Some(p.kids) {
                 pv
@@ -371,16 +506,40 @@ fn child_variance(p: LaidNode, pv: Solving, nth: u32, of: &dyn VarianceOf) -> Re
                 pv.then(Solving::Contra)
             }
         }
-        N::FnDef(..) | N::Opaque(..) | N::Alias { .. } | N::Dynamic(..) | N::ExTrait(..) | N::OutRef(..)
-        | N::ExProj { .. } | N::Infer | N::Closure { .. } | N::Future(..) | N::Coroutine { .. } | N::Bool | N::Char
-        | N::Int(..) | N::Uint(..) | N::Float(..) | N::Str | N::Never | N::Param(..) | N::Error | N::ConstValue { .. }
-        | N::ConstParam(..) | N::ExAuto(..) | N::Foreign(..) => pv.then(Solving::In),
+        N::FnDef(..)
+        | N::Opaque(..)
+        | N::Alias { .. }
+        | N::Dynamic(..)
+        | N::ExTrait(..)
+        | N::OutRef(..)
+        | N::ExProj { .. }
+        | N::Infer
+        | N::Closure { .. }
+        | N::Future(..)
+        | N::Coroutine { .. }
+        | N::Bool
+        | N::Char
+        | N::Int(..)
+        | N::Uint(..)
+        | N::Float(..)
+        | N::Str
+        | N::Never
+        | N::Param(..)
+        | N::Error
+        | N::ConstValue { .. }
+        | N::ConstParam(..)
+        | N::ExAuto(..)
+        | N::Foreign(..) => pv.then(Solving::In),
     })
 }
 
 /// The fixed variances of a lang ADT: `PhantomData<T>` covariant in `T`, `UnsafeCell<T>`
 /// invariant (the two rustc fixes by lang item, `variance::terms::lang_items`).
-pub(crate) fn lang_variances(lang: AdtLang, lifetimes: u32, generics: u32) -> Result<Option<Solving>, VarianceRefusal> {
+pub(crate) fn lang_variances(
+    lang: AdtLang,
+    lifetimes: u32,
+    generics: u32,
+) -> Result<Option<Solving>, VarianceRefusal> {
     let fixed = match lang {
         AdtLang::Plain => return Ok(None),
         AdtLang::PhantomData => Solving::Co,
@@ -410,15 +569,36 @@ fn concrete_arguments_do_not_require_variance_but_owner_parameters_do() {
     }
     // &'a Wrapper<&'static bool> and &'a Wrapper<&'a bool>.
     let base = LaidNode {
-        ty: tc::PTy(0), node: tc::PNode::Ref(tc::Mutbl::Not, tc::PTy(1)), start: 0, own: 1,
-        end: 2, parent: NO_PARENT, nth: 0, kids: 1, after: 4,
+        ty: tc::PTy(0),
+        node: tc::PNode::Ref(tc::Mutbl::Not, tc::PTy(1)),
+        start: 0,
+        own: 1,
+        end: 2,
+        parent: NO_PARENT,
+        nth: 0,
+        kids: 1,
+        after: 4,
     };
     let wrapper = tc::PNode::Adt(tc::ItemKey(7), tc::List { start: 0, len: 1 });
     let laid = [
         base,
         LaidNode { ty: tc::PTy(1), node: wrapper, parent: 0, start: 1, own: 0, ..base },
-        LaidNode { ty: tc::PTy(2), node: tc::PNode::Ref(tc::Mutbl::Not, tc::PTy(3)), parent: 1, start: 1, ..base },
-        LaidNode { ty: tc::PTy(3), node: tc::PNode::Bool, parent: 2, start: 2, own: 0, kids: 0, ..base },
+        LaidNode {
+            ty: tc::PTy(2),
+            node: tc::PNode::Ref(tc::Mutbl::Not, tc::PTy(3)),
+            parent: 1,
+            start: 1,
+            ..base
+        },
+        LaidNode {
+            ty: tc::PTy(3),
+            node: tc::PNode::Bool,
+            parent: 2,
+            start: 2,
+            own: 0,
+            kids: 0,
+            ..base
+        },
     ];
     let mut ctx = Vec::new();
     let mut out = [Solving::Bi];
@@ -427,7 +607,9 @@ fn concrete_arguments_do_not_require_variance_but_owner_parameters_do() {
         assert_eq!(constrain_field(&laid, &concrete, 1, 0, &Missing, &mut ctx, &mut out), Ok(()));
         assert_eq!(out, [Solving::Co]);
         let tied = [Region::Param(0), Region::Param(0)];
-        assert_eq!(constrain_field(&laid, &tied, 1, 0, &Missing, &mut ctx, &mut out),
-            Err(VarianceRefusal::Unsolved { adt: 7, index: 0 }));
+        assert_eq!(
+            constrain_field(&laid, &tied, 1, 0, &Missing, &mut ctx, &mut out),
+            Err(VarianceRefusal::Unsolved { adt: 7, index: 0 })
+        );
     }
 }

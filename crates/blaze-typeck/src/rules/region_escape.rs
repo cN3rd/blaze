@@ -107,12 +107,7 @@ pub(crate) struct RegionCheckOutcome {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RegionEscapeError {
     /// A value parameterized by `region` (or an inner region) escaped its lexical scope.
-    Escape {
-        expr: ExprId,
-        region: LexicalRegionId,
-        reason: EscapeReason,
-        target: Option<Name>,
-    },
+    Escape { expr: ExprId, region: LexicalRegionId, reason: EscapeReason, target: Option<Name> },
     /// Assignment referenced a binding not present in [`RegionEnv`].
     UnknownBinding { expr: ExprId, name: Name },
     /// Assignment targeted an immutable binding.
@@ -128,7 +123,9 @@ pub enum RegionEscapeError {
 }
 
 impl From<RegionAnalysisError> for RegionEscapeError {
-    fn from(value: RegionAnalysisError) -> Self { Self::Analysis(value) }
+    fn from(value: RegionAnalysisError) -> Self {
+        Self::Analysis(value)
+    }
 }
 
 impl fmt::Display for RegionEscapeError {
@@ -149,16 +146,10 @@ impl fmt::Display for RegionEscapeError {
                 write!(f, "expr #{}: cannot assign into immutable binding #{}", expr.0, name.0)
             }
             RegionEscapeError::NestingTooDeep { region, max_depth } => {
-                write!(
-                    f,
-                    "lexical region {region} exceeds max nesting depth of {max_depth}"
-                )
+                write!(f, "lexical region {region} exceeds max nesting depth of {max_depth}")
             }
             RegionEscapeError::UnbalancedRegion { expected, found } => {
-                write!(
-                    f,
-                    "unbalanced lexical region exit: expected {expected}, found {found:?}"
-                )
+                write!(f, "unbalanced lexical region exit: expected {expected}, found {found:?}")
             }
             RegionEscapeError::InvalidAllocRegion { expr, region, active } => {
                 write!(
@@ -183,11 +174,7 @@ pub(crate) struct RegionEnv {
 impl RegionEnv {
     /// Creates an empty [`RegionEnv`] in `alloc`.
     pub(crate) fn new() -> Self {
-        Self {
-            analysis: RegionAnalysis::new(),
-            active_stack: Vec::new(),
-            bindings: Vec::new(),
-        }
+        Self { analysis: RegionAnalysis::new(), active_stack: Vec::new(), bindings: Vec::new() }
     }
 
     /// Currently active innermost lexical region, or `None` at function body root.
@@ -226,7 +213,10 @@ impl RegionEnv {
     }
 
     /// Exits `expected`, verifying balanced LIFO lexical nesting and dropping bindings owned by it.
-    pub(crate) fn pop_region(&mut self, expected: LexicalRegionId) -> Result<(), RegionEscapeError> {
+    pub(crate) fn pop_region(
+        &mut self,
+        expected: LexicalRegionId,
+    ) -> Result<(), RegionEscapeError> {
         let top = self.active_stack.last().copied();
         if top != Some(expected) {
             return Err(RegionEscapeError::UnbalancedRegion { expected, found: top });
@@ -255,7 +245,8 @@ impl RegionEnv {
 /// nested regions checked inside it first), its budget is updated in place and left active for
 /// the caller's [`RegionEnv::pop_region`]. Otherwise `block.region` is pushed as a child of the
 /// current active region and popped before returning (on both `Ok` and `Err`).
-#[cfg(test)] pub(crate) fn check_region_block(
+#[cfg(test)]
+pub(crate) fn check_region_block(
     env: &mut RegionEnv,
     block: &RegionBlock<'_>,
 ) -> Result<RegionCheckOutcome, RegionEscapeError> {
@@ -340,7 +331,9 @@ fn check_active_region_block(
     env.analysis.update_scope_budget(block.region, total_static_bytes, no_alias)?;
     let verdict = env.analysis.analyze_region(block.region, &[])?;
     let lowering_hint = match verdict {
-        EscapeVerdict::StackPromotable { max_bytes } => RegionLoweringHint::PromoteToStack(max_bytes),
+        EscapeVerdict::StackPromotable { max_bytes } => {
+            RegionLoweringHint::PromoteToStack(max_bytes)
+        }
         EscapeVerdict::BumpResettable { no_alias: true } => RegionLoweringHint::BumpFrameNoAlias,
         EscapeVerdict::BumpResettable { no_alias: false } => RegionLoweringHint::BumpFrame,
         EscapeVerdict::Escapes { reason } => {
@@ -367,8 +360,8 @@ mod tests {
     use blaze_ty::region_ty::{EscapeReason, EscapeVerdict, LexicalRegionId, STACK_PROMOTE_CAP};
 
     use super::{
-        RegionAllocSite, RegionBinding, RegionBlock, RegionBlockOp, RegionCheckOutcome,
-        RegionEnv, RegionEscapeError, RegionLoweringHint, check_region_block,
+        RegionAllocSite, RegionBinding, RegionBlock, RegionBlockOp, RegionCheckOutcome, RegionEnv,
+        RegionEscapeError, RegionLoweringHint, check_region_block,
     };
     use crate::ids::{ExprId, Name};
 
@@ -554,12 +547,7 @@ mod tests {
         // Outer mutable `&mut` slot declared in function body (outside all regions) and in `r_outer`.
         let fn_slot = Name::of("fn_out_slot");
         let outer_slot = Name::of("outer_mut_slot");
-        env.bind(RegionBinding {
-            name: fn_slot,
-            owner_region: None,
-            ty: u32_ty,
-            mutable: true,
-        });
+        env.bind(RegionBinding { name: fn_slot, owner_region: None, ty: u32_ty, mutable: true });
         assert_eq!(env.push_region(r_outer, None), Ok(()));
         env.bind(RegionBinding {
             name: outer_slot,

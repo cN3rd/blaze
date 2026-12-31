@@ -1,7 +1,8 @@
 //! Hopcroft minimization and rejection of forged quotients.
 
 use crate::{
-    EdgeKind, GraphEdge, HandleOp, HandleSlot, MachineGraph, StateId, StateNode, must_ok, verify_graph,
+    EdgeKind, GraphEdge, HandleOp, HandleSlot, MachineGraph, StateId, StateNode, must_ok,
+    verify_graph,
 };
 
 #[test]
@@ -17,10 +18,25 @@ fn minimization_preserves_handles_and_rejects_forged_quotients() {
         StateNode { id: EMPTY, name: "Empty", loop_state: false, initial_handles: 0 },
     ];
     const EDGES: [GraphEdge; 4] = [
-        GraphEdge { from: ENTRY, kind: EdgeKind::Ask { to: LIVE }, handle_op: HandleOp::Open(HandleSlot(0)), label: "open" },
-        GraphEdge { from: ENTRY, kind: EdgeKind::Ask { to: EMPTY }, handle_op: HandleOp::None, label: "skip" },
+        GraphEdge {
+            from: ENTRY,
+            kind: EdgeKind::Ask { to: LIVE },
+            handle_op: HandleOp::Open(HandleSlot(0)),
+            label: "open",
+        },
+        GraphEdge {
+            from: ENTRY,
+            kind: EdgeKind::Ask { to: EMPTY },
+            handle_op: HandleOp::None,
+            label: "skip",
+        },
         GraphEdge { from: LIVE, kind: EdgeKind::Abandon, handle_op: HandleOp::None, label: "stop" },
-        GraphEdge { from: EMPTY, kind: EdgeKind::Abandon, handle_op: HandleOp::None, label: "stop" },
+        GraphEdge {
+            from: EMPTY,
+            kind: EdgeKind::Abandon,
+            handle_op: HandleOp::None,
+            label: "stop",
+        },
     ];
     let graph = MachineGraph {
         name: "DistinctObligations",
@@ -110,24 +126,9 @@ fn myhill_nerode_collapses_bisimilar_states_prunes_unreachable_and_preserves_ver
             handle_op: HandleOp::Close(FILE),
             label: "cancel_close",
         },
-        GraphEdge {
-            from: FINAL_A,
-            kind: EdgeKind::Done,
-            handle_op: HandleOp::None,
-            label: "ok",
-        },
-        GraphEdge {
-            from: FINAL_B,
-            kind: EdgeKind::Done,
-            handle_op: HandleOp::None,
-            label: "ok",
-        },
-        GraphEdge {
-            from: ORPHAN,
-            kind: EdgeKind::Fail,
-            handle_op: HandleOp::None,
-            label: "dead",
-        },
+        GraphEdge { from: FINAL_A, kind: EdgeKind::Done, handle_op: HandleOp::None, label: "ok" },
+        GraphEdge { from: FINAL_B, kind: EdgeKind::Done, handle_op: HandleOp::None, label: "ok" },
+        GraphEdge { from: ORPHAN, kind: EdgeKind::Fail, handle_op: HandleOp::None, label: "dead" },
         GraphEdge {
             from: INIT,
             kind: EdgeKind::Fail,
@@ -166,7 +167,6 @@ fn myhill_nerode_collapses_bisimilar_states_prunes_unreachable_and_preserves_ver
     let again = must_ok(minimize_graph(&min_view));
     assert_eq!(again.proof.minimized_states(), 3);
     assert_eq!(again.proof.collapsed_states(), 0);
-
 }
 
 #[test]
@@ -190,12 +190,37 @@ fn myhill_nerode_hopcroft_splits_identical_p0_states() {
         StateNode { id: TERM_ERR, name: "TermErr", loop_state: false, initial_handles: 0 },
     ];
     const EDGES: [GraphEdge; 6] = [
-        GraphEdge { from: ENTRY, kind: EdgeKind::Ask { to: S_GOOD }, handle_op: HandleOp::None, label: "a" },
-        GraphEdge { from: ENTRY, kind: EdgeKind::Ask { to: S_BAD }, handle_op: HandleOp::None, label: "b" },
-        GraphEdge { from: S_GOOD, kind: EdgeKind::Ask { to: TERM_OK }, handle_op: HandleOp::None, label: "next" },
-        GraphEdge { from: S_BAD, kind: EdgeKind::Ask { to: TERM_ERR }, handle_op: HandleOp::None, label: "next" },
+        GraphEdge {
+            from: ENTRY,
+            kind: EdgeKind::Ask { to: S_GOOD },
+            handle_op: HandleOp::None,
+            label: "a",
+        },
+        GraphEdge {
+            from: ENTRY,
+            kind: EdgeKind::Ask { to: S_BAD },
+            handle_op: HandleOp::None,
+            label: "b",
+        },
+        GraphEdge {
+            from: S_GOOD,
+            kind: EdgeKind::Ask { to: TERM_OK },
+            handle_op: HandleOp::None,
+            label: "next",
+        },
+        GraphEdge {
+            from: S_BAD,
+            kind: EdgeKind::Ask { to: TERM_ERR },
+            handle_op: HandleOp::None,
+            label: "next",
+        },
         GraphEdge { from: TERM_OK, kind: EdgeKind::Done, handle_op: HandleOp::None, label: "done" },
-        GraphEdge { from: TERM_ERR, kind: EdgeKind::Fail, handle_op: HandleOp::None, label: "fail" },
+        GraphEdge {
+            from: TERM_ERR,
+            kind: EdgeKind::Fail,
+            handle_op: HandleOp::None,
+            label: "fail",
+        },
     ];
 
     let graph = MachineGraph {
@@ -210,7 +235,6 @@ fn myhill_nerode_hopcroft_splits_identical_p0_states() {
     assert_eq!(minimized.proof.minimized_states(), 5);
     assert!(minimized.proof.refinement_splits() >= 1);
     assert!(!minimized.map.are_equivalent(S_GOOD, S_BAD));
-
 }
 
 #[test]
@@ -232,12 +256,42 @@ fn myhill_nerode_nondeterministic_bisimulation_collapses_exact_clones() {
         StateNode { id: ERR, name: "Err", loop_state: false, initial_handles: 0 },
     ];
     const EDGES: [GraphEdge; 8] = [
-        GraphEdge { from: INIT, kind: EdgeKind::Ask { to: ND_1 }, handle_op: HandleOp::None, label: "go" },
-        GraphEdge { from: INIT, kind: EdgeKind::Ask { to: ND_2 }, handle_op: HandleOp::None, label: "go" },
-        GraphEdge { from: ND_1, kind: EdgeKind::Ask { to: OK }, handle_op: HandleOp::None, label: "step" },
-        GraphEdge { from: ND_1, kind: EdgeKind::Ask { to: ERR }, handle_op: HandleOp::None, label: "step" },
-        GraphEdge { from: ND_2, kind: EdgeKind::Ask { to: OK }, handle_op: HandleOp::None, label: "step" },
-        GraphEdge { from: ND_2, kind: EdgeKind::Ask { to: ERR }, handle_op: HandleOp::None, label: "step" },
+        GraphEdge {
+            from: INIT,
+            kind: EdgeKind::Ask { to: ND_1 },
+            handle_op: HandleOp::None,
+            label: "go",
+        },
+        GraphEdge {
+            from: INIT,
+            kind: EdgeKind::Ask { to: ND_2 },
+            handle_op: HandleOp::None,
+            label: "go",
+        },
+        GraphEdge {
+            from: ND_1,
+            kind: EdgeKind::Ask { to: OK },
+            handle_op: HandleOp::None,
+            label: "step",
+        },
+        GraphEdge {
+            from: ND_1,
+            kind: EdgeKind::Ask { to: ERR },
+            handle_op: HandleOp::None,
+            label: "step",
+        },
+        GraphEdge {
+            from: ND_2,
+            kind: EdgeKind::Ask { to: OK },
+            handle_op: HandleOp::None,
+            label: "step",
+        },
+        GraphEdge {
+            from: ND_2,
+            kind: EdgeKind::Ask { to: ERR },
+            handle_op: HandleOp::None,
+            label: "step",
+        },
         GraphEdge { from: OK, kind: EdgeKind::Done, handle_op: HandleOp::None, label: "done" },
         GraphEdge { from: ERR, kind: EdgeKind::Fail, handle_op: HandleOp::None, label: "fail" },
     ];

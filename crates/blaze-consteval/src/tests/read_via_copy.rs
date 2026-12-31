@@ -77,7 +77,12 @@ fn read_via_copy_reads_values_and_preserves_provenance() {
     w.strukt("Pair", &[("a", "u32"), ("b", "u32")]);
     w.strukt("Holder", &[("p", "&u32"), ("tag", "u32")]);
     w.strukt("Unit", &[]);
-    w.const_fn("ptr_read_u32", &[("p", "*const u32")], "u32", "{ unsafe { read_via_copy::<u32>(p) } }");
+    w.const_fn(
+        "ptr_read_u32",
+        &[("p", "*const u32")],
+        "u32",
+        "{ unsafe { read_via_copy::<u32>(p) } }",
+    );
     w.stat("TARGET", "u32", "0xdead_beef");
     w.konst("SCALAR", "u32", "{ let x = 0x1234_5678u32; ptr_read_u32(&raw const x) }");
     w.konst("FROM_STATIC", "u32", "unsafe { read_via_copy::<u32>(&raw const TARGET) }");
@@ -88,8 +93,16 @@ fn read_via_copy_reads_values_and_preserves_provenance() {
         "u32",
         "{ let x = 77u32; let h = Holder { p: &x, tag: 5 }; let h2 = unsafe { read_via_copy::<Holder>(&raw const h) }; *h2.p + h2.tag }",
     );
-    w.konst("ZST_LIVE", "u32", "{ let u = Unit {}; let _u2 = unsafe { read_via_copy::<Unit>(&raw const u) }; 9 }");
-    w.konst("ZST_DANGLING_INT", "u32", "{ let _u = unsafe { read_via_copy::<Unit>(1usize as *const Unit) }; 11 }");
+    w.konst(
+        "ZST_LIVE",
+        "u32",
+        "{ let u = Unit {}; let _u2 = unsafe { read_via_copy::<Unit>(&raw const u) }; 9 }",
+    );
+    w.konst(
+        "ZST_DANGLING_INT",
+        "u32",
+        "{ let _u = unsafe { read_via_copy::<Unit>(1usize as *const Unit) }; 11 }",
+    );
     w.assert_build();
 
     assert_eq!(eval_int(&mut w, "SCALAR"), Ok(0x1234_5678));
@@ -110,15 +123,39 @@ fn read_via_copy_refuses_ub() {
     w.enum_("Never", None, &[]);
     w.const_fn("dangle", &[], "*const u32", "{ let x = 5u32; &raw const x }");
     w.konst("NULL_U32", "u32", "unsafe { read_via_copy::<u32>(0usize as *const u32) }");
-    w.konst("NULL_ZST", "u32", "{ let _ = unsafe { read_via_copy::<Unit>(0usize as *const Unit) }; 1 }");
+    w.konst(
+        "NULL_ZST",
+        "u32",
+        "{ let _ = unsafe { read_via_copy::<Unit>(0usize as *const Unit) }; 1 }",
+    );
     w.konst("DANGLE", "u32", "unsafe { read_via_copy::<u32>(dangle()) }");
-    w.konst("OOB", "u32", "{ let b = 1u8; unsafe { read_via_copy::<u32>(&raw const b as *const u32) } }");
+    w.konst(
+        "OOB",
+        "u32",
+        "{ let b = 1u8; unsafe { read_via_copy::<u32>(&raw const b as *const u32) } }",
+    );
     w.konst("UNINIT", "u32", "{ let x: u32; unsafe { read_via_copy::<u32>(&raw const x) } }");
-    w.konst("DEREF_ARRAY", "u32", "{ let x: [u8; 2]; let p = &raw const x; let _v = unsafe { *p }; 1 }");
-    w.konst("UNINIT_ARRAY", "u32", "{ let x: [u8; 2]; let _v = unsafe { read_via_copy::<[u8; 2]>(&raw const x) }; 1 }");
-    w.konst("BAD_BOOL", "bool", "{ let b = 2u8; unsafe { read_via_copy::<bool>(&raw const b as *const bool) } }");
+    w.konst(
+        "DEREF_ARRAY",
+        "u32",
+        "{ let x: [u8; 2]; let p = &raw const x; let _v = unsafe { *p }; 1 }",
+    );
+    w.konst(
+        "UNINIT_ARRAY",
+        "u32",
+        "{ let x: [u8; 2]; let _v = unsafe { read_via_copy::<[u8; 2]>(&raw const x) }; 1 }",
+    );
+    w.konst(
+        "BAD_BOOL",
+        "bool",
+        "{ let b = 2u8; unsafe { read_via_copy::<bool>(&raw const b as *const bool) } }",
+    );
     w.konst("BAD_REF", "u32", "{ let b = 2u8; let p = &b; let _r = unsafe { read_via_copy::<&bool>(&raw const p as *const &bool) }; 1 }");
-    w.konst("EMPTY_ENUM", "u32", "{ let _n = unsafe { read_via_copy::<Never>(1usize as *const Never) }; 1 }");
+    w.konst(
+        "EMPTY_ENUM",
+        "u32",
+        "{ let _n = unsafe { read_via_copy::<Never>(1usize as *const Never) }; 1 }",
+    );
     w.assert_build();
 
     let mut refusal = |name: &str| w.eval(name).err().map(|e| e.refusal);
@@ -147,22 +184,47 @@ fn typed_access_checks_both_base_and_offset_even_for_zero_bytes() {
     w.intrinsic("write_bytes", 1, &[dst, byte, count], unit, Intrinsic::WriteBytes);
     w.intrinsic("copy", 1, &[src, dst, count], unit, Intrinsic::Copy);
     w.intrinsic("copy_nonoverlapping", 1, &[src, dst, count], unit, Intrinsic::CopyNonoverlapping);
-    w.konst("BASE", "u32", "{ let a = [1u8; 4]; unsafe { read_via_copy::<u32>(&raw const a as *const u32) } }");
+    w.konst(
+        "BASE",
+        "u32",
+        "{ let a = [1u8; 4]; unsafe { read_via_copy::<u32>(&raw const a as *const u32) } }",
+    );
     w.konst("OFFSET", "u16", "{ let a = 1u32; let b = unsafe { &*(&raw const a as *const [u8; 4]) }; unsafe { read_via_copy::<u16>(&raw const b[1] as *const u16) } }");
     w.konst("LOAD", "u32", "{ let a = [1u8; 4]; unsafe { *(&raw const a as *const u32) } }");
     w.konst("STORE", "()", "{ let mut a = [1u8; 4]; unsafe { *(&raw mut a as *mut u32) = 0; } }");
-    w.konst("MOVE", "()", "{ let mut a = [1u8; 4]; unsafe { write_via_move::<u32>(&raw mut a as *mut u32, 0) } }");
-    w.konst("FILL", "()", "{ let mut a = [1u8; 4]; unsafe { write_bytes::<u32>(&raw mut a as *mut u32, 0, 0) } }");
+    w.konst(
+        "MOVE",
+        "()",
+        "{ let mut a = [1u8; 4]; unsafe { write_via_move::<u32>(&raw mut a as *mut u32, 0) } }",
+    );
+    w.konst(
+        "FILL",
+        "()",
+        "{ let mut a = [1u8; 4]; unsafe { write_bytes::<u32>(&raw mut a as *mut u32, 0, 0) } }",
+    );
     w.konst("SRC", "()", "{ let a = [1u8; 4]; let mut b = 0u32; unsafe { copy::<u32>(&raw const a as *const u32, &raw mut b, 1) } }");
     w.konst("DST", "()", "{ let a = 0u32; let mut b = [1u8; 4]; unsafe { copy_nonoverlapping::<u32>(&raw const a, &raw mut b as *mut u32, 0) } }");
-    w.konst("ZREAD", "[u64; 0]", "{ let a = 1u8; unsafe { read_via_copy::<[u64; 0]>(&raw const a as *const [u64; 0]) } }");
+    w.konst(
+        "ZREAD",
+        "[u64; 0]",
+        "{ let a = 1u8; unsafe { read_via_copy::<[u64; 0]>(&raw const a as *const [u64; 0]) } }",
+    );
     w.konst("ZWRITE", "()", "{ let mut a = 1u8; unsafe { write_via_move::<[u64; 0]>(&raw mut a as *mut [u64; 0], [0u64; 0]) } }");
     w.const_fn("dead", &[], "*mut u64", "{ let mut a = 0u64; &raw mut a }");
-    w.konst("ZDEAD", "()", "unsafe { write_via_move::<[u64; 0]>(dead() as *mut [u64; 0], [0u64; 0]) }");
-    w.konst("ZGOOD", "[u64; 0]", "{ let a = [0u64; 0]; unsafe { read_via_copy::<[u64; 0]>(&raw const a) } }");
+    w.konst(
+        "ZDEAD",
+        "()",
+        "unsafe { write_via_move::<[u64; 0]>(dead() as *mut [u64; 0], [0u64; 0]) }",
+    );
+    w.konst(
+        "ZGOOD",
+        "[u64; 0]",
+        "{ let a = [0u64; 0]; unsafe { read_via_copy::<[u64; 0]>(&raw const a) } }",
+    );
     w.konst("BYTES", "u32", "{ let a = [42u8, 0, 0, 0]; let mut b = 0u32; unsafe { copy_nonoverlapping::<u8>(&raw const a[0], &raw mut b as *mut u8, 4); } b }");
     w.assert_build();
-    for name in ["BASE", "OFFSET", "LOAD", "STORE", "MOVE", "FILL", "SRC", "DST", "ZREAD", "ZWRITE"] {
+    for name in ["BASE", "OFFSET", "LOAD", "STORE", "MOVE", "FILL", "SRC", "DST", "ZREAD", "ZWRITE"]
+    {
         let why = w.eval(name).err().map(|e| e.refusal);
         assert!(matches!(why, Some(Refusal::Misaligned { actual_log2: 0, .. })), "{name}: {why:?}");
     }
@@ -176,20 +238,30 @@ fn packed_field_access_uses_the_wrapper_alignment() {
     let mut w = world_read_via_copy();
     let packed = w.strukt("Unaligned", &[("value", "u32")]);
     w.packed_is(packed);
-    w.konst("DIRECT", "u32", "{
+    w.konst(
+        "DIRECT",
+        "u32",
+        "{
         let mut buf = [0u8; 4];
         let p = &raw mut buf as *mut Unaligned;
         unsafe { (*p).value = 42; (*p).value }
-    }");
-    w.konst("TYPED", "u32", "{
+    }",
+    );
+    w.konst(
+        "TYPED",
+        "u32",
+        "{
         let buf = [0u8; 4];
         let p = &raw const buf as *const Unaligned;
         unsafe { read_via_copy::<u32>(&raw const (*p).value) }
-    }");
+    }",
+    );
     w.assert_build();
     assert_eq!(eval_int(&mut w, "DIRECT"), Ok(42));
-    assert_eq!(w.eval("TYPED").err().map(|e| e.refusal),
-        Some(Refusal::Misaligned { required_log2: 2, actual_log2: 0 }));
+    assert_eq!(
+        w.eval("TYPED").err().map(|e| e.refusal),
+        Some(Refusal::Misaligned { required_log2: 2, actual_log2: 0 })
+    );
 }
 
 /// Default-binding-mode destructuring of a reference in a `const fn` parameter or `let`

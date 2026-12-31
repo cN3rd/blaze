@@ -1,10 +1,9 @@
 // adapted from makepad/relax (MIT), libs/relax/base/src/git/unpack.rs
 //! Checked pack entry headers, zlib streams, and deltas for local git object reads.
 
-
-use std::io::Read as _;
-use std::collections::TryReserveError;
 use crate::git_store::oid::Oid;
+use std::collections::TryReserveError;
+use std::io::Read as _;
 
 /// Why a pack was refused.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -12,19 +11,33 @@ pub enum PackWhy {
     /// Shorter than a header and a trailer.
     Short,
     Magic,
-    Version { version: u32 },
+    Version {
+        version: u32,
+    },
     /// The entry count cannot fit, or an entry header is truncated or too large.
     Header,
-    Type { number: u8 },
-    ObjectOver { size: u64, most: u64 },
+    Type {
+        number: u8,
+    },
+    ObjectOver {
+        size: u64,
+        most: u64,
+    },
     Inflate(InflateFailure),
     /// An entry inflated to other than the size its header says.
-    Size { declared: u64, got: u64 },
+    Size {
+        declared: u64,
+        got: u64,
+    },
     /// An offset delta's base is not the start of an earlier entry.
-    BaseOffset { back: u64 },
+    BaseOffset {
+        back: u64,
+    },
     Delta(DeltaWhy),
     /// A reference delta's base is not in the pack (a thin pack, never asked for).
-    MissingBase { base: Oid },
+    MissingBase {
+        base: Oid,
+    },
     Alloc(TryReserveError),
 }
 
@@ -40,7 +53,9 @@ impl core::fmt::Display for InflateFailure {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Invalid => f.write_str("invalid zlib stream"),
-            Self::Dictionary { adler32 } => write!(f, "zlib stream requires dictionary {adler32:08x}"),
+            Self::Dictionary { adler32 } => {
+                write!(f, "zlib stream requires dictionary {adler32:08x}")
+            }
             Self::Truncated => f.write_str("truncated zlib stream"),
             Self::OutputOver { most } => write!(f, "zlib stream inflated beyond {most} bytes"),
         }
@@ -55,7 +70,8 @@ fn inflate_failure(error: &flate2::DecompressError) -> InflateFailure {
 }
 
 pub(crate) fn inflate_io_failure(error: &std::io::Error) -> InflateFailure {
-    error.get_ref()
+    error
+        .get_ref()
         .and_then(|cause| cause.downcast_ref::<flate2::DecompressError>())
         .map(inflate_failure)
         .unwrap_or_else(|| match error.kind() {
@@ -69,13 +85,22 @@ pub(crate) fn inflate_io_failure(error: &std::io::Error) -> InflateFailure {
 pub enum DeltaWhy {
     Truncated,
     /// The delta's base size is not its base's.
-    BaseSize { declared: u64, base: u64 },
+    BaseSize {
+        declared: u64,
+        base: u64,
+    },
     /// A copy reaches past its base.
-    CopyPast { end: u64, base: u64 },
+    CopyPast {
+        end: u64,
+        base: u64,
+    },
     /// Opcode 0, reserved.
     Reserved,
     /// The result is not the size the delta declares.
-    Result { declared: u64, got: u64 },
+    Result {
+        declared: u64,
+        got: u64,
+    },
 }
 
 fn object_len(size: u64) -> Result<usize, PackWhy> {
@@ -102,7 +127,8 @@ pub(super) fn inflate_into(input: &[u8], out: &mut [u8]) -> Result<usize, PackWh
     {
         let mut bounded = zlib.by_ref().take(declared.saturating_add(1));
         while got < out.len() {
-            let read = bounded.read(&mut out[got..])
+            let read = bounded
+                .read(&mut out[got..])
                 .map_err(|e| PackWhy::Inflate(inflate_io_failure(&e)))?;
             if read == 0 {
                 break;
@@ -111,7 +137,8 @@ pub(super) fn inflate_into(input: &[u8], out: &mut [u8]) -> Result<usize, PackWh
         }
         if got == out.len() {
             let mut extra = [0u8; 1];
-            if bounded.read(&mut extra).map_err(|e| PackWhy::Inflate(inflate_io_failure(&e)))? != 0 {
+            if bounded.read(&mut extra).map_err(|e| PackWhy::Inflate(inflate_io_failure(&e)))? != 0
+            {
                 return Err(PackWhy::Inflate(InflateFailure::OutputOver { most: declared }));
             }
         }
@@ -165,7 +192,8 @@ fn delta_size(delta: &[u8], pos: &mut usize) -> Result<u64, PackWhy> {
     // for both incomplete and overlong headers.
     let rest = delta.get(*pos..).ok_or(PackWhy::Delta(DeltaWhy::Truncated))?;
     let mut input = &rest[..rest.len().min(10)];
-    let value = leb128::read::unsigned(&mut input).map_err(|_| PackWhy::Delta(DeltaWhy::Truncated))?;
+    let value =
+        leb128::read::unsigned(&mut input).map_err(|_| PackWhy::Delta(DeltaWhy::Truncated))?;
     *pos += rest.len().min(10) - input.len();
     Ok(value)
 }
@@ -224,7 +252,8 @@ pub(crate) fn apply(
             }
             &base[object_len(offset)?..object_len(end)?]
         } else if op > 0 {
-            let insert = delta.get(pos..pos + usize::from(op)).ok_or(delta_why(DeltaWhy::Truncated))?;
+            let insert =
+                delta.get(pos..pos + usize::from(op)).ok_or(delta_why(DeltaWhy::Truncated))?;
             pos += usize::from(op);
             insert
         } else {

@@ -26,13 +26,31 @@ fn a_record_read_by_twenty_crates_is_checked_once() {
     }
     let checkout = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("test checkout");
     let root = checkout.path();
-    let readers: std::vec::Vec<std::string::String> = (0..READERS).map(|i| std::format!("r{i:02}")).collect();
-    let members: std::vec::Vec<std::string::String> = core::iter::once(std::string::String::from("\"hub\"")).chain(readers.iter().map(|r| std::format!("\"{r}\""))).collect();
-    write(root, "Cargo.toml", &std::format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.join(", ")));
-    write(root, "hub/Cargo.toml", "[package]\nname = \"hub\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    let readers: std::vec::Vec<std::string::String> =
+        (0..READERS).map(|i| std::format!("r{i:02}")).collect();
+    let members: std::vec::Vec<std::string::String> =
+        core::iter::once(std::string::String::from("\"hub\""))
+            .chain(readers.iter().map(|r| std::format!("\"{r}\"")))
+            .collect();
+    write(
+        root,
+        "Cargo.toml",
+        &std::format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.join(", ")),
+    );
+    write(
+        root,
+        "hub/Cargo.toml",
+        "[package]\nname = \"hub\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(root, "hub/src/lib.rs", "pub mod m { pub fn f() {} }\n");
     for r in readers.iter() {
-        write(root, &std::format!("{r}/Cargo.toml"), &std::format!("[package]\nname = \"{r}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nhub = {{ path = \"../hub\" }}\n"));
+        write(
+            root,
+            &std::format!("{r}/Cargo.toml"),
+            &std::format!(
+                "[package]\nname = \"{r}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nhub = {{ path = \"../hub\" }}\n"
+            ),
+        );
         write(root, &std::format!("{r}/src/lib.rs"), "pub fn h() {\n    hub::m::f()\n}\n");
     }
     let checked = super::engine_check_tests::with_opts_at(root, 1, true, |opts| {
@@ -46,6 +64,10 @@ fn a_record_read_by_twenty_crates_is_checked_once() {
     };
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert_eq!(checked.errors, 0, "{out}\n{}", checked.profile);
-    assert_eq!(count, 1, "`hub`'s exports record was checked {count} times for {READERS} readers:\n{out}\n{}", checked.profile);
+    assert_eq!(
+        count, 1,
+        "`hub`'s exports record was checked {count} times for {READERS} readers:\n{out}\n{}",
+        checked.profile
+    );
     println!("`hub`'s exports record checked {count} time for {READERS} readers");
 }

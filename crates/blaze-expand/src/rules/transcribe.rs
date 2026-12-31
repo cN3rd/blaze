@@ -7,19 +7,23 @@ use alloc::vec::Vec as CapVec;
 use parser::SyntaxKind;
 
 use super::{
-    Arm, Bound, CallError, ConcatElem, DEPTH_BOUND, DefTok, Engine, Frag, Msg, NONE, Op, REP_LIMIT, RepKind,
-    SITE, Sep, push_match,
+    Arm, Bound, CallError, ConcatElem, DEPTH_BOUND, DefTok, Engine, Frag, Msg, NONE, Op, REP_LIMIT,
+    RepKind, SITE, Sep,
     copy::{self, Copying, set_last_alone, written, written_input},
     input::View,
     linear::{NodeKind, Values},
     matcher::{Fragment, Origin, Toks},
+    push_match,
 };
 use crate::{
     error::{ExpandError, StreamError, Table},
     expand::Out,
-    literal::Buf,
     expansion::TokenOrigin,
-    tokens::{Ctx, Delim, Ident, LitKind, Raw, Spacing, StreamMark, TokenKind, WholeText, index, probe_row, row_slot},
+    literal::Buf,
+    tokens::{
+        Ctx, Delim, Ident, LitKind, Raw, Spacing, StreamMark, TokenKind, WholeText, index,
+        probe_row, row_slot,
+    },
 };
 
 /// One repetition's place: rustc's `NestingState`.
@@ -79,7 +83,6 @@ pub(crate) struct Scratch {
 
 impl Scratch {
     pub(crate) fn new() -> Self {
-
         Scratch {
             stack: CapVec::new(),
             nesting: CapVec::new(),
@@ -91,9 +94,7 @@ impl Scratch {
     }
 
     fn push_stack(&mut self, entry: Entry) -> Result<(), Bound> {
-        { 
-            push_match(&mut self.stack, entry)
-        }
+        { push_match(&mut self.stack, entry) }
     }
 
     /// The expansion back to `mark`, and the contexts made since forgotten.
@@ -126,7 +127,8 @@ impl Scratch {
         self.last = 0;
         // The token now last was joined to one let go of: it is last, so `Alone`.
         if let Some(last) = mark.tokens.checked_sub(1) {
-            if matches!(out.exp.tokens.tokens().last(), Some(t) if t.kind.spacing() == Spacing::JointHidden) {
+            if matches!(out.exp.tokens.tokens().last(), Some(t) if t.kind.spacing() == Spacing::JointHidden)
+            {
                 out.exp.tokens.set_spacing(last, Spacing::Alone);
             }
         }
@@ -167,12 +169,15 @@ fn memo_ctx(
         }
     }
     let slot = probe_row(
-        &mut scratch.slots, memo.len(), memo_hash(key),
+        &mut scratch.slots,
+        memo.len(),
+        memo_hash(key),
         |at| memo.get(at).map_or(0, |entry| memo_hash(entry.key)),
         |at| matches!(memo.get(at), Some(entry) if entry.key == key),
     );
     let invalid = ExpandError::ForeignOrigin { origin };
-    let cell = scratch.slots.get_mut(slot).ok_or(StreamError::TooLarge { table: Table::Contexts })?;
+    let cell =
+        scratch.slots.get_mut(slot).ok_or(StreamError::TooLarge { table: Table::Contexts })?;
     if let Some(row) = cell.checked_sub(1) {
         scratch.last = wide(row);
         return Ok(memo.get(scratch.last).ok_or(invalid)?.ctx);
@@ -208,9 +213,14 @@ fn push_view(
 ) -> Result<(), ExpandError> {
     if range && !toks.is_empty() {
         join_prev(out, view.origin(toks.at));
-        return copy::copy_frags(out, view, 1, |_| Some(toks), alone, |out, origin, key| {
-            memo_ctx(scratch, out, origin, key)
-        });
+        return copy::copy_frags(
+            out,
+            view,
+            1,
+            |_| Some(toks),
+            alone,
+            |out, origin, key| memo_ctx(scratch, out, origin, key),
+        );
     }
     for at in toks.at..toks.end {
         push(scratch, out, written_input(view.kind(at)), view.whole(at), view.origin(at))?;
@@ -282,7 +292,9 @@ fn is_macro_call(view: &View<'_>, toks: Toks) -> bool {
             TokenKind::Punct { char: '!', .. } if !bang => bang = true,
             TokenKind::Punct { char: ':', .. } if !bang => {}
             TokenKind::Ident { .. } if !bang => {}
-            TokenKind::Punct { .. } | TokenKind::Ident { .. } | TokenKind::Close(_)
+            TokenKind::Punct { .. }
+            | TokenKind::Ident { .. }
+            | TokenKind::Close(_)
             | TokenKind::Literal { .. } => return false,
         }
     }
@@ -312,7 +324,7 @@ fn follower(engine: &Engine<'_, '_>, next: Option<Op>) -> Follower {
 /// Transcribes `arm`'s template with `bindings` into `out`: `Ok(None)` when it is written,
 /// `Ok(Some(error))` for the template's first error (what was written is the caller's to
 /// truncate).
-pub(crate) fn transcribe< B: Copying>(
+pub(crate) fn transcribe<B: Copying>(
     engine: &mut Engine<'_, '_>,
     arm: &Arm,
     view: &View<'_>,
@@ -333,13 +345,19 @@ pub(crate) fn transcribe< B: Copying>(
             top.at += 1;
             let e = match op {
                 Op::Tok(tok) => {
-                    let is_dollar_crate = matches!(engine.def.kind(tok), TokenKind::Ident { raw: Raw::No, .. })
-                        && engine.def.text(tok) == "$crate";
+                    let is_dollar_crate =
+                        matches!(engine.def.kind(tok), TokenKind::Ident { raw: Raw::No, .. })
+                            && engine.def.text(tok) == "$crate";
                     let res = if is_dollar_crate {
                         match out.dollar_crate_ctx(tok.origin()) {
                             Ok(Some(ctx)) => {
                                 join_prev(out, tok.origin());
-                                out.push_whole_ctx(written(engine.def.kind(tok)), WholeText::of("$crate"), tok.origin(), ctx)
+                                out.push_whole_ctx(
+                                    written(engine.def.kind(tok)),
+                                    WholeText::of("$crate"),
+                                    tok.origin(),
+                                    ctx,
+                                )
                             }
                             Ok(None) => push_def(scratch, out, engine, tok),
                             Err(error) => Err(error),
@@ -376,7 +394,9 @@ pub(crate) fn transcribe< B: Copying>(
                     None
                 }
                 Op::Group { delim, open, close, end } => {
-                    if let Err(error) = push(scratch, out, TokenKind::Open(delim), WholeText::of(""), open.origin()) {
+                    if let Err(error) =
+                        push(scratch, out, TokenKind::Open(delim), WholeText::of(""), open.origin())
+                    {
                         return Ok(Err(error));
                     }
                     scratch.stack.last_mut().ok_or(Bound::Invalid)?.at = end;
@@ -399,7 +419,9 @@ pub(crate) fn transcribe< B: Copying>(
                                     return Ok(Ok(Some(too_many_optional())));
                                 }
                                 scratch.stack.last_mut().ok_or(Bound::Invalid)?.at = end;
-                                if let Err(error) = repeat_run(engine, view, bindings, scratch, out, run, len)? {
+                                if let Err(error) =
+                                    repeat_run(engine, view, bindings, scratch, out, run, len)?
+                                {
                                     return Ok(Err(error));
                                 }
                                 continue;
@@ -431,7 +453,7 @@ pub(crate) fn transcribe< B: Copying>(
                     if len >= REP_LIMIT {
                         return Ok(Ok(Some(CallError::LimitExceeded)));
                     }
-                    { 
+                    {
                         push_match(&mut scratch.nesting, Nesting { idx: 0, len })?;
                     }
                     let seq = Seq::Repeat { body: at + 1, sep };
@@ -464,9 +486,12 @@ pub(crate) fn transcribe< B: Copying>(
                 }
                 Op::Len { depth } => {
                     let Some(state) = scratch.nesting.iter().rev().nth(wide(depth)) else {
-                        return Ok(Ok(Some(CallError::Binding(SITE, Msg::Static(
-                            "metavariable expression `${len}` depth exceeds repetition nesting",
-                        )))));
+                        return Ok(Ok(Some(CallError::Binding(
+                            SITE,
+                            Msg::Static(
+                                "metavariable expression `${len}` depth exceeds repetition nesting",
+                            ),
+                        ))));
                     };
                     let len = state.len;
                     if let Err(error) = integer(scratch, out, len) {
@@ -483,14 +508,15 @@ pub(crate) fn transcribe< B: Copying>(
                     // depth. Check the matcher even when no iteration was taken.
                     let levels = program.nests.binder_depth(arm, binder);
                     if depth >= levels.saturating_sub(index(scratch.nesting.len())) {
-                        return Ok(Ok(Some(CallError::Binding(name.origin(), Msg::Static(
-                            "metavariable expression `${count}` depth exceeds repetition nesting",
-                        )))));
+                        return Ok(Ok(Some(CallError::Binding(
+                            name.origin(),
+                            Msg::Static(
+                                "metavariable expression `${count}` depth exceeds repetition nesting",
+                            ),
+                        ))));
                     }
 
-                    let value = {
-                        count(bindings, binding, depth, &mut engine.budget)?
-                    };
+                    let value = { count(bindings, binding, depth, &mut engine.budget)? };
                     if let Err(error) = integer(scratch, out, value) {
                         return Ok(Err(error));
                     }
@@ -514,7 +540,9 @@ pub(crate) fn transcribe< B: Copying>(
         match done.seq {
             Seq::Top => return Ok(Ok(None)),
             Seq::Group { delim, close } => {
-                if let Err(error) = push(scratch, out, TokenKind::Close(delim), WholeText::of(""), close.origin()) {
+                if let Err(error) =
+                    push(scratch, out, TokenKind::Close(delim), WholeText::of(""), close.origin())
+                {
                     return Ok(Err(error));
                 }
             }
@@ -556,7 +584,11 @@ enum Run<N> {
 /// `ident`, `lifetime`, `meta` bind). Reads only: `None` leaves every other case
 /// (no iteration, the iteration limit, a value put in a group or parenthesized, a binder not
 /// repeated here, a name no binder declares) to the stack machine, which decides it as before.
-fn tt_run<B: Copying>(bindings: &B, nesting: &[Nesting], binder: u32) -> Option<(Run<B::Node>, u32)> {
+fn tt_run<B: Copying>(
+    bindings: &B,
+    nesting: &[Nesting],
+    binder: u32,
+) -> Option<(Run<B::Node>, u32)> {
     if nesting.is_empty() {
         if let Some((toks, len)) = bindings.direct_run(binder) {
             return Some((Run::Direct(toks), len));
@@ -566,7 +598,10 @@ fn tt_run<B: Copying>(bindings: &B, nesting: &[Nesting], binder: u32) -> Option<
     for state in nesting {
         match bindings.kind(node) {
             NodeKind::Nested(len) if state.idx < len => node = bindings.child(node, state.idx),
-            NodeKind::Nested(_) | NodeKind::Empty | NodeKind::Fragment(_) | NodeKind::Missing(_) => return None,
+            NodeKind::Nested(_)
+            | NodeKind::Empty
+            | NodeKind::Fragment(_)
+            | NodeKind::Missing(_) => return None,
         }
     }
     let NodeKind::Nested(len) = bindings.kind(node) else { return None };
@@ -577,7 +612,10 @@ fn tt_run<B: Copying>(bindings: &B, nesting: &[Nesting], binder: u32) -> Option<
         match bindings.kind(bindings.child(node, idx)) {
             NodeKind::Fragment(Fragment::Tokens { toks, origin: Origin::Raw | Origin::Ast })
                 if !toks.is_empty() => {}
-            NodeKind::Nested(_) | NodeKind::Empty | NodeKind::Fragment(_) | NodeKind::Missing(_) => return None,
+            NodeKind::Nested(_)
+            | NodeKind::Empty
+            | NodeKind::Fragment(_)
+            | NodeKind::Missing(_) => return None,
         }
     }
     Some((Run::Fragments(node), len))
@@ -605,8 +643,12 @@ fn repeat_run<B: Values>(
     };
     let frag = |idx: u32| match bindings.kind(bindings.child(node, idx)) {
         NodeKind::Fragment(Fragment::Tokens { toks, .. }) => Some(toks),
-        NodeKind::Empty | NodeKind::Nested(_) | NodeKind::Missing(_)
-        | NodeKind::Fragment(Fragment::Empty | Fragment::Expr(_) | Fragment::Path(_) | Fragment::Ty(_)) => None,
+        NodeKind::Empty
+        | NodeKind::Nested(_)
+        | NodeKind::Missing(_)
+        | NodeKind::Fragment(
+            Fragment::Empty | Fragment::Expr(_) | Fragment::Path(_) | Fragment::Ty(_),
+        ) => None,
     };
     join_prev(out, view.origin(frag(0).ok_or(Bound::Invalid)?.at));
     Ok(copy::copy_frags(out, view, len, frag, true, |out, origin, key| {
@@ -649,7 +691,8 @@ fn integer(scratch: &mut Scratch, out: &mut Out<'_>, value: u32) -> Result<(), E
             break;
         }
     }
-    let kind = TokenKind::Literal { kind: LitKind::Integer, suffix_len: 0, spacing: Spacing::Alone };
+    let kind =
+        TokenKind::Literal { kind: LitKind::Integer, suffix_len: 0, spacing: Spacing::Alone };
     let digits = core::str::from_utf8(digits.get(at..).ok_or(invalid)?).ok().ok_or(invalid)?;
     push(scratch, out, kind, WholeText::of(digits), SITE)
 }
@@ -684,12 +727,16 @@ fn count<B: Values>(
         let next_d = *d + 1;
         match bindings.kind(child) {
             NodeKind::Nested(n) => match next_d == max {
-                true => total = total.checked_add(n).ok_or(Bound::Limit(crate::error::RulesLimit::Steps))?,
+                true => {
+                    total =
+                        total.checked_add(n).ok_or(Bound::Limit(crate::error::RulesLimit::Steps))?
+                }
                 false => push_match(stack, (child, next_d, 0, n))?,
             },
             NodeKind::Empty => {}
             NodeKind::Fragment(_) | NodeKind::Missing(_) => {
-                total = total.checked_add(1).ok_or(Bound::Limit(crate::error::RulesLimit::Steps))?;
+                total =
+                    total.checked_add(1).ok_or(Bound::Limit(crate::error::RulesLimit::Steps))?;
             }
         }
     }
@@ -751,7 +798,8 @@ fn repeat_len<B: Values>(
     };
     for &op in ops {
         match op {
-            Op::Var { binder, name, .. } | Op::Ignore { binder, name }
+            Op::Var { binder, name, .. }
+            | Op::Ignore { binder, name }
             | Op::Count { binder, name, .. } => constrain(binder, name)?,
             Op::Concat { start, len, .. } => {
                 let end = start.checked_add(len).ok_or(CallError::LimitExceeded)?;
@@ -762,13 +810,18 @@ fn repeat_len<B: Values>(
                     }
                 }
             }
-            Op::Tok(_) | Op::Crate(_) | Op::Puncts { .. } | Op::Group { .. }
-            | Op::Repeat { .. } | Op::Index { .. } | Op::Len { .. } => {}
+            Op::Tok(_)
+            | Op::Crate(_)
+            | Op::Puncts { .. }
+            | Op::Group { .. }
+            | Op::Repeat { .. }
+            | Op::Index { .. }
+            | Op::Len { .. } => {}
         }
     }
-    length.map(|(_, n)| n).ok_or(CallError::Binding(
-        SITE, Msg::Static("no repeating metavariable at this depth"),
-    ))
+    length
+        .map(|(_, n)| n)
+        .ok_or(CallError::Binding(SITE, Msg::Static("no repeating metavariable at this depth")))
 }
 
 /// A metavariable's value at the repetitions' current iterations.
@@ -813,25 +866,42 @@ fn var<B: Copying>(
         Err(error) => return Ok(Some(error)),
     };
     let invisible = |scratch: &mut Scratch, out: &mut Out<'_>, open: bool| {
-        let kind = if open { TokenKind::Open(Delim::Invisible) } else { TokenKind::Close(Delim::Invisible) };
+        let kind = if open {
+            TokenKind::Open(Delim::Invisible)
+        } else {
+            TokenKind::Close(Delim::Invisible)
+        };
         push(scratch, out, kind, WholeText::of(""), id)
     };
     let paren = |scratch: &mut Scratch, out: &mut Out<'_>, open: bool| {
-        let kind = if open { TokenKind::Open(Delim::Paren) } else { TokenKind::Close(Delim::Paren) };
+        let kind =
+            if open { TokenKind::Open(Delim::Paren) } else { TokenKind::Close(Delim::Paren) };
         push(scratch, out, kind, WholeText::of(""), id)
     };
     match value {
         Value::Missing(kind) => {
             let ident = TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone };
             match kind {
-                Frag::Stmt => push(scratch, out, TokenKind::Punct { char: ';', spacing: Spacing::Alone }, WholeText::of(""), id)?,
+                Frag::Stmt => push(
+                    scratch,
+                    out,
+                    TokenKind::Punct { char: ';', spacing: Spacing::Alone },
+                    WholeText::of(""),
+                    id,
+                )?,
                 Frag::Block => {
                     push(scratch, out, TokenKind::Open(Delim::Brace), WholeText::of(""), id)?;
                     push(scratch, out, TokenKind::Close(Delim::Brace), WholeText::of(""), id)?;
                 }
                 Frag::Meta | Frag::Item | Frag::Tt | Frag::Vis => {}
                 Frag::Lifetime => {
-                    push(scratch, out, TokenKind::Punct { char: '\'', spacing: Spacing::Joint }, WholeText::of(""), id)?;
+                    push(
+                        scratch,
+                        out,
+                        TokenKind::Punct { char: '\'', spacing: Spacing::Joint },
+                        WholeText::of(""),
+                        id,
+                    )?;
                     push(scratch, out, ident, WholeText::of("missing"), id)?;
                     set_last_alone(out);
                 }
@@ -897,8 +967,20 @@ fn var<B: Copying>(
                 let end = view.after_tree(tree);
                 // astlog-ignore: expand-hand-extent (a `::` the transcription writes before a `<`)
                 if prev_ident && end == tree + 1 && view.char(tree) == Some('<') {
-                    push(scratch, out, TokenKind::Punct { char: ':', spacing: Spacing::Joint }, WholeText::of(""), SITE)?;
-                    push(scratch, out, TokenKind::Punct { char: ':', spacing: Spacing::Alone }, WholeText::of(""), SITE)?;
+                    push(
+                        scratch,
+                        out,
+                        TokenKind::Punct { char: ':', spacing: Spacing::Joint },
+                        WholeText::of(""),
+                        SITE,
+                    )?;
+                    push(
+                        scratch,
+                        out,
+                        TokenKind::Punct { char: ':', spacing: Spacing::Alone },
+                        WholeText::of(""),
+                        SITE,
+                    )?;
                 }
                 prev_ident = end == tree + 1 && matches!(view.kind(tree), TokenKind::Ident { .. });
                 push_view(scratch, out, view, Toks { at: tree, end }, false, B::RANGES)?;
@@ -922,7 +1004,7 @@ fn var<B: Copying>(
 
 /// `${concat(..)}`: one identifier made at the expression.
 #[expect(clippy::too_many_arguments, reason = "the transcriber's state, passed as its parts")]
-fn concat< B: Values>(
+fn concat<B: Values>(
     engine: &mut Engine<'_, '_>,
     view: &View<'_>,
     bindings: &B,
@@ -967,16 +1049,27 @@ fn concat< B: Values>(
                         | Frag::Expr
                         | Frag::Expr2021
                         | Frag::Ident
-                        | Frag::Literal => Some((TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "missing")),
-                        Frag::Stmt | Frag::Block | Frag::Meta | Frag::Item | Frag::Vis
-                        | Frag::Tt | Frag::Lifetime => None,
+                        | Frag::Literal => Some((
+                            TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone },
+                            "missing",
+                        )),
+                        Frag::Stmt
+                        | Frag::Block
+                        | Frag::Meta
+                        | Frag::Item
+                        | Frag::Vis
+                        | Frag::Tt
+                        | Frag::Lifetime => None,
                     },
                     Value::Fragment(_) => None,
                 };
                 match single {
                     Some((TokenKind::Ident { .. }, s)) => s,
                     Some((kind @ TokenKind::Literal { .. }, s)) => unsuffixed(kind, s)?,
-                    Some((TokenKind::Open(_) | TokenKind::Close(_) | TokenKind::Punct { .. }, _))
+                    Some((
+                        TokenKind::Open(_) | TokenKind::Close(_) | TokenKind::Punct { .. },
+                        _,
+                    ))
                     | None => {
                         let msg = Msg::Static(
                             "metavariables of `${concat(..)}` must be of type `ident`, `literal` or `tt`",
@@ -1016,7 +1109,9 @@ fn unsuffixed(kind: TokenKind, text: &str) -> Result<&str, Bound> {
             let end = text.len().checked_sub(wide(suffix_len)).ok_or(Bound::Invalid)?;
             text.get(..end).ok_or(Bound::Invalid)
         }
-        TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Open(_)
+        TokenKind::Ident { .. }
+        | TokenKind::Punct { .. }
+        | TokenKind::Open(_)
         | TokenKind::Close(_) => Ok(text),
     }
 }
@@ -1031,9 +1126,7 @@ fn join_prev(out: &mut Out<'_>, next: TokenOrigin) {
     let kind = token.kind;
     if matches!(
         kind,
-        TokenKind::Open(_)
-            | TokenKind::Close(_)
-            | TokenKind::Punct { spacing: Spacing::Joint, .. }
+        TokenKind::Open(_) | TokenKind::Close(_) | TokenKind::Punct { spacing: Spacing::Joint, .. }
     ) {
         return;
     }

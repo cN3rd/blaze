@@ -39,7 +39,11 @@ impl fmt::Display for TokenKeyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TokenKeyError::TooLong { bytes } => {
-                write!(f, "an item's text of {bytes} bytes is longer than token places count ({} bytes)", u32::MAX)
+                write!(
+                    f,
+                    "an item's text of {bytes} bytes is longer than token places count ({} bytes)",
+                    u32::MAX
+                )
             }
         }
     }
@@ -198,9 +202,15 @@ impl fmt::Display for PlaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PlaceError::TooLong { bytes } => {
-                write!(f, "an item's text of {bytes} bytes is longer than token places count ({} bytes)", u32::MAX)
+                write!(
+                    f,
+                    "an item's text of {bytes} bytes is longer than token places count ({} bytes)",
+                    u32::MAX
+                )
             }
-            PlaceError::Backwards { first, last } => write!(f, "a token place from token {first} back to token {last}"),
+            PlaceError::Backwards { first, last } => {
+                write!(f, "a token place from token {first} back to token {last}")
+            }
             PlaceError::PastEnd { last, tokens } => {
                 write!(f, "a token place ends at token {last} of an item of {tokens} tokens")
             }
@@ -213,7 +223,10 @@ impl fmt::Display for PlaceError {
                 inside.0, inside.1
             ),
             PlaceError::NotCharBoundary { token, at } => {
-                write!(f, "a place inside token {token} at byte {at} of its lexeme, inside a character")
+                write!(
+                    f,
+                    "a place inside token {token} at byte {at} of its lexeme, inside a character"
+                )
             }
             PlaceError::RangeOutside { start, end, text } => {
                 write!(f, "the byte range {start}..{end} is not a range of a text of {text} bytes")
@@ -259,7 +272,11 @@ impl TokenPlace {
     /// [`FileTokens::item_range`]), without lexing again. For parity with [`TokenPlace::to_bytes`],
     /// `text` must be the corresponding file slice and end at a complete file-token boundary.
     /// If it cuts a token, even an `inside` place in that token is refused.
-    pub fn to_bytes_in(self, tokens: ItemTokens<'_>, text: &str) -> Result<Range<usize>, PlaceError> {
+    pub fn to_bytes_in(
+        self,
+        tokens: ItemTokens<'_>,
+        text: &str,
+    ) -> Result<Range<usize>, PlaceError> {
         fits(text).map_err(|TokenKeyError::TooLong { bytes }| PlaceError::TooLong { bytes })?;
         let TokenPlace { first, last, inside } = self;
         if last < first {
@@ -295,7 +312,12 @@ impl TokenPlace {
     }
 
     /// Resolve the requested portion of the bounded tokens for both lookup paths.
-    fn resolved(self, start: usize, (last_start, last_len): (usize, usize), text: &str) -> Result<Range<usize>, PlaceError> {
+    fn resolved(
+        self,
+        start: usize,
+        (last_start, last_len): (usize, usize),
+        text: &str,
+    ) -> Result<Range<usize>, PlaceError> {
         let TokenPlace { last, inside, .. } = self;
         match inside {
             None => {
@@ -308,7 +330,11 @@ impl TokenPlace {
             Some((lo, hi)) => {
                 let lexeme = narrow(last_len);
                 if hi < lo || hi > lexeme {
-                    return Err(PlaceError::InsidePastLexeme { token: last, inside: (lo, hi), lexeme });
+                    return Err(PlaceError::InsidePastLexeme {
+                        token: last,
+                        inside: (lo, hi),
+                        lexeme,
+                    });
                 }
                 let (lo_at, hi_at) = (start + crate::wide(lo), start + crate::wide(hi));
                 for (offset, byte) in [(lo, lo_at), (hi, hi_at)] {
@@ -325,7 +351,11 @@ impl TokenPlace {
     /// tokens, or a stretch inside one token (an empty range too: at a token's start, inside
     /// it, or at its end). A range that splits a character, starts or ends in trivia, or covers
     /// more than one token and cuts one, is refused.
-    pub fn from_bytes(text: &str, edition: Edition, Range { start, end }: Range<usize>) -> Result<TokenPlace, PlaceError> {
+    pub fn from_bytes(
+        text: &str,
+        edition: Edition,
+        Range { start, end }: Range<usize>,
+    ) -> Result<TokenPlace, PlaceError> {
         fits(text).map_err(|TokenKeyError::TooLong { bytes }| PlaceError::TooLong { bytes })?;
         if end < start || end > text.len() {
             return Err(PlaceError::RangeOutside { start, end, text: text.len() });
@@ -386,7 +416,12 @@ impl TokenPlace {
 /// ([`FileTokens`]) place every [`TokenPlace`] of the file's items ([`TokenPlace::to_bytes_in`]),
 /// so a file is lexed once however many places it holds. The parser keeps nothing of it: the
 /// caller holds the columns, in its own allocator.
-pub fn file_tokens(text: &str, edition: Edition, mut key: impl FnMut(u32, u32), mut comment: impl FnMut(u32, u32)) -> Result<(), TokenKeyError> {
+pub fn file_tokens(
+    text: &str,
+    edition: Edition,
+    mut key: impl FnMut(u32, u32),
+    mut comment: impl FnMut(u32, u32),
+) -> Result<(), TokenKeyError> {
     fits(text)?;
     let lexed = LexedStr::new(edition, text);
     let mut at = 0usize;

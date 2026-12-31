@@ -130,24 +130,28 @@ impl<'s> ScriptSource<'s> {
             }
             1 | 2 => {
                 // either not a frontmatter or invalid frontmatter opening
-                return Err(E::build(|| FrontmatterError::new(
+                return Err(E::build(|| {
+                    FrontmatterError::new(
                     // alloc: the error path.
                     format!(
                         "found {fence_length} `{FENCE_CHAR}` in rust frontmatter, expected at least 3"
                     ),
                     raw.len()..raw.len(),
-                ).push_visible_span(open_start..open_end)));
+                ).push_visible_span(open_start..open_end)
+                }));
             }
             _ => {}
         }
         source.open = Some(open_start..open_end);
         let Some(info_nl) = input.find_slice("\n") else {
-            return Err(E::build(|| FrontmatterError::new(
-                // alloc: the error path.
-                format!("unclosed frontmatter; expected `{fence_pattern}`"),
-                raw.len()..raw.len(),
-            )
-            .push_visible_span(open_start..open_end)));
+            return Err(E::build(|| {
+                FrontmatterError::new(
+                    // alloc: the error path.
+                    format!("unclosed frontmatter; expected `{fence_pattern}`"),
+                    raw.len()..raw.len(),
+                )
+                .push_visible_span(open_start..open_end)
+            }));
         };
         let info = input.next_slice(info_nl.start);
         let info = info.strip_suffix('\r').unwrap_or(info); // already excludes `\n`
@@ -164,11 +168,13 @@ impl<'s> ScriptSource<'s> {
                 };
                 if !valid {
                     let start = info_start + offset;
-                    return Err(E::build(|| FrontmatterError::new(
-                        "invalid character in frontmatter info string",
-                        start..start + c.len_utf8(),
-                    )
-                    .push_visible_span(open_start..open_end)));
+                    return Err(E::build(|| {
+                        FrontmatterError::new(
+                            "invalid character in frontmatter info string",
+                            start..start + c.len_utf8(),
+                        )
+                        .push_visible_span(open_start..open_end)
+                    }));
                 }
             }
             source.info = Some(info_start..info_end);
@@ -193,21 +199,25 @@ impl<'s> ScriptSource<'s> {
             }
             if !shorter.is_empty() {
                 let fewer_dashes = fence_length - shorter.len();
-                return Err(E::build(|| FrontmatterError::new(
-                    // alloc: the error path.
-                    format!(
-                        "closing code fence has {fewer_dashes} less `-` than the opening fence"
-                    ),
-                    shorter,
-                )
-                .push_visible_span(open_start..open_end)));
+                return Err(E::build(|| {
+                    FrontmatterError::new(
+                        // alloc: the error path.
+                        format!(
+                            "closing code fence has {fewer_dashes} less `-` than the opening fence"
+                        ),
+                        shorter,
+                    )
+                    .push_visible_span(open_start..open_end)
+                }));
             }
-            return Err(E::build(|| FrontmatterError::new(
-                // alloc: the error path.
-                format!("unclosed frontmatter; expected `{fence_pattern}`"),
-                raw.len()..raw.len(),
-            )
-            .push_visible_span(open_start..open_end)));
+            return Err(E::build(|| {
+                FrontmatterError::new(
+                    // alloc: the error path.
+                    format!("unclosed frontmatter; expected `{fence_pattern}`"),
+                    raw.len()..raw.len(),
+                )
+                .push_visible_span(open_start..open_end)
+            }));
         };
         source.frontmatter = Some(frontmatter_start..close_start);
         let _ = input.next_slice(fence_length);
@@ -222,24 +232,31 @@ impl<'s> ScriptSource<'s> {
         if 0 < extra_dashes {
             let extra_start = close_end;
             let extra_end = extra_start + extra_dashes;
-            return Err(E::build(|| FrontmatterError::new(
-                // alloc: the error path.
-                format!("closing code fence has {extra_dashes} more `-` than the opening fence"),
-                extra_start..extra_end,
-            )
-            .push_visible_span(open_start..open_end)));
+            return Err(E::build(|| {
+                FrontmatterError::new(
+                    // alloc: the error path.
+                    format!(
+                        "closing code fence has {extra_dashes} more `-` than the opening fence"
+                    ),
+                    extra_start..extra_end,
+                )
+                .push_visible_span(open_start..open_end)
+            }));
         } else {
             let after_closing_fence = strip_newline(after_closing_fence);
-            let (after_start, after_closing_fence) = trim_fence_text(after_closing_fence, close_end);
+            let (after_start, after_closing_fence) =
+                trim_fence_text(after_closing_fence, close_end);
             if !after_closing_fence.is_empty() {
                 // extra characters beyond the original fence pattern
                 let after_end = after_start + after_closing_fence.len();
-                return Err(E::build(|| FrontmatterError::new(
-                    // alloc: the error path.
-                    "unexpected characters after frontmatter close",
-                    after_start..after_end,
-                )
-                .push_visible_span(open_start..open_end)));
+                return Err(E::build(|| {
+                    FrontmatterError::new(
+                        // alloc: the error path.
+                        "unexpected characters after frontmatter close",
+                        after_start..after_end,
+                    )
+                    .push_visible_span(open_start..open_end)
+                }));
             }
         }
 
@@ -256,13 +273,15 @@ impl<'s> ScriptSource<'s> {
         if 0 < fence_length {
             let fence_start = input.current_token_start();
             let fence_end = fence_start + fence_length;
-            return Err(E::build(|| FrontmatterError::new(
-                // alloc: the error path.
-                "only one frontmatter is supported",
-                fence_start..fence_end,
-            )
-            .push_visible_span(open_start..open_end)
-            .push_visible_span(close_start..close_end)));
+            return Err(E::build(|| {
+                FrontmatterError::new(
+                    // alloc: the error path.
+                    "only one frontmatter is supported",
+                    fence_start..fence_end,
+                )
+                .push_visible_span(open_start..open_end)
+                .push_visible_span(close_start..close_end)
+            }));
         }
 
         Ok(source)
@@ -402,7 +421,9 @@ mod tests {
             assert_eq!(ScriptSource::parse(&crlf).is_err(), invalid_infostring, "{info:?}");
         }
         let text = "---α€\n---";
-        let Err(error) = ScriptSource::parse(text) else { panic!("accepted invalid info character") };
+        let Err(error) = ScriptSource::parse(text) else {
+            panic!("accepted invalid info character")
+        };
         assert_eq!(&text[error.primary_span()], "€");
     }
 
@@ -413,9 +434,13 @@ mod tests {
         };
         assert_eq!(script.frontmatter(), Some("---\r\n"));
         assert_eq!(script.content(), "fn f() {}");
-        let Err(extra) = ScriptSource::parse("----\n-----\n----") else { panic!("accepted extra dash") };
+        let Err(extra) = ScriptSource::parse("----\n-----\n----") else {
+            panic!("accepted extra dash")
+        };
         assert_eq!(extra.primary_span(), 9..10);
-        let Err(short) = ScriptSource::parse("-----\n---\n----\n----") else { panic!("accepted short fences") };
+        let Err(short) = ScriptSource::parse("-----\n---\n----\n----") else {
+            panic!("accepted short fences")
+        };
         assert_eq!(short.primary_span(), 10..14);
     }
 

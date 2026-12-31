@@ -29,8 +29,8 @@ use blaze_world::lib_features_record::FeatureRecords;
 use blaze_world::{Packages, Place, Side, Tree, World, WorldError, WorldStorage};
 use edition::{Edition as Syntax, PackageEdition};
 
-use super::engine_answer_rows_tests::with_store;
 use super::CliError;
+use super::engine_answer_rows_tests::with_store;
 use super::engine_check_tests::{TestWorld, write};
 
 const TRIPLE: &str = "aarch64-apple-darwin";
@@ -80,10 +80,7 @@ fn hello() -> (Lock, UnitGraph) {
     let text = "version = 4\n\n[[package]]\nname = \"hello\"\nversion = \"0.1.0\"\n";
     let lock = Lock::read(text.as_bytes()).expect("the lock reads");
     let s = String::from;
-    let cfg = Vec::from_iter([
-        CfgAtom::pair("target_os", "macos"),
-        CfgAtom::flag("unix"),
-    ]);
+    let cfg = Vec::from_iter([CfgAtom::pair("target_os", "macos"), CfgAtom::flag("unix")]);
     let member = Unit {
         package: lock.named("hello").next().expect("in the lock"),
         name: s("hello"),
@@ -138,11 +135,24 @@ impl FeatureRecords for Counted<'_, '_, '_> {
 
 /// One command's target-side table under `tool`: its rows (debug-printed), its hits, its puts
 /// and the key put; then the answer's save keeps the toolchain's records under its root.
-fn command(io: &TestWorld, world: &World<'_>, toolchain: ToolchainId, tool: blaze_drive::Tool) -> (StdVec<StdString>, u32, u32, Option<ContentId>) {
+fn command(
+    io: &TestWorld,
+    world: &World<'_>,
+    toolchain: ToolchainId,
+    tool: blaze_drive::Tool,
+) -> (StdVec<StdString>, u32, u32, Option<ContentId>) {
     with_store(io, |store, _, _| {
-        let mut features = crate::scripts::CommandFeatures { store: &mut *store, held: StdVec::new() };
+        let mut features =
+            crate::scripts::CommandFeatures { store: &mut *store, held: StdVec::new() };
         let mut counted = Counted { inner: &mut features, hits: 0, puts: 0, put: None };
-        let rows = blaze_world::script_setting::feature_table(world, Side::Target, TRIPLE, tool.0, &mut counted).unwrap_or_else(|e| panic!("the table: {e}"));
+        let rows = blaze_world::script_setting::feature_table(
+            world,
+            Side::Target,
+            TRIPLE,
+            tool.0,
+            &mut counted,
+        )
+        .unwrap_or_else(|e| panic!("the table: {e}"));
         let rows: StdVec<StdString> = rows.iter().map(|row| std::format!("{row:?}")).collect();
         let (hits, puts, put) = (counted.hits, counted.puts, counted.put);
         drop(counted);
@@ -156,20 +166,38 @@ fn command(io: &TestWorld, world: &World<'_>, toolchain: ToolchainId, tool: blaz
 #[test]
 fn the_second_command_reads_the_library_features_record_and_never_walks() {
     let io = TestWorld::new();
-    write(&io, "Cargo.toml", "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
     write(&io, "src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
     let (lock, graph) = hello();
     let (toolchain, files) = blaze_world::fixture::shelf(TRIPLE, STAGED_STD, TARGET_CFG);
     let mut shelf = Memory(files.into_iter().collect());
     let storage = WorldStorage::default();
-    let listed = blaze_world::open_list(&mut shelf, toolchain, TRIPLE, &graph, &lock, &mut Member, &storage).unwrap_or_else(|e| panic!("{e}"));
-    let world = blaze_world::world(&graph, &lock, &listed, &mut Member, &NoFiles, &storage).unwrap_or_else(|e| panic!("{e}"));
+    let listed =
+        blaze_world::open_list(&mut shelf, toolchain, TRIPLE, &graph, &lock, &mut Member, &storage)
+            .unwrap_or_else(|e| panic!("{e}"));
+    let world = blaze_world::world(&graph, &lock, &listed, &mut Member, &NoFiles, &storage)
+        .unwrap_or_else(|e| panic!("{e}"));
     let (first, first_hits, first_puts, key) = command(&io, &world, toolchain, TOOL);
-    assert_eq!((first_hits, first_puts), (0, 1), "the first command walks once and puts the record");
+    assert_eq!(
+        (first_hits, first_puts),
+        (0, 1),
+        "the first command walks once and puts the record"
+    );
     let key = key.expect("the record's key");
     let (second, second_hits, second_puts, _) = command(&io, &world, toolchain, TOOL);
-    println!("FEATURES: first walked {first_puts}, second hit {second_hits} and walked {second_puts}; {} rows", second.len());
-    assert_eq!((second_hits, second_puts), (1, 0), "the second command reads the record and never walks");
+    println!(
+        "FEATURES: first walked {first_puts}, second hit {second_hits} and walked {second_puts}; {} rows",
+        second.len()
+    );
+    assert_eq!(
+        (second_hits, second_puts),
+        (1, 0),
+        "the second command reads the record and never walks"
+    );
     assert_eq!(first, second, "the record answers the walk's rows");
     // The toolchain's root names the record through one of its indexes (store/roots.rs).
     let named = with_store(&io, |_, _, lent| {
@@ -185,5 +213,9 @@ fn the_second_command_reads_the_library_features_record_and_never_walks() {
     assert!(named, "the record is kept under the toolchain's root, not swept by cleanup");
     // CONTROL: another tool is another key; the walk runs again.
     let (_, other_hits, other_puts, _) = command(&io, &world, toolchain, OTHER_TOOL);
-    assert_eq!((other_hits, other_puts), (0, 1), "CONTROL: under another tool the command walks again");
+    assert_eq!(
+        (other_hits, other_puts),
+        (0, 1),
+        "CONTROL: under another tool the command walks again"
+    );
 }

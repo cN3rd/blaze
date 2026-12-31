@@ -17,7 +17,10 @@ use alloc::format;
 use std::println;
 
 use blaze_lir::Ty;
-use blaze_typeck::{Adt, AdtKind, CtorKind, ExprId, Field, ItemKey, List, Name, PNode, PTy, PortableTys, UintTy, Variant};
+use blaze_typeck::{
+    Adt, AdtKind, CtorKind, ExprId, Field, ItemKey, List, Name, PNode, PTy, PortableTys, UintTy,
+    Variant,
+};
 
 use crate::drop_facts::needs_drop;
 use crate::layout::{LayoutCx, Layouts};
@@ -50,7 +53,13 @@ fn held_fixture(answers: bool) -> Fixture<HeldData> {
     let env = fixture_ok(types.intern(PNode::Tuple(fields)), "intern type");
     let state = StateShape { size: 16, align: 3, tag_offset: 8, tag_ty: Ty::I8 };
     let held_fields = [Field { name: Name(0), ty: param }];
-    let held = Variant { key: ItemKey(HELD.0 * 64), name: Name(0), ctor: CtorKind::Tuple, is_cold: false, fields: List { start: 0, len: 1 } };
+    let held = Variant {
+        key: ItemKey(HELD.0 * 64),
+        name: Name(0),
+        ctor: CtorKind::Tuple,
+        is_cold: false,
+        fields: List { start: 0, len: 1 },
+    };
     Fixture {
         adt: |f, key| {
             (key == HELD).then(|| Adt {
@@ -63,7 +72,9 @@ fn held_fixture(answers: bool) -> Fixture<HeldData> {
         },
         coroutine: |f, owner, ordinal| {
             (f.data.answers && owner == OWNER && ordinal == 0).then(|| CoroutineFacts {
-                types: f.data.types.view(), env: f.data.env, output: f.data.output,
+                types: f.data.types.view(),
+                env: f.data.env,
+                output: f.data.output,
             })
         },
         coroutine_state: |f, owner, ordinal, args, ground| {
@@ -73,7 +84,15 @@ fn held_fixture(answers: bool) -> Fixture<HeldData> {
             ));
             Ok((f.data.answers && owner == OWNER && ordinal == 0 && at_u64).then_some(f.data.state))
         },
-        ..Fixture::new(HeldData { types, env, output: param, state, answers, held_variants: [held], held_fields })
+        ..Fixture::new(HeldData {
+            types,
+            env,
+            output: param,
+            state,
+            answers,
+            held_variants: [held],
+            held_fields,
+        })
     }
 }
 
@@ -82,7 +101,8 @@ fn held_fixture(answers: bool) -> Fixture<HeldData> {
 fn held_record(from: &mut PortableTys<'_>) -> PTy {
     let wide = fixture_ok(from.intern(PNode::Uint(UintTy::U64)), "intern type");
     let args = fixture_ok(from.intern_list(&[wide]), "intern type list");
-    let fut = fixture_ok(from.intern(PNode::Coroutine { owner: OWNER, ordinal: 0, args }), "intern type");
+    let fut =
+        fixture_ok(from.intern(PNode::Coroutine { owner: OWNER, ordinal: 0, args }), "intern type");
     let held_args = fixture_ok(from.intern_list(&[fut]), "intern type list");
     fixture_ok(from.intern(PNode::Adt(HELD, held_args)), "intern type")
 }
@@ -108,39 +128,60 @@ fn an_async_future_held_in_a_struct_lays_out_and_drops_by_its_identity() {
     let mut from = PortableTys::new();
     let held = held_record(&mut from);
     let mut ground = PortableTys::new();
-    let g = crate::ground(from.view(), held, &[], &mut ground, &world).unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
+    let g = crate::ground(from.view(), held, &[], &mut ground, &world)
+        .unwrap_or_else(|error| panic!("the identity form was refused: {error}"));
 
     // The ground type: `Held<Coroutine { OWNER, 0, [u64] }>`.
-    let Ok(PNode::Adt(HELD, l)) = ground.view().node(g) else { panic!("`Held<..>` did not ground to `Held`") };
+    let Ok(PNode::Adt(HELD, l)) = ground.view().node(g) else {
+        panic!("`Held<..>` did not ground to `Held`")
+    };
     let fut = fixture_ok(ground.view().list(l), "read type list")[0];
     let Some(of) = coroutine_of(ground.view(), fut) else {
         panic!("the field is not a coroutine by identity");
     };
     assert_eq!((of.owner, of.ordinal), (OWNER, 0));
     let owner_args = fixture_ok(ground.view().list(of.owner_args), "read type list");
-    assert!(matches!(owner_args, [t] if matches!(ground.view().node(*t), Ok(PNode::Uint(UintTy::U64)))), "the owner's arguments are not `[u64]`");
+    assert!(
+        matches!(owner_args, [t] if matches!(ground.view().node(*t), Ok(PNode::Uint(UintTy::U64)))),
+        "the owner's arguments are not `[u64]`"
+    );
 
     // Layout: the struct of one field, the 16-byte state.
     let mut ls = Layouts::new();
-    let id = ls.of(g, &mut LayoutCx { ground: &mut ground, facts: &world }).unwrap_or_else(|error| panic!("`Held<future>` was refused: {error}"));
+    let id = ls
+        .of(g, &mut LayoutCx { ground: &mut ground, facts: &world })
+        .unwrap_or_else(|error| panic!("`Held<future>` was refused: {error}"));
     let row = *ls.get(id);
-    assert_eq!((row.size, row.align), (16, 3), "`Held<future>` is not the state's size and alignment");
+    assert_eq!(
+        (row.size, row.align),
+        (16, 3),
+        "`Held<future>` is not the state's size and alignment"
+    );
 
     // Drop: the coroutine needs drop; `Held`'s own `Drop` impl is asked by its type, once.
     let mut asked = 0u32;
-    let mut drop_impl = |t: PTy, tys: &mut PortableTys<'_>| -> Result<Option<ItemKey>, core::convert::Infallible> {
-        assert!(matches!(tys.view().node(t), Ok(PNode::Adt(HELD, _))), "a `Drop` impl asked of other than `Held`");
-        asked += 1;
-        Ok(None)
-    };
-    let needs = needs_drop(g, &mut ground, &world, None, &mut drop_impl).unwrap_or_else(|error| panic!("needs_drop refused `Held<future>`: {error}"));
-    assert!(needs, "`Held<future>` must need drop: its future's state is dropped by the coroutine's `drop`");
+    let mut drop_impl =
+        |t: PTy, tys: &mut PortableTys<'_>| -> Result<Option<ItemKey>, core::convert::Infallible> {
+            assert!(
+                matches!(tys.view().node(t), Ok(PNode::Adt(HELD, _))),
+                "a `Drop` impl asked of other than `Held`"
+            );
+            asked += 1;
+            Ok(None)
+        };
+    let needs = needs_drop(g, &mut ground, &world, None, &mut drop_impl)
+        .unwrap_or_else(|error| panic!("needs_drop refused `Held<future>`: {error}"));
+    assert!(
+        needs,
+        "`Held<future>` must need drop: its future's state is dropped by the coroutine's `drop`"
+    );
     assert_eq!(asked, 1, "`Held`'s `Drop` impl is asked once, by its own type");
 
     // Control 1: no facts for the identity, no layout: refused by name.
     let silent = held_fixture(false);
     let mut ground = PortableTys::new();
-    let g = crate::ground(from.view(), held, &[], &mut ground, &silent).unwrap_or_else(|error| panic!("grounding needs no facts: {error}"));
+    let g = crate::ground(from.view(), held, &[], &mut ground, &silent)
+        .unwrap_or_else(|error| panic!("grounding needs no facts: {error}"));
     let mut ls = Layouts::new();
     let refused = match ls.of(g, &mut LayoutCx { ground: &mut ground, facts: &silent }) {
         Ok(_) => panic!("a coroutine the world does not answer was laid out"),
@@ -163,7 +204,10 @@ fn an_async_future_held_in_a_struct_lays_out_and_drops_by_its_identity() {
         Ok(_) => panic!("a future named by its expression entered a ground table"),
         Err(error) => format!("{error}"),
     };
-    assert!(refused.contains("named by its expression"), "the refusal does not name the form: {refused}");
+    assert!(
+        refused.contains("named by its expression"),
+        "the refusal does not name the form: {refused}"
+    );
     println!(
         "held coroutine: Held<coroutine#0 of {:#x}<u64>> {} bytes align {}, needs drop, Drop asked {asked} time; unanswered facts refused; a future named by its expression refused",
         OWNER.0, row.size, row.align

@@ -6,26 +6,27 @@
 //! contract (`World::impls_of`): the impls whose self type has the shape, then the blanket ones,
 //! in key order, which is declaration order here.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::format;
 
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use blaze_ty::{ImplId, SelfShapeKey, TraitId, TraitImplIndex, TraitImplIndexBuilder};
 
 use crate::body::{
-    Arm, BindAnn, BodyPath, BodyView, CoroutineKind, Expr, FmtTrait, FmtUse, IntSuffix, Lit, Pat, Segment, Stmt,
+    Arm, BindAnn, BodyPath, BodyView, CoroutineKind, Expr, FmtTrait, FmtUse, IntSuffix, Lit, Pat,
+    Segment, Stmt,
 };
 use crate::ids::{
-    Edition, ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId, PathIdx, Range,
-    ScopeId, StmtId, UintTy,
+    Edition, ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId,
+    PathIdx, Range, ScopeId, StmtId, UintTy,
 };
 use crate::portable::{PNode, PTy, PTys, PortableTys};
 use crate::world::{
-    Adt, AdtKind, AssocItem, AssocKind, AssocParent, AssocTyDef, ConstHolds, ConstParams, CtorKind, Def, Fetch, Field, FnSig,
-    ArgsAfterSelf, Hidden, ImplHeader, Missing, PClause, PathRes, Predicates, Seal, Shape, TraitDef, TraitFlags, TypeAttrs, Variant,
-    World,
+    Adt, AdtKind, ArgsAfterSelf, AssocItem, AssocKind, AssocParent, AssocTyDef, ConstHolds,
+    ConstParams, CtorKind, Def, Fetch, Field, FnSig, Hidden, ImplHeader, Missing, PClause, PathRes,
+    Predicates, Seal, Shape, TraitDef, TraitFlags, TypeAttrs, Variant, World,
 };
 
 mod pats;
@@ -222,7 +223,11 @@ fn shape_of(t: PTys<'_>, p: PTy) -> Option<Shape> {
         PNode::ConstValue { .. } | PNode::ConstParam(_) => return None,
         PNode::Dynamic(l) => Shape::Dynamic(match t.list(l).ok().and_then(|r| r.first()) {
             Some(&f) => {
-                if let PNode::ExTrait(k, _) = *t.get(f)? { Some(k) } else { None }
+                if let PNode::ExTrait(k, _) = *t.get(f)? {
+                    Some(k)
+                } else {
+                    None
+                }
             }
             None => None,
         }),
@@ -244,7 +249,9 @@ fn index_key(shape: Shape) -> SelfShapeKey {
             IntTy::I64 => I::I64,
             IntTy::I128 => I::I128,
             IntTy::Bits(w) => {
-                let Some(int) = SubByteInt::signed(w.get()) else { panic!("invalid signed impl width {w:?}") };
+                let Some(int) = SubByteInt::signed(w.get()) else {
+                    panic!("invalid signed impl width {w:?}")
+                };
                 return K::sub_byte_int(int);
             }
         }),
@@ -256,7 +263,9 @@ fn index_key(shape: Shape) -> SelfShapeKey {
             UintTy::U64 => U::U64,
             UintTy::U128 => U::U128,
             UintTy::Bits(w) => {
-                let Some(int) = SubByteInt::unsigned(w.get()) else { panic!("invalid unsigned impl width {w:?}") };
+                let Some(int) = SubByteInt::unsigned(w.get()) else {
+                    panic!("invalid unsigned impl width {w:?}")
+                };
                 return K::sub_byte_int(int);
             }
         }),
@@ -279,7 +288,9 @@ fn index_key(shape: Shape) -> SelfShapeKey {
         Shape::Array => K::ARRAY,
         Shape::Slice => K::SLICE,
         Shape::Pat => K::PAT,
-        Shape::Adt(k) | Shape::Foreign(k) | Shape::FnDef(k) | Shape::Opaque(k) => K::nominal(crate::infer::item_key(k.0)),
+        Shape::Adt(k) | Shape::Foreign(k) | Shape::FnDef(k) | Shape::Opaque(k) => {
+            K::nominal(crate::infer::item_key(k.0))
+        }
         Shape::FnPtr(n) => K::fn_ptr(n),
         // The fixture erases closure identity, so all closures share one nominal bucket.
         Shape::Closure => K::nominal(crate::infer::item_key(0)),
@@ -441,7 +452,13 @@ impl Fx {
     }
 
     /// Declares a single parameter partial-borrow field view by field index slices.
-    pub fn set_param_field_view(&mut self, f: ItemKey, param_idx: u16, readable: &[u16], writable: &[u16]) {
+    pub fn set_param_field_view(
+        &mut self,
+        f: ItemKey,
+        param_idx: u16,
+        readable: &[u16],
+        writable: &[u16],
+    ) {
         use blaze_ty::view_ty::{FieldSet, FieldView};
         let view = FieldView::new(FieldSet::from_fields(readable), FieldSet::from_fields(writable));
         self.set_param_views(f, &[(param_idx, view)]);
@@ -478,7 +495,10 @@ impl Fx {
     /// Marks a const/static initializer, distinct from a const function body.
     pub fn set_const_initializer(&mut self, item: ItemKey) {
         let cur = self.attrs.iter().find(|(k, _)| *k == item).map_or(TypeAttrs(0), |&(_, a)| a);
-        self.set_attrs(item, TypeAttrs(cur.0 | TypeAttrs::CONST_BODY | TypeAttrs::CONST_INITIALIZER));
+        self.set_attrs(
+            item,
+            TypeAttrs(cur.0 | TypeAttrs::CONST_BODY | TypeAttrs::CONST_INITIALIZER),
+        );
     }
 
     /// Marks `item` with `#[rustc_do_not_const_check]`.
@@ -548,14 +568,25 @@ impl Fx {
         let params = &mut self.const_params[row].1;
         params.push((index, ty));
         params.sort_unstable_by_key(|&(i, _)| i);
-        let Some(&(_, sized)) = self.lang.iter().find(|(l, _)| *l == LangItem::Sized) else { return };
+        let Some(&(_, sized)) = self.lang.iter().find(|(l, _)| *l == LangItem::Sized) else {
+            return;
+        };
         let p = self.param(index);
         let implied = self.bound(sized, &[p]);
-        let ctors: Vec<ItemKey> = self.adts.iter().filter(|a| a.key == item).flat_map(|a| a.variants.iter().map(|v| v.key)).collect();
+        let ctors: Vec<ItemKey> = self
+            .adts
+            .iter()
+            .filter(|a| a.key == item)
+            .flat_map(|a| a.variants.iter().map(|v| v.key))
+            .collect();
         for r in self.impls.iter_mut().filter(|r| r.key == item) {
             r.clauses.retain(|c| *c != implied);
         }
-        for f in self.fns.iter_mut().filter(|f| f.key == item || f.container == Some(item) || ctors.contains(&f.key)) {
+        for f in self
+            .fns
+            .iter_mut()
+            .filter(|f| f.key == item || f.container == Some(item) || ctors.contains(&f.key))
+        {
             f.clauses.retain(|c| *c != implied);
         }
     }
@@ -759,9 +790,22 @@ impl Fx {
     /// A struct with named fields (generics `generics`), its name a path in scope.
     pub fn strukt(&mut self, name: &str, generics: u32, fields: &[(&str, PTy)]) -> ItemKey {
         let key = self.key(name);
-        let fields: Vec<Field> = fields.iter().map(|&(n, ty)| Field { name: Name::of(n), ty }).collect();
-        let v = Variant { key, name: Name::of(name), ctor: CtorKind::Braces, is_cold: false, fields: List { start: 0, len: ordinal(fields.len()) } };
-        self.adts.push(AdtRow { key, kind: AdtKind::Struct, generics, variants: Vec::from([v]), fields });
+        let fields: Vec<Field> =
+            fields.iter().map(|&(n, ty)| Field { name: Name::of(n), ty }).collect();
+        let v = Variant {
+            key,
+            name: Name::of(name),
+            ctor: CtorKind::Braces,
+            is_cold: false,
+            fields: List { start: 0, len: ordinal(fields.len()) },
+        };
+        self.adts.push(AdtRow {
+            key,
+            kind: AdtKind::Struct,
+            generics,
+            variants: Vec::from([v]),
+            fields,
+        });
         self.paths.push((Vec::from([Name::of(name)]), Def::Adt(key)));
         key
     }
@@ -800,7 +844,11 @@ impl Fx {
         let key = self.key(name);
         let params: Vec<PTy> = (0..generics).map(|i| self.param(i)).collect();
         let self_ty = self.adt(key, &params);
-        let fields: Vec<Field> = tys.iter().enumerate().map(|(j, &ty)| Field { name: Name::of_index(ordinal(j)), ty }).collect();
+        let fields: Vec<Field> = tys
+            .iter()
+            .enumerate()
+            .map(|(j, &ty)| Field { name: Name::of_index(ordinal(j)), ty })
+            .collect();
         let ctor = if tys.is_empty() { CtorKind::Unit } else { CtorKind::Tuple };
         let vkey = match ctor {
             CtorKind::Tuple => self.key(name),
@@ -824,8 +872,20 @@ impl Fx {
                 clauses,
             });
         }
-        let v = Variant { key: vkey, name: Name::of(name), ctor, is_cold: false, fields: List { start: 0, len: ordinal(fields.len()) } };
-        self.adts.push(AdtRow { key, kind: AdtKind::Struct, generics, variants: Vec::from([v]), fields });
+        let v = Variant {
+            key: vkey,
+            name: Name::of(name),
+            ctor,
+            is_cold: false,
+            fields: List { start: 0, len: ordinal(fields.len()) },
+        };
+        self.adts.push(AdtRow {
+            key,
+            kind: AdtKind::Struct,
+            generics,
+            variants: Vec::from([v]),
+            fields,
+        });
         key
     }
 
@@ -833,7 +893,12 @@ impl Fx {
     /// variant), its name a path in scope and each variant `Enum::Variant`. Each tuple
     /// variant's ctor is a fn (`fn_sig`: the enum's generics as its own, the fields as inputs,
     /// the enum as output). Returns the enum and its variants' keys.
-    pub fn enum_(&mut self, name: &str, generics: u32, variants: &[(&str, &[PTy])]) -> (ItemKey, Vec<ItemKey>) {
+    pub fn enum_(
+        &mut self,
+        name: &str,
+        generics: u32,
+        variants: &[(&str, &[PTy])],
+    ) -> (ItemKey, Vec<ItemKey>) {
         let key = self.key(name);
         let params: Vec<PTy> = (0..generics).map(|i| self.param(i)).collect();
         let self_ty = self.adt(key, &params);
@@ -847,15 +912,30 @@ impl Fx {
                 fields.push(Field { name: Name::of_index(ordinal(j)), ty });
             }
             let ctor = if tys.is_empty() { CtorKind::Unit } else { CtorKind::Tuple };
-            vs.push(Variant { key: vkey, name: Name::of(vname), ctor, is_cold: false, fields: List { start, len: ordinal(tys.len()) } });
+            vs.push(Variant {
+                key: vkey,
+                name: Name::of(vname),
+                ctor,
+                is_cold: false,
+                fields: List { start, len: ordinal(tys.len()) },
+            });
             if !tys.is_empty() {
                 let mut clauses = Vec::new();
                 self.implied_sized(0, generics, &mut clauses);
-                self.fns.push(FnRow { fn_mode: crate::FnMode::Exec, key: vkey, name: Name::of(vname), container: None, parent: 0, own: generics, anon: 0, self_param: false,
-                header: FnPtrHeader::RUST,
-                inputs: tys.to_vec(),
-                output: self_ty,
-                clauses, });
+                self.fns.push(FnRow {
+                    fn_mode: crate::FnMode::Exec,
+                    key: vkey,
+                    name: Name::of(vname),
+                    container: None,
+                    parent: 0,
+                    own: generics,
+                    anon: 0,
+                    self_param: false,
+                    header: FnPtrHeader::RUST,
+                    inputs: tys.to_vec(),
+                    output: self_ty,
+                    clauses,
+                });
             }
             let def = Def::Ctor { adt: key, variant: ordinal(i), kind: ctor };
             self.paths.push((Vec::from([Name::of(name), Name::of(vname)]), def));
@@ -867,7 +947,12 @@ impl Fx {
     }
 
     /// An enum supporting unit, tuple, and struct variants (`(name, ctor_kind, &[(field_name, ty)])`).
-    pub fn enum_full(&mut self, name: &str, generics: u32, variants: &[(&str, CtorKind, &[(&str, PTy)])]) -> (ItemKey, Vec<ItemKey>) {
+    pub fn enum_full(
+        &mut self,
+        name: &str,
+        generics: u32,
+        variants: &[(&str, CtorKind, &[(&str, PTy)])],
+    ) -> (ItemKey, Vec<ItemKey>) {
         let key = self.key(name);
         let params: Vec<PTy> = (0..generics).map(|i| self.param(i)).collect();
         let self_ty = self.adt(key, &params);
@@ -880,7 +965,13 @@ impl Fx {
             for &(fname, ty) in fs {
                 fields.push(Field { name: Name::of(fname), ty });
             }
-            vs.push(Variant { key: vkey, name: Name::of(vname), ctor, is_cold: false, fields: List { start, len: ordinal(fs.len()) } });
+            vs.push(Variant {
+                key: vkey,
+                name: Name::of(vname),
+                ctor,
+                is_cold: false,
+                fields: List { start, len: ordinal(fs.len()) },
+            });
             if ctor == CtorKind::Tuple {
                 let mut clauses = Vec::new();
                 self.implied_sized(0, generics, &mut clauses);
@@ -914,10 +1005,16 @@ impl Fx {
         let e = self.param(1);
         let (option, _) = self.enum_("Option", 1, &[("Some", &[t]), ("None", &[])]);
         if omit != Some(LangItem::OptionSome) {
-            self.lang_def(LangItem::OptionSome, Def::Ctor { adt: option, variant: 0, kind: CtorKind::Tuple });
+            self.lang_def(
+                LangItem::OptionSome,
+                Def::Ctor { adt: option, variant: 0, kind: CtorKind::Tuple },
+            );
         }
         if omit != Some(LangItem::OptionNone) {
-            self.lang_def(LangItem::OptionNone, Def::Ctor { adt: option, variant: 1, kind: CtorKind::Unit });
+            self.lang_def(
+                LangItem::OptionNone,
+                Def::Ctor { adt: option, variant: 1, kind: CtorKind::Unit },
+            );
         }
         let receiver = self.adt(option, &[t]);
         let output = self.adt(result, &[t, e]);
@@ -947,16 +1044,42 @@ impl Fx {
 
     /// A trait with `generics` parameters (`Self` included), its supertraits (over `Self` as
     /// `Param(0)`) and its associated types.
-    pub fn tr(&mut self, name: &str, generics: u32, supers: Vec<PClause>, assoc: &[&str]) -> ItemKey {
+    pub fn tr(
+        &mut self,
+        name: &str,
+        generics: u32,
+        supers: Vec<PClause>,
+        assoc: &[&str],
+    ) -> ItemKey {
         let key = self.key(name);
         let dyn_members = assoc
             .iter()
-            .map(|&n| crate::dyn_compat::MemberFacts { name: Name::of(n), shape: crate::dyn_compat::MemberShape::Type { generic: false } })
+            .map(|&n| crate::dyn_compat::MemberFacts {
+                name: Name::of(n),
+                shape: crate::dyn_compat::MemberShape::Type { generic: false },
+            })
             .collect();
-        let assoc = assoc.iter().map(|&n| AssocTyDef { name: Name::of(n), item: ItemKey(crate::infer::assoc_def(key, Name::of(n))), default: None }).collect();
+        let assoc = assoc
+            .iter()
+            .map(|&n| AssocTyDef {
+                name: Name::of(n),
+                item: ItemKey(crate::infer::assoc_def(key, Name::of(n))),
+                default: None,
+            })
+            .collect();
         let mut defaults = Vec::new();
         defaults.resize(crate::u32_to_usize(generics.saturating_sub(1)), None);
-        self.traits.push(TraitRow { key, generics, lang: None, auto: false, flags: TraitFlags::default(), supers, assoc, dyn_members, defaults });
+        self.traits.push(TraitRow {
+            key,
+            generics,
+            lang: None,
+            auto: false,
+            flags: TraitFlags::default(),
+            supers,
+            assoc,
+            dyn_members,
+            defaults,
+        });
         self.paths.push((Vec::from([Name::of(name)]), Def::Trait(key)));
         key
     }
@@ -1024,14 +1147,30 @@ impl Fx {
 
     /// A free fn: `own` generics, inputs, output, where-clauses (each own parameter's implied
     /// `Sized` is added when the world has `Sized`).
-    pub fn func(&mut self, name: &str, own: u32, inputs: &[PTy], output: PTy, mut clauses: Vec<PClause>) -> ItemKey {
+    pub fn func(
+        &mut self,
+        name: &str,
+        own: u32,
+        inputs: &[PTy],
+        output: PTy,
+        mut clauses: Vec<PClause>,
+    ) -> ItemKey {
         let key = self.key(name);
         self.implied_sized(0, own, &mut clauses);
-        self.fns.push(FnRow { fn_mode: crate::FnMode::Exec, key, name: Name::of(name), container: None, parent: 0, own, anon: 0, self_param: false,
-        header: FnPtrHeader::RUST,
-        inputs: inputs.to_vec(),
-        output,
-        clauses, });
+        self.fns.push(FnRow {
+            fn_mode: crate::FnMode::Exec,
+            key,
+            name: Name::of(name),
+            container: None,
+            parent: 0,
+            own,
+            anon: 0,
+            self_param: false,
+            header: FnPtrHeader::RUST,
+            inputs: inputs.to_vec(),
+            output,
+            clauses,
+        });
         self.paths.push((Vec::from([Name::of(name)]), Def::Fn(key)));
         key
     }
@@ -1052,7 +1191,14 @@ impl Fx {
 
     /// A method of trait `tr` (its parameters first, `Self` as `Param(0)`); its predicates are
     /// `Self: Trait<..>` and its own.
-    pub fn trait_fn(&mut self, tr: ItemKey, name: &str, self_param: bool, inputs: &[PTy], output: PTy) -> ItemKey {
+    pub fn trait_fn(
+        &mut self,
+        tr: ItemKey,
+        name: &str,
+        self_param: bool,
+        inputs: &[PTy],
+        output: PTy,
+    ) -> ItemKey {
         self.trait_fn_own(tr, name, self_param, 0, inputs, output, Vec::new())
     }
 
@@ -1075,15 +1221,27 @@ impl Fx {
         let me = self.bound(tr, &ps);
         let facts = self.fn_facts(self_param, own, inputs, output, &own_clauses);
         if let Some(t) = self.traits.iter_mut().find(|t| t.key == tr) {
-            t.dyn_members.push(crate::dyn_compat::MemberFacts { name: Name::of(name), shape: crate::dyn_compat::MemberShape::Fn(facts) });
+            t.dyn_members.push(crate::dyn_compat::MemberFacts {
+                name: Name::of(name),
+                shape: crate::dyn_compat::MemberShape::Fn(facts),
+            });
         }
         let mut clauses = Vec::from([me]);
         clauses.extend(own_clauses);
-        self.fns.push(FnRow { fn_mode: crate::FnMode::Exec, key, name: Name::of(name), container: Some(tr), parent: generics, own, anon: 0, self_param,
-        header: FnPtrHeader::RUST,
-        inputs: inputs.to_vec(),
-        output,
-        clauses, });
+        self.fns.push(FnRow {
+            fn_mode: crate::FnMode::Exec,
+            key,
+            name: Name::of(name),
+            container: Some(tr),
+            parent: generics,
+            own,
+            anon: 0,
+            self_param,
+            header: FnPtrHeader::RUST,
+            inputs: inputs.to_vec(),
+            output,
+            clauses,
+        });
         key
     }
 
@@ -1091,7 +1249,14 @@ impl Fx {
     /// (`Self`, `&Self`, `&mut Self`, `Box<Self>` once `Box` is the `owned_box` lang item;
     /// anything else is `Other`), `Self` anywhere after it (a
     /// projection's self type counts too: no case here writes one), and an own `Self: Sized`.
-    fn fn_facts(&mut self, self_param: bool, own: u32, inputs: &[PTy], output: PTy, own_clauses: &[PClause]) -> crate::dyn_compat::FnFacts {
+    fn fn_facts(
+        &mut self,
+        self_param: bool,
+        own: u32,
+        inputs: &[PTy],
+        output: PTy,
+        own_clauses: &[PClause],
+    ) -> crate::dyn_compat::FnFacts {
         use crate::dyn_compat::Receiver;
         let view = self.t.view();
         let is_self = |t: PTy| view.node(t).is_ok_and(|n| n == PNode::Param(0));
@@ -1103,7 +1268,8 @@ impl Fx {
             (true, Some(Ok(PNode::Ref(Mutbl::Mut, p)))) if is_self(p) => Receiver::RefMut,
             // `self: Box<Self>`, with `Box` the `owned_box` lang ADT.
             (true, Some(Ok(PNode::Adt(k, l))))
-                if Some(k) == owned_box && view.list(l).is_ok_and(|a| a.first().is_some_and(|&t| is_self(t))) =>
+                if Some(k) == owned_box
+                    && view.list(l).is_ok_and(|a| a.first().is_some_and(|&t| is_self(t))) =>
             {
                 Receiver::Box
             }
@@ -1181,7 +1347,9 @@ impl Fx {
 
     /// Drops the implied `Param(i): Sized` of free fn `f`: `fn f<T: ?Sized>`.
     pub fn unsized_fn_param(&mut self, f: ItemKey, i: u32) {
-        let Some(&(_, sized)) = self.lang.iter().find(|(l, _)| *l == LangItem::Sized) else { return };
+        let Some(&(_, sized)) = self.lang.iter().find(|(l, _)| *l == LangItem::Sized) else {
+            return;
+        };
         let p = self.param(i);
         let c = self.bound(sized, &[p]);
         self.fn_row_mut(f).clauses.retain(|x| *x != c);
@@ -1190,7 +1358,13 @@ impl Fx {
     /// The world's answers to `adt` and `fn_sig`, for a consumer outside the checker that
     /// builds checked bodies (blaze-build's trait-object tests). Call after `finish`.
     pub fn adt_of(&self, item: ItemKey) -> Option<Adt<'_>> {
-        self.adt_row(item).map(|a| Adt { kind: a.kind, generics: a.generics, variants: &a.variants, fields: &a.fields, types: self.t.view() })
+        self.adt_row(item).map(|a| Adt {
+            kind: a.kind,
+            generics: a.generics,
+            variants: &a.variants,
+            fields: &a.fields,
+            types: self.t.view(),
+        })
     }
 
     #[cfg(test)]
@@ -1208,10 +1382,15 @@ impl Fx {
     }
 
     pub fn set_param_name_texts(&mut self, item: ItemKey, names: &[Option<&str>]) {
-        let (keys, flags) = names.iter().map(|&name| (
-            name.map(|text| Name::of(crate::rules::call_args::parameter_text(text))),
-            name.is_some_and(crate::rules::call_args::is_positional_opt_out_name),
-        )).unzip();
+        let (keys, flags) = names
+            .iter()
+            .map(|&name| {
+                (
+                    name.map(|text| Name::of(crate::rules::call_args::parameter_text(text))),
+                    name.is_some_and(crate::rules::call_args::is_positional_opt_out_name),
+                )
+            })
+            .unzip();
         self.param_names.insert(item, keys);
         self.param_positional_opt_out.insert(item, flags);
     }
@@ -1239,25 +1418,33 @@ impl Fx {
 
     pub fn sig_of(&self, item: ItemKey) -> Option<FnSig<'_>> {
         let capabilities = self.fn_using.get(&item);
-        self.fn_row(item).map(|f| FnSig { fn_mode: f.fn_mode, parent_count: f.parent, own_count: f.own, declared_count: f.own - f.anon, self_param: f.self_param,
-        header: f.header,
-        c_variadic: false,
-        legacy_const_generics: self.legacy_of(item),
-        using_params: capabilities.map_or(&[], Vec::as_slice),
-        explicit_empty_using: capabilities.is_some_and(Vec::is_empty),
-        return_region: self.return_region_of(item),
-        return_regions: &[],
-        param_regions: &[],
-        param_views: self.param_views_of(item),
-        inputs: &f.inputs,
-        output: f.output,
-        types: self.t.view(), })
+        self.fn_row(item).map(|f| FnSig {
+            fn_mode: f.fn_mode,
+            parent_count: f.parent,
+            own_count: f.own,
+            declared_count: f.own - f.anon,
+            self_param: f.self_param,
+            header: f.header,
+            c_variadic: false,
+            legacy_const_generics: self.legacy_of(item),
+            using_params: capabilities.map_or(&[], Vec::as_slice),
+            explicit_empty_using: capabilities.is_some_and(Vec::is_empty),
+            return_region: self.return_region_of(item),
+            return_regions: &[],
+            param_regions: &[],
+            param_views: self.param_views_of(item),
+            inputs: &f.inputs,
+            output: f.output,
+            types: self.t.view(),
+        })
     }
 
     /// Drops the implied `Param(i): Sized` of impl `imp`: `impl<T: ?Sized>`. Call before the
     /// impl's fns, which copy its clauses.
     pub fn unsized_param(&mut self, imp: ItemKey, i: u32) {
-        let Some(&(_, sized)) = self.lang.iter().find(|(l, _)| *l == LangItem::Sized) else { return };
+        let Some(&(_, sized)) = self.lang.iter().find(|(l, _)| *l == LangItem::Sized) else {
+            return;
+        };
         let p = self.param(i);
         let c = self.bound(sized, &[p]);
         self.impl_row_mut(imp).clauses.retain(|x| *x != c);
@@ -1284,14 +1471,25 @@ impl Fx {
                 let with_self = self.list(&with_self);
                 let args = match ArgsAfterSelf::split(self.t.view(), with_self, self_ty) {
                     Ok(args) => args,
-                    Err(error) => panic!("invalid Self argument for fixture trait {t:?}: {error:?}"),
+                    Err(error) => {
+                        panic!("invalid Self argument for fixture trait {t:?}: {error:?}")
+                    }
                 };
                 (Some(t), args)
             }
             None => (None, ArgsAfterSelf::NONE),
         };
         let assoc = assoc.iter().map(|&(n, t)| (Name::of(n), t)).collect();
-        self.impls.push(ImplRow { key, generics, self_ty, trait_: tr, trait_args, assoc, clauses, polarity: crate::world::ImplPolarity::Positive });
+        self.impls.push(ImplRow {
+            key,
+            generics,
+            self_ty,
+            trait_: tr,
+            trait_args,
+            assoc,
+            clauses,
+            polarity: crate::world::ImplPolarity::Positive,
+        });
         key
     }
 
@@ -1323,7 +1521,14 @@ impl Fx {
     }
 
     /// A method of impl `imp` (the impl's parameters first); its predicates are the impl's.
-    pub fn impl_fn(&mut self, imp: ItemKey, name: &str, self_param: bool, inputs: &[PTy], output: PTy) -> ItemKey {
+    pub fn impl_fn(
+        &mut self,
+        imp: ItemKey,
+        name: &str,
+        self_param: bool,
+        inputs: &[PTy],
+        output: PTy,
+    ) -> ItemKey {
         self.impl_fn_own(imp, name, self_param, 0, inputs, output, Vec::new())
     }
 
@@ -1355,7 +1560,11 @@ impl Fx {
 
     /// The associated-item kind of the fn row `f`.
     fn assoc_kind(&self, f: &FnRow) -> AssocKind {
-        if self.consts.contains(&f.key) { AssocKind::Const } else { AssocKind::Fn { self_param: f.self_param } }
+        if self.consts.contains(&f.key) {
+            AssocKind::Const
+        } else {
+            AssocKind::Fn { self_param: f.self_param }
+        }
     }
 
     /// [`Fx::impl_fn`] with `own` generics of its own (after the impl's) and their
@@ -1374,11 +1583,20 @@ impl Fx {
         let row = self.impl_row_mut(imp);
         let (parent, mut clauses) = (row.generics, row.clauses.clone());
         clauses.extend(own_clauses);
-        self.fns.push(FnRow { fn_mode: crate::FnMode::Exec, key, name: Name::of(name), container: Some(imp), parent, own, anon: 0, self_param,
-        header: FnPtrHeader::RUST,
-        inputs: inputs.to_vec(),
-        output,
-        clauses, });
+        self.fns.push(FnRow {
+            fn_mode: crate::FnMode::Exec,
+            key,
+            name: Name::of(name),
+            container: Some(imp),
+            parent,
+            own,
+            anon: 0,
+            self_param,
+            header: FnPtrHeader::RUST,
+            inputs: inputs.to_vec(),
+            output,
+            clauses,
+        });
         key
     }
 
@@ -1431,8 +1649,16 @@ impl Fx {
                 }
                 (None, Some(s)) => {
                     for f in self.fns.iter().filter(|f| f.container == Some(k)) {
-                        let kind = if self.consts.contains(&f.key) { AssocKind::Const } else { AssocKind::Fn { self_param: f.self_param } };
-                        self.inherent.entry((s, f.name)).or_default().push(AssocItem { container: k, item: f.key, kind });
+                        let kind = if self.consts.contains(&f.key) {
+                            AssocKind::Const
+                        } else {
+                            AssocKind::Fn { self_param: f.self_param }
+                        };
+                        self.inherent.entry((s, f.name)).or_default().push(AssocItem {
+                            container: k,
+                            item: f.key,
+                            kind,
+                        });
                     }
                 }
                 (None, None) => panic!("an inherent impl on a parameter"),
@@ -1444,14 +1670,20 @@ impl Fx {
         let key = |id: &ImplId| rows[crate::u32_to_usize(id.0)].0;
         for (&(tr, s), keys) in &mut self.buckets {
             let hits = index.lookup(traits[&tr], index_key(s));
-            keys.extend(hits.exact.iter().filter(|id| rows[crate::u32_to_usize(id.0)].2 == Some(s)).map(key));
+            keys.extend(
+                hits.exact
+                    .iter()
+                    .filter(|id| rows[crate::u32_to_usize(id.0)].2 == Some(s))
+                    .map(key),
+            );
             keys.extend(hits.blanket.iter().map(key));
         }
         for (tr, id) in traits {
             for s in [Shape::Param, Shape::AnyInt, Shape::AnyFloat] {
                 let hits = index.lookup(id, index_key(s));
                 if !hits.exact.is_empty() || (s == Shape::Param && !hits.blanket.is_empty()) {
-                    self.buckets.insert((tr, s), hits.exact.iter().chain(hits.blanket).map(key).collect());
+                    self.buckets
+                        .insert((tr, s), hits.exact.iter().chain(hits.blanket).map(key).collect());
                 }
             }
         }
@@ -1527,7 +1759,11 @@ impl World for Fx {
         Ok(self.param_positional_opt_out.get(&item).map(Vec::as_slice))
     }
 
-    fn fn_param_callables(&self, _: Seal, item: ItemKey) -> Fetch<&[Option<blaze_ty::CallableCapture>]> {
+    fn fn_param_callables(
+        &self,
+        _: Seal,
+        item: ItemKey,
+    ) -> Fetch<&[Option<blaze_ty::CallableCapture>]> {
         Ok(self.param_callables.get(&item).map_or(&[], Vec::as_slice))
     }
 
@@ -1586,15 +1822,15 @@ impl World for Fx {
 
     fn impl_header(&self, _: Seal, item: ItemKey) -> Fetch<Option<ImplHeader<'_>>> {
         Ok(self.impl_row(item).map(|i| ImplHeader {
-                    generics: i.generics,
-                    self_ty: i.self_ty,
-                    trait_: i.trait_,
-                    trait_args: i.trait_args,
-                    assoc_types: &i.assoc,
-                    types: self.t.view(),
-                    polarity: i.polarity,
-                    regions: None,
-                }))
+            generics: i.generics,
+            self_ty: i.self_ty,
+            trait_: i.trait_,
+            trait_args: i.trait_args,
+            assoc_types: &i.assoc,
+            types: self.t.view(),
+            polarity: i.polarity,
+            regions: None,
+        }))
     }
 
     fn inherent(&self, _: Seal, shape: Shape, name: Name) -> Fetch<&[AssocItem]> {
@@ -1617,7 +1853,13 @@ impl World for Fx {
         Ok(&self.in_scope)
     }
 
-    fn resolve_path(&self, _: Seal, _: ScopeId, _: PathIdx, segments: &[Name]) -> Fetch<crate::path_miss::PathAnswer> {
+    fn resolve_path(
+        &self,
+        _: Seal,
+        _: ScopeId,
+        _: PathIdx,
+        segments: &[Name],
+    ) -> Fetch<crate::path_miss::PathAnswer> {
         // The longest prefix of `segments` that names an item; with none, not even the first
         // segment alone names one: the miss is the first segment's.
         for n in (1..=segments.len()).rev() {
@@ -1656,19 +1898,31 @@ impl World for Fx {
         Ok(self.foreign.contains(&caller) == self.foreign.contains(&item))
     }
 
-    fn const_call(&self, _: Seal, caller: ItemKey, callee: ItemKey) -> Fetch<crate::world::ConstCallStatus> {
+    fn const_call(
+        &self,
+        _: Seal,
+        caller: ItemKey,
+        callee: ItemKey,
+    ) -> Fetch<crate::world::ConstCallStatus> {
         use crate::world::ConstCallStatus;
         if self.withheld.contains(&crate::world::Question::ConstCall(callee)) {
             return Err(Missing);
         }
         // Tuple struct and tuple variant constructors are always const.
-        if self.adts.iter().any(|a| a.variants.iter().any(|v| v.key == callee && v.ctor == CtorKind::Tuple)) {
+        if self
+            .adts
+            .iter()
+            .any(|a| a.variants.iter().any(|v| v.key == callee && v.ctor == CtorKind::Tuple))
+        {
             return Ok(ConstCallStatus::Allowed);
         }
-        if self.non_const_fns.contains(&callee) || (self.const_strict && !self.const_fns.contains(&callee)) {
+        if self.non_const_fns.contains(&callee)
+            || (self.const_strict && !self.const_fns.contains(&callee))
+        {
             return Ok(ConstCallStatus::NotConst);
         }
-        if let Some(&(_, feat, implied)) = self.const_unstable.iter().find(|(k, _, _)| *k == callee) {
+        if let Some(&(_, feat, implied)) = self.const_unstable.iter().find(|(k, _, _)| *k == callee)
+        {
             let allows_owner = self.allow_const_fn_unstable.contains(&(caller, feat))
                 || implied.is_some_and(|g| self.allow_const_fn_unstable.contains(&(caller, g)));
             let allows_crate = self.crate_features.contains(&feat)
@@ -1682,31 +1936,59 @@ impl World for Fx {
     }
 
     fn opaque_hidden(&self, _: Seal, item: ItemKey) -> Fetch<Option<Hidden<'_>>> {
-        Ok(self.hidden.iter().find(|r| r.0 == item).map(|r| Hidden { ty: r.1, types: self.t.view() }))
+        Ok(self
+            .hidden
+            .iter()
+            .find(|r| r.0 == item)
+            .map(|r| Hidden { ty: r.1, types: self.t.view() }))
     }
     /// The [`Fx::coroutines`] row: the facts another body's check recorded.
-    fn coroutine(&self, _: Seal, owner: ItemKey, ordinal: u32) -> Fetch<Option<crate::world::CoroutineFacts<'_>>> {
-        Ok(self.coroutines.iter().find(|r| r.0 == owner && r.1 == ordinal).map(|r| crate::world::CoroutineFacts {
-            output: r.2,
-            interior: r.3,
-            types: self.t.view(),
-            is: if self.provisional_coroutines.contains(&(owner, ordinal)) { crate::world::InteriorIs::Superset } else { crate::world::InteriorIs::Exact },
+    fn coroutine(
+        &self,
+        _: Seal,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Fetch<Option<crate::world::CoroutineFacts<'_>>> {
+        Ok(self.coroutines.iter().find(|r| r.0 == owner && r.1 == ordinal).map(|r| {
+            crate::world::CoroutineFacts {
+                output: r.2,
+                interior: r.3,
+                types: self.t.view(),
+                is: if self.provisional_coroutines.contains(&(owner, ordinal)) {
+                    crate::world::InteriorIs::Superset
+                } else {
+                    crate::world::InteriorIs::Exact
+                },
+            }
         }))
     }
     /// The [`Fx::closures`] row: the facts another body's check recorded.
-    fn closure(&self, _: Seal, owner: ItemKey, ordinal: u32) -> Fetch<Option<crate::world::ClosureFacts<'_>>> {
-        Ok(self.closures.iter().find(|r| r.0 == owner && r.1 == ordinal).map(|r| crate::world::ClosureFacts {
-            kind: r.2,
-            sig: r.3,
-            types: self.t.view(),
-        }))
+    fn closure(
+        &self,
+        _: Seal,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Fetch<Option<crate::world::ClosureFacts<'_>>> {
+        Ok(self
+            .closures
+            .iter()
+            .find(|r| r.0 == owner && r.1 == ordinal)
+            .map(|r| crate::world::ClosureFacts { kind: r.2, sig: r.3, types: self.t.view() }))
     }
-    fn closure_with_captures(&self, seal: Seal, owner: ItemKey, ordinal: u32) -> Fetch<Option<(crate::world::ClosureFacts<'_>, Option<PTy>)>> {
+    fn closure_with_captures(
+        &self,
+        seal: Seal,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Fetch<Option<(crate::world::ClosureFacts<'_>, Option<PTy>)>> {
         let env = self.closure_capture.filter(|r| r.0 == owner && r.1 == ordinal).map(|r| r.2);
         self.closure(seal, owner, ordinal).map(|row| row.map(|call| (call, env)))
     }
     fn intrinsic_name(&self, _: Seal, item: ItemKey) -> Fetch<Option<Name>> {
-        let intrinsic = self.attrs.iter().any(|&(key, attrs)| key == item && attrs.0 & TypeAttrs::INTRINSIC != 0);
+        let intrinsic = self
+            .attrs
+            .iter()
+            .any(|&(key, attrs)| key == item && attrs.0 & TypeAttrs::INTRINSIC != 0);
         Ok(self.fn_row(item).filter(|_| intrinsic).map(|row| row.name))
     }
     fn attrs(&self, _: Seal, item: ItemKey) -> Fetch<TypeAttrs> {
@@ -1717,7 +1999,9 @@ impl World for Fx {
             return Ok(a);
         }
         Ok(match self.adt_row(item) {
-            Some(a) if a.kind == AdtKind::Enum => TypeAttrs(0).with_discr(crate::world::DiscrRepr::Int(IntTy::Isize)),
+            Some(a) if a.kind == AdtKind::Enum => {
+                TypeAttrs(0).with_discr(crate::world::DiscrRepr::Int(IntTy::Isize))
+            }
             Some(_) | None => TypeAttrs(0),
         })
     }
@@ -1740,33 +2024,64 @@ impl World for Fx {
 
     fn assoc_parent(&self, _: Seal, item: ItemKey) -> Fetch<Option<AssocParent>> {
         Ok(self.fn_row(item).and_then(|f| {
-            f.container.map(|c| AssocParent { container: c, name: f.name, kind: self.assoc_kind(f) })
+            f.container.map(|c| AssocParent {
+                container: c,
+                name: f.name,
+                kind: self.assoc_kind(f),
+            })
         }))
     }
 
-    fn const_holds(&self, _: Seal, cond: ItemKey, args: &[PTy], types: PTys<'_>) -> Fetch<ConstHolds> {
+    fn const_holds(
+        &self,
+        _: Seal,
+        cond: ItemKey,
+        args: &[PTy],
+        types: PTys<'_>,
+    ) -> Fetch<ConstHolds> {
         let &(_, value) = self.conditions.iter().find(|(k, _)| *k == cond).ok_or(Missing)?;
-        let nodes: Vec<PNode> = args.iter().map(|&a| {
-            let Some(&node) = types.get(a) else { panic!("unknown argument {a:?} of condition {cond:?}") };
-            node
-        }).collect();
+        let nodes: Vec<PNode> = args
+            .iter()
+            .map(|&a| {
+                let Some(&node) = types.get(a) else {
+                    panic!("unknown argument {a:?} of condition {cond:?}")
+                };
+                node
+            })
+            .collect();
         Ok(value(&nodes))
     }
 
     fn const_params(&self, _: Seal, item: ItemKey) -> Fetch<ConstParams<'_>> {
-        let params = self.const_params.iter().find(|(k, _)| *k == item).map(|(_, p)| p.as_slice()).unwrap_or_default();
+        let params = self
+            .const_params
+            .iter()
+            .find(|(k, _)| *k == item)
+            .map(|(_, p)| p.as_slice())
+            .unwrap_or_default();
         Ok(ConstParams { params, types: self.t.view() })
     }
 
-    fn assoc_generics(&self, _: Seal, trait_: ItemKey, name: Name) -> Fetch<Option<crate::world::AssocGenerics>> {
-        let Some(t) = self.traits.iter().find(|t| t.key == trait_ && t.assoc.iter().any(|a| a.name == name)) else { return Ok(None) };
+    fn assoc_generics(
+        &self,
+        _: Seal,
+        trait_: ItemKey,
+        name: Name,
+    ) -> Fetch<Option<crate::world::AssocGenerics>> {
+        let Some(t) =
+            self.traits.iter().find(|t| t.key == trait_ && t.assoc.iter().any(|a| a.name == name))
+        else {
+            return Ok(None);
+        };
         let item = ItemKey(crate::infer::assoc_def(trait_, name));
         let own = self.assoc_generics.iter().find(|(k, _)| *k == item).map_or(0, |&(_, n)| n);
         Ok(Some(crate::world::AssocGenerics { parent: t.generics, own }))
     }
 
     fn type_alias(&self, _: Seal, item: ItemKey) -> Fetch<Option<crate::world::AliasDef<'_>>> {
-        Ok(self.type_aliases.iter().find(|(k, ..)| *k == item).map(|&(_, generics, ty)| crate::world::AliasDef { generics, defaults: &[], ty, types: self.t.view() }))
+        Ok(self.type_aliases.iter().find(|(k, ..)| *k == item).map(|&(_, generics, ty)| {
+            crate::world::AliasDef { generics, defaults: &[], ty, types: self.t.view() }
+        }))
     }
 }
 
@@ -1896,7 +2211,8 @@ impl Bb {
         for &(name, pat) in fields {
             self.field_pats.push(crate::body::FieldPat { name: Name::of(name), pat });
         }
-        let list = List { start, len: u32::try_from(fields.len()).expect("fixture index fits in u32") };
+        let list =
+            List { start, len: u32::try_from(fields.len()).expect("fixture index fits in u32") };
         let at: u32 = u32::try_from(self.pats.len()).expect("fixture index fits in u32");
         self.pats.push(Pat::Record { fields: list, rest });
         self.pat_ranges.push(Range { start: 1000 + at, end: 1001 + at });
@@ -1934,10 +2250,20 @@ impl Bb {
     pub fn struct_lit_defaults(&mut self, segments: &[&str], fields: &[(&str, ExprId)]) -> ExprId {
         let start = ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         let fstart = ordinal(self.field_inits.len());
         for &(name, expr) in fields {
             self.field_inits.push(crate::body::FieldInit { name: Name::of(name), expr });
@@ -1992,7 +2318,12 @@ impl Bb {
     /// A binding pattern `name`.
     pub fn bind(&mut self, name: &str) -> PatId {
         let at = ordinal(self.pats.len());
-        self.pats.push(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: None, ty: None });
+        self.pats.push(Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of(name),
+            sub: None,
+            ty: None,
+        });
         self.pat_ranges.push(Range { start: 1000 + at, end: 1001 + at });
         PatId(at)
     }
@@ -2007,7 +2338,12 @@ impl Bb {
     /// A mutable parameter of the owner, bound by `mut name`.
     pub fn param_mut(&mut self, name: &str) -> PatId {
         let at = ordinal(self.pats.len());
-        self.pats.push(Pat::Bind { ann: BindAnn { by_ref: None, mutable: true }, name: Name::of(name), sub: None, ty: None });
+        self.pats.push(Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: true },
+            name: Name::of(name),
+            sub: None,
+            ty: None,
+        });
         self.pat_ranges.push(Range { start: 1000 + at, end: 1001 + at });
         let p = PatId(at);
         self.params.push(p);
@@ -2054,7 +2390,13 @@ impl Bb {
         let start = ordinal(self.segments.len());
         self.segments.push(Segment { name: Name::of(name), generic_args, has_args: true });
         let at = ordinal(self.paths.len());
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: 1 }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: 1 },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         self.e(Expr::Path(PathIdx(at)))
     }
 
@@ -2062,10 +2404,20 @@ impl Bb {
     pub fn path(&mut self, segments: &[&str]) -> ExprId {
         let start = ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         let at = ordinal(self.paths.len());
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         self.e(Expr::Path(PathIdx(at)))
     }
 
@@ -2073,18 +2425,33 @@ impl Bb {
     pub fn qpath(&mut self, ty: PTy, segments: &[&str]) -> ExprId {
         let start = ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         let at = ordinal(self.paths.len());
         let anchor = Some(crate::body::Anchor { ty, trait_: None, ty_range: Range::default() });
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor,
+            inferred_enum: false,
+        });
         self.e(Expr::Path(PathIdx(at)))
     }
 
     /// `name @ sub`: a binding with a subpattern (chrono's `Some(r @ 0..=99)`).
     pub fn bind_sub(&mut self, name: &str, sub: PatId) -> PatId {
         let at = ordinal(self.pats.len());
-        self.pats.push(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: Some(sub), ty: None });
+        self.pats.push(Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of(name),
+            sub: Some(sub),
+            ty: None,
+        });
         self.pat_ranges.push(Range { start: 1000 + at, end: 1001 + at });
         PatId(at)
     }
@@ -2102,11 +2469,21 @@ impl Bb {
     pub fn qpath_pat(&mut self, ty: PTy, segments: &[&str]) -> PatId {
         let start = ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         let path = ordinal(self.paths.len());
         let anchor = Some(crate::body::Anchor { ty, trait_: None, ty_range: Range::default() });
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor,
+            inferred_enum: false,
+        });
         let at = ordinal(self.pats.len());
         self.pats.push(Pat::Path(PathIdx(path)));
         self.pat_ranges.push(Range { start: 1000 + at, end: 1001 + at });
@@ -2116,41 +2493,96 @@ impl Bb {
     /// A qualified value path `<ty as tr>::segments[0]..`, `tr` a trait's name in scope.
     pub fn qpath_as(&mut self, ty: PTy, tr: &str, segments: &[&str]) -> ExprId {
         let tstart = ordinal(self.segments.len());
-        self.segments.push(Segment { name: Name::of(tr), generic_args: List::EMPTY, has_args: false });
+        self.segments.push(Segment {
+            name: Name::of(tr),
+            generic_args: List::EMPTY,
+            has_args: false,
+        });
         let tpath = ordinal(self.paths.len());
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start: tstart, len: 1 }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start: tstart, len: 1 },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         let start = ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         let at = ordinal(self.paths.len());
-        let anchor = Some(crate::body::Anchor { ty, trait_: Some(PathIdx(tpath)), ty_range: Range::default() });
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor, inferred_enum: false });
+        let anchor = Some(crate::body::Anchor {
+            ty,
+            trait_: Some(PathIdx(tpath)),
+            ty_range: Range::default(),
+        });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor,
+            inferred_enum: false,
+        });
         self.e(Expr::Path(PathIdx(at)))
     }
 
     /// A desugaring's path to the lang item `l` (no segments).
     fn lang_path_idx(&mut self, l: LangItem) -> PathIdx {
         let at = ordinal(self.paths.len());
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List::EMPTY, lang: Some(l), anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List::EMPTY,
+            lang: Some(l),
+            anchor: None,
+            inferred_enum: false,
+        });
         PathIdx(at)
     }
 
     /// A leading-dot inferred enum variant expression `.Variant` (unit or tuple callee).
     pub fn inferred_variant(&mut self, variant: &str) -> ExprId {
         let start = ordinal(self.segments.len());
-        self.segments.push(Segment { name: Name::of(variant), generic_args: List::EMPTY, has_args: false });
+        self.segments.push(Segment {
+            name: Name::of(variant),
+            generic_args: List::EMPTY,
+            has_args: false,
+        });
         let at = ordinal(self.paths.len());
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: 1 }, lang: None, anchor: None, inferred_enum: true });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: 1 },
+            lang: None,
+            anchor: None,
+            inferred_enum: true,
+        });
         self.e(Expr::Path(PathIdx(at)))
     }
 
     /// A leading-dot inferred enum struct variant expression `.Variant { fields.. }`.
-    pub fn inferred_variant_struct(&mut self, variant: &str, fields: &[(&str, ExprId)], base: Option<ExprId>) -> ExprId {
+    pub fn inferred_variant_struct(
+        &mut self,
+        variant: &str,
+        fields: &[(&str, ExprId)],
+        base: Option<ExprId>,
+    ) -> ExprId {
         let start = ordinal(self.segments.len());
-        self.segments.push(Segment { name: Name::of(variant), generic_args: List::EMPTY, has_args: false });
+        self.segments.push(Segment {
+            name: Name::of(variant),
+            generic_args: List::EMPTY,
+            has_args: false,
+        });
         let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: 1 }, lang: None, anchor: None, inferred_enum: true });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: 1 },
+            lang: None,
+            anchor: None,
+            inferred_enum: true,
+        });
         let fstart = ordinal(self.field_inits.len());
         for &(name, expr) in fields {
             self.field_inits.push(crate::body::FieldInit { name: Name::of(name), expr });
@@ -2175,7 +2607,11 @@ impl Bb {
         let start = ordinal(self.pat_lists.len());
         self.pat_lists.extend_from_slice(elems);
         let at = ordinal(self.pats.len());
-        self.pats.push(Pat::TupleStruct { path, elems: List { start, len: ordinal(elems.len()) }, rest: None });
+        self.pats.push(Pat::TupleStruct {
+            path,
+            elems: List { start, len: ordinal(elems.len()) },
+            rest: None,
+        });
         self.pat_ranges.push(Range { start: 1000 + at, end: 1001 + at });
         PatId(at)
     }
@@ -2254,7 +2690,13 @@ impl Bb {
 
     pub fn method(&mut self, receiver: ExprId, name: &str, args: &[ExprId]) -> ExprId {
         let args = self.exprs_list(args);
-        let e = self.e(Expr::MethodCall { receiver, name: Name::of(name), generic_args: List::EMPTY, args, scope: ScopeId(0) });
+        let e = self.e(Expr::MethodCall {
+            receiver,
+            name: Name::of(name),
+            generic_args: List::EMPTY,
+            args,
+            scope: ScopeId(0),
+        });
         if let Some(base) = name.strip_suffix("_mut").filter(|base| !base.is_empty()) {
             self.mut_method_bases.push((e, Name::of(base)));
         }
@@ -2286,13 +2728,28 @@ impl Bb {
         self.e(Expr::Array { elems })
     }
 
-    pub fn struct_lit(&mut self, segments: &[&str], fields: &[(&str, ExprId)], base: Option<ExprId>) -> ExprId {
+    pub fn struct_lit(
+        &mut self,
+        segments: &[&str],
+        fields: &[(&str, ExprId)],
+        base: Option<ExprId>,
+    ) -> ExprId {
         let start = ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         let fstart = ordinal(self.field_inits.len());
         for &(name, expr) in fields {
             self.field_inits.push(crate::body::FieldInit { name: Name::of(name), expr });
@@ -2308,10 +2765,20 @@ impl Bb {
     pub fn struct_pat(&mut self, segments: &[&str], fields: &[(&str, PatId)], rest: bool) -> PatId {
         let start = ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         let fstart = ordinal(self.field_pats.len());
         for &(name, pat) in fields {
             self.field_pats.push(crate::body::FieldPat { name: Name::of(name), pat });
@@ -2332,7 +2799,14 @@ impl Bb {
             self.opt_types.push(None);
         }
         let n = ordinal(params.len());
-        self.e(Expr::Closure { params: List { start, len: n }, param_tys: List { start: tstart, len: n }, ret: None, body, is_async: false, is_move: false })
+        self.e(Expr::Closure {
+            params: List { start, len: n },
+            param_tys: List { start: tstart, len: n },
+            ret: None,
+            body,
+            is_async: false,
+            is_move: false,
+        })
     }
 
     pub fn let_(&mut self, pat: PatId, ty: Option<PTy>, init: ExprId) -> StmtId {
@@ -2362,7 +2836,11 @@ impl Bb {
     pub fn block(&mut self, stmts: &[StmtId], tail: Option<ExprId>) -> ExprId {
         let start = ordinal(self.stmt_lists.len());
         self.stmt_lists.extend_from_slice(stmts);
-        self.e(Expr::Block { stmts: List { start, len: ordinal(stmts.len()) }, tail, scope: ScopeId(0) })
+        self.e(Expr::Block {
+            stmts: List { start, len: ordinal(stmts.len()) },
+            tail,
+            scope: ScopeId(0),
+        })
     }
 
     /// `loop { body; break; }` with optional [`crate::body::LoopCost`] mark (returns the `Expr::Loop` id).
@@ -2383,7 +2861,11 @@ impl Bb {
     pub fn offset_of(&mut self, ty: PTy, fields: &[&str]) -> ExprId {
         let start = ordinal(self.segments.len());
         for s in fields {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         self.e(Expr::OffsetOf { ty, fields: List { start, len: ordinal(fields.len()) } })
     }
@@ -2392,7 +2874,11 @@ impl Bb {
     pub fn e_const_block(&mut self, stmts: &[StmtId], tail: Option<ExprId>) -> ExprId {
         let start = ordinal(self.stmt_lists.len());
         self.stmt_lists.extend_from_slice(stmts);
-        self.e(Expr::ConstBlock { stmts: List { start, len: ordinal(stmts.len()) }, tail, scope: ScopeId(0) })
+        self.e(Expr::ConstBlock {
+            stmts: List { start, len: ordinal(stmts.len()) },
+            tail,
+            scope: ScopeId(0),
+        })
     }
 
     /// Marks `let` statement `s` as a lexical `region [mut] r = init;` statement.
@@ -2539,7 +3025,11 @@ fn mark<I: Ord + Copy>(marks: &mut Vec<(I, Edition)>, id: I, ed: Edition) {
 /// The canonical runs `BodyView::expr_editions` holds for the single-id `marks` (ascending)
 /// in a body of edition `body`: each mark starts a run where its edition changes, and the id
 /// after it returns to `body` unless the next mark is that id.
-fn edition_runs<I: Ord + Copy>(marks: &[(I, Edition)], body: Edition, after: impl Fn(I) -> I) -> Vec<(I, Edition)> {
+fn edition_runs<I: Ord + Copy>(
+    marks: &[(I, Edition)],
+    body: Edition,
+    after: impl Fn(I) -> I,
+) -> Vec<(I, Edition)> {
     let mut runs = Vec::new();
     let mut cur = body;
     for (k, &(id, ed)) in marks.iter().enumerate() {
@@ -2620,11 +3110,27 @@ pub fn show(fx: &Fx, t: PTys<'_>, p: PTy) -> String {
         PNode::ExTrait(k, l) if l.len == 0 => return String::from(fx.name_of(k)),
         PNode::ExAuto(k) => return String::from(fx.name_of(k)),
         PNode::Foreign(k) => return String::from(fx.name_of(k)),
-        PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..)
-        | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..)
-        | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
-        | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_) | PNode::Alias { .. }
-        | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
+        PNode::Tuple(_)
+        | PNode::Record(..)
+        | PNode::Union(_)
+        | PNode::Ref(..)
+        | PNode::OutRef(_)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(_)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(_)
+        | PNode::Alias { .. }
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(_)
+        | PNode::Dynamic(_)
+        | PNode::ExTrait(..)
         | PNode::ExProj { .. } => {}
     }
     enum Task<'a> {
@@ -2928,12 +3434,26 @@ pub fn loops() -> (Fx, Loops) {
     );
     let usize_ = fx.usize();
     let range_usize = fx.adt(range, &[usize_]);
-    fx.imp("impl Iterator for Range<usize>", 0, range_usize, Some((iterator, &[])), &[("Item", usize_)], Vec::new());
+    fx.imp(
+        "impl Iterator for Range<usize>",
+        0,
+        range_usize,
+        Some((iterator, &[])),
+        &[("Item", usize_)],
+        Vec::new(),
+    );
     let ptr = fx.ty(PNode::Ptr(Mutbl::Not, p0));
     let iter = fx.strukt("Iter", 1, &[("at", ptr)]);
     let iter_t = fx.adt(iter, &[p0]);
     let r_t = fx.r(Mutbl::Not, p0);
-    fx.imp("impl<T> Iterator for Iter<T>", 1, iter_t, Some((iterator, &[])), &[("Item", r_t)], Vec::new());
+    fx.imp(
+        "impl<T> Iterator for Iter<T>",
+        1,
+        iter_t,
+        Some((iterator, &[])),
+        &[("Item", r_t)],
+        Vec::new(),
+    );
     let slice_t = fx.ty(PNode::Slice(p0));
     let r_slice = fx.r(Mutbl::Not, slice_t);
     fx.imp(
@@ -3021,18 +3541,27 @@ pub fn show_put_with(t_unsized: bool) -> (Fx, ShowPut) {
     fx.imp("impl Show for str", 0, str_, Some((show_tr, &[])), &[], Vec::new());
     let r_t = fx.r(Mutbl::Not, p0);
     let t_show = fx.bound(show_tr, &[p0]);
-    let ref_impl = fx.imp("impl<T: Show + ?Sized> Show for &T", 1, r_t, Some((show_tr, &[])), &[], Vec::from([t_show]));
+    let ref_impl = fx.imp(
+        "impl<T: Show + ?Sized> Show for &T",
+        1,
+        r_t,
+        Some((show_tr, &[])),
+        &[],
+        Vec::from([t_show]),
+    );
     if t_unsized {
         fx.unsized_param(ref_impl, 0);
     }
     let r_r_t = fx.r(Mutbl::Not, r_t);
-    let ref_show = fx.impl_fn_own(ref_impl, "show", true, 1, &[r_r_t, m_p], unit, Vec::from([p_put]));
+    let ref_show =
+        fx.impl_fn_own(ref_impl, "show", true, 1, &[r_r_t, m_p], unit, Vec::from([p_put]));
 
     let cx = fx.strukt("Cx", 0, &[]);
     let out = fx.strukt("Out", 0, &[]);
     let out_error = fx.strukt("OutError", 0, &[]);
     let held = fx.strukt("Held", 0, &[]);
-    let (cx_t, out_t, out_error_t, held_t) = (fx.adt(cx, &[]), fx.adt(out, &[]), fx.adt(out_error, &[]), fx.adt(held, &[]));
+    let (cx_t, out_t, out_error_t, held_t) =
+        (fx.adt(cx, &[]), fx.adt(out, &[]), fx.adt(out_error, &[]), fx.adt(held, &[]));
     let (r_cx, r_out) = (fx.r(Mutbl::Not, cx_t), fx.r(Mutbl::Not, out_t));
     let res = fx.adt(result, &[unit, out_error_t]);
     let held_impl = fx.imp("impl Held", 0, held_t, None, &[], Vec::new());
@@ -3049,7 +3578,15 @@ pub fn show_put_with(t_unsized: bool) -> (Fx, ShowPut) {
     let out_impl = fx.imp("impl Out", 0, out_t, None, &[], Vec::new());
     let w_show = fx.bound(show_tr, &[p0]);
     let w_sized = fx.bound(sized, &[p0]);
-    let line = fx.impl_fn_own(out_impl, "line", true, 1, &[r_out, r_cx, p0], res, Vec::from([w_show, w_sized]));
+    let line = fx.impl_fn_own(
+        out_impl,
+        "line",
+        true,
+        1,
+        &[r_out, r_cx, p0],
+        res,
+        Vec::from([w_show, w_sized]),
+    );
     let hello = fx.func("hello", 0, &[r_out, r_cx], res, Vec::new());
     fx.use_trait(show_tr);
     fx.use_trait(put);
@@ -3191,8 +3728,22 @@ pub fn rung_7c_without(drop: Option<LangItem>) -> (Fx, Rung7c) {
         fx.adt(error, &[]),
     );
     fx.imp("impl<T> From<T> for T", 1, p0, Some((from_tr, &[p0])), &[], Vec::new());
-    fx.imp("impl From<Missing> for Error", 0, error_t, Some((from_tr, &[missing_t])), &[], Vec::new());
-    fx.imp("impl From<OutError> for Error", 0, error_t, Some((from_tr, &[out_error_t])), &[], Vec::new());
+    fx.imp(
+        "impl From<Missing> for Error",
+        0,
+        error_t,
+        Some((from_tr, &[missing_t])),
+        &[],
+        Vec::new(),
+    );
+    fx.imp(
+        "impl From<OutError> for Error",
+        0,
+        error_t,
+        Some((from_tr, &[out_error_t])),
+        &[],
+        Vec::new(),
+    );
     let io_impl = fx.imp("impl Io", 0, io_t, None, &[], Vec::new());
     let r_io = fx.r(Mutbl::Not, io_t);
     let res_out_missing = fx.adt(result, &[out_t, missing_t]);
@@ -3209,7 +3760,14 @@ pub fn rung_7c_without(drop: Option<LangItem>) -> (Fx, Rung7c) {
     let option = fx.option_with_ok_or(result, drop);
     let opt_p0 = fx.adt(option, &[p0]);
     let opt_inf = fx.adt(option, &[infallible_t]);
-    fx.imp("impl<T> Try for Option<T>", 1, opt_p0, Some((try_tr, &[])), &[("Output", p0), ("Residual", opt_inf)], Vec::new());
+    fx.imp(
+        "impl<T> Try for Option<T>",
+        1,
+        opt_p0,
+        Some((try_tr, &[])),
+        &[("Output", p0), ("Residual", opt_inf)],
+        Vec::new(),
+    );
     let option_from_residual = fx.imp(
         "impl<T> FromResidual<Option<Infallible>> for Option<T>",
         1,
@@ -3232,8 +3790,14 @@ pub fn rung_7c_without(drop: Option<LangItem>) -> (Fx, Rung7c) {
         (LangItem::TryTraitBranch, Def::Fn(branch)),
         (LangItem::TryTraitFromResidual, Def::Fn(from_residual)),
         (LangItem::TryTraitFromOutput, Def::Fn(from_output)),
-        (LangItem::ControlFlowContinue, Def::Ctor { adt: control_flow, variant: 0, kind: CtorKind::Tuple }),
-        (LangItem::ControlFlowBreak, Def::Ctor { adt: control_flow, variant: 1, kind: CtorKind::Tuple }),
+        (
+            LangItem::ControlFlowContinue,
+            Def::Ctor { adt: control_flow, variant: 0, kind: CtorKind::Tuple },
+        ),
+        (
+            LangItem::ControlFlowBreak,
+            Def::Ctor { adt: control_flow, variant: 1, kind: CtorKind::Tuple },
+        ),
     ];
     for (l, def) in paths {
         if Some(l) != drop {
@@ -3248,5 +3812,19 @@ pub fn rung_7c_without(drop: Option<LangItem>) -> (Fx, Rung7c) {
     let same = fx.func("same", 0, &[io_t], res_u8_error, Vec::new());
     let opt = fx.func("opt", 0, &[io_t], opt_u8, Vec::new());
     fx.finish();
-    (world, Rung7c { main, bad, result, control_flow, option, same, opt, from_residual_tr, result_from_residual, option_from_residual })
+    (
+        world,
+        Rung7c {
+            main,
+            bad,
+            result,
+            control_flow,
+            option,
+            same,
+            opt,
+            from_residual_tr,
+            result_from_residual,
+            option_from_residual,
+        },
+    )
 }

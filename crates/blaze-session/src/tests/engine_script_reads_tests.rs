@@ -26,7 +26,8 @@ impl Stamps for NoStamps {
     }
 }
 
-const PKG_READS: [(ReadKind, &str); 3] = [(ReadKind::Stat, "pkg"), (ReadKind::Listing, "pkg/data"), (ReadKind::File, "pkg/data/in.txt")];
+const PKG_READS: [(ReadKind, &str); 3] =
+    [(ReadKind::Stat, "pkg"), (ReadKind::Listing, "pkg/data"), (ReadKind::File, "pkg/data/in.txt")];
 const OTHER_READS: [(ReadKind, &str); 1] = [(ReadKind::Stat, "pkg")];
 /// No row moved.
 const NONE_MOVED: [(LeafKind, std::string::String); 0] = [];
@@ -45,11 +46,17 @@ fn remove(io: &TestWorld, path: &str) {
 
 /// What one run of the fake script gives: its read list as cells (through the sandbox's
 /// subjects and `cells_of`, `plant` applied) and its outputs, a digest of everything it saw.
-fn run(io: &TestWorld, script: &[(ReadKind, &str)], plant: ReadsPlant) -> (reads::ReadList, blaze_ids::ContentId) {
-    let mut recorded: std::vec::Vec<(std::string::String, Option<blaze_ids::ContentId>)> = std::vec::Vec::new();
+fn run(
+    io: &TestWorld,
+    script: &[(ReadKind, &str)],
+    plant: ReadsPlant,
+) -> (reads::ReadList, blaze_ids::ContentId) {
+    let mut recorded: std::vec::Vec<(std::string::String, Option<blaze_ids::ContentId>)> =
+        std::vec::Vec::new();
     let mut saw: std::vec::Vec<CheckoutRead> = std::vec::Vec::new();
     for (kind, path) in script.iter() {
-        let (_, _, answer) = reads::now(io.root(), &NoStamps, Plant::None, *kind, path, None).expect("the read is answered");
+        let (_, _, answer) = reads::now(io.root(), &NoStamps, Plant::None, *kind, path, None)
+            .expect("the read is answered");
         let word = match kind {
             ReadKind::File => "file",
             ReadKind::Listing => "dir",
@@ -60,14 +67,23 @@ fn run(io: &TestWorld, script: &[(ReadKind, &str)], plant: ReadsPlant) -> (reads
         recorded.push((format!("{word}:{path}"), (answer != reads::NONE).then_some(answer)));
         saw.push(CheckoutRead { kind: *kind, path: reads::Subject::from(*path), answer });
     }
-    let cells = reads::cells_of(recorded.iter().map(|(subject, digest)| (subject.as_str(), *digest)), plant).expect("every read has a cell");
+    let cells = reads::cells_of(
+        recorded.iter().map(|(subject, digest)| (subject.as_str(), *digest)),
+        plant,
+    )
+    .expect("every read has a cell");
     (cells, reads::outputs_of(&saw))
 }
 
 /// The leaf table a request saves for `cells`, read back as the next request reads it.
 fn table(_io: &TestWorld, cells: &[CheckoutRead]) -> std::vec::Vec<u8> {
     let mut rows = Rows::new();
-    reads::keep_rows(None, cells.iter().map(|read| (read.kind, read.path.as_str(), read.answer)), |_| true, &mut rows);
+    reads::keep_rows(
+        None,
+        cells.iter().map(|read| (read.kind, read.path.as_str(), read.answer)),
+        |_| true,
+        &mut rows,
+    );
     Leaves::bytes(&rows).expect("the table is written").to_vec()
 }
 
@@ -75,7 +91,9 @@ fn table(_io: &TestWorld, cells: &[CheckoutRead]) -> std::vec::Vec<u8> {
 fn moved(io: &TestWorld, bytes: &[u8]) -> std::vec::Vec<(LeafKind, std::string::String)> {
     let (last, older) = Leaves::of(bytes).expect("the table parses");
     assert!(older.is_none(), "the table is of this build's form");
-    let followed = Follow { stamps: NoStamps, plant: Plant::None }.follow(io.root(), None, &last).expect("the sweep follows");
+    let followed = Follow { stamps: NoStamps, plant: Plant::None }
+        .follow(io.root(), None, &last)
+        .expect("the sweep follows");
     assert!(!followed.layout_moved, "a script's read never moves the layout");
     let mut out = std::vec::Vec::new();
     for i in 0..followed.now.rows.len() {
@@ -101,7 +119,11 @@ fn script_reads_are_cells_and_a_no_op_moves_none() {
     kinds.sort();
     assert_eq!(kinds, [LeafKind::ScriptFile, LeafKind::ScriptListing, LeafKind::ScriptStat]);
     assert_eq!(moved(&io, &bytes), NONE_MOVED, "a no-op request moves no row");
-    assert_eq!(run(&io, &PKG_READS, ReadsPlant::None).1, outputs, "the same answers, the same outputs");
+    assert_eq!(
+        run(&io, &PKG_READS, ReadsPlant::None).1,
+        outputs,
+        "the same answers, the same outputs"
+    );
 }
 
 /// (c): editing the file moves its row alone, named by its path; its `Given` task's key moves
@@ -112,11 +134,18 @@ fn editing_a_read_file_moves_that_read_alone() {
     let (cells, outputs) = run(&io, &PKG_READS, ReadsPlant::None);
     let bytes = table(&io, &cells);
     write(&io, "pkg/data/in.txt", "two\n");
-    assert_eq!(moved(&io, &bytes), [(LeafKind::ScriptFile, std::string::String::from("pkg/data/in.txt"))]);
+    assert_eq!(
+        moved(&io, &bytes),
+        [(LeafKind::ScriptFile, std::string::String::from("pkg/data/in.txt"))]
+    );
     let (again, outputs_again) = run(&io, &PKG_READS, ReadsPlant::None);
     assert_ne!(outputs_again, outputs, "the run entered again sees the edit");
     for (was, now) in cells.iter().zip(again.iter()) {
-        assert_eq!(was.source() != now.source(), was.kind == ReadKind::File, "only the file's `Given` source moves: {was:?} against {now:?}");
+        assert_eq!(
+            was.source() != now.source(),
+            was.kind == ReadKind::File,
+            "only the file's `Given` source moves: {was:?} against {now:?}"
+        );
     }
     // Another script that stat'd the package folder alone is not entered.
     let (other, _) = run(&io, &OTHER_READS, ReadsPlant::None);
@@ -133,9 +162,16 @@ fn adding_a_file_moves_the_listing_only_beneath_it() {
     write(&io, "pkg/beside.txt", "x\n");
     assert_eq!(moved(&io, &bytes), NONE_MOVED, "a file beside data/ is read by no script");
     let stat = cells.iter().find(|read| read.kind == ReadKind::Stat).expect("the stat read");
-    assert_eq!(stat.answer, blaze_proc_macro::script_sandbox::stat_answer(true, 0), "a folder's stat does not depend on what is in it");
+    assert_eq!(
+        stat.answer,
+        blaze_proc_macro::script_sandbox::stat_answer(true, 0),
+        "a folder's stat does not depend on what is in it"
+    );
     write(&io, "pkg/data/new.txt", "x\n");
-    assert_eq!(moved(&io, &bytes), [(LeafKind::ScriptListing, std::string::String::from("pkg/data"))]);
+    assert_eq!(
+        moved(&io, &bytes),
+        [(LeafKind::ScriptListing, std::string::String::from("pkg/data"))]
+    );
 }
 
 /// (e): deleting the file moves its row to its own absent answer and the listing's; a script
@@ -150,7 +186,13 @@ fn deleting_a_read_file_moves_its_readers_only() {
     remove(&io, "pkg/data/in.txt");
     let mut found = moved(&io, &bytes);
     found.sort();
-    assert_eq!(found, [(LeafKind::ScriptFile, std::string::String::from("pkg/data/in.txt")), (LeafKind::ScriptListing, std::string::String::from("pkg/data"))]);
+    assert_eq!(
+        found,
+        [
+            (LeafKind::ScriptFile, std::string::String::from("pkg/data/in.txt")),
+            (LeafKind::ScriptListing, std::string::String::from("pkg/data"))
+        ]
+    );
     assert_eq!(moved(&io, &other_bytes), NONE_MOVED, "the other script is not entered");
     let (again, _) = run(&io, &PKG_READS, ReadsPlant::None);
     let file = again.iter().find(|read| read.kind == ReadKind::File).expect("the file read");
@@ -165,14 +207,24 @@ fn reads_with_no_cell_are_refused_by_name() {
     let answer = Some(blaze_ids::ContentId([5; 32]));
     assert!(reads::parse("git:pkg\nrev-parse HEAD", answer).is_ok());
     assert!(reads::parse("git:pkg\nstatus --porcelain", answer).is_ok());
-    assert!(matches!(reads::parse("git:pkg\nstatus --porcelain", None), Err(NoCell::Unobserved { .. })));
-    assert!(matches!(reads::parse("git:pkg\nstatus  --porcelain", answer), Err(NoCell::Git { .. })));
+    assert!(matches!(
+        reads::parse("git:pkg\nstatus --porcelain", None),
+        Err(NoCell::Unobserved { .. })
+    ));
+    assert!(matches!(
+        reads::parse("git:pkg\nstatus  --porcelain", answer),
+        Err(NoCell::Git { .. })
+    ));
     assert!(matches!(reads::parse("env:HOME", None), Err(NoCell::Kind { .. })));
     assert!(matches!(reads::parse("file:/etc/passwd", None), Err(NoCell::Path { .. })));
     assert!(matches!(reads::parse("file:pkg/../x", None), Err(NoCell::Path { .. })));
     let root = reads::parse("dir:", None).expect("the checkout's root is a path");
     assert_eq!((root.kind, root.path.as_str(), root.answer), (ReadKind::Listing, "", reads::NONE));
-    assert_ne!(reads::cell_name(ReadKind::File, "a"), reads::cell_name(ReadKind::Stat, "a"), "a path's reads of two kinds are two cells");
+    assert_ne!(
+        reads::cell_name(ReadKind::File, "a"),
+        reads::cell_name(ReadKind::Stat, "a"),
+        "a path's reads of two kinds are two cells"
+    );
 }
 
 /// A v2 index with one tracked path, f (100644, "a\n"), its TREE extension
@@ -181,21 +233,41 @@ fn reads_with_no_cell_are_refused_by_name() {
 pub(super) fn status_files(link: bool) -> std::vec::Vec<(std::string::String, std::vec::Vec<u8>)> {
     use blaze_build_script::git::Oid;
     let (mode, tree, commit, checksum) = if link {
-        (0o120000, "8c49c088e07eb22abdb91ceb2fdfaf5a0bf3cda0", "2057df0b2b4d97921e6550f774c49d74f0098135", "26773b48995bdaa67a1eee8fba876211d795758a")
+        (
+            0o120000,
+            "8c49c088e07eb22abdb91ceb2fdfaf5a0bf3cda0",
+            "2057df0b2b4d97921e6550f774c49d74f0098135",
+            "26773b48995bdaa67a1eee8fba876211d795758a",
+        )
     } else {
-        (0o100644, "3be22be77da4887e869c981806d8452f034dd014", "ebf714d841b7fd510630ee5965b2ef0bdc3b5c08", "7c818220f432877458e9a7c7d5aea57cc66c3ee8")
+        (
+            0o100644,
+            "3be22be77da4887e869c981806d8452f034dd014",
+            "ebf714d841b7fd510630ee5965b2ef0bdc3b5c08",
+            "7c818220f432877458e9a7c7d5aea57cc66c3ee8",
+        )
     };
     let mut index = b"DIRC".to_vec();
     for field in [2u32, 1, 0, 0, 0, 0, 0, 0, mode, 0, 0, 2] {
         index.extend_from_slice(&field.to_be_bytes());
     }
-    index.extend_from_slice(&Oid::parse_hex(b"78981922613b2afb6025042ff6bd878ac1994e85").unwrap().0);
+    index
+        .extend_from_slice(&Oid::parse_hex(b"78981922613b2afb6025042ff6bd878ac1994e85").unwrap().0);
     index.extend_from_slice(b"\0\x01f\0TREE\0\0\0\x19\x001 0\n");
     index.extend_from_slice(&Oid::parse_hex(tree.as_bytes()).unwrap().0);
     index.extend_from_slice(&Oid::parse_hex(checksum.as_bytes()).unwrap().0);
-    let body = format!("tree {tree}\nauthor A <a@b> 1 +0000\ncommitter A <a@b> 1 +0000\n\nfixture\n");
+    let body =
+        format!("tree {tree}\nauthor A <a@b> 1 +0000\ncommitter A <a@b> 1 +0000\n\nfixture\n");
     let mut object = std::vec::Vec::new();
-    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::ZlibEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(format!("commit {}\0{body}", body.len()).as_bytes())?; object.extend_from_slice(&encoder.finish()?); Ok(()) })().unwrap();
+    (|| -> std::io::Result<()> {
+        use std::io::Write as _;
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(std::vec::Vec::new(), flate2::Compression::fast());
+        encoder.write_all(format!("commit {}\0{body}", body.len()).as_bytes())?;
+        object.extend_from_slice(&encoder.finish()?);
+        Ok(())
+    })()
+    .unwrap();
     vec![
         (".git/HEAD".into(), format!("{commit}\n").into_bytes()),
         (format!(".git/objects/{}/{}", &commit[..2], &commit[2..]), object.to_vec()),
@@ -206,7 +278,9 @@ pub(super) fn status_files(link: bool) -> std::vec::Vec<(std::string::String, st
 
 fn porcelain(stdout: &[u8]) -> blaze_ids::ContentId {
     let mut reply = 0i32.to_le_bytes().to_vec();
-    reply.extend_from_slice(&u64::try_from(stdout.len()).expect("fixture length fits u64").to_le_bytes());
+    reply.extend_from_slice(
+        &u64::try_from(stdout.len()).expect("fixture length fits u64").to_le_bytes(),
+    );
     reply.extend_from_slice(stdout);
     reply.extend_from_slice(&0u64.to_le_bytes()); // stderr
     blaze_proc_macro::script_sandbox::file_answer(&reply)
@@ -232,12 +306,17 @@ fn status_history(tape: &blaze_sim::Tape, plant: ReadsPlant) -> Result<(), blaze
             _ => tape.below(4, "worktree edit"),
         };
         let mut files = base.clone();
-        let contents: &[u8] = match state { 1 => b"b\n", 2 => b"c\n", _ => b"a\n" };
+        let contents: &[u8] = match state {
+            1 => b"b\n",
+            2 => b"c\n",
+            _ => b"a\n",
+        };
         files.iter_mut().find(|(name, _)| name == "f").unwrap().1 = contents.to_vec();
         if state == 3 {
             files.push(("new".into(), b"x".to_vec()));
         }
-        let tree = mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None);
+        let tree =
+            mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None);
         let mut sweep = reads::CheckoutSweep::new(tree.clone());
         let mut status_bytes = if contents == b"a\n" { b"".to_vec() } else { b" M f\n".to_vec() };
         if state == 3 {
@@ -255,19 +334,39 @@ fn status_history(tape: &blaze_sim::Tape, plant: ReadsPlant) -> Result<(), blaze
             let work = blaze_proc_macro::script_sandbox::status_scope(&tree, folder);
             assert_eq!(work, "");
             let canonical = format!("git:{work}\n{command}");
-            if ask == PORCELAIN && let Some((bytes, old_answer)) = previous_all.take() {
+            if ask == PORCELAIN
+                && let Some((bytes, old_answer)) = previous_all.take()
+            {
                 let (last, _) = Leaves::of(&bytes).expect("the default porcelain run's saved rows");
-                let moved = (0..last.len()).any(|i| sweep.row(ReadKind::Git, last.path(i)).unwrap().2 != last.row(i).id);
-                assert_eq!(moved, sandbox != Some(old_answer), "an untracked file breaks a clean certificate");
+                let moved = (0..last.len())
+                    .any(|i| sweep.row(ReadKind::Git, last.path(i)).unwrap().2 != last.row(i).id);
+                assert_eq!(
+                    moved,
+                    sandbox != Some(old_answer),
+                    "an untracked file breaks a clean certificate"
+                );
             }
             let mut cells = reads::ReadList::new_in(std::alloc::Global);
             if sandbox.is_none() {
                 assert_eq!(sweep.answer(ask).unwrap(), reads::NONE);
-                assert!(matches!(reads::collect_reads([(canonical.as_str(), None)].into_iter(), plant, Some(sweep.view()), &mut cells), Err(NoCell::Unobserved { .. })));
+                assert!(matches!(
+                    reads::collect_reads(
+                        [(canonical.as_str(), None)].into_iter(),
+                        plant,
+                        Some(sweep.view()),
+                        &mut cells
+                    ),
+                    Err(NoCell::Unobserved { .. })
+                ));
                 continue;
             }
-            let observed = [(binding.as_str(), answer_now(&tree, &binding).unwrap()), (canonical.as_str(), sandbox)];
-            if reads::collect_reads(observed.into_iter(), plant, Some(sweep.view()), &mut cells).is_err() {
+            let observed = [
+                (binding.as_str(), answer_now(&tree, &binding).unwrap()),
+                (canonical.as_str(), sandbox),
+            ];
+            if reads::collect_reads(observed.into_iter(), plant, Some(sweep.view()), &mut cells)
+                .is_err()
+            {
                 return Err(blaze_sim::Broke::Oracle("an observed status was always owed".into()));
             }
             for read in &cells {
@@ -280,17 +379,26 @@ fn status_history(tape: &blaze_sim::Tape, plant: ReadsPlant) -> Result<(), blaze
             }
         }
         // A second package asks the first question in the same checkout.
-        assert_eq!(sweep.answer("three\nstatus --porcelain --untracked-files=no").unwrap(), tracked_expected);
+        assert_eq!(
+            sweep.answer("three\nstatus --porcelain --untracked-files=no").unwrap(),
+            tracked_expected
+        );
         assert_eq!(sweep.status_questions(), 2, "one answer per repository and untracked mode");
         if let Some((old, old_state)) = previous {
             let (last, _) = Leaves::of(&old).expect("a restored table");
-            let moved = (0..last.len()).any(|i| sweep.row(ReadKind::Git, last.path(i)).unwrap().2 != last.row(i).id);
+            let moved = (0..last.len())
+                .any(|i| sweep.row(ReadKind::Git, last.path(i)).unwrap().2 != last.row(i).id);
             assert_eq!(moved, matches!(state, 1 | 2) != matches!(old_state, 1 | 2));
             if !moved {
-                assert_eq!(&old, saved_tracked.as_ref().unwrap(), "standing and fresh leaf records have identical bytes");
+                assert_eq!(
+                    &old,
+                    saved_tracked.as_ref().unwrap(),
+                    "standing and fresh leaf records have identical bytes"
+                );
             }
         }
-        previous = Some((saved_tracked.expect("the tracked-only script had a complete run"), state));
+        previous =
+            Some((saved_tracked.expect("the tracked-only script had a complete run"), state));
     }
     Ok(())
 }
@@ -306,15 +414,21 @@ fn control_an_always_owed_status_is_caught() {
         let config = blaze_sim::Config::cases(24);
         let run = status_history;
         let expected = "always owed";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, ReadsPlant::None))
-            .expect("the clean run must pass");
-        let verdict = blaze_sim::search(config, |tape| match run(tape, ReadsPlant::StatusAlwaysOwed) {
-            Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
-            result => result,
-        });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, ReadsPlant::None)
+        })
+        .expect("the clean run must pass");
+        let verdict =
+            blaze_sim::search(config, |tape| match run(tape, ReadsPlant::StatusAlwaysOwed) {
+                Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+                result => result,
+            });
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }
 
@@ -326,9 +440,12 @@ fn a_new_nested_worktree_rebinds_only_the_scripts_beneath_it() {
     files.iter_mut().find(|(name, _)| name == "f").unwrap().1 = b"b\n".to_vec();
     for nested in [false, true] {
         if nested {
-            files.extend(status_files(false).into_iter().map(|(name, bytes)| (format!("pkg/{name}"), bytes)));
+            files.extend(
+                status_files(false).into_iter().map(|(name, bytes)| (format!("pkg/{name}"), bytes)),
+            );
         }
-        let tree = mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None);
+        let tree =
+            mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None);
         let mut sweep = reads::CheckoutSweep::new(tree.clone());
         for (folder, work) in [("pkg/sub", if nested { "pkg" } else { "" }), ("other", "")] {
             let binding = format!("git-scope:{folder}");
@@ -349,7 +466,11 @@ fn a_pinned_tree_covers_only_observations_named_by_its_grant() {
     let file = Some(blaze_proc_macro::script_sandbox::file_answer(b"private"));
     let valid = [("file:header.h", file), ("stat:missing", None)];
     assert_eq!(reads::pinned_reads(valid.into_iter()), Ok(()));
-    for (subject, variant) in [("changed-during-run:file:header.h", "Conflicting"), ("unknown:header.h", "Kind"), ("git:pkg\nrev-parse HEAD", "Unobserved")] {
+    for (subject, variant) in [
+        ("changed-during-run:file:header.h", "Conflicting"),
+        ("unknown:header.h", "Kind"),
+        ("git:pkg\nrev-parse HEAD", "Unobserved"),
+    ] {
         let rejected = reads::pinned_reads(valid.into_iter().chain([(subject, None)])).unwrap_err();
         let expected = subject.strip_prefix("changed-during-run:").unwrap_or(subject);
         assert_eq!(rejected.first_rejected(), (variant, expected));
@@ -359,9 +480,9 @@ fn a_pinned_tree_covers_only_observations_named_by_its_grant() {
 #[cfg(unix)]
 #[test]
 fn file_replay_distinguishes_a_revoked_grant_from_absence() {
+    use blaze_proc_macro::script_sandbox::{RealRoot, TreeRead, dir_tree};
     use std::fs;
     use std::os::unix::fs::symlink;
-    use blaze_proc_macro::script_sandbox::{RealRoot, TreeRead, dir_tree};
     let dir = tempfile::Builder::new().prefix("blaze-script-grant-").tempdir_in(".").unwrap();
     let dir = dir.path();
     let checkout = dir.join("checkout");
@@ -380,10 +501,13 @@ fn file_replay_distinguishes_a_revoked_grant_from_absence() {
 #[cfg(unix)]
 #[test]
 fn status_replay_observes_index_mode_links_and_root_entries() {
+    use blaze_proc_macro::script_sandbox::{RealRoot, answer_now, dir_tree};
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
-    use blaze_proc_macro::script_sandbox::{RealRoot, answer_now, dir_tree};
-    let dir = tempfile::Builder::new().prefix("blaze-script-status-").tempdir_in(".").expect("a private fixture folder");
+    let dir = tempfile::Builder::new()
+        .prefix("blaze-script-status-")
+        .tempdir_in(".")
+        .expect("a private fixture folder");
     let dir = dir.path();
     let tree = dir_tree(&RealRoot::resolve(&dir).expect("the fixture's folder resolves"));
     let install = |link| {
@@ -471,8 +595,15 @@ fn scripts_with_only_given_tasks_reads_zero_crate_records() {
         write(&io, "b/src/lib.rs", B_LIB_EDITED);
         let (ids, checked) = super::engine_check_tests::engine_from(&io, workers, false);
 
-        assert_eq!(checked.stages[Stage::Scripts.index()].entered, 1, "workers={workers}: exactly the 1 Given task enters Scripts");
-        assert!(checked.stages[Stage::Names.index()].entered >= 1, "workers={workers}: b's CrateScope enters Names");
+        assert_eq!(
+            checked.stages[Stage::Scripts.index()].entered,
+            1,
+            "workers={workers}: exactly the 1 Given task enters Scripts"
+        );
+        assert!(
+            checked.stages[Stage::Names.index()].entered >= 1,
+            "workers={workers}: b's CrateScope enters Names"
+        );
         let script_reads = checked.records.reads[Stage::Scripts.index()];
         assert_eq!(
             (script_reads.records, script_reads.bytes),
@@ -485,8 +616,15 @@ fn scripts_with_only_given_tasks_reads_zero_crate_records() {
             "workers={workers}: Names must read b's dependency exports itself: {names_reads:?}"
         );
 
-        let (fresh_ids, fresh) = super::engine_check_tests::engine_from(&build_world(B_LIB_EDITED, "two\n"), workers, true);
+        let (fresh_ids, fresh) = super::engine_check_tests::engine_from(
+            &build_world(B_LIB_EDITED, "two\n"),
+            workers,
+            true,
+        );
         assert_eq!(ids, fresh_ids, "workers={workers}: incremental answer matches fresh oracle");
-        assert_eq!(checked.status, fresh.status, "workers={workers}: incremental status matches fresh oracle");
+        assert_eq!(
+            checked.status, fresh.status,
+            "workers={workers}: incremental status matches fresh oracle"
+        );
     }
 }

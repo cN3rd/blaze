@@ -210,11 +210,7 @@ struct Run<'a> {
 /// Runs `view` from its entry block with `args` for its parameters, at most `fuel`
 /// instructions, every buffer in `alloc`. The evaluator verifies `view` before execution. It
 /// follows no call: [`run_calls_in`] with bodies that give none.
-pub fn run_in(
-    view: View<'_>,
-    args: &[Val],
-    fuel: u64,
-) -> Result<Outcome, EvalError> {
+pub fn run_in(view: View<'_>, args: &[Val], fuel: u64) -> Result<Outcome, EvalError> {
     run_calls_in(view, BodyId([0; 32]), args, fuel, &calls::NoBodies)
 }
 
@@ -711,7 +707,6 @@ fn from_exposed_cannot_restore_an_empty_stack() {
         func::Conv,
     };
 
-
     for with_save in [false, true] {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
@@ -726,10 +721,7 @@ fn from_exposed_cannot_restore_an_empty_stack() {
         b.stack_restore(forged);
         b.ret(&[]);
         let f = crate::tests::must_ok_msg(b.finish_checked(), "stack restore builds");
-        let outcome = crate::tests::must_ok_msg(
-            run_in(f.view(), &[], 16),
-            "stack restore runs",
-        );
+        let outcome = crate::tests::must_ok_msg(run_in(f.view(), &[], 16), "stack restore runs");
         assert!(matches!(outcome, Outcome::Undefined { .. }));
     }
 }

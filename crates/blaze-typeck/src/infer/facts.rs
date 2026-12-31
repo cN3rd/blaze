@@ -17,24 +17,24 @@
 
 use core::cell::{Cell, OnceCell, RefCell};
 
-use foldhash::fast::FixedState;
-use hashbrown::HashMap;
-use hashbrown::HashSet;
-use hashbrown::HashMap as Map;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use blaze_solve::facts::{
-    AdtDef, AdtFlags, AssocDef, AssocKind, AssocTy, ConstHolds, Facts, Fetch, FnSigDef, ImplAssoc, ImplFlags, ImplHeader,
-    ImplPolarity, ImplSet, Missing, OpaqueDef, Portable, Question as SQ, Seal, TraitDef, TraitFlags as STraitFlags,
+    AdtDef, AdtFlags, AssocDef, AssocKind, AssocTy, ConstHolds, Facts, Fetch, FnSigDef, ImplAssoc,
+    ImplFlags, ImplHeader, ImplPolarity, ImplSet, Missing, OpaqueDef, Portable, Question as SQ,
+    Seal, TraitDef, TraitFlags as STraitFlags,
 };
 use blaze_solve::prefilter::{self, Columns, Fingerprint};
 use blaze_solve::term::{
-    AliasKind as SAlias, Def as SDef, Lang, List as SList, Mutbl as SMutbl, Polarity, Pred, Rigid, Shape as SShape,
-    Ty as STy, TyKind as K,
+    AliasKind as SAlias, Def as SDef, Lang, List as SList, Mutbl as SMutbl, Polarity, Pred, Rigid,
+    Shape as SShape, Ty as STy, TyKind as K,
 };
+use foldhash::fast::FixedState;
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet;
 
 use super::INITIAL_ARGS;
-use crate::table_index;
 use crate::error::{CheckError, Limit, Malformed, RegionColumnWhy, Stop};
 use crate::hash::{ContentHash, StableHasher};
 use crate::ids::{FloatTy, IntTy, ItemKey, LangItem, Mutbl, Name, UintTy};
@@ -42,6 +42,7 @@ use crate::impl_tree::ImplTree;
 use crate::portable::{PNode, PTy, PTys};
 use crate::region_facts::HeadRegionRead;
 use crate::regions::{Arity, BinderPath, MOST_REGION_STEPS, Region, region_arity};
+use crate::table_index;
 use crate::world::{AdtKind, AssocItem, PClause, Question, Reads, Shape, World};
 
 mod item_bounds;
@@ -101,11 +102,27 @@ fn typeck_shape_is_body_local(shape: Shape) -> bool {
         Shape::Closure => true,
         Shape::Adt(k) | Shape::FnDef(k) | Shape::Opaque(k) | Shape::Foreign(k) => is_inner_def(k.0),
         Shape::Dynamic(Some(k)) => is_inner_def(k.0),
-        Shape::Bool | Shape::Char | Shape::Int(_) | Shape::Uint(_) | Shape::Float(_)
-        | Shape::Str | Shape::Never | Shape::Tuple(_) | Shape::Record(..) | Shape::Union(_)
-        | Shape::Ref(_) | Shape::OutRef | Shape::Ptr(_) | Shape::Array | Shape::Slice
-        | Shape::Pat | Shape::FnPtr(_) | Shape::Param | Shape::Dynamic(None)
-        | Shape::AnyInt | Shape::AnyFloat => false,
+        Shape::Bool
+        | Shape::Char
+        | Shape::Int(_)
+        | Shape::Uint(_)
+        | Shape::Float(_)
+        | Shape::Str
+        | Shape::Never
+        | Shape::Tuple(_)
+        | Shape::Record(..)
+        | Shape::Union(_)
+        | Shape::Ref(_)
+        | Shape::OutRef
+        | Shape::Ptr(_)
+        | Shape::Array
+        | Shape::Slice
+        | Shape::Pat
+        | Shape::FnPtr(_)
+        | Shape::Param
+        | Shape::Dynamic(None)
+        | Shape::AnyInt
+        | Shape::AnyFloat => false,
     }
 }
 
@@ -183,10 +200,17 @@ struct BucketIndex {
 }
 
 impl BucketIndex {
-    fn filter(&self, goal: &Fingerprint, columns: Columns<'_>, out: &mut Vec<u32>) -> Result<(), CheckError> {
+    fn filter(
+        &self,
+        goal: &Fingerprint,
+        columns: Columns<'_>,
+        out: &mut Vec<u32>,
+    ) -> Result<(), CheckError> {
         out.clear();
         if crate::u32_to_usize(columns.len) <= crate::machine::NAME_HASH_THRESHOLD {
-            out.try_reserve(crate::u32_to_usize(columns.len)).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
+            out.try_reserve(crate::u32_to_usize(columns.len))
+                .map_err(crate::AllocationCause::from)
+                .map_err(crate::error::table_alloc)?;
             prefilter::filter(goal, columns, out);
             return Ok(());
         }
@@ -495,8 +519,12 @@ fn digest(domain: &str, v: &impl ContentHash) -> u64 {
 fn discr_code(d: blaze_solve::facts::Discr) -> u32 {
     match d {
         blaze_solve::facts::Discr::Unread => 0,
-        blaze_solve::facts::Discr::Int(blaze_solve::term::IntTy::Bits(w)) => 256 + u32::from(w.get()),
-        blaze_solve::facts::Discr::Uint(blaze_solve::term::UintTy::Bits(w)) => 512 + u32::from(w.get()),
+        blaze_solve::facts::Discr::Int(blaze_solve::term::IntTy::Bits(w)) => {
+            256 + u32::from(w.get())
+        }
+        blaze_solve::facts::Discr::Uint(blaze_solve::term::UintTy::Bits(w)) => {
+            512 + u32::from(w.get())
+        }
         blaze_solve::facts::Discr::Int(i) => 1 + i.code(),
         blaze_solve::facts::Discr::Uint(u) => 7 + u.code(),
     }
@@ -547,12 +575,35 @@ fn portable_val_ty(node: PNode) -> Option<blaze_solve::term::ValTy> {
         PNode::Int(i) => Some(ValTy::Int(int(i))),
         PNode::Uint(u) => Some(ValTy::Uint(uint(u))),
         PNode::Adt(k, l) => (l.len == 0).then_some(ValTy::Enum(SDef(k.0))),
-        PNode::Float(_) | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..)
-        | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-        | PNode::Slice(_) | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
-        | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_) | PNode::Alias { .. }
-        | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-        | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => None,
+        PNode::Float(_)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Tuple(_)
+        | PNode::Record(..)
+        | PNode::Union(_)
+        | PNode::Ref(..)
+        | PNode::OutRef(_)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(_)
+        | PNode::Pat(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(_)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(_)
+        | PNode::Dynamic(_)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(_)
+        | PNode::Foreign(_) => None,
     }
 }
 
@@ -637,7 +688,10 @@ fn portable_deep_hash(types: PTys<'_>, root: PTy) -> Option<u64> {
             | PNode::Never
             | PNode::Foreign(_)
             | PNode::ConstValue { .. } => {}
-            PNode::Ref(_, pointee) | PNode::OutRef(pointee) | PNode::Ptr(_, pointee) | PNode::Slice(pointee) => {
+            PNode::Ref(_, pointee)
+            | PNode::OutRef(pointee)
+            | PNode::Ptr(_, pointee)
+            | PNode::Slice(pointee) => {
                 if sp >= prefilter::DEEP_STACK_CAP {
                     return None;
                 }
@@ -652,7 +706,11 @@ fn portable_deep_hash(types: PTys<'_>, root: PTy) -> Option<u64> {
                 *stack.get_mut(sp + 1)? = (elem, next_depth);
                 sp += 2;
             }
-            PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) | PNode::Adt(_, l) | PNode::FnDef(_, l) => {
+            PNode::Tuple(l)
+            | PNode::Record(_, l)
+            | PNode::Union(l)
+            | PNode::Adt(_, l)
+            | PNode::FnDef(_, l) => {
                 acc = prefilter::mix_deep(acc, u64::from(l.len));
                 let len = crate::u32_to_usize(l.len);
                 if len > prefilter::DEEP_STACK_CAP - sp {
@@ -678,10 +736,20 @@ fn portable_deep_hash(types: PTys<'_>, root: PTy) -> Option<u64> {
                     sp += 1;
                 }
             }
-            PNode::FnPtr(..) | PNode::Dynamic(_) | PNode::Alias { .. } | PNode::Opaque(..)
-            | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_)
-            | PNode::ConstParam(_) | PNode::Infer | PNode::Error | PNode::ExTrait(..)
-            | PNode::ExProj { .. } | PNode::ExAuto(_) => return None,
+            PNode::FnPtr(..)
+            | PNode::Dynamic(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Param(_)
+            | PNode::ConstParam(_)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_) => return None,
         }
     }
     Some(acc)
@@ -719,24 +787,48 @@ fn portable_first_children(types: PTys<'_>, n: PNode) -> [Option<PTy>; 3] {
             }
             out
         }
-        PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-        | PNode::Str | PNode::Never | PNode::Foreign(_) | PNode::ConstValue { .. }
-        | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_)
-        | PNode::Alias { .. } | PNode::Opaque(..) | PNode::ConstParam(_) | PNode::Infer | PNode::Error
-        | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) => [None; 3],
+        PNode::Bool
+        | PNode::Char
+        | PNode::Int(_)
+        | PNode::Uint(_)
+        | PNode::Float(_)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Foreign(_)
+        | PNode::ConstValue { .. }
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(_)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::ConstParam(_)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(_) => [None; 3],
     }
 }
 
 /// Computes the `prefilter::WIDTH`-byte SIMD impl fingerprint (`blaze_solve::prefilter::Fingerprint`) directly
 /// from a portable [`PTys`] table, `self_ty`, and `trait_args` (arguments after `Self`) with
 /// zero allocations and without converting the impl header into solver `Portable` tables.
-pub fn fingerprint_portable_impl(types: PTys<'_>, self_ty: PTy, trait_args: crate::ids::List) -> Fingerprint {
+pub fn fingerprint_portable_impl(
+    types: PTys<'_>,
+    self_ty: PTy,
+    trait_args: crate::ids::List,
+) -> Fingerprint {
     let mut fp = [0u8; prefilter::WIDTH];
     let mut fill_arg = |arg_idx: usize, p: PTy| {
         let Some(&node) = types.get(p) else { return };
         let b = portable_head_byte(types, node);
         let base = arg_idx * 4;
-        let Some((head, children)) = fp.get_mut(base..base + 4).and_then(|chunk| chunk.split_first_mut()) else { return };
+        let Some((head, children)) =
+            fp.get_mut(base..base + 4).and_then(|chunk| chunk.split_first_mut())
+        else {
+            return;
+        };
         *head = b;
         if b == 0 {
             return;
@@ -986,12 +1078,18 @@ impl FactCache {
     /// A structural solve starting here must pull every trait, lang and
     /// bucket through the active recorder. No warm header may be hidden.
     pub(super) fn cold_structural_facts(&self) -> bool {
-        !self.reuse_mode && self.traits.is_empty() && self.impls.is_empty() && self.headers.is_empty() && self.lang.is_empty()
+        !self.reuse_mode
+            && self.traits.is_empty()
+            && self.impls.is_empty()
+            && self.headers.is_empty()
+            && self.lang.is_empty()
     }
 
     /// Only closed selection witnesses survive a round. They contain no
     /// spans into rollback storage and recheck the whole scope on every use.
-    pub(crate) fn stretch_obligations(&mut self) -> Option<&mut crate::obligation_cache::ObligationCache> {
+    pub(crate) fn stretch_obligations(
+        &mut self,
+    ) -> Option<&mut crate::obligation_cache::ObligationCache> {
         self.reuse_mode.then_some(&mut self.obligations)
     }
 
@@ -1066,22 +1164,55 @@ impl FactCache {
         // A wide bucket's boxed index is dropped when its row is removed.
         const MAX_ROWS: usize = 1 << 17;
         const MAX_BYTES: usize = 8 << 20;
-        self.impl_columns.capacity() > MAX_BYTES || self.header_columns.capacity() > MAX_BYTES
+        self.impl_columns.capacity() > MAX_BYTES
+            || self.header_columns.capacity() > MAX_BYTES
             || self.col_scratch.capacity() > MAX_BYTES
             || [
-                self.nodes.capacity(), self.lists.capacity(), self.preds.capacity(), self.where_bounds.capacity(),
-                self.assoc_tys.capacity(), self.impl_assoc.capacity(), self.fields.capacity(), self.variants.capacity(),
-                self.impl_defs.capacity(), self.traits.capacity(), self.impls.capacity(), self.header_cols.capacity(),
-                self.header_impl_defs.capacity(), self.survivor_scratch.capacity(), self.fp_scratch.capacity(),
-                self.impl_arg_scratch.capacity(), self.headers.capacity(), self.adts.capacity(),
-                self.adt_always_sized.capacity(), self.sigs.capacity(), self.assoc.capacity(), self.opaques.capacity(),
-                self.lang.capacity(), self.inherent.capacity(), self.inherent_items.capacity(), self.inherent_scratch.capacity(),
-                self.cached_reads.capacity(), self.body_replayed.get_mut().capacity(), self.round_added.capacity(),
-                self.round_inner_names.capacity(), self.names.capacity(), self.hidden_bodies.capacity(),
-                self.row_schemas.capacity(), self.row_names.capacity(),
-                self.conditions.capacity(), self.holds.capacity(), self.cond_args.capacity(), self.specializes.capacity(),
-                self.seen.capacity(), self.memo.capacity(), self.work.capacity(), self.kids.capacity(),
-            ].into_iter().any(|capacity| capacity > MAX_ROWS)
+                self.nodes.capacity(),
+                self.lists.capacity(),
+                self.preds.capacity(),
+                self.where_bounds.capacity(),
+                self.assoc_tys.capacity(),
+                self.impl_assoc.capacity(),
+                self.fields.capacity(),
+                self.variants.capacity(),
+                self.impl_defs.capacity(),
+                self.traits.capacity(),
+                self.impls.capacity(),
+                self.header_cols.capacity(),
+                self.header_impl_defs.capacity(),
+                self.survivor_scratch.capacity(),
+                self.fp_scratch.capacity(),
+                self.impl_arg_scratch.capacity(),
+                self.headers.capacity(),
+                self.adts.capacity(),
+                self.adt_always_sized.capacity(),
+                self.sigs.capacity(),
+                self.assoc.capacity(),
+                self.opaques.capacity(),
+                self.lang.capacity(),
+                self.inherent.capacity(),
+                self.inherent_items.capacity(),
+                self.inherent_scratch.capacity(),
+                self.cached_reads.capacity(),
+                self.body_replayed.get_mut().capacity(),
+                self.round_added.capacity(),
+                self.round_inner_names.capacity(),
+                self.names.capacity(),
+                self.hidden_bodies.capacity(),
+                self.row_schemas.capacity(),
+                self.row_names.capacity(),
+                self.conditions.capacity(),
+                self.holds.capacity(),
+                self.cond_args.capacity(),
+                self.specializes.capacity(),
+                self.seen.capacity(),
+                self.memo.capacity(),
+                self.work.capacity(),
+                self.kids.capacity(),
+            ]
+            .into_iter()
+            .any(|capacity| capacity > MAX_ROWS)
     }
 
     /// Discard all facts, including committed stretch entries.
@@ -1340,7 +1471,12 @@ impl FactCache {
         let count = self.body_replayed.borrow().len();
         for i in 0..count {
             let Some(span) = self.body_replayed.borrow().get(i).copied() else { break };
-            for &(q, d) in self.cached_reads.iter().skip(crate::u32_to_usize(span.start)).take(crate::u32_to_usize(span.len)) {
+            for &(q, d) in self
+                .cached_reads
+                .iter()
+                .skip(crate::u32_to_usize(span.start))
+                .take(crate::u32_to_usize(span.len))
+            {
                 f(q, d);
             }
         }
@@ -1388,15 +1524,25 @@ impl FactCache {
 
     /// Whether the value of `cond` at `args` is kept.
     pub fn const_holds_known(&self, cond: SDef, args: &[STy]) -> bool {
-        self.holds.get(&(cond.0, args_key(args))).is_some_and(|(span, _)| span.get(&self.cond_args) == Some(args))
+        self.holds
+            .get(&(cond.0, args_key(args)))
+            .is_some_and(|(span, _)| span.get(&self.cond_args) == Some(args))
     }
 
     /// Keeps the value of `cond` at `args`; other arguments with the same key are a refusal.
-    pub fn keep_const_holds(&mut self, cond: SDef, args: &[STy], v: ConstHolds) -> Result<(), Stop> {
+    pub fn keep_const_holds(
+        &mut self,
+        cond: SDef,
+        args: &[STy],
+        v: ConstHolds,
+    ) -> Result<(), Stop> {
         let key = (cond.0, args_key(args));
         if let Some(&(span, _)) = self.holds.get(&key) {
             if span.get(&self.cond_args) != Some(args) {
-                return Err(CheckError::Malformed(Malformed::ConditionKey { cond: ItemKey(cond.0) }).into());
+                return Err(CheckError::Malformed(Malformed::ConditionKey {
+                    cond: ItemKey(cond.0),
+                })
+                .into());
             }
             return Ok(());
         }
@@ -1464,7 +1610,8 @@ impl FactCache {
         if let Some(t) = reads.tally() {
             t.solve.fills = t.solve.fills.saturating_add(1);
             t.solve.fill_misses = t.solve.fill_misses.saturating_add(u64::from(!kept));
-            let misses = t.solve.misses_by_kind.get_mut(q.kind()).ok_or(CheckError::Limit(Limit::Table))?;
+            let misses =
+                t.solve.misses_by_kind.get_mut(q.kind()).ok_or(CheckError::Limit(Limit::Table))?;
             *misses = misses.saturating_add(u64::from(!kept));
         }
         if kept {
@@ -1477,7 +1624,8 @@ impl FactCache {
         let c = self.counted;
         if let Some(t) = reads.tally() {
             t.conversions = t.conversions.saturating_add(c.tables - before.tables);
-            t.entries_converted = t.entries_converted.saturating_add(c.converted - before.converted);
+            t.entries_converted =
+                t.entries_converted.saturating_add(c.converted - before.converted);
             t.entries_reached = t.entries_reached.saturating_add(c.reached - before.reached);
             t.entries_offered = t.entries_offered.saturating_add(c.offered - before.offered);
             t.convert_ns = t.convert_ns.saturating_add(end.saturating_sub(at));
@@ -1516,12 +1664,21 @@ impl FactCache {
                     if trait_.0 == d.0 {
                         saw_bucket_trait = true;
                     } else if seen_other.insert(trait_) {
-                        {  other_traits.push(trait_); }
+                        {
+                            other_traits.push(trait_);
+                        }
                     }
-                    self.fp_scratch.push(fingerprint_portable_impl(h.types, h.self_ty, h.trait_args.list()));
+                    self.fp_scratch.push(fingerprint_portable_impl(
+                        h.types,
+                        h.self_ty,
+                        h.trait_args.list(),
+                    ));
                 }
                 let (span, at, stride) = append_columns(
-                    &mut self.impl_columns, &mut self.col_scratch, &self.fp_scratch, self.impl_defs.len(),
+                    &mut self.impl_columns,
+                    &mut self.col_scratch,
+                    &self.fp_scratch,
+                    self.impl_defs.len(),
                 )?;
                 self.impl_defs.extend(got.iter().map(|k| SDef(k.0)));
                 let mut h = StableHasher::new("blaze-typeck impls");
@@ -1554,12 +1711,23 @@ impl FactCache {
                     Span::default()
                 };
                 let recorded_by = if got.is_empty() { 0 } else { reads.run_id() };
-                let scope = if reusable { reads.impl_scope_fingerprint().map(u128::to_ne_bytes) } else { None };
+                let scope = if reusable {
+                    reads.impl_scope_fingerprint().map(u128::to_ne_bytes)
+                } else {
+                    None
+                };
                 self.impls.insert(
                     (d.0, s),
                     ImplsRow {
-                        span, at, stride, index: BucketIndex::default(), recorded_by: Cell::new(recorded_by), scope,
-                        digest: h.finish(), reads: row_reads, touched_gen: Cell::new(self.body_gen),
+                        span,
+                        at,
+                        stride,
+                        index: BucketIndex::default(),
+                        recorded_by: Cell::new(recorded_by),
+                        scope,
+                        digest: h.finish(),
+                        reads: row_reads,
+                        touched_gen: Cell::new(self.body_gen),
                     },
                 );
                 if self.reuse_mode {
@@ -1591,12 +1759,21 @@ impl FactCache {
                                 let name = Name::of(name);
                                 let assoc = reads.assoc_item(t, name)?;
                                 if self.reuse_mode {
-                                    self.push_read(reads, Question::AssocItem(t, name), &mut reusable);
+                                    self.push_read(
+                                        reads,
+                                        Question::AssocItem(t, name),
+                                        &mut reusable,
+                                    );
                                 }
                                 match assoc {
-                                    Some(a) if a.kind == crate::world::AssocKind::Type => Some(ItemKey(assoc_def(t, name))),
+                                    Some(a) if a.kind == crate::world::AssocKind::Type => {
+                                        Some(ItemKey(assoc_def(t, name)))
+                                    }
                                     Some(_) | None => {
-                                        return Err(CheckError::Malformed(Malformed::NoRecord(Question::AssocItem(t, name))).into());
+                                        return Err(CheckError::Malformed(Malformed::NoRecord(
+                                            Question::AssocItem(t, name),
+                                        ))
+                                        .into());
                                     }
                                 }
                             }
@@ -1614,19 +1791,38 @@ impl FactCache {
                 if reads.hole_count() > holes_before || got.is_some_and(|k| is_inner_def(k.0)) {
                     reusable = false;
                 }
-                let row_reads = if self.reuse_mode { Span::of(&self.cached_reads, reads_start)? } else { Span::default() };
-                self.lang.insert(l, LangRow { def: got.map(|k| k.0.to_ne_bytes()), reads: row_reads, touched_gen: Cell::new(self.body_gen) });
+                let row_reads = if self.reuse_mode {
+                    Span::of(&self.cached_reads, reads_start)?
+                } else {
+                    Span::default()
+                };
+                self.lang.insert(
+                    l,
+                    LangRow {
+                        def: got.map(|k| k.0.to_ne_bytes()),
+                        reads: row_reads,
+                        touched_gen: Cell::new(self.body_gen),
+                    },
+                );
                 if self.reuse_mode {
                     self.round_added.push((AddedKey::Lang(l), reusable));
                 }
                 Ok(())
             }
             // Coherence's question; a body's check runs in analysis mode, which never asks it.
-            SQ::IsLocal(d) => Err(CheckError::Malformed(Malformed::NoRecord(Question::Attrs(ItemKey(d.0)))).into()),
+            SQ::IsLocal(d) => {
+                Err(CheckError::Malformed(Malformed::NoRecord(Question::Attrs(ItemKey(d.0))))
+                    .into())
+            }
             // `InferCtx::fill` answers it: its arguments are terms of the context.
-            SQ::ConstHolds(cond, _) => Err(CheckError::Malformed(Malformed::NotGround { cond: ItemKey(cond.0) }).into()),
+            SQ::ConstHolds(cond, _) => {
+                Err(CheckError::Malformed(Malformed::NotGround { cond: ItemKey(cond.0) }).into())
+            }
             // `InferCtx::fill` answers it: the answer is a solve of its own.
-            SQ::Specializes(a, _) => Err(CheckError::Malformed(Malformed::NoRecord(Question::ImplHeader(ItemKey(a.0)))).into()),
+            SQ::Specializes(a, _) => {
+                Err(CheckError::Malformed(Malformed::NoRecord(Question::ImplHeader(ItemKey(a.0))))
+                    .into())
+            }
         }
     }
 
@@ -1666,21 +1862,33 @@ impl FactCache {
             return Ok(s);
         }
         self.work.clear();
-        {  self.work.push((root.0, false)); }
+        {
+            self.work.push((root.0, false));
+        }
         while let Some((n, expanded)) = self.work.pop() {
             if self.memo.contains_key(&(c.tab, n)) {
                 continue;
             }
             let node = c.t.node(PTy(n)).map_err(Stop::from)?;
             if !expanded {
-                {  self.work.push((n, true)); }
+                {
+                    self.work.push((n, true));
+                }
                 self.kids.clear();
-                {  crate::portable::node_children(c.t, node, &mut self.kids)?; }
+                {
+                    crate::portable::node_children(c.t, node, &mut self.kids)?;
+                }
                 for &ch in self.kids.iter() {
                     if ch >= n {
-                        return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: ch }).into());
+                        return Err(CheckError::Malformed(Malformed::TypeOrder {
+                            node: n,
+                            child: ch,
+                        })
+                        .into());
                     }
-                    {  self.work.push((ch, false)); }
+                    {
+                        self.work.push((ch, false));
+                    }
                 }
                 continue;
             }
@@ -1691,14 +1899,16 @@ impl FactCache {
             self.counted.converted = self.counted.converted.saturating_add(1);
             self.counted.reached = self.counted.reached.saturating_add(1);
         }
-        self.memo.get(&(c.tab, root.0)).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }).into())
+        self.memo.get(&(c.tab, root.0)).copied().ok_or(
+            CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }).into(),
+        )
     }
 
     /// The list `l` of `c`'s table as a list of solver terms, its terms converted first.
     fn list(&mut self, c: Conv<'_>, l: crate::ids::List) -> Result<SList, Stop> {
         let items = c.t.list(l)?;
         let mut terms = alloc::vec::Vec::new();
-        { 
+        {
             terms.reserve_exact(items.len().min(INITIAL_ARGS));
             for &p in items {
                 terms.push(self.ty(c, p)?);
@@ -1721,7 +1931,9 @@ impl FactCache {
         let memo = &self.memo;
         let lists = &mut self.lists;
         let ty = |p: PTy| -> Result<STy, Stop> {
-            memo.get(&(tab, p.0)).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into())
+            memo.get(&(tab, p.0))
+                .copied()
+                .ok_or(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into())
         };
         let mut list = |l: crate::ids::List| -> Result<SList, Stop> {
             let start = table_index(lists.len())?;
@@ -1740,7 +1952,9 @@ impl FactCache {
                 PNode::Str => K::Str,
                 PNode::Never => K::Never,
                 PNode::Tuple(l) => K::Tuple(list(l)?),
-                PNode::Record(schema, l) => K::Record(schema.0, t.record_defaults_tag(at), list(l)?),
+                PNode::Record(schema, l) => {
+                    K::Record(schema.0, t.record_defaults_tag(at), list(l)?)
+                }
                 PNode::Union(l) => K::Union(list(l)?),
                 PNode::Ref(m, p) => K::Ref(STy(erased), ty(p)?, mutbl(m)),
                 PNode::OutRef(p) => K::OutRef(STy(erased), ty(p)?),
@@ -1760,7 +1974,10 @@ impl FactCache {
                 }
                 PNode::Alias { trait_, name, args } => {
                     let d = assoc_def(trait_, name);
-                    if self.names.insert(d, (trait_, name)).is_none() && self.reuse_mode && is_inner_def(trait_.0) {
+                    if self.names.insert(d, (trait_, name)).is_none()
+                        && self.reuse_mode
+                        && is_inner_def(trait_.0)
+                    {
                         self.round_inner_names.push(d);
                     }
                     K::Alias(Rigid::No, SAlias::Projection, SDef(d), list(args)?)
@@ -1771,14 +1988,20 @@ impl FactCache {
                 PNode::ExTrait(k, l) => K::ExTrait(SDef(k.0), list(l)?),
                 PNode::ExProj { trait_, name, args, term } => {
                     let d = assoc_def(trait_, name);
-                    if self.names.insert(d, (trait_, name)).is_none() && self.reuse_mode && is_inner_def(trait_.0) {
+                    if self.names.insert(d, (trait_, name)).is_none()
+                        && self.reuse_mode
+                        && is_inner_def(trait_.0)
+                    {
                         self.round_inner_names.push(d);
                     }
                     K::ExProj(SDef(d), list(args)?, ty(term)?)
                 }
                 PNode::ExAuto(k) => K::ExAuto(SDef(k.0)),
                 PNode::Foreign(k) => K::Foreign(SDef(k.0)),
-                PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Infer => {
+                PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Infer => {
                     return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(q)).into());
                 }
             };
@@ -1790,9 +2013,11 @@ impl FactCache {
     fn clauses(&mut self, cs: &[PClause], c: Conv<'_>) -> Result<(), Stop> {
         for cl in cs {
             let p = match *cl {
-                PClause::Trait { trait_, args } => {
-                    Pred::Trait { trait_: SDef(trait_.0), args: self.list(c, args)?, polarity: Polarity::Positive }
-                }
+                PClause::Trait { trait_, args } => Pred::Trait {
+                    trait_: SDef(trait_.0),
+                    args: self.list(c, args)?,
+                    polarity: Polarity::Positive,
+                },
                 PClause::Projection { trait_, args, name, term } => {
                     let d = assoc_def(trait_, name);
                     self.record_name(d, trait_, name);
@@ -1818,7 +2043,10 @@ impl FactCache {
                     let row = self.ty(c, row)?;
                     let start = table_index(self.lists.len())?;
                     self.lists.push(row);
-                    Pred::ConstHolds { cond: SDef(crate::world::row_condition(field).0), args: SList { start, len: 1 } }
+                    Pred::ConstHolds {
+                        cond: SDef(crate::world::row_condition(field).0),
+                        args: SList { start, len: 1 },
+                    }
                 }
                 // Outlives clauses are the borrow checker's (D148); the checker takes them as true.
                 PClause::TypeOutlives { .. } | PClause::RegionOutlives { .. } => continue,
@@ -1860,11 +2088,15 @@ impl FactCache {
         arity: &dyn Arity,
         scope: &mut RegionScope,
     ) -> Result<STy, Stop> {
-        let (s, pos) = {  self.ty_regions_iter(c, root, slots, arity, scope) }?;
+        let (s, pos) = { self.ty_regions_iter(c, root, slots, arity, scope) }?;
         if pos != slots.len() {
             let walked = u32::try_from(pos).unwrap_or(u32::MAX);
             let len = u32::try_from(slots.len()).unwrap_or(u32::MAX);
-            return Err(CheckError::Malformed(Malformed::RegionColumn { root, why: RegionColumnWhy::Long { walked, len } }).into());
+            return Err(CheckError::Malformed(Malformed::RegionColumn {
+                root,
+                why: RegionColumnWhy::Long { walked, len },
+            })
+            .into());
         }
         Ok(s)
     }
@@ -1882,7 +2114,9 @@ impl FactCache {
     ) -> Result<(STy, usize), Stop> {
         let mut pos = 0usize;
         let mut budget = MOST_REGION_STEPS;
-        let column = |why: RegionColumnWhy| -> Stop { CheckError::Malformed(Malformed::RegionColumn { root, why }).into() };
+        let column = |why: RegionColumnWhy| -> Stop {
+            CheckError::Malformed(Malformed::RegionColumn { root, why }).into()
+        };
         let unbalanced = || column(RegionColumnWhy::Unbalanced);
         enum RegBuild {
             Ref(STy, Mutbl),
@@ -1910,11 +2144,20 @@ impl FactCache {
 
         let mut work = alloc::vec::Vec::new();
         let mut vals = alloc::vec::Vec::new();
-        let push_list = |work: &mut alloc::vec::Vec<RegWork>, l: crate::ids::List, child_depth: u32| -> Result<(), Stop> {
-            if l.len > MOST_REGION_STEPS || work.len() > crate::u32_to_usize(MOST_REGION_STEPS) * 2 - crate::u32_to_usize(l.len) {
+        let push_list = |work: &mut alloc::vec::Vec<RegWork>,
+                         l: crate::ids::List,
+                         child_depth: u32|
+         -> Result<(), Stop> {
+            if l.len > MOST_REGION_STEPS
+                || work.len()
+                    > crate::u32_to_usize(MOST_REGION_STEPS) * 2 - crate::u32_to_usize(l.len)
+            {
                 return Err(CheckError::Limit(Limit::RegionWalk {
-                    node: root, steps: MOST_REGION_STEPS, depth: Self::MOST_REGION_DEPTH,
-                }).into());
+                    node: root,
+                    steps: MOST_REGION_STEPS,
+                    depth: Self::MOST_REGION_DEPTH,
+                })
+                .into());
             }
             for &p in c.t.list(l)?.iter().rev() {
                 work.push(RegWork::Visit { t: p, depth: child_depth });
@@ -1927,13 +2170,21 @@ impl FactCache {
             match step {
                 RegWork::Visit { t, depth } => {
                     if budget == 0 || depth > Self::MOST_REGION_DEPTH {
-                        return Err(CheckError::Limit(Limit::RegionWalk { node: root, steps: MOST_REGION_STEPS, depth: Self::MOST_REGION_DEPTH }).into());
+                        return Err(CheckError::Limit(Limit::RegionWalk {
+                            node: root,
+                            steps: MOST_REGION_STEPS,
+                            depth: Self::MOST_REGION_DEPTH,
+                        })
+                        .into());
                     }
                     budget -= 1;
                     let node = c.t.node(t).map_err(Stop::from)?;
-                    let own = region_arity(t, node, arity).map_err(|n| column(RegionColumnWhy::NotKnown(n)))?;
+                    let own = region_arity(t, node, arity)
+                        .map_err(|n| column(RegionColumnWhy::NotKnown(n)))?;
                     let own_len = crate::u32_to_usize(own);
-                    let Some(own_slots) = pos.checked_add(own_len).and_then(|end| slots.get(pos..end)) else {
+                    let Some(own_slots) =
+                        pos.checked_add(own_len).and_then(|end| slots.get(pos..end))
+                    else {
                         let at = u32::try_from(pos).unwrap_or(u32::MAX);
                         let len = u32::try_from(slots.len()).unwrap_or(u32::MAX);
                         return Err(column(RegionColumnWhy::Short { node: t, pos: at, len }));
@@ -1945,7 +2196,9 @@ impl FactCache {
                     // list so they are folded and related as ordinary regions.
                     if matches!(node, PNode::ExTrait(..) | PNode::ExProj { .. }) {
                         for &r in own_slots {
-                            vals.push(self.region_term(r, depth + 1, scope).ok_or_else(unbalanced)?);
+                            vals.push(
+                                self.region_term(r, depth + 1, scope).ok_or_else(unbalanced)?,
+                            );
                         }
                     }
                     match node {
@@ -1996,7 +2249,11 @@ impl FactCache {
                             if let Some(names) = c.t.record_names(schema) {
                                 self.remember_schema(schema, names);
                             }
-                            work.push(RegWork::Build(RegBuild::Record(schema.0, c.t.record_defaults_tag(t), l.len)));
+                            work.push(RegWork::Build(RegBuild::Record(
+                                schema.0,
+                                c.t.record_defaults_tag(t),
+                                l.len,
+                            )));
                             push_list(&mut work, l, depth)?;
                         }
                         PNode::Union(l) => {
@@ -2018,7 +2275,10 @@ impl FactCache {
                         }
                         PNode::Alias { trait_, name, args } => {
                             let d = assoc_def(trait_, name);
-                            if self.names.insert(d, (trait_, name)).is_none() && self.reuse_mode && is_inner_def(trait_.0) {
+                            if self.names.insert(d, (trait_, name)).is_none()
+                                && self.reuse_mode
+                                && is_inner_def(trait_.0)
+                            {
                                 self.round_inner_names.push(d);
                             }
                             work.push(RegWork::Build(RegBuild::Alias(SDef(d), args.len)));
@@ -2029,16 +2289,23 @@ impl FactCache {
                             push_list(&mut work, l, depth)?;
                         }
                         PNode::ExTrait(k, l) => {
-                            let len = own.checked_add(l.len).ok_or_else(|| column(RegionColumnWhy::Overflow { node: t }))?;
+                            let len = own
+                                .checked_add(l.len)
+                                .ok_or_else(|| column(RegionColumnWhy::Overflow { node: t }))?;
                             work.push(RegWork::Build(RegBuild::ExTrait(SDef(k.0), len)));
                             push_list(&mut work, l, depth + 1)?;
                         }
                         PNode::ExProj { trait_, name, args, term } => {
                             let d = assoc_def(trait_, name);
-                            if self.names.insert(d, (trait_, name)).is_none() && self.reuse_mode && is_inner_def(trait_.0) {
+                            if self.names.insert(d, (trait_, name)).is_none()
+                                && self.reuse_mode
+                                && is_inner_def(trait_.0)
+                            {
                                 self.round_inner_names.push(d);
                             }
-                            let len = own.checked_add(args.len).ok_or_else(|| column(RegionColumnWhy::Overflow { node: t }))?;
+                            let len = own
+                                .checked_add(args.len)
+                                .ok_or_else(|| column(RegionColumnWhy::Overflow { node: t }))?;
                             work.push(RegWork::Build(RegBuild::ExProj(SDef(d), len)));
                             work.push(RegWork::Visit { t: term, depth: depth + 1 });
                             push_list(&mut work, args, depth + 1)?;
@@ -2058,16 +2325,25 @@ impl FactCache {
                         | PNode::Foreign(_) => {
                             vals.push(self.ty(c, t)?);
                         }
-                        PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Infer => {
-                            return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(c.q)).into());
+                        PNode::Closure { .. }
+                        | PNode::Future(..)
+                        | PNode::Coroutine { .. }
+                        | PNode::Infer => {
+                            return Err(
+                                CheckError::Malformed(Malformed::BodyTypeInRecord(c.q)).into()
+                            );
                         }
                     }
                 }
                 RegWork::Build(build) => {
                     let pop_list = |vals: &mut alloc::vec::Vec<STy>,
                                     lists: &mut Vec<STy>,
-                                    len: u32| -> Result<SList, Stop> {
-                        let start_idx = vals.len().checked_sub(crate::u32_to_usize(len)).ok_or_else(unbalanced)?;
+                                    len: u32|
+                     -> Result<SList, Stop> {
+                        let start_idx = vals
+                            .len()
+                            .checked_sub(crate::u32_to_usize(len))
+                            .ok_or_else(unbalanced)?;
                         let tail = vals.as_slice().get(start_idx..).ok_or_else(unbalanced)?;
                         let start = table_index(lists.len())?;
                         lists.extend_from_slice(tail);
@@ -2185,8 +2461,10 @@ impl FactCache {
                 let nth = table_index(nth)?;
                 if index < nth {
                     return Err(CheckError::Malformed(Malformed::RegionColumn {
-                        root: col.ty(), why: RegionColumnWhy::Unbalanced,
-                    }).into());
+                        root: col.ty(),
+                        why: RegionColumnWhy::Unbalanced,
+                    })
+                    .into());
                 }
                 if index == nth {
                     reg_idx += 1;
@@ -2201,9 +2479,14 @@ impl FactCache {
                 }
                 continue;
             };
-            let malformed = |why| CheckError::Malformed(Malformed::RegionColumn { root: col.ty(), why });
+            let malformed =
+                |why| CheckError::Malformed(Malformed::RegionColumn { root: col.ty(), why });
             let unbalanced = || malformed(RegionColumnWhy::Unbalanced);
-            let Some((trait_, args, projection)) = crate::regions::clause_shape(c.t, clause, col, arity)? else { continue };
+            let Some((trait_, args, projection)) =
+                crate::regions::clause_shape(c.t, clause, col, arity)?
+            else {
+                continue;
+            };
             if col.as_slice().is_empty() {
                 self.clauses(core::slice::from_ref(&clause), c)?;
                 self.where_bounds.push(0);
@@ -2218,7 +2501,7 @@ impl FactCache {
             };
             let items = c.t.list(args)?;
             let mut terms = alloc::vec::Vec::new();
-            { 
+            {
                 terms.reserve_exact(items.len().min(INITIAL_ARGS));
                 for (k, &p) in items.iter().enumerate() {
                     let slots = col.child(table_index(k)?).ok_or_else(unbalanced)?;
@@ -2229,7 +2512,11 @@ impl FactCache {
             self.lists.extend_from_slice(&terms);
             let sargs = SList { start, len: args.len };
             let pred = match projection {
-                None => Pred::Trait { trait_: SDef(trait_.0), args: sargs, polarity: Polarity::Positive },
+                None => Pred::Trait {
+                    trait_: SDef(trait_.0),
+                    args: sargs,
+                    polarity: Polarity::Positive,
+                },
                 Some((name, term)) => {
                     let d = assoc_def(trait_, name);
                     self.record_name(d, trait_, name);
@@ -2248,8 +2535,10 @@ impl FactCache {
         if reg_idx < n_reg {
             let (_, _, col) = hr.clause(reg_idx).ok_or_else(missing)?;
             return Err(CheckError::Malformed(Malformed::RegionColumn {
-                root: col.ty(), why: RegionColumnWhy::Unbalanced,
-            }).into());
+                root: col.ty(),
+                why: RegionColumnWhy::Unbalanced,
+            })
+            .into());
         }
         if !any_bound {
             self.where_bounds.truncate(bounds_start);
@@ -2261,10 +2550,7 @@ impl FactCache {
     /// An answer's portable table is the call's whole converted table (its handles are
     /// absolute): every node an answer reaches was converted into it, once per call.
     fn portable_prefix(&self) -> Result<Por, CheckError> {
-        Ok(Por {
-            nodes: table_index(self.nodes.len())?,
-            lists: table_index(self.lists.len())?,
-        })
+        Ok(Por { nodes: table_index(self.nodes.len())?, lists: table_index(self.lists.len())? })
     }
 
     /// The own type and const parameter count of trait `trait_`'s associated type `name`
@@ -2273,11 +2559,22 @@ impl FactCache {
     /// trait's definition gave when the caller holds it: an answer that counts the trait
     /// differently is malformed. A world that keeps no count (`None`,
     /// [`World::assoc_generics`]'s default) files none.
-    fn own_generics<W: World>(trait_: ItemKey, name: Name, trait_generics: Option<u32>, reads: &mut Reads<'_, W>) -> Result<u32, Stop> {
+    fn own_generics<W: World>(
+        trait_: ItemKey,
+        name: Name,
+        trait_generics: Option<u32>,
+        reads: &mut Reads<'_, W>,
+    ) -> Result<u32, Stop> {
         match reads.assoc_generics(trait_, name)? {
             Some(g) if trait_generics.is_some_and(|n| n != g.parent) => {
                 let trait_generics = trait_generics.unwrap_or(g.parent);
-                Err(CheckError::Malformed(Malformed::AssocGenerics { trait_, name, trait_generics, answered: g.parent }).into())
+                Err(CheckError::Malformed(Malformed::AssocGenerics {
+                    trait_,
+                    name,
+                    trait_generics,
+                    answered: g.parent,
+                })
+                .into())
             }
             Some(g) => Ok(g.own),
             None => Ok(0),
@@ -2289,7 +2586,9 @@ impl FactCache {
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0);
         let q = Question::TraitDef(k);
-        let Some(t) = reads.trait_def(k)? else { return Err(CheckError::Malformed(Malformed::NoRecord(q)).into()) };
+        let Some(t) = reads.trait_def(k)? else {
+            return Err(CheckError::Malformed(Malformed::NoRecord(q)).into());
+        };
         if self.reuse_mode {
             self.push_read(reads, q, &mut reusable);
         }
@@ -2329,7 +2628,8 @@ impl FactCache {
             self.opaque_self_as_projection(start, a.item, SDef(d))?;
             // In the records' order of the associated types, so equal answers of two types
             // do not cancel.
-            bounds_digest = bounds_digest.rotate_left(1) ^ digest("blaze-typeck assoc bounds", &reads.digest(bq)?);
+            bounds_digest = bounds_digest.rotate_left(1)
+                ^ digest("blaze-typeck assoc bounds", &reads.digest(bq)?);
             // Each written bound with its trait's supertraits, transitively (`type Error:
             // Error;` under `trait Error: Sized + StdError` is a `StdError` too): the solver
             // reads these as they are given (`item_bounds::elaborate_item_bounds`).
@@ -2337,19 +2637,23 @@ impl FactCache {
             if self.reuse_mode {
                 let end = self.preds.len();
                 for idx in start..end {
-                    if let Some(&Pred::Trait { trait_: st, polarity: Polarity::Positive, .. }) = self.preds.get(idx) {
+                    if let Some(&Pred::Trait { trait_: st, polarity: Polarity::Positive, .. }) =
+                        self.preds.get(idx)
+                    {
                         self.push_read(reads, Question::TraitDef(ItemKey(st.0)), &mut reusable);
                     }
                 }
             }
-            bounds_digest = bounds_digest.rotate_left(1) ^ digest("blaze-typeck assoc bound supertraits", &supers_read);
+            bounds_digest = bounds_digest.rotate_left(1)
+                ^ digest("blaze-typeck assoc bound supertraits", &supers_read);
             // The associated type's own parameters (`type Out<T>;`), after the trait's: part
             // of the trait's facts and of their digest.
             let own_generics = Self::own_generics(k, a.name, Some(t.generics), reads)?;
             if self.reuse_mode {
                 self.push_read(reads, Question::AssocGenerics(k, a.name), &mut reusable);
             }
-            bounds_digest = bounds_digest.rotate_left(1) ^ digest("blaze-typeck assoc generics", &u64::from(own_generics));
+            bounds_digest = bounds_digest.rotate_left(1)
+                ^ digest("blaze-typeck assoc generics", &u64::from(own_generics));
             self.assoc_tys.push(AssocTy {
                 def: SDef(d),
                 own_generics,
@@ -2402,14 +2706,26 @@ impl FactCache {
         let mut dyn_reads = alloc::vec::Vec::new();
         let dyn_verdict = crate::dyn_compat::verdict_recording(reads, k, |tr| {
             if tr != k && !dyn_reads.contains(&tr) {
-                {  dyn_reads.push(tr); }
+                {
+                    dyn_reads.push(tr);
+                }
             }
         })?;
         // Only lang traits whose builtin proof descends through the
         // structural input. Never promote provisional trait information.
         if reads.structural_reads.is_some()
-            && (t.generics != 1 || !matches!(t.lang, Some(LangItem::Copy | LangItem::Clone | LangItem::Sized
-                | LangItem::Send | LangItem::Sync | LangItem::Unpin))
+            && (t.generics != 1
+                || !matches!(
+                    t.lang,
+                    Some(
+                        LangItem::Copy
+                            | LangItem::Clone
+                            | LangItem::Sized
+                            | LangItem::Send
+                            | LangItem::Sync
+                            | LangItem::Unpin
+                    )
+                )
                 || matches!(dyn_verdict, crate::dyn_compat::Verdict::Gap { .. }))
         {
             reads.structural_reads = None;
@@ -2427,7 +2743,8 @@ impl FactCache {
         for &tr in dyn_reads.iter() {
             let question = Question::TraitDef(tr);
             let tr_digest = reads.digest(question)?;
-            dyn_digest = dyn_digest.rotate_left(1) ^ digest("blaze-typeck trait dyn super", &tr_digest);
+            dyn_digest =
+                dyn_digest.rotate_left(1) ^ digest("blaze-typeck trait dyn super", &tr_digest);
             if self.reuse_mode && reusable {
                 self.cached_reads.push((question, tr_digest));
             }
@@ -2462,7 +2779,11 @@ impl FactCache {
         if reads.hole_count() > holes_before {
             reusable = false;
         }
-        let row_reads = if self.reuse_mode { Span::of(&self.cached_reads, reads_start)? } else { Span::default() };
+        let row_reads = if self.reuse_mode {
+            Span::of(&self.cached_reads, reads_start)?
+        } else {
+            Span::default()
+        };
         let row = TraitRow {
             flags: STraitFlags(flags),
             generics: t.generics,
@@ -2491,8 +2812,12 @@ impl FactCache {
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0);
         let q = Question::ImplHeader(k);
-        let Some(h) = reads.impl_header(k)? else { return Err(CheckError::Malformed(Malformed::NoRecord(q)).into()) };
-        let Some(trait_) = h.trait_ else { return Err(CheckError::Malformed(Malformed::NoRecord(q)).into()) };
+        let Some(h) = reads.impl_header(k)? else {
+            return Err(CheckError::Malformed(Malformed::NoRecord(q)).into());
+        };
+        let Some(trait_) = h.trait_ else {
+            return Err(CheckError::Malformed(Malformed::NoRecord(q)).into());
+        };
         if is_inner_def(trait_.0) {
             reusable = false;
         }
@@ -2509,7 +2834,8 @@ impl FactCache {
         // The trait's arguments, self first: a list of its own. Preserve `'static` slots from the
         // impl's head regions so `impl From<&'static str> for T` never satisfies `for<'s> From<&'s str>`.
         let columns = crate::regions::HeaderRegions::read(&h)?;
-        let mut scope = RegionScope { path: BinderPath::new(0), clause_vars: 0, used_clause: false, params: 0 };
+        let mut scope =
+            RegionScope { path: BinderPath::new(0), clause_vars: 0, used_clause: false, params: 0 };
         let rest = h.types.list(h.trait_args.list())?;
         self.impl_arg_scratch.clear();
         self.impl_arg_scratch.reserve(rest.len().min(INITIAL_ARGS) + 1);
@@ -2517,14 +2843,22 @@ impl FactCache {
             let idx = table_index(idx)?;
             let st = match &columns {
                 Some(cols) if cols.repeats_self(idx, p)? => *self.impl_arg_scratch.first().ok_or(
-                    CheckError::Malformed(Malformed::RegionColumn { root: h.self_ty, why: RegionColumnWhy::Unbalanced }),
+                    CheckError::Malformed(Malformed::RegionColumn {
+                        root: h.self_ty,
+                        why: RegionColumnWhy::Unbalanced,
+                    }),
                 )?,
-                Some(cols) => self.ty_with_regions(c, p, cols.slots(idx)?, cols.arity, &mut scope)?,
+                Some(cols) => {
+                    self.ty_with_regions(c, p, cols.slots(idx)?, cols.arity, &mut scope)?
+                }
                 None => self.ty(c, p)?,
             };
             self.impl_arg_scratch.push(st);
         }
-        let args = SList { start: table_index(self.lists.len())?, len: table_index(self.impl_arg_scratch.len())? };
+        let args = SList {
+            start: table_index(self.lists.len())?,
+            len: table_index(self.impl_arg_scratch.len())?,
+        };
         self.lists.extend_from_slice(&self.impl_arg_scratch);
         let assoc = self.impl_assoc.len();
         for &(name, v) in h.assoc_types {
@@ -2537,15 +2871,23 @@ impl FactCache {
             if self.reuse_mode {
                 self.push_read(reads, Question::AssocGenerics(trait_, name), &mut reusable);
             }
-            self.impl_assoc.push(ImplAssoc { trait_item: SDef(d), value, own_generics, is_default: false });
+            self.impl_assoc.push(ImplAssoc {
+                trait_item: SDef(d),
+                value,
+                own_generics,
+                is_default: false,
+            });
         }
         let assoc = Span::of(&self.impl_assoc, assoc)?;
         let wcc = self.table(Question::Predicates(k), wc.types);
         let wheres = self.preds.len();
-        let where_bounds = self.clauses_with_regions(wc.clauses, wc.regions, wcc, &mut scope.params)?;
+        let where_bounds =
+            self.clauses_with_regions(wc.clauses, wc.regions, wcc, &mut scope.params)?;
         // The solver allocates a region prefix, followed by the type/const
         // parameters numbered by the portable type table.
-        let generics = h.generics.checked_add(scope.params)
+        let generics = h
+            .generics
+            .checked_add(scope.params)
             .filter(|&n| n <= blaze_solve::canon::MAX_VARS)
             .ok_or(CheckError::Limit(Limit::Table))?;
         let wheres = Span::of(&self.preds, wheres)?;
@@ -2554,8 +2896,10 @@ impl FactCache {
         } else {
             if where_bounds.len != wheres.len {
                 return Err(CheckError::Malformed(Malformed::RegionColumn {
-                    root: h.self_ty, why: RegionColumnWhy::Unbalanced,
-                }).into());
+                    root: h.self_ty,
+                    why: RegionColumnWhy::Unbalanced,
+                })
+                .into());
             }
             // The checked column end is strictly greater than this nonempty span's start.
             where_bounds.start
@@ -2569,7 +2913,11 @@ impl FactCache {
         if reads.hole_count() > holes_before {
             reusable = false;
         }
-        let row_reads = if self.reuse_mode { Span::of(&self.cached_reads, reads_start)? } else { Span::default() };
+        let row_reads = if self.reuse_mode {
+            Span::of(&self.cached_reads, reads_start)?
+        } else {
+            Span::default()
+        };
         let row = ImplRow {
             generics,
             polarity: h.polarity,
@@ -2579,7 +2927,8 @@ impl FactCache {
             where_bounds_start,
             assoc,
             por: self.portable_prefix()?,
-            digest: digest("blaze-typeck impl", &reads.digest(q)?) ^ digest("blaze-typeck impl where", &reads.digest(Question::Predicates(k))?),
+            digest: digest("blaze-typeck impl", &reads.digest(q)?)
+                ^ digest("blaze-typeck impl where", &reads.digest(Question::Predicates(k))?),
             reads: row_reads,
             touched_gen: Cell::new(self.body_gen),
         };
@@ -2590,7 +2939,11 @@ impl FactCache {
         Ok(())
     }
 
-    fn fill_adt_always_sized<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
+    fn fill_adt_always_sized<W: World>(
+        &mut self,
+        k: ItemKey,
+        reads: &mut Reads<'_, W>,
+    ) -> Result<(), Stop> {
         let holes_before = reads.hole_count();
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0);
@@ -2599,10 +2952,18 @@ impl FactCache {
             self.push_read(reads, Question::AdtHeader(k), &mut reusable);
         }
         reusable &= reads.hole_count() == holes_before;
-        let row_reads = if self.reuse_mode { Span::of(&self.cached_reads, reads_start)? } else { Span::default() };
+        let row_reads = if self.reuse_mode {
+            Span::of(&self.cached_reads, reads_start)?
+        } else {
+            Span::default()
+        };
         self.adt_always_sized.insert(
             k.0,
-            AdtAlwaysSizedRow { always_sized, reads: row_reads, touched_gen: Cell::new(self.body_gen) },
+            AdtAlwaysSizedRow {
+                always_sized,
+                reads: row_reads,
+                touched_gen: Cell::new(self.body_gen),
+            },
         );
         if self.reuse_mode {
             self.round_added.push((AddedKey::AdtAlwaysSized(k.0), reusable));
@@ -2615,7 +2976,9 @@ impl FactCache {
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0);
         let q = Question::Adt(k);
-        let Some(a) = reads.adt(k)? else { return Err(CheckError::Malformed(Malformed::NoRecord(q)).into()) };
+        let Some(a) = reads.adt(k)? else {
+            return Err(CheckError::Malformed(Malformed::NoRecord(q)).into());
+        };
         if self.reuse_mode {
             self.push_read(reads, q, &mut reusable);
         }
@@ -2667,9 +3030,14 @@ impl FactCache {
             let at = table_index(self.fields.len() - fields)?;
             let start = v.fields.start;
             let len = v.fields.len;
-            let variant_fields = start.checked_add(len)
+            let variant_fields = start
+                .checked_add(len)
                 .and_then(|end| a.fields.get(crate::u32_to_usize(start)..crate::u32_to_usize(end)))
-                .ok_or(CheckError::Malformed(Malformed::List { column: "adt.fields", start, len }))?;
+                .ok_or(CheckError::Malformed(Malformed::List {
+                    column: "adt.fields",
+                    start,
+                    len,
+                }))?;
             for f in variant_fields {
                 let ty = self.ty(c, f.ty)?;
                 self.fields.push(ty);
@@ -2677,9 +3045,7 @@ impl FactCache {
             self.variants.push((at, v.fields.len));
         }
         let sized_tail = match (a.kind, a.variants) {
-            (AdtKind::Struct, [v]) if v.fields.len > 0 => {
-                self.fields.last().copied()
-            }
+            (AdtKind::Struct, [v]) if v.fields.len > 0 => self.fields.last().copied(),
             (AdtKind::Struct | AdtKind::Enum | AdtKind::Union, _) => None,
         };
         // Read `attrs` for every ADT: enum discriminants, Blaze-edition `AUTO_COPY_PUB` /
@@ -2733,7 +3099,11 @@ impl FactCache {
         if reads.hole_count() > holes_before {
             reusable = false;
         }
-        let row_reads = if self.reuse_mode { Span::of(&self.cached_reads, reads_start)? } else { Span::default() };
+        let row_reads = if self.reuse_mode {
+            Span::of(&self.cached_reads, reads_start)?
+        } else {
+            Span::default()
+        };
         let row = AdtRow {
             flags: AdtFlags(flags),
             generics: a.generics,
@@ -2762,15 +3132,17 @@ impl FactCache {
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0) && k != self.reuse_owner;
         let q = Question::FnSig(k);
-        let Some(s) = reads.fn_sig(k)? else { return Err(CheckError::Malformed(Malformed::NoRecord(q)).into()) };
+        let Some(s) = reads.fn_sig(k)? else {
+            return Err(CheckError::Malformed(Malformed::NoRecord(q)).into());
+        };
         if self.reuse_mode {
             self.push_read(reads, q, &mut reusable);
         }
         let c = self.table(q, s.types);
-        let len = table_index(s.inputs.len())?
-            .checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
+        let len =
+            table_index(s.inputs.len())?.checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
         let mut terms = alloc::vec::Vec::new();
-        { 
+        {
             terms.reserve_exact(crate::u32_to_usize(len).min(INITIAL_ARGS));
             for &p in s.inputs {
                 terms.push(self.ty(c, p)?);
@@ -2791,9 +3163,16 @@ impl FactCache {
         if reads.hole_count() > holes_before {
             reusable = false;
         }
-        let row_reads = if self.reuse_mode { Span::of(&self.cached_reads, reads_start)? } else { Span::default() };
+        let row_reads = if self.reuse_mode {
+            Span::of(&self.cached_reads, reads_start)?
+        } else {
+            Span::default()
+        };
         let row = SigRow {
-            generics: s.parent_count.checked_add(s.own_count).ok_or(CheckError::Limit(Limit::Table))?,
+            generics: s
+                .parent_count
+                .checked_add(s.own_count)
+                .ok_or(CheckError::Limit(Limit::Table))?,
             flags,
             io,
             por: self.portable_prefix()?,
@@ -2817,20 +3196,31 @@ impl FactCache {
             } else {
                 self.fill_trait(trait_, reads)?;
             }
-            let (generics, own_generics, row_reads, trait_reusable) = match self.traits.get(&trait_.0) {
-                Some(t) => {
-                    let assoc = t.assoc.get(&self.assoc_tys).ok_or(CheckError::Limit(Limit::Table))?;
-                    let own = assoc.iter().find(|a| a.def == SDef(d)).map_or(0, |a| a.own_generics);
-                    (t.generics, own, t.reads, t.reusable)
-                }
-                None => return Err(CheckError::Malformed(Malformed::NoRecord(Question::TraitDef(trait_))).into()),
-            };
+            let (generics, own_generics, row_reads, trait_reusable) =
+                match self.traits.get(&trait_.0) {
+                    Some(t) => {
+                        let assoc =
+                            t.assoc.get(&self.assoc_tys).ok_or(CheckError::Limit(Limit::Table))?;
+                        let own =
+                            assoc.iter().find(|a| a.def == SDef(d)).map_or(0, |a| a.own_generics);
+                        (t.generics, own, t.reads, t.reusable)
+                    }
+                    None => {
+                        return Err(CheckError::Malformed(Malformed::NoRecord(
+                            Question::TraitDef(trait_),
+                        ))
+                        .into());
+                    }
+                };
             // The count is part of what the associated type is: two traits' types never
             // share `d`, but one type whose count changed is another answer.
             let digest = digest("blaze-typeck assoc", &ItemKey(d))
                 ^ digest("blaze-typeck assoc parent generics", &u64::from(generics))
                 ^ digest("blaze-typeck assoc own generics", &u64::from(own_generics));
-            let reusable = self.reuse_mode && trait_reusable && !is_inner_def(trait_.0) && reads.hole_count() == holes_before;
+            let reusable = self.reuse_mode
+                && trait_reusable
+                && !is_inner_def(trait_.0)
+                && reads.hole_count() == holes_before;
             self.assoc.insert(
                 d,
                 AssocRow {
@@ -2902,7 +3292,11 @@ impl FactCache {
             (AssocKind::Type, Some(t)) if t == SDef(p.container.0) => {
                 let own = Self::own_generics(p.container, p.name, Some(generics), reads)?;
                 if self.reuse_mode {
-                    self.push_read(reads, Question::AssocGenerics(p.container, p.name), &mut reusable);
+                    self.push_read(
+                        reads,
+                        Question::AssocGenerics(p.container, p.name),
+                        &mut reusable,
+                    );
                 }
                 own
             }
@@ -2911,12 +3305,24 @@ impl FactCache {
         if reads.hole_count() > holes_before {
             reusable = false;
         }
-        let row_reads = if self.reuse_mode { Span::of(&self.cached_reads, reads_start)? } else { Span::default() };
-        let digest = digest("blaze-typeck assoc parent", &p) ^ digest("blaze-typeck assoc own generics", &u64::from(own_generics));
+        let row_reads = if self.reuse_mode {
+            Span::of(&self.cached_reads, reads_start)?
+        } else {
+            Span::default()
+        };
+        let digest = digest("blaze-typeck assoc parent", &p)
+            ^ digest("blaze-typeck assoc own generics", &u64::from(own_generics));
         self.assoc.insert(
             d,
             AssocRow {
-                def: AssocDef { container: SDef(p.container.0), trait_, kind, parent_generics: generics, own_generics, digest },
+                def: AssocDef {
+                    container: SDef(p.container.0),
+                    trait_,
+                    kind,
+                    parent_generics: generics,
+                    own_generics,
+                    digest,
+                },
                 reads: row_reads,
                 touched_gen: Cell::new(self.body_gen),
             },
@@ -2936,7 +3342,8 @@ impl FactCache {
         // (`Map<Filter<Enumerate<..>, {closure#0}>, {closure#1}, foldhash::fast::FixedState>`, blaze-mem's `Slab::iter_mut`),
         // is made from its owner's facts first ([`Self::body_terms`]); the rest is converted
         // around them. Each one's question is folded into the digest below (rule 21).
-        let mut bodies: indexmap::IndexSet<Question, foldhash::fast::FixedState> = indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut bodies: indexmap::IndexSet<Question, foldhash::fast::FixedState> =
+            indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default());
         let hidden_ty = match hidden {
             Some(h) => {
                 let c = self.table(q, h.types);
@@ -2978,7 +3385,12 @@ impl FactCache {
             }
             d ^= nested.finish();
         }
-        let row = OpaqueRow { bounds: Span::of(&self.preds, start)?, hidden: hidden_ty, por: self.portable_prefix()?, digest: d };
+        let row = OpaqueRow {
+            bounds: Span::of(&self.preds, start)?,
+            hidden: hidden_ty,
+            por: self.portable_prefix()?,
+            digest: d,
+        };
         self.opaques.insert(k.0, row);
         Ok(())
     }
@@ -2996,20 +3408,51 @@ impl FactCache {
         reads: &mut Reads<'w, W>,
     ) -> Result<(), Stop> {
         let mut ordered = alloc::vec::Vec::new();
-        {  super::hidden_body_nodes(q, h, reads, &mut ordered)?; }
+        {
+            super::hidden_body_nodes(q, h, reads, &mut ordered)?;
+        }
         for &(q, h) in ordered.iter() {
             let c = self.table(q, h.types);
             let n = h.ty.0;
             let (which, owner, ordinal, args) = match h.types.node(h.ty)? {
                 PNode::Closure { owner, ordinal, args } => (BodyTy::Closure, owner, ordinal, args),
-                PNode::Coroutine { owner, ordinal, args } => (BodyTy::Coroutine, owner, ordinal, args),
-                PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
-                | PNode::Never | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..)
-                | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..)
-                | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Future(..) | PNode::Param(_)
-                | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-                | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. }
-                | PNode::ExAuto(_) | PNode::Foreign(_) => return Err(CheckError::Malformed(Malformed::NoRecord(q)).into()),
+                PNode::Coroutine { owner, ordinal, args } => {
+                    (BodyTy::Coroutine, owner, ordinal, args)
+                }
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(_)
+                | PNode::Record(..)
+                | PNode::Union(_)
+                | PNode::Ref(..)
+                | PNode::OutRef(_)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(_)
+                | PNode::Pat(..)
+                | PNode::Adt(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Future(..)
+                | PNode::Param(_)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(_)
+                | PNode::Dynamic(_)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_)
+                | PNode::Foreign(_) => {
+                    return Err(CheckError::Malformed(Malformed::NoRecord(q)).into());
+                }
             };
             let (t, bq, def) = match which {
                 BodyTy::Closure => (
@@ -3033,9 +3476,14 @@ impl FactCache {
     /// Refuses by name `args` (of a closure or async block in the hidden type or its records)
     /// unless they are its owner's type and const parameters in declaration order: writeback writes
     /// them so, the parameters the owner's facts are in, so no substitution is made.
-    fn owner_identity(hc: Conv<'_>, args: crate::ids::List, what: &'static str) -> Result<(), Stop> {
+    fn owner_identity(
+        hc: Conv<'_>,
+        args: crate::ids::List,
+        what: &'static str,
+    ) -> Result<(), Stop> {
         for (index, &p) in hc.t.list(args)?.iter().enumerate() {
-            if !matches!(hc.t.node(p)?, PNode::Param(j) | PNode::ConstParam(j) if crate::u32_to_usize(j) == index) {
+            if !matches!(hc.t.node(p)?, PNode::Param(j) | PNode::ConstParam(j) if crate::u32_to_usize(j) == index)
+            {
                 return Err(CheckError::Unported(what).into());
             }
         }
@@ -3053,7 +3501,11 @@ impl FactCache {
         args: crate::ids::List,
         reads: &mut Reads<'_, W>,
     ) -> Result<STy, Stop> {
-        Self::owner_identity(hc, args, "an opaque's hidden coroutine at arguments other than its owner's own")?;
+        Self::owner_identity(
+            hc,
+            args,
+            "an opaque's hidden coroutine at arguments other than its owner's own",
+        )?;
         let len = args.len.checked_add(2).ok_or(CheckError::Limit(Limit::Table))?;
         let cq = Question::Coroutine(owner, ordinal);
         let Some(facts) = reads.coroutine(owner, ordinal)? else {
@@ -3063,7 +3515,7 @@ impl FactCache {
         let o = self.ty(c, facts.output)?;
         let i = self.ty(c, facts.interior)?;
         let mut owner_args = alloc::vec::Vec::new();
-        { 
+        {
             owner_args.reserve_exact(crate::u32_to_usize(args.len).min(INITIAL_ARGS));
             for &p in hc.t.list(args)? {
                 owner_args.push(self.ty(hc, p)?);
@@ -3074,7 +3526,10 @@ impl FactCache {
         self.lists.push(i);
         self.lists.extend_from_slice(&owner_args);
         let t = STy(table_index(self.nodes.len())?);
-        self.nodes.push(K::Coroutine(SDef(crate::coroutine_id::coroutine_def(owner, ordinal)), SList { start, len }));
+        self.nodes.push(K::Coroutine(
+            SDef(crate::coroutine_id::coroutine_def(owner, ordinal)),
+            SList { start, len },
+        ));
         Ok(t)
     }
 
@@ -3090,7 +3545,11 @@ impl FactCache {
         args: crate::ids::List,
         reads: &mut Reads<'_, W>,
     ) -> Result<STy, Stop> {
-        Self::owner_identity(hc, args, "an opaque's hidden closure at arguments other than its owner's own")?;
+        Self::owner_identity(
+            hc,
+            args,
+            "an opaque's hidden closure at arguments other than its owner's own",
+        )?;
         let cq = Question::Closure(owner, ordinal);
         let Some((facts, upvars)) = reads.closure(owner, ordinal)? else {
             return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(cq)).into());
@@ -3098,7 +3557,7 @@ impl FactCache {
         let len = args.len.checked_add(3).ok_or(CheckError::Limit(Limit::Table))?;
         let arguments = hc.t.list(args)?;
         let mut all = alloc::vec::Vec::new();
-        { 
+        {
             all.reserve_exact(arguments.len().min(INITIAL_ARGS) + 3);
             for &p in arguments {
                 all.push(self.ty(hc, p)?);
@@ -3111,8 +3570,13 @@ impl FactCache {
             crate::ty::ClosureKind::FnOnce => blaze_solve::term::CLOSURE_FN_ONCE,
         };
         let k = STy(table_index(self.nodes.len())?);
-        self.nodes.push(K::ConstValue(blaze_solve::term::ValTy::Uint(uint(UintTy::Usize)), u128::from(kind)));
-        {  all.push(k); }
+        self.nodes.push(K::ConstValue(
+            blaze_solve::term::ValTy::Uint(uint(UintTy::Usize)),
+            u128::from(kind),
+        ));
+        {
+            all.push(k);
+        }
         // The rust-call signature (`rust_call_sig`): `fn((inputs..,)) -> output`.
         let fc = self.table(cq, facts.types);
         let PNode::FnPtr(io, _) = facts.types.node(facts.sig).map_err(Stop::from)? else {
@@ -3122,7 +3586,7 @@ impl FactCache {
             return Err(CheckError::Malformed(Malformed::NoRecord(cq)).into());
         };
         let mut ins = alloc::vec::Vec::new();
-        { 
+        {
             ins.reserve_exact(inputs.len().min(INITIAL_ARGS));
             for &p in inputs {
                 ins.push(self.ty(fc, p)?);
@@ -3138,7 +3602,9 @@ impl FactCache {
         self.lists.push(out);
         let sig = STy(table_index(self.nodes.len())?);
         self.nodes.push(K::FnPtr(SList { start, len: 2 }, blaze_solve::term::FnPtrHeader::RUST));
-        {  all.push(sig); }
+        {
+            all.push(sig);
+        }
         let def = SDef(crate::coroutine_id::closure_of_def(owner, ordinal));
         let env = match upvars {
             Some(p) => self.ty(fc, p)?,
@@ -3148,7 +3614,9 @@ impl FactCache {
                 env
             }
         };
-        {  all.push(env); }
+        {
+            all.push(env);
+        }
         let start = table_index(self.lists.len())?;
         self.lists.extend_from_slice(&all);
         let t = STy(table_index(self.nodes.len())?);
@@ -3167,7 +3635,9 @@ impl FactCache {
 
     fn fetch_portable(&self, p: Por) -> Fetch<Portable<'_>> {
         let table = self.portable(p);
-        if table.nodes.len() != crate::u32_to_usize(p.nodes) || table.lists.len() != crate::u32_to_usize(p.lists) {
+        if table.nodes.len() != crate::u32_to_usize(p.nodes)
+            || table.lists.len() != crate::u32_to_usize(p.lists)
+        {
             return Err(Missing);
         }
         Ok(table)
@@ -3189,7 +3659,7 @@ impl FactCache {
         terms: &crate::infer::Terms,
         goal_args: SList,
         reads: &mut Reads<'_, W>,
-        out: &mut alloc::vec::Vec<ItemKey>
+        out: &mut alloc::vec::Vec<ItemKey>,
     ) -> Result<(), crate::instance::ResolveError> {
         self.bind_scope(reads);
         if bucket.is_empty() {
@@ -3217,24 +3687,34 @@ impl FactCache {
             let run = reads.run_id();
             let same_run = run != 0 && r.recorded_by.get() == run;
             let same_bucket = impls.len() == bucket.len()
-                && (same_run || (self.reuse_mode && r.touched_gen.get() != self.body_gen
-                    && r.scope.is_some() && r.scope.map(u128::from_ne_bytes) == reads.impl_scope_fingerprint()
-                    && impls.iter().zip(bucket).all(|(d, k)| d.0 == k.0)));
-            if let Some(columns) = bucket_columns(&self.impl_columns, r.at, r.stride, impls.len()).filter(|_| same_bucket) {
+                && (same_run
+                    || (self.reuse_mode
+                        && r.touched_gen.get() != self.body_gen
+                        && r.scope.is_some()
+                        && r.scope.map(u128::from_ne_bytes) == reads.impl_scope_fingerprint()
+                        && impls.iter().zip(bucket).all(|(d, k)| d.0 == k.0)));
+            if let Some(columns) = bucket_columns(&self.impl_columns, r.at, r.stride, impls.len())
+                .filter(|_| same_bucket)
+            {
                 self.touch_row(&r.touched_gen, r.reads);
                 r.recorded_by.set(run);
                 let goal_fp = prefilter::fingerprint_goal(terms, goal_args);
                 r.index.filter(&goal_fp, columns, &mut self.survivor_scratch)?;
                 for &idx in self.survivor_scratch.iter() {
-                    let imp = impls.get(crate::u32_to_usize(idx))
-                        .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
-                    {  out.push(ItemKey(imp.0)); }
+                    let imp = impls.get(crate::u32_to_usize(idx)).ok_or(CheckError::Malformed(
+                        Malformed::NoRecord(Question::ImplsOf(trait_, shape)),
+                    ))?;
+                    {
+                        out.push(ItemKey(imp.0));
+                    }
                 }
                 return Ok(());
             }
         }
         if !wide {
-            {  crate::error::extend(&mut *out, bucket).map_err(crate::error::table_alloc)?; }
+            {
+                crate::error::extend(&mut *out, bucket).map_err(crate::error::table_alloc)?;
+            }
             return Ok(());
         }
         // These columns have no replay log, so even a second recorder over
@@ -3260,7 +3740,10 @@ impl FactCache {
                 self.fp_scratch.push(fp);
             }
             let (span, at, stride) = append_columns(
-                &mut self.header_columns, &mut self.col_scratch, &self.fp_scratch, def_start,
+                &mut self.header_columns,
+                &mut self.col_scratch,
+                &self.fp_scratch,
+                def_start,
             )?;
             self.header_cols.insert((trait_, shape), (span, at, stride, BucketIndex::default()));
         }
@@ -3270,9 +3753,12 @@ impl FactCache {
                 let goal_fp = prefilter::fingerprint_goal(terms, goal_args);
                 index.filter(&goal_fp, columns, &mut self.survivor_scratch)?;
                 for &idx in self.survivor_scratch.iter() {
-                    let imp = impls.get(crate::u32_to_usize(idx))
-                        .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
-                    {  out.push(*imp); }
+                    let imp = impls.get(crate::u32_to_usize(idx)).ok_or(CheckError::Malformed(
+                        Malformed::NoRecord(Question::ImplsOf(trait_, shape)),
+                    ))?;
+                    {
+                        out.push(*imp);
+                    }
                 }
                 return Ok(());
             }
@@ -3314,7 +3800,9 @@ impl FactCache {
                     let mut reusable = self.reuse_mode
                         && !typeck_shape_is_body_local(shape)
                         && reads.hole_count() == holes_before
-                        && got.iter().all(|it| !is_inner_def(it.item.0) && !is_inner_def(it.container.0));
+                        && got
+                            .iter()
+                            .all(|it| !is_inner_def(it.item.0) && !is_inner_def(it.container.0));
                     let row_reads = if self.reuse_mode {
                         let s_start = self.cached_reads.len();
                         self.push_read(reads, Question::Inherent(shape, name), &mut reusable);
@@ -3324,7 +3812,11 @@ impl FactCache {
                     };
                     self.inherent.insert(
                         (shape, name),
-                        InherentRow { span, reads: row_reads, touched_gen: Cell::new(self.body_gen) },
+                        InherentRow {
+                            span,
+                            reads: row_reads,
+                            touched_gen: Cell::new(self.body_gen),
+                        },
                     );
                     if self.reuse_mode {
                         self.round_added.push((AddedKey::Inherent(shape, name), reusable));
@@ -3338,7 +3830,6 @@ impl FactCache {
             None => self.inherent_scratch.as_slice(),
         })
     }
-
 }
 
 impl Facts for FactCache {
@@ -3362,7 +3853,8 @@ impl Facts for FactCache {
         let r = self.impls.get(&(t.0, shape)).ok_or(Missing)?;
         let impls = r.span.get(&self.impl_defs).ok_or(Missing)?;
         self.touch_row(&r.touched_gen, r.reads);
-        let columns = bucket_columns(&self.impl_columns, r.at, r.stride, impls.len()).ok_or(Missing)?;
+        let columns =
+            bucket_columns(&self.impl_columns, r.at, r.stride, impls.len()).ok_or(Missing)?;
         Ok(ImplSet { impls, columns, digest: r.digest })
     }
 
@@ -3378,7 +3870,9 @@ impl Facts for FactCache {
             where_clauses: r.wheres.get(&self.preds).ok_or(Missing)?,
             where_clause_bounds: match r.where_bounds_start {
                 u32::MAX => &[],
-                start => Span { start, len: r.wheres.len }.get(&self.where_bounds).ok_or(Missing)?,
+                start => {
+                    Span { start, len: r.wheres.len }.get(&self.where_bounds).ok_or(Missing)?
+                }
             },
             assoc: r.assoc.get(&self.impl_assoc).ok_or(Missing)?,
             portable: self.fetch_portable(r.por)?,
@@ -3411,7 +3905,13 @@ impl Facts for FactCache {
     fn fn_sig(&self, _: Seal, d: SDef) -> Fetch<FnSigDef<'_>> {
         let r = self.sigs.get(&d.0).ok_or(Missing)?;
         self.touch_row(&r.touched_gen, r.reads);
-        Ok(FnSigDef { generics: r.generics, inputs_output: r.io, flags: r.flags, portable: self.fetch_portable(r.por)?, digest: r.digest })
+        Ok(FnSigDef {
+            generics: r.generics,
+            inputs_output: r.io,
+            flags: r.flags,
+            portable: self.fetch_portable(r.por)?,
+            digest: r.digest,
+        })
     }
 
     fn assoc(&self, _: Seal, d: SDef) -> Fetch<AssocDef> {
@@ -3469,10 +3969,18 @@ mod fingerprint_tests {
 
         struct NoNominals;
         impl Arity for NoNominals {
-            fn adt_lifetimes(&self, _: ItemKey) -> Count { Count::NotKnown }
-            fn trait_lifetimes(&self, _: ItemKey) -> Count { Count::Known(1) }
-            fn opaque_captures(&self, _: ItemKey) -> Count { Count::NotKnown }
-            fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Count { Count::Known(2) }
+            fn adt_lifetimes(&self, _: ItemKey) -> Count {
+                Count::NotKnown
+            }
+            fn trait_lifetimes(&self, _: ItemKey) -> Count {
+                Count::Known(1)
+            }
+            fn opaque_captures(&self, _: ItemKey) -> Count {
+                Count::NotKnown
+            }
+            fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Count {
+                Count::Known(2)
+            }
         }
 
         let mut t = PortableTys::new();
@@ -3483,7 +3991,10 @@ mod fingerprint_tests {
         let args = t.intern_list(&[reference, reference, reference])?;
         let principal = t.intern(PNode::ExTrait(ItemKey(4), args))?;
         let projection = t.intern(PNode::ExProj {
-            trait_: ItemKey(4), name: Name(2), args: List::EMPTY, term: scalar,
+            trait_: ItemKey(4),
+            name: Name(2),
+            args: List::EMPTY,
+            term: scalar,
         })?;
         let preds = t.intern_list(&[principal, projection])?;
         let object = t.intern(PNode::Dynamic(preds))?;
@@ -3491,11 +4002,19 @@ mod fingerprint_tests {
         let second = t.intern(PNode::FnPtr(sig, FnPtrHeader::RUST))?;
         let mut facts = FactCache::new();
         let c = facts.table(Question::Predicates(ItemKey(8)), t.view());
-        let mut scope = RegionScope { path: BinderPath::new(1), clause_vars: 1, used_clause: false, params: 0 };
+        let mut scope =
+            RegionScope { path: BinderPath::new(1), clause_vars: 1, used_clause: false, params: 0 };
         facts.ty_with_regions(c, first, &[], &NoNominals, &mut scope)?;
         let late = |binder| Region::Late { binder, var: 0 };
         let slots = [
-            Region::Static, Region::Param(7), late(3), late(3), late(2), late(0), late(3), late(0),
+            Region::Static,
+            Region::Param(7),
+            late(3),
+            late(3),
+            late(2),
+            late(0),
+            late(3),
+            late(0),
         ];
         let root = facts.ty_with_regions(c, second, &slots, &NoNominals, &mut scope)?;
         assert!(scope.used_clause);
@@ -3569,7 +4088,9 @@ mod fingerprint_tests {
         let mut expected = alloc::vec::Vec::new();
         let query = prefilter::fingerprint_goal(&terms, goal);
         for &key in all {
-            let h = linear.impl_header(key)?.ok_or(crate::ResolveError::Missing(Question::ImplHeader(key)))?;
+            let h = linear
+                .impl_header(key)?
+                .ok_or(crate::ResolveError::Missing(Question::ImplHeader(key)))?;
             let fp = fingerprint_portable_impl(h.types, h.self_ty, h.trait_args.list());
             if query.iter().zip(fp).all(|(&g, b)| g == 0 || b == 0 || b == g) {
                 expected.push(key);
@@ -3587,7 +4108,15 @@ mod fingerprint_tests {
             for _ in 0..2 {
                 let bucket = reads.impls_of(tr, Shape::Slice)?;
                 out.clear();
-                cache.prefilter_impls(tr, Shape::Slice, bucket, &terms, goal, &mut reads, &mut out)?;
+                cache.prefilter_impls(
+                    tr,
+                    Shape::Slice,
+                    bucket,
+                    &terms,
+                    goal,
+                    &mut reads,
+                    &mut out,
+                )?;
                 assert_eq!(&out[..], &expected[..]);
             }
             assert_eq!(reads.finish().0, baseline);
@@ -3600,7 +4129,9 @@ mod fingerprint_tests {
             assert_eq!(&out[..], &expected[..]);
             assert_eq!(next.finish().0, baseline);
             if reuse {
-                let Some(row) = cache.impls.get(&(tr.0, SShape::Slice)) else { panic!("missing solver row") };
+                let Some(row) = cache.impls.get(&(tr.0, SShape::Slice)) else {
+                    panic!("missing solver row")
+                };
                 if row.recorded_by.get() != 0 {
                     assert!(row.index.tree.get().is_some());
                 }
@@ -3639,7 +4170,15 @@ mod fingerprint_tests {
             } else {
                 let bucket = reads.impls_of(tr, Shape::Slice)?;
                 let mut out = alloc::vec::Vec::new();
-                cache.prefilter_impls(tr, Shape::Slice, bucket, &terms, goal, &mut reads, &mut out)?;
+                cache.prefilter_impls(
+                    tr,
+                    Shape::Slice,
+                    bucket,
+                    &terms,
+                    goal,
+                    &mut reads,
+                    &mut out,
+                )?;
                 assert_eq!(&out[..], &[imp]);
                 assert!(!cache.has_replayed_reads());
             }
@@ -3649,7 +4188,8 @@ mod fingerprint_tests {
     }
 
     #[test]
-    fn impl_bucket_replays_once_and_rolls_back_with_its_columns() -> Result<(), crate::ResolveError> {
+    fn impl_bucket_replays_once_and_rolls_back_with_its_columns() -> Result<(), crate::ResolveError>
+    {
         use super::{Reads, SDef, SQ, SShape, Shape};
 
         let mut world = crate::fixture::Fx::new();
@@ -3677,7 +4217,15 @@ mod fingerprint_tests {
         let mut out = alloc::vec::Vec::new();
         for _ in 0..2 {
             out.clear();
-            cache.prefilter_impls(tr, Shape::Bool, &[imp], &terms, SList::EMPTY, &mut reads, &mut out)?;
+            cache.prefilter_impls(
+                tr,
+                Shape::Bool,
+                &[imp],
+                &terms,
+                SList::EMPTY,
+                &mut reads,
+                &mut out,
+            )?;
             assert_eq!(&out[..], &[imp]);
         }
         let mut hits = 0;
@@ -3702,7 +4250,10 @@ mod fingerprint_tests {
             let mut world = crate::fixture::Fx::new();
             let parent = world.tr("Parent", 1, Default::default(), &[]);
             if let Some(name) = member {
-                world.trait_member(parent, MemberFacts { name: Name::of(name), shape: MemberShape::Const });
+                world.trait_member(
+                    parent,
+                    MemberFacts { name: Name::of(name), shape: MemberShape::Const },
+                );
             }
             let param = world.ty(PNode::Param(0));
             let args = world.list(&[param]);
@@ -3811,29 +4362,57 @@ mod fingerprint_tests {
         let Ok(bool_ty) = t.intern(PNode::Bool) else { panic!("intern bool failed") };
         let Ok(u32_ty) = t.intern(PNode::Uint(UintTy::U32)) else { panic!("intern u32 failed") };
         let Ok(i64_ty) = t.intern(PNode::Int(IntTy::I64)) else { panic!("intern i64 failed") };
-        let Ok(usize_ty) = t.intern(PNode::Uint(UintTy::Usize)) else { panic!("intern usize failed") };
-        let Ok(len8) = t.intern(PNode::ConstValue { ty: usize_ty, bits: 8 }) else { panic!("intern const failed") };
+        let Ok(usize_ty) = t.intern(PNode::Uint(UintTy::Usize)) else {
+            panic!("intern usize failed")
+        };
+        let Ok(len8) = t.intern(PNode::ConstValue { ty: usize_ty, bits: 8 }) else {
+            panic!("intern const failed")
+        };
         let Ok(param0) = t.intern(PNode::Param(0)) else { panic!("intern param failed") };
-        let Ok(ref_u32) = t.intern(PNode::Ref(Mutbl::Not, u32_ty)) else { panic!("intern ref failed") };
-        let Ok(ptr_i64) = t.intern(PNode::Ptr(Mutbl::Mut, i64_ty)) else { panic!("intern ptr failed") };
+        let Ok(ref_u32) = t.intern(PNode::Ref(Mutbl::Not, u32_ty)) else {
+            panic!("intern ref failed")
+        };
+        let Ok(ptr_i64) = t.intern(PNode::Ptr(Mutbl::Mut, i64_ty)) else {
+            panic!("intern ptr failed")
+        };
         let Ok(arr) = t.intern(PNode::Array(bool_ty, len8)) else { panic!("intern arr failed") };
         let Ok(slice) = t.intern(PNode::Slice(u32_ty)) else { panic!("intern slice failed") };
         let Ok(pair_l) = t.intern_list(&[u32_ty, param0]) else { panic!("intern list failed") };
-        let Ok(adt) = t.intern(PNode::Adt(ItemKey(11), pair_l)) else { panic!("intern adt failed") };
+        let Ok(adt) = t.intern(PNode::Adt(ItemKey(11), pair_l)) else {
+            panic!("intern adt failed")
+        };
         let Ok(tuple) = t.intern(PNode::Tuple(pair_l)) else { panic!("intern tuple failed") };
-        let Ok(record) = t.intern(PNode::Record(RecordSchema(77), pair_l)) else { panic!("intern record failed") };
+        let Ok(record) = t.intern(PNode::Record(RecordSchema(77), pair_l)) else {
+            panic!("intern record failed")
+        };
         let Ok(union_ty) = t.intern(PNode::Union(pair_l)) else { panic!("intern union failed") };
         let Ok(pat_l) = t.intern_list(&[len8]) else { panic!("intern pat list failed") };
         let Ok(pat) = t.intern(PNode::Pat(u32_ty, pat_l)) else { panic!("intern pat failed") };
-        let Ok(fn_def) = t.intern(PNode::FnDef(ItemKey(22), pair_l)) else { panic!("intern fndef failed") };
-        let Ok(fn_ptr) = t.intern(PNode::FnPtr(pair_l, FnPtrHeader::RUST)) else { panic!("intern fnptr failed") };
-        let Ok(foreign) = t.intern(PNode::Foreign(ItemKey(33))) else { panic!("intern foreign failed") };
-        let Ok(alias) = t.intern(PNode::Alias { trait_: ItemKey(5), name: Name::of("Item"), args: pair_l }) else { panic!("intern alias failed") };
+        let Ok(fn_def) = t.intern(PNode::FnDef(ItemKey(22), pair_l)) else {
+            panic!("intern fndef failed")
+        };
+        let Ok(fn_ptr) = t.intern(PNode::FnPtr(pair_l, FnPtrHeader::RUST)) else {
+            panic!("intern fnptr failed")
+        };
+        let Ok(foreign) = t.intern(PNode::Foreign(ItemKey(33))) else {
+            panic!("intern foreign failed")
+        };
+        let Ok(alias) =
+            t.intern(PNode::Alias { trait_: ItemKey(5), name: Name::of("Item"), args: pair_l })
+        else {
+            panic!("intern alias failed")
+        };
         let Ok(dyn_ty) = t.intern(PNode::Dynamic(List::EMPTY)) else { panic!("intern dyn failed") };
         // Deep nested ground typenum-like `UInt<UInt<UTerm, B1>, B0>` vs `UInt<UInt<UTerm, B0>, B0>`.
-        let Ok(uterm) = t.intern(PNode::Adt(ItemKey(101), List::EMPTY)) else { panic!("intern uterm failed") };
-        let Ok(b0) = t.intern(PNode::Adt(ItemKey(102), List::EMPTY)) else { panic!("intern b0 failed") };
-        let Ok(b1) = t.intern(PNode::Adt(ItemKey(103), List::EMPTY)) else { panic!("intern b1 failed") };
+        let Ok(uterm) = t.intern(PNode::Adt(ItemKey(101), List::EMPTY)) else {
+            panic!("intern uterm failed")
+        };
+        let Ok(b0) = t.intern(PNode::Adt(ItemKey(102), List::EMPTY)) else {
+            panic!("intern b0 failed")
+        };
+        let Ok(b1) = t.intern(PNode::Adt(ItemKey(103), List::EMPTY)) else {
+            panic!("intern b1 failed")
+        };
         let Ok(u1_l) = t.intern_list(&[uterm, b1]) else { panic!("intern u1 list failed") };
         let Ok(u1) = t.intern(PNode::Adt(ItemKey(100), u1_l)) else { panic!("intern u1 failed") };
         let Ok(u2_l) = t.intern_list(&[u1, b0]) else { panic!("intern u2 list failed") };

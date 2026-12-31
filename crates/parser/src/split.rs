@@ -57,7 +57,10 @@ fn cuts(input: Tokens<'_>, start: usize, target: usize) -> Vec<usize> {
         if !lazy {
             if matches!(kind, SyntaxKind::L_PAREN | SyntaxKind::L_BRACK | SyntaxKind::L_CURLY) {
                 depth += 1;
-            } else if matches!(kind, SyntaxKind::R_PAREN | SyntaxKind::R_BRACK | SyntaxKind::R_CURLY) {
+            } else if matches!(
+                kind,
+                SyntaxKind::R_PAREN | SyntaxKind::R_BRACK | SyntaxKind::R_CURLY
+            ) {
                 depth = depth.saturating_sub(1);
             }
             if !matches!(kind, SyntaxKind::R_CURLY | SyntaxKind::SEMICOLON) {

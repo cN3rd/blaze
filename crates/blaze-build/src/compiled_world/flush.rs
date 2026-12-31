@@ -3,16 +3,17 @@
 
 use alloc::vec::Vec;
 
-use blaze_ids::ContentId;
 use alloc::collections::VecDeque;
+use blaze_ids::ContentId;
 
-use super::dense::{CrateIdx, DenseShardId, DenseShardWorld, InsertError, LocalItemIdx, ShardPhase};
+use super::dense::{
+    CrateIdx, DenseShardId, DenseShardWorld, InsertError, LocalItemIdx, ShardPhase,
+};
 use super::{WorldFormatError, WorldResult};
 
 /// Each sealed shard gets one submission attempt, even if another write fails.
 #[must_use = "drain the queue through AsyncShardFlusher::finish_and_sync"]
 pub struct ShardFlushQueue {
-
     pending: VecDeque<DenseShardId>,
     limit: usize,
 }
@@ -59,7 +60,12 @@ impl<'a> InRamShardWorld<'a> {
         &self.queue
     }
 
-    pub fn mount(&mut self, id: DenseShardId, expected: ContentId, bytes: &'a [u8]) -> WorldResult<()> {
+    pub fn mount(
+        &mut self,
+        id: DenseShardId,
+        expected: ContentId,
+        bytes: &'a [u8],
+    ) -> WorldResult<()> {
         self.dense.mount(id, expected, bytes)
     }
 
@@ -101,8 +107,8 @@ impl<'a> InRamShardWorld<'a> {
             return Ok(false);
         };
         let mut bytes = alloc::vec::Vec::new();
-        let digest = {  self.dense.encode(id, &mut bytes) }
-            .map_err(|error| FlushError::Format(id, error))?;
+        let digest =
+            { self.dense.encode(id, &mut bytes) }.map_err(|error| FlushError::Format(id, error))?;
         sink.write(id, digest, &bytes).map_err(|error| FlushError::Write(id, error))?;
         Ok(true)
     }
@@ -115,7 +121,12 @@ impl<'a> InRamShardWorld<'a> {
 pub trait ShardPersistSink {
     type Error;
 
-    fn write(&mut self, id: DenseShardId, digest: ContentId, bytes: &[u8]) -> Result<(), Self::Error>;
+    fn write(
+        &mut self,
+        id: DenseShardId,
+        digest: ContentId,
+        bytes: &[u8],
+    ) -> Result<(), Self::Error>;
     fn sync(&mut self) -> Result<(), Self::Error>;
 }
 
@@ -152,7 +163,12 @@ impl<'a, S: ShardPersistSink> AsyncShardFlusher<'a, S> {
         &self.world
     }
 
-    pub fn mount(&mut self, id: DenseShardId, expected: ContentId, bytes: &'a [u8]) -> WorldResult<()> {
+    pub fn mount(
+        &mut self,
+        id: DenseShardId,
+        expected: ContentId,
+        bytes: &'a [u8],
+    ) -> WorldResult<()> {
         if self.failure.is_some() {
             return Err(WorldFormatError::Invalid("mount after flush failure"));
         }

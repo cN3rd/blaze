@@ -23,10 +23,8 @@
 //! No recursion: nested calls are a work list, each entry with its depth, bounded by
 //! [`MOST_ATTR_VALUE_DEPTH`] and refused past it.
 
-use alloc::vec::Vec;
 use alloc::string::String;
-
-
+use alloc::vec::Vec;
 
 use crate::builtin::stringified;
 use crate::error::{ExpandError, LexError, StreamError, Table};
@@ -64,17 +62,26 @@ impl core::fmt::Display for AttrLiteralError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             AttrLiteralError::Lex(error) => write!(f, "lexing the attribute value: {error}"),
-            AttrLiteralError::Expansion { index, error } => write!(f, "expanding the attribute value at token {index}: {error}"),
+            AttrLiteralError::Expansion { index, error } => {
+                write!(f, "expanding the attribute value at token {index}: {error}")
+            }
             AttrLiteralError::NeedsContext { mac } => write!(
                 f,
                 "`{mac}!` needs a file, the environment or name resolution to give its literal; only `stringify!` and `concat!` are read where attributes are read"
             ),
             AttrLiteralError::NotALiteral { index } => {
-                write!(f, "token {index} of the value is not a literal, `stringify!(..)` or `concat!(..)`")
+                write!(
+                    f,
+                    "token {index} of the value is not a literal, `stringify!(..)` or `concat!(..)`"
+                )
             }
             AttrLiteralError::Literal { message } => f.write_str(message),
-            AttrLiteralError::TooDeep => write!(f, "more than {MOST_ATTR_VALUE_DEPTH} nested macro calls"),
-            AttrLiteralError::Malformed { index } => write!(f, "a macro call or argument list is malformed at token {index}"),
+            AttrLiteralError::TooDeep => {
+                write!(f, "more than {MOST_ATTR_VALUE_DEPTH} nested macro calls")
+            }
+            AttrLiteralError::Malformed { index } => {
+                write!(f, "a macro call or argument list is malformed at token {index}")
+            }
         }
     }
 }
@@ -92,7 +99,6 @@ struct Piece {
 /// The string `expr` (an attribute's value as written: `stringify!(x)`,
 /// `concat!("a", stringify!(b))`, `"plain"`) expands to, lexed in `edition`.
 pub fn attr_literal(expr: &str, edition: Edition) -> Result<String, AttrLiteralError> {
-
     let stream = lex(expr, edition).map_err(AttrLiteralError::Lex)?;
     let mut value = Buf::new();
     // All nested calls share one parser word table for the original stream.
@@ -125,7 +131,11 @@ fn read_piece<'s>(
         return Err(AttrLiteralError::Malformed { index: at(start) });
     }
     // A literal, alone or after a `-` (`concat!(-1)`).
-    let negative = end - start == 2 && matches!(tokens.get(start).ok_or(AttrLiteralError::Malformed { index: at(start) })?.kind, TokenKind::Punct { char: '-', .. });
+    let negative = end - start == 2
+        && matches!(
+            tokens.get(start).ok_or(AttrLiteralError::Malformed { index: at(start) })?.kind,
+            TokenKind::Punct { char: '-', .. }
+        );
     let lit_at = if negative { start + 1 } else { start };
     if end - lit_at == 1 {
         let token = *tokens.get(lit_at).ok_or(AttrLiteralError::Malformed { index: at(lit_at) })?;
@@ -150,18 +160,27 @@ fn read_piece<'s>(
                 if !matches!(text, "true" | "false") {
                     return Err(AttrLiteralError::NotALiteral { index: at(lit_at) });
                 }
-                return value.push_output(text)
-                    .map_err(|error| AttrLiteralError::Expansion { index: at(lit_at), error: error.into() });
+                return value.push_output(text).map_err(|error| AttrLiteralError::Expansion {
+                    index: at(lit_at),
+                    error: error.into(),
+                });
             }
-            TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Open(_) | TokenKind::Close(_) => {
+            TokenKind::Ident { .. }
+            | TokenKind::Punct { .. }
+            | TokenKind::Open(_)
+            | TokenKind::Close(_) => {
                 return Err(AttrLiteralError::NotALiteral { index: at(lit_at) });
             }
         }
     }
     // A call: a path, `!`, then one delimited group that ends the piece.
-    let (name, bang, built_in) = call_path(stream, start, end).ok_or(AttrLiteralError::NotALiteral { index: at(start) })?;
+    let (name, bang, built_in) =
+        call_path(stream, start, end).ok_or(AttrLiteralError::NotALiteral { index: at(start) })?;
     let open = bang + 1;
-    if open >= end || !matches!(tokens.get(open).map(|t| t.kind), Some(TokenKind::Open(_))) || stream.close_of(open) != Some(end - 1) {
+    if open >= end
+        || !matches!(tokens.get(open).map(|t| t.kind), Some(TokenKind::Open(_)))
+        || stream.close_of(open) != Some(end - 1)
+    {
         return Err(AttrLiteralError::Malformed { index: at(bang) });
     }
     let inner = open + 1..end - 1;
@@ -184,9 +203,14 @@ fn read_piece<'s>(
                 .list(Prefix::Expr, inner)
                 .map_err(|error| AttrLiteralError::Malformed { index: error.token })?;
 
-            let failed = |error: StreamError| AttrLiteralError::Expansion { index: at(open), error: error.into() };
-            crate::limit::check_table::<Piece>(work.len(), args.len(), Table::Tokens).map_err(failed)?;
-            work.try_reserve(args.len()).map_err(|_| failed(StreamError::TooLarge { table: Table::Tokens }))?;
+            let failed = |error: StreamError| AttrLiteralError::Expansion {
+                index: at(open),
+                error: error.into(),
+            };
+            crate::limit::check_table::<Piece>(work.len(), args.len(), Table::Tokens)
+                .map_err(failed)?;
+            work.try_reserve(args.len())
+                .map_err(|_| failed(StreamError::TooLarge { table: Table::Tokens }))?;
             for arg in args.iter().rev() {
                 work.push(Piece { start: arg.start, end: arg.end, depth: depth + 1, top: false });
             }
@@ -200,7 +224,11 @@ fn read_piece<'s>(
 /// The last name of the call path at `start`, the index of its `!`, and whether the path can
 /// name a built-in (bare, or `core::`/`std::` with an optional leading `::`); `None` when
 /// `start..end` does not begin with a path and `!`.
-fn call_path<'s>(stream: &'s TokenStream, start: usize, end: usize) -> Option<(&'s str, usize, bool)> {
+fn call_path<'s>(
+    stream: &'s TokenStream,
+    start: usize,
+    end: usize,
+) -> Option<(&'s str, usize, bool)> {
     let tokens = stream.tokens();
     let colons = |i: usize| {
         i + 1 < end
@@ -232,7 +260,9 @@ fn call_path<'s>(stream: &'s TokenStream, start: usize, end: usize) -> Option<(&
         }
         break;
     }
-    if i >= end || !matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Punct { char: '!', .. })) {
+    if i >= end
+        || !matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Punct { char: '!', .. }))
+    {
         return None;
     }
     // `core::stringify!` and `std::concat!` name the built-ins; any longer or other path
@@ -244,7 +274,6 @@ fn call_path<'s>(stream: &'s TokenStream, start: usize, end: usize) -> Option<(&
 #[cfg(test)]
 #[test]
 fn attribute_depth_includes_the_innermost_stringify() {
-
     let mut source = Buf::new();
     for depth in [MOST_ATTR_VALUE_DEPTH, MOST_ATTR_VALUE_DEPTH + 1] {
         source.clear();
@@ -255,7 +284,11 @@ fn attribute_depth_includes_the_innermost_stringify() {
         for _ in 1..depth {
             source.push_char(')');
         }
-        let expected = if depth == MOST_ATTR_VALUE_DEPTH { Ok(String::from("leaf")) } else { Err(AttrLiteralError::TooDeep) };
+        let expected = if depth == MOST_ATTR_VALUE_DEPTH {
+            Ok(String::from("leaf"))
+        } else {
+            Err(AttrLiteralError::TooDeep)
+        };
         assert_eq!(attr_literal(source.as_str(), Edition::E2021), expected);
     }
 }

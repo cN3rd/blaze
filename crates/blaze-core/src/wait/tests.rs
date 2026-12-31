@@ -50,9 +50,7 @@
 //! `ETIMEDOUT`). The same oracles hold, and the same plants are caught through it.
 
 use crate::{ok, some};
-use std::{
-    cell::Cell, convert::Infallible, io, sync::atomic::Ordering, time::Duration,
-};
+use std::{cell::Cell, convert::Infallible, io, sync::atomic::Ordering, time::Duration};
 
 #[cfg(target_os = "linux")]
 use blaze_sim::Broke;

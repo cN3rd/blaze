@@ -210,7 +210,6 @@ mod escape_analysis;
 /// distinguish an allocation from an arbitrary pointer-returning call.
 pub mod escape {
 
-
     use super::SimplifyError;
     pub(crate) use super::escape_analysis::escape_sources;
     pub use super::escape_analysis::{

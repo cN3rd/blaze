@@ -69,18 +69,43 @@ static VARIANTS: [(&str, Texts, &str, &[&str]); 3] = [
 /// by name.
 #[derive(Debug, PartialEq, Eq)]
 enum Fact<'a> {
-    Item { key: ItemKey, kind: u8, module: ItemKey, outline: u32, name: Option<&'a str>, body_holds_items: bool, ctor: bool, impl_row: Option<u32> },
-    Member { owner: ItemKey, key: ItemKey, name: Option<&'a str>, outline: u32, kind: u8, body_holds_items: bool, written_by: Option<ItemKey> },
-    Chain { key: ItemKey, chain: blaze_ids::id::ContentId },
+    Item {
+        key: ItemKey,
+        kind: u8,
+        module: ItemKey,
+        outline: u32,
+        name: Option<&'a str>,
+        body_holds_items: bool,
+        ctor: bool,
+        impl_row: Option<u32>,
+    },
+    Member {
+        owner: ItemKey,
+        key: ItemKey,
+        name: Option<&'a str>,
+        outline: u32,
+        kind: u8,
+        body_holds_items: bool,
+        written_by: Option<ItemKey>,
+    },
+    Chain {
+        key: ItemKey,
+        chain: blaze_ids::id::ContentId,
+    },
     /// The planted bug's fact: an entry's head digest, as the grain row held it.
-    Head { key: ItemKey, head: blaze_ids::id::ContentId },
+    Head {
+        key: ItemKey,
+        head: blaze_ids::id::ContentId,
+    },
 }
 
 /// The crate of one file solved over `texts`, its items record encoded and opened.
 fn record_of(texts: &'static Texts) -> (ItemsRecord<'static>, &'static [u8], CrateItemKey) {
     let bump = crate::tests::retained();
     let inputs = [input("k0", PATH, &[])];
-    let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
+    let (solved, _) =
+        resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump)
+            .unwrap_or_else(|e| panic!("solve: {e:?}"));
     let names = solved[0].names;
     let bytes = encode(names).unwrap_or_else(|e| panic!("encode: {e:?}"));
     let bytes: &'static [u8] = aligned(&bytes, bump);
@@ -91,7 +116,10 @@ fn record_of(texts: &'static Texts) -> (ItemsRecord<'static>, &'static [u8], Cra
 fn facts<'a>(record: &ItemsRecord<'a>) -> std::vec::Vec<Fact<'a>> {
     let mut out = std::vec::Vec::new();
     for i in 0..record.items() {
-        let row = record.item_at(i).unwrap_or_else(|e| panic!("item row {i}: {e:?}")).unwrap_or_else(|| panic!("no item row {i}"));
+        let row = record
+            .item_at(i)
+            .unwrap_or_else(|e| panic!("item row {i}: {e:?}"))
+            .unwrap_or_else(|| panic!("no item row {i}"));
         out.push(Fact::Item {
             key: row.key,
             kind: row.kind.byte(),
@@ -104,7 +132,9 @@ fn facts<'a>(record: &ItemsRecord<'a>) -> std::vec::Vec<Fact<'a>> {
         });
         let pieces = record.pieces_at(i).unwrap_or_else(|e| panic!("grain row {i}: {e:?}"));
         out.push(Fact::Chain { key: row.key, chain: pieces.chain });
-        if let Some(members) = record.members(row.key).unwrap_or_else(|e| panic!("members of row {i}: {e:?}")) {
+        if let Some(members) =
+            record.members(row.key).unwrap_or_else(|e| panic!("members of row {i}: {e:?}"))
+        {
             for m in members.iter() {
                 let m = m.unwrap_or_else(|e| panic!("a member row of row {i}: {e:?}"));
                 out.push(Fact::Member {
@@ -128,7 +158,8 @@ fn facts_with_head<'a>(record: &ItemsRecord<'a>, text: &str) -> std::vec::Vec<Fa
     let mut out = facts(record);
     let outline = blaze_zir::file_items::outline(text, record.edition());
     for i in 0..record.items() {
-        let row = record.item_at(i).expect("read item row").unwrap_or_else(|| panic!("no item row {i}"));
+        let row =
+            record.item_at(i).expect("read item row").unwrap_or_else(|| panic!("no item row {i}"));
         if row.text.is_none() {
             continue;
         }
@@ -144,18 +175,26 @@ fn a_type_only_edit_leaves_every_row_fact_equal() {
     static BASE_TEXTS: Texts = Texts(&BASE_CRATES);
     let (base, _, _) = record_of(&BASE_TEXTS);
     let base_facts = facts(&base);
-    assert!(base_facts.iter().any(|f| matches!(f, Fact::Member { name: Some("m"), .. })), "the base record lists `A::m`: {base_facts:?}");
+    assert!(
+        base_facts.iter().any(|f| matches!(f, Fact::Member { name: Some("m"), .. })),
+        "the base record lists `A::m`: {base_facts:?}"
+    );
     for (what, texts, text, _) in VARIANTS.iter() {
         let (edited, _, _) = record_of(texts);
         let edited_facts = facts(&edited);
-        assert!(edited_facts == base_facts, "{what}: a row fact moved with a type-only edit (the record holds something its `Surface` read does not cover):\n{edited_facts:?}\nagainst\n{base_facts:?}");
+        assert!(
+            edited_facts == base_facts,
+            "{what}: a row fact moved with a type-only edit (the record holds something its `Surface` read does not cover):\n{edited_facts:?}\nagainst\n{base_facts:?}"
+        );
         // The control: the oracle sees a fact that reads the type.
         assert!(
             facts_with_head(&edited, text) != facts_with_head(&base, BASE),
             "{what}: the planted head fact was not caught: the comparison cannot see a row fact that reads a type"
         );
     }
-    std::println!("items record: 3 type-only edits, every row fact equal; planted head fact caught 3 of 3");
+    std::println!(
+        "items record: 3 type-only edits, every row fact equal; planted head fact caught 3 of 3"
+    );
 }
 
 /// The base record's one file as each variant's text: what a reader of a standing scope sees.
@@ -190,15 +229,26 @@ fn a_type_only_edit_is_fresh_through_the_old_record() {
         let read = RecordItems::new(&[krate], &file_source_189, crate::tests::retained());
         for name in touched.iter() {
             let key = (0..base.items())
-                .find_map(|i| base.item_at(i).expect("read item row").filter(|row| row.name == Some(*name)).map(|row| row.key))
+                .find_map(|i| {
+                    base.item_at(i)
+                        .expect("read item row")
+                        .filter(|row| row.name == Some(*name))
+                        .map(|row| row.key)
+                })
                 .unwrap_or_else(|| panic!("no item row named `{name}`"));
             match read.item_now_since(key, &base) {
                 Ok(Some(ItemNow::Fresh { row, text: today, body_changed: true })) => {
-                    let span = row.text.unwrap_or_else(|| panic!("{what}: `{name}` fresh with no place"));
+                    let span =
+                        row.text.unwrap_or_else(|| panic!("{what}: `{name}` fresh with no place"));
                     let seen = &today[(span.start as usize)..((span.start + span.len) as usize)];
-                    assert!(seen.contains(&**name), "{what}: `{name}` read at today's place gave `{seen}`");
+                    assert!(
+                        seen.contains(&**name),
+                        "{what}: `{name}` read at today's place gave `{seen}`"
+                    );
                 }
-                other => panic!("{what}: `{name}` is not fresh with its text changed through the old record: {other:?}"),
+                other => panic!(
+                    "{what}: `{name}` is not fresh with its text changed through the old record: {other:?}"
+                ),
             }
         }
     }

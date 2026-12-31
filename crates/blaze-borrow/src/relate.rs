@@ -35,7 +35,10 @@ use blaze_typeck::regions::Region;
 use blaze_typeck::{ItemKey, PNode, PTy};
 
 use crate::inst::SmallBuf;
-use crate::inst::{Arg, Ask, AskArgs, Clause, EnvId, Envs, ImplValue, Inst, Keyed, RegAt, RpititTarget, Selected, Selection, Side, Slots, TypeAt, Typed};
+use crate::inst::{
+    Arg, Ask, AskArgs, Clause, EnvId, Envs, ImplValue, Inst, Keyed, RegAt, RpititTarget, Selected,
+    Selection, Side, Slots, TypeAt, Typed,
+};
 use crate::types::{Kids, Pos, RegionTypes, SlotCount, Unknown};
 use crate::{Bad, Head, NotSelected, Refused, Reg, ShapeWhy, Variance};
 
@@ -302,7 +305,12 @@ enum AskAt<'c> {
     /// Subject-first node (`ExTrait`, `Alias`, or `ExProj` of `len` args) whose child 0 has
     /// already been normalized to `subject`, with remaining arguments `1..len` from `of`
     /// (with any alias argument `1..MAX_NORM_ARGS` normalized into `norm[k]` when `Some`).
-    SubjectKids { subject: Side<'c>, of: Side<'c>, len: u32, norm: [Option<Side<'c>>; MAX_NORM_ARGS] },
+    SubjectKids {
+        subject: Side<'c>,
+        of: Side<'c>,
+        len: u32,
+        norm: [Option<Side<'c>>; MAX_NORM_ARGS],
+    },
 }
 
 /// [`AskArgs`] over a walk: each argument followed through its environment and compared with a
@@ -406,7 +414,11 @@ impl SelectionKey {
         self.push(side, |s| Some((s, types)))
     }
 
-    fn push<'c>(&mut self, root: Side<'c>, resolve: impl Fn(Side<'c>) -> Option<(Side<'c>, &'c dyn RegionTypes)>) -> Option<()> {
+    fn push<'c>(
+        &mut self,
+        root: Side<'c>,
+        resolve: impl Fn(Side<'c>) -> Option<(Side<'c>, &'c dyn RegionTypes)>,
+    ) -> Option<()> {
         // One pending parent per level. A deeper tree stays unindexed so
         // Walk::erased can report Unknown at its normal depth bound.
         let mut stack = [None; 256];
@@ -417,8 +429,11 @@ impl SelectionKey {
                 self.left = self.left.checked_sub(1)?;
                 let (s, types) = resolve(side)?;
                 let Ok(node) = types.node(s.ty) else { return None };
-                self.open |= matches!(node, PNode::Alias { .. } | PNode::Infer | PNode::Error | PNode::Pat(..))
-                    || (matches!(s.slots, Slots::Sig { .. }) && matches!(node, PNode::ConstParam(_)));
+                self.open |= matches!(
+                    node,
+                    PNode::Alias { .. } | PNode::Infer | PNode::Error | PNode::Pat(..)
+                ) || (matches!(s.slots, Slots::Sig { .. })
+                    && matches!(node, PNode::ConstParam(_)));
                 // BodyTypes compares local closures and coroutines by owner
                 // and ordinal alone. Their capture slots have no children.
                 let mut shape = blaze_typeck::node_shape(node);
@@ -432,12 +447,34 @@ impl SelectionKey {
                         Kids::None
                     }
                     PNode::Infer | PNode::Error => Kids::None,
-                    PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
-                    | PNode::Never | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..)
-                    | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..)
-                    | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Param(_) | PNode::Alias { .. }
-                    | PNode::Opaque(..) | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
-                    | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(_)
+                    | PNode::Uint(_)
+                    | PNode::Float(_)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Tuple(_)
+                    | PNode::Record(..)
+                    | PNode::Union(_)
+                    | PNode::Ref(..)
+                    | PNode::OutRef(_)
+                    | PNode::Ptr(..)
+                    | PNode::Array(..)
+                    | PNode::Slice(_)
+                    | PNode::Pat(..)
+                    | PNode::Adt(..)
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Param(_)
+                    | PNode::Alias { .. }
+                    | PNode::Opaque(..)
+                    | PNode::ConstParam(_)
+                    | PNode::Dynamic(_)
+                    | PNode::ExTrait(..)
+                    | PNode::ExProj { .. }
+                    | PNode::ExAuto(_)
+                    | PNode::Foreign(_) => {
                         let Ok(kids) = types.kids(s.ty) else { return None };
                         kids
                     }
@@ -489,7 +526,9 @@ impl AskArgs for Keyer<'_, '_, '_> {
     fn count(&self) -> Option<u32> {
         match self.at {
             AskAt::Kids(s) => self.walk.kids_of(s).ok().map(|k| k.len()),
-            AskAt::Subject { of, .. } => self.walk.kids_of(of).ok().and_then(|k| k.len().checked_add(1)),
+            AskAt::Subject { of, .. } => {
+                self.walk.kids_of(of).ok().and_then(|k| k.len().checked_add(1))
+            }
             AskAt::SubjectKids { len, .. } => Some(len),
         }
     }
@@ -512,7 +551,9 @@ impl AskArgs for Keyer<'_, '_, '_> {
             Ok(PNode::Adt(k, _)) => Some(crate::inst::SelfShape::Adt(k)),
             Ok(PNode::Ref(m, _)) => Some(crate::inst::SelfShape::Ref(m)),
             Ok(PNode::Ptr(m, _)) => Some(crate::inst::SelfShape::Ptr(m)),
-            Ok(PNode::Tuple(_)) => self.walk.kids_of(s).ok().map(|k| crate::inst::SelfShape::Tuple(k.len())),
+            Ok(PNode::Tuple(_)) => {
+                self.walk.kids_of(s).ok().map(|k| crate::inst::SelfShape::Tuple(k.len()))
+            }
             Ok(PNode::Bool) => Some(crate::inst::SelfShape::Bool),
             Ok(PNode::Char) => Some(crate::inst::SelfShape::Char),
             Ok(PNode::Int(i)) => Some(crate::inst::SelfShape::Int(i)),
@@ -521,11 +562,30 @@ impl AskArgs for Keyer<'_, '_, '_> {
             Ok(PNode::Str) => Some(crate::inst::SelfShape::Str),
             Ok(PNode::Slice(_)) => Some(crate::inst::SelfShape::Slice),
             Ok(PNode::Array(..)) => Some(crate::inst::SelfShape::Array),
-            Ok(PNode::Never | PNode::Record(..) | PNode::Union(_) | PNode::OutRef(_) | PNode::Pat(..)
-                | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..)
-                | PNode::Coroutine { .. } | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..)
-                | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-                | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_))
+            Ok(
+                PNode::Never
+                | PNode::Record(..)
+                | PNode::Union(_)
+                | PNode::OutRef(_)
+                | PNode::Pat(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(_)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(_)
+                | PNode::Dynamic(_)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_)
+                | PNode::Foreign(_),
+            )
             | Err(_) => None,
         }
     }
@@ -556,12 +616,37 @@ impl SubjectBounds {
             PNode::Dynamic(_) => Self::Dynamic,
             PNode::Opaque(key, _) => Self::Opaque(key),
             PNode::Alias { trait_, name, .. } => Self::Alias(trait_, name),
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never
-            | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
-            | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-            | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_) | PNode::Infer | PNode::Error
-            | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::ExTrait(..) | PNode::ExProj { .. }
-            | PNode::ExAuto(_) | PNode::Foreign(_) => Self::None,
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Union(_)
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Slice(_)
+            | PNode::Pat(..)
+            | PNode::Adt(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Param(_)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => Self::None,
         }
     }
 }
@@ -571,7 +656,10 @@ impl SubjectBounds {
 enum Resolved<'c> {
     Side(Side<'c>),
     /// An impl's type parameter not bound yet.
-    Unbound { env: crate::inst::EnvId, param: u32 },
+    Unbound {
+        env: crate::inst::EnvId,
+        param: u32,
+    },
 }
 
 impl<'w, 'c> Walk<'w, 'c> {
@@ -633,7 +721,10 @@ impl<'w, 'c> Walk<'w, 'c> {
                 Ok(RegAt::Known(Reg::Slot(slot)))
             }
             Slots::Sig { col, env } | Slots::CallerEnv { col, env } => {
-                let r = *usize::try_from(k).ok().and_then(|i| col.get(i)).ok_or(self.malformed(s.ty, Bad::StepBound))?;
+                let r = *usize::try_from(k)
+                    .ok()
+                    .and_then(|i| col.get(i))
+                    .ok_or(self.malformed(s.ty, Bad::StepBound))?;
                 self.envs.reg(env, r).map_err(|w| self.malformed(s.ty, w))
             }
             Slots::CallerFresh { env, start, len } => {
@@ -651,9 +742,19 @@ impl<'w, 'c> Walk<'w, 'c> {
         match r {
             Reg::Static | Reg::Owner(Region::Static) => Ok(At::Static),
             Reg::Origin(o) => Ok(At::O(o)),
-            Reg::Slot(s) => self.origins.get(s.index()).map(|&o| At::O(o)).ok_or(self.malformed(node, Bad::SlotPast { slot: s })),
-            Reg::Owner(region) => self.owner.universal(region).map(At::O).ok_or(self.malformed(node, Bad::NoUniversal { region })),
-            Reg::Bound { binder, .. } => Err(Refused::HigherRanked { item: self.item, node, binder }),
+            Reg::Slot(s) => self
+                .origins
+                .get(s.index())
+                .map(|&o| At::O(o))
+                .ok_or(self.malformed(node, Bad::SlotPast { slot: s })),
+            Reg::Owner(region) => self
+                .owner
+                .universal(region)
+                .map(At::O)
+                .ok_or(self.malformed(node, Bad::NoUniversal { region })),
+            Reg::Bound { binder, .. } => {
+                Err(Refused::HigherRanked { item: self.item, node, binder })
+            }
         }
     }
 
@@ -735,7 +836,15 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// parameter binds it; two bound regions are paired by [`Walk::bound_pair`]; a bound region
     /// meeting a free/existential region under a `Co`/`Contra` binder is Skolemized (subtype
     /// binder -> `Existential`, supertype binder -> `Placeholder`).
-    fn pair(&mut self, node: PTy, a: RegAt, b: RegAt, v: Variance, ea: Option<EnvId>, eb: Option<EnvId>) -> Result<(), Refused> {
+    fn pair(
+        &mut self,
+        node: PTy,
+        a: RegAt,
+        b: RegAt,
+        v: Variance,
+        ea: Option<EnvId>,
+        eb: Option<EnvId>,
+    ) -> Result<(), Refused> {
         let (mut a, mut b) = match (a, b) {
             (RegAt::Known(a), RegAt::Known(b)) => (a, b),
             // A late variable belongs to its defining binder. Storing it in the
@@ -756,25 +865,41 @@ impl<'w, 'c> Walk<'w, 'c> {
             (RegAt::Known(a), RegAt::Unbound { env, param }) => {
                 return self.envs.bind_reg(env, param, a).map_err(|w| self.malformed(node, w));
             }
-            (RegAt::Unbound { env: env_a, param: pa }, RegAt::Unbound { env: env_b, param: pb }) => {
+            (
+                RegAt::Unbound { env: env_a, param: pa },
+                RegAt::Unbound { env: env_b, param: pb },
+            ) => {
                 if v == Variance::In || (env_a == env_b && pa == pb) {
                     let o = self.out.fresh(Kind::Existential);
-                    self.envs.bind_reg(env_a, pa, Reg::Origin(o)).map_err(|w| self.malformed(node, w))?;
+                    self.envs
+                        .bind_reg(env_a, pa, Reg::Origin(o))
+                        .map_err(|w| self.malformed(node, w))?;
                     if env_a != env_b || pa != pb {
-                        self.envs.bind_reg(env_b, pb, Reg::Origin(o)).map_err(|w| self.malformed(node, w))?;
+                        self.envs
+                            .bind_reg(env_b, pb, Reg::Origin(o))
+                            .map_err(|w| self.malformed(node, w))?;
                     }
                     return Ok(());
                 }
                 let oa = self.out.fresh(Kind::Existential);
                 let ob = self.out.fresh(Kind::Existential);
-                self.envs.bind_reg(env_a, pa, Reg::Origin(oa)).map_err(|w| self.malformed(node, w))?;
-                self.envs.bind_reg(env_b, pb, Reg::Origin(ob)).map_err(|w| self.malformed(node, w))?;
+                self.envs
+                    .bind_reg(env_a, pa, Reg::Origin(oa))
+                    .map_err(|w| self.malformed(node, w))?;
+                self.envs
+                    .bind_reg(env_b, pb, Reg::Origin(ob))
+                    .map_err(|w| self.malformed(node, w))?;
                 (Reg::Origin(oa), Reg::Origin(ob))
             }
         };
         let allow_bound_pair = !self.no_bound_pair
-            || matches!(self.binder_v, BinderCtx::FnPtr(Variance::In) | BinderCtx::Dynamic(Variance::In));
-        if let (true, Reg::Bound { binder: x, var: y }, Reg::Bound { binder: p, var: q }) = (allow_bound_pair, a, b) {
+            || matches!(
+                self.binder_v,
+                BinderCtx::FnPtr(Variance::In) | BinderCtx::Dynamic(Variance::In)
+            );
+        if let (true, Reg::Bound { binder: x, var: y }, Reg::Bound { binder: p, var: q }) =
+            (allow_bound_pair, a, b)
+        {
             let ka = BoundAt { env: ea, binder: x, var: y };
             let kb = BoundAt { env: eb, binder: p, var: q };
             if self.lookup_hr(ka).is_none() && self.lookup_hr(kb).is_none() {
@@ -790,11 +915,21 @@ impl<'w, 'c> Walk<'w, 'c> {
                 return Err(Refused::HigherRanked { item: self.item, node, binder });
             }
             let o = match self.binder_v {
-                BinderCtx::FnPtr(Variance::Co) | BinderCtx::Dynamic(Variance::Co) | BinderCtx::Clause => self.hr_origin(node, key, Kind::Existential)?,
-                BinderCtx::FnPtr(Variance::Contra) => self.hr_origin(node, key, Kind::Placeholder)?,
-                BinderCtx::Dynamic(Variance::Contra | Variance::In) if eb.is_none() => self.hr_dyn_origin(node, key)?,
-                BinderCtx::Dynamic(Variance::Contra) => self.hr_origin(node, key, Kind::Placeholder)?,
-                BinderCtx::None | BinderCtx::FnPtr(Variance::In) | BinderCtx::Dynamic(Variance::In) => {
+                BinderCtx::FnPtr(Variance::Co)
+                | BinderCtx::Dynamic(Variance::Co)
+                | BinderCtx::Clause => self.hr_origin(node, key, Kind::Existential)?,
+                BinderCtx::FnPtr(Variance::Contra) => {
+                    self.hr_origin(node, key, Kind::Placeholder)?
+                }
+                BinderCtx::Dynamic(Variance::Contra | Variance::In) if eb.is_none() => {
+                    self.hr_dyn_origin(node, key)?
+                }
+                BinderCtx::Dynamic(Variance::Contra) => {
+                    self.hr_origin(node, key, Kind::Placeholder)?
+                }
+                BinderCtx::None
+                | BinderCtx::FnPtr(Variance::In)
+                | BinderCtx::Dynamic(Variance::In) => {
                     return Err(Refused::HigherRanked { item: self.item, node, binder });
                 }
             };
@@ -806,11 +941,19 @@ impl<'w, 'c> Walk<'w, 'c> {
                 return Err(Refused::HigherRanked { item: self.item, node, binder });
             }
             let o = match self.binder_v {
-                BinderCtx::FnPtr(Variance::Co) | BinderCtx::Clause => self.hr_origin(node, key, Kind::Placeholder)?,
-                BinderCtx::Dynamic(Variance::Co | Variance::In) if ea.is_none() => self.hr_dyn_origin(node, key)?,
+                BinderCtx::FnPtr(Variance::Co) | BinderCtx::Clause => {
+                    self.hr_origin(node, key, Kind::Placeholder)?
+                }
+                BinderCtx::Dynamic(Variance::Co | Variance::In) if ea.is_none() => {
+                    self.hr_dyn_origin(node, key)?
+                }
                 BinderCtx::Dynamic(Variance::Co) => self.hr_origin(node, key, Kind::Placeholder)?,
-                BinderCtx::FnPtr(Variance::Contra) | BinderCtx::Dynamic(Variance::Contra) => self.hr_origin(node, key, Kind::Existential)?,
-                BinderCtx::None | BinderCtx::FnPtr(Variance::In) | BinderCtx::Dynamic(Variance::In) => {
+                BinderCtx::FnPtr(Variance::Contra) | BinderCtx::Dynamic(Variance::Contra) => {
+                    self.hr_origin(node, key, Kind::Existential)?
+                }
+                BinderCtx::None
+                | BinderCtx::FnPtr(Variance::In)
+                | BinderCtx::Dynamic(Variance::In) => {
                     return Err(Refused::HigherRanked { item: self.item, node, binder });
                 }
             };
@@ -840,7 +983,13 @@ impl<'w, 'c> Walk<'w, 'c> {
                 match (x == a, y == b) {
                     (true, true) => return Ok(()),
                     (false, false) => {}
-                    (true, false) | (false, true) => return Err(Refused::HigherRanked { item: self.item, node, binder: a.binder }),
+                    (true, false) | (false, true) => {
+                        return Err(Refused::HigherRanked {
+                            item: self.item,
+                            node,
+                            binder: a.binder,
+                        });
+                    }
                 }
             }
         }
@@ -881,7 +1030,12 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// (`d >= 0`) aliases; when `allow_alias` is true, permits an unnormalized `PNode::Alias`
     /// only where `walk_loop` under `BinderCtx::Clause` soundly relates it without failing
     /// ([`Walk::unnorm_alias_matches`]).
-    fn match_clause_arg(&mut self, clause_arg: Side<'c>, goal_arg: Side<'c>, allow_alias: bool) -> bool {
+    fn match_clause_arg(
+        &mut self,
+        clause_arg: Side<'c>,
+        goal_arg: Side<'c>,
+        allow_alias: bool,
+    ) -> bool {
         if self.erased_sides_raw(clause_arg, goal_arg) {
             return true;
         }
@@ -918,7 +1072,9 @@ impl<'w, 'c> Walk<'w, 'c> {
             }
             let mut ba = MOST_WALK_STEPS;
             let mut bb = MOST_WALK_STEPS;
-            if matches!(self.inert(a, 0, &mut ba), Ok(true)) && matches!(self.inert(b, 0, &mut bb), Ok(true)) {
+            if matches!(self.inert(a, 0, &mut ba), Ok(true))
+                && matches!(self.inert(b, 0, &mut bb), Ok(true))
+            {
                 return true;
             }
         }
@@ -933,11 +1089,14 @@ impl<'w, 'c> Walk<'w, 'c> {
         } else if let (PNode::Array(_, x), PNode::Array(_, y)) = (na, nb) {
             (x, y)
         } else if let (PNode::Pat(_, x), PNode::Pat(_, y)) = (na, nb) {
-            return x == y && matches!(a.slots, Slots::Sig { .. }) == matches!(b.slots, Slots::Sig { .. });
+            return x == y
+                && matches!(a.slots, Slots::Sig { .. }) == matches!(b.slots, Slots::Sig { .. });
         } else {
             return head_eq(na, nb);
         };
-        let (Some((ra, _)), Some((rb, _))) = (a.slots.split(SlotCount::ZERO), b.slots.split(SlotCount::ZERO)) else {
+        let (Some((ra, _)), Some((rb, _))) =
+            (a.slots.split(SlotCount::ZERO), b.slots.split(SlotCount::ZERO))
+        else {
             return false;
         };
         self.alias_side_eq(Side { ty: x, slots: ra }, Side { ty: y, slots: rb })
@@ -962,7 +1121,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                     return false;
                 }
                 budget -= 1;
-                let (Ok(Resolved::Side(a)), Ok(Resolved::Side(b))) = (self.resolve(a), self.resolve(b)) else {
+                let (Ok(Resolved::Side(a)), Ok(Resolved::Side(b))) =
+                    (self.resolve(a), self.resolve(b))
+                else {
                     return false;
                 };
                 let (Ok(na), Ok(nb)) = (self.node(a), self.node(b)) else {
@@ -1000,7 +1161,11 @@ impl<'w, 'c> Walk<'w, 'c> {
                     *slot = Some(frame);
                 }
                 let (Some(x), Some(y)) = (ka.get(k), kb.get(k)) else { return false };
-                enter = Some((Side { ty: x, slots: frame.a.slots }, Side { ty: y, slots: frame.b.slots }, frame.depth + 1));
+                enter = Some((
+                    Side { ty: x, slots: frame.a.slots },
+                    Side { ty: y, slots: frame.b.slots },
+                    frame.depth + 1,
+                ));
             } else {
                 sp = top_idx;
             }
@@ -1010,7 +1175,13 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// Alias-normalizing erased structural equality: descends with split slots where available and
     /// normalizes `PNode::Alias` nodes before failing `head_eq` or recursing on differing alias
     /// arguments. Reclaims any temporary environments created during normalization.
-    fn erased_sides_norm(&mut self, a: Side<'c>, b: Side<'c>, allow_alias: bool, allow_top_norm: bool) -> bool {
+    fn erased_sides_norm(
+        &mut self,
+        a: Side<'c>,
+        b: Side<'c>,
+        allow_alias: bool,
+        allow_top_norm: bool,
+    ) -> bool {
         const MAX_FRAMES: usize = 64;
         #[derive(Clone, Copy)]
         struct NormFrame<'c> {
@@ -1039,7 +1210,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                     break;
                 }
                 budget -= 1;
-                let (Ok(Resolved::Side(a)), Ok(Resolved::Side(b))) = (self.resolve(a), self.resolve(b)) else {
+                let (Ok(Resolved::Side(a)), Ok(Resolved::Side(b))) =
+                    (self.resolve(a), self.resolve(b))
+                else {
                     res = false;
                     break;
                 };
@@ -1050,7 +1223,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                     res = false;
                     break;
                 };
-                if (d > 0 || allow_top_norm) && (matches!(na, PNode::Alias { .. }) || matches!(nb, PNode::Alias { .. })) {
+                if (d > 0 || allow_top_norm)
+                    && (matches!(na, PNode::Alias { .. }) || matches!(nb, PNode::Alias { .. }))
+                {
                     // A refusal normalizing either side is "not proven the same", this probe's
                     // answer for every refusal (as `node`, `kids_of` above): each caller then
                     // does not take the clause or row as matching, the stricter reading.
@@ -1142,12 +1317,18 @@ impl<'w, 'c> Walk<'w, 'c> {
                         }
                         Err(_) => {
                             frame.a_rest = None;
-                            let Some(x) = ka.get(k) else { res = false; break };
+                            let Some(x) = ka.get(k) else {
+                                res = false;
+                                break;
+                            };
                             Side { ty: x, slots: frame.a.slots }
                         }
                     }
                 } else {
-                    let Some(x) = ka.get(k) else { res = false; break };
+                    let Some(x) = ka.get(k) else {
+                        res = false;
+                        break;
+                    };
                     Side { ty: x, slots: frame.a.slots }
                 };
                 let b_kid = if let Some(br) = frame.b_rest {
@@ -1162,12 +1343,18 @@ impl<'w, 'c> Walk<'w, 'c> {
                         }
                         Err(_) => {
                             frame.b_rest = None;
-                            let Some(y) = kb.get(k) else { res = false; break };
+                            let Some(y) = kb.get(k) else {
+                                res = false;
+                                break;
+                            };
                             Side { ty: y, slots: frame.b.slots }
                         }
                     }
                 } else {
-                    let Some(y) = kb.get(k) else { res = false; break };
+                    let Some(y) = kb.get(k) else {
+                        res = false;
+                        break;
+                    };
                     Side { ty: y, slots: frame.b.slots }
                 };
                 if let Some(slot) = stack.get_mut(top_idx) {
@@ -1200,7 +1387,14 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// read, the step bound: [`Keyed::Unknown`]'s contract). A malformed input is recorded in
     /// `fault` (the first one) and answered `Unknown`, for the asker to refuse
     /// ([`Keyer::checked`]).
-    fn erased(&self, a: Side<'c>, b: PTy, depth: u32, budget: &Cell<u32>, fault: &Cell<Option<Refused>>) -> Keyed {
+    fn erased(
+        &self,
+        a: Side<'c>,
+        b: PTy,
+        depth: u32,
+        budget: &Cell<u32>,
+        fault: &Cell<Option<Refused>>,
+    ) -> Keyed {
         const MAX_FRAMES: usize = 257; // MOST_WALK_DEPTH (256) + 1
         #[derive(Clone, Copy)]
         struct ErasedFrame<'c> {
@@ -1239,9 +1433,7 @@ impl<'w, 'c> Walk<'w, 'c> {
                     }
                 };
                 // One table: a node is its type (regions live in columns, never in nodes).
-                if matches!(a.slots, Slots::Caller(_) | Slots::CallerFresh { .. })
-                    && a.ty == b
-                {
+                if matches!(a.slots, Slots::Caller(_) | Slots::CallerFresh { .. }) && a.ty == b {
                     continue;
                 }
                 let (Ok(na), Ok(nb)) = (self.node(a), self.types.node(b)) else {
@@ -1265,7 +1457,11 @@ impl<'w, 'c> Walk<'w, 'c> {
                     continue;
                 }
                 // A const's type is a node of its own table: compare its bits, then its type.
-                if let (PNode::ConstValue { ty: ta, bits: x }, PNode::ConstValue { ty: tb, bits: y }) = (na, nb) {
+                if let (
+                    PNode::ConstValue { ty: ta, bits: x },
+                    PNode::ConstValue { ty: tb, bits: y },
+                ) = (na, nb)
+                {
                     if x != y {
                         if in_alias {
                             out = Keyed::Unknown;
@@ -1279,7 +1475,10 @@ impl<'w, 'c> Walk<'w, 'c> {
                 // An impl's or callee's const parameter (never bound by `blaze-borrow`, since
                 // consts carry no region slots) matches a
                 // typeck row's const argument loosely (`Keyed::Unknown`), never `Differ`.
-                if matches!(a.slots, Slots::Sig { .. }) && matches!(na, PNode::ConstParam(_)) && is_const(nb) {
+                if matches!(a.slots, Slots::Sig { .. })
+                    && matches!(na, PNode::ConstParam(_))
+                    && is_const(nb)
+                {
                     out = Keyed::Unknown;
                     continue;
                 }
@@ -1311,7 +1510,13 @@ impl<'w, 'c> Walk<'w, 'c> {
                         out = Keyed::Unknown;
                         continue;
                     };
-                    *slot = Some(ErasedFrame { a, b, next_k: 0, depth: d, in_alias: in_alias || same_alias_head });
+                    *slot = Some(ErasedFrame {
+                        a,
+                        b,
+                        next_k: 0,
+                        depth: d,
+                        in_alias: in_alias || same_alias_head,
+                    });
                     sp += 1;
                 }
                 // The region walk visits only the element. Selection also
@@ -1343,7 +1548,12 @@ impl<'w, 'c> Walk<'w, 'c> {
                     sp = top_idx;
                     continue;
                 };
-                enter = Some((Side { ty: x, slots: frame.a.slots }, y, frame.depth + 1, frame.in_alias));
+                enter = Some((
+                    Side { ty: x, slots: frame.a.slots },
+                    y,
+                    frame.depth + 1,
+                    frame.in_alias,
+                ));
             } else {
                 sp = top_idx;
             }
@@ -1365,10 +1575,19 @@ impl<'w, 'c> Walk<'w, 'c> {
     }
 
     /// The `k`-th child of `s` and its slots.
-    fn kid(&self, s: Side<'c>, kids: &Kids<'_>, rest: Slots<'c>, k: u32) -> Result<(Side<'c>, Slots<'c>), Refused> {
+    fn kid(
+        &self,
+        s: Side<'c>,
+        kids: &Kids<'_>,
+        rest: Slots<'c>,
+        k: u32,
+    ) -> Result<(Side<'c>, Slots<'c>), Refused> {
         let ty = kids.get(k).ok_or(self.malformed(s.ty, Bad::NotOfKind))?;
         let n = self.tab(s.slots).count(ty).map_err(|u| self.count_err(u))?;
-        let (here, rest) = rest.split(n).ok_or(self.malformed(s.ty, Bad::ColumnLength { want: n, got: rest.len().unwrap_or(SlotCount::ZERO) }))?;
+        let (here, rest) = rest.split(n).ok_or(self.malformed(
+            s.ty,
+            Bad::ColumnLength { want: n, got: rest.len().unwrap_or(SlotCount::ZERO) },
+        ))?;
         Ok((Side { ty, slots: here }, rest))
     }
 
@@ -1387,7 +1606,14 @@ impl<'w, 'c> Walk<'w, 'c> {
 
     /// `walk` with an explicit enclosing binder context (e.g. builtin `Fn*` calls where the
     /// callable's binder is subtype and the clause's binder is supertype, or `for<..>` clauses).
-    fn walk_with_binder(&mut self, a: Side<'c>, b: Side<'c>, v: Variance, bv: BinderCtx, depth: u32) -> Result<(), Refused> {
+    fn walk_with_binder(
+        &mut self,
+        a: Side<'c>,
+        b: Side<'c>,
+        v: Variance,
+        bv: BinderCtx,
+        depth: u32,
+    ) -> Result<(), Refused> {
         let base_sp = self.walk_sp;
         let saved_bv = self.binder_v;
         self.binder_v = bv;
@@ -1397,7 +1623,14 @@ impl<'w, 'c> Walk<'w, 'c> {
         res
     }
 
-    fn walk_loop(&mut self, a: Side<'c>, b: Side<'c>, v: Variance, depth: u32, base_sp: usize) -> Result<(), Refused> {
+    fn walk_loop(
+        &mut self,
+        a: Side<'c>,
+        b: Side<'c>,
+        v: Variance,
+        depth: u32,
+        base_sp: usize,
+    ) -> Result<(), Refused> {
         let mut enter = Some((a, b, v, self.binder_v, depth));
         loop {
             if let Some((a, b, v, bv, d)) = enter.take() {
@@ -1410,11 +1643,16 @@ impl<'w, 'c> Walk<'w, 'c> {
                 }
                 let (a, b) = match (self.resolve(a)?, self.resolve(b)?) {
                     (Resolved::Side(a), Resolved::Side(b)) => (a, b),
-                    (Resolved::Unbound { env, param }, Resolved::Side(other)) | (Resolved::Side(other), Resolved::Unbound { env, param }) => {
-                        self.envs.bind_type(env, param, other).map_err(|w| self.malformed(other.ty, w))?;
+                    (Resolved::Unbound { env, param }, Resolved::Side(other))
+                    | (Resolved::Side(other), Resolved::Unbound { env, param }) => {
+                        self.envs
+                            .bind_type(env, param, other)
+                            .map_err(|w| self.malformed(other.ty, w))?;
                         continue;
                     }
-                    (Resolved::Unbound { param, .. }, Resolved::Unbound { .. }) => return Err(self.malformed(a.ty, Bad::Unconstrained { index: param })),
+                    (Resolved::Unbound { param, .. }, Resolved::Unbound { .. }) => {
+                        return Err(self.malformed(a.ty, Bad::Unconstrained { index: param }));
+                    }
                 };
                 let (na, nb) = (self.node(a)?, self.node(b)?);
                 // Two CONST arguments (a value or a const parameter each: `[T; 32]` against `[T; N]`,
@@ -1472,14 +1710,21 @@ impl<'w, 'c> Walk<'w, 'c> {
                             // `a` with no impl selected: `b` is normalized first below (and
                             // `a` is asked again against its value). Any other refusal (a
                             // count, a malformed input, the budget) is the walk's: passed up.
-                            let saved = (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v);
+                            let saved =
+                                (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v);
                             match self.normalize(a, na, d) {
                                 Ok(a_norm) => {
                                     enter = Some((a_norm, b, v, bv, d + 1));
                                     continue;
                                 }
                                 Err(Refused::Unselected { .. }) => {
-                                    (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v) = saved;
+                                    (
+                                        self.bound,
+                                        self.bound_len,
+                                        self.hr,
+                                        self.hr_len,
+                                        self.binder_v,
+                                    ) = saved;
                                 }
                                 Err(err) => return Err(err),
                             }
@@ -1489,14 +1734,21 @@ impl<'w, 'c> Walk<'w, 'c> {
                             // guaranteed by the caller's environment. If its impl was not recorded
                             // at this call site and `b` is completely region- and param-free (`inert`),
                             // equating `a` with `b` cannot constrain any region.
-                            let saved = (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v);
+                            let saved =
+                                (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v);
                             match self.normalize(a, na, d) {
                                 Ok(a_norm) => {
                                     enter = Some((a_norm, b, v, bv, d + 1));
                                     continue;
                                 }
                                 Err(Refused::Unselected { .. }) => {
-                                    (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v) = saved;
+                                    (
+                                        self.bound,
+                                        self.bound_len,
+                                        self.hr,
+                                        self.hr_len,
+                                        self.binder_v,
+                                    ) = saved;
                                     let mut bb = MOST_WALK_STEPS;
                                     if self.inert(b, 0, &mut bb)? {
                                         continue;
@@ -1553,13 +1805,23 @@ impl<'w, 'c> Walk<'w, 'c> {
                     }
                 }
                 if !heads_match {
-                    return Err(Refused::Shape { item: self.item, a: a.ty, b: b.ty, why: ShapeWhy::Heads { a: Head::of(na), b: Head::of(nb) } });
+                    return Err(Refused::Shape {
+                        item: self.item,
+                        a: a.ty,
+                        b: b.ty,
+                        why: ShapeWhy::Heads { a: Head::of(na), b: Head::of(nb) },
+                    });
                 }
                 self.fits(a)?;
                 self.fits(b)?;
                 let own = self.own(a)?;
                 if self.own(b)? != own {
-                    return Err(Refused::Shape { item: self.item, a: a.ty, b: b.ty, why: ShapeWhy::OwnCount });
+                    return Err(Refused::Shape {
+                        item: self.item,
+                        a: a.ty,
+                        b: b.ty,
+                        why: ShapeWhy::OwnCount,
+                    });
                 }
                 let ta = self.tab(a.slots);
                 for k in 0..own.get() {
@@ -1569,7 +1831,12 @@ impl<'w, 'c> Walk<'w, 'c> {
                 }
                 let (ka, kb) = (self.kids_of(a)?, self.kids_of(b)?);
                 if ka.len() != kb.len() {
-                    return Err(Refused::Shape { item: self.item, a: a.ty, b: b.ty, why: ShapeWhy::KidCount });
+                    return Err(Refused::Shape {
+                        item: self.item,
+                        a: a.ty,
+                        b: b.ty,
+                        why: ShapeWhy::KidCount,
+                    });
                 }
                 let (_, ra) = a.slots.split(own).ok_or(self.malformed(a.ty, Bad::StepBound))?;
                 let (_, rb) = b.slots.split(own).ok_or(self.malformed(b.ty, Bad::StepBound))?;
@@ -1584,7 +1851,16 @@ impl<'w, 'c> Walk<'w, 'c> {
                     let Some(slot) = self.walk_stack.get_mut(self.walk_sp) else {
                         return Err(self.malformed(a.ty, Bad::StepBound));
                     };
-                    *slot = Some(WalkFrame { a_ty: a.ty, b_ty: b.ty, ra, rb, v, binder_v: child_bv, next_k: 0, depth: d });
+                    *slot = Some(WalkFrame {
+                        a_ty: a.ty,
+                        b_ty: b.ty,
+                        ra,
+                        rb,
+                        v,
+                        binder_v: child_bv,
+                        next_k: 0,
+                        depth: d,
+                    });
                     self.walk_sp += 1;
                 }
                 continue;
@@ -1602,7 +1878,8 @@ impl<'w, 'c> Walk<'w, 'c> {
             if frame.next_k < ka.len() {
                 let k = frame.next_k;
                 let ta = self.tab(fa.slots);
-                let vk = frame.v.then(ta.variance(fa.ty, Pos::Kid(k)).map_err(|u| self.count_err(u))?);
+                let vk =
+                    frame.v.then(ta.variance(fa.ty, Pos::Kid(k)).map_err(|u| self.count_err(u))?);
                 let (ca, na_) = self.kid(fa, &ka, frame.ra, k)?;
                 let (cb, nb_) = self.kid(fb, &kb, frame.rb, k)?;
                 frame.ra = na_;
@@ -1633,7 +1910,11 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// Rigid is exactly [`Refused::Unselected`] (no impl or bound selected: the alias stays, its
     /// state rolled back) or an impl's type parameter not bound yet. Any other refusal (a count
     /// not known, a malformed input, the step bound) is passed up, never read as "rigid".
-    fn try_normalize_subject_flag(&mut self, mut s: Side<'c>, depth: u32) -> Result<(Side<'c>, bool), Refused> {
+    fn try_normalize_subject_flag(
+        &mut self,
+        mut s: Side<'c>,
+        depth: u32,
+    ) -> Result<(Side<'c>, bool), Refused> {
         if depth >= MOST_WALK_DEPTH / 2 {
             return Err(self.malformed(s.ty, Bad::StepBound));
         }
@@ -1654,7 +1935,12 @@ impl<'w, 'c> Walk<'w, 'c> {
             match self.normalize(s, n, depth + step + 1) {
                 Ok(next) => {
                     (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v) = saved;
-                    if seen.iter().take(seen_len).flatten().any(|&prev| self.erased_sides_raw(prev, next)) {
+                    if seen
+                        .iter()
+                        .take(seen_len)
+                        .flatten()
+                        .any(|&prev| self.erased_sides_raw(prev, next))
+                    {
                         self.impl_seen.truncate(seen_mark);
                         self.truncate_envs(env_mark);
                         break;
@@ -1696,7 +1982,9 @@ impl<'w, 'c> Walk<'w, 'c> {
             // both on entry and after every projection, even the last one.
             s = match self.resolve(s)? {
                 Resolved::Side(instantiated) => instantiated,
-                Resolved::Unbound { param, .. } => return Err(self.malformed(s.ty, Bad::Unconstrained { index: param })),
+                Resolved::Unbound { param, .. } => {
+                    return Err(self.malformed(s.ty, Bad::Unconstrained { index: param }));
+                }
             };
             if self.try_prove_trait_non_impl(s, trait_ref, has_subject, trait_)? {
                 return Ok(None);
@@ -1708,11 +1996,17 @@ impl<'w, 'c> Walk<'w, 'c> {
             let saved = (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v);
             let env_mark = self.envs.len();
             let seen_mark = self.impl_seen.len();
-            let depth = u32::try_from(seen_len).map_err(|cause| self.malformed(s.ty, Bad::Narrowed { value: seen_len, cause }))?;
+            let depth = u32::try_from(seen_len)
+                .map_err(|cause| self.malformed(s.ty, Bad::Narrowed { value: seen_len, cause }))?;
             match self.normalize(s, n, depth) {
                 Ok(next) => {
                     (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v) = saved;
-                    if seen.iter().take(seen_len).flatten().any(|&prev| self.erased_sides_raw(prev, next)) {
+                    if seen
+                        .iter()
+                        .take(seen_len)
+                        .flatten()
+                        .any(|&prev| self.erased_sides_raw(prev, next))
+                    {
                         self.impl_seen.truncate(seen_mark);
                         self.truncate_envs(env_mark);
                         break;
@@ -1754,7 +2048,8 @@ impl<'w, 'c> Walk<'w, 'c> {
         if own != SlotCount::ZERO || kids.len() != arg_idx + 1 {
             return Ok(false);
         }
-        let (_, mut rest) = trait_ref.slots.split(own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+        let (_, mut rest) =
+            trait_ref.slots.split(own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
         if has_subject {
             let (_, r0) = self.kid(trait_ref, &kids, rest, 0)?;
             rest = r0;
@@ -1781,7 +2076,9 @@ impl<'w, 'c> Walk<'w, 'c> {
     }
 
     fn normalize_inner(&mut self, s: Side<'c>, n: PNode, depth: u32) -> Result<Side<'c>, Refused> {
-        let PNode::Alias { trait_, name, .. } = n else { return Err(self.malformed(s.ty, Bad::NotOfKind)) };
+        let PNode::Alias { trait_, name, .. } = n else {
+            return Err(self.malformed(s.ty, Bad::NotOfKind));
+        };
         self.fits(s)?;
         let own = self.own(s)?;
         let kids = self.kids_of(s)?;
@@ -1794,7 +2091,9 @@ impl<'w, 'c> Walk<'w, 'c> {
             if let Resolved::Side(raw_sub) = self.resolve(raw_sub)? {
                 let (subject, changed) = self.try_normalize_subject_flag(raw_sub, depth)?;
                 norm_subject = Some(subject);
-                if let Some(val) = self.try_normalize_non_impl(s, kids.len(), subject, trait_, name)? {
+                if let Some(val) =
+                    self.try_normalize_non_impl(s, kids.len(), subject, trait_, name)?
+                {
                     return Ok(val);
                 }
                 if changed || subject.ty != raw_sub.ty {
@@ -1804,7 +2103,8 @@ impl<'w, 'c> Walk<'w, 'c> {
             for k in 1..kids.len() {
                 let (arg, r) = self.kid(s, &kids, rem, k)?;
                 rem = r;
-                let index = usize::try_from(k).map_err(|cause| self.malformed(arg.ty, Bad::Index { value: k, cause }))?;
+                let index = usize::try_from(k)
+                    .map_err(|cause| self.malformed(arg.ty, Bad::Index { value: k, cause }))?;
                 let Some(slot) = norm_args.get_mut(index) else { continue };
                 let Resolved::Side(arg_s) = self.resolve(arg)? else { continue };
                 let (n, changed) = self.try_normalize_subject_flag(arg_s, depth)?;
@@ -1815,11 +2115,15 @@ impl<'w, 'c> Walk<'w, 'c> {
         }
         let selected: &'c dyn Selected = self.selected;
         let at = match norm_subject {
-            Some(subject) => AskAt::SubjectKids { subject, of: s, len: kids.len(), norm: norm_args },
+            Some(subject) => {
+                AskAt::SubjectKids { subject, of: s, len: kids.len(), norm: norm_args }
+            }
             None => AskAt::Kids(s),
         };
         let key = Keyer::new(&*self, at);
-        let (head, value) = match key.checked(selected.select_keyed(Ask { trait_, name: Some(name), written: s.ty }, &key))? {
+        let (head, value) = match key
+            .checked(selected.select_keyed(Ask { trait_, name: Some(name), written: s.ty }, &key))?
+        {
             Selection::Impl { head, value: Some(value) } => (head, value),
             Selection::Impl { value: None, .. } => return Err(self.malformed(s.ty, Bad::NoValue)),
             Selection::Not(why) => {
@@ -1830,18 +2134,30 @@ impl<'w, 'c> Walk<'w, 'c> {
                 // concrete `impl SolType for (Address, Uint<256>)`, looping forever until
                 // `MOST_WALK_DEPTH`.
                 if let Some(raw_sub) = raw_fallback {
-                    if let Some(val) = self.try_normalize_non_impl(s, kids.len(), raw_sub, trait_, name)? {
+                    if let Some(val) =
+                        self.try_normalize_non_impl(s, kids.len(), raw_sub, trait_, name)?
+                    {
                         return Ok(val);
                     }
                 }
-                return Err(Refused::Unselected { item: self.item, node: s.ty, trait_, name: Some(name), why });
+                return Err(Refused::Unselected {
+                    item: self.item,
+                    node: s.ty,
+                    trait_,
+                    name: Some(name),
+                    why,
+                });
             }
         };
         let ImplValue { value, gat_lifetimes } = value;
-        let env = self.envs.impl_env_gat(head.lifetimes, gat_lifetimes, head.types).ok_or(self.malformed(s.ty, Bad::StepBound))?;
+        let env = self
+            .envs
+            .impl_env_gat(head.lifetimes, gat_lifetimes, head.types)
+            .ok_or(self.malformed(s.ty, Bad::StepBound))?;
         // The header subject-first ([`ImplHead::trait_ref`]), as the alias is: `<S as Tr<A..>>`'s
         // children `[S, A..]` meet the header's `[SelfTy, A'..]` one for one.
-        let header = Side { ty: head.trait_ref.ty, slots: Slots::Sig { col: head.trait_ref.col, env } };
+        let header =
+            Side { ty: head.trait_ref.ty, slots: Slots::Sig { col: head.trait_ref.col, env } };
         let tl = self.own(header)?;
         if tl > own || own.get() - tl.get() != gat_lifetimes {
             return Err(self.malformed(s.ty, Bad::ColumnLength { want: own, got: tl }));
@@ -1858,7 +2174,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                 RegAt::Known(r) => r,
                 RegAt::Unbound { env: se, param } => {
                     let o = self.out.fresh(Kind::Existential);
-                    self.envs.bind_reg(se, param, Reg::Origin(o)).map_err(|w| self.malformed(s.ty, w))?;
+                    self.envs
+                        .bind_reg(se, param, Reg::Origin(o))
+                        .map_err(|w| self.malformed(s.ty, w))?;
                     Reg::Origin(o)
                 }
             };
@@ -1868,7 +2186,9 @@ impl<'w, 'c> Walk<'w, 'c> {
         let kids = self.kids_of(s)?;
         let hkids = self.kids_of(header)?;
         if kids.len() != hkids.len() {
-            return Err(self.malformed(s.ty, Bad::HeaderKids { alias: kids.len(), header: hkids.len() }));
+            return Err(
+                self.malformed(s.ty, Bad::HeaderKids { alias: kids.len(), header: hkids.len() })
+            );
         }
         let (_, rest) = s.slots.split(own).ok_or(self.malformed(s.ty, Bad::StepBound))?;
         let (_, hrest) = header.slots.split(tl).ok_or(self.malformed(s.ty, Bad::StepBound))?;
@@ -1879,7 +2199,12 @@ impl<'w, 'c> Walk<'w, 'c> {
 
     /// Walk syntactic occurrences, without normalization. Only exhaustion
     /// establishes absence. Charge children before growing the work stack.
-    fn any_node(&self, tab: &dyn RegionTypes, root: PTy, mut visit: impl FnMut(PNode) -> bool) -> Result<bool, Refused> {
+    fn any_node(
+        &self,
+        tab: &dyn RegionTypes,
+        root: PTy,
+        mut visit: impl FnMut(PNode) -> bool,
+    ) -> Result<bool, Refused> {
         let mut stack = crate::lower::SmallStack::<PTy, 64>::new();
         stack.push(root);
         let mut budget = crate::types::MOST_COUNT_STEPS - 1;
@@ -1916,7 +2241,8 @@ impl<'w, 'c> Walk<'w, 'c> {
         other_has_subject: bool,
         depth: u32,
     ) -> Result<(), Refused> {
-        let passes: &[Option<bool>] = if hkids.len() > 1 { &[Some(false), Some(true)] } else { &[None] };
+        let passes: &[Option<bool>] =
+            if hkids.len() > 1 { &[Some(false), Some(true)] } else { &[None] };
         for &want_alias in passes {
             let mut hrest = hrest0;
             let mut orest = orest0;
@@ -1930,7 +2256,11 @@ impl<'w, 'c> Walk<'w, 'c> {
                     }
                     subj
                 } else {
-                    let ok = if other_has_subject { k } else { k.checked_sub(1).ok_or(self.malformed(other.ty, Bad::NotOfKind))? };
+                    let ok = if other_has_subject {
+                        k
+                    } else {
+                        k.checked_sub(1).ok_or(self.malformed(other.ty, Bad::NotOfKind))?
+                    };
                     let (x, r) = self.kid(other, okids, orest, ok)?;
                     orest = r;
                     x
@@ -1958,7 +2288,9 @@ impl<'w, 'c> Walk<'w, 'c> {
         bv: BinderCtx,
         depth: u32,
     ) -> Result<bool, Refused> {
-        if !self.selected.is_zero_slot_builtin_assoc(trait_, name) || name != blaze_typeck::Name::of("Metadata") {
+        if !self.selected.is_zero_slot_builtin_assoc(trait_, name)
+            || name != blaze_typeck::Name::of("Metadata")
+        {
             return Ok(false);
         }
         if self.fits(alias).is_err() || self.fits(other).is_err() {
@@ -1980,7 +2312,11 @@ impl<'w, 'c> Walk<'w, 'c> {
         Ok(true)
     }
 
-    fn dyn_metadata_pair(&self, subj: Side<'c>, other: Side<'c>) -> Result<Option<(Side<'c>, Side<'c>)>, Refused> {
+    fn dyn_metadata_pair(
+        &self,
+        subj: Side<'c>,
+        other: Side<'c>,
+    ) -> Result<Option<(Side<'c>, Side<'c>)>, Refused> {
         let Resolved::Side(subj) = self.resolve(subj)? else { return Ok(None) };
         if !matches!(self.node(subj)?, PNode::Dynamic(_)) {
             return Ok(None);
@@ -2000,7 +2336,13 @@ impl<'w, 'c> Walk<'w, 'c> {
 
     /// Normalize a trait fn's RPITIT opaque (`Opaque(op_key, ..)`, RFC 3425) at a concrete call
     /// site to either its provided default `Twin` or the selected impl fn's return subtree.
-    fn normalize_rpitit(&mut self, s: Side<'c>, op_key: ItemKey, other: PNode, depth: u32) -> Result<RpititStep<'c>, Refused> {
+    fn normalize_rpitit(
+        &mut self,
+        s: Side<'c>,
+        op_key: ItemKey,
+        other: PNode,
+        depth: u32,
+    ) -> Result<RpititStep<'c>, Refused> {
         let Slots::Sig { env: call_env, .. } = s.slots else { return Ok(RpititStep::None) };
         let selected: &'c dyn Selected = self.selected;
         let key = Keyer::new(&*self, AskAt::Kids(s));
@@ -2025,7 +2367,15 @@ impl<'w, 'c> Walk<'w, 'c> {
                     Ok(RpititStep::None)
                 }
             }
-            RpititTarget::ImplFn { trait_, head, trait_types, impl_fn: _, impl_params, impl_col, trait_col } => {
+            RpititTarget::ImplFn {
+                trait_,
+                head,
+                trait_types,
+                impl_fn: _,
+                impl_params,
+                impl_col,
+                trait_col,
+            } => {
                 self.fits(s)?;
                 let own = self.own(s)?;
                 let s_kids = self.kids_of(s)?;
@@ -2035,12 +2385,30 @@ impl<'w, 'c> Walk<'w, 'c> {
                 let Some(total_types) = head.types.checked_add(fn_types) else {
                     return Ok(RpititStep::None);
                 };
-                let impl_env = self.envs.impl_env(impl_params.count(), total_types).ok_or(self.malformed(s.ty, Bad::StepBound))?;
+                let impl_env = self
+                    .envs
+                    .impl_env(impl_params.count(), total_types)
+                    .ok_or(self.malformed(s.ty, Bad::StepBound))?;
                 let saved = (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v);
                 self.bound_len = 0;
                 self.hr_len = 0;
                 self.binder_v = BinderCtx::None;
-                let res = self.bind_rpitit_impl(s, own, &s_kids, call_env, impl_env, trait_, head, trait_types, fn_types, impl_params, impl_col, trait_col, op_key, depth);
+                let res = self.bind_rpitit_impl(
+                    s,
+                    own,
+                    &s_kids,
+                    call_env,
+                    impl_env,
+                    trait_,
+                    head,
+                    trait_types,
+                    fn_types,
+                    impl_params,
+                    impl_col,
+                    trait_col,
+                    op_key,
+                    depth,
+                );
                 (self.bound, self.bound_len, self.hr, self.hr_len, self.binder_v) = saved;
                 match res? {
                     Some(side) => Ok(RpititStep::Normalized(side)),
@@ -2067,20 +2435,27 @@ impl<'w, 'c> Walk<'w, 'c> {
         op_key: ItemKey,
         depth: u32,
     ) -> Result<Option<Side<'c>>, Refused> {
-        let header = Side { ty: head.trait_ref.ty, slots: Slots::Sig { col: head.trait_ref.col, env: impl_env } };
+        let header = Side {
+            ty: head.trait_ref.ty,
+            slots: Slots::Sig { col: head.trait_ref.col, env: impl_env },
+        };
         self.fits(header)?;
         let tl = self.own(header)?;
         for k in 0..tl.get() {
             let x = self.slot(header, k)?;
-            let y = self.envs.reg(call_env, Region::Param(k)).map_err(|w| self.malformed(s.ty, w))?;
+            let y =
+                self.envs.reg(call_env, Region::Param(k)).map_err(|w| self.malformed(s.ty, w))?;
             self.pair(s.ty, x, y, Variance::In, Self::env_of(header), Some(call_env))?;
         }
         let hkids = self.kids_of(header)?;
         if hkids.len() != trait_types {
-            return Err(self.malformed(s.ty, Bad::HeaderKids { alias: trait_types, header: hkids.len() }));
+            return Err(
+                self.malformed(s.ty, Bad::HeaderKids { alias: trait_types, header: hkids.len() })
+            );
         }
         let (_, mut srest) = s.slots.split(own).ok_or(self.malformed(s.ty, Bad::StepBound))?;
-        let (_, mut hrest) = header.slots.split(tl).ok_or(self.malformed(header.ty, Bad::StepBound))?;
+        let (_, mut hrest) =
+            header.slots.split(tl).ok_or(self.malformed(header.ty, Bad::StepBound))?;
         for k in 0..trait_types {
             let (h, hr) = self.kid(header, &hkids, hrest, k)?;
             let (x, sr) = self.kid(s, s_kids, srest, k)?;
@@ -2091,7 +2466,9 @@ impl<'w, 'c> Walk<'w, 'c> {
         for k in 0..fn_types {
             let (x, sr) = self.kid(s, s_kids, srest, trait_types + k)?;
             srest = sr;
-            self.envs.bind_type(impl_env, head.types + k, x).map_err(|w| self.malformed(s.ty, w))?;
+            self.envs
+                .bind_type(impl_env, head.types + k, x)
+                .map_err(|w| self.malformed(s.ty, w))?;
         }
         let impl_sig_kids = self.sig_types.kids(impl_col.ty()).map_err(|u| self.count_err(u))?;
         let trait_sig_kids = self.sig_types.kids(trait_col.ty()).map_err(|u| self.count_err(u))?;
@@ -2102,7 +2479,12 @@ impl<'w, 'c> Walk<'w, 'c> {
             return Ok(None);
         }
         for k in 0..n_in {
-            let (Some(i_ty), Some(t_ty), Some(i_sl), Some(t_sl)) = (impl_sig_kids.get(k), trait_sig_kids.get(k), impl_col.child(k), trait_col.child(k)) else {
+            let (Some(i_ty), Some(t_ty), Some(i_sl), Some(t_sl)) = (
+                impl_sig_kids.get(k),
+                trait_sig_kids.get(k),
+                impl_col.child(k),
+                trait_col.child(k),
+            ) else {
                 return Ok(None);
             };
             let i_side = Side { ty: i_ty, slots: Slots::Sig { col: i_sl, env: impl_env } };
@@ -2111,19 +2493,27 @@ impl<'w, 'c> Walk<'w, 'c> {
         }
         self.impl_where(head.imp, trait_, s.ty, impl_env, head.lifetimes, impl_sig_kids.get(n_in))?;
         for i in head.lifetimes..impl_params.count() {
-            if let RegAt::Unbound { param, .. } = self.envs.reg(impl_env, Region::Param(i)).map_err(|w| self.malformed(s.ty, w))? {
+            if let RegAt::Unbound { param, .. } =
+                self.envs.reg(impl_env, Region::Param(i)).map_err(|w| self.malformed(s.ty, w))?
+            {
                 let o = self.out.fresh(Kind::Existential);
-                self.envs.bind_reg(impl_env, param, Reg::Origin(o)).map_err(|w| self.malformed(s.ty, w))?;
+                self.envs
+                    .bind_reg(impl_env, param, Reg::Origin(o))
+                    .map_err(|w| self.malformed(s.ty, w))?;
             }
         }
         for &(long, short) in impl_params.outlives() {
-            let (l, sh) = (self.known_in(impl_env, long, s.ty)?, self.known_in(impl_env, short, s.ty)?);
+            let (l, sh) =
+                (self.known_in(impl_env, long, s.ty)?, self.known_in(impl_env, short, s.ty)?);
             self.outlives(s.ty, l, sh)?;
         }
-        let (Some(i_out_ty), Some(t_out_ty), Some(i_out_sl)) = (impl_sig_kids.get(n_in), trait_sig_kids.get(n_in), impl_col.child(n_in)) else {
+        let (Some(i_out_ty), Some(t_out_ty), Some(i_out_sl)) =
+            (impl_sig_kids.get(n_in), trait_sig_kids.get(n_in), impl_col.child(n_in))
+        else {
             return Ok(None);
         };
-        let Some((val_ty, val_col)) = self.rpitit_place(t_out_ty, i_out_ty, i_out_sl, op_key)? else {
+        let Some((val_ty, val_col)) = self.rpitit_place(t_out_ty, i_out_ty, i_out_sl, op_key)?
+        else {
             return Ok(None);
         };
         Ok(Some(Side { ty: val_ty, slots: Slots::Sig { col: val_col, env: impl_env } }))
@@ -2131,7 +2521,13 @@ impl<'w, 'c> Walk<'w, 'c> {
 
     /// Find the subtree `(impl_ty, impl_col)` at the exact position `PNode::Opaque(op_key, _)`
     /// occupies in `trait_ty`, slicing `impl_col` in pre-order (iterative, bounded).
-    fn rpitit_place(&self, trait_ty: PTy, impl_ty: PTy, impl_col: &'c [Region], op_key: ItemKey) -> Result<Option<(PTy, &'c [Region])>, Refused> {
+    fn rpitit_place(
+        &self,
+        trait_ty: PTy,
+        impl_ty: PTy,
+        impl_col: &'c [Region],
+        op_key: ItemKey,
+    ) -> Result<Option<(PTy, &'c [Region])>, Refused> {
         const CAP: usize = 64;
         let mut stack: [Option<(PTy, PTy, &'c [Region])>; CAP] = [None; CAP];
         let mut sp = 0usize;
@@ -2241,7 +2637,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                 return None;
             }
             budget -= 1;
-            let (Ok(Resolved::Side(sa)), Ok(Resolved::Side(sb))) = (self.resolve(sa), self.resolve(sb)) else {
+            let (Ok(Resolved::Side(sa)), Ok(Resolved::Side(sb))) =
+                (self.resolve(sa), self.resolve(sb))
+            else {
                 return None;
             };
             let (Ok(na), Ok(nb)) = (self.node(sa), self.node(sb)) else {
@@ -2249,7 +2647,8 @@ impl<'w, 'c> Walk<'w, 'c> {
             };
             // RegionTypes exposes a pattern's base, but not its ranges.
             // List IDs prove equality only within the same portable table.
-            if matches!((na, nb), (PNode::Pat(_, a), PNode::Pat(_, b)) if a != b || matches!(sa.slots, Slots::Sig { .. }) != matches!(sb.slots, Slots::Sig { .. })) {
+            if matches!((na, nb), (PNode::Pat(_, a), PNode::Pat(_, b)) if a != b || matches!(sa.slots, Slots::Sig { .. }) != matches!(sb.slots, Slots::Sig { .. }))
+            {
                 return None;
             }
             // A bound on Tr<1> cannot prove Tr<2>. Array lengths are not
@@ -2257,10 +2656,13 @@ impl<'w, 'c> Walk<'w, 'c> {
             if let (PNode::Array(_, a), PNode::Array(_, b)) = (na, nb) {
                 let (ra, _) = sa.slots.split(SlotCount::ZERO)?;
                 let (rb, _) = sb.slots.split(SlotCount::ZERO)?;
-                *stack.get_mut(sp)? = Some((Side { ty: a, slots: ra }, Side { ty: b, slots: rb }, d + 1));
+                *stack.get_mut(sp)? =
+                    Some((Side { ty: a, slots: ra }, Side { ty: b, slots: rb }, d + 1));
                 sp += 1;
             }
-            if let (PNode::ConstValue { ty: a, bits: x }, PNode::ConstValue { ty: b, bits: y }) = (na, nb) {
+            if let (PNode::ConstValue { ty: a, bits: x }, PNode::ConstValue { ty: b, bits: y }) =
+                (na, nb)
+            {
                 if x != y {
                     return None;
                 }
@@ -2300,7 +2702,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                 return None;
             }
             for k in 0..oa.get() {
-                let (Ok(RegAt::Known(ra)), Ok(RegAt::Known(rb))) = (self.slot(sa, k), self.slot(sb, k)) else {
+                let (Ok(RegAt::Known(ra)), Ok(RegAt::Known(rb))) =
+                    (self.slot(sa, k), self.slot(sb, k))
+                else {
                     return None;
                 };
                 if self.reg_eq(ra, rb)
@@ -2311,7 +2715,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                 let Some((pairs, len)) = fallback.as_mut() else {
                     return None;
                 };
-                if !matches!(ra, Reg::Owner(_) | Reg::Static) || !matches!(rb, Reg::Origin(_) | Reg::Slot(_)) {
+                if !matches!(ra, Reg::Owner(_) | Reg::Static)
+                    || !matches!(rb, Reg::Origin(_) | Reg::Slot(_))
+                {
                     return None;
                 }
                 let Some(slot) = pairs.get_mut(**len) else {
@@ -2328,7 +2734,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                 return None;
             }
             if ka.len() > 0 {
-                let (Some((_, mut a_rest)), Some((_, mut b_rest))) = (sa.slots.split(oa), sb.slots.split(ob)) else {
+                let (Some((_, mut a_rest)), Some((_, mut b_rest))) =
+                    (sa.slots.split(oa), sb.slots.split(ob))
+                else {
                     return None;
                 };
                 for k in 0..ka.len() {
@@ -2360,7 +2768,11 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// Whether `cur` contains any caller `PNode::Param(p)` that has no direct `P: 'static` clause
     /// in `clauses` (so componentwise outlives would fail with `ParamOutlivesUnread` unless an
     /// assumed alias bound proves `cur: region`).
-    fn cur_has_non_static_caller_param(&self, cur: Side<'c>, clauses: &[blaze_typeck::region_facts::ClauseView<'c>]) -> bool {
+    fn cur_has_non_static_caller_param(
+        &self,
+        cur: Side<'c>,
+        clauses: &[blaze_typeck::region_facts::ClauseView<'c>],
+    ) -> bool {
         let mut stack: [Option<Side<'c>>; 64] = [None; 64];
         if let Some(slot) = stack.get_mut(0) {
             *slot = Some(cur);
@@ -2408,7 +2820,12 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// (from `owner.clauses()` or `owner.sig()`) matches `cur` through resolved `Param`s, carries
     /// universal/static slots, and every mismatched slot of `cur` is an inference origin/slot
     /// that can be equated invariantly with `cand`'s resolved slot by type congruence.
-    fn alias_slot_fallback_cand(&self, cand: Side<'c>, cur: Side<'c>, rhs_reg: Reg) -> Option<(Reg, [(Reg, Reg); 16], usize)> {
+    fn alias_slot_fallback_cand(
+        &self,
+        cand: Side<'c>,
+        cur: Side<'c>,
+        rhs_reg: Reg,
+    ) -> Option<(Reg, [(Reg, Reg); 16], usize)> {
         let mut pairs = [(Reg::Static, Reg::Static); 16];
         let mut len = 0usize;
         match self.match_resolved_alias_sides(cand, cur, Some((&mut pairs, &mut len))) {
@@ -2430,11 +2847,16 @@ impl<'w, 'c> Walk<'w, 'c> {
             Some(_) => *unique = Some(None),
         };
         let mut unique_fallback: Option<Option<(Reg, [(Reg, Reg); 16], usize)>> = None;
-        let record_fallback = |unique: &mut Option<Option<(Reg, [(Reg, Reg); 16], usize)>>, cand: (Reg, [(Reg, Reg); 16], usize)| match *unique {
-            None => *unique = Some(Some(cand)),
-            Some(Some(prev)) if prev.0 == cand.0 && prev.2 == cand.2 && prev.1.get(..prev.2) == cand.1.get(..cand.2) => {}
-            Some(_) => *unique = Some(None),
-        };
+        let record_fallback =
+            |unique: &mut Option<Option<(Reg, [(Reg, Reg); 16], usize)>>,
+             cand: (Reg, [(Reg, Reg); 16], usize)| match *unique {
+                None => *unique = Some(Some(cand)),
+                Some(Some(prev))
+                    if prev.0 == cand.0
+                        && prev.2 == cand.2
+                        && prev.1.get(..prev.2) == cand.1.get(..cand.2) => {}
+                Some(_) => *unique = Some(None),
+            };
         // 1. Associated type item bounds (`type Error: Error + Send + Sync + 'static`, `type ULE: ULE`)
         //    and the trait's own clauses (`selected.assoc_clauses` / `selected.trait_clauses`).
         if let Ok(PNode::Alias { trait_: at, name, .. }) = self.node(cur) {
@@ -2445,19 +2867,27 @@ impl<'w, 'c> Walk<'w, 'c> {
                     if views.is_empty()
                         || !views.iter().any(|cv| {
                             (cv.outlives.is_some() && cv.binders == 0)
-                                || matches!(self.sig_types.node(cv.col.ty()), Ok(PNode::ExTrait(..)))
+                                || matches!(
+                                    self.sig_types.node(cv.col.ty()),
+                                    Ok(PNode::ExTrait(..))
+                                )
                         })
                     {
                         continue;
                     }
                     let env_mark = self.envs.len();
-                    let Some(aenv) = self.bind_trait_seed(at_lts, cur, cur, true)? else { continue };
+                    let Some(aenv) = self.bind_trait_seed(at_lts, cur, cur, true)? else {
+                        continue;
+                    };
                     for cv in views {
                         let Some(rhs) = cv.outlives else { continue };
                         if cv.binders != 0 {
                             continue;
                         }
-                        let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: aenv } };
+                        let c = Side {
+                            ty: cv.col.ty(),
+                            slots: Slots::Sig { col: cv.col.as_slice(), env: aenv },
+                        };
                         if !self.alias_side_eq(c, cur) {
                             continue;
                         }
@@ -2475,13 +2905,27 @@ impl<'w, 'c> Walk<'w, 'c> {
                         if cv.outlives.is_some() {
                             continue;
                         }
-                        let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: aenv } };
-                        let Some((ct, c_own, ckids, _)) = self.trait_candidate(c)? else { continue };
+                        let c = Side {
+                            ty: cv.col.ty(),
+                            slots: Slots::Sig { col: cv.col.as_slice(), env: aenv },
+                        };
+                        let Some((ct, c_own, ckids, _)) = self.trait_candidate(c)? else {
+                            continue;
+                        };
                         let c = self.instantiate_clause_side(c, cv.binders)?;
-                        let (_, crest) = c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
+                        let (_, crest) =
+                            c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
                         let (c_self, _) = self.kid(c, &ckids, crest, 0)?;
                         if self.alias_side_eq(c_self, cur)
-                            && self.elaborate_outlives_from_trait(ct, c_self, c, true, cur, region, &mut unique_rhs)?
+                            && self.elaborate_outlives_from_trait(
+                                ct,
+                                c_self,
+                                c,
+                                true,
+                                cur,
+                                region,
+                                &mut unique_rhs,
+                            )?
                         {
                             self.truncate_envs(env_mark);
                             return Ok(true);
@@ -2502,7 +2946,10 @@ impl<'w, 'c> Walk<'w, 'c> {
                         continue;
                     }
                     let rhs_reg = if rhs == Region::Static { Reg::Static } else { Reg::Owner(rhs) };
-                    let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
+                    let c = Side {
+                        ty: cv.col.ty(),
+                        slots: Slots::Sig { col: cv.col.as_slice(), env: oenv },
+                    };
                     if self.alias_side_eq(c, cur) {
                         if rhs_reg == Reg::Static || self.reg_eq(rhs_reg, region) {
                             self.outlives(cur.ty, rhs_reg, region)?;
@@ -2522,10 +2969,21 @@ impl<'w, 'c> Walk<'w, 'c> {
                     if cv.outlives.is_some() || cv.binders != 0 {
                         continue;
                     }
-                    let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
+                    let c = Side {
+                        ty: cv.col.ty(),
+                        slots: Slots::Sig { col: cv.col.as_slice(), env: oenv },
+                    };
                     let Some((ct, _, _, c_self)) = self.trait_candidate(c)? else { continue };
                     if self.alias_side_eq(c_self, cur) {
-                        if self.elaborate_outlives_from_trait(ct, c_self, c, true, cur, region, &mut unique_rhs)? {
+                        if self.elaborate_outlives_from_trait(
+                            ct,
+                            c_self,
+                            c,
+                            true,
+                            cur,
+                            region,
+                            &mut unique_rhs,
+                        )? {
                             self.truncate_envs(elab_env_mark);
                             return Ok(true);
                         }
@@ -2541,7 +2999,10 @@ impl<'w, 'c> Walk<'w, 'c> {
                     let mut stack: [Option<(Side<'c>, Option<Reg>)>; 64] = [None; 64];
                     let mut sp = 1usize;
                     if let Some(slot) = stack.get_mut(0) {
-                        *slot = Some((Side { ty: sig.ty, slots: Slots::Sig { col: sig.col, env: oenv } }, None));
+                        *slot = Some((
+                            Side { ty: sig.ty, slots: Slots::Sig { col: sig.col, env: oenv } },
+                            None,
+                        ));
                     }
                     let mut steps = 0u32;
                     let mut direct_hit: Option<Reg> = None;
@@ -2551,7 +3012,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                         if steps > 256 {
                             break;
                         }
-                        let Some((s, under)) = stack.get(top_idx).copied().flatten() else { continue };
+                        let Some((s, under)) = stack.get(top_idx).copied().flatten() else {
+                            continue;
+                        };
                         let Ok(n) = self.node(s) else { continue };
                         if matches!(n, PNode::Alias { .. }) {
                             if let Some(rhs_reg) = under {
@@ -2607,7 +3070,11 @@ impl<'w, 'c> Walk<'w, 'c> {
                         } else if matches!(n, PNode::Ref(..) | PNode::OutRef(_)) {
                             match self.slot(s, 0) {
                                 Ok(RegAt::Known(r @ (Reg::Static | Reg::Owner(_)))) => Some(r),
-                                Ok(RegAt::Known(Reg::Origin(_) | Reg::Slot(_) | Reg::Bound { .. }) | RegAt::Unbound { .. }) | Err(_) => None,
+                                Ok(
+                                    RegAt::Known(Reg::Origin(_) | Reg::Slot(_) | Reg::Bound { .. })
+                                    | RegAt::Unbound { .. },
+                                )
+                                | Err(_) => None,
                             }
                         } else {
                             under
@@ -2639,8 +3106,14 @@ impl<'w, 'c> Walk<'w, 'c> {
         }
         if unique_rhs.is_none() {
             if let Some(Some((cand_rhs, cand_pairs, npairs))) = unique_fallback {
-                if (matches!(region, Reg::Origin(_) | Reg::Slot(_)) || cand_rhs == Reg::Static || self.reg_eq(cand_rhs, region)) && self.cur_has_non_static_caller_param(cur, clauses) {
-                    for &(sr, cr) in cand_pairs.get(..npairs).ok_or(self.malformed(cur.ty, Bad::StepBound))? {
+                if (matches!(region, Reg::Origin(_) | Reg::Slot(_))
+                    || cand_rhs == Reg::Static
+                    || self.reg_eq(cand_rhs, region))
+                    && self.cur_has_non_static_caller_param(cur, clauses)
+                {
+                    for &(sr, cr) in
+                        cand_pairs.get(..npairs).ok_or(self.malformed(cur.ty, Bad::StepBound))?
+                    {
                         self.outlives(cur.ty, sr, cr)?;
                         self.outlives(cur.ty, cr, sr)?;
                     }
@@ -2666,7 +3139,8 @@ impl<'w, 'c> Walk<'w, 'c> {
         region: Reg,
         unique_rhs: &mut Option<Option<Reg>>,
     ) -> Result<bool, Refused> {
-        let mut stack: [Option<(ItemKey, Side<'c>, Side<'c>, bool, u32)>; MAX_ELAB_STACK] = [None; MAX_ELAB_STACK];
+        let mut stack: [Option<(ItemKey, Side<'c>, Side<'c>, bool, u32)>; MAX_ELAB_STACK] =
+            [None; MAX_ELAB_STACK];
         let mut sp = 0usize;
         if let Some(slot) = stack.get_mut(sp) {
             *slot = Some((seed_tr, seed_self, seed_trait, seed_has_self, 0));
@@ -2674,13 +3148,17 @@ impl<'w, 'c> Walk<'w, 'c> {
         }
         while sp > 0 {
             sp -= 1;
-            let Some((cur_tr, cur_self, cur_trait, cur_has_self, cur_depth)) = stack.get_mut(sp).and_then(Option::take) else {
+            let Some((cur_tr, cur_self, cur_trait, cur_has_self, cur_depth)) =
+                stack.get_mut(sp).and_then(Option::take)
+            else {
                 continue;
             };
             // Distinct paths to Trait<'a> and Trait<'b> supply different
             // evidence even though they end at the same trait item.
             self.step(cur_trait.ty, cur_depth)?;
-            let Some((tenv, views)) = self.trait_env_from_seed(cur_tr, cur_self, cur_trait, cur_has_self)? else {
+            let Some((tenv, views)) =
+                self.trait_env_from_seed(cur_tr, cur_self, cur_trait, cur_has_self)?
+            else {
                 continue;
             };
             for cv in views {
@@ -2688,7 +3166,10 @@ impl<'w, 'c> Walk<'w, 'c> {
                     if cv.binders != 0 {
                         continue;
                     }
-                    let tc = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: tenv } };
+                    let tc = Side {
+                        ty: cv.col.ty(),
+                        slots: Slots::Sig { col: cv.col.as_slice(), env: tenv },
+                    };
                     let matches_self = matches!(self.node(tc), Ok(PNode::Param(0)))
                         || matches!(self.resolve(tc), Ok(Resolved::Side(res)) if self.alias_side_eq(res, cur));
                     if !matches_self {
@@ -2705,10 +3186,16 @@ impl<'w, 'c> Walk<'w, 'c> {
                         Some(_) => *unique_rhs = Some(None),
                     }
                 } else {
-                    let tc = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: tenv } };
-                    let Some((super_ct, c_own, ckids, _)) = self.trait_candidate(tc)? else { continue };
+                    let tc = Side {
+                        ty: cv.col.ty(),
+                        slots: Slots::Sig { col: cv.col.as_slice(), env: tenv },
+                    };
+                    let Some((super_ct, c_own, ckids, _)) = self.trait_candidate(tc)? else {
+                        continue;
+                    };
                     let tc = self.instantiate_clause_side(tc, cv.binders)?;
-                    let (_, crest) = tc.slots.split(c_own).ok_or(self.malformed(tc.ty, Bad::StepBound))?;
+                    let (_, crest) =
+                        tc.slots.split(c_own).ok_or(self.malformed(tc.ty, Bad::StepBound))?;
                     let (c_self, _) = self.kid(tc, &ckids, crest, 0)?;
                     if self.alias_side_eq(c_self, cur) {
                         if cur_depth + 1 >= MAX_ELAB_DEPTH {
@@ -2727,7 +3214,11 @@ impl<'w, 'c> Walk<'w, 'c> {
     }
 
     fn bind_opaque_lifetimes(
-        &mut self, env: EnvId, count: u32, node: PTy, env_mark: usize,
+        &mut self,
+        env: EnvId,
+        count: u32,
+        node: PTy,
+        env_mark: usize,
     ) -> Result<(), Refused> {
         for i in 0..count {
             let binding = self.envs.reg(env, Region::Param(i));
@@ -2750,7 +3241,12 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// Whether `cur` (`PNode::Opaque(op_key, ..)`) is already proven to outlive `region` by its
     /// own opaque item bounds (`+ 'static`, `+ 'r`) or any supertrait of its opaque trait bounds
     /// (e.g. `impl ExecutableTxIterator<Self>` where `ExecutableTxTuple: Send + 'static`).
-    fn opaque_assumed_outlives(&mut self, op_key: ItemKey, cur: Side<'c>, region: Reg) -> Result<bool, Refused> {
+    fn opaque_assumed_outlives(
+        &mut self,
+        op_key: ItemKey,
+        cur: Side<'c>,
+        region: Reg,
+    ) -> Result<bool, Refused> {
         let selected: &'c dyn Selected = self.selected;
         let Some((op_lts, views)) = selected.opaque_clauses(op_key)?? else {
             return Ok(false);
@@ -2770,7 +3266,8 @@ impl<'w, 'c> Walk<'w, 'c> {
             }
             let env_mark = self.envs.len();
             let Some(oenv) = self.envs.impl_env(op_lts, sub_kids.len()) else { continue };
-            let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
+            let c =
+                Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
             if self.fits(c).is_err() || self.walk(c, cur, Variance::In, 1).is_err() {
                 self.truncate_envs(env_mark);
                 continue;
@@ -2822,7 +3319,15 @@ impl<'w, 'c> Walk<'w, 'c> {
                 self.truncate_envs(env_mark);
                 continue;
             }
-            let hit = self.elaborate_outlives_from_trait(ct, c_self, c, true, cur, region, &mut unique_rhs)?;
+            let hit = self.elaborate_outlives_from_trait(
+                ct,
+                c_self,
+                c,
+                true,
+                cur,
+                region,
+                &mut unique_rhs,
+            )?;
             self.truncate_envs(env_mark);
             if hit {
                 return Ok(true);
@@ -2842,27 +3347,41 @@ impl<'w, 'c> Walk<'w, 'c> {
         res
     }
 
-    fn components_loop(&mut self, s: Side<'c>, region: Reg, depth: u32, base_sp: usize) -> Result<(), Refused> {
+    fn components_loop(
+        &mut self,
+        s: Side<'c>,
+        region: Reg,
+        depth: u32,
+        base_sp: usize,
+    ) -> Result<(), Refused> {
         let mut enter = Some((s, depth));
         loop {
             if let Some((cur, d)) = enter.take() {
                 self.step(cur.ty, d)?;
                 let cur = match self.resolve(cur)? {
                     Resolved::Side(s) => s,
-                    Resolved::Unbound { param, .. } => return Err(self.malformed(cur.ty, Bad::Unconstrained { index: param })),
+                    Resolved::Unbound { param, .. } => {
+                        return Err(self.malformed(cur.ty, Bad::Unconstrained { index: param }));
+                    }
                 };
                 let n = self.node(cur)?;
                 match n {
                     PNode::Param(p) => {
                         // The caller's own type parameter: `ρ_P: 'r`, checked against the caller's bounds.
-                        let rho = self.owner.param(p).ok_or(self.malformed(cur.ty, Bad::NoParamOrigin { param: p }))?;
+                        let rho = self
+                            .owner
+                            .param(p)
+                            .ok_or(self.malformed(cur.ty, Bad::NoParamOrigin { param: p }))?;
                         self.outlives(cur.ty, Reg::Origin(rho), region)?;
                         continue;
                     }
                     PNode::Alias { trait_, name, .. } => {
                         let selected: &'c dyn Selected = self.selected;
                         let key = Keyer::new(&*self, AskAt::Kids(cur));
-                        match key.checked(selected.select_keyed(Ask { trait_, name: Some(name), written: cur.ty }, &key))? {
+                        match key.checked(selected.select_keyed(
+                            Ask { trait_, name: Some(name), written: cur.ty },
+                            &key,
+                        ))? {
                             Selection::Impl { value: Some(_), .. } => {
                                 let value = self.normalize(cur, n, d)?;
                                 enter = Some((value, d + 1));
@@ -2885,13 +3404,21 @@ impl<'w, 'c> Walk<'w, 'c> {
                                 // (which would spuriously demand `R: 'a` -> `ParamOutlivesUnread`).
                                 if self.fits(cur).is_ok() {
                                     let kids = self.kids_of(cur)?;
-                                    if let Resolved::Side(raw_subj) = self.resolve(self.clause_subject(cur)?)? {
+                                    if let Resolved::Side(raw_subj) =
+                                        self.resolve(self.clause_subject(cur)?)?
+                                    {
                                         let subj = match self.try_normalize_subject(raw_subj, d) {
                                             Ok(s) => s,
                                             Err(Refused::Unselected { .. }) => raw_subj,
                                             Err(e) => return Err(e),
                                         };
-                                        match self.try_normalize_non_impl(cur, kids.len(), subj, trait_, name) {
+                                        match self.try_normalize_non_impl(
+                                            cur,
+                                            kids.len(),
+                                            subj,
+                                            trait_,
+                                            name,
+                                        ) {
                                             Ok(Some(val)) => {
                                                 enter = Some((val, d + 1));
                                                 continue;
@@ -2912,24 +3439,55 @@ impl<'w, 'c> Walk<'w, 'c> {
                             continue;
                         }
                     }
-                    PNode::Closure { .. } | PNode::Future(..) if matches!(cur.slots, Slots::Caller(_)) => {
+                    PNode::Closure { .. } | PNode::Future(..)
+                        if matches!(cur.slots, Slots::Caller(_)) =>
+                    {
                         // A body type of the caller: every type parameter its captures hold outlives
                         // `'r` (the Reference, "Closure types"; `spawn(|| use_p(p))` with `F: 'static`
                         // asks `P: 'static`, E0310 where the caller has no such bound). Its own slots
                         // below. Census wave-1119 (b): `(Param(1), Uni(Static))` at `spawn_blocking`.
                         let owner: &'c dyn Owner = self.owner;
-                        let params = owner.body_params(cur.ty).ok_or(self.malformed(cur.ty, Bad::BodyParamsUnread))?;
+                        let params = owner
+                            .body_params(cur.ty)
+                            .ok_or(self.malformed(cur.ty, Bad::BodyParamsUnread))?;
                         for &p in params {
-                            let rho = owner.param(p).ok_or(self.malformed(cur.ty, Bad::NoParamOrigin { param: p }))?;
+                            let rho = owner
+                                .param(p)
+                                .ok_or(self.malformed(cur.ty, Bad::NoParamOrigin { param: p }))?;
                             self.outlives(cur.ty, Reg::Origin(rho), region)?;
                         }
                     }
-                    PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never
-                    | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
-                    | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-                    | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Infer | PNode::Error
-                    | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
-                    | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {}
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(_)
+                    | PNode::Uint(_)
+                    | PNode::Float(_)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Tuple(_)
+                    | PNode::Record(..)
+                    | PNode::Union(_)
+                    | PNode::Ref(..)
+                    | PNode::OutRef(_)
+                    | PNode::Ptr(..)
+                    | PNode::Array(..)
+                    | PNode::Slice(_)
+                    | PNode::Pat(..)
+                    | PNode::Adt(..)
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Closure { .. }
+                    | PNode::Future(..)
+                    | PNode::Coroutine { .. }
+                    | PNode::Infer
+                    | PNode::Error
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(_)
+                    | PNode::Dynamic(_)
+                    | PNode::ExTrait(..)
+                    | PNode::ExProj { .. }
+                    | PNode::ExAuto(_)
+                    | PNode::Foreign(_) => {}
                 }
                 self.fits(cur)?;
                 let own = self.own(cur)?;
@@ -2937,13 +3495,17 @@ impl<'w, 'c> Walk<'w, 'c> {
                     match self.slot(cur, k)? {
                         RegAt::Known(Reg::Bound { binder, var }) => {
                             if self.resolve_hr_in_wf {
-                                if let Some(o) = self.lookup_hr(BoundAt { env: Self::env_of(cur), binder, var }) {
+                                if let Some(o) =
+                                    self.lookup_hr(BoundAt { env: Self::env_of(cur), binder, var })
+                                {
                                     self.outlives(cur.ty, Reg::Origin(o), region)?;
                                 }
                             }
                         }
                         RegAt::Known(r) => self.outlives(cur.ty, r, region)?,
-                        RegAt::Unbound { param, .. } => return Err(self.malformed(cur.ty, Bad::Unconstrained { index: param })),
+                        RegAt::Unbound { param, .. } => {
+                            return Err(self.malformed(cur.ty, Bad::Unconstrained { index: param }));
+                        }
                     }
                 }
                 if let PNode::Dynamic(_) = n {
@@ -2951,7 +3513,8 @@ impl<'w, 'c> Walk<'w, 'c> {
                     continue;
                 }
                 let kids = self.kids_of(cur)?;
-                let (_, rest) = cur.slots.split(own).ok_or(self.malformed(cur.ty, Bad::StepBound))?;
+                let (_, rest) =
+                    cur.slots.split(own).ok_or(self.malformed(cur.ty, Bad::StepBound))?;
                 if kids.len() > 0 {
                     let Some(slot) = self.comp_stack.get_mut(self.comp_sp) else {
                         return Err(self.malformed(cur.ty, Bad::StepBound));
@@ -2988,7 +3551,14 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// ADT heads use the same item-numbered parameters and where columns as impl heads.
     /// Bind every argument from the instance before checking any declaration, including
     /// zero-slot parameters whose outlives components live in the caller's environment.
-    fn wf_adt(&mut self, cur: Side<'c>, adt: ItemKey, own: SlotCount, kids: &Kids<'c>, mut rest: Slots<'c>) -> Result<(), Refused> {
+    fn wf_adt(
+        &mut self,
+        cur: Side<'c>,
+        adt: ItemKey,
+        own: SlotCount,
+        kids: &Kids<'c>,
+        mut rest: Slots<'c>,
+    ) -> Result<(), Refused> {
         let selected: &'c dyn Selected = self.selected;
         let w = match selected.impl_where(adt) {
             Ok(w) => w,
@@ -2998,14 +3568,23 @@ impl<'w, 'c> Walk<'w, 'c> {
                 if self.inert(cur, 0, &mut budget)? {
                     return Ok(());
                 }
-                return Err(Refused::Unselected { item: self.item, node: cur.ty, trait_: adt, name: None, why });
+                return Err(Refused::Unselected {
+                    item: self.item,
+                    node: cur.ty,
+                    trait_: adt,
+                    name: None,
+                    why,
+                });
             }
         };
         if w.params.is_empty() && w.outlives.is_empty() && w.views.is_empty() {
             return Ok(());
         }
         let mark = self.envs.len();
-        let env = self.envs.impl_env(own.get(), kids.len()).ok_or(self.malformed(cur.ty, Bad::StepBound))?;
+        let env = self
+            .envs
+            .impl_env(own.get(), kids.len())
+            .ok_or(self.malformed(cur.ty, Bad::StepBound))?;
         for k in 0..own.get() {
             let reg = match self.slot(cur, k)? {
                 RegAt::Known(Reg::Bound { binder, var }) => {
@@ -3013,7 +3592,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                     Reg::Origin(self.hr_origin(cur.ty, key, Kind::Placeholder)?)
                 }
                 RegAt::Known(r) => r,
-                RegAt::Unbound { param, .. } => return Err(self.malformed(cur.ty, Bad::Unconstrained { index: param })),
+                RegAt::Unbound { param, .. } => {
+                    return Err(self.malformed(cur.ty, Bad::Unconstrained { index: param }));
+                }
             };
             self.envs.bind_reg(env, k, reg).map_err(|why| self.malformed(cur.ty, why))?;
         }
@@ -3048,14 +3629,28 @@ impl<'w, 'c> Walk<'w, 'c> {
                 self.step(cur.ty, d)?;
                 let cur = match self.resolve(cur)? {
                     Resolved::Side(s) => s,
-                    Resolved::Unbound { param, .. } => return Err(self.malformed(cur.ty, Bad::Unconstrained { index: param })),
+                    Resolved::Unbound { param, .. } => {
+                        return Err(self.malformed(cur.ty, Bad::Unconstrained { index: param }));
+                    }
                 };
                 let n = self.node(cur)?;
                 let descend = matches!(
                     n,
-                    PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Slice(_) | PNode::Array(..)
-                        | PNode::Pat(..) | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Adt(..)
-                        | PNode::FnPtr(..) | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
+                    PNode::Ref(..)
+                        | PNode::OutRef(_)
+                        | PNode::Ptr(..)
+                        | PNode::Slice(_)
+                        | PNode::Array(..)
+                        | PNode::Pat(..)
+                        | PNode::Tuple(_)
+                        | PNode::Record(..)
+                        | PNode::Union(_)
+                        | PNode::Adt(..)
+                        | PNode::FnPtr(..)
+                        | PNode::Dynamic(_)
+                        | PNode::ExTrait(..)
+                        | PNode::ExProj { .. }
+                        | PNode::ExAuto(_)
                 );
                 if !descend {
                     continue;
@@ -3063,7 +3658,8 @@ impl<'w, 'c> Walk<'w, 'c> {
                 self.fits(cur)?;
                 let own = self.own(cur)?;
                 let kids = self.kids_of(cur)?;
-                let (_, rest) = cur.slots.split(own).ok_or(self.malformed(cur.ty, Bad::StepBound))?;
+                let (_, rest) =
+                    cur.slots.split(own).ok_or(self.malformed(cur.ty, Bad::StepBound))?;
                 if let PNode::Adt(adt, _) = n {
                     self.wf_adt(cur, adt, own, &kids, rest)?;
                 }
@@ -3071,7 +3667,13 @@ impl<'w, 'c> Walk<'w, 'c> {
                     let Some(slot) = stack.get_mut(sp) else {
                         return Err(self.malformed(cur.ty, Bad::StepBound));
                     };
-                    *slot = Some(WfFrame { s: cur, is_ref: matches!(n, PNode::Ref(..) | PNode::OutRef(_)), rest, next_k: 0, depth: d });
+                    *slot = Some(WfFrame {
+                        s: cur,
+                        is_ref: matches!(n, PNode::Ref(..) | PNode::OutRef(_)),
+                        rest,
+                        next_k: 0,
+                        depth: d,
+                    });
                     sp += 1;
                 }
                 continue;
@@ -3095,13 +3697,21 @@ impl<'w, 'c> Walk<'w, 'c> {
                     match self.slot(frame.s, 0)? {
                         RegAt::Known(Reg::Bound { binder, var }) => {
                             if self.resolve_hr_in_wf {
-                                if let Some(o) = self.lookup_hr(BoundAt { env: Self::env_of(frame.s), binder, var }) {
+                                if let Some(o) = self.lookup_hr(BoundAt {
+                                    env: Self::env_of(frame.s),
+                                    binder,
+                                    var,
+                                }) {
                                     self.components(c, Reg::Origin(o), frame.depth + 1)?;
                                 }
                             }
                         }
                         RegAt::Known(region) => self.components(c, region, frame.depth + 1)?,
-                        RegAt::Unbound { param, .. } => return Err(self.malformed(frame.s.ty, Bad::Unconstrained { index: param })),
+                        RegAt::Unbound { param, .. } => {
+                            return Err(
+                                self.malformed(frame.s.ty, Bad::Unconstrained { index: param })
+                            );
+                        }
                     }
                 }
                 enter = Some((c, frame.depth + 1));
@@ -3125,14 +3735,17 @@ impl<'w, 'c> Walk<'w, 'c> {
         // Object predicates omit Self. Even a builtin selection with no trait arguments
         // can require Self: 'static, independently of the object's own lifetime.
         self.object_outlives(trait_, subject, trait_ref, false, 0)?;
-        let Some(subject) = self.try_prove_or_normalize_subject(subject, trait_ref, false, trait_)? else {
+        let Some(subject) =
+            self.try_prove_or_normalize_subject(subject, trait_ref, false, trait_)?
+        else {
             return Ok(());
         };
         let param_miss = matches!(self.node(subject)?, PNode::Param(_));
         let mut norm_args = [None; MAX_NORM_ARGS];
         let own = self.own(trait_ref)?;
         let kids = self.kids_of(trait_ref)?;
-        let (_, mut rem) = trait_ref.slots.split(own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+        let (_, mut rem) =
+            trait_ref.slots.split(own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
         for (k, slot) in (0..kids.len()).zip(norm_args.iter_mut().skip(1)) {
             let (arg, r) = self.kid(trait_ref, &kids, rem, k)?;
             rem = r;
@@ -3146,45 +3759,90 @@ impl<'w, 'c> Walk<'w, 'c> {
         let selected: &'c dyn Selected = self.selected;
         let key = Keyer::new(&*self, AskAt::Subject { subject, of: trait_ref, norm: norm_args });
         let mut budget = MOST_WALK_STEPS;
-        match key.checked(selected.select_keyed(Ask { trait_, name: None, written: trait_ref.ty }, &key))? {
+        match key.checked(
+            selected.select_keyed(Ask { trait_, name: None, written: trait_ref.ty }, &key),
+        )? {
             Selection::Impl { head, .. } => {
-                let env = self.envs.impl_env(head.lifetimes, head.types).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+                let env = self
+                    .envs
+                    .impl_env(head.lifetimes, head.types)
+                    .ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
                 // The header subject-first ([`ImplHead::trait_ref`]); `trait_ref` here holds no
                 // subject: the header's first child meets `subject`, the rest `trait_ref`'s.
-                let header = Side { ty: head.trait_ref.ty, slots: Slots::Sig { col: head.trait_ref.col, env } };
+                let header = Side {
+                    ty: head.trait_ref.ty,
+                    slots: Slots::Sig { col: head.trait_ref.col, env },
+                };
                 self.fits(header)?;
                 self.fits(trait_ref)?;
                 let (tl, own) = (self.own(header)?, self.own(trait_ref)?);
                 let (hkids, kids) = (self.kids_of(header)?, self.kids_of(trait_ref)?);
                 if tl != own || hkids.len().checked_sub(1) != Some(kids.len()) {
-                    return Err(Refused::Shape { item: self.item, a: header.ty, b: trait_ref.ty, why: ShapeWhy::ImplHeader });
+                    return Err(Refused::Shape {
+                        item: self.item,
+                        a: header.ty,
+                        b: trait_ref.ty,
+                        why: ShapeWhy::ImplHeader,
+                    });
                 }
                 for k in 0..own.get() {
                     let (x, y) = (self.slot(header, k)?, self.slot(trait_ref, k)?);
-                    self.pair(trait_ref.ty, x, y, Variance::In, Self::env_of(header), Self::env_of(trait_ref))?;
+                    self.pair(
+                        trait_ref.ty,
+                        x,
+                        y,
+                        Variance::In,
+                        Self::env_of(header),
+                        Self::env_of(trait_ref),
+                    )?;
                 }
-                let (_, hrest) = header.slots.split(tl).ok_or(self.malformed(header.ty, Bad::StepBound))?;
-                let (_, rest) = trait_ref.slots.split(own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
-                self.walk_header_kids(header, &hkids, hrest, trait_ref, &kids, rest, Some(subject), false, 1)?;
+                let (_, hrest) =
+                    header.slots.split(tl).ok_or(self.malformed(header.ty, Bad::StepBound))?;
+                let (_, rest) = trait_ref
+                    .slots
+                    .split(own)
+                    .ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+                self.walk_header_kids(
+                    header,
+                    &hkids,
+                    hrest,
+                    trait_ref,
+                    &kids,
+                    rest,
+                    Some(subject),
+                    false,
+                    1,
+                )?;
                 self.impl_where(head.imp, trait_, trait_ref.ty, env, head.lifetimes, None)
             }
             Selection::Not(NotSelected::Builtin) if self.nothing_to_tie(trait_ref, 0)? => Ok(()),
             // typeck's unsize_rows omits region-free goals. Check both sides,
             // including nested parameters, and always walk an available impl.
             Selection::Not(NotSelected::Unanswered)
-                if self.inert(subject, 0, &mut budget)? && self.inert(trait_ref, 0, &mut budget)? =>
+                if self.inert(subject, 0, &mut budget)?
+                    && self.inert(trait_ref, 0, &mut budget)? =>
             {
                 Ok(())
             }
-            Selection::Not(NotSelected::Unanswered | NotSelected::Generic | NotSelected::GenericSelf(_))
-                if self.try_prove_reflexive_from(subject, trait_ref, false, trait_)? =>
-            {
-                Ok(())
-            }
-            Selection::Not(NotSelected::Unanswered | NotSelected::Generic | NotSelected::GenericSelf(_)) if param_miss => {
-                Err(Refused::Unselected { item: self.item, node: trait_ref.ty, trait_, name: None, why: NotSelected::NoBound })
-            }
-            Selection::Not(why) => Err(Refused::Unselected { item: self.item, node: trait_ref.ty, trait_, name: None, why }),
+            Selection::Not(
+                NotSelected::Unanswered | NotSelected::Generic | NotSelected::GenericSelf(_),
+            ) if self.try_prove_reflexive_from(subject, trait_ref, false, trait_)? => Ok(()),
+            Selection::Not(
+                NotSelected::Unanswered | NotSelected::Generic | NotSelected::GenericSelf(_),
+            ) if param_miss => Err(Refused::Unselected {
+                item: self.item,
+                node: trait_ref.ty,
+                trait_,
+                name: None,
+                why: NotSelected::NoBound,
+            }),
+            Selection::Not(why) => Err(Refused::Unselected {
+                item: self.item,
+                node: trait_ref.ty,
+                trait_,
+                name: None,
+                why,
+            }),
         }
     }
 
@@ -3221,16 +3879,26 @@ impl<'w, 'c> Walk<'w, 'c> {
         if views.is_empty() && lts == 0 {
             return Ok(());
         }
-        let env = self.bind_trait_seed(lts, subject, predicate, has_self)?.ok_or(self.malformed(predicate.ty, Bad::StepBound))?;
+        let env = self
+            .bind_trait_seed(lts, subject, predicate, has_self)?
+            .ok_or(self.malformed(predicate.ty, Bad::StepBound))?;
         // Lifetime-to-lifetime bounds have no ClauseView. The same item-head
         // reader used for impls exposes the trait's declared parameter bounds.
         if lts != 0 {
             let head = selected.impl_where(trait_).map_err(|why| Refused::Unselected {
-                item: self.item, node: predicate.ty, trait_, name: None, why,
+                item: self.item,
+                node: predicate.ty,
+                trait_,
+                name: None,
+                why,
             })?;
             let params = self.param_index(head.params);
             let explicit = head.outlives.iter().filter_map(|o| match *o {
-                Outlives::Region { long, short } if params.as_slice().binary_search(&(long, short)).is_err() => Some((long, short)),
+                Outlives::Region { long, short }
+                    if params.as_slice().binary_search(&(long, short)).is_err() =>
+                {
+                    Some((long, short))
+                }
                 Outlives::Region { .. } | Outlives::Type { .. } => None,
             });
             for (long, short) in head.params.iter().copied().chain(explicit) {
@@ -3252,7 +3920,10 @@ impl<'w, 'c> Walk<'w, 'c> {
                 }
                 self.fits(side)?;
                 let kids = self.kids_of(side)?;
-                let (_, rest) = side.slots.split(self.own(side)?).ok_or(self.malformed(side.ty, Bad::StepBound))?;
+                let (_, rest) = side
+                    .slots
+                    .split(self.own(side)?)
+                    .ok_or(self.malformed(side.ty, Bad::StepBound))?;
                 let (child, _) = self.kid(side, &kids, rest, 0)?;
                 if matches!(self.node(child)?, PNode::Param(0)) {
                     self.object_outlives(super_trait, child, side, true, depth + 1)?;
@@ -3279,7 +3950,9 @@ impl<'w, 'c> Walk<'w, 'c> {
     fn known_in(&self, env: EnvId, r: Region, node: PTy) -> Result<Reg, Refused> {
         match self.envs.reg(env, r).map_err(|w| self.malformed(node, w))? {
             RegAt::Known(reg) => Ok(reg),
-            RegAt::Unbound { param, .. } => Err(self.malformed(node, Bad::Unconstrained { index: param })),
+            RegAt::Unbound { param, .. } => {
+                Err(self.malformed(node, Bad::Unconstrained { index: param }))
+            }
         }
     }
 
@@ -3324,24 +3997,43 @@ impl<'w, 'c> Walk<'w, 'c> {
                     return false;
                 }
                 budget -= 1;
-                let (Ok(Resolved::Side(a)), Ok(Resolved::Side(b))) = (self.resolve(a), self.resolve(b)) else {
+                let (Ok(Resolved::Side(a)), Ok(Resolved::Side(b))) =
+                    (self.resolve(a), self.resolve(b))
+                else {
                     return false;
                 };
                 if a.ty == b.ty {
                     let same_slots = match (a.slots, b.slots) {
                         (Slots::Caller(ra), Slots::Caller(rb)) => ra == rb,
                         (Slots::Sig { col: ca, env: ea }, Slots::Sig { col: cb, env: eb })
-                        | (Slots::CallerEnv { col: ca, env: ea }, Slots::CallerEnv { col: cb, env: eb }) => {
-                            ea == eb && core::ptr::eq(ca.as_ptr(), cb.as_ptr()) && ca.len() == cb.len()
+                        | (
+                            Slots::CallerEnv { col: ca, env: ea },
+                            Slots::CallerEnv { col: cb, env: eb },
+                        ) => {
+                            ea == eb
+                                && core::ptr::eq(ca.as_ptr(), cb.as_ptr())
+                                && ca.len() == cb.len()
                         }
                         (
                             Slots::CallerFresh { env: ea, start: sa, len: la },
                             Slots::CallerFresh { env: eb, start: sb, len: lb },
                         ) => ea == eb && sa == sb && la == lb,
-                        (Slots::Caller(_), Slots::Sig { .. } | Slots::CallerEnv { .. } | Slots::CallerFresh { .. })
-                        | (Slots::Sig { .. }, Slots::Caller(_) | Slots::CallerEnv { .. } | Slots::CallerFresh { .. })
-                        | (Slots::CallerEnv { .. }, Slots::Caller(_) | Slots::Sig { .. } | Slots::CallerFresh { .. })
-                        | (Slots::CallerFresh { .. }, Slots::Caller(_) | Slots::Sig { .. } | Slots::CallerEnv { .. }) => false,
+                        (
+                            Slots::Caller(_),
+                            Slots::Sig { .. } | Slots::CallerEnv { .. } | Slots::CallerFresh { .. },
+                        )
+                        | (
+                            Slots::Sig { .. },
+                            Slots::Caller(_) | Slots::CallerEnv { .. } | Slots::CallerFresh { .. },
+                        )
+                        | (
+                            Slots::CallerEnv { .. },
+                            Slots::Caller(_) | Slots::Sig { .. } | Slots::CallerFresh { .. },
+                        )
+                        | (
+                            Slots::CallerFresh { .. },
+                            Slots::Caller(_) | Slots::Sig { .. } | Slots::CallerEnv { .. },
+                        ) => false,
                     };
                     if same_slots {
                         continue;
@@ -3366,7 +4058,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                     return false;
                 }
                 for k in 0..oa.get() {
-                    let (Ok(RegAt::Known(ra)), Ok(RegAt::Known(rb))) = (self.slot(a, k), self.slot(b, k)) else {
+                    let (Ok(RegAt::Known(ra)), Ok(RegAt::Known(rb))) =
+                        (self.slot(a, k), self.slot(b, k))
+                    else {
                         return false;
                     };
                     if ra != rb {
@@ -3380,7 +4074,8 @@ impl<'w, 'c> Walk<'w, 'c> {
                     return false;
                 }
                 if ka.len() > 0 {
-                    let (Some((_, ra)), Some((_, rb))) = (a.slots.split(oa), b.slots.split(ob)) else {
+                    let (Some((_, ra)), Some((_, rb))) = (a.slots.split(oa), b.slots.split(ob))
+                    else {
                         return false;
                     };
                     let Some(slot) = stack.get_mut(sp) else {
@@ -3402,7 +4097,9 @@ impl<'w, 'c> Walk<'w, 'c> {
             };
             if frame.next_k < ka.len() {
                 let k = frame.next_k;
-                let (Ok((ca, nra)), Ok((cb, nrb))) = (self.kid(frame.a, &ka, frame.ra, k), self.kid(frame.b, &kb, frame.rb, k)) else {
+                let (Ok((ca, nra)), Ok((cb, nrb))) =
+                    (self.kid(frame.a, &ka, frame.ra, k), self.kid(frame.b, &kb, frame.rb, k))
+                else {
                     return false;
                 };
                 frame.ra = nra;
@@ -3450,9 +4147,23 @@ impl<'w, 'c> Walk<'w, 'c> {
         Ok(())
     }
 
-    fn impl_where(&mut self, imp: ItemKey, trait_: ItemKey, node: PTy, env: EnvId, lifetimes: u32, extra_ty: Option<PTy>) -> Result<(), Refused> {
+    fn impl_where(
+        &mut self,
+        imp: ItemKey,
+        trait_: ItemKey,
+        node: PTy,
+        env: EnvId,
+        lifetimes: u32,
+        extra_ty: Option<PTy>,
+    ) -> Result<(), Refused> {
         let selected: &'c dyn Selected = self.selected;
-        let w = selected.impl_where(imp).map_err(|why| Refused::Unselected { item: self.item, node, trait_, name: None, why })?;
+        let w = selected.impl_where(imp).map_err(|why| Refused::Unselected {
+            item: self.item,
+            node,
+            trait_,
+            name: None,
+            why,
+        })?;
         if w.params.is_empty() && w.outlives.is_empty() && w.views.is_empty() {
             return Ok(());
         }
@@ -3463,13 +4174,19 @@ impl<'w, 'c> Walk<'w, 'c> {
             return Ok(());
         }
         let cacheable = self.envs.all_impl_bound(env, lifetimes);
-        if cacheable && self.impl_seen.iter().any(|&(k, prev)| k == imp && self.impl_env_eq(prev, env)) {
+        if cacheable
+            && self.impl_seen.iter().any(|&(k, prev)| k == imp && self.impl_env_eq(prev, env))
+        {
             return Ok(());
         }
         for i in 0..lifetimes {
-            if let RegAt::Unbound { param, .. } = self.envs.reg(env, Region::Param(i)).map_err(|w| self.malformed(node, w))? {
+            if let RegAt::Unbound { param, .. } =
+                self.envs.reg(env, Region::Param(i)).map_err(|w| self.malformed(node, w))?
+            {
                 let o = self.out.fresh(Kind::Existential);
-                self.envs.bind_reg(env, param, Reg::Origin(o)).map_err(|w| self.malformed(node, w))?;
+                self.envs
+                    .bind_reg(env, param, Reg::Origin(o))
+                    .map_err(|w| self.malformed(node, w))?;
             }
         }
         let seen_mark = self.impl_seen.len();
@@ -3483,7 +4200,14 @@ impl<'w, 'c> Walk<'w, 'c> {
         res
     }
 
-    fn scoped_where(&mut self, w: crate::inst::ImplWhere<'c>, item: ItemKey, node: PTy, env: EnvId, extra_ty: Option<PTy>) -> Result<(), Refused> {
+    fn scoped_where(
+        &mut self,
+        w: crate::inst::ImplWhere<'c>,
+        item: ItemKey,
+        node: PTy,
+        env: EnvId,
+        extra_ty: Option<PTy>,
+    ) -> Result<(), Refused> {
         if self.nested >= MOST_IMPL_NESTING {
             return Err(self.malformed(node, Bad::StepBound));
         }
@@ -3495,7 +4219,14 @@ impl<'w, 'c> Walk<'w, 'c> {
         result
     }
 
-    fn impl_where_in(&mut self, w: crate::inst::ImplWhere<'c>, trait_: ItemKey, node: PTy, env: EnvId, extra_ty: Option<PTy>) -> Result<(), Refused> {
+    fn impl_where_in(
+        &mut self,
+        w: crate::inst::ImplWhere<'c>,
+        trait_: ItemKey,
+        node: PTy,
+        env: EnvId,
+        extra_ty: Option<PTy>,
+    ) -> Result<(), Refused> {
         // Clause ordinals can be sparse and views need not be in ordinal order.
         // Join once, keeping the original order of every pass over the clauses.
         let mut views = SmallBuf::<(u32, usize), 8>::new();
@@ -3513,7 +4244,13 @@ impl<'w, 'c> Walk<'w, 'c> {
             }
             views.as_mut_slice().sort_unstable();
             if views.as_slice().windows(2).any(|pair| pair[0].0 == pair[1].0) {
-                return Err(Refused::Unselected { item: self.item, node, trait_, name: None, why: NotSelected::HeadUnread });
+                return Err(Refused::Unselected {
+                    item: self.item,
+                    node,
+                    trait_,
+                    name: None,
+                    why: NotSelected::HeadUnread,
+                });
             }
         }
         // Projection clauses FIRST: an impl type parameter that only appears in a projection
@@ -3535,11 +4272,19 @@ impl<'w, 'c> Walk<'w, 'c> {
                     // subject/args. Once the sibling `ExTrait` clause (`T: Iterator`) is proved
                     // below, `exists S. <T as Iterator>::Item == S` holds with zero region
                     // constraints.
-                    if cv.binders != 0 || !matches!(err, Refused::Unselected { why: NotSelected::GenericSelf(_), .. }) {
+                    if cv.binders != 0
+                        || !matches!(
+                            err,
+                            Refused::Unselected { why: NotSelected::GenericSelf(_), .. }
+                        )
+                    {
                         return Err(err);
                     }
                     let kids = self.kids_of(side)?;
-                    let Some(term_ty) = kids.len().checked_sub(1).and_then(|last| kids.get(last)) else { return Err(err) };
+                    let Some(term_ty) = kids.len().checked_sub(1).and_then(|last| kids.get(last))
+                    else {
+                        return Err(err);
+                    };
                     let Ok(PNode::Param(p)) = self.sig_types.node(term_ty) else { return Err(err) };
                     if !matches!(self.envs.type_of(env, p), Ok(TypeAt::Unbound { .. })) {
                         return Err(err);
@@ -3573,18 +4318,38 @@ impl<'w, 'c> Walk<'w, 'c> {
                     if params.as_slice().binary_search(&(long, short)).is_ok() {
                         continue;
                     }
-                    let (l, s) = (self.known_in(env, long, node)?, self.known_in(env, short, node)?);
+                    let (l, s) =
+                        (self.known_in(env, long, node)?, self.known_in(env, short, node)?);
                     self.outlives(node, l, s)?;
                 }
                 Outlives::Type { clause, region } => {
-                    let Ok(i) = views.as_slice().binary_search_by_key(&clause, |&(nth, _)| nth) else {
-                        return Err(Refused::Unselected { item: self.item, node, trait_, name: None, why: NotSelected::HeadUnread });
+                    let Ok(i) = views.as_slice().binary_search_by_key(&clause, |&(nth, _)| nth)
+                    else {
+                        return Err(Refused::Unselected {
+                            item: self.item,
+                            node,
+                            trait_,
+                            name: None,
+                            why: NotSelected::HeadUnread,
+                        });
                     };
-                    let Some(cv) = views.as_slice().get(i).and_then(|&(_, index)| w.views.get(index)) else {
-                        return Err(Refused::Unselected { item: self.item, node, trait_, name: None, why: NotSelected::HeadUnread });
+                    let Some(cv) =
+                        views.as_slice().get(i).and_then(|&(_, index)| w.views.get(index))
+                    else {
+                        return Err(Refused::Unselected {
+                            item: self.item,
+                            node,
+                            trait_,
+                            name: None,
+                            why: NotSelected::HeadUnread,
+                        });
                     };
                     let r = self.known_in(env, region, node)?;
-                    self.components(Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env } }, r, 0)?;
+                    self.components(
+                        Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env } },
+                        r,
+                        0,
+                    )?;
                 }
             }
         }
@@ -3787,11 +4552,34 @@ impl<'w, 'c> Walk<'w, 'c> {
                         }
                         continue;
                     }
-                    PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never
-                    | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
-                    | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-                    | PNode::Alias { .. } | PNode::Opaque(..) | PNode::ConstValue { .. } | PNode::ConstParam(_)
-                    | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {}
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(_)
+                    | PNode::Uint(_)
+                    | PNode::Float(_)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Tuple(_)
+                    | PNode::Record(..)
+                    | PNode::Union(_)
+                    | PNode::Ref(..)
+                    | PNode::OutRef(_)
+                    | PNode::Ptr(..)
+                    | PNode::Array(..)
+                    | PNode::Slice(_)
+                    | PNode::Pat(..)
+                    | PNode::Adt(..)
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Alias { .. }
+                    | PNode::Opaque(..)
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(_)
+                    | PNode::Dynamic(_)
+                    | PNode::ExTrait(..)
+                    | PNode::ExProj { .. }
+                    | PNode::ExAuto(_)
+                    | PNode::Foreign(_) => {}
                 }
                 // No slot under `cur` (`fits` above): each child takes none of `rest`.
                 let kids = self.kids_of(cur)?;
@@ -3876,7 +4664,11 @@ impl<'w, 'c> Walk<'w, 'c> {
         let new_env = self
             .envs
             .skolemize_clause(env, binders, || {
-                let o = if use_dyn_ph { out.dyn_placeholder(ord) } else { out.fresh(Kind::Placeholder) };
+                let o = if use_dyn_ph {
+                    out.dyn_placeholder(ord)
+                } else {
+                    out.fresh(Kind::Placeholder)
+                };
                 ord += 1;
                 o
             })
@@ -3918,12 +4710,17 @@ impl<'w, 'c> Walk<'w, 'c> {
     }
 
     fn proj_of_in(&mut self, proj: Side<'c>) -> Result<(), Refused> {
-        let PNode::ExProj { trait_, name, .. } = self.node(proj)? else { return Err(self.malformed(proj.ty, Bad::NotOfKind)) };
+        let PNode::ExProj { trait_, name, .. } = self.node(proj)? else {
+            return Err(self.malformed(proj.ty, Bad::NotOfKind));
+        };
         self.fits(proj)?;
         let own = self.own(proj)?;
         let kids = self.kids_of(proj)?;
-        let Some(last) = kids.len().checked_sub(1) else { return Err(self.malformed(proj.ty, Bad::NotOfKind)) };
-        let (_, args_rest) = proj.slots.split(own).ok_or(self.malformed(proj.ty, Bad::StepBound))?;
+        let Some(last) = kids.len().checked_sub(1) else {
+            return Err(self.malformed(proj.ty, Bad::NotOfKind));
+        };
+        let (_, args_rest) =
+            proj.slots.split(own).ok_or(self.malformed(proj.ty, Bad::StepBound))?;
         let mut rest = args_rest;
         let mut subject = None;
         let mut term = None;
@@ -3957,14 +4754,17 @@ impl<'w, 'c> Walk<'w, 'c> {
         }
         let raw_subject = match self.resolve(subject)? {
             Resolved::Side(s) => s,
-            Resolved::Unbound { param, .. } => return Err(self.malformed(subject.ty, Bad::Unconstrained { index: param })),
+            Resolved::Unbound { param, .. } => {
+                return Err(self.malformed(subject.ty, Bad::Unconstrained { index: param }));
+            }
         };
         let (subject, sub_changed) = self.try_normalize_subject_flag(raw_subject, 0)?;
         self.bound_len = 0;
         self.hr_len = 0;
         // Builtin `FnOnce::Output` on `FnDef`, `FnPtr`, or caller `Closure`.
         if self.selected.is_fn_trait(trait_) && last == 2 {
-            let (_, mut prest) = proj.slots.split(own).ok_or(self.malformed(proj.ty, Bad::StepBound))?;
+            let (_, mut prest) =
+                proj.slots.split(own).ok_or(self.malformed(proj.ty, Bad::StepBound))?;
             let (_, r0) = self.kid(proj, &kids, prest, 0)?;
             prest = r0;
             let (args_tuple, _) = self.kid(proj, &kids, prest, 1)?;
@@ -3976,7 +4776,9 @@ impl<'w, 'c> Walk<'w, 'c> {
             return self.walk(norm, term, Variance::In, 1);
         }
         if sub_changed || subject.ty != raw_subject.ty {
-            if let Some(norm) = self.try_normalize_non_impl(proj, last, raw_subject, trait_, name)? {
+            if let Some(norm) =
+                self.try_normalize_non_impl(proj, last, raw_subject, trait_, name)?
+            {
                 return self.walk(norm, term, Variance::In, 1);
             }
         }
@@ -3999,9 +4801,11 @@ impl<'w, 'c> Walk<'w, 'c> {
                     if t_own == own && tkids.len() == last {
                         let mut same_args = true;
                         for k in 0..last {
-                            let p_arg = if k == 0 { Some(subject) } else { self.erased_kid(proj, k) };
+                            let p_arg =
+                                if k == 0 { Some(subject) } else { self.erased_kid(proj, k) };
                             let t_arg = self.erased_kid(term_res, k);
-                            if !matches!((p_arg, t_arg), (Some(pa), Some(ta)) if self.erased_sides(pa, ta)) {
+                            if !matches!((p_arg, t_arg), (Some(pa), Some(ta)) if self.erased_sides(pa, ta))
+                            {
                                 same_args = false;
                                 break;
                             }
@@ -4009,10 +4813,23 @@ impl<'w, 'c> Walk<'w, 'c> {
                         if same_args {
                             for k in 0..own.get() {
                                 let (x, y) = (self.slot(proj, k)?, self.slot(term_res, k)?);
-                                self.pair(proj.ty, x, y, Variance::In, Self::env_of(proj), Self::env_of(term_res))?;
+                                self.pair(
+                                    proj.ty,
+                                    x,
+                                    y,
+                                    Variance::In,
+                                    Self::env_of(proj),
+                                    Self::env_of(term_res),
+                                )?;
                             }
-                            let (_, mut prest) = proj.slots.split(own).ok_or(self.malformed(proj.ty, Bad::StepBound))?;
-                            let (_, mut trest) = term_res.slots.split(t_own).ok_or(self.malformed(term_res.ty, Bad::StepBound))?;
+                            let (_, mut prest) = proj
+                                .slots
+                                .split(own)
+                                .ok_or(self.malformed(proj.ty, Bad::StepBound))?;
+                            let (_, mut trest) = term_res
+                                .slots
+                                .split(t_own)
+                                .ok_or(self.malformed(term_res.ty, Bad::StepBound))?;
                             for k in 0..last {
                                 let (p_kid, pr) = self.kid(proj, &kids, prest, k)?;
                                 let (t_kid, tr) = self.kid(term_res, &tkids, trest, k)?;
@@ -4033,7 +4850,8 @@ impl<'w, 'c> Walk<'w, 'c> {
             for k in 1..last {
                 let (arg, r) = self.kid(proj, &kids, rem, k)?;
                 rem = r;
-                let index = usize::try_from(k).map_err(|cause| self.malformed(arg.ty, Bad::Index { value: k, cause }))?;
+                let index = usize::try_from(k)
+                    .map_err(|cause| self.malformed(arg.ty, Bad::Index { value: k, cause }))?;
                 let Some(slot) = norm_args.get_mut(index) else { continue };
                 let Resolved::Side(arg_s) = self.resolve(arg)? else { continue };
                 let (n, changed) = self.try_normalize_subject_flag(arg_s, 0)?;
@@ -4043,15 +4861,34 @@ impl<'w, 'c> Walk<'w, 'c> {
             }
         }
         let selected: &'c dyn Selected = self.selected;
-        let key = Keyer::new(&*self, AskAt::SubjectKids { subject, of: proj, len: last, norm: norm_args });
-        let (head, value) = match key.checked(selected.select_keyed(Ask { trait_, name: Some(name), written: proj.ty }, &key))? {
+        let key = Keyer::new(
+            &*self,
+            AskAt::SubjectKids { subject, of: proj, len: last, norm: norm_args },
+        );
+        let (head, value) = match key.checked(
+            selected.select_keyed(Ask { trait_, name: Some(name), written: proj.ty }, &key),
+        )? {
             Selection::Impl { head, value: Some(value) } => (head, value),
-            Selection::Impl { value: None, .. } => return Err(self.malformed(proj.ty, Bad::NoValue)),
-            Selection::Not(why) => return Err(Refused::Unselected { item: self.item, node: proj.ty, trait_, name: Some(name), why }),
+            Selection::Impl { value: None, .. } => {
+                return Err(self.malformed(proj.ty, Bad::NoValue));
+            }
+            Selection::Not(why) => {
+                return Err(Refused::Unselected {
+                    item: self.item,
+                    node: proj.ty,
+                    trait_,
+                    name: Some(name),
+                    why,
+                });
+            }
         };
         let ImplValue { value, gat_lifetimes } = value;
-        let env = self.envs.impl_env_gat(head.lifetimes, gat_lifetimes, head.types).ok_or(self.malformed(proj.ty, Bad::StepBound))?;
-        let header = Side { ty: head.trait_ref.ty, slots: Slots::Sig { col: head.trait_ref.col, env } };
+        let env = self
+            .envs
+            .impl_env_gat(head.lifetimes, gat_lifetimes, head.types)
+            .ok_or(self.malformed(proj.ty, Bad::StepBound))?;
+        let header =
+            Side { ty: head.trait_ref.ty, slots: Slots::Sig { col: head.trait_ref.col, env } };
         let tl = self.own(header)?;
         if tl > own || own.get() - tl.get() != gat_lifetimes {
             return Err(self.malformed(proj.ty, Bad::ColumnLength { want: own, got: tl }));
@@ -4068,15 +4905,21 @@ impl<'w, 'c> Walk<'w, 'c> {
                 RegAt::Known(r) => r,
                 RegAt::Unbound { env: pe, param } => {
                     let o = self.out.fresh(Kind::Existential);
-                    self.envs.bind_reg(pe, param, Reg::Origin(o)).map_err(|w| self.malformed(proj.ty, w))?;
+                    self.envs
+                        .bind_reg(pe, param, Reg::Origin(o))
+                        .map_err(|w| self.malformed(proj.ty, w))?;
                     Reg::Origin(o)
                 }
             };
-            self.envs.bind_reg(env, head.lifetimes + j, r).map_err(|w| self.malformed(proj.ty, w))?;
+            self.envs
+                .bind_reg(env, head.lifetimes + j, r)
+                .map_err(|w| self.malformed(proj.ty, w))?;
         }
         let hkids = self.kids_of(header)?;
         if last != hkids.len() {
-            return Err(self.malformed(proj.ty, Bad::HeaderKids { alias: last, header: hkids.len() }));
+            return Err(
+                self.malformed(proj.ty, Bad::HeaderKids { alias: last, header: hkids.len() })
+            );
         }
         let (_, hrest) = header.slots.split(tl).ok_or(self.malformed(header.ty, Bad::StepBound))?;
         self.walk_header_kids(header, &hkids, hrest, proj, &kids, args_rest, None, true, 1)?;
@@ -4099,7 +4942,9 @@ impl<'w, 'c> Walk<'w, 'c> {
     }
 
     fn tie_of_in(&mut self, trait_ref: Side<'c>) -> Result<(), Refused> {
-        let PNode::ExTrait(trait_, _) = self.node(trait_ref)? else { return Err(self.malformed(trait_ref.ty, Bad::NotOfKind)) };
+        let PNode::ExTrait(trait_, _) = self.node(trait_ref)? else {
+            return Err(self.malformed(trait_ref.ty, Bad::NotOfKind));
+        };
         let mut budget = MOST_WALK_STEPS;
         if self.inert(trait_ref, 0, &mut budget)? {
             return Ok(());
@@ -4115,9 +4960,12 @@ impl<'w, 'c> Walk<'w, 'c> {
         self.fits(trait_ref)?;
         let own = self.own(trait_ref)?;
         let kids = self.kids_of(trait_ref)?;
-        let (_, args_rest) = trait_ref.slots.split(own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+        let (_, args_rest) =
+            trait_ref.slots.split(own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
         let (subject, rest) = self.kid(trait_ref, &kids, args_rest, 0)?;
-        let Some(subject) = self.try_prove_or_normalize_subject(subject, trait_ref, true, trait_)? else {
+        let Some(subject) =
+            self.try_prove_or_normalize_subject(subject, trait_ref, true, trait_)?
+        else {
             return Ok(());
         };
         // Normalize any alias trait arguments (`k in 1..kids.len()`) so both the all-inert check
@@ -4135,7 +4983,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                     Resolved::Side(s) => {
                         let (n, changed) = self.try_normalize_subject_flag(s, 0)?;
                         if changed {
-                            let index = usize::try_from(k).map_err(|cause| self.malformed(arg.ty, Bad::Index { value: k, cause }))?;
+                            let index = usize::try_from(k).map_err(|cause| {
+                                self.malformed(arg.ty, Bad::Index { value: k, cause })
+                            })?;
                             if let Some(slot) = norm_args.get_mut(index) {
                                 *slot = Some(n);
                             }
@@ -4157,7 +5007,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                 for k in 1..kids.len() {
                     let (raw_arg, r) = self.kid(trait_ref, &kids, irest, k)?;
                     irest = r;
-                    let index = usize::try_from(k).map_err(|cause| self.malformed(raw_arg.ty, Bad::Index { value: k, cause }))?;
+                    let index = usize::try_from(k).map_err(|cause| {
+                        self.malformed(raw_arg.ty, Bad::Index { value: k, cause })
+                    })?;
                     let arg = match norm_args.get(index).copied().flatten() {
                         Some(n) => n,
                         None => match self.resolve(raw_arg)? {
@@ -4180,39 +5032,88 @@ impl<'w, 'c> Walk<'w, 'c> {
             }
         }
         let param_miss = matches!(self.node(subject)?, PNode::Param(_));
-        let key = Keyer::new(&*self, AskAt::SubjectKids { subject, of: trait_ref, len: kids.len(), norm: norm_args });
-        let head = match key.checked(selected.select_keyed(Ask { trait_, name: None, written: trait_ref.ty }, &key))? {
+        let key = Keyer::new(
+            &*self,
+            AskAt::SubjectKids { subject, of: trait_ref, len: kids.len(), norm: norm_args },
+        );
+        let head = match key.checked(
+            selected.select_keyed(Ask { trait_, name: None, written: trait_ref.ty }, &key),
+        )? {
             Selection::Impl { head, .. } => head,
-            Selection::Not(NotSelected::Builtin) if self.nothing_to_tie(trait_ref, 1)? => return Ok(()),
-            // GenericSelf also represents an unresolved goal. Only a positive builtin
-            // answer or an actual bound (checked above) proves an auto trait.
-            Selection::Not(NotSelected::Unanswered | NotSelected::Generic | NotSelected::GenericSelf(_))
-                if self.try_prove_reflexive_from(subject, trait_ref, true, trait_)? =>
-            {
+            Selection::Not(NotSelected::Builtin) if self.nothing_to_tie(trait_ref, 1)? => {
                 return Ok(());
             }
-            Selection::Not(NotSelected::Unanswered | NotSelected::Generic | NotSelected::GenericSelf(_)) if param_miss => {
-                return Err(Refused::Unselected { item: self.item, node: trait_ref.ty, trait_, name: None, why: NotSelected::NoBound });
+            // GenericSelf also represents an unresolved goal. Only a positive builtin
+            // answer or an actual bound (checked above) proves an auto trait.
+            Selection::Not(
+                NotSelected::Unanswered | NotSelected::Generic | NotSelected::GenericSelf(_),
+            ) if self.try_prove_reflexive_from(subject, trait_ref, true, trait_)? => {
+                return Ok(());
             }
-            Selection::Not(why) => return Err(Refused::Unselected { item: self.item, node: trait_ref.ty, trait_, name: None, why }),
+            Selection::Not(
+                NotSelected::Unanswered | NotSelected::Generic | NotSelected::GenericSelf(_),
+            ) if param_miss => {
+                return Err(Refused::Unselected {
+                    item: self.item,
+                    node: trait_ref.ty,
+                    trait_,
+                    name: None,
+                    why: NotSelected::NoBound,
+                });
+            }
+            Selection::Not(why) => {
+                return Err(Refused::Unselected {
+                    item: self.item,
+                    node: trait_ref.ty,
+                    trait_,
+                    name: None,
+                    why,
+                });
+            }
         };
-        let env = self.envs.impl_env(head.lifetimes, head.types).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+        let env = self
+            .envs
+            .impl_env(head.lifetimes, head.types)
+            .ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
         // The header in the clause's own form, subject-first ([`ImplHead::trait_ref`]): child
         // for child, the header's `SelfTy` against the subject.
-        let header = Side { ty: head.trait_ref.ty, slots: Slots::Sig { col: head.trait_ref.col, env } };
+        let header =
+            Side { ty: head.trait_ref.ty, slots: Slots::Sig { col: head.trait_ref.col, env } };
         self.fits(header)?;
         let tl = self.own(header)?;
         let hkids = self.kids_of(header)?;
         if tl != own || kids.len() != hkids.len() {
-            return Err(Refused::Shape { item: self.item, a: header.ty, b: trait_ref.ty, why: ShapeWhy::ImplHeader });
+            return Err(Refused::Shape {
+                item: self.item,
+                a: header.ty,
+                b: trait_ref.ty,
+                why: ShapeWhy::ImplHeader,
+            });
         }
         // The trait's lifetime arguments, invariantly.
         for k in 0..own.get() {
             let (x, y) = (self.slot(header, k)?, self.slot(trait_ref, k)?);
-            self.pair(trait_ref.ty, x, y, Variance::In, Self::env_of(header), Self::env_of(trait_ref))?;
+            self.pair(
+                trait_ref.ty,
+                x,
+                y,
+                Variance::In,
+                Self::env_of(header),
+                Self::env_of(trait_ref),
+            )?;
         }
         let (_, hrest) = header.slots.split(tl).ok_or(self.malformed(header.ty, Bad::StepBound))?;
-        self.walk_header_kids(header, &hkids, hrest, trait_ref, &kids, args_rest, Some(subject), true, 1)?;
+        self.walk_header_kids(
+            header,
+            &hkids,
+            hrest,
+            trait_ref,
+            &kids,
+            args_rest,
+            Some(subject),
+            true,
+            1,
+        )?;
         self.impl_where(head.imp, trait_, trait_ref.ty, env, head.lifetimes, None)
     }
 
@@ -4253,7 +5154,9 @@ impl<'w, 'c> Walk<'w, 'c> {
     ) -> Result<Option<Side<'c>>, Refused> {
         let args_tuple = match self.resolve(args_tuple)? {
             Resolved::Side(s) => s,
-            Resolved::Unbound { param, .. } => return Err(self.malformed(args_tuple.ty, Bad::Unconstrained { index: param })),
+            Resolved::Unbound { param, .. } => {
+                return Err(self.malformed(args_tuple.ty, Bad::Unconstrained { index: param }));
+            }
         };
         let PNode::Tuple(_) = self.node(args_tuple)? else { return Ok(None) };
         self.fits(args_tuple)?;
@@ -4267,7 +5170,9 @@ impl<'w, 'c> Walk<'w, 'c> {
             self.step(subject.ty, depth)?;
             subject = match self.resolve(subject)? {
                 Resolved::Side(s) => s,
-                Resolved::Unbound { param, .. } => return Err(self.malformed(subject.ty, Bad::Unconstrained { index: param })),
+                Resolved::Unbound { param, .. } => {
+                    return Err(self.malformed(subject.ty, Bad::Unconstrained { index: param }));
+                }
             };
             let PNode::Ref(_, _) = self.node(subject)? else { break };
             self.fits(subject)?;
@@ -4276,25 +5181,35 @@ impl<'w, 'c> Walk<'w, 'c> {
             if kids.len() != 1 {
                 return Err(self.malformed(subject.ty, Bad::NotOfKind));
             }
-            let (_, rest) = subject.slots.split(own).ok_or(self.malformed(subject.ty, Bad::StepBound))?;
+            let (_, rest) =
+                subject.slots.split(own).ok_or(self.malformed(subject.ty, Bad::StepBound))?;
             let (inner, _) = self.kid(subject, &kids, rest, 0)?;
             subject = inner;
             depth += 1;
         }
         match self.node(subject)? {
-            PNode::FnPtr(..) => self.relate_fn_ptr_sig(subject, args_tuple, &akids, want_output, Callable::Pointer),
+            PNode::FnPtr(..) => {
+                self.relate_fn_ptr_sig(subject, args_tuple, &akids, want_output, Callable::Pointer)
+            }
             PNode::Closure { owner, ordinal, .. } if owner == self.owner.item() => {
                 let owner_ref: &'c dyn Owner = self.owner;
                 let Some(csig) = owner_ref.closure_sig(ordinal) else { return Ok(None) };
-                let cenv = self.envs.impl_env(csig.nsig, 0).ok_or(self.malformed(node, Bad::StepBound))?;
+                let cenv =
+                    self.envs.impl_env(csig.nsig, 0).ok_or(self.malformed(node, Bad::StepBound))?;
                 for j in 0..csig.nsig {
-                    let index = csig.ncap.checked_add(j).ok_or(self.malformed(node, Bad::StepBound))?;
+                    let index =
+                        csig.ncap.checked_add(j).ok_or(self.malformed(node, Bad::StepBound))?;
                     match self.slot(subject, index)? {
-                        RegAt::Known(r) => self.envs.bind_reg(cenv, j, r).map_err(|w| self.malformed(node, w))?,
-                        RegAt::Unbound { param, .. } => return Err(self.malformed(node, Bad::Unconstrained { index: param })),
+                        RegAt::Known(r) => {
+                            self.envs.bind_reg(cenv, j, r).map_err(|w| self.malformed(node, w))?
+                        }
+                        RegAt::Unbound { param, .. } => {
+                            return Err(self.malformed(node, Bad::Unconstrained { index: param }));
+                        }
                     }
                 }
-                let sig_side = Side { ty: csig.sig_ty, slots: Slots::CallerEnv { col: csig.col, env: cenv } };
+                let sig_side =
+                    Side { ty: csig.sig_ty, slots: Slots::CallerEnv { col: csig.col, env: cenv } };
                 // The closure implements Fn<Args> for its inferred argument tuple.
                 // Equate that tuple with the trait argument. For &'s T this lets
                 // the goal's T: 's discharge the corresponding requirement on
@@ -4310,13 +5225,27 @@ impl<'w, 'c> Walk<'w, 'c> {
                 let (params, sig_col, where_) = match selected.fn_def_sig(fn_item) {
                     Ok(sig) => sig,
                     Err(NotSelected::Builtin) => return Ok(None),
-                    Err(why) => return Err(Refused::Unselected { item: self.item, node, trait_, name: None, why }),
+                    Err(why) => {
+                        return Err(Refused::Unselected {
+                            item: self.item,
+                            node,
+                            trait_,
+                            name: None,
+                            why,
+                        });
+                    }
                 };
                 self.fits(subject)?;
                 let sub_own = self.own(subject)?;
                 let sub_kids = self.kids_of(subject)?;
-                let (_, mut srest) = subject.slots.split(sub_own).ok_or(self.malformed(subject.ty, Bad::StepBound))?;
-                let fn_env = self.envs.impl_env(params.count(), sub_kids.len()).ok_or(self.malformed(node, Bad::StepBound))?;
+                let (_, mut srest) = subject
+                    .slots
+                    .split(sub_own)
+                    .ok_or(self.malformed(subject.ty, Bad::StepBound))?;
+                let fn_env = self
+                    .envs
+                    .impl_env(params.count(), sub_kids.len())
+                    .ok_or(self.malformed(node, Bad::StepBound))?;
                 for k in 0..sub_kids.len() {
                     let (kid, r) = self.kid(subject, &sub_kids, srest, k)?;
                     srest = r;
@@ -4325,32 +5254,52 @@ impl<'w, 'c> Walk<'w, 'c> {
                 let mut fn_existentials = Vec::new();
                 let mut early = 0u32;
                 for i in 0..params.count() {
-                    let is_late = params.is_late(i).map_err(|cause| self.malformed(node, Bad::LifetimeRead { index: i, cause }))?;
+                    let is_late = params.is_late(i).map_err(|cause| {
+                        self.malformed(node, Bad::LifetimeRead { index: i, cause })
+                    })?;
                     // Portable FnDef columns have zero own slots (region_arity).
                     // A body column can supply early arguments; otherwise this
                     // instantiation must solve them together with the predicates.
                     if !is_late && sub_own != SlotCount::ZERO {
                         match self.slot(subject, early)? {
-                            RegAt::Known(r) => self.envs.bind_reg(fn_env, i, r).map_err(|w| self.malformed(node, w))?,
-                            RegAt::Unbound { param, .. } => return Err(self.malformed(node, Bad::Unconstrained { index: param })),
+                            RegAt::Known(r) => self
+                                .envs
+                                .bind_reg(fn_env, i, r)
+                                .map_err(|w| self.malformed(node, w))?,
+                            RegAt::Unbound { param, .. } => {
+                                return Err(
+                                    self.malformed(node, Bad::Unconstrained { index: param })
+                                );
+                            }
                         }
                         early += 1;
                     } else {
                         let o = self.out.fresh(Kind::Existential);
                         fn_existentials.push(o);
-                        self.envs.bind_reg(fn_env, i, Reg::Origin(o)).map_err(|w| self.malformed(node, w))?;
+                        self.envs
+                            .bind_reg(fn_env, i, Reg::Origin(o))
+                            .map_err(|w| self.malformed(node, w))?;
                     }
                 }
                 if early != sub_own.get() {
-                    return Err(self.malformed(node, Bad::LifetimeArgs { want: early, got: sub_own.get() }));
+                    return Err(
+                        self.malformed(node, Bad::LifetimeArgs { want: early, got: sub_own.get() })
+                    );
                 }
                 let sig_root = sig_col.ty();
-                let sig_side = Side { ty: sig_root, slots: Slots::Sig { col: sig_col.as_slice(), env: fn_env } };
+                let sig_side = Side {
+                    ty: sig_root,
+                    slots: Slots::Sig { col: sig_col.as_slice(), env: fn_env },
+                };
                 if !matches!(self.node(sig_side)?, PNode::FnPtr(..)) {
                     return Err(self.malformed(sig_root, Bad::NotOfKind));
                 }
                 let output = self.relate_fn_ptr_sig(
-                    sig_side, args_tuple, &akids, want_output, Callable::Item(fn_existentials.as_slice()),
+                    sig_side,
+                    args_tuple,
+                    &akids,
+                    want_output,
+                    Callable::Item(fn_existentials.as_slice()),
                 )?;
                 if output.is_some() {
                     // Explicit predicates are obligations, never assumptions for signature WF.
@@ -4358,18 +5307,45 @@ impl<'w, 'c> Walk<'w, 'c> {
                     self.outlives_mode = OutlivesMode::Emit;
                     self.resolve_hr_in_wf = false;
                     self.no_bound_pair = false;
-                    let result = self.fn_def_where(where_, params.outlives(), fn_item, node, fn_env);
+                    let result =
+                        self.fn_def_where(where_, params.outlives(), fn_item, node, fn_env);
                     (self.outlives_mode, self.resolve_hr_in_wf, self.no_bound_pair) = saved;
                     result?;
                 }
                 Ok(output)
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never
-            | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
-            | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::Closure { .. } | PNode::Future(..)
-            | PNode::Coroutine { .. } | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-            | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
-            | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => Ok(None),
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Union(_)
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Slice(_)
+            | PNode::Pat(..)
+            | PNode::Adt(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Dynamic(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => Ok(None),
         }
     }
 
@@ -4408,19 +5384,34 @@ impl<'w, 'c> Walk<'w, 'c> {
                 let (fin, fr) = self.kid(fn_ptr, &fkids, frest, k)?;
                 arest = ar;
                 frest = fr;
-                self.walk_with_binder(arg, fin, input_variance, BinderCtx::FnPtr(Variance::Contra), 1)?;
+                self.walk_with_binder(
+                    arg,
+                    fin,
+                    input_variance,
+                    BinderCtx::FnPtr(Variance::Contra),
+                    1,
+                )?;
             }
             let (fn_out, _) = self.kid(fn_ptr, &fkids, frest, n_in)?;
             if let Some(term) = want_output {
                 // Associated-type equality `<F as FnOnce<Args>>::Output == term` is invariant.
-                self.walk_with_binder(fn_out, term, Variance::In, BinderCtx::FnPtr(Variance::Co), 1)?;
+                self.walk_with_binder(
+                    fn_out,
+                    term,
+                    Variance::In,
+                    BinderCtx::FnPtr(Variance::Co),
+                    1,
+                )?;
             }
             let e_arg = core::mem::take(&mut self.outlives_log);
             let mut fresh = Vec::new();
             let fn_existentials = match callable {
                 Callable::Item(origins) => origins,
                 Callable::Pointer | Callable::Closure => {
-                    let added = self.hr.get(hr_before..self.hr_len).ok_or(self.malformed(fn_ptr.ty, Bad::StepBound))?;
+                    let added = self
+                        .hr
+                        .get(hr_before..self.hr_len)
+                        .ok_or(self.malformed(fn_ptr.ty, Bad::StepBound))?;
                     for &(_, o, kind) in added.iter().flatten() {
                         if kind == Kind::Existential {
                             fresh.push(o);
@@ -4456,12 +5447,8 @@ impl<'w, 'c> Walk<'w, 'c> {
             )?;
             Ok(Some(fn_out))
         })();
-        (
-            self.outlives_mode,
-            self.resolve_hr_in_wf,
-            self.no_bound_pair,
-            self.outlives_log,
-        ) = saved_log;
+        (self.outlives_mode, self.resolve_hr_in_wf, self.no_bound_pair, self.outlives_log) =
+            saved_log;
         result
     }
 
@@ -4553,7 +5540,13 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// normalized via caller's `where RpcNodeCoreFor<N>: RpcNodeCore<Evm = N::Evm>`) to match
     /// `subject` (`<N as FullNodeComponents>::Evm`) without relaxing `erased_sides_norm`'s `d > 0`
     /// guard for `walk_loop`'s `same_alias`.
-    fn match_clause_self(&mut self, clause: Side<'c>, c_own: SlotCount, ckids: &Kids<'c>, subject: Side<'c>) -> Result<bool, Refused> {
+    fn match_clause_self(
+        &mut self,
+        clause: Side<'c>,
+        c_own: SlotCount,
+        ckids: &Kids<'c>,
+        subject: Side<'c>,
+    ) -> Result<bool, Refused> {
         let Some(c_self) = self.erased_kid(clause, 0) else { return Ok(false) };
         if self.erased_sides(c_self, subject) {
             return Ok(true);
@@ -4591,7 +5584,10 @@ impl<'w, 'c> Walk<'w, 'c> {
     }
 
     /// Read the subject before instantiating a matching higher-ranked candidate.
-    fn trait_candidate(&self, c: Side<'c>) -> Result<Option<(ItemKey, SlotCount, Kids<'c>, Side<'c>)>, Refused> {
+    fn trait_candidate(
+        &self,
+        c: Side<'c>,
+    ) -> Result<Option<(ItemKey, SlotCount, Kids<'c>, Side<'c>)>, Refused> {
         let PNode::ExTrait(ct, _) = self.node(c)? else { return Ok(None) };
         if self.fits(c).is_err() {
             return Ok(None);
@@ -4606,8 +5602,18 @@ impl<'w, 'c> Walk<'w, 'c> {
         Ok(Some((ct, own, kids, subject)))
     }
 
-    fn match_trait_clause(&mut self, clause: Side<'c>, binders: u32, subject: Side<'c>, trait_ref: Side<'c>, has_subject: bool, allow_alias: bool) -> Result<bool, Refused> {
-        let (Ok(PNode::ExTrait(ct, _)), Ok(PNode::ExTrait(wt, _) | PNode::ExAuto(wt))) = (self.node(clause), self.node(trait_ref)) else {
+    fn match_trait_clause(
+        &mut self,
+        clause: Side<'c>,
+        binders: u32,
+        subject: Side<'c>,
+        trait_ref: Side<'c>,
+        has_subject: bool,
+        allow_alias: bool,
+    ) -> Result<bool, Refused> {
+        let (Ok(PNode::ExTrait(ct, _)), Ok(PNode::ExTrait(wt, _) | PNode::ExAuto(wt))) =
+            (self.node(clause), self.node(trait_ref))
+        else {
             return Ok(false);
         };
         if ct != wt {
@@ -4653,16 +5659,25 @@ impl<'w, 'c> Walk<'w, 'c> {
         self.binder_v = BinderCtx::Clause;
         for k in 0..w_own.get() {
             let (x, y) = (self.slot(clause, k)?, self.slot(trait_ref, k)?);
-            if let Err(e) = self.pair(trait_ref.ty, x, y, Variance::In, Self::env_of(clause), Self::env_of(trait_ref)) {
+            if let Err(e) = self.pair(
+                trait_ref.ty,
+                x,
+                y,
+                Variance::In,
+                Self::env_of(clause),
+                Self::env_of(trait_ref),
+            ) {
                 self.binder_v = saved_bv;
                 return Err(e);
             }
         }
         self.binder_v = saved_bv;
-        let (_, crest) = clause.slots.split(c_own).ok_or(self.malformed(clause.ty, Bad::StepBound))?;
+        let (_, crest) =
+            clause.slots.split(c_own).ok_or(self.malformed(clause.ty, Bad::StepBound))?;
         let (c0, mut crest) = self.kid(clause, &ckids, crest, 0)?;
         self.walk_with_binder(c0, subject, Variance::In, BinderCtx::Clause, 1)?;
-        let (_, mut wrest) = trait_ref.slots.split(w_own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+        let (_, mut wrest) =
+            trait_ref.slots.split(w_own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
         if has_subject {
             let (_, wr) = self.kid(trait_ref, &wkids, wrest, 0)?;
             wrest = wr;
@@ -4678,8 +5693,16 @@ impl<'w, 'c> Walk<'w, 'c> {
     }
 
     /// Match a subject-less `ExTrait(ct, [c_args..])` (from `PNode::Dynamic`) against `trait_ref`.
-    fn match_trait_no_self(&mut self, pred: Side<'c>, trait_ref: Side<'c>, has_subject: bool, allow_alias: bool) -> Result<bool, Refused> {
-        let (Ok(PNode::ExTrait(ct, _)), Ok(PNode::ExTrait(wt, _) | PNode::ExAuto(wt))) = (self.node(pred), self.node(trait_ref)) else {
+    fn match_trait_no_self(
+        &mut self,
+        pred: Side<'c>,
+        trait_ref: Side<'c>,
+        has_subject: bool,
+        allow_alias: bool,
+    ) -> Result<bool, Refused> {
+        let (Ok(PNode::ExTrait(ct, _)), Ok(PNode::ExTrait(wt, _) | PNode::ExAuto(wt))) =
+            (self.node(pred), self.node(trait_ref))
+        else {
             return Ok(false);
         };
         if ct != wt || self.fits(pred).is_err() {
@@ -4715,10 +5738,19 @@ impl<'w, 'c> Walk<'w, 'c> {
         }
         for k in 0..w_own.get() {
             let (x, y) = (self.slot(pred, k)?, self.slot(trait_ref, k)?);
-            self.pair(trait_ref.ty, x, y, Variance::In, Self::env_of(pred), Self::env_of(trait_ref))?;
+            self.pair(
+                trait_ref.ty,
+                x,
+                y,
+                Variance::In,
+                Self::env_of(pred),
+                Self::env_of(trait_ref),
+            )?;
         }
-        let (_, mut prest) = pred.slots.split(p_own).ok_or(self.malformed(pred.ty, Bad::StepBound))?;
-        let (_, mut wrest) = trait_ref.slots.split(w_own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+        let (_, mut prest) =
+            pred.slots.split(p_own).ok_or(self.malformed(pred.ty, Bad::StepBound))?;
+        let (_, mut wrest) =
+            trait_ref.slots.split(w_own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
         if has_subject {
             let (_, wr) = self.kid(trait_ref, &wkids, wrest, 0)?;
             wrest = wr;
@@ -4747,7 +5779,9 @@ impl<'w, 'c> Walk<'w, 'c> {
         want_name: blaze_typeck::Name,
         allow_alias: bool,
     ) -> Result<Option<Side<'c>>, Refused> {
-        let Ok(PNode::ExProj { trait_: ct, name: cn, .. }) = self.node(clause) else { return Ok(None) };
+        let Ok(PNode::ExProj { trait_: ct, name: cn, .. }) = self.node(clause) else {
+            return Ok(None);
+        };
         if ct != want_trait || cn != want_name || self.fits(clause).is_err() {
             return Ok(None);
         }
@@ -4762,14 +5796,15 @@ impl<'w, 'c> Walk<'w, 'c> {
             }
             if want_arg_count > 1 {
                 let Some((_, crest0)) = clause.slots.split(c_own) else { return Ok(None) };
-                let Ok((_, mut crest)) = self.kid(clause, &ckids, crest0, 0) else { return Ok(None) };
+                let Ok((_, mut crest)) = self.kid(clause, &ckids, crest0, 0) else {
+                    return Ok(None);
+                };
                 let Some((_, wrest0)) = want.slots.split(w_own) else { return Ok(None) };
                 let Ok((_, mut wrest)) = self.kid(want, &wkids, wrest0, 0) else { return Ok(None) };
                 for k in 1..want_arg_count {
-                    let (Ok((ca, cr)), Ok((wa, wr))) = (
-                        self.kid(clause, &ckids, crest, k),
-                        self.kid(want, &wkids, wrest, k),
-                    ) else {
+                    let (Ok((ca, cr)), Ok((wa, wr))) =
+                        (self.kid(clause, &ckids, crest, k), self.kid(want, &wkids, wrest, k))
+                    else {
                         return Ok(None);
                     };
                     crest = cr;
@@ -4785,14 +5820,18 @@ impl<'w, 'c> Walk<'w, 'c> {
         self.binder_v = BinderCtx::Clause;
         for k in 0..w_own.get() {
             let (x, y) = (self.slot(clause, k)?, self.slot(want, k)?);
-            if let Err(e) = self.pair(want.ty, x, y, Variance::In, Self::env_of(clause), Self::env_of(want)) {
+            if let Err(e) =
+                self.pair(want.ty, x, y, Variance::In, Self::env_of(clause), Self::env_of(want))
+            {
                 self.binder_v = saved_bv;
                 return Err(e);
             }
         }
         self.binder_v = saved_bv;
-        let (_, mut crest) = clause.slots.split(c_own).ok_or(self.malformed(clause.ty, Bad::StepBound))?;
-        let (_, mut wrest) = want.slots.split(w_own).ok_or(self.malformed(want.ty, Bad::StepBound))?;
+        let (_, mut crest) =
+            clause.slots.split(c_own).ok_or(self.malformed(clause.ty, Bad::StepBound))?;
+        let (_, mut wrest) =
+            want.slots.split(w_own).ok_or(self.malformed(want.ty, Bad::StepBound))?;
         for k in 0..want_arg_count {
             let (c, cr) = self.kid(clause, &ckids, crest, k)?;
             let (w, wr) = self.kid(want, &wkids, wrest, k)?;
@@ -4807,19 +5846,36 @@ impl<'w, 'c> Walk<'w, 'c> {
 
     /// Build a trait's environment from a proven `seed_trait` (`ExTrait(seed_tr, ..)`), binding
     /// its lifetime params from `seed_trait`'s own slots and `Param(0..)` from `[seed_self, args..]`.
-    fn trait_env_from_seed(&mut self, seed_tr: ItemKey, seed_self: Side<'c>, seed_trait: Side<'c>, seed_has_self: bool) -> Result<Option<(EnvId, &'c [blaze_typeck::region_facts::ClauseView<'c>])>, Refused> {
+    fn trait_env_from_seed(
+        &mut self,
+        seed_tr: ItemKey,
+        seed_self: Side<'c>,
+        seed_trait: Side<'c>,
+        seed_has_self: bool,
+    ) -> Result<Option<(EnvId, &'c [blaze_typeck::region_facts::ClauseView<'c>])>, Refused> {
         let selected: &'c dyn Selected = self.selected;
         let Some((tr_lts, views)) = selected.trait_clauses(seed_tr)?? else { return Ok(None) };
         if views.is_empty() || self.fits(seed_trait).is_err() {
             return Ok(None);
         }
-        Ok(self.bind_trait_seed(tr_lts, seed_self, seed_trait, seed_has_self)?.map(|env| (env, views)))
+        Ok(self
+            .bind_trait_seed(tr_lts, seed_self, seed_trait, seed_has_self)?
+            .map(|env| (env, views)))
     }
 
-    fn bind_trait_seed(&mut self, tr_lts: u32, seed_self: Side<'c>, seed_trait: Side<'c>, seed_has_self: bool) -> Result<Option<EnvId>, Refused> {
+    fn bind_trait_seed(
+        &mut self,
+        tr_lts: u32,
+        seed_self: Side<'c>,
+        seed_trait: Side<'c>,
+        seed_has_self: bool,
+    ) -> Result<Option<EnvId>, Refused> {
         let own = self.own(seed_trait)?;
         let kids = self.kids_of(seed_trait)?;
-        let n_types = kids.len().checked_add(u32::from(!seed_has_self)).ok_or(self.malformed(seed_trait.ty, Bad::StepBound))?;
+        let n_types = kids
+            .len()
+            .checked_add(u32::from(!seed_has_self))
+            .ok_or(self.malformed(seed_trait.ty, Bad::StepBound))?;
         // An alias carries the trait's arguments followed by the GAT's.
         // Bind actual slots only. A missing argument cannot be supplied by
         // an unconstrained existential when deriving assumed bounds.
@@ -4828,7 +5884,10 @@ impl<'w, 'c> Walk<'w, 'c> {
             return Ok(None);
         }
         let mark = self.envs.len();
-        let tenv = self.envs.impl_env_gat(tr_lts, gat, n_types).ok_or(self.malformed(seed_trait.ty, Bad::StepBound))?;
+        let tenv = self
+            .envs
+            .impl_env_gat(tr_lts, gat, n_types)
+            .ok_or(self.malformed(seed_trait.ty, Bad::StepBound))?;
         for k in 0..own.get() {
             let RegAt::Known(r) = self.slot(seed_trait, k)? else {
                 self.truncate_envs(mark);
@@ -4836,19 +5895,26 @@ impl<'w, 'c> Walk<'w, 'c> {
             };
             self.envs.bind_reg(tenv, k, r).map_err(|why| self.malformed(seed_trait.ty, why))?;
         }
-        let (_, mut rest) = seed_trait.slots.split(own).ok_or(self.malformed(seed_trait.ty, Bad::StepBound))?;
+        let (_, mut rest) =
+            seed_trait.slots.split(own).ok_or(self.malformed(seed_trait.ty, Bad::StepBound))?;
         if seed_has_self {
             for k in 0..kids.len() {
                 let (c, r) = self.kid(seed_trait, &kids, rest, k)?;
                 rest = r;
-                self.envs.bind_type(tenv, k, c).map_err(|why| self.malformed(seed_trait.ty, why))?;
+                self.envs
+                    .bind_type(tenv, k, c)
+                    .map_err(|why| self.malformed(seed_trait.ty, why))?;
             }
         } else {
-            self.envs.bind_type(tenv, 0, seed_self).map_err(|why| self.malformed(seed_trait.ty, why))?;
+            self.envs
+                .bind_type(tenv, 0, seed_self)
+                .map_err(|why| self.malformed(seed_trait.ty, why))?;
             for k in 0..kids.len() {
                 let (c, r) = self.kid(seed_trait, &kids, rest, k)?;
                 rest = r;
-                self.envs.bind_type(tenv, k + 1, c).map_err(|why| self.malformed(seed_trait.ty, why))?;
+                self.envs
+                    .bind_type(tenv, k + 1, c)
+                    .map_err(|why| self.malformed(seed_trait.ty, why))?;
             }
         }
         Ok(Some(tenv))
@@ -4864,9 +5930,18 @@ impl<'w, 'c> Walk<'w, 'c> {
         trait_ref: Side<'c>,
         has_subject: bool,
     ) -> Result<bool, Refused> {
-        self.elaborate(seed_tr, seed_self, seed_trait, seed_has_self, subject, |walk, c, binders, allow_alias| {
-            walk.match_trait_clause(c, binders, subject, trait_ref, has_subject, allow_alias).map(|hit| hit.then_some(()))
-        }).map(|hit| hit.is_some())
+        self.elaborate(
+            seed_tr,
+            seed_self,
+            seed_trait,
+            seed_has_self,
+            subject,
+            |walk, c, binders, allow_alias| {
+                walk.match_trait_clause(c, binders, subject, trait_ref, has_subject, allow_alias)
+                    .map(|hit| hit.then_some(()))
+            },
+        )
+        .map(|hit| hit.is_some())
     }
 
     fn elaborate_for_proj(
@@ -4881,9 +5956,25 @@ impl<'w, 'c> Walk<'w, 'c> {
         want_tr: ItemKey,
         want_name: blaze_typeck::Name,
     ) -> Result<Option<Side<'c>>, Refused> {
-        self.elaborate(seed_tr, seed_self, seed_trait, seed_has_self, subject, |walk, c, binders, allow_alias| {
-            walk.match_proj_clause(c, binders, subject, want, want_arg_count, want_tr, want_name, allow_alias)
-        })
+        self.elaborate(
+            seed_tr,
+            seed_self,
+            seed_trait,
+            seed_has_self,
+            subject,
+            |walk, c, binders, allow_alias| {
+                walk.match_proj_clause(
+                    c,
+                    binders,
+                    subject,
+                    want,
+                    want_arg_count,
+                    want_tr,
+                    want_name,
+                    allow_alias,
+                )
+            },
+        )
     }
 
     /// A diamond can repeat a bound, but different substitutions can prove different
@@ -4902,34 +5993,46 @@ impl<'w, 'c> Walk<'w, 'c> {
         let (sub_chain, sub_clen) = self.alias_self_chain(subject)?;
         let mut visited: [Option<(ItemKey, Side<'c>)>; MAX_ELAB_VISITED] = [None; MAX_ELAB_VISITED];
         let mut vlen = 0usize;
-        let mut stack: [Option<(ItemKey, Side<'c>, Side<'c>, bool, u32)>; MAX_ELAB_STACK] = [None; MAX_ELAB_STACK];
+        let mut stack: [Option<(ItemKey, Side<'c>, Side<'c>, bool, u32)>; MAX_ELAB_STACK] =
+            [None; MAX_ELAB_STACK];
         let mut sp = 1usize;
         *stack.first_mut().ok_or(self.malformed(seed_trait.ty, Bad::StepBound))? =
             Some((seed_tr, seed_self, seed_trait, seed_has_self, 0));
         while let Some(top) = sp.checked_sub(1) {
             sp = top;
-            let (cur_tr, cur_self, cur_trait, cur_has_self, depth) = stack.get_mut(top)
-                .and_then(Option::take).ok_or(self.malformed(seed_trait.ty, Bad::StepBound))?;
+            let (cur_tr, cur_self, cur_trait, cur_has_self, depth) = stack
+                .get_mut(top)
+                .and_then(Option::take)
+                .ok_or(self.malformed(seed_trait.ty, Bad::StepBound))?;
             self.step(cur_trait.ty, depth)?;
             // The sole subject-less reference can only be the initial dyn predicate.
             if cur_has_self {
-                if visited.iter().take(vlen).flatten().any(|&(tr, prev)| {
-                    tr == cur_tr && self.alias_side_eq(prev, cur_trait)
-                }) {
+                if visited
+                    .iter()
+                    .take(vlen)
+                    .flatten()
+                    .any(|&(tr, prev)| tr == cur_tr && self.alias_side_eq(prev, cur_trait))
+                {
                     continue;
                 }
-                *visited.get_mut(vlen).ok_or(self.malformed(cur_trait.ty, Bad::StepBound))? = Some((cur_tr, cur_trait));
+                *visited.get_mut(vlen).ok_or(self.malformed(cur_trait.ty, Bad::StepBound))? =
+                    Some((cur_tr, cur_trait));
                 vlen += 1;
             }
             if depth >= MAX_ELAB_DEPTH {
                 return Err(self.malformed(cur_trait.ty, Bad::StepBound));
             }
-            let Some((tenv, views)) = self.trait_env_from_seed(cur_tr, cur_self, cur_trait, cur_has_self)? else {
+            let Some((tenv, views)) =
+                self.trait_env_from_seed(cur_tr, cur_self, cur_trait, cur_has_self)?
+            else {
                 continue;
             };
             for allow_alias in [false, true] {
                 for cv in views {
-                    let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: tenv } };
+                    let c = Side {
+                        ty: cv.col.ty(),
+                        slots: Slots::Sig { col: cv.col.as_slice(), env: tenv },
+                    };
                     if let Some(hit) = probe(self, c, cv.binders, allow_alias)? {
                         return Ok(Some(hit));
                     }
@@ -4937,14 +6040,22 @@ impl<'w, 'c> Walk<'w, 'c> {
             }
             let start = sp;
             for cv in views {
-                let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: tenv } };
+                let c = Side {
+                    ty: cv.col.ty(),
+                    slots: Slots::Sig { col: cv.col.as_slice(), env: tenv },
+                };
                 let Some((ct, c_own, ckids, c_self)) = self.trait_candidate(c)? else { continue };
                 if self.erased_sides(c_self, subject)
                     || self.erased_sides(c_self, cur_self)
-                    || sub_chain.iter().take(sub_clen).flatten().any(|&a| self.erased_sides(c_self, a))
+                    || sub_chain
+                        .iter()
+                        .take(sub_clen)
+                        .flatten()
+                        .any(|&a| self.erased_sides(c_self, a))
                 {
                     let c = self.instantiate_clause_side(c, cv.binders)?;
-                    let (_, crest) = c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
+                    let (_, crest) =
+                        c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
                     let (c_self, _) = self.kid(c, &ckids, crest, 0)?;
                     *stack.get_mut(sp).ok_or(self.malformed(c.ty, Bad::StepBound))? =
                         Some((ct, c_self, c, true, depth + 1));
@@ -4966,7 +6077,10 @@ impl<'w, 'c> Walk<'w, 'c> {
     ///
     /// A normalization of an ancestor that is refused but not rigid is passed up
     /// ([`Walk::try_normalize_subject_flag`]).
-    fn alias_self_chain(&mut self, subject: Side<'c>) -> Result<([Option<Side<'c>>; 16], usize), Refused> {
+    fn alias_self_chain(
+        &mut self,
+        subject: Side<'c>,
+    ) -> Result<([Option<Side<'c>>; 16], usize), Refused> {
         let mut out: [Option<Side<'c>>; 16] = [None; 16];
         let mut len = 0usize;
         let mut queue: [Option<Side<'c>>; 16] = [None; 16];
@@ -4984,13 +6098,20 @@ impl<'w, 'c> Walk<'w, 'c> {
             // alongside `RpcNodeCoreFor<N>: TempoEthApiBounds`), then `X` (`RpcNodeCoreFor<N>`)
             // is also an ancestor whose trait bounds constrain `cur` even after `blaze-typeck`
             // normalized `<X as Tr>::Assoc` to `cur` in body types.
-            if self.erased_norm_depth == 0 && matches!(self.node(cur), Ok(PNode::Alias { .. } | PNode::Param(_))) {
+            if self.erased_norm_depth == 0
+                && matches!(self.node(cur), Ok(PNode::Alias { .. } | PNode::Param(_)))
+            {
                 if let Some(oenv) = self.envs.owner_env() {
                     let owner: &'c dyn Owner = self.owner;
                     let clauses = owner.clauses();
                     for cv in clauses {
-                        let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
-                        if !matches!(self.node(c), Ok(PNode::ExProj { .. })) || self.fits(c).is_err() {
+                        let c = Side {
+                            ty: cv.col.ty(),
+                            slots: Slots::Sig { col: cv.col.as_slice(), env: oenv },
+                        };
+                        if !matches!(self.node(c), Ok(PNode::ExProj { .. }))
+                            || self.fits(c).is_err()
+                        {
                             continue;
                         }
                         let c_own = self.own(c)?;
@@ -4998,7 +6119,8 @@ impl<'w, 'c> Walk<'w, 'c> {
                         if ckids.len() < 2 {
                             continue;
                         }
-                        let (_, rest) = c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
+                        let (_, rest) =
+                            c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
                         let (c_self, mut crest) = self.kid(c, &ckids, rest, 0)?;
                         let mut term = None;
                         for k in 1..ckids.len() {
@@ -5016,7 +6138,9 @@ impl<'w, 'c> Walk<'w, 'c> {
                             continue;
                         }
                         let Ok(Resolved::Side(c_self)) = self.resolve(c_self) else { continue };
-                        if out.iter().take(len).flatten().any(|&prev| prev.ty == c_self.ty && Self::env_of(prev) == Self::env_of(c_self)) {
+                        if out.iter().take(len).flatten().any(|&prev| {
+                            prev.ty == c_self.ty && Self::env_of(prev) == Self::env_of(c_self)
+                        }) {
                             continue;
                         }
                         if let Some(slot) = out.get_mut(len) {
@@ -5047,7 +6171,10 @@ impl<'w, 'c> Walk<'w, 'c> {
                 *slot = Some(inner);
                 qtail += 1;
             }
-            if self.erased_norm_depth == 0 && matches!(self.node(inner), Ok(PNode::Alias { .. })) && self.fits(inner).is_ok() {
+            if self.erased_norm_depth == 0
+                && matches!(self.node(inner), Ok(PNode::Alias { .. }))
+                && self.fits(inner).is_ok()
+            {
                 let (norm, did) = self.try_normalize_subject_flag(inner, 0)?;
                 if did {
                     if let Some(slot) = out.get_mut(len) {
@@ -5066,7 +6193,13 @@ impl<'w, 'c> Walk<'w, 'c> {
 
     /// Bind an opaque type's defining-item env from a clause whose child 0 is `Opaque(op_key, ..)`
     /// or a projection `Alias` whose self-chain reaches `Opaque(op_key, ..)`.
-    fn opaque_clause_side(&mut self, cv: &blaze_typeck::region_facts::ClauseView<'c>, op_lts: u32, subject: Side<'c>, op_key: ItemKey) -> Result<Option<Side<'c>>, Refused> {
+    fn opaque_clause_side(
+        &mut self,
+        cv: &blaze_typeck::region_facts::ClauseView<'c>,
+        op_lts: u32,
+        subject: Side<'c>,
+        op_key: ItemKey,
+    ) -> Result<Option<Side<'c>>, Refused> {
         let sub_kids = self.kids_of(subject)?;
         let env_mark = self.envs.len();
         let Some(oenv) = self.envs.impl_env(op_lts, sub_kids.len()) else { return Ok(None) };
@@ -5092,7 +6225,13 @@ impl<'w, 'c> Walk<'w, 'c> {
             c0
         } else {
             let (chain, clen) = self.alias_self_chain(c0)?;
-            let Some(found) = chain.iter().take(clen).flatten().copied().find(|&a| matches!(self.node(a), Ok(PNode::Opaque(k, _)) if k == op_key)) else {
+            let Some(found) = chain
+                .iter()
+                .take(clen)
+                .flatten()
+                .copied()
+                .find(|&a| matches!(self.node(a), Ok(PNode::Opaque(k, _)) if k == op_key))
+            else {
                 self.truncate_envs(env_mark);
                 return Ok(None);
             };
@@ -5124,10 +6263,18 @@ impl<'w, 'c> Walk<'w, 'c> {
         };
         for allow_alias in [false, true] {
             for cv in views {
-                if matches!(self.sig_types.node(cv.col.ty()), Ok(PNode::ExTrait(ct, _)) if ct == trait_) {
+                if matches!(self.sig_types.node(cv.col.ty()), Ok(PNode::ExTrait(ct, _)) if ct == trait_)
+                {
                     let env_mark = self.envs.len();
                     let hit = match self.opaque_clause_side(cv, op_lts, op_side, op_key)? {
-                        Some(c) => self.match_trait_clause(c, 0, subject, trait_ref, has_subject, allow_alias)?,
+                        Some(c) => self.match_trait_clause(
+                            c,
+                            0,
+                            subject,
+                            trait_ref,
+                            has_subject,
+                            allow_alias,
+                        )?,
                         None => false,
                     };
                     self.truncate_envs(env_mark);
@@ -5172,10 +6319,20 @@ impl<'w, 'c> Walk<'w, 'c> {
         };
         for allow_alias in [false, true] {
             for cv in views {
-                if matches!(self.sig_types.node(cv.col.ty()), Ok(PNode::ExProj { trait_: ct, name: cn, .. }) if ct == trait_ && cn == name) {
+                if matches!(self.sig_types.node(cv.col.ty()), Ok(PNode::ExProj { trait_: ct, name: cn, .. }) if ct == trait_ && cn == name)
+                {
                     let env_mark = self.envs.len();
                     if let Some(c) = self.opaque_clause_side(cv, op_lts, op_side, op_key)? {
-                        if let Some(term) = self.match_proj_clause(c, 0, subject, want, want_arg_count, trait_, name, allow_alias)? {
+                        if let Some(term) = self.match_proj_clause(
+                            c,
+                            0,
+                            subject,
+                            want,
+                            want_arg_count,
+                            trait_,
+                            name,
+                            allow_alias,
+                        )? {
                             return Ok(Some(term));
                         }
                     }
@@ -5188,7 +6345,17 @@ impl<'w, 'c> Walk<'w, 'c> {
                 let env_mark = self.envs.len();
                 if let Some(c) = self.opaque_clause_side(cv, op_lts, op_side, op_key)? {
                     let c_self = self.clause_subject(c)?;
-                    if let Some(term) = self.elaborate_for_proj(ct, c_self, c, true, want, want_arg_count, subject, trait_, name)? {
+                    if let Some(term) = self.elaborate_for_proj(
+                        ct,
+                        c_self,
+                        c,
+                        true,
+                        want,
+                        want_arg_count,
+                        subject,
+                        trait_,
+                        name,
+                    )? {
                         return Ok(Some(term));
                     }
                 }
@@ -5201,20 +6368,30 @@ impl<'w, 'c> Walk<'w, 'c> {
     /// Try to prove `subject: trait_ref` from non-impl sources: builtin `Fn*`, caller bounds
     /// (including compound subjects and transitive supertraits), `dyn` object predicates,
     /// `impl Trait` opaque bounds, or associated type trait bounds.
-    fn try_prove_trait_non_impl(&mut self, subject: Side<'c>, trait_ref: Side<'c>, has_subject: bool, trait_: ItemKey) -> Result<bool, Refused> {
+    fn try_prove_trait_non_impl(
+        &mut self,
+        subject: Side<'c>,
+        trait_ref: Side<'c>,
+        has_subject: bool,
+        trait_: ItemKey,
+    ) -> Result<bool, Refused> {
         // 1. Builtin `Fn` / `FnMut` / `FnOnce` on `FnPtr`, caller `Closure`, or `FnDef`.
         if self.selected.is_fn_trait(trait_) {
             let own = self.own(trait_ref)?;
             let kids = self.kids_of(trait_ref)?;
             let arg_idx = u32::from(has_subject);
             if kids.len() == arg_idx + 1 {
-                let (_, mut rest) = trait_ref.slots.split(own).ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+                let (_, mut rest) = trait_ref
+                    .slots
+                    .split(own)
+                    .ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
                 if has_subject {
                     let (_, r0) = self.kid(trait_ref, &kids, rest, 0)?;
                     rest = r0;
                 }
                 let (args_tuple, _) = self.kid(trait_ref, &kids, rest, arg_idx)?;
-                if self.builtin_fn_trait(subject, args_tuple, None, trait_, trait_ref.ty)?.is_some() {
+                if self.builtin_fn_trait(subject, args_tuple, None, trait_, trait_ref.ty)?.is_some()
+                {
                     return Ok(true);
                 }
             }
@@ -5243,7 +6420,14 @@ impl<'w, 'c> Walk<'w, 'c> {
             if t_own == SlotCount::new(1) && non_self == 0 && s_own == SlotCount::new(1) {
                 let a = self.slot(trait_ref, 0)?;
                 let o = self.slot(subject, 0)?;
-                self.pair(trait_ref.ty, a, o, Variance::In, Self::env_of(trait_ref), Self::env_of(subject))?;
+                self.pair(
+                    trait_ref.ty,
+                    a,
+                    o,
+                    Variance::In,
+                    Self::env_of(trait_ref),
+                    Self::env_of(subject),
+                )?;
                 return Ok(true);
             }
         }
@@ -5255,7 +6439,10 @@ impl<'w, 'c> Walk<'w, 'c> {
         if clauses.is_empty() {
             if let PNode::Param(p) = self.node(subject)? {
                 if let Some(bound) = owner.bound(p, trait_) {
-                    let env = self.envs.owner_env().ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
+                    let env = self
+                        .envs
+                        .owner_env()
+                        .ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
                     let b = Side { ty: bound.ty, slots: Slots::Sig { col: bound.col, env } };
                     if matches!(self.node(trait_ref)?, PNode::ExAuto(_)) {
                         return self.match_trait_clause(b, 0, subject, trait_ref, false, false);
@@ -5271,21 +6458,43 @@ impl<'w, 'c> Walk<'w, 'c> {
             let oenv = self.envs.owner_env().ok_or(self.malformed(trait_ref.ty, Bad::StepBound))?;
             for allow_alias in [false, true] {
                 for cv in clauses {
-                    let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
-                    if self.match_trait_clause(c, cv.binders, subject, trait_ref, has_subject, allow_alias)? {
+                    let c = Side {
+                        ty: cv.col.ty(),
+                        slots: Slots::Sig { col: cv.col.as_slice(), env: oenv },
+                    };
+                    if self.match_trait_clause(
+                        c,
+                        cv.binders,
+                        subject,
+                        trait_ref,
+                        has_subject,
+                        allow_alias,
+                    )? {
                         return Ok(true);
                     }
                 }
             }
             for cv in clauses {
-                let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
+                let c = Side {
+                    ty: cv.col.ty(),
+                    slots: Slots::Sig { col: cv.col.as_slice(), env: oenv },
+                };
                 let Some((ct, c_own, ckids, c_self)) = self.trait_candidate(c)? else { continue };
                 if self.erased_sides(c_self, subject) {
                     let env_mark = self.envs.len();
                     let c = self.instantiate_clause_side(c, cv.binders)?;
-                    let (_, crest) = c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
+                    let (_, crest) =
+                        c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
                     let (c_self, _) = self.kid(c, &ckids, crest, 0)?;
-                    let hit = self.elaborate_for_trait(ct, c_self, c, true, subject, trait_ref, has_subject)?;
+                    let hit = self.elaborate_for_trait(
+                        ct,
+                        c_self,
+                        c,
+                        true,
+                        subject,
+                        trait_ref,
+                        has_subject,
+                    )?;
                     self.truncate_envs(env_mark);
                     if hit {
                         return Ok(true);
@@ -5299,14 +6508,28 @@ impl<'w, 'c> Walk<'w, 'c> {
             for root_opt in roots.iter().take(rlen) {
                 let Some(root_self) = *root_opt else { continue };
                 for cv in clauses {
-                    let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
-                    let Some((ct, c_own, ckids, c_self)) = self.trait_candidate(c)? else { continue };
+                    let c = Side {
+                        ty: cv.col.ty(),
+                        slots: Slots::Sig { col: cv.col.as_slice(), env: oenv },
+                    };
+                    let Some((ct, c_own, ckids, c_self)) = self.trait_candidate(c)? else {
+                        continue;
+                    };
                     if self.erased_sides(c_self, root_self) {
                         let env_mark = self.envs.len();
                         let c = self.instantiate_clause_side(c, cv.binders)?;
-                        let (_, crest) = c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
+                        let (_, crest) =
+                            c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
                         let (c_self, _) = self.kid(c, &ckids, crest, 0)?;
-                        let hit = self.elaborate_for_trait(ct, c_self, c, true, subject, trait_ref, has_subject)?;
+                        let hit = self.elaborate_for_trait(
+                            ct,
+                            c_self,
+                            c,
+                            true,
+                            subject,
+                            trait_ref,
+                            has_subject,
+                        )?;
                         self.truncate_envs(env_mark);
                         if hit {
                             return Ok(true);
@@ -5322,32 +6545,56 @@ impl<'w, 'c> Walk<'w, 'c> {
                 let s_own = self.own(subject)?;
                 let skids = self.kids_of(subject)?;
                 for allow_alias in [false, true] {
-                    let (_, mut srest) = subject.slots.split(s_own).ok_or(self.malformed(subject.ty, Bad::StepBound))?;
+                    let (_, mut srest) = subject
+                        .slots
+                        .split(s_own)
+                        .ok_or(self.malformed(subject.ty, Bad::StepBound))?;
                     for k in 0..skids.len() {
                         let (pred, sr) = self.kid(subject, &skids, srest, k)?;
                         srest = sr;
                         let node = self.node(pred)?;
                         if matches!(node, PNode::ExAuto(at) if at == trait_)
                             || (matches!(node, PNode::ExTrait(pt, _) if pt == trait_)
-                                && self.match_trait_no_self(pred, trait_ref, has_subject, allow_alias)?)
+                                && self.match_trait_no_self(
+                                    pred,
+                                    trait_ref,
+                                    has_subject,
+                                    allow_alias,
+                                )?)
                         {
                             return Ok(true);
                         }
                     }
                 }
-                let (_, mut srest) = subject.slots.split(s_own).ok_or(self.malformed(subject.ty, Bad::StepBound))?;
+                let (_, mut srest) =
+                    subject.slots.split(s_own).ok_or(self.malformed(subject.ty, Bad::StepBound))?;
                 for k in 0..skids.len() {
                     let (pred, sr) = self.kid(subject, &skids, srest, k)?;
                     srest = sr;
                     if let PNode::ExTrait(pt, _) = self.node(pred)? {
-                        if self.elaborate_for_trait(pt, subject, pred, false, subject, trait_ref, has_subject)? {
+                        if self.elaborate_for_trait(
+                            pt,
+                            subject,
+                            pred,
+                            false,
+                            subject,
+                            trait_ref,
+                            has_subject,
+                        )? {
                             return Ok(true);
                         }
                     }
                 }
             }
             SubjectBounds::Opaque(op_key) => {
-                if self.try_prove_from_opaque_clauses(op_key, subject, subject, trait_ref, has_subject, trait_)? {
+                if self.try_prove_from_opaque_clauses(
+                    op_key,
+                    subject,
+                    subject,
+                    trait_ref,
+                    has_subject,
+                    trait_,
+                )? {
                     return Ok(true);
                 }
             }
@@ -5357,7 +6604,17 @@ impl<'w, 'c> Walk<'w, 'c> {
                 // `type Structural: UniqueSet`) first, then the trait's own clauses.
                 for source in [selected.assoc_clauses(at, name)??, selected.trait_clauses(at)??] {
                     if let Some((at_lts, views)) = source {
-                        if !views.is_empty() && self.fits(subject).is_ok() && self.try_prove_from_alias_clauses(at_lts, views, subject, subject, trait_ref, has_subject)? {
+                        if !views.is_empty()
+                            && self.fits(subject).is_ok()
+                            && self.try_prove_from_alias_clauses(
+                                at_lts,
+                                views,
+                                subject,
+                                subject,
+                                trait_ref,
+                                has_subject,
+                            )?
+                        {
                             return Ok(true);
                         }
                     }
@@ -5369,14 +6626,34 @@ impl<'w, 'c> Walk<'w, 'c> {
                 for anc in chain.iter().take(clen).flatten().copied() {
                     match SubjectBounds::of(self.node(anc)?) {
                         SubjectBounds::Opaque(op_key) => {
-                            if self.try_prove_from_opaque_clauses(op_key, anc, subject, trait_ref, has_subject, trait_)? {
+                            if self.try_prove_from_opaque_clauses(
+                                op_key,
+                                anc,
+                                subject,
+                                trait_ref,
+                                has_subject,
+                                trait_,
+                            )? {
                                 return Ok(true);
                             }
                         }
                         SubjectBounds::Alias(aat, aname) => {
-                            for source in [selected.assoc_clauses(aat, aname)??, selected.trait_clauses(aat)??] {
+                            for source in [
+                                selected.assoc_clauses(aat, aname)??,
+                                selected.trait_clauses(aat)??,
+                            ] {
                                 if let Some((at_lts, views)) = source {
-                                    if !views.is_empty() && self.fits(anc).is_ok() && self.try_prove_from_alias_clauses(at_lts, views, anc, subject, trait_ref, has_subject)? {
+                                    if !views.is_empty()
+                                        && self.fits(anc).is_ok()
+                                        && self.try_prove_from_alias_clauses(
+                                            at_lts,
+                                            views,
+                                            anc,
+                                            subject,
+                                            trait_ref,
+                                            has_subject,
+                                        )?
+                                    {
                                         return Ok(true);
                                     }
                                 }
@@ -5401,21 +6678,35 @@ impl<'w, 'c> Walk<'w, 'c> {
         has_subject: bool,
     ) -> Result<bool, Refused> {
         let env_mark = self.envs.len();
-        let Some(aenv) = self.bind_trait_seed(at_lts, alias_side, alias_side, true)? else { return Ok(false) };
+        let Some(aenv) = self.bind_trait_seed(at_lts, alias_side, alias_side, true)? else {
+            return Ok(false);
+        };
         for allow_alias in [false, true] {
             for cv in views {
-                let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: aenv } };
-                if self.match_trait_clause(c, cv.binders, subject, trait_ref, has_subject, allow_alias)? {
+                let c = Side {
+                    ty: cv.col.ty(),
+                    slots: Slots::Sig { col: cv.col.as_slice(), env: aenv },
+                };
+                if self.match_trait_clause(
+                    c,
+                    cv.binders,
+                    subject,
+                    trait_ref,
+                    has_subject,
+                    allow_alias,
+                )? {
                     return Ok(true);
                 }
             }
         }
         for cv in views {
-            let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: aenv } };
+            let c =
+                Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: aenv } };
             let Some((ct, c_own, ckids, c_self)) = self.trait_candidate(c)? else { continue };
             if self.erased_sides(c_self, alias_side) || self.erased_sides(c_self, subject) {
                 let c = self.instantiate_clause_side(c, cv.binders)?;
-                let (_, crest) = c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
+                let (_, crest) =
+                    c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
                 let (c_self, _) = self.kid(c, &ckids, crest, 0)?;
                 if self.elaborate_for_trait(ct, c_self, c, true, subject, trait_ref, has_subject)? {
                     return Ok(true);
@@ -5428,12 +6719,20 @@ impl<'w, 'c> Walk<'w, 'c> {
 
     /// Slice the trailing `count(output)` output slots off an async-block
     /// `PNode::Future(_, output, _)` (`SLOTS` layout: capture slots first, then `output`'s slots).
-    fn future_output_side(&self, at: PTy, subject: Side<'c>, output: PTy) -> Result<Side<'c>, Refused> {
+    fn future_output_side(
+        &self,
+        at: PTy,
+        subject: Side<'c>,
+        output: PTy,
+    ) -> Result<Side<'c>, Refused> {
         self.fits(subject)?;
         let n = self.tab(subject.slots).count(output).map_err(|u| self.count_err(u))?;
         let total = subject.slots.len().ok_or(self.malformed(at, Bad::StepBound))?;
-        let cap_len = total.checked_sub(n).ok_or(self.malformed(at, Bad::ColumnLength { want: n, got: total }))?;
-        let (_, out_slots) = subject.slots.split(cap_len).ok_or(self.malformed(at, Bad::StepBound))?;
+        let cap_len = total
+            .checked_sub(n)
+            .ok_or(self.malformed(at, Bad::ColumnLength { want: n, got: total }))?;
+        let (_, out_slots) =
+            subject.slots.split(cap_len).ok_or(self.malformed(at, Bad::StepBound))?;
         Ok(Side { ty: output, slots: out_slots })
     }
 
@@ -5464,10 +6763,13 @@ impl<'w, 'c> Walk<'w, 'c> {
         if want_arg_count == 1 {
             if let PNode::Future(_, output, _) = self.node(subject)? {
                 if name == blaze_typeck::Name::of("Output")
-                    && (self.selected.is_future_trait(trait_) || self.selected.is_into_future_trait(trait_))
+                    && (self.selected.is_future_trait(trait_)
+                        || self.selected.is_into_future_trait(trait_))
                 {
                     return Ok(Some(self.future_output_side(want.ty, subject, output)?));
-                } else if name == blaze_typeck::Name::of("IntoFuture") && self.selected.is_into_future_trait(trait_) {
+                } else if name == blaze_typeck::Name::of("IntoFuture")
+                    && self.selected.is_into_future_trait(trait_)
+                {
                     return Ok(Some(subject));
                 }
             }
@@ -5478,9 +6780,19 @@ impl<'w, 'c> Walk<'w, 'c> {
         if clauses.is_empty() {
             if let PNode::Param(p) = self.node(subject)? {
                 if let Some(bound) = owner.proj_bound(p, trait_, name) {
-                    let env = self.envs.owner_env().ok_or(self.malformed(want.ty, Bad::StepBound))?;
+                    let env =
+                        self.envs.owner_env().ok_or(self.malformed(want.ty, Bad::StepBound))?;
                     let b = Side { ty: bound.ty, slots: Slots::Sig { col: bound.col, env } };
-                    if let Some(term) = self.match_proj_clause(b, 0, subject, want, want_arg_count, trait_, name, false)? {
+                    if let Some(term) = self.match_proj_clause(
+                        b,
+                        0,
+                        subject,
+                        want,
+                        want_arg_count,
+                        trait_,
+                        name,
+                        false,
+                    )? {
                         return Ok(Some(term));
                     }
                 }
@@ -5491,21 +6803,47 @@ impl<'w, 'c> Walk<'w, 'c> {
             let oenv = self.envs.owner_env().ok_or(self.malformed(want.ty, Bad::StepBound))?;
             for allow_alias in [false, true] {
                 for cv in clauses {
-                    let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
-                    if let Some(term) = self.match_proj_clause(c, cv.binders, subject, want, want_arg_count, trait_, name, allow_alias)? {
+                    let c = Side {
+                        ty: cv.col.ty(),
+                        slots: Slots::Sig { col: cv.col.as_slice(), env: oenv },
+                    };
+                    if let Some(term) = self.match_proj_clause(
+                        c,
+                        cv.binders,
+                        subject,
+                        want,
+                        want_arg_count,
+                        trait_,
+                        name,
+                        allow_alias,
+                    )? {
                         return Ok(Some(term));
                     }
                 }
             }
             for cv in clauses {
-                let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
+                let c = Side {
+                    ty: cv.col.ty(),
+                    slots: Slots::Sig { col: cv.col.as_slice(), env: oenv },
+                };
                 let Some((ct, c_own, ckids, c_self)) = self.trait_candidate(c)? else { continue };
                 if self.erased_sides(c_self, subject) {
                     let env_mark = self.envs.len();
                     let c = self.instantiate_clause_side(c, cv.binders)?;
-                    let (_, crest) = c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
+                    let (_, crest) =
+                        c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
                     let (c_self, _) = self.kid(c, &ckids, crest, 0)?;
-                    if let Some(term) = self.elaborate_for_proj(ct, c_self, c, true, want, want_arg_count, subject, trait_, name)? {
+                    if let Some(term) = self.elaborate_for_proj(
+                        ct,
+                        c_self,
+                        c,
+                        true,
+                        want,
+                        want_arg_count,
+                        subject,
+                        trait_,
+                        name,
+                    )? {
                         return Ok(Some(term));
                     }
                     self.truncate_envs(env_mark);
@@ -5515,14 +6853,30 @@ impl<'w, 'c> Walk<'w, 'c> {
             for root_opt in roots.iter().take(rlen) {
                 let Some(root_self) = *root_opt else { continue };
                 for cv in clauses {
-                    let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: oenv } };
-                    let Some((ct, c_own, ckids, c_self)) = self.trait_candidate(c)? else { continue };
+                    let c = Side {
+                        ty: cv.col.ty(),
+                        slots: Slots::Sig { col: cv.col.as_slice(), env: oenv },
+                    };
+                    let Some((ct, c_own, ckids, c_self)) = self.trait_candidate(c)? else {
+                        continue;
+                    };
                     if self.erased_sides(c_self, root_self) {
                         let env_mark = self.envs.len();
                         let c = self.instantiate_clause_side(c, cv.binders)?;
-                        let (_, crest) = c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
+                        let (_, crest) =
+                            c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
                         let (c_self, _) = self.kid(c, &ckids, crest, 0)?;
-                        if let Some(term) = self.elaborate_for_proj(ct, c_self, c, true, want, want_arg_count, subject, trait_, name)? {
+                        if let Some(term) = self.elaborate_for_proj(
+                            ct,
+                            c_self,
+                            c,
+                            true,
+                            want,
+                            want_arg_count,
+                            subject,
+                            trait_,
+                            name,
+                        )? {
                             return Ok(Some(term));
                         }
                         self.truncate_envs(env_mark);
@@ -5540,7 +6894,10 @@ impl<'w, 'c> Walk<'w, 'c> {
                 let wkids = self.kids_of(want)?;
                 let non_self = want_arg_count.saturating_sub(1);
                 for allow_alias in [false, true] {
-                    let (_, mut srest) = subject.slots.split(s_own).ok_or(self.malformed(subject.ty, Bad::StepBound))?;
+                    let (_, mut srest) = subject
+                        .slots
+                        .split(s_own)
+                        .ok_or(self.malformed(subject.ty, Bad::StepBound))?;
                     for k in 0..skids.len() {
                         let (pred, sr) = self.kid(subject, &skids, srest, k)?;
                         srest = sr;
@@ -5552,8 +6909,14 @@ impl<'w, 'c> Walk<'w, 'c> {
                             if p_own == w_own && pkids.len().checked_sub(1) == Some(non_self) {
                                 let mut same = true;
                                 if non_self > 0 {
-                                    let (_, mut pr0) = pred.slots.split(p_own).ok_or(self.malformed(pred.ty, Bad::StepBound))?;
-                                    let (_, wr0) = want.slots.split(w_own).ok_or(self.malformed(want.ty, Bad::StepBound))?;
+                                    let (_, mut pr0) = pred
+                                        .slots
+                                        .split(p_own)
+                                        .ok_or(self.malformed(pred.ty, Bad::StepBound))?;
+                                    let (_, wr0) = want
+                                        .slots
+                                        .split(w_own)
+                                        .ok_or(self.malformed(want.ty, Bad::StepBound))?;
                                     let (_, mut wr1) = self.kid(want, &wkids, wr0, 0)?;
                                     for j in 0..non_self {
                                         let (Ok((pa, pr)), Ok((wa, wr))) = (
@@ -5574,17 +6937,36 @@ impl<'w, 'c> Walk<'w, 'c> {
                                 if same {
                                     for j in 0..w_own.get() {
                                         let (x, y) = (self.slot(pred, j)?, self.slot(want, j)?);
-                                        self.pair(want.ty, x, y, Variance::In, Self::env_of(pred), Self::env_of(want))?;
+                                        self.pair(
+                                            want.ty,
+                                            x,
+                                            y,
+                                            Variance::In,
+                                            Self::env_of(pred),
+                                            Self::env_of(want),
+                                        )?;
                                     }
-                                    let (_, mut prest) = pred.slots.split(p_own).ok_or(self.malformed(pred.ty, Bad::StepBound))?;
-                                    let (_, wrest0) = want.slots.split(w_own).ok_or(self.malformed(want.ty, Bad::StepBound))?;
+                                    let (_, mut prest) = pred
+                                        .slots
+                                        .split(p_own)
+                                        .ok_or(self.malformed(pred.ty, Bad::StepBound))?;
+                                    let (_, wrest0) = want
+                                        .slots
+                                        .split(w_own)
+                                        .ok_or(self.malformed(want.ty, Bad::StepBound))?;
                                     let (_, mut wrest) = self.kid(want, &wkids, wrest0, 0)?;
                                     for j in 0..non_self {
                                         let (p, pr) = self.kid(pred, &pkids, prest, j)?;
                                         let (w, wr) = self.kid(want, &wkids, wrest, j + 1)?;
                                         prest = pr;
                                         wrest = wr;
-                                        self.walk_with_binder(p, w, Variance::In, BinderCtx::Clause, 1)?;
+                                        self.walk_with_binder(
+                                            p,
+                                            w,
+                                            Variance::In,
+                                            BinderCtx::Clause,
+                                            1,
+                                        )?;
                                     }
                                     let (term, _) = self.kid(pred, &pkids, prest, non_self)?;
                                     return Ok(Some(term));
@@ -5593,19 +6975,38 @@ impl<'w, 'c> Walk<'w, 'c> {
                         }
                     }
                 }
-                let (_, mut srest) = subject.slots.split(s_own).ok_or(self.malformed(subject.ty, Bad::StepBound))?;
+                let (_, mut srest) =
+                    subject.slots.split(s_own).ok_or(self.malformed(subject.ty, Bad::StepBound))?;
                 for k in 0..skids.len() {
                     let (pred, sr) = self.kid(subject, &skids, srest, k)?;
                     srest = sr;
                     if let PNode::ExTrait(pt, _) = self.node(pred)? {
-                        if let Some(term) = self.elaborate_for_proj(pt, subject, pred, false, want, want_arg_count, subject, trait_, name)? {
+                        if let Some(term) = self.elaborate_for_proj(
+                            pt,
+                            subject,
+                            pred,
+                            false,
+                            want,
+                            want_arg_count,
+                            subject,
+                            trait_,
+                            name,
+                        )? {
                             return Ok(Some(term));
                         }
                     }
                 }
             }
             SubjectBounds::Opaque(op_key) => {
-                if let Some(term) = self.try_normalize_from_opaque_clauses(op_key, subject, want, want_arg_count, subject, trait_, name)? {
+                if let Some(term) = self.try_normalize_from_opaque_clauses(
+                    op_key,
+                    subject,
+                    want,
+                    want_arg_count,
+                    subject,
+                    trait_,
+                    name,
+                )? {
                     return Ok(Some(term));
                 }
             }
@@ -5614,7 +7015,16 @@ impl<'w, 'c> Walk<'w, 'c> {
                 for source in [selected.assoc_clauses(at, an)??, selected.trait_clauses(at)??] {
                     if let Some((at_lts, views)) = source {
                         if !views.is_empty() && self.fits(subject).is_ok() {
-                            if let Some(term) = self.try_normalize_from_alias_clauses(at_lts, views, subject, subject, want, want_arg_count, trait_, name)? {
+                            if let Some(term) = self.try_normalize_from_alias_clauses(
+                                at_lts,
+                                views,
+                                subject,
+                                subject,
+                                want,
+                                want_arg_count,
+                                trait_,
+                                name,
+                            )? {
                                 return Ok(Some(term));
                             }
                         }
@@ -5624,15 +7034,35 @@ impl<'w, 'c> Walk<'w, 'c> {
                 for anc in chain.iter().take(clen).flatten().copied() {
                     match SubjectBounds::of(self.node(anc)?) {
                         SubjectBounds::Opaque(op_key) => {
-                            if let Some(term) = self.try_normalize_from_opaque_clauses(op_key, anc, want, want_arg_count, subject, trait_, name)? {
+                            if let Some(term) = self.try_normalize_from_opaque_clauses(
+                                op_key,
+                                anc,
+                                want,
+                                want_arg_count,
+                                subject,
+                                trait_,
+                                name,
+                            )? {
                                 return Ok(Some(term));
                             }
                         }
                         SubjectBounds::Alias(anc_tr, anc_name) => {
-                            for source in [selected.assoc_clauses(anc_tr, anc_name)??, selected.trait_clauses(anc_tr)??] {
+                            for source in [
+                                selected.assoc_clauses(anc_tr, anc_name)??,
+                                selected.trait_clauses(anc_tr)??,
+                            ] {
                                 if let Some((at_lts, views)) = source {
                                     if !views.is_empty() && self.fits(anc).is_ok() {
-                                        if let Some(term) = self.try_normalize_from_alias_clauses(at_lts, views, anc, subject, want, want_arg_count, trait_, name)? {
+                                        if let Some(term) = self.try_normalize_from_alias_clauses(
+                                            at_lts,
+                                            views,
+                                            anc,
+                                            subject,
+                                            want,
+                                            want_arg_count,
+                                            trait_,
+                                            name,
+                                        )? {
                                             return Ok(Some(term));
                                         }
                                     }
@@ -5660,23 +7090,49 @@ impl<'w, 'c> Walk<'w, 'c> {
         name: blaze_typeck::Name,
     ) -> Result<Option<Side<'c>>, Refused> {
         let env_mark = self.envs.len();
-        let Some(aenv) = self.bind_trait_seed(at_lts, alias_side, alias_side, true)? else { return Ok(None) };
+        let Some(aenv) = self.bind_trait_seed(at_lts, alias_side, alias_side, true)? else {
+            return Ok(None);
+        };
         for allow_alias in [false, true] {
             for cv in views {
-                let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: aenv } };
-                if let Some(term) = self.match_proj_clause(c, cv.binders, subject, want, want_arg_count, trait_, name, allow_alias)? {
+                let c = Side {
+                    ty: cv.col.ty(),
+                    slots: Slots::Sig { col: cv.col.as_slice(), env: aenv },
+                };
+                if let Some(term) = self.match_proj_clause(
+                    c,
+                    cv.binders,
+                    subject,
+                    want,
+                    want_arg_count,
+                    trait_,
+                    name,
+                    allow_alias,
+                )? {
                     return Ok(Some(term));
                 }
             }
         }
         for cv in views {
-            let c = Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: aenv } };
+            let c =
+                Side { ty: cv.col.ty(), slots: Slots::Sig { col: cv.col.as_slice(), env: aenv } };
             let Some((ct, c_own, ckids, c_self)) = self.trait_candidate(c)? else { continue };
             if self.erased_sides(c_self, alias_side) || self.erased_sides(c_self, subject) {
                 let c = self.instantiate_clause_side(c, cv.binders)?;
-                let (_, crest) = c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
+                let (_, crest) =
+                    c.slots.split(c_own).ok_or(self.malformed(c.ty, Bad::StepBound))?;
                 let (c_self, _) = self.kid(c, &ckids, crest, 0)?;
-                if let Some(term) = self.elaborate_for_proj(ct, c_self, c, true, want, want_arg_count, subject, trait_, name)? {
+                if let Some(term) = self.elaborate_for_proj(
+                    ct,
+                    c_self,
+                    c,
+                    true,
+                    want,
+                    want_arg_count,
+                    subject,
+                    trait_,
+                    name,
+                )? {
                     return Ok(Some(term));
                 }
             }
@@ -5710,12 +7166,26 @@ impl<'w, 'c> Walk<'w, 'c> {
 /// coroutines).
 pub fn head_eq(a: PNode, b: PNode) -> bool {
     match a {
-        PNode::Closure { owner, ordinal, .. } => matches!(b, PNode::Closure { owner: p, ordinal: y, .. } if owner == p && ordinal == y),
-        PNode::Coroutine { owner, ordinal, .. } => matches!(b, PNode::Coroutine { owner: p, ordinal: y, .. } if owner == p && ordinal == y),
+        PNode::Closure { owner, ordinal, .. } => {
+            matches!(b, PNode::Closure { owner: p, ordinal: y, .. } if owner == p && ordinal == y)
+        }
+        PNode::Coroutine { owner, ordinal, .. } => {
+            matches!(b, PNode::Coroutine { owner: p, ordinal: y, .. } if owner == p && ordinal == y)
+        }
         PNode::Future(x, ..) => matches!(b, PNode::Future(y, ..) if x == y),
-        PNode::Bool | PNode::Char | PNode::Str | PNode::Never | PNode::Error
-        | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::ExAuto(_) | PNode::Foreign(_)
-        | PNode::Param(_) | PNode::ConstParam(_) | PNode::ConstValue { .. } => a == b,
+        PNode::Bool
+        | PNode::Char
+        | PNode::Str
+        | PNode::Never
+        | PNode::Error
+        | PNode::Int(_)
+        | PNode::Uint(_)
+        | PNode::Float(_)
+        | PNode::ExAuto(_)
+        | PNode::Foreign(_)
+        | PNode::Param(_)
+        | PNode::ConstParam(_)
+        | PNode::ConstValue { .. } => a == b,
         PNode::Tuple(_) => matches!(b, PNode::Tuple(_)),
         PNode::Union(_) => matches!(b, PNode::Union(_)),
         PNode::Slice(_) => matches!(b, PNode::Slice(_)),
@@ -5732,8 +7202,12 @@ pub fn head_eq(a: PNode, b: PNode) -> bool {
         PNode::Opaque(x, _) => matches!(b, PNode::Opaque(y, _) if x == y),
         PNode::ExTrait(x, _) => matches!(b, PNode::ExTrait(y, _) if x == y),
         PNode::FnPtr(_, h) => matches!(b, PNode::FnPtr(_, g) if h == g),
-        PNode::Alias { trait_: t, name: n, .. } => matches!(b, PNode::Alias { trait_: u, name: m, .. } if t == u && n == m),
-        PNode::ExProj { trait_: t, name: n, .. } => matches!(b, PNode::ExProj { trait_: u, name: m, .. } if t == u && n == m),
+        PNode::Alias { trait_: t, name: n, .. } => {
+            matches!(b, PNode::Alias { trait_: u, name: m, .. } if t == u && n == m)
+        }
+        PNode::ExProj { trait_: t, name: n, .. } => {
+            matches!(b, PNode::ExProj { trait_: u, name: m, .. } if t == u && n == m)
+        }
         PNode::Infer => false,
     }
 }
@@ -5793,10 +7267,13 @@ pub(crate) fn prove_operator_impl<'c, 'k: 'c>(
     let ty = head.trait_ref.ty;
     let env = w.envs.impl_env(head.lifetimes, head.types).ok_or(w.malformed(ty, Bad::StepBound))?;
     let header = Side { ty, slots: Slots::Sig { col: head.trait_ref.col, env } };
-    let PNode::ExTrait(trait_, _) = w.node(header)? else { return Err(w.malformed(ty, Bad::NotOfKind)) };
+    let PNode::ExTrait(trait_, _) = w.node(header)? else {
+        return Err(w.malformed(ty, Bad::NotOfKind));
+    };
     w.fits(header)?;
     let kids = w.kids_of(header)?;
-    let alias = u32::try_from(args.len()).map_err(|cause| w.malformed(ty, Bad::Narrowed { value: args.len(), cause }))?;
+    let alias = u32::try_from(args.len())
+        .map_err(|cause| w.malformed(ty, Bad::Narrowed { value: args.len(), cause }))?;
     if w.own(header)? != SlotCount::ZERO {
         return Err(w.malformed(ty, Bad::NotOfKind));
     }
@@ -5862,7 +7339,13 @@ pub fn relate_sides<'c, 'k: 'c>(
 }
 
 /// Two of the caller's values related under `v` (an assignment, a coercion site's subtyping).
-pub fn relate(cx: &mut Cx<'_, '_>, a: Arg, b: Arg, v: Variance, item: ItemKey) -> Result<(), Refused> {
+pub fn relate(
+    cx: &mut Cx<'_, '_>,
+    a: Arg,
+    b: Arg,
+    v: Variance,
+    item: ItemKey,
+) -> Result<(), Refused> {
     let mut envs: Envs<'_> = Envs::new();
     relate_sides(cx, &mut envs, item, Side::caller(a), Side::caller(b), v)
 }

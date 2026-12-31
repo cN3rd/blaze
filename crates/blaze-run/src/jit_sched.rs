@@ -23,7 +23,6 @@
 //!   non-proactive tier-up requests that fail or exceed capacity emit [`JitEffect::EmitTierUpSkip`]
 //!   so the child frees its `MAX_INFLIGHT_TIERUP` slot without leaking.
 
-
 use core::fmt;
 
 use alloc::{collections::VecDeque, vec::Vec as CapVec};

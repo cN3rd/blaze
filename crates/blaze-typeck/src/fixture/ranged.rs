@@ -72,7 +72,13 @@ impl Bb {
         let start = ordinal(self.segments.len());
         let name = self.ranged_segment(name, generic_args, true);
         let at = ordinal(self.paths.len());
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: 1 }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: 1 },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         let expr = self.e(Expr::Path(PathIdx(at)));
         Ranged { expr, name, first_arg, anchor: None }
     }
@@ -85,7 +91,13 @@ impl Bb {
             name = self.ranged_segment(s, List::EMPTY, false);
         }
         let at = ordinal(self.paths.len());
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         let expr = self.e(Expr::Path(PathIdx(at)));
         Ranged { expr, name, first_arg: None, anchor: None }
     }
@@ -96,7 +108,13 @@ impl Bb {
         let tstart = ordinal(self.segments.len());
         self.ranged_segment(tr, List::EMPTY, false);
         let tpath = ordinal(self.paths.len());
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start: tstart, len: 1 }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start: tstart, len: 1 },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         let start = ordinal(self.segments.len());
         let mut name = Range::default();
         for s in segments {
@@ -105,16 +123,34 @@ impl Bb {
         let at = ordinal(self.paths.len());
         let ty_range = one(ANCHOR_AT + at);
         let anchor = Some(Anchor { ty, trait_: Some(PathIdx(tpath)), ty_range });
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor,
+            inferred_enum: false,
+        });
         let expr = self.e(Expr::Path(PathIdx(at)));
         Ranged { expr, name, first_arg: None, anchor: Some(ty_range) }
     }
 
     /// `receiver.name::<generic_args..>(args..)`, its name and turbofish ranged.
-    pub fn method_ranged(&mut self, receiver: ExprId, name: &str, generic_args: &[PTy], args: &[ExprId]) -> Ranged {
+    pub fn method_ranged(
+        &mut self,
+        receiver: ExprId,
+        name: &str,
+        generic_args: &[PTy],
+        args: &[ExprId],
+    ) -> Ranged {
         let (generic_args, first_arg) = self.ranged_types(generic_args);
         let args = self.exprs_list(args);
-        let expr = self.e(Expr::MethodCall { receiver, name: Name::of(name), generic_args, args, scope: ScopeId(0) });
+        let expr = self.e(Expr::MethodCall {
+            receiver,
+            name: Name::of(name),
+            generic_args,
+            args,
+            scope: ScopeId(0),
+        });
         let r = one(METHOD_NAME_AT + expr.0);
         // Ascending: a call's id is larger than every earlier one's.
         self.method_name_ranges.push((expr, r));

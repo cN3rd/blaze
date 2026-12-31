@@ -223,10 +223,12 @@ impl ValTy {
                 Some(i) => Some(ValTy::Int(i)),
                 None => None,
             },
-            8..=13 | 257..=383 => match UintTy::of_code(if code <= 13 { code - 8 } else { code - 128 }) {
-                Some(u) => Some(ValTy::Uint(u)),
-                None => None,
-            },
+            8..=13 | 257..=383 => {
+                match UintTy::of_code(if code <= 13 { code - 8 } else { code - 128 }) {
+                    Some(u) => Some(ValTy::Uint(u)),
+                    None => None,
+                }
+            }
             _ => None,
         }
     }
@@ -544,7 +546,8 @@ pub struct FnPtrHeader {
 
 impl FnPtrHeader {
     /// `fn(..)`: the safe Rust ABI.
-    pub const RUST: FnPtrHeader = FnPtrHeader { abi: Abi::Rust, safety: Safety::Safe, c_variadic: false };
+    pub const RUST: FnPtrHeader =
+        FnPtrHeader { abi: Abi::Rust, safety: Safety::Safe, c_variadic: false };
 
     /// One byte: the ABI in the low six bits, C-variadic in bit 6, `unsafe` in bit 7 (a key's
     /// and a canonical form's; blaze-typeck's `FnSig` hash already gives bit 6 that meaning).
@@ -724,7 +727,8 @@ impl MarkerTrait {
         }
     }
 
-    pub const ALL: [MarkerTrait; 4] = [MarkerTrait::Sized, MarkerTrait::Copy, MarkerTrait::Send, MarkerTrait::Sync];
+    pub const ALL: [MarkerTrait; 4] =
+        [MarkerTrait::Sized, MarkerTrait::Copy, MarkerTrait::Send, MarkerTrait::Sync];
 }
 
 /// Two bits per marker trait: whether the answer is known, and whether it holds.
@@ -765,40 +769,79 @@ pub enum Constness {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Pred {
     /// `args[0]: trait_<args[1..]>`.
-    Trait { trait_: Def, args: List, polarity: Polarity },
+    Trait {
+        trait_: Def,
+        args: List,
+        polarity: Polarity,
+    },
     /// `alias == term`, `alias` an `Alias` term (`ClauseKind::Projection`, solved by
     /// project_goals/mod.rs): also the goal relating a non-rigid alias emits, with a fresh
     /// variable as `term` (rustc_type_ir relate/solver_relating.rs, the `IsRigid::No` arms).
-    Projection { alias: Ty, term: Ty },
+    Projection {
+        alias: Ty,
+        term: Ty,
+    },
     /// The alias's value is `term`, which is unconstrained when asked
     /// (`PredicateKind::NormalizesTo`, normalizes_to.rs).
-    NormalizesTo { alias: Ty, term: Ty },
+    NormalizesTo {
+        alias: Ty,
+        term: Ty,
+    },
     /// `ty: 'region`: recorded for the borrow checker.
-    TypeOutlives { ty: Ty, region: Ty },
+    TypeOutlives {
+        ty: Ty,
+        region: Ty,
+    },
     /// `'a: 'b`: recorded for the borrow checker.
-    RegionOutlives { a: Ty, b: Ty },
+    RegionOutlives {
+        a: Ty,
+        b: Ty,
+    },
     WellFormed(Ty),
     ConstEvaluatable(Ty),
     /// `a <: b`; stalls while either side is an unresolved type variable.
-    Subtype { a: Ty, b: Ty },
+    Subtype {
+        a: Ty,
+        b: Ty,
+    },
     /// `a` coerces to `b`; stalls as `Subtype`.
-    Coerce { a: Ty, b: Ty },
+    Coerce {
+        a: Ty,
+        b: Ty,
+    },
     DynCompatible(Def),
     /// `args[0]: [const] trait_<args[1..]>`.
-    HostEffect { trait_: Def, args: List, constness: Constness },
+    HostEffect {
+        trait_: Def,
+        args: List,
+        constness: Constness,
+    },
     /// `where const { COND }` (blaze's `blaze_comptime`): the condition `cond`, an anonymous
     /// constant over its item's generics, is `true` at `args`. Decided by the world once every
     /// argument is ground (`Facts::const_holds`); ambiguous while one is an inference variable;
     /// never decided over a generic parameter; never proves two impls disjoint (coherence).
-    ConstHolds { cond: Def, args: List },
+    ConstHolds {
+        cond: Def,
+        args: List,
+    },
     /// `for<F in fields(container)> F: trait_<args_after_self...>`: every field type `F` of the
     /// product type `container` (struct ADT, structural record, or tuple) implements
     /// `trait_<args_after_self...>`, or the bound is assumed in the param env.
-    ForFields { container: Ty, trait_: Def, args_after_self: List },
+    ForFields {
+        container: Ty,
+        trait_: Def,
+        args_after_self: List,
+    },
     /// The const `ct` has type `ty`.
-    ConstArgHasType { ct: Ty, ty: Ty },
+    ConstArgHasType {
+        ct: Ty,
+        ty: Ty,
+    },
     /// Internal to a probe: unify `a` and `b` now (never canonicalized, never a query).
-    Eq { a: Ty, b: Ty },
+    Eq {
+        a: Ty,
+        b: Ty,
+    },
 }
 
 /// Why a nested goal was added (`rustc_type_ir::solve::GoalSource`).
@@ -838,8 +881,13 @@ impl Certainty {
     pub fn or(self, other: Certainty) -> Certainty {
         match (self, other) {
             (Certainty::Yes, x) | (x, Certainty::Yes) => x,
-            (Certainty::Ambiguous, Certainty::Ambiguous | Certainty::Overflow | Certainty::OverflowLimit)
-            | (Certainty::Overflow | Certainty::OverflowLimit, Certainty::Ambiguous) => Certainty::Ambiguous,
+            (
+                Certainty::Ambiguous,
+                Certainty::Ambiguous | Certainty::Overflow | Certainty::OverflowLimit,
+            )
+            | (Certainty::Overflow | Certainty::OverflowLimit, Certainty::Ambiguous) => {
+                Certainty::Ambiguous
+            }
             (Certainty::Overflow, Certainty::Overflow | Certainty::OverflowLimit)
             | (Certainty::OverflowLimit, Certainty::Overflow) => Certainty::Overflow,
             (Certainty::OverflowLimit, Certainty::OverflowLimit) => Certainty::OverflowLimit,
@@ -1088,8 +1136,13 @@ pub const CONST_SLOT: u32 = 1 << 31;
 
 pub(crate) fn is_const(k: TyKind) -> bool {
     matches!(k, TyKind::Bound(_, i) | TyKind::Placeholder(_, i) if i & CONST_SLOT != 0)
-        || matches!(k, TyKind::ConstParam(_) | TyKind::ConstValue(..)
-            | TyKind::Alias(_, AliasKind::Const, ..) | TyKind::Infer(Var { kind: VarKind::Const, .. }))
+        || matches!(
+            k,
+            TyKind::ConstParam(_)
+                | TyKind::ConstValue(..)
+                | TyKind::Alias(_, AliasKind::Const, ..)
+                | TyKind::Infer(Var { kind: VarKind::Const, .. })
+        )
 }
 
 /// Whether a kind is a region.

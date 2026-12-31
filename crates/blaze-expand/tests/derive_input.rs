@@ -14,10 +14,13 @@
 //! "test a_cfg_false_field_goes_with_every_attribute_it_carries ... ok" and
 //! "test a_cfg_attr_leaving_a_false_cfg_drops_the_attributes_before_it ... ok".
 
-
 extern crate alloc;
 
-use alloc::{borrow::ToOwned, string::{String, ToString}, vec::Vec};
+use alloc::{
+    borrow::ToOwned,
+    string::{String, ToString},
+    vec::Vec,
+};
 use blaze_expand::{Delim, Edition, ItemAttrs, TokenKind, TokenStream, lex};
 
 fn tokens(text: &str) -> TokenStream {
@@ -40,7 +43,9 @@ fn show(stream: &TokenStream) -> String {
             TokenKind::Close(Delim::Paren) => ")".to_owned(),
             TokenKind::Close(Delim::Brace) => "}".to_owned(),
             TokenKind::Close(Delim::Bracket) => "]".to_owned(),
-            TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible) => "~".to_owned(),
+            TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible) => {
+                "~".to_owned()
+            }
             TokenKind::Ident { .. } | TokenKind::Literal { .. } => stream.text_of(token).to_owned(),
         });
     }
@@ -63,7 +68,12 @@ fn input(text: &str) -> String {
 /// keeps the attributes before its true `cfg`.
 #[test]
 fn a_cfg_false_field_goes_with_every_attribute_it_carries() {
-    assert_eq!(input("#[derive(X)] struct S { #[a] #[cfg(any())] f: u8, #[cfg(any())] #[b] g: u8, h: u8 }"), "struct S { h : u8 }");
+    assert_eq!(
+        input(
+            "#[derive(X)] struct S { #[a] #[cfg(any())] f: u8, #[cfg(any())] #[b] g: u8, h: u8 }"
+        ),
+        "struct S { h : u8 }"
+    );
     assert_eq!(
         input(
             "#[derive(clap::Args)] struct T {
@@ -79,9 +89,17 @@ fn a_cfg_false_field_goes_with_every_attribute_it_carries() {
         ),
         "struct T { a : u8 , }"
     );
-    assert_eq!(input("#[derive(X)] struct K { #[serde(y)] #[cfg(unix)] k: u8 }"), "struct K { # [ serde ( y ) ] k : u8 }");
+    assert_eq!(
+        input("#[derive(X)] struct K { #[serde(y)] #[cfg(unix)] k: u8 }"),
+        "struct K { # [ serde ( y ) ] k : u8 }"
+    );
     // A variant and a tuple field alike.
-    assert_eq!(input("#[derive(X)] enum E { #[a] #[cfg(windows)] V(u8), W(#[b] #[cfg(windows)] u8, u16) }"), "enum E { W ( u16 ) }");
+    assert_eq!(
+        input(
+            "#[derive(X)] enum E { #[a] #[cfg(windows)] V(u8), W(#[b] #[cfg(windows)] u8, u16) }"
+        ),
+        "enum E { W ( u16 ) }"
+    );
 }
 
 /// tempo-chainspec t1545 (18-30 tests): reth-ethereum-forks' `ChainHardforks`, `#[derive(Default,
@@ -130,10 +148,22 @@ fn a_cfg_false_field_whose_type_holds_a_comma_inside_angles_goes_whole() {
 /// of the element closes the generic parameter list it is in.
 #[test]
 fn an_element_end_reads_arrows_discriminants_and_generic_lists() {
-    assert_eq!(input("#[derive(X)] struct S { #[cfg(windows)] f: fn(u8) -> HashMap<u8, u16>, g: u8 }"), "struct S { g : u8 }");
-    assert_eq!(input("#[derive(X)] enum E { #[cfg(windows)] A = 1 << 2, B = 3 }"), "enum E { B = 3 }");
-    assert_eq!(input("#[derive(X)] struct S<A, #[cfg(windows)] B: Tr<C, D>> { a: A }"), "struct S < A , > { a : A }");
-    assert_eq!(input("#[derive(X)] struct T(#[cfg(windows)] HashMap<u8, u16>, u32);"), "struct T ( u32 ) ;");
+    assert_eq!(
+        input("#[derive(X)] struct S { #[cfg(windows)] f: fn(u8) -> HashMap<u8, u16>, g: u8 }"),
+        "struct S { g : u8 }"
+    );
+    assert_eq!(
+        input("#[derive(X)] enum E { #[cfg(windows)] A = 1 << 2, B = 3 }"),
+        "enum E { B = 3 }"
+    );
+    assert_eq!(
+        input("#[derive(X)] struct S<A, #[cfg(windows)] B: Tr<C, D>> { a: A }"),
+        "struct S < A , > { a : A }"
+    );
+    assert_eq!(
+        input("#[derive(X)] struct T(#[cfg(windows)] HashMap<u8, u16>, u32);"),
+        "struct T ( u32 ) ;"
+    );
 }
 
 /// The cases the old walk (`element_end`, deleted: it counted `<` and `>` until a lone `=`,
@@ -149,11 +179,22 @@ fn an_element_end_reads_arrows_discriminants_and_generic_lists() {
 ///   `cfg` and its statement stayed.
 #[test]
 fn an_element_is_the_parsers_whole() {
-    assert_eq!(input("#[derive(X)] struct S<#[cfg(windows)] T = HashMap<K, V>, U> { u: U }"), "struct S < U > { u : U }");
-    assert_eq!(input("#[derive(X)] struct S { #[cfg(windows)] f: u8 = g::<A, B>(), h: u8 }"), "struct S { h : u8 }");
-    assert_eq!(input("#[derive(X)] struct S { #[cfg(windows)] f: fn(u8, u8) -> u8 = |a, b| a, h: u8 }"), "struct S { h : u8 }");
     assert_eq!(
-        input("#[derive(X)] struct S { f: u8 = { let a = 1; #[cfg(windows)] let b = 2; a }, h: u8 }"),
+        input("#[derive(X)] struct S<#[cfg(windows)] T = HashMap<K, V>, U> { u: U }"),
+        "struct S < U > { u : U }"
+    );
+    assert_eq!(
+        input("#[derive(X)] struct S { #[cfg(windows)] f: u8 = g::<A, B>(), h: u8 }"),
+        "struct S { h : u8 }"
+    );
+    assert_eq!(
+        input("#[derive(X)] struct S { #[cfg(windows)] f: fn(u8, u8) -> u8 = |a, b| a, h: u8 }"),
+        "struct S { h : u8 }"
+    );
+    assert_eq!(
+        input(
+            "#[derive(X)] struct S { f: u8 = { let a = 1; #[cfg(windows)] let b = 2; a }, h: u8 }"
+        ),
         "struct S { f : u8 = { let a = 1 ; a } , h : u8 }"
     );
 }
@@ -172,13 +213,19 @@ fn a_malformed_element_is_a_typed_refusal() {
         }
     };
     let field = refusal("#[derive(X)] struct S { #[cfg(windows)] f: , h: u8 }");
-    assert!(matches!(field, ExtentError { what: Extent::Field, why: ExtentWhy::Refused, .. }), "{field}");
+    assert!(
+        matches!(field, ExtentError { what: Extent::Field, why: ExtentWhy::Refused, .. }),
+        "{field}"
+    );
     let param = refusal("#[derive(X)] struct S<#[cfg(windows)] T = , U> { u: U }");
     assert!(matches!(param, ExtentError { what: Extent::GenericParam, .. }), "{param}");
     let variant = refusal("#[derive(X)] enum E { #[cfg(windows)] A = , B }");
     assert!(matches!(variant, ExtentError { what: Extent::Variant, .. }), "{variant}");
     let trailing = refusal("#[derive(X)] struct S; struct T;");
-    assert!(matches!(trailing, ExtentError { what: Extent::Item, why: ExtentWhy::Trailing, .. }), "{trailing}");
+    assert!(
+        matches!(trailing, ExtentError { what: Extent::Item, why: ExtentWhy::Trailing, .. }),
+        "{trailing}"
+    );
 }
 
 /// A `cfg` a `#[cfg_attr]` leaves removes the field the same way: the attributes written
@@ -186,7 +233,9 @@ fn a_malformed_element_is_a_typed_refusal() {
 #[test]
 fn a_cfg_attr_leaving_a_false_cfg_drops_the_attributes_before_it() {
     assert_eq!(
-        input("#[derive(X)] struct S { #[serde(x)] #[cfg_attr(unix, cfg(windows))] w: u8, #[serde(z)] #[cfg_attr(unix, cfg(unix), serde(q))] u: u8 }"),
+        input(
+            "#[derive(X)] struct S { #[serde(x)] #[cfg_attr(unix, cfg(windows))] w: u8, #[serde(z)] #[cfg_attr(unix, cfg(unix), serde(q))] u: u8 }"
+        ),
         "struct S { # [ serde ( z ) ] # [ serde ( q ) ] u : u8 }"
     );
 }

@@ -94,7 +94,14 @@ impl Records {
     pub(crate) const fn new() -> Records {
         Records {
             kinds: [KindRecords { records: 0, bytes: 0, largest: 0, of: Label::EMPTY }; KINDS],
-            scope: ScopeSections { records: 0, summed: [0; SECTIONS], largest: 0, parts: [0; SECTIONS], of: Label::EMPTY, unread: 0 },
+            scope: ScopeSections {
+                records: 0,
+                summed: [0; SECTIONS],
+                largest: 0,
+                parts: [0; SECTIONS],
+                of: Label::EMPTY,
+                unread: 0,
+            },
         }
     }
 
@@ -115,7 +122,12 @@ impl Records {
     #[cfg(test)]
     /// A `CrateScope` record of `payload` bytes with these section lengths (in
     /// [`Section::ALL`]'s order); `name` names its crate, asked only when it is the largest so far.
-    pub(crate) fn scope(&mut self, parts: [usize; SECTIONS], payload: usize, name: impl FnOnce() -> Label) {
+    pub(crate) fn scope(
+        &mut self,
+        parts: [usize; SECTIONS],
+        payload: usize,
+        name: impl FnOnce() -> Label,
+    ) {
         let s = &mut self.scope;
         let payload = payload as u64;
         let parts = parts.map(|part| part as u64);
@@ -138,16 +150,35 @@ impl fmt::Display for Records {
             if row.records == 0 {
                 continue;
             }
-            writeln!(f, "record bytes: {} (records, bytes, largest: {}) {} {} {}", kind.name(), row.of.as_str(), row.records, row.bytes, row.largest)?;
+            writeln!(
+                f,
+                "record bytes: {} (records, bytes, largest: {}) {} {} {}",
+                kind.name(),
+                row.of.as_str(),
+                row.records,
+                row.bytes,
+                row.largest
+            )?;
         }
         let s = &self.scope;
         if s.records > 0 {
             for (i, section) in Section::ALL.into_iter().enumerate() {
-                writeln!(f, "scope section bytes: {} (summed over the command, in the largest: {}) {} {}", section.name(), s.of.as_str(), s.summed[i], s.parts[i])?;
+                writeln!(
+                    f,
+                    "scope section bytes: {} (summed over the command, in the largest: {}) {} {}",
+                    section.name(),
+                    s.of.as_str(),
+                    s.summed[i],
+                    s.parts[i]
+                )?;
             }
         }
         if s.unread > 0 {
-            writeln!(f, "scope section bytes: CrateScope records not of the sections' form {}", s.unread)?;
+            writeln!(
+                f,
+                "scope section bytes: CrateScope records not of the sections' form {}",
+                s.unread
+            )?;
         }
         Ok(())
     }
@@ -170,8 +201,7 @@ pub(crate) struct TaskFrames {
     kinds: [FrameRow; KINDS],
 }
 
-impl TaskFrames {
-}
+impl TaskFrames {}
 
 impl fmt::Display for TaskFrames {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -180,7 +210,14 @@ impl fmt::Display for TaskFrames {
             if row.frames == 0 {
                 continue;
             }
-            writeln!(f, "task frame bytes: {} (frames, summed, most) {} {} {}", kind.name(), row.frames, row.summed, row.most)?;
+            writeln!(
+                f,
+                "task frame bytes: {} (frames, summed, most) {} {} {}",
+                kind.name(),
+                row.frames,
+                row.summed,
+                row.most
+            )?;
         }
         Ok(())
     }
@@ -209,7 +246,9 @@ mod tests {
             ],
             "{text}"
         );
-        std::println!("record rows: FileItems 2 records 40 bytes, largest 30 (src/big.rs); CrateScope 1 record 20 bytes (core)");
+        std::println!(
+            "record rows: FileItems 2 records 40 bytes, largest 30 (src/big.rs); CrateScope 1 record 20 bytes (core)"
+        );
     }
 
     /// A largest record's sections are kept with its crate's name, and every record's are

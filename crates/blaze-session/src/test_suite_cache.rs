@@ -22,48 +22,45 @@
 
 use core::cell::RefCell;
 
+use crate::guarded::dedup_sorted;
+use blaze_cli_core::status::{Answered, Step, Watch};
 use blaze_code::datum::DatumView;
 use blaze_code::record::{Space, Symbol as CodeSymbol};
-use blaze_tier::record::read as read_record;
 use blaze_engine::SVec;
-use foldhash::fast::FixedState as BuildKeyHasher;
-use foldhash::fast::FixedState;
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
-use blaze_ladder::body_ids::{
-    Begun, BodyIds as _, DeclaredList, EntryBuffer, EntryForm, Form as _, How, Make, Order, Pending, RowKind, Scratch, Stepped, Unkeyed, Walk, WalkError, each_item,
-    instance_key,
-};
 use blaze_ladder::body_ids::is_synthetic_item_key;
+use blaze_ladder::body_ids::{
+    Begun, BodyIds as _, DeclaredList, EntryBuffer, EntryForm, Form as _, How, Make, Order,
+    Pending, RowKind, Scratch, Stepped, Unkeyed, Walk, WalkError, each_item, instance_key,
+};
+use blaze_ladder::code_records::reads::Verdict;
 use blaze_ladder::code_records::statics::{each_static_named, each_vtable_datum, entry_record};
 use blaze_ladder::code_records::{Builder, CodeKey, CodeStore, PolyCanonicalArtifact, content_key};
-use blaze_ladder::code_records::reads::Verdict;
+use blaze_ladder::run::RunError as LadderRunError;
 use blaze_ladder::run::make_one::{ByKind, MOST_WALKED, MakeWatch, NamesRecords};
 use blaze_ladder::run::special::{MakerKind, MakerStart, Roots, StartHead};
-use blaze_ladder::run::RunError as LadderRunError;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::{BYTES_PART_MOST, Symbol};
-use crate::guarded::dedup_sorted;
 use blaze_run::plan::NotKept;
 use blaze_run::postings::FnName;
 use blaze_scope::blocks::ModuleOrigin;
 use blaze_scope::items_record::{ItemsRecordError, ModuleRow};
-use blaze_cli_core::status::{Answered, Step, Watch};
+use blaze_tier::record::read as read_record;
 use blaze_typeck::ItemKey;
+use foldhash::fast::FixedState as BuildKeyHasher;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 
 use crate::boot_image::{DatumInput, GroupInput, ImageView, build_image};
 use crate::code_pool::{CodePool, SerialMaker, SuiteRequest};
 use crate::run_bytes::Sent;
 use crate::run_fault::{Named, Places, SiteShown};
 use crate::run_ids::{ReadableRunIds, RunIds, Runnable};
-use crate::run_parent::{
-    self, Codes, Needs, ParentError, Resolve,
-    Resolved, Start as _, Tally,
-};
+use crate::run_parent::{self, Codes, Needs, ParentError, Resolve, Resolved, Start as _, Tally};
 use crate::test_cache::{
-    EnteredFn, StdPurityGrant, check_datum_purity_detail, check_record_purity_detail, check_record_purity_with_grant,
-    format_purity_detail,
+    EnteredFn, StdPurityGrant, check_datum_purity_detail, check_record_purity_detail,
+    check_record_purity_with_grant, format_purity_detail,
 };
 use crate::test_loop::SuiteId;
 
@@ -86,7 +83,8 @@ fn audited_module_is<'a>(
     let mut names = want.iter().rev();
     for _ in 0..modules {
         let row = read(module).map_err(|error| ParentError::Names {
-            shown: std::format!("reading purity grant module {module:?}: {error:?}").into_boxed_str(),
+            shown: std::format!("reading purity grant module {module:?}: {error:?}")
+                .into_boxed_str(),
         })?;
         let Some(row) = row else { return Ok(false) };
         match row.origin {
@@ -208,7 +206,8 @@ impl<'h> LazyVerifyingMaker<'_, 'h> {
             )
         });
         if maker.made_for() != want
-            || (matches!(self.start, MakerStart::Direct(_)) && !maker.set_direct_entry(self.entry, self.start))
+            || (matches!(self.start, MakerStart::Direct(_))
+                && !maker.set_direct_entry(self.entry, self.start))
         {
             return Err(LadderRunError::OneBody {
                 key: self.entry.unwrap_or(ItemKey(0)),
@@ -231,7 +230,13 @@ impl Make for LazyVerifyingMaker<'_, '_> {
         self.maker.as_mut().and_then(Make::take_poly_artifact)
     }
 
-    fn make(&mut self, grant: &Self::Grant, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+    fn make(
+        &mut self,
+        grant: &Self::Grant,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &mut EntryBuffer<'_>,
+    ) -> Result<(), Self::Error> {
         let enclosers = self.enclosers;
         let checked_body_digest = self.checked_body_digest.take();
         let maker = self.ensure_maker()?;
@@ -240,21 +245,36 @@ impl Make for LazyVerifyingMaker<'_, '_> {
         maker.make(grant, tabled, name, entry)
     }
 
-    fn make_static(&mut self, grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+    fn make_static(
+        &mut self,
+        grant: &Self::Grant,
+        item: ItemKey,
+        entry: &mut EntryBuffer<'_>,
+    ) -> Result<(), Self::Error> {
         let enclosers = self.enclosers;
         let maker = self.ensure_maker()?;
         maker.prepare_local(enclosers.locals(), enclosers.enclosers());
         maker.make_static(grant, item, entry)
     }
 
-    fn make_thread_local(&mut self, grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+    fn make_thread_local(
+        &mut self,
+        grant: &Self::Grant,
+        item: ItemKey,
+        entry: &mut EntryBuffer<'_>,
+    ) -> Result<(), Self::Error> {
         let enclosers = self.enclosers;
         let maker = self.ensure_maker()?;
         maker.prepare_local(enclosers.locals(), enclosers.enclosers());
         maker.make_thread_local(grant, item, entry)
     }
 
-    fn verify(&mut self, tabled: ItemKey, name: &[u8], entry: &[u8]) -> Result<Option<Verdict>, Self::Error> {
+    fn verify(
+        &mut self,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &[u8],
+    ) -> Result<Option<Verdict>, Self::Error> {
         let enclosers = self.enclosers;
         let maker = self.ensure_maker()?;
         maker.prepare_local(enclosers.locals(), enclosers.enclosers());
@@ -273,7 +293,12 @@ impl Make for LazyVerifyingMaker<'_, '_> {
     }
 
     fn verify_pinned(
-        &mut self, key: CodeKey, under: CodeKey, tabled: ItemKey, name: &[u8], entry: &[u8],
+        &mut self,
+        key: CodeKey,
+        under: CodeKey,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &[u8],
         proof: Option<blaze_tier::record::VerifiedRecordBytes<'_>>,
     ) -> Result<Option<Verdict>, Self::Error> {
         let pair = (key.0.0, under.0.0);
@@ -414,7 +439,11 @@ impl ChildSent {
     /// Marks statics already placed by BZEX01. Needs tracks the placed function slots separately.
     /// A slab holds relocated code, so its record IDs do not seed the inline byte cache. A cold
     /// slot can need the same record as a warm slot (for example, two symbols with identical code).
-    pub(crate) fn mark_boot_image(&mut self, view: &crate::boot_image::ImageView<'_>, warm_cursor: usize) {
+    pub(crate) fn mark_boot_image(
+        &mut self,
+        view: &crate::boot_image::ImageView<'_>,
+        warm_cursor: usize,
+    ) {
         for i in 0..view.static_count() {
             match view.static_entry(i) {
                 Ok(st) => {
@@ -470,7 +499,6 @@ impl<'h> SuiteCache<'h> {
         make_watch: MakeWatch<'static>,
         shared_front: Option<blaze_ladder::front2::program::lazy::SharedLazyFrontHandle>,
     ) -> SuiteCache<'h> {
-
         SuiteCache {
             names,
             builder,
@@ -490,7 +518,7 @@ impl<'h> SuiteCache<'h> {
             pubs: Map::with_hasher(BuildKeyHasher::default()),
             datums: Map::with_hasher(BuildKeyHasher::default()),
             by_record: Map::with_hasher(BuildKeyHasher::default()),
-            warm_order: {  std::vec::Vec::new() },
+            warm_order: { std::vec::Vec::new() },
             in_flight: Map::with_hasher(FixedState::default()),
             unkeyed_entries: Map::with_hasher(FixedState::default()),
             next_epoch: 1,
@@ -499,10 +527,8 @@ impl<'h> SuiteCache<'h> {
 
     pub(crate) fn verified_sets_mut(
         &mut self,
-    ) -> (
-        &mut Set<([u8; 32], [u8; 32]), FixedState>,
-        &mut Set<([u8; 32], [u8; 32]), FixedState>,
-    ) {
+    ) -> (&mut Set<([u8; 32], [u8; 32]), FixedState>, &mut Set<([u8; 32], [u8; 32]), FixedState>)
+    {
         (&mut self.verified_closed, &mut self.verified_workspace)
     }
 
@@ -514,7 +540,9 @@ impl<'h> SuiteCache<'h> {
         self.verified_closed.iter().copied()
     }
 
-    pub(crate) fn verified_workspace_pairs(&self) -> impl Iterator<Item = ([u8; 32], [u8; 32])> + '_ {
+    pub(crate) fn verified_workspace_pairs(
+        &self,
+    ) -> impl Iterator<Item = ([u8; 32], [u8; 32])> + '_ {
         self.verified_workspace.iter().copied()
     }
 
@@ -522,7 +550,11 @@ impl<'h> SuiteCache<'h> {
         self.builder.toolchain
     }
 
-    pub(crate) fn record_code_keys(&mut self, reached: &[blaze_cas::Key], toolchain_made: &[blaze_cas::Key]) {
+    pub(crate) fn record_code_keys(
+        &mut self,
+        reached: &[blaze_cas::Key],
+        toolchain_made: &[blaze_cas::Key],
+    ) {
         for key in reached {
             if self.code_keys.insert(key.0.0) {
                 self.code_keys_dirty = true;
@@ -547,7 +579,14 @@ impl<'h> SuiteCache<'h> {
         self.toolchain_keys.iter().map(|&raw| blaze_cas::Key(blaze_ids::ContentId(raw)))
     }
 
-    fn record_verified_entry(&mut self, pair: ([u8; 32], [u8; 32]), tabled: ItemKey, name: &[u8], entry: &[u8], ids: &RunIds<'_>) {
+    fn record_verified_entry(
+        &mut self,
+        pair: ([u8; 32], [u8; 32]),
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &[u8],
+        ids: &RunIds<'_>,
+    ) {
         let inserted = if is_closed_verified_entry(tabled, name, entry, ids, None) {
             self.verified_closed.insert(pair)
         } else {
@@ -594,7 +633,10 @@ impl<'h> SuiteCache<'h> {
     /// Ensures `symbol` (and every transitive static/vtable it references) is cached in `self`.
     /// Under `Codes::Pooled`, returns [`EnsureCached::NeedCode`] on a cold miss (after marking the
     /// row `How::Making`) so the calling child submits the job to `CodeRelay` and parks.
-    #[expect(clippy::too_many_arguments, reason = "borrows the test's roots, ids, store and trace context")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "borrows the test's roots, ids, store and trace context"
+    )]
     pub(crate) fn ensure_cached(
         &mut self,
         symbol: Symbol,
@@ -605,7 +647,6 @@ impl<'h> SuiteCache<'h> {
         store: &mut dyn CodeStore,
         watch: &dyn Watch,
     ) -> Result<EnsureCached, ParentError> {
-
         if self.pubs.contains_key(&symbol.0) {
             return Ok(EnsureCached::Ready(StepCounts { made: 0, found: 1, unkeyed: 0 }));
         }
@@ -619,34 +660,49 @@ impl<'h> SuiteCache<'h> {
                 .get(made.key)
                 .map_err(|why| ParentError::Store { symbol: symbol.0, why })?
                 .ok_or_else(|| ParentError::NotStored { symbol: symbol.0 })?;
-            let record = entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
+            let record =
+                entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
             let mut values = Vec::new();
             let lands = {
-                run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names))?
+                run_parent::record_publication(
+                    symbol.0,
+                    record,
+                    head.personality.is_none(),
+                    &mut values,
+                    || Ok(self.names),
+                )?
             };
             if lands && head.personality.is_none() {
-                return Err(ParentError::NoPersonality { function: None, path: None, symbol: symbol.0 });
+                return Err(ParentError::NoPersonality {
+                    function: None,
+                    path: None,
+                    symbol: symbol.0,
+                });
             }
             self.list.clear();
-            EntryForm.declared(entry, &mut self.list).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
+            EntryForm
+                .declared(entry, &mut self.list)
+                .map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
             if !self.list.statics().is_empty() || !self.list.thread_locals().is_empty() {
                 return Err(ParentError::SpecialStatic { symbol: symbol.0 });
             }
-            let mut named = {  std::vec::Vec::new() };
-            each_static_named(entry, |s| {  named.push(Symbol(s.0)) })
+            let mut named = { std::vec::Vec::new() };
+            each_static_named(entry, |s| named.push(Symbol(s.0)))
                 .map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
             named.sort_unstable();
             dedup_sorted(&mut named);
-            let mut declares = {  std::vec::Vec::with_capacity(self.list.len()) };
+            let mut declares = { std::vec::Vec::with_capacity(self.list.len()) };
             for i in 0..self.list.len() {
                 let callee = self
                     .walk
                     .root::<LadderRunError>(self.list.row(i), MOST_WALKED)
                     .map_err(|why| ParentError::Walk { symbol: symbol.0, why })?;
-                {  declares.push(Symbol(self.walk.symbol(callee).0)); }
+                {
+                    declares.push(Symbol(self.walk.symbol(callee).0));
+                }
             }
             let record_id = RecordId(*blake3::hash(record).as_bytes());
-            let bytes = {  copy_bytes(record) };
+            let bytes = { copy_bytes(record) };
             let (purity, purity_detail) = match check_record_purity_detail(record) {
                 Ok(()) => (Ok(()), None),
                 Err((why, detail)) => (Err(why), Some(format_purity_detail(detail))),
@@ -671,9 +727,15 @@ impl<'h> SuiteCache<'h> {
             // Do not add per-test C entry shims to `warm_order`.
             let is_entry_shim = symbol.0 == head.line.symbol.0;
             if !is_entry_shim && symbol.0 != test_entry && self.warm_order.len() < WARM_CAP {
-                {  self.warm_order.push(symbol); }
+                {
+                    self.warm_order.push(symbol);
+                }
             }
-            return Ok(EnsureCached::Ready(StepCounts { made: usize::from(!made.found), found: usize::from(made.found), unkeyed: 0 }));
+            return Ok(EnsureCached::Ready(StepCounts {
+                made: usize::from(!made.found),
+                found: usize::from(made.found),
+                unkeyed: 0,
+            }));
         };
 
         if matches!(self.walk.kind(row), RowKind::Static | RowKind::ThreadLocal) {
@@ -682,19 +744,31 @@ impl<'h> SuiteCache<'h> {
 
         let mut counts = StepCounts::default();
         let tabled = self.walk.tabled(row);
-        let (stepped, entry_copy) = match self.step_or_begin_row(row, codes, roots, ids, store, watch, &mut counts)? {
-            StepRow::Ready(stepped, copy) => (stepped, copy),
-            StepRow::Need(need) => return Ok(EnsureCached::NeedCode(need)),
-        };
+        let (stepped, entry_copy) =
+            match self.step_or_begin_row(row, codes, roots, ids, store, watch, &mut counts)? {
+                StepRow::Ready(stepped, copy) => (stepped, copy),
+                StepRow::Need(need) => return Ok(EnsureCached::NeedCode(need)),
+            };
         let entry = entry_copy.as_slice();
-        let record = entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
+        let record =
+            entry_record(entry).map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
         let mut values = Vec::new();
         let lands = {
-            run_parent::record_publication(symbol.0, record, head.personality.is_none(), &mut values, || Ok(self.names))?
+            run_parent::record_publication(
+                symbol.0,
+                record,
+                head.personality.is_none(),
+                &mut values,
+                || Ok(self.names),
+            )?
         };
         if lands && head.personality.is_none() {
             let path = self.shown_of(tabled).and_then(|s| s.path().map(Into::into));
-            return Err(ParentError::NoPersonality { function: Some(tabled), path, symbol: symbol.0 });
+            return Err(ParentError::NoPersonality {
+                function: Some(tabled),
+                path,
+                symbol: symbol.0,
+            });
         }
         let unkeyed_step = matches!(stepped, Stepped::Unkeyed(_));
         let key = match stepped {
@@ -702,19 +776,19 @@ impl<'h> SuiteCache<'h> {
             Stepped::Unkeyed(_) => content_key(entry),
         };
         let record_id = RecordId(*blake3::hash(record).as_bytes());
-        let bytes = {  copy_bytes(record) };
+        let bytes = { copy_bytes(record) };
 
-        let mut declares = {  std::vec::Vec::new() };
+        let mut declares = { std::vec::Vec::new() };
         let mut static_work: std::vec::Vec<usize> = { std::vec::Vec::new() };
         for &callee in self.walk.declared(row) {
             let callee = usize::try_from(callee).unwrap_or(0);
             match self.walk.kind(callee) {
-                RowKind::Instance => {  declares.push(Symbol(self.walk.symbol(callee).0)) },
-                RowKind::Static | RowKind::ThreadLocal => { static_work.push(callee) },
+                RowKind::Instance => declares.push(Symbol(self.walk.symbol(callee).0)),
+                RowKind::Static | RowKind::ThreadLocal => static_work.push(callee),
             }
         }
-        let mut named = {  std::vec::Vec::new() };
-        each_static_named(entry, |s| {  named.push(Symbol(s.0)) })
+        let mut named = { std::vec::Vec::new() };
+        each_static_named(entry, |s| named.push(Symbol(s.0)))
             .map_err(|why| ParentError::Entry { symbol: symbol.0, why })?;
         named.sort_unstable();
         dedup_sorted(&mut named);
@@ -730,7 +804,8 @@ impl<'h> SuiteCache<'h> {
             entry: std::vec::Vec<u8>,
         }
         let mut staged = { std::vec::Vec::new() };
-        let mut seen_statics: Set<[u8; 32], FixedState> = Set::with_hasher(foldhash::fast::FixedState::default());
+        let mut seen_statics: Set<[u8; 32], FixedState> =
+            Set::with_hasher(foldhash::fast::FixedState::default());
         let mut next = 0usize;
         while let Some(&at) = static_work.get(next) {
             next += 1;
@@ -738,10 +813,11 @@ impl<'h> SuiteCache<'h> {
             if self.datums.contains_key(&static_sym) || !seen_statics.insert(static_sym) {
                 continue;
             }
-            let (s_stepped, s_entry_copy) = match self.step_or_begin_row(at, codes, roots, ids, store, watch, &mut counts)? {
-                StepRow::Ready(stepped, copy) => (stepped, copy),
-                StepRow::Need(need) => return Ok(EnsureCached::NeedCode(need)),
-            };
+            let (s_stepped, s_entry_copy) =
+                match self.step_or_begin_row(at, codes, roots, ids, store, watch, &mut counts)? {
+                    StepRow::Ready(stepped, copy) => (stepped, copy),
+                    StepRow::Need(need) => return Ok(EnsureCached::NeedCode(need)),
+                };
             for &callee in self.walk.declared(at) {
                 let callee = usize::try_from(callee).unwrap_or(0);
                 if matches!(self.walk.kind(callee), RowKind::Static | RowKind::ThreadLocal) {
@@ -752,7 +828,12 @@ impl<'h> SuiteCache<'h> {
                 }
             }
             {
-                staged.push(Some(StagedDatum { at, sym: static_sym, stepped: s_stepped, entry: s_entry_copy }));
+                staged.push(Some(StagedDatum {
+                    at,
+                    sym: static_sym,
+                    stepped: s_stepped,
+                    entry: s_entry_copy,
+                }));
             }
         }
 
@@ -763,19 +844,22 @@ impl<'h> SuiteCache<'h> {
             let static_sym = item.sym;
             let s_stepped = item.stepped;
             let s_entry = item.entry.as_slice();
-            let s_datum = entry_record(s_entry).map_err(|why| ParentError::Entry { symbol: static_sym, why })?;
+            let s_datum = entry_record(s_entry)
+                .map_err(|why| ParentError::Entry { symbol: static_sym, why })?;
             let s_record = RecordId(*blake3::hash(s_datum).as_bytes());
-            let s_bytes = {  copy_bytes(s_datum) };
+            let s_bytes = { copy_bytes(s_datum) };
 
-            let mut s_declares = {  std::vec::Vec::new() };
+            let mut s_declares = { std::vec::Vec::new() };
             for &callee in self.walk.declared(at) {
                 let callee = usize::try_from(callee).unwrap_or(0);
                 if matches!(self.walk.kind(callee), RowKind::Instance) {
-                    {  s_declares.push(Symbol(self.walk.symbol(callee).0)); }
+                    {
+                        s_declares.push(Symbol(self.walk.symbol(callee).0));
+                    }
                 }
             }
-            let mut s_named = {  std::vec::Vec::new() };
-            each_static_named(s_entry, |s| {  s_named.push(Symbol(s.0)) })
+            let mut s_named = { std::vec::Vec::new() };
+            each_static_named(s_entry, |s| s_named.push(Symbol(s.0)))
                 .map_err(|why| ParentError::Entry { symbol: static_sym, why })?;
             s_named.sort_unstable();
             dedup_sorted(&mut s_named);
@@ -787,20 +871,38 @@ impl<'h> SuiteCache<'h> {
                 None
             } else {
                 let s_name = self.walk.name(at);
-                let ik = instance_key(CodeSymbol(static_sym), s_tabled, s_name, ids, &self.builder, &self.builder.producer);
+                let ik = instance_key(
+                    CodeSymbol(static_sym),
+                    s_tabled,
+                    s_name,
+                    ids,
+                    &self.builder,
+                    &self.builder.producer,
+                );
                 let entered = ik.map(|ik| {
-                    let name_copy = {  copy_bytes(s_name) };
-                    CachedEntered { symbol: FnName(static_sym), code_key: ik.0.0, tabled: s_tabled, name: name_copy }
+                    let name_copy = { copy_bytes(s_name) };
+                    CachedEntered {
+                        symbol: FnName(static_sym),
+                        code_key: ik.0.0,
+                        tabled: s_tabled,
+                        name: name_copy,
+                    }
                 });
                 if let (Stepped::Made(under), Some(ik)) = (s_stepped, ik) {
                     let name_slice = entered.as_ref().map_or(&[][..], |e| e.name.as_slice());
-                    self.record_verified_entry((ik.0.0, under.0.0), s_tabled, name_slice, s_entry, ids);
+                    self.record_verified_entry(
+                        (ik.0.0, under.0.0),
+                        s_tabled,
+                        name_slice,
+                        s_entry,
+                        ids,
+                    );
                 }
                 entered
             };
             let s_unkeyed = s_unkeyed_step || s_entered.is_none();
             let (s_purity, s_purity_detail) = if s_unkeyed {
-                let detail = {  str::to_owned("unkeyed static datum") };
+                let detail = { str::to_owned("unkeyed static datum") };
                 (Err(NotKept::Untraced), Some(detail))
             } else {
                 match check_datum_purity_detail(s_datum) {
@@ -833,10 +935,22 @@ impl<'h> SuiteCache<'h> {
             None
         } else {
             let name_slice = self.walk.name(row);
-            let inst_key = instance_key(code_sym, tabled, name_slice, ids, &self.builder, &self.builder.producer);
+            let inst_key = instance_key(
+                code_sym,
+                tabled,
+                name_slice,
+                ids,
+                &self.builder,
+                &self.builder.producer,
+            );
             let entered = inst_key.map(|ik| {
-                let name_copy = {  copy_bytes(name_slice) };
-                CachedEntered { symbol: FnName(symbol.0), code_key: ik.0.0, tabled, name: name_copy }
+                let name_copy = { copy_bytes(name_slice) };
+                CachedEntered {
+                    symbol: FnName(symbol.0),
+                    code_key: ik.0.0,
+                    tabled,
+                    name: name_copy,
+                }
             });
             if let (Stepped::Made(under), Some(ik)) = (stepped, inst_key) {
                 let name_bytes = entered.as_ref().map_or(&[][..], |e| e.name.as_slice());
@@ -846,7 +960,7 @@ impl<'h> SuiteCache<'h> {
         };
         let unkeyed = unkeyed_step || entered.is_none();
         let (purity, purity_detail) = if unkeyed {
-            let detail = {  str::to_owned("unkeyed code entry") };
+            let detail = { str::to_owned("unkeyed code entry") };
             (Err(NotKept::Untraced), Some(detail))
         } else {
             let grant = self.std_purity_grant(tabled, ids)?;
@@ -876,7 +990,9 @@ impl<'h> SuiteCache<'h> {
             },
         );
         if symbol.0 != test_entry && self.warm_order.len() < WARM_CAP {
-            {  self.warm_order.push(symbol); }
+            {
+                self.warm_order.push(symbol);
+            }
         }
         Ok(EnsureCached::Ready(counts))
     }
@@ -891,15 +1007,17 @@ impl<'h> SuiteCache<'h> {
                     return Ok(());
                 }
                 let record = RecordId(*blake3::hash(vdatum).as_bytes());
-                let bytes = {  copy_bytes(vdatum) };
-                let mut declares = {  std::vec::Vec::new() };
-                let mut named = {  std::vec::Vec::new() };
+                let bytes = { copy_bytes(vdatum) };
+                let mut declares = { std::vec::Vec::new() };
+                let mut named = { std::vec::Vec::new() };
                 if let Ok(view) = DatumView::read(vdatum) {
                     for i in 0..view.targets() {
                         let t = view.target(i);
                         match t.space {
-                            Space::Func => {  declares.push(Symbol(t.symbol.0)) },
-                            Space::Static | Space::Vtable | Space::Tls => {  named.push(Symbol(t.symbol.0)) },
+                            Space::Func => declares.push(Symbol(t.symbol.0)),
+                            Space::Static | Space::Vtable | Space::Tls => {
+                                named.push(Symbol(t.symbol.0))
+                            }
                             Space::Outside | Space::WeakOutside => {}
                         }
                     }
@@ -946,7 +1064,9 @@ impl<'h> SuiteCache<'h> {
             }
             let sym = self.walk.symbol(child).0;
             let tabled = self.walk.tabled(child);
-            if !crate::code_pool::Locality::cold(tabled, self.shared_front.as_ref(), || self.name_of(sym)) {
+            if !crate::code_pool::Locality::cold(tabled, self.shared_front.as_ref(), || {
+                self.name_of(sym)
+            }) {
                 callees.push((child, sym, tabled));
             }
         }
@@ -984,7 +1104,10 @@ impl<'h> SuiteCache<'h> {
     /// Steps `row` in the shared walk if `How::Waiting`, returns its stored/unkeyed entry if
     /// already `How::Done`, or returns [`StepRow::Need`] under `Codes::Pooled` on a cold miss (or
     /// when another child in this suite already began compiling `row`).
-    #[expect(clippy::too_many_arguments, reason = "borrows walk state, ids, store and trace context")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "borrows walk state, ids, store and trace context"
+    )]
     fn step_or_begin_row(
         &mut self,
         row: usize,
@@ -1002,7 +1125,7 @@ impl<'h> SuiteCache<'h> {
                     .get(key)
                     .map_err(|why| ParentError::Store { symbol, why })?
                     .ok_or_else(|| ParentError::NotStored { symbol })?;
-                let copy = {  copy_bytes(bytes) };
+                let copy = { copy_bytes(bytes) };
                 if matches!(stepped, Stepped::Made(_)) {
                     counts.made += 1;
                 } else {
@@ -1011,8 +1134,11 @@ impl<'h> SuiteCache<'h> {
                 Ok(StepRow::Ready(stepped, copy))
             }
             How::Done(stepped @ Stepped::Unkeyed(_)) => {
-                let bytes = self.unkeyed_entries.get(&row).ok_or_else(|| ParentError::ResolvedTwice { symbol })?;
-                let copy = {  copy_bytes(bytes.as_slice()) };
+                let bytes = self
+                    .unkeyed_entries
+                    .get(&row)
+                    .ok_or_else(|| ParentError::ResolvedTwice { symbol })?;
+                let copy = { copy_bytes(bytes.as_slice()) };
                 counts.unkeyed += 1;
                 Ok(StepRow::Ready(stepped, copy))
             }
@@ -1034,7 +1160,11 @@ impl<'h> SuiteCache<'h> {
                         enclosers: flight.enclosers,
                     })))
                 } else {
-                    Ok(StepRow::Need(NeedCode::WaitPeer { row, epoch: flight.epoch, symbol: flight.symbol }))
+                    Ok(StepRow::Need(NeedCode::WaitPeer {
+                        row,
+                        epoch: flight.epoch,
+                        symbol: flight.symbol,
+                    }))
                 }
             }
             How::Waiting => {
@@ -1067,7 +1197,7 @@ impl<'h> SuiteCache<'h> {
                         .ok_or_else(|| ParentError::NotStored { symbol })?,
                     Stepped::Made(_) | Stepped::Unkeyed(_) => self.scratch.made(),
                 };
-                let copy = {  copy_bytes(raw) };
+                let copy = { copy_bytes(raw) };
                 Ok(StepRow::Ready(stepped, copy))
             }
         }
@@ -1118,15 +1248,36 @@ impl<'h> SuiteCache<'h> {
         let pending = match codes {
             Codes::Serial => {
                 let one = CodePool::walk_one(
-                    &mut self.walk, row, ids, store, &self.builder, &self.builder.producer, &mut vm,
-                    &proof, &EntryForm, MOST_WALKED, &mut self.scratch,
-                ).map_err(|why| ParentError::Walk { symbol, why })?;
+                    &mut self.walk,
+                    row,
+                    ids,
+                    store,
+                    &self.builder,
+                    &self.builder.producer,
+                    &mut vm,
+                    &proof,
+                    &EntryForm,
+                    MOST_WALKED,
+                    &mut self.scratch,
+                )
+                .map_err(|why| ParentError::Walk { symbol, why })?;
                 return Ok(StartedRow::Ready(one.stepped));
             }
-            Codes::Pooled => match self.walk.begin(
-                row, ids, store, &self.builder, &self.builder.producer, &mut vm,
-                &EntryForm, MOST_WALKED, &mut self.scratch,
-            ).map_err(|why| ParentError::Walk { symbol, why })? {
+            Codes::Pooled => match self
+                .walk
+                .begin(
+                    row,
+                    ids,
+                    store,
+                    &self.builder,
+                    &self.builder.producer,
+                    &mut vm,
+                    &EntryForm,
+                    MOST_WALKED,
+                    &mut self.scratch,
+                )
+                .map_err(|why| ParentError::Walk { symbol, why })?
+            {
                 Begun::Stepped(one) => return Ok(StartedRow::Ready(one.stepped)),
                 Begun::Make(pending) => pending,
             },
@@ -1136,12 +1287,33 @@ impl<'h> SuiteCache<'h> {
         // A stale shared entry (e.g. different global allocator) requires a private make.
         let key = if self.walk.counts().stale_reads > stale_before { None } else { pending.key() };
         let order = pending.order();
-        self.in_flight.insert(row, InFlight {
-            pending, epoch, key, order, proof, symbol, entry, start, enclosers,
-            waiters: 1,
-            private_active: false,
-        });
-        Ok(StartedRow::Ask(NeedAsk { row, epoch, symbol, key, order, proof, entry, start, enclosers }))
+        self.in_flight.insert(
+            row,
+            InFlight {
+                pending,
+                epoch,
+                key,
+                order,
+                proof,
+                symbol,
+                entry,
+                start,
+                enclosers,
+                waiters: 1,
+                private_active: false,
+            },
+        );
+        Ok(StartedRow::Ask(NeedAsk {
+            row,
+            epoch,
+            symbol,
+            key,
+            order,
+            proof,
+            entry,
+            start,
+            enclosers,
+        }))
     }
 
     /// Collects any body-local keys (`LibKey::INNER` set) in `tabled` or the encoded generic
@@ -1156,7 +1328,15 @@ impl<'h> SuiteCache<'h> {
         let name_slice = self.walk.name(need.row);
         let mut name = SVec::with_capacity(name_slice.len());
         name.extend_from_slice(name_slice);
-        SuiteRequest { suite, order: need.order, name, proof: need.proof, entry: need.entry, start: need.start, enclosers: need.enclosers }
+        SuiteRequest {
+            suite,
+            order: need.order,
+            name,
+            proof: need.proof,
+            entry: need.entry,
+            start: need.start,
+            enclosers: need.enclosers,
+        }
     }
 
     /// Verifies a `CodeRelay` entry produced by another suite before accepting it into this
@@ -1247,7 +1427,9 @@ impl<'h> SuiteCache<'h> {
         };
         Ok(match verdict {
             Ok(Some(Verdict::Holds)) => CrossSuiteVerdict::Holds,
-            Ok(Some(Verdict::Stale { .. } | Verdict::Needs { .. })) | Ok(None) | Err(_) => CrossSuiteVerdict::Retry,
+            Ok(Some(Verdict::Stale { .. } | Verdict::Needs { .. })) | Ok(None) | Err(_) => {
+                CrossSuiteVerdict::Retry
+            }
         })
     }
 
@@ -1261,7 +1443,8 @@ impl<'h> SuiteCache<'h> {
         row: usize,
         epoch: u64,
     ) -> RetryDecision {
-        let Some(flight) = self.in_flight.get_mut(&row).filter(|flight| flight.epoch == epoch) else {
+        let Some(flight) = self.in_flight.get_mut(&row).filter(|flight| flight.epoch == epoch)
+        else {
             return RetryDecision::AlreadyDone;
         };
         if flight.private_active {
@@ -1285,7 +1468,10 @@ impl<'h> SuiteCache<'h> {
     /// `Walk::finish`, records `(instance_key, content_key)` in `self.verified` for `BZTV`, and
     /// retains unkeyed bytes in `self.unkeyed_entries` until `ensure_cached` caches the row.
     /// Idempotent across multiple waiters sharing the same `(row, epoch)`.
-    #[expect(clippy::too_many_arguments, reason = "finishes a worker's entry into the shared walk, CAS store, and verified cache")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "finishes a worker's entry into the shared walk, CAS store, and verified cache"
+    )]
     pub(crate) fn finish_in_flight(
         &mut self,
         row: usize,
@@ -1305,7 +1491,14 @@ impl<'h> SuiteCache<'h> {
         let one = self
             .walk
             .finish_with_poly::<LadderRunError>(
-                flight.pending, entry, poly_artifact, ids, store, &EntryForm, MOST_WALKED, &mut self.scratch,
+                flight.pending,
+                entry,
+                poly_artifact,
+                ids,
+                store,
+                &EntryForm,
+                MOST_WALKED,
+                &mut self.scratch,
             )
             .map_err(|why| ParentError::Walk { symbol: flight.symbol, why })?;
         let stepped = one.stepped;
@@ -1317,7 +1510,14 @@ impl<'h> SuiteCache<'h> {
                 watch.see(Step::Answered(Answered::Made));
                 let tabled = self.walk.tabled(row);
                 let name_slice = self.walk.name(row);
-                if let Some(ik) = instance_key(CodeSymbol(flight.symbol), tabled, name_slice, ids, &self.builder, &self.builder.producer) {
+                if let Some(ik) = instance_key(
+                    CodeSymbol(flight.symbol),
+                    tabled,
+                    name_slice,
+                    ids,
+                    &self.builder,
+                    &self.builder.producer,
+                ) {
                     let is_closed = is_closed_verified_entry(tabled, name_slice, entry, ids, None);
                     let inserted = if is_closed {
                         self.verified_closed.insert((ik.0.0, under.0.0))
@@ -1331,12 +1531,12 @@ impl<'h> SuiteCache<'h> {
             }
             Stepped::Unkeyed(Unkeyed::NoRecord) => {
                 watch.see(Step::Answered(Answered::Unkeyed));
-                let copy = {  copy_bytes(entry) };
+                let copy = { copy_bytes(entry) };
                 self.unkeyed_entries.insert(row, copy);
             }
             Stepped::Unkeyed(Unkeyed::Stale { .. }) => {
                 watch.see(Step::Answered(Answered::Unkeyed));
-                let copy = {  copy_bytes(entry) };
+                let copy = { copy_bytes(entry) };
                 self.unkeyed_entries.insert(row, copy);
             }
         }
@@ -1360,7 +1560,9 @@ impl<'h> SuiteCache<'h> {
     /// Releases one child's waiter count on `(row, epoch)` (e.g. on child drop, timeout, or late
     /// wake). Abandons the underlying `Walk` row only when the last waiter leaves.
     pub(crate) fn release_in_flight(&mut self, row: usize, epoch: u64, private_retry: bool) {
-        let hashbrown::hash_map::Entry::Occupied(mut entry) = self.in_flight.entry(row) else { return };
+        let hashbrown::hash_map::Entry::Occupied(mut entry) = self.in_flight.entry(row) else {
+            return;
+        };
         let flight = entry.get_mut();
         if flight.epoch != epoch {
             return;
@@ -1373,7 +1575,10 @@ impl<'h> SuiteCache<'h> {
             let flight = entry.remove();
             if let Err(why) = self.walk.abandon::<LadderRunError>(flight.pending) {
                 use std::io::Write;
-                if let Err(error) = writeln!(std::io::stderr().lock(), "blaze: abandoning suite row {row} at epoch {epoch} failed: {why}") {
+                if let Err(error) = writeln!(
+                    std::io::stderr().lock(),
+                    "blaze: abandoning suite row {row} at epoch {epoch} failed: {why}"
+                ) {
                     drop(error);
                 }
             }
@@ -1387,7 +1592,10 @@ impl<'h> SuiteCache<'h> {
 
     /// Gathers all unsent datums, transitive declares, named statics, inline byte slices,
     /// `EnteredFn` refs, and datum purity for publishing cached `symbol` to a specific child.
-    #[expect(clippy::too_many_arguments, reason = "fills reusable output buffers for one child publication")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "fills reusable output buffers for one child publication"
+    )]
     pub(crate) fn gather_for_child<'s>(
         &'s self,
         symbol: Symbol,
@@ -1400,14 +1608,21 @@ impl<'h> SuiteCache<'h> {
         out_entered: &mut Vec<&'s CachedEntered>,
         any_unkeyed: &mut bool,
         datums_purity: &mut Result<(), NotKept>,
-        datums_purity_detail: &mut Option<&'s str>
+        datums_purity_detail: &mut Option<&'s str>,
     ) -> Result<Option<&'s CachedPub>, ParentError> {
         let Some(entry) = self.pubs.get(&symbol.0) else {
             return Ok(None);
         };
         if entry.lands && head.personality.is_none() {
-            let path = entry.tabled.and_then(|item| self.shown_of(item)).and_then(|s| s.path().map(Into::into));
-            return Err(ParentError::NoPersonality { function: entry.tabled, path, symbol: symbol.0 });
+            let path = entry
+                .tabled
+                .and_then(|item| self.shown_of(item))
+                .and_then(|s| s.path().map(Into::into));
+            return Err(ParentError::NoPersonality {
+                function: entry.tabled,
+                path,
+                symbol: symbol.0,
+            });
         }
         out_declares.clear();
         out_data.clear();
@@ -1447,7 +1662,8 @@ impl<'h> SuiteCache<'h> {
             if datums_purity.is_ok() {
                 if let Err(why) = datum.purity {
                     *datums_purity = Err(why);
-                    *datums_purity_detail = datum.purity_detail.as_ref().map(|detail| detail.as_str());
+                    *datums_purity_detail =
+                        datum.purity_detail.as_ref().map(|detail| detail.as_str());
                 }
             }
             out_data.push(Datum { symbol: static_sym, record: datum.record });
@@ -1468,7 +1684,10 @@ impl<'h> SuiteCache<'h> {
     /// Batch-pre-publishes warm functions from `self.warm_order` into `out` via `needs` for an
     /// impure child (`keep.is_err()`). Pure tests never receive pre-published functions so their
     /// `entered_fns` and `BZTR` addresses stay exact and deterministic across runs (rule 25).
-    #[expect(clippy::too_many_arguments, reason = "pre-publishes cached suite entries into one impure child's wire buffer")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pre-publishes cached suite entries into one impure child's wire buffer"
+    )]
     pub(crate) fn prepublish_warm(
         &self,
         test_entry: [u8; 32],
@@ -1485,7 +1704,10 @@ impl<'h> SuiteCache<'h> {
     /// `max_out_len`, preflighting every byte of the complete unsent publication (function bytes,
     /// all unsent transitive static datums, and wire framing) without mutating `child` so any
     /// remaining warm functions are published in later turns or served on demand (rule 18).
-    #[expect(clippy::too_many_arguments, reason = "pre-publishes cached suite entries into one impure child's wire buffer under a byte cap")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pre-publishes cached suite entries into one impure child's wire buffer under a byte cap"
+    )]
     pub(crate) fn prepublish_warm_bounded(
         &self,
         test_entry: [u8; 32],
@@ -1496,17 +1718,16 @@ impl<'h> SuiteCache<'h> {
         tally: &mut Tally,
         max_out_len: usize,
     ) -> Result<usize, ParentError> {
-
         let start = child.warm_cursor;
         let total = self.warm_order.len();
         if start >= total {
             return Ok(0);
         }
-        let mut declares = {  std::vec::Vec::new() };
-        let mut data = {  std::vec::Vec::new() };
-        let mut named = {  std::vec::Vec::new() };
-        let mut inline = {  std::vec::Vec::new() };
-        let mut entered = {  std::vec::Vec::new() };
+        let mut declares = { std::vec::Vec::new() };
+        let mut data = { std::vec::Vec::new() };
+        let mut named = { std::vec::Vec::new() };
+        let mut inline = { std::vec::Vec::new() };
+        let mut entered = { std::vec::Vec::new() };
         let mut published = 0usize;
         let mut next_cursor = start;
         for &sym in self.warm_order.iter().skip(start) {
@@ -1534,7 +1755,7 @@ impl<'h> SuiteCache<'h> {
             let mut any_unkeyed = false;
             let mut datums_purity = Ok(());
             let mut datums_purity_detail = None;
-            let gathered = { 
+            let gathered = {
                 self.gather_for_child(
                     sym,
                     head,
@@ -1572,7 +1793,11 @@ impl<'h> SuiteCache<'h> {
         Ok(published)
     }
 
-    pub(crate) fn read_record(&self, record: &RecordId, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
+    pub(crate) fn read_record(
+        &self,
+        record: &RecordId,
+        into: &mut std::vec::Vec<u8>,
+    ) -> Result<(), ParentError> {
         let Some(&which) = self.by_record.get(&record.0) else {
             return Err(ParentError::NotStored { symbol: record.0 });
         };
@@ -1598,7 +1823,11 @@ impl<'h> SuiteCache<'h> {
     /// Returns the narrow [`StdPurityGrant`] for `tabled` iff it is one of the audited items in
     /// the pinned toolchain's `std` crate (`CodeClass::Toolchain` + `lang_crates`), never for any
     /// user crate.
-    fn std_purity_grant(&self, tabled: ItemKey, ids: &ReadableRunIds<'h>) -> Result<StdPurityGrant, ParentError> {
+    fn std_purity_grant(
+        &self,
+        tabled: ItemKey,
+        ids: &ReadableRunIds<'h>,
+    ) -> Result<StdPurityGrant, ParentError> {
         use blaze_ladder::code_records::CodeClass;
         use blaze_ladder::front2::source::NamesSource;
         if ids.class(tabled) != CodeClass::Toolchain {
@@ -1620,7 +1849,9 @@ impl<'h> SuiteCache<'h> {
             let Some(record) = self.names.records.items_record(krate) else {
                 return Ok(false);
             };
-            audited_module_is(module, record.root_module(), record.modules(), want, |key| record.module(key))
+            audited_module_is(module, record.root_module(), record.modules(), want, |key| {
+                record.module(key)
+            })
         };
         if self.names.records.name_of(lib) == Some("environ")
             && module_is(lib, &["std", "sys", "env", "unix"])?
@@ -1648,7 +1879,9 @@ impl<'h> SuiteCache<'h> {
         };
         let tabled = self.walk.tabled(row);
         let name = self.walk.name(row);
-        if let Some(shown) = self.maker.as_ref().and_then(|maker| maker.instance_shown(tabled, name)) {
+        if let Some(shown) =
+            self.maker.as_ref().and_then(|maker| maker.instance_shown(tabled, name))
+        {
             return Named::Shown { item: shown.item, args: shown.args };
         }
         self.named_from_records(tabled)
@@ -1680,7 +1913,6 @@ impl<'h> SuiteCache<'h> {
         out_image: &mut Vec<u8>,
         out_frontier: &mut Vec<u8>,
     ) -> Result<usize, crate::boot_image::BootImageError> {
-
         // Test entry shims and test functions are deliberately absent from warm_order. Use
         // this child's own demands, including its entry, without baking sibling code into it.
         let warm = test_calls.unwrap_or(self.warm_order.as_slice());
@@ -1692,10 +1924,10 @@ impl<'h> SuiteCache<'h> {
 
         // Canonical deterministic ordering (Rule 25): entry symbol first (if warm), then every
         // other warm symbol sorted ascending and deduplicated.
-        let mut syms = {  std::vec::Vec::with_capacity(warm.len()) };
+        let mut syms = { std::vec::Vec::with_capacity(warm.len()) };
         for &sym in warm {
             if self.pubs.contains_key(&sym.0) {
-                { 
+                {
                     syms.push(sym.0);
                 }
             }
@@ -1706,9 +1938,9 @@ impl<'h> SuiteCache<'h> {
             syms[..=pos].rotate_right(1);
         }
 
-        let mut flat_datums = {  std::vec::Vec::new() };
-        let mut group_meta = {  std::vec::Vec::with_capacity(syms.len()) };
-        let mut queue = {  std::vec::Vec::new() };
+        let mut flat_datums = { std::vec::Vec::new() };
+        let mut group_meta = { std::vec::Vec::with_capacity(syms.len()) };
+        let mut queue = { std::vec::Vec::new() };
         let mut seen_statics = hashbrown::HashSet::with_hasher(BuildKeyHasher::default());
 
         for &sym in syms.iter() {
@@ -1718,8 +1950,9 @@ impl<'h> SuiteCache<'h> {
             if entry.lands && head.personality.is_none() {
                 continue;
             }
-            let code_view = read_record(entry.bytes.as_slice())
-                .map_err(|why| crate::boot_image::BootImageError::DecodeCode { symbol: sym, why })?;
+            let code_view = read_record(entry.bytes.as_slice()).map_err(|why| {
+                crate::boot_image::BootImageError::DecodeCode { symbol: sym, why }
+            })?;
 
             let mut names_tls_desc = false;
             queue.clear();
@@ -1728,7 +1961,7 @@ impl<'h> SuiteCache<'h> {
                 if s.0 == tls_desc_sym {
                     names_tls_desc = true;
                 } else {
-                    { 
+                    {
                         queue.push(s.0);
                     }
                 }
@@ -1738,7 +1971,7 @@ impl<'h> SuiteCache<'h> {
                 match target.space {
                     Space::Tls => {
                         names_tls_desc = true;
-                        { 
+                        {
                             queue.push(target.symbol.0);
                         }
                     }
@@ -1746,7 +1979,7 @@ impl<'h> SuiteCache<'h> {
                         if target.symbol.0 == tls_desc_sym {
                             names_tls_desc = true;
                         } else {
-                            { 
+                            {
                                 queue.push(target.symbol.0);
                             }
                         }
@@ -1771,16 +2004,18 @@ impl<'h> SuiteCache<'h> {
                     complete = false;
                     break;
                 };
-                let dview = DatumView::read(datum.bytes.as_slice())
-                    .map_err(|why| crate::boot_image::BootImageError::DecodeDatum { symbol: static_sym, why })?;
-                { 
-                    flat_datums.push(DatumInput { symbol: static_sym, bytes: datum.bytes.as_slice() });
+                let dview = DatumView::read(datum.bytes.as_slice()).map_err(|why| {
+                    crate::boot_image::BootImageError::DecodeDatum { symbol: static_sym, why }
+                })?;
+                {
+                    flat_datums
+                        .push(DatumInput { symbol: static_sym, bytes: datum.bytes.as_slice() });
                 }
                 for &s in datum.named.iter() {
                     if s.0 == tls_desc_sym {
                         names_tls_desc = true;
                     } else {
-                        { 
+                        {
                             queue.push(s.0);
                         }
                     }
@@ -1791,7 +2026,7 @@ impl<'h> SuiteCache<'h> {
                         if target.symbol.0 == tls_desc_sym {
                             names_tls_desc = true;
                         } else {
-                            { 
+                            {
                                 queue.push(target.symbol.0);
                             }
                         }
@@ -1802,8 +2037,15 @@ impl<'h> SuiteCache<'h> {
                 flat_datums.truncate(datum_from);
                 continue;
             }
-            { 
-                group_meta.push((sym, entry, datum_from, flat_datums.len(), names_tls_desc, code_view.verified_bytes()));
+            {
+                group_meta.push((
+                    sym,
+                    entry,
+                    datum_from,
+                    flat_datums.len(),
+                    names_tls_desc,
+                    code_view.verified_bytes(),
+                ));
             }
         }
 
@@ -1811,16 +2053,18 @@ impl<'h> SuiteCache<'h> {
             return Ok(0);
         }
 
-        let mut inputs = {  std::vec::Vec::with_capacity(group_meta.len()) };
+        let mut inputs = { std::vec::Vec::with_capacity(group_meta.len()) };
         for &(sym, entry, from, to, names_tls_desc, proof) in group_meta.iter() {
-            { 
+            {
                 inputs.push(GroupInput {
                     symbol: sym,
                     record_id: entry.record.0,
                     code_bytes: proof.bytes(),
                     proof: Some(proof),
                     values: entry.values.as_slice(),
-                    datums: flat_datums.get(from..to).ok_or_else(|| crate::boot_image::BootImageError::BadSection { what: "warm group datums" })?,
+                    datums: flat_datums.get(from..to).ok_or_else(|| {
+                        crate::boot_image::BootImageError::BadSection { what: "warm group datums" }
+                    })?,
                     names_tls_desc,
                     slot_flags: 0,
                 });
@@ -1828,9 +2072,13 @@ impl<'h> SuiteCache<'h> {
         }
         let start = out_image.len();
         build_image(head, inputs.as_slice(), geom, false, out_image)?;
-        let image = out_image.get(start..).ok_or_else(|| crate::boot_image::BootImageError::BadSection { what: "warm image" })?;
+        let image = out_image
+            .get(start..)
+            .ok_or_else(|| crate::boot_image::BootImageError::BadSection { what: "warm image" })?;
         let view = ImageView::read(image)?;
-        {  encode_boot_frontier(&self.walk, &view, out_frontier); }
+        {
+            encode_boot_frontier(&self.walk, &view, out_frontier);
+        }
         Ok(inputs.len())
     }
 
@@ -1844,11 +2092,10 @@ impl<'h> SuiteCache<'h> {
         &mut self,
         frontier_bytes: &[u8],
     ) -> Result<bool, ParentError> {
-
-        let Some(rows) = ({  decode_boot_frontier(frontier_bytes) }) else {
+        let Some(rows) = ({ decode_boot_frontier(frontier_bytes) }) else {
             return Ok(false);
         };
-        let mut walk_rows = {  std::vec::Vec::with_capacity(rows.len()) };
+        let mut walk_rows = { std::vec::Vec::with_capacity(rows.len()) };
         for row in rows.iter() {
             let walk_row = match row.declarer {
                 None => self
@@ -1860,11 +2107,15 @@ impl<'h> SuiteCache<'h> {
                         return Ok(false);
                     };
                     self.walk
-                        .root_from::<LadderRunError>(parent_walk_row, (row.tabled, row.name), MOST_WALKED)
+                        .root_from::<LadderRunError>(
+                            parent_walk_row,
+                            (row.tabled, row.name),
+                            MOST_WALKED,
+                        )
                         .map_err(|why| ParentError::Walk { symbol: [0; 32], why })?
                 }
             };
-            { 
+            {
                 walk_rows.push(walk_row);
             }
         }
@@ -1884,11 +2135,7 @@ struct FrontierRow<'a> {
     name: &'a [u8],
 }
 
-fn encode_boot_frontier(
-    walk: &Walk,
-    view: &crate::boot_image::ImageView<'_>,
-    out: &mut Vec<u8>,
-) {
+fn encode_boot_frontier(walk: &Walk, view: &crate::boot_image::ImageView<'_>, out: &mut Vec<u8>) {
     let mut row_to_idx = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut ordered = std::vec::Vec::new();
     let mut chain = std::vec::Vec::new();
@@ -1952,11 +2199,19 @@ fn encode_boot_frontier(
 }
 
 fn decode_boot_frontier<'b>(bytes: &'b [u8]) -> Option<std::vec::Vec<FrontierRow<'b>>> {
-    if bytes.len() < BOOT_FRONTIER_HEADER_LEN || bytes.get(0..8) != Some(BOOT_FRONTIER_MAGIC.as_slice()) {
+    if bytes.len() < BOOT_FRONTIER_HEADER_LEN
+        || bytes.get(0..8) != Some(BOOT_FRONTIER_MAGIC.as_slice())
+    {
         return None;
     }
     let count_raw = bytes.get(8..12)?;
-    let count = usize::try_from(u32::from_le_bytes([count_raw[0], count_raw[1], count_raw[2], count_raw[3]])).ok()?;
+    let count = usize::try_from(u32::from_le_bytes([
+        count_raw[0],
+        count_raw[1],
+        count_raw[2],
+        count_raw[3],
+    ]))
+    .ok()?;
     if count > MOST_WALKED {
         return None;
     }
@@ -2023,10 +2278,7 @@ impl Places<std::boxed::Box<str>> for SuiteCache<'_> {
 
 /// Answer captured from one `ChildResolver::publication` call for `run_captured`.
 pub(crate) enum ChildAnswer {
-    Ready {
-        symbol: Symbol,
-        counts: StepCounts,
-    },
+    Ready { symbol: Symbol, counts: StepCounts },
     Unresolved(Symbol),
     Waiting(NeedCode),
 }
@@ -2047,7 +2299,6 @@ pub(crate) struct ChildResolver<'r, 'h> {
     pub(crate) keep_detail: &'r mut Option<String>,
     pub(crate) entered_fns: &'r mut Vec<EnteredFn>,
 
-
     pub(crate) requested: Option<ChildAnswer>,
     // Reusable scratch buffers backing `Resolved::Record` slices.
     declares: std::vec::Vec<Symbol>,
@@ -2058,7 +2309,10 @@ pub(crate) struct ChildResolver<'r, 'h> {
 }
 
 impl<'r, 'h> ChildResolver<'r, 'h> {
-    #[expect(clippy::too_many_arguments, reason = "binds one turn's child state to the shared suite cache")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "binds one turn's child state to the shared suite cache"
+    )]
     pub(crate) fn new(
         cache: &'r RefCell<SuiteCache<'h>>,
         child: &'r mut ChildSent,
@@ -2073,7 +2327,6 @@ impl<'r, 'h> ChildResolver<'r, 'h> {
         keep_detail: &'r mut Option<String>,
         entered_fns: &'r mut Vec<EnteredFn>,
     ) -> ChildResolver<'r, 'h> {
-
         ChildResolver {
             cache,
             child,
@@ -2105,7 +2358,11 @@ impl Resolve for ChildResolver<'_, '_> {
         self.publication_with_native(symbol, &mut values, &mut needs_native)
     }
 
-    fn publication(&mut self, symbol: &Symbol, values: &mut Vec<u8>) -> Result<Resolved<'_>, ParentError> {
+    fn publication(
+        &mut self,
+        symbol: &Symbol,
+        values: &mut Vec<u8>,
+    ) -> Result<Resolved<'_>, ParentError> {
         let mut needs_native = false;
         self.publication_with_native(symbol, values, &mut needs_native)
     }
@@ -2136,13 +2393,13 @@ impl Resolve for ChildResolver<'_, '_> {
                 return Ok(Resolved::Waiting);
             }
         };
-        let mut inline = {  std::vec::Vec::new() };
-        let mut entered = {  std::vec::Vec::new() };
+        let mut inline = { std::vec::Vec::new() };
+        let mut entered = { std::vec::Vec::new() };
         let mut any_unkeyed = false;
         let mut datums_purity = Ok(());
         let mut datums_purity_detail = None;
         let head = self.roots.head();
-        let gathered = { 
+        let gathered = {
             cache.gather_for_child(
                 *symbol,
                 head,
@@ -2161,12 +2418,12 @@ impl Resolve for ChildResolver<'_, '_> {
             self.requested = Some(ChildAnswer::Unresolved(*symbol));
             return Ok(Resolved::Unknown);
         };
-        { 
+        {
             values.extend_from_slice(entry.values.as_slice());
         }
         self.sent_records.clear();
         self.sent_bytes.clear();
-        { 
+        {
             for &(rec, bytes) in inline.iter() {
                 self.sent_bytes.extend_from_slice(bytes);
                 self.sent_records.push((rec.0, self.sent_bytes.len()));
@@ -2186,10 +2443,11 @@ impl Resolve for ChildResolver<'_, '_> {
                 *self.keep = Err(NotKept::Untraced);
                 let detail = entry
                     .purity_detail
-                    .as_ref().map(|detail| detail.as_str())
+                    .as_ref()
+                    .map(|detail| detail.as_str())
                     .or(datums_purity_detail)
                     .unwrap_or("unkeyed code entry");
-                *self.keep_detail = Some({  str::to_owned(detail) });
+                *self.keep_detail = Some({ str::to_owned(detail) });
             } else if let Err(why) = combined_purity {
                 *self.keep = Err(why);
                 let detail = if entry.purity.is_err() {
@@ -2198,7 +2456,7 @@ impl Resolve for ChildResolver<'_, '_> {
                     datums_purity_detail
                 };
                 if let Some(detail) = detail {
-                    *self.keep_detail = Some({  str::to_owned(detail) });
+                    *self.keep_detail = Some({ str::to_owned(detail) });
                 }
             } else {
                 {
@@ -2241,7 +2499,6 @@ fn preflight_entry_wire_bytes(
     datums: &Map<[u8; 32], CachedDatum, BuildKeyHasher>,
     child: &ChildSent,
 ) -> usize {
-
     const FRAME_OVERHEAD: usize = 96;
     const BYTES_PART_OVERHEAD: usize = 192;
     const DECLARE_PAIR_BYTES: usize = 64;
@@ -2258,12 +2515,13 @@ fn preflight_entry_wire_bytes(
         len.saturating_add(parts.saturating_mul(BYTES_PART_OVERHEAD))
     };
 
-    let mut seen_told: Set<[u8; 32], BuildKeyHasher> =
-        Set::with_hasher(BuildKeyHasher::default());
+    let mut seen_told: Set<[u8; 32], BuildKeyHasher> = Set::with_hasher(BuildKeyHasher::default());
     let mut seen_records: Set<[u8; 32], BuildKeyHasher> =
         Set::with_hasher(BuildKeyHasher::default());
-    let mut work_named: std::vec::Vec<Symbol> = {  std::vec::Vec::with_capacity(entry.named.len()) };
-    {  work_named.extend_from_slice(entry.named.as_slice()); }
+    let mut work_named: std::vec::Vec<Symbol> = { std::vec::Vec::with_capacity(entry.named.len()) };
+    {
+        work_named.extend_from_slice(entry.named.as_slice());
+    }
 
     let mut total = 0usize;
     if !child.sent_records.contains(&entry.record.0) && seen_records.insert(entry.record.0) {
@@ -2292,12 +2550,18 @@ fn preflight_entry_wire_bytes(
         if !child.sent_records.contains(&datum.record.0) && seen_records.insert(datum.record.0) {
             total = total.saturating_add(inline_bytes_cost(datum.bytes.len()));
         }
-        {  work_named.extend_from_slice(datum.named.as_slice()); }
+        {
+            work_named.extend_from_slice(datum.named.as_slice());
+        }
     }
 
-    total = total.saturating_add(FRAME_OVERHEAD.saturating_add(declares_count.saturating_mul(DECLARE_PAIR_BYTES)));
+    total = total.saturating_add(
+        FRAME_OVERHEAD.saturating_add(declares_count.saturating_mul(DECLARE_PAIR_BYTES)),
+    );
     if data_count > 0 {
-        total = total.saturating_add(FRAME_OVERHEAD.saturating_add(data_count.saturating_mul(DATA_ITEM_BYTES)));
+        total = total.saturating_add(
+            FRAME_OVERHEAD.saturating_add(data_count.saturating_mul(DATA_ITEM_BYTES)),
+        );
     }
     if touches_tls {
         total = total.saturating_add(TLS_FRAME_BYTES);
@@ -2319,21 +2583,37 @@ mod purity_module_tests {
         let matches_path = |origin, path: Option<&'static str>, want: &[&str]| {
             let rows = [
                 ModuleRow {
-                    key: root, parent: None, origin: ModuleOrigin::Named, path: Some("std"),
-                    listed: true, made: false, sans_io: false,
+                    key: root,
+                    parent: None,
+                    origin: ModuleOrigin::Named,
+                    path: Some("std"),
+                    listed: true,
+                    made: false,
+                    sans_io: false,
                 },
                 ModuleRow {
-                    key: middle, parent: Some(root), origin, path,
-                    listed: true, made: true, sans_io: false,
+                    key: middle,
+                    parent: Some(root),
+                    origin,
+                    path,
+                    listed: true,
+                    made: true,
+                    sans_io: false,
                 },
                 ModuleRow {
-                    key: leaf, parent: Some(middle), origin: ModuleOrigin::Named,
-                    path: Some("std::__blaze_block_7::sys"), listed: true, made: true, sans_io: false,
+                    key: leaf,
+                    parent: Some(middle),
+                    origin: ModuleOrigin::Named,
+                    path: Some("std::__blaze_block_7::sys"),
+                    listed: true,
+                    made: true,
+                    sans_io: false,
                 },
             ];
             audited_module_is(leaf, root, rows.len(), want, |key| {
                 Ok(rows.iter().find(|row| row.key == key).copied())
-            }).expect("valid module chain")
+            })
+            .expect("valid module chain")
         };
         let path = Some("std::__blaze_block_7");
         let short = &["std", "sys"];
@@ -2350,8 +2630,13 @@ mod purity_module_tests {
         let other = ModuleKey(ContentId([3; 32]));
         let result = audited_module_is(block, root, 3, &["std"], |key| {
             Ok(Some(ModuleRow {
-                key, parent: Some(if key == block { other } else { block }),
-                origin: ModuleOrigin::AnonBlock, path: None, listed: true, made: true, sans_io: false,
+                key,
+                parent: Some(if key == block { other } else { block }),
+                origin: ModuleOrigin::AnonBlock,
+                path: None,
+                listed: true,
+                made: true,
+                sans_io: false,
             }))
         });
         match result {
@@ -2368,8 +2653,8 @@ mod purity_module_tests {
 #[cfg(test)]
 mod preflight_tests {
     use super::{
-        BuildKeyHasher, CachedDatum, CachedPub, ChildSent, CodeKey, Datum, Map,
-        Needs, RecordId, Symbol, preflight_entry_wire_bytes,
+        BuildKeyHasher, CachedDatum, CachedPub, ChildSent, CodeKey, Datum, Map, Needs, RecordId,
+        Symbol, preflight_entry_wire_bytes,
     };
     use crate::run_parent::wire_out;
 
@@ -2446,16 +2731,17 @@ mod preflight_tests {
         // not just the 512-byte function record.
         assert!(child.told.is_empty());
         assert!(child.sent_records.is_empty());
-        assert!(estimated > (4 << 20) + 384 * 1024, "preflight missed transitive datums: {estimated}");
+        assert!(
+            estimated > (4 << 20) + 384 * 1024,
+            "preflight missed transitive datums: {estimated}"
+        );
 
         // Publish the exact same records via `Needs::publish_precomputed` and verify the
         // preflight estimate is a true upper bound (`actual <= estimated`).
         let d1 = datums.get(&d1_sym.0).expect("d1");
         let d2 = datums.get(&d2_sym.0).expect("d2");
-        let data = [
-            Datum { symbol: d1_sym, record: d1_rec },
-            Datum { symbol: d2_sym, record: d2_rec },
-        ];
+        let data =
+            [Datum { symbol: d1_sym, record: d1_rec }, Datum { symbol: d2_sym, record: d2_rec }];
         let named = [d1_sym, d2_sym];
         let inline = [
             (fn_rec, entry.bytes.as_slice()),

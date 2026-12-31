@@ -5,9 +5,8 @@
 
 use core::fmt;
 
-use blaze_typeck::typed_body::{self, AirBodyRecordError, AirRecordView, OpenAirBody};
 use blaze_drive::{Key, Name};
-
+use blaze_typeck::typed_body::{self, AirBodyRecordError, AirRecordView, OpenAirBody};
 
 /// Formatted [`TypedReadError`] carried inside `TypedGap::Read`'s `Box<dyn core::error::Error>`.
 #[derive(Debug)]
@@ -39,9 +38,20 @@ pub(crate) fn body_ir_key(bytes: &[u8]) -> blaze_cas::Key {
 #[derive(Debug)]
 pub(crate) enum BodyIrError {
     #[cfg(test)]
-    WrongBytes { body: Name, key: blaze_cas::Key, found: blaze_cas::Key },
-    WrongStage { body: Name, key: blaze_cas::Key },
-    Record { body: Name, key: blaze_cas::Key, why: AirBodyRecordError },
+    WrongBytes {
+        body: Name,
+        key: blaze_cas::Key,
+        found: blaze_cas::Key,
+    },
+    WrongStage {
+        body: Name,
+        key: blaze_cas::Key,
+    },
+    Record {
+        body: Name,
+        key: blaze_cas::Key,
+        why: AirBodyRecordError,
+    },
 }
 
 impl fmt::Display for BodyIrError {
@@ -65,7 +75,11 @@ impl core::error::Error for BodyIrError {}
 
 /// Open a workspace body's Stage A record after verifying its content key.
 #[cfg(test)]
-pub(crate) fn open_body_ir(body: Name, key: blaze_cas::Key, bytes: &[u8]) -> Result<OpenAirBody<'_>, BodyIrError> {
+pub(crate) fn open_body_ir(
+    body: Name,
+    key: blaze_cas::Key,
+    bytes: &[u8],
+) -> Result<OpenAirBody<'_>, BodyIrError> {
     let found = body_ir_key(bytes);
     if found != key {
         return Err(BodyIrError::WrongBytes { body, key, found });
@@ -74,8 +88,16 @@ pub(crate) fn open_body_ir(body: Name, key: blaze_cas::Key, bytes: &[u8]) -> Res
 }
 
 /// Open a Stage A record at a producer-keyed dependency or toolchain slot.
-pub(crate) fn open_stage_a(body: Name, key: blaze_cas::Key, bytes: &[u8]) -> Result<OpenAirBody<'_>, BodyIrError> {
-    match typed_body::open_air_record(bytes).map_err(|why| BodyIrError::Record { body, key, why })? {
+pub(crate) fn open_stage_a(
+    body: Name,
+    key: blaze_cas::Key,
+    bytes: &[u8],
+) -> Result<OpenAirBody<'_>, BodyIrError> {
+    match typed_body::open_air_record(bytes).map_err(|why| BodyIrError::Record {
+        body,
+        key,
+        why,
+    })? {
         AirRecordView::StageA(opened) => Ok(opened),
         AirRecordView::StageB(_) => Err(BodyIrError::WrongStage { body, key }),
     }
@@ -85,20 +107,29 @@ pub(crate) fn open_stage_a(body: Name, key: blaze_cas::Key, bytes: &[u8]) -> Res
 pub(crate) fn test_air_body(bits: u128) -> std::vec::Vec<u8> {
     use blaze_typeck::typed_body::{
         AirBodyBuilder, BlockDecl, BlockKind, ConstDecl, ConstId, ConstKind, Local, LocalDecl,
-        LocalKind, Operand, Place, PlaceId, PortableTy, PortableTys, Range, Span, Statement, StmtKind, Value,
+        LocalKind, Operand, Place, PlaceId, PortableTy, PortableTys, Range, Span, Statement,
+        StmtKind, Value,
     };
-
 
     {
         let mut types = PortableTys::new();
         let ty = types.push(PortableTy::U8);
         let mut body = AirBodyBuilder::new(types);
-        body.locals.push(LocalDecl { ty, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false });
+        body.locals.push(LocalDecl {
+            ty,
+            kind: LocalKind::Return,
+            mutable: false,
+            drop_context: None,
+            region_alloc: false,
+        });
         body.places.push(Place { local: Local(0), parent: None, projection: None, ty });
         body.consts.push(ConstDecl { ty, kind: ConstKind::Scalar { bits } });
         let span = Span { lo: 0, hi: 0 };
         body.statements.push(Statement {
-            kind: StmtKind::Assign { dest: PlaceId(0), value: Value::Use(Operand::Const(ConstId(0))) },
+            kind: StmtKind::Assign {
+                dest: PlaceId(0),
+                value: Value::Use(Operand::Const(ConstId(0))),
+            },
             span,
         });
         body.statements.push(Statement { kind: StmtKind::Return, span });
@@ -150,7 +181,10 @@ pub(crate) fn typed_key(bytes: &[u8]) -> Key {
 /// computes its content key [`typed_key`]. Deterministic across runs (rule 25).
 pub(crate) fn prepare_typed_in<'a>(
     raw: &'a [u8],
-) -> Result<(Key, crate::store::record_codec::Encoded<'a>), crate::store::record_codec::RecordCodecError> {
+) -> Result<
+    (Key, crate::store::record_codec::Encoded<'a>),
+    crate::store::record_codec::RecordCodecError,
+> {
     let encoded = crate::store::record_codec::encode_selective_in(
         raw,
         crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
@@ -181,12 +215,30 @@ pub(crate) enum TypedReadError {
 impl fmt::Display for TypedReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TypedReadError::Store { body, key, why } => write!(f, "{body:?}: its record {key:?} could not be read: {why} (rule: engine_body_record.rs)"),
-            TypedReadError::Snapshot { body, key, why } => write!(f, "{body:?}: its record {key:?} could not be read from the store snapshot: {why} (rule: engine_body_record.rs)"),
-            TypedReadError::Facts { body, what } => write!(f, "{body:?}: its run facts record, which names its typed record, could not be read: {what} (engine_body_facts.rs, engine_body_record.rs)"),
-            TypedReadError::FactsPage { body, why } => write!(f, "{body:?}: the stored answer's page holding its run facts record's key was refused: {why} (engine_run_answer.rs `Records::record`, engine_body_record.rs)"),
-            TypedReadError::Missing { body, key } => write!(f, "{body:?}: its run facts name the typed record {key:?}, which the store does not hold (rule 3: engine_body_record.rs)"),
-            TypedReadError::Decompress { body, key, why } => write!(f, "{body:?}: its typed record {key:?} failed BZR1 decompression: {why} (rule 21: engine_body_record.rs)"),
+            TypedReadError::Store { body, key, why } => write!(
+                f,
+                "{body:?}: its record {key:?} could not be read: {why} (rule: engine_body_record.rs)"
+            ),
+            TypedReadError::Snapshot { body, key, why } => write!(
+                f,
+                "{body:?}: its record {key:?} could not be read from the store snapshot: {why} (rule: engine_body_record.rs)"
+            ),
+            TypedReadError::Facts { body, what } => write!(
+                f,
+                "{body:?}: its run facts record, which names its typed record, could not be read: {what} (engine_body_facts.rs, engine_body_record.rs)"
+            ),
+            TypedReadError::FactsPage { body, why } => write!(
+                f,
+                "{body:?}: the stored answer's page holding its run facts record's key was refused: {why} (engine_run_answer.rs `Records::record`, engine_body_record.rs)"
+            ),
+            TypedReadError::Missing { body, key } => write!(
+                f,
+                "{body:?}: its run facts name the typed record {key:?}, which the store does not hold (rule 3: engine_body_record.rs)"
+            ),
+            TypedReadError::Decompress { body, key, why } => write!(
+                f,
+                "{body:?}: its typed record {key:?} failed BZR1 decompression: {why} (rule 21: engine_body_record.rs)"
+            ),
         }
     }
 }
@@ -260,7 +312,9 @@ impl WorkerTypedBatch {
 /// `Namespace::PUBLIC` when `class == CodeClass::Toolchain && crate::store::TRUSTED_BUILDER`,
 /// `Namespace::LOCAL` otherwise.
 #[inline]
-pub(crate) fn namespace_for_class(class: blaze_ladder::code_records::CodeClass) -> blaze_keyed::kind::Namespace {
+pub(crate) fn namespace_for_class(
+    class: blaze_ladder::code_records::CodeClass,
+) -> blaze_keyed::kind::Namespace {
     if class == blaze_ladder::code_records::CodeClass::Toolchain && crate::store::TRUSTED_BUILDER {
         blaze_keyed::kind::Namespace::PUBLIC
     } else {
@@ -272,7 +326,10 @@ pub(crate) fn namespace_for_class(class: blaze_ladder::code_records::CodeClass) 
 /// if absent, returning `Ok(true)` when a new write occurred and `Ok(false)` when already stored.
 /// Refuses loudly on any store error (including `TwoValues`, rules 3 and 21).
 pub(crate) fn put_dep_typed_if_absent_ns(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     key: Key,
     namespace: blaze_keyed::kind::Namespace,
     bytes: &[u8],
@@ -281,12 +338,7 @@ pub(crate) fn put_dep_typed_if_absent_ns(
     if lent.tag_of(&cas_key)?.is_some() {
         return Ok(false);
     }
-    lent.put(
-        &cas_key,
-        namespace,
-        blaze_keyed::kind::ReservedTag::Drive.tag(),
-        bytes,
-    )?;
+    lent.put(&cas_key, namespace, blaze_keyed::kind::ReservedTag::Drive.tag(), bytes)?;
     Ok(true)
 }
 
@@ -295,7 +347,10 @@ pub(crate) fn put_dep_typed_if_absent_ns(
 /// `Namespace::PUBLIC` when `TRUSTED_BUILDER` is set and `Namespace::LOCAL` otherwise.
 /// Refuses loudly on any store error (including `TwoValues`, rules 3 and 21).
 pub(crate) fn put_dep_typed_if_absent(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     key: Key,
     class: blaze_ladder::code_records::CodeClass,
     bytes: &[u8],
@@ -322,7 +377,10 @@ const _: fn() = || {
 /// whenever `'h: 'w`.
 trait IdsLookupView: Send + Sync {
     fn grain(&self, key: blaze_typeck::ItemKey) -> Option<crate::run_ids::Grain>;
-    fn dep_typed_key(&self, key: blaze_typeck::ItemKey) -> Option<(Key, blaze_ladder::code_records::CodeClass)>;
+    fn dep_typed_key(
+        &self,
+        key: blaze_typeck::ItemKey,
+    ) -> Option<(Key, blaze_ladder::code_records::CodeClass)>;
     fn check_of(&self, key: blaze_typeck::ItemKey) -> Option<Name>;
 }
 
@@ -331,7 +389,10 @@ impl IdsLookupView for crate::run_ids::IdsLookup<'_> {
         crate::run_ids::IdsLookup::grain(self, key)
     }
 
-    fn dep_typed_key(&self, key: blaze_typeck::ItemKey) -> Option<(Key, blaze_ladder::code_records::CodeClass)> {
+    fn dep_typed_key(
+        &self,
+        key: blaze_typeck::ItemKey,
+    ) -> Option<(Key, blaze_ladder::code_records::CodeClass)> {
         crate::run_ids::IdsLookup::dep_typed_key(self, key)
     }
 
@@ -343,16 +404,11 @@ impl IdsLookupView for crate::run_ids::IdsLookup<'_> {
 impl<'h> SyncTypedFrom<'h> {
     /// Constructs a lock-free [`SnapshotTyped`] reader on a code worker, with the
     /// suite's post-check [`StoreSnapshot`](crate::store::StoreSnapshot), and its table allocator.
-    pub(crate) fn reader<'w>(
-        self,
-        snapshot: &'w crate::store::StoreSnapshot,
-    ) -> SnapshotTyped<'w>
+    pub(crate) fn reader<'w>(self, snapshot: &'w crate::store::StoreSnapshot) -> SnapshotTyped<'w>
     where
         'h: 'w,
     {
-
-        let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
-            std::boxed::Box::new(self.ids);
+        let ids: std::boxed::Box<dyn IdsLookupView + 'w> = std::boxed::Box::new(self.ids);
         SnapshotTyped { snapshot, records: self.records, ids, pending: None }
     }
 
@@ -366,10 +422,9 @@ impl<'h> SyncTypedFrom<'h> {
     where
         'h: 'w,
     {
-    let shared = std::alloc::Global;
+        let shared = std::alloc::Global;
 
-        let ids: std::boxed::Box<dyn IdsLookupView + 'w> =
-            std::boxed::Box::new(self.ids);
+        let ids: std::boxed::Box<dyn IdsLookupView + 'w> = std::boxed::Box::new(self.ids);
         SnapshotTyped {
             snapshot,
             records: self.records,
@@ -468,10 +523,12 @@ fn decode_body_source<'s>(
     key: blaze_typeck::ItemKey,
     mut get: impl FnMut(Name, Key) -> Result<Option<&'s [u8]>, TypedReadError>,
     mut on_dep_hit: impl FnMut(Key, blaze_ladder::code_records::CodeClass),
-) -> Result<blaze_ladder::front2::program::lazy::typed::BodySource, blaze_ladder::front2::program::lazy::typed::TypedGap> {
-
-    use blaze_ladder::front2::program::lazy::typed::{BodySource, RunChecked, TypedGap, is_local};
+) -> Result<
+    blaze_ladder::front2::program::lazy::typed::BodySource,
+    blaze_ladder::front2::program::lazy::typed::TypedGap,
+> {
     use crate::run_ids::Grain;
+    use blaze_ladder::front2::program::lazy::typed::{BodySource, RunChecked, TypedGap, is_local};
     let grain = match ids.grain(key) {
         Some(grain) => grain,
         // No crate row: the run gate refused it before any make (run_ids.rs `runnable`).
@@ -511,32 +568,63 @@ fn decode_body_source<'s>(
         }
         Grain::Workspace => {}
     }
-    let facts_refused = |check: Name, what: &'static str| read(TypedReadError::Facts { body: check, what });
+    let facts_refused =
+        |check: Name, what: &'static str| read(TypedReadError::Facts { body: check, what });
     let Some(check) = ids.check_of(key) else { return Err(TypedGap::NoRecord { key }) };
-    let Some(facts_at) = records.record(check).map_err(|why| read(TypedReadError::FactsPage { body: check, why }))? else { return Err(TypedGap::NoRecord { key }) };
+    let Some(facts_at) = records
+        .record(check)
+        .map_err(|why| read(TypedReadError::FactsPage { body: check, why }))?
+    else {
+        return Err(TypedGap::NoRecord { key });
+    };
     // The facts record: a plain drive record whose payload is the run facts (engine_check.rs,
     // the Bodies put), which name the typed record by its key.
-    let Some(facts) = get(check, facts_at).map_err(read)? else { return Err(facts_refused(check, "the answer names a facts record the store does not hold")) };
+    let Some(facts) = get(check, facts_at).map_err(read)? else {
+        return Err(facts_refused(
+            check,
+            "the answer names a facts record the store does not hold",
+        ));
+    };
     let whole = match blaze_drive::record::open(facts) {
         Ok(blaze_drive::record::Stored::Whole(whole)) => whole,
-        Ok(blaze_drive::record::Stored::Shape(_)) => return Err(facts_refused(check, "its facts record is a shape record, which holds no payload")),
+        Ok(blaze_drive::record::Stored::Shape(_)) => {
+            return Err(facts_refused(
+                check,
+                "its facts record is a shape record, which holds no payload",
+            ));
+        }
         Err(_) => return Err(facts_refused(check, "its facts record is not a drive record")),
     };
-    let facts = crate::engine_run_answer::facts_of(check, whole.payload).map_err(|what| facts_refused(check, what))?;
-    let typed = crate::engine_body_facts::read(facts).map_err(|_| facts_refused(check, "its facts payload does not read (engine_body_facts.rs `read`)"))?.typed;
+    let facts = crate::engine_run_answer::facts_of(check, whole.payload)
+        .map_err(|what| facts_refused(check, what))?;
+    let typed = crate::engine_body_facts::read(facts)
+        .map_err(|_| {
+            facts_refused(check, "its facts payload does not read (engine_body_facts.rs `read`)")
+        })?
+        .typed;
     // `check` ran and kept no record of it: the run's one check, counted.
     let Some(at) = typed else { return Ok(BodySource::Run(RunChecked::Unrecorded)) };
-    let Some(bytes) = get(check, at).map_err(read)? else { return Err(read(TypedReadError::Missing { body: check, key: at })) };
+    let Some(bytes) = get(check, at).map_err(read)? else {
+        return Err(read(TypedReadError::Missing { body: check, key: at }));
+    };
     let decoded = crate::store::record_codec::decode_if_envelope_in(
         bytes,
         crate::store::record_codec::DEFAULT_MAX_DECODED_BYTES,
     )
     .map_err(|why| read(TypedReadError::Decompress { body: check, key: at, why }))?;
-    blaze_typeck::checked_record::decode(decoded.as_slice()).map(BodySource::Read).map_err(|why| TypedGap::Record { key, why })
+    blaze_typeck::checked_record::decode(decoded.as_slice())
+        .map(BodySource::Read)
+        .map_err(|why| TypedGap::Record { key, why })
 }
 
 impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
-    fn source(&mut self, key: blaze_typeck::ItemKey) -> Result<blaze_ladder::front2::program::lazy::typed::BodySource, blaze_ladder::front2::program::lazy::typed::TypedGap> {
+    fn source(
+        &mut self,
+        key: blaze_typeck::ItemKey,
+    ) -> Result<
+        blaze_ladder::front2::program::lazy::typed::BodySource,
+        blaze_ladder::front2::program::lazy::typed::TypedGap,
+    > {
         let lent = self.from.lent;
         let kept_program = &mut self.kept_program;
         let kept_toolchain = &mut self.kept_toolchain;
@@ -550,10 +638,12 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
             },
             |dep_key, class| match class {
                 blaze_ladder::code_records::CodeClass::Program => {
-                    {  kept_program.push(blaze_cas::Key(dep_key.0)); }
+                    kept_program.push(blaze_cas::Key(dep_key.0));
                 }
-                blaze_ladder::code_records::CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {
-                    {  kept_toolchain.push(blaze_cas::Key(dep_key.0)); }
+                blaze_ladder::code_records::CodeClass::Toolchain
+                    if crate::store::TRUSTED_BUILDER =>
+                {
+                    kept_toolchain.push(blaze_cas::Key(dep_key.0));
                 }
                 blaze_ladder::code_records::CodeClass::Toolchain => {}
             },
@@ -578,8 +668,10 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         match self.from.lent.tag_of(&cas_key) {
             Ok(Some(_)) => {
                 match class {
-                    CodeClass::Program => {  self.kept_program.push(cas_key) },
-                    CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {  self.kept_toolchain.push(cas_key) },
+                    CodeClass::Program => self.kept_program.push(cas_key),
+                    CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {
+                        self.kept_toolchain.push(cas_key)
+                    }
                     CodeClass::Toolchain => {}
                 }
                 return;
@@ -601,8 +693,10 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
         };
         match put_dep_typed_if_absent(self.from.lent, dep_key, class, encoded.as_slice()) {
             Ok(wrote) => match class {
-                CodeClass::Program => {  self.kept_program.push(cas_key) },
-                CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => {  self.kept_toolchain.push(cas_key) },
+                CodeClass::Program => self.kept_program.push(cas_key),
+                CodeClass::Toolchain if wrote || crate::store::TRUSTED_BUILDER => {
+                    self.kept_toolchain.push(cas_key)
+                }
                 CodeClass::Toolchain => {}
             },
             Err(why) => self.keep_persist_error(why),
@@ -611,21 +705,35 @@ impl blaze_ladder::front2::program::lazy::typed::KeptBodies for StoreTyped<'_> {
 }
 
 impl blaze_ladder::front2::program::lazy::typed::KeptBodies for SnapshotTyped<'_> {
-    fn source(&mut self, key: blaze_typeck::ItemKey) -> Result<blaze_ladder::front2::program::lazy::typed::BodySource, blaze_ladder::front2::program::lazy::typed::TypedGap> {
+    fn source(
+        &mut self,
+        key: blaze_typeck::ItemKey,
+    ) -> Result<
+        blaze_ladder::front2::program::lazy::typed::BodySource,
+        blaze_ladder::front2::program::lazy::typed::TypedGap,
+    > {
         let snapshot = self.snapshot;
         let pending = self.pending.as_ref();
         decode_body_source(
             &*self.ids,
             self.records,
             key,
-            |check, at| snapshot.get(at).map_err(|why| TypedReadError::Snapshot { body: check, key: at, why }),
+            |check, at| {
+                snapshot.get(at).map_err(|why| TypedReadError::Snapshot {
+                    body: check,
+                    key: at,
+                    why,
+                })
+            },
             |dep_key, class| {
                 if let Some((_, batch)) = pending {
                     match class {
                         blaze_ladder::code_records::CodeClass::Program => {
                             batch.borrow_mut().hit_program.push(blaze_cas::Key(dep_key.0));
                         }
-                        blaze_ladder::code_records::CodeClass::Toolchain if crate::store::TRUSTED_BUILDER => {
+                        blaze_ladder::code_records::CodeClass::Toolchain
+                            if crate::store::TRUSTED_BUILDER =>
+                        {
                             batch.borrow_mut().hit_toolchain.push(blaze_cas::Key(dep_key.0));
                         }
                         blaze_ladder::code_records::CodeClass::Toolchain => {}
@@ -675,7 +783,10 @@ pub(crate) mod tests {
 
     /// A body task's name, as an error names it.
     fn a_body() -> Name {
-        Name::new(blaze_drive::Kind::BodyCheck, blaze_ids::ContentId::of("engine_body_record test", b"f"))
+        Name::new(
+            blaze_drive::Kind::BodyCheck,
+            blaze_ids::ContentId::of("engine_body_record test", b"f"),
+        )
     }
 
     /// The typed record's key covers every byte of the record (rule 21): two records of one
@@ -690,10 +801,26 @@ pub(crate) mod tests {
         moved[24 % one.len()] ^= 1;
         let mut longer = one.to_vec();
         longer.push(0);
-        assert_ne!(super::typed_key(one), super::typed_key(&moved), "two records one byte apart share a key");
-        assert_ne!(super::typed_key(one), super::typed_key(&longer), "two records one byte longer share a key");
-        assert_eq!(super::typed_key(one), super::typed_key(&one.to_vec()), "control: equal bytes, one key");
-        assert_ne!(super::typed_key(one).0, super::body_ir_key(one).0, "typed and AIR records have distinct key domains");
+        assert_ne!(
+            super::typed_key(one),
+            super::typed_key(&moved),
+            "two records one byte apart share a key"
+        );
+        assert_ne!(
+            super::typed_key(one),
+            super::typed_key(&longer),
+            "two records one byte longer share a key"
+        );
+        assert_eq!(
+            super::typed_key(one),
+            super::typed_key(&one.to_vec()),
+            "control: equal bytes, one key"
+        );
+        assert_ne!(
+            super::typed_key(one).0,
+            super::body_ir_key(one).0,
+            "typed and AIR records have distinct key domains"
+        );
     }
 
     /// Selective `BZR1` compression for `TypedBody` records: small payloads stay raw with the
@@ -701,7 +828,6 @@ pub(crate) mod tests {
     /// byte-for-byte identically into the caller's scratch allocator.
     #[test]
     fn prepare_typed_compresses_large_records_deterministically_and_round_trips() {
-
         // Small record (< 4 KiB): untouched raw slice, identical key.
         let small = b"BZCHKD07 small typed body";
         let (small_key, small_enc) = super::prepare_typed_in(small).expect("prepare small");
@@ -733,21 +859,49 @@ pub(crate) mod tests {
     /// Minimal valid `CheckedRecord` raw bytes with 2 type nodes (`Bool`, `Uint(U8)`) and
     /// `expr_count` `ExprTy` rows alternating between `PTy(0)` and `PTy(1)`.
     pub(crate) fn sample_checked_bytes(expr_count: u32) -> GuardedVec<u8> {
-        use blaze_typeck::checked_record::{CHECKED_RECORD_MAGIC, COL_ALIGN, COLS, Col, HEADER_LEN};
+        use blaze_typeck::checked_record::{
+            CHECKED_RECORD_MAGIC, COL_ALIGN, COLS, Col, HEADER_LEN,
+        };
         let mut raw = GuardedVec::new();
         raw.extend_from_slice(&CHECKED_RECORD_MAGIC);
-        raw.extend_from_slice(&u32::try_from(COLS.len()).expect("column count fits u32").to_le_bytes());
+        raw.extend_from_slice(
+            &u32::try_from(COLS.len()).expect("column count fits u32").to_le_bytes(),
+        );
         for col in COLS {
             let rows: u32 = match col {
                 Col::TyNodes => 2,
                 Col::ExprTy => expr_count,
-                Col::TyLists | Col::TyListRows | Col::PatTy | Col::LocalTy | Col::Adjusts
-                | Col::Callees | Col::ExprDefs | Col::ConstArgs | Col::PatConstArgs | Col::PatDefs
-                | Col::Fields | Col::Captures | Col::Closures | Col::Hidden | Col::Promoted
-                | Col::CoroutineWitnesses | Col::Awaited | Col::Selected | Col::FruFields
-                | Col::DefaultFields | Col::IndexMut | Col::NeedQuestions | Col::NeedMissing
-                | Col::NeedFirst | Col::CapturePlaces | Col::CaptureProjs | Col::TyRecordSchemas
-                | Col::TyRecordNames | Col::UnionPats | Col::BoundsElided | Col::CallUsingArgs
+                Col::TyLists
+                | Col::TyListRows
+                | Col::PatTy
+                | Col::LocalTy
+                | Col::Adjusts
+                | Col::Callees
+                | Col::ExprDefs
+                | Col::ConstArgs
+                | Col::PatConstArgs
+                | Col::PatDefs
+                | Col::Fields
+                | Col::Captures
+                | Col::Closures
+                | Col::Hidden
+                | Col::Promoted
+                | Col::CoroutineWitnesses
+                | Col::Awaited
+                | Col::Selected
+                | Col::FruFields
+                | Col::DefaultFields
+                | Col::IndexMut
+                | Col::NeedQuestions
+                | Col::NeedMissing
+                | Col::NeedFirst
+                | Col::CapturePlaces
+                | Col::CaptureProjs
+                | Col::TyRecordSchemas
+                | Col::TyRecordNames
+                | Col::UnionPats
+                | Col::BoundsElided
+                | Col::CallUsingArgs
                 | Col::LocalRegionOwners => 0,
             };
             raw.extend_from_slice(&rows.to_le_bytes());
@@ -773,8 +927,10 @@ pub(crate) mod tests {
             raw.push(0);
         }
         // Validate round-trip through `decode` -> `encode`.
-        let checked = blaze_typeck::checked_record::decode(raw.as_slice()).expect("sample checked decodes");
-        let reencoded = blaze_typeck::checked_record::encode(&checked).expect("sample checked re-encodes");
+        let checked =
+            blaze_typeck::checked_record::decode(raw.as_slice()).expect("sample checked decodes");
+        let reencoded =
+            blaze_typeck::checked_record::encode(&checked).expect("sample checked re-encodes");
         assert_eq!(reencoded.as_slice(), raw.as_slice());
         raw
     }
@@ -782,7 +938,10 @@ pub(crate) mod tests {
     struct EmptyRecords;
 
     impl crate::engine_run_answer::Records for EmptyRecords {
-        fn record(&self, _name: Name) -> Result<Option<blaze_drive::Key>, blaze_engine::pages::PagesError> {
+        fn record(
+            &self,
+            _name: Name,
+        ) -> Result<Option<blaze_drive::Key>, blaze_engine::pages::PagesError> {
             Ok(None)
         }
         fn skipped(&self, _file: Name) -> bool {
@@ -814,7 +973,10 @@ pub(crate) mod tests {
         fn place(&self, at: usize) -> crate::run_ids::Place {
             match at {
                 0 => crate::run_ids::Place::Toolchain,
-                1 => crate::run_ids::Place::Fetched { source: blaze_ids::ContentId([0x21; 32]), files: [0xee; 32] },
+                1 => crate::run_ids::Place::Fetched {
+                    source: blaze_ids::ContentId([0x21; 32]),
+                    files: [0xee; 32],
+                },
                 _ => crate::run_ids::Place::Checkout,
             }
         }
@@ -831,7 +993,10 @@ pub(crate) mod tests {
     struct EmptyAnswer;
 
     impl crate::run_ids::Today for EmptyAnswer {
-        fn out(&self, _name: Name) -> Result<Option<blaze_ids::ContentId>, blaze_engine::last::LastError> {
+        fn out(
+            &self,
+            _name: Name,
+        ) -> Result<Option<blaze_ids::ContentId>, blaze_engine::last::LastError> {
             Ok(None)
         }
         fn cell(&self, _name: Name, _cell: blaze_drive::Cell) -> Option<blaze_ids::ContentId> {
@@ -843,7 +1008,9 @@ pub(crate) mod tests {
         fn open(
             &mut self,
             _name: Name,
-            _seen: &mut dyn FnMut(crate::run_ids::Seen<'_>) -> Result<(), crate::run_ids::RunIdsError<'static>>,
+            _seen: &mut dyn FnMut(
+                crate::run_ids::Seen<'_>,
+            ) -> Result<(), crate::run_ids::RunIdsError<'static>>,
         ) -> Result<bool, crate::run_ids::RunIdsError<'static>> {
             Ok(false)
         }
@@ -856,7 +1023,8 @@ pub(crate) mod tests {
             _tool: blaze_drive::Tool,
             _known: Option<(blaze_ids::ContentId, Name)>,
             _out: &mut crate::run_ids::BodyScratch,
-        ) -> Result<Option<crate::run_ids::BodyFacts>, crate::run_ids::RunIdsError<'static>> {
+        ) -> Result<Option<crate::run_ids::BodyFacts>, crate::run_ids::RunIdsError<'static>>
+        {
             Ok(None)
         }
     }
@@ -872,8 +1040,9 @@ pub(crate) mod tests {
         use blaze_ladder::code_records::CodeClass;
         use blaze_ladder::front2::program::lazy::typed::{BodySource, RunChecked, TypedGap};
 
-        let tools: [blaze_drive::Tool; blaze_drive::key::KINDS] =
-            core::array::from_fn(|at| blaze_drive::Tool(blaze_ids::ContentId([u8::try_from(at).unwrap_or(u8::MAX); 32])));
+        let tools: [blaze_drive::Tool; blaze_drive::key::KINDS] = core::array::from_fn(|at| {
+            blaze_drive::Tool(blaze_ids::ContentId([u8::try_from(at).unwrap_or(u8::MAX); 32]))
+        });
         let mut ans = EmptyAnswer;
         let storage = crate::run_ids::RunIdsStorage::default();
         let ids = crate::run_ids::RunIds::new_scoped(
@@ -901,11 +1070,23 @@ pub(crate) mod tests {
 
         // 1. Cache miss returns `BodySource::Run(Toolchain | Dependency)` with zero dep hits.
         let mut hits = 0usize;
-        let miss_tc = super::decode_body_source(&lookup, &EmptyRecords, tc_item, |_, _| Ok(None), |_, _| hits += 1)
-            .expect("miss tc");
+        let miss_tc = super::decode_body_source(
+            &lookup,
+            &EmptyRecords,
+            tc_item,
+            |_, _| Ok(None),
+            |_, _| hits += 1,
+        )
+        .expect("miss tc");
         assert!(matches!(miss_tc, BodySource::Run(RunChecked::Toolchain)));
-        let miss_dep = super::decode_body_source(&lookup, &EmptyRecords, dep_item, |_, _| Ok(None), |_, _| hits += 1)
-            .expect("miss dep");
+        let miss_dep = super::decode_body_source(
+            &lookup,
+            &EmptyRecords,
+            dep_item,
+            |_, _| Ok(None),
+            |_, _| hits += 1,
+        )
+        .expect("miss dep");
         assert!(matches!(miss_dep, BodySource::Run(RunChecked::Dependency)));
         assert_eq!(hits, 0);
 
@@ -989,7 +1170,10 @@ pub(crate) mod tests {
             |_, _| Ok(Some(bad_bzr1.as_slice())),
             |_, _| panic!("corrupt bytes must not register hit"),
         );
-        assert!(matches!(err_bzr1, Err(TypedGap::Read { key, .. }) if key == dep_item), "corrupt BZR1 must fail loudly");
+        assert!(
+            matches!(err_bzr1, Err(TypedGap::Read { key, .. }) if key == dep_item),
+            "corrupt BZR1 must fail loudly"
+        );
 
         // 5. Corrupt raw Checked record fails loudly (`TypedGap::Record`), never falls back (Rule 3).
         let bad_raw = b"not a valid bzchkd07 record";
@@ -1000,7 +1184,10 @@ pub(crate) mod tests {
             |_, _| Ok(Some(bad_raw.as_slice())),
             |_, _| panic!("corrupt raw bytes must not register hit"),
         );
-        assert!(matches!(err_raw, Err(TypedGap::Record { key, .. }) if key == tc_item), "corrupt checked bytes must fail loudly");
+        assert!(
+            matches!(err_raw, Err(TypedGap::Record { key, .. }) if key == tc_item),
+            "corrupt checked bytes must fail loudly"
+        );
     }
 
     #[test]
@@ -1011,20 +1198,25 @@ pub(crate) mod tests {
         let k2 = super::body_ir_key(raw2.as_slice());
         assert_ne!(k1, k2);
         let opened = super::open_body_ir(a_body(), k1, raw1.as_slice()).expect("open_body_ir");
-        assert!(matches!(opened.consts().next().expect("constant").kind, blaze_typeck::typed_body::ConstKind::Scalar { bits: 1 }));
+        assert!(matches!(
+            opened.consts().next().expect("constant").kind,
+            blaze_typeck::typed_body::ConstKind::Scalar { bits: 1 }
+        ));
         match super::open_body_ir(a_body(), k1, raw2.as_slice()) {
             Err(super::BodyIrError::WrongBytes { found, .. }) => assert_eq!(found, k2),
             Err(error) => panic!("expected wrong bytes, got {error}"),
-            Ok(opened) => panic!("accepted the wrong AIR record with {} constants", opened.consts().len()),
+            Ok(opened) => {
+                panic!("accepted the wrong AIR record with {} constants", opened.consts().len())
+            }
         }
     }
 
     #[test]
     fn put_dep_typed_if_absent_ns_places_toolchain_in_public_and_program_in_local() {
-        use blaze_cas::plain::{Namespace, Settings as StoreSettings};
-        use blaze_core::FileName;
-        use blaze_cas::storage::StoreIo as Sim;
         use crate::store::plain_place::{Facts, config, open};
+        use blaze_cas::plain::{Namespace, Settings as StoreSettings};
+        use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
 
         let alloc = std::alloc::Global;
         let store_name = FileName::new("store").expect("store name");
@@ -1034,11 +1226,26 @@ pub(crate) mod tests {
 
         let tc_key = blaze_drive::Key(blaze_ids::ContentId([0x11; 32]));
         let prog_key = blaze_drive::Key(blaze_ids::ContentId([0x22; 32]));
-        assert!(super::put_dep_typed_if_absent_ns(&lent, tc_key, Namespace::PUBLIC, b"bzchkd08-tc").expect("put tc"));
-        assert!(!super::put_dep_typed_if_absent_ns(&lent, tc_key, Namespace::PUBLIC, b"bzchkd08-tc").expect("dup tc"));
-        assert!(super::put_dep_typed_if_absent_ns(&lent, prog_key, Namespace::LOCAL, b"bzchkd08-prog").expect("put prog"));
+        assert!(
+            super::put_dep_typed_if_absent_ns(&lent, tc_key, Namespace::PUBLIC, b"bzchkd08-tc")
+                .expect("put tc")
+        );
+        assert!(
+            !super::put_dep_typed_if_absent_ns(&lent, tc_key, Namespace::PUBLIC, b"bzchkd08-tc")
+                .expect("dup tc")
+        );
+        assert!(
+            super::put_dep_typed_if_absent_ns(&lent, prog_key, Namespace::LOCAL, b"bzchkd08-prog")
+                .expect("put prog")
+        );
 
-        assert_eq!(lent.get(&blaze_cas::Key(tc_key.0)).expect("get tc").expect("present").namespace, Namespace::PUBLIC);
-        assert_eq!(lent.get(&blaze_cas::Key(prog_key.0)).expect("get prog").expect("present").namespace, Namespace::LOCAL);
+        assert_eq!(
+            lent.get(&blaze_cas::Key(tc_key.0)).expect("get tc").expect("present").namespace,
+            Namespace::PUBLIC
+        );
+        assert_eq!(
+            lent.get(&blaze_cas::Key(prog_key.0)).expect("get prog").expect("present").namespace,
+            Namespace::LOCAL
+        );
     }
 }

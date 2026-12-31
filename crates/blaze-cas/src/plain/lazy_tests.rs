@@ -7,8 +7,8 @@
 
 use std::path::Path;
 
-use blaze_core::{FileName};
-use crate::storage::{Faults, FaultIo as Sim};
+use crate::storage::{FaultIo as Sim, Faults};
+use blaze_core::FileName;
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, Tag},
@@ -103,10 +103,16 @@ fn the_open_maps_nothing_and_a_get_maps_one_segment() {
     let (open, after) = mapped(Plant::None);
     assert_eq!(open, (0, 3), "the open mapped a segment");
     assert_eq!(after, (1, 3), "a get in the largest segment mapped more than it");
-    println!("lazy open: segments mapped {} of {} named after the open; {} of {} after one get", open.0, open.1, after.0, after.1);
+    println!(
+        "lazy open: segments mapped {} of {} named after the open; {} of {} after one get",
+        open.0, open.1, after.0, after.1
+    );
     let (planted, _) = mapped(Plant::MapsAllAtOpen);
     assert_ne!(planted, (0, 3), "the planted open that maps every row went unseen");
-    println!("lazy open, planted MapsAllAtOpen: caught (mapped {} of {} after the open)", planted.0, planted.1);
+    println!(
+        "lazy open, planted MapsAllAtOpen: caught (mapped {} of {} after the open)",
+        planted.0, planted.1
+    );
 }
 
 /// An earlier boot's unsealed segment whose bytes did not survive (rotted here, standing for a
@@ -118,7 +124,8 @@ fn a_first_hit_checks_the_crash_tail_and_the_plant_serves_it_torn() {
     let root = test_root();
     let outcome = |plant: Plant| {
         let (mut sim, ids) = written(12, &[1..11], &root);
-        let file = must_some(FileName::new(&format!("plain/seg-{:016x}", ids[0])), "first segment path");
+        let file =
+            must_some(FileName::new(&format!("plain/seg-{:016x}", ids[0])), "first segment path");
         // The first payload's bytes; the index (past the payloads) is left whole. Through
         // `change`, not `rot`: the writer never synced, and `rot` changes only the durable
         // image, under the unsynced bytes that stay on top of it.
@@ -133,11 +140,16 @@ fn a_first_hit_checks_the_crash_tail_and_the_plant_serves_it_torn() {
     };
     let (reads, report, full, file) = outcome(Plant::None);
     assert!(reads.iter().all(Option::is_none), "a record of a torn segment was served: {reads:?}");
-    assert_eq!(report.lost.iter().map(|it| (it.file.clone(), it.records)).collect::<Vec<_>>(), vec![(file, Some(10))]);
+    assert_eq!(
+        report.lost.iter().map(|it| (it.file.clone(), it.records)).collect::<Vec<_>>(),
+        vec![(file, Some(10))]
+    );
     assert_eq!(full, 1, "one full check at the first hit, none more");
     println!("first hit: torn segment lost by name, get absent, full checks {full}");
     let (planted, ..) = outcome(Plant::TrustsUnchecked);
-    let wrong = (1..11u32).zip(planted.iter()).any(|(n, got)| got.as_ref().is_some_and(|it| *it != value(n)));
+    let wrong = (1..11u32)
+        .zip(planted.iter())
+        .any(|(n, got)| got.as_ref().is_some_and(|it| *it != value(n)));
     assert!(wrong, "a first hit served unchecked went unseen");
     println!("first hit, planted TrustsUnchecked: caught (served bytes that are not the record)");
 }
@@ -148,7 +160,10 @@ fn a_first_hit_checks_the_crash_tail_and_the_plant_serves_it_torn() {
 #[test]
 fn the_largest_segment_is_probed_first_and_a_root_answers_by_name() {
     let root = test_root();
-    let mut w = must_ok(Driven::with(Sim::new(13, Faults::default()), Path::new("/sim"), cfg(0, 1, &root), &root), "open writer");
+    let mut w = must_ok(
+        Driven::with(Sim::new(13, Faults::default()), Path::new("/sim"), cfg(0, 1, &root), &root),
+        "open writer",
+    );
     for n in 100..103 {
         must_ok(w.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put small segment record");
     }
@@ -163,9 +178,14 @@ fn the_largest_segment_is_probed_first_and_a_root_answers_by_name() {
     let mut r = reader(w.into_driver(), 1, 1, Plant::None, &root);
     assert_eq!(read(&mut r, &key(201)), Some(value(201)));
     assert_eq!(r.probes().most, 1, "a get in the largest segment probed another first");
-    let named: Vec<Key> = r.core().roots().into_iter().filter(|(name, _)| name == "shape").map(|(_, k)| k).collect();
+    let named: Vec<Key> =
+        r.core().roots().into_iter().filter(|(name, _)| name == "shape").map(|(_, k)| k).collect();
     assert_eq!(named, vec![second], "the root's name answers its newest key");
-    assert_eq!(read(&mut r, &second), Some(key(200).0.0.to_vec()), "the root's record holds the key it names");
+    assert_eq!(
+        read(&mut r, &second),
+        Some(key(200).0.0.to_vec()),
+        "the root's record holds the key it names"
+    );
     println!("probe order: largest first, roots by name: the answer is the newest root's key");
 }
 
@@ -186,11 +206,17 @@ fn a_miss_parks_and_map_all_checks_each_once() {
     let mut unique = checked.clone();
     unique.sort_unstable();
     unique.dedup();
-    assert_eq!((checked.len(), unique.len()), (3, 3), "each parked segment checked once: {checked:?}");
+    assert_eq!(
+        (checked.len(), unique.len()),
+        (3, 3),
+        "each parked segment checked once: {checked:?}"
+    );
     for n in (1..3).chain(10..20).chain(30..35) {
         assert_eq!(read(&mut r, &key(n)), Some(value(n)), "record {n}");
     }
-    println!("lazy then whole: a miss mapped 3 of 3 with 0 full checks; map_all checked 3, none twice");
+    println!(
+        "lazy then whole: a miss mapped 3 of 3 with 0 full checks; map_all checked 3, none twice"
+    );
 }
 
 /// The long-lived holder's rule (`StoreError::Lost`'s doc): a holder that maps every segment
@@ -210,7 +236,10 @@ fn a_holder_that_maps_all_in_the_grace_outlives_the_unlink_and_a_lazy_one_is_ref
         }
         r.driver().advance(core::time::Duration::from_nanos(GRACE_NS + 1));
         for id in &ids {
-            let file = must_some(FileName::new(&format!("plain/seg-{id:016x}")), "segment path for unlink");
+            let file = must_some(
+                FileName::new(&format!("plain/seg-{id:016x}")),
+                "segment path for unlink",
+            );
             r.driver().delete(&file);
         }
         let mut reads: Vec<Result<Option<Vec<u8>>, StoreError>> = Vec::new();
@@ -225,12 +254,22 @@ fn a_holder_that_maps_all_in_the_grace_outlives_the_unlink_and_a_lazy_one_is_ref
     };
     let (reads, _) = held(true);
     for (n, got) in (1..4u32).chain(10..20).chain(30..36).zip(&reads) {
-        assert_eq!(must_ok(got.as_ref(), "mapped before unlink"), &Some(value(n)), "record {n} after the unlink, mapped in the grace");
+        assert_eq!(
+            must_ok(got.as_ref(), "mapped before unlink"),
+            &Some(value(n)),
+            "record {n} after the unlink, mapped in the grace"
+        );
     }
-    println!("holder: mapped in the grace, read {} of {} records after the files were unlinked", reads.len(), reads.len());
+    println!(
+        "holder: mapped in the grace, read {} of {} records after the files were unlinked",
+        reads.len(),
+        reads.len()
+    );
     let (reads, ids) = held(false);
     match &reads[0] {
-        Err(StoreError::Lost { segment, .. }) => assert!(ids.contains(segment), "Lost named segment {segment}, not one of {ids:?}"),
+        Err(StoreError::Lost { segment, .. }) => {
+            assert!(ids.contains(segment), "Lost named segment {segment}, not one of {ids:?}")
+        }
         other => panic!("a lazy holder past the grace was not refused Lost: {other:?}"),
     }
     println!("holder: lazy past the grace, refused Lost naming its segment");

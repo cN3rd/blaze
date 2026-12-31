@@ -82,25 +82,41 @@ pub enum DataError {
     /// A record with no allocation.
     Empty,
     /// Allocation `alloc` asks an alignment past [`MOST_ALIGN`].
-    Align { alloc: u32 },
+    Align {
+        alloc: u32,
+    },
     /// Relocation `reloc` of allocation `alloc` is past its end, overlaps the one before, or
     /// is out of order.
-    Reloc { alloc: u32, reloc: u32 },
+    Reloc {
+        alloc: u32,
+        reloc: u32,
+    },
     /// A `Local` target past the record's allocations.
-    Local { alloc: u32, target: u32 },
+    Local {
+        alloc: u32,
+        target: u32,
+    },
     /// A relocation names a static the image does not hold.
-    NoStatic { static_: ItemKey },
+    NoStatic {
+        static_: ItemKey,
+    },
     /// Two records for one static.
-    Twice { static_: ItemKey },
+    Twice {
+        static_: ItemKey,
+    },
     /// The image passed 4 GiB.
     TooLarge,
     Memory(TryReserveError),
     /// Placement found no address for a fn instance a static points to.
-    NoFn { key: InstanceKey },
+    NoFn {
+        key: InstanceKey,
+    },
     /// Invalid placement, address range or relocation metadata.
     Placement,
     /// Placement found no address for a vtable a static points to.
-    NoVtable { key: crate::vtable::VtableKey },
+    NoVtable {
+        key: crate::vtable::VtableKey,
+    },
 }
 
 impl fmt::Display for DataError {
@@ -109,16 +125,36 @@ impl fmt::Display for DataError {
             DataError::Empty => write!(f, "a data record with no allocation"),
             DataError::Align { alloc } => write!(f, "allocation {alloc}: alignment past 4 KiB"),
             DataError::Reloc { alloc, reloc } => {
-                write!(f, "allocation {alloc}, relocation {reloc}: past the end, overlapping or out of order")
+                write!(
+                    f,
+                    "allocation {alloc}, relocation {reloc}: past the end, overlapping or out of order"
+                )
             }
-            DataError::Local { alloc, target } => write!(f, "allocation {alloc}: a relocation to allocation {target}, which the record lacks"),
-            DataError::NoStatic { static_ } => write!(f, "a relocation to static {:#x}, which the program does not place", static_.0),
+            DataError::Local { alloc, target } => write!(
+                f,
+                "allocation {alloc}: a relocation to allocation {target}, which the record lacks"
+            ),
+            DataError::NoStatic { static_ } => write!(
+                f,
+                "a relocation to static {:#x}, which the program does not place",
+                static_.0
+            ),
             DataError::Twice { static_ } => write!(f, "static {:#x} has two records", static_.0),
             DataError::Memory(error) => write!(f, "static image: {error}"),
             DataError::TooLarge => write!(f, "the statics' image passes 4 GiB"),
-            DataError::NoFn { key } => write!(f, "a static points to fn instance {:?}, which placement has no address for", key.0),
-            DataError::Placement => write!(f, "invalid static image length, alignment, address range or relocation"),
-            DataError::NoVtable { key } => write!(f, "a static points to vtable {:?}, which placement has no address for", key.0),
+            DataError::NoFn { key } => write!(
+                f,
+                "a static points to fn instance {:?}, which placement has no address for",
+                key.0
+            ),
+            DataError::Placement => {
+                write!(f, "invalid static image length, alignment, address range or relocation")
+            }
+            DataError::NoVtable { key } => write!(
+                f,
+                "a static points to vtable {:?}, which placement has no address for",
+                key.0
+            ),
         }
     }
 }
@@ -201,7 +237,9 @@ pub trait DataRead {
         }
         let last = u32::try_from(n - 1).map_err(|_| DataError::TooLarge)?;
         for a in 0..=last {
-            let alloc = self.alloc(usize::try_from(a).map_err(|_| DataError::TooLarge)?).ok_or(DataError::Empty)?;
+            let alloc = self
+                .alloc(usize::try_from(a).map_err(|_| DataError::TooLarge)?)
+                .ok_or(DataError::Empty)?;
             if alloc.align > MOST_ALIGN {
                 return Err(DataError::Align { alloc: a });
             }
@@ -216,7 +254,9 @@ pub trait DataRead {
                 }
                 next = end;
                 if let DataTarget::Local(t) = reloc.target {
-                    if usize::try_from(t).map_err(|_| DataError::Local { alloc: a, target: t })? >= n {
+                    if usize::try_from(t).map_err(|_| DataError::Local { alloc: a, target: t })?
+                        >= n
+                    {
                         return Err(DataError::Local { alloc: a, target: t });
                     }
                 }
@@ -233,7 +273,12 @@ impl DataRead for DataRecord {
 
     fn alloc(&self, k: usize) -> Option<DataAllocRef<'_>> {
         let a = self.allocs.get(k)?;
-        Some(DataAllocRef { bytes: &a.bytes, align: a.align, mutable: a.mutable, relocs: &a.relocs })
+        Some(DataAllocRef {
+            bytes: &a.bytes,
+            align: a.align,
+            mutable: a.mutable,
+            relocs: &a.relocs,
+        })
     }
 }
 
@@ -268,9 +313,8 @@ pub struct StaticImage {
 impl StaticImage {
     /// Lays out `statics` (each a static item and its checked record).
     pub fn new(statics: &[(ItemKey, &DataRecord)]) -> Result<StaticImage, DataError> {
-
         let mut order = CapVec::new();
-        { 
+        {
             order.try_reserve_exact(statics.len()).map_err(DataError::Memory)?;
             for row in statics {
                 order.push(row);
@@ -303,7 +347,7 @@ impl StaticImage {
                 }
                 align = align.max(a.align);
                 let offset = u32::try_from(at).map_err(|_| DataError::TooLarge)?;
-                { 
+                {
                     at_of.push(offset);
                 }
             }
@@ -434,24 +478,50 @@ mod tests {
         let (a, b, f, d) = (ItemKey(3), ItemKey(1), ItemKey(2), ItemKey(4));
         let mut wide = [0u8; 16];
         wide[8..].copy_from_slice(&3u64.to_le_bytes());
-        let ra = record(vec![alloc(&wide, 3, &[DataReloc { offset: 0, target: DataTarget::Local(1) }]), alloc(b"hey", 0, &[])]);
+        let ra = record(vec![
+            alloc(&wide, 3, &[DataReloc { offset: 0, target: DataTarget::Local(1) }]),
+            alloc(b"hey", 0, &[]),
+        ]);
         let mut word = [0u8; 8];
         word.copy_from_slice(&4i64.to_le_bytes());
-        let rb = record(vec![alloc(&word, 3, &[DataReloc { offset: 0, target: DataTarget::Static(a) }])]);
+        let rb = record(vec![alloc(
+            &word,
+            3,
+            &[DataReloc { offset: 0, target: DataTarget::Static(a) }],
+        )]);
         let key = InstanceKey(ContentId::of("test fn", b"f"));
-        let rf = record(vec![alloc(&[0; 8], 3, &[DataReloc { offset: 0, target: DataTarget::Fn(key) }])]);
+        let rf = record(vec![alloc(
+            &[0; 8],
+            3,
+            &[DataReloc { offset: 0, target: DataTarget::Fn(key) }],
+        )]);
         let vkey = crate::vtable::VtableKey(ContentId::of("test vtable", b"v"));
-        let rd = record(vec![alloc(&[0; 16], 3, &[DataReloc { offset: 0, target: DataTarget::Static(a) }, DataReloc { offset: 8, target: DataTarget::Vtable(vkey) }])]);
+        let rd = record(vec![alloc(
+            &[0; 16],
+            3,
+            &[
+                DataReloc { offset: 0, target: DataTarget::Static(a) },
+                DataReloc { offset: 8, target: DataTarget::Vtable(vkey) },
+            ],
+        )]);
         let image = match StaticImage::new(&[(a, &ra), (b, &rb), (f, &rf), (d, &rd)]) {
             Ok(image) => image,
             Err(err) => panic!("lays out: {err:?}"),
         };
         // Sorted by key: B (1) at 0, F (2) at 8, A (3) at 16, A's text at 32 (len 3 -> pad to 40), D (4) at 40.
-        assert_eq!((image.static_at(b), image.static_at(f), image.static_at(a), image.static_at(d)), (Some(0), Some(8), Some(16), Some(40)));
+        assert_eq!(
+            (image.static_at(b), image.static_at(f), image.static_at(a), image.static_at(d)),
+            (Some(0), Some(8), Some(16), Some(40))
+        );
         let base = 0x1_0000u64;
         let mut out = vec![0u8; image.bytes.len()];
         assert_eq!(
-            image.fill(base, &mut out, |k| (k == key).then_some(0xF00D), |v| (v == vkey).then_some(0xBEEF)),
+            image.fill(
+                base,
+                &mut out,
+                |k| (k == key).then_some(0xF00D),
+                |v| (v == vkey).then_some(0xBEEF)
+            ),
             Ok(()),
             "fills",
         );
@@ -504,16 +574,38 @@ mod tests {
 
     #[test]
     fn broken_forms_are_refused_by_name() {
-        let r = record(vec![alloc(&[0; 12], 0, &[DataReloc { offset: 8, target: DataTarget::Local(0) }])]);
+        let r = record(vec![alloc(
+            &[0; 12],
+            0,
+            &[DataReloc { offset: 8, target: DataTarget::Local(0) }],
+        )]);
         assert_eq!(r.check(), Err(DataError::Reloc { alloc: 0, reloc: 0 }), "a word past the end");
-        let r = record(vec![alloc(&[0; 16], 0, &[DataReloc { offset: 0, target: DataTarget::Local(0) }, DataReloc { offset: 4, target: DataTarget::Local(0) }])]);
+        let r = record(vec![alloc(
+            &[0; 16],
+            0,
+            &[
+                DataReloc { offset: 0, target: DataTarget::Local(0) },
+                DataReloc { offset: 4, target: DataTarget::Local(0) },
+            ],
+        )]);
         assert_eq!(r.check(), Err(DataError::Reloc { alloc: 0, reloc: 1 }), "overlapping words");
-        let r = record(vec![alloc(&[0; 8], 0, &[DataReloc { offset: 0, target: DataTarget::Local(5) }])]);
+        let r = record(vec![alloc(
+            &[0; 8],
+            0,
+            &[DataReloc { offset: 0, target: DataTarget::Local(5) }],
+        )]);
         assert_eq!(r.check(), Err(DataError::Local { alloc: 0, target: 5 }));
-        let r = record(vec![alloc(&[0; 8], 0, &[DataReloc { offset: 0, target: DataTarget::Static(ItemKey(9)) }])]);
+        let r = record(vec![alloc(
+            &[0; 8],
+            0,
+            &[DataReloc { offset: 0, target: DataTarget::Static(ItemKey(9)) }],
+        )]);
         assert!(matches!(StaticImage::new(&[(ItemKey(1), &r)]), Err(DataError::NoStatic { .. })));
         let lit = DataRecord::literal(b"x");
-        assert!(matches!(StaticImage::new(&[(ItemKey(1), &lit), (ItemKey(1), &lit)]), Err(DataError::Twice { .. })));
+        assert!(matches!(
+            StaticImage::new(&[(ItemKey(1), &lit), (ItemKey(1), &lit)]),
+            Err(DataError::Twice { .. })
+        ));
     }
 
     #[test]
@@ -544,16 +636,26 @@ mod tests {
     /// record's own allocations and none past them, and checks as the record does.
     #[test]
     fn a_record_reads_the_same_through_data_read() {
-        let r = record(vec![alloc(&[7; 16], 3, &[DataReloc { offset: 8, target: DataTarget::Local(1) }]), alloc(b"ab", 0, &[])]);
+        let r = record(vec![
+            alloc(&[7; 16], 3, &[DataReloc { offset: 8, target: DataTarget::Local(1) }]),
+            alloc(b"ab", 0, &[]),
+        ]);
         let read: &dyn DataRead = &r;
         assert_eq!(read.allocs(), 2);
         let Some(root) = read.alloc(0) else { panic!("the root") };
-        assert_eq!((root.bytes, root.align, root.mutable, root.relocs.len()), (&[7u8; 16][..], 3, false, 1));
+        assert_eq!(
+            (root.bytes, root.align, root.mutable, root.relocs.len()),
+            (&[7u8; 16][..], 3, false, 1)
+        );
         assert_eq!(read.alloc(1).map(|a| a.bytes), Some(&b"ab"[..]));
         assert!(read.alloc(2).is_none(), "nothing past the record's end");
         assert_eq!(read.check(), Ok(()));
         // Control: a `Local` target past the end is refused through the view as by the record.
-        let bad = record(vec![alloc(&[0; 8], 0, &[DataReloc { offset: 0, target: DataTarget::Local(1) }])]);
+        let bad = record(vec![alloc(
+            &[0; 8],
+            0,
+            &[DataReloc { offset: 0, target: DataTarget::Local(1) }],
+        )]);
         let read: &dyn DataRead = &bad;
         assert_eq!(read.check(), Err(DataError::Local { alloc: 0, target: 1 }));
     }

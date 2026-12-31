@@ -49,10 +49,18 @@ trait Two: HasX {
 fn self_assoc_through_where_clauses_on_self() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/swa/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "swa", dir: "/swa/", root: "/swa/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "swa",
+        dir: "/swa/",
+        root: "/swa/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -74,12 +82,20 @@ fn self_assoc_through_where_clauses_on_self() {
     let mut gaps: Vec<Option<String>> = Vec::new();
     for (trait_, fn_) in [("TryConv", "try_conv"), ("NoWhere", "no_where"), ("Two", "two")] {
         let t = item(Namespace::Types, trait_);
-        store.ensure(&names, &mut front.keys, Want::Members(t)).unwrap_or_else(|e| panic!("`{trait_}`'s members: {e:?}"));
-        let mk = front.keys.filed_member(checker_of(t), MemberKind::Fn, fn_).unwrap_or_else(|| panic!("`{trait_}::{fn_}` filed"));
+        store
+            .ensure(&names, &mut front.keys, Want::Members(t))
+            .unwrap_or_else(|e| panic!("`{trait_}`'s members: {e:?}"));
+        let mk = front
+            .keys
+            .filed_member(checker_of(t), MemberKind::Fn, fn_)
+            .unwrap_or_else(|| panic!("`{trait_}::{fn_}` filed"));
         gaps.push(store.fn_gaps.get(&mk).map(|w| format!("{w:?}")));
     }
     let [try_conv, no_where, two] = <[Option<String>; 3]>::try_from(gaps).must("three members");
-    assert_eq!(try_conv, None, "`Self::Error` through the member's `where Self: TryInto<T>` is `<Self as TryInto<T>>::Error`");
+    assert_eq!(
+        try_conv, None,
+        "`Self::Error` through the member's `where Self: TryInto<T>` is `<Self as TryInto<T>>::Error`"
+    );
     line.push("try_conv: signature made".to_string());
 
     // Control: without a bound on `Self` declaring `Error`, the name is not found. A lookup that
@@ -98,12 +114,23 @@ fn self_assoc_through_where_clauses_on_self() {
     let prepared = &Prepares::new();
     let mut buckets = None;
     let f = item(Namespace::Values, "use_try");
-    store.ensure(&names, &mut front.keys, Want::Fn(f)).unwrap_or_else(|e| panic!("use_try: no head: {e:?}"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, f).unwrap_or_else(|e| panic!("use_try: does not lower: {e}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(f))
+        .unwrap_or_else(|e| panic!("use_try: no head: {e:?}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, f)
+        .unwrap_or_else(|e| panic!("use_try: does not lower: {e}"));
     let view = body.lowered.view();
     let spell = Spelling::of(&view).must("spelling");
     let scope = body.scope(&spell);
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     if let Err(e) = check_body(&mut records, &body, &scope) {
         panic!("use_try: `x.try_conv::<u16>()` must check clean: {e:?}");
     }

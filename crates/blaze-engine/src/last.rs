@@ -99,7 +99,10 @@ pub struct ReadOf {
 /// The binary search every form's [`LastAnswer::read_of`] and the engine's `Row::read_of` use:
 /// over `n` entries in order, `probe(i)` comparing entry `i` with the needle. The place found,
 /// and the entries compared (at most `floor(log2 n) + 1`).
-pub fn search(n: usize, mut probe: impl FnMut(usize) -> core::cmp::Ordering) -> (Option<usize>, u32) {
+pub fn search(
+    n: usize,
+    mut probe: impl FnMut(usize) -> core::cmp::Ordering,
+) -> (Option<usize>, u32) {
     let (mut lo, mut hi, mut compared) = (0usize, n, 0u32);
     while lo < hi {
         // lo <= mid < hi even for n == usize::MAX, so mid + 1 fits.
@@ -201,13 +204,28 @@ impl fmt::Display for LastError {
             LastError::Allocation(error) => write!(f, "allocating last answer: {error}"),
             LastError::ReaderIndex(error) => write!(f, "{error}"),
             LastError::Pages(error) => write!(f, "{error}"),
-            LastError::FindingRow { task } => write!(f, "answer's findings index names {task} without a row count"),
+            LastError::FindingRow { task } => {
+                write!(f, "answer's findings index names {task} without a row count")
+            }
             LastError::Answer(error) => write!(f, "the stored answer: {error}"),
-            LastError::Stage { found } => write!(f, "the stored answer: a row's stage is {found}, which names no stage (last.rs)"),
-            LastError::NoName { what, id } => write!(f, "the stored answer: {what} {id} is not in its dictionary (last.rs)"),
-            LastError::RowPayload { task } => write!(f, "cannot publish {task}: its changed row needs a nonzero record key or an explicit recordless result"),
-            LastError::RowCount { task, column, count } => write!(f, "stored row {task} has {count} {column}, exceeding u32"),
-            LastError::CertificateCount { task, column, previous } => write!(f, "cannot publish {task}: applying its change to the certificate's {column} count {previous} is out of range"),
+            LastError::Stage { found } => write!(
+                f,
+                "the stored answer: a row's stage is {found}, which names no stage (last.rs)"
+            ),
+            LastError::NoName { what, id } => {
+                write!(f, "the stored answer: {what} {id} is not in its dictionary (last.rs)")
+            }
+            LastError::RowPayload { task } => write!(
+                f,
+                "cannot publish {task}: its changed row needs a nonzero record key or an explicit recordless result"
+            ),
+            LastError::RowCount { task, column, count } => {
+                write!(f, "stored row {task} has {count} {column}, exceeding u32")
+            }
+            LastError::CertificateCount { task, column, previous } => write!(
+                f,
+                "cannot publish {task}: applying its change to the certificate's {column} count {previous} is out of range"
+            ),
         }
     }
 }
@@ -273,7 +291,10 @@ pub trait LastAnswer {
     /// `Ok(Some(Some((facts, reads, defines, has_grown))))` from one page lookup instead of four
     /// separate `header`/`reads`/`defines`/`file_tasks` probes, `Ok(Some(None))` when no row
     /// exists, or `Ok(None)` to fall back to the individual seam methods.
-    #[expect(clippy::type_complexity, reason = "single-pass detachment tuple for LastAnswer fast path")]
+    #[expect(
+        clippy::type_complexity,
+        reason = "single-pass detachment tuple for LastAnswer fast path"
+    )]
     fn take_row_fast(
         &self,
         _task: Self::Task,
@@ -298,7 +319,10 @@ pub trait LastAnswer {
     fn read_of(&self, task: Self::Task, cell: Self::Cell) -> Result<ReadOf, LastError>;
     /// Opt in to sharing one fallible lookup across a frozen set of cells.
     /// In particular, a separate fallible reverse index must retain point probes.
-    fn batch_reads(&self, _task: Self::Task) -> Result<BatchReads<Self::Seen<'_>, Self::Reads<'_>>, LastError> {
+    fn batch_reads(
+        &self,
+        _task: Self::Task,
+    ) -> Result<BatchReads<Self::Seen<'_>, Self::Reads<'_>>, LastError> {
         Ok(BatchReads::Point)
     }
     /// Whether `task`'s row read `cell` and saw what it holds today: [`LastAnswer::read_of`]
@@ -347,10 +371,14 @@ pub trait LastAnswer {
     /// moved cell (`readers_of`, `inline_readers`).
     fn readers(&self, cell: Self::Cell) -> Result<Vec<Self::Task>, LastError>;
 
-/// Optional 128-bit `ModBloom` filter recorded on `(cell, task)` for `ModNames`/`ModExports`
+    /// Optional 128-bit `ModBloom` filter recorded on `(cell, task)` for `ModNames`/`ModExports`
     /// forward wake. `None` means no Bloom filter is attached (conservative wake: 0% false
     /// negatives).
-    fn reader_bloom(&self, _cell: Self::Cell, _task: Self::Task) -> Option<crate::overlay::ModBloom> {
+    fn reader_bloom(
+        &self,
+        _cell: Self::Cell,
+        _task: Self::Task,
+    ) -> Option<crate::overlay::ModBloom> {
         None
     }
 
@@ -425,7 +453,13 @@ pub trait NextAnswer {
 
     /// `name`'s row as this request entered it (made or re-made, identical or not): `reads` in
     /// the order the task read them, `defines` sorted by cell.
-    fn put<R: IntoIterator<Item = CellId>>(&mut self, name: Name, row: &NextRow, reads: R, defines: &[(Cell, ContentId)]) -> Result<(), LastError>;
+    fn put<R: IntoIterator<Item = CellId>>(
+        &mut self,
+        name: Name,
+        row: &NextRow,
+        reads: R,
+        defines: &[(Cell, ContentId)],
+    ) -> Result<(), LastError>;
     /// `planned` is owed (its key moved and the scope did not run it): its last row, if any,
     /// carried with the plan's phase, file and source and [`Flags::OWED`].
     fn owe(&mut self, planned: &Planned) -> Result<(), LastError>;
@@ -433,5 +467,10 @@ pub trait NextAnswer {
     fn retire(&mut self, name: Name) -> Result<(), LastError>;
     /// The next answer for the tree `tree`: its summary (what the certificate prints) and the
     /// key of its printed lines' record.
-    fn finish(self, tree: &TreeDigest, summary: &[u8], lines: &LinesKey) -> Result<Self::Done, LastError>;
+    fn finish(
+        self,
+        tree: &TreeDigest,
+        summary: &[u8],
+        lines: &LinesKey,
+    ) -> Result<Self::Done, LastError>;
 }

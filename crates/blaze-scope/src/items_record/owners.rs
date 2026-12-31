@@ -20,7 +20,10 @@
 use blaze_ids::id::ItemKey;
 use blaze_surface::RecordBytes;
 
-use super::{ItemsRecord, ItemsRecordError, RecordItems, T_MEMBERS, T_OWNERS, key_at, le32, pad, put32, u32_of};
+use super::{
+    ItemsRecord, ItemsRecordError, RecordItems, T_MEMBERS, T_OWNERS, key_at, le32, pad, put32,
+    u32_of,
+};
 
 /// The header field holding how many rows the section has.
 pub(crate) const F_OWNED_COUNT: usize = 35;
@@ -33,7 +36,10 @@ pub(crate) const OWNED_ROW: usize = 8;
 /// Appends the section for `owned` (each named member's key, its owner's row in the owner
 /// table and its own row in the member table, in any order: sorted here) to `out`, a record
 /// whose header is written, and sets its count and offset in the header.
-pub(super) fn append(out: &mut RecordBytes, owned: &mut [(ItemKey, u32, u32)]) -> Result<(), ItemsRecordError> {
+pub(super) fn append(
+    out: &mut RecordBytes,
+    owned: &mut [(ItemKey, u32, u32)],
+) -> Result<(), ItemsRecordError> {
     owned.sort_unstable();
     pad(out)?;
     let at = u32_of(out.len(), "the member owners section")?;
@@ -54,7 +60,11 @@ impl<'a> ItemsRecord<'a> {
 
     fn owned_section(&self) -> Result<(usize, usize), ItemsRecordError> {
         let (base, count) = ((self.field(F_OWNED_AT) as usize), self.owned_members());
-        if count.checked_mul(OWNED_ROW).and_then(|len| base.checked_add(len)).map_or(true, |end| end > self.bytes.len()) {
+        if count
+            .checked_mul(OWNED_ROW)
+            .and_then(|len| base.checked_add(len))
+            .map_or(true, |end| end > self.bytes.len())
+        {
             return Err(ItemsRecordError::Short { what: "the member owners section", at: base });
         }
         Ok((base, count))
@@ -79,7 +89,10 @@ impl<'a> ItemsRecord<'a> {
     /// binary search of the section, then one owner row and one member row read in place (no
     /// member list is decoded, no text is opened). `Ok(None)`: no named member of the crate
     /// has that key.
-    pub fn member_owner(&self, member: ItemKey) -> Result<Option<(ItemKey, &'a str)>, ItemsRecordError> {
+    pub fn member_owner(
+        &self,
+        member: ItemKey,
+    ) -> Result<Option<(ItemKey, &'a str)>, ItemsRecordError> {
         if member.0.0[..8] != self.key.prefix() {
             return Ok(None);
         }
@@ -90,9 +103,13 @@ impl<'a> ItemsRecord<'a> {
         let (mut lo, mut hi) = (0usize, count);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let row = usize::try_from(le32(self.bytes, base + mid * OWNED_ROW + 4)).unwrap_or(usize::MAX);
+            let row =
+                usize::try_from(le32(self.bytes, base + mid * OWNED_ROW + 4)).unwrap_or(usize::MAX);
             if row >= self.counts.get(T_MEMBERS).copied().unwrap_or(0) {
-                return Err(ItemsRecordError::Short { what: "a member owner's member row", at: mid });
+                return Err(ItemsRecordError::Short {
+                    what: "a member owner's member row",
+                    at: mid,
+                });
             }
             if self.member_key_tail(row) <= tail {
                 lo = mid + 1;
@@ -105,7 +122,11 @@ impl<'a> ItemsRecord<'a> {
     }
 
     /// The cell writer already knows the last ordinal of this member's run.
-    pub(crate) fn member_owner_at(&self, last: usize, member: ItemKey) -> Result<Option<(ItemKey, &'a str)>, ItemsRecordError> {
+    pub(crate) fn member_owner_at(
+        &self,
+        last: usize,
+        member: ItemKey,
+    ) -> Result<Option<(ItemKey, &'a str)>, ItemsRecordError> {
         let (base, count) = self.owned_section()?;
         if last >= count || member.0.0[..8] != self.key.prefix() {
             return Ok(None);
@@ -113,11 +134,18 @@ impl<'a> ItemsRecord<'a> {
         self.owner_row(base, last, &member.0.0[8..])
     }
 
-    fn owner_row(&self, base: usize, last: usize, tail: &[u8]) -> Result<Option<(ItemKey, &'a str)>, ItemsRecordError> {
+    fn owner_row(
+        &self,
+        base: usize,
+        last: usize,
+        tail: &[u8],
+    ) -> Result<Option<(ItemKey, &'a str)>, ItemsRecordError> {
         let r = base + last * OWNED_ROW;
         let owner = usize::try_from(le32(self.bytes, r)).unwrap_or(usize::MAX);
         let row = usize::try_from(le32(self.bytes, r + 4)).unwrap_or(usize::MAX);
-        if owner >= self.counts.get(T_OWNERS).copied().unwrap_or(0) || row >= self.counts.get(T_MEMBERS).copied().unwrap_or(0) {
+        if owner >= self.counts.get(T_OWNERS).copied().unwrap_or(0)
+            || row >= self.counts.get(T_MEMBERS).copied().unwrap_or(0)
+        {
             return Err(ItemsRecordError::Short { what: "a member owner's rows", at: last });
         }
         if self.member_key_tail(row) != tail {
@@ -132,7 +160,10 @@ impl<'a> RecordItems<'a> {
     /// The owner and name of the named member `member`: [`ItemsRecord::member_owner`] of its
     /// crate (found by the key's first eight bytes; opened on first ask). `Ok(None)`: a key of
     /// no crate given, a crate with no record kept, or no named member under that key.
-    pub fn member_owner(&self, member: ItemKey) -> Result<Option<(ItemKey, &'a str)>, ItemsRecordError> {
+    pub fn member_owner(
+        &self,
+        member: ItemKey,
+    ) -> Result<Option<(ItemKey, &'a str)>, ItemsRecordError> {
         match self.of(member)? {
             Some((_, r)) => r.member_owner(member),
             None => Ok(None),

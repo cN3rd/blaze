@@ -37,13 +37,13 @@
 //! 5. [`mopt_fuse_addsub_cbz_post_ra`] (post-RA only): fuses adjacent `SubImm`/`AddImm`/`SubReg`/
 //!    `AddReg` + `Cbz`/`Cbnz` into Apple Silicon macro-op fused `subs`/`adds` + `b.eq`/`b.ne`.
 
-use alloc::vec::Vec;
 use crate::scalar::{at, set_at as set, to_idx, u32_of};
+use alloc::vec::Vec;
 
 use super::mfunc::{
     AddrMode, FpAluOp, LogicalKind, MBlock, MCond, MExt, MFunc, MInstFlags, MNoteKind, MOp, MReg,
-    MShift, MemSize, NO_NOTE, NO_VFLAG, PReg, VReg, VRegClass, VecAluOp, block_ends_with_uncond_term,
-    mov_imm_inst_cost,
+    MShift, MemSize, NO_NOTE, NO_VFLAG, PReg, VReg, VRegClass, VecAluOp,
+    block_ends_with_uncond_term, mov_imm_inst_cost,
 };
 use super::mra::{visit_op_defs, visit_op_uses};
 
@@ -311,8 +311,10 @@ fn is_volatile_inst(func: &MFunc, idx: usize) -> bool {
 #[inline]
 pub(super) fn is_protected(func: &MFunc, idx: usize) -> bool {
     let fl = flags_at(func, idx);
-    fl.contains(MInstFlags::PINNED) || fl.contains(MInstFlags::VOLATILE)
-        || fl.contains(MInstFlags::MEM_BARRIER) || note_at(func, idx) != NO_NOTE
+    fl.contains(MInstFlags::PINNED)
+        || fl.contains(MInstFlags::VOLATILE)
+        || fl.contains(MInstFlags::MEM_BARRIER)
+        || note_at(func, idx) != NO_NOTE
 }
 
 /// Replaces a non-protected instruction at `idx` with a clean removable `MOp::Nop`.
@@ -345,9 +347,17 @@ fn is_call_or_mem_barrier(func: &MFunc, idx: usize) -> bool {
         || fl.contains(MInstFlags::VOLATILE)
         || matches!(
             op_at(func, idx),
-            MOp::Bl | MOp::BExt | MOp::Blr { .. } | MOp::Brk { .. } | MOp::Udf
-                | MOp::Ldar { .. } | MOp::Stlr { .. } | MOp::Ldxr { .. }
-                | MOp::Stxr { .. } | MOp::LseRmw { .. } | MOp::LseCas { .. }
+            MOp::Bl
+                | MOp::BExt
+                | MOp::Blr { .. }
+                | MOp::Brk { .. }
+                | MOp::Udf
+                | MOp::Ldar { .. }
+                | MOp::Stlr { .. }
+                | MOp::Ldxr { .. }
+                | MOp::Stxr { .. }
+                | MOp::LseRmw { .. }
+                | MOp::LseCas { .. }
                 | MOp::RawWord { is_mem_barrier: true, .. }
         )
         || has_volatile_note(func, idx)
@@ -496,9 +506,7 @@ fn compute_vreg_counts(func: &MFunc, role: VRegRole) -> alloc::vec::Vec<u32> {
     counts
 }
 
-fn compute_vreg_defs_and_uses(
-    func: &MFunc,
-) -> (alloc::vec::Vec<u32>, alloc::vec::Vec<u32>) {
+fn compute_vreg_defs_and_uses(func: &MFunc) -> (alloc::vec::Vec<u32>, alloc::vec::Vec<u32>) {
     let mut defs = vreg_counters(func);
     let mut uses = vreg_counters(func);
     if !defs.is_empty() {
@@ -698,9 +706,7 @@ fn visit_reg_reads(op: &mut MOp, mut slot: impl FnMut(&mut MReg, ReadRole)) {
             slot(rm, GprOrZr { wide: *wide });
             slot(ra, GprOrZr { wide: *wide });
         }
-        MOp::Umulh { rn, rm, .. }
-        | MOp::Smulh { rn, rm, .. }
-        | MOp::CarryAddSub { rn, rm, .. } => {
+        MOp::Umulh { rn, rm, .. } | MOp::Smulh { rn, rm, .. } | MOp::CarryAddSub { rn, rm, .. } => {
             slot(rn, GprOrZr { wide: true });
             slot(rm, GprOrZr { wide: true });
         }
@@ -762,7 +768,9 @@ fn visit_reg_reads(op: &mut MOp, mut slot: impl FnMut(&mut MReg, ReadRole)) {
         MOp::Str { src, addr, size } => {
             let writeback = match *addr {
                 AddrMode::PostIdx { base, .. } | AddrMode::PreIdx { base, .. } => Some(base),
-                AddrMode::BaseOff { .. } | AddrMode::ScaledIdx { .. } | AddrMode::UxtwIdx { .. } => None,
+                AddrMode::BaseOff { .. }
+                | AddrMode::ScaledIdx { .. }
+                | AddrMode::UxtwIdx { .. } => None,
             };
             slot(src, Store { size: *size, pair: false, writeback });
             visit_address_reads(addr, &mut slot);
@@ -827,7 +835,9 @@ fn op_uses_reg_only_low32(op: &MOp, copy_pairs: &[(MReg, MReg)], reg: MReg) -> b
         }
         return true;
     }
-    if !reg.is_virtual() && matches!(op, MOp::Bl | MOp::BExt | MOp::Ret | MOp::Blr { .. } | MOp::Br { .. }) {
+    if !reg.is_virtual()
+        && matches!(op, MOp::Bl | MOp::BExt | MOp::Ret | MOp::Blr { .. } | MOp::Br { .. })
+    {
         return false;
     }
     let mut only_low32 = true;
@@ -884,7 +894,8 @@ fn is_reg_dead_after(
             return true;
         }
         if matches!(op_k, MOp::Ret) {
-            return !func.is_ssa && matches!(reg, MReg::P(PReg::Gpr(r))
+            return !func.is_ssa
+                && matches!(reg, MReg::P(PReg::Gpr(r))
                 if r < 30 && (func.ret_live_gprs & (1u32 << r)) == 0);
         }
         if is_control_or_call(&op_k) {
@@ -981,12 +992,15 @@ fn nzcv_live_out(func: &mut MFunc) -> alloc::vec::Vec<bool> {
             }
             set(live.as_mut_slice(), p, true);
             // A tail call after a conditional exit only clobbers the untaken path.
-            let killed = func.block_inst_range(pred)
+            let killed = func
+                .block_inst_range(pred)
                 .map(|i| op_at(func, i))
                 .take_while(|op| !op.is_conditional_branch())
                 .any(|op| op.writes_flags());
             if !killed {
-                { pending.push(pred); }
+                {
+                    pending.push(pred);
+                }
             }
         }
     }
@@ -1097,10 +1111,7 @@ fn rewrite_vreg_uses(func: &mut MFunc, remap: &[u32]) {
 /// Pass 0a (SSA only): hoists frequent (`count >= 2`) or in-loop (`cost >= 3`) multi-instruction
 /// `MovImm` constants (`cost >= 2`, up to [`MAX_HOISTED_IMMS`]) into `entry_blk = block_order[0]`,
 /// replacing all duplicate single-def `VReg`s across the entire function (including `copy_pairs`).
-fn cse_global_multi_inst_mov_imm(
-    func: &mut MFunc,
-    stats: &mut MOptStats,
-) {
+fn cse_global_multi_inst_mov_imm(func: &mut MFunc, stats: &mut MOptStats) {
     if !func.is_ssa || func.vreg_class().is_empty() {
         return;
     }
@@ -1155,7 +1166,9 @@ fn cse_global_multi_inst_mov_imm(
         let blk_in_loop = at(in_loop.as_slice(), to_idx(blk.0), false);
         let (start, end) = block_range(func, blk);
         for i in start..end {
-            let Some((_, imm, wide)) = global_imm_candidate(func, i, def_counts.as_slice(), use_counts.as_slice()) else {
+            let Some((_, imm, wide)) =
+                global_imm_candidate(func, i, def_counts.as_slice(), use_counts.as_slice())
+            else {
                 continue;
             };
             // One logical immediate or at most four 16-bit move-wide chunks.
@@ -1200,7 +1213,9 @@ fn cse_global_multi_inst_mov_imm(
         n_selected += 1;
     }
     // Each hoist consumes both an instruction ID and a new virtual register.
-    if n_selected == 0 || func.ops.len().max(func.vreg_class().len()) > to_idx(u32::MAX) - n_selected {
+    if n_selected == 0
+        || func.ops.len().max(func.vreg_class().len()) > to_idx(u32::MAX) - n_selected
+    {
         return;
     }
 
@@ -1222,7 +1237,8 @@ fn cse_global_multi_inst_mov_imm(
             let mut all_phys = true;
             visit_op_uses(&op, &func.copy_pairs, |src| all_phys &= !src.is_virtual());
             all_phys
-        } else if let MOp::Ldr { addr: AddrMode::BaseOff { base: MReg::P(PReg::Sp), .. }, .. } = op {
+        } else if let MOp::Ldr { addr: AddrMode::BaseOff { base: MReg::P(PReg::Sp), .. }, .. } = op
+        {
             has_flag(func, insert_pos, MInstFlags::PINNED)
         } else {
             matches!(
@@ -1253,7 +1269,8 @@ fn cse_global_multi_inst_mov_imm(
         };
         let (start, end) = block_range(func, blk);
         for i in start..end {
-            let Some((vi, imm_norm, wide)) = global_imm_candidate(func, i, def_counts.as_slice(), use_counts.as_slice())
+            let Some((vi, imm_norm, wide)) =
+                global_imm_candidate(func, i, def_counts.as_slice(), use_counts.as_slice())
             else {
                 continue;
             };
@@ -1344,11 +1361,7 @@ fn exclude_phi_destinations(func: &MFunc, eligible: &mut [bool]) {
     }
 }
 
-fn elide_ssa_moves(
-    func: &mut MFunc,
-    stats: &mut MOptStats,
-    kind: CopyKind,
-) {
+fn elide_ssa_moves(func: &mut MFunc, stats: &mut MOptStats, kind: CopyKind) {
     if !func.is_ssa || func.vreg_class().is_empty() {
         return;
     }
@@ -1487,7 +1500,9 @@ impl ZeroUpper32 {
     #[inline]
     fn is_zero_hi(&self, reg: MReg) -> bool {
         match reg {
-            MReg::V(v) => self.vreg_gen.as_slice().get(to_idx(v.0)).copied().unwrap_or(0) == self.cur_gen,
+            MReg::V(v) => {
+                self.vreg_gen.as_slice().get(to_idx(v.0)).copied().unwrap_or(0) == self.cur_gen
+            }
             MReg::P(_) => reg == MReg::XZR || self.phys_mask & gpr_bit(reg) != 0,
         }
     }
@@ -1520,18 +1535,13 @@ fn mopt_peepholes_and_cse(func: &mut MFunc, stats: &mut MOptStats) {
     let flags_out = nzcv_live_out(func);
     let mut zero_hi = ZeroUpper32::new(func);
     let mut live_after = Vec::new();
-    let live_out_gprs = if !func.is_ssa {
-        compute_post_ra_live_out_gprs(func)
-    } else {
-        None
-    };
+    let live_out_gprs = if !func.is_ssa { compute_post_ra_live_out_gprs(func) } else { None };
     for bi in 0..func.block_order.len() {
         let Some((blk, start, end)) = ordered_block_range(func, bi) else {
             continue;
         };
-        let live_out_mask = live_out_gprs
-            .as_ref()
-            .and_then(|v| v.as_slice().get(to_idx(blk.0)).copied());
+        let live_out_mask =
+            live_out_gprs.as_ref().and_then(|v| v.as_slice().get(to_idx(blk.0)).copied());
 
         // 1a. Full-width self-move removal (scalar FMOV clears upper SIMD lanes) +
         //     known-zero-upper-32 tracking & redundant `mov wR, wR` elimination (pre- & post-RA).
@@ -1546,7 +1556,14 @@ fn mopt_peepholes_and_cse(func: &mut MFunc, stats: &mut MOptStats) {
                 stats.movs_eliminated = stats.movs_eliminated.saturating_add(1);
             }
         }
-        peephole_known_zero_upper32(func, start, end, &mut zero_hi, vreg_uses.as_mut_slice(), stats);
+        peephole_known_zero_upper32(
+            func,
+            start,
+            end,
+            &mut zero_hi,
+            vreg_uses.as_mut_slice(),
+            stats,
+        );
 
         // 1b. Intra-MBB `MovImm` CSE (reuses an unmodified register holding `(imm, wide)`).
         peephole_mov_imm_cse(func, start, end, vreg_uses.as_mut_slice(), stats);
@@ -1559,7 +1576,14 @@ fn mopt_peepholes_and_cse(func: &mut MFunc, stats: &mut MOptStats) {
         if stats.peepholes != copy_before_peep || stats.movs_eliminated != copy_before_mov {
             // Re-sweep known-zero-upper-32 & post-RA dead `mov wR, wR` to catch any narrow
             // truncation newly exposed by copy propagation.
-            peephole_known_zero_upper32(func, start, end, &mut zero_hi, vreg_uses.as_mut_slice(), stats);
+            peephole_known_zero_upper32(
+                func,
+                start,
+                end,
+                &mut zero_hi,
+                vreg_uses.as_mut_slice(),
+                stats,
+            );
         }
 
         // 1c-2. SSA `cset` (`Csinc(Xzr, Xzr)`) + `AddReg` -> `Csinc(other, other)` (`cinc`).
@@ -1583,12 +1607,26 @@ fn mopt_peepholes_and_cse(func: &mut MFunc, stats: &mut MOptStats) {
         // 1h. Single-use `Ubfm`/`Sbfm` shift-into-ALU/`Mvn` fusion (`AddReg`/`SubReg`/`LogicalReg`/`Mvn`),
         //     including zero-upper-32 narrow `LSR` into 64-bit ALU.
         peephole_fuse_shift_into_alu(
-            func, start, end, &zero_hi, vreg_defs.as_slice(), live_out_mask, vreg_uses.as_mut_slice(), stats,
+            func,
+            start,
+            end,
+            &zero_hi,
+            vreg_defs.as_slice(),
+            live_out_mask,
+            vreg_uses.as_mut_slice(),
+            stats,
         );
 
         // 1h-2. Single-use `uxtb`/`uxth`/`uxtw` (`Ubfm` or `And #0xff/#0xffff`) + 64-bit `AddReg`/`SubReg`
         //       -> `AddExt`/`SubExt` (`add/sub xD, xN, wM, uxtb/uxth/uxtw`).
-        peephole_fuse_uxt_into_addsub(func, start, end, live_out_mask, vreg_uses.as_mut_slice(), stats);
+        peephole_fuse_uxt_into_addsub(
+            func,
+            start,
+            end,
+            live_out_mask,
+            vreg_uses.as_mut_slice(),
+            stats,
+        );
 
         // 1i. SSA `neg` (optional shift) + `AddReg` -> `SubReg` fusion.
         peephole_fuse_neg_add(func, start, end, flags_local, vreg_uses.as_mut_slice(), stats);
@@ -1604,7 +1642,14 @@ fn mopt_peepholes_and_cse(func: &mut MFunc, stats: &mut MOptStats) {
         //     and redundant `uxtb`/`uxth` before `strb`/`strh` elimination.
         if !func.is_ssa {
             peephole_post_ra_const_copy_prop(func, start, end, live_out_mask, stats);
-            peephole_post_ra_backward_copy_fold(func, start, end, live_out_mask, &mut live_after, stats);
+            peephole_post_ra_backward_copy_fold(
+                func,
+                start,
+                end,
+                live_out_mask,
+                &mut live_after,
+                stats,
+            );
             peephole_post_ra_uxtb_str(func, start, end, live_out_mask, stats);
         }
     }
@@ -1665,17 +1710,21 @@ fn peephole_dead_narrow32_mov_post_ra(
 /// Lightweight per-block cleanup run after Pass 2 whenever `mopt_redundant_loads` forwarded at
 /// least one load into a `Mov`: elides any dead `mov wR, wR` (e.g. from `str wR -> ldr wR`) and
 /// locally propagates forwarded `Mov`s.
-fn mopt_post_load_forward_cleanup(
-    func: &mut MFunc,
-    stats: &mut MOptStats,
-) {
+fn mopt_post_load_forward_cleanup(func: &mut MFunc, stats: &mut MOptStats) {
     let mut vreg_uses = compute_vreg_counts(func, VRegRole::Use);
     let mut zero_hi = ZeroUpper32::new(func);
     for bi in 0..func.block_order.len() {
         let Some((_, start, end)) = ordered_block_range(func, bi) else {
             continue;
         };
-        peephole_known_zero_upper32(func, start, end, &mut zero_hi, vreg_uses.as_mut_slice(), stats);
+        peephole_known_zero_upper32(
+            func,
+            start,
+            end,
+            &mut zero_hi,
+            vreg_uses.as_mut_slice(),
+            stats,
+        );
         peephole_local_copy_prop(func, start, end, vreg_uses.as_mut_slice(), stats);
         peephole_dead_narrow32_mov_post_ra(func, start, end, stats);
     }
@@ -1946,18 +1995,17 @@ fn peephole_local_copy_prop(
 ) {
     for i in start..end {
         let op_i = op_at(func, i);
-        let (dst, src, kind) = if let MOp::Mov { dst, src, wide: true } | MOp::MovSp { dst, src } =
-            op_i
-        {
-            (dst, src, CopyKind::Wide)
-        } else if let MOp::Mov { dst, src, wide: false } = op_i {
-            if is_protected(func, i) || src == MReg::SP {
+        let (dst, src, kind) =
+            if let MOp::Mov { dst, src, wide: true } | MOp::MovSp { dst, src } = op_i {
+                (dst, src, CopyKind::Wide)
+            } else if let MOp::Mov { dst, src, wide: false } = op_i {
+                if is_protected(func, i) || src == MReg::SP {
+                    continue;
+                }
+                (dst, src, CopyKind::Narrow32)
+            } else {
                 continue;
-            }
-            (dst, src, CopyKind::Narrow32)
-        } else {
-            continue;
-        };
+            };
         // SP writes establish the active stack extent even when every explicit
         // address could be rewritten. SP-based accesses also check alignment.
         if dst == src || !is_trackable_reg(dst) || dst == MReg::SP || src == MReg::SP {
@@ -2056,15 +2104,19 @@ fn peephole_commute_sub1_csinc(
 
         // 1. Search forward for `Csinc { dst: cinc_rd, rn: rd, rm: rd, cond, wide }`.
         let Some((j, (cinc_rd, cond))) = scan_peephole(
-            func, i, end,
+            func,
+            i,
+            end,
             |_, op| {
                 let MOp::Csinc { dst, rn: a, rm: b, cond, wide: w } = op else {
                     return None;
                 };
-                (a == rd && b == rd && w == wide
+                (a == rd
+                    && b == rd
+                    && w == wide
                     && !matches!(cond, MCond::Al | MCond::Nv)
                     && !is_sp_or_xzr(dst))
-                    .then_some((dst, cond))
+                .then_some((dst, cond))
             },
             |k, op| op.writes_flags() || stops_fusion(func, k, op, rd, rn),
         ) else {
@@ -2144,7 +2196,8 @@ fn peephole_sink_sub_into_cmp(
         if is_protected(func, i) {
             continue;
         }
-        let MOp::SubImm { dst, rn, imm12, shift12, wide, sets_flags: false } = op_at(func, i) else {
+        let MOp::SubImm { dst, rn, imm12, shift12, wide, sets_flags: false } = op_at(func, i)
+        else {
             continue;
         };
         // CRITICAL: `dst != rn` prevents self-clobber miscompilation; `dst` must also be `GprOrZr`.
@@ -2156,17 +2209,21 @@ fn peephole_sink_sub_into_cmp(
         }
 
         if let Some((j, ())) = scan_peephole(
-            func, i, end,
+            func,
+            i,
+            end,
             |j, op| {
                 let MOp::CmpImm { rn: src, imm12: imm, shift12: sh, wide: w } = op else {
                     return None;
                 };
                 (vflag_use_at(func, j) == NO_VFLAG
-                    && src == rn && imm == imm12 && sh == shift12 && w == wide)
+                    && src == rn
+                    && imm == imm12
+                    && sh == shift12
+                    && w == wide)
                     .then_some(())
             },
-            |j, op| has_flag(func, j, MInstFlags::MAY_TRAP)
-                || stops_fusion(func, j, op, dst, rn),
+            |j, op| has_flag(func, j, MInstFlags::MAY_TRAP) || stops_fusion(func, j, op, dst, rn),
         ) {
             // Preserve the compare's vflag definition at j.
             let fused = MOp::SubImm { dst, rn, imm12, shift12, wide, sets_flags: true };
@@ -2217,7 +2274,9 @@ fn find_zero_cmp(
     usage: ZeroCmpUse,
 ) -> Option<usize> {
     let (j, ()) = scan_peephole(
-        func, i, end,
+        func,
+        i,
+        end,
         |_, op| {
             let MOp::CmpImm { rn, imm12: 0, shift12: false, wide: w } = op else {
                 return None;
@@ -2225,8 +2284,10 @@ fn find_zero_cmp(
             (rn == reg && w == wide).then_some(())
         },
         |k, op| {
-            op.reads_flags() || op.writes_flags()
-                || is_control_or_call(&op) || is_call_or_mem_barrier(func, k)
+            op.reads_flags()
+                || op.writes_flags()
+                || is_control_or_call(&op)
+                || is_call_or_mem_barrier(func, k)
                 || (matches!(usage, ZeroCmpUse::Commute)
                     && matches!(op, MOp::RawWord { .. } | MOp::ParallelCopy { .. }))
                 || inst_defines_reg(func, k, reg)
@@ -2241,14 +2302,17 @@ fn find_zero_cmp(
 
 /// Prepare the flag-setting form without altering the producer until the consumer is verified.
 fn addsub_setting_flags(func: &MFunc, i: usize) -> Option<(MOp, MReg, MReg, bool)> {
-    if is_protected(func, i) || vflag_def_at(func, i) != NO_VFLAG || vflag_use_at(func, i) != NO_VFLAG {
+    if is_protected(func, i)
+        || vflag_def_at(func, i) != NO_VFLAG
+        || vflag_use_at(func, i) != NO_VFLAG
+    {
         return None;
     }
     let mut op = op_at(func, i);
     let (MOp::AddImm { dst, rn, wide, sets_flags, .. }
-        | MOp::SubImm { dst, rn, wide, sets_flags, .. }
-        | MOp::AddReg { dst, rn, wide, sets_flags, .. }
-        | MOp::SubReg { dst, rn, wide, sets_flags, .. }) = &mut op
+    | MOp::SubImm { dst, rn, wide, sets_flags, .. }
+    | MOp::AddReg { dst, rn, wide, sets_flags, .. }
+    | MOp::SubReg { dst, rn, wide, sets_flags, .. }) = &mut op
     else {
         return None;
     };
@@ -2300,9 +2364,7 @@ fn fusion_barrier(func: &MFunc, j: usize, op: MOp) -> bool {
 /// Moving a producer into its consumer must preserve the source and skip no use of the result.
 #[inline]
 fn stops_fusion(func: &MFunc, j: usize, op: MOp, tmp: MReg, src: MReg) -> bool {
-    fusion_barrier(func, j, op)
-        || inst_touches_reg(func, j, tmp)
-        || inst_defines_reg(func, j, src)
+    fusion_barrier(func, j, op) || inst_touches_reg(func, j, tmp) || inst_defines_reg(func, j, src)
 }
 
 #[inline]
@@ -2376,7 +2438,9 @@ fn peephole_fuse_lsr_ubfx(
         }
 
         let Some((j, (rd2, lsb, last))) = scan_peephole(
-            func, i, end,
+            func,
+            i,
+            end,
             |_, op| {
                 let MOp::Ubfm { dst, rn: src, immr, imms: hi, wide: w } = op else {
                     return None;
@@ -2426,7 +2490,7 @@ impl AluInput {
     fn fold(self, op: MOp, tmp: MReg, src: MReg) -> Option<(MReg, MOp)> {
         let add = matches!(op, MOp::AddReg { .. });
         if let MOp::AddReg { dst, rn, rm, shift: None, wide, sets_flags }
-            | MOp::SubReg { dst, rn, rm, shift: None, wide, sets_flags } = op
+        | MOp::SubReg { dst, rn, rm, shift: None, wide, sets_flags } = op
         {
             let other = other_operand(tmp, rn, rm, add)?;
             let fused = match self {
@@ -2459,7 +2523,8 @@ impl AluInput {
         if let MOp::LogicalReg { dst, rn, rm, shift: None, invert_rm, kind, wide } = op {
             if wide == input_wide || (wide && can_widen) {
                 let other = other_operand(tmp, rn, rm, !invert_rm)?;
-                let fused = MOp::LogicalReg { dst, rn: other, rm: src, shift, invert_rm, kind, wide };
+                let fused =
+                    MOp::LogicalReg { dst, rn: other, rm: src, shift, invert_rm, kind, wide };
                 return Some((dst, fused));
             }
         }
@@ -2488,7 +2553,9 @@ fn fuse_alu_input(
         return;
     }
     if let Some((j, (dst, fused))) = scan_peephole(
-        func, i, end,
+        func,
+        i,
+        end,
         |_, op| input.fold(op, tmp, src),
         |j, op| stops_fusion(func, j, op, tmp, src),
     ) {
@@ -2518,8 +2585,8 @@ fn peephole_fuse_shift_into_alu(
             continue;
         }
         let op_i = op_at(func, i);
-        let (MOp::Ubfm { dst, rn, immr, imms, wide }
-            | MOp::Sbfm { dst, rn, immr, imms, wide }) = op_i
+        let (MOp::Ubfm { dst, rn, immr, imms, wide } | MOp::Sbfm { dst, rn, immr, imms, wide }) =
+            op_i
         else {
             continue;
         };
@@ -2544,7 +2611,8 @@ fn peephole_fuse_shift_into_alu(
         // can clear the high half of a multiply defined virtual register.
         let can_widen = !wide
             && matches!(rn, MReg::V(v) if single_def_gpr(func, vreg_defs, to_idx(v.0)))
-            && matches!(shift, Some(MShift::Lsr(_))) && zero_hi.is_zero_hi(rn);
+            && matches!(shift, Some(MShift::Lsr(_)))
+            && zero_hi.is_zero_hi(rn);
         let input = AluInput::Shift { shift, wide, can_widen };
         fuse_alu_input(func, i, end, input, dst, rn, live_out_mask, vreg_uses, stats);
     }
@@ -2567,20 +2635,31 @@ fn peephole_fuse_uxt_into_addsub(
             continue;
         }
         let op_i = op_at(func, i);
-        let (tmp, src, ext) = if let MOp::Ubfm { dst, rn, immr: 0, imms: 7, wide: false }
+        let (tmp, src, ext) =
+            if let MOp::Ubfm { dst, rn, immr: 0, imms: 7, wide: false }
             | MOp::LogicalImm { dst, rn, imm: 0xff, kind: LogicalKind::And, .. } = op_i
-        {
-            (dst, rn, MExt::Uxtb)
-        } else if let MOp::Ubfm { dst, rn, immr: 0, imms: 15, wide: false }
+            {
+                (dst, rn, MExt::Uxtb)
+            } else if let MOp::Ubfm { dst, rn, immr: 0, imms: 15, wide: false }
             | MOp::LogicalImm { dst, rn, imm: 0xffff, kind: LogicalKind::And, .. } = op_i
-        {
-            (dst, rn, MExt::Uxth)
-        } else if let MOp::Ubfm { dst, rn, immr: 0, imms: 31, wide: false } = op_i {
-            (dst, rn, MExt::Uxtw)
-        } else {
-            continue;
-        };
-        fuse_alu_input(func, i, end, AluInput::Extend(ext), tmp, src, live_out_mask, vreg_uses, stats);
+            {
+                (dst, rn, MExt::Uxth)
+            } else if let MOp::Ubfm { dst, rn, immr: 0, imms: 31, wide: false } = op_i {
+                (dst, rn, MExt::Uxtw)
+            } else {
+                continue;
+            };
+        fuse_alu_input(
+            func,
+            i,
+            end,
+            AluInput::Extend(ext),
+            tmp,
+            src,
+            live_out_mask,
+            vreg_uses,
+            stats,
+        );
     }
 }
 
@@ -2609,12 +2688,19 @@ fn peephole_fuse_neg_add(
         return;
     }
     for i in start..end {
-        if is_protected(func, i) || vflag_def_at(func, i) != NO_VFLAG || vflag_use_at(func, i) != NO_VFLAG
+        if is_protected(func, i)
+            || vflag_def_at(func, i) != NO_VFLAG
+            || vflag_use_at(func, i) != NO_VFLAG
         {
             continue;
         }
         let MOp::SubReg {
-            dst: MReg::V(t), rn: MReg::P(PReg::Xzr), rm: y, shift, wide, sets_flags: false,
+            dst: MReg::V(t),
+            rn: MReg::P(PReg::Xzr),
+            rm: y,
+            shift,
+            wide,
+            sets_flags: false,
         } = op_at(func, i)
         else {
             continue;
@@ -2625,14 +2711,17 @@ fn peephole_fuse_neg_add(
         }
 
         if let Some((j, (dst, other, sets_flags))) = scan_peephole(
-            func, i, end,
+            func,
+            i,
+            end,
             |_, op| {
                 let (dst, other, w, sets_flags) = plain_add_operand(op, tmp)?;
                 (w == wide).then_some((dst, other, sets_flags))
             },
             |j, op| stops_fusion(func, j, op, tmp, y),
         ) {
-            if sets_flags && (!flags_local || !flags_consumers_satisfy(func, j, end, cond_only_nz)) {
+            if sets_flags && (!flags_local || !flags_consumers_satisfy(func, j, end, cond_only_nz))
+            {
                 continue;
             }
             let fused = MOp::SubReg { dst, rn: other, rm: y, shift, wide, sets_flags };
@@ -2662,7 +2751,11 @@ fn peephole_fuse_cset_add(
             continue;
         }
         let MOp::Csinc {
-            dst: MReg::V(c), rn: MReg::P(PReg::Xzr), rm: MReg::P(PReg::Xzr), cond, ..
+            dst: MReg::V(c),
+            rn: MReg::P(PReg::Xzr),
+            rm: MReg::P(PReg::Xzr),
+            cond,
+            ..
         } = op_at(func, i)
         else {
             continue;
@@ -2674,7 +2767,9 @@ fn peephole_fuse_cset_add(
         let tmp = MReg::V(c);
 
         if let Some((j, (dst, other, wide))) = scan_peephole(
-            func, i, end,
+            func,
+            i,
+            end,
             |j, op| {
                 if vflag_def_at(func, j) != NO_VFLAG || vflag_use_at(func, j) != NO_VFLAG {
                     return None;
@@ -2682,8 +2777,12 @@ fn peephole_fuse_cset_add(
                 let (dst, other, wide, sets_flags) = plain_add_operand(op, tmp)?;
                 (!sets_flags).then_some((dst, other, wide))
             },
-            |j, op| op.writes_flags() || vflag_def_at(func, j) != NO_VFLAG
-                || fusion_barrier(func, j, op) || inst_touches_reg(func, j, tmp),
+            |j, op| {
+                op.writes_flags()
+                    || vflag_def_at(func, j) != NO_VFLAG
+                    || fusion_barrier(func, j, op)
+                    || inst_touches_reg(func, j, tmp)
+            },
         ) {
             let fused = MOp::Csinc { dst, rn: other, rm: other, cond, wide };
             apply_fusion(func, i, j, fused, vreg_uses, stats);
@@ -2723,8 +2822,12 @@ fn live_before_gprs(op: &MOp, live_in: &[u32], ret_mask: u32, mut live: u32) -> 
     }
     if matches!(
         op,
-        MOp::Bl | MOp::BExt | MOp::Blr { .. } | MOp::Br { .. }
-            | MOp::ParallelCopy { .. } | MOp::RawWord { .. }
+        MOp::Bl
+            | MOp::BExt
+            | MOp::Blr { .. }
+            | MOp::Br { .. }
+            | MOp::ParallelCopy { .. }
+            | MOp::RawWord { .. }
     ) {
         return ALL_GPRS_MASK;
     }
@@ -2737,8 +2840,12 @@ fn live_before_gprs(op: &MOp, live_in: &[u32], ret_mask: u32, mut live: u32) -> 
     }
     if matches!(
         op,
-        MOp::FpCmp { .. } | MOp::Fcsel { .. } | MOp::Sha256H { .. }
-            | MOp::Sha256H2 { .. } | MOp::Sha256Su0 { .. } | MOp::Sha256Su1 { .. }
+        MOp::FpCmp { .. }
+            | MOp::Fcsel { .. }
+            | MOp::Sha256H { .. }
+            | MOp::Sha256H2 { .. }
+            | MOp::Sha256Su0 { .. }
+            | MOp::Sha256Su1 { .. }
     ) {
         return live;
     }
@@ -2763,9 +2870,7 @@ fn live_before_gprs(op: &MOp, live_in: &[u32], ret_mask: u32, mut live: u32) -> 
 /// Computes exact post-RA `live_out` 31-GPR bitmasks (`x0..=x30`) for every block in `func`,
 /// returning `None` if `func.is_ssa`, if indirect/unwind CFG edges exist, or if the backward
 /// fixed point does not converge within `MAX_LIVENESS_ITERS`.
-fn compute_post_ra_live_out_gprs(
-    func: &mut MFunc,
-) -> Option<alloc::vec::Vec<u32>> {
+fn compute_post_ra_live_out_gprs(func: &mut MFunc) -> Option<alloc::vec::Vec<u32>> {
     if func.is_ssa || has_indirect_or_unwind_cfg(func) {
         return None;
     }
@@ -2868,12 +2973,7 @@ fn is_gpr_dead_after_with_liveout(
 
 /// Transfer for local copy elimination. Unlike CFG liveness, only the union
 /// of successor masks is available, so each conditional edge adds that union.
-fn step_gpr_liveness_backward(
-    func: &MFunc,
-    idx: usize,
-    mut live: u32,
-    live_out_bits: u32,
-) -> u32 {
+fn step_gpr_liveness_backward(func: &MFunc, idx: usize, mut live: u32, live_out_bits: u32) -> u32 {
     let op = op_at(func, idx);
     if matches!(op, MOp::Nop) {
         return live;
@@ -2888,8 +2988,14 @@ fn step_gpr_liveness_backward(
         live |= live_out_bits;
     } else if matches!(
         op,
-        MOp::Bl | MOp::BExt | MOp::Blr { .. } | MOp::Br { .. } | MOp::Brk { .. }
-            | MOp::Udf | MOp::ParallelCopy { .. } | MOp::RawWord { .. }
+        MOp::Bl
+            | MOp::BExt
+            | MOp::Blr { .. }
+            | MOp::Br { .. }
+            | MOp::Brk { .. }
+            | MOp::Udf
+            | MOp::ParallelCopy { .. }
+            | MOp::RawWord { .. }
     ) {
         return ALL_GPRS_MASK;
     } else {
@@ -3106,8 +3212,11 @@ fn peephole_post_ra_const_copy_prop(
                     set(&mut func.flags, i, MInstFlags::NONE);
                     stats.peepholes = stats.peepholes.saturating_add(1);
                     rewrote_any = true;
-                    ImmCseSlot::new(dst, entry.imm, entry.wide)
-                        .record(&mut table, &mut next_evict, true);
+                    ImmCseSlot::new(dst, entry.imm, entry.wide).record(
+                        &mut table,
+                        &mut next_evict,
+                        true,
+                    );
                     continue;
                 }
             }
@@ -3143,30 +3252,51 @@ fn rewrite_pure_single_gpr_dst(mut op: MOp, new_dst: MReg) -> Option<(MReg, MOp)
     }
     if let MOp::Ldr { size, addr, .. } = op {
         if size.is_fp_or_vec()
-            || !matches!(addr, AddrMode::BaseOff { .. } | AddrMode::ScaledIdx { .. } | AddrMode::UxtwIdx { .. })
+            || !matches!(
+                addr,
+                AddrMode::BaseOff { .. } | AddrMode::ScaledIdx { .. } | AddrMode::UxtwIdx { .. }
+            )
         {
             return None;
         }
     }
-    let (
-        MOp::MovImm { dst, .. }
-        | MOp::AddImm { dst, .. } | MOp::SubImm { dst, .. }
-        | MOp::AddReg { dst, .. } | MOp::SubReg { dst, .. }
-        | MOp::AddExt { dst, .. } | MOp::SubExt { dst, .. }
-        | MOp::LogicalImm { dst, .. } | MOp::LogicalReg { dst, .. }
-        | MOp::Mvn { dst, .. } | MOp::ShiftVar { dst, .. }
-        | MOp::Ubfm { dst, .. } | MOp::Sbfm { dst, .. } | MOp::Extr { dst, .. }
-        | MOp::Rbit { dst, .. } | MOp::Clz { dst, .. } | MOp::Rev { dst, .. }
-        | MOp::Mul { dst, .. } | MOp::Madd { dst, .. } | MOp::Msub { dst, .. }
-        | MOp::Umulh { dst, .. } | MOp::Smulh { dst, .. }
-        | MOp::CarryAddSub { dst, .. }
-        | MOp::Udiv { dst, .. } | MOp::Sdiv { dst, .. }
-        | MOp::Umin { dst, .. } | MOp::Umax { dst, .. }
-        | MOp::Smin { dst, .. } | MOp::Smax { dst, .. }
-        | MOp::Csel { dst, .. } | MOp::Csinc { dst, .. }
-        | MOp::Csinv { dst, .. } | MOp::Csneg { dst, .. }
-        | MOp::Adrp { dst } | MOp::AddLo12 { dst, .. } | MOp::Ldr { dst, .. }
-    ) = &mut op else {
+    let (MOp::MovImm { dst, .. }
+    | MOp::AddImm { dst, .. }
+    | MOp::SubImm { dst, .. }
+    | MOp::AddReg { dst, .. }
+    | MOp::SubReg { dst, .. }
+    | MOp::AddExt { dst, .. }
+    | MOp::SubExt { dst, .. }
+    | MOp::LogicalImm { dst, .. }
+    | MOp::LogicalReg { dst, .. }
+    | MOp::Mvn { dst, .. }
+    | MOp::ShiftVar { dst, .. }
+    | MOp::Ubfm { dst, .. }
+    | MOp::Sbfm { dst, .. }
+    | MOp::Extr { dst, .. }
+    | MOp::Rbit { dst, .. }
+    | MOp::Clz { dst, .. }
+    | MOp::Rev { dst, .. }
+    | MOp::Mul { dst, .. }
+    | MOp::Madd { dst, .. }
+    | MOp::Msub { dst, .. }
+    | MOp::Umulh { dst, .. }
+    | MOp::Smulh { dst, .. }
+    | MOp::CarryAddSub { dst, .. }
+    | MOp::Udiv { dst, .. }
+    | MOp::Sdiv { dst, .. }
+    | MOp::Umin { dst, .. }
+    | MOp::Umax { dst, .. }
+    | MOp::Smin { dst, .. }
+    | MOp::Smax { dst, .. }
+    | MOp::Csel { dst, .. }
+    | MOp::Csinc { dst, .. }
+    | MOp::Csinv { dst, .. }
+    | MOp::Csneg { dst, .. }
+    | MOp::Adrp { dst }
+    | MOp::AddLo12 { dst, .. }
+    | MOp::Ldr { dst, .. }) = &mut op
+    else {
         return None;
     };
     let old_dst = *dst;
@@ -3192,7 +3322,9 @@ fn peephole_post_ra_backward_copy_fold(
 ) {
     let live_out_bits: u32 = live_out_mask.unwrap_or(ALL_GPRS_MASK);
     let mut live: u32 = live_out_bits;
-    {  live_after.resize(end.saturating_sub(start), ALL_GPRS_MASK); }
+    {
+        live_after.resize(end.saturating_sub(start), ALL_GPRS_MASK);
+    }
     for i in (start..end).rev() {
         set(live_after.as_mut_slice(), i - start, live);
         live = step_gpr_liveness_backward(func, i, live, live_out_bits);
@@ -3201,7 +3333,9 @@ fn peephole_post_ra_backward_copy_fold(
     // stay intact, and the next copy can see the newly renamed producer.
     for j in start..end {
         if let MOp::Mov { dst, src, wide: true } = op_at(func, j) {
-            if dst != src && gpr_bit(src) != 0 && gpr_bit(dst) != 0
+            if dst != src
+                && gpr_bit(src) != 0
+                && gpr_bit(dst) != 0
                 && at(live_after.as_slice(), j - start, ALL_GPRS_MASK) & gpr_bit(src) == 0
                 && !is_protected(func, j)
             {
@@ -3227,10 +3361,12 @@ fn fold_dead_source_copy(
         }
         if inst_defines_reg(func, i, r_a) {
             // Keep in-place pointer steps available for post-index writeback.
-            if is_protected(func, i) || matches!(
-                op_i,
-                MOp::AddImm { dst, rn, .. } | MOp::SubImm { dst, rn, .. } if dst == rn
-            ) {
+            if is_protected(func, i)
+                || matches!(
+                    op_i,
+                    MOp::AddImm { dst, rn, .. } | MOp::SubImm { dst, rn, .. } if dst == rn
+                )
+            {
                 break;
             }
             let Some((old_dst, rewritten)) = rewrite_pure_single_gpr_dst(op_i, r_b) else {
@@ -3320,10 +3456,7 @@ fn peephole_post_ra_uxtb_str(
 /// when a block's CFG predecessors are all strictly earlier in `block_order`, its entry state is
 /// the intersection of its predecessors' exit states (exact copy for single-predecessor blocks).
 /// Any unprotected `MovImm { dst, imm, wide }` already guaranteed live in `dst` is deleted.
-fn mopt_cross_block_mov_imm_post_ra(
-    func: &mut MFunc,
-    stats: &mut MOptStats,
-) {
+fn mopt_cross_block_mov_imm_post_ra(func: &mut MFunc, stats: &mut MOptStats) {
     if func.is_ssa || has_indirect_or_unwind_cfg(func) {
         return;
     }
@@ -3361,7 +3494,9 @@ fn mopt_cross_block_mov_imm_post_ra(
             for cand in at(exit_tables.as_slice(), to_idx(first.0), EMPTY_TABLE) {
                 if cand.valid
                     && rest.iter().all(|&p| {
-                        exit_tables.as_slice().get(to_idx(p.0))
+                        exit_tables
+                            .as_slice()
+                            .get(to_idx(p.0))
                             .is_some_and(|slots| known_imm(slots, cand.reg) == Some(cand))
                     })
                 {
@@ -3403,8 +3538,13 @@ fn mopt_cross_block_mov_imm_post_ra(
             let clear_all = is_call_or_mem_barrier(func, i)
                 || matches!(
                     op,
-                    MOp::Bl | MOp::BExt | MOp::Blr { .. } | MOp::Br { .. }
-                        | MOp::Ret | MOp::ParallelCopy { .. } | MOp::RawWord { .. }
+                    MOp::Bl
+                        | MOp::BExt
+                        | MOp::Blr { .. }
+                        | MOp::Br { .. }
+                        | MOp::Ret
+                        | MOp::ParallelCopy { .. }
+                        | MOp::RawWord { .. }
                 );
             ImmCseSlot::clobber(&mut table, func, i, clear_all);
             ImmCseSlot::clobber(&mut exit_table, func, i, clear_all);
@@ -3461,8 +3601,10 @@ impl LoadSlot {
 
     fn can_elide(self, dst: MReg) -> bool {
         // A store observes only the low element. Reloading it clears all higher bits.
-        self.val == dst && (!self.from_store || matches!(self.size, MemSize::X64 | MemSize::Q128)
-            || self.stores_zero())
+        self.val == dst
+            && (!self.from_store
+                || matches!(self.size, MemSize::X64 | MemSize::Q128)
+                || self.stores_zero())
     }
 
     fn forwarding_rank(self, load: Self) -> u8 {
@@ -3500,13 +3642,9 @@ impl LoadSlot {
                 ra: None,
                 double: self.size == MemSize::D64,
             },
-            MemSize::Q128 => MOp::VecAlu {
-                op: VecAluOp::Mov,
-                dst,
-                rn: self.val,
-                rm: None,
-                elem_size: 0,
-            },
+            MemSize::Q128 => {
+                MOp::VecAlu { op: VecAluOp::Mov, dst, rn: self.val, rm: None, elem_size: 0 }
+            }
         }
     }
 }
@@ -3520,11 +3658,7 @@ pub(super) fn byte_ranges_overlap(off_a: i32, bytes_a: u32, off_b: i32, bytes_b:
     a0 < b1 && b0 < a1
 }
 
-fn record_load_slot(
-    table: &mut [LoadSlot; LOAD_SLOTS],
-    next_evict: &mut usize,
-    entry: LoadSlot,
-) {
+fn record_load_slot(table: &mut [LoadSlot; LOAD_SLOTS], next_evict: &mut usize, entry: LoadSlot) {
     // Update existing exact `(base, off, size, signed, val)` key if present, keeping multiple
     // registers simultaneously mapped to the same stack/memory slot when copied or forwarded.
     for slot in table.iter_mut() {
@@ -3603,7 +3737,10 @@ fn mopt_redundant_loads(func: &mut MFunc, stats: &mut MOptStats) {
             // arguments and relocated GOT accesses still have placeholder offsets.
             if is_call_or_mem_barrier(func, i)
                 || (is_protected(func, i)
-                    && matches!(op, MOp::Ldr { .. } | MOp::Str { .. } | MOp::Ldp { .. } | MOp::Stp { .. }))
+                    && matches!(
+                        op,
+                        MOp::Ldr { .. } | MOp::Str { .. } | MOp::Ldp { .. } | MOp::Stp { .. }
+                    ))
             {
                 invalidate_all_slots(&mut table);
                 continue;
@@ -3759,7 +3896,7 @@ pub(super) fn legal_pair_offset(off: i32, size: MemSize) -> Option<i16> {
 
 fn post_index_step(op: MOp, base: MReg) -> Option<i32> {
     let (MOp::AddImm { dst, rn, imm12, shift12: false, wide: true, sets_flags: false }
-        | MOp::SubImm { dst, rn, imm12, shift12: false, wide: true, sets_flags: false }) = op
+    | MOp::SubImm { dst, rn, imm12, shift12: false, wide: true, sets_flags: false }) = op
     else {
         return None;
     };
@@ -3781,31 +3918,45 @@ fn mopt_fuse_post_index(func: &mut MFunc, stats: &mut MOptStats) {
                 continue;
             }
             let op = op_at(func, i);
-            let (base, size, is_pair) = if let MOp::Ldr {
-                dst: reg, addr: AddrMode::BaseOff { base, off: 0 }, size, ..
-            }
+            let (base, size, is_pair) =
+                if let MOp::Ldr {
+                    dst: reg, addr: AddrMode::BaseOff { base, off: 0 }, size, ..
+                }
                 | MOp::Str { src: reg, addr: AddrMode::BaseOff { base, off: 0 }, size } = op
-            {
-                if !size.is_fp_or_vec() && reg == base {
-                    continue;
-                }
-                (base, size, false)
-            } else if let MOp::Ldp {
-                dst0: r0, dst1: r1, base, off: 0, size, post_idx: false, pre_idx: false,
-            } | MOp::Stp {
-                src0: r0, src1: r1, base, off: 0, size, post_idx: false, pre_idx: false,
-            } = op
-            {
-                if !is_pairable_size(size)
-                    || (matches!(op, MOp::Ldp { .. }) && r0 == r1)
-                    || (!size.is_fp_or_vec() && (r0 == base || r1 == base))
                 {
-                    continue;
+                    if !size.is_fp_or_vec() && reg == base {
+                        continue;
+                    }
+                    (base, size, false)
+                } else if let MOp::Ldp {
+                    dst0: r0,
+                    dst1: r1,
+                    base,
+                    off: 0,
+                    size,
+                    post_idx: false,
+                    pre_idx: false,
                 }
-                (base, size, true)
-            } else {
-                continue;
-            };
+                | MOp::Stp {
+                    src0: r0,
+                    src1: r1,
+                    base,
+                    off: 0,
+                    size,
+                    post_idx: false,
+                    pre_idx: false,
+                } = op
+                {
+                    if !is_pairable_size(size)
+                        || (matches!(op, MOp::Ldp { .. }) && r0 == r1)
+                        || (!size.is_fp_or_vec() && (r0 == base || r1 == base))
+                    {
+                        continue;
+                    }
+                    (base, size, true)
+                } else {
+                    continue;
+                };
 
             // In SSA mode, only fuse in-place base updates when `base` is not a virtual register
             // (preserving SSA single-assignment invariants cleanly).
@@ -3835,7 +3986,7 @@ fn mopt_fuse_post_index(func: &mut MFunc, stats: &mut MOptStats) {
                             if let MOp::Ldr { addr, .. } | MOp::Str { addr, .. } = op_i {
                                 *addr = AddrMode::PostIdx { base, off: step_i16 };
                             } else if let MOp::Ldp { off, post_idx, .. }
-                                | MOp::Stp { off, post_idx, .. } = op_i
+                            | MOp::Stp { off, post_idx, .. } = op_i
                             {
                                 *off = step_i16;
                                 *post_idx = true;
@@ -4044,11 +4195,7 @@ fn block_tail(func: &MFunc, blk: MBlock) -> Option<(usize, Option<usize>)> {
 }
 
 /// Rebuilds `next_in_order` and `block_ord_pos` from the current `func.block_order`.
-fn refresh_order_maps(
-    func: &MFunc,
-    next_in_order: &mut [u32],
-    block_ord_pos: &mut [u32],
-) {
+fn refresh_order_maps(func: &MFunc, next_in_order: &mut [u32], block_ord_pos: &mut [u32]) {
     let num_blocks = func.block_insts.len();
     for slot in next_in_order.iter_mut() {
         *slot = u32::MAX;
@@ -4158,7 +4305,8 @@ fn mopt_branch_fold_fallthrough(
                 };
                 let uncond_pos = at(block_ord_pos, to_idx(uncond_target.0), u32::MAX);
                 let cond_pos = at(block_ord_pos, to_idx(cond_target.0), u32::MAX);
-                if uncond_pos > ord_pos || (cond_pos <= ord_pos && uncond_pos != ord_pos)
+                if uncond_pos > ord_pos
+                    || (cond_pos <= ord_pos && uncond_pos != ord_pos)
                     || cond_pos == u32::MAX
                 {
                     continue;
@@ -4298,7 +4446,9 @@ fn prune_unreachable_empty_blocks(
     }
 
     if write_pos < orig_len {
-        { func.block_order.truncate(write_pos); }
+        {
+            func.block_order.truncate(write_pos);
+        }
         compact_nops(func);
         refresh_order_maps(func, next_in_order, block_ord_pos);
         if mopt_branch_fold_fallthrough(func, next_in_order, block_ord_pos, stats) {
@@ -4657,11 +4807,7 @@ fn short_jump(
 }
 
 /// Resolve a non-entry layout position and its immediate predecessor.
-fn layout_predecessor(
-    func: &MFunc,
-    positions: &[u32],
-    blk: MBlock,
-) -> Option<(usize, MBlock)> {
+fn layout_predecessor(func: &MFunc, positions: &[u32], blk: MBlock) -> Option<(usize, MBlock)> {
     let id = at(positions, to_idx(blk.0), u32::MAX);
     let pos = to_idx(id);
     if id == u32::MAX || pos == 0 || pos >= func.block_order.len() {
@@ -4778,7 +4924,9 @@ fn mopt_branch_relocate_hot_loop_header_post_ra(
             } else if h_pos >= 2
                 && prev_h != blk_body
                 && prev_h != entry_blk
-                && func.block_order.get(h_pos - 2)
+                && func
+                    .block_order
+                    .get(h_pos - 2)
                     .is_some_and(|&prev_prev_h| block_ends_with_uncond_term(func, prev_prev_h))
                 && is_short_pure_fallthrough_block(func, prev_h)
                 && !block_has_protected_inst(func, prev_h)
@@ -4861,24 +5009,24 @@ fn mopt_branch_hoist_copy_trampoline_post_ra(
                 continue;
             }
 
-            let past_first_ret =
-                first_ret_pos.is_some_and(|rp| t_pos < rp && s_pos > rp);
-            let far_after_t = if s_pos > t_pos.saturating_add(MIN_TRAMPOLINE_HOIST_DIST)
-                || past_first_ret
-            {
-                true
-            } else {
-                let mut past_ret = false;
-                for mid_pos in (t_pos + 1)..s_pos {
-                    if func.block_order.get(mid_pos)
-                        .is_some_and(|&mid_blk| block_ends_with_ret(func, mid_blk))
-                    {
-                        past_ret = true;
-                        break;
+            let past_first_ret = first_ret_pos.is_some_and(|rp| t_pos < rp && s_pos > rp);
+            let far_after_t =
+                if s_pos > t_pos.saturating_add(MIN_TRAMPOLINE_HOIST_DIST) || past_first_ret {
+                    true
+                } else {
+                    let mut past_ret = false;
+                    for mid_pos in (t_pos + 1)..s_pos {
+                        if func
+                            .block_order
+                            .get(mid_pos)
+                            .is_some_and(|&mid_blk| block_ends_with_ret(func, mid_blk))
+                        {
+                            past_ret = true;
+                            break;
+                        }
                     }
-                }
-                past_ret
-            };
+                    past_ret
+                };
             if !far_after_t {
                 continue;
             }
@@ -4963,7 +5111,8 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
     });
 
     // 4b. Conditional-branch inversion over trailing `B` + redundant fallthrough `B` elision.
-    if mopt_branch_fold_fallthrough(func, next_in_order.as_slice(), block_ord_pos.as_slice(), stats) {
+    if mopt_branch_fold_fallthrough(func, next_in_order.as_slice(), block_ord_pos.as_slice(), stats)
+    {
         cfg_changed = true;
     }
 
@@ -4994,7 +5143,12 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
     //     immediately preceding `target`), redirects branches, and prunes the unreachable copies.
     if !func.is_ssa
         && !has_indirect_or_unwind
-        && mopt_branch_tail_merge_post_ra(func, next_in_order.as_slice(), block_ord_pos.as_slice(), stats)
+        && mopt_branch_tail_merge_post_ra(
+            func,
+            next_in_order.as_slice(),
+            block_ord_pos.as_slice(),
+            stats,
+        )
     {
         compact_nops(func);
         func.rebuild_cfg();
@@ -5006,7 +5160,12 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
         );
         if !pruned {
             refresh_order_maps(func, next_in_order.as_mut_slice(), block_ord_pos.as_mut_slice());
-            if mopt_branch_fold_fallthrough(func, next_in_order.as_slice(), block_ord_pos.as_slice(), stats) {
+            if mopt_branch_fold_fallthrough(
+                func,
+                next_in_order.as_slice(),
+                block_ord_pos.as_slice(),
+                stats,
+            ) {
                 compact_nops(func);
                 func.rebuild_cfg();
             }
@@ -5052,9 +5211,13 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
             let mut did_move = false;
             let n_ord = func.block_order.len();
             for s_pos in 1..n_ord {
-                let Some((blk_s, last, t_pos, blk_p)) =
-                    relocation_candidate(func, block_ord_pos.as_slice(), entry_blk, s_pos, Relocation::Edge)
-                else {
+                let Some((blk_s, last, t_pos, blk_p)) = relocation_candidate(
+                    func,
+                    block_ord_pos.as_slice(),
+                    entry_blk,
+                    s_pos,
+                    Relocation::Edge,
+                ) else {
                     continue;
                 };
                 if s_pos + 1 == t_pos {
@@ -5090,7 +5253,11 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
                     mark_deleted(func, last);
                     stats.branches_folded = stats.branches_folded.saturating_add(1);
                 }
-                refresh_order_maps(func, next_in_order.as_mut_slice(), block_ord_pos.as_mut_slice());
+                refresh_order_maps(
+                    func,
+                    next_in_order.as_mut_slice(),
+                    block_ord_pos.as_mut_slice(),
+                );
                 relocations += 1;
                 relocated_any = true;
                 did_move = true;
@@ -5154,7 +5321,9 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
                 if blk_s == blk_p || blk_s == blk_f || blk_s == entry_blk {
                     continue;
                 }
-                let Some((s_pos, prev_s)) = layout_predecessor(func, block_ord_pos.as_slice(), blk_s) else {
+                let Some((s_pos, prev_s)) =
+                    layout_predecessor(func, block_ord_pos.as_slice(), blk_s)
+                else {
                     continue;
                 };
                 if s_pos == p_pos + 1 {
@@ -5166,12 +5335,14 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
                 if !block_ends_with_uncond_term(func, prev_s) {
                     continue;
                 }
-                let Some(blk_t) = is_short_backedge_trampoline(func, block_ord_pos.as_slice(), blk_s, p_pos)
+                let Some(blk_t) =
+                    is_short_backedge_trampoline(func, block_ord_pos.as_slice(), blk_s, p_pos)
                 else {
                     continue;
                 };
                 if blk_f == blk_t
-                    || is_short_backedge_trampoline(func, block_ord_pos.as_slice(), blk_f, p_pos).is_some()
+                    || is_short_backedge_trampoline(func, block_ord_pos.as_slice(), blk_f, p_pos)
+                        .is_some()
                 {
                     continue;
                 }
@@ -5180,7 +5351,11 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
                 move_block_slice_before(&mut func.block_order, s_pos, 1, p_pos + 1);
                 set(inverted_p.as_mut_slice(), to_idx(blk_p.0), true);
                 stats.branches_folded = stats.branches_folded.saturating_add(1);
-                refresh_order_maps(func, next_in_order.as_mut_slice(), block_ord_pos.as_mut_slice());
+                refresh_order_maps(
+                    func,
+                    next_in_order.as_mut_slice(),
+                    block_ord_pos.as_mut_slice(),
+                );
                 relocations += 1;
                 relocated_any = true;
                 did_move = true;
@@ -5208,7 +5383,12 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
     }
 
     if relocated_any {
-        let _ = mopt_branch_fold_fallthrough(func, next_in_order.as_slice(), block_ord_pos.as_slice(), stats);
+        let _ = mopt_branch_fold_fallthrough(
+            func,
+            next_in_order.as_slice(),
+            block_ord_pos.as_slice(),
+            stats,
+        );
         compact_nops(func);
         func.rebuild_cfg();
     }
@@ -5222,10 +5402,7 @@ fn mopt_branch_opt(func: &mut MFunc, stats: &mut MOptStats) {
 /// `SubImm`/`AddImm`/`SubReg`/`AddReg` (`sets_flags: false`, GPR `dst`, non-`SP` `rn`) +
 /// `Cbz`/`Cbnz` (same register & width) into `sets_flags: true` + `BCond(Eq/Ne)` with a fresh
 /// virtual flag whenever `NZCV` is dead across the pair.
-fn mopt_fuse_addsub_cbz_post_ra(
-    func: &mut MFunc,
-    stats: &mut MOptStats,
-) {
+fn mopt_fuse_addsub_cbz_post_ra(func: &mut MFunc, stats: &mut MOptStats) {
     if func.is_ssa {
         return;
     }
@@ -5287,7 +5464,8 @@ fn mopt_fuse_addsub_cbz_post_ra(
             let Some(i) = previous.replace(next) else {
                 continue;
             };
-            let (flag_live_after, saw_ret_after) = at(suffix.as_slice(), end - 1 - next, (true, true));
+            let (flag_live_after, saw_ret_after) =
+                at(suffix.as_slice(), end - 1 - next, (true, true));
             if flag_live_after || (saw_ret_after && unconsumed_flag) {
                 continue;
             }
@@ -5355,9 +5533,11 @@ fn compact_nops(func: &mut MFunc) {
             dst += 1;
         }
     }
-    { old_to_new.push(u32_of(dst).unwrap_or(u32::MAX)); }
+    {
+        old_to_new.push(u32_of(dst).unwrap_or(u32::MAX));
+    }
 
-    { 
+    {
         func.ops.truncate(dst);
         func.flags.truncate(dst);
         func.vflag_def.truncate(dst);
@@ -5399,19 +5579,11 @@ mod tests {
     }
 
     fn new_post_ra() -> MFunc {
-        MFunc::new(MFuncOpts {
-            os: Os::MacOs,
-            is_ssa: false,
-            ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-        })
+        MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS })
     }
 
     fn new_ssa() -> MFunc {
-        MFunc::new(MFuncOpts {
-            os: Os::MacOs,
-            is_ssa: true,
-            ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-        })
+        MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: true, ret_live_gprs: DEFAULT_RET_LIVE_GPRS })
     }
 
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -5582,8 +5754,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`/`X1`.
             let f_pos: extern "C" fn(u64) -> u64 = unsafe { pos_exec.as_fn() };
             for &x in &[0u64, 7, 8, 9, 100] {
@@ -5592,8 +5766,10 @@ mod tests {
             }
 
             let neg_bytes = words_to_bytes(neg_enc.words.as_slice());
-            let neg_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
+            let neg_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&neg_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
             let f_neg: extern "C" fn(u64) -> u64 = unsafe { neg_exec.as_fn() };
             assert_eq!(f_neg(10), 0, "x0=10: (10-8)=2 < 8 -> must return 0");
@@ -5774,8 +5950,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let bytes = words_to_bytes(enc_out.words.as_slice());
-            let exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function reading/writing valid 2-element `*mut u64` buffers.
             let f: extern "C" fn(*mut u64, *mut u64, u64) -> u64 = unsafe { exec.as_fn() };
 
@@ -5923,10 +6101,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(cmp, 0);
-        let br = func.push_inst(
-            MOp::BCond { cond: MCond::Ne, target: b_loop },
-            MInstFlags::TERMINATOR,
-        );
+        let br =
+            func.push_inst(MOp::BCond { cond: MCond::Ne, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br, 0);
         func.end_block(b_loop);
 
@@ -5977,8 +6153,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let bytes = words_to_bytes(enc_out.words.as_slice());
-            let exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X5`.
             let f: extern "C" fn(*const u64, *mut u64, u64) -> u64 = unsafe { exec.as_fn() };
 
@@ -6016,10 +6194,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(cmp, 0);
-        let beq = func.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: b_then },
-            MInstFlags::TERMINATOR,
-        );
+        let beq =
+            func.push_inst(MOp::BCond { cond: MCond::Eq, target: b_then }, MInstFlags::TERMINATOR);
         func.set_vflag_use(beq, 0);
         func.push_inst(MOp::B { target: b_tramp }, MInstFlags::TERMINATOR);
         func.end_block(b_entry);
@@ -6056,7 +6232,10 @@ mod tests {
 
         let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
-        assert!(stats.branches_folded >= 3, "expected trampoline thread + invert + fallthrough elide");
+        assert!(
+            stats.branches_folded >= 3,
+            "expected trampoline thread + invert + fallthrough elide"
+        );
 
         // Verify `b_entry` fused `cmp x0, #0; b.eq b_then; b b_done` into single `cbnz x0, b_done`!
         let entry_range = func.block_inst_range(b_entry);
@@ -6074,8 +6253,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let bytes = words_to_bytes(enc_out.words.as_slice());
-            let exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
             let f: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
             assert_eq!(f(0), 107);
@@ -6101,11 +6282,23 @@ mod tests {
         // `lsr x1, x0, #8` (`immr = 8, imms = 63`) + `ubfx x1, x1, #4, #12` (`immr = 4, imms = 15`)
         // -> fuses into `ubfx x1, x0, #12, #12` (`immr = 12, imms = 23`)!
         func.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X1), rn: MReg::p(PReg::X0), immr: 8, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X1),
+                rn: MReg::p(PReg::X0),
+                immr: 8,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X1), rn: MReg::p(PReg::X1), immr: 4, imms: 15, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X1),
+                rn: MReg::p(PReg::X1),
+                immr: 4,
+                imms: 15,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
 
@@ -6197,8 +6390,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let bytes = words_to_bytes(enc_out.words.as_slice());
-            let exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X5`.
             let f: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
             let k: u64 = 0x0012_3456_789a;
@@ -6224,7 +6419,13 @@ mod tests {
         pos.push_inst(MOp::Prfm { base: MReg::p(PReg::X1), imm12: 0 }, MInstFlags::MEM_READ);
         // `lsr x2, x0, #32; mov w2, w2`
         pos.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X2), rn: MReg::p(PReg::X0), immr: 32, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X2),
+                rn: MReg::p(PReg::X0),
+                immr: 32,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         pos.push_inst(
@@ -6233,7 +6434,13 @@ mod tests {
         );
         // `ubfx x3, x0, #4, #16; mov w3, w3`
         pos.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X3), rn: MReg::p(PReg::X0), immr: 4, imms: 19, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X3),
+                rn: MReg::p(PReg::X0),
+                immr: 4,
+                imms: 19,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         pos.push_inst(
@@ -6413,7 +6620,13 @@ mod tests {
         neg.begin_block(nb0);
         // `lsr x2, x0, #31` can leave bit 32 set -> `mov w2, w2` must stay!
         neg.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X2), rn: MReg::p(PReg::X0), immr: 31, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X2),
+                rn: MReg::p(PReg::X0),
+                immr: 31,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         neg.push_inst(
@@ -6441,7 +6654,13 @@ mod tests {
         );
         // Pinned `mov w4, w4` after `lsr x4, x0, #32` -> must stay because PINNED!
         neg.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X4), rn: MReg::p(PReg::X0), immr: 32, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X4),
+                rn: MReg::p(PReg::X0),
+                immr: 32,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         neg.push_inst(
@@ -6496,16 +6715,20 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function reading a valid `*const u32` and caller-saved regs.
             let f_pos: extern "C" fn(u64, *const u32) -> u64 = unsafe { pos_exec.as_fn() };
             let mem_u32: u32 = 10;
             assert_eq!(f_pos(0x0000_0005_0000_0123u64, &mem_u32), 191);
 
             let neg_bytes = words_to_bytes(neg_enc.words.as_slice());
-            let neg_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
+            let neg_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&neg_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function reading a valid `*const i32` and caller-saved regs.
             let f_neg: extern "C" fn(u64, *const i32) -> u64 = unsafe { neg_exec.as_fn() };
             let mem_i32: i32 = -1;
@@ -6742,26 +6965,30 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X9, X10`.
             let f_pos: extern "C" fn(u64, u64, *mut u32) -> u64 = unsafe { pos_exec.as_fn() };
             let mut slot: u32 = 0;
-            assert_eq!(
-                f_pos(0xdead_beef_0000_0007u64, 0xcafe_babe_0000_0003u64, &mut slot),
-                10
-            );
+            assert_eq!(f_pos(0xdead_beef_0000_0007u64, 0xcafe_babe_0000_0003u64, &mut slot), 10);
             assert_eq!(slot, 7);
 
             let wide_bytes = words_to_bytes(neg_wide_enc.words.as_slice());
-            let wide_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&wide_bytes, 0), "exec map must succeed");
+            let wide_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&wide_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X1, X9`.
             let f_wide: extern "C" fn(u64, u64) -> u64 = unsafe { wide_exec.as_fn() };
             assert_eq!(f_wide(0x0000_0001_0000_0005u64, 10), 15);
 
             let redef_bytes = words_to_bytes(neg_redef_enc.words.as_slice());
-            let redef_exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&redef_bytes, 0), "exec map must succeed");
+            let redef_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&redef_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X9`.
             let f_redef: extern "C" fn(u64) -> u64 = unsafe { redef_exec.as_fn() };
             assert_eq!(f_redef(5), 11);
@@ -6907,7 +7134,13 @@ mod tests {
         let pb0 = pos.new_block(false);
         pos.begin_block(pb0);
         pos.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X9), rn: MReg::p(PReg::X0), immr: 6, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X9),
+                rn: MReg::p(PReg::X0),
+                immr: 6,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         pos.push_inst(
@@ -6983,7 +7216,13 @@ mod tests {
         let mb0 = neg_multi.new_block(false);
         neg_multi.begin_block(mb0);
         neg_multi.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X9), rn: MReg::p(PReg::X0), immr: 6, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X9),
+                rn: MReg::p(PReg::X0),
+                immr: 6,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         neg_multi.push_inst(
@@ -7024,7 +7263,13 @@ mod tests {
         let ncb0 = neg_noncomm.new_block(false);
         neg_noncomm.begin_block(ncb0);
         neg_noncomm.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X9), rn: MReg::p(PReg::X0), immr: 6, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X9),
+                rn: MReg::p(PReg::X0),
+                immr: 6,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         neg_noncomm.push_inst(
@@ -7067,10 +7312,7 @@ mod tests {
         let noncomm_stats = optimize_mfunc(&mut neg_noncomm);
         assert_eq!(mverify(&neg_noncomm), Ok(()));
         assert_eq!(noncomm_stats.peepholes, 0, "non-commutative `rn` shift must NOT fuse");
-        assert_eq!(
-            neg_noncomm.ops.iter().filter(|op| matches!(**op, MOp::Ubfm { .. })).count(),
-            2
-        );
+        assert_eq!(neg_noncomm.ops.iter().filter(|op| matches!(**op, MOp::Ubfm { .. })).count(), 2);
         let neg_noncomm_enc =
             must_ok_msg(mencode(&neg_noncomm), "mencode neg_noncomm must succeed");
 
@@ -7079,7 +7321,13 @@ mod tests {
         let rdb0 = neg_redef.new_block(false);
         neg_redef.begin_block(rdb0);
         neg_redef.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X9), rn: MReg::p(PReg::X0), immr: 6, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X9),
+                rn: MReg::p(PReg::X0),
+                immr: 6,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         neg_redef.push_inst(
@@ -7116,28 +7364,37 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X9, X10`.
             let f_pos: extern "C" fn(u64, u64) -> u64 = unsafe { pos_exec.as_fn() };
             assert_eq!(f_pos(640, 10), 60);
 
             let multi_bytes = words_to_bytes(neg_multi_enc.words.as_slice());
-            let multi_exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&multi_bytes, 0), "exec map must succeed");
+            let multi_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&multi_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X9`.
             let f_multi: extern "C" fn(u64, u64) -> u64 = unsafe { multi_exec.as_fn() };
             assert_eq!(f_multi(640, 10), 30);
 
             let nc_bytes = words_to_bytes(neg_noncomm_enc.words.as_slice());
-            let nc_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&nc_bytes, 0), "exec map must succeed");
+            let nc_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&nc_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X9, X10`.
             let f_nc: extern "C" fn(u64, u64) -> u64 = unsafe { nc_exec.as_fn() };
             assert_eq!(f_nc(640, 3), 80);
 
             let rd_bytes = words_to_bytes(neg_redef_enc.words.as_slice());
-            let rd_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&rd_bytes, 0), "exec map must succeed");
+            let rd_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&rd_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X9`.
             let f_rd: extern "C" fn(u64) -> u64 = unsafe { rd_exec.as_fn() };
             assert_eq!(f_rd(640), 714);
@@ -7177,10 +7434,8 @@ mod tests {
             MInstFlags::NONE,
         );
         ssa.set_vflag_def(s_cmp, 0);
-        let s_bhs = ssa.push_inst(
-            MOp::BCond { cond: MCond::Hs, target: b_exit },
-            MInstFlags::TERMINATOR,
-        );
+        let s_bhs =
+            ssa.push_inst(MOp::BCond { cond: MCond::Hs, target: b_exit }, MInstFlags::TERMINATOR);
         ssa.set_vflag_use(s_bhs, 0);
         ssa.push_inst(MOp::B { target: b_loop }, MInstFlags::TERMINATOR);
         ssa.end_block(b_loop);
@@ -7198,7 +7453,10 @@ mod tests {
         let ssa_stats = optimize_mfunc(&mut ssa);
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(ssa_stats.branches_folded >= 2, "expected fallthrough B elision + BCond inversion");
-        assert!(!ssa.ops.iter().any(|op| matches!(*op, MOp::B { .. })), "all trailing Bs must fold");
+        assert!(
+            !ssa.ops.iter().any(|op| matches!(*op, MOp::B { .. })),
+            "all trailing Bs must fold"
+        );
         let s_loop_range = ssa.block_inst_range(b_loop);
         assert_eq!(s_loop_range.len(), 2);
         let inv_idx = s_loop_range.start + 1;
@@ -7242,19 +7500,12 @@ mod tests {
             MInstFlags::NONE,
         );
         let p_cmp = post.push_inst(
-            MOp::CmpReg {
-                rn: MReg::p(PReg::X2),
-                rm: MReg::p(PReg::X0),
-                shift: None,
-                wide: true,
-            },
+            MOp::CmpReg { rn: MReg::p(PReg::X2), rm: MReg::p(PReg::X0), shift: None, wide: true },
             MInstFlags::NONE,
         );
         post.set_vflag_def(p_cmp, 0);
-        let p_bhs = post.push_inst(
-            MOp::BCond { cond: MCond::Hs, target: p_split },
-            MInstFlags::TERMINATOR,
-        );
+        let p_bhs =
+            post.push_inst(MOp::BCond { cond: MCond::Hs, target: p_split }, MInstFlags::TERMINATOR);
         post.set_vflag_use(p_bhs, 0);
         post.push_inst(MOp::B { target: p_loop }, MInstFlags::TERMINATOR);
         post.end_block(p_loop);
@@ -7293,8 +7544,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let bytes = words_to_bytes(post_enc.words.as_slice());
-            let exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X2`.
             let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
             assert_eq!(f(5, 0), 5);
@@ -7368,10 +7621,8 @@ mod tests {
             MInstFlags::NONE,
         );
         ssa.set_vflag_def(cmp, 0);
-        let beq = ssa.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: b_mid },
-            MInstFlags::TERMINATOR,
-        );
+        let beq =
+            ssa.push_inst(MOp::BCond { cond: MCond::Eq, target: b_mid }, MInstFlags::TERMINATOR);
         ssa.set_vflag_use(beq, 0);
         ssa.push_inst(MOp::B { target: b_loop }, MInstFlags::TERMINATOR);
         ssa.end_block(b_entry);
@@ -7480,37 +7731,36 @@ mod tests {
             .filter(|op| matches!(**op, MOp::MovImm { imm: LOOP_K, wide: true, .. }))
             .count();
         assert_eq!(total_hash, 1, "HASH_K must be hoisted to a single entry MovImm");
-        assert_eq!(total_loop_k, 1, "in-loop 3-inst LOOP_K must be hoisted to a single entry MovImm");
+        assert_eq!(
+            total_loop_k, 1,
+            "in-loop 3-inst LOOP_K must be hoisted to a single entry MovImm"
+        );
 
         let entry_range = ssa.block_inst_range(b_entry);
         let entry_start = entry_range.start;
         let entry_end = entry_range.end;
         let hoisted_hash_reg = must_some_msg(
-            ssa.ops[entry_start..entry_end]
-                .iter()
-                .find_map(|op| {
-                    if let MOp::MovImm { dst, imm: HASH_K, wide: true } = *op {
-                        Some(dst)
-                    } else {
-                        None
-                    }
-                }),
+            ssa.ops[entry_start..entry_end].iter().find_map(|op| {
+                if let MOp::MovImm { dst, imm: HASH_K, wide: true } = *op {
+                    Some(dst)
+                } else {
+                    None
+                }
+            }),
             "HASH_K must be defined in entry_blk",
         );
         assert!(
-            ssa.ops[entry_start..entry_end].iter().any(|op| matches!(
-                *op,
-                MOp::MovImm { imm: LOOP_K, wide: true, .. }
-            )),
+            ssa.ops[entry_start..entry_end]
+                .iter()
+                .any(|op| matches!(*op, MOp::MovImm { imm: LOOP_K, wide: true, .. })),
             "LOOP_K must be defined in entry_blk"
         );
         // `SMALL_K` (`cost == 1`) stays in `b_loop` (not globally hoisted).
         let loop_range = ssa.block_inst_range(b_loop);
         assert!(
-            ssa.ops[loop_range].iter().any(|op| matches!(
-                *op,
-                MOp::MovImm { imm: SMALL_K, wide: true, .. }
-            )),
+            ssa.ops[loop_range]
+                .iter()
+                .any(|op| matches!(*op, MOp::MovImm { imm: SMALL_K, wide: true, .. })),
             "1-inst SMALL_K must remain unhoisted in b_loop"
         );
         // Both `ParallelCopy` sources for `v_phi` must have been remapped to `hoisted_hash_reg`.
@@ -7678,7 +7928,9 @@ mod tests {
         assert_eq!(mverify(&ssa), Ok(()));
         assert!(ssa_stats.movs_eliminated >= 1, "cross-block SSA narrow mov must be elided");
         assert!(
-            !ssa.ops.iter().any(|op| matches!(*op, MOp::Mov { dst, wide: false, .. } if dst == MReg::V(v_trunc))),
+            !ssa.ops.iter().any(
+                |op| matches!(*op, MOp::Mov { dst, wide: false, .. } if dst == MReg::V(v_trunc))
+            ),
             "v_trunc narrow mov must be deleted"
         );
         assert!(ssa.ops.iter().any(|op| matches!(
@@ -7802,10 +8054,7 @@ mod tests {
             },
             MInstFlags::MEM_WRITE,
         );
-        pos.push_inst(
-            MOp::MovImm { dst: MReg::p(PReg::X5), imm: 0, wide: true },
-            MInstFlags::NONE,
-        );
+        pos.push_inst(MOp::MovImm { dst: MReg::p(PReg::X5), imm: 0, wide: true }, MInstFlags::NONE);
         pos.push_inst(
             MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::p(PReg::X9), wide: true },
             MInstFlags::NONE,
@@ -7927,8 +8176,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X3, X5, X9`.
             let f_pos: extern "C" fn(u64, u64, u64, *mut u32) -> u64 = unsafe { pos_exec.as_fn() };
             let mut out: u32 = 0;
@@ -7936,8 +8187,10 @@ mod tests {
             assert_eq!(out, 0xf000_0005u32);
 
             let n64_bytes = words_to_bytes(neg64_enc.words.as_slice());
-            let n64_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&n64_bytes, 0), "exec map must succeed");
+            let n64_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&n64_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X5`.
             let f_n64: extern "C" fn(u64, u64, u64) -> u64 = unsafe { n64_exec.as_fn() };
             assert_eq!(f_n64(0x0000_0001_0000_0050u64, 0, 1), 0x51);
@@ -8147,8 +8400,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let bytes = words_to_bytes(enc_out.words.as_slice());
-            let exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function with balanced 64-byte SP frame touching only
             // caller-saved `X0..X4, X9..X11, X16, X17`.
             let f: extern "C" fn(u64, u64, u64, u64, *mut u64) -> u64 = unsafe { exec.as_fn() };
@@ -8175,19 +8430,12 @@ mod tests {
 
         func.begin_block(loop_hdr);
         let cmp = func.push_inst(
-            MOp::CmpReg {
-                rn: MReg::p(PReg::X0),
-                rm: MReg::p(PReg::X1),
-                shift: None,
-                wide: true,
-            },
+            MOp::CmpReg { rn: MReg::p(PReg::X0), rm: MReg::p(PReg::X1), shift: None, wide: true },
             MInstFlags::NONE,
         );
         func.set_vflag_def(cmp, 0);
-        let bhi = func.push_inst(
-            MOp::BCond { cond: MCond::Hi, target: cold_exit },
-            MInstFlags::TERMINATOR,
-        );
+        let bhi = func
+            .push_inst(MOp::BCond { cond: MCond::Hi, target: cold_exit }, MInstFlags::TERMINATOR);
         func.set_vflag_use(bhi, 0);
         func.push_inst(MOp::B { target: loop_hdr }, MInstFlags::TERMINATOR);
         func.end_block(loop_hdr);
@@ -8215,12 +8463,7 @@ mod tests {
         assert_eq!(hdr_r.len(), 3);
         assert_eq!(
             func.ops[hdr_r.start],
-            MOp::CmpReg {
-                rn: MReg::p(PReg::X0),
-                rm: MReg::p(PReg::X1),
-                shift: None,
-                wide: true,
-            }
+            MOp::CmpReg { rn: MReg::p(PReg::X0), rm: MReg::p(PReg::X1), shift: None, wide: true }
         );
         assert_eq!(func.ops[hdr_r.start + 1], MOp::BCond { cond: MCond::Ls, target: loop_hdr });
         assert_eq!(func.vflag_use[hdr_r.start + 1], 0, "vflag_use must remain intact");
@@ -8252,19 +8495,14 @@ mod tests {
             MInstFlags::NONE,
         );
         ssa.set_vflag_def(s_cmp, 0);
-        let s_bhi = ssa.push_inst(
-            MOp::BCond { cond: MCond::Hi, target: s_exit },
-            MInstFlags::TERMINATOR,
-        );
+        let s_bhi =
+            ssa.push_inst(MOp::BCond { cond: MCond::Hi, target: s_exit }, MInstFlags::TERMINATOR);
         ssa.set_vflag_use(s_bhi, 0);
         ssa.push_inst(MOp::B { target: s_hdr }, MInstFlags::TERMINATOR);
         ssa.end_block(s_hdr);
 
         ssa.begin_block(s_mid);
-        ssa.push_inst(
-            MOp::MovImm { dst: MReg::p(PReg::X0), imm: 7, wide: true },
-            MInstFlags::NONE,
-        );
+        ssa.push_inst(MOp::MovImm { dst: MReg::p(PReg::X0), imm: 7, wide: true }, MInstFlags::NONE);
         ssa.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         ssa.end_block(s_mid);
 
@@ -8310,19 +8548,12 @@ mod tests {
             MInstFlags::NONE,
         );
         let e_cmp = exec_fn.push_inst(
-            MOp::CmpReg {
-                rn: MReg::p(PReg::X0),
-                rm: MReg::p(PReg::X1),
-                shift: None,
-                wide: true,
-            },
+            MOp::CmpReg { rn: MReg::p(PReg::X0), rm: MReg::p(PReg::X1), shift: None, wide: true },
             MInstFlags::NONE,
         );
         exec_fn.set_vflag_def(e_cmp, 0);
-        let e_bhi = exec_fn.push_inst(
-            MOp::BCond { cond: MCond::Hi, target: e_exit },
-            MInstFlags::TERMINATOR,
-        );
+        let e_bhi = exec_fn
+            .push_inst(MOp::BCond { cond: MCond::Hi, target: e_exit }, MInstFlags::TERMINATOR);
         exec_fn.set_vflag_use(e_bhi, 0);
         exec_fn.push_inst(MOp::B { target: e_hdr }, MInstFlags::TERMINATOR);
         exec_fn.end_block(e_hdr);
@@ -8355,8 +8586,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let bytes = words_to_bytes(e_enc.words.as_slice());
-            let exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`, `X1`.
             let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
             assert_eq!(f(0, 5), 6);
@@ -8405,19 +8638,12 @@ mod tests {
             MInstFlags::NONE,
         );
         let scmp = self_fn.push_inst(
-            MOp::CmpReg {
-                rn: MReg::p(PReg::X0),
-                rm: MReg::p(PReg::X2),
-                shift: None,
-                wide: true,
-            },
+            MOp::CmpReg { rn: MReg::p(PReg::X0), rm: MReg::p(PReg::X2), shift: None, wide: true },
             MInstFlags::NONE,
         );
         self_fn.set_vflag_def(scmp, 0);
-        let sbhs = self_fn.push_inst(
-            MOp::BCond { cond: MCond::Hs, target: outer_latch },
-            MInstFlags::TERMINATOR,
-        );
+        let sbhs = self_fn
+            .push_inst(MOp::BCond { cond: MCond::Hs, target: outer_latch }, MInstFlags::TERMINATOR);
         self_fn.set_vflag_use(sbhs, 0);
         self_fn.push_inst(MOp::B { target: inner_self }, MInstFlags::TERMINATOR);
         self_fn.end_block(inner_self);
@@ -8749,7 +8975,13 @@ mod tests {
         let pb0 = pos.new_block(false);
         pos.begin_block(pb0);
         pos.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X9), rn: MReg::p(PReg::X0), immr: 56, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X9),
+                rn: MReg::p(PReg::X0),
+                immr: 56,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         pos.push_inst(
@@ -8814,7 +9046,13 @@ mod tests {
         let nb0 = neg.new_block(false);
         neg.begin_block(nb0);
         neg.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X9), rn: MReg::p(PReg::X0), immr: 56, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X9),
+                rn: MReg::p(PReg::X0),
+                immr: 56,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         neg.push_inst(
@@ -8845,8 +9083,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X1, X9, X10`.
             let f_pos: extern "C" fn(u64, u64) -> u64 = unsafe { pos_exec.as_fn() };
             let a = 0x5a00_0000_0000_0001u64;
@@ -8854,8 +9094,10 @@ mod tests {
             assert_eq!(f_pos(a, b), (!(a >> 56)).wrapping_add(!(b << 3)));
 
             let neg_bytes = words_to_bytes(neg_enc.words.as_slice());
-            let neg_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
+            let neg_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&neg_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X9, X10`.
             let f_neg: extern "C" fn(u64) -> u64 = unsafe { neg_exec.as_fn() };
             assert_eq!(f_neg(a), u64::MAX);
@@ -8885,7 +9127,10 @@ mod tests {
                 f.push_inst(MOp::MovImm { dst: src, imm: 7, wide: true }, MInstFlags::NONE);
                 f.push_inst(MOp::Mov { dst, src, wide: true }, MInstFlags::NONE);
                 if conditional {
-                    f.push_inst(MOp::Cbz { rt: dst, target: block, wide: true }, MInstFlags::TERMINATOR);
+                    f.push_inst(
+                        MOp::Cbz { rt: dst, target: block, wide: true },
+                        MInstFlags::TERMINATOR,
+                    );
                 }
                 if call {
                     f.push_inst(MOp::Bl, MInstFlags::CALL);
@@ -8902,7 +9147,12 @@ mod tests {
                     assert!(matches!(f.ops[1], MOp::MovImm { dst: d, imm: 7, .. } if d == dst));
                 } else {
                     super::peephole_post_ra_backward_copy_fold(
-                        &mut f, 0, end, out, &mut alloc::vec::Vec::new(), &mut stats,
+                        &mut f,
+                        0,
+                        end,
+                        out,
+                        &mut alloc::vec::Vec::new(),
+                        &mut stats,
                     );
                     assert_eq!(matches!(f.ops[1], MOp::Nop), dead);
                     let expected = if dead { dst } else { src };
@@ -8922,10 +9172,20 @@ mod tests {
         let x2: MReg = MReg::p(PReg::X2);
         let x3: MReg = MReg::p(PReg::X3);
         let add: fn(MReg) -> MOp = |dst: MReg| MOp::AddImm {
-            dst, rn: MReg::p(PReg::X4), imm12: 1, shift12: false, wide: true, sets_flags: false,
+            dst,
+            rn: MReg::p(PReg::X4),
+            imm12: 1,
+            shift12: false,
+            wide: true,
+            sets_flags: false,
         };
         let sub: MOp = MOp::SubImm {
-            dst: x2, rn: MReg::p(PReg::X5), imm12: 1, shift12: false, wide: true, sets_flags: false,
+            dst: x2,
+            rn: MReg::p(PReg::X5),
+            imm12: 1,
+            shift12: false,
+            wide: true,
+            sets_flags: false,
         };
         f.push_inst(add(x2), MInstFlags::NONE);
         f.push_inst(MOp::Mov { dst: x3, src: x2, wide: true }, MInstFlags::NONE);
@@ -8936,7 +9196,12 @@ mod tests {
         let end: usize = f.ops.len();
         let mut stats: MOptStats = MOptStats::default();
         super::peephole_post_ra_backward_copy_fold(
-            &mut f, 0, end, None, &mut alloc::vec::Vec::new(), &mut stats,
+            &mut f,
+            0,
+            end,
+            None,
+            &mut alloc::vec::Vec::new(),
+            &mut stats,
         );
         assert_eq!(stats.movs_eliminated, 2);
         assert_eq!(f.ops.as_slice(), &[add(x0), MOp::Nop, sub, MOp::Nop, MOp::Ret]);
@@ -8946,7 +9211,10 @@ mod tests {
     fn post_ra_cbz_skips_nops_but_respects_flag_reads_and_pending_writes() {
         let r = MReg::p(PReg::X0);
         for (prior_write, later_read, pinned) in [
-            (false, false, false), (true, false, false), (false, true, false), (false, false, true),
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
         ] {
             let mut f = new_post_ra();
             let block = f.new_block(false);
@@ -8960,7 +9228,12 @@ mod tests {
             let i = f.ops.len();
             f.push_inst(
                 MOp::SubImm {
-                    dst: r, rn: r, imm12: 1, shift12: false, wide: true, sets_flags: false,
+                    dst: r,
+                    rn: r,
+                    imm12: 1,
+                    shift12: false,
+                    wide: true,
+                    sets_flags: false,
                 },
                 MInstFlags::NONE,
             );
@@ -9104,10 +9377,8 @@ mod tests {
             MOp::Cbz { rt: MReg::p(PReg::X0), target: nexit, wide: true },
             MInstFlags::TERMINATOR,
         );
-        let blt = neg.push_inst(
-            MOp::BCond { cond: MCond::Lt, target: nb2 },
-            MInstFlags::TERMINATOR,
-        );
+        let blt =
+            neg.push_inst(MOp::BCond { cond: MCond::Lt, target: nb2 }, MInstFlags::TERMINATOR);
         neg.set_vflag_use(blt, 0);
         neg.end_block(nb0);
 
@@ -9148,10 +9419,7 @@ mod tests {
         neg.end_block(nb2);
 
         neg.begin_block(n_fall);
-        neg.push_inst(
-            MOp::MovImm { dst: MReg::p(PReg::X0), imm: 7, wide: true },
-            MInstFlags::NONE,
-        );
+        neg.push_inst(MOp::MovImm { dst: MReg::p(PReg::X0), imm: 7, wide: true }, MInstFlags::NONE);
         neg.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         neg.end_block(n_fall);
 
@@ -9170,8 +9438,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let bytes = words_to_bytes(enc_out.words.as_slice());
-            let exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X2`.
             let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
             assert_eq!(f(0, 0), 0);
@@ -9317,7 +9587,10 @@ mod tests {
                 saw_cinc1 = true;
             }
         }
-        assert!(saw_cinc0 && saw_cinc1, "expected both fused Csinc instructions with intact vflags");
+        assert!(
+            saw_cinc0 && saw_cinc1,
+            "expected both fused Csinc instructions with intact vflags"
+        );
 
         // 2. Negative guards: intervening flag write AND multi-use `cset` MUST NOT fuse!
         let mut neg = new_ssa();
@@ -9577,10 +9850,7 @@ mod tests {
         let jt_exit = neg_jt.new_block(false);
 
         neg_jt.begin_block(jt_entry);
-        neg_jt.push_inst(
-            MOp::AdrTable { dst: MReg::p(PReg::X1), table_id: 0 },
-            MInstFlags::NONE,
-        );
+        neg_jt.push_inst(MOp::AdrTable { dst: MReg::p(PReg::X1), table_id: 0 }, MInstFlags::NONE);
         neg_jt.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         neg_jt.end_block(jt_entry);
 
@@ -9604,16 +9874,20 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
             let f_pos: extern "C" fn(u64) -> u64 = unsafe { pos_exec.as_fn() };
             assert_eq!(f_pos(0), 49);
             assert_eq!(f_pos(10), 11);
 
             let neg_bytes = words_to_bytes(neg_ft_enc.words.as_slice());
-            let neg_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
+            let neg_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&neg_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
             let f_neg: extern "C" fn(u64) -> u64 = unsafe { neg_exec.as_fn() };
             assert_eq!(f_neg(0), 20);
@@ -9704,10 +9978,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(c_pp, 0);
-        let br_pp = func.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: b_s },
-            MInstFlags::TERMINATOR,
-        );
+        let br_pp =
+            func.push_inst(MOp::BCond { cond: MCond::Eq, target: b_s }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br_pp, 0);
         func.push_inst(MOp::B { target: b_cold_exit }, MInstFlags::TERMINATOR);
         func.end_block(b_pp);
@@ -9772,7 +10044,8 @@ mod tests {
             matches!(func.ops[s_range.start + 1], MOp::B { target } if target == b_t),
             "secondary co-located b_s must keep trailing B b_t intact"
         );
-        let pos_enc = must_ok_msg(mencode(&func), "mencode secondary co-located block must succeed");
+        let pos_enc =
+            must_ok_msg(mencode(&func), "mencode secondary co-located block must succeed");
 
         // 2. Negative guard: `P` ends with a conditional branch (`Cbz`) -> MUST NOT co-locate!
         let mut neg = new_post_ra();
@@ -9796,10 +10069,8 @@ mod tests {
             MInstFlags::NONE,
         );
         neg.set_vflag_def(c_npp, 0);
-        let br_npp = neg.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: n_s },
-            MInstFlags::TERMINATOR,
-        );
+        let br_npp =
+            neg.push_inst(MOp::BCond { cond: MCond::Eq, target: n_s }, MInstFlags::TERMINATOR);
         neg.set_vflag_use(br_npp, 0);
         neg.push_inst(MOp::B { target: n_cold_exit }, MInstFlags::TERMINATOR);
         neg.end_block(n_pp);
@@ -9863,8 +10134,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
             let f_pos: extern "C" fn(u64) -> u64 = unsafe { pos_exec.as_fn() };
             assert_eq!(f_pos(0), 107);
@@ -9872,8 +10145,10 @@ mod tests {
             assert_eq!(f_pos(5), 25);
 
             let neg_bytes = words_to_bytes(neg_enc.words.as_slice());
-            let neg_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&neg_bytes, 0), "exec map must succeed");
+            let neg_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&neg_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0` and `X1`.
             let f_neg: extern "C" fn(u64, u64) -> u64 = unsafe { neg_exec.as_fn() };
             assert_eq!(f_neg(0, 0), 20);
@@ -9912,10 +10187,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(c_e, 0);
-        let br_e = func.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: b_dup0 },
-            MInstFlags::TERMINATOR,
-        );
+        let br_e =
+            func.push_inst(MOp::BCond { cond: MCond::Eq, target: b_dup0 }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br_e, 0);
         func.end_block(b_entry);
 
@@ -9925,10 +10198,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(c_0, 0);
-        let br_0 = func.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: b_dup1 },
-            MInstFlags::TERMINATOR,
-        );
+        let br_0 =
+            func.push_inst(MOp::BCond { cond: MCond::Eq, target: b_dup1 }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br_0, 0);
         func.end_block(b_c0);
 
@@ -9938,10 +10209,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(c_1, 0);
-        let br_1 = func.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: b_dup3 },
-            MInstFlags::TERMINATOR,
-        );
+        let br_1 =
+            func.push_inst(MOp::BCond { cond: MCond::Eq, target: b_dup3 }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br_1, 0);
         func.push_inst(MOp::B { target: b_dup2 }, MInstFlags::TERMINATOR);
         func.end_block(b_c1);
@@ -10051,10 +10320,7 @@ mod tests {
         let n_hdr = neg.new_block(false);
 
         neg.begin_block(n_entry);
-        neg.push_inst(
-            MOp::AdrTable { dst: MReg::p(PReg::X3), table_id: 0 },
-            MInstFlags::PINNED,
-        );
+        neg.push_inst(MOp::AdrTable { dst: MReg::p(PReg::X3), table_id: 0 }, MInstFlags::PINNED);
         neg.push_inst(
             MOp::Cbz { rt: MReg::p(PReg::X0), target: n_d0, wide: true },
             MInstFlags::TERMINATOR,
@@ -10096,8 +10362,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X2`.
             let f_pos: extern "C" fn(u64, u64) -> u64 = unsafe { pos_exec.as_fn() };
             assert_eq!(f_pos(0, 100), 112);
@@ -10242,7 +10510,13 @@ mod tests {
 
         func.begin_block(b_hdr);
         func.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X7), rn: MReg::p(PReg::X0), immr: 1, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X7),
+                rn: MReg::p(PReg::X0),
+                immr: 1,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
@@ -10257,19 +10531,12 @@ mod tests {
             MInstFlags::NONE,
         );
         let cmp = func.push_inst(
-            MOp::CmpReg {
-                rn: MReg::p(PReg::X6),
-                rm: MReg::p(PReg::X2),
-                shift: None,
-                wide: true,
-            },
+            MOp::CmpReg { rn: MReg::p(PReg::X6), rm: MReg::p(PReg::X2), shift: None, wide: true },
             MInstFlags::NONE,
         );
         func.set_vflag_def(cmp, 0);
-        let bls = func.push_inst(
-            MOp::BCond { cond: MCond::Ls, target: b_body },
-            MInstFlags::TERMINATOR,
-        );
+        let bls =
+            func.push_inst(MOp::BCond { cond: MCond::Ls, target: b_body }, MInstFlags::TERMINATOR);
         func.set_vflag_use(bls, 0);
         func.push_inst(MOp::B { target: b_cold_exit }, MInstFlags::TERMINATOR);
         func.end_block(b_hdr);
@@ -10290,7 +10557,11 @@ mod tests {
             MOp::BCond { cond: MCond::Hi, target: b_cold_exit },
             "b_hdr must invert b.ls b_body; b b_cold_exit -> b.hi b_cold_exit (fallthrough to b_body)"
         );
-        assert_eq!(func.vflag_use[hdr_r.end - 1], 0, "vflag_use must remain intact after inversion");
+        assert_eq!(
+            func.vflag_use[hdr_r.end - 1],
+            0,
+            "vflag_use must remain intact after inversion"
+        );
         assert!(
             !func.ops[hdr_r].iter().any(|op| matches!(*op, MOp::B { .. })),
             "b_hdr must have zero trailing B after inversion"
@@ -10336,10 +10607,8 @@ mod tests {
             MInstFlags::NONE,
         );
         neg.set_vflag_def(n_cmp, 0);
-        let n_bne = neg.push_inst(
-            MOp::BCond { cond: MCond::Ne, target: n_body },
-            MInstFlags::TERMINATOR,
-        );
+        let n_bne =
+            neg.push_inst(MOp::BCond { cond: MCond::Ne, target: n_body }, MInstFlags::TERMINATOR);
         neg.set_vflag_use(n_bne, 0);
         neg.push_inst(MOp::B { target: n_exit }, MInstFlags::TERMINATOR);
         neg.end_block(n_hdr);
@@ -10357,8 +10626,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X7`.
             let f_pos: extern "C" fn(u64, u64, u64) -> u64 = unsafe { pos_exec.as_fn() };
             assert_eq!(f_pos(0, 10, 2), 60);
@@ -10409,19 +10680,12 @@ mod tests {
             MInstFlags::NONE,
         );
         let cmp = func.push_inst(
-            MOp::CmpReg {
-                rn: MReg::p(PReg::X13),
-                rm: MReg::p(PReg::X0),
-                shift: None,
-                wide: true,
-            },
+            MOp::CmpReg { rn: MReg::p(PReg::X13), rm: MReg::p(PReg::X0), shift: None, wide: true },
             MInstFlags::NONE,
         );
         func.set_vflag_def(cmp, 0);
-        let blo = func.push_inst(
-            MOp::BCond { cond: MCond::Lo, target: b_split },
-            MInstFlags::TERMINATOR,
-        );
+        let blo =
+            func.push_inst(MOp::BCond { cond: MCond::Lo, target: b_split }, MInstFlags::TERMINATOR);
         func.set_vflag_use(blo, 0);
         func.end_block(b_hdr);
 
@@ -10453,7 +10717,10 @@ mod tests {
         assert_eq!(mverify(&func), Ok(()));
         let stats = optimize_mfunc(&mut func);
         assert_eq!(mverify(&func), Ok(()));
-        assert!(stats.branches_folded >= 1, "Pass 4d Phase 3 must invert & co-locate back-edge split");
+        assert!(
+            stats.branches_folded >= 1,
+            "Pass 4d Phase 3 must invert & co-locate back-edge split"
+        );
         assert_eq!(
             func.block_order.as_slice(),
             &[b_entry, b_hdr, b_split, b_exit, b_cold_pad],
@@ -10476,12 +10743,15 @@ mod tests {
         assert_eq!(stats2.branches_folded, 0);
         assert_eq!(func.block_order.as_slice(), &[b_entry, b_hdr, b_split, b_exit, b_cold_pad]);
 
-        let enc_out = must_ok_msg(mencode(&func), "mencode co-located back-edge split must succeed");
+        let enc_out =
+            must_ok_msg(mencode(&func), "mencode co-located back-edge split must succeed");
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let bytes = words_to_bytes(enc_out.words.as_slice());
-            let exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "exec map must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0, X13, X14`.
             let f: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
             assert_eq!(f(0), 0);
@@ -10775,8 +11045,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..X2, X14, V16`.
             let f_pos: extern "C" fn(*mut u64, *const u64, u64) -> *mut u64 =
                 unsafe { pos_exec.as_fn() };
@@ -10784,7 +11056,10 @@ mod tests {
             let mut dst = [0u64; 8];
             let end_ptr = f_pos(dst.as_mut_ptr(), fill.as_ptr(), 2);
             assert_eq!(end_ptr, dst.as_mut_ptr_range().end);
-            assert_eq!(dst, [fill[0], fill[1], fill[0], fill[1], fill[0], fill[1], fill[0], fill[1]]);
+            assert_eq!(
+                dst,
+                [fill[0], fill[1], fill[0], fill[1], fill[0], fill[1], fill[0], fill[1]]
+            );
         }
         let _ = pos_enc;
     }
@@ -10810,10 +11085,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(c_e, 0);
-        let br_e = func.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: b_dup0 },
-            MInstFlags::TERMINATOR,
-        );
+        let br_e =
+            func.push_inst(MOp::BCond { cond: MCond::Eq, target: b_dup0 }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br_e, 0);
         func.end_block(b_entry);
 
@@ -10823,10 +11096,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(c_1, 0);
-        let br_1 = func.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: b_dup1 },
-            MInstFlags::TERMINATOR,
-        );
+        let br_1 =
+            func.push_inst(MOp::BCond { cond: MCond::Eq, target: b_dup1 }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br_1, 0);
         func.push_inst(MOp::B { target: b_exit }, MInstFlags::TERMINATOR);
         func.end_block(b_c1);
@@ -11074,22 +11345,10 @@ mod tests {
             },
             MInstFlags::NONE,
         );
-        neg.push_inst(
-            MOp::MovImm { dst: MReg::p(PReg::X6), imm: 2, wide: true },
-            MInstFlags::NONE,
-        );
-        neg.push_inst(
-            MOp::MovImm { dst: MReg::p(PReg::X7), imm: 3, wide: true },
-            MInstFlags::NONE,
-        );
-        neg.push_inst(
-            MOp::MovImm { dst: MReg::p(PReg::X8), imm: 4, wide: true },
-            MInstFlags::NONE,
-        );
-        neg.push_inst(
-            MOp::MovImm { dst: MReg::p(PReg::X9), imm: 5, wide: true },
-            MInstFlags::NONE,
-        );
+        neg.push_inst(MOp::MovImm { dst: MReg::p(PReg::X6), imm: 2, wide: true }, MInstFlags::NONE);
+        neg.push_inst(MOp::MovImm { dst: MReg::p(PReg::X7), imm: 3, wide: true }, MInstFlags::NONE);
+        neg.push_inst(MOp::MovImm { dst: MReg::p(PReg::X8), imm: 4, wide: true }, MInstFlags::NONE);
+        neg.push_inst(MOp::MovImm { dst: MReg::p(PReg::X9), imm: 5, wide: true }, MInstFlags::NONE);
         neg.push_inst(MOp::B { target: n_t }, MInstFlags::TERMINATOR);
         neg.end_block(n_tramp);
 
@@ -11109,8 +11368,10 @@ mod tests {
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             let pos_bytes = words_to_bytes(pos_enc.words.as_slice());
-            let pos_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&pos_bytes, 0), "exec map must succeed");
+            let pos_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&pos_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X7`.
             let f_pos: extern "C" fn(u64, u64, u64) -> u64 = unsafe { pos_exec.as_fn() };
             assert_eq!(f_pos(0, 5, 7), 72);
@@ -11118,8 +11379,10 @@ mod tests {
             assert_eq!(f_pos(2, 5, 7), 99);
 
             let dist_bytes = words_to_bytes(dist_enc.words.as_slice());
-            let dist_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&dist_bytes, 0), "exec map must succeed");
+            let dist_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&dist_bytes, 0),
+                "exec map must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0..=X9`.
             let f_dist: extern "C" fn(u64, u64, u64) -> u64 = unsafe { dist_exec.as_fn() };
             assert_eq!(f_dist(0, 10, 20), 45);
@@ -11155,10 +11418,8 @@ mod tests {
             MInstFlags::NONE,
         );
         f.set_vflag_def(cmp_i, 0);
-        let br_i = f.push_inst(
-            MOp::BCond { cond: MCond::Ls, target: b_zero },
-            MInstFlags::TERMINATOR,
-        );
+        let br_i =
+            f.push_inst(MOp::BCond { cond: MCond::Ls, target: b_zero }, MInstFlags::TERMINATOR);
         f.set_vflag_use(br_i, 0);
         f.end_block(b0);
 
@@ -11168,10 +11429,8 @@ mod tests {
             MInstFlags::NONE,
         );
         f.set_vflag_def(cmp2_i, 1);
-        let br2_i = f.push_inst(
-            MOp::BCond { cond: MCond::Hi, target: b_nz },
-            MInstFlags::TERMINATOR,
-        );
+        let br2_i =
+            f.push_inst(MOp::BCond { cond: MCond::Hi, target: b_nz }, MInstFlags::TERMINATOR);
         f.set_vflag_use(br2_i, 1);
         f.push_inst(MOp::B { target: b_zero }, MInstFlags::TERMINATOR);
         f.end_block(b1);
@@ -11197,9 +11456,7 @@ mod tests {
         // `sub + cmp #0 + b.ls` in `b0` fuses all the way to `subs + b.eq` via Pass 1j -> Pass 5!
         let r0 = f.block_inst_range(b0);
         assert!(
-            f.ops[r0.clone()]
-                .iter()
-                .any(|op| matches!(*op, MOp::SubReg { sets_flags: true, .. })),
+            f.ops[r0.clone()].iter().any(|op| matches!(*op, MOp::SubReg { sets_flags: true, .. })),
             "expected sub + cmp #0 + b.ls to fuse into subs + b.eq; ops={:?}",
             &f.ops[r0]
         );
@@ -11508,8 +11765,10 @@ mod tests {
         let _ = optimize_mfunc(&mut g);
         assert_eq!(mverify(&g), Ok(()));
 
-        let ret_pos = must_some_msg(g.block_order.iter().position(|&b| b == g_ret), "g_ret present");
-        let tramp_pos = must_some_msg(g.block_order.iter().position(|&b| b == g_tramp), "g_tramp present");
+        let ret_pos =
+            must_some_msg(g.block_order.iter().position(|&b| b == g_ret), "g_ret present");
+        let tramp_pos =
+            must_some_msg(g.block_order.iter().position(|&b| b == g_tramp), "g_tramp present");
         assert!(
             tramp_pos < ret_pos,
             "Pass 4g must evict post-Ret copy trampoline before g_ret; order={:?}",
@@ -11601,9 +11860,18 @@ mod tests {
         let v_out = s.alloc_vreg(VRegClass::Gpr64);
         let sb0 = s.new_block(false);
         s.begin_block(sb0);
-        s.push_inst(MOp::Mov { dst: MReg::V(v_base), src: MReg::p(PReg::X0), wide: true }, MInstFlags::NONE);
-        s.push_inst(MOp::Mov { dst: MReg::V(v_a), src: MReg::p(PReg::X1), wide: true }, MInstFlags::NONE);
-        s.push_inst(MOp::Mov { dst: MReg::V(v_b), src: MReg::p(PReg::X2), wide: true }, MInstFlags::NONE);
+        s.push_inst(
+            MOp::Mov { dst: MReg::V(v_base), src: MReg::p(PReg::X0), wide: true },
+            MInstFlags::NONE,
+        );
+        s.push_inst(
+            MOp::Mov { dst: MReg::V(v_a), src: MReg::p(PReg::X1), wide: true },
+            MInstFlags::NONE,
+        );
+        s.push_inst(
+            MOp::Mov { dst: MReg::V(v_b), src: MReg::p(PReg::X2), wide: true },
+            MInstFlags::NONE,
+        );
         s.push_inst(
             MOp::AddReg {
                 dst: MReg::V(v_sum),
@@ -11616,13 +11884,7 @@ mod tests {
             MInstFlags::NONE,
         );
         s.push_inst(
-            MOp::Ubfm {
-                dst: MReg::V(v_shr),
-                rn: MReg::V(v_sum),
-                immr: 3,
-                imms: 31,
-                wide: false,
-            },
+            MOp::Ubfm { dst: MReg::V(v_shr), rn: MReg::V(v_sum), immr: 3, imms: 31, wide: false },
             MInstFlags::NONE,
         );
         s.push_inst(
@@ -11636,7 +11898,10 @@ mod tests {
             },
             MInstFlags::NONE,
         );
-        s.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_out), wide: true }, MInstFlags::NONE);
+        s.push_inst(
+            MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_out), wide: true },
+            MInstFlags::NONE,
+        );
         s.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         s.end_block(sb0);
         s.rebuild_cfg();
@@ -11677,8 +11942,14 @@ mod tests {
         let b2 = s.new_block(false);
 
         s.begin_block(b0);
-        s.push_inst(MOp::Mov { dst: MReg::V(v_x), src: MReg::p(PReg::X0), wide: true }, MInstFlags::NONE);
-        s.push_inst(MOp::Mov { dst: MReg::V(v_y), src: MReg::p(PReg::X1), wide: true }, MInstFlags::NONE);
+        s.push_inst(
+            MOp::Mov { dst: MReg::V(v_x), src: MReg::p(PReg::X0), wide: true },
+            MInstFlags::NONE,
+        );
+        s.push_inst(
+            MOp::Mov { dst: MReg::V(v_y), src: MReg::p(PReg::X1), wide: true },
+            MInstFlags::NONE,
+        );
         s.push_inst(
             MOp::AddReg {
                 dst: MReg::V(v_sum),
@@ -11690,7 +11961,10 @@ mod tests {
             },
             MInstFlags::NONE,
         );
-        s.push_inst(MOp::Mov { dst: MReg::V(v_wide), src: MReg::V(v_sum), wide: false }, MInstFlags::NONE);
+        s.push_inst(
+            MOp::Mov { dst: MReg::V(v_wide), src: MReg::V(v_sum), wide: false },
+            MInstFlags::NONE,
+        );
         s.push_inst(MOp::Cbz { rt: MReg::V(v_x), target: b2, wide: true }, MInstFlags::TERMINATOR);
         s.push_inst(MOp::B { target: b1 }, MInstFlags::TERMINATOR);
         s.end_block(b0);
@@ -11707,12 +11981,18 @@ mod tests {
             },
             MInstFlags::NONE,
         );
-        s.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_res), wide: true }, MInstFlags::NONE);
+        s.push_inst(
+            MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_res), wide: true },
+            MInstFlags::NONE,
+        );
         s.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         s.end_block(b1);
 
         s.begin_block(b2);
-        s.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_wide), wide: true }, MInstFlags::NONE);
+        s.push_inst(
+            MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_wide), wide: true },
+            MInstFlags::NONE,
+        );
         s.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         s.end_block(b2);
 
@@ -11754,33 +12034,145 @@ mod tests {
         let samples: &[MOp] = &[
             MOp::Mov { dst: MReg::V(other), src: MReg::V(old), wide: true },
             MOp::MovSp { dst: MReg::V(other), src: MReg::V(old) },
-            MOp::AddImm { dst: MReg::V(other), rn: MReg::V(old), imm12: 1, shift12: false, wide: true, sets_flags: false },
-            MOp::AddReg { dst: MReg::V(other), rn: MReg::V(old), rm: MReg::V(old), shift: None, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::V(other),
+                rn: MReg::V(old),
+                imm12: 1,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
+            MOp::AddReg {
+                dst: MReg::V(other),
+                rn: MReg::V(old),
+                rm: MReg::V(old),
+                shift: None,
+                wide: true,
+                sets_flags: false,
+            },
             MOp::Bfxil { dst: MReg::V(rmw), rn: MReg::V(old), lsb: 0, width: 8, wide: true },
-            MOp::Madd { dst: MReg::V(other), rn: MReg::V(old), rm: MReg::V(old), ra: MReg::V(old), wide: true },
-            MOp::ShiftVar { dst: MReg::V(other), rn: MReg::V(old), rm: MReg::V(old), kind: ShiftKind::Lsl, wide: true },
-            MOp::Mvn { dst: MReg::V(other), rm: MReg::V(old), shift: Some(MShift::Lsl(1)), wide: true },
-            MOp::Ldr { dst: MReg::V(other), addr: AddrMode::BaseOff { base: MReg::V(old), off: 0 }, size: MemSize::X64, signed: false },
-            MOp::Ldr { dst: MReg::V(other), addr: AddrMode::ScaledIdx { base: MReg::V(old), idx: MReg::V(old), shift: 3 }, size: MemSize::X64, signed: false },
-            MOp::Str { src: MReg::V(old), addr: AddrMode::BaseOff { base: MReg::V(old), off: 0 }, size: MemSize::X64 },
-            MOp::Str { src: MReg::V(old), addr: AddrMode::PostIdx { base: MReg::V(rmw), off: 8 }, size: MemSize::X64 },
-            MOp::Ldp { dst0: MReg::V(other), dst1: MReg::V(other), base: MReg::V(old), off: 0, size: MemSize::X64, post_idx: false, pre_idx: false },
-            MOp::Stp { src0: MReg::V(old), src1: MReg::V(old), base: MReg::V(old), off: 0, size: MemSize::X64, post_idx: false, pre_idx: false },
-            MOp::Stp { src0: MReg::V(old), src1: MReg::V(old), base: MReg::V(rmw), off: 16, size: MemSize::X64, post_idx: true, pre_idx: false },
+            MOp::Madd {
+                dst: MReg::V(other),
+                rn: MReg::V(old),
+                rm: MReg::V(old),
+                ra: MReg::V(old),
+                wide: true,
+            },
+            MOp::ShiftVar {
+                dst: MReg::V(other),
+                rn: MReg::V(old),
+                rm: MReg::V(old),
+                kind: ShiftKind::Lsl,
+                wide: true,
+            },
+            MOp::Mvn {
+                dst: MReg::V(other),
+                rm: MReg::V(old),
+                shift: Some(MShift::Lsl(1)),
+                wide: true,
+            },
+            MOp::Ldr {
+                dst: MReg::V(other),
+                addr: AddrMode::BaseOff { base: MReg::V(old), off: 0 },
+                size: MemSize::X64,
+                signed: false,
+            },
+            MOp::Ldr {
+                dst: MReg::V(other),
+                addr: AddrMode::ScaledIdx { base: MReg::V(old), idx: MReg::V(old), shift: 3 },
+                size: MemSize::X64,
+                signed: false,
+            },
+            MOp::Str {
+                src: MReg::V(old),
+                addr: AddrMode::BaseOff { base: MReg::V(old), off: 0 },
+                size: MemSize::X64,
+            },
+            MOp::Str {
+                src: MReg::V(old),
+                addr: AddrMode::PostIdx { base: MReg::V(rmw), off: 8 },
+                size: MemSize::X64,
+            },
+            MOp::Ldp {
+                dst0: MReg::V(other),
+                dst1: MReg::V(other),
+                base: MReg::V(old),
+                off: 0,
+                size: MemSize::X64,
+                post_idx: false,
+                pre_idx: false,
+            },
+            MOp::Stp {
+                src0: MReg::V(old),
+                src1: MReg::V(old),
+                base: MReg::V(old),
+                off: 0,
+                size: MemSize::X64,
+                post_idx: false,
+                pre_idx: false,
+            },
+            MOp::Stp {
+                src0: MReg::V(old),
+                src1: MReg::V(old),
+                base: MReg::V(rmw),
+                off: 16,
+                size: MemSize::X64,
+                post_idx: true,
+                pre_idx: false,
+            },
             MOp::Prfm { base: MReg::V(old), imm12: 0 },
             MOp::Ldar { dst: MReg::V(other), base: MReg::V(old), size: MemSize::X64 },
             MOp::Stlr { src: MReg::V(old), base: MReg::V(old), size: MemSize::X64 },
             MOp::Ldxr { dst: MReg::V(other), base: MReg::V(old), size: MemSize::X64, acq: true },
-            MOp::Stxr { status: MReg::V(other), src: MReg::V(old), base: MReg::V(old), size: MemSize::X64, rel: true },
-            MOp::LseRmw { op: MLseOp::Add, dst: MReg::V(other), val: MReg::V(old), base: MReg::V(old), size: MemSize::X64, acq: true, rel: true },
-            MOp::LseCas { dst_expected: MReg::V(rmw), new_val: MReg::V(old), base: MReg::V(old), size: MemSize::X64, acq: true, rel: true },
-            MOp::Crc32 { dst: MReg::V(other), rn: MReg::V(old), rm: MReg::V(old), castagnoli: false, size: 3 },
+            MOp::Stxr {
+                status: MReg::V(other),
+                src: MReg::V(old),
+                base: MReg::V(old),
+                size: MemSize::X64,
+                rel: true,
+            },
+            MOp::LseRmw {
+                op: MLseOp::Add,
+                dst: MReg::V(other),
+                val: MReg::V(old),
+                base: MReg::V(old),
+                size: MemSize::X64,
+                acq: true,
+                rel: true,
+            },
+            MOp::LseCas {
+                dst_expected: MReg::V(rmw),
+                new_val: MReg::V(old),
+                base: MReg::V(old),
+                size: MemSize::X64,
+                acq: true,
+                rel: true,
+            },
+            MOp::Crc32 {
+                dst: MReg::V(other),
+                rn: MReg::V(old),
+                rm: MReg::V(old),
+                castagnoli: false,
+                size: 3,
+            },
             MOp::Sha256H { dst: MReg::V(rmw), rn: MReg::V(old), rm: MReg::V(old) },
             MOp::Sha256H2 { dst: MReg::V(rmw), rn: MReg::V(old), rm: MReg::V(old) },
             MOp::Sha256Su0 { dst: MReg::V(rmw), rn: MReg::V(old) },
             MOp::Sha256Su1 { dst: MReg::V(rmw), rn: MReg::V(old), rm: MReg::V(old) },
-            MOp::VecAlu { op: VecAluOp::Bsl, dst: MReg::V(rmw), rn: MReg::V(old), rm: Some(MReg::V(old)), elem_size: 0 },
-            MOp::VecAlu { op: VecAluOp::Add, dst: MReg::V(other), rn: MReg::V(old), rm: Some(MReg::V(old)), elem_size: 2 },
+            MOp::VecAlu {
+                op: VecAluOp::Bsl,
+                dst: MReg::V(rmw),
+                rn: MReg::V(old),
+                rm: Some(MReg::V(old)),
+                elem_size: 0,
+            },
+            MOp::VecAlu {
+                op: VecAluOp::Add,
+                dst: MReg::V(other),
+                rn: MReg::V(old),
+                rm: Some(MReg::V(old)),
+                elem_size: 2,
+            },
             MOp::Blr { target: MReg::V(old) },
             MOp::Br { target: MReg::V(old) },
             MOp::Cbz { rt: MReg::V(old), target: MBlock(0), wide: true },
@@ -11867,7 +12259,10 @@ mod tests {
                 },
                 MInstFlags::NONE,
             );
-            s.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_out), wide }, MInstFlags::NONE);
+            s.push_inst(
+                MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_out), wide },
+                MInstFlags::NONE,
+            );
             s.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
             s.end_block(b_use);
 

@@ -10,7 +10,7 @@
 #![forbid(unsafe_code)]
 // Tests build `TestArenaOpts { .. }` from its field defaults.
 #![cfg_attr(test, feature(default_field_values))]
-#![feature( try_reserve_kind)]
+#![feature(try_reserve_kind)]
 extern crate alloc;
 // #![deny(blaze::std_use)]
 
@@ -44,13 +44,12 @@ mod syntax;
 #[cfg(test)]
 mod tests;
 
-pub use opaque::SkipOptions;
 use crate::syntax::wide;
-use blaze_format::{Part as WirePart, Record, SchemaHash, declared::Reflected, schema_of};
-use core::mem::size_of;
 use alloc::vec::Vec;
+use blaze_format::{Part as WirePart, Record, SchemaHash, declared::Reflected, schema_of};
 pub use blaze_tokens::{Ctx, CtxNode, NodeRow};
 pub use bp_tree::{BpTree, BpTreeBuilder, BpTreeError, BpTreeView};
+use core::mem::size_of;
 pub use expand::{ExpansionInput, RenderedItems};
 pub use file_items::{
     Assembled, ByBytes, ByTokens, CHAIN_DOMAIN, Children, Feed, TokenEntry, TokenOutline,
@@ -65,19 +64,21 @@ pub use header::{
     GenericsError, HeaderError, ImplHeader, declared_lifetimes, impl_delegate_expr, impl_header,
     impl_may_dangle_params,
 };
+pub use opaque::SkipOptions;
 pub use outline::{
-    Bodies, ITEM_DOMAIN, NAMES_DOMAIN, Outline, OutlineErrors, OutlineItem, OutlineScratch, SIGNATURE_DOMAIN,
-    SURFACE_DOMAIN, TokensRefused, outline, outline_auto_extensions, outline_fed_by, outline_hashed_by,
-    outline_item, outline_tokens, outline_with, outline_with_extensions, visibility_with_source, written_visibility,
+    Bodies, ITEM_DOMAIN, NAMES_DOMAIN, Outline, OutlineErrors, OutlineItem, OutlineScratch,
+    SIGNATURE_DOMAIN, SURFACE_DOMAIN, TokensRefused, outline, outline_auto_extensions,
+    outline_fed_by, outline_hashed_by, outline_item, outline_tokens, outline_with,
+    outline_with_extensions, visibility_with_source, written_visibility,
 };
-pub use parser::{Edition, Extensions, SyntaxKind, VerificationEnabled, word_kind};
 pub use parallel::OutlinePar;
+pub use parser::{Edition, Extensions, SyntaxKind, VerificationEnabled, word_kind};
+/// A mapped file and a file under construction share one column interface.
+pub use record::ZirView as ZirFlatView;
 pub use record::{MAGIC, ZirRecord, ZirRecordError, ZirView};
 pub use repr::{
     CheckedReprArgs, MAX_REPR_ALIGN, MAX_REPR_ALIGN_SHIFT, ReprArgError, ReprInt, WireRepr,
 };
-/// A mapped file and a file under construction share one column interface.
-pub use record::ZirView as ZirFlatView;
 
 // A parser word with zero contextual kind and edition contains only the kind.
 const fn syntax_index(kind: SyntaxKind) -> usize {
@@ -113,13 +114,13 @@ const fn syntax_table<T: Copy>(default: T, mut entries: &[(SyntaxKind, T)]) -> [
 
 pub use split::{
     Compress, OneByOne, PART_DOMAIN, Part, Resplit, SideBySide, Speculated, chunk_starts,
-    common_prefix, common_suffix, join, join_with, part_digest, part_digests, resplit, resplit_with,
-    speculate, speculate_with, split_top_level, split_top_level_par, split_top_level_par_with,
-    split_top_level_with,
+    common_prefix, common_suffix, join, join_with, part_digest, part_digests, resplit,
+    resplit_with, speculate, speculate_with, split_top_level, split_top_level_par,
+    split_top_level_par_with, split_top_level_with,
 };
 pub use syntax::{
-    detect_verification_enabled, parser_edition, place_bytes, skip_options,
-    syntax_kind, syntax_settings, token_place,
+    detect_verification_enabled, parser_edition, place_bytes, skip_options, syntax_kind,
+    syntax_settings, token_place,
 };
 
 /// No instruction, item, hygiene parent or expansion origin.
@@ -158,8 +159,7 @@ impl RangeU32 {
 }
 
 const _: () = assert!(
-    size_of::<RangeU32>() == size_of::<u32>()
-        + size_of::<u32>(),
+    size_of::<RangeU32>() == size_of::<u32>() + size_of::<u32>(),
     "RangeU32 has padding: order its fields by alignment",
 );
 
@@ -183,8 +183,12 @@ impl RangeU32 {
     pub fn as_range(self) -> core::ops::Range<usize> {
         wide(self.start)..wide(self.end)
     }
-    pub fn is_empty(self) -> bool { self.start >= self.end }
-    pub fn len(self) -> u32 { self.end.saturating_sub(self.start) }
+    pub fn is_empty(self) -> bool {
+        self.start >= self.end
+    }
+    pub fn len(self) -> u32 {
+        self.end.saturating_sub(self.start)
+    }
 }
 
 /// Full item-relative byte span. Its instruction is in `span_overflow_inst`.
@@ -201,8 +205,7 @@ impl ItemSpan {
 }
 
 const _: () = assert!(
-    size_of::<ItemSpan>() == size_of::<u32>()
-        + size_of::<u32>(),
+    size_of::<ItemSpan>() == size_of::<u32>() + size_of::<u32>(),
     "ItemSpan has padding: order its fields by alignment",
 );
 
@@ -274,8 +277,7 @@ impl Hole {
 }
 
 const _: () = assert!(
-    size_of::<Hole>() == size_of::<u32>()
-        + size_of::<u32>(),
+    size_of::<Hole>() == size_of::<u32>() + size_of::<u32>(),
     "Hole has padding: order its fields by alignment",
 );
 
@@ -650,13 +652,12 @@ pub struct ReprMetadata {
 impl ReprMetadata {
     const FLAGS: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("flags");
     const ALIGN: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("align");
-    const PACKED: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("packed");
+    const PACKED: usize =
+        Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("packed");
 }
 
 const _: () = assert!(
-    size_of::<ReprMetadata>() == size_of::<u32>()
-        + size_of::<u32>()
-        + size_of::<u32>(),
+    size_of::<ReprMetadata>() == size_of::<u32>() + size_of::<u32>() + size_of::<u32>(),
     "ReprMetadata has padding: order its fields by alignment",
 );
 
@@ -694,8 +695,7 @@ impl ItemMetadata {
 }
 
 const _: () = assert!(
-    size_of::<ItemMetadata>() == size_of::<ReprMetadata>()
-        + size_of::<u32>(),
+    size_of::<ItemMetadata>() == size_of::<ReprMetadata>() + size_of::<u32>(),
     "ItemMetadata has padding: order its fields by alignment",
 );
 
@@ -717,7 +717,15 @@ const _: () = blaze_format::declared::assert_declared::<ItemMetadata>();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-pub enum MacroPlace { Item, Statement, Expression, Pattern, Type, Attribute, Derive }
+pub enum MacroPlace {
+    Item,
+    Statement,
+    Expression,
+    Pattern,
+    Type,
+    Attribute,
+    Derive,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MacroCallExtra {
     pub path_inst: ZirInst,
@@ -730,19 +738,27 @@ pub struct MacroCallExtra {
 impl MacroCallExtra {
     pub const WORDS: usize = 6;
     pub fn decode(extra: &[u32]) -> Option<Self> {
-        let &[path, place, delim, tok_start, tok_len, hygiene_ctx] = extra.get(..Self::WORDS)? else {
+        let &[path, place, delim, tok_start, tok_len, hygiene_ctx] = extra.get(..Self::WORDS)?
+        else {
             return None;
         };
         tok_start.checked_add(tok_len)?;
         Some(Self {
             path_inst: ZirInst(path),
             place: match place {
-                0 => MacroPlace::Item, 1 => MacroPlace::Statement,
-                2 => MacroPlace::Expression, 3 => MacroPlace::Pattern,
-                4 => MacroPlace::Type, 5 => MacroPlace::Attribute,
-                6 => MacroPlace::Derive, _ => return None,
+                0 => MacroPlace::Item,
+                1 => MacroPlace::Statement,
+                2 => MacroPlace::Expression,
+                3 => MacroPlace::Pattern,
+                4 => MacroPlace::Type,
+                5 => MacroPlace::Attribute,
+                6 => MacroPlace::Derive,
+                _ => return None,
             },
-            delim: u8::try_from(delim).ok()?, tok_start, tok_len, hygiene_ctx,
+            delim: u8::try_from(delim).ok()?,
+            tok_start,
+            tok_len,
+            hygiene_ctx,
         })
     }
 }
@@ -808,21 +824,38 @@ pub struct ZirFile {
 impl ZirFile {
     /// Eagerly lower a source file, including its function bodies.
     pub fn parse(text: &str) -> Result<Self, ParseError> {
-        lower::parse(text, Edition::CURRENT, Extensions::NONE, detect_verification_enabled(text), false)
+        lower::parse(
+            text,
+            Edition::CURRENT,
+            Extensions::NONE,
+            detect_verification_enabled(text),
+            false,
+        )
     }
 
-    pub fn token_text(&self, index: usize) -> &str { self.view().token_text(index) }
-    pub fn item_name_text(&self, index: usize) -> &str { self.view().item_name_text(index) }
-    pub fn item_count(&self) -> usize { self.item_kind.len() }
-    pub fn inst_count(&self) -> usize { self.tags.len() }
-    pub fn item_metadata(&self, item: usize) -> ItemMetadata { self.item_metadata.get(item).copied().unwrap_or_default() }
+    pub fn token_text(&self, index: usize) -> &str {
+        self.view().token_text(index)
+    }
+    pub fn item_name_text(&self, index: usize) -> &str {
+        self.view().item_name_text(index)
+    }
+    pub fn item_count(&self) -> usize {
+        self.item_kind.len()
+    }
+    pub fn inst_count(&self) -> usize {
+        self.tags.len()
+    }
+    pub fn item_metadata(&self, item: usize) -> ItemMetadata {
+        self.item_metadata.get(item).copied().unwrap_or_default()
+    }
 
     /// Lower only the requested outlined function body. The parent remains byte-identical.
     /// A body slab has the same record schema as a file or macro expansion slab.
     pub fn lower_body(&self, item: ItemIdx) -> Result<ZirSlab, ParseError> {
         let i = wide(item.0);
         if self.item_kind.get(i) != Some(&ItemKind::Fn.byte())
-            || self.item_flags.get(i).copied().unwrap_or_default() & item_flags::LAZY_BODY == 0 {
+            || self.item_flags.get(i).copied().unwrap_or_default() & item_flags::LAZY_BODY == 0
+        {
             return Err(ParseError::NotBody(item));
         }
         let body = *self.item_body_range.get(i).ok_or(ParseError::NotBody(item))?;
@@ -837,76 +870,126 @@ impl ZirFile {
         let hi = ranges.last().ok_or_else(invalid)?.end;
         let bytes = self.strings.get(wide(lo)..wide(hi)).ok_or_else(invalid)?;
         let source = core::str::from_utf8(bytes).map_err(ParseError::Utf8)?;
-        if hi > self.source_len { return Err(invalid()); }
+        if hi > self.source_len {
+            return Err(invalid());
+        }
         let parent = self.view();
         if let Some(surface) = parent.file_items() {
             if let Some(error) = surface.errors().find(|error| {
-                error.origin == blaze_surface::ErrorOrigin::Lexer && (lo..hi).contains(&error.range.start)
+                error.origin == blaze_surface::ErrorOrigin::Lexer
+                    && (lo..hi).contains(&error.range.start)
             }) {
-                return Err(ParseError::Syntax { byte: error.range.start.checked_sub(lo).ok_or_else(invalid)?,
-                    message: parser::Message::Owned(surface.message(&error).into()) });
+                return Err(ParseError::Syntax {
+                    byte: error.range.start.checked_sub(lo).ok_or_else(invalid)?,
+                    message: parser::Message::Owned(surface.message(&error).into()),
+                });
             }
         }
-        let file = lower::fill_file(Self::empty(self.edition, self.extensions, self.verification), |file| {
-            file.rendered_expansion = self.rendered_expansion;
-            file.source_len = hi.checked_sub(lo).ok_or_else(invalid)?;
-            let mut previous = 0;
-            for (range, &word) in ranges.iter().zip(words) {
-                let local = RangeU32 {
-                    start: range.start.checked_sub(lo).ok_or_else(invalid)?,
-                    end: range.end.checked_sub(lo).ok_or_else(invalid)?,
-                };
-                if local.start < previous || local.is_empty() || source.get(local.as_range()).is_none()
-                    || !body::valid_word(word)
-                    || parser::word_kind(word).is_trivia()
-                {
-                    return Err(invalid());
-                }
-                previous = local.end;
-                file.token_ranges.push(local);
-            }
-            crate::scratch::try_extend(&mut file.strings, bytes).map_err(ParseError::allocation)?;
-            crate::scratch::try_extend(&mut file.raw_tokens, words).map_err(ParseError::allocation)?;
-            if self.rendered_expansion {
-                crate::scratch::try_extend(&mut file.hygiene, &self.hygiene).map_err(ParseError::allocation)?;
-                // These indexes are relative to the original expansion stream. Keep that coordinate
-                // space even though the body owns only its slice of parser words.
-                crate::scratch::try_extend(&mut file.token_contexts, &self.token_contexts).map_err(ParseError::allocation)?;
-                crate::scratch::try_extend(&mut file.origin_map, &self.origin_map).map_err(ParseError::allocation)?;
-                for token in tokens.start..tokens.end {
-                    file.token_inputs.push(parent.token_input(token)
-                        .ok_or(ParseError::BadExpansion("missing body token provenance"))?);
-                }
-                let first = self.holes.partition_point(|hole| hole.token < tokens.start);
-                let end = self.holes.partition_point(|hole| hole.token < tokens.end);
-                for hole in self.holes.get(first..end).ok_or_else(invalid)? {
-                    if hole.token >= tokens.end { return Err(invalid()); }
-                    let token = hole.token.checked_sub(tokens.start).ok_or_else(invalid)?;
-                    file.holes.push(Hole { token, ..*hole });
-                }
-            }
-            Ok(())
-        })?;
+        let file =
+            lower::fill_file(
+                Self::empty(self.edition, self.extensions, self.verification),
+                |file| {
+                    file.rendered_expansion = self.rendered_expansion;
+                    file.source_len = hi.checked_sub(lo).ok_or_else(invalid)?;
+                    let mut previous = 0;
+                    for (range, &word) in ranges.iter().zip(words) {
+                        let local = RangeU32 {
+                            start: range.start.checked_sub(lo).ok_or_else(invalid)?,
+                            end: range.end.checked_sub(lo).ok_or_else(invalid)?,
+                        };
+                        if local.start < previous
+                            || local.is_empty()
+                            || source.get(local.as_range()).is_none()
+                            || !body::valid_word(word)
+                            || parser::word_kind(word).is_trivia()
+                        {
+                            return Err(invalid());
+                        }
+                        previous = local.end;
+                        file.token_ranges.push(local);
+                    }
+                    crate::scratch::try_extend(&mut file.strings, bytes)
+                        .map_err(ParseError::allocation)?;
+                    crate::scratch::try_extend(&mut file.raw_tokens, words)
+                        .map_err(ParseError::allocation)?;
+                    if self.rendered_expansion {
+                        crate::scratch::try_extend(&mut file.hygiene, &self.hygiene)
+                            .map_err(ParseError::allocation)?;
+                        // These indexes are relative to the original expansion stream. Keep that coordinate
+                        // space even though the body owns only its slice of parser words.
+                        crate::scratch::try_extend(&mut file.token_contexts, &self.token_contexts)
+                            .map_err(ParseError::allocation)?;
+                        crate::scratch::try_extend(&mut file.origin_map, &self.origin_map)
+                            .map_err(ParseError::allocation)?;
+                        for token in tokens.start..tokens.end {
+                            file.token_inputs.push(parent.token_input(token).ok_or(
+                                ParseError::BadExpansion("missing body token provenance"),
+                            )?);
+                        }
+                        let first = self.holes.partition_point(|hole| hole.token < tokens.start);
+                        let end = self.holes.partition_point(|hole| hole.token < tokens.end);
+                        for hole in self.holes.get(first..end).ok_or_else(invalid)? {
+                            if hole.token >= tokens.end {
+                                return Err(invalid());
+                            }
+                            let token = hole.token.checked_sub(tokens.start).ok_or_else(invalid)?;
+                            file.holes.push(Hole { token, ..*hole });
+                        }
+                    }
+                    Ok(())
+                },
+            )?;
         let comptime = false;
         let file = lower::lower_tokens(file, parser::TopEntryPoint::Expr, comptime)?;
         Ok(ZirSlab { file })
     }
 
-    pub(crate) fn empty(edition: Edition, extensions: Extensions, verification: VerificationEnabled) -> Self {
+    pub(crate) fn empty(
+        edition: Edition,
+        extensions: Extensions,
+        verification: VerificationEnabled,
+    ) -> Self {
         Self {
-            tags: Vec::new(), flags: Vec::new(), data: Vec::new(), extra: Vec::new(),
-            item_kind: Vec::new(), item_flags: Vec::new(), item_metadata: Vec::new(), item_parent: Vec::new(),
+            tags: Vec::new(),
+            flags: Vec::new(),
+            data: Vec::new(),
+            extra: Vec::new(),
+            item_kind: Vec::new(),
+            item_flags: Vec::new(),
+            item_metadata: Vec::new(),
+            item_parent: Vec::new(),
             item_bp_bytes: Vec::new(),
-            item_name: Vec::new(), item_disambig: Vec::new(), item_sig_range: Vec::new(),
-            item_body_range: Vec::new(), item_sig_hash: Vec::new(), item_body_hash: Vec::new(),
-            inst_span_delta: Vec::new(), span_overflow: Vec::new(), span_overflow_inst: Vec::new(),
-            inst_item: Vec::new(), item_file_starts: Vec::new(), line_starts: Vec::new(),
-            strings: Vec::new(), raw_tokens: Vec::new(), token_ranges: Vec::new(),
-            inst_tokens: Vec::new(), item_tokens: Vec::new(), item_sig_tokens: Vec::new(),
-            hygiene: Vec::new(), token_inputs: Vec::new(), token_contexts: Vec::new(),
-            origin_map: Vec::new(), holes: Vec::new(),
-            surface_record: None, surface_digest: [0; 32], surface_names: Vec::new(),
-            edition, extensions, verification, source_len: 0, rendered_expansion: false,
+            item_name: Vec::new(),
+            item_disambig: Vec::new(),
+            item_sig_range: Vec::new(),
+            item_body_range: Vec::new(),
+            item_sig_hash: Vec::new(),
+            item_body_hash: Vec::new(),
+            inst_span_delta: Vec::new(),
+            span_overflow: Vec::new(),
+            span_overflow_inst: Vec::new(),
+            inst_item: Vec::new(),
+            item_file_starts: Vec::new(),
+            line_starts: Vec::new(),
+            strings: Vec::new(),
+            raw_tokens: Vec::new(),
+            token_ranges: Vec::new(),
+            inst_tokens: Vec::new(),
+            item_tokens: Vec::new(),
+            item_sig_tokens: Vec::new(),
+            hygiene: Vec::new(),
+            token_inputs: Vec::new(),
+            token_contexts: Vec::new(),
+            origin_map: Vec::new(),
+            holes: Vec::new(),
+            surface_record: None,
+            surface_digest: [0; 32],
+            surface_names: Vec::new(),
+            edition,
+            extensions,
+            verification,
+            source_len: 0,
+            rendered_expansion: false,
         }
     }
 }
@@ -919,10 +1002,26 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
     {
         let text = "fn a(){0u32} fn b(){} fn c(){0u32}";
         let places = [
-            (0, 2, 0), (3, 4, 1), (4, 5, 2), (5, 6, 3), (6, 7, 4), (7, 11, 5), (11, 12, 6),
-            (13, 15, 7), (16, 17, 8), (17, 18, 9), (18, 19, 10), (19, 20, 11), (20, 21, 12),
-            (22, 24, 13), (25, 26, 14), (26, 27, 15), (27, 28, 16), (28, 29, 17),
-            (29, 33, 18), (33, 34, 19),
+            (0, 2, 0),
+            (3, 4, 1),
+            (4, 5, 2),
+            (5, 6, 3),
+            (6, 7, 4),
+            (7, 11, 5),
+            (11, 12, 6),
+            (13, 15, 7),
+            (16, 17, 8),
+            (17, 18, 9),
+            (18, 19, 10),
+            (19, 20, 11),
+            (20, 21, 12),
+            (22, 24, 13),
+            (25, 26, 14),
+            (26, 27, 15),
+            (27, 28, 16),
+            (28, 29, 17),
+            (29, 33, 18),
+            (33, 34, 19),
         ];
         let tokens = blaze_expand::lex(text, blaze_expand::Edition::E2021)
             .map_err(|_| "lex rendered holes")?;
@@ -931,9 +1030,13 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
         expansion.holes.push(blaze_expand::Hole { token: 5, of: HoleOf::Column });
         let mut scratch = OutlineScratch::new();
         let slab = ZirSlab::from_expansion(
-            &expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled,
+            &expansion,
+            Edition::Edition2021,
+            Extensions::NONE,
+            VerificationEnabled::Disabled,
             RenderedItems { text, columns: None, places: &places, scratch: &mut scratch },
-        ).map_err(|_| "lower rendered expansion")?;
+        )
+        .map_err(|_| "lower rendered expansion")?;
         let first = slab.file.lower_body(ItemIdx(0)).map_err(|_| "lower first body")?;
         let middle = slab.file.lower_body(ItemIdx(1)).map_err(|_| "lower middle body")?;
         let last = slab.file.lower_body(ItemIdx(2)).map_err(|_| "lower last body")?;
@@ -945,15 +1048,20 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
 }
 
 /// The outlining entry point: function bodies stay token slices until requested.
-pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions) -> Result<ZirFile, ParseError>
-{
-    if u32::try_from(bytes.len()).is_err() { return Err(ParseError::TooLarge); }
+pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions) -> Result<ZirFile, ParseError> {
+    if u32::try_from(bytes.len()).is_err() {
+        return Err(ParseError::TooLarge);
+    }
     let text = core::str::from_utf8(bytes).map_err(ParseError::Utf8)?;
     lower::parse(text, edition, ext, detect_verification_enabled(text), true)
 }
 
 /// An expansion or deferred body is a side slab, never a splice into the parent.
-pub struct ZirSlab { pub file: ZirFile }
+pub struct ZirSlab {
+    pub file: ZirFile,
+}
 impl ZirSlab {
-    pub fn view(&self) -> ZirView<'_> { self.file.view() }
+    pub fn view(&self) -> ZirView<'_> {
+        self.file.view()
+    }
 }

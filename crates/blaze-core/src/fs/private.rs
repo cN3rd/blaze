@@ -41,11 +41,18 @@ pub(crate) fn private(dir: &Path, name: &FileName) -> io::Result<Option<(FileNam
         return Ok(Some((name.clone(), access)));
     }
     os::close(dir)?;
-    fn walk(path: &Path, name: &FileName, gate: &os::Gate) -> io::Result<Option<(FileName, Access)>> {
+    fn walk(
+        path: &Path,
+        name: &FileName,
+        gate: &os::Gate,
+    ) -> io::Result<Option<(FileName, Access)>> {
         let mut entries = std::fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;
         entries.sort_by_key(|entry| entry.file_name());
         for entry in entries {
-            let child = entry.file_name().to_str().and_then(|child| FileName::new(&format!("{name}/{child}")))
+            let child = entry
+                .file_name()
+                .to_str()
+                .and_then(|child| FileName::new(&format!("{name}/{child}")))
                 .ok_or_else(|| io::Error::other("a name that is not a file name"))?;
             let path = entry.path();
             match os::under(&path, gate) {

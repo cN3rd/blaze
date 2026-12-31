@@ -20,7 +20,9 @@ pub(crate) fn compute_blaze_binary_digest(blaze_bin: &str) -> Result<String, Str
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt as _;
-                    candidate.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                    candidate
+                        .metadata()
+                        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
                 }
                 #[cfg(not(unix))]
                 candidate.is_file()
@@ -32,8 +34,8 @@ pub(crate) fn compute_blaze_binary_digest(blaze_bin: &str) -> Result<String, Str
     let mut hasher = sha2::Sha256::default();
     let mut buffer = [0u8; 16 * 1024];
     loop {
-        let count = file.read(&mut buffer)
-            .map_err(|e| format!("hash {}: {e}", executable.display()))?;
+        let count =
+            file.read(&mut buffer).map_err(|e| format!("hash {}: {e}", executable.display()))?;
         if count == 0 {
             break;
         }
@@ -88,7 +90,8 @@ pub(crate) fn plan_smart_rerun(
     let mut skipped_passing = Vec::new();
     for id in ids {
         if let Some(entry) = previous.get(id) {
-            if profiles.get(id).is_some_and(|profile| entry.reusable_pass(digest, profile, target)) {
+            if profiles.get(id).is_some_and(|profile| entry.reusable_pass(digest, profile, target))
+            {
                 skipped_passing.push(id.clone());
                 continue;
             }
@@ -97,7 +100,8 @@ pub(crate) fn plan_smart_rerun(
             {
                 // A tiny blocked consumer cannot reproduce its root's failure in isolation.
                 // Retain it only when the current selection excludes every direct root.
-                let victim = entry.blocked_by.is_some() || entry.root_failing_crate.is_some()
+                let victim = entry.blocked_by.is_some()
+                    || entry.root_failing_crate.is_some()
                     || !entry.fail_kind.is_direct_failure();
                 let key = (victim, (entry.loc == 0, entry.loc, entry.elapsed_ms, id.len(), id));
                 let best = representatives.entry(cluster).or_insert(key);

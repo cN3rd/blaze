@@ -12,7 +12,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use crate::test_assert::Must;
 use std::collections::HashMap;
 
@@ -57,7 +56,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -65,13 +68,15 @@ impl Load<'static> for Kept {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // The fixture keeps the origins in the joined form: its two parts, cut where the column
         // starts (empty: the text keeps none). None kept for the call: none served.
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
@@ -92,37 +97,109 @@ fn made_origins(call: ItemKey, origins: &Result<&[u8], OriginsError>) -> &'stati
 fn borrows_over_records(text: &str, edition_name: &str) -> Vec<(String, String)> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let placed = [("/project/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(edition_name).must("a known edition");
-    let user = UserCrate { name: "project", dir: "/project/", root: "/project/src/main.rs", files: &placed, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "project",
+        dir: "/project/",
+        root: "/project/src/main.rs",
+        files: &placed,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let position = |name: &str| crate_names.iter().position(|n| *n == name);
     let core = position("core").must("a crate named core");
-    let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
+    let lang_crates: Vec<usize> = [
+        Some(0),
+        Some(core),
+        position("alloc"),
+        position("std"),
+        position("bstd"),
+        position("blaze_std"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let kept = {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-        let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new() };
+        let mut kept = Kept {
+            names: Vec::new(),
+            items: Vec::new(),
+            files: Vec::new(),
+            expansions: Vec::new(),
+            origins: Vec::new(),
+        };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-            kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
-            kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+            kept.names.push(aligned(
+                &names_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.items.push(aligned(
+                &items_record::encode_with(c, &names)
+                    .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.files.push(
+                c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect(),
+            );
+            kept.expansions.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                    .collect(),
+            );
+            kept.origins.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| {
+                        e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                    })
+                    .collect(),
+            );
         }
         kept
     };
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
-    let mut world = ProjectWorld::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
+    let mut world = ProjectWorld::from_records(records, frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let shown = |k: ItemKey| -> String {
         let krate = records.crate_of(k).and_then(|c| crate_names.get(c).copied()).unwrap_or("?");
-        let text = records.text_of(k).map(|t| t.text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect::<String>()).unwrap_or_else(|| String::from("(no text)"));
+        let text = records
+            .text_of(k)
+            .map(|t| {
+                t.text
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(200)
+                    .collect::<String>()
+            })
+            .unwrap_or_else(|| String::from("(no text)"));
         format!("{krate}: `{text}`")
     };
     let listed: Vec<BodyRef<'static>> = world.bodies().iter().map(|(b, _)| *b).collect();
@@ -137,14 +214,21 @@ fn borrows_over_records(text: &str, edition_name: &str) -> Vec<(String, String)>
             Some(BorrowRefused::FactUnknown { adt, item, fact, why }) => {
                 let adt_text = item.map(&shown).unwrap_or_else(|| format!("{adt:?}"));
                 let why_text = match why {
-                    ImplsUnknown::RefusedCandidate { candidate, why, .. } => format!("refused candidate {candidate:x} of {}: {}", shown(candidate), why.as_str()),
+                    ImplsUnknown::RefusedCandidate { candidate, why, .. } => format!(
+                        "refused candidate {candidate:x} of {}: {}",
+                        shown(candidate),
+                        why.as_str()
+                    ),
                     other => format!("{other:?}"),
                 };
                 format!("FactUnknown {fact} of {adt_text}: {why_text}")
             }
             Some(other) => format!("refused: {other:?}"),
             None if borrows.findings.is_empty() => String::from("clean"),
-            None => format!("findings {:?}", borrows.findings.iter().map(|f| f.code).collect::<Vec<_>>()),
+            None => format!(
+                "findings {:?}",
+                borrows.findings.iter().map(|f| f.code).collect::<Vec<_>>()
+            ),
         };
         eprintln!("borrows {name}: {said}");
         out.push((name, said));
@@ -159,8 +243,16 @@ fn borrows_over_records(text: &str, edition_name: &str) -> Vec<(String, String)>
 #[test]
 fn hello_copy_facts_known_over_records() {
     let got = borrows_over_records(HELLO, EDITION);
-    let unknown: Vec<String> = got.iter().filter(|(_, s)| s.starts_with("FactUnknown")).map(|(n, s)| format!("{n}: {s}")).collect();
-    assert!(unknown.is_empty(), "every ADT fact of hello world is known: {}", unknown.join(" | ").replace('\n', " "));
+    let unknown: Vec<String> = got
+        .iter()
+        .filter(|(_, s)| s.starts_with("FactUnknown"))
+        .map(|(n, s)| format!("{n}: {s}"))
+        .collect();
+    assert!(
+        unknown.is_empty(),
+        "every ADT fact of hello world is known: {}",
+        unknown.join(" | ").replace('\n', " ")
+    );
 }
 
 /// The four forms of a `Copy` fact, each body moving its value twice:
@@ -231,11 +323,22 @@ fn main() {}
 #[test]
 fn copy_facts_over_records() {
     let got = borrows_over_records(FACTS, "2024");
-    let of = |name: &str| got.iter().find(|(n, _)| n == name).map(|(_, s)| s.clone()).unwrap_or_else(|| format!("no body named `{name}` in {got:?}"));
-    let said: Vec<String> = ["derived", "by_macro", "beside_unread", "moved_twice"].iter().map(|n| format!("{n}: {}", of(n))).collect();
+    let of = |name: &str| {
+        got.iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, s)| s.clone())
+            .unwrap_or_else(|| format!("no body named `{name}` in {got:?}"))
+    };
+    let said: Vec<String> = ["derived", "by_macro", "beside_unread", "moved_twice"]
+        .iter()
+        .map(|n| format!("{n}: {}", of(n)))
+        .collect();
     let line = said.join(" | ").replace('\n', " ");
     assert_eq!(of("derived"), "clean", "{line}");
     assert_eq!(of("by_macro"), "clean", "{line}");
     assert_eq!(of("beside_unread"), "clean", "{line}");
-    assert!(of("moved_twice").starts_with("findings") && of("moved_twice").contains("E0382"), "{line}");
+    assert!(
+        of("moved_twice").starts_with("findings") && of("moved_twice").contains("E0382"),
+        "{line}"
+    );
 }

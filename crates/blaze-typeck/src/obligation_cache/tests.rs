@@ -1,4 +1,3 @@
-
 use super::SharedObligationCache;
 use crate::fixture::Fx;
 use crate::ids::{ItemKey, List};
@@ -27,10 +26,18 @@ fn tuple(types: &mut PortableTys<'_>) -> PTy {
 /// Each lookup gets a fresh recorder, even in one inference context. Comparing
 /// the final lists checks both question identity and answer digests.
 fn select(
-    fx: &Fx, cx: &mut InferCtx<'_>, tr: ItemKey, imp: ItemKey, types: &mut PortableTys<'_>, arg: PTy,
+    fx: &Fx,
+    cx: &mut InferCtx<'_>,
+    tr: ItemKey,
+    imp: ItemKey,
+    types: &mut PortableTys<'_>,
+    arg: PTy,
 ) -> ReadList {
     let mut reads = Reads::new_in(fx);
-    assert_eq!(select_owning(cx, &mut reads, None, tr, &[arg], types), Ok(Some((imp, List::EMPTY))));
+    assert_eq!(
+        select_owning(cx, &mut reads, None, tr, &[arg], types),
+        Ok(Some((imp, List::EMPTY)))
+    );
     let (kept, _) = reads.finish();
     kept
 }
@@ -48,8 +55,11 @@ fn selection_replays_the_same_reads_locally_and_across_pools() {
     let questions = cold.rows.column::<0>();
     assert_eq!(questions.len(), 5);
     for q in [
-        Question::ImplsOf(tr, Shape::Tuple(1)), Question::ImplsOf(tr, Shape::Param),
-        Question::ImplHeader(imp), Question::TraitDef(tr), Question::Predicates(imp),
+        Question::ImplsOf(tr, Shape::Tuple(1)),
+        Question::ImplsOf(tr, Shape::Param),
+        Question::ImplHeader(imp),
+        Question::TraitDef(tr),
+        Question::Predicates(imp),
     ] {
         assert!(questions.contains(&q));
     }
@@ -73,7 +83,10 @@ fn selection_replays_the_same_reads_locally_and_across_pools() {
     let args = second.mk_list(&[ch]).expect("assumption");
     second.assume(Goal::Trait { trait_: tr, args }).expect("nonempty param env");
     let mut reads = Reads::new_in(&fx);
-    assert_eq!(select_owning(&mut second, &mut reads, None, tr, &[y], &mut b), Ok(Some((imp, List::EMPTY))));
+    assert_eq!(
+        select_owning(&mut second, &mut reads, None, tr, &[y], &mut b),
+        Ok(Some((imp, List::EMPTY)))
+    );
     assert_eq!(second.obligations.hits, 1, "assumptions bypass the empty-env proof");
 }
 
@@ -131,7 +144,9 @@ fn cyclic_where_clause_and_unresolved_input_never_publish_a_selection() {
         assert!(!matches!(result, Ok(Some(_))));
         assert_eq!(
             select_owning(&mut cx, &mut reads, None, tr, &[hole], &mut types),
-            Err(ResolveError::Check(CheckError::Malformed(Malformed::InstanceImportInfer { node: hole }))),
+            Err(ResolveError::Check(CheckError::Malformed(Malformed::InstanceImportInfer {
+                node: hole
+            }))),
         );
         assert_eq!(cx.obligations.hits, 0);
         assert!(cx.obligations.slots.is_empty());

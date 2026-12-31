@@ -13,8 +13,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-
-
 use super::{
     SimplifyError, at_u16, at_u32,
     dce::{Item, NONE, constant_of, copy_remapped_checked, each, for_each_use, scratch_owners},
@@ -118,7 +116,6 @@ fn set_at<T>(slice: &mut [T], i: usize, val: T) {
 /// Without a callee classifier, no single-function `Op::Call` is assumed to return a fresh
 /// allocation, so `returns_fresh_alloc` is conservatively `false`.
 pub fn summarize_escape(view: View<'_>) -> EscapeSummary {
-
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 || len == 0 {
@@ -145,7 +142,6 @@ fn propagate<T: Copy + Eq>(
     empty: T,
     mut join: impl FnMut(T, T, usize) -> T,
 ) -> Option<()> {
-
     let mut heads = super::scratch_filled(view.len(), usize::MAX);
     let mut links = super::scratch_vec(0);
     let mut complete = true;
@@ -362,7 +358,6 @@ fn propagate<T: Copy + Eq>(
 
 /// Compute once for a nonempty function, before consulting any callee summaries.
 pub(crate) fn escape_sources(view: View<'_>) -> EscapeSources {
-
     let len = view.len();
     // Per-SSA-value bitmask of entry parameters (0..64) from which this value may be derived.
     let mut taint = super::scratch_filled(len, 0u64);
@@ -645,7 +640,6 @@ pub fn promote_heap_to_stack(
     view: View<'_>,
     classify_ref: impl Fn(u32) -> AllocRole,
 ) -> Result<EscapeOutput, SimplifyError> {
-
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 || len == 0 {
@@ -1194,8 +1188,7 @@ mod tests {
         assert_eq!((0..pv.len()).filter(|&i| pv.op(i) == Op::Call).count(), 0);
 
         // Chain SROA -> propagate -> dead to eliminate ALL memory ops and stack slots!
-        let sroaed =
-            must_ok(super::super::sroa::scalar_replace(promoted.func.view()));
+        let sroaed = must_ok(super::super::sroa::scalar_replace(promoted.func.view()));
         let proped = must_ok(super::super::propagate(sroaed.view()));
         let folded = must_ok(super::super::dead(proped.view()));
         assert!(folded.slots.is_empty(), "SROA should eliminate the promoted stack slot");
@@ -1208,18 +1201,14 @@ mod tests {
         );
 
         for &(a, c) in &[(0u128, 0u128), (7, 35), (123_456, 789_012), (u128::from(u64::MAX), 1)] {
-            let Outcome::Returned(r_stack) = must_ok(eval::run_in(
-                promoted.func.view(),
-                &[Val::Int(a), Val::Int(c)],
-                10_000,
-            )) else {
+            let Outcome::Returned(r_stack) =
+                must_ok(eval::run_in(promoted.func.view(), &[Val::Int(a), Val::Int(c)], 10_000))
+            else {
                 panic!("promoted stack version did not return");
             };
-            let Outcome::Returned(r_reg) = must_ok(eval::run_in(
-                folded.view(),
-                &[Val::Int(a), Val::Int(c)],
-                10_000,
-            )) else {
+            let Outcome::Returned(r_reg) =
+                must_ok(eval::run_in(folded.view(), &[Val::Int(a), Val::Int(c)], 10_000))
+            else {
                 panic!("folded register version did not return");
             };
             let expected = a.wrapping_add(c) & u128::from(u64::MAX);
@@ -1243,16 +1232,13 @@ mod tests {
         b.ret(&[p]);
         let func_ret = must_ok(b.finish_checked());
 
-        let out_ret = must_ok(promote_heap_to_stack(
-            func_ret.view(),
-            |r| {
-                if r == alloc_ref.0 {
-                    AllocRole::Alloc { size_arg: 0, align_arg: None }
-                } else {
-                    AllocRole::EscapingCall
-                }
-            },
-        ));
+        let out_ret = must_ok(promote_heap_to_stack(func_ret.view(), |r| {
+            if r == alloc_ref.0 {
+                AllocRole::Alloc { size_arg: 0, align_arg: None }
+            } else {
+                AllocRole::EscapingCall
+            }
+        }));
         assert_eq!(out_ret.stats.allocations_analyzed, 1);
         assert_eq!(out_ret.stats.promoted_to_stack, 0);
         assert_eq!(out_ret.stats.deallocs_elided, 0);
@@ -1273,16 +1259,13 @@ mod tests {
         b.ret(&[]);
         let func_store = must_ok(b.finish_checked());
 
-        let out_store = must_ok(promote_heap_to_stack(
-            func_store.view(),
-            |r| {
-                if r == alloc_ref.0 {
-                    AllocRole::Alloc { size_arg: 0, align_arg: None }
-                } else {
-                    AllocRole::EscapingCall
-                }
-            },
-        ));
+        let out_store = must_ok(promote_heap_to_stack(func_store.view(), |r| {
+            if r == alloc_ref.0 {
+                AllocRole::Alloc { size_arg: 0, align_arg: None }
+            } else {
+                AllocRole::EscapingCall
+            }
+        }));
         assert_eq!(out_store.stats.allocations_analyzed, 1);
         assert_eq!(out_store.stats.promoted_to_stack, 0);
         assert!(out_store.func.slots.is_empty());
@@ -1310,10 +1293,7 @@ mod tests {
                 b.ret(&[]);
             }
             let f = must_ok(b.finish_checked());
-            assert_eq!(
-                summarize_escape(f.view()).param_escapes,
-                u64::from(returned)
-            );
+            assert_eq!(summarize_escape(f.view()).param_escapes, u64::from(returned));
         }
     }
 

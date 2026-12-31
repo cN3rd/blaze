@@ -57,10 +57,16 @@ impl ArgsMisuse {
     /// What was written, in words a finding says after the struct's name.
     pub const fn says(self) -> &'static str {
         match self {
-            ArgsMisuse::Literal => "is written here as a literal that is not directly an argument of the call that takes it",
+            ArgsMisuse::Literal => {
+                "is written here as a literal that is not directly an argument of the call that takes it"
+            }
             ArgsMisuse::Bound => "is bound to a name here; write the literal in the call instead",
-            ArgsMisuse::Forwarded => "is passed on whole here; read the parameter's fields and write a new literal in the call",
-            ArgsMisuse::Result => "is this body's result (a return type, a `const` or a `static`); a helper never hands one out",
+            ArgsMisuse::Forwarded => {
+                "is passed on whole here; read the parameter's fields and write a new literal in the call"
+            }
+            ArgsMisuse::Result => {
+                "is this body's result (a return type, a `const` or a `static`); a helper never hands one out"
+            }
         }
     }
 }
@@ -90,17 +96,11 @@ pub enum TypedFinding {
     /// `local-borrow-across-do`: a reference to a function's own local variable held live across
     /// a `.do` suspension point (rules/do_expr.rs), which would make the compiled machine
     /// self-referential and require `Pin`.
-    LocalBorrowAcrossDo {
-        local: crate::ids::Name,
-        at: Range,
-    },
+    LocalBorrowAcrossDo { local: crate::ids::Name, at: Range },
     /// `suspend-in-sans-io`: a `.do` suspension point inside a `#![blaze::sans_io]` body
     /// (rules/capability.rs), forbidden because sans-IO cores must be pure, synchronous state
     /// transitions that return requests rather than suspending.
-    SuspendInSansIo {
-        owner: ItemKey,
-        at: Range,
-    },
+    SuspendInSansIo { owner: ItemKey, at: Range },
     /// `coarse-key-in-item-query`: a `#[blaze::coarse_key]` ADT reached (directly or transitively,
     /// owned or borrowed) by a parameter type of a `#[blaze::item_query]` function
     /// (rules/capability.rs), forbidden because item-grained queries must not depend on coarse
@@ -147,14 +147,21 @@ impl TypedFinding {
     /// expression or pattern is one unsafe operation, so no two of that lint share a place.
     pub const fn order(&self) -> (u32, u32, u8, u8) {
         match *self {
-            TypedFinding::ArgsInline { misuse, at, .. } => (at.start, at.end, 0, match misuse {
-                ArgsMisuse::Literal => 0,
-                ArgsMisuse::Bound => 1,
-                ArgsMisuse::Forwarded => 2,
-                ArgsMisuse::Result => 3,
-            }),
+            TypedFinding::ArgsInline { misuse, at, .. } => (
+                at.start,
+                at.end,
+                0,
+                match misuse {
+                    ArgsMisuse::Literal => 0,
+                    ArgsMisuse::Bound => 1,
+                    ArgsMisuse::Forwarded => 2,
+                    ArgsMisuse::Result => 3,
+                },
+            ),
             TypedFinding::UnsafeOpInUnsafeFn { at, .. } => (at.start, at.end, 1, 0),
-            TypedFinding::CapabilityInSansIo { borrowed, at, .. } => (at.start, at.end, 3, if borrowed { 1 } else { 0 }),
+            TypedFinding::CapabilityInSansIo { borrowed, at, .. } => {
+                (at.start, at.end, 3, if borrowed { 1 } else { 0 })
+            }
             TypedFinding::LocalBorrowAcrossDo { at, .. } => (at.start, at.end, 4, 0),
             TypedFinding::SuspendInSansIo { at, .. } => (at.start, at.end, 5, 0),
             TypedFinding::CoarseKeyInItemQuery { param_index, at, .. } => {
@@ -178,7 +185,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let mut is_param = alloc::vec::Vec::<bool>::new();
         ({ crate::error::resize(&mut is_param, body.pats.len(), false) }).map_err(table_alloc)?;
         for &p in body.params {
-            *is_param.get_mut(p.ix()).ok_or(CheckError::Malformed(crate::error::Malformed::Pat(p)))? = true;
+            *is_param
+                .get_mut(p.ix())
+                .ok_or(CheckError::Malformed(crate::error::Malformed::Pat(p)))? = true;
         }
         use crate::expr_buckets::ExprArchetype;
         let mut args = alloc::vec::Vec::<ExprId>::new();
@@ -192,10 +201,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             },
         )?;
         for &e in candidates.iter() {
-            if let Expr::Call { args: list, .. } | Expr::MethodCall { args: list, .. } = body.expr(e)? {
+            if let Expr::Call { args: list, .. } | Expr::MethodCall { args: list, .. } =
+                body.expr(e)?
+            {
                 for &a in body.expr_list(list)? {
                     let a = self.unparen(a)?;
-                    *is_arg.get_mut(a.ix()).ok_or(CheckError::Malformed(crate::error::Malformed::Expr(a)))? = true;
+                    *is_arg
+                        .get_mut(a.ix())
+                        .ok_or(CheckError::Malformed(crate::error::Malformed::Expr(a)))? = true;
                     args.push(a);
                 }
             }
@@ -203,7 +216,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         for &e in self.expr_buckets.of(ExprArchetype::Closure) {
             if let Expr::Closure { params, .. } = body.expr(e)? {
                 for &p in body.pat_list(params)? {
-                    *is_param.get_mut(p.ix()).ok_or(CheckError::Malformed(crate::error::Malformed::Pat(p)))? = true;
+                    *is_param
+                        .get_mut(p.ix())
+                        .ok_or(CheckError::Malformed(crate::error::Malformed::Pat(p)))? = true;
                 }
             }
         }
@@ -268,7 +283,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// The ADT `t` is when it is an options struct (`#[blaze::args]`): its mark read once per
     /// ADT through the world's recorded `attrs`.
-    fn args_adt(&mut self, t: Ty, marks: &mut Vec<(ItemKey, bool)>) -> Result<Option<ItemKey>, Stop> {
+    fn args_adt(
+        &mut self,
+        t: Ty,
+        marks: &mut Vec<(ItemKey, bool)>,
+    ) -> Result<Option<ItemKey>, Stop> {
         let TyView::Adt(k, _) = self.view(t) else { return Ok(None) };
         if let Some(&(_, marked)) = marks.iter().find(|(m, _)| *m == k) {
             return Ok(marked.then_some(k));

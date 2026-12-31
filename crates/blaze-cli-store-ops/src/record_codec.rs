@@ -171,28 +171,52 @@ impl fmt::Display for RecordCodecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RecordCodecError::TooShort { len } => {
-                write!(f, "BZR1 record envelope is {len} bytes, shorter than the {HEADER_LEN}-byte header (store/record_codec.rs)")
+                write!(
+                    f,
+                    "BZR1 record envelope is {len} bytes, shorter than the {HEADER_LEN}-byte header (store/record_codec.rs)"
+                )
             }
             RecordCodecError::BadMagic { found } => {
-                write!(f, "BZR1 record envelope expected magic {MAGIC:?}, found {found:?} (store/record_codec.rs)")
+                write!(
+                    f,
+                    "BZR1 record envelope expected magic {MAGIC:?}, found {found:?} (store/record_codec.rs)"
+                )
             }
             RecordCodecError::UnsupportedVersion { found, wanted } => {
-                write!(f, "BZR1 record envelope version {found} is unsupported; this blaze reads version {wanted} (store/record_codec.rs)")
+                write!(
+                    f,
+                    "BZR1 record envelope version {found} is unsupported; this blaze reads version {wanted} (store/record_codec.rs)"
+                )
             }
             RecordCodecError::UnknownCodec { codec } => {
-                write!(f, "BZR1 record envelope codec byte {codec} is neither 0 (raw) nor 1 (zstd) (store/record_codec.rs)")
+                write!(
+                    f,
+                    "BZR1 record envelope codec byte {codec} is neither 0 (raw) nor 1 (zstd) (store/record_codec.rs)"
+                )
             }
             RecordCodecError::ReservedNonZero { at } => {
-                write!(f, "BZR1 record envelope has non-zero reserved byte at offset {at} (store/record_codec.rs)")
+                write!(
+                    f,
+                    "BZR1 record envelope has non-zero reserved byte at offset {at} (store/record_codec.rs)"
+                )
             }
             RecordCodecError::InputTooLarge { len } => {
-                write!(f, "BZR1 record payload of {len} bytes exceeds u32::MAX (store/record_codec.rs)")
+                write!(
+                    f,
+                    "BZR1 record payload of {len} bytes exceeds u32::MAX (store/record_codec.rs)"
+                )
             }
             RecordCodecError::OutputTooLarge { declared, limit } => {
-                write!(f, "BZR1 record declares {declared} uncompressed bytes, past limit {limit} (store/record_codec.rs)")
+                write!(
+                    f,
+                    "BZR1 record declares {declared} uncompressed bytes, past limit {limit} (store/record_codec.rs)"
+                )
             }
             RecordCodecError::LengthMismatch { declared, actual } => {
-                write!(f, "BZR1 record declared {declared} bytes but decoded {actual} bytes (store/record_codec.rs)")
+                write!(
+                    f,
+                    "BZR1 record declared {declared} bytes but decoded {actual} bytes (store/record_codec.rs)"
+                )
             }
             RecordCodecError::Zstd(error) => {
                 write!(f, "BZR1 record zstd codec failed: {error} (store/record_codec.rs)")
@@ -220,12 +244,10 @@ pub fn is_envelope(bytes: &[u8]) -> bool {
 }
 
 /// Writes a `BZR1` header + `body` into a freshly allocated `Vec<u8, A>`.
-fn write_envelope(
-    codec: Codec,
-    raw_len: u32,
-    body: &[u8],
-) -> Result<Vec<u8>, RecordCodecError> {
-    let total = HEADER_LEN.checked_add(body.len()).ok_or(RecordCodecError::InputTooLarge { len: body.len() })?;
+fn write_envelope(codec: Codec, raw_len: u32, body: &[u8]) -> Result<Vec<u8>, RecordCodecError> {
+    let total = HEADER_LEN
+        .checked_add(body.len())
+        .ok_or(RecordCodecError::InputTooLarge { len: body.len() })?;
     let [m0, m1, m2, m3] = MAGIC;
     let [l0, l1, l2, l3] = raw_len.to_le_bytes();
     let header: [u8; HEADER_LEN] = [m0, m1, m2, m3, VERSION, codec.to_byte(), 0, 0, l0, l1, l2, l3];
@@ -256,7 +278,8 @@ pub fn encode_selective_in<'a>(
     if raw.len() < COMPRESS_MIN_BYTES || raw.len() > max_decoded_bytes {
         return Ok(Encoded::Raw(raw));
     }
-    let raw_len = u32::try_from(raw.len()).map_err(|_| RecordCodecError::InputTooLarge { len: raw.len() })?;
+    let raw_len =
+        u32::try_from(raw.len()).map_err(|_| RecordCodecError::InputTooLarge { len: raw.len() })?;
     let compressed = compress(raw)?;
     let framed_len = HEADER_LEN.saturating_add(compressed.len());
     if framed_len < max_accepted_bytes(raw.len()) {
@@ -270,10 +293,9 @@ pub fn encode_selective_in<'a>(
 /// Always wraps `raw` in a `BZR1` envelope (`Codec::Zstd` when `>= 4 KiB` and `< 85%`, else
 /// `Codec::Raw`), suitable for arbitrary payloads without an inner magic.
 #[cfg(test)]
-fn encode_envelope_in(
-    raw: &[u8],
-) -> Result<Vec<u8>, RecordCodecError> {
-    let raw_len = u32::try_from(raw.len()).map_err(|_| RecordCodecError::InputTooLarge { len: raw.len() })?;
+fn encode_envelope_in(raw: &[u8]) -> Result<Vec<u8>, RecordCodecError> {
+    let raw_len =
+        u32::try_from(raw.len()).map_err(|_| RecordCodecError::InputTooLarge { len: raw.len() })?;
     if raw.len() >= COMPRESS_MIN_BYTES {
         let compressed = compress(raw)?;
         if HEADER_LEN.saturating_add(compressed.len()) < max_accepted_bytes(raw.len()) {
@@ -332,8 +354,10 @@ fn decode_envelope_impl<'a>(
     if check_version && version != VERSION {
         return Err(RecordCodecError::UnsupportedVersion { found: version, wanted: VERSION });
     }
-    let codec_byte = header.get(5).copied().ok_or(RecordCodecError::TooShort { len: stored.len() })?;
-    let codec = Codec::from_byte(codec_byte).ok_or(RecordCodecError::UnknownCodec { codec: codec_byte })?;
+    let codec_byte =
+        header.get(5).copied().ok_or(RecordCodecError::TooShort { len: stored.len() })?;
+    let codec =
+        Codec::from_byte(codec_byte).ok_or(RecordCodecError::UnknownCodec { codec: codec_byte })?;
     if header.get(6).copied().unwrap_or(1) != 0 {
         return Err(RecordCodecError::ReservedNonZero { at: 6 });
     }
@@ -390,8 +414,9 @@ mod tests {
     use blaze_sim::Config;
 
     use super::{
-        COMPRESS_MIN_BYTES, DEFAULT_MAX_DECODED_BYTES, DecodePlant, HEADER_LEN, MAGIC, RecordCodecError, VERSION,
-        decode_envelope_impl, decode_envelope_in, decode_if_envelope_in, encode_envelope_in, encode_selective_in,
+        COMPRESS_MIN_BYTES, DEFAULT_MAX_DECODED_BYTES, DecodePlant, HEADER_LEN, MAGIC,
+        RecordCodecError, VERSION, decode_envelope_impl, decode_envelope_in, decode_if_envelope_in,
+        encode_envelope_in, encode_selective_in,
     };
 
     /// Rule 26: a file/record of a previous layout (`BZR1` version 0, future version 2, or legacy
@@ -412,7 +437,12 @@ mod tests {
             );
             // Planted-bug control: ignoring version accepts version 0!
             assert!(
-                decode_envelope_impl(mutated.as_slice(), DEFAULT_MAX_DECODED_BYTES, DecodePlant::IgnoreVersion).is_ok(),
+                decode_envelope_impl(
+                    mutated.as_slice(),
+                    DEFAULT_MAX_DECODED_BYTES,
+                    DecodePlant::IgnoreVersion
+                )
+                .is_ok(),
                 "planted IgnoreVersion must be caught by version refusal check"
             );
         }
@@ -438,8 +468,8 @@ mod tests {
     }
 
     #[test]
-    fn selective_compression_shrinks_large_structured_records_and_skips_small_or_incompressible() -> Result<(), RecordCodecError> {
-
+    fn selective_compression_shrinks_large_structured_records_and_skips_small_or_incompressible()
+    -> Result<(), RecordCodecError> {
         // 1. Small (< 4 KiB) record stays untouched Raw (zero overhead, zero copy on decode).
         let mut small = Vec::with_capacity(2048);
         small.extend_from_slice(b"BZCHKD07");
@@ -540,37 +570,56 @@ mod tests {
             }
 
             // Determinism (rule 25): two encodes produce identical bytes.
-            let enc1 = encode_envelope_in(raw.as_slice()).map_err(|e| std::format!("encode 1: {e:?}"))?;
-            let enc2 = encode_envelope_in(raw.as_slice()).map_err(|e| std::format!("encode 2: {e:?}"))?;
+            let enc1 =
+                encode_envelope_in(raw.as_slice()).map_err(|e| std::format!("encode 1: {e:?}"))?;
+            let enc2 =
+                encode_envelope_in(raw.as_slice()).map_err(|e| std::format!("encode 2: {e:?}"))?;
             assert_eq!(enc1.as_slice(), enc2.as_slice(), "BZR1 encode must be deterministic");
             assert_eq!(&enc1.as_slice()[..4], MAGIC.as_slice());
 
             // Exact byte-for-byte round-trip (rule 26).
-            let dec = decode_envelope_in(enc1.as_slice(), DEFAULT_MAX_DECODED_BYTES).map_err(|e| std::format!("decode: {e:?}"))?;
+            let dec = decode_envelope_in(enc1.as_slice(), DEFAULT_MAX_DECODED_BYTES)
+                .map_err(|e| std::format!("decode: {e:?}"))?;
             assert_eq!(dec.as_slice(), raw.as_slice(), "BZR1 decode must match raw bytes");
 
             // Decompression bomb ceiling enforced before allocation.
             if len > 0 {
                 let too_small = decode_envelope_in(enc1.as_slice(), len - 1);
-                assert_eq!(too_small.err(), Some(RecordCodecError::OutputTooLarge { declared: len, limit: len - 1 }));
+                assert_eq!(
+                    too_small.err(),
+                    Some(RecordCodecError::OutputTooLarge { declared: len, limit: len - 1 })
+                );
             }
 
             // Corruption rejection (rule 21): flip any bit in a compressed envelope or header.
             let compressed_flag = enc1.as_slice()[5] == 1;
             if compressed_flag && enc1.len() > HEADER_LEN {
-                let flip_at = usize::try_from(tape.below(u64::try_from(enc1.len()).unwrap_or(1), "flip byte")).unwrap_or(0);
+                let flip_at = usize::try_from(
+                    tape.below(u64::try_from(enc1.len()).unwrap_or(1), "flip byte"),
+                )
+                .unwrap_or(0);
                 let flip_bit = 1u8 << u8::try_from(tape.below(8, "flip bit")).unwrap_or(0);
                 let mut corrupt = enc1.clone();
                 corrupt[flip_at] ^= flip_bit;
                 let res = decode_envelope_in(corrupt.as_slice(), DEFAULT_MAX_DECODED_BYTES);
-                assert!(res.is_err(), "corrupted compressed BZR1 envelope at byte {flip_at} must be rejected");
+                assert!(
+                    res.is_err(),
+                    "corrupted compressed BZR1 envelope at byte {flip_at} must be rejected"
+                );
             }
 
             // Truncation rejection.
             if enc1.len() > 1 {
-                let cut = usize::try_from(tape.below(u64::try_from(enc1.len()).unwrap_or(1), "truncate at")).unwrap_or(0);
+                let cut = usize::try_from(
+                    tape.below(u64::try_from(enc1.len()).unwrap_or(1), "truncate at"),
+                )
+                .unwrap_or(0);
                 let res = decode_envelope_in(&enc1.as_slice()[..cut], DEFAULT_MAX_DECODED_BYTES);
-                assert!(res.is_err(), "truncated BZR1 envelope ({cut}/{}) must be rejected", enc1.len());
+                assert!(
+                    res.is_err(),
+                    "truncated BZR1 envelope ({cut}/{}) must be rejected",
+                    enc1.len()
+                );
             }
 
             // Planted length-spoofing control: claiming +1 byte in header must fail normally,
@@ -580,14 +629,22 @@ mod tests {
                 let fake_len = u32::try_from(len + 1).unwrap_or(u32::MAX);
                 spoofed[8..12].copy_from_slice(&fake_len.to_le_bytes());
                 assert!(decode_envelope_in(spoofed.as_slice(), DEFAULT_MAX_DECODED_BYTES).is_err());
-                assert!(decode_envelope_impl(spoofed.as_slice(), DEFAULT_MAX_DECODED_BYTES, DecodePlant::IgnoreLengthMismatch).is_ok());
+                assert!(
+                    decode_envelope_impl(
+                        spoofed.as_slice(),
+                        DEFAULT_MAX_DECODED_BYTES,
+                        DecodePlant::IgnoreLengthMismatch
+                    )
+                    .is_ok()
+                );
             }
             Ok(())
         });
     }
 
     #[test]
-    fn bzfz_and_blzl_magics_round_trip_selectively_and_never_collide_with_bzr1() -> Result<(), RecordCodecError> {
+    fn bzfz_and_blzl_magics_round_trip_selectively_and_never_collide_with_bzr1()
+    -> Result<(), RecordCodecError> {
         for magic in [&b"BZFZ"[..], &b"BLZLSTJ\x01"[..], &b"BLZLSTP\x01"[..]] {
             assert_ne!(&magic[..4], MAGIC.as_slice(), "inner magic must be disjoint from BZR1");
             // Small payload stays raw and borrows zero-copy on decode.
@@ -621,7 +678,8 @@ mod tests {
     /// `DEFAULT_MAX_DECODED_BYTES`, and stay raw (zero-copy decodable) when encoded with a cap
     /// below their size (rules 3, 18, 26).
     #[test]
-    fn bzr1_large_payload_over_64_mib_round_trips_and_bounded_encode_enforces_symmetry() -> Result<(), RecordCodecError> {
+    fn bzr1_large_payload_over_64_mib_round_trips_and_bounded_encode_enforces_symmetry()
+    -> Result<(), RecordCodecError> {
         let big_len: usize = 65 << 20;
         let high_cap: usize = 512 << 20;
 
@@ -651,14 +709,20 @@ mod tests {
         let err = decode_if_envelope_in(enc_high.as_slice(), DEFAULT_MAX_DECODED_BYTES).err();
         assert_eq!(
             err,
-            Some(RecordCodecError::OutputTooLarge { declared: big_len, limit: DEFAULT_MAX_DECODED_BYTES })
+            Some(RecordCodecError::OutputTooLarge {
+                declared: big_len,
+                limit: DEFAULT_MAX_DECODED_BYTES
+            })
         );
 
         // 3. Encode/decode symmetry: encoding 65 MiB under a 64 MiB cap refuses to emit a BZR1
         //    envelope that the paired 64 MiB decoder would reject; it leaves the payload raw so
         //    decode_if_envelope_in(..., DEFAULT_MAX_DECODED_BYTES, ...) succeeds zero-copy.
         let enc_bounded = encode_selective_in(big.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
-        assert!(!enc_bounded.is_compressed(), "payload exceeding max_decoded_bytes must not be wrapped in BZR1");
+        assert!(
+            !enc_bounded.is_compressed(),
+            "payload exceeding max_decoded_bytes must not be wrapped in BZR1"
+        );
         let dec_bounded = decode_if_envelope_in(enc_bounded.as_slice(), DEFAULT_MAX_DECODED_BYTES)?;
         assert!(!dec_bounded.was_compressed(), "raw payload above cap borrows zero-copy");
         assert_eq!(dec_bounded.as_slice().len(), big_len);

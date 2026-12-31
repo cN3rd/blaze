@@ -23,7 +23,6 @@
 //! Prints: `ROW PATHS: local: .. `launcher::bstd_hosted_start` ..` and
 //! `ROW PATHS: fill: the names library holds no detail for item <crate>::outer::inner::deep (key ..)`.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::fill::FillError;
@@ -33,7 +32,12 @@ use blaze_ladder::run::{NewFront, run};
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 /// front2_hosted_entry_shape.rs's program: the hosted entry is declared in `launcher`'s body.
 const HOSTED_IN_A_BODY: &str = "#![feature(no_core, lang_items)]
@@ -71,10 +75,15 @@ fn a_body_local_fn_row_is_named_by_its_identifier() {
     let files = [SourceFile { path: "src/main.rs", text: HOSTED_IN_A_BODY }];
     let said = match run(&files, "src/main.rs", None, NEW) {
         Err(e) => format!("{e}"),
-        Ok(status) => panic!("ROW PATHS: ran to status {status} with no host table; the hosted entry needs one"),
+        Ok(status) => panic!(
+            "ROW PATHS: ran to status {status} with no host table; the hosted entry needs one"
+        ),
     };
     println!("ROW PATHS: local: {said}");
-    assert!(said.contains("`launcher::bstd_hosted_start`"), "the body-local entry's row is not named by its identifier: {said}");
+    assert!(
+        said.contains("`launcher::bstd_hosted_start`"),
+        "the body-local entry's row is not named by its identifier: {said}"
+    );
     assert!(!said.contains("ItemKey("), "a key's Debug reached a row's path: {said}");
 }
 
@@ -127,10 +136,18 @@ fn a_fn_in_an_unnamed_const_has_a_row_path() {
 fn a_fill_error_names_its_item_by_path() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), NESTED.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -138,9 +155,15 @@ fn a_fill_error_names_its_item_by_path() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let segments = ["outer", "inner", "deep"];
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments })
-        .unwrap_or_else(|e| panic!("`outer::inner::deep`: {e}"));
-    let k = found.whole(segments.len()).unwrap_or_else(|| panic!("`outer::inner::deep` not named")).key;
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &segments },
+    )
+    .unwrap_or_else(|e| panic!("`outer::inner::deep`: {e}"));
+    let k =
+        found.whole(segments.len()).unwrap_or_else(|| panic!("`outer::inner::deep` not named")).key;
     let e = FillError::NoDetail(k);
     let shown = fill_error_shown(&names, &front.keys, &e);
     println!("ROW PATHS: fill: {shown}");

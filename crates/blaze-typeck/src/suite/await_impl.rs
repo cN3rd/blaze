@@ -67,7 +67,14 @@ fn world(ambiguous: bool) -> (Fx, Items) {
 
     let b = fx.strukt("B", 0, &[]);
     let b_t = fx.adt(b, &[]);
-    let b_imp = fx.imp("impl IntoFuture for B", 0, b_t, Some((into_future, &[])), &[("Output", u32_), ("IntoFuture", ready_u32)], Vec::new());
+    let b_imp = fx.imp(
+        "impl IntoFuture for B",
+        0,
+        b_t,
+        Some((into_future, &[])),
+        &[("Output", u32_), ("IntoFuture", ready_u32)],
+        Vec::new(),
+    );
     let b_fn = fx.impl_fn(b_imp, "into_future", true, &[b_t], ready_u32);
 
     let req = fx.tuple_strukt("Req", 1, &[p0]);
@@ -84,7 +91,14 @@ fn world(ambiguous: bool) -> (Fx, Items) {
     let req_fn = fx.impl_fn(req_imp, "into_future", true, &[req_p0], ready_p0);
 
     if ambiguous {
-        let all = fx.imp("impl<T> IntoFuture for T", 1, p0, Some((into_future, &[])), &[("Output", u32_), ("IntoFuture", ready_u32)], Vec::new());
+        let all = fx.imp(
+            "impl<T> IntoFuture for T",
+            1,
+            p0,
+            Some((into_future, &[])),
+            &[("Output", u32_), ("IntoFuture", ready_u32)],
+            Vec::new(),
+        );
         fx.impl_fn(all, "into_future", true, &[p0], ready_u32);
     }
 
@@ -114,14 +128,20 @@ fn await_param(fx: &Fx, owner: ItemKey, out: PNode) -> Checked<'static> {
 /// The callee the record names at `e`, and its argument count.
 fn callee_at(c: &Checked<'_>, e: ExprId) -> Option<(ItemKey, usize)> {
     let i = c.callees.column::<0>().iter().position(|&x| x == e)?;
-    let args = c.types.view().list(c.callees.column::<2>()[i]).expect("a callee's arguments in the body's table");
+    let args = c
+        .types
+        .view()
+        .list(c.callees.column::<2>()[i])
+        .expect("a callee's arguments in the body's table");
     Some((c.callees.column::<1>()[i], args.len()))
 }
 
 /// The ADT the `.await` at `e` holds (`Checked::awaited_of`), if it is one.
 fn held_adt(c: &Checked<'_>, e: ExprId) -> Option<ItemKey> {
     let t = c.awaited_of(e)?;
-    let PNode::Adt(k, _) = c.types.view().node(t).expect("a held type in the body's table") else { return None };
+    let PNode::Adt(k, _) = c.types.view().node(t).expect("a held type in the body's table") else {
+        return None;
+    };
     Some(k)
 }
 
@@ -141,8 +161,16 @@ fn a_non_blanket_impl_is_selected_and_projected() {
     assert_eq!(codes(&c), Vec::new(), "no finding");
     let t = c.expr_ty.get(1).copied().expect("the .await's type");
     assert!(matches!(c.types.view().node(t), Ok(PNode::Uint(UintTy::U32))), "B.await is u32");
-    assert_eq!(held_adt(&c, ExprId(1)), Some(it.ready), "the held future is Ready<u32>, B's impl's IntoFuture");
-    assert_eq!(callee_at(&c, ExprId(1)), Some((it.b_fn, 0)), "the callee is B's impl's into_future, not the trait's");
+    assert_eq!(
+        held_adt(&c, ExprId(1)),
+        Some(it.ready),
+        "the held future is Ready<u32>, B's impl's IntoFuture"
+    );
+    assert_eq!(
+        callee_at(&c, ExprId(1)),
+        Some((it.b_fn, 0)),
+        "the callee is B's impl's into_future, not the trait's"
+    );
     std::println!("B.await: u32, holds Ready, calls B's into_future");
 }
 
@@ -157,7 +185,11 @@ fn a_generic_impl_is_selected_under_the_bodys_bounds() {
     let c = await_param(&fx, it.go, PNode::Param(0));
     assert_eq!(codes(&c), Vec::new(), "no finding");
     assert_eq!(held_adt(&c, ExprId(1)), Some(it.ready), "the held future is Ready<U>");
-    assert_eq!(callee_at(&c, ExprId(1)), Some((it.req_fn, 1)), "the callee is Req's impl's into_future at [U]");
+    assert_eq!(
+        callee_at(&c, ExprId(1)),
+        Some((it.req_fn, 1)),
+        "the callee is Req's impl's into_future at [U]"
+    );
     std::println!("Req<U>.await: holds Ready, calls Req's into_future<U>");
 }
 
@@ -235,7 +267,14 @@ fn launch_world(node_n: PNode) -> (Fx, [ItemKey; 2]) {
     let n = fx.ty(node_n);
     let eng_t = fx.adt(eng, &[]);
     let node = fx.adt(handle, &[n, u32_]);
-    fx.imp("impl Launch<u8> for Eng", 0, eng_t, Some((launch, &[u8_])), &[("Node", node)], Vec::new());
+    fx.imp(
+        "impl Launch<u8> for Eng",
+        0,
+        eng_t,
+        Some((launch, &[u8_])),
+        &[("Node", node)],
+        Vec::new(),
+    );
 
     let fut_t = fx.adt(fut, &[eng_t, u8_, u16_]);
     let unit = fx.unit();
@@ -269,17 +308,36 @@ fn await_into_let(fx: &Fx, owner: ItemKey) -> Checked<'static> {
 fn an_impl_parameter_only_a_projection_binding_names_is_decided_at_await() {
     let (fx, [user, fut_fn]) = launch_world(PNode::Uint(UintTy::U16));
     let c = await_into_let(&fx, user);
-    assert_eq!(codes(&c), Vec::new(), "ORACLE: `A` is decided by `L: Launch<T, Node = Handle<N, A>>`: {:?}", c.diags);
-    assert_eq!(callee_at(&c, ExprId(1)), Some((fut_fn, 4)), "the callee is Fut's impl's into_future at four arguments");
+    assert_eq!(
+        codes(&c),
+        Vec::new(),
+        "ORACLE: `A` is decided by `L: Launch<T, Node = Handle<N, A>>`: {:?}",
+        c.diags
+    );
+    assert_eq!(
+        callee_at(&c, ExprId(1)),
+        Some((fut_fn, 4)),
+        "the callee is Fut's impl's into_future at four arguments"
+    );
     let i = c.callees.column::<0>().iter().position(|&x| x == ExprId(1)).expect("the .await's row");
     let args = c.types.view().list(c.callees.column::<2>()[i]).expect("the callee's arguments");
-    assert!(matches!(c.types.view().node(args[3]), Ok(PNode::Uint(UintTy::U32))), "A = u32: {:?}", c.types.view().node(args[3]));
+    assert!(
+        matches!(c.types.view().node(args[3]), Ok(PNode::Uint(UintTy::U32))),
+        "A = u32: {:?}",
+        c.types.view().node(args[3])
+    );
 
     let (fx, [user, fut_fn]) = launch_world(PNode::Uint(UintTy::U64));
     let c = await_into_let(&fx, user);
     let got = codes(&c);
-    assert!(!got.is_empty(), "TWIN: `Handle<u64, u32>` is not `Handle<u16, A>`, yet the .await is clean");
-    assert!(got.iter().all(|&(code, _, _)| code != DiagCode::AnnotationsNeeded), "TWIN: a mismatch, not an undecided type: {got:?}");
+    assert!(
+        !got.is_empty(),
+        "TWIN: `Handle<u64, u32>` is not `Handle<u16, A>`, yet the .await is clean"
+    );
+    assert!(
+        got.iter().all(|&(code, _, _)| code != DiagCode::AnnotationsNeeded),
+        "TWIN: a mismatch, not an undecided type: {got:?}"
+    );
     assert_ne!(callee_at(&c, ExprId(1)).map(|r| r.0), Some(fut_fn), "TWIN: no impl is selected");
     std::println!("Fut.await: A = u32 by the projection binding");
 }
@@ -379,14 +437,21 @@ fn into_future_impl_where_clauses_are_recorded_in_selected() {
     let c = check_body(&world_fx, &b, f_req, root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "f_req clean: {:?}", c.diags);
     assert_eq!(callee_at(&c, e1), Some((req_fn, 1)));
-    assert!(c.selected_at(e1).is_empty(), "no Self::IntoFuture signature alias -> selected_at empty");
+    assert!(
+        c.selected_at(e1).is_empty(),
+        "no Self::IntoFuture signature alias -> selected_at empty"
+    );
     let rows = c.call_selections(e1);
     assert!(
-        rows.iter().any(|r| r.trait_ == into_future && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == req_imp)),
+        rows.iter().any(|r| r.trait_ == into_future
+            && r.name.is_none()
+            && matches!(r.selected, Selected::Impl { imp, .. } if imp == req_imp)),
         "expected IntoFuture impl row at .await: {rows:?}"
     );
     assert!(
-        rows.iter().any(|r| r.trait_ == marker && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == marker_ref)),
+        rows.iter().any(|r| r.trait_ == marker
+            && r.name.is_none()
+            && matches!(r.selected, Selected::Impl { imp, .. } if imp == marker_ref)),
         "expected Marker where-clause impl row at .await: {rows:?}"
     );
 
@@ -399,10 +464,16 @@ fn into_future_impl_where_clauses_are_recorded_in_selected() {
     assert_eq!(proj_rows.len(), 1, "expected one Self::IntoFuture projection row: {proj_rows:?}");
     assert_eq!(proj_rows[0].trait_, into_future);
     assert_eq!(proj_rows[0].name, Some(Name::of("IntoFuture")));
-    assert!(matches!(proj_rows[0].selected, Selected::Impl { imp, .. } if imp == self_ret_imp), "{:?}", proj_rows[0]);
+    assert!(
+        matches!(proj_rows[0].selected, Selected::Impl { imp, .. } if imp == self_ret_imp),
+        "{:?}",
+        proj_rows[0]
+    );
     let all_rows = c.call_selections(e1);
     assert!(
-        all_rows.iter().any(|r| r.trait_ == marker && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == marker_ref)),
+        all_rows.iter().any(|r| r.trait_ == marker
+            && r.name.is_none()
+            && matches!(r.selected, Selected::Impl { imp, .. } if imp == marker_ref)),
         "expected Marker where-clause impl row alongside Self::IntoFuture: {all_rows:?}"
     );
 
@@ -418,6 +489,13 @@ fn into_future_impl_where_clauses_are_recorded_in_selected() {
     let c = await_param(&fx, it.wait, PNode::Uint(UintTy::U32));
     assert!(c.diags.is_empty());
     let wait_rows = c.call_selections(ExprId(1));
-    assert_eq!(wait_rows.len(), 1, "CONTROL: B.await (ADT with no impl where-clauses) records only its IntoFuture impl row: {wait_rows:?}");
-    assert!(wait_rows[0].name.is_none() && matches!(wait_rows[0].selected, Selected::Impl { .. }), "{wait_rows:?}");
+    assert_eq!(
+        wait_rows.len(),
+        1,
+        "CONTROL: B.await (ADT with no impl where-clauses) records only its IntoFuture impl row: {wait_rows:?}"
+    );
+    assert!(
+        wait_rows[0].name.is_none() && matches!(wait_rows[0].selected, Selected::Impl { .. }),
+        "{wait_rows:?}"
+    );
 }

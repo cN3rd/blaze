@@ -13,7 +13,9 @@
 //! equal second counted `twice`, other bytes refused. CONTROL: the planted "second write wins"
 //! (`OncePlant::SecondWins`) is caught.
 
-use super::engine_check_tests::{TestWorld, engine_opts, entries, opts, stdout_world as stdout, write_world as write};
+use super::engine_check_tests::{
+    TestWorld, engine_opts, entries, opts, stdout_world as stdout, write_world as write,
+};
 use super::{SHELF_CFG, engine_check, graph, toolchain};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,37 +87,79 @@ pub(super) fn module_reads(io: &TestWorld, physical: &str, slot: &str, text: &st
 
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
-        let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("stored answer").expect("valid pointer");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("open answer").expect("read answer");
+        let pointer = crate::engine_answer::load_pointer(store, &root)
+            .expect("read pointer")
+            .expect("stored answer")
+            .expect("valid pointer");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root)
+            .expect("open answer")
+            .expect("read answer");
         let rows = &kept.answer.rows;
         let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
-        let planned: BTreeSet<_> = outline.items().iter()
+        let planned: BTreeSet<_> = outline
+            .items()
+            .iter()
             .filter(|item| crate::signature::is_signature_entry(&outline, item))
-            .map(|item| crate::signature::signature_name(crate::signature::file_subject(physical), &outline, item, text))
+            .map(|item| {
+                crate::signature::signature_name(
+                    crate::signature::file_subject(physical),
+                    &outline,
+                    item,
+                    text,
+                )
+            })
             .collect();
-        let in_slot: BTreeSet<_> = rows.iter().filter(|(name, row)| name.kind == Kind::Signature && row.file == Name::file(slot.as_bytes())).map(|(name, _)| *name).collect();
-        assert_eq!(in_slot, planned, "Signature rows in {slot} must have the covering names of the entries in {physical}");
+        let in_slot: BTreeSet<_> = rows
+            .iter()
+            .filter(|(name, row)| {
+                name.kind == Kind::Signature && row.file == Name::file(slot.as_bytes())
+            })
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(
+            in_slot, planned,
+            "Signature rows in {slot} must have the covering names of the entries in {physical}"
+        );
         assert!(!planned.is_empty());
 
         let mut owners = BTreeMap::new();
         for (name, row) in rows.iter().filter(|(name, _)| name.kind == Kind::Signature) {
             assert!(!row.failed && row.findings == 0, "signature {name} failed");
-            let held = store.get(kept.records[name]).expect("open signature record").expect("stored signature");
-            let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(held.bytes).expect("read signature record") else { panic!("expected a whole Signature record") };
+            let held = store
+                .get(kept.records[name])
+                .expect("open signature record")
+                .expect("stored signature");
+            let blaze_drive::record::Stored::Whole(view) =
+                blaze_drive::record::open(held.bytes).expect("read signature record")
+            else {
+                panic!("expected a whole Signature record")
+            };
             crate::engine_seeds::each_run(view.payload, &mut |tag, cell, at, len| {
                 let frozen = FrozenHead::read(&view.payload[at..at + len]).expect("frozen run");
                 assert_eq!(tag, want_bytes(frozen.want()).as_slice());
                 let cell = blaze_drive::cells::Cell(cell.try_into().expect("cell width"));
-                assert!(row.defines.contains(&(cell, frozen.meaning())), "the run agrees with the row's definition");
+                assert!(
+                    row.defines.contains(&(cell, frozen.meaning())),
+                    "the run agrees with the row's definition"
+                );
                 let id = CellId { of: *name, cell };
-                assert!(owners.insert(id, tag[1..9].try_into().expect("unit prefix")).is_none(), "duplicate run for {id:?}");
-            }).expect("whole frozen runs");
+                assert!(
+                    owners.insert(id, tag[1..9].try_into().expect("unit prefix")).is_none(),
+                    "duplicate run for {id:?}"
+                );
+            })
+            .expect("whole frozen runs");
         }
         let mut readers = BTreeMap::new();
-        for (name, row) in rows.iter().filter(|(name, _)| matches!(name.kind, Kind::BodyCheck | Kind::Signature)) {
+        for (name, row) in
+            rows.iter().filter(|(name, _)| matches!(name.kind, Kind::BodyCheck | Kind::Signature))
+        {
             let mut reads = BTreeSet::new();
             for &(id, digest) in row.reads.iter().filter(|(id, _)| id.of.kind == Kind::Signature) {
-                assert!(rows[&id.of].defines.contains(&(id.cell, digest)), "{name} read the defined digest of {id:?}");
+                assert!(
+                    rows[&id.of].defines.contains(&(id.cell, digest)),
+                    "{name} read the defined digest of {id:?}"
+                );
                 assert!(owners.contains_key(&id), "{name} read {id:?} with no stored run");
                 reads.insert(id);
             }
@@ -124,48 +168,94 @@ pub(super) fn module_reads(io: &TestWorld, physical: &str, slot: &str, text: &st
 
         // Both b units depend on the same ordinary library of a. The other unit rooted at
         // a/src/lib.rs is a's test harness. This labels owners independently of the run tags.
-        let graph = store.get(kept.records[&Name::unit_graph()]).expect("open graph").expect("stored graph");
-        let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(graph.bytes).expect("read graph") else { panic!("expected a whole unit graph") };
-        let list = crate::graph_payload::sections(view.payload).expect("graph sections").crates().expect("crate list").expect("workspace members");
-        let members = |path: &'static str| (0..list.len()).filter(|&at| list.member(at) && list.root(at).strip_prefix("/0/") == Some(path)).collect::<std::vec::Vec<_>>();
+        let graph = store
+            .get(kept.records[&Name::unit_graph()])
+            .expect("open graph")
+            .expect("stored graph");
+        let blaze_drive::record::Stored::Whole(view) =
+            blaze_drive::record::open(graph.bytes).expect("read graph")
+        else {
+            panic!("expected a whole unit graph")
+        };
+        let list = crate::graph_payload::sections(view.payload)
+            .expect("graph sections")
+            .crates()
+            .expect("crate list")
+            .expect("workspace members");
+        let members = |path: &'static str| {
+            (0..list.len())
+                .filter(|&at| list.member(at) && list.root(at).strip_prefix("/0/") == Some(path))
+                .collect::<std::vec::Vec<_>>()
+        };
         let a = members("a/src/lib.rs");
         let b = members("b/src/lib.rs");
         assert_eq!((a.len(), b.len()), (2, 2), "each crate has library and test units");
-        let dep = |at| list.deps_named(at).find(|(alias, _)| *alias == "a").expect("b depends on a").1;
+        let dep =
+            |at| list.deps_named(at).find(|(alias, _)| *alias == "a").expect("b depends on a").1;
         let library = dep(b[0]);
         assert_eq!(library, dep(b[1]));
         assert!(a.contains(&library));
         let test = *a.iter().find(|&&at| at != library).expect("a's test unit");
-        ModuleReads { owners, readers, a_library: list.key(library).prefix(), a_test: list.key(test).prefix() }
+        ModuleReads {
+            owners,
+            readers,
+            a_library: list.key(library).prefix(),
+            a_test: list.key(test).prefix(),
+        }
     })
 }
 
 pub(super) fn fixture_body(path: &str, text: &str, word: &str) -> Name {
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
-    let item = outline.items().iter().find(|item| item.name.is_some_and(|name| item.text(text, name) == word)).expect("fixture reader");
+    let item = outline
+        .items()
+        .iter()
+        .find(|item| item.name.is_some_and(|name| item.text(text, name) == word))
+        .expect("fixture reader");
     crate::work::body_name(Name::file(path.as_bytes()), &outline, item, text)
 }
 
 pub(super) fn fixture_signature(path: &str, text: &str, word: &str) -> Name {
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
-    let item = outline.items().iter().find(|item| crate::signature::is_signature_entry(&outline, item) && crate::item_name::shown_name(item, text).starts_with(word)).expect("fixture head");
+    let item = outline
+        .items()
+        .iter()
+        .find(|item| {
+            crate::signature::is_signature_entry(&outline, item)
+                && crate::item_name::shown_name(item, text).starts_with(word)
+        })
+        .expect("fixture head");
     crate::signature::signature_name(crate::signature::file_subject(path), &outline, item, text)
 }
 
 impl ModuleReads {
     pub(super) fn check_read(&self, reader: Name, entry: Name, owner: [u8; 8]) {
-        let prefixes: BTreeSet<_> = self.readers[&reader].iter().filter(|id| id.of == entry).map(|id| self.owners[id]).collect();
-        assert_eq!(prefixes, [owner].into_iter().collect(), "{reader} imports {entry} from its defining unit");
+        let prefixes: BTreeSet<_> = self.readers[&reader]
+            .iter()
+            .filter(|id| id.of == entry)
+            .map(|id| self.owners[id])
+            .collect();
+        assert_eq!(
+            prefixes,
+            [owner].into_iter().collect(),
+            "{reader} imports {entry} from its defining unit"
+        );
     }
 }
 
-pub(super) fn module_checked(io: &TestWorld, units: HeadUnits, listings: ListingsPlant) -> engine_check::Checked {
+pub(super) fn module_checked(
+    io: &TestWorld,
+    units: HeadUnits,
+    listings: ListingsPlant,
+) -> engine_check::Checked {
     let mut o = opts(io, 2, true);
     // The directory fixtures use ADTs. Their borrow checks need core's Copy and Drop facts.
-    let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG);
+    let (id, files) =
+        blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG);
     for (name, bytes) in files {
         let path = io.home().join(toolchain::SHELF).join(name);
-        std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
+        std::fs::create_dir_all(path.parent().expect("a shelf file has a parent"))
+            .expect("create fixture shelf");
         std::fs::write(path, bytes).expect("write fixture shelf");
     }
     o.toolchain = id;
@@ -176,7 +266,11 @@ pub(super) fn module_checked(io: &TestWorld, units: HeadUnits, listings: Listing
 
 pub(super) fn clean_module(checked: &engine_check::Checked) {
     assert_eq!(checked.seeds.bodies.refused, 0, "{:?}", checked.bodies.0);
-    assert!(checked.bodies.1 >= 3, "at least the three reader bodies checked clean: {:?}", checked.bodies.0);
+    assert!(
+        checked.bodies.1 >= 3,
+        "at least the three reader bodies checked clean: {:?}",
+        checked.bodies.0
+    );
     assert!(checked.bodies.0.is_empty(), "{:?}", checked.bodies.0);
     assert_ne!(checked.status, 1);
 }
@@ -184,8 +278,15 @@ pub(super) fn clean_module(checked: &engine_check::Checked) {
 pub(super) fn path_plant_refused(checked: &engine_check::Checked, slot: &str, physical: &str) {
     assert!(checked.seeds.bodies.refused > 0);
     let slot_name = format!("(slot `{slot}`, {})", Name::file(slot.as_bytes()));
-    assert!(checked.bodies.0.iter().any(|note| note.contains("its entry has no head task record") && note.contains("Signature(") &&
-        note.contains(physical) && note.contains(&slot_name) && note.contains("requested defining unit")), "{:?}", checked.bodies.0);
+    assert!(
+        checked.bodies.0.iter().any(|note| note.contains("its entry has no head task record")
+            && note.contains("Signature(")
+            && note.contains(physical)
+            && note.contains(&slot_name)
+            && note.contains("requested defining unit")),
+        "{:?}",
+        checked.bodies.0
+    );
 }
 
 #[test]
@@ -198,7 +299,9 @@ fn directory_module_heads_use_the_planned_signature() {
         ("a/src/storage.rs", "a/src/storage.rs", "pub mod storage;", "storage"),
     ] {
         let a_lib = format!("{declaration}\npub fn local() -> u8 {{ {module}::read() }}\n");
-        let b_lib = format!("pub fn dependent() -> u8 {{ a::{module}::read() }}\n#[cfg(test)] pub fn dependent_test() -> u8 {{ a::{module}::read() + a::{module}::N }}\n");
+        let b_lib = format!(
+            "pub fn dependent() -> u8 {{ a::{module}::read() }}\n#[cfg(test)] pub fn dependent_test() -> u8 {{ a::{module}::read() + a::{module}::N }}\n"
+        );
         for listings in [ListingsPlant::Rule, ListingsPlant::SlotSignature] {
             let io = module_members(physical, DIRECTORY_ITEMS, &a_lib, &b_lib);
             if module == "x::y" {
@@ -212,13 +315,20 @@ fn directory_module_heads_use_the_planned_signature() {
             clean_module(&checked);
             let reads = module_reads(&io, physical, slot, DIRECTORY_ITEMS);
             let read = fixture_signature(physical, DIRECTORY_ITEMS, "read");
-            for (file, text, word) in [("a/src/lib.rs", a_lib.as_str(), "local"), ("b/src/lib.rs", b_lib.as_str(), "dependent"), ("b/src/lib.rs", b_lib.as_str(), "dependent_test")] {
+            for (file, text, word) in [
+                ("a/src/lib.rs", a_lib.as_str(), "local"),
+                ("b/src/lib.rs", b_lib.as_str(), "dependent"),
+                ("b/src/lib.rs", b_lib.as_str(), "dependent_test"),
+            ] {
                 reads.check_read(fixture_body(file, text, word), read, reads.a_library);
             }
             for word in ["Storage", "Value", "impl Storage", "number", "N", "read"] {
                 // A trait method belongs to the trait's entry. Its impl method has its own.
                 let entry = fixture_signature(physical, DIRECTORY_ITEMS, word);
-                assert!(reads.owners.keys().any(|id| id.of == entry), "{physical}: {word} has a frozen head");
+                assert!(
+                    reads.owners.keys().any(|id| id.of == entry),
+                    "{physical}: {word} has a frozen head"
+                );
             }
         }
     }
@@ -249,7 +359,10 @@ fn a_head_selecting_a_trait_constant_reads_the_dependency_head_cells() {
         reads.check_read(take, fixture_signature(PATH, WIDTH, name), reads.a_library);
     }
     let caller = fixture_body("b/src/lib.rs", READER, "caller");
-    assert!(reads.readers[&caller].iter().any(|id| id.of == take), "caller must read take's frozen signature");
+    assert!(
+        reads.readers[&caller].iter().any(|id| id.of == take),
+        "caller must read take's frozen signature"
+    );
     println!("caller reads take with length 3; take reads the library heads of Marker and Width");
 }
 
@@ -263,7 +376,9 @@ struct Said {
 
 impl Said {
     fn same_answer(&self, other: &Said) -> bool {
-        self.ids == other.ids && self.lines == other.lines && self.checked.status == other.checked.status
+        self.ids == other.ids
+            && self.lines == other.lines
+            && self.checked.status == other.checked.status
     }
 
     fn once(&self) -> OnceCounts {
@@ -283,7 +398,11 @@ fn request(io: &TestWorld, fresh: bool, sources: Sources, units: HeadUnits) -> S
     let before = stdout(io).len();
     let (ids, checked) = engine_opts(io, o);
     let text = stdout(io).split_off(before);
-    let mut lines: std::vec::Vec<std::string::String> = text.lines().filter(|l| l.contains("error[") || l.contains("warning[") || l.starts_with("note:")).map(str::to_owned).collect();
+    let mut lines: std::vec::Vec<std::string::String> = text
+        .lines()
+        .filter(|l| l.contains("error[") || l.contains("warning[") || l.starts_with("note:"))
+        .map(str::to_owned)
+        .collect();
     lines.sort_unstable();
     Said { ids, lines, checked }
 }
@@ -302,7 +421,11 @@ impl OnceCounts {
     pub(crate) fn observe_unit_reads(task: Name, unit: [u8; 8], reads: &[CellId]) {
         UNIT_READS.with_borrow_mut(|active| {
             if let Some(all) = active {
-                assert!(reads.windows(2).all(|pair| pair[0] < pair[1]), "unsorted or duplicate unit reads for {task:?}, unit {:016x}", u64::from_be_bytes(unit));
+                assert!(
+                    reads.windows(2).all(|pair| pair[0] < pair[1]),
+                    "unsorted or duplicate unit reads for {task:?}, unit {:016x}",
+                    u64::from_be_bytes(unit)
+                );
                 all.entry((task, unit)).or_default().push(reads.iter().copied().collect());
             }
         });
@@ -314,7 +437,6 @@ fn observed_request(io: &TestWorld, sources: Sources, units: HeadUnits) -> (Said
     let said = request(io, false, sources, units);
     (said, UNIT_READS.take().expect("observing this request"))
 }
-
 
 /// The cold Job answer supplies the row size and labels. The task/unit pairs come from the
 /// fixture's outlines and unit graph, independently of which lists the observer received.
@@ -335,29 +457,53 @@ impl HeadRows {
 
         super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
             let root = crate::engine_answer::root_name(opts.place.checkout);
-            let pointer = crate::engine_answer::load_pointer(store, &root).expect("open the cold pointer").expect("a cold answer").expect("read its pointer");
-            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("open the cold pages").expect("read the cold rows");
-            let longest = kept.answer.rows.iter()
+            let pointer = crate::engine_answer::load_pointer(store, &root)
+                .expect("open the cold pointer")
+                .expect("a cold answer")
+                .expect("read its pointer");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root)
+                .expect("open the cold pages")
+                .expect("read the cold rows");
+            let longest = kept
+                .answer
+                .rows
+                .iter()
                 .filter(|(name, _)| name.kind == Kind::Signature)
                 .map(|(_, row)| row.reads.len())
-                .max().expect("cold Signature rows");
+                .max()
+                .expect("cold Signature rows");
             let mut rows = Self {
-                longest, expected: BTreeSet::new(), lang_by_unit: BTreeMap::new(), head_units: BTreeMap::new(),
-                expansions: BTreeMap::new(), owners: BTreeMap::new(), parts: BTreeMap::new(),
+                longest,
+                expected: BTreeSet::new(),
+                lang_by_unit: BTreeMap::new(),
+                head_units: BTreeMap::new(),
+                expansions: BTreeMap::new(),
+                owners: BTreeMap::new(),
+                parts: BTreeMap::new(),
             };
 
             // The graph distinguishes units of the same crate. Its crate keys also let us
             // name fine cells (including absent Lang and binding lookups) by their real keys.
             let graph = kept.records[&Name::unit_graph()];
-            let held = store.get(graph).expect("open the unit graph").expect("the stored unit graph");
-            let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(held.bytes).expect("read the unit graph") else {
+            let held =
+                store.get(graph).expect("open the unit graph").expect("the stored unit graph");
+            let blaze_drive::record::Stored::Whole(view) =
+                blaze_drive::record::open(held.bytes).expect("read the unit graph")
+            else {
                 panic!("expected a whole unit graph");
             };
-            let list = crate::graph_payload::sections(view.payload).expect("the graph sections").crates().expect("the crate list reads").expect("the fixture has crates");
+            let list = crate::graph_payload::sections(view.payload)
+                .expect("the graph sections")
+                .crates()
+                .expect("the crate list reads")
+                .expect("the fixture has crates");
             for at in 0..list.len() {
                 let key = list.key(at);
                 let scope = blaze_drive::key::crate_scope_name(&key);
-                rows.owners.insert(scope, format!("{}@{:016x}", list.name(at), u64::from_be_bytes(key.prefix())));
+                rows.owners.insert(
+                    scope,
+                    format!("{}@{:016x}", list.name(at), u64::from_be_bytes(key.prefix())),
+                );
                 for &(path, text) in files {
                     if list.member(at) && list.root(at).strip_prefix("/0/") == Some(path) {
                         rows.label_member(key, path, text);
@@ -365,7 +511,9 @@ impl HeadRows {
                 }
             }
             // Only a cell the Signature row actually defines can stand for frozen bytes.
-            rows.head_units.retain(|id, _| kept.answer.rows[&id.of].defines.iter().any(|(cell, _)| *cell == id.cell));
+            rows.head_units.retain(|id, _| {
+                kept.answer.rows[&id.of].defines.iter().any(|(cell, _)| *cell == id.cell)
+            });
             rows
         })
     }
@@ -399,7 +547,9 @@ impl HeadRows {
             part(NameCell::Whole { krate, section }, format!("Whole({section:?})"));
         }
         // A path can read a binding absent from this crate, including an extern crate name.
-        let words = [A_LIB, B_LIB].into_iter().flat_map(|source| source.split(|c: char| !c.is_alphanumeric() && c != '_'));
+        let words = [A_LIB, B_LIB]
+            .into_iter()
+            .flat_map(|source| source.split(|c: char| !c.is_alphanumeric() && c != '_'));
         for word in words.filter(|word| !word.is_empty()).collect::<BTreeSet<_>>() {
             for ns in blaze_surface::Namespace::ALL {
                 let name = blaze_scope::cell_key::cell_key(ns, word);
@@ -409,32 +559,54 @@ impl HeadRows {
         let file = Name::file(path.as_bytes());
         self.owners.insert(file, path.into());
         let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
-        for item in outline.items().iter().filter(|item| crate::signature::is_signature_entry(&outline, item)) {
+        for item in outline
+            .items()
+            .iter()
+            .filter(|item| crate::signature::is_signature_entry(&outline, item))
+        {
             let word = crate::item_name::shown_name(item, text);
             let name = crate::signature::signature_name(file.subject, &outline, item, text);
             self.expected.insert((name, krate));
             self.owners.insert(name, format!("{path}::{word}"));
             // The top-level fixtures have no duplicate names or calls.
             let tag = format!("{:?}", item.kind());
-            let key = blaze_scope::task::key_of(key, module, &tag, item.name.map_or("", |range| item.text(text, range)), 0);
+            let key = blaze_scope::task::key_of(
+                key,
+                module,
+                &tag,
+                item.name.map_or("", |range| item.text(text, range)),
+                0,
+            );
             let want = match item.kind() {
                 blaze_surface::ItemKind::Struct => Want::Adt(key),
                 blaze_surface::ItemKind::Function => Want::Fn(key),
                 blaze_surface::ItemKind::TypeAlias => Want::Head(key),
                 blaze_surface::ItemKind::MacroCall => {
                     let expansion = NameCell::Expansion { call: key };
-                    self.expansions.insert((name, krate), CellId { of: scope, cell: blaze_drive::cells::Cell(expansion.key()) });
+                    self.expansions.insert(
+                        (name, krate),
+                        CellId { of: scope, cell: blaze_drive::cells::Cell(expansion.key()) },
+                    );
                     part(expansion, format!("Expansion({word})"));
                     continue;
                 }
                 kind => panic!("unexpected fixture signature {kind:?} at {path}::{word}"),
             };
-            let cell = crate::engine_heads::head_cell(want, module, word, None, crate::engine_tasks::WHOLE);
+            let cell = crate::engine_heads::head_cell(
+                want,
+                module,
+                word,
+                None,
+                crate::engine_tasks::WHOLE,
+            );
             self.head_units.insert(CellId { of: name, cell }, krate);
             for (cell, kind) in [
-                (NameCell::Item { key }, "Item"), (NameCell::Members { owner: key }, "Members"),
-                (NameCell::MemberOf { member: key }, "MemberOf"), (NameCell::VariantOf { variant: key }, "VariantOf"),
-                (NameCell::Variants { owner: key }, "Variants"), (NameCell::Beginning { first: first_16(key) }, "Beginning"),
+                (NameCell::Item { key }, "Item"),
+                (NameCell::Members { owner: key }, "Members"),
+                (NameCell::MemberOf { member: key }, "MemberOf"),
+                (NameCell::VariantOf { variant: key }, "VariantOf"),
+                (NameCell::Variants { owner: key }, "Variants"),
+                (NameCell::Beginning { first: first_16(key) }, "Beginning"),
             ] {
                 part(cell, format!("{kind}({word})"));
             }
@@ -442,7 +614,10 @@ impl HeadRows {
     }
 
     fn owner(&self, name: Name) -> Label {
-        self.owners.get(&name).cloned().unwrap_or_else(|| format!("{:?}@{}", name.kind, name.subject))
+        self.owners
+            .get(&name)
+            .cloned()
+            .unwrap_or_else(|| format!("{:?}@{}", name.kind, name.subject))
     }
 
     fn describe(&self, id: CellId) -> Label {
@@ -459,12 +634,28 @@ impl HeadRows {
 }
 
 fn check_counts(rows: &HeadRows, sources: Sources, units: &UnitReads, counts: OnceCounts) {
-    assert_eq!(units.keys().copied().collect::<BTreeSet<_>>(), rows.expected, "{sources:?} cold task/unit coverage");
+    assert_eq!(
+        units.keys().copied().collect::<BTreeSet<_>>(),
+        rows.expected,
+        "{sources:?} cold task/unit coverage"
+    );
     let lengths = units.values().flatten().map(ReadSet::len);
     let most = lengths.clone().max().expect("the fixture has head tasks");
-    assert_eq!(most, usize::try_from(counts.read_most).expect("head count fits"), "{sources:?} longest unit list");
-    assert_eq!(lengths.clone().count(), usize::try_from(counts.read_lists).expect("list count fits"), "{sources:?} unit lists counted");
-    assert_eq!(lengths.map(|n| u64::try_from(n).expect("cell count fits")).sum::<u64>(), counts.read_cells, "{sources:?} total cells counted");
+    assert_eq!(
+        most,
+        usize::try_from(counts.read_most).expect("head count fits"),
+        "{sources:?} longest unit list"
+    );
+    assert_eq!(
+        lengths.clone().count(),
+        usize::try_from(counts.read_lists).expect("list count fits"),
+        "{sources:?} unit lists counted"
+    );
+    assert_eq!(
+        lengths.map(|n| u64::try_from(n).expect("cell count fits")).sum::<u64>(),
+        counts.read_cells,
+        "{sources:?} total cells counted"
+    );
 }
 
 struct ReadDifference {
@@ -474,10 +665,17 @@ struct ReadDifference {
     missing: ReadSet,
 }
 
-fn read_difference(rows: &HeadRows, head: &UnitReads, (task, _unit): TaskUnit, h: &ReadSet, j: &ReadSet) -> ReadDifference {
+fn read_difference(
+    rows: &HeadRows,
+    head: &UnitReads,
+    (task, _unit): TaskUnit,
+    h: &ReadSet,
+    j: &ReadSet,
+) -> ReadDifference {
     // reads_from stops at HeadAt::Cell for another entry in the same crate. The fixture's
     // head_cell includes the unit prefix. Neither an Item lookup nor a file HEADS read qualifies.
-    let cutoffs: ReadSet = j.iter().copied().filter(|id| id.of != task && rows.head_units.contains_key(id)).collect();
+    let cutoffs: ReadSet =
+        j.iter().copied().filter(|id| id.of != task && rows.head_units.contains_key(id)).collect();
     let unexpected = j.difference(h).filter(|id| !cutoffs.contains(*id)).copied().collect();
     let mut missing = ReadSet::new();
     let mut witnesses = ReadSet::new();
@@ -500,8 +698,17 @@ fn read_difference(rows: &HeadRows, head: &UnitReads, (task, _unit): TaskUnit, h
     ReadDifference { cutoffs, witnesses, unexpected, missing }
 }
 
-fn compare_unit_reads(rows: &HeadRows, head: &UnitReads, job: &UnitReads, head_most: u32, job_most: u32) {
-    println!("head reads: longest stored Job row {}, longest single unit: Head {head_most}, Job {job_most}", rows.longest);
+fn compare_unit_reads(
+    rows: &HeadRows,
+    head: &UnitReads,
+    job: &UnitReads,
+    head_most: u32,
+    job_most: u32,
+) {
+    println!(
+        "head reads: longest stored Job row {}, longest single unit: Head {head_most}, Job {job_most}",
+        rows.longest
+    );
     let mut tasks = BTreeSet::new();
     let mut with_cutoff = BTreeSet::new();
     let mut compared = 0;
@@ -514,7 +721,11 @@ fn compare_unit_reads(rows: &HeadRows, head: &UnitReads, job: &UnitReads, head_m
         let head_lists = &head[&(task, unit)];
         let name = rows.owner(task);
         let prefix = u64::from_be_bytes(unit);
-        assert_eq!(head_lists.len(), job_lists.len(), "{name}, unit {prefix:016x}: number of entries");
+        assert_eq!(
+            head_lists.len(),
+            job_lists.len(),
+            "{name}, unit {prefix:016x}: number of entries"
+        );
         for (entry, (h, j)) in head_lists.iter().zip(job_lists).enumerate() {
             compared += 1;
             let at = format!("{name}, unit {prefix:016x}, entry {}", entry + 1);
@@ -536,18 +747,27 @@ fn compare_unit_reads(rows: &HeadRows, head: &UnitReads, job: &UnitReads, head_m
             let omitted = h.difference(j).count();
             if omitted > largest {
                 largest = omitted;
-                let behind: std::vec::Vec<_> = diff.witnesses.iter().map(|id| rows.describe(*id)).collect();
+                let behind: std::vec::Vec<_> =
+                    diff.witnesses.iter().map(|id| rows.describe(*id)).collect();
                 largest_at = format!("{at}, behind {behind:?}, {} uncovered", diff.missing.len());
             }
             for id in diff.unexpected {
                 violations.push(format!("{at}: unexpected Job-only {}", rows.describe(id)));
             }
             for id in diff.missing {
-                violations.push(format!("{at}: missing {} outside any same-crate Job cutoff", rows.describe(id)));
+                violations.push(format!(
+                    "{at}: missing {} outside any same-crate Job cutoff",
+                    rows.describe(id)
+                ));
             }
         }
     }
-    println!("head reads: {} tasks compared ({} task/unit pairs, {compared} entries), {} tasks with a cutoff ({cut_entries} entries), largest Head-only set {largest}: {largest_at}", tasks.len(), job.len(), with_cutoff.len());
+    println!(
+        "head reads: {} tasks compared ({} task/unit pairs, {compared} entries), {} tasks with a cutoff ({cut_entries} entries), largest Head-only set {largest}: {largest_at}",
+        tasks.len(),
+        job.len(),
+        with_cutoff.len()
+    );
     assert!(violations.is_empty(), "cold head read violations:\n{}", violations.join("\n"));
 }
 
@@ -568,7 +788,14 @@ fn row(io: &TestWorld, name: &str, now: &Said) {
         now.same_answer(&fresh),
         entries(&now.checked)
     );
-    assert!(now.same_answer(&fresh), "row {name}: the answer after the edit is not a fresh check's: ids {:?} against {:?}, lines {:?} against {:?}", now.ids, fresh.ids, now.lines, fresh.lines);
+    assert!(
+        now.same_answer(&fresh),
+        "row {name}: the answer after the edit is not a fresh check's: ids {:?} against {:?}, lines {:?} against {:?}",
+        now.ids,
+        fresh.ids,
+        now.lines,
+        fresh.lines
+    );
 }
 
 /// The actual frozen runs, including each unit's record bytes. The row key and the
@@ -578,12 +805,25 @@ pub(super) fn frozen_runs(io: &TestWorld, task: Name) -> (blaze_drive::Key, std:
 
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
-        let pointer = crate::engine_answer::load_pointer(store, &root).expect("open pointer").expect("stored answer").expect("read pointer");
-        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("open pages").expect("read rows");
+        let pointer = crate::engine_answer::load_pointer(store, &root)
+            .expect("open pointer")
+            .expect("stored answer")
+            .expect("read pointer");
+        let (kept, _) = crate::engine_answer::load_answer(store, pointer.root)
+            .expect("open pages")
+            .expect("read rows");
         let row = &kept.answer.rows[&task];
-        assert!(!row.failed && row.findings == 0 && !row.defines.is_empty(), "the signature task produced its cells");
-        let held = store.get(kept.records[&task]).expect("open signature record").expect("stored signature");
-        let blaze_drive::record::Stored::Whole(view) = blaze_drive::record::open(held.bytes).expect("read signature record") else {
+        assert!(
+            !row.failed && row.findings == 0 && !row.defines.is_empty(),
+            "the signature task produced its cells"
+        );
+        let held = store
+            .get(kept.records[&task])
+            .expect("open signature record")
+            .expect("stored signature");
+        let blaze_drive::record::Stored::Whole(view) =
+            blaze_drive::record::open(held.bytes).expect("read signature record")
+        else {
             panic!("expected a whole Signature record");
         };
         assert!(!view.payload.is_empty(), "the signature has frozen runs");
@@ -607,13 +847,27 @@ fn each_head_is_frozen_once_and_its_readers_follow_its_meaning() {
     let (cold, job_units) = observed_request(&io, Sources::Job, HeadUnits::Each);
     let rows = HeadRows::cold(&io, &[("a/src/lib.rs", A_LIB), ("b/src/lib.rs", B_LIB)]);
     let fresh = request(&io, true, Sources::Job, HeadUnits::Each);
-    assert!(cold.same_answer(&fresh), "cold: the table's answer is not a fresh check's: {:?} against {:?}", cold.lines, fresh.lines);
-    assert!(cold.same_answer(&before), "cold: the table's answer is not a source a head's: {:?} against {:?}", cold.lines, before.lines);
+    assert!(
+        cold.same_answer(&fresh),
+        "cold: the table's answer is not a fresh check's: {:?} against {:?}",
+        cold.lines,
+        fresh.lines
+    );
+    assert!(
+        cold.same_answer(&before),
+        "cold: the table's answer is not a source a head's: {:?} against {:?}",
+        cold.lines,
+        before.lines
+    );
     let o = cold.once();
     assert!(o.cells > 0, "cold: the table holds no cell: {o:?}");
     // The floor: each cell frozen once; a race between two jobs that both missed a cell is the
     // only second freeze, and it is counted.
-    assert_eq!(o.frozen, o.cells + o.twice, "ORACLE: a cell was frozen more than once outside a race: {o:?}");
+    assert_eq!(
+        o.frozen,
+        o.cells + o.twice,
+        "ORACLE: a cell was frozen more than once outside a race: {o:?}"
+    );
     assert_eq!(o.reads_unequal, 0, "two freezes of one cell kept other reads: {o:?}");
     // (`Checked` holds no profile text: the table's profile line is read on the real run.)
     let b = before.once();
@@ -632,8 +886,14 @@ fn each_head_is_frozen_once_and_its_readers_follow_its_meaning() {
     check_counts(&rows, Sources::Head, &head_units, b);
     check_counts(&rows, Sources::Job, &job_units, o);
     compare_unit_reads(&rows, &head_units, &job_units, b.read_most, o.read_most);
-    assert!(o.read_mean() <= b.read_mean(), "ORACLE: the table's read lists are longer in the mean than a source a head's: {o:?} against {b:?}");
-    assert!(o.lowered <= b.lowered, "ORACLE: the table lowered more than a source a head: {o:?} against {b:?}");
+    assert!(
+        o.read_mean() <= b.read_mean(),
+        "ORACLE: the table's read lists are longer in the mean than a source a head's: {o:?} against {b:?}"
+    );
+    assert!(
+        o.lowered <= b.lowered,
+        "ORACLE: the table lowered more than a source a head: {o:?} against {b:?}"
+    );
     println!("heads once cold: {o:?}; {}", entries(&cold.checked));
 
     // A body-only edit in `a` leaves every head key alone.
@@ -644,10 +904,13 @@ fn each_head_is_frozen_once_and_its_readers_follow_its_meaning() {
 
     // Both edits replace the same three-byte type token. Word's reader is in its own
     // crate, where reads_from records the frozen head cell. Check that edge on the cold row.
-    let task = |path: &str| *rows.owners.iter().find(|(_, label)| label.as_str() == path).expect("fixture signature").0;
+    let task = |path: &str| {
+        *rows.owners.iter().find(|(_, label)| label.as_str() == path).expect("fixture signature").0
+    };
     let word = task("b/src/lib.rs::Word");
     let first = task("b/src/lib.rs::first");
-    assert!(job_units.iter().any(|(&(owner, _), lists)| owner == first && lists.iter().flatten().any(|id| id.of == word && rows.head_units.contains_key(id))));
+    assert!(job_units.iter().any(|(&(owner, _), lists)| owner == first
+        && lists.iter().flatten().any(|id| id.of == word && rows.head_units.contains_key(id))));
     let (original_key, original_bytes) = frozen_runs(&io, word);
     write(&io, "b/src/lib.rs", &B_LIB.replace("Word = u32", "Word = Num"));
     let (same, entered) = observed_request(&io, Sources::Job, HeadUnits::Each);
@@ -656,7 +919,10 @@ fn each_head_is_frozen_once_and_its_readers_follow_its_meaning() {
     assert_eq!(same_bytes, original_bytes, "Word must freeze byte-for-byte as u32");
     assert_eq!(same.heads(), 1);
     assert_eq!(same.checked.stages[Stage::Heads.index()].identical, 1);
-    assert_eq!(entered.keys().map(|&(name, _)| name).collect::<BTreeSet<_>>(), BTreeSet::from([word]));
+    assert_eq!(
+        entered.keys().map(|&(name, _)| name).collect::<BTreeSet<_>>(),
+        BTreeSet::from([word])
+    );
     assert_eq!(same.checked.stages[Stage::Bodies.index()].entered, 0);
     assert!(!same.lines.iter().any(|line| line.contains("error[types]")), "{:?}", same.lines);
     row(&io, "Word = Num (u32)", &same);
@@ -668,11 +934,16 @@ fn each_head_is_frozen_once_and_its_readers_follow_its_meaning() {
     assert_ne!(same_key, changed_key);
     assert_ne!(same_bytes, changed_bytes);
     assert!(entered.keys().any(|&(name, _)| name == first), "first's head reads Word");
-    assert!(changed.checked.because.iter().any(|(g, _)| g.stage == Stage::Heads && g.cause == "read moved" && g.definer == Some(word)));
+    assert!(changed.checked.because.iter().any(|(g, _)| g.stage == Stage::Heads
+        && g.cause == "read moved"
+        && g.definer == Some(word)));
     assert!(changed.checked.stages[Stage::Bodies.index()].entered > 0);
     assert!(
-        changed.lines.iter().any(|line| line.contains("b/src/lib.rs:") && line.contains("error[types]") && line.contains("found `u32`, expected `u16`")),
-        "first returns a u32 field where u16 is required: {:?}", changed.lines
+        changed.lines.iter().any(|line| line.contains("b/src/lib.rs:")
+            && line.contains("error[types]")
+            && line.contains("found `u32`, expected `u16`")),
+        "first returns a u32 field where u16 is required: {:?}",
+        changed.lines
     );
     row(&io, "Word = u16", &changed);
     println!("Word = u16: frozen bytes changed, first entered and reported E0308");
@@ -681,14 +952,19 @@ fn each_head_is_frozen_once_and_its_readers_follow_its_meaning() {
     write(&io, "a/src/lib.rs", A_LIB_FIELD);
     let field = request(&io, false, Sources::Job, HeadUnits::Each);
     row(&io, "a's struct gains a field", &field);
-    assert!(field.heads() >= 2, "ORACLE: `Point` gained a field and no head task of `b` that reads it was entered ({} entered)", field.heads());
+    assert!(
+        field.heads() >= 2,
+        "ORACLE: `Point` gained a field and no head task of `b` that reads it was entered ({} entered)",
+        field.heads()
+    );
 }
 
 /// CONTROL (rule 23). This call writes a macro definition, so its task reads the expansion
 /// record and freezes no head. Removing that Job read leaves no cutoff that can cover it.
 #[test]
 fn the_cutoff_oracle_catches_a_dropped_expansion_read() {
-    const LIB: &str = "macro_rules! later { () => { macro_rules! nothing { () => {}; } }; }\nlater!();\n";
+    const LIB: &str =
+        "macro_rules! later { () => { macro_rules! nothing { () => {}; } }; }\nlater!();\n";
     let fixture = || {
         let io = TestWorld::new();
         write(&io, "Cargo.toml", A_MANIFEST);
@@ -709,12 +985,23 @@ fn the_cutoff_oracle_catches_a_dropped_expansion_read() {
             for (h, j) in baseline.iter().zip(lists) {
                 assert!(h.contains(&expansion), "the call reads its expansion in {task_unit:?}");
                 let diff = read_difference(&rows, &head, task_unit, h, j);
-                assert!(diff.unexpected.is_empty() && diff.cutoffs.is_empty(), "{task_unit:?}: {units:?} adds a read or reaches another head");
+                assert!(
+                    diff.unexpected.is_empty() && diff.cutoffs.is_empty(),
+                    "{task_unit:?}: {units:?} adds a read or reaches another head"
+                );
                 if units == HeadUnits::NoExpansionReads {
-                    assert_eq!(diff.missing, ReadSet::from([expansion]), "the oracle must identify the dropped expansion");
+                    assert_eq!(
+                        diff.missing,
+                        ReadSet::from([expansion]),
+                        "the oracle must identify the dropped expansion"
+                    );
                     println!("cutoff control caught missing {}", rows.describe(expansion));
                 } else {
-                    assert!(diff.missing.is_empty(), "{task_unit:?}: the rule misses {:?}", diff.missing);
+                    assert!(
+                        diff.missing.is_empty(),
+                        "{task_unit:?}: the rule misses {:?}",
+                        diff.missing
+                    );
                 }
             }
         }
@@ -727,10 +1014,12 @@ fn the_cutoff_oracle_catches_a_dropped_expansion_read() {
 /// read cell moved while leaving unrelated standing members unopened, matching a fresh oracle.
 #[test]
 fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
-    const FOUR_WORKSPACE: &str = "[workspace]\nmembers = [\"a\", \"b\", \"c\", \"d\"]\nresolver = \"2\"\n";
+    const FOUR_WORKSPACE: &str =
+        "[workspace]\nmembers = [\"a\", \"b\", \"c\", \"d\"]\nresolver = \"2\"\n";
     const C_MANIFEST: &str = "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
     const D_MANIFEST: &str = "[package]\nname = \"d\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nc = { path = \"../c\" }\n";
-    const C_LIB: &str = "pub struct Tag {\n    pub n: u32,\n}\n\npub fn tag(n: u32) -> Tag {\n    Tag { n }\n}\n";
+    const C_LIB: &str =
+        "pub struct Tag {\n    pub n: u32,\n}\n\npub fn tag(n: u32) -> Tag {\n    Tag { n }\n}\n";
     const D_LIB: &str = "pub struct Boxed {\n    pub t: c::Tag,\n}\n\npub fn keep(t: c::Tag) -> Boxed {\n    Boxed { t }\n}\n";
     const A_BASE: &str = "pub type Num = u32;\npub struct Point {\n    pub x: u32,\n}\n\npub fn make(p: Point) -> Point {\n    p\n}\n";
     const A_PRIVATE: &str = "pub type Num = u32;\npub struct Point {\n    pub x: u32,\n}\n\npub fn make(p: Point) -> Point {\n    p\n}\n\nfn _private_helper() -> u32 {\n    1\n}\n";
@@ -752,10 +1041,15 @@ fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
     };
     let run_with_shelf = |io: &TestWorld, fresh: bool| {
         let mut o = opts(io, 2, fresh);
-        let (id, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG);
+        let (id, files) = blaze_world::fixture::shelf_with_langs(
+            graph::TRIPLE,
+            blaze_world::fixture::STD,
+            SHELF_CFG,
+        );
         for (name, bytes) in files {
             let path = io.home().join(toolchain::SHELF).join(name);
-            std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
+            std::fs::create_dir_all(path.parent().expect("a shelf file has a parent"))
+                .expect("create fixture shelf");
             std::fs::write(path, bytes).expect("write fixture shelf");
         }
         o.toolchain = id;
@@ -764,7 +1058,11 @@ fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
         let before = stdout(io).len();
         let (ids, checked) = engine_opts(io, o);
         let text = stdout(io).split_off(before);
-        let mut lines: std::vec::Vec<std::string::String> = text.lines().filter(|l| l.contains("error[") || l.contains("warning[") || l.starts_with("note:")).map(str::to_owned).collect();
+        let mut lines: std::vec::Vec<std::string::String> = text
+            .lines()
+            .filter(|l| l.contains("error[") || l.contains("warning[") || l.starts_with("note:"))
+            .map(str::to_owned)
+            .collect();
         lines.sort_unstable();
         Said { ids, lines, checked }
     };
@@ -792,7 +1090,10 @@ fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
         "Heads must open only a's 2 units plus queried lang crates (<= 5), not standing members b/c/d: {heads_reads:?} (cold={cold_reads:?})"
     );
     let fresh_private = run_with_shelf(&build_world(A_PRIVATE), true);
-    assert!(private.same_answer(&fresh_private), "incremental private-fn edit must match fresh oracle");
+    assert!(
+        private.same_answer(&fresh_private),
+        "incremental private-fn edit must match fresh oracle"
+    );
 
     // 2. Change `a::Num` from `u32` to `u16`: `a::Num` AND `b::take`'s downstream Signature task
     //    wake up via read-moved edges, while unrelated `c` and `d` stay unopened (<= 7: a + b's 4
@@ -802,12 +1103,17 @@ fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
     let num = fixture_signature("a/src/lib.rs", A_MOVED, "Num");
     assert!(moved.heads() >= 2, "a::Num and b::take must enter Heads ({} entered)", moved.heads());
     assert!(
-        moved.checked.because.iter().any(|(g, _)| g.stage == Stage::Heads && g.cause == "read moved" && g.definer == Some(num)),
+        moved.checked.because.iter().any(|(g, _)| g.stage == Stage::Heads
+            && g.cause == "read moved"
+            && g.definer == Some(num)),
         "b::take must wake in Heads with read moved on a::Num: {:?}",
         moved.checked.because
     );
     assert!(
-        moved.lines.iter().any(|line| line.contains("b/src/lib.rs:") && line.contains("error[types]")),
+        moved
+            .lines
+            .iter()
+            .any(|line| line.contains("b/src/lib.rs:") && line.contains("error[types]")),
         "b::take must report the type mismatch after a::Num changed to u16: {:?}",
         moved.lines
     );
@@ -817,21 +1123,38 @@ fn incremental_heads_opens_only_active_member_scopes_and_wakes_moved_readers() {
         "Heads must open only a and b's 4 units plus queried lang crates (<= 7), leaving c and d unopened: {moved_reads:?} (cold={cold_reads:?})"
     );
     let fresh_moved = run_with_shelf(&build_world(A_MOVED), true);
-    assert!(moved.same_answer(&fresh_moved), "incremental cross-crate head edit must match fresh oracle");
+    assert!(
+        moved.same_answer(&fresh_moved),
+        "incremental cross-crate head edit must match fresh oracle"
+    );
 }
 
 // THE RACE.
 
 /// One cell of the race, and its two freezes' bytes.
 fn cell() -> Want {
-    Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId::of("blaze-cli heads once race", b"the cell")))
+    Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId::of(
+        "blaze-cli heads once race",
+        b"the cell",
+    )))
 }
 
 const ONE: &[u8] = b"the first freeze's bytes";
 const OTHER: &[u8] = b"another freeze's bytes!!";
 
 fn entry(bytes: &'static [u8]) -> Entry<'static> {
-    Entry { want: cell(), member: false, bytes, out: blaze_ids::ContentId::of("blaze-cli heads once race", bytes), reads: &[], blooms: &[], semantic_deps: &[], heads: &[], consts: &[], record: None }
+    Entry {
+        want: cell(),
+        member: false,
+        bytes,
+        out: blaze_ids::ContentId::of("blaze-cli heads once race", bytes),
+        reads: &[],
+        blooms: &[],
+        semantic_deps: &[],
+        heads: &[],
+        consts: &[],
+        record: None,
+    }
 }
 
 fn heap() -> std::alloc::Global {
@@ -875,13 +1198,20 @@ fn race(tape: &Tape, plant: OncePlant) -> Result<(), Broke> {
     };
     let held = table.look(cell()).map(|e| e.bytes);
     if held != Some(bytes[first]) {
-        return oracle(std::string::String::from("the table holds other bytes than the first freeze's"));
+        return oracle(std::string::String::from(
+            "the table holds other bytes than the first freeze's",
+        ));
     }
     match puts.as_slice() {
         [(_, Ok(Put::Kept))] if counts.twice == 0 => Ok(()),
         [(_, Ok(Put::Kept)), (_, Ok(Put::Twice))] if !other && counts.twice == 1 => Ok(()),
-        [(_, Ok(Put::Kept)), (_, Err(OnceError::Unequal { .. }))] if other && counts.twice == 0 => Ok(()),
-        seen => oracle(std::format!("the puts answered {seen:?} with twice {} (other bytes: {other})", counts.twice)),
+        [(_, Ok(Put::Kept)), (_, Err(OnceError::Unequal { .. }))] if other && counts.twice == 0 => {
+            Ok(())
+        }
+        seen => oracle(std::format!(
+            "the puts answered {seen:?} with twice {} (other bytes: {other})",
+            counts.twice
+        )),
     }
 }
 
@@ -900,14 +1230,19 @@ fn the_race_oracle_catches_a_second_write_that_wins() {
         let config = Config::cases(2000);
         let run = |tape: &blaze_sim::Tape, plant| race(tape, plant);
         let expected = "other bytes than the first freeze's";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, OncePlant::Rule))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, OncePlant::Rule)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, OncePlant::SecondWins) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }

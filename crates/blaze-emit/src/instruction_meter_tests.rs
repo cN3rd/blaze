@@ -1,5 +1,5 @@
-use blaze_lir::{BlockKind, Builder, Full, builder::Variadic, func::Conv, verify};
 use alloc::vec::Vec;
+use blaze_lir::{BlockKind, Builder, Full, builder::Variadic, func::Conv, verify};
 use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RoutinePlaces};
 
 use crate::test_support::{must_ok, must_ok_msg, must_some};
@@ -31,12 +31,15 @@ fn instruction_meter_charges_emitted_loop_before_executing_it() {
 
     let function = must_ok_msg(builder.finish_checked(), "LIR loop builds");
     let verified = must_ok_msg(verify(function.view()), "LIR loop verifies");
-    let (emitted, _, _) = must_ok_msg(emit_sota_sfi_a64(
-        verified,
-        &NoNames,
-        Machine { arch: Arch::Arm64, os: Os::MacOs, features: Machine::LSE },
-        SfiEmitConfig::uxtw_4gib().with_instruction_metering(),
-    ), "metered emission succeeds");
+    let (emitted, _, _) = must_ok_msg(
+        emit_sota_sfi_a64(
+            verified,
+            &NoNames,
+            Machine { arch: Arch::Arm64, os: Os::MacOs, features: Machine::LSE },
+            SfiEmitConfig::uxtw_4gib().with_instruction_metering(),
+        ),
+        "metered emission succeeds",
+    );
     assert_eq!(emitted.code.len() % 4, 0);
     let mut words = Vec::with_capacity(emitted.code.len() / 4);
     for bytes in emitted.code.chunks_exact(4) {
@@ -125,19 +128,25 @@ mod native_meter {
         // from the exact trap PC confirmed by the signal handler.
         let entry = [0xaa1b_03e9u32, 0xaa00_03fb];
         let exit = [0xaa09_03fbu32, 0xd65f_03c0];
-        let trap = must_some_msg(words.iter().position(|&w| {
-            blaze_code::trap::brk(w) == Some(blaze_code::trap::OUT_OF_FUEL)
-        }), "emitted OUT_OF_FUEL trap");
+        let trap = must_some_msg(
+            words
+                .iter()
+                .position(|&w| blaze_code::trap::brk(w) == Some(blaze_code::trap::OUT_OF_FUEL)),
+            "emitted OUT_OF_FUEL trap",
+        );
         assert_eq!(trap + 1, words.len());
-        let executable = must_ok_msg(Executable::written(code.len() + 16, 0, |out, _| {
-            for (dst, word) in out[..8].chunks_exact_mut(4).zip(entry) {
-                dst.copy_from_slice(&word.to_le_bytes());
-            }
-            out[8..8 + code.len()].copy_from_slice(code);
-            for (dst, word) in out[8 + code.len()..].chunks_exact_mut(4).zip(exit) {
-                dst.copy_from_slice(&word.to_le_bytes());
-            }
-        }), "meter test code maps");
+        let executable = must_ok_msg(
+            Executable::written(code.len() + 16, 0, |out, _| {
+                for (dst, word) in out[..8].chunks_exact_mut(4).zip(entry) {
+                    dst.copy_from_slice(&word.to_le_bytes());
+                }
+                out[8..8 + code.len()].copy_from_slice(code);
+                for (dst, word) in out[8 + code.len()..].chunks_exact_mut(4).zip(exit) {
+                    dst.copy_from_slice(&word.to_le_bytes());
+                }
+            }),
+            "meter test code maps",
+        );
         let address = executable.code_address();
         TRAP_PC.store(address + 8 + must_ok(u64::try_from(trap * 4)), Relaxed);
         // SAFETY: zero is an empty signal mask and the platform's default action.

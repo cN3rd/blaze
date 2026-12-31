@@ -29,11 +29,11 @@ use core::time::Duration;
 use std::alloc::Global;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::storage::{Faults};
+use crate::instructions::{Effect, Executor};
 use crate::storage::FaultIo as Sim;
-use blaze_core::wait::Deadline;
+use crate::storage::Faults;
 use blaze_core::FileName;
-use crate::instructions::{Executor, Effect};
+use blaze_core::wait::Deadline;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag, TagReach, reach_of};
 use blaze_keyed::store::StoreError;
@@ -75,19 +75,41 @@ impl fmt::Display for IssueBroken {
         match self {
             IssueBroken::Store { doing, why } => write!(f, "{doing}: {why}"),
             IssueBroken::Stalled { doing, phase } => write!(f, "{doing}: stalled in phase {phase}"),
-            IssueBroken::DanglingRoot { step, root, key } => write!(f, "{step}: root {root} names missing record {key:?}"),
-            IssueBroken::DanglingIndex { step, root, index } => write!(f, "{step}: root {root} names missing index {index:?}"),
-            IssueBroken::BadIndexTag { step, root, index, tag } => write!(f, "{step}: root {root} index {index:?} has non-index tag {tag:?}"),
-            IssueBroken::DanglingRecord { step, root, key } => write!(f, "{step}: root {root} reaches missing record {key:?}"),
-            IssueBroken::CorruptPayload { step, root, id } => write!(f, "{step}: root {root} record {id} bytes disagreed"),
-            IssueBroken::SplitFateGroup { step, head, missing_member } => write!(f, "{step}: fate head {head} live while sibling {missing_member} is missing"),
-            IssueBroken::ForeignRootEvicted { step, root } => write!(f, "{step}: foreign root {root} evicted"),
-            IssueBroken::ForeignRecordDeleted { step, root, key } => write!(f, "{step}: foreign root {root} record {key:?} deleted"),
+            IssueBroken::DanglingRoot { step, root, key } => {
+                write!(f, "{step}: root {root} names missing record {key:?}")
+            }
+            IssueBroken::DanglingIndex { step, root, index } => {
+                write!(f, "{step}: root {root} names missing index {index:?}")
+            }
+            IssueBroken::BadIndexTag { step, root, index, tag } => {
+                write!(f, "{step}: root {root} index {index:?} has non-index tag {tag:?}")
+            }
+            IssueBroken::DanglingRecord { step, root, key } => {
+                write!(f, "{step}: root {root} reaches missing record {key:?}")
+            }
+            IssueBroken::CorruptPayload { step, root, id } => {
+                write!(f, "{step}: root {root} record {id} bytes disagreed")
+            }
+            IssueBroken::SplitFateGroup { step, head, missing_member } => {
+                write!(f, "{step}: fate head {head} live while sibling {missing_member} is missing")
+            }
+            IssueBroken::ForeignRootEvicted { step, root } => {
+                write!(f, "{step}: foreign root {root} evicted")
+            }
+            IssueBroken::ForeignRecordDeleted { step, root, key } => {
+                write!(f, "{step}: foreign root {root} record {key:?} deleted")
+            }
             IssueBroken::RolledBackNewerRoot { step, root, expected, actual } => {
-                write!(f, "{step}: pure renew_root rolled back newer root {root} from {expected:?} to stale {actual:?}")
+                write!(
+                    f,
+                    "{step}: pure renew_root rolled back newer root {root} from {expected:?} to stale {actual:?}"
+                )
             }
             IssueBroken::SpuriousPointerSweptUnder { step, key, segment } => {
-                write!(f, "{step}: concurrent tier merge of live pointer {key:?} (retired seg {segment:016x}) caused spurious SweptUnder")
+                write!(
+                    f,
+                    "{step}: concurrent tier merge of live pointer {key:?} (retired seg {segment:016x}) caused spurious SweptUnder"
+                )
             }
         }
     }
@@ -111,12 +133,22 @@ fn payload_of(id: u32, len: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(len);
     let seed = id.wrapping_mul(2654435761);
     for i in 0..len {
-        out.push(((seed.wrapping_add(must_ok(u32::try_from(i), "payload index fits in u32") * 31)) & 0xff).to_le_bytes()[0]);
+        out.push(
+            ((seed.wrapping_add(must_ok(u32::try_from(i), "payload index fits in u32") * 31))
+                & 0xff)
+                .to_le_bytes()[0],
+        );
     }
     out
 }
 
-fn cfg<A: core::alloc::Allocator + Clone>(n: u64, boot: u64, durable: bool, cap_bytes: u64, alloc: A) -> PlainConfig<A> {
+fn cfg<A: core::alloc::Allocator + Clone>(
+    n: u64,
+    boot: u64,
+    durable: bool,
+    cap_bytes: u64,
+    alloc: A,
+) -> PlainConfig<A> {
     let settings = Settings::default();
     PlainConfig {
         dir: dir(),
@@ -171,7 +203,10 @@ fn put_tracked(
     let bytes = payload_of(id, len);
     model.entry(k.0.0).or_insert_with(|| (id, bytes.clone()));
     if let Err(why) = store.put(k, Namespace::LOCAL, PAYLOAD_TAG, &bytes) {
-        return Err(broke(IssueBroken::Store { doing: "put_tracked", why: why.into_store(PAYLOAD_TAG) }));
+        return Err(broke(IssueBroken::Store {
+            doing: "put_tracked",
+            why: why.into_store(PAYLOAD_TAG),
+        }));
     }
     Ok(k)
 }
@@ -230,20 +265,37 @@ fn verify_oracle(
                     let Some(&raw) = crate::prefix::<32>(idx_chunk) else { continue };
                     let idx_key = Key(ContentId(raw));
                     let Some(got_idx) = reader.get(&idx_key) else {
-                        return Err(broke(IssueBroken::DanglingIndex { step, root: name, index: idx_key.0 }));
+                        return Err(broke(IssueBroken::DanglingIndex {
+                            step,
+                            root: name,
+                            index: idx_key.0,
+                        }));
                     };
                     if reach_of(got_idx.tag) != TagReach::IndexKeys {
-                        return Err(broke(IssueBroken::BadIndexTag { step, root: name, index: idx_key.0, tag: got_idx.tag }));
+                        return Err(broke(IssueBroken::BadIndexTag {
+                            step,
+                            root: name,
+                            index: idx_key.0,
+                            tag: got_idx.tag,
+                        }));
                     }
                     for rec_chunk in got_idx.bytes.chunks_exact(32) {
                         let Some(&rec_raw) = crate::prefix::<32>(rec_chunk) else { continue };
                         let rec_key = Key(ContentId(rec_raw));
                         let Some(got_rec) = reader.get(&rec_key) else {
-                            return Err(broke(IssueBroken::DanglingRecord { step, root: name, key: rec_key.0 }));
+                            return Err(broke(IssueBroken::DanglingRecord {
+                                step,
+                                root: name,
+                                key: rec_key.0,
+                            }));
                         };
                         if let Some((id, expected)) = model.get(&rec_raw) {
                             if got_rec.bytes != expected.as_slice() {
-                                return Err(broke(IssueBroken::CorruptPayload { step, root: name, id: *id }));
+                                return Err(broke(IssueBroken::CorruptPayload {
+                                    step,
+                                    root: name,
+                                    id: *id,
+                                }));
                             }
                         }
                     }
@@ -254,11 +306,19 @@ fn verify_oracle(
                     let Some(&rec_raw) = crate::prefix::<32>(rec_chunk) else { continue };
                     let rec_key = Key(ContentId(rec_raw));
                     let Some(got_rec) = reader.get(&rec_key) else {
-                        return Err(broke(IssueBroken::DanglingRecord { step, root: name, key: rec_key.0 }));
+                        return Err(broke(IssueBroken::DanglingRecord {
+                            step,
+                            root: name,
+                            key: rec_key.0,
+                        }));
                     };
                     if let Some((id, expected)) = model.get(&rec_raw) {
                         if got_rec.bytes != expected.as_slice() {
-                            return Err(broke(IssueBroken::CorruptPayload { step, root: name, id: *id }));
+                            return Err(broke(IssueBroken::CorruptPayload {
+                                step,
+                                root: name,
+                                id: *id,
+                            }));
                         }
                     }
                 }
@@ -349,7 +409,7 @@ fn recover_unroot_holed(
     let mut recovered = open_proc(sim, next_id, boot, durable, u64::MAX, true, plant, root)?;
     let had_lost = !recovered.report().lost.is_empty();
     if had_lost {
-        { 
+        {
             let holed = recovered.holed_roots();
             if !holed.is_empty() {
                 for name in holed.iter() {
@@ -394,19 +454,29 @@ fn run_enospc_commit_case(
 
     // Step 1: Seed a valid V1 answer fate group with space available.
     {
-        let mut s = open_proc(&mut sim, &mut next_id, boot, durable, u64::MAX, true, Plant::None, root)?;
+        let mut s =
+            open_proc(&mut sim, &mut next_id, boot, durable, u64::MAX, true, Plant::None, root)?;
         let ptr_v1 = put_tracked(&mut s, 1, 256, &mut model)?;
         let ans_v1 = put_tracked(&mut s, 2, 256, &mut model)?;
         let f0 = put_tracked(&mut s, 10, 512, &mut model)?;
         let f1 = put_tracked(&mut s, 11, 512, &mut model)?;
-        let idx_ans = s.index(&[ans_v1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_ans v1", why }))?;
-        let idx_0 = s.index(&[f0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_0 v1", why }))?;
-        let idx_1 = s.index(&[f1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_1 v1", why }))?;
-        s.root_for(head, &[ptr_v1], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root head v1", why }))?;
-        s.root_through(answer, &[idx_ans], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root ans v1", why }))?;
-        s.root_through(r0, &[idx_0], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root r0 v1", why }))?;
-        s.root_through(r1, &[idx_1], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root r1 v1", why }))?;
-        s.root_through(rdelta, &[], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root rdelta v1", why }))?;
+        let idx_ans = s
+            .index(&[ans_v1])
+            .map_err(|why| broke(IssueBroken::Store { doing: "idx_ans v1", why }))?;
+        let idx_0 =
+            s.index(&[f0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_0 v1", why }))?;
+        let idx_1 =
+            s.index(&[f1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_1 v1", why }))?;
+        s.root_for(head, &[ptr_v1], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root head v1", why }))?;
+        s.root_through(answer, &[idx_ans], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root ans v1", why }))?;
+        s.root_through(r0, &[idx_0], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root r0 v1", why }))?;
+        s.root_through(r1, &[idx_1], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root r1 v1", why }))?;
+        s.root_through(rdelta, &[], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root rdelta v1", why }))?;
         s.release_lease();
         commit_ok(&mut sim, &mut s, "seed v1")?;
     }
@@ -424,7 +494,8 @@ fn run_enospc_commit_case(
     sim.fill(dir(), room);
 
     {
-        let mut s = open_proc(&mut sim, &mut next_id, boot, durable, u64::MAX, true, core_plant, root)?;
+        let mut s =
+            open_proc(&mut sim, &mut next_id, boot, durable, u64::MAX, true, core_plant, root)?;
         if large_seg {
             // Force multi-piece temp+rename path cleanly within the test's small buffers.
             s.set_commit_piece_bytes(8 * 1024);
@@ -471,7 +542,8 @@ fn run_enospc_commit_case(
             if let Err(why) = s.commit(&[], wall, &mut effects) {
                 drop(why);
             } else {
-                let ok = settle_cut(&mut sim, &mut s, &mut effects, None, "planted root-first commit")?;
+                let ok =
+                    settle_cut(&mut sim, &mut s, &mut effects, None, "planted root-first commit")?;
                 if ok {
                     if let Some(Err(why)) = s.take_committed() {
                         drop(why);
@@ -489,7 +561,8 @@ fn run_enospc_commit_case(
                     tape.reached("enospc hit during commit");
                 } else {
                     let cut = if crash_mid_enospc { Some(cut_after) } else { None };
-                    let ok = settle_cut(&mut sim, &mut s, &mut effects, cut, "planted payload commit")?;
+                    let ok =
+                        settle_cut(&mut sim, &mut s, &mut effects, cut, "planted payload commit")?;
                     if !ok {
                         tape.reached("enospc hit during commit");
                     } else if let Some(Err(why)) = s.take_committed() {
@@ -548,7 +621,16 @@ fn run_enospc_commit_case(
     sim.fill(dir(), u64::MAX);
     let _ = recover_unroot_holed(&mut sim, &mut next_id, boot, durable, Plant::None, root)?;
 
-    verify_oracle(&mut sim, &mut next_id, boot, &model, &groups, &[], "after enospc recovery", root)?;
+    verify_oracle(
+        &mut sim,
+        &mut next_id,
+        boot,
+        &model,
+        &groups,
+        &[],
+        "after enospc recovery",
+        root,
+    )?;
     Ok(())
 }
 
@@ -595,9 +677,11 @@ fn the_oracle_catches_enospc_writing_root_before_segment() {
         SimConfig::cases(128),
         EnospcPlant::CASES,
         |tape, plant: EnospcPlant| match plant {
-        EnospcPlant::None => run_enospc_commit_case(tape, false, Plant::None, &root),
-        EnospcPlant::RootBeforeSegment => run_enospc_commit_case(tape, true, Plant::None, &root),
-    },
+            EnospcPlant::None => run_enospc_commit_case(tape, false, Plant::None, &root),
+            EnospcPlant::RootBeforeSegment => {
+                run_enospc_commit_case(tape, true, Plant::None, &root)
+            }
+        },
         EnospcPlant::catches,
     );
 }
@@ -635,20 +719,30 @@ fn run_concurrent_and_cross_version_gc_case(
 
     // Step 1: Seed Checkout `wt2` with a sharded answer fate group (`head`, `.answer`, `.reach.00`, `.reach.01`, `.reach.delta`).
     let (k_r0_leaf, k_r1_leaf, idx_r1_saved) = {
-        let mut s = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+        let mut s =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
         let ptr_v1 = put_tracked(&mut s, 1, 256, &mut model)?;
         let ans_v1 = put_tracked(&mut s, 2, 256, &mut model)?;
         // Large enough records so tight budget triggers LRU eviction of `engine.wt2`!
         let f_r0 = put_tracked(&mut s, 10, 4096, &mut model)?;
         let f_r1 = put_tracked(&mut s, 11, 4096, &mut model)?;
-        let idx_ans = s.index(&[ans_v1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_ans", why }))?;
-        let idx_r0 = s.index(&[f_r0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_r0", why }))?;
-        let idx_r1 = s.index(&[f_r1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_r1", why }))?;
-        s.root_for(head, &[ptr_v1], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root head", why }))?;
-        s.root_through(answer, &[idx_ans], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root answer", why }))?;
-        s.root_through(r0, &[idx_r0], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root r0", why }))?;
-        s.root_through(r1, &[idx_r1], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root r1", why }))?;
-        s.root_through(rdelta, &[], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root rdelta", why }))?;
+        let idx_ans = s
+            .index(&[ans_v1])
+            .map_err(|why| broke(IssueBroken::Store { doing: "idx_ans", why }))?;
+        let idx_r0 =
+            s.index(&[f_r0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_r0", why }))?;
+        let idx_r1 =
+            s.index(&[f_r1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_r1", why }))?;
+        s.root_for(head, &[ptr_v1], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root head", why }))?;
+        s.root_through(answer, &[idx_ans], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root answer", why }))?;
+        s.root_through(r0, &[idx_r0], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root r0", why }))?;
+        s.root_through(r1, &[idx_r1], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root r1", why }))?;
+        s.root_through(rdelta, &[], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root rdelta", why }))?;
         s.release_lease();
         commit_ok(&mut sim, &mut s, "seed wt2")?;
         (f_r0, f_r1, idx_r1)
@@ -659,7 +753,8 @@ fn run_concurrent_and_cross_version_gc_case(
     let mut foreign_root_list: Vec<(&str, &[Key])> = Vec::new();
     if add_foreign_root {
         sim.advance(MINUTE);
-        let mut foreign = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+        let mut foreign =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
         let fk0 = put_tracked(&mut foreign, 500, 2048, &mut model)?;
         let fk1 = put_tracked(&mut foreign, 501, 2048, &mut model)?;
         foreign_keys.push(fk0);
@@ -672,7 +767,12 @@ fn run_concurrent_and_cross_version_gc_case(
         let foreign_root_key = Key(ContentId::of("foreign-v9-root", &foreign_rec_bytes));
         foreign
             .put(foreign_root_key, Namespace::LOCAL, FOREIGN_ROOT_TAG, &foreign_rec_bytes)
-            .map_err(|why| broke(IssueBroken::Store { doing: "put foreign root rec", why: why.into_store(FOREIGN_ROOT_TAG) }))?;
+            .map_err(|why| {
+                broke(IssueBroken::Store {
+                    doing: "put foreign root rec",
+                    why: why.into_store(FOREIGN_ROOT_TAG),
+                })
+            })?;
         // Register the manifest root pointing at `foreign_root_key` directly via a plain root, OR
         // write a raw foreign-tagged root record directly under `foreign.v9`!
         // Note: `Plain::root_for` uses `ReservedTag::Root`; to simulate a foreign binary that wrote
@@ -689,16 +789,19 @@ fn run_concurrent_and_cross_version_gc_case(
     // Step 2: Advance time and add a newer checkout `engine.wt1` so `engine.wt2` is the oldest LRU group.
     sim.advance(if use_renew_extended { Duration::from_nanos(TOUCH_NS) + HOUR } else { HOUR });
     {
-        let mut s = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+        let mut s =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
         let k_other = put_tracked(&mut s, 200, 8192, &mut model)?;
-        s.root_for("engine.wt1", &[k_other], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root wt1", why }))?;
+        s.root_for("engine.wt1", &[k_other], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "root wt1", why }))?;
         s.release_lease();
         commit_ok(&mut sim, &mut s, "seed wt1")?;
     }
 
     // Step 3: Writer A opens on `wt2` (lazily or eagerly) BEFORE concurrent GC runs!
     // No lease yet (just like `engine_check` opening the store before its check finishes).
-    let mut writer_a = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, writer_eager, writer_plant, root)?;
+    let mut writer_a =
+        open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, writer_eager, writer_plant, root)?;
 
     // Step 4: Concurrent `blaze gc --background` runs!
     // Under a tight cap (e.g. 14 KiB), `engine.wt2` is the oldest non-protected fate group:
@@ -721,14 +824,21 @@ fn run_concurrent_and_cross_version_gc_case(
             }
             let ok = settle_cut(&mut sim, &mut gc, &mut effects, None, "gc compact")?;
             if !ok {
-                let why = gc.broken().cloned().unwrap_or(StoreError::Unfinished { what: "gc compact" });
+                let why =
+                    gc.broken().cloned().unwrap_or(StoreError::Unfinished { what: "gc compact" });
                 return Err(broke(IssueBroken::Store { doing: "gc compact", why }));
             }
             let Some(sliced) = gc.take_sliced() else { break };
             if sliced.evicted_roots > 0 {
                 tape.reached("gc evicted wt2 fate group");
             }
-            if !sliced.more || sliced.aborted || (sliced.segments == 0 && sliced.evicted_roots == 0 && sliced.removed == 0 && slice_i > 1) {
+            if !sliced.more
+                || sliced.aborted
+                || (sliced.segments == 0
+                    && sliced.evicted_roots == 0
+                    && sliced.removed == 0
+                    && slice_i > 1)
+            {
                 break;
             }
             if gc_past_grace {
@@ -760,11 +870,21 @@ fn run_concurrent_and_cross_version_gc_case(
     let ptr_v2 = put_tracked(&mut writer_a, 300, 256, &mut model)?;
     let ans_v2 = put_tracked(&mut writer_a, 301, 256, &mut model)?;
     let f_delta = put_tracked(&mut writer_a, 302, 512, &mut model)?;
-    let idx_ans_v2 = writer_a.index(&[ans_v2]).map_err(|why| broke(IssueBroken::Store { doing: "idx_ans v2", why }))?;
-    let idx_delta = writer_a.index(&[f_delta]).map_err(|why| broke(IssueBroken::Store { doing: "idx_delta", why }))?;
-    writer_a.root_for(head, &[ptr_v2], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root head v2", why }))?;
-    writer_a.root_through(answer, &[idx_ans_v2], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root ans v2", why }))?;
-    writer_a.root_through(rdelta, &[idx_delta], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "root rdelta v2", why }))?;
+    let idx_ans_v2 = writer_a
+        .index(&[ans_v2])
+        .map_err(|why| broke(IssueBroken::Store { doing: "idx_ans v2", why }))?;
+    let idx_delta = writer_a
+        .index(&[f_delta])
+        .map_err(|why| broke(IssueBroken::Store { doing: "idx_delta", why }))?;
+    writer_a
+        .root_for(head, &[ptr_v2], ROOT_LIFE_NS)
+        .map_err(|why| broke(IssueBroken::Store { doing: "root head v2", why }))?;
+    writer_a
+        .root_through(answer, &[idx_ans_v2], ROOT_LIFE_NS)
+        .map_err(|why| broke(IssueBroken::Store { doing: "root ans v2", why }))?;
+    writer_a
+        .root_through(rdelta, &[idx_delta], ROOT_LIFE_NS)
+        .map_err(|why| broke(IssueBroken::Store { doing: "root rdelta v2", why }))?;
     writer_a.release_lease();
 
     // Map commit roots (just like `Driven::commit_records_par` does for lazy stores!).
@@ -817,7 +937,8 @@ fn run_concurrent_and_cross_version_gc_case(
     // Step 6: Run one more GC pass past grace period to expose any unrooted/swept records immediately!
     sim.advance(Duration::from_nanos(LEASE_NS.max(GRACE_NS)) + MINUTE);
     {
-        let mut gc2 = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, gc_plant, root)?;
+        let mut gc2 =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, gc_plant, root)?;
         for _ in 0..4u32 {
             let mut effects = Vec::new();
             gc2.set_external_reader_since(None, sim.wall_ns());
@@ -826,7 +947,8 @@ fn run_concurrent_and_cross_version_gc_case(
             }
             let ok = settle_cut(&mut sim, &mut gc2, &mut effects, None, "gc2 compact")?;
             if !ok {
-                let why = gc2.broken().cloned().unwrap_or(StoreError::Unfinished { what: "gc2 compact" });
+                let why =
+                    gc2.broken().cloned().unwrap_or(StoreError::Unfinished { what: "gc2 compact" });
                 return Err(broke(IssueBroken::Store { doing: "gc2 compact", why }));
             }
             let Some(sliced) = gc2.take_sliced() else { break };
@@ -838,7 +960,16 @@ fn run_concurrent_and_cross_version_gc_case(
     }
 
     // Oracle: ZERO dangling roots/indexes/records, ZERO split fate groups, ZERO deleted foreign records!
-    verify_oracle(&mut sim, &mut next_id, boot, &model, &groups, &foreign_root_list, "after concurrent & cross-version gc", root)?;
+    verify_oracle(
+        &mut sim,
+        &mut next_id,
+        boot,
+        &model,
+        &groups,
+        &foreign_root_list,
+        "after concurrent & cross-version gc",
+        root,
+    )?;
     Ok(())
 }
 
@@ -892,13 +1023,16 @@ fn the_oracle_catches_renew_dropping_evicted_root() {
         SimConfig::cases(128),
         ConcurrentGcPlant::CASES,
         |tape, plant: ConcurrentGcPlant| match plant {
-        ConcurrentGcPlant::None => {
-            run_concurrent_and_cross_version_gc_case(tape, Plant::None, Plant::None, &root)
-        }
-        ConcurrentGcPlant::RenewDropsEvicted => {
-            run_concurrent_and_cross_version_gc_case(tape, Plant::RenewDropsEvictedRoot, Plant::None, &root)
-        }
-    },
+            ConcurrentGcPlant::None => {
+                run_concurrent_and_cross_version_gc_case(tape, Plant::None, Plant::None, &root)
+            }
+            ConcurrentGcPlant::RenewDropsEvicted => run_concurrent_and_cross_version_gc_case(
+                tape,
+                Plant::RenewDropsEvictedRoot,
+                Plant::None,
+                &root,
+            ),
+        },
         ConcurrentGcPlant::catches,
     );
 }
@@ -933,13 +1067,16 @@ fn the_oracle_catches_gc_ignoring_foreign_root() {
         SimConfig::cases(128),
         ForeignGcPlant::CASES,
         |tape, plant: ForeignGcPlant| match plant {
-        ForeignGcPlant::None => {
-            run_concurrent_and_cross_version_gc_case(tape, Plant::None, Plant::None, &root)
-        }
-        ForeignGcPlant::IgnoresForeignRoot => {
-            run_concurrent_and_cross_version_gc_case(tape, Plant::None, Plant::GcIgnoresForeignRoot, &root)
-        }
-    },
+            ForeignGcPlant::None => {
+                run_concurrent_and_cross_version_gc_case(tape, Plant::None, Plant::None, &root)
+            }
+            ForeignGcPlant::IgnoresForeignRoot => run_concurrent_and_cross_version_gc_case(
+                tape,
+                Plant::None,
+                Plant::GcIgnoresForeignRoot,
+                &root,
+            ),
+        },
         ForeignGcPlant::catches,
     );
 }
@@ -965,13 +1102,17 @@ fn run_holed_fate_group_case(tape: &Tape, recovery_plant: Plant, root: &Global) 
     let (idx_1, first_segment) = {
         let mut s = open_proc(&mut sim, &mut next_id, 1, false, u64::MAX, true, Plant::None, root)?;
         let f1 = put_tracked(&mut s, 4, 8192, &mut model)?;
-        let idx_1 = s.index(&[f1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_1", why }))?;
+        let idx_1 =
+            s.index(&[f1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_1", why }))?;
         s.release_lease();
         commit_ok(&mut sim, &mut s, "commit unsynced f1+idx_1")?;
-        let segment = s.named_rows().iter().find(|row| row.local)
-            .map(|row| row.id).ok_or_else(|| broke(IssueBroken::Stalled {
-                doing: "commit unsynced f1+idx_1", phase: "no segment to damage",
-            }))?;
+        let segment =
+            s.named_rows().iter().find(|row| row.local).map(|row| row.id).ok_or_else(|| {
+                broke(IssueBroken::Stalled {
+                    doing: "commit unsynced f1+idx_1",
+                    phase: "no segment to damage",
+                })
+            })?;
         (idx_1, segment)
     };
 
@@ -983,12 +1124,18 @@ fn run_holed_fate_group_case(tape: &Tape, recovery_plant: Plant, root: &Global) 
         let ptr = put_tracked(&mut s, 1, 256, &mut model)?;
         let ans = put_tracked(&mut s, 2, 256, &mut model)?;
         let f0 = put_tracked(&mut s, 3, 512, &mut model)?;
-        let idx_a = s.index(&[ans]).map_err(|why| broke(IssueBroken::Store { doing: "idx_a", why }))?;
-        let idx_0 = s.index(&[f0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_0", why }))?;
-        s.root_for(head, &[ptr], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "head", why }))?;
-        s.root_through(answer, &[idx_a], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "ans", why }))?;
-        s.root_through(r0, &[idx_0], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "r0", why }))?;
-        s.root_through(r1, &[idx_1], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "r1", why }))?;
+        let idx_a =
+            s.index(&[ans]).map_err(|why| broke(IssueBroken::Store { doing: "idx_a", why }))?;
+        let idx_0 =
+            s.index(&[f0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_0", why }))?;
+        s.root_for(head, &[ptr], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "head", why }))?;
+        s.root_through(answer, &[idx_a], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "ans", why }))?;
+        s.root_through(r0, &[idx_0], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "r0", why }))?;
+        s.root_through(r1, &[idx_1], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "r1", why }))?;
         s.release_lease();
         commit_ok(&mut sim, &mut s, "commit durable fate group")?;
     }
@@ -996,8 +1143,10 @@ fn run_holed_fate_group_case(tape: &Tape, recovery_plant: Plant, root: &Global) 
     // Reboot, then inject loss of a previously published segment. A durable commit now syncs
     // its reached dependencies, so power loss alone cannot legally remove this segment.
     sim.crash();
-    let missing = FileName::new(&format!("{DIR_NAME}/seg-{first_segment:016x}"))
-        .ok_or_else(|| broke(IssueBroken::Stalled { doing: "damage segment", phase: "invalid segment name" }))?;
+    let missing =
+        FileName::new(&format!("{DIR_NAME}/seg-{first_segment:016x}")).ok_or_else(|| {
+            broke(IssueBroken::Stalled { doing: "damage segment", phase: "invalid segment name" })
+        })?;
     assert!(sim.exists(&missing), "the damaged segment must exist before injection");
     sim.delete(&missing);
     assert!(!sim.exists(&missing), "the damaged segment must be absent during recovery");
@@ -1047,11 +1196,11 @@ fn the_oracle_catches_holed_roots_splitting_fate_group() {
         SimConfig::cases(128),
         HoledFatePlant::CASES,
         |tape, plant: HoledFatePlant| match plant {
-        HoledFatePlant::None => run_holed_fate_group_case(tape, Plant::None, &root),
-        HoledFatePlant::SplitFate => {
-            run_holed_fate_group_case(tape, Plant::HoledRootsSplitFate, &root)
-        }
-    },
+            HoledFatePlant::None => run_holed_fate_group_case(tape, Plant::None, &root),
+            HoledFatePlant::SplitFate => {
+                run_holed_fate_group_case(tape, Plant::HoledRootsSplitFate, &root)
+            }
+        },
         HoledFatePlant::catches,
     );
 }
@@ -1067,8 +1216,10 @@ fn run_concurrent_renew_vs_newer_writer_case(
 ) -> SimResult<()> {
     let seed = tape.next_u64("sim seed");
     let use_extended_renew = tape.coin("advance past TOUCH_NS so renew_root emits renew_only");
-    let renewer_writes_sibling_set = tape.coin("renewer also sets independent root (journal or other base slot)");
-    let also_test_rely_overwrite = tape.coin("third concurrent writer publishes V2 via rely_root on folded shard");
+    let renewer_writes_sibling_set =
+        tape.coin("renewer also sets independent root (journal or other base slot)");
+    let also_test_rely_overwrite =
+        tape.coin("third concurrent writer publishes V2 via rely_root on folded shard");
 
     let mut sim = Sim::new(seed, Faults::default());
     let mut next_id = 1u64;
@@ -1086,18 +1237,27 @@ fn run_concurrent_renew_vs_newer_writer_case(
 
     // Step 1: Seed V0 of `engine.wt_race` (head, answer, r0, delta).
     let (v0_r0_idx, v0_r0_key) = {
-        let mut s = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+        let mut s =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
         let ptr0 = put_tracked(&mut s, 1, 256, &mut model)?;
         let ans0 = put_tracked(&mut s, 2, 256, &mut model)?;
         let page0 = put_tracked(&mut s, 3, 512, &mut model)?;
         let delta0 = put_tracked(&mut s, 4, 256, &mut model)?;
-        let idx_a0 = s.index(&[ans0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_a0", why }))?;
-        let idx_r0 = s.index(&[page0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_r0", why }))?;
-        let idx_d0 = s.index(&[delta0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_d0", why }))?;
-        s.root_for(head, &[ptr0], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "head v0", why }))?;
-        s.root_through(answer, &[idx_a0], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "ans v0", why }))?;
-        let r0_key = s.root_through(r0, &[idx_r0], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "r0 v0", why }))?;
-        s.root_through(delta, &[idx_d0], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "delta v0", why }))?;
+        let idx_a0 =
+            s.index(&[ans0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_a0", why }))?;
+        let idx_r0 =
+            s.index(&[page0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_r0", why }))?;
+        let idx_d0 =
+            s.index(&[delta0]).map_err(|why| broke(IssueBroken::Store { doing: "idx_d0", why }))?;
+        s.root_for(head, &[ptr0], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "head v0", why }))?;
+        s.root_through(answer, &[idx_a0], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "ans v0", why }))?;
+        let r0_key = s
+            .root_through(r0, &[idx_r0], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "r0 v0", why }))?;
+        s.root_through(delta, &[idx_d0], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "delta v0", why }))?;
         s.release_lease();
         commit_ok(&mut sim, &mut s, "seed v0")?;
         (idx_r0, r0_key)
@@ -1110,8 +1270,10 @@ fn run_concurrent_renew_vs_newer_writer_case(
     // Step 2: Open Writer A (will commit V1) and Renewer B (certificate hit / `renew_base_slot` on
     // V0) concurrently against the same generation! Optionally open Writer C (will commit V2
     // relying on V0's `r0` via `rely_root`).
-    let mut writer_a = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
-    let mut renewer_b = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, renewer_plant, root)?;
+    let mut writer_a =
+        open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+    let mut renewer_b =
+        open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, renewer_plant, root)?;
     let writer_c = if also_test_rely_overwrite {
         Some(open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?)
     } else {
@@ -1123,21 +1285,39 @@ fn run_concurrent_renew_vs_newer_writer_case(
         let ptr1 = put_tracked(&mut writer_a, 10, 256, &mut model)?;
         let ans1 = put_tracked(&mut writer_a, 11, 256, &mut model)?;
         let delta1 = put_tracked(&mut writer_a, 12, 512, &mut model)?;
-        let idx_a1 = writer_a.index(&[ans1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_a1", why }))?;
-        let idx_d1 = writer_a.index(&[delta1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_d1", why }))?;
-        let h1 = writer_a.root_for(head, &[ptr1], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "head v1", why }))?;
-        let a1 = writer_a.root_through(answer, &[idx_a1], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "ans v1", why }))?;
+        let idx_a1 = writer_a
+            .index(&[ans1])
+            .map_err(|why| broke(IssueBroken::Store { doing: "idx_a1", why }))?;
+        let idx_d1 = writer_a
+            .index(&[delta1])
+            .map_err(|why| broke(IssueBroken::Store { doing: "idx_d1", why }))?;
+        let h1 = writer_a
+            .root_for(head, &[ptr1], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "head v1", why }))?;
+        let a1 = writer_a
+            .root_through(answer, &[idx_a1], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "ans v1", why }))?;
         if also_test_rely_overwrite {
             let page1 = put_tracked(&mut writer_a, 13, 512, &mut model)?;
-            let idx_r1 = writer_a.index(&[page1]).map_err(|why| broke(IssueBroken::Store { doing: "idx_r1", why }))?;
-            writer_a.root_through(r0, &[idx_r1], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "r0 v1", why }))?;
+            let idx_r1 = writer_a
+                .index(&[page1])
+                .map_err(|why| broke(IssueBroken::Store { doing: "idx_r1", why }))?;
+            writer_a
+                .root_through(r0, &[idx_r1], ROOT_LIFE_NS)
+                .map_err(|why| broke(IssueBroken::Store { doing: "r0 v1", why }))?;
         } else {
             let relied = writer_a.rely_root(r0, ROOT_LIFE_NS, sim.wall_ns());
             if !relied.is_live() {
-                return Err(broke(IssueBroken::SplitFateGroup { step: "writer_a rely r0", head: head.into(), missing_member: r0.into() }));
+                return Err(broke(IssueBroken::SplitFateGroup {
+                    step: "writer_a rely r0",
+                    head: head.into(),
+                    missing_member: r0.into(),
+                }));
             }
         }
-        let d1 = writer_a.root_through(delta, &[idx_d1], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "delta v1", why }))?;
+        let d1 = writer_a
+            .root_through(delta, &[idx_d1], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "delta v1", why }))?;
         writer_a.release_lease();
         commit_ok(&mut sim, &mut writer_a, "writer A commits v1")?;
         (h1, a1, d1)
@@ -1161,7 +1341,9 @@ fn run_concurrent_renew_vs_newer_writer_case(
         if renewer_writes_sibling_set {
             let extra = put_tracked(&mut renewer_b, 20, 128, &mut model)?;
             let target = if tape.coin("set journal vs other slot") { journal } else { other_root };
-            renewer_b.root_for(target, &[extra], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "renewer extra set", why }))?;
+            renewer_b
+                .root_for(target, &[extra], ROOT_LIFE_NS)
+                .map_err(|why| broke(IssueBroken::Store { doing: "renewer extra set", why }))?;
             tape.reached("renewer B wrote independent set");
         }
         renewer_b.release_lease();
@@ -1171,7 +1353,8 @@ fn run_concurrent_renew_vs_newer_writer_case(
     // Oracle check 1: Writer A's newer live roots (v1_head, v1_answer, v1_delta) MUST NOT have
     // been rolled back to V0 by Renewer B's pure `renew_root`!
     {
-        let reader = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+        let reader =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
         for (rname, expected) in [(head, v1_head.0), (answer, v1_answer.0), (delta, v1_delta.0)] {
             let actual = reader.root_named(rname).map(|k| k.0).unwrap_or(ContentId([0; 32]));
             if actual != expected {
@@ -1184,7 +1367,16 @@ fn run_concurrent_renew_vs_newer_writer_case(
             }
         }
     }
-    verify_oracle(&mut sim, &mut next_id, boot, &model, &groups, &[], "after renewer B commit", root)?;
+    verify_oracle(
+        &mut sim,
+        &mut next_id,
+        boot,
+        &model,
+        &groups,
+        &[],
+        "after renewer B commit",
+        root,
+    )?;
 
     // Step 5 (optional): Writer C opened V0 and publishes V2 using `rely_root(r0)` while Writer A
     // folded `r0` to `r0_v1` -> `rely_root` MUST restore V0's `r0` (`v0_r0_key`) atomically so V2
@@ -1193,18 +1385,31 @@ fn run_concurrent_renew_vs_newer_writer_case(
         let ptr2 = put_tracked(&mut c, 30, 256, &mut model)?;
         let ans2 = put_tracked(&mut c, 31, 256, &mut model)?;
         let delta2 = put_tracked(&mut c, 32, 256, &mut model)?;
-        let idx_a2 = c.index(&[ans2]).map_err(|why| broke(IssueBroken::Store { doing: "idx_a2", why }))?;
-        let idx_d2 = c.index(&[delta2]).map_err(|why| broke(IssueBroken::Store { doing: "idx_d2", why }))?;
-        let h2 = c.root_for(head, &[ptr2], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "head v2", why }))?;
-        let _ = c.root_through(answer, &[idx_a2], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "ans v2", why }))?;
+        let idx_a2 =
+            c.index(&[ans2]).map_err(|why| broke(IssueBroken::Store { doing: "idx_a2", why }))?;
+        let idx_d2 =
+            c.index(&[delta2]).map_err(|why| broke(IssueBroken::Store { doing: "idx_d2", why }))?;
+        let h2 = c
+            .root_for(head, &[ptr2], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "head v2", why }))?;
+        let _ = c
+            .root_through(answer, &[idx_a2], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "ans v2", why }))?;
         let relied = c.rely_root(r0, ROOT_LIFE_NS, sim.wall_ns());
         if !relied.is_live() {
-            return Err(broke(IssueBroken::SplitFateGroup { step: "writer_c rely r0", head: head.into(), missing_member: r0.into() }));
+            return Err(broke(IssueBroken::SplitFateGroup {
+                step: "writer_c rely r0",
+                head: head.into(),
+                missing_member: r0.into(),
+            }));
         }
-        let _ = c.root_through(delta, &[idx_d2], ROOT_LIFE_NS).map_err(|why| broke(IssueBroken::Store { doing: "delta v2", why }))?;
+        let _ = c
+            .root_through(delta, &[idx_d2], ROOT_LIFE_NS)
+            .map_err(|why| broke(IssueBroken::Store { doing: "delta v2", why }))?;
         c.release_lease();
         commit_ok(&mut sim, &mut c, "writer C commits v2 with rely_root")?;
-        let reader = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+        let reader =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
         let got_h = reader.root_named(head).map(|k| k.0).unwrap_or(ContentId([0; 32]));
         let got_r0 = reader.root_named(r0).map(|k| k.0).unwrap_or(ContentId([0; 32]));
         if got_h != h2.0 || got_r0 != v0_r0_key.0 {
@@ -1217,7 +1422,16 @@ fn run_concurrent_renew_vs_newer_writer_case(
         }
         let _ = v0_r0_idx;
         tape.reached("writer C rely_root restored matching shard");
-        verify_oracle(&mut sim, &mut next_id, boot, &model, &groups, &[], "after writer C commit", root)?;
+        verify_oracle(
+            &mut sim,
+            &mut next_id,
+            boot,
+            &model,
+            &groups,
+            &[],
+            "after writer C commit",
+            root,
+        )?;
     }
 
     Ok(())
@@ -1268,10 +1482,14 @@ fn the_oracle_catches_renew_clobbering_newer_root() {
         SimConfig::cases(128),
         ConcurrentRenewPlant::CASES,
         |tape, plant: ConcurrentRenewPlant| match plant {
-            ConcurrentRenewPlant::None => run_concurrent_renew_vs_newer_writer_case(tape, Plant::None, &root),
-            ConcurrentRenewPlant::RenewClobbersNewer => {
-                run_concurrent_renew_vs_newer_writer_case(tape, Plant::RenewClobbersNewerRoot, &root)
+            ConcurrentRenewPlant::None => {
+                run_concurrent_renew_vs_newer_writer_case(tape, Plant::None, &root)
             }
+            ConcurrentRenewPlant::RenewClobbersNewer => run_concurrent_renew_vs_newer_writer_case(
+                tape,
+                Plant::RenewClobbersNewerRoot,
+                &root,
+            ),
         },
         ConcurrentRenewPlant::catches,
     );
@@ -1294,13 +1512,16 @@ fn run_concurrent_tier_merge_pointer_commit_case(
     // in segment 0 and root both under `engine.code.ptr`.
     let ptr_name = Key(ContentId([0x5a; 32]));
     let target_key = {
-        let mut p = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+        let mut p =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
         let target_payload = payload_of(900, 128);
         let tkey = key_of(900);
-        p.put(tkey, Namespace::LOCAL, PAYLOAD_TAG, &target_payload)
-            .map_err(|why| broke(IssueBroken::Store { doing: "put target", why: why.into_store(PAYLOAD_TAG) }))?;
-        p.put(ptr_name, Namespace::LOCAL, ptr_tag, &tkey.0.0)
-            .map_err(|why| broke(IssueBroken::Store { doing: "put pointer", why: why.into_store(ptr_tag) }))?;
+        p.put(tkey, Namespace::LOCAL, PAYLOAD_TAG, &target_payload).map_err(|why| {
+            broke(IssueBroken::Store { doing: "put target", why: why.into_store(PAYLOAD_TAG) })
+        })?;
+        p.put(ptr_name, Namespace::LOCAL, ptr_tag, &tkey.0.0).map_err(|why| {
+            broke(IssueBroken::Store { doing: "put pointer", why: why.into_store(ptr_tag) })
+        })?;
         p.root_for("engine.code.ptr", &[ptr_name, tkey], ROOT_LIFE_NS)
             .map_err(|why| broke(IssueBroken::Store { doing: "root pointer", why }))?;
         p.release_lease();
@@ -1308,11 +1529,13 @@ fn run_concurrent_tier_merge_pointer_commit_case(
         tkey
     };
     for i in 1u32..=5 {
-        let mut p = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+        let mut p =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
         let bytes = payload_of(900 + i, 128);
         let k = key_of(900 + i);
-        p.put(k, Namespace::LOCAL, PAYLOAD_TAG, &bytes)
-            .map_err(|why| broke(IssueBroken::Store { doing: "put filler", why: why.into_store(PAYLOAD_TAG) }))?;
+        p.put(k, Namespace::LOCAL, PAYLOAD_TAG, &bytes).map_err(|why| {
+            broke(IssueBroken::Store { doing: "put filler", why: why.into_store(PAYLOAD_TAG) })
+        })?;
         p.root_for(&format!("engine.filler.{i}"), &[k], ROOT_LIFE_NS)
             .map_err(|why| broke(IssueBroken::Store { doing: "root filler", why }))?;
         p.release_lease();
@@ -1340,9 +1563,9 @@ fn run_concurrent_tier_merge_pointer_commit_case(
     }
     let extra_payload = payload_of(950, 128);
     let extra_key = key_of(950);
-    writer_b
-        .put(extra_key, Namespace::LOCAL, PAYLOAD_TAG, &extra_payload)
-        .map_err(|why| broke(IssueBroken::Store { doing: "writer B put", why: why.into_store(PAYLOAD_TAG) }))?;
+    writer_b.put(extra_key, Namespace::LOCAL, PAYLOAD_TAG, &extra_payload).map_err(|why| {
+        broke(IssueBroken::Store { doing: "writer B put", why: why.into_store(PAYLOAD_TAG) })
+    })?;
     writer_b
         .root_for("engine.writer_b.ptr", &[ptr_name, target_key, extra_key], ROOT_LIFE_NS)
         .map_err(|why| broke(IssueBroken::Store { doing: "writer B root", why }))?;
@@ -1351,12 +1574,15 @@ fn run_concurrent_tier_merge_pointer_commit_case(
     // `code.index` while keeping `ptr_name` live) AND merges the tier-0 segments (retiring
     // segment 0 and copying `ptr_name` + `target_key` live into a brand-new merged segment!).
     {
-        let mut compactor = open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
+        let mut compactor =
+            open_proc(&mut sim, &mut next_id, boot, false, u64::MAX, true, Plant::None, root)?;
         let sibling_payload = payload_of(960, 128);
         let sibling_key = key_of(960);
-        compactor
-            .put(sibling_key, Namespace::LOCAL, PAYLOAD_TAG, &sibling_payload)
-            .map_err(|why| broke(IssueBroken::Store { doing: "sibling put", why: why.into_store(PAYLOAD_TAG) }))?;
+        compactor.put(sibling_key, Namespace::LOCAL, PAYLOAD_TAG, &sibling_payload).map_err(
+            |why| {
+                broke(IssueBroken::Store { doing: "sibling put", why: why.into_store(PAYLOAD_TAG) })
+            },
+        )?;
         compactor
             .root_for("engine.code.ptr", &[ptr_name, target_key, sibling_key], ROOT_LIFE_NS)
             .map_err(|why| broke(IssueBroken::Store { doing: "sibling root update", why }))?;
@@ -1369,7 +1595,10 @@ fn run_concurrent_tier_merge_pointer_commit_case(
             }
             let ok = settle_cut(&mut sim, &mut compactor, &mut effects, None, "compact tier0")?;
             if !ok {
-                let why = compactor.broken().cloned().unwrap_or(StoreError::Unfinished { what: "compact tier0" });
+                let why = compactor
+                    .broken()
+                    .cloned()
+                    .unwrap_or(StoreError::Unfinished { what: "compact tier0" });
                 return Err(broke(IssueBroken::Store { doing: "compact tier0", why }));
             }
             let Some(sliced) = compactor.take_sliced() else { break };
@@ -1393,7 +1622,10 @@ fn run_concurrent_tier_merge_pointer_commit_case(
         .map_err(|why| broke(IssueBroken::Store { doing: "writer B commit start", why }))?;
     let settled = settle_cut(&mut sim, &mut writer_b, &mut effects, None, "writer B commit")?;
     if !settled {
-        let why = writer_b.broken().cloned().unwrap_or(StoreError::Unfinished { what: "writer B commit" });
+        let why = writer_b
+            .broken()
+            .cloned()
+            .unwrap_or(StoreError::Unfinished { what: "writer B commit" });
         return Err(broke(IssueBroken::Store { doing: "writer B commit", why }));
     }
     match writer_b.take_committed() {
@@ -1406,7 +1638,12 @@ fn run_concurrent_tier_merge_pointer_commit_case(
             }));
         }
         Some(Err(why)) => return Err(broke(IssueBroken::Store { doing: "writer B commit", why })),
-        None => return Err(broke(IssueBroken::Stalled { doing: "writer B commit", phase: "no commit outcome" })),
+        None => {
+            return Err(broke(IssueBroken::Stalled {
+                doing: "writer B commit",
+                phase: "no commit outcome",
+            }));
+        }
     }
 
     // Verify a fresh reader sees Writer B's root and the live pointer intact.
@@ -1471,13 +1708,13 @@ fn the_oracle_catches_spurious_pointer_swept_under() {
         SimConfig::cases(32),
         CarryProbePlant::CASES,
         |tape, plant: CarryProbePlant| match plant {
-        CarryProbePlant::None => {
-            run_concurrent_tier_merge_pointer_commit_case(tape, Plant::None, &root)
-        }
-        CarryProbePlant::SkipCarryProbe => {
-            run_concurrent_tier_merge_pointer_commit_case(tape, Plant::SkipCarryProbe, &root)
-        }
-    },
+            CarryProbePlant::None => {
+                run_concurrent_tier_merge_pointer_commit_case(tape, Plant::None, &root)
+            }
+            CarryProbePlant::SkipCarryProbe => {
+                run_concurrent_tier_merge_pointer_commit_case(tape, Plant::SkipCarryProbe, &root)
+            }
+        },
         CarryProbePlant::catches,
     );
 }

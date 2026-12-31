@@ -44,7 +44,10 @@ fn a_row_read_checks_no_string_again() {
     let (mut rows, mut named, mut foreign) = (0u64, 0u64, 0u64);
     for _ in 0..100 {
         for i in 0..record.items() {
-            let row = record.item_at(i).unwrap_or_else(|e| panic!("row {i}: {e:?}")).unwrap_or_else(|| panic!("row {i} absent"));
+            let row = record
+                .item_at(i)
+                .unwrap_or_else(|e| panic!("row {i}: {e:?}"))
+                .unwrap_or_else(|| panic!("row {i} absent"));
             // The same row by key: the search and the decode, as `item` is asked.
             let by_key = record.item(row.key).unwrap_or_else(|e| panic!("row {i} by key: {e:?}"));
             assert_eq!(by_key, Some(row), "row {i}: by index and by key differ");
@@ -61,7 +64,10 @@ fn a_row_read_checks_no_string_again() {
         }
     }
     let checks = record.decoded().string_checks;
-    std::println!("ITEMS ONCE: rows read {rows}, strings validated at open {checks}, at read {} (floor 0)", checks - 1);
+    std::println!(
+        "ITEMS ONCE: rows read {rows}, strings validated at open {checks}, at read {} (floor 0)",
+        checks - 1
+    );
     assert!(named > 0 && foreign > 0, "the fixture read no name ({named}) or no ABI ({foreign})");
     assert_eq!(checks, 1, "the strings were checked again after open");
 }
@@ -83,8 +89,13 @@ fn a_bad_byte_in_a_name_or_an_abi_is_refused_at_open() {
         let planted = aligned(&raw, bump);
         match ItemsRecord::open(planted) {
             Err(ItemsRecordError::Utf8 { what: "the record's strings", .. }) => {}
-            Err(other) => panic!("{:?}: refused at open, but as {other:?}", core::str::from_utf8(needle)),
-            Ok(_) => panic!("{:?}: a bad byte in it opened: it would be refused only at a read", core::str::from_utf8(needle)),
+            Err(other) => {
+                panic!("{:?}: refused at open, but as {other:?}", core::str::from_utf8(needle))
+            }
+            Ok(_) => panic!(
+                "{:?}: a bad byte in it opened: it would be refused only at a read",
+                core::str::from_utf8(needle)
+            ),
         }
     }
 }

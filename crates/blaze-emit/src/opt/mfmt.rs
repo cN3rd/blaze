@@ -373,12 +373,7 @@ const fn vec_scalar_view(elem_size: u8) -> RegView {
     }
 }
 
-fn write_reg<W: fmt::Write>(
-    func: &MFunc,
-    reg: MReg,
-    view: RegView,
-    out: &mut W,
-) -> fmt::Result {
+fn write_reg<W: fmt::Write>(func: &MFunc, reg: MReg, view: RegView, out: &mut W) -> fmt::Result {
     match reg {
         MReg::V(VReg(id)) => {
             let tag = match func.vreg_class().get(to_idx(id)) {
@@ -434,12 +429,7 @@ fn write_opt_reg<W: fmt::Write>(
     }
 }
 
-fn write_vec_reg<W: fmt::Write>(
-    func: &MFunc,
-    reg: MReg,
-    arr: &str,
-    out: &mut W,
-) -> fmt::Result {
+fn write_vec_reg<W: fmt::Write>(func: &MFunc, reg: MReg, arr: &str, out: &mut W) -> fmt::Result {
     write_reg(func, reg, RegView::V, out)?;
     write!(out, ".{arr}")
 }
@@ -544,11 +534,7 @@ fn write_block_list<W: fmt::Write>(blocks: &[MBlock], out: &mut W) -> fmt::Resul
     out.write_char(']')
 }
 
-fn format_block_header<W: fmt::Write>(
-    func: &MFunc,
-    block: MBlock,
-    out: &mut W,
-) -> fmt::Result {
+fn format_block_header<W: fmt::Write>(func: &MFunc, block: MBlock, out: &mut W) -> fmt::Result {
     let align16 = func.block_align16.get(to_idx(block.0)).copied().unwrap_or(false);
     write!(out, "bb{}: ; ", block.0)?;
     if align16 {
@@ -699,11 +685,7 @@ fn format_op<W: fmt::Write>(func: &MFunc, op: &MOp, out: &mut W) -> fmt::Result 
             let val = if wide { imm } else { imm & 0xffff_ffff };
             out.write_str("mov ")?;
             write_reg(func, dst, v, out)?;
-            if val <= 0xffff {
-                write!(out, ", #{val}")
-            } else {
-                write!(out, ", #0x{val:x}")
-            }
+            if val <= 0xffff { write!(out, ", #{val}") } else { write!(out, ", #0x{val:x}") }
         }
         MOp::MovSp { dst, src } => {
             out.write_str("mov ")?;
@@ -958,10 +940,9 @@ fn format_op<W: fmt::Write>(func: &MFunc, op: &MOp, out: &mut W) -> fmt::Result 
                 (MemSize::H16, true) => "ldrsh",
                 (MemSize::W32, true) => "ldrsw",
                 (MemSize::W32, false)
-                | (
-                    MemSize::X64 | MemSize::S32 | MemSize::D64 | MemSize::Q128,
-                    false | true,
-                ) => "ldr",
+                | (MemSize::X64 | MemSize::S32 | MemSize::D64 | MemSize::Q128, false | true) => {
+                    "ldr"
+                }
             };
             write!(out, "{mnem} ")?;
             write_reg(func, dst, mem_reg_view(size, signed), out)?;
@@ -1647,7 +1628,11 @@ fn format_vec_alu<W: fmt::Write>(
             out.write_str(if signed { "s" } else { "u" })?;
             out.write_str(if accumulate { "mlal" } else { "mull" })?;
             out.write_str(if high { "2 " } else { " " })?;
-            let src = if high { arr } else { *["8b", "4h", "2s"].get(usize::from(elem_size)).ok_or(fmt::Error)? };
+            let src = if high {
+                arr
+            } else {
+                *["8b", "4h", "2s"].get(usize::from(elem_size)).ok_or(fmt::Error)?
+            };
             write_vec_reg(func, dst, vec_arr_str(elem_size + 1), out)?;
             out.write_str(", ")?;
             write_vec_reg(func, rn, src, out)?;
@@ -1853,10 +1838,7 @@ mod tests {
             MInstFlags::MEM_WRITE,
         );
         // 1: mov x29, sp
-        func.push_inst(
-            MOp::MovSp { dst: MReg::p(PReg::FP), src: MReg::SP },
-            MInstFlags::NONE,
-        );
+        func.push_inst(MOp::MovSp { dst: MReg::p(PReg::FP), src: MReg::SP }, MInstFlags::NONE);
         // 2: ldr x2, [x0], #8 ; volatile
         func.push_inst(
             MOp::Ldr {
@@ -1884,10 +1866,8 @@ mod tests {
         );
         func.set_vflag_def(i_cmp, 0);
         // 5: b.eq bb2 ; use vf0
-        let i_br = func.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: b2 },
-            MInstFlags::TERMINATOR,
-        );
+        let i_br =
+            func.push_inst(MOp::BCond { cond: MCond::Eq, target: b2 }, MInstFlags::TERMINATOR);
         func.set_vflag_use(i_br, 0);
         func.end_block(b0);
 
@@ -1906,10 +1886,8 @@ mod tests {
             MInstFlags::MEM_READ,
         );
         // 7: adr x9, table#4 ; pinned, table(#4)
-        let i_tbl = func.push_inst(
-            MOp::AdrTable { dst: MReg::p(PReg::X9), table_id: 4 },
-            MInstFlags::PINNED,
-        );
+        let i_tbl = func
+            .push_inst(MOp::AdrTable { dst: MReg::p(PReg::X9), table_id: 4 }, MInstFlags::PINNED);
         func.attach_note(i_tbl, MNoteKind::JumpTableAnchor { table_id: 4 });
         // 8: ret
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
@@ -1917,10 +1895,8 @@ mod tests {
 
         func.begin_block(b2);
         // 9: brk #0xff00 ; cold, trap(#2)
-        let i_brk = func.push_inst(
-            MOp::Brk { imm: 0xff00 },
-            MInstFlags::TERMINATOR.union(MInstFlags::COLD),
-        );
+        let i_brk = func
+            .push_inst(MOp::Brk { imm: 0xff00 }, MInstFlags::TERMINATOR.union(MInstFlags::COLD));
         func.attach_note(i_brk, MNoteKind::Trap { trap_idx: 2 });
         func.end_block(b2);
 

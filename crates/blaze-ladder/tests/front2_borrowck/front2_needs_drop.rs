@@ -95,10 +95,18 @@ fn note(s: &str) {
 fn needs_drop_reads_the_records() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/drops/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "drops", dir: "/drops/", root: "/drops/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "drops",
+        dir: "/drops/",
+        root: "/drops/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -110,19 +118,41 @@ fn needs_drop_reads_the_records() {
     let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
-    let cases: [(&str, u128); 8] = [("MD", 0), ("HOLDS", 0), ("HOLDS_STATIC", 0), ("DD", 1), ("VEC", 1), ("STRING", 1), ("WRAPPING", 0), ("HANDLE", 1)];
+    let cases: [(&str, u128); 8] = [
+        ("MD", 0),
+        ("HOLDS", 0),
+        ("HOLDS_STATIC", 0),
+        ("DD", 1),
+        ("VEC", 1),
+        ("STRING", 1),
+        ("WRAPPING", 0),
+        ("HANDLE", 1),
+    ];
     let mut keys = Vec::new();
     for (name, _) in cases {
         let k = lib(name);
         keys.push(front.keys.item(k).unwrap_or_else(|_| panic!("{name}'s key")));
     }
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let mut consts = Consts::new();
     let mut lines = Vec::new();
     for ((name, _), key) in cases.iter().zip(keys) {

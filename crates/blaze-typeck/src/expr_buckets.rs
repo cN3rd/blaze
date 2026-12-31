@@ -8,8 +8,8 @@
 //! mispredictions across unrelated `Expr` variants and `O(1)` empty-archetype fast skips.
 // #![deny(blaze::std_use)]
 
-use alloc::vec::Vec;
 use crate::error::{CheckError, table_alloc};
+use alloc::vec::Vec;
 
 use crate::body::{BodyView, Expr, Lit};
 use crate::ids::ExprId;
@@ -194,9 +194,12 @@ impl ExprBuckets {
         let n = acc as usize;
         let mut entries = alloc::vec::Vec::new();
         ({ crate::error::resize(&mut entries, n, ExprId(0)) }).map_err(table_alloc)?;
-        let lit_count = counts.get(ExprArchetype::Lit.index()).copied().map(|i| i as usize).unwrap_or(0);
+        let lit_count =
+            counts.get(ExprArchetype::Lit.index()).copied().map(|i| i as usize).unwrap_or(0);
         let mut lit_payloads = alloc::vec::Vec::new();
-        ({ lit_payloads.try_reserve_exact(lit_count) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        ({ lit_payloads.try_reserve_exact(lit_count) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         let mut cursors = offsets;
         for (expr, i) in exprs {
             let tag = ExprArchetype::of(expr).index();
@@ -210,11 +213,7 @@ impl ExprBuckets {
                 }
             }
         }
-        Ok(Self {
-            offsets,
-            entries: entries,
-            lit_payloads: lit_payloads,
-        })
+        Ok(Self { offsets, entries: entries, lit_payloads: lit_payloads })
     }
 
     /// Ascending-`ExprId` slice of every expression belonging to `kind`.

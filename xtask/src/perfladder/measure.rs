@@ -85,13 +85,16 @@ fn register_harness(path: &Path, keys: &[&str], name: &str) -> Result<(), String
         .map_err(|error| format!("{}: {error}", path.display()))?;
     let (offset, separator) = (|| {
         let mut item = parsed.as_item().get("workspace")?;
-        for &key in keys { item = item.get(key)?; }
+        for &key in keys {
+            item = item.get(key)?;
+        }
         let array = item.as_array()?;
         match array.len().checked_sub(1) {
             Some(last) => Some((array.get(last)?.span()?.end, ",")),
             None => Some((array.span()?.start + 1, "")),
         }
-    })().ok_or_else(|| format!("expected workspace.{} array in {}", keys.join("."), path.display()))?;
+    })()
+    .ok_or_else(|| format!("expected workspace.{} array in {}", keys.join("."), path.display()))?;
     text.insert_str(offset, &format!("{separator}\n    \"{name}\""));
     atomic::write(path, text.as_bytes())
         .map_err(|err| format!("register {name} in {}: {err}", path.display()))
@@ -139,12 +142,7 @@ fn library_harness(
                 "blaze_effects::EffectEdition::Blaze2026_11",
                 "",
             ),
-            "blaze-ids" => (
-                "blaze_ids",
-                "Domain::new",
-                r#""perfladder""#,
-                ".context_key()[0]",
-            ),
+            "blaze-ids" => ("blaze_ids", "Domain::new", r#""perfladder""#, ".context_key()[0]"),
             "blaze-lir" => (
                 "blaze_lir",
                 "fuel::FuelConfig::trap_on_param",
@@ -636,12 +634,15 @@ mod tests {
     use super::{
         BuildMode, CrateRung, PinnedCheckout, Probe, Scratch, git, git_command, prepare_probe,
     };
-    
+
     use std::{fs, path::Path};
 
     #[test]
     fn nested_workspace_runs_locally_and_profiles_in_checkout() -> Result<(), String> {
-        let temp = tempfile::Builder::new().prefix("perfladder-apps-").tempdir().map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new()
+            .prefix("perfladder-apps-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
         let checkout = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let apps = checkout.join("apps");
         fs::create_dir(&apps).map_err(|e| e.to_string())?;
@@ -662,8 +663,10 @@ mod tests {
     }
 
     fn check_library_mode(mode: BuildMode) -> Result<(), String> {
-
-        let temp = tempfile::Builder::new().prefix("perfladder-harness-").tempdir().map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new()
+            .prefix("perfladder-harness-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
         let root = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let checkout = root.join("detached checkout");
         fs::create_dir_all(checkout.join("apps")).map_err(|e| e.to_string())?;
@@ -733,10 +736,7 @@ mod tests {
                 let package = doc.get("package").ok_or("missing harness package")?;
                 assert_eq!(package.get("name").and_then(toml::Value::as_str), Some(name.as_str()));
                 assert_eq!(package.get("version").and_then(toml::Value::as_str), Some("0.1.0"));
-                assert_eq!(
-                    package.get("edition").and_then(toml::Value::as_str),
-                    Some("2024")
-                );
+                assert_eq!(package.get("edition").and_then(toml::Value::as_str), Some("2024"));
                 let deps = doc.get("dependencies").ok_or("missing harness dependencies")?;
                 let cold =
                     fs::read_to_string(dir.join("src/main.rs")).map_err(|e| e.to_string())?;
@@ -879,7 +879,10 @@ mod tests {
             }
             Ok(entries)
         }
-        let temp = tempfile::Builder::new().prefix("perfladder-probe-").tempdir().map_err(|err| err.to_string())?;
+        let temp = tempfile::Builder::new()
+            .prefix("perfladder-probe-")
+            .tempdir()
+            .map_err(|err| err.to_string())?;
         let root = temp.path().canonicalize().map_err(|err| err.to_string())?;
         let repo = root.join("source");
         let checkout = root.join("detached");
@@ -926,8 +929,10 @@ mod tests {
         assert_eq!(source, repo);
         let pinned = PinnedCheckout::open(&source, &root)?;
         let opts = super::CommonOpts { work_dir: Some(root.clone()), ..Default::default() };
-        let ladder =
-            crate::perfladder::LadderOpts { report_dir: Some(repo.join("output")), ..Default::default() };
+        let ladder = crate::perfladder::LadderOpts {
+            report_dir: Some(repo.join("output")),
+            ..Default::default()
+        };
         assert!(
             crate::perfladder::validate_crate_destinations(&source, &opts, &ladder)
                 .is_err_and(|err| err.contains("--report-dir"))
@@ -1022,7 +1027,10 @@ mod tests {
 
     #[test]
     fn library_probe_precedes_top_level_test_module() -> Result<(), String> {
-        let temp = tempfile::Builder::new().prefix("perfladder-test-module-").tempdir().map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new()
+            .prefix("perfladder-test-module-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
         let src = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let prefix = "//! Inner docs\n// #[cfg(test)]\nconst S: &str = \"#[cfg(test)]\";\n\
             #[cfg(all(not(test), unix))]\nmod nested { #[cfg(test)] mod tests {} }\n";
@@ -1048,7 +1056,10 @@ mod tests {
 
     #[test]
     fn binary_probe_precedes_top_level_test_module() -> Result<(), String> {
-        let temp = tempfile::Builder::new().prefix("perfladder-binary-test-module-").tempdir().map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new()
+            .prefix("perfladder-binary-test-module-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
         let src = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let path = src.join("main.rs");
         fs::write(&path, "fn main() {}\n#[cfg(test)] mod tests {}").map_err(|e| e.to_string())?;

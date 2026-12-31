@@ -4,8 +4,11 @@ use crate::wave1_tests::{Case, case_lints};
 
 #[test]
 fn unit_return_before_using() {
-    super::check("clippy::unused_unit", "fn f() -> () using alloc: Alloc<'_> {}",
-        &["fn f() -> (u8,) using alloc: Alloc<'_> { (0,) }"]);
+    super::check(
+        "clippy::unused_unit",
+        "fn f() -> () using alloc: Alloc<'_> {}",
+        &["fn f() -> (u8,) using alloc: Alloc<'_> { (0,) }"],
+    );
 }
 
 const CASES: [Case; 38] = [
@@ -125,10 +128,7 @@ const CASES: [Case; 38] = [
     Case {
         name: "clippy::multi_assignments",
         positive: "fn f(mut a: (), mut b: u8) { a = b = 1; }",
-        negative: &[
-            "fn f(mut a: bool, b: u8) { a = b == 1; }",
-            "fn f() { let a = 1; let b = a; }",
-        ],
+        negative: &["fn f(mut a: bool, b: u8) { a = b == 1; }", "fn f() { let a = 1; let b = a; }"],
     },
     Case {
         name: "clippy::empty_loop",

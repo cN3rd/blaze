@@ -20,9 +20,8 @@ use std::format;
 use std::vec::Vec;
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::{ZirBody, ZirBodyView, form as lf};
 use blaze_surface::Range;
-
+use blaze_zir::body::{ZirBody, ZirBodyView, form as lf};
 
 use super::body::{NoHost, with_expander};
 use super::heads::CrateCfg;
@@ -64,10 +63,16 @@ impl<'t> Expanded<'t> {
     pub(super) fn impls(&self, text: &str, r: Range, out: &mut Vec<lf::TypeId>) -> Result<(), Why> {
         let v = self.view();
         if let lf::TypeRef::Error = v.ty(self.root)? {
-            return Err(Why::TypeMacro(format!("`{text}` (its expansion is no type)").into_boxed_str(), r));
+            return Err(Why::TypeMacro(
+                format!("`{text}` (its expansion is no type)").into_boxed_str(),
+                r,
+            ));
         }
         if return_impls(&v, self.root, out)? {
-            return Err(Why::TypeMacro(format!("`{text}` (a macro call its expansion leaves)").into_boxed_str(), r));
+            return Err(Why::TypeMacro(
+                format!("`{text}` (a macro call its expansion leaves)").into_boxed_str(),
+                r,
+            ));
         }
         Ok(())
     }
@@ -85,9 +90,26 @@ pub(super) fn expand_type_text<'n, 't, S: NamesSource<'n>>(
     marks: Option<blaze_scope::crate_roots::TextMarks<'t>>,
     r: Range,
 ) -> Result<Expanded<'t>, Why> {
-    let krate = names.crate_of(module).ok_or_else(|| Why::TypeMacro(format!("`{text}`: the crate of module {module:x} is not read").into_boxed_str(), r))?;
-    let atoms = names.cfg_atoms(krate).ok_or_else(|| Why::TypeMacro(format!("`{text}`: the cfg of the crate of module {module:x} is not read").into_boxed_str(), r))?;
-    let edition = names.edition_of(krate).ok_or_else(|| Why::TypeMacro(format!("`{text}`: the edition of the crate of module {module:x} is not read").into_boxed_str(), r))?;
+    let krate = names.crate_of(module).ok_or_else(|| {
+        Why::TypeMacro(
+            format!("`{text}`: the crate of module {module:x} is not read").into_boxed_str(),
+            r,
+        )
+    })?;
+    let atoms = names.cfg_atoms(krate).ok_or_else(|| {
+        Why::TypeMacro(
+            format!("`{text}`: the cfg of the crate of module {module:x} is not read")
+                .into_boxed_str(),
+            r,
+        )
+    })?;
+    let edition = names.edition_of(krate).ok_or_else(|| {
+        Why::TypeMacro(
+            format!("`{text}`: the edition of the crate of module {module:x} is not read")
+                .into_boxed_str(),
+            r,
+        )
+    })?;
     let scoped = ScopedBy { names, module, prepared: None, blocks: None }.with_owner(owner);
     // Each word of the type keeps the mark the item's text gives it (drive.md, "A token keeps
     // its mark"; blaze-zir `lower_type_text_expanding_marked`): a macro call's path is read
@@ -141,10 +163,18 @@ pub(super) fn expand_type_text<'n, 't, S: NamesSource<'n>>(
         };
         return Err(Why::TypeMacro(message.into_boxed_str(), r));
     }
-    let root = view.type_root().ok_or_else(|| Why::TypeMacro(format!("`{text}` expanded to no type").into_boxed_str(), r))?;
+    let root = view.type_root().ok_or_else(|| {
+        Why::TypeMacro(format!("`{text}` expanded to no type").into_boxed_str(), r)
+    })?;
     let marks_bytes = {
-        lowered.view().expanded_marks().ok().flatten()
-            .and_then(|(exp_str, marked)| blaze_zir::body::mark_site::column_of_copy(exp_str, &marked).ok())
+        lowered
+            .view()
+            .expanded_marks()
+            .ok()
+            .flatten()
+            .and_then(|(exp_str, marked)| {
+                blaze_zir::body::mark_site::column_of_copy(exp_str, &marked).ok()
+            })
             .map(|bytes| bytes)
     };
     Ok(Expanded { lowered, root, marks_bytes })
@@ -158,7 +188,8 @@ mod tests {
 
     #[test]
     fn signatures_and_members_expand_before_later_shadowing() {
-        let (names, _, _) = world_of(r#"
+        let (names, _, _) = world_of(
+            r#"
             #![no_std]
             macro_rules! ty { () => { u8 } }
             pub fn early() -> ty!() { 0 }
@@ -166,7 +197,8 @@ mod tests {
             pub trait T { fn member(&self) -> ty!(); }
             macro_rules! ty { () => { u32 } }
             pub fn late() -> ty!() { 0 }
-        "#);
+        "#,
+        );
         let module = crate::must_some(names.root_module(0), "app module");
         let paths = Paths { names };
         let early = crate::must_ok(paths.path(module, false, &["early"], Ns::Value), "early").key;
@@ -178,8 +210,13 @@ mod tests {
                 member = Some(m.key);
             }
         }));
-        for (owner, expected) in [(early, "u8"), (crate::must_some(member, "member"), "u16"), (late, "u32")] {
-            let x = crate::must_ok(expand_type_text(names, module, owner, "ty!()", None, Range::new(0, 5)), "type expansion");
+        for (owner, expected) in
+            [(early, "u8"), (crate::must_some(member, "member"), "u16"), (late, "u32")]
+        {
+            let x = crate::must_ok(
+                expand_type_text(names, module, owner, "ty!()", None, Range::new(0, 5)),
+                "type expansion",
+            );
             let v = x.view();
             let range = crate::must_ok(v.type_range(x.root), "root type range");
             assert_eq!(crate::must_ok(v.text_at(range), "expanded type").trim(), expected);

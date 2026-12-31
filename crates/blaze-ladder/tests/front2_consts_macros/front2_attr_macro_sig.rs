@@ -62,10 +62,18 @@ const CLEAN: &[(&str, &str)] = &[
 fn an_attribute_macros_output_is_the_fn_checked_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/attrsig/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "attrsig", dir: "/attrsig/", root: "/attrsig/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "attrsig",
+        dir: "/attrsig/",
+        root: "/attrsig/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -74,11 +82,16 @@ fn an_attribute_macros_output_is_the_fn_checked_through_front2() {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let find = |segments: &[&str]| {
-        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments })
-            .ok()
-            .and_then(|f| f.whole(segments.len()))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{segments:?}` from the crate root"))
+        names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments },
+        )
+        .ok()
+        .and_then(|f| f.whole(segments.len()))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{segments:?}` from the crate root"))
     };
     let mut report: Vec<String> = Vec::new();
     let mut failed: Vec<&str> = Vec::new();
@@ -86,19 +99,31 @@ fn an_attribute_macros_output_is_the_fn_checked_through_front2() {
     // A text with every whitespace character removed.
     let squeezed = |s: &str| s.split_whitespace().collect::<String>();
     // The one `spend` with a text is the expansion's: the input `cx: _` has none.
-    let spend_texts: Vec<&str> = names.items(0).filter_map(|(k, _, _)| names.item_text(k)).filter(|t| t.name == Some("spend")).map(|t| t.text).collect();
+    let spend_texts: Vec<&str> = names
+        .items(0)
+        .filter_map(|(k, _, _)| names.item_text(k))
+        .filter(|t| t.name == Some("spend"))
+        .map(|t| t.text)
+        .collect();
     match spend_texts.as_slice() {
         // An expansion's text is rendered from its tokens (`cx: & Ctx`): compared with no whitespace.
-        [one] if !squeezed(one).contains("cx:_") && squeezed(one).contains("cx:&Ctx") => report.push("spend: one text, the expansion's".to_string()),
+        [one] if !squeezed(one).contains("cx:_") && squeezed(one).contains("cx:&Ctx") => {
+            report.push("spend: one text, the expansion's".to_string())
+        }
         other => {
-            report.push(format!("spend: the texts named `spend` are {other:?}; want one, the expansion's `cx: &Ctx`"));
+            report.push(format!(
+                "spend: the texts named `spend` are {other:?}; want one, the expansion's `cx: &Ctx`"
+            ));
             failed.push("spend texts");
         }
     }
     let spend = find(&["spend"]);
     match names.item_text(spend) {
         Some(t) if squeezed(t.text).contains("cx:_") => {
-            report.push(format!("spend: the text checked is the input's {:?}, not the expansion's", t.text));
+            report.push(format!(
+                "spend: the text checked is the input's {:?}, not the expansion's",
+                t.text
+            ));
             failed.push("spend text");
         }
         Some(_) => {}
@@ -128,7 +153,15 @@ fn an_attribute_macros_output_is_the_fn_checked_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, &body, &scope) {
             Ok(_) => report.push(format!("{name}: clean")),
             Err(CheckFail::Diags { diags, .. }) => {
@@ -146,6 +179,10 @@ fn an_attribute_macros_output_is_the_fn_checked_through_front2() {
     for line in &report {
         println!("{line}");
     }
-    let why: Vec<String> = report.iter().filter(|l| !l.contains(": clean") && !l.contains(": one text")).map(|l| l.chars().take(300).collect()).collect();
+    let why: Vec<String> = report
+        .iter()
+        .filter(|l| !l.contains(": clean") && !l.contains(": one text"))
+        .map(|l| l.chars().take(300).collect())
+        .collect();
     assert!(failed.is_empty(), "what did not hold: {failed:?}\n{}", why.join("\n"));
 }

@@ -19,7 +19,6 @@
 //! [`proof::hit`] on the address. [`settle`] checks that a run's answers did not move while it
 //! ran; [`Filer`] files a settled run. All three are sans-IO: the caller reads, answers and puts.
 
-
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -88,12 +87,19 @@ pub fn write_shape<K: Kind<Root = Traced>>(slot: &Key<K>, shape: &[u8]) -> Vec<u
 }
 
 /// The value record at `address`, with its read list (`reads`, for explain) and `payload`, written into `alloc`.
-pub fn write_value<K: Kind<Root = Traced>>(address: &Key<K>, reads: &[Fact], payload: &[u8]) -> Vec<u8> {
+pub fn write_value<K: Kind<Root = Traced>>(
+    address: &Key<K>,
+    reads: &[Fact],
+    payload: &[u8],
+) -> Vec<u8> {
     record::write_traced(address, reads, &[], payload)
 }
 
 /// The shape bytes of the shape record `record` filed at `slot`.
-pub fn shape_of<'b, K: Kind<Root = Traced>>(record: &'b [u8], slot: &Key<K>) -> Result<&'b [u8], RecordError> {
+pub fn shape_of<'b, K: Kind<Root = Traced>>(
+    record: &'b [u8],
+    slot: &Key<K>,
+) -> Result<&'b [u8], RecordError> {
     record::open::<K>(record, slot)?.payload.follow(record).map_err(RecordError::Format)
 }
 
@@ -170,7 +176,10 @@ enum Stage {
 }
 
 fn count_lookup(checks: &mut Checks) -> Result<(), OutsideError> {
-    checks.key_lookups = checks.key_lookups.checked_add(1).ok_or(OutsideError::Misused("key lookup count overflow"))?;
+    checks.key_lookups = checks
+        .key_lookups
+        .checked_add(1)
+        .ok_or(OutsideError::Misused("key lookup count overflow"))?;
     Ok(())
 }
 
@@ -210,10 +219,15 @@ impl<'s, K: Kind<Root = Traced>> Lookup<'s, K> {
     /// again.
     pub fn filer(&self, settled: Settled<K>, shape: &[u8]) -> Result<Filer<K>, OutsideError> {
         if !matches!(self.found, Some(Found::Miss)) || settled.key != self.key {
-            return Err(OutsideError::Misused("a filing from a lookup that did not miss on its key"));
+            return Err(OutsideError::Misused(
+                "a filing from a lookup that did not miss on its key",
+            ));
         }
         let digest = record::digest(shape);
-        let seen = self.seen.get(..crate::index(self.filled)).ok_or(OutsideError::TooManyShapes { key: self.key.id() })?;
+        let seen = self
+            .seen
+            .get(..crate::index(self.filled))
+            .ok_or(OutsideError::TooManyShapes { key: self.key.id() })?;
         let stage = if seen.contains(&digest) {
             FileStage::PutValue
         } else if self.filled < MAX_SHAPES {
@@ -242,7 +256,11 @@ impl<'s, K: Kind<Root = Traced>> Lookup<'s, K> {
 
     /// The record at the shape slot asked: its shape, handed back for the caller to answer, or
     /// `None` when the slot is empty (a miss).
-    pub fn shape<'b>(&mut self, record: Option<&'b [u8]>, checks: &mut Checks) -> Result<Option<&'b [u8]>, OutsideError> {
+    pub fn shape<'b>(
+        &mut self,
+        record: Option<&'b [u8]>,
+        checks: &mut Checks,
+    ) -> Result<Option<&'b [u8]>, OutsideError> {
         let Stage::Shape(slot) = self.stage else {
             return Err(OutsideError::Misused("a shape given to a lookup that asked none"));
         };
@@ -252,8 +270,12 @@ impl<'s, K: Kind<Root = Traced>> Lookup<'s, K> {
             return Ok(None);
         };
         let at = shape_slot(self.key, slot);
-        let shape = shape_of(record, &at).map_err(|why| OutsideError::Record { key: at.id(), why })?;
-        let seen = self.seen.get_mut(crate::index(slot)).ok_or(OutsideError::TooManyShapes { key: self.key.id() })?;
+        let shape =
+            shape_of(record, &at).map_err(|why| OutsideError::Record { key: at.id(), why })?;
+        let seen = self
+            .seen
+            .get_mut(crate::index(slot))
+            .ok_or(OutsideError::TooManyShapes { key: self.key.id() })?;
         *seen = record::digest(shape);
         self.filled = slot + 1;
         self.address = Some(AddressHasher::new(self.key, shape));
@@ -269,8 +291,14 @@ impl<'s, K: Kind<Root = Traced>> Lookup<'s, K> {
         let Ok(count) = u32::try_from(now.len()) else {
             return Err(OutsideError::Misused("answer list exceeds u32"));
         };
-        let compared = checks.facts_compared.checked_add(count).ok_or(OutsideError::Misused("fact count overflow"))?;
-        checks.read_lists = checks.read_lists.checked_add(1).ok_or(OutsideError::Misused("read list count overflow"))?;
+        let compared = checks
+            .facts_compared
+            .checked_add(count)
+            .ok_or(OutsideError::Misused("fact count overflow"))?;
+        checks.read_lists = checks
+            .read_lists
+            .checked_add(1)
+            .ok_or(OutsideError::Misused("read list count overflow"))?;
         checks.facts_compared = compared;
         now.iter().for_each(|answer| address.answer(answer));
         self.stage = Stage::Value(slot);
@@ -278,7 +306,11 @@ impl<'s, K: Kind<Root = Traced>> Lookup<'s, K> {
     }
 
     /// The record at the address the answers made, if any.
-    pub fn value(&mut self, record: Option<&[u8]>, checks: &mut Checks) -> Result<(), OutsideError> {
+    pub fn value(
+        &mut self,
+        record: Option<&[u8]>,
+        checks: &mut Checks,
+    ) -> Result<(), OutsideError> {
         let (Stage::Value(slot), Some(address)) = (self.stage, self.address.as_ref()) else {
             return Err(OutsideError::Misused("a value given to a lookup that asked none"));
         };
@@ -334,7 +366,13 @@ pub struct Raced {
 
 /// A run of `key` that asked `shape` and got `then`, settled against the answers `now` after it
 /// ended: equal, and it is filed at the address they make.
-pub fn settle<K: Kind>(key: Key<K>, shape: &[u8], then: &[ContentId], now: &[ContentId], checks: &mut Checks) -> Result<Settled<K>, Raced> {
+pub fn settle<K: Kind>(
+    key: Key<K>,
+    shape: &[u8],
+    then: &[ContentId],
+    now: &[ContentId],
+    checks: &mut Checks,
+) -> Result<Settled<K>, Raced> {
     // A full metrics counter must not change whether the answers agree.
     checks.read_lists = checks.read_lists.saturating_add(1);
     for at in 0..then.len().max(now.len()) {
@@ -385,7 +423,12 @@ impl<K: Kind<Root = Traced>> Filer<K> {
     }
 
     /// The record at the slot asked; `shape` is the run's.
-    pub fn read(&mut self, record: Option<&[u8]>, shape: &[u8], checks: &mut Checks) -> Result<(), OutsideError> {
+    pub fn read(
+        &mut self,
+        record: Option<&[u8]>,
+        shape: &[u8],
+        checks: &mut Checks,
+    ) -> Result<(), OutsideError> {
         let FileStage::Read(slot) = self.stage else {
             return Err(OutsideError::Misused("a read given to a filer that asked none"));
         };
@@ -397,7 +440,8 @@ impl<K: Kind<Root = Traced>> Filer<K> {
                 Ok(())
             }
             Some(record) => {
-                let filed = shape_of(record, &at).map_err(|why| OutsideError::Record { key: at.id(), why })?;
+                let filed = shape_of(record, &at)
+                    .map_err(|why| OutsideError::Record { key: at.id(), why })?;
                 if filed == shape {
                     self.stage = FileStage::PutValue;
                     Ok(())
@@ -415,7 +459,10 @@ impl<K: Kind<Root = Traced>> Filer<K> {
             (FileStage::PutShape(slot), Put::Other) => return self.next_slot(slot),
             (FileStage::PutValue, Put::Written | Put::Same) => self.stage = FileStage::Done,
             (FileStage::PutValue, Put::Other) => {
-                return Err(OutsideError::TwoValues { key: self.settled.key.id(), address: self.settled.address.id() });
+                return Err(OutsideError::TwoValues {
+                    key: self.settled.key.id(),
+                    address: self.settled.address.id(),
+                });
             }
             (FileStage::Read(_) | FileStage::Done, Put::Written | Put::Same | Put::Other) => {
                 return Err(OutsideError::Misused("a put given to a filer that asked none"));

@@ -12,9 +12,9 @@
 
 use super::{
     Block, BlockKind, Broke, BuildError, Builder, CELLS, CX, Config, Conv, CoroutineError, Event,
-    Fault, Flags, Full, Func, Gen, Made, MemAttrs, Op, PENDING, PREFIX, Param, Plant,
-    READY, RefId, RefKind, STATE, Shape, SlotKind, Split, Stop, Tape, Ty, Val, Variadic, World,
-    agree, check, own_sig, run, split, split_error,
+    Fault, Flags, Full, Func, Gen, Made, MemAttrs, Op, PENDING, PREFIX, Param, Plant, READY, RefId,
+    RefKind, STATE, Shape, SlotKind, Split, Stop, Tape, Ty, Val, Variadic, World, agree, check,
+    own_sig, run, split, split_error,
 };
 use crate::tests::must_ok_msg;
 
@@ -153,11 +153,7 @@ fn a_split_body_unwinds_as_its_body_on_every_schedule() {
 /// coroutine_tests::unwind::control_no_poison_on_unwind ... ok".
 
 /// One poll of `split`'s `poll` with context `cx`, its frame ended after.
-fn poll_once(
-    world: &mut World,
-    split: &Split,
-    cx: u64,
-) -> Result<Stop, Fault> {
+fn poll_once(world: &mut World, split: &Split, cx: u64) -> Result<Stop, Fault> {
     let poll = split.poll().view();
     let mut frame = world.frame(poll);
     frame.values[crate::index(STATE)] = Some(Val::Ptr { region: 0, at: 0 });
@@ -279,8 +275,7 @@ fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
         let tag = tag_of(&mut world, split);
         (world, tag)
     };
-    let split =
-        must_ok_msg(split_with(view, shape, panics), "the body splits");
+    let split = must_ok_msg(split_with(view, shape, panics), "the body splits");
     let (mut world, tag) = run_to_unwind(&split);
     assert_eq!(tag, PANICKED_TAG, "after an unwind the tag must be PANICKED (2), found {tag}");
     assert!(
@@ -303,8 +298,7 @@ fn a_poll_that_unwinds_drops_its_live_slots_and_poisons() {
         world.trace
     );
     // With no blocks passed, the finished state traps as before.
-    let bare =
-        must_ok_msg(split_with(view, shape, Panics::NONE), "the body splits");
+    let bare = must_ok_msg(split_with(view, shape, Panics::NONE), "the body splits");
     let (mut world, _) = run_to_unwind(&bare);
     assert!(
         matches!(poll_once(&mut world, &bare, 3), Ok(Stop::Trapped(RESUMED_TRAP))),

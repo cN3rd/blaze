@@ -43,7 +43,6 @@
 //!    in a deterministic environment, under one deadline ([`TREE_DEADLINE`]) with capped output
 //!    and the process group killed past either; its files are stored files of the built record.
 
-
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
@@ -51,9 +50,14 @@ use core::time::Duration;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::Path;
 
-use blaze_build_script::c_tasks::{self, CCompiler, CStore, Compiled, FileRef, GuestRoot, GuestRoots, Looked, Made, PlanError, Refused, Request, TaskError, Today, Toolchain};
+use blaze_build_script::c_tasks::{
+    self, CCompiler, CStore, Compiled, FileRef, GuestRoot, GuestRoots, Looked, Made, PlanError,
+    Refused, Request, TaskError, Today, Toolchain,
+};
 use blaze_build_script::c_tasks_built::Report;
-use blaze_build_script::c_tasks_tree::{self, FIXED_ENV, TREE_LINES, TreeError, TreeExit, TreeJob, TreeRan, TreeRunner};
+use blaze_build_script::c_tasks_tree::{
+    self, FIXED_ENV, TREE_LINES, TreeError, TreeExit, TreeJob, TreeRan, TreeRunner,
+};
 use blaze_build_script::host_tools::{self, HostTool};
 use blaze_build_script::key::HostToolKey;
 use blaze_build_script::outputs::{FileLimits, Outputs, OutputsRef, StoredFile};
@@ -63,10 +67,13 @@ use blaze_build_script::toolchain::{
 };
 use blaze_core::linked::Exit;
 use blaze_ids::ContentId;
-use std::{string::String as CapString, vec::Vec as CapVec};use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
+use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
+use std::{string::String as CapString, vec::Vec as CapVec};
 
 use crate::native_c::{DiskFacts, FileArea, GuestToday, Laid, ShelfClang, refused, replace_all};
-use crate::native_script::{CaptureError, list_files, run_confined, slice_contains as holds, store_out_dir};
+use crate::native_script::{
+    CaptureError, list_files, run_confined, slice_contains as holds, store_out_dir,
+};
 
 /// Each compile's deadline: the slowest of aws-lc's objects is far under it.
 pub const COMPILE_DEADLINE: Duration = Duration::from_secs(300);
@@ -132,7 +139,14 @@ pub enum TasksError<'b> {
     /// From the sans-IO core: the plan, a missing source, a fact, the store.
     Task(TaskError<'b>),
     /// clang refused a demanded object.
-    Compile { package: &'b str, source: &'b str, command: String, status: i32, first_lines: String, failed: u32 },
+    Compile {
+        package: &'b str,
+        source: &'b str,
+        command: String,
+        status: i32,
+        first_lines: String,
+        failed: u32,
+    },
     /// clang refused a compile the script assumed succeeds.
     Assumed { package: &'b str, source: &'b str, command: String, status: i32, first_lines: String },
     /// An `OUT_DIR` state could not be laid for its compiles (the record, a name, the disk).
@@ -150,7 +164,12 @@ impl fmt::Display for TasksError<'_> {
         match self {
             TasksError::Task(error) => describe(error, f),
             TasksError::Compile { package, source, command, status, first_lines, failed } => {
-                write!(f, "the C of {package}: `{source}` does not compile (exit {status}; {failed} compiles failed): {}\n{}", command.as_str(), first_lines.as_str())
+                write!(
+                    f,
+                    "the C of {package}: `{source}` does not compile (exit {status}; {failed} compiles failed): {}\n{}",
+                    command.as_str(),
+                    first_lines.as_str()
+                )
             }
             TasksError::Assumed { package, source, command, status, first_lines } => write!(
                 f,
@@ -158,9 +177,22 @@ impl fmt::Display for TasksError<'_> {
                 command.as_str(),
                 first_lines.as_str()
             ),
-            TasksError::Lay { package, state, words } => write!(f, "the C of {package}: OUT_DIR as its requests saw it (state {state}) could not be laid: {}", words.as_str()),
-            TasksError::Refused { package, source, command, words } => write!(f, "the C of {package}: `{source}` could not be compiled: {}: {}", words.as_str(), command.as_str()),
-            TasksError::Worker { package, words } => write!(f, "the C of {package}: a compile worker could not start: {}", words.as_str()),
+            TasksError::Lay { package, state, words } => write!(
+                f,
+                "the C of {package}: OUT_DIR as its requests saw it (state {state}) could not be laid: {}",
+                words.as_str()
+            ),
+            TasksError::Refused { package, source, command, words } => write!(
+                f,
+                "the C of {package}: `{source}` could not be compiled: {}: {}",
+                words.as_str(),
+                command.as_str()
+            ),
+            TasksError::Worker { package, words } => write!(
+                f,
+                "the C of {package}: a compile worker could not start: {}",
+                words.as_str()
+            ),
             TasksError::Tree(error) => write!(f, "{error}"),
         }
     }
@@ -170,22 +202,63 @@ impl fmt::Display for TasksError<'_> {
 fn describe(error: &TaskError<'_>, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match error {
         TaskError::Plan { package, why } => match why {
-            PlanError::TooMany { requests } => write!(f, "the C of {package}: {requests} requests, more than {}", c_tasks::MOST_REQUESTS),
-            PlanError::Request { error, text } => write!(f, "the C of {package}: {}", c_tasks::RefusedRequest { error: *error, text: *text }),
-            PlanError::MemberNotCompiled { archive, member } => write!(f, "the C of {package}: `{archive}` takes `{member}`, which no compile writes"),
-            PlanError::TwoWriters { member } => write!(f, "the C of {package}: two compiles write `{member}`"),
+            PlanError::TooMany { requests } => write!(
+                f,
+                "the C of {package}: {requests} requests, more than {}",
+                c_tasks::MOST_REQUESTS
+            ),
+            PlanError::Request { error, text } => write!(
+                f,
+                "the C of {package}: {}",
+                c_tasks::RefusedRequest { error: *error, text: *text }
+            ),
+            PlanError::MemberNotCompiled { archive, member } => write!(
+                f,
+                "the C of {package}: `{archive}` takes `{member}`, which no compile writes"
+            ),
+            PlanError::TwoWriters { member } => {
+                write!(f, "the C of {package}: two compiles write `{member}`")
+            }
         },
-        TaskError::NoSource { package, source } => write!(f, "the C of {package}: `{source}` is not there"),
-        TaskError::Compile { package, source, status, first_lines } => write!(f, "the C of {package}: `{source}` does not compile (exit {status})\n{}", first_lines.as_str()),
-        TaskError::Assumed { package, source, status, first_lines } => {
-            write!(f, "the build script of {package} assumed `{source}` compiles; it does not (exit {status})\n{}", first_lines.as_str())
+        TaskError::NoSource { package, source } => {
+            write!(f, "the C of {package}: `{source}` is not there")
         }
-        TaskError::Refused { package, source, words } => write!(f, "the C of {package}: `{source}` could not be compiled: {}", words.as_str()),
-        TaskError::ReadOutside { package, source, path } => write!(f, "the C of {package}: compiling `{source}` read `{}`, under no root it was given", path.as_str()),
-        TaskError::PathSets { package, source } => write!(f, "the C of {package}: `{source}` has read {} different sets of headers (c_tasks::PATH_SETS)", c_tasks::PATH_SETS),
-        TaskError::Fact { package, path, error } => write!(f, "the C of {package}: today's fact of `{path}` could not be had (error {})", error.code),
-        TaskError::Store { package, what } => write!(f, "the C of {package}: the store refused {what}"),
-        TaskError::Damaged { package, key } => write!(f, "the C of {package}: the record at {key:?} is not of its form"),
+        TaskError::Compile { package, source, status, first_lines } => write!(
+            f,
+            "the C of {package}: `{source}` does not compile (exit {status})\n{}",
+            first_lines.as_str()
+        ),
+        TaskError::Assumed { package, source, status, first_lines } => {
+            write!(
+                f,
+                "the build script of {package} assumed `{source}` compiles; it does not (exit {status})\n{}",
+                first_lines.as_str()
+            )
+        }
+        TaskError::Refused { package, source, words } => {
+            write!(f, "the C of {package}: `{source}` could not be compiled: {}", words.as_str())
+        }
+        TaskError::ReadOutside { package, source, path } => write!(
+            f,
+            "the C of {package}: compiling `{source}` read `{}`, under no root it was given",
+            path.as_str()
+        ),
+        TaskError::PathSets { package, source } => write!(
+            f,
+            "the C of {package}: `{source}` has read {} different sets of headers (c_tasks::PATH_SETS)",
+            c_tasks::PATH_SETS
+        ),
+        TaskError::Fact { package, path, error } => write!(
+            f,
+            "the C of {package}: today's fact of `{path}` could not be had (error {})",
+            error.code
+        ),
+        TaskError::Store { package, what } => {
+            write!(f, "the C of {package}: the store refused {what}")
+        }
+        TaskError::Damaged { package, key } => {
+            write!(f, "the C of {package}: the record at {key:?} is not of its form")
+        }
     }
 }
 
@@ -217,8 +290,12 @@ fn compile_inputs(
 ) -> Result<ContentId, std::string::String> {
     let mut hash = blaze_ids::Hasher::new("native_c compile inputs");
     hash.part(reads);
-    let paths = core::str::from_utf8(reads).map_err(|e| format!("invalid C input path: {e}"))?.split_terminator('\0');
-    for (path, file) in paths.map(|path| (path, true)).chain(searched.iter().map(|&path| (path, false))) {
+    let paths = core::str::from_utf8(reads)
+        .map_err(|e| format!("invalid C input path: {e}"))?
+        .split_terminator('\0');
+    for (path, file) in
+        paths.map(|path| (path, true)).chain(searched.iter().map(|&path| (path, false)))
+    {
         let folder = match roots.root_of(path) {
             Some(GuestRoot::Package) => roots.package,
             Some(GuestRoot::Dep(root)) => root,
@@ -226,11 +303,15 @@ fn compile_inputs(
             None => return Err(format!("compiler input outside guest roots: {path}")),
         };
         if file {
-            let digest = today.file(path).map_err(|e| format!("reading compiler input {path}: error {}", e.code))?
+            let digest = today
+                .file(path)
+                .map_err(|e| format!("reading compiler input {path}: error {}", e.code))?
                 .ok_or_else(|| format!("compiler input disappeared: {path}"))?;
             hash.part(path.as_bytes()).part(&digest);
         }
-        let names = today.listing(folder).map_err(|e| format!("listing compiler search root {folder}: error {}", e.code))?;
+        let names = today
+            .listing(folder)
+            .map_err(|e| format!("listing compiler search root {folder}: error {}", e.code))?;
         hash.part(folder.as_bytes());
         match names {
             Some(digest) => hash.part(&digest),
@@ -243,7 +324,10 @@ fn compile_inputs(
 /// One crate's tasks: `sources` are the laid package, the script's `OUT_DIR` as it ended and
 /// each dependency's `OUT_DIR` a request names; `demand` the archives asked for. The script's
 /// own `OUT_DIR` entry is replaced, per compile, by its state's laid folder.
-#[expect(clippy::too_many_arguments, reason = "each is one input of the crate's tasks, named at the call")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is one input of the crate's tasks, named at the call"
+)]
 pub fn run_tasks<'b>(
     setting: &CTasksSetting<'_>,
     package: &'b str,
@@ -256,8 +340,13 @@ pub fn run_tasks<'b>(
     store: &mut dyn CStore,
 ) -> Result<TasksRun<'b>, TasksError<'b>> {
     let no_worker = |words: &str| TasksError::Worker { package, words: String::from(words) };
-    if toolchain.kind != c_tasks::CompilerKind::ShelfClang || toolchain.compiler != setting.shelf.digest || toolchain.target != setting.target {
-        return Err(no_worker("C task cache identity disagrees with the selected compiler or target"));
+    if toolchain.kind != c_tasks::CompilerKind::ShelfClang
+        || toolchain.compiler != setting.shelf.digest
+        || toolchain.target != setting.target
+    {
+        return Err(no_worker(
+            "C task cache identity disagrees with the selected compiler or target",
+        ));
     }
     let mut selected = *setting;
     let mut keyed_toolchain = *toolchain;
@@ -271,13 +360,18 @@ pub fn run_tasks<'b>(
             let key = crate::native_setting::apple_sdk_key(setting.sdk.host)
                 .map_err(|e| no_worker(&format!("reading Darwin SDK identity: {e}")))?;
             if toolchain.sdk != key.as_slice() || <[u8; 32]>::from(crate::sha256(&key)) != sha256 {
-                return Err(no_worker("the pinned Darwin SDK identity changed before C task lookup"));
+                return Err(no_worker(
+                    "the pinned Darwin SDK identity changed before C task lookup",
+                ));
             }
         } else if toolchain.sdk != sha256.as_slice() {
             return Err(no_worker("C task cache identity disagrees with the pinned sysroot"));
         }
-        let pin = blaze_build_script::toolchain::cross_sysroot_pin(blaze_pins::CLANG_JSON, setting.target)
-            .map_err(|e| no_worker(&format!("invalid cross sysroot pin: {e:?}")))?;
+        let pin = blaze_build_script::toolchain::cross_sysroot_pin(
+            blaze_pins::CLANG_JSON,
+            setting.target,
+        )
+        .map_err(|e| no_worker(&format!("invalid cross sysroot pin: {e:?}")))?;
         tree_digest = crate::native_setting::pinned_digest(setting.sdk.host, pin.marker)
             .map_err(|e| no_worker(&format!("hashing pinned sysroot: {e}")))?;
         if !apple && tree_digest != sha256 {
@@ -291,9 +385,12 @@ pub fn run_tasks<'b>(
     let setting = &selected;
     let started = std::time::Instant::now();
 
-    let plan = c_tasks::plan(outputs, &roots, demand).map_err(|why| TasksError::Task(TaskError::Plan { package, why }))?;
+    let plan = c_tasks::plan(outputs, &roots, demand)
+        .map_err(|why| TasksError::Task(TaskError::Plan { package, why }))?;
     let c_tasks::Plan { units, planned, archives, counts, trees: tree_requests } = plan;
-    let index = |n: u32| usize::try_from(n).map_err(|_| no_worker("C request index exceeds the host range"));
+    let index = |n: u32| {
+        usize::try_from(n).map_err(|_| no_worker("C request index exceeds the host range"))
+    };
     let states = index(outputs.c_state_count())?;
     if states > c_tasks::MOST_REQUESTS + 1 {
         return Err(no_worker("too many recorded C request states"));
@@ -332,16 +429,43 @@ pub fn run_tasks<'b>(
         false => {
             let keyed = {
                 let mut keyed = Vec::with_capacity((sources.len()).min(65_536));
-                keyed.extend(sources.iter().filter(|laid| laid.guest != roots.out).map(|laid| (laid.guest, laid.digest)));
+                keyed.extend(
+                    sources
+                        .iter()
+                        .filter(|laid| laid.guest != roots.out)
+                        .map(|laid| (laid.guest, laid.digest)),
+                );
                 keyed
             };
-            let tools = trees.keys.iter().map(|key| HostToolKey {
-                name: &key.name, digest: key.digest, runs_out_dir: key.runs_out_dir,
-            }).collect::<Vec<_>>();
-            let inputs = c_tasks_tree::TreeInputs { toolchain, tools: &tools, os_build: &trees.os_build, sources: &keyed, runner: TREE_RUNNER };
+            let tools = trees
+                .keys
+                .iter()
+                .map(|key| HostToolKey {
+                    name: &key.name,
+                    digest: key.digest,
+                    runs_out_dir: key.runs_out_dir,
+                })
+                .collect::<Vec<_>>();
+            let inputs = c_tasks_tree::TreeInputs {
+                toolchain,
+                tools: &tools,
+                os_build: &trees.os_build,
+                sources: &keyed,
+                runner: TREE_RUNNER,
+            };
             let mut runner = ShelfTree { setting, sources, roots, tools: trees, demand };
             let area = FileArea { folder: setting.area };
-            let done = c_tasks_tree::run_tree(package, outputs, &roots, &tree_requests, &inputs, &mut runner, &area, store).map_err(TasksError::Tree)?;
+            let done = c_tasks_tree::run_tree(
+                package,
+                outputs,
+                &roots,
+                &tree_requests,
+                &inputs,
+                &mut runner,
+                &area,
+                store,
+            )
+            .map_err(TasksError::Tree)?;
             done.files
         }
     };
@@ -362,11 +486,14 @@ pub fn run_tasks<'b>(
         let mut looked = Vec::with_capacity((units.len()).min(65_536));
         let mut jobs = Vec::new();
         for (at, unit) in units.iter().enumerate() {
-            let one = c_tasks::look(package, unit, toolchain, &state_today(unit.state), &area_ro, store)
-                .map_err(TasksError::Task)?;
+            let one =
+                c_tasks::look(package, unit, toolchain, &state_today(unit.state), &area_ro, store)
+                    .map_err(TasksError::Task)?;
             if matches!(one, Looked::Miss { .. }) {
                 let (request, state) = (unit.request, unit.state);
-                let text = texts.get(index(request)?).ok_or_else(|| no_worker("a planned compile has no recorded request"))?;
+                let text = texts
+                    .get(index(request)?)
+                    .ok_or_else(|| no_worker("a planned compile has no recorded request"))?;
                 jobs.push(Job { unit: at, request, state, text: *text });
             }
             looked.push(one);
@@ -376,45 +503,55 @@ pub fn run_tasks<'b>(
 
     // Lay each state a miss saw; each state's roots are `sources` with the script's `OUT_DIR`
     // at its state's folder.
-    let (wanted, folders) = {
-        let mut wanted = Vec::with_capacity((states).min(65_536));
-        wanted.resize(states, false);
-        for job in jobs.iter() {
-            *wanted.get_mut(index(job.state)?).ok_or_else(|| no_worker("a planned compile has no recorded OUT_DIR state"))? = true;
-        }
-        let record = const_hex::encode(&outputs.crate_digest().0);
-        let mut folders = Vec::with_capacity((states).min(65_536));
-        for (state, &wanted) in (0..outputs.c_state_count()).zip(wanted.iter()) {
-            let mut folder = CapString::new();
-            if wanted {
-                folder.push_str(setting.work);
-                folder.push_str("/states/");
-                folder.push_str(record.as_str());
-                folder.push('/');
-                folder.push_str(blaze_core::decimal::decimal(u64::from(state), &mut [0; 20]));
-                lay_state(outputs, state, folder.as_str())
-                    .map_err(|words| TasksError::Lay {
-                        package,
-                        state,
-                        words: String::from(words.as_str()),
-                    })?;
+    let (wanted, folders) =
+        {
+            let mut wanted = Vec::with_capacity((states).min(65_536));
+            wanted.resize(states, false);
+            for job in jobs.iter() {
+                *wanted.get_mut(index(job.state)?).ok_or_else(|| {
+                    no_worker("a planned compile has no recorded OUT_DIR state")
+                })? = true;
             }
-            folders.push(folder);
-        }
-        (wanted, folders)
-    };
+            let record = const_hex::encode(&outputs.crate_digest().0);
+            let mut folders = Vec::with_capacity((states).min(65_536));
+            for (state, &wanted) in (0..outputs.c_state_count()).zip(wanted.iter()) {
+                let mut folder = CapString::new();
+                if wanted {
+                    folder.push_str(setting.work);
+                    folder.push_str("/states/");
+                    folder.push_str(record.as_str());
+                    folder.push('/');
+                    folder.push_str(blaze_core::decimal::decimal(u64::from(state), &mut [0; 20]));
+                    lay_state(outputs, state, folder.as_str()).map_err(|words| {
+                        TasksError::Lay { package, state, words: String::from(words.as_str()) }
+                    })?;
+                }
+                folders.push(folder);
+            }
+            (wanted, folders)
+        };
     let state_roots = {
         let mut state_roots = Vec::with_capacity((states).min(65_536));
-        for (state, (folder, &wanted)) in (0..outputs.c_state_count()).zip(folders.iter().zip(wanted.iter())) {
+        for (state, (folder, &wanted)) in
+            (0..outputs.c_state_count()).zip(folders.iter().zip(wanted.iter()))
+        {
             let mut laid = Vec::new();
             if wanted {
-                laid.try_reserve_exact(sources.len() + 1)
-                    .map_err(|cause| no_worker(&format!("cannot allocate C request state roots: {cause:?}")))?;
+                laid.try_reserve_exact(sources.len() + 1).map_err(|cause| {
+                    no_worker(&format!("cannot allocate C request state roots: {cause:?}"))
+                })?;
                 let mut digest = blaze_ids::Hasher::new("c_tasks laid state");
                 digest.update(&outputs.crate_digest().0).update(&state.to_le_bytes());
-                let seen = Laid { guest: roots.out, host: folder.as_str(), digest: digest.finish().0, name: "OUT_DIR as the request saw it" };
+                let seen = Laid {
+                    guest: roots.out,
+                    host: folder.as_str(),
+                    digest: digest.finish().0,
+                    name: "OUT_DIR as the request saw it",
+                };
                 // In place, so each root keeps its index.
-                laid.extend(sources.iter().map(|root| if root.guest == roots.out { seen } else { *root }));
+                laid.extend(
+                    sources.iter().map(|root| if root.guest == roots.out { seen } else { *root }),
+                );
                 if !sources.iter().any(|root| root.guest == roots.out) {
                     laid.push(seen);
                 }
@@ -431,22 +568,29 @@ pub fn run_tasks<'b>(
 
     // Replay every successful discovery between snapshots. Even a source-only
     // depfile can depend on a negative __has_include probe in a mutable root.
-    let mut answers = compile_all(setting, &by_state, roots, &jobs).map_err(|words| no_worker(&words))?;
+    let mut answers =
+        compile_all(setting, &by_state, roots, &jobs).map_err(|words| no_worker(&words))?;
     let mut replay = Vec::new();
     let mut snapshots = Vec::new();
     {
         let discovery = DiskFacts::new(setting.fs_root);
         let before = GuestToday { laid: sources, facts: &discovery };
         for (index, job) in jobs.iter().enumerate() {
-            let Some(answer) = answers.get(index).ok_or_else(|| no_worker("missing discovery slot"))?.as_ref() else { continue };
+            let Some(answer) =
+                answers.get(index).ok_or_else(|| no_worker("missing discovery slot"))?.as_ref()
+            else {
+                continue;
+            };
             let Answer::Made { reads, .. } = decode(answer) else { continue };
             let unit = units.get(job.unit).ok_or_else(|| no_worker("missing discovery unit"))?;
-            let snapshot = compile_inputs(&roots, &unit.searched, reads.as_bytes(), &before).map_err(|words| no_worker(&words))?;
+            let snapshot = compile_inputs(&roots, &unit.searched, reads.as_bytes(), &before)
+                .map_err(|words| no_worker(&words))?;
             replay.push(*job);
             snapshots.push((index, snapshot));
         }
     }
-    let mut rebuilt = compile_all(setting, &by_state, roots, &replay).map_err(|words| no_worker(&words))?;
+    let mut rebuilt =
+        compile_all(setting, &by_state, roots, &replay).map_err(|words| no_worker(&words))?;
 
     // admit rechecks the source against the lookup key. A pre-compile memo would
     // return the old digest even if a worker compiled newly edited source.
@@ -458,32 +602,49 @@ pub fn run_tasks<'b>(
         *slot = rebuilt.get_mut(at).ok_or_else(|| no_worker("missing replay slot"))?.take();
         let Some(answer) = slot.as_ref() else { continue };
         if let Answer::Made { reads, .. } = decode(answer) {
-            let unit = jobs.get(index).and_then(|job| units.get(job.unit)).ok_or_else(|| no_worker("missing replay unit"))?;
-            let after = compile_inputs(&roots, &unit.searched, reads.as_bytes(), &now).map_err(|words| no_worker(&words))?;
+            let unit = jobs
+                .get(index)
+                .and_then(|job| units.get(job.unit))
+                .ok_or_else(|| no_worker("missing replay unit"))?;
+            let after = compile_inputs(&roots, &unit.searched, reads.as_bytes(), &now)
+                .map_err(|words| no_worker(&words))?;
             if after != snapshot {
-                return Err(no_worker(&format!("compiler dependencies changed while compiling {}", unit.source)));
+                return Err(no_worker(&format!(
+                    "compiler dependencies changed while compiling {}",
+                    unit.source
+                )));
             }
         }
     }
     // Record them in plan order; the first failure, in plan order, is the error.
-    let archive_count = u32::try_from(archives.len()).map_err(|_| no_worker("too many C archives"))?;
-    let mut report = Report { requests: counts.requests, planned: planned_count, assumed: counts.assumed, archives: archive_count, ..Report::default() };
+    let archive_count =
+        u32::try_from(archives.len()).map_err(|_| no_worker("too many C archives"))?;
+    let mut report = Report {
+        requests: counts.requests,
+        planned: planned_count,
+        assumed: counts.assumed,
+        archives: archive_count,
+        ..Report::default()
+    };
     let mut objects = { Vec::with_capacity((units.len()).min(65_536)) };
     let mut first: Option<TasksError<'b>> = None;
     let mut answer_at = 0usize;
     for (at, unit) in units.iter().enumerate() {
-        let (pre, free_slot) = match *looked.get(at).ok_or_else(|| no_worker("missing C lookup result"))? {
-            Looked::Hit(file) => {
-                report.found += 1;
-                objects.push(file.file());
-                continue;
-            }
-            Looked::Miss { pre, free_slot } => (pre, free_slot),
-        };
+        let (pre, free_slot) =
+            match *looked.get(at).ok_or_else(|| no_worker("missing C lookup result"))? {
+                Looked::Hit(file) => {
+                    report.found += 1;
+                    objects.push(file.file());
+                    continue;
+                }
+                Looked::Miss { pre, free_slot } => (pre, free_slot),
+            };
         let answer = answers.get(answer_at).and_then(|it| it.as_ref());
         answer_at += 1;
-        let text = *texts.get(index(unit.request)?).ok_or_else(|| no_worker("a planned compile has no recorded request"))?;
-        let command = || { c_tasks_tree::command(text) };
+        let text = *texts
+            .get(index(unit.request)?)
+            .ok_or_else(|| no_worker("a planned compile has no recorded request"))?;
+        let command = || c_tasks_tree::command(text);
         let Some(answer) = answer else {
             // Not run: a failure stopped new compiles first.
             objects.push(FileRef { sha256: [0; 32], len: 0 });
@@ -493,7 +654,10 @@ pub fn run_tasks<'b>(
             Answer::Made { object, reads } => {
                 let paths = reads.split_terminator('\0');
                 let current = c_tasks::StateToday { outputs, state: unit.state, rest: &now };
-                c_tasks::admit(package, unit, pre, free_slot, object, paths, &roots, &current, store).map_err(TasksError::Task)?;
+                c_tasks::admit(
+                    package, unit, pre, free_slot, object, paths, &roots, &current, store,
+                )
+                .map_err(TasksError::Task)?;
                 report.compiled += 1;
                 objects.push(object);
             }
@@ -503,8 +667,21 @@ pub fn run_tasks<'b>(
                 if first.is_none() {
                     let first_lines = String::from(first_lines);
                     first = Some(match at >= planned {
-                        true => TasksError::Assumed { package, source: unit.source, command: command(), status, first_lines },
-                        false => TasksError::Compile { package, source: unit.source, command: command(), status, first_lines, failed: 0 },
+                        true => TasksError::Assumed {
+                            package,
+                            source: unit.source,
+                            command: command(),
+                            status,
+                            first_lines,
+                        },
+                        false => TasksError::Compile {
+                            package,
+                            source: unit.source,
+                            command: command(),
+                            status,
+                            first_lines,
+                            failed: 0,
+                        },
                     });
                 }
             }
@@ -538,12 +715,17 @@ pub fn run_tasks<'b>(
     let mut area = FileArea { folder: setting.area };
     let mut made = crate::initial_vec(archives.len());
     for plan in archives.iter() {
-        let (one, ran) = c_tasks::archive(package, plan, units, objects, &mut area, store).map_err(TasksError::Task)?;
+        let (one, ran) = c_tasks::archive(package, plan, units, objects, &mut area, store)
+            .map_err(TasksError::Task)?;
         report.archives_made += u32::from(ran);
-        report.archive_bytes = report.archive_bytes.checked_add(one.file.len).ok_or_else(|| no_worker("archive byte count overflow"))?;
+        report.archive_bytes = report
+            .archive_bytes
+            .checked_add(one.file.len)
+            .ok_or_else(|| no_worker("archive byte count overflow"))?;
         made.push(one);
     }
-    report.ms = u64::try_from(started.elapsed().as_millis()).map_err(|_| no_worker("C task duration overflow"))?;
+    report.ms = u64::try_from(started.elapsed().as_millis())
+        .map_err(|_| no_worker("C task duration overflow"))?;
     Ok(TasksRun { made, tree, report })
 }
 
@@ -551,13 +733,9 @@ pub fn run_tasks<'b>(
 /// earlier command is removed first, so nothing but the state is there). A name that is not a
 /// plain relative path (`..`, a leading `/`, an empty part) is refused: it would escape the
 /// folder.
-fn lay_state(
-    outputs: &OutputsRef<'_>,
-    state: u32,
-    folder: &str,
-) -> Result<(), CapString> {
-    let entries = c_tasks::laid_state(outputs, state)
-        .map_err(|why| (format_args!("{why}")).to_string())?;
+fn lay_state(outputs: &OutputsRef<'_>, state: u32, folder: &str) -> Result<(), CapString> {
+    let entries =
+        c_tasks::laid_state(outputs, state).map_err(|why| (format_args!("{why}")).to_string())?;
     match std::fs::remove_dir_all(folder) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -565,8 +743,13 @@ fn lay_state(
     }
     std::fs::create_dir_all(folder).map_err(|e| (format_args!("{folder}: {e}")).to_string())?;
     for (name, bytes) in entries.iter() {
-        if name.contains('\\') || name.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
-            return Err((format_args!("the state names `{name}`, which is not a path under OUT_DIR")).to_string());
+        if name.contains('\\')
+            || name.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        {
+            return Err((format_args!(
+                "the state names `{name}`, which is not a path under OUT_DIR"
+            ))
+            .to_string());
         }
         let path = ([folder, "/", name]).concat();
         let path = path.as_str();
@@ -574,7 +757,8 @@ fn lay_state(
             None => std::fs::create_dir_all(path),
             Some(bytes) => {
                 if let Some((parent, _)) = path.rsplit_once('/') {
-                    std::fs::create_dir_all(parent).map_err(|e| (format_args!("{parent}: {e}")).to_string())?;
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| (format_args!("{parent}: {e}")).to_string())?;
                 }
                 write_tree_file(path, bytes, |err| (format_args!("{path}: {err}")).to_string())?;
                 Ok(())
@@ -614,18 +798,24 @@ fn decode(bytes: &[u8]) -> Answer<'_> {
     let malformed = Answer::Refused { words: "a compile worker's answer is malformed" };
     match bytes.split_first() {
         Some((&MADE, rest)) => {
-            let (Some(sha256), Some(len), Some(reads)) = (rest.get(..32), rest.get(32..40), rest.get(40..)) else {
+            let (Some(sha256), Some(len), Some(reads)) =
+                (rest.get(..32), rest.get(32..40), rest.get(40..))
+            else {
                 return malformed;
             };
             let Ok(sha256) = sha256.try_into() else { return malformed };
-            let (Ok(len), Ok(reads)) = (len.try_into(), core::str::from_utf8(reads)) else { return malformed };
+            let (Ok(len), Ok(reads)) = (len.try_into(), core::str::from_utf8(reads)) else {
+                return malformed;
+            };
             if !reads.ends_with('\0') || reads.split_terminator('\0').any(str::is_empty) {
                 return malformed;
             }
             Answer::Made { object: FileRef { sha256, len: u64::from_le_bytes(len) }, reads }
         }
         Some((&tag, rest)) if tag == FAILED || tag == REFUSED => {
-            let (Some(status), Some(text)) = (rest.get(..4), rest.get(4..)) else { return malformed };
+            let (Some(status), Some(text)) = (rest.get(..4), rest.get(4..)) else {
+                return malformed;
+            };
             let Ok(text) = core::str::from_utf8(text) else { return malformed };
             if tag == FAILED {
                 let Ok(status) = status.try_into() else { return malformed };
@@ -660,14 +850,17 @@ fn compile_all<'b>(
     if jobs.is_empty() {
         return Ok(answers);
     }
-    let workers = usize::try_from(setting.workers.max(1)).map_err(|_| "worker count exceeds the host range".to_owned())?.min(jobs.len());
+    let workers = usize::try_from(setting.workers.max(1))
+        .map_err(|_| "worker count exceeds the host range".to_owned())?
+        .min(jobs.len());
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
     let done = std::thread::scope(|scope| {
         let mut handles = crate::initial_vec(workers);
         for n in 0..workers {
             let (next, stop) = (&next, &stop);
-            let handle = std::thread::Builder::new().spawn_scoped(scope, move || worker(setting, sources, roots, jobs, n, next, stop));
+            let handle = std::thread::Builder::new()
+                .spawn_scoped(scope, move || worker(setting, sources, roots, jobs, n, next, stop));
             let failed = handle.is_err();
             handles.push(handle);
             if failed {
@@ -677,20 +870,31 @@ fn compile_all<'b>(
         }
         let mut all = crate::initial_vec(workers);
         for handle in handles {
-            all.push(handle.map_err(|e| format!("starting a compile worker: {e}"))
-                .and_then(|handle| handle.join().map_err(|cause| {
-                    let reason = cause.downcast_ref::<&str>().copied()
-                        .or_else(|| cause.downcast_ref::<std::string::String>().map(|s| s.as_str()))
-                        .unwrap_or("non-string panic payload");
-                    format!("a compile worker panicked: {reason}")
-                })).and_then(|it| it));
+            all.push(
+                handle
+                    .map_err(|e| format!("starting a compile worker: {e}"))
+                    .and_then(|handle| {
+                        handle.join().map_err(|cause| {
+                            let reason = cause
+                                .downcast_ref::<&str>()
+                                .copied()
+                                .or_else(|| {
+                                    cause.downcast_ref::<std::string::String>().map(|s| s.as_str())
+                                })
+                                .unwrap_or("non-string panic payload");
+                            format!("a compile worker panicked: {reason}")
+                        })
+                    })
+                    .and_then(|it| it),
+            );
         }
         all
     });
     for one in done {
         let mut one = one?;
         while let Some((job, answer)) = one.pop() {
-            *answers.get_mut(job).ok_or_else(|| format!("invalid compile worker job {job}"))? = Some(answer);
+            *answers.get_mut(job).ok_or_else(|| format!("invalid compile worker job {job}"))? =
+                Some(answer);
         }
     }
     Ok(answers)
@@ -717,9 +921,13 @@ fn worker<'b>(
         }
         let at = next.fetch_add(1, Ordering::AcqRel);
         let Some(job) = jobs.get(at) else { break };
-        let Some(&laid) = usize::try_from(job.state).ok().and_then(|state| sources.get(state)) else {
+        let Some(&laid) = usize::try_from(job.state).ok().and_then(|state| sources.get(state))
+        else {
             stop.store(true, Ordering::Release);
-            return Err(format!("C request {} has no laid OUT_DIR state {}", job.request, job.state));
+            return Err(format!(
+                "C request {} has no laid OUT_DIR state {}",
+                job.request, job.state
+            ));
         };
         let mut clang = ShelfClang {
             clang: setting.clang,
@@ -737,10 +945,12 @@ fn worker<'b>(
             deadline: setting.deadline,
         };
         let mut bytes = CapVec::new();
-        { 
+        {
             match c_tasks::read(job.request, job.state, job.text, &roots) {
                 Ok(Request::Object(unit)) => match clang.compile(&unit) {
-                    Ok(Compiled::Made { object, reads }) => encode_made(object, reads.iter().map(|read| read.as_str()), &mut bytes),
+                    Ok(Compiled::Made { object, reads }) => {
+                        encode_made(object, reads.iter().map(|read| read.as_str()), &mut bytes)
+                    }
                     Ok(Compiled::Failed { status, first_lines }) => {
                         stop.store(true, Ordering::Release);
                         encode_text(FAILED, status, first_lines.as_str(), &mut bytes);
@@ -752,7 +962,12 @@ fn worker<'b>(
                 },
                 Ok(Request::Archive(_)) | Ok(Request::Tree { .. }) | Ok(Request::Probe { .. }) => {
                     stop.store(true, Ordering::Release);
-                    encode_text(REFUSED, 0, "the request is no object compile when read again (native_c_tasks.rs `worker`)", &mut bytes);
+                    encode_text(
+                        REFUSED,
+                        0,
+                        "the request is no object compile when read again (native_c_tasks.rs `worker`)",
+                        &mut bytes,
+                    );
                 }
                 Err(error) => {
                     stop.store(true, Ordering::Release);
@@ -809,26 +1024,42 @@ struct OwnedToolKey {
 /// them), and a link's target could change under an equal key.
 pub fn tree_tools(package: &str, host: &'static str, shelf: &str) -> Result<TreeTools, String> {
     let words = |text: std::string::String| String::from(&text);
-    let table = host_tools::host_tools(blaze_pins::CLANG_JSON, host).map_err(|e| words(format!("the host tools' table: {e}")))?;
+    let table = host_tools::host_tools(blaze_pins::CLANG_JSON, host)
+        .map_err(|e| words(format!("the host tools' table: {e}")))?;
     let tools = host_tools::granted(&table, package);
     let mut keys = Vec::new();
     for tool in tools.iter() {
         for (at, program) in tool.programs_in(shelf).into_iter().enumerate() {
             let program = program.as_str();
-            let real = std::fs::canonicalize(program).map_err(|e| words(format!("{program}: {e}")))?;
+            let real =
+                std::fs::canonicalize(program).map_err(|e| words(format!("{program}: {e}")))?;
             if real.as_os_str() != program {
-                return Err(words(format!("the host tool `{}` is granted at {program}, whose real path is {}: the table names real paths", tool.name, real.display())));
+                return Err(words(format!(
+                    "the host tool `{}` is granted at {program}, whose real path is {}: the table names real paths",
+                    tool.name,
+                    real.display()
+                )));
             }
-            let bytes = crate::include_reads::read_artifact(Path::new(program)).map_err(|e| words(format!("{program}: {e}")))?;
+            let bytes = crate::include_reads::read_artifact(Path::new(program))
+                .map_err(|e| words(format!("{program}: {e}")))?;
             let name = match at {
                 0 => tool.name.to_owned(),
                 _ => format!("{}+{program}", tool.name),
             };
-            keys.push(OwnedToolKey { name, digest: crate::sha256(&bytes), runs_out_dir: tool.runs_out_dir });
+            keys.push(OwnedToolKey {
+                name,
+                digest: crate::sha256(&bytes),
+                runs_out_dir: tool.runs_out_dir,
+            });
         }
     }
-    let text = crate::fact_pins::read_apple_userland().map_err(|e| words(format!("the OS build: {e}")))?;
-    let userland = blaze_build_script::fact_pins::apple_userland(text.plist.as_str(), text.darwin_release.as_str()).map_err(|e| words(format!("the OS build: {e}")))?;
+    let text =
+        crate::fact_pins::read_apple_userland().map_err(|e| words(format!("the OS build: {e}")))?;
+    let userland = blaze_build_script::fact_pins::apple_userland(
+        text.plist.as_str(),
+        text.darwin_release.as_str(),
+    )
+    .map_err(|e| words(format!("the OS build: {e}")))?;
     Ok(TreeTools { tools, keys, os_build: userland.build_version.to_owned() })
 }
 
@@ -948,25 +1179,33 @@ fn scratch_text(text: &str) -> CapString {
 type StepVars<'a> = CapVec<(CapString, CapString)>;
 
 /// Writes `bytes` to `path` inside a process tree's staging directory.
-fn write_tree_file<E>(path: &str, bytes: &[u8], on_err: impl FnOnce(&dyn fmt::Display) -> E) -> Result<std::fs::File, E> {
+fn write_tree_file<E>(
+    path: &str,
+    bytes: &[u8],
+    on_err: impl FnOnce(&dyn fmt::Display) -> E,
+) -> Result<std::fs::File, E> {
     use std::io::Write as _;
-    std::fs::File::create_new(path).and_then(|mut file| {
-        file.write_all(bytes)?;
-        Ok(file)
-    }).map_err(|e| on_err(&e))
+    std::fs::File::create_new(path)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            Ok(file)
+        })
+        .map_err(|e| on_err(&e))
 }
 
 /// Lays `entries` (an `OUT_DIR` state: c_tasks.rs `laid_state`) at `folder`, made anew: each
 /// file at [`LAID_MTIME`], one that begins `#!` executable (`make` starts a tree's own
 /// `install-sh` by its path).
-fn lay_tree(
-    entries: &[(&str, Option<&[u8]>)],
-    folder: &str,
-) -> Result<(), CapString> {
+fn lay_tree(entries: &[(&str, Option<&[u8]>)], folder: &str) -> Result<(), CapString> {
     let laid_at = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(LAID_MTIME);
     for (name, bytes) in entries {
-        if name.contains('\\') || name.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
-            return Err((format_args!("the state names `{name}`, which is not a path under OUT_DIR")).to_string());
+        if name.contains('\\')
+            || name.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+        {
+            return Err((format_args!(
+                "the state names `{name}`, which is not a path under OUT_DIR"
+            ))
+            .to_string());
         }
         let path = ([folder, "/", name]).concat();
         let path = path.as_str();
@@ -982,7 +1221,8 @@ fn lay_tree(
                 #[cfg(unix)]
                 {
                     let mode = if bytes.starts_with(b"#!") { 0o755 } else { 0o644 };
-                    file.set_permissions(std::fs::Permissions::from_mode(mode)).map_err(|e| failed(&e))?;
+                    file.set_permissions(std::fs::Permissions::from_mode(mode))
+                        .map_err(|e| failed(&e))?;
                 }
             }
         }
@@ -990,11 +1230,7 @@ fn lay_tree(
     Ok(())
 }
 
-fn push_unique(
-    out: &mut CapVec<(CapString, [u8; 32])>,
-    host: &str,
-    digest: [u8; 32],
-) {
+fn push_unique(out: &mut CapVec<(CapString, [u8; 32])>, host: &str, digest: [u8; 32]) {
     if !host.is_empty() && !out.iter().any(|(seen, _)| seen.as_str() == host) {
         out.push((CapString::from(host), digest));
     }
@@ -1034,7 +1270,9 @@ impl ShelfTree<'_> {
                 if let Some(dyn_linker) = self.setting.sdk_dynamic_linker {
                     let covered = out.iter().any(|(seen, _)| {
                         seen.as_str() == dyn_linker
-                            || dyn_linker.strip_prefix(seen.as_str()).map_or(false, |rest| rest.starts_with('/'))
+                            || dyn_linker
+                                .strip_prefix(seen.as_str())
+                                .map_or(false, |rest| rest.starts_with('/'))
                     });
                     if !covered {
                         push_unique(&mut out, dyn_linker, self.setting.sdk.digest);
@@ -1059,7 +1297,12 @@ impl ShelfTree<'_> {
         }
         push_unique(&mut out, self.setting.shelf.host, self.setting.shelf.digest);
         for tool in &self.tools.tools {
-            let digest = self.tools.keys.iter().find(|key| key.name == tool.name).map_or([0; 32], |key| key.digest);
+            let digest = self
+                .tools
+                .keys
+                .iter()
+                .find(|key| key.name == tool.name)
+                .map_or([0; 32], |key| key.digest);
             for folder in tool.read_folders() {
                 push_unique(&mut out, folder, digest);
             }
@@ -1085,23 +1328,37 @@ fn build_tree_mounts<'b>(
     let mut root_list = Vec::with_capacity((count).min(65_536));
     let mut mounts = Vec::with_capacity((count).min(65_536));
     for (at, (folder, digest)) in read_roots.iter().enumerate() {
-        let id = RootId::from_index(at).map_err(|e| fail(&["too many folders read by a process tree: ", &format!("{e:?}")]))?;
-        root_list.push(Root { name: "a folder a process tree reads", kind: RootKind::Tree { tree: Digest(*digest) } });
+        let id = RootId::from_index(at)
+            .map_err(|e| fail(&["too many folders read by a process tree: ", &format!("{e:?}")]))?;
+        root_list.push(Root {
+            name: "a folder a process tree reads",
+            kind: RootKind::Tree { tree: Digest(*digest) },
+        });
         mounts.push(Mount { spelling: folder.as_bytes(), root: id });
     }
     if let Some(ext_dir) = external_cfg_dir {
-        let id = RootId::from_index(root_list.len()).map_err(|e| fail(&["too many folders read by a process tree: ", &format!("{e:?}")]))?;
-        root_list.push(Root { name: "a process tree's staged clang config dir", kind: RootKind::Tree { tree: Digest(key.0) } });
+        let id = RootId::from_index(root_list.len())
+            .map_err(|e| fail(&["too many folders read by a process tree: ", &format!("{e:?}")]))?;
+        root_list.push(Root {
+            name: "a process tree's staged clang config dir",
+            kind: RootKind::Tree { tree: Digest(key.0) },
+        });
         mounts.push(Mount { spelling: ext_dir.as_bytes(), root: id });
     }
-    let output = RootId::from_index(root_list.len()).map_err(|e| fail(&["too many folders read by a process tree: ", &format!("{e:?}")]))?;
+    let output = RootId::from_index(root_list.len())
+        .map_err(|e| fail(&["too many folders read by a process tree: ", &format!("{e:?}")]))?;
     root_list.push(Root { name: "a process tree's folder", kind: RootKind::Output });
     mounts.push(Mount { spelling: output_folder.as_bytes(), root: output });
     Ok((root_list, mounts, output))
 }
 
 impl TreeRunner for ShelfTree<'_> {
-    fn run<'a>(&mut self, job: &TreeJob<'_>, outputs: &OutputsRef<'_>, key: ContentId) -> Result<TreeRan, Refused> {
+    fn run<'a>(
+        &mut self,
+        job: &TreeJob<'_>,
+        outputs: &OutputsRef<'_>,
+        key: ContentId,
+    ) -> Result<TreeRan, Refused> {
         let setting = self.setting;
         let (shelf, sdk) = (setting.shelf.host, setting.sdk.host);
         let fail = |parts: &[&str]| refused(parts);
@@ -1122,7 +1379,8 @@ impl TreeRunner for ShelfTree<'_> {
         for made in [out, tmp] {
             std::fs::create_dir_all(made).map_err(|e| fail(&[made, ": ", &e.to_string()]))?;
         }
-        let mut laid = c_tasks::laid_state(outputs, job.state).map_err(|why| fail(&["its OUT_DIR state: ", &why.to_string()]))?;
+        let mut laid = c_tasks::laid_state(outputs, job.state)
+            .map_err(|why| fail(&["its OUT_DIR state: ", &why.to_string()]))?;
         laid.sort_unstable_by(|a, b| a.0.cmp(b.0));
         lay_tree(&laid, out).map_err(|words| Refused { words: String::from(words.as_str()) })?;
 
@@ -1166,9 +1424,11 @@ impl TreeRunner for ShelfTree<'_> {
         // what it starts; read the roots; write the tree's folder alone.
         let runs_out_dir = host_tools::runs_out_dir(&self.tools.tools);
         let needs_linker = runs_out_dir || setting.sysroot == Sysroot::LinuxHost;
-        let linker: &[&str] = if needs_linker { &["bin/ld64.lld", "bin/ld.lld", "bin/lld"] } else { &[] };
+        let linker: &[&str] =
+            if needs_linker { &["bin/ld64.lld", "bin/ld.lld", "bin/lld"] } else { &[] };
         let mut held = Vec::new();
-        for name in ["bin/clang-23", "bin/clang", "bin/clang++", "bin/llvm-ar"].iter().chain(linker) {
+        for name in ["bin/clang-23", "bin/clang", "bin/clang++", "bin/llvm-ar"].iter().chain(linker)
+        {
             let path = { ([shelf, "/", name]).concat() };
             if Path::new(path.as_str()).exists() {
                 held.push(path);
@@ -1180,24 +1440,25 @@ impl TreeRunner for ShelfTree<'_> {
         // shared `/tmp`) cleaned up on drop via `RunWorkGuard` when `<folder>` contains
         // whitespace (`CCC_OVERRIDE_OPTIONS` splits on ASCII whitespace).
         let work_root = Path::new(setting.work).to_path_buf();
-        let mut external_cfg_guard = crate::native_unit::RunWorkGuard::with_world(setting.fs_root, work_root);
-        let needs_clang_cfg = matches!(setting.sysroot, Sysroot::LinuxHost | Sysroot::Pinned { .. });
-        external_cfg_dir_owned = if needs_clang_cfg
-            && folder.bytes().any(|b| b.is_ascii_whitespace())
-        {
-            let work_digest = <[u8; 32]>::from(crate::sha256(setting.work.as_bytes()));
-            let work_hex = const_hex::encode(&work_digest);
-            let work_tag = work_hex.as_str().get(..12).unwrap_or(work_hex.as_str());
-            let short = named.as_str().get(..16).unwrap_or(named.as_str());
-            let tag = { (["blaze-tree-cfg-", work_tag, "-", short]).concat() };
-            let (base, rel) = crate::native_unit::create_private_cfg_dir(tag.as_str())
-                .map_err(|why| fail(&[tag.as_str(), ": ", why.as_str()]))?;
-            let dir = { ([base.as_str(), "/", rel.as_str()]).concat() };
-            external_cfg_guard.push_external_dir(base.as_str(), rel.as_str());
-            Some(dir)
-        } else {
-            None
-        };
+        let mut external_cfg_guard =
+            crate::native_unit::RunWorkGuard::with_world(setting.fs_root, work_root);
+        let needs_clang_cfg =
+            matches!(setting.sysroot, Sysroot::LinuxHost | Sysroot::Pinned { .. });
+        external_cfg_dir_owned =
+            if needs_clang_cfg && folder.bytes().any(|b| b.is_ascii_whitespace()) {
+                let work_digest = <[u8; 32]>::from(crate::sha256(setting.work.as_bytes()));
+                let work_hex = const_hex::encode(&work_digest);
+                let work_tag = work_hex.as_str().get(..12).unwrap_or(work_hex.as_str());
+                let short = named.as_str().get(..16).unwrap_or(named.as_str());
+                let tag = { (["blaze-tree-cfg-", work_tag, "-", short]).concat() };
+                let (base, rel) = crate::native_unit::create_private_cfg_dir(tag.as_str())
+                    .map_err(|why| fail(&[tag.as_str(), ": ", why.as_str()]))?;
+                let dir = { ([base.as_str(), "/", rel.as_str()]).concat() };
+                external_cfg_guard.push_external_dir(base.as_str(), rel.as_str());
+                Some(dir)
+            } else {
+                None
+            };
         let external_cfg_dir = external_cfg_dir_owned.as_ref().map(|dir| dir.as_str());
         let linux_cfg_stage_dir = external_cfg_dir.unwrap_or(folder);
         let ld_lld_path = if setting.sysroot == Sysroot::LinuxHost {
@@ -1208,11 +1469,21 @@ impl TreeRunner for ShelfTree<'_> {
                 let shelf_lld = { ([shelf, "/bin/lld"]).concat() };
                 let staged_ld = { ([linux_cfg_stage_dir, "/ld.lld"]).concat() };
                 #[cfg(unix)]
-                symlink(shelf_lld.as_str(), staged_ld.as_str())
-                    .map_err(|e| fail(&[staged_ld.as_str(), ": could not link ld.lld to shelf lld: ", &e.to_string()]))?;
+                symlink(shelf_lld.as_str(), staged_ld.as_str()).map_err(|e| {
+                    fail(&[
+                        staged_ld.as_str(),
+                        ": could not link ld.lld to shelf lld: ",
+                        &e.to_string(),
+                    ])
+                })?;
                 #[cfg(not(unix))]
-                std::fs::hard_link(shelf_lld.0.as_str(), staged_ld.0.as_str())
-                    .map_err(|e| fail(&[staged_ld.0.as_str(), ": could not link ld.lld to shelf lld: ", &e.to_string()]))?;
+                std::fs::hard_link(shelf_lld.0.as_str(), staged_ld.0.as_str()).map_err(|e| {
+                    fail(&[
+                        staged_ld.0.as_str(),
+                        ": could not link ld.lld to shelf lld: ",
+                        &e.to_string(),
+                    ])
+                })?;
                 held.push(scratch_text(staged_ld.as_str()));
                 Some(staged_ld)
             }
@@ -1235,9 +1506,11 @@ impl TreeRunner for ShelfTree<'_> {
                     embed_runtime_paths: runs_out_dir,
                 };
                 let cfg_path = { ([linux_cfg_stage_dir, "/clang.cfg"]).concat() };
-                let clang_major = blaze_build_script::toolchain::clang_major(blaze_pins::CLANG_JSON)
-                    .map_err(|e| fail(&["invalid clang pin: ", &format!("{e:?}")]))?;
-                let cfg_text = format_linux_clang_cfg(sdk, link, &shown, Shelf { dir: shelf, clang_major });
+                let clang_major =
+                    blaze_build_script::toolchain::clang_major(blaze_pins::CLANG_JSON)
+                        .map_err(|e| fail(&["invalid clang pin: ", &format!("{e:?}")]))?;
+                let cfg_text =
+                    format_linux_clang_cfg(sdk, link, &shown, Shelf { dir: shelf, clang_major });
                 write_tree_file(cfg_path.as_str(), cfg_text.as_bytes(), |_| {
                     fail(&[cfg_path.as_str(), ": could not write process-tree clang config"])
                 })?;
@@ -1245,10 +1518,14 @@ impl TreeRunner for ShelfTree<'_> {
             }
             Sysroot::Pinned { sha256 } => {
                 let cfg_path = { ([linux_cfg_stage_dir, "/clang.cfg"]).concat() };
-                let clang_major = blaze_build_script::toolchain::clang_major(blaze_pins::CLANG_JSON)
-                    .map_err(|e| fail(&["invalid clang pin: ", &format!("{e:?}")]))?;
-                let pin = blaze_build_script::toolchain::cross_sysroot_pin(blaze_pins::CLANG_JSON, setting.target)
-                    .map_err(|e| fail(&["invalid cross sysroot pin: ", &format!("{e:?}")]))?;
+                let clang_major =
+                    blaze_build_script::toolchain::clang_major(blaze_pins::CLANG_JSON)
+                        .map_err(|e| fail(&["invalid clang pin: ", &format!("{e:?}")]))?;
+                let pin = blaze_build_script::toolchain::cross_sysroot_pin(
+                    blaze_pins::CLANG_JSON,
+                    setting.target,
+                )
+                .map_err(|e| fail(&["invalid cross sysroot pin: ", &format!("{e:?}")]))?;
                 let verified = verify_pinned_sysroot(
                     setting.target,
                     sdk,
@@ -1256,10 +1533,17 @@ impl TreeRunner for ShelfTree<'_> {
                     sha256,
                     |path| crate::native_setting::probe_pinned_sysroot_sha256(path, pin.marker),
                 )
-                .map_err(|err| { refused(&[err.format_message().as_str()]) })?;
-                let cfg_text = format_pinned_cross_clang_cfg(&verified, &shown, Shelf { dir: shelf, clang_major });
+                .map_err(|err| refused(&[err.format_message().as_str()]))?;
+                let cfg_text = format_pinned_cross_clang_cfg(
+                    &verified,
+                    &shown,
+                    Shelf { dir: shelf, clang_major },
+                );
                 write_tree_file(cfg_path.as_str(), cfg_text.as_bytes(), |_| {
-                    fail(&[cfg_path.as_str(), ": could not write process-tree pinned cross clang config"])
+                    fail(&[
+                        cfg_path.as_str(),
+                        ": could not write process-tree pinned cross clang config",
+                    ])
                 })?;
                 Some(cfg_path)
             }
@@ -1287,10 +1571,11 @@ impl TreeRunner for ShelfTree<'_> {
 
         // 4. The roots: each read folder a tree root by its digest, any external whitespace-free
         // `clang.cfg` directory read-only, and the tree's folder the output root (`out` and `tmp`).
-        let (root_list, mounts, _output) = {
-            build_tree_mounts(read_roots.as_slice(), external_cfg_dir, folder, key)?
-        };
-        Roots::new(&root_list).map_err(|e| fail(&["the roots of a process tree were refused: ", &format!("{e:?}")]))?;
+        let (root_list, mounts, _output) =
+            { build_tree_mounts(read_roots.as_slice(), external_cfg_dir, folder, key)? };
+        Roots::new(&root_list).map_err(|e| {
+            fail(&["the roots of a process tree were refused: ", &format!("{e:?}")])
+        })?;
         let started = std::time::Instant::now();
         let path = host_tools::path_folders(&self.tools.tools);
         let path_value = {
@@ -1308,28 +1593,49 @@ impl TreeRunner for ShelfTree<'_> {
         for step in job.steps.iter() {
             let request = step.request;
             let mut argv = step.argv();
-            let Some(first) = argv.next() else { return Err(fail(&["a process-tree request with no program"])) };
+            let Some(first) = argv.next() else {
+                return Err(fail(&["a process-tree request with no program"]));
+            };
             // The program: a granted tool by its name, or (a tool that runs what the tree
             // built) a program under OUT_DIR by its guest path.
             let (program, _) = match first.contains('/') {
                 true => {
-                    let relative = first.strip_prefix(self.roots.out).and_then(|rest| rest.strip_prefix('/'));
-                    let Some(relative) = relative.filter(|path| runs_out_dir && !path.contains('\\')
-                        && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")) else {
-                        return Err(fail(&["`", first, "` is under no folder a process tree may start a program from"]));
+                    let relative =
+                        first.strip_prefix(self.roots.out).and_then(|rest| rest.strip_prefix('/'));
+                    let Some(relative) = relative.filter(|path| {
+                        runs_out_dir
+                            && !path.contains('\\')
+                            && path
+                                .split('/')
+                                .all(|part| !part.is_empty() && part != "." && part != "..")
+                    }) else {
+                        return Err(fail(&[
+                            "`",
+                            first,
+                            "` is under no folder a process tree may start a program from",
+                        ]));
                     };
                     let host = { ([out, "/", relative]).concat() };
-                    let real = std::fs::canonicalize(host.as_str()).map_err(|e| fail(&[first, ": ", &e.to_string()]))?;
+                    let real = std::fs::canonicalize(host.as_str())
+                        .map_err(|e| fail(&[first, ": ", &e.to_string()]))?;
                     if !real.starts_with(Path::new(out)) || !real.is_file() {
-                        return Err(fail(&["the tree program is not a file under OUT_DIR: ", first]));
+                        return Err(fail(&[
+                            "the tree program is not a file under OUT_DIR: ",
+                            first,
+                        ]));
                     }
                     (host, key.0)
                 }
                 false => {
                     let Some(tool) = self.tools.tools.iter().find(|tool| tool.name == first) else {
-                        return Err(fail(&["`", first, "` is not a host tool the table grants this package (pins/clang.json `host_tools`)"]));
+                        return Err(fail(&[
+                            "`",
+                            first,
+                            "` is not a host tool the table grants this package (pins/clang.json `host_tools`)",
+                        ]));
                     };
-                    let Some(keyed) = self.tools.keys.iter().find(|keyed| keyed.name == tool.name) else {
+                    let Some(keyed) = self.tools.keys.iter().find(|keyed| keyed.name == tool.name)
+                    else {
                         return Err(fail(&["the host tool `", first, "` has no digest"]));
                     };
                     let path = tool.program_in(shelf);
@@ -1354,12 +1660,19 @@ impl TreeRunner for ShelfTree<'_> {
             let vars = {
                 let mut vars = StepVars::new();
                 for (name, value) in step.tree.env() {
-                    if matches!(name, "MAKEFLAGS" | "MFLAGS" | "CARGO_MAKEFLAGS") && value.contains("jobserver") {
-                        return Err(fail(&["the process tree's `", name, "` names a jobserver, which a tree run alone cannot be given"]));
+                    if matches!(name, "MAKEFLAGS" | "MFLAGS" | "CARGO_MAKEFLAGS")
+                        && value.contains("jobserver")
+                    {
+                        return Err(fail(&[
+                            "the process tree's `",
+                            name,
+                            "` names a jobserver, which a tree run alone cannot be given",
+                        ]));
                     }
                     let mut value = to_host(value, &pairs);
                     if matches!(name, "CC" | "CXX" | "AR") {
-                        let (word, rest) = value.as_str().split_once(' ').unwrap_or((value.as_str(), ""));
+                        let (word, rest) =
+                            value.as_str().split_once(' ').unwrap_or((value.as_str(), ""));
                         if let Some(member) = shelf_program(word) {
                             let space = if rest.is_empty() { "" } else { " " };
                             value = ([shelf, "/", member, space, rest]).concat();
@@ -1367,7 +1680,9 @@ impl TreeRunner for ShelfTree<'_> {
                     }
                     vars.push((scratch_text(name), value));
                 }
-                let set = |vars: &StepVars<'a>, name: &str| vars.iter().any(|(set, _)| set.as_str() == name);
+                let set = |vars: &StepVars<'a>, name: &str| {
+                    vars.iter().any(|(set, _)| set.as_str() == name)
+                };
                 if !set(&vars, "AR") {
                     vars.push((scratch_text("AR"), ([shelf, "/bin/llvm-ar"]).concat()));
                 }
@@ -1385,7 +1700,10 @@ impl TreeRunner for ShelfTree<'_> {
                     vars.push((scratch_text(name.as_str()), scratch_text(value.as_str())));
                 }
                 if setting.sysroot == Sysroot::MacosSdk {
-                    vars.push((scratch_text("MACOSX_DEPLOYMENT_TARGET"), scratch_text(blaze_build_script::toolchain::MACOS_MIN)));
+                    vars.push((
+                        scratch_text("MACOSX_DEPLOYMENT_TARGET"),
+                        scratch_text(blaze_build_script::toolchain::MACOS_MIN),
+                    ));
                     vars.push((scratch_text("SDKROOT"), scratch_text(sdk)));
                 }
                 vars.push((scratch_text("PATH"), scratch_text(path_value.as_str())));
@@ -1411,16 +1729,29 @@ impl TreeRunner for ShelfTree<'_> {
 
             let left = TREE_DEADLINE.saturating_sub(started.elapsed());
             if left.is_zero() {
-                return Ok(TreeRan::Failed { request, exit: TreeExit::Deadline, last_lines: String::new() });
+                return Ok(TreeRan::Failed {
+                    request,
+                    exit: TreeExit::Deadline,
+                    last_lines: String::new(),
+                });
             }
             let program = program.as_str();
             #[cfg(target_os = "linux")]
-            let verified = if ["/clang-23", "/clang", "/clang++"].iter().any(|suffix| program.ends_with(suffix)) {
-                Some(crate::confinement::sealed_clang(program)
-                    .map_err(|e| fail(&["cannot verify pinned clang: ", &e.to_string()]))?)
-            } else { None };
+            let verified = if ["/clang-23", "/clang", "/clang++"]
+                .iter()
+                .any(|suffix| program.ends_with(suffix))
+            {
+                Some(
+                    crate::confinement::sealed_clang(program)
+                        .map_err(|e| fail(&["cannot verify pinned clang: ", &e.to_string()]))?,
+                )
+            } else {
+                None
+            };
             #[cfg(target_os = "linux")]
-            let executable = verified.as_ref().map(|file| format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(file)))
+            let executable = verified
+                .as_ref()
+                .map(|file| format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(file)))
                 .unwrap_or_else(|| program.to_owned());
             #[cfg(not(target_os = "linux"))]
             let executable = program.to_owned();
@@ -1429,26 +1760,61 @@ impl TreeRunner for ShelfTree<'_> {
             if verified.is_some() {
                 use std::os::unix::process::CommandExt as _;
                 command.arg0(program);
-                if program.ends_with("/clang++") { command.arg("--driver-mode=g++"); }
+                if program.ends_with("/clang++") {
+                    command.arg("--driver-mode=g++");
+                }
             }
-            command.args(args.iter().copied()).current_dir(cwd.as_str()).env_clear().envs(env.iter().copied());
-            let reads: Vec<&str> = mounts.iter().take(mounts.len() - 1)
-                .map(|mount| std::str::from_utf8(mount.spelling).expect("UTF-8 mount")).collect();
+            command
+                .args(args.iter().copied())
+                .current_dir(cwd.as_str())
+                .env_clear()
+                .envs(env.iter().copied());
+            let reads: Vec<&str> = mounts
+                .iter()
+                .take(mounts.len() - 1)
+                .map(|mount| std::str::from_utf8(mount.spelling).expect("UTF-8 mount"))
+                .collect();
             #[cfg(target_os = "linux")]
             let is_sealed = verified.is_some();
             #[cfg(not(target_os = "linux"))]
             let is_sealed = false;
             let policy = crate::confinement::Policy {
-                reads: &reads, list_roots: &[], writes: &[folder], executable: program,
+                reads: &reads,
+                list_roots: &[],
+                writes: &[folder],
+                executable: program,
                 sealed: is_sealed,
-                helpers: &exec, helper_folders: exec_under, channels: &[],
-                memory: 16 << 30, cpu: left.saturating_mul(16),
+                helpers: &exec,
+                helper_folders: exec_under,
+                channels: &[],
+                memory: 16 << 30,
+                cpu: left.saturating_mul(16),
             };
-            let ran = match run_confined(&mut command, left, TREE_STREAM as usize, TREE_STREAM as usize, &policy) {
+            let ran = match run_confined(
+                &mut command,
+                left,
+                TREE_STREAM as usize,
+                TREE_STREAM as usize,
+                &policy,
+            ) {
                 Ok(ran) => ran,
-                Err(CaptureError::Deadline) => return Ok(TreeRan::Failed { request, exit: TreeExit::Deadline, last_lines: String::new() }),
-                Err(CaptureError::Stream { .. }) => return Ok(TreeRan::Failed { request, exit: TreeExit::Over, last_lines: String::new() }),
-                Err(error) => return Err(refused(&["the process tree was refused: ", &error.to_string()])),
+                Err(CaptureError::Deadline) => {
+                    return Ok(TreeRan::Failed {
+                        request,
+                        exit: TreeExit::Deadline,
+                        last_lines: String::new(),
+                    });
+                }
+                Err(CaptureError::Stream { .. }) => {
+                    return Ok(TreeRan::Failed {
+                        request,
+                        exit: TreeExit::Over,
+                        last_lines: String::new(),
+                    });
+                }
+                Err(error) => {
+                    return Err(refused(&["the process tree was refused: ", &error.to_string()]));
+                }
             };
             let exit = match ran.exit {
                 Exit::Exited(0) => continue,
@@ -1457,7 +1823,11 @@ impl TreeRunner for ShelfTree<'_> {
             };
             let lines = { c_tasks_tree::last_lines(&ran.stderr, TREE_LINES) };
             let last_lines = { to_guest(lines.as_str(), &shown) };
-            return Ok(TreeRan::Failed { request, exit, last_lines: String::from(last_lines.as_str()) });
+            return Ok(TreeRan::Failed {
+                request,
+                exit,
+                last_lines: String::from(last_lines.as_str()),
+            });
         }
 
         // 6. What the tree made or changed under `out`: a file equal to its laid bytes is the
@@ -1474,7 +1844,11 @@ impl TreeRunner for ShelfTree<'_> {
             let name = entry.name.as_str();
             if !entry.kind.is_file() {
                 if demanded(name) {
-                    return Err(fail(&["the process tree left `", name, "`, which the link asks for, as no plain file"]));
+                    return Err(fail(&[
+                        "the process tree left `",
+                        name,
+                        "`, which the link asks for, as no plain file",
+                    ]));
                 }
                 left_out += 1;
                 continue;
@@ -1482,23 +1856,41 @@ impl TreeRunner for ShelfTree<'_> {
             let (file, meta) = crate::include_reads::open_artifact(&Path::new(out).join(name))
                 .map_err(|e| fail(&[name, ": ", &e.to_string()]))?;
             if meta.len() > FileLimits::DEFAULT.bytes {
-                return Err(fail(&["process-tree file exceeds in-memory inspection limit: ", name]));
+                return Err(fail(&[
+                    "process-tree file exceeds in-memory inspection limit: ",
+                    name,
+                ]));
             }
             let bytes = crate::include_reads::read_bytes(file, &meta)
                 .map_err(|e| fail(&[name, ": ", &e.to_string()]))?;
-            let same = laid.binary_search_by(|(laid_name, _)| (*laid_name).cmp(name)).ok()
-                .and_then(|at| laid.get(at)).and_then(|entry| entry.1) == Some(bytes.as_slice());
+            let same = laid
+                .binary_search_by(|(laid_name, _)| (*laid_name).cmp(name))
+                .ok()
+                .and_then(|at| laid.get(at))
+                .and_then(|entry| entry.1)
+                == Some(bytes.as_slice());
             if same {
                 continue;
             }
-            let host = shown.iter().map(|(_, host)| *host).find(|host| holds(&bytes, host.as_bytes())).or_else(|| holds(&bytes, folder.as_bytes()).then_some(folder));
+            let host = shown
+                .iter()
+                .map(|(_, host)| *host)
+                .find(|host| holds(&bytes, host.as_bytes()))
+                .or_else(|| holds(&bytes, folder.as_bytes()).then_some(folder));
             if let Some(host) = host {
                 if demanded(name) {
-                    return Err(fail(&["the process tree's `", name, "`, which the link asks for, holds a folder of this machine (rule 25: equal inputs, equal bytes)"]));
+                    return Err(fail(&[
+                        "the process tree's `",
+                        name,
+                        "`, which the link asks for, holds a folder of this machine (rule 25: equal inputs, equal bytes)",
+                    ]));
                 }
                 // Only a log or a depfile is let go; any other is said, by name (rule 3).
                 if !c_tasks_tree::left_out_holding_a_host_folder(name) {
-                    return Ok(TreeRan::HostPath { file: String::from(name), host: String::from(host) });
+                    return Ok(TreeRan::HostPath {
+                        file: String::from(name),
+                        host: String::from(host),
+                    });
                 }
                 left_out += 1;
                 continue;
@@ -1509,8 +1901,15 @@ impl TreeRunner for ShelfTree<'_> {
             kept.push(entry);
         }
         let mut holder = Outputs::new_in(self.roots.out);
-        store_out_dir(setting.fs_root, out, setting.area, &kept, &mut holder, FileLimits { bytes: u64::MAX, files: c_tasks_tree::MOST_TREE_FILES })
-            .map_err(|e| fail(&["the tree's files could not be stored: ", &e.to_string()]))?;
+        store_out_dir(
+            setting.fs_root,
+            out,
+            setting.area,
+            &kept,
+            &mut holder,
+            FileLimits { bytes: u64::MAX, files: c_tasks_tree::MOST_TREE_FILES },
+        )
+        .map_err(|e| fail(&["the tree's files could not be stored: ", &e.to_string()]))?;
         std::fs::remove_dir_all(folder).map_err(|e| fail(&[folder, ": ", &e.to_string()]))?;
         Ok(TreeRan::Made { files: holder.stored, left_out })
     }
@@ -1525,10 +1924,7 @@ const PREFIX_MAP_FLAG_VARS: [&str; 4] = ["CFLAGS", "CXXFLAGS", "CPPFLAGS", "ASFL
 /// Injects `-ffile-prefix-map=<host>=<guest>` (for every `(guest, host)` pair in `shown`) and
 /// `-Wno-unused-command-line-argument` into every variable in [`PREFIX_MAP_FLAG_VARS`], appending
 /// to an existing entry or inserting a new one when unset.
-fn inject_prefix_map_flags<'a>(
-    vars: &mut StepVars<'a>,
-    shown: &[(&str, &str)],
-) {
+fn inject_prefix_map_flags<'a>(vars: &mut StepVars<'a>, shown: &[(&str, &str)]) {
     let mut maps = CapString::new();
     for (guest, host) in shown.iter() {
         maps.push_str(" -ffile-prefix-map=");
@@ -1555,10 +1951,7 @@ fn inject_prefix_map_flags<'a>(
 /// Injects `CCC_OVERRIDE_OPTIONS` for a Linux process-tree step so every `clang`/`clang++`
 /// invocation loads `cfg_path` before its own command-line flags and rewrites any per-invocation
 /// `-isysroot` option to `--sysroot` (Rule 30: delegates to [`linux_clang_override_options`]).
-fn inject_linux_clang_override<'a>(
-    vars: &mut StepVars<'a>,
-    cfg_path: &str,
-) {
+fn inject_linux_clang_override<'a>(vars: &mut StepVars<'a>, cfg_path: &str) {
     let options = linux_clang_override_options(cfg_path);
     let mut override_val = scratch_text(options.as_str());
     match vars.iter().rposition(|(name, _)| name.as_str() == "CCC_OVERRIDE_OPTIONS") {
@@ -1578,13 +1971,13 @@ fn inject_linux_clang_override<'a>(
 
 #[cfg(test)]
 mod tree_spelling_tests {
-    use crate::TestValue as _;
     use super::{
-        CTasksSetting, ContentId, Duration, GuestRoots, Laid, LinuxClangLink,
-        PREFIX_MAP_FLAG_VARS, Roots, Shelf, ShelfTree, Sysroot, TREE_RUNNER, TreeTools,
-        StepVars, build_tree_mounts, format_linux_clang_cfg, holds, inject_linux_clang_override, inject_prefix_map_flags,
+        CTasksSetting, ContentId, Duration, GuestRoots, Laid, LinuxClangLink, PREFIX_MAP_FLAG_VARS,
+        Roots, Shelf, ShelfTree, StepVars, Sysroot, TREE_RUNNER, TreeTools, build_tree_mounts,
+        format_linux_clang_cfg, holds, inject_linux_clang_override, inject_prefix_map_flags,
         scratch_text, shelf_program, to_guest, to_host,
     };
+    use crate::TestValue as _;
 
     fn lookup<'a>(vars: &'a StepVars<'_>, name: &str) -> Option<&'a str> {
         vars.iter().rev().find(|(k, _)| k.as_str() == name).map(|(_, v)| v.as_str())
@@ -1594,7 +1987,10 @@ mod tree_spelling_tests {
     fn newly_discovered_headers_and_negative_searches_bind_the_recompile() {
         use blaze_build_script::c_tasks::{FactError, Today};
 
-        struct Phase { header: u8, names: u8 }
+        struct Phase {
+            header: u8,
+            names: u8,
+        }
         impl Today for Phase {
             fn file(&self, path: &str) -> Result<Option<[u8; 32]>, FactError> {
                 Ok(Some([if path == "/pkg/new.h" { self.header } else { 0 }; 32]))
@@ -1603,9 +1999,16 @@ mod tree_spelling_tests {
                 Ok(Some([if path == "/deps/lib" { self.names } else { 0 }; 32]))
             }
         }
-        let roots = GuestRoots { package: "/pkg", out: "/out", builds: "/builds", deps: "/deps", sysroot: "/sdk" };
+        let roots = GuestRoots {
+            package: "/pkg",
+            out: "/out",
+            builds: "/builds",
+            deps: "/deps",
+            sysroot: "/sdk",
+        };
         let snapshot = |header, names, paths: &[u8]| {
-            super::compile_inputs(&roots, &["/deps/lib/include"], paths, &Phase { header, names }).required("compile inputs")
+            super::compile_inputs(&roots, &["/deps/lib/include"], paths, &Phase { header, names })
+                .required("compile inputs")
         };
         let reads = b"/pkg/src.c\0/pkg/new.h\0";
         let before = snapshot(1, 1, reads);
@@ -1623,10 +2026,20 @@ mod tree_spelling_tests {
     fn guest_folders_are_made_host_folders_at_word_starts_only() {
         let pairs = [("/package", "/h/pkg"), ("/out", "/h/t/out")];
         {
-            let host = to_host("--prefix=/out -I/package/include /outer a/out /out/lib:/package CC=/out/x", &pairs);
-            assert_eq!(host.as_str(), "--prefix=/h/t/out -I/h/pkg/include /outer a/out /h/t/out/lib:/h/pkg CC=/h/t/out/x");
+            let host = to_host(
+                "--prefix=/out -I/package/include /outer a/out /out/lib:/package CC=/out/x",
+                &pairs,
+            );
+            assert_eq!(
+                host.as_str(),
+                "--prefix=/h/t/out -I/h/pkg/include /outer a/out /h/t/out/lib:/h/pkg CC=/h/t/out/x"
+            );
             assert_eq!(to_host("/out", &pairs).as_str(), "/h/t/out", "a whole word");
-            assert_eq!(to_host("x-/out", &pairs).as_str(), "x-/out", "CONTROL: a flag starts with '-'");
+            assert_eq!(
+                to_host("x-/out", &pairs).as_str(),
+                "x-/out",
+                "CONTROL: a flag starts with '-'"
+            );
         }
         let shown = { to_guest("error: /h/t/out/src/a.c:1: no /h/pkg/b.h", &pairs) };
         assert_eq!(shown.as_str(), "error: /out/src/a.c:1: no /package/b.h");
@@ -1658,7 +2071,11 @@ mod tree_spelling_tests {
         };
         for var in PREFIX_MAP_FLAG_VARS {
             let found = unset.iter().find(|(k, _)| k.as_str() == var).map(|(_, v)| v.as_str());
-            assert_eq!(found, Some(expected_maps), "{var} must receive prefix-map flags when initially unset");
+            assert_eq!(
+                found,
+                Some(expected_maps),
+                "{var} must receive prefix-map flags when initially unset"
+            );
         }
 
         // 2. CXXFLAGS already set (plus empty CPPFLAGS): preserves existing flags, appends maps,
@@ -1670,13 +2087,21 @@ mod tree_spelling_tests {
             inject_prefix_map_flags(&mut vars, &shown);
             vars
         };
-        let lookup = |name: &str| preset.iter().rev().find(|(k, _)| k.as_str() == name).map(|(_, v)| v.as_str());
+        let lookup = |name: &str| {
+            preset.iter().rev().find(|(k, _)| k.as_str() == name).map(|(_, v)| v.as_str())
+        };
         assert_eq!(
             lookup("CXXFLAGS"),
-            Some("-O2 -std=c++17 -ffile-prefix-map=/h/work/abc-123-0/out=/out -ffile-prefix-map=/h/pkg=/package -Wno-unused-command-line-argument"),
+            Some(
+                "-O2 -std=c++17 -ffile-prefix-map=/h/work/abc-123-0/out=/out -ffile-prefix-map=/h/pkg=/package -Wno-unused-command-line-argument"
+            ),
             "existing CXXFLAGS must be preserved with prefix-map appended"
         );
-        assert_eq!(lookup("CPPFLAGS"), Some(expected_maps), "empty CPPFLAGS gets prefix-map without leading space");
+        assert_eq!(
+            lookup("CPPFLAGS"),
+            Some(expected_maps),
+            "empty CPPFLAGS gets prefix-map without leading space"
+        );
         assert_eq!(lookup("CFLAGS"), Some(expected_maps), "unset CFLAGS receives prefix-map");
         assert_eq!(lookup("ASFLAGS"), Some(expected_maps), "unset ASFLAGS receives prefix-map");
     }
@@ -1704,7 +2129,12 @@ mod tree_spelling_tests {
         };
 
         // 1. NixOS clang.cfg includes resource-dir, --sysroot, prefix maps, and Nix link flags.
-        let cfg_text = format_linux_clang_cfg("/nix/store/abc-glibc-dev", nix_link, &shown, Shelf { dir: shelf, clang_major: "23" });
+        let cfg_text = format_linux_clang_cfg(
+            "/nix/store/abc-glibc-dev",
+            nix_link,
+            &shown,
+            Shelf { dir: shelf, clang_major: "23" },
+        );
         assert_eq!(
             cfg_text.as_str(),
             concat!(
@@ -1730,7 +2160,12 @@ mod tree_spelling_tests {
         );
 
         // 2. Standard FHS `/usr` without split `sdk_lib` emits `--sysroot=/` and no Nix link flags.
-        let cfg_fhs = format_linux_clang_cfg("/usr", LinuxClangLink::default(), &[("/out", "/h/out")], Shelf { dir: shelf, clang_major: "23" });
+        let cfg_fhs = format_linux_clang_cfg(
+            "/usr",
+            LinuxClangLink::default(),
+            &[("/out", "/h/out")],
+            Shelf { dir: shelf, clang_major: "23" },
+        );
         assert!(cfg_fhs.as_str().contains("\"--sysroot=/\"\n"));
         assert!(!cfg_fhs.as_str().contains("-Wl,--dynamic-linker="));
         assert!(!cfg_fhs.as_str().contains("-fuse-ld="));
@@ -1752,7 +2187,9 @@ mod tree_spelling_tests {
         };
         assert_eq!(
             lookup(&mixed_vars, "CCC_OVERRIDE_OPTIONS"),
-            Some("#^--config=/h/work/trees/abc/clang.cfg s/^-isysroot$/--sysroot/ s/^-isysroot(.+)/--sysroot=\\1/")
+            Some(
+                "#^--config=/h/work/trees/abc/clang.cfg s/^-isysroot$/--sysroot/ s/^-isysroot(.+)/--sysroot=\\1/"
+            )
         );
         assert_eq!(lookup(&mixed_vars, "CFLAGS"), Some("-O2 -Wl,--sysroot=/linker-only"));
         assert_eq!(lookup(&mixed_vars, "CXXFLAGS"), Some("--sysroot=/custom"));
@@ -1761,19 +2198,25 @@ mod tree_spelling_tests {
         // Simulated `configure` output (`Makefile` / `config.status`) recording effective `CFLAGS`
         // and `LDFLAGS` must pass step 6's host-path check with zero `TreeRan::HostPath` matches.
         let generated_makefile = (format_args!(
-                "CFLAGS = {}\nCXXFLAGS = {}\nCPPFLAGS = {}\nASFLAGS = {}\nLDFLAGS = {}\n",
-                lookup(&mixed_vars, "CFLAGS").unwrap_or(""),
-                lookup(&mixed_vars, "CXXFLAGS").unwrap_or(""),
-                lookup(&mixed_vars, "CPPFLAGS").unwrap_or(""),
-                lookup(&mixed_vars, "ASFLAGS").unwrap_or(""),
-                lookup(&mixed_vars, "LDFLAGS").unwrap_or(""),
-            )).to_string();
+            "CFLAGS = {}\nCXXFLAGS = {}\nCPPFLAGS = {}\nASFLAGS = {}\nLDFLAGS = {}\n",
+            lookup(&mixed_vars, "CFLAGS").unwrap_or(""),
+            lookup(&mixed_vars, "CXXFLAGS").unwrap_or(""),
+            lookup(&mixed_vars, "CPPFLAGS").unwrap_or(""),
+            lookup(&mixed_vars, "ASFLAGS").unwrap_or(""),
+            lookup(&mixed_vars, "LDFLAGS").unwrap_or(""),
+        ))
+        .to_string();
         let leaked_host = shown
             .iter()
             .map(|(_, host)| *host)
             .find(|host| holds(generated_makefile.as_bytes(), host.as_bytes()))
             .or_else(|| holds(generated_makefile.as_bytes(), folder.as_bytes()).then_some(folder));
-        assert_eq!(leaked_host, None, "generated Makefile must not contain any host folder: {}", generated_makefile.as_str());
+        assert_eq!(
+            leaked_host,
+            None,
+            "generated Makefile must not contain any host folder: {}",
+            generated_makefile.as_str()
+        );
 
         // Existing `CCC_OVERRIDE_OPTIONS` is preserved after our per-invocation config/rewrites.
         let preset_override = {
@@ -1784,18 +2227,42 @@ mod tree_spelling_tests {
         };
         assert_eq!(
             lookup(&preset_override, "CCC_OVERRIDE_OPTIONS"),
-            Some("#^--config=/h/work/trees/abc/clang.cfg s/^-isysroot$/--sysroot/ s/^-isysroot(.+)/--sysroot=\\1/ +-O1")
+            Some(
+                "#^--config=/h/work/trees/abc/clang.cfg s/^-isysroot$/--sysroot/ s/^-isysroot(.+)/--sysroot=\\1/ +-O1"
+            )
         );
     }
 
     #[test]
     fn read_roots_deduplicates_duplicate_sdk_rpaths_for_mounts() {
-        let sdk = Laid { name: "sdk", guest: "/sdk", host: "/nix/store/a-glibc-dev", digest: [1; 32] };
-        let sdk_extra = Laid { name: "sdk-headers", guest: "/sdk-headers", host: "/nix/store/b-linux-headers", digest: [2; 32] };
-        let sdk_lib = Laid { name: "sdk-lib", guest: "/sdk-lib", host: "/nix/store/c-glibc/lib", digest: [3; 32] };
-        let sdk_gcc_lib = Laid { name: "sdk-gcc", guest: "/sdk-gcc", host: "/usr/lib/gcc/aarch64-linux-gnu/13", digest: [10; 32] };
-        let extra_unique = Laid { name: "sdk-rpath", guest: "/sdk-rpath", host: "/nix/store/d-extra/lib", digest: [4; 32] };
-        let shelf = Laid { name: "shelf", guest: "/toolchain/clang", host: "/h/shelf", digest: [5; 32] };
+        let sdk =
+            Laid { name: "sdk", guest: "/sdk", host: "/nix/store/a-glibc-dev", digest: [1; 32] };
+        let sdk_extra = Laid {
+            name: "sdk-headers",
+            guest: "/sdk-headers",
+            host: "/nix/store/b-linux-headers",
+            digest: [2; 32],
+        };
+        let sdk_lib = Laid {
+            name: "sdk-lib",
+            guest: "/sdk-lib",
+            host: "/nix/store/c-glibc/lib",
+            digest: [3; 32],
+        };
+        let sdk_gcc_lib = Laid {
+            name: "sdk-gcc",
+            guest: "/sdk-gcc",
+            host: "/usr/lib/gcc/aarch64-linux-gnu/13",
+            digest: [10; 32],
+        };
+        let extra_unique = Laid {
+            name: "sdk-rpath",
+            guest: "/sdk-rpath",
+            host: "/nix/store/d-extra/lib",
+            digest: [4; 32],
+        };
+        let shelf =
+            Laid { name: "shelf", guest: "/toolchain/clang", host: "/h/shelf", digest: [5; 32] };
         let pkg = Laid { name: "pkg", guest: "/package", host: "/h/pkg", digest: [6; 32] };
         // `sdk_rpaths` deliberately duplicates `sdk`, `sdk_extra`, `sdk_lib`, and `extra_unique`.
         let rpaths = [
@@ -1833,7 +2300,13 @@ mod tree_spelling_tests {
         let tree = ShelfTree {
             setting: &setting,
             sources: &sources,
-            roots: GuestRoots { package: "/package", out: "/out", deps: "/deps", builds: "/builds", sysroot: "/sdk" },
+            roots: GuestRoots {
+                package: "/package",
+                out: "/out",
+                deps: "/deps",
+                builds: "/builds",
+                sysroot: "/sdk",
+            },
             tools: &tools,
             demand: &[],
         };
@@ -1880,9 +2353,20 @@ mod tree_spelling_tests {
     #[test]
     fn read_roots_on_fhs_linux_grants_only_hashed_library_files_not_whole_multiarch_dir() {
         let sdk = Laid { name: "sdk", guest: "/sdk", host: "/usr", digest: [1; 32] };
-        let sdk_lib = Laid { name: "sdk-lib", guest: "/sdk-lib", host: "/usr/lib/aarch64-linux-gnu", digest: [2; 32] };
-        let sdk_gcc_lib = Laid { name: "sdk-gcc", guest: "/sdk-gcc", host: "/usr/lib/gcc/aarch64-linux-gnu/14", digest: [3; 32] };
-        let shelf = Laid { name: "shelf", guest: "/toolchain/clang", host: "/h/shelf", digest: [4; 32] };
+        let sdk_lib = Laid {
+            name: "sdk-lib",
+            guest: "/sdk-lib",
+            host: "/usr/lib/aarch64-linux-gnu",
+            digest: [2; 32],
+        };
+        let sdk_gcc_lib = Laid {
+            name: "sdk-gcc",
+            guest: "/sdk-gcc",
+            host: "/usr/lib/gcc/aarch64-linux-gnu/14",
+            digest: [3; 32],
+        };
+        let shelf =
+            Laid { name: "shelf", guest: "/toolchain/clang", host: "/h/shelf", digest: [4; 32] };
         let pkg = Laid { name: "pkg", guest: "/package", host: "/h/pkg", digest: [5; 32] };
         let fhs_hashed_files = [
             "/usr/lib/aarch64-linux-gnu/crt1.o",
@@ -1913,17 +2397,35 @@ mod tree_spelling_tests {
         let tree = ShelfTree {
             setting: &setting,
             sources: &sources,
-            roots: GuestRoots { package: "/package", out: "/out", deps: "/deps", builds: "/builds", sysroot: "/sdk" },
+            roots: GuestRoots {
+                package: "/package",
+                out: "/out",
+                deps: "/deps",
+                builds: "/builds",
+                sysroot: "/sdk",
+            },
             tools: &tools,
             demand: &[],
         };
         let read_roots = { tree.read_roots() };
         let hosts: std::vec::Vec<&str> = read_roots.iter().map(|(h, _)| h.as_str()).collect();
         assert!(hosts.contains(&"/usr/include"), "FHS must grant /usr/include: {hosts:?}");
-        assert!(hosts.contains(&"/usr/lib/aarch64-linux-gnu/crt1.o"), "FHS must grant hashed crt1.o: {hosts:?}");
-        assert!(hosts.contains(&"/usr/lib/aarch64-linux-gnu/libc.so.6"), "FHS must grant hashed libc.so.6: {hosts:?}");
-        assert!(hosts.contains(&"/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1"), "FHS must grant hashed loader: {hosts:?}");
-        assert!(hosts.contains(&"/usr/lib/gcc/aarch64-linux-gnu/14"), "FHS must grant hashed GCC runtime dir: {hosts:?}");
+        assert!(
+            hosts.contains(&"/usr/lib/aarch64-linux-gnu/crt1.o"),
+            "FHS must grant hashed crt1.o: {hosts:?}"
+        );
+        assert!(
+            hosts.contains(&"/usr/lib/aarch64-linux-gnu/libc.so.6"),
+            "FHS must grant hashed libc.so.6: {hosts:?}"
+        );
+        assert!(
+            hosts.contains(&"/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1"),
+            "FHS must grant hashed loader: {hosts:?}"
+        );
+        assert!(
+            hosts.contains(&"/usr/lib/gcc/aarch64-linux-gnu/14"),
+            "FHS must grant hashed GCC runtime dir: {hosts:?}"
+        );
         assert!(!hosts.contains(&"/usr"), "FHS must NEVER grant whole /usr: {hosts:?}");
         assert!(
             !hosts.contains(&"/usr/lib/aarch64-linux-gnu"),
@@ -1932,7 +2434,10 @@ mod tree_spelling_tests {
         // Unlisted sibling library `/usr/lib/aarch64-linux-gnu/libz.so` is NOT covered by any root.
         let libz = "/usr/lib/aarch64-linux-gnu/libz.so";
         assert!(
-            !hosts.iter().any(|h| *h == libz || libz.strip_prefix(h).is_some_and(|rest| rest.starts_with('/'))),
+            !hosts
+                .iter()
+                .any(|h| *h == libz
+                    || libz.strip_prefix(h).is_some_and(|rest| rest.starts_with('/'))),
             "unlisted sibling {libz} must NOT be granted by any read_root: {hosts:?}"
         );
 
@@ -1941,7 +2446,10 @@ mod tree_spelling_tests {
                 .required("build_tree_mounts")
         };
         let roots = Roots::new(&root_list).required("valid roots");
-        assert!(blaze_roots::Mounts::new(&mounts, Some(b"/h/work/trees/k"), &roots).is_ok(), "FHS file-level read_roots must pass Mounts::new");
+        assert!(
+            blaze_roots::Mounts::new(&mounts, Some(b"/h/work/trees/k"), &roots).is_ok(),
+            "FHS file-level read_roots must pass Mounts::new"
+        );
     }
 
     #[test]
@@ -1971,7 +2479,8 @@ mod tree_spelling_tests {
             .required("Mounts::new must accept >255 mounts");
         // Mounts::resolve requires an allocator-bearing output vector.
         let mut rel = std::vec::Vec::new();
-        let resolved = mounted.resolve(b"/sysroot/dir-0299/header.h", 4096, &mut rel)
+        let resolved = mounted
+            .resolve(b"/sysroot/dir-0299/header.h", 4096, &mut rel)
             .required("resolve 300th folder");
         assert!(resolved.index() == 299);
         assert!(rel.as_slice() == b"header.h");
@@ -1984,7 +2493,8 @@ mod tree_spelling_tests {
                 over.push((folder, [0; 32]));
             }
             assert!(
-                build_tree_mounts(over.as_slice(), None, "/h/work/trees/over", ContentId([0; 32])).is_err(),
+                build_tree_mounts(over.as_slice(), None, "/h/work/trees/over", ContentId([0; 32]))
+                    .is_err(),
                 "MOST_ROOTS read roots + output must exceed cap"
             );
         }

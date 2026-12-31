@@ -40,11 +40,12 @@ use crate::unescape::{
 use crate::{
     Edition, Message,
     SyntaxKind::{
-        self, AMP, AT, BANG, BYTE, BYTE_STRING, CARET, CHAR, COLON, COMMA, COMMENT, C_STRING,
+        self, AMP, AT, BANG, BYTE, BYTE_STRING, C_STRING, CARET, CHAR, COLON, COMMA, COMMENT,
         DOLLAR, DOT, EOF, EQ, ERROR, FLOAT_NUMBER, FRONTMATTER, IDENT, INNER_DOC_COMMENT,
-        INT_NUMBER, LAZY_BODY, LIFETIME_IDENT, L_ANGLE, L_BRACK, L_CURLY, L_PAREN, MINUS,
-        OUTER_DOC_COMMENT, PERCENT, PIPE, PLUS, POUND, QUESTION, REGEX_STRING, R_ANGLE, R_BRACK,
-        R_CURLY, R_PAREN, SEMICOLON, SHEBANG, SLASH, STAR, STRING, TILDE, UNDERSCORE, WHITESPACE,
+        INT_NUMBER, L_ANGLE, L_BRACK, L_CURLY, L_PAREN, LAZY_BODY, LIFETIME_IDENT, MINUS,
+        OUTER_DOC_COMMENT, PERCENT, PIPE, PLUS, POUND, QUESTION, R_ANGLE, R_BRACK, R_CURLY,
+        R_PAREN, REGEX_STRING, SEMICOLON, SHEBANG, SLASH, STAR, STRING, TILDE, UNDERSCORE,
+        WHITESPACE,
     },
 };
 
@@ -79,7 +80,8 @@ pub struct LexedStr<'a> {
 /// A packed token: kind and length.
 type Token = u32;
 
-const _: () = assert!(size_of::<Token>() == 4, "a token is 4 bytes (docs/plan/design/bottom.md section 13)");
+const _: () =
+    assert!(size_of::<Token>() == 4, "a token is 4 bytes (docs/plan/design/bottom.md section 13)");
 
 const KIND_BITS: u32 = 10;
 const KIND_MASK: u32 = (1 << KIND_BITS) - 1;
@@ -221,7 +223,10 @@ impl<'a> LexedStr<'a> {
     }
 
     pub fn single_token(edition: Edition, text: &'a str) -> Option<(SyntaxKind, Option<String>)> {
-        if text.is_empty() || !source_len_fits(text.len()) || legacy_c_prefix(edition, text).is_some() {
+        if text.is_empty()
+            || !source_len_fits(text.len())
+            || legacy_c_prefix(edition, text).is_some()
+        {
             return None;
         }
 
@@ -285,7 +290,8 @@ impl<'a> LexedStr<'a> {
         }
         let checkpoint = i / CHECKPOINT;
         let from = checkpoint * CHECKPOINT;
-        crate::wide(self.checkpoints[checkpoint]) + (from..i).map(|i| self.raw_len(i)).sum::<usize>()
+        crate::wide(self.checkpoints[checkpoint])
+            + (from..i).map(|i| self.raw_len(i)).sum::<usize>()
     }
     pub fn text_len(&self, i: usize) -> usize {
         if i < self.len() { self.raw_len(i) } else { 0 }
@@ -762,14 +768,17 @@ impl<'a> Converter<'a> {
                 // Use the cooker's radix and float diagnostics, excluding the suffix.
                 let source = self.res.text;
                 let rest = &source[self.offset..];
-                let (Ok(bytes), Ok(suffix)) = (u32::try_from(len), u32::try_from(literal.len())) else {
+                let (Ok(bytes), Ok(suffix)) = (u32::try_from(len), u32::try_from(literal.len()))
+                else {
                     self.error("Literal exceeds the 32-bit lexer offset limit");
                     self.push(ERROR, len);
                     return;
                 };
-                if let Err(error) = crate::cook::cook_lexer_literal(
-                    rest, bytes, suffix, *kind, |error| self.error(error.message),
-                ) {
+                if let Err(error) =
+                    crate::cook::cook_lexer_literal(rest, bytes, suffix, *kind, |error| {
+                        self.error(error.message)
+                    })
+                {
                     self.error(error.message);
                 }
                 if matches!(kind, rustc_lexer::LiteralKind::Int { .. }) {
@@ -917,14 +926,16 @@ mod tests {
     use crate::{
         Edition,
         SyntaxKind::{
-            self, BYTE_STRING, COMMENT, C_STRING, FLOAT_NUMBER, FN_KW, IDENT, INT_NUMBER,
+            self, BYTE_STRING, C_STRING, COMMENT, FLOAT_NUMBER, FN_KW, IDENT, INT_NUMBER,
             LIFETIME_IDENT, MATCH_KW, POUND, REGEX_STRING, STRING, WHITESPACE,
         },
     };
 
     #[test]
     fn empty_exponent_does_not_hide_an_unsupported_float_base() {
-        for (literal, base) in [("0b1e+", "binary"), ("0o7e-f32", "octal"), ("0x1.0e", "hexadecimal")] {
+        for (literal, base) in
+            [("0b1e+", "binary"), ("0o7e-f32", "octal"), ("0x1.0e", "hexadecimal")]
+        {
             let unsupported = format!("{base} float literal is not supported");
             for lexed in [
                 LexedStr::new(Edition::CURRENT, literal),
@@ -948,7 +959,8 @@ mod tests {
                 let fence = "#".repeat(count);
                 let partial = format!("{prefix}{fence}\"body\"{}", "#".repeat(count - 1));
                 let closed = format!("{partial}more\"{fence}");
-                for (literal, invalid) in [(partial.as_str(), true), (closed.as_str(), count > 255)] {
+                for (literal, invalid) in [(partial.as_str(), true), (closed.as_str(), count > 255)]
+                {
                     let lexed = LexedStr::new(Edition::CURRENT, literal);
                     assert_eq!(lexed.len(), 1);
                     assert_eq!(lexed.kind(0), kind);
@@ -976,7 +988,8 @@ mod tests {
                 Some((kind, Some(message.to_owned()))),
             );
             let source = format!("fn a() {{ {literal}; }} fn b() {{}}");
-            for lexed in [LexedStr::new(edition, &source), LexedStr::new_outline(edition, &source)] {
+            for lexed in [LexedStr::new(edition, &source), LexedStr::new_outline(edition, &source)]
+            {
                 let Some((index, error)) = lexed.errors().next() else {
                     panic!("expected an invalid literal in {source}");
                 };
@@ -990,22 +1003,31 @@ mod tests {
     #[test]
     fn suffixes_and_line_continuation_warnings_do_not_invalidate_literals() {
         for literal in [
-            "br#\"a\"#名", "cr\"é\"名", "0b1_0u8", "0o7u32", "0x1e1usize",
-            "\"a\\\n\nb\"", "b\"a\\\r\n\r\nb\"", "c\"a\\\n\u{a0}b\"",
+            "br#\"a\"#名",
+            "cr\"é\"名",
+            "0b1_0u8",
+            "0o7u32",
+            "0x1e1usize",
+            "\"a\\\n\nb\"",
+            "b\"a\\\r\n\r\nb\"",
+            "c\"a\\\n\u{a0}b\"",
         ] {
             let lexed = LexedStr::new(Edition::CURRENT, literal);
             assert_eq!(lexed.len(), 1, "{literal}");
             assert_eq!(lexed.error(0), None, "{literal}");
-            assert_eq!(LexedStr::single_token(Edition::CURRENT, literal), Some((lexed.kind(0), None)));
+            assert_eq!(
+                LexedStr::single_token(Edition::CURRENT, literal),
+                Some((lexed.kind(0), None))
+            );
         }
     }
 
     #[test]
     fn f_prefix_is_an_identifier_before_an_ordinary_string() {
         let text = r#"f"hello {名}""#;
-        for edition in [
-            Edition::Edition2015, Edition::Edition2018, Edition::Edition2021, Edition::Edition2024,
-        ] {
+        for edition in
+            [Edition::Edition2015, Edition::Edition2018, Edition::Edition2021, Edition::Edition2024]
+        {
             assert_eq!(LexedStr::single_token(edition, text), None);
             for lexed in [LexedStr::new(edition, text), LexedStr::new_outline(edition, text)] {
                 assert_eq!(lexed.len(), 2);

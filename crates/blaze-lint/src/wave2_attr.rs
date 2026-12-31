@@ -1,9 +1,9 @@
 //! Attribute and macro checks using bounded lookaround and existing delimiter links.
 
+use super::Anchor;
 use crate::Span;
 use crate::engine::{K, NO_MATCH_POS};
 use crate::wave1::{CheckSpec, Tokens, check_spec};
-use super::Anchor;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -99,11 +99,7 @@ pub(super) fn check(
     _in_use: bool,
     _function_end: Option<usize>,
 ) -> Option<Span> {
-    if v.is(i, "!") {
-        check_macro(check, v, i)
-    } else {
-        check_attribute(check, v, i)
-    }
+    if v.is(i, "!") { check_macro(check, v, i) } else { check_attribute(check, v, i) }
 }
 
 fn check_attribute(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
@@ -121,7 +117,10 @@ fn check_attribute(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
     let deprecated = v.is(name, "deprecated");
     let since_field = if deprecated && list && v.is(arg, "since") {
         Some(arg)
-    } else if deprecated && list && v.is(arg, "note") && v.is(arg + 3, ",")
+    } else if deprecated
+        && list
+        && v.is(arg, "note")
+        && v.is(arg + 3, ",")
         && v.is(arg + 4, "since")
     {
         Some(arg + 4)
@@ -135,63 +134,104 @@ fn check_attribute(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
             v.is(field + 1, "=") && proven_invalid_version(v.at(field + 2))
         }
         Check::InlineFnWithoutBody => {
-            !inner && v.is(name, "inline")
+            !inner
+                && v.is(name, "inline")
                 && (bare || list && end == arg + 2 && matches!(v.at(arg), "always" | "never"))
                 && required_trait_method(v, i, end)
         }
         Check::UselessAttribute => {
-            !inner && level && list && end == arg + 2
-                && matches!(v.at(arg), "unused_variables" | "unused_mut" | "non_snake_case"
-                    | "unused_parens" | "unused_braces")
-                && v.is(end + 1, "extern") && v.is(end + 2, "crate")
+            !inner
+                && level
+                && list
+                && end == arg + 2
+                && matches!(
+                    v.at(arg),
+                    "unused_variables"
+                        | "unused_mut"
+                        | "non_snake_case"
+                        | "unused_parens"
+                        | "unused_braces"
+                )
+                && v.is(end + 1, "extern")
+                && v.is(end + 2, "crate")
         }
         Check::DeprecatedCfgAttr => {
-            !inner && v.is(name, "cfg_attr") && list && v.is(arg, "rustfmt")
+            !inner
+                && v.is(name, "cfg_attr")
+                && list
+                && v.is(arg, "rustfmt")
                 && v.is(arg + 1, ",")
                 && (end == arg + 4 && v.is(arg + 2, "rustfmt_skip")
-                    || end == arg + 7 && v.is(arg + 2, "rustfmt")
-                        && v.pair(arg + 3, ":", ":") && v.is(arg + 5, "skip"))
+                    || end == arg + 7
+                        && v.is(arg + 2, "rustfmt")
+                        && v.pair(arg + 3, ":", ":")
+                        && v.is(arg + 5, "skip"))
         }
         Check::DeprecatedClippyCfgAttr => {
-            list && v.is(arg, "feature") && v.is(arg + 1, "=")
+            list && v.is(arg, "feature")
+                && v.is(arg + 1, "=")
                 && v.is(arg + 2, "\"cargo-clippy\"")
                 && (v.is(name, "cfg") && end == arg + 4
                     || v.is(name, "cfg_attr") && v.is(arg + 3, ","))
         }
         Check::UnnecessaryClippyCfg => {
-            v.is(name, "cfg_attr") && list && v.is(arg, "clippy") && v.is(arg + 1, ",")
+            v.is(name, "cfg_attr")
+                && list
+                && v.is(arg, "clippy")
+                && v.is(arg + 1, ",")
                 && matches!(v.at(arg + 2), "allow" | "warn" | "deny" | "forbid" | "expect")
-                && v.is(arg + 3, "(") && clippy_path(v, arg + 4)
+                && v.is(arg + 3, "(")
+                && clippy_path(v, arg + 4)
                 && matches!(v.at(arg + 8), ")" | ",")
                 && v.close(arg + 3) == end.checked_sub(2)
         }
         Check::BlanketRestriction => {
-            level && !v.is(name, "allow") && list && clippy_path(v, arg)
-                && v.is(arg + 3, "restriction") && matches!(v.at(arg + 4), ")" | ",")
+            level
+                && !v.is(name, "allow")
+                && list
+                && clippy_path(v, arg)
+                && v.is(arg + 3, "restriction")
+                && matches!(v.at(arg + 4), ")" | ",")
         }
         Check::DuplicatedAttributes => {
-            bare && matches!(v.at(name), "inline" | "cold" | "must_use" | "test" | "ignore" | "track_caller")
-                && previous_attribute_open(v, i).is_some_and(|open| {
-                    let same_style = v.is(open.wrapping_sub(1), if inner { "!" } else { "#" });
-                    same_style && open + 3 == i && v.is(open + 1, v.at(name))
-                })
+            bare && matches!(
+                v.at(name),
+                "inline" | "cold" | "must_use" | "test" | "ignore" | "track_caller"
+            ) && previous_attribute_open(v, i).is_some_and(|open| {
+                let same_style = v.is(open.wrapping_sub(1), if inner { "!" } else { "#" });
+                same_style && open + 3 == i && v.is(open + 1, v.at(name))
+            })
         }
         Check::EmptyLineAfterOuterAttr => !inner && next_item_after_blank_line(v, end),
         Check::ReprPackedWithoutAbi => {
-            !inner && v.is(name, "repr") && list && v.is(arg, "packed") && end == arg + 2
+            !inner
+                && v.is(name, "repr")
+                && list
+                && v.is(arg, "packed")
+                && end == arg + 2
                 && !v.is(i.wrapping_sub(1), "]")
                 && matches!(v.at(end + 1), "struct" | "union")
         }
         Check::NonMinimalCfg => {
-            v.is(name, "cfg") && list && matches!(v.at(arg), "all" | "any")
-                && v.is(arg + 1, "(") && v.ident(arg + 2) && v.is(arg + 3, ")")
+            v.is(name, "cfg")
+                && list
+                && matches!(v.at(arg), "all" | "any")
+                && v.is(arg + 1, "(")
+                && v.ident(arg + 2)
+                && v.is(arg + 3, ")")
                 && end == arg + 5
         }
         Check::IgnoreWithoutReason => bare && v.is(name, "ignore"),
         Check::ShouldPanicWithoutExpect => bare && v.is(name, "should_panic"),
-        Check::FormatInFormatArgs | Check::PrintlnEmptyString | Check::WritelnEmptyString
-        | Check::PrintLiteral | Check::WriteLiteral | Check::PrintWithNewline
-        | Check::WriteWithNewline | Check::UselessFormat | Check::AssertionsOnConstants => false,
+        Check::FormatInFormatArgs
+        | Check::PrintlnEmptyString
+        | Check::WritelnEmptyString
+        | Check::PrintLiteral
+        | Check::WriteLiteral
+        | Check::PrintWithNewline
+        | Check::WriteWithNewline
+        | Check::UselessFormat
+        | Check::AssertionsOnConstants => false,
     };
     matched.then(|| v.span(i, end))
 }
@@ -211,8 +251,12 @@ fn required_trait_method(v: Tokens<'_>, attr: usize, attr_end: usize) -> bool {
     let Some(trait_start) = attr.checked_sub(3) else { return false };
     let method = attr_end + 1;
     let Some(params_end) = v.close(method + 2) else { return false };
-    v.is(trait_start, "trait") && v.ident(trait_start + 1) && v.is(trait_start + 2, "{")
-        && v.is(method, "fn") && v.ident(method + 1) && v.is(method + 2, "(")
+    v.is(trait_start, "trait")
+        && v.ident(trait_start + 1)
+        && v.is(trait_start + 2, "{")
+        && v.is(method, "fn")
+        && v.ident(method + 1)
+        && v.is(method + 2, "(")
         && (v.is(params_end + 1, ";")
             || v.pair(params_end + 1, "-", ">") && simple_return_without_body(v, params_end + 3))
 }
@@ -231,14 +275,25 @@ fn simple_return_without_body(v: Tokens<'_>, start: usize) -> bool {
     if v.ident(ty) || v.is(ty, "!") {
         return v.is(ty + 1, ";");
     }
-    matches!(v.at(ty), "(" | "[")
-        && v.close(ty).is_some_and(|end| v.is(end + 1, ";"))
+    matches!(v.at(ty), "(" | "[") && v.close(ty).is_some_and(|end| v.is(end + 1, ";"))
 }
 
 fn next_item_after_blank_line(v: Tokens<'_>, end: usize) -> bool {
-    if !matches!(v.at(end + 1), "fn" | "struct" | "enum" | "trait" | "mod" | "pub"
-        | "union" | "const" | "static" | "type" | "use" | "impl" | "extern")
-        && !(v.is(end + 1, "comptime") && v.is(end + 2, "fn"))
+    if !matches!(
+        v.at(end + 1),
+        "fn" | "struct"
+            | "enum"
+            | "trait"
+            | "mod"
+            | "pub"
+            | "union"
+            | "const"
+            | "static"
+            | "type"
+            | "use"
+            | "impl"
+            | "extern"
+    ) && !(v.is(end + 1, "comptime") && v.is(end + 2, "fn"))
         && !(v.is(end + 1, "machine") && v.ident(end + 2))
     {
         return false;
@@ -263,9 +318,12 @@ fn qualified_macro(v: Tokens<'_>, bang: usize) -> Option<usize> {
     let root = bang.checked_sub(6)?;
     let boundary = matches!(v.prev(root), "" | "{" | "[" | "(" | "," | ";" | "=" | "return")
         || root.checked_sub(2).is_some_and(|arrow| v.pair(arrow, "=", ">"));
-    (boundary && v.pair(root, ":", ":") && matches!(v.at(root + 2), "core" | "std")
-        && v.pair(root + 3, ":", ":") && v.ident(root + 5))
-        .then_some(root)
+    (boundary
+        && v.pair(root, ":", ":")
+        && matches!(v.at(root + 2), "core" | "std")
+        && v.pair(root + 3, ":", ":")
+        && v.ident(root + 5))
+    .then_some(root)
 }
 
 fn check_macro(check: Check, v: Tokens<'_>, bang: usize) -> Option<Span> {
@@ -283,8 +341,10 @@ fn check_macro(check: Check, v: Tokens<'_>, bang: usize) -> Option<Span> {
     let matched = match check {
         Check::FormatInFormatArgs => {
             (printing || writing && format != arg || matches!(name, "format" | "format_args"))
-                && v.is(format, "\"{}\"") && v.is(format + 1, ",")
-                && v.is(format + 7, "format") && v.is(format + 8, "!")
+                && v.is(format, "\"{}\"")
+                && v.is(format + 1, ",")
+                && v.is(format + 7, "format")
+                && v.is(format + 8, "!")
                 && qualified_macro(v, format + 8) == Some(format + 2)
                 && v.close(format + 9).is_some_and(|nested_end| nested_end + 1 == end)
         }
@@ -295,9 +355,16 @@ fn check_macro(check: Check, v: Tokens<'_>, bang: usize) -> Option<Span> {
             name == "writeln" && format != arg && end == format + 1 && v.is(format, "\"\"")
         }
         Check::PrintLiteral | Check::WriteLiteral => {
-            let target = if matches!(check, Check::PrintLiteral) { printing } else { writing && format != arg };
-            target && v.is(format, "\"{}\"") && v.is(format + 1, ",")
-                && v.is_kind(format + 2, K::Lit) && end == format + 3
+            let target = if matches!(check, Check::PrintLiteral) {
+                printing
+            } else {
+                writing && format != arg
+            };
+            target
+                && v.is(format, "\"{}\"")
+                && v.is(format + 1, ",")
+                && v.is_kind(format + 2, K::Lit)
+                && end == format + 3
                 && v.at(format + 2).starts_with('"')
         }
         Check::PrintWithNewline => {
@@ -309,17 +376,29 @@ fn check_macro(check: Check, v: Tokens<'_>, bang: usize) -> Option<Span> {
         Check::UselessFormat => {
             name == "format"
                 && (end == arg + 1 && v.is(arg, "\"\"")
-                    || end == arg + 3 && v.is(arg, "\"{}\"") && v.is(arg + 1, ",")
-                        && v.is_kind(arg + 2, K::Lit) && v.at(arg + 2).starts_with('"'))
+                    || end == arg + 3
+                        && v.is(arg, "\"{}\"")
+                        && v.is(arg + 1, ",")
+                        && v.is_kind(arg + 2, K::Lit)
+                        && v.at(arg + 2).starts_with('"'))
         }
         Check::AssertionsOnConstants => {
-            end == arg + 1 && (name == "assert" && matches!(v.at(arg), "true" | "false")
-                || name == "debug_assert" && v.is(arg, "true"))
+            end == arg + 1
+                && (name == "assert" && matches!(v.at(arg), "true" | "false")
+                    || name == "debug_assert" && v.is(arg, "true"))
         }
-        Check::DeprecatedSemver | Check::InlineFnWithoutBody | Check::UselessAttribute
-        | Check::DeprecatedCfgAttr | Check::DeprecatedClippyCfgAttr | Check::UnnecessaryClippyCfg
-        | Check::BlanketRestriction | Check::DuplicatedAttributes | Check::EmptyLineAfterOuterAttr
-        | Check::ReprPackedWithoutAbi | Check::NonMinimalCfg | Check::IgnoreWithoutReason
+        Check::DeprecatedSemver
+        | Check::InlineFnWithoutBody
+        | Check::UselessAttribute
+        | Check::DeprecatedCfgAttr
+        | Check::DeprecatedClippyCfgAttr
+        | Check::UnnecessaryClippyCfg
+        | Check::BlanketRestriction
+        | Check::DuplicatedAttributes
+        | Check::EmptyLineAfterOuterAttr
+        | Check::ReprPackedWithoutAbi
+        | Check::NonMinimalCfg
+        | Check::IgnoreWithoutReason
         | Check::ShouldPanicWithoutExpect => false,
     };
     matched.then(|| v.span(root, end))

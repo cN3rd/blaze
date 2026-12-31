@@ -29,7 +29,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`. NOT RUN by the writer (a
 //! write-only lane, 2026-11-28).
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::BorrowVerdict;
@@ -114,7 +113,22 @@ pub fn dangles() -> &'static u32 {
 ";
 
 fn shown(item: &str, v: &BorrowVerdict) -> String {
-    let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}: {}", d.code, item.get(usize::try_from(d.start).must("source offset")..usize::try_from(d.end).must("source offset")).unwrap_or("<out of range>"), d.text)).collect();
+    let found: Vec<String> = v
+        .findings
+        .iter()
+        .map(|d| {
+            format!(
+                "{} at {:?}: {}",
+                d.code,
+                item.get(
+                    usize::try_from(d.start).must("source offset")
+                        ..usize::try_from(d.end).must("source offset")
+                )
+                .unwrap_or("<out of range>"),
+                d.text
+            )
+        })
+        .collect();
     format!("{found:?} refused {:?} within {:?}", v.refused, v.within)
 }
 
@@ -122,17 +136,26 @@ fn shown(item: &str, v: &BorrowVerdict) -> String {
 fn inline_const_blocks_are_checked_as_their_own_bodies() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/consts/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("Rust 2024");
-    let user = UserCrate { name: "consts", dir: "/consts/", root: "/consts/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "consts",
+        dir: "/consts/",
+        root: "/consts/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -140,7 +163,13 @@ fn inline_const_blocks_are_checked_as_their_own_bodies() {
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|(b, _)| name_of(b) == n)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,
@@ -149,8 +178,18 @@ fn inline_const_blocks_are_checked_as_their_own_bodies() {
         names.item_text(k).must("the body's item text").text
     };
 
-    let clean = ["pow2", "nonzero", "locals", "promoted", "closure_inside", "pick", "atomics", "LOCAL_CACHE"];
-    let finding = [("moved_twice", Some("E0382")), ("closure_moves_twice", Some("E0382")), ("dangles", None)];
+    let clean = [
+        "pow2",
+        "nonzero",
+        "locals",
+        "promoted",
+        "closure_inside",
+        "pick",
+        "atomics",
+        "LOCAL_CACHE",
+    ];
+    let finding =
+        [("moved_twice", Some("E0382")), ("closure_moves_twice", Some("E0382")), ("dangles", None)];
     // Print every verdict first, so one run shows them all, whichever assertion fails.
     let mut verdicts = Vec::new();
     for n in clean.iter().copied().chain(finding.iter().map(|f| f.0)) {
@@ -174,8 +213,14 @@ fn inline_const_blocks_are_checked_as_their_own_bodies() {
         assert!(*types, "CONTROL `{n}`: its types are not clean: {line}");
         assert!(*checked, "CONTROL `{n}` not borrow-checked (refused): {line}");
         match code {
-            Some(c) => assert!(codes.contains(&c), "CONTROL `{n}`: rustc says {c}, the check found {codes:?}: {line}"),
-            None => assert!(!codes.is_empty(), "CONTROL `{n}`: rustc refuses it, yet it checked clean: {line}"),
+            Some(c) => assert!(
+                codes.contains(&c),
+                "CONTROL `{n}`: rustc says {c}, the check found {codes:?}: {line}"
+            ),
+            None => assert!(
+                !codes.is_empty(),
+                "CONTROL `{n}`: rustc refuses it, yet it checked clean: {line}"
+            ),
         }
     }
 }

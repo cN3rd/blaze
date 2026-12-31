@@ -7,7 +7,6 @@
 //! target intrinsic blaze knows"; `a_barrier_builds_and_the_evaluator_gives_it_no_effect`
 //! prints "isb #15 built, evaluated: Returned([Int(7)])".
 
-
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
 use blaze_lir::func::{BlockKind, Conv};
@@ -74,7 +73,8 @@ fn a_barrier_builds_and_the_evaluator_gives_it_no_effect() {
     };
     let view = func.view();
     assert_eq!(view.intrinsics.len(), 1, "one declaration of `llvm.aarch64.isb`");
-    let calls: Vec<usize> = (0..view.ops.len()).filter(|&i| view.op(i) == Op::TargetIntrinsic).collect();
+    let calls: Vec<usize> =
+        (0..view.ops.len()).filter(|&i| view.op(i) == Op::TargetIntrinsic).collect();
     assert_eq!(calls.len(), 2);
     let mut o = view.operands(calls[0]);
     assert_eq!(view.intrinsic_name(o.intrinsic()), b"llvm.aarch64.isb");
@@ -85,7 +85,10 @@ fn a_barrier_builds_and_the_evaluator_gives_it_no_effect() {
         Ok(value) => value,
         Err(err) => panic!("{}: {err:?}", "the evaluator models a target intrinsic"),
     };
-    assert!(matches!(&outcome, Outcome::Returned(values) if values[..] == [Val::Int(7)]), "{outcome:?}");
+    assert!(
+        matches!(&outcome, Outcome::Returned(values) if values[..] == [Val::Int(7)]),
+        "{outcome:?}"
+    );
     println!("isb #15 built, evaluated: {outcome:?}");
 }
 
@@ -103,12 +106,22 @@ fn an_immediate_that_is_not_a_constant_is_refused() {
         panic!("a parameter is not a constant");
     };
     assert!(
-        matches!(error, BuildError::Target { target: Target::Aarch64Dmb, expr: None, why: "an immediate that is not a constant" }),
+        matches!(
+            error,
+            BuildError::Target {
+                target: Target::Aarch64Dmb,
+                expr: None,
+                why: "an immediate that is not a constant"
+            }
+        ),
         "{error}"
     );
     let wide = b.iconst(Ty::I64, 15);
     let Err(error) = build(&mut b, Target::Aarch64Dmb, wide) else {
         panic!("an `i64` is not the signature's `i32`");
     };
-    assert!(matches!(error, BuildError::Target { why: "an immediate that is not an `i32`", .. }), "{error}");
+    assert!(
+        matches!(error, BuildError::Target { why: "an immediate that is not an `i32`", .. }),
+        "{error}"
+    );
 }

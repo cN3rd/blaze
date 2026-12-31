@@ -1,6 +1,5 @@
-
-use alloc::vec::Vec;
 use crate::error::{StreamError, Table};
+use alloc::vec::Vec;
 
 /// A bounded column used by expansion records and token streams.
 pub struct GuardedVec<T>(Vec<T>);
@@ -23,7 +22,11 @@ impl<T> GuardedVec<T> {
         self.0.truncate(len);
     }
 
-    pub(crate) fn try_reserve(&mut self, additional: usize, table: Table) -> Result<(), StreamError> {
+    pub(crate) fn try_reserve(
+        &mut self,
+        additional: usize,
+        table: Table,
+    ) -> Result<(), StreamError> {
         crate::limit::reserve_table(&mut self.0, additional, table)
     }
 

@@ -23,8 +23,11 @@
 //!
 //! A detached byte slice must still be matched to its proof.
 
-
-use core::{any::{Any, TypeId}, fmt, marker::PhantomData};
+use core::{
+    any::{Any, TypeId},
+    fmt,
+    marker::PhantomData,
+};
 
 use blaze_ids::ContentId;
 
@@ -154,13 +157,23 @@ impl<'s> AnyHolds<'s> {
 
     /// The typed proof, when it is of kind `K`.
     pub fn get<K: Kind>(self) -> Option<Holds<'s, K>> {
-        (self.kind == TypeId::of::<K>()).then_some(Holds { key: Key::from_id(self.key), brand: self.brand, named: self.named })
+        (self.kind == TypeId::of::<K>()).then_some(Holds {
+            key: Key::from_id(self.key),
+            brand: self.brand,
+            named: self.named,
+        })
     }
 }
 
 impl<'s, K: Kind> From<Holds<'s, K>> for AnyHolds<'s> {
     fn from(holds: Holds<'s, K>) -> AnyHolds<'s> {
-        AnyHolds { tag: K::TAG, kind: TypeId::of::<K>(), named: holds.named, key: holds.key.id(), brand: holds.brand }
+        AnyHolds {
+            tag: K::TAG,
+            kind: TypeId::of::<K>(),
+            named: holds.named,
+            key: holds.key.id(),
+            brand: holds.brand,
+        }
     }
 }
 
@@ -179,7 +192,11 @@ pub struct Hit<'s, 'b, K: Kind> {
 
 /// The one key check: `bytes` open as a record of kind `K` whose head is `key` (schema, kind,
 /// version, the full key). An equal key is not followed by any other check.
-pub fn hit<'s, 'b, K: Kind>(snap: Snapshot<'s>, key: Key<K>, bytes: &'b [u8]) -> Result<Hit<'s, 'b, K>, RecordError> {
+pub fn hit<'s, 'b, K: Kind>(
+    snap: Snapshot<'s>,
+    key: Key<K>,
+    bytes: &'b [u8],
+) -> Result<Hit<'s, 'b, K>, RecordError> {
     let root = record::open::<K>(bytes, &key)?;
     let any: &dyn Any = root;
     let named = any.downcast_ref::<MarkRoot>().map(|mark| (mark.manifest, mark.surface));
@@ -231,7 +248,6 @@ mod tests {
     use crate::kind::Body;
     use blaze_format::Aligned;
 
-
     #[test]
     fn a_matching_tag_alone_cannot_certify_a_body() {
         let key = Key::<Body>::from_id(ContentId([1; 32]));
@@ -249,7 +265,8 @@ mod tests {
         let key = Key::<Mark>::from_id(ContentId([1; 32]));
         let manifest = ContentId([2; 32]);
         let surface = ContentId([3; 32]);
-        let bytes = Aligned::copy_from(&record::write_mark(&key, manifest, surface, ContentId([4; 32])));
+        let bytes =
+            Aligned::copy_from(&record::write_mark(&key, manifest, surface, ContentId([4; 32])));
         scope(|snap| {
             let any = AnyHolds::from(hit(snap, key, &bytes).unwrap().holds());
             let mark = any.get::<Mark>().unwrap();

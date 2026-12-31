@@ -63,17 +63,32 @@ fn errors_waiting(with_failed: bool) -> BTreeMap<String, Option<String>> {
     let bump = &erased;
     let prepares = &Prepares::new();
     let k = input("k", "/k/lib.rs", &[]);
-    let k_done = resolve_crate(&k, &[], Sysroot::default(), &TEXTS, 1, &Serial, prepares, bump).unwrap_or_else(|e| panic!("k resolves: {e:?}"));
+    let k_done = resolve_crate(&k, &[], Sysroot::default(), &TEXTS, 1, &Serial, prepares, bump)
+        .unwrap_or_else(|e| panic!("k resolves: {e:?}"));
     let k_record = aligned(&k_done.record, bump);
     let failed_key = CrateItemKey(ContentId::of("blaze-scope test crate", b"failed"));
-    let failed_record = aligned(&error_record(failed_key, "failed", Edition::E2021).unwrap_or_else(|e| panic!("the error record: {e:?}")), bump);
+    let failed_record = aligned(
+        &error_record(failed_key, "failed", Edition::E2021)
+            .unwrap_or_else(|e| panic!("the error record: {e:?}")),
+        bump,
+    );
 
     // The error record's head names its crate; a resolved crate's record is no error record.
     assert_eq!(error_record_crate(failed_record), Some((failed_key, "failed")));
     assert_eq!(error_record_crate(k_record), None);
 
     let user = input("user", "/user/lib.rs", &[("failed", 0), ("k", 1)]);
-    let done = resolve_crate(&user, &[failed_record, k_record], Sysroot::default(), &TEXTS, 0, &Serial, prepares, bump).unwrap_or_else(|e| panic!("user resolves: {e:?}"));
+    let done = resolve_crate(
+        &user,
+        &[failed_record, k_record],
+        Sysroot::default(),
+        &TEXTS,
+        0,
+        &Serial,
+        prepares,
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("user resolves: {e:?}"));
     let failed: Vec<FailedDep<'_>> = if with_failed {
         let (key, name) = error_record_crate(failed_record).expect("an error record");
         std::vec![FailedDep { called: Some("failed"), name, key }]
@@ -85,7 +100,10 @@ fn errors_waiting(with_failed: bool) -> BTreeMap<String, Option<String>> {
     for (&module, r) in done.names.done.iter() {
         for error in r.scope.errors.iter() {
             if let ScopeError::Import { path, .. } = error {
-                seen.insert(path.segments.join("::"), waits.waits_on(module, error).map(String::from));
+                seen.insert(
+                    path.segments.join("::"),
+                    waits.waits_on(module, error).map(String::from),
+                );
             }
         }
     }
@@ -108,18 +126,34 @@ fn a_path_behind_a_failed_crate_waits_on_it_and_a_truly_absent_name_stays_an_err
             None => panic!("no error of `{path}` among {seen:?}"),
         }
     };
-    for path in ["failed::alloc", "failed::Thing", "alloc::TursoAllocExt", "all::Anything", "one::Thing"] {
+    for path in
+        ["failed::alloc", "failed::Thing", "alloc::TursoAllocExt", "all::Anything", "one::Thing"]
+    {
         assert_eq!(waits(path), Some("failed"), "`{path}` waits on the failed crate: {seen:?}");
     }
-    let gone = seen.iter().find(|(path, _)| path.ends_with("Gone")).unwrap_or_else(|| panic!("no error of `self::Gone` among {seen:?}"));
-    assert_eq!(gone.1.as_deref(), Some("failed"), "a module with a glob of the failed root: {seen:?}");
+    let gone = seen
+        .iter()
+        .find(|(path, _)| path.ends_with("Gone"))
+        .unwrap_or_else(|| panic!("no error of `self::Gone` among {seen:?}"));
+    assert_eq!(
+        gone.1.as_deref(),
+        Some("failed"),
+        "a module with a glob of the failed root: {seen:?}"
+    );
     for path in ["one::Other", "via_known::Missing", "k::m::Absent"] {
         assert_eq!(waits(path), None, "`{path}` is truly absent: an error: {seen:?}");
     }
 
     let without = errors_waiting(false);
-    assert_eq!(without.keys().collect::<Vec<_>>(), seen.keys().collect::<Vec<_>>(), "the same errors either way");
-    assert!(without.values().all(Option::is_none), "the cause removed, every error stands: {without:?}");
+    assert_eq!(
+        without.keys().collect::<Vec<_>>(),
+        seen.keys().collect::<Vec<_>>(),
+        "the same errors either way"
+    );
+    assert!(
+        without.values().all(Option::is_none),
+        "the cause removed, every error stands: {without:?}"
+    );
 }
 
 /// Ripgrep `tests/json.rs` case: `serde_derive` fails to load/compile, so `use serde_derive::Deserialize`
@@ -159,14 +193,22 @@ pub struct GenuineError {
     let bump = &erased;
     let prepares = &Prepares::new();
     let sd_key = CrateItemKey(ContentId::of("blaze-scope test crate", b"serde_derive"));
-    let sd_record = aligned(
-        &error_record(sd_key, "serde_derive", Edition::E2021).expect("error record"),
-        bump,
-    );
+    let sd_record =
+        aligned(&error_record(sd_key, "serde_derive", Edition::E2021).expect("error record"), bump);
     let user = input("user", "/user/lib.rs", &[("serde_derive", 0)]);
-    let done = resolve_crate(&user, &[sd_record], Sysroot::default(), &DERIVE_TEXTS, 0, &Serial, prepares, bump)
-        .unwrap_or_else(|e| panic!("user resolves: {e:?}"));
-    let failed = std::vec![FailedDep { called: Some("serde_derive"), name: "serde_derive", key: sd_key }];
+    let done = resolve_crate(
+        &user,
+        &[sd_record],
+        Sysroot::default(),
+        &DERIVE_TEXTS,
+        0,
+        &Serial,
+        prepares,
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("user resolves: {e:?}"));
+    let failed =
+        std::vec![FailedDep { called: Some("serde_derive"), name: "serde_derive", key: sd_key }];
     let waits = WaitsOn::of(done.names, &failed);
 
     let mut serde_errors = 0usize;
@@ -178,16 +220,30 @@ pub struct GenuineError {
                 let who = waits.waits_on(module, error);
                 if joined == "serde" {
                     serde_errors += 1;
-                    assert_eq!(who, Some("serde_derive"), "helper #[serde(..)] must wait on serde_derive");
+                    assert_eq!(
+                        who,
+                        Some("serde_derive"),
+                        "helper #[serde(..)] must wait on serde_derive"
+                    );
                 } else if joined == "Deserialize" {
-                    assert_eq!(who, Some("serde_derive"), "derive Deserialize must wait on serde_derive");
+                    assert_eq!(
+                        who,
+                        Some("serde_derive"),
+                        "derive Deserialize must wait on serde_derive"
+                    );
                 } else if joined == "bogus_attr" {
                     bogus_errors += 1;
-                    assert_eq!(who, None, "genuine unresolved #[bogus_attr] must NOT be suppressed");
+                    assert_eq!(
+                        who, None,
+                        "genuine unresolved #[bogus_attr] must NOT be suppressed"
+                    );
                 }
             }
         }
     }
-    assert!(serde_errors >= 2, "expected both AfterDerive and field/variant #[serde] helper checks, saw {serde_errors}");
+    assert!(
+        serde_errors >= 2,
+        "expected both AfterDerive and field/variant #[serde] helper checks, saw {serde_errors}"
+    );
     assert_eq!(bogus_errors, 1, "expected genuine unresolved #[bogus_attr] error");
 }

@@ -31,7 +31,10 @@
 //! The lines are the test's own format strings, moved: one phrase of `REACHABLE:`, the test's
 //! `his main`, is the caller's [`Ask::label`], and the test passes exactly `his main`.
 
-use super::{Body, BuildOrder, CheckFail, Checked, Consts, First, Front2, Front2Program, LibKey, Names, Prepares, Reached, Records, SourceFile, Spelling, Start, Starts, Store, check_body, reach_all};
+use super::{
+    Body, BuildOrder, CheckFail, Checked, Consts, First, Front2, Front2Program, LibKey, Names,
+    Prepares, Reached, Records, SourceFile, Spelling, Start, Starts, Store, check_body, reach_all,
+};
 
 use crate::front2::body::lower_fn;
 
@@ -207,7 +210,8 @@ pub(crate) struct Shown<'s, 'n> {
 impl fmt::Display for Shown<'_, '_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let key = self.key;
-        let krate = self.names.crate_of(key).and_then(|c| self.crates.get(c).copied()).unwrap_or("?");
+        let krate =
+            self.names.crate_of(key).and_then(|c| self.crates.get(c).copied()).unwrap_or("?");
         match self.names.item_text(key) {
             Some(t) => match t.name {
                 Some(name) => write!(f, "{krate}::{name} ({key:x})"),
@@ -261,7 +265,12 @@ fn classes_of<'s, T: Copy>(
 /// The walk of `world` from `ask`'s roots, its report written to `out` (module docs), `hooks`'
 /// lines where they belong; the counts returned. Returns early, after the roots' refusals and
 /// with nothing walked, when no root lowered and spelled.
-pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<'n>, out: &mut dyn fmt::Write) -> Result<WalkCounts, WalkError> {
+pub fn walk<'n>(
+    world: &World<'_, 'n>,
+    ask: &Ask<'_>,
+    hooks: &mut dyn WalkHooks<'n>,
+    out: &mut dyn fmt::Write,
+) -> Result<WalkCounts, WalkError> {
     let names = world.names;
     let prepared = world.prepared;
     let mut front = Front2::new(names, world.frame, world.sources).map_err(WalkError::Front)?;
@@ -284,7 +293,7 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     let mut mains = { Vec::with_capacity(roots.len()) };
     for &root in roots.iter() {
         match lower_fn(names, prepared, &mut front.keys, &mut store, root) {
-            Ok(body) => { mains.push(body) },
+            Ok(body) => mains.push(body),
             Err(e) => {
                 counts.not_lowered += 1;
                 write!(out, "WORK LIST (lowering {}): {e}\n", shown(root))?;
@@ -339,13 +348,26 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
             Ok(_) => counts.roots_checked += 1,
             Err(e) => {
                 let body = mains.as_slice().get(i).ok_or(fmt::Error)?;
-                write!(out, "ROOT NOT CHECKED (walked on from its calls by name): {}: ", shown(body.item))?;
+                write!(
+                    out,
+                    "ROOT NOT CHECKED (walked on from its calls by name): {}: ",
+                    shown(body.item)
+                )?;
                 write_cut(out, e)?;
                 out.write_str("\n")?;
             }
         }
     }
-    hooks.checked(&mut Stage { records: &mut records, prepared, bodies: &mains, walked: &walked, checked: &mut checked }, out)?;
+    hooks.checked(
+        &mut Stage {
+            records: &mut records,
+            prepared,
+            bodies: &mains,
+            walked: &walked,
+            checked: &mut checked,
+        },
+        out,
+    )?;
 
     // C: every fn reachable from the roots, each in its own env (a member's: its container's
     // generics first, then its own; `Self` the impl's self type or the trait's parameter 0).
@@ -372,7 +394,11 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     let ok = census.fns.iter().filter(|(_, r)| matches!(r, Reached::Checked)).count();
     let no_body = census.fns.iter().filter(|(_, r)| matches!(r, Reached::NoBody)).count();
     let ctors = census.fns.iter().filter(|(_, r)| matches!(r, Reached::Ctor)).count();
-    let elsewhere = census.fns.iter().filter(|(_, r)| matches!(r, Reached::AtInstance | Reached::AtObject)).count();
+    let elsewhere = census
+        .fns
+        .iter()
+        .filter(|(_, r)| matches!(r, Reached::AtInstance | Reached::AtObject))
+        .count();
     counts.reached = census.fns.len();
     counts.type_check = ok + counts.roots_checked;
     counts.reachable = census.fns.len() + walked.len() - no_body - ctors - elsewhere;
@@ -415,14 +441,30 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
     // The survey's two lists are the global allocator's vectors of its API (program.rs, run.rs).
     let mut left_out = Default::default();
     let program = match ask.build_from {
-        BuildFrom::Main => Front2Program::make_from(names, world.survey_frame, world.sources, Some(&mut left_out), Starts::Main, world.body_sources).map(|made| made.program),
+        BuildFrom::Main => Front2Program::make_from(
+            names,
+            world.survey_frame,
+            world.sources,
+            Some(&mut left_out),
+            Starts::Main,
+            world.body_sources,
+        )
+        .map(|made| made.program),
         BuildFrom::Roots => {
             let mut from = { Vec::with_capacity(walked.len()) };
             for &i in walked.iter() {
                 let body = mains.as_slice().get(i).ok_or(fmt::Error)?;
                 from.push(body.item);
             }
-            Front2Program::make_from(names, world.survey_frame, world.sources, Some(&mut left_out), Starts::Tests(&from), world.body_sources).map(|made| made.program)
+            Front2Program::make_from(
+                names,
+                world.survey_frame,
+                world.sources,
+                Some(&mut left_out),
+                Starts::Tests(&from),
+                world.body_sources,
+            )
+            .map(|made| made.program)
         }
     };
     match program {
@@ -431,7 +473,11 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
             let mut refused = Default::default();
             // The survey builds as `blaze run` and `blaze test` do: the dev profile's overflow
             // checks (D101), which also makes it name a missing `panic_const_*` lang fn.
-            match crate::run::build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On) {
+            match crate::run::build_survey(
+                &mut program,
+                &mut refused,
+                blaze_build::OverflowChecks::On,
+            ) {
                 Err(e) => write!(out, "BUILDS: the survey stopped: {e}\n")?,
                 Ok(survey) => {
                     write!(
@@ -443,8 +489,14 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
                         survey.no_instance.len(),
                         left_out.len()
                     )?;
-                    counts.builds = Some(BuildCounts { built: survey.built, tried: survey.tried, no_instance: survey.no_instance.len(), left_out: left_out.len() });
-                    let mut classes = classes_of(refused.iter().map(|(f, class)| (&**class, &**f)))?;
+                    counts.builds = Some(BuildCounts {
+                        built: survey.built,
+                        tried: survey.tried,
+                        no_instance: survey.no_instance.len(),
+                        left_out: left_out.len(),
+                    });
+                    let mut classes =
+                        classes_of(refused.iter().map(|(f, class)| (&**class, &**f)))?;
                     // By count, then the class's text: no two classes are equal.
                     classes.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
                     for (class, n, first) in classes.iter() {
@@ -454,6 +506,15 @@ pub fn walk<'n>(world: &World<'_, 'n>, ask: &Ask<'_>, hooks: &mut dyn WalkHooks<
             }
         }
     }
-    hooks.walked(&mut Stage { records: &mut records, prepared, bodies: &mains, walked: &walked, checked: &mut checked }, out)?;
+    hooks.walked(
+        &mut Stage {
+            records: &mut records,
+            prepared,
+            bodies: &mains,
+            walked: &walked,
+            checked: &mut checked,
+        },
+        out,
+    )?;
     Ok(counts)
 }

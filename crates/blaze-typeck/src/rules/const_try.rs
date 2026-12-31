@@ -44,8 +44,9 @@ fn variant_binding(body: &BodyView<'_>, pat: PatId, item: LangItem) -> Option<Pa
         return None;
     }
     let Ok(&[binding]) = body.pat_list(elems) else { return None };
-    let Ok(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, sub: None, ty: None, .. }) =
-        body.pat(binding)
+    let Ok(Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false }, sub: None, ty: None, ..
+    }) = body.pat(binding)
     else {
         return None;
     };
@@ -54,18 +55,22 @@ fn variant_binding(body: &BodyView<'_>, pat: PatId, item: LangItem) -> Option<Pa
 
 /// Recognize either arm order of `try_op`. A jump into an enclosing `try` block
 /// remains ordinary propagation, as do guarded arms and unrelated early returns.
-pub fn detect_desugared_try_match(body: &BodyView<'_>, match_expr: ExprId) -> Option<DesugaredTryMatch> {
+pub fn detect_desugared_try_match(
+    body: &BodyView<'_>,
+    match_expr: ExprId,
+) -> Option<DesugaredTryMatch> {
     let Ok(Expr::Match { scrutinee, arms }) = body.expr(match_expr) else { return None };
     let Ok(&[first, second]) = body.arm_list(arms) else { return None };
     if first.guard.is_some() || second.guard.is_some() {
         return None;
     }
     let operand = unary_lang_call(body, scrutinee, LangItem::TryTraitBranch)?;
-    let (brk, cont, break_arm, continue_arm) = if matches!(body.expr(first.body), Ok(Expr::Return { .. })) {
-        (first, second, 0, 1)
-    } else {
-        (second, first, 1, 0)
-    };
+    let (brk, cont, break_arm, continue_arm) =
+        if matches!(body.expr(first.body), Ok(Expr::Return { .. })) {
+            (first, second, 0, 1)
+        } else {
+            (second, first, 1, 0)
+        };
     let residual = variant_binding(body, brk.pat, LangItem::ControlFlowBreak)?;
     let output = variant_binding(body, cont.pat, LangItem::ControlFlowContinue)?;
     let Ok(Expr::Return { value: Some(residual_call) }) = body.expr(brk.body) else { return None };
@@ -112,8 +117,6 @@ mod tests {
         result_item: ItemKey,
         option_item: ItemKey,
     }
-
-    
 
     fn try_world() -> TryWorld {
         try_world_with(rung_7c())
@@ -162,8 +165,6 @@ mod tests {
         Ok(body)
     }
 
-
-
     #[test]
     fn legacy_const_items_and_blocks_require_from_residual() -> Result<(), Stop> {
         let TryWorld { fx, item, runtime, .. } = try_world();
@@ -176,15 +177,17 @@ mod tests {
                 let q = b.try_op(operand);
                 let root = if inline { b.e_const_block(&[], Some(q)) } else { q };
                 let view = b.view(owner, root);
-                let shape = detect_desugared_try_match(&view, q).ok_or(CheckError::Malformed(Malformed::Expr(q)))?;
+                let shape = detect_desugared_try_match(&view, q)
+                    .ok_or(CheckError::Malformed(Malformed::Expr(q)))?;
                 let body = checked(&fx, view, None)?;
                 assert!(body.callees.column::<0>().contains(&shape.residual_call));
-                assert!(body.diags.iter().any(|d| d.code == DiagCode::Unsatisfied), "{:?}", body.diags);
+                assert!(
+                    body.diags.iter().any(|d| d.code == DiagCode::Unsatisfied),
+                    "{:?}",
+                    body.diags
+                );
             }
         }
         Ok(())
     }
-
-    
-
 }

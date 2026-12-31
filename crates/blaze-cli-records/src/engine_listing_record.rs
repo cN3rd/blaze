@@ -47,13 +47,13 @@
 
 use core::fmt;
 
+use alloc::vec::Vec as CapVec;
+use alloc::vec::Vec;
 use blaze_drive::cells::Cell;
 use blaze_drive::{Key, Kind, Name, Tool};
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::tables::head::{WANT_BYTES, want_bytes};
-use alloc::vec::Vec as CapVec;
-use alloc::vec::Vec;
 use blaze_scope::expansion_records::{Entry, ExpansionRecordsError};
 use blaze_tool_rt::guarded::{dedup_sorted, dedup_sorted_by_key};
 
@@ -122,11 +122,7 @@ pub struct Rows<'r> {
 
 impl<'r> Rows<'r> {
     pub fn new() -> Rows<'r> {
-        Rows {
-            heads: CapVec::new(),
-            unlisted: CapVec::new(),
-            calls: Vec::new(),
-        }
+        Rows { heads: CapVec::new(), unlisted: CapVec::new(), calls: Vec::new() }
     }
 
     /// Every row of `other` after these.
@@ -150,8 +146,34 @@ pub struct Joined<'r> {
 /// The order heads are sorted in before their dedup: every field, so equal keys keep the least
 /// (rule 25: no order of the walk or of the parts shows).
 #[expect(clippy::type_complexity, reason = "every field of a head, in its sort order")]
-fn head_order<'h>(one: &Head<'h>) -> (Name, Cell, Name, [u8; WANT_BYTES], Cell, Name, bool, &'h str, Option<&'h str>, &'h str, Option<Option<&'h str>>) {
-    (one.entry, one.cell, one.sig, want_bytes(one.want), one.item, one.file, one.body_holds_items, one.name, one.member, one.entry_name, one.by)
+fn head_order<'h>(
+    one: &Head<'h>,
+) -> (
+    Name,
+    Cell,
+    Name,
+    [u8; WANT_BYTES],
+    Cell,
+    Name,
+    bool,
+    &'h str,
+    Option<&'h str>,
+    &'h str,
+    Option<Option<&'h str>>,
+) {
+    (
+        one.entry,
+        one.cell,
+        one.sig,
+        want_bytes(one.want),
+        one.item,
+        one.file,
+        one.body_holds_items,
+        one.name,
+        one.member,
+        one.entry_name,
+        one.by,
+    )
 }
 
 /// Keep the least (entry, file, cell) for each signature.
@@ -165,7 +187,9 @@ fn signature_index(heads: &[Head<'_>]) -> Vec<u32> {
         let one = &heads[usize::try_from(*at).expect("head index fits usize")];
         (one.sig, one.entry, one.file, one.cell)
     });
-    dedup_sorted_by_key(&mut by_sig, |at| heads[usize::try_from(*at).expect("head index fits usize")].sig);
+    dedup_sorted_by_key(&mut by_sig, |at| {
+        heads[usize::try_from(*at).expect("head index fits usize")].sig
+    });
     by_sig
 }
 
@@ -329,7 +353,10 @@ pub fn part_key(parts: &PartKey<'_, '_>) -> Key {
     file_part(&mut h, &parts.file);
     h.update(&u64::try_from(parts.heads.len()).unwrap_or(u64::MAX).to_le_bytes());
     for one in parts.heads {
-        h.update(&one.top.to_le_bytes()).update(&one.module.0.0).update(&want_bytes(one.want)).part(one.name.as_bytes());
+        h.update(&one.top.to_le_bytes())
+            .update(&one.module.0.0)
+            .update(&want_bytes(one.want))
+            .part(one.name.as_bytes());
         match one.member {
             None => h.update(&[0]),
             Some(member) => h.update(&[1]).part(member.as_bytes()),
@@ -357,7 +384,11 @@ pub fn bytes_digest(bytes: &[u8]) -> ContentId {
 /// One directory row's digest: every column of it, the call part the walk reads among them.
 pub fn call_row(entry: &Entry<'_>) -> ContentId {
     let mut h = Hasher::new(CALL_ROW_DOMAIN);
-    h.update(&entry.call.0.0).update(&entry.record.0).update(&entry.text_len.to_le_bytes()).update(&entry.column_len.to_le_bytes()).part(entry.call_part);
+    h.update(&entry.call.0.0)
+        .update(&entry.record.0)
+        .update(&entry.text_len.to_le_bytes())
+        .update(&entry.column_len.to_le_bytes())
+        .part(entry.call_part);
     h.finish()
 }
 
@@ -399,12 +430,16 @@ pub fn entries_of(
     h.update(&u64::try_from(view.len()).unwrap_or(u64::MAX).to_le_bytes());
     for entry in view.items() {
         let parent = entry.parent.map_or(u32::MAX, |up| up.0);
-        h.update(&[entry.kind().byte()]).update(&parent.to_le_bytes()).update(&entry.end.0.to_le_bytes());
+        h.update(&[entry.kind().byte()])
+            .update(&parent.to_le_bytes())
+            .update(&entry.end.0.to_le_bytes());
         h.part(entry.name.as_bytes()).update(&entry.disambiguator.to_le_bytes());
         h.id(&blaze_zir::head_of(&entry.item));
         let holds = matches!(
             entry.item.detail,
-            blaze_surface::ItemDetail::Fn { body_holds_items: true } | blaze_surface::ItemDetail::Const { body_holds_items: true } | blaze_surface::ItemDetail::Static { body_holds_items: true }
+            blaze_surface::ItemDetail::Fn { body_holds_items: true }
+                | blaze_surface::ItemDetail::Const { body_holds_items: true }
+                | blaze_surface::ItemDetail::Static { body_holds_items: true }
         );
         h.update(&[u8::from(holds)]);
     }
@@ -646,7 +681,19 @@ impl<'r> Cursor<'r> {
             2 => Some(Some(self.text("head's macro")?)),
             found => return Err(ListingRefused::Tag { at, what: "a head's macro", found }),
         };
-        Ok(Head { entry, cell, sig, file, want, item, body_holds_items, name, member, entry_name, by })
+        Ok(Head {
+            entry,
+            cell,
+            sig,
+            file,
+            want,
+            item,
+            body_holds_items,
+            name,
+            member,
+            entry_name,
+            by,
+        })
     }
 
     fn rows(&mut self) -> Result<Rows<'r>, ListingRefused> {
@@ -671,7 +718,9 @@ impl<'r> Cursor<'r> {
     }
 
     fn header(&mut self, magic: &[u8; 8], what: &'static str) -> Result<(), ListingRefused> {
-        if self.take(magic.len(), "magic").map_err(|_| ListingRefused::Magic { what })? != &magic[..] {
+        if self.take(magic.len(), "magic").map_err(|_| ListingRefused::Magic { what })?
+            != &magic[..]
+        {
             return Err(ListingRefused::Magic { what });
         }
         let found = self.read_u32("version")?;
@@ -724,16 +773,26 @@ pub fn open_join<'r>(bytes: &'r [u8], check: Check) -> Result<Joined<'r>, Listin
     let digest = c.id("digest")?;
     c.end()?;
     let heads = &rows.heads;
-    if let Some(row) = (1..heads.len()).find(|at| (heads[at - 1].entry, heads[at - 1].cell, heads[at - 1].sig) >= (heads[*at].entry, heads[*at].cell, heads[*at].sig)) {
+    if let Some(row) = (1..heads.len()).find(|at| {
+        (heads[at - 1].entry, heads[at - 1].cell, heads[at - 1].sig)
+            >= (heads[*at].entry, heads[*at].cell, heads[*at].sig)
+    }) {
         return Err(ListingRefused::Order { what: "heads", row });
     }
-    if let Some(index) = by_sig.iter().copied().find(|at| usize::try_from(*at).map_or(true, |i| i >= heads.len())) {
+    if let Some(index) =
+        by_sig.iter().copied().find(|at| usize::try_from(*at).map_or(true, |i| i >= heads.len()))
+    {
         return Err(ListingRefused::Index { index, heads: heads.len() });
     }
-    if let Some(row) = (1..by_sig.len()).find(|at| heads[usize::try_from(by_sig[at - 1]).expect("validated index")].sig >= heads[usize::try_from(by_sig[*at]).expect("validated index")].sig) {
+    if let Some(row) = (1..by_sig.len()).find(|at| {
+        heads[usize::try_from(by_sig[at - 1]).expect("validated index")].sig
+            >= heads[usize::try_from(by_sig[*at]).expect("validated index")].sig
+    }) {
         return Err(ListingRefused::Order { what: "head-name index", row });
     }
-    if let Some(row) = (1..rows.unlisted.len()).find(|at| rows.unlisted[at - 1].0 >= rows.unlisted[*at].0) {
+    if let Some(row) =
+        (1..rows.unlisted.len()).find(|at| rows.unlisted[at - 1].0 >= rows.unlisted[*at].0)
+    {
         return Err(ListingRefused::Order { what: "unlisted heads", row });
     }
     if let Some(row) = (1..rows.calls.len()).find(|at| rows.calls[at - 1] >= rows.calls[*at]) {
@@ -755,7 +814,8 @@ mod tests {
     use super::{
         Cell, Check, ContentId, CrateFacts, FileFacts, Head, JoinKey, Joined, Key, Kind,
         ListingRefused, Name, PartKey, PlacedCall, PlacedHead, Rows, Tool, VERSION, Vec,
-        WANT_BYTES, Want, encode_join, encode_part, join, join_key, open_join, open_part, part_key, rows_digest,
+        WANT_BYTES, Want, encode_join, encode_part, join, join_key, open_join, open_part, part_key,
+        rows_digest,
     };
 
     fn name(kind: Kind, v: u8) -> Name {
@@ -768,7 +828,14 @@ mod tests {
 
     /// Every want's form, so each tag round-trips.
     fn wants() -> [Want; 6] {
-        [Want::Head(lib(1)), Want::Adt(lib(2)), Want::Impl(lib(3)), Want::Fn(lib(4)), Want::Members(lib(5)), Want::MemberFn(lib(6), blaze_typeck::ItemKey(u128::MAX - 7))]
+        [
+            Want::Head(lib(1)),
+            Want::Adt(lib(2)),
+            Want::Impl(lib(3)),
+            Want::Fn(lib(4)),
+            Want::Members(lib(5)),
+            Want::MemberFn(lib(6), blaze_typeck::ItemKey(u128::MAX - 7)),
+        ]
     }
 
     /// Rows with every part: a head of each want, with and without a member and each kind of
@@ -836,15 +903,24 @@ mod tests {
         assert_eq!(&part_bytes(&back)[..], &bytes[..], "a part: restore equals fresh in bytes");
 
         let joined = join(rows());
-        assert_eq!(joined.rows.heads.len(), 6, "the head twice under one key is kept once: {:?}", joined.rows.heads);
-        assert!(joined.rows.heads.iter().all(|one| one.name == "Point"), "the least of two heads under one key is kept");
+        assert_eq!(
+            joined.rows.heads.len(),
+            6,
+            "the head twice under one key is kept once: {:?}",
+            joined.rows.heads
+        );
+        assert!(
+            joined.rows.heads.iter().all(|one| one.name == "Point"),
+            "the least of two heads under one key is kept"
+        );
         assert_eq!(joined.rows.unlisted.len(), 2, "one unlisted row a head name");
         assert_eq!(joined.rows.calls.len(), 2, "each call once");
         assert_eq!(joined.by_sig.len(), 6, "one index row a head name");
         let bytes = join_bytes(&joined);
         let back = open_join(&bytes, Check::Full).unwrap_or_else(|e| panic!("open join: {e}"));
         assert_eq!(back, joined, "the opened join is the join encoded");
-        let stored = open_join(&bytes, Check::Store).unwrap_or_else(|e| panic!("open stored join: {e}"));
+        let stored =
+            open_join(&bytes, Check::Store).unwrap_or_else(|e| panic!("open stored join: {e}"));
         assert_eq!(stored, joined, "Check::Store matches Check::Full");
         assert_eq!(back.digest, rows_digest(&back.rows), "restore equals fresh in digest");
         assert_eq!(&join_bytes(&back)[..], &bytes[..], "a join: restore equals fresh in bytes");
@@ -853,7 +929,11 @@ mod tests {
         reversed.heads.reverse();
         reversed.unlisted.reverse();
         reversed.calls.reverse();
-        assert_eq!(&join_bytes(&join(reversed))[..], &bytes[..], "no order of the parts shows in the join");
+        assert_eq!(
+            &join_bytes(&join(reversed))[..],
+            &bytes[..],
+            "no order of the parts shows in the join"
+        );
 
         // CONTROL.
         let mut other = rows();
@@ -871,48 +951,102 @@ mod tests {
     fn a_damaged_record_is_refused_at_open() {
         let part = part_bytes(&rows());
         let joined = join_bytes(&join(rows()));
-        assert!(open_part(&part).is_ok() && open_join(&joined, Check::Full).is_ok(), "CONTROL: the whole records open");
+        assert!(
+            open_part(&part).is_ok() && open_join(&joined, Check::Full).is_ok(),
+            "CONTROL: the whole records open"
+        );
         for cut in 0..part.len() {
-            assert!(open_part(&part[..cut]).is_err(), "a part cut at byte {cut} of {} is refused", part.len());
+            assert!(
+                open_part(&part[..cut]).is_err(),
+                "a part cut at byte {cut} of {} is refused",
+                part.len()
+            );
         }
         for cut in 0..joined.len() {
-            assert!(open_join(&joined[..cut], Check::Full).is_err(), "a join cut at byte {cut} of {} is refused", joined.len());
+            assert!(
+                open_join(&joined[..cut], Check::Full).is_err(),
+                "a join cut at byte {cut} of {} is refused",
+                joined.len()
+            );
         }
-        assert!(matches!(open_part(&joined), Err(ListingRefused::Magic { .. })), "a join is no part");
-        assert!(matches!(open_join(&part, Check::Full), Err(ListingRefused::Magic { .. })), "a part is no join");
+        assert!(
+            matches!(open_part(&joined), Err(ListingRefused::Magic { .. })),
+            "a join is no part"
+        );
+        assert!(
+            matches!(open_join(&part, Check::Full), Err(ListingRefused::Magic { .. })),
+            "a part is no join"
+        );
         let copy_bytes = |source: &[u8]| {
             let mut bytes = Vec::with_capacity(source.len());
             bytes.extend_from_slice(source);
             bytes
         };
         let mut long = copy_bytes(&joined);
-        {  long.push(0); }
-        assert!(matches!(open_join(&long, Check::Full), Err(ListingRefused::Trailing { left: 1, .. })), "a trailing byte is refused");
-        assert!(matches!(open_join(&long, Check::Store), Err(ListingRefused::Trailing { left: 1, .. })), "Check::Store still refuses trailing bytes");
+        {
+            long.push(0);
+        }
+        assert!(
+            matches!(open_join(&long, Check::Full), Err(ListingRefused::Trailing { left: 1, .. })),
+            "a trailing byte is refused"
+        );
+        assert!(
+            matches!(open_join(&long, Check::Store), Err(ListingRefused::Trailing { left: 1, .. })),
+            "Check::Store still refuses trailing bytes"
+        );
         let mut version = copy_bytes(&joined);
         let wrong_version = VERSION.wrapping_add(1);
         version[8..12].copy_from_slice(&wrong_version.to_le_bytes());
-        assert_eq!(open_join(&version, Check::Full), Err(ListingRefused::Version { found: wrong_version }), "another form is refused, never read");
+        assert_eq!(
+            open_join(&version, Check::Full),
+            Err(ListingRefused::Version { found: wrong_version }),
+            "another form is refused, never read"
+        );
         let mut counted = copy_bytes(&part);
         counted[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(matches!(open_part(&counted), Err(ListingRefused::Count { what: "heads", .. })), "a count past the bytes is refused before any list is reserved");
+        assert!(
+            matches!(open_part(&counted), Err(ListingRefused::Count { what: "heads", .. })),
+            "a count past the bytes is refused before any list is reserved"
+        );
         let mut kind = copy_bytes(&part);
         kind[16] = 0;
-        assert!(matches!(open_part(&kind), Err(ListingRefused::Tag { at: 16, .. })), "a name's kind byte no kind has is refused");
+        assert!(
+            matches!(open_part(&kind), Err(ListingRefused::Tag { at: 16, .. })),
+            "a name's kind byte no kind has is refused"
+        );
         // A flipped byte of the first head's item name ("Point"): its text still reads, so the
         // digest is what refuses it under `Check::Full` (while `Check::Store` trusts local CAS).
         let name_at = 16 + 33 + 16 + 33 + 33 + WANT_BYTES + 16 + 1 + 4;
         let mut flipped = copy_bytes(&joined);
         flipped[name_at] = b'Q';
-        assert_eq!(open_join(&flipped, Check::Full), Err(ListingRefused::Digest), "rows that are not the digest's are refused");
-        assert!(open_join(&flipped, Check::Store).is_ok(), "Check::Store skips rows_digest re-hash on local CAS bytes");
+        assert_eq!(
+            open_join(&flipped, Check::Full),
+            Err(ListingRefused::Digest),
+            "rows that are not the digest's are refused"
+        );
+        assert!(
+            open_join(&flipped, Check::Store).is_ok(),
+            "Check::Store skips rows_digest re-hash on local CAS bytes"
+        );
         // Two heads swapped, the digest made again over the swapped rows: the order refuses it.
         let mut swapped = join(rows());
         swapped.rows.heads.swap(0, 1);
         swapped.digest = rows_digest(&swapped.rows);
         let swapped_bytes = join_bytes(&swapped);
-        assert!(matches!(open_join(&swapped_bytes, Check::Full), Err(ListingRefused::Order { what: "heads", row: 1 })), "heads out of order are refused");
-        assert!(matches!(open_join(&swapped_bytes, Check::Store), Err(ListingRefused::Order { what: "heads", row: 1 })), "Check::Store still enforces sort order");
+        assert!(
+            matches!(
+                open_join(&swapped_bytes, Check::Full),
+                Err(ListingRefused::Order { what: "heads", row: 1 })
+            ),
+            "heads out of order are refused"
+        );
+        assert!(
+            matches!(
+                open_join(&swapped_bytes, Check::Store),
+                Err(ListingRefused::Order { what: "heads", row: 1 })
+            ),
+            "Check::Store still enforces sort order"
+        );
     }
 
     #[test]
@@ -926,23 +1060,42 @@ mod tests {
         joined.by_sig.truncate(0);
         let missing = join_bytes(&joined);
         assert_eq!(open_join(&missing, Check::Full), Err(ListingRefused::SignatureIndex));
-        {  joined.by_sig.push(1); }
+        {
+            joined.by_sig.push(1);
+        }
         let wrong = join_bytes(&joined);
         assert_eq!(open_join(&wrong, Check::Full), Err(ListingRefused::SignatureIndex));
     }
 
     fn facts(file: u32, entries: u8) -> FileFacts {
-        FileFacts { file, slot: name(Kind::FileItems, 2), signature_file: ContentId([3; 32]), recorded: Some(ContentId([4; 32])), entries: ContentId([entries; 32]) }
+        FileFacts {
+            file,
+            slot: name(Kind::FileItems, 2),
+            signature_file: ContentId([3; 32]),
+            recorded: Some(ContentId([4; 32])),
+            entries: ContentId([entries; 32]),
+        }
     }
 
     fn krate() -> CrateFacts {
-        CrateFacts { tool: Tool(ContentId([5; 32])), krate: ContentId([6; 32]), edition: Some(3), plant: 0 }
+        CrateFacts {
+            tool: Tool(ContentId([5; 32])),
+            krate: ContentId([6; 32]),
+            edition: Some(3),
+            plant: 0,
+        }
     }
 
     /// The input of `key_of` over a join's parts that does not move it, or `None`.
     fn join_unmoved(key_of: &dyn Fn(&JoinKey<'_>) -> Key) -> Option<&'static str> {
         let files = [facts(0, 7), facts(1, 8)];
-        let base = JoinKey { krate: krate(), items: ContentId([9; 32]), names: ContentId([10; 32]), directory: ContentId([11; 32]), files: &files };
+        let base = JoinKey {
+            krate: krate(),
+            items: ContentId([9; 32]),
+            names: ContentId([10; 32]),
+            directory: ContentId([11; 32]),
+            files: &files,
+        };
         let at = key_of(&base);
         let body_holds = [facts(0, 7), facts(1, 12)];
         let mut recorded = [facts(0, 7), facts(1, 8)];
@@ -953,8 +1106,17 @@ mod tests {
         signature_file[0].signature_file = ContentId([14; 32]);
         let fewer = [facts(0, 7)];
         let moved: [(&'static str, JoinKey<'_>); 12] = [
-            ("the tool", JoinKey { krate: CrateFacts { tool: Tool(ContentId([15; 32])), ..krate() }, ..base }),
-            ("the crate", JoinKey { krate: CrateFacts { krate: ContentId([16; 32]), ..krate() }, ..base }),
+            (
+                "the tool",
+                JoinKey {
+                    krate: CrateFacts { tool: Tool(ContentId([15; 32])), ..krate() },
+                    ..base
+                },
+            ),
+            (
+                "the crate",
+                JoinKey { krate: CrateFacts { krate: ContentId([16; 32]), ..krate() }, ..base },
+            ),
             ("the edition", JoinKey { krate: CrateFacts { edition: Some(2), ..krate() }, ..base }),
             ("the plant", JoinKey { krate: CrateFacts { plant: 1, ..krate() }, ..base }),
             ("the items record", JoinKey { items: ContentId([17; 32]), ..base }),
@@ -971,7 +1133,14 @@ mod tests {
 
     /// The input of `key_of` over a part's parts that does not move it, or `None`.
     fn part_unmoved(key_of: &dyn Fn(&PartKey<'_, '_>) -> Key) -> Option<&'static str> {
-        let head = PlacedHead { top: 3, module: lib(10), want: Want::Fn(lib(1)), name: "f", member: None, walk: None };
+        let head = PlacedHead {
+            top: 3,
+            module: lib(10),
+            want: Want::Fn(lib(1)),
+            name: "f",
+            member: None,
+            walk: None,
+        };
         let heads = [head];
         let calls = [PlacedCall { top: 2, call: lib(2), row: ContentId([20; 32]) }];
         let base = PartKey { krate: krate(), file: facts(0, 7), heads: &heads, calls: &calls };
@@ -986,7 +1155,10 @@ mod tests {
         let row = [PlacedCall { row: ContentId([22; 32]), ..calls[0] }];
         let call = [PlacedCall { call: lib(3), ..calls[0] }];
         let moved: [(&'static str, PartKey<'_, '_>); 13] = [
-            ("the crate", PartKey { krate: CrateFacts { krate: ContentId([16; 32]), ..krate() }, ..base }),
+            (
+                "the crate",
+                PartKey { krate: CrateFacts { krate: ContentId([16; 32]), ..krate() }, ..base },
+            ),
             ("the file's entry facts", PartKey { file: facts(0, 12), ..base }),
             ("the file's index", PartKey { file: facts(1, 7), ..base }),
             ("a head's top entry", PartKey { heads: &top, ..base }),
@@ -1012,11 +1184,19 @@ mod tests {
         assert_eq!(join_unmoved(&join_key), None, "every input moves a join's key");
         assert_eq!(part_unmoved(&part_key), None, "every input moves a part's key");
         let planted = |p: &JoinKey<'_>| join_key(&JoinKey { files: &[], ..*p });
-        assert!(matches!(join_unmoved(&planted), Some("a file's entry facts")), "PLANTED: a join key without the files is caught");
+        assert!(
+            matches!(join_unmoved(&planted), Some("a file's entry facts")),
+            "PLANTED: a join key without the files is caught"
+        );
         let planted = |p: &PartKey<'_, '_>| {
-            let calls: [PlacedCall; 1] = [PlacedCall { top: 0, call: lib(0), row: ContentId([0; 32]) }];
+            let calls: [PlacedCall; 1] =
+                [PlacedCall { top: 0, call: lib(0), row: ContentId([0; 32]) }];
             part_key(&PartKey { calls: &calls, ..*p })
         };
-        assert_eq!(part_unmoved(&planted), Some("a call's row"), "PLANTED: a part key without its calls is caught");
+        assert_eq!(
+            part_unmoved(&planted),
+            Some("a call's row"),
+            "PLANTED: a part key without its calls is caught"
+        );
     }
 }

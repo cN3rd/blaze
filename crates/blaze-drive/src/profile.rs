@@ -166,7 +166,8 @@ impl fmt::Display for Profile {
                 k.fetched,
                 k.entries,
                 k.needs,
-                micros(k.ns) / 1000, micros(k.ns) % 1000,
+                micros(k.ns) / 1000,
+                micros(k.ns) % 1000,
             )?;
         }
         writeln!(
@@ -195,10 +196,12 @@ impl fmt::Display for Profile {
         writeln!(
             f,
             "store open   {}.{:03} ms; segments mapped {} of {} named; probes a get {}.{:02} mean, {} most ({} gets)",
-            micros(self.store_open_ns) / 1000, micros(self.store_open_ns) % 1000,
+            micros(self.store_open_ns) / 1000,
+            micros(self.store_open_ns) % 1000,
             self.store_mapped,
             self.store_named,
-            mean / 100, mean % 100,
+            mean / 100,
+            mean % 100,
             self.store_probes_most,
             self.store_probe_gets,
         )?;
@@ -209,15 +212,19 @@ impl fmt::Display for Profile {
             self.batches,
             self.steps,
             self.in_place,
-            micros(self.coordinator_ns) / 1000, micros(self.coordinator_ns) % 1000,
-            micros(self.idle_ns) / 1000, micros(self.idle_ns) % 1000,
+            micros(self.coordinator_ns) / 1000,
+            micros(self.coordinator_ns) % 1000,
+            micros(self.idle_ns) / 1000,
+            micros(self.idle_ns) % 1000,
             self.entries_hist,
         )?;
         writeln!(
             f,
             "gate         start {}.{:03} ms verdict {}.{:03} ms checked beside {}; items by conditions 1|2|3-4|5+ {:?}",
-            micros(self.start_ns) / 1000, micros(self.start_ns) % 1000,
-            micros(self.verdict_ns) / 1000, micros(self.verdict_ns) % 1000,
+            micros(self.start_ns) / 1000,
+            micros(self.start_ns) % 1000,
+            micros(self.verdict_ns) / 1000,
+            micros(self.verdict_ns) % 1000,
             self.checked_beside,
             self.conditions_hist,
         )

@@ -62,7 +62,13 @@ pub fn lower_const_block<F: LowerFacts>(
     facts: &F,
 ) -> Result<Lowered, Refusal> {
     let range = range_of(body, block);
-    let mut l = const_block_walk::<F, crate::lower::one_call::Production>(body, ck, block, facts, facts.from_trait())?;
+    let mut l = const_block_walk::<F, crate::lower::one_call::Production>(
+        body,
+        ck,
+        block,
+        facts,
+        facts.from_trait(),
+    )?;
     let stats = l.stats;
     let flow = l.take_flow(range)?;
     l.verify_copy_unknown(&flow)?;
@@ -73,7 +79,6 @@ pub fn lower_const_block<F: LowerFacts>(
 /// Const block `block`'s body lowered as [`lower_const_block`] lowers it, with the linearity
 /// check's tables kept (linear.rs `check_linear`, as closure.rs `lower_closure_linear` keeps a
 /// closure's): the lowering and its flow.
-
 
 /// The walk of const block `block`'s body (`Lower::run_const_block`), the lowering kept with its
 /// flow still in its builder. `lin`: the linearity check's tables on (`Lower::lin`).
@@ -99,11 +104,18 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     /// block's own (unadjusted) type with every position `'static`, the constant-initializer
     /// temporary rules on, the block lowered as a block, its value assigned to the return place
     /// (`RootEnd`). The module doc says why each.
-    fn run_const_block(&mut self, block: ExprId, stmts: List, tail: Option<ExprId>) -> Result<(), Refusal> {
+    fn run_const_block(
+        &mut self,
+        block: ExprId,
+        stmts: List,
+        tail: Option<ExprId>,
+    ) -> Result<(), Refusal> {
         self.start_body();
         let rt = TyD::of(self.expr_ty(block)?);
         self.new_local_with(rt, true, Some(Local(0)), block)?;
-        let Some(&(start, n)) = self.local_origs.first() else { return self.refuse(Form::Malformed, block) };
+        let Some(&(start, n)) = self.local_origs.first() else {
+            return self.refuse(Form::Malformed, block);
+        };
         if n > 0 {
             let st = self.universal(Region::Static);
             let Some(origins) = Self::indexed_slice(&self.origs, List { start, len: n }) else {
@@ -126,7 +138,8 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
         // A placeholder of the enclosing item met in the flow (a lifetime parameter, a type
         // parameter's `ρ_P`) may flow into a `'static` result position where Rust would ask
         // only what the owner chooses: the stricter reading, named (module doc).
-        let owner_placeholder = self.uni.iter().any(|&(r, _)| matches!(r, Region::Param(_))) || !self.param_origs.is_empty();
+        let owner_placeholder = self.uni.iter().any(|&(r, _)| matches!(r, Region::Param(_)))
+            || !self.param_origs.is_empty();
         if n > 0 && owner_placeholder {
             self.coarse_step(Form::ConstBlockResultStatic, block);
         }

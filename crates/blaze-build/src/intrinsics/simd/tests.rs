@@ -17,7 +17,9 @@ use blaze_lir::func::{BlockKind, Conv, Func, SlotKind};
 use blaze_lir::{Builder, Flags, Full, Op, Ty, Value};
 use blaze_typeck::{IntTy, ItemKey, PNode, PTy, UintTy};
 
-use super::super::{Arg, Call, GenericArg, IntrinsicCx, IntrinsicError, Out, VaListKind, Which, build};
+use super::super::{
+    Arg, Call, GenericArg, IntrinsicCx, IntrinsicError, Out, VaListKind, Which, build,
+};
 use super::{SimdOp, TABLE};
 use crate::layout::tests::{F, G, World};
 use crate::layout::{LayoutCx, Layouts, ReprAttrs};
@@ -55,7 +57,14 @@ impl Env {
     fn call(&mut self, b: &mut Builder<Full>, c: &Call<'_>) -> Result<Out, IntrinsicError> {
         let mut cx = LayoutCx { ground: &mut self.g.t, facts: &self.w };
         let needs_drop = |_: PTy| false;
-        let mut icx = IntrinsicCx { layouts: &mut self.ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: VaListKind::Ptr };
+        let mut icx = IntrinsicCx {
+            layouts: &mut self.ls,
+            cx: &mut cx,
+            needs_drop: &needs_drop,
+            ub_checks: crate::UbChecks::Off,
+            overflow_checks: crate::OverflowChecks::Off,
+            va_list: VaListKind::Ptr,
+        };
         build(b, c, &mut icx)
     }
 }
@@ -70,7 +79,12 @@ fn at(result: Result<Out, IntrinsicError>, message: &str) -> Value {
 
 /// A fn of no parameters returning a `u64`: the 8-byte vectors `xs` and `ys` written lane by
 /// lane into two temporaries, then `body` given their addresses.
-fn run(env: &mut Env, xs: [u8; 8], ys: [u8; 8], body: impl FnOnce(&mut Env, &mut Builder<Full>, Value, Value) -> Value) -> u128 {
+fn run(
+    env: &mut Env,
+    xs: [u8; 8],
+    ys: [u8; 8],
+    body: impl FnOnce(&mut Env, &mut Builder<Full>, Value, Value) -> Value,
+) -> u128 {
     test_alloc();
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
@@ -119,8 +133,15 @@ fn the_simd_table_is_sorted_and_every_row_is_named() {
         assert_eq!(e.which.entry().name, e.name, "one row per intrinsic");
     }
     assert_eq!(Which::named("simd_eq"), Ok(Which::Simd(SimdOp::Eq)));
-    assert_eq!(Which::named("simd_reduce_or"), Ok(Which::Simd(SimdOp::ReduceOr)), "a vector row (intrinsics/simd_vec.rs)");
-    assert!(Which::named("simd_funnel_shl").is_err(), "an intrinsic not in the table stays refused by name");
+    assert_eq!(
+        Which::named("simd_reduce_or"),
+        Ok(Which::Simd(SimdOp::ReduceOr)),
+        "a vector row (intrinsics/simd_vec.rs)"
+    );
+    assert!(
+        Which::named("simd_funnel_shl").is_err(),
+        "an intrinsic not in the table stays refused by name"
+    );
 }
 
 /// `vceq_u8(v, vdup_n_u8(3))` of `[1, 2, ..., 8]`: lane 2 all ones, the rest 0.
@@ -131,10 +152,22 @@ fn eq_of_a_splat_sets_all_ones_in_the_equal_lane() {
     let got = run(&mut env, [1, 2, 3, 4, 5, 6, 7, 8], [0; 8], |env, b, x, _| {
         let three = b.iconst(Ty::I8, 3);
         let generics = [GenericArg::Ty(u8x8), GenericArg::Ty(env.g.n(U8))];
-        let splat = Call { which: Which::Simd(SimdOp::Splat), generics: &generics, args: &[Arg::Scalar(three)], ret: u8x8, site: None };
+        let splat = Call {
+            which: Which::Simd(SimdOp::Splat),
+            generics: &generics,
+            args: &[Arg::Scalar(three)],
+            ret: u8x8,
+            site: None,
+        };
         let y = at(env.call(b, &splat), "splat builds");
         let generics = [GenericArg::Ty(u8x8), GenericArg::Ty(u8x8)];
-        let eq = Call { which: Which::Simd(SimdOp::Eq), generics: &generics, args: &[Arg::Place(x), Arg::Place(y)], ret: u8x8, site: None };
+        let eq = Call {
+            which: Which::Simd(SimdOp::Eq),
+            generics: &generics,
+            args: &[Arg::Place(x), Arg::Place(y)],
+            ret: u8x8,
+            site: None,
+        };
         let r = at(env.call(b, &eq), "eq builds");
         as_u64(b, r)
     });
@@ -150,7 +183,13 @@ fn lt_compares_by_the_lane_signedness() {
     let u8x8 = env.v8(U8);
     let got = run(&mut env, [0xFF, 0, 1, 0x80, 5, 6, 7, 8], [0; 8], |env, b, x, zero| {
         let generics = [GenericArg::Ty(i8x8), GenericArg::Ty(u8x8)];
-        let lt = Call { which: Which::Simd(SimdOp::Lt), generics: &generics, args: &[Arg::Place(x), Arg::Place(zero)], ret: u8x8, site: None };
+        let lt = Call {
+            which: Which::Simd(SimdOp::Lt),
+            generics: &generics,
+            args: &[Arg::Place(x), Arg::Place(zero)],
+            ret: u8x8,
+            site: None,
+        };
         let r = at(env.call(b, &lt), "lt builds");
         as_u64(b, r)
     });
@@ -167,7 +206,13 @@ fn extract_reads_its_constant_lane_and_refuses_others() {
     let generics = [GenericArg::Ty(u8x8), GenericArg::Ty(u8_)];
     let got = run(&mut env, [1, 2, 3, 4, 5, 6, 7, 8], [0; 8], |env, b, x, _| {
         let seven = b.iconst(Ty::I32, 7);
-        let ex = Call { which: Which::Simd(SimdOp::Extract), generics: &generics, args: &[Arg::Place(x), Arg::Scalar(seven)], ret: u8_, site: None };
+        let ex = Call {
+            which: Which::Simd(SimdOp::Extract),
+            generics: &generics,
+            args: &[Arg::Place(x), Arg::Scalar(seven)],
+            ret: u8_,
+            site: None,
+        };
         let lane = match env.call(b, &ex) {
             Ok(Out::Scalar(lane)) => lane,
             Ok(other) => panic!("a lane is a scalar: {other:?}"),
@@ -178,14 +223,29 @@ fn extract_reads_its_constant_lane_and_refuses_others() {
     assert_eq!(got, 8);
     run(&mut env, [0; 8], [0; 8], |env, b, x, y| {
         let eight = b.iconst(Ty::I32, 8);
-        let past = Call { which: Which::Simd(SimdOp::Extract), generics: &generics, args: &[Arg::Place(x), Arg::Scalar(eight)], ret: u8_, site: None };
+        let past = Call {
+            which: Which::Simd(SimdOp::Extract),
+            generics: &generics,
+            args: &[Arg::Place(x), Arg::Scalar(eight)],
+            ret: u8_,
+            site: None,
+        };
         let Err(error) = env.call(b, &past) else { panic!("an index past the lanes") };
         assert!(error.to_string().contains("in-bounds"), "{error}");
         // A loaded index is not a constant.
         let loaded = b.load(Ty::I32, Flags::NONE, y, 0, MemAttrs::aligned(2));
-        let dynamic = Call { which: Which::Simd(SimdOp::Extract), generics: &generics, args: &[Arg::Place(x), Arg::Scalar(loaded)], ret: u8_, site: None };
+        let dynamic = Call {
+            which: Which::Simd(SimdOp::Extract),
+            generics: &generics,
+            args: &[Arg::Place(x), Arg::Scalar(loaded)],
+            ret: u8_,
+            site: None,
+        };
         let Err(error) = env.call(b, &dynamic) else { panic!("a non-constant index") };
-        assert!(matches!(error, IntrinsicError::Unsupported { why, .. } if why.contains("not a constant")), "{error}");
+        assert!(
+            matches!(error, IntrinsicError::Unsupported { why, .. } if why.contains("not a constant")),
+            "{error}"
+        );
         b.iconst(Ty::I64, 0)
     });
 }
@@ -216,7 +276,13 @@ fn select_bitmask_takes_lane_i_by_bit_i() {
                 (u8_, Arg::Scalar(m))
             };
             let generics = [GenericArg::Ty(mt), GenericArg::Ty(u8x8)];
-            let c = Call { which: Which::Simd(SimdOp::SelectBitmask), generics: &generics, args: &[arg, Arg::Place(y), Arg::Place(n)], ret: u8x8, site: None };
+            let c = Call {
+                which: Which::Simd(SimdOp::SelectBitmask),
+                generics: &generics,
+                args: &[arg, Arg::Place(y), Arg::Place(n)],
+                ret: u8x8,
+                site: None,
+            };
             let r = at(env.call(b, &c), "select_bitmask builds");
             as_u64(b, r)
         });
@@ -230,7 +296,13 @@ fn select_bitmask_takes_lane_i_by_bit_i() {
         let m = b.iconst(Ty::I8, 0);
         for (mt, vt, why) in [(u8_, u16x16, "fewer bits"), (i8_, u8x8, "unsigned integer")] {
             let generics = [GenericArg::Ty(mt), GenericArg::Ty(vt)];
-            let c = Call { which: Which::Simd(SimdOp::SelectBitmask), generics: &generics, args: &[Arg::Scalar(m), Arg::Place(y), Arg::Place(n)], ret: vt, site: None };
+            let c = Call {
+                which: Which::Simd(SimdOp::SelectBitmask),
+                generics: &generics,
+                args: &[Arg::Scalar(m), Arg::Place(y), Arg::Place(n)],
+                ret: vt,
+                site: None,
+            };
             let Err(error) = env.call(b, &c) else { panic!("{why}") };
             assert!(error.to_string().contains(why), "{error}");
         }
@@ -267,7 +339,8 @@ fn wide_512bit_simd_chunks_into_four_native_128bit_vectors() {
     let pb = b.slot_addr(s_b);
     let psh = b.slot_addr(s_sh);
     for i in 0..16u32 {
-        let va = b.iconst(Ty::I32, u128::from(0x0102_0304u32.wrapping_add(i.wrapping_mul(0x1111_0001))));
+        let va =
+            b.iconst(Ty::I32, u128::from(0x0102_0304u32.wrapping_add(i.wrapping_mul(0x1111_0001))));
         let vb = b.iconst(Ty::I32, u128::from(i + 1));
         let vsh = b.iconst(Ty::I32, 4);
         let Ok(offset) = i32::try_from(i * 4) else { panic!("lane offset") };
@@ -352,7 +425,9 @@ fn wide_512bit_simd_chunks_into_four_native_128bit_vectors() {
     }
     // The reference evaluator refuses `Flags::IN_RANGE` on shifts; clear promise flags before eval.
     legal.flags.fill(0);
-    let expect = ((0x0102_0304u32.wrapping_add(15u32.wrapping_mul(0x1111_0001))).wrapping_add(16) >> 4).rotate_right(16);
+    let expect = ((0x0102_0304u32.wrapping_add(15u32.wrapping_mul(0x1111_0001))).wrapping_add(16)
+        >> 4)
+        .rotate_right(16);
     match run_in(legal.view(), &[], 100_000) {
         Ok(Outcome::Returned(v)) => assert_eq!(v.first(), Some(&Val::Int(u128::from(expect)))),
         Ok(other) => panic!("unexpected outcome: {other:?}"),

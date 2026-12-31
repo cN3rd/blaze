@@ -54,9 +54,11 @@ pub(crate) struct IntPolicy {
 
 impl IntPolicy {
     /// What a record's column takes: a `get` of at most a binary search over a block's runs.
-    pub(crate) const RECORD: IntPolicy = IntPolicy { max_get: GetCost::Log, dict: DictUse::Try, only: None };
+    pub(crate) const RECORD: IntPolicy =
+        IntPolicy { max_get: GetCost::Log, dict: DictUse::Try, only: None };
     /// One load a `get`, no dictionary: a string column's offsets.
-    pub(crate) const CONSTANT: IntPolicy = IntPolicy { max_get: GetCost::Constant, dict: DictUse::Never, only: None };
+    pub(crate) const CONSTANT: IntPolicy =
+        IntPolicy { max_get: GetCost::Constant, dict: DictUse::Never, only: None };
 }
 
 /// What the chooser wrote.
@@ -93,7 +95,8 @@ fn choose(values: &[u64], policy: IntPolicy) -> Plan {
 /// directory entry).
 /// Even two columns of u32::MAX rows fit u64, including both RLE streams.
 fn blocks_size(values: &[u64], policy: IntPolicy) -> u64 {
-    let blocks: u64 = values.chunks(BLOCK).map(|chunk| choose(chunk, policy).size(chunk.len()) as u64).sum();
+    let blocks: u64 =
+        values.chunks(BLOCK).map(|chunk| choose(chunk, policy).size(chunk.len()) as u64).sum();
     5 + blocks + (PAD as u64)
 }
 
@@ -102,8 +105,7 @@ fn write_blocks(
     values: &[u64],
     policy: IntPolicy,
     out: &mut Vec<u8>,
-) -> Result<[usize; 5], EncError>
-{
+) -> Result<[usize; 5], EncError> {
     let len = len32(values.len(), "an integer column")?;
     let blocks = super::groups(values.len(), BLOCK);
     out.put(&[KIND_BLOCKS])?;
@@ -117,11 +119,13 @@ fn write_blocks(
         let start = len32(out.len() - bodies, "an integer column's bytes")?;
         plan.write_body(chunk, out.zeros(plan.size(chunk.len()) - ENTRY)?)?;
         let at = dir + ENTRY * b;
-        let slot = out.get_mut(at..at + ENTRY).ok_or(EncError::Corrupt {
-            what: "a missing block directory entry", at,
-        })?;
+        let slot = out
+            .get_mut(at..at + ENTRY)
+            .ok_or(EncError::Corrupt { what: "a missing block directory entry", at })?;
         plan.write_entry(start, slot);
-        let count = Scheme::ALL.iter().zip(counts.iter_mut())
+        let count = Scheme::ALL
+            .iter()
+            .zip(counts.iter_mut())
             .find_map(|(&s, count)| (s == plan.scheme()).then_some(count))
             .ok_or(EncError::Corrupt { what: "an unlisted block scheme", at })?;
         *count += 1;
@@ -135,8 +139,7 @@ pub(crate) fn encode_ints(
     values: &[u64],
     policy: IntPolicy,
     out: &mut Vec<u8>,
-) -> Result<IntChoice, EncError>
-{
+) -> Result<IntChoice, EncError> {
     let len = len32(values.len(), "an integer column")?;
     let start = out.len();
     let dict = match policy.dict {
@@ -210,25 +213,29 @@ impl<'a> Blocks<'a> {
         let mut end = 0usize;
         for (b, raw) in dir.chunks_exact(ENTRY).enumerate() {
             let place = 5 + ENTRY * b;
-            let raw = super::array_at::<ENTRY>(raw, 0).ok_or(corrupt("a truncated directory entry", place))?;
+            let raw = super::array_at::<ENTRY>(raw, 0)
+                .ok_or(corrupt("a truncated directory entry", place))?;
             if raw[ENTRY - 1] != 0 {
                 return Err(corrupt("an entry whose last byte is not zero", place));
             }
             let e = Entry::read(raw);
             if e.at != end {
-                return Err(corrupt("a block that does not start where the one before ends", place));
+                return Err(corrupt(
+                    "a block that does not start where the one before ends",
+                    place,
+                ));
             }
             let n = (len - b * BLOCK).min(BLOCK);
             end = e.at + block::check(&e, rest, n, at.saturating_add(place))?;
         }
         let size = data + end + PAD;
-        let bodies = bytes.get(data..size).ok_or(corrupt("a column without its padding", data + end))?;
+        let bodies =
+            bytes.get(data..size).ok_or(corrupt("a column without its padding", data + end))?;
         if bodies.iter().skip(end).any(|&byte| byte != 0) {
             return Err(corrupt("a column without its padding", data + end));
         }
         Ok((Blocks { dir, bodies, len }, size))
     }
-
 
     /// Block `b`'s entry, `b` below the blocks.
     #[inline(always)]
@@ -282,16 +289,27 @@ impl<'a> IntView<'a> {
                 let len = (read32(bytes, 1, "a column's length")?) as usize;
                 let values_size = (read32(bytes, 5, "a dictionary's values size")?) as usize;
                 let values_at = at.saturating_add(9);
-                let rest = bytes.get(9..).ok_or(EncError::Corrupt { what: "missing dictionary values", at: values_at })?;
+                let rest = bytes.get(9..).ok_or(EncError::Corrupt {
+                    what: "missing dictionary values",
+                    at: values_at,
+                })?;
                 let (values, size) = Blocks::open(rest, values_at)?;
                 if size != values_size {
-                    return Err(EncError::Corrupt { what: "a dictionary's values of another size", at: at.saturating_add(5) });
+                    return Err(EncError::Corrupt {
+                        what: "a dictionary's values of another size",
+                        at: at.saturating_add(5),
+                    });
                 }
                 let codes_at = values_at.saturating_add(size);
-                let encoded = rest.get(size..).ok_or(EncError::Corrupt { what: "missing dictionary codes", at: codes_at })?;
+                let encoded = rest
+                    .get(size..)
+                    .ok_or(EncError::Corrupt { what: "missing dictionary codes", at: codes_at })?;
                 let (codes, codes_size) = Blocks::open(encoded, codes_at)?;
                 if codes.len != len || (values.len == 0 && len > 0) {
-                    return Err(EncError::Corrupt { what: "a dictionary's codes of another length", at: at.saturating_add(1) });
+                    return Err(EncError::Corrupt {
+                        what: "a dictionary's codes of another length",
+                        at: at.saturating_add(1),
+                    });
                 }
                 Ok((IntView::Dict { values, codes }, 9 + size + codes_size))
             }
@@ -313,10 +331,15 @@ impl<'a> IntView<'a> {
             IntView::Blocks(blocks) => blocks.len,
             // Public variants can pair independently opened blocks. Without
             // any values, even a nonempty codes column has no readable rows.
-            IntView::Dict { values, codes } => if values.len == 0 { 0 } else { codes.len },
+            IntView::Dict { values, codes } => {
+                if values.len == 0 {
+                    0
+                } else {
+                    codes.len
+                }
+            }
         }
     }
-
 
     /// Value `i`, or zero outside the column. Zero is also a valid value,
     /// so check `i < len()` first to distinguish missing rows.
@@ -325,7 +348,9 @@ impl<'a> IntView<'a> {
         match self {
             IntView::Blocks(blocks) => blocks.get(i),
             IntView::Dict { values, codes } => {
-                if i >= codes.len { return 0; }
+                if i >= codes.len {
+                    return 0;
+                }
                 values.get(code_index(codes.get(i), values.len))
             }
         }
@@ -358,7 +383,6 @@ impl<'a> IntView<'a> {
     pub(crate) fn decode_block(&self, b: usize, out: &mut [u64]) -> usize {
         self.decode_block_as(b, out, true)
     }
-
 
     fn decode_block_as(&self, b: usize, out: &mut [u64], vector: bool) -> usize {
         match self {

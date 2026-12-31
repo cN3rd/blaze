@@ -1,7 +1,6 @@
 //! `memcpy`, `memmove` and `memset` (lib.rs, "Bulk memory"): inline for a constant length up
 //! to the bound, else a call of the system routine; and the copies of `byval` arguments.
 
-
 use blaze_lir::{Op, Value};
 
 use super::{BulkOp, EmitError, Pass, mask, unsupported};
@@ -20,13 +19,14 @@ fn pieces(len: i32) -> impl Iterator<Item = (i32, Size)> {
     let tail = len % 8;
     let at = whole * 8;
     (0..whole).map(|k| (8 * k, Size::X)).chain(
-        [(4i32, Size::W), (2, Size::H), (1, Size::B)].into_iter().filter(move |&(bytes, _)| tail & bytes != 0).map(
-            move |(bytes, size)| {
+        [(4i32, Size::W), (2, Size::H), (1, Size::B)]
+            .into_iter()
+            .filter(move |&(bytes, _)| tail & bytes != 0)
+            .map(move |(bytes, size)| {
                 // The tail pieces in decreasing size: each starts where the larger ones end.
                 let before = tail & !(2 * bytes - 1);
                 (at + before, size)
-            },
-        ),
+            }),
     )
 }
 
@@ -52,7 +52,11 @@ impl Pass<'_, '_> {
                         let mut regs = MOVE_REGS.iter();
                         for (off, size) in pieces(n) {
                             let Some(&reg) = regs.next() else {
-                                return Err(unsupported(inst, op, "an inline memmove past its registers"));
+                                return Err(unsupported(
+                                    inst,
+                                    op,
+                                    "an inline memmove past its registers",
+                                ));
                             };
                             self.mem(true, size, reg, X10, off);
                         }
@@ -127,7 +131,9 @@ impl Pass<'_, '_> {
                     self.mem(true, size, X0, X9, off);
                     self.mem(true, size, X1, X10, off);
                     self.put(enc::cmp(X0, X1));
-                    {  to_end.push(self.here()); }
+                    {
+                        to_end.push(self.here());
+                    }
                     self.put(enc::b_cond(Cond::Ne, 0));
                 }
                 for &at in to_end.iter() {

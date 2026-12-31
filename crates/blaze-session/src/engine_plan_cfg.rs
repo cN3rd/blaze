@@ -23,16 +23,26 @@ impl From<CutError> for crate::engine_check::EngineCheckError {
 /// supply both a verified items record and a recognized edition.
 pub(crate) fn file_cuts(one: &Outlined) -> Result<Option<FileCuts>, CutError> {
     let Ok(record) = &one.made else { return Ok(None) };
-    let planned = record.parts.iter().any(|part| matches!((part.name.kind, part.locate), (Kind::BodyCheck, Locate::Source(_)) | (_, Locate::File { .. })));
+    let planned = record.parts.iter().any(|part| {
+        matches!(
+            (part.name.kind, part.locate),
+            (Kind::BodyCheck, Locate::Source(_)) | (_, Locate::File { .. })
+        )
+    });
     if !planned {
         return Ok(None);
     }
     let refused = |what| CutError { file: one.name, what };
     let view = crate::engine_tasks::outline_items(record).map_err(|why| match why {
-        crate::engine_tasks::DataDigestError::Released(_) => refused("its outline payload was already released"),
-        crate::engine_tasks::DataDigestError::Outline { .. } => refused("its outline payload is not a valid FileItems record"),
+        crate::engine_tasks::DataDigestError::Released(_) => {
+            refused("its outline payload was already released")
+        }
+        crate::engine_tasks::DataDigestError::Outline { .. } => {
+            refused("its outline payload is not a valid FileItems record")
+        }
     })?;
-    let edition = crate::work::FileEdition::from_byte(one.edition).ok_or_else(|| refused("unknown outline edition"))?;
+    let edition = crate::work::FileEdition::from_byte(one.edition)
+        .ok_or_else(|| refused("unknown outline edition"))?;
     Ok(Some(cuts_of_view(&view, edition.syntax)))
 }
 
@@ -45,7 +55,10 @@ pub(crate) fn part_cut(cuts: Option<&FileCuts>, part: &blaze_drive::record::Part
 /// The cumulative cfg-attribute digest of the body `part` of the outline whose cuts are `cuts`
 /// ([`file_cuts`]): `None` when neither the file, any enclosing ancestor, nor the entry has a
 /// `#[cfg]` / `#[cfg_attr]`.
-pub(crate) fn part_cfg(cuts: Option<&FileCuts>, part: &blaze_drive::record::Part) -> Option<ContentId> {
+pub(crate) fn part_cfg(
+    cuts: Option<&FileCuts>,
+    part: &blaze_drive::record::Part,
+) -> Option<ContentId> {
     cuts.and_then(|cuts| cuts.cfg_of(part.place))
 }
 
@@ -55,13 +68,11 @@ pub(crate) fn part_cfg(cuts: Option<&FileCuts>, part: &blaze_drive::record::Part
 pub(crate) struct PlanCuts<'o> {
     outlined: &'o [Outlined],
     files: Vec<core::cell::OnceCell<Result<Option<FileCuts>, CutError>>>,
-
 }
 
 impl<'o> PlanCuts<'o> {
     /// A lazy cut table over `outlined`, in `g`: allocates only empty slots until a file is asked.
     pub(crate) fn of(outlined: &'o [Outlined]) -> PlanCuts<'o> {
-
         let files = {
             let mut files = Vec::with_capacity(outlined.len());
             files.extend((0..outlined.len()).map(|_| core::cell::OnceCell::new()));

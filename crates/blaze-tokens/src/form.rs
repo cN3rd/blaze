@@ -365,11 +365,9 @@ pub(crate) fn check_word(word: u32, edition: Edition) -> Result<SyntaxKind, &'st
     }
     // TOMBSTONE and EOF have discriminants 0 and 1. Derive the position of
     // the contextual field from the parser's packing, after checking both kinds.
-    const CONTEXTUAL_SHIFT: u32 = parser::word(
-        SyntaxKind::TOMBSTONE,
-        SyntaxKind::EOF,
-        parser::Edition::Edition2015,
-    ).trailing_zeros();
+    const CONTEXTUAL_SHIFT: u32 =
+        parser::word(SyntaxKind::TOMBSTONE, SyntaxKind::EOF, parser::Edition::Edition2015)
+            .trailing_zeros();
     let contextual = parser::word_kind(fields >> CONTEXTUAL_SHIFT);
     let expected = match edition {
         Edition::E2015 => parser::Edition::Edition2015,
@@ -442,7 +440,10 @@ pub(crate) fn fits_mark_depth(mut parent: Ctx, earlier: &[NodeRow]) -> bool {
     true
 }
 
-pub(crate) fn check_delimiters(words: &[u32], groups: &[TokenRange]) -> Result<(), (u32, &'static str)> {
+pub(crate) fn check_delimiters(
+    words: &[u32],
+    groups: &[TokenRange],
+) -> Result<(), (u32, &'static str)> {
     let mut stack = [0u32; NESTING];
     let mut depth = 0;
     let mut next = 0;
@@ -466,13 +467,16 @@ pub(crate) fn check_delimiters(words: &[u32], groups: &[TokenRange]) -> Result<(
                 return Err((token, "a closing delimiter without an opener"));
             }
             depth -= 1;
-            let open = stack.get(depth).and_then(|&i| words.get(i as usize))
+            let open = stack
+                .get(depth)
+                .and_then(|&i| words.get(i as usize))
                 .ok_or((token, "missing delimiter opener"))?;
             let open = parser::word_kind(*open);
-            if !matches!((open, kind),
+            if !matches!(
+                (open, kind),
                 (SyntaxKind::L_CURLY, SyntaxKind::R_CURLY)
-                | (SyntaxKind::L_BRACK, SyntaxKind::R_BRACK)
-                | (SyntaxKind::L_PAREN, SyntaxKind::R_PAREN)
+                    | (SyntaxKind::L_BRACK, SyntaxKind::R_BRACK)
+                    | (SyntaxKind::L_PAREN, SyntaxKind::R_PAREN)
             ) {
                 return Err((token, "a mismatched closing delimiter"));
             }
@@ -486,7 +490,10 @@ pub(crate) fn check_delimiters(words: &[u32], groups: &[TokenRange]) -> Result<(
 
 /// Visible delimiters already balance. At each invisible close the visible depth
 /// must be back at its entry value, and no closer may pop below it in between.
-pub(crate) fn check_groups(words: &[u32], groups: &[TokenRange]) -> Result<(), (u32, &'static str)> {
+pub(crate) fn check_groups(
+    words: &[u32],
+    groups: &[TokenRange],
+) -> Result<(), (u32, &'static str)> {
     if groups.is_empty() {
         return Ok(());
     }
@@ -511,7 +518,8 @@ pub(crate) fn check_groups(words: &[u32], groups: &[TokenRange]) -> Result<(), (
             }
             let Ok(row) = u32::try_from(next) else { return Err((u32::MAX, "too many groups")) };
             if let Some(&(parent, _)) = stack.get(..depth).and_then(|active| active.last()) {
-                let outer = groups.get(parent as usize).ok_or((parent, "missing invisible group"))?;
+                let outer =
+                    groups.get(parent as usize).ok_or((parent, "missing invisible group"))?;
                 if group.end > outer.end {
                     return Err((row, "an invisible group crosses its parent"));
                 }

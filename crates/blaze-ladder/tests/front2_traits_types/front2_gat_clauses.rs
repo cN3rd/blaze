@@ -50,10 +50,18 @@ fn g(x: <u8 as Tr>::Out<NotClone>) { let _v = x; }
 fn gat_own_clauses_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/gatc/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "gatc", dir: "/gatc/", root: "/gatc/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "gatc",
+        dir: "/gatc/",
+        root: "/gatc/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -63,11 +71,16 @@ fn gat_own_clauses_through_front2() {
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -87,25 +100,42 @@ fn gat_own_clauses_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let got = match check_body(&mut records, &body, &scope) {
             Ok(_) => Ok(()),
             Err(CheckFail::Diags { diags, .. }) => {
-                let shown: Vec<String> = diags.iter().map(|(code, _, what)| format!("{code:?} {what}")).collect();
+                let shown: Vec<String> =
+                    diags.iter().map(|(code, _, what)| format!("{code:?} {what}")).collect();
                 Err(format!("diagnostics: {}", shown.join("; ")))
             }
             Err(other) => Err(format!("{other:?}")),
         };
         outcome.push((name, got));
     }
-    let [("f", clean), ("g", refused)] = outcome.as_slice() else { panic!("two bodies, `f` then `g`: {outcome:?}") };
+    let [("f", clean), ("g", refused)] = outcome.as_slice() else {
+        panic!("two bodies, `f` then `g`: {outcome:?}")
+    };
     assert!(clean.is_ok(), "`f(x: <u8 as Tr>::Out<u16>)` checks clean (`u16: Clone`): {clean:?}");
     // One diagnostic, E0277 (`Unsatisfied`): the signature's `WellFormed` obligation fails on
     // the own clause `NotClone: Clone` (blaze-typeck rules/control.rs `start_body`). OWED: the
     // finding's text does not yet name the failed leaf under a `WellFormed` goal (machine.rs
     // reports a non-trait root with no goal), so the text is printed, not asserted on.
-    let Err(text) = refused else { panic!("`g(x: <u8 as Tr>::Out<NotClone>)` checked clean: the GAT's own clause `T: Clone` was not proved") };
-    let one = text.strip_prefix("diagnostics: ").unwrap_or_else(|| panic!("`g` is refused by a diagnostic, not by {text}"));
+    let Err(text) = refused else {
+        panic!(
+            "`g(x: <u8 as Tr>::Out<NotClone>)` checked clean: the GAT's own clause `T: Clone` was not proved"
+        )
+    };
+    let one = text
+        .strip_prefix("diagnostics: ")
+        .unwrap_or_else(|| panic!("`g` is refused by a diagnostic, not by {text}"));
     assert!(!one.contains("; "), "exactly one diagnostic for `g`: {one}");
     assert!(one.starts_with("Unsatisfied"), "`g`'s one diagnostic is E0277 (`Unsatisfied`): {one}");
     println!("gat clauses: clean 1, refused 1 ({one})");

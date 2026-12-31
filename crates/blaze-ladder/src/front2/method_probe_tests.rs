@@ -79,7 +79,14 @@ fn a_trait_candidate_whose_impl_clause_fails_is_dropped() {
     let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
     let files = [("/probe_clauses/src/main.rs".to_string(), SOURCE.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-    let user = UserCrate { name: "probe_clauses", dir: "/probe_clauses/", root: "/probe_clauses/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "probe_clauses",
+        dir: "/probe_clauses/",
+        root: "/probe_clauses/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let frame = crate::front2::locals::LocalSources::default();
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
@@ -98,7 +105,15 @@ fn a_trait_candidate_whose_impl_clause_fails_is_dropped() {
     };
 
     // Rust accepts each, with the pick its binding names.
-    for name in ["brief", "pure_by_value", "impure_by_autoref", "closure_pure", "closure_impure", "local_closure_pure", "ambiguous_kept"] {
+    for name in [
+        "brief",
+        "pure_by_value",
+        "impure_by_autoref",
+        "closure_pure",
+        "closure_impure",
+        "local_closure_pure",
+        "ambiguous_kept",
+    ] {
         let v = world.check(body(name));
         assert!(v.is_clean() && v.undecided.is_empty() && v.gaps.is_empty(), "{name}: {v:?}");
     }
@@ -107,12 +122,18 @@ fn a_trait_candidate_whose_impl_clause_fails_is_dropped() {
     // reports the capture's `Cell` (E0277), not a mismatched `u8` (E0308).
     let v = world.check(body("local_closure_cell"));
     assert!(v.refused.is_none() && v.gaps.is_empty(), "local_closure_cell: {v:?}");
-    assert!(!v.diagnostics.is_empty() && v.diagnostics.iter().all(|d| d.code == "E0277"), "local_closure_cell: {v:?}");
+    assert!(
+        !v.diagnostics.is_empty() && v.diagnostics.iter().all(|d| d.code == "E0277"),
+        "local_closure_cell: {v:?}"
+    );
 
     // No candidate applies: one E0599 at the method, naming the FIRST candidate's clause.
     let v = world.check(body("both_fail"));
     assert!(v.refused.is_none() && v.gaps.is_empty(), "both_fail: {v:?}");
     let [d] = v.diagnostics.as_slice() else { panic!("one E0599 for `get`: {v:?}") };
     assert_eq!(d.code, "E0599", "{v:?}");
-    assert!(d.text.contains("Pure") && d.text.contains("First") && !d.text.contains("Clone"), "the first candidate's bound: {v:?}");
+    assert!(
+        d.text.contains("Pure") && d.text.contains("First") && !d.text.contains("Clone"),
+        "the first candidate's bound: {v:?}"
+    );
 }

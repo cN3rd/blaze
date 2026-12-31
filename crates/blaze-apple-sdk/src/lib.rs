@@ -256,7 +256,8 @@ pub fn system_version_build(text: &str) -> Option<Build> {
         input = rest;
         xml_space(&mut input)?;
     }
-    let wrapped = take(&mut input, "<plist>") || take(&mut input, "<plist version=\"1.0\">")
+    let wrapped = take(&mut input, "<plist>")
+        || take(&mut input, "<plist version=\"1.0\">")
         || take(&mut input, "<plist version='1.0'>");
     xml_space(&mut input)?;
     if !input.starts_with("<dict>") {
@@ -291,7 +292,12 @@ impl SdkId {
     /// bytes padded with zeros. Fixed width, so no two identities give one key.
     pub fn key(&self) -> [u8; SdkId::KEY_LEN] {
         let mut out = [0; SdkId::KEY_LEN];
-        let bytes = self.version.key().into_iter().chain(core::iter::once(self.build.len)).chain(self.build.bytes);
+        let bytes = self
+            .version
+            .key()
+            .into_iter()
+            .chain(core::iter::once(self.build.len))
+            .chain(self.build.bytes);
         for (slot, byte) in out.iter_mut().zip(bytes) {
             *slot = byte;
         }
@@ -308,7 +314,10 @@ impl fmt::Display for SdkId {
 /// The identity of the SDK whose [`SETTINGS`] reads `settings` and whose [`SYSTEM_VERSION`]
 /// reads `system_version`, with its `Version` as written: the one function every key's SDK part
 /// comes from (rule 30).
-pub fn identity_of<'t>(settings: &'t str, system_version: &str) -> Result<(&'t str, SdkId), NotSdk<'t>> {
+pub fn identity_of<'t>(
+    settings: &'t str,
+    system_version: &str,
+) -> Result<(&'t str, SdkId), NotSdk<'t>> {
     let (written, version) = settings_version(settings).ok_or(NotSdk::NoVersion)?;
     let build = system_version_build(system_version).ok_or(NotSdk::NoBuild)?;
     Ok((written, SdkId { version, build }))
@@ -352,7 +361,9 @@ fn settings_field(text: &str) -> Option<&str> {
                 if platform.replace(suffix).is_some() {
                     return None;
                 }
-                if !suffix.is_empty() && (suffix.trim() != suffix || Version::parse(suffix).is_none()) {
+                if !suffix.is_empty()
+                    && (suffix.trim() != suffix || Version::parse(suffix).is_none())
+                {
                     return None;
                 }
             }
@@ -515,9 +526,13 @@ impl fmt::Display for XcrunFailed<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             XcrunFailed::Failed { why } => write!(f, "failed: {why}"),
-            XcrunFailed::Exited { status, said } => write!(f, "exited with status {status}: {said}"),
+            XcrunFailed::Exited { status, said } => {
+                write!(f, "exited with status {status}: {said}")
+            }
             XcrunFailed::Signaled { signal } => write!(f, "was ended by signal {signal}"),
-            XcrunFailed::Expired { after } => write!(f, "did not end within {} ms and was killed (rule 18)", after.as_millis()),
+            XcrunFailed::Expired { after } => {
+                write!(f, "did not end within {} ms and was killed (rule 18)", after.as_millis())
+            }
             XcrunFailed::NotText => f.write_str("printed what is not UTF-8"),
             XcrunFailed::NotMacos => f.write_str("is macOS's, and this host is not macOS"),
         }
@@ -548,11 +563,21 @@ pub enum NotSdk<'a> {
 impl fmt::Display for NotSdk<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NotSdk::NotAbsolute => f.write_str("it is not a single absolute path free of NUL and parent components"),
+            NotSdk::NotAbsolute => {
+                f.write_str("it is not a single absolute path free of NUL and parent components")
+            }
             NotSdk::Unread(Unread { why }) => write!(f, "its {SETTINGS} cannot be read ({why})"),
-            NotSdk::NoVersion => write!(f, "its {SETTINGS} has no top-level `Version` that is `major[.minor[.patch]]`"),
-            NotSdk::BuildUnread(Unread { why }) => write!(f, "its {SYSTEM_VERSION} cannot be read ({why})"),
-            NotSdk::NoBuild => write!(f, "its {SYSTEM_VERSION} has no `ProductBuildVersion` of 1 to {BUILD_MOST} ASCII letters and digits"),
+            NotSdk::NoVersion => write!(
+                f,
+                "its {SETTINGS} has no top-level `Version` that is `major[.minor[.patch]]`"
+            ),
+            NotSdk::BuildUnread(Unread { why }) => {
+                write!(f, "its {SYSTEM_VERSION} cannot be read ({why})")
+            }
+            NotSdk::NoBuild => write!(
+                f,
+                "its {SYSTEM_VERSION} has no `ProductBuildVersion` of 1 to {BUILD_MOST} ASCII letters and digits"
+            ),
         }
     }
 }
@@ -580,9 +605,15 @@ impl fmt::Display for SdkRefused<'_> {
                 "the macOS SDK: SDKROOT={value} names no SDK folder: {why}; set SDKROOT to an SDK folder (`{XCRUN} {a} {b} {c}` prints one), or unset it to take the one xcrun names"
             ),
             SdkRefused::Xcrun { printed, why } => {
-                write!(f, "the macOS SDK: SDKROOT is not set, and `{XCRUN} {a} {b} {c}` printed {printed}, which is no SDK folder: {why}; {HOW}")
+                write!(
+                    f,
+                    "the macOS SDK: SDKROOT is not set, and `{XCRUN} {a} {b} {c}` printed {printed}, which is no SDK folder: {why}; {HOW}"
+                )
             }
-            SdkRefused::Neither { xcrun } => write!(f, "the macOS SDK: SDKROOT is not set, and `{XCRUN} {a} {b} {c}` {xcrun}; {HOW}"),
+            SdkRefused::Neither { xcrun } => write!(
+                f,
+                "the macOS SDK: SDKROOT is not set, and `{XCRUN} {a} {b} {c}` {xcrun}; {HOW}"
+            ),
         }
     }
 }
@@ -604,7 +635,8 @@ pub fn resolve<'a>(
         Some(value) => (value, Found::SdkRoot),
         None => {
             let line = xcrun().map_err(|xcrun| SdkRefused::Neither { xcrun })?;
-            let folder = line.strip_suffix("\r\n").or_else(|| line.strip_suffix('\n')).unwrap_or(line);
+            let folder =
+                line.strip_suffix("\r\n").or_else(|| line.strip_suffix('\n')).unwrap_or(line);
             (folder, Found::Xcrun)
         }
     };
@@ -614,7 +646,10 @@ pub fn resolve<'a>(
     };
     // Only inspect syntax here. Resolving symlinks and pinning the directory for both
     // reads require the filesystem capability held by the caller.
-    if !folder.starts_with('/') || folder.contains(['\0', '\r', '\n']) || folder.split('/').any(|part| part == "..") {
+    if !folder.starts_with('/')
+        || folder.contains(['\0', '\r', '\n'])
+        || folder.split('/').any(|part| part == "..")
+    {
         return Err(refuse(NotSdk::NotAbsolute));
     }
     let text = settings(folder).map_err(|unread| refuse(NotSdk::Unread(unread)))?;

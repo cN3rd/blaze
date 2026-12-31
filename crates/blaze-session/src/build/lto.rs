@@ -19,10 +19,10 @@ use blaze_ladder::run::make_one::export_lto::{
     optimize_export_all_par_with_calls,
 };
 use blaze_ladder::run::make_one::{EmitMode, MOST_WALKED};
-use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 use blaze_tier::record::read as read_record;
 use blaze_typeck::ItemKey;
+use std::vec::Vec;
 
 use crate::code_pool::{
     ActiveWorkerSlots, DepBodyIrPool, DepBodyIrRecord, MAX_WORKERS, SerialMaker,
@@ -33,9 +33,7 @@ use crate::phases::Phases;
 use crate::{CliError, run_names};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
 
-use super::error::{
-    ErrorText, ExportCliError, LtoCacheFault, box_err, owned_fmt, owned_str,
-};
+use super::error::{ErrorText, ExportCliError, LtoCacheFault, box_err, owned_fmt, owned_str};
 use super::report_build_activity;
 use super::walk::{EXPORT_PAR_MIN_MISSES, ExportWalkCounts, walk_remaining_parallel};
 use super::walk_cache::{
@@ -115,10 +113,7 @@ pub(super) fn collect_lto_worker_parts<T>(
     count: usize,
     parts: Vec<Result<Vec<(usize, T)>, &'static str>>,
     scope_failed: bool,
-) -> Result<
-    Vec<T>,
-    blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
-> {
+) -> Result<Vec<T>, blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError> {
     use blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError;
 
     let mut slots: GuardedVec<Option<T>> = GuardedVec::with_capacity(count);
@@ -230,7 +225,7 @@ impl ParDagState {
         node_count: usize,
         deps_count: &[u32],
         initial_ready: usize,
-        worker_count: usize
+        worker_count: usize,
     ) -> Self {
         use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize};
 
@@ -429,8 +424,7 @@ fn run_lto_par_map_worker<T: Send, F>(
 where
     F: Fn(usize) -> T + Sync,
 {
-    let mut local: Vec<(usize, T)> =
-        Vec::with_capacity(est_per_worker);
+    let mut local: Vec<(usize, T)> = Vec::with_capacity(est_per_worker);
     while let Some((start, end)) = steal_next_lpt_batch(next, single_prefix, batch, count) {
         for idx in start..end {
             local.push((idx, f(idx)));
@@ -608,15 +602,10 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         &self,
         count: usize,
         f: F,
-    ) -> Result<
-        Vec<T>,
-        blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
-    >
+    ) -> Result<Vec<T>, blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError>
     where
         F: Fn(usize) -> T + Sync,
     {
-
-
         let mut out = Vec::with_capacity(count);
         if count == 0 {
             return Ok(out);
@@ -656,8 +645,8 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
 
             // Run one worker inline on the calling thread so all `worker_count` cores saturate at
             // `t = 0` without waiting on deque stealing.
-            let mut parts: Vec<
-                Result<Vec<(usize, T)>, &'static str>> = Vec::with_capacity(worker_count);
+            let mut parts: Vec<Result<Vec<(usize, T)>, &'static str>> =
+                Vec::with_capacity(worker_count);
             parts.push(run_lto_par_map_worker(
                 next_ref,
                 single_prefix,
@@ -689,10 +678,7 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
         dependents: &[u32],
         priorities: &[u64],
         f: F,
-    ) -> Result<
-        Vec<T>,
-        blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError,
-    >
+    ) -> Result<Vec<T>, blaze_ladder::run::make_one::export_lto::ExportLtoSimplifyError>
     where
         F: Fn(usize, &dyn ExportLtoDagOutputs<T>) -> T + Sync,
     {
@@ -760,19 +746,13 @@ impl blaze_ladder::run::make_one::export_lto::ExportLtoRunner for CliLtoRunner {
             });
         }
 
-        let mut outputs: Vec<std::sync::OnceLock<T>> =
-            Vec::with_capacity(node_count);
+        let mut outputs: Vec<std::sync::OnceLock<T>> = Vec::with_capacity(node_count);
         for _ in 0..node_count {
             outputs.push(std::sync::OnceLock::new());
         }
 
         let worker_count = active_workers.min(node_count);
-        let state = ParDagState::new(
-            node_count,
-            deps_count,
-            initial_roots.len(),
-            worker_count
-        );
+        let state = ParDagState::new(node_count, deps_count, initial_roots.len(), worker_count);
         // Sort ascending by `(priority, Reverse(node))` so LIFO bucket push puts the heaviest
         // straggler root at the very top of its LPT bucket.
         initial_roots.sort_unstable_by(|&(pa, a), &(pb, b)| pa.cmp(&pb).then_with(|| b.cmp(&a)));
@@ -1056,7 +1036,6 @@ impl LtoProgressSink for CliLtoProgress<'_> {
 struct HomeLtoSyncReader {
     snapshot: blaze_cas::plain::Snapshot<std::alloc::Global>,
     // ErrorText owns a thread-local Alloc. Send the first diagnostic through the shared heap.
-
     fault: parking_lot::Mutex<Option<([u8; 32], String)>>,
     began: std::time::Instant,
 }
@@ -1078,10 +1057,7 @@ impl ExportLtoSyncReader for HomeLtoSyncReader {
             Err(why) => {
                 let mut fault = self.fault.lock();
                 if fault.is_none() {
-                    *fault = Some((
-                        key,
-                        std::fmt::format(core::format_args!("{why}")),
-                    ));
+                    *fault = Some((key, std::fmt::format(core::format_args!("{why}"))));
                     drop(why);
                 } else {
                     drop(why);
@@ -1100,8 +1076,10 @@ impl ExportLtoSyncReader for HomeLtoSyncReader {
 /// parallel commits (`EXPORT_LTO_COMMIT_BYTES`), and tracking every read/written key so
 /// `checkpoint_export_roots` roots them against GC (Rule 16, Rule 21, Rule 51).
 pub(super) struct HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> {
-
-    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &'m blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     sync_reader: Option<HomeLtoSyncReader>,
     walk: &'w Walk,
     outcomes: &'o [RowOutcome],
@@ -1117,15 +1095,16 @@ pub(super) struct HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> {
     io_error: core::cell::RefCell<Option<LtoCacheFault>>,
 }
 
-impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g>
-    HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g>
-{
+impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> HomeLtoCache<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g> {
     #[expect(
         clippy::too_many_arguments,
         reason = "local LTO cache borrows cx, worker cap, store, walk, outcomes, ids, precomputed keys, progress sink, producer digest, clock, and allocators"
     )]
     pub(super) fn new(
-        lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+        lent: &'m blaze_cas::plain::Lent<
+            blaze_cas::storage::StoreIo,
+            crate::store::plain_place::StoreAlloc,
+        >,
         walk: &'w Walk,
         outcomes: &'o [RowOutcome],
         ids: &'i crate::run_ids::RunIds<'id>,
@@ -1180,14 +1159,10 @@ impl<'m, 'w, 'o, 'i, 'id, 'p, 'r, 'g>
     pub(super) fn take_error(&self) -> Option<LtoCacheFault> {
         // A failed probe can lead to a second error writing the same key.
         if let Some((key, why)) = self.sync_reader.as_ref().and_then(|r| r.fault.lock().take()) {
-            return Some(LtoCacheFault::Read {
-                key,
-                why: owned_str(why.as_str()),
-            });
+            return Some(LtoCacheFault::Read { key, why: owned_str(why.as_str()) });
         }
         self.io_error.borrow_mut().take()
     }
-
 
     fn format_lent(&self, why: blaze_cas::plain::LentError) -> super::error::ErrorText {
         let shown = owned_fmt(format_args!("{why}"));
@@ -1276,10 +1251,7 @@ impl ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, '_, '_, '_> {
         self.sync_reader.as_ref().map(|r| r as &dyn ExportLtoSyncReader)
     }
 
-    fn get(
-        &self,
-        key: [u8; 32],
-    ) -> Option<Vec<u8>> {
+    fn get(&self, key: [u8; 32]) -> Option<Vec<u8>> {
         let mut out = None;
         if self.get_slice_with(key, &mut |bytes| {
             let mut copy = Vec::with_capacity(bytes.len());
@@ -1349,8 +1321,7 @@ impl ExportLtoCache for HomeLtoCache<'_, '_, '_, '_, '_, '_, '_, '_> {
         let shared = std::alloc::Global;
         use blaze_cas::plain::Par as _;
         let crc_chunks = par.map_range(items.len(), 64, shared, |lo, hi| {
-            let mut local: Vec<u32> =
-                Vec::with_capacity(hi.saturating_sub(lo));
+            let mut local: Vec<u32> = Vec::with_capacity(hi.saturating_sub(lo));
             if let Some(slice) = items.get(lo..hi) {
                 for &(_, key, bytes) in slice {
                     local.push(blaze_cas::plain::record_crc(
@@ -1433,11 +1404,7 @@ impl ExportLirBuilder for NoFallbackLirBuilder<'_> {
         rows: &[usize],
         _machine: ExportLtoMachine,
     ) -> Result<
-        Vec<
-            (
-                blaze_ladder::run::make_one::BuiltLir,
-                Vec<(ItemKey, Vec<u8>)>,
-            )>,
+        Vec<(blaze_ladder::run::make_one::BuiltLir, Vec<(ItemKey, Vec<u8>)>)>,
         blaze_ladder::run::make_one::export_lto::ExportLtoError,
     > {
         let symbol = rows.first().map_or([0u8; 32], |&row| self.walk.symbol(row).0);
@@ -1455,11 +1422,18 @@ impl ExportLirBuilder for NoFallbackLirBuilder<'_> {
 }
 
 /// Select static loop optimization, explicit fast-dev, or full optimization.
-pub(super) const fn select_export_tier_policy(opt_all: bool, fast_dev: bool) -> blaze_ladder::run::make_one::export_lto::AotTierPolicy {
+pub(super) const fn select_export_tier_policy(
+    opt_all: bool,
+    fast_dev: bool,
+) -> blaze_ladder::run::make_one::export_lto::AotTierPolicy {
     use blaze_ladder::run::make_one::export_lto::AotTierPolicy;
-    if opt_all { AotTierPolicy::OptAll }
-    else if fast_dev { AotTierPolicy::fast_dev() }
-    else { AotTierPolicy::pgo_gated_default() }
+    if opt_all {
+        AotTierPolicy::OptAll
+    } else if fast_dev {
+        AotTierPolicy::fast_dev()
+    } else {
+        AotTierPolicy::pgo_gated_default()
+    }
 }
 
 /// Distinguish an invalid record from valid code with unresolved position slots.
@@ -1477,15 +1451,19 @@ pub(super) fn is_positionless_opt_record(bytes: &[u8]) -> bool {
 /// GC rooting. Returns `Ok(true)` when the key was persisted or confirmed already present under
 /// `ReservedTag::Code`, and `Ok(false)` for unresolved position slots. Invalid code is an error.
 pub(super) fn persist_public_toolchain_opt_record(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     opt_key: blaze_cas::Key,
     record: &[u8],
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
 ) -> Result<bool, CliError> {
     let positionless = positionless_opt_record(record).map_err(|why| {
-        let shown = ErrorText::format(
-            format_args!("invalid public toolchain opt record {:?}: {why}", opt_key.0),
-        );
+        let shown = ErrorText::format(format_args!(
+            "invalid public toolchain opt record {:?}: {why}",
+            opt_key.0
+        ));
         box_err(ExportCliError::Lto { shown })
     })?;
     if !positionless {
@@ -1544,9 +1522,8 @@ fn direct_call_source<'r>(
             .map_err(|why| decode("LIR stub", &why))
     };
     let unexpected = |state: &str| {
-        let shown = owned_fmt(
-            format_args!("unexpected {state} outcome for LTO instance {symbol:02x?}"),
-        );
+        let shown =
+            owned_fmt(format_args!("unexpected {state} outcome for LTO instance {symbol:02x?}"));
         box_err(ExportCliError::Lto { shown })
     };
     let record = match outcome {
@@ -1614,7 +1591,10 @@ pub(super) fn run_export_lto_phase<'n>(
     lto_began: std::time::Instant,
     walk: &mut Walk,
     next_row: &mut usize,
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     codes: &mut HomeCodeStore<'_>,
     row_lir_keys: std::vec::Vec<Option<[u8; 32]>>,
     mut pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch>,
@@ -1686,18 +1666,11 @@ pub(super) fn run_export_lto_phase<'n>(
     let lto_machine_features = lto_opts.machine.features;
     // The plain JIT key cannot represent a baseline tier or whole-program
     // calling conventions. Keep those artifacts under their own LTO keys.
-    let publish_plain = crate::store::TRUSTED_BUILDER
-        && opt_all
-        && lto_mode == crate::LtoMode::Thin;
+    let publish_plain =
+        crate::store::TRUSTED_BUILDER && opt_all && lto_mode == crate::LtoMode::Thin;
     let lto_runner = CliLtoRunner { began: lto_began, workers };
-    let lto_progress = CliLtoProgress::new(
-        watch,
-        lto_began,
-        bin_label,
-        &*walk,
-        records,
-        lto_workers,
-    );
+    let lto_progress =
+        CliLtoProgress::new(watch, lto_began, bin_label, &*walk, records, lto_workers);
     let lto_cache = HomeLtoCache::new(
         lent,
         &*walk,
@@ -1711,12 +1684,10 @@ pub(super) fn run_export_lto_phase<'n>(
         Some(&lto_progress),
     );
     let lto_out = {
-        let bound_routines =
-            resolve_export_bound_routines(records, ).map_err(|why| {
-                let shown =
-                    owned_fmt(format_args!("binding export routines: {why}"));
-                box_err(ExportCliError::Lto { shown })
-            })?;
+        let bound_routines = resolve_export_bound_routines(records).map_err(|why| {
+            let shown = owned_fmt(format_args!("binding export routines: {why}"));
+            box_err(ExportCliError::Lto { shown })
+        })?;
         let mut lir_builder = NoFallbackLirBuilder { walk: &*walk, bound_routines };
         let row_sources_slice = row_call_sources.as_slice();
         let arch = lto_opts.machine.arch;
@@ -1726,10 +1697,7 @@ pub(super) fn run_export_lto_phase<'n>(
             |row| ids.grain(walk.tabled(row)) == Some(crate::run_ids::Grain::Workspace),
             |row| ids.grain(walk.tabled(row)) == Some(crate::run_ids::Grain::Toolchain),
             |row| matches!(row_sources_slice.get(row), Some(Some(DirectCallSource::LirStub(_)))),
-            |row, node_by_sym, out| match row_sources_slice
-                .get(row)
-                .and_then(Option::as_ref)
-            {
+            |row, node_by_sym, out| match row_sources_slice.get(row).and_then(Option::as_ref) {
                 Some(DirectCallSource::Record(rec_bytes)) => {
                     extract_direct_calls(rec_bytes, arch, node_by_sym, out);
                 }
@@ -1790,66 +1758,61 @@ pub(super) fn run_export_lto_phase<'n>(
     let lto_bodies = lto_out.optimized_bodies;
     let lto_inlined = lto_out.total_inlined;
     let lto_hot_symbols = lto_out.hot_symbols;
-    let mut extra_roots: GuardedVec<(Option<usize>, ItemKey, Vec<u8>)> =
-        GuardedVec::new();
-    let mut publish_toolchain =
-        |row, inlined_bodies: usize, source: ToolchainOpt<'_>| -> Result<(), CliError> {
-            // An LTO row carries only a count, not the callee identities needed for BZSI.
-            if !publish_plain
-                || inlined_bodies != 0
-                || ids.grain(walk.tabled(row)) != Some(crate::run_ids::Grain::Toolchain)
-            {
-                return Ok(());
-            }
-            let Some(base_key) = walk.key(row) else { return Ok(()) };
-            let symbol = walk.symbol(row).0;
-            let opt_key = crate::own_process::opt_ptr_key(
-                symbol,
-                base_key.0.0,
-                isa,
-                lto_machine_features,
-                lto_producer,
-            );
-            let record = match source {
-                ToolchainOpt::Inline(record) => record,
-                ToolchainOpt::Cached(cas_key) => {
-                    let held = lent
-                        .get(&cas_key)
-                        .map_err(|why| {
-                            box_err(
-                                ExportCliError::KeepStore {
-                                    class: "public toolchain opt code read",
-                                    why,
-                                },
-                            )
-                        })?
-                        .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol }))?;
-                    if !blaze_keyed::kind::ReservedTag::Code.is(held.tag) {
-                        let fault = LtoCacheFault::Tag { key: cas_key.0.0, tag: held.tag };
-                        return Err(box_err(ExportCliError::LtoCache(fault)));
-                    }
-                    decode_lto_scc_header(held.bytes)
-                        .ok_or_else(|| {
-                            let shown = owned_str("corrupt BLZOLT01 record");
-                            box_err(
-                                ExportCliError::Decode { symbol, what: "BLZOLT01 header", shown },
-                            )
-                        })?
-                        .record
+    let mut extra_roots: GuardedVec<(Option<usize>, ItemKey, Vec<u8>)> = GuardedVec::new();
+    let mut publish_toolchain = |row,
+                                 inlined_bodies: usize,
+                                 source: ToolchainOpt<'_>|
+     -> Result<(), CliError> {
+        // An LTO row carries only a count, not the callee identities needed for BZSI.
+        if !publish_plain
+            || inlined_bodies != 0
+            || ids.grain(walk.tabled(row)) != Some(crate::run_ids::Grain::Toolchain)
+        {
+            return Ok(());
+        }
+        let Some(base_key) = walk.key(row) else { return Ok(()) };
+        let symbol = walk.symbol(row).0;
+        let opt_key = crate::own_process::opt_ptr_key(
+            symbol,
+            base_key.0.0,
+            isa,
+            lto_machine_features,
+            lto_producer,
+        );
+        let record = match source {
+            ToolchainOpt::Inline(record) => record,
+            ToolchainOpt::Cached(cas_key) => {
+                let held = lent
+                    .get(&cas_key)
+                    .map_err(|why| {
+                        box_err(ExportCliError::KeepStore {
+                            class: "public toolchain opt code read",
+                            why,
+                        })
+                    })?
+                    .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol }))?;
+                if !blaze_keyed::kind::ReservedTag::Code.is(held.tag) {
+                    let fault = LtoCacheFault::Tag { key: cas_key.0.0, tag: held.tag };
+                    return Err(box_err(ExportCliError::LtoCache(fault)));
                 }
-            };
-            persist_public_toolchain_opt_record(lent, opt_key, record, dep_typed_toolchain)?;
-            Ok(())
+                decode_lto_scc_header(held.bytes)
+                    .ok_or_else(|| {
+                        let shown = owned_str("corrupt BLZOLT01 record");
+                        box_err(ExportCliError::Decode { symbol, what: "BLZOLT01 header", shown })
+                    })?
+                    .record
+            }
         };
+        persist_public_toolchain_opt_record(lent, opt_key, record, dep_typed_toolchain)?;
+        Ok(())
+    };
     for row_res in lto_out.rows {
         let index = match &row_res {
             LtoRowResult::Cached { row, .. } | LtoRowResult::DeadStripped { row, .. } => *row,
             LtoRowResult::Inline(body) => body.row,
         };
         let slot = outcomes.get_mut(index).ok_or_else(|| {
-            let shown = owned_fmt(
-                format_args!("LTO returned out-of-range walk row {index}"),
-            );
+            let shown = owned_fmt(format_args!("LTO returned out-of-range walk row {index}"));
             box_err(ExportCliError::Lto { shown })
         })?;
         match row_res {
@@ -1892,32 +1855,26 @@ pub(super) fn run_export_lto_phase<'n>(
             None => walk.root::<RunError>((tabled, name_bytes.as_slice()), MOST_WALKED),
         };
         reached.map_err(|why| {
-            box_err(
-                ExportCliError::Walk {
-                    symbol: roots_entry.0,
-                    shown: owned_fmt(format_args!("{why}")),
-                },
-            )
+            box_err(ExportCliError::Walk {
+                symbol: roots_entry.0,
+                shown: owned_fmt(format_args!("{why}")),
+            })
         })?;
     }
     for item in lto_out.extra_walk_statics {
         walk.root_static::<RunError>(item, MOST_WALKED).map_err(|why| {
-            box_err(
-                ExportCliError::Walk {
-                    symbol: roots_entry.0,
-                    shown: owned_fmt(format_args!("{why}")),
-                },
-            )
+            box_err(ExportCliError::Walk {
+                symbol: roots_entry.0,
+                shown: owned_fmt(format_args!("{why}")),
+            })
         })?;
     }
     for item in lto_out.extra_walk_tls {
         walk.root_thread_local::<RunError>(item, MOST_WALKED).map_err(|why| {
-            box_err(
-                ExportCliError::Walk {
-                    symbol: roots_entry.0,
-                    shown: owned_fmt(format_args!("{why}")),
-                },
-            )
+            box_err(ExportCliError::Walk {
+                symbol: roots_entry.0,
+                shown: owned_fmt(format_args!("{why}")),
+            })
         })?;
     }
     maker.set_emit_mode(EmitMode::Full);
@@ -1929,9 +1886,7 @@ pub(super) fn run_export_lto_phase<'n>(
         } else {
             0
         };
-        let mut extra_row_lir_keys = {
-            std::vec::Vec::new()
-        };
+        let mut extra_row_lir_keys = { std::vec::Vec::new() };
         let extra_failures = crate::code_pool::WalkFailureCollector::new();
         walk_remaining_parallel(
             root,
@@ -1983,18 +1938,16 @@ pub(super) fn run_export_lto_phase<'n>(
             watch.see(blaze_cli_core::status::Step::Says);
             for line in report.as_str().lines() {
                 writeln!(err, "{line}").map_err(|why| {
-                    box_err(
-                        ExportCliError::Lto {
-                            shown: owned_fmt(
-                                format_args!("writing LTO error: {why}"),
-                            ),
-                        },
-                    )
+                    box_err(ExportCliError::Lto {
+                        shown: owned_fmt(format_args!("writing LTO error: {why}")),
+                    })
                 })?;
             }
-            return Err(box_err(
-                ExportCliError::WalkFailures { total, unique_signatures, policy: failure_policy },
-            ));
+            return Err(box_err(ExportCliError::WalkFailures {
+                total,
+                unique_signatures,
+                policy: failure_policy,
+            }));
         }
         flush_worker_typed_batches(
             lent,
@@ -2036,20 +1989,18 @@ pub(super) fn run_export_lto_phase<'n>(
 #[cfg(test)]
 mod tests {
     use blaze_cas::plain::{Namespace, Settings as StoreSettings};
-    use blaze_core::FileName;
     use blaze_cas::storage::StoreIo as Sim;
+    use blaze_core::FileName;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
 
     use crate::store::plain_place::{Facts, config, open};
 
     use super::{
-        CliLtoRunner, CodeSymbol,
-        ExportLtoCache as _, ExportLtoMode, HomeLtoCache, ItemKey, LtoCacheFault,
-        LtoProducerId, LtoRowResult, NoFallbackLirBuilder, ParDagState, Phases,
-        RowOutcome, Vec, Walk, built_lir_cache_key, builtins_shim,
-        decode_lto_scc_header, export_lto_machine, optimize_export_all_par_with_calls,
-        resolve_export_bound_routines,
+        CliLtoRunner, CodeSymbol, ExportLtoCache as _, ExportLtoMode, HomeLtoCache, ItemKey,
+        LtoCacheFault, LtoProducerId, LtoRowResult, NoFallbackLirBuilder, ParDagState, Phases,
+        RowOutcome, Vec, Walk, built_lir_cache_key, builtins_shim, decode_lto_scc_header,
+        export_lto_machine, optimize_export_all_par_with_calls, resolve_export_bound_routines,
         select_export_tier_policy,
     };
 
@@ -2071,7 +2022,11 @@ mod tests {
             ) -> Option<&'n str> {
                 None
             }
-            fn expansion(&self, _: usize, _: blaze_ids::id::ItemKey) -> Option<LoadedExpansion<'n>> {
+            fn expansion(
+                &self,
+                _: usize,
+                _: blaze_ids::id::ItemKey,
+            ) -> Option<LoadedExpansion<'n>> {
                 None
             }
         }
@@ -2079,8 +2034,7 @@ mod tests {
         let log = Log::new(&[]);
         let storage = RecordsStorage::default();
         let records = Records::new(&[], &Empty, &log, &storage);
-        resolve_export_bound_routines(&records, )
-            .expect("resolve empty export roots")
+        resolve_export_bound_routines(&records).expect("resolve empty export roots")
     }
 
     #[test]
@@ -2154,7 +2108,6 @@ mod tests {
     }
 
     fn encoded_leaf(addend: u128) -> Vec<u8> {
-
         use blaze_ladder::run::make_one::{BuiltLir, export_lto::encode_built_lir};
         use blaze_lir::{
             BlockKind, Builder, Flags, Full, Op, Ty,
@@ -2344,43 +2297,29 @@ mod tests {
             let priorities = [10u64, 10_000, 50, 500, 200, 1];
             let started = AtomicUsize::new(0);
             let out = runner
-                .par_dag(
-                    6,
-                    &deps_count,
-                    &offsets,
-                    &dependents,
-                    &priorities,
-                    |idx, prev| {
-                        let _order = started.fetch_add(1, Ordering::Relaxed);
-                        match idx {
-                            0 => 10u64,
-                            1 => 20u64,
-                            2 => prev.get(0).copied().unwrap() + 1,
-                            3 => prev.get(0).copied().unwrap() + prev.get(1).copied().unwrap(),
-                            4 => prev.get(1).copied().unwrap() + 2,
-                            5 => {
-                                prev.get(2).copied().unwrap()
-                                    + prev.get(3).copied().unwrap()
-                                    + prev.get(4).copied().unwrap()
-                            }
-                            _ => unreachable!(),
+                .par_dag(6, &deps_count, &offsets, &dependents, &priorities, |idx, prev| {
+                    let _order = started.fetch_add(1, Ordering::Relaxed);
+                    match idx {
+                        0 => 10u64,
+                        1 => 20u64,
+                        2 => prev.get(0).copied().unwrap() + 1,
+                        3 => prev.get(0).copied().unwrap() + prev.get(1).copied().unwrap(),
+                        4 => prev.get(1).copied().unwrap() + 2,
+                        5 => {
+                            prev.get(2).copied().unwrap()
+                                + prev.get(3).copied().unwrap()
+                                + prev.get(4).copied().unwrap()
                         }
-                    },
-                )
+                        _ => unreachable!(),
+                    }
+                })
                 .expect("acyclic DAG completes");
             assert_eq!(out.as_slice(), &[10, 20, 11, 30, 22, 63]);
 
             // All nodes start ready. Dropping an invalid dependent or a
             // decrement below zero would otherwise appear to finish cleanly.
             for edge in [1u32, 2] {
-                let result = runner.par_dag(
-                    2,
-                    &[0, 0],
-                    &[0, 1, 1],
-                    &[edge],
-                    &[1, 1],
-                    |idx, _| idx,
-                );
+                let result = runner.par_dag(2, &[0, 0], &[0, 1, 1], &[edge], &[1, 1], |idx, _| idx);
                 assert!(result.is_err());
             }
 
@@ -2390,14 +2329,7 @@ mod tests {
             let cyc_dependents = [2u32, 1];
             let cyc_prios = [1u64, 1, 1];
             let err = runner
-                .par_dag(
-                    3,
-                    &cyc_deps,
-                    &cyc_offsets,
-                    &cyc_dependents,
-                    &cyc_prios,
-                    |idx, _| idx,
-                )
+                .par_dag(3, &cyc_deps, &cyc_offsets, &cyc_dependents, &cyc_prios, |idx, _| idx)
                 .expect_err("cycle must fail cleanly");
             assert!(matches!(
                 err,

@@ -21,9 +21,17 @@ impl<'a> SourceTexts<'a> for Texts {
     }
 }
 
-const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
+const RUST: Implicit = Implicit {
+    std: StdIs::Rust,
+    prelude: Prelude::Rust(edition::Edition::Edition2021),
+    proc_macro: false,
+};
 
-pub(super) fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
+pub(super) fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+) -> CrateInput<'static> {
     CrateInput {
         name,
         key: CrateItemKey(ContentId::of("blaze-scope test crate", name.as_bytes())),
@@ -41,7 +49,8 @@ pub(super) fn input(name: &'static str, root: &'static str, deps: &'static [(&'s
 
 /// Crates resolved with no sysroot (each root `#![no_core]`), one thread.
 pub(super) fn resolved(crates: &[CrateInput<'static>], texts: &'static Texts) -> Names<'static> {
-    resolve_crates(crates, Sysroot::default(), texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(crates, Sysroot::default(), texts, &Serial, crate::tests::retained())
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 struct Inventory {
@@ -54,12 +63,15 @@ impl SourceTexts<'static> for Inventory {
         self.texts.read(krate, path)
     }
 
-    fn dir_modules(&self, krate: usize, root: &str) -> Result<Option<&'static [&'static str]>, Unread<'static>> {
+    fn dir_modules(
+        &self,
+        krate: usize,
+        root: &str,
+    ) -> Result<Option<&'static [&'static str]>, Unread<'static>> {
         assert_eq!((krate, root), (0, "/pkg/src/lib.rs"));
         Ok(Some(self.paths))
     }
 }
-
 
 const ANSWER: &str = "pub fn answer() {}";
 
@@ -108,61 +120,81 @@ pub use core::a::Kept;
 pub use ::core::a::Named;
 ";
 
-static SHAPED_TEXTS: Texts = Texts(&[&[("/user/lib.rs", SHAPED), ("/user/macros.rs", SHAPED_MACROS), ("/user/unix.rs", SHAPED_UNIX)], &[("/dep/lib.rs", DEP)]]);
+static SHAPED_TEXTS: Texts = Texts(&[
+    &[("/user/lib.rs", SHAPED), ("/user/macros.rs", SHAPED_MACROS), ("/user/unix.rs", SHAPED_UNIX)],
+    &[("/dep/lib.rs", DEP)],
+]);
 
 #[test]
 fn generated_module_reports_both_files_and_takes_flat_file() {
     static SOURCES: Texts = Texts(&[&[
-        ("/user/lib.rs", "#![no_core]\nmacro_rules! make { () => { mod x; } } make!{} use x::answer;"),
+        (
+            "/user/lib.rs",
+            "#![no_core]\nmacro_rules! make { () => { mod x; } } make!{} use x::answer;",
+        ),
         ("/user/x.rs", ANSWER),
         ("/user/x/mod.rs", "pub fn other() {}"),
     ]]);
     let names = resolved(&[input("user", "/user/lib.rs", &[])], &SOURCES);
-    assert!(names.krate(0).tree.notes.iter().any(|note| matches!(note, WalkNote::BothFiles { .. })));
+    assert!(
+        names.krate(0).tree.notes.iter().any(|note| matches!(note, WalkNote::BothFiles { .. }))
+    );
     assert!(matches!(names.try_lookup(names.root(0), Namespace::Values, "answer"), Ok(Some(_))));
 }
 
 #[test]
 fn private_enum_bounds_direct_and_aliased_variant_exports() {
-    static SOURCES: Texts = Texts(&[&[("/user/lib.rs", "#![no_core]
+    static SOURCES: Texts = Texts(&[&[(
+        "/user/lib.rs",
+        "#![no_core]
         enum E { V, W }
         use self::E as Alias;
         pub use self::E::V;
-        pub use self::Alias::W;")]]);
+        pub use self::Alias::W;",
+    )]]);
     let names = resolved(&[input("user", "/user/lib.rs", &[])], &SOURCES);
     for variant in ["V", "W"] {
         for ns in [Namespace::Types, Namespace::Values] {
             assert!(matches!(names.try_lookup(names.root(0), ns, variant),
                 Ok(Some(binding)) if matches!(binding.vis, Visibility::Crate(_))));
         }
-        assert!(names.krate(0).done.iter().any(|(_, done)| done.scope.errors.iter().any(|error| {
-            matches!(error, ScopeError::WiderReexport { name, .. } if *name == variant)
-        })), "{variant}");
+        assert!(
+            names.krate(0).done.iter().any(|(_, done)| done.scope.errors.iter().any(|error| {
+                matches!(error, ScopeError::WiderReexport { name, .. } if *name == variant)
+            })),
+            "{variant}"
+        );
     }
 }
 
 #[test]
 fn private_alias_does_not_narrow_public_enum_variants() {
     static SOURCES: Texts = Texts(&[
-        &[("/user/lib.rs", "#![no_core]
+        &[(
+            "/user/lib.rs",
+            "#![no_core]
             pub enum E { V }
             use self::E as Alias;
             pub use self::Alias::V;
             use dep::External as Imported;
-            pub use self::Imported::W;")],
+            pub use self::Imported::W;",
+        )],
         &[("/dep/lib.rs", "#![no_core] pub enum External { W }")],
     ]);
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &SOURCES);
     for variant in ["V", "W"] {
         for ns in [Namespace::Types, Namespace::Values] {
-            assert!(matches!(names.try_lookup(names.root(0), ns, variant),
-                Ok(Some(binding)) if binding.vis == Visibility::Public), "{variant} in {ns:?}");
+            assert!(
+                matches!(names.try_lookup(names.root(0), ns, variant),
+                Ok(Some(binding)) if binding.vis == Visibility::Public),
+                "{variant} in {ns:?}"
+            );
         }
     }
-    assert!(!names.krate(0).done.iter().any(|(_, done)| done.scope.errors.iter().any(|error| {
-        matches!(error, ScopeError::WiderReexport { .. })
-    })));
+    assert!(!names.krate(0).done.iter().any(|(_, done)| {
+        done.scope.errors.iter().any(|error| matches!(error, ScopeError::WiderReexport { .. }))
+    }));
 }
 
 #[test]
@@ -183,10 +215,13 @@ fn held_body_imports_variant_through_alias_of_unloaded_enum() -> Result<(), std:
         }
     }
 
-    static SOURCES: Texts = Texts(&[&[("/user/lib.rs", "#![no_core]
+    static SOURCES: Texts = Texts(&[&[(
+        "/user/lib.rs",
+        "#![no_core]
         mod inner { pub enum E { V } }
         use inner::E as Alias;
-        fn f() { use crate::Alias::V; struct Witness; }")]]);
+        fn f() { use crate::Alias::V; struct Witness; }",
+    )]]);
     let bump = crate::tests::retained();
     let krate = input("user", "/user/lib.rs", &[]);
     let names = resolve_crates(&[krate], Sysroot::default(), &SOURCES, &HoldBodies, bump)
@@ -217,9 +252,12 @@ fn held_body_imports_variant_through_alias_of_unloaded_enum() -> Result<(), std:
 fn self_glob_fails_as_an_import() {
     static SOURCES: Texts = Texts(&[&[("/user/lib.rs", "#![no_core]\nuse self::*;")]]);
     let names = resolved(&[input("user", "/user/lib.rs", &[])], &SOURCES);
-    assert!(names.krate(0).done.iter().any(|(_, done)| done.scope.errors.iter().any(|error| {
-        matches!(error, ScopeError::Import { why: Unresolved::NotFound, .. })
-    })));
+    assert!(names.krate(0).done.iter().any(|(_, done)| {
+        done.scope
+            .errors
+            .iter()
+            .any(|error| matches!(error, ScopeError::Import { why: Unresolved::NotFound, .. }))
+    }));
 }
 
 #[test]
@@ -227,11 +265,18 @@ fn path_root_segment_is_the_extern_prelude_from_2018() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &TEXTS);
     let root = names.root(0);
-    let at = |segments: &'static [&'static str]| names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments });
-    let open = at(&["{{root}}", "dep", "a", "open"]).unwrap_or_else(|e| panic!("`{{{{root}}}}::dep::a::open`: {e}"));
+    let at = |segments: &'static [&'static str]| {
+        names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments })
+    };
+    let open = at(&["{{root}}", "dep", "a", "open"])
+        .unwrap_or_else(|e| panic!("`{{{{root}}}}::dep::a::open`: {e}"));
     assert_eq!(open.krate, 1, "`::dep::a::open` is dep's");
     let main = at(&["{{root}}", "main"]).map(|f| f.def);
-    assert_eq!(main.map_err(|e| (e.at, e.why)), Err((1, Why::NotFound)), "`::main` names no crate in 2021");
+    assert_eq!(
+        main.map_err(|e| (e.at, e.why)),
+        Err((1, Why::NotFound)),
+        "`::main` names no crate in 2021"
+    );
 }
 
 /// The Reference, "Extern crate declarations" and "Extern prelude": an `extern crate` in the
@@ -241,17 +286,23 @@ fn libc_shape_macro_written_extern_crate_and_modules() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &SHAPED_TEXTS);
     let root = names.root(0);
-    let at = |ns, segments: &'static [&'static str]| names.item_at(root, ns, Written { kind: PathKind::Plain, segments });
-    let open = at(Namespace::Values, &["open"]).unwrap_or_else(|e| panic!("`open`, imported through the macro-written `core`: {e}"));
+    let at = |ns, segments: &'static [&'static str]| {
+        names.item_at(root, ns, Written { kind: PathKind::Plain, segments })
+    };
+    let open = at(Namespace::Values, &["open"])
+        .unwrap_or_else(|e| panic!("`open`, imported through the macro-written `core`: {e}"));
     assert_eq!(open.krate, 1, "`open` is dep's");
-    let u = at(Namespace::Values, &["unix", "u"]).unwrap_or_else(|e| panic!("`unix::u`, written by `cfg_if!` in a macro-written module: {e}"));
+    let u = at(Namespace::Values, &["unix", "u"]).unwrap_or_else(|e| {
+        panic!("`unix::u`, written by `cfg_if!` in a macro-written module: {e}")
+    });
     assert_eq!(u.krate, 0, "`unix::u` is user's");
     let kept = at(Namespace::Types, &["unix", "Kept"]).unwrap_or_else(|e| {
         let errors: std::vec::Vec<_> = names.krate(0).done.values().map(|d| &d.scope.errors).collect();
         panic!("`unix::Kept`, imported in the macro-written module through `core`: {e}; errors {errors:?}; notes {:?}", names.notes(0))
     });
     assert_eq!(kept.krate, 1, "`Kept` is dep's");
-    let named = at(Namespace::Types, &["unix", "Named"]).unwrap_or_else(|e| panic!("`unix::Named`, imported by `::core::a::Named`: {e}"));
+    let named = at(Namespace::Types, &["unix", "Named"])
+        .unwrap_or_else(|e| panic!("`unix::Named`, imported by `::core::a::Named`: {e}"));
     assert_eq!(named.krate, 1, "`Named` is dep's");
 }
 
@@ -260,21 +311,41 @@ fn item_at_names_a_dependency_s_macro_and_says_why_not() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &TEXTS);
     let root = names.root(0);
-    let at = |ns, segments: &'static [&'static str]| names.item_at(root, ns, Written { kind: PathKind::Plain, segments });
-    let made = at(Namespace::Macros, &["dep", "made"]).unwrap_or_else(|e| panic!("`dep::made`: {e}"));
+    let at = |ns, segments: &'static [&'static str]| {
+        names.item_at(root, ns, Written { kind: PathKind::Plain, segments })
+    };
+    let made =
+        at(Namespace::Macros, &["dep", "made"]).unwrap_or_else(|e| panic!("`dep::made`: {e}"));
     assert_eq!(made.krate, 1, "`dep::made` is dep's");
     assert_eq!(made.macro_src.map(|m| m.name), Some("made"), "`dep::made`'s source");
-    let open = at(Namespace::Values, &["dep", "a", "open"]).unwrap_or_else(|e| panic!("`dep::a::open`: {e}"));
-    assert_eq!((open.krate, open.def.kind, open.macro_src.is_none()), (1, DefKind::Other, true), "`dep::a::open`");
+    let open = at(Namespace::Values, &["dep", "a", "open"])
+        .unwrap_or_else(|e| panic!("`dep::a::open`: {e}"));
+    assert_eq!(
+        (open.krate, open.def.kind, open.macro_src.is_none()),
+        (1, DefKind::Other, true),
+        "`dep::a::open`"
+    );
     let shut = at(Namespace::Values, &["dep", "a", "shut"]).map(|f| f.def);
-    assert_eq!(shut.map_err(|e| (e.at, e.why)), Err((2, Why::Private)), "`dep::a::shut` is private to dep");
+    assert_eq!(
+        shut.map_err(|e| (e.at, e.why)),
+        Err((2, Why::Private)),
+        "`dep::a::shut` is private to dep"
+    );
     let none = at(Namespace::Macros, &["dep", "unmade"]).map(|f| f.def);
     assert_eq!(none.map_err(|e| (e.at, e.why)), Err((1, Why::NotFound)), "`dep::unmade`");
     // A segment before the last is a type: `open` is a value, so not found there.
     let through_fn = at(Namespace::Values, &["dep", "a", "open", "more"]).map(|f| f.def);
-    assert_eq!(through_fn.map_err(|e| (e.at, e.why)), Err((2, Why::NotFound)), "`dep::a::open::more`");
+    assert_eq!(
+        through_fn.map_err(|e| (e.at, e.why)),
+        Err((2, Why::NotFound)),
+        "`dep::a::open::more`"
+    );
     let assoc = at(Namespace::Values, &["dep", "a", "Kept", "new"]).map(|f| f.def);
-    assert_eq!(assoc.map_err(|e| (e.at, e.why)), Err((3, Why::NotAModule)), "`dep::a::Kept::new` is the type checker's");
+    assert_eq!(
+        assoc.map_err(|e| (e.at, e.why)),
+        Err((3, Why::NotAModule)),
+        "`dep::a::Kept::new` is the type checker's"
+    );
 }
 
 #[test]
@@ -283,17 +354,31 @@ fn members_ctors_and_variants_are_as_written_under_the_cfg() {
     let names = resolved(&crates, &TEXTS);
     let root = names.root(0);
     let def = |segments: &'static [&'static str]| {
-        names.item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments }).unwrap_or_else(|e| panic!("{segments:?}: {e}")).def.key
+        names
+            .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments })
+            .unwrap_or_else(|e| panic!("{segments:?}: {e}"))
+            .def
+            .key
     };
     let kept = def(&["dep", "a", "Kept"]);
     assert_eq!(names.ctor(kept), Some(kept), "a unit struct is its own constructor");
-    assert_eq!(names.ctor(def(&["dep", "a", "Named"])), None, "a struct with named fields has none");
-    let way: Vec<&str> = names.variants(def(&["dep", "a", "Way"])).unwrap_or(&[]).iter().map(|v| v.name).collect();
+    assert_eq!(
+        names.ctor(def(&["dep", "a", "Named"])),
+        None,
+        "a struct with named fields has none"
+    );
+    let way: Vec<&str> =
+        names.variants(def(&["dep", "a", "Way"])).unwrap_or(&[]).iter().map(|v| v.name).collect();
     assert_eq!(way, ["Up", "Down"], "variants in order, the cfg'd-out one gone");
     let impls = &names.krate(1).tables.impls;
     assert_eq!(impls.len(), 1, "dep's one impl");
-    let members: Vec<Option<&str>> = names.members(impls[0].key).unwrap_or(&[]).iter().map(|m| m.name).collect();
-    assert_eq!(members, [Some("new"), Some("C")], "the impl's members in order, the cfg'd-out one gone");
+    let members: Vec<Option<&str>> =
+        names.members(impls[0].key).unwrap_or(&[]).iter().map(|m| m.name).collect();
+    assert_eq!(
+        members,
+        [Some("new"), Some("C")],
+        "the impl's members in order, the cfg'd-out one gone"
+    );
 }
 
 /// Reduced from the pinned library's core/src/num/mod.rs (`impl u32 { uint_impl! { Self = u32,
@@ -337,18 +422,26 @@ fn a_macro_call_in_an_impl_or_trait_body_writes_its_members() {
     let members = names.members(impls[0].key).unwrap_or(&[]);
     let mut named: Vec<&str> = members.iter().filter_map(|m| m.name).collect();
     named.sort_unstable();
-    assert_eq!(named, ["BITS", "MAX", "MIN", "count_ones", "is_zero", "written"], "every member the calls wrote, beside the written one");
+    assert_eq!(
+        named,
+        ["BITS", "MAX", "MIN", "count_ones", "is_zero", "written"],
+        "every member the calls wrote, beside the written one"
+    );
     let by = |name: &str| members.iter().find(|m| m.name == Some(name)).map(|m| m.written_by);
     assert_eq!(by("written"), Some(None), "a written member names no call");
     let (max, zero) = (by("MAX").flatten(), by("is_zero").flatten());
-    assert!(max.is_some() && zero.is_some() && max != zero, "each member names the call that wrote it: {max:?} {zero:?}");
+    assert!(
+        max.is_some() && zero.is_some() && max != zero,
+        "each member names the call that wrote it: {max:?} {zero:?}"
+    );
     let root = names.root(0);
     let greet = names
         .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Greet"] })
         .unwrap_or_else(|e| panic!("`Greet`: {e}"))
         .def
         .key;
-    let mut provided: Vec<&str> = names.members(greet).unwrap_or(&[]).iter().filter_map(|m| m.name).collect();
+    let mut provided: Vec<&str> =
+        names.members(greet).unwrap_or(&[]).iter().filter_map(|m| m.name).collect();
     provided.sort_unstable();
     assert_eq!(provided, ["bye", "hello", "name"], "the trait's provided methods a call wrote");
 }
@@ -370,7 +463,8 @@ pub struct S;
 impl S { outer! { a b } }
 ";
 
-static INNER_TEXTS: Texts = Texts(&[&[("/user/lib.rs", INNER_USER)], &[("/dep/lib.rs", INNER_DEP)]]);
+static INNER_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", INNER_USER)], &[("/dep/lib.rs", INNER_DEP)]]);
 
 /// The Reference, "Macros By Example", "Hygiene": "Additionally, the `local_inner_macros` key
 /// can be used to automatically prefix all contained macro invocations with `$crate::`." The
@@ -383,7 +477,8 @@ fn a_local_inner_macros_body_calls_its_own_crate_s_macros() {
     let names = resolved(&crates, &INNER_TEXTS);
     let impls = &names.krate(0).tables.impls;
     assert_eq!(impls.len(), 1, "one impl");
-    let mut named: Vec<&str> = names.members(impls[0].key).unwrap_or(&[]).iter().filter_map(|m| m.name).collect();
+    let mut named: Vec<&str> =
+        names.members(impls[0].key).unwrap_or(&[]).iter().filter_map(|m| m.name).collect();
     named.sort_unstable();
     assert_eq!(named, ["a", "b"], "the members the defining crate's helper wrote");
 }
@@ -411,8 +506,13 @@ fn same_crate_local_inner_macros_resolves_at_crate_root_over_submodule_shadow() 
     let names = resolved(&crates, &SAME_CRATE_INNER_TEXTS);
     let impls = &names.krate(0).tables.impls;
     assert_eq!(impls.len(), 1, "one impl");
-    let named: Vec<&str> = names.members(impls[0].key).unwrap_or(&[]).iter().filter_map(|m| m.name).collect();
-    assert_eq!(named, ["from_root"], "same-crate local_inner_macros must resolve at crate root, not submodule shadow");
+    let named: Vec<&str> =
+        names.members(impls[0].key).unwrap_or(&[]).iter().filter_map(|m| m.name).collect();
+    assert_eq!(
+        named,
+        ["from_root"],
+        "same-crate local_inner_macros must resolve at crate root, not submodule shadow"
+    );
 }
 
 /// The pinned library's shape (alloc's `use core::str;` beside `&str` and `str::from_utf8`): a
@@ -446,17 +546,33 @@ fn builtin_type_name_beside_a_module_of_its_name() {
     let names = resolved(&crates, &STR_TEXTS);
     let root = names.root(0);
     let path = |module, ns, segments: &'static [&'static str]| {
-        names.path(module, ns, Written { kind: PathKind::Plain, segments }).unwrap_or_else(|e| panic!("{segments:?}: {e}"))
+        names
+            .path(module, ns, Written { kind: PathKind::Plain, segments })
+            .unwrap_or_else(|e| panic!("{segments:?}: {e}"))
     };
     let ty = path(root, Namespace::Types, &["str"]);
-    assert_eq!((ty.def, ty.consumed), (crate::builtin::builtin_type("str").expect("`str` is built in"), 1), "`&str` beside `use dep::str;`");
+    assert_eq!(
+        (ty.def, ty.consumed),
+        (crate::builtin::builtin_type("str").expect("`str` is built in"), 1),
+        "`&str` beside `use dep::str;`"
+    );
     let call = path(root, Namespace::Values, &["str", "from_utf8"]);
     assert_eq!(call.consumed, 2, "`str::from_utf8` walks through the module");
     assert_eq!(names.crate_of(call.def.key), Some(1), "`str::from_utf8` is dep's fn");
-    let own = names.item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["own"] }).unwrap_or_else(|e| panic!("`own`: {e}"));
+    let own = names
+        .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["own"] })
+        .unwrap_or_else(|e| panic!("`own`: {e}"));
     let shadow = path(own.def.key, Namespace::Types, &["str"]);
-    assert_eq!((shadow.def.kind, names.crate_of(shadow.def.key)), (DefKind::Other, Some(0)), "`struct str;` shadows the built-in");
-    assert_ne!(Some(shadow.def), crate::builtin::builtin_type("str"), "the local struct, not the built-in");
+    assert_eq!(
+        (shadow.def.kind, names.crate_of(shadow.def.key)),
+        (DefKind::Other, Some(0)),
+        "`struct str;` shadows the built-in"
+    );
+    assert_ne!(
+        Some(shadow.def),
+        crate::builtin::builtin_type("str"),
+        "the local struct, not the built-in"
+    );
 }
 
 /// The `uint` crate's `#[doc(hidden)] pub use core as core_;` and its `construct_uint!`
@@ -482,15 +598,23 @@ pub mod ops { pub trait Mul {} }
 const UINT_USER: &str = "#![no_core]
 uint::construct!();
 ";
-static UINT_TEXTS: Texts = Texts(&[&[("/user/lib.rs", UINT_USER)], &[("/uint/lib.rs", UINT)], &[("/base/lib.rs", BASE)]]);
+static UINT_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", UINT_USER)], &[("/uint/lib.rs", UINT)], &[("/base/lib.rs", BASE)]]);
 
 #[test]
 fn a_pub_use_of_a_crate_renamed_is_a_public_re_export() {
-    let crates = [input("user", "/user/lib.rs", &[("uint", 1)]), input("uint", "/uint/lib.rs", &[("base", 2)]), input("base", "/base/lib.rs", &[])];
+    let crates = [
+        input("user", "/user/lib.rs", &[("uint", 1)]),
+        input("uint", "/uint/lib.rs", &[("base", 2)]),
+        input("base", "/base/lib.rs", &[]),
+    ];
     let names = resolved(&crates, &UINT_TEXTS);
     let root = names.root(0);
-    let at = |segments: &'static [&'static str]| names.item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments });
-    let plain = at(&["uint", "base_", "ops", "Mul"]).unwrap_or_else(|e| panic!("`uint::base_::ops::Mul`: {e}"));
+    let at = |segments: &'static [&'static str]| {
+        names.item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments })
+    };
+    let plain = at(&["uint", "base_", "ops", "Mul"])
+        .unwrap_or_else(|e| panic!("`uint::base_::ops::Mul`: {e}"));
     assert_eq!(plain.krate, 2, "`uint::base_::ops::Mul` is base's");
     let made = at(&["Made"]).unwrap_or_else(|e| {
         let errors: Vec<_> = names.krate(0).done.values().map(|d| &d.scope.errors).collect();
@@ -508,7 +632,8 @@ fn a_dependency_not_finished_is_refused_by_name() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
-    let graph = crate::resolve::graph_of(&crates, Sysroot::default()).unwrap_or_else(|e| panic!("the graph: {e}"));
+    let graph = crate::resolve::graph_of(&crates, Sysroot::default())
+        .unwrap_or_else(|e| panic!("the graph: {e}"));
     // Nothing finished: `dep` is not resolved before `user`.
     let finished: [Option<crate::crate_scope::Dep<'_>>; 2] = [None, None];
     let by_prefix = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
@@ -526,7 +651,9 @@ fn a_dependency_not_finished_is_refused_by_name() {
         bump,
     );
     match got {
-        Err(crate::resolve::NamesError::DepNotFinished { krate, name, dep }) => assert_eq!((krate, name, dep), ("user", "dep", "dep")),
+        Err(crate::resolve::NamesError::DepNotFinished { krate, name, dep }) => {
+            assert_eq!((krate, name, dep), ("user", "dep", "dep"))
+        }
         Err(e) => panic!("another refusal: {e}"),
         Ok(_) => panic!("resolved anyway: `dep` left out of user's root"),
     }
@@ -547,7 +674,8 @@ fn raw_ident_macro_call_strips_r_hash_prefix() {
     let mut k = input("k", "/k/src/lib.rs", &[]);
     k.shown_from = "/k/";
     let names = resolved(&[k], &RAW_TEXTS);
-    let scoped = crate::body_macros::Scoped { names: &names, module: names.root(0), prepared: None };
+    let scoped =
+        crate::body_macros::Scoped { names: &names, module: names.root(0), prepared: None };
     for call_path in ["r#try", "crate::r#try", "self::r#try"] {
         if let Err(err) = scoped.resolve(call_path, PathAt::default(), ProcKind::FnLike) {
             panic!("expected raw-ident macro path `{call_path}` to resolve, got {err:?}");

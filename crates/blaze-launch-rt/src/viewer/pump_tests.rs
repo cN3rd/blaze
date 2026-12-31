@@ -6,8 +6,8 @@
 
 use core::time::Duration;
 
-use std::vec::Vec;
 use blaze_sim::{Config as SimConfig, Tape};
+use std::vec::Vec;
 
 use super::*;
 
@@ -30,7 +30,12 @@ impl Ring for Queue {
     }
 
     fn stats(&self) -> RingStats {
-        RingStats { cap: 1024, pushed: self.pushed, popped: self.pushed - self.waiting, ..RingStats::default() }
+        RingStats {
+            cap: 1024,
+            pushed: self.pushed,
+            popped: self.pushed - self.waiting,
+            ..RingStats::default()
+        }
     }
 }
 
@@ -43,7 +48,6 @@ impl Queue {
 
 const MS: Duration = Duration::from_millis(1);
 
-
 fn config() -> Config {
     Config::new(Duration::from_secs(60))
 }
@@ -52,10 +56,17 @@ fn config() -> Config {
 fn with_run(waiting: u64) -> Pump<Queue> {
     let mut pump = Pump::new(config(), Duration::ZERO);
     pump.take_actions();
-    pump.listed(&[Listed { name: "run-a.telem", modified: 1 }, Listed { name: "run-a.meta", modified: 1 }]);
+    pump.listed(&[
+        Listed { name: "run-a.telem", modified: 1 },
+        Listed { name: "run-a.meta", modified: 1 },
+    ]);
     let asked = pump.take_actions();
     assert!(matches!(asked.as_slice(), [Action::Attach { stem }] if stem.as_str() == "run-a"));
-    let meta = RunMeta::parse(Some("pid=7\npackage=demo\nstarted_ms=5\nslot=2:old\nslot=1:a\nslot=2:b\n"), "run-a", 0);
+    let meta = RunMeta::parse(
+        Some("pid=7\npackage=demo\nstarted_ms=5\nslot=2:old\nslot=1:a\nslot=2:b\n"),
+        "run-a",
+        0,
+    );
     pump.attached("run-a", Queue { waiting, pushed: waiting }, meta);
     pump
 }
@@ -79,7 +90,11 @@ fn with_no_viewer_there_is_no_timer() {
     for at in 1..100 {
         pump.advance(MS * at);
     }
-    assert_eq!(frames(pump.take_actions().as_slice()), 0, "nobody watches: nothing is drained or sent");
+    assert_eq!(
+        frames(pump.take_actions().as_slice()),
+        0,
+        "nobody watches: nothing is drained or sent"
+    );
 }
 
 #[test]
@@ -123,9 +138,16 @@ fn the_ring_advancing_sends_one_frame_per_tick() {
     let asked = pump.take_actions();
     let [Action::BroadcastBinary { bytes }] = asked.as_slice() else { panic!("one frame") };
     // `B`, version 1, id length 5, "run-a", padded to 16, then three events.
-    assert_eq!(bytes.as_slice().get(..16), Some(&b"B\x01\x05\x00run-a\x00\x00\x00\x00\x00\x00\x00"[..]));
+    assert_eq!(
+        bytes.as_slice().get(..16),
+        Some(&b"B\x01\x05\x00run-a\x00\x00\x00\x00\x00\x00\x00"[..])
+    );
     assert_eq!(bytes.as_slice().len(), 16 + 3 * EVENT_BYTES);
-    assert_eq!(bytes.as_slice().get(16..24), Some(&10u64.to_le_bytes()[..]), "the first event after the backlog");
+    assert_eq!(
+        bytes.as_slice().get(16..24),
+        Some(&10u64.to_le_bytes()[..]),
+        "the first event after the backlog"
+    );
     assert_eq!(pump.next_deadline(), Some(TICK * 2));
     // A full drain ticks again at once.
     if let Some(run) = pump.runs.get_mut(0) {
@@ -171,7 +193,9 @@ fn directory_events_read_the_runs_list_once() {
     pump.listed(&[Listed { name: "b.build.json", modified: 9 }]);
     let asked = pump.take_actions();
     assert_eq!(listings(asked.as_slice()), 0, "nothing changed since: no listing");
-    assert!(matches!(asked.as_slice(), [Action::ReadBuild { name, modified: 9 }] if name.as_str() == "b.build.json"));
+    assert!(
+        matches!(asked.as_slice(), [Action::ReadBuild { name, modified: 9 }] if name.as_str() == "b.build.json")
+    );
     pump.build_read("b.build.json", 9, br#"{"id":"b"}"#);
     // The same listing again reads nothing; a newer build is read.
     pump.dir_changed();
@@ -192,7 +216,11 @@ fn a_listing_reserves_build_slots_and_broadcasts_only_the_final_snapshots() {
     ]);
     assert!(matches!(
         pump.take_actions().as_slice(),
-        [Action::ReadBuild { .. }, Action::ReadBuild { .. }, Action::Report { error: PumpError::TooManyBuilds { .. } }]
+        [
+            Action::ReadBuild { .. },
+            Action::ReadBuild { .. },
+            Action::Report { error: PumpError::TooManyBuilds { .. } }
+        ]
     ));
     pump.dir_changed();
     assert!(matches!(pump.take_actions().as_slice(), [Action::ListDir]));
@@ -215,7 +243,9 @@ fn a_listing_reserves_build_slots_and_broadcasts_only_the_final_snapshots() {
     }
     let actions = pump.take_actions();
     assert_eq!(actions.as_slice().len(), 3, "two starts and one runs snapshot");
-    assert!(matches!(actions.as_slice().last(), Some(Action::BroadcastText { text }) if text.as_str() == pump.runs_json().as_str()));
+    assert!(
+        matches!(actions.as_slice().last(), Some(Action::BroadcastText { text }) if text.as_str() == pump.runs_json().as_str())
+    );
 }
 
 #[test]
@@ -227,7 +257,13 @@ fn a_long_wait_does_not_backdate_exit_or_idle_expiry() {
     pump.exited(7);
     pump.advance(wake);
     assert_eq!(pump.next_deadline(), Some(wake + config().collect_after));
-    assert!(!pump.take_actions().as_slice().iter().any(|action| matches!(action, Action::Remove { .. } | Action::Stop)));
+    assert!(
+        !pump
+            .take_actions()
+            .as_slice()
+            .iter()
+            .any(|action| matches!(action, Action::Remove { .. } | Action::Stop))
+    );
     pump.advance(wake + config().collect_after);
     assert_eq!(pump.next_deadline(), Some(wake + config().idle_expiry));
 }
@@ -247,7 +283,12 @@ fn an_exit_ends_the_run_and_idle_stops_the_viewer() {
     // between.
     assert_eq!(pump.next_deadline(), Some(Duration::from_secs(15)));
     pump.advance(Duration::from_secs(15));
-    assert!(pump.take_actions().as_slice().iter().any(|action| matches!(action, Action::Remove { stem } if stem.as_str() == "run-a")));
+    assert!(
+        pump.take_actions()
+            .as_slice()
+            .iter()
+            .any(|action| matches!(action, Action::Remove { stem } if stem.as_str() == "run-a"))
+    );
     assert_eq!(pump.next_deadline(), Some(MS + Duration::from_secs(60)));
     pump.advance(MS + Duration::from_secs(60));
     assert!(pump.take_actions().as_slice().iter().any(|action| matches!(action, Action::Stop)));
@@ -313,7 +354,9 @@ fn history(tape: &Tape) {
                 1 => {
                     if !conns.as_slice().is_empty() {
                         let len = conns.as_slice().len();
-                        let at = usize::try_from(tape.below(u64::try_from(len).unwrap_or(1), "who")).unwrap_or(0);
+                        let at =
+                            usize::try_from(tape.below(u64::try_from(len).unwrap_or(1), "who"))
+                                .unwrap_or(0);
                         let conn = conns.swap_remove(at.min(len - 1));
                         pump.viewer_left(conn);
                     }
@@ -327,7 +370,9 @@ fn history(tape: &Tape) {
                 }
                 3 => {
                     if pids > 0 {
-                        pump.exited(u32::try_from(tape.below(u64::from(pids), "pid")).unwrap_or(0) + 1);
+                        pump.exited(
+                            u32::try_from(tape.below(u64::from(pids), "pid")).unwrap_or(0) + 1,
+                        );
                     }
                 }
                 4 => {
@@ -343,7 +388,11 @@ fn history(tape: &Tape) {
                 }
             }
             let watched = pump.viewers() > 0 && pump.runs.iter().any(|run| !run.ended);
-            assert_eq!(pump.ticking(), watched, "the timer is armed exactly while a viewer watches a run");
+            assert_eq!(
+                pump.ticking(),
+                watched,
+                "the timer is armed exactly while a viewer watches a run"
+            );
             if let Some(at) = pump.next_deadline() {
                 assert!(at >= now, "no deadline is before the clock");
             }

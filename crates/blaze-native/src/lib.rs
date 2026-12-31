@@ -25,13 +25,13 @@
 extern crate alloc;
 
 pub mod ar;
-pub mod elf;
-pub mod macho;
-pub mod object;
 pub mod descriptor;
+pub mod elf;
 pub mod image;
 pub mod layout;
 pub mod libraries;
+pub mod macho;
+pub mod object;
 pub mod resolve;
 pub mod synthetic;
 pub mod tbd;

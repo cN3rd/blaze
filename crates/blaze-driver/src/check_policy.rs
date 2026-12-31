@@ -10,7 +10,12 @@
 /// - Body/lint errors with zero task failures (`errors > 0 && failures == 0`) stop `build`
 ///   (`stop_on_errors = true`), while `run` and `test` continue to D151's call gate
 ///   (`stop_on_errors = false`) so uncalled broken bodies do not block clean runs/tests.
-pub const fn check_blocks_start(errors: u32, failures: u32, status: u8, stop_on_errors: bool) -> Option<u8> {
+pub const fn check_blocks_start(
+    errors: u32,
+    failures: u32,
+    status: u8,
+    stop_on_errors: bool,
+) -> Option<u8> {
     if failures > 0 || (stop_on_errors && errors > 0) {
         Some(if status == 0 { 1 } else { status })
     } else {
@@ -23,7 +28,12 @@ pub fn jit_rejection(errors: u32, failures: u32, status: u8) -> Option<u8> {
 }
 
 /// Coverage dominates freshness. Serial is only a tie-breaker within a checkout.
-pub fn fallback_rank(requested: usize, overlap: usize, current: bool, serial: u64) -> (bool, usize, bool, u64) {
+pub fn fallback_rank(
+    requested: usize,
+    overlap: usize,
+    current: bool,
+    serial: u64,
+) -> (bool, usize, bool, u64) {
     (requested != 0 && overlap == requested, overlap, current, serial)
 }
 

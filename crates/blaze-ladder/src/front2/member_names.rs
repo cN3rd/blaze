@@ -62,13 +62,18 @@ pub(super) fn may_declare<'n, S: NamesSource<'n>>(names: S, owner: LibKey, name:
 /// Like [`may_declare`], for trait/impl `assoc_item` lookup (`world_items.rs`): also admits a
 /// trait delegation `impl Trait for T by <expr>` whose forwarding methods are synthesized when
 /// the impl head is lowered rather than written as explicit member rows.
-pub(super) fn may_declare_assoc<'n, S: NamesSource<'n>>(names: S, owner: LibKey, name: Name) -> bool {
+pub(super) fn may_declare_assoc<'n, S: NamesSource<'n>>(
+    names: S,
+    owner: LibKey,
+    name: Name,
+) -> bool {
     if may_declare(names, owner, name) {
         return true;
     }
     if names.detail_of(owner) == Some(ItemDetail::Impl) {
         if let Some(item_text) = names.signature_text_of(owner) {
-            let edition = names.crate_of(owner).and_then(|c| names.edition_of(c)).unwrap_or(Edition::E2024);
+            let edition =
+                names.crate_of(owner).and_then(|c| names.edition_of(c)).unwrap_or(Edition::E2024);
             let header = item_text.impl_header.unwrap_or(item_text.text);
             if blaze_zir::impl_delegate_expr(header, edition).is_some() {
                 return true;

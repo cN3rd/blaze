@@ -9,11 +9,10 @@
 //!    functions): concrete diverging subtrees touching only concrete `Copy` locals are outlined
 //!    1× across all `T`.
 
-
 use alloc::vec::Vec as CapVec;
 use blaze_typeck::{
-    AdjustKind, BodyView, Checked, Def, Expr, ExprId, FnPtrHeader, FnSig, ItemKey, List,
-    PNode, PTy, PTys, Pat, PatId, PortableTys, StableHasher, Stmt, StructBase,
+    AdjustKind, BodyView, Checked, Def, Expr, ExprId, FnPtrHeader, FnSig, ItemKey, List, PNode,
+    PTy, PTys, Pat, PatId, PortableTys, StableHasher, Stmt, StructBase,
 };
 
 use crate::checked_lookup::{adjustments, expr_def};
@@ -85,19 +84,37 @@ fn is_concrete(tys: PTys<'_>, mut ty: PTy, owner: ItemKey) -> bool {
             {
                 return false;
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-            | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_)
-            | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-            | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..)
-            | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Coroutine { .. }
-            | PNode::ConstValue { .. } | PNode::Dynamic(_) | PNode::ExTrait(..)
-            | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {}
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Union(_)
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Slice(_)
+            | PNode::Pat(..)
+            | PNode::Adt(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Closure { .. }
+            | PNode::Coroutine { .. }
+            | PNode::ConstValue { .. }
+            | PNode::Dynamic(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => {}
         }
         let start = pending.len();
-        let children = {  each_child_cap(tys, node, &mut pending) };
-        if children.is_err()
-            || pending.iter().skip(start).any(|child| child.0 >= ty.0)
-        {
+        let children = { each_child_cap(tys, node, &mut pending) };
+        if children.is_err() || pending.iter().skip(start).any(|child| child.0 >= ty.0) {
             return false;
         }
         if pending.is_empty() {
@@ -228,12 +245,15 @@ pub(crate) fn lower_region(
     let plan = plan_mono_outlines(exec, sig, &OutlineOpts::for_generic(generic_count))?;
     let region = plan
         .regions()
-        .get(usize::try_from(target.region_index).map_err(|_| malformed("an oversized region index"))?)
+        .get(
+            usize::try_from(target.region_index)
+                .map_err(|_| malformed("an oversized region index"))?,
+        )
         .ok_or_else(|| malformed("a monomorphic outlined region index past the plan"))?;
     if region.key != target.region_key {
         return Err(malformed("a monomorphic outlined region with a mismatched key"));
     }
-    let (mut params, mut inputs) = { 
+    let (mut params, mut inputs) = {
         (
             CapVec::with_capacity(region.live_ins().len()),
             CapVec::with_capacity(region.live_ins().len()),
@@ -242,21 +262,14 @@ pub(crate) fn lower_region(
     let checked_types = checked.types.view();
     let mut signature_types = PortableTys::new();
     for live in region.live_ins() {
-        let input = copy_written(
-            checked_types,
-            live.ty,
-            &[],
-            body,
-            &mut signature_types,
-        )?;
-        { 
+        let input = copy_written(checked_types, live.ty, &[], body, &mut signature_types)?;
+        {
             params.push(live.pat);
             inputs.push(input);
         }
     }
     let output_types = if region.ret_from_sig { sig.types } else { checked_types };
-    let output =
-        copy_written(output_types, region.ret_ty, &[], body, &mut signature_types)?;
+    let output = copy_written(output_types, region.ret_ty, &[], body, &mut signature_types)?;
     let outline_sig = FnSig {
         fn_mode: sig.fn_mode,
         parent_count: 0,
@@ -296,18 +309,17 @@ pub(crate) fn lower_region(
                     .checked_sub(split)
                     .ok_or_else(|| malformed("an outlined suffix past its statement list"))?,
             };
-            {  suffix_exprs.extend_from_slice(body.exprs); }
-            *suffix_exprs.get_mut(block.ix()).ok_or_else(|| malformed("a missing suffix block"))? =
+            {
+                suffix_exprs.extend_from_slice(body.exprs);
+            }
+            *suffix_exprs
+                .get_mut(block.ix())
+                .ok_or_else(|| malformed("a missing suffix block"))? =
                 Expr::Block { stmts, tail, scope };
             (block, suffix_exprs.as_slice())
         }
     };
-    let outline = BodyView {
-        params: &params,
-        root,
-        exprs,
-        ..*body
-    };
+    let outline = BodyView { params: &params, root, exprs, ..*body };
     let entry = crate::mono_outline_instance(target, subst.ground)?;
     let helper = crate::exec_body(&outline, checked)?;
     let mut air = crate::body_lower::lower_checked_direct(
@@ -346,7 +358,6 @@ pub fn plan_mono_outlines(
     sig: &FnSig<'_>,
     opts: &OutlineOpts<'_>,
 ) -> Result<MonoOutlinePlan, BuildError> {
-
     let body = &exec.body();
     let checked = exec.checked();
     if opts.generic_param_count == 0
@@ -364,26 +375,27 @@ pub fn plan_mono_outlines(
     let n_pats = body.pats.len();
     let tys = checked.types.view();
     let owner = body.owner;
-    let mut reflection_items = { 
-        <[_]>::to_vec(opts.reflection_items)
-    };
+    let mut reflection_items = { <[_]>::to_vec(opts.reflection_items) };
     reflection_items.as_mut_slice().sort_unstable();
 
     // 1. Precompute concreteness & trivial-Copy for every `PatId`'s local type.
-    let mut pat_concrete = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
-    let mut pat_copy = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
-    let mut pat_simple_bind = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+    let mut pat_concrete = { CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+    let mut pat_copy = { CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+    let mut pat_simple_bind = { CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
 
     for (i, &pat) in body.pats.iter().enumerate() {
         if checked.pat_ty.get(i).map_or(false, |&ty| is_concrete(tys, ty, owner)) {
-            let Some(flag) = pat_concrete.get_mut(i) else { return Ok(MonoOutlinePlan::empty_in()) };
+            let Some(flag) = pat_concrete.get_mut(i) else {
+                return Ok(MonoOutlinePlan::empty_in());
+            };
             *flag = 1;
         }
         let Pat::Bind { ann, sub: None, .. } = pat else { continue };
         let Some(&lty) = checked.local_ty.get(i) else { continue };
         if ann.by_ref.is_none() && is_concrete(tys, lty, owner) {
             let copy = crate::body_lower::place::is_copy_pty(tys, lty, None)?;
-            let (Some(simple), Some(is_copy)) = (pat_simple_bind.get_mut(i), pat_copy.get_mut(i)) else {
+            let (Some(simple), Some(is_copy)) = (pat_simple_bind.get_mut(i), pat_copy.get_mut(i))
+            else {
                 return Ok(MonoOutlinePlan::empty_in());
             };
             *simple = 1;
@@ -392,14 +404,14 @@ pub fn plan_mono_outlines(
     }
 
     // 2. Build postorder of expressions reachable from `body.root` (iterative, zero recursion).
-    let mut visited = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
-    let mut postorder = { 
-        CapVec::with_capacity(n_exprs)
-    };
+    let mut visited = { CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
+    let mut postorder = { CapVec::with_capacity(n_exprs) };
     let mut stack = CapVec::<(ExprId, bool)>::new();
     let mut children = CapVec::<ExprId>::new();
     if body.root.ix() < n_exprs {
-        {  stack.push((body.root, false)); }
+        {
+            stack.push((body.root, false));
+        }
     }
     while let Some((e, expanded)) = stack.pop() {
         let ix = e.ix();
@@ -407,19 +419,27 @@ pub fn plan_mono_outlines(
             return Ok(MonoOutlinePlan::empty_in());
         };
         if expanded {
-            {  postorder.push(e); }
+            {
+                postorder.push(e);
+            }
             continue;
         }
         if *seen != 0 {
             continue;
         }
         *seen = 1;
-        {  stack.push((e, true)); }
+        {
+            stack.push((e, true));
+        }
         children.clear();
-        {  collect_expr_children(body, expr, &mut children); }
+        {
+            collect_expr_children(body, expr, &mut children);
+        }
         for &c in children.iter().rev() {
             if visited.get(c.ix()) == Some(&0) {
-                {  stack.push((c, false)); }
+                {
+                    stack.push((c, false));
+                }
             }
         }
     }
@@ -427,26 +447,30 @@ pub fn plan_mono_outlines(
     // 3. Bottom-up pass over `postorder`: compute per-expression concreteness, AST node count,
     //    `has_return`, `has_break_or_continue`, and record `borrowed_pats` / `mutated_pats` /
     //    `moved_in_branch_pats`.
-    let mut expr_concrete = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
-    let mut expr_size = {  CapVec::from_iter(core::iter::repeat_n(0u32, n_exprs)) };
-    let mut expr_has_return = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
+    let mut expr_concrete = { CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
+    let mut expr_size = { CapVec::from_iter(core::iter::repeat_n(0u32, n_exprs)) };
+    let mut expr_has_return = { CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
 
-    let mut pat_borrowed = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
-    let mut pat_mutated = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
-    let mut roots = {  CapVec::from_iter(core::iter::repeat_n(None, n_exprs)) };
+    let mut pat_borrowed = { CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+    let mut pat_mutated = { CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+    let mut roots = { CapVec::from_iter(core::iter::repeat_n(None, n_exprs)) };
 
     for &e in postorder.iter() {
         let ix = e.ix();
         let Some(&expr) = body.exprs.get(ix) else { return Ok(MonoOutlinePlan::empty_in()) };
 
         // Record address-taken & mutated locals across the body.
-        if record_pat_effects(&mut roots, checked, e, expr, &mut pat_borrowed, &mut pat_mutated).is_none() {
+        if record_pat_effects(&mut roots, checked, e, expr, &mut pat_borrowed, &mut pat_mutated)
+            .is_none()
+        {
             return Ok(MonoOutlinePlan::empty_in());
         }
 
         // Compute children stats.
         children.clear();
-        {  collect_expr_children(body, expr, &mut children); }
+        {
+            collect_expr_children(body, expr, &mut children);
+        }
         let mut size = 1u32;
         let mut kids_concrete = true;
         let mut has_ret = matches!(expr, Expr::Return { .. });
@@ -472,21 +496,14 @@ pub fn plan_mono_outlines(
         *returns = u8::from(has_ret);
 
         if kids_concrete
-            && is_expr_own_concrete(
-                body,
-                checked,
-                e,
-                expr,
-                &pat_concrete,
-                &reflection_items,
-            )
+            && is_expr_own_concrete(body, checked, e, expr, &pat_concrete, &reflection_items)
         {
             *concrete = 1;
         }
     }
 
     let mut plan = MonoOutlinePlan::empty_in();
-    let mut covered = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
+    let mut covered = { CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
 
     // 4. Candidate 1: Root block concrete suffix (`fn f<P: ...>(p: P, ...) { let x = p.as_ref(); <suffix> }`).
     let sig_output_concrete = is_concrete(sig.types, sig.output, owner);
@@ -530,10 +547,12 @@ pub fn plan_mono_outlines(
             // Try `split`, advancing forward if live-in or drop-order rules reject an earlier split.
             for split in (split..=stmt_ids.len()).take(MAX_REGION_PROBES) {
                 // Must have at least one statement or a non-empty tail, and enough concrete work.
-                let (Some(prefix), Some(suffix)) = (stmt_ids.get(..split), stmt_ids.get(split..)) else {
+                let (Some(prefix), Some(suffix)) = (stmt_ids.get(..split), stmt_ids.get(split..))
+                else {
                     return Ok(MonoOutlinePlan::empty_in());
                 };
-                let mut suffix_exprs = tail.and_then(|t| expr_size.get(t.ix()).copied()).unwrap_or(0);
+                let mut suffix_exprs =
+                    tail.and_then(|t| expr_size.get(t.ix()).copied()).unwrap_or(0);
                 for &sid in suffix {
                     suffix_exprs =
                         suffix_exprs.saturating_add(stmt_expr_size(body, sid, &expr_size));
@@ -543,9 +562,9 @@ pub fn plan_mono_outlines(
                 }
 
                 // Ensure any `break`/`continue` in the suffix targets a loop/block INSIDE the suffix.
-                let mut suffix_set = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
-                let mut suffix_declared = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
-                let mut suffix_used = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+                let mut suffix_set = { CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
+                let mut suffix_declared = { CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+                let mut suffix_used = { CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
                 mark_suffix_sets(
                     body,
                     suffix,
@@ -582,7 +601,8 @@ pub fn plan_mono_outlines(
                         &live_ins,
                         sig.output,
                         true,
-                    )? else {
+                    )?
+                    else {
                         continue;
                     };
                     for (flag, &included) in covered.iter_mut().zip(suffix_set.iter()) {
@@ -590,16 +610,21 @@ pub fn plan_mono_outlines(
                     }
                     plan.stats.outlined_regions += 1;
                     plan.stats.total_exprs_outlined += suffix_exprs;
-                    {  plan.regions.push(MonoRegion {
-                        index: region_index,
-                        key,
-                        kind: MonoRegionKind::BlockSuffix { block: body.root, split_stmt: split },
-                        live_ins,
-                        ret_ty: sig.output,
-                        ret_from_sig: true,
-                        expr_count: suffix_exprs,
-                        is_cold_suffix: false,
-                    }); }
+                    {
+                        plan.regions.push(MonoRegion {
+                            index: region_index,
+                            key,
+                            kind: MonoRegionKind::BlockSuffix {
+                                block: body.root,
+                                split_stmt: split,
+                            },
+                            live_ins,
+                            ret_ty: sig.output,
+                            ret_from_sig: true,
+                            expr_count: suffix_exprs,
+                            is_cold_suffix: false,
+                        });
+                    }
                     break;
                 }
             }
@@ -635,9 +660,9 @@ pub fn plan_mono_outlines(
         probes += 1;
         // No outer adjustments on `e` (e.g., if `e` has `NeverToAny`, we outline `e` itself and
         // lowering preserves the `NeverToAny` adjustment).
-        let mut sub_set = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
-        let mut sub_declared = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
-        let mut sub_used = {  CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+        let mut sub_set = { CapVec::from_iter(core::iter::repeat_n(0u8, n_exprs)) };
+        let mut sub_declared = { CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
+        let mut sub_used = { CapVec::from_iter(core::iter::repeat_n(0u8, n_pats)) };
         mark_expr_sets(body, e, &mut sub_set, &mut sub_declared, &mut sub_used);
 
         if !targets_contained(body, &sub_set) {
@@ -662,7 +687,9 @@ pub fn plan_mono_outlines(
             let (Ok(id), Some(&ty)) = (u32::try_from(p), checked.local_ty.get(p)) else {
                 return Ok(MonoOutlinePlan::empty_in());
             };
-            {  live_ins.push(LiveIn { pat: PatId(id), ty, is_copy: true }); }
+            {
+                live_ins.push(LiveIn { pat: PatId(id), ty, is_copy: true });
+            }
             if !matches!(u32::try_from(live_ins.len()), Ok(len) if len <= opts.max_live_ins) {
                 ok = false;
                 break;
@@ -683,7 +710,8 @@ pub fn plan_mono_outlines(
             &live_ins,
             ety,
             false,
-        )? else {
+        )?
+        else {
             continue;
         };
         for (flag, &included) in covered.iter_mut().zip(sub_set.iter()) {
@@ -691,17 +719,20 @@ pub fn plan_mono_outlines(
         }
         plan.stats.outlined_regions += 1;
         plan.stats.cold_regions += 1;
-        plan.stats.total_exprs_outlined = plan.stats.total_exprs_outlined.saturating_add(expr_count);
-        {  plan.regions.push(MonoRegion {
-            index: region_index,
-            key,
-            kind: MonoRegionKind::ColdExpr { expr: e },
-            live_ins,
-            ret_ty: ety,
-            ret_from_sig: false,
-            expr_count,
-            is_cold_suffix: true,
-        }); }
+        plan.stats.total_exprs_outlined =
+            plan.stats.total_exprs_outlined.saturating_add(expr_count);
+        {
+            plan.regions.push(MonoRegion {
+                index: region_index,
+                key,
+                kind: MonoRegionKind::ColdExpr { expr: e },
+                live_ins,
+                ret_ty: ety,
+                ret_from_sig: false,
+                expr_count,
+                is_cold_suffix: true,
+            });
+        }
     }
 
     Ok(plan)
@@ -830,15 +861,42 @@ pub(crate) fn visit_extended_place(
             | Expr::Field { base: inner, .. }
             | Expr::TupleField { base: inner, .. }
             | Expr::Index { base: inner, .. } => inner,
-            Expr::Unary { op: blaze_typeck::UnOp::Neg | blaze_typeck::UnOp::Not, .. } | Expr::Missing
-            | Expr::Lit(_) | Expr::Local(_) | Expr::Path(_) | Expr::Block { .. } | Expr::If { .. }
-            | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. } | Expr::Break { .. }
-            | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
-            | Expr::MethodCall { .. } | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. }
-            | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-            | Expr::Struct { .. } | Expr::Record { .. } | Expr::Closure { .. } | Expr::FormatArgs { .. }
-            | Expr::Await(_) | Expr::Do(_) | Expr::Defer(_) | Expr::AsyncBlock { .. } | Expr::Underscore
-            | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. }
+            Expr::Unary { op: blaze_typeck::UnOp::Neg | blaze_typeck::UnOp::Not, .. }
+            | Expr::Missing
+            | Expr::Lit(_)
+            | Expr::Local(_)
+            | Expr::Path(_)
+            | Expr::Block { .. }
+            | Expr::If { .. }
+            | Expr::Let { .. }
+            | Expr::Match { .. }
+            | Expr::Loop { .. }
+            | Expr::Break { .. }
+            | Expr::Continue { .. }
+            | Expr::Return { .. }
+            | Expr::Become { .. }
+            | Expr::Call { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Binary { .. }
+            | Expr::Assign { .. }
+            | Expr::AssignOp { .. }
+            | Expr::Cast { .. }
+            | Expr::Tuple { .. }
+            | Expr::Array { .. }
+            | Expr::Repeat { .. }
+            | Expr::Struct { .. }
+            | Expr::Record { .. }
+            | Expr::Closure { .. }
+            | Expr::FormatArgs { .. }
+            | Expr::Await(_)
+            | Expr::Do(_)
+            | Expr::Defer(_)
+            | Expr::AsyncBlock { .. }
+            | Expr::Underscore
+            | Expr::OffsetOf { .. }
+            | Expr::RawRef { .. }
+            | Expr::OutRef { .. }
+            | Expr::ConstBlock { .. }
             | Expr::Asm { .. } => return Some(false),
         };
     }
@@ -849,8 +907,7 @@ fn is_break_target(body: &BodyView<'_>, block: ExprId) -> bool {
     body.exprs.iter().any(|&ex| matches!(ex, Expr::Break { target, .. } if target == block))
 }
 
-fn collect_expr_children(body: &BodyView<'_>, expr: Expr, out: &mut CapVec<ExprId>)
-{
+fn collect_expr_children(body: &BodyView<'_>, expr: Expr, out: &mut CapVec<ExprId>) {
     let result = visit_expr_children(body, expr, |child| {
         out.push(child);
         Ok::<(), core::convert::Infallible>(())
@@ -862,7 +919,9 @@ fn collect_expr_children(body: &BodyView<'_>, expr: Expr, out: &mut CapVec<ExprI
 }
 
 pub(crate) fn visit_expr_children<E>(
-    body: &BodyView<'_>, expr: Expr, mut visit: impl FnMut(ExprId) -> Result<(), E>,
+    body: &BodyView<'_>,
+    expr: Expr,
+    mut visit: impl FnMut(ExprId) -> Result<(), E>,
 ) -> Result<(), E> {
     match expr {
         Expr::Missing
@@ -996,8 +1055,10 @@ fn record_pat_effects(
     // an invalid edge or cycle, distinct from a known non-local place.
     let root = if let Expr::Local(p) = expr {
         Some(p)
-    } else if let Expr::Paren(x) | Expr::Field { base: x, .. }
-        | Expr::TupleField { base: x, .. } | Expr::Index { base: x, .. } = expr
+    } else if let Expr::Paren(x)
+    | Expr::Field { base: x, .. }
+    | Expr::TupleField { base: x, .. }
+    | Expr::Index { base: x, .. } = expr
     {
         roots.get(x.ix()).copied().flatten()?
     } else {
@@ -1012,10 +1073,7 @@ fn record_pat_effects(
     };
     // Adjustments taking a borrow/raw-borrow of `e` (e.g. method autoref `p.as_ref()`).
     for &kind in adjustments(checked, e).kinds() {
-        if matches!(
-            kind,
-            AdjustKind::Borrow { .. } | AdjustKind::Deref { overloaded: Some(_) }
-        ) {
+        if matches!(kind, AdjustKind::Borrow { .. } | AdjustKind::Deref { overloaded: Some(_) }) {
             mark(e, pat_borrowed)?;
         }
         if matches!(
@@ -1040,15 +1098,43 @@ fn record_pat_effects(
         Expr::Assign { lhs, .. } | Expr::AssignOp { lhs, .. } => {
             mark(lhs, pat_mutated)?;
         }
-        Expr::Missing | Expr::Lit(_) | Expr::Local(_) | Expr::Path(_) | Expr::Paren(_)
-        | Expr::Block { .. } | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. }
-        | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. }
-        | Expr::Become { .. } | Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Field { .. }
-        | Expr::TupleField { .. } | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Cast { .. }
-        | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. } | Expr::Struct { .. }
-        | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. } | Expr::FormatArgs { .. }
-        | Expr::Await(_) | Expr::Do(_) | Expr::Defer(_) | Expr::AsyncBlock { .. } | Expr::Underscore
-        | Expr::OffsetOf { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => {}
+        Expr::Missing
+        | Expr::Lit(_)
+        | Expr::Local(_)
+        | Expr::Path(_)
+        | Expr::Paren(_)
+        | Expr::Block { .. }
+        | Expr::If { .. }
+        | Expr::Let { .. }
+        | Expr::Match { .. }
+        | Expr::Loop { .. }
+        | Expr::Break { .. }
+        | Expr::Continue { .. }
+        | Expr::Return { .. }
+        | Expr::Become { .. }
+        | Expr::Call { .. }
+        | Expr::MethodCall { .. }
+        | Expr::Field { .. }
+        | Expr::TupleField { .. }
+        | Expr::Unary { .. }
+        | Expr::Binary { .. }
+        | Expr::Cast { .. }
+        | Expr::Tuple { .. }
+        | Expr::Array { .. }
+        | Expr::Repeat { .. }
+        | Expr::Struct { .. }
+        | Expr::Record { .. }
+        | Expr::Index { .. }
+        | Expr::Closure { .. }
+        | Expr::FormatArgs { .. }
+        | Expr::Await(_)
+        | Expr::Do(_)
+        | Expr::Defer(_)
+        | Expr::AsyncBlock { .. }
+        | Expr::Underscore
+        | Expr::OffsetOf { .. }
+        | Expr::ConstBlock { .. }
+        | Expr::Asm { .. } => {}
     }
     Some(())
 }
@@ -1122,12 +1208,30 @@ fn is_expr_own_concrete(
                 }
             }
         }
-        Expr::Lit(_) | Expr::Path(_) | Expr::Paren(_) | Expr::If { .. }
-        | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. }
-        | Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. }
-        | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. }
-        | Expr::Ref { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Struct { .. }
-        | Expr::Record { .. } | Expr::Index { .. } | Expr::Underscore | Expr::RawRef { .. }
+        Expr::Lit(_)
+        | Expr::Path(_)
+        | Expr::Paren(_)
+        | Expr::If { .. }
+        | Expr::Loop { .. }
+        | Expr::Break { .. }
+        | Expr::Continue { .. }
+        | Expr::Return { .. }
+        | Expr::Call { .. }
+        | Expr::MethodCall { .. }
+        | Expr::Field { .. }
+        | Expr::TupleField { .. }
+        | Expr::Unary { .. }
+        | Expr::Binary { .. }
+        | Expr::Assign { .. }
+        | Expr::AssignOp { .. }
+        | Expr::Ref { .. }
+        | Expr::Tuple { .. }
+        | Expr::Array { .. }
+        | Expr::Struct { .. }
+        | Expr::Record { .. }
+        | Expr::Index { .. }
+        | Expr::Underscore
+        | Expr::RawRef { .. }
         | Expr::OutRef { .. } => {}
     }
 
@@ -1168,8 +1272,14 @@ fn is_expr_own_concrete(
         match def {
             Def::TyParam(_) | Def::SelfTy => return false,
             Def::Fn(k) if reflection_items.binary_search(&k).is_ok() => return false,
-            Def::Fn(_) | Def::Const(_) | Def::Static(..) | Def::Ctor { .. } | Def::Adt(_)
-            | Def::Trait(_) | Def::Prim(_) | Def::Alias(_) => {}
+            Def::Fn(_)
+            | Def::Const(_)
+            | Def::Static(..)
+            | Def::Ctor { .. }
+            | Def::Adt(_)
+            | Def::Trait(_)
+            | Def::Prim(_)
+            | Def::Alias(_) => {}
         }
     }
     if checked.const_args_of(e).is_some() {
@@ -1179,11 +1289,7 @@ fn is_expr_own_concrete(
     true
 }
 
-fn list_concrete(
-    tys: PTys<'_>,
-    list: blaze_typeck::List,
-    owner: ItemKey,
-) -> bool {
+fn list_concrete(tys: PTys<'_>, list: blaze_typeck::List, owner: ItemKey) -> bool {
     if list.len == 0 {
         return true;
     }
@@ -1205,7 +1311,9 @@ fn pat_tree_concrete(
     pat_concrete: &[u8],
 ) -> bool {
     let mut stack = CapVec::<PatId>::new();
-    {  stack.push(root); }
+    {
+        stack.push(root);
+    }
     while let Some(p) = stack.pop() {
         let ix = p.ix();
         if pat_concrete.get(ix) != Some(&1) {
@@ -1220,10 +1328,12 @@ fn pat_tree_concrete(
             Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
             Pat::Bind { sub, .. } => {
                 if let Some(s) = sub {
-                    {  stack.push(s); }
+                    {
+                        stack.push(s);
+                    }
                 }
             }
-            Pat::Ref { inner, .. } => {  stack.push(inner) },
+            Pat::Ref { inner, .. } => stack.push(inner),
             Pat::Tuple { elems, .. }
             | Pat::TupleStruct { elems, .. }
             | Pat::Or { alts: elems }
@@ -1231,22 +1341,30 @@ fn pat_tree_concrete(
                 let Some(list) = crate::checked_lookup::list(body.pat_lists, elems) else {
                     return false;
                 };
-                {  stack.extend_from_slice(list); }
+                {
+                    stack.extend_from_slice(list);
+                }
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                 let Some(list) = crate::checked_lookup::list(body.field_pats, fields) else {
                     return false;
                 };
                 for fp in list {
-                    {  stack.push(fp.pat); }
+                    {
+                        stack.push(fp.pat);
+                    }
                 }
             }
             Pat::Range { lo, hi, .. } => {
                 if let Some(l) = lo {
-                    {  stack.push(l); }
+                    {
+                        stack.push(l);
+                    }
                 }
                 if let Some(h) = hi {
-                    {  stack.push(h); }
+                    {
+                        stack.push(h);
+                    }
                 }
             }
         }
@@ -1289,13 +1407,11 @@ fn stmt_expr_size(body: &BodyView<'_>, sid: blaze_typeck::StmtId, expr_size: &[u
     }
 }
 
-fn mark_pat_declared(
-    body: &BodyView<'_>,
-    root: PatId,
-    declared: &mut [u8],
-) {
+fn mark_pat_declared(body: &BodyView<'_>, root: PatId, declared: &mut [u8]) {
     let mut stack = CapVec::<PatId>::new();
-    {  stack.push(root); }
+    {
+        stack.push(root);
+    }
     while let Some(p) = stack.pop() {
         let ix = p.ix();
         let Some(&pat) = body.pats.get(ix) else { continue };
@@ -1305,34 +1421,49 @@ fn mark_pat_declared(
                     *flag = 1;
                 }
                 if let Some(s) = sub {
-                    {  stack.push(s); }
+                    {
+                        stack.push(s);
+                    }
                 }
             }
-            Pat::Ref { inner, .. } => {  stack.push(inner) },
+            Pat::Ref { inner, .. } => stack.push(inner),
             Pat::Tuple { elems, .. }
             | Pat::TupleStruct { elems, .. }
             | Pat::Or { alts: elems }
             | Pat::Slice { elems, .. } => {
                 if let Some(list) = crate::checked_lookup::list(body.pat_lists, elems) {
-                    {  stack.extend_from_slice(list); }
+                    {
+                        stack.extend_from_slice(list);
+                    }
                 }
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                 if let Some(list) = crate::checked_lookup::list(body.field_pats, fields) {
                     for fp in list {
-                        {  stack.push(fp.pat); }
+                        {
+                            stack.push(fp.pat);
+                        }
                     }
                 }
             }
             Pat::Range { lo, hi, .. } => {
                 if let Some(l) = lo {
-                    {  stack.push(l); }
+                    {
+                        stack.push(l);
+                    }
                 }
                 if let Some(h) = hi {
-                    {  stack.push(h); }
+                    {
+                        stack.push(h);
+                    }
                 }
             }
-            Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
+            Pat::Missing
+            | Pat::Wild
+            | Pat::Lit(_)
+            | Pat::NegLit(_)
+            | Pat::Path(_)
+            | Pat::Regex { .. } => {}
         }
     }
 }
@@ -1346,10 +1477,14 @@ fn mark_expr_sets(
 ) {
     let mut stack = CapVec::<ExprId>::new();
     let mut kids = CapVec::<ExprId>::new();
-    {  stack.push(root); }
+    {
+        stack.push(root);
+    }
     while let Some(e) = stack.pop() {
         let ix = e.ix();
-        let (Some(&expr), Some(flag)) = (body.exprs.get(ix), expr_set.get_mut(ix)) else { continue };
+        let (Some(&expr), Some(flag)) = (body.exprs.get(ix), expr_set.get_mut(ix)) else {
+            continue;
+        };
         if *flag != 0 {
             continue;
         }
@@ -1377,19 +1512,47 @@ fn mark_expr_sets(
                     }
                 }
             }
-            Expr::Missing | Expr::Lit(_) | Expr::Path(_) | Expr::Paren(_) | Expr::If { .. }
-            | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. }
-            | Expr::Become { .. } | Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Field { .. }
-            | Expr::TupleField { .. } | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Assign { .. }
-            | Expr::AssignOp { .. } | Expr::Ref { .. } | Expr::Cast { .. } | Expr::Tuple { .. }
-            | Expr::Array { .. } | Expr::Repeat { .. } | Expr::Struct { .. } | Expr::Record { .. }
-            | Expr::Index { .. } | Expr::Closure { .. } | Expr::FormatArgs { .. } | Expr::Await(_)
-            | Expr::Do(_) | Expr::Defer(_) | Expr::AsyncBlock { .. } | Expr::Underscore
-            | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. }
+            Expr::Missing
+            | Expr::Lit(_)
+            | Expr::Path(_)
+            | Expr::Paren(_)
+            | Expr::If { .. }
+            | Expr::Loop { .. }
+            | Expr::Break { .. }
+            | Expr::Continue { .. }
+            | Expr::Return { .. }
+            | Expr::Become { .. }
+            | Expr::Call { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Field { .. }
+            | Expr::TupleField { .. }
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Assign { .. }
+            | Expr::AssignOp { .. }
+            | Expr::Ref { .. }
+            | Expr::Cast { .. }
+            | Expr::Tuple { .. }
+            | Expr::Array { .. }
+            | Expr::Repeat { .. }
+            | Expr::Struct { .. }
+            | Expr::Record { .. }
+            | Expr::Index { .. }
+            | Expr::Closure { .. }
+            | Expr::FormatArgs { .. }
+            | Expr::Await(_)
+            | Expr::Do(_)
+            | Expr::Defer(_)
+            | Expr::AsyncBlock { .. }
+            | Expr::Underscore
+            | Expr::OffsetOf { .. }
+            | Expr::RawRef { .. }
+            | Expr::OutRef { .. }
+            | Expr::ConstBlock { .. }
             | Expr::Asm { .. } => {}
         }
         kids.clear();
-        { 
+        {
             collect_expr_children(body, expr, &mut kids);
             stack.extend_from_slice(&kids);
         }
@@ -1416,9 +1579,7 @@ fn mark_suffix_sets(
                         mark_expr_sets(body, el, expr_set, declared, used);
                     }
                 }
-                Stmt::Expr { expr, .. } => {
-                    mark_expr_sets(body, expr, expr_set, declared, used)
-                }
+                Stmt::Expr { expr, .. } => mark_expr_sets(body, expr, expr_set, declared, used),
                 Stmt::Item => {}
             }
         }
@@ -1440,16 +1601,46 @@ fn targets_contained(body: &BodyView<'_>, expr_set: &[u8]) -> bool {
                     return false;
                 }
             }
-            Expr::Missing | Expr::Lit(_) | Expr::Local(_) | Expr::Path(_) | Expr::Paren(_)
-            | Expr::Block { .. } | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. }
-            | Expr::Loop { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
-            | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. } | Expr::Unary { .. }
-            | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. }
-            | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-            | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. }
-            | Expr::FormatArgs { .. } | Expr::Await(_) | Expr::Do(_) | Expr::Defer(_)
-            | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
-            | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => {}
+            Expr::Missing
+            | Expr::Lit(_)
+            | Expr::Local(_)
+            | Expr::Path(_)
+            | Expr::Paren(_)
+            | Expr::Block { .. }
+            | Expr::If { .. }
+            | Expr::Let { .. }
+            | Expr::Match { .. }
+            | Expr::Loop { .. }
+            | Expr::Return { .. }
+            | Expr::Become { .. }
+            | Expr::Call { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Field { .. }
+            | Expr::TupleField { .. }
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Assign { .. }
+            | Expr::AssignOp { .. }
+            | Expr::Ref { .. }
+            | Expr::Cast { .. }
+            | Expr::Tuple { .. }
+            | Expr::Array { .. }
+            | Expr::Repeat { .. }
+            | Expr::Struct { .. }
+            | Expr::Record { .. }
+            | Expr::Index { .. }
+            | Expr::Closure { .. }
+            | Expr::FormatArgs { .. }
+            | Expr::Await(_)
+            | Expr::Do(_)
+            | Expr::Defer(_)
+            | Expr::AsyncBlock { .. }
+            | Expr::Underscore
+            | Expr::OffsetOf { .. }
+            | Expr::RawRef { .. }
+            | Expr::OutRef { .. }
+            | Expr::ConstBlock { .. }
+            | Expr::Asm { .. } => {}
         }
     }
     true
@@ -1486,29 +1677,34 @@ fn collect_root_suffix_live_ins(
     pat_mutated: &[u8],
     max_live_ins: u32,
 ) -> Option<CapVec<LiveIn>> {
-
     // Track declaration order of all outer bindings (params first, then prefix `let` statements).
     let mut decl_order = CapVec::<PatId>::new();
-    let mut prefix_stmt_of = {  CapVec::from_iter(core::iter::repeat_n(None, body.pats.len())) };
+    let mut prefix_stmt_of = { CapVec::from_iter(core::iter::repeat_n(None, body.pats.len())) };
 
     for &p in body.params {
         if matches!(body.pats.get(p.ix())?, Pat::Bind { sub: None, .. }) {
-            {  decl_order.push(p); }
+            {
+                decl_order.push(p);
+            }
         }
     }
     for (s_idx, &sid) in prefix_stmts.iter().enumerate() {
         // A later assignment may initialize this binding inside the suffix.
         // Never read an uninitialized value to make a helper argument.
-        let Some(&Stmt::Let { pat, init: Some(_), .. }) = body.stmts.get(sid.ix()) else { continue };
+        let Some(&Stmt::Let { pat, init: Some(_), .. }) = body.stmts.get(sid.ix()) else {
+            continue;
+        };
         if matches!(body.pats.get(pat.ix())?, Pat::Bind { sub: None, .. }) {
-            {  decl_order.push(pat); }
+            {
+                decl_order.push(pat);
+            }
             *prefix_stmt_of.get_mut(pat.ix())? = Some(s_idx);
         }
     }
 
     // Collect live-ins in declaration order.
     let mut live_ins = CapVec::new();
-    let mut in_live = {  CapVec::from_iter(core::iter::repeat_n(0u8, body.pats.len())) };
+    let mut in_live = { CapVec::from_iter(core::iter::repeat_n(0u8, body.pats.len())) };
     let mut earliest_non_copy_prefix_stmt: Option<usize> = None;
 
     for &p in decl_order.iter() {
@@ -1544,7 +1740,9 @@ fn collect_root_suffix_live_ins(
                 }
             }
         }
-        {  live_ins.push(LiveIn { pat: p, ty: *checked.local_ty.get(ix)?, is_copy }); }
+        {
+            live_ins.push(LiveIn { pat: p, ty: *checked.local_ty.get(ix)?, is_copy });
+        }
         *in_live.get_mut(ix)? = 1;
         if !matches!(u32::try_from(live_ins.len()), Ok(len) if len <= max_live_ins) {
             return None;
@@ -1570,7 +1768,8 @@ fn collect_root_suffix_live_ins(
         // would then read the moved field and recreate its drop flag.
         for (i, expr) in body.exprs.iter().enumerate() {
             let Expr::Local(p) = expr else { continue };
-            if *suffix_set.get(i)? == 0 && *in_live.get(p.ix())? != 0 && *pat_copy.get(p.ix())? == 0 {
+            if *suffix_set.get(i)? == 0 && *in_live.get(p.ix())? != 0 && *pat_copy.get(p.ix())? == 0
+            {
                 return None;
             }
         }
@@ -1639,9 +1838,14 @@ fn hash_ast_region_key(
         // Hash structural expression range counts & spans (item-relative, zero host paths).
         match kind {
             MonoRegionKind::BlockSuffix { block, split_stmt } => {
-                let Some(&Expr::Block { stmts, tail, .. }) = body.exprs.get(block.ix()) else { return Ok(None) };
+                let Some(&Expr::Block { stmts, tail, .. }) = body.exprs.get(block.ix()) else {
+                    return Ok(None);
+                };
                 let Some(suffix) = crate::checked_lookup::list(body.stmt_lists, stmts)
-                    .and_then(|list| list.get(split_stmt..)) else { return Ok(None) };
+                    .and_then(|list| list.get(split_stmt..))
+                else {
+                    return Ok(None);
+                };
                 let Ok(count) = u32::try_from(suffix.len()) else { return Ok(None) };
                 h.u32(count);
                 for &sid in suffix {
@@ -1730,7 +1934,8 @@ mod tests {
     }
 
     #[test]
-    fn unresolved_or_owner_dependent_fields_prevent_outlining() -> Result<(), blaze_typeck::CheckError> {
+    fn unresolved_or_owner_dependent_fields_prevent_outlining()
+    -> Result<(), blaze_typeck::CheckError> {
         let mut tys = PortableTys::new();
         let owner = ItemKey(1);
         let unrelated = ItemKey(2);

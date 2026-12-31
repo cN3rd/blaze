@@ -54,8 +54,8 @@ use alloc::vec::Vec as StdVec;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
-    BinOp, BodyView, Checked, Expr, ExprId, InferCtx, IntTy, ItemKey, LangItem, List, Mutbl, Needs, Outcome, PNode, PortableTys,
-    UnOp,
+    BinOp, BodyView, Checked, Expr, ExprId, InferCtx, IntTy, ItemKey, LangItem, List, Mutbl, Needs,
+    Outcome, PNode, PortableTys, UnOp,
 };
 
 use super::run_native_with;
@@ -131,7 +131,8 @@ fn impl_body(item: ItemKey, shape: Shape, dl: u32, dr: u32) -> ImplFn {
 }
 
 const EQ: [(BinOp, &str); 2] = [(BinOp::Eq, "eq"), (BinOp::Ne, "ne")];
-const ORD: [(BinOp, &str); 4] = [(BinOp::Lt, "lt"), (BinOp::Le, "le"), (BinOp::Gt, "gt"), (BinOp::Ge, "ge")];
+const ORD: [(BinOp, &str); 4] =
+    [(BinOp::Lt, "lt"), (BinOp::Le, "le"), (BinOp::Gt, "gt"), (BinOp::Ge, "ge")];
 const ARITH: [(BinOp, &str, &str, LangItem); 6] = [
     (BinOp::Add, "Add", "add", LangItem::Add),
     (BinOp::Sub, "Sub", "sub", LangItem::Sub),
@@ -140,7 +141,8 @@ const ARITH: [(BinOp, &str, &str, LangItem); 6] = [
     (BinOp::BitOr, "BitOr", "bitor", LangItem::BitOr),
     (BinOp::BitXor, "BitXor", "bitxor", LangItem::BitXor),
 ];
-const UNARY: [(UnOp, &str, &str, LangItem); 2] = [(UnOp::Neg, "Neg", "neg", LangItem::Neg), (UnOp::Not, "Not", "not", LangItem::Not)];
+const UNARY: [(UnOp, &str, &str, LangItem); 2] =
+    [(UnOp::Neg, "Neg", "neg", LangItem::Neg), (UnOp::Not, "Not", "not", LangItem::Not)];
 
 /// The module doc's library.
 fn world() -> World {
@@ -157,7 +159,10 @@ fn world() -> World {
     let (rp0, rp1) = (fx.r(Mutbl::Not, p0), fx.r(Mutbl::Not, p1));
     let (rrp0, rrp1) = (fx.r(Mutbl::Not, rp0), fx.r(Mutbl::Not, rp1));
     let mut impls = StdVec::new();
-    for (name, lang, ops) in [("PartialEq", LangItem::PartialEq, &EQ[..]), ("PartialOrd", LangItem::PartialOrd, &ORD[..])] {
+    for (name, lang, ops) in [
+        ("PartialEq", LangItem::PartialEq, &EQ[..]),
+        ("PartialOrd", LangItem::PartialOrd, &ORD[..]),
+    ] {
         let tr = fx.tr(name, 2, StdVec::new(), &[]);
         fx.lang(lang, tr);
         for &(_, method) in ops {
@@ -179,7 +184,14 @@ fn world() -> World {
         let out = fx.alias(tr, "Output", &[p0, p1]);
         fx.trait_fn(tr, method, true, &[p0, p1], out);
         for (self_ty, rhs, dl, dr) in [(t, t, 0, 0), (r, r, 1, 1), (t, r, 0, 1), (r, t, 1, 0)] {
-            let imp = fx.imp("an arithmetic impl", 0, self_ty, Some((tr, &[rhs])), &[("Output", t)], StdVec::new());
+            let imp = fx.imp(
+                "an arithmetic impl",
+                0,
+                self_ty,
+                Some((tr, &[rhs])),
+                &[("Output", t)],
+                StdVec::new(),
+            );
             let item = fx.impl_fn(imp, method, true, &[self_ty, rhs], t);
             impls.push(impl_body(item, Shape::Binary(op), dl, dr));
         }
@@ -190,7 +202,14 @@ fn world() -> World {
         let out = fx.alias(tr, "Output", &[p0]);
         fx.trait_fn(tr, method, true, &[p0], out);
         for (self_ty, dl) in [(t, 0), (r, 1)] {
-            let imp = fx.imp("a unary impl", 0, self_ty, Some((tr, &[])), &[("Output", t)], StdVec::new());
+            let imp = fx.imp(
+                "a unary impl",
+                0,
+                self_ty,
+                Some((tr, &[])),
+                &[("Output", t)],
+                StdVec::new(),
+            );
             let item = fx.impl_fn(imp, method, true, &[self_ty], t);
             impls.push(impl_body(item, Shape::Unary(op), dl, 0));
         }
@@ -213,7 +232,9 @@ fn checked_of(w: &World, view: &BodyView<'_>, what: &str) -> Result<Checked<'sta
     let mut ty = InferCtx::new();
     let c = match blaze_typeck::check(view, &w.fx, &mut ty, &Needs::new()) {
         Ok(Outcome::Done(c)) => c,
-        Ok(Outcome::Need(n)) => return Err(format!("the check of {what} needed {:?}", n.questions)),
+        Ok(Outcome::Need(n)) => {
+            return Err(format!("the check of {what} needed {:?}", n.questions));
+        }
         Err(error) => return Err(format!("the check of {what} failed: {error:?}")),
     };
     if !c.diags.is_empty() {
@@ -225,7 +246,13 @@ fn checked_of(w: &World, view: &BodyView<'_>, what: &str) -> Result<Checked<'sta
 /// Checks and builds `main` (body `mb`), then by a work list every instance its calls reach:
 /// each reference's impl fn as `blaze_typeck::resolve_instance` selects it (the driver's
 /// resolver), built at the impl's arguments. Runs `main` natively and returns its value.
-fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: Planted) -> Result<i64, String> {
+fn run_main(
+    w: &World,
+    mb: &Bb,
+    root: ExprId,
+    lits: &[(ExprId, u128)],
+    planted: Planted,
+) -> Result<i64, String> {
     let adts: Fixture<(&World, &[(ExprId, u128)], Planted)> = Fixture {
         adt: |f, key| f.data.0.fx.adt_of(key),
         int_lit: |f, item, expr| {
@@ -241,7 +268,8 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
     };
     let mut ground = PortableTys::new();
     let finish = |built: &Built, what: &str| -> Result<(), String> {
-        blaze_lir::verify(built.func.view()).map_err(|error| format!("{what} does not verify: {error}"))?;
+        blaze_lir::verify(built.func.view())
+            .map_err(|error| format!("{what} does not verify: {error}"))?;
         super::emits(built, &[]);
         Ok(())
     };
@@ -250,7 +278,8 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
     let sig = w.fx.sig_of(w.main).ok_or_else(|| String::from("no signature for main"))?;
     let main = {
         let mut subst = Subst { args: &[], ground: &mut ground };
-        crate::build(&mview, &mchecked, &sig, &mut subst, &adts).map_err(|error| format!("the build of main failed: {error}"))?
+        crate::build(&mview, &mchecked, &sig, &mut subst, &adts)
+            .map_err(|error| format!("the build of main failed: {error}"))?
     };
     finish(&main, "main")?;
     let views: StdVec<BodyView<'_>> = w.impls.iter().map(|p| p.b.view(p.item, p.root)).collect();
@@ -264,16 +293,28 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
         let name = w.fx.name_of(item);
         let r = blaze_typeck::resolve_instance(&w.fx, item, args, &mut ground)
             .map_err(|error| format!("`{name}` has no impl at its arguments: {error:?}"))?;
-        let at = w.impls.iter().position(|p| p.item == r.item).ok_or_else(|| format!("`{name}` resolved to a fn with no body here"))?;
+        let at = w
+            .impls
+            .iter()
+            .position(|p| p.item == r.item)
+            .ok_or_else(|| format!("`{name}` resolved to a fn with no body here"))?;
         if checked[at].is_none() {
             checked[at] = Some(checked_of(w, &views[at], name)?);
         }
-        let Some(c) = checked[at].as_ref() else { return Err(String::from("a body checked and lost")) };
-        let gargs = ground.view().list(r.args).map_err(|error| format!("read arguments of `{name}`: {error:?}"))?.to_vec();
-        let sig = w.fx.sig_of(r.item).ok_or_else(|| format!("no signature for `{name}`'s impl fn"))?;
+        let Some(c) = checked[at].as_ref() else {
+            return Err(String::from("a body checked and lost"));
+        };
+        let gargs = ground
+            .view()
+            .list(r.args)
+            .map_err(|error| format!("read arguments of `{name}`: {error:?}"))?
+            .to_vec();
+        let sig =
+            w.fx.sig_of(r.item).ok_or_else(|| format!("no signature for `{name}`'s impl fn"))?;
         let built = {
             let mut subst = Subst { args: &gargs, ground: &mut ground };
-            crate::build(&views[at], c, &sig, &mut subst, &adts).map_err(|error| format!("the build of `{name}`'s impl fn failed: {error}"))?
+            crate::build(&views[at], c, &sig, &mut subst, &adts)
+                .map_err(|error| format!("the build of `{name}`'s impl fn failed: {error}"))?
         };
         finish(&built, name)?;
         todo.extend(built.refs.iter().map(|r| (r.item, r.args)));
@@ -284,7 +325,12 @@ fn run_main(w: &World, mb: &Bb, root: ExprId, lits: &[(ExprId, u128)], planted: 
     let mut placed = alloc::vec![false; bodies.len()];
     for _ in 0..=bodies.len() {
         for (j, (i, a, b)) in bodies.iter().enumerate() {
-            let ready = b.refs.iter().all(|r| bodies.iter().zip(&placed).all(|((ci, ca, _), &p)| p || *ci != r.item || *ca != r.args));
+            let ready = b.refs.iter().all(|r| {
+                bodies
+                    .iter()
+                    .zip(&placed)
+                    .all(|((ci, ca, _), &p)| p || *ci != r.item || *ca != r.args)
+            });
             if !placed[j] && ready {
                 placed[j] = true;
                 fns.push((*i, Some(*a), b));
@@ -365,7 +411,13 @@ fn definition(form: Form, a: i32, b: i32) -> i64 {
 ///     (<l> op <r>) as i64        // or (op <l>) as i64, or { a += <r>; a as i64 }
 /// }
 /// ```
-fn main_body(form: Form, (dl, dr): (u32, u32), named: bool, a: i32, b: i32) -> (Bb, ExprId, StdVec<(ExprId, u128)>) {
+fn main_body(
+    form: Form,
+    (dl, dr): (u32, u32),
+    named: bool,
+    a: i32,
+    b: i32,
+) -> (Bb, ExprId, StdVec<(ExprId, u128)>) {
     let mut bb = Bb::new();
     let mut lits = StdVec::new();
     let mut stmts = StdVec::new();
@@ -419,12 +471,22 @@ fn main_body(form: Form, (dl, dr): (u32, u32), named: bool, a: i32, b: i32) -> (
 const SAYS: &str = "where the operator's definition gives";
 
 /// `form` on `a` and `b` at every borrow depth: each built answer is the definition's.
-fn agree(w: &World, form: Form, named: bool, a: i32, b: i32, planted: Planted) -> Result<(), Broke> {
+fn agree(
+    w: &World,
+    form: Form,
+    named: bool,
+    a: i32,
+    b: i32,
+    planted: Planted,
+) -> Result<(), Broke> {
     let want = definition(form, a, b);
     for &depth in depths(form) {
         let (mb, root, lits) = main_body(form, depth, named, a, b);
-        let got = run_main(w, &mb, root, &lits, planted)
-            .map_err(|e| Broke::Oracle(format!("{form:?} on {a} and {b} at borrow depths {depth:?} (named: {named}): {e}")))?;
+        let got = run_main(w, &mb, root, &lits, planted).map_err(|e| {
+            Broke::Oracle(format!(
+                "{form:?} on {a} and {b} at borrow depths {depth:?} (named: {named}): {e}"
+            ))
+        })?;
         if got != want {
             return Err(Broke::Oracle(format!(
                 "{form:?} on {a} and {b} at borrow depths {depth:?} (named: {named}) is {got}, {SAYS} {want}"
@@ -513,7 +575,9 @@ fn an_operator_with_no_callee_row_and_no_builtin_types_is_refused_by_name() {
     let (mb, root, lits) = main_body(Form::Cmp(BinOp::Eq), (1, 1), false, 4, 4);
     let error = match run_main(&w, &mb, root, &lits, Planted::Nothing) {
         Err(error) => error,
-        Ok(value) => panic!("a comparison of references with no callee is refused: got Ok({value:?})"),
+        Ok(value) => {
+            panic!("a comparison of references with no callee is refused: got Ok({value:?})")
+        }
     };
     assert!(error.contains("operator `==` on Ref("), "{error}");
     assert!(error.contains("recorded no callee"), "{error}");

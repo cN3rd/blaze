@@ -4,7 +4,6 @@
 //! undefined behaviour refused by name. Each expectation is from LIR's own semantics
 //! (docs/plan/design/lir.md), quoted at the test.
 
-
 use super::{Bodies, BodyId, EvalError, Outcome, Val, run_calls_in, run_in};
 use crate::tests::must_ok_msg;
 use crate::{
@@ -70,13 +69,8 @@ fn a_stored_pointer_loads_back_with_its_slot() {
     let second = b.load(Ty::I32, Flags::NONE, loaded, 4, MemAttrs::aligned(2));
     b.ret(&[second]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
-    assert_eq!(
-        outcome,
-        Outcome::Returned([Val::Int(6)].to_vec()),
-        "r = &pair; (*r).1 = 6"
-    );
+    let outcome = must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
+    assert_eq!(outcome, Outcome::Returned([Val::Int(6)].to_vec()), "r = &pair; (*r).1 = 6");
 }
 
 /// A two-word value stored whole and loaded by its parts, and a wide pointer (a pointer and a
@@ -107,8 +101,7 @@ fn a_two_word_value_stores_whole_and_loads_by_parts() {
     let through = b.load(Ty::I32, Flags::NONE, ptr, 0, MemAttrs::aligned(2));
     b.ret(&[low, high, through, len]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
+    let outcome = must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     let want = [Val::Int(1), Val::Int(2), Val::Int(7), Val::Int(3)].to_vec();
     assert_eq!(outcome, Outcome::Returned(want));
 }
@@ -141,14 +134,9 @@ fn a_pointer_passes_into_and_out_of_a_call() {
     let sum = b.binary(Op::Add, Flags::NONE, a, c);
     b.ret(&[sum]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[], FUEL, &FG { g }),
-        "the evaluator runs it",
-    );
-    assert_eq!(
-        outcome,
-        Outcome::Returned([Val::Int(39)].to_vec())
-    );
+    let outcome =
+        must_ok_msg(run_calls_in(f.view(), F, &[], FUEL, &FG { g }), "the evaluator runs it");
+    assert_eq!(outcome, Outcome::Returned([Val::Int(39)].to_vec()));
 }
 
 /// `g() -> &i32` returning its own slot's address, loaded through by `f`: the slot ended with
@@ -173,10 +161,8 @@ fn a_load_through_a_returned_calls_slot_is_undefined() {
     let v = b.load(Ty::I32, Flags::NONE, q, 0, MemAttrs::aligned(2));
     b.ret(&[v]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[], FUEL, &FG { g }),
-        "the evaluator runs it",
-    );
+    let outcome =
+        must_ok_msg(run_calls_in(f.view(), F, &[], FUEL, &FG { g }), "the evaluator runs it");
     assert_eq!(outcome, undefined(v, "an access through a pointer to a returned call's slot"));
 }
 
@@ -205,15 +191,9 @@ fn a_misaligned_or_outside_access_is_undefined_by_name() {
         (must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it"), x)
     };
     let (inside, _) = run(Ty::I32, 4, 2);
-    assert_eq!(
-        inside,
-        Outcome::Returned([Val::Int(0)].to_vec())
-    );
+    assert_eq!(inside, Outcome::Returned([Val::Int(0)].to_vec()));
     let (bytewise, _) = run(Ty::I32, 2, 0);
-    assert_eq!(
-        bytewise,
-        Outcome::Returned([Val::Int(0)].to_vec())
-    );
+    assert_eq!(bytewise, Outcome::Returned([Val::Int(0)].to_vec()));
     let (misaligned, x) = run(Ty::I32, 2, 2);
     assert_eq!(misaligned, undefined(x, "an access less aligned than it says"));
     let (outside, x) = run(Ty::I64, 4, 2);
@@ -255,14 +235,8 @@ fn bulk_operations_copy_bytes_with_their_provenance() {
     let y = b.load(Ty::I32, Flags::NONE, copied, 0, MemAttrs::aligned(2));
     b.ret(&[x, y]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
-    assert_eq!(
-        outcome,
-        Outcome::Returned(
-            [Val::Int(0xABAB_ABAB), Val::Int(0xABAB_ABAB)].to_vec()
-        )
-    );
+    let outcome = must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
+    assert_eq!(outcome, Outcome::Returned([Val::Int(0xABAB_ABAB), Val::Int(0xABAB_ABAB)].to_vec()));
 
     let mut b = start(&[], &[]);
     let a = b.slot(4, 2, SlotKind::Temp);
@@ -271,15 +245,11 @@ fn bulk_operations_copy_bytes_with_their_provenance() {
     b.bulk(Op::Memcpy, Flags::NONE, pa, pa, four, MemAttrs::aligned(0));
     b.ret(&[]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
+    let outcome = must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     // The memcpy is the instruction after the entry's `slot_addr` and `iconst`.
     assert_eq!(
         outcome,
-        Outcome::Undefined {
-            inst: four.index() + 1,
-            why: "a `memcpy` of overlapping bytes"
-        }
+        Outcome::Undefined { inst: four.index() + 1, why: "a `memcpy` of overlapping bytes" }
     );
 }
 
@@ -311,8 +281,7 @@ fn a_pointers_bytes_as_an_integer_are_refused_and_null_is_undefined() {
     let x = b.load(Ty::I32, Flags::NONE, null, 0, MemAttrs::aligned(2));
     b.ret(&[x]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
+    let outcome = must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     assert_eq!(outcome, undefined(x, "an access through a null pointer"));
 }
 
@@ -348,10 +317,7 @@ fn a_call_returning_two_values_is_projected() {
         run_calls_in(f.view(), F, &[Val::Int(5)], FUEL, &FG { g }),
         "the evaluator runs it",
     );
-    assert_eq!(
-        outcome,
-        Outcome::Returned([Val::Int(76)].to_vec())
-    );
+    assert_eq!(outcome, Outcome::Returned([Val::Int(76)].to_vec()));
 }
 
 /// Pointer comparisons the evaluator can decide: two pointers into one slot by their offsets
@@ -370,14 +336,8 @@ fn pointers_into_one_slot_compare_by_offset() {
     let same = b.icmp(IntCond::Eq, p, null);
     b.ret(&[below, same]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
-    assert_eq!(
-        outcome,
-        Outcome::Returned(
-            [Val::Int(1), Val::Int(0)].to_vec()
-        )
-    );
+    let outcome = must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
+    assert_eq!(outcome, Outcome::Returned([Val::Int(1), Val::Int(0)].to_vec()));
 }
 
 #[test]
@@ -421,54 +381,25 @@ fn dyn_alloca_stack_save_restore_and_zst_reference_eval() {
     b.ret(&[res]);
 
     let f = must_ok_msg(b.finish_checked(), "dyn_alloca LIR builds");
-    let verified = must_ok_msg(
-        crate::verify::verify_in(f.view()),
-        "dyn_alloca LIR verifies",
-    );
+    let verified = must_ok_msg(crate::verify::verify_in(f.view()), "dyn_alloca LIR verifies");
     let printed = crate::print(verified.view());
     let parsed = must_ok_msg(crate::parse(&printed), "dyn_alloca text parses");
-    must_ok_msg(
-        crate::verify::verify_in(parsed.view()),
-        "parsed dyn_alloca verifies",
-    );
+    must_ok_msg(crate::verify::verify_in(parsed.view()), "parsed dyn_alloca verifies");
 
     // ZST (size = 0, align = 1 and align = 64): returns non-null (1).
     for align_v in [1u128, 8, 64] {
-        let out = must_ok_msg(
-            run_in(f.view(), &[Val::Int(0), Val::Int(align_v)], FUEL),
-            "eval zst",
-        );
-        assert_eq!(
-            out,
-            Outcome::Returned(
-                [Val::Int(1)].to_vec()
-            )
-        );
+        let out =
+            must_ok_msg(run_in(f.view(), &[Val::Int(0), Val::Int(align_v)], FUEL), "eval zst");
+        assert_eq!(out, Outcome::Returned([Val::Int(1)].to_vec()));
     }
     // 8B (last_off == 0, overwrites with k2 -> 2*k2), 64B, align=64, 8192B (k1 + k2).
     let k1: u64 = 0x1122_3344_5566_7788;
     let k2: u64 = 0x0102_0304_0506_0708;
-    let out8 = must_ok_msg(
-        run_in(f.view(), &[Val::Int(8), Val::Int(8)], FUEL),
-        "eval 8B",
-    );
-    assert_eq!(
-        out8,
-        Outcome::Returned(
-            [Val::Int(u128::from(k2.wrapping_add(k2)))].to_vec()
-        )
-    );
+    let out8 = must_ok_msg(run_in(f.view(), &[Val::Int(8), Val::Int(8)], FUEL), "eval 8B");
+    assert_eq!(out8, Outcome::Returned([Val::Int(u128::from(k2.wrapping_add(k2)))].to_vec()));
     for (sz, al) in [(64u128, 8u128), (64, 64), (8192, 16), (8192, 64)] {
-        let out = must_ok_msg(
-            run_in(f.view(), &[Val::Int(sz), Val::Int(al)], FUEL),
-            "eval dyn",
-        );
-        assert_eq!(
-            out,
-            Outcome::Returned(
-                [Val::Int(u128::from(k1.wrapping_add(k2)))].to_vec()
-            )
-        );
+        let out = must_ok_msg(run_in(f.view(), &[Val::Int(sz), Val::Int(al)], FUEL), "eval dyn");
+        assert_eq!(out, Outcome::Returned([Val::Int(u128::from(k1.wrapping_add(k2)))].to_vec()));
     }
 }
 
@@ -508,8 +439,7 @@ fn external_ids_cannot_alias_frame_dynamic_or_data_allocations() {
     b.ret(&[x, y, dynamic, data]);
     let f = must_ok_msg(b.finish_checked(), "allocation fixture builds");
     let args = [7, 2, 5].map(|slot| Val::Ptr { slot, offset: 0 });
-    let outcome =
-        must_ok_msg(run_in(f.view(), &args, FUEL), "allocation fixture runs");
+    let outcome = must_ok_msg(run_in(f.view(), &args, FUEL), "allocation fixture runs");
     let Outcome::Returned(values) = outcome else { panic!("expected pointers") };
     assert_eq!(values.len(), 4);
     for (index, value) in values.iter().enumerate() {
@@ -568,19 +498,9 @@ fn empty_bulk_operations_check_alignment_without_dereferencing() {
     b.ret(&[cmp]);
     let f = must_ok_msg(b.finish_checked(), "empty operations build");
     let run = |offset| {
-        must_ok_msg(
-            run_in(
-                f.view(),
-                &[Val::Ptr { slot: Val::NO_SLOT, offset }],
-                FUEL,
-            ),
-            "runs",
-        )
+        must_ok_msg(run_in(f.view(), &[Val::Ptr { slot: Val::NO_SLOT, offset }], FUEL), "runs")
     };
-    assert_eq!(
-        run(0),
-        Outcome::Returned([Val::Int(0)].to_vec())
-    );
+    assert_eq!(run(0), Outcome::Returned([Val::Int(0)].to_vec()));
     assert_eq!(run(1), undefined(cmp, "an access less aligned than it says"));
 }
 
@@ -616,10 +536,7 @@ fn oversized_32_bit_slot_is_refused_before_reserving_storage() {
     let _slot = b.slot(1 << 31, 0, SlotKind::Temp);
     b.ret(&[]);
     let f = must_ok_msg(b.finish_checked(), "large slot builds");
-    assert!(matches!(
-        run_in(f.view(), &[], FUEL),
-        Err(EvalError::Unsupported { .. })
-    ));
+    assert!(matches!(run_in(f.view(), &[], FUEL), Err(EvalError::Unsupported { .. })));
 }
 
 #[test]
@@ -637,15 +554,9 @@ fn inbounds_memory_offset_cannot_return_from_outside_the_slot() {
         let result = b.load(Ty::I8, load, outside, -2, MemAttrs::aligned(0));
         b.ret(&[result]);
         let f = must_ok_msg(b.finish_checked(), "offset access builds");
-        let outcome =
-            must_ok_msg(run_in(f.view(), &[], FUEL), "offset access runs");
+        let outcome = must_ok_msg(run_in(f.view(), &[], FUEL), "offset access runs");
         if store == Flags::NONE && load == Flags::NONE {
-            assert_eq!(
-                outcome,
-                Outcome::Returned(
-                    [Val::Int(42)].to_vec()
-                )
-            );
+            assert_eq!(outcome, Outcome::Returned([Val::Int(42)].to_vec()));
         } else {
             let at = if store == Flags::NONE { result } else { Value(result.0 - 1) };
             assert_eq!(

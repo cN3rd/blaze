@@ -78,10 +78,18 @@ fn world(superset_args: bool, target: Target) -> Fx {
     let box_k = fx.strukt("Box", 1, &[]);
     let (box_t, box_u) = (fx.adt(box_k, &[p0]), fx.adt(box_k, &[p1]));
     let t_unsize_u = fx.bound(unsize, &[p0, p1]);
-    let cu = fx.imp("impl CoerceUnsized<Box<U>> for Box<T>", 2, box_t, Some((coerce, &[box_u])), &[], std::vec![t_unsize_u]);
+    let cu = fx.imp(
+        "impl CoerceUnsized<Box<U>> for Box<T>",
+        2,
+        box_t,
+        Some((coerce, &[box_u])),
+        &[],
+        std::vec![t_unsize_u],
+    );
     fx.unsized_param(cu, 0);
     fx.unsized_param(cu, 1);
-    let ps = fx.imp("impl PinSafePointer for Box<T>", 1, box_t, Some((pin_safe, &[])), &[], Vec::new());
+    let ps =
+        fx.imp("impl PinSafePointer for Box<T>", 1, box_t, Some((pin_safe, &[])), &[], Vec::new());
     fx.unsized_param(ps, 0);
 
     let pin_k = fx.strukt("Pin", 1, &[("pointer", p0)]);
@@ -89,7 +97,14 @@ fn world(superset_args: bool, target: Target) -> Fx {
     let ptr_cu_u = fx.bound(coerce, &[p0, p1]);
     let ptr_safe = fx.bound(pin_safe, &[p0]);
     let u_safe = fx.bound(pin_safe, &[p1]);
-    fx.imp("impl<Ptr, U> CoerceUnsized<Pin<U>> for Pin<Ptr>", 2, pin_ptr, Some((coerce, &[pin_u])), &[], std::vec![ptr_cu_u, ptr_safe, u_safe]);
+    fx.imp(
+        "impl<Ptr, U> CoerceUnsized<Pin<U>> for Pin<Ptr>",
+        2,
+        pin_ptr,
+        Some((coerce, &[pin_u])),
+        &[],
+        std::vec![ptr_cu_u, ptr_safe, u_safe],
+    );
 
     let box_p0 = fx.adt(box_k, &[p0]);
     let pin_box_p0 = fx.adt(pin_k, &[box_p0]);
@@ -119,7 +134,12 @@ fn world(superset_args: bool, target: Target) -> Fx {
     let ex_fut = fx.ty(PNode::ExTrait(future, List::EMPTY));
     let ex_send = fx.ty(PNode::ExAuto(send));
     let out_term: PTy = if target == Target::PinBoxU16 { u16_ } else { u32_ };
-    let out = fx.ty(PNode::ExProj { trait_: future, name: Name::of("Output"), args: List::EMPTY, term: out_term });
+    let out = fx.ty(PNode::ExProj {
+        trait_: future,
+        name: Name::of("Output"),
+        args: List::EMPTY,
+        term: out_term,
+    });
     let object = fx.t.dynamic(&[ex_send, ex_fut, out]).expect("dyn");
     let box_obj = fx.adt(box_k, &[object]);
     let ret = match target {
@@ -142,11 +162,13 @@ fn run(fx: &Fx, target: Target) -> (ExprId, Result<Checked<'static>, CheckError>
     let root = b.block(&[], Some(call));
     let mut cx = crate::infer::InferCtx::new();
     let needs = crate::world::Needs::new();
-    let got = match crate::check_with(&b.view(fx.key_of("user"), root), fx, &mut cx, &needs, Plant::None) {
-        Ok(crate::Outcome::Done(c)) => Ok(c),
-        Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
-        Err(e) => Err(e),
-    };
+    let got =
+        match crate::check_with(&b.view(fx.key_of("user"), root), fx, &mut cx, &needs, Plant::None)
+        {
+            Ok(crate::Outcome::Done(c)) => Ok(c),
+            Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
+            Err(e) => Err(e),
+        };
     (call, got)
 }
 
@@ -166,7 +188,10 @@ fn a_pinned_boxed_send_opaque_future_coerces() {
     let c = got.expect("checked");
     assert!(c.diags.is_empty(), "{:?}", c.diags);
     let adj = adjusts(&fx, &c, call);
-    assert!(adj.starts_with("unsize -> Pin<Box<dyn ") && adj.matches("unsize").count() == 1, "adjustments `{adj}`");
+    assert!(
+        adj.starts_with("unsize -> Pin<Box<dyn ") && adj.matches("unsize").count() == 1,
+        "adjustments `{adj}`"
+    );
 }
 
 /// (2) The hidden future's FILED interior is the superset `(Args,)`, `Args` not `Send`: the
@@ -178,7 +203,8 @@ fn a_pinned_boxed_send_opaque_future_coerces() {
 fn a_superset_interior_is_the_gap_not_a_mismatch() {
     let fx = world(true, Target::PinBoxU32);
     let (_, got) = run(&fx, Target::PinBoxU32);
-    let codes: Option<Vec<DiagCode>> = got.as_ref().ok().map(|c| c.diags.iter().map(|d| d.code).collect());
+    let codes: Option<Vec<DiagCode>> =
+        got.as_ref().ok().map(|c| c.diags.iter().map(|d| d.code).collect());
     assert!(is_interior_gap(&got), "not the interior gap: {codes:?} / {:?}", got.as_ref().err());
 }
 
@@ -194,7 +220,12 @@ fn control_a_wrong_output_stays_refused() {
         let (call, got) = run(&fx, Target::PinBoxU16);
         let c = got.expect("a finding, not a gap");
         let codes: Vec<DiagCode> = c.diags.iter().map(|d| d.code).collect();
-        assert_eq!(codes, std::vec![DiagCode::ProjectionMismatch], "superset {superset}: {:?}", c.diags);
+        assert_eq!(
+            codes,
+            std::vec![DiagCode::ProjectionMismatch],
+            "superset {superset}: {:?}",
+            c.diags
+        );
         assert!(!adjusts(&fx, &c, call).contains("unsize"));
     }
 }

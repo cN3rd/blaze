@@ -58,7 +58,8 @@ fn integration_test() -> CrateEnv<'static> {
         build_script: true,
         script: None,
         test_or_bench: true,
-        bin_exes: blaze_scope::crate_env::BinNames::new("app").unwrap_or_else(|| panic!("expected one bin name")),
+        bin_exes: blaze_scope::crate_env::BinNames::new("app")
+            .unwrap_or_else(|| panic!("expected one bin name")),
         meta: None,
     };
     CrateEnv::of(facts).unwrap_or_else(|e| panic!("the environment of app_it: {e}"))
@@ -80,28 +81,67 @@ fn a_macro_s_getenv_answers_each_name_as_env_does_and_refuses_an_unknown_one_by_
     for name in NAMES {
         // Every name, `CARGO_MANIFEST_DIR` too: the member is served at the root its `CrateEnv`
         // says (D96), so the macro's answer is `env!`'s.
-        assert_eq!(package.env.get(name), truth(&env, name), "{name}: the macro's getenv and env! disagree");
+        assert_eq!(
+            package.env.get(name),
+            truth(&env, name),
+            "{name}: the macro's getenv and env! disagree"
+        );
     }
     // The three truths are all met (the list is not vacuous).
     assert_eq!(package.env.get("CARGO_CRATE_NAME"), EnvAnswer::Set("app_it"));
-    assert_eq!(package.env.get("CARGO_PRIMARY_PACKAGE"), EnvAnswer::Set("1"), "a member's crate is a selected package");
-    assert_eq!(package.env.get("CARGO_TARGET_TMPDIR"), EnvAnswer::Set("/target/tmp"), "an integration test's scratch dir: the guest path");
-    assert_eq!(package.env.get("OUT_DIR"), EnvAnswer::Unknown, "a script whose record is not joined");
-    assert_eq!(package.env.get("CARGO_BIN_EXE_app"), EnvAnswer::Set("/target/debug/bin/app/app"), "an integration test's binary: the guest path of its launcher stub");
-    assert_eq!(package.env.get("CARGO_BIN_EXE_other"), EnvAnswer::Unset, "no binary of that name in the package");
+    assert_eq!(
+        package.env.get("CARGO_PRIMARY_PACKAGE"),
+        EnvAnswer::Set("1"),
+        "a member's crate is a selected package"
+    );
+    assert_eq!(
+        package.env.get("CARGO_TARGET_TMPDIR"),
+        EnvAnswer::Set("/target/tmp"),
+        "an integration test's scratch dir: the guest path"
+    );
+    assert_eq!(
+        package.env.get("OUT_DIR"),
+        EnvAnswer::Unknown,
+        "a script whose record is not joined"
+    );
+    assert_eq!(
+        package.env.get("CARGO_BIN_EXE_app"),
+        EnvAnswer::Set("/target/debug/bin/app/app"),
+        "an integration test's binary: the guest path of its launcher stub"
+    );
+    assert_eq!(
+        package.env.get("CARGO_BIN_EXE_other"),
+        EnvAnswer::Unset,
+        "no binary of that name in the package"
+    );
     assert_eq!(package.env.get("CARGO_BIN_NAME"), EnvAnswer::Unset, "not a binary");
-    assert_eq!(package.env.get("CARGO"), EnvAnswer::Unset, "no cargo binary: proc-macro-crate reads the package's manifest");
+    assert_eq!(
+        package.env.get("CARGO"),
+        EnvAnswer::Unset,
+        "no cargo binary: proc-macro-crate reads the package's manifest"
+    );
     assert_eq!(package.env.get("PATH"), EnvAnswer::Unset, "no ambient environment (rule 75)");
 
     // The sandbox: an unknown read is a refusal naming the variable and the calling crate.
     let mut sandbox = Sandbox::new(Arc::new(package));
     assert_eq!(sandbox.var("PATH"), Ok(None), "unset is NotPresent");
     let refused = sandbox.var("OUT_DIR");
-    assert_eq!(refused, Err(EnvRefused { name: String::from("OUT_DIR"), krate: Some(String::from("app_it")) }));
+    assert_eq!(
+        refused,
+        Err(EnvRefused { name: String::from("OUT_DIR"), krate: Some(String::from("app_it")) })
+    );
 
     // The control: the set pairs alone answer the unknown name unset, where env! refuses it.
-    let old = Package::new(member(), PackageEnv::set_only(set_pairs(&env)).unwrap_or_else(|e| panic!("{e}"))).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(old.env.get("OUT_DIR"), EnvAnswer::Unset, "the planted set-only env refused an unknown name");
+    let old = Package::new(
+        member(),
+        PackageEnv::set_only(set_pairs(&env)).unwrap_or_else(|e| panic!("{e}")),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        old.env.get("OUT_DIR"),
+        EnvAnswer::Unset,
+        "the planted set-only env refused an unknown name"
+    );
     assert_ne!(old.env.get("OUT_DIR"), truth(&env, "OUT_DIR"));
 
     println!(
@@ -137,19 +177,31 @@ fn a_git_package_s_macro_finds_cargo_unset_and_reads_its_own_manifest() {
         bin_exes: blaze_scope::crate_env::BinNames::NONE,
         meta: None,
     };
-    let env = CrateEnv::of(facts).unwrap_or_else(|e| panic!("the environment of reth_rpc_api: {e}"));
+    let env =
+        CrateEnv::of(facts).unwrap_or_else(|e| panic!("the environment of reth_rpc_api: {e}"));
     let files = || {
         use blaze_proc_macro::sandbox::ListedBytes;
-        let listed = [(String::from("Cargo.toml"), ListedBytes::Static(MANIFEST)), (String::from("src/lib.rs"), ListedBytes::Static(&b""[..]))];
+        let listed = [
+            (String::from("Cargo.toml"), ListedBytes::Static(MANIFEST)),
+            (String::from("src/lib.rs"), ListedBytes::Static(&b""[..])),
+        ];
         Files::Listed(Arc::from(listed))
     };
     let package = unit_package(&env, files()).unwrap_or_else(|e| panic!("{e:?}"));
     let mut sandbox = Sandbox::new(Arc::new(package));
-    let dir = sandbox.var("CARGO_MANIFEST_DIR").unwrap_or_else(|e| panic!("{e:?}")).unwrap_or_else(|| panic!("CARGO_MANIFEST_DIR unset"));
+    let dir = sandbox
+        .var("CARGO_MANIFEST_DIR")
+        .unwrap_or_else(|e| panic!("{e:?}"))
+        .unwrap_or_else(|| panic!("CARGO_MANIFEST_DIR unset"));
     assert_eq!(dir, "/package");
     // asks blaze: asserts that the sandboxed proc-macro env leaves CARGO unset
-    assert_eq!(sandbox.var("CARGO"), Ok(None), "CARGO is unset by rule: proc-macro-crate skips `cargo locate-project`");
-    const READ_ONLY: Open = Open { dirflags: 1, oflags: 0, rights_base: 1 << 1, rights_inheriting: 0, fdflags: 0 };
+    assert_eq!(
+        sandbox.var("CARGO"),
+        Ok(None),
+        "CARGO is unset by rule: proc-macro-crate skips `cargo locate-project`"
+    );
+    const READ_ONLY: Open =
+        Open { dirflags: 1, oflags: 0, rights_base: 1 << 1, rights_inheriting: 0, fdflags: 0 };
     let path = std::format!("{dir}/Cargo.toml");
     let fd = match sandbox.open(ROOT_FD, path.as_bytes(), READ_ONLY) {
         Ok(Ok(fd)) => fd,
@@ -173,11 +225,16 @@ fn a_git_package_s_macro_finds_cargo_unset_and_reads_its_own_manifest() {
     old_unknown.push(String::from("CARGO"));
     let mut set = std::vec::Vec::new();
     set.extend(unit_env(&env));
-    let old_env = PackageEnv::new(set, old_unknown, std::vec::Vec::new()).unwrap_or_else(|e| panic!("{e}"));
-    let mut old = Sandbox::new(Arc::new(Package::new(files(), old_env).unwrap_or_else(|e| panic!("{e}"))));
+    let old_env =
+        PackageEnv::new(set, old_unknown, std::vec::Vec::new()).unwrap_or_else(|e| panic!("{e}"));
+    let mut old =
+        Sandbox::new(Arc::new(Package::new(files(), old_env).unwrap_or_else(|e| panic!("{e}"))));
     // asks blaze: asserts that the planted old env refused CARGO
     assert!(old.var("CARGO").is_err(), "the planted old env answered CARGO");
-    println!("git package's macro: CARGO unset, read {} manifest bytes at {path}; the old env refused CARGO", read.len());
+    println!(
+        "git package's macro: CARGO unset, read {} manifest bytes at {path}; the old env refused CARGO",
+        read.len()
+    );
 }
 
 /// The set pairs as macro-env-per-unit's `unit_package` gave them (the control's env).
@@ -190,6 +247,7 @@ fn set_pairs(env: &CrateEnv<'_>) -> std::vec::Vec<(String, String)> {
 /// The member `app` as the runner serves it (D96 (3)): its workspace at `/workspace`, the
 /// member at `app`, the dir `integration_test`'s `CrateEnv` was made with.
 fn member() -> Files {
-    let root = blaze_proc_macro::script_sandbox::ScriptRoot::member("app").unwrap_or_else(|e| panic!("{e}"));
+    let root = blaze_proc_macro::script_sandbox::ScriptRoot::member("app")
+        .unwrap_or_else(|e| panic!("{e}"));
     Files::Member { workspace: std::path::PathBuf::from("/nonexistent-ws"), root }
 }

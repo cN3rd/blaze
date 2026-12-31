@@ -31,7 +31,6 @@ use blaze_build_script::served::{InPackage, in_package};
 use blaze_ids::ContentId;
 use std::path::Path;
 
-
 use crate::CliError;
 use crate::sweep::{
     ABSENT, Leaf, LeafKind, Listing, Plant, Rows, Stamp, Stamps, dir_stamp, listing_id, look,
@@ -88,11 +87,7 @@ fn under(dir: &str, rel: &str) -> String {
 /// (blaze-build-script `served::in_package`, as `blaze_proc_macro::module::package_files`
 /// walks). A link and a device are left out, as `package_files` leaves them out; an entry
 /// whose kind the listing cannot tell is refused by name. `None` when no folder is there.
-pub(crate) fn walked(
-    root: &Path,
-    at: &str,
-    place: InPackage,
-) -> Result<Option<Listing>, CliError> {
+pub(crate) fn walked(root: &Path, at: &str, place: InPackage) -> Result<Option<Listing>, CliError> {
     let mut listing = Listing::new();
     if let Some(tree) =
         crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing())
@@ -241,10 +236,8 @@ pub(crate) fn read_row_with_flags(
     extra_flags: u8,
     rows: &mut Rows,
 ) -> Result<(), CliError> {
-    let mut folders: std::vec::Vec<String> =
-        std::vec::Vec::new();
-    let mut rel_paths: std::vec::Vec<String> =
-        std::vec::Vec::new();
+    let mut folders: std::vec::Vec<String> = std::vec::Vec::new();
+    let mut rel_paths: std::vec::Vec<String> = std::vec::Vec::new();
     folders.push(String::new());
     while let Some(rel) = folders.pop() {
         let at = under(dir, rel.as_str());
@@ -253,7 +246,7 @@ pub(crate) fn read_row_with_flags(
             Some(_) => walked(
                 root,
                 at.as_str(),
-                if rel.is_empty() { InPackage::Root } else { InPackage::Beneath }
+                if rel.is_empty() { InPackage::Root } else { InPackage::Beneath },
             )?,
             None => None,
         };
@@ -508,11 +501,7 @@ fn digest_input(root: &Path, path: &str, bytes: &mut std::vec::Vec<u8>) -> Resul
     Ok(())
 }
 
-fn digest_listing(
-    root: &Path,
-    at: &str,
-    place: InPackage,
-) -> Result<Listing, CliError> {
+fn digest_listing(root: &Path, at: &str, place: InPackage) -> Result<Listing, CliError> {
     walked(root, at, place)?
         .ok_or_else(|| CliError::MacroFiles(MacroFilesError::MissingInput { at: String::from(at) }))
 }
@@ -526,8 +515,7 @@ pub(crate) fn script_files_digest_in_dir(
     dir: &str,
     script_root: &str,
 ) -> Result<String, CliError> {
-    let mut rel_paths: std::vec::Vec<String> =
-        std::vec::Vec::new();
+    let mut rel_paths: std::vec::Vec<String> = std::vec::Vec::new();
     let mut add_path = |rel: &str| {
         let norm = rel.trim_start_matches("./");
         if !norm.is_empty() {
@@ -547,15 +535,13 @@ pub(crate) fn script_files_digest_in_dir(
         .rsplit_once('/')
         .filter(|(parent, _)| !parent.is_empty() && *parent != "src" && !parent.starts_with("src/"))
     {
-        let mut stack: std::vec::Vec<String> =
-            std::vec::Vec::new();
+        let mut stack: std::vec::Vec<String> = std::vec::Vec::new();
         stack.push(String::from(parent));
         while let Some(dir_rel) = stack.pop() {
             let at = under(dir, dir_rel.as_str());
             let listed = digest_listing(root, at.as_str(), InPackage::Beneath)?;
             for (name, is_dir) in listed.entries() {
-                let mut child =
-                    String::with_capacity(dir_rel.len() + 1 + name.len());
+                let mut child = String::with_capacity(dir_rel.len() + 1 + name.len());
                 child.push_str(dir_rel.as_str());
                 child.push('/');
                 child.push_str(name);
@@ -583,14 +569,9 @@ pub(crate) fn script_files_digest_in_dir(
 /// through the sans-IO checkout `Dir<ReadOnly>`, used for path build-dependencies and path
 /// proc-macro dependencies (rule 21). Sorts relative paths and streams files one at a time
 /// into [`blaze_proc_macro::module::FilesHasher`] through one reused buffer.
-pub(crate) fn package_files_digest_in_dir(
-    root: &Path,
-    dir: &str,
-) -> Result<String, CliError> {
-    let mut rel_paths: std::vec::Vec<String> =
-        std::vec::Vec::new();
-    let mut folders: std::vec::Vec<String> =
-        std::vec::Vec::new();
+pub(crate) fn package_files_digest_in_dir(root: &Path, dir: &str) -> Result<String, CliError> {
+    let mut rel_paths: std::vec::Vec<String> = std::vec::Vec::new();
+    let mut folders: std::vec::Vec<String> = std::vec::Vec::new();
     folders.push(String::new());
     while let Some(rel) = folders.pop() {
         let at = under(dir, rel.as_str());
@@ -600,8 +581,7 @@ pub(crate) fn package_files_digest_in_dir(
             let entry = if rel.is_empty() {
                 String::from(name)
             } else {
-                let mut s =
-                    String::with_capacity(rel.len() + 1 + name.len());
+                let mut s = String::with_capacity(rel.len() + 1 + name.len());
                 s.push_str(rel.as_str());
                 s.push('/');
                 s.push_str(name);
@@ -631,8 +611,7 @@ mod stamp_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        CliError, MacroFilesError, Rows, String,
-        member_hex, package_files_digest_in_dir, read_row,
+        CliError, MacroFilesError, Rows, String, member_hex, package_files_digest_in_dir, read_row,
         script_files_digest_in_dir,
     };
 
@@ -666,8 +645,7 @@ mod tests {
             blaze_proc_macro::module::sha256_hex(wire.as_slice())
         };
 
-        let pkg_got =
-            package_files_digest_in_dir(root, "pkg").expect("pkg digest");
+        let pkg_got = package_files_digest_in_dir(root, "pkg").expect("pkg digest");
         let pkg_want = wire_oracle(&[
             ("Cargo.toml", b"[package]\nname = \"pkg\"\n"),
             ("build/aux.rs", b"pub const N: usize = 7;\n"),
@@ -681,8 +659,7 @@ mod tests {
         );
 
         let script_got =
-            script_files_digest_in_dir(root, "pkg", "./build/main.rs")
-                .expect("script digest");
+            script_files_digest_in_dir(root, "pkg", "./build/main.rs").expect("script digest");
         let script_want = wire_oracle(&[
             ("Cargo.toml", b"[package]\nname = \"pkg\"\n"),
             ("build/aux.rs", b"pub const N: usize = 7;\n"),
@@ -707,14 +684,10 @@ mod tests {
         tree.apply_workspace_edit("src/lib.rs", b"pub fn lib() {}\n", None).expect("library");
         let _guard = crate::source_tree::ActiveSourceTreeGuard::enter(Some(tree));
         assert_eq!(
-            script_files_digest_in_dir(root, "", "./build/main.rs")
-                .expect("virtual script"),
+            script_files_digest_in_dir(root, "", "./build/main.rs").expect("virtual script"),
             script_got
         );
-        assert_eq!(
-            package_files_digest_in_dir(root, "").expect("virtual package"),
-            pkg_got
-        );
+        assert_eq!(package_files_digest_in_dir(root, "").expect("virtual package"), pkg_got);
         fn assert_missing(expected: &str, digest: Result<String, CliError>) {
             match digest {
                 Err(CliError::MacroFiles(MacroFilesError::MissingInput { at })) => {
@@ -724,14 +697,8 @@ mod tests {
                 Ok(_) => panic!("computed digest for missing input {expected}"),
             }
         }
-        assert_missing(
-            "missing.rs",
-            script_files_digest_in_dir(root, "", "missing.rs"),
-        );
-        assert_missing(
-            "missing",
-            package_files_digest_in_dir(root, "missing"),
-        );
+        assert_missing("missing.rs", script_files_digest_in_dir(root, "", "missing.rs"));
+        assert_missing("missing", package_files_digest_in_dir(root, "missing"));
     }
 
     #[test]

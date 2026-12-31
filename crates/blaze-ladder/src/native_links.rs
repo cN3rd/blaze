@@ -22,18 +22,23 @@
 //! source order, foreign and exports sorted), so one crate gives one byte string anywhere.
 
 use blaze_build_script::outputs::OutputsRef;
-use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 pub use blaze_native::Platform;
-use std::string::String;
-use std::vec::Vec;
 use blaze_scope::resolve::CrateNames;
 use blaze_surface::ItemIndex;
+use foldhash::fast::FixedState;
+use std::string::String;
+use std::vec::Vec;
 
-use crate::front2::links::{CrateExport, CrateInit, CrateLinks, LinkDecl, LinkKind, LinksError, Modifiers, scope_links};
+use crate::front2::links::{
+    CrateExport, CrateInit, CrateLinks, LinkDecl, LinkKind, LinksError, Modifiers, scope_links,
+};
 pub use crate::natives::Asked;
-use crate::natives::{CrateNative, NativeError, NativeInputs, NativeSummary, asked, native_key, native_layout, native_library};
+use crate::natives::{
+    CrateNative, NativeError, NativeInputs, NativeSummary, asked, native_key, native_layout,
+    native_library,
+};
 pub use blaze_native::libraries::{Library, LibraryKind, Linked, Source};
 pub use blaze_native::tbd::TbdError;
 
@@ -61,7 +66,7 @@ pub fn scope_table(c: &CrateNames<'_>) -> Result<Vec<u8>, TableError> {
         Err(refused) => {
             let mut words = String::new();
             write_words(&mut words, refused).map_err(|_| TableError::Alloc)?;
-            let mut append = |bytes: &[u8]| { push_all(&mut out, bytes) };
+            let mut append = |bytes: &[u8]| push_all(&mut out, bytes);
             head(&mut append, 1)?;
             put_str(&mut append, words.as_str())?;
         }
@@ -71,7 +76,7 @@ pub fn scope_table(c: &CrateNames<'_>) -> Result<Vec<u8>, TableError> {
 
 /// `links` as a state-0 table.
 pub(crate) fn write_table(links: &CrateLinks<'_>, out: &mut Vec<u8>) -> Result<(), TableError> {
-    let mut append = |bytes: &[u8]| { push_all(out, bytes) };
+    let mut append = |bytes: &[u8]| push_all(out, bytes);
     head(&mut append, 0)?;
     for n in [links.decls.len(), links.foreign.len(), links.exports.len(), links.inits.len()] {
         put_u32(&mut append, n)?;
@@ -110,7 +115,10 @@ pub enum TableError {
     /// A list longer than a u32 counts.
     TooLong,
     /// Not a table of this form: `why` names what was wrong, `at` the byte.
-    Form { at: usize, why: &'static str },
+    Form {
+        at: usize,
+        why: &'static str,
+    },
 }
 
 /// A table read back: the crate's link facts, or its refusal's words.
@@ -146,11 +154,19 @@ pub fn open_table<'a>(bytes: &'a [u8]) -> Result<Table<'a>, TableError> {
                     0 => LinkKind::Dylib,
                     1 => LinkKind::Static,
                     2 => LinkKind::Framework,
-                    _ => return Err(TableError::Form { at, why: "a link kind byte past framework" }),
+                    _ => {
+                        return Err(TableError::Form {
+                            at,
+                            why: "a link kind byte past framework",
+                        });
+                    }
                 };
                 let mods = r.u8()?;
                 if mods > 3 {
-                    return Err(TableError::Form { at: at + 1, why: "a modifiers byte with bits past verbatim" });
+                    return Err(TableError::Form {
+                        at: at + 1,
+                        why: "a modifiers byte with bits past verbatim",
+                    });
                 }
                 let modifiers = Modifiers { whole_archive: mods & 1 != 0, verbatim: mods & 2 != 0 };
                 let block = ItemIndex(r.u32()?);
@@ -177,7 +193,12 @@ pub fn open_table<'a>(bytes: &'a [u8]) -> Result<Table<'a>, TableError> {
                 let priority = match raw_prio {
                     u32::MAX => None,
                     p if p <= 65535 => Some(p),
-                    _ => return Err(TableError::Form { at: prio_at, why: "an initializer priority past 65535" }),
+                    _ => {
+                        return Err(TableError::Form {
+                            at: prio_at,
+                            why: "an initializer priority past 65535",
+                        });
+                    }
                 };
                 let item = blaze_ids::id::ItemKey(ContentId(key));
                 links.inits.push(CrateInit { section, item, priority });
@@ -217,7 +238,11 @@ pub fn program_key<'a>(
 /// install name comes from (natives.rs `asked`): the caller reads each SDK stub
 /// (`Source::Stub`) through the file system it holds and hands the libraries back resolved as
 /// [`program_key`]'s and [`program_image`]'s `installs`.
-pub fn program_libraries<'a>(crates: &[ProgramCrate<'_, 'a>], platform: Platform, producer: &ProducerId<Native>) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
+pub fn program_libraries<'a>(
+    crates: &[ProgramCrate<'_, 'a>],
+    platform: Platform,
+    producer: &ProducerId<Native>,
+) -> Result<Vec<Asked<'a>>, NativeError<'a>> {
     let natives = as_natives(crates)?;
     asked(&NativeInputs { platform, producer, crates: &natives, installs: &[] })
 }
@@ -234,7 +259,12 @@ pub fn program_image<'a>(
     symbols: &'a elsa::FrozenVec<Box<[u8]>>,
 ) -> Result<NativeSummary, NativeError<'a>> {
     let natives = as_natives(crates)?;
-    native_library(&NativeInputs { platform, producer, crates: &natives, installs }, seed, out, symbols)
+    native_library(
+        &NativeInputs { platform, producer, crates: &natives, installs },
+        seed,
+        out,
+        symbols,
+    )
 }
 
 /// The laid-out native image at image-relative addresses (base 0) for `blaze export`'s native
@@ -251,7 +281,9 @@ pub fn program_layout<'a>(
     native_layout(&NativeInputs { platform, producer, crates: &natives, installs }, seed, symbols)
 }
 
-fn as_natives<'b, 'a>(crates: &[ProgramCrate<'b, 'a>]) -> Result<Vec<CrateNative<'b, 'a>>, NativeError<'a>> {
+fn as_natives<'b, 'a>(
+    crates: &[ProgramCrate<'b, 'a>],
+) -> Result<Vec<CrateNative<'b, 'a>>, NativeError<'a>> {
     let mut natives = Vec::new();
     natives.try_reserve_exact(crates.len()).map_err(|_| NativeError::Alloc)?;
     for c in crates.iter() {
@@ -260,7 +292,10 @@ fn as_natives<'b, 'a>(crates: &[ProgramCrate<'b, 'a>]) -> Result<Vec<CrateNative
     Ok(natives)
 }
 
-fn head(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, state: u8) -> Result<(), TableError> {
+fn head(
+    append: &mut impl FnMut(&[u8]) -> Result<(), TableError>,
+    state: u8,
+) -> Result<(), TableError> {
     append(&TABLE_MAGIC)?;
     append(&TABLE_FORM.to_le_bytes())?;
     append(&[state, 0])
@@ -272,12 +307,18 @@ fn push_all(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), TableError> {
     Ok(())
 }
 
-fn put_u32(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, n: usize) -> Result<(), TableError> {
+fn put_u32(
+    append: &mut impl FnMut(&[u8]) -> Result<(), TableError>,
+    n: usize,
+) -> Result<(), TableError> {
     let n = u32::try_from(n).map_err(|_| TableError::TooLong)?;
     append(&n.to_le_bytes())
 }
 
-fn put_str(append: &mut impl FnMut(&[u8]) -> Result<(), TableError>, s: &str) -> Result<(), TableError> {
+fn put_str(
+    append: &mut impl FnMut(&[u8]) -> Result<(), TableError>,
+    s: &str,
+) -> Result<(), TableError> {
     put_u32(append, s.len())?;
     append(s.as_bytes())
 }
@@ -289,12 +330,16 @@ fn write_words(out: &mut String, refused: LinksError<'_>) -> core::fmt::Result {
     struct Sink<'o>(&'o mut String, std::alloc::Global);
     impl core::fmt::Write for Sink<'_> {
         fn write_str(&mut self, s: &str) -> core::fmt::Result {
-            { 
-                Ok::<_, std::collections::TryReserveError>(self.0.push_str(s)).map_err(|_| core::fmt::Error)
+            {
+                Ok::<_, std::collections::TryReserveError>(self.0.push_str(s))
+                    .map_err(|_| core::fmt::Error)
             }
         }
     }
-    core::fmt::write(&mut Sink(out, alloc), format_args!("the crate's link table was refused (front2 links.rs): {refused:?}"))
+    core::fmt::write(
+        &mut Sink(out, alloc),
+        format_args!("the crate's link table was refused (front2 links.rs): {refused:?}"),
+    )
 }
 
 struct Reader<'b> {
@@ -311,19 +356,27 @@ impl<'b> Reader<'b> {
         Ok(bytes)
     }
     fn u8(&mut self) -> Result<u8, TableError> {
-        let byte = self.b.get(self.at).ok_or(TableError::Form { at: self.at, why: "the link table is cut short" })?;
+        let byte = self
+            .b
+            .get(self.at)
+            .ok_or(TableError::Form { at: self.at, why: "the link table is cut short" })?;
         self.at += 1;
         Ok(*byte)
     }
     fn u32(&mut self) -> Result<u32, TableError> {
         let at = self.at;
-        let bytes = self.take(4)?.try_into().map_err(|_| TableError::Form { at, why: "incomplete link table word" })?;
+        let bytes = self
+            .take(4)?
+            .try_into()
+            .map_err(|_| TableError::Form { at, why: "incomplete link table word" })?;
         Ok(u32::from_le_bytes(bytes))
     }
     fn str(&mut self) -> Result<&'b str, TableError> {
         let at = self.at;
-        let n = usize::try_from(self.u32()?).map_err(|_| TableError::Form { at, why: "name length exceeds address space" })?;
-        core::str::from_utf8(self.take(n)?).map_err(|_| TableError::Form { at, why: "a name that is not UTF-8" })
+        let n = usize::try_from(self.u32()?)
+            .map_err(|_| TableError::Form { at, why: "name length exceeds address space" })?;
+        core::str::from_utf8(self.take(n)?)
+            .map_err(|_| TableError::Form { at, why: "a name that is not UTF-8" })
     }
 }
 

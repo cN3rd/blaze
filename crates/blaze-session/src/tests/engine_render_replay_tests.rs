@@ -3,8 +3,8 @@
 //! expectations for the moved line, the fix command, the grouped heads and the tally.
 
 use super::{
-    Class, CliError, ContentId, Key, Kind, Lines, Name, RenderWrite, Rendered, Rendering, Sources, Tail,
-    ViewSlot, decode, print, print_all,
+    Class, CliError, ContentId, Key, Kind, Lines, Name, RenderWrite, Rendered, Rendering, Sources,
+    Tail, ViewSlot, decode, print, print_all,
 };
 use blaze_report::frame::Caps;
 use blaze_report::frame::plain::View;
@@ -62,19 +62,30 @@ impl Store {
     }
 
     fn reopen(&self) -> Result<Rendered<'_>, Broke> {
-        let key = self.root.ok_or_else(|| Broke::Oracle("lost the previously committed render root".into()))?;
-        let bytes = self.records.get(&key).ok_or_else(|| Broke::Oracle("render pin survived without its bytes".into()))?;
+        let key = self
+            .root
+            .ok_or_else(|| Broke::Oracle("lost the previously committed render root".into()))?;
+        let bytes = self
+            .records
+            .get(&key)
+            .ok_or_else(|| Broke::Oracle("render pin survived without its bytes".into()))?;
         Rendered::open(bytes).map_err(|why| Broke::Oracle(why.to_string()))
     }
 }
 
 fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
-    let world = tempfile::Builder::new().prefix("blaze-render-replay-").tempdir_in(".").expect("test directory");
+    let world = tempfile::Builder::new()
+        .prefix("blaze-render-replay-")
+        .tempdir_in(".")
+        .expect("test directory");
     let root = world.path();
     let mut out = std::sync::Mutex::new(Bytes::new());
     let source = if moved { MOVED } else { BODY };
     let mut rows = crate::sweep::Rows::new();
-    for (kind, path, text) in [(crate::sweep::LeafKind::Slot, FILE, source), (crate::sweep::LeafKind::Manifest, "Cargo.toml", MANIFEST)] {
+    for (kind, path, text) in [
+        (crate::sweep::LeafKind::Slot, FILE, source),
+        (crate::sweep::LeafKind::Manifest, "Cargo.toml", MANIFEST),
+    ] {
         std::fs::write(root.join(path), text).expect("fixture file");
         rows.push(kind, 0, path, None, ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()));
     }
@@ -82,13 +93,36 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
     let mut lines = Lines::builder_in();
     let edition = crate::fix::ITEM_GRAMMAR;
     let (_, _, chain) = crate::fix::item_of(BODY, 3, Some(edition));
-    lines.placed(Name::file(FILE.as_bytes()), crate::work::SYNTAX, 3, 9, FILE.as_bytes(), chain, edition, b"expected an expression");
+    lines.placed(
+        Name::file(FILE.as_bytes()),
+        crate::work::SYNTAX,
+        3,
+        9,
+        FILE.as_bytes(),
+        chain,
+        edition,
+        b"expected an expression",
+    );
     let manifest = Name::file(b"Cargo.toml");
-    lines.finding(manifest, crate::work::SYNTAX, 0, 4, Some(b"Cargo.toml"), b"expected an expression");
+    lines.finding(
+        manifest,
+        crate::work::SYNTAX,
+        0,
+        4,
+        Some(b"Cargo.toml"),
+        b"expected an expression",
+    );
     lines.note(manifest, Class::Borrows, b"cannot check this borrow");
     for (i, head) in ["a::one", "a::two", "a::one"].into_iter().enumerate() {
-        let name = Name::new(Kind::Signature, ContentId([u8::try_from(i).expect("fixture id fits u8"); 32]));
-        lines.note(name, Class::Head, crate::engine_head_notes::seed_words(head, "missing type").as_bytes());
+        let name = Name::new(
+            Kind::Signature,
+            ContentId([u8::try_from(i).expect("fixture id fits u8"); 32]),
+        );
+        lines.note(
+            name,
+            Class::Head,
+            crate::engine_head_notes::seed_words(head, "missing type").as_bytes(),
+        );
     }
     let Ok(lines) = lines.validated() else { panic!("invalid diagnostic fixture") };
     let render_storage = print::RenderStorage::default();
@@ -99,20 +133,40 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
     let said = core::str::from_utf8(&expected).unwrap();
     let row = if moved { 2 } else { 1 };
     match view {
-        View::Json => assert!(said.contains(&format!("\"path\":\"lib.rs\",\"line\":{row},\"col\":4")), "{said}"),
+        View::Json => assert!(
+            said.contains(&format!("\"path\":\"lib.rs\",\"line\":{row},\"col\":4")),
+            "{said}"
+        ),
         View::Agent => assert!(said.contains(&format!("lib.rs:{row}:4")), "{said}"),
         View::Person => unreachable!("the history uses the two deterministic plain views"),
     }
-    assert!(said.contains("heads: 2 head(s) failed: missing type: first `a::one`, `a::two`"), "{said}");
+    assert!(
+        said.contains("heads: 2 head(s) failed: missing type: first `a::one`, `a::two`"),
+        "{said}"
+    );
     assert_eq!((tally.heads, tally.borrows, fresh.counts.errors, fresh.fixes.len()), (3, 1, 2, 1));
     let coverage = blaze_report::frame::Coverage { ran: &["types"], not: &["borrows"] };
     print::stage_notes(coverage.not, &fresh, &out).unwrap();
-    print::closing(&fresh, 2, 77, Some(3), None, Some(coverage), out.get_mut().expect("output lock")).unwrap();
+    print::closing(
+        &fresh,
+        2,
+        77,
+        Some(3),
+        None,
+        Some(coverage),
+        out.get_mut().expect("output lock"),
+    )
+    .unwrap();
     let trailer = out.lock().expect("output lock")[expected.len()..].to_vec();
-    assert!(core::str::from_utf8(&trailer).unwrap().contains(&format!("blaze check --fix {}", fresh.fixes[0])));
+    assert!(
+        core::str::from_utf8(&trailer)
+            .unwrap()
+            .contains(&format!("blaze check --fix {}", fresh.fixes[0]))
+    );
 
     let slot = ViewSlot {
-        name: String::new(), tools: tools(),
+        name: String::new(),
+        tools: tools(),
         previous: previous.map(|snapshot| Rendered::open(&snapshot.record).unwrap()),
     };
     let render_storage = print::RenderStorage::default();
@@ -120,9 +174,14 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
     let (actual_tally, pending) = slot.draw(root, lines.blocks(), &sources, &mut actual).unwrap();
     assert_eq!(actual_tally.listed, tally.listed);
     if let Some(old) = previous {
-        let Rendering::Published { blocks, reused, .. } = actual_tally.rendering else { panic!("draw produces a new rendering") };
+        let Rendering::Published { blocks, reused, .. } = actual_tally.rendering else {
+            panic!("draw produces a new rendering")
+        };
         if old.presentation == actual.presentation(&tools()) {
-            assert!(reused > 0 && reused < blocks, "the manifest and head group stand while the moved finding is redrawn");
+            assert!(
+                reused > 0 && reused < blocks,
+                "the manifest and head group stand while the moved finding is redrawn"
+            );
         } else {
             assert_eq!(reused, 0, "a changed view renders every block for that view");
         }
@@ -131,24 +190,44 @@ fn snapshot(moved: bool, view: View, previous: Option<&Snapshot>) -> Snapshot {
     let (binding, encoded) = lines.record_for(pending.placement);
     let storage = crate::engine_lines::LineStorage::new();
     let last = decode(&encoded, &storage).unwrap();
-    assert!(last.blocks().eq(lines.blocks()), "the semantic blocks survive independently of the view");
+    assert!(
+        last.blocks().eq(lines.blocks()),
+        "the semantic blocks survive independently of the view"
+    );
     let mut publication = Bytes::new();
-    pending.deliver(binding, |bytes| {
-        out.lock().expect("output lock").write_all(bytes).map_err(CliError::Out)
-    }, |effect| {
-        match effect {
-            RenderWrite::Put(key, parts) => publication.push(Op::Put(key, parts.concat())),
-            RenderWrite::Pin(key) => publication.push(Op::Pin(key)),
-        }
-        Ok(())
-    }).unwrap();
+    pending
+        .deliver(
+            binding,
+            |bytes| out.lock().expect("output lock").write_all(bytes).map_err(CliError::Out),
+            |effect| {
+                match effect {
+                    RenderWrite::Put(key, parts) => publication.push(Op::Put(key, parts.concat())),
+                    RenderWrite::Pin(key) => publication.push(Op::Pin(key)),
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
     let mut store = Store::default();
     for op in &publication {
         store.apply(op);
     }
-    let record = store.records.remove(&store.root.expect("committed root")).expect("the pinned bytes");
-    assert_eq!(Rendered::open(&record).unwrap().stream, expected.as_slice(), "edit rendering equals the fresh printer");
-    Snapshot { record, lines: binding.key, semantic: lines.record().0, presentation: actual.presentation(&tools()), expected, trailer, publication }
+    let record =
+        store.records.remove(&store.root.expect("committed root")).expect("the pinned bytes");
+    assert_eq!(
+        Rendered::open(&record).unwrap().stream,
+        expected.as_slice(),
+        "edit rendering equals the fresh printer"
+    );
+    Snapshot {
+        record,
+        lines: binding.key,
+        semantic: lines.record().0,
+        presentation: actual.presentation(&tools()),
+        expected,
+        trailer,
+        publication,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,7 +261,10 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let first = snapshot(false, view, None);
     let edited = snapshot(true, view, Some(&first));
     let switched = snapshot(false, other, Some(&first));
-    assert_eq!(first.semantic, edited.semantic, "a comment leaves the item-relative finding intact");
+    assert_eq!(
+        first.semantic, edited.semantic,
+        "a comment leaves the item-relative finding intact"
+    );
     assert_ne!(first.lines, edited.lines, "the placement witness moved");
     assert_eq!(first.lines, switched.lines, "semantic keys are independent of the presentation");
 
@@ -209,7 +291,9 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         }
         let stored = committed.reopen()?;
         for request in [&first, &edited] {
-            if stored.matches(request.lines, request.presentation) && stored.stream != request.expected {
+            if stored.matches(request.lines, request.presentation)
+                && stored.stream != request.expected
+            {
                 return Err(Broke::Oracle("a cut published a different answer's bytes".into()));
             }
         }
@@ -217,8 +301,11 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let _ = staged.reopen()?;
 
     let stored = Rendered::open(&first.record).unwrap();
-    for (request, label) in [(&switched, "incompatible presentation"), (&edited, "stale line placement")] {
-        let presentation = if plant == Plant::OldView { first.presentation } else { request.presentation };
+    for (request, label) in
+        [(&switched, "incompatible presentation"), (&edited, "stale line placement")]
+    {
+        let presentation =
+            if plant == Plant::OldView { first.presentation } else { request.presentation };
         let lines = if plant == Plant::OldPlacement { first.lines } else { request.lines };
         if stored.matches(lines, presentation) && stored.stream != request.expected {
             return Err(Broke::Oracle(label.into()));
@@ -226,27 +313,46 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     }
     let render_storage = print::RenderStorage::default();
     let mut restored = shown(view, &render_storage);
-    let mut writer = ShortWriter { bytes: Bytes::new(), limit: 1 + tape.index(13, "accepted prefix") };
+    let mut writer =
+        ShortWriter { bytes: Bytes::new(), limit: 1 + tape.index(13, "accepted prefix") };
     let mut bulk_calls = 0;
-    let tally = stored.replay(&mut restored, |bytes| {
-        bulk_calls += 1;
-        if plant == Plant::LoseSuffix {
-            let _accepted = writer.write(bytes).unwrap();
-        } else {
-            writer.write_all(bytes).unwrap();
-        }
-        Ok(())
-    }).unwrap();
+    let tally = stored
+        .replay(&mut restored, |bytes| {
+            bulk_calls += 1;
+            if plant == Plant::LoseSuffix {
+                let _accepted = writer.write(bytes).unwrap();
+            } else {
+                writer.write_all(bytes).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
     if writer.bytes != first.expected {
         return Err(Broke::Oracle("partial write lost the suffix".into()));
     }
     assert_eq!(bulk_calls, 1);
-    assert_eq!((tally.heads, tally.borrows, restored.borrows_unchecked, restored.counts.errors), (3, 1, 1, 2));
+    assert_eq!(
+        (tally.heads, tally.borrows, restored.borrows_unchecked, restored.counts.errors),
+        (3, 1, 1, 2)
+    );
     let mut out = std::sync::Mutex::new(Bytes::new());
     let coverage = blaze_report::frame::Coverage { ran: &["types"], not: &["borrows"] };
     print::stage_notes(coverage.not, &restored, &out).unwrap();
-    print::closing(&restored, 2, 99, Some(0), None, Some(coverage), out.get_mut().expect("output lock")).unwrap();
-    assert_eq!(*out.lock().expect("output lock"), first.trailer, "plain closing preserves counts and fix ids after restart");
+    print::closing(
+        &restored,
+        2,
+        99,
+        Some(0),
+        None,
+        Some(coverage),
+        out.get_mut().expect("output lock"),
+    )
+    .unwrap();
+    assert_eq!(
+        *out.lock().expect("output lock"),
+        first.trailer,
+        "plain closing preserves counts and fix ids after restart"
+    );
     Ok(())
 }
 
@@ -261,15 +367,20 @@ fn incompatible_presentation_is_caught() {
         let config = Config::cases(4);
         let run = history;
         let expected = "incompatible presentation";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::Rule))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, Plant::Rule)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::OldView) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }
 
@@ -279,15 +390,20 @@ fn stale_line_placement_is_caught() {
         let config = Config::cases(4);
         let run = history;
         let expected = "stale line placement";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::Rule))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, Plant::Rule)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::OldPlacement) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }
 
@@ -297,15 +413,20 @@ fn dropped_partial_write_is_caught() {
         let config = Config::cases(4);
         let run = history;
         let expected = "partial write lost the suffix";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::Rule))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, Plant::Rule)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::LoseSuffix) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }
 
@@ -316,7 +437,8 @@ fn certified_stdout_needs_no_source_and_fixes_keep_the_listing_path() {
     let mut bytes = Bytes::new();
     let out = std::sync::Mutex::new(&mut bytes as &mut (dyn std::io::Write + Send));
     let slot = ViewSlot {
-        name: String::new(), tools: tools(),
+        name: String::new(),
+        tools: tools(),
         previous: Some(Rendered::open(&saved.record).unwrap()),
     };
     let render_storage = print::RenderStorage::default();
@@ -332,13 +454,21 @@ fn certified_stdout_needs_no_source_and_fixes_keep_the_listing_path() {
     let render_storage = crate::print::RenderStorage::default();
     let mut relocated = print::Shown::new(Caps::LINES, View::Agent, "/other", &render_storage);
     relocated.output_only = true;
-    assert_eq!(relocated.presentation(&tools()), request.presentation(&tools()), "an agent view carries no absolute link");
+    assert_eq!(
+        relocated.presentation(&tools()),
+        request.presentation(&tools()),
+        "an agent view carries no absolute link"
+    );
     let links = Caps { form: blaze_report::frame::Form::Frames, hyperlinks: true, ..Caps::LINES };
     let render_storage = crate::print::RenderStorage::default();
     let one = print::Shown::new(links, View::Person, "/ws", &render_storage);
     let render_storage = crate::print::RenderStorage::default();
     let two = print::Shown::new(links, View::Person, "/other", &render_storage);
-    assert_ne!(one.presentation(&tools()), two.presentation(&tools()), "clickable headers embed the checkout");
+    assert_ne!(
+        one.presentation(&tools()),
+        two.presentation(&tools()),
+        "clickable headers embed the checkout"
+    );
     drop(out);
     assert!(bytes.is_empty(), "a miss transfers nothing");
     let out = std::sync::Mutex::new(&mut bytes as &mut (dyn std::io::Write + Send));
@@ -352,17 +482,24 @@ fn certified_stdout_needs_no_source_and_fixes_keep_the_listing_path() {
     let render_storage = print::RenderStorage::default();
     let mut failed = shown(View::Agent, &render_storage);
     let mut stopped = ShortWriter { bytes: Bytes::new(), limit: 1 };
-    let error = slot.previous.unwrap().replay(&mut failed, |bytes| {
-        let prefix = stopped.write(bytes).unwrap();
-        stopped.limit = 0;
-        stopped.write_all(&bytes[prefix..]).map_err(CliError::Out)
-    }).unwrap_err();
+    let error = slot
+        .previous
+        .unwrap()
+        .replay(&mut failed, |bytes| {
+            let prefix = stopped.write(bytes).unwrap();
+            stopped.limit = 0;
+            stopped.write_all(&bytes[prefix..]).map_err(CliError::Out)
+        })
+        .unwrap_err();
     match error {
         CliError::Out(_) => {}
         other => panic!("a short write stops the replay as an output error, not {other:?}"),
     }
     assert_eq!(stopped.bytes, saved.expected[..1]);
-    assert!(failed.ready_to_replay(), "a failed transfer must not install a successful printing tally");
+    assert!(
+        failed.ready_to_replay(),
+        "a failed transfer must not install a successful printing tally"
+    );
 }
 
 #[test]
@@ -378,12 +515,21 @@ fn placement_reads_belong_to_the_certificate() {
     sources.observe("included.rs", BODY.as_bytes()).unwrap();
     sources.cover(&mut rows).unwrap();
     let added = rows.rows.last().unwrap();
-    assert_eq!((rows.path(added), added.kind, added.flags, added.id), ("included.rs", LeafKind::Slot, 0, id));
+    assert_eq!(
+        (rows.path(added), added.kind, added.flags, added.id),
+        ("included.rs", LeafKind::Slot, 0, id)
+    );
     match sources.observe("included.rs", MOVED.as_bytes()) {
         Err(CliError::Draw(print::DrawError::Changed { .. })) => {}
         other => panic!("a file placed twice with other bytes: {other:?}"),
     }
-    rows.push(LeafKind::Slot, 0, "included.rs", None, ContentId::of(crate::sweep::FILE_DOMAIN, MOVED.as_bytes()));
+    rows.push(
+        LeafKind::Slot,
+        0,
+        "included.rs",
+        None,
+        ContentId::of(crate::sweep::FILE_DOMAIN, MOVED.as_bytes()),
+    );
     match sources.cover(&mut rows) {
         Err(CliError::Draw(print::DrawError::Changed { .. })) => {}
         other => panic!("a covered row whose file moved: {other:?}"),
@@ -393,7 +539,8 @@ fn placement_reads_belong_to_the_certificate() {
 #[test]
 fn a_new_view_is_pinned_and_read_after_reopening_the_store() {
     use crate::store::Store as _;
-    let world = tempfile::Builder::new().prefix("blaze-new-view-").tempdir_in(".").expect("test directory");
+    let world =
+        tempfile::Builder::new().prefix("blaze-new-view-").tempdir_in(".").expect("test directory");
     let root = world.path().join("ws");
     let home = world.path().join("h");
     std::fs::create_dir_all(&root).expect("checkout");
@@ -401,34 +548,54 @@ fn a_new_view_is_pinned_and_read_after_reopening_the_store() {
     let mut stdout = Bytes::new();
     let mut lines_key = None;
     let mut expected = Bytes::new();
-    for (pass, view) in [View::Agent, View::Agent, View::Json, View::Json, View::Person, View::Person].into_iter().enumerate() {
+    for (pass, view) in
+        [View::Agent, View::Agent, View::Json, View::Json, View::Person, View::Person]
+            .into_iter()
+            .enumerate()
+    {
         let mut chunk = Bytes::new();
         let out = std::sync::Mutex::new(&mut chunk as &mut (dyn std::io::Write + Send));
         let mut err = Bytes::new();
-        let opened = crate::store::open_for_command(Some(crate::store::HomeRoot::UserHome(home.to_str().expect("UTF-8 home"))), None, &root, "ws", &mut err).unwrap();
-        let mut store = crate::store::CommandStore::new(&opened.lent, false, opened.open_ns).unwrap();
+        let opened = crate::store::open_for_command(
+            Some(crate::store::HomeRoot::UserHome(home.to_str().expect("UTF-8 home"))),
+            None,
+            &root,
+            "ws",
+            &mut err,
+        )
+        .unwrap();
+        let mut store =
+            crate::store::CommandStore::new(&opened.lent, false, opened.open_ns).unwrap();
         let render_storage = print::RenderStorage::default();
         let mut request = shown(view, &render_storage);
-        let slot = ViewSlot::load(&opened.lent, "engine.replay.fixture", false, &request, &tools()).unwrap();
+        let slot = ViewSlot::load(&opened.lent, "engine.replay.fixture", false, &request, &tools())
+            .unwrap();
         let tally = if let Some(key) = lines_key {
             if pass == 2 || pass == 4 {
                 assert!(slot.certified(key, &mut request, &out).unwrap().is_none());
                 slot.standing(&root, &mut store, key, &mut request, &out).unwrap().unwrap()
             } else {
-                slot.certified(key, &mut request, &out).unwrap().expect("the previous process published this view")
+                slot.certified(key, &mut request, &out)
+                    .unwrap()
+                    .expect("the previous process published this view")
             }
         } else {
             let mut lines = Lines::builder_in();
             lines.note(Name::file(b"lib.rs"), Class::Unchecked, b"not checked");
             let mut rows = crate::sweep::Rows::new();
-            let (tally, (key, bytes)) = slot.render(&root, &mut store, &lines, &mut rows, &mut request, &out).unwrap();
+            let (tally, (key, bytes)) =
+                slot.render(&root, &mut store, &lines, &mut rows, &mut request, &out).unwrap();
             store.put(key, &bytes).unwrap();
             store.pin("engine.replay.fixture.semantic", &[key]).unwrap();
             lines_key = Some(key);
             tally
         };
         assert_eq!(tally.unchecked, 1);
-        expected.extend_from_slice(if view == View::Json { b"{\"note\":\"not checked\"}\n" } else { b"note: not checked\n" });
+        expected.extend_from_slice(if view == View::Json {
+            b"{\"note\":\"not checked\"}\n"
+        } else {
+            b"note: not checked\n"
+        });
         drop(out);
         stdout.extend_from_slice(&chunk);
         assert_eq!(stdout, expected);
@@ -440,7 +607,10 @@ fn a_new_view_is_pinned_and_read_after_reopening_the_store() {
             let bytes = stdout.clone();
             let closing = core::str::from_utf8(&bytes[expected.len()..]).unwrap();
             assert!(closing.contains(if pass == 4 { "1.1 ms" } else { "0.5 ms" }), "{closing}");
-            assert!(closing.contains(if pass == 4 { "5 rebuilt" } else { "nothing changed" }), "{closing}");
+            assert!(
+                closing.contains(if pass == 4 { "5 rebuilt" } else { "nothing changed" }),
+                "{closing}"
+            );
             expected = bytes;
         }
         store.after_answer(&mut blaze_drive::profile::Profile::default()).unwrap();

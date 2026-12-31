@@ -16,7 +16,6 @@
 //!
 //! Expected line: `test blaze-scope: exit 0; 1 passed, 0 failed`.
 
-
 use blaze_scope::task::{Cfg, Target};
 
 /// The triple and CPU the facts are of.
@@ -26,14 +25,18 @@ const CPU: &str = "apple-m1";
 #[test]
 fn aarch64_apple_darwin_features_match_table() {
     let target = Target::AARCH64_APPLE_DARWIN;
-    let answers: serde_json::Value = serde_json::from_str(include_str!("../../../pins/answers/rustc.json"))
-        .expect("pinned rustc answers");
+    let answers: serde_json::Value =
+        serde_json::from_str(include_str!("../../../pins/answers/rustc.json"))
+            .expect("pinned rustc answers");
     let pinned = &answers["targets"][TRIPLE];
     let cpu_index = pinned["cpus"]["apple-a14"].as_u64().expect("pinned Apple A14 CPU index");
-    let table: Vec<_> = pinned["cpu_features"][usize::try_from(cpu_index).expect("CPU index fits usize")]
-        .as_array().expect("pinned Apple A14 features").iter()
-        .map(|feature| feature.as_str().expect("feature name"))
-        .collect();
+    let table: Vec<_> = pinned["cpu_features"]
+        [usize::try_from(cpu_index).expect("CPU index fits usize")]
+    .as_array()
+    .expect("pinned Apple A14 features")
+    .iter()
+    .map(|feature| feature.as_str().expect("feature name"))
+    .collect();
 
     // The constant is written sorted, as the table is, so the two compare as slices.
     assert!(
@@ -64,12 +67,19 @@ fn aarch64_apple_darwin_features_match_table() {
             "cfg of {TRIPLE} lacks target_feature = \"{name}\""
         );
     }
-    let feature_atoms = atoms.iter().filter(|(key, value)| *key == "target_feature" && value.is_some()).count();
+    let feature_atoms =
+        atoms.iter().filter(|(key, value)| *key == "target_feature" && value.is_some()).count();
     assert_eq!(feature_atoms, table.len(), "cfg of {TRIPLE} sets features beyond {CPU}'s");
-    assert!(atoms.contains(&("target_has_reliable_f128", None)), "cfg of {TRIPLE} lacks target_has_reliable_f128");
+    assert!(
+        atoms.contains(&("target_has_reliable_f128", None)),
+        "cfg of {TRIPLE} lacks target_has_reliable_f128"
+    );
     assert!(
         !atoms.contains(&("target_has_reliable_f128_math", None)),
         "cfg of {TRIPLE} sets target_has_reliable_f128_math, which the pinned rustc does not"
     );
-    assert!(atoms.contains(&("target_has_reliable_f16", None)), "cfg of {TRIPLE} lacks target_has_reliable_f16");
+    assert!(
+        atoms.contains(&("target_has_reliable_f16", None)),
+        "cfg of {TRIPLE} lacks target_has_reliable_f16"
+    );
 }

@@ -153,9 +153,7 @@ fn unreachable_self_reference_is_not_a_tree() {
     assert_eq!(root, this);
     b.ret(&[root]);
     let before = must_ok(b.finish_checked());
-    assert!(
-        must_ok(super::reassoc::try_reassociate(before.view())).is_none()
-    );
+    assert!(must_ok(super::reassoc::try_reassociate(before.view())).is_none());
 }
 
 #[test]
@@ -164,9 +162,7 @@ fn integer_promises_prevent_reassociation() {
     // entirely, including any change to which intermediate carries the promise.
     for (op, flags) in [(Op::Add, Flags::NSW), (Op::Add, Flags::NUW), (Op::Or, Flags::DISJOINT)] {
         let before = chain(op, flags, false);
-        assert!(
-            must_ok(super::reassoc::try_reassociate(before.view())).is_none()
-        );
+        assert!(must_ok(super::reassoc::try_reassociate(before.view())).is_none());
     }
 }
 
@@ -306,9 +302,7 @@ fn duplicate_carried_param_is_not_forced_last() {
     b.begin(exit);
     b.ret(&[sum]);
     let before = must_ok(b.finish_checked());
-    assert!(
-        must_ok(super::reassoc::try_reassociate(before.view())).is_none()
-    );
+    assert!(must_ok(super::reassoc::try_reassociate(before.view())).is_none());
 }
 
 const ROOT: BodyId = BodyId([1; 32]);
@@ -359,11 +353,7 @@ fn ambiguous_call_evidence_never_grants_a_law() {
     }
 }
 
-fn binary_call(
-    b: &mut Builder<Full>,
-    flags: Flags,
-    args: [Value; 2],
-) -> Value {
+fn binary_call(b: &mut Builder<Full>, flags: Flags, args: [Value; 2]) -> Value {
     let p = defined_param(Ty::I64);
     let sig = b.sig(Conv::C, Variadic::No, &[p; 2], &[p]);
     let callee = b.reference(RefKind::Func, 0);
@@ -407,19 +397,13 @@ fn associative_calls_balance_but_only_commutative_chains_sort() {
     let comm = AlgebraicLaws::COMMUTATIVE;
     for (laws, order) in [(assoc, [3, 1, 2, 0]), (assoc | comm, [0, 1, 2, 3])] {
         let specs = [call_spec(laws)];
-        let after = must_ok(reassociate_with_laws(
-            before.view(),
-            bound(before.view(), &specs),
-        ));
+        let after = must_ok(reassociate_with_laws(before.view(), bound(before.view(), &specs)));
         assert_eq!(balanced_leaves(after.view()), order.map(Value));
     }
     for (flags, laws) in [(Flags::PURE, AlgebraicLaws::NONE), (Flags::NONE, assoc | comm)] {
         let input = call_chain(flags);
         let specs = [call_spec(laws)];
-        let after = must_ok(reassociate_with_laws(
-            input.view(),
-            bound(input.view(), &specs),
-        ));
+        let after = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &specs)));
         assert_eq!(print(input.view()), print(after.view()));
     }
 }
@@ -442,10 +426,7 @@ fn associative_tree_stops_at_an_impure_child_or_different_callee() {
         b.ret(&[result]);
         let input = must_ok(b.finish_checked());
         let rows = [call_spec(assoc), spec_for(OTHER, assoc)];
-        let out = must_ok(reassociate_with_laws(
-            input.view(),
-            bound(input.view(), &rows),
-        ));
+        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows)));
         assert_eq!(print(input.view()), print(out.view()));
     }
 }
@@ -479,10 +460,7 @@ fn binary_folds_require_the_verified_side_and_constant() {
         b.ret(&[result]);
         let input = must_ok(b.finish_checked());
         let specs = [call_spec(laws)];
-        let direct = must_ok(reassociate_with_laws(
-            input.view(),
-            bound(input.view(), &specs),
-        ));
+        let direct = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &specs)));
         let direct_view = direct.view();
         must_ok(verify(direct_view));
         if folds {
@@ -526,10 +504,7 @@ fn idempotence_follows_aliases_without_regrouping() {
         let root = binary_call(&mut b, Flags::PURE, [inner, last]);
         b.ret(&[root]);
         let input = must_ok(b.finish_checked());
-        let out = must_ok(reassociate_with_laws(
-            input.view(),
-            bound(input.view(), &rows),
-        ));
+        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows)));
         let view = out.view();
         must_ok(verify(view));
         if repeated {
@@ -554,10 +529,7 @@ fn idempotence_follows_a_predecessor_alias() {
         let r = binary_call(&mut b, Flags::PURE, [t, last]);
         b.ret(&[r]);
         let input = must_ok(b.finish_checked());
-        let out = must_ok(reassociate_with_laws(
-            input.view(),
-            bound(input.view(), &rows),
-        ));
+        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows)));
         let view = out.view();
         must_ok(verify(view));
         let result = returned(view, exit);
@@ -589,10 +561,7 @@ fn reverse_layout_preserves_predecessor_aliases_and_tree_operands() {
         assert_eq!(binary_call(&mut b, Flags::PURE, [first, x]), t);
         b.jump((consumer, &[]));
         let input = must_ok(b.finish_checked());
-        let out = must_ok(reassociate_with_laws(
-            input.view(),
-            bound(input.view(), &rows),
-        ));
+        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows)));
         let view = out.view();
         must_ok(verify(view));
         let result = returned(view, consumer);
@@ -682,13 +651,7 @@ fn identical_reference_slots_in_different_bodies_do_not_share_laws() {
         assert_eq!(print(view), print(unchanged.view()));
     }
     // Even byte-identical LIR can have different targets in the two roots.
-    let out = must_ok(simplify_with_laws(
-        first.view(),
-        SECOND_ROOT,
-        &External,
-        TRIVIAL,
-        table,
-    ));
+    let out = must_ok(simplify_with_laws(first.view(), SECOND_ROOT, &External, TRIVIAL, table));
     assert_eq!(print(first.view()), print(out.func().view()));
 }
 
@@ -741,10 +704,7 @@ fn commutative_calls_fold_one_sided_identities_in_one_pass() {
         b.ret(&[result]);
         let input = must_ok(b.finish_checked());
         let rows = [call_spec(AlgebraicLaws::COMMUTATIVE | side)];
-        let out = must_ok(reassociate_with_laws(
-            input.view(),
-            bound(input.view(), &rows),
-        ));
+        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows)));
         let view = out.view();
         must_ok(verify(view));
         assert_eq!(returned(view, Block(0)), x);
@@ -760,11 +720,8 @@ fn commutative_calls_fold_one_sided_identities_in_one_pass() {
         must_ok(verify(view));
         assert_eq!(returned(view, Block(0)), x);
         assert!(!(0..view.len()).any(|i| view.op(i) == Op::Call));
-        let second = must_ok(aegraph_optimize_with_laws(
-            view,
-            AegraphOpts::new(true),
-            bound(view, &rows),
-        ));
+        let second =
+            must_ok(aegraph_optimize_with_laws(view, AegraphOpts::new(true), bound(view, &rows)));
         assert_eq!(second.stats.rewrites, 0);
         assert_eq!(print(view), print(second.func.view()));
     }
@@ -791,11 +748,8 @@ fn associative_idempotent_calls_reach_a_fixed_point_in_one_pass() {
         must_ok(verify(view));
         assert_eq!(call_args(view, returned(view, Block(0)), Flags::PURE), [x, y]);
         assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Call).count(), 1);
-        let second = must_ok(aegraph_optimize_with_laws(
-            view,
-            AegraphOpts::new(true),
-            bound(view, &rows),
-        ));
+        let second =
+            must_ok(aegraph_optimize_with_laws(view, AegraphOpts::new(true), bound(view, &rows)));
         assert_eq!(second.stats.rewrites, 0);
         assert_eq!(print(view), print(second.func.view()));
     }
@@ -828,11 +782,8 @@ fn associative_idempotent_calls_collapse_repeated_words_in_one_pass() {
         must_ok(verify(view));
         assert_eq!(call_args(view, returned(view, Block(0)), Flags::PURE), [x, y]);
         assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Call).count(), 1);
-        let second = must_ok(aegraph_optimize_with_laws(
-            view,
-            AegraphOpts::new(true),
-            bound(view, &rows),
-        ));
+        let second =
+            must_ok(aegraph_optimize_with_laws(view, AegraphOpts::new(true), bound(view, &rows)));
         assert_eq!(second.stats.rewrites, 0);
         assert_eq!(print(view), print(second.func.view()));
     }
@@ -851,10 +802,7 @@ fn associative_identity_removal_respects_the_unverified_end() {
         b.ret(&[root]);
         let input = must_ok(b.finish_checked());
         let rows = [call_spec(AlgebraicLaws::ASSOCIATIVE | side)];
-        let out = must_ok(reassociate_with_laws(
-            input.view(),
-            bound(input.view(), &rows),
-        ));
+        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows)));
         let view = out.view();
         must_ok(verify(view));
         let [a, b] = call_args(view, returned(view, Block(0)), Flags::PURE);
@@ -878,10 +826,7 @@ fn internal_identity_exposes_duplicate_leaves_and_eliminates_the_root() {
     let laws = AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::IDEMPOTENT;
     for side in [AlgebraicLaws::LEFT_IDENTITY, AlgebraicLaws::RIGHT_IDENTITY] {
         let rows = [call_spec(laws | side)];
-        let out = must_ok(reassociate_with_laws(
-            input.view(),
-            bound(input.view(), &rows),
-        ));
+        let out = must_ok(reassociate_with_laws(input.view(), bound(input.view(), &rows)));
         let view = out.view();
         must_ok(verify(view));
         assert_eq!(returned(view, exit), x);
@@ -900,8 +845,7 @@ fn balanced_call_trees_are_fixed_points() {
         for laws in [assoc, assoc | AlgebraicLaws::COMMUTATIVE] {
             let rows = [call_spec(laws)];
             let view = input.view();
-            let first =
-                must_ok(reassociate_with_laws(view, bound(view, &rows)));
+            let first = must_ok(reassociate_with_laws(view, bound(view, &rows)));
             assert_ne!(print(view), print(first.view()));
             assert!(
                 must_ok(super::reassoc::try_reassociate_with_laws(

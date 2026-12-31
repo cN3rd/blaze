@@ -21,7 +21,6 @@
 //! front end's key map`) on SELECTED or MANIFEST; the panic line names the static and the key
 //! whole. Needs `$HOME/.blaze/toolchain`. NEVER RUN by its writer (hello-e, 2026-11-16).
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -79,10 +78,18 @@ fn root_bytes(rec: &blaze_consteval::ConstRecord) -> Vec<u8> {
 fn trait_const_has_one_value_per_instance() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc_ = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc_ = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/inst/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "inst", dir: "/inst/", root: "/inst/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "inst",
+        dir: "/inst/",
+        root: "/inst/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc_).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -100,21 +107,54 @@ fn trait_const_has_one_value_per_instance() {
             .map(|d| d.key)
             .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
-    let key = |ns: Namespace, n: &str| front.keys.item(lib(ns, n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}"));
+    let key = |ns: Namespace, n: &str| {
+        front.keys.item(lib(ns, n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}"))
+    };
     let [s, out_kind, clock_kind, selected, out_name, manifest] =
-        ["S", "OUT_KIND", "CLOCK_KIND", "SELECTED", "OUT_NAME", "MANIFEST"].map(|n| key(Namespace::Values, n));
-    let [tr, a, b, grant, out, clock] = ["Tr", "A", "B", "Grant", "Out", "Clock"].map(|n| key(Namespace::Types, n));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        ["S", "OUT_KIND", "CLOCK_KIND", "SELECTED", "OUT_NAME", "MANIFEST"]
+            .map(|n| key(Namespace::Values, n));
+    let [tr, a, b, grant, out, clock] =
+        ["Tr", "A", "B", "Grant", "Out", "Clock"].map(|n| key(Namespace::Types, n));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let mut consts = Consts::new();
     let unit = |k: tc::ItemKey| tc::PNode::Adt(k, tc::List::EMPTY);
 
     // The local half: one crate, two impls.
-    let s_val = consts.value(&mut records, prepared, s).map(int_of).unwrap_or_else(|e| panic!("static S = <A as Tr>::K is evaluated: {e}"));
-    let k = records.keys.filed_member(tr, MemberKind::Const, "K").must("Tr's head was made by S's evaluation, and K filed");
-    let at_a = consts.trait_const_value(&mut records, prepared, k, unit(a)).map(int_of).unwrap_or_else(|e| panic!("<A as Tr>::K: {e}"));
-    let at_b = consts.trait_const_value(&mut records, prepared, k, unit(b)).map(int_of).unwrap_or_else(|e| panic!("<B as Tr>::K: {e}"));
-    note(&format!("LOCAL: S = {}; K at A = {}; K at B = {}", s_val.unwrap_or(999), at_a.unwrap_or(999), at_b.unwrap_or(999)));
-    assert_eq!((s_val, at_a, at_b), (Some(3), Some(3), Some(5)), "each instance reads its own impl's constant");
+    let s_val = consts
+        .value(&mut records, prepared, s)
+        .map(int_of)
+        .unwrap_or_else(|e| panic!("static S = <A as Tr>::K is evaluated: {e}"));
+    let k = records
+        .keys
+        .filed_member(tr, MemberKind::Const, "K")
+        .must("Tr's head was made by S's evaluation, and K filed");
+    let at_a = consts
+        .trait_const_value(&mut records, prepared, k, unit(a))
+        .map(int_of)
+        .unwrap_or_else(|e| panic!("<A as Tr>::K: {e}"));
+    let at_b = consts
+        .trait_const_value(&mut records, prepared, k, unit(b))
+        .map(int_of)
+        .unwrap_or_else(|e| panic!("<B as Tr>::K: {e}"));
+    note(&format!(
+        "LOCAL: S = {}; K at A = {}; K at B = {}",
+        s_val.unwrap_or(999),
+        at_a.unwrap_or(999),
+        at_b.unwrap_or(999)
+    ));
+    assert_eq!(
+        (s_val, at_a, at_b),
+        (Some(3), Some(3), Some(5)),
+        "each instance reads its own impl's constant"
+    );
 
     // The bstd half: the library's trait and impls, the program's statics (hello's shape).
     let mut refused: Vec<String> = Vec::new();
@@ -124,7 +164,8 @@ fn trait_const_has_one_value_per_instance() {
         ("SELECTED", selected),
         ("OUT_NAME", out_name),
         ("MANIFEST", manifest),
-    ].map(|(name, key)| match consts.value(&mut records, prepared, key) {
+    ]
+    .map(|(name, key)| match consts.value(&mut records, prepared, key) {
         Ok(rec) => Some(root_bytes(rec)),
         Err(e) => {
             let why = format!("{e}").replace('\n', " ");
@@ -133,14 +174,36 @@ fn trait_const_has_one_value_per_instance() {
             None
         }
     });
-    assert!(refused.is_empty(), "every static has a value (the Reference, \"Static items\"); refused: {refused:#?}");
-    let kind = records.keys.filed_member(grant, MemberKind::Const, "KIND").must("Grant's head was made, and KIND filed");
-    let at_out = consts.trait_const_value(&mut records, prepared, kind, unit(out)).map(root_bytes).unwrap_or_else(|e| panic!("<Out as Grant>::KIND: {e}"));
-    let at_clock = consts.trait_const_value(&mut records, prepared, kind, unit(clock)).map(root_bytes).unwrap_or_else(|e| panic!("<Clock as Grant>::KIND: {e}"));
-    assert_eq!(Some(&at_out), want_out.as_ref(), "<Out as Grant>::KIND is impl Grant for Out's Kind::Out");
-    assert_eq!(Some(&at_clock), want_clock.as_ref(), "<Clock as Grant>::KIND is impl Grant for Clock's Kind::Clock");
+    assert!(
+        refused.is_empty(),
+        "every static has a value (the Reference, \"Static items\"); refused: {refused:#?}"
+    );
+    let kind = records
+        .keys
+        .filed_member(grant, MemberKind::Const, "KIND")
+        .must("Grant's head was made, and KIND filed");
+    let at_out = consts
+        .trait_const_value(&mut records, prepared, kind, unit(out))
+        .map(root_bytes)
+        .unwrap_or_else(|e| panic!("<Out as Grant>::KIND: {e}"));
+    let at_clock = consts
+        .trait_const_value(&mut records, prepared, kind, unit(clock))
+        .map(root_bytes)
+        .unwrap_or_else(|e| panic!("<Clock as Grant>::KIND: {e}"));
+    assert_eq!(
+        Some(&at_out),
+        want_out.as_ref(),
+        "<Out as Grant>::KIND is impl Grant for Out's Kind::Out"
+    );
+    assert_eq!(
+        Some(&at_clock),
+        want_clock.as_ref(),
+        "<Clock as Grant>::KIND is impl Grant for Clock's Kind::Clock"
+    );
     assert_ne!(at_out, at_clock, "two instances, two impls, two values");
     assert_eq!(got_selected.as_ref(), want_out.as_ref(), "SELECTED is Kind::Out");
     assert!(got_name.is_some() && got_manifest.is_some());
-    note("BSTD: KIND at Out = OUT_KIND's bytes; KIND at Clock = CLOCK_KIND's bytes; SELECTED, OUT_NAME, MANIFEST checked");
+    note(
+        "BSTD: KIND at Out = OUT_KIND's bytes; KIND at Clock = CLOCK_KIND's bytes; SELECTED, OUT_NAME, MANIFEST checked",
+    );
 }

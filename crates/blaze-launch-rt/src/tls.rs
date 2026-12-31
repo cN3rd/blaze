@@ -19,8 +19,8 @@
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use std::vec::Vec;
 use libc::{self as thread, pthread_key_t};
+use std::vec::Vec;
 
 /// One thread-local static of the program: what [`get`] makes a thread's copy from. Lives
 /// as long as the process (the records leak one a static).
@@ -45,7 +45,10 @@ struct Table {
 
 impl Drop for Table {
     fn drop(&mut self) {
-        {  self.copies.clear(); self.copies.shrink_to_fit(); }
+        {
+            self.copies.clear();
+            self.copies.shrink_to_fit();
+        }
     }
 }
 

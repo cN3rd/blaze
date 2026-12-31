@@ -22,8 +22,8 @@ use std::string::String;
 use std::vec::Vec;
 
 use blaze_build::FmtPiece;
-use blaze_zir::body::{Expr as LExpr, FmtPiece as LPiece, ZirBodyView};
 use blaze_typeck::ExprId;
+use blaze_zir::body::{Expr as LExpr, FmtPiece as LPiece, ZirBodyView};
 
 use super::body::Body;
 use crate::front_words::string_bytes;
@@ -93,10 +93,14 @@ pub(crate) fn placeholder_traits(body: &Body<'_>) -> impl Iterator<Item = blaze_
     let mut seen = [false; ALL.len()];
     for x in view.exprs.iter() {
         let blaze_typeck::Expr::FormatArgs { uses, .. } = *x else { continue };
-        let (Ok(start), Ok(len)) = (usize::try_from(uses.start), usize::try_from(uses.len)) else { continue };
+        let (Ok(start), Ok(len)) = (usize::try_from(uses.start), usize::try_from(uses.len)) else {
+            continue;
+        };
         let Some(list) = view.fmt_uses.get(start..start.saturating_add(len)) else { continue };
         for u in list {
-            if let Some(slot) = ALL.iter().position(|&t| t == u.trait_).and_then(|i| seen.get_mut(i)) {
+            if let Some(slot) =
+                ALL.iter().position(|&t| t == u.trait_).and_then(|i| seen.get_mut(i))
+            {
                 *slot = true;
             }
         }
@@ -123,11 +127,26 @@ pub enum ArgumentNewFail {
 impl core::fmt::Display for ArgumentNewFail {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ArgumentNewFail::NoArgumentType { name } => write!(f, "`format_args!` needs `rt::Argument::{name}`, and the program declares no `#[lang = \"format_argument\"]` type"),
-            ArgumentNewFail::Key { name, clash } => write!(f, "`format_args!` needs `rt::Argument::{name}`: the key of `Argument`: {clash}"),
-            ArgumentNewFail::Fill { name, error } => write!(f, "`format_args!` needs `rt::Argument::{name}`: asking `Argument`'s inherent items of that name: {error}"),
-            ArgumentNewFail::RefusedImpl { name, impl_, why } => write!(f, "`format_args!` needs `rt::Argument::{name}`: the inherent impl {impl_:x} of `Argument` is refused: {why}"),
-            ArgumentNewFail::Count { name, found } => write!(f, "`format_args!` needs `rt::Argument::{name}`: `Argument`'s inherent impls declare {found} fns of that name, not one"),
+            ArgumentNewFail::NoArgumentType { name } => write!(
+                f,
+                "`format_args!` needs `rt::Argument::{name}`, and the program declares no `#[lang = \"format_argument\"]` type"
+            ),
+            ArgumentNewFail::Key { name, clash } => write!(
+                f,
+                "`format_args!` needs `rt::Argument::{name}`: the key of `Argument`: {clash}"
+            ),
+            ArgumentNewFail::Fill { name, error } => write!(
+                f,
+                "`format_args!` needs `rt::Argument::{name}`: asking `Argument`'s inherent items of that name: {error}"
+            ),
+            ArgumentNewFail::RefusedImpl { name, impl_, why } => write!(
+                f,
+                "`format_args!` needs `rt::Argument::{name}`: the inherent impl {impl_:x} of `Argument` is refused: {why}"
+            ),
+            ArgumentNewFail::Count { name, found } => write!(
+                f,
+                "`format_args!` needs `rt::Argument::{name}`: `Argument`'s inherent impls declare {found} fns of that name, not one"
+            ),
         }
     }
 }
@@ -138,13 +157,20 @@ impl core::fmt::Display for ArgumentNewFail {
 /// (`Fill::Inherent`: the candidate impls' headers made, over the solved names or over each
 /// crate's records alike). The answer stays in `r.buckets`, where the program's seam getter
 /// `fmt_argument_new` reads it ([`argument_new_answered`]).
-pub(crate) fn argument_new<'n, S: super::source::NamesSource<'n>>(r: &mut super::check::Records<'_, 'n, S>, owner: blaze_typeck::ItemKey, t: blaze_typeck::FmtTrait) -> Result<blaze_typeck::ItemKey, ArgumentNewFail> {
+pub(crate) fn argument_new<'n, S: super::source::NamesSource<'n>>(
+    r: &mut super::check::Records<'_, 'n, S>,
+    owner: blaze_typeck::ItemKey,
+    t: blaze_typeck::FmtTrait,
+) -> Result<blaze_typeck::ItemKey, ArgumentNewFail> {
     let name = argument_new_name(t);
-    let Some(adt) = r.index.lang("format_argument") else { return Err(ArgumentNewFail::NoArgumentType { name }) };
+    let Some(adt) = r.index.lang("format_argument") else {
+        return Err(ArgumentNewFail::NoArgumentType { name });
+    };
     // Filed in the key map, so the inherent fill finds the type's crate (as const_inherent.rs).
     let k = r.keys.item(adt).map_err(|clash| ArgumentNewFail::Key { name, clash })?;
     let (shape, n) = (blaze_typeck::Shape::Adt(k), blaze_typeck::Name::of(name));
-    super::check::make_for(r, super::world_items::Fill::Inherent(shape, n), owner).map_err(|error| ArgumentNewFail::Fill { name, error })?;
+    super::check::make_for(r, super::world_items::Fill::Inherent(shape, n), owner)
+        .map_err(|error| ArgumentNewFail::Fill { name, error })?;
     if let Some((impl_, why)) = r.buckets.as_ref().and_then(|b| b.inherent_gap(shape, n)) {
         return Err(ArgumentNewFail::RefusedImpl { name, impl_, why });
     }
@@ -158,18 +184,33 @@ pub(crate) fn argument_new<'n, S: super::source::NamesSource<'n>>(r: &mut super:
 /// The answer [`argument_new`] left in the impl index: the one inherent fn, `None` when the
 /// question was not asked or does not name exactly one fn (the builder then refuses naming the
 /// constructor). Reads only; the seam getter of both programs.
-pub(crate) fn argument_new_answered(index: &super::index::Index<'_>, buckets: Option<&super::buckets::Buckets>, t: blaze_typeck::FmtTrait) -> Option<blaze_typeck::ItemKey> {
+pub(crate) fn argument_new_answered(
+    index: &super::index::Index<'_>,
+    buckets: Option<&super::buckets::Buckets>,
+    t: blaze_typeck::FmtTrait,
+) -> Option<blaze_typeck::ItemKey> {
     let adt = super::keys::checker_of(index.lang("format_argument")?);
-    match argument_fns(buckets, blaze_typeck::Shape::Adt(adt), blaze_typeck::Name::of(argument_new_name(t))) {
+    match argument_fns(
+        buckets,
+        blaze_typeck::Shape::Adt(adt),
+        blaze_typeck::Name::of(argument_new_name(t)),
+    ) {
         (Some(f), 1) => Some(f),
         (None, _) | (Some(_), 0 | 2..) => None,
     }
 }
 
 /// The first fn among the answered inherent items `(shape, n)` and how many distinct fns.
-fn argument_fns(buckets: Option<&super::buckets::Buckets>, shape: blaze_typeck::Shape, n: blaze_typeck::Name) -> (Option<blaze_typeck::ItemKey>, usize) {
+fn argument_fns(
+    buckets: Option<&super::buckets::Buckets>,
+    shape: blaze_typeck::Shape,
+    n: blaze_typeck::Name,
+) -> (Option<blaze_typeck::ItemKey>, usize) {
     let Some(items) = buckets.and_then(|b| b.inherent(shape, n)) else { return (None, 0) };
-    let mut fns = items.iter().filter(|a| matches!(a.kind, blaze_typeck::AssocKind::Fn { .. })).map(|a| a.item);
+    let mut fns = items
+        .iter()
+        .filter(|a| matches!(a.kind, blaze_typeck::AssocKind::Fn { .. }))
+        .map(|a| a.item);
     let Some(first) = fns.next() else { return (None, 0) };
     // One fn counted by its key: two entries of one key are one fn.
     (Some(first), 1 + fns.filter(|&k| k != first).count())
@@ -197,10 +238,9 @@ pub(crate) fn templates(body: &Body<'_>) -> Result<Vec<(ExprId, Template)>, Temp
             what: "format expression index exceeds the expression ID space",
         })?);
         let id = typed.source_expr(expr);
-        if let Some(t) = template(&view, id).map_err(|error| TemplateUnread {
-            expr,
-            what: error.what,
-        })? {
+        if let Some(t) =
+            template(&view, id).map_err(|error| TemplateUnread { expr, what: error.what })?
+        {
             out.push((id, t));
         }
     }
@@ -224,12 +264,20 @@ fn unread_at<E>(expr: ExprId, what: &'static str) -> impl FnOnce(E) -> TemplateU
 /// the lowering the view does not hold. The template's text and pieces are in `alloc`, as is
 /// the scratch of its cutting.
 fn template(view: &ZirBodyView<'_>, id: ExprId) -> Result<Option<Template>, TemplateUnread> {
-    let LExpr::FormatArgs { row } = view.expr(id).map_err(unread_at(id, "its expression row"))? else {
-        return Err(TemplateUnread { expr: id, what: "its expression row, which is no `FormatArgs`" });
+    let LExpr::FormatArgs { row } = view.expr(id).map_err(unread_at(id, "its expression row"))?
+    else {
+        return Err(TemplateUnread {
+            expr: id,
+            what: "its expression row, which is no `FormatArgs`",
+        });
     };
-    let f = view.format_args(view.row(row).map_err(unread_at(id, "its `FormatArgs` row"))?).map_err(unread_at(id, "its `FormatArgs` row"))?;
+    let f = view
+        .format_args(view.row(row).map_err(unread_at(id, "its `FormatArgs` row"))?)
+        .map_err(unread_at(id, "its `FormatArgs` row"))?;
     let source = view.text_at(f.template).map_err(unread_at(id, "its template's text"))?;
-    let whole = view.text_at(view.expr_range(id).map_err(unread_at(id, "its range"))?).map_err(unread_at(id, "its text"))?;
+    let whole = view
+        .text_at(view.expr_range(id).map_err(unread_at(id, "its range"))?)
+        .map_err(unread_at(id, "its text"))?;
     let Some(raw) = is_raw(whole, source) else { return Ok(None) };
     let mut text: Vec<u8> = Vec::new();
     let mut parts: Vec<Part> = Vec::new();
@@ -237,7 +285,13 @@ fn template(view: &ZirBodyView<'_>, id: ExprId) -> Result<Option<Template>, Temp
         match view.fmt_piece(n).map_err(unread_at(id, "a piece"))? {
             LPiece::Text(r) => {
                 let start = text.len();
-                if push_text(view.text_at(r).map_err(unread_at(id, "a piece's text"))?, raw, &mut text).is_none() {
+                if push_text(
+                    view.text_at(r).map_err(unread_at(id, "a piece's text"))?,
+                    raw,
+                    &mut text,
+                )
+                .is_none()
+                {
                     return Ok(None);
                 }
                 if text.len() > start {
@@ -247,7 +301,13 @@ fn template(view: &ZirBodyView<'_>, id: ExprId) -> Result<Option<Template>, Temp
             LPiece::Arg { spec, .. } => {
                 // The spec's escapes are the template string's, processed the same way.
                 let start = text.len();
-                if push_text(view.text_at(spec).map_err(unread_at(id, "a placeholder's spec"))?, raw, &mut text).is_none() {
+                if push_text(
+                    view.text_at(spec).map_err(unread_at(id, "a placeholder's spec"))?,
+                    raw,
+                    &mut text,
+                )
+                .is_none()
+                {
                     return Ok(None);
                 }
                 parts.push(Part::Arg(start, text.len()));
@@ -264,7 +324,10 @@ fn template(view: &ZirBodyView<'_>, id: ExprId) -> Result<Option<Template>, Temp
     // The parts' ranges were cut from `text` above at char boundaries (`push_text` pushes whole
     // `str`s), so the text is UTF-8 and each range is in it: an invariant, named if it ever
     // breaks.
-    let cut = TemplateUnread { expr: id, what: "a piece's range in the joined text (an invariant of `template`)" };
+    let cut = TemplateUnread {
+        expr: id,
+        what: "a piece's range in the joined text (an invariant of `template`)",
+    };
     let joined = core::str::from_utf8(&text).map_err(|_| cut)?;
     for p in parts.iter() {
         pieces.push(match *p {
@@ -294,7 +357,9 @@ fn is_raw(whole: &str, source: &str) -> Option<bool> {
         return None;
     }
     let before = whole.get(..q)?.trim_end_matches('#');
-    let raw = before.strip_suffix('r').is_some_and(|prefix| !prefix.ends_with(|c: char| c.is_alphanumeric() || c == '_'));
+    let raw = before
+        .strip_suffix('r')
+        .is_some_and(|prefix| !prefix.ends_with(|c: char| c.is_alphanumeric() || c == '_'));
     Some(raw)
 }
 

@@ -29,7 +29,8 @@ fn unwind_range_must_fit_before_writing() {
         Err(crate::frame::FrameError::RangeOverflow)
     );
     assert_eq!(out, [7]);
-    let entry = crate::frame::write_entry(&unwind, u64::MAX - 1, 1, None, None, &mut out).expect("range fits");
+    let entry = crate::frame::write_entry(&unwind, u64::MAX - 1, 1, None, None, &mut out)
+        .expect("range fits");
     assert_eq!(entry.fde, 24);
     assert_eq!(&out[24..28], &28u32.to_le_bytes());
     assert_eq!(out[49], 2);
@@ -103,7 +104,9 @@ impl Owned {
                     return_address: *return_address,
                     cie,
                     fde,
-                    personality: first_function.filter(|_| *personality).map(|it| u32::try_from(it).expect("small index")),
+                    personality: first_function
+                        .filter(|_| *personality)
+                        .map(|it| u32::try_from(it).expect("small index")),
                     lsda: (*lsda && !self.data.is_empty()).then_some(0),
                 },
             ),
@@ -115,7 +118,9 @@ impl Owned {
 fn owned(tape: &Tape) -> Owned {
     let what = match pick(tape, 4, "what") {
         0..=2 => What::Code,
-        _ => What::Static { mutable: tape.bool("mutable"), thread_local: tape.bool("thread local") },
+        _ => {
+            What::Static { mutable: tape.bool("mutable"), thread_local: tape.bool("thread local") }
+        }
     };
     let bytes: Vec<u8> = (0..8 + pick(tape, 300, "bytes")).map(|at| at.to_le_bytes()[0]).collect();
     let places: Vec<(u8, String)> = (0..pick(tape, 6, "places"))
@@ -133,8 +138,12 @@ fn owned(tape: &Tape) -> Owned {
         })
         .collect();
     let to = |tape: &Tape, data_before: usize, own: bool| match pick(tape, 2, "to") {
-        0 if !places.is_empty() => To::Place(u32::try_from(pick(tape, places.len() - 1, "to place")).expect("bounded draw")),
-        1 if data_before > 0 => To::Data(u32::try_from(pick(tape, data_before - 1, "to datum")).expect("bounded draw")),
+        0 if !places.is_empty() => To::Place(
+            u32::try_from(pick(tape, places.len() - 1, "to place")).expect("bounded draw"),
+        ),
+        1 if data_before > 0 => {
+            To::Data(u32::try_from(pick(tape, data_before - 1, "to datum")).expect("bounded draw"))
+        }
         _ if own => To::Own,
         _ if !places.is_empty() => To::Place(0),
         _ => To::Data(0),
@@ -152,7 +161,12 @@ fn owned(tape: &Tape) -> Owned {
     let data_fixups = match places.is_empty() && data.len() < 2 {
         true => Vec::new(),
         false => (0..pick(tape, 3, "data fixups"))
-            .map(|_| Fixup { at: 0, kind: Kind::Abs64, to: to(tape, 1, false), addend: addend(tape) })
+            .map(|_| Fixup {
+                at: 0,
+                kind: Kind::Abs64,
+                to: to(tape, 1, false),
+                addend: addend(tape),
+            })
             .collect(),
     };
     Owned {
@@ -160,7 +174,8 @@ fn owned(tape: &Tape) -> Owned {
         what,
         align: 1 << pick(tape, 12, "align"),
         bytes,
-        zeroed: (what != What::Code && tape.bool("zeroed")).then(|| crate::wide(pick(tape, 1 << 20, "zeroed size"))),
+        zeroed: (what != What::Code && tape.bool("zeroed"))
+            .then(|| crate::wide(pick(tape, 1 << 20, "zeroed size"))),
         fixups,
         places,
         data,
@@ -332,7 +347,8 @@ fn an_aarch64_record_is_placed_against_words_thunks_and_its_own_pool() {
         fixup(40, Kind::Call26, To::Own, 8),
     ];
     let places = [Place::Function, Place::Extern("write")];
-    let datum = Datum { id: [7; 32], align: 8, bytes: b"hi", fixups: List::of(&[]), writable: false };
+    let datum =
+        Datum { id: [7; 32], align: 8, bytes: b"hi", fixups: List::of(&[]), writable: false };
     let data = [datum];
     let record = code(Arch::Aarch64, &bytes, &fixups, &places, &data);
     let pool = pool(&record).expect("laid out");
@@ -360,7 +376,8 @@ fn an_aarch64_record_is_placed_against_words_thunks_and_its_own_pool() {
     // The datum, directly.
     assert_eq!(adrp(placed[7], AT + 28) + lo12(placed[8]), DATUM);
     // A direct branch to a function goes to its thunk; one into the code itself, there.
-    let branch = |word: u32, at: u64| at.wrapping_add_signed((i64::from(word & 0x03ff_ffff) << 38) >> 36);
+    let branch =
+        |word: u32, at: u64| at.wrapping_add_signed((i64::from(word & 0x03ff_ffff) << 38) >> 36);
     assert_eq!(branch(placed[9], AT + 36), THUNK);
     assert_eq!(branch(placed[10], AT + 40), AT + 8);
     // No bits but a field's changed: every opcode is as it was.
@@ -454,7 +471,8 @@ fn a_statics_value_holds_thunks_and_addresses() {
         Fixup { at: 16, kind: Kind::Abs64, to: To::Data(0), addend: 0 },
     ];
     let places = [Place::Function, Place::Static];
-    let datum = Datum { id: [1; 32], align: 1, bytes: b"x", fixups: List::of(&[]), writable: false };
+    let datum =
+        Datum { id: [1; 32], align: 1, bytes: b"x", fixups: List::of(&[]), writable: false };
     let data = [datum];
     let record = Record {
         what: What::Static { mutable: true, thread_local: false },

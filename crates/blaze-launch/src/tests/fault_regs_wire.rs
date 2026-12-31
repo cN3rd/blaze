@@ -40,8 +40,23 @@ fn around(len: u8) -> Around {
 }
 
 fn fault(code: Option<Around>, regs: Option<Regs>) -> Fault {
-    let at = Spot { placed: Placed::Code, symbol: Symbol([0x66; 32]), record: RecordId([0xd9; 32]), offset: 0x3fc };
-    Fault { signal: Signal::Trap, pc: Some(0x70_02ae_a76c), at: Some(at), code, regs, address: 0x70_02ae_a76c, touched: Some(at), write: None, callers: None }
+    let at = Spot {
+        placed: Placed::Code,
+        symbol: Symbol([0x66; 32]),
+        record: RecordId([0xd9; 32]),
+        offset: 0x3fc,
+    };
+    Fault {
+        signal: Signal::Trap,
+        pc: Some(0x70_02ae_a76c),
+        at: Some(at),
+        code,
+        regs,
+        address: 0x70_02ae_a76c,
+        touched: Some(at),
+        write: None,
+        callers: None,
+    }
 }
 
 /// The fault's frame (the file's one maker, `run_wire::encoded`): its item is `frame[4..]`.
@@ -114,15 +129,26 @@ fn a_fault_with_registers_round_trips() {
 fn a_bad_register_list_is_refused() {
     // The `x` list's head: an array of 31 (`0x98 0x1f`): made 30, the list is one short.
     let mut short = frame_of(fault(None, Some(arm64())));
-    let at = short.windows(3).position(|w| w == [0x61, b'x', 0x98]).expect("the frame has the x list");
+    let at =
+        short.windows(3).position(|w| w == [0x61, b'x', 0x98]).expect("the frame has the x list");
     assert_eq!(short[at + 3], 31);
     short[at + 3] = 30;
-    assert!(matches!(Up::decode(&short[4..]), Err(WireError::Range { what: "x0..x30 are 31 words", .. })), "a list of 30 registers was read");
+    assert!(
+        matches!(
+            Up::decode(&short[4..]),
+            Err(WireError::Range { what: "x0..x30 are 31 words", .. })
+        ),
+        "a list of 30 registers was read"
+    );
 
     let mut other = frame_of(fault(None, Some(arm64())));
-    let at = other.windows(5).position(|w| w == *b"Arm64").expect("the frame names the architecture");
+    let at =
+        other.windows(5).position(|w| w == *b"Arm64").expect("the frame names the architecture");
     other[at + 4] = b'5';
-    assert!(matches!(Up::decode(&other[4..]), Err(WireError::Variant { .. })), "an unknown architecture was read");
+    assert!(
+        matches!(Up::decode(&other[4..]), Err(WireError::Variant { .. })),
+        "an unknown architecture was read"
+    );
 
     // The code's head (a byte string of 32, `0x58 0x20`, then its first bytes 0x40 0x41) made
     // 33: the string takes one byte of what follows, and is refused as past what a fault
@@ -131,7 +157,10 @@ fn a_bad_register_list_is_refused() {
     let at = long.windows(4).position(|w| w == [0x58, 32, 0x40, 0x41]).expect("the code's head");
     long[at + 1] = 33;
     assert!(
-        matches!(Up::decode(&long[4..]), Err(WireError::Range { what: "the code around the pc is at most 32 bytes", .. })),
+        matches!(
+            Up::decode(&long[4..]),
+            Err(WireError::Range { what: "the code around the pc is at most 32 bytes", .. })
+        ),
         "33 bytes of code were read"
     );
 }

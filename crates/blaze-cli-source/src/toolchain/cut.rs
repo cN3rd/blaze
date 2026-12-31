@@ -15,11 +15,15 @@ use blaze_fetch::unpack::{self, Limits as UnpackLimits};
 use blaze_fetch::{Algo, Blake3, Digest, Mode, PackView, SourceId};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass as LayoutPass, Units};
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockSource};
-use blaze_toolchain::implied::{ImplicitSysroot, SysrootUnits, crate_facts, first_in_cycle, implied_edges};
+use blaze_toolchain::implied::{
+    ImplicitSysroot, SysrootUnits, crate_facts, first_in_cycle, implied_edges,
+};
 use blaze_toolchain::record::{self, CrateIn, Role, TargetIn, UnitIn, UnitKind};
 use blaze_toolchain::side::{SideTriple, TargetSide, cut_triples};
 use blaze_toolchain::{ToolchainId, ToolchainView};
-use blaze_unit_graph::{Ask, CfgAtom, Package, Pass, Resolution, Resolver, TargetDesc, UnitGraph, UnitKind as GraphKind};
+use blaze_unit_graph::{
+    Ask, CfgAtom, Package, Pass, Resolution, Resolver, TargetDesc, UnitGraph, UnitKind as GraphKind,
+};
 use elsa::sync::FrozenVec;
 
 use blaze_toolchain::source as library;
@@ -130,10 +134,7 @@ impl AnswerDocs {
     }
 
     fn entries(&self) -> [(&Path, &serde_json::Value); 2] {
-        [
-            (self.rustc_path.as_path(), &self.rustc),
-            (self.own_path.as_path(), &self.own),
-        ]
+        [(self.rustc_path.as_path(), &self.rustc), (self.own_path.as_path(), &self.own)]
     }
 }
 
@@ -171,7 +172,10 @@ impl CrateHttpClient {
                 .build()
                 .into()
         });
-        let mut answer = agent.get(&url).call().map_err(|e| CutError::new(format!("{what}: GET {url} failed: {e}")))?;
+        let mut answer = agent
+            .get(&url)
+            .call()
+            .map_err(|e| CutError::new(format!("{what}: GET {url} failed: {e}")))?;
         let mut archive = Vec::new();
         answer
             .body_mut()
@@ -218,19 +222,23 @@ impl Files<'_> {
                 let full = anchor.join(path);
                 match std::fs::read_to_string(&full) {
                     Ok(text) => Ok(Some(text)),
-                    Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
+                    Err(e)
+                        if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                    {
+                        Ok(None)
+                    }
                     Err(e) => Err(CutError::new(format!("{}: {e}", full.display()))),
                 }
             }
             Files::Pack(view) => {
-                let found = view
-                    .read(path)
-                    .map_err(|e| CutError::new(format!("{path}: {e}")))?;
+                let found = view.read(path).map_err(|e| CutError::new(format!("{path}: {e}")))?;
                 let Some(file) = found else {
                     return Ok(None);
                 };
                 let text = match file.bytes {
-                    FileBytes::Borrowed(bytes) => core::str::from_utf8(bytes).ok().map(str::to_owned),
+                    FileBytes::Borrowed(bytes) => {
+                        core::str::from_utf8(bytes).ok().map(str::to_owned)
+                    }
                     FileBytes::Owned(bytes) => String::from_utf8(bytes).ok(),
                 };
                 Ok(text)
@@ -244,14 +252,17 @@ impl Files<'_> {
                 let full = anchor.join(dir);
                 let entries = match std::fs::read_dir(&full) {
                     Ok(rd) => rd,
-                    Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                    Err(e)
+                        if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                    {
                         return Ok(None);
                     }
                     Err(e) => return Err(CutError::new(format!("{}: {e}", full.display()))),
                 };
                 let mut rows = Vec::new();
                 for entry_res in entries {
-                    let entry = entry_res.map_err(|e| CutError::new(format!("{}: {e}", full.display())))?;
+                    let entry =
+                        entry_res.map_err(|e| CutError::new(format!("{}: {e}", full.display())))?;
                     let ft = entry
                         .file_type()
                         .map_err(|e| CutError::new(format!("{}: {e}", entry.path().display())))?;
@@ -302,9 +313,9 @@ fn resolve_layout(files: &Files<'_>, start: &str) -> Result<Units, CutError> {
                 }
                 Need::Listing(dir) => {
                     let listed = files.list(dir.as_str())?;
-                    let entries: Option<Vec<Entry<'_>>> = listed
-                        .as_ref()
-                        .map(|l| l.iter().map(|(name, is_dir)| Entry { name, is_dir: *is_dir }).collect());
+                    let entries: Option<Vec<Entry<'_>>> = listed.as_ref().map(|l| {
+                        l.iter().map(|(name, is_dir)| Entry { name, is_dir: *is_dir }).collect()
+                    });
                     reader.listing(dir, entries.as_deref());
                 }
             }
@@ -315,7 +326,8 @@ fn resolve_layout(files: &Files<'_>, start: &str) -> Result<Units, CutError> {
 
 /// Parses one JSON file under `tree` with serde_json.
 fn read_json(path: &Path) -> Result<serde_json::Value, CutError> {
-    let bytes = std::fs::read(path).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
     if bytes.len() > 256 << 20 {
         return Err(CutError::new(format!("{}: JSON exceeds 256 MiB", path.display())));
     }
@@ -351,12 +363,20 @@ fn target_desc(
                 if key == "nightly_cfg" && value.is_none() {
                     return Ok(Vec::new());
                 }
-                let invalid = || CutError::new(format!("{}: {triple} {key} must be a list of strings", path.display()));
+                let invalid = || {
+                    CutError::new(format!(
+                        "{}: {triple} {key} must be a list of strings",
+                        path.display()
+                    ))
+                };
                 let entries = value.and_then(serde_json::Value::as_array).ok_or_else(invalid)?;
                 entries.iter().map(|s| s.as_str().map(str::to_owned).ok_or_else(invalid)).collect()
             };
             let Some(panic) = target.get("panic").and_then(|p| p.as_str()) else {
-                return Err(CutError::new(format!("{}: `{triple}` has no `panic`", path.display())));
+                return Err(CutError::new(format!(
+                    "{}: `{triple}` has no `panic`",
+                    path.display()
+                )));
             };
             let mut lines = strs("cfg")?;
             lines.extend(strs("nightly_cfg")?);
@@ -402,7 +422,8 @@ struct Side<'f> {
 
 fn read_lock(dir: &Path) -> Result<Lock, CutError> {
     let path = dir.join("Cargo.lock");
-    let raw = std::fs::read(&path).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
+    let raw =
+        std::fs::read(&path).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
     Lock::read(&raw).map_err(|e| CutError::new(format!("{}: {e}", path.display())))
 }
 
@@ -429,14 +450,21 @@ fn find_in_cargo_cache(
     let cache_root = cargo_home.join("registry").join("cache");
     let entries = match std::fs::read_dir(&cache_root) {
         Ok(rd) => rd,
-        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(None),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(None);
+        }
         Err(e) => return Err(CutError::new(format!("{}: {e}", cache_root.display()))),
     };
     let filename = format!("{name}-{version}.crate");
     let mut dirs: Vec<PathBuf> = Vec::new();
     for entry_res in entries {
-        let entry = entry_res.map_err(|e| CutError::new(format!("{}: {e}", cache_root.display())))?;
-        if entry.file_type().map_err(|e| CutError::new(format!("{}: {e}", entry.path().display())))?.is_dir() {
+        let entry =
+            entry_res.map_err(|e| CutError::new(format!("{}: {e}", cache_root.display())))?;
+        if entry
+            .file_type()
+            .map_err(|e| CutError::new(format!("{}: {e}", entry.path().display())))?
+            .is_dir()
+        {
             dirs.push(entry.path());
         }
     }
@@ -462,10 +490,14 @@ fn member_named(units: &Units, name: &str) -> Option<Package> {
 
 fn patched(root: &Path, name: &str) -> Result<Option<String>, CutError> {
     let path = root.join("Cargo.toml");
-    let text = std::fs::read_to_string(&path).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
-    let doc: toml::Value = toml::from_str(&text).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
+    let doc: toml::Value =
+        toml::from_str(&text).map_err(|e| CutError::new(format!("{}: {e}", path.display())))?;
     let found = doc.get("patch").and_then(toml::Value::as_table).and_then(|patches| {
-        patches.values().find_map(|source| source.get(name)?.get("path")?.as_str().map(str::to_owned))
+        patches
+            .values()
+            .find_map(|source| source.get(name)?.get("path")?.as_str().map(str::to_owned))
     });
     Ok(found.map(|dir| dir.trim_start_matches("./").trim_end_matches('/').to_owned()))
 }
@@ -478,8 +510,10 @@ fn package_folder(root: &Path, name: &str) -> Result<Option<String>, CutError> {
         let manifest = at.join("Cargo.toml");
         match std::fs::read_to_string(&manifest) {
             Ok(text) => {
-                match toml::from_str::<toml::Value>(&text)
-                    .map(|doc| doc.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()) == Some(name)) {
+                match toml::from_str::<toml::Value>(&text).map(|doc| {
+                    doc.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str())
+                        == Some(name)
+                }) {
                     Ok(true) => found.push(dir.clone()),
                     Ok(false) => {}
                     Err(err) => drop(err),
@@ -490,7 +524,9 @@ fn package_folder(root: &Path, name: &str) -> Result<Option<String>, CutError> {
         }
         let listed = match std::fs::read_dir(&at) {
             Ok(rd) => rd,
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => continue,
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                continue;
+            }
             Err(e) => return Err(CutError::new(format!("{}: {e}", at.display()))),
         };
         for entry_res in listed {
@@ -532,15 +568,17 @@ fn answer_need(
             let dir = side.dir.join("vendor").join(format!("{name}-{version}"));
             let units = resolve_layout(&Files::Disk(dir.clone()), "")
                 .map_err(|e| CutError::new(format!("{what}: {}: {e}", dir.display())))?;
-            member_named(&units, name)
-                .ok_or_else(|| CutError::new(format!("{what}: {} holds no package `{name}`", dir.display())))
+            member_named(&units, name).ok_or_else(|| {
+                CutError::new(format!("{what}: {} holds no package `{name}`", dir.display()))
+            })
         }
         (LockSource::Registry { .. }, Origin::Workspace) => {
             let Checksum::Sha256(hex) = &p.checksum else {
                 return Err(CutError::new(format!("{what}: the lock has no checksum")));
             };
-            let sha256 = blaze_toolchain::parse_hex(hex.as_str().as_bytes())
-                .ok_or_else(|| CutError::new(format!("{what}: checksum is not 64 lowercase hex digits")))?;
+            let sha256 = blaze_toolchain::parse_hex(hex.as_str().as_bytes()).ok_or_else(|| {
+                CutError::new(format!("{what}: checksum is not 64 lowercase hex digits"))
+            })?;
             let source_id = SourceId::Crate { name, version: &version, sha256 };
 
             let existing_source_pack = match req.sources_dir {
@@ -550,7 +588,10 @@ fn answer_need(
                         Ok(bytes) => Some((sources, bytes)),
                         Err(e) if e.kind() == ErrorKind::NotFound => None,
                         Err(e) => {
-                            return Err(CutError::new(format!("{what}: {}: {e}", pack_path.display())));
+                            return Err(CutError::new(format!(
+                                "{what}: {}: {e}",
+                                pack_path.display()
+                            )));
                         }
                     }
                 }
@@ -570,22 +611,26 @@ fn answer_need(
                 };
                 let archive = match cached {
                     Some(bytes) => bytes,
-                    None if !req.offline => http.download_crate(&what, name, &version, sha256, req)?,
+                    None if !req.offline => {
+                        http.download_crate(&what, name, &version, sha256, req)?
+                    }
                     None => {
                         return Err(CutError::new(format!(
                             "{what}: crate archive not found in ~/.blaze/sources or CARGO_HOME cache (offline mode)"
                         )));
                     }
                 };
-                (pack, _) = unpack::crate_record(name, &version, sha256, &archive, &UnpackLimits::REAL)
-                    .map_err(|e| CutError::new(format!("{what}: {e}")))?;
+                (pack, _) =
+                    unpack::crate_record(name, &version, sha256, &archive, &UnpackLimits::REAL)
+                        .map_err(|e| CutError::new(format!("{what}: {e}")))?;
                 PackView::open_verified(&pack).map_err(|e| CutError::new(format!("{what}: {e}")))?
             };
             let units = resolve_layout(&Files::Pack(view), "")
                 .map_err(|e| CutError::new(format!("{what}: {e}")))?;
             let _prev = side.packs.insert(id, pack);
-            member_named(&units, name)
-                .ok_or_else(|| CutError::new(format!("{what}: its `.crate` holds no package `{name}`")))
+            member_named(&units, name).ok_or_else(|| {
+                CutError::new(format!("{what}: its `.crate` holds no package `{name}`"))
+            })
         }
         (LockSource::Git { .. }, _) => Err(CutError::new(format!(
             "{what}: a git package beneath the toolchain; the toolchain takes registry and path packages only"
@@ -617,8 +662,9 @@ fn resolve_graph(
     http: &mut CrateHttpClient,
 ) -> Result<UnitGraph, CutError> {
     let written = side.units.resolver.as_ref().map(|(r, _)| r.as_str());
-    let resolver = Resolver::of(written, side.units.root_edition)
-        .map_err(|_| CutError::new(format!("{}: unknown resolver {written:?}", side.dir.display())))?;
+    let resolver = Resolver::of(written, side.units.root_edition).map_err(|_| {
+        CutError::new(format!("{}: unknown resolver {written:?}", side.dir.display()))
+    })?;
     let lock = side.lock;
     let mut ask = Ask {
         roots: Vec::new(),
@@ -643,21 +689,25 @@ fn resolve_graph(
         members.push((id, Package::from_member(m)));
     }
     if ask.roots.is_empty() {
-        return Err(CutError::new(format!("{}: no member `{root}` in its lock", side.dir.display())));
+        return Err(CutError::new(format!(
+            "{}: no member `{root}` in its lock",
+            side.dir.display()
+        )));
     }
     let mut res = Resolution::new(lock, target, target, &ask, resolver);
     for (id, p) in members {
-        res.member(id, p)
-            .map_err(|e| CutError::new(format!("{}: {e}", side.dir.display())))?;
+        res.member(id, p).map_err(|e| CutError::new(format!("{}: {e}", side.dir.display())))?;
     }
     for _ in 0..64 {
         match res.pass().map_err(|e| CutError::new(format!("{}: {e}", side.dir.display())))? {
             Pass::Done(graph) => return Ok(graph),
             Pass::Partial(partial) => {
-                let first = partial
-                    .missing()
-                    .first()
-                    .ok_or_else(|| CutError::new(format!("{}: partial graph with empty missing list", side.dir.display())))?;
+                let first = partial.missing().first().ok_or_else(|| {
+                    CutError::new(format!(
+                        "{}: partial graph with empty missing list",
+                        side.dir.display()
+                    ))
+                })?;
                 let p = lock.package(*first);
                 return Err(CutError::new(format!(
                     "{}: no manifest for {} {} ({} package(s) missing in all)",
@@ -694,11 +744,17 @@ fn is_executable(meta: &std::fs::Metadata) -> bool {
 
 /// Iterative directory walk under `top/start_dir`, using sorted traversal
 /// without recursion (respecting `tools/ratchets/recursion.txt`).
-fn walk_dir_iterative(top: &Path, start_dir: &str, origin: Origin, out: &mut Vec<(String, Vec<u8>, Mode)>) -> Result<(), CutError> {
+fn walk_dir_iterative(
+    top: &Path,
+    start_dir: &str,
+    origin: Origin,
+    out: &mut Vec<(String, Vec<u8>, Mode)>,
+) -> Result<(), CutError> {
     let mut stack = vec![start_dir.to_owned()];
     while let Some(dir) = stack.pop() {
         let at = top.join(&dir);
-        let entries = std::fs::read_dir(&at).map_err(|e| CutError::new(format!("{}: {e}", at.display())))?;
+        let entries =
+            std::fs::read_dir(&at).map_err(|e| CutError::new(format!("{}: {e}", at.display())))?;
         let mut listed = Vec::new();
         for entry_res in entries {
             listed.push(entry_res.map_err(|e| CutError::new(format!("{}: {e}", at.display())))?);
@@ -706,8 +762,9 @@ fn walk_dir_iterative(top: &Path, start_dir: &str, origin: Origin, out: &mut Vec
         listed.sort_by_key(|e| e.file_name());
         let mut subdirs = Vec::new();
         for entry in listed {
-            let name = entry.file_name().into_string()
-                .map_err(|name| CutError::new(format!("{}: non-UTF-8 source name {name:?}", at.display())))?;
+            let name = entry.file_name().into_string().map_err(|name| {
+                CutError::new(format!("{}: non-UTF-8 source name {name:?}", at.display()))
+            })?;
             let path = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
             let kind = entry
                 .file_type()
@@ -721,7 +778,9 @@ fn walk_dir_iterative(top: &Path, start_dir: &str, origin: Origin, out: &mut Vec
                     let has_manifest = match std::fs::symlink_metadata(&manifest) {
                         Ok(_) => true,
                         Err(e) if e.kind() == ErrorKind::NotFound => false,
-                        Err(e) => return Err(CutError::new(format!("{}: {e}", manifest.display()))),
+                        Err(e) => {
+                            return Err(CutError::new(format!("{}: {e}", manifest.display())));
+                        }
                     };
                     if dir == start_dir || has_manifest {
                         continue;
@@ -731,8 +790,9 @@ fn walk_dir_iterative(top: &Path, start_dir: &str, origin: Origin, out: &mut Vec
             } else if kind.is_symlink() {
                 let target = std::fs::read_link(entry.path())
                     .map_err(|e| CutError::new(format!("{}: {e}", entry.path().display())))?;
-                let target = target.into_os_string().into_string()
-                    .map_err(|value| CutError::new(format!("{path}: non-UTF-8 link target {value:?}")))?;
+                let target = target.into_os_string().into_string().map_err(|value| {
+                    CutError::new(format!("{path}: non-UTF-8 link target {value:?}"))
+                })?;
                 out.push((path, target.into_bytes(), Mode::Link));
             } else if kind.is_file() {
                 let bytes = std::fs::read(entry.path())
@@ -746,7 +806,9 @@ fn walk_dir_iterative(top: &Path, start_dir: &str, origin: Origin, out: &mut Vec
                 };
                 out.push((path, bytes, if exec { Mode::Exec } else { Mode::File }));
             } else {
-                return Err(CutError::new(format!("{path}: special file in toolchain source tree")));
+                return Err(CutError::new(format!(
+                    "{path}: special file in toolchain source tree"
+                )));
             }
         }
         for sub in subdirs.into_iter().rev() {
@@ -769,7 +831,11 @@ fn covered_by_folder(path: &str, folders: &BTreeSet<String>) -> bool {
 }
 
 fn join_rel(here: &str, target: &str) -> Option<String> {
-    if target.is_empty() || target.starts_with('/') || target.contains(['\\', ':']) || target.chars().any(char::is_control) {
+    if target.is_empty()
+        || target.starts_with('/')
+        || target.contains(['\\', ':'])
+        || target.chars().any(char::is_control)
+    {
         return None;
     }
     let mut parts: Vec<&str> = here.split('/').filter(|p| !p.is_empty()).collect();
@@ -815,7 +881,11 @@ fn reaches(text: &str) -> Vec<(bool, &str)> {
     out
 }
 
-fn crate_files(top: &Path, dir: &str, origin: Origin) -> Result<Vec<(String, Vec<u8>, Mode)>, CutError> {
+fn crate_files(
+    top: &Path,
+    dir: &str,
+    origin: Origin,
+) -> Result<Vec<(String, Vec<u8>, Mode)>, CutError> {
     let mut files: BTreeMap<String, (Vec<u8>, Mode)> = BTreeMap::new();
     let mut folders = vec![dir.to_owned()];
     let mut singles: Vec<String> = Vec::new();
@@ -871,10 +941,7 @@ fn crate_files(top: &Path, dir: &str, origin: Origin) -> Result<Vec<(String, Vec
     Ok(files.into_iter().map(|(path, (bytes, mode))| (path, bytes, mode)).collect())
 }
 
-fn tree_pack(
-    what: &str,
-    files: &[(String, Vec<u8>, Mode)],
-) -> Result<Vec<u8>, CutError> {
+fn tree_pack(what: &str, files: &[(String, Vec<u8>, Mode)]) -> Result<Vec<u8>, CutError> {
     let mut entries = Vec::with_capacity(files.len());
     let mut data: u64 = 0;
     for (path, bytes, mode) in files {
@@ -883,14 +950,10 @@ fn tree_pack(
         data = data
             .checked_add(len)
             .ok_or_else(|| CutError::new(format!("{what}: total pack length overflows u64")))?;
-        entries.push(TreeEntry {
-            path: path.clone(),
-            kind: *mode,
-            blake3: Blake3::of(bytes),
-            len,
-        });
+        entries.push(TreeEntry { path: path.clone(), kind: *mode, blake3: Blake3::of(bytes), len });
     }
-    let listing = tree::listing(&mut entries).map_err(|e| CutError::new(format!("{what}: {e:?}")))?;
+    let listing =
+        tree::listing(&mut entries).map_err(|e| CutError::new(format!("{what}: {e:?}")))?;
     let source = Blake3::of(&listing).0;
     let limits = PackLimits { most_files: 200_000, most_bytes: 1 << 30, most_path: 4096 };
     let mut builder = Builder::new(Kind::Tree, source, limits, data)
@@ -968,13 +1031,16 @@ fn cut_target<'f>(
             let key = (*origin, u.package);
             let p = side.lock.package(u.package);
             let dir = match (origin, &p.source) {
-                (Origin::Library, LockSource::Registry { .. }) => format!("vendor/{}-{}", p.name, p.version),
+                (Origin::Library, LockSource::Registry { .. }) => {
+                    format!("vendor/{}-{}", p.name, p.version)
+                }
                 (Origin::Workspace, LockSource::Registry { .. }) => String::new(),
-                (Origin::Library | Origin::Workspace, LockSource::Path | LockSource::Git { .. }) => side
-                    .folders
-                    .get(&u.package)
-                    .cloned()
-                    .ok_or_else(|| CutError::new(format!("{} {}: path package with no folder", p.name, p.version)))?,
+                (
+                    Origin::Library | Origin::Workspace,
+                    LockSource::Path | LockSource::Git { .. },
+                ) => side.folders.get(&u.package).cloned().ok_or_else(|| {
+                    CutError::new(format!("{} {}: path package with no folder", p.name, p.version))
+                })?,
             };
             if kind == UnitKind::Lib || kind == UnitKind::ProcMacro {
                 let _prev = facts.insert(
@@ -1000,11 +1066,9 @@ fn cut_target<'f>(
             }
             let mut deps = Vec::with_capacity(u.deps.len());
             for d in u.deps.iter() {
-                let dep_idx = index
-                    .get(d.unit.index())
-                    .copied()
-                    .flatten()
-                    .ok_or_else(|| CutError::new(format!("{}: dependency on a unit that is no library", u.name)))?;
+                let dep_idx = index.get(d.unit.index()).copied().flatten().ok_or_else(|| {
+                    CutError::new(format!("{}: dependency on a unit that is no library", u.name))
+                })?;
                 deps.push((d.name.to_string(), dep_idx));
             }
             out.push(CutUnit {
@@ -1022,10 +1086,9 @@ fn cut_target<'f>(
 }
 
 fn pack_footer(pack: &[u8]) -> Result<[u8; 32], CutError> {
-    let at = pack
-        .len()
-        .checked_sub(32)
-        .ok_or_else(|| CutError::new(String::from("pack is shorter than its 32-byte BLAKE3 footer")))?;
+    let at = pack.len().checked_sub(32).ok_or_else(|| {
+        CutError::new(String::from("pack is shorter than its 32-byte BLAKE3 footer"))
+    })?;
     pack[at..]
         .try_into()
         .map_err(|_| CutError::new(String::from("pack footer slice is not 32 bytes")))
@@ -1053,11 +1116,16 @@ fn pack_of<'f>(
 }
 
 /// Cuts the canonical Blaze toolchain from workspace checkout `req.tree` completely in-process.
-pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<CutShelfOutput, CutError> {
+pub(super) fn cut_workspace_toolchain(
+    req: &CutWorkspaceRequest<'_>,
+) -> Result<CutShelfOutput, CutError> {
     let answers = AnswerDocs::load(req.tree)?;
     let mut http = CrateHttpClient::new();
-    let sources = req.sources_dir.ok_or_else(|| CutError::new(String::from("toolchain cut needs a source cache")))?;
-    let library_path = library::materialize(req.tree, sources, req.offline).map_err(CutError::new)?;
+    let sources = req
+        .sources_dir
+        .ok_or_else(|| CutError::new(String::from("toolchain cut needs a source cache")))?;
+    let library_path =
+        library::materialize(req.tree, sources, req.offline).map_err(CutError::new)?;
     let library_lock = read_lock(&library_path)?;
     let workspace_lock = read_lock(req.tree)?;
     let mut library = load_side(Origin::Library, &library_path, &library_lock)?;
@@ -1071,13 +1139,14 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
     let recorded: Vec<&str> = recorded_owned.iter().map(String::as_str).collect();
     let asked: Vec<SideTriple<'_, TargetSide>> =
         CANONICAL_RELEASE_TARGETS.iter().map(|t| SideTriple::target(*t)).collect();
-    let triples =
-        cut_triples(&asked, Some(SideTriple::macros()), &recorded).map_err(|e| CutError::new(format!("{e}")))?;
+    let triples = cut_triples(&asked, Some(SideTriple::macros()), &recorded)
+        .map_err(|e| CutError::new(format!("{e}")))?;
 
     for triple in triples.as_slice().iter().copied() {
         let (desc, atoms) = target_desc(&answers, triple)?;
         target_cfgs.push(atoms);
-        let lib_graph = resolve_graph(&mut library, "sysroot", SYSROOT_FEATURES, &desc, req, &mut http)?;
+        let lib_graph =
+            resolve_graph(&mut library, "sysroot", SYSROOT_FEATURES, &desc, req, &mut http)?;
         let units = cut_target(&[(Origin::Library, &lib_graph, &library)], &mut facts)?;
         cut.push((triple.to_owned(), units));
     }
@@ -1102,11 +1171,10 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
             }
             let Checksum::Sha256(hex) = &p.checksum else { continue };
             if let Some(&pack) = ws_registry_by_pin.get(&(
-                    p.name.as_str().to_owned(),
-                    p.version.to_string(),
-                    hex.as_str().to_owned(),
-                ))
-            {
+                p.name.as_str().to_owned(),
+                p.version.to_string(),
+                hex.as_str().to_owned(),
+            )) {
                 row.dir.clear();
                 let _prev = shared_packs.insert(*key, pack);
             }
@@ -1115,7 +1183,9 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
 
     let mut tree_packs = BTreeMap::new();
     for (key, row) in &facts {
-        if (key.0 == Origin::Workspace && workspace.packs.contains_key(&key.1)) || shared_packs.contains_key(key) {
+        if (key.0 == Origin::Workspace && workspace.packs.contains_key(&key.1))
+            || shared_packs.contains_key(key)
+        {
             continue;
         }
         let top = match key.0 {
@@ -1153,15 +1223,17 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
     }
 
     let index_of = |key: CrateKey| -> Result<u32, CutError> {
-        let pos = keys
-            .binary_search(&key)
-            .map_err(|_| CutError::new(format!("unit crate key {key:?} missing from crate table")))?;
+        let pos = keys.binary_search(&key).map_err(|_| {
+            CutError::new(format!("unit crate key {key:?} missing from crate table"))
+        })?;
         u32::try_from(pos).map_err(|_| CutError::new(String::from("crate index overflows u32")))
     };
 
     let mut opened: BTreeMap<CrateKey, PackView<'_>> = BTreeMap::new();
     for (t, (triple, units)) in cut.iter_mut().enumerate() {
-        let atoms = target_cfgs.get(t).ok_or_else(|| CutError::new(format!("{triple}: missing target cfg")))?;
+        let atoms = target_cfgs
+            .get(t)
+            .ok_or_else(|| CutError::new(format!("{triple}: missing target cfg")))?;
         let find_role = |role: Role| -> Result<u32, CutError> {
             for (at, u) in units.iter().enumerate() {
                 if u.kind == UnitKind::Lib && !u.for_host {
@@ -1197,11 +1269,16 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
             let dir = row.dir.as_str();
             let path = join_rel(dir, &u.root)
                 .filter(|path| {
-                    path != dir && (dir.is_empty() || path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/')))
+                    path != dir
+                        && (dir.is_empty()
+                            || path.strip_prefix(dir).is_some_and(|rest| rest.starts_with('/')))
                 })
-                .ok_or_else(|| CutError::new(format!(
-                    "{} {}: unit root {:?} is invalid or outside package {dir:?}", row.name, row.version, u.root
-                )))?;
+                .ok_or_else(|| {
+                    CutError::new(format!(
+                        "{} {}: unit root {:?} is invalid or outside package {dir:?}",
+                        row.name, row.version, u.root
+                    ))
+                })?;
             let mut cfg: Vec<(&str, Option<&str>)> =
                 atoms.iter().map(|(n, v)| (n.as_str(), v.as_deref())).collect();
             cfg.extend(u.features.iter().map(|f| ("feature", Some(f.as_str()))));
@@ -1222,9 +1299,12 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
                     }
                     Ok(None) => None,
                     Err(err) => {
-                        refused.get_or_init(|| CutError::new(format!(
-                            "{triple}: {} {}: {p}: {err}", row.name, row.version
-                        )));
+                        refused.get_or_init(|| {
+                            CutError::new(format!(
+                                "{triple}: {} {}: {p}: {err}",
+                                row.name, row.version
+                            ))
+                        });
                         None
                     }
                 }
@@ -1233,20 +1313,28 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
             if let Some(err) = refused.into_inner() {
                 return Err(err);
             }
-            let read = read
-                .map_err(|e| CutError::new(format!("{triple}: {} {} (root {path}): {e}", row.name, row.version)))?;
+            let read = read.map_err(|e| {
+                CutError::new(format!("{triple}: {} {} (root {path}): {e}", row.name, row.version))
+            })?;
             u.sysroot = Some(read.sysroot);
             if u.kind == UnitKind::Lib && !u.for_host {
                 let explicit: Vec<String> = u.deps.iter().map(|(n, _)| n.clone()).collect();
-                for (edge, unit) in implied_edges(&read, sys, |n| explicit.iter().any(|e| e == n)).into_iter().flatten() {
+                for (edge, unit) in implied_edges(&read, sys, |n| explicit.iter().any(|e| e == n))
+                    .into_iter()
+                    .flatten()
+                {
                     u.deps.push((edge.to_owned(), unit));
                 }
             }
         }
-        let deps: Vec<Vec<u32>> = units.iter().map(|u| u.deps.iter().map(|(_, d)| *d).collect()).collect();
+        let deps: Vec<Vec<u32>> =
+            units.iter().map(|u| u.deps.iter().map(|(_, d)| *d).collect()).collect();
         let slices: Vec<&[u32]> = deps.iter().map(Vec::as_slice).collect();
         if let Some(at) = first_in_cycle(&slices) {
-            let key = units.get(at).ok_or_else(|| CutError::new(format!("{triple}: invalid cycle index {at}")))?.krate;
+            let key = units
+                .get(at)
+                .ok_or_else(|| CutError::new(format!("{triple}: invalid cycle index {at}")))?
+                .krate;
             let row = facts
                 .get(&key)
                 .ok_or_else(|| CutError::new(format!("missing facts for {key:?}")))?;
@@ -1262,7 +1350,10 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
         .map(|(_, units)| {
             (
                 units.iter().map(|u| u.features.iter().map(String::as_str).collect()).collect(),
-                units.iter().map(|u| u.deps.iter().map(|(n, i)| (n.as_str(), *i)).collect()).collect(),
+                units
+                    .iter()
+                    .map(|u| u.deps.iter().map(|(n, i)| (n.as_str(), *i)).collect())
+                    .collect(),
             )
         })
         .collect();
@@ -1271,9 +1362,9 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
     for ((_, units), (features, deps)) in cut.iter().zip(&unit_rows) {
         let mut target_units = Vec::with_capacity(units.len());
         for ((u, features), deps) in units.iter().zip(features).zip(deps) {
-            let sysroot = u
-                .sysroot
-                .ok_or_else(|| CutError::new(String::from("unit missing computed implicit sysroot")))?;
+            let sysroot = u.sysroot.ok_or_else(|| {
+                CutError::new(String::from("unit missing computed implicit sysroot"))
+            })?;
             target_units.push(UnitIn {
                 krate: index_of(u.krate)?,
                 kind: u.kind,
@@ -1302,7 +1393,8 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
         })
         .collect();
 
-    let manifest_bytes = record::write(&crates, &targets).map_err(|e| CutError::new(format!("{e}")))?;
+    let manifest_bytes =
+        record::write(&crates, &targets).map_err(|e| CutError::new(format!("{e}")))?;
     let id = ToolchainView::id_of_bytes(&manifest_bytes);
     let _view = ToolchainView::open(&manifest_bytes, id)
         .map_err(|e| CutError::new(format!("freshly cut manifest failed verification: {e}")))?;
@@ -1314,11 +1406,7 @@ pub(super) fn cut_workspace_toolchain(req: &CutWorkspaceRequest<'_>) -> Result<C
         let _entry = packs.entry(digest).or_insert_with(|| pack.to_vec());
     }
 
-    Ok(CutShelfOutput {
-        id,
-        manifest: manifest_bytes,
-        packs,
-    })
+    Ok(CutShelfOutput { id, manifest: manifest_bytes, packs })
 }
 
 #[cfg(test)]
@@ -1360,10 +1448,12 @@ mod tests {
                     .map_err(|err| err.to_string())?;
             }
             let mut files = Vec::new();
-            walk_dir_iterative(&root, "pkg", Origin::Workspace, &mut files).map_err(|err| err.to_string())?;
+            walk_dir_iterative(&root, "pkg", Origin::Workspace, &mut files)
+                .map_err(|err| err.to_string())?;
             Ok(files.into_iter().map(|(path, _, _)| path).collect())
         })();
-        std::fs::remove_dir_all(&root).map_err(|err| format!("cleaning {}: {err}", root.display()))?;
+        std::fs::remove_dir_all(&root)
+            .map_err(|err| format!("cleaning {}: {err}", root.display()))?;
         let files = run?;
         assert_eq!(files, ["pkg/src/target/mod.rs"]);
         Ok(())

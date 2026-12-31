@@ -56,11 +56,11 @@ fn deref_world() -> DerefWorld {
     let p0 = fx.param(0);
     let r_self = fx.r(Mutbl::Not, p0);
     let Ok(p0_list) = fx.t.intern_list(&[p0]) else { panic!("list") };
-    let Ok(target_proj) = fx.t.intern(PNode::Alias {
-        trait_: deref_tr,
-        args: p0_list,
-        name: Name::of("Target"),
-    }) else { panic!("proj") };
+    let Ok(target_proj) =
+        fx.t.intern(PNode::Alias { trait_: deref_tr, args: p0_list, name: Name::of("Target") })
+    else {
+        panic!("proj")
+    };
     let r_target = fx.r(Mutbl::Not, target_proj);
     let deref_fn = fx.trait_fn(deref_tr, "deref", true, &[r_self], r_target);
     let deref_bound = fx.bound(deref_tr, &[p0]);
@@ -78,14 +78,19 @@ fn deref_world() -> DerefWorld {
     let wrap_ty = fx.adt(wrap_k, &[]);
     let r_wrap = fx.r(Mutbl::Not, wrap_ty);
     let r_u64 = fx.r(Mutbl::Not, u64_);
-    let imp_d = fx.imp("deref_wrap", 0, wrap_ty, Some((deref_tr, &[])), &[("Target", u64_)], [].into());
+    let imp_d =
+        fx.imp("deref_wrap", 0, wrap_ty, Some((deref_tr, &[])), &[("Target", u64_)], [].into());
     let wrap_deref_impl = fx.impl_fn(imp_d, "deref", true, &[r_wrap], r_u64);
     fx.imp("sub_deref_wrap", 0, wrap_ty, Some((sub_deref, &[])), &[], [].into());
     fx.finish();
 
     let method = |item| ObjectMethod { item, dispatch: MethodDispatch::Direct };
     w.traits.push((deref_tr, [].into(), [method(deref_fn)].into()));
-    w.traits.push((deref_mut_tr, [ObjectSuper::plain(deref_tr)].into(), [method(deref_mut_fn)].into()));
+    w.traits.push((
+        deref_mut_tr,
+        [ObjectSuper::plain(deref_tr)].into(),
+        [method(deref_mut_fn)].into(),
+    ));
     w.traits.push((sub_deref, [ObjectSuper::plain(deref_tr)].into(), [].into()));
     DerefWorld { w, deref_tr, deref_fn, deref_mut_fn, sub_deref, wrap_k, wrap_ty, wrap_deref_impl }
 }
@@ -189,19 +194,34 @@ fn dyn_deref_dispatches_via_vtable_and_records_object_read() {
         Err(err) => panic!("build main: {err:?}"),
     };
     super::super::emits(&main_built, &[]);
-    assert!(main_built.refs.is_empty(), "dynamic deref must not emit a direct fn ref to Deref::deref");
+    assert!(
+        main_built.refs.is_empty(),
+        "dynamic deref must not emit a direct fn ref to Deref::deref"
+    );
 
     let gwrap = ground_of(&dw.w.fx, &mut ground, dw.wrap_ty);
     let impls = [(dw.deref_fn, gwrap, dw.wrap_deref_impl)];
     let sizes = [(gwrap, 8, 8, None)];
     let facts = |t| dw.w.object_trait(t);
-    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: Default::default() };
-    let got = run_native_vt(&[], &[(dw.wrap_deref_impl, None, &impl_built), (dw.w.main, None, &main_built)], Some(&mut tables));
+    let mut tables = Tables {
+        facts: &facts,
+        impls: &impls,
+        sizes: &sizes,
+        ground: &mut ground,
+        placed: Default::default(),
+    };
+    let got = run_native_vt(
+        &[],
+        &[(dw.wrap_deref_impl, None, &impl_built), (dw.w.main, None, &main_built)],
+        Some(&mut tables),
+    );
     assert_eq!(got, 77, "dynamic Deref::deref through &dyn SubDeref must return Wrap.n");
 
     // Moving `Deref::deref` from slot 0 to slot 1 must update `object_reads` and rekey `main`.
     let dummy = dw.w.boxes.get;
-    let Some((_, _, methods)) = dw.w.traits.iter_mut().find(|(k, _, _)| *k == dw.deref_tr) else { panic!("Deref") };
+    let Some((_, _, methods)) = dw.w.traits.iter_mut().find(|(k, _, _)| *k == dw.deref_tr) else {
+        panic!("Deref")
+    };
     methods.insert(0, ObjectMethod { item: dummy, dispatch: MethodDispatch::Direct });
     let adts_after = deref_adts(&dw, &lits, false);
     let mut rsubst2 = Subst { args: &[], ground: &mut ground };

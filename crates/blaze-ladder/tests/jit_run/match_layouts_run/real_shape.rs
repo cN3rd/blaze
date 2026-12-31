@@ -208,7 +208,8 @@ pub extern \"C-unwind\" fn main() -> i32 {
     250
 }
 ",
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (r1): `Dst` and `Src` inferred.
@@ -223,7 +224,8 @@ const fn make_const(size: usize, align: usize) -> L {
 }
 ",
         &main_of("make_const(16, want)", "0"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (r2): through `mem`'s re-export.
@@ -242,7 +244,8 @@ const fn make_const(size: usize, align: usize) -> L {
 }
 ",
         &main_of("make_const(16, want)", "0"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (r3): the named-field newtype.
@@ -257,7 +260,8 @@ const fn make_const(size: usize, align: usize) -> L {
 }
 ",
         &main_of("make_const(16, want)", "inner"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (r4): `#[track_caller]`.
@@ -273,7 +277,8 @@ const fn make_const(size: usize, align: usize) -> L {
 }
 ",
         &main_of("make_const(16, want)", "0"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (r5): a `const unsafe fn`, the literal the tail of an `unsafe` block.
@@ -288,7 +293,8 @@ const unsafe fn make_const(size: usize, align: usize) -> L {
 }
 ",
         &main_of("unsafe { make_const(16, want) }", "0"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (r6): a body-declared check, called first, its parameters named as the outer fn's.
@@ -311,7 +317,8 @@ const fn make_const(size: usize, align: usize) -> L {
 }
 ",
         &main_of("make_const(16, want)", "0"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (r7): all six at once, as core writes `from_size_align_unchecked`.
@@ -341,7 +348,8 @@ const unsafe fn make_const(size: usize, align: usize) -> L {
 }
 ",
         &main_of("unsafe { make_const(16, want) }", "inner"),
-    ].concat()
+    ]
+    .concat()
 }
 
 // THE REVERSE DIRECTION (piece 5, second round): rows (r1)..(r7) all return 250, so `align`
@@ -402,7 +410,8 @@ impl L {
     }
 }
 ",
-    ].concat()
+    ]
+    .concat()
 }
 
 /// `main` with two reads of the alignment back as a `usize`, `first` and `second`, after `make`
@@ -441,7 +450,8 @@ pub extern \"C-unwind\" fn main() -> i32 {
     250
 }
 ",
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (c2)'s `make_const`.
@@ -460,8 +470,13 @@ fn r8() -> String {
         LAYOUT,
         &chain("self.0.0"),
         PLAIN_MAKE,
-        &main_two("make_const(16, want)", "as_nz(l.align).get()", "as_nz(pass(make_const(16, want)).align).get()"),
-    ].concat()
+        &main_two(
+            "make_const(16, want)",
+            "as_nz(l.align).get()",
+            "as_nz(pass(make_const(16, want)).align).get()",
+        ),
+    ]
+    .concat()
 }
 
 /// (r9): through `&self` on `L` (`l.align()`), then the round trip `make_const(l.size,
@@ -473,8 +488,13 @@ fn r9() -> String {
         LAYOUT,
         &chain("self.0.0"),
         PLAIN_MAKE,
-        &main_two("make_const(16, want)", "l.align()", "pass(make_const(l.size, l.align())).align()"),
-    ].concat()
+        &main_two(
+            "make_const(16, want)",
+            "l.align()",
+            "pass(make_const(l.size, l.align())).align()",
+        ),
+    ]
+    .concat()
 }
 
 /// (r10): `as usize` of the enum held in `L`, behind a reference and by value (a Rust-ABI
@@ -499,7 +519,8 @@ fn cast_by_value(l: L) -> usize {
 ",
         PLAIN_MAKE,
         &main_two("make_const(16, want)", "cast_by_ref(&l)", "cast_by_value(l)"),
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (r11): (r9) with (r7)'s `make_const`, core's real callee (`#[track_caller] const unsafe
@@ -531,8 +552,13 @@ const unsafe fn make_const(size: usize, align: usize) -> L {
     unsafe { L { size, align: mem::transmute(align) } }
 }
 ",
-        &main_two("unsafe { make_const(16, want) }", "l.align()", "pass(unsafe { make_const(l.size, l.align()) }).align()"),
-    ].concat()
+        &main_two(
+            "unsafe { make_const(16, want) }",
+            "l.align()",
+            "pass(unsafe { make_const(l.size, l.align()) }).align()",
+        ),
+    ]
+    .concat()
 }
 
 /// (r12): (r9) with `get` as core writes it, a transmute `NZ -> usize` by value (core's
@@ -545,8 +571,13 @@ fn r12() -> String {
         LAYOUT,
         &chain("unsafe { transmute::<NZ, usize>(self) }"),
         PLAIN_MAKE,
-        &main_two("make_const(16, want)", "l.align()", "pass(make_const(l.size, l.align())).align()"),
-    ].concat()
+        &main_two(
+            "make_const(16, want)",
+            "l.align()",
+            "pass(make_const(l.size, l.align())).align()",
+        ),
+    ]
+    .concat()
 }
 
 const ROWS: [(&str, fn() -> String); 12] = [
@@ -576,17 +607,27 @@ fn real_shape_one_difference_at_a_time() {
         let walked = walk_into(&f, &mut store);
         let ran = run_whole(&text);
         match (&walked, &ran) {
-            (Ok(counts), Ok(status)) => println!("real shape {name}: walk {counts}; status {status}"),
-            (Ok(counts), Err(e)) => println!("real shape {name}: walk {counts}; status REFUSED: {e}"),
-            (Err(e), Ok(status)) => println!("real shape {name}: walk REFUSED: {e}; status {status}"),
-            (Err(e), Err(r)) => println!("real shape {name}: walk REFUSED: {e}; status REFUSED: {r}"),
+            (Ok(counts), Ok(status)) => {
+                println!("real shape {name}: walk {counts}; status {status}")
+            }
+            (Ok(counts), Err(e)) => {
+                println!("real shape {name}: walk {counts}; status REFUSED: {e}")
+            }
+            (Err(e), Ok(status)) => {
+                println!("real shape {name}: walk REFUSED: {e}; status {status}")
+            }
+            (Err(e), Err(r)) => {
+                println!("real shape {name}: walk REFUSED: {e}; status REFUSED: {r}")
+            }
         }
         (name, text, walked.is_ok(), ran)
     });
     for (name, text, walked, ran) in said {
         assert!(walked, "{name}: the lazy path refused (its line above)");
         match ran {
-            Ok(status) => assert_eq!(status, PASSED, "{name}: the statuses are in this test's doc\n{text}"),
+            Ok(status) => {
+                assert_eq!(status, PASSED, "{name}: the statuses are in this test's doc\n{text}")
+            }
             Err(e) => panic!("{name}: the whole run refused: {e}"),
         }
     }

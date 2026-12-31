@@ -20,9 +20,9 @@
 //! for the callers that do not know the trait yet (a trait object, `impl Trait`), where a const
 //! argument stays refused under the name it had.
 
-use blaze_zir::body::{ZirBodyView, form as lf};
 use blaze_surface::Range;
 use blaze_typeck::{Name, PTy, PortableTys};
+use blaze_zir::body::{ZirBodyView, form as lf};
 
 use super::preds::{SegArgs, lifetime_args, seg_args, segment_args};
 use super::types::{Bounded, Builder, Env, Heads, Why};
@@ -95,8 +95,12 @@ pub(super) fn angle_args<'t>(
             // A lifetime argument of a generic associated type is erased like every lifetime
             // (`Pattern<Searcher<'a>: Clone>`, core/src/str/iter.rs:612), as `P::Searcher<'a>`
             // is in a type.
-            lf::GenericArg::AssocType { name, args, ty } if lifetime_args(v, args)? => binds.push((Name(v.name(name)?), make(tys, ty)?)),
-            lf::GenericArg::AssocBound { name, args, bounds } if lifetime_args(v, args)? => nested.push((Name(v.name(name)?), bounds)),
+            lf::GenericArg::AssocType { name, args, ty } if lifetime_args(v, args)? => {
+                binds.push((Name(v.name(name)?), make(tys, ty)?))
+            }
+            lf::GenericArg::AssocBound { name, args, bounds } if lifetime_args(v, args)? => {
+                nested.push((Name(v.name(name)?), bounds))
+            }
             // A binding of a generic associated type with type arguments (hybrid_array's `U:
             // ArraySize<ArrayType<T> = [T; N]>`) is a projection whose list carries those
             // arguments after the trait's: made by `Builder::gat_bindings` (gat.rs), which
@@ -111,9 +115,24 @@ pub(super) fn angle_args<'t>(
             lf::GenericArg::AssocBound { .. } if declared.is_some() => {}
             // A caller that does not know the trait (a trait object, `impl Trait`): refused
             // by name.
-            lf::GenericArg::AssocType { .. } => return Err(Why::Unsupported("a binding of a generic associated type with type or const arguments (`Name<T> = U`)", r)),
-            lf::GenericArg::AssocBound { .. } => return Err(Why::Unsupported("an associated type bound with type or const arguments (`Item<T>: Bound`)", r)),
-            lf::GenericArg::AssocConst { .. } => return Err(Why::Unsupported("an associated const binding in a bound (`Tr<N = 3>`)", r)),
+            lf::GenericArg::AssocType { .. } => {
+                return Err(Why::Unsupported(
+                    "a binding of a generic associated type with type or const arguments (`Name<T> = U`)",
+                    r,
+                ));
+            }
+            lf::GenericArg::AssocBound { .. } => {
+                return Err(Why::Unsupported(
+                    "an associated type bound with type or const arguments (`Item<T>: Bound`)",
+                    r,
+                ));
+            }
+            lf::GenericArg::AssocConst { .. } => {
+                return Err(Why::Unsupported(
+                    "an associated const binding in a bound (`Tr<N = 3>`)",
+                    r,
+                ));
+            }
         }
     }
     Ok((given, binds, nested))
@@ -126,7 +145,15 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
     /// [`segment_args`] for the forms with no const argument (`Fn(A) -> B`, no arguments), else
     /// [`angle_args`] with the target's const parameters, each constant made by
     /// [`Builder::const_term`].
-    pub(super) fn bound_segment_args<'t>(&self, tys: &mut PortableTys<'t>, env: &Env<'_>, v: &ZirBodyView<'_>, target: Bounded, seg: &lf::Segment, r: Range) -> Result<SegArgs, Why> {
+    pub(super) fn bound_segment_args<'t>(
+        &self,
+        tys: &mut PortableTys<'t>,
+        env: &Env<'_>,
+        v: &ZirBodyView<'_>,
+        target: Bounded,
+        seg: &lf::Segment,
+        r: Range,
+    ) -> Result<SegArgs, Why> {
         if seg.return_notation || seg.parenthesized || !seg.has_args {
             return segment_args(tys, v, seg, r, &mut |tys, t| self.ty(tys, env, v, t));
         }
@@ -139,20 +166,33 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
                 for &n in v.rows(seg.args)? {
                     match lf::GenericArg::decode(n)? {
                         lf::GenericArg::AssocType { args, .. } if !lifetime_args(v, args)? => {
-                            return Err(Why::Unsupported("an associated type binding on a trait alias (`Alias<Name = T>`)", r));
+                            return Err(Why::Unsupported(
+                                "an associated type binding on a trait alias (`Alias<Name = T>`)",
+                                r,
+                            ));
                         }
                         lf::GenericArg::AssocBound { args, .. } if !lifetime_args(v, args)? => {
-                            return Err(Why::Unsupported("an associated type bound on a trait alias (`Alias<Name<T>: Bound>`)", r));
+                            return Err(Why::Unsupported(
+                                "an associated type bound on a trait alias (`Alias<Name<T>: Bound>`)",
+                                r,
+                            ));
                         }
-                        lf::GenericArg::Type(..) | lf::GenericArg::Lifetime(..) | lf::GenericArg::Const(..) | lf::GenericArg::AssocType { .. }
-                        | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {}
+                        lf::GenericArg::Type(..)
+                        | lf::GenericArg::Lifetime(..)
+                        | lf::GenericArg::Const(..)
+                        | lf::GenericArg::AssocType { .. }
+                        | lf::GenericArg::AssocConst { .. }
+                        | lf::GenericArg::AssocBound { .. } => {}
                     }
                 }
                 key
             }
         };
         let consts = self.heads.const_params(key).ok_or(Why::Need(key))?;
-        let declared = Declared { consts, make: &mut |tys, text, at, want| self.const_term(tys, env, text, at, &|_| Ok(want)) };
+        let declared = Declared {
+            consts,
+            make: &mut |tys, text, at, want| self.const_term(tys, env, text, at, &|_| Ok(want)),
+        };
         angle_args(tys, v, seg, r, Some(declared), &mut |tys, t| self.ty(tys, env, v, t))
     }
 }

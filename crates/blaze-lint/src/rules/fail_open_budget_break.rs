@@ -5,7 +5,10 @@ use std::vec::Vec;
 
 use super::func_scan::is_for_loop_start;
 use super::scope_track::is_locally_allowed;
-use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, find_loop_body_open, nested_item_end, path_end};
+use super::{
+    Kind, Module, Sink, View, closure_end, find_fn_parts, find_loop_body_open, nested_item_end,
+    path_end,
+};
 use crate::engine::K;
 use crate::{LintError, Rule, Template, TestBits};
 
@@ -70,7 +73,9 @@ impl Block<'_> {
 
 pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, at: usize) -> Result<(), LintError> {
     let Some((_, params_end, body, end)) = find_fn_parts(v, at) else { return Ok(()) };
-    let Some(arrow) = (params_end + 1..body).find(|&i| v.pair(i, b'-', b'>')) else { return Ok(()) };
+    let Some(arrow) = (params_end + 1..body).find(|&i| v.pair(i, b'-', b'>')) else {
+        return Ok(());
+    };
     let Some((name, _)) = path_end(v, arrow + 2) else { return Ok(()) };
     if !v.is_ident(name, "Result") {
         return Ok(());
@@ -78,7 +83,11 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, at: usize) -> Resu
 
     {
         let mut scan = Scan {
-            loops: Vec::new(), blocks: Vec::new(), headers: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), labels: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), breaks: Vec::new(),
+            loops: Vec::new(),
+            blocks: Vec::new(),
+            headers: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            labels: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            breaks: Vec::new(),
         };
         let result = scan.check(v, sink, body, end);
         drop(scan.breaks);
@@ -100,7 +109,11 @@ struct Scan<'a> {
 
 impl<'a> Scan<'a> {
     fn check(
-        &mut self, v: &View<'a, '_>, sink: &mut Sink<'_>, body: usize, end: usize,
+        &mut self,
+        v: &View<'a, '_>,
+        sink: &mut Sink<'_>,
+        body: usize,
+        end: usize,
     ) -> Result<(), LintError> {
         let Self { loops, blocks, headers, labels, breaks } = self;
         blocks.push(Block::default());
@@ -120,7 +133,11 @@ impl<'a> Scan<'a> {
             } else if v.is_ident(i, "if") {
                 guard_open = budget_body(v, i + 1);
             } else if v.is_ident(i, "else") {
-                else_open = if v.is_ident(i + 1, "if") { find_loop_body_open(v, i + 2) } else { Some(i + 1) };
+                else_open = if v.is_ident(i + 1, "if") {
+                    find_loop_body_open(v, i + 2)
+                } else {
+                    Some(i + 1)
+                };
             } else if v.punct(i, b'{') {
                 let guard = if guard_open == Some(i) { i } else { block.guard };
                 let mut child = Block {
@@ -132,19 +149,24 @@ impl<'a> Scan<'a> {
                 };
                 let keyword = headers.remove(&i).unwrap_or(i);
                 child.match_arm = keyword >= 2 && v.pair(keyword - 2, b'=', b'>');
-                let labeled = keyword >= 3 && v.punct(keyword - 1, b':') && v.kind(keyword - 2) == Some(K::Life);
+                let labeled = keyword >= 3
+                    && v.punct(keyword - 1, b':')
+                    && v.kind(keyword - 2) == Some(K::Life);
                 if keyword != i {
                     let Some(close) = v.closing(i).filter(|&close| close < end) else { break };
                     let before = if labeled { keyword - 3 } else { keyword - 1 };
-                    let returned = (close + 1 == end && matches!(v.kind(before), Some(K::P(b'{' | b'}' | b';') | K::Hole)))
-                        || (v.is_ident(before, "return") && matches!(v.kind(close + 1), Some(K::P(b';' | b'}'))));
+                    let returned = (close + 1 == end
+                        && matches!(v.kind(before), Some(K::P(b'{' | b'}' | b';') | K::Hole)))
+                        || (v.is_ident(before, "return")
+                            && matches!(v.kind(close + 1), Some(K::P(b';' | b'}'))));
                     child.own_loop = Some(loops.len());
                     child.target = child.own_loop;
                     loops.push(Loop { open: i, next: None, success: false, returned });
                 }
                 if labeled {
                     let label = v.str_at(keyword - 2);
-                    child.label = Some((label, crate::try_map_insert(labels, label, blocks.len())?));
+                    child.label =
+                        Some((label, crate::try_map_insert(labels, label, blocks.len())?));
                 }
                 blocks.push(child);
             } else if v.punct(i, b'}') {
@@ -163,7 +185,9 @@ impl<'a> Scan<'a> {
                     // following break. A conditional sibling need not run.
                     if closed.guard == 0 && closed.label.is_none() && closed.own_loop.is_none() {
                         if let Some(open) = v.opening(i) {
-                            if open > 0 && matches!(v.kind(open - 1), Some(K::P(b'{' | b';') | K::Hole)) {
+                            if open > 0
+                                && matches!(v.kind(open - 1), Some(K::P(b'{' | b';') | K::Hole))
+                            {
                                 parent.guard = 0;
                             }
                         }
@@ -182,7 +206,10 @@ impl<'a> Scan<'a> {
                     parent.alternatives.append(loops.as_mut_slice(), outgoing);
                 } else {
                     if closed.else_arm {
-                        parent.pending.append(loops.as_mut_slice(), core::mem::take(&mut parent.alternatives));
+                        parent.pending.append(
+                            loops.as_mut_slice(),
+                            core::mem::take(&mut parent.alternatives),
+                        );
                     }
                     parent.pending.append(loops.as_mut_slice(), outgoing);
                 }
@@ -204,9 +231,11 @@ impl<'a> Scan<'a> {
                     let next = i + 1 + usize::from(labeled);
                     if matches!(v.kind(next), Some(K::P(b';' | b'}' | b',' | b')' | b']'))) {
                         breaks.push((i, index));
-                    } else if loops[index].returned && success_end(v, next).is_some_and(|after| {
-                        matches!(v.kind(after), Some(K::P(b';' | b'}' | b',')))
-                    }) {
+                    } else if loops[index].returned
+                        && success_end(v, next).is_some_and(|after| {
+                            matches!(v.kind(after), Some(K::P(b';' | b'}' | b',')))
+                        })
+                    {
                         loops[index].success = true;
                         breaks.push((i, index));
                     }
@@ -290,7 +319,8 @@ fn skip(v: &View<'_, '_>, i: usize, end: usize) -> Option<usize> {
 
 fn error_exit(v: &View<'_, '_>, i: usize) -> bool {
     (v.is_ident(i, "Err") && v.punct(i + 1, b'('))
-        || (matches!(v.ident(i), Some("bail" | "ensure" | "panic" | "unreachable")) && v.punct(i + 1, b'!'))
+        || (matches!(v.ident(i), Some("bail" | "ensure" | "panic" | "unreachable"))
+            && v.punct(i + 1, b'!'))
 }
 
 /// Accept only a complete two-operand comparison, never part of an if-let,
@@ -329,24 +359,43 @@ fn budget_body(v: &View<'_, '_>, start: usize) -> Option<usize> {
     let left = v.ident(start)?;
     let rhs = v.ident(right)?;
     ((counter(left) && cap(rhs) && (eq || v.punct(op, b'>')))
-        || (cap(left) && counter(rhs) && (eq || v.punct(op, b'<')))).then_some(open)
+        || (cap(left) && counter(rhs) && (eq || v.punct(op, b'<'))))
+    .then_some(open)
 }
 
 fn countdown(name: &str) -> bool {
     matches!(name, "fuel" | "budget" | "remaining" | "steps_left")
-        || ["_fuel", "_budget", "_remaining", "_steps_left"].iter().any(|suffix| name.ends_with(*suffix))
+        || ["_fuel", "_budget", "_remaining", "_steps_left"]
+            .iter()
+            .any(|suffix| name.ends_with(*suffix))
 }
 
 fn counter(name: &str) -> bool {
     countdown(name)
-        || matches!(name, "steps" | "step" | "depth" | "count" | "iters" | "iter_count" | "hops"
-            | "rounds" | "turns" | "nodes" | "visited")
-        || ["_steps", "_depth", "_count", "_iters", "_hops", "_nodes"].iter().any(|suffix| name.ends_with(*suffix))
+        || matches!(
+            name,
+            "steps"
+                | "step"
+                | "depth"
+                | "count"
+                | "iters"
+                | "iter_count"
+                | "hops"
+                | "rounds"
+                | "turns"
+                | "nodes"
+                | "visited"
+        )
+        || ["_steps", "_depth", "_count", "_iters", "_hops", "_nodes"]
+            .iter()
+            .any(|suffix| name.ends_with(*suffix))
 }
 
 fn cap(name: &str) -> bool {
     name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-        && name.split('_').any(|word| matches!(word, "MAX" | "LIMIT" | "CAP" | "BUDGET" | "DEPTH" | "STEPS" | "FUEL"))
+        && name.split('_').any(|word| {
+            matches!(word, "MAX" | "LIMIT" | "CAP" | "BUDGET" | "DEPTH" | "STEPS" | "FUEL")
+        })
 }
 
 #[cfg(test)]
@@ -390,11 +439,14 @@ mod tests {
         ] {
             assert!(found(R, src, FILE) == [("fail-open-break", "break")], "{src}");
         }
-        none(R, &[
-            "fn f() -> Result<()> { let r = loop { if fuel == 0 { break Ok(()); } }; Err(E) }",
-            "fn f() -> Result<()> { 'a: loop { if fuel == 0 { 'a: { break 'a; } } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if fuel == 0 { continue; break; } } Ok(()) }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() -> Result<()> { let r = loop { if fuel == 0 { break Ok(()); } }; Err(E) }",
+                "fn f() -> Result<()> { 'a: loop { if fuel == 0 { 'a: { break 'a; } } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if fuel == 0 { continue; break; } } Ok(()) }",
+            ],
+        );
     }
 
     #[test]
@@ -407,10 +459,13 @@ mod tests {
         ] {
             assert!(found(R, src, FILE) == [("fail-open-break", "break")], "{src}");
         }
-        none(R, &[
-            "fn f() -> Result<()> { if running { loop { if fuel == 0 { break; } } } else { return Err(E); } validate()?; Ok(()) }",
-            "fn f() -> Result<()> { loop { if fuel == 0 { break; } } if done { log(); } else { return Err(E); } Ok(()) }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() -> Result<()> { if running { loop { if fuel == 0 { break; } } } else { return Err(E); } validate()?; Ok(()) }",
+                "fn f() -> Result<()> { loop { if fuel == 0 { break; } } if done { log(); } else { return Err(E); } Ok(()) }",
+            ],
+        );
     }
 
     #[test]
@@ -422,40 +477,46 @@ mod tests {
             loop { if remaining == 0 { break; } }
             Ok(())
         }";
-        assert_eq!(found(R, src, FILE), [("fail-open-break", "break"), ("fail-open-break", "break")]);
+        assert_eq!(
+            found(R, src, FILE),
+            [("fail-open-break", "break"), ("fail-open-break", "break")]
+        );
     }
 
     #[test]
     fn skips_limits_with_explicit_errors_and_non_budget_exits() {
-        none(R, &[
-            "fn f() -> Result<()> { loop { if steps >= MAX_STEPS { return Err(LimitError); } } Ok(()) }",
-            "fn f() -> Result<bool> { loop { if steps >= MAX_STEPS { hit = true; break; } } if hit { return Err(LimitError); } Ok(false) }",
-            "fn f() -> Result<()> { loop { if depth > LIMIT { break; } } if hit { bail!(limit); } Ok(()) }",
-            "fn f() -> Result<bool> { loop { if steps >= MAX_STEPS { break; } } Ok(true) }",
-            "fn f() -> Result<()> { loop { if i >= items.len() { break; } } Ok(()) }",
-            "fn f() -> bool { while ok { if steps >= MAX_STEPS { break; } } false }",
-            "fn f() -> Result<()> { loop { if steps >= MAX_STEPS { break Err(LimitError); } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if depth > MAX_DEPTH { check()?; break; } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if depth > MAX_DEPTH { { check()?; } break; } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if let Some(steps) = n { break; } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if count == 0 { break; } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if fuel >= 0 { break; } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if count > SIZE { break; } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if steps < MAX_STEPS { break; } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if LIMIT >= depth { break; } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if count == ESCAPE { break; } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if fuel == 0 { break; } } validate_budget()?; Ok(()) }",
-            "fn f() -> Result<()> { loop { if fuel == 0 { break; } } ensure!(fuel > 0, Limit); Ok(()) }",
-            "fn f() -> Result<()> { let r = { loop { if fuel == 0 { break; } } Ok(()) }; Err(E) }",
-            "fn f() -> Result<()> { quote! { loop { if fuel == 0 { break; } } } Ok(()) }",
-            "fn f() -> Result<()> { comptime { loop { if fuel == 0 { break; } } } Ok(()) }",
-            "quote! { fn f() -> Result<()> { loop { if fuel == 0 { break; } } Ok(()) } }",
-            "fn f() -> Result<()> { loop { if fuel == 0 { break; } } if complete { return Ok(()); } Err(E) }",
-            "fn f() -> Result<()> { loop { if depth > LIMIT { loop { break; } } } Ok(()) }",
-            "fn f() -> Result<()> { loop { loop { if depth > LIMIT { break; } } } Ok(()) }",
-            "fn f() -> Result<()> { loop { if fuel == 0 { break; } } let g = || { return Ok(()); }; Err(E) }",
-            "fn f() -> Result<()> { let g = move || { loop { if fuel == 0 { break; } } Ok(()) }; Ok(()) }",
-            "fn f() -> Result<()> { loop { if fuel == 0 { break; } } let _ = Ok(false); Err(E) }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() -> Result<()> { loop { if steps >= MAX_STEPS { return Err(LimitError); } } Ok(()) }",
+                "fn f() -> Result<bool> { loop { if steps >= MAX_STEPS { hit = true; break; } } if hit { return Err(LimitError); } Ok(false) }",
+                "fn f() -> Result<()> { loop { if depth > LIMIT { break; } } if hit { bail!(limit); } Ok(()) }",
+                "fn f() -> Result<bool> { loop { if steps >= MAX_STEPS { break; } } Ok(true) }",
+                "fn f() -> Result<()> { loop { if i >= items.len() { break; } } Ok(()) }",
+                "fn f() -> bool { while ok { if steps >= MAX_STEPS { break; } } false }",
+                "fn f() -> Result<()> { loop { if steps >= MAX_STEPS { break Err(LimitError); } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if depth > MAX_DEPTH { check()?; break; } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if depth > MAX_DEPTH { { check()?; } break; } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if let Some(steps) = n { break; } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if count == 0 { break; } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if fuel >= 0 { break; } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if count > SIZE { break; } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if steps < MAX_STEPS { break; } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if LIMIT >= depth { break; } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if count == ESCAPE { break; } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if fuel == 0 { break; } } validate_budget()?; Ok(()) }",
+                "fn f() -> Result<()> { loop { if fuel == 0 { break; } } ensure!(fuel > 0, Limit); Ok(()) }",
+                "fn f() -> Result<()> { let r = { loop { if fuel == 0 { break; } } Ok(()) }; Err(E) }",
+                "fn f() -> Result<()> { quote! { loop { if fuel == 0 { break; } } } Ok(()) }",
+                "fn f() -> Result<()> { comptime { loop { if fuel == 0 { break; } } } Ok(()) }",
+                "quote! { fn f() -> Result<()> { loop { if fuel == 0 { break; } } Ok(()) } }",
+                "fn f() -> Result<()> { loop { if fuel == 0 { break; } } if complete { return Ok(()); } Err(E) }",
+                "fn f() -> Result<()> { loop { if depth > LIMIT { loop { break; } } } Ok(()) }",
+                "fn f() -> Result<()> { loop { loop { if depth > LIMIT { break; } } } Ok(()) }",
+                "fn f() -> Result<()> { loop { if fuel == 0 { break; } } let g = || { return Ok(()); }; Err(E) }",
+                "fn f() -> Result<()> { let g = move || { loop { if fuel == 0 { break; } } Ok(()) }; Ok(()) }",
+                "fn f() -> Result<()> { loop { if fuel == 0 { break; } } let _ = Ok(false); Err(E) }",
+            ],
+        );
     }
 }

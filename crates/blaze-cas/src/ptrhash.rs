@@ -22,8 +22,6 @@ pub struct PtrHash<A: Allocator> {
     buckets: usize,
 }
 
-
-
 #[derive(Clone, Copy)]
 pub struct PtrHashRef<'a> {
     n: usize,
@@ -44,7 +42,13 @@ fn sizes(n: u32) -> Option<(usize, usize, usize)> {
 }
 
 fn remap_width(n: usize) -> usize {
-    if n <= 1 << 16 { 2 } else if n <= 1 << 24 { 3 } else { 4 }
+    if n <= 1 << 16 {
+        2
+    } else if n <= 1 << 24 {
+        3
+    } else {
+        4
+    }
 }
 
 fn reduce(hash: u64, size: usize) -> usize {
@@ -187,9 +191,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
                 total += *count;
                 *count = total;
             }
-            let members_of = |b: usize| {
-                members.get(*offsets.get(b)?..*offsets.get(b + 1)?)
-            };
+            let members_of = |b: usize| members.get(*offsets.get(b)?..*offsets.get(b + 1)?);
             let mut steps = 0usize;
             // Protect recently placed and evicted buckets from short eviction cycles.
             let mut recent: [usize; 16] = [EMPTY; 16];
@@ -262,10 +264,16 @@ impl<A: Allocator + Clone> PtrHash<A> {
             if owner.iter().filter(|&&b| b != EMPTY).count() != hashes.len() {
                 continue;
             }
-            let mut holes = owner.iter().take(hashes.len()).enumerate()
+            let mut holes = owner
+                .iter()
+                .take(hashes.len())
+                .enumerate()
                 .filter_map(|(at, &b)| (b == EMPTY).then_some(at));
-            for (entry, &b) in bytes.get_mut(HEADER + buckets..)?
-                .chunks_exact_mut(remap_width).zip(owner.get(hashes.len()..)?) {
+            for (entry, &b) in bytes
+                .get_mut(HEADER + buckets..)?
+                .chunks_exact_mut(remap_width)
+                .zip(owner.get(hashes.len()..)?)
+            {
                 let target = if b == EMPTY { 0 } else { holes.next()? };
                 let word = match u32::try_from(target) {
                     Ok(row) => row.to_le_bytes(),
@@ -283,7 +291,13 @@ impl<A: Allocator + Clone> PtrHash<A> {
     }
 
     pub fn as_ref(&self) -> PtrHashRef<'_> {
-        PtrHashRef { n: self.n, slots: self.slots, seed: self.seed, buckets: self.buckets, bytes: &self.bytes }
+        PtrHashRef {
+            n: self.n,
+            slots: self.slots,
+            seed: self.seed,
+            buckets: self.buckets,
+            bytes: &self.bytes,
+        }
     }
 }
 
@@ -308,7 +322,9 @@ impl<'a> PtrHashRef<'a> {
     pub fn from_bytes(bytes: &'a [u8]) -> Option<Self> {
         let view = Self::from_verified_bytes(bytes)?;
         let width = remap_width(view.n);
-        view.bytes.get(HEADER + view.buckets..)?.chunks_exact(width)
+        view.bytes
+            .get(HEADER + view.buckets..)?
+            .chunks_exact(width)
             .all(|entry| read_target(entry).is_some_and(|target| target < view.n))
             .then_some(view)
     }
@@ -350,12 +366,15 @@ fn retry_separates_an_overfull_bucket_and_persists_the_seed() {
     let count = crate::must_ok(u32::try_from(N), "key count");
     let (buckets, _, _) = crate::must_some(sizes(count), "table dimensions");
     // Force seed zero past the bucket limit without assuming a hash collision.
-    let mut candidates = (0..16_384u64).map(|i| {
-        let mut key = [0; 32];
-        key[..8].copy_from_slice(&i.to_le_bytes());
-        key
-    }).filter(|key| bucket(key_hash(key).0, 0, buckets) == 0);
-    let keys: [[u8; 32]; N] = core::array::from_fn(|_| crate::must_some(candidates.next(), "bucket member"));
+    let mut candidates = (0..16_384u64)
+        .map(|i| {
+            let mut key = [0; 32];
+            key[..8].copy_from_slice(&i.to_le_bytes());
+            key
+        })
+        .filter(|key| bucket(key_hash(key).0, 0, buckets) == 0);
+    let keys: [[u8; 32]; N] =
+        core::array::from_fn(|_| crate::must_some(candidates.next(), "bucket member"));
     let table = crate::must_some(PtrHash::build(&keys, &alloc), "retry with redistributed buckets");
     let view = crate::must_some(PtrHashRef::from_bytes(table.as_bytes()), "decode table");
     assert!(view.seed > 0);

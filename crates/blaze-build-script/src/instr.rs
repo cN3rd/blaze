@@ -26,7 +26,6 @@
 //! longer than its own ([`OutputError`]): what a hostile script prints is bounded before it is
 //! read.
 
-
 /// Which spelling a line used.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Syntax {
@@ -111,13 +110,28 @@ impl LinkTo<'_> {
 /// One instruction, its values borrowed from the line.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Instr<'a> {
-    Cfg { name: &'a str, value: Option<&'a str> },
+    Cfg {
+        name: &'a str,
+        value: Option<&'a str>,
+    },
     CheckCfg(&'a str),
-    Env { name: &'a str, value: &'a str },
+    Env {
+        name: &'a str,
+        value: &'a str,
+    },
     LinkLib(&'a str),
-    LinkSearch { kind: SearchKind, path: &'a str },
-    LinkArg { to: LinkTo<'a>, arg: &'a str },
-    Metadata { key: &'a str, value: &'a str },
+    LinkSearch {
+        kind: SearchKind,
+        path: &'a str,
+    },
+    LinkArg {
+        to: LinkTo<'a>,
+        arg: &'a str,
+    },
+    Metadata {
+        key: &'a str,
+        value: &'a str,
+    },
     /// Advice for a builder that cannot see what a script reads; blaze tracks the reads.
     RerunIfChanged(&'a str),
     /// The same, for a variable.
@@ -163,8 +177,13 @@ pub enum Line<'a> {
     /// `rustc-flags=...`: [`flags`] reads its value.
     Flags(Syntax, &'a str),
     /// A `cargo::` key Cargo does not document: a typed warning.
-    Unknown { key: &'a str },
-    Malformed { key: &'a str, why: Malformed },
+    Unknown {
+        key: &'a str,
+    },
+    Malformed {
+        key: &'a str,
+        why: Malformed,
+    },
 }
 
 /// Reads one line, without its line break.
@@ -195,7 +214,9 @@ pub fn parse(line: &[u8]) -> Line<'_> {
             Some((name, value)) => Instr::Cfg { name, value },
             None => return Line::Malformed { key, why: Malformed::Cfg },
         },
-        "rustc-check-cfg" if value.is_empty() => return Line::Malformed { key, why: Malformed::NoValue },
+        "rustc-check-cfg" if value.is_empty() => {
+            return Line::Malformed { key, why: Malformed::NoValue };
+        }
         "rustc-check-cfg" => Instr::CheckCfg(value),
         "rustc-env" => match value.split_once('=') {
             Some((name, value)) if valid_key(name) => Instr::Env { name, value },
@@ -208,13 +229,17 @@ pub fn parse(line: &[u8]) -> Line<'_> {
             None => return Line::Malformed { key, why: Malformed::LinkSearch },
         },
         "rustc-link-arg" => Instr::LinkArg { to: LinkTo::All, arg: value },
-        "rustc-cdylib-link-arg" | "rustc-link-arg-cdylib" => Instr::LinkArg { to: LinkTo::Cdylib, arg: value },
+        "rustc-cdylib-link-arg" | "rustc-link-arg-cdylib" => {
+            Instr::LinkArg { to: LinkTo::Cdylib, arg: value }
+        }
         "rustc-link-arg-bins" => Instr::LinkArg { to: LinkTo::Bins, arg: value },
         "rustc-link-arg-tests" => Instr::LinkArg { to: LinkTo::Tests, arg: value },
         "rustc-link-arg-examples" => Instr::LinkArg { to: LinkTo::Examples, arg: value },
         "rustc-link-arg-benches" => Instr::LinkArg { to: LinkTo::Benches, arg: value },
         "rustc-link-arg-bin" => match value.split_once('=') {
-            Some((bin, arg)) if valid_key(bin) && !arg.is_empty() => Instr::LinkArg { to: LinkTo::Bin(bin), arg },
+            Some((bin, arg)) if valid_key(bin) && !arg.is_empty() => {
+                Instr::LinkArg { to: LinkTo::Bin(bin), arg }
+            }
             Some(_) | None => return Line::Malformed { key, why: Malformed::LinkArgBin },
         },
         "rustc-flags" => return Line::Flags(syntax, value),
@@ -261,7 +286,9 @@ pub(crate) fn valid_library(text: &str) -> bool {
         }
         let mut seen = 0u8;
         for item in modifiers.into_iter().flat_map(|list| list.split(',')) {
-            let Some(modifier) = item.strip_prefix('+').or_else(|| item.strip_prefix('-')) else { return false };
+            let Some(modifier) = item.strip_prefix('+').or_else(|| item.strip_prefix('-')) else {
+                return false;
+            };
             let bit = match modifier {
                 "bundle" if kind == "static" => 1,
                 "whole-archive" if kind == "static" => 2,
@@ -279,12 +306,15 @@ pub(crate) fn valid_library(text: &str) -> bool {
         text
     };
     let mut names = name.split(':');
-    names.next().is_some_and(valid_key) && names.next().map_or(true, valid_key) && names.next().is_none()
+    names.next().is_some_and(valid_key)
+        && names.next().map_or(true, valid_key)
+        && names.next().is_none()
 }
 
 fn is_ident(text: &str) -> bool {
     let mut bytes = text.bytes();
-    bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_') && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// `NAME` or `NAME="VALUE"` (a `r#` raw name allowed, as rustc's `--cfg` takes it).
@@ -314,7 +344,8 @@ pub(crate) fn valid_guest_path(path: &str) -> bool {
         && !path.contains('\\')
         && valid_field(path)
         && !path.split('/').any(|part| {
-            part == ".." || matches!(part.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic())
+            part == ".."
+                || matches!(part.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic())
         })
 }
 
@@ -377,7 +408,12 @@ impl<'a> Iterator for Flags<'a> {
             },
             false => inline,
         };
-        if value.starts_with('-') || value.contains('"') || value.starts_with('\'') || value.ends_with('\'') || value.contains('\\') {
+        if value.starts_with('-')
+            || value.contains('"')
+            || value.starts_with('\'')
+            || value.ends_with('\'')
+            || value.contains('\\')
+        {
             return Some(Err(Malformed::Flags));
         }
         Some(Ok(match library {
@@ -429,7 +465,11 @@ pub fn lines(output: &[u8], limits: OutputLimits) -> Result<Lines<'_>, OutputErr
     let split: fn(&u8) -> bool = newline;
     for (at, line) in output.split(split).enumerate() {
         if line.len() > limits.line {
-            return Err(OutputError::LineTooLong { line: at + 1, len: line.len(), limit: limits.line });
+            return Err(OutputError::LineTooLong {
+                line: at + 1,
+                len: line.len(),
+                limit: limits.line,
+            });
         }
     }
     Ok(Lines { rest: output.split(split).enumerate() })

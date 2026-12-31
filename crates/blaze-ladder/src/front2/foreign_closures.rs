@@ -67,9 +67,16 @@ pub enum Missing {
 impl fmt::Display for Missing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Missing::NotChecked => write!(f, "its owner has no clean check in this command (the owner's check failed or never ran), so the owner's record cannot be had"),
-            Missing::NoSuchClosure { count } => write!(f, "its owner's checked record holds {count} closures"),
-            Missing::Refused(RowRefusal::Copy(why)) => write!(f, "its signature could not be copied from the owner's record: {why}"),
+            Missing::NotChecked => write!(
+                f,
+                "its owner has no clean check in this command (the owner's check failed or never ran), so the owner's record cannot be had"
+            ),
+            Missing::NoSuchClosure { count } => {
+                write!(f, "its owner's checked record holds {count} closures")
+            }
+            Missing::Refused(RowRefusal::Copy(why)) => {
+                write!(f, "its signature could not be copied from the owner's record: {why}")
+            }
         }
     }
 }
@@ -92,7 +99,12 @@ impl ClosureRows {
     /// (its check reads the same records whatever was checked before it: check.rs), so its
     /// closures are the same. The copy's scratch is `into`'s own allocator, handed down by the
     /// table's maker (D102).
-    pub(crate) fn file(&mut self, body: &tc::BodyView<'_>, checked: &tc::Checked<'_>, into: &mut PortableTys<'_>) {
+    pub(crate) fn file(
+        &mut self,
+        body: &tc::BodyView<'_>,
+        checked: &tc::Checked<'_>,
+        into: &mut PortableTys<'_>,
+    ) {
         let owner = body.owner;
         let at = match self.owners.binary_search_by_key(&owner, |o| o.0) {
             Ok(_) => return,
@@ -111,17 +123,25 @@ impl ClosureRows {
             // read; the layout's environment is the whole-binding rows, which a place capture
             // is not (rule 30: one answer in the owner and out of it).
             let index = usize::try_from(ordinal).ok();
-            let got = match blaze_build::layout::closure_facts(body, checked, ordinal, generics, into) {
-                Ok((_, sig, _)) => match (index.and_then(|i| kinds.get(i)), index.and_then(|i| checked.closures.column::<3>().get(i))) {
-                    (Some(&kind), Some(&None)) => Ok((kind, sig, None)),
-                    (Some(&kind), Some(&Some(upvars))) => match places_env(body, checked, ordinal, upvars, into) {
-                        Ok(env) => Ok((kind, sig, Some(env))),
-                        Err(e) => Err(RowRefusal::Copy(build_error_text(&e))),
+            let got =
+                match blaze_build::layout::closure_facts(body, checked, ordinal, generics, into) {
+                    Ok((_, sig, _)) => match (
+                        index.and_then(|i| kinds.get(i)),
+                        index.and_then(|i| checked.closures.column::<3>().get(i)),
+                    ) {
+                        (Some(&kind), Some(&None)) => Ok((kind, sig, None)),
+                        (Some(&kind), Some(&Some(upvars))) => {
+                            match places_env(body, checked, ordinal, upvars, into) {
+                                Ok(env) => Ok((kind, sig, Some(env))),
+                                Err(e) => Err(RowRefusal::Copy(build_error_text(&e))),
+                            }
+                        }
+                        (None, _) | (Some(_), None) => {
+                            Err(RowRefusal::Copy("a closure's kind or capture row is missing"))
+                        }
                     },
-                    (None, _) | (Some(_), None) => Err(RowRefusal::Copy("a closure's kind or capture row is missing")),
-                },
-                Err(e) => Err(RowRefusal::Copy(build_error_text(&e))),
-            };
+                    Err(e) => Err(RowRefusal::Copy(build_error_text(&e))),
+                };
             self.rows.push(Row { ordinal, got });
         }
         self.owners.insert(at, (owner, first, count));
@@ -132,7 +152,11 @@ impl ClosureRows {
         self.with_captures(owner, ordinal).map(|(kind, sig, _)| (kind, sig))
     }
 
-    pub(super) fn with_captures(&self, owner: ItemKey, ordinal: u32) -> Result<(ClosureKind, PTy, Option<PTy>), Missing> {
+    pub(super) fn with_captures(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Result<(ClosureKind, PTy, Option<PTy>), Missing> {
         let Ok(at) = self.owners.binary_search_by_key(&owner, |o| o.0) else {
             return Err(Missing::NotChecked);
         };
@@ -140,7 +164,10 @@ impl ClosureRows {
         if ordinal >= count {
             return Err(Missing::NoSuchClosure { count });
         }
-        let row = usize::try_from(ordinal).ok().and_then(|offset| first.checked_add(offset)).and_then(|i| self.rows.as_slice().get(i))
+        let row = usize::try_from(ordinal)
+            .ok()
+            .and_then(|offset| first.checked_add(offset))
+            .and_then(|i| self.rows.as_slice().get(i))
             .filter(|r| r.ordinal == ordinal)
             .ok_or(Missing::Refused(RowRefusal::Copy("the filed closure row is missing")))?;
         row.got.map_err(Missing::Refused)
@@ -180,7 +207,9 @@ fn places_env(
         what: "a closure's checked type does not identify its owner, ordinal and generic arguments",
     };
     let from = checked.types.view();
-    let Some(&e) = usize::try_from(ordinal).ok().and_then(|i| checked.closures.column::<0>().get(i)) else {
+    let Some(&e) =
+        usize::try_from(ordinal).ok().and_then(|i| checked.closures.column::<0>().get(i))
+    else {
         return Err(malformed);
     };
     let Some(&ty) = checked.expr_ty.get(e.ix()) else {
@@ -198,7 +227,9 @@ fn places_env(
             return Err(malformed);
         };
         let Ok(p) = into.intern(node) else {
-            return Err(blaze_build::BuildError::Malformed { what: "a closure's facts table is full" });
+            return Err(blaze_build::BuildError::Malformed {
+                what: "a closure's facts table is full",
+            });
         };
         params.push(p);
     }
@@ -261,7 +292,12 @@ fn build_error_text(e: &blaze_build::BuildError) -> &'static str {
 
 /// The text of the world's gap for a closure of another body that has no answer: the owner by
 /// its path (rule 19) and key, the ordinal, and why.
-pub fn gap_text(owner: ItemKey, owner_path: &str, ordinal: u32, why: Missing) -> impl fmt::Display + '_ {
+pub fn gap_text(
+    owner: ItemKey,
+    owner_path: &str,
+    ordinal: u32,
+    why: Missing,
+) -> impl fmt::Display + '_ {
     struct Text<'p> {
         owner: ItemKey,
         owner_path: &'p str,
@@ -270,7 +306,11 @@ pub fn gap_text(owner: ItemKey, owner_path: &str, ordinal: u32, why: Missing) ->
     }
     impl fmt::Display for Text<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "closure #{} of {} ({:?}), used outside its owner: {}", self.ordinal, self.owner_path, self.owner, self.why)
+            write!(
+                f,
+                "closure #{} of {} ({:?}), used outside its owner: {}",
+                self.ordinal, self.owner_path, self.owner, self.why
+            )
         }
     }
     Text { owner, owner_path, ordinal, why }

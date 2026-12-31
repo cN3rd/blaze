@@ -63,8 +63,6 @@ pub(crate) const COMPTIME: &str = "rustc_comptime";
 /// prior to 2024 (`std::env::set_var`, `std::env::remove_var`; [`TypeAttrs::DEPRECATED_SAFE_2024`]).
 pub(crate) const DEPRECATED_SAFE_2024: &str = "rustc_deprecated_safe_2024";
 
-
-
 /// The typing attributes of the fn whose head is `f`, already read while that head was made
 /// (including `#[rustc_promotable]`, `#[rustc_intrinsic]`, `#[target_feature]`,
 /// `#[blaze::item_query]`, and `#[blaze::pure]`).

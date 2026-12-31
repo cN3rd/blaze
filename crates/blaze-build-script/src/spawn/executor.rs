@@ -43,7 +43,9 @@ impl fmt::Display for NoSandbox {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             NoSandbox::OwnerHasNotAllowed => "the owner has not allowed hvbox to run (D94)",
-            NoSandbox::NoAppleUserland => "this host has no Apple userland for a macOS tool (an open question for the owner)",
+            NoSandbox::NoAppleUserland => {
+                "this host has no Apple userland for a macOS tool (an open question for the owner)"
+            }
             NoSandbox::ToolNotPinned => "the tool has no pinned bytes",
         })
     }
@@ -71,12 +73,17 @@ impl fmt::Display for SpawnRefused {
                 program = program.as_str()
             ),
             SpawnRefused::Deadline { program, after_ms } => {
-                write!(f, "{program}: the sandbox stopped it at its deadline, after {after_ms} ms", program = program.as_str())
+                write!(
+                    f,
+                    "{program}: the sandbox stopped it at its deadline, after {after_ms} ms",
+                    program = program.as_str()
+                )
             }
             SpawnRefused::Refused { program, what } => write!(
                 f,
                 "{program}: the sandbox refused it: {what}",
-                program = program.as_str(), what = what.as_str(),
+                program = program.as_str(),
+                what = what.as_str(),
             ),
             SpawnRefused::Helper { program, status, last_line } => {
                 write!(

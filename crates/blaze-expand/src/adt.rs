@@ -11,7 +11,6 @@
 
 use core::{mem::size_of, ops::Range};
 
-
 use alloc::vec::Vec;
 use parser::SyntaxKind;
 
@@ -194,16 +193,20 @@ fn read_in(stream: &TokenStream) -> Result<Adt, NotAnAdt> {
         if tree.kind(child) == SyntaxKind::ATTR {
             packed |= r.is_packed(child);
         } else if tree.kind(child) == SyntaxKind::WHERE_CLAUSE {
-            predicate_cap += tree.children(child).filter(|&c| tree.kind(c) == SyntaxKind::WHERE_PRED).count();
+            predicate_cap +=
+                tree.children(child).filter(|&c| tree.kind(c) == SyntaxKind::WHERE_PRED).count();
         }
     }
-    let param_cap = tree
-        .child(root, SyntaxKind::GENERIC_PARAM_LIST)
-        .map_or(0, |list| {
-            tree.children(list)
-                .filter(|&c| matches!(tree.kind(c), SyntaxKind::LIFETIME_PARAM | SyntaxKind::TYPE_PARAM | SyntaxKind::CONST_PARAM))
-                .count()
-        });
+    let param_cap = tree.child(root, SyntaxKind::GENERIC_PARAM_LIST).map_or(0, |list| {
+        tree.children(list)
+            .filter(|&c| {
+                matches!(
+                    tree.kind(c),
+                    SyntaxKind::LIFETIME_PARAM | SyntaxKind::TYPE_PARAM | SyntaxKind::CONST_PARAM
+                )
+            })
+            .count()
+    });
     let (variant_cap, field_cap) = match kind {
         AdtKind::Struct => (1, r.count_fields(root)),
         AdtKind::Union => (0, r.count_fields(root)),
@@ -251,7 +254,8 @@ fn read_in(stream: &TokenStream) -> Result<Adt, NotAnAdt> {
         AdtKind::Enum { default_variant } => {
             let list = tree.child(root, SyntaxKind::VARIANT_LIST).ok_or(NotAnAdt::Malformed)?;
             for variant in tree.children(list).filter(|&c| tree.kind(c) == SyntaxKind::VARIANT) {
-                let name = tree.token(tree.child(variant, SyntaxKind::NAME).ok_or(NotAnAdt::NoName)?);
+                let name =
+                    tree.token(tree.child(variant, SyntaxKind::NAME).ok_or(NotAnAdt::NoName)?);
                 let start = adt.fields.len();
                 let fields = r.fields(variant, &mut adt.fields, &adt.params, &mut adt.assoc)?;
                 if default_variant.is_none() && r.is_default(variant) {
@@ -272,8 +276,10 @@ struct Reader<'s> {
 impl Reader<'_> {
     /// The keyword or plain name `word` at `at` (not `r#word`).
     fn word(&self, at: usize, word: &str) -> bool {
-        matches!(self.stream.tokens().get(at).map(|t| t.kind), Some(TokenKind::Ident { raw: Raw::No, .. }))
-            && self.stream.text_at(at) == word
+        matches!(
+            self.stream.tokens().get(at).map(|t| t.kind),
+            Some(TokenKind::Ident { raw: Raw::No, .. })
+        ) && self.stream.text_at(at) == word
     }
 
     /// The node's first child node (not token) that is none of `not`: a field's or a const
@@ -291,22 +297,39 @@ impl Reader<'_> {
         owner: usize,
         fields: &mut Vec<Field>,
         params: &[Param],
-        assoc: &mut Vec<Range<usize>>
+        assoc: &mut Vec<Range<usize>>,
     ) -> Result<FieldsKind, NotAnAdt> {
         let t = self.tree;
-        let (list, kind) = match (t.child(owner, SyntaxKind::RECORD_FIELD_LIST), t.child(owner, SyntaxKind::TUPLE_FIELD_LIST)) {
+        let (list, kind) = match (
+            t.child(owner, SyntaxKind::RECORD_FIELD_LIST),
+            t.child(owner, SyntaxKind::TUPLE_FIELD_LIST),
+        ) {
             (Some(list), _) => (list, FieldsKind::Record),
             (None, Some(list)) => (list, FieldsKind::Tuple),
             (None, None) => return Ok(FieldsKind::Unit),
         };
         let first = fields.len();
-        for field in t.children(list).filter(|&c| matches!(t.kind(c), SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD)) {
+        for field in t
+            .children(list)
+            .filter(|&c| matches!(t.kind(c), SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD))
+        {
             let name = match kind {
-                FieldsKind::Record => Some(t.token(t.child(field, SyntaxKind::NAME).ok_or(NotAnAdt::NoName)?)),
+                FieldsKind::Record => {
+                    Some(t.token(t.child(field, SyntaxKind::NAME).ok_or(NotAnAdt::NoName)?))
+                }
                 FieldsKind::Tuple | FieldsKind::Unit => None,
             };
             let ty = self
-                .other_child(field, &[SyntaxKind::ATTR, SyntaxKind::VISIBILITY, SyntaxKind::MUT_RESTRICTION, SyntaxKind::NAME, SyntaxKind::CONST_ARG])
+                .other_child(
+                    field,
+                    &[
+                        SyntaxKind::ATTR,
+                        SyntaxKind::VISIBILITY,
+                        SyntaxKind::MUT_RESTRICTION,
+                        SyntaxKind::NAME,
+                        SyntaxKind::CONST_ARG,
+                    ],
+                )
                 .ok_or(NotAnAdt::Malformed)?;
             let defaulted = t.child(field, SyntaxKind::CONST_ARG).is_some();
             fields.push(Field { name, index: fields.len() - first, ty: t.range(ty), defaulted });
@@ -320,20 +343,34 @@ impl Reader<'_> {
     fn param(&self, node: usize) -> Result<Option<Param>, NotAnAdt> {
         let t = self.tree;
         let kind = t.kind(node);
-        if !matches!(kind, SyntaxKind::LIFETIME_PARAM | SyntaxKind::TYPE_PARAM | SyntaxKind::CONST_PARAM) {
+        if !matches!(
+            kind,
+            SyntaxKind::LIFETIME_PARAM | SyntaxKind::TYPE_PARAM | SyntaxKind::CONST_PARAM
+        ) {
             return Ok(None);
         }
-        let decl_start = t.children(node).find(|&c| t.kind(c) != SyntaxKind::ATTR).ok_or(NotAnAdt::Malformed)?;
+        let decl_start =
+            t.children(node).find(|&c| t.kind(c) != SyntaxKind::ATTR).ok_or(NotAnAdt::Malformed)?;
         let decl = t.range(decl_start).start..t.range(node).end;
-        let named = |child: SyntaxKind| t.child(node, child).map(|c| t.range(c)).ok_or(NotAnAdt::Malformed);
+        let named =
+            |child: SyntaxKind| t.child(node, child).map(|c| t.range(c)).ok_or(NotAnAdt::Malformed);
         let param = if kind == SyntaxKind::LIFETIME_PARAM {
             Param { decl, name: named(SyntaxKind::LIFETIME)?, kind: ParamKind::Lifetime }
         } else if kind == SyntaxKind::TYPE_PARAM {
-            let bounds = t.child(node, SyntaxKind::TYPE_BOUND_LIST).map(|c| t.range(c)).filter(|r| !r.is_empty());
+            let bounds = t
+                .child(node, SyntaxKind::TYPE_BOUND_LIST)
+                .map(|c| t.range(c))
+                .filter(|r| !r.is_empty());
             Param { decl, name: named(SyntaxKind::NAME)?, kind: ParamKind::Type { bounds } }
         } else {
-            let ty = self.other_child(node, &[SyntaxKind::ATTR, SyntaxKind::NAME, SyntaxKind::CONST_ARG]).ok_or(NotAnAdt::Malformed)?;
-            Param { decl, name: named(SyntaxKind::NAME)?, kind: ParamKind::Const { ty: t.range(ty) } }
+            let ty = self
+                .other_child(node, &[SyntaxKind::ATTR, SyntaxKind::NAME, SyntaxKind::CONST_ARG])
+                .ok_or(NotAnAdt::Malformed)?;
+            Param {
+                decl,
+                name: named(SyntaxKind::NAME)?,
+                kind: ParamKind::Const { ty: t.range(ty) },
+            }
         };
         Ok(Some(param))
     }
@@ -357,9 +394,16 @@ impl Reader<'_> {
     /// Counts the fields of `owner` without allocating, so `fields` can be pre-sized once.
     fn count_fields(&self, owner: usize) -> usize {
         let t = self.tree;
-        let list = t.child(owner, SyntaxKind::RECORD_FIELD_LIST).or_else(|| t.child(owner, SyntaxKind::TUPLE_FIELD_LIST));
+        let list = t
+            .child(owner, SyntaxKind::RECORD_FIELD_LIST)
+            .or_else(|| t.child(owner, SyntaxKind::TUPLE_FIELD_LIST));
         match list {
-            Some(list) => t.children(list).filter(|&c| matches!(t.kind(c), SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD)).count(),
+            Some(list) => t
+                .children(list)
+                .filter(|&c| {
+                    matches!(t.kind(c), SyntaxKind::RECORD_FIELD | SyntaxKind::TUPLE_FIELD)
+                })
+                .count(),
             None => 0,
         }
     }
@@ -370,7 +414,10 @@ impl Reader<'_> {
         let at = inside.start;
         if inside.len() >= 3
             && self.word(at, "repr")
-            && matches!(self.stream.tokens().get(at + 1).map(|t| t.kind), Some(TokenKind::Open(Delim::Paren)))
+            && matches!(
+                self.stream.tokens().get(at + 1).map(|t| t.kind),
+                Some(TokenKind::Open(Delim::Paren))
+            )
         {
             return (at + 2..inside.end).any(|it| self.word(it, "packed") || self.word(it, "wire"));
         }
@@ -384,8 +431,14 @@ impl Reader<'_> {
         let tokens = self.stream.tokens();
         let is_sep = |pos: usize| {
             pos + 1 < inside.end
-                && matches!(tokens.get(pos).map(|t| t.kind), Some(TokenKind::Punct { char: ':', spacing: Spacing::Joint }))
-                && matches!(tokens.get(pos + 1).map(|t| t.kind), Some(TokenKind::Punct { char: ':', .. }))
+                && matches!(
+                    tokens.get(pos).map(|t| t.kind),
+                    Some(TokenKind::Punct { char: ':', spacing: Spacing::Joint })
+                )
+                && matches!(
+                    tokens.get(pos + 1).map(|t| t.kind),
+                    Some(TokenKind::Punct { char: ':', .. })
+                )
         };
         if is_sep(at) {
             at += 2;
@@ -401,7 +454,10 @@ impl Reader<'_> {
         let is_type_param = |at: usize| {
             params.iter().any(|p| {
                 matches!(p.kind, ParamKind::Type { .. })
-                    && unicode_normalization::UnicodeNormalization::nfd(self.stream.text_at(p.name.start)).eq(unicode_normalization::UnicodeNormalization::nfd(self.stream.text_at(at)))
+                    && unicode_normalization::UnicodeNormalization::nfd(
+                        self.stream.text_at(p.name.start),
+                    )
+                    .eq(unicode_normalization::UnicodeNormalization::nfd(self.stream.text_at(at)))
             })
         };
         if !params.iter().any(|p| matches!(p.kind, ParamKind::Type { .. })) {
@@ -417,8 +473,11 @@ impl Reader<'_> {
                 path = qualifier;
                 qualified = true;
             }
-            let first = t.child(path, SyntaxKind::PATH_SEGMENT).and_then(|segment| t.children(segment).next());
-            let named = first.map_or(false, |f| t.kind(f) == SyntaxKind::NAME_REF && is_type_param(t.token(f)));
+            let first = t
+                .child(path, SyntaxKind::PATH_SEGMENT)
+                .and_then(|segment| t.children(segment).next());
+            let named = first
+                .map_or(false, |f| t.kind(f) == SyntaxKind::NAME_REF && is_type_param(t.token(f)));
             if qualified && named {
                 assoc.push(t.range(node));
             }
@@ -432,6 +491,8 @@ impl Reader<'_> {
         let Some(parent) = t.parent(node) else { return false };
         t.kind(parent) == SyntaxKind::TYPE_BOUND
             || (t.kind(parent) == SyntaxKind::PATH_SEGMENT
-                && t.children(parent).take_while(|&c| c != node).any(|c| t.kind(c) == SyntaxKind::AS_KW))
+                && t.children(parent)
+                    .take_while(|&c| c != node)
+                    .any(|c| t.kind(c) == SyntaxKind::AS_KW))
     }
 }

@@ -35,7 +35,6 @@
 //! (the hidden-type leak), and the installed toolchain under `$HOME/.blaze/toolchain`.
 //! NEVER COMPILED by its writer (a write-only lane).
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
@@ -53,16 +52,26 @@ fn main() {}
 fn check_in_order(order: &[&str]) -> Vec<(String, String)> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), PROGRAM.to_string())];
-    let edition = crate::must_ok(edition::PackageEdition::of_manifest(RUST_EDITION), "a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let edition =
+        crate::must_ok(edition::PackageEdition::of_manifest(RUST_EDITION), "a known edition");
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -72,7 +81,11 @@ fn check_in_order(order: &[&str]) -> Vec<(String, String)> {
     };
     let mut got = Vec::new();
     for &n in order {
-        let body = bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
+        let body = bodies
+            .iter()
+            .find(|(b, _)| name_of(b) == n)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| panic!("`{n}` listed"));
         let v = world.check(body);
         let shown = if v.is_clean() {
             "clean".to_string()
@@ -97,7 +110,11 @@ fn a_closure_of_a_body_checked_on_the_records_path_is_found_by_another() {
     println!("ORDER A (make first, records path): {}", line(&a));
     let b = check_in_order(&["uses", "make"]);
     println!("ORDER B (uses first): {}", line(&b));
-    assert!(b.iter().all(|(_, o)| o == "clean"), "the control: `uses` first defines `make` through the asked path: {}", line(&b));
+    assert!(
+        b.iter().all(|(_, o)| o == "clean"),
+        "the control: `uses` first defines `make` through the asked path: {}",
+        line(&b)
+    );
     assert_eq!(a[0].1, "clean", "`make` checks clean: {}", line(&a));
     assert!(
         !a[1].1.contains("closure #0 of") && !a[1].1.contains("no clean check"),

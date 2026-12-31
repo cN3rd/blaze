@@ -10,13 +10,14 @@ use crate::coherence::{Overlap, overlap};
 use crate::error::Stop;
 use crate::eval::{Answer, Solver};
 use crate::facts::{
-    AdtDef, AdtFlags, AssocDef, AssocKind, ConstHolds, Discr, Facts, Fetch, FnSigDef, ImplAssoc, ImplFlags,
-    ImplHeader, ImplPolarity, ImplSet, Missing, OpaqueDef, Portable, Question, Read, Seal, TraitDef, TraitFlags,
+    AdtDef, AdtFlags, AssocDef, AssocKind, ConstHolds, Discr, Facts, Fetch, FnSigDef, ImplAssoc,
+    ImplFlags, ImplHeader, ImplPolarity, ImplSet, Missing, OpaqueDef, Portable, Question, Read,
+    Seal, TraitDef, TraitFlags,
 };
 use crate::prefilter::Columns;
 use crate::term::{
-    AliasKind, Certainty, Def, FloatTy, IntTy, Lang, List, Mutbl, Polarity, Pred, Rigid, Shape, Ty, TyKind,
-    TypingMode, UintTy, ValTy, VarKind,
+    AliasKind, Certainty, Def, FloatTy, IntTy, Lang, List, Mutbl, Polarity, Pred, Rigid, Shape, Ty,
+    TyKind, TypingMode, UintTy, ValTy, VarKind,
 };
 use crate::testing::tys::TestTys;
 use crate::tys::Tys;
@@ -54,32 +55,23 @@ const IMPL_COIND_BLANKET: Def = Def(0x3008);
 const IMPL_ASSOC_WRAPPER: Def = Def(0x3009);
 
 // Portable tables for each ADT / impl.
-static PORT_I32_I32: Portable<'static> = Portable {
-    nodes: &[TyKind::Int(IntTy::I32)],
-    lists: &[],
-};
+static PORT_I32_I32: Portable<'static> = Portable { nodes: &[TyKind::Int(IntTy::I32)], lists: &[] };
 static FIELDS_I32_I32: &[Ty] = &[Ty(0), Ty(0)];
 static VAR_2: &[(u32, u32)] = &[(0, 2)];
 
 static FIELDS_EMPTY: &[Ty] = &[];
 static VAR_0: &[(u32, u32)] = &[(0, 0)];
 
-static PORT_I32_BOOL: Portable<'static> = Portable {
-    nodes: &[TyKind::Int(IntTy::I32), TyKind::Bool],
-    lists: &[],
-};
+static PORT_I32_BOOL: Portable<'static> =
+    Portable { nodes: &[TyKind::Int(IntTy::I32), TyKind::Bool], lists: &[] };
 static FIELDS_I32_BOOL: &[Ty] = &[Ty(0), Ty(1)];
 
-static PORT_I32_F32: Portable<'static> = Portable {
-    nodes: &[TyKind::Int(IntTy::I32), TyKind::Float(FloatTy::F32)],
-    lists: &[],
-};
+static PORT_I32_F32: Portable<'static> =
+    Portable { nodes: &[TyKind::Int(IntTy::I32), TyKind::Float(FloatTy::F32)], lists: &[] };
 static FIELDS_I32_F32: &[Ty] = &[Ty(0), Ty(1)];
 
-static PORT_SHIP: Portable<'static> = Portable {
-    nodes: &[TyKind::Adt(ADT_POS, List::EMPTY), TyKind::Bool],
-    lists: &[],
-};
+static PORT_SHIP: Portable<'static> =
+    Portable { nodes: &[TyKind::Adt(ADT_POS, List::EMPTY), TyKind::Bool], lists: &[] };
 static FIELDS_SHIP: &[Ty] = &[Ty(0), Ty(1)];
 
 static PORT_BAD_SHIP: Portable<'static> = Portable {
@@ -88,64 +80,38 @@ static PORT_BAD_SHIP: Portable<'static> = Portable {
 };
 static FIELDS_BAD_SHIP: &[Ty] = &[Ty(0), Ty(1)];
 
-static PORT_PAIR: Portable<'static> = Portable {
-    nodes: &[TyKind::Param(0)],
-    lists: &[],
-};
+static PORT_PAIR: Portable<'static> = Portable { nodes: &[TyKind::Param(0)], lists: &[] };
 static FIELDS_PAIR: &[Ty] = &[Ty(0), Ty(0)];
 
-static PORT_SELF_REC: Portable<'static> = Portable {
-    nodes: &[TyKind::Adt(ADT_SELF_REC, List::EMPTY)],
-    lists: &[],
-};
+static PORT_SELF_REC: Portable<'static> =
+    Portable { nodes: &[TyKind::Adt(ADT_SELF_REC, List::EMPTY)], lists: &[] };
 static FIELDS_SELF_REC: &[Ty] = &[Ty(0)];
 static VAR_1: &[(u32, u32)] = &[(0, 1)];
 
 // Impl headers' portable tables.
-static PORT_IMPL_I32: Portable<'static> = Portable {
-    nodes: &[TyKind::Int(IntTy::I32)],
-    lists: &[Ty(0)],
-};
-static PORT_IMPL_BOOL: Portable<'static> = Portable {
-    nodes: &[TyKind::Bool],
-    lists: &[Ty(0)],
-};
-static PORT_IMPL_POS: Portable<'static> = Portable {
-    nodes: &[TyKind::Adt(ADT_POS, List::EMPTY)],
-    lists: &[Ty(0)],
-};
-static PORT_IMPL_BLANKET: Portable<'static> = Portable {
-    nodes: &[TyKind::Param(0)],
-    lists: &[Ty(0)],
-};
-static WC_CODEC_BLANKET: &[Pred] = &[Pred::ForFields {
-    container: Ty(0),
-    trait_: TR_CODEC,
-    args_after_self: List::EMPTY,
-}];
-static WC_COIND_BLANKET: &[Pred] = &[Pred::ForFields {
-    container: Ty(0),
-    trait_: TR_COINDUCTIVE,
-    args_after_self: List::EMPTY,
-}];
+static PORT_IMPL_I32: Portable<'static> =
+    Portable { nodes: &[TyKind::Int(IntTy::I32)], lists: &[Ty(0)] };
+static PORT_IMPL_BOOL: Portable<'static> = Portable { nodes: &[TyKind::Bool], lists: &[Ty(0)] };
+static PORT_IMPL_POS: Portable<'static> =
+    Portable { nodes: &[TyKind::Adt(ADT_POS, List::EMPTY)], lists: &[Ty(0)] };
+static PORT_IMPL_BLANKET: Portable<'static> =
+    Portable { nodes: &[TyKind::Param(0)], lists: &[Ty(0)] };
+static WC_CODEC_BLANKET: &[Pred] =
+    &[Pred::ForFields { container: Ty(0), trait_: TR_CODEC, args_after_self: List::EMPTY }];
+static WC_COIND_BLANKET: &[Pred] =
+    &[Pred::ForFields { container: Ty(0), trait_: TR_COINDUCTIVE, args_after_self: List::EMPTY }];
 static PORT_IMPL_TAG_I32_U8: Portable<'static> = Portable {
     nodes: &[TyKind::Int(IntTy::I32), TyKind::Uint(UintTy::U8)],
     lists: &[Ty(0), Ty(1)],
 };
-static PORT_IMPL_TAG_BOOL_U8: Portable<'static> = Portable {
-    nodes: &[TyKind::Bool, TyKind::Uint(UintTy::U8)],
-    lists: &[Ty(0), Ty(1)],
-};
+static PORT_IMPL_TAG_BOOL_U8: Portable<'static> =
+    Portable { nodes: &[TyKind::Bool, TyKind::Uint(UintTy::U8)], lists: &[Ty(0), Ty(1)] };
 static PORT_IMPL_ASSOC_WRAPPER: Portable<'static> = Portable {
     nodes: &[TyKind::Adt(ADT_WRAPPER, List::EMPTY), TyKind::Adt(ADT_POS, List::EMPTY)],
     lists: &[Ty(0)],
 };
-static ASSOC_WRAPPER_ITEMS: &[ImplAssoc] = &[ImplAssoc {
-    trait_item: ASSOC_OUT,
-    value: Ty(1),
-    own_generics: 0,
-    is_default: false,
-}];
+static ASSOC_WRAPPER_ITEMS: &[ImplAssoc] =
+    &[ImplAssoc { trait_item: ASSOC_OUT, value: Ty(1), own_generics: 0, is_default: false }];
 static TRAIT_ASSOC_ITEMS: &[crate::facts::AssocTy] = &[crate::facts::AssocTy {
     def: ASSOC_OUT,
     own_generics: 0,
@@ -198,7 +164,9 @@ impl Facts for World {
             TR_CODEC => &[IMPL_CODEC_BLANKET],
             TR_TAG if shape == Shape::Int(IntTy::I32) => &[IMPL_TAG_I32_U8],
             TR_TAG if shape == Shape::Bool => &[IMPL_TAG_BOOL_U8],
-            TR_COINDUCTIVE if shape == Shape::Int(IntTy::I32) => &[IMPL_COIND_I32, IMPL_COIND_BLANKET],
+            TR_COINDUCTIVE if shape == Shape::Int(IntTy::I32) => {
+                &[IMPL_COIND_I32, IMPL_COIND_BLANKET]
+            }
             TR_COINDUCTIVE => &[IMPL_COIND_BLANKET],
             TR_ASSOC if shape == Shape::Adt(ADT_WRAPPER) => &[IMPL_ASSOC_WRAPPER],
             _ => &[],
@@ -479,8 +447,12 @@ impl Facts for World {
     }
 }
 
-fn eval_pred(world: &World, tys: &mut TestTys, clauses: &[Clause], pred: Pred) -> Result<Answer, Stop> {
-
+fn eval_pred(
+    world: &World,
+    tys: &mut TestTys,
+    clauses: &[Clause],
+    pred: Pred,
+) -> Result<Answer, Stop> {
     let mut solver = Solver::new();
     let mut reads: OwnVec<Read, _> = OwnVec::new();
     let env = solver.env(tys, world, clauses, &mut reads)?;
@@ -490,7 +462,6 @@ fn eval_pred(world: &World, tys: &mut TestTys, clauses: &[Clause], pred: Pred) -
 #[test]
 fn pred_layout_and_canon_roundtrip() -> Result<(), Stop> {
     assert!(size_of::<Pred>() <= 32, "Pred grew past 32 bytes: {}", size_of::<Pred>());
-
 
     let mut tys = TestTys::new();
     let container = tys.mk(TyKind::Adt(ADT_POS, List::EMPTY))?;
@@ -526,7 +497,12 @@ fn for_fields_concrete_structs_enums_unions() -> Result<(), Stop> {
     let union_ty = tys.mk(TyKind::Adt(ADT_UNION, List::EMPTY))?;
 
     let ask = |tys: &mut TestTys, container: Ty| {
-        eval_pred(&world, tys, &[], Pred::ForFields { container, trait_: TR_CODEC, args_after_self: List::EMPTY })
+        eval_pred(
+            &world,
+            tys,
+            &[],
+            Pred::ForFields { container, trait_: TR_CODEC, args_after_self: List::EMPTY },
+        )
     };
 
     assert_eq!(ask(&mut tys, pos)?, Answer::Yes);
@@ -563,7 +539,12 @@ fn for_fields_record_and_tuple() -> Result<(), Stop> {
     let tagged_union = tys.mk(TyKind::Union(good_list))?;
 
     let ask = |tys: &mut TestTys, container: Ty| {
-        eval_pred(&world, tys, &[], Pred::ForFields { container, trait_: TR_CODEC, args_after_self: List::EMPTY })
+        eval_pred(
+            &world,
+            tys,
+            &[],
+            Pred::ForFields { container, trait_: TR_CODEC, args_after_self: List::EMPTY },
+        )
     };
 
     assert_eq!(ask(&mut tys, rec_good)?, Answer::Yes);
@@ -649,7 +630,11 @@ fn for_fields_param_env_and_infer_vars() -> Result<(), Stop> {
             &world,
             &mut tys,
             &[],
-            Pred::ForFields { container: var_empty, trait_: TR_CODEC, args_after_self: List::EMPTY },
+            Pred::ForFields {
+                container: var_empty,
+                trait_: TR_CODEC,
+                args_after_self: List::EMPTY
+            },
         )?,
         Answer::Maybe(Certainty::Ambiguous)
     );
@@ -659,7 +644,11 @@ fn for_fields_param_env_and_infer_vars() -> Result<(), Stop> {
             &world,
             &mut tys,
             &assume_p0,
-            Pred::ForFields { container: var_with_env, trait_: TR_CODEC, args_after_self: List::EMPTY },
+            Pred::ForFields {
+                container: var_with_env,
+                trait_: TR_CODEC,
+                args_after_self: List::EMPTY
+            },
         )?,
         Answer::Maybe(Certainty::Ambiguous)
     );
@@ -679,7 +668,12 @@ fn for_fields_with_args_after_self() -> Result<(), Stop> {
     let arg_u16 = tys.mk_list(&[u16_ty])?;
 
     assert_eq!(
-        eval_pred(&world, &mut tys, &[], Pred::ForFields { container: mixed, trait_: TR_TAG, args_after_self: arg_u8 })?,
+        eval_pred(
+            &world,
+            &mut tys,
+            &[],
+            Pred::ForFields { container: mixed, trait_: TR_TAG, args_after_self: arg_u8 }
+        )?,
         Answer::Yes
     );
     assert_eq!(
@@ -753,7 +747,12 @@ fn for_fields_recursive_blanket_impl_and_coherence() -> Result<(), Stop> {
 
     let prove_codec = |tys: &mut TestTys, ty: Ty| {
         let args = tys.mk_list(&[ty])?;
-        eval_pred(&world, tys, &[], Pred::Trait { trait_: TR_CODEC, args, polarity: Polarity::Positive })
+        eval_pred(
+            &world,
+            tys,
+            &[],
+            Pred::Trait { trait_: TR_CODEC, args, polarity: Polarity::Positive },
+        )
     };
 
     // Nested struct Ship { pos: Pos { i32, i32 }, ok: bool }: FieldCodec -> Yes!
@@ -778,7 +777,14 @@ fn for_fields_recursive_blanket_impl_and_coherence() -> Result<(), Stop> {
         Overlap::Disjoint
     );
     assert_eq!(
-        overlap(&mut solver, &mut tys, &world, &mut reads, IMPL_CODEC_BLANKET, IMPL_CODEC_POS_EXPLICIT)?,
+        overlap(
+            &mut solver,
+            &mut tys,
+            &world,
+            &mut reads,
+            IMPL_CODEC_BLANKET,
+            IMPL_CODEC_POS_EXPLICIT
+        )?,
         Overlap::Overlap
     );
     Ok(())
@@ -806,25 +812,25 @@ fn for_fields_cycles_normalization_and_missing_adt() -> Result<(), Stop> {
         &world,
         &mut tys,
         &[],
-        Pred::Trait {
-            trait_: TR_COINDUCTIVE,
-            args: self_rec_args,
-            polarity: Polarity::Positive,
-        },
+        Pred::Trait { trait_: TR_COINDUCTIVE, args: self_rec_args, polarity: Polarity::Positive },
     )?;
     assert_eq!(rec_coind, Answer::Yes);
 
     // Alias container normalization: `<Wrapper as Assoc>::Out` normalizes to `Pos` -> Yes.
     let wrapper = tys.mk(TyKind::Adt(ADT_WRAPPER, List::EMPTY))?;
     let wrapper_args = tys.mk_list(&[wrapper])?;
-    let alias_out = tys
-        .mk(TyKind::Alias(Rigid::No, AliasKind::Projection, ASSOC_OUT, wrapper_args))?;
+    let alias_out =
+        tys.mk(TyKind::Alias(Rigid::No, AliasKind::Projection, ASSOC_OUT, wrapper_args))?;
     assert_eq!(
         eval_pred(
             &world,
             &mut tys,
             &[],
-            Pred::ForFields { container: alias_out, trait_: TR_CODEC, args_after_self: List::EMPTY },
+            Pred::ForFields {
+                container: alias_out,
+                trait_: TR_CODEC,
+                args_after_self: List::EMPTY
+            },
         )?,
         Answer::Yes
     );
@@ -836,7 +842,11 @@ fn for_fields_cycles_normalization_and_missing_adt() -> Result<(), Stop> {
             &world,
             &mut tys,
             &[],
-            Pred::ForFields { container: missing_adt, trait_: TR_CODEC, args_after_self: List::EMPTY },
+            Pred::ForFields {
+                container: missing_adt,
+                trait_: TR_CODEC,
+                args_after_self: List::EMPTY
+            },
         ),
         Err(Stop::Need(Question::Adt(ADT_MISSING)))
     );

@@ -17,7 +17,6 @@
 //! Expected line: `trait home once: P: Add homed by its head in both orders, one digest`.
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_main.rs does.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -41,10 +40,18 @@ const BODY: &str = "use core::ops::Add;\nstruct P(u32);\nimpl Add for P {\n    t
 fn with_front(text: &str, check: impl FnOnce(Front2<'_>)) {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -56,8 +63,9 @@ fn with_front(text: &str, check: impl FnOnce(Front2<'_>)) {
 
 fn key<'n>(front: &Front2<'n>, ns: Namespace, path: &[&'n str]) -> blaze_ids::id::ItemKey {
     let names = front.names;
-    let found = names::path(names, names.root(0), ns, Written { kind: PathKind::Plain, segments: path })
-        .unwrap_or_else(|e| panic!("`{path:?}`: {e}"));
+    let found =
+        names::path(names, names.root(0), ns, Written { kind: PathKind::Plain, segments: path })
+            .unwrap_or_else(|e| panic!("`{path:?}`: {e}"));
     found.whole(path.len()).unwrap_or_else(|| panic!("`{path:?}` not named")).key
 }
 
@@ -77,24 +85,49 @@ fn check_add_orders(mut front: Front2<'_>) {
 
     let mut digests = Vec::new();
     for head_first in [false, true] {
-        let (mut store, mut buckets, mut consts) = (Store::new(sized, front.frame), None, Consts::new());
+        let (mut store, mut buckets, mut consts) =
+            (Store::new(sized, front.frame), None, Consts::new());
         if head_first {
-            store.ensure(names, &mut front.keys, Want::Head(add)).unwrap_or_else(|e| panic!("`Add`'s head: {e:?}"));
+            store
+                .ensure(names, &mut front.keys, Want::Head(add))
+                .unwrap_or_else(|e| panic!("`Add`'s head: {e:?}"));
         }
-        let body = lower_fn(names, prepared, &mut front.keys, &mut store, adds).unwrap_or_else(|e| panic!("lowering `adds`: {e}"));
+        let body = lower_fn(names, prepared, &mut front.keys, &mut store, adds)
+            .unwrap_or_else(|e| panic!("lowering `adds`: {e}"));
         let view = body.lowered.view();
         let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `adds`: {e:?}"));
         let scope = body.scope(&spell);
-        let seen = Seen::of_checked_body(names, scope.module).unwrap_or_else(|e| panic!("the body's impl sight: {e}"));
-        let mut records = Records { names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
-        check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("checking `adds` (head first: {head_first}): {e}"));
+        let seen = Seen::of_checked_body(names, scope.module)
+            .unwrap_or_else(|e| panic!("the body's impl sight: {e}"));
+        let mut records = Records {
+            names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
+        check_body(&mut records, &body, &scope)
+            .unwrap_or_else(|e| panic!("checking `adds` (head first: {head_first}): {e}"));
         let b = buckets.as_ref().must("`a + b` asked a trait question");
-        assert!(b.impls_seen(checker_of(add), shape, seen).is_some(), "head first: {head_first}: `P: Add` was not answered");
-        let by_head = trait_home(names, &front.keys, &store, checker_of(add), shape).unwrap_or_else(|e| panic!("trait home: {e}"));
-        assert_eq!(b.home_of(checker_of(add), shape), by_head, "head first: {head_first}: `P: Add` was answered with another home than its trait's head gives");
+        assert!(
+            b.impls_seen(checker_of(add), shape, seen).is_some(),
+            "head first: {head_first}: `P: Add` was not answered"
+        );
+        let by_head = trait_home(names, &front.keys, &store, checker_of(add), shape)
+            .unwrap_or_else(|e| panic!("trait home: {e}"));
+        assert_eq!(
+            b.home_of(checker_of(add), shape),
+            by_head,
+            "head first: {head_first}: `P: Add` was answered with another home than its trait's head gives"
+        );
         digests.push(store.reads.get(body.owner).must("`adds` checked clean filed a digest"));
     }
-    assert_eq!(digests[0], digests[1], "`adds` read other answers over a store that made `Add`'s head first");
+    assert_eq!(
+        digests[0], digests[1],
+        "`adds` read other answers over a store that made `Add`'s head first"
+    );
     println!("trait home once: P: Add homed by its head in both orders, one digest");
 }
 
@@ -114,7 +147,8 @@ fn main() {}
         let io = key(&front, Namespace::Types, &["std", "Io"]);
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         let prepared = &Prepares::new();
-        let body = lower_fn(front.names, prepared, &mut front.keys, &mut store, propagate).must("lower propagate");
+        let body = lower_fn(front.names, prepared, &mut front.keys, &mut store, propagate)
+            .must("lower propagate");
         assert!(!store.made(Want::Adt(io)), "the question must start with Io's ADT row absent");
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spell propagate");
@@ -122,10 +156,16 @@ fn main() {}
         let mut buckets = None;
         let mut consts = Consts::new();
         let mut records = Records {
-            names: front.names, keys: &mut front.keys, index: &front.index, store: &mut store,
-            buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)),
+            names: front.names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
         };
-        check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("checking propagate: {e}"));
+        check_body(&mut records, &body, &scope)
+            .unwrap_or_else(|e| panic!("checking propagate: {e}"));
         assert!(store.made(Want::Adt(io)), "the body must have obtained Io's coherence marks");
         println!("question mark: Result<(), Io> propagates its dependency error");
     });
@@ -134,7 +174,9 @@ fn main() {}
 #[test]
 fn a_field_length_can_read_its_own_types_inherent_constant() {
     use blaze_ladder::front2::receiver::Pointers;
-    use blaze_ladder::front2::tables::head::{HeadCells, SeededHeads, SeededHeadsOpts, StoreConsts, file_frozen};
+    use blaze_ladder::front2::tables::head::{
+        HeadCells, SeededHeads, SeededHeadsOpts, StoreConsts, file_frozen,
+    };
     use blaze_typeck::{PNode, UintTy};
 
     let text = "struct S([u8; S::MAX as usize]);
@@ -149,19 +191,27 @@ fn main() {}
         let prepared = &Prepares::new();
         let mut evaluator = StoreConsts { names: front.names, index: &front.index, prepared };
         let mut heads = SeededHeads::new(SeededHeadsOpts {
-            names: front.names, sized, pointers: Pointers::NOT_LOOKED_UP, frame: front.frame,
-            consts: Some(&mut evaluator), known: None, owners: None,
+            names: front.names,
+            sized,
+            pointers: Pointers::NOT_LOOKED_UP,
+            frame: front.frame,
+            consts: Some(&mut evaluator),
+            known: None,
+            owners: None,
         });
         let store = Store::new(sized, front.frame);
         for want in [Want::Adt(s), Want::Fn(f)] {
             let (frozen, _) = heads.cell(want).unwrap_or_else(|e| panic!("freezing {want:?}: {e}"));
-            file_frozen(front.names, want, frozen, &store, &front.keys).must("import the completed head");
+            file_frozen(front.names, want, frozen, &store, &front.keys)
+                .must("import the completed head");
         }
         let field = store.adts.get(&checker_of(s)).must("S").fields[0].ty;
         let output = store.fns.get(&checker_of(f)).must("f").output;
         let tys = store.tys.view();
         for ty in [field, output] {
-            let PNode::Array(elem, len) = tys.node(ty).must("the frozen type") else { panic!("expected an array") };
+            let PNode::Array(elem, len) = tys.node(ty).must("the frozen type") else {
+                panic!("expected an array")
+            };
             assert_eq!(tys.node(elem).must("the element"), PNode::Uint(UintTy::U8));
             assert_eq!(tys.value_u64(len), Some(3));
         }

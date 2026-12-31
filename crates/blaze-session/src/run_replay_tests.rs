@@ -10,11 +10,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use blaze_ladder::code_records::MemoryStore;
 use blaze_ladder::run::special::{EntryForm, EntryLine};
 
-use super::tests::{ECHO, HUB, LEAF, S, SHOUT, T, ToyFolder, ToyFront, builder, need, static_of, statics_before_publish, symbol_of};
+use super::tests::{
+    ECHO, HUB, LEAF, S, SHOUT, T, ToyFolder, ToyFront, builder, need, static_of,
+    statics_before_publish, symbol_of,
+};
 use super::{
-    Built, CodeKey, CodeSymbol, Datum, Down, Lazy, ListHeld, Needed, Needs,
-    ParentError, RecordId, Resolve, Resolved, Row, Sent, Slot, StartHead, Symbol, TodayGroup,
-    ahead_of, split, start_list,
+    Built, CodeKey, CodeSymbol, Datum, Down, Lazy, ListHeld, Needed, Needs, ParentError, RecordId,
+    Resolve, Resolved, Row, Sent, Slot, StartHead, Symbol, TodayGroup, ahead_of, split, start_list,
 };
 use crate::start_list::Line;
 
@@ -48,9 +50,30 @@ impl Resolve for Statics {
         let key = CodeKey(blaze_ids::ContentId([n; 32]));
         let record = RecordId([n * 10; 32]);
         Ok(match (n, symbol.0 == [n; 32]) {
-            (1 | 4, true) => Resolved::Record { key, record, declares: &[], data: &[], named: &[], sent: Sent::NONE },
-            (2, true) => Resolved::Record { key, record, declares: &[], data: &self.one, named: &self.named_one, sent: Sent::NONE },
-            (3, true) => Resolved::Record { key, record, declares: &[], data: &self.both, named: &self.named_both, sent: Sent::NONE },
+            (1 | 4, true) => Resolved::Record {
+                key,
+                record,
+                declares: &[],
+                data: &[],
+                named: &[],
+                sent: Sent::NONE,
+            },
+            (2, true) => Resolved::Record {
+                key,
+                record,
+                declares: &[],
+                data: &self.one,
+                named: &self.named_one,
+                sent: Sent::NONE,
+            },
+            (3, true) => Resolved::Record {
+                key,
+                record,
+                declares: &[],
+                data: &self.both,
+                named: &self.named_both,
+                sent: Sent::NONE,
+            },
             _ => Resolved::Unknown,
         })
     }
@@ -61,7 +84,10 @@ struct Refuses;
 
 impl Resolve for Refuses {
     fn resolve(&mut self, symbol: &Symbol) -> Result<Resolved<'_>, ParentError> {
-        panic!("the replay asked the resolver for symbol {:02x?}: a first call the list holds was resolved again", &symbol.0[..6]);
+        panic!(
+            "the replay asked the resolver for symbol {:02x?}: a first call the list holds was resolved again",
+            &symbol.0[..6]
+        );
     }
 }
 
@@ -101,13 +127,16 @@ fn said(bytes: &[u8], firsts: bool) -> std::vec::Vec<Said> {
                 }
             }
             Down::Positioned { slot, record, values, .. } => {
-                let symbol = *slots.get(&slot.0).expect("a Positioned publication of a slot never declared");
+                let symbol =
+                    *slots.get(&slot.0).expect("a Positioned publication of a slot never declared");
                 if published.insert((slot.0, record.0)) || !firsts {
                     out.push(Said::Positioned { symbol, record, values: values.to_vec() });
                 }
             }
             Down::ThreadLocals { .. } => out.push(Said::ThreadLocals),
-            Down::Personality { slot } => out.push(Said::Personality(*slots.get(&slot.0).expect("a personality slot never declared"))),
+            Down::Personality { slot } => out.push(Said::Personality(
+                *slots.get(&slot.0).expect("a personality slot never declared"),
+            )),
             Down::Failed { .. } => out.push(Said::Failed),
             Down::Native { .. } => out.push(Said::Native),
             Down::Hooks { .. }
@@ -136,10 +165,17 @@ const NEEDS: usize = 5;
 
 const TODAY: start_list::Certificate = start_list::Certificate::for_tests([0x7a; 32]);
 
-const HEAD: StartHead = StartHead { line: EntryLine { form: EntryForm::Unit, symbol: CodeSymbol([1; 32]) }, personality: None };
+const HEAD: StartHead = StartHead {
+    line: EntryLine { form: EntryForm::Unit, symbol: CodeSymbol([1; 32]) },
+    personality: None,
+};
 
 fn row(n: u8) -> Line {
-    Line::Code(Row { symbol: Symbol([n; 32]), key: CodeKey(blaze_ids::ContentId([n; 32])), record: RecordId([n * 10; 32]) })
+    Line::Code(Row {
+        symbol: Symbol([n; 32]),
+        key: CodeKey(blaze_ids::ContentId([n; 32])),
+        record: RecordId([n * 10; 32]),
+    })
 }
 
 /// The fake first run: its messages and the list it writes.
@@ -169,13 +205,32 @@ fn encoded(lines: &[Line]) -> std::vec::Vec<u8> {
 fn the_list_holds_every_first_answer_with_each_datum_once_before_its_namer() {
     let (_, lines) = first_run();
     let statics = Statics::new();
-    let want = [row(1), Line::Datum(statics.one[0]), Line::Named(S1), row(2), Line::Datum(statics.both[1]), Line::Named(S1), Line::Named(S2), row(3), row(4)];
-    assert_eq!(lines, want, "the list is not every first answer in order, each datum once before its first namer");
+    let want = [
+        row(1),
+        Line::Datum(statics.one[0]),
+        Line::Named(S1),
+        row(2),
+        Line::Datum(statics.both[1]),
+        Line::Named(S1),
+        Line::Named(S2),
+        row(3),
+        row(4),
+    ];
+    assert_eq!(
+        lines, want,
+        "the list is not every first answer in order, each datum once before its first namer"
+    );
     let bytes = encoded(&lines);
     assert_eq!(encoded(&lines), bytes, "a second encode is other bytes");
     let view = start_list::read(&bytes).expect("the list reads");
-    assert_eq!(view.lines().collect::<std::vec::Vec<_>>(), want, "the rows read are not the rows written");
-    std::println!("run replay: the list holds 4 first answers, each datum once before its first namer; equal bytes");
+    assert_eq!(
+        view.lines().collect::<std::vec::Vec<_>>(),
+        want,
+        "the rows read are not the rows written"
+    );
+    std::println!(
+        "run replay: the list holds 4 first answers, each datum once before its first namer; equal bytes"
+    );
 }
 
 /// Asserts (b), THE REPLAY: a new `Needs` given the first run's list under the same
@@ -189,7 +244,11 @@ fn the_list_holds_every_first_answer_with_each_datum_once_before_its_namer() {
 fn a_replay_answers_every_first_call_from_the_list_and_resolves_nothing() {
     let (first, lines) = first_run();
     let bytes = encoded(&lines);
-    let start_list::Held::Today(today) = start_list::read(&bytes).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
+    let start_list::Held::Today(today) =
+        start_list::read(&bytes).expect("the list reads").under(&TODAY)
+    else {
+        panic!("today's list read as another's")
+    };
     let placed: std::vec::Vec<TodayGroup<'_>> = today.groups().collect();
     let mut needs = Needs::new();
     let mut out = std::vec::Vec::new();
@@ -199,20 +258,40 @@ fn a_replay_answers_every_first_call_from_the_list_and_resolves_nothing() {
     // The needs' answers: every message after the placement's (the slots are told there).
     let all = said(&out, false);
     let again = &all[said(&out[..ahead], false).len()..];
-    assert_eq!(again.len(), NEEDS, "a need was answered with more or less than one message: {again:?}");
-    assert!(again.iter().all(|it| matches!(it, Said::Publish { .. })), "a need of a placed row was not answered by its Publish: {again:?}");
+    assert_eq!(
+        again.len(),
+        NEEDS,
+        "a need was answered with more or less than one message: {again:?}"
+    );
+    assert!(
+        again.iter().all(|it| matches!(it, Said::Publish { .. })),
+        "a need of a placed row was not answered by its Publish: {again:?}"
+    );
     let replay = said(&out, true);
     assert_eq!(replay, said(&first, true), "the replay's messages are not the first run's");
     let d1 = Said::Data(std::vec![Statics::new().one[0]]);
     let d2 = Said::Data(std::vec![Statics::new().both[1]]);
-    let at = |it: &Said| replay.iter().position(|said| said == it).expect("a message of the replay");
+    let at =
+        |it: &Said| replay.iter().position(|said| said == it).expect("a message of the replay");
     let publish = |n: u8| Said::Publish { symbol: Symbol([n; 32]), record: RecordId([n * 10; 32]) };
-    assert!(at(&d1) < at(&publish(2)) && at(&d2) < at(&publish(3)) && at(&d1) < at(&publish(3)), "a Data came after the Publish that needs it: {replay:?}");
-    assert_eq!(needs.first().lines().collect::<std::vec::Vec<_>>(), lines, "the replay's list is not the one it was given: it would be written again");
+    assert!(
+        at(&d1) < at(&publish(2)) && at(&d2) < at(&publish(3)) && at(&d1) < at(&publish(3)),
+        "a Data came after the Publish that needs it: {replay:?}"
+    );
+    assert_eq!(
+        needs.first().lines().collect::<std::vec::Vec<_>>(),
+        lines,
+        "the replay's list is not the one it was given: it would be written again"
+    );
     let tally = needs.start_tally(Built::No, ListHeld::Today);
     assert_eq!((tally.placed, tally.answered, tally.data, tally.resolved), (4, 4, 2, 0));
-    assert_eq!(std::format!("{tally}"), "start list: placed 4 of 4 first answers (2 data, 0 positioned); resolved after the list 0; front end built: no");
-    std::println!("run replay: {NEEDS} needs answered from the list, 0 resolved; Data before each namer's Publish");
+    assert_eq!(
+        std::format!("{tally}"),
+        "start list: placed 4 of 4 first answers (2 data, 0 positioned); resolved after the list 0; front end built: no"
+    );
+    std::println!(
+        "run replay: {NEEDS} needs answered from the list, 0 resolved; Data before each namer's Publish"
+    );
 }
 
 /// Asserts (c), THE CONTROL (rule 23): the same replay from the list with its static-naming
@@ -223,19 +302,32 @@ fn a_replay_answers_every_first_call_from_the_list_and_resolves_nothing() {
 fn without_the_static_groups_the_replay_resolves_again() {
     let (_, lines) = first_run();
     let cut = [row(1), row(4)];
-    assert!(lines.contains(&row(2)) && lines.contains(&row(3)), "the first run's list lost the static groups: {lines:?}");
+    assert!(
+        lines.contains(&row(2)) && lines.contains(&row(3)),
+        "the first run's list lost the static groups: {lines:?}"
+    );
     let bytes = encoded(&cut);
-    let start_list::Held::Today(today) = start_list::read(&bytes).expect("the cut list reads").under(&TODAY) else { panic!("today's list read as another's") };
+    let start_list::Held::Today(today) =
+        start_list::read(&bytes).expect("the cut list reads").under(&TODAY)
+    else {
+        panic!("today's list read as another's")
+    };
     let placed: std::vec::Vec<TodayGroup<'_>> = today.groups().collect();
     let mut needs = Needs::new();
     let mut asked = Statics::new();
     let mut out = std::vec::Vec::new();
     needs.place_ahead(&placed, &mut out).expect("placed");
     needs.serve(&mut asked, &inbox(), &mut out).expect("served");
-    assert_eq!(asked.asks, 2, "the replay without the static groups did not resolve fn 2 and fn 3 again");
+    assert_eq!(
+        asked.asks, 2,
+        "the replay without the static groups did not resolve fn 2 and fn 3 again"
+    );
     let tally = needs.start_tally(Built::No, ListHeld::Today);
     assert_eq!((tally.placed, tally.answered, tally.data, tally.resolved), (2, 4, 0, 2));
-    std::println!("run replay control: without the static groups {} symbols resolved again", asked.asks);
+    std::println!(
+        "run replay control: without the static groups {} symbols resolved again",
+        asked.asks
+    );
 }
 
 /// Asserts, on the lazy parent over the toy program (run_parent_tests.rs): run 1 (`hub`, then
@@ -260,7 +352,12 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     // Run 1: no list; the head from the roots.
     let mut first = std::vec::Vec::new();
     let (head, lines, built) = {
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder());
+        let mut lazy = Lazy::new(
+            ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB },
+            &mut folder,
+            &mut store,
+            builder(),
+        );
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         let head = ahead_of(None, &mut lazy, &mut needs, &mut kept, &mut first).expect("the roots");
@@ -268,9 +365,17 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
         (head, needs.first().lines().collect::<std::vec::Vec<Line>>(), lazy.built())
     };
     assert_eq!(built, Built::Head, "run 1 built the front end for something other than its head");
-    let codes: std::vec::Vec<Symbol> = lines.iter().filter_map(Line::code).map(|row| row.symbol).collect();
-    assert_eq!(codes, [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)], "run 1's list lost a first answer");
-    let data: std::vec::Vec<Symbol> = lines.iter().filter_map(|line| if let Line::Datum(datum) = line { Some(datum.symbol) } else { None }).collect();
+    let codes: std::vec::Vec<Symbol> =
+        lines.iter().filter_map(Line::code).map(|row| row.symbol).collect();
+    assert_eq!(
+        codes,
+        [symbol_of(HUB), symbol_of(ECHO), symbol_of(SHOUT), symbol_of(LEAF)],
+        "run 1's list lost a first answer"
+    );
+    let data: std::vec::Vec<Symbol> = lines
+        .iter()
+        .filter_map(|line| if let Line::Datum(datum) = line { Some(datum.symbol) } else { None })
+        .collect();
     assert_eq!(data, [static_of(S), static_of(T)], "run 1's list does not hold S and T once each");
     let mut bytes = { std::vec::Vec::new() };
     ({ start_list::encode_lines(&TODAY, head, &lines, &mut bytes) }).expect("the list fits");
@@ -280,22 +385,40 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     calls.set(0);
     let mut second = std::vec::Vec::new();
     let tally = {
-        let start_list::Held::Today(today) = start_list::read(bytes.as_slice()).expect("the list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder());
+        let start_list::Held::Today(today) =
+            start_list::read(bytes.as_slice()).expect("the list reads").under(&TODAY)
+        else {
+            panic!("today's list read as another's")
+        };
+        let mut lazy = Lazy::new(
+            ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB },
+            &mut folder,
+            &mut store,
+            builder(),
+        );
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
-        let entry = ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
+        let entry =
+            ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut second).expect("placed");
         assert_eq!(entry, head, "the list's head is not run 1's");
-        let kept_lines: std::vec::Vec<Line> = kept.iter().flat_map(|group| group.view().lines()).collect();
+        let kept_lines: std::vec::Vec<Line> =
+            kept.iter().flat_map(|group| group.view().lines()).collect();
         assert_eq!(kept_lines, lines, "a group of the list was left out with every file there");
         needs.serve(&mut lazy, &inbox, &mut second).expect("run 2 served from the list");
         assert!(lazy.is_cold(), "run 2 built the front end");
         needs.start_tally(lazy.built(), ListHeld::Today)
     };
     assert_eq!((starts.get(), calls.get()), (0, 0), "run 2 asked for the roots or made a record");
-    assert_eq!(statics_before_publish(&second, &folder), Ok(8), "run 2: a Publish before its statics");
+    assert_eq!(
+        statics_before_publish(&second, &folder),
+        Ok(8),
+        "run 2: a Publish before its statics"
+    );
     assert_eq!(said(&second, true), said(&first, true), "run 2's messages are not run 1's");
-    assert_eq!(std::format!("{tally}"), "start list: placed 4 of 4 first answers (2 data, 0 positioned); resolved after the list 0; front end built: no");
+    assert_eq!(
+        std::format!("{tally}"),
+        "start list: placed 4 of 4 first answers (2 data, 0 positioned); resolved after the list 0; front end built: no"
+    );
 
     // Run 3, the control: echo's and shout's groups cut from the list.
     let mut cut: std::vec::Vec<Line> = std::vec::Vec::new();
@@ -313,20 +436,44 @@ fn the_lazy_parent_replays_statics_with_no_front_end() {
     ({ start_list::encode_lines(&TODAY, head, &cut, &mut cut_bytes) }).expect("the cut list fits");
     let mut third = std::vec::Vec::new();
     let tally = {
-        let start_list::Held::Today(today) = start_list::read(cut_bytes.as_slice()).expect("the cut list reads").under(&TODAY) else { panic!("today's list read as another's") };
-        let mut lazy = Lazy::new(ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB }, &mut folder, &mut store, builder());
+        let start_list::Held::Today(today) =
+            start_list::read(cut_bytes.as_slice()).expect("the cut list reads").under(&TODAY)
+        else {
+            panic!("today's list read as another's")
+        };
+        let mut lazy = Lazy::new(
+            ToyFront { calls: &calls, starts: &starts, clean: true, root: HUB },
+            &mut folder,
+            &mut store,
+            builder(),
+        );
         let mut needs = Needs::new();
         let mut kept = { std::vec::Vec::new() };
         ahead_of(Some(today), &mut lazy, &mut needs, &mut kept, &mut third).expect("placed");
         needs.serve(&mut lazy, &inbox, &mut third).expect("run 3 served");
         assert!(!lazy.is_cold(), "run 3 resolved echo without building the front end");
-        assert_eq!(lazy.built(), Built::Need { symbol: symbol_of(ECHO).0 }, "the front end was not built at echo's need");
+        assert_eq!(
+            lazy.built(),
+            Built::Need { symbol: symbol_of(ECHO).0 },
+            "the front end was not built at echo's need"
+        );
         needs.start_tally(lazy.built(), ListHeld::Today)
     };
     // hub and leaf placed; then hub again, echo and shout resolved, leaf again.
-    assert_eq!(statics_before_publish(&third, &folder), Ok(6), "run 3: a Publish before its statics");
+    assert_eq!(
+        statics_before_publish(&third, &folder),
+        Ok(6),
+        "run 3: a Publish before its statics"
+    );
     let echo = symbol_of(ECHO);
     let short = const_hex::display(&echo.0[..6]);
-    assert_eq!(std::format!("{tally}"), std::format!("start list: placed 2 of 4 first answers (0 data, 0 positioned); resolved after the list 2; front end built: yes (first need: {short})"));
-    std::println!("run replay (lazy): run 2 built no front end, 4 of 4 placed; without the static groups the front end is built at echo");
+    assert_eq!(
+        std::format!("{tally}"),
+        std::format!(
+            "start list: placed 2 of 4 first answers (0 data, 0 positioned); resolved after the list 2; front end built: yes (first need: {short})"
+        )
+    );
+    std::println!(
+        "run replay (lazy): run 2 built no front end, 4 of 4 placed; without the static groups the front end is built at echo"
+    );
 }

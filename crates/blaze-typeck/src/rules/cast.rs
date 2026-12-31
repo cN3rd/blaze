@@ -39,7 +39,9 @@ use crate::world::{AdtKind, CtorKind, Reads, TypeAttrs, World};
 /// Arena properties omit the body's where-clauses. Only a definite proof
 /// permits a one-word pointer to a generic tail.
 pub(super) fn proves_sized<W: World, C: TypeCtx>(
-    cx: &mut C, tail: Ty, reads: &mut Reads<'_, W>,
+    cx: &mut C,
+    tail: Ty,
+    reads: &mut Reads<'_, W>,
 ) -> Result<bool, Stop> {
     let Some(sized) = reads.lang_item(LangItem::Sized)? else { return Ok(false) };
     let args = cx.mk_list(&[tail])?;
@@ -72,7 +74,13 @@ enum Metadata {
 }
 
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
-    pub(crate) fn expr_cast(&mut self, mut f: Frame, e: ExprId, operand: ExprId, ty: PTy) -> Result<Flow, Stop> {
+    pub(crate) fn expr_cast(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        operand: ExprId,
+        ty: PTy,
+    ) -> Result<Flow, Stop> {
         if f.state == 0 {
             let to = self.lower_body_ty(ty, At::Expr(e))?;
             f.t = to;
@@ -83,7 +91,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             // operand's `if`/`match` arms fails each arm against `dyn Trait` where
             // rustc unifies the arms and coerces the whole (`params![if c { 1 } else { 0 }]`).
             // For a concrete target the hint stays: `&0 as &u8` infers `0: u8`.
-            let expectation = if self.dyn_cast_target(to) { Expectation::None } else { Expectation::Castable(to) };
+            let expectation = if self.dyn_cast_target(to) {
+                Expectation::None
+            } else {
+                Expectation::Castable(to)
+            };
             self.push_expr(operand, expectation, Then::Nothing)?;
             return Ok(Flow::Wait);
         }
@@ -112,9 +124,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     fn cast_metadata(&mut self, inner: Ty) -> Result<Metadata, Stop> {
         let tail = self.struct_tail(inner)?;
-        if matches!(self.view(tail), TyView::Ref(..) | TyView::OutRef(..)
-            | TyView::Ptr(..) | TyView::FnPtr(..) | TyView::FnDef(..))
-        {
+        if matches!(
+            self.view(tail),
+            TyView::Ref(..)
+                | TyView::OutRef(..)
+                | TyView::Ptr(..)
+                | TyView::FnPtr(..)
+                | TyView::FnDef(..)
+        ) {
             return Ok(Metadata::Thin);
         }
         if self.ty.prop_state(tail, blaze_ty::Prop::IS_SIZED) == blaze_ty::PropState::True {
@@ -162,13 +179,32 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 }
                 Some(_) | None => Kind::Other,
             },
-            TyView::Str | TyView::Never | TyView::Tuple(_) | TyView::Record(..) | TyView::Union(_)
-            | TyView::OutRef(_) | TyView::Array(..) | TyView::Slice(_) | TyView::Pat(..)
-            | TyView::Closure(..) | TyView::ClosureOf { .. } | TyView::CoroutineOf { .. }
-            | TyView::Future(..) | TyView::Param(_) | TyView::Alias { .. } | TyView::Opaque(..)
-            | TyView::Infer(_) | TyView::Error | TyView::ConstValue { .. } | TyView::ConstParam(_)
-            | TyView::ConstInfer(_) | TyView::Dynamic(_) | TyView::ExTrait(..) | TyView::ExProj { .. }
-            | TyView::ExAuto(_) | TyView::Foreign(_) => Kind::Other,
+            TyView::Str
+            | TyView::Never
+            | TyView::Tuple(_)
+            | TyView::Record(..)
+            | TyView::Union(_)
+            | TyView::OutRef(_)
+            | TyView::Array(..)
+            | TyView::Slice(_)
+            | TyView::Pat(..)
+            | TyView::Closure(..)
+            | TyView::ClosureOf { .. }
+            | TyView::CoroutineOf { .. }
+            | TyView::Future(..)
+            | TyView::Param(_)
+            | TyView::Alias { .. }
+            | TyView::Opaque(..)
+            | TyView::Infer(_)
+            | TyView::Error
+            | TyView::ConstValue { .. }
+            | TyView::ConstParam(_)
+            | TyView::ConstInfer(_)
+            | TyView::Dynamic(_)
+            | TyView::ExTrait(..)
+            | TyView::ExProj { .. }
+            | TyView::ExAuto(_)
+            | TyView::Foreign(_) => Kind::Other,
         })
     }
 
@@ -206,7 +242,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     if hb.safety == Safety::Safe {
                         if let Some(sig) = self.reads.fn_sig(k)? {
                             if self.feature_gate(attrs, sig.header.safety)? == Gate::Unsafe {
-                                self.diag(DiagCode::NonPrimitiveCast, At::Expr(c.expr), About::types(to, from));
+                                self.diag(
+                                    DiagCode::NonPrimitiveCast,
+                                    At::Expr(c.expr),
+                                    About::types(to, from),
+                                );
                                 continue;
                             }
                         }
@@ -216,16 +256,25 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             // References can reborrow the whole array or unsize to a slice. Only
             // after coercion fails does an array reference cast to its element.
             // Raw arrays also carry a known length for array-to-slice unsizing.
-            let check_pointer = if let (TyView::Ptr(_, src), TyView::Ptr(_, dst)) = (self.view(from), self.view(to)) {
-                src != dst && !self.is_ty_var(dst)
-                    && !matches!((self.view(src), self.view(dst)), (TyView::Array(..), TyView::Slice(_)))
+            let check_pointer = if let (TyView::Ptr(_, src), TyView::Ptr(_, dst)) =
+                (self.view(from), self.view(to))
+            {
+                src != dst
+                    && !self.is_ty_var(dst)
+                    && !matches!(
+                        (self.view(src), self.view(dst)),
+                        (TyView::Array(..), TyView::Slice(_))
+                    )
             } else {
                 false
             };
             if !check_pointer {
-                if self.commit_if(|m| -> Result<Option<()>, Stop> {
-                    Ok(m.coerce(Some(c.operand), from, to, false)?.then_some(()))
-                })?.is_some() {
+                if self
+                    .commit_if(|m| -> Result<Option<()>, Stop> {
+                        Ok(m.coerce(Some(c.operand), from, to, false)?.then_some(()))
+                    })?
+                    .is_some()
+                {
                     continue;
                 }
             }
@@ -235,13 +284,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 (Kind::Int(true), Kind::Char) => Ok(()),
                 (Kind::Int(false), Kind::Char) => Err(DiagCode::CharCast),
                 (Kind::FnPtr, Kind::Int(_)) => Ok(()),
-                (Kind::Ptr(_, inner), Kind::Int(_)) | (Kind::Int(_) | Kind::FnPtr, Kind::Ptr(_, inner)) => {
+                (Kind::Ptr(_, inner), Kind::Int(_))
+                | (Kind::Int(_) | Kind::FnPtr, Kind::Ptr(_, inner)) => {
                     self.pointer_is_thin(inner)?.then_some(()).ok_or(DiagCode::InvalidCast)
                 }
                 (Kind::Ptr(_, src), Kind::Ptr(_, dst)) => {
                     let target = self.cast_metadata(dst)?;
                     (target == Metadata::Thin || self.cast_metadata(src)? == target)
-                        .then_some(()).ok_or(DiagCode::InvalidCast)
+                        .then_some(())
+                        .ok_or(DiagCode::InvalidCast)
                 }
                 (Kind::RefArray(r, elem), Kind::Ptr(p, inner)) => {
                     if r == Mutbl::Not && p == Mutbl::Mut {
@@ -249,20 +300,59 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     } else {
                         self.commit_if(|m| -> Result<Option<()>, Stop> {
                             Ok(m.unify(elem, inner)?.then_some(()))
-                        })?.ok_or(DiagCode::InvalidCast)
+                        })?
+                        .ok_or(DiagCode::InvalidCast)
                     }
                 }
                 // A fn pointer is no cast target past a coercion.
-                (Kind::Other, Kind::Other | Kind::Int(_) | Kind::IntLike | Kind::Float | Kind::Char
-                    | Kind::FnPtr | Kind::Ptr(..) | Kind::RefArray(..))
-                | (Kind::Int(_) | Kind::Float | Kind::IntLike | Kind::Char | Kind::Ptr(..)
-                    | Kind::FnPtr | Kind::RefArray(..), Kind::Other | Kind::FnPtr) => Err(DiagCode::NonPrimitiveCast),
-                (Kind::Int(_) | Kind::Float | Kind::IntLike | Kind::Char | Kind::Ptr(..)
-                    | Kind::FnPtr | Kind::RefArray(..), Kind::RefArray(..) | Kind::IntLike)
+                (
+                    Kind::Other,
+                    Kind::Other
+                    | Kind::Int(_)
+                    | Kind::IntLike
+                    | Kind::Float
+                    | Kind::Char
+                    | Kind::FnPtr
+                    | Kind::Ptr(..)
+                    | Kind::RefArray(..),
+                )
+                | (
+                    Kind::Int(_)
+                    | Kind::Float
+                    | Kind::IntLike
+                    | Kind::Char
+                    | Kind::Ptr(..)
+                    | Kind::FnPtr
+                    | Kind::RefArray(..),
+                    Kind::Other | Kind::FnPtr,
+                ) => Err(DiagCode::NonPrimitiveCast),
+                (
+                    Kind::Int(_)
+                    | Kind::Float
+                    | Kind::IntLike
+                    | Kind::Char
+                    | Kind::Ptr(..)
+                    | Kind::FnPtr
+                    | Kind::RefArray(..),
+                    Kind::RefArray(..) | Kind::IntLike,
+                )
                 | (Kind::RefArray(..), Kind::Int(_))
-                | (Kind::IntLike | Kind::Char | Kind::Ptr(..) | Kind::FnPtr | Kind::RefArray(..), Kind::Float)
-                | (Kind::Float | Kind::IntLike | Kind::Char | Kind::Ptr(..) | Kind::FnPtr | Kind::RefArray(..), Kind::Char)
-                | (Kind::Float | Kind::IntLike | Kind::Char, Kind::Ptr(..)) => Err(DiagCode::InvalidCast),
+                | (
+                    Kind::IntLike | Kind::Char | Kind::Ptr(..) | Kind::FnPtr | Kind::RefArray(..),
+                    Kind::Float,
+                )
+                | (
+                    Kind::Float
+                    | Kind::IntLike
+                    | Kind::Char
+                    | Kind::Ptr(..)
+                    | Kind::FnPtr
+                    | Kind::RefArray(..),
+                    Kind::Char,
+                )
+                | (Kind::Float | Kind::IntLike | Kind::Char, Kind::Ptr(..)) => {
+                    Err(DiagCode::InvalidCast)
+                }
             };
             if let Err(code) = ok {
                 self.diag(code, At::Expr(c.expr), About::types(to, from));
@@ -309,7 +399,8 @@ mod tests {
         });
         let stmts = casts.map(|(stmt, _)| stmt);
         let root = b.block(&stmts, None);
-        let (checked, _) = check_body_by(&fx, &b, owner, root, Plant::None, InferPlant::None, false);
+        let (checked, _) =
+            check_body_by(&fx, &b, owner, root, Plant::None, InferPlant::None, false);
         let mut got = checked.diags.iter().map(|d| (d.code, d.at.start));
         for expected in casts.into_iter().filter_map(|(_, diag)| diag) {
             assert_eq!(got.next(), Some(expected));
@@ -332,12 +423,22 @@ mod tests {
         let wrapper = fx.strukt("Wrapper", 1, &[("tail", tail)]);
         let wrapped = fx.adt(wrapper, &[slice]);
         let wrapped_ptr = fx.ty(PNode::Ptr(Mutbl::Not, wrapped));
-        check(fx, &[
-            (addr, thin, true), (thin, addr, true), (func, thin, true), (func, addr, true),
-            (addr, wide, false), (wide, addr, false), (func, wide, false),
-            (thin, wide, false), (wide, thin, true),
-            (wrapped_ptr, addr, false), (wide, wrapped_ptr, true),
-        ]);
+        check(
+            fx,
+            &[
+                (addr, thin, true),
+                (thin, addr, true),
+                (func, thin, true),
+                (func, addr, true),
+                (addr, wide, false),
+                (wide, addr, false),
+                (func, wide, false),
+                (thin, wide, false),
+                (wide, thin, true),
+                (wrapped_ptr, addr, false),
+                (wide, wrapped_ptr, true),
+            ],
+        );
     }
 
     #[test]
@@ -367,12 +468,24 @@ mod tests {
         let pa = fx.ty(PNode::Ptr(Mutbl::Not, a));
         let ma = fx.ty(PNode::Ptr(Mutbl::Mut, a));
         let pb = fx.ty(PNode::Ptr(Mutbl::Not, b));
-        check(fx, &[
-            (thin, other, true), (slice, words_ptr, true), (text_ptr, slice, true),
-            (thin, slice_ref_ptr, true), (slice_ref_ptr, thin, true),
-            (array_ptr, slice, true), (array_ptr, words_ptr, false), (slice, pa, false), (pa, slice, false),
-            (pa, ma, true), (pa, pb, false), (pa, thin, true), (thin, pa, false),
-        ]);
+        check(
+            fx,
+            &[
+                (thin, other, true),
+                (slice, words_ptr, true),
+                (text_ptr, slice, true),
+                (thin, slice_ref_ptr, true),
+                (slice_ref_ptr, thin, true),
+                (array_ptr, slice, true),
+                (array_ptr, words_ptr, false),
+                (slice, pa, false),
+                (pa, slice, false),
+                (pa, ma, true),
+                (pa, pb, false),
+                (pa, thin, true),
+                (thin, pa, false),
+            ],
+        );
     }
 
     #[test]
@@ -385,11 +498,21 @@ mod tests {
         });
         let t = fx.param(1);
         let mx = fx.ty(PNode::Ptr(Mutbl::Mut, t));
-        check(fx, &[
-            (sized, addr, true), (addr, sized, true), (x, addr, false), (addr, x, false),
-            (sized, other_sized, true), (other_sized, addr, true),
-            (x, mx, true), (x, y, false), (x, sized, true), (sized, x, false),
-        ]);
+        check(
+            fx,
+            &[
+                (sized, addr, true),
+                (addr, sized, true),
+                (x, addr, false),
+                (addr, x, false),
+                (sized, other_sized, true),
+                (other_sized, addr, true),
+                (x, mx, true),
+                (x, y, false),
+                (x, sized, true),
+                (sized, x, false),
+            ],
+        );
     }
 
     #[test]
@@ -409,10 +532,20 @@ mod tests {
         let whole = fx.ty(PNode::Ptr(Mutbl::Not, arr));
         let hole = fx.ty(PNode::Infer);
         let inferred = fx.ty(PNode::Ptr(Mutbl::Not, hole));
-        check(fx, &[
-            (shared, p, true), (unique, p, true), (unique, m, true), (shared, m, false),
-            (shared, wrong, false), (shared, wrong_mut, false), (unique, wrong_mut, false),
-            (shared, slice, true), (shared, whole, true), (shared, inferred, true),
-        ]);
+        check(
+            fx,
+            &[
+                (shared, p, true),
+                (unique, p, true),
+                (unique, m, true),
+                (shared, m, false),
+                (shared, wrong, false),
+                (shared, wrong_mut, false),
+                (unique, wrong_mut, false),
+                (shared, slice, true),
+                (shared, whole, true),
+                (shared, inferred, true),
+            ],
+        );
     }
 }

@@ -50,7 +50,11 @@ pub(crate) struct PatEpochSet {
 
 impl PatEpochSet {
     pub(crate) fn new_in(len: usize) -> Self {
-        Self { epochs: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), len, epoch: 1 }
+        Self {
+            epochs: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            len,
+            epoch: 1,
+        }
     }
 
     #[inline]
@@ -62,7 +66,6 @@ impl PatEpochSet {
             self.epoch += 1;
         }
     }
-
 
     #[inline]
     pub(crate) fn insert_checked(&mut self, p: PatId) -> bool {
@@ -105,12 +108,48 @@ pub(super) struct CallMethod {
 pub(super) const CALL_METHODS: [CallMethod; 6] = {
     use LangItem::{AsyncFn, AsyncFnMut, AsyncFnOnce, Fn, FnMut, FnOnce};
     [
-        CallMethod { trait_: Fn, method: "call", borrow: Some(Mutbl::Not), owner: FnOnce, result: "Output" },
-        CallMethod { trait_: FnMut, method: "call_mut", borrow: Some(Mutbl::Mut), owner: FnOnce, result: "Output" },
-        CallMethod { trait_: FnOnce, method: "call_once", borrow: None, owner: FnOnce, result: "Output" },
-        CallMethod { trait_: AsyncFn, method: "async_call", borrow: Some(Mutbl::Not), owner: AsyncFnMut, result: "CallRefFuture" },
-        CallMethod { trait_: AsyncFnMut, method: "async_call_mut", borrow: Some(Mutbl::Mut), owner: AsyncFnMut, result: "CallRefFuture" },
-        CallMethod { trait_: AsyncFnOnce, method: "async_call_once", borrow: None, owner: AsyncFnOnce, result: "CallOnceFuture" },
+        CallMethod {
+            trait_: Fn,
+            method: "call",
+            borrow: Some(Mutbl::Not),
+            owner: FnOnce,
+            result: "Output",
+        },
+        CallMethod {
+            trait_: FnMut,
+            method: "call_mut",
+            borrow: Some(Mutbl::Mut),
+            owner: FnOnce,
+            result: "Output",
+        },
+        CallMethod {
+            trait_: FnOnce,
+            method: "call_once",
+            borrow: None,
+            owner: FnOnce,
+            result: "Output",
+        },
+        CallMethod {
+            trait_: AsyncFn,
+            method: "async_call",
+            borrow: Some(Mutbl::Not),
+            owner: AsyncFnMut,
+            result: "CallRefFuture",
+        },
+        CallMethod {
+            trait_: AsyncFnMut,
+            method: "async_call_mut",
+            borrow: Some(Mutbl::Mut),
+            owner: AsyncFnMut,
+            result: "CallRefFuture",
+        },
+        CallMethod {
+            trait_: AsyncFnOnce,
+            method: "async_call_once",
+            borrow: None,
+            owner: AsyncFnOnce,
+            result: "CallOnceFuture",
+        },
     ]
 };
 
@@ -130,7 +169,9 @@ fn sig_from_causes(inputs: Cause, output: Option<Cause>) -> SigFrom {
             },
             output_trait: None,
         },
-        Cause::Expr(_) | Cause::Pat(_) | Cause::Body | Cause::Clause { .. } | Cause::Written(_) => SigFrom::Inferred,
+        Cause::Expr(_) | Cause::Pat(_) | Cause::Body | Cause::Clause { .. } | Cause::Written(_) => {
+            SigFrom::Inferred
+        }
     }
 }
 
@@ -179,13 +220,22 @@ struct Expected {
 
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The expected signature: inputs, and the output if known, and where it came from.
-    fn deduce_sig(&mut self, closure_expr: ExprId, ex: Expectation) -> Result<Option<Expected>, Stop> {
+    fn deduce_sig(
+        &mut self,
+        closure_expr: ExprId,
+        ex: Expectation,
+    ) -> Result<Option<Expected>, Stop> {
         let Some(t) = ex.to_option() else { return Ok(None) };
         let t = self.ty.shallow_resolve(t);
         let expected = self.view(t);
         if let TyView::FnPtr(l, _) = expected {
             let (inputs, output) = self.fn_ptr_sig(l)?;
-            return Ok(Some(Expected { inputs, output: Some(output), from: SigFrom::FnPtr, kind: None }));
+            return Ok(Some(Expected {
+                inputs,
+                output: Some(output),
+                from: SigFrom::FnPtr,
+                kind: None,
+            }));
         }
         if !matches!(expected, TyView::Infer(Var { kind: VarKind::Ty, .. }) | TyView::Dynamic(_)) {
             return Ok(None);
@@ -258,10 +308,19 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     (SigFrom::Clause { expr, nth, .. }, Some(o)) => {
                         let out_nth = self.trait_clause_nth(
                             o.owner,
-                            TraitClauseTarget::Projection { proj_trait: once_trait, name: output, occ: o.occ },
+                            TraitClauseTarget::Projection {
+                                proj_trait: once_trait,
+                                name: output,
+                                occ: o.occ,
+                            },
                         )?;
                         if out_nth.is_some() {
-                            self.record_supertrait_selections(expr, o.owner, o.owner_args, o.term_pt)?;
+                            self.record_supertrait_selections(
+                                expr,
+                                o.owner,
+                                o.owner_args,
+                                o.term_pt,
+                            )?;
                         }
                         SigFrom::Clause {
                             expr,
@@ -286,7 +345,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 if seeds.is_empty() {
                     return Ok(None);
                 }
-                let (found_fn, elab_out) = self.elaborate_fn_supertraits(&seeds, fn_traits, output, None)?;
+                let (found_fn, elab_out) =
+                    self.elaborate_fn_supertraits(&seeds, fn_traits, output, None)?;
                 let Some(sfn) = found_fn else {
                     return Ok(None);
                 };
@@ -294,13 +354,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     Some(o) => (Some(o.ty), Some(o)),
                     None => (self.matching_proj_output(&direct_projs, sfn.inputs)?, None),
                 };
-                let from = self.supertrait_sig_from(sfn, out_prov, once_trait, output, SigFrom::Inferred)?;
-                Ok(Some(Expected {
-                    inputs: sfn.inputs,
-                    output: out,
-                    from,
-                    kind: Some(sfn.kind),
-                }))
+                let from =
+                    self.supertrait_sig_from(sfn, out_prov, once_trait, output, SigFrom::Inferred)?;
+                Ok(Some(Expected { inputs: sfn.inputs, output: out, from, kind: Some(sfn.kind) }))
             }
         }
     }
@@ -321,14 +377,19 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let Some(nth) = self.trait_clause_nth(
             sfn.owner,
             TraitClauseTarget::Trait { super_trait: sfn.fn_trait, occ: sfn.occ },
-        )? else {
+        )?
+        else {
             return Ok(fallback);
         };
         let output = match out_prov {
             Some(o) => self
                 .trait_clause_nth(
                     o.owner,
-                    TraitClauseTarget::Projection { proj_trait: once_trait, name: output_name, occ: o.occ },
+                    TraitClauseTarget::Projection {
+                        proj_trait: once_trait,
+                        name: output_name,
+                        occ: o.occ,
+                    },
                 )?
                 .map(|on| (o.owner, on)),
             None => None,
@@ -375,7 +436,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     ) -> Result<(), Stop> {
         const MAX_NODES: usize = 256;
         let mut stack = alloc::vec::Vec::<PTy>::new();
-        let mut visited: hashbrown::HashSet<PTy, foldhash::fast::FixedState> = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut visited: hashbrown::HashSet<PTy, foldhash::fast::FixedState> =
+            hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         stack.push(root);
         let mut steps = 0usize;
         while let Some(pt) = stack.pop() {
@@ -389,11 +451,18 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             let node = types.node(pt)?;
             // Bound pending edges separately: many arguments can share one type.
             let remaining = (MAX_NODES * MAX_NODES).saturating_sub(stack.len());
-            super::async_fn::bounded_portable_children(types, node, &mut stack, remaining, Limit::Supertraits)?;
+            super::async_fn::bounded_portable_children(
+                types,
+                node,
+                &mut stack,
+                remaining,
+                Limit::Supertraits,
+            )?;
             if let PNode::Alias { trait_, name, args } = node {
                 let mut lowered = alloc::vec::Vec::<Ty>::new();
                 for &a in types.list(args)? {
-                    let value = self.lower(types, a, Lower::NormalizedArgs(cur_args), Cause::Body)?;
+                    let value =
+                        self.lower(types, a, Lower::NormalizedArgs(cur_args), Cause::Body)?;
                     lowered.push(value);
                 }
                 let list = self.mk_list(&lowered)?;
@@ -405,7 +474,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Maps the `occ`-th `Self`-bounded (`Param(0)`) supertrait clause matching `target` to its
     /// index `nth` in `Predicates(owner)` (which matches `HeadRegions::clauses(owner)`).
-    fn trait_clause_nth(&mut self, owner: ItemKey, target: TraitClauseTarget) -> Result<Option<u32>, Stop> {
+    fn trait_clause_nth(
+        &mut self,
+        owner: ItemKey,
+        target: TraitClauseTarget,
+    ) -> Result<Option<u32>, Stop> {
         let preds = self.reads.predicates(owner)?;
         let mut seen = 0u32;
         for (nth, &clause) in preds.clauses.iter().enumerate() {
@@ -418,24 +491,30 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         None => false,
                     }
                 }
-                (TraitClauseTarget::Projection { proj_trait, name, .. }, PClause::Projection { trait_, args, name: n, .. })
-                    if trait_ == proj_trait && n == name =>
-                {
-                    match preds.types.list(args)?.first() {
-                        Some(&first) => preds.types.node(first)? == PNode::Param(0),
-                        None => false,
-                    }
-                }
-                (TraitClauseTarget::Trait { .. } | TraitClauseTarget::Projection { .. },
-                    PClause::Trait { .. } | PClause::Projection { .. } | PClause::Const { .. }
-                    | PClause::TypeOutlives { .. } | PClause::RegionOutlives { .. }
-                    | PClause::ForFields { .. } | PClause::RowLacks { .. }) => false,
+                (
+                    TraitClauseTarget::Projection { proj_trait, name, .. },
+                    PClause::Projection { trait_, args, name: n, .. },
+                ) if trait_ == proj_trait && n == name => match preds.types.list(args)?.first() {
+                    Some(&first) => preds.types.node(first)? == PNode::Param(0),
+                    None => false,
+                },
+                (
+                    TraitClauseTarget::Trait { .. } | TraitClauseTarget::Projection { .. },
+                    PClause::Trait { .. }
+                    | PClause::Projection { .. }
+                    | PClause::Const { .. }
+                    | PClause::TypeOutlives { .. }
+                    | PClause::RegionOutlives { .. }
+                    | PClause::ForFields { .. }
+                    | PClause::RowLacks { .. },
+                ) => false,
             };
             if !matches {
                 continue;
             }
             let want_occ = match target {
-                TraitClauseTarget::Trait { occ, .. } | TraitClauseTarget::Projection { occ, .. } => occ,
+                TraitClauseTarget::Trait { occ, .. }
+                | TraitClauseTarget::Projection { occ, .. } => occ,
             };
             if seen == want_occ {
                 return Ok(Some(crate::table_index(nth)?));
@@ -469,8 +548,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         && self.ty.shallow_resolve(self.ty.list_get(args, 0)) == var =>
                 {
                     let origin = match ob.cause {
-                        Cause::Clause { expr, nth } if nth != u32::MAX => SupertraitOrigin::Clause { expr, nth },
-                        Cause::Expr(_) | Cause::Pat(_) | Cause::Body | Cause::Clause { .. }
+                        Cause::Clause { expr, nth } if nth != u32::MAX => {
+                            SupertraitOrigin::Clause { expr, nth }
+                        }
+                        Cause::Expr(_)
+                        | Cause::Pat(_)
+                        | Cause::Body
+                        | Cause::Clause { .. }
                         | Cause::Written(_) => SupertraitOrigin::Other,
                     };
                     seeds.push((trait_, args, origin));
@@ -486,8 +570,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         projs.push((inputs, term));
                     }
                 }
-                Goal::Trait { .. } | Goal::Projection { .. } | Goal::WellFormed(_)
-                | Goal::ConstHolds { .. } | Goal::ForFields { .. } => {}
+                Goal::Trait { .. }
+                | Goal::Projection { .. }
+                | Goal::WellFormed(_)
+                | Goal::ConstHolds { .. }
+                | Goal::ForFields { .. } => {}
             }
         }
         Ok(())
@@ -545,11 +632,18 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             continue;
                         }
                         if let Some(ti) = fn_traits.iter().position(|&k| k == st) {
-                            let slot = fn_occs.get_mut(ti).ok_or(CheckError::Limit(Limit::Supertraits))?;
+                            let slot =
+                                fn_occs.get_mut(ti).ok_or(CheckError::Limit(Limit::Supertraits))?;
                             let occ = *slot;
-                            *slot = occ.checked_add(1).ok_or(CheckError::Limit(Limit::Supertraits))?;
+                            *slot =
+                                occ.checked_add(1).ok_or(CheckError::Limit(Limit::Supertraits))?;
                             if let (&[_, arg_pt], None) = (raw, want_inputs) {
-                                let arg_ty = self.lower(def.types, arg_pt, Lower::NormalizedArgs(cur_args), Cause::Body)?;
+                                let arg_ty = self.lower(
+                                    def.types,
+                                    arg_pt,
+                                    Lower::NormalizedArgs(cur_args),
+                                    Cause::Body,
+                                )?;
                                 let arg_ty = self.ty.shallow_resolve(arg_ty);
                                 if let TyView::Tuple(inputs) = self.view(arg_ty) {
                                     let kind = match ti {
@@ -583,7 +677,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         }
                         let mut lowered = alloc::vec::Vec::<Ty>::new();
                         for &pt in raw {
-                            let value = self.lower(def.types, pt, Lower::NormalizedArgs(cur_args), Cause::Body)?;
+                            let value = self.lower(
+                                def.types,
+                                pt,
+                                Lower::NormalizedArgs(cur_args),
+                                Cause::Body,
+                            )?;
                             lowered.push(value);
                         }
                         let next_args = self.mk_list(&lowered)?;
@@ -603,20 +702,41 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             continue;
                         }
                         let occ = proj_occ;
-                        proj_occ = proj_occ.checked_add(1).ok_or(CheckError::Limit(Limit::Supertraits))?;
+                        proj_occ =
+                            proj_occ.checked_add(1).ok_or(CheckError::Limit(Limit::Supertraits))?;
                         let &[_, arg_pt] = raw else { continue };
-                        let arg_ty = self.lower(def.types, arg_pt, Lower::NormalizedArgs(cur_args), Cause::Body)?;
+                        let arg_ty = self.lower(
+                            def.types,
+                            arg_pt,
+                            Lower::NormalizedArgs(cur_args),
+                            Cause::Body,
+                        )?;
                         let arg_ty = self.ty.shallow_resolve(arg_ty);
                         if let TyView::Tuple(proj_inputs) = self.view(arg_ty) {
-                            let out_ty = self.lower(def.types, term, Lower::NormalizedArgs(cur_args), Cause::Body)?;
+                            let out_ty = self.lower(
+                                def.types,
+                                term,
+                                Lower::NormalizedArgs(cur_args),
+                                Cause::Body,
+                            )?;
                             projs.push((
                                 proj_inputs,
-                                SupertraitOut { ty: out_ty, owner: cur_trait, owner_args: cur_args, occ, term_pt: term },
+                                SupertraitOut {
+                                    ty: out_ty,
+                                    owner: cur_trait,
+                                    owner_args: cur_args,
+                                    occ,
+                                    term_pt: term,
+                                },
                             ));
                         }
                     }
-                    PClause::Projection { .. } | PClause::Const { .. } | PClause::TypeOutlives { .. }
-                    | PClause::RegionOutlives { .. } | PClause::ForFields { .. } | PClause::RowLacks { .. } => {}
+                    PClause::Projection { .. }
+                    | PClause::Const { .. }
+                    | PClause::TypeOutlives { .. }
+                    | PClause::RegionOutlives { .. }
+                    | PClause::ForFields { .. }
+                    | PClause::RowLacks { .. } => {}
                 }
             }
         }
@@ -637,7 +757,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     /// The first `(proj_inputs, term)` whose `proj_inputs` can unify with `inputs`.
-    fn matching_proj_output(&mut self, projs: &[(TyList, Ty)], inputs: TyList) -> Result<Option<Ty>, Stop> {
+    fn matching_proj_output(
+        &mut self,
+        projs: &[(TyList, Ty)],
+        inputs: TyList,
+    ) -> Result<Option<Ty>, Stop> {
         for &(proj_in, out_ty) in projs {
             if self.args_can_eq(proj_in, inputs)? {
                 return Ok(Some(out_ty));
@@ -661,7 +785,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Where closure `e`'s signature came from ([`SigFrom`]): the expectation it took, else
     /// `Written` when every parameter's type and the return type are written, else `Inferred`.
-    fn sig_from(&self, expected: Option<Expected>, param_tys: List, n: usize, ret: Option<PTy>) -> Result<SigFrom, Stop> {
+    fn sig_from(
+        &self,
+        expected: Option<Expected>,
+        param_tys: List,
+        n: usize,
+        ret: Option<PTy>,
+    ) -> Result<SigFrom, Stop> {
         if let Some(x) = expected {
             return Ok(x.from);
         }
@@ -703,7 +833,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     }
                 }
             } else if let TyView::ExTrait(k, args) = predicate {
-                if let (Some(ti), 1) = (fn_traits.iter().position(|&f| f == k), self.ty.list_len(args)) {
+                if let (Some(ti), 1) =
+                    (fn_traits.iter().position(|&f| f == k), self.ty.list_len(args))
+                {
                     let a = self.ty.shallow_resolve(self.ty.list_get(args, 0));
                     if let TyView::Tuple(inputs) = self.view(a) {
                         let kind = match ti {
@@ -723,7 +855,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 Some((proj_in, proj_out)) if self.args_can_eq(proj_in, inputs)? => Some(proj_out),
                 Some(_) | None => None,
             };
-            return Ok(Some(Expected { inputs, output: out, from: SigFrom::Object, kind: Some(kind) }));
+            return Ok(Some(Expected {
+                inputs,
+                output: out,
+                from: SigFrom::Object,
+                kind: Some(kind),
+            }));
         }
         if let Some((principal, args_after_self)) = other_principal {
             let self_list = self.mk_list(&[dyn_ty])?;
@@ -738,16 +875,29 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 let (out, out_prov) = match elab_out {
                     Some(o) => (Some(o.ty), Some(o)),
                     None => match from_proj {
-                        Some((proj_in, proj_out)) if self.args_can_eq(proj_in, sfn.inputs)? => (Some(proj_out), None),
+                        Some((proj_in, proj_out)) if self.args_can_eq(proj_in, sfn.inputs)? => {
+                            (Some(proj_out), None)
+                        }
                         Some(_) | None => (None, None),
                     },
                 };
-                let from = self.supertrait_sig_from(sfn, out_prov, fn_once, output_name, SigFrom::Object)?;
-                return Ok(Some(Expected { inputs: sfn.inputs, output: out, from, kind: Some(sfn.kind) }));
+                let from =
+                    self.supertrait_sig_from(sfn, out_prov, fn_once, output_name, SigFrom::Object)?;
+                return Ok(Some(Expected {
+                    inputs: sfn.inputs,
+                    output: out,
+                    from,
+                    kind: Some(sfn.kind),
+                }));
             }
         }
         if let Some((inputs, out)) = from_proj {
-            return Ok(Some(Expected { inputs, output: Some(out), from: SigFrom::Object, kind: None }));
+            return Ok(Some(Expected {
+                inputs,
+                output: Some(out),
+                from: SigFrom::Object,
+                kind: None,
+            }));
         }
         Ok(None)
     }
@@ -778,9 +928,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 None => self.async_callable_hint(f.expect)?.map(|x| Expected {
                     output: None,
                     from: match x.from {
-                        SigFrom::Clause { expr, nth, .. } => SigFrom::Clause { expr, nth, output: None, output_trait: None },
-                        SigFrom::Supertrait { origin, trait_, nth, .. } => SigFrom::Supertrait { origin, trait_, nth, output: None },
-                        SigFrom::Written | SigFrom::Inferred | SigFrom::Object | SigFrom::FnPtr => x.from,
+                        SigFrom::Clause { expr, nth, .. } => {
+                            SigFrom::Clause { expr, nth, output: None, output_trait: None }
+                        }
+                        SigFrom::Supertrait { origin, trait_, nth, .. } => {
+                            SigFrom::Supertrait { origin, trait_, nth, output: None }
+                        }
+                        SigFrom::Written | SigFrom::Inferred | SigFrom::Object | SigFrom::FnPtr => {
+                            x.from
+                        }
                     },
                     ..x
                 }),
@@ -803,15 +959,23 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             let hinted_output = match f.expect {
                 Expectation::RvalueLikeUnsized(t) if ret.is_none() => {
                     let t = self.ty.shallow_resolve(t);
-                    if matches!(self.view(t), TyView::Dynamic(_)) { None } else { expected.and_then(|(_, o)| o) }
+                    if matches!(self.view(t), TyView::Dynamic(_)) {
+                        None
+                    } else {
+                        expected.and_then(|(_, o)| o)
+                    }
                 }
-                Expectation::None | Expectation::HasType(_) | Expectation::Castable(_)
+                Expectation::None
+                | Expectation::HasType(_)
+                | Expectation::Castable(_)
                 | Expectation::RvalueLikeUnsized(_) => None,
             };
             let output = match (ret, expected.and_then(|(_, o)| o), hinted_output) {
                 (Some(r), _, _) => self.lower_body_ty(r, At::Expr(e))?,
                 (None, Some(o), None) => o,
-                (None, _, Some(_)) | (None, None, None) => self.fresh_from(crate::diag::VarOrigin::ClosureReturn { closure: e })?,
+                (None, _, Some(_)) | (None, None, None) => {
+                    self.fresh_from(crate::diag::VarOrigin::ClosureReturn { closure: e })?
+                }
             };
             inputs.push(output);
             let sig_list = self.mk_list(&inputs)?;
@@ -829,7 +993,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 None => self.common.empty,
             };
             self.resume(f, 1)?;
-            let body_expect = if hinted_output.is_some() { Expectation::None } else { Expectation::HasType(output) };
+            let body_expect = if hinted_output.is_some() {
+                Expectation::None
+            } else {
+                Expectation::HasType(output)
+            };
             self.push_expr(body, body_expect, Then::CoerceMany(f.a))?;
             for (&p, &input) in pats.iter().zip(inputs.iter()).rev() {
                 self.push_pat(p, input, 0)?;
@@ -863,7 +1031,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         inputs: &mut Vec<Ty>,
     ) -> Result<(), Stop> {
         let written = self.body.opt_type_list(param_tys)?;
-        let arity_ok = expected.is_some_and(|(l, _)| crate::u32_to_usize(self.ty.list_len(l)) == pats.len());
+        let arity_ok =
+            expected.is_some_and(|(l, _)| crate::u32_to_usize(self.ty.list_len(l)) == pats.len());
         for (i, &pat) in pats.iter().enumerate() {
             let index = crate::table_index(i)?;
             let exp = match expected {
@@ -878,7 +1047,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 }
                 (Some(w), None) => self.lower_body_ty(w, At::Pat(pat))?,
                 (None, Some(x)) => x,
-                (None, None) => self.fresh_from(crate::diag::VarOrigin::ClosureParam { closure, index })?,
+                (None, None) => {
+                    self.fresh_from(crate::diag::VarOrigin::ClosureParam { closure, index })?
+                }
             };
             inputs.push(t);
         }
@@ -906,7 +1077,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             Some(_) => None,
         };
         let expected_kind = async_expected.or(call_expected).and_then(|x| x.kind);
-        let sig_from = self.sig_from(async_expected.or(call_expected), param_tys, pats.len(), ret)?;
+        let sig_from =
+            self.sig_from(async_expected.or(call_expected), param_tys, pats.len(), ret)?;
         let async_expected = async_expected.map(|x| (x.inputs, x.output));
         let call_expected = call_expected.map(|x| (x.inputs, x.output));
         let expected = async_expected.or(call_expected);
@@ -915,7 +1087,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let body_out = match (ret, async_expected.and_then(|(_, out)| out)) {
             (Some(r), _) => self.lower_body_ty(r, At::Expr(e))?,
             (None, Some(out)) => out,
-            (None, None) => self.fresh_from(crate::diag::VarOrigin::ClosureReturn { closure: e })?,
+            (None, None) => {
+                self.fresh_from(crate::diag::VarOrigin::ClosureReturn { closure: e })?
+            }
         };
         // Captures are not told apart by kind here: `Ref` keeps both `T` and `&T` in the interior.
         let fut = self.open_future(e, body, body_out, crate::body::Capture::Ref)?;
@@ -957,7 +1131,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let mut steps = 0;
         while let Some(e) = places.pop() {
             steps += 1;
-            if steps > self.body.exprs.len() || places.len() > self.body.exprs.len().saturating_sub(steps) {
+            if steps > self.body.exprs.len()
+                || places.len() > self.body.exprs.len().saturating_sub(steps)
+            {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             if pending.remove(&e) {
@@ -993,7 +1169,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let mut pats = alloc::vec::Vec::<PatId>::new();
         let mut bound = self.take_capture_bound();
         let mut exprs = alloc::vec::Vec::<(ExprId, u8)>::new();
-        let mut children: hashbrown::HashMap<ExprId, InnerCaptures, foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut children: hashbrown::HashMap<ExprId, InnerCaptures, foldhash::fast::FixedState> =
+            hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
         let mut inherited = alloc::vec::Vec::new();
         let mut fields = alloc::vec::Vec::new();
         // Also sorts call_using_args for capture_using_args_at_call below.
@@ -1010,7 +1187,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 return Err(CheckError::Malformed(crate::error::Malformed::Expr(owner)).into());
             };
             let capture = if self.captures_by_move(owner)? { Capture::Move } else { Capture::Ref };
-            let async_fn_root = owner == self.body.root && self.body.coroutine.is_some() && params.is_none() && capture == Capture::Move;
+            let async_fn_root = owner == self.body.root
+                && self.body.coroutine.is_some()
+                && params.is_none()
+                && capture == Capture::Move;
             // The place walk already handles hidden operands and caches Copy per type.
             // Only a gap needs the whole-binding walk to resolve their modes independently.
             let result = self.capture_places(places_cx, owner, async_fn_root)?;
@@ -1018,7 +1198,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             bound.clear();
             if let Some(params) = params {
                 pats.clear();
-                ({  crate::error::extend(&mut pats, self.body.pat_list(params)?) }).map_err(table_alloc)?;
+                ({ crate::error::extend(&mut pats, self.body.pat_list(params)?) })
+                    .map_err(table_alloc)?;
                 self.mark_bound(&mut pats, &mut bound)?;
             }
             let first = self.captures.len();
@@ -1030,7 +1211,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 // including unused arguments. Its lowering gives even a
                 // destructured or wildcard parameter a single entry binding.
                 for &p in self.body.params {
-                    if !matches!(self.body.pat(p)?, Pat::Bind { ann, sub: None, .. } if ann.by_ref.is_none()) {
+                    if !matches!(self.body.pat(p)?, Pat::Bind { ann, sub: None, .. } if ann.by_ref.is_none())
+                    {
                         return Err(CheckError::FutureWitness {
                             reason: "the async fn's initial state requires a binding for each moved argument",
                             at: self.body.pat_range(p),
@@ -1045,7 +1227,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             let mut steps = 0;
             while let Some((e, usage)) = exprs.pop() {
                 steps += 1;
-                if steps > self.body.exprs.len() || exprs.len() > self.body.exprs.len().saturating_sub(steps) {
+                if steps > self.body.exprs.len()
+                    || exprs.len() > self.body.exprs.len().saturating_sub(steps)
+                {
                     return Err(CheckError::Limit(Limit::Steps).into());
                 }
                 if let Some(child) = children.get(&e).filter(|child| child.whole) {
@@ -1058,12 +1242,16 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         // the parent. The parent's own move clause changes
                         // storage independently of the way it can be called.
                         let needs_copy = capture == Capture::Ref || params.is_some();
-                        let used = if needs_copy && child_mode == CaptureKind::ByValue && self.copied_into_child(p, e)? {
+                        let used = if needs_copy
+                            && child_mode == CaptureKind::ByValue
+                            && self.copied_into_child(p, e)?
+                        {
                             CaptureKind::ByRef
                         } else {
                             child_mode
                         };
-                        let mode = if capture == Capture::Move { CaptureKind::ByValue } else { used };
+                        let mode =
+                            if capture == Capture::Move { CaptureKind::ByValue } else { used };
                         let kind = match used {
                             CaptureKind::ByRef => crate::ty::ClosureKind::Fn,
                             CaptureKind::ByMutRef => crate::ty::ClosureKind::FnMut,
@@ -1075,7 +1263,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     }
                 } else {
                     if let Some(child) = children.get(&e) {
-                        let moves_into_child = params.is_none() && capture == Capture::Ref && self.captures_by_move(e)?;
+                        let moves_into_child = params.is_none()
+                            && capture == Capture::Ref
+                            && self.captures_by_move(e)?;
                         for i in child.rows.clone() {
                             let &(_, p, _) = self.captures.get(i).ok_or(malformed)?;
                             if !bound.contains(p) {
@@ -1106,27 +1296,52 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 Ok(precise) => {
                     // A binding the analysis widened (capture_places.rs `widen`, a place the
                     // build does not lower) is filed as one whole-binding place.
-                    if cfg!(debug_assertions) && places_cx.widened().iter().filter(|w| w.0 == owner)
-                        .any(|w| !places_cx.places(precise).iter().any(|c| c.base == w.1 && c.len == 0))
+                    if cfg!(debug_assertions)
+                        && places_cx.widened().iter().filter(|w| w.0 == owner).any(|w| {
+                            !places_cx.places(precise).iter().any(|c| c.base == w.1 && c.len == 0)
+                        })
                     {
-                        return Err(CheckError::Malformed(crate::error::Malformed::Expr(owner)).into());
+                        return Err(
+                            CheckError::Malformed(crate::error::Malformed::Expr(owner)).into()
+                        );
                     }
                     let whole = self.rows_from_places(places_cx, owner, first, precise)?;
                     let tuple = self.places_tuple(places_cx, first, precise)?;
                     // The places themselves, one row per environment field (stage 2): beside
                     // the whole-binding rows until every reader takes them.
                     self.file_places(places_cx, owner, precise)?;
-                    (first..self.captures.len(), Some(precise.suspends), precise.kind, Some(tuple), whole, true)
+                    (
+                        first..self.captures.len(),
+                        Some(precise.suspends),
+                        precise.kind,
+                        Some(tuple),
+                        whole,
+                        true,
+                    )
                 }
                 Err(_gap) => {
                     let rows = first..self.captures.len();
                     let suspends = if unknown_child {
                         None
                     } else {
-                        self.whole_capture_witness(body, capture, &rows, &inherited, &mut places, &mut pats, &mut bound)?
+                        self.whole_capture_witness(
+                            body,
+                            capture,
+                            &rows,
+                            &inherited,
+                            &mut places,
+                            &mut pats,
+                            &mut bound,
+                        )?
                     };
-                    let kind = self.capture_uses.get(first_use..).ok_or(malformed)?
-                        .iter().map(|r| r.1).max().unwrap_or(crate::ty::ClosureKind::Fn);
+                    let kind = self
+                        .capture_uses
+                        .get(first_use..)
+                        .ok_or(malformed)?
+                        .iter()
+                        .map(|r| r.1)
+                        .max()
+                        .unwrap_or(crate::ty::ClosureKind::Fn);
                     let upvars = if suspends.is_some() {
                         fields.clear();
                         for i in rows.clone() {
@@ -1152,7 +1367,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 // — consumes its environment; there is no borrowing `CallRefFuture` variant with
                 // a different stored type.
                 let once_only = if params.is_some() {
-                    let once_traits = [self.lang(LangItem::FnOnce)?, self.lang(LangItem::AsyncFnOnce)?];
+                    let once_traits =
+                        [self.lang(LangItem::FnOnce)?, self.lang(LangItem::AsyncFnOnce)?];
                     let ref_traits = [
                         self.lang(LangItem::Fn)?,
                         self.lang(LangItem::FnMut)?,
@@ -1163,7 +1379,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 } else {
                     false
                 };
-                let owns_environment = params.is_none() || rows.is_empty() || kind == crate::ty::ClosureKind::FnOnce || once_only;
+                let owns_environment = params.is_none()
+                    || rows.is_empty()
+                    || kind == crate::ty::ClosureKind::FnOnce
+                    || once_only;
                 // RFC 3668 ("Async closures"), rustc `CoroutineClosureSignature::
                 // tupled_upvars_by_closure_kind`: an `Fn`/`FnMut` async closure has two call
                 // futures. `async_call_once(self)`'s (the by-move body) stores the closure's own
@@ -1181,7 +1400,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 // `CapturesUnknown`, a named gap) until each call future has its own identity.
                 let borrows_alike = decided
                     && params.is_some()
-                    && self.captures.get(rows.clone()).ok_or(malformed)?.iter().all(|&(_, _, mode)| mode != CaptureKind::ByValue);
+                    && self
+                        .captures
+                        .get(rows.clone())
+                        .ok_or(malformed)?
+                        .iter()
+                        .all(|&(_, _, mode)| mode != CaptureKind::ByValue);
                 if let Some(suspends) = suspends.filter(|_| owns_environment || borrows_alike) {
                     // The exact interior's readers take the captures from the PLACES
                     // (borrow lowering coroutine.rs `parts_with`, blaze-ladder front2
@@ -1222,14 +1446,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let Expr::Closure { params, body, .. } = self.body.expr(closure)? else { return Ok(()) };
         bound.clear();
         pats.clear();
-        ({  crate::error::extend(&mut *pats, self.body.pat_list(params)?) }).map_err(table_alloc)?;
+        ({ crate::error::extend(&mut *pats, self.body.pat_list(params)?) }).map_err(table_alloc)?;
         self.mark_bound(pats, bound)?;
         exprs.clear();
         // The u8 is how the expression is used: 0 read, 1 assigned or mutably borrowed,
         // `USE_MOVE` taken by value (the closure's result is returned: by value).
         exprs.push((body, USE_MOVE));
         let mut steps = 0usize;
-        let bound_steps = self.body.exprs.len().saturating_add(self.body.stmts.len()).saturating_add(1);
+        let bound_steps =
+            self.body.exprs.len().saturating_add(self.body.stmts.len()).saturating_add(1);
         while let Some((x, usage)) = exprs.pop() {
             steps += 1;
             if steps > bound_steps || exprs.len() > bound_steps.saturating_sub(steps) {
@@ -1255,7 +1480,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let first = self.call_using_args.partition_point(|row| row.0 < call);
         let is_move = self.captures_by_move(closure)?;
         for i in first..self.call_using_args.len() {
-            let &(c, _, binding, pass, _) = self.call_using_args.get(i).ok_or(CheckError::Malformed(Malformed::Expr(call)))?;
+            let &(c, _, binding, pass, _) =
+                self.call_using_args.get(i).ok_or(CheckError::Malformed(Malformed::Expr(call)))?;
             if c != call {
                 break;
             }
@@ -1275,7 +1501,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         let ty = self.ty.resolve(local)?;
                         let args = self.mk_list(&[ty])?;
                         let goal = Goal::Trait { trait_: copy, args };
-                        self.ty.probe_answer(goal, &|_| false, &mut self.reads)?.0 == blaze_solve::Answer::Yes
+                        self.ty.probe_answer(goal, &|_| false, &mut self.reads)?.0
+                            == blaze_solve::Answer::Yes
                     } else {
                         false
                     };
@@ -1353,7 +1580,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     // never as a finding (`block_moved_out`): a body that was clean stays so.
                     let of_block = matches!(self.body.expr(closure)?, Expr::AsyncBlock { .. });
                     let moved = usage == USE_MOVE
-                        && if of_block { !is_move && self.block_moved_out(x)? } else { self.moved_out(x)? };
+                        && if of_block {
+                            !is_move && self.block_moved_out(x)?
+                        } else {
+                            self.moved_out(x)?
+                        };
                     let kind = if is_move || moved {
                         CaptureKind::ByValue
                     } else if usage == 1 {
@@ -1388,7 +1619,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             pats.push(pat);
                             self.mark_bound(pats, bound)?;
                             if let Some(i) = init {
-                                if !(matches!(self.body.pat(pat)?, Pat::Wild) && self.discarded_local(i)?) {
+                                if !(matches!(self.body.pat(pat)?, Pat::Wild)
+                                    && self.discarded_local(i)?)
+                                {
                                     exprs.push((i, USE_MOVE));
                                 }
                             }
@@ -1467,8 +1700,19 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 let held = self.ty.resolve(base_ty)?;
                 let by_value = !matches!(self.view(held), TyView::Ref(..) | TyView::Ptr(..));
                 let of_block = matches!(self.body.expr(closure)?, Expr::AsyncBlock { .. });
-                let moves = usage == USE_MOVE && by_value && if of_block { self.block_moved_out(x)? } else { self.moved_out(x)? };
-                exprs.push((base, if moves { USE_MOVE } else if usage == USE_MOVE { 0 } else { usage }))
+                let moves = usage == USE_MOVE
+                    && by_value
+                    && if of_block { self.block_moved_out(x)? } else { self.moved_out(x)? };
+                exprs.push((
+                    base,
+                    if moves {
+                        USE_MOVE
+                    } else if usage == USE_MOVE {
+                        0
+                    } else {
+                        usage
+                    },
+                ))
             }
             Expr::Unary { op: UnOp::Deref, operand } => {
                 // Copying the target of an owned pointer leaves the pointer
@@ -1480,14 +1724,30 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             // `lhs` pushed last, visited first: a let chain's `let` binds before `rhs` uses it.
             Expr::Binary { op, lhs, rhs } => {
                 let usage = match op {
-                    BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::And | BinOp::Or => 0,
-                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::BitAnd
-                    | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr => USE_MOVE,
+                    BinOp::Eq
+                    | BinOp::Ne
+                    | BinOp::Lt
+                    | BinOp::Le
+                    | BinOp::Gt
+                    | BinOp::Ge
+                    | BinOp::And
+                    | BinOp::Or => 0,
+                    BinOp::Add
+                    | BinOp::Sub
+                    | BinOp::Mul
+                    | BinOp::Div
+                    | BinOp::Rem
+                    | BinOp::BitAnd
+                    | BinOp::BitOr
+                    | BinOp::BitXor
+                    | BinOp::Shl
+                    | BinOp::Shr => USE_MOVE,
                 };
                 exprs.push((rhs, usage));
                 exprs.push((lhs, usage));
             }
-            Expr::Assign { lhs, rhs } if matches!(bv.expr(lhs)?, Expr::Underscore) && self.discarded_local(rhs)? => {}
+            Expr::Assign { lhs, rhs }
+                if matches!(bv.expr(lhs)?, Expr::Underscore) && self.discarded_local(rhs)? => {}
             Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
                 exprs.push((lhs, 1));
                 exprs.push((rhs, USE_MOVE));
@@ -1529,7 +1789,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 // A nested closure's own bindings are bound; what it captures from outside is
                 // captured by this one too.
                 pats.clear();
-                ({  crate::error::extend(&mut *pats, self.body.pat_list(params)?) }).map_err(table_alloc)?;
+                ({ crate::error::extend(&mut *pats, self.body.pat_list(params)?) })
+                    .map_err(table_alloc)?;
                 self.mark_bound(pats, bound)?;
                 exprs.push((body, 0));
             }
@@ -1614,14 +1875,20 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         self.adjust
             .rows_rev(receiver)
             .find_map(|i| {
-                let &crate::columns::AdjustKind::Borrow { mutbl, .. } = kinds.get(i)? else { return None };
+                let &crate::columns::AdjustKind::Borrow { mutbl, .. } = kinds.get(i)? else {
+                    return None;
+                };
                 Some(u8::from(mutbl == Mutbl::Mut))
             })
             .unwrap_or(USE_MOVE)
     }
 
     /// Marks every binding under the patterns in `stack` as bound (the stack is consumed).
-    pub(crate) fn mark_bound(&self, stack: &mut Vec<PatId>, bound: &mut PatEpochSet) -> Result<(), Stop> {
+    pub(crate) fn mark_bound(
+        &self,
+        stack: &mut Vec<PatId>,
+        bound: &mut PatEpochSet,
+    ) -> Result<(), Stop> {
         let mut steps = 0usize;
         while let Some(p) = stack.pop() {
             steps += 1;
@@ -1634,8 +1901,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             }
             match self.body.pat(p)? {
                 Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => stack.push(s),
-                Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Or { alts: elems } | Pat::Slice { elems, .. } => {
-                    ({  crate::error::extend(&mut *stack, self.body.pat_list(elems)?) }).map_err(table_alloc)?;
+                Pat::Tuple { elems, .. }
+                | Pat::TupleStruct { elems, .. }
+                | Pat::Or { alts: elems }
+                | Pat::Slice { elems, .. } => {
+                    ({ crate::error::extend(&mut *stack, self.body.pat_list(elems)?) })
+                        .map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for fp in self.body.field_pat_list(fields)? {
@@ -1659,10 +1930,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 #[cfg(test)]
 #[test]
 fn capture_probes_reuse_storage_but_clear_outer_bindings() {
-    use crate::tests::{present, success};
     use crate::fixture::{Bb, Fx};
     use crate::infer::InferCtx;
     use crate::machine::Plant;
+    use crate::tests::{present, success};
     use crate::world::Reads;
 
     let mut b = Bb::new();
@@ -1684,12 +1955,10 @@ fn capture_probes_reuse_storage_but_clear_outer_bindings() {
 
 #[cfg(test)]
 mod capability_lifetimes {
-    use crate::tests::success;
     use crate::fixture::{Bb, Fx};
     use crate::regions::Region;
-    use crate::{
-        ItemKey, LangItem, Mutbl, Name, PClause, PNode, UsingParam,
-    };
+    use crate::tests::success;
+    use crate::{ItemKey, LangItem, Mutbl, Name, PClause, PNode, UsingParam};
 
     fn spawn_world() -> (Fx, ItemKey, ItemKey) {
         let mut fx = Fx::new();
@@ -1767,5 +2036,4 @@ mod capability_lifetimes {
         assert_eq!(checked.captures.column::<1>(), &[x]);
         assert_eq!(checked.capture_places.column::<0>(), &[logical]);
     }
-
 }

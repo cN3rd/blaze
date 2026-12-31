@@ -3,11 +3,9 @@
 //! tape, calm being the one asked first, so a calm run is the quiet sequential one and a seeded
 //! run reaches every order; a kill drops them all.
 
-
 use std::vec::Vec;
 
 use crate::tape::Tape;
-
 
 /// The label of `Flight::deliver`'s draw, which a failing case's report shows beside the choice.
 const DELIVER: &str = "deliver";
@@ -41,7 +39,7 @@ impl<T> Flight<T> {
 
     /// Due at `due`: not delivered before it.
     pub fn ask_at(&mut self, due: Nanos, answer: T) {
-        { 
+        {
             self.waiting.push((due, answer));
         }
     }
@@ -78,12 +76,8 @@ impl<T> Flight<T> {
             return None;
         }
         let nth = tape.index(due, DELIVER);
-        let (place, _) = self
-            .waiting
-            .iter()
-            .enumerate()
-            .filter(|&(_, &(at, _))| at <= now)
-            .nth(nth)?;
+        let (place, _) =
+            self.waiting.iter().enumerate().filter(|&(_, &(at, _))| at <= now).nth(nth)?;
         // `remove_shift`, not `remove_swap`: the others keep the order they were asked in.
         Some(self.waiting.remove(place).1)
     }

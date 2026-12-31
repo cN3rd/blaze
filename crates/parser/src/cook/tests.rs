@@ -4,9 +4,9 @@
 //! (`invalid literal: {err:?}`, `invalid raw string literal`) and are rustc's now, so against
 //! it only the token and whether it has an error are compared.
 
+use crate::unescape::{Mode, check_for_errors};
 use blaze_sim::{Config, Tape};
 use rustc_lexer::{Base, Cursor, FrontmatterAllowed, LiteralKind, TokenKind};
-use crate::unescape::{Mode, check_for_errors};
 
 use super::{CookError, LitKind, cook_lexer_literal, doc_comment_errors};
 
@@ -181,8 +181,15 @@ mod macro_eval {
         });
         match kind {
             LitKind::Err => (kind, src[..crate::wide(end)].to_owned()),
-            LitKind::Byte | LitKind::Char | LitKind::Integer | LitKind::Float | LitKind::Str
-            | LitKind::StrRaw(_) | LitKind::ByteStr | LitKind::ByteStrRaw(_) | LitKind::CStr
+            LitKind::Byte
+            | LitKind::Char
+            | LitKind::Integer
+            | LitKind::Float
+            | LitKind::Str
+            | LitKind::StrRaw(_)
+            | LitKind::ByteStr
+            | LitKind::ByteStrRaw(_)
+            | LitKind::CStr
             | LitKind::CStrRaw(_) => (kind, lit_content.to_owned()),
         }
     }
@@ -288,7 +295,9 @@ fn fmt_now(src: &str) -> (LitKind, String, bool) {
     match cooked {
         Ok((kind, sym)) => (kind, sym, !errors.is_empty()),
         Err(_) => {
-            let Some((_, _, suffix_start)) = literal(src) else { panic!("expected a literal: {src:?}") };
+            let Some((_, _, suffix_start)) = literal(src) else {
+                panic!("expected a literal: {src:?}")
+            };
             (LitKind::Err, src[..crate::wide(suffix_start)].to_owned(), true)
         }
     }

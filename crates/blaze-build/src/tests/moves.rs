@@ -3,12 +3,12 @@
 //! natively, the drops compared.
 
 use super::{
-    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ItemKey, List, MAIN, Name,
-    PNode, Pat, PortableTys, Stmt, Subst, test_adts, TestWorld, UNIT, build_instance, g_lit, g_world,
+    Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ItemKey, List, MAIN, Name, PNode, Pat,
+    PortableTys, Stmt, Subst, TestWorld, UNIT, build_instance, g_lit, g_world, test_adts,
     variant_pat,
 };
 #[cfg(target_arch = "aarch64")]
-use super::{DROPPED, DROP_IN_PLACE, G_DROP, host_address, host_g_drop, run_native_with};
+use super::{DROP_IN_PLACE, DROPPED, G_DROP, host_address, host_g_drop, run_native_with};
 
 /// `let a = t.0;` moves a field out of a local; assigning to a moved field does not drop it;
 /// a field moved under one branch of an `if` is dropped at its next assignment only when it
@@ -89,7 +89,8 @@ fn a_field_moved_out_then_assigned_drops_by_its_bit() {
         stmts.push(Stmt::Let { pat: k, ty: None, init: Some(g9), else_: None });
         let root = b.block(&stmts, None);
         let mut ground = PortableTys::new();
-        let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("sel={sel}: {e}"));
+        let main = build_instance(&w, &b, MAIN, root, &[], &mut ground)
+            .unwrap_or_else(|e| panic!("sel={sel}: {e}"));
         #[cfg(target_arch = "aarch64")]
         {
             let mut gb = BodyBuf::new();
@@ -104,10 +105,14 @@ fn a_field_moved_out_then_assigned_drops_by_its_bit() {
             let Ok(ty) = ground.intern(g) else { panic!("intern") };
             let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
             let mut subst = Subst { args: &[ty], ground: &mut ground };
-            let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
-                .unwrap_or_else(|e| panic!("{e}"));
+            let glue =
+                crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
+                    .unwrap_or_else(|e| panic!("{e}"));
             DROPPED.with(|d| d.borrow_mut().clear());
-            run_native_with(&[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop))], &[(DROP_IN_PLACE, Some(args), &glue), (MAIN, None, &main)]);
+            run_native_with(
+                &[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop))],
+                &[(DROP_IN_PLACE, Some(args), &glue), (MAIN, None, &main)],
+            );
             let seen = DROPPED.with(|d| d.borrow().clone());
             assert_eq!(seen.as_slice(), want, "sel={sel}");
         }
@@ -132,11 +137,7 @@ fn whole_local_scrutinee_bound_in_or_pattern_drops_once() {
         ],
     );
     let e_ty = PNode::Adt(ItemKey(40), List::EMPTY);
-    let cases: [(u8, &[i32]); 3] = [
-        (0, &[1, 9]),
-        (1, &[2, 9]),
-        (2, &[3, 9, 4]),
-    ];
+    let cases: [(u8, &[i32]); 3] = [(0, &[1, 9]), (1, &[2, 9]), (2, &[3, 9, 4])];
     for (kind, want) in cases {
         let mut b = BodyBuf::new();
         let item = b.bind("item");
@@ -185,7 +186,7 @@ fn whole_local_scrutinee_bound_in_or_pattern_drops_once() {
         let body1 = b.block(&[], None);
 
         let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture index") };
-        { 
+        {
             b.arms.push(Arm { pat: pat_or, guard: None, body: body0 });
             b.arms.push(Arm { pat: pat_c, guard: None, body: body1 });
         }
@@ -200,7 +201,8 @@ fn whole_local_scrutinee_bound_in_or_pattern_drops_once() {
         ];
         let root = b.block(&stmts, None);
         let mut ground = PortableTys::new();
-        let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("kind={kind}: {e}"));
+        let main = build_instance(&w, &b, MAIN, root, &[], &mut ground)
+            .unwrap_or_else(|e| panic!("kind={kind}: {e}"));
         #[cfg(target_arch = "aarch64")]
         {
             let mut gb = BodyBuf::new();
@@ -215,13 +217,15 @@ fn whole_local_scrutinee_bound_in_or_pattern_drops_once() {
             let Ok(g_ty) = ground.intern(g) else { panic!("intern g") };
             let Ok(g_args) = ground.intern_list(&[g_ty]) else { panic!("intern g args") };
             let mut subst_g = Subst { args: &[g_ty], ground: &mut ground };
-            let glue_g = crate::build_drop_glue(&view, &checked, &sig, &mut subst_g, &test_adts(&w, &gb))
-                .unwrap_or_else(|e| panic!("{e}"));
+            let glue_g =
+                crate::build_drop_glue(&view, &checked, &sig, &mut subst_g, &test_adts(&w, &gb))
+                    .unwrap_or_else(|e| panic!("{e}"));
             let Ok(e_pt) = ground.intern(e_ty) else { panic!("intern e") };
             let Ok(e_args) = ground.intern_list(&[e_pt]) else { panic!("intern e args") };
             let mut subst_e = Subst { args: &[e_pt], ground: &mut ground };
-            let glue_e = crate::build_drop_glue(&view, &checked, &sig, &mut subst_e, &test_adts(&w, &gb))
-                .unwrap_or_else(|e| panic!("{e}"));
+            let glue_e =
+                crate::build_drop_glue(&view, &checked, &sig, &mut subst_e, &test_adts(&w, &gb))
+                    .unwrap_or_else(|e| panic!("{e}"));
             DROPPED.with(|d| d.borrow_mut().clear());
             run_native_with(
                 &[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop))],
@@ -287,7 +291,7 @@ fn whole_local_scrutinee_or_pattern_unwind_verifies_with_flag_guard() {
     let body1 = b.block(&[], None);
 
     let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture index") };
-    { 
+    {
         b.arms.push(Arm { pat: pat_or, guard: None, body: body0 });
         b.arms.push(Arm { pat: pat_c, guard: None, body: body1 });
     }

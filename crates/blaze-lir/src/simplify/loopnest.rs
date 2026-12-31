@@ -13,8 +13,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-
-
 use super::{
     SimplifyError,
     alias::provably_noalias_bases,
@@ -582,11 +580,7 @@ struct FusionPlan {
     omit: GuardedVec<bool>,
 }
 
-fn find_fusion_candidate(
-    view: &View<'_>,
-) -> Option<FusionPlan> {
-
-
+fn find_fusion_candidate(view: &View<'_>) -> Option<FusionPlan> {
     let blocks = view.blocks();
     let len = view.len();
     // At most eight rewrites, eight candidate pairs per scan, twelve
@@ -631,8 +625,7 @@ fn find_fusion_candidate(
         let p1_argc = to_idx(at_u32(view.extra, p1_at + 1));
         let pre1_args = edge_args_in(view, p1_at + 2, p1_argc)?;
 
-        let Some(loop1) =
-            parse_simple_loop(view, header1, pre1, pre1_args, &preds, &inst_block)
+        let Some(loop1) = parse_simple_loop(view, header1, pre1, pre1_args, &preds, &inst_block)
         else {
             continue;
         };
@@ -717,14 +710,9 @@ fn find_fusion_candidate(
         {
             continue;
         }
-        let Some(loop2) = parse_simple_loop(
-            view,
-            header2,
-            enter_pred2,
-            pre2_args,
-            &preds,
-            &inst_block,
-        ) else {
+        let Some(loop2) =
+            parse_simple_loop(view, header2, enter_pred2, pre2_args, &preds, &inst_block)
+        else {
             continue;
         };
         if loop2.body == loop1.header || loop2.body == loop1.body || loop2.body == pre1 {
@@ -916,10 +904,7 @@ fn find_fusion_candidate(
 /// Fusion considers 64-bit functions with 5–128 blocks, at most 2,048
 /// instructions and 8,192 extra words. Up to eight scans each consider
 /// eight pairs, 32 dominating facts and 12 memory accesses per pair.
-pub fn fuse_adjacent_loops(
-    view: View<'_>,
-) -> Result<LoopNestOutput, SimplifyError> {
-
+pub fn fuse_adjacent_loops(view: View<'_>) -> Result<LoopNestOutput, SimplifyError> {
     let mut cur = view.to_func_in();
     let mut fused_count = 0u32;
 
@@ -1410,11 +1395,7 @@ struct InterchangePlan {
     in_nest: GuardedVec<bool>,
 }
 
-fn find_interchange_candidate(
-    view: &View<'_>,
-) -> Option<InterchangePlan> {
-
-
+fn find_interchange_candidate(view: &View<'_>) -> Option<InterchangePlan> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 5 || !within_nest_budget(view) {
@@ -1852,12 +1833,8 @@ pub fn interchange_and_tile_loops(
     view: View<'_>,
     tile_size: u64,
 ) -> Result<LoopNestOutput, SimplifyError> {
-
     let Some(plan) = find_interchange_candidate(&view) else {
-        return Ok(LoopNestOutput {
-            func: view.to_func_in(),
-            stats: LoopNestStats::default(),
-        });
+        return Ok(LoopNestOutput { func: view.to_func_in(), stats: LoopNestStats::default() });
     };
 
     let blocks = view.blocks();
@@ -2062,8 +2039,7 @@ pub fn interchange_and_tile_loops(
                     };
                     set_at(&mut val_map, to_idx(red.outer_param_inst), ap);
                 }
-                let mut exit_args_new: GuardedVec<EmitVal> =
-                    scratch_vec(plan.exit_args.len());
+                let mut exit_args_new: GuardedVec<EmitVal> = scratch_vec(plan.exit_args.len());
                 for &ea in plan.exit_args.iter() {
                     {
                         exit_args_new.push(EmitVal::resolve(&val_map, ea))
@@ -2141,8 +2117,7 @@ pub fn interchange_and_tile_loops(
                     };
                     set_at(&mut val_map, to_idx(red.outer_param_inst), ap);
                 }
-                let mut exit_args_new: GuardedVec<EmitVal> =
-                    scratch_vec(plan.exit_args.len());
+                let mut exit_args_new: GuardedVec<EmitVal> = scratch_vec(plan.exit_args.len());
                 for &ea in plan.exit_args.iter() {
                     {
                         exit_args_new.push(EmitVal::resolve(&val_map, ea))
@@ -2632,20 +2607,12 @@ mod tests {
             let original = paired_streams(case);
             let out = if case == StreamCase::Checked {
                 use crate::simplify::{BceHoistOpts, hoist_loop_bounds_checks};
-                let clean = must_ok(hoist_loop_bounds_checks(
-                    original.view(),
-                    BceHoistOpts::default_opt(),
-                ));
+                let clean =
+                    must_ok(hoist_loop_bounds_checks(original.view(), BceHoistOpts::default_opt()));
                 assert_eq!(clean.stats.checks_hoisted, 1);
-                must_ok_msg(
-                    fuse_adjacent_loops(clean.func.view()),
-                    "fusion after BCE",
-                )
+                must_ok_msg(fuse_adjacent_loops(clean.func.view()), "fusion after BCE")
             } else {
-                must_ok_msg(
-                    fuse_adjacent_loops(original.view()),
-                    "fusion pass",
-                )
+                must_ok_msg(fuse_adjacent_loops(original.view()), "fusion pass")
             };
             let view = out.func.view();
             let before = run(original.view());
@@ -2745,8 +2712,7 @@ mod tests {
         recurrence.extra[update + 1] = acc_o.0;
         must_ok(verify::verify_in(recurrence.view()));
         for tile in [0, 4] {
-            let refused =
-                must_ok(interchange_and_tile_loops(recurrence.view(), tile));
+            let refused = must_ok(interchange_and_tile_loops(recurrence.view(), tile));
             assert_eq!(refused.stats.loops_interchanged, 0);
         }
 

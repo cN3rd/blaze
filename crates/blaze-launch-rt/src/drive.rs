@@ -40,13 +40,11 @@ use std::sync::Arc;
 use crate::wide;
 use blaze_launch::image::Image;
 use blaze_launch::wire;
-use blaze_launch::{
-    Committed, Edit, Frame, Launch, Placed, Slot, Target, Txn, Write,
-};
+use blaze_launch::{Committed, Edit, Frame, Launch, Placed, Slot, Target, Txn, Write};
 
 use crate::arch::{self, GATE_ALIGN, GATE_ENTRY, GATE_HEAD, OutOfReach, STUB, STUB_HEAD, THUNK};
-use crate::sys::{self, Code, SysError};
 use crate::stub_wait::{self, Waiters};
+use crate::sys::{self, Code, SysError};
 use crate::table::{Event, Shared, Told};
 
 /// Where a bind's code comes from: the daemon's records, to the launcher.
@@ -161,15 +159,31 @@ pub enum Error {
     Sys(SysError),
     Reach(OutOfReach),
     /// [`Records`] refused the code of a bind.
-    Record { txn: Txn, slot: Slot, why: String },
+    Record {
+        txn: Txn,
+        slot: Slot,
+        why: String,
+    },
     /// [`Records`] gave code of another length than the bind says.
-    Length { txn: Txn, slot: Slot, said: u64, got: u64 },
+    Length {
+        txn: Txn,
+        slot: Slot,
+        said: u64,
+        got: u64,
+    },
     /// The core handed back a write that the call it answered never makes.
-    Write { during: &'static str, write: Write },
+    Write {
+        during: &'static str,
+        write: Write,
+    },
     /// An event only a control thread serves arrived where there is none.
-    Unserved { what: &'static str },
+    Unserved {
+        what: &'static str,
+    },
     /// An image of placed code this launcher cannot take, and why.
-    Image { why: String },
+    Image {
+        why: String,
+    },
 }
 
 impl core::fmt::Display for Error {
@@ -314,41 +328,34 @@ impl Driver {
             from: wide(end),
             to: REACH,
         }))?;
-        Driver::new_with_layout(
-            DriverLayout {
-                slots: config.slots,
-                stubs,
-                thunks,
-                area,
-                area_len: config.area,
-            },
-        )
+        Driver::new_with_layout(DriverLayout {
+            slots: config.slots,
+            stubs,
+            thunks,
+            area,
+            area_len: config.area,
+        })
     }
 
     /// Creates a `Driver` with explicit reservation offsets (`stubs`, `thunks`, `area`,
     /// `area_len`) — used by [`crate::embed::EmbeddedRuntime`] when hosting a `BZEX01` slab
     /// directly inside `Code` before `Launch`'s bump-allocated hot-swap area.
-    pub(crate) fn new_with_layout(
-        layout: DriverLayout,
-    ) -> Result<Driver, Error> {
+    pub(crate) fn new_with_layout(layout: DriverLayout) -> Result<Driver, Error> {
         let page = sys::page()?;
-        let core = Launch::new(
-            blaze_launch::Config {
-                slots: layout.slots,
-                area: layout.area_len,
-                page: wide(page),
-                gate_head: GATE_HEAD,
-                gate_entry: GATE_ENTRY,
-                gate_align: GATE_ALIGN,
-            },
-        )?;
-        let whole = wide(layout.area).checked_add(layout.area_len).ok_or(
-            Error::Reach(OutOfReach {
+        let core = Launch::new(blaze_launch::Config {
+            slots: layout.slots,
+            area: layout.area_len,
+            page: wide(page),
+            gate_head: GATE_HEAD,
+            gate_entry: GATE_ENTRY,
+            gate_align: GATE_ALIGN,
+        })?;
+        let whole =
+            wide(layout.area).checked_add(layout.area_len).ok_or(Error::Reach(OutOfReach {
                 what: "the launcher's area is longer than the remaining mapping",
                 from: layout.area_len,
                 to: REACH.saturating_sub(wide(layout.area)),
-            }),
-        )?;
+            }))?;
         if whole > REACH {
             return Err(Error::Reach(OutOfReach {
                 what: "the launcher's mapping is longer than a call reaches its slot's word",
@@ -428,7 +435,7 @@ impl Driver {
         if let Some(entry) = self.initial_targets.as_mut_slice().get_mut(idx) {
             *entry = Some(body_addr);
         } else {
-            { 
+            {
                 self.initial_targets.resize(idx, None);
                 self.initial_targets.push(Some(body_addr));
             }
@@ -444,7 +451,8 @@ impl Driver {
     pub(crate) unsafe fn release(self) {
         let Driver { code, stub_context, shared, .. } = self;
         // Only this consuming method can write the deferred mapping.
-        let mut deferred = shared.deferred_code.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut deferred =
+            shared.deferred_code.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         *deferred = Some(DeferredCode::retiring(code));
         drop(deferred);
         drop(ManuallyDrop::into_inner(stub_context));
@@ -454,7 +462,6 @@ impl Driver {
     pub fn shared(&self) -> Arc<Shared> {
         Arc::clone(&self.shared)
     }
-
 
     /// The address of the code area's offset 0.
     pub fn base(&self) -> usize {
@@ -486,7 +493,8 @@ impl Driver {
     fn address(&self, slot: Slot, to: Target) -> usize {
         match to {
             Target::Stub => self
-                .initial_targets.as_slice()
+                .initial_targets
+                .as_slice()
                 .get(slot.0 as usize)
                 .copied()
                 .flatten()
@@ -536,7 +544,7 @@ impl Driver {
         records: &mut dyn Records,
     ) -> Result<Committed, EditError> {
         self.binds.clear();
-        { 
+        {
             self.binds.extend(binds.iter().map(|bind| blaze_launch::Bind {
                 slot: bind.slot,
                 len: bind.len,
@@ -582,7 +590,14 @@ impl Driver {
     /// and page size; the table's and the area's offsets in the mapping are this driver's;
     /// every range is the core's. A failure leaves the process with no program to run, and
     /// says why (rule `no-fallback`): the daemon made the image for this launcher.
-    #[cfg_attr(target_os = "windows", expect(unused_mut, unused_variables, reason = "Windows rejects pre-placed launcher images before mutating `image` or calling `records`"))]
+    #[cfg_attr(
+        target_os = "windows",
+        expect(
+            unused_mut,
+            unused_variables,
+            reason = "Windows rejects pre-placed launcher images before mutating `image` or calling `records`"
+        )
+    )]
     pub fn image(
         &mut self,
         mut image: Image,
@@ -603,86 +618,103 @@ impl Driver {
             let refuse = |why: String| Error::Image { why };
             let page = sys::page()?;
             if self.core.declared() != 0 {
-                return Err(refuse(format!("{} slots are declared already: an image is a launcher's start", self.core.declared())));
+                return Err(refuse(format!(
+                    "{} slots are declared already: an image is a launcher's start",
+                    self.core.declared()
+                )));
             }
             #[cfg(target_arch = "aarch64")]
             let arch = wire::Arch::Aarch64;
             #[cfg(target_arch = "x86_64")]
             let arch = wire::Arch::X86_64;
             #[cfg(target_os = "macos")]
-        let os = wire::Os::Macos;
-        #[cfg(target_os = "linux")]
-        let os = wire::Os::Linux;
-        if (image.arch, image.os, image.page) != (arch, os, wide(page)) {
-            return Err(refuse(format!(
-                "made for {:?} on {:?} in pages of {}, and this launcher is {arch:?} on {os:?} in pages of {page}",
-                image.arch, image.os, image.page
-            )));
-        }
-        let geometry = image.geometry;
-        if (geometry.thunks, geometry.thunk, geometry.area) != (wide(self.thunks), wide(THUNK), wide(self.area)) {
-            return Err(refuse(format!(
-                "made for a mapping whose thunks are at {} ({} bytes each) and whose area is at \
-                 {}, and this launcher's are at {} ({THUNK} bytes each) and {}",
-                geometry.thunks, geometry.thunk, geometry.area, self.thunks, self.area
-            )));
-        }
-        self.declare(image.slots)?;
-        let base = wide(self.base());
-        records.image(&mut image, self.place(), base).map_err(refuse)?;
-        if !image.bodies.is_empty() {
-            // The image's own transaction: the daemon numbers its edits from 1.
-            let txn = Txn(0);
-            self.binds.clear();
-            { 
-                self.binds.extend(image.bodies.iter().map(|body| blaze_launch::Bind {
-                    slot: body.slot,
-                    len: body.len,
-                    align: u64::from(body.align),
-                    tier: body.tier,
-                    code: body.code,
-                }));
+            let os = wire::Os::Macos;
+            #[cfg(target_os = "linux")]
+            let os = wire::Os::Linux;
+            if (image.arch, image.os, image.page) != (arch, os, wide(page)) {
+                return Err(refuse(format!(
+                    "made for {:?} on {:?} in pages of {}, and this launcher is {arch:?} on {os:?} in pages of {page}",
+                    image.arch, image.os, image.page
+                )));
             }
-            self.out.clear();
-            self.core.stage(&Edit { txn, binds: self.binds.as_slice(), together: false }, &mut self.out)?;
-            for write in self.out.as_slice().iter() {
-                let Write::Place { bind, range } = *write else {
-                    return Err(Error::Write { during: "stage of an image", write: *write });
-                };
-                let body = image.bodies.get(bind as usize)
-                    .ok_or(Error::Write { during: "stage of an image", write: *write })?;
-                if (range.at, range.len) != (body.at, body.len) {
-                    return Err(refuse(format!(
-                        "`{}` is at {} of the area in the image ({} bytes), and this launcher's \
+            let geometry = image.geometry;
+            if (geometry.thunks, geometry.thunk, geometry.area)
+                != (wide(self.thunks), wide(THUNK), wide(self.area))
+            {
+                return Err(refuse(format!(
+                    "made for a mapping whose thunks are at {} ({} bytes each) and whose area is at \
+                 {}, and this launcher's are at {} ({THUNK} bytes each) and {}",
+                    geometry.thunks, geometry.thunk, geometry.area, self.thunks, self.area
+                )));
+            }
+            self.declare(image.slots)?;
+            let base = wide(self.base());
+            records.image(&mut image, self.place(), base).map_err(refuse)?;
+            if !image.bodies.is_empty() {
+                // The image's own transaction: the daemon numbers its edits from 1.
+                let txn = Txn(0);
+                self.binds.clear();
+                {
+                    self.binds.extend(image.bodies.iter().map(|body| blaze_launch::Bind {
+                        slot: body.slot,
+                        len: body.len,
+                        align: u64::from(body.align),
+                        tier: body.tier,
+                        code: body.code,
+                    }));
+                }
+                self.out.clear();
+                self.core.stage(
+                    &Edit { txn, binds: self.binds.as_slice(), together: false },
+                    &mut self.out,
+                )?;
+                for write in self.out.as_slice().iter() {
+                    let Write::Place { bind, range } = *write else {
+                        return Err(Error::Write { during: "stage of an image", write: *write });
+                    };
+                    let body = image
+                        .bodies
+                        .get(bind as usize)
+                        .ok_or(Error::Write { during: "stage of an image", write: *write })?;
+                    if (range.at, range.len) != (body.at, body.len) {
+                        return Err(refuse(format!(
+                            "`{}` is at {} of the area in the image ({} bytes), and this launcher's \
                          core puts it at {} ({} bytes)",
-                        body.name, body.at, body.len, range.at, range.len
-                    )));
+                            body.name, body.at, body.len, range.at, range.len
+                        )));
+                    }
+                }
+                // One write of every body, none of which a word names yet, and one barrier.
+                self.code.copy(self.area, &image.area)?;
+                self.code.settle()?;
+                for body in &image.bodies {
+                    records.placed(base + body.at, body.len).map_err(refuse)?;
+                }
+                self.out.clear();
+                self.core.commit(txn, &mut self.out)?;
+                self.switch("commit of an image", records)?;
+            }
+            let Some(entry) = self.thunk(image.entry) else {
+                return Err(refuse(format!(
+                    "its entry is slot {}, which is not declared",
+                    image.entry.0
+                )));
+            };
+            // alloc: the addresses of the program's initializer statics, once a process
+            let addresses = Vec::try_with_capacity(image.inits.len())
+                .map_err(|why| refuse(format!("initializer addresses: {why}")))?;
+            let mut inits = addresses;
+            for number in &image.inits {
+                match records.static_at(*number) {
+                    Some(address) => inits.push(address),
+                    None => {
+                        return Err(refuse(format!(
+                            "static {number} is an initializer and has no address here"
+                        )));
+                    }
                 }
             }
-            // One write of every body, none of which a word names yet, and one barrier.
-            self.code.copy(self.area, &image.area)?;
-            self.code.settle()?;
-            for body in &image.bodies {
-                records.placed(base + body.at, body.len).map_err(refuse)?;
-            }
-            self.out.clear();
-            self.core.commit(txn, &mut self.out)?;
-            self.switch("commit of an image", records)?;
-        }
-        let Some(entry) = self.thunk(image.entry) else {
-            return Err(refuse(format!("its entry is slot {}, which is not declared", image.entry.0)));
-        };
-        // alloc: the addresses of the program's initializer statics, once a process
-        let addresses = Vec::try_with_capacity(image.inits.len())
-            .map_err(|why| refuse(format!("initializer addresses: {why}")))?;
-        let mut inits = addresses;
-        for number in &image.inits {
-            match records.static_at(*number) {
-                Some(address) => inits.push(address),
-                None => return Err(refuse(format!("static {number} is an initializer and has no address here"))),
-            }
-        }
-        Ok((entry, inits))
+            Ok((entry, inits))
         }
     }
 
@@ -700,37 +732,48 @@ impl Driver {
         for &write in self.out.as_slice().iter() {
             match write {
                 Write::Place { bind, range } => {
-                    let bind = binds.get(bind as usize)
-                        .ok_or(Error::Write { during: "stage", write })?;
+                    let bind =
+                        binds.get(bind as usize).ok_or(Error::Write { during: "stage", write })?;
                     let slot = bind.slot;
                     let place = Place { at: base + range.at, words, thunks, slots };
                     self.scratch.clear();
-                    records
-                        .code(bind, place, &mut self.scratch)
-                        .map_err(|why| Error::Record { txn, slot, why })?;
+                    records.code(bind, place, &mut self.scratch).map_err(|why| Error::Record {
+                        txn,
+                        slot,
+                        why,
+                    })?;
                     let got = wide(self.scratch.len());
                     if got != range.len {
                         return Err(Error::Length { txn, slot, said: range.len, got });
                     }
-                    self.code.copy(self.area + usize::from_ne_bytes(range.at.to_ne_bytes()), &self.scratch)?;
-                    records
-                        .placed(base + range.at, range.len)
-                        .map_err(|why| Error::Record { txn, slot, why })?;
+                    self.code.copy(
+                        self.area + usize::from_ne_bytes(range.at.to_ne_bytes()),
+                        &self.scratch,
+                    )?;
+                    records.placed(base + range.at, range.len).map_err(|why| Error::Record {
+                        txn,
+                        slot,
+                        why,
+                    })?;
                 }
                 // The flag, clear. The area's offsets are never used twice, so the bytes are
                 // the zeroes the mapping began with; they are written all the same, so the
                 // gate does not rest on that.
                 Write::Gate { range, .. } => {
-                    self.code.copy(self.area + usize::from_ne_bytes(range.at.to_ne_bytes()), &[0; 8])?;
+                    self.code
+                        .copy(self.area + usize::from_ne_bytes(range.at.to_ne_bytes()), &[0; 8])?;
                 }
                 Write::GateEntry { gate, entry, old, new } => {
                     let offset = gate.at + GATE_HEAD + u64::from(entry) * GATE_ENTRY;
-                    let slot = binds.get(entry as usize)
-                        .ok_or(Error::Write { during: "stage", write })?.slot;
+                    let slot = binds
+                        .get(entry as usize)
+                        .ok_or(Error::Write { during: "stage", write })?
+                        .slot;
                     let old = wide(self.address(slot, old));
                     let code = arch::gate_entry(base + offset, base + gate.at, old, base + new.at)
                         .map_err(Error::Reach)?;
-                    self.code.copy(self.area + usize::from_ne_bytes(offset.to_ne_bytes()), &code)?;
+                    self.code
+                        .copy(self.area + usize::from_ne_bytes(offset.to_ne_bytes()), &code)?;
                 }
                 write @ (Write::Slot { .. }
                 | Write::Commit { .. }
@@ -760,12 +803,16 @@ impl Driver {
                     let address = wide(self.address(slot, to));
                     self.code.store((slot.0 as usize) * 8, address)?;
                     if matches!(to, Target::Body(_)) {
-                        if let Some(entry) = self.initial_targets.as_mut_slice().get_mut(slot.0 as usize) {
+                        if let Some(entry) =
+                            self.initial_targets.as_mut_slice().get_mut(slot.0 as usize)
+                        {
                             *entry = None;
                         }
                     }
                 }
-                Write::Commit { gate } => self.code.store(self.area + usize::from_ne_bytes(gate.at.to_ne_bytes()), 1)?,
+                Write::Commit { gate } => {
+                    self.code.store(self.area + usize::from_ne_bytes(gate.at.to_ne_bytes()), 1)?
+                }
                 Write::Epoch { epoch } => self.shared.epoch.store(epoch, Ordering::SeqCst),
                 // Its unwind entry and its name go: no thread is in it, so no unwinder or
                 // backtrace can ask for them any more.

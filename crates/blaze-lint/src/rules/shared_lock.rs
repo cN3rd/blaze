@@ -12,9 +12,8 @@ use crate::engine::K;
 use crate::rules::scope_track::{is_locally_allowed, matching_angle_close, path_start};
 use crate::rules::{Kind, Module, Sink, View};
 use crate::sequences::{
-    W_AS, W_ENUM, W_FN, W_LET, W_LOCK, W_LOCK_TYPE, W_MOD, W_MUT,
-    W_READ, W_STRUCT, W_TRAIT, W_TRY_LOCK, W_TRY_READ,
-    W_TRY_WRITE, W_TYPE, W_UNION, W_WRITE,
+    W_AS, W_ENUM, W_FN, W_LET, W_LOCK, W_LOCK_TYPE, W_MOD, W_MUT, W_READ, W_STRUCT, W_TRAIT,
+    W_TRY_LOCK, W_TRY_READ, W_TRY_WRITE, W_TYPE, W_UNION, W_WRITE,
 };
 use crate::{Rule, Template, TestBits};
 
@@ -169,11 +168,8 @@ fn check_method_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word: u16
         return;
     }
     let Some(recv) = view.ident(i - 2) else { return };
-    let matched = if is_mutex_method {
-        is_lock_receiver_name(recv)
-    } else {
-        is_rwlock_receiver_name(recv)
-    };
+    let matched =
+        if is_mutex_method { is_lock_receiver_name(recv) } else { is_rwlock_receiver_name(recv) };
     if !matched {
         return;
     }
@@ -187,8 +183,21 @@ fn check_method_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word: u16
 fn is_file_shaped_receiver(name: &str) -> bool {
     matches!(
         name,
-        "file" | "f" | "fd" | "flock" | "lock_file" | "lockfile" | "file_lock" | "dir_lock"
-            | "path_lock" | "pid_file" | "dir" | "reader" | "writer" | "stream" | "socket"
+        "file"
+            | "f"
+            | "fd"
+            | "flock"
+            | "lock_file"
+            | "lockfile"
+            | "file_lock"
+            | "dir_lock"
+            | "path_lock"
+            | "pid_file"
+            | "dir"
+            | "reader"
+            | "writer"
+            | "stream"
+            | "socket"
     ) || name.ends_with("_file")
         || name.ends_with("_fd")
         || name.ends_with("_file_lock")
@@ -202,8 +211,16 @@ fn is_lock_receiver_name(name: &str) -> bool {
     }
     matches!(
         name,
-        "mu" | "mtx" | "mutex" | "lock" | "rwlock" | "rw_lock" | "spinlock" | "spin_lock"
-            | "shared_lock" | "state_lock" | "inner_lock"
+        "mu" | "mtx"
+            | "mutex"
+            | "lock"
+            | "rwlock"
+            | "rw_lock"
+            | "spinlock"
+            | "spin_lock"
+            | "shared_lock"
+            | "state_lock"
+            | "inner_lock"
     ) || name.ends_with("_mu")
         || name.ends_with("_mtx")
         || name.ends_with("_mutex")
@@ -330,7 +347,9 @@ fn lock_span(view: &View<'_, '_>, i: usize) -> crate::Span {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, kinds, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::SharedLock;
 
@@ -368,8 +387,13 @@ mod tests {
     #[test]
     fn flags_std_external_bstd_guards_custom_locks_and_lock_calls() {
         // Stdlib & external crate locks without double-firing on Arc<...>.
-        assert!(found(R, "fn f() { let _ = Mutex::new(0); }", FILE) == [("shared-lock", "Mutex::new")]);
-        assert!(found(R, "fn f() { let _ = RwLock::new(0); }", FILE) == [("shared-lock", "RwLock::new")]);
+        assert!(
+            found(R, "fn f() { let _ = Mutex::new(0); }", FILE) == [("shared-lock", "Mutex::new")]
+        );
+        assert!(
+            found(R, "fn f() { let _ = RwLock::new(0); }", FILE)
+                == [("shared-lock", "RwLock::new")]
+        );
         assert!(
             found(R, "fn f(m: Arc<Mutex<BTreeMap<K, V>>>) { let _ = m; }", FILE)
                 == [("shared-lock", "Arc<Mutex<BTreeMap<K, V>>>")]
@@ -404,7 +428,10 @@ mod tests {
         );
         assert!(
             found(R, "fn f(m: bstd::sync::Lock<T>, r: bstd::sync::RankedLock<T, R>) {}", FILE)
-                == [("shared-lock", "bstd::sync::Lock<T>"), ("shared-lock", "bstd::sync::RankedLock<T, R>")]
+                == [
+                    ("shared-lock", "bstd::sync::Lock<T>"),
+                    ("shared-lock", "bstd::sync::RankedLock<T, R>")
+                ]
         );
         assert!(
             found(R, "fn f() { let _ = blaze_core::lock::Lock::new(0); }", FILE)
@@ -412,20 +439,19 @@ mod tests {
         );
         assert!(
             found(R, "fn f(m: spin::Mutex<u32>, r: async_lock::RwLock<u32>) {}", FILE)
-                == [("shared-lock", "spin::Mutex<u32>"), ("shared-lock", "async_lock::RwLock<u32>")]
+                == [
+                    ("shared-lock", "spin::Mutex<u32>"),
+                    ("shared-lock", "async_lock::RwLock<u32>")
+                ]
         );
         assert!(
             found(R, "use std::sync::{Arc, Mutex, RwLock};", FILE)
                 == [("shared-lock", "Mutex"), ("shared-lock", "RwLock")]
         );
         assert!(
-            found(R, "use parking_lot::Mutex;", FILE)
-                == [("shared-lock", "parking_lot::Mutex")]
+            found(R, "use parking_lot::Mutex;", FILE) == [("shared-lock", "parking_lot::Mutex")]
         );
-        assert!(
-            found(R, "use bstd::sync::Lock;", FILE)
-                == [("shared-lock", "bstd::sync::Lock")]
-        );
+        assert!(found(R, "use bstd::sync::Lock;", FILE) == [("shared-lock", "bstd::sync::Lock")]);
         assert!(
             found(R, "fn f() { let _ = Arc::new(Mutex::new(1)); }", FILE)
                 == [("shared-lock", "Mutex::new")]
@@ -436,33 +462,48 @@ mod tests {
         );
 
         // SpinLock, RawMutex, RawRwLock, FairMutex, ReentrantMutex, Condvar.
-        assert!(found(R, "fn f() { let _ = SpinLock::new(0); }", FILE) == [("shared-lock", "SpinLock::new")]);
-        assert!(found(R, "fn f() { let _ = Condvar::new(); }", FILE) == [("shared-lock", "Condvar::new")]);
         assert!(
-            found(R, "struct S { a: RawMutex, b: RawRwLock, c: FairMutex<u8>, d: ReentrantMutex<u8> }", FILE)
-                == [
-                    ("shared-lock", "RawMutex"),
-                    ("shared-lock", "RawRwLock"),
-                    ("shared-lock", "FairMutex<u8>"),
-                    ("shared-lock", "ReentrantMutex<u8>"),
-                ]
+            found(R, "fn f() { let _ = SpinLock::new(0); }", FILE)
+                == [("shared-lock", "SpinLock::new")]
+        );
+        assert!(
+            found(R, "fn f() { let _ = Condvar::new(); }", FILE)
+                == [("shared-lock", "Condvar::new")]
+        );
+        assert!(
+            found(
+                R,
+                "struct S { a: RawMutex, b: RawRwLock, c: FairMutex<u8>, d: ReentrantMutex<u8> }",
+                FILE
+            ) == [
+                ("shared-lock", "RawMutex"),
+                ("shared-lock", "RawRwLock"),
+                ("shared-lock", "FairMutex<u8>"),
+                ("shared-lock", "ReentrantMutex<u8>"),
+            ]
         );
 
         // Lock guards across std/parking_lot/blaze_core.
         assert!(
-            found(R, "fn f(g: MutexGuard<'_, u32>, r: RwLockReadGuard<'_, u32>, w: RwLockWriteGuard<'_, u32>) {}", FILE)
-                == [
-                    ("shared-lock", "MutexGuard<'_, u32>"),
-                    ("shared-lock", "RwLockReadGuard<'_, u32>"),
-                    ("shared-lock", "RwLockWriteGuard<'_, u32>"),
-                ]
+            found(
+                R,
+                "fn f(g: MutexGuard<'_, u32>, r: RwLockReadGuard<'_, u32>, w: RwLockWriteGuard<'_, u32>) {}",
+                FILE
+            ) == [
+                ("shared-lock", "MutexGuard<'_, u32>"),
+                ("shared-lock", "RwLockReadGuard<'_, u32>"),
+                ("shared-lock", "RwLockWriteGuard<'_, u32>"),
+            ]
         );
         assert!(
-            found(R, "fn f(g: blaze_core::lock::ReadGuard<'_, u32>, w: blaze_core::lock::WriteGuard<'_, u32>) {}", FILE)
-                == [
-                    ("shared-lock", "blaze_core::lock::ReadGuard<'_, u32>"),
-                    ("shared-lock", "blaze_core::lock::WriteGuard<'_, u32>"),
-                ]
+            found(
+                R,
+                "fn f(g: blaze_core::lock::ReadGuard<'_, u32>, w: blaze_core::lock::WriteGuard<'_, u32>) {}",
+                FILE
+            ) == [
+                ("shared-lock", "blaze_core::lock::ReadGuard<'_, u32>"),
+                ("shared-lock", "blaze_core::lock::WriteGuard<'_, u32>"),
+            ]
         );
 
         // Custom user lock structs & types (`struct MySpinLock`, `MyMutex<T>`, `TicketLock`).
@@ -494,8 +535,11 @@ mod tests {
                 == [("shared-lock", "mutex.lock()"), ("shared-lock", "mu.try_lock()")]
         );
         assert!(
-            found(R, "fn f(s: &State) { let _ = s.rw_lock.read(); let _ = s.rwlock.write(); }", FILE)
-                == [("shared-lock", "rw_lock.read()"), ("shared-lock", "rwlock.write()")]
+            found(
+                R,
+                "fn f(s: &State) { let _ = s.rw_lock.read(); let _ = s.rwlock.write(); }",
+                FILE
+            ) == [("shared-lock", "rw_lock.read()"), ("shared-lock", "rwlock.write()")]
         );
 
         // Actionable diagnostic message carries share-nothing replacements & allow hatch.
@@ -562,7 +606,10 @@ mod tests {
         assert!(found(R, partial, FILE) == [("shared-lock", "RwLock<u32>")]);
 
         // Test scope exemption check.
-        assert!(found(R, "fn f() { let _ = Mutex::new(0); }", Scope::file(TestBits::CFG, false, false)).is_empty());
+        assert!(
+            found(R, "fn f() { let _ = Mutex::new(0); }", Scope::file(TestBits::CFG, false, false))
+                .is_empty()
+        );
         assert!(kinds(R, "fn f() { let _ = Mutex::new(0); }") == ["shared-lock"]);
     }
 }

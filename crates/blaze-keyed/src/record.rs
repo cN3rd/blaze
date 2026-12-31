@@ -24,7 +24,6 @@
 //! | `10` | the [`FactKind`] byte ([`kind_of`]): whether the owner's surface or one of its bodies makes it |
 //! | `11..32` | the hash of the kind, the subject's stable id and the object ([`fact_id`]) |
 
-
 use alloc::vec::Vec;
 use core::{fmt, mem::offset_of};
 
@@ -692,11 +691,7 @@ impl<'a> PlanView<'a> {
 }
 
 /// The bytes of a plan's payload, in `alloc`. Floor: one copy of its parts.
-pub fn write_plan_payload(
-    edges: &[PlanEdge],
-    args: &[u8],
-    describe: &[u8],
-) -> Vec<u8> {
+pub fn write_plan_payload(edges: &[PlanEdge], args: &[u8], describe: &[u8]) -> Vec<u8> {
     let mut out =
         Writer::new(WriterOpts { schema: PlanPayload::SCHEMA, alloc: Own, capacity: None });
     let edges_at = out.push_slice(edges);
@@ -1398,10 +1393,7 @@ pub fn write_read<K: Kind<Root = Traced>>(
 }
 
 /// An [`Opaque`] record of kind `K`, written into `alloc`.
-pub fn write_opaque<K: Kind<Root = Opaque>>(
-    key: &Key<K>,
-    payload: &[u8],
-) -> Vec<u8> {
+pub fn write_opaque<K: Kind<Root = Opaque>>(key: &Key<K>, payload: &[u8]) -> Vec<u8> {
     let mut out = Writer::new(WriterOpts { schema: Opaque::SCHEMA, alloc: Own, capacity: None });
     // Aligned as a buffer is: a payload that is itself a blaze-format buffer (a surface's
     // sections, a file image) is opened in place, where the record is mapped.
@@ -1470,9 +1462,7 @@ fn hash_u32s(hasher: &mut Hasher, values: &[u32]) {
 }
 
 /// A chunk, filed by content: its address and its bytes in `alloc`. Floor: one pass over its parts.
-pub fn write_chunk(
-    parts: &ChunkParts<'_>,
-) -> Result<(Key<UnitChunk>, Vec<u8>), RecordError> {
+pub fn write_chunk(parts: &ChunkParts<'_>) -> Result<(Key<UnitChunk>, Vec<u8>), RecordError> {
     let mut hasher = Hasher::new("blaze-keyed unit chunk");
     hasher.id(&parts.unit).id(&parts.file).update(&wide(parts.entries.len()).to_le_bytes());
     for (at, entry) in parts.entries.iter().enumerate() {
@@ -1657,17 +1647,15 @@ mod tests {
             pad: 1,
             pad2: 0,
         };
-        let result = write_chunk(
-            &ChunkParts {
-                unit: id,
-                file: id,
-                entries: &[entry],
-                shapes: &[],
-                dictionary: &[],
-                postings: &[],
-                posting_at: &[0],
-            },
-        );
+        let result = write_chunk(&ChunkParts {
+            unit: id,
+            file: id,
+            entries: &[entry],
+            shapes: &[],
+            dictionary: &[],
+            postings: &[],
+            posting_at: &[0],
+        });
         assert!(matches!(
             result,
             Err(RecordError::Malformed { at: 0, what: "chunk entry padding" })
@@ -1678,21 +1666,19 @@ mod tests {
     fn padding_cannot_change_manifest_bytes_under_one_address() {
         let id = ContentId([1; 32]);
         let file = FileChunk { file: id, chunk: id, keys: id, items: 0, pad: 1 };
-        let result = write_manifest(
-            &ManifestParts {
-                key: Key::from_id(id),
-                surface_key: id,
-                surface: id,
-                surface_result: id,
-                files: &[file],
-                dictionary: &[],
-                readers: &[],
-                reader_at: &[0],
-                surface_shape: &[],
-                made: &[],
-                makers: &[],
-            },
-        );
+        let result = write_manifest(&ManifestParts {
+            key: Key::from_id(id),
+            surface_key: id,
+            surface: id,
+            surface_result: id,
+            files: &[file],
+            dictionary: &[],
+            readers: &[],
+            reader_at: &[0],
+            surface_shape: &[],
+            made: &[],
+            makers: &[],
+        });
         assert!(matches!(
             result,
             Err(RecordError::Malformed { at: 0, what: "manifest file padding" })

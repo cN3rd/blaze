@@ -15,13 +15,16 @@
 
 use core::fmt::Display;
 
-use blaze_build_script::{
-    fact_pins::{self, CLANG_GUEST_DIR, FactPinsError, OwnedPins, SYSTEM_VERSION_PLIST, UserlandError},
-    facts,
-    };use blaze_pins::CLANG_JSON;
-use blaze_ids::ContentId;
-use std::string::String as CapString;
 use blaze_build_script::record::Digest;
+use blaze_build_script::{
+    fact_pins::{
+        self, CLANG_GUEST_DIR, FactPinsError, OwnedPins, SYSTEM_VERSION_PLIST, UserlandError,
+    },
+    facts,
+};
+use blaze_ids::ContentId;
+use blaze_pins::CLANG_JSON;
+use std::string::String as CapString;
 
 use crate::{
     script_sandbox::{Tree, answer_now},
@@ -66,32 +69,64 @@ impl core::fmt::Debug for UserlandText {
 #[derive(Debug)]
 pub enum CommandPinsError {
     /// The userland's version file could not be read.
-    ReadUserland { path: &'static str, error: std::io::Error },
+    ReadUserland {
+        path: &'static str,
+        error: std::io::Error,
+    },
     /// `uname` failed, or its release is not UTF-8 (`error` is then `InvalidData`).
-    KernelRelease { error: std::io::Error },
+    KernelRelease {
+        error: std::io::Error,
+    },
     /// The userland's text declares no userland ([`UserlandError`], owned).
-    NoUserlandKey { key: &'static str },
-    MalformedUserland { what: &'static str, text: String },
+    NoUserlandKey {
+        key: &'static str,
+    },
+    MalformedUserland {
+        what: &'static str,
+        text: String,
+    },
     /// The clang pin table cannot give `clang --version` ([`FactPinsError`], owned).
-    ClangPin { field: &'static str },
-    VersionMismatch { pinned: String },
-    NoTriple { target: String },
+    ClangPin {
+        field: &'static str,
+    },
+    VersionMismatch {
+        pinned: String,
+    },
+    NoTriple {
+        target: String,
+    },
 }
 
 impl core::fmt::Display for CommandPinsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             CommandPinsError::ReadUserland { path, error } => {
-                write!(f, "{path}: {error}: the Apple userland is not declared, so the derived facts have no pins (brief P, rule 75)")
+                write!(
+                    f,
+                    "{path}: {error}: the Apple userland is not declared, so the derived facts have no pins (brief P, rule 75)"
+                )
             }
             CommandPinsError::KernelRelease { error } => {
-                write!(f, "the kernel's release (uname): {error}: the derived facts have no pins (brief P, rule 75)")
+                write!(
+                    f,
+                    "the kernel's release (uname): {error}: the derived facts have no pins (brief P, rule 75)"
+                )
             }
-            CommandPinsError::NoUserlandKey { key } => Display::fmt(&UserlandError::NoKey { key: *key }, f),
-            CommandPinsError::MalformedUserland { what, text } => Display::fmt(&UserlandError::Malformed { what: *what, text: text.as_str() }, f),
-            CommandPinsError::ClangPin { field } => Display::fmt(&FactPinsError::Pin { field: *field }, f),
-            CommandPinsError::VersionMismatch { pinned } => Display::fmt(&FactPinsError::VersionMismatch { pinned: pinned.as_str() }, f),
-            CommandPinsError::NoTriple { target } => Display::fmt(&FactPinsError::NoTriple { target: target.as_str() }, f),
+            CommandPinsError::NoUserlandKey { key } => {
+                Display::fmt(&UserlandError::NoKey { key: *key }, f)
+            }
+            CommandPinsError::MalformedUserland { what, text } => {
+                Display::fmt(&UserlandError::Malformed { what: *what, text: text.as_str() }, f)
+            }
+            CommandPinsError::ClangPin { field } => {
+                Display::fmt(&FactPinsError::Pin { field: *field }, f)
+            }
+            CommandPinsError::VersionMismatch { pinned } => {
+                Display::fmt(&FactPinsError::VersionMismatch { pinned: pinned.as_str() }, f)
+            }
+            CommandPinsError::NoTriple { target } => {
+                Display::fmt(&FactPinsError::NoTriple { target: target.as_str() }, f)
+            }
         }
     }
 }
@@ -99,15 +134,21 @@ impl core::fmt::Display for CommandPinsError {
 fn owned_userland(error: UserlandError<'_>) -> CommandPinsError {
     match error {
         UserlandError::NoKey { key } => CommandPinsError::NoUserlandKey { key },
-        UserlandError::Malformed { what, text } => CommandPinsError::MalformedUserland { what, text: String::from(text) },
+        UserlandError::Malformed { what, text } => {
+            CommandPinsError::MalformedUserland { what, text: String::from(text) }
+        }
     }
 }
 
 fn owned_pin(error: FactPinsError<'_>) -> CommandPinsError {
     match error {
         FactPinsError::Pin { field } => CommandPinsError::ClangPin { field },
-        FactPinsError::VersionMismatch { pinned } => CommandPinsError::VersionMismatch { pinned: String::from(pinned) },
-        FactPinsError::NoTriple { target } => CommandPinsError::NoTriple { target: String::from(target) },
+        FactPinsError::VersionMismatch { pinned } => {
+            CommandPinsError::VersionMismatch { pinned: String::from(pinned) }
+        }
+        FactPinsError::NoTriple { target } => {
+            CommandPinsError::NoTriple { target: String::from(target) }
+        }
     }
 }
 
@@ -116,23 +157,23 @@ fn owned_pin(error: FactPinsError<'_>) -> CommandPinsError {
 fn kernel_release() -> Result<CapString, CommandPinsError> {
     let name = rustix::system::uname();
     let bytes = name.release().to_bytes();
-    let text = core::str::from_utf8(&bytes)
-        .map_err(|error| CommandPinsError::KernelRelease { error: std::io::Error::new(std::io::ErrorKind::InvalidData, error) })?;
+    let text = core::str::from_utf8(&bytes).map_err(|error| CommandPinsError::KernelRelease {
+        error: std::io::Error::new(std::io::ErrorKind::InvalidData, error),
+    })?;
     Ok(CapString::from(text))
 }
 
 /// The kernel's release: `uname` is Unix-only (used only for Apple userland pins).
 #[cfg(not(unix))]
 fn kernel_release<'a>() -> Result<CapString, CommandPinsError<'a>> {
-    Err(CommandPinsError::KernelRelease {
-        error: std::io::ErrorKind::Unsupported.into(),
-    })
+    Err(CommandPinsError::KernelRelease { error: std::io::ErrorKind::Unsupported.into() })
 }
 
 /// The host's Apple userland, read once by the command (the edge; rule 75): its
 /// `SystemVersion.plist` and kernel release. Nothing below the command reads the machine.
 pub(crate) fn read_apple_userland() -> Result<UserlandText, CommandPinsError> {
-    let read = std::fs::read_to_string(SYSTEM_VERSION_PLIST).map_err(|error| CommandPinsError::ReadUserland { path: SYSTEM_VERSION_PLIST, error })?;
+    let read = std::fs::read_to_string(SYSTEM_VERSION_PLIST)
+        .map_err(|error| CommandPinsError::ReadUserland { path: SYSTEM_VERSION_PLIST, error })?;
     let darwin_release = { kernel_release()? };
     let plist = { CapString::from(&read) };
     Ok(UserlandText { plist, darwin_release })
@@ -140,19 +181,22 @@ pub(crate) fn read_apple_userland() -> Result<UserlandText, CommandPinsError> {
 
 /// The spawn setting with the derived facts' pins for scripts whose guest is `host`, from the
 /// userland's `text` and the clang pin table ([`CLANG_JSON`], at `pins/clang.json`).
-pub(crate) fn pinned_setting(host: &str, text: &UserlandText) -> Result<SpawnSetting, CommandPinsError> {
+pub(crate) fn pinned_setting(
+    host: &str,
+    text: &UserlandText,
+) -> Result<SpawnSetting, CommandPinsError> {
     let userland = fact_pins::apple_userland(text.plist.as_str(), text.darwin_release.as_str())
-        .map_err(|e| { owned_userland(e) })?;
+        .map_err(|e| owned_userland(e))?;
     let pins = fact_pins::fact_pins(CLANG_JSON, host, &userland, CLANG_GUEST_DIR)
-        .map_err(|e| { owned_pin(e) })?;
+        .map_err(|e| owned_pin(e))?;
     Ok(SpawnSetting::facts_only(FactPins::from_owned(&pins)))
 }
 
 /// The spawn setting with the derived facts' pins for Linux scripts whose guest is `host`, from
 /// the clang pin table ([`CLANG_JSON`], at `pins/clang.json`).
 pub fn linux_pinned_setting(host: &str) -> Result<SpawnSetting, CommandPinsError> {
-    let pins = fact_pins::linux_fact_pins(CLANG_JSON, host, CLANG_GUEST_DIR)
-        .map_err(|e| { owned_pin(e) })?;
+    let pins =
+        fact_pins::linux_fact_pins(CLANG_JSON, host, CLANG_GUEST_DIR).map_err(|e| owned_pin(e))?;
     Ok(SpawnSetting::facts_only(FactPins::from_owned(&pins)))
 }
 
@@ -250,7 +294,11 @@ fn fact_now_pinned(subject: &str, pins: Option<&FactPins>) -> FactNow {
     };
     let Some(fact) = question else { return FactNow::Answer(None) };
     match facts::answer(&fact, &pins.as_pins()) {
-        Ok(answer) => FactNow::Answer(Some(reply_digest(answer.code, answer.stdout.as_bytes(), answer.stderr.as_bytes()))),
+        Ok(answer) => FactNow::Answer(Some(reply_digest(
+            answer.code,
+            answer.stdout.as_bytes(),
+            answer.stderr.as_bytes(),
+        ))),
         Err(_) => FactNow::Answer(None),
     }
 }
@@ -266,7 +314,9 @@ pub fn fact_now(subject: &str, pins: Option<&FactPins>) -> FactNow {
 /// out now, which passes over that read list.
 pub fn read_now(tree: &Tree, subject: &str, pins: Option<&FactPins>) -> Option<Digest> {
     match fact_now(subject, pins) {
-        FactNow::NotAFact => answer_now(tree, subject).ok().map(|now| now.map_or(Digest::Nothing, Digest::Is)),
+        FactNow::NotAFact => {
+            answer_now(tree, subject).ok().map(|now| now.map_or(Digest::Nothing, Digest::Is))
+        }
         FactNow::NoPins => None,
         FactNow::Answer(now) => Some(now.map_or(Digest::Nothing, Digest::Is)),
     }

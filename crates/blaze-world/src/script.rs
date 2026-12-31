@@ -11,8 +11,8 @@
 
 use core::fmt;
 
-use blaze_build_script::outputs::{OutputsRef, RecordError};
 use alloc::vec::Vec;
+use blaze_build_script::outputs::{OutputsRef, RecordError};
 use blaze_scope::resolve::CrateInput;
 use blaze_unit_graph::UnitId;
 
@@ -21,9 +21,13 @@ use blaze_unit_graph::UnitId;
 /// each once, and the record as [`CrateInput::script`]. The key stays the input's own: a
 /// script's output is a read of the task (its `Script` record and out in the read list),
 /// never part of a crate's key. The cfg lives in `alloc`.
-pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, storage: &'w crate::WorldStorage) -> CrateInput<'w> {
+pub fn joined<'w>(
+    input: &CrateInput<'w>,
+    outputs: OutputsRef<'w>,
+    storage: &'w crate::WorldStorage,
+) -> CrateInput<'w> {
     let mut cfg = Vec::new();
-    { 
+    {
         cfg.extend_from_slice(input.cfg);
         cfg.extend(outputs.cfgs());
     }
@@ -38,7 +42,12 @@ pub fn joined<'w>(input: &CrateInput<'w>, outputs: OutputsRef<'w>, storage: &'w 
 /// `CrateScope` job that reads its run all name a run by it, so two units with one crate key
 /// cannot name two runs. `features` as the list holds them (sorted, each once). The bytes
 /// hashed live in `alloc` for the call.
-pub fn script_subject(package: &str, version: &str, side: crate::Side, features: &[&str]) -> blaze_ids::id::ContentId {
+pub fn script_subject(
+    package: &str,
+    version: &str,
+    side: crate::Side,
+    features: &[&str],
+) -> blaze_ids::id::ContentId {
     let mut bytes = Vec::new();
     let mut put = |part: &[u8]| {
         bytes.extend_from_slice(&crate::len_bytes(part.len()));
@@ -80,19 +89,28 @@ impl fmt::Display for ScriptRecordsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ScriptRecordsError::NotARecord { unit, why } => {
-                write!(f, "the build-script outputs given for unit {} are not an outputs record: {why:?}", unit.0)
+                write!(
+                    f,
+                    "the build-script outputs given for unit {} are not an outputs record: {why:?}",
+                    unit.0
+                )
             }
-            ScriptRecordsError::Twice { unit } => write!(f, "unit {} was given two build-script outputs records", unit.0),
+            ScriptRecordsError::Twice { unit } => {
+                write!(f, "unit {} was given two build-script outputs records", unit.0)
+            }
         }
     }
 }
 
 impl<'w> ScriptRecords<'w> {
     /// Each `(served unit, record bytes)` opened.
-    pub fn new(records: impl IntoIterator<Item = (UnitId, &'w [u8])>) -> Result<ScriptRecords<'w>, ScriptRecordsError> {
+    pub fn new(
+        records: impl IntoIterator<Item = (UnitId, &'w [u8])>,
+    ) -> Result<ScriptRecords<'w>, ScriptRecordsError> {
         let mut served = Vec::new();
         for (unit, bytes) in records {
-            let outputs = OutputsRef::open(bytes).map_err(|why| ScriptRecordsError::NotARecord { unit, why })?;
+            let outputs = OutputsRef::open(bytes)
+                .map_err(|why| ScriptRecordsError::NotARecord { unit, why })?;
             served.push(Served { unit, outputs });
         }
         served.sort_unstable_by_key(|s| s.unit);
@@ -113,7 +131,10 @@ impl<'w> ScriptRecords<'w> {
     /// These records with their stored files read from `area` (`OutputsRef::with_area`): an
     /// `include!` of one reads it there, and a missing area or file is the reader's typed
     /// `StoredError`, never an empty file.
-    pub fn with_area(mut self, area: &'w dyn blaze_build_script::outputs::StoredBytes) -> ScriptRecords<'w> {
+    pub fn with_area(
+        mut self,
+        area: &'w dyn blaze_build_script::outputs::StoredBytes,
+    ) -> ScriptRecords<'w> {
         for served in self.served.iter_mut() {
             served.outputs = served.outputs.with_area(area);
         }

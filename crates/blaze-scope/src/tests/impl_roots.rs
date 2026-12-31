@@ -42,20 +42,36 @@ fn an_impl_of_another_crates_dollar_crate_trait_is_filed_under_it() {
     let names = resolved(&crates, &TEXTS);
     let key_of = |krate: usize, name: &'static str| {
         names
-            .item_at(names.root(krate), Namespace::Types, Written { kind: PathKind::Plain, segments: &[name] })
+            .item_at(
+                names.root(krate),
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &[name] },
+            )
             .unwrap_or_else(|e| panic!("crate {krate} binds `{name}`: {e}"))
             .def
             .key
     };
     let (a_tr, c_tr, s) = (key_of(0, "Tr"), key_of(1, "Tr"), key_of(1, "S"));
     let erased = crate::resolve::ScopeStorage::default();
-    let bytes = encode_with(names.krate(1), &names).unwrap_or_else(|e| panic!("c's items record: {e:?}"));
-    let record = ItemsRecord::open(aligned(&bytes, &erased)).unwrap_or_else(|e| panic!("open c's record: {e:?}"));
+    let bytes =
+        encode_with(names.krate(1), &names).unwrap_or_else(|e| panic!("c's items record: {e:?}"));
+    let record = ItemsRecord::open(aligned(&bytes, &erased))
+        .unwrap_or_else(|e| panic!("open c's record: {e:?}"));
     let row = (0..record.impls())
         .filter_map(|i| record.impl_at(i).unwrap_or_else(|e| panic!("impl row {i}: {e:?}")))
         .find(|row| row.has_trait)
         .unwrap_or_else(|| panic!("c's record has no trait impl row"));
-    assert_eq!(row.trait_root, Some(names.krate(0).key), "the row keeps a's root; its trait path is {:?}", row.trait_path);
-    let filed = |tr| record.bucket(&BucketKey::of_trait(tr, Head::Named(s))).unwrap_or_else(|e| panic!("bucket: {e:?}")).len();
+    assert_eq!(
+        row.trait_root,
+        Some(names.krate(0).key),
+        "the row keeps a's root; its trait path is {:?}",
+        row.trait_path
+    );
+    let filed = |tr| {
+        record
+            .bucket(&BucketKey::of_trait(tr, Head::Named(s)))
+            .unwrap_or_else(|e| panic!("bucket: {e:?}"))
+            .len()
+    };
     assert_eq!((filed(a_tr), filed(c_tr)), (1, 0), "S's impl is filed under a's `Tr`, not c's");
 }

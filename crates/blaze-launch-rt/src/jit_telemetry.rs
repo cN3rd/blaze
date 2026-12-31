@@ -181,11 +181,7 @@ pub struct JitTelemetryLog<const N: usize = DEFAULT_TELEMETRY_CAP> {
 impl<const N: usize> JitTelemetryLog<N> {
     /// Creates an empty bounded telemetry log.
     pub const fn new() -> Self {
-        Self {
-            records: [JitFnRecord::EMPTY; N],
-            len: 0,
-            dropped: 0,
-        }
+        Self { records: [JitFnRecord::EMPTY; N], len: 0, dropped: 0 }
     }
 
     /// Appends `rec` into the log; returns `false` and increments `dropped` if full.
@@ -507,8 +503,8 @@ impl JitTelemetryAccumulator {
             let pct_raw =
                 (u128::from(self.cold_waste_compile_ns) * 100) / u128::from(self.total_compile_ns);
             let pct = u8::try_from(pct_raw).unwrap_or(100);
-            let bps_raw =
-                (u128::from(self.cold_waste_compile_ns) * 10_000) / u128::from(self.total_compile_ns);
+            let bps_raw = (u128::from(self.cold_waste_compile_ns) * 10_000)
+                / u128::from(self.total_compile_ns);
             let alert =
                 u128::from(self.cold_waste_compile_ns) * 2 > u128::from(self.total_compile_ns);
             let mut bps = u32::try_from(bps_raw).unwrap_or(10_000);
@@ -709,11 +705,7 @@ impl JitTelemetryReport {
             write_sanitized_tab_field(frame.symbol.as_str(), out)?;
             write!(out, "\t{}\t{}\t", frame.tier.name(), frame.frame_bytes)?;
             write_bytes_as_kib(u64::from(frame.frame_bytes), out)?;
-            writeln!(
-                out,
-                "\t{}",
-                if frame.overflow_risk { "overflow_risk" } else { "ok" }
-            )?;
+            writeln!(out, "\t{}", if frame.overflow_risk { "overflow_risk" } else { "ok" })?;
         }
 
         Ok(())
@@ -739,11 +731,7 @@ impl JitTelemetryReport {
         if self.cold_waste_alert {
             out.write_str("\"\u{1f6a8} >50% of JIT compile time (")?;
             write_bps_as_pct(self.cold_waste_bps, out)?;
-            write!(
-                out,
-                "%) spent compiling {} cold/1-shot functions\"",
-                self.cold_waste_count
-            )?;
+            write!(out, "%) spent compiling {} cold/1-shot functions\"", self.cold_waste_count)?;
         } else {
             out.write_str("null")?;
         }
@@ -775,12 +763,7 @@ impl JitTelemetryReport {
             if i > 0 {
                 out.write_str(",")?;
             }
-            write!(
-                out,
-                "\"{}\":{}",
-                reason.name(),
-                self.bust_breakdown.count(*reason)
-            )?;
+            write!(out, "\"{}\":{}", reason.name(), self.bust_breakdown.count(*reason))?;
         }
 
         out.write_str("}},\"cold_waste\":[")?;
@@ -826,8 +809,7 @@ fn insert_top_cold_waste(
 ) {
     let pos = top.split_at(*len).0.partition_point(|prev| {
         prev.compile_ns > item.compile_ns
-            || (prev.compile_ns == item.compile_ns
-                && prev.symbol.as_str() <= item.symbol.as_str())
+            || (prev.compile_ns == item.compile_ns && prev.symbol.as_str() <= item.symbol.as_str())
     });
     let mut carry = item;
     for slot in top.iter_mut().take(*len + 1).skip(pos) {
@@ -932,12 +914,7 @@ pub fn is_trace_enabled() -> bool {
     }
     let detected = jit_env_enabled("BLAZE_JIT_TRACE");
     let next = if detected { TRACE_ON } else { TRACE_OFF };
-    _ = TRACE_STATE.compare_exchange(
-        TRACE_UNINIT,
-        next,
-        Ordering::Release,
-        Ordering::Relaxed,
-    );
+    _ = TRACE_STATE.compare_exchange(TRACE_UNINIT, next, Ordering::Release, Ordering::Relaxed);
     TRACE_STATE.load(Ordering::Acquire) == TRACE_ON
 }
 
@@ -1095,7 +1072,8 @@ pub fn flush_global_to_path(path_bytes: &[u8]) -> Result<usize, i32> {
         return Err(Errno::BUSY.raw_os_error());
     }
 
-    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let flags =
+        OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let file = match fs::open(path, flags, Mode::from_raw_mode(0o644)) {
         Ok(file) => file,
         Err(e) => {
@@ -1148,7 +1126,10 @@ pub fn flush_global_to_path(path_bytes: &[u8]) -> Result<usize, i32> {
                 }
                 let take = rest.len().min(space);
                 let (chunk, tail) = rest.split_at(take);
-                self.buf.get_mut(self.pos..self.pos + take).ok_or(fmt::Error)?.copy_from_slice(chunk);
+                self.buf
+                    .get_mut(self.pos..self.pos + take)
+                    .ok_or(fmt::Error)?
+                    .copy_from_slice(chunk);
                 self.pos += take;
                 rest = tail;
             }
@@ -1156,13 +1137,8 @@ pub fn flush_global_to_path(path_bytes: &[u8]) -> Result<usize, i32> {
         }
     }
 
-    let mut writer = BufferedFdWriter {
-        fd: file.as_fd(),
-        buf: [0u8; 512],
-        pos: 0,
-        written: 0,
-        err: None,
-    };
+    let mut writer =
+        BufferedFdWriter { fd: file.as_fd(), buf: [0u8; 512], pos: 0, written: 0, err: None };
     // SAFETY: `ptr` lives for the process lifetime and `GLOBAL_LOG_LOCK` serializes access.
     let fmt_res = unsafe { (*ptr).encode_tab_lines(&mut writer) };
     let flush_res = if fmt_res.is_ok() { writer.flush() } else { Ok(()) };
@@ -1394,9 +1370,7 @@ mod tests {
             BustReason::PgoTierUp,
         )));
         let mut special_wire = std::string::String::new();
-        special
-            .encode_tab_lines(&mut special_wire)
-            .expect("encode special");
+        special.encode_tab_lines(&mut special_wire).expect("encode special");
         special_wire.push_str("fn\tbad\ttier1\t1\t1\t1\t1\t0\tcold\textra_col\n");
         let special_decoded = JitTelemetryLog::<4>::decode_tab_lines(&special_wire);
         assert_eq!(special_decoded.records(), special.records());
@@ -1404,9 +1378,7 @@ mod tests {
         assert!(edge_report.cold_waste_alert);
         assert_eq!(edge_report.cold_waste_bps, 5_001);
         let mut edge_json = std::string::String::new();
-        edge_report
-            .render_json(&mut edge_json)
-            .expect("render edge json");
+        edge_report.render_json(&mut edge_json).expect("render edge json");
         assert!(edge_json.contains("50.01%"), "\n{edge_json}");
 
         // Control case: <=50% cold waste must NOT fire the 🚨 alert.
@@ -1435,9 +1407,7 @@ mod tests {
         assert_eq!(healthy_report.cold_waste_pct, 40);
         assert!(!healthy_report.cold_waste_alert);
         let mut healthy_tab = std::string::String::new();
-        healthy_report
-            .render_blaze_tab(&mut healthy_tab)
-            .expect("render healthy tab");
+        healthy_report.render_blaze_tab(&mut healthy_tab).expect("render healthy tab");
         assert!(!healthy_tab.contains("\u{1f6a8}"));
     }
 }

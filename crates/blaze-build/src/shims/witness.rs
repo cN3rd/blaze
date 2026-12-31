@@ -1,10 +1,9 @@
 //! Concrete ABI entry for a function compiled with erased value witnesses.
 
 use super::{
-    Abi, AdtKind, Adts, BlockKind, BuildError, Built, CapVec, Conv, Ext, Flags, FnSig,
-    Instance, IntCond, ItemKey, LayoutId, MemAttrs, Op, PNode, PTy, Pass, RefKind, ShimCx, SlotKind,
-    Subst, Tail, TrapKind, Ty, Value, Variadic, VtableRef, abi, ground, read_discriminant,
-    shim_scratch,
+    Abi, AdtKind, Adts, BlockKind, BuildError, Built, CapVec, Conv, Ext, Flags, FnSig, Instance,
+    IntCond, ItemKey, LayoutId, MemAttrs, Op, PNode, PTy, Pass, RefKind, ShimCx, SlotKind, Subst,
+    Tail, TrapKind, Ty, Value, Variadic, VtableRef, abi, ground, read_discriminant, shim_scratch,
 };
 use crate::layout::ReprAttrs;
 use blaze_lir::func::{FnAttrs, ParamKind};
@@ -52,13 +51,7 @@ impl ShimCx<'_, '_, '_> {
         concrete: PTy,
         erased_args: &[PTy],
     ) -> Result<Adapt, BuildError> {
-        let erased = ground(
-            types,
-            ty,
-            erased_args,
-            self.subst.ground,
-            self.adts.facts(),
-        )?;
+        let erased = ground(types, ty, erased_args, self.subst.ground, self.adts.facts())?;
         if concrete == erased {
             return Ok(Adapt::Unchanged);
         }
@@ -77,13 +70,9 @@ impl ShimCx<'_, '_, '_> {
             return self.witness_same_layout(concrete, erased);
         }
         let mut erased_args = CapVec::new();
-        { 
+        {
             erased_args.extend_from_slice(
-                self.subst
-                    .ground
-                    .view()
-                    .list(args)
-                    .map_err(BuildError::Erasure)?,
+                self.subst.ground.view().list(args).map_err(BuildError::Erasure)?,
             );
         }
         let mut payload_info = [(false, false, None); 2];
@@ -150,26 +139,19 @@ impl ShimCx<'_, '_, '_> {
             return Err(self.malformed("a witness enum without a concrete ADT"));
         };
         let mut concrete_args = CapVec::new();
-        { 
+        {
             concrete_args.extend_from_slice(
-                self.subst
-                    .ground
-                    .view()
-                    .list(args)
-                    .map_err(BuildError::Erasure)?,
+                self.subst.ground.view().list(args).map_err(BuildError::Erasure)?,
             );
         }
         let layout = self.layout(concrete)?;
         let mut payloads = [Payload { size: 0, align: 0, offset: 0 }; 2];
-        for (index, ((_, _, field), payload)) in (0u32..).zip(payload_info.into_iter().zip(&mut payloads)) {
+        for (index, ((_, _, field), payload)) in
+            (0u32..).zip(payload_info.into_iter().zip(&mut payloads))
+        {
             let Some(field) = field else { continue };
-            let ty = ground(
-                adt.types,
-                field,
-                &concrete_args,
-                self.subst.ground,
-                self.adts.facts(),
-            )?;
+            let ty =
+                ground(adt.types, field, &concrete_args, self.subst.ground, self.adts.facts())?;
             let id = self.layout(ty)?;
             let row = self.layouts.get(id);
             let size = u32::try_from(row.size)
@@ -285,7 +267,9 @@ impl ShimCx<'_, '_, '_> {
 
     fn witness_table(&mut self, table: VtableRef) -> Result<Value, BuildError> {
         let hash = crate::instance::hash_vtable_ref(table);
-        let place = if let Some(place) = self.vtable_slots.find_by(&self.vtables, hash, |&old| old == table) {
+        let place = if let Some(place) =
+            self.vtable_slots.find_by(&self.vtables, hash, |&old| old == table)
+        {
             place
         } else {
             let place = self.vtables.len();
@@ -323,13 +307,9 @@ impl ShimCx<'_, '_, '_> {
             });
         }
         let mut erased_args = CapVec::new();
-        { 
+        {
             erased_args.extend_from_slice(
-                self.subst
-                    .ground
-                    .view()
-                    .list(erased.erased_args)
-                    .map_err(BuildError::Erasure)?,
+                self.subst.ground.view().list(erased.erased_args).map_err(BuildError::Erasure)?,
             );
         }
         let mut inputs = shim_scratch(sig.inputs.len());
@@ -340,7 +320,7 @@ impl ShimCx<'_, '_, '_> {
             let layout = self.layout(concrete)?;
             let pass = self.pass_of(concrete)?;
             let adapt = self.adapt_pass(sig.types, ty, concrete, &erased_args)?;
-            { 
+            {
                 inputs.push((layout, pass, adapt));
                 own_passes.push(pass);
                 callee_passes.push(adapt.body_pass(pass));
@@ -350,20 +330,21 @@ impl ShimCx<'_, '_, '_> {
         let output_layout = self.layout(output)?;
         let output_pass = self.pass_of(output)?;
         let output_adapt = self.adapt_pass(sig.types, sig.output, output, &erased_args)?;
-        let args = self
-            .subst
-            .ground
-            .intern_list(self.subst.args)
-            .map_err(BuildError::Erasure)?;
+        let args = self.subst.ground.intern_list(self.subst.args).map_err(BuildError::Erasure)?;
         let tracked = sig.tracks_caller()
-            || self.adts.using_caps(Instance { item: owner, args }, self.subst.ground)?.tracks_caller();
+            || self
+                .adts
+                .using_caps(Instance { item: owner, args }, self.subst.ground)?
+                .tracks_caller();
         if tracked {
-            { 
+            {
                 own_passes.push(POINTER);
                 callee_passes.push(POINTER);
             }
         }
-        {  callee_passes.extend(tables.iter().map(|_| POINTER)); }
+        {
+            callee_passes.extend(tables.iter().map(|_| POINTER));
+        }
         let (callee_params, callee_rets) =
             abi::sig_scratch(&callee_passes, &[], output_adapt.body_pass(output_pass));
         let registers = self.begin_signature(&own_passes, output_pass);
@@ -394,7 +375,9 @@ impl ShimCx<'_, '_, '_> {
             Adapt::Indirect | Adapt::Unchanged => concrete_result,
         };
         let mut call_args = shim_scratch(callee_params.len());
-        {  call_args.extend(erased_result); }
+        {
+            call_args.extend(erased_result);
+        }
         let mut needs_frame = caller_sret != erased_result;
         for &(layout, pass, adapt) in inputs.iter() {
             if matches!(adapt, Adapt::Unchanged) {
@@ -406,7 +389,7 @@ impl ShimCx<'_, '_, '_> {
                     Pass::Hfa { count, .. } => u32::from(count),
                 };
                 for _ in 0..words {
-                    { 
+                    {
                         call_args.push(values.next().ok_or(
                             self.malformed("a witness trampoline missing a passthrough argument"),
                         )?);
@@ -424,13 +407,15 @@ impl ShimCx<'_, '_, '_> {
                     }
                     Adapt::Indirect | Adapt::Unchanged => concrete,
                 };
-                {  call_args.push(erased); }
+                {
+                    call_args.push(erased);
+                }
                 needs_frame |=
                     !matches!(pass, Pass::Ref | Pass::Memory { .. }) || erased != concrete;
             }
         }
         if tracked {
-            { 
+            {
                 call_args.push(values.next().ok_or(
                     self.malformed("a tracked witness trampoline without its location parameter"),
                 )?);
@@ -440,7 +425,9 @@ impl ShimCx<'_, '_, '_> {
             return Err(self.malformed("unused witness trampoline parameters"));
         }
         for &table in tables {
-            {  call_args.push(self.witness_table(table)?); }
+            {
+                call_args.push(self.witness_table(table)?);
+            }
         }
         let callee_sig = self.b.sig(Conv::C, Variadic::No, &callee_params, &callee_rets);
         let callee_ref = self.func_ref(target)?;

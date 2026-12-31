@@ -26,7 +26,10 @@ impl Fixture {
 
     fn tagged_store(&self) -> PathBuf {
         let store = self.home.join(blaze_paths::home::names::STORE);
-        Self::write(&store.join(blaze_cas::plain::CACHEDIR_TAG), blaze_cas::plain::CACHEDIR_SIGNATURE);
+        Self::write(
+            &store.join(blaze_cas::plain::CACHEDIR_TAG),
+            blaze_cas::plain::CACHEDIR_SIGNATURE,
+        );
         Self::write(&store.join("seg-0000000000000001"), b"segment");
         store
     }
@@ -88,7 +91,10 @@ fn a_checkout_folder_not_blazes_is_refused_and_nothing_goes() {
 #[test]
 fn a_store_without_blazes_tag_is_refused_and_nothing_goes() {
     let fixture = Fixture::new();
-    let state = fixture.checkout.join(blaze_paths::checkout::STATE).join(blaze_paths::checkout::names::PROFILE);
+    let state = fixture
+        .checkout
+        .join(blaze_paths::checkout::STATE)
+        .join(blaze_paths::checkout::names::PROFILE);
     Fixture::write(&state, b"profile");
     let store = fixture.home.join(blaze_paths::home::names::STORE);
     Fixture::write(&store.join("seg-0000000000000001"), b"segment");
@@ -104,7 +110,9 @@ fn a_store_without_blazes_tag_is_refused_and_nothing_goes() {
 fn clean_all_removes_store_and_derived_caches_and_keeps_toolchain_and_sources() {
     let fixture = Fixture::new();
     let store = fixture.tagged_store();
-    let derived = fixture.home.join(crate::layout::of(crate::layout::Scope::All).next().expect("derived row").short());
+    let derived = fixture
+        .home
+        .join(crate::layout::of(crate::layout::Scope::All).next().expect("derived row").short());
     Fixture::write(&derived.join("cached"), b"rebuildable");
     let shelf = fixture.home.join(blaze_paths::home::names::TOOLCHAIN).join("marker");
     Fixture::write(&shelf, b"keep");
@@ -151,7 +159,9 @@ fn clean_all_refuses_a_linked_folder_and_removes_nothing() {
     let store = fixture.tagged_store();
     let outside = fixture._dir.path().join("outside");
     Fixture::write(&outside.join("keep"), b"keep");
-    let derived = fixture.home.join(crate::layout::of(crate::layout::Scope::All).next().expect("derived row").short());
+    let derived = fixture
+        .home
+        .join(crate::layout::of(crate::layout::Scope::All).next().expect("derived row").short());
     std::fs::create_dir_all(derived.parent().expect("derived parent")).expect("parent");
     symlink(&outside, &derived).expect("linked cache");
 
@@ -183,7 +193,10 @@ fn a_home_with_no_store_is_nothing_to_remove() {
 #[test]
 fn clean_after_a_watch_removes_its_cookies() {
     let fixture = Fixture::new();
-    let cookies = fixture.checkout.join(blaze_paths::checkout::STATE).join(blaze_paths::checkout::names::FSEVENTS);
+    let cookies = fixture
+        .checkout
+        .join(blaze_paths::checkout::STATE)
+        .join(blaze_paths::checkout::names::FSEVENTS);
     Fixture::write(&cookies.join("cookie"), b"watch");
     assert_eq!(fixture.clean(false, false).0.expect("clean watch state"), 0);
     assert!(!cookies.exists());
@@ -192,7 +205,10 @@ fn clean_after_a_watch_removes_its_cookies() {
 #[test]
 fn clean_after_run_removes_the_starts_profile() {
     let fixture = Fixture::new();
-    let profile = fixture.checkout.join(blaze_paths::checkout::STATE).join(blaze_paths::checkout::names::PROFILE);
+    let profile = fixture
+        .checkout
+        .join(blaze_paths::checkout::STATE)
+        .join(blaze_paths::checkout::names::PROFILE);
     Fixture::write(&profile, b"sample");
     assert_eq!(fixture.clean(false, false).0.expect("clean profile"), 0);
     assert!(!profile.exists());
@@ -216,7 +232,11 @@ pub(super) fn clean_store_from_subdirectory_checkout_removes_home_store() {
     let store = fixture.tagged_store();
     let mut out = Vec::new();
     let result = run_options(
-        CleanOpts { checkout: Some(nested.to_str().expect("nested path")), store: true, all: false },
+        CleanOpts {
+            checkout: Some(nested.to_str().expect("nested path")),
+            store: true,
+            all: false,
+        },
         Some(HomeRoot::BlazeHome(fixture.home.to_str().expect("home path"))),
         &mut out,
     );
@@ -240,7 +260,9 @@ fn the_tag_blaze_writes_is_the_tag_clean_wants() {
     assert_eq!(super::HOME_STORE, blaze_paths::home::STORE);
     assert!(crate::store::plain_place::STORE_DIR.starts_with("store/"));
     assert!(super::blazes_tag(blaze_cas::plain::CACHEDIR_SIGNATURE));
-    assert!(!super::blazes_tag(b"Signature: 8a477f597d28d172789f06886806bc55\n# made by another tool\n"));
+    assert!(!super::blazes_tag(
+        b"Signature: 8a477f597d28d172789f06886806bc55\n# made by another tool\n"
+    ));
     assert!(!super::blazes_tag(b""));
 }
 
@@ -251,7 +273,12 @@ fn the_checkout_list_is_the_writers_list() {
         assert_eq!(entry.name(), name);
         assert_eq!(entry.path(), format!("{CHECKOUT_STATE}/{name}"));
     }
-    for written in [crate::print::PROFILE, crate::engine_start::START_PROFILE, crate::store::OLD_CHECKOUT[0], crate::store::OLD_CHECKOUT[1]] {
+    for written in [
+        crate::print::PROFILE,
+        crate::engine_start::START_PROFILE,
+        crate::store::OLD_CHECKOUT[0],
+        crate::store::OLD_CHECKOUT[1],
+    ] {
         let name = written.strip_prefix(&format!("{CHECKOUT_STATE}/")).expect("writer in state");
         assert!(CHECKOUT_ENTRIES.contains(&name), "{written} is written but clean refuses it");
     }
@@ -262,7 +289,10 @@ fn the_home_as_a_checkout_is_refused() {
     let fixture = Fixture::new();
     let user = fixture._dir.path().join("user");
     let store = user.join(blaze_paths::home::STORE);
-    Fixture::write(&store.join(blaze_cas::plain::CACHEDIR_TAG), blaze_cas::plain::CACHEDIR_SIGNATURE);
+    Fixture::write(
+        &store.join(blaze_cas::plain::CACHEDIR_TAG),
+        blaze_cas::plain::CACHEDIR_SIGNATURE,
+    );
     let shelf = user.join(blaze_paths::home::TOOLCHAIN).join("marker");
     Fixture::write(&shelf, b"toolchain");
     let mut out = Vec::new();
@@ -295,12 +325,29 @@ fn an_untagged_store_root_is_said_and_left_without_store() {
 fn clean_removes_the_other_forms_and_keeps_this_blazes_store() {
     let fixture = Fixture::new();
     let store = fixture.tagged_store();
-    let home = crate::store::Home::of(Some(HomeRoot::BlazeHome(fixture.home.to_str().expect("home")))).expect("home");
-    let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: crate::store::boot_or_said(&mut std::io::sink()).expect("boot"), nonce: 1 }, std::alloc::Global).expect("store");
+    let home =
+        crate::store::Home::of(Some(HomeRoot::BlazeHome(fixture.home.to_str().expect("home"))))
+            .expect("home");
+    let lent = home
+        .open_store(
+            &blaze_cas::plain::Settings::default(),
+            crate::store::Facts {
+                boot: crate::store::boot_or_said(&mut std::io::sink()).expect("boot"),
+                nonce: 1,
+            },
+            std::alloc::Global,
+        )
+        .expect("store");
     crate::store::plain_place::after_answer(&lent, 0).expect("commit");
     drop(lent);
-    let own = store.join(crate::store::plain_place::STORE_DIR.strip_prefix("store/").expect("store form"));
-    for (name, bytes) in [("head", b"old head".as_slice()), ("seg-0000000000000009", b"old segment"), ("f4s2/head", b"older"), ("notes", b"mine")] {
+    let own = store
+        .join(crate::store::plain_place::STORE_DIR.strip_prefix("store/").expect("store form"));
+    for (name, bytes) in [
+        ("head", b"old head".as_slice()),
+        ("seg-0000000000000009", b"old segment"),
+        ("f4s2/head", b"older"),
+        ("notes", b"mine"),
+    ] {
         Fixture::write(&store.join(name), bytes);
     }
     let (result, said) = fixture.clean(false, false);
@@ -310,7 +357,8 @@ fn clean_removes_the_other_forms_and_keeps_this_blazes_store() {
     for gone in ["head", "seg-0000000000000009", "f4s2"] {
         assert!(!store.join(gone).exists(), "{gone} kept");
     }
-    for kept in [own.join("head"), store.join("notes"), store.join(blaze_cas::plain::CACHEDIR_TAG)] {
+    for kept in [own.join("head"), store.join("notes"), store.join(blaze_cas::plain::CACHEDIR_TAG)]
+    {
         assert!(kept.exists(), "{} removed", kept.display());
     }
     let (again, said) = fixture.clean(false, false);
@@ -353,40 +401,49 @@ fn clean_all_removes_only_the_tables_folders() {
 
 #[test]
 fn clean_unroots_checkouts_cached_answers_and_keeps_other_checkouts() {
-        use blaze_cas::plain::{Namespace, ROOT_LIFE_NS, Settings};
-        use blaze_keyed::kind::ReservedTag;
+    use blaze_cas::plain::{Namespace, ROOT_LIFE_NS, Settings};
+    use blaze_keyed::kind::ReservedTag;
 
-        let fixture = Fixture::new();
+    let fixture = Fixture::new();
     fixture.tagged_store();
-        let other = fixture._dir.path().join("other");
-        std::fs::create_dir(&other).expect("other checkout");
-        let canonical = fixture.checkout.canonicalize().expect("checkout path");
-        let ws_root = crate::engine_answer::root_name(canonical.to_str().expect("checkout"));
-        let ws_scoped = format!("{}.s.test", ws_root.as_str());
-        let other_root = crate::engine_answer::root_name(other.to_str().expect("other"));
-        let home = crate::store::Home::of(Some(HomeRoot::BlazeHome(fixture.home.to_str().expect("home")))).expect("home");
-        let alloc = std::alloc::Global;
-        let boot = crate::store::boot_or_said(&mut std::io::sink()).expect("boot");
-        let record = blaze_cas::Key(blaze_ids::ContentId::of("clean test payload", b"payload"));
-        let lent = home.open_store(&Settings::default(), crate::store::Facts { boot, nonce: 11 }, alloc).expect("store");
-        lent.put(&record, Namespace::LOCAL, ReservedTag::Drive.tag(), b"payload").expect("put");
-        for name in [ws_root.as_str(), ws_scoped.as_str(), other_root.as_str()] {
-            lent.root_for(name, &[record], ROOT_LIFE_NS).expect("pin");
-        }
-        crate::store::plain_place::after_answer(&lent, 0).expect("commit");
-        drop(lent);
-        assert!(home.dir().join(crate::store::plain_place::STORE_DIR).join("head").exists(), "native store head missing");
-
-        let (result, said) = fixture.clean(false, false);
-        assert_eq!(result.expect("clean"), 0);
-        assert!(said.contains("cleared 2 cached answer roots for this checkout"), "{said}");
-        let lent = home.open_store(&Settings::default(), crate::store::Facts { boot, nonce: 12 }, alloc).expect("reopen");
-        assert!(!lent.has_root(ws_root.as_str()), "whole answer retained");
-        assert!(!lent.has_root(&ws_scoped), "scoped answer retained");
-        assert!(lent.has_root(other_root.as_str()), "other checkout's answer removed");
-        assert!(lent.get(&record).expect("get").is_some(), "shared record removed");
-        drop(lent);
-        let (again, said) = fixture.clean(false, false);
-        assert_eq!(again.expect("second clean"), 0);
-        assert_eq!(said.trim(), NOTHING);
+    let other = fixture._dir.path().join("other");
+    std::fs::create_dir(&other).expect("other checkout");
+    let canonical = fixture.checkout.canonicalize().expect("checkout path");
+    let ws_root = crate::engine_answer::root_name(canonical.to_str().expect("checkout"));
+    let ws_scoped = format!("{}.s.test", ws_root.as_str());
+    let other_root = crate::engine_answer::root_name(other.to_str().expect("other"));
+    let home =
+        crate::store::Home::of(Some(HomeRoot::BlazeHome(fixture.home.to_str().expect("home"))))
+            .expect("home");
+    let alloc = std::alloc::Global;
+    let boot = crate::store::boot_or_said(&mut std::io::sink()).expect("boot");
+    let record = blaze_cas::Key(blaze_ids::ContentId::of("clean test payload", b"payload"));
+    let lent = home
+        .open_store(&Settings::default(), crate::store::Facts { boot, nonce: 11 }, alloc)
+        .expect("store");
+    lent.put(&record, Namespace::LOCAL, ReservedTag::Drive.tag(), b"payload").expect("put");
+    for name in [ws_root.as_str(), ws_scoped.as_str(), other_root.as_str()] {
+        lent.root_for(name, &[record], ROOT_LIFE_NS).expect("pin");
     }
+    crate::store::plain_place::after_answer(&lent, 0).expect("commit");
+    drop(lent);
+    assert!(
+        home.dir().join(crate::store::plain_place::STORE_DIR).join("head").exists(),
+        "native store head missing"
+    );
+
+    let (result, said) = fixture.clean(false, false);
+    assert_eq!(result.expect("clean"), 0);
+    assert!(said.contains("cleared 2 cached answer roots for this checkout"), "{said}");
+    let lent = home
+        .open_store(&Settings::default(), crate::store::Facts { boot, nonce: 12 }, alloc)
+        .expect("reopen");
+    assert!(!lent.has_root(ws_root.as_str()), "whole answer retained");
+    assert!(!lent.has_root(&ws_scoped), "scoped answer retained");
+    assert!(lent.has_root(other_root.as_str()), "other checkout's answer removed");
+    assert!(lent.get(&record).expect("get").is_some(), "shared record removed");
+    drop(lent);
+    let (again, said) = fixture.clean(false, false);
+    assert_eq!(again.expect("second clean"), 0);
+    assert_eq!(said.trim(), NOTHING);
+}

@@ -65,7 +65,9 @@ pub(crate) fn integer_suffix(text: &str) -> Option<(&str, tc::PNode)> {
     // Neither suffix initial is a digit, even in hexadecimal.
     let digits = text.get(..text.find(['i', 'u'])?)?;
     let literal = text.strip_prefix(['-', '!']).unwrap_or(text).trim_start();
-    let Lit::Int(Some(suffix)) = blaze_zir::body::lit::lit_of(parser::SyntaxKind::INT_NUMBER, literal)? else {
+    let Lit::Int(Some(suffix)) =
+        blaze_zir::body::lit::lit_of(parser::SyntaxKind::INT_NUMBER, literal)?
+    else {
         return None;
     };
     let ty = match suffix {
@@ -116,7 +118,6 @@ fn strip_raw_quotes(raw: &str) -> Option<&str> {
 /// invalid escapes refused; continuation whitespace warnings are not fatal. The bytes are in
 /// `alloc`.
 pub(crate) fn string_bytes(text: &str) -> Option<Vec<u8>> {
-
     use parser::unescape::{
         MixedUnit, check_raw_byte_str, check_raw_c_str, check_raw_str, unescape_byte_str,
         unescape_c_str, unescape_str,
@@ -222,12 +223,19 @@ fn repr_hint<T: Eq>(slot: &mut Option<T>, value: T) -> Result<(), &'static str> 
 /// read the version here and reject conflicts such as `wire, wire(v2)`.
 pub(crate) fn repr_parts(args: &str, result: &mut ReprAttrs) -> Result<(), &'static str> {
     let mut out = *result;
-    let inner = args.trim().strip_prefix('(').and_then(|a| a.strip_suffix(')')).ok_or("this `repr`")?.trim();
+    let inner = args
+        .trim()
+        .strip_prefix('(')
+        .and_then(|a| a.strip_suffix(')'))
+        .ok_or("this `repr`")?
+        .trim();
     let inner = inner.strip_suffix(',').unwrap_or(inner);
     let pow2 = |n: &str| -> Result<u8, &'static str> {
-        let n = unsigned_digits(n.trim()).filter(|n| n.is_power_of_two())
+        let n = unsigned_digits(n.trim())
+            .filter(|n| n.is_power_of_two())
             .ok_or("a `repr` alignment that is no power of two")?;
-        let log2 = u8::try_from(n.trailing_zeros()).map_err(|_| "a `repr` alignment exponent overflow")?;
+        let log2 =
+            u8::try_from(n.trailing_zeros()).map_err(|_| "a `repr` alignment exponent overflow")?;
         check_alignment_log2(log2)
     };
     let parse_wire_version = |raw: &str| -> Result<u16, &'static str> {
@@ -274,7 +282,9 @@ pub(crate) fn repr_parts(args: &str, result: &mut ReprAttrs) -> Result<(), &'sta
                     let log2 = pow2(n)?;
                     out.align = Some(out.align.map_or(log2, |prev| prev.max(log2)));
                 }
-                Some(("wire", Some(v))) => repr_hint(&mut out.wire_version, parse_wire_version(v)?)?,
+                Some(("wire", Some(v))) => {
+                    repr_hint(&mut out.wire_version, parse_wire_version(v)?)?
+                }
                 Some(_) | None => return Err("this `repr`"),
             },
         }
@@ -334,9 +344,16 @@ pub(crate) fn detail_name(d: ItemDetail) -> &'static str {
         ItemDetail::MacroDef => "a `macro` definition",
         ItemDetail::MacroCall { .. } => "a macro call in item position",
         ItemDetail::Impl => "an impl",
-        ItemDetail::Fn { .. } | ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Trait
-        | ItemDetail::Mod { .. } | ItemDetail::Use { .. } | ItemDetail::ExternBlock { .. }
-        | ItemDetail::Variant { .. } | ItemDetail::Field { .. } | ItemDetail::Error
+        ItemDetail::Fn { .. }
+        | ItemDetail::Struct
+        | ItemDetail::Enum
+        | ItemDetail::Trait
+        | ItemDetail::Mod { .. }
+        | ItemDetail::Use { .. }
+        | ItemDetail::ExternBlock { .. }
+        | ItemDetail::Variant { .. }
+        | ItemDetail::Field { .. }
+        | ItemDetail::Error
         | ItemDetail::Unhandled { .. } => "this item",
     }
 }
@@ -402,9 +419,15 @@ mod tests {
         assert_eq!(sb("cr#\"a\r\nb\"#").as_deref(), Some(b"a\nb".as_slice()));
 
         // Escaped `\r` stays `\r`, and `\x` / `\u` follow kind-specific Rust rules.
-        assert_eq!(sb("\"a\\rb\\x7f\\u{41}\\u{1_F600}\"").as_deref(), Some("a\rb\x7fA\u{1F600}".as_bytes()));
+        assert_eq!(
+            sb("\"a\\rb\\x7f\\u{41}\\u{1_F600}\"").as_deref(),
+            Some("a\rb\x7fA\u{1F600}".as_bytes())
+        );
         assert_eq!(sb("b\"\\x00\\x80\\xff\"").as_deref(), Some(b"\x00\x80\xff".as_slice()));
-        assert_eq!(sb("c\"\\x01\\x7f\\x80\\xff\\u{41}\"").as_deref(), Some(b"\x01\x7f\x80\xffA".as_slice()));
+        assert_eq!(
+            sb("c\"\\x01\\x7f\\x80\\xff\\u{41}\"").as_deref(),
+            Some(b"\x01\x7f\x80\xffA".as_slice())
+        );
 
         // Negative controls: invalid escapes, bare `\r`, out-of-range hex, bad unicode, NUL in CStr, non-ASCII in ByteStr.
         assert_eq!(sb("\"\\q\""), None);
@@ -506,12 +529,27 @@ mod tests {
             assert_eq!(repr, original);
         }
         for bad in [
-            "(align(1073741824))", "(packed(1073741824))", "(align(2147483648))",
-            "(packed(4294967296))", "(align(4294967296))", "(align(0))", "(packed(0))",
-            "(align(3))", "(packed(3))", "(align(-8))", "(packed(8u32))", "(align(' '))",
-            "(align(_8))", "(packed(__2))",
-            "(align(8), packed(2))", "(packed, align(8))", "(packed, packed(1073741824))",
-            "(align(8), align(0))", "(i32, u32)", "(wire, wire(v2))", "(C,,packed)",
+            "(align(1073741824))",
+            "(packed(1073741824))",
+            "(align(2147483648))",
+            "(packed(4294967296))",
+            "(align(4294967296))",
+            "(align(0))",
+            "(packed(0))",
+            "(align(3))",
+            "(packed(3))",
+            "(align(-8))",
+            "(packed(8u32))",
+            "(align(' '))",
+            "(align(_8))",
+            "(packed(__2))",
+            "(align(8), packed(2))",
+            "(packed, align(8))",
+            "(packed, packed(1073741824))",
+            "(align(8), align(0))",
+            "(i32, u32)",
+            "(wire, wire(v2))",
+            "(C,,packed)",
         ] {
             let mut fresh = ReprAttrs::RUST;
             assert!(repr_parts(bad, &mut fresh).is_err(), "accepted {bad}");
@@ -526,11 +564,16 @@ mod tests {
         use blaze_zir::{ZirFile, repr_flags};
 
         {
-            let file = crate::must_ok(ZirFile::parse("
+            let file = crate::must_ok(
+                ZirFile::parse(
+                    "
                 #[repr(wire)] struct A;
                 #[repr(wire(v1))] struct B;
                 #[repr(align(1073741824))] struct C;
-            "), "parse repr attributes");
+            ",
+                ),
+                "parse repr attributes",
+            );
             assert_eq!(file.item_metadata(0).repr.flags, repr_flags::WIRE);
             assert_eq!(file.item_metadata(1).repr.flags, repr_flags::OTHER);
             // ZIR records syntax even when the value exceeds the layout limit.
@@ -566,7 +609,10 @@ mod tests {
         );
 
         for bad in ["(wire(v0))", "(wire(1))", "(wire(v))", "(wire(v99999))", "(wire(v-1))"] {
-            assert!(repr_parts(bad, &mut ReprAttrs::default()).is_err(), "expected error for {bad}");
+            assert!(
+                repr_parts(bad, &mut ReprAttrs::default()).is_err(),
+                "expected error for {bad}"
+            );
         }
         let mut conflict = ReprAttrs::default();
         assert!(repr_parts("(wire(v1), wire(v2))", &mut conflict).is_err());

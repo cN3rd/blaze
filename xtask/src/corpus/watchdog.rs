@@ -15,8 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blaze_paths::checkout::{PROFILE, START};
 use crate::util::child::Measured;
+use blaze_paths::checkout::{PROFILE, START};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ProgressSample {
@@ -521,18 +521,12 @@ fn monitor(
                 {
                     return Ok(outcome);
                 }
-                let last_cpu_ms = watchdog
-                    .last
-                    .cpu_ms_by_pid
-                    .values()
-                    .copied()
-                    .fold(0_u64, u64::saturating_add);
+                let last_cpu_ms =
+                    watchdog.last.cpu_ms_by_pid.values().copied().fold(0_u64, u64::saturating_add);
                 let pending_cpu_ms = match pending {
-                    Some(sample) => sample
-                        .cpu_ms_by_pid
-                        .values()
-                        .copied()
-                        .fold(0_u64, u64::saturating_add),
+                    Some(sample) => {
+                        sample.cpu_ms_by_pid.values().copied().fold(0_u64, u64::saturating_add)
+                    }
                     None => 0,
                 };
                 return Ok(WatchedEnded::Exited(Measured {

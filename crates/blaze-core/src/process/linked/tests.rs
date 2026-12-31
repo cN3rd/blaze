@@ -8,10 +8,10 @@ use std::{
     time::Duration,
 };
 
-use rustix::io::Errno;
+use super::signal;
 use crate::raw::{PollEvents, PollFd};
 use libc::pid_t;
-use super::signal;
+use rustix::io::Errno;
 
 use super::{Exit, Link, LinkPlant, LinkedChild, Waited, start_linked};
 use crate::{
@@ -43,7 +43,9 @@ fn socket_pair() -> (OwnedFd, OwnedFd) {
     let flags = SocketFlags::CLOEXEC;
     #[cfg(not(target_os = "linux"))]
     let flags = SocketFlags::empty();
-    let ends = crate::ok(crate::raw::retry_intr(|| socketpair(AddressFamily::UNIX, SocketType::STREAM, flags, None)));
+    let ends = crate::ok(crate::raw::retry_intr(|| {
+        socketpair(AddressFamily::UNIX, SocketType::STREAM, flags, None)
+    }));
     let pair: (OwnedFd, OwnedFd) = (ends.0.into(), ends.1.into());
     #[cfg(not(target_os = "linux"))]
     for end in [&pair.0, &pair.1] {
@@ -69,7 +71,12 @@ fn read_line(fd: &OwnedFd) -> Vec<u8> {
     let mut line = Vec::new();
     while !line.ends_with(b"\n") {
         let mut fds = [PollFd::new(fd.as_raw_fd(), PollEvents::IN)];
-        match crate::wait::readable("the child's echo on its socket", &mut fds, Some(deadline), &clock) {
+        match crate::wait::readable(
+            "the child's echo on its socket",
+            &mut fds,
+            Some(deadline),
+            &clock,
+        ) {
             Ok(crate::wait::Waited::Ready(_)) => {}
             other => panic!("no echo from the child by 5 s: {other:?}"),
         }
@@ -107,7 +114,8 @@ fn group_gone(pgid: pid_t, within: Duration) -> bool {
 fn started_and_echoed() -> (LinkedChild, OwnedFd) {
     let (ours, theirs) = socket_pair();
     let inherit = [(theirs.as_fd(), 3u32)];
-    let child = crate::ok(start_linked(&command(), &Link { inherit: &inherit, own_group: true })).child;
+    let child =
+        crate::ok(start_linked(&command(), &Link { inherit: &inherit, own_group: true })).child;
     drop(theirs);
     write_all(&ours, b"ping\n");
     assert_eq!(read_line(&ours), b"ping\n", "the child's echo on descriptor 3");
@@ -124,8 +132,15 @@ fn linked_child_echoes_on_fd_3_and_its_group_is_killed() {
     // The real kill: the shell and its sleep both gone.
     let (child, _ours) = started_and_echoed();
     let pgid = crate::ok(pid_t::try_from(child.pid()));
-    assert_eq!(crate::ok(child.kill_group()), Exit::Signaled(libc::SIGKILL), "the leader ended by SIGKILL");
-    assert!(group_gone(pgid, Duration::from_secs(2)), "a member of group {pgid} is left after kill_group");
+    assert_eq!(
+        crate::ok(child.kill_group()),
+        Exit::Signaled(libc::SIGKILL),
+        "the leader ended by SIGKILL"
+    );
+    assert!(
+        group_gone(pgid, Duration::from_secs(2)),
+        "a member of group {pgid} is left after kill_group"
+    );
 
     // The plant: only the leader killed, so its sleep is left, and the oracle sees it.
     let (child, _ours) = started_and_echoed();
@@ -143,7 +158,14 @@ fn linked_child_echoes_on_fd_3_and_its_group_is_killed() {
 #[test]
 fn a_sandbox_is_refused_by_name() {
     let mut command = command();
-    command.sandbox = Sandbox::On { read: Vec::new(), write: Vec::new(), network: false, trace: false, services: Vec::new() };
-    let refused = crate::some(start_linked(&command, &Link { inherit: &[], own_group: true }).err());
+    command.sandbox = Sandbox::On {
+        read: Vec::new(),
+        write: Vec::new(),
+        network: false,
+        trace: false,
+        services: Vec::new(),
+    };
+    let refused =
+        crate::some(start_linked(&command, &Link { inherit: &[], own_group: true }).err());
     assert_eq!(refused.op, super::LinkOp::SandboxNotJoined);
 }

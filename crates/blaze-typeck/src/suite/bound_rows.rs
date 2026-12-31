@@ -58,7 +58,8 @@ fn world() -> World {
     let (u8_, unit) = (fx.u8(), fx.unit());
     let ref_u8 = fx.r(Mutbl::Not, u8_);
     let marker = fx.tr("Marker", 1, clauses(&[]), &[]);
-    let marker_ref = fx.imp("impl Marker for &u8", 0, ref_u8, Some((marker, &[])), &[], clauses(&[]));
+    let marker_ref =
+        fx.imp("impl Marker for &u8", 0, ref_u8, Some((marker, &[])), &[], clauses(&[]));
     fx.imp("impl Marker for u8", 0, u8_, Some((marker, &[])), &[], clauses(&[]));
     let t_marker = fx.bound(marker, &[p0]);
     fx.func("need", 1, &[p0], u8_, clauses(&[t_marker]));
@@ -78,12 +79,25 @@ fn world() -> World {
     let vec = fx.strukt("Vec", 1, &[]);
     let vec_t = fx.adt(vec, &[p0]);
     let t_clone = fx.bound(clone, &[p0]);
-    let clone_vec = fx.imp("impl Clone for Vec", 1, vec_t, Some((clone, &[])), &[], clauses(&[t_clone]));
+    let clone_vec =
+        fx.imp("impl Clone for Vec", 1, vec_t, Some((clone, &[])), &[], clauses(&[t_clone]));
     let clone_ref = fx.imp("impl Clone for &T", 1, self_ref, Some((clone, &[])), &[], clauses(&[]));
     let vec_ref_u8 = fx.adt(vec, &[ref_u8]);
     let cloner = fx.func("cloner", 0, &[vec_ref_u8], unit, clauses(&[]));
     fx.finish();
-    World { fx, marker, marker_ref, clone, clone_vec, clone_ref, caller, gen_caller, assumes, assumes_other, cloner }
+    World {
+        fx,
+        marker,
+        marker_ref,
+        clone,
+        clone_vec,
+        clone_ref,
+        caller,
+        gen_caller,
+        assumes,
+        assumes_other,
+        cloner,
+    }
 }
 
 /// The rows at `call` as `(trait, Self as written, selected, global_env)`; each a bound row.
@@ -93,7 +107,11 @@ fn rows_at(w: &World, c: &Checked<'_>, call: ExprId) -> Vec<(ItemKey, String, Se
         .iter()
         .map(|r| {
             assert_eq!(r.name, None, "`need` and `clone` name no projection: only bound rows");
-            let self_ty = *tys.list(r.args).expect("a row's arguments in the record").first().expect("a row's `Self`");
+            let self_ty = *tys
+                .list(r.args)
+                .expect("a row's arguments in the record")
+                .first()
+                .expect("a row's `Self`");
             (r.trait_, show(&w.fx, tys, self_ty), r.selected, r.global_env)
         })
         .collect()
@@ -165,9 +183,17 @@ fn a_selected_impls_where_clause_is_a_further_row_at_the_call() {
     let rows = rows_at(&w, &c, call);
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!((rows[0].0, rows[0].1.as_str()), (w.clone, "Vec<&u8>"));
-    assert!(matches!(rows[0].2, Selected::Impl { imp, .. } if imp == w.clone_vec), "{:?}", rows[0].2);
+    assert!(
+        matches!(rows[0].2, Selected::Impl { imp, .. } if imp == w.clone_vec),
+        "{:?}",
+        rows[0].2
+    );
     assert_eq!((rows[1].0, rows[1].1.as_str()), (w.clone, "&u8"));
-    assert!(matches!(rows[1].2, Selected::Impl { imp, .. } if imp == w.clone_ref), "{:?}", rows[1].2);
+    assert!(
+        matches!(rows[1].2, Selected::Impl { imp, .. } if imp == w.clone_ref),
+        "{:?}",
+        rows[1].2
+    );
 }
 
 /// The caller's environment at a ground row. `gen_caller<U: Marker>` assumes more than
@@ -183,7 +209,11 @@ fn a_callers_clause_naming_no_parameter_leaves_a_ground_row_undecided() {
     assert_eq!(diags, 0);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!((rows[0].0, rows[0].1.as_str(), rows[0].3), (w.marker, "&u8", false));
-    assert!(matches!(rows[0].2, Selected::Impl { imp, .. } if imp == w.marker_ref), "{:?}", rows[0].2);
+    assert!(
+        matches!(rows[0].2, Selected::Impl { imp, .. } if imp == w.marker_ref),
+        "{:?}",
+        rows[0].2
+    );
     let (diags, rows) = need_ref_n(&w, w.assumes);
     assert_eq!(diags, 0);
     assert_eq!(rows.len(), 1, "{rows:?}");
@@ -207,13 +237,24 @@ fn a_callers_ground_clause_on_other_types_leaves_the_impl_selected() {
     assert_eq!(diags, 0);
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!((rows[0].0, rows[0].1.as_str(), rows[0].3), (w.marker, "&u8", false));
-    assert!(matches!(rows[0].2, Selected::Impl { imp, .. } if imp == w.marker_ref), "the clause `&u16: Marker` is no candidate at `&u8`: {:?}", rows[0].2);
+    assert!(
+        matches!(rows[0].2, Selected::Impl { imp, .. } if imp == w.marker_ref),
+        "the clause `&u16: Marker` is no candidate at `&u8`: {:?}",
+        rows[0].2
+    );
     let (diags, rows) = need_ref_n(&w, w.assumes);
     assert_eq!(diags, 0);
-    assert_eq!(rows[0].2, Selected::Generic, "TWIN: `&'a u8: Marker` equals the row up to regions: {rows:?}");
+    assert_eq!(
+        rows[0].2,
+        Selected::Generic,
+        "TWIN: `&'a u8: Marker` equals the row up to regions: {rows:?}"
+    );
     let (diags, rows) = need_ref_n(&w, w.caller);
     assert_eq!(diags, 0);
-    assert!(matches!(rows[0].2, Selected::Impl { imp, .. } if imp == w.marker_ref), "CONTROL: no clause: {rows:?}");
+    assert!(
+        matches!(rows[0].2, Selected::Impl { imp, .. } if imp == w.marker_ref),
+        "CONTROL: no clause: {rows:?}"
+    );
 }
 
 /// Projection normalization at writeback must elaborate associated-type item bounds and their
@@ -275,7 +316,14 @@ fn alias_bound_supertrait_projection_normalizes_and_selects_intermediate_impls()
     );
 
     let hf = fx.tr("TempoHardforks", 1, clauses(&[]), &[]);
-    let impl_hf_tempo = fx.imp("impl TempoHardforks for TempoChainSpec", 0, tempo_cs_t, Some((hf, &[])), &[], clauses(&[]));
+    let impl_hf_tempo = fx.imp(
+        "impl TempoHardforks for TempoChainSpec",
+        0,
+        tempo_cs_t,
+        Some((hf, &[])),
+        &[],
+        clauses(&[]),
+    );
 
     let p0_csp = fx.bound(cs_provider, &[p0]);
     let p0_csp_cs = fx.alias(cs_provider, "ChainSpec", &[p0]);
@@ -284,7 +332,8 @@ fn alias_bound_supertrait_projection_normalizes_and_selects_intermediate_impls()
 
     let node_fnt = fx.bound(full_node_types, &[p0]);
     let node_types_eq = fx.proj(full_node_types, &[p0], "Types", tempo_node_t);
-    let components = fx.func("components", 1, &[fnt_provider], unit, clauses(&[node_fnt, node_types_eq]));
+    let components =
+        fx.func("components", 1, &[fnt_provider], unit, clauses(&[node_fnt, node_types_eq]));
     fx.finish();
 
     let mut b = Bb::new();
@@ -299,12 +348,23 @@ fn alias_bound_supertrait_projection_normalizes_and_selects_intermediate_impls()
     let rows = c.call_selections(call);
     let has_impl = |tr: ItemKey, is_proj: bool, want_imp: ItemKey| -> bool {
         rows.iter().any(|r| {
-            r.trait_ == tr && r.name.is_some() == is_proj && matches!(r.selected, Selected::Impl { imp, .. } if imp == want_imp)
+            r.trait_ == tr
+                && r.name.is_some() == is_proj
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == want_imp)
         })
     };
-    assert!(has_impl(node_types, true, impl_nt_adapter), "missing Adapter NodeTypes impl row: {rows:?}");
-    assert!(has_impl(node_types, true, impl_nt_tempo), "missing TempoNode NodeTypes impl row: {rows:?}");
-    assert!(has_impl(hf, false, impl_hf_tempo), "missing normalized TempoHardforks impl row: {rows:?}");
+    assert!(
+        has_impl(node_types, true, impl_nt_adapter),
+        "missing Adapter NodeTypes impl row: {rows:?}"
+    );
+    assert!(
+        has_impl(node_types, true, impl_nt_tempo),
+        "missing TempoNode NodeTypes impl row: {rows:?}"
+    );
+    assert!(
+        has_impl(hf, false, impl_hf_tempo),
+        "missing normalized TempoHardforks impl row: {rows:?}"
+    );
 }
 
 /// An impl's own `where`-clause projection equality (`impl<Client> Pool for TempoPool<Client>
@@ -385,7 +445,8 @@ fn impl_where_projection_clause_normalizes_lhs_and_rhs_aliases() {
     let node_fnt = fx.bound(full_node_types, &[p0]);
     let node_types_eq = fx.proj(full_node_types, &[p0], "Types", tempo_node_t);
     let tempo_pool_prov = fx.adt(tempo_pool, &[fnt_provider]);
-    let components = fx.func("components", 1, &[tempo_pool_prov], unit, clauses(&[node_fnt, node_types_eq]));
+    let components =
+        fx.func("components", 1, &[tempo_pool_prov], unit, clauses(&[node_fnt, node_types_eq]));
     fx.finish();
 
     let mut b = Bb::new();
@@ -400,12 +461,20 @@ fn impl_where_projection_clause_normalizes_lhs_and_rhs_aliases() {
     let rows = c.call_selections(call);
     let has_impl = |tr: ItemKey, is_proj: bool, want_imp: ItemKey| -> bool {
         rows.iter().any(|r| {
-            r.trait_ == tr && r.name.is_some() == is_proj && matches!(r.selected, Selected::Impl { imp, .. } if imp == want_imp)
+            r.trait_ == tr
+                && r.name.is_some() == is_proj
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == want_imp)
         })
     };
     assert!(has_impl(pool_tr, false, impl_pool), "missing Pool impl row: {rows:?}");
-    assert!(has_impl(node_types, true, impl_nt_adapter), "missing Adapter NodeTypes impl row: {rows:?}");
-    assert!(has_impl(node_types, true, impl_nt_tempo), "missing TempoNode NodeTypes impl row: {rows:?}");
+    assert!(
+        has_impl(node_types, true, impl_nt_adapter),
+        "missing Adapter NodeTypes impl row: {rows:?}"
+    );
+    assert!(
+        has_impl(node_types, true, impl_nt_tempo),
+        "missing TempoNode NodeTypes impl row: {rows:?}"
+    );
 }
 
 /// A caller where-clause on a rigid parameter alias (`C::Spec: SubMarker`, where `SubMarker: Marker`
@@ -439,7 +508,8 @@ fn rigid_param_alias_clause_does_not_shadow_ground_impl() {
     let p0_prov2 = fx.bound(provider, &[p0]);
     let spec_eq = fx.proj(provider, &[p0], "Spec", ru8);
     let spec_sub2 = fx.bound(sub_marker, &[p0_spec]);
-    let equated_caller = fx.func("equated_caller", 1, &[ru8], unit, clauses(&[p0_prov2, spec_eq, spec_sub2]));
+    let equated_caller =
+        fx.func("equated_caller", 1, &[ru8], unit, clauses(&[p0_prov2, spec_eq, spec_sub2]));
     fx.finish();
 
     let run = |owner: ItemKey| {
@@ -484,7 +554,8 @@ fn from_self_not_shadowed_by_other_from_bound() {
     let (p0, p1, p2) = (fx.param(0), fx.param(1), fx.param(2));
 
     let from_tr = fx.tr("From", 2, clauses(&[]), &[]);
-    let impl_from_self = fx.imp("impl<T> From<T> for T", 1, p0, Some((from_tr, &[p0])), &[], clauses(&[]));
+    let impl_from_self =
+        fx.imp("impl<T> From<T> for T", 1, p0, Some((from_tr, &[p0])), &[], clauses(&[]));
 
     let shape_err = fx.strukt("ShapeError", 1, &[]);
     let shape_a = fx.adt(shape_err, &[p0]);
@@ -504,8 +575,10 @@ fn from_self_not_shadowed_by_other_from_bound() {
     // Caller 3 (multi-clause): fn caller_two<A, B, E: From<ShapeError<A>> + From<ShapeError<B>>>(se: ShapeError<B>) -> E
     let e2_from_sa = fx.bound(from_tr, &[p2, shape_a]);
     let e2_from_sb = fx.bound(from_tr, &[p2, shape_b]);
-    let caller_two_b = fx.func("caller_two_b", 3, &[shape_b], p2, clauses(&[e2_from_sa, e2_from_sb]));
-    let caller_two_self = fx.func("caller_two_self", 3, &[p2], p2, clauses(&[e2_from_sa, e2_from_sb]));
+    let caller_two_b =
+        fx.func("caller_two_b", 3, &[shape_b], p2, clauses(&[e2_from_sa, e2_from_sb]));
+    let caller_two_self =
+        fx.func("caller_two_self", 3, &[p2], p2, clauses(&[e2_from_sa, e2_from_sb]));
     fx.finish();
 
     let run = |owner: ItemKey| {
@@ -627,19 +700,20 @@ fn rigid_param_alias_does_not_block_concrete_or_nested_clone_impl() {
     let i_into = fx.alias(into_iter, "IntoIter", &[p0]);
     let i_into_clone = fx.bound(clone, &[i_into]);
     let ref_s = fx.r(Mutbl::Not, p1);
-    let rebuild_graph = fx.func("rebuild_graph", 2, &[range_ty, ref_s], unit, clauses(&[i_ii, i_item_u8, i_into_clone]));
+    let rebuild_graph = fx.func(
+        "rebuild_graph",
+        2,
+        &[range_ty, ref_s],
+        unit,
+        clauses(&[i_ii, i_item_u8, i_into_clone]),
+    );
 
     // Caller 2: nested rigid alias `where Wrap<I::IntoIter>: Clone` vs `Wrap<&u8>: Clone`
     let wrap_i_into = fx.adt(wrap, &[i_into]);
     let wrap_i_into_clone = fx.bound(clone, &[wrap_i_into]);
     let wrap_ru8 = fx.adt(wrap, &[ru8]);
-    let nested_caller = fx.func(
-        "nested_caller",
-        1,
-        &[wrap_ru8],
-        unit,
-        clauses(&[i_ii, wrap_i_into_clone]),
-    );
+    let nested_caller =
+        fx.func("nested_caller", 1, &[wrap_ru8], unit, clauses(&[i_ii, wrap_i_into_clone]));
     // Caller 3 (twin): `where I: IntoIterator<IntoIter = &u8>, Wrap<I::IntoIter>: Clone`
     // Equating `I::IntoIter` makes the alias non-rigid, so `Wrap<&u8>: Clone` stays conservative.
     let i_into_eq_ru8 = fx.proj(into_iter, &[p0], "IntoIter", ru8);
@@ -670,7 +744,8 @@ fn rigid_param_alias_does_not_block_concrete_or_nested_clone_impl() {
         assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            rows.iter().any(|r| r.trait_ == clone && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_clone_fm)),
+            rows.iter().any(|r| r.trait_ == clone
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_clone_fm)),
             "`FlatMap<Range, Closure>: Clone` must select `impl Clone for FlatMap`: {rows:?}"
         );
     }
@@ -689,7 +764,8 @@ fn rigid_param_alias_does_not_block_concrete_or_nested_clone_impl() {
     };
     let nested_rows = run_wrap(nested_caller);
     assert!(
-        nested_rows.iter().any(|r| r.trait_ == clone && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_clone_wrap)),
+        nested_rows.iter().any(|r| r.trait_ == clone
+            && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_clone_wrap)),
         "nested rigid alias `Wrap<I::IntoIter>: Clone` must not block `Wrap<&u8>: Clone`: {nested_rows:?}"
     );
     let eq_rows = run_wrap(nested_equated);
@@ -774,13 +850,17 @@ fn opaque_alias_projection_normalizes_for_bound_row() {
 
     let eq_rows = run(user_eq, "mk_eq");
     assert!(
-        eq_rows.iter().any(|r| r.trait_ == into_iter && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_into_res)),
+        eq_rows.iter().any(|r| r.trait_ == into_iter
+            && r.name.is_none()
+            && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_into_res)),
         "`<Opaque as Iterator>::Item: IntoIterator` must normalize to `Res<&u8>` and select `impl IntoIterator for Res`: {eq_rows:?}"
     );
 
     let none_rows = run(user_none, "mk_none");
     assert!(
-        !none_rows.iter().any(|r| r.trait_ == into_iter && matches!(r.selected, Selected::Impl { .. })),
+        !none_rows
+            .iter()
+            .any(|r| r.trait_ == into_iter && matches!(r.selected, Selected::Impl { .. })),
         "TWIN: opaque without `Item = ...` must not fabricate an `Impl` row: {none_rows:?}"
     );
 }
@@ -798,7 +878,11 @@ fn trait_method_path_value_records_selection_without_duplicating_direct_call() {
     let u8_ = fx.u8();
     let ru8 = fx.r(Mutbl::Not, u8_);
 
-    let rust_call = crate::ids::FnPtrHeader { abi: crate::ids::Abi::RustCall, safety: crate::ids::Safety::Safe, c_variadic: false };
+    let rust_call = crate::ids::FnPtrHeader {
+        abi: crate::ids::Abi::RustCall,
+        safety: crate::ids::Safety::Safe,
+        c_variadic: false,
+    };
     let fn_once = fx.tr("FnOnce", 2, clauses(&[]), &["Output"]);
     fx.lang(LangItem::FnOnce, fn_once);
     let out = fx.alias(fn_once, "Output", &[p0, p1]);
@@ -848,7 +932,8 @@ fn trait_method_path_value_records_selection_without_duplicating_direct_call() {
         assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
         let path_rows = c.call_selections(next_path);
         assert!(
-            path_rows.iter().any(|r| r.trait_ == my_iter && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_keys_iter)),
+            path_rows.iter().any(|r| r.trait_ == my_iter
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_keys_iter)),
             "passing `MyIter::next` as a value must record `Keys<&u8>: MyIter` at the path expr: {path_rows:?}"
         );
     }
@@ -870,7 +955,8 @@ fn trait_method_path_value_records_selection_without_duplicating_direct_call() {
         );
         let call_rows = c.call_selections(call);
         assert!(
-            call_rows.iter().any(|r| r.trait_ == my_iter && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_keys_iter)),
+            call_rows.iter().any(|r| r.trait_ == my_iter
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_keys_iter)),
             "direct call must still record `Keys<&u8>: MyIter` on `Expr::Call`: {call_rows:?}"
         );
     }
@@ -944,13 +1030,8 @@ fn unsize_to_dyn_records_trait_and_projection_selection() {
     let coerce_box = fx.func("coerce_box", 0, &[box_s], box_dyn, clauses(&[]));
     let p0_dyn = fx.bound(dyn_tr, &[p0]);
     let p0_dyn_out = fx.proj(dyn_tr, &[p0], "Out", ru8);
-    let coerce_param = fx.func(
-        "coerce_param",
-        1,
-        &[ref_p0],
-        ref_dyn,
-        clauses(&[p0_dyn, p0_dyn_out]),
-    );
+    let coerce_param =
+        fx.func("coerce_param", 1, &[ref_p0], ref_dyn, clauses(&[p0_dyn, p0_dyn_out]));
     let coerce_slice = fx.func("coerce_slice", 0, &[ref_arr4], ref_slice, clauses(&[]));
     fx.finish();
 
@@ -967,25 +1048,33 @@ fn unsize_to_dyn_records_trait_and_projection_selection() {
     // Positive 1: `&MyS -> &dyn DynTr<Out = &u8>` records both `DynTr` bound and `Out` projection.
     let ref_rows = run(coerce_ref);
     assert!(
-        ref_rows.iter().any(|r| r.trait_ == dyn_tr && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_dyn_s)),
+        ref_rows.iter().any(|r| r.trait_ == dyn_tr
+            && r.name.is_none()
+            && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_dyn_s)),
         "`&MyS -> &dyn DynTr` must record `MyS: DynTr` impl selection: {ref_rows:?}"
     );
     assert!(
-        ref_rows.iter().any(|r| r.trait_ == dyn_tr && r.name == Some(crate::ids::Name::of("Out")) && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_dyn_s)),
+        ref_rows.iter().any(|r| r.trait_ == dyn_tr
+            && r.name == Some(crate::ids::Name::of("Out"))
+            && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_dyn_s)),
         "`&MyS -> &dyn DynTr<Out = &u8>` must record `Out` projection selection: {ref_rows:?}"
     );
 
     // Positive 2: `MyBox<MyS> -> MyBox<dyn DynTr<Out = &u8>>` records `MyS: DynTr` impl selection.
     let box_rows = run(coerce_box);
     assert!(
-        box_rows.iter().any(|r| r.trait_ == dyn_tr && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_dyn_s)),
+        box_rows.iter().any(|r| r.trait_ == dyn_tr
+            && r.name.is_none()
+            && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_dyn_s)),
         "`MyBox<MyS> -> MyBox<dyn DynTr>` must record `MyS: DynTr` impl selection: {box_rows:?}"
     );
 
     // Positive 3: `&T -> &dyn DynTr<Out = &u8>` records `Selected::ParamEnv`.
     let param_rows = run(coerce_param);
     assert!(
-        param_rows.iter().any(|r| r.trait_ == dyn_tr && r.name.is_none() && matches!(r.selected, Selected::ParamEnv { clause: 0 })),
+        param_rows.iter().any(|r| r.trait_ == dyn_tr
+            && r.name.is_none()
+            && matches!(r.selected, Selected::ParamEnv { clause: 0 })),
         "`&T -> &dyn DynTr` must record `ParamEnv` selection: {param_rows:?}"
     );
 
@@ -1094,11 +1183,15 @@ fn impl_header_alias_selects_nested_assoc_impl() {
         assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            rows.iter().any(|r| r.trait_ == my_from && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_from_store)),
+            rows.iter().any(|r| r.trait_ == my_from
+                && r.name.is_none()
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_from_store)),
             "expected `MyFrom` impl row on call: {rows:?}"
         );
         assert!(
-            rows.iter().any(|r| r.trait_ == as_ctx && r.name == Some(crate::ids::Name::of("Data")) && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_as_ctx_caller)),
+            rows.iter().any(|r| r.trait_ == as_ctx
+                && r.name == Some(crate::ids::Name::of("Data"))
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_as_ctx_caller)),
             "impl header alias `<T as AsContext>::Data` must file `<Caller<Host> as AsContext>::Data -> impl_as_ctx_caller`: {rows:?}"
         );
     }
@@ -1111,7 +1204,8 @@ fn impl_header_alias_selects_nested_assoc_impl() {
         let b_p0 = b.ty(PNode::Param(0));
         let b_mut_p0 = b.ty(PNode::Ref(Mutbl::Mut, b_p0));
         let b_p0_l = b.t.intern_list(&[b_p0]).expect("list");
-        let b_p0_data = b.ty(PNode::Alias { trait_: as_ctx, name: crate::ids::Name::of("Data"), args: b_p0_l });
+        let b_p0_data =
+            b.ty(PNode::Alias { trait_: as_ctx, name: crate::ids::Name::of("Data"), args: b_p0_l });
         let c_param = b.param("c");
         let lc = b.local(c_param);
         let f = b.path_args("data_and_store", &[b_mut_p0, b_p0_data]);
@@ -1121,11 +1215,15 @@ fn impl_header_alias_selects_nested_assoc_impl() {
         assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            rows.iter().any(|r| r.trait_ == my_from && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_from_store)),
+            rows.iter().any(|r| r.trait_ == my_from
+                && r.name.is_none()
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_from_store)),
             "expected `MyFrom` impl row on generic call: {rows:?}"
         );
         assert!(
-            !rows.iter().any(|r| r.trait_ == as_ctx && r.name == Some(crate::ids::Name::of("Data")) && matches!(r.selected, Selected::Impl { .. })),
+            !rows.iter().any(|r| r.trait_ == as_ctx
+                && r.name == Some(crate::ids::Name::of("Data"))
+                && matches!(r.selected, Selected::Impl { .. })),
             "generic `<P as AsContext>::Data` must not fabricate an `Impl` row: {rows:?}"
         );
     }
@@ -1150,7 +1248,8 @@ fn other_param_proj_eq_keeps_alias_rigid_for_from_reflexive_impl() {
 
     let fi = fx.tr("FI", 1, clauses(&[]), &["Error"]);
     let my_from = fx.tr("MyFrom", 2, clauses(&[]), &[]);
-    let impl_refl = fx.imp("impl<A> MyFrom<A> for A", 1, p0, Some((my_from, &[p0])), &[], clauses(&[]));
+    let impl_refl =
+        fx.imp("impl<A> MyFrom<A> for A", 1, p0, Some((my_from, &[p0])), &[], clauses(&[]));
 
     let p0_from_p1 = fx.bound(my_from, &[p0, p1]);
     fx.func("need_from", 2, &[p1], unit, clauses(&[p0_from_p1]));
@@ -1161,12 +1260,14 @@ fn other_param_proj_eq_keeps_alias_rigid_for_from_reflexive_impl() {
     let t_err = fx.alias(fi, "Error", &[p0]);
     let u_err_eq_t_err = fx.proj(fi, &[p1], "Error", t_err);
     let e_from_t_err = fx.bound(my_from, &[p2, t_err]);
-    let caller_ok = fx.func("caller_ok", 3, &[p2], unit, clauses(&[t_fi, u_fi, u_err_eq_t_err, e_from_t_err]));
+    let caller_ok =
+        fx.func("caller_ok", 3, &[p2], unit, clauses(&[t_fi, u_fi, u_err_eq_t_err, e_from_t_err]));
 
     // Negative control: `fn caller_equated<T, E>(e: E) where T: FI<Error = E>, E: MyFrom<T::Error>`
     let t_err_eq_e = fx.proj(fi, &[p0], "Error", p1);
     let e1_from_t_err = fx.bound(my_from, &[p1, t_err]);
-    let caller_equated = fx.func("caller_equated", 2, &[p1], unit, clauses(&[t_fi, t_err_eq_e, e1_from_t_err]));
+    let caller_equated =
+        fx.func("caller_equated", 2, &[p1], unit, clauses(&[t_fi, t_err_eq_e, e1_from_t_err]));
     fx.finish();
 
     // Positive: `need_from::<E, E>(e)` selects `impl_refl`.
@@ -1182,7 +1283,9 @@ fn other_param_proj_eq_keeps_alias_rigid_for_from_reflexive_impl() {
         assert!(c.diags.is_empty(), "POSITIVE diags: {:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            rows.iter().any(|r| r.trait_ == my_from && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_refl)),
+            rows.iter().any(|r| r.trait_ == my_from
+                && r.name.is_none()
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_refl)),
             "POSITIVE: `U: FI<Error = T::Error>` must not strip rigidity from `T::Error`: {rows:?}"
         );
     }
@@ -1201,7 +1304,9 @@ fn other_param_proj_eq_keeps_alias_rigid_for_from_reflexive_impl() {
         assert!(c.diags.is_empty(), "NEGATIVE diags: {:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            rows.iter().any(|r| r.trait_ == my_from && r.name.is_none() && matches!(r.selected, Selected::ParamEnv { clause: 2 })),
+            rows.iter().any(|r| r.trait_ == my_from
+                && r.name.is_none()
+                && matches!(r.selected, Selected::ParamEnv { clause: 2 })),
             "NEGATIVE CONTROL: `T: FI<Error = E>` matches clause 2 via Selected::ParamEnv: {rows:?}"
         );
     }
@@ -1267,7 +1372,9 @@ fn opaque_return_is_not_shadowed_by_generic_param_clause() {
         assert!(c.diags.is_empty(), "POSITIVE diags: {:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            rows.iter().any(|r| r.trait_ == into_iter_tr && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_into_iter)),
+            rows.iter().any(|r| r.trait_ == into_iter_tr
+                && r.name.is_none()
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_into_iter)),
             "POSITIVE: `G: IntoIter` must not shadow `impl<T: Iter> IntoIter for T` on `Opaque`: {rows:?}"
         );
     }
@@ -1285,7 +1392,9 @@ fn opaque_return_is_not_shadowed_by_generic_param_clause() {
         assert!(c.diags.is_empty(), "NEGATIVE diags: {:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            rows.iter().any(|r| r.trait_ == into_iter_tr && r.name.is_none() && matches!(r.selected, Selected::OpaqueBound)),
+            rows.iter().any(|r| r.trait_ == into_iter_tr
+                && r.name.is_none()
+                && matches!(r.selected, Selected::OpaqueBound)),
             "NEGATIVE CONTROL: caller clause `Opaque(k): IntoIter` keeps Selected::OpaqueBound: {rows:?}"
         );
     }
@@ -1312,7 +1421,8 @@ fn compound_clause_bounded_alias_is_rigid_and_does_not_shadow_blanket_impl() {
     let decode_err_sized = fx.bound(sized, &[decode_err]);
     fx.set_assoc_bounds(decode_tr, "Error", clauses(&[decode_err_sized]));
     let from_tr = fx.tr("From", 2, clauses(&[]), &[]);
-    let impl_from_refl = fx.imp("impl<T> From<T> for T", 1, p0, Some((from_tr, &[p0])), &[], clauses(&[]));
+    let impl_from_refl =
+        fx.imp("impl<T> From<T> for T", 1, p0, Some((from_tr, &[p0])), &[], clauses(&[]));
 
     let err_k = fx.strukt("MyErr", 0, &[]);
     let err_ty = fx.adt(err_k, &[]);
@@ -1328,12 +1438,14 @@ fn compound_clause_bounded_alias_is_rigid_and_does_not_shadow_blanket_impl() {
 
     // Positive caller (`pkcs1`): `where PubKey<U>: Decode, MyErr: From<<PubKey<U> as Decode>::Error>`
     let err_from_pk_err = fx.bound(from_tr, &[err_ty, pk_err]);
-    let caller_rigid = fx.func("caller_rigid", 1, &[], unit, clauses(&[pk_decode, err_from_pk_err]));
+    let caller_rigid =
+        fx.func("caller_rigid", 1, &[], unit, clauses(&[pk_decode, err_from_pk_err]));
 
     // Negative control: adding `PubKey<U>: Decode<Error = MyErr>` equates the alias to `MyErr`,
     // so `MyErr: From<PubKey<U>::Error>` MAY match `PubKey<U>::Error: From<PubKey<U>::Error>`.
     let pk_err_eq = fx.proj(decode_tr, &[pubkey_u], "Error", err_ty);
-    let caller_equated = fx.func("caller_equated", 1, &[], unit, clauses(&[pk_decode, pk_err_eq, err_from_pk_err]));
+    let caller_equated =
+        fx.func("caller_equated", 1, &[], unit, clauses(&[pk_decode, pk_err_eq, err_from_pk_err]));
     fx.finish();
 
     // Positive: `<PubKey<U> as Decode>::Error: From<...>` selects blanket `impl<T> From<T> for T`.
@@ -1348,7 +1460,9 @@ fn compound_clause_bounded_alias_is_rigid_and_does_not_shadow_blanket_impl() {
         assert!(c.diags.is_empty(), "POSITIVE diags: {:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            rows.iter().any(|r| r.trait_ == from_tr && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_from_refl)),
+            rows.iter().any(|r| r.trait_ == from_tr
+                && r.name.is_none()
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_from_refl)),
             "POSITIVE: un-equated `<PubKey<U> as Decode>::Error` must select blanket From<T> for T: {rows:?}"
         );
     }
@@ -1365,7 +1479,9 @@ fn compound_clause_bounded_alias_is_rigid_and_does_not_shadow_blanket_impl() {
         assert!(c.diags.is_empty(), "NEGATIVE diags: {:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            !rows.iter().any(|r| r.trait_ == from_tr && r.name.is_none() && matches!(r.selected, Selected::Impl { .. })),
+            !rows.iter().any(|r| r.trait_ == from_tr
+                && r.name.is_none()
+                && matches!(r.selected, Selected::Impl { .. })),
             "NEGATIVE CONTROL: equated `<PubKey<U> as Decode>::Error = MyErr` must not bypass caller From clause: {rows:?}"
         );
     }
@@ -1397,7 +1513,14 @@ fn non_param_projection_eq_does_not_wildcard_param_alias() {
     let err_p0 = fx.adt(err_k, &[p0]);
     let err_u8 = fx.adt(err_k, &[u8_]);
     let p0_dbg = fx.bound(dbg_tr, &[p0]);
-    let impl_err_dbg = fx.imp("impl<N: Dbg> Dbg for EdgeErr<N>", 1, err_p0, Some((dbg_tr, &[])), &[], clauses(&[p0_dbg]));
+    let impl_err_dbg = fx.imp(
+        "impl<N: Dbg> Dbg for EdgeErr<N>",
+        1,
+        err_p0,
+        Some((dbg_tr, &[])),
+        &[],
+        clauses(&[p0_dbg]),
+    );
     let impl_u8_dbg = fx.imp("impl Dbg for u8", 0, u8_, Some((dbg_tr, &[])), &[], clauses(&[]));
     let _ = impl_u8_dbg;
 
@@ -1414,11 +1537,13 @@ fn non_param_projection_eq_does_not_wildcard_param_alias() {
     let nid_dbg = fx.bound(dbg_tr, &[g_nid]);
     let ref_g_gb = fx.bound(gb_tr, &[ref_g]);
     let ref_g_proj = fx.proj(gb_tr, &[ref_g], "NodeId", g_nid);
-    let caller_ok = fx.func("caller_ok", 1, &[], unit, clauses(&[g_gb, nid_dbg, ref_g_gb, ref_g_proj]));
+    let caller_ok =
+        fx.func("caller_ok", 1, &[], unit, clauses(&[g_gb, nid_dbg, ref_g_gb, ref_g_proj]));
 
     // Negative control: `where G: GraphBase<NodeId = EdgeErr<u8>>, G::NodeId: Dbg`
     let g_proj_err = fx.proj(gb_tr, &[p0], "NodeId", err_u8);
-    let caller_eq_param = fx.func("caller_eq_param", 1, &[], unit, clauses(&[g_gb, g_proj_err, nid_dbg]));
+    let caller_eq_param =
+        fx.func("caller_eq_param", 1, &[], unit, clauses(&[g_gb, g_proj_err, nid_dbg]));
     fx.finish();
 
     // Positive: `EdgeErr<G::NodeId>: Dbg` selects `impl<N: Dbg> Dbg for EdgeErr<N>`.
@@ -1434,7 +1559,9 @@ fn non_param_projection_eq_does_not_wildcard_param_alias() {
         assert!(c.diags.is_empty(), "POSITIVE diags: {:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            rows.iter().any(|r| r.trait_ == dbg_tr && r.name.is_none() && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_err_dbg)),
+            rows.iter().any(|r| r.trait_ == dbg_tr
+                && r.name.is_none()
+                && matches!(r.selected, Selected::Impl { imp, .. } if imp == impl_err_dbg)),
             "POSITIVE: `&G: GraphBase<NodeId = G::NodeId>` must not un-rigid `G::NodeId` or shadow impl Dbg for EdgeErr<N>: {rows:?}"
         );
     }
@@ -1452,7 +1579,9 @@ fn non_param_projection_eq_does_not_wildcard_param_alias() {
         assert!(c.diags.is_empty(), "NEGATIVE diags: {:?}", c.diags);
         let rows = c.call_selections(call);
         assert!(
-            !rows.iter().any(|r| r.trait_ == dbg_tr && r.name.is_none() && matches!(r.selected, Selected::Impl { .. })),
+            !rows.iter().any(|r| r.trait_ == dbg_tr
+                && r.name.is_none()
+                && matches!(r.selected, Selected::Impl { .. })),
             "NEGATIVE CONTROL: direct `G: GraphBase<NodeId = EdgeErr<u8>>` must keep `G::NodeId: Dbg` candidate: {rows:?}"
         );
     }

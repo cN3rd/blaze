@@ -37,12 +37,16 @@ impl CoarseBitset {
         } else {
             let at = index - INLINE_WORDS;
             if at >= self.spill.len() {
-                {  self.spill.resize(at + 1, 0); }
+                {
+                    self.spill.resize(at + 1, 0);
+                }
             }
             let Some(word) = self.spill.as_mut_slice().get_mut(at) else { return false };
             if *word == 0 {
                 let Ok(index) = u32::try_from(at) else { return false };
-                {  self.touched.push(index); }
+                {
+                    self.touched.push(index);
+                }
             }
             word
         };
@@ -54,7 +58,9 @@ impl CoarseBitset {
     fn clear(&mut self) {
         self.inline.fill(0);
         for &index in self.touched.iter() {
-            if let Some(word) = usize::try_from(index).ok().and_then(|i| self.spill.as_mut_slice().get_mut(i)) {
+            if let Some(word) =
+                usize::try_from(index).ok().and_then(|i| self.spill.as_mut_slice().get_mut(i))
+            {
                 *word = 0;
             }
         }
@@ -83,13 +89,7 @@ pub(super) struct DenseReadIndex<K> {
 
 impl<K: Copy + Eq + Hash> DenseReadIndex<K> {
     pub(super) fn new() -> Self {
-        Self {
-            inline: None,
-            small: 0,
-            keys: Vec::new(),
-            slots: Vec::new(),
-            epoch: GENERATION,
-        }
+        Self { inline: None, small: 0, keys: Vec::new(), slots: Vec::new(), epoch: GENERATION }
     }
 
     pub(super) fn len(&self) -> usize {
@@ -135,7 +135,9 @@ impl<K: Copy + Eq + Hash> DenseReadIndex<K> {
             if slot & !INDEX_MASK != self.epoch {
                 return Err(at);
             }
-            if usize::try_from(slot & INDEX_MASK).ok().and_then(|i| self.keys.as_slice().get(i)) == Some(key) {
+            if usize::try_from(slot & INDEX_MASK).ok().and_then(|i| self.keys.as_slice().get(i))
+                == Some(key)
+            {
                 return Ok(at);
             }
             at = (at + 1) & mask;
@@ -145,7 +147,9 @@ impl<K: Copy + Eq + Hash> DenseReadIndex<K> {
     fn rebuild(&mut self, count: usize) {
         if count > self.slots.len() {
             self.slots.fill(0);
-            {  self.slots.resize(count, 0); }
+            {
+                self.slots.resize(count, 0);
+            }
         }
         for (index, key) in (0..GENERATION).zip(self.keys.iter()) {
             let at = match self.probe(key) {
@@ -159,11 +163,7 @@ impl<K: Copy + Eq + Hash> DenseReadIndex<K> {
 
     #[inline]
     pub(super) fn contains(&self, key: &K) -> bool {
-        if self.keys.is_empty() {
-            self.as_slice().contains(key)
-        } else {
-            self.probe(key).is_ok()
-        }
+        if self.keys.is_empty() { self.as_slice().contains(key) } else { self.probe(key).is_ok() }
     }
 
     /// Returns true for a new key. No key value is reserved as a sentinel.
@@ -178,7 +178,7 @@ impl<K: Copy + Eq + Hash> DenseReadIndex<K> {
                 self.small += 1;
                 return true;
             }
-            { 
+            {
                 self.keys.reserve(INLINE_KEYS * 2);
                 self.keys.extend_from_slice(keys);
             }
@@ -198,7 +198,9 @@ impl<K: Copy + Eq + Hash> DenseReadIndex<K> {
         }
         let Ok(index) = u32::try_from(index) else { return false };
         let Some(slot) = self.slots.as_mut_slice().get_mut(at) else { return false };
-        {  self.keys.push(key); }
+        {
+            self.keys.push(key);
+        }
         *slot = self.epoch | index;
         true
     }

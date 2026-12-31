@@ -15,29 +15,175 @@ const MAX_DELIM_DEPTH: usize = 256;
 /// require a same-crate definition in a standalone slice.
 const BUILTIN_IDENTS: &[&str] = &[
     // Primitives
-    "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
-    "i128", "isize", "f16", "f32", "f64", "f128",
+    "bool",
+    "char",
+    "str",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "u128",
+    "usize",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "i128",
+    "isize",
+    "f16",
+    "f32",
+    "f64",
+    "f128",
     // Core / std prelude types, traits, and variants
-    "Option", "Some", "None", "Result", "Ok", "Err", "Box", "Vec", "String", "ToOwned", "ToString",
-    "Copy", "Clone", "Debug", "Default", "Drop", "Send", "Sync", "Sized", "Unpin", "PartialEq",
-    "Eq", "PartialOrd", "Ord", "Ordering", "Hash", "Hasher", "Iterator", "IntoIterator",
-    "ExactSizeIterator", "DoubleEndedIterator", "Extend", "FromIterator", "From", "Into",
-    "TryFrom", "TryInto", "AsRef", "AsMut", "Borrow", "BorrowMut", "Deref", "DerefMut", "Fn",
-    "FnMut", "FnOnce", "Display", "Write", "Read", "Pin", "PhantomData", "NonZeroU8",
-    "NonZeroU16", "NonZeroU32", "NonZeroU64", "NonZeroU128", "NonZeroUsize", "NonZeroI32",
-    "NonZeroI64", "Cell", "RefCell", "UnsafeCell", "AtomicBool", "AtomicU8", "AtomicU16",
-    "AtomicU32", "AtomicU64", "AtomicUsize", "AtomicI32", "AtomicI64", "Mutex", "RwLock",
-    "OnceLock", "Arc", "Rc", "BTreeMap", "BTreeSet", "HashMap", "HashSet", "VecDeque", "Cow",
-    "Duration", "Instant", "Path", "PathBuf", "OsStr", "OsString", "Command", "Range",
-    "RangeInclusive", "ControlFlow", "Poll", "Future", "IntoFuture", "Error", "FmtError",
+    "Option",
+    "Some",
+    "None",
+    "Result",
+    "Ok",
+    "Err",
+    "Box",
+    "Vec",
+    "String",
+    "ToOwned",
+    "ToString",
+    "Copy",
+    "Clone",
+    "Debug",
+    "Default",
+    "Drop",
+    "Send",
+    "Sync",
+    "Sized",
+    "Unpin",
+    "PartialEq",
+    "Eq",
+    "PartialOrd",
+    "Ord",
+    "Ordering",
+    "Hash",
+    "Hasher",
+    "Iterator",
+    "IntoIterator",
+    "ExactSizeIterator",
+    "DoubleEndedIterator",
+    "Extend",
+    "FromIterator",
+    "From",
+    "Into",
+    "TryFrom",
+    "TryInto",
+    "AsRef",
+    "AsMut",
+    "Borrow",
+    "BorrowMut",
+    "Deref",
+    "DerefMut",
+    "Fn",
+    "FnMut",
+    "FnOnce",
+    "Display",
+    "Write",
+    "Read",
+    "Pin",
+    "PhantomData",
+    "NonZeroU8",
+    "NonZeroU16",
+    "NonZeroU32",
+    "NonZeroU64",
+    "NonZeroU128",
+    "NonZeroUsize",
+    "NonZeroI32",
+    "NonZeroI64",
+    "Cell",
+    "RefCell",
+    "UnsafeCell",
+    "AtomicBool",
+    "AtomicU8",
+    "AtomicU16",
+    "AtomicU32",
+    "AtomicU64",
+    "AtomicUsize",
+    "AtomicI32",
+    "AtomicI64",
+    "Mutex",
+    "RwLock",
+    "OnceLock",
+    "Arc",
+    "Rc",
+    "BTreeMap",
+    "BTreeSet",
+    "HashMap",
+    "HashSet",
+    "VecDeque",
+    "Cow",
+    "Duration",
+    "Instant",
+    "Path",
+    "PathBuf",
+    "OsStr",
+    "OsString",
+    "Command",
+    "Range",
+    "RangeInclusive",
+    "ControlFlow",
+    "Poll",
+    "Future",
+    "IntoFuture",
+    "Error",
+    "FmtError",
     // Built-in macros and common prelude functions
-    "drop", "size_of", "align_of", "replace", "swap", "take", "forget", "transmute", "min", "max",
-    "assert", "assert_eq", "assert_ne", "debug_assert", "debug_assert_eq", "panic", "unreachable",
-    "unimplemented", "todo", "format", "format_args", "println", "eprintln", "print", "eprint",
-    "write", "writeln", "vec", "matches", "cfg", "env", "option_env", "include_str", "file",
-    "line", "column", "module_path", "stringify", "concat", "compile_error", "pin",
+    "drop",
+    "size_of",
+    "align_of",
+    "replace",
+    "swap",
+    "take",
+    "forget",
+    "transmute",
+    "min",
+    "max",
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "debug_assert",
+    "debug_assert_eq",
+    "panic",
+    "unreachable",
+    "unimplemented",
+    "todo",
+    "format",
+    "format_args",
+    "println",
+    "eprintln",
+    "print",
+    "eprint",
+    "write",
+    "writeln",
+    "vec",
+    "matches",
+    "cfg",
+    "env",
+    "option_env",
+    "include_str",
+    "file",
+    "line",
+    "column",
+    "module_path",
+    "stringify",
+    "concat",
+    "compile_error",
+    "pin",
     // Path / standard crate roots
-    "core", "std", "alloc", "proc_macro", "test", "self", "Self", "super", "crate", "main",
+    "core",
+    "std",
+    "alloc",
+    "proc_macro",
+    "test",
+    "self",
+    "Self",
+    "super",
+    "crate",
+    "main",
 ];
 
 /// Classification of a top-level `ZIR` item relevant to 1-hop dependency slicing.
@@ -151,14 +297,10 @@ pub(crate) fn parse_top_level_items(
     file_rel: &str,
     source: &str,
     extensions: Extensions,
-
 ) -> Vec<ParsedItem> {
-    let Ok(zir) = blaze_zir::outline_with_extensions(
-        source,
-        Edition::CURRENT,
-        Bodies::Skipped,
-        extensions,
-    ) else {
+    let Ok(zir) =
+        blaze_zir::outline_with_extensions(source, Edition::CURRENT, Bodies::Skipped, extensions)
+    else {
         return Vec::new();
     };
     let mut items = Vec::new();
@@ -179,13 +321,16 @@ pub(crate) fn parse_top_level_items(
                 continue;
             };
             let kind = SliceItemKind::from_detail(item.detail);
-            let name = item.name
+            let name = item
+                .name
                 .and_then(|rel| item.checked_in_file(rel))
                 .and_then(|range| range.get(source))
                 .map(str::to_owned);
             let mut is_test_item = false;
             for attr in outline.attrs(item) {
-                if let Some(attr_text) = item.checked_in_file(attr.range).and_then(|r| r.get(source)) {
+                if let Some(attr_text) =
+                    item.checked_in_file(attr.range).and_then(|r| r.get(source))
+                {
                     if attr_text.contains("#[test]")
                         || attr_text.contains("::test]")
                         || attr_text.contains("cfg(test)")
@@ -264,9 +409,7 @@ fn is_colon2(tokens: &[ZirToken], idx: usize) -> bool {
     let Some(second) = tokens.get(idx + 1) else {
         return false;
     };
-    first.kind == SyntaxKind::COLON
-        && second.kind == SyntaxKind::COLON
-        && first.end == second.start
+    first.kind == SyntaxKind::COLON && second.kind == SyntaxKind::COLON && first.end == second.start
 }
 
 fn is_fat_arrow(tokens: &[ZirToken], idx: usize) -> bool {
@@ -276,9 +419,7 @@ fn is_fat_arrow(tokens: &[ZirToken], idx: usize) -> bool {
     let Some(second) = tokens.get(idx + 1) else {
         return false;
     };
-    first.kind == SyntaxKind::EQ
-        && second.kind == SyntaxKind::R_ANGLE
-        && first.end == second.start
+    first.kind == SyntaxKind::EQ && second.kind == SyntaxKind::R_ANGLE && first.end == second.start
 }
 
 fn is_preceded_by_adjacent(tokens: &[ZirToken], idx: usize, kind: SyntaxKind) -> bool {
@@ -312,14 +453,17 @@ fn extract_impl_header_targets(source: &str, sig_tokens: &[ZirToken]) -> Vec<Str
             break;
         } else if tok.kind == SyntaxKind::L_ANGLE {
             angle_depth += 1;
-        } else if tok.kind == SyntaxKind::R_ANGLE && !is_preceded_by_adjacent(sig_tokens, i, SyntaxKind::MINUS)
-                    && !is_preceded_by_adjacent(sig_tokens, i, SyntaxKind::EQ) {
+        } else if tok.kind == SyntaxKind::R_ANGLE
+            && !is_preceded_by_adjacent(sig_tokens, i, SyntaxKind::MINUS)
+            && !is_preceded_by_adjacent(sig_tokens, i, SyntaxKind::EQ)
+        {
             angle_depth = angle_depth.saturating_sub(1);
         } else if tok.kind == SyntaxKind::L_PAREN {
             paren_depth += 1;
         } else if tok.kind == SyntaxKind::R_PAREN {
             paren_depth = paren_depth.saturating_sub(1);
-        } else if tok.kind == SyntaxKind::IDENT && seen_impl && angle_depth == 0 && paren_depth == 0 {
+        } else if tok.kind == SyntaxKind::IDENT && seen_impl && angle_depth == 0 && paren_depth == 0
+        {
             let Some(name) = source.get(tok.start..tok.end) else { continue };
             if !is_colon2(sig_tokens, i + 1)
                 && !is_builtin_ident(name)
@@ -382,12 +526,12 @@ fn collect_item_ident_refs(
                     }
                 } else if tok.kind == SyntaxKind::L_CURLY && paren_depth == 0 {
                     break;
-                } else if tok.kind == SyntaxKind::IDENT && in_params
-                            && paren_depth == 1
-                            && item_tokens
-                                .get(k + 1)
-                                .is_some_and(|n| n.kind == SyntaxKind::COLON)
-                            && !is_colon2(item_tokens, k + 1) {
+                } else if tok.kind == SyntaxKind::IDENT
+                    && in_params
+                    && paren_depth == 1
+                    && item_tokens.get(k + 1).is_some_and(|n| n.kind == SyntaxKind::COLON)
+                    && !is_colon2(item_tokens, k + 1)
+                {
                     locals.extend(source.get(tok.start..tok.end));
                 }
             }
@@ -402,8 +546,7 @@ fn collect_item_ident_refs(
                 } else {
                     Some(next)
                 };
-                if let Some(bt) = binding_tok.filter(|t| t.kind == SyntaxKind::IDENT)
-                {
+                if let Some(bt) = binding_tok.filter(|t| t.kind == SyntaxKind::IDENT) {
                     locals.extend(source.get(bt.start..bt.end));
                 }
             }
@@ -422,19 +565,17 @@ fn collect_item_ident_refs(
         if prev == Some(SyntaxKind::DOT) {
             continue;
         }
-        let next_is_call_or_path = item_tokens.get(i + 1).is_some_and(|n| {
-            matches!(n.kind, SyntaxKind::L_PAREN | SyntaxKind::L_CURLY)
-        }) || is_colon2(item_tokens, i + 1);
+        let next_is_call_or_path = item_tokens
+            .get(i + 1)
+            .is_some_and(|n| matches!(n.kind, SyntaxKind::L_PAREN | SyntaxKind::L_CURLY))
+            || is_colon2(item_tokens, i + 1);
         if locals.contains(ident) && !next_is_call_or_path {
             continue;
         }
         if !is_pascal_case(ident)
             && item_tokens.get(i + 1).is_some_and(|n| n.kind == SyntaxKind::COLON)
             && !is_colon2(item_tokens, i + 1)
-            && matches!(
-                prev,
-                Some(SyntaxKind::COMMA | SyntaxKind::L_CURLY | SyntaxKind::L_PAREN)
-            )
+            && matches!(prev, Some(SyntaxKind::COMMA | SyntaxKind::L_CURLY | SyntaxKind::L_PAREN))
         {
             continue;
         }
@@ -457,11 +598,7 @@ pub(crate) struct CrateSliceIndex {
 
 impl CrateSliceIndex {
     /// Builds a `CrateSliceIndex` across a collection of `(rel_path, source)` files.
-    pub(crate) fn build(
-        files: &BTreeMap<String, String>,
-        extensions: Extensions,
-
-    ) -> Self {
+    pub(crate) fn build(files: &BTreeMap<String, String>, extensions: Extensions) -> Self {
         let mut idx = Self::default();
         for (rel, src) in files {
             let parsed = parse_top_level_items(rel, src, extensions);
@@ -470,8 +607,7 @@ impl CrateSliceIndex {
                 if item.is_std_use {
                     idx.std_uses_by_file.entry(rel.clone()).or_default().push(item_idx);
                 }
-                if let Some(name) = item.name.as_ref().filter(|_| item.kind.is_def())
-                {
+                if let Some(name) = item.name.as_ref().filter(|_| item.kind.is_def()) {
                     idx.defs_by_name.entry(name.clone()).or_default().push(item_idx);
                 }
                 if item.kind == SliceItemKind::Impl {
@@ -494,7 +630,6 @@ pub(crate) fn extract_1hop_candidate_sources(
     source: &str,
     target_hint: Option<&str>,
     extensions: Extensions,
-
 ) -> Vec<(String, String)> {
     let mut files = BTreeMap::new();
     files.insert("src/lib.rs".to_owned(), source.to_owned());
@@ -594,12 +729,9 @@ pub(crate) fn extract_1hop_candidate_sources(
 }
 
 fn extract_file_attrs_header(source: &str, extensions: Extensions) -> String {
-    let Ok(zir) = blaze_zir::outline_with_extensions(
-        source,
-        Edition::CURRENT,
-        Bodies::Skipped,
-        extensions,
-    ) else {
+    let Ok(zir) =
+        blaze_zir::outline_with_extensions(source, Edition::CURRENT, Bodies::Skipped, extensions)
+    else {
         return String::new();
     };
     let mut header = String::new();
@@ -627,7 +759,6 @@ pub(crate) fn match_arm_spans(
     body_start: usize,
     body_end: usize,
     extensions: Extensions,
-
 ) -> Vec<(usize, usize)> {
     let tokens = tokenize_with_zir(source, extensions);
     let body_toks = tokens_in_range(&tokens, body_start, body_end);
@@ -684,9 +815,8 @@ pub(crate) fn match_arm_spans(
                     matches!(n.kind, SyntaxKind::ELSE_KW | SyntaxKind::DOT | SyntaxKind::QUESTION)
                 });
                 if depth == 0 && seen_arrow && !continues_expr {
-                    let end_tok = if let Some(comma) = body_toks
-                        .get(k + 1)
-                        .filter(|n| n.kind == SyntaxKind::COMMA)
+                    let end_tok = if let Some(comma) =
+                        body_toks.get(k + 1).filter(|n| n.kind == SyntaxKind::COMMA)
                     {
                         k += 1;
                         comma.end
@@ -733,7 +863,6 @@ pub(crate) fn rhs_expr_spans(
     body_start: usize,
     body_end: usize,
     extensions: Extensions,
-
 ) -> Vec<(usize, usize)> {
     let tokens = tokenize_with_zir(source, extensions);
     let body_toks = tokens_in_range(&tokens, body_start, body_end);
@@ -749,8 +878,7 @@ pub(crate) fn rhs_expr_spans(
         if matches!(
             i.checked_sub(1).and_then(|j| body_toks.get(j)).map(|t| t.kind),
             Some(SyntaxKind::IF_KW | SyntaxKind::WHILE_KW | SyntaxKind::AMP)
-        )
-        {
+        ) {
             i += 1;
             continue;
         }
@@ -759,18 +887,24 @@ pub(crate) fn rhs_expr_spans(
         let mut eq_idx = None;
         let mut semi_idx = None;
         while let Some(next) = body_toks.get(j) {
-            if matches!(next.kind, SyntaxKind::L_PAREN | SyntaxKind::L_BRACK | SyntaxKind::L_CURLY) {
+            if matches!(next.kind, SyntaxKind::L_PAREN | SyntaxKind::L_BRACK | SyntaxKind::L_CURLY)
+            {
                 depth = (depth + 1).min(MAX_DELIM_DEPTH);
-            } else if matches!(next.kind, SyntaxKind::R_PAREN | SyntaxKind::R_BRACK | SyntaxKind::R_CURLY) {
+            } else if matches!(
+                next.kind,
+                SyntaxKind::R_PAREN | SyntaxKind::R_BRACK | SyntaxKind::R_CURLY
+            ) {
                 depth = depth.saturating_sub(1);
-            } else if next.kind == SyntaxKind::EQ && depth == 0
-                        && eq_idx.is_none()
-                        && !is_preceded_by_adjacent(body_toks, j, SyntaxKind::EQ)
-                        && !is_preceded_by_adjacent(body_toks, j, SyntaxKind::BANG)
-                        && !is_preceded_by_adjacent(body_toks, j, SyntaxKind::L_ANGLE)
-                        && !is_preceded_by_adjacent(body_toks, j, SyntaxKind::R_ANGLE)
-                        && !is_followed_by_adjacent(body_toks, j, SyntaxKind::EQ)
-                        && !is_followed_by_adjacent(body_toks, j, SyntaxKind::R_ANGLE) {
+            } else if next.kind == SyntaxKind::EQ
+                && depth == 0
+                && eq_idx.is_none()
+                && !is_preceded_by_adjacent(body_toks, j, SyntaxKind::EQ)
+                && !is_preceded_by_adjacent(body_toks, j, SyntaxKind::BANG)
+                && !is_preceded_by_adjacent(body_toks, j, SyntaxKind::L_ANGLE)
+                && !is_preceded_by_adjacent(body_toks, j, SyntaxKind::R_ANGLE)
+                && !is_followed_by_adjacent(body_toks, j, SyntaxKind::EQ)
+                && !is_followed_by_adjacent(body_toks, j, SyntaxKind::R_ANGLE)
+            {
                 eq_idx = Some(j);
             } else if next.kind == SyntaxKind::SEMICOLON && depth == 0 {
                 semi_idx = Some(j);
@@ -797,7 +931,6 @@ pub(crate) fn struct_field_spans(
     body_start: usize,
     body_end: usize,
     extensions: Extensions,
-
 ) -> Vec<(usize, usize)> {
     let tokens = tokenize_with_zir(source, extensions);
     let item_toks = tokens_in_range(&tokens, body_start, body_end);
@@ -812,17 +945,21 @@ pub(crate) fn struct_field_spans(
     for (k, tk) in item_toks.iter().enumerate().skip(open_idx + 1) {
         if matches!(tk.kind, SyntaxKind::L_PAREN | SyntaxKind::L_BRACK | SyntaxKind::L_CURLY) {
             depth = (depth + 1).min(MAX_DELIM_DEPTH);
-        } else if tk.kind == SyntaxKind::L_ANGLE && !is_preceded_by_adjacent(item_toks, k, SyntaxKind::L_ANGLE)
-                    && !is_followed_by_adjacent(item_toks, k, SyntaxKind::L_ANGLE)
-                    && !is_followed_by_adjacent(item_toks, k, SyntaxKind::EQ) {
+        } else if tk.kind == SyntaxKind::L_ANGLE
+            && !is_preceded_by_adjacent(item_toks, k, SyntaxKind::L_ANGLE)
+            && !is_followed_by_adjacent(item_toks, k, SyntaxKind::L_ANGLE)
+            && !is_followed_by_adjacent(item_toks, k, SyntaxKind::EQ)
+        {
             depth = (depth + 1).min(MAX_DELIM_DEPTH);
         } else if matches!(tk.kind, SyntaxKind::R_PAREN | SyntaxKind::R_BRACK) {
             depth = depth.saturating_sub(1);
-        } else if tk.kind == SyntaxKind::R_ANGLE && !is_preceded_by_adjacent(item_toks, k, SyntaxKind::MINUS)
-                    && !is_preceded_by_adjacent(item_toks, k, SyntaxKind::EQ)
-                    && !is_preceded_by_adjacent(item_toks, k, SyntaxKind::R_ANGLE)
-                    && !is_followed_by_adjacent(item_toks, k, SyntaxKind::R_ANGLE)
-                    && !is_followed_by_adjacent(item_toks, k, SyntaxKind::EQ) {
+        } else if tk.kind == SyntaxKind::R_ANGLE
+            && !is_preceded_by_adjacent(item_toks, k, SyntaxKind::MINUS)
+            && !is_preceded_by_adjacent(item_toks, k, SyntaxKind::EQ)
+            && !is_preceded_by_adjacent(item_toks, k, SyntaxKind::R_ANGLE)
+            && !is_followed_by_adjacent(item_toks, k, SyntaxKind::R_ANGLE)
+            && !is_followed_by_adjacent(item_toks, k, SyntaxKind::EQ)
+        {
             depth = depth.saturating_sub(1);
         } else if tk.kind == SyntaxKind::R_CURLY && depth == 0 {
             if let Some((s, e)) = token_span(item_toks, field_start..k) {
@@ -834,7 +971,9 @@ pub(crate) fn struct_field_spans(
         } else if tk.kind == SyntaxKind::R_CURLY {
             depth = depth.saturating_sub(1);
         } else if tk.kind == SyntaxKind::COMMA && depth == 0 {
-            if let Some((s, e)) = token_span(item_toks, field_start..k + 1).filter(|_| field_start < k) {
+            if let Some((s, e)) =
+                token_span(item_toks, field_start..k + 1).filter(|_| field_start < k)
+            {
                 if valid_span(source, s, e) {
                     fields.push((s, e));
                 }
@@ -853,7 +992,6 @@ pub(crate) fn generic_param_spans(
     sig_start: usize,
     sig_end: usize,
     extensions: Extensions,
-
 ) -> Option<((usize, usize), Vec<(usize, usize)>)> {
     let tokens = tokenize_with_zir(source, extensions);
     let sig_toks = tokens_in_range(&tokens, sig_start, sig_end);
@@ -877,7 +1015,10 @@ pub(crate) fn generic_param_spans(
         if tok.kind == SyntaxKind::L_ANGLE {
             open_idx = Some(idx);
             break;
-        } else if matches!(tok.kind, SyntaxKind::L_PAREN | SyntaxKind::L_CURLY | SyntaxKind::WHERE_KW) {
+        } else if matches!(
+            tok.kind,
+            SyntaxKind::L_PAREN | SyntaxKind::L_CURLY | SyntaxKind::WHERE_KW
+        ) {
             break;
         }
     }
@@ -890,17 +1031,24 @@ pub(crate) fn generic_param_spans(
     for (k, tok) in sig_toks.iter().enumerate().skip(open + 1) {
         if matches!(tok.kind, SyntaxKind::L_PAREN | SyntaxKind::L_BRACK | SyntaxKind::L_CURLY) {
             depth = (depth + 1).min(MAX_DELIM_DEPTH);
-        } else if tok.kind == SyntaxKind::L_ANGLE && !is_preceded_by_adjacent(sig_toks, k, SyntaxKind::L_ANGLE)
-                    && !is_followed_by_adjacent(sig_toks, k, SyntaxKind::L_ANGLE)
-                    && !is_followed_by_adjacent(sig_toks, k, SyntaxKind::EQ) {
+        } else if tok.kind == SyntaxKind::L_ANGLE
+            && !is_preceded_by_adjacent(sig_toks, k, SyntaxKind::L_ANGLE)
+            && !is_followed_by_adjacent(sig_toks, k, SyntaxKind::L_ANGLE)
+            && !is_followed_by_adjacent(sig_toks, k, SyntaxKind::EQ)
+        {
             depth = (depth + 1).min(MAX_DELIM_DEPTH);
-        } else if matches!(tok.kind, SyntaxKind::R_PAREN | SyntaxKind::R_BRACK | SyntaxKind::R_CURLY) {
+        } else if matches!(
+            tok.kind,
+            SyntaxKind::R_PAREN | SyntaxKind::R_BRACK | SyntaxKind::R_CURLY
+        ) {
             depth = depth.saturating_sub(1);
-        } else if tok.kind == SyntaxKind::R_ANGLE && !is_preceded_by_adjacent(sig_toks, k, SyntaxKind::MINUS)
-                    && !is_preceded_by_adjacent(sig_toks, k, SyntaxKind::EQ)
-                    && !is_preceded_by_adjacent(sig_toks, k, SyntaxKind::R_ANGLE)
-                    && !is_followed_by_adjacent(sig_toks, k, SyntaxKind::R_ANGLE)
-                    && !is_followed_by_adjacent(sig_toks, k, SyntaxKind::EQ) {
+        } else if tok.kind == SyntaxKind::R_ANGLE
+            && !is_preceded_by_adjacent(sig_toks, k, SyntaxKind::MINUS)
+            && !is_preceded_by_adjacent(sig_toks, k, SyntaxKind::EQ)
+            && !is_preceded_by_adjacent(sig_toks, k, SyntaxKind::R_ANGLE)
+            && !is_followed_by_adjacent(sig_toks, k, SyntaxKind::R_ANGLE)
+            && !is_followed_by_adjacent(sig_toks, k, SyntaxKind::EQ)
+        {
             if depth == 0 {
                 if let Some((s, e)) = token_span(sig_toks, param_start..k) {
                     if valid_span(source, s, e) {
@@ -932,12 +1080,9 @@ pub(crate) fn generic_param_spans(
 }
 
 fn tokenize_with_zir(source: &str, extensions: Extensions) -> Vec<ZirToken> {
-    let Ok(zir) = blaze_zir::outline_with_extensions(
-        source,
-        Edition::CURRENT,
-        Bodies::Skipped,
-        extensions,
-    ) else {
+    let Ok(zir) =
+        blaze_zir::outline_with_extensions(source, Edition::CURRENT, Bodies::Skipped, extensions)
+    else {
         return Vec::new();
     };
     let tokens = {

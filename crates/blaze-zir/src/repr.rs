@@ -8,8 +8,18 @@ pub const MAX_REPR_ALIGN: u32 = 1 << MAX_REPR_ALIGN_SHIFT;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReprInt {
-    I8, I16, I32, I64, I128, Isize,
-    U8, U16, U32, U64, U128, Usize,
+    I8,
+    I16,
+    I32,
+    I64,
+    I128,
+    Isize,
+    U8,
+    U16,
+    U32,
+    U64,
+    U128,
+    Usize,
 }
 
 impl ReprInt {
@@ -113,26 +123,54 @@ pub struct CheckedReprArgs {
 }
 
 impl CheckedReprArgs {
-    pub const fn is_c(self) -> bool { self.flags & repr_flags::C != 0 }
-    pub const fn is_rust(self) -> bool { self.flags & repr_flags::RUST != 0 }
-    pub const fn is_transparent(self) -> bool { self.flags & repr_flags::TRANSPARENT != 0 }
-    pub const fn is_simd(self) -> bool { self.flags & repr_flags::SIMD != 0 }
-    pub const fn is_soa(self) -> bool { self.flags & repr_flags::SOA != 0 }
-    pub const fn is_wire(self) -> bool { self.flags & repr_flags::WIRE != 0 }
-    pub const fn has_other(self) -> bool { self.flags & repr_flags::OTHER != 0 }
-    pub const fn first_error(self) -> Option<ReprArgError> { self.first_error }
-    pub const fn int_repr(self) -> Option<ReprInt> { self.int }
-    pub const fn wire(self) -> Option<WireRepr> { self.wire }
+    pub const fn is_c(self) -> bool {
+        self.flags & repr_flags::C != 0
+    }
+    pub const fn is_rust(self) -> bool {
+        self.flags & repr_flags::RUST != 0
+    }
+    pub const fn is_transparent(self) -> bool {
+        self.flags & repr_flags::TRANSPARENT != 0
+    }
+    pub const fn is_simd(self) -> bool {
+        self.flags & repr_flags::SIMD != 0
+    }
+    pub const fn is_soa(self) -> bool {
+        self.flags & repr_flags::SOA != 0
+    }
+    pub const fn is_wire(self) -> bool {
+        self.flags & repr_flags::WIRE != 0
+    }
+    pub const fn has_other(self) -> bool {
+        self.flags & repr_flags::OTHER != 0
+    }
+    pub const fn first_error(self) -> Option<ReprArgError> {
+        self.first_error
+    }
+    pub const fn int_repr(self) -> Option<ReprInt> {
+        self.int
+    }
+    pub const fn wire(self) -> Option<WireRepr> {
+        self.wire
+    }
     pub const fn wire_version(self) -> Option<u16> {
         match self.wire {
             Some(form) => Some(form.version()),
             None => None,
         }
     }
-    pub const fn align(self) -> Option<u32> { self.align }
-    pub const fn packed(self) -> Option<u32> { self.packed }
-    pub const fn align_shift(self) -> Option<u8> { shift(self.align) }
-    pub const fn packed_shift(self) -> Option<u8> { shift(self.packed) }
+    pub const fn align(self) -> Option<u32> {
+        self.align
+    }
+    pub const fn packed(self) -> Option<u32> {
+        self.packed
+    }
+    pub const fn align_shift(self) -> Option<u8> {
+        shift(self.align)
+    }
+    pub const fn packed_shift(self) -> Option<u8> {
+        shift(self.packed)
+    }
 
     /// Project resolved layout facts, losing the wire version. Source lowering
     /// uses the original syntax instead, including unknown versioned forms.
@@ -159,7 +197,10 @@ impl CheckedReprArgs {
     }
 
     /// Validate the entire attribute before changing any previously merged facts.
-    pub fn merge_tokens<'a>(&mut self, tokens: impl Iterator<Item = &'a str>) -> Result<(), ReprArgError> {
+    pub fn merge_tokens<'a>(
+        &mut self,
+        tokens: impl Iterator<Item = &'a str>,
+    ) -> Result<(), ReprArgError> {
         let mut next = *self;
         next.collect_hints(tokens);
         if let Some(error) = next.first_error {
@@ -248,7 +289,10 @@ impl CheckedReprArgs {
 /// Preserve the syntax record's original encoding. Both numeric slots store
 /// the largest value, even beyond the semantic limit. A versioned wire
 /// argument needs the original tokens to resolve it.
-pub(crate) fn merge_zir_repr_tokens<'a>(repr: &mut ReprMetadata, tokens: impl Iterator<Item = &'a str>) {
+pub(crate) fn merge_zir_repr_tokens<'a>(
+    repr: &mut ReprMetadata,
+    tokens: impl Iterator<Item = &'a str>,
+) {
     walk(tokens, |hint| match hint {
         Ok(Hint::Flag(flag)) => repr.flags |= flag,
         Ok(Hint::Int(int)) => repr.flags |= int.flag(),
@@ -274,15 +318,17 @@ enum Hint {
     Packed(u32),
 }
 
-fn walk<'a>(tokens: impl Iterator<Item = &'a str>, mut visit: impl FnMut(Result<Hint, ReprArgError>)) {
+fn walk<'a>(
+    tokens: impl Iterator<Item = &'a str>,
+    mut visit: impl FnMut(Result<Hint, ReprArgError>),
+) {
     let mut tokens = tokens.peekable();
     let wrapped = tokens.next_if_eq(&"(").is_some();
     // A valid hint takes at most four tokens. Saturate at five, still
     // walking nested groups so commas in an unknown hint cannot leak facts.
     let mut arg = [""; 5];
-    let parse = |arg: &[&str], len: usize| {
-        argument(arg.get(..len).ok_or(ReprArgError::MalformedList)?)
-    };
+    let parse =
+        |arg: &[&str], len: usize| argument(arg.get(..len).ok_or(ReprArgError::MalformedList)?);
     let mut len = 0;
     // Match group kinds as well as depth. A mismatched close must not
     // expose a nested comma and turn an unknown hint's payload into facts.
@@ -403,9 +449,12 @@ fn words(args: &str) -> impl Iterator<Item = &str> {
         let Ok(len) = usize::try_from(token.len) else { return Some("") };
         let Some(end) = offset.checked_add(len) else { return Some("") };
         offset = end;
-        if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { doc_style: None }
-            | TokenKind::BlockComment { doc_style: None, terminated: true })
-        {
+        if matches!(
+            token.kind,
+            TokenKind::Whitespace
+                | TokenKind::LineComment { doc_style: None }
+                | TokenKind::BlockComment { doc_style: None, terminated: true }
+        ) {
             None
         } else {
             Some(args.get(start..offset).unwrap_or(""))
@@ -466,17 +515,24 @@ mod tests {
     fn rendered_and_token_lists_agree_across_attributes() -> Result<(), ReprArgError> {
         let mut args = CheckedReprArgs::parse_str("(C , align ( 16 ))")?;
         args.merge_str("(wire ( v42 ), align ( 4 ), soa,)")?;
-        let mut tokens = CheckedReprArgs::parse_tokens(&["(", "C", ",", "align", "(", "16", ")", ")"]);
-        tokens.merge_tokens(["wire", "(", "v42", ")", ",", "align", "(", "4", ")", ",", "soa"].into_iter())?;
+        let mut tokens =
+            CheckedReprArgs::parse_tokens(&["(", "C", ",", "align", "(", "16", ")", ")"]);
+        tokens.merge_tokens(
+            ["wire", "(", "v42", ")", ",", "align", "(", "4", ")", ",", "soa"].into_iter(),
+        )?;
         assert_eq!(args, tokens);
         assert!(args.is_c() && args.is_soa() && args.is_wire());
         assert_eq!(args.wire_version(), Some(42));
         assert_eq!(args.align_shift(), Some(4));
         assert_eq!(args.packed_shift(), None);
-        assert_eq!(args.to_metadata(), ReprMetadata {
-            flags: repr_flags::C | repr_flags::SOA | repr_flags::WIRE,
-            align: 16, packed: 0,
-        });
+        assert_eq!(
+            args.to_metadata(),
+            ReprMetadata {
+                flags: repr_flags::C | repr_flags::SOA | repr_flags::WIRE,
+                align: 16,
+                packed: 0,
+            }
+        );
         let packed = CheckedReprArgs::parse_str("Rust, packed")?;
         assert!(packed.is_rust());
         assert!(CheckedReprArgs::parse_str("(Rust)")?.is_rust());
@@ -497,7 +553,10 @@ mod tests {
         assert_eq!(rendered.align_shift(), Some(4));
         assert_eq!(rendered.wire_version(), Some(1));
         assert_eq!(CheckedReprArgs::parse_str("r#\"C\"#"), Err(UnsupportedRepr));
-        assert_eq!(CheckedReprArgs::parse_tokens(&["r#\"C\"#"]).first_error(), Some(UnsupportedRepr));
+        assert_eq!(
+            CheckedReprArgs::parse_tokens(&["r#\"C\"#"]).first_error(),
+            Some(UnsupportedRepr)
+        );
         Ok(())
     }
 
@@ -513,20 +572,38 @@ mod tests {
             assert_eq!(args.wire_version(), Some(version));
             assert_eq!(args.to_metadata().flags, repr_flags::WIRE);
         }
-        for bad in ["wire(v0)", "wire(1)", "wire(v)", "wire(v99999)", "wire(v-1)",
-                    "wire(v65536)", "wire(v1_0)", "wire()", "wire(v1 extra)"] {
+        for bad in [
+            "wire(v0)",
+            "wire(1)",
+            "wire(v)",
+            "wire(v99999)",
+            "wire(v-1)",
+            "wire(v65536)",
+            "wire(v1_0)",
+            "wire()",
+            "wire(v1 extra)",
+        ] {
             assert_eq!(CheckedReprArgs::parse_str(bad), Err(InvalidWireVersion));
-            assert_eq!(CheckedReprArgs::parse_str_lossy(bad).to_metadata().flags, repr_flags::OTHER);
+            assert_eq!(
+                CheckedReprArgs::parse_str_lossy(bad).to_metadata().flags,
+                repr_flags::OTHER
+            );
         }
         for text in ["(wire)", "(wire(v1))", "(wire, wire(v1))", "(wire(v1), wire)"] {
             let mut args = CheckedReprArgs::parse_str(text)?;
             assert_eq!(args.wire_version(), Some(1));
             let original = args;
-            assert_eq!(args.merge_str("(wire(v2))"), Err(ConflictingWireVersion { prev: 1, next: 2 }));
+            assert_eq!(
+                args.merge_str("(wire(v2))"),
+                Err(ConflictingWireVersion { prev: 1, next: 2 })
+            );
             assert_eq!(args, original);
         }
         for text in ["(wire, wire(v2))", "(wire(v1), wire(v2))"] {
-            assert_eq!(CheckedReprArgs::parse_str(text), Err(ConflictingWireVersion { prev: 1, next: 2 }));
+            assert_eq!(
+                CheckedReprArgs::parse_str(text),
+                Err(ConflictingWireVersion { prev: 1, next: 2 })
+            );
         }
         Ok(())
     }
@@ -563,16 +640,40 @@ mod tests {
 
     #[test]
     fn alignment_spelling_and_range() {
-        for bad in ["align(1073741824)", "packed(1073741824)", "align(2147483648)",
-                    "align(4294967296)", "packed(4294967296)", "align(99999999999999999)",
-                    "(packed, packed(1073741824))"] {
+        for bad in [
+            "align(1073741824)",
+            "packed(1073741824)",
+            "align(2147483648)",
+            "align(4294967296)",
+            "packed(4294967296)",
+            "align(99999999999999999)",
+            "(packed, packed(1073741824))",
+        ] {
             assert_eq!(CheckedReprArgs::parse_str(bad), Err(AlignmentOutOfRange));
         }
-        for bad in ["align(0)", "packed(0)", "align(3)", "packed(3)", "align(-8)", "align(+8)",
-                    "align(_8)", "packed(__2)", "align(' ')", "align(8foo)", "(packed(8u32))",
-                    "align(16 32)", "packed(1,2)", "align(0b2)", "align()", "align(0x_)",
-                    "align(99999999999999999foo)", "align(0xu32)", "align(0x10_usize)",
-                    "align(1073741824u32)", "(align(8), align(0))"] {
+        for bad in [
+            "align(0)",
+            "packed(0)",
+            "align(3)",
+            "packed(3)",
+            "align(-8)",
+            "align(+8)",
+            "align(_8)",
+            "packed(__2)",
+            "align(' ')",
+            "align(8foo)",
+            "(packed(8u32))",
+            "align(16 32)",
+            "packed(1,2)",
+            "align(0b2)",
+            "align()",
+            "align(0x_)",
+            "align(99999999999999999foo)",
+            "align(0xu32)",
+            "align(0x10_usize)",
+            "align(1073741824u32)",
+            "(align(8), align(0))",
+        ] {
             assert_eq!(CheckedReprArgs::parse_str(bad), Err(InvalidAlignment), "{bad}");
         }
     }
@@ -602,17 +703,26 @@ mod tests {
     #[test]
     fn retained_conflicts_and_unknown_groups() {
         let ints = CheckedReprArgs::parse_str_lossy("(i8,u16)");
-        assert_eq!(ints.first_error(), Some(ConflictingInt { prev: ReprInt::I8, next: ReprInt::U16 }));
+        assert_eq!(
+            ints.first_error(),
+            Some(ConflictingInt { prev: ReprInt::I8, next: ReprInt::U16 })
+        );
         assert_eq!(ints.int_repr(), Some(ReprInt::I8));
         assert_eq!(ints.to_metadata().flags, repr_flags::I8 | repr_flags::OTHER);
 
         let partial = CheckedReprArgs::parse_str_lossy(
-            "(custom(C, align(64)), packed(3), align(4294967296), transparent, simd)");
+            "(custom(C, align(64)), packed(3), align(4294967296), transparent, simd)",
+        );
         assert_eq!(partial.first_error(), Some(UnsupportedRepr));
         assert!(partial.is_transparent() && partial.is_simd());
-        assert_eq!(partial.to_metadata(), ReprMetadata {
-            flags: repr_flags::OTHER | repr_flags::TRANSPARENT | repr_flags::SIMD, align: 0, packed: 0,
-        });
+        assert_eq!(
+            partial.to_metadata(),
+            ReprMetadata {
+                flags: repr_flags::OTHER | repr_flags::TRANSPARENT | repr_flags::SIMD,
+                align: 0,
+                packed: 0,
+            }
+        );
     }
 
     #[test]

@@ -67,15 +67,15 @@
 
 use core::fmt;
 
+use alloc::vec::Vec;
 use blaze_drive::{Input, Key, Name, Tool};
 use blaze_ids::id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::front2::project::BodyRef;
 use blaze_ladder::front2::project_records::{Listing, list_with};
 use blaze_ladder::front2::source::{NamesSource, Records};
-use alloc::vec::Vec;
 use blaze_surface::ItemIndex;
-use blaze_tool_rt::guarded::{dedup_sorted};
+use blaze_tool_rt::guarded::dedup_sorted;
 
 use crate::covered::{self, InBlocksError};
 use crate::expansion_texts::ExpansionTexts;
@@ -125,8 +125,10 @@ pub struct RowKey<'p> {
 pub fn row_key(parts: &RowKey<'_>) -> Key {
     let mut h = Hasher::new(KEY_DOMAIN);
     h.update(&VERSION.to_le_bytes());
-    h.update(&u64::try_from(parts.unit.kind.index()).unwrap_or(u64::MAX).to_le_bytes()).update(&parts.unit.subject.0);
-    h.update(&u64::try_from(parts.names.name.kind.index()).unwrap_or(u64::MAX).to_le_bytes()).update(&parts.names.name.subject.0);
+    h.update(&u64::try_from(parts.unit.kind.index()).unwrap_or(u64::MAX).to_le_bytes())
+        .update(&parts.unit.subject.0);
+    h.update(&u64::try_from(parts.names.name.kind.index()).unwrap_or(u64::MAX).to_le_bytes())
+        .update(&parts.names.name.subject.0);
     // Its `out`, the digest every reader of the record records (a body task's read of it):
     // not its `at`, whose task key may move with an input that leaves the record's bytes as
     // they are, which would make the row again for nothing.
@@ -204,7 +206,8 @@ impl<'r> WrittenIndex<'r> {
     pub fn build(written: &[Written<'r>]) -> Self {
         let mut sorted = {
             let mut sorted = Vec::with_capacity(written.len());
-            sorted.extend(written.iter().enumerate().map(|(orig, &w)| (w.top.0, w.top.1.0, orig, w)));
+            sorted
+                .extend(written.iter().enumerate().map(|(orig, &w)| (w.top.0, w.top.1.0, orig, w)));
             sorted
         };
         sorted.sort_unstable_by_key(|&(file, entry, orig, _)| (file, entry, orig));
@@ -273,9 +276,12 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>) ->
     let (written, blocks) = match texts {
         Some(texts) => {
             let listed = list_with(records, Listing::FnsAndInitializers);
-            (covered::written_by(records, texts, &listed), covered::in_blocks(records, texts, &listed))
+            (
+                covered::written_by(records, texts, &listed),
+                covered::in_blocks(records, texts, &listed),
+            )
         }
-        None => { (Vec::new(), Ok(Vec::new())) },
+        None => (Vec::new(), Ok(Vec::new())),
     };
     // The bodies a macro wrote that no entry covers: neither at a file entry nor in a block's
     // module (counted only when the blocks were told apart, as before).
@@ -294,7 +300,10 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>) ->
                 if !key.map_or(false, |key| block_keys.binary_search(&key).is_ok()) {
                     uncovered = uncovered.saturating_add(1);
                     if named.len() < MOST_UNCOVERED_NAMED {
-                        named.push(labels.push_get(alloc::format!("{}", covered::written_label(records, w))));
+                        named.push(
+                            labels
+                                .push_get(alloc::format!("{}", covered::written_label(records, w))),
+                        );
                     }
                 }
             }
@@ -315,7 +324,11 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>) ->
     };
     let blocks = blocks.map(|blocks| {
         let mut out = Vec::with_capacity(blocks.len());
-        out.extend(blocks.iter().map(|b| Block { owner: b.owner, key: b.key, name: body_name(records, b.listed.body) }));
+        out.extend(blocks.iter().map(|b| Block {
+            owner: b.owner,
+            key: b.key,
+            name: body_name(records, b.listed.body),
+        }));
         out
     });
     let mut block_locals = Vec::new();
@@ -325,7 +338,12 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>) ->
         // member keys straight from `items.members` (zero `member_now` file/text proofs).
         for idx in 0..items.items() {
             if let Ok(Some(id)) = items.identity_at(idx) {
-                if matches!(id.kind, blaze_surface::ItemKind::Function | blaze_surface::ItemKind::Const | blaze_surface::ItemKind::Static) {
+                if matches!(
+                    id.kind,
+                    blaze_surface::ItemKind::Function
+                        | blaze_surface::ItemKind::Const
+                        | blaze_surface::ItemKind::Static
+                ) {
                     if let Some(blaze_scope::resolve::At::Expansion(exp)) = id.at {
                         block_locals.push((exp, id.key));
                     }
@@ -339,7 +357,10 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>) ->
                 for idx in 0..items.items() {
                     if let Ok(Some(id)) = items.identity_at(idx) {
                         keys.push(covered::block_key(krate, id.key));
-                        if matches!(id.kind, blaze_surface::ItemKind::Impl | blaze_surface::ItemKind::Trait) {
+                        if matches!(
+                            id.kind,
+                            blaze_surface::ItemKind::Impl | blaze_surface::ItemKind::Trait
+                        ) {
                             if let Ok(Some(members)) = items.members(id.key) {
                                 for m in members.iter().flatten() {
                                     keys.push(covered::block_key(krate, m.key));
@@ -357,7 +378,9 @@ pub fn make<'n>(records: &'n Records<'n>, texts: Option<&ExpansionTexts<'n>>) ->
             for i in 0..direct_len {
                 let (exp, key) = block_locals[i];
                 if !stop(exp) {
-                    if let Ok(covered::Up::Stopped(block)) = covered::walk_up(texts, exp, &mut |_, _| {}, &stop) {
+                    if let Ok(covered::Up::Stopped(block)) =
+                        covered::walk_up(texts, exp, &mut |_, _| {}, &stop)
+                    {
                         block_locals.push((block, key));
                     }
                 }
@@ -450,15 +473,42 @@ pub enum RowRefused {
 impl fmt::Display for RowRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RowRefused::Magic => write!(f, "a member's listing row does not begin with its form's magic (engine_member_rows.rs)"),
-            RowRefused::Version { found } => write!(f, "a member's listing row is of form {found}, not {VERSION} (engine_member_rows.rs)"),
-            RowRefused::Short { at, what, need } => write!(f, "a member's listing row ends at byte {at}, where its {what} needs {need} more (engine_member_rows.rs)"),
-            RowRefused::Count { at, what, count } => write!(f, "a member's listing row counts {count} {what} at byte {at}, more than its bytes hold (engine_member_rows.rs)"),
-            RowRefused::Utf8 { at } => write!(f, "a member's listing row's text at byte {at} is not UTF-8 (engine_member_rows.rs)"),
-            RowRefused::Tag { at, what, found } => write!(f, "a member's listing row's {what} tag at byte {at} is {found}, which no form has (engine_member_rows.rs)"),
-            RowRefused::Named { named, uncovered } => write!(f, "a member's listing row names {named} uncovered bodies of {uncovered} (at most {MOST_UNCOVERED_NAMED}) (engine_member_rows.rs)"),
-            RowRefused::Order { at, what } => write!(f, "a member's listing row has out-of-order {what} at byte {at} (engine_member_rows.rs)"),
-            RowRefused::Trailing { at, left } => write!(f, "a member's listing row has {left} bytes after its end at byte {at} (engine_member_rows.rs)"),
+            RowRefused::Magic => write!(
+                f,
+                "a member's listing row does not begin with its form's magic (engine_member_rows.rs)"
+            ),
+            RowRefused::Version { found } => write!(
+                f,
+                "a member's listing row is of form {found}, not {VERSION} (engine_member_rows.rs)"
+            ),
+            RowRefused::Short { at, what, need } => write!(
+                f,
+                "a member's listing row ends at byte {at}, where its {what} needs {need} more (engine_member_rows.rs)"
+            ),
+            RowRefused::Count { at, what, count } => write!(
+                f,
+                "a member's listing row counts {count} {what} at byte {at}, more than its bytes hold (engine_member_rows.rs)"
+            ),
+            RowRefused::Utf8 { at } => write!(
+                f,
+                "a member's listing row's text at byte {at} is not UTF-8 (engine_member_rows.rs)"
+            ),
+            RowRefused::Tag { at, what, found } => write!(
+                f,
+                "a member's listing row's {what} tag at byte {at} is {found}, which no form has (engine_member_rows.rs)"
+            ),
+            RowRefused::Named { named, uncovered } => write!(
+                f,
+                "a member's listing row names {named} uncovered bodies of {uncovered} (at most {MOST_UNCOVERED_NAMED}) (engine_member_rows.rs)"
+            ),
+            RowRefused::Order { at, what } => write!(
+                f,
+                "a member's listing row has out-of-order {what} at byte {at} (engine_member_rows.rs)"
+            ),
+            RowRefused::Trailing { at, left } => write!(
+                f,
+                "a member's listing row has {left} bytes after its end at byte {at} (engine_member_rows.rs)"
+            ),
         }
     }
 }
@@ -561,7 +611,10 @@ pub fn open<'r>(bytes: &'r [u8]) -> Result<MemberRow<'r>, RowRefused> {
                 let at = c.at;
                 let owner = c.key("block body's owner")?;
                 let key = c.key("block body's key")?;
-                if blocks.last().is_some_and(|prev: &Block<'_>| (prev.owner, prev.key) >= (owner, key)) {
+                if blocks
+                    .last()
+                    .is_some_and(|prev: &Block<'_>| (prev.owner, prev.key) >= (owner, key))
+                {
                     return Err(RowRefused::Order { at, what: "blocks" });
                 }
                 let name = c.text("block body's name")?;
@@ -572,7 +625,11 @@ pub fn open<'r>(bytes: &'r [u8]) -> Result<MemberRow<'r>, RowRefused> {
         1 => {
             let at = c.at;
             let code = c.read_u8("blocks' cause")?;
-            Err(InBlocksError::of_code(code).ok_or(RowRefused::Tag { at, what: "blocks' cause", found: code })?)
+            Err(InBlocksError::of_code(code).ok_or(RowRefused::Tag {
+                at,
+                what: "blocks' cause",
+                found: code,
+            })?)
         }
         found => return Err(RowRefused::Tag { at, what: "blocks", found }),
     };
@@ -585,7 +642,9 @@ pub fn open<'r>(bytes: &'r [u8]) -> Result<MemberRow<'r>, RowRefused> {
         if block_locals.last().is_some_and(|prev| *prev >= (exp, key)) {
             return Err(RowRefused::Order { at, what: "block locals" });
         }
-        { block_locals.push((exp, key)); }
+        {
+            block_locals.push((exp, key));
+        }
     }
     if c.at != bytes.len() {
         return Err(RowRefused::Trailing { at: c.at, left: bytes.len() - c.at });
@@ -595,9 +654,9 @@ pub fn open<'r>(bytes: &'r [u8]) -> Result<MemberRow<'r>, RowRefused> {
 
 #[cfg(test)]
 mod tests {
-use super::{
-        Block, ContentId, FileHead, InBlocksError, Input, ItemIndex, ItemKey, Key,
-        MAGIC, MemberRow, Name, RowKey, RowRefused, Tool, VERSION, Vec, Written, encode, open, row_key,
+    use super::{
+        Block, ContentId, FileHead, InBlocksError, Input, ItemIndex, ItemKey, Key, MAGIC,
+        MemberRow, Name, RowKey, RowRefused, Tool, VERSION, Vec, Written, encode, open, row_key,
     };
     use blaze_drive::Kind;
 
@@ -612,8 +671,18 @@ use super::{
         named.push("{the expansion of `m!`}::a");
         named.push("{the expansion of `m!`}::b");
         let mut written = Vec::new();
-        written.push(Written { top: (0, ItemIndex(3)), key: Some(key(1)), by: "m", label: "{the expansion of `m!`}::f" });
-        written.push(Written { top: (1, ItemIndex(0)), key: None, by: "crate::n", label: "{the expansion of `crate::n!`}::clone" });
+        written.push(Written {
+            top: (0, ItemIndex(3)),
+            key: Some(key(1)),
+            by: "m",
+            label: "{the expansion of `m!`}::f",
+        });
+        written.push(Written {
+            top: (1, ItemIndex(0)),
+            key: None,
+            by: "crate::n",
+            label: "{the expansion of `crate::n!`}::clone",
+        });
         let mut blocks = Vec::new();
         blocks.push(Block { owner: key(1), key: key(2), name: "serialize" });
         blocks.push(Block { owner: key(4), key: key(3), name: "_" });
@@ -624,7 +693,7 @@ use super::{
 
     fn bytes_of(row: &MemberRow<'_>) -> Vec<u8> {
         let mut out = Vec::new();
-        encode(row, &mut |chunk| { out.extend_from_slice(chunk) });
+        encode(row, &mut |chunk| out.extend_from_slice(chunk));
         out
     }
 
@@ -634,7 +703,7 @@ use super::{
     /// comparison sees a change in the part most easily lost.
     #[test]
     fn a_row_with_every_part_round_trips_in_bytes() {
-        let row = {  full() };
+        let row = { full() };
         let bytes = bytes_of(&row);
         let back = open(&bytes).unwrap_or_else(|e| panic!("the row failed to open: {e}"));
         assert_eq!(back, row, "the opened row is the row encoded");
@@ -648,10 +717,14 @@ use super::{
                 block_locals: Vec::new(),
             };
             let bytes = bytes_of(&refused);
-            assert_eq!(open(&bytes).unwrap_or_else(|e| panic!("a refused row failed to open: {e}")).blocks, Err(why), "the cause is kept");
+            assert_eq!(
+                open(&bytes).unwrap_or_else(|e| panic!("a refused row failed to open: {e}")).blocks,
+                Err(why),
+                "the cause is kept"
+            );
         }
         // CONTROL.
-        let mut other = {  full() };
+        let mut other = { full() };
         other.written[1].key = Some(key(9));
         assert_ne!(&bytes_of(&other)[..], &bytes[..], "a moved key is another row's bytes");
     }
@@ -661,46 +734,69 @@ use super::{
     /// whole row opens, so each refusal is the cut's.
     #[test]
     fn a_row_short_or_long_is_refused_at_open() {
-        let row = {  full() };
+        let row = { full() };
         let bytes = bytes_of(&row);
         assert!(open(&bytes).is_ok(), "CONTROL: the whole row opens");
         for cut in 0..bytes.len() {
-            assert!(open(&bytes[..cut]).is_err(), "a row cut at byte {cut} of {} is refused", bytes.len());
+            assert!(
+                open(&bytes[..cut]).is_err(),
+                "a row cut at byte {cut} of {} is refused",
+                bytes.len()
+            );
         }
         let mut long = Vec::new();
-        { 
+        {
             long.extend_from_slice(&bytes);
             long.push(0);
         }
-        assert!(matches!(open(&long), Err(RowRefused::Trailing { left: 1, .. })), "a trailing byte is refused");
+        assert!(
+            matches!(open(&long), Err(RowRefused::Trailing { left: 1, .. })),
+            "a trailing byte is refused"
+        );
         // The written count (after magic, version, uncovered, named count and two named texts)
         // set past what the bytes hold.
         let named_end = 8 + 4 + 4 + 4 + (4 + row.named[0].len()) + (4 + row.named[1].len());
         let mut counted = Vec::new();
-        {  counted.extend_from_slice(&bytes); }
+        {
+            counted.extend_from_slice(&bytes);
+        }
         counted[named_end..named_end + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(matches!(open(&counted), Err(RowRefused::Count { what: "written bodies", .. })), "a count past the bytes is refused before any list is reserved");
+        assert!(
+            matches!(open(&counted), Err(RowRefused::Count { what: "written bodies", .. })),
+            "a count past the bytes is refused before any list is reserved"
+        );
         // Another form on either side of today's, derived from the constant (never a literal: a
         // bump of `VERSION` must not make the planted form the current one).
         for found in [VERSION.wrapping_sub(1), VERSION.wrapping_add(1)] {
             let mut version = Vec::new();
-            {  version.extend_from_slice(&bytes); }
+            {
+                version.extend_from_slice(&bytes);
+            }
             version[8..12].copy_from_slice(&found.to_le_bytes());
-            assert_eq!(open(&version), Err(RowRefused::Version { found }), "another form ({found}, today's {VERSION}) is refused, never read");
+            assert_eq!(
+                open(&version),
+                Err(RowRefused::Version { found }),
+                "another form ({found}, today's {VERSION}) is refused, never read"
+            );
         }
     }
 
     #[test]
     fn open_rejects_descending_blocks_and_repeated_or_descending_locals() {
-        let mut row = {  full() };
+        let mut row = { full() };
         if let Ok(blocks) = &mut row.blocks {
             blocks.reverse();
         }
         assert!(matches!(open(&bytes_of(&row)), Err(RowRefused::Order { what: "blocks", .. })));
         for local in [(key(5), key(6)), (key(5), key(4))] {
-            let mut row = {  full() };
-            {  row.block_locals.push(local); }
-            assert!(matches!(open(&bytes_of(&row)), Err(RowRefused::Order { what: "block locals", .. })));
+            let mut row = { full() };
+            {
+                row.block_locals.push(local);
+            }
+            assert!(matches!(
+                open(&bytes_of(&row)),
+                Err(RowRefused::Order { what: "block locals", .. })
+            ));
         }
     }
 
@@ -709,7 +805,7 @@ use super::{
     #[test]
     fn previous_version_2_is_refused() {
         let mut v2 = Vec::new();
-        { 
+        {
             v2.extend_from_slice(&MAGIC);
             v2.extend_from_slice(&2u32.to_le_bytes());
             v2.extend_from_slice(&0u32.to_le_bytes()); // uncovered
@@ -725,7 +821,12 @@ use super::{
     /// A key's parts over `files`, every other part fixed.
     fn parts(files: &[FileHead]) -> RowKey<'_> {
         let unit = Name::new(Kind::CrateScope, ContentId([1; 32]));
-        RowKey { unit, names: Input { name: unit, at: Key(ContentId([2; 32])), out: ContentId([3; 32]) }, files, tool: Tool(ContentId([4; 32])) }
+        RowKey {
+            unit,
+            names: Input { name: unit, at: Key(ContentId([2; 32])), out: ContentId([3; 32]) },
+            files,
+            tool: Tool(ContentId([4; 32])),
+        }
     }
 
     /// The input of `key_of` that does not move it, or `None` when every one does.
@@ -766,7 +867,11 @@ use super::{
     fn the_key_moves_with_every_input() {
         assert_eq!(unmoved(&row_key), None, "every input moves the row's key");
         let planted = |p: &RowKey<'_>| row_key(&RowKey { files: &[], ..*p });
-        assert_eq!(unmoved(&planted), Some("a file's text"), "PLANTED: a key without the files' digests is caught");
+        assert_eq!(
+            unmoved(&planted),
+            Some("a file's text"),
+            "PLANTED: a key without the files' digests is caught"
+        );
     }
 
     /// `WrittenIndex` matches brute-force `written_in` + `find` / `filter` / `any` identically
@@ -776,13 +881,43 @@ use super::{
     fn written_index_matches_brute_force_and_preserves_order() {
         let mut written = Vec::new();
         // Intentionally unsorted by file and entry, with multiple bodies sharing `(2, 5)`.
-        { 
-            written.push(Written { top: (2, ItemIndex(5)), key: Some(key(10)), by: "first_m", label: "lbl_first" });
-            written.push(Written { top: (0, ItemIndex(9)), key: Some(key(11)), by: "m0", label: "lbl_0_9" });
-            written.push(Written { top: (2, ItemIndex(5)), key: Some(key(12)), by: "second_m", label: "lbl_second" });
-            written.push(Written { top: (2, ItemIndex(1)), key: None, by: "m_none", label: "lbl_2_1" });
-            written.push(Written { top: (2, ItemIndex(5)), key: Some(key(13)), by: "third_m", label: "lbl_third" });
-            written.push(Written { top: (0, ItemIndex(2)), key: Some(key(14)), by: "m0_early", label: "lbl_0_2" });
+        {
+            written.push(Written {
+                top: (2, ItemIndex(5)),
+                key: Some(key(10)),
+                by: "first_m",
+                label: "lbl_first",
+            });
+            written.push(Written {
+                top: (0, ItemIndex(9)),
+                key: Some(key(11)),
+                by: "m0",
+                label: "lbl_0_9",
+            });
+            written.push(Written {
+                top: (2, ItemIndex(5)),
+                key: Some(key(12)),
+                by: "second_m",
+                label: "lbl_second",
+            });
+            written.push(Written {
+                top: (2, ItemIndex(1)),
+                key: None,
+                by: "m_none",
+                label: "lbl_2_1",
+            });
+            written.push(Written {
+                top: (2, ItemIndex(5)),
+                key: Some(key(13)),
+                by: "third_m",
+                label: "lbl_third",
+            });
+            written.push(Written {
+                top: (0, ItemIndex(2)),
+                key: Some(key(14)),
+                by: "m0_early",
+                label: "lbl_0_2",
+            });
         }
         let row = MemberRow {
             uncovered: 0,
@@ -816,10 +951,18 @@ use super::{
                     v.extend(indexed_entries.iter().map(|e| e.3));
                     v
                 };
-                assert_eq!(indexed_all.as_slice(), brute_all.as_slice(), "entries order/content mismatch at ({file}, {entry})");
+                assert_eq!(
+                    indexed_all.as_slice(),
+                    brute_all.as_slice(),
+                    "entries order/content mismatch at ({file}, {entry})"
+                );
 
                 let brute_any = brute_file.iter().any(|w| w.top == top);
-                assert_eq!(indexed_file.has_entry(entry), brute_any, "has_entry mismatch at ({file}, {entry})");
+                assert_eq!(
+                    indexed_file.has_entry(entry),
+                    brute_any,
+                    "has_entry mismatch at ({file}, {entry})"
+                );
             }
         }
     }

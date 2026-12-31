@@ -14,12 +14,12 @@
 //! knows what kind of callee it has beyond what [`instantiate`] reads: there are no per-kind
 //! paths (today's nine in borrow lowering's mod.rs `call_done` are what this replaces).
 
-
-
 use alloc::vec::Vec;
 use blaze_typeck::ItemKey;
 
-use crate::inst::{Arg, Callee, Clause, EnvId, EnvPools, Envs, GenericArgs, Side, SmallBuf, instantiate_into_buf};
+use crate::inst::{
+    Arg, Callee, Clause, EnvId, EnvPools, Envs, GenericArgs, Side, SmallBuf, instantiate_into_buf,
+};
 use crate::relate::{Cx, Kind, run_call};
 use crate::{Bad, Refused};
 
@@ -33,10 +33,7 @@ pub struct CallScratch {
 
 impl CallScratch {
     pub fn new() -> CallScratch {
-        CallScratch {
-            pools: Some(EnvPools::new()),
-            impl_seen: Vec::new(),
-        }
+        CallScratch { pools: Some(EnvPools::new()), impl_seen: Vec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -84,7 +81,11 @@ pub fn call_in<'c, 'k: 'c>(
         if args.len() != inputs.len() {
             let want = u32::try_from(inputs.len()).unwrap_or(u32::MAX);
             let got = u32::try_from(args.len()).unwrap_or(u32::MAX);
-            return Err(Refused::Malformed { item, node: dest.ty, what: Bad::ValueArgs { want, got } });
+            return Err(Refused::Malformed {
+                item,
+                node: dest.ty,
+                what: Bad::ValueArgs { want, got },
+            });
         }
         run_call(
             cx,

@@ -5,7 +5,6 @@
 //! is spliced, a 17-instruction one is not (and a 16-instruction one is), a cycle ends, and
 //! `read` is exactly the spliced bodies, sorted.
 
-
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::{
@@ -69,13 +68,7 @@ fn build(
 }
 
 /// `acc = start; for _ in 0..trips { acc = op(acc, step) }`, as a loop of two blocks.
-fn counted_loop(
-    b: &mut Builder<Full>,
-    op: Op,
-    start: Value,
-    step: Value,
-    trips: u128,
-) -> Value {
+fn counted_loop(b: &mut Builder<Full>, op: Op, start: Value, step: Value, trips: u128) -> Value {
     let (head, exit) = (b.create_block(BlockKind::Normal), b.create_block(BlockKind::Normal));
     let zero = b.iconst(Ty::I64, 0);
     b.jump((head, &[zero, start]));
@@ -292,15 +285,11 @@ fn an_always_callee_with_a_loop_is_spliced() {
     );
     let bank = Bank { bodies: vec![(id(1), f), (id(2), g)], links: vec![(id(1), RefId(0), id(2))] };
     let root = bank.bodies[0].1.view();
-    let inlined =
-        must_ok_msg(inline_trivial(root, id(1), &bank, TRIVIAL), "f inlines");
+    let inlined = must_ok_msg(inline_trivial(root, id(1), &bank, TRIVIAL), "f inlines");
     assert_eq!(inlined.read()[..], [id(2)]);
     let out = inlined.func().view();
     assert_eq!(calls_left(out), 0, "no call is left:\n{}", print(out));
-    let ran = must_ok_msg(
-        run_in(out, &[Val::Int(5), Val::Int(7)], FUEL),
-        "the output runs",
-    );
+    let ran = must_ok_msg(run_in(out, &[Val::Int(5), Val::Int(7)], FUEL), "the output runs");
     assert_eq!(returned(ran)[..], [Val::Int(26)]);
 }
 
@@ -339,10 +328,8 @@ fn a_seventeen_instruction_callee_is_not_spliced() {
         bodies: vec![(id(1), calling_place_zero()), (id(2), big)],
         links: vec![(id(1), RefId(0), id(2))],
     };
-    let inlined = must_ok_msg(
-        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL),
-        "f inlines",
-    );
+    let inlined =
+        must_ok_msg(inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL), "f inlines");
     assert!(inlined.read().is_empty(), "nothing spliced: {:?}", inlined.read());
     assert_eq!(calls_left(inlined.func().view()), 1);
 
@@ -352,10 +339,8 @@ fn a_seventeen_instruction_callee_is_not_spliced() {
         bodies: vec![(id(1), calling_place_zero()), (id(2), small)],
         links: vec![(id(1), RefId(0), id(2))],
     };
-    let inlined = must_ok_msg(
-        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL),
-        "f inlines",
-    );
+    let inlined =
+        must_ok_msg(inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL), "f inlines");
     assert_eq!(inlined.read()[..], [id(2)]);
     assert_eq!(calls_left(inlined.func().view()), 0);
 }
@@ -383,10 +368,8 @@ fn a_cycle_ends() {
         bodies: vec![(id(1), f), (id(2), g)],
         links: vec![(id(1), RefId(0), id(2)), (id(2), RefId(0), id(1))],
     };
-    let inlined = must_ok_msg(
-        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL),
-        "f inlines",
-    );
+    let inlined =
+        must_ok_msg(inline_trivial(bank.bodies[0].1.view(), id(1), &bank, TRIVIAL), "f inlines");
     assert!(inlined.read().is_empty(), "nothing spliced: {:?}", inlined.read());
     let out = inlined.func().view();
     must_ok_msg(verify(out), "the output is LIR");
@@ -423,18 +406,13 @@ fn read_is_exactly_the_spliced_bodies() {
         links: vec![(id(1), RefId(0), id(9)), (id(1), RefId(1), id(5)), (id(9), RefId(0), id(3))],
     };
     let root = bank.bodies[0].1.view();
-    let inlined =
-        must_ok_msg(inline_trivial(root, id(1), &bank, TRIVIAL), "f inlines");
+    let inlined = must_ok_msg(inline_trivial(root, id(1), &bank, TRIVIAL), "f inlines");
     assert_eq!(inlined.read()[..], [id(3), id(9)]);
     let out = inlined.func().view();
     assert_eq!(calls_left(out), 1, "only the call of h is left:\n{}", print(out));
     let args = [Val::Int(11), Val::Int(4)];
-    let before =
-        must_ok_msg(run_calls_in(root, id(1), &args, FUEL, &bank), "f runs");
-    let after = must_ok_msg(
-        run_calls_in(out, id(1), &args, FUEL, &bank),
-        "the output runs",
-    );
+    let before = must_ok_msg(run_calls_in(root, id(1), &args, FUEL, &bank), "f runs");
+    let after = must_ok_msg(run_calls_in(out, id(1), &args, FUEL, &bank), "the output runs");
     assert_eq!(after, before);
 }
 
@@ -446,10 +424,8 @@ fn no_growth_splices_nothing() {
         links: vec![(id(1), RefId(0), id(2))],
     };
     let bound = Bound { growth: 0, ..TRIVIAL };
-    let inlined = must_ok_msg(
-        inline_trivial(bank.bodies[0].1.view(), id(1), &bank, bound),
-        "f inlines",
-    );
+    let inlined =
+        must_ok_msg(inline_trivial(bank.bodies[0].1.view(), id(1), &bank, bound), "f inlines");
     assert!(inlined.read().is_empty());
     assert_eq!(calls_left(inlined.func().view()), 1);
 }
@@ -516,14 +492,8 @@ fn fn_summary_and_guided_pgo_priority_and_external_refs() {
     // Hot second call (`id(3)`) was prioritized over cold first call (`id(2)`).
     assert_eq!(read[..], [id(3)], "expected hot callee id(3) to win tight budget, got {read:?}");
     let args = [Val::Int(5), Val::Int(3)];
-    let before = must_ok_msg(
-        run_calls_in(root, id(1), &args, FUEL, &bank),
-        "before runs",
-    );
-    let after = must_ok_msg(
-        run_calls_in(func.view(), id(1), &args, FUEL, &bank),
-        "after runs",
-    );
+    let before = must_ok_msg(run_calls_in(root, id(1), &args, FUEL, &bank), "before runs");
+    let after = must_ok_msg(run_calls_in(func.view(), id(1), &args, FUEL, &bank), "after runs");
     assert_eq!(after, before);
 
     // 3. Lifting CLOSED barrier: mid calls un-inlinable leaf (missing from bank or too large),
@@ -560,14 +530,9 @@ fn fn_summary_and_guided_pgo_priority_and_external_refs() {
     assert_eq!(read2[..], [id(2)], "mid should inline even though it calls un-inlined huge");
     assert!(!imported_refs.is_empty(), "external ref to huge should be imported");
     let adapted = WithImported { root: id(1), imported: &imported_refs, inner: &bank2 };
-    let before2 = must_ok_msg(
-        run_calls_in(root2, id(1), &args, FUEL, &bank2),
-        "before2 runs",
-    );
-    let after2 = must_ok_msg(
-        run_calls_in(out2.view(), id(1), &args, FUEL, &adapted),
-        "after2 runs",
-    );
+    let before2 = must_ok_msg(run_calls_in(root2, id(1), &args, FUEL, &bank2), "before2 runs");
+    let after2 =
+        must_ok_msg(run_calls_in(out2.view(), id(1), &args, FUEL, &adapted), "after2 runs");
     assert_eq!(after2, before2);
 }
 
@@ -723,26 +688,16 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     for (a, b) in [(0u128, 0u128), (5, 3), (17, 42), (1000, 999), (u128::from(u64::MAX), 7)] {
         let args = [Val::Int(a), Val::Int(b)];
         let expected = must_ok_msg(
-            run_calls_in(
-                ref_bank.bodies[0].1.view(),
-                id(1),
-                &args,
-                FUEL,
-                &ref_bank,
-            ),
+            run_calls_in(ref_bank.bodies[0].1.view(), id(1), &args, FUEL, &ref_bank),
             "baseline runs",
         );
-        let got = must_ok_msg(
-            run_in(opt_main.func.view(), &args, FUEL),
-            "opt main runs",
-        );
+        let got = must_ok_msg(run_in(opt_main.func.view(), &args, FUEL), "opt main runs");
         assert_eq!(returned(got), returned(expected), "mismatch for ({a}, {b})");
     }
 
     // 3. JIT tier-up planner: `hot_loop` (weight 300 * 4x loop boost = 1200) ranks above `main` (500)
     // and `mid` (500 via call-site sum), while `leaf` (weight 5 < threshold 100) is excluded.
-    let tier_up =
-        crate::guard_vec(must_ok(advise_jit_tier_up(&lto.bodies, &pgo, 100)));
+    let tier_up = crate::guard_vec(must_ok(advise_jit_tier_up(&lto.bodies, &pgo, 100)));
     assert_eq!(tier_up.len(), 3);
     assert_eq!(tier_up[0].body, id(4));
     assert!(tier_up[0].has_loops);
@@ -753,8 +708,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
 
     // 4. Cross-run BPG1 encode/decode round-trip + corruption refusal + exponential decay + static cold-start estimate.
     let mut encoded = pgo.encode();
-    let decoded =
-        must_ok_msg(PgoSiteTable::decode(&encoded), "valid BPG1 decodes");
+    let decoded = must_ok_msg(PgoSiteTable::decode(&encoded), "valid BPG1 decodes");
     assert_eq!(decoded.site_entries(), pgo.site_entries());
     assert_eq!(decoded.body_entries(), pgo.body_entries());
     assert_eq!(decoded.tier_of(id(1)), crate::pgo::PgoTier::Hot);
@@ -768,11 +722,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     );
 
     // Decayed cross-run merge: 50% of old (500 -> 250) + fresh (100) = 350.
-    let fresh = PgoSiteTable::new(
-        &[],
-        &[BodyWeight { body: id(1), weight: 100 }],
-        1,
-    );
+    let fresh = PgoSiteTable::new(&[], &[BodyWeight { body: id(1), weight: 100 }], 1);
     let merged = pgo.merge_decayed(&fresh, 1, 2);
     assert_eq!(merged.body_weight(id(1)), 350);
 
@@ -831,8 +781,7 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
 
     // 1. Round-trip encode/decode preserves sites, bodies, and indirect_sites byte-identically.
     let encoded = table.encode();
-    let decoded =
-        must_ok_msg(PgoSiteTable::decode(&encoded), "valid BPG1 v2 decodes");
+    let decoded = must_ok_msg(PgoSiteTable::decode(&encoded), "valid BPG1 v2 decodes");
     assert_eq!(decoded.site_entries(), table.site_entries());
     assert_eq!(decoded.body_entries(), table.body_entries());
     assert_eq!(decoded.indirect_site_entries(), table.indirect_site_entries());
@@ -850,11 +799,7 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
     assert_eq!(after_a.top_targets[0].count, 95 / 2 + 10);
     assert_eq!(after_a.top_targets[1].count, 5 / 2);
     assert_eq!(after_a.total_count, 105 / 2 + 10);
-    let dropped_all = decayed.merge_decayed(
-        &PgoSiteTable::new(&[], &[], 1),
-        0,
-        1,
-    );
+    let dropped_all = decayed.merge_decayed(&PgoSiteTable::new(&[], &[], 1), 0, 1);
     assert!(dropped_all.indirect_site_entries().is_empty());
 
     // 3. Strict rejection of truncated, bad magic, old v1 version, limit exceeded, length mismatch, bad digest.
@@ -885,10 +830,7 @@ fn bpg1_v2_indirect_site_round_trip_decay_and_previous_version_magic_rejection()
     );
 
     assert_eq!(
-        format!(
-            "{:?}",
-            PgoSiteTable::decode(&encoded[..encoded.len() - 1]).err()
-        ),
+        format!("{:?}", PgoSiteTable::decode(&encoded[..encoded.len() - 1]).err()),
         format!("{:?}", Some(PgoRecordError::LengthMismatch))
     );
 
@@ -998,13 +940,7 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
         ..InlinePolicy::default()
     };
     let GuidedInlined { func: out_hot, read: read_hot, .. } = must_ok_msg(
-        inline_guided(
-            bank_hot.bodies[0].1.view(),
-            id(1),
-            &bank_hot,
-            &NoWeights,
-            policy_hot,
-        ),
+        inline_guided(bank_hot.bodies[0].1.view(), id(1), &bank_hot, &NoWeights, policy_hot),
         "guided hot-loop inline",
     );
     assert_eq!(read_hot[..], [id(2)], "hot-loop Inline::Hint callee (293 insts) must inline");
@@ -1019,13 +955,7 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
         "eval before",
     );
     let after_hot = must_ok_msg(
-        run_calls_in(
-            out_hot.view(),
-            id(1),
-            &[Val::Int(10), Val::Int(3)],
-            FUEL,
-            &bank_hot,
-        ),
+        run_calls_in(out_hot.view(), id(1), &[Val::Int(10), Val::Int(3)], FUEL, &bank_hot),
         "eval after",
     );
     assert_eq!(after_hot, before_hot);
@@ -1074,13 +1004,7 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
         ..InlinePolicy::default()
     };
     let GuidedInlined { func: out_cap, read: read_cap, .. } = must_ok_msg(
-        inline_guided(
-            bank_cap.bodies[0].1.view(),
-            id(1),
-            &bank_cap,
-            &NoWeights,
-            policy_tight,
-        ),
+        inline_guided(bank_cap.bodies[0].1.view(), id(1), &bank_cap, &NoWeights, policy_tight),
         "guided tight inline",
     );
     assert_eq!(
@@ -1094,18 +1018,10 @@ fn guided_inliner_hot_loop_medium_callee_and_tiny_always_growth_exemption() {
     );
     let args = [Val::Int(7), Val::Int(5)];
     let before_cap = must_ok_msg(
-        run_calls_in(
-            bank_cap.bodies[0].1.view(),
-            id(1),
-            &args,
-            FUEL,
-            &bank_cap,
-        ),
+        run_calls_in(bank_cap.bodies[0].1.view(), id(1), &args, FUEL, &bank_cap),
         "eval before",
     );
-    let after_cap = must_ok_msg(
-        run_calls_in(out_cap.view(), id(1), &args, FUEL, &bank_cap),
-        "eval after",
-    );
+    let after_cap =
+        must_ok_msg(run_calls_in(out_cap.view(), id(1), &args, FUEL, &bank_cap), "eval after");
     assert_eq!(after_cap, before_cap);
 }

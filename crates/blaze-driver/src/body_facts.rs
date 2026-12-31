@@ -180,7 +180,10 @@ fn slot(key: Option<&ContentId>) -> impl Iterator<Item = u8> + '_ {
 
 /// Validate before appending anything. A single exact-length iterator lets the caller's
 /// vector reserve once, regardless of its allocator.
-pub fn write(record: BodyFactsRecord<'_>, into: &mut impl Extend<u8>) -> Result<(), BodyFactsError> {
+pub fn write(
+    record: BodyFactsRecord<'_>,
+    into: &mut impl Extend<u8>,
+) -> Result<(), BodyFactsError> {
     let BodyFactsRecord { class, covers, typed, body_ir, semantic_deps } = record;
     let count =
         u32::try_from(covers.len()).map_err(|_| BodyFactsError::TooMany { count: covers.len() })?;
@@ -192,7 +195,8 @@ pub fn write(record: BodyFactsRecord<'_>, into: &mut impl Extend<u8>) -> Result<
         Class::Typed { rule } => (TYPED, 0, rule),
     };
     into.extend(
-        MAGIC.into_iter()
+        MAGIC
+            .into_iter()
             .chain(FORM.to_le_bytes())
             .chain([tag, 0])
             .chain(errors.to_le_bytes())
@@ -262,7 +266,8 @@ pub fn read(bytes: &[u8]) -> Result<BodyFactsRecord<'_>, BodyFactsError> {
     let after_keys = tail.get(key_len..).ok_or(size)?;
     let (typed, tail) = read_slot(after_keys, size, |mark| BodyFactsError::TypedMark { mark })?;
     let (body_ir, tail) = read_slot(tail, size, |mark| BodyFactsError::BodyIrMark { mark })?;
-    let (semantic_deps, tail) = read_slot(tail, size, |mark| BodyFactsError::SemanticDepsMark { mark })?;
+    let (semantic_deps, tail) =
+        read_slot(tail, size, |mark| BodyFactsError::SemanticDepsMark { mark })?;
     if !tail.is_empty() {
         return Err(size);
     }
@@ -296,10 +301,8 @@ mod tests {
     fn form5_error_header_and_empty_slots_match_wire_bytes() -> Result<(), BodyFactsError> {
         let errors = core::num::NonZeroU32::MIN.saturating_add(2);
         let facts = record(Class::Errors { errors, first: 0x1234 }, &[], None);
-        let bytes = [
-            b'B', b'R', b'F', b'2', 5, 0, 1, 0, 3, 0, 0, 0, 0x34, 0x12, 0, 0,
-            0, 0, 0, 0, 0, 0, 0,
-        ];
+        let bytes =
+            [b'B', b'R', b'F', b'2', 5, 0, 1, 0, 3, 0, 0, 0, 0x34, 0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         assert_eq!(encoded(facts)?.as_slice(), &bytes);
         assert_eq!(read(&bytes), Ok(facts));
         Ok(())
@@ -331,7 +334,8 @@ mod tests {
     }
 
     #[test]
-    fn form5_body_ir_and_semantic_deps_round_trip_and_corruption_checks() -> Result<(), BodyFactsError> {
+    fn form5_body_ir_and_semantic_deps_round_trip_and_corruption_checks()
+    -> Result<(), BodyFactsError> {
         let typed = record(Class::Clean, &KEYS, Some(TYPED));
         let raw = encoded(typed)?;
         let all = BodyFactsRecord {
@@ -362,23 +366,55 @@ mod tests {
     #[test]
     fn malformed_records_and_unsorted_writes_are_refused() -> Result<(), BodyFactsError> {
         let good = encoded(record(Class::Clean, &KEYS, None))?;
-        assert_eq!(read(&good[..19]), Err(BodyFactsError::Short { len: 19 }), "shorter than its head");
+        assert_eq!(
+            read(&good[..19]),
+            Err(BodyFactsError::Short { len: 19 }),
+            "shorter than its head"
+        );
         assert_eq!(read(&[]), Err(BodyFactsError::Short { len: 0 }), "empty");
         let edited = |at: usize, byte: u8| {
             let mut bytes = good.clone();
             bytes[at] = byte;
             bytes
         };
-        assert_eq!(read(&edited(0, b'X')), Err(BodyFactsError::Magic { found: [b'X', b'R', b'F', b'2'] }), "another form's magic");
-        assert_eq!(read(&edited(4, 1)), Err(BodyFactsError::Form { found: 1 }), "another form number");
+        assert_eq!(
+            read(&edited(0, b'X')),
+            Err(BodyFactsError::Magic { found: [b'X', b'R', b'F', b'2'] }),
+            "another form's magic"
+        );
+        assert_eq!(
+            read(&edited(4, 1)),
+            Err(BodyFactsError::Form { found: 1 }),
+            "another form number"
+        );
         assert_eq!(read(&edited(6, 9)), Err(BodyFactsError::Tag { tag: 9 }), "a tag of no class");
-        assert_eq!(read(&edited(8, 1)), Err(BodyFactsError::Fields { tag: 0 }), "a clean body with an error count");
-        assert_eq!(read(&edited(7, 1)), Err(BodyFactsError::Reserved { at: 7 }), "a reserved byte set");
-        assert_eq!(read(&edited(6, 1)), Err(BodyFactsError::NoErrors), "an error class with no error");
-        assert_eq!(read(&good[..good.len() - 1]), Err(BodyFactsError::Size { count: 2, len: good.len() - 1 }), "a key cut short");
+        assert_eq!(
+            read(&edited(8, 1)),
+            Err(BodyFactsError::Fields { tag: 0 }),
+            "a clean body with an error count"
+        );
+        assert_eq!(
+            read(&edited(7, 1)),
+            Err(BodyFactsError::Reserved { at: 7 }),
+            "a reserved byte set"
+        );
+        assert_eq!(
+            read(&edited(6, 1)),
+            Err(BodyFactsError::NoErrors),
+            "an error class with no error"
+        );
+        assert_eq!(
+            read(&good[..good.len() - 1]),
+            Err(BodyFactsError::Size { count: 2, len: good.len() - 1 }),
+            "a key cut short"
+        );
         let mut longer = good.clone();
         longer.push(0);
-        assert_eq!(read(&longer), Err(BodyFactsError::Size { count: 2, len: good.len() + 1 }), "a byte past the keys");
+        assert_eq!(
+            read(&longer),
+            Err(BodyFactsError::Size { count: 2, len: good.len() + 1 }),
+            "a byte past the keys"
+        );
         // The two keys swapped: not sorted. The two equal: not one each.
         let mut swapped = good.clone();
         let [first, second] = KEYS;
@@ -389,16 +425,32 @@ mod tests {
         twice[36..52].copy_from_slice(&first);
         assert_eq!(read(&twice), Err(BodyFactsError::Unsorted { at: 1 }), "a key twice");
         // The typed mark: another value, and a typed key cut short or followed by a byte.
-        assert_eq!(read(&edited(good.len() - 3, 2)), Err(BodyFactsError::TypedMark { mark: 2 }), "a typed mark of no meaning");
+        assert_eq!(
+            read(&edited(good.len() - 3, 2)),
+            Err(BodyFactsError::TypedMark { mark: 2 }),
+            "a typed mark of no meaning"
+        );
         let with_typed = encoded(record(Class::Clean, &KEYS, Some(TYPED)))?;
-        assert_eq!(read(&with_typed[..with_typed.len() - 1]), Err(BodyFactsError::Size { count: 2, len: with_typed.len() - 1 }), "a typed key cut short");
+        assert_eq!(
+            read(&with_typed[..with_typed.len() - 1]),
+            Err(BodyFactsError::Size { count: 2, len: with_typed.len() - 1 }),
+            "a typed key cut short"
+        );
         let mut past = with_typed.clone();
         past.push(0);
-        assert_eq!(read(&past), Err(BodyFactsError::Size { count: 2, len: with_typed.len() + 1 }), "a byte past the typed key");
+        assert_eq!(
+            read(&past),
+            Err(BodyFactsError::Size { count: 2, len: with_typed.len() + 1 }),
+            "a byte past the typed key"
+        );
 
         // The writer refuses what the reader would, and writes nothing.
         let mut out: alloc::vec::Vec<u8, _> = alloc::vec::Vec::new();
-        assert_eq!(write(record(Class::Clean, &[second, first], Some(TYPED)), &mut out), Err(BodyFactsError::Unsorted { at: 1 }), "unsorted keys are not written");
+        assert_eq!(
+            write(record(Class::Clean, &[second, first], Some(TYPED)), &mut out),
+            Err(BodyFactsError::Unsorted { at: 1 }),
+            "unsorted keys are not written"
+        );
         // An error class with no error cannot be written: its count is a `NonZeroU32` (finding 13).
         assert_eq!(out.len(), 0, "a refusal writes nothing");
         Ok(())

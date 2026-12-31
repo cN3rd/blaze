@@ -4,7 +4,6 @@
 //! r + 1 fits too and only equality with len can require a reduction.
 //! A zero divisor must never cause a new trap on a speculative entry edge.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -137,14 +136,13 @@ impl Insertion {
         fixups: &mut crate::GuardedVec<ValFixup>,
     ) -> u32 {
         let len = EmitVal::resolve(map, self.len);
-        let select =
-            |out: &mut Func, fixups: &mut crate::GuardedVec<ValFixup>, cond, yes, no| {
-                let start = to_u32(out.extra.len());
-                out.extra.push(cond);
-                out.extra.push(yes);
-                dce::push_emit_val(out, no, fixups);
-                dce::push_raw_inst(out, Op::Select, Flags::NONE, ty, start)
-            };
+        let select = |out: &mut Func, fixups: &mut crate::GuardedVec<ValFixup>, cond, yes, no| {
+            let start = to_u32(out.extra.len());
+            out.extra.push(cond);
+            out.extra.push(yes);
+            dce::push_emit_val(out, no, fixups);
+            dce::push_raw_inst(out, Op::Select, Flags::NONE, ty, start)
+        };
         match self.kind {
             Insert::Param => dce::push_raw_inst(out, Op::Param, Flags::NONE, ty, 0),
             Insert::Entry { init } => {
@@ -203,12 +201,7 @@ impl Plan {
         result
     }
 
-    fn rewrite(
-        mut self,
-        view: View<'_>,
-    ) -> Result<Func, SimplifyError> {
-
-
+    fn rewrite(mut self, view: View<'_>) -> Result<Func, SimplifyError> {
         // A header containing only params and a terminator may also be a
         // preheader. Its new params must precede all entry computations.
         self.insertions.sort_unstable_by_key(|ins| {
@@ -308,8 +301,7 @@ impl Analysis<'_, '_> {
         let h = to_idx(header);
         let pos = to_idx(iv).checked_sub(view.block(Block(header)).start)?;
         let rem = plan.insert(*self.param_ends.get(h)?, len, Insert::Param);
-        let mut steps: Map<u32, u32, FixedState> =
-            Map::with_hasher(FixedState::default());
+        let mut steps: Map<u32, u32, FixedState> = Map::with_hasher(FixedState::default());
         let mut entry = false;
         let mut back = false;
         for &(source, edge) in self.incoming_for(h)? {
@@ -363,10 +355,7 @@ impl Analysis<'_, '_> {
 
 /// Reduce `iv % len` where the divisor is invariant, each replaced use
 /// excludes zero, and every advancing edge excludes unsigned IV overflow.
-pub fn reduce_mod_ivs(
-    view: View<'_>,
-) -> Result<ModIvOutput, SimplifyError> {
-
+pub fn reduce_mod_ivs(view: View<'_>) -> Result<ModIvOutput, SimplifyError> {
     let unchanged = || ModIvOutput { func: view.to_func_in(), stats: ModIvStats::default() };
     // Poll arguments are rebound on resume. A pre-suspend guard or remainder
     // cannot establish a recurrence for the next poll's divisor.

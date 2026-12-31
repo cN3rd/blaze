@@ -11,15 +11,20 @@
 //! nested call expanded as an eager input, sealed by its key, and the call made again with
 //! the answers, to [`EAGER_DEPTH`] deep.
 
+use arrayvec::ArrayString as FixedString;
 use blaze_expand::{
-    BuiltinDerive, BuiltinFn, Call, CallSite, DefAt, DefSite, Delim, Eager, ExpandCx, Expanded, Export, GuardedVec, Hole, HoleOf, Inside, LitKind, LocalInner,
-    LexError, MacroDefinition, NestedCall, NestedKind, Place, PlaceOf, Prepared, ProcKind, Raw, ReadAnswer, ReadKind, Reads, Spacing, StreamError, TokenKind, TokenStream, call_key, expand, expand_prepared, lex,
+    BuiltinDerive, BuiltinFn, Call, CallSite, DefAt, DefSite, Delim, Eager, ExpandCx, Expanded,
+    Export, GuardedVec, Hole, HoleOf, Inside, LexError, LitKind, LocalInner, MacroDefinition,
+    NestedCall, NestedKind, Place, PlaceOf, Prepared, ProcKind, Raw, ReadAnswer, ReadKind, Reads,
+    Spacing, StreamError, TokenKind, TokenStream, call_key, expand, expand_prepared, lex,
 };
 use blaze_ids::ContentId;
-use arrayvec::ArrayString as FixedString;
 use blaze_surface::Edition;
 
-use crate::body::expand::{BodyCall, BodyOut, CallInput, Expand, Expansion, InputMarks, LocalForm, LocalMacro, MacroLookupError};
+use crate::body::expand::{
+    BodyCall, BodyOut, CallInput, Expand, Expansion, InputMarks, LocalForm, LocalMacro,
+    MacroLookupError,
+};
 
 /// How deep eager inputs nest (`concat!(concat!(..))`) before the call is refused.
 pub const EAGER_DEPTH: u32 = 8;
@@ -42,7 +47,12 @@ pub enum Resolved<'d> {
 /// in the body's module), or [`Lists`]. An error is a path that names no macro: a body call's
 /// [`MacroFinding`], an item-form call's [`NoMacro::expansion`], never looked up another way.
 pub trait MacroNames<'d> {
-    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
+    fn resolve<'a>(
+        &self,
+        path: &str,
+        at: PathAt,
+        kind: ProcKind,
+    ) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a;
 
@@ -58,7 +68,11 @@ pub trait MacroNames<'d> {
     /// ([`PathAt::block`]). `Ok(None)`: no block an expansion wrote holds the call and binds
     /// names, so the path is read at the written call's block ([`PathAt::written`]). `Err`
     /// names why that block cannot be read. The default knows no blocks: `Ok(None)`.
-    fn expansion_block(&self, expansions: crate::body::expand::Expansions<'_>, call: blaze_surface::Range) -> Result<Option<blaze_surface::ItemKey>, &'static str> {
+    fn expansion_block(
+        &self,
+        expansions: crate::body::expand::Expansions<'_>,
+        call: blaze_surface::Range,
+    ) -> Result<Option<blaze_surface::ItemKey>, &'static str> {
         let _ = (expansions, call);
         Ok(None)
     }
@@ -77,14 +91,19 @@ pub fn call_site_path(path: &str, mark: Option<crate::body::mark_site::TextMark>
     let segment_count = if first.is_empty() { 0 } else { 1 + parts.count() };
     !absolute
         && !first.is_empty()
-        && !matches!(first, "$crate" | "crate" | "self" | "super" | "Self" | "{{root}}" | "<qualified>")
+        && !matches!(
+            first,
+            "$crate" | "crate" | "self" | "super" | "Self" | "{{root}}" | "<qualified>"
+        )
         && !mark.is_some_and(|m| m.transparency == blaze_expand::Transparency::Opaque)
         && crate::body::mark_site::local_inner_crate(mark, first, segment_count, absolute).is_none()
 }
 
 /// Expansion and template capture must select the same lexical definition.
 pub(super) fn local_index(
-    path: &str, mark: Option<crate::body::mark_site::TextMark>, locals: &[LocalMacro<'_>],
+    path: &str,
+    mark: Option<crate::body::mark_site::TextMark>,
+    locals: &[LocalMacro<'_>],
 ) -> Option<usize> {
     if locals.is_empty() || path.contains(':') || !call_site_path(path, mark) {
         return None;
@@ -114,23 +133,33 @@ pub enum NoMacro<'a> {
     Block(&'static str),
 }
 
-
 impl core::fmt::Display for NoMacro<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             NoMacro::NotListed => f.write_str("no macro of this name in the stand-in lists"),
             NoMacro::Site(why) => write!(f, "{why}"),
             NoMacro::NotAPath => f.write_str("not a path"),
-            NoMacro::LocalWithoutCrate => f.write_str("a `macro_rules!` of the body, and the resolver names no crate for it"),
-            NoMacro::Names(MacroLookupError::NotFound(e) | MacroLookupError::Need(e) | MacroLookupError::Path(e)) => write!(f, "{e}"),
-            NoMacro::Names(MacroLookupError::RefusedPath(e)) => write!(f, "{e} (a macro call of a module the path passes through was refused)"),
+            NoMacro::LocalWithoutCrate => {
+                f.write_str("a `macro_rules!` of the body, and the resolver names no crate for it")
+            }
+            NoMacro::Names(
+                MacroLookupError::NotFound(e)
+                | MacroLookupError::Need(e)
+                | MacroLookupError::Path(e),
+            ) => write!(f, "{e}"),
+            NoMacro::Names(MacroLookupError::RefusedPath(e)) => {
+                write!(f, "{e} (a macro call of a module the path passes through was refused)")
+            }
             NoMacro::Names(MacroLookupError::NoSource { krate, .. }) => {
                 write!(f, "a macro of crate {krate} with no source (procedural, or not read)")
             }
             NoMacro::Names(MacroLookupError::Refused { category, cause }) => {
                 write!(f, "its source makes no definition: {category} ({cause})")
             }
-            NoMacro::Block(why) => write!(f, "the call stands in a block a macro expansion wrote, whose names cannot be read: {why} (statement.item.scope)"),
+            NoMacro::Block(why) => write!(
+                f,
+                "the call stands in a block a macro expansion wrote, whose names cannot be read: {why} (statement.item.scope)"
+            ),
         }
     }
 }
@@ -191,7 +220,10 @@ impl core::fmt::Display for Failure {
             // The expander's own words for a file the call reads (blaze-expand failed.rs
             // `Failed`'s display: "including `gen.in`: no such file"), as rustc names it at the
             // call ("couldn't read `src/gen.in`"): one wording for a body's call and a module's.
-            Failure::Diagnostic { diagnostic: D::Include { why: why @ (I::Missing | I::NotUtf8 | I::DoesNotLex), .. }, text } => {
+            Failure::Diagnostic {
+                diagnostic: D::Include { why: why @ (I::Missing | I::NotUtf8 | I::DoesNotLex), .. },
+                text,
+            } => {
                 let why = match why {
                     I::Missing => "no such file",
                     I::NotUtf8 => "not UTF-8",
@@ -199,15 +231,27 @@ impl core::fmt::Display for Failure {
                 };
                 write!(f, "its expansion's error Include: including `{}`: {why}", text.as_str())
             }
-            Failure::Diagnostic { diagnostic, text } => write!(f, "its expansion's error {}: `{}`", diagnostic_name(diagnostic), text.as_str()),
+            Failure::Diagnostic { diagnostic, text } => write!(
+                f,
+                "its expansion's error {}: `{}`",
+                diagnostic_name(diagnostic),
+                text.as_str()
+            ),
             Failure::Expand(e) => write!(f, "the expander stopped: {e:?}"),
             Failure::Lex(e) => write!(f, "its input does not lex: {e:?}"),
             Failure::Stream(e) => write!(f, "its input could not be copied: {e}"),
             Failure::NoDelimiters => f.write_str("its input has no delimiters"),
-            Failure::Macro2Shape => f.write_str("the body's `macro` it names is neither `macro m(..) {..}` nor `macro m {..}`"),
-            Failure::NoExpansion { expansion } => write!(f, "its input is in expansion {expansion}, which this body has not made"),
+            Failure::Macro2Shape => f.write_str(
+                "the body's `macro` it names is neither `macro m(..) {..}` nor `macro m {..}`",
+            ),
+            Failure::NoExpansion { expansion } => {
+                write!(f, "its input is in expansion {expansion}, which this body has not made")
+            }
             Failure::EagerNotFnLike { kind } => write!(f, "an eager input holds a {kind:?} call"),
-            Failure::EagerAgain { depth } => write!(f, "an eager macro asked for its input's calls again (eager depth {depth}, bound {EAGER_DEPTH})"),
+            Failure::EagerAgain { depth } => write!(
+                f,
+                "an eager macro asked for its input's calls again (eager depth {depth}, bound {EAGER_DEPTH})"
+            ),
         }
     }
 }
@@ -224,7 +268,9 @@ fn diagnostic_name(d: &blaze_expand::Diagnostic) -> &'static str {
         D::BadDefinition { .. } => "BadDefinition",
         D::CompileError { .. } => "CompileError",
         D::EnvNotDefined { .. } => "EnvNotDefined",
-        D::Include { why: blaze_expand::IncludeFailure::Outside, .. } => "Include (the path leaves the unit's source root: decision D60)",
+        D::Include { why: blaze_expand::IncludeFailure::Outside, .. } => {
+            "Include (the path leaves the unit's source root: decision D60)"
+        }
         D::Include { .. } => "Include",
         D::Derive { .. } => "Derive",
         D::Builtin { .. } => "Builtin",
@@ -247,7 +293,9 @@ fn diagnostic_text(d: &blaze_expand::Diagnostic, notes: &[u8]) -> alloc::string:
         | D::ProcMacroPanicked { message } => message,
         D::EnvNotDefined { name, .. } => name,
         D::Include { path, .. } => path,
-        D::LeftoverTokens { .. } | D::LimitExceeded | D::UnexpectedToken { .. } => blaze_expand::Text::EMPTY,
+        D::LeftoverTokens { .. } | D::LimitExceeded | D::UnexpectedToken { .. } => {
+            blaze_expand::Text::EMPTY
+        }
     };
     // The expander writes its notes as whole `str`s; a range off them is named as such.
     let slice = usize::try_from(t.at)
@@ -278,8 +326,12 @@ impl core::fmt::Display for NotExpanded<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             NotExpanded::NoMacro(why) => write!(f, "{why}"),
-            NotExpanded::ReadList(ReadLimit::Cap(cap)) => write!(f, "its reads would pass the body's read list's cap of {cap}"),
-            NotExpanded::ReadList(ReadLimit::Table(e)) => write!(f, "its reads would pass the body's read list's bound: {e}"),
+            NotExpanded::ReadList(ReadLimit::Cap(cap)) => {
+                write!(f, "its reads would pass the body's read list's cap of {cap}")
+            }
+            NotExpanded::ReadList(ReadLimit::Table(e)) => {
+                write!(f, "its reads would pass the body's read list's bound: {e}")
+            }
             NotExpanded::Failed(why) => write!(f, "{why}"),
         }
     }
@@ -325,7 +377,12 @@ impl PathAt {
     fn before(stream: &TokenStream, open: u32) -> PathAt {
         let tokens = stream.tokens();
         let kind = |i: usize| tokens.get(i).map(|t| t.kind);
-        let invisible = |i| matches!(kind(i), Some(TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)));
+        let invisible = |i| {
+            matches!(
+                kind(i),
+                Some(TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible))
+            )
+        };
         // The token before `i` that is no invisible delimiter.
         let prev = |mut i: usize| -> Option<usize> {
             while i > 0 {
@@ -338,7 +395,8 @@ impl PathAt {
         };
         let colon = |i: usize| matches!(kind(i), Some(TokenKind::Punct { char: ':', .. }));
         // From the `!`; each step moves to an earlier token, so the walk ends.
-        let mut at = usize::try_from(open).unwrap_or(tokens.len()).saturating_sub(1).min(tokens.len());
+        let mut at =
+            usize::try_from(open).unwrap_or(tokens.len()).saturating_sub(1).min(tokens.len());
         let mut first = None;
         while let Some(word) = prev(at) {
             if !matches!(kind(word), Some(TokenKind::Ident { .. })) {
@@ -350,7 +408,14 @@ impl PathAt {
                 Some(_) | None => break,
             }
         }
-        PathAt { mark: first.and_then(|it| tokens.get(it)).and_then(|t| stream.non_transparent_mark(t.ctx)).map(crate::body::mark_site::TextMark::of), written: None, block: None }
+        PathAt {
+            mark: first
+                .and_then(|it| tokens.get(it))
+                .and_then(|t| stream.non_transparent_mark(t.ctx))
+                .map(crate::body::mark_site::TextMark::of),
+            written: None,
+            block: None,
+        }
     }
 
     /// The first identifier token of the path in `start..end` of `stream`, skipping any
@@ -374,22 +439,34 @@ pub struct Lists<'d> {
 }
 
 impl<'d> MacroNames<'d> for Lists<'d> {
-    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
+    fn resolve<'a>(
+        &self,
+        path: &str,
+        at: PathAt,
+        kind: ProcKind,
+    ) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
         let name = last_name(path).ok_or(NoMacro::NotAPath)?;
-        let rules = || self.rules.iter().rev().find(|(n, _)| *n == name).map(|(_, p)| Resolved::Prepared(p));
+        let rules = || {
+            self.rules.iter().rev().find(|(n, _)| *n == name).map(|(_, p)| Resolved::Prepared(p))
+        };
         let found = match kind {
-            ProcKind::FnLike => match (0..=u8::MAX).map_while(BuiltinFn::from_byte).find(|it| it.name() == name) {
-                Some(which) => Some(Resolved::Def(MacroDefinition::builtin_fn(which, self.builtin_at))),
-                None => rules(),
-            },
+            ProcKind::FnLike => {
+                match (0..=u8::MAX).map_while(BuiltinFn::from_byte).find(|it| it.name() == name) {
+                    Some(which) => {
+                        Some(Resolved::Def(MacroDefinition::builtin_fn(which, self.builtin_at)))
+                    }
+                    None => rules(),
+                }
+            }
             ProcKind::Attr => rules(),
-            ProcKind::Derive => (0..=u8::MAX)
-                .map_while(BuiltinDerive::from_byte)
-                .find(|it| it.name() == name)
-                .map(|which| Resolved::Def(MacroDefinition::builtin_derive(which, self.builtin_at))),
+            ProcKind::Derive => {
+                (0..=u8::MAX).map_while(BuiltinDerive::from_byte).find(|it| it.name() == name).map(
+                    |which| Resolved::Def(MacroDefinition::builtin_derive(which, self.builtin_at)),
+                )
+            }
         };
         match (found, self.then) {
             (Some(found), _) => Ok(found),
@@ -448,7 +525,10 @@ enum Refused<'a> {
 // TokenStream::copy indexes each source token directly. Validate the whole
 // range (including any delimiters) before stripping or copying any of it.
 fn token_range(
-    stream: &TokenStream, start: usize, end: usize, strip: bool,
+    stream: &TokenStream,
+    start: usize,
+    end: usize,
+    strip: bool,
 ) -> Option<core::ops::Range<usize>> {
     let tokens = stream.tokens().get(start..end)?;
     if strip {
@@ -477,10 +557,13 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
         ByName {
             names,
             cx,
-            buffers: BodyBuffers { expansions: alloc::vec::Vec::new(), findings: alloc::vec::Vec::new(), call_reads: alloc::vec::Vec::new() },
+            buffers: BodyBuffers {
+                expansions: alloc::vec::Vec::new(),
+                findings: alloc::vec::Vec::new(),
+                call_reads: alloc::vec::Vec::new(),
+            },
             reads: Reads::new(),
             read_cap: BODY_READ_CAP,
-
         }
     }
 
@@ -494,8 +577,14 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
 
     /// Joins an expansion's reads to the body's list, or names the bound it would pass.
     fn join_reads(&mut self, reads: &Reads) -> Result<(), ReadLimit> {
-        if self.reads.list().len().checked_add(reads.list().len())
-            .and_then(|n| u32::try_from(n).ok()).map_or(true, |n| n > self.read_cap) {
+        if self
+            .reads
+            .list()
+            .len()
+            .checked_add(reads.list().len())
+            .and_then(|n| u32::try_from(n).ok())
+            .map_or(true, |n| n > self.read_cap)
+        {
             return Err(ReadLimit::Cap(self.read_cap));
         }
         self.reads.extend(reads).map_err(ReadLimit::Table)
@@ -519,13 +608,24 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
 
     /// Keeps the span of the read list the call at `at` (written `path`) joined since `before`
     /// reads, when it joined any.
-    fn note_reads(&mut self, at: Option<blaze_surface::Range>, path: &str, shape: blaze_surface::CallShape, before: usize) {
+    fn note_reads(
+        &mut self,
+        at: Option<blaze_surface::Range>,
+        path: &str,
+        shape: blaze_surface::CallShape,
+        before: usize,
+    ) {
         let after = self.reads.list().len();
         if after > before {
             {
                 self.buffers.call_reads.reserve(1);
                 let path = alloc::string::String::from(path);
-                self.buffers.call_reads.push(crate::body::call_reads::CallReads { at, path, shape, reads: before..after });
+                self.buffers.call_reads.push(crate::body::call_reads::CallReads {
+                    at,
+                    path,
+                    shape,
+                    reads: before..after,
+                });
             }
         }
     }
@@ -554,10 +654,19 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
 
     /// Copies tokens `start..end` (stripping outer delimiters when `strip_delims` is true)
     /// from an earlier body expansion and seals them with that expansion's key.
-    fn expanded_slice(&self, expansion: u32, start: u32, end: u32, strip_delims: bool) -> Result<TokenStream, Refused<'a>> {
-        let (key, tokens) =
-            usize::try_from(expansion).ok().and_then(|i| self.buffers.expansions.get(i)).ok_or(Refused::Failed(Failure::NoExpansion { expansion }))?;
-        let range = token_range(tokens, crate::wide(start), crate::wide(end), strip_delims).ok_or(Refused::Failed(Failure::NoDelimiters))?;
+    fn expanded_slice(
+        &self,
+        expansion: u32,
+        start: u32,
+        end: u32,
+        strip_delims: bool,
+    ) -> Result<TokenStream, Refused<'a>> {
+        let (key, tokens) = usize::try_from(expansion)
+            .ok()
+            .and_then(|i| self.buffers.expansions.get(i))
+            .ok_or(Refused::Failed(Failure::NoExpansion { expansion }))?;
+        let range = token_range(tokens, crate::wide(start), crate::wide(end), strip_delims)
+            .ok_or(Refused::Failed(Failure::NoDelimiters))?;
         let mut copy = tokens.copy(range).map_err(|e| Refused::Failed(Failure::Stream(e)))?;
         copy.seal(*key);
         Ok(copy)
@@ -565,20 +674,30 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
 
     /// The `macro_rules!` or `macro` of the body a single-name `path` names (the last written
     /// of the name in scope), as a definition in the body's crate at `edition`.
-    fn local(&self, written: &LocalMacro<'_>, edition: Edition) -> Result<MacroDefinition, Refused<'a>> {
+    fn local(
+        &self,
+        written: &LocalMacro<'_>,
+        edition: Edition,
+    ) -> Result<MacroDefinition, Refused<'a>> {
         let site = self.local_site().ok_or(Refused::Unknown(NoMacro::LocalWithoutCrate))?;
-        let at = DefAt { site, edition, export: Export::Local, local_inner: LocalInner::No, transparency: None };
+        let at = DefAt {
+            site,
+            edition,
+            export: Export::Local,
+            local_inner: LocalInner::No,
+            transparency: None,
+        };
         let lex_text = |text: &str, marks: InputMarks<'_>| match marks.is_empty() {
             true => lex(text, edition),
             false => blaze_expand::lex_marked(text, edition, &|at| marks.mark_at(at)),
         };
         match written.form {
-            LocalForm::Rules { text, marks } => {
-                lex_text(text, marks).map(|body| MacroDefinition::rules(body, at)).map_err(|e| Refused::Failed(Failure::Lex(e)))
-            }
-            LocalForm::RulesExpanded { expansion, start, end } => {
-                self.expanded_slice(expansion, start, end, true).map(|body| MacroDefinition::rules(body, at))
-            }
+            LocalForm::Rules { text, marks } => lex_text(text, marks)
+                .map(|body| MacroDefinition::rules(body, at))
+                .map_err(|e| Refused::Failed(Failure::Lex(e))),
+            LocalForm::RulesExpanded { expansion, start, end } => self
+                .expanded_slice(expansion, start, end, true)
+                .map(|body| MacroDefinition::rules(body, at)),
             LocalForm::Macro2 { text, marks } => lex_text(text, marks)
                 .map_err(|e| Refused::Failed(Failure::Lex(e)))
                 .and_then(|stream| macro2_of_stream(&stream, at).map_err(Refused::Failed)),
@@ -593,11 +712,16 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
     /// wrote is the word `crate` there, its crate only in the mark).
     fn path_at(&self, call: &BodyCall<'_>) -> PathAt {
         match call.input {
-            CallInput::Text(_) => PathAt { mark: call.path_mark, written: Some(call.written), block: None },
+            CallInput::Text(_) => {
+                PathAt { mark: call.path_mark, written: Some(call.written), block: None }
+            }
             // A call an expansion wrote: its path's mark from its first word, and the written
             // call it came from (`BodyCall::written`), where a call-site path is read.
             CallInput::Expanded { expansion, start, .. } => {
-                let at = usize::try_from(expansion).ok().and_then(|i| self.buffers.expansions.get(i)).map_or(PathAt::default(), |(_, tokens)| PathAt::before(tokens, start));
+                let at = usize::try_from(expansion)
+                    .ok()
+                    .and_then(|i| self.buffers.expansions.get(i))
+                    .map_or(PathAt::default(), |(_, tokens)| PathAt::before(tokens, start));
                 PathAt { written: Some(call.written), ..at }
             }
         }
@@ -621,9 +745,12 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     false => blaze_expand::lex_marked(text, edition, &|at| marks.mark_at(at)),
                 }
                 .map_err(|e| Refused::Failed(Failure::Lex(e)))?;
-                let range = token_range(&lexed, 0, lexed.len(), true).ok_or(Refused::Failed(Failure::NoDelimiters))?;
-                let mut stream = lexed.copy(range).map_err(|e| Refused::Failed(Failure::Stream(e)))?;
-                let site = CallSite::from_text_mark(at.mark, &mut stream, edition).map_err(|e| Refused::Failed(Failure::Stream(e)))?;
+                let range = token_range(&lexed, 0, lexed.len(), true)
+                    .ok_or(Refused::Failed(Failure::NoDelimiters))?;
+                let mut stream =
+                    lexed.copy(range).map_err(|e| Refused::Failed(Failure::Stream(e)))?;
+                let site = CallSite::from_text_mark(at.mark, &mut stream, edition)
+                    .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
                 Ok((stream, site))
             }
             CallInput::Expanded { expansion, start, end } => {
@@ -631,10 +758,13 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     .ok()
                     .and_then(|i| self.buffers.expansions.get(i))
                     .ok_or(Refused::Failed(Failure::NoExpansion { expansion }))?;
-                let range = token_range(tokens, crate::wide(start), crate::wide(end), true).ok_or(Refused::Failed(Failure::NoDelimiters))?;
+                let range = token_range(tokens, crate::wide(start), crate::wide(end), true)
+                    .ok_or(Refused::Failed(Failure::NoDelimiters))?;
                 let s = range.start - 1;
-                let mut copy = tokens.copy(range).map_err(|err| Refused::Failed(Failure::Stream(err)))?;
-                let site = CallSite::before_open(tokens, s, &mut copy, edition).map_err(|err| Refused::Failed(Failure::Stream(err)))?;
+                let mut copy =
+                    tokens.copy(range).map_err(|err| Refused::Failed(Failure::Stream(err)))?;
+                let site = CallSite::before_open(tokens, s, &mut copy, edition)
+                    .map_err(|err| Refused::Failed(Failure::Stream(err)))?;
                 copy.seal(*key);
                 Ok((copy, site))
             }
@@ -663,7 +793,10 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
         let mark = if depth == 0 { scope.call.path_mark.or(at.mark) } else { at.mark };
         let local = local_index(path, mark, scope.call.locals);
         let resolved = match local {
-            Some(i) => Resolved::Def(self.local(scope.call.locals.get(i).ok_or(Refused::Unknown(NoMacro::NotListed))?, edition)?),
+            Some(i) => Resolved::Def(self.local(
+                scope.call.locals.get(i).ok_or(Refused::Unknown(NoMacro::NotListed))?,
+                edition,
+            )?),
             None => {
                 // Resolve each path at its own site. The enclosing expansion
                 // stays available to eager children of absolute calls.
@@ -711,25 +844,39 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
     ) -> Result<(ContentId, TokenStream, bool, bool), Refused<'a>> {
         let mut parents = alloc::vec::Vec::<CallFrame<'d>>::new();
         let scope = CallScope { call: body_call, block: core::cell::OnceCell::new() };
-        let mut current = self.call_frame(path, at, input, site, edition, inside, depth, &scope, written)?;
+        let mut current =
+            self.call_frame(path, at, input, site, edition, inside, depth, &scope, written)?;
         loop {
             // Each completed child contributes one answer in the expander's order.
-            if let Some(&n) = current.pending.as_ref().and_then(|calls| calls.get(current.answers.len())) {
+            if let Some(&n) =
+                current.pending.as_ref().and_then(|calls| calls.get(current.answers.len()))
+            {
                 if n.kind != NestedKind::FnLike {
                     return Err(Refused::Failed(Failure::EagerNotFnLike { kind: n.kind }));
                 }
-                let path = token_range(&current.input, crate::wide(n.path.start), crate::wide(n.path.end), false)
-                    .filter(|path| !path.is_empty()).ok_or(Refused::Unknown(NoMacro::NotAPath))?;
+                let path = token_range(
+                    &current.input,
+                    crate::wide(n.path.start),
+                    crate::wide(n.path.end),
+                    false,
+                )
+                .filter(|path| !path.is_empty())
+                .ok_or(Refused::Unknown(NoMacro::NotAPath))?;
                 let (path_start, path_end) = (path.start, path.end);
                 let mut child_path = alloc::string::String::new();
                 push_path_text(&current.input, path_start, path_end, &mut child_path);
-                let inner = token_range(&current.input, crate::wide(n.args.start), crate::wide(n.args.end), true)
-                    .ok_or(Refused::Failed(Failure::NoDelimiters))?;
-                let mut args = current
-                    .input.copy(inner)
-                    .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
-                let child_site = CallSite::from_path(&current.input, path_start..path_end, &mut args, edition)
-                    .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
+                let inner = token_range(
+                    &current.input,
+                    crate::wide(n.args.start),
+                    crate::wide(n.args.end),
+                    true,
+                )
+                .ok_or(Refused::Failed(Failure::NoDelimiters))?;
+                let mut args =
+                    current.input.copy(inner).map_err(|e| Refused::Failed(Failure::Stream(e)))?;
+                let child_site =
+                    CallSite::from_path(&current.input, path_start..path_end, &mut args, edition)
+                        .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
                 let child_at = PathAt {
                     written: current.written_range,
                     ..PathAt::of_range(&current.input, path_start, path_end)
@@ -755,7 +902,9 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     Resolved::Def(def) => (def, None),
                     Resolved::Prepared(prepared) => (prepared.def(), Some(*prepared)),
                     // The kept compile error, as a call whose expansion stopped reports it.
-                    Resolved::Failed { error, .. } => return Err(Refused::Failed(Failure::Expand(*error))),
+                    Resolved::Failed { error, .. } => {
+                        return Err(Refused::Failed(Failure::Expand(*error)));
+                    }
                 };
                 let mut refs = alloc::vec::Vec::<&TokenStream>::new();
                 for answer in current.answers.iter() {
@@ -769,7 +918,11 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                 let key = call_key(def, &call).0;
                 let result = match cfg.as_deref_mut() {
                     Some(cfg) => {
-                        let cx = BodyCx { host: &self.cx, cfg: core::cell::RefCell::new(cfg), written: current.written };
+                        let cx = BodyCx {
+                            host: &self.cx,
+                            cfg: core::cell::RefCell::new(cfg),
+                            written: current.written,
+                        };
                         expand_with(def, prepared, &call, &cx)
                     }
                     None => expand_with(def, prepared, &call, &self.cx),
@@ -784,7 +937,10 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                     self.join_reads(&exp.reads).map_err(Refused::ReadList)?;
                     if let Some(diagnostic) = exp.diagnostics.iter().find(|d| d.is_error()) {
                         let text = { diagnostic_text(diagnostic, &exp.notes) };
-                        return Err(Refused::Failed(Failure::Diagnostic { diagnostic: *diagnostic, text }));
+                        return Err(Refused::Failed(Failure::Diagnostic {
+                            diagnostic: *diagnostic,
+                            text,
+                        }));
                     }
                     let tokens = if exp.holes.is_empty() {
                         exp.tokens
@@ -801,14 +957,27 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                         // enclosing eager builtin.
                         if let Some(next_call) = one_call(&tokens) {
                             if current.depth >= EAGER_DEPTH {
-                                return Err(Refused::Failed(Failure::EagerAgain { depth: current.depth }));
+                                return Err(Refused::Failed(Failure::EagerAgain {
+                                    depth: current.depth,
+                                }));
                             }
                             let mut next_path = alloc::string::String::new();
-                            push_path_text(&tokens, next_call.path.0, next_call.path.1, &mut next_path);
-                            let mut next_args = tokens.copy(next_call.open + 1..next_call.close)
+                            push_path_text(
+                                &tokens,
+                                next_call.path.0,
+                                next_call.path.1,
+                                &mut next_path,
+                            );
+                            let mut next_args = tokens
+                                .copy(next_call.open + 1..next_call.close)
                                 .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
-                            let next_site = CallSite::from_path(&tokens, next_call.path.0..next_call.path.1, &mut next_args, edition)
-                                .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
+                            let next_site = CallSite::from_path(
+                                &tokens,
+                                next_call.path.0..next_call.path.1,
+                                &mut next_args,
+                                edition,
+                            )
+                            .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
                             let next_at = PathAt {
                                 written: current.written_range,
                                 ..PathAt::of_range(&tokens, next_call.path.0, next_call.path.1)
@@ -837,14 +1006,21 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                             Resolved::Prepared(prepared) => prepared.def().site().krate,
                             Resolved::Failed { def, .. } => def.site().krate,
                         };
-                        let non_local = self.local_site().is_some_and(|local| def_krate != local.krate);
+                        let non_local =
+                            self.local_site().is_some_and(|local| def_krate != local.krate);
                         return Ok((key, tokens, non_local, current.local));
                     }
                 }
-                Ok(Expanded::NeedsExpanded(nested)) if !nested.is_empty() && current.answers.is_empty() && current.depth < EAGER_DEPTH => {
+                Ok(Expanded::NeedsExpanded(nested))
+                    if !nested.is_empty()
+                        && current.answers.is_empty()
+                        && current.depth < EAGER_DEPTH =>
+                {
                     current.pending = Some(nested);
                 }
-                Ok(Expanded::NeedsExpanded(_)) => return Err(Refused::Failed(Failure::EagerAgain { depth: current.depth })),
+                Ok(Expanded::NeedsExpanded(_)) => {
+                    return Err(Refused::Failed(Failure::EagerAgain { depth: current.depth }));
+                }
                 Err(e) => return Err(Refused::Failed(Failure::Expand(e))),
             }
         }
@@ -853,7 +1029,12 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
     /// Replaces placeholder tokens recorded in `holes` (`line!()`, `column!()`, `file!()`,
     /// `module_path!()` outside eager input) with the host's answer at `written`, recording each
     /// answered read. Refused or ill-typed answers fail the expansion before recording the read.
-    fn fill_holes(&mut self, from: &TokenStream, holes: &[Hole], written: Option<u32>) -> Result<TokenStream, Refused<'a>> {
+    fn fill_holes(
+        &mut self,
+        from: &TokenStream,
+        holes: &[Hole],
+        written: Option<u32>,
+    ) -> Result<TokenStream, Refused<'a>> {
         use blaze_expand::{HostAsk, HostError, HostWhy};
 
         let mut out = TokenStream::new();
@@ -874,7 +1055,8 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
             let place = match written {
                 Some(call) => self.cx.place_of_call(ask, call),
                 None => self.cx.place(ask),
-            }.map_err(|e| Refused::Failed(Failure::Expand(e.into())))?;
+            }
+            .map_err(|e| Refused::Failed(Failure::Expand(e.into())))?;
             if matches!(place, Place::Number(_)) != number {
                 let error = HostError { ask: HostAsk::Place, why: HostWhy::Unreadable };
                 return Err(Refused::Failed(Failure::Expand(error.into())));
@@ -882,23 +1064,33 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
             if usize::try_from(self.read_cap).is_ok_and(|cap| self.reads.list().len() >= cap) {
                 return Err(Refused::ReadList(ReadLimit::Cap(self.read_cap)));
             }
-            self.reads.push(read_kind, "", ReadAnswer::of_place(place)).map_err(|e| Refused::ReadList(ReadLimit::Table(e)))?;
-            let ctx = out.import_ctx(from, tok.ctx).map_err(|e| Refused::Failed(Failure::Stream(e)))?;
+            self.reads
+                .push(read_kind, "", ReadAnswer::of_place(place))
+                .map_err(|e| Refused::ReadList(ReadLimit::Table(e)))?;
+            let ctx =
+                out.import_ctx(from, tok.ctx).map_err(|e| Refused::Failed(Failure::Stream(e)))?;
             match place {
                 Place::Number(value) => {
                     use core::fmt::Write;
                     let mut text = FixedString::<13>::new();
                     if write!(text, "{value}u32").is_err() {
-                        return Err(Refused::Failed(Failure::Stream(StreamError::TooLarge { table: blaze_expand::Table::Text })));
+                        return Err(Refused::Failed(Failure::Stream(StreamError::TooLarge {
+                            table: blaze_expand::Table::Text,
+                        })));
                     }
-                    let kind = TokenKind::Literal { kind: LitKind::Integer, suffix_len: 3, spacing: Spacing::Alone };
-                    out.push(kind, text.as_str(), ctx).map_err(|e| Refused::Failed(Failure::Stream(e)))?;
+                    let kind = TokenKind::Literal {
+                        kind: LitKind::Integer,
+                        suffix_len: 3,
+                        spacing: Spacing::Alone,
+                    };
+                    out.push(kind, text.as_str(), ctx)
+                        .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
                 }
                 Place::Text(value) => {
                     // `TokenStream` stores the unquoted body of `LitKind::Str` and wraps it in
                     // `"` quotes on print (matching `blaze_expand::builtin::push_str_literal`).
                     let mut text = alloc::string::String::new();
-                    { 
+                    {
                         for ch in value.chars() {
                             match ch {
                                 '\\' => text.push_str("\\\\"),
@@ -916,8 +1108,13 @@ impl<'d: 'a, 'a, C: ExpandCx> ByName<'d, 'a, C> {
                             }
                         }
                     }
-                    let kind = TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, spacing: Spacing::Alone };
-                    out.push(kind, text.as_str(), ctx).map_err(|e| Refused::Failed(Failure::Stream(e)))?;
+                    let kind = TokenKind::Literal {
+                        kind: LitKind::Str,
+                        suffix_len: 0,
+                        spacing: Spacing::Alone,
+                    };
+                    out.push(kind, text.as_str(), ctx)
+                        .map_err(|e| Refused::Failed(Failure::Stream(e)))?;
                 }
             }
         }
@@ -955,11 +1152,7 @@ fn macro2_of_stream(stream: &TokenStream, at: DefAt) -> Result<MacroDefinition, 
     use blaze_expand::Delim;
     let tokens = stream.tokens();
     let group = |open: usize, delim: Delim| {
-        if tokens.get(open)?.kind == TokenKind::Open(delim) {
-            stream.close_of(open)
-        } else {
-            None
-        }
+        if tokens.get(open)?.kind == TokenKind::Open(delim) { stream.close_of(open) } else { None }
     };
     let inside = |open: usize, close: usize| stream.copy(open + 1..close).map_err(Failure::Stream);
     let (params, body_open) = match group(0, Delim::Paren) {
@@ -1014,11 +1207,18 @@ impl<C: ExpandCx> ExpandCx for BodyCx<'_, '_, C> {
         self.cfg.borrow().cfg_version_enabled()
     }
 
-    fn include(&self, path: &str, how: blaze_expand::IncludeAs) -> Result<blaze_expand::Included<'_>, blaze_expand::HostError> {
+    fn include(
+        &self,
+        path: &str,
+        how: blaze_expand::IncludeAs,
+    ) -> Result<blaze_expand::Included<'_>, blaze_expand::HostError> {
         self.host.include(path, how)
     }
 
-    fn place(&self, what: blaze_expand::PlaceOf) -> Result<blaze_expand::Place<'_>, blaze_expand::HostError> {
+    fn place(
+        &self,
+        what: blaze_expand::PlaceOf,
+    ) -> Result<blaze_expand::Place<'_>, blaze_expand::HostError> {
         match self.written {
             Some(call) => self.host.place_of_call(what, call),
             None => self.host.place(what),
@@ -1046,7 +1246,8 @@ struct EagerCall {
 /// how many leading openers stay open until the final run of closes.
 fn peeled(stream: &TokenStream) -> (usize, usize) {
     let tokens = stream.tokens();
-    let mut wrappers = tokens.iter().take_while(|t| t.kind == TokenKind::Open(Delim::Invisible)).count();
+    let mut wrappers =
+        tokens.iter().take_while(|t| t.kind == TokenKind::Open(Delim::Invisible)).count();
     if wrappers == 0 || stream.close_of(0) != tokens.len().checked_sub(1) {
         return (0, tokens.len());
     }
@@ -1080,7 +1281,9 @@ fn dollar_crate(stream: &TokenStream, at: usize) -> Option<usize> {
     {
         return Some(2);
     }
-    (matches!(stream.tokens().get(at)?.kind, TokenKind::Ident { .. }) && stream.text_at(at) == "$crate").then_some(1)
+    (matches!(stream.tokens().get(at)?.kind, TokenKind::Ident { .. })
+        && stream.text_at(at) == "$crate")
+        .then_some(1)
 }
 
 /// The stream as ONE function-like call `path!(..)` (any delimiter; path segments words or
@@ -1091,7 +1294,12 @@ fn one_call(stream: &TokenStream) -> Option<EagerCall> {
     let tokens = stream.tokens();
     let skip_inv = |mut i: usize| -> usize {
         while i < hi
-            && tokens.get(i).is_some_and(|t| matches!(t.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)))
+            && tokens.get(i).is_some_and(|t| {
+                matches!(
+                    t.kind,
+                    TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)
+                )
+            })
         {
             i += 1;
         }
@@ -1113,7 +1321,16 @@ fn one_call(stream: &TokenStream) -> Option<EagerCall> {
                 last_ident = Some(i);
                 i = skip_inv(i + 1);
             }
-            (None, None | Some(TokenKind::Punct { .. } | TokenKind::Literal { .. } | TokenKind::Open(_) | TokenKind::Close(_))) => return None,
+            (
+                None,
+                None
+                | Some(
+                    TokenKind::Punct { .. }
+                    | TokenKind::Literal { .. }
+                    | TokenKind::Open(_)
+                    | TokenKind::Close(_),
+                ),
+            ) => return None,
         }
         if is_colons(stream, i) {
             i = skip_inv(i + 2);
@@ -1150,7 +1367,10 @@ fn one_call(stream: &TokenStream) -> Option<EagerCall> {
         return None;
     }
     let open = i + 1;
-    if !matches!(tokens.get(open)?.kind, TokenKind::Open(Delim::Paren | Delim::Bracket | Delim::Brace)) {
+    if !matches!(
+        tokens.get(open)?.kind,
+        TokenKind::Open(Delim::Paren | Delim::Bracket | Delim::Brace)
+    ) {
         return None;
     }
     let close = stream.close_of(open)?;
@@ -1165,7 +1385,13 @@ fn push_path_text(stream: &TokenStream, start: usize, end: usize, out: &mut allo
             Some(TokenKind::Ident { .. }) => out.push_str(stream.text_at(at)),
             Some(TokenKind::Punct { char: ':', .. }) => out.push(':'),
             Some(TokenKind::Punct { char: '$', .. }) => out.push('$'),
-            None | Some(TokenKind::Punct { .. } | TokenKind::Literal { .. } | TokenKind::Open(_) | TokenKind::Close(_)) => {}
+            None
+            | Some(
+                TokenKind::Punct { .. }
+                | TokenKind::Literal { .. }
+                | TokenKind::Open(_)
+                | TokenKind::Close(_),
+            ) => {}
         }
     }
 }
@@ -1176,15 +1402,30 @@ fn last_name(path: &str) -> Option<&str> {
 }
 
 impl<'d: 'a, 'a, C: ExpandCx> Expand for ByName<'d, 'a, C> {
-
     fn expand_body(
-        &mut self, call: BodyCall<'_>, cfg: &mut dyn crate::body::Cfg, out: &mut BodyOut,
+        &mut self,
+        call: BodyCall<'_>,
+        cfg: &mut dyn crate::body::Cfg,
+        out: &mut BodyOut,
     ) -> Expansion {
         let at = self.path_at(&call);
         let before = self.reads.list().len();
-        let result = self
-            .input_and_site(call.input, call.input_marks, at, call.edition)
-            .and_then(|(input, site)| self.call(call.path, at, input, site, call.edition, Inside::Plain, 0, call, Some(cfg), None));
+        let result = self.input_and_site(call.input, call.input_marks, at, call.edition).and_then(
+            |(input, site)| {
+                self.call(
+                    call.path,
+                    at,
+                    input,
+                    site,
+                    call.edition,
+                    Inside::Plain,
+                    0,
+                    call,
+                    Some(cfg),
+                    None,
+                )
+            },
+        );
         // Its reads (an eager input's nested calls' included) joined on success and on the
         // call's error alike (`call`): placed at this call.
         self.note_reads(Some(call.range), call.path, blaze_surface::CallShape::FnLike, before);
@@ -1203,7 +1444,7 @@ impl<'d: 'a, 'a, C: ExpandCx> Expand for ByName<'d, 'a, C> {
                 out.key = key;
                 out.words = blaze_expand::body_words(&tokens, hygiene);
                 out.non_local = non_local;
-                { 
+                {
                     self.buffers.expansions.reserve(1);
                     self.buffers.expansions.push((hygiene, tokens));
                 }
@@ -1239,7 +1480,10 @@ fn strip_raw_ident(name: &str) -> &str {
 
 #[cfg(test)]
 mod eager_tests {
-    use super::{ BuiltinFn, ByName, DefSite, Edition, MacroDefinition, MacroNames, NoMacro, PathAt, ProcKind, Resolved, last_name};
+    use super::{
+        BuiltinFn, ByName, DefSite, Edition, MacroDefinition, MacroNames, NoMacro, PathAt,
+        ProcKind, Resolved, last_name,
+    };
     use crate::body::feed::macro_tests::{NoHost, def_at};
     use crate::body::{Expansions, NoModule, TestCfg, lower_body_expanding};
     use blaze_surface::{ContentId, ItemKey, Range};
@@ -1250,7 +1494,10 @@ mod eager_tests {
 
     impl<'d> MacroNames<'d> for Names {
         fn resolve<'a>(
-            &self, path: &str, at: PathAt, _: ProcKind,
+            &self,
+            path: &str,
+            at: PathAt,
+            _: ProcKind,
         ) -> Result<Resolved<'d>, NoMacro<'a>>
         where
             'd: 'a,
@@ -1268,7 +1515,11 @@ mod eager_tests {
             Some(def_at().site)
         }
 
-        fn expansion_block(&self, expansions: Expansions<'_>, call: Range) -> Result<Option<ItemKey>, &'static str> {
+        fn expansion_block(
+            &self,
+            expansions: Expansions<'_>,
+            call: Range,
+        ) -> Result<Option<ItemKey>, &'static str> {
             assert!(expansions.holding(call.start).is_some());
             Ok(Some(BLOCK))
         }
@@ -1281,8 +1532,9 @@ mod eager_tests {
             macro_rules! outer { () => {{ use crate::inner::pick; ::core::concat!(pick!(inside)) }} }
             outer!()
         }";
-        let body = lower_body_expanding(src, Edition::E2024, &mut TestCfg, &mut NoModule, &mut expand)
-            .map_err(|_| "lower eager parent")?;
+        let body =
+            lower_body_expanding(src, Edition::E2024, &mut TestCfg, &mut NoModule, &mut expand)
+                .map_err(|_| "lower eager parent")?;
         assert!(expand.findings().is_empty(), "{:?}", expand.findings());
         let text = body.view().expansion_text(1).map_err(|_| "concat expansion")?;
         assert_eq!(text.trim(), "\"inside\"");

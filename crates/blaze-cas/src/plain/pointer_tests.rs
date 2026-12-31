@@ -15,9 +15,9 @@
 
 use std::{alloc::Global, path::Path, time::Duration};
 
-use blaze_core::{wait::Deadline};
-use crate::storage::{Faults, FaultIo as Sim};
-use crate::instructions::{Completion, Executor, Effect};
+use crate::instructions::{Completion, Effect, Executor};
+use crate::storage::{FaultIo as Sim, Faults};
+use blaze_core::wait::Deadline;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
 
@@ -49,7 +49,9 @@ fn target(n: u32) -> Key {
 }
 
 fn value(n: u32) -> Vec<u8> {
-    (0..24 + (n as usize) % 100).map(|i| (n as usize).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..24 + (n as usize) % 100)
+        .map(|i| (n as usize).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0])
+        .collect()
 }
 
 fn process(sim: Sim, n: u64, lent: LentPlant, core: Plant, root: &Global) -> Store<'_> {
@@ -105,7 +107,10 @@ fn torn(lent_plant: LentPlant, core: Plant) -> (u32, u32) {
                 second.point(TAG, &name(2), &target(11))?;
                 second.commit().map(|_| ())
             };
-            let reached = must_ok(super::lent::reached_or_cut(command()), "the second command refused by more than the cut");
+            let reached = must_ok(
+                super::lent::reached_or_cut(command()),
+                "the second command refused by more than the cut",
+            );
             let mut sim = second.into_store().into_driver();
             if power {
                 sim.crash();
@@ -114,7 +119,9 @@ fn torn(lent_plant: LentPlant, core: Plant) -> (u32, u32) {
             let fine = match read_names(&after) {
                 Ok(read) => read == new || (!reached && read == old),
                 Err(error) => {
-                    eprintln!("pointer: a reopen after a cut at {at} (power {power}) refused a read: {error}");
+                    eprintln!(
+                        "pointer: a reopen after a cut at {at} (power {power}) refused a read: {error}"
+                    );
                     drop(error);
                     false
                 }
@@ -140,9 +147,14 @@ fn torn(lent_plant: LentPlant, core: Plant) -> (u32, u32) {
 #[test]
 fn a_pointer_and_its_target_ride_one_flip_through_every_cut() {
     let (bad, cuts) = torn(LentPlant::None, Plant::None);
-    assert_eq!(bad, 0, "a reopen read a mix, a gone target, or the old value after the commit returned");
+    assert_eq!(
+        bad, 0,
+        "a reopen read a mix, a gone target, or the old value after the commit returned"
+    );
     assert!(cuts > 4, "the commit was cut at too few points ({cuts}) to cover the flip");
-    println!("pointer: {cuts} cuts (process death and power cut, through the commit); every reopen read all the old pointers or all the new, never a gone target");
+    println!(
+        "pointer: {cuts} cuts (process death and power cut, through the commit); every reopen read all the old pointers or all the new, never a gone target"
+    );
     let (bad, _) = torn(LentPlant::PointerFirst, Plant::None);
     assert!(bad > 0, "the planted pointer made durable before its target went unseen");
     println!("pointer, planted PointerFirst: caught ({bad} reopens read a gone target)");
@@ -173,7 +185,10 @@ impl<'r> Proc<'r> {
         must_ok(batch.put(name(0), ReservedTag::Pointer.tag(), &target(t).0.0), "a pointer laid");
         must_ok(self.store.commit(&[&batch], sim.wall_ns(), &mut self.effects), "a commit asked");
         settle(sim, self);
-        assert!(matches!(self.store.take_committed(), Some(Ok(_))), "the commit of name 0 to target {t}");
+        assert!(
+            matches!(self.store.take_committed(), Some(Ok(_))),
+            "the commit of name 0 to target {t}"
+        );
     }
 }
 
@@ -216,12 +231,19 @@ fn of_two_processes_the_later_commit_wins() {
     for (n, (writer, t)) in [(0u8, 0u32), (1, 1), (0, 0), (1, 2)].into_iter().enumerate() {
         let p = if writer == 0 { &mut a } else { &mut b };
         p.point(&mut sim, t);
-        let (back, got) = pointed_now(sim, 10 + must_ok(u64::try_from(n), "reader number fits u64"), &root);
+        let (back, got) =
+            pointed_now(sim, 10 + must_ok(u64::try_from(n), "reader number fits u64"), &root);
         sim = back;
-        assert_eq!(got, Some(target(t)), "commit {n}, by process {writer}, to target {t}: not the newest value");
+        assert_eq!(
+            got,
+            Some(target(t)),
+            "commit {n}, by process {writer}, to target {t}: not the newest value"
+        );
         won += 1;
     }
-    println!("pointer: two processes, each from a view older than the other's commit: the later commit won {won} times, a value pointed again included");
+    println!(
+        "pointer: two processes, each from a view older than the other's commit: the later commit won {won} times, a value pointed again included"
+    );
 }
 
 #[test]
@@ -244,14 +266,20 @@ fn snapshots_keep_their_uncommitted_pointer_targets_across_a_repoint() {
     must_ok(lent.point(TAG, &pointer, &target(1)), "the repoint");
     let after = must_ok(lent.snapshot_in(&root), "a snapshot after the repoint");
     for (snapshot, n) in [(&before, 0), (&after, 1)] {
-        let (key, record) = must_some(must_ok(snapshot.get_pointed(TAG, &pointer), "a readable pointer"), "the target is present");
+        let (key, record) = must_some(
+            must_ok(snapshot.get_pointed(TAG, &pointer), "a readable pointer"),
+            "the target is present",
+        );
         assert_eq!(key, target(n));
         assert_eq!(record.bytes, value(n).as_slice());
     }
 
     must_ok(lent.commit(), "commit the targets and the latest pointer");
     let committed = must_ok(lent.snapshot_in(&root), "a snapshot after the commit");
-    let (key, record) = must_some(must_ok(committed.get_pointed(TAG, &pointer), "a committed pointer"), "the committed target");
+    let (key, record) = must_some(
+        must_ok(committed.get_pointed(TAG, &pointer), "a committed pointer"),
+        "the committed target",
+    );
     assert_eq!(key, target(1));
     assert_eq!(record.bytes, value(1).as_slice());
 }
@@ -263,7 +291,8 @@ fn snapshots_keep_their_uncommitted_pointer_targets_across_a_repoint() {
 /// of the name`.
 #[test]
 fn compaction_between_commits_keeps_the_newest_value() {
-    let all: [u32; 20] = core::array::from_fn(|i| must_ok(u32::try_from(i), "target index fits u32"));
+    let all: [u32; 20] =
+        core::array::from_fn(|i| must_ok(u32::try_from(i), "target index fits u32"));
     let root = test_root();
     let sim = targets(Sim::new(47, Faults::default()), 1, &all, &root);
     let lent = process(sim, 2, LentPlant::None, Plant::None, &root);
@@ -275,7 +304,10 @@ fn compaction_between_commits_keeps_the_newest_value() {
         must_ok(lent.point(TAG, &name(0), &target(last)), "a point");
         must_ok(lent.commit(), "a commit");
         let current = must_ok(lent.snapshot_in(&root), "a code snapshot");
-        let (key, record) = must_some(must_ok(current.get_pointed(TAG, &name(0)), "a snapshot pointer"), "held target");
+        let (key, record) = must_some(
+            must_ok(current.get_pointed(TAG, &name(0)), "a snapshot pointer"),
+            "held target",
+        );
         assert_eq!(key, target(last));
         assert_eq!(record.bytes, value(last).as_slice());
         match current.get_pointed(ReservedTag::Code.tag(), &name(0)) {
@@ -288,11 +320,21 @@ fn compaction_between_commits_keeps_the_newest_value() {
         if round % 8 == 7 {
             let slices = must_ok(lent.compact(8), "compaction");
             merges += slices.iter().filter(|it| it.segments > 0 && !it.aborted).count();
-            assert_eq!(must_ok(lent.pointed(TAG, &name(0)), "a pointer read"), Some(target(last)), "after the compaction of round {round}");
+            assert_eq!(
+                must_ok(lent.pointed(TAG, &name(0)), "a pointer read"),
+                Some(target(last)),
+                "after the compaction of round {round}"
+            );
             let latest = must_ok(lent.snapshot_in(&root), "a snapshot after compaction");
             let initial = must_some(first.as_ref(), "the first snapshot was retained");
-            let (old_key, old) = must_some(must_ok(initial.get_pointed(TAG, &name(0)), "an old pointer"), "old target");
-            let (new_key, new) = must_some(must_ok(latest.get_pointed(TAG, &name(0)), "a new pointer"), "new target");
+            let (old_key, old) = must_some(
+                must_ok(initial.get_pointed(TAG, &name(0)), "an old pointer"),
+                "old target",
+            );
+            let (new_key, new) = must_some(
+                must_ok(latest.get_pointed(TAG, &name(0)), "a new pointer"),
+                "new target",
+            );
             assert_eq!(old_key, target(0));
             assert_eq!(new_key, target(last));
             assert_eq!(old.bytes, value(0).as_slice());

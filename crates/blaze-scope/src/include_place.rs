@@ -23,12 +23,11 @@
 //!   answers `Included::Outside` and the expansion refuses it by its path and the rule
 //!   (`IncludeFailure::Outside`, "the path leaves the unit's source root: decision D60").
 
+use alloc::string::String;
+use alloc::vec::Vec;
 use blaze_expand::seen::SeenRoot;
 use blaze_expand::{ReadRoot, SourceOrigin, include_target};
-use alloc::vec::Vec;
 use blaze_surface::CallShape;
-use alloc::string::String;
-
 
 /// The file an include reads: its path in the reader's path space (the package's or the
 /// workspace's tree, as the texts hold it: `/0/crates/x/data.json`), and whether it lies
@@ -67,8 +66,12 @@ pub struct LeftPackage<'p> {
 pub fn served_tree<'p>(package: &'p str, seen: SeenRoot<'_>) -> Option<&'p str> {
     let package = package.trim_end_matches('/');
     match seen {
-        SeenRoot::Package | SeenRoot::Git { dir: "" } | SeenRoot::Member { dir: "" } => Some(package),
-        SeenRoot::Git { dir } | SeenRoot::Member { dir } => package.strip_suffix(dir)?.strip_suffix('/'),
+        SeenRoot::Package | SeenRoot::Git { dir: "" } | SeenRoot::Member { dir: "" } => {
+            Some(package)
+        }
+        SeenRoot::Git { dir } | SeenRoot::Member { dir } => {
+            package.strip_suffix(dir)?.strip_suffix('/')
+        }
     }
 }
 
@@ -83,7 +86,12 @@ pub fn served_tree<'p>(package: &'p str, seen: SeenRoot<'_>) -> Option<&'p str> 
 /// no file beneath the reached folder, and paths leaving a dependency's package or git
 /// repository remain `None` (`Included::Outside`). A member whose package folder does not end
 /// in its `dir` is `None` too (the texts and the environment disagree: nothing is guessed).
-pub fn include_place(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, written: &str) -> Option<IncludePlace> {
+pub fn include_place(
+    package: &str,
+    seen: Option<SeenRoot<'_>>,
+    calling: &str,
+    written: &str,
+) -> Option<IncludePlace> {
     let tree = seen.unwrap_or(SeenRoot::Package);
     let base = served_tree(package, tree)?;
     // Both starting folders are tree-relative. Only an absolute path under the
@@ -92,11 +100,8 @@ pub fn include_place(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, w
         (tree.folder(), seen?.under(written)?)
     } else {
         let folder = calling.rsplit_once('/').map_or("", |(dir, _)| dir);
-        let relative = if folder == base {
-            ""
-        } else {
-            folder.strip_prefix(base)?.strip_prefix('/')?
-        };
+        let relative =
+            if folder == base { "" } else { folder.strip_prefix(base)?.strip_prefix('/')? };
         (relative, written)
     };
     let mut path = String::from(base);
@@ -113,7 +118,7 @@ pub fn include_place(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, w
                 }
                 name => {
                     segments.push(name);
-                },
+                }
             }
         }
         // Must name a file beneath the reached ancestor, never an empty path or bare `..` chain.
@@ -130,7 +135,11 @@ pub fn include_place(package: &str, seen: Option<SeenRoot<'_>>, calling: &str, w
     } else {
         // The caller's folder already includes the package components when inside
         // the package. Prepending them again would also misplace sibling callers.
-        let origin = if matches!(tree, SeenRoot::Git { .. }) { SourceOrigin::GitCheckout } else { SourceOrigin::Package };
+        let origin = if matches!(tree, SeenRoot::Git { .. }) {
+            SourceOrigin::GitCheckout
+        } else {
+            SourceOrigin::Package
+        };
         let Ok(target) = include_target(ReadRoot { origin, package: "" }, folder, written) else {
             return None;
         };

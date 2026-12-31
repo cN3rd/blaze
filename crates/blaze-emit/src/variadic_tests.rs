@@ -35,12 +35,12 @@
 
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
 
-use blaze_tier::RelocKind;
 use blaze_lir::{
     Builder, Flags, Full, Ty,
     builder::{MemAttrs, Param, Variadic},
     func::{BlockKind, Conv, Func, RefKind},
 };
+use blaze_tier::RelocKind;
 
 use crate::enc::{self, SP, Size, X9, X16};
 use crate::pass::variadic::{MOST_STACKED, VarLoc, area_of, place_of};
@@ -78,7 +78,8 @@ fn caller() -> Func {
 
 fn words(isa: Isa) -> Vec<u32> {
     let func = caller();
-    let code = emitted_for(func.view(), &[Via::Address], isa).unwrap_or_else(|why| panic!("{isa:?}: {why}"));
+    let code = emitted_for(func.view(), &[Via::Address], isa)
+        .unwrap_or_else(|why| panic!("{isa:?}: {why}"));
     code.bytes.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect()
 }
 
@@ -100,41 +101,96 @@ fn named(os: Os) -> Regs {
 fn variadic_places_follow_the_platform() {
     let mut apple = named(Os::MacOs);
     let mut slots = 0;
-    assert_eq!(place_of(Os::MacOs, &mut apple, &mut slots, Ty::I32), Ok(VarLoc::Slot(0)), "Apple: the int in slot 0");
-    assert_eq!(place_of(Os::MacOs, &mut apple, &mut slots, Ty::F64), Ok(VarLoc::Slot(8)), "Apple: the double in slot 8, not v0");
+    assert_eq!(
+        place_of(Os::MacOs, &mut apple, &mut slots, Ty::I32),
+        Ok(VarLoc::Slot(0)),
+        "Apple: the int in slot 0"
+    );
+    assert_eq!(
+        place_of(Os::MacOs, &mut apple, &mut slots, Ty::F64),
+        Ok(VarLoc::Slot(8)),
+        "Apple: the double in slot 8, not v0"
+    );
     assert_eq!(area_of(slots), 16, "Apple: two slots, 16 bytes (sp stays 16-aligned)");
     assert_eq!(area_of(3), 32, "three slots round up to 32");
     let mut linux = named(Os::Linux);
     let mut slots = 0;
-    assert_eq!(place_of(Os::Linux, &mut linux, &mut slots, Ty::I32), Ok(VarLoc::Reg(Loc::X(3))), "Linux: the int in x3");
-    assert_eq!(place_of(Os::Linux, &mut linux, &mut slots, Ty::F64), Ok(VarLoc::Reg(Loc::V(0, FloatWidth::Double))), "Linux: the double in v0");
+    assert_eq!(
+        place_of(Os::Linux, &mut linux, &mut slots, Ty::I32),
+        Ok(VarLoc::Reg(Loc::X(3))),
+        "Linux: the int in x3"
+    );
+    assert_eq!(
+        place_of(Os::Linux, &mut linux, &mut slots, Ty::F64),
+        Ok(VarLoc::Reg(Loc::V(0, FloatWidth::Double))),
+        "Linux: the double in v0"
+    );
     assert_eq!(area_of(slots), 0, "Linux: nothing stacked");
     // Linux past x7: x4..x7 take four more, the fifth is the first stacked slot; a float still
     // takes v1 (the vector registers are counted apart).
     for x in 4..8 {
-        assert_eq!(place_of(Os::Linux, &mut linux, &mut slots, Ty::I64), Ok(VarLoc::Reg(Loc::X(x))), "Linux: x{x}");
+        assert_eq!(
+            place_of(Os::Linux, &mut linux, &mut slots, Ty::I64),
+            Ok(VarLoc::Reg(Loc::X(x))),
+            "Linux: x{x}"
+        );
     }
-    assert_eq!(place_of(Os::Linux, &mut linux, &mut slots, Ty::PTR), Ok(VarLoc::Slot(0)), "Linux: past x7, slot 0");
-    assert_eq!(place_of(Os::Linux, &mut linux, &mut slots, Ty::F64), Ok(VarLoc::Reg(Loc::V(1, FloatWidth::Double))), "Linux: the next double in v1");
-    assert_eq!(place_of(Os::Linux, &mut linux, &mut slots, Ty::I32), Ok(VarLoc::Slot(8)), "Linux: an int past x7 takes 8 bytes");
+    assert_eq!(
+        place_of(Os::Linux, &mut linux, &mut slots, Ty::PTR),
+        Ok(VarLoc::Slot(0)),
+        "Linux: past x7, slot 0"
+    );
+    assert_eq!(
+        place_of(Os::Linux, &mut linux, &mut slots, Ty::F64),
+        Ok(VarLoc::Reg(Loc::V(1, FloatWidth::Double))),
+        "Linux: the next double in v1"
+    );
+    assert_eq!(
+        place_of(Os::Linux, &mut linux, &mut slots, Ty::I32),
+        Ok(VarLoc::Slot(8)),
+        "Linux: an int past x7 takes 8 bytes"
+    );
     assert_eq!(area_of(slots), 16);
     // C's promotions are the checker's: an unpromoted `f32` or `i8` is refused by name here.
-    assert!(place_of(Os::MacOs, &mut named(Os::MacOs), &mut 0, Ty::F32).is_err(), "an f32 to `...`");
+    assert!(
+        place_of(Os::MacOs, &mut named(Os::MacOs), &mut 0, Ty::F32).is_err(),
+        "an f32 to `...`"
+    );
     assert!(place_of(Os::Linux, &mut named(Os::Linux), &mut 0, Ty::I8).is_err(), "an i8 to `...`");
-    assert!(place_of(Os::MacOs, &mut named(Os::MacOs), &mut { MOST_STACKED }, Ty::I64).is_err(), "past one `sub`'s area");
+    assert!(
+        place_of(Os::MacOs, &mut named(Os::MacOs), &mut { MOST_STACKED }, Ty::I64).is_err(),
+        "past one `sub`'s area"
+    );
 }
 
 #[test]
 fn variadic_call_words_stack_on_apple_and_use_x3_d0_on_linux() {
     let apple = words(APPLE);
-    let open = must_some_msg(apple.iter().position(|&w| w == enc::sub_imm(SP, SP, 16, false)), "Apple: `sub sp, sp, #16` opens the area");
-    let slot0 = must_some_msg(apple.iter().position(|&w| w == enc::str(Size::X, X9, SP, 0)), "Apple: the int stored at sp + 0");
-    let slot8 = must_some_msg(apple.iter().position(|&w| w == enc::str(Size::X, X9, SP, 1)), "Apple: the double stored at sp + 8");
+    let open = must_some_msg(
+        apple.iter().position(|&w| w == enc::sub_imm(SP, SP, 16, false)),
+        "Apple: `sub sp, sp, #16` opens the area",
+    );
+    let slot0 = must_some_msg(
+        apple.iter().position(|&w| w == enc::str(Size::X, X9, SP, 0)),
+        "Apple: the int stored at sp + 0",
+    );
+    let slot8 = must_some_msg(
+        apple.iter().position(|&w| w == enc::str(Size::X, X9, SP, 1)),
+        "Apple: the double stored at sp + 8",
+    );
     assert!(open < slot0 && slot0 < slot8, "Apple: open, int, double in order");
     // The literal-word form: the callee's literal into x16, `blr`, then the area closed.
-    assert_eq!(apple[slot8 + 1] & !IMM19, enc::ldr_lit(X16, 0), "Apple: the callee loaded after the last slot");
+    assert_eq!(
+        apple[slot8 + 1] & !IMM19,
+        enc::ldr_lit(X16, 0),
+        "Apple: the callee loaded after the last slot"
+    );
     assert_eq!(apple[slot8 + 2], enc::blr(X16), "Apple: `blr x16` next");
-    assert_eq!(apple[slot8 + 3], enc::add_imm(SP, SP, 16, false), "Apple: `add sp, sp, #16` right after the `blr`");
+    assert_eq!(
+        apple[slot8 + 3],
+        enc::add_imm(SP, SP, 16, false),
+        "Apple: `add sp, sp, #16` right after the `blr`"
+    );
     assert!(!apple.contains(&enc::fmov_to_d(0, X9)), "Apple: no variadic double in d0");
 
     let linux = words(LINUX);
@@ -142,7 +198,11 @@ fn variadic_call_words_stack_on_apple_and_use_x3_d0_on_linux() {
     assert!(x3, "Linux: the int loaded into x3");
     assert!(linux.contains(&enc::fmov_to_d(0, X9)), "Linux: the double moved into d0");
     let blr = must_some_msg(linux.iter().position(|&w| w == enc::blr(X16)), "Linux: the call");
-    assert_eq!(linux[blr - 1] & !IMM19, enc::ldr_lit(X16, 0), "Linux: the callee loaded right before the `blr`");
+    assert_eq!(
+        linux[blr - 1] & !IMM19,
+        enc::ldr_lit(X16, 0),
+        "Linux: the callee loaded right before the `blr`"
+    );
     assert_ne!(linux[blr + 1], enc::add_imm(SP, SP, 16, false), "Linux: no outgoing area to close");
 }
 
@@ -166,13 +226,24 @@ impl Names for ByC {
 fn variadic_stores_precede_the_record_call_site() {
     let func = caller();
     for isa in [APPLE, LINUX] {
-        let (record, _) = emit_record(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &ByC, &crate::RoutinePlaces::NONE, isa).unwrap_or_else(|why| panic!("{isa:?}: {why}"));
-        let code: Vec<u32> =
-            record.code.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect();
+        let (record, _) = emit_record(
+            must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"),
+            &ByC,
+            &crate::RoutinePlaces::NONE,
+            isa,
+        )
+        .unwrap_or_else(|why| panic!("{isa:?}: {why}"));
+        let code: Vec<u32> = record
+            .code
+            .chunks_exact(4)
+            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+            .collect();
         let calls: Vec<u32> = record
             .relocs
             .iter()
-            .filter(|r| r.kind == RelocKind::GotPage21 && blaze_tier::record::calls(&record.code, r.at + 4))
+            .filter(|r| {
+                r.kind == RelocKind::GotPage21 && blaze_tier::record::calls(&record.code, r.at + 4)
+            })
             .map(|r| r.at / 4)
             .collect();
         assert_eq!(calls.len(), 1, "{isa:?}: one call site");
@@ -184,18 +255,35 @@ fn variadic_stores_precede_the_record_call_site() {
             assert_ne!(code[at + 3], enc::add_imm(SP, SP, 16, false), "Linux: no area");
             continue;
         }
-        let open = must_some_msg(code[..at].iter().rposition(|&w| w == enc::sub_imm(SP, SP, 16, false)), "Apple: the area opened before the site");
-        let slot0 = must_some_msg(code[..at].iter().rposition(|&w| w == enc::str(Size::X, X9, SP, 0)), "Apple: slot 0 stored before the site");
-        let slot8 = must_some_msg(code[..at].iter().rposition(|&w| w == enc::str(Size::X, X9, SP, 1)), "Apple: slot 8 stored before the site");
+        let open = must_some_msg(
+            code[..at].iter().rposition(|&w| w == enc::sub_imm(SP, SP, 16, false)),
+            "Apple: the area opened before the site",
+        );
+        let slot0 = must_some_msg(
+            code[..at].iter().rposition(|&w| w == enc::str(Size::X, X9, SP, 0)),
+            "Apple: slot 0 stored before the site",
+        );
+        let slot8 = must_some_msg(
+            code[..at].iter().rposition(|&w| w == enc::str(Size::X, X9, SP, 1)),
+            "Apple: slot 8 stored before the site",
+        );
         assert!(open < slot0 && slot0 < slot8, "Apple: open, int, double, then the site");
         // Between the area's opening and the site only x9 is written (this caller has no cell
         // past the scaled reach, so not pass.rs `FAR` either): x16 and x17, the site's and the
         // linker's scratch, are left alone (bits 0..4 of a load, a store or an `add` name its
         // register).
         for (k, &w) in code[open..at].iter().enumerate() {
-            assert!(!matches!(w & 31, 16 | 17), "Apple: word {} before the site names x16 or x17: {w:#010x}", open + k);
+            assert!(
+                !matches!(w & 31, 16 | 17),
+                "Apple: word {} before the site names x16 or x17: {w:#010x}",
+                open + k
+            );
         }
-        assert_eq!(code[at + 3], enc::add_imm(SP, SP, 16, false), "Apple: `add sp, sp, #16` right after the site's `blr`");
+        assert_eq!(
+            code[at + 3],
+            enc::add_imm(SP, SP, 16, false),
+            "Apple: `add sp, sp, #16` right after the site's `blr`"
+        );
     }
 }
 
@@ -212,7 +300,8 @@ fn variadic_call_runs_snprintf_on_this_mac() {
         fn snprintf(s: *mut u8, n: usize, format: *const u8, ...) -> i32;
     }
     let func = caller();
-    let code = emitted_for(func.view(), &[Via::Address], APPLE).unwrap_or_else(|why| panic!("{why}"));
+    let code =
+        emitted_for(func.view(), &[Via::Address], APPLE).unwrap_or_else(|why| panic!("{why}"));
     let exec = run::place_all(
         &code,
         |_: Fixup| crate::tests::addr_u64(snprintf as *const ()),
@@ -221,12 +310,15 @@ fn variadic_call_runs_snprintf_on_this_mac() {
     let mut buf = [0xffu8; 16];
     let fmt = c"%d %.1f";
     let double = 2.5f64;
-    let got = run::call(&exec, [
-        crate::tests::addr_u64(buf.as_mut_ptr()),
-        crate::tests::addr_u64(fmt.as_ptr()),
-        crate::tests::addr_u64(&raw const double),
-        0,
-    ]);
+    let got = run::call(
+        &exec,
+        [
+            crate::tests::addr_u64(buf.as_mut_ptr()),
+            crate::tests::addr_u64(fmt.as_ptr()),
+            crate::tests::addr_u64(&raw const double),
+            0,
+        ],
+    );
     assert_eq!(got as i32, 6, "snprintf returns the characters written, NUL excluded");
     assert_eq!(&buf[..7], b"42 2.5\0", "C's `%d %.1f` of 42 and 2.5");
 }

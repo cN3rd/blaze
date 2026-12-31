@@ -125,12 +125,16 @@ impl Entry2 {
 /// - `NamesSource::sysroot_std(self) -> Option<Option<usize>>`: the index of Rust's `std` among
 ///   the crates, if the program has one. Over the solved names
 ///   `Some(self.graph().sysroot().std.map(|s| s.index()))`.
-pub fn linked_lang_start<'n, S: NamesSource<'n>>(names: S) -> Result<Option<LibKey>, Front2Refusal> {
+pub fn linked_lang_start<'n, S: NamesSource<'n>>(
+    names: S,
+) -> Result<Option<LibKey>, Front2Refusal> {
     let count = names.crate_count();
     if count == 0 {
         return Ok(None);
     }
-    let std = names.std_is(0).ok_or(Front2Refusal::StartFact { krate: 0, what: "its `Implicit::std`" })?;
+    let std = names
+        .std_is(0)
+        .ok_or(Front2Refusal::StartFact { krate: 0, what: "its `Implicit::std`" })?;
     if !may_link_lang_start(std) {
         return Ok(None);
     }
@@ -161,11 +165,16 @@ pub fn linked_lang_start<'n, S: NamesSource<'n>>(names: S) -> Result<Option<LibK
             let mut item = shown(names, first);
             item.push_str("` and `");
             item.push_str(&shown(names, second));
-            return Err(Front2Refusal::Start { item: item.into_boxed_str(), what: "are both declared `#[lang = \"start\"]`" });
+            return Err(Front2Refusal::Start {
+                item: item.into_boxed_str(),
+                what: "are both declared `#[lang = \"start\"]`",
+            });
         }
     }
     // OWED: `NamesSource::sysroot_std` (above).
-    let std_index = names.sysroot_std().ok_or(Front2Refusal::StartFact { krate: 0, what: "which crate is Rust's `std`" })?;
+    let std_index = names
+        .sysroot_std()
+        .ok_or(Front2Refusal::StartFact { krate: 0, what: "which crate is Rust's `std`" })?;
     let std_linked = std_index.is_some_and(|s| linked.links(s));
     match found {
         Some(key) => Ok(Some(key)),
@@ -186,14 +195,27 @@ pub fn linked_lang_start<'n, S: NamesSource<'n>>(names: S) -> Result<Option<LibK
 ///
 /// Generic over the names source: it reads `main`'s head and nothing else (run/special.rs
 /// `roots` asks it over records).
-pub fn rust_start<'n, S: NamesSource<'n>>(names: S, lang_start: LibKey, main: LibKey, store: &mut Store<'n>, keys: &mut Keys) -> Result<RustStart, Front2Refusal> {
-    store.ensure(names, keys, Want::Fn(main)).map_err(|error| Front2Refusal::Lower(BodyError::Head { item: main, error }))?;
+pub fn rust_start<'n, S: NamesSource<'n>>(
+    names: S,
+    lang_start: LibKey,
+    main: LibKey,
+    store: &mut Store<'n>,
+    keys: &mut Keys,
+) -> Result<RustStart, Front2Refusal> {
+    store
+        .ensure(names, keys, Want::Fn(main))
+        .map_err(|error| Front2Refusal::Lower(BodyError::Head { item: main, error }))?;
     let Some(head) = store.fns.get(&checker_of(main)) else {
         return Err(Front2Refusal::NoHead { function: shown(names, main).into_boxed_str() });
     };
-    let refuse = |what: &'static str| Front2Refusal::Start { item: shown(names, main).into_boxed_str(), what };
+    let refuse = |what: &'static str| Front2Refusal::Start {
+        item: shown(names, main).into_boxed_str(),
+        what,
+    };
     if !head.inputs.is_empty() {
-        return Err(refuse("takes parameters; the Reference's `main` takes none (`std::env::args` reads them)"));
+        return Err(refuse(
+            "takes parameters; the Reference's `main` takes none (`std::env::args` reads them)",
+        ));
     }
     if head.own != 0 || head.parent != 0 {
         return Err(refuse("has generic parameters; the Reference's `main` declares none"));

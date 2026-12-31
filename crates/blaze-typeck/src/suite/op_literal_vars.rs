@@ -145,7 +145,10 @@ fn run(body: impl Fn(&mut Bb, Params) -> (Vec<StmtId>, Vec<ExprId>)) -> Run {
         Err(e) => panic!("{e:?}"),
     };
     let codes = c.diags.iter().map(|d| d.code).collect();
-    let probes = probes.iter().map(|p| c.types.view().node(c.expr_ty[p.ix()]).expect("a probed type")).collect();
+    let probes = probes
+        .iter()
+        .map(|p| c.types.view().node(c.expr_ty[p.ix()]).expect("a probed type"))
+        .collect();
     Run { calls: tally.solve.calls, rows: c.callees.len(), codes, probes }
 }
 
@@ -241,10 +244,19 @@ fn operators_on_literal_variables_are_builtin_and_ask_the_solver_nothing() {
     });
     assert!(with_ops.codes.is_empty(), "diagnostics: {:?}", with_ops.codes);
     assert!(none.codes.is_empty(), "the operator-free body's diagnostics: {:?}", none.codes);
-    let (u8_, i32_, f32_) = (PNode::Uint(UintTy::U8), PNode::Int(IntTy::I32), PNode::Float(FloatTy::F32));
+    let (u8_, i32_, f32_) =
+        (PNode::Uint(UintTy::U8), PNode::Int(IntTy::I32), PNode::Float(FloatTy::F32));
     let want = [u8_, u8_, i32_, u8_, f32_, f32_, PNode::Bool, u8_, i32_, PNode::Bool, u8_];
-    assert_eq!(with_ops.probes.as_slice(), want.as_slice(), "the inferred types: a+1, 1, 1<<2u8, 2u8, 1.0+x, 1.0, a==0, 0, 1&2, true&true, the 1 of a+=1");
-    assert_eq!(with_ops.calls - none.calls, 0, "solver calls for operators on literal variables, beyond a body of none");
+    assert_eq!(
+        with_ops.probes.as_slice(),
+        want.as_slice(),
+        "the inferred types: a+1, 1, 1<<2u8, 2u8, 1.0+x, 1.0, a==0, 0, 1&2, true&true, the 1 of a+=1"
+    );
+    assert_eq!(
+        with_ops.calls - none.calls,
+        0,
+        "solver calls for operators on literal variables, beyond a body of none"
+    );
     assert_eq!(with_ops.rows, 0, "a built-in operator left a callee row");
 }
 
@@ -265,7 +277,10 @@ fn a_reference_operand_still_asks_the_solver() {
         (std::vec![bb.let_(pat, None, i), bb.semi(r)], Vec::new())
     });
     assert!(with_op.codes.is_empty(), "diagnostics: {:?}", with_op.codes);
-    assert!(with_op.calls > none.calls, "the reference operand asked the solver nothing: the counter does not count");
+    assert!(
+        with_op.calls > none.calls,
+        "the reference operand asked the solver nothing: the counter does not count"
+    );
     assert_eq!(with_op.rows, 1, "`i32 + &i32` is `Add::add`, one row");
     assert_eq!(with_op.probes.as_slice(), [PNode::Int(IntTy::I32)].as_slice(), "z: i32");
 }
@@ -284,5 +299,9 @@ fn an_integer_and_a_float_operand_are_refused_as_before() {
         let (s, _) = let_op(bb, "w", BinOp::Add, one, lit);
         (std::vec![s], Vec::new())
     });
-    assert!(got.codes.contains(&DiagCode::Unsatisfied) && !got.codes.contains(&DiagCode::BinOp), "1 + 1.0: the finding changed: {:?}", got.codes);
+    assert!(
+        got.codes.contains(&DiagCode::Unsatisfied) && !got.codes.contains(&DiagCode::BinOp),
+        "1 + 1.0: the finding changed: {:?}",
+        got.codes
+    );
 }

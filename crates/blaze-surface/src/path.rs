@@ -43,7 +43,6 @@ pub(crate) enum PathTag {
 }
 
 impl PathTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -226,7 +225,6 @@ pub(crate) enum RenameTag {
 }
 
 impl RenameTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -236,7 +234,6 @@ impl RenameTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -343,7 +340,6 @@ pub(crate) enum MacroUseTag {
 }
 
 impl MacroUseTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -353,7 +349,6 @@ impl MacroUseTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

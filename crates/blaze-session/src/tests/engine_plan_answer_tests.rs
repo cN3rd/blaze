@@ -10,8 +10,10 @@
 //! CONTROL: no proof, so the full path, both ways). A body or signature edit takes the read back;
 //! the stage writes no byte either way.
 
-use super::engine_check_tests::{TestWorld, engine_opts, opts, profile, profile_lines, three_crates, write_world as write};
 use super::engine_check;
+use super::engine_check_tests::{
+    TestWorld, engine_opts, opts, profile, profile_lines, three_crates, write_world as write,
+};
 
 use crate::engine_units::{PLAN_PLANT, PlanPlant, PlanRows, Units};
 
@@ -26,7 +28,13 @@ fn request(io: &TestWorld, fresh: bool, plant: PlanPlant) -> Answer {
 }
 
 /// The facts two answers must share: the findings, the status, the bodies' notes.
-fn said(answer: &Answer) -> (std::vec::Vec<(std::string::String, std::string::String)>, u8, std::vec::Vec<std::string::String>) {
+fn said(
+    answer: &Answer,
+) -> (
+    std::vec::Vec<(std::string::String, std::string::String)>,
+    u8,
+    std::vec::Vec<std::string::String>,
+) {
     let (ids, checked) = answer;
     (ids.clone(), checked.status, checked.bodies.0.iter().cloned().collect())
 }
@@ -51,7 +59,14 @@ enum Shape {
 }
 
 impl Shape {
-    const ALL: [Shape; 6] = [Shape::Body, Shape::Signature, Shape::FileAdded, Shape::FileRemoved, Shape::MovedBetweenMembers, Shape::ManifestEdited];
+    const ALL: [Shape; 6] = [
+        Shape::Body,
+        Shape::Signature,
+        Shape::FileAdded,
+        Shape::FileRemoved,
+        Shape::MovedBetweenMembers,
+        Shape::ManifestEdited,
+    ];
 
     fn apply(self, io: &TestWorld) {
         match self {
@@ -59,7 +74,11 @@ impl Shape {
             Shape::Signature => write(io, "a/src/m.rs", "pub fn k() -> u16 {\n    2\n}\n"),
             Shape::FileAdded => {
                 write(io, "a/src/n.rs", "pub fn n() -> u8 {\n    4\n}\n");
-                write(io, "a/src/lib.rs", "pub mod m;\npub mod n;\n\npub fn f() -> u8 {\n    1\n}\n");
+                write(
+                    io,
+                    "a/src/lib.rs",
+                    "pub mod m;\npub mod n;\n\npub fn f() -> u8 {\n    1\n}\n",
+                );
             }
             Shape::FileRemoved => {
                 remove(io, "a/src/m.rs");
@@ -70,9 +89,17 @@ impl Shape {
                 remove(io, "a/src/m.rs");
                 write(io, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
                 write(io, "b/src/m.rs", "pub fn k() -> u8 {\n    2\n}\n");
-                write(io, "b/src/lib.rs", "pub mod m;\n\npub fn g() -> u8 {\n    a::f() + m::k()\n}\n");
+                write(
+                    io,
+                    "b/src/lib.rs",
+                    "pub mod m;\n\npub fn g() -> u8 {\n    a::f() + m::k()\n}\n",
+                );
             }
-            Shape::ManifestEdited => write(io, "c/Cargo.toml", "[package]\nname = \"c\"\nversion = \"0.2.0\"\nedition = \"2024\"\n\n[dependencies]\nb = { path = \"../b\" }\n"),
+            Shape::ManifestEdited => write(
+                io,
+                "c/Cargo.toml",
+                "[package]\nname = \"c\"\nversion = \"0.2.0\"\nedition = \"2024\"\n\n[dependencies]\nb = { path = \"../b\" }\n",
+            ),
         }
     }
 
@@ -106,8 +133,19 @@ fn the_answer_as_plan_equals_a_full_plan_for_every_edit_shape() {
     for shape in Shape::ALL {
         let (built_io, built) = after(shape, PlanPlant::Built);
         let (_, full) = after(shape, PlanPlant::Discover);
-        println!("{shape:?}: built {:?} {}; full {:?} {}", built.1.units, plan(&built), full.1.units, plan(&full));
-        assert_eq!(said(&built), said(&full), "{shape:?}: the answer planned from the stored answer is a full plan's\n{}", profile_lines(&built_io));
+        println!(
+            "{shape:?}: built {:?} {}; full {:?} {}",
+            built.1.units,
+            plan(&built),
+            full.1.units,
+            plan(&full)
+        );
+        assert_eq!(
+            said(&built),
+            said(&full),
+            "{shape:?}: the answer planned from the stored answer is a full plan's\n{}",
+            profile_lines(&built_io)
+        );
         // The built request's own profile, taken before the fresh request below writes its own
         // over it (the fresh one starts from no answer, so its phase line names that instead).
         let built_lines = profile_lines(&built_io);
@@ -115,25 +153,57 @@ fn the_answer_as_plan_equals_a_full_plan_for_every_edit_shape() {
         let fresh = request(&built_io, true, PlanPlant::Built);
         assert_eq!(said(&built), said(&fresh), "{shape:?}: the answer is a fresh run's (rule 26)");
         // The seam's other side never reads back: the control path is the full one.
-        assert_eq!((full.1.units.read_back, full.1.units.discovered), (0, 1), "{shape:?}: the planted side discovers");
+        assert_eq!(
+            (full.1.units.read_back, full.1.units.discovered),
+            (0, 1),
+            "{shape:?}: the planted side discovers"
+        );
         assert!(!plan(&full).stood, "{shape:?}: the planted side holds no proof");
-        assert_eq!(plan(&built).bytes_written, 0, "{shape:?}: the stage writes nothing (no side record)");
+        assert_eq!(
+            plan(&built).bytes_written,
+            0,
+            "{shape:?}: the stage writes nothing (no side record)"
+        );
         assert!(plan(&built).units_read <= plan(&built).units_total, "{shape:?}: {}", plan(&built));
         match shape.reads_back() {
             Some(true) => {
-                assert!(plan(&built).stood, "{shape:?}: no layout row moved, so the sweep's proof is handed\n{built_profile}");
-                assert_eq!(built.1.units, Units { read_back: 1, discovered: 0, fetches_run: 0 }, "{shape:?}: read back\n{built_lines}");
+                assert!(
+                    plan(&built).stood,
+                    "{shape:?}: no layout row moved, so the sweep's proof is handed\n{built_profile}"
+                );
+                assert_eq!(
+                    built.1.units,
+                    Units { read_back: 1, discovered: 0, fetches_run: 0 },
+                    "{shape:?}: read back\n{built_lines}"
+                );
                 // Under the proof no source is statted beside its reader (rule 74); the names are
                 // read from the crate list: no world made, no graph decoded (end-state.md D157's
                 // floor; the world is made by need by a names or script task, not by the plan).
-                assert_eq!(plan(&built).sources_statted, 0, "{shape:?}: no stat under the proof: {}", plan(&built));
-                assert_eq!((plan(&built).worlds_built, plan(&built).graph_decodes), (0, 0), "{shape:?}: no world, no decode: {}", plan(&built));
+                assert_eq!(
+                    plan(&built).sources_statted,
+                    0,
+                    "{shape:?}: no stat under the proof: {}",
+                    plan(&built)
+                );
+                assert_eq!(
+                    (plan(&built).worlds_built, plan(&built).graph_decodes),
+                    (0, 0),
+                    "{shape:?}: no world, no decode: {}",
+                    plan(&built)
+                );
             }
             // CONTROL: a manifest moved, so no proof and the full path as built too.
             Some(false) => {
                 assert!(!plan(&built).stood, "{shape:?}: a manifest moved: no proof");
-                assert_eq!((built.1.units.read_back, built.1.units.discovered), (0, 1), "{shape:?}: the full path");
-                assert!(built_lines.contains("no sweep proof"), "the phase line names why:\n{built_lines}");
+                assert_eq!(
+                    (built.1.units.read_back, built.1.units.discovered),
+                    (0, 1),
+                    "{shape:?}: the full path"
+                );
+                assert!(
+                    built_lines.contains("no sweep proof"),
+                    "the phase line names why:\n{built_lines}"
+                );
             }
             None => {}
         }

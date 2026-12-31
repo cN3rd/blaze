@@ -1,7 +1,6 @@
 //! [`RelPath`]: a path beneath one root, in its one canonical spelling (lib.rs, "Paths are
 //! checked UTF-8"), and [`normalize_into`], which makes one from a spelling a run used.
 
-
 use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 

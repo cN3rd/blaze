@@ -31,7 +31,6 @@ use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
-
 use crate::assembly::Cx;
 use crate::error::{Limit, SolveError, Stop};
 use crate::facts::{AdtFlags, Facts, Portable};
@@ -109,21 +108,28 @@ impl Summaries {
 /// The summary of `d: trait_`, computed on first use; `None` while `d` is being summarized
 /// (a field naming its own ADT) or past [`MAX_NEST`]. The reads of the walk are in the open
 /// segment of the read log either way, as if read by the caller.
-pub fn summary<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, d: Def, trait_: Def) -> Result<Option<u32>, Stop> {
+pub fn summary<T: Tys, F: Facts>(
+    cx: &mut Cx<'_, T, F>,
+    d: Def,
+    trait_: Def,
+) -> Result<Option<u32>, Stop> {
     if let Some(&row) = cx.scratch.auto.by.get(&(d, trait_)) {
         let lo = cx.reads.lo;
         let cached = cx.scratch.auto.get(row).ok_or_else(crate::builtin::malformed)?;
         cx.reads.seg.extend(lo, cached.reads)?;
         return Ok(Some(row));
     }
-    if cx.scratch.auto.columns.stack.contains(&d) || cx.scratch.auto.columns.stack.len() >= MAX_NEST {
+    if cx.scratch.auto.columns.stack.contains(&d) || cx.scratch.auto.columns.stack.len() >= MAX_NEST
+    {
         return Ok(None);
     }
     // The walk's reads in a segment of their own, folded into the caller's after.
     let outer = cx.reads.lo;
     let sub = crate::error::row(cx.reads.seg.len())?;
     cx.reads.lo = sub;
-    {  cx.scratch.auto.columns.stack.push(d) };
+    {
+        cx.scratch.auto.columns.stack.push(d)
+    };
     let mut params = Vec::new();
     let mut opaque = Vec::new();
     let r = walk_adt(cx, d, trait_, &mut params, &mut opaque);
@@ -174,9 +180,13 @@ fn walk_adt<T: Tys, F: Facts>(
         found.clear();
         work.field = crate::error::row(j)?;
         if walk_field(cx, adt.portable, f, trait_, lang, &mut work, &mut found)? {
-            {  params.extend_from_slice(&found) };
+            {
+                params.extend_from_slice(&found)
+            };
         } else {
-            {  opaque.push(work.field) };
+            {
+                opaque.push(work.field)
+            };
         }
     }
     Ok(())
@@ -209,17 +219,14 @@ struct FieldWalk {
 
 impl FieldWalk {
     fn new() -> Self {
-        Self {
-            stack: Vec::new(),
-            seen: Map::with_hasher(FixedState::default()),
-            field: 0,
-            fuel: 0,
-        }
+        Self { stack: Vec::new(), seen: Map::with_hasher(FixedState::default()), field: 0, fuel: 0 }
     }
 
     fn push(&mut self, t: Ty) -> Result<(), Stop> {
         self.fuel = self.fuel.checked_sub(1).ok_or(Stop::Error(SolveError::Limit(Limit::Walk)))?;
-        {  self.stack.push(Visit::Enter(t)) };
+        {
+            self.stack.push(Visit::Enter(t))
+        };
         Ok(())
     }
 
@@ -234,7 +241,9 @@ impl FieldWalk {
                     Some(State(j)) if j == (self.field | State::DONE) => {}
                     Some(_) | None => {
                         self.seen.insert(t, State(self.field));
-                        {  self.stack.push(Visit::Exit(t)) };
+                        {
+                            self.stack.push(Visit::Exit(t))
+                        };
                         return Ok(Some(t));
                     }
                 },
@@ -263,13 +272,17 @@ fn walk_field<T: Tys, F: Facts>(
     while let Some(t) = work.next_node()? {
         let Some(k) = node(t) else { return Err(crate::builtin::malformed()) };
         if let TyKind::Param(i) = k {
-            {  found.push(i) };
+            {
+                found.push(i)
+            };
             continue;
         }
         // The shape's bucket: a step is taken only where the structural candidate is the
         // only one (assembly's test).
         let first = |l: List| if l.len > 0 { elem(l, 0).and_then(node) } else { None };
-        let Some(shape) = crate::object_shape::shape_with_principal(k, first) else { return Ok(false) };
+        let Some(shape) = crate::object_shape::shape_with_principal(k, first) else {
+            return Ok(false);
+        };
         match k {
             TyKind::Bool
             | TyKind::Char
@@ -285,13 +298,26 @@ fn walk_field<T: Tys, F: Facts>(
                 }
                 // `str` is `[u8]`: those two shapes too.
                 if k == TyKind::Str
-                    && (crate::structural::possible_impl(cx, trait_, crate::term::Shape::Slice, None)?
-                        || crate::structural::possible_impl(cx, trait_, crate::term::Shape::Uint(crate::term::UintTy::U8), None)?)
+                    && (crate::structural::possible_impl(
+                        cx,
+                        trait_,
+                        crate::term::Shape::Slice,
+                        None,
+                    )? || crate::structural::possible_impl(
+                        cx,
+                        trait_,
+                        crate::term::Shape::Uint(crate::term::UintTy::U8),
+                        None,
+                    )?)
                 {
                     return Ok(false);
                 }
             }
-            TyKind::Ref(_, e, _) | TyKind::OutRef(_, e) | TyKind::RawPtr(e, _) | TyKind::Array(e, _) | TyKind::Slice(e) => {
+            TyKind::Ref(_, e, _)
+            | TyKind::OutRef(_, e)
+            | TyKind::RawPtr(e, _)
+            | TyKind::Array(e, _)
+            | TyKind::Slice(e) => {
                 // Summaries express only same-trait obligations. Preserve the actual
                 // pointer goal for assembly's exclusions and cross-trait requirements.
                 if crate::structural::pointer_rule(k, lang).is_some() {
@@ -316,7 +342,9 @@ fn walk_field<T: Tys, F: Facts>(
                     return Ok(false);
                 }
                 let flags = cx.adt(d2)?.flags;
-                if flags.has(AdtFlags::PHANTOM_DATA) || (flags.has(AdtFlags::IMMOVABLE) && lang == Some(Lang::Unpin)) {
+                if flags.has(AdtFlags::PHANTOM_DATA)
+                    || (flags.has(AdtFlags::IMMOVABLE) && lang == Some(Lang::Unpin))
+                {
                     return Ok(false);
                 }
                 let Some(row) = summary(cx, d2, trait_)? else { return Ok(false) };
@@ -325,7 +353,10 @@ fn walk_field<T: Tys, F: Facts>(
                     return Ok(false);
                 }
                 // Param ordinals exclude lifetimes, just as when importing the field.
-                work.fuel = work.fuel.checked_sub(crate::index(args.len)).ok_or(SolveError::Limit(Limit::Walk))?;
+                work.fuel = work
+                    .fuel
+                    .checked_sub(crate::index(args.len))
+                    .ok_or(SolveError::Limit(Limit::Walk))?;
                 let start = crate::fold::region_prefix(args.len, |i| elem(args, i).and_then(node))?;
                 for &i in s.params {
                     let i = start.checked_add(i).ok_or_else(crate::builtin::malformed)?;
@@ -336,12 +367,28 @@ fn walk_field<T: Tys, F: Facts>(
                     work.push(x)?;
                 }
             }
-            TyKind::Param(_) | TyKind::Foreign(_) | TyKind::Pat(..) | TyKind::Dynamic(..)
-            | TyKind::Alias(..) | TyKind::Closure(..) | TyKind::Coroutine(..) | TyKind::Placeholder(..)
-            | TyKind::Bound(..) | TyKind::Canonical(_) | TyKind::Infer(_) | TyKind::Error
-            | TyKind::ReStatic | TyKind::ReParam(_) | TyKind::ReErased | TyKind::ReBound(..)
-            | TyKind::RePlaceholder(..) | TyKind::ConstValue(..) | TyKind::ConstParam(_)
-            | TyKind::ExAuto(_) | TyKind::ExTrait(..) | TyKind::ExProj(..) => return Ok(false),
+            TyKind::Param(_)
+            | TyKind::Foreign(_)
+            | TyKind::Pat(..)
+            | TyKind::Dynamic(..)
+            | TyKind::Alias(..)
+            | TyKind::Closure(..)
+            | TyKind::Coroutine(..)
+            | TyKind::Placeholder(..)
+            | TyKind::Bound(..)
+            | TyKind::Canonical(_)
+            | TyKind::Infer(_)
+            | TyKind::Error
+            | TyKind::ReStatic
+            | TyKind::ReParam(_)
+            | TyKind::ReErased
+            | TyKind::ReBound(..)
+            | TyKind::RePlaceholder(..)
+            | TyKind::ConstValue(..)
+            | TyKind::ConstParam(_)
+            | TyKind::ExAuto(_)
+            | TyKind::ExTrait(..)
+            | TyKind::ExProj(..) => return Ok(false),
         }
     }
     Ok(true)

@@ -1,4 +1,3 @@
-
 use blaze_ids::ContentId;
 use blaze_ids::extent::MANIFEST_MAGIC;
 use blaze_typeck::ItemKey;
@@ -12,8 +11,8 @@ use crate::compiled_world::{
     LocalShardId, MountId, MountedItemRef, PrivShardView, RelocCrate, RelocError, RelocItem,
     RelocMountError, RelocWorldWriter, SealedShardBuf, SealedShardView, ShardError, ShardId,
     ShardImportEntry, ShardItem, ShardMountSet, ShardSet, ShardSetBuilder, ShardVisibility,
-    ToolchainShard, VerifiedRelocWorld, VisibleShardItem, WorldFormatError, WorldItemId, seal_frame,
-    shard_count_for_items, shard_index_for_key, target_triple_hash,
+    ToolchainShard, VerifiedRelocWorld, VisibleShardItem, WorldFormatError, WorldItemId,
+    seal_frame, shard_count_for_items, shard_index_for_key, target_triple_hash,
 };
 
 const EDIT: ItemKey = ItemKey(7_391);
@@ -184,14 +183,13 @@ fn dependency_heads_borrow_rows_and_preserve_the_full_payload_range() {
         panic!("valid dependency shard rejected");
     };
     let mut calls = 0;
-    let Ok(heads) = candidate
-        .verify_with(|row| {
-            assert_eq!(row.index(), calls);
-            let Ok(index) = usize::try_from(calls) else { panic!("invalid row index") };
-            assert_eq!(row.head(), &items[index].payload[32..]);
-            calls += 1;
-            Ok::<(), ()>(())
-        }) else {
+    let Ok(heads) = candidate.verify_with(|row| {
+        assert_eq!(row.index(), calls);
+        let Ok(index) = usize::try_from(calls) else { panic!("invalid row index") };
+        assert_eq!(row.head(), &items[index].payload[32..]);
+        calls += 1;
+        Ok::<(), ()>(())
+    }) else {
         panic!("valid dependency heads rejected");
     };
     assert_eq!(calls, 2);
@@ -226,9 +224,9 @@ fn dependency_heads_borrow_rows_and_preserve_the_full_payload_range() {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let Ok(foreign) = SealedShardView::<DependencyHeads>::from_bytes_with(copy.as_bytes(), |_| {
-        Ok::<(), ()>(())
-    }) else {
+    let Ok(foreign) =
+        SealedShardView::<DependencyHeads>::from_bytes_with(copy.as_bytes(), |_| Ok::<(), ()>(()))
+    else {
         panic!("valid dependency heads rejected");
     };
     let Some(row) = foreign.head_row(0) else {
@@ -260,8 +258,10 @@ fn dependency_probe_distinguishes_other_contracts_and_mixed_shards() -> Result<(
     let api = CrateShardSplit::build_in(&[], &[])?;
     for bytes in [&b"unframed"[..], api.api.as_bytes(), other.as_bytes()] {
         assert!(matches!(SealedShardView::classify_dependency_heads(bytes), Ok(None)));
-        assert!(SealedShardView::<DependencyHeads>::from_bytes_with(bytes, |_| Ok::<(), ()>(()))
-            .is_err());
+        assert!(
+            SealedShardView::<DependencyHeads>::from_bytes_with(bytes, |_| Ok::<(), ()>(()))
+                .is_err()
+        );
     }
     for items in [[head_item(1, FIRST_HEAD), names], [names, head_item(3, SECOND_HEAD)]] {
         let mixed = SealedShardBuf::new(&items, &[])?;
@@ -287,7 +287,8 @@ fn dependency_probe_distinguishes_other_contracts_and_mixed_shards() -> Result<(
 }
 
 #[test]
-fn dependency_heads_reject_resealed_bad_rows_even_after_a_valid_first_row() -> Result<(), ShardError> {
+fn dependency_heads_reject_resealed_bad_rows_even_after_a_valid_first_row() -> Result<(), ShardError>
+{
     use DependencyHeadsError::{Digest, Magic, Names, Truncated};
 
     let second = head_item(2, SECOND_HEAD);
@@ -297,7 +298,9 @@ fn dependency_heads_reject_resealed_bad_rows_even_after_a_valid_first_row() -> R
     // Either signal alone must fail classification even without a valid sibling.
     for (row, expected) in [(wrong_magic, Magic(0)), (bad_digest, Digest(0))] {
         let sealed = SealedShardBuf::new(&[row], &[])?;
-        assert!(SealedShardView::classify_dependency_heads(sealed.as_bytes()).err() == Some(expected));
+        assert!(
+            SealedShardView::classify_dependency_heads(sealed.as_bytes()).err() == Some(expected)
+        );
     }
     for (row, expected) in [
         (head_item(2, &SECOND_HEAD[..31]), Truncated(1)),
@@ -308,7 +311,9 @@ fn dependency_heads_reject_resealed_bad_rows_even_after_a_valid_first_row() -> R
     ] {
         let sealed = SealedShardBuf::new(&[head_item(1, FIRST_HEAD), row], &[])?;
         let bytes = sealed.as_bytes();
-        assert!(SealedShardView::classify_dependency_heads(bytes).err().as_ref() == Some(&expected));
+        assert!(
+            SealedShardView::classify_dependency_heads(bytes).err().as_ref() == Some(&expected)
+        );
         let mut calls = 0;
         let result = SealedShardView::<DependencyHeads>::from_bytes_with(bytes, |_| {
             calls += 1;
@@ -434,7 +439,8 @@ fn mixed_mounts_keep_world_ordinals_and_api_visibility_separate() {
         code: &[],
         ..writer()
     })
-    .fixture_bytes() {
+    .fixture_bytes()
+    {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -460,7 +466,8 @@ fn mixed_mounts_keep_world_ordinals_and_api_visibility_separate() {
         code: &[],
         ..base
     })
-    .fixture_bytes() {
+    .fixture_bytes()
+    {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -665,13 +672,12 @@ fn upstream_fetch_and_resolution_are_api_only() {
     let summary = &split.summary;
     let mut mounts = ShardMountSet::new();
     let mut requests = Vec::new();
-    let mount = match mounts
-        .mount_upstream_api(summary, |id| {
-            assert_ne!(id, summary.priv_digest);
-            assert_eq!(id, summary.api_digest);
-            requests.push(id);
-            Some(split.api.as_bytes())
-        }) {
+    let mount = match mounts.mount_upstream_api(summary, |id| {
+        assert_ne!(id, summary.priv_digest);
+        assert_eq!(id, summary.api_digest);
+        requests.push(id);
+        Some(split.api.as_bytes())
+    }) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
@@ -698,7 +704,8 @@ fn upstream_fetch_and_resolution_are_api_only() {
 }
 
 #[test]
-fn api_mount_rejects_other_contracts_and_wrong_digests_before_insertion() -> Result<(), ShardError> {
+fn api_mount_rejects_other_contracts_and_wrong_digests_before_insertion() -> Result<(), ShardError>
+{
     let split = CrateShardSplit::build_in(&[], &[])?;
     let sealed = SealedShardBuf::new(&[], &[])?;
     let raw = ShardSetBuilder::new().finish()?;
@@ -956,7 +963,9 @@ fn reopen_preserves_a_sparse_partition_and_rejects_invalid_frames() {
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     assert_eq!(reopened.manifest().shard_count(), 2);
-    assert!(matches!(reopened.manifest().diff(&remaining), Ok(plan) if plan.dirty_shards.is_empty()));
+    assert!(
+        matches!(reopened.manifest().diff(&remaining), Ok(plan) if plan.dirty_shards.is_empty())
+    );
     for (shard, frame) in reopened.shards().iter().zip(frames) {
         assert_eq!(shard.as_bytes(), frame);
         assert_ne!(shard.as_bytes().as_ptr(), frame.as_ptr());
@@ -984,11 +993,12 @@ fn mixed_delta_matches_a_fresh_build_and_only_queues_dirty_frames() {
     let mut before = ShardSetBuilder::new();
     let mut after = ShardSetBuilder::new();
     let mut digests = Vec::new();
-    let key_in = |start: u128, id| {
-        match (start..start + 513).map(ItemKey).find(|&key| shard_index_for_key(key, 4) == id) {
-            Some(key) => key,
-            None => panic!("missing shard key"),
-        }
+    let key_in = |start: u128, id| match (start..start + 513)
+        .map(ItemKey)
+        .find(|&key| shard_index_for_key(key, 4) == id)
+    {
+        Some(key) => key,
+        None => panic!("missing shard key"),
     };
     let removed = key_in(0, ShardId(0));
     let edit =
@@ -1054,7 +1064,9 @@ fn mixed_delta_matches_a_fresh_build_and_only_queues_dirty_frames() {
     assert_eq!(set.apply_delta(&plan, &[add, edit]), Ok(()));
     assert_eq!(clean, [2, 3].map(|i| set.shards()[i].as_bytes().as_ptr()));
     assert!(matches!(set.manifest().diff(&digests), Ok(plan) if plan.dirty_shards.is_empty()));
-    assert!(matches!(set.manifest().single_edit(add.key, add.content_hash), Ok(plan) if plan.dirty_shards.is_empty()));
+    assert!(
+        matches!(set.manifest().single_edit(add.key, add.content_hash), Ok(plan) if plan.dirty_shards.is_empty())
+    );
     assert!(matches!(set.manifest().single_edit(removed, 0), Err(ShardError::MissingItem(_))));
     for (i, shard) in set.shards().iter().enumerate() {
         assert_eq!(shard.as_bytes(), after.shards()[i].as_bytes());

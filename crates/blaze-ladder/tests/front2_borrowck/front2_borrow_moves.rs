@@ -133,7 +133,10 @@ type Verdict = (Vec<&'static str>, Option<BorrowRefused>);
 
 fn verdicts(names_wanted: &[&str]) -> Vec<(String, Verdict)> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/moves/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
@@ -152,11 +155,19 @@ fn verdicts(names_wanted: &[&str]) -> Vec<(String, Verdict)> {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for &name in names_wanted {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            "fixture body",
+        );
         let (types, borrows) = world.check_borrows(BodyRef::Free(key));
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         let codes: Vec<&'static str> = borrows.findings.iter().map(|d| d.code).collect();
-        std::println!("{name}: codes {codes:?}, refused {:?}", borrows.refused.as_ref().map(|r| std::format!("{r}")));
+        std::println!(
+            "{name}: codes {codes:?}, refused {:?}",
+            borrows.refused.as_ref().map(|r| std::format!("{r}"))
+        );
         out.push((name.to_owned(), (codes, borrows.refused)));
     }
     out
@@ -168,15 +179,30 @@ fn of<'r>(rows: &'r [(String, Verdict)], n: &str) -> &'r Verdict {
 
 #[test]
 fn copy_closures_and_operand_order_make_no_false_move() {
-    let rows = verdicts(&["closures", "owned", "counter", "order", "order_late", "order_missed", "take", "take_then_use"]);
+    let rows = verdicts(&[
+        "closures",
+        "owned",
+        "counter",
+        "order",
+        "order_late",
+        "order_missed",
+        "take",
+        "take_then_use",
+    ]);
 
     for n in ["closures", "order", "take"] {
         let (codes, refused) = of(&rows, n);
-        assert!(!codes.contains(&"E0382"), "ORACLE `{n}`: rustc accepts it; no E0382: {codes:?} {refused:?}");
+        assert!(
+            !codes.contains(&"E0382"),
+            "ORACLE `{n}`: rustc accepts it; no E0382: {codes:?} {refused:?}"
+        );
     }
     for n in ["owned", "counter", "order_late", "order_missed", "take_then_use"] {
         let (codes, refused) = of(&rows, n);
-        assert!(codes.contains(&"E0382"), "TWIN `{n}`: rustc reports E0382; so must the check: {codes:?} {refused:?}");
+        assert!(
+            codes.contains(&"E0382"),
+            "TWIN `{n}`: rustc reports E0382; so must the check: {codes:?} {refused:?}"
+        );
     }
 }
 
@@ -185,7 +211,10 @@ fn where_copy_params_are_copied_needs_ladder_edit() {
     let rows = verdicts(&["twice_where", "twice_inline", "twice_unbounded"]);
     for n in ["twice_where", "twice_inline"] {
         let (codes, refused) = of(&rows, n);
-        assert!(!codes.contains(&"E0382"), "ORACLE `{n}`: `T: Copy`; no E0382: {codes:?} {refused:?}");
+        assert!(
+            !codes.contains(&"E0382"),
+            "ORACLE `{n}`: `T: Copy`; no E0382: {codes:?} {refused:?}"
+        );
     }
     let (codes, refused) = of(&rows, "twice_unbounded");
     assert!(codes.contains(&"E0382"), "TWIN `twice_unbounded`: E0382: {codes:?} {refused:?}");

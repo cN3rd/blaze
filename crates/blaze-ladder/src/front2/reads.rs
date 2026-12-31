@@ -194,7 +194,9 @@ impl Fact {
     /// order of their bytes.
     pub fn bytes(&self) -> [u8; 25] {
         let mut out = [0u8; 25];
-        let bytes = core::iter::once(self.kind.wire_byte()).chain(self.key.to_be_bytes()).chain(self.detail.to_be_bytes());
+        let bytes = core::iter::once(self.kind.wire_byte())
+            .chain(self.key.to_be_bytes())
+            .chain(self.detail.to_be_bytes());
         for (dst, byte) in out.iter_mut().zip(bytes) {
             *dst = byte;
         }
@@ -224,7 +226,8 @@ pub enum Reach {
 }
 
 /// A class of ask the list does not hold (module docs, "What is not listed").
-#[cfg(test)] #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NotListed {
     /// The macros the body's calls name, and their definitions' texts, asked while lowering.
     LoweringMacros,
@@ -249,8 +252,13 @@ pub enum ReadsError {
 impl core::fmt::Display for ReadsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ReadsError::UnnamedPath(q) => write!(f, "the read {q:?} names no path of the body's path table as it was asked"),
-            ReadsError::TwoAnswers { fact, first, second } => write!(f, "the fact {fact:?} has two answers ({first:016x}, {second:016x}) in one read list (rule keys-cover-every-input)"),
+            ReadsError::UnnamedPath(q) => {
+                write!(f, "the read {q:?} names no path of the body's path table as it was asked")
+            }
+            ReadsError::TwoAnswers { fact, first, second } => write!(
+                f,
+                "the fact {fact:?} has two answers ({first:016x}, {second:016x}) in one read list (rule keys-cover-every-input)"
+            ),
             ReadsError::Unseen(why) => write!(f, "the read list's impl buckets: {why}"),
         }
     }
@@ -386,7 +394,12 @@ fn part<T: core::hash::Hash>(value: &T) -> u64 {
 
 /// The fact the question `q` asks for, in a body written in `module` whose path table is
 /// `paths` over `segments` (`BodyView::paths`, `BodyView::segments`).
-pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment]) -> Result<Fact, ReadsError> {
+pub(crate) fn fact_of(
+    q: Question,
+    module: tc::ItemKey,
+    paths: &[BodyPath],
+    segments: &[Segment],
+) -> Result<Fact, ReadsError> {
     let about = |kind: FactKind, key: tc::ItemKey, detail: u64| Fact { kind, key: key.0, detail };
     Ok(match q {
         Question::FnSig(item) => about(FactKind::Head, item, 0),
@@ -394,9 +407,13 @@ pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segm
         Question::Adt(item) => about(FactKind::Adt, item, 0),
         Question::ImplsOf(trait_, shape) => about(FactKind::ImplBucket, trait_, part(&shape)),
         Question::ImplHeader(item) => about(FactKind::ImplHeader, item, 0),
-        Question::Inherent(shape, name) => Fact { kind: FactKind::InherentBucket, key: 0, detail: part(&(shape, name)) },
+        Question::Inherent(shape, name) => {
+            Fact { kind: FactKind::InherentBucket, key: 0, detail: part(&(shape, name)) }
+        }
         Question::AssocItem(container, name) => about(FactKind::AssocItem, container, name.0),
-        Question::TraitsInScope(scope) => about(FactKind::TraitsInScope, module, u64::from(scope.0)),
+        Question::TraitsInScope(scope) => {
+            about(FactKind::TraitsInScope, module, u64::from(scope.0))
+        }
         Question::Path(scope, path) => {
             // The check asked with every segment's name of the body's path at `path`
             // (blaze-typeck replay.rs `ask`): the fact is those names in that scope, so two
@@ -406,7 +423,10 @@ pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segm
                 return Err(ReadsError::UnnamedPath(q));
             }
             let (start, len) = ((written.segments.start as usize), (written.segments.len as usize));
-            let names = start.checked_add(len).and_then(|end| segments.get(start..end)).ok_or(ReadsError::UnnamedPath(q))?;
+            let names = start
+                .checked_add(len)
+                .and_then(|end| segments.get(start..end))
+                .ok_or(ReadsError::UnnamedPath(q))?;
             let mut h = StableHasher::new(NAME_DOMAIN);
             h.u32(scope.0);
             h.u32(written.segments.len);
@@ -425,14 +445,20 @@ pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segm
         Question::ConstHolds(item, args) => about(FactKind::ConstHolds, item, args),
         Question::ConstParams(item) => about(FactKind::ConstParams, item, 0),
         Question::Closure(owner, ordinal) => about(FactKind::Closure, owner, u64::from(ordinal)),
-        Question::Coroutine(owner, ordinal) => about(FactKind::Coroutine, owner, u64::from(ordinal)),
+        Question::Coroutine(owner, ordinal) => {
+            about(FactKind::Coroutine, owner, u64::from(ordinal))
+        }
         Question::AssocGenerics(trait_, name) => about(FactKind::AssocGenerics, trait_, name.0),
         Question::TypeAlias(item) => about(FactKind::TypeAlias, item, 0),
         Question::FieldDefaults(adt) => about(FactKind::FieldDefaults, adt, 0),
         // The answer is the body's module's: two bodies of one module that ask it are one fact.
-        Question::MemberVisible(container, name) => about(FactKind::MemberVisible, container, part(&(name, module))),
+        Question::MemberVisible(container, name) => {
+            about(FactKind::MemberVisible, container, part(&(name, module)))
+        }
         // The answer is of the body's crate (its `#![feature]` list); the module names it.
-        Question::MemberUnstable(container, name) => about(FactKind::MemberUnstable, container, part(&(name, module))),
+        Question::MemberUnstable(container, name) => {
+            about(FactKind::MemberUnstable, container, part(&(name, module)))
+        }
         Question::AdtHeader(item) => about(FactKind::AdtHeader, item, 0),
         Question::ConstCall(callee) => about(FactKind::ConstCall, callee, part(&module)),
         Question::SameCrate(item) => about(FactKind::SameCrate, item, part(&module)),
@@ -443,7 +469,13 @@ pub(crate) fn fact_of(q: Question, module: tc::ItemKey, paths: &[BodyPath], segm
 /// The rows of `questions` (each with its answer's digest in `answers`, or none of them with
 /// one), sorted by fact, one row per fact. Two questions that are one fact must have one
 /// answer.
-pub(crate) fn facts_of(questions: &[Question], answers: Option<&[u64]>, module: tc::ItemKey, paths: &[BodyPath], segments: &[Segment]) -> Result<Vec<Read>, ReadsError> {
+pub(crate) fn facts_of(
+    questions: &[Question],
+    answers: Option<&[u64]>,
+    module: tc::ItemKey,
+    paths: &[BodyPath],
+    segments: &[Segment],
+) -> Result<Vec<Read>, ReadsError> {
     facts_with_buckets(questions, answers, module, paths, segments, None)
 }
 
@@ -466,7 +498,6 @@ pub(crate) fn facts_with_buckets(
     segments: &[Segment],
     buckets: Option<(&super::buckets::Buckets, super::buckets::Seen)>,
 ) -> Result<Vec<Read>, ReadsError> {
-
     let mut rows = { Vec::with_capacity(questions.len()) };
     let mut bucket_facts = super::buckets::BucketReadUnion::new();
     let mut cached_sight: Option<super::buckets::Sight<'_>> = None;
@@ -477,12 +508,16 @@ pub(crate) fn facts_with_buckets(
         let fact = fact_of(q, module, paths, segments)?;
         rows.push(Read { fact, answer });
         let Some((b, seen)) = buckets else { continue };
-        let bucket_row = |bucket: &super::buckets::BucketRead| Read { fact: Fact { kind: FactKind::CrateBucket, key: bucket.krate, detail: bucket.bucket }, answer: Some(bucket.answer) };
+        let bucket_row = |bucket: &super::buckets::BucketRead| Read {
+            fact: Fact { kind: FactKind::CrateBucket, key: bucket.krate, detail: bucket.bucket },
+            answer: Some(bucket.answer),
+        };
         match q {
             Question::ImplsOf(trait_, shape) => {
                 let mut sight_err = None;
                 b.with_trait_reads(trait_, shape, |own, shared| {
-                    let empty = own.is_empty() && shared.map_or(true, |(u, t)| u.is_empty() && t.is_empty());
+                    let empty = own.is_empty()
+                        && shared.map_or(true, |(u, t)| u.is_empty() && t.is_empty());
                     if empty {
                         return;
                     }
@@ -500,14 +535,36 @@ pub(crate) fn facts_with_buckets(
                         },
                     };
                     {
-                        rows.extend(own.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
+                        rows.extend(
+                            own.iter()
+                                .filter(|bucket| {
+                                    sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)
+                                })
+                                .map(bucket_row),
+                        );
                         if let Some((unread, trait_filter)) = shared {
                             if !unread_added {
                                 unread_added = true;
-                                rows.extend(unread.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
+                                rows.extend(
+                                    unread
+                                        .iter()
+                                        .filter(|bucket| {
+                                            sight.sees_read(bucket)
+                                                && bucket_facts.keep_fact(bucket)
+                                        })
+                                        .map(bucket_row),
+                                );
                             }
                             if traits_added.insert(trait_) {
-                                rows.extend(trait_filter.iter().filter(|bucket| sight.sees_read(bucket) && bucket_facts.keep_fact(bucket)).map(bucket_row));
+                                rows.extend(
+                                    trait_filter
+                                        .iter()
+                                        .filter(|bucket| {
+                                            sight.sees_read(bucket)
+                                                && bucket_facts.keep_fact(bucket)
+                                        })
+                                        .map(bucket_row),
+                                );
                             }
                         }
                     }
@@ -517,15 +574,39 @@ pub(crate) fn facts_with_buckets(
                 }
             }
             Question::Inherent(shape, _) => {
-                rows.extend(b.inherent_reads(shape).iter().filter(|bucket| bucket_facts.keep_fact(bucket)).map(bucket_row));
-            },
-            Question::FnSig(_) | Question::Predicates(_) | Question::Adt(_) | Question::ImplHeader(_)
-            | Question::AssocItem(..) | Question::TraitsInScope(_) | Question::Path(..) | Question::Lang(_)
-            | Question::LangPath(_) | Question::Const(_) | Question::Opaque(_) | Question::Attrs(_)
-            | Question::TraitDef(_) | Question::AssocParent(_) | Question::ConstHolds(..) | Question::ConstParams(_)
-            | Question::Closure(..) | Question::Coroutine(..) | Question::AssocGenerics(..) | Question::TypeAlias(_)
-            | Question::FieldDefaults(_) | Question::MemberVisible(..) | Question::MemberUnstable(..)
-            | Question::AdtHeader(_) | Question::ConstCall(_) | Question::SameCrate(_) => {}
+                rows.extend(
+                    b.inherent_reads(shape)
+                        .iter()
+                        .filter(|bucket| bucket_facts.keep_fact(bucket))
+                        .map(bucket_row),
+                );
+            }
+            Question::FnSig(_)
+            | Question::Predicates(_)
+            | Question::Adt(_)
+            | Question::ImplHeader(_)
+            | Question::AssocItem(..)
+            | Question::TraitsInScope(_)
+            | Question::Path(..)
+            | Question::Lang(_)
+            | Question::LangPath(_)
+            | Question::Const(_)
+            | Question::Opaque(_)
+            | Question::Attrs(_)
+            | Question::TraitDef(_)
+            | Question::AssocParent(_)
+            | Question::ConstHolds(..)
+            | Question::ConstParams(_)
+            | Question::Closure(..)
+            | Question::Coroutine(..)
+            | Question::AssocGenerics(..)
+            | Question::TypeAlias(_)
+            | Question::FieldDefaults(_)
+            | Question::MemberVisible(..)
+            | Question::MemberUnstable(..)
+            | Question::AdtHeader(_)
+            | Question::ConstCall(_)
+            | Question::SameCrate(_) => {}
         }
     }
     canonicalize(&mut rows)?;
@@ -568,14 +649,22 @@ mod tests {
 
     #[test]
     fn same_crate_fact_depends_on_the_callers_module() {
-        let fact = |module| crate::must_ok(super::fact_of(Question::SameCrate(F), module, &[], &[]), "item fact");
+        let fact = |module| {
+            crate::must_ok(super::fact_of(Question::SameCrate(F), module, &[], &[]), "item fact")
+        };
         assert_eq!(fact(MODULE).kind, FactKind::SameCrate);
         assert_eq!(fact(MODULE).key, F.0);
         assert_ne!(fact(MODULE).detail, fact(G).detail);
     }
 
     fn path(scope: u32, start: u32, len: u32) -> BodyPath {
-        BodyPath { scope: ScopeId(scope), segments: List { start, len }, lang: None, anchor: None, inferred_enum: false }
+        BodyPath {
+            scope: ScopeId(scope),
+            segments: List { start, len },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        }
     }
 
     fn segment(text: &str) -> Segment {
@@ -589,10 +678,21 @@ mod tests {
         // The body writes `a::f` twice (paths 0 and 2) and `g` once (path 1).
         let segments = [segment("a"), segment("f"), segment("g"), segment("a"), segment("f")];
         let paths = [path(0, 0, 2), path(0, 2, 1), path(0, 3, 2)];
-        let questions = [Question::FnSig(G), Question::FnSig(F), Question::Path(ScopeId(0), PathIdx(0)), Question::Path(ScopeId(0), PathIdx(2))];
-        let rows = crate::must_ok(facts_of(&questions, Some(&[20, 10, 5, 5]), MODULE, &paths, &segments), "every question names a fact");
+        let questions = [
+            Question::FnSig(G),
+            Question::FnSig(F),
+            Question::Path(ScopeId(0), PathIdx(0)),
+            Question::Path(ScopeId(0), PathIdx(2)),
+        ];
+        let rows = crate::must_ok(
+            facts_of(&questions, Some(&[20, 10, 5, 5]), MODULE, &paths, &segments),
+            "every question names a fact",
+        );
         assert_eq!(rows.len(), 3, "one path written twice is one fact: {rows:?}");
-        assert!(rows.windows(2).all(|w| w[0].fact.bytes() < w[1].fact.bytes()), "sorted by the fact's bytes, no duplicate: {rows:?}");
+        assert!(
+            rows.windows(2).all(|w| w[0].fact.bytes() < w[1].fact.bytes()),
+            "sorted by the fact's bytes, no duplicate: {rows:?}"
+        );
         assert_eq!(rows[1].fact, Fact { kind: FactKind::Head, key: F.0, detail: 0 });
         assert_eq!(rows[1].answer, Some(10));
         assert_eq!(rows[2].fact, Fact { kind: FactKind::Head, key: G.0, detail: 0 });
@@ -602,11 +702,22 @@ mod tests {
         // The planted bug: the two writings of `a::f` answered differently. One fact with two
         // answers is refused, never merged.
         let two = facts_of(&questions, Some(&[20, 10, 5, 6]), MODULE, &paths, &segments);
-        assert!(matches!(two, Err(ReadsError::TwoAnswers { first: 5, second: 6, .. })), "two answers to one fact: {two:?}");
+        assert!(
+            matches!(two, Err(ReadsError::TwoAnswers { first: 5, second: 6, .. })),
+            "two answers to one fact: {two:?}"
+        );
 
         // A path the table does not hold is refused by name.
-        let none = facts_of(&[Question::Path(ScopeId(0), PathIdx(9))], None, MODULE, &paths, &segments);
-        assert_eq!(none.err(), Some(ReadsError::UnnamedPath(Question::Path(ScopeId(0), PathIdx(9)))));
-        println!("READS: {} facts from {} questions; one path written twice is one fact; two answers to one fact refused", rows.len(), questions.len());
+        let none =
+            facts_of(&[Question::Path(ScopeId(0), PathIdx(9))], None, MODULE, &paths, &segments);
+        assert_eq!(
+            none.err(),
+            Some(ReadsError::UnnamedPath(Question::Path(ScopeId(0), PathIdx(9))))
+        );
+        println!(
+            "READS: {} facts from {} questions; one path written twice is one fact; two answers to one fact refused",
+            rows.len(),
+            questions.len()
+        );
     }
 }

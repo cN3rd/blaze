@@ -4,13 +4,19 @@
 //! body the checker types, run natively, the result compared.
 
 use super::{
-    BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldInit, FieldPat, Global, IntSuffix, ItemKey, List, MAIN,
-    Mutbl, Name, PNode, Pat, PatId, Stmt, TestWorld, U32, UintTy, build, run_native,
+    BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldInit, FieldPat, Global, IntSuffix,
+    ItemKey, List, MAIN, Mutbl, Name, PNode, Pat, PatId, Stmt, TestWorld, U32, UintTy, build,
+    run_native,
 };
 
 /// A binding with no annotation.
 fn plain(b: &mut BodyBuf, name: &str) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 fn let_stmt(pat: PatId, init: ExprId) -> Stmt {
@@ -72,7 +78,11 @@ fn let_takes_struct_variant_reference_and_rest_patterns_apart() {
         b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: one_ });
         b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: b_init });
     }
-    let s_init = b.e(Expr::Struct { path: s_path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
+    let s_init = b.e(Expr::Struct {
+        path: s_path,
+        fields: List { start, len: 2 },
+        base: blaze_typeck::StructBase::None,
+    });
     stmts.push(let_stmt(s, s_init));
 
     // let S { a, b: (c, _) } = s;
@@ -87,7 +97,8 @@ fn let_takes_struct_variant_reference_and_rest_patterns_apart() {
         b.field_pats.0.push(FieldPat { name: Name::of("b"), pat: c_tuple });
     }
     let sp_path = b.path("S");
-    let s_pat = b.pat(Pat::Struct { path: sp_path, fields: List { start: fstart, len: 2 }, rest: false });
+    let s_pat =
+        b.pat(Pat::Struct { path: sp_path, fields: List { start: fstart, len: 2 }, rest: false });
     let s_use = b.local(s);
     stmts.push(let_stmt(s_pat, s_use));
 
@@ -138,7 +149,9 @@ fn let_takes_struct_variant_reference_and_rest_patterns_apart() {
 
     // a * 1_000_000 + c * 100_000 + x * 10_000 + p * 1_000 + q * 100 + h * 10 + t
     let mut sum = b.local(t);
-    for (binding, scale) in [(a, 1_000_000), (c, 100_000), (x, 10_000), (p, 1_000), (q, 100), (h, 10)] {
+    for (binding, scale) in
+        [(a, 1_000_000), (c, 100_000), (x, 10_000), (p, 1_000), (q, 100), (h, 10)]
+    {
         let v = b.local(binding);
         let k = u32_lit(&mut b, scale);
         let term = b.bin(BinOp::Mul, v, k);
@@ -224,7 +237,10 @@ fn let_takes_a_variant_whose_other_variants_are_uninhabited() {
     let zv = b.local(z);
     let root = b.block(&stmts, Some(zv));
     let refused = build(&w, &b, root).err().unwrap_or_default();
-    assert!(refused.contains("a variant pattern of an enum of more than one variant"), "the refutable `let` was not refused: {refused:?}");
+    assert!(
+        refused.contains("a variant pattern of an enum of more than one variant"),
+        "the refutable `let` was not refused: {refused:?}"
+    );
 }
 
 /// Irrefutable or-pattern in a `let` (`let (Y(x) | Z(x)) = e;`), as in `blaze-typeck`

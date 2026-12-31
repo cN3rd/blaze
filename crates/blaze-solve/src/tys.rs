@@ -5,7 +5,7 @@
 use alloc::vec::Vec;
 
 use crate::error::SolveError;
-use crate::term::{Def, FnPtrHeader, Flags, List, Markers, Ty, TyKind, VarKind};
+use crate::term::{Def, Flags, FnPtrHeader, List, Markers, Ty, TyKind, VarKind};
 
 /// How `Tys::unify` treats an alias.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,7 +66,13 @@ pub trait Tys {
     }
 
     /// Construct a non-region variable from its portable index and sort.
-    fn mk_slot(&mut self, bound: bool, level: u32, index: u32, konst: bool) -> Result<Ty, SolveError> {
+    fn mk_slot(
+        &mut self,
+        bound: bool,
+        level: u32,
+        index: u32,
+        konst: bool,
+    ) -> Result<Ty, SolveError> {
         if index >= crate::term::CONST_SLOT {
             return Err(SolveError::Limit(crate::error::Limit::Arena));
         }
@@ -105,7 +111,12 @@ pub trait Tys {
     }
     /// Moves the free bound variables of an argument under `by` new binders.
     /// An arena with separate term sorts can preserve the sort using its own shifter.
-    fn shift_in(&mut self, scratch: &mut crate::fold::Scratch, t: Ty, by: u32) -> Result<Ty, SolveError>
+    fn shift_in(
+        &mut self,
+        scratch: &mut crate::fold::Scratch,
+        t: Ty,
+        by: u32,
+    ) -> Result<Ty, SolveError>
     where
         Self: Sized,
     {
@@ -115,7 +126,8 @@ pub trait Tys {
             }
             if let TyKind::Bound(d, i) | TyKind::ReBound(d, i) = tys.kind(x) {
                 if d >= depth {
-                    let d = d.checked_add(by).ok_or(SolveError::Limit(crate::error::Limit::Walk))?;
+                    let d =
+                        d.checked_add(by).ok_or(SolveError::Limit(crate::error::Limit::Walk))?;
                     return Ok(Some(tys.reindex_bound(x, d, i)?));
                 }
             }
@@ -137,7 +149,13 @@ pub trait Tys {
     /// Relates `a` and `b` (see the trait's contracts). With `Relate::Structural` an alias is
     /// related to another term by its structure like any other term, and nothing is deferred
     /// (the reference's `StructurallyRelateAliases::Yes`, used to apply a response).
-    fn unify(&mut self, a: Ty, b: Ty, how: Relate, deferred: &mut Vec<(Ty, Ty)>) -> Result<bool, SolveError>;
+    fn unify(
+        &mut self,
+        a: Ty,
+        b: Ty,
+        how: Relate,
+        deferred: &mut Vec<(Ty, Ty)>,
+    ) -> Result<bool, SolveError>;
 
     fn snapshot(&mut self) -> Self::Snapshot;
     fn rollback_to(&mut self, s: Self::Snapshot);
@@ -159,7 +177,10 @@ fn shifting_free_regions_preserves_sort_and_checks_depth() -> Result<(), SolveEr
     let region = tys.mk(TyKind::ReBound(0, 3))?;
     let shifted = tys.shift_in(&mut scratch, region, 2)?;
     assert_eq!(tys.kind(shifted), TyKind::ReBound(2, 3));
-    assert_eq!(tys.shift_in(&mut scratch, shifted, u32::MAX), Err(SolveError::Limit(crate::error::Limit::Walk)));
+    assert_eq!(
+        tys.shift_in(&mut scratch, shifted, u32::MAX),
+        Err(SolveError::Limit(crate::error::Limit::Walk))
+    );
 
     let ty = tys.mk(TyKind::Bool)?;
     let local = tys.mk(TyKind::Ref(region, ty, crate::term::Mutbl::Not))?;
@@ -169,7 +190,9 @@ fn shifting_free_regions_preserves_sort_and_checks_depth() -> Result<(), SolveEr
     let moved = tys.shift_in(&mut scratch, ptr, 1)?;
     let TyKind::FnPtr(list, _) = tys.kind(moved) else { panic!("shift changed the binder") };
     assert_eq!(tys.list_get(list, 0), local);
-    let TyKind::Ref(r, _, _) = tys.kind(tys.list_get(list, 1)) else { panic!("shift changed the reference") };
+    let TyKind::Ref(r, _, _) = tys.kind(tys.list_get(list, 1)) else {
+        panic!("shift changed the reference")
+    };
     assert_eq!(tys.kind(r), TyKind::ReBound(3, 3));
     Ok(())
 }

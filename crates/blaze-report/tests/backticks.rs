@@ -9,7 +9,6 @@
 //! sources as text; a blaze lint (`blaze::backtick_interpolation`) would do it by the
 //! `format_args!` it sees, and is not written yet.
 
-
 use std::{collections::BTreeMap, fs, path::Path};
 
 /// How many times `line` puts one `{..}` between backticks.
@@ -36,8 +35,14 @@ fn walk(dir: &Path, total: &mut u32) {
                 walk(&path, total);
             }
         } else if path.extension().is_some_and(|it| it == "rs") && name != "tests.rs" {
-            let text = fs::read(&path).map(|it| String::from_utf8_lossy(&it).into_owned()).unwrap_or_default();
-            *total += text.lines().filter(|it| !it.trim_start().starts_with("//")).map(count).sum::<u32>();
+            let text = fs::read(&path)
+                .map(|it| String::from_utf8_lossy(&it).into_owned())
+                .unwrap_or_default();
+            *total += text
+                .lines()
+                .filter(|it| !it.trim_start().starts_with("//"))
+                .map(count)
+                .sum::<u32>();
         }
     }
 }
@@ -52,13 +57,15 @@ fn the_matcher_finds_an_interpolation_between_backticks_and_nothing_else() {
 
 /// The control: a crate that gains one such message is over its row.
 #[test]
-fn no_crate_has_more_messages_with_an_interpolation_between_backticks() -> Result<(), Box<dyn std::error::Error>> {
+fn no_crate_has_more_messages_with_an_interpolation_between_backticks()
+-> Result<(), Box<dyn std::error::Error>> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let crates = manifest.parent().ok_or("missing crates directory")?;
     let table = fs::read_to_string(manifest.join("tests/backticks.txt"))?;
     let mut allowed = BTreeMap::new();
     for row in table.lines().filter(|it| !it.starts_with('#') && !it.is_empty()) {
-        let (name, n) = row.split_once(' ').ok_or("expected a crate and its number in backticks.txt")?;
+        let (name, n) =
+            row.split_once(' ').ok_or("expected a crate and its number in backticks.txt")?;
         assert!(allowed.insert(name, n.parse::<u32>()?).is_none(), "duplicate row for {name}");
     }
     let mut wrong = Vec::new();
@@ -81,7 +88,9 @@ fn no_crate_has_more_messages_with_an_interpolation_between_backticks() -> Resul
                 "{name} has {found}, its row allows {row}. Use `blaze_report::say` with typed spans such as `Code(name).span()`."
             ));
         } else if found < row {
-            wrong.push(format!("{name} has {found} left, its row says {row}: lower the row in tests/backticks.txt"));
+            wrong.push(format!(
+                "{name} has {found} left, its row says {row}: lower the row in tests/backticks.txt"
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

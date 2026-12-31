@@ -13,8 +13,8 @@ use blaze_tier::sample::SampleEntry;
 
 use super::ring::Ring;
 use super::{
-    Bounds, CodeRange, FramePlant, Memory, Pace, Plan, Regs, Rotation, SampleError, Step, Stop, WORD_ALIGN,
-    capture_with,
+    Bounds, CodeRange, FramePlant, Memory, Pace, Plan, Regs, Rotation, SampleError, Step, Stop,
+    WORD_ALIGN, capture_with,
 };
 
 /// A thread's memory as the test models it: a value for every 8-aligned stack word and every code
@@ -142,7 +142,10 @@ fn the_frame_check_control_catches_a_check_of_fp_alone() {
         let config = Config::cases(512);
         blaze_sim::check(config.clone(), |tape| frame_case(tape, FramePlant::None));
         let verdict = blaze_sim::search(config, |tape| frame_case(tape, FramePlant::LowOnly));
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failure) if failure.failure.origin == blaze_sim::Origin::Oracle && failure.failure.text.contains("outside the stack bounds")), "unexpected verdict: {verdict:?}");
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failure) if failure.failure.origin == blaze_sim::Origin::Oracle && failure.failure.text.contains("outside the stack bounds")),
+            "unexpected verdict: {verdict:?}"
+        );
     };
 }
 
@@ -165,10 +168,14 @@ fn pace_case(tape: &Tape) -> Result<(), Broke> {
             Step::Done(Stop::Samples) if taken >= plan.max_samples => return Ok(()),
             Step::Done(Stop::Deadline) if now >= end => return Ok(()),
             Step::Done(stop) => {
-                return Err(Broke::Oracle(format!("stopped by {stop:?} at {now} with {taken} taken of {plan:?}")));
+                return Err(Broke::Oracle(format!(
+                    "stopped by {stop:?} at {now} with {taken} taken of {plan:?}"
+                )));
             }
             Step::Sleep { until_ns } if until_ns > now => now = until_ns,
-            Step::Sleep { until_ns } => return Err(Broke::Oracle(format!("a sleep until {until_ns} at {now}"))),
+            Step::Sleep { until_ns } => {
+                return Err(Broke::Oracle(format!("a sleep until {until_ns} at {now}")));
+            }
             Step::Sample { budget } => {
                 if now >= end {
                     return Err(Broke::Oracle(format!("a pass at {now}, past the deadline {end}")));
@@ -181,7 +188,9 @@ fn pace_case(tape: &Tape) -> Result<(), Broke> {
                 let count = tape.below(budget + 1, "count");
                 taken += count;
                 if taken > plan.max_samples {
-                    return Err(Broke::Oracle(format!("{taken} taken, past the maximum of {plan:?}")));
+                    return Err(Broke::Oracle(format!(
+                        "{taken} taken, past the maximum of {plan:?}"
+                    )));
                 }
                 pace.took(now, count);
                 now += tape.below(3 * plan.period_ns, "pass length");
@@ -241,7 +250,14 @@ fn the_rotation_samples_every_thread_in_turn() {
 #[test]
 fn the_ring_keeps_order_and_counts_what_it_drops() {
     let ring = Ring::try_new_in(3).expect("a ring of three");
-    let entry = |k: u64| SampleEntry { pc: k, lr: k, fp: k, frame_ret: k, word: u32::try_from(k).expect("small test word"), thread: 1 };
+    let entry = |k: u64| SampleEntry {
+        pc: k,
+        lr: k,
+        fp: k,
+        frame_ret: k,
+        word: u32::try_from(k).expect("small test word"),
+        thread: 1,
+    };
     for round in 0..5u64 {
         for k in 0..3 {
             assert!(ring.push(entry(round * 10 + k)), "room for entry {k} of round {round}");
@@ -253,7 +269,10 @@ fn the_ring_keeps_order_and_counts_what_it_drops() {
         assert_eq!(ring.pop(), None);
     }
     assert_eq!(ring.dropped(), 5);
-    assert_eq!(Ring::try_new_in(0).err(), Some(SampleError::Zero { what: "the sample ring's capacity" }));
+    assert_eq!(
+        Ring::try_new_in(0).err(),
+        Some(SampleError::Zero { what: "the sample ring's capacity" })
+    );
 }
 
 #[test]
@@ -261,19 +280,25 @@ fn drain_leaves_samples_published_by_its_callback_for_the_next_pass() {
     let ring = Ring::try_new_in(1).expect("one slot");
     let entry = || SampleEntry { pc: 1, lr: 0, fp: 0, frame_ret: 0, word: 0, thread: 1 };
     assert!(ring.push(entry()));
-    assert_eq!(ring.drain(|sample| {
-        assert_eq!(sample.pc, 1);
-        assert!(ring.push(SampleEntry { pc: 2, ..sample }));
-    }), 1);
+    assert_eq!(
+        ring.drain(|sample| {
+            assert_eq!(sample.pc, 1);
+            assert!(ring.push(SampleEntry { pc: 2, ..sample }));
+        }),
+        1
+    );
     assert_eq!(ring.pop().expect("next pass").pc, 2);
 
     let ring = Ring::try_new_in(2).expect("two slots");
     assert!(ring.push(entry()));
     assert!(ring.push(entry()));
-    assert_eq!(ring.drain(|sample| {
-        assert!(ring.pop().is_some());
-        assert!(ring.push(SampleEntry { pc: 3, ..sample }));
-    }), 1);
+    assert_eq!(
+        ring.drain(|sample| {
+            assert!(ring.pop().is_some());
+            assert!(ring.push(SampleEntry { pc: 3, ..sample }));
+        }),
+        1
+    );
     assert_eq!(ring.pop().expect("refill after nested pop").pc, 3);
 }
 
@@ -301,7 +326,10 @@ fn every_sampler_symbol_resolves() {
         // SAFETY: symbol accepts RTLD_DEFAULT and the static CStr is
         // NUL-terminated. Only the presence of the symbol is observed.
         let found = unsafe { dlsym(RTLD_DEFAULT, name.as_ptr()) };
-        assert!(!found.is_null(), "{name:?} is gone from this macOS; the sampler uses it for: {why}");
+        assert!(
+            !found.is_null(),
+            "{name:?} is gone from this macOS; the sampler uses it for: {why}"
+        );
     }
 }
 
@@ -384,7 +412,11 @@ fn macos_sampler_samples_a_running_thread_and_resumes_it() {
             std::thread::yield_now();
         }
         let plan = Plan { period_ns: 1_000_000, deadline_ns: 2_000_000_000, max_samples: 20 };
-        let summary = if ready { run(&threads, &ring, CodeRange::default(), plan, &Monotonic) } else { Err(SampleError::NotStarted) };
+        let summary = if ready {
+            run(&threads, &ring, CodeRange::default(), plan, &Monotonic)
+        } else {
+            Err(SampleError::NotStarted)
+        };
         let before = spins.load(Ordering::Relaxed);
         let mut moved = false;
         for _ in 0..10_000_000 {
@@ -398,12 +430,18 @@ fn macos_sampler_samples_a_running_thread_and_resumes_it() {
         worker.join().expect("the worker");
         assert!(ready, "the worker never registered");
         let summary = summary.expect("the sampler ran");
-        assert!(moved, "the sampled thread did not run after the sampler finished: it was left suspended");
+        assert!(
+            moved,
+            "the sampled thread did not run after the sampler finished: it was left suspended"
+        );
         let mut seen = 0u64;
         let mut framed = 0u64;
         ring.drain(|entry| {
             assert_eq!(entry.thread, 9, "an entry of another thread: {entry:?}");
-            assert_eq!(entry.word, 0, "a code word read outside placed code (none is placed): {entry:?}");
+            assert_eq!(
+                entry.word, 0,
+                "a code word read outside placed code (none is placed): {entry:?}"
+            );
             seen += 1;
             framed += u64::from(entry.frame_ret != 0);
         });
@@ -423,9 +461,9 @@ fn macos_sampler_samples_a_running_thread_and_resumes_it() {
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_timer_samples_its_own_thread() {
-    use rustix::time::{ClockId, clock_gettime};
-    use libc::SIGPROF;
     use super::linux::Table;
+    use libc::SIGPROF;
+    use rustix::time::{ClockId, clock_gettime};
 
     let plan = Plan { period_ns: 1_000_000, deadline_ns: 10_000_000_000, max_samples: 20 };
     let table = Table::try_new_in(4, 256, CodeRange::default(), plan, SIGPROF).expect("a table");
@@ -450,7 +488,10 @@ fn linux_timer_samples_its_own_thread() {
     for ring in table.rings() {
         ring.drain(|entry| {
             assert_eq!(entry.thread, 5, "an entry of another thread: {entry:?}");
-            assert!(entry.frame_ret == 0 || bounds.holds(entry.fp, 16), "a frame read outside the stack: {entry:?}");
+            assert!(
+                entry.frame_ret == 0 || bounds.holds(entry.fp, 16),
+                "a frame read outside the stack: {entry:?}"
+            );
             seen += 1;
         });
     }

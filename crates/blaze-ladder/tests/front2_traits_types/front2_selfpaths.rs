@@ -148,7 +148,10 @@ impl<V> Wrap<V> { fn d4(v: V) -> Self { Self(v) } }
 
 /// The free bodies that must check clean, each with what it proves.
 const FREE: [(&str, &str); 11] = [
-    ("c9", "(C) alloy's exact form: `type Token<'a> = <U as SolType>::Token<'a>;` beside `type RustType = Self;`"),
+    (
+        "c9",
+        "(C) alloy's exact form: `type Token<'a> = <U as SolType>::Token<'a>;` beside `type RustType = Self;`",
+    ),
     ("c7", "(C) `type R = Self;` beside a generic associated type (alloy's `type Token<'a>`)"),
     ("c8", "(C) `<K4 as Sv>::R` beside a generic associated type, as a parameter's type"),
     ("b5", "(B5) `X::A(1)`: a variant through a type alias, as an expression"),
@@ -184,10 +187,18 @@ const MEMBERS: [(&str, &str); 12] = [
 fn self_paths_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/slf/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "slf", dir: "/slf/", root: "/slf/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "slf",
+        dir: "/slf/",
+        root: "/slf/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -202,11 +213,16 @@ fn self_paths_through_front2() {
     let mut notes: Vec<String> = Vec::new();
     let mut bodies = Vec::new();
     for (name, proves) in FREE {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             notes.push(format!("{name}: no head: {e:?}"));
             failed.push(name.to_string());
@@ -229,7 +245,9 @@ fn self_paths_through_front2() {
             continue;
         }
         for (member, proves) in MEMBERS {
-            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else { continue };
+            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else {
+                continue;
+            };
             members += 1;
             match lower_member(&names, prepared, &mut front.keys, &mut store, mk) {
                 Ok(b) => bodies.push((format!("<{header}>::{member}"), b, proves)),
@@ -244,7 +262,15 @@ fn self_paths_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => clean.push(name.clone()),
             Ok(done) => {
@@ -263,5 +289,9 @@ fn self_paths_through_front2() {
     }
     notes.push(format!("clean: {clean:?}"));
     assert_eq!(members, MEMBERS.len(), "every impl member was found\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "bodies that must check clean did not: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "bodies that must check clean did not: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

@@ -75,7 +75,10 @@ fn is_joined_step(r: &BorrowRefused) -> bool {
 #[test]
 fn a_projection_tied_to_two_joined_positions_is_a_recorded_stricter_step() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/joined/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
@@ -93,11 +96,19 @@ fn a_projection_tied_to_two_joined_positions_is_a_recorded_stricter_step() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut check = |name: &str| {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            "fixture body",
+        );
         let (types, borrows) = world.check_borrows(BodyRef::Free(key));
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         let codes: Vec<&str> = borrows.findings.iter().map(|d| d.code).collect();
-        std::println!("{name}: codes {codes:?}, refused {:?}", borrows.refused.as_ref().map(|r| std::format!("{r}")));
+        std::println!(
+            "{name}: codes {codes:?}, refused {:?}",
+            borrows.refused.as_ref().map(|r| std::format!("{r}"))
+        );
         (codes, borrows.refused)
     };
 
@@ -108,16 +119,31 @@ fn a_projection_tied_to_two_joined_positions_is_a_recorded_stricter_step() {
 
     for n in ["two", "statics"] {
         let (codes, refused) = of(n);
-        assert!(codes.is_empty(), "ORACLE `{n}`: rustc accepts it; no finding may be reported: {codes:?} {refused:?}");
-        assert!(refused.as_ref().map_or(true, is_joined_step), "`{n}`: clean, or refused by the joined step only: {refused:?}");
+        assert!(
+            codes.is_empty(),
+            "ORACLE `{n}`: rustc accepts it; no finding may be reported: {codes:?} {refused:?}"
+        );
+        assert!(
+            refused.as_ref().map_or(true, is_joined_step),
+            "`{n}`: clean, or refused by the joined step only: {refused:?}"
+        );
     }
 
     let (codes, refused) = of("one");
-    assert!(codes.is_empty() && refused.is_none(), "TWIN `one`: one joined position takes no stricter step and checks clean: {codes:?} {refused:?}");
+    assert!(
+        codes.is_empty() && refused.is_none(),
+        "TWIN `one`: one joined position takes no stricter step and checks clean: {codes:?} {refused:?}"
+    );
 
     let (codes, refused) = of("escapes");
-    assert!(!codes.is_empty() || refused.as_ref().is_some_and(is_joined_step), "TWIN `escapes`: rustc refuses it; it must not check clean: {codes:?} {refused:?}");
+    assert!(
+        !codes.is_empty() || refused.as_ref().is_some_and(is_joined_step),
+        "TWIN `escapes`: rustc refuses it; it must not check clean: {codes:?} {refused:?}"
+    );
 
     let (codes, refused) = of("moved");
-    assert!(codes.contains(&"E0382"), "TWIN `moved`: the move finding stands beside the step: {codes:?} {refused:?}");
+    assert!(
+        codes.contains(&"E0382"),
+        "TWIN `moved`: the move finding stands beside the step: {codes:?} {refused:?}"
+    );
 }

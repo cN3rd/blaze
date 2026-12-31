@@ -6,10 +6,8 @@
 //! -> `blaze_export::export_records_par(..., Platform::LinuxX86_64, ...)`
 //! -> `blaze_export::check::elf_x86_64` structural verification + determinism.
 
-
 mod common;
 
-use common::guard_bytes;
 use blaze_code::record::Symbol;
 use blaze_emit::opt::Optimizer;
 use blaze_export::{
@@ -22,9 +20,10 @@ use blaze_lir::func::{BlockKind, Conv, RefKind};
 use blaze_lir::op::Op;
 use blaze_lir::ty::Ty;
 use blaze_lir::verify::verify;
-use std::vec::Vec;
 use blaze_tier::record::{BasicDeclares, RelocKind, declare, encoded, read, seal};
 use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RoutinePlaces, Tier as TierTrait};
+use common::guard_bytes;
+use std::vec::Vec;
 
 struct TestNames {
     add_sym: Symbol,
@@ -93,7 +92,9 @@ fn x86_64_lir_optimizer_to_elf64_export_end_to_end() -> common::TestResult<()> {
 
     // 3. Emit both DirectBl (`Pc32`) and GotSlot (`GotPc32`, relaxed in place by `export_optimized`)
     //    using the real x86-64 `Optimizer` backend, then seal -> encode -> read -> export -> check.
-    for (mode, tier) in [("for_export", Optimizer::for_export()), ("standalone", Optimizer::standalone())] {
+    for (mode, tier) in
+        [("for_export", Optimizer::for_export()), ("standalone", Optimizer::standalone())]
+    {
         let mut emitted_add = tier.emit(add_verified, &names, linux_x64)?;
         assert!(!emitted_add.code.is_empty(), "{mode}: add_one code must be non-empty");
         declare(&mut emitted_add, &BasicDeclares)?;
@@ -101,7 +102,10 @@ fn x86_64_lir_optimizer_to_elf64_export_end_to_end() -> common::TestResult<()> {
 
         let mut emitted_main = tier.emit(main_verified, &names, linux_x64)?;
         assert!(!emitted_main.code.is_empty(), "{mode}: main code must be non-empty");
-        assert!(emitted_main.relocs.len() >= 2, "{mode}: main must emit relocs for add_one and exit");
+        assert!(
+            emitted_main.relocs.len() >= 2,
+            "{mode}: main must emit relocs for add_one and exit"
+        );
         if mode == "for_export" {
             assert!(
                 emitted_main.relocs.iter().all(|r| r.kind == RelocKind::Pc32),
@@ -117,8 +121,16 @@ fn x86_64_lir_optimizer_to_elf64_export_end_to_end() -> common::TestResult<()> {
         let main_bytes = encoded(&seal(emitted_main)?);
 
         let funcs = [
-            RecordFunction { symbol: main_sym, record: read(main_bytes.as_slice())?, tier: ExportTier::Optimized },
-            RecordFunction { symbol: add_sym, record: read(add_bytes.as_slice())?, tier: ExportTier::Optimized },
+            RecordFunction {
+                symbol: main_sym,
+                record: read(main_bytes.as_slice())?,
+                tier: ExportTier::Optimized,
+            },
+            RecordFunction {
+                symbol: add_sym,
+                record: read(add_bytes.as_slice())?,
+                tier: ExportTier::Optimized,
+            },
         ];
         let funcs_rev = [funcs[1], funcs[0]];
         let prog = RecordsProgramIn {
@@ -142,18 +154,40 @@ fn x86_64_lir_optimizer_to_elf64_export_end_to_end() -> common::TestResult<()> {
         let mut elf_a = guard_bytes(Vec::new());
         let mut elf_b = guard_bytes(Vec::new());
         let mut elf_c = guard_bytes(Vec::new());
-        let (summary, _) = { export_records_par(&prog, Platform::LinuxX86_64, &mut elf_a, &SequentialExportRunner) }?;
-        ({ export_records_par(&prog, Platform::LinuxX86_64, &mut elf_b, &SequentialExportRunner) })?;
-        ({ export_records_par(&prog_rev, Platform::LinuxX86_64, &mut elf_c, &SequentialExportRunner) })?;
+        let (summary, _) = {
+            export_records_par(&prog, Platform::LinuxX86_64, &mut elf_a, &SequentialExportRunner)
+        }?;
+        ({
+            export_records_par(&prog, Platform::LinuxX86_64, &mut elf_b, &SequentialExportRunner)
+        })?;
+        ({
+            export_records_par(
+                &prog_rev,
+                Platform::LinuxX86_64,
+                &mut elf_c,
+                &SequentialExportRunner,
+            )
+        })?;
 
-        assert_eq!(elf_a.as_slice(), elf_b.as_slice(), "{mode}: x86-64 ELF64 export must be deterministic");
-        assert_eq!(elf_a.as_slice(), elf_c.as_slice(), "{mode}: x86-64 ELF64 export must be order-independent");
+        assert_eq!(
+            elf_a.as_slice(),
+            elf_b.as_slice(),
+            "{mode}: x86-64 ELF64 export must be deterministic"
+        );
+        assert_eq!(
+            elf_a.as_slice(),
+            elf_c.as_slice(),
+            "{mode}: x86-64 ELF64 export must be order-independent"
+        );
         assert_eq!(summary.platform, Platform::LinuxX86_64);
         assert_eq!(summary.optimized, 2);
 
         let facts = check::elf_x86_64(&elf_a)?;
         assert_eq!(facts.machine, elf::EM_X86_64);
-        assert_eq!(facts.binds, 2, "{mode}: must bind __libc_start_main and exit via R_X86_64_GLOB_DAT");
+        assert_eq!(
+            facts.binds, 2,
+            "{mode}: must bind __libc_start_main and exit via R_X86_64_GLOB_DAT"
+        );
     }
     Ok(())
 }

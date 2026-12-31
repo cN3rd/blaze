@@ -420,7 +420,6 @@ impl Variance {
             (Variance::Bivariant, _) => Variance::Bivariant,
         }
     }
-
 }
 
 /// An inference variable of a type.

@@ -1,9 +1,8 @@
 //! Rows of bits in one flat array (or compact sparse word slab above the dense cap): the one set
 //! structure of every dataflow here.
 
-
-use std::vec::Vec;
 use crate::flow::{Block, Flow};
+use std::vec::Vec;
 
 /// Maximum dense table size in `u64` words before [`BlockBits`] switches to sparse row storage
 /// (`524_288 * 8 B = 4 MiB` per table).
@@ -30,11 +29,7 @@ fn word_mask(cols: usize, words: usize, w: usize) -> u64 {
         u64::MAX
     } else {
         let rem = cols % 64;
-        if rem == 0 {
-            if cols == 0 { 0 } else { u64::MAX }
-        } else {
-            (1u64 << rem) - 1
-        }
+        if rem == 0 { if cols == 0 { 0 } else { u64::MAX } } else { (1u64 << rem) - 1 }
     }
 }
 
@@ -246,11 +241,7 @@ impl BlockBits {
         let start = self.sparse_idx.len();
         self.sparse_idx.resize(start + new_cap, 0);
         self.sparse_val.resize(start + new_cap, 0);
-        self.spans[r] = RowSpan {
-            start,
-            len: new_len,
-            cap: new_cap,
-        };
+        self.spans[r] = RowSpan { start, len: new_len, cap: new_cap };
         start
     }
 
@@ -379,7 +370,8 @@ impl BlockBits {
                     j -= 1;
                 } else {
                     self.sparse_idx[old_start + out] = di;
-                    self.sparse_val[old_start + out] = self.sparse_val[old_start + i - 1] | src_val[j - 1];
+                    self.sparse_val[old_start + out] =
+                        self.sparse_val[old_start + i - 1] | src_val[j - 1];
                     i -= 1;
                     j -= 1;
                 }
@@ -463,7 +455,9 @@ impl BlockBits {
             return false;
         }
         if !self.sparse {
-            self.data.get(b.index() * self.words + c / 64).map_or(false, |w| (w >> (c % 64)) & 1 == 1)
+            self.data
+                .get(b.index() * self.words + c / 64)
+                .map_or(false, |w| (w >> (c % 64)) & 1 == 1)
         } else {
             let w = self.sparse_word(b.index(), c / 64);
             let stored = ((w >> (c % 64)) & 1) == 1;
@@ -632,14 +626,24 @@ impl BlockBits {
 
     /// `row(b) |= (src_idx, src_val)` on a non-inverted sparse [`BlockBits`].
     #[inline]
-    pub(crate) fn union_sparse_slice(&mut self, b: Block, src_idx: &[usize], src_val: &[u64]) -> bool {
+    pub(crate) fn union_sparse_slice(
+        &mut self,
+        b: Block,
+        src_idx: &[usize],
+        src_val: &[u64],
+    ) -> bool {
         debug_assert!(self.sparse && !self.inverted);
         self.union_stored_slice(b.index(), src_idx, src_val)
     }
 
     /// `row(b) &= (src_idx, src_val)` on a non-inverted sparse [`BlockBits`].
     #[inline]
-    pub(crate) fn intersect_sparse_slice(&mut self, b: Block, src_idx: &[usize], src_val: &[u64]) -> bool {
+    pub(crate) fn intersect_sparse_slice(
+        &mut self,
+        b: Block,
+        src_idx: &[usize],
+        src_val: &[u64],
+    ) -> bool {
         debug_assert!(self.sparse && !self.inverted);
         self.intersect_stored_slice(b.index(), src_idx, src_val)
     }
@@ -968,7 +972,8 @@ impl BlockBits {
             };
 
             // Pass 1: detect growth and merged length without allocating.
-            let (mut i, mut ia, mut ib, mut new_len, mut grew) = (0usize, 0usize, 0usize, 0usize, false);
+            let (mut i, mut ia, mut ib, mut new_len, mut grew) =
+                (0usize, 0usize, 0usize, 0usize, false);
             let mut cur_m = next_masked(&mut ia, &mut ib);
             while i < old_len {
                 let Some((wm, vm)) = cur_m else { break };
@@ -1384,7 +1389,6 @@ mod tests {
 
     #[test]
     fn block_bits_operations() {
-
         let empty = BlockBits::empty();
         assert_eq!(empty.words(), 0);
         assert!(!empty.get(Block(0), 0));
@@ -1399,11 +1403,8 @@ mod tests {
         let flow = crate::must_ok(b.finish(), "well-formed flow");
 
         for sparse in [false, true] {
-            let mut bits = if sparse {
-                BlockBits::new_sparse(&flow, 70)
-            } else {
-                BlockBits::new(&flow, 70)
-            };
+            let mut bits =
+                if sparse { BlockBits::new_sparse(&flow, 70) } else { BlockBits::new(&flow, 70) };
             assert_eq!(bits.is_sparse(), sparse);
             assert_eq!(bits.words(), 2);
             assert!(!bits.row_is_nonempty(bb0));
@@ -1436,11 +1437,8 @@ mod tests {
             assert!(ones.get(bb0, 0) && ones.get(bb0, 69) && !ones.get(bb0, 70));
             ones.clear(bb0, 3);
             assert!(!ones.get(bb0, 3) && ones.get(bb0, 67));
-            let mut dst = if sparse {
-                BlockBits::new_sparse(&flow, 70)
-            } else {
-                BlockBits::new(&flow, 70)
-            };
+            let mut dst =
+                if sparse { BlockBits::new_sparse(&flow, 70) } else { BlockBits::new(&flow, 70) };
             assert!(dst.union_and_from(bb1, &bits, bb0, &ones, bb0));
             assert!(!dst.union_and_from(bb1, &bits, bb0, &ones, bb0));
             assert!(!dst.get(bb1, 3) && dst.get(bb1, 67));
@@ -1459,7 +1457,8 @@ mod tests {
         const N_BLOCKS: usize = 4_000;
         const N_COLS: usize = 10_000;
         let mut b = FlowBuilder::new(1, 0);
-        let bbs = { let mut blocks = std::vec::Vec::with_capacity(N_BLOCKS);
+        let bbs = {
+            let mut blocks = std::vec::Vec::with_capacity(N_BLOCKS);
             for _ in 0..N_BLOCKS {
                 blocks.push(b.block());
             }

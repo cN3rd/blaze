@@ -10,7 +10,8 @@ use blaze_sim::Tape;
 use std::vec::Vec;
 
 fn mmap(name: &str, bytes: &[u8]) -> blaze_core::Mapping {
-    let path = std::env::temp_dir().join(format!("blaze-cas-frontier-{name}-{}", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("blaze-cas-frontier-{name}-{}", std::process::id()));
     must_ok(std::fs::write(&path, bytes), "write filter bytes");
     let mapped = blaze_core::Mapping::map_file(&path);
     must_ok(std::fs::remove_file(&path), "unlink filter file");
@@ -106,23 +107,40 @@ fn ribbon_size_and_false_positive_rate() {
         for (width, limit, bloom_bits) in [(Width::Eight, 8.3, 12.0), (Width::Ten, 10.4, 15.0)] {
             let empty = must_some(RibbonFilter::build(&[], width, &frame), "build empty Ribbon");
             assert!(!empty.as_ref().may_contain(&keys[0]));
-            let repeated = must_some(RibbonFilter::build(&[keys[0]; 2], width, &frame), "build Ribbon with duplicates");
+            let repeated = must_some(
+                RibbonFilter::build(&[keys[0]; 2], width, &frame),
+                "build Ribbon with duplicates",
+            );
             assert!(repeated.as_ref().may_contain(&keys[0]));
             let filter = must_some(RibbonFilter::build(&keys, width, &frame), "build Ribbon");
             let mapped = mmap("ribbon", filter.as_bytes());
-            assert!(RibbonFilterRef::from_bytes(&mapped.bytes()[..mapped.bytes().len() - 1]).is_none());
-            let view = must_some(RibbonFilterRef::from_bytes(mapped.bytes()), "borrow mapped Ribbon bytes");
+            assert!(
+                RibbonFilterRef::from_bytes(&mapped.bytes()[..mapped.bytes().len() - 1]).is_none()
+            );
+            let view = must_some(
+                RibbonFilterRef::from_bytes(mapped.bytes()),
+                "borrow mapped Ribbon bytes",
+            );
             assert!(keys.iter().all(|key| view.may_contain(key)));
             let positives = negatives.iter().filter(|key| view.may_contain(key)).count();
             let bits = f64::from(must_ok(u32::try_from(filter.as_bytes().len() * 8), "bit count"))
                 / f64::from(must_ok(u32::try_from(keys.len()), "key count"));
-            let expected = f64::from(must_ok(u32::try_from(negatives.len()), "negative count")) / f64::from(1u16 << width.bits());
+            let expected = f64::from(must_ok(u32::try_from(negatives.len()), "negative count"))
+                / f64::from(1u16 << width.bits());
             let reduction = 1.0 - bits * core::f64::consts::LN_2 / f64::from(width.bits());
-            println!("Ribbon r={} bits/key={bits:.4}, false positives={positives}/{}, Bloom reduction={:.3}%", width.bits(), negatives.len(), 100.0 * reduction);
+            println!(
+                "Ribbon r={} bits/key={bits:.4}, false positives={positives}/{}, Bloom reduction={:.3}%",
+                width.bits(),
+                negatives.len(),
+                100.0 * reduction
+            );
             assert!(bits <= limit);
             assert!(reduction >= 0.28);
             assert!(1.0 - bits / bloom_bits >= 0.30);
-            assert!((f64::from(must_ok(u32::try_from(positives), "positive count")) - expected).abs() <= 4.0 * expected.sqrt());
+            assert!(
+                (f64::from(must_ok(u32::try_from(positives), "positive count")) - expected).abs()
+                    <= 4.0 * expected.sqrt()
+            );
         }
     }
 }
@@ -183,7 +201,8 @@ fn ptrhash_round_trip_is_bijective() {
             let hash = must_some(PtrHash::build(&keys[..n], &frame), "build PtrHash");
             let mapped = mmap("ptrhash", hash.as_bytes());
             assert!(PtrHashRef::from_bytes(&mapped.bytes()[..mapped.bytes().len() - 1]).is_none());
-            let view = must_some(PtrHashRef::from_bytes(mapped.bytes()), "borrow mapped PtrHash bytes");
+            let view =
+                must_some(PtrHashRef::from_bytes(mapped.bytes()), "borrow mapped PtrHash bytes");
             let mut legacy = <[_]>::to_vec(hash.as_bytes());
             legacy[7] = 0;
             assert!(PtrHashRef::from_bytes(&legacy).is_none());

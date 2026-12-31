@@ -27,7 +27,6 @@
 //! `test test_loop::tests::control_a_kept_failure_is_caught ... ok`,
 //! `test test_loop::tests::control_a_pass_for_a_test_not_run_is_caught ... ok`.
 
-
 use blaze_run::guarded::GuardedVec;
 use blaze_run::plan::{Address, Config, Exit, Filter, Ignored, Ran};
 use blaze_run::postings::{Ask, FnName};
@@ -36,7 +35,10 @@ use blaze_run::result::{self, AtAddress, Captured, Slot, Verdict};
 use blaze_run::{CheckoutKey, Nanos, TestId};
 use blaze_sim::{Broke, Config as SimConfig, Tape, check};
 
-use super::{CannotRun, Detail, Effect, Event, LoopConfig, LoopError, Plant, Status, SuiteId, TestEnded, TestLoop};
+use super::{
+    CannotRun, Detail, Effect, Event, LoopConfig, LoopError, Plant, Status, SuiteId, TestEnded,
+    TestLoop,
+};
 
 const TESTS: usize = 10;
 const FNS: usize = 6;
@@ -94,7 +96,10 @@ fn tests_record<'a>(storage: &'a blaze_scope::resolve::ScopeStorage<'_>) -> &'a 
         let mut spans = [(0u32, 0u32); TESTS];
         for (i, span) in spans.iter_mut().enumerate() {
             let path = format!("m::t{i}");
-            *span = (u32::try_from(strings.len()).expect("fixture size fits u32"), u32::try_from(path.len()).expect("fixture size fits u32"));
+            *span = (
+                u32::try_from(strings.len()).expect("fixture size fits u32"),
+                u32::try_from(path.len()).expect("fixture size fits u32"),
+            );
             strings.extend_from_slice(path.as_bytes());
         }
         let mut out = std::vec::Vec::new();
@@ -170,7 +175,11 @@ impl World {
             match result::open(bytes) {
                 Ok(Verdict::Pass(pass)) => at.pass = Some(pass),
                 Ok(Verdict::Fail(failure)) => at.failure = Some(failure),
-                Err(error) => return Err(Broke::Harness(format!("a filed result record does not open: {error}"))),
+                Err(error) => {
+                    return Err(Broke::Harness(format!(
+                        "a filed result record does not open: {error}"
+                    )));
+                }
             }
         }
         Ok(at)
@@ -216,7 +225,16 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
     let skip: [&str; 0] = [];
     let width = 1 + u32::try_from(tape.index(4, "width")).expect("fixture size fits u32");
     let config = LoopConfig {
-        plan: Config { width, deadline: DEADLINE, run_all: false, ignored: Ignored::Skip, benches: false, filter: Filter::All, skip: &skip, fail_fast: blaze_run::plan::FailFast::Off },
+        plan: Config {
+            width,
+            deadline: DEADLINE,
+            run_all: false,
+            ignored: Ignored::Skip,
+            benches: false,
+            filter: Filter::All,
+            skip: &skip,
+            fail_fast: blaze_run::plan::FailFast::Off,
+        },
         style: Style::text(80, false),
         output: crate::test_args::OutputMode::Quiet,
         list: false,
@@ -234,7 +252,15 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
         not_run: Vec::new(),
         flaky: Vec::new(),
         text: Vec::new(),
-        status: Status { execution: Default::default(), passed: 0, failed: 0, ignored: 0, not_run: 0, check_errors: 0, matched_none: false },
+        status: Status {
+            execution: Default::default(),
+            passed: 0,
+            failed: 0,
+            ignored: 0,
+            not_run: 0,
+            check_errors: 0,
+            matched_none: false,
+        },
     };
     let mut status = None;
     {
@@ -243,7 +269,9 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
         let mut out: Vec<Effect> = Vec::new();
         machine.begin(&mut out).map_err(harness)?;
         let mut inbox = Vec::new();
-        {  inbox.push(Pending::Checked) };
+        {
+            inbox.push(Pending::Checked)
+        };
         // (test, started, ends; `None`: it never ends by itself)
         let mut running = Vec::new();
         let mut now = Nanos(0);
@@ -257,36 +285,56 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
             effects.reverse();
             while let Some(effect) = effects.pop() {
                 match effect {
-                    Effect::Open { .. } => {  inbox.push(Pending::Opened) },
-                    Effect::Moved { .. } => {  inbox.push(Pending::Moved) },
-                    Effect::Look { test, .. } => {  inbox.push(Pending::Looked(index_of(test))) },
+                    Effect::Open { .. } => inbox.push(Pending::Opened),
+                    Effect::Moved { .. } => inbox.push(Pending::Moved),
+                    Effect::Look { test, .. } => inbox.push(Pending::Looked(index_of(test))),
                     Effect::Run { test, .. } => {
                         let i = index_of(test);
-                        {  seen.runs.push(i) };
+                        {
+                            seen.runs.push(i)
+                        };
                         if !world.runnable {
-                            {  inbox.push(Pending::CannotRun(i)) };
+                            {
+                                inbox.push(Pending::CannotRun(i))
+                            };
                         } else if world.unbuilt == Some(i) {
-                            {  inbox.push(Pending::CannotBuild(i)) };
+                            {
+                                inbox.push(Pending::CannotBuild(i))
+                            };
                         } else if world.hang == Some(i) {
-                            {  running.push((i, now, None)) };
+                            {
+                                running.push((i, now, None))
+                            };
                         } else {
-                            let micros = 1_000 * (1 + u64::try_from(tape.index(5, "duration")).expect("fixture duration fits u64"));
-                            {  running.push((i, now, Some(now.after(Nanos(micros * 1_000))))) };
+                            let micros = 1_000
+                                * (1 + u64::try_from(tape.index(5, "duration"))
+                                    .expect("fixture duration fits u64"));
+                            {
+                                running.push((i, now, Some(now.after(Nanos(micros * 1_000)))))
+                            };
                         }
                     }
                     Effect::Kill { test, .. } => {
                         let i = index_of(test);
                         let Some(at) = running.iter().position(|run| run.0 == i) else {
-                            return Err(Broke::Harness(format!("a kill of m::t{i}, which is not running")));
+                            return Err(Broke::Harness(format!(
+                                "a kill of m::t{i}, which is not running"
+                            )));
                         };
                         running[at] = running[running.len() - 1];
                         running.pop();
-                        {  seen.killed.push(i) };
-                        {  inbox.push(Pending::Killed(i)) };
+                        {
+                            seen.killed.push(i)
+                        };
+                        {
+                            inbox.push(Pending::Killed(i))
+                        };
                     }
-                    Effect::File { address, slot, bytes, .. } => {  world.store.push((address, slot, bytes)) },
-                    Effect::Flaky { finding, .. } => {  seen.flaky.push(finding.flaky.test) },
-                    Effect::Print { text } => {  seen.text.extend_from_slice(&text) },
+                    Effect::File { address, slot, bytes, .. } => {
+                        world.store.push((address, slot, bytes))
+                    }
+                    Effect::Flaky { finding, .. } => seen.flaky.push(finding.flaky.test),
+                    Effect::Print { text } => seen.text.extend_from_slice(&text),
                     Effect::WriteHead { bytes, .. } => new_head = Some(bytes),
                     Effect::WritePostings { bytes, .. } => new_postings = Some(bytes),
                     Effect::Done { status: done } => status = Some(done),
@@ -317,29 +365,55 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         let mut moved = Vec::new();
                         for f in 0..FNS {
                             if world.versions[f] != world.seen[f] {
-                                {  moved.push(Ask::Fn(function(f))) };
+                                {
+                                    moved.push(Ask::Fn(function(f)))
+                                };
                             }
                         }
-                        machine.step(Event::Moved { suite: SuiteId(0), moved: &moved }, now, &mut out).map_err(harness)?;
+                        machine
+                            .step(Event::Moved { suite: SuiteId(0), moved: &moved }, now, &mut out)
+                            .map_err(harness)?;
                     }
                     Pending::Looked(i) => {
                         let found = world.held(address(i, &world.versions))?.pass.is_some();
-                        machine.step(Event::Looked { test: id(i), found }, now, &mut out).map_err(harness)?;
+                        machine
+                            .step(Event::Looked { test: id(i), found }, now, &mut out)
+                            .map_err(harness)?;
                     }
                     Pending::CannotRun(i) => {
-                        {  seen.not_run.push(i) };
-                        machine.step(Event::CannotRun { test: id(i), why: CannotRun::BodiesNotBuilt }, now, &mut out).map_err(harness)?;
+                        {
+                            seen.not_run.push(i)
+                        };
+                        machine
+                            .step(
+                                Event::CannotRun { test: id(i), why: CannotRun::BodiesNotBuilt },
+                                now,
+                                &mut out,
+                            )
+                            .map_err(harness)?;
                     }
                     Pending::CannotBuild(i) => {
-                        {  seen.not_run.push(i) };
+                        {
+                            seen.not_run.push(i)
+                        };
                         let why = crate::test_drive::refusal_tests::missing_code();
                         let why = crate::test_drive::NotRunCause::Code(&why);
-                        machine.step(Event::NotRun { suite: SuiteId(0), test: id(i), why }, now, &mut out).map_err(harness)?;
+                        machine
+                            .step(
+                                Event::NotRun { suite: SuiteId(0), test: id(i), why },
+                                now,
+                                &mut out,
+                            )
+                            .map_err(harness)?;
                     }
                     Pending::Killed(i) => {
                         let ended = TestEnded {
                             test: id(i),
-                            ran: Ran { exit: Exit::Killed, keep: Ok(()), micros: DEADLINE.0 / 1_000 },
+                            ran: Ran {
+                                exit: Exit::Killed,
+                                keep: Ok(()),
+                                micros: DEADLINE.0 / 1_000,
+                            },
                             detail: Detail::NONE,
                             asks: &[],
                             reads: &[],
@@ -350,7 +424,9 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                         machine.step(Event::Ended(ended), now, &mut out).map_err(harness)?;
                     }
                     Pending::Checked => {
-                        machine.step(Event::Checked { errors: world.check_errors }, now, &mut out).map_err(harness)?;
+                        machine
+                            .step(Event::Checked { errors: world.check_errors }, now, &mut out)
+                            .map_err(harness)?;
                     }
                 }
                 continue;
@@ -373,7 +449,9 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                     running[k] = running[running.len() - 1];
                     running.pop();
                     now = end;
-                    {  seen.ended.push(i) };
+                    {
+                        seen.ended.push(i)
+                    };
                     let [a, b] = asks_of(i);
                     let asks = [Ask::Fn(function(a)), Ask::Fn(function(b))];
                     let exit = match world.fail == Some(i) {
@@ -398,7 +476,11 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
                     now = deadline;
                     machine.step(Event::Tick, now, &mut out).map_err(harness)?;
                 }
-                (_, None) => return Err(Broke::Harness("the loop waits for nothing, runs nothing and gave no status".into())),
+                (_, None) => {
+                    return Err(Broke::Harness(
+                        "the loop waits for nothing, runs nothing and gave no status".into(),
+                    ));
+                }
             }
         }
     }
@@ -409,7 +491,15 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
         world.head = head;
     }
     world.postings = new_postings.or(postings);
-    seen.status = status.unwrap_or(Status { execution: Default::default(), passed: 0, failed: 0, ignored: 0, not_run: 0, check_errors: 0, matched_none: false });
+    seen.status = status.unwrap_or(Status {
+        execution: Default::default(),
+        passed: 0,
+        failed: 0,
+        ignored: 0,
+        not_run: 0,
+        check_errors: 0,
+        matched_none: false,
+    });
     Ok(seen)
 }
 
@@ -417,14 +507,22 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
 fn asked_exactly(seen: &Seen, want: &[usize], says: &str) -> Result<(), Broke> {
     let (got, want) = (sorted(&seen.runs), sorted(want));
     if got.as_slice() != want.as_slice() {
-        return Err(Broke::Oracle(format!("{says}: asked {:?}, want exactly {:?}\n{}", got.as_slice(), want.as_slice(), seen.text())));
+        return Err(Broke::Oracle(format!(
+            "{says}: asked {:?}, want exactly {:?}\n{}",
+            got.as_slice(),
+            want.as_slice(),
+            seen.text()
+        )));
     }
     Ok(())
 }
 
 fn says(seen: &Seen, words: &str, claim: &str) -> Result<(), Broke> {
     if !seen.text().contains(words) {
-        return Err(Broke::Oracle(format!("{claim}: the output does not say `{words}`:\n{}", seen.text())));
+        return Err(Broke::Oracle(format!(
+            "{claim}: the output does not say `{words}`:\n{}",
+            seen.text()
+        )));
     }
     Ok(())
 }
@@ -438,7 +536,10 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let first = request(tape, &mut world, plant)?;
     asked_exactly(&first, &all, "the first run")?;
     if !first.status.passed() {
-        return Err(Broke::Oracle(format!("ten passes and a clean check, yet the status is {:?}", first.status)));
+        return Err(Broke::Oracle(format!(
+            "ten passes and a clean check, yet the status is {:?}",
+            first.status
+        )));
     }
 
     // (ii) Nothing moved: none is asked; ten reused.
@@ -457,17 +558,31 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     asked_exactly(&third, &moved, &format!("function {f} moved: the tests whose asks hold it"))?;
     says(&third, &format!("FAILED m::t{bad} after"), "a failure is printed as it ends")?;
     if third.status.passed() || third.status.failed != 1 {
-        return Err(Broke::Oracle(format!("m::t{bad} failed, yet the status is {:?}", third.status)));
+        return Err(Broke::Oracle(format!(
+            "m::t{bad} failed, yet the status is {:?}",
+            third.status
+        )));
     }
 
     // (iv) Nothing moved: the failed test is asked again. (v) It passes at the same address.
     world.fail = None;
     let fourth = request(tape, &mut world, plant)?;
-    asked_exactly(&fourth, &[bad], &format!("a failing test was not asked again (m::t{bad} failed and nothing moved)"))?;
+    asked_exactly(
+        &fourth,
+        &[bad],
+        &format!("a failing test was not asked again (m::t{bad} failed and nothing moved)"),
+    )?;
     if fourth.flaky.as_slice() != [id(bad)] {
-        return Err(Broke::Oracle(format!("flaky: want one finding naming m::t{bad}, got {:?}", fourth.flaky.as_slice())));
+        return Err(Broke::Oracle(format!(
+            "flaky: want one finding naming m::t{bad}, got {:?}",
+            fourth.flaky.as_slice()
+        )));
     }
-    says(&fourth, &format!("FLAKY m::t{bad}: passed on checkout"), "the flaky finding is in the summary")?;
+    says(
+        &fourth,
+        &format!("FLAKY m::t{bad}: passed on checkout"),
+        "the flaky finding is in the summary",
+    )?;
 
     // (vi) A test past its deadline fails naming it; the others go on.
     let g_moved = tape.index(FNS, "the second moved function");
@@ -478,21 +593,32 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let fifth = request(tape, &mut world, plant)?;
     asked_exactly(&fifth, &moved, &format!("function {g_moved} moved"))?;
     if fifth.killed.as_slice() != [hung] {
-        return Err(Broke::Oracle(format!("the deadline: want m::t{hung} killed alone, got {:?}", fifth.killed.as_slice())));
+        return Err(Broke::Oracle(format!(
+            "the deadline: want m::t{hung} killed alone, got {:?}",
+            fifth.killed.as_slice()
+        )));
     }
     let mut others = Vec::new();
     for i in moved.iter() {
         if *i != hung {
-            {  others.push(*i) };
+            {
+                others.push(*i)
+            };
         }
     }
     if sorted(&fifth.ended).as_slice() != others.as_slice() {
-        return Err(Broke::Oracle(format!("past m::t{hung}'s deadline the others did not all end: {:?}", fifth.ended.as_slice())));
+        return Err(Broke::Oracle(format!(
+            "past m::t{hung}'s deadline the others did not all end: {:?}",
+            fifth.ended.as_slice()
+        )));
     }
     says(&fifth, &format!("FAILED m::t{hung} after"), "a timed-out test is a failure")?;
     says(&fifth, "was killed past its deadline", "a timed-out test names its deadline")?;
     if fifth.status.failed != 1 {
-        return Err(Broke::Oracle(format!("one test timed out, yet the status is {:?}", fifth.status)));
+        return Err(Broke::Oracle(format!(
+            "one test timed out, yet the status is {:?}",
+            fifth.status
+        )));
     }
     world.hang = None;
 
@@ -502,7 +628,9 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     world.versions[k] += 1;
     let mut wanted = holders(k);
     if !wanted.contains(&hung) {
-        {  wanted.push(hung); }
+        {
+            wanted.push(hung);
+        }
     }
     let sixth = request(tape, &mut world, plant)?;
     asked_exactly(&sixth, &wanted, "the tests asked while nothing builds")?;
@@ -520,7 +648,10 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     }
     for i in wanted.iter() {
         if !sixth.text().contains(&format!("NOT RUN m::t{i}: cannot be run yet: ")) {
-            return Err(Broke::Oracle(format!("printed a pass for a test that cannot be run yet: no NOT RUN line for m::t{i}:\n{}", sixth.text())));
+            return Err(Broke::Oracle(format!(
+                "printed a pass for a test that cannot be run yet: no NOT RUN line for m::t{i}:\n{}",
+                sixth.text()
+            )));
         }
     }
 
@@ -530,10 +661,15 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let seventh = request(tape, &mut world, plant)?;
     asked_exactly(&seventh, &wanted, "a test that could not be run was not asked again")?;
     if seventh.status.passed() != (world.check_errors == 0) {
-        return Err(Broke::Oracle(format!("the check found {} errors, and the status is {:?}", world.check_errors, seventh.status)));
+        return Err(Broke::Oracle(format!(
+            "the check found {} errors, and the status is {:?}",
+            world.check_errors, seventh.status
+        )));
     }
     if world.check_errors > 0 {
-        if seventh.text().contains("test result: ok") || !seventh.text().contains("test result: FAILED.") {
+        if seventh.text().contains("test result: ok")
+            || !seventh.text().contains("test result: FAILED.")
+        {
             return Err(Broke::Oracle(format!(
                 "the check found {} errors, yet the summary did not say FAILED:\n{}",
                 world.check_errors,
@@ -541,7 +677,10 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             )));
         }
     } else if !seventh.text().contains("test result: ok.") {
-        return Err(Broke::Oracle(format!("clean check did not print test result: ok.:\n{}", seventh.text())));
+        return Err(Broke::Oracle(format!(
+            "clean check did not print test result: ok.:\n{}",
+            seventh.text()
+        )));
     }
     Ok(())
 }
@@ -583,15 +722,20 @@ fn control_a_kept_failure_is_caught() {
         let config = SimConfig::cases(200);
         let run = scenario;
         let expected = "a failing test was not asked again";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::None))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, Plant::None)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::KeepFailures) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }
 
@@ -602,14 +746,19 @@ fn control_a_pass_for_a_test_not_run_is_caught() {
         let config = SimConfig::cases(200);
         let run = scenario;
         let expected = "printed a pass for a test that cannot be run yet";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::None))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, Plant::None)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::NotRunAsPass) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }

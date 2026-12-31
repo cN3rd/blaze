@@ -1,15 +1,19 @@
 //! The recursion limit of expansion. An expansion lists its nested calls and expands none, so
 //! the depth is the caller's to count; these are the types it counts with.
 
-use core::fmt;
-use alloc::vec::Vec;
 use crate::error::{StreamError, Table};
+use alloc::vec::Vec;
+use core::fmt;
 
 /// Maximum payload of one expansion table. A small input can repeat one
 /// fragment many times, so a step budget alone cannot bound copied bytes.
 pub(crate) const OUTPUT_BYTES: usize = 1 << 26;
 
-pub(crate) fn check_table<T>(len: usize, additional: usize, table: Table) -> Result<(), StreamError> {
+pub(crate) fn check_table<T>(
+    len: usize,
+    additional: usize,
+    table: Table,
+) -> Result<(), StreamError> {
     let max = OUTPUT_BYTES / core::mem::size_of::<T>().max(1);
     if len > max || additional > max - len {
         return Err(StreamError::TooLarge { table });
@@ -20,7 +24,7 @@ pub(crate) fn check_table<T>(len: usize, additional: usize, table: Table) -> Res
 pub(crate) fn reserve_table<T>(
     rows: &mut Vec<T>,
     additional: usize,
-    table: Table
+    table: Table,
 ) -> Result<(), StreamError> {
     check_table::<T>(rows.len(), additional, table)?;
     rows.try_reserve(additional).map_err(|_| StreamError::TooLarge { table })

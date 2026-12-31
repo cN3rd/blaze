@@ -17,7 +17,6 @@
 //! Prints, when right, one line per test: `front2_region_rules: <test>: <n> heads as the
 //! rules say`.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::head_record::{HeadAt, decode, encode, from_store};
@@ -72,7 +71,8 @@ struct Laid {
 fn toolchain() -> Toolchain {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
+    Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
 }
 
 /// Lowers `text` as one crate and answers each of `asks`: the regions filed, or why there are
@@ -85,8 +85,16 @@ fn heads(text: &str, asks: &[Ask]) -> Vec<Result<Laid, String>> {
 fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, String>> {
     let tc = toolchain();
     let files = [("/krate/src/main.rs".to_string(), text.to_string())];
-    let edition = crate::must_ok(edition::PackageEdition::of_manifest(edition_name), "a known edition");
-    let user = UserCrate { name: "krate", dir: "/krate/", root: "/krate/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let edition =
+        crate::must_ok(edition::PackageEdition::of_manifest(edition_name), "a known edition");
+    let user = UserCrate {
+        name: "krate",
+        dir: "/krate/",
+        root: "/krate/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     // The test's one heap handle, named once.
@@ -95,12 +103,22 @@ fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, St
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let impls: Vec<_> = names.items(0).map(|(k, _, _)| k).filter(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some())).collect();
+    let impls: Vec<_> = names
+        .items(0)
+        .map(|(k, _, _)| k)
+        .filter(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some()))
+        .collect();
 
     let mut out = Vec::new();
     for &ask in asks {
         let found = |ns: Namespace, n: &str| {
-            let found = names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+            let found = names::path(
+                &names,
+                names.root(0),
+                ns,
+                Written { kind: PathKind::Plain, segments: &[n] },
+            )
+            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
             found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key
         };
         // The want to make and the key its regions are filed under.
@@ -120,7 +138,9 @@ fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, St
             Ask::Method(n) | Ask::HeaderOf(n) => {
                 let mut hit = None;
                 for &k in &impls {
-                    store.ensure(&names, &mut front.keys, Want::Impl(k)).unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
+                    store
+                        .ensure(&names, &mut front.keys, Want::Impl(k))
+                        .unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
                     if let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, n) {
                         hit = Some(if matches!(ask, Ask::Method(_)) {
                             (Want::MemberFn(k, mk), mk)
@@ -136,15 +156,21 @@ fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, St
                 let mut hit = None;
                 let mut gaps = Vec::new();
                 for &k in &impls {
-                    store.ensure(&names, &mut front.keys, Want::Impl(k)).unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
+                    store
+                        .ensure(&names, &mut front.keys, Want::Impl(k))
+                        .unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
                     let ck = checker_of(k);
                     match store.regions.made(ck) {
-                        Some(f) if f.regions().impl_assoc.iter().any(|e| e.0 == name) => hit = Some((Want::Impl(k), ck)),
+                        Some(f) if f.regions().impl_assoc.iter().any(|e| e.0 == name) => {
+                            hit = Some((Want::Impl(k), ck))
+                        }
                         Some(_) => {}
                         None => gaps.push(format!("{:?}", store.region_gaps.get(&ck))),
                     }
                 }
-                hit.ok_or_else(|| format!("`{n}`: in no impl's filed regions; the impls' region gaps: {gaps:?}"))
+                hit.ok_or_else(|| {
+                    format!("`{n}`: in no impl's filed regions; the impls' region gaps: {gaps:?}")
+                })
             }
         };
         let laid = got.and_then(|(want, key)| {
@@ -157,33 +183,67 @@ fn heads_in(edition_name: &str, text: &str, asks: &[Ask]) -> Vec<Result<Laid, St
             };
             let hr = filed.regions();
             let col: Vec<Region> = match ask {
-                Ask::Free(_) | Ask::Method(_) => hr.sig.as_ref().ok_or("no signature column")?.as_slice().to_vec(),
-                Ask::HeaderOf(_) => hr.impl_header.as_ref().ok_or("no impl header column")?.0.as_slice().to_vec(),
+                Ask::Free(_) | Ask::Method(_) => {
+                    hr.sig.as_ref().ok_or("no signature column")?.as_slice().to_vec()
+                }
+                Ask::HeaderOf(_) => {
+                    hr.impl_header.as_ref().ok_or("no impl header column")?.0.as_slice().to_vec()
+                }
                 Ask::FutureOf(_) => {
                     let n = hr.opaque_captures.ok_or("no captures filed")?;
-                    let read = store.regions.reader().opaque_captures(key).map_err(|e| format!("the reader: {e:?}"))?;
+                    let read = store
+                        .regions
+                        .reader()
+                        .opaque_captures(key)
+                        .map_err(|e| format!("the reader: {e:?}"))?;
                     if read != n {
-                        return Err(format!("the reader gave {read} captures, the store filed {n}"));
+                        return Err(format!(
+                            "the reader gave {read} captures, the store filed {n}"
+                        ));
                     }
                     (0..n).map(Region::Param).collect()
                 }
-                Ask::Adt(_) => hr.fields.iter().flat_map(|(_, _, c)| c.as_slice().iter().copied()).collect(),
+                Ask::Adt(_) => {
+                    hr.fields.iter().flat_map(|(_, _, c)| c.as_slice().iter().copied()).collect()
+                }
                 Ask::Assoc(n) => {
                     let name = blaze_typeck::Name::of(n);
-                    let col = hr.impl_assoc.iter().find(|e| e.0 == name).ok_or("no associated type column")?.1.as_slice().to_vec();
+                    let col = hr
+                        .impl_assoc
+                        .iter()
+                        .find(|e| e.0 == name)
+                        .ok_or("no associated type column")?
+                        .1
+                        .as_slice()
+                        .to_vec();
                     // The reader the flow lowering asks gives the same column.
                     let reader = store.regions.reader();
-                    let read = reader.impl_assoc(key, name).map_err(|e| format!("the reader: {e:?}"))?;
+                    let read =
+                        reader.impl_assoc(key, name).map_err(|e| format!("the reader: {e:?}"))?;
                     if read.as_slice() != &col[..] {
-                        return Err(format!("the reader gave {:?}, the store filed {col:?}", read.as_slice()));
+                        return Err(format!(
+                            "the reader gave {:?}, the store filed {col:?}",
+                            read.as_slice()
+                        ));
                     }
                     // Through the record: encoded, decoded into the store's table, the same column.
-                    let made = from_store(&store, HeadAt::Impl(key)).map_err(|e| format!("from_store: {e}"))?;
-                    let bytes = encode(made, store.tys.view()).map_err(|e| format!("encode: {e}"))?;
-                    let back = decode(&bytes, made.text(), &store.tys).map_err(|e| format!("decode: {e}"))?;
-                    let back_col = back.as_ref().regions().and_then(|f| f.regions().impl_assoc.iter().find(|e| e.0 == name).map(|e| e.1.as_slice().to_vec()));
+                    let made = from_store(&store, HeadAt::Impl(key))
+                        .map_err(|e| format!("from_store: {e}"))?;
+                    let bytes =
+                        encode(made, store.tys.view()).map_err(|e| format!("encode: {e}"))?;
+                    let back = decode(&bytes, made.text(), &store.tys)
+                        .map_err(|e| format!("decode: {e}"))?;
+                    let back_col = back.as_ref().regions().and_then(|f| {
+                        f.regions()
+                            .impl_assoc
+                            .iter()
+                            .find(|e| e.0 == name)
+                            .map(|e| e.1.as_slice().to_vec())
+                    });
                     if back_col.as_deref() != Some(&col[..]) {
-                        return Err(format!("the record gave {back_col:?}, the store filed {col:?}"));
+                        return Err(format!(
+                            "the record gave {back_col:?}, the store filed {col:?}"
+                        ));
                     }
                     col
                 }
@@ -254,7 +314,15 @@ fn f(x: &u8) -> &u8 { x }
 fn g<'a, 'b: 'a>(x: &'b u8) -> &'a u8 { x }
 fn main() {}
 ";
-    let asks = [Ask::Free("first"), Ask::Free("f"), Ask::Free("g"), Ask::Method("get"), Ask::Method("h"), Ask::HeaderOf("h"), Ask::Adt("S")];
+    let asks = [
+        Ask::Free("first"),
+        Ask::Free("f"),
+        Ask::Free("g"),
+        Ask::Method("get"),
+        Ask::Method("h"),
+        Ask::HeaderOf("h"),
+        Ask::Adt("S"),
+    ];
     let got = heads(TEXT, &asks);
     let first = laid(&got[0], "first");
     assert_eq!(first.col, [P0, P0], "`first`'s column");
@@ -266,7 +334,11 @@ fn main() {}
     assert_eq!(g.col, [P1, P0], "`g`: `'b` is 1 and `'a` 0, by declaration");
     assert_eq!(g.outlives, [(P1, P0)], "`g`: the declared `'b: 'a`");
     assert_eq!(g.late, [false, false], "`g`: both are in the bound `'b: 'a`, so early-bound");
-    assert_ne!(by_first_appearance(&g.col), g.col, "CONTROL: first-appearance numbering would lay `g` alike");
+    assert_ne!(
+        by_first_appearance(&g.col),
+        g.col,
+        "CONTROL: first-appearance numbering would lay `g` alike"
+    );
     let get = laid(&got[3], "get");
     // `&self` over `&M<V>` (no slot in `M<V>`), `k: &str`, the output `&V`.
     assert_eq!(get.col, [P0, P1, P0], "`get`: the output takes `&self`'s lifetime");
@@ -282,7 +354,9 @@ fn main() {}
     let s = laid(&got[6], "S");
     assert_eq!(s.col, [P0], "`S<'a, T> {{ r: &'a T }}`: its field's one slot is `'a`");
     assert_eq!(s.late, [false], "an ADT's lifetimes are early-bound");
-    println!("front2_region_rules: each_head_numbers_its_lifetimes_by_the_rules: 7 heads as the rules say");
+    println!(
+        "front2_region_rules: each_head_numbers_its_lifetimes_by_the_rules: 7 heads as the rules say"
+    );
 }
 
 /// Earlier alias fixtures covered these rules (`an_alias_to_a_static_type_is_static`,
@@ -321,11 +395,22 @@ fn sw<'p, 'q>(x: Sw<'p, 'q>) { let _ = x; }
 impl<'g> Granting<'g> { fn grant(&self) -> (&'g LA, &'g S) { loop {} } }
 fn main() {}
 ";
-    let asks = [Ask::Free("keep"), Ask::Free("scope"), Ask::Free("r"), Ask::Free("r2"), Ask::Free("v"), Ask::Free("sw"), Ask::Method("grant")];
+    let asks = [
+        Ask::Free("keep"),
+        Ask::Free("scope"),
+        Ask::Free("r"),
+        Ask::Free("r2"),
+        Ask::Free("v"),
+        Ask::Free("sw"),
+        Ask::Method("grant"),
+    ];
     let got = heads(TEXT, &asks);
     let keep = laid(&got[0], "keep");
     assert_eq!(keep.col, [ST], "`keep(h: L)`: `L` is `Hold<'static>`");
-    assert!(keep.late.is_empty(), "CONTROL: `L`'s slot became a fresh lifetime of `keep`: {keep:?}");
+    assert!(
+        keep.late.is_empty(),
+        "CONTROL: `L`'s slot became a fresh lifetime of `keep`: {keep:?}"
+    );
     let scope = laid(&got[1], "scope");
     assert_eq!(scope.col, [P0, ST], "`scope(x: &S) -> L`: the output is `'static`, not `x`'s");
     assert_ne!(scope.col[1], scope.col[0], "CONTROL: the elided output took `x`'s lifetime");
@@ -337,7 +422,11 @@ fn main() {}
     assert_eq!(v.col, [P0, ST], "`V<&'q S>`: `T`'s slot `'q`, then the expansion's `'static`");
     let sw = laid(&got[5], "sw");
     assert_eq!(sw.col, [P1, P0], "`Sw<'p, 'q>` is `(&'q S, &'p S)`");
-    assert_ne!(sw.col, [P0, P1], "CONTROL: the arguments were lined up with the expansion in written order");
+    assert_ne!(
+        sw.col,
+        [P0, P1],
+        "CONTROL: the arguments were lined up with the expansion in written order"
+    );
     let grant = laid(&got[6], "grant");
     // `&self` over `&Granting<'g>`: elided `Param(1)`, `'g`; the output `(&'g Hold<'static>, &'g S)`.
     assert_eq!(grant.col, [P1, P0, P0, ST, P0], "the Grant shape: `LA`'s slot is `'static`");
@@ -366,15 +455,38 @@ fn frob1(s: &str) -> &str { s }
 fn main() {}
 ";
     const E0106: &str = "fn frob(s: &str, t: &str) -> &str { let _ = t; s }\nfn main() {}\n";
-    let got = heads(TEXT, &[Ask::Free("print"), Ask::Free("substr"), Ask::Free("new"), Ask::Free("new2"), Ask::Free("frob1")]);
+    let got = heads(
+        TEXT,
+        &[
+            Ask::Free("print"),
+            Ask::Free("substr"),
+            Ask::Free("new"),
+            Ask::Free("new2"),
+            Ask::Free("frob1"),
+        ],
+    );
     assert_eq!(laid(&got[0], "print").col, [P0], "`print`");
-    assert_eq!(laid(&got[1], "substr").col, [P0, P0], "`substr`: one input lifetime, given to the output");
+    assert_eq!(
+        laid(&got[1], "substr").col,
+        [P0, P0],
+        "`substr`: one input lifetime, given to the output"
+    );
     assert_eq!(laid(&got[2], "new").col, [P0, P0], "`new -> Hold<'_>`");
-    assert_eq!(laid(&got[3], "new2").col, [P0, P0], "`new2 -> Hold`: the elided path argument is `'_`");
+    assert_eq!(
+        laid(&got[3], "new2").col,
+        [P0, P0],
+        "`new2 -> Hold`: the elided path argument is `'_`"
+    );
     assert_eq!(laid(&got[4], "frob1").col, [P0, P0], "CONTROL: one input is laid");
     let frob = heads(E0106, &[Ask::Free("frob")]);
-    let refused = crate::must_err(frob[0].as_ref(), "`frob`: two input lifetimes and an elided output were laid");
-    assert!(refused.contains("Missing") || refused.contains("E0106"), "`frob`'s refusal names E0106: {refused}");
+    let refused = crate::must_err(
+        frob[0].as_ref(),
+        "`frob`: two input lifetimes and an elided output were laid",
+    );
+    assert!(
+        refused.contains("Missing") || refused.contains("E0106"),
+        "`frob`'s refusal names E0106: {refused}"
+    );
     println!("front2_region_rules: the_references_elision_examples: 6 heads as the rules say");
 }
 
@@ -406,12 +518,22 @@ pub fn sleep_free(c: &Ctx, d: u32) -> impl Sized { let _ = c; d }
 fn main() {}
 ";
     let old = heads_in("2021", TEXT, &[Ask::Method("sleep")]);
-    assert_eq!(laid(&old[0], "sleep (2021)").col, [P0, P0], "a trait impl's `-> impl Sized` captures `&self`'s lifetime in 2021");
+    assert_eq!(
+        laid(&old[0], "sleep (2021)").col,
+        [P0, P0],
+        "a trait impl's `-> impl Sized` captures `&self`'s lifetime in 2021"
+    );
     let new = heads_in("2024", TEXT, &[Ask::Method("sleep")]);
     assert_eq!(laid(&new[0], "sleep (2024)").col, [P0, P0], "the same in 2024");
     let free = heads_in("2021", FREE, &[Ask::Free("sleep_free")]);
-    assert_eq!(laid(&free[0], "sleep_free (2021)").col, [P0], "CONTROL: a free fn's 2021 opaque naming no lifetime captures none");
-    println!("front2_region_rules: a_trait_methods_impl_trait_captures_every_lifetime_in_every_edition: 3 heads as the rules say");
+    assert_eq!(
+        laid(&free[0], "sleep_free (2021)").col,
+        [P0],
+        "CONTROL: a free fn's 2021 opaque naming no lifetime captures none"
+    );
+    println!(
+        "front2_region_rules: a_trait_methods_impl_trait_captures_every_lifetime_in_every_edition: 3 heads as the rules say"
+    );
 }
 
 /// RFC 3617 (precise capturing; in traits since Rust 1.87): a written `use<..>` decides an
@@ -445,12 +567,30 @@ pub fn pick<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Sized { let _ = x; y }
 fn main() {}
 ";
     let got = heads_in("2024", USE, &[Ask::Method("sleep"), Ask::Free("pick")]);
-    assert_eq!(laid(&got[0], "sleep + use<>").col, [P0], "`-> impl Sized + use<>` captures no lifetime: no slot for the opaque");
-    assert_eq!(laid(&got[1], "pick + use<'b>").col, [P0, P1, P1], "`-> impl Sized + use<'b>` captures `'b` alone");
+    assert_eq!(
+        laid(&got[0], "sleep + use<>").col,
+        [P0],
+        "`-> impl Sized + use<>` captures no lifetime: no slot for the opaque"
+    );
+    assert_eq!(
+        laid(&got[1], "pick + use<'b>").col,
+        [P0, P1, P1],
+        "`-> impl Sized + use<'b>` captures `'b` alone"
+    );
     let twin = heads_in("2024", ALL, &[Ask::Method("sleep"), Ask::Free("pick")]);
-    assert_eq!(laid(&twin[0], "sleep").col, [P0, P0], "TWIN: with no `use<..>` the method's opaque captures `&self`'s lifetime");
-    assert_eq!(laid(&twin[1], "pick").col, [P0, P1, P0, P1], "TWIN: with no `use<..>` in 2024 `pick`'s opaque captures both");
-    println!("front2_region_rules: a_use_bound_decides_an_opaques_captures: 4 heads as the rules say");
+    assert_eq!(
+        laid(&twin[0], "sleep").col,
+        [P0, P0],
+        "TWIN: with no `use<..>` the method's opaque captures `&self`'s lifetime"
+    );
+    assert_eq!(
+        laid(&twin[1], "pick").col,
+        [P0, P1, P0, P1],
+        "TWIN: with no `use<..>` in 2024 `pick`'s opaque captures both"
+    );
+    println!(
+        "front2_region_rules: a_use_bound_decides_an_opaques_captures: 4 heads as the rules say"
+    );
 }
 
 /// A qualified projection in a signature, `<Wrap<'a> as Tr>::A`, is laid as the projection
@@ -477,9 +617,19 @@ pub fn get2<'a>(x: <Wrap<'a> as Tr2<'a>>::A) -> &'a u8 { x.0 }
 fn main() {}
 ";
     let got = heads_in("2024", TEXT, &[Ask::Free("get"), Ask::Free("get2")]);
-    assert_eq!(laid(&got[0], "get").col, [P0, P0], "`<Wrap<'a> as Tr>::A` lays `Wrap<'a>`'s slot, then the output's `'a`");
-    assert_eq!(laid(&got[1], "get2").col, [P0, P0, P0], "`<Wrap<'a> as Tr2<'a>>::A` lays `Wrap<'a>`'s slot, `Tr2<'a>`'s lifetime slot, then the output's `'a`");
-    println!("front2_region_rules: a_qualified_projection_lays_its_arguments_slots: get [P0, P0]; get2 [P0, P0, P0]");
+    assert_eq!(
+        laid(&got[0], "get").col,
+        [P0, P0],
+        "`<Wrap<'a> as Tr>::A` lays `Wrap<'a>`'s slot, then the output's `'a`"
+    );
+    assert_eq!(
+        laid(&got[1], "get2").col,
+        [P0, P0, P0],
+        "`<Wrap<'a> as Tr2<'a>>::A` lays `Wrap<'a>`'s slot, `Tr2<'a>`'s lifetime slot, then the output's `'a`"
+    );
+    println!(
+        "front2_region_rules: a_qualified_projection_lays_its_arguments_slots: get [P0, P0]; get2 [P0, P0, P0]"
+    );
 }
 
 /// An `async fn`'s future captures every lifetime in scope (the Reference, "Async
@@ -501,11 +651,25 @@ async fn none() -> u8 { 0 }
 fn plain(x: &u8, y: &u8) -> u8 { *x + *y }
 fn main() {}
 ";
-    let got = heads_in("2024", TEXT, &[Ask::FutureOf("two"), Ask::FutureOf("none"), Ask::FutureOf("plain")]);
-    assert_eq!(laid(&got[0], "two's future").col, [P0, P1], "`two`'s future captures both elided lifetimes");
-    assert_eq!(laid(&got[1], "none's future").col, Vec::<Region>::new(), "`none`'s future captures nothing");
+    let got = heads_in(
+        "2024",
+        TEXT,
+        &[Ask::FutureOf("two"), Ask::FutureOf("none"), Ask::FutureOf("plain")],
+    );
+    assert_eq!(
+        laid(&got[0], "two's future").col,
+        [P0, P1],
+        "`two`'s future captures both elided lifetimes"
+    );
+    assert_eq!(
+        laid(&got[1], "none's future").col,
+        Vec::<Region>::new(),
+        "`none`'s future captures nothing"
+    );
     assert!(got[2].is_err(), "TWIN: a fn that is not `async` has no future filed: {:?}", got[2]);
-    println!("front2_region_rules: an_async_fns_future_captures_every_lifetime_in_scope: two [P0, P1], none [], plain none filed");
+    println!(
+        "front2_region_rules: an_async_fns_future_captures_every_lifetime_in_scope: two [P0, P1], none [], plain none filed"
+    );
 }
 
 /// tempo's `zone_node::rpc::operator_commitment` (`async fn operator_commitment<E>(eth_api: &E,
@@ -540,13 +704,33 @@ fn two_adt(a: &S, b: &S) -> Result<u8, Hold> { let _ = (a, b); loop {} }
 fn main() {}
 ";
     let got = heads(TEXT, &[Ask::Free("two"), Ask::Free("one"), Ask::Free("two_async")]);
-    assert_eq!(laid(&got[0], "two").col, [P0, P1, ST], "`two -> Result<u8, L>`: `L`'s slot is `'static`, no E0106");
-    assert_eq!(laid(&got[1], "one").col, [P0, ST], "`one -> Result<u8, L>`: `L`'s slot is `'static`, not `a`'s");
-    assert!(got[2].is_ok(), "`async fn two_async -> Result<u8, L>` (tempo's shape) is laid: {:?}", got[2]);
+    assert_eq!(
+        laid(&got[0], "two").col,
+        [P0, P1, ST],
+        "`two -> Result<u8, L>`: `L`'s slot is `'static`, no E0106"
+    );
+    assert_eq!(
+        laid(&got[1], "one").col,
+        [P0, ST],
+        "`one -> Result<u8, L>`: `L`'s slot is `'static`, not `a`'s"
+    );
+    assert!(
+        got[2].is_ok(),
+        "`async fn two_async -> Result<u8, L>` (tempo's shape) is laid: {:?}",
+        got[2]
+    );
     let adt = heads(E0106, &[Ask::Free("two_adt")]);
-    let refused = crate::must_err(adt[0].as_ref(), "CONTROL: `-> Result<u8, Hold>` with two input lifetimes was laid");
-    assert!(refused.contains("Missing") || refused.contains("E0106"), "CONTROL: `two_adt`'s refusal names E0106: {refused}");
-    println!("front2_region_rules: a_one_name_alias_argument_is_laid_as_its_expansion: 4 heads as the rules say");
+    let refused = crate::must_err(
+        adt[0].as_ref(),
+        "CONTROL: `-> Result<u8, Hold>` with two input lifetimes was laid",
+    );
+    assert!(
+        refused.contains("Missing") || refused.contains("E0106"),
+        "CONTROL: `two_adt`'s refusal names E0106: {refused}"
+    );
+    println!(
+        "front2_region_rules: a_one_name_alias_argument_is_laid_as_its_expansion: 4 heads as the rules say"
+    );
 }
 
 /// Earlier associated-type fixtures covered the builder and `Self::Item` reads (including
@@ -583,10 +767,20 @@ fn main() {}
     assert_eq!(into.col, [P0, P0], "`into_future(self: Builder<'a>) -> Pending<'a>`");
     assert_eq!(into.late, [false], "the impl's `'a` is early-bound");
     let checking = laid(&got[1], "checking");
-    assert_eq!(checking.col, [P1, P0, P1, P0], "`checking`: `Checking<'_, 'g, ()>`, `'_` is `&self`'s");
-    assert_ne!(checking.col[2..], [P0, P1], "CONTROL: `Checking`'s two lifetimes laid in the other order");
+    assert_eq!(
+        checking.col,
+        [P1, P0, P1, P0],
+        "`checking`: `Checking<'_, 'g, ()>`, `'_` is `&self`'s"
+    );
+    assert_ne!(
+        checking.col[2..],
+        [P0, P1],
+        "CONTROL: `Checking`'s two lifetimes laid in the other order"
+    );
     assert_eq!(checking.late, [false, true], "`'g` early (the impl's), `&self`'s elided one late");
-    println!("front2_region_rules: an_associated_type_is_laid_as_its_binding: 2 heads as the rules say");
+    println!(
+        "front2_region_rules: an_associated_type_is_laid_as_its_binding: 2 heads as the rules say"
+    );
 }
 
 /// An impl's `type X = U;` value is laid in the IMPL's numbering (D148, `RegionFacts::
@@ -623,14 +817,27 @@ fn main() {}
     let kept = laid(&got[1], "Kept");
     assert_eq!(kept.col, [ST], "`type Kept = &'static S`");
     let second = laid(&got[2], "Second");
-    assert_eq!(second.col, [P1], "`type Second = &'b S` in `impl<'a, 'b> ..`: `'b` is 1 by declaration");
-    assert_ne!(by_first_appearance(&second.col), second.col, "CONTROL: first-appearance numbering would lay `Second` alike");
+    assert_eq!(
+        second.col,
+        [P1],
+        "`type Second = &'b S` in `impl<'a, 'b> ..`: `'b` is 1 by declaration"
+    );
+    assert_ne!(
+        by_first_appearance(&second.col),
+        second.col,
+        "CONTROL: first-appearance numbering would lay `Second` alike"
+    );
 
     const E0106: &str = "struct S;\nstruct Keep;\ntrait Tr { type Out; }\nimpl Tr for Keep { type Out = &S; }\nfn main() {}\n";
     let refused = heads(E0106, &[Ask::Assoc("Out")]);
     let why = crate::must_err(refused[0].as_ref(), "CONTROL: `type Out = &S` (E0106) was laid");
-    assert!(why.contains("Missing"), "`type Out = &S`: the impl's regions are refused as E0106: {why}");
-    println!("front2_region_rules: an_impls_associated_type_value_is_laid_in_the_impls_numbering: 3 heads as the rules say, E0106 refused");
+    assert!(
+        why.contains("Missing"),
+        "`type Out = &S`: the impl's regions are refused as E0106: {why}"
+    );
+    println!(
+        "front2_region_rules: an_impls_associated_type_value_is_laid_in_the_impls_numbering: 3 heads as the rules say, E0106 refused"
+    );
 }
 
 /// RFC 1156 ("Default trait object lifetimes"): verifies exact laid region columns (and
@@ -706,25 +913,100 @@ fn main() {}
         ],
     );
     // `&'a (dyn Tr<'e> + 'e)` -> `[P0 (&'a), P1 (dyn object lifetime), P1 (Tr<'e>)]`
-    assert_eq!(laid(&got[0], "f_direct").col, [P0, P1, P1], "direct `AnyLt<'a>: 'a` defaults object lifetime to `'e`");
-    assert_eq!(laid(&got[1], "f_sub").col, [P0, P1, P1], "transitive `Sub<'x>: AnyLt<'x>` defaults object lifetime to `'x`");
-    assert_eq!(laid(&got[2], "f_where").col, [P0, P1, P1], "`where Self: 'a` defaults object lifetime to `'e`");
-    assert_eq!(laid(&got[3], "f_both").col, [P0, P1, P1], "duplicate same bound `A<'a> + B<'a>` deduplicates to `'e`");
-    assert_eq!(laid(&got[4], "f_explicit").col, [P0, ST, P1], "explicit `+ 'static` overrides trait default");
-    assert_eq!(laid(&got[5], "f_plain").col, [P0, P0, P1], "CONTROL: `Plain<'a>` without `: 'a` uses enclosing `&'a`");
-    assert!(got[6].is_err(), "NEGATIVE: `Two<'a, 'b>: 'a + 'b` without explicit lifetime must be refused as ambiguous");
-    assert_eq!(laid(&got[7], "f_two_same").col, [P0, P0, P0, P0], "`Two<'a, 'a>` deduplicates to single bound `'a`");
-    assert_eq!(laid(&got[8], "f_static_and_lt").col, [P0, ST, P1], "`'static + 'a` resolves to `'static`");
-    assert_eq!(laid(&got[9], "f_lt_and_static").col, [P0, ST, P1], "`'a + 'static` resolves to `'static`");
-    assert_eq!(laid(&got[10], "f_trans_static_last").col, [P0, ST, P0, P1], "transitive `'static` absorbs ambiguous supertrait bounds");
-    assert_eq!(laid(&got[11], "f_alias").col, [P0, P1, P1], "trait alias `AliasLt<'a> = AnyLt<'a>` preserves `'e`");
-    assert_eq!(laid(&got[12], "f_flip").col, [P0, P2, P1, P2], "swapped trait alias `Flip<'x, 'y> = AnyLt<'y>` maps object lifetime to `'b`");
-    assert_eq!(laid(&got[13], "f_chained").col, [P0, P1, P1], "chained trait alias `Chained<'z> = Flip<'static, 'z>` resolves to `'e`");
-    assert_eq!(laid(&got[14], "f_flip_static").col, [P0, ST, P1], "trait alias passing `'static` resolves to `'static`");
-    assert_eq!(laid(&got[15], "f_direct_alias").col, [P0, P1, P1], "direct `&'r dyn AliasLt<'e>` defaults object lifetime to `'e`");
-    assert_eq!(laid(&got[16], "f_direct_flip").col, [P0, P2, P2], "direct `&'r dyn Flip<'a, 'b>` defaults object lifetime to `'b`");
-    assert_eq!(laid(&got[17], "f_direct_chained").col, [P0, P1, P1], "direct `&'r dyn Chained<'e>` defaults object lifetime to `'e`");
-    assert_eq!(laid(&got[18], "f_direct_flip_static").col, [P0, ST, ST], "direct `&'r dyn FlipStatic<'e>` defaults object lifetime to `'static`");
+    assert_eq!(
+        laid(&got[0], "f_direct").col,
+        [P0, P1, P1],
+        "direct `AnyLt<'a>: 'a` defaults object lifetime to `'e`"
+    );
+    assert_eq!(
+        laid(&got[1], "f_sub").col,
+        [P0, P1, P1],
+        "transitive `Sub<'x>: AnyLt<'x>` defaults object lifetime to `'x`"
+    );
+    assert_eq!(
+        laid(&got[2], "f_where").col,
+        [P0, P1, P1],
+        "`where Self: 'a` defaults object lifetime to `'e`"
+    );
+    assert_eq!(
+        laid(&got[3], "f_both").col,
+        [P0, P1, P1],
+        "duplicate same bound `A<'a> + B<'a>` deduplicates to `'e`"
+    );
+    assert_eq!(
+        laid(&got[4], "f_explicit").col,
+        [P0, ST, P1],
+        "explicit `+ 'static` overrides trait default"
+    );
+    assert_eq!(
+        laid(&got[5], "f_plain").col,
+        [P0, P0, P1],
+        "CONTROL: `Plain<'a>` without `: 'a` uses enclosing `&'a`"
+    );
+    assert!(
+        got[6].is_err(),
+        "NEGATIVE: `Two<'a, 'b>: 'a + 'b` without explicit lifetime must be refused as ambiguous"
+    );
+    assert_eq!(
+        laid(&got[7], "f_two_same").col,
+        [P0, P0, P0, P0],
+        "`Two<'a, 'a>` deduplicates to single bound `'a`"
+    );
+    assert_eq!(
+        laid(&got[8], "f_static_and_lt").col,
+        [P0, ST, P1],
+        "`'static + 'a` resolves to `'static`"
+    );
+    assert_eq!(
+        laid(&got[9], "f_lt_and_static").col,
+        [P0, ST, P1],
+        "`'a + 'static` resolves to `'static`"
+    );
+    assert_eq!(
+        laid(&got[10], "f_trans_static_last").col,
+        [P0, ST, P0, P1],
+        "transitive `'static` absorbs ambiguous supertrait bounds"
+    );
+    assert_eq!(
+        laid(&got[11], "f_alias").col,
+        [P0, P1, P1],
+        "trait alias `AliasLt<'a> = AnyLt<'a>` preserves `'e`"
+    );
+    assert_eq!(
+        laid(&got[12], "f_flip").col,
+        [P0, P2, P1, P2],
+        "swapped trait alias `Flip<'x, 'y> = AnyLt<'y>` maps object lifetime to `'b`"
+    );
+    assert_eq!(
+        laid(&got[13], "f_chained").col,
+        [P0, P1, P1],
+        "chained trait alias `Chained<'z> = Flip<'static, 'z>` resolves to `'e`"
+    );
+    assert_eq!(
+        laid(&got[14], "f_flip_static").col,
+        [P0, ST, P1],
+        "trait alias passing `'static` resolves to `'static`"
+    );
+    assert_eq!(
+        laid(&got[15], "f_direct_alias").col,
+        [P0, P1, P1],
+        "direct `&'r dyn AliasLt<'e>` defaults object lifetime to `'e`"
+    );
+    assert_eq!(
+        laid(&got[16], "f_direct_flip").col,
+        [P0, P2, P2],
+        "direct `&'r dyn Flip<'a, 'b>` defaults object lifetime to `'b`"
+    );
+    assert_eq!(
+        laid(&got[17], "f_direct_chained").col,
+        [P0, P1, P1],
+        "direct `&'r dyn Chained<'e>` defaults object lifetime to `'e`"
+    );
+    assert_eq!(
+        laid(&got[18], "f_direct_flip_static").col,
+        [P0, ST, ST],
+        "direct `&'r dyn FlipStatic<'e>` defaults object lifetime to `'static`"
+    );
 
     // Deep supertrait chain (> 64 states, e.g. 70 levels): traverses past 64 and resolves `'e`.
     use core::fmt::Write as _;
@@ -735,9 +1017,16 @@ fn main() {}
     for i in 1..=70 {
         crate::must_ok(writeln!(deep, "trait S{i}<'a>: S{}<'a> {{}}", i - 1), "supertrait chain");
     }
-    crate::must_ok(deep.write_str("fn f_deep<'a, 'e>(_: &'a dyn S70<'e>) {}\nfn main() {}\n"), "deep fixture");
+    crate::must_ok(
+        deep.write_str("fn f_deep<'a, 'e>(_: &'a dyn S70<'e>) {}\nfn main() {}\n"),
+        "deep fixture",
+    );
     let deep_got = heads(&deep, &[Ask::Free("f_deep")]);
-    assert_eq!(laid(&deep_got[0], "f_deep").col, [P0, P1, P1], "70-level supertrait chain derives `'e`");
+    assert_eq!(
+        laid(&deep_got[0], "f_deep").col,
+        [P0, P1, P1],
+        "70-level supertrait chain derives `'e`"
+    );
 
     // 20-level binary lifetime fan-out (> 1,000,000 distinct `(trait, lifetime-args)` tuple states,
     // 22 traits total): O((V + E) * S) per-parameter propagation resolves `'e` instantaneously.
@@ -750,18 +1039,33 @@ fn main() {}
         }
         s
     };
-    crate::must_ok(writeln!(wide, "trait D0<'r, 'a, 'b{}>: Root<'r> {{}}", extras(20)), "fan-out base");
+    crate::must_ok(
+        writeln!(wide, "trait D0<'r, 'a, 'b{}>: Root<'r> {{}}", extras(20)),
+        "fan-out base",
+    );
     for k in 1..=20 {
         let ex = extras(20 - k);
-        crate::must_ok(writeln!(
-            wide,
-            "trait D{k}<'r, 'a, 'b{ex}>: D{}<'r, 'a, 'b{ex}, 'a> + D{}<'r, 'a, 'b{ex}, 'b> {{}}",
-            k - 1,
-            k - 1,
-        ), "fan-out level");
+        crate::must_ok(
+            writeln!(
+                wide,
+                "trait D{k}<'r, 'a, 'b{ex}>: D{}<'r, 'a, 'b{ex}, 'a> + D{}<'r, 'a, 'b{ex}, 'b> {{}}",
+                k - 1,
+                k - 1,
+            ),
+            "fan-out level",
+        );
     }
-    crate::must_ok(wide.write_str("fn f_wide<'r, 'e, 'a, 'b>(_: &'r dyn D20<'e, 'a, 'b>) {}\nfn main() {}\n"), "wide fixture");
+    crate::must_ok(
+        wide.write_str("fn f_wide<'r, 'e, 'a, 'b>(_: &'r dyn D20<'e, 'a, 'b>) {}\nfn main() {}\n"),
+        "wide fixture",
+    );
     let wide_got = heads(&wide, &[Ask::Free("f_wide")]);
-    assert_eq!(laid(&wide_got[0], "f_wide").col, [P0, P1, P1, P2, Region::Param(3)], "20-level binary fan-out (>1M tuple states) derives `'e`");
-    println!("front2_region_rules: rfc1156_default_trait_object_lifetime_columns: 21 heads verified");
+    assert_eq!(
+        laid(&wide_got[0], "f_wide").col,
+        [P0, P1, P1, P2, Region::Param(3)],
+        "20-level binary fan-out (>1M tuple states) derives `'e`"
+    );
+    println!(
+        "front2_region_rules: rfc1156_default_trait_object_lifetime_columns: 21 heads verified"
+    );
 }

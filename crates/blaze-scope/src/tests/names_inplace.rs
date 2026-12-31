@@ -70,7 +70,9 @@ fn trait_fixture(texts: &'static Texts) -> (Names<'static>, NamesRecord<'static>
 fn trait_globs_respect_the_callers_visibility_in_builders_and_records() {
     use crate::names::{ScopeRead, World, traits_exported_for, traits_in_scope};
 
-    static SOURCE: Texts = Texts(&[&[("/k/lib.rs", "#![no_core]
+    static SOURCE: Texts = Texts(&[&[(
+        "/k/lib.rs",
+        "#![no_core]
 mod other {
     pub trait PubAnon {}
     pub trait PrivAnon {}
@@ -92,14 +94,26 @@ mod indirect { use crate::shadow::*; }
 mod renamed { pub use crate::a::Public as Alias; }
 mod replace { use crate::renamed::*; trait Alias {} }
 mod diamond { use crate::shadow::*; use crate::relay::*; }
-")]]);
+",
+    )]]);
 
     fn check<W: World<&'static str>>(world: &W, root: ItemKey) {
         let key = |module: ItemKey, name: &'static str| {
-            world.scope(module).expect("scope").get(Namespace::Types, name).expect("read binding").expect(name).def.key
+            world
+                .scope(module)
+                .expect("scope")
+                .get(Namespace::Types, name)
+                .expect("read binding")
+                .expect(name)
+                .def
+                .key
         };
-        let traits = |module: ItemKey| traits_in_scope::<&'static str, _>(world, module).expect("traits in scope");
-        let exported = |target, caller| traits_exported_for::<&'static str, _>(world, target, caller).expect("glob traits");
+        let traits = |module: ItemKey| {
+            traits_in_scope::<&'static str, _>(world, module).expect("traits in scope")
+        };
+        let exported = |target, caller| {
+            traits_exported_for::<&'static str, _>(world, target, caller).expect("glob traits")
+        };
         let a = key(root, "a");
         let other = key(root, "other");
         let hidden = key(a, "Hidden");
@@ -107,26 +121,66 @@ mod diamond { use crate::shadow::*; use crate::relay::*; }
         let pub_anon = key(other, "PubAnon");
         let priv_anon = key(other, "PrivAnon");
         let a_traits = traits(a);
-        assert!(a_traits.contains(&pub_anon) && a_traits.contains(&priv_anon), "both anonymous imports are local to a");
+        assert!(
+            a_traits.contains(&pub_anon) && a_traits.contains(&priv_anon),
+            "both anonymous imports are local to a"
+        );
         let root_traits = traits(root);
-        assert!(root_traits.contains(&public) && root_traits.contains(&pub_anon), "public trait and `pub use .. as _` reach root");
-        assert!(!root_traits.contains(&hidden) && !root_traits.contains(&priv_anon), "private trait and private `as _` stay in a");
+        assert!(
+            root_traits.contains(&public) && root_traits.contains(&pub_anon),
+            "public trait and `pub use .. as _` reach root"
+        );
+        assert!(
+            !root_traits.contains(&hidden) && !root_traits.contains(&priv_anon),
+            "private trait and private `as _` stay in a"
+        );
         assert_eq!(&exported(a, root)[..], &root_traits[..]);
         assert_eq!(&exported(a, key(a, "child"))[..], &a_traits[..]);
         // The child can name a's private traits directly, but neither relay can import them.
         assert_eq!(&exported(key(root, "back"), key(a, "child"))[..], &root_traits[..]);
-        assert!(exported(key(root, "b"), key(root, "outside")).is_empty(), "private glob stays in b");
-        assert!(traits(key(a, "child")).contains(&hidden), "a child can see its parent's private trait");
+        assert!(
+            exported(key(root, "b"), key(root, "outside")).is_empty(),
+            "private glob stays in b"
+        );
+        assert!(
+            traits(key(a, "child")).contains(&hidden),
+            "a child can see its parent's private trait"
+        );
         let b_traits = traits(key(root, "b"));
-        assert!(b_traits.contains(&public) && b_traits.contains(&pub_anon) && !b_traits.contains(&hidden) && !b_traits.contains(&priv_anon), "a private glob imports only visible traits locally");
-        assert!(traits(key(root, "outside")).is_empty(), "b's private glob cannot re-export traits");
+        assert!(
+            b_traits.contains(&public)
+                && b_traits.contains(&pub_anon)
+                && !b_traits.contains(&hidden)
+                && !b_traits.contains(&priv_anon),
+            "a private glob imports only visible traits locally"
+        );
+        assert!(
+            traits(key(root, "outside")).is_empty(),
+            "b's private glob cannot re-export traits"
+        );
         let shadow = key(root, "shadow");
         assert_eq!(&traits(shadow)[..], &[pub_anon], "only named traits can be shadowed");
-        assert_eq!(&exported(shadow, root)[..], &[pub_anon], "even a private type blocks re-export");
-        assert_eq!(&traits(key(root, "indirect"))[..], &[pub_anon], "a blocker on the only route hides Public");
+        assert_eq!(
+            &exported(shadow, root)[..],
+            &[pub_anon],
+            "even a private type blocks re-export"
+        );
+        assert_eq!(
+            &traits(key(root, "indirect"))[..],
+            &[pub_anon],
+            "a blocker on the only route hides Public"
+        );
         let replace = key(root, "replace");
-        assert_eq!(&traits(replace)[..], &[key(replace, "Alias")], "the bound spelling controls shadowing");
-        assert_eq!(&traits(key(root, "diamond"))[..], &root_traits[..], "the unshadowed arm still imports Public");
+        assert_eq!(
+            &traits(replace)[..],
+            &[key(replace, "Alias")],
+            "the bound spelling controls shadowing"
+        );
+        assert_eq!(
+            &traits(key(root, "diamond"))[..],
+            &root_traits[..],
+            "the unshadowed arm still imports Public"
+        );
     }
 
     let (fresh, record) = trait_fixture(&SOURCE);
@@ -154,12 +208,15 @@ fn small_acyclic_glob_replays_do_not_starve_later_spellings() {
         text += &format!("mod m{i} {{}} use m{i}::*;\n");
     }
     let source: &'static str = Box::leak(text.into_boxed_str());
-    let files: &'static [(&'static str, &'static str)] = Vec::leak(std::vec![("/k/lib.rs", source)]);
+    let files: &'static [(&'static str, &'static str)] =
+        Vec::leak(std::vec![("/k/lib.rs", source)]);
     let texts = Box::leak(Box::new(Texts(Vec::leak(std::vec![files]))));
     let (fresh, record) = trait_fixture(texts);
-    let expected = traits_in_scope::<&'static str, _>(&fresh, fresh.root(0)).expect("builder traits");
+    let expected =
+        traits_in_scope::<&'static str, _>(&fresh, fresh.root(0)).expect("builder traits");
     assert_eq!(expected.len(), 256);
-    let actual = traits_in_scope::<&'static str, _>(&record, record.root_module()).expect("record traits");
+    let actual =
+        traits_in_scope::<&'static str, _>(&record, record.root_module()).expect("record traits");
     assert_eq!(&actual[..], &expected[..]);
 }
 
@@ -168,13 +225,18 @@ fn small_acyclic_glob_replays_do_not_starve_later_spellings() {
 fn changing_only_trait_import_visibility_invalidates_the_glob_read() {
     use crate::names_cells::{NameCell, seen_by_record};
 
-    static PRIVATE: Texts = Texts(&[&[("/k/lib.rs", "#![no_core]\nmod a { pub trait T {} } use a::T;")]]);
-    static PUBLIC: Texts = Texts(&[&[("/k/lib.rs", "#![no_core]\nmod a { pub trait T {} } pub use a::T;")]]);
+    static PRIVATE: Texts =
+        Texts(&[&[("/k/lib.rs", "#![no_core]\nmod a { pub trait T {} } use a::T;")]]);
+    static PUBLIC: Texts =
+        Texts(&[&[("/k/lib.rs", "#![no_core]\nmod a { pub trait T {} } pub use a::T;")]]);
     let read = |texts: &'static Texts| {
         let (_, record) = trait_fixture(texts);
         let module = record.root_module();
-        let key = record.scope(module).expect("root").get(Namespace::Types, "T").expect("T").def.key;
-        let digest = seen_by_record(&record, None, &[], NameCell::Module { module }).expect("read").expect("module");
+        let key =
+            record.scope(module).expect("root").get(Namespace::Types, "T").expect("T").def.key;
+        let digest = seen_by_record(&record, None, &[], NameCell::Module { module })
+            .expect("read")
+            .expect("module");
         (key, digest)
     };
     let (before, private) = read(&PRIVATE);
@@ -221,22 +283,37 @@ fn family() -> Vec<(PathKind, Vec<&'static str>)> {
 fn a_names_record_agrees_with_fresh_solve() {
     let bump = crate::tests::retained();
     let inputs = [input("k0", "/k0/lib.rs", &[]), input("k1", "/k1/lib.rs", &[("k0", 0)])];
-    let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
+    let (solved, _) = resolve_by_records(
+        &inputs,
+        Sysroot::default(),
+        &TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("solve: {e:?}"));
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
     for (i, c) in all.iter().enumerate() {
         assert!(c.notes.is_empty(), "crate {i}: notes {:?}", c.notes);
     }
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all)
+        .unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all
+        .iter()
+        .map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump))
+        .collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
     let roots: Vec<ItemKey> = (0..all.len()).map(|i| fresh.root(i)).collect();
 
     let read = RecordNames::new(&keys, Loaded(records.clone()));
     for k in 0..keys.len() {
-        let record = read.try_record(k).unwrap_or_else(|e| panic!("open crate {k}'s names record: {e:?}"));
+        let record =
+            read.try_record(k).unwrap_or_else(|e| panic!("open crate {k}'s names record: {e:?}"));
         assert!(record.is_some(), "crate {k}'s names record is missing");
     }
-    let k0 = NamesRecord::open(Verified::check(records[0]).unwrap_or_else(|e| panic!("k0's record does not check: {e:?}")));
+    let k0 = NamesRecord::open(
+        Verified::check(records[0]).unwrap_or_else(|e| panic!("k0's record does not check: {e:?}")),
+    );
 
     // 1. Direct lookups agree with the fresh solve.
     let mut wrong = Vec::new();
@@ -245,12 +322,18 @@ fn a_names_record_agrees_with_fresh_solve() {
         let b = path(&read, roots[krate], ns, written);
         let a = path(&fresh, roots[krate], ns, written);
         if a.is_err() || a != b || b.map_or(false, |r| r.whole(segments.len()).is_none()) {
-            wrong.push(format!("`{kind:?} {}` in crate {krate}: fresh {a:?}, record {b:?}", segments.join("::")));
+            wrong.push(format!(
+                "`{kind:?} {}` in crate {krate}: fresh {a:?}, record {b:?}",
+                segments.join("::")
+            ));
         }
         if krate == 0 {
             let one = path(&k0, roots[0], ns, written);
             if one != a {
-                wrong.push(format!("`{kind:?} {}` through k0's record alone: fresh {a:?}, record {one:?}", segments.join("::")));
+                wrong.push(format!(
+                    "`{kind:?} {}` through k0's record alone: fresh {a:?}, record {one:?}",
+                    segments.join("::")
+                ));
             }
         }
     }
@@ -266,7 +349,10 @@ fn a_names_record_agrees_with_fresh_solve() {
                 let a = path(&fresh, m, ns, written);
                 let b = path(&read, m, ns, written);
                 if a != b {
-                    wrong.push(format!("`{kind:?} {}` ({ns:?}) in {m:?}: fresh {a:?}, record {b:?}", segments.join("::")));
+                    wrong.push(format!(
+                        "`{kind:?} {}` ({ns:?}) in {m:?}: fresh {a:?}, record {b:?}",
+                        segments.join("::")
+                    ));
                 }
             }
         }
@@ -276,13 +362,22 @@ fn a_names_record_agrees_with_fresh_solve() {
     // A lookup through a glob (`c::f`: `f` reaches `c` by `pub use crate::a::b::*`).
     let written = Written { kind: PathKind::Plain, segments: &["c", "f"][..] };
     let through = path(&read, roots[0], Namespace::Values, written);
-    assert_eq!(through, path(&fresh, roots[0], Namespace::Values, written), "`c::f` through the glob");
+    assert_eq!(
+        through,
+        path(&fresh, roots[0], Namespace::Values, written),
+        "`c::f` through the glob"
+    );
     assert!(through.is_ok(), "`c::f` does not resolve: {through:?}");
     // Decoding a scope and viewing it directly give the same answer.
-    let scope = k0.scope(roots[0]).unwrap_or_else(|| panic!("k0's root scope is not in its record"));
-    let storage = {  ScopeBuilder::from(&scope) };
+    let scope =
+        k0.scope(roots[0]).unwrap_or_else(|| panic!("k0's root scope is not in its record"));
+    let storage = { ScopeBuilder::from(&scope) };
     let decoded = &storage;
-    assert_eq!(decoded.get(Namespace::Types, "a").copied(), scope.get(Namespace::Types, "a"), "the decode and the view disagree on `a`");
+    assert_eq!(
+        decoded.get(Namespace::Types, "a").copied(),
+        scope.get(Namespace::Types, "a"),
+        "the decode and the view disagree on `a`"
+    );
 
     // Open the record and look one name up, many times.
     const ROUNDS: u32 = 100_000;
@@ -291,7 +386,11 @@ fn a_names_record_agrees_with_fresh_solve() {
     let mut hits = 0u32;
     for _ in 0..ROUNDS {
         let record = NamesRecord::open(core::hint::black_box(proof));
-        if record.scope(core::hint::black_box(roots[0])).and_then(|s| s.get(Namespace::Types, core::hint::black_box("a"))).is_some() {
+        if record
+            .scope(core::hint::black_box(roots[0]))
+            .and_then(|s| s.get(Namespace::Types, core::hint::black_box("a")))
+            .is_some()
+        {
             hits += 1;
         }
     }

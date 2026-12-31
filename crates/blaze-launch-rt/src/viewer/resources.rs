@@ -213,13 +213,18 @@ impl Resources {
     /// `path` listed, if non-empty and under [`MOST_FILES`].
     pub(super) fn push_file(&mut self, path: &[u8]) {
         if self.wants_file() && !path.is_empty() {
-            {  self.files.push(<[_]>::to_vec(path)); }
+            {
+                self.files.push(<[_]>::to_vec(path));
+            }
         }
     }
 
     /// The answer, appended to `out`.
     pub(super) fn write_json(&self, out: &mut String) {
-        write_fmt(out, format_args!(r#"{{"pid":{},"fd_count":{},"sockets":["#, self.pid, self.fd_count));
+        write_fmt(
+            out,
+            format_args!(r#"{{"pid":{},"fd_count":{},"sockets":["#, self.pid, self.fd_count),
+        );
         for (at, socket) in self.sockets.as_slice().iter().enumerate() {
             if at > 0 {
                 out.push(',');
@@ -319,7 +324,8 @@ fn write_v6(out: &mut String, bytes: [u8; 16]) {
     if best_len < 2 {
         best_len = 0;
     }
-    let mapped = best_at == 0 && (best_len == 6 || (best_len == 5 && words.get(5) == Some(&0xffff)));
+    let mapped =
+        best_at == 0 && (best_len == 6 || (best_len == 5 && words.get(5) == Some(&0xffff)));
     for (at, word) in words.iter().enumerate() {
         if best_len > 0 && at >= best_at && at < best_at + best_len {
             if at == best_at {
@@ -483,11 +489,12 @@ pub(super) fn proc_net_sockets(
     proto: Proto,
     v6: bool,
     wanted: &[u64],
-    into: &mut Vec<(u64, Socket)>
+    into: &mut Vec<(u64, Socket)>,
 ) -> Result<(), ProcNetError> {
     for (at, line) in table.split(|&byte| byte == b'\n').enumerate().skip(1) {
         let line_no = at + 1;
-        let mut columns = line.split(|byte| byte.is_ascii_whitespace()).filter(|column| !column.is_empty());
+        let mut columns =
+            line.split(|byte| byte.is_ascii_whitespace()).filter(|column| !column.is_empty());
         let Some(_slot) = columns.next() else {
             continue;
         };

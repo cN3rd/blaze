@@ -157,20 +157,23 @@ use alloc::vec::Vec;
 
 use core::fmt;
 
+use alloc::vec::Vec as CapVec;
 use blaze_answer::CellDigest;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{self, ABSENT, Key, Name, Tool};
-use hashbrown::hash_map::Entry;
+use blaze_ids::id::ContentId;
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_ids::id::ContentId;
-use alloc::vec::Vec as CapVec;
+use hashbrown::hash_map::Entry;
 
 use crate::cell_table::CellTable;
 use crate::last::{LastAnswer, LastError, Touched};
 use crate::overlay::{BatchRow, Fold, Overlay, ReadAudit, RowFacts};
-use crate::readers::{IndexCost, NameKey, Paired, ReaderEdits, ReaderIndex, ReaderIndexOverflow, canonicalize, merge_readers};
+use crate::readers::{
+    IndexCost, NameKey, Paired, ReaderEdits, ReaderIndex, ReaderIndexOverflow, canonicalize,
+    merge_readers,
+};
 
 /// A vector held by a buffer or read through a view.
 pub type SVec<T> = Vec<T>;
@@ -212,8 +215,29 @@ impl Tools {
     /// The tool `name`'s kind is made by.
     pub fn of(&self, name: Name) -> Tool {
         use blaze_drive::key::Kind;
-        let [units, graph, fetch, items, module, group, expansion, signature, bucket, body,
-            code, test, scope, macros, surface, owners, script, links, native, given, lint] = &self.0;
+        let [
+            units,
+            graph,
+            fetch,
+            items,
+            module,
+            group,
+            expansion,
+            signature,
+            bucket,
+            body,
+            code,
+            test,
+            scope,
+            macros,
+            surface,
+            owners,
+            script,
+            links,
+            native,
+            given,
+            lint,
+        ] = &self.0;
         *match name.kind {
             Kind::Units => units,
             Kind::UnitGraph => graph,
@@ -243,7 +267,11 @@ impl Tools {
     pub fn key(&self, name: Name, source: &ContentId) -> Key {
         // All Units rows consume the same layout source and name slices of its one record.
         // Row identity and output remain per member through Name and the member's own out.
-        let record = if name.kind == key::Kind::Units { Name::new(name.kind, ContentId([0; 32])) } else { name };
+        let record = if name.kind == key::Kind::Units {
+            Name::new(name.kind, ContentId([0; 32]))
+        } else {
+            name
+        };
         key::task_key(self.of(name), record, source)
     }
 }
@@ -263,7 +291,15 @@ impl Phase {
 
 impl Stage {
     /// Every stage, in phase order: `Stage::ALL[stage.index()] == stage`.
-    pub const ALL: [Stage; STAGES] = [Stage::Units, Stage::Scripts, Stage::Outlines, Stage::Names, Stage::Heads, Stage::Bodies, Stage::Lints];
+    pub const ALL: [Stage; STAGES] = [
+        Stage::Units,
+        Stage::Scripts,
+        Stage::Outlines,
+        Stage::Names,
+        Stage::Heads,
+        Stage::Bodies,
+        Stage::Lints,
+    ];
 
     pub const fn index(self) -> usize {
         match self {
@@ -502,12 +538,7 @@ pub struct Buffer {
 
 impl Buffer {
     pub fn new() -> Buffer {
-        Buffer {
-            done: Vec::new(),
-            made: Vec::new(),
-            owed: Vec::new(),
-            cell_masks: Vec::new(),
-        }
+        Buffer { done: Vec::new(), made: Vec::new(), owed: Vec::new(), cell_masks: Vec::new() }
     }
 
     /// `done` with how it stands, as its stage says: [`Stands::OwedNextRequest`] lists its name on
@@ -562,7 +593,10 @@ impl Row {
     }
 
     /// A broken rank cannot certify absence when deciding whether a reader stands.
-    pub(crate) fn try_read_of(&self, id: &CellId) -> Result<(Option<ContentId>, u32), ReaderIndexOverflow> {
+    pub(crate) fn try_read_of(
+        &self,
+        id: &CellId,
+    ) -> Result<(Option<ContentId>, u32), ReaderIndexOverflow> {
         if self.by_cell.len() != self.reads.len() {
             return Err(ReaderIndexOverflow::InvalidEdge(self.by_cell.len().min(self.reads.len())));
         }
@@ -692,7 +726,6 @@ impl Readers {
             items: CapVec::new(),
             ends: IndexVec::U32(CapVec::new()),
             slots: IndexVec::U32(CapVec::new()),
-
         }
     }
 
@@ -716,18 +749,17 @@ impl Readers {
     /// At least half the slots stay empty. A CellId occupies more than four
     /// bytes, so even rounding twice the key count up to a power of two fits.
     fn slot_count(cells: usize) -> Option<usize> {
-        if cells == 0 { return Some(0); }
+        if cells == 0 {
+            return Some(0);
+        }
         cells.checked_mul(2).and_then(usize::checked_next_power_of_two)
     }
 
     fn reindex(&mut self) {
         let compact = Self::compact_slots(self.keys.len());
         if compact != matches!(&self.slots, IndexVec::U32(_)) {
-            let slots = if compact {
-                IndexVec::U32(CapVec::new())
-            } else {
-                IndexVec::Usize(CapVec::new())
-            };
+            let slots =
+                if compact { IndexVec::U32(CapVec::new()) } else { IndexVec::Usize(CapVec::new()) };
             drop(core::mem::replace(&mut self.slots, slots));
         }
         match &mut self.slots {
@@ -736,7 +768,12 @@ impl Readers {
         }
     }
 
-    fn fill_slots<I: Copy + Eq>(keys: &[CellId], slots: &mut CapVec<I>, empty: I, rows: impl Iterator<Item = I>) {
+    fn fill_slots<I: Copy + Eq>(
+        keys: &[CellId],
+        slots: &mut CapVec<I>,
+        empty: I,
+        rows: impl Iterator<Item = I>,
+    ) {
         slots.clear();
         if keys.is_empty() {
             return;
@@ -768,11 +805,7 @@ impl Readers {
     #[inline]
     fn row(&self, idx: usize) -> Option<&[Name]> {
         let end = self.ends.get(idx)?;
-        let start = if idx == 0 {
-            0
-        } else {
-            self.ends.get(idx.checked_sub(1)?)?
-        };
+        let start = if idx == 0 { 0 } else { self.ends.get(idx.checked_sub(1)?)? };
         self.items.get(start..end)
     }
 
@@ -828,7 +861,10 @@ impl Readers {
         (0..self.ends.len()).map(|idx| self.row(idx).unwrap_or(&[]))
     }
 
-    pub fn range(&self, bounds: core::ops::RangeInclusive<CellId>) -> impl Iterator<Item = (&CellId, &[Name])> + '_ {
+    pub fn range(
+        &self,
+        bounds: core::ops::RangeInclusive<CellId>,
+    ) -> impl Iterator<Item = (&CellId, &[Name])> + '_ {
         let start = self.keys.partition_point(|k| k < bounds.start());
         let end = self.keys.partition_point(|k| k <= bounds.end());
         let keys = self.keys.get(start..end).unwrap_or(&[]);
@@ -849,8 +885,12 @@ impl Readers {
     }
 
     fn distinct_cells(pairs: &[(CellId, Name)]) -> usize {
-        pairs.iter().zip(pairs.iter().skip(1))
-            .filter(|(a, b)| a.0 != b.0).count().saturating_add(usize::from(!pairs.is_empty()))
+        pairs
+            .iter()
+            .zip(pairs.iter().skip(1))
+            .filter(|(a, b)| a.0 != b.0)
+            .count()
+            .saturating_add(usize::from(!pairs.is_empty()))
     }
 
     fn from_sorted_pairs(pairs: &[(CellId, Name)]) -> Self {
@@ -948,7 +988,8 @@ impl Readers {
             {
                 for (id, delta) in edits.iter() {
                     let start = next.items.len();
-                    next.items.extend(delta.iter().filter_map(|(reader, added)| added.then_some(reader)));
+                    next.items
+                        .extend(delta.iter().filter_map(|(reader, added)| added.then_some(reader)));
                     if next.items.len() != start {
                         next.keys.push(id);
                         next.ends.push_end(next.items.len());
@@ -1136,7 +1177,12 @@ impl<'a> Answer<'a> {
 
     /// Attaches a 128-bit `ModBloom` filter to `(cell, reader)` in both the full answer map
     /// (`save_edit`) and the incremental `Work` delta (`save_changes`), coalescing via bitwise OR.
-    pub fn insert_reader_bloom(&mut self, cell: CellId, reader: Name, bloom: crate::overlay::ModBloom) {
+    pub fn insert_reader_bloom(
+        &mut self,
+        cell: CellId,
+        reader: Name,
+        bloom: crate::overlay::ModBloom,
+    ) {
         let combined = match self.reader_blooms.get(&(cell, reader)) {
             Some(&prev) => prev.union(bloom),
             None => bloom,
@@ -1588,78 +1634,150 @@ impl fmt::Display for EngineError {
         match self {
             EngineError::Alloc { error } => write!(f, "engine allocation: {error}"),
             EngineError::HashAlloc { error } => write!(f, "engine hash table allocation: {error}"),
-            EngineError::MissingMaker { reader, made } => write!(f, "no result for {reader:?}, maker of {made:?}"),
+            EngineError::MissingMaker { reader, made } => {
+                write!(f, "no result for {reader:?}, maker of {made:?}")
+            }
             EngineError::ReaderIndex { error } => write!(f, "reverse index: {error}"),
-            EngineError::NoResult { name } => write!(f, "{name:?} was entered and gave no result (engine.rs `merge`)"),
-            EngineError::Unplanned { name } => write!(f, "a result for {name:?}, which the phase did not enter (engine.rs `merge`)"),
-            EngineError::TwoValues { name } => write!(f, "two different results for {name:?} (rule 21, engine.rs `merge`)"),
+            EngineError::NoResult { name } => {
+                write!(f, "{name:?} was entered and gave no result (engine.rs `merge`)")
+            }
+            EngineError::Unplanned { name } => write!(
+                f,
+                "a result for {name:?}, which the phase did not enter (engine.rs `merge`)"
+            ),
+            EngineError::TwoValues { name } => {
+                write!(f, "two different results for {name:?} (rule 21, engine.rs `merge`)")
+            }
             EngineError::KeyMoved { name, planned, got } => {
-                write!(f, "{name:?}'s result has key {got:?}, its task {planned:?} (engine.rs `merge`)")
+                write!(
+                    f,
+                    "{name:?}'s result has key {got:?}, its task {planned:?} (engine.rs `merge`)"
+                )
             }
             EngineError::BackwardRead { reader, read, reader_phase, phase } => write!(
                 f,
                 "{read:?} moved in {phase:?} and {reader:?} reads it in {reader_phase:?}: a phase reads only earlier ones (invariant 2)"
             ),
-            EngineError::OutOfTurn => write!(f, "a merge with no phase open, or a phase opened before the last merged (engine.rs)"),
-            EngineError::StillPending { phase, name } => write!(f, "{name:?} in {phase:?} was still waiting for its producers at finish (engine.rs)"),
-            EngineError::UnsettledRead { reader, read } => write!(f, "{reader:?} returned an old digest of {read:?}, which moved while it ran (engine.rs)"),
+            EngineError::OutOfTurn => write!(
+                f,
+                "a merge with no phase open, or a phase opened before the last merged (engine.rs)"
+            ),
+            EngineError::StillPending { phase, name } => write!(
+                f,
+                "{name:?} in {phase:?} was still waiting for its producers at finish (engine.rs)"
+            ),
+            EngineError::UnsettledRead { reader, read } => write!(
+                f,
+                "{reader:?} returned an old digest of {read:?}, which moved while it ran (engine.rs)"
+            ),
             EngineError::ReadAfterMerge { reader, read } => write!(
                 f,
                 "{read:?} moved after {reader:?} merged this request having seen another digest of it: the read was answered before its producer was final (ready.rs R1, engine.rs `readers_of`)"
             ),
             EngineError::ReadTwice { name, read } => {
-                write!(f, "{name:?}'s result reads {read:?} twice: a read list holds each cell once, at its first read (engine.rs invariant 9)")
+                write!(
+                    f,
+                    "{name:?}'s result reads {read:?} twice: a read list holds each cell once, at its first read (engine.rs invariant 9)"
+                )
             }
             EngineError::HitWithoutReads { reader, made } => {
-                write!(f, "{reader:?} made the record {made:?} and read none of its cells: every hit is a read (engine.rs invariant 12)")
+                write!(
+                    f,
+                    "{reader:?} made the record {made:?} and read none of its cells: every hit is a read (engine.rs invariant 12)"
+                )
             }
             EngineError::WaveTooDeep { reader, read, wave } => write!(
                 f,
                 "{reader:?} reads {read:?}, moved at wave {wave} of its own stage: past the cap of {WAVE_CAP} waves, a chain too deep or a cycle (rule 18, engine.rs invariant 2)"
             ),
             EngineError::GrownLate { by, name, phase, passed } => {
-                write!(f, "{by:?} grew {name:?} into {phase:?}, which is not after {passed:?}: a phase is grown before it starts (engine.rs invariant 11)")
+                write!(
+                    f,
+                    "{by:?} grew {name:?} into {phase:?}, which is not after {passed:?}: a phase is grown before it starts (engine.rs invariant 11)"
+                )
             }
-            EngineError::GrownByUnmerged { by } => write!(f, "{by:?} grew tasks with no result merged this request (engine.rs `grow`)"),
-            EngineError::GrownTwice { by } => write!(f, "{by:?} grew twice in one request: a growth is given whole, once (engine.rs `grow`)"),
+            EngineError::GrownByUnmerged { by } => {
+                write!(f, "{by:?} grew tasks with no result merged this request (engine.rs `grow`)")
+            }
+            EngineError::GrownTwice { by } => write!(
+                f,
+                "{by:?} grew twice in one request: a growth is given whole, once (engine.rs `grow`)"
+            ),
             EngineError::GrownByFile { by } => {
-                write!(f, "{by:?} is its file's namesake, whose plan is listed under its name: it cannot grow (engine.rs `grow`)")
+                write!(
+                    f,
+                    "{by:?} is its file's namesake, whose plan is listed under its name: it cannot grow (engine.rs `grow`)"
+                )
             }
-            EngineError::GrownForeign { by, name } => write!(f, "{name:?}, grown by {by:?}, names another grower as its file (engine.rs `grow`)"),
+            EngineError::GrownForeign { by, name } => write!(
+                f,
+                "{name:?}, grown by {by:?}, names another grower as its file (engine.rs `grow`)"
+            ),
             EngineError::GrownTooMany { by, count } => {
-                write!(f, "{by:?} grew {count} tasks, past the cap of {GROWN_CAP} (rule 18, engine.rs `grow`)")
+                write!(
+                    f,
+                    "{by:?} grew {count} tasks, past the cap of {GROWN_CAP} (rule 18, engine.rs `grow`)"
+                )
             }
             EngineError::FiledLate { file, name, phase, passed } => write!(
                 f,
                 "the file {file:?}, found while the request ran, plans {name:?} into {phase:?}, which is not after its admission boundary {passed:?} (engine.rs invariant 14, `plan_file`)"
             ),
-            EngineError::FiledTwice { file } => write!(f, "the file {file:?} was planned twice in one request: a found file's plan is given once (engine.rs invariant 14, `plan_file`)"),
+            EngineError::FiledTwice { file } => write!(
+                f,
+                "the file {file:?} was planned twice in one request: a found file's plan is given once (engine.rs invariant 14, `plan_file`)"
+            ),
             EngineError::FiledForeign { file, name } => {
-                write!(f, "the plan given for the found file {file:?} holds {name:?}, which is not its own, or holds no outline of it (engine.rs invariant 14, `plan_file`)")
+                write!(
+                    f,
+                    "the plan given for the found file {file:?} holds {name:?}, which is not its own, or holds no outline of it (engine.rs invariant 14, `plan_file`)"
+                )
             }
             EngineError::FiledUnplanned { file } => write!(
                 f,
                 "the file {file:?} was planned again with no outline, but no row of its outline stands or was merged under the plan's key: only a file this request planned is planned again (engine.rs invariant 14, `plan_file`)"
             ),
-            EngineError::Last { error } => write!(f, "{error} (engine.rs, read through overlay.rs)"),
-            EngineError::LastUnnamed { what, by: Some(by) } => {
-                write!(f, "the stored answer: {by:?}'s entry names {what} its dictionary does not (overlay.rs)")
+            EngineError::Last { error } => {
+                write!(f, "{error} (engine.rs, read through overlay.rs)")
             }
-            EngineError::LastUnnamed { what, by: None } => write!(f, "the stored answer: {what} its dictionary does not name (overlay.rs)"),
+            EngineError::LastUnnamed { what, by: Some(by) } => {
+                write!(
+                    f,
+                    "the stored answer: {by:?}'s entry names {what} its dictionary does not (overlay.rs)"
+                )
+            }
+            EngineError::LastUnnamed { what, by: None } => {
+                write!(f, "the stored answer: {what} its dictionary does not name (overlay.rs)")
+            }
             EngineError::ViewRefused { phase } => {
-                write!(f, "a task of {phase:?} asked the stored answer through its view and was refused: the answer contradicts itself (overlay.rs `refuse`)")
+                write!(
+                    f,
+                    "a task of {phase:?} asked the stored answer through its view and was refused: the answer contradicts itself (overlay.rs `refuse`)"
+                )
             }
             EngineError::ReadsTooMany { name, count } => {
-                write!(f, "{name:?}'s result reads {count} cells, past the cap of {READS_CAP} (rule 18, engine.rs `by_cell`)")
+                write!(
+                    f,
+                    "{name:?}'s result reads {count} cells, past the cap of {READS_CAP} (rule 18, engine.rs `by_cell`)"
+                )
             }
             EngineError::StaleCount { cell } => write!(
                 f,
                 "the stale readers of {cell:?} were miscounted (below zero, or owed and never counted): the reverse index and the rows disagree (overlay.rs \"Stale counts\")"
             ),
-            EngineError::MissingReadAudit { serial } => write!(f, "answer {} has no certified read audit (engine.rs)", serial.0),
-            EngineError::AuditBase { expected, recorded } => write!(f, "read audit is for {recorded:?}, expected answer {expected:?}"),
-            EngineError::AuditCount { base, field, count, limit } => write!(f, "answer {base:?}'s read audit has {count} {field}, past {limit}"),
-            EngineError::AuditWitness { base, reader, cell } => write!(f, "answer {base:?}'s read audit requires sorted distinct undefined ordinary reads, refused {reader:?}'s {cell:?}"),
+            EngineError::MissingReadAudit { serial } => {
+                write!(f, "answer {} has no certified read audit (engine.rs)", serial.0)
+            }
+            EngineError::AuditBase { expected, recorded } => {
+                write!(f, "read audit is for {recorded:?}, expected answer {expected:?}")
+            }
+            EngineError::AuditCount { base, field, count, limit } => {
+                write!(f, "answer {base:?}'s read audit has {count} {field}, past {limit}")
+            }
+            EngineError::AuditWitness { base, reader, cell } => write!(
+                f,
+                "answer {base:?}'s read audit requires sorted distinct undefined ordinary reads, refused {reader:?}'s {cell:?}"
+            ),
         }
     }
 }
@@ -1815,7 +1933,10 @@ impl ReaderBatch {
 
 /// Both columns are in name order. Preserve the old column's stack order,
 /// including duplicate seeds, without searching the new plan per member.
-fn removed_members<'s>(old: &'s [Name], mut current: &'s [Name]) -> impl Iterator<Item = Name> + 's {
+fn removed_members<'s>(
+    old: &'s [Name],
+    mut current: &'s [Name],
+) -> impl Iterator<Item = Name> + 's {
     old.iter().copied().filter(move |name| {
         while let Some((next, rest)) = current.split_first() {
             if next >= name {
@@ -1934,12 +2055,11 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     ) -> Result<Engine<S, L, R>, EngineError> {
         let previous = last.serial().0;
         let had_serial = previous != 0;
-        let serial = Gen(previous.checked_add(1).ok_or(LastError::Answer(blaze_answer::AnswerError::Cap {
-            what: "request serial", cap: u64::MAX,
-        }))?);
+        let serial = Gen(previous.checked_add(1).ok_or(LastError::Answer(
+            blaze_answer::AnswerError::Cap { what: "request serial", cap: u64::MAX },
+        ))?);
         let view = Overlay::new_in(last, serial, plant)?;
         let mut engine = Engine {
-
             #[cfg(test)]
             retire_probes: 0,
             index: R::new_in(plant),
@@ -2004,7 +2124,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         for planned in prior_tasks.iter() {
             engine.has_prior_rows = true;
             let names = owed_before.entry(NameKey(planned.file)).or_insert_with(CapVec::new);
-            {  names.push(planned.name); }
+            {
+                names.push(planned.name);
+            }
         }
         drop(prior_tasks);
         let mut cells = { engine.view.owed_cells()? };
@@ -2027,12 +2149,16 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                         engine.has_prior_rows = true;
                         for name in old_names.iter() {
                             engine.view.unowe(*name);
-                            {  retire_stack.push(*name); }
+                            {
+                                retire_stack.push(*name);
+                            }
                         }
                     }
                     for &name in owed {
                         engine.view.unowe(name);
-                        {  retire_stack.push(name); }
+                        {
+                            retire_stack.push(name);
+                        }
                     }
                     continue;
                 }
@@ -2046,9 +2172,12 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                     names.push(planned.name);
                 }
                 canonicalize(&mut names);
-                for name in removed_members(&old.names, &names).chain(removed_members(owed, &names)) {
+                for name in removed_members(&old.names, &names).chain(removed_members(owed, &names))
+                {
                     engine.view.unowe(name);
-                    {  retire_stack.push(name); }
+                    {
+                        retire_stack.push(name);
+                    }
                 }
                 file_entries.push((*file, old.standing.take(), names, *plan))
             }
@@ -2076,15 +2205,21 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 if !old.names.is_empty() {
                     engine.has_prior_rows = true;
                 }
-                let mut names: SVec<Name> = Vec::try_with_capacity(plan.len()).map_err(alloc::collections::TryReserveError::from)?;
+                let mut names: SVec<Name> = Vec::try_with_capacity(plan.len())
+                    .map_err(alloc::collections::TryReserveError::from)?;
                 for planned in plan.iter() {
                     names.push(planned.name);
                 }
                 names.sort_unstable();
-                let owed: &[Name] = owed_before.get(&NameKey(*file)).map_or(&[], |names| names.as_slice());
-                for name in removed_members(&old.names, &names).chain(removed_members(owed, &names)) {
+                let owed: &[Name] =
+                    owed_before.get(&NameKey(*file)).map_or(&[], |names| names.as_slice());
+                for name in removed_members(&old.names, &names).chain(removed_members(owed, &names))
+                {
                     engine.view.unowe(name);
-                    engine.report.retired = engine.report.retired.saturating_add(u32::from(engine.view.row(name)?.is_some()));
+                    engine.report.retired = engine
+                        .report
+                        .retired
+                        .saturating_add(u32::from(engine.view.row(name)?.is_some()));
                     engine.remove_row(name, None)?;
                 }
                 let standing = old.standing.as_ref();
@@ -2131,12 +2266,19 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     /// Selects among the earliest pending waves of the stages. A blocked candidate remains
     /// pending; another stage can run. Only [`Self::next_phase_in`] allows the driver to prove
     /// readiness across waves of one stage.
-    pub fn next_phase_when(&mut self, ready: &mut dyn FnMut(Phase, Name) -> bool) -> Result<Option<Phase>, EngineError> {
+    pub fn next_phase_when(
+        &mut self,
+        ready: &mut dyn FnMut(Phase, Name) -> bool,
+    ) -> Result<Option<Phase>, EngineError> {
         for stage in Stage::ALL {
-            if self.open.is_some_and(|phase| phase.stage == stage) || self.saved.keys().any(|phase| phase.stage == stage) {
+            if self.open.is_some_and(|phase| phase.stage == stage)
+                || self.saved.keys().any(|phase| phase.stage == stage)
+            {
                 continue;
             }
-            if let Some(phase) = self.select(stage, false, &mut |phase, name, _| ready(phase, name))? {
+            if let Some(phase) =
+                self.select(stage, false, &mut |phase, name, _| ready(phase, name))?
+            {
                 return Ok(Some(phase));
             }
         }
@@ -2146,7 +2288,11 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     /// Opens a ready batch in this stage, even while another batch is running. `ready` checks
     /// the task's own producer edges, including same-stage edges. Its second argument asks if
     /// a producer is pending or entered but not yet filed. Neither query walks the last answer.
-    pub fn next_phase_in(&mut self, stage: Stage, ready: &mut dyn FnMut(Name, &dyn Fn(Name) -> bool) -> bool) -> Result<Option<Phase>, EngineError> {
+    pub fn next_phase_in(
+        &mut self,
+        stage: Stage,
+        ready: &mut dyn FnMut(Name, &dyn Fn(Name) -> bool) -> bool,
+    ) -> Result<Option<Phase>, EngineError> {
         self.select(stage, true, &mut |_, name, unsettled| ready(name, unsettled))
     }
 
@@ -2157,7 +2303,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         ready: &mut dyn FnMut(Stage, Name, &dyn Fn(Name) -> bool) -> bool,
     ) -> Result<Option<Phase>, EngineError> {
         for stage in [Stage::Bodies, Stage::Heads] {
-            if let Some(phase) = self.next_phase_in(stage, &mut |name, unsettled| ready(stage, name, unsettled))? {
+            if let Some(phase) =
+                self.next_phase_in(stage, &mut |name, unsettled| ready(stage, name, unsettled))?
+            {
                 return Ok(Some(phase));
             }
         }
@@ -2169,7 +2317,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     }
 
     fn in_flight(&self, name: Name) -> bool {
-        (self.open.is_some() && self.scratch.tasks.binary_search_by_key(&name, |task| task.planned.name).is_ok())
+        (self.open.is_some()
+            && self.scratch.tasks.binary_search_by_key(&name, |task| task.planned.name).is_ok())
             || self.saved.values().any(|tasks| tasks.contains_key(&name))
     }
 
@@ -2213,7 +2362,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                     return Ok(Some(phase));
                 }
             }
-            if !all && !across_waves { break; }
+            if !all && !across_waves {
+                break;
+            }
             let Some(next) = phase.wave.checked_add(1) else { break };
             wave = next;
         }
@@ -2274,13 +2425,23 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             {
                 continue;
             }
-            if let Some(stale) = self.consider(phase, name)?.filter(|&stale| made_seen.insert(stale)) {
-                {  made_rows.push(stale); }
+            if let Some(stale) =
+                self.consider(phase, name)?.filter(|&stale| made_seen.insert(stale))
+            {
+                {
+                    made_rows.push(stale);
+                }
             }
         }
         for name in selected {
-            if self.plant != Plant::RemakesUnneeded && !self.planned.contains_key(&name) && self.view.made_only(name)? && made_seen.insert(name) {
-                {  made_rows.push(name); }
+            if self.plant != Plant::RemakesUnneeded
+                && !self.planned.contains_key(&name)
+                && self.view.made_only(name)?
+                && made_seen.insert(name)
+            {
+                {
+                    made_rows.push(name);
+                }
             }
         }
         // Revalidate a made row only if another row the scope runs, and this batch does not
@@ -2290,7 +2451,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             if self.still_needed(*name)?
                 && self.scratch.tasks.binary_search_by_key(name, |task| task.planned.name).is_err()
             {
-                {  needed.push(*name); }
+                {
+                    needed.push(*name);
+                }
             }
         }
         if !needed.is_empty() {
@@ -2299,7 +2462,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 let _deferred_for = self.consider(phase, *name)?;
             }
 
-            let mut pairs = {  CapVec::try_with_capacity(self.scratch.tasks.len()).map_err(alloc::collections::TryReserveError::from)? };
+            let mut pairs = {
+                CapVec::try_with_capacity(self.scratch.tasks.len())
+                    .map_err(alloc::collections::TryReserveError::from)?
+            };
             for (task, cause) in self.scratch.tasks.iter().zip(self.scratch.opened.iter()) {
                 pairs.push((*task, *cause))
             }
@@ -2321,7 +2487,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             }
         }
         self.report.phases = self.report.phases.saturating_add(1);
-        self.report.entered = self.report.entered.saturating_add(u32::try_from(self.scratch.tasks.len()).unwrap_or(u32::MAX));
+        self.report.entered = self
+            .report
+            .entered
+            .saturating_add(u32::try_from(self.scratch.tasks.len()).unwrap_or(u32::MAX));
         self.open = Some(phase);
         Ok(true)
     }
@@ -2339,7 +2508,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
 
     /// Whether a pending task of `stage` satisfies a driver's producer predicate.
     pub fn has_pending_ready(&self, stage: Stage, ready: &mut dyn FnMut(Name) -> bool) -> bool {
-        self.pending.range(Phase::new(stage, 0)..=Phase::new(stage, u16::MAX))
+        self.pending
+            .range(Phase::new(stage, 0)..=Phase::new(stage, u16::MAX))
             .any(|(_, names)| names.iter().any(|name| ready(*name)))
     }
 
@@ -2363,7 +2533,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             // Owed when its row is not under today's key; an owed task stays owed, its plan
             // made today's (invariant 13: an owed row whose key moved and moved back is owed
             // under today's plan, never under the one it was owed with).
-            if self.view.owed(name).is_some() || !self.view.row(name)?.is_some_and(|row| row.key == key) {
+            if self.view.owed(name).is_some()
+                || !self.view.row(name)?.is_some_and(|row| row.key == key)
+            {
                 self.view.owe(planned);
             }
             return Ok(None);
@@ -2391,8 +2563,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         };
         let Some(cause) = cause else { return Ok(None) };
         if let Cause::ReadMoved { read, .. } = cause {
-            if matches!(phase.stage, Stage::Heads | Stage::Bodies) && read.of != name && self.stale_made(read.of)? {
-
+            if matches!(phase.stage, Stage::Heads | Stage::Bodies)
+                && read.of != name
+                && self.stale_made(read.of)?
+            {
                 if self.in_flight(read.of) {
                     self.pending.entry(phase).or_insert_with(|| BTreeSet::new()).insert(name);
                     return Ok(None);
@@ -2400,7 +2574,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 if phase.wave >= WAVE_CAP {
                     return Err(EngineError::WaveTooDeep { reader: name, read, wave: phase.wave });
                 }
-                self.pending.entry(Phase::new(phase.stage, phase.wave.saturating_add(1))).or_insert_with(|| BTreeSet::new()).insert(name);
+                self.pending
+                    .entry(Phase::new(phase.stage, phase.wave.saturating_add(1)))
+                    .or_insert_with(|| BTreeSet::new())
+                    .insert(name);
                 return Ok(Some(read.of));
             }
         }
@@ -2418,7 +2595,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
 
     /// Whether `name` is a made row whose row is not today's: a read of it moved (invariant 10).
     fn stale_made(&self, name: Name) -> Result<bool, EngineError> {
-        Ok(!self.planned.contains_key(&name) && self.view.made_only(name)? && self.view.first_moved(name, false)?.0.is_some())
+        Ok(!self.planned.contains_key(&name)
+            && self.view.made_only(name)?
+            && self.view.first_moved(name, false)?.0.is_some())
     }
 
     /// Whether the made row `made` is still needed by the request (invariant 10): a row other
@@ -2436,7 +2615,11 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             self.readers_into(CellId { of: made, cell: *cell }, &mut names)?;
             for reader in names.iter() {
                 if *reader != made
-                    && self.scratch.tasks.binary_search_by_key(reader, |task| task.planned.name).is_err()
+                    && self
+                        .scratch
+                        .tasks
+                        .binary_search_by_key(reader, |task| task.planned.name)
+                        .is_err()
                     && self.planned_of(*reader)?.is_some_and(|planned| self.scope.runs(&planned))
                 {
                     needed = true;
@@ -2546,12 +2729,16 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             Judged::NoPlan | Judged::Stands => Decision::Stands,
             Judged::NotRun { planned, key } => {
                 self.report.not_run = self.report.not_run.saturating_add(1);
-                if self.view.owed(name).is_some() || !self.view.row(name)?.is_some_and(|row| row.key == key) {
+                if self.view.owed(name).is_some()
+                    || !self.view.row(name)?.is_some_and(|row| row.key == key)
+                {
                     self.view.owe(planned);
                 }
                 Decision::OutOfScope
             }
-            Judged::Moves { planned, key, cause } => Decision::Enter { task: Task { planned, key }, cause },
+            Judged::Moves { planned, key, cause } => {
+                Decision::Enter { task: Task { planned, key }, cause }
+            }
         })
     }
 
@@ -2601,7 +2788,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     /// answers both as absent once their stage is past. A name planned today with no row is a
     /// task the request would run: not final (R5 refuses its Need as `Unplanned`).
     pub fn stands_or_absent(&self, name: Name) -> Result<bool, EngineError> {
-        if self.view.owed(name).is_none() && !self.planned.contains_key(&name) && self.view.row(name)?.is_none() {
+        if self.view.owed(name).is_none()
+            && !self.planned.contains_key(&name)
+            && self.view.row(name)?.is_none()
+        {
             self.view.check_last()?;
             return Ok(true);
         }
@@ -2700,7 +2890,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         }
         self.merge_error = Some(EngineError::OutOfTurn);
         self.report.phases = self.report.phases.saturating_add(1);
-        self.report.entered = self.report.entered.saturating_add(u32::try_from(entered.len()).unwrap_or(u32::MAX));
+        self.report.entered =
+            self.report.entered.saturating_add(u32::try_from(entered.len()).unwrap_or(u32::MAX));
         let result = self.file(None, Some(entered), buffers);
         self.merge_error = result.as_ref().err().cloned();
         result
@@ -2731,7 +2922,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         if self.open.is_some() || !self.saved.is_empty() {
             return Err(EngineError::OutOfTurn);
         }
-        let Some(grower) = self.view.row(by)? else { return Err(EngineError::GrownByUnmerged { by }) };
+        let Some(grower) = self.view.row(by)? else {
+            return Err(EngineError::GrownByUnmerged { by });
+        };
         if grower.serial != self.serial {
             return Err(EngineError::GrownByUnmerged { by });
         }
@@ -2757,7 +2950,12 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             }
             self.validate_owner(one)?;
             if one.phase <= after {
-                return Err(EngineError::GrownLate { by, name: one.name, phase: one.phase, passed: after });
+                return Err(EngineError::GrownLate {
+                    by,
+                    name: one.name,
+                    phase: one.phase,
+                    passed: after,
+                });
             }
             names.push(one.name);
         }
@@ -2786,7 +2984,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             for name in removed_members(&old.names, &names) {
                 self.view.unowe(name);
                 self.planned.remove(&name);
-                {  stack.push(name); }
+                {
+                    stack.push(name);
+                }
             }
             self.retire_batch(&mut stack, Some(after), None)?;
         } else {
@@ -2800,7 +3000,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 }
                 self.view.unowe(*name);
                 self.planned.remove(name);
-                self.report.retired = self.report.retired.saturating_add(u32::from(self.view.row(*name)?.is_some()));
+                self.report.retired =
+                    self.report.retired.saturating_add(u32::from(self.view.row(*name)?.is_some()));
                 self.remove_row(*name, Some(after))?;
             }
         }
@@ -2833,14 +3034,18 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             return Err(error);
         }
         let phase = Phase::new(Stage::Bodies, 0);
-        if self.ready || self.passed.is_some_and(|passed| passed.stage > Stage::Bodies)
+        if self.ready
+            || self.passed.is_some_and(|passed| passed.stage > Stage::Bodies)
             || (!self.open.is_some_and(|open| open.stage == Stage::Bodies)
                 && self.saved.range(phase..=Phase::new(Stage::Bodies, u16::MAX)).next().is_none())
         {
             return Ok(BodyAdmission::Closed);
         }
         let Planned { name, file, .. } = body;
-        if body.phase != phase || name.kind != key::Kind::BodyCheck || file.kind != key::Kind::FileItems {
+        if body.phase != phase
+            || name.kind != key::Kind::BodyCheck
+            || file.kind != key::Kind::FileItems
+        {
             return Ok(BodyAdmission::NotBody);
         }
         if !self.scope.runs(&body) {
@@ -2852,7 +3057,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 return Err(EngineError::TwoValues { name });
             }
             // An owed inline row still needs to become a file member.
-            if self.planned.contains_key(&name) || !self.view.row(name)?.is_some_and(|row| row.inline) {
+            if self.planned.contains_key(&name)
+                || !self.view.row(name)?.is_some_and(|row| row.inline)
+            {
                 return Ok(BodyAdmission::Existing);
             }
         }
@@ -2924,7 +3131,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         {
             return Err(EngineError::OutOfTurn);
         }
-        if outline.is_some() && (self.planned.contains_key(&file) || self.view.row_now(file).is_some_and(|row| row.serial == self.serial)) {
+        if outline.is_some()
+            && (self.planned.contains_key(&file)
+                || self.view.row_now(file).is_some_and(|row| row.serial == self.serial))
+        {
             return Err(EngineError::FiledTwice { file });
         }
         let Some(own) = planned.iter().find(|one| one.name == file).copied() else {
@@ -2932,8 +3142,12 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         };
         let key = self.tools.key(file, &own.source);
         match &outline {
-            Some(outline) if outline.name != file => return Err(EngineError::FiledForeign { file, name: outline.name }),
-            Some(outline) if outline.key != key => return Err(EngineError::KeyMoved { name: file, planned: key, got: outline.key }),
+            Some(outline) if outline.name != file => {
+                return Err(EngineError::FiledForeign { file, name: outline.name });
+            }
+            Some(outline) if outline.key != key => {
+                return Err(EngineError::KeyMoved { name: file, planned: key, got: outline.key });
+            }
             Some(_) => {}
             None => {
                 if !self.view.row(file)?.is_some_and(|row| row.key == key) {
@@ -2949,10 +3163,19 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 return Err(EngineError::FiledForeign { file, name: one.name });
             }
             self.validate_owner(one)?;
-            let passed = if one.phase.stage < Stage::Heads { self.passed } else { self.file_passed.get(&file).copied() };
+            let passed = if one.phase.stage < Stage::Heads {
+                self.passed
+            } else {
+                self.file_passed.get(&file).copied()
+            };
             if one.name != file {
                 if let Some(passed) = passed.filter(|&passed| one.phase <= passed) {
-                    return Err(EngineError::FiledLate { file, name: one.name, phase: one.phase, passed });
+                    return Err(EngineError::FiledLate {
+                        file,
+                        name: one.name,
+                        phase: one.phase,
+                        passed,
+                    });
                 }
             }
             names.push(one.name);
@@ -2986,7 +3209,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             for name in removed_members(&old.names, &names) {
                 self.view.unowe(name);
                 self.planned.remove(&name);
-                {  stack.push(name); }
+                {
+                    stack.push(name);
+                }
             }
             self.retire_batch(&mut stack, Some(own.phase), None)?;
         } else {
@@ -2996,7 +3221,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 }
                 self.view.unowe(*name);
                 self.planned.remove(name);
-                self.report.retired = self.report.retired.saturating_add(u32::from(self.view.row(*name)?.is_some()));
+                self.report.retired =
+                    self.report.retired.saturating_add(u32::from(self.view.row(*name)?.is_some()));
                 self.remove_row(*name, Some(own.phase))?;
             }
         }
@@ -3031,7 +3257,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             let failed = outline.failed;
             let before_moved = changes.len();
             let identical = self.apply(own, outline, own.phase, false, &mut changes)?;
-            let cells_moved = u32::try_from(changes.len().saturating_sub(before_moved)).unwrap_or(u32::MAX);
+            let cells_moved =
+                u32::try_from(changes.len().saturating_sub(before_moved)).unwrap_or(u32::MAX);
             self.count(own, cause, identical, failed, cells_moved);
             for (id, digest) in changes.iter() {
                 self.move_cell(*id, *digest, Some(own.phase))?;
@@ -3059,7 +3286,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         if let Some(error) = self.merge_error.clone() {
             return Err(error);
         }
-        if self.open.is_some() || !self.saved.is_empty() || self.scratch.body_members.contains_key(&file) {
+        if self.open.is_some()
+            || !self.saved.is_empty()
+            || self.scratch.body_members.contains_key(&file)
+        {
             return Err(EngineError::OutOfTurn);
         }
 
@@ -3081,7 +3311,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         for name in old.iter() {
             self.view.unowe(*name);
             self.planned.remove(name);
-            self.report.retired = self.report.retired.saturating_add(u32::from(self.view.row(*name)?.is_some()));
+            self.report.retired =
+                self.report.retired.saturating_add(u32::from(self.view.row(*name)?.is_some()));
             self.remove_row(*name, self.passed)?;
         }
         Ok(())
@@ -3122,7 +3353,7 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                     }
                     let mut read = false;
 
-                    let cells = {  self.view.defines(name)? };
+                    let cells = { self.view.defines(name)? };
                     for cell in cells.iter() {
                         self.readers_into(CellId { of: name, cell: *cell }, &mut names)?;
                         if names.iter().any(|reader| *reader != name) {
@@ -3132,7 +3363,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                     }
                     if !read {
                         self.view.unowe(name);
-                        {  dead.push(name); }
+                        {
+                            dead.push(name);
+                        }
                     }
                 }
                 core::mem::swap(&mut self.scratch.names, &mut names);
@@ -3151,7 +3384,7 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             let mut read = false;
             let mut names = core::mem::replace(&mut self.scratch.names, CapVec::new());
 
-            let cells = {  self.view.defines(name)? };
+            let cells = { self.view.defines(name)? };
             for cell in cells.iter() {
                 self.readers_into(CellId { of: name, cell: *cell }, &mut names)?;
                 if names.iter().any(|reader| *reader != name) {
@@ -3329,7 +3562,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         done.sort_unstable_by_key(|d| d.name);
         made.sort_unstable_by_key(|m| m.planned.name);
         // The owed names whatever the workers' order (rule 25): one sort of their own length.
-        self.report.owed_merged = self.report.owed_merged.saturating_add(u32::try_from(owed.len()).unwrap_or(u32::MAX));
+        self.report.owed_merged =
+            self.report.owed_merged.saturating_add(u32::try_from(owed.len()).unwrap_or(u32::MAX));
         owed.sort_unstable();
         owed.dedup();
         let (mut tasks, mut opened) = if given.is_some() {
@@ -3366,18 +3600,28 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                         return Err(EngineError::TwoValues { name: result.name });
                     }
                     if result.key != task.key {
-                        return Err(EngineError::KeyMoved { name: result.name, planned: task.key, got: result.key });
+                        return Err(EngineError::KeyMoved {
+                            name: result.name,
+                            planned: task.key,
+                            got: result.key,
+                        });
                     }
                     // An inline maker can finish between this task's entry and
                     // its merge. A new task must agree with that first result.
                     if opened.get(at) == Some(&Cause::New)
-                        && self.view.row_now(result.name).is_some_and(|row| row.planned(result.name) != task.planned || !same(row, result))
+                        && self.view.row_now(result.name).is_some_and(|row| {
+                            row.planned(result.name) != task.planned || !same(row, result)
+                        })
                     {
                         return Err(EngineError::TwoValues { name: result.name });
                     }
                 }
-                (Some(task), Some(result)) if result.name < task.planned.name => return Err(EngineError::Unplanned { name: result.name }),
-                (Some(task), Some(_) | None) => return Err(EngineError::NoResult { name: task.planned.name }),
+                (Some(task), Some(result)) if result.name < task.planned.name => {
+                    return Err(EngineError::Unplanned { name: result.name });
+                }
+                (Some(task), Some(_) | None) => {
+                    return Err(EngineError::NoResult { name: task.planned.name });
+                }
                 (None, Some(result)) => return Err(EngineError::Unplanned { name: result.name }),
                 (None, None) => break,
             }
@@ -3396,12 +3640,18 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             made.clear();
         } else {
             for one in made.iter() {
-                if one.done.name != one.planned.name || self.planned.get(&one.planned.name).is_some_and(|plan| *plan != one.planned) {
+                if one.done.name != one.planned.name
+                    || self.planned.get(&one.planned.name).is_some_and(|plan| *plan != one.planned)
+                {
                     return Err(EngineError::TwoValues { name: one.planned.name });
                 }
                 let key = self.tools.key(one.planned.name, &one.planned.source);
                 if one.done.key != key {
-                    return Err(EngineError::KeyMoved { name: one.planned.name, planned: key, got: one.done.key });
+                    return Err(EngineError::KeyMoved {
+                        name: one.planned.name,
+                        planned: key,
+                        got: one.done.key,
+                    });
                 }
             }
             let mut last = None;
@@ -3413,14 +3663,17 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             let name = one.planned.name;
             match tasks.binary_search_by_key(&name, |task| task.planned.name) {
                 Ok(at) => {
-                    if tasks.get(at).map(|task| task.planned) != Some(one.planned) || done.get(at) != Some(&one.done) {
+                    if tasks.get(at).map(|task| task.planned) != Some(one.planned)
+                        || done.get(at) != Some(&one.done)
+                    {
                         return Err(EngineError::TwoValues { name });
                     }
                 }
                 Err(_) => {
                     // A row of this request's serial is one this request put.
                     if self.view.row_now(name).is_some_and(|row| {
-                        row.serial == self.serial && (row.planned(name) != one.planned || !same(row, &one.done))
+                        row.serial == self.serial
+                            && (row.planned(name) != one.planned || !same(row, &one.done))
                     }) {
                         return Err(EngineError::TwoValues { name });
                     }
@@ -3456,11 +3709,19 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 self.view.owe(task.planned);
             }
             // A made row re-validated as a task stays a made row (invariant 10).
-            let inline = !self.planned.contains_key(&name) && self.view.row(name)?.is_some_and(|row| row.inline);
+            let inline = !self.planned.contains_key(&name)
+                && self.view.row(name)?.is_some_and(|row| row.inline);
             let failed = result.failed;
             let before_moved = changes.len();
-            let identical = self.apply(task.planned, result, phase.unwrap_or(task.planned.phase), inline, &mut changes)?;
-            let cells_moved = u32::try_from(changes.len().saturating_sub(before_moved)).unwrap_or(u32::MAX);
+            let identical = self.apply(
+                task.planned,
+                result,
+                phase.unwrap_or(task.planned.phase),
+                inline,
+                &mut changes,
+            )?;
+            let cells_moved =
+                u32::try_from(changes.len().saturating_sub(before_moved)).unwrap_or(u32::MAX);
             // Right for this request only (invariant 13): owed AFTER `apply`'s `unowe`, so the row
             // made this request keeps its mark.
             if stands == Stands::OwedNextRequest && self.plant != Plant::OwedBeforeUnowe {
@@ -3489,8 +3750,15 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             // A discovery may have promoted this result to a planned body while
             // its maker ran. Keep file ownership regardless of merge order.
             let inline = !self.planned.contains_key(&name);
-            let identical = self.apply(one.planned, one.done, phase.unwrap_or(one.planned.phase), inline, &mut changes)?;
-            let cells_moved = u32::try_from(changes.len().saturating_sub(before_moved)).unwrap_or(u32::MAX);
+            let identical = self.apply(
+                one.planned,
+                one.done,
+                phase.unwrap_or(one.planned.phase),
+                inline,
+                &mut changes,
+            )?;
+            let cells_moved =
+                u32::try_from(changes.len().saturating_sub(before_moved)).unwrap_or(u32::MAX);
             self.count(one.planned, Cause::Inline, identical, failed, cells_moved);
             // A record whose makers no longer read it is retired at finish.
             if inline {
@@ -3509,7 +3777,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         }
         // Count column growth for the actual edits and the seals caused by subsequent queries.
         let index_made = self.index.cost().allocations.saturating_sub(index_before);
-        self.report.index.phase_allocations_max = self.report.index.phase_allocations_max.max(index_made);
+        self.report.index.phase_allocations_max =
+            self.report.index.phase_allocations_max.max(index_made);
         Ok(())
     }
 
@@ -3518,7 +3787,11 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     // own moves already visited its new edges (including same-stage waves).
     fn validate_moved_reads(&self, reader: Name) -> Result<(), EngineError> {
         let Some(row) = self.view.row_now(reader) else {
-            return if self.plant == Plant::FailureNotKept { Ok(()) } else { Err(EngineError::NoResult { name: reader }) };
+            return if self.plant == Plant::FailureNotKept {
+                Ok(())
+            } else {
+                Err(EngineError::NoResult { name: reader })
+            };
         };
         for &(read, seen) in row.reads.iter() {
             if self.moved.get(&read).is_some_and(|&stamp| stamp < self.entered.len())
@@ -3550,7 +3823,8 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 let reads = match done.binary_search_by_key(&reader, |result| result.name) {
                     Ok(at) => &done.get(at).ok_or(EngineError::Unplanned { name: reader })?.reads,
                     Err(_) => {
-                        let Ok(at) = made.binary_search_by_key(&reader, |other| other.planned.name) else {
+                        let Ok(at) = made.binary_search_by_key(&reader, |other| other.planned.name)
+                        else {
                             return Err(EngineError::MissingMaker { reader, made: record });
                         };
                         &made.get(at).ok_or(EngineError::Unplanned { name: reader })?.done.reads
@@ -3560,7 +3834,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                     return Err(EngineError::ReadsTooMany { name: reader, count: reads.len() });
                 }
                 owners.clear();
-                {  owners.extend(reads.iter().map(|(id, _)| id.of)); }
+                {
+                    owners.extend(reads.iter().map(|(id, _)| id.of));
+                }
                 owners.sort_unstable();
                 previous = Some(reader);
             }
@@ -3572,7 +3848,14 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     }
 
     /// One entered task's cause row, and its stage's counts.
-    fn count(&mut self, planned: Planned, cause: Cause, identical: bool, failed: bool, cells_moved: u32) {
+    fn count(
+        &mut self,
+        planned: Planned,
+        cause: Cause,
+        identical: bool,
+        failed: bool,
+        cells_moved: u32,
+    ) {
         self.causes.push(Entered {
             name: planned.name,
             phase: planned.phase,
@@ -3639,12 +3922,22 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         }
         let mut at = planned.phase;
         if let Some((phase, read)) = moved_in.filter(|&(phase, _)| planned.phase <= phase) {
-            let waved = matches!(phase.stage, Stage::Heads | Stage::Bodies) && planned.phase.stage == phase.stage;
+            let waved = matches!(phase.stage, Stage::Heads | Stage::Bodies)
+                && planned.phase.stage == phase.stage;
             if !waved {
-                return Err(EngineError::BackwardRead { reader: planned.name, read, reader_phase: planned.phase, phase });
+                return Err(EngineError::BackwardRead {
+                    reader: planned.name,
+                    read,
+                    reader_phase: planned.phase,
+                    phase,
+                });
             }
             if phase.wave >= WAVE_CAP {
-                return Err(EngineError::WaveTooDeep { reader: planned.name, read, wave: phase.wave });
+                return Err(EngineError::WaveTooDeep {
+                    reader: planned.name,
+                    read,
+                    wave: phase.wave,
+                });
             }
             if self.plant == Plant::SameStageStale {
                 // The planted bug: the reader is dropped, its row left on the old digest.
@@ -3658,7 +3951,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     }
 
     fn bloom_skipped_count(&self, id: &CellId) -> u32 {
-        self.bloom_skipped_by_cell.get(id).map_or(0, |readers| u32::try_from(readers.len()).unwrap_or(u32::MAX))
+        self.bloom_skipped_by_cell
+            .get(id)
+            .map_or(0, |readers| u32::try_from(readers.len()).unwrap_or(u32::MAX))
     }
 
     fn clear_bloom_skipped_for_cell(&mut self, id: CellId) {
@@ -3720,14 +4015,17 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             self.readers_into(id, &mut readers)?;
         }
         if readers.is_empty() {
-            if self.has_prior_rows || self.plant != Plant::None || self.view.stale_of(&id).is_some() {
+            if self.has_prior_rows || self.plant != Plant::None || self.view.stale_of(&id).is_some()
+            {
                 self.view.count_stale(id, 0);
             }
             core::mem::swap(&mut self.scratch.names, &mut readers);
             return Ok(());
         }
         let now = match batch.as_ref() {
-            Some(cache) => cache.owed.as_ref().and_then(|cells| cells.get(&id)).copied().unwrap_or(ABSENT),
+            Some(cache) => {
+                cache.owed.as_ref().and_then(|cells| cells.get(&id)).copied().unwrap_or(ABSENT)
+            }
             None => self.view.digest(&id),
         };
         let saw_cell = self.view.prepare_saw(id, now);
@@ -3777,35 +4075,50 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                         if self.view.cell_tombstoned(&id) {
                             self.retire_probes += 1;
                         }
-                        let row = self.view.batch_row(*reader, cache.owed.as_ref(), &mut self.report.settle.compared)?;
+                        let row = self.view.batch_row(
+                            *reader,
+                            cache.owed.as_ref(),
+                            &mut self.report.settle.compared,
+                        )?;
                         entry.insert((row, false))
                     }
                 };
-                let saw = self.view.saw_batch(*reader, row, &saw_cell, &mut self.report.settle.compared)?;
+                let saw = self.view.saw_batch(
+                    *reader,
+                    row,
+                    &saw_cell,
+                    &mut self.report.settle.compared,
+                )?;
                 (saw, Some((row, queued)))
             } else {
                 let (saw, compared) = self.view.saw_prepared(*reader, &saw_cell)?;
-                self.report.settle.compared = self.report.settle.compared.saturating_add(u64::from(compared));
+                self.report.settle.compared =
+                    self.report.settle.compared.saturating_add(u64::from(compared));
                 (saw, None)
             };
             self.report.settle.saw_calls = self.report.settle.saw_calls.saturating_add(1);
             match saw {
                 Some(true) => continue,
-                Some(false) => stale = stale.checked_add(1).ok_or(EngineError::StaleCount { cell: id })?,
+                Some(false) => {
+                    stale = stale.checked_add(1).ok_or(EngineError::StaleCount { cell: id })?
+                }
                 None => {}
             }
             if !is_woken {
                 if saw == Some(false) {
-                    skipped_stale.get_or_insert_with(|| {
-                        Set::with_hasher(DigestState::default())
-                    }).insert(NameKey(*reader));
+                    skipped_stale
+                        .get_or_insert_with(|| Set::with_hasher(DigestState::default()))
+                        .insert(NameKey(*reader));
                 }
                 continue;
             }
             // The ready path's one check (ready.rs R1): a row merges once a request, so a reader
             // merged this request that saw another digest read the cell before it was final.
             // This replaces the phase path's second waves.
-            if self.ready && saw == Some(false) && self.view.row_now(*reader).is_some_and(|row| row.serial == self.serial) {
+            if self.ready
+                && saw == Some(false)
+                && self.view.row_now(*reader).is_some_and(|row| row.serial == self.serial)
+            {
                 after_merge = Some(*reader);
                 break;
             }
@@ -3817,14 +4130,23 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 *queued = true;
                 match row {
                     BatchRow::Point => self.planned_of(*reader)?,
-                    BatchRow::Missing => self.planned.get(reader).copied().or_else(|| self.view.owed(*reader)),
-                    BatchRow::Made { plan, .. } => self.planned.get(reader).copied().or_else(|| self.view.owed(*reader)).or(Some(*plan)),
+                    BatchRow::Missing => {
+                        self.planned.get(reader).copied().or_else(|| self.view.owed(*reader))
+                    }
+                    BatchRow::Made { plan, .. } => self
+                        .planned
+                        .get(reader)
+                        .copied()
+                        .or_else(|| self.view.owed(*reader))
+                        .or(Some(*plan)),
                 }
             } else {
                 self.planned_of(*reader)?
             };
             if let Some(planned) = plan {
-                {  found.push(planned); }
+                {
+                    found.push(planned);
+                }
             }
         }
         if let Some(reader) = after_merge {
@@ -3834,9 +4156,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         }
         if let Some(skipped_stale) = skipped_stale {
             for &reader in skipped_stale.iter() {
-                self.bloom_skipped_by_reader.entry(reader).or_insert_with(|| {
-                    Set::with_hasher(DigestState::default())
-                }).insert(id);
+                self.bloom_skipped_by_reader
+                    .entry(reader)
+                    .or_insert_with(|| Set::with_hasher(DigestState::default()))
+                    .insert(id);
             }
             self.bloom_skipped_by_cell.insert(id, skipped_stale);
         }
@@ -3847,7 +4170,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         if stale > 0 {
             self.had_stale_cell = true;
             self.view.count_stale(id, stale);
-        } else if self.has_prior_rows || self.plant != Plant::None || self.view.stale_of(&id).is_some() {
+        } else if self.has_prior_rows
+            || self.plant != Plant::None
+            || self.view.stale_of(&id).is_some()
+        {
             self.view.count_stale(id, 0);
         }
         core::mem::swap(&mut self.scratch.names, &mut readers);
@@ -3859,12 +4185,23 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
     }
 
     /// A cell's digest changed (or it went): recorded, owed, and its readers made candidates.
-    fn move_cell(&mut self, id: CellId, digest: Option<ContentId>, phase: Option<Phase>) -> Result<(), EngineError> {
+    fn move_cell(
+        &mut self,
+        id: CellId,
+        digest: Option<ContentId>,
+        phase: Option<Phase>,
+    ) -> Result<(), EngineError> {
         self.move_cell_masked(id, digest, None, phase)
     }
 
     /// Like [`Engine::move_cell`], with an optional 128-bit Bloom wake mask (`Buffer::cell_masks`).
-    fn move_cell_masked(&mut self, id: CellId, digest: Option<ContentId>, mask: Option<u128>, phase: Option<Phase>) -> Result<(), EngineError> {
+    fn move_cell_masked(
+        &mut self,
+        id: CellId,
+        digest: Option<ContentId>,
+        mask: Option<u128>,
+        phase: Option<Phase>,
+    ) -> Result<(), EngineError> {
         self.view.set_cell(id, digest);
         self.moved.insert(id, self.entered.len());
         self.readers_of_masked(id, mask, phase, None)
@@ -3906,7 +4243,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 }
             }
             for (cell, _) in row.defines.iter() {
-                {  retired_cells.push(CellId { of: name, cell: *cell }); }
+                {
+                    retired_cells.push(CellId { of: name, cell: *cell });
+                }
             }
             if row.facts.file != name && has_grown {
                 let grown = { self.view.take_file(name) }?;
@@ -3915,7 +4254,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                     if self.planned.get(one).is_some_and(|p| p.file == name) {
                         self.planned.remove(one);
                     }
-                    {  stack.push(*one); }
+                    {
+                        stack.push(*one);
+                    }
                 }
             }
         }
@@ -3944,7 +4285,10 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
         }
         for &id in owed {
             if !self.moved.contains_key(&id) {
-                batch.owed.get_or_insert_with(|| CellTable::new()).insert(id, self.view.digest(&id));
+                batch
+                    .owed
+                    .get_or_insert_with(|| CellTable::new())
+                    .insert(id, self.view.digest(&id));
             }
         }
         self.readers_of(&retired_cells, phase, Some(batch))
@@ -3974,8 +4318,13 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                 for one in grown.iter() {
                     self.view.unowe(*one);
                     self.planned.remove(one);
-                    self.report.retired = self.report.retired.saturating_add(u32::from(self.view.row(*one)?.is_some()));
-                    {  stack.push(*one); }
+                    self.report.retired = self
+                        .report
+                        .retired
+                        .saturating_add(u32::from(self.view.row(*one)?.is_some()));
+                    {
+                        stack.push(*one);
+                    }
                 }
             }
         }
@@ -3993,7 +4342,13 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
 
     /// Update the reverse index from the two sets of selectors. The forward observations
     /// retain both their order and their digests. Only the detached old list is scratch.
-    fn replace_reads(&mut self, reader: Name, old: &mut [CellId], reads: &[(CellId, ContentId)], order: &[u32]) -> Result<(), EngineError> {
+    fn replace_reads(
+        &mut self,
+        reader: Name,
+        old: &mut [CellId],
+        reads: &[(CellId, ContentId)],
+        order: &[u32],
+    ) -> Result<(), EngineError> {
         if old.is_empty() || reads.is_empty() || self.plant == Plant::RewriteAllMemberships {
             self.index.reserve(old.len().saturating_add(reads.len()))?;
             for &id in old.iter() {
@@ -4008,7 +4363,9 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
             return Ok(());
         }
         crate::readers::canonicalize_in_place(old);
-        let cell = |at: u32| read_at(reads, at).map(|&(id, _)| id).ok_or(ReaderIndexOverflow::MissingRank(at));
+        let cell = |at: u32| {
+            read_at(reads, at).map(|&(id, _)| id).ok_or(ReaderIndexOverflow::MissingRank(at))
+        };
         let mut old = old.iter().copied().peekable();
         let mut new = order.iter().copied().peekable();
         while let (Some(&before), Some(&at)) = (old.peek(), new.peek()) {
@@ -4096,21 +4453,29 @@ impl<S: Scope, L: LastAnswer, R: ReaderIndex> Engine<S, L, R> {
                             !self.view.has_cell(&id)
                         };
                     if changed {
-                        {  moved.push((id, Some(n.1))); }
+                        {
+                            moved.push((id, Some(n.1)));
+                        }
                     }
                     let _ = previous.next();
                     let _ = current.next();
                 }
                 (Some(b), Some(n)) if b.0 < n.0 => {
-                    {  moved.push((CellId { of: name, cell: b.0 }, None)); }
+                    {
+                        moved.push((CellId { of: name, cell: b.0 }, None));
+                    }
                     let _ = previous.next();
                 }
                 (Some(b), None) => {
-                    {  moved.push((CellId { of: name, cell: b.0 }, None)); }
+                    {
+                        moved.push((CellId { of: name, cell: b.0 }, None));
+                    }
                     let _ = previous.next();
                 }
                 (Some(_) | None, Some(n)) => {
-                    {  moved.push((CellId { of: name, cell: n.0 }, Some(n.1))); }
+                    {
+                        moved.push((CellId { of: name, cell: n.0 }, Some(n.1)));
+                    }
                     let _ = current.next();
                 }
                 (None, None) => break,
@@ -4214,7 +4579,7 @@ impl<S: Scope, L: Fold, R: ReaderIndex> Engine<S, L, R> {
                     self.view.owe_cell(*id, self.serial);
                 }
             }
-            let prior_owed = {  self.view.owed_cells()? };
+            let prior_owed = { self.view.owed_cells()? };
             let mut settled_prior = Vec::with_capacity(0);
             for id in prior_owed.iter() {
                 if self.moved.contains_key(id) {
@@ -4225,7 +4590,9 @@ impl<S: Scope, L: Fold, R: ReaderIndex> Engine<S, L, R> {
                 match self.view.stale_of(id) {
                     Some(count) if count == skipped => {
                         settled_count = settled_count.saturating_add(1);
-                        {  settled_prior.push(*id); }
+                        {
+                            settled_prior.push(*id);
+                        }
                     }
                     Some(_) => {}
                     None => return Err(EngineError::StaleCount { cell: *id }),
@@ -4246,12 +4613,14 @@ impl<S: Scope, L: Fold, R: ReaderIndex> Engine<S, L, R> {
             // A cell is settled when every woken stale reader's row saw its digest: its stale
             // count equals `bloom_skipped_count(id)` (the exact count of still-untouched readers
             // skipped by Bloom-masked wake).
-            let owed = {  self.view.owed_cells()? };
+            let owed = { self.view.owed_cells()? };
             let mut settled = Vec::with_capacity(0);
             for id in owed.iter() {
                 let skipped = self.bloom_skipped_count(id);
                 match self.view.stale_of(id) {
-                    Some(count) if count == skipped => {  settled.push(*id); },
+                    Some(count) if count == skipped => {
+                        settled.push(*id);
+                    }
                     Some(_) => {}
                     None => return Err(EngineError::StaleCount { cell: *id }),
                 }
@@ -4302,7 +4671,10 @@ impl<S: Scope, L: Fold, R: ReaderIndex> Engine<S, L, R> {
                 let Some(Some(row)) = work.rows.get_mut(&name) else {
                     return Err(EngineError::NoResult { name });
                 };
-                if row.serial != self.serial || row.file != file || self.planned.get(&name) != Some(&row.planned(name)) {
+                if row.serial != self.serial
+                    || row.file != file
+                    || self.planned.get(&name) != Some(&row.planned(name))
+                {
                     return Err(EngineError::TwoValues { name });
                 }
                 row.inline = false;
@@ -4310,13 +4682,24 @@ impl<S: Scope, L: Fold, R: ReaderIndex> Engine<S, L, R> {
             let Some(Some(members)) = work.by_file.get_mut(&file) else {
                 return Err(EngineError::FiledUnplanned { file });
             };
-            (|| -> Result<(), alloc::collections::TryReserveError> { let source = additions; members.try_reserve(source.len())?; members.extend_from_slice(source); Ok(()) })()?;
+            (|| -> Result<(), alloc::collections::TryReserveError> {
+                let source = additions;
+                members.try_reserve(source.len())?;
+                members.extend_from_slice(source);
+                Ok(())
+            })()?;
             members.sort_unstable();
             members.dedup();
         }
         readers(&work.readers)?;
         let answer = last.fold(work)?;
-        Ok(Finished { answer, report: self.report, entered: self.entered, causes: self.causes, touched })
+        Ok(Finished {
+            answer,
+            report: self.report,
+            entered: self.entered,
+            causes: self.causes,
+            touched,
+        })
     }
 }
 
@@ -4382,7 +4765,8 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
                 let made = buffer.made.len();
                 let owed = buffer.owed.len();
                 let masks = buffer.cell_masks.len();
-                let mut output = OutputRollback { buffer, done, made, owed, masks, committed: false };
+                let mut output =
+                    OutputRollback { buffer, done, made, owed, masks, committed: false };
                 work(cx, view, task, &mut *output.buffer);
                 output.committed = true;
             });
@@ -4400,7 +4784,11 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
 #[cfg(test)]
 mod readers_csr_tests {
 
-    use super::{ABSENT, Answer, BodyAdmission, Buffer, Cause, Cell, CellId, ContentId, Done, Edit, Engine, EngineError, Everything, Gen, IndexVec, Made, Name, Phase, Planned, Plant, ReaderEdits, Readers, Row, Scope, Stage, Stands, Task, Tool, Tools, Vec, by_cell, key};
+    use super::{
+        ABSENT, Answer, BodyAdmission, Buffer, Cause, Cell, CellId, ContentId, Done, Edit, Engine,
+        EngineError, Everything, Gen, IndexVec, Made, Name, Phase, Planned, Plant, ReaderEdits,
+        Readers, Row, Scope, Stage, Stands, Task, Tool, Tools, Vec, by_cell, key,
+    };
     use crate::test_support::Require;
     use ::alloc::collections::{BTreeMap as StdMap, BTreeSet as StdSet};
     use ::alloc::vec::Vec as StdVec;
@@ -4408,7 +4796,10 @@ mod readers_csr_tests {
 
     fn cell(owner: u32, tag: u8) -> CellId {
         CellId {
-            of: Name::new(Kind::Signature, ContentId::of("readers test owner", &owner.to_le_bytes())),
+            of: Name::new(
+                Kind::Signature,
+                ContentId::of("readers test owner", &owner.to_le_bytes()),
+            ),
             cell: Cell([tag; 16]),
         }
     }
@@ -4421,20 +4812,23 @@ mod readers_csr_tests {
     fn pending_ready_sees_past_a_blocked_wave() {
         let tools = Tools([crate::sim::TOOL; key::KINDS]);
         let file = Name::new(Kind::FileItems, ContentId([1; 32]));
-        let blocked = Planned { name: reader(1), file, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]) };
+        let blocked = Planned {
+            name: reader(1),
+            file,
+            phase: Phase::new(Stage::Bodies, 0),
+            source: ContentId([2; 32]),
+        };
         let ready = Planned { name: reader(2), phase: Phase::new(Stage::Bodies, 1), ..blocked };
         let plan = [blocked, ready];
         let files = [(file, &plan[..])];
-        let mut engine = Engine::new_in(
-            tools,
-            Answer::new(),
-            &Edit { files: &files },
-            Everything,
-            Plant::None,
-        )
-        .require("two body waves");
+        let mut engine =
+            Engine::new_in(tools, Answer::new(), &Edit { files: &files }, Everything, Plant::None)
+                .require("two body waves");
         assert!(engine.has_pending_ready(Stage::Bodies, &mut |name| name == ready.name));
-        assert_eq!(engine.next_phase_in(Stage::Bodies, &mut |name, _| name == ready.name), Ok(Some(ready.phase)));
+        assert_eq!(
+            engine.next_phase_in(Stage::Bodies, &mut |name, _| name == ready.name),
+            Ok(Some(ready.phase))
+        );
         assert!(!engine.has_pending_ready(Stage::Bodies, &mut |name| name == ready.name));
         assert!(engine.has_pending_ready(Stage::Bodies, &mut |name| name == blocked.name));
     }
@@ -4462,10 +4856,18 @@ mod readers_csr_tests {
             let mut wrong = key;
             wrong.0.0[0] ^= 1;
             for (buffer, key) in buffers.iter_mut().zip([key, wrong]) {
-                buffer.push(Done {
-                    name, key, out: plan[0].source, defines: Vec::new(),
-                    reads: Vec::new(), findings: 0, failed: false,
-                }, Stands::ByReads);
+                buffer.push(
+                    Done {
+                        name,
+                        key,
+                        out: plan[0].source,
+                        defines: Vec::new(),
+                        reads: Vec::new(),
+                        findings: 0,
+                        failed: false,
+                    },
+                    Stands::ByReads,
+                );
             }
             if reverse {
                 buffers.reverse();
@@ -4478,7 +4880,12 @@ mod readers_csr_tests {
     fn reject_ambiguous_edit_ownership() {
         let tools = Tools([crate::sim::TOOL; key::KINDS]);
         let file = Name::new(Kind::FileItems, ContentId([1; 32]));
-        let task = Planned { name: reader(1), file, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]) };
+        let task = Planned {
+            name: reader(1),
+            file,
+            phase: Phase::new(Stage::Bodies, 0),
+            source: ContentId([2; 32]),
+        };
         let refusal = |files: &[(Name, &[Planned])]| {
             Engine::new_in(tools, Answer::new(), &Edit { files }, Everything, Plant::None).err()
         };
@@ -4486,8 +4893,14 @@ mod readers_csr_tests {
             refusal(&[(file, &[task]), (file, &[])]),
             Some(EngineError::FiledTwice { file })
         );
-        assert_eq!(refusal(&[(file, &[task, task])]), Some(EngineError::TwoValues { name: task.name }));
-        assert_eq!(refusal(&[(reader(2), &[task])]), Some(EngineError::FiledForeign { file: reader(2), name: task.name }));
+        assert_eq!(
+            refusal(&[(file, &[task, task])]),
+            Some(EngineError::TwoValues { name: task.name })
+        );
+        assert_eq!(
+            refusal(&[(reader(2), &[task])]),
+            Some(EngineError::FiledForeign { file: reader(2), name: task.name })
+        );
     }
 
     #[test]
@@ -4496,18 +4909,15 @@ mod readers_csr_tests {
         let file = Name::new(Kind::FileItems, ContentId([1; 32]));
         let phase = Phase::new(Stage::Bodies, 0);
         let plan = [1u8, 2, 3].map(|id| Planned {
-            name: reader(u32::from(id)), file, phase, source: ContentId([id; 32]),
+            name: reader(u32::from(id)),
+            file,
+            phase,
+            source: ContentId([id; 32]),
         });
         let start = |tasks: &[Planned]| {
             let files = [(file, tasks)];
-            Engine::new_in(
-                tools,
-                Answer::new(),
-                &Edit { files: &files },
-                Everything,
-                Plant::None,
-            )
-            .require("plan")
+            Engine::new_in(tools, Answer::new(), &Edit { files: &files }, Everything, Plant::None)
+                .require("plan")
         };
         let input = cell(7, 1);
         let push = |buffer: &mut Buffer, task: Task| {
@@ -4516,10 +4926,18 @@ mod readers_csr_tests {
             if owed {
                 reads.push((input, ABSENT));
             }
-            buffer.push(Done {
-                name: task.planned.name, key: task.key, out: task.planned.source,
-                defines: Vec::new(), reads, findings: u32::from(owed), failed: false,
-            }, if owed { Stands::OwedNextRequest } else { Stands::ByReads });
+            buffer.push(
+                Done {
+                    name: task.planned.name,
+                    key: task.key,
+                    out: task.planned.source,
+                    defines: Vec::new(),
+                    reads,
+                    findings: u32::from(owed),
+                    failed: false,
+                },
+                if owed { Stands::OwedNextRequest } else { Stands::ByReads },
+            );
         };
         let mut all = start(&plan);
         assert_eq!(all.next_phase(), Ok(Some(phase)));
@@ -4538,8 +4956,10 @@ mod readers_csr_tests {
             assert_eq!(engine.admit_body(plan[0]), Ok(BodyAdmission::Existing));
             assert_eq!(engine.admit_body(first), Ok(BodyAdmission::Admitted));
             assert_eq!(engine.admit_body(first), Ok(BodyAdmission::Existing));
-            assert_eq!(engine.admit_body(Planned { source: ContentId([9; 32]), ..first }),
-                Err(EngineError::TwoValues { name: first.name }));
+            assert_eq!(
+                engine.admit_body(Planned { source: ContentId([9; 32]), ..first }),
+                Err(EngineError::TwoValues { name: first.name })
+            );
             assert_eq!(engine.tasks(), &[root]);
             assert_eq!(engine.next_phase_in(Stage::Bodies, &mut |_, _| true), Ok(Some(phase)));
             let child = engine.tasks()[0];
@@ -4558,18 +4978,26 @@ mod readers_csr_tests {
             engine.merge(&mut buffers).require("last child");
             assert_eq!(engine.admit_body(second), Ok(BodyAdmission::Closed));
             assert_eq!(engine.next_phase(), Ok(None));
-            let actual = engine.finish_with_readers(|edits| {
-                assert_eq!(edits.get(0), Some(((input, plan[2].name), true)));
-                Ok(())
-            }).require("all admitted work filed");
+            let actual = engine
+                .finish_with_readers(|edits| {
+                    assert_eq!(edits.get(0), Some(((input, plan[2].name), true)));
+                    Ok(())
+                })
+                .require("all admitted work filed");
             assert_eq!(actual.report.results, 3);
             assert_eq!(actual.answer.rows, expected.answer.rows);
             assert_eq!(actual.answer.by_file, expected.answer.by_file);
             assert_eq!(actual.answer.with_findings, expected.answer.with_findings);
             assert_eq!(actual.answer.owed_tasks.get(&plan[2].name), Some(&plan[2]));
             assert_eq!(actual.answer.readers, expected.answer.readers);
-            let mut next = Engine::new_in(tools, actual.answer, &Edit { files: &[(file, &plan[..1])] },
-                Everything, Plant::None).require("prune both children");
+            let mut next = Engine::new_in(
+                tools,
+                actual.answer,
+                &Edit { files: &[(file, &plan[..1])] },
+                Everything,
+                Plant::None,
+            )
+            .require("prune both children");
             assert_eq!(next.next_phase(), Ok(None));
             let pruned = next.finish().require("pruned");
             assert_eq!(pruned.report.retired, 2);
@@ -4584,13 +5012,21 @@ mod readers_csr_tests {
         let file = Name::file(b"src/lib.rs");
         let phase = Phase::new(Stage::Bodies, 0);
         let [maker, sibling, child] = [1u8, 2, 3].map(|id| Planned {
-            name: reader(u32::from(id)), file, phase, source: ContentId([id; 32]),
+            name: reader(u32::from(id)),
+            file,
+            phase,
+            source: ContentId([id; 32]),
         });
         let roots = [maker, sibling];
         let files = [(file, roots.as_slice())];
         let result = |plan: Planned| Done {
-            name: plan.name, key: tools.key(plan.name, &plan.source), out: plan.source,
-            defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
+            name: plan.name,
+            key: tools.key(plan.name, &plan.source),
+            out: plan.source,
+            defines: Vec::new(),
+            reads: Vec::new(),
+            findings: 0,
+            failed: false,
         };
         let id = CellId { of: child.name, cell: Cell([1; 16]) };
         for early in [true, false] {
@@ -4654,19 +5090,35 @@ mod readers_csr_tests {
         .require("plan");
         assert_eq!(engine.next_phase(), Ok(Some(phase)));
         let unknown = Name::file(b"src/missing.rs");
-        assert_eq!(engine.admit_body(Planned { name: reader(2), ..root }), Ok(BodyAdmission::OutOfScope));
-        assert_eq!(engine.admit_body(Planned { name: reader(3), file: unknown, ..root }),
-            Err(EngineError::FiledUnplanned { file: unknown }));
+        assert_eq!(
+            engine.admit_body(Planned { name: reader(2), ..root }),
+            Ok(BodyAdmission::OutOfScope)
+        );
+        assert_eq!(
+            engine.admit_body(Planned { name: reader(3), file: unknown, ..root }),
+            Err(EngineError::FiledUnplanned { file: unknown })
+        );
         assert_eq!(engine.edited_phase_size(phase), 1);
         assert!(!engine.has_pending_stage(Stage::Bodies));
         let mut buffers = [Buffer::new()];
-        buffers[0].push(Done {
-            name: root.name, key: engine.tasks()[0].key, out: root.source,
-            defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
-        }, Stands::ByReads);
+        buffers[0].push(
+            Done {
+                name: root.name,
+                key: engine.tasks()[0].key,
+                out: root.source,
+                defines: Vec::new(),
+                reads: Vec::new(),
+                findings: 0,
+                failed: false,
+            },
+            Stands::ByReads,
+        );
         engine.merge(&mut buffers).require("root");
         let finished = engine.finish().require("no phantom work");
-        assert_eq!(finished.answer.by_file.get(&file).require("root file").as_slice(), &[root.name]);
+        assert_eq!(
+            finished.answer.by_file.get(&file).require("root file").as_slice(),
+            &[root.name]
+        );
         assert!(!finished.answer.by_file.contains_key(&unknown));
     }
 
@@ -4688,8 +5140,10 @@ mod readers_csr_tests {
             )
             .require("plan");
             assert_eq!(engine.next_phase(), Ok(Some(phase)));
-            assert_eq!(engine.admit_body(Planned { phase: Phase::new(Stage::Heads, 0), ..child }),
-                Ok(BodyAdmission::NotBody));
+            assert_eq!(
+                engine.admit_body(Planned { phase: Phase::new(Stage::Heads, 0), ..child }),
+                Ok(BodyAdmission::NotBody)
+            );
             assert_eq!(engine.admit_body(child), Ok(BodyAdmission::Admitted));
             let mut buffers = [Buffer::new()];
             if step == 4 {
@@ -4703,10 +5157,18 @@ mod readers_csr_tests {
                 );
                 continue;
             }
-            buffers[0].push(Done {
-                name: root.name, key: engine.tasks()[0].key, out: root.source,
-                defines: Vec::new(), reads: Vec::new(), findings: 0, failed: false,
-            }, Stands::ByReads);
+            buffers[0].push(
+                Done {
+                    name: root.name,
+                    key: engine.tasks()[0].key,
+                    out: root.source,
+                    defines: Vec::new(),
+                    reads: Vec::new(),
+                    findings: 0,
+                    failed: false,
+                },
+                Stands::ByReads,
+            );
             engine.merge(&mut buffers).require("root");
             if step >= 1 {
                 assert_eq!(engine.next_phase(), Ok(Some(phase)));
@@ -4715,16 +5177,22 @@ mod readers_csr_tests {
                 engine.save_open().require("child in flight");
             }
             if step == 3 {
-                assert_eq!(engine.merge(&mut buffers), Err(EngineError::NoResult { name: child.name }));
+                assert_eq!(
+                    engine.merge(&mut buffers),
+                    Err(EngineError::NoResult { name: child.name })
+                );
             }
             let refusal = engine.finish_with_readers(|_| panic!("premature reader commit")).err();
-            assert_eq!(refusal, Some(if step == 0 {
-                EngineError::StillPending { phase, name: child.name }
-            } else if step == 3 {
-                EngineError::NoResult { name: child.name }
-            } else {
-                EngineError::OutOfTurn
-            }));
+            assert_eq!(
+                refusal,
+                Some(if step == 0 {
+                    EngineError::StillPending { phase, name: child.name }
+                } else if step == 3 {
+                    EngineError::NoResult { name: child.name }
+                } else {
+                    EngineError::OutOfTurn
+                })
+            );
         }
     }
 
@@ -4838,18 +5306,23 @@ mod readers_csr_tests {
         let cell_a = Cell([7u8; 16]);
         let digest_a = ContentId::of("cold finish digest", b"d0");
         let plan = [
-            Planned { name: producer, phase: Phase::new(Stage::Heads, 0), source: ContentId([1; 32]), file },
-            Planned { name: consumer, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]), file },
+            Planned {
+                name: producer,
+                phase: Phase::new(Stage::Heads, 0),
+                source: ContentId([1; 32]),
+                file,
+            },
+            Planned {
+                name: consumer,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([2; 32]),
+                file,
+            },
         ];
         let files = [(file, &plan[..])];
-        let mut engine = Engine::new_in(
-            tools,
-            Answer::new(),
-            &Edit { files: &files },
-            Everything,
-            Plant::None,
-        )
-        .require("cold engine init");
+        let mut engine =
+            Engine::new_in(tools, Answer::new(), &Edit { files: &files }, Everything, Plant::None)
+                .require("cold engine init");
         assert!(!engine.has_prior_rows, "empty Answer must mark has_prior_rows = false");
         let mut buf = [Buffer::new()];
         assert_eq!(engine.next_phase().require("heads phase"), Some(Phase::new(Stage::Heads, 0)));
@@ -4857,7 +5330,15 @@ mod readers_csr_tests {
         let mut defines = Vec::new();
         defines.push((cell_a, digest_a));
         buf[0].push(
-            Done { name: producer, key: task_p.key, out: digest_a, defines, reads: Vec::new(), findings: 0, failed: false },
+            Done {
+                name: producer,
+                key: task_p.key,
+                out: digest_a,
+                defines,
+                reads: Vec::new(),
+                findings: 0,
+                failed: false,
+            },
             Stands::ByReads,
         );
         engine.merge(&mut buf).require("merge heads");
@@ -4867,7 +5348,15 @@ mod readers_csr_tests {
         let mut reads = Vec::new();
         reads.push((CellId { of: producer, cell: cell_a }, digest_a));
         buf[0].push(
-            Done { name: consumer, key: task_c.key, out: ContentId([9; 32]), defines: Vec::new(), reads, findings: 0, failed: false },
+            Done {
+                name: consumer,
+                key: task_c.key,
+                out: ContentId([9; 32]),
+                defines: Vec::new(),
+                reads,
+                findings: 0,
+                failed: false,
+            },
             Stands::ByReads,
         );
         engine.merge(&mut buf).require("merge bodies");
@@ -4877,15 +5366,28 @@ mod readers_csr_tests {
         assert!(finished.answer.owed_cells.is_empty(), "cold finish must leave 0 owed cells");
         assert_eq!(finished.report.settle.owed, 1);
         assert_eq!(finished.report.settle.settled, 1);
-        assert_eq!(finished.report.settle.saw_calls, 0, "cold build with producer before consumer must do 0 saw calls");
+        assert_eq!(
+            finished.report.settle.saw_calls, 0,
+            "cold build with producer before consumer must do 0 saw calls"
+        );
         assert_eq!(finished.report.settle.compared, 0);
 
         // Follow-up incremental build over the finished answer must mark `has_prior_rows = true`
         // and settle moved cells via `CellTable::keys` without leaving stale owed cells.
         let digest_b = ContentId::of("cold finish digest", b"d1");
         let plan_v2 = [
-            Planned { name: producer, phase: Phase::new(Stage::Heads, 0), source: ContentId([3; 32]), file },
-            Planned { name: consumer, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]), file },
+            Planned {
+                name: producer,
+                phase: Phase::new(Stage::Heads, 0),
+                source: ContentId([3; 32]),
+                file,
+            },
+            Planned {
+                name: consumer,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([2; 32]),
+                file,
+            },
         ];
         let files_v2 = [(file, &plan_v2[..])];
         let mut inc = Engine::new_in(
@@ -4902,7 +5404,15 @@ mod readers_csr_tests {
         let mut defines_v2 = Vec::new();
         defines_v2.push((cell_a, digest_b));
         buf[0].push(
-            Done { name: producer, key: task_p2.key, out: digest_b, defines: defines_v2, reads: Vec::new(), findings: 0, failed: false },
+            Done {
+                name: producer,
+                key: task_p2.key,
+                out: digest_b,
+                defines: defines_v2,
+                reads: Vec::new(),
+                findings: 0,
+                failed: false,
+            },
             Stands::ByReads,
         );
         inc.merge(&mut buf).require("inc merge heads");
@@ -4911,7 +5421,15 @@ mod readers_csr_tests {
         let mut reads_v2 = Vec::new();
         reads_v2.push((CellId { of: producer, cell: cell_a }, digest_b));
         buf[0].push(
-            Done { name: consumer, key: task_c2.key, out: ContentId([10; 32]), defines: Vec::new(), reads: reads_v2, findings: 0, failed: false },
+            Done {
+                name: consumer,
+                key: task_c2.key,
+                out: ContentId([10; 32]),
+                defines: Vec::new(),
+                reads: reads_v2,
+                findings: 0,
+                failed: false,
+            },
             Stands::ByReads,
         );
         inc.merge(&mut buf).require("inc merge bodies");
@@ -4929,7 +5447,8 @@ mod readers_csr_tests {
         let producer = Name::new(Kind::CrateScope, ContentId::of("bloom wake prod", b"p0"));
         let hit_reader = Name::new(Kind::BodyCheck, ContentId::of("bloom wake hit", b"r1"));
         let miss_reader = Name::new(Kind::BodyCheck, ContentId::of("bloom wake miss", b"r2"));
-        let key_moved_miss = Name::new(Kind::BodyCheck, ContentId::of("bloom wake key_miss", b"r3"));
+        let key_moved_miss =
+            Name::new(Kind::BodyCheck, ContentId::of("bloom wake key_miss", b"r3"));
         let no_bloom_reader = Name::new(Kind::BodyCheck, ContentId::of("bloom wake none", b"r4"));
         let mod_cell = Cell([0x22; 16]);
         let mod_cell_id = CellId { of: producer, cell: mod_cell };
@@ -4938,11 +5457,36 @@ mod readers_csr_tests {
         let d2 = ContentId::of("bloom wake digest", b"d2");
 
         let plan_v1 = [
-            Planned { name: producer, phase: Phase::new(Stage::Names, 0), source: ContentId([1; 32]), file },
-            Planned { name: hit_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]), file },
-            Planned { name: miss_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([3; 32]), file },
-            Planned { name: key_moved_miss, phase: Phase::new(Stage::Bodies, 0), source: ContentId([4; 32]), file },
-            Planned { name: no_bloom_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([5; 32]), file },
+            Planned {
+                name: producer,
+                phase: Phase::new(Stage::Names, 0),
+                source: ContentId([1; 32]),
+                file,
+            },
+            Planned {
+                name: hit_reader,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([2; 32]),
+                file,
+            },
+            Planned {
+                name: miss_reader,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([3; 32]),
+                file,
+            },
+            Planned {
+                name: key_moved_miss,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([4; 32]),
+                file,
+            },
+            Planned {
+                name: no_bloom_reader,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([5; 32]),
+                file,
+            },
         ];
         let files_v1 = [(file, &plan_v1[..])];
         let mut e1 = Engine::new_in(
@@ -4958,33 +5502,92 @@ mod readers_csr_tests {
         let tp = e1.tasks()[0];
         let mut defs = Vec::new();
         defs.push((mod_cell, d0));
-        buf[0].push(Done { name: producer, key: tp.key, out: d0, defines: defs, reads: Vec::new(), findings: 0, failed: false }, Stands::ByReads);
+        buf[0].push(
+            Done {
+                name: producer,
+                key: tp.key,
+                out: d0,
+                defines: defs,
+                reads: Vec::new(),
+                findings: 0,
+                failed: false,
+            },
+            Stands::ByReads,
+        );
         e1.merge(&mut buf).require("merge names v1");
 
         assert_eq!(e1.next_phase().require("bodies"), Some(Phase::new(Stage::Bodies, 0)));
         for task in e1.tasks() {
             let mut reads = Vec::new();
             reads.push((mod_cell_id, d0));
-            buf[0].push(Done { name: task.planned.name, key: task.key, out: d0, defines: Vec::new(), reads, findings: 0, failed: false }, Stands::ByReads);
+            buf[0].push(
+                Done {
+                    name: task.planned.name,
+                    key: task.key,
+                    out: d0,
+                    defines: Vec::new(),
+                    reads,
+                    findings: 0,
+                    failed: false,
+                },
+                Stands::ByReads,
+            );
         }
         e1.merge(&mut buf).require("merge bodies v1");
         assert_eq!(e1.next_phase().require("done v1"), None);
         let mut fin1 = e1.finish().require("finish v1");
         // Attach reader blooms: hit_reader watches bit 1, miss_reader & key_moved_miss watch bit 2,
         // no_bloom_reader has no bloom (wakes unconditionally).
-        fin1.answer.insert_reader_bloom(mod_cell_id, hit_reader, crate::overlay::ModBloom(1u128 << 1));
-        fin1.answer.insert_reader_bloom(mod_cell_id, miss_reader, crate::overlay::ModBloom(1u128 << 2));
-        fin1.answer.insert_reader_bloom(mod_cell_id, key_moved_miss, crate::overlay::ModBloom(1u128 << 2));
+        fin1.answer.insert_reader_bloom(
+            mod_cell_id,
+            hit_reader,
+            crate::overlay::ModBloom(1u128 << 1),
+        );
+        fin1.answer.insert_reader_bloom(
+            mod_cell_id,
+            miss_reader,
+            crate::overlay::ModBloom(1u128 << 2),
+        );
+        fin1.answer.insert_reader_bloom(
+            mod_cell_id,
+            key_moved_miss,
+            crate::overlay::ModBloom(1u128 << 2),
+        );
 
         // Request 2: producer moves `mod_cell` with mask `1 << 1` (only bit 1 changed!), AND
         // `key_moved_miss`'s own key moves (verifying `take_row` on a skipped reader never
         // underflows `StaleCount`).
         let plan_v2 = [
-            Planned { name: producer, phase: Phase::new(Stage::Names, 0), source: ContentId([11; 32]), file },
-            Planned { name: hit_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]), file },
-            Planned { name: miss_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([3; 32]), file },
-            Planned { name: key_moved_miss, phase: Phase::new(Stage::Bodies, 0), source: ContentId([44; 32]), file },
-            Planned { name: no_bloom_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([5; 32]), file },
+            Planned {
+                name: producer,
+                phase: Phase::new(Stage::Names, 0),
+                source: ContentId([11; 32]),
+                file,
+            },
+            Planned {
+                name: hit_reader,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([2; 32]),
+                file,
+            },
+            Planned {
+                name: miss_reader,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([3; 32]),
+                file,
+            },
+            Planned {
+                name: key_moved_miss,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([44; 32]),
+                file,
+            },
+            Planned {
+                name: no_bloom_reader,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([5; 32]),
+                file,
+            },
         ];
         let files_v2 = [(file, &plan_v2[..])];
         let mut e2 =
@@ -4994,7 +5597,18 @@ mod readers_csr_tests {
         let tp2 = e2.tasks()[0];
         let mut defs2 = Vec::new();
         defs2.push((mod_cell, d1));
-        buf[0].push(Done { name: producer, key: tp2.key, out: d1, defines: defs2, reads: Vec::new(), findings: 0, failed: false }, Stands::ByReads);
+        buf[0].push(
+            Done {
+                name: producer,
+                key: tp2.key,
+                out: d1,
+                defines: defs2,
+                reads: Vec::new(),
+                findings: 0,
+                failed: false,
+            },
+            Stands::ByReads,
+        );
         buf[0].cell_masks.push((mod_cell_id, 1u128 << 1));
         e2.merge(&mut buf).require("merge names v2");
 
@@ -5007,7 +5621,18 @@ mod readers_csr_tests {
         for task in e2.tasks() {
             let mut reads = Vec::new();
             reads.push((mod_cell_id, d1));
-            buf[0].push(Done { name: task.planned.name, key: task.key, out: d1, defines: Vec::new(), reads, findings: 0, failed: false }, Stands::ByReads);
+            buf[0].push(
+                Done {
+                    name: task.planned.name,
+                    key: task.key,
+                    out: d1,
+                    defines: Vec::new(),
+                    reads,
+                    findings: 0,
+                    failed: false,
+                },
+                Stands::ByReads,
+            );
         }
         e2.merge(&mut buf).require("merge bodies v2");
         assert_eq!(e2.next_phase().require("done v2"), None);
@@ -5016,11 +5641,36 @@ mod readers_csr_tests {
 
         // Request 3: unmasked structural edit wakes the previously skipped `miss_reader`!
         let plan_v3 = [
-            Planned { name: producer, phase: Phase::new(Stage::Names, 0), source: ContentId([22; 32]), file },
-            Planned { name: hit_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([2; 32]), file },
-            Planned { name: miss_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([3; 32]), file },
-            Planned { name: key_moved_miss, phase: Phase::new(Stage::Bodies, 0), source: ContentId([44; 32]), file },
-            Planned { name: no_bloom_reader, phase: Phase::new(Stage::Bodies, 0), source: ContentId([5; 32]), file },
+            Planned {
+                name: producer,
+                phase: Phase::new(Stage::Names, 0),
+                source: ContentId([22; 32]),
+                file,
+            },
+            Planned {
+                name: hit_reader,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([2; 32]),
+                file,
+            },
+            Planned {
+                name: miss_reader,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([3; 32]),
+                file,
+            },
+            Planned {
+                name: key_moved_miss,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([44; 32]),
+                file,
+            },
+            Planned {
+                name: no_bloom_reader,
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ContentId([5; 32]),
+                file,
+            },
         ];
         let files_v3 = [(file, &plan_v3[..])];
         let mut e3 =
@@ -5030,10 +5680,24 @@ mod readers_csr_tests {
         let tp3 = e3.tasks()[0];
         let mut defs3 = Vec::new();
         defs3.push((mod_cell, d2));
-        buf[0].push(Done { name: producer, key: tp3.key, out: d2, defines: defs3, reads: Vec::new(), findings: 0, failed: false }, Stands::ByReads);
+        buf[0].push(
+            Done {
+                name: producer,
+                key: tp3.key,
+                out: d2,
+                defines: defs3,
+                reads: Vec::new(),
+                findings: 0,
+                failed: false,
+            },
+            Stands::ByReads,
+        );
         e3.merge(&mut buf).require("merge names v3");
         assert_eq!(e3.next_phase().require("bodies v3"), Some(Phase::new(Stage::Bodies, 0)));
-        assert!(e3.tasks().iter().any(|task| task.planned.name == miss_reader), "unmasked structural diff must wake previously skipped reader");
+        assert!(
+            e3.tasks().iter().any(|task| task.planned.name == miss_reader),
+            "unmasked structural diff must wake previously skipped reader"
+        );
     }
 
     #[test]
@@ -5066,13 +5730,23 @@ mod readers_csr_tests {
                     prior.cells.insert(CellId { of: name, cell: selector }, (digest, Gen(1)));
                 }
                 prior.by_file.entry(file).or_insert_with(|| Vec::new()).push(name);
-                prior.rows.insert(name, Row {
-                    key: tools.key(name, &old), phase, file, source: old, out: old, serial: Gen(1),
-                    defines: Vec::from(defines),
-                    reads: Vec::from(reads),
-                    by_cell: by_cell(name, reads)?,
-                    findings: 0, inline: false, failed: false,
-                });
+                prior.rows.insert(
+                    name,
+                    Row {
+                        key: tools.key(name, &old),
+                        phase,
+                        file,
+                        source: old,
+                        out: old,
+                        serial: Gen(1),
+                        defines: Vec::from(defines),
+                        reads: Vec::from(reads),
+                        by_cell: by_cell(name, reads)?,
+                        findings: 0,
+                        inline: false,
+                        failed: false,
+                    },
+                );
                 Ok(())
             };
             // Read order deliberately differs from canonical retirement order.
@@ -5092,17 +5766,28 @@ mod readers_csr_tests {
             // One surviving debt has a non-ABSENT target. Its reader must
             // reuse the retirement projection and still see the correct digest.
             let debt = CellId { of: unrelated, cell: Cell([11; 16]) };
-            {  inputs.push((debt, old)); }
+            {
+                inputs.push((debt, old));
+            }
             add(shared, kept, heads, &[(output.cell, old), (later.cell, old)], &inputs)?;
             add(already_absent, kept, heads, &[], &[(first, ABSENT)])?;
-            add(unrelated, kept, names, &[(debt.cell, old)], &[(CellId { of: first.of, cell: Cell([2; 16]) }, ABSENT)])?;
+            add(
+                unrelated,
+                kept,
+                names,
+                &[(debt.cell, old)],
+                &[(CellId { of: first.of, cell: Cell([2; 16]) }, ABSENT)],
+            )?;
             add(hit, kept, bodies, &[], &[(output, old), (later, old)])?;
             add(miss, kept, bodies, &[], &[(output, old)])?;
             for members in prior.by_file.values_mut() {
                 members.sort_unstable();
             }
             // Both file membership and a prior debt seed the same retirement.
-            prior.owed_tasks.insert(first.of, Planned { name: first.of, phase: names, file: removed, source: old });
+            prior.owed_tasks.insert(
+                first.of,
+                Planned { name: first.of, phase: names, file: removed, source: old },
+            );
             prior.owed_cells.insert(first, Gen(1));
             prior.owed_cells.insert(agreed, Gen(1));
             prior.owed_cells.insert(debt, Gen(1));
@@ -5133,7 +5818,10 @@ mod readers_csr_tests {
             assert_eq!(engine.pending.get(&heads).map(|set| set.len()), Some(1));
             assert_eq!(engine.next_phase()?, Some(heads));
             assert!(engine.tasks().iter().map(|task| task.planned.name).eq([shared]));
-            assert_eq!(engine.scratch.opened.as_slice(), &[Cause::ReadMoved { read: first, was: old, now: ABSENT }]);
+            assert_eq!(
+                engine.scratch.opened.as_slice(),
+                &[Cause::ReadMoved { read: first, was: old, now: ABSENT }]
+            );
 
             // Both are masked on output. The later cell wakes hit, whose cause
             // must still be the first changed read in observation order.
@@ -5155,14 +5843,23 @@ mod readers_csr_tests {
             engine.merge(&mut buffers)?;
             assert_eq!(engine.next_phase()?, Some(bodies));
             assert!(engine.tasks().iter().map(|task| task.planned.name).eq([hit]));
-            assert_eq!(engine.scratch.opened.as_slice(), &[Cause::ReadMoved { read: output, was: old, now: new }]);
+            assert_eq!(
+                engine.scratch.opened.as_slice(),
+                &[Cause::ReadMoved { read: output, was: old, now: new }]
+            );
             assert_eq!(engine.bloom_skipped_count(&output), 2);
-            buffers[0].push(Done {
-                name: hit, key: tools.key(hit, &old), out: new,
-                defines: Vec::new(),
-                reads: Vec::from(&[(output, new), (later, new)]),
-                findings: 0, failed: false,
-            }, Stands::ByReads);
+            buffers[0].push(
+                Done {
+                    name: hit,
+                    key: tools.key(hit, &old),
+                    out: new,
+                    defines: Vec::new(),
+                    reads: Vec::from(&[(output, new), (later, new)]),
+                    findings: 0,
+                    failed: false,
+                },
+                Stands::ByReads,
+            );
             engine.merge(&mut buffers)?;
             assert_eq!(engine.next_phase()?, None);
             assert_eq!(engine.bloom_skipped_count(&output), 1);
@@ -5348,19 +6045,19 @@ mod readers_csr_tests {
 
         // Retire all 100 files (991 direct + 1 recursively grown = 992 rows) at once while
         // keeping `survivor_file`.
-        let mut eng = Engine::new_in(
-            tools,
-            prior,
-            &Edit { files: &edit_files },
-            Everything,
-            Plant::None,
-
-        )
-        .require("bulk retire engine");
+        let mut eng =
+            Engine::new_in(tools, prior, &Edit { files: &edit_files }, Everything, Plant::None)
+                .require("bulk retire engine");
         assert_eq!(eng.next_phase().require("no phases needed"), None);
         let fin = eng.finish().require("bulk retire finish");
-        assert_eq!(fin.report.retired, 992, "every direct + recursively grown retired row is counted");
-        assert!(!fin.answer.rows.contains_key(&grown_child), "recursively grown child must be retired");
+        assert_eq!(
+            fin.report.retired, 992,
+            "every direct + recursively grown retired row is counted"
+        );
+        assert!(
+            !fin.answer.rows.contains_key(&grown_child),
+            "recursively grown child must be retired"
+        );
         assert_eq!(
             fin.report.settle.saw_calls, 0,
             "causal: two-phase batch retirement must make 0 saw_calls for doomed readers (not O(retired * readers))"
@@ -5422,15 +6119,9 @@ mod readers_csr_tests {
         prior2.readers = Readers::from_sorted_pairs(&[(hub_cid, survivor_name)]);
 
         let retire_hub = [(hub_file, &[][..])];
-        let mut eng2 = Engine::new_in(
-            tools,
-            prior2,
-            &Edit { files: &retire_hub },
-            Everything,
-            Plant::None,
-
-        )
-        .require("retire hub with live survivor");
+        let mut eng2 =
+            Engine::new_in(tools, prior2, &Edit { files: &retire_hub }, Everything, Plant::None)
+                .require("retire hub with live survivor");
         assert_eq!(eng2.next_phase().require("survivor wakes"), Some(phase_bodies));
         assert_eq!(eng2.tasks().len(), 1);
         assert_eq!(eng2.tasks().first().map(|t| t.planned.name), Some(survivor_name));

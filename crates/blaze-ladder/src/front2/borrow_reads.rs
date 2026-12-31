@@ -21,11 +21,14 @@
 //! filed by [`file_borrow_reads`] into the verdict of [`super::project::ProjectWorld::check_borrows`];
 //! a body whose types were not checked clean was not borrow checked and lists none.
 
-use hashbrown::HashMap as Map;
-use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::StableHasher;
-use blaze_typeck::borrow_air::{AdtFacts, BodyOut, CalleeFacts, FieldLead, FieldRegion, Region, RegionsUnread, SigLife, UnreadWhy, Variance};
+use blaze_typeck::borrow_air::{
+    AdtFacts, BodyOut, CalleeFacts, FieldLead, FieldRegion, Region, RegionsUnread, SigLife,
+    UnreadWhy, Variance,
+};
+use hashbrown::HashMap as Map;
+use std::vec::Vec;
 
 use super::project::BodyVerdict;
 use super::reads::{Fact, FactKind, Read, canonicalize};
@@ -166,11 +169,28 @@ pub(crate) fn adt_read(adt: u128, answer: AdtAnswer<'_>) -> Read {
     let mut h = StableHasher::new(ADT_DOMAIN);
     match answer {
         AdtAnswer::NotMade => h.tag(0),
-        AdtAnswer::Made { copy, drop_impl, facts, variant_lens, fields, field_params, field_leads, field_regions, region_list, copy_args, drop_args, drop_strict, drop_lifetimes, deref_impl, variances } => {
+        AdtAnswer::Made {
+            copy,
+            drop_impl,
+            facts,
+            variant_lens,
+            fields,
+            field_params,
+            field_leads,
+            field_regions,
+            region_list,
+            copy_args,
+            drop_args,
+            drop_strict,
+            drop_lifetimes,
+            deref_impl,
+            variances,
+        } => {
             h.tag(1);
             option_bool(&mut h, copy);
             option_bool(&mut h, drop_impl);
-            let AdtFacts { copy: c, drop_impl: d, needs_drop, lifetimes, union, is_enum, is_box } = facts;
+            let AdtFacts { copy: c, drop_impl: d, needs_drop, lifetimes, union, is_enum, is_box } =
+                facts;
             for v in [c, d, needs_drop, union, is_enum, is_box] {
                 flag(&mut h, v);
             }
@@ -197,7 +217,11 @@ pub(crate) fn adt_read(adt: u128, answer: AdtAnswer<'_>) -> Read {
             for &lead in field_leads {
                 let (tag, a, b) = match lead {
                     FieldLead::Param(p) => (0, p, 0),
-                    FieldLead::Ref { mutbl, param } => (1 + u8::from(mutbl == tc::Mutbl::Mut), u32::from(param.is_some()), param.unwrap_or(0)),
+                    FieldLead::Ref { mutbl, param } => (
+                        1 + u8::from(mutbl == tc::Mutbl::Mut),
+                        u32::from(param.is_some()),
+                        param.unwrap_or(0),
+                    ),
                     FieldLead::Plain => (3, 0, 0),
                     FieldLead::Unread => (4, 0, 0),
                 };
@@ -208,7 +232,10 @@ pub(crate) fn adt_read(adt: u128, answer: AdtAnswer<'_>) -> Read {
             // Each field's regions, resolved (the row says what was taken, not where it lives).
             h.u32(u32::try_from(field_regions.len()).unwrap_or(u32::MAX));
             for &(start, len) in field_regions {
-                match region_list.get((start as usize)..).and_then(|tail| tail.get(..(len as usize))) {
+                match region_list
+                    .get((start as usize)..)
+                    .and_then(|tail| tail.get(..(len as usize)))
+                {
                     Some(rs) if start != u32::MAX => {
                         h.tag(1);
                         h.u32(len);
@@ -350,7 +377,10 @@ pub(crate) fn head_read(item: u128, answer: HeadAnswer<'_>) -> Read {
             }
         }
     }
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: item, detail: 0 }, answer: Some(h.finish()) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: item, detail: 0 },
+        answer: Some(h.finish()),
+    }
 }
 
 /// The `detail` of an impl's row ([`impl_read`]): `BorrowHead` rows are 0 (a head),
@@ -364,7 +394,11 @@ pub(crate) const IMPL_DETAIL: u64 = 6;
 /// projections selected it for (`names` sorted, deduplicated). Each is the head record's, or
 /// why it was not read. A lifetime-only edit of the impl then moves the reading body's list
 /// (rule 21); an edit of another impl moves nothing.
-pub(crate) fn impl_read(imp: u128, names: &[tc::Name], regions: &dyn blaze_typeck::borrow_air::RegionFacts) -> Read {
+pub(crate) fn impl_read(
+    imp: u128,
+    names: &[tc::Name],
+    regions: &dyn blaze_typeck::borrow_air::RegionFacts,
+) -> Read {
     let mut h = StableHasher::new(HEAD_DOMAIN);
     h.tag(b'i');
     let key = tc::ItemKey(imp);
@@ -418,7 +452,10 @@ pub(crate) fn impl_read(imp: u128, names: &[tc::Name], regions: &dyn blaze_typec
             }
         }
     }
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: imp, detail: IMPL_DETAIL }, answer: Some(h.finish()) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: imp, detail: IMPL_DETAIL },
+        answer: Some(h.finish()),
+    }
 }
 
 /// The `detail` of a trait's `Self` supertraits read for transitive `Copy` and `Self: 'r` bounds (borrows.rs).
@@ -448,14 +485,20 @@ pub(crate) fn copy_supertrait_read(trait_key: u128, supers: Option<(&[u128], &[R
             }
         }
     }
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: trait_key, detail: COPY_SUPERTRAIT_DETAIL }, answer: Some(h.finish()) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: trait_key, detail: COPY_SUPERTRAIT_DETAIL },
+        answer: Some(h.finish()),
+    }
 }
 
 /// The row of what the structural `needs_drop` walk took about ADT `adt`: whether it was made,
 /// its kind, whether it is `ManuallyDrop`/`PhantomData`, whether it is unconditionally `Copy`,
 /// its `Drop` impl answer, its generic count, and the structural digest of its fields' types
 /// (`fields_digest`).
-#[expect(clippy::too_many_arguments, reason = "each structural drop input hashed into the read answer")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each structural drop input hashed into the read answer"
+)]
 pub(crate) fn drop_adt_read(
     adt: u128,
     made: bool,
@@ -474,7 +517,10 @@ pub(crate) fn drop_adt_read(
     option_bool(&mut h, drop_impl);
     h.u32(generics);
     h.u64(fields_digest);
-    Read { fact: Fact { kind: FactKind::BorrowAdt, key: adt, detail: DROP_ADT_DETAIL }, answer: Some(h.finish()) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowAdt, key: adt, detail: DROP_ADT_DETAIL },
+        answer: Some(h.finish()),
+    }
 }
 
 /// The detail of a [`FactKind::BorrowHead`] row holding a trait's or opaque's region clauses
@@ -496,16 +542,17 @@ fn hash_clause_ty(
     seen.clear();
     let mut next_ord = 0u32;
     stack.push(root);
-    let push_list = |tys: tc::PTys<'_>, list: tc::List, stack: &mut Vec<tc::PTy>, h: &mut StableHasher| {
-        if let Ok(es) = tys.list(list) {
-            h.u32(u32::try_from(es.len()).unwrap_or(u32::MAX));
-            for &e in es.iter().rev() {
-                stack.push(e);
+    let push_list =
+        |tys: tc::PTys<'_>, list: tc::List, stack: &mut Vec<tc::PTy>, h: &mut StableHasher| {
+            if let Ok(es) = tys.list(list) {
+                h.u32(u32::try_from(es.len()).unwrap_or(u32::MAX));
+                for &e in es.iter().rev() {
+                    stack.push(e);
+                }
+            } else {
+                h.tag(0xfd);
             }
-        } else {
-            h.tag(0xfd);
-        }
-    };
+        };
     while let Some(ty) = stack.pop() {
         if let Some(&ord) = seen.get(&ty.0) {
             h.tag(0xfe);
@@ -666,7 +713,11 @@ fn hash_clause_ty(
 }
 
 /// The row of what the borrow check read of item `item`'s region clauses and lifetime count.
-pub(crate) fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFacts, tys: tc::PTys<'_>) -> Read {
+pub(crate) fn clauses_read(
+    item: u128,
+    regions: &dyn blaze_typeck::borrow_air::RegionFacts,
+    tys: tc::PTys<'_>,
+) -> Read {
     let mut h = StableHasher::new(CLAUSES_DOMAIN);
     let key = tc::ItemKey(item);
     match regions.lifetime_params(key) {
@@ -707,7 +758,10 @@ pub(crate) fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::R
             unread(&mut h, u.why);
         }
     }
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: item, detail: CLAUSES_DETAIL }, answer: Some(h.finish()) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: item, detail: CLAUSES_DETAIL },
+        answer: Some(h.finish()),
+    }
 }
 
 /// The detail of a [`FactKind::BorrowHead`] row holding whether an associated type item's own
@@ -719,7 +773,10 @@ const ASSOC_COPY_DOMAIN: &str = "blaze-ladder front2 borrow assoc copy v1";
 pub(crate) fn assoc_copy_read(assoc_item: u128, is_copy: bool) -> Read {
     let mut h = StableHasher::new(ASSOC_COPY_DOMAIN);
     flag(&mut h, is_copy);
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: assoc_item, detail: ASSOC_COPY_DETAIL }, answer: Some(h.finish()) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: assoc_item, detail: ASSOC_COPY_DETAIL },
+        answer: Some(h.finish()),
+    }
 }
 
 /// The detail of a [`FactKind::BorrowAdt`] row holding an ADT inspected by `inst_needs_drop`
@@ -735,15 +792,24 @@ pub(crate) const INST_DROP_IMPL_DETAIL: u64 = 14;
 pub(crate) const INST_DROP_TRAIT_DETAIL: u64 = 15;
 
 pub(crate) fn inst_drop_adt_read(adt: u128, digest: u64) -> Read {
-    Read { fact: Fact { kind: FactKind::BorrowAdt, key: adt, detail: INST_DROP_ADT_DETAIL }, answer: Some(digest) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowAdt, key: adt, detail: INST_DROP_ADT_DETAIL },
+        answer: Some(digest),
+    }
 }
 
 pub(crate) fn inst_drop_impl_read(imp: u128, digest: u64) -> Read {
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: imp, detail: INST_DROP_IMPL_DETAIL }, answer: Some(digest) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: imp, detail: INST_DROP_IMPL_DETAIL },
+        answer: Some(digest),
+    }
 }
 
 pub(crate) fn inst_drop_trait_read(trait_: u128, digest: u64) -> Read {
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: trait_, detail: INST_DROP_TRAIT_DETAIL }, answer: Some(digest) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: trait_, detail: INST_DROP_TRAIT_DETAIL },
+        answer: Some(digest),
+    }
 }
 
 /// The detail of a [`FactKind::BorrowHead`] row holding whether a trait named in an ADT field's
@@ -756,11 +822,17 @@ pub(crate) const FIELD_ALIAS_BLANKET_DETAIL: u64 = 16;
 pub(crate) const FIELD_ALIAS_SUPER_DETAIL: u64 = 17;
 
 pub(crate) fn field_alias_blanket_read(trait_: u128, digest: u64) -> Read {
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: trait_, detail: FIELD_ALIAS_BLANKET_DETAIL }, answer: Some(digest) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: trait_, detail: FIELD_ALIAS_BLANKET_DETAIL },
+        answer: Some(digest),
+    }
 }
 
 pub(crate) fn field_alias_super_read(trait_: u128, digest: u64) -> Read {
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: trait_, detail: FIELD_ALIAS_SUPER_DETAIL }, answer: Some(digest) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: trait_, detail: FIELD_ALIAS_SUPER_DETAIL },
+        answer: Some(digest),
+    }
 }
 
 /// Files the borrow check's `rows` into the body's read list in `verdict` (sorted by fact, one
@@ -771,7 +843,9 @@ pub(crate) fn file_borrow_reads(verdict: &mut BodyVerdict, rows: &[Read]) {
         return;
     }
     let Ok(list) = &mut verdict.facts else { return };
-    {  list.rows.extend_from_slice(rows); }
+    {
+        list.rows.extend_from_slice(rows);
+    }
     if let Err(why) = canonicalize(&mut list.rows) {
         verdict.facts = Err(why);
         verdict.reads = None;

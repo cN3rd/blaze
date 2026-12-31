@@ -8,7 +8,9 @@
 //! reader could walk from the head to the file entry the call is at, and no `Signature` covered it.
 
 use blaze_expand::origin_column::{InputShape, Mapped, TextOrigin, input_places, map_range};
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{CallRole, Edition, ItemDetail};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -49,7 +51,12 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Derive, Some("Show")) => "impl Shown for S {}",
@@ -72,13 +79,27 @@ static FILES: WithRunner = WithRunner(&[&[("/user/lib.rs", USER)], &[("/macros/l
 fn a_kept_item_s_origins_name_its_entry() {
     let bump = crate::tests::retained();
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..macros }];
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let crates =
+        [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..macros }];
+    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let user = names.krate(0);
     let decls = &user.decls.get(&user.root).expect("the root is lowered").1;
-    let keep = decls.calls.iter().find(|c| c.role == CallRole::Keep).unwrap_or_else(|| panic!("`S` has a keep call: notes {:?}", names.notes(0)));
-    let made = user.expansions.get(&keep.call).and_then(|e| e.made).unwrap_or_else(|| panic!("the keep call made its text: notes {:?}", names.notes(0)));
+    let keep = decls
+        .calls
+        .iter()
+        .find(|c| c.role == CallRole::Keep)
+        .unwrap_or_else(|| panic!("`S` has a keep call: notes {:?}", names.notes(0)));
+    let made = user
+        .expansions
+        .get(&keep.call)
+        .and_then(|e| e.made)
+        .unwrap_or_else(|| panic!("the keep call made its text: notes {:?}", names.notes(0)));
     let bytes = made.origins.unwrap_or_else(|e| panic!("the kept item's text keeps origins: {e}"));
     let view = OriginsView::open(bytes).unwrap_or_else(|e| panic!("the origins open: {e}"));
     // The call part: the root file, the entry `S` is, the whole item.
@@ -86,21 +107,39 @@ fn a_kept_item_s_origins_name_its_entry() {
     assert_eq!(Some(view.item.0), keep.item, "its entry is the item the keep call is on");
     let outline = names.outline(0, 0).expect("the root file's outline");
     let entry = outline.item(view.item);
-    assert!(matches!(entry.detail, ItemDetail::Struct), "the entry is the struct `S`: {:?}", entry.detail);
+    assert!(
+        matches!(entry.detail, ItemDetail::Struct),
+        "the entry is the struct `S`: {:?}",
+        entry.detail
+    );
     assert_eq!(view.shape, InputShape::Whole);
     // The column: the identity over the kept text's tokens.
-    let places = input_places(made.text, InputShape::Whole, Edition::E2021).expect("the kept text lexes");
+    let places =
+        input_places(made.text, InputShape::Whole, Edition::E2021).expect("the kept text lexes");
     assert_eq!(view.column.len(), places.len(), "a row a token");
     for (i, &(start, end)) in places.iter().enumerate() {
         let row = view.column.row(i);
-        assert_eq!((row.start, row.end, row.origin, row.mark), (start, end, TextOrigin::Input(u32::try_from(i).expect("fixture fits u32")), None), "row {i}");
+        assert_eq!(
+            (row.start, row.end, row.origin, row.mark),
+            (start, end, TextOrigin::Input(u32::try_from(i).expect("fixture fits u32")), None),
+            "row {i}"
+        );
     }
     // A range in the kept text maps to the user's bytes: `u16` of field `b`.
-    let at = u32::try_from(made.text.find("u16").expect("the kept text holds `b: u16`")).expect("token offset");
-    let Mapped::Input { first, last } = map_range(view.column, at, at + 3) else { panic!("`u16` is an input token") };
+    let at = u32::try_from(made.text.find("u16").expect("the kept text holds `b: u16`"))
+        .expect("token offset");
+    let Mapped::Input { first, last } = map_range(view.column, at, at + 3) else {
+        panic!("`u16` is an input token")
+    };
     let input_at = entry.range.start + view.input_start;
     let written = &USER[(input_at as usize)..((input_at + view.input_len) as usize)];
-    let written_places = input_places(written, InputShape::Whole, Edition::E2021).expect("the call's input lexes");
-    let (start, end) = (input_at + written_places[first as usize].0, input_at + written_places[last as usize].1);
-    assert_eq!(((start as usize), &USER[(start as usize)..(end as usize)]), (USER.find("u16").expect("the file holds `u16`"), "u16"), "`u16` maps to its own bytes");
+    let written_places =
+        input_places(written, InputShape::Whole, Edition::E2021).expect("the call's input lexes");
+    let (start, end) =
+        (input_at + written_places[first as usize].0, input_at + written_places[last as usize].1);
+    assert_eq!(
+        ((start as usize), &USER[(start as usize)..(end as usize)]),
+        (USER.find("u16").expect("the file holds `u16`"), "u16"),
+        "`u16` maps to its own bytes"
+    );
 }

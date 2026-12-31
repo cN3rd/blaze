@@ -3,8 +3,8 @@
 //! place's address. Built from a body the checker types, then run natively.
 
 use super::{
-    BinOp, BindAnn, BodyBuf, Expr, ExprId, FieldInit, IntSuffix, ItemKey, List, Mutbl, Name, PNode, Pat, PatId,
-    ReprAttrs, ScopeId, Stmt, TestWorld, USIZE, UintTy, build,
+    BinOp, BindAnn, BodyBuf, Expr, ExprId, FieldInit, IntSuffix, ItemKey, List, Mutbl, Name, PNode,
+    Pat, PatId, ReprAttrs, ScopeId, Stmt, TestWorld, USIZE, UintTy, build,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{Built, MAIN, host_bounds, run_native_with};
@@ -50,7 +50,7 @@ fn widget_lit(b: &mut BodyBuf) -> ExprId {
     let zero = b.int(0, None);
     let path = b.path("Widget");
     let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture fits u32") };
-    { 
+    {
         b.field_inits.push(FieldInit { name: Name::of("data"), expr: data });
         b.field_inits.push(FieldInit { name: Name::of("calls"), expr: zero });
     }
@@ -91,7 +91,7 @@ fn an_overloaded_index_calls_index_once_per_use_and_a_raw_borrow_is_the_address(
     w.bounds_fn();
     let array = w.array(U64, 4);
     w.strukt(10, "Widget", &[("data", array), ("calls", U64)]);
-    { 
+    {
         w.reprs.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let widget = PNode::Adt(WIDGET, List::EMPTY);
@@ -101,7 +101,8 @@ fn an_overloaded_index_calls_index_once_per_use_and_a_raw_borrow_is_the_address(
     w.index_impl(widget, USIZE, U64, INDEX_FN);
 
     let mut b = BodyBuf::new();
-    let (wp, q, a, bb, p, c) = (b.bind("w"), b.bind("q"), b.bind("a"), b.bind("b"), b.bind("p"), b.bind("c"));
+    let (wp, q, a, bb, p, c) =
+        (b.bind("w"), b.bind("q"), b.bind("a"), b.bind("b"), b.bind("p"), b.bind("c"));
     let lit = widget_lit(&mut b);
     let calls = field_of(&mut b, wp, "calls");
     let q_init = b.e(Expr::RawRef { mutbl: Mutbl::Not, operand: calls });
@@ -170,7 +171,10 @@ fn an_overloaded_index_calls_index_once_per_use_and_a_raw_borrow_is_the_address(
     let assign = m.e(Expr::Assign { lhs: place, rhs: nine });
     let zero = m.int(0, None);
     let root = m.block(
-        &[Stmt::Let { pat: wp, ty: None, init: Some(lit), else_: None }, Stmt::Expr { expr: assign, semi: true }],
+        &[
+            Stmt::Let { pat: wp, ty: None, init: Some(lit), else_: None },
+            Stmt::Expr { expr: assign, semi: true },
+        ],
         Some(zero),
     );
     let Err(error) = build(&w, &m, root) else {
@@ -226,7 +230,7 @@ fn a_mutable_overloaded_index_calls_index_mut_once_per_use() {
     w.bounds_fn();
     let array = w.array(U64, 4);
     w.strukt(10, "Widget", &[("data", array), ("calls", U64), ("writes", U64)]);
-    { 
+    {
         w.reprs.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let widget = PNode::Adt(WIDGET, List::EMPTY);
@@ -246,12 +250,16 @@ fn a_mutable_overloaded_index_calls_index_mut_once_per_use() {
     let (zero_a, zero_b) = (b.int(0, None), b.int(0, None));
     let path = b.path("Widget");
     let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture fits u32") };
-    { 
+    {
         b.field_inits.push(FieldInit { name: Name::of("data"), expr: data });
         b.field_inits.push(FieldInit { name: Name::of("calls"), expr: zero_a });
         b.field_inits.push(FieldInit { name: Name::of("writes"), expr: zero_b });
     }
-    let lit = b.e(Expr::Struct { path, fields: List { start, len: 3 }, base: blaze_typeck::StructBase::None });
+    let lit = b.e(Expr::Struct {
+        path,
+        fields: List { start, len: 3 },
+        base: blaze_typeck::StructBase::None,
+    });
     let Ok(u64_ty) = b.types.intern(U64) else { panic!("a type interns") };
 
     let w1 = index_of(&mut b, wp, 1);
@@ -260,7 +268,15 @@ fn a_mutable_overloaded_index_calls_index_mut_once_per_use() {
     let w2 = index_of(&mut b, wp, 2);
     let five = b.int(5, None);
     let add = b.e(Expr::AssignOp { op: BinOp::Add, lhs: w2, rhs: five });
-    let (r, s) = (b.bind("r"), b.pat(Pat::Bind { ann: BindAnn { by_ref: Some(Mutbl::Mut), mutable: false }, name: Name::of("s"), sub: None, ty: None }));
+    let (r, s) = (
+        b.bind("r"),
+        b.pat(Pat::Bind {
+            ann: BindAnn { by_ref: Some(Mutbl::Mut), mutable: false },
+            name: Name::of("s"),
+            sub: None,
+            ty: None,
+        }),
+    );
     let w3 = index_of(&mut b, wp, 3);
     let r_init = b.e(Expr::Ref { mutbl: Mutbl::Mut, operand: w3 });
     let r_e = b.local(r);
@@ -305,7 +321,10 @@ fn a_mutable_overloaded_index_calls_index_mut_once_per_use() {
         Some(sum),
     );
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
-    assert!(built.refs.iter().any(|i| i.item == INDEX_MUT_FN), "the build calls `IndexMut::index_mut`");
+    assert!(
+        built.refs.iter().any(|i| i.item == INDEX_MUT_FN),
+        "the build calls `IndexMut::index_mut`"
+    );
     assert!(built.refs.iter().any(|i| i.item == INDEX_FN), "and `Index::index` for the reads");
     #[cfg(target_arch = "aarch64")]
     {
@@ -358,7 +377,7 @@ fn lit(b: &mut BodyBuf, name: &str, fields: &[(&str, ExprId)]) -> ExprId {
     let path = b.path(name);
     let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture fits u32") };
     for &(f, expr) in fields {
-        { 
+        {
             b.field_inits.push(FieldInit { name: Name::of(f), expr });
         }
     }
@@ -374,7 +393,7 @@ fn rows_world(w: &mut TestWorld, row: PNode) {
     w.bounds_fn();
     let rows = w.array(row, 2);
     w.strukt(10, "Rows", &[("rows", rows), ("calls", U64), ("writes", U64)]);
-    { 
+    {
         w.reprs.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let rows_ty = PNode::Adt(WIDGET, List::EMPTY);
@@ -472,7 +491,10 @@ fn a_nested_index_through_index_mut_writes_its_element() {
         Some(tail),
     );
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
-    assert!(built.refs.iter().any(|i| i.item == INDEX_MUT_FN), "the build calls `IndexMut::index_mut`");
+    assert!(
+        built.refs.iter().any(|i| i.item == INDEX_MUT_FN),
+        "the build calls `IndexMut::index_mut`"
+    );
     #[cfg(target_arch = "aarch64")]
     assert_eq!(run_rows(&built), 220037);
     let _ = built;
@@ -497,7 +519,7 @@ fn a_nested_index_through_index_mut_writes_its_element() {
 fn a_field_and_a_mut_self_method_of_an_element_go_through_index_mut() {
     let mut w = TestWorld::new();
     w.strukt(16, "Cell", &[("v", U64), ("pad", U64)]);
-    { 
+    {
         w.reprs.push((CELL, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let cell = PNode::Adt(CELL, List::EMPTY);
@@ -518,7 +540,13 @@ fn a_field_and_a_mut_self_method_of_an_element_go_through_index_mut() {
     let set = b.e(Expr::Assign { lhs: f, rhs: seven });
     let w0 = index_of(&mut b, wp, 0);
     let args = b.exprs_list(&[]);
-    let bump = b.e(Expr::MethodCall { receiver: w0, name: Name::of("bump"), generic_args: List::EMPTY, args, scope: ScopeId(0) });
+    let bump = b.e(Expr::MethodCall {
+        receiver: w0,
+        name: Name::of("bump"),
+        generic_args: List::EMPTY,
+        args,
+        scope: ScopeId(0),
+    });
     let a = b.bind("a");
     let (x, y) = (index_of(&mut b, wp, 0), index_of(&mut b, wp, 1));
     let (xv, yv) = (b.field(x, "v"), b.field(y, "v"));
@@ -535,7 +563,10 @@ fn a_field_and_a_mut_self_method_of_an_element_go_through_index_mut() {
         Some(tail),
     );
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
-    assert!(built.refs.iter().any(|i| i.item == INDEX_MUT_FN), "the build calls `IndexMut::index_mut`");
+    assert!(
+        built.refs.iter().any(|i| i.item == INDEX_MUT_FN),
+        "the build calls `IndexMut::index_mut`"
+    );
     #[cfg(target_arch = "aarch64")]
     assert_eq!(run_rows(&built), 220108);
     let _ = built;
@@ -564,7 +595,7 @@ fn an_overloaded_index_lowers_coerced_index_argument_adjustments() {
     w.func(1, "main", &[], U64);
     let array = w.array(U64, 4);
     w.strukt(10, "Widget", &[("data", array), ("calls", U64)]);
-    { 
+    {
         w.reprs.push((WIDGET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
     let widget = PNode::Adt(WIDGET, List::EMPTY);
@@ -597,7 +628,8 @@ fn an_overloaded_index_lowers_coerced_index_argument_adjustments() {
     assert!(built.refs.iter().any(|i| i.item == INDEX_FN), "the build calls `Index::index`");
     #[cfg(target_arch = "aarch64")]
     {
-        let host = [(INDEX_FN, crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_index_by_ref))];
+        let host =
+            [(INDEX_FN, crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_index_by_ref))];
         assert_eq!(run_native_with(&host, &[(MAIN, None, &built)]), 30);
     }
     let _ = built;

@@ -171,8 +171,7 @@ impl<'a> DropWith<&'a mut MutCtx> for MutBuf {
 fn run_main(body: &str) -> Result<u8, String> {
     let text = [HEAD, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    run(&files, "src/main.rs", None, NEW)
-        .map_err(|e| format!("{e}").replace('\n', " "))
+    run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 #[test]
@@ -1412,8 +1411,7 @@ pub extern "C" fn main() -> i32 {
 }
 "#;
     let files = [SourceFile { path: "src/main.rs", text: src }];
-    let got = run(&files, "src/main.rs", None, NEW)
-        .map_err(|e| format!("{e}").replace('\n', " "));
+    let got = run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "));
     assert!(
         got == Ok(42),
         "expected DropWith + format_args! (literal, formatted+width, closure) E2E => 42: {got:?}"

@@ -90,13 +90,10 @@ impl L1TileArena {
         if let Some(block) = slabs.as_slice().last().and_then(|slab| slab.take(layout)) {
             return Ok(block);
         }
-        let slab = Slab::new(
-            layout.size().max(L1_TILE_BYTES),
-            layout.align().max(L1_TILE_ALIGN),
-        )?;
+        let slab = Slab::new(layout.size().max(L1_TILE_BYTES), layout.align().max(L1_TILE_ALIGN))?;
         let block = slab.take(layout).ok_or(AllocError)?;
         // Metadata must live outside the arena it describes, even across resets.
-        { 
+        {
             slabs.push(slab);
         }
         Ok(block)
@@ -105,7 +102,7 @@ impl L1TileArena {
     #[inline]
     pub fn reset(&mut self) {
         self.primary.used.set(0);
-        { 
+        {
             self.overflow.get_mut().clear();
         }
     }
@@ -113,8 +110,9 @@ impl L1TileArena {
 
 impl Drop for L1TileArena {
     fn drop(&mut self) {
-        { 
-            self.overflow.get_mut().clear(); self.overflow.get_mut().shrink_to_fit();
+        {
+            self.overflow.get_mut().clear();
+            self.overflow.get_mut().shrink_to_fit();
         }
     }
 }
@@ -145,7 +143,7 @@ impl core::alloc::AllocatorNightly for L1TileArena {}
 
 #[cfg(test)]
 mod tests {
-    use super::{Allocator, L1TileArena, L1_TILE_ALIGN, L1_TILE_BYTES, Layout};
+    use super::{Allocator, L1_TILE_ALIGN, L1_TILE_BYTES, L1TileArena, Layout};
     use alloc::vec::Vec;
 
     #[test]
@@ -169,12 +167,17 @@ mod tests {
         let mut tile = L1TileArena::new();
         let mut words = Vec::new_in(&tile);
         words.extend_from_slice(&[7u64, 13]);
-        let Ok(big) = Layout::from_size_align(L1_TILE_BYTES + 1, 4096) else { panic!("invalid spill layout") };
+        let Ok(big) = Layout::from_size_align(L1_TILE_BYTES + 1, 4096) else {
+            panic!("invalid spill layout")
+        };
         let Ok(first) = tile.allocate_zeroed(big) else { panic!("first spill allocation failed") };
         assert_eq!(first.cast::<u8>().as_ptr().addr() % 4096, 0);
         // SAFETY: allocate_zeroed granted this whole block, initialized and exclusive.
         // Keep it borrowed through metadata growth, ending the borrow before reset.
-        #[expect(unsafe_code, reason = "borrow the exclusive initialized allocation before arena reset")]
+        #[expect(
+            unsafe_code,
+            reason = "borrow the exclusive initialized allocation before arena reset"
+        )]
         let bytes = unsafe { &mut *first.as_ptr() };
         assert!(bytes.iter().all(|&byte| byte == 0));
         bytes[0] = 1;
@@ -196,7 +199,9 @@ mod tests {
     #[test]
     fn zero_size_preserves_alignment_without_consuming_a_slab() {
         let tile = L1TileArena::new();
-        let Ok(empty) = Layout::from_size_align(0, 4096) else { panic!("invalid zero-size layout") };
+        let Ok(empty) = Layout::from_size_align(0, 4096) else {
+            panic!("invalid zero-size layout")
+        };
         let Ok(block) = tile.allocate(empty) else { panic!("zero-size allocation failed") };
         assert_eq!(block.len(), 0);
         assert_eq!(block.cast::<u8>().as_ptr().addr() % 4096, 0);

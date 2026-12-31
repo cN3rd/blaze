@@ -63,7 +63,10 @@ impl<const W: usize> Row<W> {
             // Acquire on success: this writer's loads of the fields below see the previous
             // writer's stores, whose publish (`Release`) this claim read.
             if seq & 1 == 0
-                && self.seq.compare_exchange(seq, seq | 1, Ordering::Acquire, Ordering::Relaxed).is_ok()
+                && self
+                    .seq
+                    .compare_exchange(seq, seq | 1, Ordering::Acquire, Ordering::Relaxed)
+                    .is_ok()
             {
                 break seq;
             }
@@ -111,7 +114,11 @@ impl<const W: usize> Row<W> {
         for (into, word) in mask.iter_mut().zip(self.mask.iter()) {
             *into = word.load(Ordering::Relaxed);
         }
-        Value { handler: self.handler.load(Ordering::Relaxed), flags: self.flags.load(Ordering::Relaxed), mask }
+        Value {
+            handler: self.handler.load(Ordering::Relaxed),
+            flags: self.flags.load(Ordering::Relaxed),
+            mask,
+        }
     }
 
     fn store(&self, value: &Value<W>) {

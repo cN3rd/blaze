@@ -90,8 +90,14 @@ pub extern "C" fn main() -> i32 {
 fn a_closure_in_a_constant_is_a_pointer_to_its_call_once() {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -99,28 +105,67 @@ fn a_closure_in_a_constant_is_a_pointer_to_its_call_once() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let pick = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["pick"] })
-        .ok()
-        .and_then(|f| f.whole(1))
-        .map(|d| d.key)
-        .unwrap_or_else(|| panic!("`pick` from the crate root"));
+    let pick = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["pick"] },
+    )
+    .ok()
+    .and_then(|f| f.whole(1))
+    .map(|d| d.key)
+    .unwrap_or_else(|| panic!("`pick` from the crate root"));
     let prepared = &Prepares::new();
     let mut buckets = None;
-    store.ensure(&names, &mut front.keys, Want::Fn(pick)).unwrap_or_else(|e| panic!("pick's head: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(pick))
+        .unwrap_or_else(|e| panic!("pick's head: {e:?}"));
     let owner = front.keys.item(pick).unwrap_or_else(|_| panic!("pick's checker key"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, pick).unwrap_or_else(|e| panic!("pick lowers: {e}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, pick)
+        .unwrap_or_else(|e| panic!("pick lowers: {e}"));
     let block = {
         let view = body.lowered.view();
-        let at = crate::must_some((0..crate::must_ok(u32::try_from(view.exprs.len()), "expression count"))
-            .find(|&i| matches!(view.expr(blaze_typeck::ExprId(i)), Ok(blaze_zir::body::Expr::Block { kind: blaze_zir::body::BlockKind::Const, .. }))), "`pick`'s const block");
+        let at = crate::must_some(
+            (0..crate::must_ok(u32::try_from(view.exprs.len()), "expression count")).find(|&i| {
+                matches!(
+                    view.expr(blaze_typeck::ExprId(i)),
+                    Ok(blaze_zir::body::Expr::Block {
+                        kind: blaze_zir::body::BlockKind::Const,
+                        ..
+                    })
+                )
+            }),
+            "`pick`'s const block",
+        );
         blaze_typeck::ExprId(at)
     };
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let mut consts = Consts::new();
     let key = block_key(owner, block, PROGRAM);
-    let line = match consts.body_value(&mut records, prepared, owner, BodyRoot::Block(block), key, blaze_typeck::PTys::EMPTY, &[], None) {
+    let line = match consts.body_value(
+        &mut records,
+        prepared,
+        owner,
+        BodyRoot::Block(block),
+        key,
+        blaze_typeck::PTys::EMPTY,
+        &[],
+        None,
+    ) {
         Ok(rec) => match (rec.data.allocs.len(), rec.data.allocs.first()) {
-            (1, Some(root)) if root.bytes.len() == 8 && root.relocs.len() == 1 && matches!(root.relocs[0].target, DataTarget::Fn(_)) => {
+            (1, Some(root))
+                if root.bytes.len() == 8
+                    && root.relocs.len() == 1
+                    && matches!(root.relocs[0].target, DataTarget::Fn(_)) =>
+            {
                 "closure fn pointer: one word, one fn relocation".to_string()
             }
             (_, Some(_) | None) => format!("closure fn pointer: a record of another form: {rec:?}"),

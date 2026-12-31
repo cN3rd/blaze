@@ -21,7 +21,8 @@ fn key(byte: u8) -> ItemKey {
 fn no_item_names_its_key_and_its_crate() {
     let mut item = [0xab; 32];
     item[31] = 0x01;
-    let error = NoItem { krate: CrateItemKey(ContentId([0x12; 32])), key: ItemKey(ContentId(item)) };
+    let error =
+        NoItem { krate: CrateItemKey(ContentId([0x12; 32])), key: ItemKey(ContentId(item)) };
     assert_eq!(
         error.to_string(),
         "the item key ababababababababababababababababababababababababababababababab01 names no \
@@ -111,7 +112,9 @@ fn agrees(ops: &[Op], plant: Plant) -> Result<(), Broke> {
                     }
                 };
                 if gave != had {
-                    return Err(Broke::Oracle(format!("insert of {at} gave {gave:?}, the model {had:?}")));
+                    return Err(Broke::Oracle(format!(
+                        "insert of {at} gave {gave:?}, the model {had:?}"
+                    )));
                 }
             }
             Op::Remove(at) => {
@@ -121,14 +124,18 @@ fn agrees(ops: &[Op], plant: Plant) -> Result<(), Broke> {
                 };
                 let had = model.place(key(at)).map(|place| model.0.swap_remove(place).1);
                 if gave != had {
-                    return Err(Broke::Oracle(format!("remove of {at} gave {gave:?}, the model {had:?}")));
+                    return Err(Broke::Oracle(format!(
+                        "remove of {at} gave {gave:?}, the model {had:?}"
+                    )));
                 }
             }
             Op::Get(at) => {
                 let gave = table.get(&key(at)).copied();
                 let had = model.place(key(at)).map(|place| model.0[place].1);
                 if gave != had || table.contains_key(&key(at)) != had.is_some() {
-                    return Err(Broke::Oracle(format!("get of {at} gave {gave:?}, the model {had:?}")));
+                    return Err(Broke::Oracle(format!(
+                        "get of {at} gave {gave:?}, the model {had:?}"
+                    )));
                 }
             }
             Op::RetainEven => {

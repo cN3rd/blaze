@@ -34,12 +34,7 @@ fn main() -> ExitCode {
     let mut on_progress = |got: u64, total: u64| {
         println!("{got} of {total} bytes, {:.0?}", started.elapsed());
     };
-    match ensure_clang_shelf_at_root(
-        shelf_root,
-        host,
-        ShelfMode::Online,
-        Some(&mut on_progress),
-    ) {
+    match ensure_clang_shelf_at_root(shelf_root, host, ShelfMode::Online, Some(&mut on_progress)) {
         Ok(EnsureOutcome::Hit { shelf_dir }) => {
             println!("clang shelf already unpacked at {shelf_dir}");
             ExitCode::SUCCESS

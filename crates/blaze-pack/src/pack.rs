@@ -32,22 +32,21 @@
 //! target, which stays inside the folder. Two builders of one key write equal bytes: the rows
 //! are sorted, and the data is in the archive's order, which the key's digest fixes.
 
-
+use alloc::string::ToString;
+use alloc::vec::Vec as StdVec;
 use core::fmt;
 use core::ops::Deref;
-use alloc::vec::Vec as StdVec;
-use alloc::string::ToString;
 
-use blaze_ids::LtHash16;
 use alloc::vec::Vec;
+use blaze_ids::LtHash16;
 use std::io::{self, Read};
 use zstd::zstd_safe;
 
+pub use crate::tree::Kind as Mode;
 use crate::{
     Blake3, Cut,
     tree::{self, TreeProblem},
 };
-pub use crate::tree::Kind as Mode;
 
 pub const MAGIC: &[u8; 8] = b"BLZFPK07";
 pub const HEADER: usize = 96;
@@ -69,14 +68,22 @@ fn decode_file(input: &[u8], dict: &[u8], most: usize) -> io::Result<StdVec<u8>>
     let frame = zstd_safe::find_frame_compressed_size(input)
         .map_err(|code| io::Error::other(zstd_safe::get_error_name(code)))?;
     if frame != input.len() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "file must contain exactly one zstd frame"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file must contain exactly one zstd frame",
+        ));
     }
     let mut decoder = zstd::stream::read::Decoder::with_dictionary(input, dict)?;
     decoder.window_log_max(MAX_WINDOW_LOG)?;
     let mut out = StdVec::new();
-    decoder.take(u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1)).read_to_end(&mut out)?;
+    decoder
+        .take(u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1))
+        .read_to_end(&mut out)?;
     if out.len() > most {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "zstd file exceeds decoded size limit"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "zstd file exceeds decoded size limit",
+        ));
     }
     Ok(out)
 }
@@ -193,9 +200,12 @@ impl Codec {
         if self != Codec::Raw && raw > most {
             return Err(PackRefused::BytesOver { most });
         }
-        let len = usize::try_from(raw).map_err(|cause| PackRefused::Integer { field: "file length", cause })?;
+        let len = usize::try_from(raw)
+            .map_err(|cause| PackRefused::Integer { field: "file length", cause })?;
         match self {
-            Codec::Raw if raw != stored => Err(PackRefused::Form { why: "raw row stored and raw lengths differ" }),
+            Codec::Raw if raw != stored => {
+                Err(PackRefused::Form { why: "raw row stored and raw lengths differ" })
+            }
             Codec::Raw => Ok(len),
             Codec::Zstd | Codec::ZstdRustDict => {
                 if stored == 0 || stored >= raw || Self::compression_for(len) != self {
@@ -230,7 +240,7 @@ pub enum Kind {
     Crate,
     Git,
     /// A tree that is no crate and no commit: blaze's toolchain (docs/plan/design/toolchain.md),
-        /// whose source digest is its own listing's, or a pinned native input (crate::native,
+    /// whose source digest is its own listing's, or a pinned native input (crate::native,
     /// native-inputs.md), whose source digest is its archive's SHA-256.
     Tree,
 }
@@ -259,30 +269,52 @@ pub struct Limits {
 /// Why a record was not made, or bytes are not a record.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PackRefused {
-    FilesOver { most: u32 },
-    BytesOver { most: u64 },
-    PathOver { most: u16 },
+    FilesOver {
+        most: u32,
+    },
+    BytesOver {
+        most: u64,
+    },
+    PathOver {
+        most: u16,
+    },
     /// The listing's rules ([`crate::tree`]).
     Tree(TreeProblem),
     /// A link whose target leaves the folder.
-    LinkOut { path: Cut },
+    LinkOut {
+        path: Cut,
+    },
     /// Bytes that are not a record: the part that is wrong.
-    Form { why: &'static str },
-    Integer { field: &'static str, cause: core::num::TryFromIntError },
+    Form {
+        why: &'static str,
+    },
+    Integer {
+        field: &'static str,
+        cause: core::num::TryFromIntError,
+    },
     PathEncoding(core::str::Utf8Error),
     FileEncoding(core::str::Utf8Error),
-    Zstd { operation: &'static str, cause: alloc::string::String },
+    Zstd {
+        operation: &'static str,
+        cause: alloc::string::String,
+    },
     /// The record's BLAKE3 is not its bytes'.
     Digest,
     /// A record of other sources than the ones asked for (its kind, SHA-256 or commit).
     NotTheSource,
     /// A record past the room reserved for it ([`Fixed`]): the bound it was reserved at was
     /// wrong, which is blaze's bug, refused rather than written past.
-    RoomOver { room: u64 },
+    RoomOver {
+        room: u64,
+    },
     /// A read targeted a recorded git submodule (`0o160000` gitlink) or a path beneath it.
     /// Submodule trees are not materialized into the parent commit's pack; reads fail closed
     /// naming the submodule path and its pinned commit SHA-1.
-    Submodule { path: Cut, submodule: Cut, commit: [u8; 20] },
+    Submodule {
+        path: Cut,
+        submodule: Cut,
+        commit: [u8; 20],
+    },
 }
 
 impl PackRefused {
@@ -298,17 +330,27 @@ impl fmt::Display for PackRefused {
             PackRefused::BytesOver { most } => write!(out, "more than {most} bytes of files"),
             PackRefused::PathOver { most } => write!(out, "a path longer than {most} bytes"),
             PackRefused::Tree(why) => fmt::Display::fmt(why, out),
-            PackRefused::LinkOut { path } => write!(out, "the link {path} points outside its folder"),
+            PackRefused::LinkOut { path } => {
+                write!(out, "the link {path} points outside its folder")
+            }
             PackRefused::Form { why } => write!(out, "not a record: {why}"),
             PackRefused::Integer { field, cause } => write!(out, "{field} overflow: {cause}"),
-            PackRefused::PathEncoding(cause) => write!(out, "not a record: a path that is not UTF-8: {cause}"),
+            PackRefused::PathEncoding(cause) => {
+                write!(out, "not a record: a path that is not UTF-8: {cause}")
+            }
             PackRefused::FileEncoding(cause) => write!(out, "file contents are not UTF-8: {cause}"),
             PackRefused::Zstd { operation, cause } => write!(out, "{operation}: {cause}"),
             PackRefused::Digest => out.write_str("a record whose BLAKE3 is not its bytes'"),
             PackRefused::NotTheSource => out.write_str("a record of other sources than the lock's"),
-            PackRefused::RoomOver { room } => write!(out, "a record past the {room} bytes reserved for it (blaze's bound is wrong)"),
-            PackRefused::Submodule { path, submodule, commit } =>
-                write!(out, "the path {path} is inside unpopulated git submodule {submodule} (commit {})", const_hex::display(commit)),
+            PackRefused::RoomOver { room } => write!(
+                out,
+                "a record past the {room} bytes reserved for it (blaze's bound is wrong)"
+            ),
+            PackRefused::Submodule { path, submodule, commit } => write!(
+                out,
+                "the path {path} is inside unpopulated git submodule {submodule} (commit {})",
+                const_hex::display(commit)
+            ),
         }
     }
 }
@@ -365,7 +407,11 @@ impl Sink for Vec<u8> {
     }
 
     fn room(&mut self, more: usize, exact: bool) -> Result<(), PackRefused> {
-        if exact { self.reserve_exact(more); } else { self.reserve(more); }
+        if exact {
+            self.reserve_exact(more);
+        } else {
+            self.reserve(more);
+        }
         Ok(())
     }
 
@@ -375,7 +421,8 @@ impl Sink for Vec<u8> {
     }
 
     fn zeros(&mut self, n: usize) -> Result<(), PackRefused> {
-        let end = Vec::len(self).checked_add(n).ok_or(PackRefused::Form { why: "sink size overflow" })?;
+        let end =
+            Vec::len(self).checked_add(n).ok_or(PackRefused::Form { why: "sink size overflow" })?;
         self.resize(end, 0);
         Ok(())
     }
@@ -425,7 +472,10 @@ impl Sink for Fixed<'_> {
 
     fn extend(&mut self, bytes: &[u8]) -> Result<(), PackRefused> {
         let room = self.buf.len() as u64;
-        let dst = self.buf.get_mut(self.len..).and_then(|tail| tail.get_mut(..bytes.len()))
+        let dst = self
+            .buf
+            .get_mut(self.len..)
+            .and_then(|tail| tail.get_mut(..bytes.len()))
             .ok_or(PackRefused::RoomOver { room })?;
         dst.copy_from_slice(bytes);
         self.len += bytes.len();
@@ -435,7 +485,10 @@ impl Sink for Fixed<'_> {
     fn zeros(&mut self, n: usize) -> Result<(), PackRefused> {
         // A reservation starts as zeros, but these bytes are written whatever they held.
         let room = self.buf.len() as u64;
-        let dst = self.buf.get_mut(self.len..).and_then(|tail| tail.get_mut(..n))
+        let dst = self
+            .buf
+            .get_mut(self.len..)
+            .and_then(|tail| tail.get_mut(..n))
             .ok_or(PackRefused::RoomOver { room })?;
         dst.fill(0);
         self.len += n;
@@ -491,14 +544,25 @@ impl Builder {
     /// Reserve up to 1 MiB from the caller's estimate, which may come from a gzip trailer.
     /// Grow the record as bytes arrive. For Git only the first 20 source bytes
     /// identify the commit. The writer supplies the twelve zero padding bytes.
-    pub fn new(kind: Kind, source: [u8; 32], limits: Limits, data: u64) -> Result<Builder, PackRefused> {
+    pub fn new(
+        kind: Kind,
+        source: [u8; 32],
+        limits: Limits,
+        data: u64,
+    ) -> Result<Builder, PackRefused> {
         Builder::with_sink(kind, source, limits, data, Vec::new())
     }
 }
 
 impl<S: Sink> Builder<S> {
     /// A builder writing into `out` (empty), using the capped hint from [`Builder::new`].
-    pub fn with_sink(kind: Kind, source: [u8; 32], limits: Limits, data: u64, out: S) -> Result<Builder<S>, PackRefused> {
+    pub fn with_sink(
+        kind: Kind,
+        source: [u8; 32],
+        limits: Limits,
+        data: u64,
+        out: S,
+    ) -> Result<Builder<S>, PackRefused> {
         let mut out = out;
         if out.len() != 0 {
             return Err(PackRefused::Form { why: "pack sink is not empty" });
@@ -508,8 +572,11 @@ impl<S: Sink> Builder<S> {
             source.get_mut(20..).ok_or(PackRefused::Form { why: "short git source" })?.fill(0);
         }
         let requested = data.min(limits.most_bytes);
-        let room = usize::try_from(requested).map_err(|cause| PackRefused::Integer { field: "pack reservation", cause })?;
-        let reservation = HEADER.checked_add(room).ok_or(PackRefused::Form { why: "pack reservation overflow" })?;
+        let room = usize::try_from(requested)
+            .map_err(|cause| PackRefused::Integer { field: "pack reservation", cause })?;
+        let reservation = HEADER
+            .checked_add(room)
+            .ok_or(PackRefused::Form { why: "pack reservation overflow" })?;
         out.room(reservation.min(HEADER + MAX_HINT), true)?;
         out.zeros(HEADER)?;
         Ok(Builder {
@@ -535,24 +602,36 @@ impl<S: Sink> Builder<S> {
         if matches!(self.tail, Tail::Sealed) {
             return Ok(());
         }
-        let row = self.index.rows.last_mut().ok_or(PackRefused::Form { why: "missing open row" })?;
+        let row =
+            self.index.rows.last_mut().ok_or(PackRefused::Form { why: "missing open row" })?;
         let Row { path_at, path_len, mode, data_at, raw_len, .. } = *row;
         if row.stored_len != raw_len {
             return Err(PackRefused::Form { why: "file shorter than declared" });
         }
         let start = HEADER
-            .checked_add(usize::try_from(data_at).map_err(|cause| PackRefused::Integer { field: "data offset", cause })?)
+            .checked_add(
+                usize::try_from(data_at)
+                    .map_err(|cause| PackRefused::Integer { field: "data offset", cause })?,
+            )
             .ok_or(PackRefused::Form { why: "data offset overflow" })?;
-        let raw_usize = usize::try_from(raw_len).map_err(|cause| PackRefused::Integer { field: "file length", cause })?;
-        let end = start.checked_add(raw_usize).ok_or(PackRefused::Form { why: "data range overflow" })?;
+        let raw_usize = usize::try_from(raw_len)
+            .map_err(|cause| PackRefused::Integer { field: "file length", cause })?;
+        let end =
+            start.checked_add(raw_usize).ok_or(PackRefused::Form { why: "data range overflow" })?;
         let blake3 = {
-            let raw = self.out.bytes().get(start..end).ok_or(PackRefused::Form { why: "file range outside buffer" })?;
+            let raw = self
+                .out
+                .bytes()
+                .get(start..end)
+                .ok_or(PackRefused::Form { why: "file range outside buffer" })?;
             if mode == Mode::Link {
                 let path = path_at_len(&self.index.paths, path_at, path_len)?;
                 check_link(path, raw, self.limits.most_path)?;
             }
             if mode == Mode::Submodule && raw_usize != 20 {
-                return Err(PackRefused::Form { why: "a submodule entry must be a 20-byte commit id" });
+                return Err(PackRefused::Form {
+                    why: "a submodule entry must be a 20-byte commit id",
+                });
             }
             Blake3::of(raw).0
         };
@@ -570,7 +649,11 @@ impl<S: Sink> Builder<S> {
                 }
             };
             self.comp_buf.clear();
-            let raw = self.out.bytes().get(start..end).ok_or(PackRefused::Form { why: "file range outside buffer" })?;
+            let raw = self
+                .out
+                .bytes()
+                .get(start..end)
+                .ok_or(PackRefused::Form { why: "file range outside buffer" })?;
             let dictionary = if candidate == Codec::ZstdRustDict { RUST_DICT } else { &[] };
             let compressed = enc.set_dictionary(3, dictionary).and_then(|()| enc.compress(raw));
             if let Err(cause) = compressed {
@@ -579,11 +662,17 @@ impl<S: Sink> Builder<S> {
                 self.comp_buf.clear();
                 return Err(PackRefused::zstd("compressing file payload", cause));
             }
-            self.comp_buf = compressed.map_err(|cause| PackRefused::zstd("compressing file payload", cause))?;
+            self.comp_buf =
+                compressed.map_err(|cause| PackRefused::zstd("compressing file payload", cause))?;
             if self.comp_buf.len() < raw_usize {
                 let comp_len = self.comp_buf.len();
-                let dst_end = start.checked_add(comp_len).ok_or(PackRefused::Form { why: "compressed end overflow" })?;
-                let dst = self.out.bytes_mut().get_mut(start..dst_end)
+                let dst_end = start
+                    .checked_add(comp_len)
+                    .ok_or(PackRefused::Form { why: "compressed end overflow" })?;
+                let dst = self
+                    .out
+                    .bytes_mut()
+                    .get_mut(start..dst_end)
                     .ok_or(PackRefused::Form { why: "compressed range outside buffer" })?;
                 dst.copy_from_slice(self.comp_buf.as_slice());
                 self.out.truncate(dst_end);
@@ -605,7 +694,12 @@ impl<S: Sink> Builder<S> {
         self.start(path, mode, Initial::Stream(size)).map(|_| ())
     }
 
-    fn start(&mut self, path: &str, mode: Mode, initial: Initial<'_>) -> Result<usize, PackRefused> {
+    fn start(
+        &mut self,
+        path: &str,
+        mode: Mode,
+        initial: Initial<'_>,
+    ) -> Result<usize, PackRefused> {
         self.seal_last_file()?;
         let (size, room) = match &initial {
             Initial::Stream(size) => (*size, 0),
@@ -618,7 +712,9 @@ impl<S: Sink> Builder<S> {
         let Ok(path_len) = u16::try_from(path.len()) else {
             return Err(PackRefused::PathOver { most: self.limits.most_path });
         };
-        if path_len > self.limits.most_path || (mode == Mode::Link && size > u64::from(self.limits.most_path)) {
+        if path_len > self.limits.most_path
+            || (mode == Mode::Link && size > u64::from(self.limits.most_path))
+        {
             return Err(PackRefused::PathOver { most: self.limits.most_path });
         }
         let left = self.limits.most_bytes.saturating_sub(self.raw_total);
@@ -626,13 +722,17 @@ impl<S: Sink> Builder<S> {
         if stored_len > left || size > left {
             return Err(PackRefused::BytesOver { most: self.limits.most_bytes });
         }
-        let verified = tree::VerifiedTreePath::check(path)
-            .map_err(|why| PackRefused::Tree(TreeProblem::Path { path: Cut::of(path.as_bytes()), why }))?;
+        let verified = tree::VerifiedTreePath::check(path).map_err(|why| {
+            PackRefused::Tree(TreeProblem::Path { path: Cut::of(path.as_bytes()), why })
+        })?;
         let path = verified.as_str();
         let paths_before = self.index.paths.len();
-        let path_at = u32::try_from(paths_before).map_err(|cause| PackRefused::Integer { field: "path offset", cause })?;
+        let path_at = u32::try_from(paths_before)
+            .map_err(|cause| PackRefused::Integer { field: "path offset", cause })?;
         // Only the start offset is u32 on the wire. The final path can cross that boundary.
-        paths_before.checked_add(path.len()).ok_or(PackRefused::Form { why: "path table overflow" })?;
+        paths_before
+            .checked_add(path.len())
+            .ok_or(PackRefused::Form { why: "path table overflow" })?;
         let at = self.out.len();
         let end = at.checked_add(room).ok_or(PackRefused::Form { why: "payload overflow" })?;
         if room != 0 {
@@ -676,17 +776,21 @@ impl<S: Sink> Builder<S> {
         if matches!(self.tail, Tail::Sealed) {
             return Err(PackRefused::Form { why: "file bytes without an open file" });
         }
-        let row = self.index.rows.last_mut().ok_or(PackRefused::Form { why: "missing open row" })?;
+        let row =
+            self.index.rows.last_mut().ok_or(PackRefused::Form { why: "missing open row" })?;
         let len_u64 = bytes.len() as u64;
         let left = self.limits.most_bytes.saturating_sub(self.raw_total);
         if len_u64 > left {
             return Err(PackRefused::BytesOver { most: self.limits.most_bytes });
         }
-        let stored_len = row.stored_len.checked_add(len_u64)
+        let stored_len = row
+            .stored_len
+            .checked_add(len_u64)
             .filter(|end| *end <= row.raw_len)
             .ok_or(PackRefused::Form { why: "file longer than declared" })?;
         let at = self.out.len();
-        let end = at.checked_add(bytes.len()).ok_or(PackRefused::Form { why: "payload overflow" })?;
+        let end =
+            at.checked_add(bytes.len()).ok_or(PackRefused::Form { why: "payload overflow" })?;
         self.out.room(bytes.len(), false)?;
         if let Err(error) = self.out.extend(bytes) {
             self.out.truncate(at);
@@ -713,7 +817,8 @@ impl<S: Sink> Builder<S> {
         if size > most.saturating_sub(self.raw_total) {
             return Err(PackRefused::BytesOver { most });
         }
-        let size_usize = usize::try_from(size).map_err(|cause| PackRefused::Integer { field: "file size", cause })?;
+        let size_usize = usize::try_from(size)
+            .map_err(|cause| PackRefused::Integer { field: "file size", cause })?;
         let at = self.start(path, mode, Initial::Slot(size_usize))?;
         self.out.bytes_mut().get_mut(at..).ok_or(PackRefused::Form { why: "slot outside buffer" })
     }
@@ -735,18 +840,34 @@ impl<S: Sink> Builder<S> {
             let mut entries = Vec::with_capacity(self.index.rows.len());
             for row in self.index.rows.iter() {
                 let path = path_at_len(&self.index.paths, row.path_at, row.path_len)?;
-                entries.push(tree::TreeEntry { path, kind: row.mode, blake3: Blake3(row.blake3), len: row.raw_len });
+                entries.push(tree::TreeEntry {
+                    path,
+                    kind: row.mode,
+                    blake3: Blake3(row.blake3),
+                    len: row.raw_len,
+                });
             }
             tree::verify_in(&entries).map_err(PackRefused::Tree)?.digest()
         };
         let data_len = self.stored_data_len();
-        let tail = self.index
+        let tail = self
+            .index
             .paths
             .len()
-            .checked_add(self.index.rows.len().checked_mul(ROW).ok_or(PackRefused::Form { why: "rows overflow" })?)
+            .checked_add(
+                self.index
+                    .rows
+                    .len()
+                    .checked_mul(ROW)
+                    .ok_or(PackRefused::Form { why: "rows overflow" })?,
+            )
             .and_then(|n| n.checked_add(FOOTER))
             .ok_or(PackRefused::Form { why: "record size overflow" })?;
-        let total = self.out.len().checked_add(tail).ok_or(PackRefused::Form { why: "record size overflow" })?;
+        let total = self
+            .out
+            .len()
+            .checked_add(tail)
+            .ok_or(PackRefused::Form { why: "record size overflow" })?;
         self.out.room(tail, true)?;
         self.out.extend(&self.index.paths)?;
         for row in self.index.rows.iter() {
@@ -758,8 +879,10 @@ impl<S: Sink> Builder<S> {
             self.out.extend(&row.raw_len.to_le_bytes())?;
             self.out.extend(&row.blake3)?;
         }
-        let n_u32 = u32::try_from(self.index.rows.len()).map_err(|cause| PackRefused::Integer { field: "file count", cause })?;
-        let paths_u64 = u64::try_from(self.index.paths.len()).map_err(|cause| PackRefused::Integer { field: "paths length", cause })?;
+        let n_u32 = u32::try_from(self.index.rows.len())
+            .map_err(|cause| PackRefused::Integer { field: "file count", cause })?;
+        let paths_u64 = u64::try_from(self.index.paths.len())
+            .map_err(|cause| PackRefused::Integer { field: "paths length", cause })?;
         // Keep the reservation's header zero through every fallible write, including
         // the footer. The store owns durable publication after this returns.
         let mut header = [0u8; HEADER];
@@ -773,20 +896,29 @@ impl<S: Sink> Builder<S> {
             &self.source,
             &tree_digest,
         ] {
-            let dst = rest.get_mut(..field.len()).ok_or(PackRefused::Form { why: "short header" })?;
+            let dst =
+                rest.get_mut(..field.len()).ok_or(PackRefused::Form { why: "short header" })?;
             dst.copy_from_slice(field);
             rest = rest.get_mut(field.len()..).ok_or(PackRefused::Form { why: "short header" })?;
         }
         let mut digest = blake3::Hasher::new();
         digest.update(&header);
-        digest.update(self.out.bytes().get(HEADER..).ok_or(PackRefused::Form { why: "short record" })?);
+        digest.update(
+            self.out.bytes().get(HEADER..).ok_or(PackRefused::Form { why: "short record" })?,
+        );
         self.out.extend(digest.finalize().as_bytes())?;
         if self.out.len() != total {
             return Err(PackRefused::Form { why: "inconsistent record length" });
         }
-        let dst = self.out.bytes_mut().get_mut(..HEADER).ok_or(PackRefused::Form { why: "header outside buffer" })?;
+        let dst = self
+            .out
+            .bytes_mut()
+            .get_mut(..HEADER)
+            .ok_or(PackRefused::Form { why: "header outside buffer" })?;
         let (magic, body) = dst.split_at_mut(MAGIC.len());
-        body.copy_from_slice(header.get(MAGIC.len()..).ok_or(PackRefused::Form { why: "short header" })?);
+        body.copy_from_slice(
+            header.get(MAGIC.len()..).ok_or(PackRefused::Form { why: "short header" })?,
+        );
         magic.copy_from_slice(MAGIC);
         Ok(self.out)
     }
@@ -825,7 +957,8 @@ fn check_link(path: &str, target: &[u8], most: u16) -> Result<(), PackRefused> {
             "" | "." => {}
             ".." => return Err(outside()),
             _ => {
-                resolved = resolved.checked_add(usize::from(resolved != 0))
+                resolved = resolved
+                    .checked_add(usize::from(resolved != 0))
                     .and_then(|len| len.checked_add(part.len()))
                     .ok_or(PackRefused::PathOver { most })?;
                 if resolved > usize::from(most) {
@@ -997,12 +1130,14 @@ struct VerifiedPayloadSlice<'b> {
 
 impl<'b> VerifiedPayloadSlice<'b> {
     fn detached(entry: FileEntry<'b>) -> Result<Self, PackRefused> {
-        let raw = entry.codec.check_lengths(entry.mode, entry.stored.len() as u64, entry.raw_len)?;
+        let raw =
+            entry.codec.check_lengths(entry.mode, entry.stored.len() as u64, entry.raw_len)?;
         if entry.path.len() > usize::from(u16::MAX) {
             return Err(PackRefused::PathOver { most: u16::MAX });
         }
-        tree::VerifiedTreePath::check(entry.path)
-            .map_err(|why| PackRefused::Tree(TreeProblem::Path { path: Cut::of(entry.path.as_bytes()), why }))?;
+        tree::VerifiedTreePath::check(entry.path).map_err(|why| {
+            PackRefused::Tree(TreeProblem::Path { path: Cut::of(entry.path.as_bytes()), why })
+        })?;
         if entry.codec != Codec::Raw {
             entry.check_frame_size()?;
         } else if entry.mode != Mode::Link && Blake3::of(entry.stored) != entry.blake3 {
@@ -1022,9 +1157,11 @@ impl<'b> VerifiedPayloadSlice<'b> {
             Codec::Zstd | Codec::ZstdRustDict => {
                 let dict = if entry.codec == Codec::ZstdRustDict { RUST_DICT } else { &[] };
                 let out = decode_file(entry.stored, dict, raw_usize.min(MAX_DECODED_FILE))
-                .map_err(|cause| PackRefused::zstd("decompressing file payload", cause))?;
+                    .map_err(|cause| PackRefused::zstd("decompressing file payload", cause))?;
                 if out.len() != raw_usize {
-                    return Err(PackRefused::Form { why: "decompressed length does not match row" });
+                    return Err(PackRefused::Form {
+                        why: "decompressed length does not match row",
+                    });
                 }
                 if Blake3::of(out.as_slice()) != entry.blake3 {
                     return Err(PackRefused::Digest);
@@ -1040,7 +1177,6 @@ impl<'b> VerifiedPayloadSlice<'b> {
         }
         Ok(bytes)
     }
-
 }
 
 fn split_field<const N: usize>(bytes: &[u8]) -> Option<(&[u8; N], &[u8])> {
@@ -1090,8 +1226,10 @@ impl<'b> VerifiedPackHeader<'b> {
         if total != (bytes.len() as u64) {
             return Err(form("lengths that do not add up to its size"));
         }
-        let data_usize = usize::try_from(data).map_err(|cause| PackRefused::Integer { field: "data length", cause })?;
-        let paths_usize = usize::try_from(paths).map_err(|cause| PackRefused::Integer { field: "paths length", cause })?;
+        let data_usize = usize::try_from(data)
+            .map_err(|cause| PackRefused::Integer { field: "data length", cause })?;
+        let paths_usize = usize::try_from(paths)
+            .map_err(|cause| PackRefused::Integer { field: "paths length", cause })?;
         let paths_at = HEADER.checked_add(data_usize).ok_or(form("lengths overflow"))?;
         let rows_at = paths_at.checked_add(paths_usize).ok_or(form("lengths overflow"))?;
         Ok(Self { bytes, kind, source, tree, paths_at, rows_at, raw_total: 0 })
@@ -1124,20 +1262,25 @@ impl<'b> VerifiedPackHeader<'b> {
             let row = self.row(at)?;
             let codec = row.codec;
             let path_end = u64::from(row.path_at) + u64::from(row.path_len);
-            let data_end = row.data_at.checked_add(row.stored_len).ok_or(form("stored range overflow"))?;
+            let data_end =
+                row.data_at.checked_add(row.stored_len).ok_or(form("stored range overflow"))?;
             if path_end > paths || data_end > data_len {
                 return Err(form("a row outside its record"));
             }
-            paths_left = paths_left.checked_sub(u64::from(row.path_len)).ok_or(form("excess path bytes"))?;
+            paths_left =
+                paths_left.checked_sub(u64::from(row.path_len)).ok_or(form("excess path bytes"))?;
             data_left = data_left.checked_sub(row.stored_len).ok_or(form("excess stored bytes"))?;
-            self.raw_total = self.raw_total.checked_add(row.raw_len).ok_or(form("raw lengths overflow"))?;
+            self.raw_total =
+                self.raw_total.checked_add(row.raw_len).ok_or(form("raw lengths overflow"))?;
             codec.check_lengths(row.mode, row.stored_len, row.raw_len)?;
             if row.mode == Mode::Submodule && (codec != Codec::Raw || row.raw_len != 20) {
                 return Err(form("a submodule row must be 20 raw bytes"));
             }
-            let path = core::str::from_utf8(self.path_bytes(row)?).map_err(PackRefused::PathEncoding)?;
-            let verified = tree::VerifiedTreePath::check(path)
-                .map_err(|why| PackRefused::Tree(TreeProblem::Path { path: Cut::of(path.as_bytes()), why }))?;
+            let path =
+                core::str::from_utf8(self.path_bytes(row)?).map_err(PackRefused::PathEncoding)?;
+            let verified = tree::VerifiedTreePath::check(path).map_err(|why| {
+                PackRefused::Tree(TreeProblem::Path { path: Cut::of(path.as_bytes()), why })
+            })?;
             let path = verified.as_str();
             let shared = last.bytes().zip(path.bytes()).take_while(|(a, b)| a == b).count();
             let next = path.as_bytes().get(shared);
@@ -1147,12 +1290,16 @@ impl<'b> VerifiedPackHeader<'b> {
             // Earlier slashes were checked on the previous path. A longer file
             // prefix would sort after it. Keep the shared prefix even across
             // punctuation (a, a!, a/b), clearing only newly entered lengths.
-            let changed = files.get_mut(shared / 8..=path.len() / 8)
-                .ok_or(form("invalid path length"))?;
+            let changed =
+                files.get_mut(shared / 8..=path.len() / 8).ok_or(form("invalid path length"))?;
             let (first, rest) = changed.split_first_mut().ok_or(form("empty prefix range"))?;
             if next == Some(&b'/') && *first & (1 << (shared % 8)) != 0 {
                 return Err(PackRefused::Tree(TreeProblem::Under {
-                    path: Cut::of(path.as_bytes().get(..shared).ok_or(form("invalid parent path boundary"))?),
+                    path: Cut::of(
+                        path.as_bytes()
+                            .get(..shared)
+                            .ok_or(form("invalid parent path boundary"))?,
+                    ),
                     under: Cut::of(path.as_bytes()),
                 }));
             }
@@ -1176,12 +1323,15 @@ impl<'b> VerifiedPackHeader<'b> {
                     return Err(PackRefused::Digest);
                 }
             }
-            tree::hash_entry(&mut listing, &tree::TreeEntry {
-                path: entry.path,
-                kind: entry.mode,
-                blake3: entry.blake3,
-                len: entry.raw_len,
-            });
+            tree::hash_entry(
+                &mut listing,
+                &tree::TreeEntry {
+                    path: entry.path,
+                    kind: entry.mode,
+                    blake3: entry.blake3,
+                    len: entry.raw_len,
+                },
+            );
         }
         if paths_left != 0 || data_left != 0 {
             return Err(form("row lengths do not account for all path and stored bytes"));
@@ -1204,7 +1354,8 @@ impl<'b> VerifiedPackHeader<'b> {
             return Err(PackRefused::Form { why: "file index outside record" });
         }
         let short = || PackRefused::Form { why: "a row outside its record" };
-        let offset = at.checked_mul(ROW).and_then(|n| self.rows_at.checked_add(n)).ok_or_else(short)?;
+        let offset =
+            at.checked_mul(ROW).and_then(|n| self.rows_at.checked_add(n)).ok_or_else(short)?;
         let r = self.bytes.get(offset..).ok_or_else(short)?;
         let (path_at, r) = split_field::<4>(r).ok_or_else(short)?;
         let (path_len, r) = split_field::<2>(r).ok_or_else(short)?;
@@ -1235,16 +1386,22 @@ impl<'b> VerifiedPackHeader<'b> {
     // Rows and path byte ranges were checked at open. Binary searches compare bytes
     // directly so a suffix probe does not revalidate its entire UTF-8 prefix.
     fn path_bytes(&self, row: Row) -> Result<&'b [u8], PackRefused> {
-        let paths = self.bytes.get(self.paths_at..self.rows_at)
+        let paths = self
+            .bytes
+            .get(self.paths_at..self.rows_at)
             .ok_or(PackRefused::Form { why: "paths outside record" })?;
         path_bytes_at(paths, row.path_at, row.path_len)
             .ok_or(PackRefused::Form { why: "path outside record" })
     }
 
     fn row_entry(&self, row: Row, path: &'b str) -> Result<FileEntry<'b>, PackRefused> {
-        let data = usize::try_from(row.data_at).map_err(|cause| PackRefused::Integer { field: "data offset", cause })?;
-        let len = usize::try_from(row.stored_len).map_err(|cause| PackRefused::Integer { field: "stored length", cause })?;
-        let stored = self.bytes.get(HEADER..self.paths_at)
+        let data = usize::try_from(row.data_at)
+            .map_err(|cause| PackRefused::Integer { field: "data offset", cause })?;
+        let len = usize::try_from(row.stored_len)
+            .map_err(|cause| PackRefused::Integer { field: "stored length", cause })?;
+        let stored = self
+            .bytes
+            .get(HEADER..self.paths_at)
             .and_then(|bytes| bytes.get(data..))
             .and_then(|bytes| bytes.get(..len))
             .ok_or(PackRefused::Form { why: "file outside record" })?;
@@ -1268,7 +1425,8 @@ impl<'b> VerifiedPackHeader<'b> {
         while low < high {
             let mid = low + (high - low) / 2;
             let name = self.path_bytes(self.row(mid)?)?;
-            let suffix = name.get(start..).ok_or(PackRefused::Form { why: "invalid path prefix" })?;
+            let suffix =
+                name.get(start..).ok_or(PackRefused::Form { why: "invalid path prefix" })?;
             if before(suffix) {
                 low = mid + 1;
             } else {
@@ -1304,7 +1462,8 @@ impl<'b> VerifiedRowTable<'b> {
 
     fn try_entry(&self, at: usize) -> Result<FileEntry<'b>, PackRefused> {
         let row = self.header.row(at)?;
-        let path = core::str::from_utf8(self.header.path_bytes(row)?).map_err(PackRefused::PathEncoding)?;
+        let path = core::str::from_utf8(self.header.path_bytes(row)?)
+            .map_err(PackRefused::PathEncoding)?;
         self.header.row_entry(row, path)
     }
 }
@@ -1316,8 +1475,8 @@ impl<'b> PackView<'b> {
     /// Verify compressed contents on extraction.
     pub fn open(bytes: &'b [u8]) -> Result<PackView<'b>, PackRefused> {
         let header = VerifiedPackHeader::form(bytes)?;
-        let footer_at = bytes.len().checked_sub(FOOTER)
-            .ok_or(PackRefused::Form { why: "no footer" })?;
+        let footer_at =
+            bytes.len().checked_sub(FOOTER).ok_or(PackRefused::Form { why: "no footer" })?;
         let (body, footer) = bytes.split_at(footer_at);
         if Blake3::of(body).0.as_slice() != footer {
             return Err(PackRefused::Digest);
@@ -1330,14 +1489,20 @@ impl<'b> PackView<'b> {
     /// names (its kind and the `.crate`'s SHA-256 or the commit id). After it, every
     /// [`PackView::entries`] row (sorted, with its size and BLAKE3) is read in place, borrowed
     /// from `bytes`, with no check again.
-    pub fn open_source(id: &crate::SourceId<'_>, bytes: &'b [u8]) -> Result<PackView<'b>, PackRefused> {
+    pub fn open_source(
+        id: &crate::SourceId<'_>,
+        bytes: &'b [u8],
+    ) -> Result<PackView<'b>, PackRefused> {
         PackView::open(bytes)?.of_source(id)
     }
 
     /// [`PackView::open_source`] of a record whose digest was checked when this machine
     /// fetched and put it (a record from elsewhere, the shared cache, takes `open_source`):
     /// skips the outer footer hash and checks the source and inner record.
-    pub fn open_source_put(id: &crate::SourceId<'_>, bytes: &'b [u8]) -> Result<PackView<'b>, PackRefused> {
+    pub fn open_source_put(
+        id: &crate::SourceId<'_>,
+        bytes: &'b [u8],
+    ) -> Result<PackView<'b>, PackRefused> {
         PackView::open_verified(bytes)?.of_source(id)
     }
 
@@ -1347,7 +1512,10 @@ impl<'b> PackView<'b> {
             crate::SourceId::Crate { sha256, .. } => (Kind::Crate, *sha256),
             crate::SourceId::Git { commit } => {
                 let mut source = [0; 32];
-                source.get_mut(..commit.0.len()).ok_or(PackRefused::NotTheSource)?.copy_from_slice(&commit.0);
+                source
+                    .get_mut(..commit.0.len())
+                    .ok_or(PackRefused::NotTheSource)?
+                    .copy_from_slice(&commit.0);
                 (Kind::Git, source)
             }
         };
@@ -1416,7 +1584,9 @@ impl<'b> PackView<'b> {
     /// Zero-copy index lookup of `path` by binary search (never decompresses payload).
     pub fn find_index(&self, path: &str) -> Option<usize> {
         let header = &self.table.header;
-        let Ok(at) = header.partition(0, self.len(), 0, |name| name < path.as_bytes()) else { return None };
+        let Ok(at) = header.partition(0, self.len(), 0, |name| name < path.as_bytes()) else {
+            return None;
+        };
         let Ok(row) = header.row(at) else { return None };
         let Ok(name) = header.path_bytes(row) else { return None };
         (name == path.as_bytes()).then_some(at)
@@ -1437,7 +1607,10 @@ impl<'b> PackView<'b> {
         let mut start = 0;
         for end in path.match_indices('/').map(|(i, _)| i).chain(core::iter::once(path.len())) {
             let component = path.as_bytes().get(start..end)?;
-            let Ok(first) = self.table.header.partition(low, high, start, |name| name < component) else { return None };
+            let Ok(first) = self.table.header.partition(low, high, start, |name| name < component)
+            else {
+                return None;
+            };
             low = first;
             if low == high {
                 return None;
@@ -1453,8 +1626,15 @@ impl<'b> PackView<'b> {
             }
             // Punctuation can sort between a file name and its directory prefix.
             let directory = path.as_bytes().get(start..=end)?;
-            let Ok(first) = self.table.header.partition(low, high, start, |name| name < directory) else { return None };
-            let Ok(after) = self.table.header.partition(first, high, start, |name| name.starts_with(directory)) else { return None };
+            let Ok(first) = self.table.header.partition(low, high, start, |name| name < directory)
+            else {
+                return None;
+            };
+            let Ok(after) =
+                self.table.header.partition(first, high, start, |name| name.starts_with(directory))
+            else {
+                return None;
+            };
             low = first;
             high = after;
             if low == high {
@@ -1553,9 +1733,13 @@ mod bl_source_tests {
         let mut builder = must_ok(Builder::new(Kind::Tree, [0; 32], SMALL, 0), "builder");
         must_ok(builder.file("a", Mode::File, b""), "empty file");
         let mut record = must_ok(builder.finish(), "record");
-        let row = must_ok(PackView::open_verified(&record), "valid empty file").table.header.rows_at;
+        let row =
+            must_ok(PackView::open_verified(&record), "valid empty file").table.header.rows_at;
         record[row + 6] = super::mode_byte(Mode::Link);
-        assert!(matches!(PackView::open_verified(&record), Err(PackRefused::Form { why: "empty link target" })));
+        assert!(matches!(
+            PackView::open_verified(&record),
+            Err(PackRefused::Form { why: "empty link target" })
+        ));
     }
 
     #[test]
@@ -1711,7 +1895,19 @@ mod bl_source_tests {
 
     #[test]
     fn builder_rejects_parent_steps_after_links_and_drive_targets() {
-        for target in ["..", "../x", "redirect/../x", "C:x", "../../x", ".Git/config", "x\ny", "/x", "\\x", "x\0", ""] {
+        for target in [
+            "..",
+            "../x",
+            "redirect/../x",
+            "C:x",
+            "../../x",
+            ".Git/config",
+            "x\ny",
+            "/x",
+            "\\x",
+            "x\0",
+            "",
+        ] {
             let mut builder = must_ok(Builder::new(Kind::Tree, [0; 32], SMALL, 0), "builder");
             must_ok(builder.file("d/redirect", Mode::Link, b"."), "directory link");
             must_ok(builder.file("d/l", Mode::Link, target.as_bytes()), "second link");
@@ -1723,7 +1919,10 @@ mod bl_source_tests {
     fn link_limits_cover_written_and_resolved_targets() {
         let limits = Limits { most_path: 5, ..SMALL };
         let mut builder = must_ok(Builder::new(Kind::Tree, [0; 32], limits, 0), "builder");
-        assert!(matches!(builder.begin("l", Mode::Link, 6), Err(PackRefused::PathOver { most: 5 })));
+        assert!(matches!(
+            builder.begin("l", Mode::Link, 6),
+            Err(PackRefused::PathOver { most: 5 })
+        ));
         must_ok(builder.file("pkg/l", Mode::Link, b"xx"), "target fits alone");
         assert!(matches!(builder.finish(), Err(PackRefused::PathOver { most: 5 })));
         let mut builder = must_ok(Builder::new(Kind::Tree, [0; 32], limits, 0), "builder");
@@ -1809,8 +2008,14 @@ mod bl_source_tests {
             Builder::with_sink(Kind::Tree, [0; 32], limits, 0, super::Fixed::new(&mut buf)),
             "header fits",
         );
-        assert!(matches!(builder.slot("a", Mode::File, u64::MAX), Err(PackRefused::BytesOver { .. })));
-        assert!(matches!(builder.slot("a", Mode::File, 65 << 20), Err(PackRefused::RoomOver { .. })));
+        assert!(matches!(
+            builder.slot("a", Mode::File, u64::MAX),
+            Err(PackRefused::BytesOver { .. })
+        ));
+        assert!(matches!(
+            builder.slot("a", Mode::File, 65 << 20),
+            Err(PackRefused::RoomOver { .. })
+        ));
         must_ok(builder.begin("a", Mode::File, u64::MAX), "no payload yet");
         assert!(matches!(builder.append(b"x"), Err(PackRefused::RoomOver { .. })));
         assert!(matches!(builder.finish(), Err(PackRefused::Form { .. })));
@@ -1825,5 +2030,4 @@ mod bl_source_tests {
             Err(PackRefused::Form { why: "pack reservation overflow" })
         ));
     }
-
 }

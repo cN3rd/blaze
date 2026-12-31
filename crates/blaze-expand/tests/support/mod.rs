@@ -1,4 +1,3 @@
-
 use std::string::String;
 
 /// Keep the rendering buffer alive through writes, re-lexing and assertions.

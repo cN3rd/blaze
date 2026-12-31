@@ -22,18 +22,17 @@
 
 #![forbid(unsafe_code)]
 
+use crate::resolve::ScopeStorage;
+use alloc::vec::Vec;
 use blaze_expand::origin_column::{ColumnError, OriginColumn, OriginsRef};
 use blaze_ids::id::CrateItemKey;
-use alloc::vec::Vec;
-use crate::resolve::ScopeStorage;
 pub use blaze_zir::body::mark_site::{MarkMiss, Root, TextMarks, root_by_mark, root_mark};
-
 
 #[cfg(test)]
 mod tests {
     use super::{Root, root_by_mark, root_mark};
-    use blaze_expand::{DefSite, Edition, Transparency};
     use blaze_expand::origin_column::TextMark;
+    use blaze_expand::{DefSite, Edition, Transparency};
     use blaze_ids::id::{ContentId, CrateItemKey};
 
     #[test]
@@ -41,7 +40,10 @@ mod tests {
         let (column, _) = super::OriginsRef::open(&[0; 8]).expect("empty origin column");
         for (from, to) in [(u32::MAX, 0), (0, u32::MAX)] {
             let copy = super::Copied { from, to, len: 1 };
-            assert!(matches!(super::remap(column, &[copy]), Err(super::ColumnError::TooLarge { .. })));
+            assert!(matches!(
+                super::remap(column, &[copy]),
+                Err(super::ColumnError::TooLarge { .. })
+            ));
         }
     }
 
@@ -53,12 +55,19 @@ mod tests {
     #[test]
     fn a_root_by_its_mark() {
         let dep = CrateItemKey(ContentId([7; 32]));
-        let rules = TextMark { site: DefSite { krate: dep, module: None }, transparency: Transparency::SemiOpaque, edition: Edition::E2021, local_inner: false, hygiene: 0 };
+        let rules = TextMark {
+            site: DefSite { krate: dep, module: None },
+            transparency: Transparency::SemiOpaque,
+            edition: Edition::E2021,
+            local_inner: false,
+            hygiene: 0,
+        };
         assert_eq!(root_by_mark("$crate", Some(rules)), Root::Crate(dep));
         assert_eq!(root_by_mark("crate", Some(rules)), Root::Here);
         assert_eq!(root_by_mark("crate", Some(root_mark(dep, Edition::E2021))), Root::Crate(dep));
         for edition in [Edition::E2021, Edition::E2024] {
-            let transparent = TextMark { transparency: Transparency::Transparent, edition, ..rules };
+            let transparent =
+                TextMark { transparency: Transparency::Transparent, edition, ..rules };
             assert_eq!(root_by_mark("$crate", Some(transparent)), Root::Here);
             assert_eq!(root_by_mark("crate", Some(transparent)), Root::Here);
         }
@@ -86,7 +95,11 @@ pub struct ForeignDollarCrate {
 /// - `Ok(Some(k))`: every `$crate` token in `slices` names the same foreign crate `k != here`;
 /// - `Err(ForeignDollarCrate { krate })`: `slices` mix `$crate` tokens naming two different
 ///   crates (refused rather than silently mis-attributing either).
-pub(crate) fn dollar_crate_in(marks: &TextMarks<'_>, slices: &[&str], here: CrateItemKey) -> Result<Option<CrateItemKey>, ForeignDollarCrate> {
+pub(crate) fn dollar_crate_in(
+    marks: &TextMarks<'_>,
+    slices: &[&str],
+    here: CrateItemKey,
+) -> Result<Option<CrateItemKey>, ForeignDollarCrate> {
     let mut seen: Option<CrateItemKey> = None;
     for &slice in slices {
         if !slice.contains("$crate") {
@@ -139,14 +152,22 @@ pub(crate) fn dollar_crate_in(marks: &TextMarks<'_>, slices: &[&str], here: Crat
 /// The column of an expansion text's origins (`ExpansionText::origins`), or why there is none:
 /// a text whose renderer wrote a `crate` for another crate's `$crate` and keeps no column cannot
 /// say which `crate` is whose, so its caller refuses it by name ([`RootsLost`]).
-pub fn column_in<'a>(origins: &Result<&'a [u8], crate::expansion_origins::OriginsError>) -> Result<OriginsRef<'a>, RootsLost> {
+pub fn column_in<'a>(
+    origins: &Result<&'a [u8], crate::expansion_origins::OriginsError>,
+) -> Result<OriginsRef<'a>, RootsLost> {
     let bytes = origins.as_ref().map_err(|error| RootsLost::NoOrigins { error: *error })?;
-    crate::expansion_origins::OriginsView::open(bytes).map(|view| view.column).map_err(|error| RootsLost::NoOrigins { error })
+    crate::expansion_origins::OriginsView::open(bytes)
+        .map(|view| view.column)
+        .map_err(|error| RootsLost::NoOrigins { error })
 }
 
 /// `column` carried into a rewritten text ([`remap`]), written and read back in place: its bytes
 /// live in `alloc`, as the texts they mark do.
-pub fn remapped<'a>(column: OriginsRef<'_>, copies: &[Copied], alloc: &'a ScopeStorage<'a>) -> Result<OriginsRef<'a>, RootsLost> {
+pub fn remapped<'a>(
+    column: OriginsRef<'_>,
+    copies: &[Copied],
+    alloc: &'a ScopeStorage<'a>,
+) -> Result<OriginsRef<'a>, RootsLost> {
     let moved = remap(column, copies).map_err(|error| RootsLost::Column { error })?;
     let mut bytes = Vec::new();
     ({ moved.write(&mut bytes) }).map_err(|error| RootsLost::Column { error })?;
@@ -166,8 +187,14 @@ pub enum RootsLost {
 impl core::fmt::Display for RootsLost {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            RootsLost::NoOrigins { error } => write!(f, "the expansion writes another crate's `$crate` and keeps no origin column: {error}"),
-            RootsLost::Column { error } => write!(f, "the expansion writes another crate's `$crate` and its origin column does not carry over: {error}"),
+            RootsLost::NoOrigins { error } => write!(
+                f,
+                "the expansion writes another crate's `$crate` and keeps no origin column: {error}"
+            ),
+            RootsLost::Column { error } => write!(
+                f,
+                "the expansion writes another crate's `$crate` and its origin column does not carry over: {error}"
+            ),
         }
     }
 }
@@ -187,9 +214,11 @@ pub struct Copied {
 pub fn remap(column: OriginsRef<'_>, copies: &[Copied]) -> Result<OriginColumn, ColumnError> {
     let mut out = OriginColumn::new();
     for copy in copies {
-        let copy_end = |start: u32| start.checked_add(copy.len).ok_or_else(|| ColumnError::TooLarge {
-            at: usize::try_from(u64::from(start) + u64::from(copy.len)).unwrap_or(usize::MAX),
-        });
+        let copy_end = |start: u32| {
+            start.checked_add(copy.len).ok_or_else(|| ColumnError::TooLarge {
+                at: usize::try_from(u64::from(start) + u64::from(copy.len)).unwrap_or(usize::MAX),
+            })
+        };
         let end = copy_end(copy.from)?;
         copy_end(copy.to)?;
         // The first row at or after the slice's start.
@@ -209,8 +238,10 @@ pub fn remap(column: OriginsRef<'_>, copies: &[Copied]) -> Result<OriginColumn, 
                 break;
             }
             // Both row endpoints lie in the copy and both copy ends fit u32.
-            let shift = |at: u32| usize::try_from(at - copy.from + copy.to)
-                .map_err(|_| ColumnError::TooLarge { at: usize::MAX });
+            let shift = |at: u32| {
+                usize::try_from(at - copy.from + copy.to)
+                    .map_err(|_| ColumnError::TooLarge { at: usize::MAX })
+            };
             out.push(shift(row.start)?, shift(row.end)?, row.origin, row.mark)?;
             i += 1;
         }

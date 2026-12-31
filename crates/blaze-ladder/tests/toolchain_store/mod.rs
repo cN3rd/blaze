@@ -57,7 +57,6 @@ use std::time::{Duration, Instant};
 
 use blaze_cas::Key;
 use blaze_cas::plain::{Driven, Lent, LentError, Namespace, Settings, Tag};
-use parking_lot::Mutex;
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::crates::{CratesError, DirShelf, Inputs, Texts, Toolchain, UserCrate};
@@ -73,6 +72,7 @@ use blaze_scope::prepares::Prepares;
 use blaze_scope::resolve::{CrateInput, CrateNames, Names, SourceTexts, aligned};
 use blaze_scope::task::Serial;
 use blaze_toolchain::{PINNED, ToolchainId};
+use parking_lot::Mutex;
 
 /// The domain every key of the test store is hashed under; a change of what a section holds
 /// that neither its record's form nor the binary's build id says moves this name.
@@ -104,8 +104,12 @@ pub fn shelf_dir() -> String {
 /// The one read of [`STORE_VAR`].
 pub fn store_base() -> Result<PathBuf, TestStoreError> {
     match std::env::var_os(STORE_VAR) {
-        Some(place) if place.is_empty() => Err(TestStoreError::StoreVar { why: "is set and empty" }),
-        Some(place) if !Path::new(&place).is_absolute() => Err(TestStoreError::StoreVar { why: "is not an absolute path" }),
+        Some(place) if place.is_empty() => {
+            Err(TestStoreError::StoreVar { why: "is set and empty" })
+        }
+        Some(place) if !Path::new(&place).is_absolute() => {
+            Err(TestStoreError::StoreVar { why: "is not an absolute path" })
+        }
         Some(place) => Ok(PathBuf::from(place)),
         None => Ok(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("blaze-test-store")),
     }
@@ -157,21 +161,44 @@ impl core::fmt::Display for TestStoreError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             TestStoreError::StoreVar { why } => write!(f, "`{STORE_VAR}` {why}"),
-            TestStoreError::Toolchain { shelf, why } => write!(f, "the toolchain at {shelf}: {why}"),
-            TestStoreError::Crates(why) => write!(f, "the program's crates: {why}"),
-            TestStoreError::Script { krate } => write!(f, "the toolchain crate `{krate}` has a build script's outputs, which the test store's key does not cover"),
-            TestStoreError::BuildId(why) => write!(f, "the test world's code identity: {why}"),
-            TestStoreError::Store { root, why } => write!(f, "the test store at {}: {why}", root.display()),
-            TestStoreError::Solve { krate, why } => write!(f, "the toolchain's by-records solve, at crate `{krate}`: {why}"),
-            TestStoreError::Program { why } => write!(f, "the program crate over the toolchain's records: {why:?}"),
-            TestStoreError::Names(why) => write!(f, "the toolchain's names: {why}"),
-            TestStoreError::NamesRecord { krate, why } => write!(f, "the names record of `{krate}`: {why:?}"),
-            TestStoreError::ItemsRecord { krate, why } => write!(f, "the items record of `{krate}`: {why:?}"),
-            TestStoreError::Origins { krate, call, why } => write!(f, "the origins of expansion {call:?} of `{krate}`: {why:?}"),
-            TestStoreError::Missing { krate, section } => {
-                write!(f, "the test store says the world is written but holds no `{section}` for crate `{krate}`")
+            TestStoreError::Toolchain { shelf, why } => {
+                write!(f, "the toolchain at {shelf}: {why}")
             }
-            TestStoreError::Unaligned { krate, section } => write!(f, "the test store lent `{section}` of crate `{krate}` unaligned (records need 16)"),
+            TestStoreError::Crates(why) => write!(f, "the program's crates: {why}"),
+            TestStoreError::Script { krate } => write!(
+                f,
+                "the toolchain crate `{krate}` has a build script's outputs, which the test store's key does not cover"
+            ),
+            TestStoreError::BuildId(why) => write!(f, "the test world's code identity: {why}"),
+            TestStoreError::Store { root, why } => {
+                write!(f, "the test store at {}: {why}", root.display())
+            }
+            TestStoreError::Solve { krate, why } => {
+                write!(f, "the toolchain's by-records solve, at crate `{krate}`: {why}")
+            }
+            TestStoreError::Program { why } => {
+                write!(f, "the program crate over the toolchain's records: {why:?}")
+            }
+            TestStoreError::Names(why) => write!(f, "the toolchain's names: {why}"),
+            TestStoreError::NamesRecord { krate, why } => {
+                write!(f, "the names record of `{krate}`: {why:?}")
+            }
+            TestStoreError::ItemsRecord { krate, why } => {
+                write!(f, "the items record of `{krate}`: {why:?}")
+            }
+            TestStoreError::Origins { krate, call, why } => {
+                write!(f, "the origins of expansion {call:?} of `{krate}`: {why:?}")
+            }
+            TestStoreError::Missing { krate, section } => {
+                write!(
+                    f,
+                    "the test store says the world is written but holds no `{section}` for crate `{krate}`"
+                )
+            }
+            TestStoreError::Unaligned { krate, section } => write!(
+                f,
+                "the test store lent `{section}` of crate `{krate}` unaligned (records need 16)"
+            ),
             TestStoreError::Front(why) => write!(f, "front2 over the records: {why}"),
         }
     }
@@ -230,11 +257,16 @@ struct TestStore {
 
 impl TestStore {
     fn open(root: PathBuf) -> Result<TestStore, TestStoreError> {
-    let alloc = std::alloc::Global;
+        let alloc = std::alloc::Global;
 
-        let driven = Driven::open_native(&root, &Settings::default(), alloc)
-            .map_err(|why| TestStoreError::Store { root: root.clone(), why: LentError::Store { doing: "opening the test store", why } })?;
-        let lent: &'static Lent<blaze_cas::storage::StoreIo, std::alloc::Global> = Box::leak(Box::new(Lent::new(driven, alloc)));
+        let driven = Driven::open_native(&root, &Settings::default(), alloc).map_err(|why| {
+            TestStoreError::Store {
+                root: root.clone(),
+                why: LentError::Store { doing: "opening the test store", why },
+            }
+        })?;
+        let lent: &'static Lent<blaze_cas::storage::StoreIo, std::alloc::Global> =
+            Box::leak(Box::new(Lent::new(driven, alloc)));
         Ok(TestStore { lent, root })
     }
 
@@ -244,7 +276,9 @@ impl TestStore {
     }
 
     fn put(&self, key: ContentId, bytes: &[u8]) -> Result<(), TestStoreError> {
-        self.lent.put(&Key(key), Namespace::LOCAL, TEST_TAG, bytes).map_err(|why| self.stopped(why))?;
+        self.lent
+            .put(&Key(key), Namespace::LOCAL, TEST_TAG, bytes)
+            .map_err(|why| self.stopped(why))?;
         Ok(())
     }
 
@@ -259,7 +293,12 @@ impl TestStore {
     }
 
     /// A section of a toolchain crate, 16-aligned; `Missing` when absent.
-    fn section(&self, krate: &'static str, key: ContentId, section: &'static str) -> Result<&'static [u8], TestStoreError> {
+    fn section(
+        &self,
+        krate: &'static str,
+        key: ContentId,
+        section: &'static str,
+    ) -> Result<&'static [u8], TestStoreError> {
         let Some(bytes) = self.get(key)? else {
             return Err(TestStoreError::Missing { krate, section });
         };
@@ -274,18 +313,23 @@ impl TestStore {
 /// docs, THE KEY). `toolchain` is the crates as [`toolchain_only`] gives them.
 pub fn world_key(shelf: ToolchainId, build_id: &[u8], toolchain: &[CrateInput<'_>]) -> ContentId {
     let mut h = Hasher::new(KEY_DOMAIN);
-    h.part(&shelf.0).part(build_id).part(&must_ok(u64::try_from(toolchain.len()), "toolchain index or length").to_le_bytes());
+    h.part(&shelf.0)
+        .part(build_id)
+        .part(&must_ok(u64::try_from(toolchain.len()), "toolchain index or length").to_le_bytes());
     for c in toolchain {
         h.part(c.name.as_bytes()).id(&c.key.0);
         h.part(format!("{:?}", c.edition).as_bytes()).part(format!("{:?}", c.implicit).as_bytes());
         h.part(c.root.as_bytes()).part(c.shown_from.as_bytes());
-        h.part(&must_ok(u64::try_from(c.features.len()), "toolchain index or length").to_le_bytes());
+        h.part(
+            &must_ok(u64::try_from(c.features.len()), "toolchain index or length").to_le_bytes(),
+        );
         for f in c.features {
             h.part(f.as_bytes());
         }
         h.part(&must_ok(u64::try_from(c.deps.len()), "toolchain index or length").to_le_bytes());
         for (name, at) in c.deps {
-            h.part(name.as_bytes()).part(&must_ok(u64::try_from(*at), "toolchain index or length").to_le_bytes());
+            h.part(name.as_bytes())
+                .part(&must_ok(u64::try_from(*at), "toolchain index or length").to_le_bytes());
         }
         h.part(&must_ok(u64::try_from(c.cfg.len()), "toolchain index or length").to_le_bytes());
         for (name, value) in c.cfg {
@@ -325,19 +369,32 @@ pub fn is_made(world: ContentId) -> Result<bool, TestStoreError> {
 /// The sysroot as `Inputs` makes it (each role's crate at its unit's index plus one), found
 /// by the crates' names: `Inputs` keeps its own private (TS1.md: `Inputs::sysroot` wanted).
 fn sysroot_of(crates: &[CrateInput<'_>]) -> Sysroot {
-    let at = |name: &str| crates.iter().skip(1).position(|c| c.name == name).map(|i| CrateId(must_ok(u32::try_from(i + 1), "crate index")));
+    let at = |name: &str| {
+        crates
+            .iter()
+            .skip(1)
+            .position(|c| c.name == name)
+            .map(|i| CrateId(must_ok(u32::try_from(i + 1), "crate index")))
+    };
     Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") }
 }
 
 /// The same sysroot over the toolchain's crates alone (crate 0 dropped).
 fn without_program(sysroot: Sysroot) -> Sysroot {
     let down = |id: Option<CrateId>| id.map(|CrateId(i)| CrateId(i - 1));
-    Sysroot { core: down(sysroot.core), alloc: down(sysroot.alloc), std: down(sysroot.std), proc_macro: down(sysroot.proc_macro) }
+    Sysroot {
+        core: down(sysroot.core),
+        alloc: down(sysroot.alloc),
+        std: down(sysroot.std),
+        proc_macro: down(sysroot.proc_macro),
+    }
 }
 
 /// The toolchain's crates alone, crate 0 (the program) dropped and each dependency's index
 /// moved down by one: what the world is solved over, so no program's text reaches it.
-pub fn toolchain_only(crates: &[CrateInput<'static>]) -> Result<&'static [CrateInput<'static>], TestStoreError> {
+pub fn toolchain_only(
+    crates: &[CrateInput<'static>],
+) -> Result<&'static [CrateInput<'static>], TestStoreError> {
     let mut out = Vec::with_capacity(crates.len().saturating_sub(1));
     for c in crates.iter().skip(1) {
         if c.script.is_some() {
@@ -347,7 +404,11 @@ pub fn toolchain_only(crates: &[CrateInput<'static>]) -> Result<&'static [CrateI
             c.deps
                 .iter()
                 .map(|&(name, at)| {
-                    assert!(at >= 1, "the toolchain crate `{}` depends on the program crate", c.name);
+                    assert!(
+                        at >= 1,
+                        "the toolchain crate `{}` depends on the program crate",
+                        c.name
+                    );
                     (name, at - 1)
                 })
                 .collect(),
@@ -376,7 +437,10 @@ struct Counted<'t> {
     reads: &'t AtomicUsize,
 }
 
-impl<'t, 'a> SourceTexts<'a> for Counted<'t> where 't: 'a {
+impl<'t, 'a> SourceTexts<'a> for Counted<'t>
+where
+    't: 'a,
+{
     fn read(&self, krate: usize, path: &str) -> Option<&'a str> {
         let at = krate + self.shift;
         if at != 0 {
@@ -395,31 +459,48 @@ fn write_toolchain(
     sysroot: Sysroot,
 ) -> Result<usize, TestStoreError> {
     let bump = &blaze_scope::resolve::ScopeStorage::default();
-    let (scopes, _needs) = resolve_by_records(toolchain, sysroot, texts, &Serial, &Ready::serial(SOLVE_WAIT), bump)
-        .map_err(|(krate, why)| TestStoreError::Solve { krate: toolchain[krate].name, why: format!("{why:?}") })?;
+    let (scopes, _needs) =
+        resolve_by_records(toolchain, sysroot, texts, &Serial, &Ready::serial(SOLVE_WAIT), bump)
+            .map_err(|(krate, why)| TestStoreError::Solve {
+                krate: toolchain[krate].name,
+                why: format!("{why:?}"),
+            })?;
     let all: Vec<&CrateNames<'_>> = scopes.iter().map(|s| s.names).collect();
-    let names = Names::of_crates(toolchain, sysroot, &all).map_err(|why| TestStoreError::Names(why.to_string()))?;
+    let names = Names::of_crates(toolchain, sysroot, &all)
+        .map_err(|why| TestStoreError::Names(why.to_string()))?;
     for (scope, c) in scopes.iter().zip(toolchain.iter()) {
         let krate = c.name;
         store.put(section_key(world, c.key, "exports"), &scope.record)?;
-        let n = names_record::encode(scope.names).map_err(|why| TestStoreError::NamesRecord { krate, why })?;
+        let n = names_record::encode(scope.names)
+            .map_err(|why| TestStoreError::NamesRecord { krate, why })?;
         store.put(section_key(world, c.key, "names"), &n)?;
-        let i = items_record::encode_with(scope.names, &names).map_err(|why| TestStoreError::ItemsRecord { krate, why })?;
+        let i = items_record::encode_with(scope.names, &names)
+            .map_err(|why| TestStoreError::ItemsRecord { krate, why })?;
         store.put(section_key(world, c.key, "items"), &i)?;
         for (call, e) in scope.names.expansions.iter() {
             let Some(m) = e.made else { continue };
             store.put(call_key(world, c.key, "expansion", *call), m.text.as_bytes())?;
-            store.put(call_key(world, c.key, "origins", *call), origins_kept(krate, *call, &m.origins)?)?;
+            store.put(
+                call_key(world, c.key, "origins", *call),
+                origins_kept(krate, *call, &m.origins)?,
+            )?;
         }
     }
-    store.put(done_key(world), &must_ok(u64::try_from(toolchain.len()), "toolchain index or length").to_le_bytes())?;
+    store.put(
+        done_key(world),
+        &must_ok(u64::try_from(toolchain.len()), "toolchain index or length").to_le_bytes(),
+    )?;
     store.commit()?;
     Ok(toolchain.len())
 }
 
 /// The origins an expansion keeps: empty for a text that keeps none by design (blaze-scope
 /// `OriginsError::Rewritten`, `Unplaced`; `Load`'s doc); any other error stops by name.
-fn origins_kept<'a>(krate: &'static str, call: ItemKey, origins: &Result<&'a [u8], OriginsError>) -> Result<&'a [u8], TestStoreError> {
+fn origins_kept<'a>(
+    krate: &'static str,
+    call: ItemKey,
+    origins: &Result<&'a [u8], OriginsError>,
+) -> Result<&'a [u8], TestStoreError> {
     match origins {
         Ok(bytes) => Ok(bytes),
         Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => Ok(&[]),
@@ -443,7 +524,9 @@ fn ensure_made(
     let store = TestStore::open(root.to_path_buf())?;
     let answer = match store.get(done_key(world))? {
         Some(_) => Made::Read,
-        None => Made::Written { crates: write_toolchain(&store, world, toolchain, texts, sysroot)? },
+        None => {
+            Made::Written { crates: write_toolchain(&store, world, toolchain, texts, sysroot)? }
+        }
     };
     *made = Some(world);
     Ok((answer, Some(store)))
@@ -513,7 +596,12 @@ impl Load<'static> for StoreLoad {
         } else {
             let key = self.crates.get(krate)?.key;
             let bytes = self.toolchain(krate, call_key(self.world, key, "expansion", call))?;
-            let text = core::str::from_utf8(bytes).unwrap_or_else(|_| panic!("crate `{}`: the expansion text of {call:?} in the test store is not UTF-8", self.crates[krate].name));
+            let text = core::str::from_utf8(bytes).unwrap_or_else(|_| {
+                panic!(
+                    "crate `{}`: the expansion text of {call:?} in the test store is not UTF-8",
+                    self.crates[krate].name
+                )
+            });
             (text, self.toolchain(krate, call_key(self.world, key, "origins", call)))
         };
         // The store keeps the origins in the joined form: its two parts, cut where the column
@@ -522,7 +610,8 @@ impl Load<'static> for StoreLoad {
             if bytes.is_empty() {
                 (&[][..], &[][..])
             } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the test store's origins of {call:?}: {e}"))
+                blaze_scope::expansion_origins::split(bytes)
+                    .unwrap_or_else(|e| panic!("the test store's origins of {call:?}: {e}"))
             }
         });
         Some(LoadedExpansion { text, origins })
@@ -544,13 +633,17 @@ pub fn build_id_self() -> std::io::Result<[u8; 32]> {
 /// leaked: a `Records` borrows its loader and log for its whole life, as in front2_records.rs.
 /// `alloc` is the test's root heap (`blaze_own::testing::heap().alloc()`): any thread may use
 /// it, as the by-records solve needs.
-pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>) -> Result<OverRecords, TestStoreError> {
-
+pub fn front_over_records(
+    shelf_dir: &str,
+    user: &'static UserCrate<'static>,
+) -> Result<OverRecords, TestStoreError> {
     let start = Instant::now();
     let tc: &'static Toolchain = Box::leak(Box::new(
-        Toolchain::open(&mut DirShelf::new(shelf_dir.to_owned())).map_err(|why| TestStoreError::Toolchain { shelf: shelf_dir.to_owned(), why })?,
+        Toolchain::open(&mut DirShelf::new(shelf_dir.to_owned()))
+            .map_err(|why| TestStoreError::Toolchain { shelf: shelf_dir.to_owned(), why })?,
     ));
-    let inputs: &'static Inputs<'static> = Box::leak(Box::new(Inputs::new(user, tc).map_err(TestStoreError::Crates)?));
+    let inputs: &'static Inputs<'static> =
+        Box::leak(Box::new(Inputs::new(user, tc).map_err(TestStoreError::Crates)?));
     let crates: &'static [CrateInput<'static>] = Vec::leak(inputs.crates());
     let sysroot = without_program(sysroot_of(crates));
     let toolchain = toolchain_only(crates)?;
@@ -571,18 +664,28 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>) ->
     for c in toolchain {
         deps.push(store.section(c.name, section_key(world, c.key, "exports"), "exports")?);
     }
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let bump: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let bump: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let prepares = &Prepares::new();
     let own_texts = Counted { texts: inputs.texts(), shift: 0, reads };
     let program_start = Instant::now();
     // Crate 0 reads the program's files (crates.rs `Texts::read`); a toolchain file it read
     // would be counted.
-    let scope = resolve_crate(&crates[0], &deps, sysroot, &own_texts, 0, &Serial, prepares, bump).map_err(|why| TestStoreError::Program { why })?;
+    let scope = resolve_crate(&crates[0], &deps, sysroot, &own_texts, 0, &Serial, prepares, bump)
+        .map_err(|why| TestStoreError::Program { why })?;
     let own: &'static CrateNames<'static> = scope.names;
     let krate = own.name;
-    let names = aligned(&names_record::encode(own).map_err(|why| TestStoreError::NamesRecord { krate, why })?, bump);
-    let items = aligned(&items_record::encode(own).map_err(|why| TestStoreError::ItemsRecord { krate, why })?, bump);
+    let names = aligned(
+        &names_record::encode(own).map_err(|why| TestStoreError::NamesRecord { krate, why })?,
+        bump,
+    );
+    let items = aligned(
+        &items_record::encode(own).map_err(|why| TestStoreError::ItemsRecord { krate, why })?,
+        bump,
+    );
     let program_took = program_start.elapsed();
     let files = own.files.iter().map(|f| (leak(f.package.as_str()), f.text)).collect();
     let mut expansions = Vec::new();
@@ -596,8 +699,19 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>) ->
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let position = |name: &str| crate_names.iter().position(|n| *n == name);
     // The crates that can declare a lang item: the standard library's and the program's own.
-    let lang_crates: &'static [usize] =
-        Vec::leak([Some(0), position("core"), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect());
+    let lang_crates: &'static [usize] = Vec::leak(
+        [
+            Some(0),
+            position("core"),
+            position("alloc"),
+            position("std"),
+            position("bstd"),
+            position("blaze_std"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+    );
     let load: &'static StoreLoad = Box::leak(Box::new(StoreLoad {
         store,
         world,
@@ -610,7 +724,14 @@ pub fn front_over_records(shelf_dir: &str, user: &'static UserCrate<'static>) ->
         question_reads: AtomicUsize::new(0),
     }));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
     let front = Front2::from_records(records, frame, lang_crates).map_err(TestStoreError::Front)?;
     Ok(OverRecords {
         front,

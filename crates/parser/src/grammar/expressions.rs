@@ -2,20 +2,20 @@ mod atom;
 
 use super::{
     BlockLike, CompletedMarker, Marker, PATH_NAME_REF_KINDS, PATH_NAME_REF_OR_INDEX_KINDS, Parser,
-    Sink, SyntaxKind, TokenSet, attributes, delimited, depth_limit_error, error_block, generic_args,
-    items, name_ref, name_ref_mod_path, name_ref_mod_path_or_index, name_ref_or_index, paths,
-    patterns, types,
+    Sink, SyntaxKind, TokenSet, attributes, delimited, depth_limit_error, error_block,
+    generic_args, items, name_ref, name_ref_mod_path, name_ref_mod_path_or_index,
+    name_ref_or_index, paths, patterns, types,
 };
 use crate::SyntaxKind::{
     AMP, AMP2, AMPEQ, ARG_LIST, AS_KW, AT, AWAIT_EXPR, AWAIT_KW, BANG, BIN_EXPR, CALL_EXPR, CARET,
-    CARETEQ, CAST_EXPR, COLON, COLON2, COMMA, CONST_KW, DOT, DOT2, DOT2EQ,
-    ELSE_KW, EOF, EQ, EQ2, EXPR_STMT, FAT_ARROW, FIELD_EXPR, FLOAT_NUMBER, GHOST_KW, GTEQ, IDENT,
-    INDEX_EXPR, INT_NUMBER, LET_ELSE, LET_KW, LET_STMT, LTEQ, L_ANGLE, L_BRACK,
-    L_CURLY, L_PAREN, MACRO_CALL, MACRO_EXPR, METHOD_CALL_EXPR, MINUS, MINUSEQ, MUT_KW,
-    NEQ, PATH_EXPR, PERCENT, PERCENTEQ, PIPE, PIPE2, PIPEEQ, PLUS, PLUSEQ, POUND,
-    PREFIX_EXPR, QUESTION, RANGE_EXPR, RAW_KW, RECORD_EXPR, RECORD_EXPR_FIELD,
-    RECORD_EXPR_FIELD_LIST, REF_EXPR, R_ANGLE, R_BRACK, R_CURLY, R_PAREN, SEMICOLON, SHL, SHLEQ, SHR, SHREQ, SLASH, SLASHEQ, STAR, STAREQ,
-    SUPER_KW, TRY_EXPR, UNDERSCORE,
+    CARETEQ, CAST_EXPR, COLON, COLON2, COMMA, CONST_KW, DOT, DOT2, DOT2EQ, ELSE_KW, EOF, EQ, EQ2,
+    EXPR_STMT, FAT_ARROW, FIELD_EXPR, FLOAT_NUMBER, GHOST_KW, GTEQ, IDENT, INDEX_EXPR, INT_NUMBER,
+    L_ANGLE, L_BRACK, L_CURLY, L_PAREN, LET_ELSE, LET_KW, LET_STMT, LTEQ, MACRO_CALL, MACRO_EXPR,
+    METHOD_CALL_EXPR, MINUS, MINUSEQ, MUT_KW, NEQ, PATH_EXPR, PERCENT, PERCENTEQ, PIPE, PIPE2,
+    PIPEEQ, PLUS, PLUSEQ, POUND, PREFIX_EXPR, QUESTION, R_ANGLE, R_BRACK, R_CURLY, R_PAREN,
+    RANGE_EXPR, RAW_KW, RECORD_EXPR, RECORD_EXPR_FIELD, RECORD_EXPR_FIELD_LIST, REF_EXPR,
+    SEMICOLON, SHL, SHLEQ, SHR, SHREQ, SLASH, SLASHEQ, STAR, STAREQ, SUPER_KW, TRY_EXPR,
+    UNDERSCORE,
 };
 
 pub(super) use atom::{EXPR_RECOVERY_SET, LITERAL_FIRST, array_expr, literal, parse_asm_expr};
@@ -44,7 +44,9 @@ pub(super) fn expr_stmt<S: Sink>(
 
 /// What a match arm gives. A block ends it as it ends a statement; a macro called with braces
 /// does not, as it is not a statement here.
-pub(super) fn match_arm_expr<S: Sink>(p: &mut Parser<'_, S>) -> Option<(CompletedMarker, BlockLike)> {
+pub(super) fn match_arm_expr<S: Sink>(
+    p: &mut Parser<'_, S>,
+) -> Option<(CompletedMarker, BlockLike)> {
     // test match_arm_braced_macro_operand
     // fn f() {
     //     match () {
@@ -63,7 +65,6 @@ pub(super) fn expr_no_struct<S: Sink>(p: &mut Parser<'_, S>) {
 
 /// In a generic argument, group comparisons and shifts starting with `>` in parentheses.
 /// A top-level assignment power `=` starts a parameter default after the predicate.
-
 
 /// Parses the expression in `let pattern = expression`.
 /// It needs to be parsed with lower precedence than `&&`, so that
@@ -88,9 +89,7 @@ pub(super) fn stmt<S: Sink>(p: &mut Parser<'_, S>, semicolon: Semicolon) {
     // }
     attributes::outer_attrs(p);
 
-    if p.at(LET_KW)
-        || ((p.at(SUPER_KW) || p.at_contextual_kw(GHOST_KW)) && p.nth_at(1, LET_KW))
-    {
+    if p.at(LET_KW) || ((p.at(SUPER_KW) || p.at_contextual_kw(GHOST_KW)) && p.nth_at(1, LET_KW)) {
         p.with_depth_or(
             m,
             |p, m| {
@@ -452,7 +451,6 @@ fn expr_bp_here<S: Sink>(
     }
     Some((lhs, blocklike))
 }
-
 
 const LHS_FIRST: TokenSet =
     atom::ATOM_EXPR_FIRST.union(TokenSet::new(&[AMP, STAR, BANG, DOT, MINUS, UNDERSCORE, POUND]));
@@ -821,8 +819,7 @@ fn path_expr<S: Sink>(p: &mut Parser<'_, S>, r: Restrictions) -> (CompletedMarke
 /// body) it never asks, so those stay blocks under the extension too.
 pub(super) fn at_record_value<S: Sink>(p: &Parser<'_, S>) -> bool {
     p.at(L_CURLY)
-        && ((p.nth(1) == IDENT
-            && (p.nth(2) == COMMA || p.nth(2) == COLON && p.nth(3) != COLON))
+        && ((p.nth(1) == IDENT && (p.nth(2) == COMMA || p.nth(2) == COLON && p.nth(3) != COLON))
             || (p.nth(1) == DOT && p.nth(2) == DOT && p.nth(3) == R_CURLY))
 }
 

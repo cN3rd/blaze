@@ -26,9 +26,9 @@
 //! table that left `Beside`'s derived impl out (or filed it under another shape or trait), not
 //! a solver that stops at the first failing candidate.
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::check_body;
 use crate::diag::{Because, UnmetGoal};

@@ -17,7 +17,17 @@ pub(crate) fn baseline_request<G>(
     enclosers: LocalEnclosers,
     verify: WorkerVerify,
 ) -> CompileRequest<G> {
-    CompileRequest { row, symbol, order, proof, name, enclosers, lir_key_spec: None, verify, code_flight: None }
+    CompileRequest {
+        row,
+        symbol,
+        order,
+        proof,
+        name,
+        enclosers,
+        lir_key_spec: None,
+        verify,
+        code_flight: None,
+    }
 }
 
 /// Keep each caller's existing BLAKE3 domain while sharing its byte encoding.

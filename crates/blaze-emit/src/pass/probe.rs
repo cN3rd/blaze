@@ -62,7 +62,6 @@
 //! patch is resolved (`settle`) and before any literal or data row, so no patch, literal or data
 //! offset moves.
 
-
 use super::{FRAME_LIMIT, Pass};
 use crate::{
     EmitError,
@@ -86,7 +85,8 @@ impl Pass<'_, '_> {
         let copies = super::byval_range(end, self.byval_most, super::MOST_BYVAL_ALIGN)?;
         let slack = most_align.checked_sub(16).ok_or(too_large())?;
         let frame = crate::scalar::align_u64(u64::from(copies.end), 16)
-            .and_then(|n| n.checked_add(slack)).ok_or(too_large())?;
+            .and_then(|n| n.checked_add(slack))
+            .ok_or(too_large())?;
         if frame >= FRAME_LIMIT {
             return Err(too_large());
         }
@@ -103,28 +103,38 @@ impl Pass<'_, '_> {
     /// any literal word or data row is placed.
     pub(super) fn place_frame(&mut self, frame_at: u32, most_align: u64) -> Result<(), EmitError> {
         let (frame, byval_at) = self.frame_bytes(most_align)?;
-        let second = frame_at.checked_add(4)
-            .ok_or(EmitError::TooLarge { what: "the second frame adjustment instruction's offset" })?;
+        let second = frame_at.checked_add(4).ok_or(EmitError::TooLarge {
+            what: "the second frame adjustment instruction's offset",
+        })?;
         self.patch_restores(frame)?;
         for i in 0..self.byval_fixes.len() {
-            let &(at, rd, off) = self.byval_fixes.get(i)
+            let &(at, rd, off) = self
+                .byval_fixes
+                .get(i)
                 .ok_or(EmitError::Record { why: "missing byval address fixup" })?;
             let too_large = || EmitError::TooLarge { what: "a `byval` address fixup" };
             let to = byval_at.checked_add(off).filter(|&to| to <= frame).ok_or(too_large())?;
             self.set(at, enc::add_imm(rd, SP, to >> 12, true))?;
-            self.set(at.checked_add(4).ok_or(too_large())?, enc::add_imm(rd, rd, to & 0xfff, false))?;
+            self.set(
+                at.checked_add(4).ok_or(too_large())?,
+                enc::add_imm(rd, rd, to & 0xfff, false),
+            )?;
         }
         // Include the saved pair and up to most_align - 16 more bytes of rounding.
-        let drop = u64::from(frame).checked_add(most_align)
+        let drop = u64::from(frame)
+            .checked_add(most_align)
             .ok_or(EmitError::TooLarge { what: "the stack probe distance" })?;
         if drop <= u64::from(PROBE_STEP) {
             self.set(frame_at, enc::sub_imm(SP, SP, frame >> 12, true))?;
             self.set(second, enc::sub_imm(SP, SP, frame & 0xfff, false))?;
             return Ok(());
         }
-        let too_far = || EmitError::TooLarge { what: "the stack-probe tail past a `b`'s reach (128 MiB)" };
+        let too_far =
+            || EmitError::TooLarge { what: "the stack-probe tail past a `b`'s reach (128 MiB)" };
         if self.out.bytes.len() % 4 != 0 {
-            return Err(EmitError::Record { why: "the instructions do not end on a whole word before the stack-probe tail" });
+            return Err(EmitError::Record {
+                why: "the instructions do not end on a whole word before the stack-probe tail",
+            });
         }
         let tail = self.here();
         self.put(enc::movz(X17, frame & 0xffff, 0));
@@ -145,9 +155,12 @@ impl Pass<'_, '_> {
         if most_align > 16 {
             self.put(enc::str(Size::X, ZR, SP, 0));
         }
-        let resume = Field::Imm26.patch(enc::b(0), i64::from(frame_at) + 8 - i64::from(self.here())).ok_or(too_far())?;
+        let resume = Field::Imm26
+            .patch(enc::b(0), i64::from(frame_at) + 8 - i64::from(self.here()))
+            .ok_or(too_far())?;
         self.put(resume);
-        let enter = Field::Imm26.patch(enc::b(0), i64::from(tail) - i64::from(frame_at)).ok_or(too_far())?;
+        let enter =
+            Field::Imm26.patch(enc::b(0), i64::from(tail) - i64::from(frame_at)).ok_or(too_far())?;
         self.set(frame_at, enter)?;
         self.set(second, enc_probe::NOP)?;
         Ok(())

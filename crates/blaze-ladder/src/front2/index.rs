@@ -9,12 +9,12 @@ use core::borrow::Borrow;
 use core::hash::{Hash, Hasher};
 use std::sync::OnceLock;
 
-use hashbrown::hash_map::Entry;
-use hashbrown::HashMap as Map;
 use blaze_ids::id::ItemKey as LibKey;
+use blaze_scope::resolve::Names;
+use hashbrown::HashMap as Map;
+use hashbrown::hash_map::Entry;
 use std::string::String;
 use std::vec::Vec;
-use blaze_scope::resolve::Names;
 
 use super::linked::Linked;
 use super::source::NamesSource;
@@ -42,25 +42,43 @@ pub struct LangTwice {
 impl core::fmt::Display for LangTwice {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let [(a, a_root), (b, b_root)] = &self.crates;
-        write!(f, "the lang item `{}` is declared twice: {:x} (crate `{a}`, {a_root}) and {:x} (crate `{b}`, {b_root})", self.name, self.first, self.second)
+        write!(
+            f,
+            "the lang item `{}` is declared twice: {:x} (crate `{a}`, {a_root}) and {:x} (crate `{b}`, {b_root})",
+            self.name, self.first, self.second
+        )
     }
 }
 
 /// The lang items by name, and the deterministic reverse map by key (for O(1) `lang_name_of`).
-fn keys_of<'n>(found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, scope: Vec<usize>, solved: Option<&'n Names<'n>>) -> IndexOwned<'n>
-{
-    let mut langs = Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
-    let mut lang_by_key = Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
+fn keys_of<'n>(
+    found: &Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>,
+    scope: Vec<usize>,
+    solved: Option<&'n Names<'n>>,
+) -> IndexOwned<'n> {
+    let mut langs =
+        Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
+    let mut lang_by_key =
+        Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
     for (&name, &(key, _)) in found.iter() {
         langs.insert(name, key);
         // Aliases use the lexicographically smallest name, regardless of iteration order.
-        lang_by_key.entry(key).and_modify(|prev| {
-            if name < *prev {
-                *prev = name;
-            }
-        }).or_insert(name);
+        lang_by_key
+            .entry(key)
+            .and_modify(|prev| {
+                if name < *prev {
+                    *prev = name;
+                }
+            })
+            .or_insert(name);
     }
-    IndexOwned { langs, lang_by_key, scope, obligations: Obligations::default(), graph_order: solved.map(|s| s.graph().order()) }
+    IndexOwned {
+        langs,
+        lang_by_key,
+        scope,
+        obligations: Obligations::default(),
+        graph_order: solved.map(|s| s.graph().order()),
+    }
 }
 
 fn copy_scope(scope: &[usize]) -> Vec<usize> {
@@ -74,12 +92,13 @@ fn copy_scope(scope: &[usize]) -> Vec<usize> {
 fn collect_source_langs<'n, S: super::source::NamesSource<'n>>(
     names: S,
     lang_crates: &[usize],
-) -> Result<Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, LangTwice>
-{
+) -> Result<Map<&'n str, (LibKey, usize), foldhash::fast::FixedState>, LangTwice> {
     let mut langs = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut twice: Option<LangTwice> = None;
     // A source of names by records holds no crate's name: its crate key and index name it.
-    let named = |krate: usize| (std::format!("{:?}", names.crate_key(krate)), std::format!("crate {krate} of the records"));
+    let named = |krate: usize| {
+        (std::format!("{:?}", names.crate_key(krate)), std::format!("crate {krate} of the records"))
+    };
     for &krate in lang_crates {
         if names.proc_macro(krate) == Some(true) {
             continue;
@@ -87,7 +106,12 @@ fn collect_source_langs<'n, S: super::source::NamesSource<'n>>(
         names.each_lang(krate, &mut |name, key| match langs.get(name) {
             Some(&(first, in_crate)) if first != key => {
                 if twice.is_none() {
-                    twice = Some(LangTwice { name: name.into(), first, second: key, crates: [named(in_crate), named(krate)] });
+                    twice = Some(LangTwice {
+                        name: name.into(),
+                        first,
+                        second: key,
+                        crates: [named(in_crate), named(krate)],
+                    });
                 }
             }
             Some(_) => {}
@@ -155,12 +179,16 @@ impl IndexIn {
         names: S,
         lang_crates: &[usize],
     ) -> Result<IndexIn, LangTwice> {
-
         {
             let found = collect_source_langs(names, lang_crates)?;
             let scope = copy_scope(lang_crates);
-            let mut langs = Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
-            let mut lang_by_key = Map::<LibKey, IndexName, foldhash::fast::FixedState>::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
+            let mut langs =
+                Map::with_capacity_and_hasher(found.len(), foldhash::fast::FixedState::default());
+            let mut lang_by_key =
+                Map::<LibKey, IndexName, foldhash::fast::FixedState>::with_capacity_and_hasher(
+                    found.len(),
+                    foldhash::fast::FixedState::default(),
+                );
             for (&name, &(key, _)) in found.iter() {
                 langs.insert(IndexName(String::from(name)), key);
                 // Aliases use the lexicographically smallest name, regardless of iteration order.
@@ -223,7 +251,9 @@ pub struct Index<'n> {
 
 impl<'n> Index<'n> {
     pub(super) fn obligations<S: NamesSource<'n>>(
-        &self, names: S, krate: usize,
+        &self,
+        names: S,
+        krate: usize,
     ) -> Option<(&blaze_typeck::SharedObligationCache, u128)> {
         let (session, _, solved) = match &self.data {
             IndexData::Borrowed(group) => (&group.obligations, std::alloc::Global, None),
@@ -290,9 +320,13 @@ impl<'n> Index<'n> {
                 let id = blaze_scope::graph::CrateId(u32::try_from(i).ok()?);
                 let unit = solved.graph().crates().get(i)?;
                 h.id(&c.key.0).part(c.name.as_bytes()).part(c.implicit.prelude.module().as_bytes());
-                h.update(&[c.edition.byte(), 0, // Rust-edition root records hashed no implicit entry.
+                h.update(&[
+                    c.edition.byte(),
+                    0, // Rust-edition root records hashed no implicit entry.
                     u8::from(c.root_attrs.no_std),
-                    u8::from(c.root_attrs.no_core), u8::from(c.root_attrs.arbitrary_ints)]);
+                    u8::from(c.root_attrs.no_core),
+                    u8::from(c.root_attrs.arbitrary_ints),
+                ]);
                 h.update(&c.root_attrs.recursion_limit.to_le_bytes());
                 h.update(&u64::try_from(unit.features.len()).ok()?.to_le_bytes());
                 for feature in unit.features.iter() {
@@ -311,7 +345,11 @@ impl<'n> Index<'n> {
                 for edges in [externs.prelude.as_slice(), externs.deps.as_slice()] {
                     h.update(&u64::try_from(edges.len()).ok()?.to_le_bytes());
                     for edge in edges {
-                        h.part(edge.name.as_bytes()).id(&solved.crates().get(edge.krate.index())?.key.0);
+                        h.part(edge.name.as_bytes()).id(&solved
+                            .crates()
+                            .get(edge.krate.index())?
+                            .key
+                            .0);
                     }
                 }
                 h.update(&[u8::from(c.implicit.proc_macro), u8::from(c.proc_key.is_some())]);
@@ -356,9 +394,17 @@ impl<'n> Index<'n> {
         let mut langs = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let named = |krate: usize| {
             let Some(c) = names.crates().get(krate) else {
-                return (std::format!("missing crate {krate}"), std::string::String::from("no file"));
+                return (
+                    std::format!("missing crate {krate}"),
+                    std::string::String::from("no file"),
+                );
             };
-            (std::string::String::from(c.name), c.files.first().map_or(std::string::String::from("no file"), |file| std::string::String::from(file.path)))
+            (
+                std::string::String::from(c.name),
+                c.files.first().map_or(std::string::String::from("no file"), |file| {
+                    std::string::String::from(file.path)
+                }),
+            )
         };
         // One rule for impls and lang rows: the linked crates. It covers what two special
         // cases did before: a `#![no_core]` root's closure holds no toolchain crate, and a
@@ -370,12 +416,22 @@ impl<'n> Index<'n> {
                 continue;
             }
             {
-                impls.extend(c.tables.impls.iter().map(|i| ImplAt { krate, key: i.key, module: i.module, header: i.header }));
+                impls.extend(c.tables.impls.iter().map(|i| ImplAt {
+                    krate,
+                    key: i.key,
+                    module: i.module,
+                    header: i.header,
+                }));
             };
             for l in c.tables.langs.iter() {
                 match langs.get(l.name) {
                     Some(&(first, in_crate)) if first != l.key => {
-                        return Err(LangTwice { name: l.name.into(), first, second: l.key, crates: [named(in_crate), named(krate)] });
+                        return Err(LangTwice {
+                            name: l.name.into(),
+                            first,
+                            second: l.key,
+                            crates: [named(in_crate), named(krate)],
+                        });
                     }
                     Some(_) => {}
                     None => {
@@ -411,13 +467,19 @@ impl<'n> Index<'n> {
     /// The old form: the ambient process heap, kept only for the caller outside this crate
     /// (blaze-cli engine_head_consts.rs `lang_index`); it moves to [`Index::from_source_in`]
     /// with the allocator it holds, then this goes.
-    pub fn from_source<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize]) -> Result<Index<'n>, LangTwice> {
+    pub fn from_source<S: super::source::NamesSource<'n>>(
+        names: S,
+        lang_crates: &[usize],
+    ) -> Result<Index<'n>, LangTwice> {
         Self::from_source_in(names, lang_crates)
     }
 
     /// As [`Index::from_source`], the lang maps and the scope in `alloc` (alive as long as the
     /// index: the command's frame, or a world's allocator).
-    pub fn from_source_in<S: super::source::NamesSource<'n>>(names: S, lang_crates: &[usize]) -> Result<Index<'n>, LangTwice> {
+    pub fn from_source_in<S: super::source::NamesSource<'n>>(
+        names: S,
+        lang_crates: &[usize],
+    ) -> Result<Index<'n>, LangTwice> {
         {
             let langs = collect_source_langs(names, lang_crates)?;
             let data = IndexData::Owned(keys_of(&langs, copy_scope(lang_crates), names.solved()));
@@ -468,8 +530,8 @@ impl<'n> Index<'n> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
+    use blaze_ids::id::CrateItemKey;
     use blaze_scope::graph::{CrateId, Sysroot};
     use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
     use blaze_scope::task::Serial;
@@ -497,20 +559,29 @@ mod tests {
                 ("/bstd/lib.rs", "#![no_core]\npub mod prelude { pub mod blaze_2026_11 {} }"),
                 ("/app/lib.rs", "pub fn app() {}"),
                 ("/other/lib.rs", DECL),
-            ].into_iter().find(|(root, _)| *root == path).map(|(_, text)| text)
+            ]
+            .into_iter()
+            .find(|(root, _)| *root == path)
+            .map(|(_, text)| text)
         }
     }
 
     // Start at the output of blaze-world (not a ladder dependency). The app's
     // The app reaches the pinned DropWith through its ordinary bstd dependency.
     fn resolved<'a>(bump: &'a blaze_scope::resolve::ScopeStorage<'a>) -> Names<'a> {
-        let input = |name: &'static str, root: &'static str, manifest, deps: &'static [(&'static str, usize)]| CrateInput {
+        let input = |name: &'static str,
+                     root: &'static str,
+                     manifest,
+                     deps: &'static [(&'static str, usize)]| CrateInput {
             name,
             key: CrateItemKey(ContentId::of("ladder lang item test", root.as_bytes())),
             root,
             shown_from: "/",
             edition: Edition::E2024,
-            implicit: implicit(must_ok(PackageEdition::of_manifest(manifest), "edition"), &UnitKind::Lib),
+            implicit: implicit(
+                must_ok(PackageEdition::of_manifest(manifest), "edition"),
+                &UnitKind::Lib,
+            ),
             features: &[],
             deps,
             cfg: &[],
@@ -524,7 +595,10 @@ mod tests {
             input("other", "/other/lib.rs", "2024", &[]),
         ];
         let sysroot = Sysroot { core: Some(CrateId(0)), ..Sysroot::default() };
-        must_ok(resolve_crates(&crates, sysroot, &Files, &Serial, bump), "resolve lang item fixture")
+        must_ok(
+            resolve_crates(&crates, sysroot, &Files, &Serial, bump),
+            "resolve lang item fixture",
+        )
     }
 
     #[test]
@@ -554,6 +628,9 @@ mod tests {
         assert_ne!(clash.first, clash.second);
         let shared = IndexIn::from_source_in(&names, &[OWN, OTHER]);
         let duplicate = must_err(shared.map(|_| ()), "shared index must reject both declarations");
-        assert_eq!((duplicate.name, duplicate.first, duplicate.second), (clash.name, clash.first, clash.second));
+        assert_eq!(
+            (duplicate.name, duplicate.first, duplicate.second),
+            (clash.name, clash.first, clash.second)
+        );
     }
 }

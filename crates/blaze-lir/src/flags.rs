@@ -88,10 +88,20 @@ fn verified_law_byte_layout() {
     assert_eq!(Laws::default(), Laws::NONE);
     assert_eq!(Laws::NONE.bits(), 0);
     assert!(Laws::NONE.is_empty());
-    assert_eq!([
-        Laws::ASSOCIATIVE, Laws::COMMUTATIVE, Laws::LEFT_IDENTITY, Laws::RIGHT_IDENTITY,
-        Laws::IDEMPOTENT, Laws::DISTRIBUTIVE, Laws::FUNCTOR_FUSION, Laws::CANONICAL_EQ,
-    ].map(Laws::bits), [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80]);
+    assert_eq!(
+        [
+            Laws::ASSOCIATIVE,
+            Laws::COMMUTATIVE,
+            Laws::LEFT_IDENTITY,
+            Laws::RIGHT_IDENTITY,
+            Laws::IDEMPOTENT,
+            Laws::DISTRIBUTIVE,
+            Laws::FUNCTOR_FUSION,
+            Laws::CANONICAL_EQ,
+        ]
+        .map(Laws::bits),
+        [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80]
+    );
     assert_eq!(Laws::IDENTITY.bits(), 0x0c);
     assert!(Laws::IDENTITY.has_identity());
     assert!(!Laws::IDENTITY.without(Laws::LEFT_IDENTITY).has_identity());
@@ -270,8 +280,13 @@ impl Ordering {
         }
     }
 
-    pub const ALL: [Ordering; 5] =
-        [Ordering::SeqCst, Ordering::Relaxed, Ordering::Acquire, Ordering::Release, Ordering::AcqRel];
+    pub const ALL: [Ordering; 5] = [
+        Ordering::SeqCst,
+        Ordering::Relaxed,
+        Ordering::Acquire,
+        Ordering::Release,
+        Ordering::AcqRel,
+    ];
 
     pub const fn from_bits(bits: u8) -> Option<Ordering> {
         match bits {
@@ -726,11 +741,9 @@ impl FlagClass {
             ],
             FlagClass::Rem => &[(Flags::NSW, "nsw", P), (Flags::NONZERO, "nonzero", P)],
             FlagClass::Or => &[(Flags::DISJOINT, "disjoint", P)],
-            FlagClass::Shl => &[
-                (Flags::NSW, "nsw", P),
-                (Flags::NUW, "nuw", P),
-                (Flags::IN_RANGE, "in_range", P),
-            ],
+            FlagClass::Shl => {
+                &[(Flags::NSW, "nsw", P), (Flags::NUW, "nuw", P), (Flags::IN_RANGE, "in_range", P)]
+            }
             FlagClass::Shr => &[(Flags::EXACT, "exact", P), (Flags::IN_RANGE, "in_range", P)],
             FlagClass::Count => &[(Flags::NONZERO, "nonzero", P)],
             FlagClass::Cvt => &[(Flags::IN_RANGE, "in_range", P)],
@@ -948,8 +961,8 @@ mod tests {
             FlagClass::Call,
         ];
         for class in classes {
-            let [p, m, h] =
-                [FlagKind::Promise, FlagKind::Meaning, FlagKind::Hint].map(|it| class.of_kind(it).0);
+            let [p, m, h] = [FlagKind::Promise, FlagKind::Meaning, FlagKind::Hint]
+                .map(|it| class.of_kind(it).0);
             assert_eq!(p & m, 0, "{class:?}");
             assert_eq!(p & h, 0, "{class:?}");
             assert_eq!(m & h, 0, "{class:?}");

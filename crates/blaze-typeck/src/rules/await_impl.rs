@@ -78,7 +78,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         return Err(malformed.into());
                     };
                     let mut indexed = self.projected.len();
-                    let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+                    let mut seen =
+                        hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
                     // An impl that does not define `into_future` runs the trait's provided one
                     // (`resolve_instance`'s rule): the trait's callee stays.
                     let assoc = self.reads.assoc_item(imp, Name::of("into_future"))?;
@@ -97,7 +98,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         },
                         None => false,
                     };
-                    let into_future_name = sig_returns_into_future.then_some(Name::of("IntoFuture"));
+                    let into_future_name =
+                        sig_returns_into_future.then_some(Name::of("IntoFuture"));
                     self.projected.push((e, tr, into_future_name, args));
                     // The selected impl's where-clauses are owed here, as selection's nested
                     // goals are (the probe only asked them, then rolled back). A parameter
@@ -115,7 +117,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         if let Some(goal) = self.clause_goal(wc.types, *c, iargs, Cause::Expr(e))? {
                             // Lowering can add projections of its own. Index each new
                             // row once, including the callee and prior explicit goals.
-                            for &(pe, ptr, name, args) in self.projected.get(indexed..).ok_or(malformed)? {
+                            for &(pe, ptr, name, args) in
+                                self.projected.get(indexed..).ok_or(malformed)?
+                            {
                                 if pe == e {
                                     seen.insert((ptr, None, args));
                                     if name.is_some() {
@@ -135,7 +139,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                                         self.projected.push((e, trait_, Some(name), actual));
                                     }
                                 }
-                                Goal::ConstHolds { .. } | Goal::WellFormed(_) | Goal::ForFields { .. } => {}
+                                Goal::ConstHolds { .. }
+                                | Goal::WellFormed(_)
+                                | Goal::ForFields { .. } => {}
                             }
                             self.ty.register(Obligation { goal, cause: Cause::Expr(e) })?;
                         }
@@ -146,7 +152,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 }
                 Holding::None => {}
                 Holding::Ambiguous => {
-                    self.diag(DiagCode::CannotSatisfy, At::Expr(e), About::expected_named(t, Name::of("into_future")));
+                    self.diag(
+                        DiagCode::CannotSatisfy,
+                        At::Expr(e),
+                        About::expected_named(t, Name::of("into_future")),
+                    );
                 }
             }
         }
@@ -155,7 +165,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Every impl of `tr` in `shape`'s bucket and the blanket bucket that holds at `args`
     /// (self first), each tried in a probe rolled back.
-    pub(super) fn holding_impl(&mut self, tr: ItemKey, shape: Shape, args: TyList) -> Result<Holding, Stop> {
+    pub(super) fn holding_impl(
+        &mut self,
+        tr: ItemKey,
+        shape: Shape,
+        args: TyList,
+    ) -> Result<Holding, Stop> {
         let mut h = Holding::None;
         let mut earlier: &[ItemKey] = &[];
         for b in crate::impl_tree::impl_buckets(shape) {
@@ -190,9 +205,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `imp`'s generic arguments, fresh, with its header unified with `args[0]: tr<args[1..]>`;
     /// `None` when it is another trait's, not positive, or does not unify (nothing is rolled
     /// back here: a probe's caller does that).
-    pub(super) fn instantiate_impl_at(&mut self, imp: ItemKey, tr: ItemKey, args: TyList) -> Result<Option<TyList>, Stop> {
+    pub(super) fn instantiate_impl_at(
+        &mut self,
+        imp: ItemKey,
+        tr: ItemKey,
+        args: TyList,
+    ) -> Result<Option<TyList>, Stop> {
         let Some(h) = self.reads.impl_header(imp)? else { return Ok(None) };
-        if h.trait_ != Some(tr) || h.polarity != ImplPolarity::Positive
+        if h.trait_ != Some(tr)
+            || h.polarity != ImplPolarity::Positive
             || h.trait_args.list().len.checked_add(1) != Some(self.ty.list_len(args))
         {
             return Ok(None);

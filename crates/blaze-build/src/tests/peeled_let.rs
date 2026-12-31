@@ -3,16 +3,21 @@
 //! pattern at the peeled type, the value is the reference.
 
 use super::{
-    BinOp, BindAnn, BodyBuf, Edition, Expr, ExprId, FieldInit, FieldPat, Global, IntSuffix, ItemKey, List,
-    MAIN, Mutbl, Name, PNode, Pat, PatId, PortableTys, Stmt, TestWorld, U32, UintTy, build, build_instance,
-    run_native,
+    BinOp, BindAnn, BodyBuf, Edition, Expr, ExprId, FieldInit, FieldPat, Global, IntSuffix,
+    ItemKey, List, MAIN, Mutbl, Name, PNode, Pat, PatId, PortableTys, Stmt, TestWorld, U32, UintTy,
+    build, build_instance, run_native,
 };
 
 const READ_METHOD: ItemKey = ItemKey(2);
 
 /// A binding with no annotation.
 fn plain(b: &mut BodyBuf, name: &str) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 fn let_stmt(pat: PatId, init: ExprId) -> Stmt {
@@ -92,7 +97,12 @@ fn let_struct_and_tuple_patterns_over_a_reference() {
 }
 
 fn ref_bind(b: &mut BodyBuf, name: &str, mutbl: Mutbl) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: Some(mutbl), mutable: false }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: Some(mutbl), mutable: false },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 fn struct_init_s(b: &mut BodyBuf, a_val: u128, b_val: u128) -> ExprId {
@@ -104,7 +114,11 @@ fn struct_init_s(b: &mut BodyBuf, a_val: u128, b_val: u128) -> ExprId {
         b.field_inits.0.push(FieldInit { name: Name::of("a"), expr: a });
         b.field_inits.0.push(FieldInit { name: Name::of("b"), expr: bv });
     }
-    b.e(Expr::Struct { path: s_path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None })
+    b.e(Expr::Struct {
+        path: s_path,
+        fields: List { start, len: 2 },
+        base: blaze_typeck::StructBase::None,
+    })
 }
 
 fn struct_pat_s(b: &mut BodyBuf, a_pat: PatId, b_pat: PatId) -> PatId {
@@ -176,7 +190,8 @@ fn let_ref_bind_over_reference_param_local_double_ref_and_explicit_ref_pat() {
     let hret = hb.bin(BinOp::Add, ha_scaled, hb_val);
     let hroot = hb.block(&[hstmt], Some(hret));
     let mut ground = PortableTys::new();
-    let helper_built = build_instance(&w, &hb, READ_METHOD, hroot, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let helper_built = build_instance(&w, &hb, READ_METHOD, hroot, &[], &mut ground)
+        .unwrap_or_else(|e| panic!("{e}"));
 
     // fn main() -> u32
     let mut b = BodyBuf::new();
@@ -401,7 +416,9 @@ fn let_nested_tuple_struct_peeled_refs_and_at_subpattern() {
     let ten = u32_lit(&mut b, 10);
     let r_term = b.bin(BinOp::Mul, r_a, ten);
     sum = b.bin(BinOp::Add, sum, r_term);
-    for (binding, scale) in [(a, 10_000_000), (bb, 1_000_000), (c, 100_000), (d, 10_000), (e_pat, 1_000), (f_pat, 100)] {
+    for (binding, scale) in
+        [(a, 10_000_000), (bb, 1_000_000), (c, 100_000), (d, 10_000), (e_pat, 1_000), (f_pat, 100)]
+    {
         let star = deref_local(&mut b, binding);
         let k = u32_lit(&mut b, scale);
         let term = b.bin(BinOp::Mul, star, k);

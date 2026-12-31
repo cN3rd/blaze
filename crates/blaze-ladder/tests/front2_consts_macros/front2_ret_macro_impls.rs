@@ -26,7 +26,6 @@
 //!
 //! The run prints, and must print, exactly: `return-type macros: 9 clean, 1 refused, 0 failed`.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -63,28 +62,58 @@ fn lacks() -> it!(u8) { 1u8 }
 
 /// The bodies that must check clean, each with what it proves.
 const CLEAN: [(&str, &str); 9] = [
-    ("made", "`-> it!(u8)`: the expansion's `impl Iterator<Item = u8>` is opaque 0, hidden type `Count`"),
-    ("use_made", "`i.next()` through the expansion's `Iterator<Item = u8>` bound gives `Option<u8>`"),
-    ("in_option", "`-> Option<it!(u8)>`: a macro nested in the return type; the opaque inside `Option` is `Count`"),
-    ("use_in_option", "a method through the nested expansion's bound, bound by a pattern inside `Option`"),
-    ("use_mk", "a trait's method `-> it!(u8)` (return-position `impl Trait` in a trait) has its opaque's bound"),
+    (
+        "made",
+        "`-> it!(u8)`: the expansion's `impl Iterator<Item = u8>` is opaque 0, hidden type `Count`",
+    ),
+    (
+        "use_made",
+        "`i.next()` through the expansion's `Iterator<Item = u8>` bound gives `Option<u8>`",
+    ),
+    (
+        "in_option",
+        "`-> Option<it!(u8)>`: a macro nested in the return type; the opaque inside `Option` is `Count`",
+    ),
+    (
+        "use_in_option",
+        "a method through the nested expansion's bound, bound by a pattern inside `Option`",
+    ),
+    (
+        "use_mk",
+        "a trait's method `-> it!(u8)` (return-position `impl Trait` in a trait) has its opaque's bound",
+    ),
     ("fut_af", "`-> fut!(u16)`, as alloy's `impl_future!`: the hidden type is `af`'s future"),
     ("use_fut", "`.await` on the expansion's `Future<Output = u16>` is `u16`"),
-    ("nested_async", "`async fn .. -> Result<impl Clone, ()>`: the written `impl` is opaque 1 after the future's 0"),
+    (
+        "nested_async",
+        "`async fn .. -> Result<impl Clone, ()>`: the written `impl` is opaque 1 after the future's 0",
+    ),
     ("use_nested_async", "`nested_async(1).await` is `Result<opaque 1, ()>`; `.is_ok()` is `bool`"),
 ];
 
 /// The bodies that must be refused, each with the diagnostic it must give.
-const REFUSED: [(&str, &str, &str); 1] = [("lacks", "Unsatisfied", "the hidden type `u8` is not `Iterator` (the expansion's bound): E0277")];
+const REFUSED: [(&str, &str, &str); 1] = [(
+    "lacks",
+    "Unsatisfied",
+    "the hidden type `u8` is not `Iterator` (the expansion's bound): E0277",
+)];
 
 #[test]
 fn return_type_macro_impls_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/rmac/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "rmac", dir: "/rmac/", root: "/rmac/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "rmac",
+        dir: "/rmac/",
+        root: "/rmac/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -94,11 +123,16 @@ fn return_type_macro_impls_through_front2() {
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -120,17 +154,31 @@ fn return_type_macro_impls_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, &body, &scope) {
             Ok(_) => clean += 1,
-            Err(CheckFail::Diags { diags, .. }) => failed.push(format!("{name}: diagnostics {diags:?} ({proves})")),
+            Err(CheckFail::Diags { diags, .. }) => {
+                failed.push(format!("{name}: diagnostics {diags:?} ({proves})"))
+            }
             Err(other) => failed.push(format!("{name}: {other:?} ({proves})")),
         }
     }
     for (name, code, proves) in REFUSED {
-        let body = match store.ensure(&names, &mut front.keys, Want::Fn(lib(name))).map_err(|e| format!("{e:?}")).and_then(|_| {
-            lower_fn(&names, prepared, &mut front.keys, &mut store, lib(name)).map_err(|e| format!("{e}"))
-        }) {
+        let body = match store
+            .ensure(&names, &mut front.keys, Want::Fn(lib(name)))
+            .map_err(|e| format!("{e:?}"))
+            .and_then(|_| {
+                lower_fn(&names, prepared, &mut front.keys, &mut store, lib(name))
+                    .map_err(|e| format!("{e}"))
+            }) {
             Ok(b) => b,
             Err(e) => {
                 failed.push(format!("{name}: no body to refuse: {e} ({proves})"));
@@ -140,11 +188,25 @@ fn return_type_macro_impls_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, &body, &scope) {
-            Err(CheckFail::Diags { diags, .. }) if format!("{diags:?}").contains(code) => refused += 1,
-            Ok(_) => failed.push(format!("{name}: checked clean, not refused with {code} ({proves})")),
-            Err(other) => failed.push(format!("{name}: not refused with {code} ({proves}): {other:?}")),
+            Err(CheckFail::Diags { diags, .. }) if format!("{diags:?}").contains(code) => {
+                refused += 1
+            }
+            Ok(_) => {
+                failed.push(format!("{name}: checked clean, not refused with {code} ({proves})"))
+            }
+            Err(other) => {
+                failed.push(format!("{name}: not refused with {code} ({proves}): {other:?}"))
+            }
         }
     }
     // `impl Mk for u8`'s `fn mk(&self) -> it!(u8)` has its signature: the member head is built
@@ -160,9 +222,16 @@ fn return_type_macro_impls_through_front2() {
             continue;
         }
         for m in names.members(k).unwrap_or(&[]) {
-            let Some(mk) = m.name.and_then(|n| front.keys.filed_member(checker_of(k), MemberKind::Fn, n)) else { continue };
+            let Some(mk) =
+                m.name.and_then(|n| front.keys.filed_member(checker_of(k), MemberKind::Fn, n))
+            else {
+                continue;
+            };
             if let Some(why) = store.fn_gaps.get(&mk) {
-                failed.push(format!("impl `{header}`: member `{}` has no signature: {why:?}", m.name.unwrap_or("?")));
+                failed.push(format!(
+                    "impl `{header}`: member `{}` has no signature: {why:?}",
+                    m.name.unwrap_or("?")
+                ));
             }
         }
     }
@@ -170,6 +239,10 @@ fn return_type_macro_impls_through_front2() {
         println!("{f}");
     }
     println!("return-type macros: {clean} clean, {refused} refused, {} failed", failed.len());
-    assert!(failed.is_empty(), "{} of the return-type macro cases failed (lines above)", failed.len());
+    assert!(
+        failed.is_empty(),
+        "{} of the return-type macro cases failed (lines above)",
+        failed.len()
+    );
     assert_eq!((clean, refused), (CLEAN.len(), REFUSED.len()));
 }

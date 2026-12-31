@@ -51,7 +51,6 @@
 
 extern crate alloc;
 
-
 /// Zero-extend a LIR word to a host index.
 #[inline]
 const fn index(word: u32) -> usize {
@@ -94,16 +93,11 @@ fn guard_vec<T>(v: alloc::vec::Vec<T>) -> GuardedVec<T> {
     GuardedVec(v)
 }
 
-fn guard_filled<T: Clone>(
-    len: usize,
-    value: T,
-) -> GuardedVec<T> {
-
+fn guard_filled<T: Clone>(len: usize, value: T) -> GuardedVec<T> {
     guard_vec({ alloc::vec::Vec::from_iter(core::iter::repeat_n(value, len)) })
 }
 
 fn scratch_vec<T>(capacity: usize) -> GuardedVec<T> {
-
     guard_vec({ alloc::vec::Vec::with_capacity(capacity) })
 }
 
@@ -229,9 +223,6 @@ pub mod defunc;
 /// backend's tests through the `eval` feature. Never in a build.
 #[cfg(any(test, feature = "eval"))]
 pub mod eval;
-/// Shared Rust IEEE floating-point arithmetic.
-#[path = "eval/float.rs"]
-pub mod soft_float;
 /// Outline frame-requiring paths after module inlining.
 pub mod fastpath;
 pub mod flags;
@@ -270,6 +261,9 @@ pub mod random;
 /// The linear simplify stage in front of the Fast tier (backend-next.md D100 point 1): scalar
 /// replacement of slots that do not escape, then (S2) propagation and dead code.
 pub mod simplify;
+/// Shared Rust IEEE floating-point arithmetic.
+#[path = "eval/float.rs"]
+pub mod soft_float;
 /// Portable, content-addressed, join-semilattice `.blzpgo` (`BLZPGO01`) profile format.
 pub mod static_profile;
 /// ThinLTO function summaries for cost-model inlining and incremental early cutoff.
@@ -289,8 +283,9 @@ pub use flags::{
 pub use func::PositionField;
 pub use func::{Block, BlockKind, Func, Head, LirTables, LirTablesView, Value, View, views_equal};
 pub use op::{
-    ALL_OPS, ConversionOp, End, Field, GpuBuiltinKind, GpuDerivKind, Info, Layout, LegalOp,
-    NonCpuOp, Op, OpInfo, FrameEscape, FactOp, ValueTransfer, Operands, RayQueryKind, Res, SubgroupKind, TexSampleKind, gpu_barrier,
+    ALL_OPS, ConversionOp, End, FactOp, Field, FrameEscape, GpuBuiltinKind, GpuDerivKind, Info,
+    Layout, LegalOp, NonCpuOp, Op, OpInfo, Operands, RayQueryKind, Res, SubgroupKind,
+    TexSampleKind, ValueTransfer, gpu_barrier,
 };
 pub use parse::{ParseError, parse, parse_in};
 pub use print::print;

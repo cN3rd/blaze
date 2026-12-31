@@ -15,7 +15,6 @@
 //! names solved in under a minute, then about 50 to 100 ms a body (core's bodies are larger and
 //! more generic than bstd's 18 ms), so 3 to 6 minutes at the default cap.
 
-
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::must_ok;
@@ -34,26 +33,38 @@ const MAIN: &str = "fn main() {}\n";
 fn flow_census_core() {
     let start = Instant::now();
     let want = std::env::var("FLOW_CENSUS_CRATE").ok();
-    let cap: usize = std::env::var("FLOW_CENSUS_CAP").ok().and_then(|s| s.parse().ok()).unwrap_or(3000);
+    let cap: usize =
+        std::env::var("FLOW_CENSUS_CAP").ok().and_then(|s| s.parse().ok()).unwrap_or(3000);
     let out_path = std::env::var("FLOW_CENSUS_OUT").ok();
     // The test's one allocator, made at its top: a frame kept for the process (the store and
     // the front end take `Alloc<'static>`), as tests/front2_core_from_prim.rs keeps it.
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/probe/src/main.rs".to_string(), MAIN.to_string())];
     let edition = must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
-    let user = UserCrate { name: "probe", dir: "/probe/", root: "/probe/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "probe",
+        dir: "/probe/",
+        root: "/probe/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let cname = want.as_deref().unwrap_or("core");
-    let krate = crates.iter().position(|c| c.name == cname).unwrap_or_else(|| panic!("no crate named `{cname}` among the probe's crates (FLOW_CENSUS_CRATE)"));
+    let krate = crates.iter().position(|c| c.name == cname).unwrap_or_else(|| {
+        panic!("no crate named `{cname}` among the probe's crates (FLOW_CENSUS_CRATE)")
+    });
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let mut world = ProjectWorld::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
-    let report = {
-        flow_census_shared::census(&names, &mut world, krate, cname, cap, start)
-    };
+    let mut world =
+        ProjectWorld::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let report = { flow_census_shared::census(&names, &mut world, krate, cname, cap, start) };
     flow_census_shared::finish(&report, out_path.as_deref());
 }

@@ -119,8 +119,14 @@ impl WitnessChain {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PatchError {
-    ReversedRange { start: u32, end: u32 },
-    ReplaceLengthMismatch { expected: u32, actual: usize },
+    ReversedRange {
+        start: u32,
+        end: u32,
+    },
+    ReplaceLengthMismatch {
+        expected: u32,
+        actual: usize,
+    },
     OverlappingEdits {
         path: String,
         first_start: u32,
@@ -138,7 +144,10 @@ impl core::fmt::Display for PatchError {
                 write!(f, "patch replaces {expected} bytes but original text has {actual} bytes")
             }
             Self::OverlappingEdits { path, first_start, first_end, second_start, second_end } => {
-                write!(f, "overlapping edits in {path}: {first_start}..{first_end} and {second_start}..{second_end}")
+                write!(
+                    f,
+                    "overlapping edits in {path}: {first_start}..{first_end} and {second_start}..{second_end}"
+                )
             }
         }
     }
@@ -155,7 +164,8 @@ pub(crate) fn edits_overlap(a_start: u32, a_end: u32, b_start: u32, b_end: u32) 
 fn split_rooted_drive(path: &str) -> (Option<&str>, &str) {
     path.split_once(':')
         .filter(|(letter, rest)| {
-            matches!(letter.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z']) && rest.starts_with(['/', '\\'])
+            matches!(letter.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z'])
+                && rest.starts_with(['/', '\\'])
         })
         .map_or((None, path), |(letter, rest)| (Some(letter), rest))
 }
@@ -167,7 +177,9 @@ fn is_unc(path: &str) -> bool {
 /// Resolve relative paths against the workspace before lexical normalization.
 pub fn normalize_path_with_root(path: &str, workspace: Option<&str>) -> String {
     let (path_drive, path_rest) = split_rooted_drive(path);
-    if path_drive.is_none() && let Some(root) = workspace {
+    if path_drive.is_none()
+        && let Some(root) = workspace
+    {
         if !path_rest.starts_with(['/', '\\']) {
             let separator = if root.ends_with(['/', '\\']) { "" } else { "/" };
             return normalize_path(&format!("{root}{separator}{path}"));
@@ -290,10 +302,10 @@ impl PatchEdit {
     }
 
     pub fn validate(&self) -> Result<(), PatchError> {
-        let expected = self.end.checked_sub(self.start).ok_or(PatchError::ReversedRange {
-            start: self.start,
-            end: self.end,
-        })?;
+        let expected = self
+            .end
+            .checked_sub(self.start)
+            .ok_or(PatchError::ReversedRange { start: self.start, end: self.end })?;
         let actual = self.replace.len();
         if usize::try_from(expected) != Ok(actual) {
             return Err(PatchError::ReplaceLengthMismatch { expected, actual });
@@ -332,14 +344,18 @@ impl PatchEdit {
     }
 
     /// Resolve relative paths against the workspace and check overlap without reordering edits.
-    pub fn validate_group_with_root(edits: &[Self], workspace: Option<&str>) -> Result<(), PatchError> {
+    pub fn validate_group_with_root(
+        edits: &[Self],
+        workspace: Option<&str>,
+    ) -> Result<(), PatchError> {
         for edit in edits {
             edit.validate()?;
         }
         if edits.len() < 2 {
             return Ok(());
         }
-        let mut sorted: Vec<_> = edits.iter().map(|edit| edit.normalized_range(workspace)).collect();
+        let mut sorted: Vec<_> =
+            edits.iter().map(|edit| edit.normalized_range(workspace)).collect();
         // At equal starts, insertions precede replacements so they cannot hide an overlap.
         sorted.sort_unstable();
         for (first, second) in sorted.iter().zip(sorted.iter().skip(1)) {
@@ -404,7 +420,10 @@ mod tests {
         let between = PatchEdit::new("src/b.rs", 0, 2, "ab", "z", "")?;
         for path in ["./src/lib.rs", "src/a/../lib.rs", "src//./lib.rs", "src\\lib.rs"] {
             let alias = PatchEdit::new(path, 1, 3, "bc", "y", "")?;
-            assert!(matches!(original.check_pair(&alias), Err(PatchError::OverlappingEdits { .. })));
+            assert!(matches!(
+                original.check_pair(&alias),
+                Err(PatchError::OverlappingEdits { .. })
+            ));
             assert!(matches!(
                 PatchEdit::validate_group(&[original.clone(), between.clone(), alias]),
                 Err(PatchError::OverlappingEdits { .. })
@@ -468,20 +487,29 @@ mod tests {
         let fix = Fix::patch(middle.clone())?
             .with_patch(PatchEdit::new("a", 0, 2, "ab", "x", "")?)?
             .with_patch(PatchEdit::new("b", 2, 5, "abc", "y", "")?)?;
-        for conflicting in [
-            PatchEdit::new("a", 4, 6, "cd", "", "")?,
-            PatchEdit::new("a", 3, 3, "", "x", "")?,
-        ] {
-            assert!(matches!(fix.clone().with_patch(conflicting), Err(PatchError::OverlappingEdits { .. })));
+        for conflicting in
+            [PatchEdit::new("a", 4, 6, "cd", "", "")?, PatchEdit::new("a", 3, 3, "", "x", "")?]
+        {
+            assert!(matches!(
+                fix.clone().with_patch(conflicting),
+                Err(PatchError::OverlappingEdits { .. })
+            ));
         }
         let insertion = PatchEdit::new("a", 2, 2, "", "x", "")?;
-        let boundaries = fix.with_patch(insertion.clone())?
+        let boundaries = fix
+            .with_patch(insertion.clone())?
             .with_patch(PatchEdit::new("a", 5, 5, "", "y", "")?)?
             .with_patch(PatchEdit::new("b", 2, 2, "", "z", "")?)?;
         PatchEdit::validate_group(boundaries.patches())?;
-        assert!(matches!(boundaries.with_patch(insertion), Err(PatchError::OverlappingEdits { .. })));
+        assert!(matches!(
+            boundaries.with_patch(insertion),
+            Err(PatchError::OverlappingEdits { .. })
+        ));
         let interior = PatchEdit::new("a", 4, 4, "", "z", "")?;
-        assert!(matches!(Fix::patch(interior)?.with_patch(middle), Err(PatchError::OverlappingEdits { .. })));
+        assert!(matches!(
+            Fix::patch(interior)?.with_patch(middle),
+            Err(PatchError::OverlappingEdits { .. })
+        ));
         Ok(())
     }
 }

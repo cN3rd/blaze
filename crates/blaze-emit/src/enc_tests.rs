@@ -41,7 +41,10 @@ mod spectre {
             //    and MSR SSBS #1 + SB at exit.
             let mut strict_buf = alloc::vec::Vec::new();
             assert_eq!(emit_tenant_entry_barrier(&mut strict_buf, SpectrePolicy::Strict), 12);
-            assert_eq!(emit_slh_csel_barrier(&mut strict_buf, SpectrePolicy::Strict, 2, 3, 31, 3), 8);
+            assert_eq!(
+                emit_slh_csel_barrier(&mut strict_buf, SpectrePolicy::Strict, 2, 3, 31, 3),
+                8
+            );
             assert_eq!(emit_tenant_exit_barrier(&mut strict_buf, SpectrePolicy::Strict), 8);
             assert_eq!(
                 decode_words(strict_buf.as_slice()).as_slice(),
@@ -49,5 +52,4 @@ mod spectre {
             );
         }
     }
-
 }

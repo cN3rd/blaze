@@ -24,7 +24,7 @@ use crate::flow::{
 use crate::moves::{Inits, OutTargets, for_each_init_effect, for_each_operand};
 use crate::record::Plant;
 use crate::semiring::{
-    BitMatrixMut, BitMatrixView, bit_matrix_words, scratch_words, reflexive_transitive_closure,
+    BitMatrixMut, BitMatrixView, bit_matrix_words, reflexive_transitive_closure, scratch_words,
     solve_gen_kill_squaring,
 };
 use crate::view_borrows::FieldMask;
@@ -89,17 +89,28 @@ pub fn for_each_access(flow: &Flow, s: Stmt, mut f: impl FnMut(Access)) {
                 f(access(place, true, false));
             }
         }
-        StmtKind::Drop(p) => f(Access { place: p, write: true, deep: true, drop: true, except: None }),
+        StmtKind::Drop(p) => {
+            f(Access { place: p, write: true, deep: true, drop: true, except: None })
+        }
         StmtKind::Activate(l) => {
             if let Some(loan) = flow.loans.get(l.index()) {
-                f(Access { place: loan.place, write: true, deep: true, drop: false, except: Some(l) });
+                f(Access {
+                    place: loan.place,
+                    write: true,
+                    deep: true,
+                    drop: false,
+                    except: Some(l),
+                });
             }
         }
         StmtKind::Switch { on, .. } => f(access(on, false, false)),
         // A `Mention` reads nothing (the Reference, "Wildcard pattern"): no access, so no loan
         // is invalidated by it. Its use of the place's local is liveness's (`uses_and_def`).
-        StmtKind::Mention(_) | StmtKind::Goto(_)
-        | StmtKind::Return | StmtKind::Unreachable | StmtKind::Suspend { .. } => {}
+        StmtKind::Mention(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Return
+        | StmtKind::Unreachable
+        | StmtKind::Suspend { .. } => {}
     }
 }
 
@@ -113,11 +124,22 @@ pub fn constant_disjoint(x: Proj, y: Proj) -> bool {
     match (x, y) {
         (Ci { offset: a, from_end: false, .. }, Ci { offset: b, from_end: false, .. })
         | (Ci { offset: a, from_end: true, .. }, Ci { offset: b, from_end: true, .. }) => a != b,
-        (Ci { offset: begin, min_length: m1, from_end: false }, Ci { offset: end, min_length: m2, from_end: true })
-        | (Ci { offset: end, min_length: m2, from_end: true }, Ci { offset: begin, min_length: m1, from_end: false }) => begin < m1.max(m2).saturating_sub(end),
-        (Ci { offset, from_end: false, .. }, Sub { from, to, from_end: false }) | (Sub { from, to, from_end: false }, Ci { offset, from_end: false, .. }) => offset < from || offset >= to,
-        (Ci { offset, from_end: false, .. }, Sub { from, from_end: true, .. }) | (Sub { from, from_end: true, .. }, Ci { offset, from_end: false, .. }) => offset < from,
-        (Ci { offset, from_end: true, .. }, Sub { to, from_end: true, .. }) | (Sub { to, from_end: true, .. }, Ci { offset, from_end: true, .. }) => offset <= to,
+        (
+            Ci { offset: begin, min_length: m1, from_end: false },
+            Ci { offset: end, min_length: m2, from_end: true },
+        )
+        | (
+            Ci { offset: end, min_length: m2, from_end: true },
+            Ci { offset: begin, min_length: m1, from_end: false },
+        ) => begin < m1.max(m2).saturating_sub(end),
+        (Ci { offset, from_end: false, .. }, Sub { from, to, from_end: false })
+        | (Sub { from, to, from_end: false }, Ci { offset, from_end: false, .. }) => {
+            offset < from || offset >= to
+        }
+        (Ci { offset, from_end: false, .. }, Sub { from, from_end: true, .. })
+        | (Sub { from, from_end: true, .. }, Ci { offset, from_end: false, .. }) => offset < from,
+        (Ci { offset, from_end: true, .. }, Sub { to, from_end: true, .. })
+        | (Sub { to, from_end: true, .. }, Ci { offset, from_end: true, .. }) => offset <= to,
         (Ci { from_end: true, .. }, Sub { from_end: false, .. })
         | (Sub { from_end: false, .. }, Ci { from_end: true, .. })
         | (Sub { .. }, Sub { .. })
@@ -176,7 +198,8 @@ pub fn overlap(flow: &Flow, a: Place, a_shallow: bool, b: Place, b_shallow: bool
             }
             (Some(Proj::Fields(mx)), Some(Proj::Field(y)))
             | (Some(Proj::Field(y)), Some(Proj::Fields(mx)))
-                if FieldMask::try_bit(y).map_or(false, |bit| flow.field_mask(mx).is_disjoint(bit)) =>
+                if FieldMask::try_bit(y)
+                    .map_or(false, |bit| flow.field_mask(mx).is_disjoint(bit)) =>
             {
                 false
             }
@@ -197,7 +220,9 @@ pub fn overlap(flow: &Flow, a: Place, a_shallow: bool, b: Place, b_shallow: bool
 /// borrow").
 pub fn conflicts(flow: &Flow, l: Loan, a: Access, activated: bool) -> bool {
     let Some(row) = flow.loans.get(l.index()) else { return true };
-    let (Some(ra), Some(rb)) = (flow.places.get(row.place.index()), flow.places.get(a.place.index())) else {
+    let (Some(ra), Some(rb)) =
+        (flow.places.get(row.place.index()), flow.places.get(a.place.index()))
+    else {
         return true;
     };
     if crate::wide(ra.depth) > row.place.index() || crate::wide(rb.depth) > a.place.index() {
@@ -221,7 +246,8 @@ pub fn conflicts(flow: &Flow, l: Loan, a: Access, activated: bool) -> bool {
     // 2. Dropping a value without a `Drop` impl (and whose intermediate fields up to the deref
     //    have no `Drop` impl) never accesses behind a `&`/`&mut` `Proj::Deref` (`Proj::DerefBox`
     //    still conflicts because dropping `Box` frees its referent).
-    if ra.local == rb.local && rb.depth < ra.depth
+    if ra.local == rb.local
+        && rb.depth < ra.depth
         && overlap(flow, flow.ancestor(row.place, rb.depth), false, a.place, false)
     {
         for d in (rb.depth + 1)..=ra.depth {
@@ -265,8 +291,13 @@ fn stmt_def(flow: &Flow, s: Stmt) -> Option<Local> {
             (flow.place(dest).depth == 0).then(|| flow.place(dest).local)
         }
         StmtKind::StorageLive(l) | StmtKind::StorageDead(l) => Some(l),
-        StmtKind::Drop(_) | StmtKind::Activate(_) | StmtKind::Mention(_) | StmtKind::Goto(_)
-        | StmtKind::Switch { .. } | StmtKind::Return | StmtKind::Unreachable
+        StmtKind::Drop(_)
+        | StmtKind::Activate(_)
+        | StmtKind::Mention(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Switch { .. }
+        | StmtKind::Return
+        | StmtKind::Unreachable
         | StmtKind::Suspend { .. } => None,
     }
 }
@@ -314,8 +345,11 @@ fn for_each_stmt_use_no_drop(flow: &Flow, s: Stmt, mut used: impl FnMut(Local)) 
             }
         }
         StmtKind::Return => used(Local(0)),
-        StmtKind::StorageLive(_) | StmtKind::StorageDead(_)
-        | StmtKind::Goto(_) | StmtKind::Unreachable | StmtKind::Suspend { .. } => {}
+        StmtKind::StorageLive(_)
+        | StmtKind::StorageDead(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Unreachable
+        | StmtKind::Suspend { .. } => {}
     }
 }
 
@@ -337,7 +371,13 @@ pub(crate) fn drop_local(
     }
 }
 
-fn uses_and_def(flow: &Flow, init: &Inits, s: Stmt, include_drops: bool, mut used: impl FnMut(Local)) -> Option<Local> {
+fn uses_and_def(
+    flow: &Flow,
+    init: &Inits,
+    s: Stmt,
+    include_drops: bool,
+    mut used: impl FnMut(Local),
+) -> Option<Local> {
     // Drop-liveness: origins in dropping positions of a dropped local are drop-live where
     // the drop may run (`Inits::drop_may_run`, as suspend.rs's liveness has it). Non-dropping
     // positions (`flow.local_no_drop_origins`, e.g. `&mut U` in `Result<&mut U, E>`) are
@@ -576,7 +616,10 @@ impl Facts {
     /// `Start(s)`, or `None` if it may be live across block boundaries.
     pub(crate) fn origin_start_bounds(&self, flow: &Flow, origin: Origin) -> Option<(u32, u32)> {
         let oi = origin.index();
-        if self.statements != flow.stmts.len() || oi >= flow.placeholder.len() || flow.placeholder[oi] {
+        if self.statements != flow.stmts.len()
+            || oi >= flow.placeholder.len()
+            || flow.placeholder[oi]
+        {
             return None;
         }
         if !self.live.dl_by_origin.row(oi).is_empty() {
@@ -624,10 +667,7 @@ impl<T: Copy> Csr<T> {
         Self { offsets: Vec::new(), entries: Vec::new() }
     }
 
-    fn from_iter(
-        rows: usize,
-        iter: impl ExactSizeIterator<Item = (usize, T)> + Clone,
-    ) -> Self {
+    fn from_iter(rows: usize, iter: impl ExactSizeIterator<Item = (usize, T)> + Clone) -> Self {
         let mut offsets = Vec::with_capacity(rows + 1);
         offsets.resize(rows + 1, 0usize);
         let mut entries = Vec::with_capacity(iter.len());
@@ -674,11 +714,7 @@ pub(super) struct LocalLoanBitTable {
 }
 
 impl LocalLoanBitTable {
-    pub(super) fn new(
-        flow: &Flow,
-        long_loans: &[(usize, Loan)],
-        increasing: bool,
-    ) -> Self {
+    pub(super) fn new(flow: &Flow, long_loans: &[(usize, Loan)], increasing: bool) -> Self {
         let locals = crate::wide(flow.locals);
         let csr = Csr::from_iter(locals, long_loans.iter().copied());
         let mut word_offsets = Vec::with_capacity(locals + 1);
@@ -871,7 +907,9 @@ fn build_block_preds(flow: &Flow, nb: usize) -> Result<Csr<u32>, Bound> {
     let mut total_edges = 0usize;
     let limit = usize::MAX / 2 / core::mem::size_of::<u32>();
     for c in pred_off[..nb].iter_mut() {
-        total_edges = total_edges.checked_add(*c).filter(|&n| n <= limit)
+        total_edges = total_edges
+            .checked_add(*c)
+            .filter(|&n| n <= limit)
             .ok_or(Bound::Passes { what: "predecessor entries", limit: crate::count64(limit) })?;
         *c = total_edges;
     }
@@ -899,12 +937,9 @@ pub fn facts(flow: &Flow) -> Result<Facts, Bound> {
     facts_with_inits(flow, init, Plant::None)
 }
 
-pub(crate) fn facts_with_inits(
-    flow: &Flow,
-    init: Inits,
-    plant: Plant,
-) -> Result<Facts, Bound> {
-    let (nb, n, nl, o) = (flow.blocks.len(), flow.stmts.len(), flow.loans.len(), crate::wide(flow.origins));
+pub(crate) fn facts_with_inits(flow: &Flow, init: Inits, plant: Plant) -> Result<Facts, Bound> {
+    let (nb, n, nl, o) =
+        (flow.blocks.len(), flow.stmts.len(), flow.loans.len(), crate::wide(flow.origins));
     let locals = crate::wide(flow.locals);
 
     if n == 0 || nb == 0 {
@@ -918,8 +953,8 @@ pub(crate) fn facts_with_inits(
         });
     }
 
-    let has_activate = nl > 0
-        && flow.stmts.iter().any(|row| matches!(row.kind, StmtKind::Activate(_)));
+    let has_activate =
+        nl > 0 && flow.stmts.iter().any(|row| matches!(row.kind, StmtKind::Activate(_)));
 
     // Fast exit when there are neither origins nor two-phase activations to solve.
     if o == 0 && !has_activate {
@@ -941,7 +976,8 @@ pub(crate) fn facts_with_inits(
     let mut block_order = { (vec![0u32; nb], vec![0u32; nb], vec![0u8; nb]) };
     let mut cyclic = false;
     {
-        let (postorder, post_rank, visited) = (&mut block_order.0, &mut block_order.1, &mut block_order.2);
+        let (postorder, post_rank, visited) =
+            (&mut block_order.0, &mut block_order.1, &mut block_order.2);
         let mut post_len = 0usize;
         let mut dfs = Vec::with_capacity(nb);
         let mut visit_root = |root: usize,
@@ -1000,8 +1036,10 @@ pub(crate) fn facts_with_inits(
 
     if o > 0 {
         // Single SoA slab for per-local mapping columns: `(local_to_ol, local_to_dl, has_drop_origin)`.
-        let mut local_state = { (vec![u32::MAX; locals], vec![u32::MAX; locals], vec![0u8; locals]) };
-        let (local_to_ol, local_to_dl, has_drop_origin) = (&mut local_state.0, &mut local_state.1, &mut local_state.2);
+        let mut local_state =
+            { (vec![u32::MAX; locals], vec![u32::MAX; locals], vec![0u8; locals]) };
+        let (local_to_ol, local_to_dl, has_drop_origin) =
+            (&mut local_state.0, &mut local_state.1, &mut local_state.2);
         // Project liveness to only locals whose types mention at least one origin.
         let mut ol_count = 0u32;
         for &(l, _) in &flow.local_origins {
@@ -1016,7 +1054,9 @@ pub(crate) fn facts_with_inits(
         if ol > 0 {
             live.ol_by_origin = Csr::from_iter(
                 o,
-                flow.local_origins.iter().map(|&(l, origin)| (origin.index(), local_to_ol[l.index()])),
+                flow.local_origins
+                    .iter()
+                    .map(|&(l, origin)| (origin.index(), local_to_ol[l.index()])),
             );
 
             // Build per-`ol` sorted statement event CSR (at most one entry per `(oi, stmt)`,
@@ -1046,8 +1086,11 @@ pub(crate) fn facts_with_inits(
             let mut total_ev = 0usize;
             let limit = usize::MAX / 2 / core::mem::size_of::<u32>();
             for c in ev_off[..ol].iter_mut() {
-                total_ev = total_ev.checked_add(*c).filter(|&n| n <= limit)
-                    .ok_or(Bound::Passes { what: "liveness events", limit: crate::count64(limit) })?;
+                total_ev =
+                    total_ev.checked_add(*c).filter(|&n| n <= limit).ok_or(Bound::Passes {
+                        what: "liveness events",
+                        limit: crate::count64(limit),
+                    })?;
                 *c = total_ev;
             }
             ev_off[ol] = total_ev;
@@ -1127,18 +1170,20 @@ pub(crate) fn facts_with_inits(
                 }
                 if square {
                     let words = block_live_in.words();
-                    let cells = nb.checked_mul(words)
+                    let cells = nb
+                        .checked_mul(words)
                         .filter(|&n| n <= usize::MAX / 2 / core::mem::size_of::<u64>())
                         .ok_or(Bound::InvalidFlow { table: "liveness squaring matrix" })?;
                     let mut generated = vec![0; cells];
                     let mut trans = vec![0; cells];
                     for b in 0..nb {
                         let blk = Block(crate::low32(b));
-                        block_live_in.copy_row_into(blk, &mut generated[b * words..(b + 1) * words]);
+                        block_live_in
+                            .copy_row_into(blk, &mut generated[b * words..(b + 1) * words]);
                         block_trans.copy_row_into(blk, &mut trans[b * words..(b + 1) * words]);
                     }
-                    let (solved, stats) = { solve_gen_kill_squaring(nb, &cfg_edges, &generated, &trans, words)
-                    }?;
+                    let (solved, stats) =
+                        { solve_gen_kill_squaring(nb, &cfg_edges, &generated, &trans, words) }?;
                     let solved = { solved };
                     liveness_squaring_steps = stats.squaring_steps;
                     for &(b, s) in &cfg_edges {
@@ -1171,7 +1216,13 @@ pub(crate) fn facts_with_inits(
                             return Err(Bound::Passes { what: "liveness passes", limit });
                         }
                         let blk = Block(postorder[rank]);
-                        if block_live_in.union_and_from(blk, &block_live_out, blk, &block_trans, blk) {
+                        if block_live_in.union_and_from(
+                            blk,
+                            &block_live_out,
+                            blk,
+                            &block_trans,
+                            blk,
+                        ) {
                             for &pred in preds.row(blk.index()) {
                                 let pb = Block(pred);
                                 if block_live_out.union_from_other(pb, &block_live_in, blk) {
@@ -1205,9 +1256,9 @@ pub(crate) fn facts_with_inits(
             for s in 0..n {
                 let stmt = Stmt(crate::low32(s));
                 if let StmtKind::Drop(p) = flow.stmt(stmt).kind {
-                    if let Some(l) = drop_local(flow, &init.out_targets, stmt, p)
-                        .filter(|l| has_drop_origin[l.index()] != 0 && init.drop_may_run(flow, stmt, p))
-                    {
+                    if let Some(l) = drop_local(flow, &init.out_targets, stmt, p).filter(|l| {
+                        has_drop_origin[l.index()] != 0 && init.drop_may_run(flow, stmt, p)
+                    }) {
                         let dli = if local_to_dl[l.index()] == u32::MAX {
                             let idx = dl_count;
                             local_to_dl[l.index()] = idx;
@@ -1527,36 +1578,37 @@ pub(crate) fn facts_with_inits(
                         let mut mi = bits::test(&mi_row, d);
                         let mut open_hi = u32::MAX;
 
-                        let close_quiet_span = |lo_i: u32,
-                                                hi_excl: u32,
-                                                out_bit: &mut bool,
-                                                mi: bool,
-                                                open_hi: &mut u32,
-                                                raw: &mut Vec<(u32, u32, u32)>| {
-                            if lo_i >= hi_excl {
-                                return;
-                            }
-                            let hi_i = hi_excl - 1;
-                            let p_start = (range.start + hi_i) * 2;
-                            let p_mid = p_start + 1;
-                            if !*out_bit {
-                                if *open_hi != u32::MAX {
-                                    raw.push((dli, p_mid + 1, *open_hi));
+                        let close_quiet_span =
+                            |lo_i: u32,
+                             hi_excl: u32,
+                             out_bit: &mut bool,
+                             mi: bool,
+                             open_hi: &mut u32,
+                             raw: &mut Vec<(u32, u32, u32)>| {
+                                if lo_i >= hi_excl {
+                                    return;
+                                }
+                                let hi_i = hi_excl - 1;
+                                let p_start = (range.start + hi_i) * 2;
+                                let p_mid = p_start + 1;
+                                if !*out_bit {
+                                    if *open_hi != u32::MAX {
+                                        raw.push((dli, p_mid + 1, *open_hi));
+                                        *open_hi = u32::MAX;
+                                    }
+                                } else if mi {
+                                    if *open_hi == u32::MAX {
+                                        *open_hi = p_mid + 1;
+                                    }
+                                } else {
+                                    if *open_hi == u32::MAX {
+                                        *open_hi = p_mid + 1;
+                                    }
+                                    raw.push((dli, p_start + 1, *open_hi));
                                     *open_hi = u32::MAX;
+                                    *out_bit = false;
                                 }
-                            } else if mi {
-                                if *open_hi == u32::MAX {
-                                    *open_hi = p_mid + 1;
-                                }
-                            } else {
-                                if *open_hi == u32::MAX {
-                                    *open_hi = p_mid + 1;
-                                }
-                                raw.push((dli, p_start + 1, *open_hi));
-                                *open_hi = u32::MAX;
-                                *out_bit = false;
-                            }
-                        };
+                            };
 
                         let mut k = ev_hi;
                         let mut hi_excl = len;
@@ -1578,7 +1630,14 @@ pub(crate) fn facts_with_inits(
                                     has_drop = true;
                                 }
                             }
-                            close_quiet_span(ev_i + 1, hi_excl, &mut out_bit, mi, &mut open_hi, &mut raw_intervals);
+                            close_quiet_span(
+                                ev_i + 1,
+                                hi_excl,
+                                &mut out_bit,
+                                mi,
+                                &mut open_hi,
+                                &mut raw_intervals,
+                            );
                             if flip_parity {
                                 mi = !mi;
                             }
@@ -1605,7 +1664,14 @@ pub(crate) fn facts_with_inits(
                             out_bit = in_bit && mi;
                             hi_excl = ev_i;
                         }
-                        close_quiet_span(0, hi_excl, &mut out_bit, mi, &mut open_hi, &mut raw_intervals);
+                        close_quiet_span(
+                            0,
+                            hi_excl,
+                            &mut out_bit,
+                            mi,
+                            &mut open_hi,
+                            &mut raw_intervals,
+                        );
                         if open_hi != u32::MAX {
                             raw_intervals.push((dli, b_start_pt, open_hi));
                         }
@@ -1646,9 +1712,15 @@ pub(crate) fn facts_with_inits(
                     StmtKind::Activate(l) => (l, true),
                     StmtKind::Assign { value: Value::Borrow { loan, .. }, .. } => (loan, false),
                     StmtKind::Assign { value: Value::Use(_) | Value::Aggregate(_), .. }
-                    | StmtKind::Call { .. } | StmtKind::StorageLive(_) | StmtKind::StorageDead(_)
-                    | StmtKind::Drop(_) | StmtKind::Mention(_) | StmtKind::Goto(_)
-                    | StmtKind::Switch { .. } | StmtKind::Return | StmtKind::Unreachable
+                    | StmtKind::Call { .. }
+                    | StmtKind::StorageLive(_)
+                    | StmtKind::StorageDead(_)
+                    | StmtKind::Drop(_)
+                    | StmtKind::Mention(_)
+                    | StmtKind::Goto(_)
+                    | StmtKind::Switch { .. }
+                    | StmtKind::Return
+                    | StmtKind::Unreachable
                     | StmtKind::Suspend { .. } => return None,
                 };
                 let ai = loan_to_al[loan.index()];
@@ -1697,7 +1769,8 @@ pub(crate) fn facts_with_inits(
 
                 // Solve for block exits using predecessor edges. Unreachable block generators
                 // must stay zero because the ordinary activation solver starts at entry.
-                let cells = nb.checked_mul(words)
+                let cells = nb
+                    .checked_mul(words)
                     .filter(|&n| n <= usize::MAX / 2 / core::mem::size_of::<u64>())
                     .ok_or(Bound::InvalidFlow { table: "activation squaring matrix" })?;
                 let mut generated = vec![0; cells];
@@ -1717,11 +1790,10 @@ pub(crate) fn facts_with_inits(
                     }
                 }
                 let mut dependencies = Vec::new();
-                dependencies.extend(cfg_edges.iter().filter_map(|&(b, s)| {
-                    reached[b].then_some((s, b))
-                }));
-                let (solved, stats) = { solve_gen_kill_squaring(nb, &dependencies, &generated, &trans, words)
-                }?;
+                dependencies
+                    .extend(cfg_edges.iter().filter_map(|&(b, s)| reached[b].then_some((s, b))));
+                let (solved, stats) =
+                    { solve_gen_kill_squaring(nb, &dependencies, &generated, &trans, words) }?;
                 let solved = { solved };
                 activation_squaring_steps = stats.squaring_steps;
                 for &(s, b) in &dependencies {
@@ -1770,13 +1842,19 @@ pub(crate) fn facts_with_inits(
             active = ActiveFacts { loan_to_al, reached, block_active, events };
         }
     }
-    Ok(Facts { statements: n, live, active, liveness_squaring_steps, activation_squaring_steps, init })
+    Ok(Facts {
+        statements: n,
+        live,
+        active,
+        liveness_squaring_steps,
+        activation_squaring_steps,
+        init,
+    })
 }
 
 #[cfg(test)]
 #[test]
 fn out_initialized_guard_keeps_a_borrow_live_until_drop() {
-
     let span = Span { lo: 0, hi: 1 };
     let mut b = crate::flow::FlowBuilder::new(5, 1);
     let (x, guard, out, reference) = (Place(1), Place(2), Place(3), Place(4));
@@ -1807,7 +1885,6 @@ fn out_initialized_guard_keeps_a_borrow_live_until_drop() {
 #[test]
 fn cyclic_facts_match_worklist_at_every_point() {
     use crate::flow::FlowBuilder;
-
 
     let span = Span { lo: 0, hi: 1 };
     let mut builder = FlowBuilder::new(3, 1);
@@ -1847,7 +1924,8 @@ fn cyclic_facts_match_worklist_at_every_point() {
     let clean = crate::must_ok(facts(&flow), "cyclic facts");
     // Keep unplanted init data and use a non-clean dispatch to select both worklists.
     let init = crate::must_ok(crate::moves::inits(&flow, Plant::None), "unplanted initialization");
-    let reference = crate::must_ok(facts_with_inits(&flow, init, Plant::KnownIgnored), "worklist facts");
+    let reference =
+        crate::must_ok(facts_with_inits(&flow, init, Plant::KnownIgnored), "worklist facts");
     let (live_steps, active_steps) = clean.squaring_steps();
     assert!(live_steps > 0 && active_steps > 0, "liveness={live_steps}, activation={active_steps}");
     assert_eq!(reference.squaring_steps(), (0, 0));
@@ -1906,7 +1984,9 @@ pub enum BorrowFinding {
 impl BorrowFinding {
     pub fn at(&self) -> Point {
         match *self {
-            BorrowFinding::Invalidated { at, .. } | BorrowFinding::UnprovenOutlives { at, .. } => at,
+            BorrowFinding::Invalidated { at, .. } | BorrowFinding::UnprovenOutlives { at, .. } => {
+                at
+            }
         }
     }
 }
@@ -1973,11 +2053,16 @@ impl<'f> LocalBorrowQueries<'f> {
     pub fn new(flow: &'f Flow) -> Self {
         let (flow, by_local, subsets, len) = match flow.validate() {
             Ok(()) => {
-                let by_local = Csr::from_iter(crate::wide(flow.locals), flow.loans.iter().enumerate().map(|(i, row)| {
-                    (flow.place(row.place).local.index(), Loan(crate::low32(i)))
-                }));
-                let subsets = Csr::from_iter(crate::wide(flow.origins),
-                    flow.subsets.iter().map(|&(at, a, b)| (a.index(), (at, b))));
+                let by_local = Csr::from_iter(
+                    crate::wide(flow.locals),
+                    flow.loans.iter().enumerate().map(|(i, row)| {
+                        (flow.place(row.place).local.index(), Loan(crate::low32(i)))
+                    }),
+                );
+                let subsets = Csr::from_iter(
+                    crate::wide(flow.origins),
+                    flow.subsets.iter().map(|&(at, a, b)| (a.index(), (at, b))),
+                );
                 (Some(flow), by_local, subsets, flow.stmts.len().max(crate::wide(flow.origins)))
             }
             Err(_) => (None, Csr::empty(), Csr::empty(), 0),
@@ -1992,7 +2077,10 @@ impl<'f> LocalBorrowQueries<'f> {
     pub fn local_borrow_state(&mut self, facts: &Facts, s: Stmt, local: Local) -> LocalBorrowState {
         // A malformed query cannot establish unique access for a DropWith binding.
         let Some(flow) = self.flow else { return LocalBorrowState::MutablyBorrowed };
-        if s.index() >= flow.stmts.len() || local.0 >= flow.locals || facts.statements != flow.stmts.len() {
+        if s.index() >= flow.stmts.len()
+            || local.0 >= flow.locals
+            || facts.statements != flow.stmts.len()
+        {
             return LocalBorrowState::MutablyBorrowed;
         }
         let at = Point::start(s);
@@ -2002,7 +2090,9 @@ impl<'f> LocalBorrowQueries<'f> {
             let row = flow.loan(loan);
             let loan_state = match row.kind {
                 BorrowKind::Mut | BorrowKind::Out => LocalBorrowState::MutablyBorrowed,
-                BorrowKind::TwoPhase if facts.is_active(flow, s, loan) => LocalBorrowState::MutablyBorrowed,
+                BorrowKind::TwoPhase if facts.is_active(flow, s, loan) => {
+                    LocalBorrowState::MutablyBorrowed
+                }
                 BorrowKind::Shared | BorrowKind::TwoPhase => LocalBorrowState::SharedBorrowed,
                 BorrowKind::Shallow => continue,
             };
@@ -2115,14 +2205,11 @@ impl<'a> Walk<'a> {
 /// nearer use of a second holder; it never misses the true one, which is among them. Work: per
 /// finding, one sort of the subset edges' endpoints and one forward walk of the statements per
 /// holding local: findings are few, and nothing is computed for a body without one.
-pub fn loan_parts(
-    flow: &Flow,
-    facts: &Facts,
-    borrows: &[BorrowFinding],
-) -> Vec<LoanParts> {
+pub fn loan_parts(flow: &Flow, facts: &Facts, borrows: &[BorrowFinding]) -> Vec<LoanParts> {
     // Diagnostic enrichment only. Keep the original findings intact when foreign
     // IDs cannot be resolved to places or spans in this body.
-    if flow.validate().is_err() || facts.statements != flow.stmts.len()
+    if flow.validate().is_err()
+        || facts.statements != flow.stmts.len()
         || borrows.iter().any(|finding| match finding {
             BorrowFinding::Invalidated { at, loan, .. } => {
                 at.stmt().index() >= flow.stmts.len() || loan.index() >= flow.loans.len()
@@ -2377,11 +2464,7 @@ fn known_closure(flow: &Flow, plant: Plant) -> Result<Bits, Bound> {
 /// Tier one: one global subset graph, contained loans per origin closed over it, kills ignored,
 /// liveness kept. Accepts only when no invalidated loan may be in an origin live there and no
 /// two placeholders are related beyond the signature.
-pub fn tier_one(
-    flow: &Flow,
-    facts: &Facts,
-    plant: Plant,
-) -> Result<TierOne, Bound> {
+pub fn tier_one(flow: &Flow, facts: &Facts, plant: Plant) -> Result<TierOne, Bound> {
     flow.validate()?;
     if facts.statements != flow.stmts.len() {
         return Err(Bound::InvalidFlow { table: "tier one liveness" });
@@ -2473,7 +2556,8 @@ pub(crate) fn tier_one_with_squaring_steps(
             // that set once in `O(O + E)` without allocating `O × L` matrices.
             // Single SoA slab holds `(visit_epoch, dead_at, reaches_placeholder)` for all `o` origins.
             let mut origin_state = { (vec![0u64; o], vec![u32::MAX; o], vec![0u8; o]) };
-            let (visit_epoch, dead_at, reaches_placeholder) = (&mut origin_state.0, &mut origin_state.1, &mut origin_state.2);
+            let (visit_epoch, dead_at, reaches_placeholder) =
+                (&mut origin_state.0, &mut origin_state.1, &mut origin_state.2);
             let mut dfs_stack = Vec::new();
             let mut has_ph = false;
             for (i, &is_ph) in flow.placeholder.iter().enumerate() {
@@ -2575,10 +2659,11 @@ pub(crate) fn tier_one_with_squaring_steps(
 
             if !long_loans.is_empty() {
                 let loan_bits = LocalLoanBitTable::new(flow, &long_loans, false);
-                let closure_data = if plant == Plant::None && (2..=256).contains(&o)
+                let closure_data = if plant == Plant::None
+                    && (2..=256).contains(&o)
                     && subset_is_cyclic(&out, o)
                 {
-                    let data = {  scratch_words(bit_matrix_words(o, o)) }?;
+                    let data = { scratch_words(bit_matrix_words(o, o)) }?;
                     let mut adjacency_data = { data };
                     let mut adjacency = BitMatrixMut::new(o, o, &mut adjacency_data)?;
                     for from in 0..o {
@@ -2592,7 +2677,8 @@ pub(crate) fn tier_one_with_squaring_steps(
                 } else {
                     None
                 };
-                let closure = closure_data.as_ref().map(|data| BitMatrixView::new(o, o, data)).transpose()?;
+                let closure =
+                    closure_data.as_ref().map(|data| BitMatrixView::new(o, o, data)).transpose()?;
                 let mut placeholders = [0u64; 4];
                 if closure.is_some() {
                     for (origin, &placeholder) in flow.placeholder.iter().enumerate() {
@@ -2715,9 +2801,8 @@ pub(crate) fn tier_one_with_squaring_steps(
                     Csr::from_iter(o, edges.iter().map(|&(a, b)| (a.index(), b)))
                 }
             };
-            let known_out = (plant != Plant::KnownIgnored && !flow.known.is_empty()).then(|| {
-                Csr::from_iter(o, flow.known.iter().map(|&(a, b)| (a.index(), b)))
-            });
+            let known_out = (plant != Plant::KnownIgnored && !flow.known.is_empty())
+                .then(|| Csr::from_iter(o, flow.known.iter().map(|&(a, b)| (a.index(), b))));
             let mut ph_seen = { (vec![u32::MAX; o], vec![u32::MAX; o]) };
             let (seen_reach, seen_known) = (&mut ph_seen.0, &mut ph_seen.1);
             let mut stack = Vec::with_capacity(o);
@@ -2768,11 +2853,7 @@ pub(crate) fn tier_one_with_squaring_steps(
 }
 
 /// Location-sensitive loan and placeholder findings, in diagnostic order.
-pub fn tier_two(
-    flow: &Flow,
-    facts: &Facts,
-    plant: Plant,
-) -> Result<Vec<BorrowFinding>, Bound> {
+pub fn tier_two(flow: &Flow, facts: &Facts, plant: Plant) -> Result<Vec<BorrowFinding>, Bound> {
     flow.validate()?;
     if facts.statements != flow.stmts.len() {
         return Err(Bound::InvalidFlow { table: "tier two liveness" });
@@ -2795,16 +2876,18 @@ pub(crate) fn tier_two_validated(
         // tables fit comfortably in memory (covers all unit and `blaze-sim` property tests).
         if points.saturating_mul(o).saturating_mul(o.saturating_add(nl)) <= 16_000_000 {
             let expected = tier_two_oracle(flow, facts, plant)?;
-            assert_eq!(found.as_slice(), expected.as_slice(), "tier two disagrees with the pointwise rules");
+            assert_eq!(
+                found.as_slice(),
+                expected.as_slice(),
+                "tier two disagrees with the pointwise rules"
+            );
         }
     }
     result
 }
 
 #[cfg(test)]
-fn tier_two_oracle(
-    flow: &Flow, facts: &Facts, plant: Plant,
-) -> Result<Vec<BorrowFinding>, Bound> {
+fn tier_two_oracle(flow: &Flow, facts: &Facts, plant: Plant) -> Result<Vec<BorrowFinding>, Bound> {
     tier_two_oracle_counted(flow, facts, plant, &mut 0)
 }
 
@@ -2829,7 +2912,8 @@ fn tier_two_oracle_counted(
     let points = 2 * n;
     let mut subset = Bits::new(points, o * o);
     let mut contains = Bits::new(points, o * nl);
-    let live = |p: usize, x: usize| facts.is_live(flow, Point(crate::low32(p)), Origin(crate::low32(x)));
+    let live =
+        |p: usize, x: usize| facts.is_live(flow, Point(crate::low32(p)), Origin(crate::low32(x)));
     // subset(O1, O2, P) :- subset_base(O1, O2, P).
     for &(s, from, into) in flow.subsets.iter() {
         subset.set(Point::mid(s).index(), from.index() * o + into.index());
@@ -2875,7 +2959,8 @@ fn tier_two_oracle_counted(
                 *cells += crate::count64(o);
                 for b in 0..o {
                     if subset.get(p, a * o + b) {
-                        let (from, into) = if plant == Plant::TierTwoReversed { (b, a) } else { (a, b) };
+                        let (from, into) =
+                            if plant == Plant::TierTwoReversed { (b, a) } else { (a, b) };
                         *cells += crate::count64(nl);
                         for l in 0..nl {
                             if contains.get(p, from * nl + l) {
@@ -2932,9 +3017,7 @@ fn tier_two_oracle_counted(
         for l in 0..nl {
             // loan_live_at(L, P) :- origin_contains_loan_on_entry(O, L, P), live(O, P).
             // errors(L, P) :- loan_invalidated_at(L, P), loan_live_at(L, P).
-            let live_at = (0..o).any(|x| {
-                contains.get(p.index(), x * nl + l) && live(p.index(), x)
-            });
+            let live_at = (0..o).any(|x| contains.get(p.index(), x * nl + l) && live(p.index(), x));
             if live_at && invalidated(flow, facts, stmt, Loan(crate::low32(l))) {
                 // The loan reaches the return place: at some point an origin of local 0 holds
                 // it (the value returned borrows it, wherever the loan's end falls; a block's

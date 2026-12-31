@@ -1,13 +1,20 @@
 //! Test-kind leaves used by Blaze's test runner.
 
-use crate::{Config, Tape, check};
 use crate::check::Outcome;
 use crate::observe::ObserveMode;
+use crate::{Config, Tape, check};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind { Unit, Simulation, World, Scale, Process }
+pub enum Kind {
+    Unit,
+    Simulation,
+    World,
+    Scale,
+    Process,
+}
 impl Kind {
-    pub const ALL: [Self; 5] = [Self::Unit, Self::Simulation, Self::World, Self::Scale, Self::Process];
+    pub const ALL: [Self; 5] =
+        [Self::Unit, Self::Simulation, Self::World, Self::Scale, Self::Process];
     pub const fn leaf(self) -> &'static str {
         match self {
             Self::Unit => "kind_unit",

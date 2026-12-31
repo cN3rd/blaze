@@ -53,7 +53,10 @@ struct Said {
 
 impl Said {
     fn evidence(&self, why: &str) -> String {
-        format!("--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}", self.code, self.stderr, self.stdout)
+        format!(
+            "--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}",
+            self.code, self.stderr, self.stdout
+        )
     }
 }
 
@@ -65,7 +68,8 @@ fn fixture<T>(name: &str, files: &[(&str, &str)], check: impl FnOnce(&Path, &Pat
     let dir = base.join("project");
     for &(name, source) in files {
         let path = dir.join(name);
-        std::fs::create_dir_all(path.parent().expect("a file in the fixture")).unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
+        std::fs::create_dir_all(path.parent().expect("a file in the fixture"))
+            .unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
         std::fs::write(&path, source).unwrap_or_else(|error| panic!("writing {name}: {error}"));
     }
     let result = check(&dir, &home);
@@ -99,13 +103,19 @@ fn blaze(dir: &Path, home: &Path, command: &str, args: &[&str]) -> Said {
         if started.elapsed() > DEADLINE {
             child.kill().expect("stop the timed-out command");
             let _ = child.wait();
-            panic!("`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)", dir.display());
+            panic!(
+                "`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)",
+                dir.display()
+            );
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     Said {
         stdout: std::fs::read_to_string(stdout).expect("read blaze's standard output"),
-        stderr: String::from_utf8_lossy(&std::fs::read(stderr).expect("read blaze's standard error")).into_owned(),
+        stderr: String::from_utf8_lossy(
+            &std::fs::read(stderr).expect("read blaze's standard error"),
+        )
+        .into_owned(),
         code: status.code(),
     }
 }
@@ -113,14 +123,36 @@ fn blaze(dir: &Path, home: &Path, command: &str, args: &[&str]) -> Said {
 /// 1 and 2: `check`, then `test`: the dependency's `vec!` and the root's own both run.
 #[test]
 fn a_no_std_dependencys_macro_use_vec_runs_after_a_check() {
-    let files = [("Cargo.toml", WORKSPACE), ("app/Cargo.toml", APP), ("app/src/lib.rs", APP_LIB), ("dep/Cargo.toml", DEP), ("dep/src/lib.rs", DEP_LIB)];
+    let files = [
+        ("Cargo.toml", WORKSPACE),
+        ("app/Cargo.toml", APP),
+        ("app/src/lib.rs", APP_LIB),
+        ("dep/Cargo.toml", DEP),
+        ("dep/src/lib.rs", DEP_LIB),
+    ];
     fixture("run_dependency_macro_use", &files, |dir, home| {
         let checked = blaze(dir, home, "check", &[]);
-        assert!(checked.stdout.contains("0 errors") || checked.stderr.contains("0 errors"), "{}", checked.evidence("the check finds no error"));
+        assert!(
+            checked.stdout.contains("0 errors") || checked.stderr.contains("0 errors"),
+            "{}",
+            checked.evidence("the check finds no error")
+        );
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stdout.contains("segment 0: not found"), "{}", said.evidence("`vec` is found in the dependency's bodies"));
-        assert!(!said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"), "{}", said.evidence("the test runs"));
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("the test passes"));
+        assert!(
+            !said.stdout.contains("segment 0: not found"),
+            "{}",
+            said.evidence("`vec` is found in the dependency's bodies")
+        );
+        assert!(
+            !said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"),
+            "{}",
+            said.evidence("the test runs")
+        );
+        assert!(
+            said.stdout.contains("ran 1: 1 passed, 0 failed"),
+            "{}",
+            said.evidence("the test passes")
+        );
         assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
     });
 }
@@ -128,11 +160,21 @@ fn a_no_std_dependencys_macro_use_vec_runs_after_a_check() {
 /// 3. CONTROL: no `#[macro_use]`, no `vec!`: never a pass.
 #[test]
 fn control_without_macro_use_the_dependencys_vec_is_refused_by_name() {
-    let files = [("Cargo.toml", WORKSPACE), ("app/Cargo.toml", APP), ("app/src/lib.rs", APP_LIB), ("dep/Cargo.toml", DEP), ("dep/src/lib.rs", DEP_LIB_NO_MACRO_USE)];
+    let files = [
+        ("Cargo.toml", WORKSPACE),
+        ("app/Cargo.toml", APP),
+        ("app/src/lib.rs", APP_LIB),
+        ("dep/Cargo.toml", DEP),
+        ("dep/src/lib.rs", DEP_LIB_NO_MACRO_USE),
+    ];
     fixture("run_dependency_macro_use_control", &files, |dir, home| {
         let _ = blaze(dir, home, "check", &[]);
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(said.stdout.contains("NOT RUN") && said.stdout.contains("vec"), "{}", said.evidence("the test is NOT RUN naming `vec`"));
+        assert!(
+            said.stdout.contains("NOT RUN") && said.stdout.contains("vec"),
+            "{}",
+            said.evidence("the test is NOT RUN naming `vec`")
+        );
         support::assert_exited_nonzero(said.code, &said.evidence("never a pass"));
     });
 }

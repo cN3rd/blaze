@@ -7,12 +7,12 @@
 
 use core::ops::Range;
 
-use rustc_lexer::{Base, LiteralKind, RawStrError, validate_raw_str};
 use crate::Message;
-use crate::line_break::{find_byte, is_bare_cr};
 #[cfg(doc)]
 use crate::line_break::line_comment_text;
+use crate::line_break::{find_byte, is_bare_cr};
 use crate::unescape::{EscapeError, Mode, check_for_errors};
+use rustc_lexer::{Base, LiteralKind, RawStrError, validate_raw_str};
 
 /// `rustc_ast::token::LitKind` as rustc's lexer makes it: never `Bool`, and `Err` without the
 /// `ErrorGuaranteed`.
@@ -59,7 +59,8 @@ pub fn cook_lexer_literal<'s>(
     mut report: impl FnMut(CookError),
 ) -> Result<(LitKind, &'s str), CookError> {
     let invalid = || CookError::new(0..0, "invalid literal token bounds");
-    let token = rest.get(..usize::try_from(token_len).map_err(|_| invalid())?).ok_or_else(invalid)?;
+    let token =
+        rest.get(..usize::try_from(token_len).map_err(|_| invalid())?).ok_or_else(invalid)?;
     let end = suffix_start;
     let literal = token.get(..usize::try_from(end).map_err(|_| invalid())?).ok_or_else(invalid)?;
     let unterminated = |terminated: bool, message: &'static str| match terminated {
@@ -91,7 +92,14 @@ pub fn cook_lexer_literal<'s>(
         LiteralKind::RawStr { n_hashes } => match n_hashes {
             Some(n) => {
                 let hashes = usize::from(n);
-                cook_quoted(literal, LitKind::StrRaw(n), Mode::RawStr, 2 + hashes, 1 + hashes, report)?
+                cook_quoted(
+                    literal,
+                    LitKind::StrRaw(n),
+                    Mode::RawStr,
+                    2 + hashes,
+                    1 + hashes,
+                    report,
+                )?
             }
             None => return Err(raw_str_error(token, token_len, 1)),
         },
@@ -106,7 +114,14 @@ pub fn cook_lexer_literal<'s>(
         LiteralKind::RawCStr { n_hashes } => match n_hashes {
             Some(n) => {
                 let hashes = usize::from(n);
-                cook_quoted(literal, LitKind::CStrRaw(n), Mode::RawCStr, 3 + hashes, 1 + hashes, report)?
+                cook_quoted(
+                    literal,
+                    LitKind::CStrRaw(n),
+                    Mode::RawCStr,
+                    3 + hashes,
+                    1 + hashes,
+                    report,
+                )?
             }
             None => return Err(raw_str_error(token, token_len, 2)),
         },
@@ -181,8 +196,15 @@ fn cook_quoted<'s>(
     // An error keeps the quotes in the symbol, as rustc's does.
     Ok(match kind {
         LitKind::Err => (kind, literal),
-        LitKind::Byte | LitKind::Char | LitKind::Integer | LitKind::Float | LitKind::Str
-        | LitKind::StrRaw(_) | LitKind::ByteStr | LitKind::ByteStrRaw(_) | LitKind::CStr
+        LitKind::Byte
+        | LitKind::Char
+        | LitKind::Integer
+        | LitKind::Float
+        | LitKind::Str
+        | LitKind::StrRaw(_)
+        | LitKind::ByteStr
+        | LitKind::ByteStrRaw(_)
+        | LitKind::CStr
         | LitKind::CStrRaw(_) => (kind, content),
     })
 }
@@ -259,8 +281,13 @@ pub fn escape_message(
         EscapeError::MoreThanOneChar => ("character literal may only contain one codepoint", None),
         EscapeError::EscapeOnlyChar => match mode {
             Mode::Byte => ("byte constant must be escaped: ", last_char()),
-            Mode::Char | Mode::Str | Mode::RawStr | Mode::ByteStr | Mode::RawByteStr
-            | Mode::CStr | Mode::RawCStr => ("character constant must be escaped: ", last_char()),
+            Mode::Char
+            | Mode::Str
+            | Mode::RawStr
+            | Mode::ByteStr
+            | Mode::RawByteStr
+            | Mode::CStr
+            | Mode::RawCStr => ("character constant must be escaped: ", last_char()),
         },
         EscapeError::BareCarriageReturn => match mode.in_double_quotes() {
             true => ("bare CR not allowed in string, use `\\r` instead", None),
@@ -269,7 +296,11 @@ pub fn escape_message(
         EscapeError::BareCarriageReturnInRawString => ("bare CR not allowed in raw string", None),
         EscapeError::InvalidEscape => match mode {
             Mode::Byte | Mode::ByteStr => ("unknown byte escape: ", last_char()),
-            Mode::Char | Mode::Str | Mode::RawStr | Mode::RawByteStr | Mode::CStr
+            Mode::Char
+            | Mode::Str
+            | Mode::RawStr
+            | Mode::RawByteStr
+            | Mode::CStr
             | Mode::RawCStr => ("unknown character escape: ", last_char()),
         },
         EscapeError::TooShortHexEscape => ("numeric character escape is too short", None),

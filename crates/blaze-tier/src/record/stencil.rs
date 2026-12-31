@@ -12,9 +12,9 @@
 //! stencil in the code cache and zero-COW `.text` hygiene verification ([`is_clean_zero_cow_text`]).
 
 use alloc::{string::String, vec::Vec};
-use core::fmt;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, PositionPart, Target};
 use blaze_ids::Hasher;
+use core::fmt;
 
 use super::form::{FormError, RecordView, kind_byte};
 use super::{Reloc, RelocKind};
@@ -84,7 +84,13 @@ impl FunctionStencil {
         let relocs_len = usize_to_u64(self.relocs.len());
         h.update(&relocs_len.to_le_bytes());
         for slot in self.relocs.iter() {
-            hash_reloc_slot(&mut h, slot.offset, slot.kind, &slot.local_target_idx.to_le_bytes(), slot.addend);
+            hash_reloc_slot(
+                &mut h,
+                slot.offset,
+                slot.kind,
+                &slot.local_target_idx.to_le_bytes(),
+                slot.addend,
+            );
         }
         let words_len = usize_to_u64(self.relro_words.len());
         h.update(&words_len.to_le_bytes());
@@ -166,7 +172,8 @@ pub fn extract_stencil(view: RecordView<'_>) -> Result<(FunctionStencil, RelocPa
                 let Ok(idx) = usize::try_from(index) else {
                     return Err(FormError::NoSuchTarget { at, target: index });
                 };
-                let slot = remap.get_mut(idx).ok_or(FormError::NoSuchTarget { at, target: index })?;
+                let slot =
+                    remap.get_mut(idx).ok_or(FormError::NoSuchTarget { at, target: index })?;
                 if *slot != LOCAL_OWN_CODE {
                     return Ok(*slot);
                 }
@@ -179,7 +186,9 @@ pub fn extract_stencil(view: RecordView<'_>) -> Result<(FunctionStencil, RelocPa
                 *slot = local_idx;
                 let target = view.target(idx);
                 let name = if target.space.is_outside() {
-                    let text = view.name(target.symbol).ok_or(FormError::NameMissing { symbol: target.symbol })?;
+                    let text = view
+                        .name(target.symbol)
+                        .ok_or(FormError::NameMissing { symbol: target.symbol })?;
                     Some(String::from(text))
                 } else {
                     None
@@ -193,7 +202,12 @@ pub fn extract_stencil(view: RecordView<'_>) -> Result<(FunctionStencil, RelocPa
     for i in 0..n_relocs {
         let r = view.reloc(i);
         let local_target_idx = intern_target(r.at, r.target)?;
-        stencil.relocs.push(RelocSlot { offset: r.at, kind: r.kind, local_target_idx, addend: r.addend });
+        stencil.relocs.push(RelocSlot {
+            offset: r.at,
+            kind: r.kind,
+            local_target_idx,
+            addend: r.addend,
+        });
     }
     for i in 0..n_words {
         let w = view.word(i);
@@ -211,7 +225,11 @@ pub fn extract_stencil(view: RecordView<'_>) -> Result<(FunctionStencil, RelocPa
 
 #[inline]
 fn normalize_stream_target<I: Copy + Eq + TryFrom<u32>>(
-    remap: &mut [I], next: &mut u32, raw: u32, own_code: I, own_relro: I,
+    remap: &mut [I],
+    next: &mut u32,
+    raw: u32,
+    own_code: I,
+    own_relro: I,
 ) -> Option<I> {
     match raw {
         OWN_CODE => Some(own_code),
@@ -242,7 +260,8 @@ pub fn stencil_digest(view: RecordView<'_>) -> StencilDigest {
         let mut next = 0u32;
         digest_with_remap(view, STENCIL_DIGEST_DOMAIN, |raw| {
             normalize_stream_target(remap, &mut next, raw, LOCAL_OWN_CODE, LOCAL_OWN_RELRO)
-                .map(u16::to_le_bytes).ok_or(())
+                .map(u16::to_le_bytes)
+                .ok_or(())
         })
     };
     if targets <= 1024 {
@@ -260,10 +279,13 @@ pub fn stencil_digest(view: RecordView<'_>) -> StencilDigest {
     // distinguish sharing patterns, so use the full wire ID space in a separate domain.
     let mut remap = Vec::from_iter(core::iter::repeat_n(OWN_CODE, targets));
     let mut next = 0u32;
-    if let Ok(digest) = digest_with_remap(view, "blaze-tier function stencil digest wide 1", |raw| {
-        normalize_stream_target(remap.as_mut_slice(), &mut next, raw, OWN_CODE, OWN_RELRO)
-            .map(u32::to_le_bytes).ok_or(())
-    }) {
+    if let Ok(digest) =
+        digest_with_remap(view, "blaze-tier function stencil digest wide 1", |raw| {
+            normalize_stream_target(remap.as_mut_slice(), &mut next, raw, OWN_CODE, OWN_RELRO)
+                .map(u32::to_le_bytes)
+                .ok_or(())
+        })
+    {
         return digest;
     }
     // A validated record has at most one ID per non-sentinel wire index.
@@ -340,17 +362,16 @@ pub fn is_clean_zero_cow_text(view: RecordView<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use blaze_code::record::{
-        PositionField, PositionPart, PositionRow, Space, Symbol, Target,
-    };
-
+    use blaze_code::record::{PositionField, PositionPart, PositionRow, Space, Symbol, Target};
 
     use super::{
         FormError, LOCAL_OWN_RELRO, Reloc, RelocKind, extract_stencil, is_clean_zero_cow_reloc,
         is_clean_zero_cow_text, stencil_digest,
     };
+    use crate::record::{
+        BasicDeclares, Emitted, OUTERMOST, Position, declare, encoded, read, seal,
+    };
     use crate::tests::must_ok;
-    use crate::record::{BasicDeclares, Emitted, Position, OUTERMOST, declare, encoded, read, seal};
 
     const ADRP_X16: u32 = 0x9000_0010;
     const LDR_X16: u32 = 0xF940_0210;
@@ -372,10 +393,29 @@ mod tests {
                 e.code.extend_from_slice(&w.to_le_bytes());
             }
             let t_out = e.outside(first_outside);
-            let t_fn = e.target(Target { space: Space::Func, symbol: Symbol::of_name(second_func) });
-            e.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: t_out, addend: 0 });
-            e.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t_out, addend: 0 });
-            e.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: t_fn, addend: 0 });
+            let t_fn =
+                e.target(Target { space: Space::Func, symbol: Symbol::of_name(second_func) });
+            e.relocs.push(Reloc {
+                at: 0,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target: t_out,
+                addend: 0,
+            });
+            e.relocs.push(Reloc {
+                at: 4,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target: t_out,
+                addend: 0,
+            });
+            e.relocs.push(Reloc {
+                at: 12,
+                in_relro: false,
+                kind: RelocKind::Branch26,
+                target: t_fn,
+                addend: 0,
+            });
             // Different source positions must be stripped from StencilDigest.
             e.positions.push(Position { at: 0, frame: OUTERMOST, span_lo: 0, span_hi });
             must_ok(declare(&mut e, &BasicDeclares));
@@ -386,7 +426,6 @@ mod tests {
 
     #[test]
     fn internal_target_does_not_inherit_an_outside_name_for_the_same_symbol() {
-
         let code = [ADRP_X16, LDR_X16, BLR_X16, BL, RET];
         let bytes = build_record_calling(&code, "same", "same", 1);
         let view = must_ok(read(bytes.as_slice()));
@@ -397,7 +436,6 @@ mod tests {
 
     #[test]
     fn first_unrepresentable_target_does_not_alias_last_local_slot() {
-
         let digest = |reuse_last: bool| {
             let mut e = Emitted::new();
             let limit = u32::from(LOCAL_OWN_RELRO);
@@ -408,11 +446,19 @@ mod tests {
                 if i == limit {
                     e.relro.extend_from_slice(&[0u8; 8]);
                     e.words.push(blaze_code::record::Word {
-                        at: 0, target: if reuse_last { target - 1 } else { target }, addend: 0,
+                        at: 0,
+                        target: if reuse_last { target - 1 } else { target },
+                        addend: 0,
                     });
                 } else {
                     e.code.extend_from_slice(&BL.to_le_bytes());
-                    e.relocs.push(Reloc { at: i * 4, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 });
+                    e.relocs.push(Reloc {
+                        at: i * 4,
+                        in_relro: false,
+                        kind: RelocKind::Branch26,
+                        target,
+                        addend: 0,
+                    });
                 }
             }
             must_ok(declare(&mut e, &BasicDeclares));
@@ -439,7 +485,13 @@ mod tests {
                 symbol[..4].copy_from_slice(&i.min(1024).to_le_bytes());
                 let target = e.target(Target { space: Space::Func, symbol: Symbol(symbol) });
                 e.code.extend_from_slice(&BL.to_le_bytes());
-                e.relocs.push(Reloc { at: i * 4, in_relro: false, kind: RelocKind::Branch26, target, addend: 0 });
+                e.relocs.push(Reloc {
+                    at: i * 4,
+                    in_relro: false,
+                    kind: RelocKind::Branch26,
+                    target,
+                    addend: 0,
+                });
             }
             must_ok(declare(&mut e, &BasicDeclares));
             let bytes = encoded(&must_ok(seal(e)));
@@ -454,7 +506,6 @@ mod tests {
 
     #[test]
     fn identical_text_calling_different_external_symbols_shares_stencil_digest() {
-
         let code_a = [ADRP_X16, LDR_X16, BLR_X16, BL, MOV_W0_1, RET];
         let code_b = [ADRP_X16, LDR_X16, BLR_X16, BL, MOV_W0_2, RET];
 
@@ -470,14 +521,27 @@ mod tests {
         let digest_b = { stencil_digest(view_b) };
         let digest_diff = { stencil_digest(view_diff) };
 
-        assert_eq!(digest_a, digest_b, "identical code with distinct callees must share StencilDigest");
-        assert_ne!(digest_a, digest_diff, "different machine code must produce distinct StencilDigest");
+        assert_eq!(
+            digest_a, digest_b,
+            "identical code with distinct callees must share StencilDigest"
+        );
+        assert_ne!(
+            digest_a, digest_diff,
+            "different machine code must produce distinct StencilDigest"
+        );
 
         let (stencil_a, params_a) = { must_ok(extract_stencil(view_a)) };
         let (stencil_b, params_b) = { must_ok(extract_stencil(view_b)) };
 
-        assert_eq!(stencil_a, stencil_b, "extracted FunctionStencils must be byte-for-byte identical");
-        assert_eq!(stencil_a.digest(), digest_a, "FunctionStencil::digest must match stencil_digest");
+        assert_eq!(
+            stencil_a, stencil_b,
+            "extracted FunctionStencils must be byte-for-byte identical"
+        );
+        assert_eq!(
+            stencil_a.digest(),
+            digest_a,
+            "FunctionStencil::digest must match stencil_digest"
+        );
         assert_eq!(stencil_b.digest(), digest_b);
         assert_ne!(params_a, params_b, "RelocParams must keep distinct concrete bindings");
 
@@ -485,8 +549,14 @@ mod tests {
         assert_eq!(params_b.targets.len(), 2);
         assert_eq!(params_a.targets[0].name.as_deref(), Some("foo_a"));
         assert_eq!(params_b.targets[0].name.as_deref(), Some("foo_b"));
-        assert_eq!(params_a.targets[1].target, Target { space: Space::Func, symbol: Symbol::of_name("helper_a") });
-        assert_eq!(params_b.targets[1].target, Target { space: Space::Func, symbol: Symbol::of_name("helper_b") });
+        assert_eq!(
+            params_a.targets[1].target,
+            Target { space: Space::Func, symbol: Symbol::of_name("helper_a") }
+        );
+        assert_eq!(
+            params_b.targets[1].target,
+            Target { space: Space::Func, symbol: Symbol::of_name("helper_b") }
+        );
         // Normalized first-appearance local target indices: GOT pair -> 0, Branch26 -> 1.
         assert_eq!(stencil_a.relocs.len(), 3);
         assert_eq!(stencil_a.relocs[0].local_target_idx, 0);
@@ -496,7 +566,6 @@ mod tests {
 
     #[test]
     fn zero_cow_text_hygiene_accepts_pc_rel_and_got_and_rejects_in_text_mutations() {
-
         let code = [ADRP_X16, LDR_X16, BLR_X16, BL, MOV_W0_1, RET];
         let clean_bytes = build_record_calling(&code, "foo_a", "helper_a", 10);
         let clean_view = must_ok(read(clean_bytes.as_slice()));

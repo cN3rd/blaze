@@ -140,7 +140,13 @@ impl PhaseProgress {
         elapsed_ms: 0,
     };
 
-    pub(crate) fn new(name: &str, state: PhaseState, done: u32, total: u32, elapsed_ms: u64) -> Self {
+    pub(crate) fn new(
+        name: &str,
+        state: PhaseState,
+        done: u32,
+        total: u32,
+        elapsed_ms: u64,
+    ) -> Self {
         Self { name: FixedStr::new(name), state, done, total, elapsed_ms }
     }
 }
@@ -158,7 +164,6 @@ pub(crate) enum WaitReason {
     #[default]
     None,
 }
-
 
 /// Progress or frontier wait state of one crate in the left pane.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -181,7 +186,13 @@ impl CrateProgress {
         wait: WaitReason::None,
     };
 
-    pub(crate) fn active(name: &str, done: u32, total: u32, elapsed_ms: u64, active_workers: u16) -> Self {
+    pub(crate) fn active(
+        name: &str,
+        done: u32,
+        total: u32,
+        elapsed_ms: u64,
+        active_workers: u16,
+    ) -> Self {
         Self {
             name: FixedStr::new(name),
             done,
@@ -241,7 +252,8 @@ pub(crate) struct SlowItem {
 }
 
 impl SlowItem {
-    pub(crate) const EMPTY: Self = Self { kind: WorkKind::Blaze, label: FixedStr::EMPTY, elapsed_ms: 0 };
+    pub(crate) const EMPTY: Self =
+        Self { kind: WorkKind::Blaze, label: FixedStr::EMPTY, elapsed_ms: 0 };
 
     pub(crate) fn new(kind: WorkKind, label: &str, elapsed_ms: u64) -> Self {
         Self { kind, label: FixedStr::new(label), elapsed_ms }
@@ -416,10 +428,7 @@ pub(crate) struct CoreUtilization {
 
 impl CoreUtilization {
     /// Empty snapshot with no readings.
-    pub(crate) const EMPTY: Self = Self {
-        worker_busy_pct: [0; MAX_WORKERS],
-        worker_slot_count: 0,
-    };
+    pub(crate) const EMPTY: Self = Self { worker_busy_pct: [0; MAX_WORKERS], worker_slot_count: 0 };
 
     #[cfg(not(test))]
     /// Builds a snapshot populated from Blaze's per-worker-slot busy percentages (`0..=100`).
@@ -524,7 +533,6 @@ pub(crate) struct WorkerDutyTracker {
 impl WorkerDutyTracker {
     pub(crate) const EMPTY: Self = Self { history: [0; MAX_WORKERS], slot_count: 0, samples: 0 };
 
-
     fn record_slots(&mut self, count: usize, busy: impl Fn(usize) -> bool) {
         if count == 0 {
             return;
@@ -593,7 +601,6 @@ pub(crate) enum WorkKind {
 }
 
 impl WorkKind {
-
     /// Fixed index in `0..WORK_KINDS`.
     pub(crate) const fn index(self) -> usize {
         match self {

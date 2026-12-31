@@ -53,7 +53,9 @@ pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::CompileInLoop;
 
@@ -86,16 +88,25 @@ mod tests {
     #[test]
     fn flags_pattern_compilation_inside_all_loop_kinds() {
         assert!(
-            found(R, "fn f(xs: &[&str]) { for s in xs { let p = Pattern::new(\"foo*\"); let _ = p.matches(s); } }", FILE)
-                == [("compile-in-loop", "Pattern::new")]
+            found(
+                R,
+                "fn f(xs: &[&str]) { for s in xs { let p = Pattern::new(\"foo*\"); let _ = p.matches(s); } }",
+                FILE
+            ) == [("compile-in-loop", "Pattern::new")]
         );
         assert!(
-            found(R, "fn f(xs: &[&str], a: Alloc<'_>) { for s in xs { let _ = bstd::glob::Pattern::new_in(\"a*\", a); } }", FILE)
-                == [("compile-in-loop", "bstd::glob::Pattern::new_in")]
+            found(
+                R,
+                "fn f(xs: &[&str], a: Alloc<'_>) { for s in xs { let _ = bstd::glob::Pattern::new_in(\"a*\", a); } }",
+                FILE
+            ) == [("compile-in-loop", "bstd::glob::Pattern::new_in")]
         );
         assert!(
-            found(R, "fn f(xs: &[&str]) { while next() { let _ = regex::Regex::new(\"[a-z]+\"); } }", FILE)
-                == [("compile-in-loop", "regex::Regex::new")]
+            found(
+                R,
+                "fn f(xs: &[&str]) { while next() { let _ = regex::Regex::new(\"[a-z]+\"); } }",
+                FILE
+            ) == [("compile-in-loop", "regex::Regex::new")]
         );
         assert!(
             found(R, "fn f() { loop { let _ = RegexSet::new([\"a\", \"b\"]); break; } }", FILE)
@@ -106,12 +117,18 @@ mod tests {
                 == [("compile-in-loop", "Glob::new")]
         );
         assert!(
-            found(R, "fn f(xs: &[&[u8]]) { for b in xs { let _ = memmem::Finder::new(b\"needle\").find(b); } }", FILE)
-                == [("compile-in-loop", "memmem::Finder::new")]
+            found(
+                R,
+                "fn f(xs: &[&[u8]]) { for b in xs { let _ = memmem::Finder::new(b\"needle\").find(b); } }",
+                FILE
+            ) == [("compile-in-loop", "memmem::Finder::new")]
         );
         assert!(
-            found(R, "fn f(xs: &[&str]) { for _ in xs { let _ = AhoCorasick::new([\"foo\", \"bar\"]); } }", FILE)
-                == [("compile-in-loop", "AhoCorasick::new")]
+            found(
+                R,
+                "fn f(xs: &[&str]) { for _ in xs { let _ = AhoCorasick::new([\"foo\", \"bar\"]); } }",
+                FILE
+            ) == [("compile-in-loop", "AhoCorasick::new")]
         );
 
         let src = "fn f(xs: &[&str]) { for _ in xs { let _ = Regex::new(\"[0-9]+\"); } }";
@@ -157,6 +174,13 @@ mod tests {
 
         let partial = "fn f(xs: &[&str]) { for _ in xs { #[allow(blaze::compile_in_loop)] let _ = Regex::new(\"a\"); let _ = Glob::new(\"b\"); } }";
         assert!(found(R, partial, FILE) == [("compile-in-loop", "Glob::new")]);
-        assert!(found(R, "fn f() { loop { let _ = Regex::new(\"a\"); break; } }", Scope::file(TestBits::CFG, false, false)).is_empty());
+        assert!(
+            found(
+                R,
+                "fn f() { loop { let _ = Regex::new(\"a\"); break; } }",
+                Scope::file(TestBits::CFG, false, false)
+            )
+            .is_empty()
+        );
     }
 }

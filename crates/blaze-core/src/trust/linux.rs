@@ -33,7 +33,10 @@ pub(crate) const DIR: &str = "/etc/ssl/certs";
 const MOST_ENTRIES: usize = 100_000;
 
 /// The roots of `places`, or of the standard places when neither is set.
-pub(crate) fn roots<A: Allocator + Clone>(places: Places<'_>, alloc: A) -> Result<Roots<A>, TrustError> {
+pub(crate) fn roots<A: Allocator + Clone>(
+    places: Places<'_>,
+    alloc: A,
+) -> Result<Roots<A>, TrustError> {
     // The asker's allocator holds the roots and is the scratch of each file read.
     let mut roots = Roots::new_in(alloc.clone());
     let alloc = &alloc;

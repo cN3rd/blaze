@@ -38,7 +38,10 @@ pub(crate) struct ModuleMissing {
 pub(crate) fn findings(c: &CrateNames<'_>) -> std::vec::Vec<ModuleMissing> {
     let mut own = std::vec::Vec::new();
     let mut push = |rule: u16, at: Loc, places: [&str; 2]| {
-        let Some(file) = c.files.get(usize::try_from(at.file).unwrap_or(usize::MAX)).copied() else { return };
+        let Some(file) = c.files.get(usize::try_from(at.file).unwrap_or(usize::MAX)).copied()
+        else {
+            return;
+        };
         if !file.path.starts_with("/0/") {
             return;
         }
@@ -52,7 +55,9 @@ pub(crate) fn findings(c: &CrateNames<'_>) -> std::vec::Vec<ModuleMissing> {
                 let entry = item.range.of(file.text);
                 range = match item.name {
                     Some(name) => {
-                        let head = entry.get(..usize::try_from(name.start).unwrap_or(usize::MAX)).map_or("", str::trim_end);
+                        let head = entry
+                            .get(..usize::try_from(name.start).unwrap_or(usize::MAX))
+                            .map_or("", str::trim_end);
                         let start = match head.strip_suffix("mod") {
                             // The prefix cannot exceed name.start bytes.
                             Some(before) => u32::try_from(before.len()).unwrap_or(u32::MAX),
@@ -84,14 +89,22 @@ pub(crate) fn findings(c: &CrateNames<'_>) -> std::vec::Vec<ModuleMissing> {
     };
     for note in c.tree.notes.iter() {
         let (rule, at, places): (u16, _, [&str; 2]) = match note {
-            WalkNote::AmbiguousFiles { at, first, second, .. } => {
-                (blaze_drive::task::MODULE_FILE_AMBIGUOUS_RULE, *at, [first.as_str(), second.as_str()])
+            WalkNote::AmbiguousFiles { at, first, second, .. } => (
+                blaze_drive::task::MODULE_FILE_AMBIGUOUS_RULE,
+                *at,
+                [first.as_str(), second.as_str()],
+            ),
+            WalkNote::NeitherFile { at, rs, mod_rs, .. } => {
+                (blaze_drive::task::MODULE_FILE_MISSING_RULE, *at, [rs.as_str(), mod_rs.as_str()])
             }
-            WalkNote::NeitherFile { at, rs, mod_rs, .. } => (blaze_drive::task::MODULE_FILE_MISSING_RULE, *at, [rs.as_str(), mod_rs.as_str()]),
-            WalkNote::PathFileNotFound { at, path } => (blaze_drive::task::PATH_FILE_MISSING_RULE, *at, [path.as_str(), ""]),
+            WalkNote::PathFileNotFound { at, path } => {
+                (blaze_drive::task::PATH_FILE_MISSING_RULE, *at, [path.as_str(), ""])
+            }
             WalkNote::UnstableCfgVersion { at } => (CFG_VER_GATE_RULE, *at, ["", ""]),
             // Not a missing file or feature-gate error: the walk's own limits and choices, each its own matter.
-            WalkNote::BothFiles { .. } | WalkNote::TooManyModules { .. } | WalkNote::PathValueRefused { .. } => continue,
+            WalkNote::BothFiles { .. }
+            | WalkNote::TooManyModules { .. }
+            | WalkNote::PathValueRefused { .. } => continue,
         };
         push(rule, at, places);
     }
@@ -107,12 +120,18 @@ pub(crate) fn findings(c: &CrateNames<'_>) -> std::vec::Vec<ModuleMissing> {
             } => {
                 push(blaze_drive::task::MODULE_FILE_AMBIGUOUS_RULE, *at, [first, second]);
             }
-            NamesNote::Lower(_) | NamesNote::Root(_) | NamesNote::PreludeImportOutsideRoot { .. }
-            | NamesNote::DeclsRecord { .. } | NamesNote::Expand { .. } | NamesNote::ExternDropped { .. }
+            NamesNote::Lower(_)
+            | NamesNote::Root(_)
+            | NamesNote::PreludeImportOutsideRoot { .. }
+            | NamesNote::DeclsRecord { .. }
+            | NamesNote::Expand { .. }
+            | NamesNote::ExternDropped { .. }
             | NamesNote::Made { .. } => {}
         }
     }
-    own.sort_unstable_by(|a, b| (a.rule, &a.message[..], a.at).cmp(&(b.rule, &b.message[..], b.at)));
+    own.sort_unstable_by(|a, b| {
+        (a.rule, &a.message[..], a.at).cmp(&(b.rule, &b.message[..], b.at))
+    });
     own.dedup_by(|a, b| a.rule == b.rule && a.at == b.at && a.message[..] == b.message[..]);
     own
 }
@@ -147,11 +166,16 @@ mod tests {
             features: &[],
             cfg: &[],
             deps: &[],
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
             script: None,
         };
         let storage = blaze_scope::resolve::ScopeStorage::default();
-        let names = resolve_crates(&[input], Sysroot::default(), &texts, &Serial, &storage).expect("resolves");
+        let names = resolve_crates(&[input], Sysroot::default(), &texts, &Serial, &storage)
+            .expect("resolves");
         let mut out = std::vec::Vec::new();
         for f in findings(names.krate(0)) {
             out.push((f.rule, f.at, f.message));
@@ -162,31 +186,53 @@ mod tests {
     #[test]
     fn ungated_cfg_version_on_mod_and_item_surfaces_e0658() {
         // 1. Ungated `#[cfg(version("1.76"))] mod m;` (walk note) MUST surface E0658, not silently drop `mod m`.
-        let on_mod = run_findings(&[("/0/src/lib.rs", "#![no_core]\n#[cfg(version(\"1.76\"))]\nmod m;\n")]);
-        assert_eq!(on_mod.len(), 1, "expected 1 E0658 finding for ungated cfg(version) on mod, got {on_mod:?}");
+        let on_mod =
+            run_findings(&[("/0/src/lib.rs", "#![no_core]\n#[cfg(version(\"1.76\"))]\nmod m;\n")]);
+        assert_eq!(
+            on_mod.len(),
+            1,
+            "expected 1 E0658 finding for ungated cfg(version) on mod, got {on_mod:?}"
+        );
         assert_eq!(on_mod[0].0, CFG_VER_GATE_RULE);
         let (place, words) = crate::names::place_pieces(&on_mod[0].2).expect("valid place_pieces");
         assert_eq!(place.map(|(p, _, _)| p), Some("src/lib.rs"));
         assert!(words.is_empty());
 
         // 2. Ungated `#[cfg(version("1.76"))] pub struct S;` (lower note) surfaces E0658.
-        let on_item = run_findings(&[("/0/src/lib.rs", "#![no_core]\n#[cfg(version(\"1.76\"))]\npub struct S;\n")]);
-        assert_eq!(on_item.len(), 1, "expected 1 E0658 finding for ungated cfg(version) on item, got {on_item:?}");
+        let on_item = run_findings(&[(
+            "/0/src/lib.rs",
+            "#![no_core]\n#[cfg(version(\"1.76\"))]\npub struct S;\n",
+        )]);
+        assert_eq!(
+            on_item.len(),
+            1,
+            "expected 1 E0658 finding for ungated cfg(version) on item, got {on_item:?}"
+        );
         assert_eq!(on_item[0].0, CFG_VER_GATE_RULE);
         let (place, words) = crate::names::place_pieces(&on_item[0].2).expect("valid place_pieces");
         assert_eq!(place.map(|(p, _, _)| p), Some("src/lib.rs"));
         assert!(words.is_empty());
 
         // 3. Ungated file-level `#![cfg(version("1.76"))]` deduplicates walk+lower notes to 1 E0658 finding.
-        let on_file = run_findings(&[("/0/src/lib.rs", "#![no_core]\n#![cfg(version(\"1.76\"))]\npub struct S;\n")]);
-        assert_eq!(on_file.len(), 1, "expected 1 deduplicated E0658 finding for ungated crate cfg(version), got {on_file:?}");
+        let on_file = run_findings(&[(
+            "/0/src/lib.rs",
+            "#![no_core]\n#![cfg(version(\"1.76\"))]\npub struct S;\n",
+        )]);
+        assert_eq!(
+            on_file.len(),
+            1,
+            "expected 1 deduplicated E0658 finding for ungated crate cfg(version), got {on_file:?}"
+        );
         assert_eq!(on_file[0].0, CFG_VER_GATE_RULE);
         let (_, words) = crate::names::place_pieces(&on_file[0].2).expect("valid place_pieces");
         assert!(words.is_empty());
 
         // 4. With `#![feature(cfg_version)]` (even AFTER `#![cfg(version("1.76"))]`) or inside disabled outer cfg: 0 findings.
         let gated_ok = run_findings(&[
-            ("/0/src/lib.rs", "#![no_core]\n#![cfg(version(\"1.76\"))]\n#![feature(cfg_version)]\n#[cfg(version(\"1.76\"))]\nmod m;\n"),
+            (
+                "/0/src/lib.rs",
+                "#![no_core]\n#![cfg(version(\"1.76\"))]\n#![feature(cfg_version)]\n#[cfg(version(\"1.76\"))]\nmod m;\n",
+            ),
             ("/0/src/m.rs", "pub struct Ok;\n"),
         ]);
         assert!(gated_ok.is_empty(), "enabled cfg_version must emit 0 findings, got {gated_ok:?}");
@@ -195,6 +241,9 @@ mod tests {
             "/0/src/lib.rs",
             "#![no_core]\n#[cfg(rust_nightly)]\nmod nightly {\n    #[cfg(version(\"1.76\"))]\n    pub struct Inner;\n}\n",
         )]);
-        assert!(disabled_outer.is_empty(), "disabled outer cfg must emit 0 findings, got {disabled_outer:?}");
+        assert!(
+            disabled_outer.is_empty(),
+            "disabled outer cfg must emit 0 findings, got {disabled_outer:?}"
+        );
     }
 }

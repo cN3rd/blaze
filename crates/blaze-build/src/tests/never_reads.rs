@@ -15,7 +15,9 @@
 //! (`Repr::None`), while nothing had ended the block, so the coercion to `Result` asked a
 //! scalar of a live `V::None`.
 
-use super::{BodyBuf, Expr, I32, IntSuffix, IntTy, Lit, Mutbl, PNode, Pat, Stmt, TestWorld, Val, build, one};
+use super::{
+    BodyBuf, Expr, I32, IntSuffix, IntTy, Lit, Mutbl, PNode, Pat, Stmt, TestWorld, Val, build, one,
+};
 
 /// `fn fmt(p: &!) -> i32 { *p }`, the shape of core's `impl Debug for !`. The rule, from the
 /// pinned library's own source (library/core/src/primitive_docs.rs, the `!` type): "`!`
@@ -36,7 +38,7 @@ fn a_read_of_never_coerced_ends_the_block() {
     w.func(1, "fmt", &[r_never], I32);
     let mut b = BodyBuf::new();
     let p = b.bind("p");
-    { 
+    {
         b.params.push(p);
     }
     let p_e = b.local(p);
@@ -58,7 +60,7 @@ fn dead_wide_ref_reborrow_preserves_none_instead_of_thin_scalar() {
     w.func(1, "dead_wide_reborrow", &[PNode::Bool], I32);
     let mut b = BodyBuf::new();
     let c = b.bind("c");
-    { 
+    {
         b.params.push(c);
     }
 
@@ -70,7 +72,7 @@ fn dead_wide_ref_reborrow_preserves_none_instead_of_thin_scalar() {
     // Dead code: `let s: &str = if c { "hi" } else { return 0 };`
     let c_e = b.local(c);
     let hi = b.e(Expr::Lit(Lit::Str));
-    { 
+    {
         b.strs.push((hi, "hi"));
     }
     let zero = b.int(0, Some(IntSuffix::Int(IntTy::I32)));
@@ -85,10 +87,12 @@ fn dead_wide_ref_reborrow_preserves_none_instead_of_thin_scalar() {
     let s_e = b.local(s_pat);
     let deref_s = b.e(Expr::Unary { op: blaze_typeck::UnOp::Deref, operand: s_e });
     let reborrow_s = b.e(Expr::Ref { mutbl: Mutbl::Not, operand: deref_s });
-    let s3 = Stmt::Let { pat: b.pat(Pat::Wild), ty: Some(ref_str), init: Some(reborrow_s), else_: None };
+    let s3 =
+        Stmt::Let { pat: b.pat(Pat::Wild), ty: Some(ref_str), init: Some(reborrow_s), else_: None };
 
     let tail = b.int(0, Some(IntSuffix::Int(IntTy::I32)));
     let root = b.block(&[s1, s2, s3], Some(tail));
-    let built = build(&w, &b, root).unwrap_or_else(|e| panic!("dead wide-ref reborrow failed to build: {e}"));
+    let built = build(&w, &b, root)
+        .unwrap_or_else(|e| panic!("dead wide-ref reborrow failed to build: {e}"));
     assert_eq!(one(&built, &[Val::Int(1)]), 7);
 }

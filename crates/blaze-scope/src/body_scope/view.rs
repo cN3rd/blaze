@@ -7,12 +7,11 @@
 //! The record must be placed at a multiple of `blaze_format::ALIGN` (as the store places every
 //! record): each block's scope record is written at such an offset from the record's start.
 
-
 use core::fmt;
 
 use blaze_format::FormatError;
-use blaze_ids::id::ItemKey;
 use blaze_ids::ContentId;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{Binding, Namespace, ScopeView};
 
 use super::{BODY_SCOPE_VERSION, BodyScope, MAGIC};
@@ -45,15 +44,36 @@ pub enum BodyScopeReadError {
 impl fmt::Display for BodyScopeReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BodyScopeReadError::Magic => write!(f, "a body scope record (D189): the bytes are no body scope record"),
-            BodyScopeReadError::Version { found } => write!(f, "a body scope record (D189): version {found}, this blaze reads {BODY_SCOPE_VERSION}"),
-            BodyScopeReadError::Short { at } => write!(f, "a body scope record (D189): it ends inside the field at byte {at}"),
-            BodyScopeReadError::Text { at } => write!(f, "a body scope record (D189): invalid UTF-8 in a name at byte {at}"),
-            BodyScopeReadError::Order { at } => write!(f, "a body scope record (D189): block {at} is out of order"),
-            BodyScopeReadError::Origin { module } => write!(f, "a body scope record (D189): invalid block origin for {module:?}"),
-            BodyScopeReadError::ScopeModule { module, found } => write!(f, "a body scope record (D189): block {module:?} holds the scope of {found:?}"),
-            BodyScopeReadError::Scope { module, error } => write!(f, "a body scope record (D189): block {module:?}'s scope does not read: {error:?}"),
-            BodyScopeReadError::Trailing { at } => write!(f, "a body scope record (D189): bytes are left from byte {at}"),
+            BodyScopeReadError::Magic => {
+                write!(f, "a body scope record (D189): the bytes are no body scope record")
+            }
+            BodyScopeReadError::Version { found } => write!(
+                f,
+                "a body scope record (D189): version {found}, this blaze reads {BODY_SCOPE_VERSION}"
+            ),
+            BodyScopeReadError::Short { at } => {
+                write!(f, "a body scope record (D189): it ends inside the field at byte {at}")
+            }
+            BodyScopeReadError::Text { at } => {
+                write!(f, "a body scope record (D189): invalid UTF-8 in a name at byte {at}")
+            }
+            BodyScopeReadError::Order { at } => {
+                write!(f, "a body scope record (D189): block {at} is out of order")
+            }
+            BodyScopeReadError::Origin { module } => {
+                write!(f, "a body scope record (D189): invalid block origin for {module:?}")
+            }
+            BodyScopeReadError::ScopeModule { module, found } => write!(
+                f,
+                "a body scope record (D189): block {module:?} holds the scope of {found:?}"
+            ),
+            BodyScopeReadError::Scope { module, error } => write!(
+                f,
+                "a body scope record (D189): block {module:?}'s scope does not read: {error:?}"
+            ),
+            BodyScopeReadError::Trailing { at } => {
+                write!(f, "a body scope record (D189): bytes are left from byte {at}")
+            }
         }
     }
 }
@@ -116,13 +136,17 @@ impl<'a> Cursor<'a> {
     fn count(&mut self) -> Result<usize, BodyScopeReadError> {
         let at = self.at;
         let n = u64::from_le_bytes(self.array::<8>()?);
-        usize::try_from(n).ok().filter(|n| *n <= self.bytes.len() - self.at).ok_or(BodyScopeReadError::Short { at })
+        usize::try_from(n)
+            .ok()
+            .filter(|n| *n <= self.bytes.len() - self.at)
+            .ok_or(BodyScopeReadError::Short { at })
     }
 
     fn str(&mut self) -> Result<&'a str, BodyScopeReadError> {
         let len = self.count()?;
         let at = self.at;
-        core::str::from_utf8(self.take(len)?).map_err(|error| BodyScopeReadError::Text { at: at + error.valid_up_to() })
+        core::str::from_utf8(self.take(len)?)
+            .map_err(|error| BodyScopeReadError::Text { at: at + error.valid_up_to() })
     }
 }
 
@@ -166,7 +190,8 @@ impl<'a> BodyScopeView<'a> {
                 if !origin.is_block() {
                     return Err(BodyScopeReadError::Origin { module });
                 }
-                let index = u32::try_from(blocks.len()).map_err(|_| BodyScopeReadError::Order { at })?;
+                let index =
+                    u32::try_from(blocks.len()).map_err(|_| BodyScopeReadError::Order { at })?;
                 ordinals.push((ordinal, index));
             }
             let _parent = c.key()?;
@@ -180,7 +205,8 @@ impl<'a> BodyScopeView<'a> {
             let aligned = crate::names_record::padded_end(c.at)
                 .ok_or(BodyScopeReadError::Short { at: c.at })?;
             c.take(aligned - c.at)?;
-            let scope = ScopeView::read(c.take(len)?).map_err(|error| BodyScopeReadError::Scope { module, error })?;
+            let scope = ScopeView::read(c.take(len)?)
+                .map_err(|error| BodyScopeReadError::Scope { module, error })?;
             if scope.module() != module {
                 return Err(BodyScopeReadError::ScopeModule { module, found: scope.module() });
             }
@@ -204,7 +230,9 @@ impl<'a> BodyScopeView<'a> {
             if outermost.last().map_or(false, |&last| last >= block) {
                 return Err(BodyScopeReadError::Order { at });
             }
-            let i = blocks.binary_search_by_key(&block, |b| b.0).map_err(|_| BodyScopeReadError::Origin { module: block })?;
+            let i = blocks
+                .binary_search_by_key(&block, |b| b.0)
+                .map_err(|_| BodyScopeReadError::Origin { module: block })?;
             if !blocks.get(i).map_or(false, |b| b.2.is_block()) {
                 return Err(BodyScopeReadError::Origin { module: block });
             }
@@ -277,7 +305,12 @@ impl BodyScope<'_> {
                 }
             }
         }
-        let impls_equal = self.impls.len() == view.impls.len() && self.impls.iter().zip(view.impls.iter()).all(|(a, b)| a.key == b.key && a.module == b.module && a.header == b.header);
+        let impls_equal = self.impls.len() == view.impls.len()
+            && self
+                .impls
+                .iter()
+                .zip(view.impls.iter())
+                .all(|(a, b)| a.key == b.key && a.module == b.module && a.header == b.header);
         if !impls_equal {
             return Some(RoundTripDiff::Impls);
         }

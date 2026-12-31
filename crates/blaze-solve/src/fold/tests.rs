@@ -4,7 +4,6 @@
 //! `Cx` helpers and eval's and coherence's `import_pred`), so a census line says which rule
 //! gave the short list instead of only that one was short.
 
-
 use super::{Inst, Scratch, import};
 use crate::error::{Malformed, SolveError};
 use crate::facts::Portable;
@@ -38,9 +37,21 @@ fn param_refusal_names_its_caller() {
     }
 
     // Refused: no argument for `Param(0)`; the refusal names this line.
-    let (caller, got) = (core::panic::Location::caller(), import(&mut tys, &mut s, p, Ty(0), Inst { args: &[], bound: &[] }));
-    let Err(SolveError::Malformed(Malformed::Param { index: 0, args: 0, at, goal: None, head: None })) = got else {
-        panic!("`Param(0)` with no arguments gave {got:?}, expected `Malformed::Param {{ index: 0, args: 0, .. }}`");
+    let (caller, got) = (
+        core::panic::Location::caller(),
+        import(&mut tys, &mut s, p, Ty(0), Inst { args: &[], bound: &[] }),
+    );
+    let Err(SolveError::Malformed(Malformed::Param {
+        index: 0,
+        args: 0,
+        at,
+        goal: None,
+        head: None,
+    })) = got
+    else {
+        panic!(
+            "`Param(0)` with no arguments gave {got:?}, expected `Malformed::Param {{ index: 0, args: 0, .. }}`"
+        );
     };
     assert_eq!(at.file(), caller.file(), "the refusal names {at}, not this test's call");
     assert_eq!(at.line(), caller.line(), "the refusal names {at}, not this test's call");
@@ -67,7 +78,8 @@ fn substitution_respects_nested_binders() -> Result<(), SolveError> {
         TyKind::FnPtr(List { start: 4, len: 4 }, FnPtrHeader::RUST),
         TyKind::Tuple(List { start: 8, len: 4 }),
     ];
-    let lists = [Ty(2), Ty(2), Ty(5), Ty(4), Ty(0), Ty(1), Ty(2), Ty(7), Ty(0), Ty(3), Ty(1), Ty(8)];
+    let lists =
+        [Ty(2), Ty(2), Ty(5), Ty(4), Ty(0), Ty(1), Ty(2), Ty(7), Ty(0), Ty(3), Ty(1), Ty(8)];
     let p = Portable { nodes: &nodes, lists: &lists };
     let outer = tys.mk(TyKind::Char)?;
     let local = tys.mk(TyKind::Bound(0, 0))?;
@@ -90,7 +102,8 @@ fn substitution_respects_nested_binders() -> Result<(), SolveError> {
     assert_eq!(applied, expected);
     // In the staged case the caller's free argument first enters the still-present binder.
     let free_under_binder = tys.mk(TyKind::Bound(2, 7))?;
-    let quantified = import(&mut tys, &mut scratch, p, root, Inst { args: &[free_under_binder], bound: &[] })?;
+    let quantified =
+        import(&mut tys, &mut scratch, p, root, Inst { args: &[free_under_binder], bound: &[] })?;
     assert_eq!(super::instantiate_bound(&mut tys, &mut scratch, quantified, outer_args)?, expected);
     Ok(())
 }
@@ -105,9 +118,9 @@ fn import_list_shares_memo_and_spills_past_eight() -> Result<(), SolveError> {
     let mut tys = TestTys::new();
     let mut scratch = Scratch::new();
     let nodes = [
-        TyKind::Param(0),                                   // 0: T
-        TyKind::Slice(Ty(0)),                               // 1: [T]
-        TyKind::RawPtr(Ty(1), crate::term::Mutbl::Not),     // 2: *const [T]
+        TyKind::Param(0),                               // 0: T
+        TyKind::Slice(Ty(0)),                           // 1: [T]
+        TyKind::RawPtr(Ty(1), crate::term::Mutbl::Not), // 2: *const [T]
     ];
     // 10-element list (> 8 inline buffer) repeating the same compound node `Ty(2)` and leaf `Ty(0)`.
     let lists = [Ty(2), Ty(0), Ty(2), Ty(1), Ty(2), Ty(0), Ty(2), Ty(1), Ty(2), Ty(0)];

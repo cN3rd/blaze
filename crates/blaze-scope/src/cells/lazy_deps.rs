@@ -34,11 +34,11 @@
 
 use core::cell::{Cell, RefCell};
 
-use blaze_format::FormatError;
-use hashbrown::HashMap;
-use blaze_ids::id::{CrateItemKey, ItemKey};
 use crate::resolve::ScopeStorage;
+use blaze_format::FormatError;
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{Edition, ScopeBuilder, ScopeView};
+use hashbrown::HashMap;
 
 use super::edit::{MemberRefusal, MemberRefusalOf, Members, OneGroup, OneGroupRefusal, Solved};
 use super::groups::{NameGroup, RecordError};
@@ -46,7 +46,9 @@ use super::lazy::{DemandError, Demanded, demand};
 use crate::crate_scope::Dep;
 use crate::graph::{CrateGraph, CrateId, Sysroot};
 use crate::prepares::Prepares;
-use crate::resolve::{Built, CrateInput, CrateNames, NamesError, SourceTexts, graph_of, resolve_one};
+use crate::resolve::{
+    Built, CrateInput, CrateNames, NamesError, SourceTexts, graph_of, resolve_one,
+};
 use crate::task::{MacroSrc, NamesPart, Par, Serial, Variant};
 use crate::tree_record::TreeRecord;
 use alloc::vec::Vec;
@@ -155,8 +157,13 @@ impl<'a> Held<'a> {
     }
 
     /// `tree` (a solve's `tree_record`) kept as the crate's record, its module keys read.
-    fn take_tree(&mut self, tree: &'a [u8], bump: &'a ScopeStorage<'a>) -> Result<(), NamesError<'a>> {
-        let record = TreeRecord::read(tree).map_err(|error| NamesError::TreeRecord { krate: self.name, error })?;
+    fn take_tree(
+        &mut self,
+        tree: &'a [u8],
+        bump: &'a ScopeStorage<'a>,
+    ) -> Result<(), NamesError<'a>> {
+        let record = TreeRecord::read(tree)
+            .map_err(|error| NamesError::TreeRecord { krate: self.name, error })?;
         let mut modules: Vec<_> = record.modules.iter().map(|m| m.key).collect();
         modules.sort_unstable();
         self.modules = bump.module_keys.push_get(modules);
@@ -165,13 +172,26 @@ impl<'a> Held<'a> {
     }
 
     /// The scopes of the groups `demanded` kept since the last call, from their records.
-    fn hold(&mut self, demanded: &Demanded, bump: &'a ScopeStorage<'a>) -> Result<(), OnDemandError<'a>> {
+    fn hold(
+        &mut self,
+        demanded: &Demanded,
+        bump: &'a ScopeStorage<'a>,
+    ) -> Result<(), OnDemandError<'a>> {
         for g in demanded.groups[self.groups_held..].iter() {
             for &m in g.members.iter() {
-                let bytes = g.scope_of(m).map_err(|error| OnDemandError::Record { krate: self.name, module: m, error })?;
+                let bytes = g.scope_of(m).map_err(|error| OnDemandError::Record {
+                    krate: self.name,
+                    module: m,
+                    error,
+                })?;
                 let bytes = crate::resolve::aligned(bytes, bump);
-                let view = ScopeView::read(bytes).map_err(|error| OnDemandError::Scope { krate: self.name, module: m, error })?;
-                let scope = bump.lazy_scopes.push_get(alloc::boxed::Box::new(ScopeBuilder::from(&view)));
+                let view = ScopeView::read(bytes).map_err(|error| OnDemandError::Scope {
+                    krate: self.name,
+                    module: m,
+                    error,
+                })?;
+                let scope =
+                    bump.lazy_scopes.push_get(alloc::boxed::Box::new(ScopeBuilder::from(&view)));
                 self.scopes.insert(m, scope);
             }
         }
@@ -182,7 +202,9 @@ impl<'a> Held<'a> {
     /// Of `modules`, those that are modules of the crate with no scope here yet.
     fn unsolved(&self, modules: &[ItemKey]) -> Vec<ItemKey> {
         let mut out = Vec::new();
-        out.extend(modules.iter().copied().filter(|&m| is_module_of(self.modules, &self.solves, m) && !self.scopes.contains_key(&m)));
+        out.extend(modules.iter().copied().filter(|&m| {
+            is_module_of(self.modules, &self.solves, m) && !self.scopes.contains_key(&m)
+        }));
         out
     }
 }
@@ -195,7 +217,11 @@ struct Sink {
 impl WantSink for Sink {
     fn want(&self, krate: u32, module: Option<ItemKey>, walk: bool) {
         let mut w = self.wants.lock();
-        let e = w.entry(krate).or_insert_with(|| Want { krate: (krate as usize), modules: Vec::new(), walk: false });
+        let e = w.entry(krate).or_insert_with(|| Want {
+            krate: (krate as usize),
+            modules: Vec::new(),
+            walk: false,
+        });
         e.walk |= walk;
         if let Some(m) = module {
             e.modules.push(m);
@@ -239,14 +265,34 @@ pub enum OnDemandError<'a> {
     /// from the crate's walk (rule 19), when it names one the walk holds; `source`: the path of
     /// the second item it names (a glob's source: a module's path, or for an enum the path of
     /// the module that declares it), likewise; `counts`: what the request did before it stopped.
-    Demand { krate: &'a str, path: Option<&'a str>, source: Option<&'a str>, error: DemandError<OneGroupRefusal<Refused<'a>>>, counts: OnDemandCounts<'a> },
+    Demand {
+        krate: &'a str,
+        path: Option<&'a str>,
+        source: Option<&'a str>,
+        error: DemandError<OneGroupRefusal<Refused<'a>>>,
+        counts: OnDemandCounts<'a>,
+    },
     /// A kept group's record did not give `module`'s scope.
-    Record { krate: &'a str, module: ItemKey, error: RecordError },
-    Scope { krate: &'a str, module: ItemKey, error: FormatError },
+    Record {
+        krate: &'a str,
+        module: ItemKey,
+        error: RecordError,
+    },
+    Scope {
+        krate: &'a str,
+        module: ItemKey,
+        error: FormatError,
+    },
     /// A crate's wants took more than `most` rounds (rule 18).
-    Rounds { krate: &'a str, most: usize },
+    Rounds {
+        krate: &'a str,
+        most: usize,
+    },
     /// Wants went `most` crates deep: past the crate count, a cycle the graph cannot have.
-    Depth { krate: &'a str, most: usize },
+    Depth {
+        krate: &'a str,
+        most: usize,
+    },
 }
 
 /// What [`names_on_demand`] answers.
@@ -296,7 +342,14 @@ impl<'a> OnDemandCounts<'a> {
             v.resize(n, 0usize);
             v
         };
-        OnDemandCounts { walks: zeros(), one_group_solves: zeros(), voided: zeros(), tree_reads: zeros(), tree_read_bytes: zeros(), names }
+        OnDemandCounts {
+            walks: zeros(),
+            one_group_solves: zeros(),
+            voided: zeros(),
+            tree_reads: zeros(),
+            tree_read_bytes: zeros(),
+            names,
+        }
     }
 }
 
@@ -307,8 +360,11 @@ impl core::fmt::Display for OnDemandCounts<'_> {
         let mut first = true;
         for k in 0..self.names.len() {
             let (Some(walks), Some(solves), Some(reads), Some(bytes), Some(voided)) = (
-                self.walks.get(k), self.one_group_solves.get(k), self.tree_reads.get(k),
-                self.tree_read_bytes.get(k), self.voided.get(k),
+                self.walks.get(k),
+                self.one_group_solves.get(k),
+                self.tree_reads.get(k),
+                self.tree_read_bytes.get(k),
+                self.voided.get(k),
             ) else {
                 return write!(f, "incomplete counters for crate {}", self.names[k]);
             };
@@ -324,7 +380,11 @@ impl core::fmt::Display for OnDemandCounts<'_> {
             let lo = u32::from_le_bytes([b0, b1, b2, b3]);
             let hi = u32::from_le_bytes([b4, b5, b6, b7]);
             let mb = (f64::from(hi) * 4_294_967_296.0 + f64::from(lo)) / 1e6;
-            write!(f, "{}: {solves} one-group ({voided} voided), {walks} walk(s), {reads} tree reads of {mb:.1} MB", self.names[k])?;
+            write!(
+                f,
+                "{}: {solves} one-group ({voided} voided), {walks} walk(s), {reads} tree reads of {mb:.1} MB",
+                self.names[k]
+            )?;
         }
         Ok(())
     }
@@ -378,13 +438,21 @@ struct Ctx<'c, 'a, S> {
 impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
     /// Crate `k` solved over what is held now (`members` alone when given), what it wanted
     /// (every crate drained), and whether it walked the tree again (counted in `walks`).
-    fn solve(&self, k: usize, members: Option<Members<'_>>) -> (Result<CrateNames<'a>, NamesError<'a>>, Vec<Want>, bool) {
+    fn solve(
+        &self,
+        k: usize,
+        members: Option<Members<'_>>,
+    ) -> (Result<CrateNames<'a>, NamesError<'a>>, Vec<Want>, bool) {
         let again = Cell::new(0usize);
         let tree_reads = Cell::new((0usize, 0usize));
         let par = OnDemandPar { members, again: &again, tree_reads: &tree_reads };
         let par = &par;
         let bump = self.bump;
-        let sink = alloc::sync::Arc::new(Sink { wants: parking_lot::Mutex::new(HashMap::with_hasher(foldhash::fast::FixedState::default())) });
+        let sink = alloc::sync::Arc::new(Sink {
+            wants: parking_lot::Mutex::new(HashMap::with_hasher(
+                foldhash::fast::FixedState::default(),
+            )),
+        });
         let roots = self.roots.borrow();
         let mut slots: Vec<Option<Dep<'a>>> = Vec::with_capacity(self.crates.len());
         // graph_of checked the crate count against MAX_GRAPH_CRATES.
@@ -397,7 +465,18 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
                 // This solve's frozen view of crate `i`.
                 let h = self.held[i].borrow();
                 let root = crate::task::root_key(h.key);
-                let l = LazyDep { name: h.name, key: h.key, root, edition: h.edition, proc_key: h.proc_key, krate, solves: h.solves.clone(), modules: h.modules, scopes: h.scopes.clone(), wants: sink.clone() };
+                let l = LazyDep {
+                    name: h.name,
+                    key: h.key,
+                    root,
+                    edition: h.edition,
+                    proc_key: h.proc_key,
+                    krate,
+                    solves: h.solves.clone(),
+                    modules: h.modules,
+                    scopes: h.scopes.clone(),
+                    wants: sink.clone(),
+                };
                 Some(Dep::Lazy(bump.lazy_deps.push_get(alloc::boxed::Box::new(l))))
             });
         }
@@ -410,11 +489,25 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
         };
         let id = CrateId(index);
         let r = match self.crates.get(k) {
-            Some(input) => resolve_one::<S, OnDemandPar<'_>>(&self.graph, input, id, k, &built, self.sources, par, &self.prepares, &kept, bump),
+            Some(input) => resolve_one::<S, OnDemandPar<'_>>(
+                &self.graph,
+                input,
+                id,
+                k,
+                &built,
+                self.sources,
+                par,
+                &self.prepares,
+                &kept,
+                bump,
+            ),
             None => Err(NamesError::NotResolved { krate: "" }),
         };
         let mut wants: Vec<Want> = Vec::new();
-        let taken = core::mem::replace(&mut *sink.wants.lock(), HashMap::with_hasher(foldhash::fast::FixedState::default()));
+        let taken = core::mem::replace(
+            &mut *sink.wants.lock(),
+            HashMap::with_hasher(foldhash::fast::FixedState::default()),
+        );
         for (_, mut w) in taken {
             w.modules.sort_unstable();
             w.modules.dedup();
@@ -454,7 +547,12 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
 
     /// Answers `want` in its crate: its walk, then its modules' groups on demand; what those
     /// solves want of other crates first, `depth` crates down.
-    fn satisfy(&self, demanded: &mut [Demanded], want: &Want, depth: usize) -> Result<(), OnDemandError<'a>> {
+    fn satisfy(
+        &self,
+        demanded: &mut [Demanded],
+        want: &Want,
+        depth: usize,
+    ) -> Result<(), OnDemandError<'a>> {
         struct Frame {
             want: Option<Want>,
             depth: usize,
@@ -474,7 +572,8 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
             }
             if !self.held[k].borrow().walked() {
                 // The crate's one walk: its tree, tables and tree record, no members.
-                let (r, mut wants, _) = self.solve(k, Some(Members { members: &[], records: &demanded[k], tree: None }));
+                let (r, mut wants, _) = self
+                    .solve(k, Some(Members { members: &[], records: &demanded[k], tree: None }));
                 self.counts.borrow_mut().walks[k] += 1;
                 if !wants.is_empty() {
                     let next_depth = top.depth + 1;
@@ -484,7 +583,10 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
                     }
                     continue;
                 }
-                let c: &'a CrateNames<'a> = self.bump.crates.push_get(alloc::boxed::Box::new(r.map_err(OnDemandError::Names)?));
+                let c: &'a CrateNames<'a> = self
+                    .bump
+                    .crates
+                    .push_get(alloc::boxed::Box::new(r.map_err(OnDemandError::Names)?));
                 let mut h = self.held[k].borrow_mut();
                 self.take_tree(k, &mut h, c.tree_record).map_err(OnDemandError::Names)?;
                 h.solves.push(c);
@@ -501,7 +603,10 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
                     if !wants.is_empty() {
                         return Err(Refused::Wanted(wants));
                     }
-                    let c: &'a CrateNames<'a> = self.bump.crates.push_get(alloc::boxed::Box::new(r.map_err(Refused::Names)?));
+                    let c: &'a CrateNames<'a> = self
+                        .bump
+                        .crates
+                        .push_get(alloc::boxed::Box::new(r.map_err(Refused::Names)?));
                     let mut h = self.held[k].borrow_mut();
                     if walked_again {
                         // The record's inputs moved under it: the new record is the crate's.
@@ -533,10 +638,19 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
                 }
                 Err(error) => {
                     let h = self.held[k].borrow();
-                    let path = demand_module(&error).and_then(|m| h.solves.iter().find_map(|&c| c.path_of(m)));
-                    let source = demand_source(&error).and_then(|s| h.solves.iter().find_map(|&c| c.path_of(s).or_else(|| c.enum_path_of(s))));
+                    let path = demand_module(&error)
+                        .and_then(|m| h.solves.iter().find_map(|&c| c.path_of(m)));
+                    let source = demand_source(&error).and_then(|s| {
+                        h.solves.iter().find_map(|&c| c.path_of(s).or_else(|| c.enum_path_of(s)))
+                    });
                     drop(h);
-                    return Err(OnDemandError::Demand { krate: name, path, source, error, counts: self.take_counts() });
+                    return Err(OnDemandError::Demand {
+                        krate: name,
+                        path,
+                        source,
+                        error,
+                        counts: self.take_counts(),
+                    });
                 }
             }
         }
@@ -547,7 +661,10 @@ impl<'a, S: SourceTexts<'a>> Ctx<'_, 'a, S> {
 /// The module a demand's error names, if it names one.
 fn demand_module(e: &DemandError<OneGroupRefusal<Refused<'_>>>) -> Option<ItemKey> {
     match e {
-        DemandError::Depth { module, .. } | DemandError::Recorded { module } | DemandError::NotCovered { module } | DemandError::Recut { module } => Some(*module),
+        DemandError::Depth { module, .. }
+        | DemandError::Recorded { module }
+        | DemandError::NotCovered { module }
+        | DemandError::Recut { module } => Some(*module),
         DemandError::Solver(r) => r.member_refusal().and_then(|m| m.module()),
         DemandError::Solves { .. } => None,
     }
@@ -560,15 +677,24 @@ fn demand_source(e: &DemandError<OneGroupRefusal<Refused<'_>>>) -> Option<ItemKe
             let MemberRefusal::GlobSource { source, .. } = r.member_refusal()? else { return None };
             Some(source)
         }
-        DemandError::Depth { .. } | DemandError::Recorded { .. } | DemandError::NotCovered { .. }
-        | DemandError::Recut { .. } | DemandError::Solves { .. } => None,
+        DemandError::Depth { .. }
+        | DemandError::Recorded { .. }
+        | DemandError::NotCovered { .. }
+        | DemandError::Recut { .. }
+        | DemandError::Solves { .. } => None,
     }
 }
 
 /// The names of `crates` with `roots` (crate indices) solved whole, in graph order, and every
 /// other crate solved on demand from what the roots' solves read. Scratch and results in
 /// `alloc`.
-pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroot: Sysroot, sources: &S, roots: &[usize], bump: &'a ScopeStorage<'a>) -> Result<OnDemand<'a>, OnDemandError<'a>> {
+pub fn names_on_demand<'a, S: SourceTexts<'a>>(
+    crates: &[CrateInput<'a>],
+    sysroot: Sysroot,
+    sources: &S,
+    roots: &[usize],
+    bump: &'a ScopeStorage<'a>,
+) -> Result<OnDemand<'a>, OnDemandError<'a>> {
     let graph = graph_of(crates, sysroot).map_err(OnDemandError::Graph)?;
     let mut held = Vec::with_capacity(crates.len());
     let mut by_prefix = HashMap::with_hasher(foldhash::fast::FixedState::default());
@@ -604,7 +730,17 @@ pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroo
     for wave in graph.waves() {
         order.extend(wave.iter().map(|id| id.index()).filter(|&i| is_root[i]));
     }
-    let cx = Ctx { crates, graph, sources, held, roots: RefCell::new(none), by_prefix, prepares: Prepares::new(), counts: RefCell::new(OnDemandCounts::new_in(names)), bump };
+    let cx = Ctx {
+        crates,
+        graph,
+        sources,
+        held,
+        roots: RefCell::new(none),
+        by_prefix,
+        prepares: Prepares::new(),
+        counts: RefCell::new(OnDemandCounts::new_in(names)),
+        bump,
+    };
     let mut root_solves = 0usize;
     for &r in order.iter() {
         let mut rounds = 0usize;
@@ -616,7 +752,9 @@ pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroo
             root_solves += 1;
             let (res, wants, _) = cx.solve(r, None);
             if wants.is_empty() {
-                let c: &'a CrateNames<'a> = bump.crates.push_get(alloc::boxed::Box::new(res.map_err(OnDemandError::Names)?));
+                let c: &'a CrateNames<'a> = bump
+                    .crates
+                    .push_get(alloc::boxed::Box::new(res.map_err(OnDemandError::Names)?));
                 cx.roots.borrow_mut()[r] = Some(c);
                 break;
             }
@@ -630,5 +768,13 @@ pub fn names_on_demand<'a, S: SourceTexts<'a>>(crates: &[CrateInput<'a>], sysroo
     let counts = cx.counts.into_inner();
     let walks = <[_]>::to_vec(&counts.walks);
     let one_group_solves = <[_]>::to_vec(&counts.one_group_solves);
-    Ok(OnDemand { roots: cx.roots.into_inner(), demanded, walks, one_group_solves, trees, root_solves, counts })
+    Ok(OnDemand {
+        roots: cx.roots.into_inner(),
+        demanded,
+        walks,
+        one_group_solves,
+        trees,
+        root_solves,
+        counts,
+    })
 }

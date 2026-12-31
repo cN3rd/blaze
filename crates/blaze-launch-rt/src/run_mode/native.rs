@@ -17,7 +17,10 @@ pub(super) enum NativeState {
     /// The parent's `Native` named `record`; `slots[i]` is the local slot of its pair i and
     /// whether it was newly declared (needs stubbing) or already declared earlier in the run.
     /// The driver loads it on the [`Act::Native`] that followed.
-    Declared { record: RecordId, slots: Vec<NativeWordSlot> },
+    Declared {
+        record: RecordId,
+        slots: Vec<NativeWordSlot>,
+    },
     Loaded(Loaded),
 }
 
@@ -48,9 +51,15 @@ impl RunMode {
     /// Carries [`Act::Native`]: stubs the declared slots, opens the library, checks its
     /// descriptor and fills its words and pointer cells. The init list is the caller's to run
     /// on the first thread, before the entry ([`crate::native_lib::run_inits`]).
-    pub fn load_native<N: Natives, M: Memory>(&mut self, natives: &mut N, memory: &mut M) -> Result<Loaded, RunModeError> {
+    pub fn load_native<N: Natives, M: Memory>(
+        &mut self,
+        natives: &mut N,
+        memory: &mut M,
+    ) -> Result<Loaded, RunModeError> {
         let NativeState::Declared { record, slots } = &self.native else {
-            return Err(RunModeError::NotBuilt { what: "an `Act::Native` with no `Native` declared before it" });
+            return Err(RunModeError::NotBuilt {
+                what: "an `Act::Native` with no `Native` declared before it",
+            });
         };
         let loaded = NativeLoad::start(*record, slots.as_slice(), natives, memory)?;
         self.native = NativeState::Loaded(loaded);

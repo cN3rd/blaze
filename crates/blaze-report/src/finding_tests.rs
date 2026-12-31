@@ -31,11 +31,19 @@ fn every_cause_has_a_rule_and_words() {
         assert_eq!(usize::from(kind.codes().0), n, "{kind:?}: ALL is in tag order");
         let cause = sample(kind);
         assert_eq!(cause.kind(), kind);
-        let row = wording(Area::Cli, kind.rule()).unwrap_or_else(|| panic!("{kind:?}: rule {} has no row", kind.rule()));
-        assert!(!matches!(row.kind, Kind::Error | Kind::Warning | Kind::Told), "{kind:?}: a body's note is a note's kind, not {:?}", row.kind);
+        let row = wording(Area::Cli, kind.rule())
+            .unwrap_or_else(|| panic!("{kind:?}: rule {} has no row", kind.rule()));
+        assert!(
+            !matches!(row.kind, Kind::Error | Kind::Warning | Kind::Told),
+            "{kind:?}: a body's note is a note's kind, not {:?}",
+            row.kind
+        );
         let said = words(&Finding::of_cause(BODY, cause));
         assert!(!said.contains('{'), "{kind:?}: a placeholder left in {said:?}");
-        assert!(said.contains("`src/lib.rs`") && said.contains("`target`"), "{kind:?}: the subject is said: {said:?}");
+        assert!(
+            said.contains("`src/lib.rs`") && said.contains("`target`"),
+            "{kind:?}: the subject is said: {said:?}"
+        );
         let (args, given) = cause.args();
         for arg in &args[..given] {
             let arg = match arg {
@@ -59,31 +67,78 @@ fn every_cause_has_a_rule_and_words() {
 fn the_table_says_what_the_old_sentences_said() {
     let (path, item) = ("src/lib.rs", "target");
     let old: [(CauseKind, String); 10] = [
-        (CauseKind::Task, format!("`{path}`: the body of `{item}` was not checked: {} (engine_bodies.rs)", "<error>")),
-        (CauseKind::Panicked, format!("`{path}`: the check of the body of `{item}` panicked (Panicked); that body alone failed (engine_bodies.rs)")),
+        (
+            CauseKind::Task,
+            format!(
+                "`{path}`: the body of `{item}` was not checked: {} (engine_bodies.rs)",
+                "<error>"
+            ),
+        ),
+        (
+            CauseKind::Panicked,
+            format!(
+                "`{path}`: the check of the body of `{item}` panicked (Panicked); that body alone failed (engine_bodies.rs)"
+            ),
+        ),
         (
             CauseKind::StretchFilled,
-            format!("`{path}`: the shared stretch of {} bytes filled while checking `{item}` (FrameUsedUp); the body is owed because its available space depends on the stretch (engine_bodies.rs)", 4096),
+            format!(
+                "`{path}`: the shared stretch of {} bytes filled while checking `{item}` (FrameUsedUp); the body is owed because its available space depends on the stretch (engine_bodies.rs)",
+                4096
+            ),
         ),
-        (CauseKind::FrameUsedUp, format!("`{path}`: the body of `{item}` used up its frame (FrameUsedUp) for {}, limit {} bytes; that body alone failed (engine_bodies.rs)", "<what>", 8388608)),
-        (CauseKind::Refused, format!("`{path}`: the body of `{item}` was not checked: {} (engine_bodies.rs)", "<why>")),
+        (
+            CauseKind::FrameUsedUp,
+            format!(
+                "`{path}`: the body of `{item}` used up its frame (FrameUsedUp) for {}, limit {} bytes; that body alone failed (engine_bodies.rs)",
+                "<what>", 8388608
+            ),
+        ),
+        (
+            CauseKind::Refused,
+            format!(
+                "`{path}`: the body of `{item}` was not checked: {} (engine_bodies.rs)",
+                "<why>"
+            ),
+        ),
         // RefusedAtPlan's `--each` form, which Under's Display wrote.
-        (CauseKind::PlanRefused, format!("`{path}`: body `{item}`: not checked because {}", "<why>")),
-        (CauseKind::Silent, format!("`{path}`: body `{item}`: not checked whole: its verdict failed and said no cause (front2 tables/task.rs `said_of`; engine_bodies.rs)")),
+        (
+            CauseKind::PlanRefused,
+            format!("`{path}`: body `{item}`: not checked because {}", "<why>"),
+        ),
+        (
+            CauseKind::Silent,
+            format!(
+                "`{path}`: body `{item}`: not checked whole: its verdict failed and said no cause (front2 tables/task.rs `said_of`; engine_bodies.rs)"
+            ),
+        ),
         (CauseKind::NotWhole, format!("`{path}`: body `{item}`: {}", "<why>")),
-        (CauseKind::RefusedCall, format!("`{path}`: body `{item}`: not checked because {}", "<call>")),
+        (
+            CauseKind::RefusedCall,
+            format!("`{path}`: body `{item}`: not checked because {}", "<call>"),
+        ),
         (CauseKind::BorrowsRefused, format!("`{path}`: body `{item}`: types checked; {}", "<why>")),
     ];
     for (kind, sentence) in old {
         assert_eq!(words(&Finding::of_cause(BODY, sample(kind))), sentence, "{kind:?}");
     }
     // The planted bug: a sentence one byte off is caught.
-    assert_ne!(words(&Finding::of_cause(BODY, Cause::Panicked)), format!("`{path}`: the check of the body of `{item}` panicked (Panicked); that body alone failed (engine_bodies.rs) "));
+    assert_ne!(
+        words(&Finding::of_cause(BODY, Cause::Panicked)),
+        format!(
+            "`{path}`: the check of the body of `{item}` panicked (Panicked); that body alone failed (engine_bodies.rs) "
+        )
+    );
 }
 
 #[test]
 fn a_stored_finding_reads_back_equal() {
-    let subjects = [BODY, Subject::File { path: "src/a b.rs" }, Subject::Crate { name: "alpha" }, Subject::Item { file: "", item: "" }];
+    let subjects = [
+        BODY,
+        Subject::File { path: "src/a b.rs" },
+        Subject::Crate { name: "alpha" },
+        Subject::Item { file: "", item: "" },
+    ];
     for subject in subjects {
         for kind in CauseKind::ALL {
             let cause = sample(kind);
@@ -92,14 +147,19 @@ fn a_stored_finding_reads_back_equal() {
             let read = decode(&bytes).unwrap_or_else(|why| panic!("{subject:?} {kind:?}: {why}"));
             assert_eq!(read, Finding::of_cause(subject, cause));
             bytes.push(0);
-            assert!(decode(&bytes).is_err(), "{subject:?} {kind:?}: a byte after the cause is refused");
+            assert!(
+                decode(&bytes).is_err(),
+                "{subject:?} {kind:?}: a byte after the cause is refused"
+            );
             bytes.pop();
             bytes.pop();
             assert!(decode(&bytes).is_err(), "{subject:?} {kind:?}: a cut finding is refused");
         }
     }
     let mut bytes = Vec::new();
-    encode(Subject::File { path: "ab" }, Cause::Silent, &mut |piece: &[u8]| bytes.extend_from_slice(piece));
+    encode(Subject::File { path: "ab" }, Cause::Silent, &mut |piece: &[u8]| {
+        bytes.extend_from_slice(piece)
+    });
     bytes[5] = 0xff;
     assert!(decode(&bytes).is_err(), "a path that is not UTF-8 is refused");
     assert!(decode(&[9]).is_err(), "a subject tag of nothing is refused");

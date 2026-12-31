@@ -36,21 +36,44 @@ pub enum ImageError {
 impl fmt::Display for ImageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            ImageError::Page { page } => write!(f, "the page size {page} is not a power of two of at least 4096 (run.md, \"The segment\")"),
+            ImageError::Page { page } => write!(
+                f,
+                "the page size {page} is not a power of two of at least 4096 (run.md, \"The segment\")"
+            ),
             ImageError::Base { base } => write!(f, "the image's base {base:#x} is not on a page"),
-            ImageError::TwoHomes { symbol } => write!(f, "function {symbol} is placed twice in one segment"),
-            ImageError::NotInstruction { symbol, at, want } => write!(f, "function {symbol}: the code at offset {at:#x} is not the {want} its site says"),
-            ImageError::OutOfReach { symbol, at, what } => write!(f, "function {symbol}: the site at offset {at:#x} cannot reach its target with {what}"),
+            ImageError::TwoHomes { symbol } => {
+                write!(f, "function {symbol} is placed twice in one segment")
+            }
+            ImageError::NotInstruction { symbol, at, want } => write!(
+                f,
+                "function {symbol}: the code at offset {at:#x} is not the {want} its site says"
+            ),
+            ImageError::OutOfReach { symbol, at, what } => write!(
+                f,
+                "function {symbol}: the site at offset {at:#x} cannot reach its target with {what}"
+            ),
             ImageError::A64Reach { symbol, cause } => write!(f, "function {symbol}: {cause}"),
-            ImageError::Unbound { target } => write!(f, "a word names {:?} {}, which nothing placed or defined", target.space, target.symbol),
-            ImageError::OutsideAddend { symbol } => write!(f, "a relro word names the outside symbol {symbol} with an addend; a name is bound by `dlsym` alone"),
-            ImageError::DefinedFunction { symbol } => write!(f, "function {symbol} was given a home by `define`; only code placement places a function"),
+            ImageError::Unbound { target } => write!(
+                f,
+                "a word names {:?} {}, which nothing placed or defined",
+                target.space, target.symbol
+            ),
+            ImageError::OutsideAddend { symbol } => write!(
+                f,
+                "a relro word names the outside symbol {symbol} with an addend; a name is bound by `dlsym` alone"
+            ),
+            ImageError::DefinedFunction { symbol } => write!(
+                f,
+                "function {symbol} was given a home by `define`; only code placement places a function"
+            ),
             ImageError::UnresolvedPosition { symbol, row } => write!(
-                f, "function {symbol}: no source position for item {:#x} at byte {} ({:?} in {:?} at byte {})",
+                f,
+                "function {symbol}: no source position for item {:#x} at byte {} ({:?} in {:?} at byte {})",
                 row.item, row.site, row.field, row.part, row.at,
             ),
             ImageError::ZeroPosition { symbol, row } => write!(
-                f, "function {symbol}: zero {:?} for item {:#x} at byte {} ({:?} at byte {}), source positions start at one",
+                f,
+                "function {symbol}: zero {:?} for item {:#x} at byte {} ({:?} at byte {}), source positions start at one",
                 row.field, row.item, row.site, row.part, row.at,
             ),
         }
@@ -59,10 +82,6 @@ impl fmt::Display for ImageError {
 
 impl core::error::Error for ImageError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        if let ImageError::A64Reach { cause, .. } = self {
-            Some(cause)
-        } else {
-            None
-        }
+        if let ImageError::A64Reach { cause, .. } = self { Some(cause) } else { None }
     }
 }

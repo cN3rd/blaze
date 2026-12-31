@@ -28,14 +28,14 @@
 
 use core::fmt;
 
+use alloc::collections::TryReserveError;
+use alloc::vec::Vec;
 use blaze_ids::Hasher;
 use blaze_lir::{
     Ty as LirTy, Verified, View,
     func::{Conv, Ext, FnAttrs, ParamFactsRec, ParamKind, ParamRec, SigId, SigRec},
     ty::Form,
 };
-use alloc::collections::TryReserveError;
-use alloc::vec::Vec;
 use blaze_typeck::{Mutbl, PNode, PTy, PTys};
 
 use crate::abi::Pass;
@@ -545,9 +545,7 @@ fn hash_pass(h: &mut Hasher, pass: ParamAbiClass) {
 /// so `using cx: &Cx, alloc: Alloc` and `using alloc: Alloc, cx: &Cx` produce bit-identical
 /// hashes; duplicate `using` parameter types are refused loudly with
 /// [`HotSigError::DuplicateUsingParam`].
-pub fn fn_sig_hash_typed(
-    desc: &FnSigDesc<'_>,
-) -> Result<FnSigHash, HotSigError> {
+pub fn fn_sig_hash_typed(desc: &FnSigDesc<'_>) -> Result<FnSigHash, HotSigError> {
     if desc.using_params.len() > MAX_USING_PARAMS {
         return Err(HotSigError::TooManyUsingParams {
             count: desc.using_params.len(),
@@ -555,9 +553,8 @@ pub fn fn_sig_hash_typed(
         });
     }
 
-    let mut using_sorted = {
-        crate::reserve::copied(desc.using_params).map_err(HotSigError::Alloc)?
-    };
+    let mut using_sorted =
+        { crate::reserve::copied(desc.using_params).map_err(HotSigError::Alloc)? };
     using_sorted.as_mut_slice().sort_unstable_by(|a, b| {
         a.type_hash
             .cmp(&b.type_hash)
@@ -645,9 +642,10 @@ fn hash_abi_type_inner<F: SchemaFacts>(
         if steps > MAX_SIG_WALK {
             return Err(HotSigError::WalkLimitExceeded { limit: MAX_SIG_WALK });
         }
-        let node = tys.get(ty).copied().ok_or(SchemaHashError::FactsFailed {
-            what: "type handle past type table",
-        })?;
+        let node = tys
+            .get(ty)
+            .copied()
+            .ok_or(SchemaHashError::FactsFailed { what: "type handle past type table" })?;
         let remaining = MAX_SIG_WALK.saturating_sub(steps + work.len());
         match node {
             PNode::Ref(mutbl, inner) => {
@@ -725,12 +723,31 @@ fn hash_abi_type_inner<F: SchemaFacts>(
             }
             // All persistable types (primitives, ADTs, records, unions, pattern types, const vals):
             // delegate straight to the one canonical structural schema hasher (Rule 30).
-            PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..)
-            | PNode::Str | PNode::Never | PNode::Record(..) | PNode::Union(..) | PNode::Pat(..)
-            | PNode::Adt(..) | PNode::Future(..) | PNode::Coroutine { .. } | PNode::ExTrait(..)
-            | PNode::ExProj { .. } | PNode::ExAuto(..) | PNode::Param(..) | PNode::Alias { .. }
-            | PNode::Opaque(..) | PNode::Dynamic(..) | PNode::Closure { .. } | PNode::ConstValue { .. }
-            | PNode::ConstParam(..) | PNode::Infer | PNode::Error => {
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(..)
+            | PNode::Uint(..)
+            | PNode::Float(..)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Record(..)
+            | PNode::Union(..)
+            | PNode::Pat(..)
+            | PNode::Adt(..)
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(..)
+            | PNode::Param(..)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Dynamic(..)
+            | PNode::Closure { .. }
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(..)
+            | PNode::Infer
+            | PNode::Error => {
                 let digest = hash_type_schema(facts, tys, ty)?;
                 h.update(&[ABI_TY_SCHEMA]);
                 h.update(&digest);
@@ -755,9 +772,7 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
     using_params: &[(PTy, ContextAbiMut, bool)],
     layout_of: &dyn Fn(PTy) -> Result<(u64, u64, ParamAbiClass), HotSigError>,
 ) -> Result<FnSigHash, HotSigError> {
-    let mut typed_params = {
-        crate::reserve::exact(params.len()).map_err(HotSigError::Alloc)?
-    };
+    let mut typed_params = { crate::reserve::exact(params.len()).map_err(HotSigError::Alloc)? };
     for &p in params {
         let type_hash = hash_abi_type(facts, tys, p)?;
         let (size, align, pass) = layout_of(p)?;
@@ -766,11 +781,11 @@ pub fn fn_sig_hash_from_ptys<F: SchemaFacts>(
 
     let ret_hash = hash_abi_type(facts, tys, ret)?;
     let (ret_size, ret_align, ret_pass) = layout_of(ret)?;
-    let typed_ret = TypedParamAbi { type_hash: ret_hash, size: ret_size, align: ret_align, pass: ret_pass };
+    let typed_ret =
+        TypedParamAbi { type_hash: ret_hash, size: ret_size, align: ret_align, pass: ret_pass };
 
-    let mut typed_using = {
-        crate::reserve::exact(using_params.len()).map_err(HotSigError::Alloc)?
-    };
+    let mut typed_using =
+        { crate::reserve::exact(using_params.len()).map_err(HotSigError::Alloc)? };
     for &(u_ty, mutability, non_escaping) in using_params {
         let type_hash = hash_abi_type(facts, tys, u_ty)?;
         let (size, align, pass) = layout_of(u_ty)?;
@@ -804,7 +819,9 @@ mod tests {
         func::{Conv, Ext, FnAttrs, ParamKind, SlotKind},
         verify_in,
     };
-    use blaze_typeck::{AdtKind, CtorKind, IntTy, ItemKey, Mutbl, Name, PNode, PTy, PortableTys, UintTy};
+    use blaze_typeck::{
+        AdtKind, CtorKind, IntTy, ItemKey, Mutbl, Name, PNode, PTy, PortableTys, UintTy,
+    };
 
     use super::{
         CallingConv, ContextAbiMut, FnAbiFlags, FnSigDesc, HotSigError, HotSwapDecision,
@@ -812,14 +829,20 @@ mod tests {
         fn_sig_hash_from_ptys, fn_sig_hash_typed, hash_abi_type,
     };
     use crate::layout::ReprAttrs;
-    use crate::schema_hash::{AdtSchemaInfo, FieldSchemaInfo, SchemaFacts, SchemaHashError, VariantSchemaInfo};
+    use crate::schema_hash::{
+        AdtSchemaInfo, FieldSchemaInfo, SchemaFacts, SchemaHashError, VariantSchemaInfo,
+    };
 
     struct EmptyFacts;
     impl SchemaFacts for EmptyFacts {
         fn adt_info(&self, _adt: ItemKey, _args: &[PTy]) -> Result<AdtSchemaInfo, SchemaHashError> {
             Ok(AdtSchemaInfo { kind: AdtKind::Struct, repr: ReprAttrs::RUST, variant_count: 1 })
         }
-        fn item_path(&self, adt: ItemKey, out: &mut dyn FnMut(&str)) -> Result<(), SchemaHashError> {
+        fn item_path(
+            &self,
+            adt: ItemKey,
+            out: &mut dyn FnMut(&str),
+        ) -> Result<(), SchemaHashError> {
             match adt.0 {
                 0xA1 => out("app::Cx"),
                 0xA2 => out("app::Alloc"),
@@ -827,7 +850,12 @@ mod tests {
             }
             Ok(())
         }
-        fn variant_info(&self, _adt: ItemKey, _args: &[PTy], _v: u32) -> Result<VariantSchemaInfo, SchemaHashError> {
+        fn variant_info(
+            &self,
+            _adt: ItemKey,
+            _args: &[PTy],
+            _v: u32,
+        ) -> Result<VariantSchemaInfo, SchemaHashError> {
             Ok(VariantSchemaInfo {
                 name: Name(1),
                 ctor: CtorKind::Braces,
@@ -835,15 +863,25 @@ mod tests {
                 field_count: 0,
             })
         }
-        fn field_info(&self, _adt: ItemKey, _args: &[PTy], _v: u32, _f: u32) -> Result<FieldSchemaInfo, SchemaHashError> {
+        fn field_info(
+            &self,
+            _adt: ItemKey,
+            _args: &[PTy],
+            _v: u32,
+            _f: u32,
+        ) -> Result<FieldSchemaInfo, SchemaHashError> {
             Err(SchemaHashError::FactsFailed { what: "no fields" })
         }
     }
 
     fn build_fn_body_v1(conv: Conv, attrs: FnAttrs) -> Func {
-
         let mut b = Builder::<Full>::new(64);
-        let sig = b.sig(conv, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
+        let sig = b.sig(
+            conv,
+            Variadic::No,
+            &[Param::of(LirTy::I32), Param::of(LirTy::I32)],
+            &[Param::of(LirTy::I32)],
+        );
         b.set_signature(sig);
         b.set_attrs(attrs);
         let entry = b.create_block(BlockKind::Normal);
@@ -859,9 +897,13 @@ mod tests {
     }
 
     fn build_fn_body_v2_edited(conv: Conv, attrs: FnAttrs) -> Func {
-
         let mut b = Builder::<Full>::new(64);
-        let sig = b.sig(conv, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
+        let sig = b.sig(
+            conv,
+            Variadic::No,
+            &[Param::of(LirTy::I32), Param::of(LirTy::I32)],
+            &[Param::of(LirTy::I32)],
+        );
         b.set_signature(sig);
         b.set_attrs(attrs);
         let _slot = b.slot(16, 3, SlotKind::Named);
@@ -881,7 +923,6 @@ mod tests {
 
     #[test]
     fn body_edits_and_opt_hints_preserve_fn_sig_hash_identically() {
-
         let f1 = build_fn_body_v1(Conv::C, FnAttrs::default());
         let f2 = build_fn_body_v2_edited(
             Conv::C,
@@ -905,13 +946,15 @@ mod tests {
             Ok(value) => value,
             Err(err) => panic!("sig hash v2: {err:?}"),
         };
-        assert_eq!(h1, h2, "editing body instructions, slots, and inline/cold hints must keep FnSigHash identical");
+        assert_eq!(
+            h1, h2,
+            "editing body instructions, slots, and inline/cold hints must keep FnSigHash identical"
+        );
         assert_eq!(check_hot_swap(h1, h2), HotSwapDecision::Compatible);
     }
 
     #[test]
     fn param_return_conv_and_abi_attr_changes_mutate_fn_sig_hash() {
-
         let sig_hash = |view: blaze_lir::View<'_>| {
             let verified = match verify_in(view) {
                 Ok(verified) => verified,
@@ -938,7 +981,12 @@ mod tests {
 
         // 3. Different parameter type (i32 -> i64)
         let mut b_param = Builder::<Full>::new(64);
-        let sig = b_param.sig(Conv::C, Variadic::No, &[Param::of(LirTy::I64), Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
+        let sig = b_param.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(LirTy::I64), Param::of(LirTy::I32)],
+            &[Param::of(LirTy::I32)],
+        );
         b_param.set_signature(sig);
         let entry = b_param.create_block(BlockKind::Normal);
         b_param.begin(entry);
@@ -954,7 +1002,12 @@ mod tests {
 
         // 4. Different return type (i32 -> i64)
         let mut b_ret = Builder::<Full>::new(64);
-        let sig = b_ret.sig(Conv::C, Variadic::No, &[Param::of(LirTy::I32), Param::of(LirTy::I32)], &[Param::of(LirTy::I64)]);
+        let sig = b_ret.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(LirTy::I32), Param::of(LirTy::I32)],
+            &[Param::of(LirTy::I64)],
+        );
         b_ret.set_signature(sig);
         let entry = b_ret.create_block(BlockKind::Normal);
         b_ret.begin(entry);
@@ -972,7 +1025,12 @@ mod tests {
         // 5. Different extension mode (None -> Sext)
         let mut b_ext = Builder::<Full>::new(64);
         let p_sext = Param { ext: Ext::Sext, kind: ParamKind::Value, ..Param::of(LirTy::I32) };
-        let sig = b_ext.sig(Conv::C, Variadic::No, &[p_sext, Param::of(LirTy::I32)], &[Param::of(LirTy::I32)]);
+        let sig = b_ext.sig(
+            Conv::C,
+            Variadic::No,
+            &[p_sext, Param::of(LirTy::I32)],
+            &[Param::of(LirTy::I32)],
+        );
         b_ext.set_signature(sig);
         let entry = b_ext.create_block(BlockKind::Normal);
         b_ext.begin(entry);
@@ -1096,13 +1154,19 @@ mod tests {
             FnAbiFlags::default(),
             &[u32_t],
             i64_t,
-            &[(ref_mut_cx, ContextAbiMut::Exclusive, true), (alloc_adt, ContextAbiMut::Shared, true)],
+            &[
+                (ref_mut_cx, ContextAbiMut::Exclusive, true),
+                (alloc_adt, ContextAbiMut::Shared, true),
+            ],
             &layout,
         ) {
             Ok(hash) => hash,
             Err(err) => panic!("hash signature h_mut: {err:?}"),
         };
-        assert_ne!(h_ab, h_mut, "changing a `using` param from shared to &mut must change FnSigHash");
+        assert_ne!(
+            h_ab, h_mut,
+            "changing a `using` param from shared to &mut must change FnSigHash"
+        );
 
         // Dropping a `using` param MUST change FnSigHash.
         let h_none = match fn_sig_hash_from_ptys(
@@ -1143,16 +1207,14 @@ mod tests {
             align: 4,
             pass: ParamAbiClass::Scalar { ty: LirTy::I32, ext: Ext::None, agg: false },
         };
-        let result = fn_sig_hash_typed(
-            &FnSigDesc {
-                ptr_bits: 64,
-                conv: CallingConv::Rust,
-                flags: FnAbiFlags::default(),
-                params: &[p],
-                ret: p,
-                using_params: &[u, u],
-            },
-        );
+        let result = fn_sig_hash_typed(&FnSigDesc {
+            ptr_bits: 64,
+            conv: CallingConv::Rust,
+            flags: FnAbiFlags::default(),
+            params: &[p],
+            ret: p,
+            using_params: &[u, u],
+        });
         assert_eq!(result, Err(HotSigError::DuplicateUsingParam));
         let _ = Op::Add; // keep lir import exercised
     }

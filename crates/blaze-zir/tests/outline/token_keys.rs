@@ -61,11 +61,7 @@ const TRIVIA: [(&str, &str); 4] = [
 ];
 
 /// Each entry's keys: its digest, its signature digest, its ordinal among equals and its chain.
-fn keys(
-    outline: &Outline,
-    text: &str,
-    index: ItemIndex,
-) -> (ContentId, ContentId, u32, ContentId) {
+fn keys(outline: &Outline, text: &str, index: ItemIndex) -> (ContentId, ContentId, u32, ContentId) {
     let item = outline.item(index);
     (item.hash, item.signature_hash, item.disambiguator, chain_at(outline, index, text))
 }
@@ -180,8 +176,18 @@ fn macro_layout_reaches_every_descendant() -> Result<(), String> {
     let long = format!("mod m {{ fn f() {{ /*{}*/ 1 }} }}", "c".repeat(2048));
     for (attr, old, new, names) in [
         ("#[derive(D)] ", "struct S { x: u8 }", "struct S { x:    u8 }", &["S", "x"][..]),
-        ("#[inspect] ", "enum E { V { x: u8 } }", "enum E { V { x: /*gap*/ u8 } }", &["E", "V", "x"][..]),
-        ("#[attr_macro] ", "mod m { fn f() { 1 } }", "mod m { fn f() { /* c */ 1 } }", &["m", "f"][..]),
+        (
+            "#[inspect] ",
+            "enum E { V { x: u8 } }",
+            "enum E { V { x: /*gap*/ u8 } }",
+            &["E", "V", "x"][..],
+        ),
+        (
+            "#[attr_macro] ",
+            "mod m { fn f() { 1 } }",
+            "mod m { fn f() { /* c */ 1 } }",
+            &["m", "f"][..],
+        ),
         ("#[attr_macro] ", "mod m { fn f() { 1 } }", long.as_str(), &["m", "f"][..]),
     ] {
         for prefix in ["", attr] {
@@ -213,11 +219,13 @@ fn macro_input_spacing_and_tokens_move_its_key() -> Result<(), String> {
     let edited = "emit!(a+c);";
     let edition = parser::Edition::Edition2024;
     assert_eq!(
-        token_digest(original, edition).map_err(|e| format!("token digest of {original}: {e:?}"))?,
+        token_digest(original, edition)
+            .map_err(|e| format!("token digest of {original}: {e:?}"))?,
         token_digest(spaced, edition).map_err(|e| format!("token digest of {spaced}: {e:?}"))?
     );
     assert_ne!(
-        adjacency_digest(original, edition).map_err(|e| format!("adjacency of {original}: {e:?}"))?,
+        adjacency_digest(original, edition)
+            .map_err(|e| format!("adjacency of {original}: {e:?}"))?,
         adjacency_digest(spaced, edition).map_err(|e| format!("adjacency of {spaced}: {e:?}"))?
     );
     let digest = |text| parse(text).items()[0].hash;
@@ -235,16 +243,18 @@ fn an_impl_inserted_before_its_twin_moves_the_twin() -> Result<(), String> {
     let twin = "struct S;\nstruct U;\nimpl S {\n    fn a() {}\n}\nimpl S {\n    fn c() {}\n}\nimpl S {\n    fn b() {}\n}\n";
     let other = "struct S;\nstruct U;\nimpl S {\n    fn a() {}\n}\nimpl U {\n    fn c() {}\n}\nimpl S {\n    fn b() {}\n}\n";
     let (old_outline, twin_outline, other_outline) = (parse(old), parse(twin), parse(other));
-    let impl_of =
-        |outline: &Outline, text: &str, member: &str| -> Result<(u32, ContentId, ContentId), String> {
-            let (at, item) = named(outline, text, member)?;
-            let parent = item.parent.ok_or_else(|| format!("missing impl for {member}"))?;
-            Ok((
-                outline.item(parent).disambiguator,
-                chain_at(outline, parent, text),
-                chain_at(outline, at, text),
-            ))
-        };
+    let impl_of = |outline: &Outline,
+                   text: &str,
+                   member: &str|
+     -> Result<(u32, ContentId, ContentId), String> {
+        let (at, item) = named(outline, text, member)?;
+        let parent = item.parent.ok_or_else(|| format!("missing impl for {member}"))?;
+        Ok((
+            outline.item(parent).disambiguator,
+            chain_at(outline, parent, text),
+            chain_at(outline, at, text),
+        ))
+    };
     let (first, second) = (impl_of(&old_outline, old, "a")?, impl_of(&old_outline, old, "b")?);
     assert_eq!((first.0, second.0), (0, 1), "the twins' ordinals");
     assert_ne!(first.1, second.1, "the twins share a chain");

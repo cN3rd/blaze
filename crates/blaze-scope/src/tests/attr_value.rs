@@ -52,9 +52,12 @@ const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 fn solve_one(text: &'static str) -> &'static CrateNames<'static> {
     let g = crate::tests::retained();
     let of_crate = vec![("/k0/lib.rs", text)];
-    let texts: &'static Texts = std::boxed::Box::leak(std::boxed::Box::new(Texts(Vec::leak(vec![&*Vec::leak(of_crate)]))));
+    let texts: &'static Texts =
+        std::boxed::Box::leak(std::boxed::Box::new(Texts(Vec::leak(vec![&*Vec::leak(of_crate)]))));
     let inputs = vec![input("k0", "/k0/lib.rs", &[])];
-    let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), g).unwrap_or_else(|e| panic!("solve: {e:?}"));
+    let (solved, _) =
+        resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), g)
+            .unwrap_or_else(|e| panic!("solve: {e:?}"));
     solved[0].names
 }
 

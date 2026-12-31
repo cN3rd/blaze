@@ -254,12 +254,12 @@ fn unlock(file: &File) {
 mod tests {
     use blaze_sim::{Broke, Config, Tape, check, points};
 
-    use super::{
-        CpuSlotPlanner, CpuSlotPlant, SlotBackend, SlotBackendError, SlotLimits, SlotTry,
-        acquire_slots_with_backend, io, PathBuf,
-    };
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     use super::MachineCpuSlots;
+    use super::{
+        CpuSlotPlanner, CpuSlotPlant, PathBuf, SlotBackend, SlotBackendError, SlotLimits, SlotTry,
+        acquire_slots_with_backend, io,
+    };
 
     fn ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
         result.expect("CPU slot test fixture")
@@ -442,7 +442,8 @@ mod tests {
                 return Err(Broke::oracle(OVER_CAP));
             }
             for (id, &grant) in grants.iter().enumerate() {
-                let held = ok(u32::try_from(owners.iter().filter(|&&owner| owner == Some(id)).count()));
+                let held =
+                    ok(u32::try_from(owners.iter().filter(|&&owner| owner == Some(id)).count()));
                 if grant > held {
                     return Err(Broke::oracle(
                         "granted a CPU slot without holding its kernel lock",
@@ -468,15 +469,22 @@ mod tests {
             let config = Config::cases(256);
             let run = drawn_run;
             let expected = OVER_CAP;
-            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, CpuSlotPlant::None))
-                .expect("the clean run must pass");
-            let verdict = blaze_sim::search(config, |tape| match run(tape, CpuSlotPlant::IgnoreLockContention) {
-                Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
-                result => result,
+            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+                run(tape, CpuSlotPlant::None)
+            })
+            .expect("the clean run must pass");
+            let verdict = blaze_sim::search(config, |tape| {
+                match run(tape, CpuSlotPlant::IgnoreLockContention) {
+                    Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+                    result => result,
+                }
             });
-            assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            assert!(
+                matches!(&verdict, blaze_sim::Verdict::Failed(failed)
                 if failed.failure.origin == blaze_sim::Origin::Oracle
-                    && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                    && failed.failure.text.contains(expected)),
+                "expected {expected:?}: {verdict:?}"
+            );
         };
     }
 }

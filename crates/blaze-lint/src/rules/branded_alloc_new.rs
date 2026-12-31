@@ -58,7 +58,8 @@ pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         if start > 0 {
             let prev = start - 1;
             if view.path_ident(prev).is_some_and(|s| !matches!(s, "return" | "break" | "yield"))
-                || view.punct(prev, b')') || view.punct(prev, b']')
+                || view.punct(prev, b')')
+                || view.punct(prev, b']')
             {
                 return;
             }
@@ -81,11 +82,17 @@ mod tests {
         for (text, span) in [
             ("fn f() { BrandedAlloc::new(a, brand); }", "BrandedAlloc::new"),
             ("fn f() { <BrandedAlloc>::new(a, brand); }", "<BrandedAlloc>::new"),
-            ("fn f() { <blaze_own::BrandedAlloc<'_, A>>::new(a, brand); }", "<blaze_own::BrandedAlloc<'_, A>>::new"),
+            (
+                "fn f() { <blaze_own::BrandedAlloc<'_, A>>::new(a, brand); }",
+                "<blaze_own::BrandedAlloc<'_, A>>::new",
+            ),
             ("fn f() { (BrandedAlloc::new)(a, brand); }", "BrandedAlloc::new"),
             ("fn f() { ((BrandedAlloc::<A>::new))(a, brand); }", "BrandedAlloc::<A>::new"),
             ("fn f() { blaze_own::BrandedAlloc::<A>::new(a, b); }", "BrandedAlloc::<A>::new"),
-            ("fn f() { BrandedAlloc::<'_, Pool<Vec<X>>>::new(a,b); }", "BrandedAlloc::<'_, Pool<Vec<X>>>::new"),
+            (
+                "fn f() { BrandedAlloc::<'_, Pool<Vec<X>>>::new(a,b); }",
+                "BrandedAlloc::<'_, Pool<Vec<X>>>::new",
+            ),
             ("fn f() { BrandedAlloc /* μ */ ::\n new (a,b); }", "BrandedAlloc /* μ */ ::\n new"),
             ("fn f() { <r#own::BrandedAlloc<A>>::new(a,b); }", "<r#own::BrandedAlloc<A>>::new"),
             ("fn f() { (BrandedAlloc::new::<Pool<X>>)(a,b); }", "BrandedAlloc::new"),
@@ -103,10 +110,17 @@ mod tests {
         let other = scope("crates/blaze-own-extra/src/brand.rs");
         assert_ne!(own.key(), other.key());
         assert!(found(RULE.rule, text, own).is_empty());
-        for path in [r"crates\blaze-own\src\brand.rs", r"crates/blaze-own\src/brand.rs", r"crates\blaze-own/src/brand.rs"] {
+        for path in [
+            r"crates\blaze-own\src\brand.rs",
+            r"crates/blaze-own\src/brand.rs",
+            r"crates\blaze-own/src/brand.rs",
+        ] {
             assert!(found(RULE.rule, text, scope(path)).is_empty(), "{path}");
         }
-        assert_eq!(statics_of_path(r"crates\blaze-core\src\lib.rs"), statics_of_path("crates/blaze-core/src/lib.rs"));
+        assert_eq!(
+            statics_of_path(r"crates\blaze-core\src\lib.rs"),
+            statics_of_path("crates/blaze-core/src/lib.rs")
+        );
         assert_eq!(statics_of_path(r"crates\blaze-own-extra\src\lib.rs"), 0);
         assert!(found(RULE.rule, text, scope("crates/blaze-own/tests/api.rs")).is_empty());
         assert_eq!(found(RULE.rule, text, other), [("branded-alloc-new", "BrandedAlloc::new")]);
@@ -114,23 +128,26 @@ mod tests {
 
     #[test]
     fn skips_text_non_calls_and_other_constructors() {
-        none(RULE.rule, &[
-            "fn f() { BrandedAlloc::scope(a, |alloc| use_it(alloc)); }",
-            "fn f() { BrandedAlloc::<A>::scope(a, f); }",
-            "fn f() { OtherBrandedAlloc::new(a, b); }",
-            "fn f() { BrandedAlloc::new_in(a, b); }",
-            "fn f() { let constructor = BrandedAlloc::new; }",
-            "fn f() { let constructor = BrandedAlloc::new::<A>; }",
-            "fn f() { let constructor = (BrandedAlloc::new); }",
-            "fn f() { wrap(BrandedAlloc::new)(a, b); }",
-            "fn f() { Other::<BrandedAlloc>::new(a, b); }",
-            "fn f() { stringify!(BrandedAlloc::new(a, brand)); }",
-            "fn f() { quote!(BrandedAlloc::new(a, brand)); }",
-            "fn f() { BrandedAlloc::<A::new(a, b); }",
-            "/* BrandedAlloc::new( */ fn f() {} // BrandedAlloc::<A>::new(",
-            r#"fn f() { let _ = "BrandedAlloc::new("; }"#,
-            r##"fn f() { let _ = r#"BrandedAlloc::<A>::new("#; }"##,
-            "#[expect(blaze::branded_alloc_new, reason = \"fixture\")] fn f() { BrandedAlloc::new(a, b); }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn f() { BrandedAlloc::scope(a, |alloc| use_it(alloc)); }",
+                "fn f() { BrandedAlloc::<A>::scope(a, f); }",
+                "fn f() { OtherBrandedAlloc::new(a, b); }",
+                "fn f() { BrandedAlloc::new_in(a, b); }",
+                "fn f() { let constructor = BrandedAlloc::new; }",
+                "fn f() { let constructor = BrandedAlloc::new::<A>; }",
+                "fn f() { let constructor = (BrandedAlloc::new); }",
+                "fn f() { wrap(BrandedAlloc::new)(a, b); }",
+                "fn f() { Other::<BrandedAlloc>::new(a, b); }",
+                "fn f() { stringify!(BrandedAlloc::new(a, brand)); }",
+                "fn f() { quote!(BrandedAlloc::new(a, brand)); }",
+                "fn f() { BrandedAlloc::<A::new(a, b); }",
+                "/* BrandedAlloc::new( */ fn f() {} // BrandedAlloc::<A>::new(",
+                r#"fn f() { let _ = "BrandedAlloc::new("; }"#,
+                r##"fn f() { let _ = r#"BrandedAlloc::<A>::new("#; }"##,
+                "#[expect(blaze::branded_alloc_new, reason = \"fixture\")] fn f() { BrandedAlloc::new(a, b); }",
+            ],
+        );
     }
 }

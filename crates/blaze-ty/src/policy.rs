@@ -303,7 +303,6 @@ impl EffectSet {
         result?;
         f.write_str("}")
     }
-
 }
 
 impl fmt::Display for EffectSet {
@@ -1133,9 +1132,8 @@ pub const fn rcap_filter_check(
 mod tests {
 
     use super::{
-        CapClassId, CapClassifier, CapClassifierError, CapFilter,
-        DeviceMode, EffectError, EffectSet,
-        FnHeader, RcapSet, ReachCap, check_device_eligible, check_exact_effects,
+        CapClassId, CapClassifier, CapClassifierError, CapFilter, DeviceMode, EffectError,
+        EffectSet, FnHeader, RcapSet, ReachCap, check_device_eligible, check_exact_effects,
         fn_ptr_coerces, rcap_filter_check,
     };
     use crate::cx::TyCx;
@@ -1537,7 +1535,6 @@ mod tests {
                 found: EffectSet::SUSPEND
             })
         );
-
     }
 
     #[test]

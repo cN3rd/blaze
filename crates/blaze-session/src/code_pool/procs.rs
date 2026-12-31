@@ -11,10 +11,10 @@ use core::fmt;
 use core::num::NonZeroUsize;
 use core::time::Duration;
 
-use std::sync::Arc;
-use std::vec::Vec;
 use blaze_core::linked::channel::WakePipe;
+use std::sync::Arc;
 use std::time::Instant;
+use std::vec::Vec;
 
 use super::channel::SendError;
 
@@ -35,7 +35,9 @@ pub(crate) const PROCS_HAND_WAIT: Duration = Duration::from_secs(5);
 pub(crate) struct PoolClock(Instant);
 
 impl PoolClock {
-    pub(crate) fn new() -> Self { Self(Instant::now()) }
+    pub(crate) fn new() -> Self {
+        Self(Instant::now())
+    }
 
     #[inline]
     pub(crate) fn since_start(self) -> Duration {
@@ -85,11 +87,7 @@ pub(crate) struct ProcsRelayError {
 
 impl fmt::Display for ProcsRelayError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "code_pool proc-macro runner relay for worker {}: {}",
-            self.worker, self.why
-        )
+        write!(f, "code_pool proc-macro runner relay for worker {}: {}", self.worker, self.why)
     }
 }
 
@@ -111,19 +109,13 @@ impl WorkerProcsRelay {
 
     /// Allocates relay channels with an optional coalesced [`WakePipe`] notified whenever a worker
     /// enqueues a proc-macro runner ask so the coordinator wakes immediately from `poll()`.
-    pub(crate) fn with_wake(
-        worker_slots: usize,
-        wake: Option<Arc<WakePipe>>,
-    ) -> Self {
+    pub(crate) fn with_wake(worker_slots: usize, wake: Option<Arc<WakePipe>>) -> Self {
         let cap = worker_slots.clamp(1, MAX_RELAY_SLOTS);
         let cap_nz = NonZeroUsize::new(cap).unwrap_or(NonZeroUsize::MIN);
         let asked = pool_queue("blaze code_pool: worker procs asks", cap_nz);
         let mut answers = Vec::with_capacity(cap);
         for _ in 0..cap {
-            answers.push(pool_queue(
-                "blaze code_pool: worker procs answer",
-                NonZeroUsize::MIN,
-            ));
+            answers.push(pool_queue("blaze code_pool: worker procs answer", NonZeroUsize::MIN));
         }
         Self { asked, answers, wake }
     }
@@ -318,7 +310,10 @@ mod tests {
         // pre-populated refusal from answers[1]; second call hits OnceCell with zero extra asks.
         let first = client.procs();
         let second = client.procs();
-        assert_eq!(first.as_ref().err().map(AsRef::as_ref), Some("simulated proc-macro runner refusal"));
+        assert_eq!(
+            first.as_ref().err().map(AsRef::as_ref),
+            Some("simulated proc-macro runner refusal")
+        );
         assert!(std::ptr::eq(first, second));
         assert!(std::sync::Arc::ptr_eq(first.as_ref().err().unwrap(), &original));
 

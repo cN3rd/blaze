@@ -2,9 +2,9 @@
 //! library's `pin!` needs.
 
 use super::{
-    BodyBuf, BodyView, DROPPED, DROP_IN_PLACE, Expr, ExprId, G_DROP, Global, I32, ItemKey, MAIN,
-    Mutbl, PatId, PortableTys, Stmt, StmtId, Subst, test_adts, TestWorld, UNIT, g_lit, g_world,
-    host_address, host_g_drop, run_native_with,
+    BodyBuf, BodyView, DROP_IN_PLACE, DROPPED, Expr, ExprId, G_DROP, Global, I32, ItemKey, MAIN,
+    Mutbl, PatId, PortableTys, Stmt, StmtId, Subst, TestWorld, UNIT, g_lit, g_world, host_address,
+    host_g_drop, run_native_with, test_adts,
 };
 
 /// `mark(&G) -> i32` on the host: logs `100 + x` at the moment the built code uses the value.
@@ -64,7 +64,8 @@ fn pin_macro_value_lives_past_its_block() {
     let v_ref = ref_local(&mut b, v);
     let Ok(v_index) = u32::try_from(b.stmts.0.len()) else { panic!("fixture index") };
     let super_v = StmtId(v_index);
-    let p_init = b.block(&[Stmt::Let { pat: v, ty: None, init: Some(v_init), else_: None }], Some(v_ref));
+    let p_init =
+        b.block(&[Stmt::Let { pat: v, ty: None, init: Some(v_init), else_: None }], Some(v_ref));
     // `mark(p)`
     let p_use = b.local(p);
     let mark_p = b.call("mark", &[p_use]);
@@ -73,7 +74,8 @@ fn pin_macro_value_lives_past_its_block() {
     let w_ref = ref_local(&mut b, wb);
     let Ok(w_index) = u32::try_from(b.stmts.0.len()) else { panic!("fixture index") };
     let super_w = StmtId(w_index);
-    let w_block = b.block(&[Stmt::Let { pat: wb, ty: None, init: Some(w_init), else_: None }], Some(w_ref));
+    let w_block =
+        b.block(&[Stmt::Let { pat: wb, ty: None, init: Some(w_init), else_: None }], Some(w_ref));
     let mark_w = b.call("mark", &[w_block]);
     let a_init = g_lit(&mut b, 2);
     let root = b.block(
@@ -113,11 +115,15 @@ fn pin_macro_value_lives_past_its_block() {
         let Ok(ty) = ground.intern(g) else { panic!("intern") };
         let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
         let mut subst = Subst { args: &[ty], ground: &mut ground };
-        let glue = crate::build_drop_glue(&gview, &gchecked, &gsig, &mut subst, &test_adts(&w, &gb))
-            .unwrap_or_else(|e| panic!("{e}"));
+        let glue =
+            crate::build_drop_glue(&gview, &gchecked, &gsig, &mut subst, &test_adts(&w, &gb))
+                .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(
-            &[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop)), (MARK, host_address::<extern "C" fn(_) -> _>(host_mark))],
+            &[
+                (G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop)),
+                (MARK, host_address::<extern "C" fn(_) -> _>(host_mark)),
+            ],
             &[(DROP_IN_PLACE, Some(args), &glue), (MAIN, None, &main)],
         );
         let seen = DROPPED.with(|d| d.borrow().clone());

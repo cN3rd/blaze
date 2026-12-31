@@ -17,9 +17,9 @@
 //! front2/type_expand.rs): the body takes `T` from there, the same `PTy` the callers see through
 //! `Future::Output`.
 
+use blaze_typeck::{ItemKey, Name, PClause, PTy};
 use blaze_zir::body::machine::sig;
 use blaze_zir::body::{ZirBodyView, form as lf, head};
-use blaze_typeck::{ItemKey, Name, PClause, PTy};
 
 use super::heads::Store;
 use super::keys::opaque_key;
@@ -46,8 +46,12 @@ pub(super) fn of(store: &Store<'_>, owner: ItemKey) -> Option<PTy> {
     let output = Name::of("Output");
     store.preds.get(&k)?.clauses.iter().find_map(|c| match *c {
         PClause::Projection { name, term, .. } if name == output => Some(term),
-        PClause::Projection { .. } | PClause::Trait { .. } | PClause::Const { .. }
-        | PClause::TypeOutlives { .. } | PClause::RegionOutlives { .. }
-        | PClause::ForFields { .. } | PClause::RowLacks { .. } => None,
+        PClause::Projection { .. }
+        | PClause::Trait { .. }
+        | PClause::Const { .. }
+        | PClause::TypeOutlives { .. }
+        | PClause::RegionOutlives { .. }
+        | PClause::ForFields { .. }
+        | PClause::RowLacks { .. } => None,
     })
 }

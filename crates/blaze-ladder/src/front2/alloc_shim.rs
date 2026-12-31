@@ -108,9 +108,9 @@
 //! process lookup refuses it by name); a declaration named so with a `#[link_name]` naming
 //! another symbol is not bound.
 
-use blaze_zir::body::head;
 use super::source::NamesSource;
 use blaze_typeck::ItemKey;
+use blaze_zir::body::head;
 use std::boxed::Box;
 use std::format;
 
@@ -137,7 +137,14 @@ pub(crate) enum Shim {
 }
 
 impl Shim {
-    pub(crate) const ALL: [Shim; 6] = [Shim::Alloc, Shim::Dealloc, Shim::Realloc, Shim::AllocZeroed, Shim::ErrorHandler, Shim::Marker];
+    pub(crate) const ALL: [Shim; 6] = [
+        Shim::Alloc,
+        Shim::Dealloc,
+        Shim::Realloc,
+        Shim::AllocZeroed,
+        Shim::ErrorHandler,
+        Shim::Marker,
+    ];
 
     /// The symbol alloc declares it by.
     pub(crate) fn declared(self) -> &'static str {
@@ -206,29 +213,45 @@ impl Refused {
     /// The refusal's class: the rule that refused, for a survey's grouping.
     pub(crate) fn class(&self) -> &'static str {
         match self {
-            Refused::Attrs { .. } => "an allocator declaration (`extern \"Rust\"` `__rust_*`) whose attributes do not read",
+            Refused::Attrs { .. } => {
+                "an allocator declaration (`extern \"Rust\"` `__rust_*`) whose attributes do not read"
+            }
             Refused::NoDefault { .. } => {
                 "a call of an allocator declaration with no `#[global_allocator]` and no default allocator fn (std's `__rdl_*`) in the graph"
             }
-            Refused::DefaultTwice { .. } => "a default allocator fn (`__rdl_*`) defined twice in the graph",
+            Refused::DefaultTwice { .. } => {
+                "a default allocator fn (`__rdl_*`) defined twice in the graph"
+            }
             Refused::NotExpanded { .. } => {
                 "a program with its own `#[global_allocator]` static whose crate holds no fn of the attribute's expansion (the `#[rustc_std_internal_symbol]` `__rust_*` fn calling its `GlobalAlloc` method): the names library did not expand the built-in attribute"
             }
             Refused::ExpandedTwice { .. } => {
                 "two `#[rustc_std_internal_symbol]` fns of one allocator symbol in the crate of the `#[global_allocator]` static"
             }
-            Refused::KeyClash { .. } => "the allocator fn's key (the default's or the expansion's) is another item's in the key map",
-            Refused::Unanswered { .. } => "an allocator declaration (`extern \"Rust\"` `__rust_*`) about which the names records did not answer (the error is in the source's log)",
+            Refused::KeyClash { .. } => {
+                "the allocator fn's key (the default's or the expansion's) is another item's in the key map"
+            }
+            Refused::Unanswered { .. } => {
+                "an allocator declaration (`extern \"Rust\"` `__rust_*`) about which the names records did not answer (the error is in the source's log)"
+            }
         }
     }
 
     /// The whole refusal: the class, the declaration and what it names.
     pub(crate) fn detail(&self) -> Box<str> {
         let (shim, extra) = match self {
-            Refused::Attrs { shim } | Refused::KeyClash { shim } | Refused::Unanswered { shim } => (*shim, Box::<str>::from("")),
-            Refused::NoDefault { shim } | Refused::DefaultTwice { shim } => (*shim, format!(" (`{}`)", shim.default_fn().unwrap_or("")).into_boxed_str()),
-            Refused::NotExpanded { shim, static_path } => (*shim, format!(" (the static `{static_path}`)").into_boxed_str()),
-            Refused::ExpandedTwice { shim, first, second } => (*shim, format!(" (`{first}` and `{second}`)").into_boxed_str()),
+            Refused::Attrs { shim } | Refused::KeyClash { shim } | Refused::Unanswered { shim } => {
+                (*shim, Box::<str>::from(""))
+            }
+            Refused::NoDefault { shim } | Refused::DefaultTwice { shim } => {
+                (*shim, format!(" (`{}`)", shim.default_fn().unwrap_or("")).into_boxed_str())
+            }
+            Refused::NotExpanded { shim, static_path } => {
+                (*shim, format!(" (the static `{static_path}`)").into_boxed_str())
+            }
+            Refused::ExpandedTwice { shim, first, second } => {
+                (*shim, format!(" (`{first}` and `{second}`)").into_boxed_str())
+            }
         };
         format!("`{}`: {}{extra}", shim.declared(), self.class()).into_boxed_str()
     }
@@ -244,7 +267,11 @@ impl core::fmt::Display for Refused {
 /// named one of [`Shim::ALL`]'s symbols with no `#[link_name]` naming another. `Ok(None)` for
 /// every other item (a fn of an `extern "C"` block named so is a C symbol like any other).
 /// `alloc` holds the signature's lowering, dropped on return.
-pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey) -> Result<Option<Shim>, Refused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(
+    names: S,
+    store: &Store<'_>,
+    key: ItemKey,
+) -> Result<Option<Shim>, Refused> {
     let Some(h) = store.fns.get(&key) else { return Ok(None) };
     if h.has_body || h.container.is_some() {
         return Ok(None);
@@ -259,7 +286,9 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key:
     let krate = names.crate_of(h.lib).ok_or_else(refuse)?;
     let atoms = names.cfg_atoms(krate).ok_or_else(unanswered)?;
     let edition = names.edition_of(krate).ok_or_else(unanswered)?;
-    let sig = blaze_zir::body::lower_signature(h.text, edition, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| refuse())?;
+    let sig =
+        blaze_zir::body::lower_signature(h.text, edition, &mut CrateCfg::of(names, krate, atoms))
+            .map_err(|_| refuse())?;
     let v = sig.view();
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| refuse())? {
         let a = v.attr(n).map_err(|_| refuse())?;
@@ -270,7 +299,15 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key:
         // as a macro call is the names' row of the item, as the link table's).
         let written = v.text_at(a.args).map_err(|_| refuse())?;
         let values_at = super::links::values_key(names, store, h.lib);
-        if super::links::with_symbol_of(written, Some(values_at), |item| names.attr_value(item, "link_name"), edition, |res| res.map(|sym| sym != shim.declared()).map_err(|_| ())).map_err(|_| refuse())? {
+        if super::links::with_symbol_of(
+            written,
+            Some(values_at),
+            |item| names.attr_value(item, "link_name"),
+            edition,
+            |res| res.map(|sym| sym != shim.declared()).map_err(|_| ()),
+        )
+        .map_err(|_| refuse())?
+        {
             return Ok(None);
         }
     }
@@ -291,7 +328,11 @@ fn path_of<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Box<str> {
 /// Asked only for a body that calls an allocator declaration, once per declaration. The end
 /// form is a per-crate table of `#[rustc_std_internal_symbol]` fns by name in the items record
 /// (the notes, "## Piece Z", item 1, asked of NAMES runner 20).
-fn default_named<'n, S: NamesSource<'n>>(names: S, shim: Shim, name: &str) -> Result<LibKey, Refused> {
+fn default_named<'n, S: NamesSource<'n>>(
+    names: S,
+    shim: Shim,
+    name: &str,
+) -> Result<LibKey, Refused> {
     let mut found: Option<LibKey> = None;
     let mut twice = false;
     for krate in 0..names.crate_count() {
@@ -301,7 +342,9 @@ fn default_named<'n, S: NamesSource<'n>>(names: S, shim: Shim, name: &str) -> Re
             None => return Err(Refused::Unanswered { shim }),
         }
         let read = names.each_item(krate, &mut |key, _| {
-            if names.name_of(key) != Some(name) || names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function) {
+            if names.name_of(key) != Some(name)
+                || names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function)
+            {
                 return;
             }
             if found.is_some_and(|f| f != key) {
@@ -326,9 +369,16 @@ const INTERNAL_SYMBOL: &str = "rustc_std_internal_symbol";
 /// writes its fns: a fn item outside every `extern` block and every trait or impl (so it has a
 /// body), whose attributes, `cfg_attr` evaluated under the crate's cfg, hold
 /// `#[rustc_std_internal_symbol]`. `alloc` holds the signature's lowering, dropped on return.
-fn is_expansion_fn<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, shim: Shim) -> Result<bool, Refused> {
+fn is_expansion_fn<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    key: LibKey,
+    shim: Shim,
+) -> Result<bool, Refused> {
     let unanswered = || Refused::Unanswered { shim };
-    if names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function) || names.member_owner(key).is_some() {
+    if names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function)
+        || names.member_owner(key).is_some()
+    {
         return Ok(false);
     }
     match names.extern_abi(key) {
@@ -345,7 +395,9 @@ fn is_expansion_fn<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, 
     let refuse = || Refused::Attrs { shim };
     let atoms = names.cfg_atoms(krate).ok_or_else(unanswered)?;
     let edition = names.edition_of(krate).ok_or_else(unanswered)?;
-    let sig = blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| refuse())?;
+    let sig =
+        blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms))
+            .map_err(|_| refuse())?;
     let v = sig.view();
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| refuse())? {
         let a = v.attr(n).map_err(|_| refuse())?;
@@ -361,7 +413,11 @@ fn is_expansion_fn<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, 
 /// declaration that [`is_expansion_fn`] says the expansion wrote. rustc's expansion writes it in
 /// the static's own crate, so no other crate is read. None is [`Refused::NotExpanded`]; two are
 /// [`Refused::ExpandedTwice`] naming the two smallest keys, the same in any walk order.
-fn expansion_fn<'n, S: NamesSource<'n>>(names: S, own: LibKey, shim: Shim) -> Result<LibKey, Refused> {
+fn expansion_fn<'n, S: NamesSource<'n>>(
+    names: S,
+    own: LibKey,
+    shim: Shim,
+) -> Result<LibKey, Refused> {
     let krate = names.crate_of(own).ok_or(Refused::Unanswered { shim })?;
     let name = shim.declared();
     let mut found: Option<LibKey> = None;
@@ -396,7 +452,11 @@ fn expansion_fn<'n, S: NamesSource<'n>>(names: S, own: LibKey, shim: Shim) -> Re
         return Err(why);
     }
     match (found, second) {
-        (Some(first), Some(second)) => Err(Refused::ExpandedTwice { shim, first: path_of(names, first), second: path_of(names, second) }),
+        (Some(first), Some(second)) => Err(Refused::ExpandedTwice {
+            shim,
+            first: path_of(names, first),
+            second: path_of(names, second),
+        }),
         (Some(first), None) => Ok(first),
         (None, _) => {
             let shown = super::item_shown::ItemShown::of_lib(names, own);
@@ -422,7 +482,11 @@ fn expansion_fn<'n, S: NamesSource<'n>>(names: S, own: LibKey, shim: Shim) -> Re
 /// The fn a call of the declaration `shim` runs: with a `#[global_allocator]` static in the
 /// graph, for the allocator's four the fn its expansion wrote; otherwise its default; or the
 /// refusal. `alloc` holds the lowerings [`expansion_fn`] reads, dropped on return.
-fn target<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, shim: Shim) -> Result<Option<LibKey>, Refused> {
+fn target<'n, S: NamesSource<'n>>(
+    names: S,
+    index: &Index<'_>,
+    shim: Shim,
+) -> Result<Option<LibKey>, Refused> {
     if let Some(own) = index.lang(OWN_ALLOCATOR_ROW) {
         if shim.of_allocator() {
             return expansion_fn(names, own, shim).map(Some);
@@ -438,7 +502,12 @@ fn target<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, shim: Shim) -> Re
 /// `#[global_allocator]` expansion's fn (not generic: no arguments). `None` for every other
 /// item, the marker, and a declaration [`reached`] refused (it is then in no table, and its
 /// caller is refused with that cause).
-pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey) -> Option<ItemKey> {
+pub(crate) fn bound<'n, S: NamesSource<'n>>(
+    names: S,
+    index: &Index<'_>,
+    store: &Store<'_>,
+    item: ItemKey,
+) -> Option<ItemKey> {
     let shim = match declares(names, store, item) {
         Ok(Some(shim)) => shim,
         Ok(None) | Err(_) => return None,
@@ -507,7 +576,8 @@ mod tests {
             ("__rust_no_alloc_shim_is_unstable_v2", None),
         ];
         for (declared, default) in pairs {
-            let shim = Shim::of_symbol(declared).unwrap_or_else(|| panic!("`{declared}` is a shim"));
+            let shim =
+                Shim::of_symbol(declared).unwrap_or_else(|| panic!("`{declared}` is a shim"));
             assert_eq!(shim.default_fn(), default, "{declared}");
         }
         assert_eq!(Shim::of_symbol("__rust_start_panic"), None);
@@ -521,13 +591,22 @@ mod tests {
     /// Prints: `test front2::alloc_shim::tests::the_allocator_four_go_to_the_expansion ... ok`
     #[test]
     fn the_allocator_four_go_to_the_expansion() {
-        let own: Vec<&str> = Shim::ALL.into_iter().filter(|s| s.of_allocator()).map(Shim::declared).collect();
-        assert_eq!(own, ["__rust_alloc", "__rust_dealloc", "__rust_realloc", "__rust_alloc_zeroed"]);
+        let own: Vec<&str> =
+            Shim::ALL.into_iter().filter(|s| s.of_allocator()).map(Shim::declared).collect();
+        assert_eq!(
+            own,
+            ["__rust_alloc", "__rust_dealloc", "__rust_realloc", "__rust_alloc_zeroed"]
+        );
         assert_eq!(Shim::ErrorHandler.default_fn(), Some("__rdl_alloc_error_handler"));
         assert!(!Shim::ErrorHandler.of_allocator() && !Shim::Marker.of_allocator());
-        let why = Refused::NotExpanded { shim: Shim::Alloc, static_path: Box::from("tempo::ALLOC") };
+        let why =
+            Refused::NotExpanded { shim: Shim::Alloc, static_path: Box::from("tempo::ALLOC") };
         let detail = why.detail();
         assert!(detail.starts_with("`__rust_alloc`: "), "{detail}");
-        assert!(detail.contains("`#[global_allocator]` static") && detail.ends_with("(the static `tempo::ALLOC`)"), "{detail}");
+        assert!(
+            detail.contains("`#[global_allocator]` static")
+                && detail.ends_with("(the static `tempo::ALLOC`)"),
+            "{detail}"
+        );
     }
 }

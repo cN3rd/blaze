@@ -17,21 +17,19 @@
 //! - `Buf<const N: usize> { len: usize = N, data: [u8; N] = [0; N] }` at N = 4 and N = 8: the
 //!   defaults at each instance's arguments, 4 + 8 = 12.
 
-
 use crate::test_assert::Must;
-use hashbrown::HashMap as Map;
 use blaze_ladder::body_ids::EntryBuffer;
 use blaze_ladder::front2::program::lazy::typed::{TypedGap, TypedRecords};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, run};
+use blaze_typeck::ItemKey;
+use hashbrown::HashMap as Map;
 use std::string::String as CapString;
 use std::vec::Vec as CapVec;
-use blaze_typeck::ItemKey;
 
 // Keep the encoder's original buffers and look up each requested body by key.
 struct RefTyped<'r, B> {
     records: &'r Map<ItemKey, B, foldhash::fast::FixedState>,
-
 }
 
 impl<B: AsRef<[u8]>> TypedRecords for RefTyped<'_, B> {
@@ -46,7 +44,12 @@ impl<B: AsRef<[u8]>> TypedRecords for RefTyped<'_, B> {
 
 /// The blaze edition: field defaults are on unasked. Overflow wraps (the `release` profile's):
 /// a `no_core` program declares no `panic_const_add_overflow`, and no sum here overflows.
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::Off,
+};
 
 /// The lang items, `Copy` for what the union holds, and `len` of a `&'static str`.
 const HEAD: &str = "#![feature(no_core, lang_items)]
@@ -105,12 +108,15 @@ fn run_head(head: &str, main: &str) -> Result<u8, String> {
 /// Prints `DEFAULTS RUN: status 86`.
 #[test]
 fn a_defaulted_literal_builds_and_runs() {
-    let got = run_head(HEAD, "
+    let got = run_head(
+        HEAD,
+        "
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {
     (show(Opts { name: \"x\", .. }) + show(Opts { width: 3, name: \"yy\", .. })) as i32
 }
-");
+",
+    );
     println!("DEFAULTS RUN: {got:?}");
     assert_eq!(got, Ok(86));
 }
@@ -119,7 +125,9 @@ pub extern \"C\" fn main() -> i32 {
 /// and inferred `.{ host: "ix.dev" }` literals, plus overriding `port: 8443` while keeping `tls = true`.
 #[test]
 fn inline_defaults_without_dots_and_inferred_record_run() {
-    let got = run_head(HEAD, "
+    let got = run_head(
+        HEAD,
+        "
 pub struct ConnectOpts {
     pub host: &'static str,
     pub port: u16 = 443,
@@ -137,7 +145,8 @@ pub extern \"C\" fn main() -> i32 {
     let c = connect(ConnectOpts { host: \"ix.dev\", port: 8443 });
     if a == 450 && b == 450 && c == 8450 { 42 } else { 1 }
 }
-");
+",
+    );
     assert_eq!(got, Ok(42));
 }
 
@@ -145,14 +154,17 @@ pub extern \"C\" fn main() -> i32 {
 /// Prints `DEFAULTS IN A CONST: status 81`.
 #[test]
 fn a_defaulted_literal_in_a_constant() {
-    let got = run_head(HEAD, "
+    let got = run_head(
+        HEAD,
+        "
 const O: Opts = Opts { name: \"x\", .. };
 
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {
     show(O) as i32
 }
-");
+",
+    );
     println!("DEFAULTS IN A CONST: {got:?}");
     assert_eq!(got, Ok(81));
 }
@@ -161,7 +173,9 @@ pub extern \"C\" fn main() -> i32 {
 /// Prints `GENERIC DEFAULTS: status 12`.
 #[test]
 fn generic_defaults_at_two_arguments() {
-    let got = run_head(HEAD, "
+    let got = run_head(
+        HEAD,
+        "
 pub struct Buf<const N: usize> {
     pub len: usize = N,
     pub data: [u8; N] = [0; N],
@@ -173,7 +187,8 @@ pub extern \"C\" fn main() -> i32 {
     let eight: Buf<8> = Buf { .. };
     (four.len + eight.len) as i32
 }
-");
+",
+    );
     println!("GENERIC DEFAULTS: {got:?}");
     assert_eq!(got, Ok(12));
 }
@@ -225,7 +240,9 @@ impl Copy for bool {}
 /// Anonymous record literal `{ b: 10u32, a: 32u32 }` passed to `fn sum(r: { a: u32, b: u32 }) -> u32`.
 #[test]
 fn record_literal_and_field_access() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 fn sum(r: { a: u32, b: u32 }) -> u32 {
     r.a + r.b
 }
@@ -234,28 +251,34 @@ fn sum(r: { a: u32, b: u32 }) -> u32 {
 pub extern \"C\" fn main() -> i32 {
     sum({ b: 10u32, a: 32u32 }) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(42));
 }
 
 /// Record functional update `let r2 = { a: 50, ..r };` -> `r2.a + r2.b` -> exit 60.
 #[test]
 fn record_functional_update() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {
     let r: { a: u32, b: u32 } = { a: 5u32, b: 10u32 };
     let r2 = { a: 50u32, ..r };
     (r2.a + r2.b) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(60));
 }
 
 /// Record destructuring `let { a, b } = r;`, `let { a, .. } = r;`, and fn param `{ a, b }` -> exit 42.
 #[test]
 fn record_destructuring() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 fn unpack({ a, b }: { a: u32, b: u32 }) -> u32 {
     let r2: { a: u32, b: u32 } = { a: a, b: b };
     let { a: x, b: y } = r2;
@@ -267,14 +290,17 @@ fn unpack({ a, b }: { a: u32, b: u32 }) -> u32 {
 pub extern \"C\" fn main() -> i32 {
     unpack({ b: 10u32, a: 30u32 }) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(42));
 }
 
 /// Autoderef field access on `&{ a: u32, b: u32 }` and `match &r { { a, b } => *a + *b }` -> exit 42.
 #[test]
 fn record_autoderef_and_ref_match() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 fn get_a(r: &{ a: u32, b: u32 }) -> u32 {
     r.a
 }
@@ -288,14 +314,17 @@ pub extern \"C\" fn main() -> i32 {
     };
     (x + y) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(42));
 }
 
 /// Nested records `{ inner: { x: 20u32, y: 22u32 }, tag: 1u8 }` -> exit 43.
 #[test]
 fn record_nested() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 fn total(r: { inner: { x: u32, y: u32 }, tag: u8 }) -> u32 {
     r.inner.x + r.inner.y + r.tag as u32
 }
@@ -304,7 +333,8 @@ fn total(r: { inner: { x: u32, y: u32 }, tag: u8 }) -> u32 {
 pub extern \"C\" fn main() -> i32 {
     total({ inner: { x: 20u32, y: 22u32 }, tag: 1u8 }) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(43));
 }
 
@@ -319,24 +349,30 @@ fn eval(x: u32 | bool) -> u32 {
     }
 }
 ";
-    let got_u32 = run_head(UNIONS_HEAD, &format!(
-        "{body}
+    let got_u32 = run_head(
+        UNIONS_HEAD,
+        &format!(
+            "{body}
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {{
     eval(40u32) as i32
 }}
 "
-    ));
+        ),
+    );
     assert_eq!(got_u32, Ok(42));
 
-    let got_bool = run_head(UNIONS_HEAD, &format!(
-        "{body}
+    let got_bool = run_head(
+        UNIONS_HEAD,
+        &format!(
+            "{body}
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {{
     eval(true) as i32
 }}
 "
-    ));
+        ),
+    );
     assert_eq!(got_bool, Ok(99));
 }
 
@@ -375,14 +411,17 @@ fn handle(x: ErrA | ErrB | ErrC) -> u32 {
 }
 ";
     for (which, expected) in [(0u32, 12u8), (1, 24), (2, 36)] {
-        let got = run_head(UNIONS_HEAD, &format!(
-            "{defs}
+        let got = run_head(
+            UNIONS_HEAD,
+            &format!(
+                "{defs}
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {{
     handle(widen_abc({which})) as i32
 }}
 "
-        ));
+            ),
+        );
         assert_eq!(got, Ok(expected), "branch {which}");
     }
 }
@@ -398,8 +437,10 @@ fn unwrap_or_seven(opt: &u32 | ()) -> u32 {
     }
 }
 ";
-    let got_ref = run_head(UNIONS_HEAD, &format!(
-        "{defs}
+    let got_ref = run_head(
+        UNIONS_HEAD,
+        &format!(
+            "{defs}
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {{
     let x: u32 = 55;
@@ -407,18 +448,22 @@ pub extern \"C\" fn main() -> i32 {{
     unwrap_or_seven(opt) as i32
 }}
 "
-    ));
+        ),
+    );
     assert_eq!(got_ref, Ok(55));
 
-    let got_unit = run_head(UNIONS_HEAD, &format!(
-        "{defs}
+    let got_unit = run_head(
+        UNIONS_HEAD,
+        &format!(
+            "{defs}
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {{
     let opt: &u32 | () = ();
     unwrap_or_seven(opt) as i32
 }}
 "
-    ));
+        ),
+    );
     assert_eq!(got_unit, Ok(7));
 }
 
@@ -455,14 +500,17 @@ fn dispatch(x: u32) -> u32 {
 }
 ";
     for (input, expected) in [(0u32, 13u8), (1, 25), (41, 42)] {
-        let got = run_head(UNIONS_HEAD, &format!(
-            "{defs}
+        let got = run_head(
+            UNIONS_HEAD,
+            &format!(
+                "{defs}
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {{
     dispatch({input}) as i32
 }}
 "
-        ));
+            ),
+        );
         assert_eq!(got, Ok(expected), "input {input}");
     }
 }
@@ -575,14 +623,17 @@ fn dispatch(mode: u32) -> u32 {
 }
 ";
     for (mode, expected) in [(0u32, 42u8), (1, 11), (2, 22), (3, 33)] {
-        let got = run_head(UNIONS_HEAD, &format!(
-            "{defs}
+        let got = run_head(
+            UNIONS_HEAD,
+            &format!(
+                "{defs}
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {{
     dispatch({mode}) as i32
 }}
 "
-        ));
+            ),
+        );
         assert_eq!(got, Ok(expected), "mode {mode}");
     }
 }
@@ -590,7 +641,9 @@ pub extern \"C\" fn main() -> i32 {{
 /// Structural record width-subtyping coercion `{ host, port, tls } -> { host }` -> exit 42.
 #[test]
 fn record_width_subtyping_coercion() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 fn read_host(r: { host: u32 }) -> u32 {
     r.host
 }
@@ -602,14 +655,17 @@ pub extern \"C\" fn main() -> i32 {
     let b = read_host({ host: 22u32, port: 443u32, tls: false });
     (a + b) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(42));
 }
 
 /// Structural record type-level defaults `{ a: u32, b: u32 = 32 }` with `{ a: 10u32, .. }` -> exit 42.
 #[test]
 fn record_type_level_defaults() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 fn sum(r: { a: u32, b: u32 = 32 }) -> u32 {
     r.a + r.b
 }
@@ -618,14 +674,17 @@ fn sum(r: { a: u32, b: u32 = 32 }) -> u32 {
 pub extern \"C\" fn main() -> i32 {
     sum({ a: 10u32, .. }) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(42));
 }
 
 /// Anonymous record default elision without `, ..` (`{ a: 10u32 }`) and all-defaults `{ .. }`.
 #[test]
 fn record_default_elision_without_dots_and_all_defaults() {
-    let elided = run_head(RECORDS_HEAD, "
+    let elided = run_head(
+        RECORDS_HEAD,
+        "
 fn sum(r: { a: u32, b: u32 = 32 }) -> u32 {
     r.a + r.b
 }
@@ -634,10 +693,13 @@ fn sum(r: { a: u32, b: u32 = 32 }) -> u32 {
 pub extern \"C\" fn main() -> i32 {
     sum({ a: 10u32 }) as i32
 }
-");
+",
+    );
     assert_eq!(elided, Ok(42));
 
-    let all_def = run_head(RECORDS_HEAD, "
+    let all_def = run_head(
+        RECORDS_HEAD,
+        "
 fn all_def(r: { a: u32 = 10, b: u32 = 32 }) -> u32 {
     r.a + r.b
 }
@@ -646,7 +708,8 @@ fn all_def(r: { a: u32 = 10, b: u32 = 32 }) -> u32 {
 pub extern \"C\" fn main() -> i32 {
     all_def({ .. }) as i32
 }
-");
+",
+    );
     assert_eq!(all_def, Ok(42));
 }
 
@@ -752,14 +815,17 @@ fn dispatch(mode: u32) -> u32 {
 }
 ";
     for (mode, expected) in [(0u32, 42u8), (1, 11), (2, 22), (3, 33)] {
-        let got = run_head(UNIONS_HEAD, &format!(
-            "{defs}
+        let got = run_head(
+            UNIONS_HEAD,
+            &format!(
+                "{defs}
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {{
     dispatch({mode}) as i32
 }}
 "
-        ));
+            ),
+        );
         assert_eq!(got, Ok(expected), "mode {mode}");
     }
 }
@@ -767,7 +833,9 @@ pub extern \"C\" fn main() -> i32 {{
 /// General return-type `_` holes: `-> _`, `-> Option<_>`, and `-> (_, u32)` on private and `pub fn`.
 #[test]
 fn inferred_general_return_type_holes() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 enum Option<T> {
     Some(T),
     None,
@@ -796,14 +864,17 @@ pub extern \"C\" fn main() -> i32 {
     let extra = if flag { p } else { 0 };
     (r.a + r.b + w + extra) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(42));
 }
 
 /// Mutually recursive `_`-returning functions are rejected cleanly with a cycle error.
 #[test]
 fn inferred_return_type_cycle_rejected() {
-    let got = run_head(UNIONS_HEAD, "
+    let got = run_head(
+        UNIONS_HEAD,
+        "
 enum Result<T, E> {
     Ok(T),
     Err(E),
@@ -824,7 +895,8 @@ pub extern \"C\" fn main() -> i32 {
         Result::Err(_) => 1,
     }
 }
-");
+",
+    );
     assert!(
         got.as_ref().is_err_and(|msg| msg.contains("Cycle") || msg.contains("cycle")),
         "expected cycle error, got: {got:?}"
@@ -835,17 +907,22 @@ pub extern \"C\" fn main() -> i32 {
 /// and linked into native machine code.
 #[test]
 fn const_record_and_union_eval() {
-    let got_rec = run_head(RECORDS_HEAD, "
+    let got_rec = run_head(
+        RECORDS_HEAD,
+        "
 const REC: { a: u32, b: u32 } = { b: 10u32, a: 32u32 };
 
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {
     (REC.a + REC.b) as i32
 }
-");
+",
+    );
     assert_eq!(got_rec, Ok(42));
 
-    let got_uni = run_head(UNIONS_HEAD, "
+    let got_uni = run_head(
+        UNIONS_HEAD,
+        "
 const UNI: u32 | bool = 40u32;
 
 #[unsafe(no_mangle)]
@@ -855,7 +932,8 @@ pub extern \"C\" fn main() -> i32 {
         _: bool => 0,
     }
 }
-");
+",
+    );
     assert_eq!(got_uni, Ok(42));
 }
 
@@ -863,7 +941,9 @@ pub extern \"C\" fn main() -> i32 {
 /// `&rec` name+value destructuring without moving, and `&mut rec` in-place mutation.
 #[test]
 fn inline_for_record_and_tuple_heterogeneous_dispatch() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 impl Copy for usize {}
 
 #[repr(C)]
@@ -939,7 +1019,8 @@ pub extern \"C\" fn main() -> i32 {
     total = total + mut_rec.x.0 + mut_rec.y.0;
     total as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(62));
 }
 
@@ -948,7 +1029,9 @@ pub extern \"C\" fn main() -> i32 {
 /// tuple struct — compiled straight to zero-overhead monomorphized native code.
 #[test]
 fn inline_for_generic_spawn_prefab_bundle() {
-    let got = run_head(RECORDS_HEAD, "
+    let got = run_head(
+        RECORDS_HEAD,
+        "
 trait Score {
     fn score(self) -> u32;
 }
@@ -999,14 +1082,17 @@ pub extern \"C\" fn main() -> i32 {
     let s4 = score_all(Pair(Health(3), Armor(4)));
     (s1 + s2 + s3 + s4) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(73));
 }
 
 /// `inline for` with `?` propagation and `Result<u32, _>` inferred structural error union.
 #[test]
 fn inline_for_with_error_union_try_propagation() {
-    let got = run_head("", "#![blaze::records]
+    let got = run_head(
+        "",
+        "#![blaze::records]
 #![blaze::error_unions]
 #![feature(no_core, lang_items)]
 #![no_core]
@@ -1132,7 +1218,8 @@ pub extern \"C\" fn main() -> i32 {
     // 12 + 10 + 20 = 42
     (ok_val + err_a + err_b) as i32
 }
-");
+",
+    );
     assert_eq!(got, Ok(42));
 }
 
@@ -1145,7 +1232,9 @@ pub extern \"C\" fn main() -> i32 {
 ///   both auto-`Copy` structs and composed `{ ..Base }` structural records.
 #[test]
 fn auto_copy_pub_structs_and_inline_for_zip_reflection() {
-    let ok = run_head(RECORDS_HEAD, "
+    let ok = run_head(
+        RECORDS_HEAD,
+        "
 #[lang = \"clone\"]
 trait Clone: Sized {
     fn clone(&self) -> Self;
@@ -1216,11 +1305,14 @@ pub extern \"C\" fn main() -> i32 {
     }
     (u2.pos.x as u32 + u2.hp.0) as i32
 }
-");
+",
+    );
     assert_eq!(ok, Ok(42));
 
     // Private-field struct must remain strictly move-only (NOT auto-Copy).
-    let private_rejected = run_head(RECORDS_HEAD, "
+    let private_rejected = run_head(
+        RECORDS_HEAD,
+        "
 struct FileHandle(u32);
 
 fn require_copy<T: Copy>(v: T) -> T {
@@ -1233,7 +1325,8 @@ pub extern \"C\" fn main() -> i32 {
     let _ = require_copy(h);
     0
 }
-");
+",
+    );
     assert!(
         private_rejected.is_err(),
         "private-field struct `FileHandle(u32)` must NOT be auto-Copy, got: {private_rejected:?}"
@@ -1605,7 +1698,9 @@ fn lazy_program_generic_inline_for_second_check_and_from_record_run() {
     use blaze_ladder::front2::source::NamesSource as _;
     use blaze_ladder::program_texts::ProgramTexts;
     use blaze_ladder::run::RunError;
-    use blaze_ladder::run::make_one::{CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records};
+    use blaze_ladder::run::make_one::{
+        CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records,
+    };
     use blaze_ladder::seam::FrontEnd;
     use blaze_toolchain::ToolchainId;
 
@@ -1778,7 +1873,8 @@ pub extern \"C\" fn main() -> i32 {
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none();
-    let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
+    let texts =
+        ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
@@ -1799,11 +1895,19 @@ pub extern \"C\" fn main() -> i32 {
         for &item in &fn_items {
             let fn_name = (&names).name_of(item).unwrap_or("");
             let (verdict, borrows) = world.check_borrows(BodyRef::Free(item));
-            assert!(verdict.diagnostics.is_empty(), "{fn_name}: check diagnostics: {:?}", verdict.diagnostics);
+            assert!(
+                verdict.diagnostics.is_empty(),
+                "{fn_name}: check diagnostics: {:?}",
+                verdict.diagnostics
+            );
             assert!(verdict.gaps.is_empty(), "{fn_name}: check gaps: {:?}", verdict.gaps);
             assert!(verdict.refused.is_none(), "{fn_name}: check refused: {:?}", verdict.refused);
             if fn_name != "str_eq" {
-                assert!(borrows.refused.is_none(), "{fn_name}: borrow refused: {:?}", borrows.refused);
+                assert!(
+                    borrows.refused.is_none(),
+                    "{fn_name}: borrow refused: {:?}",
+                    borrows.refused
+                );
             }
             let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
             encoded_records.entry(checker_of(item)).or_insert(bytes);
@@ -1814,7 +1918,10 @@ pub extern \"C\" fn main() -> i32 {
     static READS: [Read; 1] = [Read { fact: [3; 32], digest: [4; 32] }];
     impl BodyIds for EveryItem {
         fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-            Some(BodyId { key: Hasher::new("inline-for lazy test").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+            Some(BodyId {
+                key: Hasher::new("inline-for lazy test").part(&item.0.to_le_bytes()[..]).finish(),
+                reads: &READS,
+            })
         }
         fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
             (*fact == READS[0].fact).then_some(READS[0].digest)
@@ -1833,24 +1940,54 @@ pub extern \"C\" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
         type Grant = Fixture;
-        fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make(
+            &mut self,
+            _grant: &Fixture,
+            tabled: ItemKey,
+            name: &[u8],
+            entry: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             if self.state.is_none() {
-                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic)?);
+                self.state = Some(MakerState::new(
+                    self.program,
+                    tabled,
+                    self.isa,
+                    self.overflow,
+                    self.ub,
+                    self.panic,
+                )?);
             }
             let Some(state) = self.state.as_mut() else {
                 return Err(RunError::OneBody { key: tabled, why: "maker state missing" });
             };
-            make_instance(self.program, &mut self.typing, state, &mut self.checks, tabled, name, entry)
+            make_instance(
+                self.program,
+                &mut self.typing,
+                state,
+                &mut self.checks,
+                tabled,
+                name,
+                entry,
+            )
         }
-        fn make_static(&mut self, _grant: &Fixture, item: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_static(
+            &mut self,
+            _grant: &Fixture,
+            item: ItemKey,
+            _: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             Err(RunError::OneBody { key: item, why: "unexpected static" })
         }
-        fn make_thread_local(&mut self, _grant: &Fixture, item: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_thread_local(
+            &mut self,
+            _grant: &Fixture,
+            item: ItemKey,
+            _: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             Err(RunError::OneBody { key: item, why: "unexpected tls" })
         }
     }
@@ -1858,7 +1995,11 @@ pub extern \"C\" fn main() -> i32 {
     let whole = Front2Program::new(&names, &frame, &files).must("whole program");
     let entry = whole.function(whole.entry().must("entry")).must("indexed function row").key;
     let producer = Producers::for_tests(b"inline-for lazy").get::<CodeBuilder>();
-    let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
+    let isa = Isa {
+        arch: blaze_emit::Arch::Arm64,
+        lse: true,
+        os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux },
+    };
     let builder = Builder {
         isa,
         tier: TierName::Reference,
@@ -1926,13 +2067,13 @@ fn exec_bzcode10_walk(
     mut pos_of: impl FnMut(blaze_typeck::ItemKey, u32) -> (u32, u32),
     label: &str,
 ) -> i32 {
-    use std::collections::HashMap;
     use blaze_code::image::ImageError;
     use blaze_code::place::{At, Words};
     use blaze_code::record::{Space, Target};
     use blaze_ladder::body_ids::RowKind;
     use blaze_ladder::code_records::{CodeStore, EntryView};
     use blaze_launch_rt::sys::{Code, page};
+    use std::collections::HashMap;
 
     struct Table {
         homes: HashMap<Target, u64, foldhash::fast::FixedState>,
@@ -1967,22 +2108,31 @@ fn exec_bzcode10_walk(
     }
     let pg = page().must("page size");
     let got_cap = members.len().max(16).checked_mul(4).must("fixture GOT capacity");
-    let mut off = (got_cap.checked_mul(8).must("fixture GOT size")).checked_next_multiple_of(64).must("fixture alignment");
+    let mut off = (got_cap.checked_mul(8).must("fixture GOT size"))
+        .checked_next_multiple_of(64)
+        .must("fixture alignment");
     let mut layout = Vec::with_capacity(members.len());
     for &(_, view) in &members {
-        let c_off = (off).checked_next_multiple_of(1usize << view.code_align()).must("fixture alignment");
+        let c_off =
+            (off).checked_next_multiple_of(1usize << view.code_align()).must("fixture alignment");
         off = c_off.checked_add(view.code().len()).must("fixture code end");
-        let r_off = (off).checked_next_multiple_of(1usize << view.relro_align()).must("fixture alignment");
+        let r_off =
+            (off).checked_next_multiple_of(1usize << view.relro_align()).must("fixture alignment");
         off = r_off.checked_add(view.relro().len()).must("fixture relro end");
         layout.push((c_off, r_off));
     }
-    let mut memory = Code::map((off).checked_next_multiple_of(pg).must("fixture alignment")).must("map");
+    let mut memory =
+        Code::map((off).checked_next_multiple_of(pg).must("fixture alignment")).must("map");
     let base = u64::try_from(memory.base()).must("code address or offset");
     let mut homes = HashMap::new();
     for (i, &(symbol, _)) in members.iter().enumerate() {
-        homes.insert(Target { space: Space::Func, symbol }, base + u64::try_from(layout[i].0).must("code address or offset"));
+        homes.insert(
+            Target { space: Space::Func, symbol },
+            base + u64::try_from(layout[i].0).must("code address or offset"),
+        );
     }
-    let mut table = Table { homes, got_base: base, got_slots: HashMap::new(), got_values: Vec::new(), got_cap };
+    let mut table =
+        Table { homes, got_base: base, got_slots: HashMap::new(), got_values: Vec::new(), got_cap };
     for (i, &(symbol, view)) in members.iter().enumerate() {
         let (c_off, r_off) = layout[i];
         let mut code = vec![0u8; view.code().len()];
@@ -1997,7 +2147,10 @@ fn exec_bzcode10_walk(
         blaze_tier::record::place_resolved(
             &view,
             symbol,
-            At { code: base + u64::try_from(c_off).must("code address or offset"), relro: base + u64::try_from(r_off).must("code address or offset") },
+            At {
+                code: base + u64::try_from(c_off).must("code address or offset"),
+                relro: base + u64::try_from(r_off).must("code address or offset"),
+            },
             &mut table,
             &mut code,
             &mut relro,
@@ -2010,12 +2163,15 @@ fn exec_bzcode10_walk(
         }
     }
     for &(slot, val) in &table.got_values {
-        memory.write(usize::try_from(slot - base).must("GOT offset"), &val.to_le_bytes()).must("write got");
+        memory
+            .write(usize::try_from(slot - base).must("GOT offset"), &val.to_le_bytes())
+            .must("write got");
     }
     let addr = table.homes[&Target { space: Space::Func, symbol: walk.symbol(0) }];
     // SAFETY: row zero is the fixture’s no-argument i32 entry. Its code and
     // resolved imports remain mapped in memory through the call.
-    let main_fn: extern "C-unwind" fn() -> i32 = unsafe { core::mem::transmute(usize::try_from(addr).must("entry address")) };
+    let main_fn: extern "C-unwind" fn() -> i32 =
+        unsafe { core::mem::transmute(usize::try_from(addr).must("entry address")) };
     main_fn()
 }
 
@@ -2049,7 +2205,8 @@ pub extern \"C\" fn main() -> i32 {
     let files = [SourceFile { path: "src/main.rs", text: &bad }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none();
-    let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
+    let texts =
+        ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
@@ -2089,7 +2246,9 @@ fn for_fields_bounded_generic_inline_for_and_recursive_blanket_impl() {
     use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
     use blaze_ladder::program_texts::ProgramTexts;
     use blaze_ladder::run::RunError;
-    use blaze_ladder::run::make_one::{CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records};
+    use blaze_ladder::run::make_one::{
+        CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records,
+    };
     use blaze_ladder::seam::FrontEnd;
     use blaze_toolchain::ToolchainId;
 
@@ -2303,12 +2462,22 @@ pub extern \"C\" fn main() -> i32 {
         for &(body_ref, _) in bodies.iter() {
             let key = match body_ref {
                 BodyRef::Free(item) => checker_of(item),
-                BodyRef::Member { container, kind, name, .. } => member_key_of(checker_of(container), kind, name),
+                BodyRef::Member { container, kind, name, .. } => {
+                    member_key_of(checker_of(container), kind, name)
+                }
             };
             let (verdict, _) = world.check_borrows(body_ref);
-            assert!(verdict.diagnostics.is_empty(), "{body_ref:?}: check diagnostics: {:?}", verdict.diagnostics);
+            assert!(
+                verdict.diagnostics.is_empty(),
+                "{body_ref:?}: check diagnostics: {:?}",
+                verdict.diagnostics
+            );
             assert!(verdict.gaps.is_empty(), "{body_ref:?}: check gaps: {:?}", verdict.gaps);
-            assert!(verdict.refused.is_none(), "{body_ref:?}: check refused: {:?}", verdict.refused);
+            assert!(
+                verdict.refused.is_none(),
+                "{body_ref:?}: check refused: {:?}",
+                verdict.refused
+            );
             let Some(Ok(bytes)) = verdict.typed else {
                 assert!(false, "{body_ref:?}: missing clean typed record");
                 return;
@@ -2321,7 +2490,10 @@ pub extern \"C\" fn main() -> i32 {
     static READS: [Read; 1] = [Read { fact: [5; 32], digest: [6; 32] }];
     impl BodyIds for EveryItem {
         fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-            Some(BodyId { key: Hasher::new("for-fields lazy test").part(&item.0.to_le_bytes()).finish(), reads: &READS })
+            Some(BodyId {
+                key: Hasher::new("for-fields lazy test").part(&item.0.to_le_bytes()).finish(),
+                reads: &READS,
+            })
         }
         fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
             (*fact == READS[0].fact).then_some(READS[0].digest)
@@ -2340,24 +2512,54 @@ pub extern \"C\" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
         type Grant = Fixture;
-        fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make(
+            &mut self,
+            _grant: &Fixture,
+            tabled: ItemKey,
+            name: &[u8],
+            entry: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             if self.state.is_none() {
-                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic)?);
+                self.state = Some(MakerState::new(
+                    self.program,
+                    tabled,
+                    self.isa,
+                    self.overflow,
+                    self.ub,
+                    self.panic,
+                )?);
             }
             let Some(state) = self.state.as_mut() else {
                 return Err(RunError::OneBody { key: tabled, why: "maker state missing" });
             };
-            make_instance(self.program, &mut self.typing, state, &mut self.checks, tabled, name, entry)
+            make_instance(
+                self.program,
+                &mut self.typing,
+                state,
+                &mut self.checks,
+                tabled,
+                name,
+                entry,
+            )
         }
-        fn make_static(&mut self, _grant: &Fixture, item: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_static(
+            &mut self,
+            _grant: &Fixture,
+            item: ItemKey,
+            _: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             Err(RunError::OneBody { key: item, why: "unexpected static" })
         }
-        fn make_thread_local(&mut self, _grant: &Fixture, item: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_thread_local(
+            &mut self,
+            _grant: &Fixture,
+            item: ItemKey,
+            _: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             Err(RunError::OneBody { key: item, why: "unexpected tls" })
         }
     }
@@ -2372,7 +2574,11 @@ pub extern \"C\" fn main() -> i32 {
     };
     let entry = whole.function(entry_row).must("indexed function row").key;
     let producer = Producers::for_tests(b"for-fields lazy").get::<CodeBuilder>();
-    let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
+    let isa = Isa {
+        arch: blaze_emit::Arch::Arm64,
+        lse: true,
+        os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux },
+    };
     let Ok(pkg_ed) = edition::PackageEdition::of_manifest("2024") else {
         assert!(false, "blaze edition");
         return;
@@ -2530,7 +2736,10 @@ pub extern \"C\" fn main() -> i32 {
 }
 ";
     check_fn_fails("bad call site", bad_call, "main");
-    assert!(run_head(RECORDS_HEAD, bad_call).is_err(), "expected bad call site to fail compilation");
+    assert!(
+        run_head(RECORDS_HEAD, bad_call).is_err(),
+        "expected bad call site to fail compilation"
+    );
 
     // 2. Definition-time rejection with ZERO callers: calling `f.does_not_exist()` inside a
     //    `ForFields`-bounded generic `inline for` body must fail `check_borrows` immediately.
@@ -2588,7 +2797,9 @@ fn lazy_program_comptime_enum_reflection_run() {
     use blaze_ladder::front2::source::NamesSource as _;
     use blaze_ladder::program_texts::ProgramTexts;
     use blaze_ladder::run::RunError;
-    use blaze_ladder::run::make_one::{CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records};
+    use blaze_ladder::run::make_one::{
+        CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records,
+    };
     use blaze_ladder::seam::FrontEnd;
     use blaze_toolchain::ToolchainId;
 
@@ -2704,7 +2915,8 @@ pub extern \"C\" fn main() -> i32 {
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none();
-    let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
+    let texts =
+        ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
@@ -2723,11 +2935,19 @@ pub extern \"C\" fn main() -> i32 {
         for &item in &fn_items {
             let fn_name = (&names).name_of(item).unwrap_or("");
             let (verdict, borrows) = world.check_borrows(BodyRef::Free(item));
-            assert!(verdict.diagnostics.is_empty(), "{fn_name}: check diagnostics: {:?}", verdict.diagnostics);
+            assert!(
+                verdict.diagnostics.is_empty(),
+                "{fn_name}: check diagnostics: {:?}",
+                verdict.diagnostics
+            );
             assert!(verdict.gaps.is_empty(), "{fn_name}: check gaps: {:?}", verdict.gaps);
             assert!(verdict.refused.is_none(), "{fn_name}: check refused: {:?}", verdict.refused);
             if fn_name != "str_eq" {
-                assert!(borrows.refused.is_none(), "{fn_name}: borrow refused: {:?}", borrows.refused);
+                assert!(
+                    borrows.refused.is_none(),
+                    "{fn_name}: borrow refused: {:?}",
+                    borrows.refused
+                );
             }
             let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
             encoded_records.entry(checker_of(item)).or_insert(bytes);
@@ -2738,7 +2958,10 @@ pub extern \"C\" fn main() -> i32 {
     static READS: [Read; 1] = [Read { fact: [3; 32], digest: [4; 32] }];
     impl BodyIds for EveryItem {
         fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-            Some(BodyId { key: Hasher::new("enum-reflect lazy test").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+            Some(BodyId {
+                key: Hasher::new("enum-reflect lazy test").part(&item.0.to_le_bytes()[..]).finish(),
+                reads: &READS,
+            })
         }
         fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
             (*fact == READS[0].fact).then_some(READS[0].digest)
@@ -2757,24 +2980,54 @@ pub extern \"C\" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
         type Grant = Fixture;
-        fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make(
+            &mut self,
+            _grant: &Fixture,
+            tabled: ItemKey,
+            name: &[u8],
+            entry: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             if self.state.is_none() {
-                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic)?);
+                self.state = Some(MakerState::new(
+                    self.program,
+                    tabled,
+                    self.isa,
+                    self.overflow,
+                    self.ub,
+                    self.panic,
+                )?);
             }
             let Some(state) = self.state.as_mut() else {
                 return Err(RunError::OneBody { key: tabled, why: "maker state missing" });
             };
-            make_instance(self.program, &mut self.typing, state, &mut self.checks, tabled, name, entry)
+            make_instance(
+                self.program,
+                &mut self.typing,
+                state,
+                &mut self.checks,
+                tabled,
+                name,
+                entry,
+            )
         }
-        fn make_static(&mut self, _grant: &Fixture, item: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_static(
+            &mut self,
+            _grant: &Fixture,
+            item: ItemKey,
+            _: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             Err(RunError::OneBody { key: item, why: "unexpected static" })
         }
-        fn make_thread_local(&mut self, _grant: &Fixture, item: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_thread_local(
+            &mut self,
+            _grant: &Fixture,
+            item: ItemKey,
+            _: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             Err(RunError::OneBody { key: item, why: "unexpected tls" })
         }
     }
@@ -2782,7 +3035,11 @@ pub extern \"C\" fn main() -> i32 {
     let whole = Front2Program::new(&names, &frame, &files).must("whole program");
     let entry = whole.function(whole.entry().must("entry")).must("indexed function row").key;
     let producer = Producers::for_tests(b"enum-reflect lazy").get::<CodeBuilder>();
-    let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
+    let isa = Isa {
+        arch: blaze_emit::Arch::Arm64,
+        lse: true,
+        os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux },
+    };
     let builder = Builder {
         isa,
         tier: TierName::Reference,
@@ -3229,8 +3486,7 @@ pub extern "C" fn main() -> i32 {
 
     // 1. Front2Program end-to-end native execution
     let files = [SourceFile { path: "src/main.rs", text: &src }];
-    let got = run(&files, "src/main.rs", None, NEW)
-        .map_err(|e| format!("{e}").replace('\n', " "));
+    let got = run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "));
     assert_eq!(got, Ok(60), "Front2Program enum traits failed");
 
     // 2. LazyProgram `SecondCheck` AND `FromRecord` (real `blaze check` -> `blaze run` pipeline!)
@@ -3248,13 +3504,16 @@ pub extern "C" fn main() -> i32 {
     use blaze_ladder::front2::source::NamesSource as _;
     use blaze_ladder::program_texts::ProgramTexts;
     use blaze_ladder::run::RunError;
-    use blaze_ladder::run::make_one::{CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records};
+    use blaze_ladder::run::make_one::{
+        CheckCount, FromRecord, MakerState, SecondCheck, Typing, make_instance, walk_records,
+    };
     use blaze_ladder::seam::FrontEnd;
     use blaze_toolchain::ToolchainId;
 
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let tc = Toolchain::none();
-    let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
+    let texts =
+        ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("inputs");
     let crates = inputs.crates();
@@ -3280,7 +3539,11 @@ pub extern "C" fn main() -> i32 {
                 continue;
             }
             let (verdict, _borrows) = world.check_borrows(BodyRef::Free(item));
-            assert!(verdict.diagnostics.is_empty(), "{fn_name}: check diagnostics: {:?}", verdict.diagnostics);
+            assert!(
+                verdict.diagnostics.is_empty(),
+                "{fn_name}: check diagnostics: {:?}",
+                verdict.diagnostics
+            );
             assert!(verdict.gaps.is_empty(), "{fn_name}: check gaps: {:?}", verdict.gaps);
             assert!(verdict.refused.is_none(), "{fn_name}: check refused: {:?}", verdict.refused);
             let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
@@ -3294,14 +3557,33 @@ pub extern "C" fn main() -> i32 {
                 }
             });
             for &mname in &member_names {
-                let (verdict, _borrows) = world.check_borrows(
-                    BodyRef::Member { container: imp, is_trait: false, kind: blaze_ladder::front2::keys::MemberKind::Fn, name: mname },
+                let (verdict, _borrows) = world.check_borrows(BodyRef::Member {
+                    container: imp,
+                    is_trait: false,
+                    kind: blaze_ladder::front2::keys::MemberKind::Fn,
+                    name: mname,
+                });
+                assert!(
+                    verdict.diagnostics.is_empty(),
+                    "impl member {mname}: check diagnostics: {:?}",
+                    verdict.diagnostics
                 );
-                assert!(verdict.diagnostics.is_empty(), "impl member {mname}: check diagnostics: {:?}", verdict.diagnostics);
-                assert!(verdict.gaps.is_empty(), "impl member {mname}: check gaps: {:?}", verdict.gaps);
-                assert!(verdict.refused.is_none(), "impl member {mname}: check refused: {:?}", verdict.refused);
+                assert!(
+                    verdict.gaps.is_empty(),
+                    "impl member {mname}: check gaps: {:?}",
+                    verdict.gaps
+                );
+                assert!(
+                    verdict.refused.is_none(),
+                    "impl member {mname}: check refused: {:?}",
+                    verdict.refused
+                );
                 let bytes = verdict.typed.must("typed record encoded").must("clean typed record");
-                let mk = blaze_ladder::front2::keys::member_key_of(checker_of(imp), blaze_ladder::front2::keys::MemberKind::Fn, mname);
+                let mk = blaze_ladder::front2::keys::member_key_of(
+                    checker_of(imp),
+                    blaze_ladder::front2::keys::MemberKind::Fn,
+                    mname,
+                );
                 encoded_records.entry(mk).or_insert(bytes);
             }
         }
@@ -3311,7 +3593,10 @@ pub extern "C" fn main() -> i32 {
     static READS: [Read; 1] = [Read { fact: [3; 32], digest: [4; 32] }];
     impl BodyIds for EveryItem {
         fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-            Some(BodyId { key: Hasher::new("enum-traits lazy test").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+            Some(BodyId {
+                key: Hasher::new("enum-traits lazy test").part(&item.0.to_le_bytes()[..]).finish(),
+                reads: &READS,
+            })
         }
         fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
             (*fact == READS[0].fact).then_some(READS[0].digest)
@@ -3330,24 +3615,54 @@ pub extern "C" fn main() -> i32 {
         overflow: OverflowChecks,
         ub: UbChecks,
         panic: Panic,
-
     }
     impl<P: FrontEnd, T: Typing<P>> Make for LazyWalkMaker<'_, P, T> {
         type Error = RunError;
         type Grant = Fixture;
-        fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make(
+            &mut self,
+            _grant: &Fixture,
+            tabled: ItemKey,
+            name: &[u8],
+            entry: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             if self.state.is_none() {
-                self.state = Some(MakerState::new(self.program, tabled, self.isa, self.overflow, self.ub, self.panic)?);
+                self.state = Some(MakerState::new(
+                    self.program,
+                    tabled,
+                    self.isa,
+                    self.overflow,
+                    self.ub,
+                    self.panic,
+                )?);
             }
             let Some(state) = self.state.as_mut() else {
                 return Err(RunError::OneBody { key: tabled, why: "maker state missing" });
             };
-            make_instance(self.program, &mut self.typing, state, &mut self.checks, tabled, name, entry)
+            make_instance(
+                self.program,
+                &mut self.typing,
+                state,
+                &mut self.checks,
+                tabled,
+                name,
+                entry,
+            )
         }
-        fn make_static(&mut self, _grant: &Fixture, item: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_static(
+            &mut self,
+            _grant: &Fixture,
+            item: ItemKey,
+            _: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             Err(RunError::OneBody { key: item, why: "unexpected static" })
         }
-        fn make_thread_local(&mut self, _grant: &Fixture, item: ItemKey, _: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_thread_local(
+            &mut self,
+            _grant: &Fixture,
+            item: ItemKey,
+            _: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             Err(RunError::OneBody { key: item, why: "unexpected tls" })
         }
     }
@@ -3355,7 +3670,11 @@ pub extern "C" fn main() -> i32 {
     let whole = Front2Program::new(&names, &frame, &files).must("whole program");
     let entry = whole.function(whole.entry().must("entry")).must("indexed function row").key;
     let producer = Producers::for_tests(b"enum-traits lazy").get::<CodeBuilder>();
-    let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
+    let isa = Isa {
+        arch: blaze_emit::Arch::Arm64,
+        lse: true,
+        os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux },
+    };
     let builder = Builder {
         isa,
         tier: TierName::Reference,
@@ -3541,7 +3860,8 @@ pub extern "C" fn main() -> i32 { 0 }
         let files = [SourceFile { path: "src/main.rs", text: &src }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let tc = Toolchain::none();
-        let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
+        let texts =
+            ProgramTexts::new(&files, "src/main.rs", NEW, &tc, Panic::Abort).must("program texts");
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).must("inputs");
         let crates = inputs.crates();
@@ -3556,6 +3876,9 @@ pub extern "C" fn main() -> i32 { 0 }
         let target = found.unwrap_or_else(|| panic!("missing fn `{target_fn}`"));
         let (verdict, _borrows) = world.check_borrows(BodyRef::Free(target));
         let rejected = !verdict.diagnostics.is_empty() || verdict.refused.is_some();
-        assert!(rejected, "expected definition-time rejection with zero callers for: {label} (got clean verdict)");
+        assert!(
+            rejected,
+            "expected definition-time rejection with zero callers for: {label} (got clean verdict)"
+        );
     }
 }

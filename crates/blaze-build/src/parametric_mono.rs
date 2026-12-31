@@ -4,10 +4,10 @@
 //! identify types uniquely in that world (resolve collisions before lookup).
 // #![deny(blaze::sans_io_core)]
 
+pub use crate::shape_mono::{AbiClass, Metadata, Scalar, TargetAbi};
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::ItemKey;
 pub use blaze_typeck::parametric::ParametricBitMask as ParametricHeadFlags;
-pub use crate::shape_mono::{AbiClass, Metadata, Scalar, TargetAbi};
 
 /// The instantiated destructor's code identity, including its substitutions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,7 +106,12 @@ impl Eq for CrossCrateQuotientKey<'_> {}
 
 impl HeadParametricOracle {
     /// Use the declaration's type arity, independent of the supplied substitution.
-    pub fn new(callee: ItemKey, target: TargetAbi, arity: usize, flags: ParametricHeadFlags) -> Self {
+    pub fn new(
+        callee: ItemKey,
+        target: TargetAbi,
+        arity: usize,
+        flags: ParametricHeadFlags,
+    ) -> Self {
         Self { callee, target, arity, flags }
     }
 
@@ -168,7 +173,8 @@ impl HeadParametricOracle {
 
     /// Domain-separated BLAKE3 over fixed-width little-endian components.
     pub fn key<'a>(
-        self, args: &'a [AbiLayoutDesc<'a>],
+        self,
+        args: &'a [AbiLayoutDesc<'a>],
     ) -> Result<CrossCrateQuotientKey<'a>, CollapseRefusalReason> {
         if args.len() != self.arity {
             return Err(CollapseRefusalReason::ParamCountMismatch);
@@ -180,11 +186,13 @@ impl HeadParametricOracle {
             TargetAbi::Aapcs64 => 1,
             TargetAbi::SysV64 => 2,
         }]);
-        let count = u64::try_from(args.len()).map_err(|_| CollapseRefusalReason::ParamCountMismatch)?;
+        let count =
+            u64::try_from(args.len()).map_err(|_| CollapseRefusalReason::ParamCountMismatch)?;
         h.update(&count.to_le_bytes());
         for (param_index, arg) in args.iter().enumerate() {
             // Function pointer metadata omits the full calling signature.
-            if !arg.align.is_power_of_two() || arg.size % arg.align != 0
+            if !arg.align.is_power_of_two()
+                || arg.size % arg.align != 0
                 || arg.abi_class.passing(self.target).is_none()
                 || matches!(arg.abi_class, AbiClass::Pointer { metadata: Metadata::Function, .. })
             {
@@ -265,11 +273,17 @@ mod tests {
     use CollapseDecision::{Collapsed, Refused};
     use CollapseRefusalReason::{
         AbiClassMismatch, CalleeMismatch, DropGlueMismatch, LayoutAlignMismatch,
-        LayoutSizeMismatch, NotParametricInHead, ParamCountMismatch, TargetMismatch, UnsupportedLayout,
+        LayoutSizeMismatch, NotParametricInHead, ParamCountMismatch, TargetMismatch,
+        UnsupportedLayout,
     };
 
     fn oracle(arity: usize, mask: u64) -> HeadParametricOracle {
-        HeadParametricOracle::new(ItemKey(42), TargetAbi::AppleArm64, arity, ParametricHeadFlags::from_raw(mask))
+        HeadParametricOracle::new(
+            ItemKey(42),
+            TargetAbi::AppleArm64,
+            arity,
+            ParametricHeadFlags::from_raw(mask),
+        )
     }
 
     fn ptr(nominal_type_hash: u64) -> AbiLayoutDesc<'static> {
@@ -304,7 +318,12 @@ mod tests {
         };
         let a = [ptr(0)];
         let b = [ptr(u64::MAX)];
-        let swap = HeadParametricOracle::new(ItemKey(42), TargetAbi::AppleArm64, decl.arity, proof.parametric);
+        let swap = HeadParametricOracle::new(
+            ItemKey(42),
+            TargetAbi::AppleArm64,
+            decl.arity,
+            proof.parametric,
+        );
         let nominal = oracle(1, 0);
         let Ok(swap_b) = swap.key(&b) else { panic!("missing swap key for b") };
         let Ok(swap_a) = swap.key(&a) else { panic!("missing swap key for a") };
@@ -316,7 +335,10 @@ mod tests {
         assert_ne!(swap_a.digest(), nominal_a.digest());
         assert_ne!(swap_a.digest(), pair_key.digest());
         assert_ne!(nominal_a.digest(), nominal_b.digest());
-        assert_eq!(swap.can_collapse_from_heads(&a, nominal, &b), Refused(NotParametricInHead { param_index: 0 }));
+        assert_eq!(
+            swap.can_collapse_from_heads(&a, nominal, &b),
+            Refused(NotParametricInHead { param_index: 0 })
+        );
         assert_eq!(swap.can_collapse_from_heads(&a, swap, &[]), Refused(ParamCountMismatch));
         let other = HeadParametricOracle { callee: ItemKey(43), ..swap };
         assert_eq!(swap.can_collapse_from_heads(&a, other, &b), Refused(CalleeMismatch));
@@ -337,8 +359,11 @@ mod tests {
         for (a, b, reason) in [
             (int, AbiLayoutDesc { size: 16, ..int }, LayoutSizeMismatch { param_index: 0 }),
             (int, AbiLayoutDesc { align: 4, ..int }, LayoutAlignMismatch { param_index: 0 }),
-            (int, AbiLayoutDesc { abi_class: AbiClass::Scalar(Scalar::Float(8)), ..int },
-                AbiClassMismatch { param_index: 0 }),
+            (
+                int,
+                AbiLayoutDesc { abi_class: AbiClass::Scalar(Scalar::Float(8)), ..int },
+                AbiClassMismatch { param_index: 0 },
+            ),
             (int, ptr(2), AbiClassMismatch { param_index: 0 }),
             (int, drop_a, DropGlueMismatch { param_index: 0 }),
             (drop_a, drop_b, DropGlueMismatch { param_index: 0 }),
@@ -353,14 +378,19 @@ mod tests {
     fn map_retains_key_identity_even_when_value_is_erased() -> Result<(), CollapseRefusalReason> {
         let map = oracle(2, 0b10);
         assert_eq!(map.key(&[ptr(1)]), Err(ParamCountMismatch));
-        assert_eq!(map.can_collapse_from_heads(&[ptr(1)], map, &[ptr(1)]), Refused(ParamCountMismatch));
+        assert_eq!(
+            map.can_collapse_from_heads(&[ptr(1)], map, &[ptr(1)]),
+            Refused(ParamCountMismatch)
+        );
         let left = [ptr(1), ptr(2)];
         let right = [ptr(1), ptr(3)];
         assert_eq!(map.key(&left), map.key(&right));
         assert_eq!(map.can_collapse_from_heads(&left, map, &right), Collapsed(map.key(&right)?));
         let different = [ptr(4), ptr(3)];
-        assert_eq!(map.can_collapse_from_heads(&left, map, &different),
-            Refused(NotParametricInHead { param_index: 0 }));
+        assert_eq!(
+            map.can_collapse_from_heads(&left, map, &different),
+            Refused(NotParametricInHead { param_index: 0 })
+        );
         // Even a deliberately forged digest collision cannot authorize sharing.
         let mut forged = map.key(&different)?;
         let original = map.key(&left)?;
@@ -377,14 +407,17 @@ mod tests {
         right[63] = ptr(1);
         assert_eq!(head.key(&left), head.key(&right));
         right[64] = ptr(2);
-        assert_eq!(head.can_collapse_from_heads(&left, head, &right),
-            Refused(NotParametricInHead { param_index: 64 }));
+        assert_eq!(
+            head.can_collapse_from_heads(&left, head, &right),
+            Refused(NotParametricInHead { param_index: 64 })
+        );
         assert_ne!(head.key(&left)?.digest(), head.key(&right)?.digest());
         Ok(())
     }
 
     #[test]
-    fn aggregate_fields_affect_the_key_and_unsupported_layouts_fail_closed() -> Result<(), CollapseRefusalReason> {
+    fn aggregate_fields_affect_the_key_and_unsupported_layouts_fail_closed()
+    -> Result<(), CollapseRefusalReason> {
         use crate::shape_mono::Field;
         let head = oracle(1, 1);
         let fields = [Field { index: 0, offset: 0, scalar: Scalar::Float(8) }];
@@ -395,8 +428,10 @@ mod tests {
         changed.abi_class = AbiClass::Aggregate { size: 8, align: 8, fields: &other, niche: None };
         assert_ne!(head.key(&[arg])?.digest(), head.key(&[changed])?.digest());
         arg.align = 0;
-        assert_eq!(head.can_collapse_from_heads(&[arg], head, &[arg]),
-            Refused(UnsupportedLayout { param_index: 0 }));
+        assert_eq!(
+            head.can_collapse_from_heads(&[arg], head, &[arg]),
+            Refused(UnsupportedLayout { param_index: 0 })
+        );
         Ok(())
     }
 }

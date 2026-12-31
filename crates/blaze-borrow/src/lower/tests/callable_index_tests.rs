@@ -3,14 +3,16 @@
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{Expr, FnPtrHeader, Mutbl, PNode, PatId};
 
-use crate::lower::{Form, Lower, LowerCause, OneRuleWhy, Plant, Refusal, Region, one_call::Production};
 use super::adversarial_soundness_tests::AdvFacts;
 use super::region_fixture::{Decls, FnHead, P0, WithRegions, checked, run};
+use crate::lower::{
+    Form, Lower, LowerCause, OneRuleWhy, Plant, Refusal, Region, one_call::Production,
+};
 
 #[test]
 fn repeated_empty_spans_preserve_the_exact_associated_field() -> Result<(), Refusal> {
-    use crate::lower::generic_call::ImplAssocSlot;
     use super::region_fixture::ImplHead;
+    use crate::lower::generic_call::ImplAssocSlot;
 
     let mut fx = Fx::new();
     let byte = fx.u8();
@@ -21,7 +23,8 @@ fn repeated_empty_spans_preserve_the_exact_associated_field() -> Result<(), Refu
     let pattern = fx.tuple(&[t, u, t, v]);
     let target = fx.record(&[("value", v)]);
     let tr = fx.tr("Project", 1, Default::default(), &["Target"]);
-    let imp = fx.imp("project", 3, pattern, Some((tr, &[])), &[("Target", target)], Default::default());
+    let imp =
+        fx.imp("project", 3, pattern, Some((tr, &[])), &[("Target", target)], Default::default());
     let empty = fx.tuple(&[byte, reference, byte, reference]);
     let repeated = fx.tuple(&[reference, reference, reference, reference]);
     let unit = fx.unit();
@@ -32,10 +35,20 @@ fn repeated_empty_spans_preserve_the_exact_associated_field() -> Result<(), Refu
     let view = b.view(owner, root);
     let mut ck = checked(&fx, &view);
     let empty = crate::must_ok(ck.types.copy_from(fx.t.view(), empty, None), "empty spans");
-    let repeated = crate::must_ok(ck.types.copy_from(fx.t.view(), repeated, None), "nonempty spans");
+    let repeated =
+        crate::must_ok(ck.types.copy_from(fx.t.view(), repeated, None), "nonempty spans");
     let mut decls = Decls::new();
     decls.trait_(tr, 0);
-    decls.imp(imp, ImplHead { lifetimes: 0, outlives: &[], self_ty: pattern, self_slots: &[], trait_ref: Some((tr, &[], &[])) });
+    decls.imp(
+        imp,
+        ImplHead {
+            lifetimes: 0,
+            outlives: &[],
+            self_ty: pattern,
+            self_slots: &[],
+            trait_ref: Some((tr, &[], &[])),
+        },
+    );
     decls.impl_assoc(imp, "Target", target, &[]);
     let regions = decls.lay(fx.t.view(), &mut ck.types);
     let facts = WithRegions { base: &AdvFacts::default(), regions: &regions };
@@ -60,7 +73,17 @@ fn straight_line_parameter_calls_leave_field_sources_lazy() {
     let owner = fx.func("repeat", 0, &[ptr, arg], unit, Default::default());
     fx.finish();
     let mut decls = Decls::new();
-    decls.func(owner, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ptr, arg], output: unit, slots: &[P0, P0] });
+    decls.func(
+        owner,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[ptr, arg],
+            output: unit,
+            slots: &[P0, P0],
+        },
+    );
     let mut b = Bb::new();
     let f = b.param("f");
     let x = b.param("x");
@@ -91,7 +114,9 @@ fn straight_line_parameter_calls_leave_field_sources_lazy() {
     let block = lower.b.block();
     let form = Form::OneRule {
         callee: owner,
-        why: OneRuleWhy::FactRefused(LowerCause::Builder(blaze_flow::FlowError::UnfilledBlock(block))),
+        why: OneRuleWhy::FactRefused(LowerCause::Builder(blaze_flow::FlowError::UnfilledBlock(
+            block,
+        ))),
     };
     assert_eq!(lower.take_flow(range).err(), Some(Refusal { form, range }));
     crate::must_ok(lower.verify_copy_unknown(&flow), "copyable arguments");
@@ -105,7 +130,10 @@ fn named_and_positional_fields_require_one_source() {
     let byte = fx.u8();
     let named = fx.strukt("Named", 0, &[("a", byte), ("b", byte)]);
     let pair = fx.tuple_strukt("Pair", 0, &[byte, byte]);
-    fx.use_path("Pair", blaze_typeck::Def::Ctor { adt: pair, variant: 0, kind: blaze_typeck::CtorKind::Tuple });
+    fx.use_path(
+        "Pair",
+        blaze_typeck::Def::Ctor { adt: pair, variant: 0, kind: blaze_typeck::CtorKind::Tuple },
+    );
     let s = fx.adt(named, &[]);
     let t = fx.adt(pair, &[]);
     let unit = fx.unit();
@@ -181,7 +209,10 @@ fn binding_sources_distinguish_annotations_tuple_positions_and_invalid_patterns(
         let mut broken = b.view(owner, root);
         broken.pat_lists = &planted;
         let lower = Lower::<_, Production>::new(&broken, &ck, &facts);
-        assert_eq!(crate::must_err(lower.binding_tuple_init(y, true), "invalid pattern").form, form);
+        assert_eq!(
+            crate::must_err(lower.binding_tuple_init(y, true), "invalid pattern").form,
+            form
+        );
         assert_eq!(lower.binding_tuple_init(c, false), Ok(None));
     }
 }
@@ -199,7 +230,14 @@ fn direct_assignments_check_even_an_overwritten_middle_leaf() {
     let owner = fx.func("caller", 0, &[arg], unit, Default::default());
     fx.finish();
     let mut decls = Decls::new();
-    let head = FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[arg], output: unit, slots: &[P0] };
+    let head = FnHead {
+        lifetimes: 1,
+        late: &[0],
+        outlives: &[],
+        inputs: &[arg],
+        output: unit,
+        slots: &[P0],
+    };
     decls.func(owner, head);
     decls.func(short, head);
     decls.func(long, FnHead { lifetimes: 0, late: &[], slots: &[Region::Static], ..head });
@@ -221,12 +259,19 @@ fn direct_assignments_check_even_an_overwritten_middle_leaf() {
         let root = b.block(&stmts, Some(call));
         let mut view = b.view(owner, root);
         view.types = fx.t.view();
-        let result = crate::must_ok(run(&fx, &view, &AdvFacts::default(), &decls, Plant::None), "lower all leaves");
+        let result = crate::must_ok(
+            run(&fx, &view, &AdvFacts::default(), &decls, Plant::None),
+            "lower all leaves",
+        );
         assert_eq!(result.stats.calls_by_signature, 3);
         if middle == "short" {
             assert!(result.lines.is_empty(), "{:?}", result.lines);
         } else {
-            assert!(result.lines.iter().any(|line| line.contains("UnprovenOutlives")), "{:?}", result.lines);
+            assert!(
+                result.lines.iter().any(|line| line.contains("UnprovenOutlives")),
+                "{:?}",
+                result.lines
+            );
         }
     }
 }
@@ -306,13 +351,18 @@ fn nested_wildcard_mentions_distinguish_deep_places_dereferences_and_cycles() {
     let lower = Lower::<_, Production>::new(&view, &ck, &facts);
     assert_eq!(lower.is_uncaptured_place_no_deref(place), Ok(true));
     assert_eq!(lower.is_uncaptured_place_no_deref(deref), Ok(false));
-    assert_eq!(crate::must_err(lower.is_uncaptured_place_no_deref(cycle), "cyclic place").form, Form::Bound);
+    assert_eq!(
+        crate::must_err(lower.is_uncaptured_place_no_deref(cycle), "cyclic place").form,
+        Form::Bound
+    );
     assert_eq!(crate::must_err(lower.is_place_expr(cycle), "cyclic expression").form, Form::Bound);
 }
 
 #[test]
 fn callable_copy_depends_on_the_current_projected_value() -> Result<(), Refusal> {
-    use Case::{Deref, Escape, Field, Indirect, Invoke, Join, Overwrite, Packed, Projected, Returned};
+    use Case::{
+        Deref, Escape, Field, Indirect, Invoke, Join, Overwrite, Packed, Projected, Returned,
+    };
     #[derive(Clone, Copy, Debug)]
     enum Case {
         Field(u32),
@@ -338,12 +388,39 @@ fn callable_copy_depends_on_the_current_projected_value() -> Result<(), Refusal>
     let owner = fx.func("owner", 0, &[token, ptr], unit, Default::default());
     fx.finish();
     let mut decls = Decls::new();
-    decls.func(owner, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[token, ptr], output: unit, slots: &[] });
-    decls.func(identity, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[ptr], output: ptr, slots: &[] });
-    decls.func(pack, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[ptr], output: pair, slots: &[] });
+    decls.func(
+        owner,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[token, ptr],
+            output: unit,
+            slots: &[],
+        },
+    );
+    decls.func(
+        identity,
+        FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[ptr], output: ptr, slots: &[] },
+    );
+    decls.func(
+        pack,
+        FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[ptr], output: pair, slots: &[] },
+    );
     for case in [
-        Field(0), Field(1), Projected(0), Projected(1), Indirect, Overwrite,
-        Deref(Mutbl::Not), Deref(Mutbl::Mut), Returned, Escape, Packed, Invoke, Join,
+        Field(0),
+        Field(1),
+        Projected(0),
+        Projected(1),
+        Indirect,
+        Overwrite,
+        Deref(Mutbl::Not),
+        Deref(Mutbl::Mut),
+        Returned,
+        Escape,
+        Packed,
+        Invoke,
+        Join,
     ] {
         let mut b = Bb::new();
         let x = b.param_mut("x");
@@ -359,7 +436,11 @@ fn callable_copy_depends_on_the_current_projected_value() -> Result<(), Refusal>
         let cb = b.bind_mut("cb");
         let init = if matches!(case, Field(_) | Projected(_)) {
             let other = b.local(plain);
-            if matches!(case, Projected(1)) { b.tuple(&[other, source]) } else { b.tuple(&[source, other]) }
+            if matches!(case, Projected(1)) {
+                b.tuple(&[other, source])
+            } else {
+                b.tuple(&[source, other])
+            }
         } else if let Indirect = case {
             b.local(plain)
         } else if matches!(case, Returned | Escape | Packed) {
@@ -375,7 +456,8 @@ fn callable_copy_depends_on_the_current_projected_value() -> Result<(), Refusal>
                 // Place the capture in each field in turn, then overwrite only field zero.
                 let base = b.local(cb);
                 let lhs = b.field_expr(base, "field");
-                *crate::must_some(b.exprs.get_mut(lhs.ix()), "field") = Expr::TupleField { base, index: 0 };
+                *crate::must_some(b.exprs.get_mut(lhs.ix()), "field") =
+                    Expr::TupleField { base, index: 0 };
                 let rhs = b.local(plain);
                 let write = b.assign_expr(lhs, rhs);
                 stmts.push(b.semi(write));
@@ -421,7 +503,8 @@ fn callable_copy_depends_on_the_current_projected_value() -> Result<(), Refusal>
             let read = match case {
                 Field(index) | Projected(index) => {
                     let field = b.field_expr(base, "field");
-                    *crate::must_some(b.exprs.get_mut(field.ix()), "field") = Expr::TupleField { base, index };
+                    *crate::must_some(b.exprs.get_mut(field.ix()), "field") =
+                        Expr::TupleField { base, index };
                     field
                 }
                 Overwrite | Returned | Escape | Packed | Join | Indirect => base,
@@ -440,13 +523,27 @@ fn callable_copy_depends_on_the_current_projected_value() -> Result<(), Refusal>
         *crate::must_some(ck.local_ty.get_mut(captured.ix()), "binding") = ty;
         *crate::must_some(b.exprs.get_mut(source.ix()), "source") = Expr::Local(captured);
         let view = b.view(owner, root);
-        let result = super::region_fixture::lower(&fx, &view, &mut ck, &AdvFacts::default(), &decls, Plant::None);
+        let result = super::region_fixture::lower(
+            &fx,
+            &view,
+            &mut ck,
+            &AdvFacts::default(),
+            &decls,
+            Plant::None,
+        );
         let expected = match case {
-            Indirect | Escape | Packed => matches!(&result, Err(Refusal { form: Form::CalleeValueUnknown, .. })),
-            Field(0) | Projected(1..) | Returned | Join =>
-                result.as_ref().is_ok_and(|run| run.lines.iter().any(|s| s.contains("UseOfMoved"))),
-            Field(1..) | Projected(0) | Overwrite | Invoke => result.as_ref().is_ok_and(|run| run.lines.is_empty()),
-            Deref(_) => result.as_ref().is_ok_and(|run| run.lines.iter().any(|s| s.contains("MoveOut(Deref)"))),
+            Indirect | Escape | Packed => {
+                matches!(&result, Err(Refusal { form: Form::CalleeValueUnknown, .. }))
+            }
+            Field(0) | Projected(1..) | Returned | Join => {
+                result.as_ref().is_ok_and(|run| run.lines.iter().any(|s| s.contains("UseOfMoved")))
+            }
+            Field(1..) | Projected(0) | Overwrite | Invoke => {
+                result.as_ref().is_ok_and(|run| run.lines.is_empty())
+            }
+            Deref(_) => result
+                .as_ref()
+                .is_ok_and(|run| run.lines.iter().any(|s| s.contains("MoveOut(Deref)"))),
         };
         assert!(expected, "{case:?} {result:?}");
     }

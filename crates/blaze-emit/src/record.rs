@@ -55,11 +55,23 @@ impl fmt::Display for RecordEmitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RecordEmitError::Emit(why) => why.fmt(f),
-            RecordEmitError::NoSymbol { of } => write!(f, "{of} has no symbol: a code record names every target by (space, symbol) (run.md, \"The code record\")"),
-            RecordEmitError::CName { of } => write!(f, "{of} was given a C name: only a function or a static is bound by `dlsym`"),
-            RecordEmitError::CAddend { of, addend } => write!(f, "data holds the address of {of}, a C name, plus {addend}: a C name is bound by `dlsym` alone, with no addend"),
+            RecordEmitError::NoSymbol { of } => write!(
+                f,
+                "{of} has no symbol: a code record names every target by (space, symbol) (run.md, \"The code record\")"
+            ),
+            RecordEmitError::CName { of } => write!(
+                f,
+                "{of} was given a C name: only a function or a static is bound by `dlsym`"
+            ),
+            RecordEmitError::CAddend { of, addend } => write!(
+                f,
+                "data holds the address of {of}, a C name, plus {addend}: a C name is bound by `dlsym` alone, with no addend"
+            ),
             RecordEmitError::Legalize(why) => why.fmt(f),
-            RecordEmitError::TrapOrdinal { ordinal, unreachables } => write!(f, "the build's trap source names `unreachable` {ordinal}, and the function has {unreachables}: the build's trap table and its function are out of step"),
+            RecordEmitError::TrapOrdinal { ordinal, unreachables } => write!(
+                f,
+                "the build's trap source names `unreachable` {ordinal}, and the function has {unreachables}: the build's trap table and its function are out of step"
+            ),
         }
     }
 }
@@ -83,7 +95,8 @@ pub fn emit_record(
     routines: &RoutinePlaces,
     isa: Isa,
 ) -> Result<(Emitted, Called), RecordEmitError> {
-    emit_record_up_to(func, names, routines, isa, BULK_INLINE_MOST).map(|(record, _, called)| (record, called))
+    emit_record_up_to(func, names, routines, isa, BULK_INLINE_MOST)
+        .map(|(record, _, called)| (record, called))
 }
 
 /// [`emit_record`], inlining a bulk operation of a constant length up to `inline_most` bytes;
@@ -103,8 +116,12 @@ pub(crate) fn emit_record_up_to(
 pub(crate) fn check_arch(arch: crate::Arch) -> Result<(), EmitError> {
     let why = match arch {
         crate::Arch::Arm64 => return Ok(()),
-        crate::Arch::X86_64 => "the Reference tier emits AArch64 only; use Optimizer (bzcode10) for x86-64",
-        crate::Arch::Nvptx64 | crate::Arch::Amdgpu => "the Reference tier emits AArch64 only and cannot emit GPU code",
+        crate::Arch::X86_64 => {
+            "the Reference tier emits AArch64 only; use Optimizer (bzcode10) for x86-64"
+        }
+        crate::Arch::Nvptx64 | crate::Arch::Amdgpu => {
+            "the Reference tier emits AArch64 only and cannot emit GPU code"
+        }
     };
     Err(EmitError::Record { why })
 }
@@ -127,7 +144,8 @@ pub(crate) fn emit_record_sourced(
     // function holding any is made scalar first, on a copy in `alloc`, with a reference row for
     // each routine `routines` binds (the rows legalize's calls name); one holding none is
     // emitted as it is. Which routines it calls is legalize's answer, returned to the caller.
-    let (legal, called) = crate::routines::legalized(func, routines).map_err(RecordEmitError::Legalize)?;
+    let (legal, called) =
+        crate::routines::legalized(func, routines).map_err(RecordEmitError::Legalize)?;
     let func = match &legal {
         None => func,
         Some(owned) => owned.view(),
@@ -135,16 +153,8 @@ pub(crate) fn emit_record_sourced(
     let mut out = Code::new();
     let mut guarded_form = Form::new();
     let form = &mut guarded_form;
-    pass::run(
-        func,
-        &[],
-        isa,
-        inline_most,
-        &mut out,
-        Some(form),
-        pass::Reach::Islands,
-    )
-    .map_err(RecordEmitError::Emit)?;
+    pass::run(func, &[], isa, inline_most, &mut out, Some(form), pass::Reach::Islands)
+        .map_err(RecordEmitError::Emit)?;
     if !out.fixups.is_empty() || !out.relocs.is_empty() {
         let why = "an address word asked of placement (the record form places none)";
         return Err(RecordEmitError::Emit(EmitError::Record { why }));
@@ -159,16 +169,26 @@ pub(crate) fn emit_record_sourced(
         record.relro_align = form.relro_align;
         for row in form.sites.iter() {
             if row.at % 4 != 0 || form.insts.saturating_sub(row.at) < 8 {
-                return Err(RecordEmitError::Emit(EmitError::Record { why: "relocation pair outside aligned instructions" }));
+                return Err(RecordEmitError::Emit(EmitError::Record {
+                    why: "relocation pair outside aligned instructions",
+                }));
             }
             let low_at = row.at + 4;
             match row.to {
                 SiteTo::Relro(index) => {
                     let Some(&offset) = form.data_at.get(crate::scalar::to_idx(index)) else {
-                        return Err(RecordEmitError::Emit(EmitError::Record { why: "relro site names a missing data row" }));
+                        return Err(RecordEmitError::Emit(EmitError::Record {
+                            why: "relro site names a missing data row",
+                        }));
                     };
                     let addend = i64::from(offset);
-                    record.relocs.push(Reloc { at: row.at, in_relro: false, kind: RelocKind::Page21, target: OWN_RELRO, addend });
+                    record.relocs.push(Reloc {
+                        at: row.at,
+                        in_relro: false,
+                        kind: RelocKind::Page21,
+                        target: OWN_RELRO,
+                        addend,
+                    });
                     record.relocs.push(Reloc {
                         at: low_at,
                         in_relro: false,
@@ -179,8 +199,20 @@ pub(crate) fn emit_record_sourced(
                 }
                 SiteTo::Import(to) => {
                     let target = target_of(&mut record, names, to, 0)?;
-                    record.relocs.push(Reloc { at: row.at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-                    record.relocs.push(Reloc { at: low_at, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+                    record.relocs.push(Reloc {
+                        at: row.at,
+                        in_relro: false,
+                        kind: RelocKind::GotPage21,
+                        target,
+                        addend: 0,
+                    });
+                    record.relocs.push(Reloc {
+                        at: low_at,
+                        in_relro: false,
+                        kind: RelocKind::GotPageOff12,
+                        target,
+                        addend: 0,
+                    });
                 }
             }
         }
@@ -197,10 +229,20 @@ pub(crate) fn emit_record_sourced(
             pass::unwind::into_record(&form.unwind, &mut record).map_err(RecordEmitError::Emit)?;
         }
         for source in traps {
-            let Some(&(at, held)) = form.unreachables.get(crate::scalar::to_idx(source.ordinal)) else {
-                return Err(RecordEmitError::TrapOrdinal { ordinal: source.ordinal, unreachables: crate::scalar::u32_or_max(form.unreachables.len()) });
+            let Some(&(at, held)) = form.unreachables.get(crate::scalar::to_idx(source.ordinal))
+            else {
+                return Err(RecordEmitError::TrapOrdinal {
+                    ordinal: source.ordinal,
+                    unreachables: crate::scalar::u32_or_max(form.unreachables.len()),
+                });
             };
-            record.traps.push(TrapRow { at, kind: source.kind, site: source.site, held, subject: source.subject });
+            record.traps.push(TrapRow {
+                at,
+                kind: source.kind,
+                site: source.site,
+                held,
+                subject: source.subject,
+            });
         }
         Ok((record, form.insts, called))
     }
@@ -208,7 +250,12 @@ pub(crate) fn emit_record_sourced(
 
 /// The index of `to` among `record`'s targets (added again each time: `seal` merges equal
 /// targets), for a site (`addend` 0) or a word holding its address plus `addend`.
-fn target_of(record: &mut Emitted, names: &dyn Names, to: RelocTo, addend: i64) -> Result<u32, RecordEmitError> {
+fn target_of(
+    record: &mut Emitted,
+    names: &dyn Names,
+    to: RelocTo,
+    addend: i64,
+) -> Result<u32, RecordEmitError> {
     let (of, space) = match to {
         // The C library's or the compiler runtime's: the record keeps the name for `dlsym`.
         RelocTo::Routine(routine) => return Ok(record.outside(routine.symbol())),
@@ -231,7 +278,9 @@ fn target_of(record: &mut Emitted, names: &dyn Names, to: RelocTo, addend: i64) 
         Some(Named::C(name)) => match space {
             Space::Func | Space::Static if addend == 0 => Ok(record.outside(name)),
             Space::Func | Space::Static => Err(RecordEmitError::CAddend { of, addend }),
-            Space::Vtable | Space::Tls | Space::Outside | Space::WeakOutside => Err(RecordEmitError::CName { of }),
+            Space::Vtable | Space::Tls | Space::Outside | Space::WeakOutside => {
+                Err(RecordEmitError::CName { of })
+            }
         },
         // The descriptor is dereferenced and the getter called without a null check.
         Some(Named::WeakC(_)) if matches!(of, Outside::TlsDesc | Outside::TlsGetter) => {
@@ -240,7 +289,9 @@ fn target_of(record: &mut Emitted, names: &dyn Names, to: RelocTo, addend: i64) 
         Some(Named::WeakC(name)) => match space {
             Space::Func | Space::Static if addend == 0 => Ok(record.weak_outside(name)),
             Space::Func | Space::Static => Err(RecordEmitError::CAddend { of, addend }),
-            Space::Vtable | Space::Tls | Space::Outside | Space::WeakOutside => Err(RecordEmitError::CName { of }),
+            Space::Vtable | Space::Tls | Space::Outside | Space::WeakOutside => {
+                Err(RecordEmitError::CName { of })
+            }
         },
     }
 }

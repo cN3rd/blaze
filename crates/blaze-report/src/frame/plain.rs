@@ -19,9 +19,9 @@
 //! A note is `{"note": ..}`; the closing object's fields are `errors`, `warnings`, `fixes`,
 //! `command`, `not_checked`.
 
+use core::fmt::Write;
 use std::string::String;
 use std::vec::Vec;
-use core::fmt::Write;
 
 use super::{Counts, Coverage, Edit, Output, Position};
 use crate::{PatchRef, Severity, WitnessKind, WitnessStepRef};
@@ -105,13 +105,22 @@ impl core::fmt::Display for PlainError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
             PlainError::OutOfText { start, end, len } => {
-                write!(f, "blaze_report::frame::plain: range {start}..{end} is not in its file of {len} bytes")
+                write!(
+                    f,
+                    "blaze_report::frame::plain: range {start}..{end} is not in its file of {len} bytes"
+                )
             }
             PlainError::InvalidUtf8 { start, source } => {
-                write!(f, "blaze_report::frame::plain: a fix's edit starting at byte {start}: {source}")
+                write!(
+                    f,
+                    "blaze_report::frame::plain: a fix's edit starting at byte {start}: {source}"
+                )
             }
             PlainError::OverlappingEdits { first_start, first_end, second_start, second_end } => {
-                write!(f, "blaze_report::frame::plain: overlapping edits {first_start}..{first_end} and {second_start}..{second_end}")
+                write!(
+                    f,
+                    "blaze_report::frame::plain: overlapping edits {first_start}..{first_end} and {second_start}..{second_end}"
+                )
             }
         }
     }
@@ -156,7 +165,11 @@ fn check_edits<'a, I>(
 ) -> Result<CheckedPlain<'a>, PlainError> {
     if let Some(text) = plain.text {
         if plain.start > plain.end || super::index_of(plain.end) > text.len() {
-            return Err(PlainError::OutOfText { start: plain.start, end: plain.end, len: text.len() });
+            return Err(PlainError::OutOfText {
+                start: plain.start,
+                end: plain.end,
+                len: text.len(),
+            });
         }
     }
     let mut cursor = Position::START;
@@ -174,18 +187,27 @@ fn check_edits<'a, I>(
     let mut previous: Option<Edit<'_>> = None;
     let mut fix = None;
     for (index, edit, reason) in edits {
-        let text = plain.text.ok_or(PlainError::OutOfText { start: edit.start, end: edit.end, len: 0 })?;
+        let text =
+            plain.text.ok_or(PlainError::OutOfText { start: edit.start, end: edit.end, len: 0 })?;
         let old = checked_fix(text, &edit)?;
         if let Some(first) = previous {
             if crate::witness::edits_overlap(first.start, first.end, edit.start, edit.end) {
                 return Err(PlainError::OverlappingEdits {
-                    first_start: first.start, first_end: first.end,
-                    second_start: edit.start, second_end: edit.end,
+                    first_start: first.start,
+                    first_end: first.end,
+                    second_start: edit.start,
+                    second_end: edit.end,
                 });
             }
         }
         previous = Some(edit);
-        let checked = CheckedFix { edit, reason, old, start: locate(text, edit.start), end: locate(text, edit.end) };
+        let checked = CheckedFix {
+            edit,
+            reason,
+            old,
+            start: locate(text, edit.start),
+            end: locate(text, edit.end),
+        };
         match index {
             None => fix = Some(checked),
             Some(i) => patch(i, checked),
@@ -200,7 +222,10 @@ fn check_edits<'a, I>(
 }
 
 impl<'a> PlainReport<'a> {
-    fn check_patches(&self, patches: &mut Vec<(usize, CheckedFix<'a>)>) -> Result<CheckedPlain<'a>, PlainError> {
+    fn check_patches(
+        &self,
+        patches: &mut Vec<(usize, CheckedFix<'a>)>,
+    ) -> Result<CheckedPlain<'a>, PlainError> {
         let mut order = Vec::new();
         if let Some((edit, reason)) = self.plain.fix {
             order.push((None, edit, reason));
@@ -234,12 +259,15 @@ fn checked_fix<'t>(text: &'t [u8], edit: &Edit<'_>) -> Result<&'t str, PlainErro
                 0xf0..=0xf4 => 4,
                 _ => 0,
             };
-            if lead + len > start && text.get(lead..lead + len).is_some_and(|s| core::str::from_utf8(s).is_ok()) {
+            if lead + len > start
+                && text.get(lead..lead + len).is_some_and(|s| core::str::from_utf8(s).is_ok())
+            {
                 return Err(bad);
             }
         }
     }
-    core::str::from_utf8(bytes).map_err(|source| PlainError::InvalidUtf8 { start: edit.start, source })
+    core::str::from_utf8(bytes)
+        .map_err(|source| PlainError::InvalidUtf8 { start: edit.start, source })
 }
 
 /// `text` with every control character a space: a plain line stays one line.
@@ -258,7 +286,9 @@ fn plain_code(out: &mut impl Write, text: &str) {
 
 /// `line:col`.
 fn at(out: &mut impl Write, (line, col): (u32, u32)) {
-    write!(out, "{}", line).unwrap();  out.write_str(":").unwrap();  write!(out, "{}", col).unwrap();
+    write!(out, "{}", line).unwrap();
+    out.write_str(":").unwrap();
+    write!(out, "{}", col).unwrap();
 }
 
 /// One finding in the agent view: `<id>  error[<code>]  <file:line:col>  <message>`, then, for a
@@ -277,7 +307,9 @@ pub(crate) fn agent_into(out: &mut impl Output, plain: &Plain<'_>) -> Result<(),
 
 fn agent_fields(out: &mut impl Output, plain: &Plain<'_>, checked: CheckedPlain<'_>) {
     plain_str(out, plain.id);
-    out.write_str("  ").unwrap();  out.write_str(plain.severity.label()).unwrap();  out.write_str("[").unwrap();
+    out.write_str("  ").unwrap();
+    out.write_str(plain.severity.label()).unwrap();
+    out.write_str("[").unwrap();
     plain_str(out, plain.code);
     out.write_str("]  ").unwrap();
     plain_str(out, plain.path);
@@ -314,7 +346,9 @@ fn agent_edit(out: &mut impl Write, fix: CheckedFix<'_>) {
         (false, true) => {
             let old = match old {
                 "\n" | "\r\n" => old,
-                line => line.strip_suffix("\r\n").or_else(|| line.strip_suffix('\n')).unwrap_or(line),
+                line => {
+                    line.strip_suffix("\r\n").or_else(|| line.strip_suffix('\n')).unwrap_or(line)
+                }
             };
             out.write_str("delete `").unwrap();
             plain_code(out, old);
@@ -343,9 +377,12 @@ pub fn agent_report(out: &mut String, report: &PlainReport<'_>) -> Result<(), Pl
     agent_fields(out, &report.plain, checked);
     for step in report.witness {
         indent(out, &report.plain);
-        out.write_str("witness[").unwrap();  out.write_str(step.kind.label()).unwrap();  out.write_str("]: ").unwrap();
+        out.write_str("witness[").unwrap();
+        out.write_str(step.kind.label()).unwrap();
+        out.write_str("]: ").unwrap();
         if step.kind == WitnessKind::Counterexample {
-            out.write_str(step.kind.prefix()).unwrap();  out.write_str(": ").unwrap();
+            out.write_str(step.kind.prefix()).unwrap();
+            out.write_str(": ").unwrap();
         }
         plain_str(out, step.detail);
         if let Some(location) = step.at {
@@ -378,17 +415,26 @@ fn json_fields(out: &mut impl Write, plain: &Plain<'_>, checked: CheckedPlain<'_
     out.write_str("{\"id\":").unwrap();
     out.write_str(&serde_json::to_string(plain.id).expect("string serialization")).unwrap();
     out.write_str(",\"severity\":").unwrap();
-    out.write_str(&serde_json::to_string(plain.severity.label()).expect("string serialization")).unwrap();
+    out.write_str(&serde_json::to_string(plain.severity.label()).expect("string serialization"))
+        .unwrap();
     out.write_str(",\"code\":").unwrap();
     out.write_str(&serde_json::to_string(plain.code).expect("string serialization")).unwrap();
     out.write_str(",\"path\":").unwrap();
     out.write_str(&serde_json::to_string(plain.path).expect("string serialization")).unwrap();
     match checked.location {
         Some(((line, col), (end_line, end_col))) => {
-            out.write_str(",\"line\":").unwrap();  write!(out, "{}", line).unwrap();  out.write_str(",\"col\":").unwrap();  write!(out, "{}", col).unwrap();  out.write_str(",\"end_line\":").unwrap();  write!(out, "{}", end_line).unwrap();  out.write_str(",\"end_col\":").unwrap();  write!(out, "{}", end_col).unwrap();
+            out.write_str(",\"line\":").unwrap();
+            write!(out, "{}", line).unwrap();
+            out.write_str(",\"col\":").unwrap();
+            write!(out, "{}", col).unwrap();
+            out.write_str(",\"end_line\":").unwrap();
+            write!(out, "{}", end_line).unwrap();
+            out.write_str(",\"end_col\":").unwrap();
+            write!(out, "{}", end_col).unwrap();
         }
         None => {
-            out.write_str(",\"line\":null,\"col\":null,\"end_line\":null,\"end_col\":null").unwrap();
+            out.write_str(",\"line\":null,\"col\":null,\"end_line\":null,\"end_col\":null")
+                .unwrap();
         }
     }
     out.write_str(",\"message\":").unwrap();
@@ -404,7 +450,14 @@ fn json_fields(out: &mut impl Write, plain: &Plain<'_>, checked: CheckedPlain<'_
 
 fn json_edit(out: &mut impl Write, fix: CheckedFix<'_>) {
     let CheckedFix { edit, reason, old, start: (sl, sc), end: (el, ec) } = fix;
-    out.write_str("{\"start_line\":").unwrap();  write!(out, "{}", sl).unwrap();  out.write_str(",\"start_col\":").unwrap();  write!(out, "{}", sc).unwrap();  out.write_str(",\"end_line\":").unwrap();  write!(out, "{}", el).unwrap();  out.write_str(",\"end_col\":").unwrap();  write!(out, "{}", ec).unwrap();
+    out.write_str("{\"start_line\":").unwrap();
+    write!(out, "{}", sl).unwrap();
+    out.write_str(",\"start_col\":").unwrap();
+    write!(out, "{}", sc).unwrap();
+    out.write_str(",\"end_line\":").unwrap();
+    write!(out, "{}", el).unwrap();
+    out.write_str(",\"end_col\":").unwrap();
+    write!(out, "{}", ec).unwrap();
     out.write_str(",\"replace\":").unwrap();
     out.write_str(&serde_json::to_string(old).expect("string serialization")).unwrap();
     out.write_str(",\"with\":").unwrap();
@@ -432,7 +485,8 @@ pub fn json_report(out: &mut String, report: &PlainReport<'_>) -> Result<(), Pla
             out.write_str("null").unwrap();
         }
         out.write_str(",\"kind\":").unwrap();
-        out.write_str(&serde_json::to_string(step.kind.label()).expect("string serialization")).unwrap();
+        out.write_str(&serde_json::to_string(step.kind.label()).expect("string serialization"))
+            .unwrap();
         out.write_str(",\"detail\":").unwrap();
         out.write_str(&serde_json::to_string(step.detail).expect("string serialization")).unwrap();
         out.write_char('}').unwrap();
@@ -516,15 +570,21 @@ pub(crate) fn agent_closing_into(out: &mut impl Write, closing: &PlainClosing<'_
     let counts = closing.counts;
     // A task that failed on its own is no error of the code: counted first, by itself.
     if counts.failures > 0 {
-        write!(out, "{}", counts.failures).unwrap();  out.write_str(if counts.failures == 1 { " failure, " } else { " failures, " }).unwrap();
+        write!(out, "{}", counts.failures).unwrap();
+        out.write_str(if counts.failures == 1 { " failure, " } else { " failures, " }).unwrap();
     }
-    write!(out, "{}", counts.errors).unwrap();  out.write_str(if counts.errors == 1 { " error" } else { " errors" }).unwrap();
+    write!(out, "{}", counts.errors).unwrap();
+    out.write_str(if counts.errors == 1 { " error" } else { " errors" }).unwrap();
     if counts.warnings > 0 {
-        out.write_str(", ").unwrap();  write!(out, "{}", counts.warnings).unwrap();  out.write_str(if counts.warnings == 1 { " warning" } else { " warnings" }).unwrap();
+        out.write_str(", ").unwrap();
+        write!(out, "{}", counts.warnings).unwrap();
+        out.write_str(if counts.warnings == 1 { " warning" } else { " warnings" }).unwrap();
     }
     let n = closing.fixes.len();
     if n > 0 {
-        out.write_str(", ").unwrap();  write!(out, "{}", n).unwrap();  out.write_str(if n == 1 { " fix" } else { " fixes" }).unwrap();
+        out.write_str(", ").unwrap();
+        write!(out, "{}", n).unwrap();
+        out.write_str(if n == 1 { " fix" } else { " fixes" }).unwrap();
     }
     out.write_str(": ").unwrap();
     plain_str(out, closing.command);
@@ -547,14 +607,27 @@ pub(crate) fn json_closing_into(out: &mut impl Write, closing: &PlainClosing<'_>
     out.write_str("{").unwrap();
     // Only when there are any: a run with none keeps its object as before.
     if counts.failures > 0 {
-        out.write_str("\"failures\":").unwrap();  write!(out, "{}", counts.failures).unwrap();  out.write_str(",").unwrap();
+        out.write_str("\"failures\":").unwrap();
+        write!(out, "{}", counts.failures).unwrap();
+        out.write_str(",").unwrap();
     }
-    out.write_str("\"errors\":").unwrap();  write!(out, "{}", counts.errors).unwrap();  out.write_str(",\"warnings\":").unwrap();  write!(out, "{}", counts.warnings).unwrap();
-    out.write_str(",\"fixes\":").unwrap();  write!(out, "{}", closing.fixes.len()).unwrap();  out.write_str(",\"command\":\"").unwrap();
-    { let quoted = serde_json::to_string(closing.command).expect("string serialization"); out.write_str(&quoted[1..quoted.len() - 1]).unwrap(); }
+    out.write_str("\"errors\":").unwrap();
+    write!(out, "{}", counts.errors).unwrap();
+    out.write_str(",\"warnings\":").unwrap();
+    write!(out, "{}", counts.warnings).unwrap();
+    out.write_str(",\"fixes\":").unwrap();
+    write!(out, "{}", closing.fixes.len()).unwrap();
+    out.write_str(",\"command\":\"").unwrap();
+    {
+        let quoted = serde_json::to_string(closing.command).expect("string serialization");
+        out.write_str(&quoted[1..quoted.len() - 1]).unwrap();
+    }
     if let Some(selector) = fix_command(closing.fixes) {
         out.write_str(" --fix ").unwrap();
-        { let quoted = serde_json::to_string(selector).expect("string serialization"); out.write_str(&quoted[1..quoted.len() - 1]).unwrap(); }
+        {
+            let quoted = serde_json::to_string(selector).expect("string serialization");
+            out.write_str(&quoted[1..quoted.len() - 1]).unwrap();
+        }
     }
     out.write_str("\",\"not_checked\":[").unwrap();
     for (i, stage) in closing.coverage.into_iter().flat_map(|coverage| coverage.not).enumerate() {

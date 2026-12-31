@@ -31,7 +31,11 @@ fn c_variadic_promotion_rule_refuses_what_c_promotes() {
         (TyView::Uint(UintTy::U16), Promote::ToCUint),
     ];
     for (view, cast) in refused {
-        assert_eq!(promotion_refusal(view), Some(cast), "{view:?} must be cast to {cast:?} before `...`");
+        assert_eq!(
+            promotion_refusal(view),
+            Some(cast),
+            "{view:?} must be cast to {cast:?} before `...`"
+        );
     }
     let passed = [
         TyView::Int(IntTy::I32),

@@ -1,13 +1,13 @@
-
 use blaze_typeck::typed_body::{
-    Block, BlockKind, Callee, Operand, PlaceId, Range, StmtKind, SuspendKind, Unwind, Value, air_stmt_succs,
+    Block, BlockKind, Callee, Operand, PlaceId, Range, StmtKind, SuspendKind, Unwind, Value,
+    air_stmt_succs,
 };
 
 use super::{
-    AllocRegionId, BuildError, CallCheckKind, CallRequirement, CapVec, CheckedCall, CheckedCapture, CheckedReturn,
-    DropAction, DropRefusal,
-    EmittedDrop, ExprId, IndirectRefWrite, Lower, OriginEdge, OriginRegion, RefTarget, Target, WRONG_ALLOC_DROP,
-    WrongAllocatorDrop, ix, malformed,
+    AllocRegionId, BuildError, CallCheckKind, CallRequirement, CapVec, CheckedCall, CheckedCapture,
+    CheckedReturn, DropAction, DropRefusal, EmittedDrop, ExprId, IndirectRefWrite, Lower,
+    OriginEdge, OriginRegion, RefTarget, Target, WRONG_ALLOC_DROP, WrongAllocatorDrop, ix,
+    malformed,
 };
 
 impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
@@ -17,7 +17,11 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
         Ok(self.work.place_epochs.get(root.index()).copied().unwrap_or(0))
     }
 
-    pub(super) fn record_emitted_drop(&mut self, kind: StmtKind, at: u32) -> Result<(), BuildError> {
+    pub(super) fn record_emitted_drop(
+        &mut self,
+        kind: StmtKind,
+        at: u32,
+    ) -> Result<(), BuildError> {
         let StmtKind::DropWith { place, ctx, .. } = kind else { return Ok(()) };
         let mut binding = None;
         for scope in self.work.alloc_scopes.iter().rev() {
@@ -38,7 +42,9 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
         let owner_local = self.place_row(owner)?.local;
         let pinned = &mut self.work.emitted_drop_locals;
         if pinned.len() < self.air.locals.len() {
-            {  pinned.resize(self.air.locals.len(), false); }
+            {
+                pinned.resize(self.air.locals.len(), false);
+            }
         }
         *pinned.get_mut(local.index()).ok_or(malformed("an AIR drop local"))? = true;
         *pinned.get_mut(owner_local.index()).ok_or(malformed("an AIR drop owner"))? = true;
@@ -46,10 +52,9 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
         if self.has_deref(place)? {
             self.record_checked_call(place, region, CallCheckKind::Owner)?;
         }
-        let emitted = EmittedDrop {
-            stmt_index: at, place: owner, region, epoch: self.current_epoch(owner)?,
-        };
-        { 
+        let emitted =
+            EmittedDrop { stmt_index: at, place: owner, region, epoch: self.current_epoch(owner)? };
+        {
             self.work.emitted_drops.push(emitted);
         }
         Ok(())
@@ -57,7 +62,8 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
 
     pub(super) fn verify_emitted_drops(&mut self) -> Result<(), BuildError> {
         for i in 0..self.work.emitted_drops.len() {
-            let emitted = *self.work.emitted_drops.get(i).ok_or(malformed("an AIR emitted drop"))?;
+            let emitted =
+                *self.work.emitted_drops.get(i).ok_or(malformed("an AIR emitted drop"))?;
             if emitted.epoch == self.current_epoch(emitted.place)? {
                 self.verify_drop_epoch(emitted)?;
             }
@@ -82,7 +88,10 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
             let Some(parent) = self.enclosing_contextual_ancestor(owner) else { return Ok(()) };
             owner = parent;
         };
-        let stmt = self.air.statements.get_mut(emitted.stmt_index as usize)
+        let stmt = self
+            .air
+            .statements
+            .get_mut(emitted.stmt_index as usize)
             .ok_or(malformed("an AIR emitted drop statement"))?;
         let StmtKind::DropWith { place, next, .. } = stmt.kind else {
             return Err(malformed("a recorded allocator drop without DropWith"));
@@ -99,14 +108,18 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
             return Ok(());
         }
         // Cleanup lowering can duplicate a move from the normal continuation.
-        if self.current.and_then(|block| self.work.blocks.get(block.index()))
+        if self
+            .current
+            .and_then(|block| self.work.blocks.get(block.index()))
             .is_some_and(|block| block.kind != BlockKind::Normal)
         {
             return Ok(());
         }
         match kind {
             StmtKind::Assign { dest, value } => match value {
-                Value::Use(operand) | Value::Unary { operand, .. } | Value::Cast { operand, .. }
+                Value::Use(operand)
+                | Value::Unary { operand, .. }
+                | Value::Cast { operand, .. }
                 | Value::Repeat { operand, .. } => self.reset_operand(operand, Some(dest))?,
                 Value::Binary { lhs, rhs, .. } | Value::CheckedBinary { lhs, rhs, .. } => {
                     self.reset_operand(lhs, Some(dest))?;
@@ -115,15 +128,24 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
                 Value::Aggregate { operands, .. } | Value::FormatArgs { args: operands, .. } => {
                     self.reset_operands(operands, Some(dest))?;
                 }
-                Value::RawAddress { .. } | Value::Len(_) | Value::Discriminant(_)
-                | Value::SizeOf(_) | Value::AlignOf(_) | Value::ThreadLocalAddr(_)
+                Value::RawAddress { .. }
+                | Value::Len(_)
+                | Value::Discriminant(_)
+                | Value::SizeOf(_)
+                | Value::AlignOf(_)
+                | Value::ThreadLocalAddr(_)
                 | Value::OffsetOf { .. } => {}
             },
             StmtKind::StorePlace { place, value } => self.reset_operand(value, Some(place))?,
-            StmtKind::MovePlace { dest, place } => self.reset_operand(Operand::Move(place), Some(dest))?,
-            StmtKind::CallPoly { callee, args, dest, .. } | StmtKind::Intrinsic { callee, args, dest, .. } => {
+            StmtKind::MovePlace { dest, place } => {
+                self.reset_operand(Operand::Move(place), Some(dest))?
+            }
+            StmtKind::CallPoly { callee, args, dest, .. }
+            | StmtKind::Intrinsic { callee, args, dest, .. } => {
                 match self.callee_row(callee)? {
-                    Callee::Value(op) | Callee::WitnessMethod { witness: op, .. } => self.reset_operand(op, dest)?,
+                    Callee::Value(op) | Callee::WitnessMethod { witness: op, .. } => {
+                        self.reset_operand(op, dest)?
+                    }
                     Callee::FnItem { .. } | Callee::Method { .. } | Callee::Intrinsic { .. } => {}
                 }
                 if let StmtKind::CallPoly { witness_args, using_args, .. } = kind {
@@ -132,22 +154,38 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
                 }
                 self.reset_operands(args, dest)?;
             }
-            StmtKind::MakeClosure { dest, captures, .. } => self.reset_operands(captures, Some(dest))?,
+            StmtKind::MakeClosure { dest, captures, .. } => {
+                self.reset_operands(captures, Some(dest))?
+            }
             StmtKind::Suspend { kind: SuspendKind::Do { operand, dest }, .. } => {
                 self.reset_operand(operand, Some(dest))?;
             }
-            StmtKind::SwitchInt { on, .. } | StmtKind::Assert { cond: on, .. }
-            | StmtKind::RefineCheck { cond: on, .. } | StmtKind::Assume(on) => self.reset_operand(on, None)?,
+            StmtKind::SwitchInt { on, .. }
+            | StmtKind::Assert { cond: on, .. }
+            | StmtKind::RefineCheck { cond: on, .. }
+            | StmtKind::Assume(on) => self.reset_operand(on, None)?,
             StmtKind::InlineAsm { operands, .. } | StmtKind::TailCall { args: operands, .. } => {
                 self.reset_operands(operands, None)?;
             }
-            StmtKind::Suspend { kind: SuspendKind::Await, .. } | StmtKind::LoadPlace { .. }
-            | StmtKind::Nop | StmtKind::BorrowPlace { .. } | StmtKind::TwoPhaseActivate(_)
-            | StmtKind::DropPlace { .. } | StmtKind::DropWith { .. }
-            | StmtKind::StorageLive(_) | StmtKind::StorageDead(_) | StmtKind::Goto(_) | StmtKind::Return
-            | StmtKind::Resume | StmtKind::Unreachable | StmtKind::SetDiscriminant { .. }
-            | StmtKind::Cancelled | StmtKind::Terminate | StmtKind::FakeRead(_)
-            | StmtKind::Deinit(_) | StmtKind::Defer(_) => {}
+            StmtKind::Suspend { kind: SuspendKind::Await, .. }
+            | StmtKind::LoadPlace { .. }
+            | StmtKind::Nop
+            | StmtKind::BorrowPlace { .. }
+            | StmtKind::TwoPhaseActivate(_)
+            | StmtKind::DropPlace { .. }
+            | StmtKind::DropWith { .. }
+            | StmtKind::StorageLive(_)
+            | StmtKind::StorageDead(_)
+            | StmtKind::Goto(_)
+            | StmtKind::Return
+            | StmtKind::Resume
+            | StmtKind::Unreachable
+            | StmtKind::SetDiscriminant { .. }
+            | StmtKind::Cancelled
+            | StmtKind::Terminate
+            | StmtKind::FakeRead(_)
+            | StmtKind::Deinit(_)
+            | StmtKind::Defer(_) => {}
         }
         Ok(())
     }
@@ -167,7 +205,8 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
     fn reset_operand(&mut self, op: Operand, dest: Option<PlaceId>) -> Result<(), BuildError> {
         let Operand::Move(place) = op else { return Ok(()) };
         let row = self.place_row(place)?;
-        if Some(place) == dest || row.parent.is_some() || self.has_emitted_drop_for_local(row.local) {
+        if Some(place) == dest || row.parent.is_some() || self.has_emitted_drop_for_local(row.local)
+        {
             return Ok(());
         }
         let fields = self.work.scheduled.get(place.index()).copied().flatten();
@@ -175,18 +214,26 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
         let epoch = self.current_epoch(place)?;
         let epochs = &mut self.work.place_epochs;
         if epochs.len() <= place.index() {
-            let len = place.index().checked_add(1).ok_or(malformed("an AIR epoch index overflow"))?;
-            {  epochs.resize(len, 0); }
+            let len =
+                place.index().checked_add(1).ok_or(malformed("an AIR epoch index overflow"))?;
+            {
+                epochs.resize(len, 0);
+            }
         }
         *epochs.get_mut(place.index()).ok_or(malformed("a missing AIR epoch"))? =
             epoch.checked_add(1).ok_or(malformed("an AIR move epoch past u32"))?;
-        self.air.locals.get_mut(row.local.index()).ok_or(malformed("an AIR moved local"))?.drop_context = None;
+        self.air
+            .locals
+            .get_mut(row.local.index())
+            .ok_or(malformed("an AIR moved local"))?
+            .drop_context = None;
         if let Some(slot) = self.work.origin_regions.get_mut(place.index()) {
             *slot = OriginRegion::Unwritten;
         }
         if let Some(DropAction::Fields { start, end }) = fields {
             for i in start..end {
-                let &(child, _) = self.work.drop_fields.get(i).ok_or(malformed("an AIR moved field"))?;
+                let &(child, _) =
+                    self.work.drop_fields.get(i).ok_or(malformed("an AIR moved field"))?;
                 if let Some(slot) = self.work.origin_regions.get_mut(child.index()) {
                     *slot = OriginRegion::Unwritten;
                 }
@@ -199,15 +246,24 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
     }
 
     fn edge(&self, src: PlaceId, dest: PlaceId) -> Result<OriginEdge, BuildError> {
-        Ok(OriginEdge { src, src_epoch: self.current_epoch(src)?, dest, dest_epoch: self.current_epoch(dest)? })
+        Ok(OriginEdge {
+            src,
+            src_epoch: self.current_epoch(src)?,
+            dest,
+            dest_epoch: self.current_epoch(dest)?,
+        })
     }
 
     fn current_edge(&self, edge: OriginEdge) -> Result<bool, BuildError> {
-        Ok(edge.src_epoch == self.current_epoch(edge.src)? && edge.dest_epoch == self.current_epoch(edge.dest)?)
+        Ok(edge.src_epoch == self.current_epoch(edge.src)?
+            && edge.dest_epoch == self.current_epoch(edge.dest)?)
     }
 
     pub(super) fn record_reference_flow(
-        &mut self, src: PlaceId, dest: PlaceId, borrow: bool,
+        &mut self,
+        src: PlaceId,
+        dest: PlaceId,
+        borrow: bool,
     ) -> Result<(), BuildError> {
         // A direct borrow has a fixed target. Only reborrows and copies
         // can inherit a changed target across a backedge.
@@ -215,7 +271,9 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
             return Ok(());
         }
         let edge = self.edge(src, dest)?;
-        {  self.work.reference_edges.push((edge, borrow)); }
+        {
+            self.work.reference_edges.push((edge, borrow));
+        }
         Ok(())
     }
 
@@ -237,11 +295,15 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
             Some(RefTarget::Ambiguous | RefTarget::External(_)) | None => src,
         };
         let edge = self.edge(src, dest)?;
-        {  self.work.origin_edges.push(edge); }
+        {
+            self.work.origin_edges.push(edge);
+        }
         if let Some(RefTarget::Place(owner)) = self.deref_target(dest)? {
             self.record_loop_write(owner);
             let edge = self.edge(src, owner)?;
-            {  self.work.origin_edges.push(edge); }
+            {
+                self.work.origin_edges.push(edge);
+            }
         }
         Ok(())
     }
@@ -251,19 +313,26 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
     }
 
     pub(super) fn record_checked_provider(
-        &mut self, place: PlaceId, expected_region: AllocRegionId,
+        &mut self,
+        place: PlaceId,
+        expected_region: AllocRegionId,
     ) -> Result<(), BuildError> {
         self.record_checked_call(place, expected_region, CallCheckKind::Provider)
     }
 
     pub(super) fn record_checked_call(
-        &mut self, place: PlaceId, expected_region: AllocRegionId, kind: CallCheckKind,
+        &mut self,
+        place: PlaceId,
+        expected_region: AllocRegionId,
+        kind: CallCheckKind,
     ) -> Result<(), BuildError> {
         self.defer_call_check(place, CallRequirement::Region(kind, expected_region))
     }
 
     pub(super) fn defer_call_check(
-        &mut self, mut place: PlaceId, mut requirement: CallRequirement,
+        &mut self,
+        mut place: PlaceId,
+        mut requirement: CallRequirement,
     ) -> Result<(), BuildError> {
         if let Some(target) = self.active_loop() {
             if let CallRequirement::Region(CallCheckKind::Ref, region) = requirement {
@@ -274,11 +343,17 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
                 } else {
                     self.referent(place)?
                 };
-                let live = self.work.live.get(target.mark..).ok_or(malformed("an AIR loop scope"))?;
+                let live =
+                    self.work.live.get(target.mark..).ok_or(malformed("an AIR loop scope"))?;
                 let fresh = |p| live.iter().any(|entry| entry.storage && entry.place == p);
                 if let Some(RefTarget::Place(slot)) = slot
-                    && fresh(place) && (slot == place || fresh(slot))
-                    && !self.work.reference_edges.iter().any(|(edge, _)| edge.dest == place || edge.dest == slot)
+                    && fresh(place)
+                    && (slot == place || fresh(slot))
+                    && !self
+                        .work
+                        .reference_edges
+                        .iter()
+                        .any(|(edge, _)| edge.dest == place || edge.dest == slot)
                     && let Some(RefTarget::Place(owner)) = self.referent(slot)?
                 {
                     // Snapshot the owner before the call invalidates the slot.
@@ -287,27 +362,45 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
                 }
             }
             let check = CheckedCall {
-                loop_id: target.loop_id, place, epoch: self.current_epoch(place)?, requirement,
+                loop_id: target.loop_id,
+                place,
+                epoch: self.current_epoch(place)?,
+                requirement,
             };
-            {  self.work.checked_calls.push(check); }
+            {
+                self.work.checked_calls.push(check);
+            }
         }
         Ok(())
     }
 
     pub(super) fn record_checked_capture(
-        &mut self, expr: ExprId, place: PlaceId, expected_region: Option<AllocRegionId>, is_ref: bool,
+        &mut self,
+        expr: ExprId,
+        place: PlaceId,
+        expected_region: Option<AllocRegionId>,
+        is_ref: bool,
     ) -> Result<(), BuildError> {
         if let Some(target) = self.active_loop() {
             let check = CheckedCapture {
-                loop_id: target.loop_id, expr, place, epoch: self.current_epoch(place)?, expected_region, is_ref,
+                loop_id: target.loop_id,
+                expr,
+                place,
+                epoch: self.current_epoch(place)?,
+                expected_region,
+                is_ref,
             };
-            {  self.work.checked_captures.push(check); }
+            {
+                self.work.checked_captures.push(check);
+            }
         }
         Ok(())
     }
 
     pub(super) fn validate_return_origin(
-        &mut self, place: PlaceId, entry: AllocRegionId,
+        &mut self,
+        place: PlaceId,
+        entry: AllocRegionId,
     ) -> Result<(), BuildError> {
         let origin = self.contextual_origin(place)?;
         if origin != OriginRegion::Unwritten && origin != OriginRegion::Exact(entry) {
@@ -317,21 +410,35 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
     }
 
     pub(super) fn record_checked_return(
-        &mut self, place: PlaceId, entry_region: AllocRegionId,
+        &mut self,
+        place: PlaceId,
+        entry_region: AllocRegionId,
     ) -> Result<(), BuildError> {
         if let Some(target) = self.active_loop() {
             let check = CheckedReturn {
-                loop_id: target.loop_id, place, epoch: self.current_epoch(place)?, entry_region,
+                loop_id: target.loop_id,
+                place,
+                epoch: self.current_epoch(place)?,
+                entry_region,
             };
-            {  self.work.checked_returns.push(check); }
+            {
+                self.work.checked_returns.push(check);
+            }
         }
         Ok(())
     }
 
     pub(super) fn record_indirect_ref_write(&mut self, base: PlaceId) -> Result<(), BuildError> {
         if let (Some(target), Some(block)) = (self.active_loop(), self.current) {
-            let write = IndirectRefWrite { base, block, epoch: self.current_epoch(base)?, loop_id: target.loop_id };
-            {  self.work.indirect_ref_writes.push(write); }
+            let write = IndirectRefWrite {
+                base,
+                block,
+                epoch: self.current_epoch(base)?,
+                loop_id: target.loop_id,
+            };
+            {
+                self.work.indirect_ref_writes.push(write);
+            }
         }
         Ok(())
     }
@@ -341,8 +448,8 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
         for _ in 0..=self.air.places.len() {
             let mut changed = false;
             for i in 0..self.work.reference_edges.len() {
-                let &(edge, borrow) = self.work.reference_edges.get(i)
-                    .ok_or(malformed("an AIR reference edge"))?;
+                let &(edge, borrow) =
+                    self.work.reference_edges.get(i).ok_or(malformed("an AIR reference edge"))?;
                 if self.current_edge(edge)? {
                     let target = if borrow {
                         self.deref_target(edge.src)?.unwrap_or(RefTarget::Place(edge.src))
@@ -359,7 +466,10 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
             // A later rebind can redirect an earlier store on the next iteration.
             for entry in self.work.indirect_ref_writes.iter() {
                 if entry.epoch == self.current_epoch(entry.base)?
-                    && matches!(self.referent(entry.base)?, None | Some(RefTarget::External(_) | RefTarget::Ambiguous))
+                    && matches!(
+                        self.referent(entry.base)?,
+                        None | Some(RefTarget::External(_) | RefTarget::Ambiguous)
+                    )
                 {
                     changed |= self.invalidate_all_referents();
                     changed |= self.clear_all_non_active_providers();
@@ -375,7 +485,8 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
 
     fn propagate_origins(&mut self) -> Result<(), BuildError> {
         // Each place ascends Unwritten -> Exact -> Conflict at most once.
-        let bound = self.air.places.len().checked_mul(2).ok_or(malformed("AIR flow bound overflow"))?;
+        let bound =
+            self.air.places.len().checked_mul(2).ok_or(malformed("AIR flow bound overflow"))?;
         for _ in 0..=bound {
             let mut changed = false;
             for i in 0..self.work.origin_edges.len() {
@@ -411,13 +522,20 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
         self.propagate_origins()
     }
 
-    fn mark_backedge_writes(&self, target: Target, head: Block, written: &mut [bool]) -> Result<(), BuildError> {
+    fn mark_backedge_writes(
+        &self,
+        target: Target,
+        head: Block,
+        written: &mut [bool],
+    ) -> Result<(), BuildError> {
         // Block ranges are packed only after lowering. The pending tail is
         // the terminator, whose targets record_statement already validated.
         let blocks = self.work.blocks.get(head.index()..).ok_or(malformed("an AIR loop head"))?;
         let exit = target.exit.index().checked_sub(head.index());
         let mut reaches_head = CapVec::new();
-        {  reaches_head.resize(blocks.len(), false); }
+        {
+            reaches_head.resize(blocks.len(), false);
+        }
         let reaches = |block: Block, flags: &[bool]| {
             block.index().checked_sub(head.index()).and_then(|i| flags.get(i)) == Some(&true)
         };
@@ -428,7 +546,11 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
                     continue;
                 }
                 let Some(last) = block.last else { continue };
-                let stmt = self.air.statements.get(last as usize).ok_or(malformed("an AIR loop terminator"))?;
+                let stmt = self
+                    .air
+                    .statements
+                    .get(last as usize)
+                    .ok_or(malformed("an AIR loop terminator"))?;
                 let mut found = false;
                 air_stmt_succs(&self.air.cases, stmt.kind, |next, _| {
                     found |= next == head.0 || reaches(Block(next), &reaches_head);
@@ -450,7 +572,8 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
         // Resolve stores after reference propagation, before invalidating
         // any targets. A store can affect both an owner and its projections.
         for entry in self.work.indirect_ref_writes.iter() {
-            if entry.loop_id == target.loop_id && reaches(entry.block, &reaches_head)
+            if entry.loop_id == target.loop_id
+                && reaches(entry.block, &reaches_head)
                 && let Some(RefTarget::Place(owner)) = self.referent(entry.base)?
                 && self.place_row(owner)?.local.index() < target.local_mark
             {
@@ -471,11 +594,16 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
         }
         let Some(head) = target.head else { return Ok(()) };
         let mut written = CapVec::new();
-        {  written.resize(self.air.places.len(), false); }
+        {
+            written.resize(self.air.places.len(), false);
+        }
         self.mark_backedge_writes(target, head, &mut written)?;
         // Opaque result IDs share the counter but can never identify a live scope.
         let carried = |this: &Self, region: AllocRegionId| -> Result<bool, BuildError> {
-            let scopes = this.work.scoped_regions.get(target.alloc_scope_mark..)
+            let scopes = this
+                .work
+                .scoped_regions
+                .get(target.alloc_scope_mark..)
                 .ok_or(malformed("an AIR loop allocator scope mark"))?;
             Ok(scopes.binary_search_by_key(&region.0, |id| id.0).is_ok())
         };
@@ -492,9 +620,14 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
                 if let OriginRegion::Exact(region) = self.origin_region(place)
                     && carried(self, region)?
                 {
-                    self.join_origin(place, OriginRegion::Conflict(WrongAllocatorDrop {
-                        local, origin_region: region, active_region: self.active_alloc_region(),
-                    }))?;
+                    self.join_origin(
+                        place,
+                        OriginRegion::Conflict(WrongAllocatorDrop {
+                            local,
+                            origin_region: region,
+                            active_region: self.active_alloc_region(),
+                        }),
+                    )?;
                     changed = true;
                 }
                 if let Some(Some(RefTarget::External(Some(region)))) = self.work.referents.get(i)
@@ -523,7 +656,10 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
             if check.loop_id == loop_id && check.epoch == self.current_epoch(check.place)? {
                 let valid = match check.requirement {
                     CallRequirement::Region(CallCheckKind::Owner, region) => {
-                        if matches!(self.deref_target(check.place)?, Some(RefTarget::Ambiguous | RefTarget::External(None))) {
+                        if matches!(
+                            self.deref_target(check.place)?,
+                            Some(RefTarget::Ambiguous | RefTarget::External(None))
+                        ) {
                             return Err(BuildError::UnsupportedSig { what: WRONG_ALLOC_DROP });
                         }
                         let origin = self.contextual_origin(check.place)?;
@@ -545,13 +681,20 @@ impl<'b, 'v, 'c, 'g, 's, 't> Lower<'b, 'v, 'c, 'g, 's, 't> {
             }
         }
         for i in 0..self.work.checked_captures.len() {
-            let check = *self.work.checked_captures.get(i).ok_or(malformed("an AIR capture check"))?;
+            let check =
+                *self.work.checked_captures.get(i).ok_or(malformed("an AIR capture check"))?;
             if check.loop_id == loop_id && check.epoch == self.current_epoch(check.place)? {
-                self.validate_capture(check.expr, check.place, check.expected_region, check.is_ref)?;
+                self.validate_capture(
+                    check.expr,
+                    check.place,
+                    check.expected_region,
+                    check.is_ref,
+                )?;
             }
         }
         for i in 0..self.work.checked_returns.len() {
-            let check = *self.work.checked_returns.get(i).ok_or(malformed("an AIR return check"))?;
+            let check =
+                *self.work.checked_returns.get(i).ok_or(malformed("an AIR return check"))?;
             if check.loop_id == loop_id && check.epoch == self.current_epoch(check.place)? {
                 self.validate_return_origin(check.place, check.entry_region)?;
             }

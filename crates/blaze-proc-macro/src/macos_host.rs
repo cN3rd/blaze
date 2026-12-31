@@ -1,5 +1,5 @@
-use std::ffi::{CStr, c_int, c_void};
 use rustix::io::Errno;
+use std::ffi::{CStr, c_int, c_void};
 
 fn last_error() -> Errno {
     Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO))
@@ -49,6 +49,12 @@ pub(crate) fn child_usage(pid: i32) -> Result<libc::rusage_info_v4, Errno> {
     // SAFETY: the zeroed C struct has no invalid bit patterns and is writable.
     let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
     // SAFETY: proc_pid_rusage fills a v4 struct for the requested pid.
-    let status = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V4, (&mut info as *mut libc::rusage_info_v4).cast()) };
+    let status = unsafe {
+        libc::proc_pid_rusage(
+            pid,
+            libc::RUSAGE_INFO_V4,
+            (&mut info as *mut libc::rusage_info_v4).cast(),
+        )
+    };
     if status != 0 { Err(last_error()) } else { Ok(info) }
 }

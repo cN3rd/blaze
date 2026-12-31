@@ -10,9 +10,8 @@
 //! back with a release store of `head`, which the producer reads with acquire before it reuses the
 //! slot.
 
-use core::sync::atomic::{AtomicU64, Ordering};
 use core::num::NonZeroU64;
-
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_tier::sample::SampleEntry;
 
@@ -44,7 +43,8 @@ impl Slot {
         self.lr.store(entry.lr, Ordering::Relaxed);
         self.fp.store(entry.fp, Ordering::Relaxed);
         self.frame_ret.store(entry.frame_ret, Ordering::Relaxed);
-        self.word_thread.store(u64::from(entry.word) | (u64::from(entry.thread) << 32), Ordering::Relaxed);
+        self.word_thread
+            .store(u64::from(entry.word) | (u64::from(entry.thread) << 32), Ordering::Relaxed);
     }
 
     fn read(&self) -> SampleEntry {
@@ -81,7 +81,13 @@ impl Ring {
             return Err(SampleError::Zero { what: "the sample ring's capacity" });
         };
         let slots = super::slots(capacity, "the sample ring", || Ok(Slot::empty()))?;
-        Ok(Ring { slots, capacity: count, tail: AtomicU64::new(0), head: AtomicU64::new(0), dropped: AtomicU64::new(0) })
+        Ok(Ring {
+            slots,
+            capacity: count,
+            tail: AtomicU64::new(0),
+            head: AtomicU64::new(0),
+            dropped: AtomicU64::new(0),
+        })
     }
 
     pub fn capacity(&self) -> u64 {
@@ -106,7 +112,9 @@ impl Ring {
         }
         // `% NonZeroU64` cannot divide by zero, and the result is below the slot count, which the
         // constructor made equal to the capacity: `get` always finds the slot.
-        let Some(slot) = self.slots.as_slice().get(usize::from_ne_bytes((tail % self.capacity).to_ne_bytes())) else {
+        let Some(slot) =
+            self.slots.as_slice().get(usize::from_ne_bytes((tail % self.capacity).to_ne_bytes()))
+        else {
             self.dropped.fetch_add(1, Ordering::Relaxed);
             return false;
         };
@@ -123,7 +131,10 @@ impl Ring {
         if head == tail {
             return None;
         }
-        let slot = self.slots.as_slice().get(usize::from_ne_bytes((head % self.capacity).to_ne_bytes()))?;
+        let slot = self
+            .slots
+            .as_slice()
+            .get(usize::from_ne_bytes((head % self.capacity).to_ne_bytes()))?;
         let entry = slot.read();
         self.head.store(head.wrapping_add(1), Ordering::Release);
         Some(entry)

@@ -18,14 +18,20 @@
 use core::ffi::{c_char, c_int};
 use core::time::Duration;
 
+use blaze_comptime_sys::child::{
+    self, Binding, ChildFault, ChildOpts, InstallError, Real, Transport, TransportError,
+};
 use blaze_comptime_sys::comptime::wire::split_frame;
 use blaze_comptime_sys::comptime::{Nanos, WireLimits};
-use blaze_comptime_sys::child::{self, Binding, ChildFault, ChildOpts, InstallError, Real, Transport, TransportError};
 use blaze_comptime_sys::{Limits, Os};
-use std::{alloc::AllocError, collections::TryReserveError};
-use std::vec::Vec;
-use rustix::{event::{PollFd, PollFlags}, io::Errno, time::{ClockId, Timespec}};
+use rustix::{
+    event::{PollFd, PollFlags},
+    io::Errno,
+    time::{ClockId, Timespec},
+};
 use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd};
+use std::vec::Vec;
+use std::{alloc::AllocError, collections::TryReserveError};
 
 use super::unix::retry_rustix;
 
@@ -47,7 +53,9 @@ pub(crate) enum ComptimeError {
     NoHost,
     /// The host page size is not a valid power of two.
     Page(usize),
-    NoReal { missing: &'static str },
+    NoReal {
+        missing: &'static str,
+    },
     TransportAlloc(AllocError),
     Install(InstallError),
     Args(ChildFault),
@@ -90,7 +98,9 @@ fn mono() -> Result<u64, Errno> {
     if now.tv_sec < 0 || now.tv_nsec < 0 {
         return Err(Errno::INVAL);
     }
-    now.tv_sec.unsigned_abs().checked_mul(1_000_000_000)
+    now.tv_sec
+        .unsigned_abs()
+        .checked_mul(1_000_000_000)
         .and_then(|s| s.checked_add(now.tv_nsec.unsigned_abs()))
         .ok_or(Errno::INVAL)
 }
@@ -127,9 +137,14 @@ impl Pipe {
         let bytes = self.chunk.get(self.pending.clone()).ok_or(TransportError::Frame)?;
         if into.is_empty() {
             // Coalesced whole frames need only one copy.
-            if let Some((body, took)) = split_frame(bytes, WireLimits::SHIPPED).map_err(malformed_frame)? {
+            if let Some((body, took)) =
+                split_frame(bytes, WireLimits::SHIPPED).map_err(malformed_frame)?
+            {
                 append_frame(into, body)?;
-                self.pending.start = self.pending.start.checked_add(took)
+                self.pending.start = self
+                    .pending
+                    .start
+                    .checked_add(took)
                     .filter(|end| *end <= self.pending.end)
                     .ok_or(TransportError::Frame)?;
                 return Ok(true);
@@ -141,14 +156,17 @@ impl Pipe {
         append_frame(into, bytes)?;
         self.pending.start = self.pending.end;
         let frame = into.as_mut_slice();
-        let Some((body, took)) = split_frame(frame, WireLimits::SHIPPED).map_err(malformed_frame)? else {
+        let Some((body, took)) =
+            split_frame(frame, WireLimits::SHIPPED).map_err(malformed_frame)?
+        else {
             return Ok(false);
         };
         // The previous read did not complete this frame. All trailing bytes still live
         // in the current chunk, so the next call can start there.
         let len = body.len();
         let trailing = frame.len().checked_sub(took).ok_or(TransportError::Frame)?;
-        self.pending.start = self.pending.start.checked_sub(trailing).ok_or(TransportError::Frame)?;
+        self.pending.start =
+            self.pending.start.checked_sub(trailing).ok_or(TransportError::Frame)?;
         let start = took.checked_sub(len).ok_or(TransportError::Frame)?;
         frame.copy_within(start..took, 0);
         into.truncate(len);
@@ -178,14 +196,19 @@ impl Transport for Pipe {
             }
             // Recheck the frame deadline and readiness after either syscall is interrupted.
             let received = retry_rustix(|| {
-                let left = deadline.checked_sub(mono()?).filter(|&left| left > 0).ok_or(Errno::TIMEDOUT)?;
-                let timeout = Timespec::try_from(Duration::from_nanos(left)).map_err(|_| Errno::INVAL)?;
+                let left = deadline
+                    .checked_sub(mono()?)
+                    .filter(|&left| left > 0)
+                    .ok_or(Errno::TIMEDOUT)?;
+                let timeout =
+                    Timespec::try_from(Duration::from_nanos(left)).map_err(|_| Errno::INVAL)?;
                 let mut fds = [PollFd::new(&self.fd, PollFlags::IN)];
                 if rustix::event::poll(&mut fds, Some(&timeout))? == 0 {
                     return Ok(None);
                 }
                 rustix::io::read(&self.fd, &mut self.chunk).map(Some)
-            }).map_err(io)?;
+            })
+            .map_err(io)?;
             match received {
                 None => continue,
                 Some(0) => return Err(TransportError::Closed),
@@ -208,7 +231,10 @@ impl Transport for Pipe {
 
     fn fault(&mut self, fault: ChildFault) -> ! {
         // The process ends below whether or not its last words could be written.
-        crate::write_stderr_line("blaze: the compile-time program stopped: ", &format_args!("{fault:?}"));
+        crate::write_stderr_line(
+            "blaze: the compile-time program stopped: ",
+            &format_args!("{fault:?}"),
+        );
         unsafe { libc::_exit(blaze_launch_rt::run_mode::STOPPED) }
     }
 }
@@ -240,13 +266,19 @@ pub(crate) fn install() -> Result<(), ComptimeError> {
     // SAFETY: F_GETFD probes an untrusted inherited number without borrowing it.
     let flags = unsafe { libc::fcntl(FD, libc::F_GETFD) };
     if flags < 0 {
-        let errno = rustix::io::Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO));
-        if errno == Errno::BADF { return Err(ComptimeError::NoHost) }
+        let errno = rustix::io::Errno::from_raw_os_error(
+            std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+        );
+        if errno == Errno::BADF {
+            return Err(ComptimeError::NoHost);
+        }
         return Err(ComptimeError::Install(InstallError::Fault(ChildFault::Transport(io(errno)))));
     }
     // SAFETY: the checked descriptor is exclusively inherited before guest threads exist.
     let borrowed = unsafe { BorrowedFd::borrow_raw(FD) };
-    if let Err(errno) = retry_rustix(|| rustix::io::fcntl_setfd(borrowed, rustix::io::FdFlags::CLOEXEC)) {
+    if let Err(errno) =
+        retry_rustix(|| rustix::io::fcntl_setfd(borrowed, rustix::io::FdFlags::CLOEXEC))
+    {
         return Err(ComptimeError::Install(InstallError::Fault(ChildFault::Transport(io(errno)))));
     }
     let page = rustix::param::page_size();

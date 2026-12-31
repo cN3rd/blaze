@@ -1,8 +1,6 @@
 //! A bounded inline path snippet (up to 96 raw bytes) for zero-allocation error reporting.
 
-
 use core::fmt;
-
 
 /// A path prefix kept inline for diagnostics without heap allocation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

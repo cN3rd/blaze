@@ -23,7 +23,6 @@
 //! reads), `box` and deref patterns, and the 2024 rule's exact diagnostic split (one code
 //! here).
 
-
 use crate::body::{BindAnn, Lit, Pat};
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Malformed, Stop, table_alloc};
@@ -103,7 +102,12 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
             | Pat::Slice { .. }
             | Pat::Range { .. } => true,
             Pat::Lit(l) | Pat::NegLit(l) => !matches!(l, Lit::Str | Lit::ByteStr(_) | Lit::CStr),
-            Pat::Missing | Pat::Wild | Pat::Bind { .. } | Pat::Ref { .. } | Pat::Or { .. } | Pat::Regex { .. } => false,
+            Pat::Missing
+            | Pat::Wild
+            | Pat::Bind { .. }
+            | Pat::Ref { .. }
+            | Pat::Or { .. }
+            | Pat::Regex { .. } => false,
         };
         if peel {
             (expected, mode) = self.peel_pattern_refs(p, expected, mode)?;
@@ -114,7 +118,14 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     }
 
     /// `path_ty`: a path pattern's type, found before the peeling (`step_pat`).
-    fn pat_rule(&mut self, p: PatId, pat: Pat, expected: Ty, mode: u32, path_ty: Option<Ty>) -> Result<Ty, Stop> {
+    fn pat_rule(
+        &mut self,
+        p: PatId,
+        pat: Pat,
+        expected: Ty,
+        mode: u32,
+        path_ty: Option<Ty>,
+    ) -> Result<Ty, Stop> {
         let at = At::Pat(p);
         match pat {
             Pat::Missing => Ok(self.common.err),
@@ -126,7 +137,11 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 // `at_least_rust_2024()`): a 2021 macro's `mut x` in a 2024 body is the
                 // migration lint's, which says nothing at check.
                 if explicit && mode != 0 && self.body.pat_edition(p) >= Edition::E2024 {
-                    self.diag(DiagCode::BindingModifier2024, at, About::found_named(expected, name));
+                    self.diag(
+                        DiagCode::BindingModifier2024,
+                        at,
+                        About::found_named(expected, name),
+                    );
                 }
                 let by_ref = match ann.by_ref {
                     Some(m) => Some(m),
@@ -145,7 +160,8 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                     Some(m) => self.mk(TyView::Ref(m, expected))?,
                     None => expected,
                 };
-                *self.local_ty.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? = local;
+                *self.local_ty.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? =
+                    local;
                 if let Some(sub) = sub {
                     self.push_pat(sub, expected, mode)?;
                 }
@@ -167,7 +183,11 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 }
                 let explicit = ann.mutable || ann.by_ref.is_some();
                 if explicit && cur_mode != 0 && self.body.pat_edition(p) >= Edition::E2024 {
-                    self.diag(DiagCode::BindingModifier2024, at, About::found_named(cur_expected, name));
+                    self.diag(
+                        DiagCode::BindingModifier2024,
+                        at,
+                        About::found_named(cur_expected, name),
+                    );
                 }
                 let by_ref = match ann.by_ref {
                     Some(m) => Some(m),
@@ -198,7 +218,12 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                         }
                     }
                     let unique = match matched {
-                        Some(v) if count == 1 && self.unify(self.ty.list_get(members, v), ann_ty)? => Some(v),
+                        Some(v)
+                            if count == 1
+                                && self.unify(self.ty.list_get(members, v), ann_ty)? =>
+                        {
+                            Some(v)
+                        }
                         Some(_) | None => None,
                     };
                     if let Some(v) = unique {
@@ -218,7 +243,8 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                     Some(m) if !self.is_err(narrowed) => self.mk(TyView::Ref(m, narrowed))?,
                     Some(_) | None => narrowed,
                 };
-                *self.local_ty.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? = local;
+                *self.local_ty.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? =
+                    local;
                 if let Some(sub) = sub {
                     self.push_pat(sub, narrowed, cur_mode)?;
                 }
@@ -242,7 +268,8 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 let count = crate::table_index(len)?;
                 let tys = self.fresh_args(count)?;
                 let tuple = self.mk(TyView::Tuple(tys))?;
-                let elem_tys = if self.demand_eq(at, expected, tuple)? { tys } else { self.err_list(len)? };
+                let elem_tys =
+                    if self.demand_eq(at, expected, tuple)? { tys } else { self.err_list(len)? };
                 self.push_sub_pats(pats, rest, elem_tys, mode)?;
                 Ok(expected)
             }
@@ -287,10 +314,17 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
             }
             Pat::Path(path) => {
                 let t = if self.body.path(path)?.inferred_enum {
-                    self.inferred_variant_value(at, path, crate::machine::Expectation::HasType(expected))?
+                    self.inferred_variant_value(
+                        at,
+                        path,
+                        crate::machine::Expectation::HasType(expected),
+                    )?
                 } else {
                     let Some(t) = path_ty else {
-                        return Err(crate::error::CheckError::Malformed(crate::error::Malformed::Pat(p)).into());
+                        return Err(crate::error::CheckError::Malformed(
+                            crate::error::Malformed::Pat(p),
+                        )
+                        .into());
                     };
                     t
                 };
@@ -301,7 +335,8 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                         if site == at {
                             if let Def::Ctor { adt, variant, kind: CtorKind::Unit } = def {
                                 self.pattern_shape(p, t, adt, variant, false)?;
-                            } else if matches!(def, Def::Ctor { .. } | Def::Fn(_) | Def::Static(..)) {
+                            } else if matches!(def, Def::Ctor { .. } | Def::Fn(_) | Def::Static(..))
+                            {
                                 self.diag(DiagCode::NotAValue, at, About::found(t));
                             }
                         }
@@ -313,17 +348,24 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
             Pat::TupleStruct { path, elems, rest } => {
                 let pats = self.body.pat_list(elems)?;
                 let t = if self.body.path(path)?.inferred_enum {
-                    self.inferred_variant_value(at, path, crate::machine::Expectation::HasType(expected))?
+                    self.inferred_variant_value(
+                        at,
+                        path,
+                        crate::machine::Expectation::HasType(expected),
+                    )?
                 } else {
                     self.value_path(at, Cause::Pat(p), path)?
                 };
                 // Value resolution records the definition at the current site last. A
                 // function with a matching signature cannot be used as a pattern.
-                let sig = if let (TyView::FnDef(k, args), Some((site, Def::Ctor { adt, variant, kind: CtorKind::Tuple }))) =
-                    (self.view(t), self.defs.last().copied())
+                let sig = if let (
+                    TyView::FnDef(k, args),
+                    Some((site, Def::Ctor { adt, variant, kind: CtorKind::Tuple })),
+                ) = (self.view(t), self.defs.last().copied())
                 {
                     if site == at {
-                        self.fn_def_sig(k, args, Cause::Pat(p))?.map(|(inputs, output)| (adt, variant, inputs, output))
+                        self.fn_def_sig(k, args, Cause::Pat(p))?
+                            .map(|(inputs, output)| (adt, variant, inputs, output))
                     } else {
                         None
                     }
@@ -347,12 +389,17 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 if !fits {
                     let expected_n = self.ty.list_len(inputs);
                     let got = crate::table_index(pats.len())?;
-                    self.diag(DiagCode::PatternArity, at, About::Count { expected: expected_n, got, found: Some(output) });
+                    self.diag(
+                        DiagCode::PatternArity,
+                        at,
+                        About::Count { expected: expected_n, got, found: Some(output) },
+                    );
                     let errs = self.err_list(pats.len())?;
                     self.push_sub_pats(pats, None, errs, mode)?;
                     return Ok(expected);
                 }
-                let (adt, fields) = self.pattern_shape(p, output, adt_key, variant, rest.is_some())?;
+                let (adt, fields) =
+                    self.pattern_shape(p, output, adt_key, variant, rest.is_some())?;
                 if fields.len() != n {
                     return Err(CheckError::Malformed(Malformed::Pat(p)).into());
                 }
@@ -361,7 +408,11 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 if adt.kind == AdtKind::Struct {
                     for field in fields {
                         if !self.reads.member_visible(adt_key, field.name)? {
-                            self.diag(DiagCode::PrivateField, at, About::found_named(output, field.name));
+                            self.diag(
+                                DiagCode::PrivateField,
+                                at,
+                                About::found_named(output, field.name),
+                            );
                         }
                     }
                 }
@@ -387,15 +438,28 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 }
                 let mut tys = alloc::vec::Vec::<Ty>::new();
                 for fp in fps {
-                    let field_ty = match self.find_adt_field(adt_key, variant, declared, fp.name)?.and_then(|i| declared.get(i as usize)) {
+                    let field_ty = match self
+                        .find_adt_field(adt_key, variant, declared, fp.name)?
+                        .and_then(|i| declared.get(i as usize))
+                    {
                         Some(d) => {
-                            if adt.kind != AdtKind::Enum && !self.reads.member_visible(adt_key, d.name)? {
-                                self.diag(DiagCode::PrivateField, At::Pat(fp.pat), About::found_named(adt_ty, d.name));
+                            if adt.kind != AdtKind::Enum
+                                && !self.reads.member_visible(adt_key, d.name)?
+                            {
+                                self.diag(
+                                    DiagCode::PrivateField,
+                                    At::Pat(fp.pat),
+                                    About::found_named(adt_ty, d.name),
+                                );
                             }
                             self.lower(adt.types, d.ty, Lower::Args(args), Cause::Pat(fp.pat))?
                         }
                         None => {
-                            self.diag(DiagCode::NoSuchFieldPat, At::Pat(fp.pat), About::name(fp.name));
+                            self.diag(
+                                DiagCode::NoSuchFieldPat,
+                                At::Pat(fp.pat),
+                                About::name(fp.name),
+                            );
                             self.common.err
                         }
                     };
@@ -406,11 +470,19 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                     // must specify exactly one field", and it names no other (E0784).
                     if fps.len() != 1 {
                         let got = crate::table_index(fps.len())?;
-                        self.diag(DiagCode::UnionPatternFields, at, About::Count { expected: 1, got, found: Some(expected) });
+                        self.diag(
+                            DiagCode::UnionPatternFields,
+                            at,
+                            About::Count { expected: 1, got, found: Some(expected) },
+                        );
                     }
                 } else if !rest {
                     if let Some(missing) = declared.iter().find(|d| !fp_set.contains(d.name)) {
-                        self.diag(DiagCode::MissingFieldPats, at, About::found_named(expected, missing.name));
+                        self.diag(
+                            DiagCode::MissingFieldPats,
+                            at,
+                            About::found_named(expected, missing.name),
+                        );
                     }
                 }
                 for (fp, &t) in fps.iter().zip(tys.iter()).rev() {
@@ -442,18 +514,24 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 let mut tys = alloc::vec::Vec::<Ty>::new();
                 for fp in fps {
                     let field_ty = match self.record_field_index(schema, fp.name) {
-                        Some(idx) if idx < explicit_count && idx < n => self.ty.list_get(field_tys, idx),
+                        Some(idx) if idx < explicit_count && idx < n => {
+                            self.ty.list_get(field_tys, idx)
+                        }
                         Some(_) | None => {
-                            self.diag(DiagCode::NoField, At::Pat(fp.pat), About::found_named(t, fp.name));
+                            self.diag(
+                                DiagCode::NoField,
+                                At::Pat(fp.pat),
+                                About::found_named(t, fp.name),
+                            );
                             self.common.err
                         }
                     };
                     tys.push(field_ty);
                 }
                 if !rest {
-                    let missing = self.record_names(schema).and_then(|names| {
-                        names.iter().copied().find(|&nm| !fp_set.contains(nm))
-                    });
+                    let missing = self
+                        .record_names(schema)
+                        .and_then(|names| names.iter().copied().find(|&nm| !fp_set.contains(nm)));
                     if let Some(nm) = missing {
                         self.diag(DiagCode::MissingFields, at, About::found_named(t, nm));
                     }
@@ -533,34 +611,62 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 for end in [lo, hi].into_iter().flatten() {
                     let endpoint = self.body.pat(end)?;
                     let end_ty = match endpoint {
-                        Pat::Lit(l) | Pat::NegLit(l) => self.lit_ty(l, crate::machine::Expectation::None, At::Pat(end))?,
+                        Pat::Lit(l) | Pat::NegLit(l) => {
+                            self.lit_ty(l, crate::machine::Expectation::None, At::Pat(end))?
+                        }
                         Pat::Path(path) => {
                             let ty = self.value_path(At::Pat(end), Cause::Pat(end), path)?;
-                            if matches!(self.defs.last(), Some((site, Def::Static(..))) if *site == At::Pat(end)) {
+                            if matches!(self.defs.last(), Some((site, Def::Static(..))) if *site == At::Pat(end))
+                            {
                                 self.diag(DiagCode::NotAValue, At::Pat(end), About::found(ty));
                             }
                             ty
                         }
-                        Pat::Missing | Pat::Wild | Pat::Bind { .. } | Pat::Tuple { .. } | Pat::Ref { .. }
-                        | Pat::TupleStruct { .. } | Pat::Struct { .. } | Pat::Record { .. } | Pat::Or { .. }
-                        | Pat::Slice { .. } | Pat::Range { .. } | Pat::Regex { .. } => {
-                            return Err(crate::error::CheckError::Malformed(crate::error::Malformed::Pat(end)).into());
+                        Pat::Missing
+                        | Pat::Wild
+                        | Pat::Bind { .. }
+                        | Pat::Tuple { .. }
+                        | Pat::Ref { .. }
+                        | Pat::TupleStruct { .. }
+                        | Pat::Struct { .. }
+                        | Pat::Record { .. }
+                        | Pat::Or { .. }
+                        | Pat::Slice { .. }
+                        | Pat::Range { .. }
+                        | Pat::Regex { .. } => {
+                            return Err(crate::error::CheckError::Malformed(
+                                crate::error::Malformed::Pat(end),
+                            )
+                            .into());
                         }
                     };
                     let r = self.try_structurally_resolve(end_ty)?;
                     let numeric = matches!(
                         self.view(r),
-                        TyView::Int(_) | TyView::Uint(_) | TyView::Float(_) | TyView::Char | TyView::Error | TyView::Infer(_)
+                        TyView::Int(_)
+                            | TyView::Uint(_)
+                            | TyView::Float(_)
+                            | TyView::Char
+                            | TyView::Error
+                            | TyView::Infer(_)
                     );
                     if !numeric {
                         self.diag(DiagCode::RangePatType, At::Pat(end), About::found(r));
-                        *self.pat_ty.get_mut(end.ix()).ok_or(CheckError::Malformed(Malformed::Pat(end)))? = self.common.err;
+                        *self
+                            .pat_ty
+                            .get_mut(end.ix())
+                            .ok_or(CheckError::Malformed(Malformed::Pat(end)))? = self.common.err;
                         continue;
                     }
-                    if self.demand_eq(At::Pat(end), expected, end_ty)? && matches!(endpoint, Pat::NegLit(_)) {
+                    if self.demand_eq(At::Pat(end), expected, end_ty)?
+                        && matches!(endpoint, Pat::NegLit(_))
+                    {
                         self.check_negative_pattern(end, end_ty)?;
                     }
-                    *self.pat_ty.get_mut(end.ix()).ok_or(CheckError::Malformed(Malformed::Pat(end)))? = expected;
+                    *self
+                        .pat_ty
+                        .get_mut(end.ix())
+                        .ok_or(CheckError::Malformed(Malformed::Pat(end)))? = expected;
                 }
                 Ok(expected)
             }
@@ -569,7 +675,10 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 self.diag(
                     DiagCode::InvalidRegexPattern,
                     at,
-                    About::Rule { rule: "pat.regex", says: "regex patterns require the `regex` feature" },
+                    About::Rule {
+                        rule: "pat.regex",
+                        says: "regex patterns require the `regex` feature",
+                    },
                 );
                 Ok(expected)
             }
@@ -606,7 +715,11 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                             "`re\"...\"` match exceeded maximum arm count"
                         }
                     };
-                    self.diag(DiagCode::InvalidRegexPattern, at, About::Rule { rule: "pat.regex", says });
+                    self.diag(
+                        DiagCode::InvalidRegexPattern,
+                        at,
+                        About::Rule { rule: "pat.regex", says },
+                    );
                 }
                 Ok(expected)
             }
@@ -624,7 +737,10 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 let args = self.mk_list(&[t])?;
                 self.register_trait(tr, args, Cause::Pat(p))?;
             }
-        } else if !matches!(view, TyView::Int(_) | TyView::Float(_) | TyView::Infer(_) | TyView::Error) {
+        } else if !matches!(
+            view,
+            TyView::Int(_) | TyView::Float(_) | TyView::Infer(_) | TyView::Error
+        ) {
             self.diag(DiagCode::UnOp, At::Pat(p), About::found(t));
         }
         Ok(())
@@ -633,21 +749,40 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     /// All three constructor pattern forms depend on the selected variant's shape.
     /// Only an explicit rest accepts future fields, even when the constructor is unit.
     fn pattern_shape(
-        &mut self, p: PatId, ty: Ty, key: ItemKey, variant: u32, rest: bool,
+        &mut self,
+        p: PatId,
+        ty: Ty,
+        key: ItemKey,
+        variant: u32,
+        rest: bool,
     ) -> Result<(Adt<'w>, &'w [Field]), Stop> {
-        let adt = self.reads.adt(key)?.ok_or(CheckError::Malformed(Malformed::NoRecord(Question::Adt(key))))?;
-        let v = adt.variants.get(variant as usize).ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
+        let adt = self
+            .reads
+            .adt(key)?
+            .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::Adt(key))))?;
+        let v =
+            adt.variants.get(variant as usize).ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
         // A foreign non-exhaustive tuple struct also hides its constructor.
-        let constructor = adt.kind == AdtKind::Struct && matches!(self.body.pat(p)?, Pat::TupleStruct { .. });
+        let constructor =
+            adt.kind == AdtKind::Struct && matches!(self.body.pat(p)?, Pat::TupleStruct { .. });
         if (!rest || constructor) && self.foreign_non_exhaustive(key, adt.kind, v.key)? {
-            self.diag(DiagCode::MissingFieldPats, At::Pat(p), About::found_named(ty, Name::of("..")));
+            self.diag(
+                DiagCode::MissingFieldPats,
+                At::Pat(p),
+                About::found_named(ty, Name::of("..")),
+            );
         }
         Ok((adt, adt.checked_fields(v)?))
     }
 
     /// Never use a partially peeled type as the final binding type or as evidence
     /// that no structural union was found.
-    fn peel_pattern_refs(&mut self, p: PatId, mut ty: Ty, mut mode: u32) -> Result<(Ty, u32), Stop> {
+    fn peel_pattern_refs(
+        &mut self,
+        p: PatId,
+        mut ty: Ty,
+        mut mode: u32,
+    ) -> Result<(Ty, u32), Stop> {
         let mut remaining = crate::machine::RECURSION_LIMIT;
         loop {
             let t = self.try_structurally_resolve(ty)?;
@@ -688,11 +823,13 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
         if rest.is_empty() {
             return Ok(());
         }
-        let mut first_binds = indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut first_binds =
+            indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::default());
         self.or_alt_bindings(first, &mut first_binds)?;
         let mut alt_binds = indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::default());
         // The names reported missing from the first alternative, each once.
-        let mut missing_first = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut missing_first =
+            hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &alt in rest {
             alt_binds.clear();
             self.or_alt_bindings(alt, &mut alt_binds)?;
@@ -704,8 +841,14 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 if a.ann != b.ann {
                     self.diag(DiagCode::OrPatternBindingMode, At::Pat(a.pat), About::name(b.name));
                 }
-                let &first_ty = self.local_ty.get(b.pat.ix()).ok_or(CheckError::Malformed(Malformed::Pat(b.pat)))?;
-                let &alt_ty = self.local_ty.get(a.pat.ix()).ok_or(CheckError::Malformed(Malformed::Pat(a.pat)))?;
+                let &first_ty = self
+                    .local_ty
+                    .get(b.pat.ix())
+                    .ok_or(CheckError::Malformed(Malformed::Pat(b.pat)))?;
+                let &alt_ty = self
+                    .local_ty
+                    .get(a.pat.ix())
+                    .ok_or(CheckError::Malformed(Malformed::Pat(a.pat)))?;
                 self.demand_eq(At::Pat(a.pat), first_ty, alt_ty)?;
             }
             for a in alt_binds.values().copied() {
@@ -716,7 +859,6 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
         }
         Ok(())
     }
-
 
     /// Every binding of the pattern `alt` into `out`, each name once (its first binding),
     /// through nested or-patterns' every alternative.
@@ -776,10 +918,13 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                     admit(1)?;
                     work.push(inner);
                 }
-                Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
+                Pat::Tuple { elems, .. }
+                | Pat::TupleStruct { elems, .. }
+                | Pat::Slice { elems, .. }
+                | Pat::Or { alts: elems } => {
                     let children = self.body.pat_list(elems)?;
                     admit(children.len())?;
-                    ({  crate::error::extend(&mut work, children) }).map_err(table_alloc)?;
+                    ({ crate::error::extend(&mut work, children) }).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     let children = self.body.field_pat_list(fields)?;
@@ -788,7 +933,13 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                         work.push(fp.pat);
                     }
                 }
-                Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
+                Pat::Missing
+                | Pat::Wild
+                | Pat::Lit(_)
+                | Pat::NegLit(_)
+                | Pat::Path(_)
+                | Pat::Range { .. }
+                | Pat::Regex { .. } => {}
             }
             if work.len() > base {
                 let parent = Parent { base, any: matches!(pat, Pat::Or { .. }), result };
@@ -798,7 +949,8 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
             // Finish every parent whose last child has just returned.
             loop {
                 let Some(parent) = parents.last_mut() else { return Ok(result) };
-                parent.result = if parent.any { parent.result || result } else { parent.result && result };
+                parent.result =
+                    if parent.any { parent.result || result } else { parent.result && result };
                 if work.len() > parent.base {
                     break;
                 }
@@ -812,13 +964,19 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     /// Pushes `pats` against the element types `tys`, `..` at `rest` skipping the middle
     /// (`check_pat_tuple`'s and `check_pat_tuple_struct`'s index mapping).
     fn push_sub_pats(
-        &mut self, pats: &[PatId], rest: Option<u32>, tys: TyList, mode: u32,
+        &mut self,
+        pats: &[PatId],
+        rest: Option<u32>,
+        tys: TyList,
+        mode: u32,
     ) -> Result<(), Stop> {
         let n = self.ty.list_len(tys);
         let count = crate::table_index(pats.len())?;
         for (i, &sp) in (0..count).zip(pats.iter()).rev() {
             let at = match rest {
-                Some(r) if i >= r => n.checked_sub(count - i).ok_or(CheckError::Malformed(Malformed::Pat(sp)))?,
+                Some(r) if i >= r => {
+                    n.checked_sub(count - i).ok_or(CheckError::Malformed(Malformed::Pat(sp)))?
+                }
                 Some(_) | None => i,
             };
             if at >= n {

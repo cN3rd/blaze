@@ -13,23 +13,23 @@
 #![feature(portable_simd)]
 
 // The tests' `std` (their collections, threads, `thread_local!` plants); shipped code has none.
+extern crate alloc;
 #[cfg(any(test, feature = "records"))]
 extern crate std;
-extern crate alloc;
 
 pub mod apart;
 pub mod asked;
 // `#[link_name = concat!(..)]`: an attribute value written as a macro call, expanded at its item.
 pub mod attr_values;
 pub mod blocks;
+mod builtin;
 pub mod call_refusal;
+pub mod crate_roots;
 pub mod expanded_blocks;
 pub mod expansion_origins;
 #[cfg(feature = "records")]
 pub mod expansion_records;
 pub mod nested_input;
-pub mod crate_roots;
-mod builtin;
 // The cell core (bottom.md section 6): the names records' one writer.
 pub mod cell_key;
 mod cells;
@@ -44,22 +44,22 @@ mod facts;
 pub mod failed_call;
 // D189 Step 1: held bodies record (`BZHB` v2) isolating function body scopes from CrateScope.
 pub mod held_bodies_record;
-pub mod main_call;
 pub mod macro_effect;
+pub mod main_call;
 pub mod surface;
 // D189 step 4: a body's block scopes solved as the body's own.
-#[cfg(feature = "records")]
-pub mod body_scope;
 /// Macro names and prepared definitions for expanding ZIR bodies.
 pub mod body_macros;
+#[cfg(feature = "records")]
+pub mod body_scope;
 pub mod graph;
 pub mod include_place;
 pub mod left_reads;
 // The library features a toolchain crate declares for one cfg (the build-script probe's E0635).
-pub mod lib_features;
 pub mod included;
 #[cfg(feature = "records")]
 pub mod items_record;
+pub mod lib_features;
 // D116: names at module grain (tables of links, `Imports`, their part reads and the hop walk).
 pub mod links;
 pub mod names;
@@ -87,15 +87,24 @@ pub mod waits_on;
 mod tests;
 
 pub use builtin::{
-    BUILTIN_TYPES, Builtin, PREFIX as BUILTIN_PREFIX, SMALL_FLOAT_TYPES, arbitrary_int_type, builtin_of, builtin_type, builtin_type_in,
-    is_builtin_type,
+    BUILTIN_TYPES, Builtin, PREFIX as BUILTIN_PREFIX, SMALL_FLOAT_TYPES, arbitrary_int_type,
+    builtin_of, builtin_type, builtin_type_in, is_builtin_type,
 };
 pub use facts::{Name, RecordFacts, ScopeFacts};
 
 pub use cells::{
-    DecideCheck, DecideError, Difference as DecideDifference, Layer as CellLayer, Value as CellValue, GroupRecords, GroupRef, MemberRefusal as GroupMemberRefusal, Members as GroupMembers, OneGroup as OneGroupSolver, OneGroupRefusal, Solved as GroupsSolved, Edit as GroupsEdit, EditError as GroupsEditError, Edited as GroupsEdited, GROUP_ABSENT, GroupOwnError, GroupRead, GroupRecordError, GroupSeen, GroupShape, GroupSolver,
-    GroupsError, ItemResult as CellResult, NameGroup, NodeAt as GroupNodeAt, Outcome as CellOutcome, globs_cell as group_globs_cell, most_entries as group_most_entries,
-    own_digest as group_own_digest, re_solve as re_solve_groups, DemandError as GroupDemandError, Demanded as GroupsDemanded, DemandedOpts as GroupsDemandedOpts, MOST_DEMAND_DEPTH, MOST_DEMAND_SOLVES, MemberRefusalOf as GroupMemberRefusalOf, demand as demand_groups, names_on_demand, OnDemand as NamesOnDemand, OnDemandError as NamesOnDemandError, OnDemandRefused as NamesOnDemandRefused, LazyDep, Want as NamesWant, MOST_WANT_ROUNDS, textual_cell as group_textual_cell, write_groups,
+    DecideCheck, DecideError, DemandError as GroupDemandError, Demanded as GroupsDemanded,
+    DemandedOpts as GroupsDemandedOpts, Difference as DecideDifference, Edit as GroupsEdit,
+    EditError as GroupsEditError, Edited as GroupsEdited, GROUP_ABSENT, GroupOwnError, GroupRead,
+    GroupRecordError, GroupRecords, GroupRef, GroupSeen, GroupShape, GroupSolver, GroupsError,
+    ItemResult as CellResult, Layer as CellLayer, LazyDep, MOST_DEMAND_DEPTH, MOST_DEMAND_SOLVES,
+    MOST_WANT_ROUNDS, MemberRefusal as GroupMemberRefusal, MemberRefusalOf as GroupMemberRefusalOf,
+    Members as GroupMembers, NameGroup, NodeAt as GroupNodeAt, OnDemand as NamesOnDemand,
+    OnDemandError as NamesOnDemandError, OnDemandRefused as NamesOnDemandRefused,
+    OneGroup as OneGroupSolver, OneGroupRefusal, Outcome as CellOutcome, Solved as GroupsSolved,
+    Value as CellValue, Want as NamesWant, demand as demand_groups, globs_cell as group_globs_cell,
+    most_entries as group_most_entries, names_on_demand, own_digest as group_own_digest,
+    re_solve as re_solve_groups, textual_cell as group_textual_cell, write_groups,
 };
 
 /// Measures the cell core on one crate's module tree under `root` (bottom.md section 6).
@@ -116,7 +125,12 @@ pub fn cells_count<F: ScopeFacts>(
     for r in c.results() {
         visit(r);
     }
-    Ok(cells::CellRun { stats: c.stats, load_ns: t1.saturating_sub(t0), run_ns: t2.saturating_sub(t1), probe_centi_ns: c.probe_cost(now) })
+    Ok(cells::CellRun {
+        stats: c.stats,
+        load_ns: t1.saturating_sub(t0),
+        run_ns: t2.saturating_sub(t1),
+        probe_centi_ns: c.probe_cost(now),
+    })
 }
 pub use read::{NameAnswer, Read};
 pub use scope::Resolved;
@@ -132,11 +146,11 @@ pub const RECURSION_LIMIT: u16 = 128;
 
 // The item layer's words and working forms, from their one home.
 pub use blaze_surface::{
-    AmbiguityKind, AnonImport, Binding, BindingState, CallShape, ChildModDecl, CrateRootBuilder,
-    CrateRootHead, DeclaredItem, DeclsBuilder, Def, DefKind, Dep, Edition, ExpandedDecls,
-    ExternCrateDecl, ExternTarget, GlobEdge, MacroCallDecl, MacroRulesDecl, MacroShapes, MacroUse,
-    ModuleInfo, NameListView,
-    Namespace, Origin, Path, PathKind, Rename, ScopeBuilder, ScopeEntry, ScopeError, Site,
-    TextualDef, TextualMark, Unresolved, UseDecl, UseForm, UseSite, Visibility, VisibilityClass,
-    WrittenVis, globs_digest, Asker, Node, Passed, SeenFrom, Sources, Through, through,
+    AmbiguityKind, AnonImport, Asker, Binding, BindingState, CallShape, ChildModDecl,
+    CrateRootBuilder, CrateRootHead, DeclaredItem, DeclsBuilder, Def, DefKind, Dep, Edition,
+    ExpandedDecls, ExternCrateDecl, ExternTarget, GlobEdge, MacroCallDecl, MacroRulesDecl,
+    MacroShapes, MacroUse, ModuleInfo, NameListView, Namespace, Node, Origin, Passed, Path,
+    PathKind, Rename, ScopeBuilder, ScopeEntry, ScopeError, SeenFrom, Site, Sources, TextualDef,
+    TextualMark, Through, Unresolved, UseDecl, UseForm, UseSite, Visibility, VisibilityClass,
+    WrittenVis, globs_digest, through,
 };

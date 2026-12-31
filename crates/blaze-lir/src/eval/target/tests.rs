@@ -5,7 +5,6 @@
 //! `another_target_intrinsic_is_refused` prints "refused: instruction 1 (`target_intrinsic`):
 //! the evaluator does not model a target intrinsic other than ...".
 
-
 use crate::builder::{Param, Variadic};
 use crate::eval::{EvalError, Outcome, Val, run_in};
 use crate::func::{BlockKind, Conv, Func};
@@ -37,10 +36,7 @@ fn every_barrier_and_hint_runs_as_no_effect() {
     for (name, imm) in NO_EFFECT.iter().zip([15u128, 11, 15, 1]) {
         let name = must_ok_msg(core::str::from_utf8(name), "ASCII names");
         let func = calling(name, imm);
-        let outcome = must_ok_msg(
-            run_in(func.view(), &[], 100),
-            "a barrier or hint is modeled",
-        );
+        let outcome = must_ok_msg(run_in(func.view(), &[], 100), "a barrier or hint is modeled");
         assert!(
             matches!(&outcome, Outcome::Returned(values) if values[..] == [Val::Int(7)]),
             "{name}: {outcome:?}"
@@ -55,10 +51,7 @@ fn every_barrier_and_hint_runs_as_no_effect() {
 fn another_target_intrinsic_is_refused() {
     for name in ["llvm.x86.sse2.pause", "llvm.aarch64.neon.tbl1"] {
         let func = calling(name, 0);
-        let error = must_err_msg(
-            run_in(func.view(), &[], 100),
-            "not a modeled target intrinsic",
-        );
+        let error = must_err_msg(run_in(func.view(), &[], 100), "not a modeled target intrinsic");
         assert!(
             matches!(error, EvalError::Unsupported { op: Op::TargetIntrinsic, .. }),
             "{name}: {error}"

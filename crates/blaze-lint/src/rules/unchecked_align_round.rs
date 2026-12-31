@@ -23,10 +23,27 @@ pub(crate) const RULE: Module = Module {
 // Delimit operands at operators of equal or lower precedence. Jump over nested
 // groups with the delimiter table so each level walks only its own tokens.
 fn boundary(view: &View<'_, '_>, i: usize) -> bool {
-    matches!(view.kind(i), Some(K::Hole | K::P(
-        b'&' | b'|' | b'^' | b'=' | b'<' | b'>' | b';' | b',' | b'(' | b')' | b'[' | b']' | b'{' | b'}'
-    )))
-        || matches!(view.ident(i), Some("return" | "break" | "yield" | "if" | "while" | "match"))
+    matches!(
+        view.kind(i),
+        Some(
+            K::Hole
+                | K::P(
+                    b'&' | b'|'
+                        | b'^'
+                        | b'='
+                        | b'<'
+                        | b'>'
+                        | b';'
+                        | b','
+                        | b'('
+                        | b')'
+                        | b'['
+                        | b']'
+                        | b'{'
+                        | b'}'
+                )
+        )
+    ) || matches!(view.ident(i), Some("return" | "break" | "yield" | "if" | "while" | "match"))
 }
 
 fn peel(view: &View<'_, '_>, mut expr: Range<usize>) -> Range<usize> {
@@ -90,9 +107,13 @@ fn literal(view: &View<'_, '_>, expr: &Range<usize>) -> Option<u128> {
 
 fn same(view: &View<'_, '_>, a: Range<usize>, b: Range<usize>) -> bool {
     // Never compare through another candidate '&', even inside a nested group.
-    !a.is_empty() && a.len() == b.len() && a.zip(b).all(|(i, j)| {
-        !view.punct(i, b'&') && view.kind(i) != Some(K::Hole) && view.str_at(i) == view.str_at(j)
-    })
+    !a.is_empty()
+        && a.len() == b.len()
+        && a.zip(b).all(|(i, j)| {
+            !view.punct(i, b'&')
+                && view.kind(i) != Some(K::Hole)
+                && view.str_at(i) == view.str_at(j)
+        })
 }
 
 // A cast on a path can accompany a change of index type. Keep casts on
@@ -100,7 +121,8 @@ fn same(view: &View<'_, '_>, a: Range<usize>, b: Range<usize>) -> bool {
 fn path_operand(view: &View<'_, '_>, expr: Range<usize>) -> Range<usize> {
     if expr.len() >= 3 && view.is_ident(expr.end - 2, "as") && view.ident(expr.end - 1).is_some() {
         let path = peel(view, expr.start..expr.end - 2);
-        if path.clone().all(|i| matches!(view.kind(i), Some(K::Ident | K::Raw | K::P(b'.' | b':')))) {
+        if path.clone().all(|i| matches!(view.kind(i), Some(K::Ident | K::Raw | K::P(b'.' | b':'))))
+        {
             return path;
         }
     }
@@ -112,7 +134,11 @@ fn before_minus_one(view: &View<'_, '_>, expr: Range<usize>) -> Option<Range<usi
     (literal(view, &one) == Some(1)).then_some(value)
 }
 
-fn matching_base(view: &View<'_, '_>, sum: Range<usize>, mask: Range<usize>) -> Option<Range<usize>> {
+fn matching_base(
+    view: &View<'_, '_>,
+    sum: Range<usize>,
+    mask: Range<usize>,
+) -> Option<Range<usize>> {
     // Normalize (x + a) - 1 and x + (a - 1) independently of the mask.
     let partial = before_minus_one(view, sum.clone());
     let subtracted = partial.is_some();
@@ -124,8 +150,14 @@ fn matching_base(view: &View<'_, '_>, sum: Range<usize>, mask: Range<usize>) -> 
     matches_delta(view, base, mask, subtracted).then_some(delta)
 }
 
-fn matches_delta(view: &View<'_, '_>, delta: Range<usize>, mask: Range<usize>, subtracted: bool) -> bool {
-    let added = if subtracted { Some(delta.clone()) } else { before_minus_one(view, delta.clone()) };
+fn matches_delta(
+    view: &View<'_, '_>,
+    delta: Range<usize>,
+    mask: Range<usize>,
+    subtracted: bool,
+) -> bool {
+    let added =
+        if subtracted { Some(delta.clone()) } else { before_minus_one(view, delta.clone()) };
     let align = before_minus_one(view, mask.clone());
     let bits = |value: &Range<usize>, minus_one: Option<Range<usize>>| match minus_one {
         Some(n) => literal(view, &n)?.checked_sub(1),
@@ -133,7 +165,9 @@ fn matches_delta(view: &View<'_, '_>, delta: Range<usize>, mask: Range<usize>, s
     };
     if let Some(n) = bits(&mask, align.clone()) {
         // `x + (1 - 1)` is a no-op, but `x + 1 - 1` can overflow.
-        return (n != 0 || subtracted) && n & n.wrapping_add(1) == 0 && bits(&delta, added) == Some(n);
+        return (n != 0 || subtracted)
+            && n & n.wrapping_add(1) == 0
+            && bits(&delta, added) == Some(n);
     }
     if let (Some(a), Some(b)) = (&added, &align) {
         return same(view, path_operand(view, a.clone()), path_operand(view, b.clone()));
@@ -143,7 +177,8 @@ fn matches_delta(view: &View<'_, '_>, delta: Range<usize>, mask: Range<usize>, s
     }
     let mask = path_operand(view, mask);
     let Some(name) = mask.end.checked_sub(1).and_then(|i| view.path_ident(i)) else { return false };
-    let named = matches!(name, "mask" | "MASK") || name.ends_with("_mask") || name.ends_with("_MASK");
+    let named =
+        matches!(name, "mask" | "MASK") || name.ends_with("_mask") || name.ends_with("_MASK");
     named && same(view, path_operand(view, delta), mask)
 }
 
@@ -160,13 +195,17 @@ fn constant(view: &View<'_, '_>, expr: Range<usize>) -> bool {
     let start = expr.start;
     let primitive = |j| view.ident(j).is_some_and(primitive_integer);
     expr.rev().all(|i| {
-        matches!(view.kind(i), Some(K::Int | K::P(b'+' | b'-' | b'*' | b'/' | b'%' | b'<' | b'>' | b')')))
-            || (view.punct(i, b'(') && (i == 0 || view.path_ident(i - 1).is_none()))
+        matches!(
+            view.kind(i),
+            Some(K::Int | K::P(b'+' | b'-' | b'*' | b'/' | b'%' | b'<' | b'>' | b')'))
+        ) || (view.punct(i, b'(') && (i == 0 || view.path_ident(i - 1).is_none()))
             || (primitive(i) && (view.colons(i + 1) || (i > start && view.is_ident(i - 1, "as"))))
             || (view.is_ident(i, "as") && primitive(i + 1))
             || (view.colons(i) && i > start && primitive(i - 1))
             || (i >= start + 2 && view.colons(i - 1) && primitive(i - 2))
-            || view.ident(i).is_some_and(|s| s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_'))
+            || view.ident(i).is_some_and(|s| {
+                s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            })
     })
 }
 
@@ -180,9 +219,9 @@ fn complement(view: &View<'_, '_>, expr: Range<usize>) -> Option<Range<usize>> {
         if view.closing(operand) != Some(expr.end - 1) {
             return None;
         }
-    } else if !(operand..expr.end).all(|j| {
-        matches!(view.kind(j), Some(K::Ident | K::Raw | K::Int | K::P(b'.' | b':')))
-    }) {
+    } else if !(operand..expr.end)
+        .all(|j| matches!(view.kind(j), Some(K::Ident | K::Raw | K::Int | K::P(b'.' | b':'))))
+    {
         return None;
     }
     Some(peel(view, operand..expr.end))
@@ -217,7 +256,8 @@ pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         }
     }
     // In bits & (x + 7) & !7 the left operand is already a bitwise AND.
-    if start > 0 && view.punct(start - 1, b'&') && !(start >= 2 && view.pair(start - 2, b'&', b'&')) {
+    if start > 0 && view.punct(start - 1, b'&') && !(start >= 2 && view.pair(start - 2, b'&', b'&'))
+    {
         return;
     }
     if start >= 2 && (view.pair(start - 2, b'<', b'<') || view.pair(start - 2, b'>', b'>')) {
@@ -233,7 +273,10 @@ pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
         return;
     };
     // A cast of the entire sum happens after the potentially overflowing add.
-    if sum.len() >= 4 && view.is_ident(sum.end - 2, "as") && view.closing(sum.start) == Some(sum.end - 3) {
+    if sum.len() >= 4
+        && view.is_ident(sum.end - 2, "as")
+        && view.closing(sum.start) == Some(sum.end - 3)
+    {
         sum = peel(view, sum.start..sum.end - 2);
     }
     let Some(base) = matching_base(view, sum, mask.clone()) else { return };
@@ -277,39 +320,42 @@ mod tests {
 
     #[test]
     fn accepts_checked_arithmetic_constants_and_unrelated_bits() {
-        none(RULE.rule, &[
-            "x.checked_add(a - 1).map(|v| v & !(a - 1))",
-            "x.saturating_add(7) & !7",
-            "x.next_multiple_of(8) & !7",
-            "(16 + 7) & !7",
-            "(usize::MAX - 7 + 7) & !7",
-            "stringify!((x + 7) & !7)",
-            "quote!((x + 7) & !7)",
-            "x << (n + 7) & !7",
-            "x >> (n + 7) & !7",
-            "!7 & (x + 7) >> shift",
-            "bits & !7 & (x + 7)",
-            "(x + (511u16 as u8 as u16)) & !511u16",
-            "(x + 9 - 1) & !7",
-            "(x + 7) & !(9 - 1)",
-            "(x + 0x1_ffff_ffff_ffff_ffffu128) & !0xffff_ffff_ffff_ffffu128",
-            "const X: usize = ((16usize as usize) + 7) & !7;",
-            "static X: usize = (16 + 8 - 1) & !(8 - 1);",
-            "(BASE + 7) & !7",
-            "((1 << 4) + 7) & !7",
-            "((2 * (4 + 4)) + 7) & !7",
-            "bits & (x + 7) & !7",
-            "(x + 7) & !7 << shift",
-            "(x + a - 1) & !a - 1",
-            "(x + 6) & !6",
-            "(x + (1 - 1)) & !(1 - 1)",
-            "(x + (7 - 1)) & !(7 - 1)",
-            "(x + 7) & !15",
-            "(x + (a - 1)) & !(b - 1)",
-            "(x + amount) & !amount",
-            "f(x + 7) & !7",
-            "x & !(a - 1)",
-            "let s = \"(x + 7) & !7\"; // (x + 7) & !7",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "x.checked_add(a - 1).map(|v| v & !(a - 1))",
+                "x.saturating_add(7) & !7",
+                "x.next_multiple_of(8) & !7",
+                "(16 + 7) & !7",
+                "(usize::MAX - 7 + 7) & !7",
+                "stringify!((x + 7) & !7)",
+                "quote!((x + 7) & !7)",
+                "x << (n + 7) & !7",
+                "x >> (n + 7) & !7",
+                "!7 & (x + 7) >> shift",
+                "bits & !7 & (x + 7)",
+                "(x + (511u16 as u8 as u16)) & !511u16",
+                "(x + 9 - 1) & !7",
+                "(x + 7) & !(9 - 1)",
+                "(x + 0x1_ffff_ffff_ffff_ffffu128) & !0xffff_ffff_ffff_ffffu128",
+                "const X: usize = ((16usize as usize) + 7) & !7;",
+                "static X: usize = (16 + 8 - 1) & !(8 - 1);",
+                "(BASE + 7) & !7",
+                "((1 << 4) + 7) & !7",
+                "((2 * (4 + 4)) + 7) & !7",
+                "bits & (x + 7) & !7",
+                "(x + 7) & !7 << shift",
+                "(x + a - 1) & !a - 1",
+                "(x + 6) & !6",
+                "(x + (1 - 1)) & !(1 - 1)",
+                "(x + (7 - 1)) & !(7 - 1)",
+                "(x + 7) & !15",
+                "(x + (a - 1)) & !(b - 1)",
+                "(x + amount) & !amount",
+                "f(x + 7) & !7",
+                "x & !(a - 1)",
+                "let s = \"(x + 7) & !7\"; // (x + 7) & !7",
+            ],
+        );
     }
 }

@@ -91,14 +91,10 @@ pub struct CallClobbers {
 
 impl CallClobbers {
     /// Conservative AAPCS64 C-ABI clobber set (`X0..X18`, `X30`, `V0..V7`, `V16..V31`).
-    pub const C_ABI_ARM64: Self = Self {
-        clobbered: RegSet(0x4007_ffff | (0xffff_00ffu64 << 32)),
-    };
+    pub const C_ABI_ARM64: Self = Self { clobbered: RegSet(0x4007_ffff | (0xffff_00ffu64 << 32)) };
 
     /// Conservative System V AMD64 C-ABI clobber set (`RAX, RCX, RDX, RSI, RDI, R8..R11`, `XMM0..XMM15`).
-    pub const C_ABI_X64: Self = Self {
-        clobbered: RegSet(0x0000_0fc7 | (0x0000_ffffu64 << 32)),
-    };
+    pub const C_ABI_X64: Self = Self { clobbered: RegSet(0x0000_0fc7 | (0x0000_ffffu64 << 32)) };
 
     /// Empty clobber set (pure leaf that touches no registers).
     pub const EMPTY: Self = Self { clobbered: RegSet::EMPTY };

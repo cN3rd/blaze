@@ -17,8 +17,8 @@
 
 use std::time::Duration;
 
-use crate::storage::{Faults};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag, TagReach, reach_of};
 use std::alloc::Global;
@@ -95,9 +95,15 @@ fn history(tag: Tag, root: &Global) -> Result<Walk, String> {
         let first = w.command(
             &puts,
             |store| {
-                store.put(look_alike(), Namespace::LOCAL, tag, &payload).map_err(|why| super::oracle_text("the look-alike's put", why))?;
-                let own = store.index(&[key(OWNER)]).map_err(|why| format!("the owner's index: {why}"))?;
-                store.root_through("answer", &[own, look_alike()], ROOT_LIFE_NS).map_err(|why| format!("the root: {why}"))?;
+                store
+                    .put(look_alike(), Namespace::LOCAL, tag, &payload)
+                    .map_err(|why| super::oracle_text("the look-alike's put", why))?;
+                let own = store
+                    .index(&[key(OWNER)])
+                    .map_err(|why| format!("the owner's index: {why}"))?;
+                store
+                    .root_through("answer", &[own, look_alike()], ROOT_LIFE_NS)
+                    .map_err(|why| format!("the root: {why}"))?;
                 Ok(())
             },
             false,
@@ -124,13 +130,19 @@ fn history(tag: Tag, root: &Global) -> Result<Walk, String> {
         }
         let dead = readable(&mut w, DEAD)?;
         if !dead.is_empty() {
-            return Err(format!("{} dead records were not swept: no slice looked at the segment", dead.len()));
+            return Err(format!(
+                "{} dead records were not swept: no slice looked at the segment",
+                dead.len()
+            ));
         }
         let kept = readable(&mut w, TARGETS)?;
         match kept.len() {
             0 => Ok(Walk::NotFollowed),
             n if n == TARGETS.len() => Ok(Walk::Followed),
-            n => Err(format!("{n} of the {} targets survived: part of a record followed", TARGETS.len())),
+            n => Err(format!(
+                "{n} of the {} targets survived: part of a record followed",
+                TARGETS.len()
+            )),
         }
     }
 }
@@ -142,7 +154,11 @@ fn history(tag: Tag, root: &Global) -> Result<Walk, String> {
 fn an_expansion_record_is_not_followed_as_an_index() {
     let root = test_root();
     let walk = must_ok(history(ReservedTag::Expansion.tag(), &root), "the history runs");
-    assert_eq!(walk, Walk::Refused, "an expansion record named where an index belongs was not refused");
+    assert_eq!(
+        walk,
+        Walk::Refused,
+        "an expansion record named where an index belongs was not refused"
+    );
     std::println!("reserved tags: an expansion named as an index is refused");
 }
 
@@ -154,7 +170,11 @@ fn an_expansion_record_is_not_followed_as_an_index() {
 fn the_oracle_catches_an_expansion_under_the_index_tag() {
     let root = test_root();
     let walk = must_ok(history(SHARED_BEFORE, &root), "the history runs");
-    assert_eq!(walk, Walk::Followed, "the shared value was not followed: the oracle cannot see the bug");
+    assert_eq!(
+        walk,
+        Walk::Followed,
+        "the shared value was not followed: the oracle cannot see the bug"
+    );
     std::println!("reserved tags control: the shared value is followed");
 }
 
@@ -168,14 +188,19 @@ fn the_walk_follows_exactly_what_the_registry_calls_an_index() {
     {
         let mut wrong = Vec::new();
         for tag in ReservedTag::ALL.iter().map(|it| it.tag()).chain(core::iter::once(Tag(1))) {
-            let walk = history(tag, &root).unwrap_or_else(|why| panic!("the history of tag {}: {why}", tag.0));
-            let want = if reach_of(tag) == TagReach::IndexKeys { Walk::Followed } else { Walk::Refused };
+            let walk = history(tag, &root)
+                .unwrap_or_else(|why| panic!("the history of tag {}: {why}", tag.0));
+            let want =
+                if reach_of(tag) == TagReach::IndexKeys { Walk::Followed } else { Walk::Refused };
             if walk != want {
                 wrong.push((tag.0, walk, want));
             }
         }
         assert!(wrong.is_empty(), "(tag, walked, registry): {:?}", wrong.as_slice());
-        std::println!("reserved tags: the walk follows exactly the index ({} tags)", ReservedTag::ALL.len() + 1);
+        std::println!(
+            "reserved tags: the walk follows exactly the index ({} tags)",
+            ReservedTag::ALL.len() + 1
+        );
     }
 }
 
@@ -192,20 +217,32 @@ fn every_reserved_tag_round_trips_through_the_store() {
         for (at, it) in ReservedTag::ALL.iter().enumerate() {
             tagged.push((40_000 + must_ok(u32::try_from(at), "reserved tag index fits u32"), *it));
         }
-        must_ok(w.command(
-            &[],
-            |store| {
-                for &(n, tag) in tagged.iter() {
-                    store.put(key(n), Namespace::LOCAL, tag.tag(), &value(n)).map_err(|why| super::oracle_text(&format!("the put of {}", tag.name()), why))?;
-                }
-                Ok(())
-            },
-            false,
-        ), "the command commits");
+        must_ok(
+            w.command(
+                &[],
+                |store| {
+                    for &(n, tag) in tagged.iter() {
+                        store.put(key(n), Namespace::LOCAL, tag.tag(), &value(n)).map_err(
+                            |why| super::oracle_text(&format!("the put of {}", tag.name()), why),
+                        )?;
+                    }
+                    Ok(())
+                },
+                false,
+            ),
+            "the command commits",
+        );
         let r = must_ok(w.open(Plant::None), "a reader opens");
         for &(n, tag) in tagged.iter() {
-            let got = r.get(&key(n)).unwrap_or_else(|| panic!("the {} record does not read back", tag.name()));
-            assert_eq!((got.tag, got.namespace, got.bytes), (tag.tag(), Namespace::LOCAL, &value(n)[..]), "the {} record", tag.name());
+            let got = r
+                .get(&key(n))
+                .unwrap_or_else(|| panic!("the {} record does not read back", tag.name()));
+            assert_eq!(
+                (got.tag, got.namespace, got.bytes),
+                (tag.tag(), Namespace::LOCAL, &value(n)[..]),
+                "the {} record",
+                tag.name()
+            );
         }
         std::println!("reserved tags: {} tagged records round trip", tagged.len());
     }

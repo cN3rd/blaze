@@ -21,10 +21,9 @@ pub(crate) fn adjustments<'a>(checked: &'a Checked<'_>, expr: ExprId) -> Adjustm
     while rows.get(end) == Some(&expr) {
         end += 1;
     }
-    Adjustments {
-        kinds: checked.adjusts.column::<1>(),
-        targets: checked.adjusts.column::<2>(),
-    }.prefix(end).suffix(start)
+    Adjustments { kinds: checked.adjusts.column::<1>(), targets: checked.adjusts.column::<2>() }
+        .prefix(end)
+        .suffix(start)
 }
 
 impl<'a> Adjustments<'a> {

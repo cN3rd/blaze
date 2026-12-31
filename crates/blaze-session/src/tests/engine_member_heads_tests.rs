@@ -15,7 +15,10 @@
 //! head task of the moved file reading which units hold it (engine_body_plan.rs
 //! `not_held_cell`, engine_heads.rs `run_items`).
 
-use super::engine_check_tests::{TestWorld, engine_opts, entries, opts, stdout_world as stdout, write_world as write, three_crates};
+use super::engine_check_tests::{
+    TestWorld, engine_opts, entries, opts, stdout_world as stdout, three_crates,
+    write_world as write,
+};
 use super::engine_seeds_tests::seeds_line;
 use super::{MANIFEST, engine_check};
 
@@ -24,10 +27,15 @@ type Ids = std::vec::Vec<(std::string::String, std::string::String)>;
 
 /// The words of a body refused for a member head (engine_seeds.rs `other_units`, `no_cell`,
 /// `could_not_freeze`): none is printed on a workspace that checks clean.
-const REFUSED: [&str; 2] = ["and not under this body's unit", "a body never freezes a member's head"];
+const REFUSED: [&str; 2] =
+    ["and not under this body's unit", "a body never freezes a member's head"];
 
 /// One request on `workers`: its ids, what it printed and its counts.
-fn run(io: &TestWorld, workers: u32, fresh: bool) -> (Ids, std::string::String, engine_check::Checked) {
+fn run(
+    io: &TestWorld,
+    workers: u32,
+    fresh: bool,
+) -> (Ids, std::string::String, engine_check::Checked) {
     let before = stdout(io).len();
     let (ids, checked) = engine_opts(io, opts(io, workers, fresh));
     (ids, stdout(io).split_off(before), checked)
@@ -53,11 +61,20 @@ const HEADS_FAILED: &str = "head(s) failed: ";
 /// failed for two heads under one cell.
 fn failures_declared(what: &str, text: &str, declared: &[&str]) {
     for line in text.lines().filter(|line| line.contains(HEADS_FAILED)) {
-        assert!(!line.contains(UNDER_ONE_CELL), "{what}: no head task holds two heads under one cell (signature.rs `signature_name`): {line}\n{text}");
-        assert!(declared.iter().any(|reason| line.contains(reason)), "{what}: a head failed that the fixture does not declare (declared: {declared:?}): {line}\n{text}");
+        assert!(
+            !line.contains(UNDER_ONE_CELL),
+            "{what}: no head task holds two heads under one cell (signature.rs `signature_name`): {line}\n{text}"
+        );
+        assert!(
+            declared.iter().any(|reason| line.contains(reason)),
+            "{what}: a head failed that the fixture does not declare (declared: {declared:?}): {line}\n{text}"
+        );
     }
     for reason in declared.iter() {
-        assert!(text.lines().any(|line| line.contains(HEADS_FAILED) && line.contains(reason)), "{what}: the declared head failure {reason:?} is printed:\n{text}");
+        assert!(
+            text.lines().any(|line| line.contains(HEADS_FAILED) && line.contains(reason)),
+            "{what}: the declared head failure {reason:?} is printed:\n{text}"
+        );
     }
 }
 
@@ -103,32 +120,60 @@ const FIXTURES: [Fixture; 7] = [
     // Two impls of one trait in one file (lane RU3).
     Fixture { name: "edit-rows (R11's two impls)", write: edit_rows },
     // A toolchain head with a constant, frozen at the body's seed: not a member's.
-    Fixture { name: "refusal-causes (toolchain constant)", write: super::engine_refusal_causes_tests::toolchain_constant },
+    Fixture {
+        name: "refusal-causes (toolchain constant)",
+        write: super::engine_refusal_causes_tests::toolchain_constant,
+    },
 ];
 
 /// The invariant on one answer (module docs).
 fn holds(what: &str, text: &str, checked: &engine_check::Checked) {
     let seeds = &checked.seeds;
-    println!("{what}: member counter {}; {}\n{}", seeds.not_put.member, entries(checked), seeds_line(checked));
+    println!(
+        "{what}: member counter {}; {}\n{}",
+        seeds.not_put.member,
+        entries(checked),
+        seeds_line(checked)
+    );
     // Before any assertion, on any sign of a refusal: EVERY body's note (a refused body's
     // names the head, its kind, the reader's unit and the reason: `NotTheirs`' words, or the
     // head's own freeze error) and everything the request printed (each head task's notes,
     // one a head it could not freeze, with its reason: engine_head_notes.rs).
-    if seeds.bodies.refused > 0 || seeds.not_put.member != 0 || checked.status == 1 || REFUSED.iter().any(|words| text.contains(words)) {
+    if seeds.bodies.refused > 0
+        || seeds.not_put.member != 0
+        || checked.status == 1
+        || REFUSED.iter().any(|words| text.contains(words))
+    {
         println!("{what}: {} body note(s), {} clean:", checked.bodies.0.len(), checked.bodies.1);
         for (at, note) in checked.bodies.0.iter().enumerate() {
             println!("{what}: note {at}: {note}");
         }
         println!("{what}: printed:\n{text}");
     }
-    assert_ne!(checked.status, 1, "{what}: the fixture checks clean, so the request does not fail:\n{text}");
+    assert_ne!(
+        checked.status, 1,
+        "{what}: the fixture checks clean, so the request does not fail:\n{text}"
+    );
     // A clean fixture declares no failing head (lane RU3).
     failures_declared(what, text, &[]);
     for words in REFUSED.iter() {
-        assert!(!text.contains(words), "{what}: no body refused for a member head ({words:?}):\n{text}");
+        assert!(
+            !text.contains(words),
+            "{what}: no body refused for a member head ({words:?}):\n{text}"
+        );
     }
-    assert_eq!(seeds.bodies.refused, 0, "{what}: no body refused at a seed:\n{}", seeds_line(checked));
-    assert_eq!(seeds.not_put.member, 0, "{what}: no member crate's head frozen at a seed, a macro-written one's neither:\n{}", seeds_line(checked));
+    assert_eq!(
+        seeds.bodies.refused,
+        0,
+        "{what}: no body refused at a seed:\n{}",
+        seeds_line(checked)
+    );
+    assert_eq!(
+        seeds.not_put.member,
+        0,
+        "{what}: no member crate's head frozen at a seed, a macro-written one's neither:\n{}",
+        seeds_line(checked)
+    );
 }
 
 /// THE INVARIANT on every fixture, fresh, on 1 and 8 workers; the heads line and the member
@@ -185,15 +230,29 @@ fn engine_member_heads_follow_a_cfg_off_and_back() {
             let what = format!("{what}, {workers} worker(s)");
             holds(&format!("{what}, incremental"), &moved_text, &moved);
             holds(&format!("{what}, fresh"), &fresh_text, &fresh);
-            assert!(moved.stages[blaze_engine::Stage::Heads.index()].entered > 0, "{what}: the moved file's head tasks are entered again: {}", entries(&moved));
-            assert_eq!((&moved_ids, moved.status), (&fresh_ids, fresh.status), "{what}: the incremental answer is a fresh run's: {}", entries(&moved));
+            assert!(
+                moved.stages[blaze_engine::Stage::Heads.index()].entered > 0,
+                "{what}: the moved file's head tasks are entered again: {}",
+                entries(&moved)
+            );
+            assert_eq!(
+                (&moved_ids, moved.status),
+                (&fresh_ids, fresh.status),
+                "{what}: the incremental answer is a fresh run's: {}",
+                entries(&moved)
+            );
             // Without the closing line, as engine_check_tests.rs `said` compares two answers.
             let body = |text: &str| -> std::vec::Vec<std::string::String> {
-                let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
+                let mut lines: std::vec::Vec<std::string::String> =
+                    text.lines().map(str::to_owned).collect();
                 lines.pop();
                 lines
             };
-            assert_eq!(body(&moved_text), body(&fresh_text), "{what}: it prints what a fresh run prints");
+            assert_eq!(
+                body(&moved_text),
+                body(&fresh_text),
+                "{what}: it prints what a fresh run prints"
+            );
         }
     }
 }

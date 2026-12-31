@@ -26,7 +26,6 @@ use std::time::UNIX_EPOCH;
 
 use blaze_cas::plain::{CACHEDIR_SIGNATURE, CACHEDIR_TAG, FORMS, Lent, PlaceName, store_leaf};
 
-
 use super::{STORE_DIR, STORE_ROOT, StoreAlloc};
 use crate::CliError;
 use crate::store::StoreFailure;
@@ -142,7 +141,12 @@ pub(crate) fn list(home: &Path) -> Result<OtherForms, CliError> {
             continue;
         }
         let path = entry.path();
-        let mut form = OtherForm { kind: FormKind::Folder(PlaceName::of(forms)), files: 0, bytes: 0, used_ns: 0 };
+        let mut form = OtherForm {
+            kind: FormKind::Folder(PlaceName::of(forms)),
+            files: 0,
+            bytes: 0,
+            used_ns: 0,
+        };
         for file in fs::read_dir(&path).map_err(look)? {
             let file = file.map_err(look)?;
             let ty = file.file_type().map_err(look)?;
@@ -163,7 +167,13 @@ fn modified_ns(path: &Path) -> Result<u64, CliError> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(0),
         Err(error) => return Err(look(error)),
     };
-    Ok(meta.modified().map_err(look)?.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos().min(u128::from(u64::MAX)) as u64)
+    Ok(meta
+        .modified()
+        .map_err(look)?
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .min(u128::from(u64::MAX)) as u64)
 }
 
 /// The latest change of the folder `at` and of the head in it.
@@ -205,8 +215,15 @@ impl core::fmt::Display for Note<'_> {
         let noun = if *files == 1 { "file" } else { "files" };
         let size = blaze_report::ui::fmt_bytes(*bytes);
         match kind {
-            FormKind::Legacy => write!(f, "blaze: note: ~/.blaze/{STORE_ROOT} (format <=4 · {files} {noun} · {size})")?,
-            FormKind::Folder(name) => write!(f, "blaze: note: ~/.blaze/{STORE_ROOT}/{} (other version · {files} {noun} · {size})", name.as_str())?,
+            FormKind::Legacy => write!(
+                f,
+                "blaze: note: ~/.blaze/{STORE_ROOT} (format <=4 · {files} {noun} · {size})"
+            )?,
+            FormKind::Folder(name) => write!(
+                f,
+                "blaze: note: ~/.blaze/{STORE_ROOT}/{} (other version · {files} {noun} · {size})",
+                name.as_str()
+            )?,
         }
         write!(
             f,
@@ -220,7 +237,11 @@ impl core::fmt::Display for Note<'_> {
 /// said, committed after the answer with the command's records. The store root's cache
 /// directory tag is written then too when it is missing (a home whose first store is of this
 /// form: the tag stays at `v2/store`, clean.rs checks it there). The stores found, said.
-pub(crate) fn note_once(home: &Path, lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, err: &mut dyn Write) -> Result<u32, CliError> {
+pub(crate) fn note_once(
+    home: &Path,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    err: &mut dyn Write,
+) -> Result<u32, CliError> {
     if lent.has_root(OTHER_FORMS_LOOKED) {
         return Ok(0);
     }
@@ -238,17 +259,24 @@ pub(crate) fn note_once(home: &Path, lent: &Lent<blaze_cas::storage::StoreIo, St
     }
     let found = list(home)?;
     if found.len() > 0 {
-        let total_bytes = found.iter().try_fold(0u64, |total, it| total.checked_add(it.bytes))
+        let total_bytes = found
+            .iter()
+            .try_fold(0u64, |total, it| total.checked_add(it.bytes))
             .ok_or_else(|| CliError::Text { what: "old store byte count overflow" })?;
         let noun = if found.len() == 1 { "store" } else { "stores" };
-        let headline = std::format!("{} other-version {noun} ({}) — active: ~/.blaze/{STORE_DIR}",
-            found.len(), blaze_report::ui::fmt_bytes(total_bytes));
+        let headline = std::format!(
+            "{} other-version {noun} ({}) — active: ~/.blaze/{STORE_DIR}",
+            found.len(),
+            blaze_report::ui::fmt_bytes(total_bytes)
+        );
         let owned_rows = found
             .iter()
             .map(|form| {
                 let path = match &form.kind {
                     FormKind::Legacy => std::format!("~/.blaze/{STORE_ROOT}"),
-                    FormKind::Folder(name) => std::format!("~/.blaze/{STORE_ROOT}/{}", name.as_str()),
+                    FormKind::Folder(name) => {
+                        std::format!("~/.blaze/{STORE_ROOT}/{}", name.as_str())
+                    }
                 };
                 let label = match &form.kind {
                     FormKind::Legacy => "format <=4",
@@ -256,15 +284,17 @@ pub(crate) fn note_once(home: &Path, lent: &Lent<blaze_cas::storage::StoreIo, St
                 };
                 let fnoun = if form.files == 1 { "file" } else { "files" };
                 let detail = std::format!(
-                        "{label} · {} {fnoun} · {}",
-                        blaze_report::ui::fmt_count(form.files),
-                        blaze_report::ui::fmt_bytes(form.bytes),
+                    "{label} · {} {fnoun} · {}",
+                    blaze_report::ui::fmt_count(form.files),
+                    blaze_report::ui::fmt_bytes(form.bytes),
                 );
                 (path, detail)
             })
             .collect::<std::vec::Vec<_>>();
-        let rows = owned_rows.iter().map(|(l, r)| (l.as_str(), r.as_str())).collect::<std::vec::Vec<_>>();
-        let action = std::format!("run `blaze clean` to remove (auto-expires after {EXPIRY_DAYS} days)");
+        let rows =
+            owned_rows.iter().map(|(l, r)| (l.as_str(), r.as_str())).collect::<std::vec::Vec<_>>();
+        let action =
+            std::format!("run `blaze clean` to remove (auto-expires after {EXPIRY_DAYS} days)");
         let rendered = blaze_report::ui::Theme::PLAIN.notice_group(
             "note",
             blaze_report::palette::Token::Warning,
@@ -276,8 +306,10 @@ pub(crate) fn note_once(home: &Path, lent: &Lent<blaze_cas::storage::StoreIo, St
             writeln!(err, "{line}").map_err(CliError::Out)?;
         }
     }
-    let count = u32::try_from(found.len()).map_err(|_| CliError::Text { what: "too many old store forms" })?;
-    lent.root(OTHER_FORMS_LOOKED, &[]).map_err(|error| CliError::Store(StoreFailure::Place(super::PlaceError::Lent(error))))?;
+    let count = u32::try_from(found.len())
+        .map_err(|_| CliError::Text { what: "too many old store forms" })?;
+    lent.root(OTHER_FORMS_LOOKED, &[])
+        .map_err(|error| CliError::Store(StoreFailure::Place(super::PlaceError::Lent(error))))?;
     Ok(count)
 }
 

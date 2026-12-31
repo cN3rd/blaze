@@ -40,8 +40,8 @@
 //! in the order checked bodies kept them (each body's rows in the lowering's order, a function
 //! of its text alone).
 
-use std::vec::Vec;
 use blaze_typeck::ItemKey;
+use std::vec::Vec;
 
 use super::super::keys::checker_of;
 use super::super::locals::LocalKind;
@@ -74,7 +74,10 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Every body of the program's own crate, each checked once by `check` (the world's
     /// [`ProjectWorld::check`], or `check_borrows`: the strategy is the caller's, rule 78), in
     /// the module doc's order. The list and what it holds live in `alloc`.
-    pub fn each_body<T>(&mut self, check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
+    pub fn each_body<T>(
+        &mut self,
+        check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T,
+    ) -> Vec<Reached<'n, T>> {
         let listed = list_bodies(self.front.names);
         self.each_from(&listed, check)
     }
@@ -82,7 +85,11 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// [`ProjectWorld::each_body`]'s work list from `roots` instead of every listed body: each
     /// root checked, then each fn a checked body declares, at any depth. The command's check of
     /// one outline entry asks this with the entry's one root (blaze-cli body_types/covered.rs).
-    pub fn each_from<T>(&mut self, roots: &[Listed<'n>], mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T) -> Vec<Reached<'n, T>> {
+    pub fn each_from<T>(
+        &mut self,
+        roots: &[Listed<'n>],
+        mut check: impl FnMut(&mut ProjectWorld<'n, S>, BodyRef<'n>) -> T,
+    ) -> Vec<Reached<'n, T>> {
         let mut work = {
             let mut work = Vec::with_capacity(roots.len());
             work.extend(roots.iter().map(|&listed| (listed, None)));
@@ -118,10 +125,18 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 // Written in its file when its kept text is a slice of the file's (its
                 // enclosing body's text is); a copy (an expansion wrote it) has no place.
                 let at = match (l.at, self.store.locals.head(ck)) {
-                    (Some(outer), Some(head)) => self.front.names.own_file(outer.file).and_then(|file| offset_in(file, head.text)).map(|start| BodyAt { file: outer.file, start }),
+                    (Some(outer), Some(head)) => self
+                        .front
+                        .names
+                        .own_file(outer.file)
+                        .and_then(|file| offset_in(file, head.text))
+                        .map(|start| BodyAt { file: outer.file, start }),
                     (None, _) | (Some(_), None) => None,
                 };
-                work.push((Listed { body: BodyRef::Free(row.key), at, entry: None }, Some((l.body, row.name))));
+                work.push((
+                    Listed { body: BodyRef::Free(row.key), at, entry: None },
+                    Some((l.body, row.name)),
+                ));
             }
         }
         out
@@ -134,7 +149,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     fn owner_of(&self, body: BodyRef<'n>) -> Option<ItemKey> {
         match body {
             BodyRef::Free(lib) => Some(checker_of(lib)),
-            BodyRef::Member { container, kind, name, .. } => self.front.keys.filed_member(checker_of(container), kind, name),
+            BodyRef::Member { container, kind, name, .. } => {
+                self.front.keys.filed_member(checker_of(container), kind, name)
+            }
         }
     }
 }

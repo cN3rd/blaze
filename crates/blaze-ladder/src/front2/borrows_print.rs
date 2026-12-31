@@ -32,56 +32,65 @@ pub enum NotPrinted {
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Writes `body`'s flow and its findings to `out`: the lines `flow:`, the flow, `stats:`
     /// and the lowering's counts, then `finding: <Debug>` per finding, then `findings N`.
-    pub fn print_borrows(&mut self, body: BodyRef<'n>, out: &mut impl Write) -> Result<(), NotPrinted> {
+    pub fn print_borrows(
+        &mut self,
+        body: BodyRef<'n>,
+        out: &mut impl Write,
+    ) -> Result<(), NotPrinted> {
         let mut result: Result<(), NotPrinted> = Err(NotPrinted::Untyped);
-        let _verdict = self.check_then(body, super::stalled_goals::Stalls::Gap, |r, lowered, done| {
-            result = (|| {
-                if !done.diags.is_empty() {
-                    return Err(NotPrinted::Untyped);
-                }
-                if lowered.typeck.fn_mode != blaze_typeck::FnMode::Exec {
-                    return writeln!(out, "no runtime flow for a verification function").map_err(|_| NotPrinted::Write);
-                }
-                let facts = gather_facts(r, lowered.owner, done, BorrowLangs::of(r.index));
-                // Every fn's signature regions are its head record's, read in place (D148).
-                let reader = r.store.regions.reader();
-                let facts = facts.read_by(&reader, r.store.tys.view());
-                if let Some(&(adt, fact)) = facts.facts.unknown().first() {
-                    return Err(NotPrinted::FactUnknown { adt, fact });
-                }
-                let tys = lowered.tys.view(&r.store.tys).map_err(|_| NotPrinted::TypeTable)?;
-                let view = lowered.typeck.view(tys);
-                // The owner's flow only. An inline const block names none of the owner's places
-                // and puts no requirement on it (borrows_nested.rs `FlowOf::is_nested`), so the
-                // owner's flow is the command's whether or not its body is checked: asked with
-                // `NestedFacts`, which says it is (its body's own findings are not printed). A
-                // closure or nested async block DOES put requirements on its maker, which this
-                // path does not compute, so a body with one is asked with the plain facts and
-                // refused as before (`ClosureRefused::BodiesUnchecked`), never printed weaker.
-                let makes_nested = view.exprs.iter().enumerate().any(|(i, x)| {
-                    matches!(x, blaze_typeck::Expr::Closure { .. })
-                        || (matches!(x, blaze_typeck::Expr::AsyncBlock { .. }) && !(view.coroutine.is_some() && i == view.root.ix()))
-                });
-                let l = if makes_nested {
-                    lower(&view, done, &facts)
-                } else {
-                    lower(&view, done, &super::borrows_nested::NestedFacts::new(facts))
-                }
-                .map_err(NotPrinted::Lower)?;
-                writeln!(out, "flow:").map_err(|_| NotPrinted::Write)?;
-                l.flow.print(out).map_err(|_| NotPrinted::Write)?;
-                writeln!(out, "stats: {:?}", l.stats).map_err(|_| NotPrinted::Write)?;
-                let record = blaze_flow::check_named(view.owner, &l.flow).map_err(NotPrinted::Bound)?;
-                for m in record.moves.iter() {
-                    writeln!(out, "finding: {m:?}").map_err(|_| NotPrinted::Write)?;
-                }
-                for b in record.borrows.iter() {
-                    writeln!(out, "finding: {b:?}").map_err(|_| NotPrinted::Write)?;
-                }
-                writeln!(out, "findings {}", record.moves.len() + record.borrows.len()).map_err(|_| NotPrinted::Write)?;
-                Ok(())
-            })();
-        });
+        let _verdict =
+            self.check_then(body, super::stalled_goals::Stalls::Gap, |r, lowered, done| {
+                result = (|| {
+                    if !done.diags.is_empty() {
+                        return Err(NotPrinted::Untyped);
+                    }
+                    if lowered.typeck.fn_mode != blaze_typeck::FnMode::Exec {
+                        return writeln!(out, "no runtime flow for a verification function")
+                            .map_err(|_| NotPrinted::Write);
+                    }
+                    let facts = gather_facts(r, lowered.owner, done, BorrowLangs::of(r.index));
+                    // Every fn's signature regions are its head record's, read in place (D148).
+                    let reader = r.store.regions.reader();
+                    let facts = facts.read_by(&reader, r.store.tys.view());
+                    if let Some(&(adt, fact)) = facts.facts.unknown().first() {
+                        return Err(NotPrinted::FactUnknown { adt, fact });
+                    }
+                    let tys = lowered.tys.view(&r.store.tys).map_err(|_| NotPrinted::TypeTable)?;
+                    let view = lowered.typeck.view(tys);
+                    // The owner's flow only. An inline const block names none of the owner's places
+                    // and puts no requirement on it (borrows_nested.rs `FlowOf::is_nested`), so the
+                    // owner's flow is the command's whether or not its body is checked: asked with
+                    // `NestedFacts`, which says it is (its body's own findings are not printed). A
+                    // closure or nested async block DOES put requirements on its maker, which this
+                    // path does not compute, so a body with one is asked with the plain facts and
+                    // refused as before (`ClosureRefused::BodiesUnchecked`), never printed weaker.
+                    let makes_nested = view.exprs.iter().enumerate().any(|(i, x)| {
+                        matches!(x, blaze_typeck::Expr::Closure { .. })
+                            || (matches!(x, blaze_typeck::Expr::AsyncBlock { .. })
+                                && !(view.coroutine.is_some() && i == view.root.ix()))
+                    });
+                    let l = if makes_nested {
+                        lower(&view, done, &facts)
+                    } else {
+                        lower(&view, done, &super::borrows_nested::NestedFacts::new(facts))
+                    }
+                    .map_err(NotPrinted::Lower)?;
+                    writeln!(out, "flow:").map_err(|_| NotPrinted::Write)?;
+                    l.flow.print(out).map_err(|_| NotPrinted::Write)?;
+                    writeln!(out, "stats: {:?}", l.stats).map_err(|_| NotPrinted::Write)?;
+                    let record =
+                        blaze_flow::check_named(view.owner, &l.flow).map_err(NotPrinted::Bound)?;
+                    for m in record.moves.iter() {
+                        writeln!(out, "finding: {m:?}").map_err(|_| NotPrinted::Write)?;
+                    }
+                    for b in record.borrows.iter() {
+                        writeln!(out, "finding: {b:?}").map_err(|_| NotPrinted::Write)?;
+                    }
+                    writeln!(out, "findings {}", record.moves.len() + record.borrows.len())
+                        .map_err(|_| NotPrinted::Write)?;
+                    Ok(())
+                })();
+            });
         result
     }
 }

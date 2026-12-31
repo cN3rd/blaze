@@ -67,23 +67,43 @@ impl fmt::Display for SentRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             SentRefused::FirstAt { at } => write!(f, "its first part is at byte {at}, not 0"),
-            SentRefused::OutOfOrder { at, want } => write!(f, "a part at byte {at}, where {want} bytes have come (parts come in order)"),
-            SentRefused::TotalChanged { total, was } => write!(f, "a part says it is {total} bytes, its first said {was}"),
+            SentRefused::OutOfOrder { at, want } => {
+                write!(f, "a part at byte {at}, where {want} bytes have come (parts come in order)")
+            }
+            SentRefused::TotalChanged { total, was } => {
+                write!(f, "a part says it is {total} bytes, its first said {was}")
+            }
             SentRefused::Interleaved { assembling } => {
-                write!(f, "a part of it came while record {} is not whole (a record's parts come together)", Short(&assembling.0))
+                write!(
+                    f,
+                    "a part of it came while record {} is not whole (a record's parts come together)",
+                    Short(&assembling.0)
+                )
             }
             SentRefused::Partial { got, total } => {
                 write!(f, "the record was cut short after {got} of its {total} bytes")
             }
-            SentRefused::Again => write!(f, "it was sent a second time (the parent sends a record once a run)"),
+            SentRefused::Again => {
+                write!(f, "it was sent a second time (the parent sends a record once a run)")
+            }
             SentRefused::HeldFull { total, held } => write!(
                 f,
                 "its {total} bytes with the {held} held are past the {BYTES_HELD_MOST} bytes a run holds (blaze-launch wire/bytes.rs BYTES_HELD_MOST)"
             ),
-            SentRefused::NoRoom { total } => write!(f, "the launcher's allocator refused its {total} bytes"),
-            SentRefused::Digest { got } => write!(f, "its bytes hash to {}, not to its id", Short(&got)),
-            SentRefused::NotSent => write!(f, "it is named, and its bytes were never sent (this run's records come inline)"),
-            SentRefused::AfterFiles => write!(f, "its bytes came inline after this run read records from the store's files (one run reads one way)"),
+            SentRefused::NoRoom { total } => {
+                write!(f, "the launcher's allocator refused its {total} bytes")
+            }
+            SentRefused::Digest { got } => {
+                write!(f, "its bytes hash to {}, not to its id", Short(&got))
+            }
+            SentRefused::NotSent => write!(
+                f,
+                "it is named, and its bytes were never sent (this run's records come inline)"
+            ),
+            SentRefused::AfterFiles => write!(
+                f,
+                "its bytes came inline after this run read records from the store's files (one run reads one way)"
+            ),
         }
     }
 }
@@ -127,7 +147,13 @@ impl Received {
 
     /// One part (the module doc's rules), its shape already checked by its decode
     /// (`part` not empty, `at + part.len() <= total`).
-    pub(super) fn part(&mut self, record: RecordId, at: u64, total: u64, part: &[u8]) -> Result<(), RunModeError> {
+    pub(super) fn part(
+        &mut self,
+        record: RecordId,
+        at: u64,
+        total: u64,
+        part: &[u8],
+    ) -> Result<(), RunModeError> {
         let refused = |why| RunModeError::Sent { record, why };
         if self.files.get() {
             return Err(refused(SentRefused::AfterFiles));
@@ -144,9 +170,12 @@ impl Received {
                 return Err(refused(SentRefused::HeldFull { total, held: self.counted }));
             }
             let mut bytes = Vec::new();
-            let capacity = usize::try_from(total).map_err(|_| refused(SentRefused::NoRoom { total }))?;
-            { 
-                bytes.try_reserve_exact(capacity).map_err(|_| refused(SentRefused::NoRoom { total }))?;
+            let capacity =
+                usize::try_from(total).map_err(|_| refused(SentRefused::NoRoom { total }))?;
+            {
+                bytes
+                    .try_reserve_exact(capacity)
+                    .map_err(|_| refused(SentRefused::NoRoom { total }))?;
             }
             self.counted += total;
             self.open = Some(Open { record, total, bytes });
@@ -163,7 +192,9 @@ impl Received {
             return Err(refused(SentRefused::OutOfOrder { at, want }));
         }
         // Within the capacity reserved: `at + part.len() <= total`, so no reallocation.
-        { open.bytes.extend_from_slice(part); }
+        {
+            open.bytes.extend_from_slice(part);
+        }
         if let Some(whole) = self.open.take_if(|open| crate::wide(open.bytes.len()) == open.total) {
             let got = *blake3::hash(whole.bytes.as_slice()).as_bytes();
             if got != record.0 {
@@ -184,9 +215,16 @@ impl Received {
     /// Record `record`'s bytes, read the one way this run reads: held, in a run whose records
     /// come inline (one never sent is `SentRefused::NotSent`); else from `source`, the store's
     /// files, into `scratch` (and from then on a `Bytes` is refused).
-    pub(super) fn bytes_of<'s>(&'s self, record: RecordId, source: &'s impl RecordSource, scratch: &'s mut Vec<u8>) -> Result<&'s [u8], RunModeError> {
+    pub(super) fn bytes_of<'s>(
+        &'s self,
+        record: RecordId,
+        source: &'s impl RecordSource,
+        scratch: &'s mut Vec<u8>,
+    ) -> Result<&'s [u8], RunModeError> {
         match self.inline() {
-            true => self.held(record).ok_or(RunModeError::Sent { record, why: SentRefused::NotSent }),
+            true => {
+                self.held(record).ok_or(RunModeError::Sent { record, why: SentRefused::NotSent })
+            }
             false => {
                 self.files.set(true);
                 let bytes = scratch;
@@ -198,9 +236,16 @@ impl Received {
     /// Record `record`'s bytes a second time in one placement (`RunMode::place_statics`'s fill
     /// pass): held, or what the first read left in `scratch`, or (a source that lends without
     /// copying left `scratch` empty) the source's again.
-    pub(super) fn again<'s>(&'s self, record: RecordId, source: &'s impl RecordSource, scratch: &'s [u8]) -> Result<&'s [u8], RunModeError> {
+    pub(super) fn again<'s>(
+        &'s self,
+        record: RecordId,
+        source: &'s impl RecordSource,
+        scratch: &'s [u8],
+    ) -> Result<&'s [u8], RunModeError> {
         match self.inline() {
-            true => self.held(record).ok_or(RunModeError::Sent { record, why: SentRefused::NotSent }),
+            true => {
+                self.held(record).ok_or(RunModeError::Sent { record, why: SentRefused::NotSent })
+            }
             false if scratch.is_empty() => source.bytes(record),
             false => Ok(scratch),
         }

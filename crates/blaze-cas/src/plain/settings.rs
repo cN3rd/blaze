@@ -44,7 +44,9 @@ impl fmt::Display for SettingsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SettingsError::Json(error) => write!(f, "{error}")?,
-            SettingsError::TooLarge { len, most } => write!(f, "{len} bytes exceeds the {most}-byte settings limit")?,
+            SettingsError::TooLarge { len, most } => {
+                write!(f, "{len} bytes exceeds the {most}-byte settings limit")?
+            }
         }
         f.write_str(": it is `{\"cap_mib\": N, \"max_store_bytes\": N, \"durable\": bool, \"org\": \"name\", \"trusted_writer\": bool}`")
     }
@@ -69,7 +71,9 @@ impl Settings {
         match std::fs::read(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
             Err(error) => Err(format!("{}: {error}", path.display())),
-            Ok(bytes) => Settings::parse(&bytes).map_err(|error| format!("{}: {error}", path.display())),
+            Ok(bytes) => {
+                Settings::parse(&bytes).map_err(|error| format!("{}: {error}", path.display()))
+            }
         }
     }
 

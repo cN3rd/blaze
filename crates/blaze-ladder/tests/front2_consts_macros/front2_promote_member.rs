@@ -116,8 +116,14 @@ pub extern "C" fn main() -> i32 {
 fn a_borrowed_call_of_a_member_fn_checks_and_reads_its_attributes() {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -125,22 +131,45 @@ fn a_borrowed_call_of_a_member_fn_checks_and_reads_its_attributes() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let hook = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["hook"] })
-        .ok()
-        .and_then(|f| f.whole(1))
-        .map(|d| d.key)
-        .unwrap_or_else(|| panic!("`hook` from the crate root"));
+    let hook = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["hook"] },
+    )
+    .ok()
+    .and_then(|f| f.whole(1))
+    .map(|d| d.key)
+    .unwrap_or_else(|| panic!("`hook` from the crate root"));
     let prepared = &Prepares::new();
     let mut buckets = None;
-    store.ensure(&names, &mut front.keys, Want::Fn(hook)).unwrap_or_else(|e| panic!("hook's head: {e:?}"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, hook).unwrap_or_else(|e| panic!("hook lowers: {e}"));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(hook))
+        .unwrap_or_else(|e| panic!("hook's head: {e:?}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, hook)
+        .unwrap_or_else(|e| panic!("hook lowers: {e}"));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let view = body.lowered.view();
     let spell = Spelling::of(&view).must("hook's spelling");
     let scope = body.scope(&spell);
-    let checked = check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("hook did not check (STD-CENSUS-1 class 1 when it names Fill(UnknownKey(..))): {e:?}"));
+    let checked = check_body(&mut records, &body, &scope).unwrap_or_else(|e| {
+        panic!(
+            "hook did not check (STD-CENSUS-1 class 1 when it names Fill(UnknownKey(..))): {e:?}"
+        )
+    });
     assert!(checked.diags.is_empty(), "hook checks with no diagnostic: {:?}", checked.diags);
     let line = format!("promote member: hook checked, promoted {}", checked.promoted.len());
     println!("{line}");
-    assert_eq!(line, "promote member: hook checked, promoted 1", "`&Info::seven()` promoted; `&Info::eight()` and `&Info::new(a)` not");
+    assert_eq!(
+        line, "promote member: hook checked, promoted 1",
+        "`&Info::seven()` promoted; `&Info::eight()` and `&Info::new(a)` not"
+    );
 }

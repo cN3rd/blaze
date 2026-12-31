@@ -11,7 +11,6 @@
 //! Two intrinsics that share an arm can thus not share a reading of their generics by accident:
 //! a row that names no element is refused by name when the arm asks for one.
 
-
 use blaze_lir::Sink;
 use blaze_typeck::PTy;
 
@@ -40,10 +39,16 @@ impl<S: Sink> B<'_, '_, '_, '_, S> {
     /// The element type call `c` steps by, read where its table row says.
     pub(super) fn element(&self, c: &Call<'_>) -> Result<PTy, IntrinsicError> {
         match c.which.entry().element {
-            ElementArg::None => Err(self.shape("its table row names no generic argument as the element it steps by")),
-            ElementArg::Is(i) => ty_arg(c, usize::from(i)).ok_or_else(|| self.shape("a missing type argument")),
+            ElementArg::None => {
+                Err(self
+                    .shape("its table row names no generic argument as the element it steps by"))
+            }
+            ElementArg::Is(i) => {
+                ty_arg(c, usize::from(i)).ok_or_else(|| self.shape("a missing type argument"))
+            }
             ElementArg::PointeeOf(i) => {
-                let ptr = ty_arg(c, usize::from(i)).ok_or_else(|| self.shape("a missing type argument"))?;
+                let ptr = ty_arg(c, usize::from(i))
+                    .ok_or_else(|| self.shape("a missing type argument"))?;
                 self.pointee(ptr)
             }
         }

@@ -715,7 +715,6 @@ pub(crate) enum DefKindTag {
 }
 
 impl DefKindTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -861,7 +860,6 @@ pub(crate) enum VisibilityTag {
 }
 
 impl VisibilityTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -968,9 +966,7 @@ pub enum VisibilityClass {
     Restricted(ItemKey),
 }
 
-impl VisibilityClass {
-
-}
+impl VisibilityClass {}
 
 // SAFETY: a tag and, when restricted, an item key.
 unsafe impl Portable for VisibilityClass {}
@@ -1039,7 +1035,6 @@ pub(crate) enum WrittenVisTag {
 }
 
 impl WrittenVisTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -1053,7 +1048,6 @@ impl WrittenVisTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -1372,7 +1366,6 @@ pub(crate) enum StateTag {
 }
 
 impl StateTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -1381,7 +1374,6 @@ impl StateTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -1487,7 +1479,6 @@ pub(crate) enum PlaceTag {
 }
 
 impl PlaceTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -1496,7 +1487,6 @@ impl PlaceTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

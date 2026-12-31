@@ -201,7 +201,10 @@ impl<'s> Expansions<'s> {
 /// Live and persisted calls must lie wholly in one earlier text. Equal starts
 /// are possible when earlier expansions emitted no words.
 pub(super) fn call_origin(
-    item_len: u32, starts: &[u32], calls: &[Range], j: u32,
+    item_len: u32,
+    starts: &[u32],
+    calls: &[Range],
+    j: u32,
 ) -> Option<crate::body::scope_origin::CallAt> {
     use crate::body::scope_origin::CallAt;
     let index = usize::try_from(j).ok()?;
@@ -264,11 +267,7 @@ pub struct BodyOut {
 
 impl BodyOut {
     pub fn new() -> BodyOut {
-        BodyOut {
-            key: ContentId([0; 32]),
-            words: blaze_expand::BodyWords::new(),
-            non_local: false,
-        }
+        BodyOut { key: ContentId([0; 32]), words: blaze_expand::BodyWords::new(), non_local: false }
     }
 }
 

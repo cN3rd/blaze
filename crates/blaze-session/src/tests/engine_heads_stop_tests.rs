@@ -23,7 +23,8 @@ fn a_status_asked_in_heads_counts_the_head_tasks() {
     let mut shown = crate::print::Shown::new(
         blaze_report::frame::Caps::LINES,
         blaze_report::frame::plain::View::Person,
-        "/ws", &render_storage
+        "/ws",
+        &render_storage,
     );
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let checked =

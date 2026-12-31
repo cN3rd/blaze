@@ -132,12 +132,21 @@ enum Wrong {
 /// One program's verdict through the command.
 enum Verdict {
     /// The answer is the expected one; `stdout_compared` is false for `check`, which has none.
-    Pass { status: u8, stdout_compared: bool },
+    Pass {
+        status: u8,
+        stdout_compared: bool,
+    },
     /// The command answered with its own error, this line of it.
-    Refused { said: String },
+    Refused {
+        said: String,
+    },
     Wrong(Wrong),
-    Hung { after: Duration },
-    Crashed { signal: i32 },
+    Hung {
+        after: Duration,
+    },
+    Crashed {
+        signal: i32,
+    },
 }
 
 /// The verdicts' kinds, counted in the census.
@@ -164,8 +173,12 @@ impl Verdict {
     /// The verdict's line, in the library harness's form (`<name>: PASS ..`).
     fn line(&self, name: &str) -> String {
         match self {
-            Verdict::Pass { status, stdout_compared: true } => format!("{name}: PASS (status {status}, stdout byte-equal)"),
-            Verdict::Pass { status, stdout_compared: false } => format!("{name}: PASS (status {status})"),
+            Verdict::Pass { status, stdout_compared: true } => {
+                format!("{name}: PASS (status {status}, stdout byte-equal)")
+            }
+            Verdict::Pass { status, stdout_compared: false } => {
+                format!("{name}: PASS (status {status})")
+            }
             Verdict::Refused { said } => format!("{name}: REFUSED: {said}"),
             Verdict::Wrong(Wrong::Answer { status, stdout, want }) => format!(
                 "{name}: WRONG: status {status}, stdout {:?}, want status {}, stdout {:?}",
@@ -174,9 +187,14 @@ impl Verdict {
                 String::from_utf8_lossy(&want.stdout)
             ),
             Verdict::Wrong(Wrong::HollowCheck { status }) => {
-                format!("{name}: WRONG: status {status}, said {HOLLOW_CHECK:?}: a pass printed over stages that did not run")
+                format!(
+                    "{name}: WRONG: status {status}, said {HOLLOW_CHECK:?}: a pass printed over stages that did not run"
+                )
             }
-            Verdict::Hung { after } => format!("{name}: HUNG: no answer in {} s; its process group was killed", after.as_secs()),
+            Verdict::Hung { after } => format!(
+                "{name}: HUNG: no answer in {} s; its process group was killed",
+                after.as_secs()
+            ),
             Verdict::Crashed { signal } => format!("{name}: CRASHED: signal {signal}"),
         }
     }
@@ -203,10 +221,16 @@ impl Outcome {
 /// library harness reads it (crates/blaze-ladder/tests/rungs/mod.rs `expected`).
 fn expected(dir: &Path) -> Expected {
     let path = dir.join("expected");
-    let text = std::fs::read(&path).unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
+    let text =
+        std::fs::read(&path).unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
     let mut lines = text.splitn(3, |&b| b == b'\n');
-    let status = lines.next().and_then(|l| std::str::from_utf8(l).ok()).and_then(|l| l.strip_prefix("status "));
-    let status: u8 = status.and_then(|s| s.trim().parse().ok()).unwrap_or_else(|| panic!("line 1 of {}: `status <n>`", path.display()));
+    let status = lines
+        .next()
+        .and_then(|l| std::str::from_utf8(l).ok())
+        .and_then(|l| l.strip_prefix("status "));
+    let status: u8 = status
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or_else(|| panic!("line 1 of {}: `status <n>`", path.display()));
     assert_eq!(lines.next(), Some(&b"stdout"[..]), "line 2 of {}: `stdout`", path.display());
     Expected { status, stdout: lines.next().unwrap_or(&[]).to_vec() }
 }
@@ -216,17 +240,28 @@ fn expected(dir: &Path) -> Expected {
 fn copy_tree(from: &Path, to: &Path) {
     let mut todo = vec![(from.to_path_buf(), to.to_path_buf())];
     while let Some((from, to)) = todo.pop() {
-        std::fs::create_dir_all(&to).unwrap_or_else(|error| panic!("making {}: {error}", to.display()));
-        for entry in std::fs::read_dir(&from).unwrap_or_else(|error| panic!("listing {}: {error}", from.display())) {
-            let entry = entry.unwrap_or_else(|error| panic!("an entry of {}: {error}", from.display()));
-            let kind = entry.file_type().unwrap_or_else(|error| panic!("the kind of {}: {error}", entry.path().display()));
+        std::fs::create_dir_all(&to)
+            .unwrap_or_else(|error| panic!("making {}: {error}", to.display()));
+        for entry in std::fs::read_dir(&from)
+            .unwrap_or_else(|error| panic!("listing {}: {error}", from.display()))
+        {
+            let entry =
+                entry.unwrap_or_else(|error| panic!("an entry of {}: {error}", from.display()));
+            let kind = entry
+                .file_type()
+                .unwrap_or_else(|error| panic!("the kind of {}: {error}", entry.path().display()));
             let (path, at) = (entry.path(), to.join(entry.file_name()));
             if kind.is_dir() {
                 todo.push((path, at));
             } else if kind.is_file() {
-                std::fs::copy(&path, &at).unwrap_or_else(|error| panic!("copying {} to {}: {error}", path.display(), at.display()));
+                std::fs::copy(&path, &at).unwrap_or_else(|error| {
+                    panic!("copying {} to {}: {error}", path.display(), at.display())
+                });
             } else {
-                panic!("{}: a link or special file in a program's folder, which this test does not copy", path.display());
+                panic!(
+                    "{}: a link or special file in a program's folder, which this test does not copy",
+                    path.display()
+                );
             }
         }
     }
@@ -236,10 +271,20 @@ fn copy_tree(from: &Path, to: &Path) {
 /// `PATH`, `TERM` and `LANG`, no standard input, its outputs to `<logs>/<word>.out` and `.err`.
 /// `blaze` is the release binary [`BIN_VAR`] names. Only this thread reaps it, so its PID cannot
 /// be reused before we signal its group at the deadline.
-fn run_blaze(blaze: &Path, word: Word, dir: &Path, home: &Path, path: &OsStr, logs: &Path, deadline: Duration) -> Ended {
+fn run_blaze(
+    blaze: &Path,
+    word: Word,
+    dir: &Path,
+    home: &Path,
+    path: &OsStr,
+    logs: &Path,
+    deadline: Duration,
+) -> Ended {
     let out_path = logs.join(format!("{}.out", word.arg()));
     let err_path = logs.join(format!("{}.err", word.arg()));
-    let file = |at: &Path| File::create(at).unwrap_or_else(|error| panic!("making {}: {error}", at.display()));
+    let file = |at: &Path| {
+        File::create(at).unwrap_or_else(|error| panic!("making {}: {error}", at.display()))
+    };
     let mut command = Command::new(blaze);
     command
         .arg(word.arg())
@@ -253,13 +298,18 @@ fn run_blaze(blaze: &Path, word: Word, dir: &Path, home: &Path, path: &OsStr, lo
         .stdout(file(&out_path))
         .stderr(file(&err_path))
         .process_group(0);
-    let mut child = command.spawn().unwrap_or_else(|error| panic!("`blaze {}` did not start in {}: {error}", word.arg(), dir.display()));
-    let pid = i32::try_from(child.id()).unwrap_or_else(|_| panic!("pid {} is not a pid_t", child.id()));
+    let mut child = command.spawn().unwrap_or_else(|error| {
+        panic!("`blaze {}` did not start in {}: {error}", word.arg(), dir.display())
+    });
+    let pid =
+        i32::try_from(child.id()).unwrap_or_else(|_| panic!("pid {} is not a pid_t", child.id()));
     assert!(pid > 1, "invalid child process group {pid}");
     let started = Instant::now();
     // Waiting for the child to exit. Never reap it concurrently with signalling its group.
     let status = loop {
-        if let Some(status) = child.try_wait().unwrap_or_else(|error| panic!("waiting for blaze: {error}")) {
+        if let Some(status) =
+            child.try_wait().unwrap_or_else(|error| panic!("waiting for blaze: {error}"))
+        {
             break status;
         }
         if started.elapsed() >= deadline {
@@ -269,8 +319,17 @@ fn run_blaze(blaze: &Path, word: Word, dir: &Path, home: &Path, path: &OsStr, lo
             }
             let killed = Instant::now();
             // Waiting for the killed child to be reaped.
-            while child.try_wait().unwrap_or_else(|error| panic!("reaping blaze: {error}")).is_none() {
-                assert!(killed.elapsed() < REAP, "`blaze {}` in {} not reaped within {REAP:?}", word.arg(), dir.display());
+            while child
+                .try_wait()
+                .unwrap_or_else(|error| panic!("reaping blaze: {error}"))
+                .is_none()
+            {
+                assert!(
+                    killed.elapsed() < REAP,
+                    "`blaze {}` in {} not reaped within {REAP:?}",
+                    word.arg(),
+                    dir.display()
+                );
                 std::thread::sleep(Duration::from_millis(5));
             }
             return Ended::Hung { after: deadline };
@@ -280,15 +339,22 @@ fn run_blaze(blaze: &Path, word: Word, dir: &Path, home: &Path, path: &OsStr, lo
     if let Some(signal) = status.signal() {
         return Ended::Signalled { signal };
     }
-    let code = status.code().unwrap_or_else(|| panic!("`blaze {}`: an exit that is no signal has a code", word.arg()));
-    let status = u8::try_from(code).unwrap_or_else(|_| panic!("`blaze {}`: exit status {code} is not a byte", word.arg()));
-    let read = |at: &Path| std::fs::read(at).unwrap_or_else(|error| panic!("reading {}: {error}", at.display()));
+    let code = status
+        .code()
+        .unwrap_or_else(|| panic!("`blaze {}`: an exit that is no signal has a code", word.arg()));
+    let status = u8::try_from(code)
+        .unwrap_or_else(|_| panic!("`blaze {}`: exit status {code} is not a byte", word.arg()));
+    let read = |at: &Path| {
+        std::fs::read(at).unwrap_or_else(|error| panic!("reading {}: {error}", at.display()))
+    };
     Ended::Exited { status, stdout: read(&out_path), stderr: read(&err_path) }
 }
 
 /// The first `error: <what>` line of `words` (bstd's exit path), as `<what>`.
 fn error_line(words: &[u8]) -> Option<String> {
-    String::from_utf8_lossy(words).lines().find_map(|line| line.strip_prefix("error: ").map(str::to_owned))
+    String::from_utf8_lossy(words)
+        .lines()
+        .find_map(|line| line.strip_prefix("error: ").map(str::to_owned))
 }
 
 /// The first line of `words` that holds `needle`.
@@ -298,7 +364,11 @@ fn line_with(words: &[u8], needle: &str) -> Option<String> {
 
 /// The first line of `words` with anything on it.
 fn first_line(words: &[u8]) -> Option<String> {
-    String::from_utf8_lossy(words).lines().map(|line| line.trim()).find(|line| !line.is_empty()).map(str::to_owned)
+    String::from_utf8_lossy(words)
+        .lines()
+        .map(|line| line.trim())
+        .find(|line| !line.is_empty())
+        .map(str::to_owned)
 }
 
 /// Whether `words` holds `needle`.
@@ -317,7 +387,9 @@ fn judge_run(ended: Ended, want: Expected) -> Verdict {
         Ended::Exited { status, stdout, stderr } => (status, stdout, stderr),
     };
     if status == NOT_RUN {
-        let said = error_line(&stderr).or_else(|| first_line(&stderr)).unwrap_or_else(|| format!("exit status {NOT_RUN}, nothing said"));
+        let said = error_line(&stderr)
+            .or_else(|| first_line(&stderr))
+            .unwrap_or_else(|| format!("exit status {NOT_RUN}, nothing said"));
         return Verdict::Refused { said };
     }
     if status == want.status && stdout == want.stdout {
@@ -351,18 +423,33 @@ fn judge_check(ended: Ended) -> Verdict {
 /// The checked-in must-pass names: one a line, `#` comments and blank lines skipped.
 fn must_pass(cli: &Path) -> Vec<String> {
     let path = cli.join("tests/command_rungs.must-pass");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
-    text.lines().map(|line| line.trim()).filter(|line| !line.is_empty() && !line.starts_with('#')).map(str::to_owned).collect()
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
+    text.lines()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Every program, in order: the owner's hello world, then front2's rungs sorted by name.
 fn programs(cli: &Path) -> Vec<(String, PathBuf)> {
     let front2 = cli.join("tests/ladder/front2");
     let mut rungs = Vec::new();
-    for entry in std::fs::read_dir(&front2).unwrap_or_else(|error| panic!("listing {}: {error}", front2.display())) {
-        let entry = entry.unwrap_or_else(|error| panic!("an entry of {}: {error}", front2.display()));
-        if entry.file_type().unwrap_or_else(|error| panic!("the kind of {}: {error}", entry.path().display())).is_dir() {
-            let name = entry.file_name().into_string().unwrap_or_else(|name| panic!("a rung's name that is not UTF-8: {name:?}"));
+    for entry in std::fs::read_dir(&front2)
+        .unwrap_or_else(|error| panic!("listing {}: {error}", front2.display()))
+    {
+        let entry =
+            entry.unwrap_or_else(|error| panic!("an entry of {}: {error}", front2.display()));
+        if entry
+            .file_type()
+            .unwrap_or_else(|error| panic!("the kind of {}: {error}", entry.path().display()))
+            .is_dir()
+        {
+            let name = entry
+                .file_name()
+                .into_string()
+                .unwrap_or_else(|name| panic!("a rung's name that is not UTF-8: {name:?}"));
             rungs.push(name);
         }
     }
@@ -381,17 +468,24 @@ fn every_rung_through_the_command() -> std::io::Result<()> {
     let cli = Path::new(env!("CARGO_MANIFEST_DIR"));
     // The release blaze to run, never the debug `CARGO_BIN_EXE_blaze` in its place.
     let Some(blaze) = std::env::var_os(BIN_VAR) else {
-        panic!("{BIN_VAR} is not set: name a prebuilt RELEASE blaze binary (a debug one passes the deadlines); nothing was run");
+        panic!(
+            "{BIN_VAR} is not set: name a prebuilt RELEASE blaze binary (a debug one passes the deadlines); nothing was run"
+        );
     };
     let blaze = std::fs::canonicalize(blaze)?;
     assert!(blaze.is_file(), "{BIN_VAR}={}: no such file; nothing was run", blaze.display());
     // The scratch home's toolchain is the owner's shelf, hard-linked (read only) by
     // `fresh_home`; without one the command cannot build a blaze edition.
-    let path = std::env::var_os("PATH").ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "PATH is not set"))?;
+    let path = std::env::var_os("PATH")
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "PATH is not set"))?;
     let base = fresh_home("command_rungs", true);
     let home = base.join("home");
     let shelf = home.join(blaze_paths::home::TOOLCHAIN);
-    assert!(shelf.is_dir(), "no toolchain shelf for a scratch home: {} is not a folder", shelf.display());
+    assert!(
+        shelf.is_dir(),
+        "no toolchain shelf for a scratch home: {} is not a folder",
+        shelf.display()
+    );
     let must = must_pass(cli);
     let programs = programs(cli);
 
@@ -400,8 +494,13 @@ fn every_rung_through_the_command() -> std::io::Result<()> {
         let copy = base.join("checkouts").join(program);
         copy_tree(from, &copy);
         let logs = base.join("logs").join(program);
-        std::fs::create_dir_all(&logs).unwrap_or_else(|error| panic!("making {}: {error}", logs.display()));
-        let (words, deadline): (&[Word], Duration) = if program == HELLO { (&[Word::Run, Word::Check], HELLO_DEADLINE) } else { (&[Word::Run], DEADLINE) };
+        std::fs::create_dir_all(&logs)
+            .unwrap_or_else(|error| panic!("making {}: {error}", logs.display()));
+        let (words, deadline): (&[Word], Duration) = if program == HELLO {
+            (&[Word::Run, Word::Check], HELLO_DEADLINE)
+        } else {
+            (&[Word::Run], DEADLINE)
+        };
         for &word in words {
             let ended = run_blaze(&blaze, word, &copy, &home, &path, &logs, deadline);
             let verdict = match word {
@@ -414,7 +513,8 @@ fn every_rung_through_the_command() -> std::io::Result<()> {
         }
     }
 
-    let count = |kind: Kind| outcomes.iter().filter(|outcome| outcome.verdict.kind() == kind).count();
+    let count =
+        |kind: Kind| outcomes.iter().filter(|outcome| outcome.verdict.kind() == kind).count();
     let summary = format!(
         "command rungs: {} rungs: {} PASS, {} REFUSED, {} WRONG, {} HUNG, {} CRASHED",
         outcomes.len(),
@@ -425,7 +525,8 @@ fn every_rung_through_the_command() -> std::io::Result<()> {
         count(Kind::Crashed)
     );
     println!("{summary}");
-    let lines: Vec<String> = outcomes.iter().map(|outcome| outcome.verdict.line(&outcome.name())).collect();
+    let lines: Vec<String> =
+        outcomes.iter().map(|outcome| outcome.verdict.line(&outcome.name())).collect();
     if let Some(list) = std::env::var_os("COMMAND_RUNGS_LIST") {
         std::fs::write(&list, format!("COMMAND RUNGS:\n{}\n{summary}\n", lines.join("\n")))?;
     }
@@ -433,18 +534,23 @@ fn every_rung_through_the_command() -> std::io::Result<()> {
     let mut failures = Vec::new();
     for name in &must {
         if !outcomes.iter().any(|outcome| &outcome.program == name) {
-            failures.push(format!("{name}: named in tests/command_rungs.must-pass, but this test runs no such program"));
+            failures.push(format!(
+                "{name}: named in tests/command_rungs.must-pass, but this test runs no such program"
+            ));
         }
     }
     for (outcome, line) in outcomes.iter().zip(&lines) {
         let kind = outcome.verdict.kind();
         let required = must.contains(&outcome.program);
-        if matches!(kind, Kind::Wrong | Kind::Hung | Kind::Crashed) || (required && kind != Kind::Pass) {
+        if matches!(kind, Kind::Wrong | Kind::Hung | Kind::Crashed)
+            || (required && kind != Kind::Pass)
+        {
             failures.push(format!("{line}{}", if required { " (must pass)" } else { "" }));
         }
     }
     if failures.is_empty() {
-        std::fs::remove_dir_all(&base).unwrap_or_else(|error| panic!("removing {}: {error}", base.display()));
+        std::fs::remove_dir_all(&base)
+            .unwrap_or_else(|error| panic!("removing {}: {error}", base.display()));
     }
     assert!(
         failures.is_empty(),

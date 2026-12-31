@@ -68,7 +68,9 @@ fn failed_stub_installation_preserves_the_write_error() {
         area_len: crate::wide(page),
     };
     let result = Driver::new_with_layout(layout);
-    assert!(matches!(result, Err(Error::Sys(why)) if why.call == "write" && why.at == layout.stubs));
+    assert!(
+        matches!(result, Err(Error::Sys(why)) if why.call == "write" && why.at == layout.stubs)
+    );
 }
 
 /// The code of `extern "C" fn() -> u32 { n }`: `mov w0, #n; ret`.
@@ -277,7 +279,9 @@ fn body(driver: &Driver, slot: u32) -> blaze_launch::Range {
 #[test]
 fn two_bodies_run_through_their_slots_and_one_is_replaced_under_a_caller_then_freed() {
     if !crate::table::walk(&(0..0), &mut Vec::new()) {
-        eprintln!("frame-pointer walk unavailable in this Rust build; epoch reclamation needs frame pointers");
+        eprintln!(
+            "frame-pointer walk unavailable in this Rust build; epoch reclamation needs frame pointers"
+        );
         return;
     }
     let mut records = Table::default();
@@ -336,7 +340,9 @@ fn two_bodies_run_through_their_slots_and_one_is_replaced_under_a_caller_then_fr
 #[test]
 fn an_edit_of_two_functions_switches_them_together_under_a_caller() {
     if !crate::table::walk(&(0..0), &mut Vec::new()) {
-        eprintln!("frame-pointer walk unavailable in this Rust build; epoch reclamation needs frame pointers");
+        eprintln!(
+            "frame-pointer walk unavailable in this Rust build; epoch reclamation needs frame pointers"
+        );
         return;
     }
     let mut records = Table::default();
@@ -505,6 +511,9 @@ fn every_macos_symbol_resolves() {
     for (name, why) in sys::SYMBOLS {
         // SAFETY: a lookup, by a C string's name, among the images this process has loaded.
         let found = unsafe { dlsym(RTLD_DEFAULT, name.as_ptr()) };
-        assert!(!found.is_null(), "{name:?} is gone from this macOS; the launcher uses it for: {why}");
+        assert!(
+            !found.is_null(),
+            "{name:?} is gone from this macOS; the launcher uses it for: {why}"
+        );
     }
 }

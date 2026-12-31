@@ -9,7 +9,10 @@ use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_scope::body_scope::body_scope_in;
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::prepares::Prepares;
-use blaze_scope::resolve::{BodyDeps, CrateInput, CrateNames, Names, ReachPlant, ReadTree, ScopeStorage, SourceTexts, resolve_crates};
+use blaze_scope::resolve::{
+    BodyDeps, CrateInput, CrateNames, Names, ReachPlant, ReadTree, ScopeStorage, SourceTexts,
+    resolve_crates,
+};
 use blaze_scope::surface::BlockScopes;
 use blaze_scope::task::{Par, Serial};
 
@@ -36,10 +39,16 @@ impl Par for Bodies {
 fn text(modules: usize) -> String {
     let mut t = String::from("pub trait Tr { fn get(&self) -> u8; }\npub use m0::*;\n");
     for m in 0..modules {
-        let _ = writeln!(t, "pub mod m{m} {{ pub use super::Tr; pub struct S{m}; pub fn g{m}() {{}} }}");
+        let _ = writeln!(
+            t,
+            "pub mod m{m} {{ pub use super::Tr; pub struct S{m}; pub fn g{m}() {{}} }}"
+        );
     }
     for b in 0..BODIES {
-        let _ = writeln!(t, "pub fn f{b}() -> u8 {{ struct Local; impl Tr for Local {{ fn get(&self) -> u8 {{ {b} }} }} Local.get() }}");
+        let _ = writeln!(
+            t,
+            "pub fn f{b}() -> u8 {{ struct Local; impl Tr for Local {{ fn get(&self) -> u8 {{ {b} }} }} Local.get() }}"
+        );
     }
     t.push_str("pub fn main() {}\n");
     t
@@ -65,7 +74,10 @@ fn up(modules: usize) -> Up {
 fn up_with(modules: usize, file_mods: usize) -> Up {
     let home_dir = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home_dir}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc: &'static Toolchain = Box::leak(Box::new(Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))));
+    let tc: &'static Toolchain = Box::leak(Box::new(
+        Toolchain::open(&mut DirShelf::new(shelf.clone()))
+            .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}")),
+    ));
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2021"), "a known edition");
     let mut root = text(modules);
     let mut list = Vec::new();
@@ -75,17 +87,41 @@ fn up_with(modules: usize, file_mods: usize) -> Up {
     }
     list.insert(0, ("/up/src/main.rs".to_string(), root));
     let files: &'static [(String, String)] = Box::leak(list.into_boxed_slice());
-    let up: &'static UserCrate<'static> = Box::leak(Box::new(UserCrate { name: "up", dir: "/up/", root: "/up/src/main.rs", files, edition, panic: blaze_build::Panic::Unwind }));
-    let inputs: &'static Inputs<'static> = Box::leak(Box::new(Inputs::new(up, tc).unwrap_or_else(|e| panic!("the crates: {e}"))));
+    let up: &'static UserCrate<'static> = Box::leak(Box::new(UserCrate {
+        name: "up",
+        dir: "/up/",
+        root: "/up/src/main.rs",
+        files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    }));
+    let inputs: &'static Inputs<'static> =
+        Box::leak(Box::new(Inputs::new(up, tc).unwrap_or_else(|e| panic!("the crates: {e}"))));
     let crates: &'static [CrateInput<'static>] = Vec::leak(inputs.crates());
-    let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(crate::must_ok(u32::try_from(i), "few crates")));
-    let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
+    let at = |name: &str| {
+        crates
+            .iter()
+            .position(|c| c.name == name)
+            .map(|i| CrateId(crate::must_ok(u32::try_from(i), "few crates")))
+    };
+    let sysroot = Sysroot {
+        core: at("core"),
+        alloc: at("alloc"),
+        std: at("std"),
+        proc_macro: at("proc_macro"),
+    };
     let storage = &*Box::leak(Box::new(ScopeStorage::default()));
-    let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, &inputs.texts(), &Bodies, storage).unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}"))));
+    let names: &'static Names<'static> = Box::leak(Box::new(
+        resolve_crates(crates, sysroot, &inputs.texts(), &Bodies, storage)
+            .unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}")),
+    ));
     let c = names.crates()[0];
     assert_eq!(c.bodies.len(), BODIES, "every `f` is held under Bodies (its block writes an item)");
-    let deps: &'static BodyDeps<'static, 'static> = Box::leak(Box::new(BodyDeps::of_names(names, 0)));
-    let tree: &'static ReadTree<'static> = Box::leak(Box::new(ReadTree::of(c, storage).unwrap_or_else(|e| panic!("up's tree record: {e:?}"))));
+    let deps: &'static BodyDeps<'static, 'static> =
+        Box::leak(Box::new(BodyDeps::of_names(names, 0)));
+    let tree: &'static ReadTree<'static> = Box::leak(Box::new(
+        ReadTree::of(c, storage).unwrap_or_else(|e| panic!("up's tree record: {e:?}")),
+    ));
     let prepares = Prepares::new();
     Up { crates, inputs, c, deps, tree, prepares }
 }
@@ -113,9 +149,27 @@ fn made(up: &Up, whole: bool) -> (Vec<usize>, Vec<Vec<u8>>) {
     let mut records = Vec::new();
     for held in up.c.bodies.iter() {
         let scope = if whole {
-            body_scope_in(up.tree, up.deps, &up.crates[0], 0, *held, &whole_tree, &up.prepares, storage)
+            body_scope_in(
+                up.tree,
+                up.deps,
+                &up.crates[0],
+                0,
+                *held,
+                &whole_tree,
+                &up.prepares,
+                storage,
+            )
         } else {
-            body_scope_in(up.tree, up.deps, &up.crates[0], 0, *held, &up.inputs.texts(), &up.prepares, storage)
+            body_scope_in(
+                up.tree,
+                up.deps,
+                &up.crates[0],
+                0,
+                *held,
+                &up.inputs.texts(),
+                &up.prepares,
+                storage,
+            )
         }
         .unwrap_or_else(|e| panic!("body_scope: {e}"));
         made.push(scope.solved.made_outside);
@@ -149,12 +203,24 @@ fn a_body_solve_makes_its_chain_and_reads_not_its_crate_s_tree() {
     );
     assert_eq!(records, whole_records, "the by-need load moves work, never an answer");
     assert_eq!(by_need, few_by_need, "a body's modules made do not grow with its crate's modules");
-    assert!(by_need.iter().all(|&n| (1..=4).contains(&n)), "each body makes its chain (the root) and the glob source it reads: {by_need:?}");
+    assert!(
+        by_need.iter().all(|&n| (1..=4).contains(&n)),
+        "each body makes its chain (the root) and the glob source it reads: {by_need:?}"
+    );
     // The control: the whole tree for every body, so the count follows the crate's modules.
-    assert!(whole.iter().all(|&n| n > MODULES), "the whole-tree load makes every module of `up` for each body: {whole:?}");
-    assert!(sum(&whole) - sum(&few_whole) >= BODIES * (MODULES - FEW_MODULES), "the control's count grows with the modules");
+    assert!(
+        whole.iter().all(|&n| n > MODULES),
+        "the whole-tree load makes every module of `up` for each body: {whole:?}"
+    );
+    assert!(
+        sum(&whole) - sum(&few_whole) >= BODIES * (MODULES - FEW_MODULES),
+        "the control's count grows with the modules"
+    );
     // The twin: few modules, the two loads near.
-    assert!(few_whole.iter().zip(few_by_need.iter()).all(|(&w, &b)| w <= b + FEW_MODULES + 1), "{few_whole:?} vs {few_by_need:?}");
+    assert!(
+        few_whole.iter().zip(few_by_need.iter()).all(|(&w, &b)| w <= b + FEW_MODULES + 1),
+        "{few_whole:?} vs {few_by_need:?}"
+    );
 }
 
 #[test]

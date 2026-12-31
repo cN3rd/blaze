@@ -13,33 +13,35 @@
 //! parent's list, an abandoned node's children are its parent's, and the children of an
 //! abandoned entry are entries themselves, made from the nodes each kept below it.
 
-use blaze_ids::ContentId;
 use alloc::vec::Vec;
+use blaze_ids::ContentId;
 use blaze_surface::{
     Attr, AttrKind, AttrSpan, ErrorOrigin, Item, ItemDetail, ItemFlags, ItemIndex, Range, Rename,
     WrittenVis,
 };
-use parser::{Done, Edition, JOINT, Joiner, LexedStr, Message, Output, Sink, Tokens, TopEntryPoint};
 use parser::SyntaxKind::{
-    self, ABI, ASSOC_ITEM_LIST, ATTR, BANG, BLOCK_EXPR, BYTE, BYTE_STRING, CHAR, COLON, CONST,
-    CRATE_KW, C_STRING, DOC_COMMENT, DOLLAR, ENUM, EOF, EQ, ERROR, EXTERN_BLOCK, EXTERN_CRATE,
+    self, ABI, ASSOC_ITEM_LIST, ATTR, BANG, BLOCK_EXPR, BYTE, BYTE_STRING, C_STRING, CHAR, COLON,
+    CONST, CRATE_KW, DOC_COMMENT, DOLLAR, ENUM, EOF, EQ, ERROR, EXTERN_BLOCK, EXTERN_CRATE,
     EXTERN_ITEM_LIST, FIELD_EXPR, FLOAT_NUMBER, FN, FOR_EXPR, FRONTMATTER, IDENT, IMPL,
-    INNER_DOC_COMMENT, INT_NUMBER, ITEM_LIST, LIFETIME_IDENT, L_BRACK, L_CURLY, L_PAREN,
+    INNER_DOC_COMMENT, INT_NUMBER, ITEM_LIST, L_BRACK, L_CURLY, L_PAREN, LIFETIME_IDENT,
     MACHINE_DEF, MACRO_CALL, MACRO_DEF, MACRO_ITEMS, MACRO_RULES, MODULE, MUT_RESTRICTION, PATH,
-    POUND, RECORD_FIELD, RECORD_FIELD_LIST, RENAME, R_BRACK, R_CURLY, R_PAREN, SEMICOLON, SHEBANG,
+    POUND, R_BRACK, R_CURLY, R_PAREN, RECORD_FIELD, RECORD_FIELD_LIST, RENAME, SEMICOLON, SHEBANG,
     SOURCE_FILE, STATIC, STRING, STRUCT, TOKEN_TREE, TRAIT, TUPLE_FIELD, TUPLE_FIELD_LIST,
     TYPE_ALIAS, UNDERSCORE, UNION, USE, USE_TREE, VARIANT, VARIANT_LIST, VISIBILITY,
 };
+use parser::{
+    Done, Edition, JOINT, Joiner, LexedStr, Message, Output, Sink, Tokens, TopEntryPoint,
+};
 
+use super::{
+    MAX_OPEN_NODES, OutlineScratch, PLACEHOLDER, Tok, attr_of, is_item, is_item_list, is_list,
+    is_name_child, may_hold_items, push_error, relative, rename_of, tag_of,
+};
 use crate::file_items::digest::{self, By, Feed, Keyed, Lexed, digest};
 use crate::file_items::flags::Scan;
 use crate::file_items::{Bodies, Compress, Outline};
 use crate::syntax::{edition_byte, wide};
 use crate::{RangeU32, ZirFile};
-use super::{
-    MAX_OPEN_NODES, OutlineScratch, PLACEHOLDER, Tok, attr_of, is_item, is_item_list, is_list,
-    is_name_child, may_hold_items, push_error, relative, rename_of, tag_of,
-};
 
 /// No row, no token, no finished node.
 const NONE: u32 = u32::MAX;
@@ -124,20 +126,31 @@ impl core::fmt::Display for TokensRefused {
         match *self {
             TokensRefused::Allocation(ref cause) => write!(f, "allocating token columns: {cause}"),
             TokensRefused::Empty { token, start, end } => {
-                write!(f, "token {token} is bytes {start}..{end} of its text: a token holds at least one byte")
+                write!(
+                    f,
+                    "token {token} is bytes {start}..{end} of its text: a token holds at least one byte"
+                )
             }
             TokensRefused::Overlaps { token, start, before_end } => write!(
                 f,
                 "token {token} starts at byte {start}, before the token given before it ends ({before_end}): tokens are given in the text's order and share no byte"
             ),
-            TokensRefused::Word { token, word, why } => write!(f, "token {token}'s word {word:#x} is no token's word: {why:?}"),
+            TokensRefused::Word { token, word, why } => {
+                write!(f, "token {token}'s word {word:#x} is no token's word: {why:?}")
+            }
             TokensRefused::NotAToken { token, syntax } => write!(
                 f,
                 "token {token} is of syntax kind {syntax}, trivia or the end: whitespace and comments are the bytes between tokens"
             ),
-            TokensRefused::TextTooLong { len } => write!(f, "a text of {len} bytes: an outline's ranges are u32 pairs"),
-            TokensRefused::OutsideText { token, end, len } => write!(f, "token {token} ends at byte {end} of a text of {len} bytes"),
-            TokensRefused::SplitsChar { token, at } => write!(f, "token {token} is cut at byte {at}, inside a character of its text"),
+            TokensRefused::TextTooLong { len } => {
+                write!(f, "a text of {len} bytes: an outline's ranges are u32 pairs")
+            }
+            TokensRefused::OutsideText { token, end, len } => {
+                write!(f, "token {token} ends at byte {end} of a text of {len} bytes")
+            }
+            TokensRefused::SplitsChar { token, at } => {
+                write!(f, "token {token} is cut at byte {at}, inside a character of its text")
+            }
         }
     }
 }
@@ -244,7 +257,7 @@ impl TokenColumns {
         if !crate::body::valid_word(word) {
             return Err(TokensRefused::NotAToken { token, syntax: u16::from(kind) });
         }
-        { 
+        {
             self.words.try_reserve(1).map_err(TokensRefused::Allocation)?;
             self.ranges.try_reserve(1).map_err(TokensRefused::Allocation)?;
             self.words.push(word);
@@ -373,7 +386,7 @@ impl TokenColumns {
                 return Err(TokensRefused::Empty { token, start, end });
             }
             // Commit the expansion as one unit even if growing either column fails.
-            { 
+            {
                 self.words.try_reserve(2).map_err(TokensRefused::Allocation)?;
                 self.ranges.try_reserve(2).map_err(TokensRefused::Allocation)?;
             }
@@ -412,10 +425,7 @@ fn put(words: &mut Vec<u32>, word: u32, joins: bool) {
 
 impl Columns {
     pub(super) fn new() -> Columns {
-        Columns {
-            words: alloc::vec::Vec::new(),
-            ranges: alloc::vec::Vec::new(),
-        }
+        Columns { words: alloc::vec::Vec::new(), ranges: alloc::vec::Vec::new() }
     }
 
     fn clear(&mut self) {
@@ -435,12 +445,14 @@ impl Columns {
         let mut joiner = Joiner::new();
         lexed.each_input_token(edition, &mut joiner, |word, bytes, joins| {
             // A text's offsets fit `u32`: `outline` refuses a longer one before it lexes.
-            { 
+            {
                 ranges.push(RangeU32 { start: narrow(bytes.start), end: narrow(bytes.end) });
                 put(words, word, joins);
             }
         });
-        {  words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]); }
+        {
+            words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
+        }
     }
 
     /// Fills the words from `tokens`, the tokens of `text` its writer handed
@@ -453,12 +465,16 @@ impl Columns {
         let Ok(len) = u32::try_from(text.len()) else {
             return Err(TokensRefused::TextTooLong { len: text.len() });
         };
-        { 
-            words.try_reserve(tokens.len().saturating_add(Tokens::PAD)).map_err(TokensRefused::Allocation)?;
+        {
+            words
+                .try_reserve(tokens.len().saturating_add(Tokens::PAD))
+                .map_err(TokensRefused::Allocation)?;
         }
         let mut joiner = Joiner::new();
         let mut before = 0;
-        for (at, (&word, &RangeU32 { start, end })) in tokens.words.iter().zip(tokens.ranges.iter()).enumerate() {
+        for (at, (&word, &RangeU32 { start, end })) in
+            tokens.words.iter().zip(tokens.ranges.iter()).enumerate()
+        {
             if end > len {
                 return Err(TokensRefused::OutsideText { token: narrow(at), end, len });
             }
@@ -474,16 +490,25 @@ impl Columns {
             let bytes = text.as_bytes().get(wide(start)..wide(end));
             // A token is never empty (`TokenColumns::push`), and a UTF-8 continuation byte is
             // never `.`.
-            let joins = joiner.token(parser::word_kind(word), || bytes.and_then(|span| span.last()) == Some(&b'.'));
-            {  put(words, joins.marked(word), joins.before); }
+            let joins = joiner.token(parser::word_kind(word), || {
+                bytes.and_then(|span| span.last()) == Some(&b'.')
+            });
+            {
+                put(words, joins.marked(word), joins.before);
+            }
         }
-        {  words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]); }
+        {
+            words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
+        }
         Ok(())
     }
 }
 
 pub(crate) fn copy_rendered_tokens(
-    file: &mut ZirFile, text: &str, tokens: &TokenColumns, scratch: &mut OutlineScratch
+    file: &mut ZirFile,
+    text: &str,
+    tokens: &TokenColumns,
+    scratch: &mut OutlineScratch,
 ) -> Result<(), TokensRefused> {
     let columns = &mut scratch.working.columns;
     columns.mark(text, tokens)?;
@@ -492,7 +517,11 @@ pub(crate) fn copy_rendered_tokens(
     if let Some(words) = columns.words.get(..tokens.len()) {
         file.raw_tokens.extend_from_slice(words);
     } else {
-        return Err(TokensRefused::OutsideText { token: narrow(columns.words.len()), end: narrow(tokens.len()), len: narrow(text.len()) });
+        return Err(TokensRefused::OutsideText {
+            token: narrow(columns.words.len()),
+            end: narrow(tokens.len()),
+            len: narrow(text.len()),
+        });
     }
     file.token_ranges.extend_from_slice(&tokens.ranges);
     Ok(())
@@ -550,14 +579,19 @@ pub(crate) fn outline<C: Compress, F: Feed>(
     verification: parser::VerificationEnabled,
     scratch: &mut OutlineScratch,
 ) {
-    if outline_source_part::<C, F>(
-        text, edition, bodies, extensions, verification, true, scratch,
-    ).is_none() {
+    if outline_source_part::<C, F>(text, edition, bodies, extensions, verification, true, scratch)
+        .is_none()
+    {
         // At file start the only refusal is a source too large for byte offsets.
         let out = &mut scratch.out;
-        { 
-            push_error(&mut out.errors, &mut out.messages, Range::new(0, 0), ErrorOrigin::Lexer,
-                "source exceeds the u32 byte range");
+        {
+            push_error(
+                &mut out.errors,
+                &mut out.messages,
+                Range::new(0, 0),
+                ErrorOrigin::Lexer,
+                "source exceeds the u32 byte range",
+            );
         }
     }
 }
@@ -614,7 +648,9 @@ pub(crate) fn outline_tokens<C: Compress, F: Feed>(
     working.columns.mark(text, tokens)?;
     out.verification = crate::detect_verification_enabled(text);
     let input = Lexed { words: &working.columns.words, ranges: &tokens.ranges };
-    sink_rows(text, input, &mut working.rows, out, true, |tokens, rows| ((), parser::source_file_into(tokens, true, rows)));
+    sink_rows(text, input, &mut working.rows, out, true, |tokens, rows| {
+        ((), parser::source_file_into(tokens, true, rows))
+    });
     finish::<C, F>(text, edition, input, None, out, &mut working.digest);
     Ok(())
 }
@@ -624,14 +660,18 @@ fn narrow(at: usize) -> u32 {
 }
 
 fn finish<C: Compress, F: Feed>(
-    text: &str, edition: Edition, input: Lexed<'_>, lexed: Option<&LexedStr<'_>>,
-    out: &mut Outline, scratch: &mut digest::Scratch,
+    text: &str,
+    edition: Edition,
+    input: Lexed<'_>,
+    lexed: Option<&LexedStr<'_>>,
+    out: &mut Outline,
+    scratch: &mut digest::Scratch,
 ) {
     if let Some(lexed) = lexed {
         for (token, message) in lexed.errors() {
             let at = lexed.text_range(token);
             let range = Range::new(narrow(at.start), narrow(at.end));
-            { 
+            {
                 push_error(&mut out.errors, &mut out.messages, range, ErrorOrigin::Lexer, message);
             }
         }
@@ -653,14 +693,26 @@ pub(crate) fn project<'s, C: Compress, F: Feed>(
     let input = Lexed { words: &file.raw_tokens, ranges: &file.token_ranges };
     let source = file.strings.get(..wide(file.source_len)).map(core::str::from_utf8);
     let text = match source {
-        Some(Ok(text)) if input.words.iter().take(input.ranges.len()).all(|&word| {
-            crate::body::valid_word(word)
-        }) && input.ranges.iter().all(|range| text.get(range.as_range()).is_some()) => text,
+        Some(Ok(text))
+            if input
+                .words
+                .iter()
+                .take(input.ranges.len())
+                .all(|&word| crate::body::valid_word(word))
+                && input.ranges.iter().all(|range| text.get(range.as_range()).is_some()) =>
+        {
+            text
+        }
         Some(Ok(_) | Err(_)) | None => {
             let out = &mut scratch.out;
-            { 
-                push_error(&mut out.errors, &mut out.messages, Range::new(0, 0), ErrorOrigin::Parser,
-                    "invalid source bytes, token words or token ranges in ZIR");
+            {
+                push_error(
+                    &mut out.errors,
+                    &mut out.messages,
+                    Range::new(0, 0),
+                    ErrorOrigin::Parser,
+                    "invalid source bytes, token words or token ranges in ZIR",
+                );
             }
             return (Output::default(), out);
         }
@@ -690,18 +742,27 @@ fn sink_rows<R>(
     let Lexed { words, ranges } = input;
     let padded = words.get(ranges.len()..);
     let valid = padded == Some([Tokens::EOF_WORD; Tokens::PAD].as_slice());
-    let (words, ranges): (&[u32], &[RangeU32]) = if valid {
-        (words, ranges)
-    } else {
-        (&[Tokens::EOF_WORD; Tokens::PAD], &[])
-    };
+    let (words, ranges): (&[u32], &[RangeU32]) =
+        if valid { (words, ranges) } else { (&[Tokens::EOF_WORD; Tokens::PAD], &[]) };
     let mut adapted = alloc::vec::Vec::<u32>::new();
     let raw = Tokens::new(words, fragments);
-    let tokens = crate::syntax::metatype_tokens(
-        raw, words, fragments, out.extensions, false, &mut adapted,
-    ).with_verification(out.verification);
+    let tokens =
+        crate::syntax::metatype_tokens(raw, words, fragments, out.extensions, false, &mut adapted)
+            .with_verification(out.verification);
     stacks.clear();
-    let rows = Rows { failed: !valid, text, words, raw, tokens, ranges, fragments, scan: Scan::new(), scanned: 0, s: stacks, out };
+    let rows = Rows {
+        failed: !valid,
+        text,
+        words,
+        raw,
+        tokens,
+        ranges,
+        fragments,
+        scan: Scan::new(),
+        scanned: 0,
+        s: stacks,
+        out,
+    };
     let (result, mut rows) = drive(tokens, rows);
     if rows.failed || !rows.s.frames.is_empty() {
         rows.out.items.clear();
@@ -712,9 +773,14 @@ fn sink_rows<R>(
         } else {
             "inconsistent outline tokens or parser events"
         };
-        { 
-            push_error(&mut rows.out.errors, &mut rows.out.messages, Range::new(0, 0),
-                ErrorOrigin::Parser, reason);
+        {
+            push_error(
+                &mut rows.out.errors,
+                &mut rows.out.messages,
+                Range::new(0, 0),
+                ErrorOrigin::Parser,
+                reason,
+            );
         }
         return result;
     }
@@ -793,32 +859,35 @@ enum RowKind {
     Unhandled,
 }
 
-static ROW_KIND: [RowKind; crate::SYNTAX_KINDS] = crate::syntax_table(RowKind::Unhandled, &[
-    (FN, RowKind::Fn),
-    (STRUCT, RowKind::Struct),
-    (ENUM, RowKind::Enum),
-    (UNION, RowKind::Union),
-    (TRAIT, RowKind::Trait),
-    (IMPL, RowKind::Impl),
-    (CONST, RowKind::Const),
-    (STATIC, RowKind::Static),
-    (TYPE_ALIAS, RowKind::TypeAlias),
-    (MODULE, RowKind::Mod),
-    (USE, RowKind::Use),
-    (EXTERN_CRATE, RowKind::ExternCrate),
-    (EXTERN_BLOCK, RowKind::ExternBlock),
-    (MACRO_RULES, RowKind::MacroRules),
-    (MACRO_DEF, RowKind::MacroDef),
-    (MACRO_CALL, RowKind::MacroCall),
-    (VARIANT, RowKind::Variant),
-    (RECORD_FIELD, RowKind::RecordField),
-    (TUPLE_FIELD, RowKind::TupleField),
-    (FOR_EXPR, RowKind::For),
-    (MACHINE_DEF, RowKind::Machine),
-    (ERROR, RowKind::Error),
-    (ATTR, RowKind::Error),
-    (DOC_COMMENT, RowKind::Error),
-]);
+static ROW_KIND: [RowKind; crate::SYNTAX_KINDS] = crate::syntax_table(
+    RowKind::Unhandled,
+    &[
+        (FN, RowKind::Fn),
+        (STRUCT, RowKind::Struct),
+        (ENUM, RowKind::Enum),
+        (UNION, RowKind::Union),
+        (TRAIT, RowKind::Trait),
+        (IMPL, RowKind::Impl),
+        (CONST, RowKind::Const),
+        (STATIC, RowKind::Static),
+        (TYPE_ALIAS, RowKind::TypeAlias),
+        (MODULE, RowKind::Mod),
+        (USE, RowKind::Use),
+        (EXTERN_CRATE, RowKind::ExternCrate),
+        (EXTERN_BLOCK, RowKind::ExternBlock),
+        (MACRO_RULES, RowKind::MacroRules),
+        (MACRO_DEF, RowKind::MacroDef),
+        (MACRO_CALL, RowKind::MacroCall),
+        (VARIANT, RowKind::Variant),
+        (RECORD_FIELD, RowKind::RecordField),
+        (TUPLE_FIELD, RowKind::TupleField),
+        (FOR_EXPR, RowKind::For),
+        (MACHINE_DEF, RowKind::Machine),
+        (ERROR, RowKind::Error),
+        (ATTR, RowKind::Error),
+        (DOC_COMMENT, RowKind::Error),
+    ],
+);
 
 /// Syntax kinds the text outline classifies as errors when it makes a row for them.
 pub(super) fn is_error_entry(kind: SyntaxKind) -> bool {
@@ -838,12 +907,20 @@ impl RowKind {
             Self::For => matches!(child, ASSOC_ITEM_LIST | ITEM_LIST),
             Self::ExternBlock => child == EXTERN_ITEM_LIST,
             Self::Enum => child == VARIANT_LIST,
-            Self::Struct | Self::Union | Self::Variant => matches!(child, RECORD_FIELD_LIST | TUPLE_FIELD_LIST),
+            Self::Struct | Self::Union | Self::Variant => {
+                matches!(child, RECORD_FIELD_LIST | TUPLE_FIELD_LIST)
+            }
             Self::MacroRules | Self::MacroCall => child == TOKEN_TREE,
             Self::MacroDef => child == TOKEN_TREE && first == Some(L_CURLY),
             Self::Const | Self::Static => after_eq,
-            Self::TypeAlias | Self::Use | Self::ExternCrate | Self::RecordField | Self::TupleField
-            | Self::Machine | Self::Error | Self::Unhandled => false,
+            Self::TypeAlias
+            | Self::Use
+            | Self::ExternCrate
+            | Self::RecordField
+            | Self::TupleField
+            | Self::Machine
+            | Self::Error
+            | Self::Unhandled => false,
         }
     }
 }
@@ -921,9 +998,13 @@ impl Rows<'_, '_> {
             let at = wide(token);
             let Some(&word) = self.words.get(at) else { break };
             let Some(range) = self.ranges.get(at) else { break };
-            let set = self.scan.token(parser::word_kind(word), || self.text.get(range.as_range()).unwrap_or_default());
+            let set = self.scan.token(parser::word_kind(word), || {
+                self.text.get(range.as_range()).unwrap_or_default()
+            });
             if !set.is_empty() {
-                {  self.s.flagged.push((token, set)); }
+                {
+                    self.s.flagged.push((token, set));
+                }
             }
         }
         self.scanned = self.scanned.max(upto);
@@ -965,7 +1046,7 @@ impl Rows<'_, '_> {
         for at in wide(tokens.0)..wide(tokens.1) {
             let Some(range) = self.ranges.get(at) else { break };
             let range = Range::new(range.start, range.end);
-            { 
+            {
                 self.s.tokens.push(Tok { kind: self.tokens.kind(at), range });
             }
         }
@@ -978,10 +1059,14 @@ impl Rows<'_, '_> {
         let (inner, attr) = attr_of(kind, &self.s.tokens, self.text);
         let attr = match attr {
             AttrKind::Path { literal } => AttrKind::Path { literal: relative(literal, base) },
-            AttrKind::Doc | AttrKind::Cfg | AttrKind::CfgAttr | AttrKind::MacroExport | AttrKind::Other => attr,
+            AttrKind::Doc
+            | AttrKind::Cfg
+            | AttrKind::CfgAttr
+            | AttrKind::MacroExport
+            | AttrKind::Other => attr,
         };
         let range = self.range(start, end);
-        { 
+        {
             self.out.attrs.push(Attr { range: relative(range, base), inner, kind: attr });
         }
         narrow(self.out.attrs.len())
@@ -994,8 +1079,11 @@ impl Rows<'_, '_> {
         let mut at = hi;
         while at > lo {
             let node = at - 1;
-            {  self.s.order.push(node); }
-            let Some(next) = self.s.nodes.get(wide(node)).and_then(|n| node.checked_sub(n.kept)) else {
+            {
+                self.s.order.push(node);
+            }
+            let Some(next) = self.s.nodes.get(wide(node)).and_then(|n| node.checked_sub(n.kept))
+            else {
                 self.failed = true;
                 break;
             };
@@ -1007,7 +1095,18 @@ impl Rows<'_, '_> {
     /// Fills `row`: the entry of `syntax` over tokens `start..end`, its children
     /// `nodes[lo..hi]`, each child and each token directly in it read in order.
     #[expect(clippy::too_many_arguments, reason = "an entry's node, its children and its row")]
-    fn finish(&mut self, syntax: SyntaxKind, start: u32, end: u32, lo: u32, hi: u32, row: u32, mut attrs: AttrSpan, list_at: u32, eager: bool) {
+    fn finish(
+        &mut self,
+        syntax: SyntaxKind,
+        start: u32,
+        end: u32,
+        lo: u32,
+        hi: u32,
+        row: u32,
+        mut attrs: AttrSpan,
+        list_at: u32,
+        eager: bool,
+    ) {
         use RowKind as R;
         let form = R::classify(syntax);
         let node = self.range(start, end);
@@ -1033,10 +1132,17 @@ impl Rows<'_, '_> {
             if matches!(c.kind, VISIBILITY | RENAME) {
                 if c.kind == VISIBILITY {
                     let span = wide(c.start)..wide(c.end);
-                    let Some((visibility, _)) = self.words.get(span.clone()).zip(self.ranges.get(span))
-                        .and_then(|(words, ranges)| crate::outline::visibility_from_words(
-                            self.text.as_bytes(), self.out.extensions, words, ranges,
-                        ))
+                    let Some((visibility, _)) =
+                        self.words.get(span.clone()).zip(self.ranges.get(span)).and_then(
+                            |(words, ranges)| {
+                                crate::outline::visibility_from_words(
+                                    self.text.as_bytes(),
+                                    self.out.extensions,
+                                    words,
+                                    ranges,
+                                )
+                            },
+                        )
                     else {
                         self.failed = true;
                         break;
@@ -1093,9 +1199,23 @@ impl Rows<'_, '_> {
                         o.value.get_or_insert(range);
                     }
                 }
-                R::Fn | R::Struct | R::Enum | R::Union | R::Trait | R::Impl | R::Const | R::Static
-                | R::TypeAlias | R::Mod | R::ExternCrate | R::MacroRules | R::MacroDef | R::For
-                | R::Machine | R::Error | R::Unhandled => {}
+                R::Fn
+                | R::Struct
+                | R::Enum
+                | R::Union
+                | R::Trait
+                | R::Impl
+                | R::Const
+                | R::Static
+                | R::TypeAlias
+                | R::Mod
+                | R::ExternCrate
+                | R::MacroRules
+                | R::MacroDef
+                | R::For
+                | R::Machine
+                | R::Error
+                | R::Unhandled => {}
             }
         }
         self.s.order.truncate(from);
@@ -1110,15 +1230,35 @@ impl Rows<'_, '_> {
         let rel = |part: Range| relative(part, entry_start);
         let signature_end = match form {
             R::Const | R::Static => o.before_eq.or(o.before_body),
-            R::Fn | R::Struct | R::Enum | R::Union | R::Trait | R::Impl | R::TypeAlias
-            | R::Mod | R::Use | R::ExternCrate | R::ExternBlock | R::MacroRules | R::MacroDef
-            | R::MacroCall | R::Variant | R::RecordField | R::TupleField | R::For | R::Machine
-            | R::Error | R::Unhandled => o.before_body,
+            R::Fn
+            | R::Struct
+            | R::Enum
+            | R::Union
+            | R::Trait
+            | R::Impl
+            | R::TypeAlias
+            | R::Mod
+            | R::Use
+            | R::ExternCrate
+            | R::ExternBlock
+            | R::MacroRules
+            | R::MacroDef
+            | R::MacroCall
+            | R::Variant
+            | R::RecordField
+            | R::TupleField
+            | R::For
+            | R::Machine
+            | R::Error
+            | R::Unhandled => o.before_body,
         }
         .or(o.before_semi)
         .unwrap_or(end_byte)
         .max(entry_start);
-        let Some(own) = self.out.attrs.get(attrs.to_usize()) else { self.failed = true; return };
+        let Some(own) = self.out.attrs.get(attrs.to_usize()) else {
+            self.failed = true;
+            return;
+        };
         let kind = match form {
             R::Fn => ItemDetail::Fn { body_holds_items: o.holds_items },
             R::Struct => ItemDetail::Struct,
@@ -1134,40 +1274,80 @@ impl Rows<'_, '_> {
                 inline: o.body.is_some(),
                 path: own.iter().find_map(|attr| match attr.kind {
                     AttrKind::Path { literal } => (!attr.inner).then_some(literal),
-                    AttrKind::Doc | AttrKind::Cfg | AttrKind::CfgAttr | AttrKind::MacroExport | AttrKind::Other => None,
+                    AttrKind::Doc
+                    | AttrKind::Cfg
+                    | AttrKind::CfgAttr
+                    | AttrKind::MacroExport
+                    | AttrKind::Other => None,
                 }),
             },
             R::Use => ItemDetail::Use { tree: o.tree.map(rel) },
-            R::ExternCrate => ItemDetail::ExternCrate { rename: o.rename.map_or(Rename::Same, |rename| rename.map(rel)) },
+            R::ExternCrate => ItemDetail::ExternCrate {
+                rename: o.rename.map_or(Rename::Same, |rename| rename.map(rel)),
+            },
             R::ExternBlock => ItemDetail::ExternBlock { abi: o.abi.map(rel) },
             R::MacroRules => ItemDetail::MacroRules {
                 exported: own.iter().any(|attr| !attr.inner && attr.kind == AttrKind::MacroExport),
             },
             R::MacroDef => ItemDetail::MacroDef,
-            R::MacroCall => ItemDetail::MacroCall { path: o.path.map(rel), input: o.input.map(rel) },
+            R::MacroCall => {
+                ItemDetail::MacroCall { path: o.path.map(rel), input: o.input.map(rel) }
+            }
             R::Variant => ItemDetail::Variant { discriminant: o.value.map(rel) },
-            R::RecordField | R::TupleField => ItemDetail::Field { ty: o.ty.map(rel), default: o.value.map(rel) },
+            R::RecordField | R::TupleField => {
+                ItemDetail::Field { ty: o.ty.map(rel), default: o.value.map(rel) }
+            }
             R::Error => ItemDetail::Error,
-            R::For | R::Machine | R::Unhandled => ItemDetail::Unhandled { syntax: u16::from(syntax) },
+            R::For | R::Machine | R::Unhandled => {
+                ItemDetail::Unhandled { syntax: u16::from(syntax) }
+            }
         };
         let by = match form {
             R::TupleField => By::Position,
-            R::Fn | R::Struct | R::Enum | R::Union | R::Trait | R::Const | R::Static
-            | R::TypeAlias | R::Mod | R::ExternCrate | R::MacroRules | R::MacroDef
-            | R::Variant | R::RecordField => By::Name(o.name.map(|name| {
-                let raw = self.text.get(wide(name.start)..wide(name.end)).is_some_and(|s| s.starts_with("r#"));
-                rel(Range::new(if raw { name.start.saturating_add(2) } else { name.start }, name.end))
+            R::Fn
+            | R::Struct
+            | R::Enum
+            | R::Union
+            | R::Trait
+            | R::Const
+            | R::Static
+            | R::TypeAlias
+            | R::Mod
+            | R::ExternCrate
+            | R::MacroRules
+            | R::MacroDef
+            | R::Variant
+            | R::RecordField => By::Name(o.name.map(|name| {
+                let raw = self
+                    .text
+                    .get(wide(name.start)..wide(name.end))
+                    .is_some_and(|s| s.starts_with("r#"));
+                rel(Range::new(
+                    if raw { name.start.saturating_add(2) } else { name.start },
+                    name.end,
+                ))
             })),
-            R::Impl | R::Use | R::ExternBlock | R::MacroCall | R::For | R::Machine
-            | R::Error | R::Unhandled => By::Head(rel(Range::new(
-                o.head_start.unwrap_or(signature_end).min(signature_end), signature_end,
+            R::Impl
+            | R::Use
+            | R::ExternBlock
+            | R::MacroCall
+            | R::For
+            | R::Machine
+            | R::Error
+            | R::Unhandled => By::Head(rel(Range::new(
+                o.head_start.unwrap_or(signature_end).min(signature_end),
+                signature_end,
             ))),
         };
         self.scan_to(end);
         let flags = self.take_flags(start, end);
-        let parent = self.s.frames.last().filter(|list| list.row != NONE).map(|list| ItemIndex(list.row));
+        let parent =
+            self.s.frames.last().filter(|list| list.row != NONE).map(|list| ItemIndex(list.row));
         let row_end = ItemIndex(narrow(self.out.items.len()));
-        let Some(slot) = self.out.items.get_mut(wide(row)) else { self.failed = true; return };
+        let Some(slot) = self.out.items.get_mut(wide(row)) else {
+            self.failed = true;
+            return;
+        };
         *slot = Item {
             detail: kind,
             parent,
@@ -1216,18 +1396,42 @@ impl Rows<'_, '_> {
         self.out.items.pop();
         self.out.attrs.truncate(wide(frame.attrs.start));
         self.scan_to(at);
-        let Some(list) = self.s.frames.last_mut() else { self.failed = true; return };
+        let Some(list) = self.s.frames.last_mut() else {
+            self.failed = true;
+            return;
+        };
         list.count = list.count.saturating_sub(1);
         let from = self.children(frame.base, narrow(self.s.nodes.len()));
         for child in (from..self.s.order.len()).rev() {
-            let Some(&index) = self.s.order.get(child) else { self.failed = true; break };
-            let Some(&c) = self.s.nodes.get(wide(index)) else { self.failed = true; break };
+            let Some(&index) = self.s.order.get(child) else {
+                self.failed = true;
+                break;
+            };
+            let Some(&c) = self.s.nodes.get(wide(index)) else {
+                self.failed = true;
+                break;
+            };
             let row = narrow(self.out.items.len());
-            {  self.out.items.push(PLACEHOLDER); }
-            let Some(list) = self.s.frames.last_mut() else { self.failed = true; break };
+            {
+                self.out.items.push(PLACEHOLDER);
+            }
+            let Some(list) = self.s.frames.last_mut() else {
+                self.failed = true;
+                break;
+            };
             list.count = list.count.saturating_add(1);
             let attrs = narrow(self.out.attrs.len());
-            self.finish(c.kind, c.start, c.end, index.saturating_sub(c.kept), index, row, AttrSpan { start: attrs, end: attrs }, NONE, false);
+            self.finish(
+                c.kind,
+                c.start,
+                c.end,
+                index.saturating_sub(c.kept),
+                index,
+                row,
+                AttrSpan { start: attrs, end: attrs },
+                NONE,
+                false,
+            );
         }
         self.s.order.truncate(from);
     }
@@ -1265,17 +1469,24 @@ impl Sink for Rows<'_, '_> {
                 frame.row = narrow(self.out.items.len());
                 let attrs = narrow(self.out.attrs.len());
                 frame.attrs = AttrSpan { start: attrs, end: attrs };
-                {  self.out.items.push(PLACEHOLDER); }
+                {
+                    self.out.items.push(PLACEHOLDER);
+                }
             }
         }
-        {  self.s.frames.push(frame); }
+        {
+            self.s.frames.push(frame);
+        }
         narrow(self.s.frames.len() - 1)
     }
 
     fn start_list(&mut self, kind: SyntaxKind, at: u32) -> u32 {
         let owner = match self.s.frames.last_mut() {
             None => {
-                if !matches!(kind, SOURCE_FILE | MACRO_ITEMS) { self.failed = true; return NONE; }
+                if !matches!(kind, SOURCE_FILE | MACRO_ITEMS) {
+                    self.failed = true;
+                    return NONE;
+                }
                 Some(NONE)
             }
             Some(entry) if entry.shape == Shape::Entry && entry.list_at == NONE => {
@@ -1286,8 +1497,14 @@ impl Sink for Rows<'_, '_> {
         };
         let mark = self.start(at);
         if let Some(row) = owner {
-            let Some(frame) = self.s.frames.last_mut() else { self.failed = true; return NONE };
-            if frame.shape != Shape::Plain { self.failed = true; return NONE; }
+            let Some(frame) = self.s.frames.last_mut() else {
+                self.failed = true;
+                return NONE;
+            };
+            if frame.shape != Shape::Plain {
+                self.failed = true;
+                return NONE;
+            }
             frame.shape = Shape::List;
             frame.row = row;
             frame.list = kind;
@@ -1311,18 +1528,26 @@ impl Sink for Rows<'_, '_> {
         }
         // Only at completion does this sink know the node is a USING_PARAM.
         // Mirror lower.rs's shorthand recognition in the persisted diagnostics.
-        if kind == SyntaxKind::USING_PARAM && parent.is_some_and(|(_, clause)|
-            crate::lower::shorthand_param(self.words, clause, frame.start, at))
+        if kind == SyntaxKind::USING_PARAM
+            && parent.is_some_and(|(_, clause)| {
+                crate::lower::shorthand_param(self.words, clause, frame.start, at)
+            })
         {
             let end = self.offset_before(at);
             let start = self.offset_before(frame.start);
-            let is_input = self.words.get(wide(frame.start))
+            let is_input = self
+                .words
+                .get(wide(frame.start))
                 .is_some_and(|&word| parser::word_kind(word) == SyntaxKind::IN_KW);
             while let Some(error) = self.out.errors.last() {
                 let message = self.out.message(error);
-                let missing_type = error.range.start == end && matches!(message, "expected `:`" | "expected type");
-                let input_name = is_input && error.range.start == start && message == "expected a name";
-                if !missing_type && !input_name { break; }
+                let missing_type =
+                    error.range.start == end && matches!(message, "expected `:`" | "expected type");
+                let input_name =
+                    is_input && error.range.start == start && message == "expected a name";
+                if !missing_type && !input_name {
+                    break;
+                }
                 self.out.messages.truncate(wide(error.message.start));
                 let _ = self.out.errors.pop();
             }
@@ -1332,31 +1557,48 @@ impl Sink for Rows<'_, '_> {
             Shape::Plain => {
                 // Every node keeps what is below it: the entry around it may be given up.
                 node.kept = narrow(self.s.nodes.len()).saturating_sub(frame.base);
-                if let Some((Shape::Entry, first)) = parent.filter(|_| matches!(kind, ATTR | DOC_COMMENT)) {
-                    let base = self.ranges.get(wide(first)).map_or_else(|| self.offset_before(first), |r| r.start);
+                if let Some((Shape::Entry, first)) =
+                    parent.filter(|_| matches!(kind, ATTR | DOC_COMMENT))
+                {
+                    let base = self
+                        .ranges
+                        .get(wide(first))
+                        .map_or_else(|| self.offset_before(first), |r| r.start);
                     let end = self.push_attr(kind, frame.start, at, base);
-                    if let Some(entry) = self.s.frames.last_mut() { entry.attrs.end = end; }
+                    if let Some(entry) = self.s.frames.last_mut() {
+                        entry.attrs.end = end;
+                    }
                 }
             }
             Shape::List => {
-                if kind != frame.list { self.failed = true; }
+                if kind != frame.list {
+                    self.failed = true;
+                }
                 self.s.nodes.truncate(wide(frame.base));
             }
             Shape::InnerAttr => {
-                if !matches!(kind, ATTR | DOC_COMMENT) { self.failed = true; }
+                if !matches!(kind, ATTR | DOC_COMMENT) {
+                    self.failed = true;
+                }
                 self.s.nodes.truncate(wide(frame.base));
                 // The list's owner: the entry below the list, or the file.
                 let owner = self.s.frames.len().checked_sub(2);
                 match owner {
                     Some(entry) => {
-                        let Some(base) = self.s.frames.get(entry)
+                        let Some(base) = self
+                            .s
+                            .frames
+                            .get(entry)
                             .and_then(|owner| self.ranges.get(wide(owner.start)))
-                            .map(|range| range.start) else {
+                            .map(|range| range.start)
+                        else {
                             self.failed = true;
                             return Done { start: NONE, end: at };
                         };
                         let end = self.push_attr(kind, frame.start, at, base);
-                        if let Some(owner) = self.s.frames.get_mut(entry) { owner.attrs.end = end; }
+                        if let Some(owner) = self.s.frames.get_mut(entry) {
+                            owner.attrs.end = end;
+                        }
                     }
                     None => self.out.file_attrs.end = self.push_attr(kind, frame.start, at, 0),
                 }
@@ -1364,12 +1606,24 @@ impl Sink for Rows<'_, '_> {
             }
             Shape::Entry => {
                 let hi = narrow(self.s.nodes.len());
-                self.finish(kind, frame.start, at, frame.base, hi, frame.row, frame.attrs, frame.list_at, true);
+                self.finish(
+                    kind,
+                    frame.start,
+                    at,
+                    frame.base,
+                    hi,
+                    frame.row,
+                    frame.attrs,
+                    frame.list_at,
+                    true,
+                );
                 self.s.nodes.truncate(wide(frame.base));
                 return Done { start: NONE, end: at };
             }
         }
-        {  self.s.nodes.push(node); }
+        {
+            self.s.nodes.push(node);
+        }
         Done { start: narrow(self.s.nodes.len() - 1), end: at }
     }
 
@@ -1386,14 +1640,21 @@ impl Sink for Rows<'_, '_> {
                 let base = self.ranges.get(wide(above.start)).map(|range| range.start);
                 let from = self.children(frame.base, narrow(self.s.nodes.len()));
                 for child in (from..self.s.order.len()).rev() {
-                    let Some(&node) = self.s.order.get(child).and_then(|&i| self.s.nodes.get(wide(i))) else {
+                    let Some(&node) =
+                        self.s.order.get(child).and_then(|&i| self.s.nodes.get(wide(i)))
+                    else {
                         self.failed = true;
                         break;
                     };
                     if matches!(node.kind, ATTR | DOC_COMMENT) {
-                        let Some(base) = base else { self.failed = true; break };
+                        let Some(base) = base else {
+                            self.failed = true;
+                            break;
+                        };
                         let end = self.push_attr(node.kind, node.start, node.end, base);
-                        if let Some(entry) = self.s.frames.last_mut() { entry.attrs.end = end; }
+                        if let Some(entry) = self.s.frames.last_mut() {
+                            entry.attrs.end = end;
+                        }
                     }
                 }
                 self.s.order.truncate(from);
@@ -1411,12 +1672,20 @@ impl Sink for Rows<'_, '_> {
             self.failed = true;
             return NONE;
         }
-        let Some(&node) = self.s.nodes.get(wide(done)) else { self.failed = true; return NONE };
-        let Some(base) = done.checked_sub(node.kept) else { self.failed = true; return NONE };
+        let Some(&node) = self.s.nodes.get(wide(done)) else {
+            self.failed = true;
+            return NONE;
+        };
+        let Some(base) = done.checked_sub(node.kept) else {
+            self.failed = true;
+            return NONE;
+        };
         if let Some(above) = self.s.frames.last() {
-            if above.shape == Shape::List || (above.shape == Shape::Entry
-                && (self.s.nodes.len().checked_sub(1) != Some(wide(done))
-                    || matches!(node.kind, ATTR | DOC_COMMENT))) {
+            if above.shape == Shape::List
+                || (above.shape == Shape::Entry
+                    && (self.s.nodes.len().checked_sub(1) != Some(wide(done))
+                        || matches!(node.kind, ATTR | DOC_COMMENT)))
+            {
                 self.failed = true;
                 return NONE;
             }
@@ -1424,9 +1693,15 @@ impl Sink for Rows<'_, '_> {
         let mut holds = false;
         let mut at = narrow(self.s.nodes.len());
         while at > base {
-            let Some(child) = self.s.nodes.get(wide(at) - 1) else { self.failed = true; return NONE };
+            let Some(child) = self.s.nodes.get(wide(at) - 1) else {
+                self.failed = true;
+                return NONE;
+            };
             holds |= child.holds || is_item(child.kind);
-            let Some(next) = (at - 1).checked_sub(child.kept) else { self.failed = true; return NONE };
+            let Some(next) = (at - 1).checked_sub(child.kept) else {
+                self.failed = true;
+                return NONE;
+            };
             at = next;
         }
         let frame = Frame {
@@ -1440,7 +1715,9 @@ impl Sink for Rows<'_, '_> {
             list: ERROR,
             list_at: NONE,
         };
-        {  self.s.frames.push(frame); }
+        {
+            self.s.frames.push(frame);
+        }
         narrow(self.s.frames.len() - 1)
     }
 
@@ -1450,15 +1727,27 @@ impl Sink for Rows<'_, '_> {
             self.failed = true;
             return NONE;
         }
-        let Some(&last) = self.s.nodes.get(wide(done)) else { self.failed = true; return NONE };
-        let Some(before) = done.checked_sub(last.kept) else { self.failed = true; return NONE };
+        let Some(&last) = self.s.nodes.get(wide(done)) else {
+            self.failed = true;
+            return NONE;
+        };
+        let Some(before) = done.checked_sub(last.kept) else {
+            self.failed = true;
+            return NONE;
+        };
         let Some(prefix) = self.s.nodes.get(wide(frame.base)..wide(before)) else {
             self.failed = true;
             return NONE;
         };
         let holds = last.holds || prefix.iter().any(|node| node.holds || is_item(node.kind));
         if let Some(slot) = self.s.nodes.get_mut(wide(done)) {
-            *slot = Node { kind: last.kind, holds, start: frame.start, end: last.end, kept: done - frame.base };
+            *slot = Node {
+                kind: last.kind,
+                holds,
+                start: frame.start,
+                end: last.end,
+                kept: done - frame.base,
+            };
         }
         if let Some(above) = self.s.frames.last_mut() {
             above.holds |= holds || is_item(last.kind);
@@ -1471,7 +1760,10 @@ impl Sink for Rows<'_, '_> {
             return mark;
         }
         // `x.0.1`: the inner field expression ends with the literal, as the walk has it.
-        let Some(end) = at.checked_add(1) else { self.failed = true; return NONE };
+        let Some(end) = at.checked_add(1) else {
+            self.failed = true;
+            return NONE;
+        };
         let inner = self.complete(mark, FIELD_EXPR, end);
         self.precede(inner.start, end)
     }
@@ -1479,26 +1771,39 @@ impl Sink for Rows<'_, '_> {
     fn error(&mut self, message: Message, at: u32) {
         let at = self.offset_before(at);
         let range = Range::new(at, at);
-        { 
-            push_error(&mut self.out.errors, &mut self.out.messages, range, ErrorOrigin::Parser, &message);
+        {
+            push_error(
+                &mut self.out.errors,
+                &mut self.out.messages,
+                range,
+                ErrorOrigin::Parser,
+                &message,
+            );
         }
     }
 
     fn lazy(&mut self, kind: SyntaxKind, n_input_tokens: u32, at: u32) {
-        let Some(end) = at.checked_add(n_input_tokens).filter(|&n| wide(n) <= self.ranges.len()) else {
+        let Some(end) = at.checked_add(n_input_tokens).filter(|&n| wide(n) <= self.ranges.len())
+        else {
             self.failed = true;
             return;
         };
-        if self.failed || kind != BLOCK_EXPR { self.failed = true; return; }
+        if self.failed || kind != BLOCK_EXPR {
+            self.failed = true;
+            return;
+        }
         let (from, len) = (wide(at), wide(n_input_tokens));
         let mut holds = false;
         if may_hold_items(self.tokens, from, len) {
             // The body's words alone, with a pad of their own: a block's parse alone is the
             // subtree a full parse makes there (crates/parser/src/outline.rs).
-            let Some(span) = self.words.get(from..wide(end)) else { self.failed = true; return };
+            let Some(span) = self.words.get(from..wide(end)) else {
+                self.failed = true;
+                return;
+            };
             let body = &mut self.s.body;
             body.clear();
-            { 
+            {
                 body.extend_from_slice(span);
                 body.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
             }
@@ -1512,14 +1817,15 @@ impl Sink for Rows<'_, '_> {
                         ^ parser::word(kind, contextual, edition);
                 }
             }
-            let tokens = Tokens::new(body, self.fragments).with_extensions(self.out.extensions)
+            let tokens = Tokens::new(body, self.fragments)
+                .with_extensions(self.out.extensions)
                 .with_verification(self.out.verification);
             holds = parser::block_into(tokens, Holds(false)).0;
         }
         if let Some(above) = self.s.frames.last_mut() {
             above.holds |= holds;
         }
-        { 
+        {
             self.s.nodes.push(Node { kind, holds, start: at, end, kept: 0 });
         }
     }
@@ -1536,11 +1842,10 @@ mod tests {
     //! attributes, a visibility or a restriction, each directly in it), and the sink reads all of
     //! it: nothing the trait allows is refused.
 
-use parser::SyntaxKind::{ATTR, NAME, SOURCE_FILE, STRUCT};
     use super::{
-    Columns, Edition, ItemDetail, Lexed, LexedStr, OutlineScratch, Rows, Sink, Vec,
-        sink_rows,
+        Columns, Edition, ItemDetail, Lexed, LexedStr, OutlineScratch, Rows, Sink, Vec, sink_rows,
     };
+    use parser::SyntaxKind::{ATTR, NAME, SOURCE_FILE, STRUCT};
 
     /// Each row `drive` leaves of `text`: its detail, its name and how many attributes it has.
     fn driven(

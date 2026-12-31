@@ -19,7 +19,16 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
     /// The miss for the library's refusal `e` of `rest` (read at `module`, from the crate's
     /// root when `abs`), where `rest[0]` is segment `lead` of the path as read and the written
     /// path's segment `i` is segment `i + shift` of it (`shift` > 0: a `use` or glob in front).
-    pub(super) fn path_miss(&self, module: LibKey, dollar: Option<blaze_ids::id::CrateItemKey>, abs: bool, rest: &[&str], lead: u32, shift: u32, e: PathError) -> Fetch<PathAnswer> {
+    pub(super) fn path_miss(
+        &self,
+        module: LibKey,
+        dollar: Option<blaze_ids::id::CrateItemKey>,
+        abs: bool,
+        rest: &[&str],
+        lead: u32,
+        shift: u32,
+        e: PathError,
+    ) -> Fetch<PathAnswer> {
         let why = match e.why {
             Why::NotFound => MissWhy::NotFound,
             Why::Private => MissWhy::Private,
@@ -34,14 +43,18 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
                 why: match why {
                     blaze_surface::RefusedWhy::Expansion => blaze_typeck::Refusal::Expansion,
                     blaze_surface::RefusedWhy::UnknownEnv => blaze_typeck::Refusal::UnknownEnv,
-                    blaze_surface::RefusedWhy::BuildScriptOutputs => blaze_typeck::Refusal::BuildScriptOutputs,
+                    blaze_surface::RefusedWhy::BuildScriptOutputs => {
+                        blaze_typeck::Refusal::BuildScriptOutputs
+                    }
                 },
             },
             // Not known: a scope the path could resolve in was not read whole (a crate not
             // read, a glob into one, the prelude), or a lookup through globs passed its bound.
             // "Not found" is a fact only when every such scope was read (rule 3: never an E0425
             // for a name that may exist); the body is not checked, and the note names the cause.
-            Why::NotRead { .. } | Why::Unbounded => return self.gap(Gap::Resolve(ResolveError::Path(e))),
+            Why::NotRead { .. } | Why::Unbounded => {
+                return self.gap(Gap::Resolve(ResolveError::Path(e)));
+            }
             // The library was given no segment: the path has none to name.
             Why::Empty => return Ok(Err(PathMiss::Whole)),
         };
@@ -57,7 +70,9 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         }
         // What the segments before the failing one named: the same prefix, read again (only on
         // this error's path), in the type namespace a prefix is read in.
-        let Some(prefix) = rest.get(..e.at) else { return Ok(Err(PathMiss::At { segment, after: None, why })) };
+        let Some(prefix) = rest.get(..e.at) else {
+            return Ok(Err(PathMiss::At { segment, after: None, why }));
+        };
         let target = match self.resolver().path_with(module, dollar, abs, prefix, Ns::Type) {
             Ok(t) => t,
             Err(err) => return self.gap(Gap::Resolve(err)),
@@ -67,8 +82,16 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
             Kind::Module => PathPrefix::Module(k),
             Kind::Struct | Kind::Enum | Kind::Union => PathPrefix::Def(Def::Adt(k)),
             Kind::Trait => PathPrefix::Def(Def::Trait(k)),
-            Kind::Fn | Kind::Const | Kind::Static | Kind::Variant { .. } | Kind::TypeAlias | Kind::Builtin(_)
-            | Kind::WideInt { .. } | Kind::Macro | Kind::TraitAlias | Kind::Other(_) => PathPrefix::Item(k),
+            Kind::Fn
+            | Kind::Const
+            | Kind::Static
+            | Kind::Variant { .. }
+            | Kind::TypeAlias
+            | Kind::Builtin(_)
+            | Kind::WideInt { .. }
+            | Kind::Macro
+            | Kind::TraitAlias
+            | Kind::Other(_) => PathPrefix::Item(k),
         };
         Ok(Err(PathMiss::At { segment, after: Some(after), why }))
     }

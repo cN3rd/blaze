@@ -57,7 +57,9 @@ use minicbor::{Decoder, Encoder, encode::Write};
 use std::vec::Vec;
 
 use super::Nanos;
-use super::since::{self, Answer, AskId, CannotVouch, Death, Fault, Place, SinceError, Step, Watcher};
+use super::since::{
+    self, Answer, AskId, CannotVouch, Death, Fault, Place, SinceError, Step, Watcher,
+};
 
 /// The wire's form: a frame of another form is refused whole, never read in part.
 pub(crate) const FORM: u64 = 1;
@@ -208,15 +210,31 @@ pub struct Helper {
 
 impl Helper {
     /// A helper of binary `version` for `checkout`, made with its first flush out.
-    pub fn new(config: since::Config, version: Version, checkout: CheckoutKey, instance: u64, now: Nanos) -> Result<Helper, SinceError> {
+    pub fn new(
+        config: since::Config,
+        version: Version,
+        checkout: CheckoutKey,
+        instance: u64,
+        now: Nanos,
+    ) -> Result<Helper, SinceError> {
         let core = Watcher::new(config, instance, now)?;
-        Ok(Helper { core, hello: Hello { version, instance, checkout }, journal: JournalAt::NONE, replaced_ask: None, plant: HelperPlant::None })
+        Ok(Helper {
+            core,
+            hello: Hello { version, instance, checkout },
+            journal: JournalAt::NONE,
+            replaced_ask: None,
+            plant: HelperPlant::None,
+        })
     }
 
     /// As [`Helper::new`], with the core's and the session's plants.
     #[cfg(test)]
     pub(crate) fn planted(
-        config: since::Config, hello: Hello, now: Nanos, core_plant: since::SincePlant, plant: HelperPlant,
+        config: since::Config,
+        hello: Hello,
+        now: Nanos,
+        core_plant: since::SincePlant,
+        plant: HelperPlant,
     ) -> Result<Helper, SinceError> {
         let core = Watcher::planted(config, hello.instance, now, core_plant)?;
         Ok(Helper { core, hello, journal: JournalAt::NONE, replaced_ask: None, plant })
@@ -254,7 +272,11 @@ impl Helper {
     }
 
     /// The watch told `names` (relative to the checkout); `lost`: it dropped some.
-    pub fn heard<'n>(&mut self, names: impl IntoIterator<Item = &'n str>, lost: bool) -> Result<Step, SinceError> {
+    pub fn heard<'n>(
+        &mut self,
+        names: impl IntoIterator<Item = &'n str>,
+        lost: bool,
+    ) -> Result<Step, SinceError> {
         self.core.heard(names, lost)
     }
 
@@ -321,7 +343,11 @@ impl fmt::Display for NotAsked {
             NotAsked::Stale => f.write_str("a stale helper's socket (nothing listens)"),
             NotAsked::OtherCheckout => f.write_str("the helper's socket is of another checkout"),
             NotAsked::OtherVersion => f.write_str("the helper is of another build"),
-            NotAsked::Deadline { at } => write!(f, "the helper did not answer within {} ms ({at})", ASK_DEADLINE.0 / 1_000_000),
+            NotAsked::Deadline { at } => write!(
+                f,
+                "the helper did not answer within {} ms ({at})",
+                ASK_DEADLINE.0 / 1_000_000
+            ),
             NotAsked::Broken { at } => write!(f, "the helper's connection broke ({at})"),
         }
     }
@@ -396,8 +422,21 @@ pub(crate) enum AskPlant {
 
 impl Asking {
     /// An ask from `since` by a command of `version` in `checkout`, begun at `now`: connect.
-    pub fn new(version: Version, checkout: CheckoutKey, since: Option<Place>, now: Nanos) -> (Asking, AskNext) {
-        let asking = Asking { version, checkout, since, deadline: now.after(ASK_DEADLINE), step: AskStep::Connect, done: false, theirs: None };
+    pub fn new(
+        version: Version,
+        checkout: CheckoutKey,
+        since: Option<Place>,
+        now: Nanos,
+    ) -> (Asking, AskNext) {
+        let asking = Asking {
+            version,
+            checkout,
+            since,
+            deadline: now.after(ASK_DEADLINE),
+            step: AskStep::Connect,
+            done: false,
+            theirs: None,
+        };
         (asking, AskNext::Connect)
     }
 
@@ -444,7 +483,10 @@ impl Asking {
     /// this ask, and this command's build starts its own.
     pub fn answered(&mut self, answer: AskAnswer) -> AskNext {
         let Some(theirs) = self.theirs else {
-            return self.end(AskNext::Replay { why: NotAsked::Broken { at: AskStep::Hello }, start: false });
+            return self.end(AskNext::Replay {
+                why: NotAsked::Broken { at: AskStep::Hello },
+                start: false,
+            });
         };
         if theirs.version != self.version {
             return self.end(AskNext::Replay { why: NotAsked::OtherVersion, start: true });
@@ -457,7 +499,10 @@ impl Asking {
             AskAnswer::CannotVouch { place, .. } => place.is_none_or(issued),
         };
         if !valid {
-            return self.end(AskNext::Replay { why: NotAsked::Broken { at: AskStep::Answer }, start: false });
+            return self.end(AskNext::Replay {
+                why: NotAsked::Broken { at: AskStep::Answer },
+                start: false,
+            });
         }
         self.end(AskNext::Answered(answer))
     }
@@ -502,11 +547,19 @@ impl fmt::Display for WireError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             WireError::Cbor(error) => write!(f, "the journal helper's frame: {error}"),
-            WireError::OutOfMemory(error) => write!(f, "reserving the journal helper's frame or names: {error}"),
-            WireError::Form(form) => write!(f, "the journal helper's frame is of form {form}, not {FORM}"),
-            WireError::Kind(kind) => write!(f, "the journal helper's frame is of kind {kind}, not the one expected here"),
+            WireError::OutOfMemory(error) => {
+                write!(f, "reserving the journal helper's frame or names: {error}")
+            }
+            WireError::Form(form) => {
+                write!(f, "the journal helper's frame is of form {form}, not {FORM}")
+            }
+            WireError::Kind(kind) => {
+                write!(f, "the journal helper's frame is of kind {kind}, not the one expected here")
+            }
             WireError::Field(what) => write!(f, "the journal helper's frame: {what}"),
-            WireError::Length(len) => write!(f, "the journal helper's frame says {len} bytes (at most {MOST_FRAME})"),
+            WireError::Length(len) => {
+                write!(f, "the journal helper's frame says {len} bytes (at most {MOST_FRAME})")
+            }
         }
     }
 }
@@ -580,7 +633,10 @@ fn framed(
         out.truncate(at);
         return Err(error);
     }
-    let len = out.len().checked_sub(start).ok_or(WireError::Field("frame writer shortened its output"))?;
+    let len = out
+        .len()
+        .checked_sub(start)
+        .ok_or(WireError::Field("frame writer shortened its output"))?;
     if len > MOST_FRAME {
         out.truncate(at);
         return Err(WireError::Length(len as u64));
@@ -594,7 +650,9 @@ fn framed(
 /// `MOST_FRAME`.
 pub fn frame_len(head: &[u8]) -> Option<Result<usize, WireError>> {
     let word = u32::from_le_bytes(head.get(..4)?.try_into().ok()?);
-    let Ok(len) = usize::try_from(word) else { return Some(Err(WireError::Length(u64::from(word)))) };
+    let Ok(len) = usize::try_from(word) else {
+        return Some(Err(WireError::Length(u64::from(word))));
+    };
     Some(if len > MOST_FRAME { Err(WireError::Length(u64::from(word))) } else { Ok(len) })
 }
 
@@ -619,11 +677,16 @@ impl<'b> Fields<'b> {
 
     fn array(&mut self, most: usize, why: &'static str) -> Result<usize, WireError> {
         let at = self.decoder.position();
-        let count = self.decoder.array().map_err(decoded)?
+        let count = self
+            .decoder
+            .array()
+            .map_err(decoded)?
             .ok_or(WireError::Cbor(CborError { at, why: "indefinite CBOR array" }))?;
         canonical_head(self.decoder.input(), at, count)?;
         let count = usize::try_from(count).map_err(|_| WireError::Cbor(CborError { at, why }))?;
-        if count > most || count > self.decoder.input().len().saturating_sub(self.decoder.position()) {
+        if count > most
+            || count > self.decoder.input().len().saturating_sub(self.decoder.position())
+        {
             return Err(WireError::Cbor(CborError { at, why }));
         }
         Ok(count)
@@ -632,7 +695,10 @@ impl<'b> Fields<'b> {
     fn array_of(&mut self, items: usize) -> Result<(), WireError> {
         let found = self.array(items, "frame fields")?;
         if found != items {
-            return Err(WireError::Cbor(CborError { at: self.decoder.position(), why: "wrong number of frame fields" }));
+            return Err(WireError::Cbor(CborError {
+                at: self.decoder.position(),
+                why: "wrong number of frame fields",
+            }));
         }
         Ok(())
     }
@@ -659,24 +725,32 @@ impl<'b> Fields<'b> {
 
     fn fixed<const N: usize>(&mut self) -> Result<[u8; N], WireError> {
         let at = self.decoder.position();
-        self.bytes(N, "fixed byte string")?.try_into()
-            .map_err(|_| WireError::Cbor(CborError { at, why: "fixed byte string has wrong length" }))
+        self.bytes(N, "fixed byte string")?.try_into().map_err(|_| {
+            WireError::Cbor(CborError { at, why: "fixed byte string has wrong length" })
+        })
     }
 
     fn end(&self) -> Result<(), WireError> {
         if self.decoder.position() == self.decoder.input().len() {
             Ok(())
         } else {
-            Err(WireError::Cbor(CborError { at: self.decoder.position(), why: "bytes after journal frame" }))
+            Err(WireError::Cbor(CborError {
+                at: self.decoder.position(),
+                why: "bytes after journal frame",
+            }))
         }
     }
 }
 
 fn decoded(error: minicbor::decode::Error) -> WireError {
     let at = error.position().unwrap_or(0);
-    let why = if error.is_end_of_input() { "truncated CBOR field" }
-        else if error.is_type_mismatch() { "wrong CBOR field type" }
-        else { "invalid CBOR field" };
+    let why = if error.is_end_of_input() {
+        "truncated CBOR field"
+    } else if error.is_type_mismatch() {
+        "wrong CBOR field type"
+    } else {
+        "invalid CBOR field"
+    };
     WireError::Cbor(CborError { at, why })
 }
 
@@ -780,7 +854,9 @@ fn refusal_code(why: CannotVouch) -> (u64, u64, u64) {
         CannotVouch::Dead(Death::Replaced) => (7, 0, 0),
         CannotVouch::Dead(Death::Fault(Fault::Overflowed)) => (8, 0, 0),
         CannotVouch::Dead(Death::Fault(Fault::RootChanged)) => (9, 0, 0),
-        CannotVouch::Dead(Death::Fault(Fault::WatchRefused { watched, limit })) => (10, watched, limit.map_or(0, |it| it.saturating_add(1))),
+        CannotVouch::Dead(Death::Fault(Fault::WatchRefused { watched, limit })) => {
+            (10, watched, limit.map_or(0, |it| it.saturating_add(1)))
+        }
         CannotVouch::Dead(Death::Fault(Fault::WatchFailed)) => (11, 0, 0),
     }
 }
@@ -791,12 +867,17 @@ fn refusal_of(code: u64, a: u64, b: u64) -> Result<CannotVouch, WireError> {
         2 => CannotVouch::OtherInstance { asked: a, here: b },
         3 => CannotVouch::NotIssued { seq: a, newest: b },
         4 => CannotVouch::Forgotten { seq: a, from: b },
-        5 => CannotVouch::TooManyAsks { most: usize::try_from(a).map_err(|_| WireError::Field("ask count"))? },
+        5 => CannotVouch::TooManyAsks {
+            most: usize::try_from(a).map_err(|_| WireError::Field("ask count"))?,
+        },
         6 => CannotVouch::Dead(Death::Expired),
         7 => CannotVouch::Dead(Death::Replaced),
         8 => CannotVouch::Dead(Death::Fault(Fault::Overflowed)),
         9 => CannotVouch::Dead(Death::Fault(Fault::RootChanged)),
-        10 => CannotVouch::Dead(Death::Fault(Fault::WatchRefused { watched: a, limit: b.checked_sub(1) })),
+        10 => CannotVouch::Dead(Death::Fault(Fault::WatchRefused {
+            watched: a,
+            limit: b.checked_sub(1),
+        })),
         11 => CannotVouch::Dead(Death::Fault(Fault::WatchFailed)),
         _ => return Err(WireError::Field("a refusal's code of none")),
     })
@@ -808,7 +889,10 @@ fn check_name(name: &str) -> Result<(), WireError> {
     }
     // Journal events can name Unix files such as "file:part" that portable RelPath rejects.
     let drive = matches!(name.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..]);
-    if drive || name.contains(['\0', '\\']) || name.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
+    if drive
+        || name.contains(['\0', '\\'])
+        || name.split('/').any(|part| part.is_empty() || part == "." || part == "..")
+    {
         return Err(WireError::Field("a name told that is not a relative path"));
     }
     Ok(())
@@ -818,7 +902,12 @@ fn check_name(name: &str) -> Result<(), WireError> {
 /// (each name once, sorted: the reader takes them as bstd `Changes::files` are; `journal` the
 /// place's [`Helper::journal`], its bytes), else `[FORM, 3, code, a, b, instance, place,
 /// journal]` (place 0: none issued, and `journal` empty).
-pub fn encode_answer(out: &mut Vec<u8>, answer: Answer, journal: JournalAt, names: &[&str]) -> Result<(), WireError> {
+pub fn encode_answer(
+    out: &mut Vec<u8>,
+    answer: Answer,
+    journal: JournalAt,
+    names: &[&str],
+) -> Result<(), WireError> {
     if names.len() > MOST_NAMES {
         return Err(WireError::Field("too many names in an answer"));
     }
@@ -831,35 +920,35 @@ pub fn encode_answer(out: &mut Vec<u8>, answer: Answer, journal: JournalAt, name
     }
     framed(out, names_len, |encoder| {
         match answer {
-        Answer::Vouched { since, place } => {
-            encoder.array(7).map_err(encoded)?;
-            encoder.u64(FORM).map_err(encoded)?;
-            encoder.u64(VOUCHED).map_err(encoded)?;
-            encoder.u64(place.instance).map_err(encoded)?;
-            encoder.u64(since.seq).map_err(encoded)?;
-            encoder.u64(place.seq).map_err(encoded)?;
-            encoder.bytes(journal.as_bytes()).map_err(encoded)?;
-            encoder.array(names.len() as u64).map_err(encoded)?;
-            for name in names {
-                encoder.str(name).map_err(encoded)?;
+            Answer::Vouched { since, place } => {
+                encoder.array(7).map_err(encoded)?;
+                encoder.u64(FORM).map_err(encoded)?;
+                encoder.u64(VOUCHED).map_err(encoded)?;
+                encoder.u64(place.instance).map_err(encoded)?;
+                encoder.u64(since.seq).map_err(encoded)?;
+                encoder.u64(place.seq).map_err(encoded)?;
+                encoder.bytes(journal.as_bytes()).map_err(encoded)?;
+                encoder.array(names.len() as u64).map_err(encoded)?;
+                for name in names {
+                    encoder.str(name).map_err(encoded)?;
+                }
             }
-        }
-        Answer::CannotVouch { why, place } => {
-            let (code, a, b) = refusal_code(why);
-            let (place, journal) = match place {
-                Some(place) => (place, journal),
-                None => (Place { instance: 0, seq: 0 }, JournalAt::NONE),
-            };
-            encoder.array(8).map_err(encoded)?;
-            encoder.u64(FORM).map_err(encoded)?;
-            encoder.u64(REFUSED).map_err(encoded)?;
-            encoder.u64(code).map_err(encoded)?;
-            encoder.u64(a).map_err(encoded)?;
-            encoder.u64(b).map_err(encoded)?;
-            encoder.u64(place.instance).map_err(encoded)?;
-            encoder.u64(place.seq).map_err(encoded)?;
-            encoder.bytes(journal.as_bytes()).map_err(encoded)?;
-        }
+            Answer::CannotVouch { why, place } => {
+                let (code, a, b) = refusal_code(why);
+                let (place, journal) = match place {
+                    Some(place) => (place, journal),
+                    None => (Place { instance: 0, seq: 0 }, JournalAt::NONE),
+                };
+                encoder.array(8).map_err(encoded)?;
+                encoder.u64(FORM).map_err(encoded)?;
+                encoder.u64(REFUSED).map_err(encoded)?;
+                encoder.u64(code).map_err(encoded)?;
+                encoder.u64(a).map_err(encoded)?;
+                encoder.u64(b).map_err(encoded)?;
+                encoder.u64(place.instance).map_err(encoded)?;
+                encoder.u64(place.seq).map_err(encoded)?;
+                encoder.bytes(journal.as_bytes()).map_err(encoded)?;
+            }
         }
         Ok(())
     })
@@ -879,7 +968,8 @@ pub fn decode_answer(body: &[u8]) -> Result<(AskAnswer, Vec<&str>), WireError> {
             let instance = reader.uint()?;
             let since = reader.uint()?;
             let place = reader.uint()?;
-            let journal = JournalAt::of(reader.bytes(JournalAt::MOST, "a journal's place")?).ok_or(WireError::Field("a journal's place over 32 bytes"))?;
+            let journal = JournalAt::of(reader.bytes(JournalAt::MOST, "a journal's place")?)
+                .ok_or(WireError::Field("a journal's place over 32 bytes"))?;
             let count = reader.array(MOST_NAMES, "an answer's names")?;
             names.try_reserve(count).map_err(WireError::OutOfMemory)?;
             for _ in 0..count {
@@ -887,17 +977,28 @@ pub fn decode_answer(body: &[u8]) -> Result<(AskAnswer, Vec<&str>), WireError> {
                 check_name(name)?;
                 names.push(name);
             }
-            AskAnswer::Vouched { since: Place { instance, seq: since }, place: Place { instance, seq: place }, journal }
+            AskAnswer::Vouched {
+                since: Place { instance, seq: since },
+                place: Place { instance, seq: place },
+                journal,
+            }
         }
         (REFUSED, 8) => {
             let why = refusal_of(reader.uint()?, reader.uint()?, reader.uint()?)?;
             let instance = reader.uint()?;
             let seq = reader.uint()?;
-            let journal = JournalAt::of(reader.bytes(JournalAt::MOST, "a journal's place")?).ok_or(WireError::Field("a journal's place over 32 bytes"))?;
+            let journal = JournalAt::of(reader.bytes(JournalAt::MOST, "a journal's place")?)
+                .ok_or(WireError::Field("a journal's place over 32 bytes"))?;
             if seq == 0 && (instance != 0 || !journal.as_bytes().is_empty()) {
-                return Err(WireError::Field("a refusal without a place carries an instance or journal"));
+                return Err(WireError::Field(
+                    "a refusal without a place carries an instance or journal",
+                ));
             }
-            AskAnswer::CannotVouch { why, place: (seq > 0).then_some(Place { instance, seq }), journal }
+            AskAnswer::CannotVouch {
+                why,
+                place: (seq > 0).then_some(Place { instance, seq }),
+                journal,
+            }
         }
         (kind, _) => return Err(WireError::Kind(kind)),
     };
@@ -951,7 +1052,10 @@ mod tests {
 
     use blaze_sim::{Broke, Config, Tape, check};
 
-    use crate::journal_wire::helper::{self, AskAnswer, AskNext, AskPlant, Asking, CheckoutKey, Hello, Helper, HelperPlant, JournalAt, NotAsked, Version};
+    use crate::journal_wire::helper::{
+        self, AskAnswer, AskNext, AskPlant, Asking, CheckoutKey, Hello, Helper, HelperPlant,
+        JournalAt, NotAsked, Version,
+    };
     use crate::journal_wire::since::{self, Answer, AskId, CannotVouch, Place, SincePlant, Step};
     use crate::journal_wire::{Nanos, harness, oracle};
 
@@ -964,14 +1068,18 @@ mod tests {
     const CHECKOUT: CheckoutKey = CheckoutKey([7; 32]);
 
     fn version(build: u64) -> Version {
-        let Some(version) = Version::of(&build.to_le_bytes()) else { panic!("eight bytes are a version") };
+        let Some(version) = Version::of(&build.to_le_bytes()) else {
+            panic!("eight bytes are a version")
+        };
         version
     }
 
     /// The simulated journal's length as the wire carries a journal's place (the driver's cursor,
     /// opaque to the helper).
     fn at_of(log: u64) -> JournalAt {
-        let Some(at) = JournalAt::of(&log.to_le_bytes()) else { panic!("eight bytes are a journal's place") };
+        let Some(at) = JournalAt::of(&log.to_le_bytes()) else {
+            panic!("eight bytes are a journal's place")
+        };
         at
     }
 
@@ -989,7 +1097,13 @@ mod tests {
 
     /// Small tables, so compaction and forgetting happen within a case; a short idle.
     fn sim_config() -> since::Config {
-        since::Config { most_paths: 6, most_bytes: 40, most_asks: 4, idle: Nanos::millis(900), held_most: Nanos::secs(60) }
+        since::Config {
+            most_paths: 6,
+            most_bytes: 40,
+            most_asks: 4,
+            idle: Nanos::millis(900),
+            held_most: Nanos::secs(60),
+        }
     }
 
     /// How the helper's driver makes the barrier a flush is (the seam, rule 78): what must be told
@@ -1018,7 +1132,12 @@ mod tests {
         barrier: Barrier,
     }
 
-    const NONE: Plants = Plants { core: SincePlant::None, helper: HelperPlant::None, ask: AskPlant::None, barrier: Barrier::Cookie };
+    const NONE: Plants = Plants {
+        core: SincePlant::None,
+        helper: HelperPlant::None,
+        ask: AskPlant::None,
+        barrier: Barrier::Cookie,
+    };
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum Socket {
@@ -1039,9 +1158,22 @@ mod tests {
 
     #[derive(Clone, Copy, Debug)]
     enum Cmd {
-        Idle { saved: Saved, read: [u32; FILES] },
-        Asking { asking: Asking, id: AskId, saved: Saved, read: [u32; FILES], at_ask: [u32; FILES], ask_log: u64, began: u64 },
-        ToRead { saved: Saved },
+        Idle {
+            saved: Saved,
+            read: [u32; FILES],
+        },
+        Asking {
+            asking: Asking,
+            id: AskId,
+            saved: Saved,
+            read: [u32; FILES],
+            at_ask: [u32; FILES],
+            ask_log: u64,
+            began: u64,
+        },
+        ToRead {
+            saved: Saved,
+        },
     }
 
     /// The live helper: its session, its watch's queue, the flush out.
@@ -1068,7 +1200,6 @@ mod tests {
     }
 
     struct Sim {
-
         plants: Plants,
         files: [u32; FILES],
         next_version: u32,
@@ -1093,10 +1224,21 @@ mod tests {
     }
 
     /// Oracle 1: every file that moved between `read` and `at_ask` is named by `told`.
-    fn names_every_move(read: &[u32; FILES], at_ask: &[u32; FILES], told: &[&str], by: &str) -> Result<(), Broke> {
+    fn names_every_move(
+        read: &[u32; FILES],
+        at_ask: &[u32; FILES],
+        told: &[&str],
+        by: &str,
+    ) -> Result<(), Broke> {
         for file in 0..FILES {
-            if read[file] != at_ask[file] && !told.iter().any(|name| since::covers(name, NAMES[file])) {
-                return Err(Broke::oracle(format!( "{} changed after the command's place but was not named by {by} ({} names told)", NAMES[file], told.len())));
+            if read[file] != at_ask[file]
+                && !told.iter().any(|name| since::covers(name, NAMES[file]))
+            {
+                return Err(Broke::oracle(format!(
+                    "{} changed after the command's place but was not named by {by} ({} names told)",
+                    NAMES[file],
+                    told.len()
+                )));
             }
         }
         Ok(())
@@ -1112,7 +1254,10 @@ mod tests {
             // The watch is in place from one moment: what came before it is never heard, what came
             // after always is (a prefix of the journal after the start is passed, never a change
             // after one heard).
-            if !live.started && live.enqueued == 0 && tape.coin("unheard before the watch is in place") {
+            if !live.started
+                && live.enqueued == 0
+                && tape.coin("unheard before the watch is in place")
+            {
                 live.heard_to = self.log.len() as u64;
                 return;
             }
@@ -1133,7 +1278,14 @@ mod tests {
             self.started += 1;
             let instance = (self.started << 48) | (tape.next_u64("instance") & 0xffff_ffff_ffff);
             let hello = Hello { version: version(self.build), instance, checkout: CHECKOUT };
-            let session = Helper::planted(sim_config(), hello, self.now, self.plants.core, self.plants.helper).map_err(harness)?;
+            let session = Helper::planted(
+                sim_config(),
+                hello,
+                self.now,
+                self.plants.core,
+                self.plants.helper,
+            )
+            .map_err(harness)?;
             self.live = Some(Live {
                 session,
                 build: self.build,
@@ -1185,7 +1337,10 @@ mod tests {
                 live.heard_to = *made;
             }
             let lost = core::mem::take(&mut live.overflowed);
-            let step = live.session.heard(batch.iter().map(|(file, _)| NAMES[*file]), lost).map_err(harness)?;
+            let step = live
+                .session
+                .heard(batch.iter().map(|(file, _)| NAMES[*file]), lost)
+                .map_err(harness)?;
             self.handle(tape, step)
         }
 
@@ -1202,11 +1357,21 @@ mod tests {
                 let names: StdVec<&'static str> = match answer {
                     Answer::Vouched { since, .. } => {
                         let told: StdVec<&str> = live.session.names_since(since).collect();
-                        NAMES.iter().copied().filter(|name| told.iter().any(|it| it == name || since::covers(it, name))).collect()
+                        NAMES
+                            .iter()
+                            .copied()
+                            .filter(|name| {
+                                told.iter().any(|it| it == name || since::covers(it, name))
+                            })
+                            .collect()
                     }
                     Answer::CannotVouch { .. } => StdVec::new(),
                 };
-                let at = live.asked.iter().position(|(it, _)| *it == id).map(|at| live.asked.remove(at).1);
+                let at = live
+                    .asked
+                    .iter()
+                    .position(|(it, _)| *it == id)
+                    .map(|at| live.asked.remove(at).1);
                 answers.push((at, answer, live.session.journal(), names));
             }
             if step.flush {
@@ -1220,8 +1385,12 @@ mod tests {
                     continue;
                 }
                 let taken = match answer {
-                    Answer::Vouched { since, place } => AskAnswer::Vouched { since, place, journal },
-                    Answer::CannotVouch { why, place } => AskAnswer::CannotVouch { why, place, journal },
+                    Answer::Vouched { since, place } => {
+                        AskAnswer::Vouched { since, place, journal }
+                    }
+                    Answer::CannotVouch { why, place } => {
+                        AskAnswer::CannotVouch { why, place, journal }
+                    }
                 };
                 let next = asking.answered(taken);
                 self.set_asking(at, asking);
@@ -1235,12 +1404,20 @@ mod tests {
         }
 
         /// A command's ask ended with `next` (`told`: a vouched answer's names).
-        fn finish(&mut self, tape: &Tape, at: usize, next: AskNext, told: &[&str]) -> Result<(), Broke> {
+        fn finish(
+            &mut self,
+            tape: &Tape,
+            at: usize,
+            next: AskNext,
+            told: &[&str],
+        ) -> Result<(), Broke> {
             let Cmd::Asking { saved, read, at_ask, began, ask_log, .. } = self.cmds[at] else {
                 return Err(harness("an ask ended for a command not asking"));
             };
             match next {
-                AskNext::Answered(AskAnswer::Vouched { journal, .. }) if log_of(journal).is_none() => {
+                AskNext::Answered(AskAnswer::Vouched { journal, .. })
+                    if log_of(journal).is_none() =>
+                {
                     // A journal place that is not one: the answer cannot be paired, so the command
                     // takes nothing of it and replays (journal_ask.rs `Asked`, its `None` arm).
                     self.old_build_asks = 0;
@@ -1258,21 +1435,33 @@ mod tests {
                         for file in &self.log[start.min(end)..end] {
                             let name = NAMES[*file];
                             oracle(told.iter().any(|it| since::covers(it, name)), || {
-                                format!( "{name} was named by the replay from the journal place saved beside the helper's, but not named by the helper ({} names told)", told.len())
+                                format!(
+                                    "{name} was named by the replay from the journal place saved beside the helper's, but not named by the helper ({} names told)",
+                                    told.len()
+                                )
                             })?;
                         }
                     }
-                    let journal = log_of(journal).ok_or_else(|| harness("a journal's place read once, then not"))?;
+                    let journal = log_of(journal)
+                        .ok_or_else(|| harness("a journal's place read once, then not"))?;
                     if let Some((newest, delivered)) = self.newest
                         && newest.instance == place.instance
                         && began > delivered
                     {
-                        oracle(place.seq > newest.seq, || format!( "inconsistent places: an ask begun after place {newest} was delivered was given {place}"))?;
+                        oracle(place.seq > newest.seq, || {
+                            format!(
+                                "inconsistent places: an ask begun after place {newest} was delivered was given {place}"
+                            )
+                        })?;
                     }
-                    if self.newest.map_or(true, |(newest, _)| newest.instance != place.instance || place.seq > newest.seq) {
+                    if self.newest.map_or(true, |(newest, _)| {
+                        newest.instance != place.instance || place.seq > newest.seq
+                    }) {
                         self.newest = Some((place, self.step));
                     }
-                    self.cmds[at] = Cmd::ToRead { saved: Saved { helper: Some(place), journal: Some(journal) } };
+                    self.cmds[at] = Cmd::ToRead {
+                        saved: Saved { helper: Some(place), journal: Some(journal) },
+                    };
                 }
                 AskNext::Answered(AskAnswer::CannotVouch { why, place, journal }) => {
                     self.old_build_asks = 0;
@@ -1281,7 +1470,9 @@ mod tests {
                     // the pair is one moment (oracle 5 holds it to that).
                     // A journal place that is not one pairs nothing (journal_ask.rs `pair_refused`):
                     // the replay's end stays saved, with no helper's place.
-                    if let (Some(place), Some(journal), Cmd::ToRead { saved }) = (place, log_of(journal), &mut self.cmds[at]) {
+                    if let (Some(place), Some(journal), Cmd::ToRead { saved }) =
+                        (place, log_of(journal), &mut self.cmds[at])
+                    {
                         *saved = Saved { helper: Some(place), journal: Some(journal) };
                     }
                     if matches!(why, CannotVouch::Dead(_) | CannotVouch::NoHelper) {
@@ -1293,10 +1484,16 @@ mod tests {
                         NotAsked::OtherVersion => {
                             self.old_build_asks += 1;
                             let met = self.old_build_asks;
-                            oracle(met < 3, || format!( "a helper of an old build survived its replacement: {met} asks in a row of the new build met it"))?;
+                            oracle(met < 3, || {
+                                format!(
+                                    "a helper of an old build survived its replacement: {met} asks in a row of the new build met it"
+                                )
+                            })?;
                         }
                         NotAsked::Deadline { .. } | NotAsked::Broken { .. } => {}
-                        NotAsked::NoSocket | NotAsked::Stale | NotAsked::OtherCheckout => self.old_build_asks = 0,
+                        NotAsked::NoSocket | NotAsked::Stale | NotAsked::OtherCheckout => {
+                            self.old_build_asks = 0
+                        }
                     }
                     self.replay(at)?;
                     if start {
@@ -1307,7 +1504,9 @@ mod tests {
                         self.start_helper(tape)?;
                     }
                 }
-                AskNext::Connect | AskNext::Read | AskNext::Send(_) => return Err(harness("an ask ended on a step that is not an end")),
+                AskNext::Connect | AskNext::Read | AskNext::Send(_) => {
+                    return Err(harness("an ask ended on a step that is not an end"));
+                }
             }
             let _ = (saved, began);
             Ok(())
@@ -1322,7 +1521,8 @@ mod tests {
             if let Some(from) = saved.journal {
                 let start = usize::try_from(from).map_err(harness)?;
                 let end = usize::try_from(ask_log).map_err(harness)?;
-                let told: StdVec<&str> = self.log[start.min(end)..end].iter().map(|file| NAMES[*file]).collect();
+                let told: StdVec<&str> =
+                    self.log[start.min(end)..end].iter().map(|file| NAMES[*file]).collect();
                 names_every_move(&read, &at_ask, &told, "the command's own replay")?;
             }
             self.cmds[at] = Cmd::ToRead { saved: Saved { helper: None, journal: Some(ask_log) } };
@@ -1333,7 +1533,8 @@ mod tests {
             let Cmd::Idle { saved, read } = self.cmds[at] else { return Ok(()) };
             self.next_ask += 1;
             let id = AskId(self.next_ask);
-            let (mut asking, next) = Asking::new(version(self.build), CHECKOUT, saved.helper, self.now);
+            let (mut asking, next) =
+                Asking::new(version(self.build), CHECKOUT, saved.helper, self.now);
             if next != AskNext::Connect {
                 return Err(harness("an ask begins with anything but a connect"));
             }
@@ -1344,17 +1545,29 @@ mod tests {
                 Socket::Live => Ok(()),
             };
             let next = asking.connected(connected);
-            self.cmds[at] = Cmd::Asking { asking, id, saved, read, at_ask: self.files, ask_log, began: self.step };
+            self.cmds[at] = Cmd::Asking {
+                asking,
+                id,
+                saved,
+                read,
+                at_ask: self.files,
+                ask_log,
+                began: self.step,
+            };
             if next != AskNext::Read {
                 return self.finish(tape, at, next, &[]);
             }
-            let Some(live) = self.live.as_mut() else { return Err(harness("a live socket with no helper")) };
+            let Some(live) = self.live.as_mut() else {
+                return Err(harness("a live socket with no helper"));
+            };
             if live.hung {
                 // Connected (the kernel's backlog), but nothing reads: no hello comes.
                 return Ok(());
             }
             let hello = live.session.hello();
-            let AskNext::Send(sent) = asking.hello(&hello) else { return Err(harness("one checkout, yet the hello was refused")) };
+            let AskNext::Send(sent) = asking.hello(&hello) else {
+                return Err(harness("one checkout, yet the hello was refused"));
+            };
             if let Cmd::Asking { asking: held, .. } = &mut self.cmds[at] {
                 *held = asking;
             }
@@ -1421,7 +1634,13 @@ mod tests {
                         true => live.session.binary_replaced().map_err(harness)?,
                         false => Step::default(),
                     };
-                    self.handle(tape, Step { flush: step.flush || replaced.flush, exit: step.exit.or(replaced.exit) })
+                    self.handle(
+                        tape,
+                        Step {
+                            flush: step.flush || replaced.flush,
+                            exit: step.exit.or(replaced.exit),
+                        },
+                    )
                 }
             }
         }
@@ -1442,7 +1661,13 @@ mod tests {
                     continue;
                 }
                 let (now, deadline) = (self.now, asking.deadline());
-                oracle(now <= deadline, || format!( "a command still waits on its ask at {} ms, past its deadline at {} ms", now.0 / 1_000_000, deadline.0 / 1_000_000))?;
+                oracle(now <= deadline, || {
+                    format!(
+                        "a command still waits on its ask at {} ms, past its deadline at {} ms",
+                        now.0 / 1_000_000,
+                        deadline.0 / 1_000_000
+                    )
+                })?;
             }
             Ok(())
         }
@@ -1474,8 +1699,7 @@ mod tests {
 
     /// One case.
     fn run(tape: &Tape, plants: Plants) -> Result<(), Broke> {
-
-        let mut sim = Sim::new( plants);
+        let mut sim = Sim::new(plants);
         drive(tape, &mut sim)
     }
 
@@ -1523,7 +1747,6 @@ mod tests {
     /// first pass.
     #[test]
     fn an_answer_with_no_journal_place_is_replayed_and_the_same_with_one_is_judged() {
-
         let tape = Tape::calm();
         let ours = |seq| Place { instance: 1, seq };
         let given = |journal: JournalAt| {
@@ -1534,8 +1757,17 @@ mod tests {
             sim.log.push(0);
             let (asking, _) = Asking::new(version(1), CHECKOUT, Some(ours(1)), Nanos(0));
             let saved = Saved { helper: Some(ours(1)), journal: Some(0) };
-            sim.cmds[0] = Cmd::Asking { asking, id: AskId(1), saved, read: [0; FILES], at_ask: sim.files, ask_log: 1, began: 0 };
-            let wrong = AskNext::Answered(AskAnswer::Vouched { since: ours(1), place: ours(2), journal });
+            sim.cmds[0] = Cmd::Asking {
+                asking,
+                id: AskId(1),
+                saved,
+                read: [0; FILES],
+                at_ask: sim.files,
+                ask_log: 1,
+                began: 0,
+            };
+            let wrong =
+                AskNext::Answered(AskAnswer::Vouched { since: ours(1), place: ours(2), journal });
             let result = sim.finish(&tape, 0, wrong, &[]);
             (result, sim.cmds[0])
         };
@@ -1558,7 +1790,11 @@ mod tests {
         let foreign = Place { instance: 2, seq: 3 };
         let journal = at_of(7);
         let vouched = |since, place| AskAnswer::Vouched { since, place, journal };
-        let refused = |place| AskAnswer::CannotVouch { why: CannotVouch::NoPlace, place: Some(place), journal };
+        let refused = |place| AskAnswer::CannotVouch {
+            why: CannotVouch::NoPlace,
+            place: Some(place),
+            journal,
+        };
         for (saved, answer) in [
             (None, vouched(ours(1), ours(3))),
             (Some(ours(2)), vouched(ours(1), ours(3))),
@@ -1580,11 +1816,16 @@ mod tests {
 
     #[test]
     fn invalid_names_leave_the_output_untouched() {
-
         let mut out = std::vec::Vec::new();
-        let answer = Answer::Vouched { since: Place { instance: 1, seq: 1 }, place: Place { instance: 1, seq: 2 } };
+        let answer = Answer::Vouched {
+            since: Place { instance: 1, seq: 1 },
+            place: Place { instance: 1, seq: 2 },
+        };
         for name in ["", "/a", "a/", "a//b", "./a", "a/..", "a\0b", "a\\b", "C:/a", "z:a"] {
-            assert!(matches!(helper::encode_answer(&mut out, answer, at_of(7), &["ok", name]), Err(helper::WireError::Field(_))));
+            assert!(matches!(
+                helper::encode_answer(&mut out, answer, at_of(7), &["ok", name]),
+                Err(helper::WireError::Field(_))
+            ));
             assert!(out.is_empty());
         }
     }
@@ -1592,9 +1833,9 @@ mod tests {
     /// The frames round-trip, and a frame of another form is refused whole.
     #[test]
     fn the_frames_round_trip_and_another_form_is_refused() -> Result<(), helper::WireError> {
-
         // A refusal with no place must omit both the instance and journal.
-        let malformed: [&[u8]; 2] = [&[0x88, 1, 3, 1, 0, 0, 9, 0, 0x40], &[0x88, 1, 3, 1, 0, 0, 0, 0, 0x41, 7]];
+        let malformed: [&[u8]; 2] =
+            [&[0x88, 1, 3, 1, 0, 0, 9, 0, 0x40], &[0x88, 1, 3, 1, 0, 0, 0, 0, 0x41, 7]];
         for body in malformed {
             assert!(matches!(helper::decode_answer(body), Err(helper::WireError::Field(_))));
         }
@@ -1610,16 +1851,30 @@ mod tests {
         let place = Place { instance: 9, seq: 4 };
         let since = Place { instance: 9, seq: 2 };
         out.clear();
-        helper::encode_answer(&mut out, Answer::CannotVouch { why: CannotVouch::NoPlace, place: Some(place) }, at_of(76), &[])?;
+        helper::encode_answer(
+            &mut out,
+            Answer::CannotVouch { why: CannotVouch::NoPlace, place: Some(place) },
+            at_of(76),
+            &[],
+        )?;
         let len = length(&out)?;
         {
-            let refused = AskAnswer::CannotVouch { why: CannotVouch::NoPlace, place: Some(place), journal: at_of(76) };
+            let refused = AskAnswer::CannotVouch {
+                why: CannotVouch::NoPlace,
+                place: Some(place),
+                journal: at_of(76),
+            };
             let (answer, names) = helper::decode_answer(&out[4..4 + len])?;
             assert_eq!(answer, refused);
             assert!(names.is_empty());
         }
         out.clear();
-        helper::encode_answer(&mut out, Answer::Vouched { since, place }, at_of(77), &["a", "c/d"])?;
+        helper::encode_answer(
+            &mut out,
+            Answer::Vouched { since, place },
+            at_of(77),
+            &["a", "c/d"],
+        )?;
         let len = length(&out)?;
         {
             // The names borrow the frame's bytes.

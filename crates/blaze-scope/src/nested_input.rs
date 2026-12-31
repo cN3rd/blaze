@@ -14,8 +14,8 @@
 
 use core::fmt;
 
-use blaze_expand::{Delim, TokenKind, TokenStream};
 use crate::resolve::ScopeStorage;
+use blaze_expand::{Delim, TokenKind, TokenStream};
 
 use crate::expansion_origins::offset_in;
 use alloc::vec::Vec;
@@ -93,13 +93,27 @@ impl fmt::Display for NestedInputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let what = "a call written in an expansion takes its input as that expansion's tokens";
         match self {
-            NestedInputError::NotInText => write!(f, "{what}: its input is not a slice of the expansion's text"),
-            NestedInputError::NoOpen { at } => write!(f, "{what}: no token of the expansion opens the input at byte {at}"),
-            NestedInputError::NotADelimiter { token } => write!(f, "{what}: token {token} before the input is no open delimiter"),
-            NestedInputError::Unclosed { token } => write!(f, "{what}: the group opened at token {token} is not closed"),
-            NestedInputError::Empty { start, end } => write!(f, "{what}: bytes {start}..{end} of the expansion hold no token"),
-            NestedInputError::Unbalanced { token } => write!(f, "{what}: its tokens do not pair their delimiters at token {token}"),
-            NestedInputError::TooLarge => write!(f, "{what}: the expansion is past what its tables index"),
+            NestedInputError::NotInText => {
+                write!(f, "{what}: its input is not a slice of the expansion's text")
+            }
+            NestedInputError::NoOpen { at } => {
+                write!(f, "{what}: no token of the expansion opens the input at byte {at}")
+            }
+            NestedInputError::NotADelimiter { token } => {
+                write!(f, "{what}: token {token} before the input is no open delimiter")
+            }
+            NestedInputError::Unclosed { token } => {
+                write!(f, "{what}: the group opened at token {token} is not closed")
+            }
+            NestedInputError::Empty { start, end } => {
+                write!(f, "{what}: bytes {start}..{end} of the expansion hold no token")
+            }
+            NestedInputError::Unbalanced { token } => {
+                write!(f, "{what}: its tokens do not pair their delimiters at token {token}")
+            }
+            NestedInputError::TooLarge => {
+                write!(f, "{what}: the expansion is past what its tables index")
+            }
         }
     }
 }
@@ -109,8 +123,14 @@ impl core::error::Error for NestedInputError {}
 pub(crate) fn visible_open(stream: &TokenStream, at: usize) -> bool {
     match stream.tokens().get(at).map(|t| t.kind) {
         Some(TokenKind::Open(Delim::Paren | Delim::Brace | Delim::Bracket)) => true,
-        Some(TokenKind::Open(Delim::Invisible) | TokenKind::Close(_) | TokenKind::Ident { .. }
-            | TokenKind::Punct { .. } | TokenKind::Literal { .. }) | None => false,
+        Some(
+            TokenKind::Open(Delim::Invisible)
+            | TokenKind::Close(_)
+            | TokenKind::Ident { .. }
+            | TokenKind::Punct { .. }
+            | TokenKind::Literal { .. },
+        )
+        | None => false,
     }
 }
 
@@ -118,18 +138,27 @@ impl<'t> ExpansionTokens<'t> {
     /// The tokens of the input `input` (a slice of [`ExpansionTokens::text`]) cut as `cut`.
     pub fn input(&self, input: &str, cut: InputCut) -> Result<InputTokens<'t>, NestedInputError> {
         let at = offset_in(self.text, input).ok_or(NestedInputError::NotInText)?;
-        let end = at.checked_add(u32::try_from(input.len()).map_err(|_| NestedInputError::TooLarge)?).ok_or(NestedInputError::TooLarge)?;
+        let end = at
+            .checked_add(u32::try_from(input.len()).map_err(|_| NestedInputError::TooLarge)?)
+            .ok_or(NestedInputError::TooLarge)?;
         let (start, stop) = match cut {
             InputCut::Inside => {
                 // `inside` takes the text after the open delimiter's one byte: the piece placed
                 // last before `at` ends there and is that delimiter.
                 let before = self.places.partition_point(|p| p.0 < at);
-                let open = before.checked_sub(1).and_then(|i| self.places.get(i)).filter(|p| p.1 == at).ok_or(NestedInputError::NoOpen { at })?;
+                let open = before
+                    .checked_sub(1)
+                    .and_then(|i| self.places.get(i))
+                    .filter(|p| p.1 == at)
+                    .ok_or(NestedInputError::NoOpen { at })?;
                 let open = open.2;
                 if !visible_open(self.stream, open as usize) {
                     return Err(NestedInputError::NotADelimiter { token: open });
                 }
-                let close = self.stream.close_of(open as usize).ok_or(NestedInputError::Unclosed { token: open })?;
+                let close = self
+                    .stream
+                    .close_of(open as usize)
+                    .ok_or(NestedInputError::Unclosed { token: open })?;
                 let close = u32::try_from(close).map_err(|_| NestedInputError::TooLarge)?;
                 (open.checked_add(1).ok_or(NestedInputError::TooLarge)?, close)
             }
@@ -181,7 +210,12 @@ impl<'t> ExpansionTokens<'t> {
     /// "no `assert` in `crate`" in every tempo member asserting (2026-11-17 g105938, 27 names).
     /// The Reference, "Macros By Example", "Hygiene": `$crate` names the crate of the macro that
     /// wrote it wherever its tokens end up.
-    pub fn moved(&self, text: &'t str, copies: &[crate::crate_roots::Copied], alloc: &'t ScopeStorage<'t>) -> ExpansionTokens<'t> {
+    pub fn moved(
+        &self,
+        text: &'t str,
+        copies: &[crate::crate_roots::Copied],
+        alloc: &'t ScopeStorage<'t>,
+    ) -> ExpansionTokens<'t> {
         let mut places = Vec::new();
         for copy in copies {
             let end = copy.from.saturating_add(copy.len);
@@ -208,7 +242,11 @@ impl<'t> ExpansionTokens<'t> {
 /// group writes no text, so the item's bytes cannot say whether it is inside): an unmatched
 /// close widens back to its invisible open, an unclosed invisible open forward to its close.
 /// A visible delimiter that does not pair is refused. Bounded by the stream's length.
-fn balanced(stream: &TokenStream, mut lo: u32, mut hi: u32) -> Result<(u32, u32), NestedInputError> {
+fn balanced(
+    stream: &TokenStream,
+    mut lo: u32,
+    mut hi: u32,
+) -> Result<(u32, u32), NestedInputError> {
     let tokens = stream.tokens();
     if (hi as usize) > tokens.len() {
         return Err(NestedInputError::TooLarge);
@@ -253,7 +291,9 @@ impl<'t> InputTokens<'t> {
 
     /// The input as a stream of its own in `alloc`, each token's context imported.
     pub fn copy_in(&self) -> Result<TokenStream, blaze_expand::StreamError> {
-        let range = self.range().ok_or(blaze_expand::StreamError::TooLarge { table: blaze_expand::Table::Tokens })?;
+        let range = self
+            .range()
+            .ok_or(blaze_expand::StreamError::TooLarge { table: blaze_expand::Table::Tokens })?;
         self.of.stream.copy(range)
     }
 
@@ -279,6 +319,9 @@ fn malformed_public_token_coordinates_are_refused_before_copying() {
     let of = ExpansionTokens { stream: &stream, text, places: &[(0, 1, u32::MAX)], words: &[] };
     assert!(matches!(of.input(text, InputCut::Whole), Err(NestedInputError::TooLarge)));
     let input = InputTokens { of, start: 0, end: u32::MAX, base: 0 };
-    assert!(matches!(input.copy_in(), Err(blaze_expand::StreamError::TooLarge { table: blaze_expand::Table::Tokens })));
+    assert!(matches!(
+        input.copy_in(),
+        Err(blaze_expand::StreamError::TooLarge { table: blaze_expand::Table::Tokens })
+    ));
     assert!(input.written().is_empty());
 }

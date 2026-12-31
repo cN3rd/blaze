@@ -472,7 +472,10 @@ impl<'t> Lexer<'t> {
         loop {
             match self.next()? {
                 None => {
-                    return Err(ImpliedRefused::Unclosed { what: "bracket", line: self.line(open) });
+                    return Err(ImpliedRefused::Unclosed {
+                        what: "bracket",
+                        line: self.line(open),
+                    });
                 }
                 Some((Tok::Open(_), _)) => depth += 1,
                 Some((Tok::Close(_), at)) => {
@@ -1118,7 +1121,9 @@ fn scan_file<'t>(
                                 Some(p)
                             }
                             (None, _) | (Some(_), _) => {
-                                return Err(ImpliedRefused::ModulePath { line: rest.line(at_rest) });
+                                return Err(ImpliedRefused::ModulePath {
+                                    line: rest.line(at_rest),
+                                });
                             }
                         }
                     }

@@ -23,7 +23,10 @@ use crate::tys::Tys;
 /// its principal trait: `first(preds)` is the kind of the object's first predicate (`None` for
 /// an empty list), read from whichever arena `k` came from (the solver's terms, or an impl
 /// header's portable nodes). An object with no principal (`dyn Send`) is `Dynamic(Def(0))`.
-pub fn shape_with_principal(k: TyKind, first: impl FnOnce(List) -> Option<TyKind>) -> Option<Shape> {
+pub fn shape_with_principal(
+    k: TyKind,
+    first: impl FnOnce(List) -> Option<TyKind>,
+) -> Option<Shape> {
     if let TyKind::Dynamic(preds, _) = k {
         if let Some(TyKind::ExTrait(d, _)) = first(preds) {
             return Some(Shape::Dynamic(d));

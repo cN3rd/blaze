@@ -2,7 +2,6 @@
 //! Edits that overlap are refused, never merged or dropped: two fixes that touch one byte are a
 //! choice for a person.
 
-
 use crate::{Findings, Span};
 
 /// Why a set of edits could not be applied.
@@ -42,7 +41,8 @@ fn apply_edits(text: &str, edits: &[(Span, &str)]) -> Result<String, FixError> {
     for pair in order.windows(2) {
         let (first, second) = (edits[pair[0]].0, edits[pair[1]].0);
         // Touching ends are apart, unless both are one point (two insertions there).
-        let apart = first.end < second.start || (first.end == second.start && !(first.is_empty() && second.is_empty()));
+        let apart = first.end < second.start
+            || (first.end == second.start && !(first.is_empty() && second.is_empty()));
         if !apart {
             drop(order);
             return Err(FixError::Overlap { first, second });

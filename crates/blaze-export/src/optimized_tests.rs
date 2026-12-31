@@ -3,6 +3,8 @@
 //! record whose calls are `Branch26` placed with direct `bl`s and one stub for a C name; a poll
 //! removed with its page left unbound.
 
+use crate::tests::{TestBytes, guard_bytes};
+use alloc::vec::Vec as CapVec;
 use blaze_code::a64::{adrp_ldr_target, bl_target, branch_target, read32};
 use blaze_code::record::{Space, Symbol, Target};
 #[cfg(feature = "native")]
@@ -10,34 +12,35 @@ use blaze_native::Platform as NativePlatform;
 #[cfg(feature = "native")]
 use blaze_native::descriptor::{self, Descriptor, MAGIC};
 #[cfg(feature = "native")]
-use blaze_native::image::{Addr56, FixTo as NativeFixTo, Fixup as NativeFixup, Image, Import as NativeImport, Placed, Region, TlsReloc};
+use blaze_native::image::{
+    Addr56, FixTo as NativeFixTo, Fixup as NativeFixup, Image, Import as NativeImport, Placed,
+    Region, TlsReloc,
+};
 #[cfg(feature = "native")]
 use blaze_native::layout::Layout;
-use alloc::vec::Vec as CapVec;
-use crate::tests::{TestBytes, guard_bytes};
 use blaze_sim::Config;
 use blaze_tier::record::{
-    BasicDeclares, Emitted, FormError, LoopHeader, Poll, RecordBytes, Reloc, RelocKind, declare, encoded,
-    read, seal,
+    BasicDeclares, Emitted, FormError, LoopHeader, Poll, RecordBytes, Reloc, RelocKind, declare,
+    encoded, read, seal,
 };
 
 use crate::check::{self, CheckError};
+use crate::elf;
 use crate::error::ExportError;
-use crate::icf;
 use crate::export::{
     DeltaResult, export_records, export_records_par, export_records_par_macho_delta,
     export_records_par_with_slots,
 };
+use crate::icf;
 use crate::input::{
     Data, DataPlace, DataWord, Entry, Panic, Platform, Profile, RecordFunction, RecordsProgramIn,
     Tier, TlsRuntime,
 };
 use crate::layout::{Member, lay_out};
 use crate::macho;
-use crate::par::SequentialExportRunner;
-use crate::elf;
 #[cfg(feature = "native")]
 use crate::native_so;
+use crate::par::SequentialExportRunner;
 use crate::tests::ThreadExportRunner;
 
 const STP: u32 = 0xA9BF_7BFD;
@@ -69,18 +72,46 @@ fn func(name: &str) -> Target {
 }
 
 /// A sealed, encoded `bzcode10` record with GOT `adrp`+`ldr` pairs (as the fast tier emits).
-fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)]) -> Result<RecordBytes, FormError> {
+fn rec(
+    code: &[u32],
+    sites: &[(u32, Target)],
+    outside: &[(u32, &str)],
+) -> Result<RecordBytes, FormError> {
     let mut e = Emitted::new();
     code_of(&mut e, code);
     for &(at, target) in sites {
         let index = e.target(target);
-        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+        e.relocs.push(Reloc {
+            at,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: index,
+            addend: 0,
+        });
+        e.relocs.push(Reloc {
+            at: at + 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: index,
+            addend: 0,
+        });
     }
     for &(at, name) in outside {
         let index = e.outside(name);
-        e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-        e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+        e.relocs.push(Reloc {
+            at,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: index,
+            addend: 0,
+        });
+        e.relocs.push(Reloc {
+            at: at + 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: index,
+            addend: 0,
+        });
     }
     sealed(e)
 }
@@ -128,12 +159,24 @@ fn records_prog<'r>(
 }
 
 /// Exports `bzcode10` records both sequentially and in parallel, checking byte-for-byte determinism.
-fn export_seq_and_par(named: &[(&str, &[u8])], data: &[Data<'_>], platform: Platform) -> crate::TestResult<(TestBytes, TestBytes)> {
+fn export_seq_and_par(
+    named: &[(&str, &[u8])],
+    data: &[Data<'_>],
+    platform: Platform,
+) -> crate::TestResult<(TestBytes, TestBytes)> {
     let mut v2s = CapVec::new();
     for &(name, bytes) in named {
         v2s.push(RecordFunction { symbol: sym(name), record: read(bytes)?, tier: Tier::Fast });
     }
-    let program = records_prog("tiny", &v2s, data, Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
+    let program = records_prog(
+        "tiny",
+        &v2s,
+        data,
+        Entry::CMain { main: sym("main") },
+        Panic::Unwind,
+        None,
+        None,
+    );
     let mut seq = guard_bytes(CapVec::new());
     ({ export_records(&program, platform, &mut seq) })?;
     let mut par = guard_bytes(CapVec::new());
@@ -167,8 +210,22 @@ fn optimized_equals_export_for_converted_records() -> crate::TestResult {
     let table = [0u8; 8];
     let words = [DataWord { at: 0, target: Some(func("main")), addend: 0 }];
     let data = [
-        Data { target: st, bytes: &answer, align: 8, words: &[], outside: &[], place: DataPlace::ReadOnly },
-        Data { target: vt, bytes: &table, align: 8, words: &words, outside: &[], place: DataPlace::ReadOnly },
+        Data {
+            target: st,
+            bytes: &answer,
+            align: 8,
+            words: &[],
+            outside: &[],
+            place: DataPlace::ReadOnly,
+        },
+        Data {
+            target: vt,
+            bytes: &table,
+            align: 8,
+            words: &words,
+            outside: &[],
+            place: DataPlace::ReadOnly,
+        },
     ];
     let (e, f) = export_seq_and_par(&[("main", reader.as_slice())], &data, Platform::MacosArm64)?;
     assert_eq!(&e[..], &f[..], "the Mach-O files with data differ");
@@ -186,8 +243,20 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     code_of(&mut m, &[STP, MOV_FP, BL_0, BL_0, LDP, RET]);
     m.targets.push(func("second"));
     m.targets.push(Target { space: Space::Outside, symbol: sym("exit") });
-    m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::Branch26, target: 0, addend: 0 });
-    m.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Branch26, target: 1, addend: 0 });
+    m.relocs.push(Reloc {
+        at: 8,
+        in_relro: false,
+        kind: RelocKind::Branch26,
+        target: 0,
+        addend: 0,
+    });
+    m.relocs.push(Reloc {
+        at: 12,
+        in_relro: false,
+        kind: RelocKind::Branch26,
+        target: 1,
+        addend: 0,
+    });
     m.text.extend_from_slice(b"exit");
     m.names.push((sym("exit"), 0, 4));
     let main = sealed(m)?;
@@ -196,10 +265,20 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     let second = sealed(s)?;
     let members = [
         Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) },
-        Member { symbol: sym("second"), record: read(second.as_slice())?, tier: Some(Tier::Optimized) },
+        Member {
+            symbol: sym("second"),
+            record: read(second.as_slice())?,
+            tier: Some(Tier::Optimized),
+        },
     ];
     let laid = lay_out(&members, &[], sym("main"), None, macho::plan(), 0)?;
-    let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).map(|p| p.at).ok_or("missing placed function");
+    let home = |name: &str| {
+        laid.placed
+            .iter()
+            .find(|p| p.symbol == sym(name))
+            .map(|p| p.at)
+            .ok_or("missing placed function")
+    };
     let (mh, sh) = (home("main")?, home("second")?);
     let at = |pc: u64| read32(&laid.text, pc - laid.text_at);
     assert_eq!(bl_target(at(mh + 8), mh + 8), Some(sh));
@@ -211,10 +290,26 @@ fn branch_calls_are_direct_and_c_names_get_one_stub() -> crate::TestResult {
     assert_eq!(laid.imports[0].name, "exit");
 
     let fs = [
-        RecordFunction { symbol: sym("main"), record: read(main.as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: sym("second"), record: read(second.as_slice())?, tier: Tier::Optimized },
+        RecordFunction {
+            symbol: sym("main"),
+            record: read(main.as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: sym("second"),
+            record: read(second.as_slice())?,
+            tier: Tier::Optimized,
+        },
     ];
-    let program = records_prog("tiny", &fs, &[], Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
+    let program = records_prog(
+        "tiny",
+        &fs,
+        &[],
+        Entry::CMain { main: sym("main") },
+        Panic::Unwind,
+        None,
+        None,
+    );
     let mut file = guard_bytes(CapVec::new());
     let summary = { export_records(&program, Platform::MacosArm64, &mut file) }?;
     assert_eq!((summary.optimized, summary.fast), (2, 0));
@@ -239,13 +334,23 @@ fn polls_are_removed_and_their_page_is_not_bound() -> crate::TestResult {
     code_of(&mut m, &[MOV_W0_42, ADRP_X16, LDR_XZR_X16, RET]);
     m.targets.push(Target { space: Space::Outside, symbol: sym("blaze_poll_page") });
     m.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::Page21, target: 0, addend: 0 });
-    m.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::PageOff12 { scale: 3 }, target: 0, addend: 0 });
+    m.relocs.push(Reloc {
+        at: 8,
+        in_relro: false,
+        kind: RelocKind::PageOff12 { scale: 3 },
+        target: 0,
+        addend: 0,
+    });
     m.loops.push(LoopHeader { at: 0, first: 0, count: 0 });
     m.polls.push(Poll { at: 4, header: 0 });
     m.text.extend_from_slice(b"blaze_poll_page");
     m.names.push((sym("blaze_poll_page"), 0, 15));
     let main = sealed(m)?;
-    let members = [Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) }];
+    let members = [Member {
+        symbol: sym("main"),
+        record: read(main.as_slice())?,
+        tier: Some(Tier::Optimized),
+    }];
     let laid = lay_out(&members, &[], sym("main"), None, macho::plan(), 0)?;
     let at = |pc: u64| read32(&laid.text, pc - laid.text_at);
     assert_eq!((at(laid.entry + 4), at(laid.entry + 8)), (NOP, NOP));
@@ -270,8 +375,20 @@ fn optimized_equals_export_with_rust_tls() -> crate::TestResult {
         let i_init = e.target(tls_init);
         let i_zero = e.target(tls_zero);
         for (at, target) in [(0u32, i_desc), (8, i_init), (16, i_zero)] {
-            e.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-            e.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+            e.relocs.push(Reloc {
+                at,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target,
+                addend: 0,
+            });
+            e.relocs.push(Reloc {
+                at: at + 4,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target,
+                addend: 0,
+            });
         }
         e.words.push(blaze_code::record::Word { at: 0, target: i_init, addend: 3 });
         sealed(e)?
@@ -279,22 +396,48 @@ fn optimized_equals_export_with_rust_tls() -> crate::TestResult {
     let ender_v2 = rec(&[RET], &[], &[])?;
     let init_bytes = 40u64.to_le_bytes();
     let data = [
-        Data { target: tls_init, bytes: &init_bytes, align: 8, words: &[], outside: &[], place: DataPlace::ReadOnly },
-        Data { target: tls_zero, bytes: &[], align: 16, words: &[], outside: &[], place: DataPlace::Zeroed { len: 16 } },
+        Data {
+            target: tls_init,
+            bytes: &init_bytes,
+            align: 8,
+            words: &[],
+            outside: &[],
+            place: DataPlace::ReadOnly,
+        },
+        Data {
+            target: tls_zero,
+            bytes: &[],
+            align: 16,
+            words: &[],
+            outside: &[],
+            place: DataPlace::Zeroed { len: 16 },
+        },
     ];
     let tls = Some(TlsRuntime { descriptor: desc_sym, ender: ender_sym });
     let v2_funcs = [
         RecordFunction { symbol: sym("main"), record: read(main_v2.as_slice())?, tier: Tier::Fast },
         RecordFunction { symbol: ender_sym, record: read(ender_v2.as_slice())?, tier: Tier::Fast },
     ];
-    let prog_v2 = records_prog("tls-opt", &v2_funcs, &data, Entry::CMain { main: sym("main") }, Panic::Unwind, tls, None);
+    let prog_v2 = records_prog(
+        "tls-opt",
+        &v2_funcs,
+        &data,
+        Entry::CMain { main: sym("main") },
+        Panic::Unwind,
+        tls,
+        None,
+    );
     let runner = ThreadExportRunner::new_forced(4);
     for platform in [Platform::MacosArm64, Platform::LinuxArm64] {
         let mut a = guard_bytes(CapVec::new());
         let mut b = guard_bytes(CapVec::new());
         ({ export_records(&prog_v2, platform, &mut a) })?;
         ({ export_records_par(&prog_v2, platform, &mut b, &runner) })?;
-        assert_eq!(&a[..], &b[..], "export_records and export_records_par must match byte-for-byte with Rust TLS on {platform:?}");
+        assert_eq!(
+            &a[..],
+            &b[..],
+            "export_records and export_records_par must match byte-for-byte with Rust TLS on {platform:?}"
+        );
         match platform {
             Platform::MacosArm64 => {
                 let facts = check::macho(&b)?;
@@ -318,9 +461,11 @@ fn optimized_equals_export_with_rust_tls() -> crate::TestResult {
 /// patches the `b` tail-call displacement to `hot_c`'s exact address in valid Mach-O & ELF outputs.
 #[test]
 fn hot_partition_and_tail_call_branch26() -> crate::TestResult {
-
     // `main` (cold entry) calls `hot_a` and `cold_err`.
-    let main = icf_branches(&[STP, MOV_FP, BL_0, BL_0, LDP, RET], &[(8, func("hot_a")), (12, func("cold_err"))])?;
+    let main = icf_branches(
+        &[STP, MOV_FP, BL_0, BL_0, LDP, RET],
+        &[(8, func("hot_a")), (12, func("cold_err"))],
+    )?;
 
     // `hot_a` tail-calls `hot_c` via direct `b` (`Branch26`).
     let hot_a = icf_branches(&[B_0], &[(0, func("hot_c"))])?;
@@ -330,15 +475,33 @@ fn hot_partition_and_tail_call_branch26() -> crate::TestResult {
 
     let members = [
         Member { symbol: sym("main"), record: read(main.as_slice())?, tier: Some(Tier::Optimized) },
-        Member { symbol: sym("hot_a"), record: read(hot_a.as_slice())?, tier: Some(Tier::Optimized) },
-        Member { symbol: sym("hot_b"), record: read(hot_b.as_slice())?, tier: Some(Tier::Optimized) },
-        Member { symbol: sym("hot_c"), record: read(hot_c.as_slice())?, tier: Some(Tier::Optimized) },
-        Member { symbol: sym("cold_err"), record: read(cold_err.as_slice())?, tier: Some(Tier::Optimized) },
+        Member {
+            symbol: sym("hot_a"),
+            record: read(hot_a.as_slice())?,
+            tier: Some(Tier::Optimized),
+        },
+        Member {
+            symbol: sym("hot_b"),
+            record: read(hot_b.as_slice())?,
+            tier: Some(Tier::Optimized),
+        },
+        Member {
+            symbol: sym("hot_c"),
+            record: read(hot_c.as_slice())?,
+            tier: Some(Tier::Optimized),
+        },
+        Member {
+            symbol: sym("cold_err"),
+            record: read(cold_err.as_slice())?,
+            tier: Some(Tier::Optimized),
+        },
     ];
     let hot = [sym("hot_a"), sym("hot_b"), sym("hot_c")];
     let profile = Profile { digest: [0x5A; 32], hot: &hot };
     let laid = lay_out(&members, &[], sym("main"), Some(profile), macho::plan(), 0)?;
-    let [_, _, _, cold1, cold2] = laid.placed.as_slice() else { return Err("expected five placements".into()) };
+    let [_, _, _, cold1, cold2] = laid.placed.as_slice() else {
+        return Err("expected five placements".into());
+    };
     assert!(cold1.symbol == sym("main") || cold1.symbol == sym("cold_err"));
     assert!(cold2.symbol == sym("main") || cold2.symbol == sym("cold_err"));
 
@@ -351,13 +514,41 @@ fn hot_partition_and_tail_call_branch26() -> crate::TestResult {
 
     // Export both Mach-O and ELF images with this PGO profile and check both!
     let fs = [
-        RecordFunction { symbol: sym("main"), record: read(main.as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: sym("hot_a"), record: read(hot_a.as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: sym("hot_b"), record: read(hot_b.as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: sym("hot_c"), record: read(hot_c.as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: sym("cold_err"), record: read(cold_err.as_slice())?, tier: Tier::Optimized },
+        RecordFunction {
+            symbol: sym("main"),
+            record: read(main.as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: sym("hot_a"),
+            record: read(hot_a.as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: sym("hot_b"),
+            record: read(hot_b.as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: sym("hot_c"),
+            record: read(hot_c.as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: sym("cold_err"),
+            record: read(cold_err.as_slice())?,
+            tier: Tier::Optimized,
+        },
     ];
-    let program = records_prog("pgo_c3", &fs, &[], Entry::CMain { main: sym("main") }, Panic::Abort, None, Some(profile));
+    let program = records_prog(
+        "pgo_c3",
+        &fs,
+        &[],
+        Entry::CMain { main: sym("main") },
+        Panic::Abort,
+        None,
+        Some(profile),
+    );
     let mut macho_out = guard_bytes(CapVec::new());
     ({ export_records(&program, Platform::MacosArm64, &mut macho_out) })?;
     check::macho(&macho_out)?;
@@ -368,7 +559,8 @@ fn hot_partition_and_tail_call_branch26() -> crate::TestResult {
     // Verify `export_records_par_with_slots` + `export_records_par_macho_delta` works natively on `Branch26` records!
     let mut base_out = guard_bytes(CapVec::new());
     let runner = ThreadExportRunner::new_forced(2);
-    let (_, _, slots) = { export_records_par_with_slots(&program, Platform::MacosArm64, &mut base_out, &runner) }?;
+    let (_, _, slots) =
+        { export_records_par_with_slots(&program, Platform::MacosArm64, &mut base_out, &runner) }?;
     let slots = slots.ok_or("missing macOS slot table")?;
     assert_eq!(base_out.as_slice(), macho_out.as_slice());
     let hot_c_new_bytes = rec(&[MOV_W0_42, RET], &[], &[])?;
@@ -384,7 +576,9 @@ fn hot_partition_and_tail_call_branch26() -> crate::TestResult {
         DeltaResult::Patched { bytes, .. } => {
             check::macho(&guard_bytes(bytes))?;
         }
-        DeltaResult::RequiresFullLink(why) => panic!("expected bzcode10 delta patch to succeed, got {why}"),
+        DeltaResult::RequiresFullLink(why) => {
+            panic!("expected bzcode10 delta patch to succeed, got {why}")
+        }
     }
     Ok(())
 }
@@ -410,9 +604,11 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
         0x55, // 0: push rbp
         0x48, 0x89, 0xE5, // 1: mov rbp, rsp
         0xE8, 0, 0, 0, 0, // 4: call helper (Pc32 disp at 5)
-        0xFF, 0x15, 0, 0, 0, 0, // 9: call [rip + tail_fn@GOTPCREL] (GotPc32 disp at 11 -> relax 90 E8)
-        0x48, 0x8B, 0x05, 0, 0, 0, 0, // 15: mov rax, [rip + ANSWER@GOTPCREL] (GotPc32 disp at 18 -> relax 48 8D)
-        0xE8, 0, 0, 0, 0, // 22: call exit (Pc32 disp at 23 -> PLT stub)
+        0xFF, 0x15, 0, 0, 0,
+        0, // 9: call [rip + tail_fn@GOTPCREL] (GotPc32 disp at 11 -> relax 90 E8)
+        0x48, 0x8B, 0x05, 0, 0, 0,
+        0, // 15: mov rax, [rip + ANSWER@GOTPCREL] (GotPc32 disp at 18 -> relax 48 8D)
+        0xE8, 0, 0, 0, 0,    // 22: call exit (Pc32 disp at 23 -> PLT stub)
         0x5D, // 27: pop rbp
         0xC3, // 28: ret
     ]);
@@ -421,8 +617,20 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     m.targets.push(st);
     m.targets.push(ext_exit);
     m.relocs.push(Reloc { at: 5, in_relro: false, kind: RelocKind::Pc32, target: 0, addend: -4 });
-    m.relocs.push(Reloc { at: 11, in_relro: false, kind: RelocKind::GotPc32, target: 1, addend: -4 });
-    m.relocs.push(Reloc { at: 18, in_relro: false, kind: RelocKind::GotPc32, target: 2, addend: -4 });
+    m.relocs.push(Reloc {
+        at: 11,
+        in_relro: false,
+        kind: RelocKind::GotPc32,
+        target: 1,
+        addend: -4,
+    });
+    m.relocs.push(Reloc {
+        at: 18,
+        in_relro: false,
+        kind: RelocKind::GotPc32,
+        target: 2,
+        addend: -4,
+    });
     m.relocs.push(Reloc { at: 23, in_relro: false, kind: RelocKind::Pc32, target: 3, addend: -4 });
     m.text.extend_from_slice(b"exit");
     m.names.push((sym("exit"), 0, 4));
@@ -436,7 +644,13 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     let mut tf = Emitted::new();
     tf.code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]); // jmp [rip + helper@GOTPCREL] -> relax 90 E9
     tf.targets.push(func("helper"));
-    tf.relocs.push(Reloc { at: 2, in_relro: false, kind: RelocKind::GotPc32, target: 0, addend: -4 });
+    tf.relocs.push(Reloc {
+        at: 2,
+        in_relro: false,
+        kind: RelocKind::GotPc32,
+        target: 0,
+        addend: -4,
+    });
     let tail_rec = sealed(tf)?;
 
     let answer_bytes = 42u64.to_le_bytes();
@@ -447,17 +661,49 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     ];
     let vt_outside = [(sym("stdout"), "stdout")];
     let data = [
-        Data { target: st, bytes: &answer_bytes, align: 8, words: &[], outside: &[], place: DataPlace::ReadOnly },
-        Data { target: vt, bytes: &vtable_bytes, align: 8, words: &vt_words, outside: &vt_outside, place: DataPlace::ReadOnly },
+        Data {
+            target: st,
+            bytes: &answer_bytes,
+            align: 8,
+            words: &[],
+            outside: &[],
+            place: DataPlace::ReadOnly,
+        },
+        Data {
+            target: vt,
+            bytes: &vtable_bytes,
+            align: 8,
+            words: &vt_words,
+            outside: &vt_outside,
+            place: DataPlace::ReadOnly,
+        },
     ];
 
     let members = [
-        Member { symbol: sym("main"), record: read(main_rec.as_slice())?, tier: Some(Tier::Optimized) },
-        Member { symbol: sym("helper"), record: read(helper_rec.as_slice())?, tier: Some(Tier::Optimized) },
-        Member { symbol: sym("tail_fn"), record: read(tail_rec.as_slice())?, tier: Some(Tier::Optimized) },
+        Member {
+            symbol: sym("main"),
+            record: read(main_rec.as_slice())?,
+            tier: Some(Tier::Optimized),
+        },
+        Member {
+            symbol: sym("helper"),
+            record: read(helper_rec.as_slice())?,
+            tier: Some(Tier::Optimized),
+        },
+        Member {
+            symbol: sym("tail_fn"),
+            record: read(tail_rec.as_slice())?,
+            tier: Some(Tier::Optimized),
+        },
     ];
     let laid = lay_out(&members, &data, sym("main"), None, elf::plan_x86_64(), 0)?;
-    let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).map(|p| p.at).ok_or("missing placed function");
+    let home = |name: &str| {
+        laid.placed
+            .iter()
+            .find(|p| p.symbol == sym(name))
+            .map(|p| p.at)
+            .ok_or("missing placed function")
+    };
     let (mh, hh, th) = (home("main")?, home("helper")?, home("tail_fn")?);
     let ans_at = laid.data_home(st).ok_or("missing static data")?;
     let rip_target = |disp_pc: u64| -> crate::TestResult<u64> {
@@ -469,31 +715,68 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     // Verify direct call, relaxed call, relaxed mov->lea, relaxed tail jmp, and PLT stub.
     assert_eq!(rip_target(mh + 5)?, hh, "direct Pc32 call must reach helper");
     let call_relax_off = usize::try_from(mh + 9 - laid.text_at)?;
-    assert_eq!(&laid.text[call_relax_off..call_relax_off + 2], &[0x90, 0xE8], "GotPc32 call relaxed to nop+call rel32");
+    assert_eq!(
+        &laid.text[call_relax_off..call_relax_off + 2],
+        &[0x90, 0xE8],
+        "GotPc32 call relaxed to nop+call rel32"
+    );
     assert_eq!(rip_target(mh + 11)?, th, "relaxed GotPc32 call must reach tail_fn");
     let mov_relax_off = usize::try_from(mh + 15 - laid.text_at)?;
-    assert_eq!(&laid.text[mov_relax_off..mov_relax_off + 3], &[0x48, 0x8D, 0x05], "GotPc32 mov relaxed to lea");
+    assert_eq!(
+        &laid.text[mov_relax_off..mov_relax_off + 3],
+        &[0x48, 0x8D, 0x05],
+        "GotPc32 mov relaxed to lea"
+    );
     assert_eq!(rip_target(mh + 18)?, ans_at, "relaxed GotPc32 lea must reach ANSWER");
     let tail_relax_off = usize::try_from(th - laid.text_at)?;
-    assert_eq!(&laid.text[tail_relax_off..tail_relax_off + 2], &[0x90, 0xE9], "GotPc32 jmp relaxed to nop+jmp rel32");
+    assert_eq!(
+        &laid.text[tail_relax_off..tail_relax_off + 2],
+        &[0x90, 0xE9],
+        "GotPc32 jmp relaxed to nop+jmp rel32"
+    );
     assert_eq!(rip_target(th + 2)?, hh, "relaxed GotPc32 jmp must reach helper");
 
     let exit_stub = rip_target(mh + 23)?;
     assert_eq!(exit_stub % 16, 0, "x86-64 PLT stub must be 16-byte aligned");
     let stub_off = usize::try_from(exit_stub - laid.text_at)?;
-    assert_eq!(&laid.text[stub_off..stub_off + 2], &[0xFF, 0x25], "x86-64 PLT stub must be jmp [rip+disp32]");
+    assert_eq!(
+        &laid.text[stub_off..stub_off + 2],
+        &[0xFF, 0x25],
+        "x86-64 PLT stub must be jmp [rip+disp32]"
+    );
     let exit_got = rip_target(exit_stub + 2)?;
-    let exit_idx = laid.imports.iter().position(|it| it.name == "exit").ok_or("missing exit import")?;
+    let exit_idx =
+        laid.imports.iter().position(|it| it.name == "exit").ok_or("missing exit import")?;
     assert_eq!(exit_got, laid.got_at + 8 * u64::try_from(exit_idx)?);
 
     // Full ELF64 export: determinism across repeat + reversed input order + parallel runner.
     let fs = [
-        RecordFunction { symbol: sym("main"), record: read(main_rec.as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: sym("helper"), record: read(helper_rec.as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: sym("tail_fn"), record: read(tail_rec.as_slice())?, tier: Tier::Optimized },
+        RecordFunction {
+            symbol: sym("main"),
+            record: read(main_rec.as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: sym("helper"),
+            record: read(helper_rec.as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: sym("tail_fn"),
+            record: read(tail_rec.as_slice())?,
+            tier: Tier::Optimized,
+        },
     ];
     let fs_rev = [fs[2], fs[1], fs[0]];
-    let prog = records_prog("tiny_x64", &fs, &data, Entry::CMain { main: sym("main") }, Panic::Unwind, None, None);
+    let prog = records_prog(
+        "tiny_x64",
+        &fs,
+        &data,
+        Entry::CMain { main: sym("main") },
+        Panic::Unwind,
+        None,
+        None,
+    );
     let prog_rev = RecordsProgramIn { functions: &fs_rev, ..prog };
     let mut out1 = guard_bytes(CapVec::new());
     let mut out2 = guard_bytes(CapVec::new());
@@ -502,14 +785,21 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     let runner = ThreadExportRunner::new_forced(4);
     ({ export_records_par(&prog, Platform::LinuxX86_64, &mut out2, &runner) })?;
     ({ export_records(&prog_rev, Platform::LinuxX86_64, &mut out3) })?;
-    assert_eq!(out1.as_slice(), out2.as_slice(), "x86-64 ELF export must be deterministic across parallel workers");
+    assert_eq!(
+        out1.as_slice(),
+        out2.as_slice(),
+        "x86-64 ELF export must be deterministic across parallel workers"
+    );
     assert_eq!(out1.as_slice(), out3.as_slice(), "x86-64 ELF export must be order-independent");
     assert_eq!(summary.platform, Platform::LinuxX86_64);
 
     let facts = check::elf_x86_64(&out1)?;
     assert_eq!(facts.machine, elf::EM_X86_64);
     assert_eq!(facts.relative, 1, "1 R_X86_64_RELATIVE for vtable->helper");
-    assert_eq!(facts.binds, 4, "4 binds: 3 R_X86_64_GLOB_DAT (__libc_start_main, exit, stdout) + 1 R_X86_64_64 (vtable->stdout)");
+    assert_eq!(
+        facts.binds, 4,
+        "4 binds: 3 R_X86_64_GLOB_DAT (__libc_start_main, exit, stdout) + 1 R_X86_64_64 (vtable->stdout)"
+    );
 
     // Exercise RustMain, LangStart, and Variant II PT_TLS + tls_init on x86-64.
     let mut ls = Emitted::new();
@@ -521,9 +811,21 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
     ender.code.extend_from_slice(&[0xC3]);
     let ender_rec = sealed(ender)?;
     let tls_fs = [
-        RecordFunction { symbol: sym("main"), record: read(helper_rec.as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: sym("lang_start"), record: read(ls_rec.as_slice())?, tier: Tier::Optimized },
-        RecordFunction { symbol: sym("tls_ender"), record: read(ender_rec.as_slice())?, tier: Tier::Optimized },
+        RecordFunction {
+            symbol: sym("main"),
+            record: read(helper_rec.as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: sym("lang_start"),
+            record: read(ls_rec.as_slice())?,
+            tier: Tier::Optimized,
+        },
+        RecordFunction {
+            symbol: sym("tls_ender"),
+            record: read(ender_rec.as_slice())?,
+            tier: Tier::Optimized,
+        },
     ];
     let tls_data = [Data {
         target: Target { space: Space::Tls, symbol: sym("MY_TLS") },
@@ -542,7 +844,11 @@ fn x86_64_elf_export_is_deterministic_and_structurally_valid() -> crate::TestRes
         let p = records_prog("tls_x64", &tls_fs, &tls_data, entry, Panic::Abort, tls_rt, None);
         ({ export_records(&p, Platform::LinuxX86_64, &mut out) })?;
         let f = check::elf_x86_64(&out)?;
-        assert_eq!(f.tls, Some((0, 16, 16)), "x86-64 PT_TLS must reserve 16-byte own+hosted ROOT slots aligned to 16");
+        assert_eq!(
+            f.tls,
+            Some((0, 16, 16)),
+            "x86-64 PT_TLS must reserve 16-byte own+hosted ROOT slots aligned to 16"
+        );
     }
     Ok(())
 }
@@ -553,8 +859,20 @@ fn x86_64_elf_rejects_wrong_interpreter_and_arm_relocations() -> crate::TestResu
     m.is_x86_64 = true;
     m.code.extend_from_slice(&[0x31, 0xC0, 0xC3]); // xor eax, eax; ret
     let main_rec = sealed(m)?;
-    let fs = [RecordFunction { symbol: sym("main"), record: read(main_rec.as_slice())?, tier: Tier::Optimized }];
-    let prog = records_prog("plant_x64", &fs, &[], Entry::CMain { main: sym("main") }, Panic::Abort, None, None);
+    let fs = [RecordFunction {
+        symbol: sym("main"),
+        record: read(main_rec.as_slice())?,
+        tier: Tier::Optimized,
+    }];
+    let prog = records_prog(
+        "plant_x64",
+        &fs,
+        &[],
+        Entry::CMain { main: sym("main") },
+        Panic::Abort,
+        None,
+        None,
+    );
 
     // Baseline clean x86-64 ELF passes.
     let mut clean = guard_bytes(CapVec::new());
@@ -564,19 +882,32 @@ fn x86_64_elf_rejects_wrong_interpreter_and_arm_relocations() -> crate::TestResu
     // Corrupt the PT_INTERP path.
     let mut bad_interp = guard_bytes({ <[_]>::to_vec(&clean) });
     let needle = b"/lib64/ld-linux-x86-64.so.2";
-    let at = bad_interp.windows(needle.len()).position(|w| w == needle).ok_or("missing interpreter in clean x86-64 ELF")?;
+    let at = bad_interp
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .ok_or("missing interpreter in clean x86-64 ELF")?;
     bad_interp[at..at + 6].copy_from_slice(b"/lib32");
     assert!(
-        matches!(check::elf_x86_64(&bad_interp), Err(CheckError::Field { what: "PT_INTERP's dynamic linker path", .. })),
+        matches!(
+            check::elf_x86_64(&bad_interp),
+            Err(CheckError::Field { what: "PT_INTERP's dynamic linker path", .. })
+        ),
         "corrupted PT_INTERP must be caught"
     );
 
     // AArch64 `Branch26` relocation rejected on `Platform::LinuxX86_64`.
     let arm_rec = icf_branches(&[BL_0, RET], &[(0, func("main"))])?;
-    let bad_fs = [RecordFunction { symbol: sym("main"), record: read(arm_rec.as_slice())?, tier: Tier::Optimized }];
+    let bad_fs = [RecordFunction {
+        symbol: sym("main"),
+        record: read(arm_rec.as_slice())?,
+        tier: Tier::Optimized,
+    }];
     let bad_prog = RecordsProgramIn { functions: &bad_fs, ..prog };
     let mut out = guard_bytes(CapVec::new());
-    assert!(matches!({ export_records(&bad_prog, Platform::LinuxX86_64, &mut out) }, Err(ExportError::Place(_))));
+    assert!(matches!(
+        { export_records(&bad_prog, Platform::LinuxX86_64, &mut out) },
+        Err(ExportError::Place(_))
+    ));
     Ok(())
 }
 
@@ -635,8 +966,12 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
         exports.push((b"__blaze_native_v1".as_slice(), data_at));
         let mut fixups = CapVec::new();
         fixups.push(NativeFixup { at: got_at, to: NativeFixTo::Rebase { address, high8: 0 } });
-        fixups.push(NativeFixup { at: got_at + 8, to: NativeFixTo::Import { index: 0, addend: 0 } });
-        fixups.push(NativeFixup { at: data_at + 0x30, to: NativeFixTo::Import { index: 0, addend: 4 } });
+        fixups
+            .push(NativeFixup { at: got_at + 8, to: NativeFixTo::Import { index: 0, addend: 0 } });
+        fixups.push(NativeFixup {
+            at: data_at + 0x30,
+            to: NativeFixTo::Import { index: 0, addend: 4 },
+        });
         let mut tls = CapVec::new();
         tls.push(TlsReloc::TpRel { got_at: got_at + 16, offset: 0 });
 
@@ -664,7 +999,11 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
     let written = { native_so::write(&img, "libx64test.so", &mut so) };
     drop(img);
     assert_eq!(written, Ok(()));
-    assert_eq!(u16::from_le_bytes([so[18], so[19]]), elf::EM_X86_64, "native .so must stamp EM_X86_64");
+    assert_eq!(
+        u16::from_le_bytes([so[18], so[19]]),
+        elf::EM_X86_64,
+        "native .so must stamp EM_X86_64"
+    );
 
     // Round-trip BNL2 descriptor through `blaze_native::descriptor::read`.
     let (got_desc, names) = match descriptor::read(&so, NativePlatform::LinuxX86_64) {
@@ -703,11 +1042,15 @@ fn x86_64_native_so_writes_em_x86_64_and_roundtrips_descriptor() -> crate::TestR
 fn icf_branches(code: &[u32], sites: &[(u32, Target)]) -> Result<RecordBytes, FormError> {
     let mut emitted = Emitted::new();
     code_of(&mut emitted, code);
-    { 
+    {
         for &(at, target) in sites {
             let target = emitted.target(target);
             emitted.relocs.push(Reloc {
-                at, in_relro: false, kind: RelocKind::Branch26, target, addend: 0,
+                at,
+                in_relro: false,
+                kind: RelocKind::Branch26,
+                target,
+                addend: 0,
             });
         }
     }
@@ -718,9 +1061,13 @@ fn icf_thunk(code: &[u32], target: Target) -> Result<RecordBytes, FormError> {
     let mut emitted = Emitted::new();
     code_of(&mut emitted, code);
     let target = emitted.target(target);
-    { 
+    {
         emitted.relocs.push(Reloc {
-            at: 0, in_relro: false, kind: RelocKind::Page21, target, addend: 0,
+            at: 0,
+            in_relro: false,
+            kind: RelocKind::Page21,
+            target,
+            addend: 0,
         });
     }
     sealed(emitted)
@@ -732,8 +1079,8 @@ fn icf_thunk(code: &[u32], target: Target) -> Result<RecordBytes, FormError> {
 fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
     let case = |tape: &blaze_sim::Tape| -> crate::TestResult {
         let names = [
-            "main", "leaf_a", "leaf_b", "caller_a", "caller_b", "rec_a", "rec_b",
-            "load_a", "load_b", "thunk_a", "thunk_b", "thunk_c",
+            "main", "leaf_a", "leaf_b", "caller_a", "caller_b", "rec_a", "rec_b", "load_a",
+            "load_b", "thunk_a", "thunk_b", "thunk_c",
         ];
         let leaf_value = u32::from(tape.int::<u16>("leaf result"));
         let [first_leaf, second_leaf] = if tape.coin("cross caller edges") {
@@ -754,10 +1101,38 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         payload[..8].copy_from_slice(&tape.int::<u64>("read-only payload").to_le_bytes());
         let words = [DataWord { at: 8, target: Some(func("main")), addend: 0 }];
         let data = [
-            Data { target: r_a, bytes: &payload, align: 8, words: &words, outside: &[], place: DataPlace::ReadOnly },
-            Data { target: r_b, bytes: &payload, align: 32, words: &words, outside: &[], place: DataPlace::ReadOnly },
-            Data { target: distinct, bytes: &payload[..8], align: 8, words: &[], outside: &[], place: DataPlace::ReadOnly },
-            Data { target: identical_static, bytes: &payload[..8], align: 8, words: &[], outside: &[], place: DataPlace::ReadOnly },
+            Data {
+                target: r_a,
+                bytes: &payload,
+                align: 8,
+                words: &words,
+                outside: &[],
+                place: DataPlace::ReadOnly,
+            },
+            Data {
+                target: r_b,
+                bytes: &payload,
+                align: 32,
+                words: &words,
+                outside: &[],
+                place: DataPlace::ReadOnly,
+            },
+            Data {
+                target: distinct,
+                bytes: &payload[..8],
+                align: 8,
+                words: &[],
+                outside: &[],
+                place: DataPlace::ReadOnly,
+            },
+            Data {
+                target: identical_static,
+                bytes: &payload[..8],
+                align: 8,
+                words: &[],
+                outside: &[],
+                place: DataPlace::ReadOnly,
+            },
         ];
         let load = [ADRP_X0, LDR_X0, LDR_W0_X0, RET];
         let mut thunk = [NOP; 12];
@@ -784,12 +1159,19 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
             icf_thunk(&thunk, distinct)?,
         ];
         let mut functions = [RecordFunction {
-            symbol: sym(names[0]), record: read(records[0].as_slice())?, tier: Tier::Optimized,
+            symbol: sym(names[0]),
+            record: read(records[0].as_slice())?,
+            tier: Tier::Optimized,
         }; 12];
         for ((f, name), bytes) in functions.iter_mut().zip(names).zip(&records).skip(1) {
-            *f = RecordFunction { symbol: sym(name), record: read(bytes.as_slice())?, tier: Tier::Optimized };
+            *f = RecordFunction {
+                symbol: sym(name),
+                record: read(bytes.as_slice())?,
+                tier: Tier::Optimized,
+            };
         }
-        let members = functions.map(|f| Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
+        let members =
+            functions.map(|f| Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
         let order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
         let mut by_symbol = order;
         by_symbol.sort_unstable_by_key(|&i| members[i as usize].symbol);
@@ -797,13 +1179,31 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         by_target.sort_unstable_by_key(|&i| data[i as usize].target);
         let runner = ThreadExportRunner::new_forced(2 + tape.index(3, "export worker count"));
         {
-            let dedup = icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[]).map_err(ExportError::from)?;
+            let dedup = icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[])
+                .map_err(ExportError::from)?;
             let plan = icf::fold_records_fixed_point_par(
-                &members, &order, &by_symbol, &data, &by_target, Some(&dedup), &[], false, &runner,
+                &members,
+                &order,
+                &by_symbol,
+                &data,
+                &by_target,
+                Some(&dedup),
+                &[],
+                false,
+                &runner,
             )?;
-            assert_eq!(icf::verify_icf_soundness(
-                &members, &order, &by_symbol, &data, &by_target, Some(&dedup), plan.rep.as_slice(),
-            ), Ok(()));
+            assert_eq!(
+                icf::verify_icf_soundness(
+                    &members,
+                    &order,
+                    &by_symbol,
+                    &data,
+                    &by_target,
+                    Some(&dedup),
+                    plan.rep.as_slice(),
+                ),
+                Ok(())
+            );
             for (a, b) in [(1, 2), (3, 4), (5, 6), (7, 8), (10, 11)] {
                 assert_eq!(plan.rep[a], plan.rep[b], "{} and {} must fold", names[a], names[b]);
             }
@@ -813,24 +1213,52 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
             assert_eq!(plan.stats.icf_param_merged_fns, 1);
             assert_eq!(plan.stats.rodata_deduped_bytes, 16);
 
-            let pinned_dedup = icf::dedup_readonly_data(&data, &by_target, &[false; 4], &[false; 4], &[r_b.symbol]).map_err(ExportError::from)?;
+            let pinned_dedup = icf::dedup_readonly_data(
+                &data,
+                &by_target,
+                &[false; 4],
+                &[false; 4],
+                &[r_b.symbol],
+            )
+            .map_err(ExportError::from)?;
             assert_ne!(pinned_dedup.rep[0], pinned_dedup.rep[1]);
             let pinned_plan = icf::fold_records_fixed_point_par(
-                &members, &order, &by_symbol, &data, &by_target, Some(&pinned_dedup),
-                &[sym("leaf_b")], false, &runner,
+                &members,
+                &order,
+                &by_symbol,
+                &data,
+                &by_target,
+                Some(&pinned_dedup),
+                &[sym("leaf_b")],
+                false,
+                &runner,
             )?;
             assert_eq!(pinned_plan.rep[2], 2);
             assert_ne!(pinned_plan.rep[1], pinned_plan.rep[2]);
             assert_ne!(pinned_plan.rep[3], pinned_plan.rep[4]);
 
             let recursive_only = icf::fold_records_fixed_point_par(
-                &members, &[5, 6], &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner,
+                &members,
+                &[5, 6],
+                &by_symbol,
+                &[],
+                &[],
+                None,
+                &[],
+                false,
+                &SequentialExportRunner,
             )?;
             assert_eq!(recursive_only.rep.as_slice(), &[0, 0]);
             assert_eq!(recursive_only.stats.icf_rounds, 1);
 
             let laid = lay_out(&members, &data, sym("main"), None, macho::plan(), 0)?;
-            let data_at = |target| laid.placed_data.iter().find(|p| p.target == target).map(|p| p.at).ok_or("missing placed data");
+            let data_at = |target| {
+                laid.placed_data
+                    .iter()
+                    .find(|p| p.target == target)
+                    .map(|p| p.at)
+                    .ok_or("missing placed data")
+            };
             let folded_data = data_at(r_a)?;
             assert_eq!(folded_data, data_at(r_b)?);
             assert_ne!(data_at(distinct)?, data_at(identical_static)?);
@@ -839,7 +1267,13 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         }
 
         let program = records_prog(
-            "icf", &functions, &data, Entry::CMain { main: sym("main") }, Panic::Unwind, None, None,
+            "icf",
+            &functions,
+            &data,
+            Entry::CMain { main: sym("main") },
+            Panic::Unwind,
+            None,
+            None,
         );
         let mut seq = guard_bytes(CapVec::new());
         let mut par = guard_bytes(CapVec::new());
@@ -857,12 +1291,18 @@ fn dst_icf_fixed_point_param_merge_and_rodata_dedup() {
         let mut permuted_data = data;
         permuted_data.rotate_left(1);
         let permuted_program = records_prog(
-            "icf", &permuted_functions, &permuted_data, Entry::CMain { main: sym("main") },
-            Panic::Unwind, None, None,
+            "icf",
+            &permuted_functions,
+            &permuted_data,
+            Entry::CMain { main: sym("main") },
+            Panic::Unwind,
+            None,
+            None,
         );
         let mut permuted = guard_bytes(CapVec::new());
-        let (permuted_export, _) =
-            { export_records_par(&permuted_program, Platform::MacosArm64, &mut permuted, &runner) }?;
+        let (permuted_export, _) = {
+            export_records_par(&permuted_program, Platform::MacosArm64, &mut permuted, &runner)
+        }?;
         assert_eq!(exported, permuted_export);
         assert_eq!(seq.as_slice(), permuted.as_slice());
         Ok(())
@@ -892,18 +1332,40 @@ fn the_oracle_catches_merge_non_identical_icf() {
         by_symbol.sort_unstable_by_key(|&i| members[i as usize].symbol);
         {
             let clean = icf::fold_records_fixed_point_par(
-                &members, &order, &by_symbol, &[], &[], None, &[], false, &SequentialExportRunner,
+                &members,
+                &order,
+                &by_symbol,
+                &[],
+                &[],
+                None,
+                &[],
+                false,
+                &SequentialExportRunner,
             )?;
             let verify = |plan: &icf::IcfPlan| {
                 icf::verify_icf_soundness(
-                    &members, &order, &by_symbol, &[], &[], None, plan.rep.as_slice(),
+                    &members,
+                    &order,
+                    &by_symbol,
+                    &[],
+                    &[],
+                    None,
+                    plan.rep.as_slice(),
                 )
             };
             assert_eq!(clean.rep.as_slice(), &[0, 1, 2, 3]);
             assert_eq!(verify(&clean), Ok(()));
 
             assert_eq!(
-                icf::verify_icf_soundness(&members, &order, &by_symbol, &[], &[], None, &[0, 0, 2, 3]),
+                icf::verify_icf_soundness(
+                    &members,
+                    &order,
+                    &by_symbol,
+                    &[],
+                    &[],
+                    None,
+                    &[0, 0, 2, 3]
+                ),
                 Err(icf::VerifyError::InvalidFold { canonical: 0, member: 1 }),
             );
         }

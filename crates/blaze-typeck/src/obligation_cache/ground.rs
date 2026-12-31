@@ -51,14 +51,19 @@ impl Ground {
             if !allow_const && matches!(node, PNode::ConstValue { .. }) {
                 return None;
             }
-            if matches!(node, PNode::Int(crate::IntTy::Bits(_)) | PNode::Uint(crate::UintTy::Bits(_))) {
+            if matches!(
+                node,
+                PNode::Int(crate::IntTy::Bits(_)) | PNode::Uint(crate::UintTy::Bits(_))
+            ) {
                 return None;
             }
             let encoded = encode_pnode(node);
             key.append(&[u8::try_from(encoded.tag).ok()?])?;
             match node {
                 PNode::Bool | PNode::Char | PNode::Str | PNode::Never => {}
-                PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) => key.append(&encoded.w.first()?.to_le_bytes())?,
+                PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) => {
+                    key.append(&encoded.w.first()?.to_le_bytes())?
+                }
                 PNode::Tuple(list) | PNode::Adt(_, list) => {
                     if let PNode::Adt(item, _) = node {
                         key.structural = false;
@@ -70,21 +75,33 @@ impl Ground {
                     }
                     key.append(&[u8::try_from(children.len()).ok()?])?;
                     for &child in children.iter().rev() {
-                        if child.0 >= ty.0 { return None; }
+                        if child.0 >= ty.0 {
+                            return None;
+                        }
                         *stack.get_mut(pending)? = (child, matches!(node, PNode::Adt(..)));
                         pending += 1;
                     }
                 }
-                PNode::Ref(_, child) | PNode::Ptr(_, child) | PNode::Slice(child) | PNode::OutRef(child)
+                PNode::Ref(_, child)
+                | PNode::Ptr(_, child)
+                | PNode::Slice(child)
+                | PNode::OutRef(child)
                 | PNode::ConstValue { ty: child, .. } => {
-                    if child.0 >= ty.0 { return None; }
+                    if child.0 >= ty.0 {
+                        return None;
+                    }
                     if matches!(node, PNode::Ref(..) | PNode::Ptr(..)) {
                         key.append(&[u8::try_from(*encoded.w.first()?).ok()?])?;
                     }
                     if let PNode::ConstValue { bits, .. } = node {
-                        if !matches!(types.node(child).ok()?, PNode::Bool | PNode::Char | PNode::Int(_)
-                            | PNode::Uint(_) | PNode::Adt(..))
-                        {
+                        if !matches!(
+                            types.node(child).ok()?,
+                            PNode::Bool
+                                | PNode::Char
+                                | PNode::Int(_)
+                                | PNode::Uint(_)
+                                | PNode::Adt(..)
+                        ) {
                             return None;
                         }
                         key.append(&bits.to_le_bytes())?;
@@ -93,7 +110,9 @@ impl Ground {
                     pending += 1;
                 }
                 PNode::Array(elem, len) => {
-                    if elem.0 >= ty.0 || len.0 >= ty.0 { return None; }
+                    if elem.0 >= ty.0 || len.0 >= ty.0 {
+                        return None;
+                    }
                     let PNode::ConstValue { ty, .. } = types.node(len).ok()? else { return None };
                     if types.node(ty).ok()? != PNode::Uint(crate::UintTy::Usize) {
                         return None;
@@ -102,10 +121,24 @@ impl Ground {
                     *stack.get_mut(pending + 1)? = (elem, false);
                     pending += 2;
                 }
-                PNode::Infer | PNode::Error | PNode::Param(_) | PNode::ConstParam(_) | PNode::Alias { .. }
-                | PNode::Opaque(..) | PNode::Closure { .. } | PNode::Coroutine { .. } | PNode::Future(..)
-                | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Record(..) | PNode::Union(_) | PNode::Pat(..)
-                | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
+                PNode::Infer
+                | PNode::Error
+                | PNode::Param(_)
+                | PNode::ConstParam(_)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Closure { .. }
+                | PNode::Coroutine { .. }
+                | PNode::Future(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Record(..)
+                | PNode::Union(_)
+                | PNode::Pat(..)
+                | PNode::Dynamic(_)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_)
                 | PNode::Foreign(_) => return None,
             }
             if pending == 0 {
@@ -138,8 +171,8 @@ impl Ground {
 #[cfg(test)]
 mod tests {
     use super::{Ground, NODES};
-    use crate::portable::{PNode, PTy, PTys};
     use crate::ids::{ItemKey, List, Mutbl, UintTy};
+    use crate::portable::{PNode, PTy, PTys};
 
     #[test]
     fn ground_identity_ignores_numbering_but_keeps_children_and_const_bits() {
@@ -169,7 +202,13 @@ mod tests {
 
     #[test]
     fn open_cyclic_and_oversized_keys_bypass_the_cache() {
-        for child in [PNode::Infer, PNode::Error, PNode::Param(0), PNode::ConstParam(0), PNode::Slice(PTy(0))] {
+        for child in [
+            PNode::Infer,
+            PNode::Error,
+            PNode::Param(0),
+            PNode::ConstParam(0),
+            PNode::Slice(PTy(0)),
+        ] {
             let nodes = [child, PNode::Ref(Mutbl::Not, PTy(0))];
             assert_eq!(Ground::new(PTys::flat(&nodes, &[]), &[PTy(1)]), None);
         }

@@ -32,11 +32,7 @@ pub const TRAP_UNREACHABLE: u32 = 0xff02;
 
 /// Decodes an AArch64 `brk #imm16` instruction word (`0xd420_0000 | (imm16 << 5)`).
 pub const fn decode_aarch64_brk(word: u32) -> Option<u32> {
-    if (word & 0xffe0_001f) == 0xd420_0000 {
-        Some((word >> 5) & 0xffff)
-    } else {
-        None
-    }
+    if (word & 0xffe0_001f) == 0xd420_0000 { Some((word >> 5) & 0xffff) } else { None }
 }
 
 /// Blaze trap reasons, preserving the raw immediate for unassigned codes.
@@ -350,10 +346,7 @@ struct FaultGlobal {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl FaultGlobal {
     const fn new() -> FaultGlobal {
-        FaultGlobal {
-            installed: AtomicBool::new(false),
-            in_handler: AtomicBool::new(false),
-        }
+        FaultGlobal { installed: AtomicBool::new(false), in_handler: AtomicBool::new(false) }
     }
 }
 
@@ -371,11 +364,13 @@ mod native {
 
     use libc as sig;
 
-    #[cfg(target_arch = "aarch64")]
-    use super::{decode_aarch64_brk, trap_reason_name};
     #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
     use super::decode_x86_signal_trap;
-    use super::{DecodedTrap, FAULT, FaultContext, FaultLine, format_fault_line, walk_fault_frames};
+    use super::{
+        DecodedTrap, FAULT, FaultContext, FaultLine, format_fault_line, walk_fault_frames,
+    };
+    #[cfg(target_arch = "aarch64")]
+    use super::{decode_aarch64_brk, trap_reason_name};
     use crate::interrupt::native::{reraise_default, write_all_async_safe};
 
     const FAULT_SIGNALS: [c_int; 4] = [sig::SIGTRAP, sig::SIGSEGV, sig::SIGBUS, sig::SIGILL];
@@ -442,14 +437,13 @@ mod native {
             let mc = unsafe { &(*ctx.cast::<sig::ucontext_t>()).uc_mcontext };
             // `gregs` indices per arch/x86/include/uapi/asm/sigcontext.h:
             // REG_RBP = 10, REG_RAX = 13, REG_RSP = 15, REG_RIP = 16.
-            let reg = |idx: usize| mc.gregs.get(idx).copied().map_or(0, |value| u64::from_ne_bytes(value.to_ne_bytes()));
-            RegSnapshot {
-                pc: reg(16),
-                lr: 0,
-                sp: reg(15),
-                x0: reg(13),
-                fp: reg(10),
-            }
+            let reg = |idx: usize| {
+                mc.gregs
+                    .get(idx)
+                    .copied()
+                    .map_or(0, |value| u64::from_ne_bytes(value.to_ne_bytes()))
+            };
+            RegSnapshot { pc: reg(16), lr: 0, sp: reg(15), x0: reg(13), fp: reg(10) }
         }
         #[cfg(not(any(
             all(target_os = "macos", target_arch = "aarch64"),
@@ -525,10 +519,7 @@ mod native {
                 unsafe { core::ptr::read_volatile(ptr) }
             };
             let code = decode_aarch64_brk(word)?;
-            Some(DecodedTrap::Aarch64Brk {
-                code,
-                reason: trap_reason_name(code),
-            })
+            Some(DecodedTrap::Aarch64Brk { code, reason: trap_reason_name(code) })
         }
         #[cfg(target_arch = "x86_64")]
         {
@@ -573,7 +564,8 @@ mod native {
         let regs = unsafe { extract_regs(ctx) };
         let trap = decode_trap_at(signal, regs.pc);
         let align_mask: u64 = if cfg!(target_arch = "aarch64") { 15 } else { 7 };
-        let (frame_count, frames) = walk_fault_frames(regs.fp, stack_bounds(regs.sp), align_mask, &mut read_stack_word);
+        let (frame_count, frames) =
+            walk_fault_frames(regs.fp, stack_bounds(regs.sp), align_mask, &mut read_stack_word);
         let report = FaultContext {
             sig_name: signal_name(signal),
             pc: regs.pc,
@@ -598,8 +590,7 @@ mod native {
         prev: [Option<sig::sigaction>; 4],
     }
 
-    impl FaultReport {
-    }
+    impl FaultReport {}
 
     impl Drop for FaultReport {
         fn drop(&mut self) {

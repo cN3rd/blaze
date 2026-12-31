@@ -43,7 +43,7 @@ use blaze_scope::resolve::Names;
 use blaze_solve::Def;
 use blaze_solve::assembly::Source;
 use blaze_solve::term::{TyKind, UintTy};
-use blaze_solve::witness::{Fate, Trace, TraceAsk, TRACED_ARGS};
+use blaze_solve::witness::{Fate, TRACED_ARGS, Trace, TraceAsk};
 use blaze_typeck as tc;
 use blaze_typeck::ItemKey;
 
@@ -59,17 +59,27 @@ const MOST_SHOWN: usize = 64;
 
 fn def_text<'n>(names: &'n Names<'n>, keys: &Keys, d: Def) -> String {
     let k = ItemKey(d.0);
-    let header = keys.library_in(names, k).and_then(|l| names.item_text(l)).and_then(|t| t.impl_header);
+    let header =
+        keys.library_in(names, k).and_then(|l| names.item_text(l)).and_then(|t| t.impl_header);
     // Lane RF13, step 2: each candidate with its crate.
     match header {
-        Some(h) => format!("{} `{}` [crate {}]", ItemShown::of(names, keys, k), h.split_whitespace().collect::<Vec<_>>().join(" "), crate_name(names, keys, k)),
+        Some(h) => format!(
+            "{} `{}` [crate {}]",
+            ItemShown::of(names, keys, k),
+            h.split_whitespace().collect::<Vec<_>>().join(" "),
+            crate_name(names, keys, k)
+        ),
         None => format!("{} [crate {}]", ItemShown::of(names, keys, k), crate_name(names, keys, k)),
     }
 }
 
 /// The name of the crate checker key `k` is written in ("?" where it is of none).
 fn crate_name<'n>(names: &'n Names<'n>, keys: &Keys, k: ItemKey) -> &'n str {
-    match keys.library_in(names, k).and_then(|l| names.crate_of(l)).and_then(|c| names.crates().get(c)) {
+    match keys
+        .library_in(names, k)
+        .and_then(|l| names.crate_of(l))
+        .and_then(|c| names.crates().get(c))
+    {
         Some(c) => c.name,
         None => "?",
     }
@@ -83,8 +93,13 @@ fn kind_text<'n>(names: &'n Names<'n>, keys: &Keys, k: Option<TyKind>) -> String
     }
 }
 
-fn args_text<'n>(names: &'n Names<'n>, keys: &Keys, args: &[Option<TyKind>; TRACED_ARGS]) -> String {
-    let shown: Vec<String> = args.iter().filter(|a| a.is_some()).map(|a| kind_text(names, keys, *a)).collect();
+fn args_text<'n>(
+    names: &'n Names<'n>,
+    keys: &Keys,
+    args: &[Option<TyKind>; TRACED_ARGS],
+) -> String {
+    let shown: Vec<String> =
+        args.iter().filter(|a| a.is_some()).map(|a| kind_text(names, keys, *a)).collect();
     format!("[{}]", shown.join(", "))
 }
 
@@ -102,17 +117,26 @@ fn print_trace<'n>(names: &'n Names<'n>, keys: &Keys, t: &Trace) {
         for c in t.cands().iter().filter(|c| c.input == g.input) {
             let what = match c.choice.source {
                 Source::Impl(d) => def_text(names, keys, d),
-                Source::Builtin(_) | Source::ParamEnv { .. } | Source::AliasBound { .. } | Source::CoherenceUnknowable => {
+                Source::Builtin(_)
+                | Source::ParamEnv { .. }
+                | Source::AliasBound { .. }
+                | Source::CoherenceUnknowable => {
                     format!("def {:x}", c.choice.def.0)
                 }
             };
             let fate = match c.fate {
                 Fate::Refused(why) => format!("refused ({why:?})"),
                 Fate::NestedNo { trait_: Some(tr), self_kind } => {
-                    format!("nested no ({} for {})", def_text(names, keys, tr), kind_text(names, keys, self_kind))
+                    format!(
+                        "nested no ({} for {})",
+                        def_text(names, keys, tr),
+                        kind_text(names, keys, self_kind)
+                    )
                 }
                 Fate::NestedNo { trait_: None, .. } => "nested no (a goal of no trait)".to_string(),
-                Fate::Held { certainty, constrains } => format!("held {certainty:?}{}", if constrains { ", binds" } else { "" }),
+                Fate::Held { certainty, constrains } => {
+                    format!("held {certainty:?}{}", if constrains { ", binds" } else { "" })
+                }
             };
             println!("  cand {:?} {:?} {what}: {fate}", c.choice.source, c.choice.rule);
         }
@@ -121,7 +145,13 @@ fn print_trace<'n>(names: &'n Names<'n>, keys: &Keys, t: &Trace) {
         }
     }
     for r in t.roots() {
-        println!("root: {} -> {}: {:?} ({:?})", args_text(names, keys, &r.before), args_text(names, keys, &r.after), r.answer, r.how);
+        println!(
+            "root: {} -> {}: {:?} ({:?})",
+            args_text(names, keys, &r.before),
+            args_text(names, keys, &r.after),
+            r.answer,
+            r.how
+        );
     }
     println!("rows past the trace's caps: {}", t.dropped());
 }
@@ -142,7 +172,13 @@ impl core::fmt::Write for Stdout {
 /// checked by `check_body` with `r`. Prints its name, key, outcome and every diagnostic, then
 /// each of its casts and (`all_exprs`) every expression with its kind, range and shape, then
 /// the trace when one was asked. `true` when it checked clean.
-fn walks_way<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarget, what: &str, all_exprs: bool) -> bool {
+fn walks_way<'n>(
+    r: &mut Records<'_, 'n>,
+    prepared: &Prepares,
+    target: LowerTarget,
+    what: &str,
+    all_exprs: bool,
+) -> bool {
     let body = match lower_made(r, prepared, target) {
         Ok(b) => b,
         Err(e) => {
@@ -150,7 +186,12 @@ fn walks_way<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarg
             return false;
         }
     };
-    println!("{what}: {} (owner {:?}, item {:?})", ItemShown::of(r.names, &*r.keys, body.owner), body.owner, body.item);
+    println!(
+        "{what}: {} (owner {:?}, item {:?})",
+        ItemShown::of(r.names, &*r.keys, body.owner),
+        body.owner,
+        body.item
+    );
     let lowered = body.lowered.view();
     let spell = match Spelling::of(&lowered) {
         Ok(s) => s,
@@ -200,7 +241,13 @@ fn walks_way<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarg
                 shown += 1;
                 let node = tc::Node::Expr(tc::ExprId(u32::try_from(i).must("ExprId index")));
                 let at = v.expr_ranges.get(i).copied().unwrap_or_default();
-                print!("  expr #{i} {} at {}..{} (range shared by {}): `", tc::expr_form(x), at.start, at.end, tc::range_shared(&v, node));
+                print!(
+                    "  expr #{i} {} at {}..{} (range shared by {}): `",
+                    tc::expr_form(x),
+                    at.start,
+                    at.end,
+                    tc::range_shared(&v, node)
+                );
                 if tc::sketch(&v, node, &|n| spell.get(n).ok(), &mut Stdout).is_err() {
                     print!("<the sketch did not write>");
                 }
@@ -219,13 +266,23 @@ fn walks_way<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarg
 #[test]
 fn core_from_prim_the_walks_way() {
     // The test's one allocator, as RF11's: a frame kept for the process, 32 GiB reserved.
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/probe/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
-    let user = UserCrate { name: "probe", dir: "/probe/", root: "/probe/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "probe",
+        dir: "/probe/",
+        root: "/probe/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -235,31 +292,68 @@ fn core_from_prim_the_walks_way() {
     let imp = names
         .items(core)
         .map(|(k, _, _)| k)
-        .find(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for ")) && t.text.contains("fn from_prim")))
+        .find(|&k| {
+            names.item_text(k).is_some_and(|t| {
+                t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for "))
+                    && t.text.contains("fn from_prim")
+            })
+        })
         .must("core's `impl ErrorKind` with `from_prim`");
     // A free fn of core or std whose text calls `from_prim` (the first run found no
     // `decode_repr` holding it in std, 2026-11-18: the caller is looked for by the call).
-    let calls = |k| names.item_text(k).is_some_and(|t| t.impl_header.is_none() && t.text.contains("fn ") && t.text.contains("from_prim("));
-    let caller = names.items(std_).map(|(k, _, _)| k).find(|&k| calls(k)).or_else(|| names.items(core).map(|(k, _, _)| k).find(|&k| calls(k)));
+    let calls = |k| {
+        names.item_text(k).is_some_and(|t| {
+            t.impl_header.is_none() && t.text.contains("fn ") && t.text.contains("from_prim(")
+        })
+    };
+    let caller = names
+        .items(std_)
+        .map(|(k, _, _)| k)
+        .find(|&k| calls(k))
+        .or_else(|| names.items(core).map(|(k, _, _)| k).find(|&k| calls(k)));
     match caller {
-        Some(k) => println!("the caller found by its text: {}", names.item_text(k).map_or("?", |t| t.text.lines().next().unwrap_or("?"))),
-        None => println!("no free fn of core or std calls `from_prim(` in its text: part 2 is skipped"),
+        Some(k) => println!(
+            "the caller found by its text: {}",
+            names.item_text(k).map_or("?", |t| t.text.lines().next().unwrap_or("?"))
+        ),
+        None => {
+            println!("no free fn of core or std calls `from_prim(` in its text: part 2 is skipped")
+        }
     }
     let prepared = &Prepares::new();
 
     // 1. Fresh store; the impl's head made as an inherent lookup makes it; `from_prim` the
     //    walk's way; then its local items and the inner `const _` as its own body.
     {
-        let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front =
+            Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = Pointers::find(&front.index, front.resolver);
         let (mut buckets, mut consts) = (None, Consts::new());
-        store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
-        let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
+        store
+            .ensure(&names, &mut front.keys, Want::Impl(imp))
+            .unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
+        let k = front
+            .keys
+            .filed_member(checker_of(imp), MemberKind::Fn, "from_prim")
+            .must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)");
-        store.trace = Some(TraceAsk { trait_: Def(checker_of(eq).0), self_kind: Some(TyKind::Uint(UintTy::U32)), goals: GOALS, cands: CANDS });
+        store.trace = Some(TraceAsk {
+            trait_: Def(checker_of(eq).0),
+            self_kind: Some(TyKind::Uint(UintTy::U32)),
+            goals: GOALS,
+            cands: CANDS,
+        });
         let clean = {
-            let mut r = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+            let mut r = Records {
+                names: &names,
+                keys: &mut front.keys,
+                index: &front.index,
+                store: &mut store,
+                buckets: &mut buckets,
+                order: BuildOrder::AsAsked,
+                consts: Some((&mut consts, prepared)),
+            };
             walks_way(&mut r, prepared, LowerTarget::Member(k), "1 from_prim (fresh)", false)
         };
         store.trace = None;
@@ -270,10 +364,15 @@ fn core_from_prim_the_walks_way() {
             Some(locals) => {
                 println!("1 from_prim: {} local items kept", locals.rows.len());
                 for row in locals.rows.iter() {
-                    println!("  local {:?} `{}` at {}..{} in scope {} ({:?})", row.kind, row.name, row.range.start, row.range.end, row.scope, row.key);
+                    println!(
+                        "  local {:?} `{}` at {}..{} in scope {} ({:?})",
+                        row.kind, row.name, row.range.start, row.range.end, row.scope, row.key
+                    );
                     match store.locals.head(checker_of(row.key)) {
                         Some(h) => println!("    its text: {}", h.text),
-                        None => println!("    no local head kept (a kind whose head is not made from its text)"),
+                        None => println!(
+                            "    no local head kept (a kind whose head is not made from its text)"
+                        ),
                     }
                     if matches!(row.kind, LocalKind::Const) && inner.is_none() {
                         inner = Some(row.key);
@@ -284,8 +383,22 @@ fn core_from_prim_the_walks_way() {
         match inner {
             None => println!("1 inner const: none kept, so none checked"),
             Some(c) => {
-                let mut r = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
-                walks_way(&mut r, prepared, LowerTarget::Free(c), "1 inner const (as its own body)", true);
+                let mut r = Records {
+                    names: &names,
+                    keys: &mut front.keys,
+                    index: &front.index,
+                    store: &mut store,
+                    buckets: &mut buckets,
+                    order: BuildOrder::AsAsked,
+                    consts: Some((&mut consts, prepared)),
+                };
+                walks_way(
+                    &mut r,
+                    prepared,
+                    LowerTarget::Free(c),
+                    "1 inner const (as its own body)",
+                    true,
+                );
             }
         }
         println!(
@@ -293,38 +406,95 @@ fn core_from_prim_the_walks_way() {
             store.fns.len(),
             store.impls.len(),
             if store.impls.contains_key(&checker_of(imp)) { "held" } else { "NOT held" },
-            if matches!(store.trait_defs.probe(checker_of(eq)), blaze_ladder::front2::heads::CacheHit::Loaded(_)) { "held" } else { "not held" }
+            if matches!(
+                store.trait_defs.probe(checker_of(eq)),
+                blaze_ladder::front2::heads::CacheHit::Loaded(_)
+            ) {
+                "held"
+            } else {
+                "not held"
+            }
         );
-        println!("1 from_prim the walk's way on a fresh store: {}", if clean { "CLEAN (h1 and h2 do not reproduce it alone)" } else { "REFUSED (see above)" });
+        println!(
+            "1 from_prim the walk's way on a fresh store: {}",
+            if clean {
+                "CLEAN (h1 and h2 do not reproduce it alone)"
+            } else {
+                "REFUSED (see above)"
+            }
+        );
     }
 
     // 2. Fresh store; std's `decode_repr` checked first (its check makes the head of `impl
     //    ErrorKind` by its own lookup, as in the walk); then `from_prim` the walk's way.
     if let Some(caller) = caller {
-        let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front =
+            Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = Pointers::find(&front.index, front.resolver);
         let (mut buckets, mut consts) = (None, Consts::new());
         let caller_clean = {
-            let mut r = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
-            walks_way(&mut r, prepared, LowerTarget::Free(caller), "2 decode_repr (the caller, first)", false)
+            let mut r = Records {
+                names: &names,
+                keys: &mut front.keys,
+                index: &front.index,
+                store: &mut store,
+                buckets: &mut buckets,
+                order: BuildOrder::AsAsked,
+                consts: Some((&mut consts, prepared)),
+            };
+            walks_way(
+                &mut r,
+                prepared,
+                LowerTarget::Free(caller),
+                "2 decode_repr (the caller, first)",
+                false,
+            )
         };
         let k = match front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim") {
             Some(k) => {
-                println!("2 the caller's check filed `from_prim` (its impl's head made by that check)");
+                println!(
+                    "2 the caller's check filed `from_prim` (its impl's head made by that check)"
+                );
                 k
             }
             None => {
-                println!("2 the caller's check did NOT file `from_prim`: the impl's head is made here by `Want::Impl`");
-                store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
-                front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`")
+                println!(
+                    "2 the caller's check did NOT file `from_prim`: the impl's head is made here by `Want::Impl`"
+                );
+                store
+                    .ensure(&names, &mut front.keys, Want::Impl(imp))
+                    .unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
+                front
+                    .keys
+                    .filed_member(checker_of(imp), MemberKind::Fn, "from_prim")
+                    .must("`from_prim` filed as a member of `impl ErrorKind`")
             }
         };
         let eq = front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)");
-        store.trace = Some(TraceAsk { trait_: Def(checker_of(eq).0), self_kind: Some(TyKind::Uint(UintTy::U32)), goals: GOALS, cands: CANDS });
+        store.trace = Some(TraceAsk {
+            trait_: Def(checker_of(eq).0),
+            self_kind: Some(TyKind::Uint(UintTy::U32)),
+            goals: GOALS,
+            cands: CANDS,
+        });
         let clean = {
-            let mut r = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
-            walks_way(&mut r, prepared, LowerTarget::Member(k), "2 from_prim (after its caller)", false)
+            let mut r = Records {
+                names: &names,
+                keys: &mut front.keys,
+                index: &front.index,
+                store: &mut store,
+                buckets: &mut buckets,
+                order: BuildOrder::AsAsked,
+                consts: Some((&mut consts, prepared)),
+            };
+            walks_way(
+                &mut r,
+                prepared,
+                LowerTarget::Member(k),
+                "2 from_prim (after its caller)",
+                false,
+            )
         };
         println!(
             "2 state after: {} fn heads, {} impl heads; the caller {}",
@@ -334,7 +504,11 @@ fn core_from_prim_the_walks_way() {
         );
         println!(
             "2 from_prim after its caller: {}",
-            if clean { "CLEAN: the refusal needs more of the walk's state than its caller's (h3: run the walk with a cap, see the report)" } else { "REFUSED: the caller's check leaves the state that refuses it (h3, small)" }
+            if clean {
+                "CLEAN: the refusal needs more of the walk's state than its caller's (h3: run the walk with a cap, see the report)"
+            } else {
+                "REFUSED: the caller's check leaves the state that refuses it (h3, small)"
+            }
         );
     }
 }
@@ -378,14 +552,23 @@ fn core_from_prim_in_the_walks_program() {
     use blaze_ladder::program_texts::ProgramTexts;
     use blaze_ladder::run::{NewFront, OverflowChecks};
 
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
-    let new = NewFront { package: "entry", edition: "2024", shelf: Some(&shelf), overflow: OverflowChecks::On };
+    let new = NewFront {
+        package: "entry",
+        edition: "2024",
+        shelf: Some(&shelf),
+        overflow: OverflowChecks::On,
+    };
     let panic = blaze_build::Panic::Unwind;
-    let tc = blaze_ladder::library_set::toolchain_for(&sources, "src/main.rs", new, panic).unwrap_or_else(|e| panic!("the walk's toolchain: {e}"));
-    let texts = ProgramTexts::new(&sources, "src/main.rs", new, &tc, panic).unwrap_or_else(|e| panic!("the walk's texts: {e}"));
+    let tc = blaze_ladder::library_set::toolchain_for(&sources, "src/main.rs", new, panic)
+        .unwrap_or_else(|e| panic!("the walk's toolchain: {e}"));
+    let texts = ProgramTexts::new(&sources, "src/main.rs", new, &tc, panic)
+        .unwrap_or_else(|e| panic!("the walk's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -395,7 +578,12 @@ fn core_from_prim_in_the_walks_program() {
     let imp = names
         .items(core)
         .map(|(k, _, _)| k)
-        .find(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for ")) && t.text.contains("fn from_prim")))
+        .find(|&k| {
+            names.item_text(k).is_some_and(|t| {
+                t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for "))
+                    && t.text.contains("fn from_prim")
+            })
+        })
         .must("core's `impl ErrorKind` with `from_prim`");
     let prepared = &Prepares::new();
 
@@ -404,7 +592,12 @@ fn core_from_prim_in_the_walks_program() {
     {
         let front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut shown = 0usize;
-        for at in front.index.impls.iter().filter(|at| at.header.contains("PartialEq") && at.header.contains("u32")) {
+        for at in front
+            .index
+            .impls
+            .iter()
+            .filter(|at| at.header.contains("PartialEq") && at.header.contains("u32"))
+        {
             if shown == MOST_HEADERS {
                 println!("  (more headers past {MOST_HEADERS})");
                 break;
@@ -418,8 +611,13 @@ fn core_from_prim_in_the_walks_program() {
 
     // Twice over fresh state: as the tree checks it, then with every crate's impls planted.
     for planted in [false, true] {
-        let what = if planted { "3 from_prim, every crate's impls (planted)" } else { "3 from_prim, its crate's impls" };
-        let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let what = if planted {
+            "3 from_prim, every crate's impls (planted)"
+        } else {
+            "3 from_prim, its crate's impls"
+        };
+        let mut front =
+            Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = Pointers::find(&front.index, front.resolver);
         let mut buckets = Some(Buckets::for_source_in(&names, &front.index));
@@ -429,22 +627,46 @@ fn core_from_prim_in_the_walks_program() {
             }
         }
         let mut consts = Consts::new();
-        store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
-        let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
+        store
+            .ensure(&names, &mut front.keys, Want::Impl(imp))
+            .unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
+        let k = front
+            .keys
+            .filed_member(checker_of(imp), MemberKind::Fn, "from_prim")
+            .must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)");
         let eq_key = checker_of(eq);
-        store.trace = Some(TraceAsk { trait_: Def(eq_key.0), self_kind: Some(TyKind::Uint(UintTy::U32)), goals: GOALS, cands: CANDS });
-        let mut r = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        store.trace = Some(TraceAsk {
+            trait_: Def(eq_key.0),
+            self_kind: Some(TyKind::Uint(UintTy::U32)),
+            goals: GOALS,
+            cands: CANDS,
+        });
+        let mut r = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let clean = walks_way(&mut r, prepared, LowerTarget::Member(k), what, false);
         r.store.trace = None;
         // The whole program's answer, after the check (a question at ground arguments asks it).
         if !planted {
             match answer_impls(&mut r, eq_key, tc::Shape::Uint(tc::UintTy::U32)) {
-                None => println!("3 the whole program's `u32: PartialEq<_>`: a gap (a candidate's header refused)"),
+                None => println!(
+                    "3 the whole program's `u32: PartialEq<_>`: a gap (a candidate's header refused)"
+                ),
                 Some(impls) => {
                     println!("3 the whole program's `u32: PartialEq<_>`: {} impls", impls.len());
                     for i in impls.iter() {
-                        println!("  {} [crate {}]", ItemShown::of(&names, &*r.keys, *i), crate_name(&names, &*r.keys, *i));
+                        println!(
+                            "  {} [crate {}]",
+                            ItemShown::of(&names, &*r.keys, *i),
+                            crate_name(&names, &*r.keys, *i)
+                        );
                     }
                 }
             }

@@ -93,7 +93,10 @@ pub enum Ground {
 
 /// The SGR parameters of `token` (what goes between `ESC [` and `m`); empty for no style.
 pub const fn sgr(token: Token, depth: Depth, ground: Ground) -> &'static str {
-    use Token::{Cached, Code, Command, Dim, Emphasis, Failure, Number, Path, Running, Success, Waiting, Warning};
+    use Token::{
+        Cached, Code, Command, Dim, Emphasis, Failure, Number, Path, Running, Success, Waiting,
+        Warning,
+    };
     match depth {
         Depth::None => "",
         Depth::Ansi16 => match token {
@@ -180,7 +183,11 @@ mod tests {
                 }
                 for (at, a) in hued.iter().enumerate() {
                     for b in &hued[at + 1..] {
-                        assert_ne!(sgr(*a, depth, ground), sgr(*b, depth, ground), "{a:?} and {b:?} at {depth:?} on {ground:?}");
+                        assert_ne!(
+                            sgr(*a, depth, ground),
+                            sgr(*b, depth, ground),
+                            "{a:?} and {b:?} at {depth:?} on {ground:?}"
+                        );
                     }
                 }
             }

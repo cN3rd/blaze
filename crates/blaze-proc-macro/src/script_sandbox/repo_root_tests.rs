@@ -9,18 +9,21 @@
 use crate::TestValue;
 use std::sync::Arc;
 
+use crate::vfs::{Errno, Open, ROOT_FD, System};
 use blaze_build_script::key::{CMode, RunLimits};
 use blaze_fetch::pack::{Builder, Kind, Limits, Mode, PackView};
 use blaze_ids::ContentId;
-use crate::vfs::{Errno, Open, ROOT_FD, System};
 
-use super::{FetchedTreeError, Populated, Script, ScriptRoot, ScriptSandbox, Tree, fetched_tree, mem_tree};
+use super::{
+    FetchedTreeError, Populated, Script, ScriptRoot, ScriptSandbox, Tree, fetched_tree, mem_tree,
+};
 use crate::script_sandbox::dep_mount::DepViews;
 
 const OUT: &str = "/target/debug/build/flecs-c-0000000000000000/out";
 const FLECS_C: &[u8] = b"/* flecs.c */";
 const SECRET: &[u8] = b"the host's secret";
-const READ: Open = Open { dirflags: 0, oflags: 0, rights_base: 1 << 1, rights_inheriting: 0, fdflags: 0 };
+const READ: Open =
+    Open { dirflags: 0, oflags: 0, rights_base: 1 << 1, rights_inheriting: 0, fdflags: 0 };
 
 /// flecs-opinionated at a commit, as one record holds it with its submodule filled.
 fn repo_files() -> Vec<(&'static str, &'static [u8])> {
@@ -87,12 +90,26 @@ fn a_git_dependency_s_script_reads_its_repository_above_its_package() {
     let mut git = sandbox(mem_tree(repo_files(), "", None), root);
     let written = format!("{manifest_dir}/../../vendor/flecs/distr/flecs.c");
     assert_eq!(read(&mut git, &written), Ok(Ok(FLECS_C.to_vec())));
-    assert_eq!(read(&mut git, &format!("{manifest_dir}/csrc/glue.c")), Ok(Ok(b"/* glue */".to_vec())));
-    assert!(git.reads.iter().any(|read| read.subject == "file:vendor/flecs/distr/flecs.c" && read.digest.is_some()), "the read is in the run's reads by its path from the repository");
-    assert!(git.reads.iter().all(|read| !read.subject.contains("/repo") && !read.subject.contains("/Users")), "a read names no mount and no host path");
+    assert_eq!(
+        read(&mut git, &format!("{manifest_dir}/csrc/glue.c")),
+        Ok(Ok(b"/* glue */".to_vec()))
+    );
+    assert!(
+        git.reads
+            .iter()
+            .any(|read| read.subject == "file:vendor/flecs/distr/flecs.c" && read.digest.is_some()),
+        "the read is in the run's reads by its path from the repository"
+    );
+    assert!(
+        git.reads
+            .iter()
+            .all(|read| !read.subject.contains("/repo") && !read.subject.contains("/Users")),
+        "a read names no mount and no host path"
+    );
 
     let mut before = sandbox(mem_tree(repo_files(), "crates/flecs-c", None), ScriptRoot::package());
-    let stopped = read(&mut before, "/package/../../vendor/flecs/distr/flecs.c").expect_err("the package alone has no repository above it");
+    let stopped = read(&mut before, "/package/../../vendor/flecs/distr/flecs.c")
+        .expect_err("the package alone has no repository above it");
     assert!(stopped.contains("climbs above the root"), "{stopped}");
 }
 
@@ -123,8 +140,15 @@ fn a_git_dependency_s_script_is_refused_what_leaves_its_repository() {
         let stopped = read(&mut git, path).expect_err(path);
         assert!(stopped.contains(words), "{path}: {stopped}");
     }
-    let mut git = sandbox(mem_tree(repo_files(), "", None), ScriptRoot::git("crates/flecs-c").required("a plain dir"));
-    assert_eq!(read(&mut git, "/repo/vendor/escape/passwd"), Ok(Err(Errno::NOENT)), "a link out is not followed");
+    let mut git = sandbox(
+        mem_tree(repo_files(), "", None),
+        ScriptRoot::git("crates/flecs-c").required("a plain dir"),
+    );
+    assert_eq!(
+        read(&mut git, "/repo/vendor/escape/passwd"),
+        Ok(Err(Errno::NOENT)),
+        "a link out is not followed"
+    );
     assert_eq!(read(&mut git, "/repo/etc/passwd"), Ok(Err(Errno::NOENT)));
 }
 
@@ -133,7 +157,8 @@ fn a_git_dependency_s_script_is_refused_what_leaves_its_repository() {
 fn record(source: [u8; 20], files: &[(&str, Mode, &[u8])]) -> Vec<u8> {
     let mut digest = [0u8; 32];
     digest[..20].copy_from_slice(&source);
-    let total: u64 = files.iter().map(|(_, _, bytes)| u64::try_from(bytes.len()).required("file length")).sum();
+    let total: u64 =
+        files.iter().map(|(_, _, bytes)| u64::try_from(bytes.len()).required("file length")).sum();
     let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
     let mut builder = Builder::new(Kind::Git, digest, limits, total).required("a builder");
     for &(path, mode, bytes) in files {
@@ -147,11 +172,14 @@ const FLECS: [u8; 20] = [0xf1; 20];
 const OTHER: [u8; 20] = [0x0e; 20];
 
 fn superproject() -> Vec<u8> {
-    record(SUPER, &[
-        ("crates/flecs-c/build.rs", Mode::File, b"fn main() {}\n"),
-        ("crates/flecs-c/csrc/glue.c", Mode::File, b"/* glue */"),
-        ("vendor/flecs", Mode::Submodule, &FLECS),
-    ])
+    record(
+        SUPER,
+        &[
+            ("crates/flecs-c/build.rs", Mode::File, b"fn main() {}\n"),
+            ("crates/flecs-c/csrc/glue.c", Mode::File, b"/* glue */"),
+            ("vendor/flecs", Mode::Submodule, &FLECS),
+        ],
+    )
 }
 
 /// The mount plan of a git dependency: the superproject's record whole at `/repo`, the
@@ -163,28 +191,60 @@ fn superproject() -> Vec<u8> {
 /// crate (`git` `None`) is its package at `/package`. Prints nothing; passes.
 #[test]
 fn a_git_dependency_s_tree_is_its_repository_with_each_submodule_at_its_gitlink() {
-    let (super_bytes, flecs_bytes, other_bytes) = (superproject(), record(FLECS, &[("distr/flecs.c", Mode::File, FLECS_C)]), record(OTHER, &[("distr/flecs.c", Mode::File, SECRET)]));
+    let (super_bytes, flecs_bytes, other_bytes) = (
+        superproject(),
+        record(FLECS, &[("distr/flecs.c", Mode::File, FLECS_C)]),
+        record(OTHER, &[("distr/flecs.c", Mode::File, SECRET)]),
+    );
     let view = PackView::open(&super_bytes).required("the superproject's record");
     let commit = Some(blaze_build_script::git::Oid(SUPER));
-    let flecs = Populated { path: "vendor/flecs", view: PackView::open(&flecs_bytes).required("flecs's record") };
+    let flecs = Populated {
+        path: "vendor/flecs",
+        view: PackView::open(&flecs_bytes).required("flecs's record"),
+    };
 
-    let (tree, root) = fetched_tree(&view, "crates/flecs-c", commit, &[flecs]).required("the repository's tree");
+    let (tree, root) =
+        fetched_tree(&view, "crates/flecs-c", commit, &[flecs]).required("the repository's tree");
     assert_eq!(root.seen().to_string(), "/repo/crates/flecs-c");
-    assert_eq!(tree.file_bytes("vendor/flecs/distr/flecs.c").required("vendor source").as_deref(), Some(FLECS_C));
-    assert_eq!(tree.file_bytes("crates/flecs-c/build.rs").required("member script").as_deref(), Some(b"fn main() {}\n".as_slice()));
+    assert_eq!(
+        tree.file_bytes("vendor/flecs/distr/flecs.c").required("vendor source").as_deref(),
+        Some(FLECS_C)
+    );
+    assert_eq!(
+        tree.file_bytes("crates/flecs-c/build.rs").required("member script").as_deref(),
+        Some(b"fn main() {}\n".as_slice())
+    );
 
-    let other = Populated { path: "vendor/flecs", view: PackView::open(&other_bytes).required("another record") };
-    let refused = fetched_tree(&view, "crates/flecs-c", commit, &[other]).err().required("another commit's record");
-    assert!(matches!(&refused, FetchedTreeError::SubmoduleCommit { path, gitlink } if path == "vendor/flecs" && *gitlink == FLECS), "{refused}");
+    let other = Populated {
+        path: "vendor/flecs",
+        view: PackView::open(&other_bytes).required("another record"),
+    };
+    let refused = fetched_tree(&view, "crates/flecs-c", commit, &[other])
+        .err()
+        .required("another commit's record");
+    assert!(
+        matches!(&refused, FetchedTreeError::SubmoduleCommit { path, gitlink } if path == "vendor/flecs" && *gitlink == FLECS),
+        "{refused}"
+    );
 
-    let (unfilled, _) = fetched_tree(&view, "crates/flecs-c", commit, &[]).required("the repository's tree");
+    let (unfilled, _) =
+        fetched_tree(&view, "crates/flecs-c", commit, &[]).required("the repository's tree");
     let mut script = sandbox(unfilled, ScriptRoot::git("crates/flecs-c").required("a plain dir"));
-    let stopped = read(&mut script, "/repo/vendor/flecs/distr/flecs.c").expect_err("an unpopulated submodule");
+    let stopped = read(&mut script, "/repo/vendor/flecs/distr/flecs.c")
+        .expect_err("an unpopulated submodule");
     assert!(stopped.contains("unpopulated git submodule `vendor/flecs`"), "{stopped}");
 
-    let stray = Populated { path: "vendor/none", view: PackView::open(&flecs_bytes).required("flecs's record") };
-    let refused = fetched_tree(&view, "crates/flecs-c", commit, &[flecs, stray]).err().required("a record no gitlink names");
-    assert!(matches!(&refused, FetchedTreeError::SubmoduleUnlinked { path } if path == "vendor/none"), "{refused}");
+    let stray = Populated {
+        path: "vendor/none",
+        view: PackView::open(&flecs_bytes).required("flecs's record"),
+    };
+    let refused = fetched_tree(&view, "crates/flecs-c", commit, &[flecs, stray])
+        .err()
+        .required("a record no gitlink names");
+    assert!(
+        matches!(&refused, FetchedTreeError::SubmoduleUnlinked { path } if path == "vendor/none"),
+        "{refused}"
+    );
 
     let (crate_tree, crate_root) = fetched_tree(&view, "", None, &[]).required("a crate's tree");
     assert_eq!(crate_root, ScriptRoot::package());

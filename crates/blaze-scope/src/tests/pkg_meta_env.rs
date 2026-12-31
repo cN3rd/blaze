@@ -51,16 +51,30 @@ fn a_crate_s_env_holds_its_manifest_s_metadata_and_version_parts() {
     for (name, value) in META.pairs() {
         assert_eq!(env.get(name), Ok(Some(value)), "{name}");
     }
-    assert_eq!(env.get("CARGO_PKG_DESCRIPTION"), Ok(Some("")), "unstated is cargo's empty value, known");
+    assert_eq!(
+        env.get("CARGO_PKG_DESCRIPTION"),
+        Ok(Some("")),
+        "unstated is cargo's empty value, known"
+    );
     assert_eq!(env.get("CARGO_PRIMARY_PACKAGE"), Ok(Some("1")));
-    assert!(env.unknown().all(|name| !name.starts_with("CARGO_PKG_")), "no CARGO_PKG_ name left unknown");
-    let dependency = CrateEnv::of(facts(SeenRoot::Package, Some(META))).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(dependency.get("CARGO_PRIMARY_PACKAGE"), Ok(None), "a dependency is not a selected package");
+    assert!(
+        env.unknown().all(|name| !name.starts_with("CARGO_PKG_")),
+        "no CARGO_PKG_ name left unknown"
+    );
+    let dependency =
+        CrateEnv::of(facts(SeenRoot::Package, Some(META))).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        dependency.get("CARGO_PRIMARY_PACKAGE"),
+        Ok(None),
+        "a dependency is not a selected package"
+    );
     // CONTROL: no metadata carried, the names are refused, never `""`.
     let unknown = CrateEnv::of(facts(member, None)).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(unknown.get("CARGO_PKG_AUTHORS"), Err(EnvUnknown));
     // A toolchain crate's metadata is unknown whatever is handed in.
-    let toolchain = CrateEnv::of(EnvFacts { package: None, ..facts(SeenRoot::Package, Some(META)) }).unwrap_or_else(|e| panic!("{e}"));
+    let toolchain =
+        CrateEnv::of(EnvFacts { package: None, ..facts(SeenRoot::Package, Some(META)) })
+            .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(toolchain.get("CARGO_PKG_AUTHORS"), Err(EnvUnknown));
 }
 
@@ -70,13 +84,31 @@ fn a_crate_s_env_holds_its_manifest_s_metadata_and_version_parts() {
 #[cfg(feature = "build-script")]
 fn the_metadata_round_trips_through_facts_and_a_script_pair_shadows_it() {
     let printed = "cargo:rustc-env=CARGO_PKG_AUTHORS=from-script\n";
-    let out = blaze_build_script::Outputs::read(printed.as_bytes(), "/out", blaze_build_script::instr::OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+    let out = blaze_build_script::Outputs::read(
+        printed.as_bytes(),
+        "/out",
+        blaze_build_script::instr::OutputLimits::DEFAULT,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
     let mut bytes = std::vec::Vec::new();
     out.encode(&mut bytes);
     let record = blaze_build_script::OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
-    let env = CrateEnv::of(EnvFacts { build_script: true, script: Some(record), ..facts(SeenRoot::Package, Some(META)) }).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(env.get("CARGO_PKG_AUTHORS"), Ok(Some("from-script")), "the script's pair is given after cargo's");
-    assert_eq!(env.facts().meta, Some(META), "the facts keep the manifest's value, not the script's");
+    let env = CrateEnv::of(EnvFacts {
+        build_script: true,
+        script: Some(record),
+        ..facts(SeenRoot::Package, Some(META))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        env.get("CARGO_PKG_AUTHORS"),
+        Ok(Some("from-script")),
+        "the script's pair is given after cargo's"
+    );
+    assert_eq!(
+        env.facts().meta,
+        Some(META),
+        "the facts keep the manifest's value, not the script's"
+    );
     let storage = crate::resolve::ScopeStorage::default();
     let again = CrateEnv::of(env.facts()).unwrap_or_else(|e| panic!("{e}"));
     let copy = env.clone_in(&storage).unwrap_or_else(|e| panic!("{e:?}"));

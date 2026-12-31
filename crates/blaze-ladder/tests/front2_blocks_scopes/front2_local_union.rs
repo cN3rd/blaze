@@ -21,7 +21,12 @@ use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
 /// No arithmetic below: overflow checks off.
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::Off,
+};
 
 const HEAD: &str = "#![feature(no_core, lang_items)]
 #![no_core]

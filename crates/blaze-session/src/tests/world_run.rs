@@ -45,8 +45,8 @@ use blaze_lir::func::{BlockKind, Conv, RefId, RefKind};
 use blaze_lir::{Builder, Flags, Full, Func, Ty, VerifyError, View};
 use blaze_typeck::ItemKey;
 
-use super::lang_shelf;
 use super::engine_check_tests::{TestWorld, stdout, write};
+use super::lang_shelf;
 
 use crate::engine_run_answer::EngineAnswer;
 use crate::run_ids::{Answer, BodyScratch, Checked as Verdict, NotRunnable};
@@ -113,12 +113,19 @@ pub(super) struct Noted {
 pub(super) fn noted(io: &TestWorld) -> std::vec::Vec<Noted> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
-        let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
+        let pointer = crate::engine_answer::load_pointer(store, &root)
+            .expect("the store reads")
+            .expect("engine-check stored an answer")
+            .expect("its pointer reads");
         let storage = crate::engine_lines::LineStorage::new();
-        let lines = crate::engine_answer::load_lines(store, pointer.lines, &storage).expect("the store reads").expect("its lines record reads");
+        let lines = crate::engine_answer::load_lines(store, pointer.lines, &storage)
+            .expect("the store reads")
+            .expect("its lines record reads");
         let mut all = std::vec::Vec::new();
         for (_, block) in lines.blocks() {
-            crate::engine_lines::noted(block, &mut |finding: blaze_report::finding::Finding<'_>| {
+            crate::engine_lines::noted(block, &mut |finding: blaze_report::finding::Finding<
+                '_,
+            >| {
                 let (file, item) = match finding.subject {
                     blaze_report::finding::Subject::File { path } => (path, ""),
                     blaze_report::finding::Subject::Item { file, item } => (file, item),
@@ -126,7 +133,8 @@ pub(super) fn noted(io: &TestWorld) -> std::vec::Vec<Noted> {
                 };
                 let cause = finding.cause.expect("a noted finding has its cause");
                 let mut words = std::string::String::new();
-                blaze_report::query::each(&finding, &mut words).expect("a noted finding has its words");
+                blaze_report::query::each(&finding, &mut words)
+                    .expect("a noted finding has its words");
                 all.push(Noted {
                     rule: finding.rule,
                     cause: cause.kind(),
@@ -146,9 +154,13 @@ pub(super) fn noted(io: &TestWorld) -> std::vec::Vec<Noted> {
 /// The groups the default view draws of `noted` (blaze_report::query `groups`): each cause
 /// key's words with how many distinct subjects it holds, in the view's order.
 pub(super) fn groups(noted: &[Noted]) -> std::vec::Vec<(std::string::String, usize)> {
-    let mut grouped: std::vec::Vec<&Noted> = noted.iter().filter(|one| one.kind == blaze_report::frame::words::Kind::Grouped).collect();
-    grouped.sort_by(|a, b| (&a.of, a.cause, &a.file, &a.item).cmp(&(&b.of, b.cause, &b.file, &b.item)));
-    grouped.dedup_by(|a, b| (&a.of, a.cause, &a.file, &a.item) == (&b.of, b.cause, &b.file, &b.item));
+    let mut grouped: std::vec::Vec<&Noted> =
+        noted.iter().filter(|one| one.kind == blaze_report::frame::words::Kind::Grouped).collect();
+    grouped.sort_by(|a, b| {
+        (&a.of, a.cause, &a.file, &a.item).cmp(&(&b.of, b.cause, &b.file, &b.item))
+    });
+    grouped
+        .dedup_by(|a, b| (&a.of, a.cause, &a.file, &a.item) == (&b.of, b.cause, &b.file, &b.item));
     let mut out: std::vec::Vec<(std::string::String, usize)> = std::vec::Vec::new();
     for one in grouped {
         match out.last_mut() {
@@ -266,7 +278,6 @@ pub(super) enum Gap {
     /// table and its thread-local root are the process's: the run needs a process of its own,
     /// so a World's program cannot run native in this test's process.
     LauncherOwnsTheProcess,
-
 }
 
 impl fmt::Display for Gap {
@@ -284,7 +295,6 @@ impl World {
     pub(super) fn new(_seed: u64) -> World {
         World { io: TestWorld::new(), shelf: Shelf::Fixture, files: std::vec::Vec::new() }
     }
-
 
     /// This world with `text` written at `path` of the checkout.
     pub(super) fn file(mut self, path: &str, text: &str) -> World {
@@ -308,12 +318,14 @@ impl World {
             opts.toolchain = lang_shelf(self.io.home());
         }
         let before = stdout(&self.io).len();
-        let (findings, checked) = super::engine_check_tests::engine_view(&self.io, opts, blaze_report::frame::plain::View::Person);
+        let (findings, checked) = super::engine_check_tests::engine_view(
+            &self.io,
+            opts,
+            blaze_report::frame::plain::View::Person,
+        );
         let words = stdout(&self.io).split_off(before);
         CheckSaid { status: checked.status, findings, words, noted: noted(&self.io) }
     }
-
-
 
     /// THE GATE of fn `function` of `path` (a top-level fn in ZIR's outline), after
     /// [`World::check`]: its verdict in the engine's stored answer, read as the run path reads
@@ -322,15 +334,25 @@ impl World {
         let check = body_of(path, self.text(path), function);
         super::engine_answer_rows_tests::with_store(&self.io, |store, opts, _| {
             let root = crate::engine_answer::root_name(opts.place.checkout);
-            let pointer = crate::engine_answer::load_pointer(store, &root).expect("the store reads").expect("engine-check stored an answer").expect("its pointer reads");
-            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root).expect("the store reads").expect("its pages read");
+            let pointer = crate::engine_answer::load_pointer(store, &root)
+                .expect("the store reads")
+                .expect("engine-check stored an answer")
+                .expect("its pointer reads");
+            let (kept, _) = crate::engine_answer::load_answer(store, pointer.root)
+                .expect("the store reads")
+                .expect("its pages read");
             let mut answer = EngineAnswer::new(&kept.answer, &kept, store);
             let mut scratch = BodyScratch::new();
             let facts = answer
                 .body(check, TOOL, None, &mut scratch)
                 .unwrap_or_else(|e| panic!("the answer's row of `{function}` in {path}: {e}"))
-                .unwrap_or_else(|| panic!("the engine's answer holds no body row of `{function}` in {path}"));
-            Gated { verdict: facts.checked, key: scratch.covers.first().copied().unwrap_or(ItemKey(0)) }
+                .unwrap_or_else(|| {
+                    panic!("the engine's answer holds no body row of `{function}` in {path}")
+                });
+            Gated {
+                verdict: facts.checked,
+                key: scratch.covers.first().copied().unwrap_or(ItemKey(0)),
+            }
         })
     }
 
@@ -343,7 +365,13 @@ impl World {
             Mode::Native => Gap::LauncherOwnsTheProcess,
         };
         // No program ran, so its output is empty; the check's words stay in `CheckSaid`.
-        Ran { out: std::string::String::new(), err: std::string::String::new(), exit: Exit::NotRun(gap), fuel_used: 0, findings: said.findings }
+        Ran {
+            out: std::string::String::new(),
+            err: std::string::String::new(),
+            exit: Exit::NotRun(gap),
+            fuel_used: 0,
+            findings: said.findings,
+        }
     }
 }
 
@@ -361,7 +389,14 @@ fn body_of(path: &str, source: &str, name: &str) -> Name {
 
 impl Ran {
     fn said(&self) -> std::string::String {
-        std::format!("exit {:?}, fuel used {}, out {:?}, err {:?}, findings {:?}", self.exit, self.fuel_used, self.out, self.err, self.findings)
+        std::format!(
+            "exit {:?}, fuel used {}, out {:?}, err {:?}, findings {:?}",
+            self.exit,
+            self.fuel_used,
+            self.out,
+            self.err,
+            self.findings
+        )
     }
 
     fn ran(&self) {
@@ -387,7 +422,12 @@ impl Ran {
     /// The run ended by its fuel, having executed all of it.
     pub(super) fn out_of_fuel(&self) -> &Ran {
         self.ran();
-        assert_eq!(self.exit, Exit::OutOfFuel, "a run that should have run out of fuel\n{}", self.said());
+        assert_eq!(
+            self.exit,
+            Exit::OutOfFuel,
+            "a run that should have run out of fuel\n{}",
+            self.said()
+        );
         self
     }
 
@@ -401,7 +441,9 @@ impl Ran {
             | Exit::Undefined { .. }
             | Exit::NotAStatus { .. }
             | Exit::Unsupported(_)
-            | Exit::NotRun(_) => panic!("a run that should have been refused at a call\n{}", self.said()),
+            | Exit::NotRun(_) => {
+                panic!("a run that should have been refused at a call\n{}", self.said())
+            }
         }
     }
 }
@@ -414,8 +456,20 @@ pub(super) fn both(world: &World, fuel: u64) -> (Ran, Ran) {
     let native = world.run(Run { fuel, args: &[], mode: Mode::Native });
     eval.ran();
     native.ran();
-    assert_eq!(eval.out, native.out, "the evaluator's output and the machine code's\neval: {}\nnative: {}", eval.said(), native.said());
-    assert_eq!(eval.exit, native.exit, "the evaluator's end and the machine code's\neval: {}\nnative: {}", eval.said(), native.said());
+    assert_eq!(
+        eval.out,
+        native.out,
+        "the evaluator's output and the machine code's\neval: {}\nnative: {}",
+        eval.said(),
+        native.said()
+    );
+    assert_eq!(
+        eval.exit,
+        native.exit,
+        "the evaluator's end and the machine code's\neval: {}\nnative: {}",
+        eval.said(),
+        native.said()
+    );
     (eval, native)
 }
 
@@ -477,7 +531,9 @@ impl<'s, S: LirSource> Lazy<'s, S> {
             return Err(Refused::Unverified { body: made.id, why });
         }
         let at = self.ids.borrow().len();
-        let Some(cell) = self.bodies.get(at) else { return Err(Refused::TooManyBodies { most: MOST_BODIES }) };
+        let Some(cell) = self.bodies.get(at) else {
+            return Err(Refused::TooManyBodies { most: MOST_BODIES });
+        };
         // A cell past the last identity is empty: each is filled once, in order.
         if cell.set(made.func).is_err() {
             return Err(Refused::TooManyBodies { most: at });
@@ -498,7 +554,9 @@ impl<'s, S: LirSource> Lazy<'s, S> {
 
     /// The cell of the body reference `reference` of `from` names: asked of the source once.
     fn resolve(&self, from: BodyId, reference: RefId) -> Option<usize> {
-        if let Some(&(_, _, at)) = self.calls.borrow().iter().find(|(f, r, _)| *f == from && *r == reference.0) {
+        if let Some(&(_, _, at)) =
+            self.calls.borrow().iter().find(|(f, r, _)| *f == from && *r == reference.0)
+        {
             return Some(at);
         }
         self.asked.set(self.asked.get() + 1);
@@ -518,7 +576,9 @@ impl<'s, S: LirSource> Lazy<'s, S> {
     /// One run from the entry (cell `entry`) with `fuel`.
     fn once(&self, entry: usize, fuel: u64) -> Exit {
         self.refused.replace(None);
-        let Some((id, view)) = self.view(entry) else { return Exit::Refused(Refused::TooManyBodies { most: 0 }) };
+        let Some((id, view)) = self.view(entry) else {
+            return Exit::Refused(Refused::TooManyBodies { most: 0 });
+        };
         match run_calls_in(view, id, &[], fuel, self) {
             Ok(outcome) => exit_of(outcome),
             // The evaluator's "a call whose callee the run's bodies do not give" is the
@@ -596,7 +656,13 @@ fn least_fuel(once: &dyn Fn(u64) -> Exit, ceiling: u64) -> u64 {
 /// run again and must end the same (rule 25). A hosted program's output and command line go
 /// through the host (G3), so a run given arguments is not run.
 pub(super) fn run_lir<S: LirSource>(source: &mut S, run: &Run<'_>) -> (Ran, u64) {
-    let ran = |exit, fuel_used| Ran { out: std::string::String::new(), err: std::string::String::new(), exit, fuel_used, findings: std::vec::Vec::new() };
+    let ran = |exit, fuel_used| Ran {
+        out: std::string::String::new(),
+        err: std::string::String::new(),
+        exit,
+        fuel_used,
+        findings: std::vec::Vec::new(),
+    };
     if !run.args.is_empty() {
         return (ran(Exit::NotRun(Gap::NoHostCalls), 0), 0);
     }
@@ -618,7 +684,11 @@ pub(super) fn run_lir<S: LirSource>(source: &mut S, run: &Run<'_>) -> (Ran, u64)
         | Exit::NotRun(_) => {
             let used = least_fuel(&once, run.fuel);
             let again = once(used);
-            assert_eq!(again, first, "the run at its least fuel {used} ended otherwise than at its fuel {}", run.fuel);
+            assert_eq!(
+                again, first,
+                "the run at its least fuel {used} ended otherwise than at its fuel {}",
+                run.fuel
+            );
             used
         }
     };
@@ -631,7 +701,6 @@ const MAIN: BodyId = BodyId([1; 32]);
 const F: BodyId = BodyId([2; 32]);
 /// The checker key a refusal names in [`TwoCalls`].
 const F_KEY: ItemKey = ItemKey(0xf);
-
 
 /// `fn main() { loop {} }` as its LIR: an entry block that jumps to a block that jumps to
 /// itself.
@@ -711,11 +780,17 @@ fn a_loop_runs_out_of_fuel_at_exactly_its_fuel() {
         let (twice, _) = run_lir(&mut Forever, &eval(fuel));
         once.out_of_fuel();
         assert_eq!(once.fuel_used, fuel, "a run that ran out took its whole fuel");
-        assert_eq!((&twice.exit, twice.fuel_used), (&once.exit, once.fuel_used), "two runs of one program at one fuel end equal");
+        assert_eq!(
+            (&twice.exit, twice.fuel_used),
+            (&once.exit, once.fuel_used),
+            "two runs of one program at one fuel end equal"
+        );
     }
     let (returns, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(1_000));
     returns.exit_is(3);
-    println!("world_run: `loop {{}}` ran out at exactly 1000 and 1000000 fuel, twice each equal; control returned 3");
+    println!(
+        "world_run: `loop {{}}` ran out at exactly 1000 and 1000000 fuel, twice each equal; control returned 3"
+    );
 }
 
 /// The callee is asked of the source at the run's FIRST call and kept: `f`, called twice a run
@@ -728,8 +803,17 @@ fn a_callee_is_made_at_its_first_call_once_and_every_instruction_is_counted() {
     let mut source = TwoCalls { refuse: None, made: 0 };
     let (ran, asked) = run_lir(&mut source, &eval(10_000));
     ran.exit_is(3);
-    assert_eq!(ran.fuel_used, 7, "main's call, call, return and f's constant and return, twice\n{}", ran.said());
-    assert_eq!((source.made, asked), (1, 1), "f is made once, at main's first call of it, across every run of the bisection");
+    assert_eq!(
+        ran.fuel_used,
+        7,
+        "main's call, call, return and f's constant and return, twice\n{}",
+        ran.said()
+    );
+    assert_eq!(
+        (source.made, asked),
+        (1, 1),
+        "f is made once, at main's first call of it, across every run of the bisection"
+    );
     let (exact, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(7));
     exact.exit_is(3);
     let (short, _) = run_lir(&mut TwoCalls { refuse: None, made: 0 }, &eval(6));
@@ -742,7 +826,8 @@ fn a_callee_is_made_at_its_first_call_once_and_every_instruction_is_counted() {
 /// same program with the refusal taken away runs `f` and returns 3.
 #[test]
 fn a_refused_callee_stops_the_run_by_its_name_at_the_call() {
-    let why = NotRunnable::Checked(Verdict::Errors { errors: core::num::NonZeroU32::MIN, first: 0 });
+    let why =
+        NotRunnable::Checked(Verdict::Errors { errors: core::num::NonZeroU32::MIN, first: 0 });
     let (ran, _) = run_lir(&mut TwoCalls { refuse: Some(why), made: 0 }, &eval(10_000));
     assert_eq!(ran.refused(), &Refused::NotChecked { function: F_KEY, why }, "{}", ran.said());
     assert_eq!(ran.fuel_used, 1, "refused at main's first instruction, the call");
@@ -753,12 +838,15 @@ fn a_refused_callee_stops_the_run_by_its_name_at_the_call() {
 
 // ---- A World's program. ----
 
-const MANIFEST_2024: &str = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+const MANIFEST_2024: &str =
+    "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
 /// `main` calls `good`; `bad` has a type error and nothing calls it.
-const UNCALLED_ERROR: &str = "fn main() {\n    good();\n}\n\nfn good() {}\n\nfn bad() -> u8 {\n    \"x\"\n}\n";
+const UNCALLED_ERROR: &str =
+    "fn main() {\n    good();\n}\n\nfn good() {}\n\nfn bad() -> u8 {\n    \"x\"\n}\n";
 /// The same with `bad` fixed: the control.
-const NO_ERROR: &str = "fn main() {\n    good();\n}\n\nfn good() {}\n\nfn bad() -> u8 {\n    1\n}\n";
+const NO_ERROR: &str =
+    "fn main() {\n    good();\n}\n\nfn good() {}\n\nfn bad() -> u8 {\n    1\n}\n";
 
 /// THE GATE over a real check in this process (D151, `Checked::runs`): `main` and `good` are
 /// let run, `bad` (its tail a `&str` where `u8` is declared) is refused with an error verdict,
@@ -766,7 +854,8 @@ const NO_ERROR: &str = "fn main() {\n    good();\n}\n\nfn good() {}\n\nfn bad() 
 /// the check finds no error.
 #[test]
 fn the_gate_lets_clean_bodies_run_and_refuses_one_with_an_error() {
-    let world = World::new(21).file("Cargo.toml", MANIFEST_2024).file("src/main.rs", UNCALLED_ERROR);
+    let world =
+        World::new(21).file("Cargo.toml", MANIFEST_2024).file("src/main.rs", UNCALLED_ERROR);
     let said = world.check();
     assert_eq!(said.status, 1, "a type error fails the check\n{}", said.words);
     for function in ["main", "good"] {
@@ -774,18 +863,27 @@ fn the_gate_lets_clean_bodies_run_and_refuses_one_with_an_error() {
         assert!(gated.runs(), "`{function}` is clean and runs: {gated:?}\n{}", said.words);
     }
     let bad = world.gate("src/main.rs", "bad");
-    assert!(matches!(bad.verdict, Verdict::Errors { .. }) && !bad.runs(), "`bad` has an error and is refused: {bad:?}\n{}", said.words);
+    assert!(
+        matches!(bad.verdict, Verdict::Errors { .. }) && !bad.runs(),
+        "`bad` has an error and is refused: {bad:?}\n{}",
+        said.words
+    );
     let control = World::new(21).file("Cargo.toml", MANIFEST_2024).file("src/main.rs", NO_ERROR);
     let fixed = control.check();
     let bad = control.gate("src/main.rs", "bad");
     assert!(bad.runs(), "control: `bad` fixed runs: {bad:?}\n{}", fixed.words);
-    println!("world_run: the gate let main and good, refused bad ({:?}); fixed, bad runs", world.gate("src/main.rs", "bad").verdict);
+    println!(
+        "world_run: the gate let main and good, refused bad ({:?}); fixed, bad runs",
+        world.gate("src/main.rs", "bad").verdict
+    );
 }
 
 #[test]
 #[ignore = "G1 make path keeps no LIR; G4 `println!` reaches invoke, atomics and libc; G5 native runs only in a launcher process (`run` returns under End::Return; its stops and handlers are the process's)"]
 fn hello_on_edition_2024() {
-    let world = World::new(2).file("Cargo.toml", MANIFEST_2024).file("src/main.rs", "fn main() {\n    println!(\"Hello, world!\");\n}\n");
+    let world = World::new(2)
+        .file("Cargo.toml", MANIFEST_2024)
+        .file("src/main.rs", "fn main() {\n    println!(\"Hello, world!\");\n}\n");
     let (eval, _) = both(&world, 500_000);
     eval.out_is("Hello, world!\n").exit_is(0);
 }
@@ -817,16 +915,29 @@ fn an_error_in_a_fn_main_does_not_call_runs() {
 #[test]
 #[ignore = "G1 make path keeps no LIR"]
 fn an_error_in_a_fn_main_calls_is_refused_by_name() {
-    let world = World::new(5).file("Cargo.toml", MANIFEST_2024).file("src/main.rs", "fn main() {\n    let _ = bad();\n}\n\nfn bad() -> u8 {\n    \"x\"\n}\n");
+    let world = World::new(5).file("Cargo.toml", MANIFEST_2024).file(
+        "src/main.rs",
+        "fn main() {\n    let _ = bad();\n}\n\nfn bad() -> u8 {\n    \"x\"\n}\n",
+    );
     let ran = world.run(eval(10_000));
-    assert!(matches!(ran.refused(), Refused::NotChecked { why: NotRunnable::Checked(Verdict::Errors { .. }), .. }), "{}", ran.said());
+    assert!(
+        matches!(
+            ran.refused(),
+            Refused::NotChecked { why: NotRunnable::Checked(Verdict::Errors { .. }), .. }
+        ),
+        "{}",
+        ran.said()
+    );
 }
 
 /// CONTROL of the one above (rule 23): the gate planted off runs `bad`.
 #[test]
 #[ignore = "G1 make path keeps no LIR; G6 no plant turns the gate off"]
 fn with_the_gate_planted_off_the_erroring_fn_runs() {
-    let world = World::new(5).file("Cargo.toml", MANIFEST_2024).file("src/main.rs", "fn main() {\n    let _ = bad();\n}\n\nfn bad() -> u8 {\n    \"x\"\n}\n");
+    let world = World::new(5).file("Cargo.toml", MANIFEST_2024).file(
+        "src/main.rs",
+        "fn main() {\n    let _ = bad();\n}\n\nfn bad() -> u8 {\n    \"x\"\n}\n",
+    );
     let ran = world.run(eval(10_000));
     assert!(!matches!(ran.exit, Exit::Refused(_) | Exit::NotRun(_)), "{}", ran.said());
 }
@@ -835,7 +946,9 @@ fn with_the_gate_planted_off_the_erroring_fn_runs() {
 #[test]
 #[ignore = "G1 make path keeps no LIR"]
 fn a_worlds_loop_runs_out_of_fuel_deterministically() {
-    let world = World::new(6).file("Cargo.toml", MANIFEST_2024).file("src/main.rs", "fn main() {\n    loop {}\n}\n");
+    let world = World::new(6)
+        .file("Cargo.toml", MANIFEST_2024)
+        .file("src/main.rs", "fn main() {\n    loop {}\n}\n");
     let once = world.run(eval(100_000));
     let twice = world.run(eval(100_000));
     once.out_of_fuel();
@@ -852,7 +965,9 @@ fn callsite_world(seed: u64, shift: usize) -> World {
     let text = std::format!(
         "{support}macro_rules! handler {{\n    () => {{\n        fn handle_tip() -> u8 {{\n            static META: (&str, u8) = ($crate::__macro_support::concat!(file!(), \":\", line!()), 1);\n            const LINE: u32 = line!();\n            let _at: [u8; K] = [0; LINE as usize];\n            META.1\n        }}\n    }};\n}}\n\nhandler!();\n\nfn main() {{\n    let _ = handle_tip();\n}}\n"
     );
-    let at = text.lines().position(|l| l.starts_with("handler!();")).expect("the call's line") + 1 + shift;
+    let at = text.lines().position(|l| l.starts_with("handler!();")).expect("the call's line")
+        + 1
+        + shift;
     let text = text.replace("[u8; K]", &std::format!("[u8; {at}]"));
     World::new(seed).file("Cargo.toml", MANIFEST_2024).file("src/main.rs", &text)
 }
@@ -870,13 +985,24 @@ fn line_in_a_fn_a_macro_wrote_is_its_calls_line_at_the_gate() {
     let said = world.check();
     // Not failed (1, as the gate test's type error); a stage not built yet may leave it
     // incomplete, which is no finding of this program.
-    assert_ne!(said.status, 1, "clean, `line!()` the call's line\n{}", said.words);    assert!(!said.words.contains("HostError"), "`line!()` and `file!()` answered, never refused\n{}", said.words);
+    assert_ne!(said.status, 1, "clean, `line!()` the call's line\n{}", said.words);
+    assert!(
+        !said.words.contains("HostError"),
+        "`line!()` and `file!()` answered, never refused\n{}",
+        said.words
+    );
     assert!(world.gate("src/main.rs", "main").runs(), "`main` is let run\n{}", said.words);
     let planted = callsite_world(31, 1);
     let wrong = planted.check();
     assert_eq!(wrong.status, 1, "planted: one line past the call is a type error\n{}", wrong.words);
-    assert!(!wrong.words.contains("HostError"), "planted: refused by its value, not by a place\n{}", wrong.words);
-    println!("world_run: line!() in a macro-written fn checked as its call's line; one past it failed");
+    assert!(
+        !wrong.words.contains("HostError"),
+        "planted: refused by its value, not by a place\n{}",
+        wrong.words
+    );
+    println!(
+        "world_run: line!() in a macro-written fn checked as its call's line; one past it failed"
+    );
 }
 
 /// The same program RUN: `handle_tip` made on the run path (blaze-ladder run/make_one.rs over

@@ -760,10 +760,7 @@ fn directory_read_hint_parses_without_consuming_program_arguments() {
     assert_eq!(parsed.opt_all("grant"), ["fs-read=."]);
     let mut grants = crate::grant_spec::GrantSpec::new();
     grants.parse_shorthand("fs-read=.").expect("shorthand");
-    assert_eq!(
-        grants.encode_wire().expect("grant wire").as_str(),
-        "1:fs-read=."
-    );
+    assert_eq!(grants.encode_wire().expect("grant wire").as_str(), "1:fs-read=.");
 }
 
 #[test]

@@ -15,15 +15,17 @@
 //!   stand by its key), so the next command asks again; one refused for good is a record, and
 //!   its package is unavailable in a graph that is kept.
 
-use blaze_drive::unit_graph_task::{self, SessionEntry, UnitGraphInputs, UnitGraphSession, Unheld};
+use blaze_drive::unit_graph_task::{self, SessionEntry, Unheld, UnitGraphInputs, UnitGraphSession};
 use blaze_drive::{Kind, Locate, Name, Part, Task, TaskFailure, Want, Why};
 use blaze_fetch::SourceId;
 use blaze_ids::ContentId;
 use blaze_manifest::layout;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
-use std::vec::Vec;
-use blaze_unit_graph::{Ask, CfgAtom, NoResolver, OutsidePatch, Package, Records, Resolver, TargetDesc};
+use blaze_unit_graph::{
+    Ask, CfgAtom, NoResolver, OutsidePatch, Package, Records, Resolver, TargetDesc,
+};
 use std::path::Path;
+use std::vec::Vec;
 
 use crate::CliError;
 use crate::fetch::{FetchEnv, Lockfile};
@@ -325,18 +327,20 @@ pub(crate) fn reaches_outside(units: &layout::Units, scope: Option<ScopeReach<'_
         units.members.iter().any(|m| m.dir.as_str() == dir)
             || units.path_packages.iter().any(|p| p.dir.as_str() == dir)
     };
-    let dep_reaches_outside = |dep: &layout::Dependency| {
-        match &dep.source {
-            layout::Source::Member(_) => false,
-            layout::Source::Path(dir) => !has_path_dir(dir.as_str()),
-            layout::Source::Registry { .. } | layout::Source::Git { .. } | layout::Source::Outside(_) => true,
-        }
+    let dep_reaches_outside = |dep: &layout::Dependency| match &dep.source {
+        layout::Source::Member(_) => false,
+        layout::Source::Path(dir) => !has_path_dir(dir.as_str()),
+        layout::Source::Registry { .. }
+        | layout::Source::Git { .. }
+        | layout::Source::Outside(_) => true,
     };
     for (idx, member) in units.members.iter().enumerate() {
         if scope.is_some_and(|s| !s.members.get(idx).copied().unwrap_or(false)) {
             continue;
         }
-        let check_dev = scope.is_none_or(|s| s.include_root_dev && s.root_members.get(idx).copied().unwrap_or(false));
+        let check_dev = scope.is_none_or(|s| {
+            s.include_root_dev && s.root_members.get(idx).copied().unwrap_or(false)
+        });
         if member
             .dependencies
             .iter()
@@ -430,7 +434,9 @@ pub(crate) fn members_lock(units: &layout::Units) -> Vec<u8> {
                         deps.push(target.name.as_str());
                     }
                 }
-                layout::Source::Registry { .. } | layout::Source::Git { .. } | layout::Source::Outside(_) => {}
+                layout::Source::Registry { .. }
+                | layout::Source::Git { .. }
+                | layout::Source::Outside(_) => {}
             }
         }
         deps.sort_unstable();
@@ -497,7 +503,14 @@ impl Members {
             outside_patches.push(OutsidePatch::from_layout(patch));
         }
         let written = units.resolver.as_ref().map(|(text, _)| text.as_str());
-        Members { packages, dirs, path_packages, outside_patches, resolver: Resolver::of(written, units.root_edition), written: written.map(std::string::String::from) }
+        Members {
+            packages,
+            dirs,
+            path_packages,
+            outside_patches,
+            resolver: Resolver::of(written, units.root_edition),
+            written: written.map(std::string::String::from),
+        }
     }
 
     /// Each member matched to its lock entry (a path entry of its name), and each non-member
@@ -506,16 +519,23 @@ impl Members {
     /// unreachable workspace member absent from `Cargo.lock` (`(None, None)`) is skipped instead
     /// of failing lock binding for the active `-p` / `--package` selection; every in-scope member
     /// (and any ambiguous duplicate entry) must still match uniquely.
-    pub(crate) fn locked(self, lock: &Lock, reachable_members: Option<&[bool]>) -> Result<Parts, Unlocked> {
-        let resolver = self.resolver.map_err(|NoResolver| Unlocked::Resolver { written: self.written.unwrap_or_default() })?;
+    pub(crate) fn locked(
+        self,
+        lock: &Lock,
+        reachable_members: Option<&[bool]>,
+    ) -> Result<Parts, Unlocked> {
+        let resolver = self.resolver.map_err(|NoResolver| Unlocked::Resolver {
+            written: self.written.unwrap_or_default(),
+        })?;
         let mut members = std::vec::Vec::with_capacity(self.packages.len());
         let mut path_packages = Vec::with_capacity(self.path_packages.len());
         let mut dirs = Vec::with_capacity(self.packages.len() + self.path_packages.len());
-        let mut used = {
-            std::vec::Vec::with_capacity(self.packages.len() + self.path_packages.len())
-        };
+        let mut used =
+            { std::vec::Vec::with_capacity(self.packages.len() + self.path_packages.len()) };
         for (idx, (package, dir)) in self.packages.into_iter().zip(self.dirs).enumerate() {
-            let mut ids = lock.named(package.name.as_str()).filter(|id| matches!(lock.package(*id).source, LockSource::Path));
+            let mut ids = lock
+                .named(package.name.as_str())
+                .filter(|id| matches!(lock.package(*id).source, LockSource::Path));
             let found = (ids.next(), ids.next());
             drop(ids);
             match found {
@@ -524,14 +544,23 @@ impl Members {
                     members.push((id, package));
                     dirs.push(CheckoutDir { id, dir, kind: blaze_world::PathKind::Member });
                 }
-                (None, None) if reachable_members.is_some_and(|mask| !mask.get(idx).copied().unwrap_or(false)) => {}
-                _ => return Err(Unlocked::Member { name: std::string::String::from(package.name.as_str()) }),
+                (None, None)
+                    if reachable_members
+                        .is_some_and(|mask| !mask.get(idx).copied().unwrap_or(false)) => {}
+                _ => {
+                    return Err(Unlocked::Member {
+                        name: std::string::String::from(package.name.as_str()),
+                    });
+                }
             }
         }
         for (package, version, dir) in self.path_packages {
             let mut matched = None;
             let mut count = 0usize;
-            for id in lock.named(package.name.as_str()).filter(|id| matches!(lock.package(*id).source, LockSource::Path)) {
+            for id in lock
+                .named(package.name.as_str())
+                .filter(|id| matches!(lock.package(*id).source, LockSource::Path))
+            {
                 if !used.contains(&id) {
                     matched = Some(id);
                     count += 1;
@@ -542,12 +571,18 @@ impl Members {
                 matched = None;
                 count = 0;
                 let mut buf = String::new();
-                for id in lock.named(package.name.as_str()).filter(|id| matches!(lock.package(*id).source, LockSource::Path)) {
+                for id in lock
+                    .named(package.name.as_str())
+                    .filter(|id| matches!(lock.package(*id).source, LockSource::Path))
+                {
                     if used.contains(&id) {
                         continue;
                     }
                     buf.clear();
-                    let _ = core::fmt::Write::write_fmt(&mut buf, format_args!("{}", lock.package(id).version));
+                    let _ = core::fmt::Write::write_fmt(
+                        &mut buf,
+                        format_args!("{}", lock.package(id).version),
+                    );
                     if buf.as_str() == want {
                         matched = Some(id);
                         count += 1;
@@ -576,8 +611,13 @@ pub(crate) enum Unlocked {
 impl core::fmt::Display for Unlocked {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Unlocked::Resolver { written } => write!(f, "`resolver = \"{written}\"` is no resolver cargo knows (1, 2 or 3)"),
-            Unlocked::Member { name } => write!(f, "the member `{name}` has no one path entry in Cargo.lock: run `cargo update -w` to write it"),
+            Unlocked::Resolver { written } => {
+                write!(f, "`resolver = \"{written}\"` is no resolver cargo knows (1, 2 or 3)")
+            }
+            Unlocked::Member { name } => write!(
+                f,
+                "the member `{name}` has no one path entry in Cargo.lock: run `cargo update -w` to write it"
+            ),
         }
     }
 }
@@ -628,7 +668,10 @@ impl<'f> Graph<'f> {
     /// [`Graph::new`] for the targets [`target_of`] made: what of their rustflags blaze does not
     /// apply is said on the graph's record, never dropped (rule 3). Under no `--target` the host
     /// takes the target's flags, so the target's are said.
-    #[expect(clippy::too_many_arguments, reason = "graph task constructor taking target and host descriptions")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "graph task constructor taking target and host descriptions"
+    )]
     pub(crate) fn of(
         parts: Parts,
         lockfile: &Lockfile<'f>,
@@ -647,7 +690,10 @@ impl<'f> Graph<'f> {
     /// The job of `parts` over `lockfile`, for `target` and, for the host's units (build
     /// scripts), `host` (both from [`target_of`], each asked for its unit's kind);
     /// `workspace_read` is the units' source.
-    #[expect(clippy::too_many_arguments, reason = "graph task constructor taking target and host descriptions")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "graph task constructor taking target and host descriptions"
+    )]
     pub(crate) fn new(
         parts: Parts,
         lockfile: &Lockfile<'f>,
@@ -661,12 +707,18 @@ impl<'f> Graph<'f> {
         let restrict = !selected.is_empty()
             && crate::units::all_selectors_simple(&selected)
             && selected.iter().all(|sel| {
-                parts.members.iter().any(|(_, pkg)| crate::units::package_selector_matches(sel, pkg.name.as_str()))
+                parts
+                    .members
+                    .iter()
+                    .any(|(_, pkg)| crate::units::package_selector_matches(sel, pkg.name.as_str()))
             });
         // Keep canonical member order so selector order cannot affect Ask::roots or UnitGraph keys.
         let roots = parts.members.iter().filter_map(|(id, pkg)| {
-            (!restrict || selected.iter().any(|sel| crate::units::package_selector_matches(sel, pkg.name.as_str())))
-                .then_some(*id)
+            (!restrict
+                || selected
+                    .iter()
+                    .any(|sel| crate::units::package_selector_matches(sel, pkg.name.as_str())))
+            .then_some(*id)
         });
         let ask = Ask {
             roots: roots.collect(),
@@ -695,7 +747,9 @@ impl<'f> Graph<'f> {
         self.inputs.view()
     }
 
-    pub(crate) fn inputs_and_mappings(&mut self) -> (UnitGraphInputs<'_>, &mut MappedSources<'f>, Option<&str>) {
+    pub(crate) fn inputs_and_mappings(
+        &mut self,
+    ) -> (UnitGraphInputs<'_>, &mut MappedSources<'f>, Option<&str>) {
         (self.inputs.view(), &mut self.mapped, self.told.as_deref())
     }
 }
@@ -714,7 +768,6 @@ impl GraphInputs<'_> {
             ask: &self.ask,
         }
     }
-
 }
 
 impl<'f> MappedSources<'f> {
@@ -723,7 +776,11 @@ impl<'f> MappedSources<'f> {
     }
 
     /// Retains the first mapping so both discovery and world construction read it.
-    pub(crate) fn remember(&mut self, key: ContentId, mapping: blaze_core::Mapping) -> &'f blaze_core::Mapping {
+    pub(crate) fn remember(
+        &mut self,
+        key: ContentId,
+        mapping: blaze_core::Mapping,
+    ) -> &'f blaze_core::Mapping {
         match self.entries.binary_search_by_key(&key, |&(held, _)| held) {
             Ok(at) => self.entries[at].1,
             Err(at) => {
@@ -733,7 +790,6 @@ impl<'f> MappedSources<'f> {
             }
         }
     }
-
 }
 
 /// The finding number of the rustflags blaze does not apply (blaze-manifest rustflags.rs
@@ -788,22 +844,34 @@ pub(crate) fn rustflags_config(
         }
     }
     let Some((file, cargo_dir)) = found else { return Ok(config) };
-    let text = core::str::from_utf8(text.as_slice()).map_err(|_| refused(&format_args!("{file}: not UTF-8")))?;
+    let text = core::str::from_utf8(text.as_slice())
+        .map_err(|_| refused(&format_args!("{file}: not UTF-8")))?;
     for include in RustflagsConfig::includes(&file, text).map_err(|error| refused(&error))?.iter() {
         let path = include.path.as_str();
         if path.starts_with('/') || path.split('/').any(|part| part == "..") {
-            return Err(refused(&format_args!("{file}: its `include` of `{path}` leaves `{cargo_dir}/`, which blaze does not read")));
+            return Err(refused(&format_args!(
+                "{file}: its `include` of `{path}` leaves `{cargo_dir}/`, which blaze does not read"
+            )));
         }
         let joined = format!("{cargo_dir}/{path}");
         let mut included = std::vec::Vec::new();
         if !crate::sweep::read_manifest(root, stamps, joined.as_str(), rows, &mut included)? {
             match include.optional {
                 true => continue,
-                false => return Err(refused(&RustflagsError::IncludeMissing { file, path: path.to_owned() })),
+                false => {
+                    return Err(refused(&RustflagsError::IncludeMissing {
+                        file,
+                        path: path.to_owned(),
+                    }));
+                }
             }
         }
-        let included = core::str::from_utf8(included.as_slice()).map_err(|_| refused(&format_args!("{}: not UTF-8", joined.as_str())))?;
-        if !RustflagsConfig::includes(joined.as_str(), included).map_err(|error| refused(&error))?.is_empty() {
+        let included = core::str::from_utf8(included.as_slice())
+            .map_err(|_| refused(&format_args!("{}: not UTF-8", joined.as_str())))?;
+        if !RustflagsConfig::includes(joined.as_str(), included)
+            .map_err(|error| refused(&error))?
+            .is_empty()
+        {
             return Err(refused(&RustflagsError::NestedInclude { file: joined }));
         }
         config.read(joined.as_str(), included).map_err(|error| refused(&error))?;
@@ -827,32 +895,46 @@ pub(crate) fn target_of_for(
 ) -> Result<Targeted, CliError> {
     let triple = target.as_str();
     let Some(home_root) = env.home_root() else {
-        return Err(CliError::Text { what: "`BLAZE_HOME` and `HOME` are not set: the toolchain's shelf, which states the target's cfg, cannot be found" });
+        return Err(CliError::Text {
+            what: "`BLAZE_HOME` and `HOME` are not set: the toolchain's shelf, which states the target's cfg, cannot be found",
+        });
     };
-    let mut shelf = crate::toolchain::HomeShelf::open_ensured(env, home_root).map_err(CliError::Shelf)?;
+    let mut shelf =
+        crate::toolchain::HomeShelf::open_ensured(env, home_root).map_err(CliError::Shelf)?;
     let id = env.toolchain;
-    let manifest = blaze_toolchain::shelf::open_manifest(&mut shelf, id).map_err(CliError::Toolchain)?;
-    let view = blaze_toolchain::ToolchainView::open(manifest.as_ref(), id)
-        .map_err(|_| CliError::Text { what: "the pinned toolchain's manifest is refused by its reader" })?;
+    let manifest =
+        blaze_toolchain::shelf::open_manifest(&mut shelf, id).map_err(CliError::Toolchain)?;
+    let view = blaze_toolchain::ToolchainView::open(manifest.as_ref(), id).map_err(|_| {
+        CliError::Text { what: "the pinned toolchain's manifest is refused by its reader" }
+    })?;
     let refused = |why: &dyn core::fmt::Display| CliError::Program(crate::ManifestRefused::of(why));
     let cuts = blaze_world::panic::Cuts::read(view, triple).map_err(|e| refused(&e))?;
-    let panic = blaze_world::panic::unit_panic(program, blaze_world::Side::Target, kind, &cuts).map_err(|e| refused(&e))?;
-    let atoms = view.cfg(triple).ok_or_else(|| CliError::Text { what: "the pinned toolchain was not cut for the requested target triple" })?;
+    let panic = blaze_world::panic::unit_panic(program, blaze_world::Side::Target, kind, &cuts)
+        .map_err(|e| refused(&e))?;
+    let atoms = view.cfg(triple).ok_or_else(|| CliError::Text {
+        what: "the pinned toolchain was not cut for the requested target triple",
+    })?;
     let mut listed = Vec::new();
     listed.extend(atoms);
     // What `rustc --print cfg` says for the target, which cargo matches `target.'cfg(..)'` against.
     let unit = blaze_manifest::rustflags::Unit {
         target_given,
-        host_unit: matches!(kind, blaze_unit_graph::UnitKind::BuildScript | blaze_unit_graph::UnitKind::ProcMacro),
+        host_unit: matches!(
+            kind,
+            blaze_unit_graph::UnitKind::BuildScript | blaze_unit_graph::UnitKind::ProcMacro
+        ),
     };
-    let flags = blaze_manifest::rustflags::choose(config, env.rustflags, triple, &listed, unit).map_err(|error| refused(&error))?;
+    let flags = blaze_manifest::rustflags::choose(config, env.rustflags, triple, &listed, unit)
+        .map_err(|error| refused(&error))?;
     let panic_cfg = blaze_world::panic::cfg_value(panic);
     // Use `target_desc_for` as the canonical runtime target cfg builder whenever `--target` is
     // active or the toolchain manifest's `target_os` agrees with `target` (preserving synthetic
     // fixture shelves in tests that hardcode `SHELF_CFG` with a different OS on host runs).
-    let manifest_os_matches = !listed.iter().any(|&(name, val)| name == "target_os" && val != Some(target.target_os()));
+    let manifest_os_matches =
+        !listed.iter().any(|&(name, val)| name == "target_os" && val != Some(target.target_os()));
     let desc = if target_given || manifest_os_matches {
-        let mut extra: Vec<(&str, Option<&str>)> = Vec::with_capacity(listed.len().saturating_add(flags.cfg.len()));
+        let mut extra: Vec<(&str, Option<&str>)> =
+            Vec::with_capacity(listed.len().saturating_add(flags.cfg.len()));
         for &(name, value) in listed.iter() {
             if name == blaze_world::panic::CFG_KEY {
                 continue;
@@ -901,7 +983,12 @@ impl core::fmt::Display for RustflagsTold<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let flags = self.0;
         if !flags.not_applied.is_empty() {
-            write!(f, "the rustflags of {} hold {} flag(s) blaze does not apply:", flags.from, flags.not_applied.len())?;
+            write!(
+                f,
+                "the rustflags of {} hold {} flag(s) blaze does not apply:",
+                flags.from,
+                flags.not_applied.len()
+            )?;
             for flag in flags.not_applied.iter() {
                 write!(f, " `{}`", flag.as_str())?;
             }
@@ -909,7 +996,10 @@ impl core::fmt::Display for RustflagsTold<'_> {
         }
         if !flags.settled {
             let after = if flags.not_applied.is_empty() { "" } else { "; " };
-            write!(f, "{after}the `target.'cfg(..)'` rustflags tables did not settle in cargo's two turns (cargo warns the same): the second turn's flags are taken")?;
+            write!(
+                f,
+                "{after}the `target.'cfg(..)'` rustflags tables did not settle in cargo's two turns (cargo warns the same): the second turn's flags are taken"
+            )?;
         }
         Ok(())
     }
@@ -975,7 +1065,9 @@ pub(crate) fn run_session<'s, 'f>(
     handed.sort_unstable();
     refused.sort_unstable();
     let mut failed = Vec::new();
-    failed.extend(task.failed.iter().filter(|need| need.kind == Kind::Fetch).map(|need| need.subject));
+    failed.extend(
+        task.failed.iter().filter(|need| need.kind == Kind::Fetch).map(|need| need.subject),
+    );
     failed.sort_unstable();
     // The machine's sources store beneath the home (fetch.rs `SOURCES`), where every `Fetch`
     // task wrote its unit's record: never the checkout. Mapped through the fetch's own
@@ -989,7 +1081,13 @@ pub(crate) fn run_session<'s, 'f>(
         let words = format!("a fetched source record could not be mapped: {error}");
         drop(error);
         return Ok(Did::Hole(
-            TaskFailure { name, why: Why::Refused { what: "the dependency graph: a source record could not be mapped (the store's fault); the next command asks again", rule: "graph.rs" } },
+            TaskFailure {
+                name,
+                why: Why::Refused {
+                    what: "the dependency graph: a source record could not be mapped (the store's fault); the next command asks again",
+                    rule: "graph.rs",
+                },
+            },
             words,
         ));
     }
@@ -1003,8 +1101,19 @@ pub(crate) fn run_session<'s, 'f>(
             Ok(Did::Need(wants))
         }
         Ok(SessionEntry::NotFetched { count }) => {
-            let words = format!("the dependency graph is not kept: {count} of the packages it reaches were not fetched this command; the next command asks again");
-            Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "the dependency graph: sources not fetched", rule: "unit_graph_task" } }, words))
+            let words = format!(
+                "the dependency graph is not kept: {count} of the packages it reaches were not fetched this command; the next command asks again"
+            );
+            Ok(Did::Hole(
+                TaskFailure {
+                    name,
+                    why: Why::Refused {
+                        what: "the dependency graph: sources not fetched",
+                        rule: "unit_graph_task",
+                    },
+                },
+                words,
+            ))
         }
         Ok(SessionEntry::Made(made)) => {
             let mut record = Record::new(name);
@@ -1012,10 +1121,26 @@ pub(crate) fn run_session<'s, 'f>(
             record.out = ContentId::of(GRAPH_OUT_DOMAIN, record.payload_bytes()?);
             // One `MacroModule` part per proc-macro crate (macros.rs): the module lookups.
             match crate::macros::parts(task.source, record.payload_bytes()?) {
-                Ok(parts) => record.parts.extend(parts.iter().map(|(name, source)| Part { name: *name, locate: Locate::Source(*source), place: 0 })),
+                Ok(parts) => record.parts.extend(parts.iter().map(|(name, source)| Part {
+                    name: *name,
+                    locate: Locate::Source(*source),
+                    place: 0,
+                })),
                 Err(refused) => {
-                    let words = format!("the dependency graph's own record does not decode at byte {}: {}", refused.at, refused.why);
-                    return Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph's record", rule: "graph.rs" } }, words));
+                    let words = format!(
+                        "the dependency graph's own record does not decode at byte {}: {}",
+                        refused.at, refused.why
+                    );
+                    return Ok(Did::FailedSaying(
+                        TaskFailure {
+                            name,
+                            why: Why::Refused {
+                                what: "the dependency graph's record",
+                                rule: "graph.rs",
+                            },
+                        },
+                        words,
+                    ));
                 }
             }
             // The `Script` parts are named with the `CrateScope` parts, a crate of the world each
@@ -1039,7 +1164,16 @@ pub(crate) fn run_session<'s, 'f>(
         }
         Err(error) => {
             let words = format!("the dependency graph: {error}");
-            Ok(Did::FailedSaying(TaskFailure { name, why: Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" } }, words))
+            Ok(Did::FailedSaying(
+                TaskFailure {
+                    name,
+                    why: Why::Refused {
+                        what: "the dependency graph could not be resolved",
+                        rule: "unit_graph_task",
+                    },
+                },
+                words,
+            ))
         }
     }
 }
@@ -1055,8 +1189,15 @@ mod tests {
         let name = blaze_drive::Name::unit_graph();
         let mut made = crate::work::Record::new(name);
         made.hand(graph).expect("the graph's record handed");
-        assert!(made.payload_bytes().unwrap() == &bytes[..], "the record reads the graph's exact bytes");
-        assert_eq!(made.payload_bytes().unwrap().as_ptr(), at, "the record reads the graph where it was made: it was copied");
+        assert!(
+            made.payload_bytes().unwrap() == &bytes[..],
+            "the record reads the graph's exact bytes"
+        );
+        assert_eq!(
+            made.payload_bytes().unwrap().as_ptr(),
+            at,
+            "the record reads the graph where it was made: it was copied"
+        );
         assert!(made.hand(vec![0]).is_err(), "a second payload is refused");
         // A released payload is refused, never read as empty bytes (rule 76).
         let freed = made.payload_bytes().unwrap().len();
@@ -1073,7 +1214,6 @@ mod tests {
     fn target_triple_parses_all_five_and_derives_cfg_and_formats_independent_of_host() {
         use super::{ObjectFormat, TargetAbi, TargetTriple, target_desc_for};
         use blaze_unit_graph::Platform;
-
 
         let cases = [
             (
@@ -1157,7 +1297,8 @@ mod tests {
             let exact_triple = Platform::parse(raw);
             assert!(desc.holds(&exact_triple).expect("triple holds"), "{raw} must match itself");
 
-            let arch_os_pred = std::format!("cfg(all(target_arch = \"{arch}\", target_os = \"{os}\"))");
+            let arch_os_pred =
+                std::format!("cfg(all(target_arch = \"{arch}\", target_os = \"{os}\"))");
             assert!(
                 desc.holds(&Platform::parse(&arch_os_pred)).expect("arch+os cfg"),
                 "{raw} must satisfy {arch_os_pred}"
@@ -1192,7 +1333,9 @@ mod tests {
         }
         assert!(TargetTriple::parse("riscv64-unknown-linux-gnu").is_none());
         match TargetTriple::resolve(Some("riscv64-unknown-linux-gnu")) {
-            Ok(unexpected) => panic!("expected unknown triple refusal, got {}", unexpected.as_str()),
+            Ok(unexpected) => {
+                panic!("expected unknown triple refusal, got {}", unexpected.as_str())
+            }
             Err(e) => drop(e),
         }
     }

@@ -16,8 +16,8 @@ use blaze_lir::{
 use blaze_tier::{Arch, Machine, Names, Os, Outside, RoutinePlaces, TierError, TierName};
 
 use super::{
-    MidendPass, NotCovered, Plant, RecordTier, ReferenceRoute, Selector, SelectorChoice, OptRecordAbiOpts,
-    choose_a64_route, emit_opt_record_planted, optimize_opt_midend,
+    MidendPass, NotCovered, OptRecordAbiOpts, Plant, RecordTier, ReferenceRoute, Selector,
+    SelectorChoice, choose_a64_route, emit_opt_record_planted, optimize_opt_midend,
 };
 use crate::{EmitError, RecordEmitError};
 
@@ -37,7 +37,12 @@ impl Names for NoNames {
 /// `fn(a: i64, b: i64) -> i64 { a + b }`: inside both selectors' subsets and every pass's form.
 fn add() -> VerifiedFunc {
     let mut b: Builder<Full> = Builder::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -51,7 +56,12 @@ fn add() -> VerifiedFunc {
 /// Two independent parameters keep the sign transfer live through the mid-end.
 fn copysign() -> VerifiedFunc {
     let mut b: Builder<Full> = Builder::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64), Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::F64), Param::of(Ty::F64)],
+        &[Param::of(Ty::F64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -97,7 +107,16 @@ fn emit(
     opts: OptRecordAbiOpts<'_>,
     plant: Plant,
 ) -> Result<(), RecordEmitError> {
-    emit_opt_record_planted(func.verified(), &NoNames, &RoutinePlaces::NONE, opts, opts.emit_profile(), &[], plant).map(|_| ())
+    emit_opt_record_planted(
+        func.verified(),
+        &NoNames,
+        &RoutinePlaces::NONE,
+        opts,
+        opts.emit_profile(),
+        &[],
+        plant,
+    )
+    .map(|_| ())
 }
 
 /// Which tier made `func`'s record and why ([`RecordTier`]), with `names` naming its references.
@@ -107,7 +126,16 @@ fn made(
     opts: OptRecordAbiOpts<'_>,
     plant: Plant,
 ) -> Result<RecordTier, RecordEmitError> {
-    emit_opt_record_planted(func.verified(), names, &RoutinePlaces::NONE, opts, opts.emit_profile(), &[], plant).map(|m| m.tier)
+    emit_opt_record_planted(
+        func.verified(),
+        names,
+        &RoutinePlaces::NONE,
+        opts,
+        opts.emit_profile(),
+        &[],
+        plant,
+    )
+    .map(|m| m.tier)
 }
 
 /// A mid-end pass that fails stops the emit with `EmitError::Pass` naming that pass. It does
@@ -123,7 +151,10 @@ fn planted_pass_failure_is_the_emit_error() {
         "a failing scalar_replace must fail the emit",
     );
     assert!(
-        matches!(err, RecordEmitError::Emit(EmitError::Pass { pass: MidendPass::ScalarReplace, .. })),
+        matches!(
+            err,
+            RecordEmitError::Emit(EmitError::Pass { pass: MidendPass::ScalarReplace, .. })
+        ),
         "expected EmitError::Pass naming scalar_replace, got {err:?}"
     );
 }
@@ -154,13 +185,18 @@ fn planted_verify_break_is_pass_broke_verify() {
 #[test]
 fn planted_selector_failure_is_the_error_and_the_other_selector_never_runs() {
     let func = add();
-    for opts in [OptRecordAbiOpts::for_machine(MAC_ARM64), OptRecordAbiOpts::for_machine_fast(MAC_ARM64)] {
+    for opts in
+        [OptRecordAbiOpts::for_machine(MAC_ARM64), OptRecordAbiOpts::for_machine_fast(MAC_ARM64)]
+    {
         let err = must_err_msg(
             emit(&func, opts, Plant::SelectorFails(Selector::Misel)),
             "a failing misel must fail the emit, not hand the function to isel",
         );
         assert!(
-            matches!(err, RecordEmitError::Emit(EmitError::Selector { selector: Selector::Misel, .. })),
+            matches!(
+                err,
+                RecordEmitError::Emit(EmitError::Selector { selector: Selector::Misel, .. })
+            ),
             "expected EmitError::Selector naming misel, got {err:?}"
         );
         must_ok_msg(
@@ -189,7 +225,8 @@ fn asm_routes_up_front_and_internal_fast_refusal_is_an_error() {
         "C ABI: the Reference record form assembles the asm",
     );
 
-    let internal_fast = OptRecordAbiOpts { internal_fast: true, ..OptRecordAbiOpts::for_machine_fast(MAC_ARM64) };
+    let internal_fast =
+        OptRecordAbiOpts { internal_fast: true, ..OptRecordAbiOpts::for_machine_fast(MAC_ARM64) };
     let err = must_err_msg(
         emit(&func, internal_fast, Plant::None),
         "InternalFast asm must fail: misel cannot select it and nothing else may",
@@ -205,7 +242,9 @@ fn asm_routes_up_front_and_internal_fast_refusal_is_an_error() {
 #[test]
 fn planted_pass_failure_on_the_tier_path_is_tier_error_pass() {
     let func = add();
-    let run = |plant| optimize_opt_midend(func.verified(), None, MAC_ARM64, 3, true, None, plant).map(|_| ());
+    let run = |plant| {
+        optimize_opt_midend(func.verified(), None, MAC_ARM64, 3, true, None, plant).map(|_| ())
+    };
     must_ok_msg(run(Plant::None), "control: nothing planted, the mid-end runs");
     let err = must_err_msg(
         run(Plant::PassFails(MidendPass::OptOptimizeFixpoint))
@@ -213,7 +252,10 @@ fn planted_pass_failure_on_the_tier_path_is_tier_error_pass() {
         "a failing opt_optimize_fixpoint must fail the tier",
     );
     assert!(
-        matches!(err, TierError::Pass { tier: TierName::Optimizer, pass: "opt_optimize_fixpoint", .. }),
+        matches!(
+            err,
+            TierError::Pass { tier: TierName::Optimizer, pass: "opt_optimize_fixpoint", .. }
+        ),
         "expected TierError::Pass naming opt_optimize_fixpoint, got {err:?}"
     );
 }
@@ -221,7 +263,9 @@ fn planted_pass_failure_on_the_tier_path_is_tier_error_pass() {
 #[test]
 fn copysign_routes_through_misel() {
     let func = copysign();
-    for opts in [OptRecordAbiOpts::for_machine_fast(MAC_ARM64), OptRecordAbiOpts::for_machine(MAC_ARM64)] {
+    for opts in
+        [OptRecordAbiOpts::for_machine_fast(MAC_ARM64), OptRecordAbiOpts::for_machine(MAC_ARM64)]
+    {
         let tier = must_ok_msg(made(&func, &NoNames, opts, Plant::None), "fcopysign emits");
         assert_eq!(tier, RecordTier::Opt(SelectorChoice::Misel));
     }
@@ -232,10 +276,7 @@ fn copysign_routes_through_misel() {
 #[test]
 fn uncovered_barrier_routes_to_reference_naming_the_reason() {
     let opts = OptRecordAbiOpts::for_machine_fast(MAC_ARM64);
-    let control = must_ok_msg(
-        made(&add(), &NoNames, opts, Plant::None),
-        "control: the add emits",
-    );
+    let control = must_ok_msg(made(&add(), &NoNames, opts, Plant::None), "control: the add emits");
     assert_eq!(control, RecordTier::Opt(SelectorChoice::Misel), "control: misel covers the add");
     let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
@@ -253,12 +294,23 @@ fn uncovered_barrier_routes_to_reference_naming_the_reason() {
             made(&func, &NoNames, opts, plant),
             "isb sy goes to the Reference record form",
         );
-        let RecordTier::Reference(ref route @ ReferenceRoute::NotCovered(NotCovered { inst, op, what, ref misel_refused })) = tier else {
+        let RecordTier::Reference(
+            ref
+            route @ ReferenceRoute::NotCovered(NotCovered { inst, op, what, ref misel_refused }),
+        ) = tier
+        else {
             panic!("expected the NotCovered route ({plant:?}), got {tier:?}");
         };
-        assert_eq!((inst, op), (Some(1), Some(Op::TargetIntrinsic)), "misel's refusal, op named ({plant:?})");
+        assert_eq!(
+            (inst, op),
+            (Some(1), Some(Op::TargetIntrinsic)),
+            "misel's refusal, op named ({plant:?})"
+        );
         assert_eq!(what, "unsupported target_intrinsic");
-        assert!(matches!(misel_refused, TierError::Refused { tier: TierName::Optimizer, .. }), "misel refused: {misel_refused:?}");
+        assert!(
+            matches!(misel_refused, TierError::Refused { tier: TierName::Optimizer, .. }),
+            "misel refused: {misel_refused:?}"
+        );
         assert_eq!(route.reason(), what, "the reason a build counts per function");
     }
 }
@@ -268,7 +320,12 @@ fn uncovered_barrier_routes_to_reference_naming_the_reason() {
 fn calls_variadic() -> VerifiedFunc {
     use blaze_lir::func::RefKind;
     let mut b: Builder<Full> = Builder::new(64);
-    let own = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I32)]);
+    let own = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I32)],
+    );
     b.set_signature(own);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -302,11 +359,11 @@ impl Names for ByC {
 #[test]
 fn variadic_call_is_covered_by_misel_and_its_refusal_after_yes_is_an_error() {
     let func = calls_variadic();
-    for opts in [OptRecordAbiOpts::for_machine_fast(MAC_ARM64), OptRecordAbiOpts::for_machine(MAC_ARM64)] {
-        let tier = must_ok_msg(
-            made(&func, &ByC, opts, Plant::None),
-            "misel covers a C-variadic call",
-        );
+    for opts in
+        [OptRecordAbiOpts::for_machine_fast(MAC_ARM64), OptRecordAbiOpts::for_machine(MAC_ARM64)]
+    {
+        let tier =
+            must_ok_msg(made(&func, &ByC, opts, Plant::None), "misel covers a C-variadic call");
         assert!(
             matches!(tier, RecordTier::Opt(SelectorChoice::Misel)),
             "expected misel chosen for variadic call, got {tier:?}"
@@ -316,7 +373,10 @@ fn variadic_call_is_covered_by_misel_and_its_refusal_after_yes_is_an_error() {
             "a failing misel after Covers::Yes must fail the emit",
         );
         assert!(
-            matches!(err, RecordEmitError::Emit(EmitError::Selector { selector: Selector::Misel, .. })),
+            matches!(
+                err,
+                RecordEmitError::Emit(EmitError::Selector { selector: Selector::Misel, .. })
+            ),
             "expected EmitError::Selector naming misel, got {err:?}"
         );
     }
@@ -398,16 +458,31 @@ fn every_planned_convention_clobbers_within_the_unsummarised_bound() {
     ];
     let plan = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
     let convs: [CallConvKind; 3] = core::array::from_fn(|i| plan.plans[i].conv);
-    assert_eq!(convs, [CallConvKind::CAbi, CallConvKind::InternalFast, CallConvKind::ColdPreserveAll]);
+    assert_eq!(
+        convs,
+        [CallConvKind::CAbi, CallConvKind::InternalFast, CallConvKind::ColdPreserveAll]
+    );
 
     let allocatable = RegSet(0x5fff_ffff | (0xffff_ffffu64 << 32));
-    let within = |clobbers: CallClobbers| clobbers.clobbered.minus(UNSUMMARISED_CALLEE_CLOBBERS.clobbered) == RegSet::EMPTY;
+    let within = |clobbers: CallClobbers| {
+        clobbers.clobbered.minus(UNSUMMARISED_CALLEE_CLOBBERS.clobbered) == RegSet::EMPTY
+    };
     for p in plan.plans.iter() {
         let clobbers = plan_call_clobbers(p, allocatable);
-        assert!(within(clobbers), "{:?} clobbers {:?}, outside the unsummarised bound", p.conv, clobbers.clobbered);
+        assert!(
+            within(clobbers),
+            "{:?} clobbers {:?}, outside the unsummarised bound",
+            p.conv,
+            clobbers.clobbered
+        );
     }
-    let fewer = CallClobbers { clobbered: allocatable.minus(plan.plans[1].preserved_regs.without(Reg(19))) };
-    assert!(!within(fewer), "planted control: a convention that does not preserve x19 must escape the bound");
+    let fewer = CallClobbers {
+        clobbered: allocatable.minus(plan.plans[1].preserved_regs.without(Reg(19))),
+    };
+    assert!(
+        !within(fewer),
+        "planted control: a convention that does not preserve x19 must escape the bound"
+    );
 }
 
 /// Classic Knoop-Rüthing-Steffen partial-redundancy CFG:
@@ -422,7 +497,6 @@ fn pre_eliminates_partial_redundancy_in_opt_midend() {
         Block,
         eval::{self, Val},
     };
-
 
     let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(
@@ -480,7 +554,10 @@ fn pre_eliminates_partial_redundancy_in_opt_midend() {
         "PRE must be invoked for 5-block CFG in optimize_opt_midend",
     );
     assert!(
-        matches!(err, super::MidendError::Pass { pass: MidendPass::EliminatePartialRedundancies, .. }),
+        matches!(
+            err,
+            super::MidendError::Pass { pass: MidendPass::EliminatePartialRedundancies, .. }
+        ),
         "expected MidendError::Pass naming EliminatePartialRedundancies, got {err:?}"
     );
 
@@ -519,13 +596,12 @@ fn pre_eliminates_partial_redundancy_in_opt_midend() {
 /// `Plant::PassFails(MidendPass::EliminatePartialRedundancies)` must NEVER fire.
 #[test]
 fn pre_skips_functions_over_256_blocks() {
+    use alloc::vec::Vec as OwnVec;
     use blaze_lir::{
         Block, Value,
         eval::{self, Val},
         pre::{PreOpts, PreStats, eliminate_partial_redundancies_with_opts},
     };
-    use alloc::vec::Vec as OwnVec;
-
 
     const NUM_ARMS: usize = 260;
     let mut b: Builder<Full> = Builder::new(64);
@@ -566,11 +642,10 @@ fn pre_skips_functions_over_256_blocks() {
     assert!(func.view().blocks() > 256, "fixture must exceed 256 blocks");
 
     // 1. Direct PRE call returns unchanged with default (zero) stats immediately.
-    let (_unchanged, stats) =
-        must_ok_msg(
-            eliminate_partial_redundancies_with_opts(func.view(), PreOpts::default()),
-            "direct PRE over >256 blocks returns Ok",
-        );
+    let (_unchanged, stats) = must_ok_msg(
+        eliminate_partial_redundancies_with_opts(func.view(), PreOpts::default()),
+        "direct PRE over >256 blocks returns Ok",
+    );
     assert_eq!(stats, PreStats::default(), "PRE must immediately skip >256-block functions");
 
     // 2. Causal proof in `optimize_opt_midend`: planted PRE failure must never be reached.
@@ -606,7 +681,6 @@ fn hot_superopt_exercises_co_optimize_regions() {
         superopt::SuperoptOpts,
     };
 
-
     // Filtered reduction loop: `for i in 0..n { if i > thresh { acc += i; } }` (6 blocks).
     let mut b: Builder<Full> = Builder::new(64);
     let sig = b.sig(
@@ -616,8 +690,7 @@ fn hot_superopt_exercises_co_optimize_regions() {
         &[Param::of(Ty::I64)],
     );
     b.set_signature(sig);
-    let [entry, hdr, body, then_b, join, exit] =
-        [(); 6].map(|_| b.create_block(BlockKind::Normal));
+    let [entry, hdr, body, then_b, join, exit] = [(); 6].map(|_| b.create_block(BlockKind::Normal));
 
     b.begin(entry);
     let n = b.param(Ty::I64);
@@ -712,7 +785,10 @@ fn hot_superopt_exercises_co_optimize_regions() {
         "broken CoOptimizeRegions output must fail verification",
     );
     assert!(
-        matches!(verify_err, super::MidendError::BrokeVerify { pass: MidendPass::CoOptimizeRegions, .. }),
+        matches!(
+            verify_err,
+            super::MidendError::BrokeVerify { pass: MidendPass::CoOptimizeRegions, .. }
+        ),
         "expected MidendError::BrokeVerify naming CoOptimizeRegions, got {verify_err:?}"
     );
 

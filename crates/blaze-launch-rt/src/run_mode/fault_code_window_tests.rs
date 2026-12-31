@@ -28,19 +28,29 @@ fn final_page_and_row_need_no_one_past_address() {
 #[test]
 fn the_code_window_stays_in_its_row_and_its_page() {
     let f = Row::new(Kind::Code, AREA + 0x100, 0x800, CodeSymbol([0x66; 32]), RecordId([0xd9; 32]));
-    let d = Row::new(Kind::ReadOnlyDatum, AREA + 0x40, 0x40, CodeSymbol([0x51; 32]), RecordId([0x77; 32]));
+    let d = Row::new(
+        Kind::ReadOnlyDatum,
+        AREA + 0x40,
+        0x40,
+        CodeSymbol([0x51; 32]),
+        RecordId([0x77; 32]),
+    );
     let rows = [d, f];
     let pc = AREA + 0x100 + 0x3fc;
     assert_eq!(code_window(trap(pc), &rows), Some((pc - 16, 32)));
     assert_eq!(code_window(trap(AREA + 0x108), &rows), Some((AREA + 0x100, 24)));
     assert_eq!(code_window(trap(AREA + 0x8fc), &rows), Some((AREA + 0x8ec, 20)));
     // AREA + 0x1000 is a 4 KiB page edge inside a longer row.
-    let long = Row::new(Kind::Code, AREA + 0x100, 0x2000, CodeSymbol([0x67; 32]), RecordId([0xda; 32]));
+    let long =
+        Row::new(Kind::Code, AREA + 0x100, 0x2000, CodeSymbol([0x67; 32]), RecordId([0xda; 32]));
     assert_eq!(code_window(trap(AREA + 0x1008), &[long]), Some((AREA + 0x1000, 24)));
     assert_eq!(code_window(trap(AREA + 0xffc), &[long]), Some((AREA + 0xfec, 20)));
     assert_eq!(code_window(trap(AREA + 0x48), &rows), None, "a pc in a datum");
     assert_eq!(code_window(trap(AREA + 0x4000), &rows), None, "a pc in no row");
-    assert_eq!(code_window(Struck { sig: SIGTRAP, pc: None, address: 0, write: None }, &rows), None);
+    assert_eq!(
+        code_window(Struck { sig: SIGTRAP, pc: None, address: 0, write: None }, &rows),
+        None
+    );
     let fetch = Struck { sig: SIGSEGV, pc: Some(pc), address: pc, write: None };
     assert_eq!(code_window(fetch, &rows), None, "the fetch of the pc's page");
     let data = Struck { sig: SIGSEGV, pc: Some(pc), address: 0x10, write: Some(false) };

@@ -30,10 +30,10 @@
 //!    glued while reordering all five SoA columns (`ops`, `flags`, `vflag_def`, `vflag_use`,
 //!    `note_idx`) in lockstep with zero note remapping.
 
-use alloc::vec::Vec;
 use crate::scalar::{
     at, ceil_usize, set_at as set, to_idx, u8_or_max as u8_of, u32_or_max as u32_of,
 };
+use alloc::vec::Vec;
 
 pub use super::facile::{CalibratedTargetOpts, TargetModel};
 use super::facile::{
@@ -205,8 +205,12 @@ fn classify_inst(func: &MFunc, idx: usize, target: TargetModel) -> InstInfo {
     let mul_lat = target.mul_latency.max(1);
     let fp_lat = target.fp_latency.max(1);
     let (pipe, lat, mem) = match class {
-        OpClass::Alu | OpClass::Step { .. } | OpClass::MovImm { .. } | OpClass::Branch
-        | OpClass::Nop | OpClass::ParallelCopy => (ExecPipe::Alu, 1, MemKind::None),
+        OpClass::Alu
+        | OpClass::Step { .. }
+        | OpClass::MovImm { .. }
+        | OpClass::Branch
+        | OpClass::Nop
+        | OpClass::ParallelCopy => (ExecPipe::Alu, 1, MemKind::None),
         OpClass::Crc => (ExecPipe::Alu, 2, MemKind::None),
         OpClass::Mul => (ExecPipe::Mul, mul_lat, MemKind::None),
         OpClass::Div => (ExecPipe::Mul, mul_lat.saturating_mul(3), MemKind::None),
@@ -288,9 +292,11 @@ fn is_sched_barrier(func: &MFunc, idx: usize) -> bool {
         let Some(note) = func.notes().get(to_idx(cur)) else {
             break;
         };
-        if matches!(note.kind, MNoteKind::Volatile | MNoteKind::JumpTableAnchor { .. } | MNoteKind::Unwind { .. })
-            || (matches!(note.kind, MNoteKind::Trap { .. })
-                && !matches!(op, MOp::Ldr { .. } | MOp::Ldp { .. } | MOp::Str { .. } | MOp::Stp { .. }))
+        if matches!(
+            note.kind,
+            MNoteKind::Volatile | MNoteKind::JumpTableAnchor { .. } | MNoteKind::Unwind { .. }
+        ) || (matches!(note.kind, MNoteKind::Trap { .. })
+            && !matches!(op, MOp::Ldr { .. } | MOp::Ldp { .. } | MOp::Str { .. } | MOp::Stp { .. }))
         {
             return true;
         }
@@ -363,9 +369,11 @@ struct HybridRegSet {
 
 impl Drop for HybridRegSet {
     fn drop(&mut self) {
-        { 
-            self.vwords.clear(); self.vwords.shrink_to_fit();
-            self.dirty_words.clear(); self.dirty_words.shrink_to_fit();
+        {
+            self.vwords.clear();
+            self.vwords.shrink_to_fit();
+            self.dirty_words.clear();
+            self.dirty_words.shrink_to_fit();
         }
     }
 }
@@ -427,7 +435,9 @@ impl HybridRegSet {
         let w = to_idx(id >> 6);
         if let Some(slot) = self.vwords.get_mut(w) {
             if *slot == 0 {
-                {  self.dirty_words.push(w); }
+                {
+                    self.dirty_words.push(w);
+                }
             }
             *slot |= 1u64 << (id & 63);
         }
@@ -470,13 +480,7 @@ impl HybridRegSet {
     /// Returns `true` if any register in `(gpr_mask, fp_mask, vregs)` is present in `self`
     /// AND absent from `excluded`.
     #[inline]
-    fn hits_unexcluded(
-        &self,
-        excluded: &Self,
-        gpr_mask: u32,
-        fp_mask: u32,
-        vregs: &[u32],
-    ) -> bool {
+    fn hits_unexcluded(&self, excluded: &Self, gpr_mask: u32, fp_mask: u32, vregs: &[u32]) -> bool {
         let g = (gpr_mask & 0x7fff_ffff) & self.gpr & !excluded.gpr;
         if g != 0 {
             return true;
@@ -594,17 +598,18 @@ struct LoopAnalysis {
 
 /// Identifies loop-carried recurrence-closing instructions and natural-loop blocks across all
 /// loops in `func` (detected by backedges `b -> h` where `pos_in_order[h] <= pos_in_order[b]`).
-fn analyze_loop_recurrences(
-    func: &MFunc,
-    target: TargetModel,
-) -> LoopAnalysis {
+fn analyze_loop_recurrences(func: &MFunc, target: TargetModel) -> LoopAnalysis {
     let n_ops = func.ops.len();
     let n_blocks = func.block_insts.len();
     let mut is_recurrence = { Vec::from_iter(core::iter::repeat_n(false, n_ops)) };
     let mut summary_ready = { Vec::from_iter(core::iter::repeat_n(false, n_blocks)) };
 
     if n_ops == 0 || n_blocks == 0 || func.block_order.is_empty() {
-        return LoopAnalysis { is_recurrence, recurrences_boosted: 0, in_loop_block: summary_ready };
+        return LoopAnalysis {
+            is_recurrence,
+            recurrences_boosted: 0,
+            in_loop_block: summary_ready,
+        };
     }
 
     (|| {
@@ -659,7 +664,11 @@ fn analyze_loop_recurrences(
         }
 
         if headers.is_empty() {
-            return LoopAnalysis { is_recurrence, recurrences_boosted: 0, in_loop_block: summary_ready };
+            return LoopAnalysis {
+                is_recurrence,
+                recurrences_boosted: 0,
+                in_loop_block: summary_ready,
+            };
         }
 
         let num_vregs = func.vreg_class().len();
@@ -782,11 +791,8 @@ fn analyze_loop_recurrences(
 
             let loop_vwords = ceil_usize(local_to_vreg.len(), 64);
             let raw_total_vwords = k_len.saturating_mul(loop_vwords);
-            let active_vwords = if raw_total_vwords <= MAX_SSA_LIVENESS_WORDS {
-                loop_vwords
-            } else {
-                0
-            };
+            let active_vwords =
+                if raw_total_vwords <= MAX_SSA_LIVENESS_WORDS { loop_vwords } else { 0 };
             let total_vwords = k_len.saturating_mul(active_vwords);
 
             // 2c. Seed live-in directly from the block rows in loop-local numbering.
@@ -910,7 +916,8 @@ fn analyze_loop_recurrences(
                 // Identify trailing flag-setting compare feeding a conditional branch (e.g. `cmp i, n; b.lt loop`)
                 // so a loop IV update feeding only that branch-compare still receives the recurrence boost.
                 let mut branch_cmp_idx = usize::MAX;
-                if end >= range.start + 2 && func.ops.get(end - 1).is_some_and(is_flag_cond_branch) {
+                if end >= range.start + 2 && func.ops.get(end - 1).is_some_and(is_flag_cond_branch)
+                {
                     let mut scan = end - 1;
                     while scan > range.start {
                         scan -= 1;
@@ -969,7 +976,12 @@ fn analyze_loop_recurrences(
                     let vuses = regs.vreg_uses_slice();
 
                     if !is_sched_barrier(func, i)
-                        && needed.hits_unexcluded(&consumed_later, regs.phys_gpr_defs, regs.phys_fp_defs, vdefs)
+                        && needed.hits_unexcluded(
+                            &consumed_later,
+                            regs.phys_gpr_defs,
+                            regs.phys_fp_defs,
+                            vdefs,
+                        )
                     {
                         // Nested loops can identify the same instruction.
                         if let Some(mark) = is_recurrence.as_mut_slice().get_mut(i) {
@@ -985,7 +997,11 @@ fn analyze_loop_recurrences(
 
                     // Record uses as in-block consumers (except a trailing branch-feeding compare).
                     if i != branch_cmp_idx {
-                        consumed_later.insert_info_mask(regs.phys_gpr_uses, regs.phys_fp_uses, vuses);
+                        consumed_later.insert_info_mask(
+                            regs.phys_gpr_uses,
+                            regs.phys_fp_uses,
+                            vuses,
+                        );
                     }
                 }
             }
@@ -1033,13 +1049,19 @@ const _: () = assert!(core::mem::size_of::<SsaLiveness>() <= 160);
 
 impl Drop for SsaLiveness {
     fn drop(&mut self) {
-        { 
-            self.gpr_mask.clear(); self.gpr_mask.shrink_to_fit();
-            self.fp_mask.clear(); self.fp_mask.shrink_to_fit();
-            self.block_live_out_v.clear(); self.block_live_out_v.shrink_to_fit();
-            self.cur_live_v.clear(); self.cur_live_v.shrink_to_fit();
-            self.rem_uses.clear(); self.rem_uses.shrink_to_fit();
-            self.vreg_live.clear(); self.vreg_live.shrink_to_fit();
+        {
+            self.gpr_mask.clear();
+            self.gpr_mask.shrink_to_fit();
+            self.fp_mask.clear();
+            self.fp_mask.shrink_to_fit();
+            self.block_live_out_v.clear();
+            self.block_live_out_v.shrink_to_fit();
+            self.cur_live_v.clear();
+            self.cur_live_v.shrink_to_fit();
+            self.rem_uses.clear();
+            self.rem_uses.shrink_to_fit();
+            self.vreg_live.clear();
+            self.vreg_live.shrink_to_fit();
         }
     }
 }
@@ -1120,7 +1142,8 @@ impl SsaLiveness {
                                     changed = true;
                                 }
                                 let in_prev = at(live_in_v.as_slice(), vbase + w, 0u64);
-                                let in_next = in_prev | (out_next & !at(def_v.as_slice(), vbase + w, 0u64));
+                                let in_next =
+                                    in_prev | (out_next & !at(def_v.as_slice(), vbase + w, 0u64));
                                 if in_next != in_prev {
                                     set(live_in_v.as_mut_slice(), vbase + w, in_next);
                                     changed = true;
@@ -1363,7 +1386,8 @@ fn fuses_adrp_with_prev(ctx: &WindowCtx<'_>, prev_op_idx: u8, u: usize) -> bool 
     if ctx.is_ssa || !ctx.target.macro_fuse_adrp_add || prev_op_idx == NO_LOCAL_OP {
         return false;
     }
-    let (Some(prev_op), Some(cur_op)) = (ctx.ops.get(usize::from(prev_op_idx)), ctx.ops.get(u)) else {
+    let (Some(prev_op), Some(cur_op)) = (ctx.ops.get(usize::from(prev_op_idx)), ctx.ops.get(u))
+    else {
         return false;
     };
     is_adrp_fusion_pair(prev_op, cur_op)
@@ -1402,18 +1426,16 @@ fn simulate_schedule_cost(ctx: &WindowCtx<'_>, order: &[usize]) -> ScheduleCost 
         let u_info = at(ctx.info, u, InstInfo::EMPTY);
         let p_idx = u_info.pipe.index();
         let extra_decode: u8 = if fused_adrp { 0 } else { 1 };
-        let extra_pipe: u8 = if fused_adrp && matches!(ctx.ops.get(u), Some(MOp::AddLo12 { .. })) {
-            0
-        } else {
-            1
-        };
+        let extra_pipe: u8 =
+            if fused_adrp && matches!(ctx.ops.get(u), Some(MOp::AddLo12 { .. })) { 0 } else { 1 };
 
         if eff_ready > cycle {
             cycle = eff_ready;
             pipe_used = [0; 4];
             issued_in_cycle = 0;
         } else if issued_in_cycle.saturating_add(extra_decode) > ctx.issue_width
-            || at(&pipe_used, p_idx, 0u8).saturating_add(extra_pipe) > at(&ctx.pipe_caps, p_idx, 1u8)
+            || at(&pipe_used, p_idx, 0u8).saturating_add(extra_pipe)
+                > at(&ctx.pipe_caps, p_idx, 1u8)
         {
             cycle = cycle.saturating_add(1);
             pipe_used = [0; 4];
@@ -1600,7 +1622,8 @@ fn select_beam_candidates(
     // Candidate 0: Greedy boosted-height + pipe-balanced pick.
     {
         let mut best_u = usize::MAX;
-        let mut best_key: (bool, bool, u16, u8, bool, u16, usize) = (false, false, 0, 0, false, 0, 0);
+        let mut best_key: (bool, bool, u16, u8, bool, u16, usize) =
+            (false, false, 0, 0, false, 0, 0);
         let mut scan = state.ready;
         while scan != 0 {
             let u = to_idx(scan.trailing_zeros());
@@ -1748,11 +1771,8 @@ fn advance_beam_state(
     let u_info = at(ctx.info, u, InstInfo::EMPTY);
     let p_idx = u_info.pipe.index();
     let extra_decode: u8 = if fused_adrp { 0 } else { 1 };
-    let extra_pipe: u8 = if fused_adrp && matches!(ctx.ops.get(u), Some(MOp::AddLo12 { .. })) {
-        0
-    } else {
-        1
-    };
+    let extra_pipe: u8 =
+        if fused_adrp && matches!(ctx.ops.get(u), Some(MOp::AddLo12 { .. })) { 0 } else { 1 };
 
     if eff_ready > state.cycle {
         state.cycle = eff_ready;
@@ -1788,8 +1808,7 @@ fn advance_beam_state(
     if step + 1 == ctx.ops.len() && ctx.target.macro_fuse_cmp_br {
         let tail_fused = ctx.ops.get(u).is_some_and(|op| {
             (ctx.followed_by_flag_branch && is_cmp_br_fusible(op))
-                || (!ctx.is_ssa
-                    && ctx.followed_by_cbz_rt.is_some_and(|rt| is_cbz_fusible(op, rt)))
+                || (!ctx.is_ssa && ctx.followed_by_cbz_rt.is_some_and(|rt| is_cbz_fusible(op, rt)))
         });
         if tail_fused {
             state.fused_pairs = state.fused_pairs.saturating_add(1);
@@ -1831,8 +1850,7 @@ fn compute_beam_rank(ctx: &WindowCtx<'_>, state: &BeamState, last_op: u8) -> Bea
     while scan != 0 {
         let r = to_idx(scan.trailing_zeros());
         scan &= scan - 1;
-        let eff_r =
-            effective_ready_at(ctx, last_op, r, at(&state.ready_at, r, 0u16), state.cycle);
+        let eff_r = effective_ready_at(ctx, last_op, r, at(&state.ready_at, r, 0u16), state.cycle);
         let mut e = if eff_r > state.cycle { eff_r } else { state.cycle };
         if e == state.cycle && !fuses_adrp_with_prev(ctx, last_op, r) {
             let p = at(ctx.info, r, InstInfo::EMPTY).pipe.index();
@@ -2151,7 +2169,9 @@ fn schedule_window(
     if !func.is_ssa && target.macro_fuse_adrp_add {
         for a in 0..len.saturating_sub(1) {
             let b = a + 1;
-            if ops.get(a).zip(ops.get(b))
+            if ops
+                .get(a)
+                .zip(ops.get(b))
                 .is_some_and(|(op_a, op_b)| is_adrp_fusion_pair(op_a, op_b))
             {
                 let a_bit = 1u128 << a;
@@ -2190,9 +2210,7 @@ fn schedule_window(
         }
     } else if let Some(rt) = cbz_lock {
         let last = len - 1;
-        if ops.last().is_some_and(|op| is_cbz_fusible(op, rt))
-            && at(&succs, last, 0u128) == 0
-        {
+        if ops.last().is_some_and(|op| is_cbz_fusible(op, rt)) && at(&succs, last, 0u128) == 0 {
             let last_bit = 1u128 << last;
             for u in 0..last {
                 if (at(&succs, u, 0u128) & last_bit) == 0 {
@@ -2496,7 +2514,8 @@ fn schedule_window(
                 let not_deferred_ptr_step = ((at(&ptr_step_mem_peers, u, 0u128) & ready)
                     | (at(&ptr_step_store_peers, u, 0u128) & unscheduled))
                     == 0;
-                let eff_ra = effective_ready_at(&ctx, prev_op_idx, u, at(&ready_at, u, 0u16), cycle);
+                let eff_ra =
+                    effective_ready_at(&ctx, prev_op_idx, u, at(&ready_at, u, 0u16), cycle);
                 let is_ready_now = eff_ra <= cycle;
                 let p_idx = u_info.pipe.index();
                 let used = at(&pipe_used, p_idx, 0u8);
@@ -2530,11 +2549,16 @@ fn schedule_window(
 
         let best_info = at(&info, best_u, InstInfo::EMPTY);
         let fused_adrp = fuses_adrp_with_prev(&ctx, prev_op_idx, best_u);
-        let eff_ra = effective_ready_at(&ctx, prev_op_idx, best_u, at(&ready_at, best_u, 0u16), cycle);
+        let eff_ra =
+            effective_ready_at(&ctx, prev_op_idx, best_u, at(&ready_at, best_u, 0u16), cycle);
         let p_idx = best_info.pipe.index();
         let extra_decode: u8 = if fused_adrp { 0 } else { 1 };
         let extra_pipe: u8 =
-            if fused_adrp && matches!(ctx.ops.get(best_u), Some(MOp::AddLo12 { .. })) { 0 } else { 1 };
+            if fused_adrp && matches!(ctx.ops.get(best_u), Some(MOp::AddLo12 { .. })) {
+                0
+            } else {
+                1
+            };
 
         if eff_ra > cycle {
             cycle = eff_ra;
@@ -2571,9 +2595,7 @@ fn schedule_window(
             }
             for &v in best_info.regs.vreg_defs_slice() {
                 let vi = to_idx(v);
-                if at(&ssa.rem_uses, vi, 0u16) > 0
-                    && !at(&ssa.vreg_live, vi, true)
-                {
+                if at(&ssa.rem_uses, vi, 0u16) > 0 && !at(&ssa.vreg_live, vi, true) {
                     set(&mut ssa.vreg_live, vi, true);
                     if let Some(&cls) = func.vreg_class().get(vi) {
                         if cls.is_gpr() {
@@ -2671,11 +2693,8 @@ fn schedule_window(
 
     let blk_range = func.block_inst_range(blk);
     let check_facile = in_loop && blk_range.end.saturating_sub(blk_range.start) <= FACILE_MAX_INSTS;
-    let pre_facile = if check_facile {
-        Some(analyze_mfunc_block(func, blk, true, facile_target))
-    } else {
-        None
-    };
+    let pre_facile =
+        if check_facile { Some(analyze_mfunc_block(func, blk, true, facile_target)) } else { None };
 
     let mut saved_ops = [MOp::Nop; WINDOW_MAX];
     let mut saved_flags = [MInstFlags::NONE; WINDOW_MAX];
@@ -2736,10 +2755,7 @@ fn schedule_window(
 /// recurrence hoisting, single-live-`VFlag` NZCV serialization, and Apple Silicon / Graviton 5
 /// macro-op fusion while reordering all SoA instruction columns (`ops`, `flags`, `vflag_def`,
 /// `vflag_use`, `note_idx`) in lockstep in strictly `O(N)` time.
-pub fn schedule_mfunc(
-    func: &mut MFunc,
-    target: TargetModel,
-) -> MSchedStats {
+pub fn schedule_mfunc(func: &mut MFunc, target: TargetModel) -> MSchedStats {
     let mut stats = MSchedStats::default();
     let n_ops = func.ops.len();
     let n_blocks = func.block_insts.len();
@@ -2770,7 +2786,8 @@ pub fn schedule_mfunc(
         }
         if range.start < end {
             // Layout order can differ from storage order.
-            let mut occupied = { Vec::from_iter(core::iter::repeat_n(0u64, ceil_usize(n_ops, 64))) };
+            let mut occupied =
+                { Vec::from_iter(core::iter::repeat_n(0u64, ceil_usize(n_ops, 64))) };
             for &blk in func.block_order.as_slice() {
                 for i in func.block_inst_range(blk) {
                     let Some(word) = occupied.as_mut_slice().get_mut(i >> 6) else { return stats };
@@ -2900,13 +2917,13 @@ mod tests {
 
     use super::{
         CalibratedTargetOpts, InstInfo, MemKind, TargetModel, WINDOW_MAX, WindowCtx,
-        cbz_tested_reg, classify_inst, is_flag_cond_branch, schedule_mfunc,
-        simulate_schedule_cost, to_idx, u32_of, vreg_slices_intersect,
+        cbz_tested_reg, classify_inst, is_flag_cond_branch, schedule_mfunc, simulate_schedule_cost,
+        to_idx, u32_of, vreg_slices_intersect,
     };
     use crate::opt::mfunc::{
         AddrMode, DEFAULT_RET_LIVE_GPRS, LogicalKind, MCond, MFunc, MFuncOpts, MInstFlags,
-        MNoteKind, MOp, MReg, MShift, MemSize, NO_NOTE, PReg, ShiftKind, VReg, VRegClass,
-        mencode, mverify,
+        MNoteKind, MOp, MReg, MShift, MemSize, NO_NOTE, PReg, ShiftKind, VReg, VRegClass, mencode,
+        mverify,
     };
 
     fn test_alloc() -> ::alloc::alloc::Global {
@@ -2914,19 +2931,11 @@ mod tests {
     }
 
     fn new_post_ra(os: Os) -> MFunc {
-        MFunc::new(MFuncOpts {
-            os,
-            is_ssa: false,
-            ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-        })
+        MFunc::new(MFuncOpts { os, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS })
     }
 
     fn new_ssa(os: Os) -> MFunc {
-        MFunc::new(MFuncOpts {
-            os,
-            is_ssa: true,
-            ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-        })
+        MFunc::new(MFuncOpts { os, is_ssa: true, ret_live_gprs: DEFAULT_RET_LIVE_GPRS })
     }
 
     #[test]
@@ -2970,9 +2979,18 @@ mod tests {
 
         // Entry: x0 = n, x1 = state; init x2 = bits_consumed (0), x3 = 3, x13 = 0.
         func.begin_block(b_entry);
-        func.push_inst(MOp::MovImm { dst: MReg::p(PReg::X2), imm: 0, wide: true }, MInstFlags::NONE);
-        func.push_inst(MOp::MovImm { dst: MReg::p(PReg::X3), imm: 3, wide: true }, MInstFlags::NONE);
-        func.push_inst(MOp::MovImm { dst: MReg::p(PReg::X13), imm: 0, wide: true }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X2), imm: 0, wide: true },
+            MInstFlags::NONE,
+        );
+        func.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X3), imm: 3, wide: true },
+            MInstFlags::NONE,
+        );
+        func.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X13), imm: 0, wide: true },
+            MInstFlags::NONE,
+        );
         func.push_inst(
             MOp::Cbz { rt: MReg::p(PReg::X0), target: b_exit, wide: true },
             MInstFlags::TERMINATOR,
@@ -3027,35 +3045,91 @@ mod tests {
         // 8 unrelated non-loop-carried ALU ops forming a long chain of height 8
         // (would bury height-1 loop updates at the bottom without the +12 recurrence boost!).
         func.push_inst(
-            MOp::AddImm { dst: MReg::p(PReg::X6), rn: MReg::p(PReg::X3), imm12: 1, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::p(PReg::X6),
+                rn: MReg::p(PReg::X3),
+                imm12: 1,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::p(PReg::X7), rn: MReg::p(PReg::X6), imm12: 2, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::p(PReg::X7),
+                rn: MReg::p(PReg::X6),
+                imm12: 2,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::p(PReg::X8), rn: MReg::p(PReg::X7), imm12: 3, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::p(PReg::X8),
+                rn: MReg::p(PReg::X7),
+                imm12: 3,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::p(PReg::X9), rn: MReg::p(PReg::X8), imm12: 4, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::p(PReg::X9),
+                rn: MReg::p(PReg::X8),
+                imm12: 4,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::p(PReg::X10), rn: MReg::p(PReg::X9), imm12: 5, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::p(PReg::X10),
+                rn: MReg::p(PReg::X9),
+                imm12: 5,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::p(PReg::X11), rn: MReg::p(PReg::X10), imm12: 6, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::p(PReg::X11),
+                rn: MReg::p(PReg::X10),
+                imm12: 6,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::p(PReg::X12), rn: MReg::p(PReg::X11), imm12: 7, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::p(PReg::X12),
+                rn: MReg::p(PReg::X11),
+                imm12: 7,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::p(PReg::X13), rn: MReg::p(PReg::X12), imm12: 8, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::p(PReg::X13),
+                rn: MReg::p(PReg::X12),
+                imm12: 8,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         // Loop-carried recurrences originally placed at the very bottom!
@@ -3067,7 +3141,8 @@ mod tests {
         func.push_inst(state_update_op, MInstFlags::NONE);
         let i_subs = func.push_inst(subs_op, MInstFlags::NONE);
         func.set_vflag_def(i_subs, 0);
-        let i_br = func.push_inst(MOp::BCond { cond: MCond::Ne, target: b_loop }, MInstFlags::TERMINATOR);
+        let i_br =
+            func.push_inst(MOp::BCond { cond: MCond::Ne, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(i_br, 0);
         func.end_block(b_loop);
 
@@ -3102,7 +3177,10 @@ mod tests {
         assert_eq!(mverify(&func), Ok(()));
 
         let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
-        assert!(stats.recurrences_boosted >= 2, "expected loop-carried recurrences boosted: {stats:?}");
+        assert!(
+            stats.recurrences_boosted >= 2,
+            "expected loop-carried recurrences boosted: {stats:?}"
+        );
         assert!(stats.insts_reordered > 0, "expected instructions reordered: {stats:?}");
         assert_eq!(mverify(&func), Ok(()));
 
@@ -3138,7 +3216,10 @@ mod tests {
                     bytes.push(b);
                 }
             }
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 frameless leaf touching only caller-saved `X0..=X13`.
             let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
 
@@ -3186,12 +3267,8 @@ mod tests {
             cond: MCond::Eq,
             wide: true,
         };
-        let cmp_op = MOp::CmpReg {
-            rn: MReg::p(PReg::X1),
-            rm: MReg::p(PReg::X0),
-            shift: None,
-            wide: true,
-        };
+        let cmp_op =
+            MOp::CmpReg { rn: MReg::p(PReg::X1), rm: MReg::p(PReg::X0), shift: None, wide: true };
 
         func.begin_block(b_loop);
         let i_subs = func.push_inst(subs_op, MInstFlags::NONE);
@@ -3202,7 +3279,12 @@ mod tests {
         func.set_vflag_def(i_cmp, 1);
         // Trailing independent work placed AFTER `cmp` so `cmp` is NOT initially adjacent to `b.lt`.
         func.push_inst(
-            MOp::Mul { dst: MReg::p(PReg::X5), rn: MReg::p(PReg::X6), rm: MReg::p(PReg::X7), wide: true },
+            MOp::Mul {
+                dst: MReg::p(PReg::X5),
+                rn: MReg::p(PReg::X6),
+                rm: MReg::p(PReg::X7),
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
@@ -3227,12 +3309,16 @@ mod tests {
             },
             MInstFlags::NONE,
         );
-        let i_br = func.push_inst(MOp::BCond { cond: MCond::Lt, target: b_loop }, MInstFlags::TERMINATOR);
+        let i_br =
+            func.push_inst(MOp::BCond { cond: MCond::Lt, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(i_br, 1);
         func.end_block(b_loop);
 
         func.begin_block(b_exit);
-        func.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::p(PReg::X2), wide: true }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::p(PReg::X2), wide: true },
+            MInstFlags::NONE,
+        );
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
@@ -3241,7 +3327,11 @@ mod tests {
 
         let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
         assert!(stats.insts_reordered > 0, "expected cmp to move to fuse with b.lt");
-        assert_eq!(mverify(&func), Ok(()), "single-live-VFlag invariant must hold after scheduling");
+        assert_eq!(
+            mverify(&func),
+            Ok(()),
+            "single-live-VFlag invariant must hold after scheduling"
+        );
 
         let range = func.block_inst_range(b_loop);
         let ops = &func.ops[range.start..range.end];
@@ -3283,7 +3373,10 @@ mod tests {
         func.end_block(a);
         func.begin_block(b);
         func.push_parallel_copy(&[(MReg::V(dst), MReg::V(fp))], MInstFlags::NONE);
-        func.push_inst(MOp::Cbz { rt: MReg::V(gpr), target: b, wide: true }, MInstFlags::TERMINATOR);
+        func.push_inst(
+            MOp::Cbz { rt: MReg::V(gpr), target: b, wide: true },
+            MInstFlags::TERMINATOR,
+        );
         func.end_block(b);
         func.rebuild_cfg();
 
@@ -3333,7 +3426,12 @@ mod tests {
         let a_next = MReg::V(func.alloc_vreg(VRegClass::Gpr64));
         let b_next = MReg::V(func.alloc_vreg(VRegClass::Gpr64));
         let update = |dst: MReg, rn: MReg| MOp::AddImm {
-            dst, rn, imm12: 1, shift12: false, wide: true, sets_flags: false,
+            dst,
+            rn,
+            imm12: 1,
+            shift12: false,
+            wide: true,
+            sets_flags: false,
         };
 
         func.begin_block(outer);
@@ -3377,8 +3475,14 @@ mod tests {
         let b_exit = func.new_block(false);
 
         func.begin_block(b_h);
-        func.push_inst(MOp::MovImm { dst: MReg::V(v), imm: 3, wide: true }, MInstFlags::REMATERIALIZABLE);
-        func.push_inst(MOp::Cbz { rt: MReg::V(v), target: b_l, wide: true }, MInstFlags::TERMINATOR);
+        func.push_inst(
+            MOp::MovImm { dst: MReg::V(v), imm: 3, wide: true },
+            MInstFlags::REMATERIALIZABLE,
+        );
+        func.push_inst(
+            MOp::Cbz { rt: MReg::V(v), target: b_l, wide: true },
+            MInstFlags::TERMINATOR,
+        );
         func.push_inst(MOp::B { target: b_x }, MInstFlags::TERMINATOR);
         func.end_block(b_h);
 
@@ -3387,7 +3491,10 @@ mod tests {
         func.end_block(b_x);
 
         func.begin_block(b_l);
-        func.push_inst(MOp::Cbnz { rt: MReg::V(v), target: b_h, wide: true }, MInstFlags::TERMINATOR);
+        func.push_inst(
+            MOp::Cbnz { rt: MReg::V(v), target: b_h, wide: true },
+            MInstFlags::TERMINATOR,
+        );
         func.end_block(b_l);
 
         func.begin_block(b_exit);
@@ -3567,7 +3674,14 @@ mod tests {
 
         func.begin_block(b_loop);
         func.push_inst(
-            MOp::AddImm { dst: MReg::V(v_tmp), rn: MReg::V(v_state), imm12: 1, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::V(v_tmp),
+                rn: MReg::V(v_state),
+                imm12: 1,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         // Unrelated height-5 chain on `v_u0..v_u4`.
@@ -3576,25 +3690,60 @@ mod tests {
             MInstFlags::REMATERIALIZABLE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::V(v_u1), rn: MReg::V(v_u0), imm12: 1, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::V(v_u1),
+                rn: MReg::V(v_u0),
+                imm12: 1,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::V(v_u2), rn: MReg::V(v_u1), imm12: 2, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::V(v_u2),
+                rn: MReg::V(v_u1),
+                imm12: 2,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::V(v_u3), rn: MReg::V(v_u2), imm12: 3, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::V(v_u3),
+                rn: MReg::V(v_u2),
+                imm12: 3,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::AddImm { dst: MReg::V(v_u4), rn: MReg::V(v_u3), imm12: 4, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::V(v_u4),
+                rn: MReg::V(v_u3),
+                imm12: 4,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         // Recurrence-closing SSA VReg defs placed at bottom before latch `ParallelCopy`.
         func.push_inst(next_state_op, MInstFlags::NONE);
         func.push_inst(
-            MOp::SubImm { dst: MReg::V(v_cnt_next), rn: MReg::V(v_cnt), imm12: 1, shift12: false, wide: true, sets_flags: false },
+            MOp::SubImm {
+                dst: MReg::V(v_cnt_next),
+                rn: MReg::V(v_cnt),
+                imm12: 1,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         func.push_parallel_copy(
@@ -3615,7 +3764,10 @@ mod tests {
         assert_eq!(mverify(&func), Ok(()));
 
         let stats = schedule_mfunc(&mut func, TargetModel::APPLE_M5);
-        assert!(stats.recurrences_boosted >= 2, "expected SSA ParallelCopy recurrences boosted: {stats:?}");
+        assert!(
+            stats.recurrences_boosted >= 2,
+            "expected SSA ParallelCopy recurrences boosted: {stats:?}"
+        );
         assert_eq!(mverify(&func), Ok(()));
 
         let range = func.block_inst_range(b_loop);
@@ -3626,7 +3778,10 @@ mod tests {
                 pos_next = rel;
             }
         }
-        assert!(pos_next <= 3, "SSA loop-carried VReg update must hoist early, landed at {pos_next}");
+        assert!(
+            pos_next <= 3,
+            "SSA loop-carried VReg update must hoist early, landed at {pos_next}"
+        );
     }
 
     fn simulate_window_makespan(
@@ -3691,11 +3846,7 @@ mod tests {
             pure_rec_height: &zeros,
             is_ssa: func.is_ssa,
             followed_by_flag_branch: w_end < b_end && is_flag_cond_branch(&func.ops[w_end]),
-            followed_by_cbz_rt: if w_end < b_end {
-                cbz_tested_reg(&func.ops[w_end])
-            } else {
-                None
-            },
+            followed_by_cbz_rt: if w_end < b_end { cbz_tested_reg(&func.ops[w_end]) } else { None },
             pipe_caps: [
                 target.alu_pipes.max(1),
                 target.ldst_pipes.max(1),
@@ -3816,10 +3967,7 @@ mod tests {
         func.push_inst(rec_state_op, MInstFlags::NONE);
         func.push_inst(rec_cnt_op, MInstFlags::NONE);
         func.push_parallel_copy(
-            &[
-                (MReg::V(v_state), MReg::V(v_state_next)),
-                (MReg::V(v_cnt), MReg::V(v_cnt_next)),
-            ],
+            &[(MReg::V(v_state), MReg::V(v_state_next)), (MReg::V(v_cnt), MReg::V(v_cnt_next))],
             MInstFlags::NONE,
         );
         func.push_inst(
@@ -3998,10 +4146,7 @@ mod tests {
         func.push_inst(rec_neutral_op, MInstFlags::NONE);
         func.push_inst(kill_op, MInstFlags::NONE);
         func.push_parallel_copy(
-            &[
-                (MReg::V(v_state), MReg::V(v_state_next)),
-                (MReg::V(v_cnt), MReg::V(v_cnt_next)),
-            ],
+            &[(MReg::V(v_state), MReg::V(v_state_next)), (MReg::V(v_cnt), MReg::V(v_cnt_next))],
             MInstFlags::NONE,
         );
         func.push_inst(
@@ -4145,7 +4290,13 @@ mod tests {
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X11), rn: MReg::p(PReg::X10), immr: 3, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X11),
+                rn: MReg::p(PReg::X10),
+                immr: 3,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         let i_ldr0 = func.push_inst(ldr0_op, MInstFlags::MEM_READ);
@@ -4178,23 +4329,50 @@ mod tests {
             MInstFlags::MEM_READ,
         );
         func.push_inst(
-            MOp::Mul { dst: MReg::p(PReg::X8), rn: MReg::p(PReg::X4), rm: MReg::p(PReg::X3), wide: true },
+            MOp::Mul {
+                dst: MReg::p(PReg::X8),
+                rn: MReg::p(PReg::X4),
+                rm: MReg::p(PReg::X3),
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Mul { dst: MReg::p(PReg::X9), rn: MReg::p(PReg::X5), rm: MReg::p(PReg::X3), wide: true },
+            MOp::Mul {
+                dst: MReg::p(PReg::X9),
+                rn: MReg::p(PReg::X5),
+                rm: MReg::p(PReg::X3),
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X8), rn: MReg::p(PReg::X8), immr: 7, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X8),
+                rn: MReg::p(PReg::X8),
+                immr: 7,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Ubfm { dst: MReg::p(PReg::X13), rn: MReg::p(PReg::X6), immr: 5, imms: 63, wide: true },
+            MOp::Ubfm {
+                dst: MReg::p(PReg::X13),
+                rn: MReg::p(PReg::X6),
+                immr: 5,
+                imms: 63,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Mul { dst: MReg::p(PReg::X13), rn: MReg::p(PReg::X13), rm: MReg::p(PReg::X3), wide: true },
+            MOp::Mul {
+                dst: MReg::p(PReg::X13),
+                rn: MReg::p(PReg::X13),
+                rm: MReg::p(PReg::X3),
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
@@ -4259,12 +4437,16 @@ mod tests {
         );
         let i_subs = func.push_inst(subs_op, MInstFlags::NONE);
         func.set_vflag_def(i_subs, 0);
-        let i_br = func.push_inst(MOp::BCond { cond: MCond::Ne, target: b_loop }, MInstFlags::TERMINATOR);
+        let i_br =
+            func.push_inst(MOp::BCond { cond: MCond::Ne, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(i_br, 0);
         func.end_block(b_loop);
 
         func.begin_block(b_exit);
-        func.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::p(PReg::X2), wide: true }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::p(PReg::X2), wide: true },
+            MInstFlags::NONE,
+        );
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
@@ -4391,7 +4573,12 @@ mod tests {
         func.push_inst(adrp1, MInstFlags::NONE);
         func.push_inst(ldr_adrp1, MInstFlags::MEM_READ);
         func.push_inst(
-            MOp::Mul { dst: MReg::p(PReg::X12), rn: MReg::p(PReg::X13), rm: MReg::p(PReg::X14), wide: true },
+            MOp::Mul {
+                dst: MReg::p(PReg::X12),
+                rn: MReg::p(PReg::X13),
+                rm: MReg::p(PReg::X14),
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
@@ -4417,10 +4604,16 @@ mod tests {
         let i_ands = func.push_inst(ands_br, MInstFlags::NONE);
         func.set_vflag_def(i_ands, 0);
         func.push_inst(
-            MOp::Mul { dst: MReg::p(PReg::X8), rn: MReg::p(PReg::X9), rm: MReg::p(PReg::X11), wide: true },
+            MOp::Mul {
+                dst: MReg::p(PReg::X8),
+                rn: MReg::p(PReg::X9),
+                rm: MReg::p(PReg::X11),
+                wide: true,
+            },
             MInstFlags::NONE,
         );
-        let i_beq = func.push_inst(MOp::BCond { cond: MCond::Eq, target: b_exit }, MInstFlags::TERMINATOR);
+        let i_beq =
+            func.push_inst(MOp::BCond { cond: MCond::Eq, target: b_exit }, MInstFlags::TERMINATOR);
         func.set_vflag_use(i_beq, 0);
         func.end_block(b1);
 
@@ -4429,7 +4622,12 @@ mod tests {
         let b2 = func.new_block(false);
         func.begin_block(b2);
         func.push_inst(
-            MOp::Mul { dst: MReg::p(PReg::X15), rn: MReg::p(PReg::X12), rm: MReg::p(PReg::X8), wide: true },
+            MOp::Mul {
+                dst: MReg::p(PReg::X15),
+                rn: MReg::p(PReg::X12),
+                rm: MReg::p(PReg::X8),
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
@@ -4608,12 +4806,16 @@ mod tests {
         // Trailing macro-op fused loop latch (indices 76..78).
         let i_subs = func.push_inst(subs_op, MInstFlags::NONE);
         func.set_vflag_def(i_subs, 0);
-        let i_br = func.push_inst(MOp::BCond { cond: MCond::Ne, target: b_loop }, MInstFlags::TERMINATOR);
+        let i_br =
+            func.push_inst(MOp::BCond { cond: MCond::Ne, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(i_br, 0);
         func.end_block(b_loop);
 
         func.begin_block(b_exit);
-        func.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::p(PReg::X19), wide: true }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::p(PReg::X19), wide: true },
+            MInstFlags::NONE,
+        );
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_exit);
 
@@ -4689,12 +4891,8 @@ mod tests {
             post_idx: false,
             pre_idx: false,
         };
-        let cmp_op = MOp::CmpReg {
-            rn: MReg::V(v_next),
-            rm: MReg::V(v_end),
-            shift: None,
-            wide: true,
-        };
+        let cmp_op =
+            MOp::CmpReg { rn: MReg::V(v_next), rm: MReg::V(v_end), shift: None, wide: true };
 
         // Reversed input order: `v_next = add v_ptr, #32` (boosted recurrence!) placed BEFORE
         // `stp q16, q16, [v_ptr]`. Pre-RA scheduling must emit `Stp` first so `v_ptr` dies at
@@ -4705,10 +4903,8 @@ mod tests {
         let i_cmp = func.push_inst(cmp_op, MInstFlags::NONE);
         func.set_vflag_def(i_cmp, 0);
         func.push_parallel_copy(&[(MReg::V(v_ptr), MReg::V(v_next))], MInstFlags::NONE);
-        let i_br = func.push_inst(
-            MOp::BCond { cond: MCond::Lo, target: b_loop },
-            MInstFlags::TERMINATOR,
-        );
+        let i_br =
+            func.push_inst(MOp::BCond { cond: MCond::Lo, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(i_br, 0);
         func.end_block(b_loop);
 
@@ -4761,10 +4957,22 @@ mod tests {
 
         let b0 = func.new_block(false);
         func.begin_block(b0);
-        func.push_inst(MOp::Mov { dst: MReg::V(v_ptr), src: MReg::p(PReg::X0), wide: true }, MInstFlags::NONE);
-        func.push_inst(MOp::Mov { dst: MReg::V(v_off), src: MReg::p(PReg::X1), wide: true }, MInstFlags::NONE);
-        func.push_inst(MOp::Mov { dst: MReg::V(v_a), src: MReg::p(PReg::X2), wide: true }, MInstFlags::NONE);
-        func.push_inst(MOp::Mov { dst: MReg::V(v_b), src: MReg::p(PReg::X3), wide: true }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::Mov { dst: MReg::V(v_ptr), src: MReg::p(PReg::X0), wide: true },
+            MInstFlags::NONE,
+        );
+        func.push_inst(
+            MOp::Mov { dst: MReg::V(v_off), src: MReg::p(PReg::X1), wide: true },
+            MInstFlags::NONE,
+        );
+        func.push_inst(
+            MOp::Mov { dst: MReg::V(v_a), src: MReg::p(PReg::X2), wide: true },
+            MInstFlags::NONE,
+        );
+        func.push_inst(
+            MOp::Mov { dst: MReg::V(v_b), src: MReg::p(PReg::X3), wide: true },
+            MInstFlags::NONE,
+        );
 
         // Input order has `v_next = add v_ptr, v_off` ready immediately, BEFORE `v_val = orr v_a, v_b`
         // and `str v_val, [v_ptr]` (so `str` is NOT ready when `add` first becomes ready!).
@@ -4793,7 +5001,10 @@ mod tests {
         func.push_inst(add_step_op, MInstFlags::NONE);
         func.push_inst(orr_op, MInstFlags::NONE);
         func.push_inst(str_op, MInstFlags::MEM_WRITE);
-        func.push_inst(MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_next), wide: true }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::Mov { dst: MReg::p(PReg::X0), src: MReg::V(v_next), wide: true },
+            MInstFlags::NONE,
+        );
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b0);
 
@@ -4831,12 +5042,7 @@ mod tests {
         // Unfused loop block: `cmp` separated from `b.lt` by independent ALU work.
         func.begin_block(b_loop);
         let i_cmp = func.push_inst(
-            MOp::CmpReg {
-                rn: MReg::p(PReg::X0),
-                rm: MReg::p(PReg::X1),
-                shift: None,
-                wide: true,
-            },
+            MOp::CmpReg { rn: MReg::p(PReg::X0), rm: MReg::p(PReg::X1), shift: None, wide: true },
             MInstFlags::NONE,
         );
         func.set_vflag_def(i_cmp, 0);
@@ -4851,10 +5057,8 @@ mod tests {
             },
             MInstFlags::NONE,
         );
-        let i_br = func.push_inst(
-            MOp::BCond { cond: MCond::Lt, target: b_loop },
-            MInstFlags::TERMINATOR,
-        );
+        let i_br =
+            func.push_inst(MOp::BCond { cond: MCond::Lt, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(i_br, 0);
         func.end_block(b_loop);
 

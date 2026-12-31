@@ -123,8 +123,9 @@ impl Output {
             }
             let step = match tag {
                 Self::TOKEN_EVENT => {
-                    let n_input_tokens =
-                        ((event & Self::N_INPUT_TOKEN_MASK) >> Self::N_INPUT_TOKEN_SHIFT).to_le_bytes()[0];
+                    let n_input_tokens = ((event & Self::N_INPUT_TOKEN_MASK)
+                        >> Self::N_INPUT_TOKEN_SHIFT)
+                        .to_le_bytes()[0];
                     Step::Token { kind: raw.into(), n_input_tokens }
                 }
                 Self::ENTER_EVENT => Step::Enter { kind: raw.into() },
@@ -305,8 +306,16 @@ impl FnQualifier {
     pub(crate) fn is_verification(self) -> bool {
         match self {
             Self::Ghost | Self::Proof | Self::Spec => true,
-            Self::Pure | Self::Comptime | Self::Default | Self::Final | Self::Const
-            | Self::Async | Self::Gen | Self::Unsafe | Self::Safe | Self::Extern => false,
+            Self::Pure
+            | Self::Comptime
+            | Self::Default
+            | Self::Final
+            | Self::Const
+            | Self::Async
+            | Self::Gen
+            | Self::Unsafe
+            | Self::Safe
+            | Self::Extern => false,
         }
     }
 
@@ -365,21 +374,33 @@ impl FnQualifier {
     }
 
     fn is_header_decoration(kind: SyntaxKind) -> bool {
-        matches!(kind, SyntaxKind::ATTR | SyntaxKind::VISIBILITY
-            | SyntaxKind::DOC_COMMENT | SyntaxKind::IMPL_RESTRICTION)
+        matches!(
+            kind,
+            SyntaxKind::ATTR
+                | SyntaxKind::VISIBILITY
+                | SyntaxKind::DOC_COMMENT
+                | SyntaxKind::IMPL_RESTRICTION
+        )
     }
 
     /// A direct keyword token in an FN header. The ABI subtree owns `extern`.
     pub fn is_header_keyword(kind: SyntaxKind) -> bool {
         kind == SyntaxKind::FN_KW
-            || (!matches!(kind, SyntaxKind::ABI | SyntaxKind::EXTERN_KW) && Self::from_kind(kind).is_some())
+            || (!matches!(kind, SyntaxKind::ABI | SyntaxKind::EXTERN_KW)
+                && Self::from_kind(kind).is_some())
     }
 
     /// Possible direct header tokens inside the list after `unsafe`. Only
     /// `fold_header` establishes that they actually form a list in that position.
     pub fn is_hazard_token(kind: SyntaxKind) -> bool {
-        matches!(kind, SyntaxKind::L_PAREN | SyntaxKind::R_PAREN | SyntaxKind::IDENT
-            | SyntaxKind::PIPE | SyntaxKind::COMMA)
+        matches!(
+            kind,
+            SyntaxKind::L_PAREN
+                | SyntaxKind::R_PAREN
+                | SyntaxKind::IDENT
+                | SyntaxKind::PIPE
+                | SyntaxKind::COMMA
+        )
     }
 
     /// Read one function starting at its FN enter event. Attributes and visibility
@@ -399,49 +420,54 @@ impl FnQualifier {
         // Only field expressions can be closed implicitly. Ordinary headers
         // need no heap allocation, even with nested attribute token trees.
         let mut fields = Vec::new();
-        let children = core::iter::from_fn(|| loop {
-            match steps.next()? {
-                Step::Enter { kind: ABI } if depth == 0 => {
-                    let Step::Token { kind: EXTERN_KW, n_input_tokens: 1 } = steps.next()? else {
-                        return None;
-                    };
-                    let next = steps.next()?;
-                    let end = if matches!(next, Step::Token { kind: STRING, n_input_tokens: 1 }) {
-                        steps.next()?
-                    } else {
-                        next
-                    };
-                    return (end == Step::Exit).then_some(ABI);
-                }
-                Step::Enter { kind } => {
-                    if depth == 0 && !Self::is_header_decoration(kind) {
-                        return None;
-                    }
-                    depth = depth.checked_add(1)?;
-                    if kind == FIELD_EXPR {
-                        fields.push(depth);
-                    }
-                }
-                Step::Exit => {
-                    if fields.last() == Some(&depth) {
-                        fields.pop()?;
-                    }
-                    depth = depth.checked_sub(1)?;
-                }
-                Step::FloatSplit { ends_in_dot } => {
-                    for _ in 0..=usize::from(!ends_in_dot) {
-                        if fields.pop()? != depth {
+        let children = core::iter::from_fn(|| {
+            loop {
+                match steps.next()? {
+                    Step::Enter { kind: ABI } if depth == 0 => {
+                        let Step::Token { kind: EXTERN_KW, n_input_tokens: 1 } = steps.next()?
+                        else {
                             return None;
+                        };
+                        let next = steps.next()?;
+                        let end = if matches!(next, Step::Token { kind: STRING, n_input_tokens: 1 })
+                        {
+                            steps.next()?
+                        } else {
+                            next
+                        };
+                        return (end == Step::Exit).then_some(ABI);
+                    }
+                    Step::Enter { kind } => {
+                        if depth == 0 && !Self::is_header_decoration(kind) {
+                            return None;
+                        }
+                        depth = depth.checked_add(1)?;
+                        if kind == FIELD_EXPR {
+                            fields.push(depth);
+                        }
+                    }
+                    Step::Exit => {
+                        if fields.last() == Some(&depth) {
+                            fields.pop()?;
                         }
                         depth = depth.checked_sub(1)?;
                     }
+                    Step::FloatSplit { ends_in_dot } => {
+                        for _ in 0..=usize::from(!ends_in_dot) {
+                            if fields.pop()? != depth {
+                                return None;
+                            }
+                            depth = depth.checked_sub(1)?;
+                        }
+                    }
+                    Step::Token { kind, n_input_tokens } if depth == 0 => {
+                        return (n_input_tokens == 1
+                            && (Self::is_header_keyword(kind) || Self::is_hazard_token(kind)))
+                        .then_some(kind);
+                    }
+                    Step::Error { .. } if depth == 0 => return None,
+                    Step::Token { .. } | Step::Error { .. } => {}
                 }
-                Step::Token { kind, n_input_tokens } if depth == 0 => {
-                    return (n_input_tokens == 1
-                        && (Self::is_header_keyword(kind) || Self::is_hazard_token(kind))).then_some(kind);
-                }
-                Step::Error { .. } if depth == 0 => return None,
-                Step::Token { .. } | Step::Error { .. } => {}
             }
         });
         Self::fold_header(children, initial, fold)

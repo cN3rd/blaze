@@ -1,6 +1,5 @@
 //! Exercises full and incremental image emission with sealed AOT records.
 
-
 mod common;
 
 use common::{TestResult, guard_bytes};
@@ -9,18 +8,22 @@ use core::convert::Infallible;
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_export::{
     DeltaRefusal, Entry, ExportError, ExportLinkTimes, FileStamp, ImageSink,
-    IncrementalLayoutConfig, IncrementalPatchResult, Panic, PatchBatch, PatchCommitState,
-    Platform, RecordFunction, RecordsProgramIn, SequentialExportRunner, SlotEntry, SlotTable,
-    Tier, apply_patch_batch_to_slice, export_records_par_into_sink_with_slots,
+    IncrementalLayoutConfig, IncrementalPatchResult, Panic, PatchBatch, PatchCommitState, Platform,
+    RecordFunction, RecordsProgramIn, SequentialExportRunner, SlotEntry, SlotTable, Tier,
+    apply_patch_batch_to_slice, export_records_par_into_sink_with_slots,
     plan_records_par_incremental_patch,
 };
-use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal, seal_x86_64};
+use blaze_tier::record::{
+    BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal,
+    seal_x86_64,
+};
 
 const ARM_NOP: u32 = 0xD503_201F;
 const ARM_TRAP: [u8; 4] = 0xD420_0000u32.to_le_bytes();
 const ARM_RET: u32 = 0xD65F_03C0;
 const ARM_BRANCH: u32 = 0x1400_0000;
-const PLATFORMS: [Platform; 3] = [Platform::MacosArm64, Platform::LinuxArm64, Platform::LinuxX86_64];
+const PLATFORMS: [Platform; 3] =
+    [Platform::MacosArm64, Platform::LinuxArm64, Platform::LinuxX86_64];
 
 #[derive(Default)]
 struct TestSink {
@@ -43,12 +46,16 @@ impl ImageSink for TestSink {
     }
 }
 
-
 /// Tail calls keep the fixture independent of unwind metadata. The leaf adds one to the
 /// value placed in the return register by its caller.
-fn call(platform: Platform, target: Symbol, value: Option<u8>, nops: usize) -> TestResult<RecordBytes> {
+fn call(
+    platform: Platform,
+    target: Symbol,
+    value: Option<u8>,
+    nops: usize,
+) -> TestResult<RecordBytes> {
     let mut record = Emitted::new();
-    { 
+    {
         let (at, kind, addend) = if platform.is_x86_64() {
             for _ in 0..nops {
                 record.code.push(0x90);
@@ -112,11 +119,9 @@ fn link(
     let functions: Vec<_> = symbols
         .iter()
         .zip(&records)
-        .map(|(&symbol, bytes)| Ok(RecordFunction {
-            symbol,
-            record: read(bytes.as_slice())?,
-            tier: Tier::Optimized,
-        }))
+        .map(|(&symbol, bytes)| {
+            Ok(RecordFunction { symbol, record: read(bytes.as_slice())?, tier: Tier::Optimized })
+        })
         .collect::<Result<_, blaze_export::FormError>>()?;
     let program = RecordsProgramIn {
         name: "incremental-test",
@@ -136,7 +141,12 @@ fn link(
     };
     let mut sink = TestSink::default();
     let (exported, times, slots) = export_records_par_into_sink_with_slots(
-        &program, &[], platform, incremental, &mut sink, &SequentialExportRunner,
+        &program,
+        &[],
+        platform,
+        incremental,
+        &mut sink,
+        &SequentialExportRunner,
     )??;
     assert_eq!(sink.writes, 1);
     let slots = slots.ok_or("missing slot table")?;
@@ -174,7 +184,12 @@ fn assert_traps(platform: Platform, padding: &[u8]) {
     }
 }
 
-fn assert_branch(platform: Platform, image: &[u8], caller: SlotEntry, callee: SlotEntry) -> TestResult<()> {
+fn assert_branch(
+    platform: Platform,
+    image: &[u8],
+    caller: SlotEntry,
+    callee: SlotEntry,
+) -> TestResult<()> {
     let at = caller.at + caller.code_len - 4;
     let pc = i64::try_from(at)?;
     let bytes = range(image, at, 4)?.try_into()?;
@@ -230,21 +245,34 @@ fn assert_trampoline(platform: Platform, image: &[u8], slot: SlotEntry) -> TestR
 
 fn verify_image(platform: Platform, image: &[u8]) -> TestResult<()> {
     match platform {
-        Platform::MacosArm64 => { blaze_export::check::macho(image)?; }
-        Platform::LinuxArm64 => { blaze_export::check::elf(image)?; }
-        Platform::LinuxX86_64 => { blaze_export::check::elf_x86_64(image)?; }
-        Platform::WindowsX86_64 | Platform::WindowsArm64 => { blaze_export::pe::verify_pe32plus(image)?; }
+        Platform::MacosArm64 => {
+            blaze_export::check::macho(image)?;
+        }
+        Platform::LinuxArm64 => {
+            blaze_export::check::elf(image)?;
+        }
+        Platform::LinuxX86_64 => {
+            blaze_export::check::elf_x86_64(image)?;
+        }
+        Platform::WindowsX86_64 | Platform::WindowsArm64 => {
+            blaze_export::pe::verify_pe32plus(image)?;
+        }
     }
     Ok(())
 }
 
 fn patch(image: &[u8], slots: &SlotTable, symbol: Symbol, record: &[u8]) -> TestResult<PatchBatch> {
-    Ok(match plan_records_par_incremental_patch(
-        image, slots, &[(symbol, read(record)?)], &SequentialExportRunner,
-    )? {
-        IncrementalPatchResult::Patched(batch) => batch,
-        IncrementalPatchResult::RequiresFullLink(reason) => return Err(reason.into()),
-    })
+    Ok(
+        match plan_records_par_incremental_patch(
+            image,
+            slots,
+            &[(symbol, read(record)?)],
+            &SequentialExportRunner,
+        )? {
+            IncrementalPatchResult::Patched(batch) => batch,
+            IncrementalPatchResult::RequiresFullLink(reason) => return Err(reason.into()),
+        },
+    )
 }
 
 #[test]
@@ -285,7 +313,8 @@ fn incremental_patches_in_place_then_relocates_through_canonical_home() -> TestR
         let unchanged_main = slot_bytes(&image, main_before)?.to_vec();
         let unchanged_header = range(&image, 0, initial.text_at)?.to_vec();
 
-        let in_place = patch(&image, &initial, helper, call(platform, leaf, Some(41), 1)?.as_slice())?;
+        let in_place =
+            patch(&image, &initial, helper, call(platform, leaf, Some(41), 1)?.as_slice())?;
         assert_eq!(in_place.patched_atoms, 1);
         assert_eq!(in_place.relocated_atoms, 0);
         assert_eq!(in_place.link_times.aot_in_place_patched_atoms, 1);
@@ -306,14 +335,22 @@ fn incremental_patches_in_place_then_relocates_through_canonical_home() -> TestR
         assert_branch(platform, &image, after, slot_of(&in_place.updated_slots, leaf)?)?;
 
         let nops = usize::try_from(before.slot_cap * 2)?;
-        let moved = patch(&image, &in_place.updated_slots, helper, call(platform, leaf, Some(62), nops)?.as_slice())?;
+        let moved = patch(
+            &image,
+            &in_place.updated_slots,
+            helper,
+            call(platform, leaf, Some(62), nops)?.as_slice(),
+        )?;
         assert_eq!(moved.patched_atoms, 1);
         assert_eq!(moved.relocated_atoms, 1);
         assert_eq!(moved.link_times.aot_full_relink_count, 0);
         assert_eq!(moved.updated_slots.generation(), initial.generation() + 2);
         let grown = slot_of(&moved.updated_slots, helper)?;
         assert_ne!(grown.at, before.at);
-        assert_eq!((grown.home_at, grown.home_cap, grown.got_at), (before.home_at, before.home_cap, before.got_at));
+        assert_eq!(
+            (grown.home_at, grown.home_cap, grown.got_at),
+            (before.home_at, before.home_cap, before.got_at)
+        );
         apply_patch_batch_to_slice(&mut image, &moved)?;
         verify_image(platform, &image)?;
         assert_eq!(range(&image, 0, initial.text_at)?, unchanged_header.as_slice());
@@ -325,9 +362,20 @@ fn incremental_patches_in_place_then_relocates_through_canonical_home() -> TestR
         assert_traps(platform, &slot_bytes(&image, grown)?[usize::try_from(grown.code_len)?..]);
 
         let nops = usize::try_from(grown.slot_cap * 2)?;
-        let moved_again = patch(&image, &moved.updated_slots, helper, call(platform, leaf, Some(79), nops)?.as_slice())?;
+        let moved_again = patch(
+            &image,
+            &moved.updated_slots,
+            helper,
+            call(platform, leaf, Some(79), nops)?.as_slice(),
+        )?;
         assert_eq!(moved_again.relocated_atoms, 1);
-        assert!(moved_again.updated_slots.free_holes().iter().any(|hole| hole.at == grown.at && hole.cap == grown.slot_cap));
+        assert!(
+            moved_again
+                .updated_slots
+                .free_holes()
+                .iter()
+                .any(|hole| hole.at == grown.at && hole.cap == grown.slot_cap)
+        );
         apply_patch_batch_to_slice(&mut image, &moved_again)?;
         verify_image(platform, &image)?;
         assert_traps(platform, slot_bytes(&image, grown)?);
@@ -350,9 +398,11 @@ fn incremental_refuses_invalid_baselines_and_exhausted_arena() -> TestResult<()>
             ..IncrementalLayoutConfig::PADDED
         };
         let (mut image, _, mut slots) = link(platform, symbols, config)?;
-        let IncrementalPatchResult::Patched(empty) = plan_records_par_incremental_patch(
-            &image, &slots, &[], &SequentialExportRunner,
-        )? else { panic!("no-op patch refused a valid baseline") };
+        let IncrementalPatchResult::Patched(empty) =
+            plan_records_par_incremental_patch(&image, &slots, &[], &SequentialExportRunner)?
+        else {
+            panic!("no-op patch refused a valid baseline")
+        };
         assert!(empty.spans().is_empty());
         assert_eq!((empty.patched_atoms, empty.relocated_atoms, empty.rehashed_pages), (0, 0, 0));
         assert_eq!(empty.link_times.aot_full_relink_count, 0);
@@ -370,8 +420,13 @@ fn incremental_refuses_invalid_baselines_and_exhausted_arena() -> TestResult<()>
         let plan = |image: &[u8], slots: &SlotTable| {
             plan_records_par_incremental_patch(image, slots, &changed, &SequentialExportRunner)
         };
-        assert!(matches!(plan(&image, &slots)?, IncrementalPatchResult::RequiresFullLink(DeltaRefusal::SlotOverflow { symbol, .. }) if symbol == helper));
-        assert!(matches!(plan(&image[..image.len() - 1], &slots)?, IncrementalPatchResult::RequiresFullLink(_)));
+        assert!(
+            matches!(plan(&image, &slots)?, IncrementalPatchResult::RequiresFullLink(DeltaRefusal::SlotOverflow { symbol, .. }) if symbol == helper)
+        );
+        assert!(matches!(
+            plan(&image[..image.len() - 1], &slots)?,
+            IncrementalPatchResult::RequiresFullLink(_)
+        ));
         image[0] ^= 1;
         assert!(matches!(plan(&image, &slots)?, IncrementalPatchResult::RequiresFullLink(_)));
         image[0] ^= 1;
@@ -379,9 +434,15 @@ fn incremental_refuses_invalid_baselines_and_exhausted_arena() -> TestResult<()>
         slots.set_commit_state(PatchCommitState::InProgress);
         assert!(slots.bump_generation());
         slots.set_file_stamp(FileStamp {
-            dev: 1, ino: 2, len: slots.image_len(), mtime: -3, mtime_nsec: 4, ctime: 5, ctime_nsec: 6,
+            dev: 1,
+            ino: 2,
+            len: slots.image_len(),
+            mtime: -3,
+            mtime_nsec: 4,
+            ctime: 5,
+            ctime_nsec: 6,
         });
-        let mut encoded = guard_bytes({  slots.encode()? });
+        let mut encoded = guard_bytes({ slots.encode()? });
         let restored = SlotTable::decode(&encoded)?;
         assert_eq!(restored, slots);
         assert!(matches!(plan(&image, &restored)?, IncrementalPatchResult::RequiresFullLink(_)));

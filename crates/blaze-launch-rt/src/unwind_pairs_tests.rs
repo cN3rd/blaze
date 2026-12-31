@@ -29,8 +29,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_code::eh::Placed;
 use blaze_code::unwind::{Action, Frame, Row};
-use std::vec::Vec;
 use blaze_tier::Emitted;
+use std::vec::Vec;
 
 use crate::unwind::{deregister, register};
 use crate::unwind_reg::eh_bytes;
@@ -53,7 +53,13 @@ static SEEN: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 /// `outer`'s personality: no handler in the search phase; in the cleanup phase, x19..x22 as
 /// the unwinder restored them for this frame are kept in [`SEEN`], and unwinding goes on.
 // SAFETY: The unwinder supplies a live context for outer with saved x19..x22.
-unsafe extern "C" fn personality(_version: c_int, actions: c_int, _class: u64, _exception: *mut c_void, context: *mut c_void) -> c_int {
+unsafe extern "C" fn personality(
+    _version: c_int,
+    actions: c_int,
+    _class: u64,
+    _exception: *mut c_void,
+    context: *mut c_void,
+) -> c_int {
     if actions & SEARCH_PHASE != 0 {
         return CONTINUE_UNWIND;
     }
@@ -129,7 +135,12 @@ fn run(old: bool) -> [u64; 4] {
         let mut outer_rec = Emitted::new();
         outer_rec.code.extend_from_slice(&outer);
         outer_rec.unwind_frame = Some(frame);
-        outer_rec.unwind.push(Row { start: CALL, len: 4, landing: LANDING, action: Action::Cleanup });
+        outer_rec.unwind.push(Row {
+            start: CALL,
+            len: 4,
+            landing: LANDING,
+            action: Action::Cleanup,
+        });
         let mut inner_rec = Emitted::new();
         inner_rec.code.extend_from_slice(&inner);
         inner_rec.unwind_frame = Some(frame);
@@ -138,16 +149,35 @@ fn run(old: bool) -> [u64; 4] {
         // Fixed capacity: the entries' addresses are absolute, so their bytes never move.
         let mut outer_eh = Vec::<u8>::with_capacity(1024);
         let mut inner_eh = Vec::<u8>::with_capacity(1024);
-        let (outer_eh_at, inner_eh_at) = (crate::wide(outer_eh.as_slice().as_ptr().expose_provenance()), crate::wide(inner_eh.as_slice().as_ptr().expose_provenance()));
-        let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int = personality;
+        let (outer_eh_at, inner_eh_at) = (
+            crate::wide(outer_eh.as_slice().as_ptr().expose_provenance()),
+            crate::wide(inner_eh.as_slice().as_ptr().expose_provenance()),
+        );
+        let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int =
+            personality;
         // SAFETY: the typed binding coerces the routine to a thin C function pointer.
-        let at = Placed { entry_at: outer_eh_at, code_at: base, personality: Some(unsafe { crate::fn_address(routine) }) };
+        let at = Placed {
+            entry_at: outer_eh_at,
+            code_at: base,
+            personality: Some(unsafe { crate::fn_address(routine) }),
+        };
         let outer_made = eh_bytes(&outer_rec, at, &mut outer_eh).expect("outer's entry");
-        let at = Placed { entry_at: inner_eh_at, code_at: base + crate::wide(INNER_AT), personality: None };
+        let at = Placed {
+            entry_at: inner_eh_at,
+            code_at: base + crate::wide(INNER_AT),
+            personality: None,
+        };
         let inner_made = eh_bytes(&inner_rec, at, &mut inner_eh).expect("inner's entry");
         (outer_eh, inner_eh, outer_eh_at, inner_eh_at, outer_made, inner_made)
     };
-    assert_eq!((crate::wide(outer_eh.as_slice().as_ptr().expose_provenance()), crate::wide(inner_eh.as_slice().as_ptr().expose_provenance())), (outer_eh_at, inner_eh_at), "the entries stayed where they were made for");
+    assert_eq!(
+        (
+            crate::wide(outer_eh.as_slice().as_ptr().expose_provenance()),
+            crate::wide(inner_eh.as_slice().as_ptr().expose_provenance())
+        ),
+        (outer_eh_at, inner_eh_at),
+        "the entries stayed where they were made for"
+    );
 
     area.write(0, &outer).expect("outer written");
     area.write(INNER_AT, &inner).expect("inner written");
@@ -164,10 +194,17 @@ fn run(old: bool) -> [u64; 4] {
     // SAFETY: `base` holds `outer` as `function` wrote it: AAPCS64, two arguments (`boom` in
     // x0, `inner` in x1), a frame record, callee-saved registers kept; it unwinds only through
     // its registered entry, as `inner` does.
-    let outer_fn: extern "C-unwind" fn(extern "C-unwind" fn(), Inner) =
-        unsafe { core::mem::transmute::<*const (), extern "C-unwind" fn(extern "C-unwind" fn(), Inner)>(core::ptr::with_exposed_provenance(area.base())) };
+    let outer_fn: extern "C-unwind" fn(extern "C-unwind" fn(), Inner) = unsafe {
+        core::mem::transmute::<*const (), extern "C-unwind" fn(extern "C-unwind" fn(), Inner)>(
+            core::ptr::with_exposed_provenance(area.base()),
+        )
+    };
     // SAFETY: as above, for `inner` at `INNER_AT`: one argument, `boom`, in x0.
-    let inner_fn: Inner = unsafe { core::mem::transmute::<*const (), Inner>(core::ptr::with_exposed_provenance(area.base() + INNER_AT)) };
+    let inner_fn: Inner = unsafe {
+        core::mem::transmute::<*const (), Inner>(core::ptr::with_exposed_provenance(
+            area.base() + INNER_AT,
+        ))
+    };
     let caught = std::panic::catch_unwind(|| outer_fn(boom, inner_fn));
     // SAFETY: no thread is in the placed code (the call returned by unwinding).
     unsafe {
@@ -186,8 +223,17 @@ fn run(old: bool) -> [u64; 4] {
 #[test]
 fn a_panic_through_saved_pairs_restores_them() {
     let restored = run(false);
-    assert_eq!(restored, KNOWN, "x19..x22 in outer's frame, as the unwinder restored them through inner");
+    assert_eq!(
+        restored, KNOWN,
+        "x19..x22 in outer's frame, as the unwinder restored them through inner"
+    );
     let control = run(true);
-    assert_eq!(control, [0xA20, 0xA19, 0xA22, 0xA21], "the old order (planted in inner) gives each pair back swapped");
-    println!("unwind_pairs: the unwinder restored x19..x22 through a saved-pair frame; the old order gives them back swapped");
+    assert_eq!(
+        control,
+        [0xA20, 0xA19, 0xA22, 0xA21],
+        "the old order (planted in inner) gives each pair back swapped"
+    );
+    println!(
+        "unwind_pairs: the unwinder restored x19..x22 through a saved-pair frame; the old order gives them back swapped"
+    );
 }

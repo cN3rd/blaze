@@ -12,8 +12,8 @@
 //!    truncating `sidecar` at any byte offset never causes a false negative under `Plant::None`;
 //!    the planted control `Plant::TrustsCorruptSidecar` is caught by the oracle.
 
-use blaze_core::{FileName};
-use crate::storage::{Faults, FaultIo as Sim};
+use crate::storage::{FaultIo as Sim, Faults};
+use blaze_core::FileName;
 use blaze_ids::{ContentId, crc32c};
 use blaze_keyed::kind::{Namespace, Tag};
 use std::alloc::Global;
@@ -81,8 +81,9 @@ fn records(mut bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
 
 pub(super) fn assert_persisted_accel(bytes: &[u8], count: u32, perfect: bool) {
     let record = must_some(
-        records(bytes)
-            .find(|record| field(record, 40) == count && field(record, 56) & FLAG_SEALED_ACCEL != 0),
+        records(bytes).find(|record| {
+            field(record, 40) == count && field(record, 56) & FLAG_SEALED_ACCEL != 0
+        }),
         "seal persisted a BLPR accelerator with this entry count",
     );
     assert!(field(record, 44) > 5, "record has Ribbon planes");
@@ -93,7 +94,9 @@ pub(super) fn assert_persisted_accel(bytes: &[u8], count: u32, perfect: bool) {
 }
 
 pub(super) fn assert_indexed_root_filter(bytes: &[u8]) {
-    assert!(records(bytes).any(|record| field(record, 40) == 0 && record[RECORD_HEADER + 4] == 0xca));
+    assert!(
+        records(bytes).any(|record| field(record, 40) == 0 && record[RECORD_HEADER + 4] == 0xca)
+    );
 }
 
 #[test]
@@ -101,11 +104,10 @@ fn root_filter_hashing_tracks_distinct_keys_across_commits_and_reopen() {
     use super::sidecar::{reset_root_filter_digest_calls, root_filter_digest_calls};
 
     let root = test_root();
-    let mut store =
-        must_ok(
-            Driven::with(Sim::new(45, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
-            "open writer",
-        );
+    let mut store = must_ok(
+        Driven::with(Sim::new(45, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
+        "open writer",
+    );
     store.disable_auto_merge();
     reset_root_filter_digest_calls();
     for n in 0..16 {
@@ -129,7 +131,8 @@ fn root_filter_hashing_tracks_distinct_keys_across_commits_and_reopen() {
     assert_eq!(root_filter_digest_calls(), 1);
     let sim = store.into_driver();
     reset_root_filter_digest_calls();
-    let mut reopened = must_ok(Driven::with(sim, "/sim".as_ref(), cfg(1, 1, &root), &root), "open store");
+    let mut reopened =
+        must_ok(Driven::with(sim, "/sim".as_ref(), cfg(1, 1, &root), &root), "open store");
     assert_eq!(root_filter_digest_calls(), 17);
     assert_eq!(read_bytes(&mut reopened, &key(0)), Some(value(0).as_slice()));
 }
@@ -142,11 +145,10 @@ fn one_kib_commit_leaves_a_thousand_unrelated_roots_untouched() {
     };
 
     let root = test_root();
-    let mut store =
-        must_ok(
-            Driven::with(Sim::new(47, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
-            "open writer",
-        );
+    let mut store = must_ok(
+        Driven::with(Sim::new(47, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
+        "open writer",
+    );
     store.disable_auto_merge();
     // The default simulation rotates at 16 KiB, smaller than this checkpoint alone.
     store.core_mut().use_large_log_for_test();
@@ -172,7 +174,10 @@ fn one_kib_commit_leaves_a_thousand_unrelated_roots_untouched() {
     };
     assert_eq!(delta.log, full.log);
     assert_eq!(delta.manifest_at, full.log_end());
-    let file = must_some(FileName::new(&format!("plain/manifests-{:016x}", delta.log)), "valid store path");
+    let file = must_some(
+        FileName::new(&format!("plain/manifests-{:016x}", delta.log)),
+        "valid store path",
+    );
     let log = store.driver().contents(&file);
     let at = must_ok(usize::try_from(full.manifest_at), "store field fits usize");
     assert!(matches!(&log[at..at + 4], b"BLPM" | b"BLPC"));
@@ -185,17 +190,16 @@ fn one_kib_commit_leaves_a_thousand_unrelated_roots_untouched() {
 #[test]
 fn ribbon_maps_alongside_the_head_and_uses_less_space_than_a_twelve_bit_filter() {
     use super::core::Plain;
+    use crate::instructions::Effect;
     use blaze_core::Extent;
-use crate::instructions::{Effect};
 
     let root = test_root();
     let ribbon = must_some(FileName::new("plain/ribbon"), "ribbon path");
     let legacy = must_some(FileName::new("plain/bloom"), "legacy path");
-    let mut store =
-        must_ok(
-            Driven::with(Sim::new(44, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
-            "open writer",
-        );
+    let mut store = must_ok(
+        Driven::with(Sim::new(44, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
+        "open writer",
+    );
     let count = 4096u32;
     for n in 0..count {
         must_ok(store.put(key(n), Namespace::LOCAL, TAG, &n.to_le_bytes()), "put");
@@ -208,7 +212,8 @@ use crate::instructions::{Effect};
     assert_eq!(field(filter, 40), count);
     assert_eq!(field(filter, 56), 0);
     assert!(commit.next().is_none());
-    let bloom_bytes = crate::ceil_ratio(must_ok(usize::try_from(count), "store field fits usize") * 12, 8);
+    let bloom_bytes =
+        crate::ceil_ratio(must_ok(usize::try_from(count), "store field fits usize") * 12, 8);
     assert!(bytes.len() * 4 <= bloom_bytes * 3, "the framed commit filter must save at least 25%");
     must_ok(store.seal_foreground(), "seal");
     assert!(!store.driver().exists(&legacy), "seal must use Ribbon");
@@ -243,11 +248,10 @@ use crate::instructions::{Effect};
 #[test]
 fn sidecar_skips_non_matching_segments_and_root_hint_maps_two_without_sidecar() {
     let root = test_root();
-    let mut w =
-        must_ok(
-            Driven::with(Sim::new(41, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
-            "writer opens",
-        );
+    let mut w = must_ok(
+        Driven::with(Sim::new(41, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
+        "writer opens",
+    );
     // Deliberately build 120 unmerged segments so this test exercises Ribbon skipping and
     // root-generation locality across a high-segment-count store.
     w.disable_auto_merge();
@@ -319,7 +323,10 @@ fn sidecar_skips_non_matching_segments_and_root_hint_maps_two_without_sidecar() 
             must_some(must_ok(lent.get(&pointer_key), "read record"), "pointer").bytes,
             value(900_001).as_slice()
         );
-        assert_eq!(must_some(must_ok(lent.get(&lines_key), "read record"), "lines").bytes, value(900_002).as_slice());
+        assert_eq!(
+            must_some(must_ok(lent.get(&lines_key), "read record"), "lines").bytes,
+            value(900_002).as_slice()
+        );
         assert_eq!(
             lent.mapped_of_named(),
             (1, 120),
@@ -327,7 +334,8 @@ fn sidecar_skips_non_matching_segments_and_root_hint_maps_two_without_sidecar() 
         );
 
         // Read journal root -> checkpoint (all in segment #120 -> 1 more mmap!).
-        let j_root = must_some(must_ok(lent.get_root("answer.journal"), "read root"), "journal root");
+        let j_root =
+            must_some(must_ok(lent.get_root("answer.journal"), "read root"), "journal root");
         assert_eq!(j_root.bytes, &checkpoint_key.0.0);
         assert_eq!(
             must_some(must_ok(lent.get(&checkpoint_key), "read record"), "checkpoint").bytes,
@@ -344,18 +352,18 @@ fn sidecar_skips_non_matching_segments_and_root_hint_maps_two_without_sidecar() 
 #[test]
 fn first_hit_on_a_parked_run_schedules_its_missing_filter() {
     let root = test_root();
-    let mut writer =
-        must_ok(
-            Driven::with(Sim::new(48, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
-            "open store",
-        );
+    let mut writer = must_ok(
+        Driven::with(Sim::new(48, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
+        "open store",
+    );
     must_ok(writer.put(key(1), Namespace::LOCAL, TAG, &value(1)), "put record");
     let id = must_ok(writer.commit_with(&[]), "commit records").segments[0];
     let file = must_some(FileName::new("plain/ribbon"), "valid store path");
     let mut sim = writer.into_driver();
     sim.delete(&file);
 
-    let mut next = must_ok(Driven::with(sim, "/sim".as_ref(), cfg(1, 2, &root), &root), "open store");
+    let mut next =
+        must_ok(Driven::with(sim, "/sim".as_ref(), cfg(1, 2, &root), &root), "open store");
     assert_eq!(read_bytes(&mut next, &key(1)), Some(value(1).as_slice()));
     assert!(next.core().fully_checked().contains(&id));
     must_ok(next.put(key(2), Namespace::LOCAL, TAG, &value(2)), "put record");
@@ -370,11 +378,10 @@ fn first_hit_on_a_parked_run_schedules_its_missing_filter() {
 #[test]
 fn sidecar_backfills_existing_store_and_survives_compaction() {
     let root = test_root();
-    let mut w =
-        must_ok(
-            Driven::with(Sim::new(42, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
-            "writer opens",
-        );
+    let mut w = must_ok(
+        Driven::with(Sim::new(42, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
+        "writer opens",
+    );
     // Deliberately keep all 40+ segments separate to verify Ribbon backfill across many segments.
     w.disable_auto_merge();
     for seg in 0..40u32 {
@@ -450,11 +457,10 @@ fn sidecar_backfills_existing_store_and_survives_compaction() {
 fn seal_backfills_a_deleted_sidecar_for_an_already_sealed_segment() {
     let root = test_root();
     let file = must_some(FileName::new("plain/ribbon"), "ribbon path");
-    let mut store =
-        must_ok(
-            Driven::with(Sim::new(45, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
-            "open writer",
-        );
+    let mut store = must_ok(
+        Driven::with(Sim::new(45, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
+        "open writer",
+    );
     let count = 128u32;
     for n in 0..count {
         must_ok(store.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put");
@@ -494,11 +500,10 @@ fn seal_backfills_a_deleted_sidecar_for_an_already_sealed_segment() {
 #[test]
 fn corrupt_or_truncated_sidecar_is_never_trusted_and_plant_is_caught() {
     let root = test_root();
-    let mut w =
-        must_ok(
-            Driven::with(Sim::new(43, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
-            "writer opens",
-        );
+    let mut w = must_ok(
+        Driven::with(Sim::new(43, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
+        "writer opens",
+    );
     for seg in 0..6u32 {
         for j in 0..8u32 {
             let id = seg * 10 + j + 1;
@@ -529,7 +534,10 @@ fn corrupt_or_truncated_sidecar_is_never_trusted_and_plant_is_caught() {
         let mut s = sim;
         s.change(&sidecar_file, sidecar_bytes);
         let lent = Lent::new(
-            must_ok(Driven::planted(s, "/sim".as_ref(), cfg(1, 1, &root), &root, plant), "reader opens"),
+            must_ok(
+                Driven::planted(s, "/sim".as_ref(), cfg(1, 1, &root), &root, plant),
+                "reader opens",
+            ),
             &root,
         );
         // Take Snapshot first on a fresh open so `Snapshot::get` hits `STATE_UNVERIFIED` directly.
@@ -603,8 +611,10 @@ fn sidecar_dst_zero_false_negatives_across_cuts_faults_and_compactions() {
         let rounds = tape.int_in(4..=10u32, "rounds");
         for _ in 0..rounds {
             actor += 1;
-            let mut w =
-                must_ok(Driven::with(sim, "/sim".as_ref(), durable_cfg(actor, boot), &root), "open");
+            let mut w = must_ok(
+                Driven::with(sim, "/sim".as_ref(), durable_cfg(actor, boot), &root),
+                "open",
+            );
             let puts = tape.int_in(1..=6u32, "puts");
             let first_id = next_id;
             for _ in 0..puts {
@@ -647,7 +657,10 @@ fn sidecar_dst_zero_false_negatives_across_cuts_faults_and_compactions() {
             // Verify every previously committed key is readable lazily AND via Snapshot.
             actor += 1;
             let lent = Lent::new(
-                must_ok(Driven::with(sim, "/sim".as_ref(), durable_cfg(actor, boot), &root), "verify open"),
+                must_ok(
+                    Driven::with(sim, "/sim".as_ref(), durable_cfg(actor, boot), &root),
+                    "verify open",
+                ),
                 &root,
             );
             for &id in model.iter() {
@@ -677,11 +690,10 @@ fn sidecar_dst_zero_false_negatives_across_cuts_faults_and_compactions() {
 fn short_ribbon_append_leaves_the_committed_keys_readable() {
     let root = test_root();
     let ribbon = must_some(FileName::new("plain/ribbon"), "ribbon path");
-    let mut store =
-        must_ok(
-            Driven::with(Sim::new(46, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
-            "open writer",
-        );
+    let mut store = must_ok(
+        Driven::with(Sim::new(46, Faults::default()), "/sim".as_ref(), cfg(0, 1, &root), &root),
+        "open writer",
+    );
     must_ok(store.put(key(1), Namespace::LOCAL, TAG, &value(1)), "put first key");
     must_ok(store.commit_with(&[]), "commit first key");
     let before = store.driver().contents(&ribbon).len();
@@ -722,8 +734,8 @@ fn short_ribbon_append_leaves_the_committed_keys_readable() {
 #[test]
 fn out_of_lock_sidecar_compaction_crash_safety_and_unsealed_housekeeping() {
     use super::{core::Plain, sidecar::SidecarBuilder};
+    use crate::instructions::{Effect, Executor};
     use blaze_core::wait::Deadline;
-use crate::instructions::{Executor, Effect};
     use core::time::Duration;
 
     let root = test_root();
@@ -733,7 +745,12 @@ use crate::instructions::{Executor, Effect};
     // post-reboot verification with 0 full BLAKE3 segment checks.
     {
         let mut w = must_ok(
-            Driven::with(Sim::new(501, Faults::default()), "/sim".as_ref(), cfg(1, 1, &root), &root),
+            Driven::with(
+                Sim::new(501, Faults::default()),
+                "/sim".as_ref(),
+                cfg(1, 1, &root),
+                &root,
+            ),
             "open",
         );
         must_ok(w.put(key(1), Namespace::LOCAL, TAG, &value(1)), "put");
@@ -853,21 +870,74 @@ use crate::instructions::{Executor, Effect};
                         );
                         sidecar_renames += 1;
                     }
-                    Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. } | Effect::ReadMany { .. } | Effect::WriteFrom { .. }
-                    | Effect::ReadLink { .. } | Effect::Append { .. } | Effect::Sync { .. } | Effect::Barrier { .. } | Effect::WriteBack { .. }
-                    | Effect::SyncDir { .. } | Effect::Truncate { .. } | Effect::Write { .. } | Effect::WriteUnsynced { .. }
-                    | Effect::List { .. } | Effect::WriteAt { .. } | Effect::Rename { .. } | Effect::RenameUnsynced { .. }
-                    | Effect::Mode { .. } | Effect::Seal { .. } | Effect::Private { .. } | Effect::Times { .. } | Effect::Clone { .. }
-                    | Effect::CopyData { .. } | Effect::Link { .. } | Effect::Stat { .. } | Effect::Lstat { .. }
-                    | Effect::Remove { .. } | Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Watch { .. } | Effect::Journal { .. }
-                    | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. } | Effect::Flush { .. } | Effect::Timer { .. }
-                    | Effect::Map { .. } | Effect::MapWrite { .. } | Effect::Spawn { .. } | Effect::Kill { .. } | Effect::Listen { .. }
-                    | Effect::Unlisten { .. } | Effect::Connect { .. } | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-                    | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. } | Effect::Unbind { .. }
-                    | Effect::Resolve { .. } | Effect::ReadStdin { .. } | Effect::WriteOut { .. } | Effect::Now { .. } | Effect::Random { .. }
-                    | Effect::Roots { .. } | Effect::MakeDir { .. } | Effect::RemoveDir { .. } | Effect::Ancestors { .. }
-                    | Effect::Above { .. } | Effect::Allocate { .. } | Effect::Discard { .. } | Effect::ReadAdvise { .. } | Effect::Swap { .. }
-                    | Effect::WriteMany { .. } | Effect::TruncateExisting { .. } | Effect::SyncExisting { .. } => {}
+                    Effect::ReadAll { .. }
+                    | Effect::Read { .. }
+                    | Effect::ReadInto { .. }
+                    | Effect::ReadMany { .. }
+                    | Effect::WriteFrom { .. }
+                    | Effect::ReadLink { .. }
+                    | Effect::Append { .. }
+                    | Effect::Sync { .. }
+                    | Effect::Barrier { .. }
+                    | Effect::WriteBack { .. }
+                    | Effect::SyncDir { .. }
+                    | Effect::Truncate { .. }
+                    | Effect::Write { .. }
+                    | Effect::WriteUnsynced { .. }
+                    | Effect::List { .. }
+                    | Effect::WriteAt { .. }
+                    | Effect::Rename { .. }
+                    | Effect::RenameUnsynced { .. }
+                    | Effect::Mode { .. }
+                    | Effect::Seal { .. }
+                    | Effect::Private { .. }
+                    | Effect::Times { .. }
+                    | Effect::Clone { .. }
+                    | Effect::CopyData { .. }
+                    | Effect::Link { .. }
+                    | Effect::Stat { .. }
+                    | Effect::Lstat { .. }
+                    | Effect::Remove { .. }
+                    | Effect::Lock { .. }
+                    | Effect::Unlock { .. }
+                    | Effect::Watch { .. }
+                    | Effect::Journal { .. }
+                    | Effect::Unwatch { .. }
+                    | Effect::Stamp { .. }
+                    | Effect::Entries { .. }
+                    | Effect::Flush { .. }
+                    | Effect::Timer { .. }
+                    | Effect::Map { .. }
+                    | Effect::MapWrite { .. }
+                    | Effect::Spawn { .. }
+                    | Effect::Kill { .. }
+                    | Effect::Listen { .. }
+                    | Effect::Unlisten { .. }
+                    | Effect::Connect { .. }
+                    | Effect::Recv { .. }
+                    | Effect::Send { .. }
+                    | Effect::Hangup { .. }
+                    | Effect::Bind { .. }
+                    | Effect::SendTo { .. }
+                    | Effect::RecvFrom { .. }
+                    | Effect::Unbind { .. }
+                    | Effect::Resolve { .. }
+                    | Effect::ReadStdin { .. }
+                    | Effect::WriteOut { .. }
+                    | Effect::Now { .. }
+                    | Effect::Random { .. }
+                    | Effect::Roots { .. }
+                    | Effect::MakeDir { .. }
+                    | Effect::RemoveDir { .. }
+                    | Effect::Ancestors { .. }
+                    | Effect::Above { .. }
+                    | Effect::Allocate { .. }
+                    | Effect::Discard { .. }
+                    | Effect::ReadAdvise { .. }
+                    | Effect::Swap { .. }
+                    | Effect::WriteMany { .. }
+                    | Effect::TruncateExisting { .. }
+                    | Effect::SyncExisting { .. } => {}
                 }
             }
             sim.submit(&mut effects);
@@ -914,7 +984,10 @@ use crate::instructions::{Executor, Effect};
             for j in 0..8u32 {
                 let id = seg * 10 + j + 1;
                 let want = value(id);
-                assert_eq!(must_some(must_ok(lent.get(&key(id)), "lent"), "hit").bytes, want.as_slice());
+                assert_eq!(
+                    must_some(must_ok(lent.get(&key(id)), "lent"), "hit").bytes,
+                    want.as_slice()
+                );
                 assert_eq!(must_some(must_ok(snap.get(&key(id)), "snap"), "hit"), want.as_slice());
             }
         }
@@ -1043,7 +1116,10 @@ use crate::instructions::{Executor, Effect};
                     Driven::with(sim, "/sim".as_ref(), w_cfg, &root),
                     "concurrent writer open",
                 );
-                must_ok(w.put(concurrent_key, Namespace::LOCAL, TAG, &value(777_001)), "writer put");
+                must_ok(
+                    w.put(concurrent_key, Namespace::LOCAL, TAG, &value(777_001)),
+                    "writer put",
+                );
                 must_ok(w.commit_with(&[]), "concurrent writer commits without lock contention");
                 sim = w.into_driver();
             }

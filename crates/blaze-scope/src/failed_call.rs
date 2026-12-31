@@ -43,18 +43,35 @@ impl<'n> FailedCall<'n> {
         // Only on an error's path: every crate's notes, in order, the first note of the call.
         (0..names.crates().len()).find_map(|krate| {
             names.notes(krate).iter().find_map(|note| match note {
-                NamesNote::Expand { call: c, at, note: ExpandNote::Failed { path, failed } } if *c == call => {
+                NamesNote::Expand { call: c, at, note: ExpandNote::Failed { path, failed } }
+                    if *c == call =>
+                {
                     Some(FailedCall { name, call, module, path, at: *at, failed: failed.clone() })
                 }
-                NamesNote::Lower(_) | NamesNote::Root(_) | NamesNote::PreludeImportOutsideRoot { .. }
-                | NamesNote::DeclsRecord { .. } | NamesNote::Made { .. } | NamesNote::ExternDropped { .. }
+                NamesNote::Lower(_)
+                | NamesNote::Root(_)
+                | NamesNote::PreludeImportOutsideRoot { .. }
+                | NamesNote::DeclsRecord { .. }
+                | NamesNote::Made { .. }
+                | NamesNote::ExternDropped { .. }
                 | NamesNote::Expand {
-                    note: ExpandNote::Failed { .. } | ExpandNote::UnknownCall | ExpandNote::ItemAttrs { .. }
-                        | ExpandNote::AttrNotFound { .. } | ExpandNote::NoDefinition { .. } | ExpandNote::Lex { .. }
-                        | ExpandNote::BuiltinUnknown { .. } | ExpandNote::BuiltinOtherCalled { .. }
-                        | ExpandNote::Eager { .. } | ExpandNote::Expand { .. } | ExpandNote::Diagnostic { .. }
-                        | ExpandNote::NotItems { .. } | ExpandNote::ForeignDollarCrate { .. } | ExpandNote::RootsLost { .. }
-                        | ExpandNote::NestedInput { .. } | ExpandNote::ProcModule { .. },
+                    note:
+                        ExpandNote::Failed { .. }
+                        | ExpandNote::UnknownCall
+                        | ExpandNote::ItemAttrs { .. }
+                        | ExpandNote::AttrNotFound { .. }
+                        | ExpandNote::NoDefinition { .. }
+                        | ExpandNote::Lex { .. }
+                        | ExpandNote::BuiltinUnknown { .. }
+                        | ExpandNote::BuiltinOtherCalled { .. }
+                        | ExpandNote::Eager { .. }
+                        | ExpandNote::Expand { .. }
+                        | ExpandNote::Diagnostic { .. }
+                        | ExpandNote::NotItems { .. }
+                        | ExpandNote::ForeignDollarCrate { .. }
+                        | ExpandNote::RootsLost { .. }
+                        | ExpandNote::NestedInput { .. }
+                        | ExpandNote::ProcModule { .. },
                     ..
                 } => None,
             })
@@ -65,7 +82,10 @@ impl<'n> FailedCall<'n> {
 impl fmt::Display for FailedCall<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let FailedCall { name, call, module, path, failed, .. } = self;
-        write!(f, "`{name}` is not written: the call of `{path}` in its module failed, and it could have written `{name}`: {failed}")?;
+        write!(
+            f,
+            "`{name}` is not written: the call of `{path}` in its module failed, and it could have written `{name}`: {failed}"
+        )?;
         write!(f, " (macro call {call:x} in module {module:x})")
     }
 }

@@ -1,13 +1,10 @@
 use crate::grammar::attributes::OUTER_ATTR_FIRST;
 use crate::parser::TraitParamScan;
 
-use super::{
-    Marker, Parser, Sink, TokenSet, attributes, lifetime, patterns, types,
-};
+use super::{Marker, Parser, Sink, TokenSet, attributes, lifetime, patterns, types};
 use crate::SyntaxKind::{
-    AMP, AMP2, COLON, COLON2, COMMA, DOT3, EOF,
-    LIFETIME_IDENT, L_PAREN, MUT_KW, NAME, PARAM, PARAM_LIST,
-    PIPE, R_PAREN, SELF_KW, SELF_PARAM, UNDERSCORE,
+    AMP, AMP2, COLON, COLON2, COMMA, DOT3, EOF, L_PAREN, LIFETIME_IDENT, MUT_KW, NAME, PARAM,
+    PARAM_LIST, PIPE, R_PAREN, SELF_KW, SELF_PARAM, UNDERSCORE,
 };
 
 // test param_list
@@ -302,12 +299,6 @@ fn opt_self_param<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Result<(), Marke
     }
     Ok(())
 }
-
-
-
-
-
-
 
 fn self_as_name<S: Sink>(p: &mut Parser<'_, S>) {
     let m = p.start();

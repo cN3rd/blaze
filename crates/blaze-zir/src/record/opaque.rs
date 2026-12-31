@@ -26,13 +26,17 @@ impl OpaqueEvent {
     /// Most tokens in an opaque input keep their raw kind and consume one word.
     /// Keep a count for those runs and the exact parser event for all other cases.
     pub(crate) fn push(
-        events: &mut Vec<u32>, step: &Step<'_>, raw: Option<u32>
+        events: &mut Vec<u32>,
+        step: &Step<'_>,
+        raw: Option<u32>,
     ) -> Result<(), alloc::collections::TryReserveError> {
         if matches!(*step, Step::Token { kind, n_input_tokens: 1 }
-            if raw.is_some_and(|word| crate::body::valid_word(word) && parser::word_kind(word) == kind)) {
-            if let Some(last) = events.last_mut().filter(|word| {
-                (**word & !PAYLOAD) == RAW_RUN && (**word & PAYLOAD) < PAYLOAD
-            }) {
+            if raw.is_some_and(|word| crate::body::valid_word(word) && parser::word_kind(word) == kind))
+        {
+            if let Some(last) = events
+                .last_mut()
+                .filter(|word| (**word & !PAYLOAD) == RAW_RUN && (**word & PAYLOAD) < PAYLOAD)
+            {
                 *last += 1;
             } else {
                 events.push(RAW_RUN | 1);
@@ -90,10 +94,10 @@ pub(crate) fn valid(events: &[u32], tokens: &[u32]) -> bool {
             OpaqueEvent::RawRun(len) => (0, len),
             OpaqueEvent::Exit => (1, 0),
             OpaqueEvent::FloatSplit(ends_in_dot) => {
-                if tokens
-                    .get(at)
-                    .map_or(true, |&word| !crate::body::valid_word(word) || parser::word_kind(word) != SyntaxKind::FLOAT_NUMBER)
-                {
+                if tokens.get(at).map_or(true, |&word| {
+                    !crate::body::valid_word(word)
+                        || parser::word_kind(word) != SyntaxKind::FLOAT_NUMBER
+                }) {
                     return false;
                 }
                 (if ends_in_dot { 1 } else { 2 }, 1)
@@ -101,8 +105,7 @@ pub(crate) fn valid(events: &[u32], tokens: &[u32]) -> bool {
             OpaqueEvent::Error => continue,
         };
         let Some(next_depth) = depth.checked_sub(closes) else { return false };
-        let Some(next) = at.checked_add(wide(consumes)).filter(|&next| next <= tokens.len())
-        else {
+        let Some(next) = at.checked_add(wide(consumes)).filter(|&next| next <= tokens.len()) else {
             return false;
         };
         depth = next_depth;

@@ -8,9 +8,11 @@ use core::fmt;
 
 use blaze_ids::id::ContentId;
 
-use alloc::vec::Vec;
 use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 
+#[cfg(doc)]
+use crate::expansion::Diagnostic;
 use crate::{
     builtin::stringified,
     cfg::{CfgPredicateError, TrailingComma, cfg_predicate_with_version_hook},
@@ -20,8 +22,6 @@ use crate::{
     literal::{Buf, escape_str},
     tokens::{Ctx, Edition, LitKind, Spacing, Text, TokenKind, TokenStream},
 };
-#[cfg(doc)]
-use crate::expansion::Diagnostic;
 
 /// The outside of an expansion. The expansion asks it for nothing it does not record.
 pub trait ExpandCx {
@@ -100,7 +100,11 @@ impl<'x, C: ExpandCx> Recorder<'x, C> {
     /// absent). A rooted answer whose path is not root-relative is refused, never recorded: it
     /// would put the machine's folder or a spelling into the record. [`Included::Outside`] is
     /// decided by the written path and the calling file's place alone, so it is no read.
-    pub(crate) fn include(&mut self, written: &str, how: IncludeAs) -> Result<Included<'x>, ExpandError> {
+    pub(crate) fn include(
+        &mut self,
+        written: &str,
+        how: IncludeAs,
+    ) -> Result<Included<'x>, ExpandError> {
         let included = self.cx.include(written, how)?;
         // `include!` reads the file as text, the same fact `include_str!` reads.
         let kind = match how {
@@ -115,7 +119,9 @@ impl<'x, C: ExpandCx> Recorder<'x, C> {
             Included::Outside => return Ok(included),
         };
         let answer = match found {
-            Some(bytes) => ReadAnswer::Digest(ContentId::of("blaze v2 expand included file 1", bytes)),
+            Some(bytes) => {
+                ReadAnswer::Digest(ContentId::of("blaze v2 expand included file 1", bytes))
+            }
             None => ReadAnswer::Absent,
         };
         self.reads.push(kind, subject, answer)?;
@@ -178,7 +184,8 @@ impl<'x, C: ExpandCx> Recorder<'x, C> {
             },
         );
         if saw_cfg_version {
-            reads.push(ReadKind::CrateFeature, "cfg_version", ReadAnswer::Bool(cfg_version))
+            reads
+                .push(ReadKind::CrateFeature, "cfg_version", ReadAnswer::Bool(cfg_version))
                 .map_err(|e| CfgPredicateError::Atom(ExpandError::from(e)))?;
         }
         outcome
@@ -219,7 +226,7 @@ pub enum Included<'a> {
     Missing,
     /// The file at `path` under the unit's [`ReadRoot`], and its bytes. `path` is the
     /// segments [`include_target`] gives joined by `/` (D60, docs/plan/decisions.json: "an
-        /// include is bounded by the unit's source root and its digest goes in the read list"), so
+    /// include is bounded by the unit's source root and its digest goes in the read list"), so
     /// the read list names the file by where it is in the root, never by the machine's folder
     /// or the call's spelling: two calls naming one file from two folders read one subject, and
     /// a changed file finds its readers by its root-relative path. A path that is not
@@ -431,7 +438,10 @@ impl fmt::Display for OutsideRoot {
             SourceOrigin::GitCheckout => "its fetched git checkout",
             SourceOrigin::Package => "its fetched package",
         };
-        write!(f, "the path leaves {bound} (decision D60: includes read only under the unit's source root)")
+        write!(
+            f,
+            "the path leaves {bound} (decision D60: includes read only under the unit's source root)"
+        )
     }
 }
 
@@ -462,7 +472,8 @@ pub fn include_target<'s>(
     written: &'s str,
 ) -> Result<GuardedVec<&'s str>, OutsideRoot> {
     let outside = OutsideRoot { origin: root.origin };
-    if written.is_empty() || written.starts_with('/')
+    if written.is_empty()
+        || written.starts_with('/')
         || (!root.package.is_empty() && !is_root_relative(root.package))
         || (!folder.is_empty() && !is_root_relative(folder))
     {
@@ -477,7 +488,7 @@ pub fn include_target<'s>(
                     return Err(outside);
                 }
             }
-            name if portable_component(name) => { at.push(name) },
+            name if portable_component(name) => at.push(name),
             _ => return Err(outside),
         }
     }
@@ -498,7 +509,6 @@ pub fn include_target<'s>(
 #[cfg(test)]
 #[test]
 fn includes_reject_nonportable_components_before_normalization() {
-
     for origin in [SourceOrigin::Package, SourceOrigin::GitCheckout, SourceOrigin::Checkout] {
         let root = ReadRoot { origin, package: "pkg" };
         for path in ["C:/x", "dir/c:x", "x\\y", "dir/\0", "x\n", "x\u{85}", "C:/../x"] {

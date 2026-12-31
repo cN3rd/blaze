@@ -55,14 +55,38 @@ impl core::fmt::Display for ShelfFault {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let at = "engine_shelf_pages.rs `StoredShelf`";
         match self {
-            ShelfFault::RowPage { krate, why } => write!(f, "the impl tables row page of crate {krate:?} could not be read from the stored answer: {why} ({at})"),
-            ShelfFault::NoRecordKey { krate } => write!(f, "crate {krate:?}'s standing `ImplBucket` row has no record key (pages.rs `records`; {at})"),
-            ShelfFault::Missing { krate, key } => write!(f, "crate {krate:?}'s impl tables record {key:?}, which the answer names, is not in the store's snapshot ({at})"),
-            ShelfFault::SnapshotRead { krate, why } => write!(f, "the store's snapshot refused the read of crate {krate:?}'s impl tables record: {why:?} ({at})"),
-            ShelfFault::NotARecord { krate, key, why } => write!(f, "crate {krate:?}'s impl tables record {key:?} does not read as a drive record: {why:?} ({at})"),
-            ShelfFault::Shape { krate, key } => write!(f, "crate {krate:?}'s impl tables record {key:?} is a shape record, which holds no payload ({at})"),
-            ShelfFault::Framed { key, why: ShelfError::Unaligned { krate } } => write!(f, "crate {krate:?}'s standing impl tables (record {key:?}) lie at an address their records cannot be read in place at: the store handed a payload off `PAYLOAD_ALIGN` (blaze-drive record.rs; {at})"),
-            ShelfFault::Framed { key, why } => write!(f, "a standing crate's impl tables (record {key:?}) read back malformed from the store: {why:?} ({at})"),
+            ShelfFault::RowPage { krate, why } => write!(
+                f,
+                "the impl tables row page of crate {krate:?} could not be read from the stored answer: {why} ({at})"
+            ),
+            ShelfFault::NoRecordKey { krate } => write!(
+                f,
+                "crate {krate:?}'s standing `ImplBucket` row has no record key (pages.rs `records`; {at})"
+            ),
+            ShelfFault::Missing { krate, key } => write!(
+                f,
+                "crate {krate:?}'s impl tables record {key:?}, which the answer names, is not in the store's snapshot ({at})"
+            ),
+            ShelfFault::SnapshotRead { krate, why } => write!(
+                f,
+                "the store's snapshot refused the read of crate {krate:?}'s impl tables record: {why:?} ({at})"
+            ),
+            ShelfFault::NotARecord { krate, key, why } => write!(
+                f,
+                "crate {krate:?}'s impl tables record {key:?} does not read as a drive record: {why:?} ({at})"
+            ),
+            ShelfFault::Shape { krate, key } => write!(
+                f,
+                "crate {krate:?}'s impl tables record {key:?} is a shape record, which holds no payload ({at})"
+            ),
+            ShelfFault::Framed { key, why: ShelfError::Unaligned { krate } } => write!(
+                f,
+                "crate {krate:?}'s standing impl tables (record {key:?}) lie at an address their records cannot be read in place at: the store handed a payload off `PAYLOAD_ALIGN` (blaze-drive record.rs; {at})"
+            ),
+            ShelfFault::Framed { key, why } => write!(
+                f,
+                "a standing crate's impl tables (record {key:?}) read back malformed from the store: {why:?} ({at})"
+            ),
         }
     }
 }
@@ -111,8 +135,7 @@ impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
     /// The request's first fault is kept; a later one is the same stop, met by another worker or
     /// crate, and the first is the one returned (`PublishOnce::set` gives it back).
     fn faulted(&self, fault: ShelfFault) -> Found {
-        if let Err(_) = self.fault.set(fault) {
-        }
+        if let Err(_) = self.fault.set(fault) {}
         Found::None
     }
 
@@ -126,7 +149,10 @@ impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
                 return None;
             }
             Err(refused) => {
-                let _none = self.faulted(ShelfFault::SnapshotRead { krate, why: crate::front_load::store_refusal(key, refused) });
+                let _none = self.faulted(ShelfFault::SnapshotRead {
+                    krate,
+                    why: crate::front_load::store_refusal(key, refused),
+                });
                 return None;
             }
         };

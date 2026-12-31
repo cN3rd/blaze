@@ -14,13 +14,13 @@ use std::vec;
 
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
-    Capture, Checked, Def, DiagCode, ExprId, IntTy, InferCtx, ItemKey, LangItem, Mutbl, Needs, Outcome, PNode,
-    check_deferring, decide_stalled,
+    Capture, Checked, Def, DiagCode, ExprId, InferCtx, IntTy, ItemKey, LangItem, Mutbl, Needs,
+    Outcome, PNode, check_deferring, decide_stalled,
 };
 
-use super::{AsyncFacts, declare, live_across, moved_before};
 use super::super::region_fixture::{Decls, WithRegions};
 use super::super::test_support::lower_async_checked;
+use super::{AsyncFacts, declare, live_across, moved_before};
 use crate::lower::{Region, interior};
 
 /// A temporary made in a statement after the `.await` (the `format!` class).
@@ -60,11 +60,25 @@ fn send_world() -> (Fx, ItemKey, ItemKey, Decls) {
     let never = fx.tr("Never", 1, vec::Vec::new(), &[]);
     let ready = fx.strukt("Ready", 0, &[]);
     let ready_t = fx.adt(ready, &[]);
-    fx.imp("impl Future for Ready", 0, ready_t, Some((future, &[])), &[("Output", unit)], vec::Vec::new());
+    fx.imp(
+        "impl Future for Ready",
+        0,
+        ready_t,
+        Some((future, &[])),
+        &[("Output", unit)],
+        vec::Vec::new(),
+    );
     let rc = fx.strukt("Rc", 1, &[]);
     let rc_p0 = fx.adt(rc, &[p0]);
     let rc_never = fx.bound(never, &[rc_p0]);
-    fx.imp("impl<T> Send for Rc<T> where Rc<T>: Never", 1, rc_p0, Some((send, &[])), &[], vec![rc_never]);
+    fx.imp(
+        "impl<T> Send for Rc<T> where Rc<T>: Never",
+        1,
+        rc_p0,
+        Some((send, &[])),
+        &[],
+        vec![rc_never],
+    );
     let rc_i32 = fx.adt(rc, &[i32_]);
     let ready_f = fx.func("ready", 0, &[], ready_t, vec::Vec::new());
     let make_rc = fx.func("make_rc", 0, &[], rc_i32, vec::Vec::new());
@@ -123,7 +137,10 @@ fn send_findings(inner: fn(&mut Bb) -> ExprId) -> (usize, vec::Vec<DiagCode>) {
         Err(e) => panic!("decide_stalled refused: {e:?}"),
     };
     for d in got.iter() {
-        assert!(c.stalled.iter().any(|s| s.diag == *d), "each finding is a stalled row's own: {d:?}");
+        assert!(
+            c.stalled.iter().any(|s| s.diag == *d),
+            "each finding is a stalled row's own: {d:?}"
+        );
         assert!(d.at.end > d.at.start, "E0277 has a place: {d:?}");
     }
     (c.stalled.len(), got.iter().map(|d| d.code).collect())

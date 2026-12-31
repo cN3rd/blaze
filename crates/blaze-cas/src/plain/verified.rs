@@ -127,8 +127,12 @@ impl Unverified {
 
     pub(crate) fn length_error(&self, kind: ProofKind) -> StoreError {
         let what = match kind {
-            ProofKind::Sealed => "it is sealed, and its file's length is not the one its generation names",
-            ProofKind::Recorded | ProofKind::Check => "its file's length is not the one its generation names",
+            ProofKind::Sealed => {
+                "it is sealed, and its file's length is not the one its generation names"
+            }
+            ProofKind::Recorded | ProofKind::Check => {
+                "its file's length is not the one its generation names"
+            }
         };
         StoreError::Layout { segment: SegmentId(self.seg.digest), what, at: self.len() }
     }
@@ -200,7 +204,9 @@ impl Verified {
         // Bind both ends to the manifest before trusting its index geometry.
         let bytes = it.map.bytes();
         let claimed = SegmentId(it.seg.digest);
-        let described = bytes.get(..HEADER).zip(bytes.get(bytes.len().saturating_sub(FOOTER)..))
+        let described = bytes
+            .get(..HEADER)
+            .zip(bytes.get(bytes.len().saturating_sub(FOOTER)..))
             .and_then(|(head, foot)| format::describe(head, foot, it.len()));
         let run = it.seg.run(bytes);
         if described
@@ -226,7 +232,11 @@ impl Verified {
     /// The one full check of a segment of an earlier boot: its length, layout and the digest of
     /// every byte, and that it is the segment its row names. Consumes it: a proved segment is
     /// never checked again. `Err` names what failed, with the segment and file.
-    pub(crate) fn check(it: Unverified, boot: Boot, checks: &mut Checks) -> Result<Verified, (Segment, FileName, StoreError)> {
+    pub(crate) fn check(
+        it: Unverified,
+        boot: Boot,
+        checks: &mut Checks,
+    ) -> Result<Verified, (Segment, FileName, StoreError)> {
         Verified::check_par(it, boot, checks, &Serial, SIDECAR_ALLOC)
     }
 
@@ -248,10 +258,17 @@ impl Verified {
         }
         checks.full = checks.full.saturating_add(1);
         let checked = format::check_segment_par(it.map.bytes(), par, alloc).and_then(|described| {
-            (described.digest == it.seg.digest && described.namespace == it.seg.namespace && described.count == it.seg.count
-                && described.index_at == it.seg.index_at && format::temperature(it.map.bytes()) == Some(it.seg.temperature))
-                .then_some(())
-                .ok_or(StoreError::Layout { segment, what: "it is a whole segment, but not the one its generation names", at: 0 })
+            (described.digest == it.seg.digest
+                && described.namespace == it.seg.namespace
+                && described.count == it.seg.count
+                && described.index_at == it.seg.index_at
+                && format::temperature(it.map.bytes()) == Some(it.seg.temperature))
+            .then_some(())
+            .ok_or(StoreError::Layout {
+                segment,
+                what: "it is a whole segment, but not the one its generation names",
+                at: 0,
+            })
         });
         match checked {
             Ok(()) => Ok(Self::from_proof(it, boot)),
@@ -327,7 +344,11 @@ impl Verified {
         })
     }
 
-    pub(super) fn lend_extent(&self, loc: ExtentLoc, generation: u64) -> Result<ExtentLend<'_>, ExtentError> {
+    pub(super) fn lend_extent(
+        &self,
+        loc: ExtentLoc,
+        generation: u64,
+    ) -> Result<ExtentLend<'_>, ExtentError> {
         loc.lend(self.bytes(), self.proof(Generation(generation)))
     }
 
@@ -385,7 +406,11 @@ impl Verified {
                 // The row is exactly ENTRY bytes. Even a damaged place leaves the
                 // key and declared length available for reporting and accounting.
                 let raw = Entry::read(row);
-                report(Corrupt { key: Key(raw.key), pack: self.file.clone(), what: CorruptWhy::Entry(what) });
+                report(Corrupt {
+                    key: Key(raw.key),
+                    pack: self.file.clone(),
+                    what: CorruptWhy::Entry(what),
+                });
                 return raw.len;
             }
         };
@@ -401,7 +426,9 @@ impl Verified {
             report(Corrupt {
                 key: Key(entry.key),
                 pack: self.file.clone(),
-                what: CorruptWhy::Entry("a rotted index entry's payload span lies outside the segment's payload area"),
+                what: CorruptWhy::Entry(
+                    "a rotted index entry's payload span lies outside the segment's payload area",
+                ),
             });
             return entry.len;
         };
@@ -418,10 +445,15 @@ impl Verified {
 
 #[cfg(test)]
 mod tests {
-    use super::{Boot, ENTRY, FileName, Mapping, Segment, StoreError, Unverified, Verified, format};
+    use super::{
+        Boot, ENTRY, FileName, Mapping, Segment, StoreError, Unverified, Verified, format,
+    };
     use crate::{must_ok, must_some};
     use blaze_ids::ContentId;
-    use blaze_keyed::{exec::RecordRef, kind::{Namespace, Tag}};
+    use blaze_keyed::{
+        exec::RecordRef,
+        kind::{Namespace, Tag},
+    };
 
     #[test]
     fn recorded_and_sealed_rows_reject_substituted_files_and_damaged_indexes() {

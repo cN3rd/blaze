@@ -1,8 +1,8 @@
 //! Build typed enum constructors and matches, then exercise their packed words on ARM64.
 
 use super::{
-    Arm, BindAnn, BodyBuf, Built, CtorKind, Expr, ExprId, Global, Intrinsic, ItemKey, List, MAIN, Mutbl, Name, PNode, Pat,
-    PatId, TestWorld, U32, U8, UintTy, build, variant_pat,
+    Arm, BindAnn, BodyBuf, Built, CtorKind, Expr, ExprId, Global, Intrinsic, ItemKey, List, MAIN,
+    Mutbl, Name, PNode, Pat, PatId, TestWorld, U8, U32, UintTy, build, variant_pat,
 };
 use blaze_emit::{EmitProfile, Isa, emit_opt_record_with_profile, emit_record};
 use blaze_launch_rt::exec::Executable;
@@ -47,18 +47,25 @@ fn make_enum(left: &str, right: &str, empty: bool) -> (TestWorld, PNode, PNode, 
     let a = PNode::Ref(Mutbl::Not, a);
     let b = PNode::Ref(Mutbl::Not, b);
     let args = if empty {
-        world.enum_(ENUM.0, &[
-            (left, CtorKind::Tuple, &[("0", a)]),
-            (right, CtorKind::Tuple, &[("0", b)]),
-            ("Empty", CtorKind::Unit, &[]),
-        ]);
+        world.enum_(
+            ENUM.0,
+            &[
+                (left, CtorKind::Tuple, &[("0", a)]),
+                (right, CtorKind::Tuple, &[("0", b)]),
+                ("Empty", CtorKind::Unit, &[]),
+            ],
+        );
         List::EMPTY
     } else {
         // Model the standard Result<T, E> declaration in this source-free test world.
-        world.generic_enum(ENUM.0, 2, &[
-            (left, CtorKind::Tuple, &[("0", PNode::Param(0))]),
-            (right, CtorKind::Tuple, &[("0", PNode::Param(1))]),
-        ]);
+        world.generic_enum(
+            ENUM.0,
+            2,
+            &[
+                (left, CtorKind::Tuple, &[("0", PNode::Param(0))]),
+                (right, CtorKind::Tuple, &[("0", PNode::Param(1))]),
+            ],
+        );
         let args = [world.ty(a), world.ty(b)];
         match world.types.intern_list(&args) {
             Ok(list) => list,
@@ -73,7 +80,10 @@ fn build_constructor(left: &str, right: &str, empty: bool) -> Built {
     world.func(MAIN.0, "main", &[U64, a, b], U64);
     world.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
     {
-        world.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
+        world
+            .intrinsics
+            .0
+            .push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let mut body = BodyBuf::new();
     let pick = body.bind("pick");
@@ -111,7 +121,10 @@ fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built {
     if compare {
         world.generic_func(6, "ptr_cmp", 1, &[PNode::Param(0), PNode::Param(0)], U8);
         {
-            world.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::PtrGuaranteedCmp)));
+            world
+                .intrinsics
+                .0
+                .push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::PtrGuaranteedCmp)));
         }
     }
 
@@ -143,7 +156,9 @@ fn build_match(left: &str, right: &str, empty: bool, compare: bool) -> Built {
     let b = if compare {
         let expected = body.local(expected);
         let Ok(u32_ty) = body.types.intern(U32) else { panic!("intern u32") };
-        let Ok(raw_ptr) = body.types.intern(PNode::Ptr(Mutbl::Not, u32_ty)) else { panic!("intern *const u32") };
+        let Ok(raw_ptr) = body.types.intern(PNode::Ptr(Mutbl::Not, u32_ty)) else {
+            panic!("intern *const u32")
+        };
         let b = body.e(Expr::Cast { operand: b, ty: raw_ptr });
         let expected = body.e(Expr::Cast { operand: expected, ty: raw_ptr });
         body.call("ptr_cmp", &[b, expected])
@@ -171,13 +186,23 @@ fn native(built: &Built, profile: Option<EmitProfile>, check: impl FnOnce(&[u8])
     let func = built.func.verified();
     let record = match profile {
         Some(profile) => emit_opt_record_with_profile(
-            func, &LeafNames, &RoutinePlaces::NONE, MACHINE, profile, &[]
-        ).map(|(emitted, _, _)| emitted),
+            func,
+            &LeafNames,
+            &RoutinePlaces::NONE,
+            MACHINE,
+            profile,
+            &[],
+        )
+        .map(|(emitted, _, _)| emitted),
         None => {
             let isa = Isa {
                 arch: MACHINE.arch,
                 lse: MACHINE.features & Machine::LSE != 0,
-                os: if cfg!(target_os = "macos") { blaze_emit::Os::MacOs } else { blaze_emit::Os::Linux },
+                os: if cfg!(target_os = "macos") {
+                    blaze_emit::Os::MacOs
+                } else {
+                    blaze_emit::Os::Linux
+                },
             };
             emit_record(func, &LeafNames, &RoutinePlaces::NONE, isa).map(|(emitted, _)| emitted)
         }
@@ -196,7 +221,9 @@ fn native(built: &Built, profile: Option<EmitProfile>, check: impl FnOnce(&[u8])
 
 fn contains_instruction(code: &[u8], mask: u32, bits: u32) -> bool {
     code.chunks_exact(4).any(|word| {
-        let Ok(bytes) = <[u8; 4]>::try_from(word) else { panic!("expected a four-byte instruction") };
+        let Ok(bytes) = <[u8; 4]>::try_from(word) else {
+            panic!("expected a four-byte instruction")
+        };
         u32::from_le_bytes(bytes) & mask == bits
     })
 }
@@ -212,17 +239,24 @@ fn tbi_aarch64_native_construct_match_deref_and_compare() {
         for profile in [None, Some(EmitProfile::Fast), Some(EmitProfile::Opt)] {
             let make_exec = native(&constructor, profile, |_| {});
             let get_exec = native(&deref, profile, |code| {
-                assert!(contains_instruction(code, 0xffff_fc00, 0xd378_fc00), "missing lsr #56 ({profile:?})");
+                assert!(
+                    contains_instruction(code, 0xffff_fc00, 0xd378_fc00),
+                    "missing lsr #56 ({profile:?})"
+                );
                 // Match bindings can materialize canonical pointers in local slots.
                 // The emitter's direct-address test checks mask elimination when no such use exists.
             });
             let equal_exec = native(&compare, profile, |code| {
-                assert!(contains_instruction(code, 0xffff_fc00, 0x9240_dc00)
-                    || contains_instruction(code, 0xffe0_fc00, 0x8a00_0000), "missing canonical address mask ({profile:?})");
+                assert!(
+                    contains_instruction(code, 0xffff_fc00, 0x9240_dc00)
+                        || contains_instruction(code, 0xffe0_fc00, 0x8a00_0000),
+                    "missing canonical address mask ({profile:?})"
+                );
             });
             // SAFETY: the three emitted functions have these scalar/pointer ABI signatures,
             // and the live objects passed to them outlast every call.
-            let make: extern "C" fn(u64, *const u64, *const u32) -> u64 = unsafe { make_exec.as_fn() };
+            let make: extern "C" fn(u64, *const u64, *const u32) -> u64 =
+                unsafe { make_exec.as_fn() };
             let get: extern "C" fn(*const u64, *const u32) -> u64 = unsafe { get_exec.as_fn() };
             let equal: extern "C" fn(*const u64, *const u32) -> u64 = unsafe { equal_exec.as_fn() };
             let wide_ptr = &raw const wide;

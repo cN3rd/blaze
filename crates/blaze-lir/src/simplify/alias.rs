@@ -956,7 +956,6 @@ pub fn provably_noalias_loop_accesses_with_escape(
 #[cfg(test)]
 mod tests {
 
-
     use super::{
         BaseObj, Block, Flags, IntCond, LoopExtent, LoopMemAccess, MAX_PTR_HOPS, NONE, Op,
         ParamFactsRec, RefId, RefKind, Ty, View, decompose_slab_ptr, may_alias_base_objs,
@@ -1165,10 +1164,7 @@ mod tests {
     fn soa_slab_symbolic_columns_vectorize_neon_zero_alias_guards_and_match_eval() {
         // 1. Shift-scaled column B (`slab + (cap << 2)` with `INBOUNDS` + `NUW` + `assume(len <= cap)`):
         let scalar = build_soa_symbolic_loop(true, Some(1024), true, false, 4);
-        let out = must_ok_msg(
-            auto_vectorize_loops(scalar.view()),
-            "vectorize succeeds",
-        );
+        let out = must_ok_msg(auto_vectorize_loops(scalar.view()), "vectorize succeeds");
         let v = out.func.view();
         must_ok_msg(verify(v), "vectorized SoA loop verifies");
         assert_eq!(out.stats.loops_vectorized, 1, "SoA loop must NEON-vectorize");
@@ -1203,10 +1199,7 @@ mod tests {
 
         // 2. Non-power-of-two `Mul(NUW, cap, 12)` column prefix (e.g. `{i64, i32, i32}` SoA layout):
         let scalar_mul = build_soa_symbolic_loop(true, Some(1024), true, true, 12);
-        let out_mul = must_ok_msg(
-            auto_vectorize_loops(scalar_mul.view()),
-            "vectorize mul SoA",
-        );
+        let out_mul = must_ok_msg(auto_vectorize_loops(scalar_mul.view()), "vectorize mul SoA");
         let vm = out_mul.func.view();
         must_ok_msg(verify(vm), "mul SoA output verifies");
         assert_eq!(out_mul.stats.loops_vectorized, 1);
@@ -1222,10 +1215,8 @@ mod tests {
         // 3. Explicit `Op::Assume(cap <= 1_000_000)` proves wrap-freedom even without INBOUNDS/NUW
         // flags (runs directly in `eval` with ZERO flag modifications!):
         let scalar_bounded = build_soa_symbolic_loop(true, Some(1_000_000), false, false, 4);
-        let out_bounded = must_ok_msg(
-            auto_vectorize_loops(scalar_bounded.view()),
-            "vectorize bounded SoA",
-        );
+        let out_bounded =
+            must_ok_msg(auto_vectorize_loops(scalar_bounded.view()), "vectorize bounded SoA");
         let vb = out_bounded.func.view();
         must_ok_msg(verify(vb), "bounded SoA output verifies");
         assert_eq!(out_bounded.stats.loops_vectorized, 1);
@@ -1242,10 +1233,8 @@ mod tests {
 
         // 4. Negative control A: WITHOUT `Op::Assume(len <= cap)`, alias guard MUST still be emitted!
         let scalar_no_assume = build_soa_symbolic_loop(false, Some(1024), true, false, 4);
-        let out_no_assume = must_ok_msg(
-            auto_vectorize_loops(scalar_no_assume.view()),
-            "vectorize no-assume SoA",
-        );
+        let out_no_assume =
+            must_ok_msg(auto_vectorize_loops(scalar_no_assume.view()), "vectorize no-assume SoA");
         let vn = out_no_assume.func.view();
         must_ok_msg(verify(vn), "no-assume SoA verifies");
         assert!(
@@ -1254,20 +1243,16 @@ mod tests {
         );
 
         let negative_delta = build_soa_symbolic_loop(true, None, true, false, 4);
-        let guarded = must_ok_msg(
-            auto_vectorize_loops(negative_delta.view()),
-            "vectorize signed delta",
-        );
+        let guarded =
+            must_ok_msg(auto_vectorize_loops(negative_delta.view()), "vectorize signed delta");
         let vg = guarded.func.view();
         assert!((0..vg.len()).any(|i| vg.op(i) == Op::Umin), "NUW permits a negative byte delta");
 
         // 5. Negative control B: WITHOUT `INBOUNDS`/`NUW` AND WITHOUT upper bound on `cap`,
         // `cap = 1 << 62` wraps `cap << 2` to `0`, so alias guard MUST still be emitted!
         let scalar_wrap = build_soa_symbolic_loop(true, None, false, false, 4);
-        let out_wrap = must_ok_msg(
-            auto_vectorize_loops(scalar_wrap.view()),
-            "vectorize wrapping SoA",
-        );
+        let out_wrap =
+            must_ok_msg(auto_vectorize_loops(scalar_wrap.view()), "vectorize wrapping SoA");
         let vw = out_wrap.func.view();
         must_ok_msg(verify(vw), "wrapping SoA verifies");
         assert!(
@@ -1326,10 +1311,7 @@ mod tests {
 
         // Disjoint: `|64 - 0| >= 16 * 4 = 64` -> 0 Umin guards!
         let f_ok = build(64, 16);
-        let out_ok = must_ok_msg(
-            auto_vectorize_loops(f_ok.view()),
-            "vectorize const SoA",
-        );
+        let out_ok = must_ok_msg(auto_vectorize_loops(f_ok.view()), "vectorize const SoA");
         let v_ok = out_ok.func.view();
         must_ok_msg(verify(v_ok), "const SoA verifies");
         assert_eq!(out_ok.stats.loops_vectorized, 1);
@@ -1345,10 +1327,8 @@ mod tests {
 
         // Overlapping: `|64 - 0| < 17 * 4 = 68` -> MUST emit Umin alias guard!
         let f_ov = build(64, 17);
-        let out_ov = must_ok_msg(
-            auto_vectorize_loops(f_ov.view()),
-            "vectorize overlapping const SoA",
-        );
+        let out_ov =
+            must_ok_msg(auto_vectorize_loops(f_ov.view()), "vectorize overlapping const SoA");
         let v_ov = out_ov.func.view();
         must_ok_msg(verify(v_ov), "overlapping const SoA verifies");
         assert!(
@@ -1433,10 +1413,7 @@ mod tests {
         );
 
         // Vectorizer check 1 (same `base`, inline offset `+4`): statically refused (`loops_vectorized == 0`)!
-        let out = must_ok_msg(
-            auto_vectorize_loops(sv),
-            "vectorize overlapping loop",
-        );
+        let out = must_ok_msg(auto_vectorize_loops(sv), "vectorize overlapping loop");
         let ov = out.func.view();
         must_ok_msg(verify(ov), "overlapping loop output verifies");
         assert_eq!(
@@ -1605,10 +1582,7 @@ mod tests {
         };
 
         let f_assume = build(true, true);
-        let out_assume = must_ok_msg(
-            fuse_adjacent_loops(f_assume.view()),
-            "fuse SoA loops",
-        );
+        let out_assume = must_ok_msg(fuse_adjacent_loops(f_assume.view()), "fuse SoA loops");
         must_ok_msg(verify(out_assume.func.view()), "fused SoA loop verifies");
         assert_eq!(
             out_assume.stats.loops_fused, 1,
@@ -1617,19 +1591,14 @@ mod tests {
 
         // Negative control: without `assume(len <= cap)`, fusion MUST NOT occur!
         let f_no_assume = build(false, true);
-        let out_no_assume = must_ok_msg(
-            fuse_adjacent_loops(f_no_assume.view()),
-            "no-assume fuse",
-        );
+        let out_no_assume = must_ok_msg(fuse_adjacent_loops(f_no_assume.view()), "no-assume fuse");
         assert_eq!(
             out_no_assume.stats.loops_fused, 0,
             "without assume(len <= cap), loopnest must conservatively refuse fusion"
         );
         let f_unprotected = build(true, false);
-        let out_unprotected = must_ok_msg(
-            fuse_adjacent_loops(f_unprotected.view()),
-            "unprotected fuse",
-        );
+        let out_unprotected =
+            must_ok_msg(fuse_adjacent_loops(f_unprotected.view()), "unprotected fuse");
         assert_eq!(
             out_unprotected.stats.loops_fused, 0,
             "raw slabs without proven extents must retain trap order"

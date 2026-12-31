@@ -39,11 +39,11 @@ use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Reco
 use blaze_ladder::run::OverflowChecks;
 use blaze_ladder::run::make_one::{CheckCount, Maker, NamesRecords, RecordsProgram, walk_records};
 use blaze_ladder::seam::FrontEnd;
-use blaze_typeck::ExprId;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;
 use blaze_toolchain::ToolchainId;
+use blaze_typeck::ExprId;
 use blaze_typeck::ItemKey;
 
 const PROGRAM: &str = "#![feature(no_core, lang_items)]
@@ -145,7 +145,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -153,20 +157,25 @@ impl Load<'static> for Kept {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // The fixture keeps the origins in the joined form: its two parts, cut where the column
         // starts (empty: the text keeps none). None kept for the call: none served.
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
 
 /// The origin column an expansion's text keeps, as a loader serves it (as tests/front2_records.rs
 /// `made_origins`): empty for a text that keeps none by design.
-fn made_origins(call: LibKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(
+    call: LibKey,
+    origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>,
+) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -198,15 +207,41 @@ fn fixture_of(files: &[(String, String)], panic: blaze_build::Panic) -> Fixture 
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-        kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
-        kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+        kept.names.push(aligned(
+            &names_record::encode(c)
+                .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode_with(c, &names)
+                .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.files
+            .push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
+        kept.expansions.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                .collect(),
+        );
+        kept.origins.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| {
+                    e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                })
+                .collect(),
+        );
     }
     Fixture { kept, keys, crate_names }
 }
@@ -215,10 +250,19 @@ fn fixture_of(files: &[(String, String)], panic: blaze_build::Panic) -> Fixture 
 /// and itself live for the test (leaked: a `Records` borrows itself for its whole life).
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     alloc();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        f.keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -257,15 +301,25 @@ impl BodyIds for TextIds {
 fn ids_of(f: &Fixture, recorded: bool) -> TextIds {
     let records = reader(f).records;
     let mut libs: Vec<LibKey> = Vec::new();
-    assert!(records.each_item(0, &mut |key, _| libs.push(key)), "the program's items record lists its items");
+    assert!(
+        records.each_item(0, &mut |key, _| libs.push(key)),
+        "the program's items record lists its items"
+    );
     let mut rows = Vec::new();
     let mut entry = None;
     for &lib in libs.iter() {
-        if records.kind_of_item(lib) != Some(ItemKind::Function) || records.member_owner(lib).is_some() {
+        if records.kind_of_item(lib) != Some(ItemKind::Function)
+            || records.member_owner(lib).is_some()
+        {
             continue;
         }
-        let text = records.text_of(lib).unwrap_or_else(|| panic!("fn {lib:x} has a text: {:?}", logged(records)));
-        rows.push((checker_of(lib), Hasher::new("d106 test body check").part(text.text.as_bytes()).finish()));
+        let text = records
+            .text_of(lib)
+            .unwrap_or_else(|| panic!("fn {lib:x} has a text: {:?}", logged(records)));
+        rows.push((
+            checker_of(lib),
+            Hasher::new("d106 test body check").part(text.text.as_bytes()).finish(),
+        ));
         if records.name_of(lib) == Some("main") {
             entry = Some(checker_of(lib));
         }
@@ -285,15 +339,22 @@ fn walk(f: &Fixture, ids: &TextIds, store: &mut dyn CodeStore) -> (Counts, Check
 /// One walk from `entry` with a fresh reader and a fresh `Maker` built for `b`: its counts and
 /// the maker, its lazy program kept for the seam's questions after the walk. The records' log
 /// must be empty after it.
-fn walk_keeping(f: &Fixture, ids: &dyn BodyIds, entry: ItemKey, store: &mut dyn CodeStore, b: &Builder) -> (Counts, Maker<'static, blaze_ladder::body_ids::Fixture>) {
+fn walk_keeping(
+    f: &Fixture,
+    ids: &dyn BodyIds,
+    entry: ItemKey,
+    store: &mut dyn CodeStore,
+    b: &Builder,
+) -> (Counts, Maker<'static, blaze_ladder::body_ids::Fixture>) {
     let names = reader(f);
     let mut maker = Maker::new(names, Some(entry), b);
-    let (_, counts) = walk_records(entry, ids, store, b, &producer(), &mut maker).unwrap_or_else(|e| {
-        // Printed too: the test's own output is what a failed run shows first, the records' log
-        // with it (a gap the source filed is often the cause).
-        println!("the record walk: {e}; the records filed {:?}", logged(names.records));
-        panic!("the record walk: {e}")
-    });
+    let (_, counts) =
+        walk_records(entry, ids, store, b, &producer(), &mut maker).unwrap_or_else(|e| {
+            // Printed too: the test's own output is what a failed run shows first, the records' log
+            // with it (a gap the source filed is often the cause).
+            println!("the record walk: {e}; the records filed {:?}", logged(names.records));
+            panic!("the record walk: {e}")
+        });
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
     (counts, maker)
 }
@@ -303,9 +364,15 @@ fn walk_keeping(f: &Fixture, ids: &dyn BodyIds, entry: ItemKey, store: &mut dyn 
 fn fn_named(f: &Fixture, name: &str) -> ItemKey {
     let records = reader(f).records;
     let mut found = None;
-    assert!(records.each_item(0, &mut |key, _| if found.is_none() && records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some(name) {
-        found = Some(checker_of(key));
-    }), "the program's items record lists its items");
+    assert!(
+        records.each_item(0, &mut |key, _| if found.is_none()
+            && records.kind_of_item(key) == Some(ItemKind::Function)
+            && records.name_of(key) == Some(name)
+        {
+            found = Some(checker_of(key));
+        }),
+        "the program's items record lists its items"
+    );
     found.unwrap_or_else(|| panic!("no fn named `{name}`: {:?}", logged(records)))
 }
 
@@ -316,7 +383,10 @@ struct EveryItem;
 
 impl BodyIds for EveryItem {
     fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-        Some(BodyId { key: Hasher::new("d106 test every item").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+        Some(BodyId {
+            key: Hasher::new("d106 test every item").part(&item.0.to_le_bytes()[..]).finish(),
+            reads: &READS,
+        })
     }
 
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
@@ -340,20 +410,44 @@ fn a_second_run_over_names_records_finds_every_record_and_checks_no_body() {
     let mut store = MemoryStore::new();
     let ids = ids_of(&f, true);
     let (first, first_checks) = walk(&f, &ids, &mut store);
-    assert_eq!((first.reached, first.found, first.made), (REACHED, 0, REACHED), "first run {first}");
-    assert_eq!((first_checks.check_one, first_checks.by_construction, first_checks.constructed), (BODIES, 0, 1), "first run {first_checks:?}");
+    assert_eq!(
+        (first.reached, first.found, first.made),
+        (REACHED, 0, REACHED),
+        "first run {first}"
+    );
+    assert_eq!(
+        (first_checks.check_one, first_checks.by_construction, first_checks.constructed),
+        (BODIES, 0, 1),
+        "first run {first_checks:?}"
+    );
     let (second, second_checks) = walk(&f, &ids, &mut store);
-    assert_eq!((second.reached, second.found, second.made, second.make_calls()), (REACHED, REACHED, 0, 0), "second run {second}");
+    assert_eq!(
+        (second.reached, second.found, second.made, second.make_calls()),
+        (REACHED, REACHED, 0, 0),
+        "second run {second}"
+    );
     // One program constructed, no body checked: every found entry's read list is asked again of
     // today's program (run/make_one.rs `verify_instance`, F20), which checks no body here.
-    assert_eq!(second_checks, CheckCount { constructed: 1, ..CheckCount::default() }, "the second run checked, or constructed other than the one verifying program");
+    assert_eq!(
+        second_checks,
+        CheckCount { constructed: 1, ..CheckCount::default() },
+        "the second run checked, or constructed other than the one verifying program"
+    );
     let control_ids = TextIds { recorded: false, ..ids_of(&f, true) };
     let (control, control_checks) = walk(&f, &control_ids, &mut store);
     assert_eq!((control.found, control.no_record), (0, REACHED), "control {control}");
-    assert_eq!((control_checks.check_one, control_checks.constructed), (BODIES, 1), "control {control_checks:?}");
+    assert_eq!(
+        (control_checks.check_one, control_checks.constructed),
+        (BODIES, 1),
+        "control {control_checks:?}"
+    );
     println!(
         "d106 maker over names records twice: first {first}, check_one {}, programs {}; second {second}, check_one {}, programs {}; control {control}, check_one {}",
-        first_checks.check_one, first_checks.constructed, second_checks.check_one, second_checks.constructed, control_checks.check_one
+        first_checks.check_one,
+        first_checks.constructed,
+        second_checks.check_one,
+        second_checks.constructed,
+        control_checks.check_one
     );
 }
 
@@ -371,11 +465,22 @@ fn an_edited_body_is_made_alone_over_names_records() {
     let after_fixture = fixture(&edited);
     let ids = ids_of(&after_fixture, true);
     let (after, checks) = walk(&after_fixture, &ids, &mut store);
-    assert_eq!((after.reached, after.found, after.made), (REACHED, REACHED - 1, 1), "after the edit {after}");
-    assert_eq!((checks.check_one, checks.constructed, checks.by_construction), (1, 1, 0), "the edit's checks {checks:?}");
+    assert_eq!(
+        (after.reached, after.found, after.made),
+        (REACHED, REACHED - 1, 1),
+        "after the edit {after}"
+    );
+    assert_eq!(
+        (checks.check_one, checks.constructed, checks.by_construction),
+        (1, 1, 0),
+        "the edit's checks {checks:?}"
+    );
     let (control, _) = walk(&after_fixture, &ids, &mut MemoryStore::new());
     assert_eq!((control.found, control.made), (0, REACHED), "control {control}");
-    println!("d106 maker over names records edit: {after}, check_one {}, by construction {}; control {control}", checks.check_one, checks.by_construction);
+    println!(
+        "d106 maker over names records edit: {after}, check_one {}, by construction {}; control {control}",
+        checks.check_one, checks.by_construction
+    );
 }
 
 /// tests/track_caller.rs's program: a tracked `here()` reads its caller's `Location`.
@@ -433,26 +538,58 @@ fn tracked_call(f: &Fixture, want: (u32, u32)) -> Tracked {
     let names = reader(f);
     let here = fn_named(f, "here");
     let main = fn_named(f, "main");
-    let mut program = RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main)).unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
-    program.check_one(main).unwrap_or_else(|e| panic!("`main`'s check: {e}")).must("`main` is a fn of the program");
+    let mut program =
+        RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main))
+            .unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
+    program
+        .check_one(main)
+        .unwrap_or_else(|e| panic!("`main`'s check: {e}"))
+        .must("`main` is a fn of the program");
     let i = program.fn_index(main).must("`main` has a row once checked");
-    let exprs = u32::try_from(program.function(i).must("indexed function row").body.must("`main`'s body is live until `done`").0.exprs.len()).must("expression count");
+    let exprs = u32::try_from(
+        program
+            .function(i)
+            .must("indexed function row")
+            .body
+            .must("`main`'s body is live until `done`")
+            .0
+            .exprs
+            .len(),
+    )
+    .must("expression count");
     let mut placed = Vec::new();
     for e in 0..exprs {
         if let Ok(site) = program.caller_site(main, ExprId(e)) {
-            placed.push((site.offset, site.file.to_string(), program.source_position(main, site.offset)));
+            placed.push((
+                site.offset,
+                site.file.to_string(),
+                program.source_position(main, site.offset),
+            ));
         }
     }
-    let (site, file, _) = placed.iter().find(|p| p.2 == Ok(want)).cloned().unwrap_or_else(|| panic!("no caller site of `main` is placed at {want:?}: {placed:?}"));
-    let tracked = Tracked { here: program.track_caller(here), main: program.track_caller(main), site, file, position: want };
+    let (site, file, _) =
+        placed.iter().find(|p| p.2 == Ok(want)).cloned().unwrap_or_else(|| {
+            panic!("no caller site of `main` is placed at {want:?}: {placed:?}")
+        });
+    let tracked = Tracked {
+        here: program.track_caller(here),
+        main: program.track_caller(main),
+        site,
+        file,
+        position: want,
+    };
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
     tracked
 }
 
 /// The line and column (from 1, the column in chars) of the first `here()` in `text`.
 fn call_place(text: &str) -> (u32, u32) {
-    let (n, line) = text.lines().enumerate().find(|(_, l)| l.contains("here() as i32")).must("the call");
-    (u32::try_from(n + 1).must("line number"), u32::try_from(line.find("here()").must("the call") + 1).must("column"))
+    let (n, line) =
+        text.lines().enumerate().find(|(_, l)| l.contains("here() as i32")).must("the call");
+    (
+        u32::try_from(n + 1).must("line number"),
+        u32::try_from(line.find("here()").must("the call") + 1).must("column"),
+    )
 }
 
 /// A `#[track_caller]` fn's caller observed over NAMES RECORDS (the lazy program `Maker` makes,
@@ -473,19 +610,36 @@ fn call_place(text: &str) -> (u32, u32) {
 fn a_tracked_callers_location_is_answered_over_names_records() {
     let want = call_place(TRACKED);
     let before = tracked_call(&fixture(TRACKED), want);
-    assert_eq!((before.here, before.main), (Some(true), Some(false)), "`here` is tracked, `main` is not");
+    assert_eq!(
+        (before.here, before.main),
+        (Some(true), Some(false)),
+        "`here` is tracked, `main` is not"
+    );
     assert!(before.file.ends_with("src/main.rs"), "the call's file: {}", before.file);
     let moved = TRACKED.replace("#[unsafe(no_mangle)]", "\n\n#[unsafe(no_mangle)]");
     let moved_want = call_place(&moved);
     assert_eq!(moved_want, (want.0 + 2, want.1), "the edit is two lines above the call");
     let moved_fixture = fixture(&moved);
     let after = tracked_call(&moved_fixture, moved_want);
-    assert_eq!(after.site, before.site, "the call's byte in `main`'s text is what the record keeps: unmoved by an edit above `main`");
+    assert_eq!(
+        after.site, before.site,
+        "the call's byte in `main`'s text is what the record keeps: unmoved by an edit above `main`"
+    );
     let stale = std::panic::catch_unwind(|| tracked_call(&moved_fixture, want).position);
-    assert!(stale.is_err(), "control: the old line is not where the edited program places the call");
+    assert!(
+        stale.is_err(),
+        "control: the old line is not where the edited program places the call"
+    );
     println!(
         "d106 track_caller over names records: here {:?}, main {:?}; call at byte {} of main in {}, line {} col {}, after the edit line {} col {}",
-        before.here, before.main, before.site, before.file, before.position.0, before.position.1, after.position.0, after.position.1
+        before.here,
+        before.main,
+        before.site,
+        before.file,
+        before.position.0,
+        before.position.1,
+        after.position.0,
+        after.position.1
     );
 }
 
@@ -496,16 +650,22 @@ fn a_tracked_callers_location_is_answered_over_names_records() {
 /// `async fn` awaiting another, is walked by
 /// [`an_async_fn_awaiting_another_is_walked_over_names_records`].
 fn async_rung() -> Vec<(String, String)> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../blaze-cli/tests/ladder/front2/x0-async-01/src");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../blaze-cli/tests/ladder/front2/x0-async-01/src");
     ["main.rs", "future.rs", "prelude.rs"]
         .iter()
         .map(|f| {
-            let text = std::fs::read_to_string(dir.join(f)).unwrap_or_else(|e| panic!("the async rung's {f}: {e}"));
+            let text = std::fs::read_to_string(dir.join(f))
+                .unwrap_or_else(|e| panic!("the async rung's {f}: {e}"));
             let text = match *f {
                 "main.rs" => {
                     let drives = "block_on(compute(13), &mut polls, &mut wakes)";
-                    assert!(text.contains(drives) && text.contains("got != 37"), "the rung's main drives `compute(13)` for 37");
-                    text.replace(drives, "block_on(add_slowly(13, 10), &mut polls, &mut wakes)").replace("got != 37", "got != 23")
+                    assert!(
+                        text.contains(drives) && text.contains("got != 37"),
+                        "the rung's main drives `compute(13)` for 37"
+                    );
+                    text.replace(drives, "block_on(add_slowly(13, 10), &mut polls, &mut wakes)")
+                        .replace("got != 37", "got != 23")
                 }
                 _ => text,
             };
@@ -529,27 +689,46 @@ fn an_async_program_is_walked_over_names_records() {
     let f = fixture_of(&async_rung(), blaze_build::Panic::Abort);
     let entry = fn_named(&f, "main");
     let mut store = MemoryStore::new();
-    let (counts, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &builder_with(blaze_build::Panic::Abort));
-    assert!(counts.reached > 0 && counts.made == counts.reached && counts.found == 0, "every instance reached is made: {counts}");
+    let (counts, maker) =
+        walk_keeping(&f, &EveryItem, entry, &mut store, &builder_with(blaze_build::Panic::Abort));
+    assert!(
+        counts.reached > 0 && counts.made == counts.reached && counts.found == 0,
+        "every instance reached is made: {counts}"
+    );
     let program = maker.program().must("a first run constructs the program");
     match program.coroutine_recipe(fn_named(&f, "add_slowly"), 0) {
         Some(Ok(_)) => {}
-        Some(Err(refusal)) => panic!("`add_slowly`'s async body: its recipe was refused: {refusal:?}"),
+        Some(Err(refusal)) => {
+            panic!("`add_slowly`'s async body: its recipe was refused: {refusal:?}")
+        }
         None => panic!("`add_slowly`'s async body: no recipe made with its check"),
     }
     assert!(program.coroutine_recipe(entry, 0).is_none(), "control: `main` has no async block");
-    assert!(program.coroutine_recipe(fn_named(&f, "compute"), 0).is_none(), "control: `compute` is not reached, so never checked");
-    println!("d106 async over names records: {counts}, check_one {}; recipes: add_slowly yes, main none, compute (unreached) none", maker.checks().check_one);
+    assert!(
+        program.coroutine_recipe(fn_named(&f, "compute"), 0).is_none(),
+        "control: `compute` is not reached, so never checked"
+    );
+    println!(
+        "d106 async over names records: {counts}, check_one {}; recipes: add_slowly yes, main none, compute (unreached) none",
+        maker.checks().check_one
+    );
 }
 
 /// The async rung's library (its future.rs and prelude.rs, unchanged) under a `main.rs` of
 /// [`ASYNC_HEAD`] (the rung's `Twice` and `block_on`, verbatim) followed by `items`, which hold
 /// the program's `main`: the shapes a real async program has that `add_slowly` alone does not.
 fn async_program(items: &str) -> Vec<(String, String)> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../blaze-cli/tests/ladder/front2/x0-async-01/src");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../blaze-cli/tests/ladder/front2/x0-async-01/src");
     let mut files: Vec<(String, String)> = ["future.rs", "prelude.rs"]
         .iter()
-        .map(|f| (format!("{DIR}src/{f}"), std::fs::read_to_string(dir.join(f)).unwrap_or_else(|e| panic!("the async rung's {f}: {e}"))))
+        .map(|f| {
+            (
+                format!("{DIR}src/{f}"),
+                std::fs::read_to_string(dir.join(f))
+                    .unwrap_or_else(|e| panic!("the async rung's {f}: {e}")),
+            )
+        })
         .collect();
     files.push((String::from(ROOT), format!("{ASYNC_HEAD}{items}")));
     files
@@ -672,18 +851,31 @@ fn walk_async(items: &str, async_owners: &[&str]) -> (Counts, Counts) {
     let b = builder_with(blaze_build::Panic::Abort);
     let mut store = MemoryStore::new();
     let (first, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
+    assert!(
+        first.reached > 0 && first.made == first.reached && first.found == 0,
+        "every instance reached is made: {first}"
+    );
     let program = maker.program().must("a first run constructs the program");
     for &owner in async_owners {
         match program.coroutine_recipe(fn_named(&f, owner), 0) {
             Some(Ok(_)) => {}
-            Some(Err(refusal)) => panic!("`{owner}`'s async body: its recipe was refused: {refusal:?}"),
+            Some(Err(refusal)) => {
+                panic!("`{owner}`'s async body: its recipe was refused: {refusal:?}")
+            }
             None => panic!("`{owner}`'s async body: no recipe made with its check"),
         }
     }
-    assert!(program.coroutine_recipe(fn_named(&f, "block_on"), 0).is_none(), "control: `block_on` has no async body");
+    assert!(
+        program.coroutine_recipe(fn_named(&f, "block_on"), 0).is_none(),
+        "control: `block_on` has no async body"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert_eq!((again.reached, again.found, again.make_calls()), (first.reached, first.reached, 0), "a second walk finds every instance: {again}; first moved: {:?}", again.first_moved);
+    assert_eq!(
+        (again.reached, again.found, again.make_calls()),
+        (first.reached, first.reached, 0),
+        "a second walk finds every instance: {again}; first moved: {:?}",
+        again.first_moved
+    );
     (first, again)
 }
 
@@ -719,10 +911,17 @@ fn an_async_fn_pending_once_is_walked_over_names_records() {
 /// The ladder rung x0-dyn-01 (no_core: provided and required methods called through `&dyn Tr`,
 /// `&mut dyn Tr` and `&dyn Sub`, whose supertrait is `Base`), its files unchanged.
 fn dyn_rung() -> Vec<(String, String)> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../blaze-cli/tests/ladder/front2/x0-dyn-01-provided-override/src");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../blaze-cli/tests/ladder/front2/x0-dyn-01-provided-override/src");
     ["main.rs", "prelude.rs"]
         .iter()
-        .map(|f| (format!("{DIR}src/{f}"), std::fs::read_to_string(dir.join(f)).unwrap_or_else(|e| panic!("the dyn rung's {f}: {e}"))))
+        .map(|f| {
+            (
+                format!("{DIR}src/{f}"),
+                std::fs::read_to_string(dir.join(f))
+                    .unwrap_or_else(|e| panic!("the dyn rung's {f}: {e}")),
+            )
+        })
         .collect()
 }
 
@@ -730,9 +929,15 @@ fn dyn_rung() -> Vec<(String, String)> {
 fn item_named(f: &Fixture, kind: ItemKind, name: &str) -> ItemKey {
     let records = reader(f).records;
     let mut found = None;
-    assert!(records.each_item(0, &mut |key, _| if found.is_none() && records.kind_of_item(key) == Some(kind) && records.name_of(key) == Some(name) {
-        found = Some(checker_of(key));
-    }), "the program's items record lists its items");
+    assert!(
+        records.each_item(0, &mut |key, _| if found.is_none()
+            && records.kind_of_item(key) == Some(kind)
+            && records.name_of(key) == Some(name)
+        {
+            found = Some(checker_of(key));
+        }),
+        "the program's items record lists its items"
+    );
     found.unwrap_or_else(|| panic!("no {kind:?} named `{name}`: {:?}", logged(records)))
 }
 
@@ -751,18 +956,32 @@ fn trait_object_tables_are_made_over_names_records() {
     let f = fixture_of(&dyn_rung(), blaze_build::Panic::Abort);
     let names = reader(&f);
     let main = fn_named(&f, "main");
-    let mut program = RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main)).unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
+    let mut program =
+        RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main))
+            .unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
     let traits = ["Tr", "Sub", "Base"].map(|t| (t, item_named(&f, ItemKind::Trait, t)));
     for (t, k) in traits {
-        assert!(program.object_trait(k).is_none(), "control: `{t}`'s table before any body named it");
+        assert!(
+            program.object_trait(k).is_none(),
+            "control: `{t}`'s table before any body named it"
+        );
     }
     for owner in ["m_of", "b_of"] {
-        program.check_one(fn_named(&f, owner)).unwrap_or_else(|e| panic!("`{owner}`'s check: {e}")).must("a fn of the program");
+        program
+            .check_one(fn_named(&f, owner))
+            .unwrap_or_else(|e| panic!("`{owner}`'s check: {e}"))
+            .must("a fn of the program");
     }
     for (t, k) in traits {
-        assert!(program.object_trait(k).is_some(), "the trait `{t}`'s object table was made over records");
+        assert!(
+            program.object_trait(k).is_some(),
+            "the trait `{t}`'s object table was made over records"
+        );
     }
-    assert!(program.object_trait(item_named(&f, ItemKind::Struct, "One")).is_none(), "control: a struct has no object table");
+    assert!(
+        program.object_trait(item_named(&f, ItemKind::Struct, "One")).is_none(),
+        "control: a struct has no object table"
+    );
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
     println!("d106 dyn tables over names records: Tr, Sub, Base");
 }
@@ -781,9 +1000,16 @@ fn a_dyn_walks_vtable_words_are_tabled() {
     let mut store = MemoryStore::new();
     let b = builder_with(blaze_build::Panic::Abort);
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
+    assert!(
+        first.reached > 0 && first.made == first.reached && first.found == 0,
+        "every instance reached is made: {first}"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert_eq!((again.reached, again.found, again.make_calls()), (first.reached, first.reached, 0), "a second walk finds every instance: {again}");
+    assert_eq!(
+        (again.reached, again.found, again.make_calls()),
+        (first.reached, first.reached, 0),
+        "a second walk finds every instance: {again}"
+    );
     println!("d106 dyn walk over names records: first {first}; again {again}");
 }
 
@@ -927,23 +1153,41 @@ fn the_personality_routine_is_a_root_over_names_records() {
     let with = fixture(&std::format!("{PROGRAM}{PERSONALITY_ROUTINE}"));
     let names = reader(&with);
     let routine = fn_named(&with, "rust_eh_personality");
-    let got = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame, ).unwrap_or_else(|e| panic!("the run's roots: {e}"));
+    let got = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame)
+        .unwrap_or_else(|e| panic!("the run's roots: {e}"));
     let last = got.root(got.len() - 1);
     assert_eq!(last.tabled, routine, "the last root row is not the routine");
-    assert_eq!(got.head().personality, Some(last.symbol), "the head does not name the routine's row");
-    assert_ne!(Some(got.head().line.symbol), got.head().personality, "the routine was named as the entry");
-    let abort = run_roots(names.records, names.lang_crates, PanicStrategy::Abort, &[], names.frame, ).unwrap_or_else(|e| panic!("the run's roots, abort: {e}"));
+    assert_eq!(
+        got.head().personality,
+        Some(last.symbol),
+        "the head does not name the routine's row"
+    );
+    assert_ne!(
+        Some(got.head().line.symbol),
+        got.head().personality,
+        "the routine was named as the entry"
+    );
+    let abort = run_roots(names.records, names.lang_crates, PanicStrategy::Abort, &[], names.frame)
+        .unwrap_or_else(|e| panic!("the run's roots, abort: {e}"));
     assert_eq!(abort.head().personality, None, "a program built to abort named a routine");
     assert_eq!(abort.len() + 1, got.len(), "built to abort, the routine is still a root");
 
     let without = fixture(PROGRAM);
     let names = reader(&without);
-    let unwinds = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame, ).unwrap_or_else(|e| panic!("a program with no routine, built to unwind, was refused at its start: {e}"));
+    let unwinds =
+        run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame)
+            .unwrap_or_else(|e| {
+                panic!("a program with no routine, built to unwind, was refused at its start: {e}")
+            });
     assert_eq!(unwinds.head().personality, None, "a program with no routine named one");
     assert_eq!(unwinds.len() + 1, got.len(), "a program with no routine has a root row for one");
-    let abort = run_roots(names.records, names.lang_crates, PanicStrategy::Abort, &[], names.frame, ).unwrap_or_else(|e| panic!("the run's roots, abort, no routine: {e}"));
+    let abort = run_roots(names.records, names.lang_crates, PanicStrategy::Abort, &[], names.frame)
+        .unwrap_or_else(|e| panic!("the run's roots, abort, no routine: {e}"));
     assert_eq!(abort.head().personality, None);
-    println!("d106 personality over names records: named {:x}; none declared: no routine named", routine.0);
+    println!(
+        "d106 personality over names records: named {:x}; none declared: no routine named",
+        routine.0
+    );
 }
 
 /// Two fns no Rust body calls: `blaze_on_error`, exported under its C name (what a C library's
@@ -964,9 +1208,15 @@ pub extern \"C\" fn unexported() -> i32 {
 fn lib_named(f: &Fixture, name: &str) -> LibKey {
     let records = reader(f).records;
     let mut found = None;
-    assert!(records.each_item(0, &mut |key, _| if found.is_none() && records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some(name) {
-        found = Some(key);
-    }), "the program's items record lists its items");
+    assert!(
+        records.each_item(0, &mut |key, _| if found.is_none()
+            && records.kind_of_item(key) == Some(ItemKind::Function)
+            && records.name_of(key) == Some(name)
+        {
+            found = Some(key);
+        }),
+        "the program's items record lists its items"
+    );
     found.unwrap_or_else(|| panic!("no fn named `{name}`: {:?}", logged(records)))
 }
 
@@ -986,20 +1236,45 @@ fn an_export_only_c_calls_is_a_root_and_an_unexported_fn_is_not() {
     let names = reader(&with);
     let export = lib_named(&with, "blaze_on_error");
     let (exported, unexported) = (fn_named(&with, "blaze_on_error"), fn_named(&with, "unexported"));
-    let tabled = |roots: &blaze_ladder::run::special::Roots, item: ItemKey| (0..roots.len()).find(|&i| roots.root(i).tabled == item);
+    let tabled = |roots: &blaze_ladder::run::special::Roots, item: ItemKey| {
+        (0..roots.len()).find(|&i| roots.root(i).tabled == item)
+    };
 
-    let got = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[export], names.frame, ).unwrap_or_else(|e| panic!("the run's roots: {e}"));
+    let got =
+        run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[export], names.frame)
+            .unwrap_or_else(|e| panic!("the run's roots: {e}"));
     let at = tabled(&got, exported).unwrap_or_else(|| panic!("the export C calls is no root row"));
-    let word = blaze_ladder::symbols::fn_symbol(exported, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY).must("the word's symbol");
+    let word = blaze_ladder::symbols::fn_symbol(
+        exported,
+        blaze_typeck::List::EMPTY,
+        blaze_typeck::PTys::EMPTY,
+    )
+    .must("the word's symbol");
     assert_eq!(got.root(at).symbol, word, "the export's row is not at the word's symbol");
-    assert_eq!(got.head().personality, Some(got.root(got.len() - 1).symbol), "the personality's row is no longer last");
+    assert_eq!(
+        got.head().personality,
+        Some(got.root(got.len() - 1).symbol),
+        "the personality's row is no longer last"
+    );
     assert_eq!(tabled(&got, unexported), None, "an unexported fn no word names is a root");
     // An export handed twice (two crates' tables naming one fn) is one row.
-    let twice = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[export, export], names.frame, ).unwrap_or_else(|e| panic!("the run's roots, twice: {e}"));
+    let twice = run_roots(
+        names.records,
+        names.lang_crates,
+        PanicStrategy::Unwind,
+        &[export, export],
+        names.frame,
+    )
+    .unwrap_or_else(|e| panic!("the run's roots, twice: {e}"));
     assert_eq!(twice.len(), got.len(), "one export handed twice is two rows");
 
-    let none = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame, ).unwrap_or_else(|e| panic!("the run's roots, no export: {e}"));
-    assert_eq!(tabled(&none, exported), None, "handed no export, the exported fn is a root anyway: the test does not see the cause");
+    let none = run_roots(names.records, names.lang_crates, PanicStrategy::Unwind, &[], names.frame)
+        .unwrap_or_else(|e| panic!("the run's roots, no export: {e}"));
+    assert_eq!(
+        tabled(&none, exported),
+        None,
+        "handed no export, the exported fn is a root anyway: the test does not see the cause"
+    );
     assert_eq!(none.len() + 1, got.len(), "the export is not exactly one row more");
     println!("d106 export roots: {} rows with the export, {} without", got.len(), none.len());
 }
@@ -1029,22 +1304,40 @@ fn an_adt_no_body_named_is_a_need_the_lazy_program_fills() {
     let f = fixture(&std::format!("{PROGRAM}{LONE}"));
     let names = reader(&f);
     let main = fn_named(&f, "main");
-    let mut program = RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main)).unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
-    program.check_one(main).unwrap_or_else(|e| panic!("`main`'s check: {e}")).must("a fn of the program");
+    let mut program =
+        RecordsProgram::from_records(names.records, names.frame, names.lang_crates, Some(main))
+            .unwrap_or_else(|e| panic!("the lazy program over records: {e}"));
+    program
+        .check_one(main)
+        .unwrap_or_else(|e| panic!("`main`'s check: {e}"))
+        .must("a fn of the program");
     let i = program.fn_index(main).must("`main` has a row");
-    let made = |program: &mut RecordsProgram<'static>| program.make_asked(i).unwrap_or_else(|e| panic!("`make_asked`: {e}"));
+    let made = |program: &mut RecordsProgram<'static>| {
+        program.make_asked(i).unwrap_or_else(|e| panic!("`make_asked`: {e}"))
+    };
     // Whatever the check left noted, made; then nothing is.
     made(&mut program);
     assert!(!made(&mut program), "control: nothing noted, yet something was made");
     assert!(program.adt(main).is_none(), "a fn is no ADT");
     assert!(!made(&mut program), "control: a fn's key asked as an ADT was noted as a need");
-    let (lone, inner) = (item_named(&f, ItemKind::Struct, "Lone"), item_named(&f, ItemKind::Struct, "Inner"));
+    let (lone, inner) =
+        (item_named(&f, ItemKind::Struct, "Lone"), item_named(&f, ItemKind::Struct, "Inner"));
     assert!(program.adt(lone).is_none(), "control: no body names `Lone`, yet its row was made");
     assert!(made(&mut program), "`Lone`, asked and not made, was not noted as a need");
-    let adt = program.adt(lone).unwrap_or_else(|| panic!("`Lone` made on demand is not answered: {:?}", logged(names.records)));
+    let adt = program.adt(lone).unwrap_or_else(|| {
+        panic!("`Lone` made on demand is not answered: {:?}", logged(names.records))
+    });
     assert_eq!(adt.fields.len(), 2, "`Lone`'s fields");
-    assert!(matches!(adt.types.node(adt.fields[0].ty), Ok(blaze_typeck::PNode::Uint(_))), "`Lone.n` read from the answer's table: {:?}", adt.types.node(adt.fields[0].ty));
-    assert!(matches!(adt.types.node(adt.fields[1].ty), Ok(blaze_typeck::PNode::Adt(k, _)) if k == inner), "`Lone.inner` read from the answer's table: {:?}", adt.types.node(adt.fields[1].ty));
+    assert!(
+        matches!(adt.types.node(adt.fields[0].ty), Ok(blaze_typeck::PNode::Uint(_))),
+        "`Lone.n` read from the answer's table: {:?}",
+        adt.types.node(adt.fields[0].ty)
+    );
+    assert!(
+        matches!(adt.types.node(adt.fields[1].ty), Ok(blaze_typeck::PNode::Adt(k, _)) if k == inner),
+        "`Lone.inner` read from the answer's table: {:?}",
+        adt.types.node(adt.fields[1].ty)
+    );
     assert!(!made(&mut program), "an answered ADT was noted again");
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
     println!("d106 unmade ADT over names records: Lone made on demand, 2 fields");
@@ -1116,12 +1409,26 @@ fn a_struct_met_through_a_projection_while_listing_coroutines_is_made_over_names
     let b = builder_with(blaze_build::Panic::Abort);
     let mut store = MemoryStore::new();
     let (first, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
+    assert!(
+        first.reached > 0 && first.made == first.reached && first.found == 0,
+        "every instance reached is made: {first}"
+    );
     let program = maker.program().must("a first run constructs the program");
-    assert!(program.adt(item_named(&f, ItemKind::Struct, "Hidden")).is_some(), "`Hidden` has no row after the walk");
-    assert!(program.adt(item_named(&f, ItemKind::Struct, "Unreached")).is_none(), "control: `Unreached` has a row");
+    assert!(
+        program.adt(item_named(&f, ItemKind::Struct, "Hidden")).is_some(),
+        "`Hidden` has no row after the walk"
+    );
+    assert!(
+        program.adt(item_named(&f, ItemKind::Struct, "Unreached")).is_none(),
+        "control: `Unreached` has a row"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert_eq!((again.reached, again.found, again.make_calls()), (first.reached, first.reached, 0), "a second walk finds every instance: {again}; first moved: {:?}", again.first_moved);
+    assert_eq!(
+        (again.reached, again.found, again.make_calls()),
+        (first.reached, first.reached, 0),
+        "a second walk finds every instance: {again}; first moved: {:?}",
+        again.first_moved
+    );
     println!("d106 ADT through a projection over names records: first {first}; again {again}");
 }
 
@@ -1147,9 +1454,17 @@ fn a_local_fn_passed_as_a_value_is_made_over_names_records() {
     let b = builder();
     let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert_eq!((first.reached, first.found, first.made), (4, 0, 4), "`main`, `apply`, the local `hosted` and `from_file` are made: {first}");
+    assert_eq!(
+        (first.reached, first.found, first.made),
+        (4, 0, 4),
+        "`main`, `apply`, the local `hosted` and `from_file` are made: {first}"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert_eq!((again.reached, again.found, again.make_calls()), (4, 4, 0), "a second walk makes none: {again}");
+    assert_eq!(
+        (again.reached, again.found, again.make_calls()),
+        (4, 4, 0),
+        "a second walk makes none: {again}"
+    );
     println!("d106 local fn value over names records: first {first}; again {again}");
 }
 
@@ -1172,7 +1487,10 @@ impl BodyIds for Salted {
         if !(self.salted)(item) {
             return Some(id);
         }
-        Some(BodyId { key: Hasher::new("d106 test salted").part(&id.key.0[..]).finish(), reads: &READS })
+        Some(BodyId {
+            key: Hasher::new("d106 test salted").part(&id.key.0[..]).finish(),
+            reads: &READS,
+        })
     }
 
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
@@ -1209,39 +1527,68 @@ fn a_macro_written_entry_and_every_kind_of_fn_are_found_over_names_records() {
     let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     println!("d106 macro entry: first {first}");
-    assert_eq!((first.reached, first.found, first.made), (5, 0, 5), "every instance of the macro-written entry is made: {first}");
+    assert_eq!(
+        (first.reached, first.found, first.made),
+        (5, 0, 5),
+        "every instance of the macro-written entry is made: {first}"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     println!("d106 macro entry: again {again}");
-    assert_eq!((again.reached, again.found, again.make_calls()), (5, 5, 0), "a second walk makes none: {again}");
+    assert_eq!(
+        (again.reached, again.found, again.make_calls()),
+        (5, 5, 0),
+        "a second walk makes none: {again}"
+    );
     // `Unit::three`'s member key: a member key's byte 8 is a hash byte, so its inner bit says
     // nothing (front2/keys.rs `member_key`); the locals are the inner keys other than it.
     let three = {
         let records = reader(&f).records;
         // Its container is the fixture's one impl (`impl Unit`), not the struct.
         let mut unit = None;
-        assert!(records.each_item(0, &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Impl) {
+        assert!(records.each_item(0, &mut |key, _| if records.kind_of_item(key)
+            == Some(ItemKind::Impl)
+        {
             unit = Some(checker_of(key));
         }));
         let unit = unit.unwrap_or_else(|| panic!("no impl: {:?}", logged(records)));
-        blaze_ladder::front2::keys::member_key_of(unit, blaze_ladder::front2::keys::MemberKind::Fn, "three")
+        blaze_ladder::front2::keys::member_key_of(
+            unit,
+            blaze_ladder::front2::keys::MemberKind::Fn,
+            "three",
+        )
     };
     MAIN.with(|m| m.set(Some(entry)));
     THREE.with(|t| t.set(Some(three)));
     let from_file = fn_named(&f, "from_file");
-    println!("d106 macro entry: inner bits: main {}, from_file {}, Unit::three {}", is_inner(entry), is_inner(from_file), is_inner(three));
+    println!(
+        "d106 macro entry: inner bits: main {}, from_file {}, Unit::three {}",
+        is_inner(entry),
+        is_inner(from_file),
+        is_inner(three)
+    );
     fn local(k: ItemKey) -> bool {
         is_inner(k) && THREE.with(|t| t.get() != Some(k))
     }
     let (locals, _) = walk_keeping(&f, &Salted { salted: local }, entry, &mut store, &b);
     println!("d106 macro entry: cold locals {locals}");
-    assert_eq!((locals.reached, locals.found, locals.made), (5, 3, 2), "the two body-local fns, asked cold, are made: {locals}");
+    assert_eq!(
+        (locals.reached, locals.found, locals.made),
+        (5, 3, 2),
+        "the two body-local fns, asked cold, are made: {locals}"
+    );
     fn outer_but_main(k: ItemKey) -> bool {
         !local(k) && MAIN.with(|m| m.get() != Some(k))
     }
     let (members, _) = walk_keeping(&f, &Salted { salted: outer_but_main }, entry, &mut store, &b);
     println!("d106 macro entry: cold members {members}");
-    assert_eq!((members.reached, members.found, members.made), (5, 3, 2), "`from_file` and `Unit::three`, asked cold, are made: {members}");
-    println!("d106 macro entry over names records: first {first}; again {again}; cold locals {locals}; cold members {members}");
+    assert_eq!(
+        (members.reached, members.found, members.made),
+        (5, 3, 2),
+        "`from_file` and `Unit::three`, asked cold, are made: {members}"
+    );
+    println!(
+        "d106 macro entry over names records: first {first}; again {again}; cold locals {locals}; cold members {members}"
+    );
 }
 
 thread_local! {
@@ -1314,7 +1661,11 @@ pub extern \"C-unwind\" fn main() -> i32 {
 /// Prints: `d106 written-block local over names records: <shape> first <counts>; cold <counts>`
 #[test]
 fn a_local_fn_of_a_written_block_is_found_cold_over_names_records() {
-    let shapes = [("call after", "", "check!(1);"), ("call before", "check!(1);", ""), ("twin, no call", "", "")];
+    let shapes = [
+        ("call after", "", "check!(1);"),
+        ("call before", "check!(1);", ""),
+        ("twin, no call", "", ""),
+    ];
     for (shape, before, after) in shapes {
         let text = WRITTEN_BLOCK_LOCAL.replace("{BEFORE}", before).replace("{AFTER}", after);
         let f = fixture(&text);
@@ -1322,22 +1673,36 @@ fn a_local_fn_of_a_written_block_is_found_cold_over_names_records() {
         let b = builder();
         let mut store = MemoryStore::new();
         let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-        assert_eq!((first.reached, first.found, first.made), (3, 0, 3), "{shape}: `main`, `Field::mul` and the local `m` are made: {first}");
+        assert_eq!(
+            (first.reached, first.found, first.made),
+            (3, 0, 3),
+            "{shape}: `main`, `Field::mul` and the local `m` are made: {first}"
+        );
         let mul = {
             let records = reader(&f).records;
             let mut field = None;
-            assert!(records.each_item(0, &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Impl) {
+            assert!(records.each_item(0, &mut |key, _| if records.kind_of_item(key)
+                == Some(ItemKind::Impl)
+            {
                 field = Some(checker_of(key));
             }));
             let field = field.unwrap_or_else(|| panic!("{shape}: no impl: {:?}", logged(records)));
-            blaze_ladder::front2::keys::member_key_of(field, blaze_ladder::front2::keys::MemberKind::Fn, "mul")
+            blaze_ladder::front2::keys::member_key_of(
+                field,
+                blaze_ladder::front2::keys::MemberKind::Fn,
+                "mul",
+            )
         };
         MUL.with(|m| m.set(Some(mul)));
         fn local(k: ItemKey) -> bool {
             is_inner(k) && MUL.with(|m| m.get() != Some(k))
         }
         let (cold, _) = walk_keeping(&f, &Salted { salted: local }, entry, &mut store, &b);
-        assert_eq!((cold.reached, cold.found, cold.made), (3, 2, 1), "{shape}: `m`, asked cold, is made: {cold}");
+        assert_eq!(
+            (cold.reached, cold.found, cold.made),
+            (3, 2, 1),
+            "{shape}: `m`, asked cold, is made: {cold}"
+        );
         println!("d106 written-block local over names records: {shape} first {first}; cold {cold}");
     }
 }
@@ -1356,7 +1721,8 @@ fn an_entry_exported_from_a_macro_written_body_is_found_over_names_records() {
     let f = fixture(NESTED_ENTRY);
     let entry = {
         let records = reader(&f).records;
-        let start = start_of(records).unwrap_or_else(|e| panic!("the start rule over records: {e}"));
+        let start =
+            start_of(records).unwrap_or_else(|e| panic!("the start rule over records: {e}"));
         assert!(logged(records).is_empty(), "the start rule's reads: {:?}", logged(records));
         match start {
             StartOf::Exported(Entry2::CMain(lib)) => {
@@ -1369,11 +1735,23 @@ fn an_entry_exported_from_a_macro_written_body_is_found_over_names_records() {
     let b = builder();
     let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert_eq!((first.reached, first.found, first.made), (3, 0, 3), "the nested entry, its local fn and the file's fn are made: {first}");
+    assert_eq!(
+        (first.reached, first.found, first.made),
+        (3, 0, 3),
+        "the nested entry, its local fn and the file's fn are made: {first}"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert_eq!((again.reached, again.found, again.make_calls()), (3, 3, 0), "a second walk makes none: {again}");
+    assert_eq!(
+        (again.reached, again.found, again.make_calls()),
+        (3, 3, 0),
+        "a second walk makes none: {again}"
+    );
     let (cold, _) = walk_keeping(&f, &Salted { salted: is_inner }, entry, &mut store, &b);
-    assert_eq!((cold.reached, cold.found, cold.made), (3, 1, 2), "`main` and `inner`, asked cold, are made: {cold}");
+    assert_eq!(
+        (cold.reached, cold.found, cold.made),
+        (3, 1, 2),
+        "`main` and `inner`, asked cold, are made: {cold}"
+    );
     println!("d106 nested entry over names records: first {first}; again {again}; cold {cold}");
 }
 
@@ -1415,8 +1793,8 @@ fn a_static_is_a_record_of_its_own_named_by_the_code() {
     use blaze_code::datum::Place;
     use blaze_code::record::{Space, Target};
     use blaze_ladder::body_ids::RowKind;
-    use blaze_ladder::code_records::statics::StaticEntryView;
     use blaze_ladder::code_records::EntryView;
+    use blaze_ladder::code_records::statics::StaticEntryView;
     use blaze_ladder::symbols::static_symbol;
 
     let f = fixture(STATICS);
@@ -1424,33 +1802,56 @@ fn a_static_is_a_record_of_its_own_named_by_the_code() {
     let mut store = MemoryStore::new();
     let names = reader(&f);
     let mut maker = Maker::new(names, Some(main), &builder());
-    let (walk, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
-        println!("the record walk: {e}");
-        panic!("the record walk: {e}")
-    });
+    let (walk, first) =
+        walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker)
+            .unwrap_or_else(|e| {
+                println!("the record walk: {e}");
+                panic!("the record walk: {e}")
+            });
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
     assert_eq!((first.reached, first.made), (3, 3), "main, AT and GREETING: {first}");
-    let statics: Vec<usize> = (0..walk.len()).filter(|&r| walk.kind(r) == RowKind::Static).collect();
+    let statics: Vec<usize> =
+        (0..walk.len()).filter(|&r| walk.kind(r) == RowKind::Static).collect();
     assert_eq!(statics.len(), 2, "two static rows");
-    let entry_of = |row: usize| store.get(walk.key(row).must("keyed")).must("the store reads").must("put");
+    let entry_of =
+        |row: usize| store.get(walk.key(row).must("keyed")).must("the store reads").must("put");
     let main_entry = EntryView::read(entry_of(0)).must("main's entry reads");
     let mut declared = Vec::new();
     main_entry.each_static(|k| declared.push(k));
     let (at, greeting) = (walk.tabled(statics[0]), walk.tabled(statics[1]));
     assert_eq!(declared, [at], "main's record declares the static it reads");
     let at_view = StaticEntryView::read(entry_of(statics[0])).must("AT's entry reads");
-    assert_eq!((at_view.datum.place(), at_view.datum.bytes(), at_view.datum.words()), (Place::ReadOnly, &[0u8; 8][..], 1), "AT is one word, its bytes zero");
+    assert_eq!(
+        (at_view.datum.place(), at_view.datum.bytes(), at_view.datum.words()),
+        (Place::ReadOnly, &[0u8; 8][..], 1),
+        "AT is one word, its bytes zero"
+    );
     let word = at_view.datum.word(0);
     assert_eq!((word.at, word.addend), (0, 0));
-    assert_eq!(at_view.datum.target(usize::try_from(word.target).must("target index")), Target { space: Space::Static, symbol: static_symbol(greeting) }, "AT's word names GREETING");
+    assert_eq!(
+        at_view.datum.target(usize::try_from(word.target).must("target index")),
+        Target { space: Space::Static, symbol: static_symbol(greeting) },
+        "AT's word names GREETING"
+    );
     let mut at_statics = Vec::new();
     at_view.each_static(|k| at_statics.push(k));
     assert_eq!(at_statics, [greeting], "AT declares GREETING");
     let g_view = StaticEntryView::read(entry_of(statics[1])).must("GREETING's entry reads");
-    assert_eq!((g_view.datum.place(), g_view.datum.bytes(), g_view.datum.words()), (Place::ReadOnly, &b"hello\n"[..], 0));
+    assert_eq!(
+        (g_view.datum.place(), g_view.datum.bytes(), g_view.datum.words()),
+        (Place::ReadOnly, &b"hello\n"[..], 0)
+    );
     assert_eq!(walk.symbol(statics[1]), static_symbol(greeting), "a static's row is by its symbol");
 
-    let (_, second) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder())).must("the second walk");
+    let (_, second) = walk_records(
+        main,
+        &EveryItem,
+        &mut store,
+        &builder(),
+        &producer(),
+        &mut Maker::new(reader(&f), Some(main), &builder()),
+    )
+    .must("the second walk");
     assert_eq!((second.found, second.made), (3, 0), "second run {second}");
 
     // The edit: GREETING's text moves its key alone (the stand-in keys GREETING by its text).
@@ -1461,7 +1862,13 @@ fn a_static_is_a_record_of_its_own_named_by_the_code() {
                 let every: &'static EveryItem = &EveryItem;
                 return every.body_check(item);
             }
-            Some(BodyId { key: Hasher::new("d106 test every item").part(&item.0.to_le_bytes()[..]).part(b"edited").finish(), reads: &READS })
+            Some(BodyId {
+                key: Hasher::new("d106 test every item")
+                    .part(&item.0.to_le_bytes()[..])
+                    .part(b"edited")
+                    .finish(),
+                reads: &READS,
+            })
         }
         fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
             EveryItem.today(fact)
@@ -1470,13 +1877,26 @@ fn a_static_is_a_record_of_its_own_named_by_the_code() {
             EveryItem.crate_fact(item)
         }
     }
-    let edited = fixture(&STATICS.replace("[104, 101, 108, 108, 111, 10]", "[104, 105, 33, 33, 33, 10]"));
-    let (walk, third) = walk_records(main, &Edited(greeting), &mut store, &builder(), &producer(), &mut Maker::new(reader(&edited), Some(main), &builder())).must("the edited walk");
+    let edited =
+        fixture(&STATICS.replace("[104, 101, 108, 108, 111, 10]", "[104, 105, 33, 33, 33, 10]"));
+    let (walk, third) = walk_records(
+        main,
+        &Edited(greeting),
+        &mut store,
+        &builder(),
+        &producer(),
+        &mut Maker::new(reader(&edited), Some(main), &builder()),
+    )
+    .must("the edited walk");
     assert_eq!((third.found, third.made), (2, 1), "edit {third}");
     let row = (0..walk.len()).find(|&r| walk.tabled(r) == greeting).must("GREETING's row");
-    let g = StaticEntryView::read(store.get(walk.key(row).must("keyed")).must("reads").must("put")).must("reads");
+    let g = StaticEntryView::read(store.get(walk.key(row).must("keyed")).must("reads").must("put"))
+        .must("reads");
     assert_eq!(g.datum.bytes(), b"hi!!!\n", "the edited value");
-    println!("d106 statics: first made 3; AT one word to GREETING; GREETING 6 bytes read-only; second found {}; edit made {}", second.found, third.made);
+    println!(
+        "d106 statics: first made 3; AT one word to GREETING; GREETING 6 bytes read-only; second found {}; edit made {}",
+        second.found, third.made
+    );
 }
 
 /// A `format_args!` with a `{}`, a `{:?}` and a `{:x}` placeholder, its library the pinned
@@ -1568,19 +1988,42 @@ fn format_args_constructors_are_found_over_names_records() {
     let b = builder();
     let mut store = MemoryStore::new();
     let (first, maker) = walk_keeping(&f, &EveryItem, main, &mut store, &b);
-    assert_eq!((first.reached, first.found, first.made), (4, 0, 4), "`main` and `new_display`, `new_debug`, `new_lower_hex` at `u32` are made: {first}");
+    assert_eq!(
+        (first.reached, first.found, first.made),
+        (4, 0, 4),
+        "`main` and `new_display`, `new_debug`, `new_lower_hex` at `u32` are made: {first}"
+    );
     let program = maker.program().must("a first run constructs the program");
-    for t in [blaze_typeck::FmtTrait::Display, blaze_typeck::FmtTrait::Debug, blaze_typeck::FmtTrait::LowerHex] {
+    for t in [
+        blaze_typeck::FmtTrait::Display,
+        blaze_typeck::FmtTrait::Debug,
+        blaze_typeck::FmtTrait::LowerHex,
+    ] {
         assert!(program.fmt_argument_new(t).is_some(), "the constructor for {t:?} is answered");
     }
-    assert!(program.fmt_argument_new(blaze_typeck::FmtTrait::Octal).is_none(), "control: no placeholder asks `{{:o}}`, so none is answered");
+    assert!(
+        program.fmt_argument_new(blaze_typeck::FmtTrait::Octal).is_none(),
+        "control: no placeholder asks `{{:o}}`, so none is answered"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, main, &mut store, &b);
-    assert_eq!((again.reached, again.found, again.make_calls()), (4, 4, 0), "a second walk makes none: {again}");
+    assert_eq!(
+        (again.reached, again.found, again.make_calls()),
+        (4, 4, 0),
+        "a second walk makes none: {again}"
+    );
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: FMT }];
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
     let status = blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"));
-    assert_eq!(status, 42, "each placeholder's entry made by its own constructor, from the argument's own bytes");
+    assert_eq!(
+        status, 42,
+        "each placeholder's entry made by its own constructor, from the argument's own bytes"
+    );
     println!("d106 fmt over names records: first {first}; again {again}; run status {status}");
 }
 
@@ -1668,31 +2111,72 @@ fn a_vtable_is_a_datum_its_namer_carries() {
     let mut store = MemoryStore::new();
     let names = reader(&f);
     let mut maker = Maker::new(names, Some(main), &builder());
-    let (walk, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
-        println!("the record walk: {e}");
-        panic!("the record walk: {e}")
-    });
+    let (walk, first) =
+        walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker)
+            .unwrap_or_else(|e| {
+                println!("the record walk: {e}");
+                panic!("the record walk: {e}")
+            });
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
-    let main_bytes = store.get(walk.key(0).must("keyed")).must("the store reads").must("put").to_vec();
+    let main_bytes =
+        store.get(walk.key(0).must("keyed")).must("the store reads").must("put").to_vec();
     let entry = EntryView::read(&main_bytes).must("main's entry reads");
-    let named: Vec<_> = (0..entry.record.targets()).map(|i| entry.record.target(i)).filter(|t| t.space == Space::Vtable).map(|t| t.symbol).collect();
+    let named: Vec<_> = (0..entry.record.targets())
+        .map(|i| entry.record.target(i))
+        .filter(|t| t.space == Space::Vtable)
+        .map(|t| t.symbol)
+        .collect();
     assert_eq!(named.len(), 1, "main's record names one vtable");
     let mut carried = Vec::new();
-    entry.each_vtable(|symbol, datum| -> Result<(), ()> {
-        carried.push((symbol, datum.place(), datum.bytes().to_vec(), (0..datum.words()).map(|i| (datum.word(i).at, datum.target(usize::try_from(datum.word(i).target).must("target index")))).collect::<Vec<_>>()));
-        Ok(())
-    }, |e| panic!("main's vtables: {e}")).must("read");
+    entry
+        .each_vtable(
+            |symbol, datum| -> Result<(), ()> {
+                carried.push((
+                    symbol,
+                    datum.place(),
+                    datum.bytes().to_vec(),
+                    (0..datum.words())
+                        .map(|i| {
+                            (
+                                datum.word(i).at,
+                                datum.target(
+                                    usize::try_from(datum.word(i).target).must("target index"),
+                                ),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                ));
+                Ok(())
+            },
+            |e| panic!("main's vtables: {e}"),
+        )
+        .must("read");
     assert_eq!(carried.len(), 1, "main's entry carries one vtable");
     let (symbol, place, bytes, words) = &carried[0];
     assert_eq!(*symbol, named[0], "the datum is the named vtable's");
     assert_eq!((*place, bytes.len()), (Place::ReadOnly, 32), "header and one method, read-only");
-    assert_eq!(&bytes[..24], &[0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0][..], "no drop glue; S's size 4, alignment 4");
+    assert_eq!(
+        &bytes[..24],
+        &[0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0][..],
+        "no drop glue; S's size 4, alignment 4"
+    );
     assert_eq!(words.len(), 1, "one address word: get's");
     let (at, target) = words[0];
     assert_eq!((at, target.space), (24, Space::Func));
     let mut declared = Vec::new();
-    entry.each_declared(|d| -> Result<(), ()> { declared.push(blaze_ladder::symbols::fn_symbol_of_name(d.name)); Ok(()) }, |e| panic!("declared: {e}")).must("read");
-    assert!(declared.contains(&target.symbol), "the method word's instance is declared by main's entry");
+    entry
+        .each_declared(
+            |d| -> Result<(), ()> {
+                declared.push(blaze_ladder::symbols::fn_symbol_of_name(d.name));
+                Ok(())
+            },
+            |e| panic!("declared: {e}"),
+        )
+        .must("read");
+    assert!(
+        declared.contains(&target.symbol),
+        "the method word's instance is declared by main's entry"
+    );
 
     /// `get`'s key moved: a member's key is its impl's and its name's (front2/keys.rs
     /// `member_key_of`), so each impl's `get` key is listed; only `impl Tr for S` has one.
@@ -1703,7 +2187,13 @@ fn a_vtable_is_a_datum_its_namer_carries() {
                 let every: &'static EveryItem = &EveryItem;
                 return every.body_check(item);
             }
-            Some(BodyId { key: Hasher::new("d106 test every item").part(&item.0.to_le_bytes()[..]).part(b"edited").finish(), reads: &READS })
+            Some(BodyId {
+                key: Hasher::new("d106 test every item")
+                    .part(&item.0.to_le_bytes()[..])
+                    .part(b"edited")
+                    .finish(),
+                reads: &READS,
+            })
         }
         fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
             EveryItem.today(fact)
@@ -1716,16 +2206,34 @@ fn a_vtable_is_a_datum_its_namer_carries() {
     let gets = {
         let records = reader(&edited).records;
         let mut gets = Vec::new();
-        assert!(records.each_item(0, &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Impl) {
-            gets.push(blaze_ladder::front2::keys::member_key_of(checker_of(key), blaze_ladder::front2::keys::MemberKind::Fn, "get"));
+        assert!(records.each_item(0, &mut |key, _| if records.kind_of_item(key)
+            == Some(ItemKind::Impl)
+        {
+            gets.push(blaze_ladder::front2::keys::member_key_of(
+                checker_of(key),
+                blaze_ladder::front2::keys::MemberKind::Fn,
+                "get",
+            ));
         }));
         gets
     };
-    let (walk2, third) = walk_records(main, &Edited(gets),&mut store, &builder(), &producer(), &mut Maker::new(reader(&edited), Some(main), &builder())).must("the edited walk");
+    let (walk2, third) = walk_records(
+        main,
+        &Edited(gets),
+        &mut store,
+        &builder(),
+        &producer(),
+        &mut Maker::new(reader(&edited), Some(main), &builder()),
+    )
+    .must("the edited walk");
     assert_eq!((third.reached, third.made), (first.reached, 1), "the edit made get alone: {third}");
     let again = store.get(walk2.key(0).must("keyed")).must("the store reads").must("put");
     assert_eq!(again, &main_bytes[..], "main's entry, its vtable's datum with it, is the same");
-    println!("d106 vtable: main carries 1 datum of {} bytes, its method word a declared instance; edit made {}", bytes.len(), third.made);
+    println!(
+        "d106 vtable: main carries 1 datum of {} bytes, its method word a declared instance; edit made {}",
+        bytes.len(),
+        third.made
+    );
 }
 
 /// Exact `tracing` static META shape (`static CALLSITE: MyCallsite`, `static META: Meta<'static>`
@@ -1737,7 +2245,9 @@ fn a_vtable_is_a_datum_its_namer_carries() {
 fn a_static_holding_dyn_trait_carries_its_vtable_datum() {
     use blaze_code::datum::Place;
     use blaze_code::record::Space;
-    use blaze_ladder::code_records::statics::{StaticEntryView, each_static_named, each_vtable_datum};
+    use blaze_ladder::code_records::statics::{
+        StaticEntryView, each_static_named, each_vtable_datum,
+    };
 
     const STATIC_DYN: &str = "#![feature(no_core, lang_items)]
 #![no_core]
@@ -1829,14 +2339,18 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let mut store = MemoryStore::new();
     let names = reader(&f);
     let mut maker = Maker::new(names, Some(main), &builder());
-    let (walk, summary) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
-        panic!("the record walk for STATIC_DYN: {e}");
-    });
+    let (walk, summary) =
+        walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker)
+            .unwrap_or_else(|e| {
+                panic!("the record walk for STATIC_DYN: {e}");
+            });
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
     assert!(summary.made > 0);
     // Find META's static entry in the walk.
-    let meta_row = (0..walk.len()).find(|&r| walk.tabled(r) == meta_key).must("META reached in walk");
-    let meta_bytes = store.get(walk.key(meta_row).must("META keyed")).must("store reads").must("META put");
+    let meta_row =
+        (0..walk.len()).find(|&r| walk.tabled(r) == meta_key).must("META reached in walk");
+    let meta_bytes =
+        store.get(walk.key(meta_row).must("META keyed")).must("store reads").must("META put");
     let view = StaticEntryView::read(meta_bytes).must("META static entry reads");
     let mut vtable_target = None;
     let mut vtable_count = 0usize;
@@ -1861,13 +2375,18 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let vtable_sym = vtable_target.must("vtable symbol");
     let static_sym = static_target.must("static symbol");
     let mut carried_count = 0usize;
-    each_vtable_datum(meta_bytes, |sym, bytes| -> Result<(), ()> {
-        let dv = blaze_code::datum::DatumView::read(bytes).must("vtable datum reads");
-        assert_eq!(sym, vtable_sym, "carried vtable matches datum's Space::Vtable target");
-        assert_eq!((dv.place(), dv.bytes().len(), dv.words()), (Place::ReadOnly, 32, 1));
-        carried_count += 1;
-        Ok(())
-    }, |e| panic!("META vtables: {e}")).must("read META vtables");
+    each_vtable_datum(
+        meta_bytes,
+        |sym, bytes| -> Result<(), ()> {
+            let dv = blaze_code::datum::DatumView::read(bytes).must("vtable datum reads");
+            assert_eq!(sym, vtable_sym, "carried vtable matches datum's Space::Vtable target");
+            assert_eq!((dv.place(), dv.bytes().len(), dv.words()), (Place::ReadOnly, 32, 1));
+            carried_count += 1;
+            Ok(())
+        },
+        |e| panic!("META vtables: {e}"),
+    )
+    .must("read META vtables");
     assert_eq!(carried_count, 1, "META static entry carries 1 vtable datum");
     let (mut saw_static, mut saw_vtable) = (false, false);
     each_static_named(meta_bytes, |sym| {
@@ -1877,11 +2396,19 @@ pub extern \"C-unwind\" fn main() -> i32 {
         if sym == vtable_sym {
             saw_vtable = true;
         }
-    }).must("each_static_named on META");
+    })
+    .must("each_static_named on META");
     assert!(saw_static, "each_static_named lists CALLSITE");
     assert!(saw_vtable, "each_static_named lists vtable symbol");
     let mut declared_count = 0usize;
-    view.each_declared(|_| -> Result<(), ()> { declared_count += 1; Ok(()) }, |e| panic!("declared: {e}")).must("read declared");
+    view.each_declared(
+        |_| -> Result<(), ()> {
+            declared_count += 1;
+            Ok(())
+        },
+        |e| panic!("declared: {e}"),
+    )
+    .must("read declared");
     assert_eq!(declared_count, 1, "META declares the vtable's Callsite::id method instance");
 }
 
@@ -1965,24 +2492,49 @@ pub extern \"C-unwind\" fn main() -> i32 {
     impl Make for FreshStaticMaker<'static> {
         type Error = blaze_ladder::run::RunError;
         type Grant = GrantFixture;
-        fn take_poly_artifact(&mut self) -> Option<blaze_ladder::code_records::PolyCanonicalArtifact> {
+        fn take_poly_artifact(
+            &mut self,
+        ) -> Option<blaze_ladder::code_records::PolyCanonicalArtifact> {
             self.fns.take_poly_artifact()
         }
         fn set_checked_body_digest(&mut self, digest: Option<blaze_ids::ContentId>) {
             self.fns.set_checked_body_digest(digest);
         }
-        fn make(&mut self, grant: &Self::Grant, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make(
+            &mut self,
+            grant: &Self::Grant,
+            tabled: ItemKey,
+            name: &[u8],
+            entry: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             self.fns.make(grant, tabled, name, entry)
         }
-        fn make_static(&mut self, grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_static(
+            &mut self,
+            grant: &Self::Grant,
+            item: ItemKey,
+            entry: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             // Fresh pooled worker: `entry = None` -> `program.fn_count() == 0` and no ADTs loaded yet.
             let mut fresh = Maker::new(self.names, None, &self.b);
             fresh.make_static(grant, item, entry)
         }
-        fn make_thread_local(&mut self, grant: &Self::Grant, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_thread_local(
+            &mut self,
+            grant: &Self::Grant,
+            item: ItemKey,
+            entry: &mut EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             self.fns.make_thread_local(grant, item, entry)
         }
-        fn verify_keyed(&mut self, key: blaze_ladder::code_records::CodeKey, under: blaze_ladder::code_records::CodeKey, tabled: ItemKey, name: &[u8], entry: &[u8]) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
+        fn verify_keyed(
+            &mut self,
+            key: blaze_ladder::code_records::CodeKey,
+            under: blaze_ladder::code_records::CodeKey,
+            tabled: ItemKey,
+            name: &[u8],
+            entry: &[u8],
+        ) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
             self.fns.verify_keyed(key, under, tabled, name, entry)
         }
     }
@@ -2001,12 +2553,15 @@ pub extern \"C-unwind\" fn main() -> i32 {
     };
     let mut store = MemoryStore::new();
     let names = reader(&f);
-    let mut maker = FreshStaticMaker { names, fns: Maker::new(names, Some(main), &builder()), b: builder() };
-    let (walk, _) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
-        panic!("walk_records with fresh static Maker failed: {e}");
-    });
+    let mut maker =
+        FreshStaticMaker { names, fns: Maker::new(names, Some(main), &builder()), b: builder() };
+    let (walk, _) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker)
+        .unwrap_or_else(|e| {
+            panic!("walk_records with fresh static Maker failed: {e}");
+        });
     let meta_row = (0..walk.len()).find(|&r| walk.tabled(r) == meta_key).must("META reached");
-    let meta_bytes = store.get(walk.key(meta_row).must("META keyed")).must("store reads").must("META put");
+    let meta_bytes =
+        store.get(walk.key(meta_row).must("META keyed")).must("store reads").must("META put");
     let view = StaticEntryView::read(meta_bytes).must("META static entry reads");
     let mut vtable_sym = None;
     for i in 0..view.datum.targets() {
@@ -2029,7 +2584,10 @@ pub extern \"C-unwind\" fn main() -> i32 {
         |e| panic!("META vtables: {e}"),
     )
     .must("read META vtables");
-    assert_eq!(carried, 1, "META static entry carries its vtable datum even on a fresh Maker with fn_count == 0");
+    assert_eq!(
+        carried, 1,
+        "META static entry carries its vtable datum even on a fresh Maker with fn_count == 0"
+    );
 }
 
 /// The pinned std's `panicking::catch_unwind` in miniature (library/std/src/panicking.rs): a
@@ -2121,20 +2679,49 @@ fn local_types_of_a_body_are_found_over_names_records() {
     let twin = "#[cfg(any())]\nunsafe fn catch<R: Copy, F: Copy>(f: F) -> R {\n    f\n}\n";
     assert!(CATCH.contains(twin));
     let head = &CATCH[..CATCH.find(twin).must("twin")];
-    let main = "\n#[unsafe(no_mangle)]\npub extern \"C-unwind\" fn main() -> i32 {\n    g() as i32\n}\n";
+    let main =
+        "\n#[unsafe(no_mangle)]\npub extern \"C-unwind\" fn main() -> i32 {\n    g() as i32\n}\n";
     let variants = [
-        ("plain struct", format!("{head}fn g() -> u32 {{\n    struct P {{ a: u32 }}\n    let p = P {{ a: 3 }};\n    p.a\n}}\n{main}")),
-        ("generic struct", format!("{head}fn g() -> u32 {{\n    struct P<T> {{ a: T }}\n    let p = P {{ a: 3u32 }};\n    p.a\n}}\n{main}")),
-        ("plain union", format!("{head}fn g() -> u32 {{\n    union P {{ a: u32 }}\n    let p = P {{ a: 3 }};\n    unsafe {{ p.a }}\n}}\n{main}")),
-        ("struct and fn", format!("{head}fn g() -> u32 {{\n    struct P {{ a: u32 }}\n    fn h(p: &P) -> u32 {{ p.a }}\n    h(&P {{ a: 3 }})\n}}\n{main}")),
-        ("unsafe fn struct", format!("{head}unsafe fn g() -> u32 {{\n    struct P {{ a: u32 }}\n    let p = P {{ a: 3 }};\n    p.a\n}}\n#[unsafe(no_mangle)]\npub extern \"C-unwind\" fn main() -> i32 {{\n    unsafe {{ g() as i32 }}\n}}\n")),
+        (
+            "plain struct",
+            format!(
+                "{head}fn g() -> u32 {{\n    struct P {{ a: u32 }}\n    let p = P {{ a: 3 }};\n    p.a\n}}\n{main}"
+            ),
+        ),
+        (
+            "generic struct",
+            format!(
+                "{head}fn g() -> u32 {{\n    struct P<T> {{ a: T }}\n    let p = P {{ a: 3u32 }};\n    p.a\n}}\n{main}"
+            ),
+        ),
+        (
+            "plain union",
+            format!(
+                "{head}fn g() -> u32 {{\n    union P {{ a: u32 }}\n    let p = P {{ a: 3 }};\n    unsafe {{ p.a }}\n}}\n{main}"
+            ),
+        ),
+        (
+            "struct and fn",
+            format!(
+                "{head}fn g() -> u32 {{\n    struct P {{ a: u32 }}\n    fn h(p: &P) -> u32 {{ p.a }}\n    h(&P {{ a: 3 }})\n}}\n{main}"
+            ),
+        ),
+        (
+            "unsafe fn struct",
+            format!(
+                "{head}unsafe fn g() -> u32 {{\n    struct P {{ a: u32 }}\n    let p = P {{ a: 3 }};\n    p.a\n}}\n#[unsafe(no_mangle)]\npub extern \"C-unwind\" fn main() -> i32 {{\n    unsafe {{ g() as i32 }}\n}}\n"
+            ),
+        ),
     ];
     let mut seen = Vec::new();
     {
         let f = fixture(&variants[0].1);
         let records = reader(&f).records;
         let mut g = None;
-        assert!(records.each_item(0, &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some("g") {
+        assert!(records.each_item(0, &mut |key, _| if records.kind_of_item(key)
+            == Some(ItemKind::Function)
+            && records.name_of(key) == Some("g")
+        {
             g = Some(key);
         }));
         let g = g.must("g");
@@ -2143,9 +2730,22 @@ fn local_types_of_a_body_are_found_over_names_records() {
         let modules = blaze_scope::blocks::block_modules(f.keys[0], g, &nested);
         let ms: Vec<_> = modules.iter().copied().flatten().collect();
         assert_eq!(ms.len(), 1, "g's body is one block module");
-        assert!(records.binds(ms[0], blaze_surface::Namespace::Types, "P"), "the block's module binds P");
-        let walked = records.walk(ms[0], blaze_surface::Namespace::Types, blaze_scope::names::Written { kind: blaze_surface::PathKind::SelfMod, segments: &["P"] });
-        assert!(walked.is_err(), "control: a written `self::P` passes over the block's module: {walked:?}");
+        assert!(
+            records.binds(ms[0], blaze_surface::Namespace::Types, "P"),
+            "the block's module binds P"
+        );
+        let walked = records.walk(
+            ms[0],
+            blaze_surface::Namespace::Types,
+            blaze_scope::names::Written {
+                kind: blaze_surface::PathKind::SelfMod,
+                segments: &["P"],
+            },
+        );
+        assert!(
+            walked.is_err(),
+            "control: a written `self::P` passes over the block's module: {walked:?}"
+        );
         assert!(logged(records).is_empty(), "{:?}", logged(records));
     }
     for (name, text) in variants.iter() {
@@ -2156,7 +2756,10 @@ fn local_types_of_a_body_are_found_over_names_records() {
         let mut maker = Maker::new(names, Some(main), &builder());
         let got = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker);
         let shown = format!("{:?}", got.map(|(_, c)| c.to_string()).map_err(|e| e.to_string()));
-        seen.push(format!("PROBE {name}: {}", shown.char_indices().nth(300).map_or(shown.clone(), |(i, _)| shown[..i].to_string())));
+        seen.push(format!(
+            "PROBE {name}: {}",
+            shown.char_indices().nth(300).map_or(shown.clone(), |(i, _)| shown[..i].to_string())
+        ));
     }
     assert!(seen.iter().all(|s| s.contains(": Ok(")), "{}", seen.join("\n"));
 }
@@ -2234,10 +2837,11 @@ fn walk_and_run(text: &str) -> (String, u8) {
     let main = fn_named(&f, "main");
     let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
-    let counts = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
-        Ok((_, counts)) => counts.to_string(),
-        Err(e) => panic!("the walk refused: {e}"),
-    };
+    let counts =
+        match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
+            Ok((_, counts)) => counts.to_string(),
+            Err(e) => panic!("the walk refused: {e}"),
+        };
     (counts, run_whole(text))
 }
 
@@ -2245,7 +2849,12 @@ fn walk_and_run(text: &str) -> (String, u8) {
 /// naming it.
 fn run_whole(text: &str) -> u8 {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
     blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"))
 }
@@ -2397,14 +3006,18 @@ pub extern \"C-unwind\" fn main() -> i32 {{
     let main = fn_named(&f, "main");
     let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
-    let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
+    let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker)
+    {
         Ok((_, counts)) => panic!("`m::B` names nothing, and the walk made {counts}"),
         Err(e) => e.to_string(),
     };
     println!("d106 block mod miss: {said}");
     assert!(said.contains('B'), "the segment that names nothing: {said}");
     assert!(said.contains(&format!("main.rs:{line}")), "its file and line {line}: {said}");
-    assert!(!said.contains("not built yet") && !said.contains("has no record yet"), "a miss, not a form not built: {said}");
+    assert!(
+        !said.contains("not built yet") && !said.contains("has no record yet"),
+        "a miss, not a form not built: {said}"
+    );
     assert!(!said.contains("Range {") && !said.contains("ItemKey("), "no raw range or key: {said}");
 }
 
@@ -2430,12 +3043,18 @@ fn a_block_use_not_resolved_is_refused_at_its_file_and_line() {
     let main = fn_named(&f, "main");
     let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
-    let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
-        Ok((_, counts)) => panic!("a block's `use` of no item is refused, and the walk made {counts}"),
+    let said = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker)
+    {
+        Ok((_, counts)) => {
+            panic!("a block's `use` of no item is refused, and the walk made {counts}")
+        }
         Err(e) => e.to_string(),
     };
     println!("d106 block use refusal: {said}");
-    assert!(said.contains("`#[allow(unused_imports)] use nowhere::Missing;`"), "the use as written: {said}");
+    assert!(
+        said.contains("`#[allow(unused_imports)] use nowhere::Missing;`"),
+        "the use as written: {said}"
+    );
     assert!(said.contains(&format!("main.rs:{line})")), "its file and line {line}: {said}");
     assert!(said.contains("in `") && said.contains("h`"), "the enclosing fn: {said}");
     assert!(!said.contains("Range {") && !said.contains("ItemKey("), "no raw range or key: {said}");
@@ -2455,12 +3074,18 @@ fn a_block_use_whose_cfg_is_false_is_not_read() {
     let main = fn_named(&f, "main");
     let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
-    let counts = match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
-        Ok((_, counts)) => counts,
-        Err(e) => panic!("the cfg'd-out use is removed, and the walk refused: {e}"),
-    };
+    let counts =
+        match walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker) {
+            Ok((_, counts)) => counts,
+            Err(e) => panic!("the cfg'd-out use is removed, and the walk refused: {e}"),
+        };
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: &text }];
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
     let status = blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"));
     assert_eq!(status, 3);
@@ -2481,9 +3106,18 @@ fn a_local_generic_union_is_made_over_names_records() {
     let (first, _) = walk_keeping(&f, &EveryItem, main, &mut store, &b);
     assert_eq!(first.made, first.reached, "every instance is made: {first}");
     let (again, _) = walk_keeping(&f, &EveryItem, main, &mut store, &b);
-    assert_eq!((again.found, again.make_calls()), (again.reached, 0), "a second walk makes none: {again}");
+    assert_eq!(
+        (again.found, again.make_calls()),
+        (again.reached, 0),
+        "a second walk makes none: {again}"
+    );
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: CATCH }];
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
     let status = blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"));
     assert_eq!(status, 5);
@@ -2507,9 +3141,15 @@ trait Copy {}
 fn foreign_abi_of(f: &Fixture, kind: ItemKind, name: &str) -> Option<Option<&'static str>> {
     let records = reader(f).records;
     let mut found = None;
-    assert!(records.each_item(0, &mut |key, _| if found.is_none() && records.kind_of_item(key) == Some(kind) && records.name_of(key) == Some(name) {
-        found = Some(key);
-    }), "the program's items record lists its items");
+    assert!(
+        records.each_item(0, &mut |key, _| if found.is_none()
+            && records.kind_of_item(key) == Some(kind)
+            && records.name_of(key) == Some(name)
+        {
+            found = Some(key);
+        }),
+        "the program's items record lists its items"
+    );
     let key = found.unwrap_or_else(|| panic!("no {kind:?} named `{name}`: {:?}", logged(records)));
     let abi = records.extern_abi(key);
     assert!(logged(records).is_empty(), "`extern_abi` of `{name}` filed {:?}", logged(records));
@@ -2554,7 +3194,11 @@ pub extern \"C-unwind\" fn main() -> i32 {{
 "
     );
     let (counts, status, f) = walk_clean_and_run(&text);
-    assert_eq!(foreign_abi_of(&f, ItemKind::Function, "abs"), Some(Some("C")), "`abs`'s block, an expansion's");
+    assert_eq!(
+        foreign_abi_of(&f, ItemKind::Function, "abs"),
+        Some(Some("C")),
+        "`abs`'s block, an expansion's"
+    );
     assert_eq!(foreign_abi_of(&f, ItemKind::Function, "main"), Some(None), "`main` is in no block");
     assert_eq!(status, 3);
     println!("d106 macro-written foreign fn: {counts}; run status {status}");
@@ -2592,7 +3236,11 @@ pub extern \"C-unwind\" fn main() -> i32 {{
 "
     );
     let (counts, status, f) = walk_clean_and_run(&text);
-    assert_eq!(foreign_abi_of(&f, ItemKind::Function, "abs"), Some(Some("C")), "`abs`'s block, two expansions deep in `mod sys`");
+    assert_eq!(
+        foreign_abi_of(&f, ItemKind::Function, "abs"),
+        Some(Some("C")),
+        "`abs`'s block, two expansions deep in `mod sys`"
+    );
     assert_eq!(status, 3);
     println!("d106 nested macro foreign fn: {counts}; run status {status}");
 }
@@ -2627,8 +3275,16 @@ pub extern \"C-unwind\" fn main() -> i32 {{
 "
     );
     let (counts, status, f) = walk_clean_and_run(&text);
-    assert_eq!(foreign_abi_of(&f, ItemKind::Function, "abs"), Some(Some("system")), "`abs`'s hand-written `extern \"system\"`");
-    assert_eq!(foreign_abi_of(&f, ItemKind::Function, "labs"), Some(Some("C")), "`labs`'s macro-written bare `extern`");
+    assert_eq!(
+        foreign_abi_of(&f, ItemKind::Function, "abs"),
+        Some(Some("system")),
+        "`abs`'s hand-written `extern \"system\"`"
+    );
+    assert_eq!(
+        foreign_abi_of(&f, ItemKind::Function, "labs"),
+        Some(Some("C")),
+        "`labs`'s macro-written bare `extern`"
+    );
     assert_eq!(status, 3);
     println!("d106 system and bare blocks: {counts}; run status {status}");
 }
@@ -2663,7 +3319,11 @@ pub extern \"C-unwind\" fn main() -> i32 {{
 "
     );
     let (counts, status, f) = walk_clean_and_run(&text);
-    assert_eq!(foreign_abi_of(&f, ItemKind::Static, "optind"), Some(Some("C")), "`optind`'s block, an expansion's");
+    assert_eq!(
+        foreign_abi_of(&f, ItemKind::Static, "optind"),
+        Some(Some("C")),
+        "`optind`'s block, an expansion's"
+    );
     assert_eq!(status, 3);
     println!("d106 macro-written foreign static: {counts}; run status {status}");
 }
@@ -2690,9 +3350,18 @@ fn the_coroutine_table_walks_each_checked_body_once() {
         let mut store = MemoryStore::new();
         let (_, maker) = walk_keeping(&f, &EveryItem, entry, &mut store, &abort);
         let checks = maker.checks();
-        assert!(checks.coroutine_walks > 0, "{case}: control: an async program tables its blocks: {checks:?}");
-        assert!(checks.coroutine_walks <= checks.check_one, "{case}: a checked body walked more than once for the coroutine table: {checks:?}");
-        println!("d106 coroutine walks: {case} check_one {}, coroutine walks {}", checks.check_one, checks.coroutine_walks);
+        assert!(
+            checks.coroutine_walks > 0,
+            "{case}: control: an async program tables its blocks: {checks:?}"
+        );
+        assert!(
+            checks.coroutine_walks <= checks.check_one,
+            "{case}: a checked body walked more than once for the coroutine table: {checks:?}"
+        );
+        println!(
+            "d106 coroutine walks: {case} check_one {}, coroutine walks {}",
+            checks.check_one, checks.coroutine_walks
+        );
     }
 }
 
@@ -2754,7 +3423,11 @@ fn a_run_from_typed_records_makes_body_local_items() {
         ("local fn value", fixture(LOCAL_FN_VALUE), true),
         ("macro entry's local fns", fixture(MACRO_ENTRY), false),
         ("closures", fixture(&format!("{BLOCK_MOD_PRELUDE}{CLOSURES}")), false),
-        ("closure in a local fn", fixture(&format!("{BLOCK_MOD_PRELUDE}{CLOSURE_IN_LOCAL_FN}")), false),
+        (
+            "closure in a local fn",
+            fixture(&format!("{BLOCK_MOD_PRELUDE}{CLOSURE_IN_LOCAL_FN}")),
+            false,
+        ),
     ];
     for (case, f, exported) in cases.iter() {
         let entry = if *exported { exported_entry(f) } else { fn_named(f, "main") };
@@ -2762,7 +3435,9 @@ fn a_run_from_typed_records_makes_body_local_items() {
         assert!(counts.made > 0, "{case}: the first walk makes: {counts}");
         assert_eq!(equal, counts.make_calls(), "{case}: every make compared: {counts}");
         assert_eq!(read_checked, 0, "{case}: the reading side checked a body");
-        println!("d106 typing oracle, body-local: {case} {counts}, {equal} entries equal, reading side checked {read_checked}");
+        println!(
+            "d106 typing oracle, body-local: {case} {counts}, {equal} entries equal, reading side checked {read_checked}"
+        );
     }
 }
 
@@ -2775,15 +3450,21 @@ fn twin_walk(case: &str, f: &Fixture, entry: ItemKey, b: &Builder) -> (Counts, u
     use blaze_ladder::run::make_one::{FromRecord, Twin};
     let names = reader(f);
     let checking = Maker::new(names, Some(entry), b);
-    let typing = FromRecord::rechecked(names, Some(entry)).unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
+    let typing = FromRecord::rechecked(names, Some(entry))
+        .unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
     let reading = Maker::typed(names, Some(entry), typing, b);
     let mut twin = Twin::new(checking, reading);
     let mut store = MemoryStore::new();
-    let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin).unwrap_or_else(|e| {
-        println!("{case}: the twin walk: {e}; the records filed {:?}", logged(names.records));
-        panic!("{case}: the twin walk: {e}")
-    });
-    assert!(logged(names.records).is_empty(), "{case}: the records filed {:?}", logged(names.records));
+    let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin)
+        .unwrap_or_else(|e| {
+            println!("{case}: the twin walk: {e}; the records filed {:?}", logged(names.records));
+            panic!("{case}: the twin walk: {e}")
+        });
+    assert!(
+        logged(names.records).is_empty(),
+        "{case}: the records filed {:?}",
+        logged(names.records)
+    );
     let read_checked = twin.reading.program().map_or(0, |p| p.counts().checked);
     (counts, twin.compared, read_checked)
 }
@@ -2797,8 +3478,16 @@ struct Kinds<K> {
     absent: Option<ItemKey>,
 }
 
-impl<K: blaze_ladder::front2::program::lazy::typed::KeptBodies> blaze_ladder::front2::program::lazy::typed::KeptBodies for Kinds<K> {
-    fn source(&mut self, key: ItemKey) -> Result<blaze_ladder::front2::program::lazy::typed::BodySource, blaze_ladder::front2::program::lazy::typed::TypedGap> {
+impl<K: blaze_ladder::front2::program::lazy::typed::KeptBodies>
+    blaze_ladder::front2::program::lazy::typed::KeptBodies for Kinds<K>
+{
+    fn source(
+        &mut self,
+        key: ItemKey,
+    ) -> Result<
+        blaze_ladder::front2::program::lazy::typed::BodySource,
+        blaze_ladder::front2::program::lazy::typed::TypedGap,
+    > {
         use blaze_ladder::front2::program::lazy::typed::{BodySource, TypedGap};
         if self.absent == Some(key) {
             return Err(TypedGap::NoRecord { key });
@@ -2817,16 +3506,29 @@ type KindWalk = (Counts, usize, u32, blaze_ladder::run::make_one::TypingCounts);
 /// One walk of `f`'s program from `entry` with the typing oracle, its reading side
 /// [`blaze_ladder::run::make_one::ByKind`] over [`Kinds`]: `run` the kinds the run checks
 /// itself, `absent` a key whose record is not there. The walk's error, as the run would say it.
-fn kind_walk(case: &str, f: &Fixture, entry: ItemKey, b: &Builder, run: fn(ItemKey) -> Option<blaze_ladder::front2::program::lazy::typed::RunChecked>, absent: Option<ItemKey>) -> Result<KindWalk, String> {
+fn kind_walk(
+    case: &str,
+    f: &Fixture,
+    entry: ItemKey,
+    b: &Builder,
+    run: fn(ItemKey) -> Option<blaze_ladder::front2::program::lazy::typed::RunChecked>,
+    absent: Option<ItemKey>,
+) -> Result<KindWalk, String> {
     use blaze_ladder::run::make_one::{ByKind, FromRecord, Twin};
     let names = reader(f);
     let checking = Maker::new(names, Some(entry), b);
-    let FromRecord(kept) = FromRecord::rechecked(names, Some(entry)).unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
+    let FromRecord(kept) = FromRecord::rechecked(names, Some(entry))
+        .unwrap_or_else(|e| panic!("{case}: the double's program: {e}"));
     let reading = Maker::typed(names, Some(entry), ByKind::new(Kinds { kept, run, absent }), b);
     let mut twin = Twin::new(checking, reading);
     let mut store = MemoryStore::new();
-    let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin).map_err(|e| format!("{e}"))?;
-    assert!(logged(names.records).is_empty(), "{case}: the records filed {:?}", logged(names.records));
+    let (_, counts) = walk_records(entry, &EveryItem, &mut store, b, &producer(), &mut twin)
+        .map_err(|e| format!("{e}"))?;
+    assert!(
+        logged(names.records).is_empty(),
+        "{case}: the records filed {:?}",
+        logged(names.records)
+    );
     let read_checked = twin.reading.program().map_or(0, |p| p.counts().checked);
     Ok((counts, twin.compared, read_checked, twin.reading.typing().counts()))
 }
@@ -2834,11 +3536,16 @@ fn kind_walk(case: &str, f: &Fixture, entry: ItemKey, b: &Builder, run: fn(ItemK
 /// A `#![no_core]` program of `links` fns in a chain, `f0` to `f{links-1}`, each calling the one
 /// before, and `main` calling the last.
 fn chain(links: usize) -> String {
-    let mut text = String::from("#![feature(no_core, lang_items)]\n#![no_core]\n#![no_main]\n\n#[lang = \"sized\"]\ntrait Sized {}\n\n#[lang = \"copy\"]\ntrait Copy {}\n\nfn f0() -> i32 {\n    1\n}\n");
+    let mut text = String::from(
+        "#![feature(no_core, lang_items)]\n#![no_core]\n#![no_main]\n\n#[lang = \"sized\"]\ntrait Sized {}\n\n#[lang = \"copy\"]\ntrait Copy {}\n\nfn f0() -> i32 {\n    1\n}\n",
+    );
     for i in 1..links {
         text.push_str(&format!("\nfn f{i}() -> i32 {{\n    f{}()\n}}\n", i - 1));
     }
-    text.push_str(&format!("\n#[unsafe(no_mangle)]\npub extern \"C-unwind\" fn main() -> i32 {{\n    f{}()\n}}\n", links - 1));
+    text.push_str(&format!(
+        "\n#[unsafe(no_mangle)]\npub extern \"C-unwind\" fn main() -> i32 {{\n    f{}()\n}}\n",
+        links - 1
+    ));
     text
 }
 
@@ -2859,18 +3566,36 @@ fn a_run_reads_a_chain_of_300_bodies_from_their_records_with_no_checker_round() 
     let b = builder();
     let entry = fn_named(&f, "main");
     let bodies = u64::try_from(LINKS + 1).must("body count");
-    let (counts, equal, read_checked, typing) = kind_walk("chain", &f, entry, &b, |_| None, None).unwrap_or_else(|e| panic!("chain: the walk: {e}"));
+    let (counts, equal, read_checked, typing) = kind_walk("chain", &f, entry, &b, |_| None, None)
+        .unwrap_or_else(|e| panic!("chain: the walk: {e}"));
     assert!(counts.made > 0, "chain: the walk makes: {counts}");
     assert_eq!(equal, counts.make_calls(), "chain: every make compared: {counts}");
     assert_eq!(read_checked, 0, "chain: the reading side ran a checker round");
     assert_eq!(typing.read, bodies, "chain: every body read from its record: {typing}");
     assert_eq!(typing.checked_by_run(), 0, "chain: a body checked by the run: {typing}");
 
-    let (_, control_equal, control_checked, control) = kind_walk("chain control", &f, entry, &b, |_| Some(RunChecked::Unrecorded), None).unwrap_or_else(|e| panic!("chain control: the walk: {e}"));
-    assert_eq!(control_equal, counts.make_calls(), "CONTROL: the run's own check makes the same entries");
-    assert_eq!(u64::from(control_checked), bodies, "CONTROL: the planted kind is checked by the run, every body");
-    assert_eq!((control.read, control.checked[RunChecked::Unrecorded.index()]), (0, bodies), "CONTROL: counted by kind: {control}");
-    println!("d106 by kind: chain of {LINKS} {counts}; read {}, checked {read_checked}; control: read {}, checked {control_checked}", typing.read, control.read);
+    let (_, control_equal, control_checked, control) =
+        kind_walk("chain control", &f, entry, &b, |_| Some(RunChecked::Unrecorded), None)
+            .unwrap_or_else(|e| panic!("chain control: the walk: {e}"));
+    assert_eq!(
+        control_equal,
+        counts.make_calls(),
+        "CONTROL: the run's own check makes the same entries"
+    );
+    assert_eq!(
+        u64::from(control_checked),
+        bodies,
+        "CONTROL: the planted kind is checked by the run, every body"
+    );
+    assert_eq!(
+        (control.read, control.checked[RunChecked::Unrecorded.index()]),
+        (0, bodies),
+        "CONTROL: counted by kind: {control}"
+    );
+    println!(
+        "d106 by kind: chain of {LINKS} {counts}; read {}, checked {read_checked}; control: read {}, checked {control_checked}",
+        typing.read, control.read
+    );
 }
 
 /// TWIN (rule 3): a body of a kind that has records, whose record is not there, is the run's
@@ -2887,7 +3612,11 @@ fn an_absent_record_of_a_kind_that_has_records_is_refused_by_name() {
         Err(said) => said,
         Ok((counts, ..)) => panic!("a body with no record was made: {counts}"),
     };
-    assert!(said.contains("checked columns from the check's record") && said.contains("no typed record"), "the refusal names the record: {said}");
+    assert!(
+        said.contains("checked columns from the check's record")
+            && said.contains("no typed record"),
+        "the refusal names the record: {said}"
+    );
     assert!(said.contains(&format!("{:032x}", absent.0)), "the refusal names the body: {said}");
     println!("d106 by kind: an absent record refuses: {said}");
 }
@@ -2905,14 +3634,28 @@ fn a_fn_declared_in_a_body_is_the_runs_own_check_counted_as_local() {
     let entry = exported_entry(&f);
     assert!(is_local(entry), "the exported `main` is declared in a body");
     assert!(!is_local(fn_named(&f, "from_file")), "CONTROL: a fn of the file is not local");
-    let (counts, equal, read_checked, typing) =
-        kind_walk("nested entry", &f, entry, &builder(), |key| is_local(key).then_some(RunChecked::Local), None).unwrap_or_else(|e| panic!("nested entry: the walk: {e}"));
+    let (counts, equal, read_checked, typing) = kind_walk(
+        "nested entry",
+        &f,
+        entry,
+        &builder(),
+        |key| is_local(key).then_some(RunChecked::Local),
+        None,
+    )
+    .unwrap_or_else(|e| panic!("nested entry: the walk: {e}"));
     assert_eq!(equal, counts.make_calls(), "nested entry: every make compared: {counts}");
     let local = typing.checked[RunChecked::Local.index()];
-    assert!(local >= 2, "nested entry: `main` and `inner` checked by the run as local fns: {typing}");
+    assert!(
+        local >= 2,
+        "nested entry: `main` and `inner` checked by the run as local fns: {typing}"
+    );
     assert_eq!(typing.checked_by_run(), local, "nested entry: no other kind checked: {typing}");
     assert!(typing.read >= 1, "nested entry: `from_file` read from its record: {typing}");
-    assert_eq!(u64::from(read_checked), local, "nested entry: the run's program checked the local fns alone");
+    assert_eq!(
+        u64::from(read_checked),
+        local,
+        "nested entry: the run's program checked the local fns alone"
+    );
     println!("d106 by kind: nested entry {counts}; {typing}");
 }
 
@@ -2931,9 +3674,21 @@ fn a_run_from_typed_records_makes_the_entries_a_second_check_makes() {
     let cases: [(&str, Fixture, &Builder); 10] = [
         ("program", fixture(PROGRAM), &unwind),
         ("async rung", fixture_of(&async_rung(), blaze_build::Panic::Abort), &abort),
-        ("async awaiting another", fixture_of(&async_program(AWAITS_ANOTHER), blaze_build::Panic::Abort), &abort),
-        ("async move block", fixture_of(&async_program(BY_MOVE), blaze_build::Panic::Abort), &abort),
-        ("async pending once", fixture_of(&async_program(PENDING_ONCE), blaze_build::Panic::Abort), &abort),
+        (
+            "async awaiting another",
+            fixture_of(&async_program(AWAITS_ANOTHER), blaze_build::Panic::Abort),
+            &abort,
+        ),
+        (
+            "async move block",
+            fixture_of(&async_program(BY_MOVE), blaze_build::Panic::Abort),
+            &abort,
+        ),
+        (
+            "async pending once",
+            fixture_of(&async_program(PENDING_ONCE), blaze_build::Panic::Abort),
+            &abort,
+        ),
         ("statics", fixture(STATICS), &unwind),
         ("fmt", fixture(FMT), &unwind),
         ("dyn", fixture(DYN), &unwind),
@@ -2946,7 +3701,9 @@ fn a_run_from_typed_records_makes_the_entries_a_second_check_makes() {
         assert!(counts.made > 0, "{case}: the first walk makes: {counts}");
         assert_eq!(equal, counts.make_calls(), "{case}: every make compared: {counts}");
         assert_eq!(read_checked, 0, "{case}: the reading side checked a body");
-        println!("d106 typing oracle: {case} {counts}, {equal} entries equal, reading side checked {read_checked}");
+        println!(
+            "d106 typing oracle: {case} {counts}, {equal} entries equal, reading side checked {read_checked}"
+        );
     }
 }
 
@@ -2988,18 +3745,30 @@ fn an_instance_at_another_fns_closure_checks_the_closures_owner() {
     let ids = ids_of(&before, true);
     let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&before, &ids, ids.entry, &mut store, &b);
-    assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "(a) every instance reached is made: {first}");
+    assert!(
+        first.reached > 0 && first.made == first.reached && first.found == 0,
+        "(a) every instance reached is made: {first}"
+    );
     let edited = APPLY_CLOSURE.replace("    f() + 1\n", "    1 + f()\n");
     assert_ne!(edited, APPLY_CLOSURE, "the edit applies");
     let after = fixture_of(&async_program(&edited), blaze_build::Panic::Abort);
     let ids = ids_of(&after, true);
     let (again, maker) = walk_keeping(&after, &ids, ids.entry, &mut store, &b);
-    assert!(again.found > 0 && again.made > 0, "(b) `main` found, `apply`'s instance made: {again}");
+    assert!(
+        again.found > 0 && again.made > 0,
+        "(b) `main` found, `apply`'s instance made: {again}"
+    );
     let checks = maker.checks();
-    assert_eq!(checks.check_one, 2, "(b) `apply` and the closure's owner `main` checked: {checks:?}");
+    assert_eq!(
+        checks.check_one, 2,
+        "(b) `apply` and the closure's owner `main` checked: {checks:?}"
+    );
     let (control, _) = walk_keeping(&after, &ids, ids.entry, &mut MemoryStore::new(), &b);
     assert_eq!((control.found, control.made), (0, control.reached), "(c) control {control}");
-    println!("d106 closure owner held by arguments: first {first}; edited {again}, check_one {}; control {control}", checks.check_one);
+    println!(
+        "d106 closure owner held by arguments: first {first}; edited {again}, check_one {}; control {control}",
+        checks.check_one
+    );
 }
 
 /// A static an `extern` block declares is a place at its C symbol, never evaluated (the
@@ -3020,12 +3789,17 @@ fn foreign_static_run(text: &str) -> (usize, usize, u8) {
     let mut store = MemoryStore::new();
     let names = reader(&f);
     let mut maker = Maker::new(names, Some(main), &builder());
-    let (walk, counts) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).unwrap_or_else(|e| {
-        println!("the record walk: {e}; the records filed {:?}", logged(names.records));
-        panic!("the record walk: {e}")
-    });
+    let (walk, counts) =
+        walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker)
+            .unwrap_or_else(|e| {
+                println!("the record walk: {e}; the records filed {:?}", logged(names.records));
+                panic!("the record walk: {e}")
+            });
     assert!(logged(names.records).is_empty(), "the records filed {:?}", logged(names.records));
-    let entry = store.get(walk.key(0).must("main is keyed")).must("the store reads").must("main's entry is put");
+    let entry = store
+        .get(walk.key(0).must("main is keyed"))
+        .must("the store reads")
+        .must("main's entry is put");
     let mut declared = Vec::new();
     EntryView::read(entry).must("main's entry reads").each_static(|k| declared.push(k));
     (counts.reached, declared.len(), run_whole(text))
@@ -3056,7 +3830,9 @@ pub extern \"C-unwind\" fn main() -> i32 {{
     );
     let (reached, declared, status) = foreign_static_run(&text);
     assert_eq!((reached, declared, status), (1, 0, 42), "reached, declared statics, status");
-    println!("d106 foreign static by link_name: reached {reached}, declared {declared}, status {status}");
+    println!(
+        "d106 foreign static by link_name: reached {reached}, declared {declared}, status {status}"
+    );
 }
 
 /// (b) Twin: by its own name, an `i32` (`optind`, 1), in the crate root: 1 + 41.
@@ -3080,7 +3856,9 @@ pub extern \"C-unwind\" fn main() -> i32 {{
     );
     let (reached, declared, status) = foreign_static_run(&text);
     assert_eq!((reached, declared, status), (1, 0, 42), "reached, declared statics, status");
-    println!("d106 foreign static by name: reached {reached}, declared {declared}, status {status}");
+    println!(
+        "d106 foreign static by name: reached {reached}, declared {declared}, status {status}"
+    );
 }
 
 /// (c) Control: a RUST static read the same way is evaluated and is a record of its own:
@@ -3184,9 +3962,17 @@ fn an_opaque_at_a_projected_argument_is_named_and_verified_over_names_records() 
     let b = builder();
     let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
+    assert!(
+        first.reached > 0 && first.made == first.reached && first.found == 0,
+        "every instance reached is made: {first}"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert_eq!((again.reached, again.found, again.make_calls()), (first.reached, first.reached, 0), "a second walk finds every instance: {again}; first moved: {:?}", again.first_moved);
+    assert_eq!(
+        (again.reached, again.found, again.make_calls()),
+        (first.reached, first.reached, 0),
+        "a second walk finds every instance: {again}; first moved: {:?}",
+        again.first_moved
+    );
     let status = run_whole(&text);
     assert_eq!(status, 5, "the run's status is the last item");
     println!("d106 for_each over names records: first {first}; again {again}; run status {status}");
@@ -3278,7 +4064,10 @@ pub extern \"C\" fn main() -> i32 {
 /// Prints: `d106 async saved drop over names records: first <counts>; again <counts>`
 #[test]
 fn a_coroutine_saved_local_needs_drop_fills_unmade_drop_impls() {
-    let (first, again) = walk_async(ASYNC_SAVED_DROP, &["with_saved_copy", "with_saved_nested", "with_saved_generic"]);
+    let (first, again) = walk_async(
+        ASYNC_SAVED_DROP,
+        &["with_saved_copy", "with_saved_nested", "with_saved_generic"],
+    );
     println!("d106 async saved drop over names records: first {first}; again {again}");
 }
 
@@ -3422,7 +4211,10 @@ fn a_closure_behind_nested_opaques_checks_its_owner_on_demand_over_names_records
     let b = builder();
     let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
+    assert!(
+        first.reached > 0 && first.made == first.reached && first.found == 0,
+        "every instance reached is made: {first}"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert_eq!(
         (again.reached, again.found, again.make_calls()),
@@ -3432,7 +4224,9 @@ fn a_closure_behind_nested_opaques_checks_its_owner_on_demand_over_names_records
     );
     let status = run_whole(&text);
     assert_eq!(status, 42, "nested opaque closure returns 40 + 2 = 42");
-    println!("d106 closure behind nested opaques over names records: first {first}; again {again}; status {status}");
+    println!(
+        "d106 closure behind nested opaques over names records: first {first}; again {again}; status {status}"
+    );
 }
 
 /// Covers three Stage-2 self-hosting language forms together:
@@ -3525,7 +4319,10 @@ fn or_pattern_if_let_guard_drop_temp_and_two_segment_qpath_work_over_names_recor
     let b = builder();
     let mut store = MemoryStore::new();
     let (first, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
-    assert!(first.reached > 0 && first.made == first.reached && first.found == 0, "every instance reached is made: {first}");
+    assert!(
+        first.reached > 0 && first.made == first.reached && first.found == 0,
+        "every instance reached is made: {first}"
+    );
     let (again, _) = walk_keeping(&f, &EveryItem, entry, &mut store, &b);
     assert_eq!(
         (again.reached, again.found, again.make_calls()),
@@ -3535,8 +4332,14 @@ fn or_pattern_if_let_guard_drop_temp_and_two_segment_qpath_work_over_names_recor
     );
     // For eager `run_whole`, mention `MyInner::val` in an untaken branch so eager reachability tables it,
     // while the real call still goes through `read_qpath::<MyOuter>()` -> `<M>::I::val()`.
-    let runnable = text.replace("let r3 = read_qpath::<MyOuter>();", "if false { let _ = MyInner::val(); }\n    let r3 = read_qpath::<MyOuter>();");
+    let runnable = text.replace(
+        "let r3 = read_qpath::<MyOuter>();",
+        "if false { let _ = MyInner::val(); }\n    let r3 = read_qpath::<MyOuter>();",
+    );
     let status = run_whole(&runnable);
-    assert_eq!(status, 42, "or-pattern if-let guard (12) + drop-temp guard (19) + qpath (10) + drops (1) = 42");
+    assert_eq!(
+        status, 42,
+        "or-pattern if-let guard (12) + drop-temp guard (19) + qpath (10) + drops (1) = 42"
+    );
     println!("d106 match if-let guards + qpath: first {first}; again {again}; status {status}");
 }

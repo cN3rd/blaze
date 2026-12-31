@@ -45,8 +45,14 @@ pub(super) const fn parser_edition(edition: SurfaceEdition) -> Edition {
 
 /// The parser [`Edition`] of `module`'s owning crate (falling back to [`Edition::CURRENT`] only
 /// when a synthetic test source reports no crate edition).
-pub(super) fn module_edition<'n, S: super::source::NamesSource<'n>>(names: S, module: LibKey) -> Edition {
-    names.crate_of(module).and_then(|c| names.edition_of(c)).map_or(Edition::CURRENT, parser_edition)
+pub(super) fn module_edition<'n, S: super::source::NamesSource<'n>>(
+    names: S,
+    module: LibKey,
+) -> Edition {
+    names
+        .crate_of(module)
+        .and_then(|c| names.edition_of(c))
+        .map_or(Edition::CURRENT, parser_edition)
 }
 
 /// One word of a constant expression's text.
@@ -85,7 +91,10 @@ pub(super) fn words(edition: Edition, text: &str) -> impl Iterator<Item = Word<'
 
 /// Like [`words`], also reporting whether each yielded word lies inside a macro-invocation token
 /// tree (`path!(...)`, `path![...]`, `path!{...}`).
-pub(super) fn words_with_macro(edition: Edition, text: &str) -> impl Iterator<Item = (Word<'_>, bool)> {
+pub(super) fn words_with_macro(
+    edition: Edition,
+    text: &str,
+) -> impl Iterator<Item = (Word<'_>, bool)> {
     let lexed = LexedStr::new(edition, text);
     let mut i = 0;
     // Whether the significant token before is `::` or a lone `.`: the next name is a tail.
@@ -132,11 +141,17 @@ pub(super) fn words_with_macro(edition: Edition, text: &str) -> impl Iterator<It
                 member = prev != Some(SyntaxKind::DOT);
             } else if matches!(kind, SyntaxKind::INT_NUMBER | SyntaxKind::FLOAT_NUMBER) {
                 return text.get(range).map(|w| (Word::Number(w), in_macro));
-            } else if kind == SyntaxKind::IDENT || kind == SyntaxKind::UNDERSCORE || kind.is_any_identifier() {
+            } else if kind == SyntaxKind::IDENT
+                || kind == SyntaxKind::UNDERSCORE
+                || kind.is_any_identifier()
+            {
                 prev_ident = kind == SyntaxKind::IDENT;
                 let Some(w) = text.get(range) else { continue };
                 let w = w.strip_prefix("r#").unwrap_or(w);
-                return Some((if after_member && !in_macro { Word::Tail(w) } else { Word::Head(w) }, in_macro));
+                return Some((
+                    if after_member && !in_macro { Word::Tail(w) } else { Word::Head(w) },
+                    in_macro,
+                ));
             }
         }
         None
@@ -170,9 +185,25 @@ mod tests {
     #[test]
     fn a_path_tail_is_no_head() {
         assert_eq!(all("usize::MAX"), [Word::Head("usize"), Word::Tail("MAX")]);
-        assert_eq!(all(":: core :: u8 :: MAX as usize"), [Word::Tail("core"), Word::Tail("u8"), Word::Tail("MAX"), Word::Head("as"), Word::Head("usize")]);
-        assert_eq!(all("a:::N"), [Word::Head("a"), Word::Head("N")], "a third joint `:` is no separator");
-        assert_eq!(all("<T as Tr>::K"), [Word::Head("T"), Word::Head("as"), Word::Head("Tr"), Word::Tail("K")]);
+        assert_eq!(
+            all(":: core :: u8 :: MAX as usize"),
+            [
+                Word::Tail("core"),
+                Word::Tail("u8"),
+                Word::Tail("MAX"),
+                Word::Head("as"),
+                Word::Head("usize")
+            ]
+        );
+        assert_eq!(
+            all("a:::N"),
+            [Word::Head("a"), Word::Head("N")],
+            "a third joint `:` is no separator"
+        );
+        assert_eq!(
+            all("<T as Tr>::K"),
+            [Word::Head("T"), Word::Head("as"), Word::Head("Tr"), Word::Tail("K")]
+        );
         assert_eq!(all("Self::BITS"), [Word::Head("Self"), Word::Tail("BITS")]);
         assert_eq!(all("size_of::<N>()"), [Word::Head("size_of"), Word::Head("N")]);
     }
@@ -186,7 +217,11 @@ mod tests {
         assert_eq!(all("t.0"), [Word::Head("t"), Word::Number("0")]);
         assert_eq!(all("0..N"), [Word::Number("0"), Word::Head("N")]);
         assert_eq!(all("0..=N"), [Word::Number("0"), Word::Head("N")]);
-        assert_eq!(all("a: :N"), [Word::Head("a"), Word::Head("N")], "two colons apart are no path separator");
+        assert_eq!(
+            all("a: :N"),
+            [Word::Head("a"), Word::Head("N")],
+            "two colons apart are no path separator"
+        );
     }
 
     /// Literals, lifetimes and comments hold no words; a number keeps its suffix; a raw
@@ -194,8 +229,16 @@ mod tests {
     #[test]
     fn literals_lifetimes_and_comments_hold_no_words() {
         let (len, as_, usize_) = (Word::Tail("len"), Word::Head("as"), Word::Head("usize"));
-        assert_eq!(all(r##"N + "MAX".len() + r#"N"#.len() + b"N".len() + c"N".len() + 'N' as usize + b'N' as usize"##), [Word::Head("N"), len, len, len, len, as_, usize_, as_, usize_]);
-        assert_eq!(all("'a: loop { break 'a 1 }"), [Word::Head("loop"), Word::Head("break"), Word::Number("1")]);
+        assert_eq!(
+            all(
+                r##"N + "MAX".len() + r#"N"#.len() + b"N".len() + c"N".len() + 'N' as usize + b'N' as usize"##
+            ),
+            [Word::Head("N"), len, len, len, len, as_, usize_, as_, usize_]
+        );
+        assert_eq!(
+            all("'a: loop { break 'a 1 }"),
+            [Word::Head("loop"), Word::Head("break"), Word::Number("1")]
+        );
         assert_eq!(all("/* MAX */ 1usize // N"), [Word::Number("1usize")]);
         assert_eq!(all("r#MAX + 0x1F_u8"), [Word::Head("MAX"), Word::Number("0x1F_u8")]);
         assert_eq!(all("_"), [Word::Head("_")]);
@@ -208,20 +251,41 @@ mod tests {
     /// macro's closing delimiter still classify path/member tails accurately.
     #[test]
     fn macro_token_tree_identifiers_are_conservative_heads() {
-        assert_eq!(all("pick!(usize::MAX)"), [Word::Head("pick"), Word::Head("usize"), Word::Head("MAX")]);
-        assert_eq!(all("m::pick!(usize::MAX)"), [Word::Head("m"), Word::Tail("pick"), Word::Head("usize"), Word::Head("MAX")]);
+        assert_eq!(
+            all("pick!(usize::MAX)"),
+            [Word::Head("pick"), Word::Head("usize"), Word::Head("MAX")]
+        );
+        assert_eq!(
+            all("m::pick!(usize::MAX)"),
+            [Word::Head("m"), Word::Tail("pick"), Word::Head("usize"), Word::Head("MAX")]
+        );
         assert_eq!(all("pick![a.b]"), [Word::Head("pick"), Word::Head("a"), Word::Head("b")]);
-        assert_eq!(all("pick! { x::y.z }"), [Word::Head("pick"), Word::Head("x"), Word::Head("y"), Word::Head("z")]);
+        assert_eq!(
+            all("pick! { x::y.z }"),
+            [Word::Head("pick"), Word::Head("x"), Word::Head("y"), Word::Head("z")]
+        );
         assert_eq!(
             all("pick!((usize::MAX), foo!(a::b)) + usize::MAX"),
-            [Word::Head("pick"), Word::Head("usize"), Word::Head("MAX"), Word::Head("foo"), Word::Head("a"), Word::Head("b"), Word::Head("usize"), Word::Tail("MAX")],
+            [
+                Word::Head("pick"),
+                Word::Head("usize"),
+                Word::Head("MAX"),
+                Word::Head("foo"),
+                Word::Head("a"),
+                Word::Head("b"),
+                Word::Head("usize"),
+                Word::Tail("MAX")
+            ],
         );
         assert_eq!(
             all("pick!(usize::MAX).len()"),
             [Word::Head("pick"), Word::Head("usize"), Word::Head("MAX"), Word::Tail("len")],
         );
         assert_eq!(all("!(usize::MAX)"), [Word::Head("usize"), Word::Tail("MAX")]);
-        assert_eq!(all("x != (usize::MAX)"), [Word::Head("x"), Word::Head("usize"), Word::Tail("MAX")]);
+        assert_eq!(
+            all("x != (usize::MAX)"),
+            [Word::Head("x"), Word::Head("usize"), Word::Tail("MAX")]
+        );
         assert_eq!(
             all("if !(usize::MAX == 0)"),
             [Word::Head("if"), Word::Head("usize"), Word::Tail("MAX"), Word::Number("0")],
@@ -255,13 +319,22 @@ mod tests {
 
         assert_eq!(all("usize::r#MAX"), [Word::Head("usize"), Word::Tail("MAX")]);
         assert_eq!(all("x.r#MAX"), [Word::Head("x"), Word::Tail("MAX")]);
-        assert_eq!(all("Vec::<MAX>::new()"), [Word::Head("Vec"), Word::Head("MAX"), Word::Tail("new")]);
+        assert_eq!(
+            all("Vec::<MAX>::new()"),
+            [Word::Head("Vec"), Word::Head("MAX"), Word::Tail("new")]
+        );
         assert_eq!(all("x.foo::<N>()"), [Word::Head("x"), Word::Tail("foo"), Word::Head("N")]);
-        assert_eq!(all("foo::<{ N + 1 }>()"), [Word::Head("foo"), Word::Head("N"), Word::Number("1")]);
+        assert_eq!(
+            all("foo::<{ N + 1 }>()"),
+            [Word::Head("foo"), Word::Head("N"), Word::Number("1")]
+        );
         assert_eq!(all("usize::/* c */MAX"), [Word::Head("usize"), Word::Tail("MAX")]);
         assert_eq!(all("x . /* c */ MAX"), [Word::Head("x"), Word::Tail("MAX")]);
         assert_eq!(all("a:/* c */:N"), [Word::Head("a"), Word::Head("N")]);
-        assert_eq!(all("0..=usize::MAX"), [Word::Number("0"), Word::Head("usize"), Word::Tail("MAX")]);
+        assert_eq!(
+            all("0..=usize::MAX"),
+            [Word::Number("0"), Word::Head("usize"), Word::Tail("MAX")]
+        );
         assert_eq!(all("1..MAX"), [Word::Number("1"), Word::Head("MAX")]);
         assert_eq!(all("self::MAX"), [Word::Head("self"), Word::Tail("MAX")]);
         assert_eq!(all("crate::MAX"), [Word::Head("crate"), Word::Tail("MAX")]);
@@ -273,10 +346,22 @@ mod tests {
         assert_eq!(named(ed, "usize::r#MAX", &max_param), Named { self_ty: false, param: false });
         assert_eq!(named(ed, "r#MAX", &max_param), Named { self_ty: false, param: true });
         assert_eq!(named(ed, "Self::MAX", &max_param), Named { self_ty: true, param: false });
-        assert_eq!(named(ed, "<Self as Tr>::MAX", &max_param), Named { self_ty: true, param: false });
-        assert_eq!(named(ed, "Vec::<MAX>::new()", &max_param), Named { self_ty: false, param: true });
-        assert_eq!(named(ed, "{ let x = 1; usize::MAX }", &max_param), Named { self_ty: false, param: false });
-        assert_eq!(named(ed, "{ const A: usize = 1; A + MAX }", &max_param), Named { self_ty: false, param: true });
+        assert_eq!(
+            named(ed, "<Self as Tr>::MAX", &max_param),
+            Named { self_ty: true, param: false }
+        );
+        assert_eq!(
+            named(ed, "Vec::<MAX>::new()", &max_param),
+            Named { self_ty: false, param: true }
+        );
+        assert_eq!(
+            named(ed, "{ let x = 1; usize::MAX }", &max_param),
+            Named { self_ty: false, param: false }
+        );
+        assert_eq!(
+            named(ed, "{ const A: usize = 1; A + MAX }", &max_param),
+            Named { self_ty: false, param: true }
+        );
 
         assert!(self_typed(ed, r#""1".len()"#));
         assert!(self_typed(ed, "usize::MAX"));
@@ -293,8 +378,16 @@ mod tests {
         let w_param = [(Name::of("W"), 0u32)];
         let zerocopy_expr = "crate::cryptocorrosion_derive_traits!(@struct_padding_check #[repr(transparent)] ([W; 4]))";
         let (outside, inside) = named_by_macro(ed, zerocopy_expr, &w_param);
-        assert_eq!(outside, Named { self_ty: false, param: false }, "W only appears inside macro args");
-        assert_eq!(inside, Named { self_ty: false, param: true }, "W is detected inside macro args");
+        assert_eq!(
+            outside,
+            Named { self_ty: false, param: false },
+            "W only appears inside macro args"
+        );
+        assert_eq!(
+            inside,
+            Named { self_ty: false, param: true },
+            "W is detected inside macro args"
+        );
         assert_eq!(named(ed, zerocopy_expr, &w_param), Named { self_ty: false, param: true });
 
         let direct_and_macro = "crate::pick!(0) + core::mem::size_of::<W>()";

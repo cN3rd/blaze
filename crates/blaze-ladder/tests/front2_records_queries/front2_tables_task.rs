@@ -6,18 +6,22 @@
 //! The program: a trait with two impls, a generic fn, a closure called in place, an `impl Fn`
 //! return, and two type errors (E0308).
 
-
 use crate::test_assert::Must;
 use std::collections::HashMap;
 
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
 use blaze_engine::{CellId, Made, Phase, Planned, SVec, Stage, Task};
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
-use blaze_ladder::front2::buckets::{ImplShelf, ImplShelfOpts, ImplTables, ShelfError, ShelfSource, ShelvedTwice, TableSet, check_framed, framed, impl_tables_name, impl_tables_task, write_impl_tables};
+use blaze_ladder::front2::buckets::{
+    ImplShelf, ImplShelfOpts, ImplTables, ShelfError, ShelfSource, ShelvedTwice, TableSet,
+    check_framed, framed, impl_tables_name, impl_tables_task, write_impl_tables,
+};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::tables::recorder::Recorder;
-use blaze_ladder::front2::tables::task::{BodyFrame, BodyOut, Facts, Make, MakeRefused, check_body, verdict_bytes};
+use blaze_ladder::front2::tables::task::{
+    BodyFrame, BodyOut, Facts, Make, MakeRefused, check_body, verdict_bytes,
+};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::names::Written;
@@ -171,12 +175,20 @@ fn a() -> std::alloc::Global {
     std::alloc::Global
 }
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+) -> CrateInput<'static> {
     CrateInput {
         name,
         key: CrateItemKey(ContentId::of("blaze-ladder tables task crate", name.as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: false,
+        },
         root,
         shown_from: "/",
         features: &[],
@@ -205,7 +217,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -221,17 +237,51 @@ fn kept() -> &'static Kept {
 }
 
 fn kept_with_app(app: &'static str) -> &'static Kept {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let crates = [input("app", "/app/lib.rs", &[("core", CORE_AT)]), input("core", "/core/lib.rs", &[])];
-    let sysroot = Sysroot { core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))), ..Sysroot::default() };
-    let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(&crates, sysroot, &Texts(app), &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"))));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let crates =
+        [input("app", "/app/lib.rs", &[("core", CORE_AT)]), input("core", "/core/lib.rs", &[])];
+    let sysroot = Sysroot {
+        core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))),
+        ..Sysroot::default()
+    };
+    let names: &'static Names<'static> = Box::leak(Box::new(
+        resolve_crates(&crates, sysroot, &Texts(app), &Serial, scope_storage)
+            .unwrap_or_else(|e| panic!("resolve_crates: {e}")),
+    ));
     a();
-    let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), keys: Vec::new(), crate_names: Vec::new() };
+    let mut kept = Kept {
+        names: Vec::new(),
+        items: Vec::new(),
+        files: Vec::new(),
+        expansions: Vec::new(),
+        keys: Vec::new(),
+        crate_names: Vec::new(),
+    };
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.names.push(aligned(
+            &names_record::encode(c)
+                .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode(c)
+                .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), f.text)).collect());
-        kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, &*Box::leak(m.text.to_string().into_boxed_str())))).collect());
+        kept.expansions.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| {
+                    e.made.map(|m| (*call, &*Box::leak(m.text.to_string().into_boxed_str())))
+                })
+                .collect(),
+        );
         kept.keys.push(c.key);
         kept.crate_names.push(c.name);
     }
@@ -241,9 +291,19 @@ fn kept_with_app(app: &'static str) -> &'static Kept {
 /// One worker's reader over the shared bytes (`Records` opens lazily: never shared).
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
     a();
-    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
-    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
+    std::boxed::Box::leak(std::boxed::Box::new(
+        blaze_ladder::front2::locals::LocalSources::default(),
+    ));
+    let log: &'static Log<'static> =
+        Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
+    Box::leak(Box::new(Records::new(
+        Vec::leak(kept.keys.clone()),
+        kept,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )))
 }
 
 /// Every crate's impl tables (lane BK's E3), written from the reader's rows.
@@ -252,16 +312,25 @@ fn impl_tables(records: &'static Records<'static>) -> &'static TableSet<'static>
     let mut tables = TableSet::new();
     for krate in [APP_AT, CORE_AT] {
         let mut rows = Vec::new();
-        assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)), "crate {krate} has impl rows");
-        tables.put(write_impl_tables(records, krate, &rows).unwrap_or_else(|e| panic!("crate {krate}'s impl tables: {e}")));
+        assert!(
+            NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)),
+            "crate {krate} has impl rows"
+        );
+        tables.put(
+            write_impl_tables(records, krate, &rows)
+                .unwrap_or_else(|e| panic!("crate {krate}'s impl tables: {e}")),
+        );
     }
     Box::leak(Box::new(tables))
 }
 
 /// The program's bodies, by their item keys (a member by its own key), in key order.
 fn bodies(records: &'static Records<'static>) -> Vec<(ItemKey, BodyRef<'static>)> {
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let world = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let world = ProjectWorld::from_records(records, frame, LANG)
+        .unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mut out = Vec::new();
     for (body, _) in world.bodies().iter() {
         let key = match *body {
@@ -283,7 +352,12 @@ fn bodies(records: &'static Records<'static>) -> Vec<(ItemKey, BodyRef<'static>)
 }
 
 fn task_of(key: ItemKey) -> Task {
-    let planned = Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) };
+    let planned = Planned {
+        name: Name::new(Kind::BodyCheck, key.0),
+        phase: Phase::new(Stage::Bodies, 0),
+        source: ABSENT,
+        file: Name::new(Kind::FileItems, ABSENT),
+    };
     Task { planned, key: Key(ABSENT) }
 }
 
@@ -304,21 +378,44 @@ impl<'a> Make<'a> for MapMake {
 }
 
 /// One body task over `records`.
-fn run(records: &'static Records<'static>, impls: Option<&'static TableSet<'static>>, key: ItemKey, frame: &BodyFrame<'static>, make: &dyn Make<'static>) -> BodyOut {
+fn run(
+    records: &'static Records<'static>,
+    impls: Option<&'static TableSet<'static>>,
+    key: ItemKey,
+    frame: &BodyFrame<'static>,
+    make: &dyn Make<'static>,
+) -> BodyOut {
     a();
     let unused = Recorder::new();
     let tables = Tables::new(TablesOpts { records, impls, lang_crates: LANG, reads: &unused });
-    check_body(tables, &task_of(key), frame, make).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
+    check_body(tables, &task_of(key), frame, make)
+        .unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
 }
 
 fn body_frame(plant: Option<NameCell>) -> BodyFrame<'static> {
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    BodyFrame { frame, plant_drop: plant, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None }
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    BodyFrame {
+        frame,
+        plant_drop: plant,
+        cost: None,
+        needs: blaze_ladder::front2::heads::NeedsMet::All,
+        heads: None,
+        sources: None,
+        goals: None,
+        prepared: None,
+        front: None,
+        body_scopes: None,
+    }
 }
 
 /// What two runs are compared by: each body's whole result, by key.
 fn shown(outs: &[(ItemKey, BodyOut)]) -> Vec<String> {
-    let mut lines: Vec<String> = outs.iter().map(|(k, o)| format!("{k:x} {:?} {}", o.done, String::from_utf8_lossy(&o.bytes))).collect();
+    let mut lines: Vec<String> = outs
+        .iter()
+        .map(|(k, o)| format!("{k:x} {:?} {}", o.done, String::from_utf8_lossy(&o.bytes)))
+        .collect();
     lines.sort();
     lines
 }
@@ -333,8 +430,11 @@ fn the_task_answers_as_todays_path() {
     let records = reader(kept);
     let list = bodies(records);
     assert!(list.len() >= 8, "the program's bodies: {list:?}");
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let mut today = ProjectWorld::from_records(records, frame, LANG)
+        .unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let tables = impl_tables(reader(kept));
     let make = MapMake { edited: Vec::new() };
     let mut e0308 = 0;
@@ -346,14 +446,28 @@ fn the_task_answers_as_todays_path() {
         let got = run(records, None, *key, &body_frame(None), &make);
         entries += 1;
         let label = NamesSource::name_of(records, *key).unwrap_or("?");
-        println!("BODY {label}: {} reads, failed {}, findings {}\n{}", got.done.reads.len(), got.done.failed, got.done.findings, String::from_utf8_lossy(&got.bytes));
-        assert_eq!(String::from_utf8_lossy(&got.bytes), String::from_utf8_lossy(&want), "the body `{label}` answers otherwise over the view");
+        println!(
+            "BODY {label}: {} reads, failed {}, findings {}\n{}",
+            got.done.reads.len(),
+            got.done.failed,
+            got.done.findings,
+            String::from_utf8_lossy(&got.bytes)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&got.bytes),
+            String::from_utf8_lossy(&want),
+            "the body `{label}` answers otherwise over the view"
+        );
         if verdict.diagnostics.iter().any(|d| d.code == "E0308") {
             e0308 += 1;
         }
         let over_tables = run(records, Some(tables), *key, &body_frame(None), &make);
         let got_left = without_reads(&over_tables.bytes);
-        assert_eq!(got_left, String::from_utf8_lossy(&want_left), "the body `{label}` answers otherwise over the impl tables");
+        assert_eq!(
+            got_left,
+            String::from_utf8_lossy(&want_left),
+            "the body `{label}` answers otherwise over the impl tables"
+        );
     }
     assert_eq!(e0308, 2, "the two type errors are E0308");
     assert_eq!(entries, list.len(), "entries per result: 1");
@@ -378,8 +492,15 @@ fn order_and_workers_give_equal_bytes() {
     let tables = impl_tables(records);
     let list = bodies(records);
     let make = MapMake { edited: Vec::new() };
-    let forward: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(tables), *k, &body_frame(None), &make))).collect();
-    let reversed: Vec<(ItemKey, BodyOut)> = list.iter().rev().map(|(k, _)| (*k, run(records, Some(tables), *k, &body_frame(None), &make))).collect();
+    let forward: Vec<(ItemKey, BodyOut)> = list
+        .iter()
+        .map(|(k, _)| (*k, run(records, Some(tables), *k, &body_frame(None), &make)))
+        .collect();
+    let reversed: Vec<(ItemKey, BodyOut)> = list
+        .iter()
+        .rev()
+        .map(|(k, _)| (*k, run(records, Some(tables), *k, &body_frame(None), &make)))
+        .collect();
     assert_eq!(shown(&forward), shown(&reversed), "reversed order answers otherwise");
     let keys: Vec<ItemKey> = list.iter().map(|(k, _)| *k).collect();
     // Each worker gives its results as lines (a result lives in its worker's allocator).
@@ -392,7 +513,14 @@ fn order_and_workers_give_equal_bytes() {
                     let records = reader(kept);
                     let tables = impl_tables(records);
                     let make = MapMake { edited: Vec::new() };
-                    let mine: Vec<(ItemKey, BodyOut)> = keys.iter().enumerate().filter(|(i, _)| i % 8 == w).map(|(_, k)| (*k, run(records, Some(tables), *k, &body_frame(None), &make))).collect();
+                    let mine: Vec<(ItemKey, BodyOut)> = keys
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| i % 8 == w)
+                        .map(|(_, k)| {
+                            (*k, run(records, Some(tables), *k, &body_frame(None), &make))
+                        })
+                        .collect();
                     shown(&mine)
                 })
             })
@@ -418,25 +546,49 @@ fn several_runs_read_one_shelf() {
     let list = bodies(records);
     let make = MapMake { edited: Vec::new() };
     let own = impl_tables(records);
-    let want: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(own), *k, &body_frame(None), &make))).collect();
+    let want: Vec<(ItemKey, BodyOut)> = list
+        .iter()
+        .map(|(k, _)| (*k, run(records, Some(own), *k, &body_frame(None), &make)))
+        .collect();
     let mut shelf = ImplShelf::new(ImplShelfOpts {});
     for krate in [APP_AT, CORE_AT] {
         let mut rows = Vec::new();
-        assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)), "crate {krate} has impl rows");
+        assert!(
+            NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)),
+            "crate {krate} has impl rows"
+        );
         let done = impl_tables_task(records, krate, &rows);
         assert!(done.failed.is_none(), "crate {krate}'s tables task failed: {:?}", done.failed);
         let key = NamesSource::crate_key(records, krate).must("the crate's key");
         assert_eq!(done.name, impl_tables_name(key), "the task's name is its crate's");
         let tables = done.records.must("the task's records");
-        shelf.put_framed(key, &framed(&tables)).unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
+        shelf
+            .put_framed(key, &framed(&tables))
+            .unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
         assert!(shelf.holds(key));
-        assert_eq!(shelf.put(key, &tables), Err(ShelvedTwice { krate: key }), "a crate put twice is refused");
+        assert_eq!(
+            shelf.put(key, &tables),
+            Err(ShelvedTwice { krate: key }),
+            "a crate put twice is refused"
+        );
     }
     assert_eq!(shelf.len(), 2);
     // The form's magic (one aligned word), then a length word cut short.
-    assert!(matches!(shelf.put_framed(CrateItemKey(ContentId([7; 32])), b"bzimpl2\0\0\0\0\0\0\0\0\0\x05"), Err(ShelfError::Malformed { .. })), "a cut payload is refused");
+    assert!(
+        matches!(
+            shelf.put_framed(CrateItemKey(ContentId([7; 32])), b"bzimpl2\0\0\0\0\0\0\0\0\0\x05"),
+            Err(ShelfError::Malformed { .. })
+        ),
+        "a cut payload is refused"
+    );
     // The form before the parts were aligned (`bzimpl1`) is another form, refused by its magic.
-    assert!(matches!(shelf.put_framed(CrateItemKey(ContentId([7; 32])), b"bzimpl1\0\0\0\0\0\0\0\0\0"), Err(ShelfError::Malformed { at: 0, .. })), "a form-1 payload is refused by name");
+    assert!(
+        matches!(
+            shelf.put_framed(CrateItemKey(ContentId([7; 32])), b"bzimpl1\0\0\0\0\0\0\0\0\0"),
+            Err(ShelfError::Malformed { at: 0, .. })
+        ),
+        "a form-1 payload is refused by name"
+    );
     let shelf: &'static ImplShelf = Box::leak(Box::new(shelf));
     let keys: Vec<ItemKey> = list.iter().map(|(k, _)| *k).collect();
     let mut eight: Vec<String> = Vec::new();
@@ -446,9 +598,15 @@ fn several_runs_read_one_shelf() {
                 let keys = &keys;
                 s.spawn(move || {
                     let records = reader(kept);
-                    let lent: &'static TableSet<'static> = Box::leak(Box::new(TableSet::lent(shelf)));
+                    let lent: &'static TableSet<'static> =
+                        Box::leak(Box::new(TableSet::lent(shelf)));
                     let make = MapMake { edited: Vec::new() };
-                    let mine: Vec<(ItemKey, BodyOut)> = keys.iter().enumerate().filter(|(i, _)| i % 8 == w).map(|(_, k)| (*k, run(records, Some(lent), *k, &body_frame(None), &make))).collect();
+                    let mine: Vec<(ItemKey, BodyOut)> = keys
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| i % 8 == w)
+                        .map(|(_, k)| (*k, run(records, Some(lent), *k, &body_frame(None), &make)))
+                        .collect();
                     shown(&mine)
                 })
             })
@@ -459,7 +617,11 @@ fn several_runs_read_one_shelf() {
     });
     eight.sort();
     assert_eq!(eight.len(), keys.len(), "entries per result: 1");
-    assert_eq!(shown(&want), eight, "runs over one shelf answer otherwise than one reader's own tables");
+    assert_eq!(
+        shown(&want),
+        eight,
+        "runs over one shelf answer otherwise than one reader's own tables"
+    );
 }
 
 /// The test's [`ShelfSource`]: each crate's framed tables by key, at an address aligned as the
@@ -495,11 +657,19 @@ fn a_paged_shelf_answers_as_the_whole_one() {
     let mut by_key: Vec<(CrateItemKey, &'static [u8])> = Vec::new();
     for krate in [APP_AT, CORE_AT] {
         let mut rows = Vec::new();
-        assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)), "crate {krate} has impl rows");
+        assert!(
+            NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)),
+            "crate {krate} has impl rows"
+        );
         let done = impl_tables_task(records, krate, &rows);
         let tables = done.records.must("the task's records");
         let key = NamesSource::crate_key(records, krate).must("the crate's key");
-        let bytes: &'static [u8] = aligned(&framed(&tables), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
+        let bytes: &'static [u8] = aligned(
+            &framed(&tables),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        );
         check_framed(key, bytes).unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
         // THE CAUSE'S CONTROL (rule 23): the same bytes one byte off an aligned address are
         // refused by name, never handed on to be read in place (where every record's reader
@@ -507,35 +677,73 @@ fn a_paged_shelf_answers_as_the_whole_one() {
         let mut shifted: Vec<u8> = vec![0; bytes.len() + 16];
         let off = if shifted.as_ptr().align_offset(16) == 1 { 2 } else { 1 };
         shifted[off..off + bytes.len()].copy_from_slice(bytes);
-        assert_eq!(check_framed(key, &shifted[off..off + bytes.len()]), Err(ShelfError::Unaligned { krate: key }), "crate {krate}'s tables off an aligned address are refused by their address");
-        whole.put_framed(key, bytes).unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
+        assert_eq!(
+            check_framed(key, &shifted[off..off + bytes.len()]),
+            Err(ShelfError::Unaligned { krate: key }),
+            "crate {krate}'s tables off an aligned address are refused by their address"
+        );
+        whole
+            .put_framed(key, bytes)
+            .unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
         if krate == APP_AT {
-            half.put_framed(key, bytes).unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
+            half.put_framed(key, bytes)
+                .unwrap_or_else(|e| panic!("crate {krate}'s framed tables: {e}"));
         }
         by_key.push((key, bytes));
     }
-    assert!(matches!(check_framed(CrateItemKey(ContentId([7; 32])), b"bzimpl2\0\0\0\0\0\0\0\0\0\x05"), Err(ShelfError::Malformed { .. })), "a cut payload is refused");
+    assert!(
+        matches!(
+            check_framed(CrateItemKey(ContentId([7; 32])), b"bzimpl2\0\0\0\0\0\0\0\0\0\x05"),
+            Err(ShelfError::Malformed { .. })
+        ),
+        "a cut payload is refused"
+    );
     let crates = by_key.len();
     let whole: &'static ImplShelf = Box::leak(Box::new(whole));
     let half: &'static ImplShelf = Box::leak(Box::new(half));
     let empty: &'static ImplShelf = Box::leak(Box::new(ImplShelf::new(ImplShelfOpts {})));
-    let source: &'static Framed = Box::leak(Box::new(Framed { by_key, asks: std::sync::atomic::AtomicUsize::new(0) }));
+    let source: &'static Framed =
+        Box::leak(Box::new(Framed { by_key, asks: std::sync::atomic::AtomicUsize::new(0) }));
     let lent: &'static TableSet<'static> = Box::leak(Box::new(TableSet::lent(whole)));
-    let want: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(lent), *k, &body_frame(None), &make))).collect();
-    for (label, shelf, most) in [("an empty shelf", empty, crates), ("a shelf of one crate", half, crates - 1)] {
+    let want: Vec<(ItemKey, BodyOut)> = list
+        .iter()
+        .map(|(k, _)| (*k, run(records, Some(lent), *k, &body_frame(None), &make)))
+        .collect();
+    for (label, shelf, most) in
+        [("an empty shelf", empty, crates), ("a shelf of one crate", half, crates - 1)]
+    {
         source.asks.store(0, std::sync::atomic::Ordering::Relaxed);
         let paged: &'static TableSet<'static> = Box::leak(Box::new(TableSet::paged(shelf, source)));
-        let got: Vec<(ItemKey, BodyOut)> = list.iter().map(|(k, _)| (*k, run(records, Some(paged), *k, &body_frame(None), &make))).collect();
-        assert_eq!(shown(&got), shown(&want), "over {label} and the source, the bodies answer otherwise than over the whole shelf");
+        let got: Vec<(ItemKey, BodyOut)> = list
+            .iter()
+            .map(|(k, _)| (*k, run(records, Some(paged), *k, &body_frame(None), &make)))
+            .collect();
+        assert_eq!(
+            shown(&got),
+            shown(&want),
+            "over {label} and the source, the bodies answer otherwise than over the whole shelf"
+        );
         let asks = source.asks.load(std::sync::atomic::Ordering::Relaxed);
-        assert!(asks <= most, "over {label}: {asks} asks of the source, more than the {most} crate(s) it alone holds");
+        assert!(
+            asks <= most,
+            "over {label}: {asks} asks of the source, more than the {most} crate(s) it alone holds"
+        );
         // CONTROL: the paged path ran (an empty shelf answers nothing by itself).
-        assert!(shelf.len() == crates || asks >= 1, "over {label}: the source was never asked, so the paged path did not run");
+        assert!(
+            shelf.len() == crates || asks >= 1,
+            "over {label}: the source was never asked, so the paged path did not run"
+        );
     }
-    let nothing: &'static Framed = Box::leak(Box::new(Framed { by_key: Vec::new(), asks: std::sync::atomic::AtomicUsize::new(0) }));
+    let nothing: &'static Framed = Box::leak(Box::new(Framed {
+        by_key: Vec::new(),
+        asks: std::sync::atomic::AtomicUsize::new(0),
+    }));
     let bare: &'static TableSet<'static> = Box::leak(Box::new(TableSet::paged(empty, nothing)));
     let core_key = NamesSource::crate_key(records, CORE_AT).must("the crate's key");
-    assert!(bare.directory(core_key).is_err() && bare.no_impls_of(core_key).is_err(), "CONTROL: a crate no source holds has no tables");
+    assert!(
+        bare.directory(core_key).is_err() && bare.no_impls_of(core_key).is_err(),
+        "CONTROL: a crate no source holds has no tables"
+    );
     assert!(lent.directory(core_key).is_ok(), "the whole shelf holds it");
 }
 
@@ -549,22 +757,45 @@ fn an_edit_dirties_the_body_and_a_dropped_read_is_caught() {
     let records = reader(kept);
     let tables = impl_tables(records);
     let segments = ["Tri"];
-    let tri = NamesSource::walk(records,NamesSource::root_module(records, APP_AT).must("app's root"), Namespace::Types, Written { kind: PathKind::Plain, segments: &segments[..] }).unwrap_or_else(|e| panic!("`Tri`: {e:?}"));
+    let tri = NamesSource::walk(
+        records,
+        NamesSource::root_module(records, APP_AT).must("app's root"),
+        Namespace::Types,
+        Written { kind: PathKind::Plain, segments: &segments[..] },
+    )
+    .unwrap_or_else(|e| panic!("`Tri`: {e:?}"));
     let tri = tri.whole(1).must("`Tri` names an item").key;
     let segments = ["wrong_one"];
-    let body = NamesSource::walk(records, NamesSource::root_module(records, APP_AT).must("app's root"), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments[..] }).unwrap_or_else(|e| panic!("`wrong_one`: {e:?}"));
+    let body = NamesSource::walk(
+        records,
+        NamesSource::root_module(records, APP_AT).must("app's root"),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &segments[..] },
+    )
+    .unwrap_or_else(|e| panic!("`wrong_one`: {e:?}"));
     let body = body.whole(1).must("`wrong_one` names a fn").key;
     let cell = NameCell::Item { key: tri };
 
-    let before = run(records, Some(tables), body, &body_frame(None), &MapMake { edited: Vec::new() });
+    let before =
+        run(records, Some(tables), body, &body_frame(None), &MapMake { edited: Vec::new() });
     let read = before.done.reads.iter().find(|(id, _)| id.cell.0 == cell.key()).map(|(id, _)| *id);
-    let read = read.unwrap_or_else(|| panic!("`wrong_one` did not read `Tri`'s cell; its reads: {:?}", before.reads));
+    let read = read.unwrap_or_else(|| {
+        panic!("`wrong_one` did not read `Tri`'s cell; its reads: {:?}", before.reads)
+    });
     let edit = MapMake { edited: vec![read] };
     assert!(dirtied(&before, &edit), "an edit of `Tri`'s cell leaves `wrong_one` standing");
 
-    let planted = run(records, Some(tables), body, &body_frame(Some(cell)), &MapMake { edited: Vec::new() });
-    assert!(!dirtied(&planted, &edit), "CONTROL: the planted dropped read must leave the body standing under the edit");
-    assert_eq!(planted.bytes.as_slice(), before.bytes.as_slice(), "the planted bug changes only the read list");
+    let planted =
+        run(records, Some(tables), body, &body_frame(Some(cell)), &MapMake { edited: Vec::new() });
+    assert!(
+        !dirtied(&planted, &edit),
+        "CONTROL: the planted dropped read must leave the body standing under the edit"
+    );
+    assert_eq!(
+        planted.bytes.as_slice(),
+        before.bytes.as_slice(),
+        "the planted bug changes only the read list"
+    );
 }
 
 // Use the writer's real impl definitions in both revisions. Holding every other table
@@ -577,7 +808,9 @@ impl<'a> Make<'a> for AppImpls {
             return Ok(ABSENT);
         }
         let defs = &self.0.defines;
-        Ok(defs.binary_search_by_key(&want.cell.0, |(cell, _)| *cell).map_or(ABSENT, |at| defs[at].1))
+        Ok(defs
+            .binary_search_by_key(&want.cell.0, |(cell, _)| *cell)
+            .map_or(ABSENT, |at| defs[at].1))
     }
 }
 
@@ -592,14 +825,19 @@ fn side_revision(source: &'static str) -> (AppImpls, CellId, BodyOut) {
     let item = |ns, name: &str| {
         let segments = [name];
         NamesSource::walk(records, root, ns, Written { kind: PathKind::Plain, segments: &segments })
-            .must("a fixture path").whole(1).must("a fixture item").key
+            .must("a fixture path")
+            .whole(1)
+            .must("a fixture item")
+            .key
     };
-    let app = tables.of(NamesSource::crate_key(records, APP_AT).must("app's key")).must("app's impls");
+    let app =
+        tables.of(NamesSource::crate_key(records, APP_AT).must("app's key")).must("app's impls");
     let shape = SelfShape::new(Shape::Def(item(Namespace::Types, "Tri"))).must("nominal self type");
     let bucket = BucketKey::Trait { trait_: item(Namespace::Types, "Shape"), shape };
     let read = CellId { of: impl_tables_name(app.krate), cell: Cell(bucket_cell(bucket.hash())) };
     let make = AppImpls(app);
-    let body = run(records, Some(tables), item(Namespace::Values, "side"), &body_frame(None), &make);
+    let body =
+        run(records, Some(tables), item(Namespace::Values, "side"), &body_frame(None), &make);
     (make, read, body)
 }
 
@@ -616,20 +854,45 @@ pub struct Sq;
 impl Shape for Sq { fn sides(&self) -> u32 { 4 } }
 pub fn side(t: &Tri) -> u32 { t.sides() }
 ";
-    let edited = Box::leak(format!("{SOURCE}impl Shape for Tri {{ fn sides(&self) -> u32 {{ 3 }} }}\n").into_boxed_str());
+    let edited = Box::leak(
+        format!("{SOURCE}impl Shape for Tri {{ fn sides(&self) -> u32 {{ 3 }} }}\n")
+            .into_boxed_str(),
+    );
 
     let (old_defs, cell, mut before) = side_revision(SOURCE);
     let (new_defs, edited_cell, after) = side_revision(edited);
     assert_eq!(cell, edited_cell, "adding an impl preserves the identity of its bucket");
-    assert!(before.said.iter().any(|s| matches!(s.what, SaidWhat::Type { code: "E0599" })), "Tri has no sides method: {:?}", before.said);
-    assert!(after.said.is_empty(), "Tri implements Shape and its sides method returns u32: {:?}", after.said);
-    assert!(before.done.reads.contains(&(cell, ABSENT)), "a missing impl is a read of its absent bucket");
-    assert!(after.done.reads.iter().any(|(id, digest)| *id == cell && *digest != ABSENT), "the added impl defines the bucket");
+    assert!(
+        before.said.iter().any(|s| matches!(s.what, SaidWhat::Type { code: "E0599" })),
+        "Tri has no sides method: {:?}",
+        before.said
+    );
+    assert!(
+        after.said.is_empty(),
+        "Tri implements Shape and its sides method returns u32: {:?}",
+        after.said
+    );
+    assert!(
+        before.done.reads.contains(&(cell, ABSENT)),
+        "a missing impl is a read of its absent bucket"
+    );
+    assert!(
+        after.done.reads.iter().any(|(id, digest)| *id == cell && *digest != ABSENT),
+        "the added impl defines the bucket"
+    );
     assert!(!dirtied(&before, &old_defs), "the original definitions validate the read list");
-    assert!(dirtied(&before, &new_defs), "the new impl must invalidate the missing-method diagnostic");
+    assert!(
+        dirtied(&before, &new_defs),
+        "the new impl must invalidate the missing-method diagnostic"
+    );
     before.done.reads.retain(|(id, _)| *id != cell);
-    assert!(!dirtied(&before, &new_defs), "CONTROL: dropping the negative read accepts the stale E0599");
-    println!("adding Shape for Tri rechecks side: E0599 becomes clean; dropping the negative read leaves E0599 stale");
+    assert!(
+        !dirtied(&before, &new_defs),
+        "CONTROL: dropping the negative read accepts the stale E0599"
+    );
+    println!(
+        "adding Shape for Tri rechecks side: E0599 becomes clean; dropping the negative read leaves E0599 stale"
+    );
 }
 
 #[test]
@@ -648,31 +911,66 @@ pub fn side(t: &Tri) -> u32 { t.sides() }
     let (new_defs, edited_exact, after) = side_revision(edited);
     assert_eq!(before.done.name, after.done.name, "the edit preserves the body");
     assert_eq!(exact, edited_exact);
-    assert_eq!(NoImplsOfView::read(&old_defs.0.records.no_impls_of).must("original filter").unread(), (0, 0));
-    assert_eq!(NoImplsOfView::read(&new_defs.0.records.no_impls_of).must("edited filter").unread(), (1, 0));
-    assert!(!before.done.failed && before.said.iter().any(|s| matches!(s.what, SaidWhat::Type { code: "E0599" })), "Tri has no sides method: {:?}", before.said);
+    assert_eq!(
+        NoImplsOfView::read(&old_defs.0.records.no_impls_of).must("original filter").unread(),
+        (0, 0)
+    );
+    assert_eq!(
+        NoImplsOfView::read(&new_defs.0.records.no_impls_of).must("edited filter").unread(),
+        (1, 0)
+    );
+    assert!(
+        !before.done.failed
+            && before.said.iter().any(|s| matches!(s.what, SaidWhat::Type { code: "E0599" })),
+        "Tri has no sides method: {:?}",
+        before.said
+    );
     // The gap is said by its words (said.rs `gap_words`: the gap's `Display`, rule 19), never by
     // its `Debug` name: "(unread as written)" is what `Gap::UnreadImpl` alone prints
     // (world_items.rs), so this names the same gap the variant's name did.
     assert!(
-        after.done.failed && after.said.iter().any(|s| matches!(s.what, SaidWhat::NotChecked { .. }) && s.words.contains("(unread as written)") && s.words.contains("`gone::Gone`")),
+        after.done.failed
+            && after.said.iter().any(|s| matches!(s.what, SaidWhat::NotChecked { .. })
+                && s.words.contains("(unread as written)")
+                && s.words.contains("`gone::Gone`")),
         "resolving sides depends on the unread impl for Tri: {:?}",
         after.said
     );
-    assert!(!before.done.reads.iter().any(|(id, _)| *id == exact), "the rejected trait lookup stopped before its shaped bucket");
-    assert!(after.done.reads.contains(&(exact, ABSENT)), "the filter now admits Shape but its named bucket is still empty");
+    assert!(
+        !before.done.reads.iter().any(|(id, _)| *id == exact),
+        "the rejected trait lookup stopped before its shaped bucket"
+    );
+    assert!(
+        after.done.reads.contains(&(exact, ABSENT)),
+        "the filter now admits Shape but its named bucket is still empty"
+    );
     assert!(!dirtied(&before, &old_defs));
-    assert!(dirtied(&before, &new_defs), "the first unread impl must invalidate the completed verdict");
-    assert!(dirtied(&after, &old_defs), "removing the last unread impl must invalidate the incomplete verdict");
+    assert!(
+        dirtied(&before, &new_defs),
+        "the first unread impl must invalidate the completed verdict"
+    );
+    assert!(
+        dirtied(&after, &old_defs),
+        "removing the last unread impl must invalidate the incomplete verdict"
+    );
     // Discover the changed dependency from the two real read lists, without teaching the
     // fixture the writer's cell name. The old named-trait-only scheme fails above.
-    let mut changed = before.done.reads.iter().filter(|(id, saw)| *saw == ABSENT && after.done.reads.contains(&(*id, TRAIT_HELD)));
+    let mut changed = before
+        .done
+        .reads
+        .iter()
+        .filter(|(id, saw)| *saw == ABSENT && after.done.reads.contains(&(*id, TRAIT_HELD)));
     let &(guard, _) = changed.next().must("the crate's missing unread-impl flag became present");
     assert_eq!(guard.of, exact.of);
     assert_eq!(changed.next(), None);
     before.done.reads.retain(|(id, _)| *id != guard);
-    assert!(!dirtied(&before, &new_defs), "CONTROL: without the unread-impl cell, the stale E0599 stands");
-    println!("first unread impl for Tri rechecks side: E0599 becomes an unread-impl gap; dropping the crate flag leaves E0599 stale");
+    assert!(
+        !dirtied(&before, &new_defs),
+        "CONTROL: without the unread-impl cell, the stale E0599 stands"
+    );
+    println!(
+        "first unread impl for Tri rechecks side: E0599 becomes an unread-impl gap; dropping the crate flag leaves E0599 stale"
+    );
 }
 
 /// A FACT'S CELL IS THE CELL THAT HOLDS IT, READ WHOLE. `go` calls one constructor of `Light`:
@@ -690,24 +988,59 @@ fn a_fact_reads_the_cell_that_holds_it() {
     let root = NamesSource::root_module(records, APP_AT).must("app's root");
     let item = |ns: Namespace, name: &str| -> ItemKey {
         let segments = [name];
-        let found = NamesSource::walk(records, root, ns, Written { kind: PathKind::Plain, segments: &segments[..] }).unwrap_or_else(|e| panic!("`{name}`: {e:?}"));
+        let found = NamesSource::walk(
+            records,
+            root,
+            ns,
+            Written { kind: PathKind::Plain, segments: &segments[..] },
+        )
+        .unwrap_or_else(|e| panic!("`{name}`: {e:?}"));
         found.whole(1).unwrap_or_else(|| panic!("`{name}` names an item")).key
     };
     // `pick_longer` calls `longer<'a, 'b: 'a>` and reads `longer`'s head cell (its frozen
     // meaning holds the lifetime bounds, lane FK's `a_lifetime_bound_alone_moves_the_head`),
     // so dropping only `'b: 'a` dirties it. (Lane VB's open find was the fixture's: it named
     // two fns `pick`, and the walk found the generic one, which calls `clone`, not `longer`.)
-    for (body, holder, ns) in [("go", "Light", Namespace::Types), ("sides_of", "Shape", Namespace::Types), ("pick_longer", "longer", Namespace::Values)] {
-        let out = run(records, Some(tables), item(Namespace::Values, body), &body_frame(None), &MapMake { edited: Vec::new() });
-        let want = CellId { of: signature_name(checker_of(item(ns, holder)).0.to_be_bytes()), cell: blaze_drive::cells::Cell([0; 16]) };
-        assert!(out.done.reads.iter().any(|(id, _)| *id == want), "`{body}` does not read `{holder}`'s head cell {want:?}; its head reads: {:?}", out.done.reads.iter().filter(|(id, _)| id.of.kind == Kind::Signature).collect::<Vec<_>>());
-        assert!(dirtied(&out, &MapMake { edited: vec![want] }), "an edit of `{holder}`'s head leaves `{body}` standing");
+    for (body, holder, ns) in [
+        ("go", "Light", Namespace::Types),
+        ("sides_of", "Shape", Namespace::Types),
+        ("pick_longer", "longer", Namespace::Values),
+    ] {
+        let out = run(
+            records,
+            Some(tables),
+            item(Namespace::Values, body),
+            &body_frame(None),
+            &MapMake { edited: Vec::new() },
+        );
+        let want = CellId {
+            of: signature_name(checker_of(item(ns, holder)).0.to_be_bytes()),
+            cell: blaze_drive::cells::Cell([0; 16]),
+        };
+        assert!(
+            out.done.reads.iter().any(|(id, _)| *id == want),
+            "`{body}` does not read `{holder}`'s head cell {want:?}; its head reads: {:?}",
+            out.done
+                .reads
+                .iter()
+                .filter(|(id, _)| id.of.kind == Kind::Signature)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            dirtied(&out, &MapMake { edited: vec![want] }),
+            "an edit of `{holder}`'s head leaves `{body}` standing"
+        );
     }
     // ONE PART: every head read of every body is its cell's part 0.
     for (key, _) in bodies(records) {
-        let out = run(records, Some(tables), key, &body_frame(None), &MapMake { edited: Vec::new() });
+        let out =
+            run(records, Some(tables), key, &body_frame(None), &MapMake { edited: Vec::new() });
         for (id, _) in out.done.reads.iter().filter(|(id, _)| id.of.kind == Kind::Signature) {
-            assert_eq!(id.cell.0, [0; 16], "{key:x} reads part {:?} of {:?}: a head cell is read whole", id.cell, id.of);
+            assert_eq!(
+                id.cell.0, [0; 16],
+                "{key:x} reads part {:?} of {:?}: a head cell is read whole",
+                id.cell, id.of
+            );
         }
     }
 }
@@ -724,15 +1057,38 @@ fn the_result_carries_the_verdicts_lines() {
     let root = NamesSource::root_module(records, APP_AT).must("app's root");
     let item = |name: &str| -> ItemKey {
         let segments = [name];
-        let found = NamesSource::walk(records, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &segments[..] }).unwrap_or_else(|e| panic!("`{name}`: {e:?}"));
+        let found = NamesSource::walk(
+            records,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &segments[..] },
+        )
+        .unwrap_or_else(|e| panic!("`{name}`: {e:?}"));
         found.whole(1).unwrap_or_else(|| panic!("`{name}` names an item")).key
     };
-    let wrong = run(records, Some(tables), item("wrong_one"), &body_frame(None), &MapMake { edited: Vec::new() });
+    let wrong = run(
+        records,
+        Some(tables),
+        item("wrong_one"),
+        &body_frame(None),
+        &MapMake { edited: Vec::new() },
+    );
     assert!(wrong.done.findings > 0, "`wrong_one` has findings");
-    assert_eq!(wrong.said.len(), usize::try_from(wrong.done.findings).must("wrong.done.findings fits usize"), "one line a finding: {:?}", wrong.said);
+    assert_eq!(
+        wrong.said.len(),
+        usize::try_from(wrong.done.findings).must("wrong.done.findings fits usize"),
+        "one line a finding: {:?}",
+        wrong.said
+    );
     let first = wrong.said.first().must("a line");
-    assert!(matches!(first.what, SaidWhat::Type { .. }) && first.end > first.start && !first.words.is_empty(), "a type error with its range and words: {first:?}");
-    let clean = run(records, Some(tables), item("go"), &body_frame(None), &MapMake { edited: Vec::new() });
+    assert!(
+        matches!(first.what, SaidWhat::Type { .. })
+            && first.end > first.start
+            && !first.words.is_empty(),
+        "a type error with its range and words: {first:?}"
+    );
+    let clean =
+        run(records, Some(tables), item("go"), &body_frame(None), &MapMake { edited: Vec::new() });
     assert!(clean.said.is_empty(), "a clean body says nothing: {:?}", clean.said);
 }
 
@@ -749,20 +1105,34 @@ fn every_head_the_check_touches_is_read() {
     let mut held = 0usize;
     let mut missing: Vec<String> = Vec::new();
     for (key, body) in bodies(records) {
-        let out = run(records, Some(tables), key, &body_frame(None), &MapMake { edited: Vec::new() });
+        let out =
+            run(records, Some(tables), key, &body_frame(None), &MapMake { edited: Vec::new() });
         held += out.held.len();
         // The program's crate's heads (its checker keys share the body's first 8 bytes): a
         // `core` head the store holds is made as a NEED of another head (the `Sized` chain a
         // trait's head needs), which no check reads; whether a head's cell covers its needs is
         // the head's own read list (tables/head.rs), not the body's.
         let krate = u128::from(u64::from_be_bytes(key.0.0[..8].try_into().must("8 bytes")));
-        let lost: Vec<_> = out.held.iter().filter(|(h, k)| k >> 64 == krate && !out.reads.contains(h)).map(|(_, k)| format!("{k:032x}")).collect();
+        let lost: Vec<_> = out
+            .held
+            .iter()
+            .filter(|(h, k)| k >> 64 == krate && !out.reads.contains(h))
+            .map(|(_, k)| format!("{k:032x}"))
+            .collect();
         if !lost.is_empty() {
-            missing.push(format!("body {key:x} ({body:?}): held, not read {lost:?}; its verdict {}", String::from_utf8_lossy(&out.bytes)));
+            missing.push(format!(
+                "body {key:x} ({body:?}): held, not read {lost:?}; its verdict {}",
+                String::from_utf8_lossy(&out.bytes)
+            ));
         }
     }
     assert!(held > 0, "CONTROL: the fixture's bodies hold heads (the instrument saw none)");
-    assert!(missing.is_empty(), "{} bodies hold heads they do not read:\n{}", missing.len(), missing.join("\n"));
+    assert!(
+        missing.is_empty(),
+        "{} bodies hold heads they do not read:\n{}",
+        missing.len(),
+        missing.join("\n")
+    );
 }
 
 /// Whether a result's row is not today's under `edit`: a read whose digest moved.

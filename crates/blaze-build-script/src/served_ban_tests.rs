@@ -14,7 +14,10 @@ fn dependency_mounts_cannot_alias_the_served_root() {
         let producers = [Producer { links, seen: SeenRoot::Package, out_dir }];
         let deps = [DepMetadata { links, key: "include", value }];
         for sight in [Sight::Wasm, Sight::Native { root: "/deps" }] {
-            assert!(matches!(plan_seen(sight, &producers, &deps), Err(DepPathError::Outside { .. })));
+            assert!(matches!(
+                plan_seen(sight, &producers, &deps),
+                Err(DepPathError::Outside { .. })
+            ));
         }
     }
 }

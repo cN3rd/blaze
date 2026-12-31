@@ -3,8 +3,8 @@
 //! marked code, each a template whose `{0}`, `{1}` .. are the finding's arguments. A finding
 //! carries its rule and arguments as data; the words are chosen here and nowhere else.
 
-use std::string::String;
 use core::fmt::Write;
+use std::string::String;
 
 use crate::Severity;
 
@@ -85,7 +85,12 @@ impl Kind {
             Kind::Error | Kind::Failure => Severity::Error,
             Kind::Warning => Severity::Warning,
             Kind::Borrows if policy.borrows_are_errors => Severity::Error,
-            Kind::Unchecked | Kind::Grouped | Kind::BorrowsUnchecked | Kind::Borrows | Kind::Waited | Kind::Told => Severity::Note,
+            Kind::Unchecked
+            | Kind::Grouped
+            | Kind::BorrowsUnchecked
+            | Kind::Borrows
+            | Kind::Waited
+            | Kind::Told => Severity::Note,
         }
     }
 }
@@ -734,7 +739,11 @@ pub fn help_words(out: &mut String, kind: HelpKind, args: &[&str]) -> Result<(),
 }
 
 /// [`help_words`] for a caller-supplied text sink.
-pub(crate) fn help_words_into(out: &mut impl Write, kind: HelpKind, args: &[&str]) -> Result<(), WordsError> {
+pub(crate) fn help_words_into(
+    out: &mut impl Write,
+    kind: HelpKind,
+    args: &[&str],
+) -> Result<(), WordsError> {
     let Some(w) = HELPS.iter().find(|w| w.kind == kind) else {
         return Err(WordsError::Arguments { name: "help", given: args.len(), takes: 0 });
     };
@@ -763,10 +772,16 @@ impl core::fmt::Display for WordsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
             WordsError::NoWording { area, number } => {
-                write!(f, "blaze_report::frame::words: rule {number} of {area:?} has no wording in WORDINGS")
+                write!(
+                    f,
+                    "blaze_report::frame::words: rule {number} of {area:?} has no wording in WORDINGS"
+                )
             }
             WordsError::Arguments { name, given, takes } => {
-                write!(f, "blaze_report::frame::words: rule {name} takes {takes} arguments and was given {given}")
+                write!(
+                    f,
+                    "blaze_report::frame::words: rule {name} takes {takes} arguments and was given {given}"
+                )
             }
         }
     }
@@ -796,7 +811,11 @@ pub fn say_into(
 ) -> Result<&'static str, WordsError> {
     let wording = wording(area, number).ok_or(WordsError::NoWording { area, number })?;
     if args.len() != usize::from(wording.args) {
-        return Err(WordsError::Arguments { name: wording.name, given: args.len(), takes: wording.args });
+        return Err(WordsError::Arguments {
+            name: wording.name,
+            given: args.len(),
+            takes: wording.args,
+        });
     }
     fill(headline, wording.headline, args);
     fill(label, wording.label, args);
@@ -841,13 +860,23 @@ pub fn fill(out: &mut impl Write, template: &str, args: &[&str]) {
 
 /// [`fill`] over typed arguments into any writer: a [`Arg::Count`] is drawn in decimal, a
 /// `{code:n}` set in backticks. The one filler of a finding's words ([`crate::finding`]).
-pub fn fill_args(out: &mut dyn core::fmt::Write, template: &str, args: &[Arg<'_>]) -> core::fmt::Result {
-    fill_with(out, template, args.len(), &mut |n: usize, out: &mut dyn core::fmt::Write| {
-        match *args.get(n).ok_or(core::fmt::Error)? {
+pub fn fill_args(
+    out: &mut dyn core::fmt::Write,
+    template: &str,
+    args: &[Arg<'_>],
+) -> core::fmt::Result {
+    fill_with(
+        out,
+        template,
+        args.len(),
+        &mut |n: usize, out: &mut dyn core::fmt::Write| match *args
+            .get(n)
+            .ok_or(core::fmt::Error)?
+        {
             Arg::Text(text) => out.write_str(text),
             Arg::Count(count) => write!(out, "{count}"),
-        }
-    })
+        },
+    )
 }
 
 /// [`fill_args`] with each of the `args` arguments written by `arg` (its number, the writer):

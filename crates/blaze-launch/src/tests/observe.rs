@@ -81,7 +81,11 @@ fn stub_at(slot: Slot) -> u64 {
 enum Thread {
     Idle,
     /// Loaded the slot word; if it was a stub, may have loaded the body word too.
-    InCall { slot: Slot, word: Slotword, body: Option<u64> },
+    InCall {
+        slot: Slot,
+        word: Slotword,
+        body: Option<u64>,
+    },
 }
 
 struct Sim {
@@ -142,7 +146,9 @@ impl Sim {
     fn apply_one(&mut self) {
         if let Some(write) = self.pending.pop_front() {
             match write {
-                ObserveWrite::Body { slot, body } => self.bodyword[crate::index(slot.0)] = Some(body),
+                ObserveWrite::Body { slot, body } => {
+                    self.bodyword[crate::index(slot.0)] = Some(body)
+                }
                 ObserveWrite::Slot { slot, to } => self.word[crate::index(slot.0)] = to,
             }
         }
@@ -239,7 +245,10 @@ impl Sim {
         if !published.contains(&reached) {
             return Err(found(
                 Broke::Wrong,
-                format!("thread {thread} reached {reached} in slot {}, never published for it", slot.0),
+                format!(
+                    "thread {thread} reached {reached} in slot {}, never published for it",
+                    slot.0
+                ),
             ));
         }
         Ok(())
@@ -269,7 +278,10 @@ impl Sim {
                         ),
                     ));
                 }
-                if !any_observed && self.bodyword[s] == self.fast[s] && Some(opt_addr) != self.fast[s] {
+                if !any_observed
+                    && self.bodyword[s] == self.fast[s]
+                    && Some(opt_addr) != self.fast[s]
+                {
                     return Err(found(
                         Broke::StuckDeopt,
                         format!(
@@ -283,7 +295,10 @@ impl Sim {
             if self.bodyword[s] != Some(expected) {
                 return Err(found(
                     Broke::Stale,
-                    format!("slot {slot}'s body word is {:?}, not the expected body {expected}", self.bodyword[s]),
+                    format!(
+                        "slot {slot}'s body word is {:?}, not the expected body {expected}",
+                        self.bodyword[s]
+                    ),
                 ));
             }
             match self.observed[s] {
@@ -292,7 +307,10 @@ impl Sim {
                     if !matches!(self.word[s], Slotword::Stub { .. }) {
                         return Err(found(
                             Broke::Lost,
-                            format!("slot {slot} is observed but its word names {:?}, not a stub", self.word[s]),
+                            format!(
+                                "slot {slot} is observed but its word names {:?}, not a stub",
+                                self.word[s]
+                            ),
                         ));
                     }
                 }
@@ -301,7 +319,10 @@ impl Sim {
                     if self.word[s] != Slotword::Body(expected) {
                         return Err(found(
                             Broke::Stale,
-                            format!("slot {slot} is plain but its word names {:?}, not {expected}", self.word[s]),
+                            format!(
+                                "slot {slot} is plain but its word names {:?}, not {expected}",
+                                self.word[s]
+                            ),
                         ));
                     }
                 }
@@ -333,7 +354,10 @@ fn op(tape: &Tape) -> Op {
     let thread = pick(tape, THREADS - 1, "thread");
     match pick(tape, 10, "op") {
         0 | 1 => Op::Publish(slot),
-        2 => Op::PublishOptimized(slot, u8::try_from(pick(tape, (1 << SLOTS) - 1, "inlined")).expect("bounded draw")),
+        2 => Op::PublishOptimized(
+            slot,
+            u8::try_from(pick(tape, (1 << SLOTS) - 1, "inlined")).expect("bounded draw"),
+        ),
         3 => Op::Observe(
             slot,
             match pick(tape, 3, "kind") {

@@ -31,7 +31,6 @@
 //! [`encode_stacks_into`] writes into a buffer its caller owns and allocates nothing: the child
 //! writes `Stacks` from a signal handler.
 
-
 use core::fmt;
 
 use crate::guarded::GuardedVec;

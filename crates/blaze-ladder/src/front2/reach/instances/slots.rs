@@ -36,13 +36,13 @@
 //! program never holds a table this walk did not fill.
 
 use super::{Coerced, HashMap, ItemKey, Met, PNode, Records, Shape, Vec, supertrait_closure, tc};
-use hashbrown::HashMap as Map;
-use std::string::String;
-use std::vec::Vec as CapVec;
 use crate::front2::heads::Want;
 use crate::front2::keys::{Origin, checker_of};
 use crate::front2::program::method_dispatch;
 use crate::sorted::dedup_sorted;
+use hashbrown::HashMap as Map;
+use std::string::String;
+use std::vec::Vec as CapVec;
 
 /// How a trait fn was met (a bit of `Met::how`, beside `AT_INSTANCE`, `AT_OBJECT` and
 /// `BY_BUILDER`): a slot of a table some coercion makes. Asked at the shapes coerced to a
@@ -70,7 +70,10 @@ pub(super) struct Tables {
 
 impl Default for Tables {
     fn default() -> Self {
-        Self { slots: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), shapes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
+        Self {
+            slots: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            shapes: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+        }
     }
 }
 
@@ -79,7 +82,12 @@ impl Tables {
     /// coercions (`coerced`: the bodies' and the initializers') make, and files each slot fn's
     /// coerced shapes for [`Tables::shapes_of`]. The round merges the pushed `Met`s by key with
     /// the fns met at calls.
-    pub(super) fn add(&mut self, r: &mut Records<'_, '_>, coerced: [&Coerced; 2], fns: &mut Vec<Met>) {
+    pub(super) fn add(
+        &mut self,
+        r: &mut Records<'_, '_>,
+        coerced: [&Coerced; 2],
+        fns: &mut Vec<Met>,
+    ) {
         for v in self.shapes.values_mut() {
             v.clear();
         }
@@ -140,7 +148,10 @@ impl Tables {
 /// Files in `named` the principal of every `dyn` a body's types `t` hold: the tables the
 /// program can make from that body ([`Tables::add`] reads them when a coercion could not be
 /// read).
-pub(super) fn name_principals(t: tc::PTys<'_>, named: &mut HashMap<ItemKey, (), foldhash::fast::FixedState>) {
+pub(super) fn name_principals(
+    t: tc::PTys<'_>,
+    named: &mut HashMap<ItemKey, (), foldhash::fast::FixedState>,
+) {
     for n in t.nodes() {
         if let PNode::Dynamic(l) = *n {
             if let Some(p) = tc::object_principal(t, l) {
@@ -166,7 +177,9 @@ fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey) -> CapVec<Slot> {
         // no head filed", "a member the front end could not read", "a method with no fn filed
         // under its name".
         let Some(lib) = r.keys.library_in(r.names, t) else { continue };
-        if r.store.ensure(r.names, r.keys, Want::Head(lib)).is_err() || r.store.ensure(r.names, r.keys, Want::Members(lib)).is_err() {
+        if r.store.ensure(r.names, r.keys, Want::Head(lib)).is_err()
+            || r.store.ensure(r.names, r.keys, Want::Members(lib)).is_err()
+        {
             continue;
         }
         let Some(head) = r.store.maps.traits.get(&lib) else { continue };
@@ -174,7 +187,9 @@ fn slots_of(r: &mut Records<'_, '_>, principal: ItemKey) -> CapVec<Slot> {
             || r.index.lang("async_fn_once").is_some_and(|l| checker_of(l) == t);
         for m in head.members.iter() {
             let tc::dyn_compat::MemberShape::Fn(facts) = &m.shape else { continue };
-            if method_dispatch(m, facts, allow_by_value_self) == blaze_build::vtable::MethodDispatch::None {
+            if method_dispatch(m, facts, allow_by_value_self)
+                == blaze_build::vtable::MethodDispatch::None
+            {
                 continue;
             }
             let Some(&(_, f)) = head.fns.iter().find(|(n, _)| *n == m.name) else { continue };

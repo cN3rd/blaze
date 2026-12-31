@@ -51,7 +51,8 @@ const _: () = assert!(core::mem::size_of::<TestTargetFilter<'_>>() == 40);
 
 impl<'w> TestTargetFilter<'w> {
     #[cfg(test)]
-    pub(crate) const ALL: TestTargetFilter<'static> = TestTargetFilter { lib: false, doc: false, tests: &[], bins: &[] };
+    pub(crate) const ALL: TestTargetFilter<'static> =
+        TestTargetFilter { lib: false, doc: false, tests: &[], bins: &[] };
 
     pub(crate) const fn is_empty(self) -> bool {
         !self.lib && !self.doc && self.tests.is_empty() && self.bins.is_empty()
@@ -224,10 +225,18 @@ impl core::fmt::Display for TestWordError<'_> {
 impl core::error::Error for TestWordError<'_> {}
 
 /// A flag's value: `--flag=value` in one word, or `--flag value` in two.
-fn value<'w>(rest: &mut impl Iterator<Item = &'w str>, word: &'w str, flag: &'static str) -> Result<Option<&'w str>, TestWordError<'w>> {
+fn value<'w>(
+    rest: &mut impl Iterator<Item = &'w str>,
+    word: &'w str,
+    flag: &'static str,
+) -> Result<Option<&'w str>, TestWordError<'w>> {
     if word == flag {
         // An option-like filter must use `--skip=...` so it cannot hide another flag.
-        return rest.next().filter(|next| !next.starts_with('-')).map(Some).ok_or(TestWordError::MissingValue { flag });
+        return rest
+            .next()
+            .filter(|next| !next.starts_with('-'))
+            .map(Some)
+            .ok_or(TestWordError::MissingValue { flag });
     }
     Ok(word.strip_prefix(flag).and_then(|suffix| suffix.strip_prefix('=')))
 }
@@ -248,7 +257,11 @@ pub(crate) fn parse_deadline(text: &str) -> Option<Nanos> {
 }
 
 /// Sets a one-value flag once.
-fn once<'w, T>(slot: &mut Option<T>, value: T, flag: &'static str) -> Result<(), TestWordError<'w>> {
+fn once<'w, T>(
+    slot: &mut Option<T>,
+    value: T,
+    flag: &'static str,
+) -> Result<(), TestWordError<'w>> {
     match slot {
         Some(_) => Err(TestWordError::TwoValues { flag }),
         None => {
@@ -298,18 +311,34 @@ pub(crate) fn parse<'w>(words: &'w [&'w str]) -> Result<TestArgs<'w>, TestWordEr
                     let chosen = match text {
                         "json" => Format::Json,
                         "pretty" => Format::Text,
-                        _ => return Err(TestWordError::BadValue { flag: "--format", value: text, want: "`json` or `pretty`" }),
+                        _ => {
+                            return Err(TestWordError::BadValue {
+                                flag: "--format",
+                                value: text,
+                                want: "`json` or `pretty`",
+                            });
+                        }
                     };
                     once(&mut format, chosen, "--format")?;
                 } else if let Some(text) = value(&mut rest, word, "--test-threads")? {
                     let n = match text.parse::<u32>() {
                         Ok(n) if n > 0 && text.bytes().all(|b| b.is_ascii_digit()) => n,
-                        Ok(_) | Err(_) => return Err(TestWordError::BadValue { flag: "--test-threads", value: text, want: "a count of at least 1" }),
+                        Ok(_) | Err(_) => {
+                            return Err(TestWordError::BadValue {
+                                flag: "--test-threads",
+                                value: text,
+                                want: "a count of at least 1",
+                            });
+                        }
                     };
                     once(&mut threads, n, "--test-threads")?;
                 } else if let Some(text) = value(&mut rest, word, "--deadline")? {
                     let Some(nanos) = parse_deadline(text) else {
-                        return Err(TestWordError::BadValue { flag: "--deadline", value: text, want: "a time of at least 1 ms: `30`, `30s` or `500ms`" });
+                        return Err(TestWordError::BadValue {
+                            flag: "--deadline",
+                            value: text,
+                            want: "a time of at least 1 ms: `30`, `30s` or `500ms`",
+                        });
                     };
                     once(&mut bound, nanos, "--deadline")?;
                 } else {
@@ -457,59 +486,158 @@ mod tests {
         // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
         let rows = [
             Row { words: &[], want: Ok(PLAIN) },
-            Row { words: &["parse"], want: Ok(Want { filter: Filter::Substring("parse"), ..PLAIN }) },
-            Row { words: &["m::a", "--exact"], want: Ok(Want { filter: Filter::Exact("m::a"), ..PLAIN }) },
-            Row { words: &["--exact", "m::a"], want: Ok(Want { filter: Filter::Exact("m::a"), ..PLAIN }) },
-            Row { words: &["--skip", "slow", "--skip=net"], want: Ok(Want { skip: &["slow", "net"], ..PLAIN }) },
+            Row {
+                words: &["parse"],
+                want: Ok(Want { filter: Filter::Substring("parse"), ..PLAIN }),
+            },
+            Row {
+                words: &["m::a", "--exact"],
+                want: Ok(Want { filter: Filter::Exact("m::a"), ..PLAIN }),
+            },
+            Row {
+                words: &["--exact", "m::a"],
+                want: Ok(Want { filter: Filter::Exact("m::a"), ..PLAIN }),
+            },
+            Row {
+                words: &["--skip", "slow", "--skip=net"],
+                want: Ok(Want { skip: &["slow", "net"], ..PLAIN }),
+            },
             Row { words: &["--ignored"], want: Ok(Want { ignored: Ignored::Only, ..PLAIN }) },
-            Row { words: &["--include-ignored"], want: Ok(Want { ignored: Ignored::Include, ..PLAIN }) },
+            Row {
+                words: &["--include-ignored"],
+                want: Ok(Want { ignored: Ignored::Include, ..PLAIN }),
+            },
             Row { words: &["--list"], want: Ok(Want { list: true, ..PLAIN }) },
             Row { words: &["--format", "json"], want: Ok(Want { format: Format::Json, ..PLAIN }) },
             Row { words: &["--format=pretty"], want: Ok(PLAIN) },
             Row { words: &["--test-threads", "3"], want: Ok(Want { width: 3, ..PLAIN }) },
             Row { words: &["--test-threads=1"], want: Ok(Want { width: 1, ..PLAIN }) },
-            Row { words: &["--nocapture"], want: Ok(Want { width: 1, output: OutputMode::NoCapture, ..PLAIN }) },
+            Row {
+                words: &["--nocapture"],
+                want: Ok(Want { width: 1, output: OutputMode::NoCapture, ..PLAIN }),
+            },
             Row { words: &["--show-output"], want: Ok(Want { output: OutputMode::Show, ..PLAIN }) },
-            Row { words: &["--no-capture", "--test-threads", "1"], want: Ok(Want { width: 1, output: OutputMode::NoCapture, ..PLAIN }) },
+            Row {
+                words: &["--no-capture", "--test-threads", "1"],
+                want: Ok(Want { width: 1, output: OutputMode::NoCapture, ..PLAIN }),
+            },
             Row { words: &["--benches"], want: Ok(Want { benches: true, ..PLAIN }) },
-            Row { words: &["--deadline", "5"], want: Ok(Want { deadline: Nanos(5_000_000_000), ..PLAIN }) },
-            Row { words: &["--deadline=2s"], want: Ok(Want { deadline: Nanos(2_000_000_000), ..PLAIN }) },
-            Row { words: &["--deadline", "250ms"], want: Ok(Want { deadline: Nanos(250_000_000), ..PLAIN }) },
+            Row {
+                words: &["--deadline", "5"],
+                want: Ok(Want { deadline: Nanos(5_000_000_000), ..PLAIN }),
+            },
+            Row {
+                words: &["--deadline=2s"],
+                want: Ok(Want { deadline: Nanos(2_000_000_000), ..PLAIN }),
+            },
+            Row {
+                words: &["--deadline", "250ms"],
+                want: Ok(Want { deadline: Nanos(250_000_000), ..PLAIN }),
+            },
             Row { words: &["--fail-fast"], want: Ok(Want { fail_fast: FailFast::On, ..PLAIN }) },
-            Row { words: &["--no-fail-fast"], want: Ok(Want { fail_fast: FailFast::Off, ..PLAIN }) },
+            Row {
+                words: &["--no-fail-fast"],
+                want: Ok(Want { fail_fast: FailFast::Off, ..PLAIN }),
+            },
             // Refused by name, each with its own text.
-            Row { words: &["--affected"], want: Err(TestWordError::NotTaken { flag: "--affected" }) },
+            Row {
+                words: &["--affected"],
+                want: Err(TestWordError::NotTaken { flag: "--affected" }),
+            },
             Row { words: &["--all"], want: Err(TestWordError::NotTaken { flag: "--all" }) },
             Row { words: &["--run-all"], want: Err(TestWordError::NotTaken { flag: "--run-all" }) },
-            Row { words: &["--no-cache"], want: Err(TestWordError::NotTaken { flag: "--no-cache" }) },
+            Row {
+                words: &["--no-cache"],
+                want: Err(TestWordError::NotTaken { flag: "--no-cache" }),
+            },
             Row { words: &["--shuffle"], want: Err(TestWordError::NotTaken { flag: "--shuffle" }) },
             Row { words: &["-q"], want: Err(TestWordError::NotTaken { flag: "-q" }) },
-            Row { words: &["--color", "never"], want: Err(TestWordError::NotTaken { flag: "--color" }) },
-            Row { words: &["-Zunstable-options"], want: Err(TestWordError::NotTaken { flag: "-Zunstable-options" }) },
+            Row {
+                words: &["--color", "never"],
+                want: Err(TestWordError::NotTaken { flag: "--color" }),
+            },
+            Row {
+                words: &["-Zunstable-options"],
+                want: Err(TestWordError::NotTaken { flag: "-Zunstable-options" }),
+            },
             Row { words: &["--bench"], want: Err(TestWordError::NotTaken { flag: "--bench" }) },
             Row { words: &["--skipper"], want: Err(TestWordError::NotTaken { flag: "--skipper" }) },
             Row { words: &["--lib"], want: Err(TestWordError::NotTaken { flag: "--lib" }) },
-            Row { words: &["--test", "smoke"], want: Err(TestWordError::NotTaken { flag: "--test" }) },
+            Row {
+                words: &["--test", "smoke"],
+                want: Err(TestWordError::NotTaken { flag: "--test" }),
+            },
             Row { words: &["--bin", "app"], want: Err(TestWordError::NotTaken { flag: "--bin" }) },
-            Row { words: &["--format", "terse"], want: Err(TestWordError::BadValue { flag: "--format", value: "terse", want: "`json` or `pretty`" }) },
-            Row { words: &["--format=junit"], want: Err(TestWordError::BadValue { flag: "--format", value: "junit", want: "`json` or `pretty`" }) },
-            Row { words: &["--format", "json", "--format", "json"], want: Err(TestWordError::TwoValues { flag: "--format" }) },
+            Row {
+                words: &["--format", "terse"],
+                want: Err(TestWordError::BadValue {
+                    flag: "--format",
+                    value: "terse",
+                    want: "`json` or `pretty`",
+                }),
+            },
+            Row {
+                words: &["--format=junit"],
+                want: Err(TestWordError::BadValue {
+                    flag: "--format",
+                    value: "junit",
+                    want: "`json` or `pretty`",
+                }),
+            },
+            Row {
+                words: &["--format", "json", "--format", "json"],
+                want: Err(TestWordError::TwoValues { flag: "--format" }),
+            },
             Row { words: &["--skip"], want: Err(TestWordError::MissingValue { flag: "--skip" }) },
-            Row { words: &["--test-threads", "0"], want: Err(TestWordError::BadValue { flag: "--test-threads", value: "0", want: "a count of at least 1" }) },
-            Row { words: &["--test-threads", "+2"], want: Err(TestWordError::BadValue { flag: "--test-threads", value: "+2", want: "a count of at least 1" }) },
+            Row {
+                words: &["--test-threads", "0"],
+                want: Err(TestWordError::BadValue {
+                    flag: "--test-threads",
+                    value: "0",
+                    want: "a count of at least 1",
+                }),
+            },
+            Row {
+                words: &["--test-threads", "+2"],
+                want: Err(TestWordError::BadValue {
+                    flag: "--test-threads",
+                    value: "+2",
+                    want: "a count of at least 1",
+                }),
+            },
             Row {
                 words: &["--deadline", "0ms"],
-                want: Err(TestWordError::BadValue { flag: "--deadline", value: "0ms", want: "a time of at least 1 ms: `30`, `30s` or `500ms`" }),
+                want: Err(TestWordError::BadValue {
+                    flag: "--deadline",
+                    value: "0ms",
+                    want: "a time of at least 1 ms: `30`, `30s` or `500ms`",
+                }),
             },
             Row {
                 words: &["--deadline", "1m"],
-                want: Err(TestWordError::BadValue { flag: "--deadline", value: "1m", want: "a time of at least 1 ms: `30`, `30s` or `500ms`" }),
+                want: Err(TestWordError::BadValue {
+                    flag: "--deadline",
+                    value: "1m",
+                    want: "a time of at least 1 ms: `30`, `30s` or `500ms`",
+                }),
             },
-            Row { words: &["a", "b"], want: Err(TestWordError::TwoFilters { first: "a", second: "b" }) },
+            Row {
+                words: &["a", "b"],
+                want: Err(TestWordError::TwoFilters { first: "a", second: "b" }),
+            },
             Row { words: &["--exact"], want: Err(TestWordError::ExactWithoutFilter) },
-            Row { words: &["--ignored", "--include-ignored"], want: Err(TestWordError::IgnoredBoth) },
-            Row { words: &["--fail-fast", "--no-fail-fast"], want: Err(TestWordError::FailFastBoth) },
-            Row { words: &["--nocapture", "--test-threads", "4"], want: Err(TestWordError::NocaptureThreads { threads: 4 }) },
+            Row {
+                words: &["--ignored", "--include-ignored"],
+                want: Err(TestWordError::IgnoredBoth),
+            },
+            Row {
+                words: &["--fail-fast", "--no-fail-fast"],
+                want: Err(TestWordError::FailFastBoth),
+            },
+            Row {
+                words: &["--nocapture", "--test-threads", "4"],
+                want: Err(TestWordError::NocaptureThreads { threads: 4 }),
+            },
         ];
         for row in rows {
             let got = parse(row.words).map(|args| {
@@ -562,7 +690,8 @@ mod tests {
     fn test_target_filter_parses_cli_flags_and_matches_targets() {
         use super::TestTargetFilter;
 
-        let filter = TestTargetFilter { lib: true, doc: false, tests: &["it_a", "it_b"], bins: &["tool"] };
+        let filter =
+            TestTargetFilter { lib: true, doc: false, tests: &["it_a", "it_b"], bins: &["tool"] };
         assert!(!filter.is_empty());
         assert!(!filter.include_doctests());
         assert!(!filter.doc_only());
@@ -606,7 +735,6 @@ mod tests {
 
     #[test]
     fn blaze_test_processes_and_timeout_env_apply_and_refuse_conflicts() {
-
         // Default: process-per-test across all 8 cores, keep-going (FailFast::Off).
         let mut args = parse(&[]).unwrap();
         let mode = apply_env(&mut args, None, None, None).unwrap();

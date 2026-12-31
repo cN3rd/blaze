@@ -4,8 +4,8 @@ use super::{
 };
 use crate::SyntaxKind::{
     AS_KW, COLON, COLON2, COMMA, CRATE_KW, DOT2, EQ, GENERIC_ARG_LIST, IDENT, L_ANGLE, L_CURLY,
-    L_PAREN, PARENTHESIZED_ARG_LIST, PATH, PATH_SEGMENT, POUND, RETURN_TYPE_SYNTAX, R_ANGLE,
-    R_BRACK, R_PAREN, SELF_KW, SELF_TYPE_KW, STAR, SUPER_KW, TYPE_ANCHOR,
+    L_PAREN, PARENTHESIZED_ARG_LIST, PATH, PATH_SEGMENT, POUND, R_ANGLE, R_BRACK, R_PAREN,
+    RETURN_TYPE_SYNTAX, SELF_KW, SELF_TYPE_KW, STAR, SUPER_KW, TYPE_ANCHOR,
 };
 
 pub(super) const PATH_FIRST: TokenSet =
@@ -88,7 +88,11 @@ const EXPR_PATH_SEGMENT_RECOVERY_SET: TokenSet =
     expressions::EXPR_RECOVERY_SET.union(items::ITEM_RECOVERY_SET);
 const TYPE_PATH_SEGMENT_RECOVERY_SET: TokenSet = types::TYPE_RECOVERY_SET;
 
-fn path_segment<S: Sink>(p: &mut Parser<'_, S>, mode: Mode, first: bool) -> Option<CompletedMarker> {
+fn path_segment<S: Sink>(
+    p: &mut Parser<'_, S>,
+    mode: Mode,
+    first: bool,
+) -> Option<CompletedMarker> {
     let m = p.start();
     // test qual_paths
     // type X = <A as B>::Output;
@@ -124,9 +128,7 @@ fn path_segment<S: Sink>(p: &mut Parser<'_, S>, mode: Mode, first: bool) -> Opti
         } else {
             let recover_set = match mode {
                 Mode::Use => items::ITEM_RECOVERY_SET,
-                Mode::Attr => {
-                    items::ITEM_RECOVERY_SET.union(TokenSet::new(&[R_BRACK, EQ, POUND]))
-                }
+                Mode::Attr => items::ITEM_RECOVERY_SET.union(TokenSet::new(&[R_BRACK, EQ, POUND])),
                 Mode::Vis => items::ITEM_RECOVERY_SET.union(TokenSet::new(&[R_PAREN])),
                 Mode::Type => TYPE_PATH_SEGMENT_RECOVERY_SET,
                 Mode::Expr => EXPR_PATH_SEGMENT_RECOVERY_SET,

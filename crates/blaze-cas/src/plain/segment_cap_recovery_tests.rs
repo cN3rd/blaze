@@ -24,10 +24,10 @@
 use core::{fmt, time::Duration};
 use std::alloc::Global;
 
-use blaze_core::{FileName, wait::Deadline};
-use crate::storage::{Faults};
-use crate::instructions::{Completion, Executor, Effect};
+use crate::instructions::{Completion, Effect, Executor};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
+use blaze_core::{FileName, wait::Deadline};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag, TagReach, reach_of},
@@ -40,12 +40,13 @@ use blaze_sim::{
 };
 
 use super::{
+    Temperature,
     core::{
-        Batch, EffectList, INDEX_CHUNK, LEASE_NS, LentRecord, Liveness, LockStep, MERGE_BUFFER, PidCheck, PidLiveness,
-        Plain, PlainConfig, Plant, ROOT_LIFE_NS, TAGS, TierPlant, Tiers,
+        Batch, EffectList, INDEX_CHUNK, LEASE_NS, LentRecord, Liveness, LockStep, MERGE_BUFFER,
+        PidCheck, PidLiveness, Plain, PlainConfig, Plant, ROOT_LIFE_NS, TAGS, TierPlant, Tiers,
     },
     format::record_crc,
-    Temperature, test_root,
+    test_root,
 };
 use crate::{Key, must_ok, must_some};
 
@@ -54,12 +55,8 @@ const CAP: u64 = 64 << 10;
 const CAPPED_TIERS: Tiers = Tiers::capped(1 << 10, CAP, TierPlant::None);
 const MINUTE: Duration = Duration::from_secs(60);
 
-const CAP_REACH: &[&str] = &[
-    "streamed_commit_rotated",
-    "laid_commit_rotated",
-    "carry_rotated",
-    "single_record_refused",
-];
+const CAP_REACH: &[&str] =
+    &["streamed_commit_rotated", "laid_commit_rotated", "carry_rotated", "single_record_refused"];
 
 const RECOVERY_REACH: &[&str] = &[
     "boot_drop_pruned_fate_group",
@@ -90,7 +87,10 @@ fn key_of(domain: &'static str, id: u32) -> Key {
 fn payload_of(id: u32, len: usize) -> std::vec::Vec<u8> {
     let mut out = std::vec::Vec::with_capacity(len);
     for i in 0..len {
-        out.push(((id as usize).wrapping_mul(37).wrapping_add(i).wrapping_mul(13) ^ 0xa5).to_le_bytes()[0]);
+        out.push(
+            ((id as usize).wrapping_mul(37).wrapping_add(i).wrapping_mul(13) ^ 0xa5).to_le_bytes()
+                [0],
+        );
     }
     out
 }
@@ -205,9 +205,14 @@ impl fmt::Display for RecoveryBroken {
             RecoveryBroken::MissingLeafPublished => {
                 write!(f, "recheck published an answer with a missing leaf")
             }
-            RecoveryBroken::LandedLeafRefused => write!(f, "recheck refused the leaf landed by the concurrent writer"),
+            RecoveryBroken::LandedLeafRefused => {
+                write!(f, "recheck refused the leaf landed by the concurrent writer")
+            }
             RecoveryBroken::DeadStreamRetained { temperature, segments, bytes_out } => {
-                write!(f, "GC did not drop the dead {temperature:?} segment as a whole ({segments} replaced, {bytes_out} bytes copied)")
+                write!(
+                    f,
+                    "GC did not drop the dead {temperature:?} segment as a whole ({segments} replaced, {bytes_out} bytes copied)"
+                )
             }
             RecoveryBroken::Stuck(what) => write!(f, "stuck: {what}"),
             RecoveryBroken::BadHistory(what) => write!(f, "{what}"),
@@ -246,7 +251,8 @@ enum GcRecoveryPlant {
 }
 
 impl GcRecoveryPlant {
-    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::KeepLostRoot, Self::SkipRetainedChild]);
+    const CASES: (Self, &'static [Self]) =
+        (Self::None, &[Self::KeepLostRoot, Self::SkipRetainedChild]);
 
     fn catches(self, error: &RecoveryBroken) -> bool {
         match self {
@@ -412,9 +418,14 @@ fn run_until_with(
 }
 
 fn recovery_fault(
-    swarm: StorageFaultSwarm, tape: &Tape, state: StorageFaultState, required: StorageFault,
+    swarm: StorageFaultSwarm,
+    tape: &Tape,
+    state: StorageFaultState,
+    required: StorageFault,
 ) -> StorageFault {
-    swarm.with(required.kind()).draw_fault(tape, state)
+    swarm
+        .with(required.kind())
+        .draw_fault(tape, state)
         .filter(|fault| fault.kind() == required.kind())
         .unwrap_or(required)
 }
@@ -434,14 +445,20 @@ impl StorageFaultTarget for GcFaultTarget<'_, '_> {
             (Self::Segment { sim, file }, StorageFault::MissingArtifact { artifact_slot: 0 }) => {
                 sim.delete(file);
             }
-            (Self::Segment { sim, file }, StorageFault::TornTail { artifact_slot: 0, keep_bytes, .. }) => {
+            (
+                Self::Segment { sim, file },
+                StorageFault::TornTail { artifact_slot: 0, keep_bytes, .. },
+            ) => {
                 let bytes = sim.contents(file);
                 if keep_bytes >= bytes.len() {
                     return Err(bad_history("fault did not tear the segment"));
                 }
                 sim.change(file, &bytes[..keep_bytes]);
             }
-            (Self::PausedCommit { sim, later }, StorageFault::ReorderedSync { promote_slot: 1, defer_slot: 0 }) => {
+            (
+                Self::PausedCommit { sim, later },
+                StorageFault::ReorderedSync { promote_slot: 1, defer_slot: 0 },
+            ) => {
                 commit_rec(sim, later, "warm commit overtakes hot barrier")?;
             }
             (Self::GcFlip { sim, effects }, StorageFault::CrashMidGc { phase }) => {
@@ -451,13 +468,22 @@ impl StorageFaultTarget for GcFaultTarget<'_, '_> {
                 sim.crash();
                 effects.clear();
             }
-            (Self::Head { sim, file, prior }, StorageFault::StaleManifestRoot { lag_generations: 1 }) => {
+            (
+                Self::Head { sim, file, prior },
+                StorageFault::StaleManifestRoot { lag_generations: 1 },
+            ) => {
                 sim.change(file, prior);
             }
             (
-                Self::Segment { .. } | Self::PausedCommit { .. } | Self::GcFlip { .. } | Self::Head { .. },
-                StorageFault::MissingArtifact { .. } | StorageFault::TornTail { .. } | StorageFault::ReorderedSync { .. }
-                | StorageFault::CrashMidGc { .. } | StorageFault::StaleManifestRoot { .. },
+                Self::Segment { .. }
+                | Self::PausedCommit { .. }
+                | Self::GcFlip { .. }
+                | Self::Head { .. },
+                StorageFault::MissingArtifact { .. }
+                | StorageFault::TornTail { .. }
+                | StorageFault::ReorderedSync { .. }
+                | StorageFault::CrashMidGc { .. }
+                | StorageFault::StaleManifestRoot { .. },
             ) => return Err(bad_history("fault has no such target in the GC history")),
         }
         Ok(())
@@ -484,7 +510,10 @@ struct GcRecoveryOracle {
 impl GcRecoveryOracle {
     fn leaf(&mut self, id: u32, key: Key, len: usize) {
         self.records.push(GcRecoveryRecord {
-            key, tag: TAG, bytes: payload_of(id, len), leaf_id: Some(id),
+            key,
+            tag: TAG,
+            bytes: payload_of(id, len),
+            leaf_id: Some(id),
         });
     }
 
@@ -500,8 +529,13 @@ impl GcRecoveryOracle {
             ReservedTag::Root => "blaze plain store root 1",
             ReservedTag::Index => "blaze plain store index 1",
             ReservedTag::IndexedRoot => "blaze plain store indexed root 1",
-            ReservedTag::Image | ReservedTag::Drive | ReservedTag::Code | ReservedTag::Pointer
-            | ReservedTag::StartList | ReservedTag::Floor | ReservedTag::Expansion => unreachable!("GC oracle models only roots and indexes"),
+            ReservedTag::Image
+            | ReservedTag::Drive
+            | ReservedTag::Code
+            | ReservedTag::Pointer
+            | ReservedTag::StartList
+            | ReservedTag::Floor
+            | ReservedTag::Expansion => unreachable!("GC oracle models only roots and indexes"),
         };
         let key = Key(ContentId::of(domain, &bytes));
         self.records.push(GcRecoveryRecord { key, tag: tag.tag(), bytes, leaf_id: None });
@@ -510,7 +544,8 @@ impl GcRecoveryOracle {
 
     fn root(&mut self, name: &'static str, tag: ReservedTag, keys: &[Key]) {
         let key = self.edges(tag, keys);
-        let slot = must_some(self.roots.iter_mut().find(|slot| slot.is_none()), "GC fixture root slot");
+        let slot =
+            must_some(self.roots.iter_mut().find(|slot| slot.is_none()), "GC fixture root slot");
         *slot = Some((name, key));
     }
 
@@ -518,9 +553,12 @@ impl GcRecoveryOracle {
         // Inspect the manifest itself so even an expired damaged/evicted root is rejected.
         let roots = store.roots();
         for (name, key) in &roots {
-            let Some((_, expected)) = self.roots.iter().flatten().find(|(want, _)| *want == name.as_str()) else {
+            let Some((_, expected)) =
+                self.roots.iter().flatten().find(|(want, _)| *want == name.as_str())
+            else {
                 return Err(Broken::Oracle(RecoveryBroken::DanglingRootStillPresent {
-                    step, root: name.clone(),
+                    step,
+                    root: name.clone(),
                 }));
             };
             if key != expected {
@@ -530,7 +568,8 @@ impl GcRecoveryOracle {
         for (name, key) in self.roots.iter().flatten() {
             if store.root_named(name) != Some(*key) {
                 return Err(Broken::Oracle(RecoveryBroken::HealthyRootLost {
-                    step, root: (*name).to_owned(),
+                    step,
+                    root: (*name).to_owned(),
                 }));
             }
         }
@@ -539,12 +578,16 @@ impl GcRecoveryOracle {
         }
         // Check leaves first so the planted edge loss reports the exact missing child.
         // Extra unrooted records may remain on disk.
-        let records = self.records.iter().filter(|record| record.leaf_id.is_some())
+        let records = self
+            .records
+            .iter()
+            .filter(|record| record.leaf_id.is_some())
             .chain(self.records.iter().filter(|record| record.leaf_id.is_none()));
         for record in records {
-            if !store.get(&record.key).is_some_and(|got| {
-                got.tag == record.tag && got.bytes == record.bytes.as_slice()
-            }) {
+            if !store
+                .get(&record.key)
+                .is_some_and(|got| got.tag == record.tag && got.bytes == record.bytes.as_slice())
+            {
                 return Err(match record.leaf_id {
                     Some(id) => Broken::Oracle(RecoveryBroken::RecordMismatch { step, id }),
                     None => bad_history("GC recovery root or index missing, mistagged, or corrupt"),
@@ -559,10 +602,12 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
     let frame = test_root();
     let mut sim = Sim::new(tape.next_u64("driver seed"), Faults::default());
     // At least 2 KiB fits a sparse segment with both live and dead records.
-    let cap = SimLimits::draw_between(tape, SimLimits {
-        segment_bytes: 2048,
-        ..SimLimits::HOSTILE_MIN
-    }, SimLimits::HOSTILE_MAX).segment_bytes;
+    let cap = SimLimits::draw_between(
+        tape,
+        SimLimits { segment_bytes: 2048, ..SimLimits::HOSTILE_MIN },
+        SimLimits::HOSTILE_MAX,
+    )
+    .segment_bytes;
     let swarm = StorageFaultSwarm::draw(tape);
     let d = "gc-recovery";
     let key = |id| key_of("gc recovery payload", id);
@@ -638,12 +683,18 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
         .map_err(|why| recovery_error("eviction fixture", why))?;
     keep(&mut warm, "warm-leaf", &[key(6)])?;
     let mut fx = Vec::new();
-    hot.commit(&[], sim.wall_ns(), &mut fx).map_err(|why| recovery_error("hot commit start", why))?;
-    run_gc_until(&mut sim, &mut hot, &mut fx, |e| matches!(e, Effect::Barrier { .. } | Effect::Sync { .. }))?;
+    hot.commit(&[], sim.wall_ns(), &mut fx)
+        .map_err(|why| recovery_error("hot commit start", why))?;
+    run_gc_until(&mut sim, &mut hot, &mut fx, |e| {
+        matches!(e, Effect::Barrier { .. } | Effect::Sync { .. })
+    })?;
     // The later writer becomes durable while the earlier writer is still awaiting its barrier.
-    let reorder = recovery_fault(swarm, tape,
+    let reorder = recovery_fault(
+        swarm,
+        tape,
         StorageFaultState { pending_syncs: 2, ..StorageFaultState::default() },
-        StorageFault::ReorderedSync { promote_slot: 1, defer_slot: 0 });
+        StorageFault::ReorderedSync { promote_slot: 1, defer_slot: 0 },
+    );
     reorder.apply(&mut GcFaultTarget::PausedCommit { sim: &mut sim, later: &mut warm }, tape)?;
     settle(&mut sim, &mut hot, &mut fx, "resume hot commit", recovery_error, bad_history)?;
     match hot.take_committed() {
@@ -655,13 +706,17 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
 
     let mut cross = recover_gc(&mut sim, d, 9, 1, Plant::None, cap, &frame)?;
     cross.set_temperature(Temperature::Warm);
-    let index = cross.index(&[key(0), key(4), key(6)])
+    let index = cross
+        .index(&[key(0), key(4), key(6)])
         .map_err(|why| recovery_error("cross-temperature index", why))?;
-    let other_index = cross.index(&[key(1), key(2), key(6)])
+    let other_index = cross
+        .index(&[key(1), key(2), key(6)])
         .map_err(|why| recovery_error("overlapping cross-temperature index", why))?;
-    cross.root_through("warm", &[index, other_index], u64::MAX)
+    cross
+        .root_through("warm", &[index, other_index], u64::MAX)
         .map_err(|why| recovery_error("cross-temperature root", why))?;
-    cross.root_through("hot-answer", &[index], u64::MAX)
+    cross
+        .root_through("hot-answer", &[index], u64::MAX)
         .map_err(|why| recovery_error("shared-index answer root", why))?;
     cross.release_lease();
     commit_rec(&mut sim, &mut cross, "commit cross-temperature answer roots")?;
@@ -680,17 +735,32 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
     };
     let missing_file = seg_file(d, *missing);
     let torn_file = seg_file(d, *torn);
-    let missing_fault = recovery_fault(swarm, tape,
+    let missing_fault = recovery_fault(
+        swarm,
+        tape,
         StorageFaultState { artifacts: 1, ..StorageFaultState::default() },
-        StorageFault::MissingArtifact { artifact_slot: 0 });
-    missing_fault.apply(&mut GcFaultTarget::Segment { sim: &mut sim, file: &missing_file }, tape)?;
+        StorageFault::MissingArtifact { artifact_slot: 0 },
+    );
+    missing_fault
+        .apply(&mut GcFaultTarget::Segment { sim: &mut sim, file: &missing_file }, tape)?;
     let bytes = sim.contents(&torn_file);
     if bytes.is_empty() {
         return Err(bad_history("missing tail fixture"));
     }
-    let torn_fault = recovery_fault(swarm, tape,
-        StorageFaultState { artifacts: 1, unsynced_tail_bytes: bytes.len(), ..StorageFaultState::default() },
-        StorageFault::TornTail { artifact_slot: 0, keep_bytes: HEADER, granularity: TearGranularity::AnyByte });
+    let torn_fault = recovery_fault(
+        swarm,
+        tape,
+        StorageFaultState {
+            artifacts: 1,
+            unsynced_tail_bytes: bytes.len(),
+            ..StorageFaultState::default()
+        },
+        StorageFault::TornTail {
+            artifact_slot: 0,
+            keep_bytes: HEADER,
+            granularity: TearGranularity::AnyByte,
+        },
+    );
     // Materialize the persisted prefix at the simulated disk seam; the next boot verifies it.
     torn_fault.apply(&mut GcFaultTarget::Segment { sim: &mut sim, file: &torn_file }, tape)?;
     drop((cold, hot, warm, old, tail));
@@ -710,7 +780,8 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
     }
     settle(&mut sim, &mut gc, &mut fx, "evict root", recovery_error, bad_history)?;
     let eviction = gc.take_sliced().ok_or_else(|| bad_history("no eviction result"))?;
-    if eviction.evicted_roots != 1 || eviction.segments != 0 || gc.root_named("evict-me").is_some() {
+    if eviction.evicted_roots != 1 || eviction.segments != 0 || gc.root_named("evict-me").is_some()
+    {
         return Err(bad_history("S3-FIFO did not remove only the victim root before tracing"));
     }
     retained_oracle.check(&gc, "after root eviction")?;
@@ -724,9 +795,12 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
     if sim.bytes_written() <= written {
         return Err(bad_history("GC reached flip without streaming its partial copy"));
     }
-    let crash = recovery_fault(swarm, tape,
+    let crash = recovery_fault(
+        swarm,
+        tape,
         StorageFaultState { gc_phases: 2, ..StorageFaultState::default() },
-        StorageFault::CrashMidGc { phase: u8::from(tape.coin("crash with flip lock in flight")) });
+        StorageFault::CrashMidGc { phase: u8::from(tape.coin("crash with flip lock in flight")) },
+    );
     crash.apply(&mut GcFaultTarget::GcFlip { sim: &mut sim, effects: &mut fx }, tape)?;
     drop(gc);
 
@@ -735,8 +809,16 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
     if !recovered.compact(&mut fx) {
         return Err(bad_history("could not resume GC after restart"));
     }
-    settle(&mut sim, &mut recovered, &mut fx, "finish GC after restart", recovery_error, bad_history)?;
-    let sliced = recovered.take_sliced().ok_or_else(|| bad_history("no GC result after restart"))?;
+    settle(
+        &mut sim,
+        &mut recovered,
+        &mut fx,
+        "finish GC after restart",
+        recovery_error,
+        bad_history,
+    )?;
+    let sliced =
+        recovered.take_sliced().ok_or_else(|| bad_history("no GC result after restart"))?;
     if sliced.aborted || sliced.segments == 0 || sliced.bytes_out == 0 || sliced.merge_passes != 1 {
         return Err(bad_history("recovered GC never completed one partial-copy merge pass"));
     }
@@ -763,11 +845,25 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
         if !recovered.compact(&mut fx) {
             return Err(bad_history("could not compact the dead lifetime stream"));
         }
-        settle(&mut sim, &mut recovered, &mut fx, "drop dead lifetime stream", recovery_error, bad_history)?;
-        let drop = recovered.take_sliced().ok_or_else(|| bad_history("no dead lifetime stream result"))?;
-        if drop.aborted || drop.segments == 0 || drop.bytes_out != 0 || recovered.segment(*row).is_some() {
+        settle(
+            &mut sim,
+            &mut recovered,
+            &mut fx,
+            "drop dead lifetime stream",
+            recovery_error,
+            bad_history,
+        )?;
+        let drop =
+            recovered.take_sliced().ok_or_else(|| bad_history("no dead lifetime stream result"))?;
+        if drop.aborted
+            || drop.segments == 0
+            || drop.bytes_out != 0
+            || recovered.segment(*row).is_some()
+        {
             return Err(Broken::Oracle(RecoveryBroken::DeadStreamRetained {
-                temperature, segments: drop.segments, bytes_out: drop.bytes_out,
+                temperature,
+                segments: drop.segments,
+                bytes_out: drop.bytes_out,
             }));
         }
         if rolled.iter().any(|id| recovered.segment(*id).is_none()) {
@@ -779,10 +875,14 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
     // The disk can also keep an older head while later segment files are present.
     // Rewind both head slots together to the saved committed generation.
     drop(recovered);
-    let stale_fault = recovery_fault(swarm, tape,
+    let stale_fault = recovery_fault(
+        swarm,
+        tape,
         StorageFaultState { prior_generations: 1, ..StorageFaultState::default() },
-        StorageFault::StaleManifestRoot { lag_generations: 1 });
-    stale_fault.apply(&mut GcFaultTarget::Head { sim: &mut sim, file: &head, prior: &early_head }, tape)?;
+        StorageFault::StaleManifestRoot { lag_generations: 1 },
+    );
+    stale_fault
+        .apply(&mut GcFaultTarget::Head { sim: &mut sim, file: &head, prior: &early_head }, tape)?;
     let stale = recover_gc(&mut sim, d, 8, 4, Plant::None, cap, &frame)?;
     cold_oracle.check(&stale, "after stale head")?;
     assert_no_dangling_roots(&stale, "after stale head")?;
@@ -798,7 +898,12 @@ fn eof_gc_recovers_after_storage_faults_and_concurrent_commits() {
 
 #[test]
 fn eof_gc_oracle_catches_segment_loss_and_index_following_plants() {
-    crate::check_fault_oracle(SimConfig::cases(4), GcRecoveryPlant::CASES, run_gc_recovery, GcRecoveryPlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(4),
+        GcRecoveryPlant::CASES,
+        run_gc_recovery,
+        GcRecoveryPlant::catches,
+    );
 }
 
 fn settle<E, A: core::alloc::Allocator + Clone + core::alloc::AllocatorClone>(
@@ -837,7 +942,14 @@ where
         sim.poll(&mut done, Deadline::after(sim.now(), Duration::from_secs(1)));
         let wall = sim.wall_ns();
         for completion in done.drain(..) {
-            store.complete_with_par(completion, wall, batches, records, &super::par::Serial, effects);
+            store.complete_with_par(
+                completion,
+                wall,
+                batches,
+                records,
+                &super::par::Serial,
+                effects,
+            );
         }
     }
     Err(stuck(doing))
@@ -855,7 +967,14 @@ fn open_capped<'f>(
 ) -> Result<Plain<&'f Global>, Broken<CapBroken>> {
     let n = *next_id;
     *next_id += 1;
-    let mut store = Plain::tiered(cfg(d, n, boot, durable, root), root, plant, CAPPED_TIERS, MERGE_BUFFER, INDEX_CHUNK);
+    let mut store = Plain::tiered(
+        cfg(d, n, boot, durable, root),
+        root,
+        plant,
+        CAPPED_TIERS,
+        MERGE_BUFFER,
+        INDEX_CHUNK,
+    );
     store.set_stream_commits(streamed);
     let mut fx = Vec::new();
     store.open_whole(&mut fx);
@@ -909,7 +1028,11 @@ fn verify_all_segments_under_cap(
         }
         let disk_len = sim.contents(&seg_file(d, seg.id)).len() as u64;
         if disk_len > CAP {
-            return Err(Broken::Oracle(CapBroken::SegmentOverCap { id: seg.id, len: disk_len, cap: CAP }));
+            return Err(Broken::Oracle(CapBroken::SegmentOverCap {
+                id: seg.id,
+                len: disk_len,
+                cap: CAP,
+            }));
         }
     }
     Ok(())
@@ -938,8 +1061,9 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
         for i in 0..count {
             let k = key_of("cap streamed", i);
             let v = payload_of(i, 8 << 10);
-            s.put(k, Namespace::LOCAL, TAG, &v)
-                .map_err(|why| Broken::Oracle(CapBroken::Store { doing: "put streamed", why: why.into_store(TAG) }))?;
+            s.put(k, Namespace::LOCAL, TAG, &v).map_err(|why| {
+                Broken::Oracle(CapBroken::Store { doing: "put streamed", why: why.into_store(TAG) })
+            })?;
             keys.push(k);
             expected_streamed.push((i, v));
         }
@@ -951,7 +1075,10 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
         s.release_lease();
         let segs = commit_capped(&mut sim, &mut s, &[], "commit streamed over cap")?;
         if segs.len() < 2 {
-            return Err(Broken::Oracle(CapBroken::DidNotRotate { step: "streamed commit", segments: segs.len() }));
+            return Err(Broken::Oracle(CapBroken::DidNotRotate {
+                step: "streamed commit",
+                segments: segs.len(),
+            }));
         }
         verify_all_segments_under_cap(&sim, d, &s)?;
         tape.reached("streamed_commit_rotated");
@@ -968,9 +1095,12 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
         for i in 1000..1000 + count {
             let k = key_of("cap laid", i);
             let v = payload_of(i, 8 << 10);
-            batch
-                .put(k, TAG, &v)
-                .map_err(|why| Broken::Oracle(CapBroken::Store { doing: "batch put laid", why: why.into_store(TAG) }))?;
+            batch.put(k, TAG, &v).map_err(|why| {
+                Broken::Oracle(CapBroken::Store {
+                    doing: "batch put laid",
+                    why: why.into_store(TAG),
+                })
+            })?;
             keys.push(k);
             expected_laid.push((i, v));
         }
@@ -982,7 +1112,10 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
         s.release_lease();
         let segs = commit_capped(&mut sim, &mut s, &[&batch], "commit laid over cap")?;
         if segs.len() < 2 {
-            return Err(Broken::Oracle(CapBroken::DidNotRotate { step: "laid commit", segments: segs.len() }));
+            return Err(Broken::Oracle(CapBroken::DidNotRotate {
+                step: "laid commit",
+                segments: segs.len(),
+            }));
         }
         verify_all_segments_under_cap(&sim, d, &s)?;
         tape.reached("laid_commit_rotated");
@@ -1000,8 +1133,12 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
         for i in 2000..2012u32 {
             let k = key_of("cap carry", i);
             let v = payload_of(i, 8 << 10);
-            s.put(k, Namespace::LOCAL, TAG, &v)
-                .map_err(|why| Broken::Oracle(CapBroken::Store { doing: "put carry seed", why: why.into_store(TAG) }))?;
+            s.put(k, Namespace::LOCAL, TAG, &v).map_err(|why| {
+                Broken::Oracle(CapBroken::Store {
+                    doing: "put carry seed",
+                    why: why.into_store(TAG),
+                })
+            })?;
             keys.push(k);
             carry_expected.push((i, v));
         }
@@ -1022,14 +1159,16 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
 
         // Unset `carry.root` and sweep its segments via GC.
         {
-            let mut dropper = open_capped(&mut sim, d, &mut next_id, boot, durable, Plant::None, true, &root)?;
+            let mut dropper =
+                open_capped(&mut sim, d, &mut next_id, boot, durable, Plant::None, true, &root)?;
             dropper.unroot("carry.root");
             dropper.release_lease();
             let _ = commit_capped(&mut sim, &mut dropper, &[], "unset carry.root")?;
         }
         sim.advance(MINUTE);
         {
-            let mut gc = open_capped(&mut sim, d, &mut next_id, boot, durable, Plant::None, true, &root)?;
+            let mut gc =
+                open_capped(&mut sim, d, &mut next_id, boot, durable, Plant::None, true, &root)?;
             for _ in 0..8u32 {
                 let mut fx = Vec::new();
                 if !gc.compact(&mut fx) {
@@ -1063,15 +1202,23 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, plant, true, &root)?;
         let big_k = key_of("cap single too big", 9999);
         let big_v = payload_of(9999, must_ok(usize::try_from(CAP), "segment cap fits usize") + 64);
-        s.put(big_k, Namespace::LOCAL, TAG, &big_v)
-            .map_err(|why| Broken::Oracle(CapBroken::Store { doing: "put single too big", why: why.into_store(TAG) }))?;
+        s.put(big_k, Namespace::LOCAL, TAG, &big_v).map_err(|why| {
+            Broken::Oracle(CapBroken::Store {
+                doing: "put single too big",
+                why: why.into_store(TAG),
+            })
+        })?;
         let mut fx = Vec::new();
         let wall = sim.wall_ns();
         match s.commit(&[], wall, &mut fx) {
             Err(StoreError::Shape { why: RowRefused::TooLong { .. }, .. }) => {
                 tape.reached("single_record_refused");
             }
-            Ok(_) | Err(_) => return Err(Broken::Oracle(CapBroken::ExpectedRefusal { step: "single oversized record" })),
+            Ok(_) | Err(_) => {
+                return Err(Broken::Oracle(CapBroken::ExpectedRefusal {
+                    step: "single oversized record",
+                }));
+            }
         }
     }
 
@@ -1087,7 +1234,10 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     for (i, want) in &expected_streamed {
         let got = reader.get(&key_of("cap streamed", *i)).map(|g| g.bytes);
         if got != Some(want.as_slice()) {
-            return Err(Broken::Oracle(CapBroken::RecordMismatch { step: "verify streamed", id: *i }));
+            return Err(Broken::Oracle(CapBroken::RecordMismatch {
+                step: "verify streamed",
+                id: *i,
+            }));
         }
     }
     for (i, want) in &expected_laid {
@@ -1162,13 +1312,19 @@ fn assert_no_dangling_roots(
 ) -> Result<(), Broken<RecoveryBroken>> {
     for (name, rk) in store.roots() {
         let Some(got) = store.get(&rk) else {
-            return Err(Broken::Oracle(RecoveryBroken::DanglingRootStillPresent { step, root: name }));
+            return Err(Broken::Oracle(RecoveryBroken::DanglingRootStillPresent {
+                step,
+                root: name,
+            }));
         };
         if reach_of(got.tag) == TagReach::Indexes {
             for chunk in got.bytes.chunks_exact(32) {
                 let Ok(raw) = <[u8; 32]>::try_from(chunk) else { continue };
                 if store.get(&Key(ContentId(raw))).is_none() {
-                    return Err(Broken::Oracle(RecoveryBroken::DanglingRootStillPresent { step, root: name }));
+                    return Err(Broken::Oracle(RecoveryBroken::DanglingRootStillPresent {
+                        step,
+                        root: name,
+                    }));
                 }
             }
         }
@@ -1176,7 +1332,10 @@ fn assert_no_dangling_roots(
     Ok(())
 }
 
-fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Broken<RecoveryBroken>> {
+fn run_recovery_history(
+    tape: &Tape,
+    rec_plant: RecoveryPlant,
+) -> Result<(), Broken<RecoveryBroken>> {
     let root = test_root();
     let seed = tape.next_u64("sim seed");
     let plant = match rec_plant {
@@ -1199,13 +1358,18 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
         // Commit healthy root in S_healthy, seal it.
         {
             let mut s = open_rec(&mut sim, d, &mut next_id, 1, false, Plant::None, &root)?;
-            s.put(k_healthy, Namespace::LOCAL, TAG, &v_healthy)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "put healthy", why: why.into_store(TAG) }))?;
-            let idx_h = s
-                .index(&[k_healthy])
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "index healthy", why }))?;
-            s.root_through("healthy", &[idx_h], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "root healthy", why }))?;
+            s.put(k_healthy, Namespace::LOCAL, TAG, &v_healthy).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store {
+                    doing: "put healthy",
+                    why: why.into_store(TAG),
+                })
+            })?;
+            let idx_h = s.index(&[k_healthy]).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "index healthy", why })
+            })?;
+            s.root_through("healthy", &[idx_h], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "root healthy", why })
+            })?;
             s.release_lease();
             let _ = commit_rec(&mut sim, &mut s, "commit healthy")?;
             let mut fx = Vec::new();
@@ -1223,15 +1387,21 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
         // Commit broken fate group (`broken` + `broken.reach`) in unsealed S_broken.
         let broken_seg_id = {
             let mut s = open_rec(&mut sim, d, &mut next_id, 1, false, Plant::None, &root)?;
-            s.put(k_broken, Namespace::LOCAL, TAG, &v_broken)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "put broken", why: why.into_store(TAG) }))?;
-            let idx_b = s
-                .index(&[k_broken])
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "index broken", why }))?;
-            s.root_for("broken", &[k_healthy], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "root broken head", why }))?;
-            s.root_through("broken.reach", &[idx_b], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "root broken reach", why }))?;
+            s.put(k_broken, Namespace::LOCAL, TAG, &v_broken).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store {
+                    doing: "put broken",
+                    why: why.into_store(TAG),
+                })
+            })?;
+            let idx_b = s.index(&[k_broken]).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "index broken", why })
+            })?;
+            s.root_for("broken", &[k_healthy], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "root broken head", why })
+            })?;
+            s.root_through("broken.reach", &[idx_b], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "root broken reach", why })
+            })?;
             s.release_lease();
             let segs = commit_rec(&mut sim, &mut s, "commit broken")?;
             segs[0]
@@ -1257,7 +1427,10 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
             }));
         }
         if reopened.get(&k_healthy).map(|g| g.bytes) != Some(v_healthy.as_slice()) {
-            return Err(Broken::Oracle(RecoveryBroken::RecordMismatch { step: "boot drop", id: 1 }));
+            return Err(Broken::Oracle(RecoveryBroken::RecordMismatch {
+                step: "boot drop",
+                id: 1,
+            }));
         }
         tape.reached("boot_drop_pruned_fate_group");
     }
@@ -1274,13 +1447,18 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
 
         {
             let mut s = open_rec(&mut sim, d, &mut next_id, 1, true, Plant::None, &root)?;
-            s.put(k_healthy, Namespace::LOCAL, TAG, &v_healthy)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "scrub put healthy", why: why.into_store(TAG) }))?;
-            let idx_h = s
-                .index(&[k_healthy])
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "scrub idx healthy", why }))?;
-            s.root_through("healthy", &[idx_h], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "scrub root healthy", why }))?;
+            s.put(k_healthy, Namespace::LOCAL, TAG, &v_healthy).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store {
+                    doing: "scrub put healthy",
+                    why: why.into_store(TAG),
+                })
+            })?;
+            let idx_h = s.index(&[k_healthy]).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "scrub idx healthy", why })
+            })?;
+            s.root_through("healthy", &[idx_h], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "scrub root healthy", why })
+            })?;
             s.release_lease();
             let _ = commit_rec(&mut sim, &mut s, "scrub commit healthy")?;
             let mut fx = Vec::new();
@@ -1297,15 +1475,21 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
         }
         let rot_seg_id = {
             let mut s = open_rec(&mut sim, d, &mut next_id, 1, true, Plant::None, &root)?;
-            s.put(k_rot, Namespace::LOCAL, TAG, &v_rot)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "scrub put rot", why: why.into_store(TAG) }))?;
-            let idx_r = s
-                .index(&[k_rot])
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "scrub idx rot", why }))?;
-            s.root_for("rotted", &[k_healthy], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "scrub root head", why }))?;
-            s.root_through("rotted.reach", &[idx_r], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "scrub root reach", why }))?;
+            s.put(k_rot, Namespace::LOCAL, TAG, &v_rot).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store {
+                    doing: "scrub put rot",
+                    why: why.into_store(TAG),
+                })
+            })?;
+            let idx_r = s.index(&[k_rot]).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "scrub idx rot", why })
+            })?;
+            s.root_for("rotted", &[k_healthy], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "scrub root head", why })
+            })?;
+            s.root_through("rotted.reach", &[idx_r], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "scrub root reach", why })
+            })?;
             s.release_lease();
             let segs = commit_rec(&mut sim, &mut s, "scrub commit rot")?;
             let mut fx = Vec::new();
@@ -1377,13 +1561,18 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
         // Segment 1 (sealed): healthy root + record + index.
         let idx_h = {
             let mut s = open_rec(&mut sim, d, &mut next_id, 1, false, Plant::None, &root)?;
-            s.put(k_healthy, Namespace::LOCAL, TAG, &v_healthy)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "poison put h", why: why.into_store(TAG) }))?;
-            let idx = s
-                .index(&[k_healthy])
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "poison idx h", why }))?;
-            s.root_through("healthy", &[idx], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "poison root h", why }))?;
+            s.put(k_healthy, Namespace::LOCAL, TAG, &v_healthy).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store {
+                    doing: "poison put h",
+                    why: why.into_store(TAG),
+                })
+            })?;
+            let idx = s.index(&[k_healthy]).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "poison idx h", why })
+            })?;
+            s.root_through("healthy", &[idx], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "poison root h", why })
+            })?;
             s.release_lease();
             let _ = commit_rec(&mut sim, &mut s, "poison commit h")?;
             let mut fx = Vec::new();
@@ -1403,11 +1592,15 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
         // Segment 2 (unsealed): `idx_miss` + `k_miss`.
         let (idx_miss, seg_idx_id) = {
             let mut s = open_rec(&mut sim, d, &mut next_id, 1, false, Plant::None, &root)?;
-            s.put(k_miss, Namespace::LOCAL, TAG, &v_miss)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "poison put m", why: why.into_store(TAG) }))?;
-            let idx = s
-                .index(&[k_miss])
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "poison idx m", why }))?;
+            s.put(k_miss, Namespace::LOCAL, TAG, &v_miss).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store {
+                    doing: "poison put m",
+                    why: why.into_store(TAG),
+                })
+            })?;
+            let idx = s.index(&[k_miss]).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "poison idx m", why })
+            })?;
             s.release_lease();
             let segs = commit_rec(&mut sim, &mut s, "poison commit idx m")?;
             (idx, segs[0])
@@ -1418,10 +1611,12 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
         // the exact missing-index-segment state (`IndexGone`: root record exists, index segment gone)!
         {
             let mut s = open_rec(&mut sim, d, &mut next_id, 1, false, Plant::None, &root)?;
-            s.root_for("poisoned", &[k_healthy], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "poison root head", why }))?;
-            s.root_through("poisoned.reach", &[idx_miss], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "poison root reach", why }))?;
+            s.root_for("poisoned", &[k_healthy], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "poison root head", why })
+            })?;
+            s.root_through("poisoned.reach", &[idx_miss], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "poison root reach", why })
+            })?;
             s.release_lease();
             let _ = commit_rec(&mut sim, &mut s, "poison commit root")?;
             let mut fx = Vec::new();
@@ -1441,19 +1636,25 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
         // dropped from `m.segments` while `poisoned.reach` stays in `m.roots` naming missing `idx_miss`!
         sim.delete(&seg_file(d, seg_idx_id));
         {
-            let _legacy = open_rec(&mut sim, d, &mut next_id, 2, false, Plant::KeepsHoledRoot, &root)?;
+            let _legacy =
+                open_rec(&mut sim, d, &mut next_id, 2, false, Plant::KeepsHoledRoot, &root)?;
         }
 
         // 1) Unrelated build on boot 2 commits a brand-new root (reusing `k_healthy`!) -> MUST SUCCEED!
         {
             let mut w = open_rec(&mut sim, d, &mut next_id, 2, false, plant, &root)?;
-            w.put(k_unrel, Namespace::LOCAL, TAG, &v_unrel)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "unrel put", why: why.into_store(TAG) }))?;
+            w.put(k_unrel, Namespace::LOCAL, TAG, &v_unrel).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store {
+                    doing: "unrel put",
+                    why: why.into_store(TAG),
+                })
+            })?;
             let idx_u = w
                 .index(&[k_unrel, k_healthy])
                 .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "unrel idx", why }))?;
-            w.root_through("unrelated", &[idx_u], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "unrel root", why }))?;
+            w.root_through("unrelated", &[idx_u], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "unrel root", why })
+            })?;
             w.release_lease();
             let _ = commit_rec(&mut sim, &mut w, "unrelated commit on poisoned store")?;
             tape.reached("poisoned_unrelated_commit_ok");
@@ -1463,9 +1664,9 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
         {
             let mut gc = open_rec(&mut sim, d, &mut next_id, 2, false, plant, &root)?;
             let wall = sim.wall_ns();
-            let plan = gc
-                .plan_gc(wall)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "plan_gc on poisoned store", why }))?;
+            let plan = gc.plan_gc(wall).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "plan_gc on poisoned store", why })
+            })?;
             if plan.evict_roots < 2 {
                 return Err(Broken::Oracle(RecoveryBroken::DanglingRootStillPresent {
                     step: "plan_gc did not schedule dangling fate group",
@@ -1499,10 +1700,16 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
                 }
             }
             if gc.get(&k_healthy).map(|g| g.bytes) != Some(v_healthy.as_slice()) {
-                return Err(Broken::Oracle(RecoveryBroken::RecordMismatch { step: "after gc heal", id: 20 }));
+                return Err(Broken::Oracle(RecoveryBroken::RecordMismatch {
+                    step: "after gc heal",
+                    id: 20,
+                }));
             }
             if gc.get(&k_unrel).map(|g| g.bytes) != Some(v_unrel.as_slice()) {
-                return Err(Broken::Oracle(RecoveryBroken::RecordMismatch { step: "after gc heal", id: 22 }));
+                return Err(Broken::Oracle(RecoveryBroken::RecordMismatch {
+                    step: "after gc heal",
+                    id: 22,
+                }));
             }
             let _ = idx_h;
             tape.reached("poisoned_gc_healed");
@@ -1511,8 +1718,9 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
         // 3) Brand-new commit attempting to pin a root naming missing `idx_miss` is STILL refused!
         {
             let mut bad = open_rec(&mut sim, d, &mut next_id, 2, false, plant, &root)?;
-            bad.root_through("brand_new_broken", &[idx_miss], ROOT_LIFE_NS)
-                .map_err(|why| Broken::Oracle(RecoveryBroken::Store { doing: "stage new broken", why }))?;
+            bad.root_through("brand_new_broken", &[idx_miss], ROOT_LIFE_NS).map_err(|why| {
+                Broken::Oracle(RecoveryBroken::Store { doing: "stage new broken", why })
+            })?;
             bad.release_lease();
             let mut fx = Vec::new();
             let wall = sim.wall_ns();
@@ -1520,7 +1728,11 @@ fn run_recovery_history(tape: &Tape, rec_plant: RecoveryPlant) -> Result<(), Bro
                 Err(StoreError::IndexGone { index, .. }) if index == idx_miss.0 => {
                     tape.reached("new_broken_root_refused");
                 }
-                Ok(_) | Err(_) => return Err(Broken::Oracle(RecoveryBroken::ExpectedIndexGone { step: "new broken root" })),
+                Ok(_) | Err(_) => {
+                    return Err(Broken::Oracle(RecoveryBroken::ExpectedIndexGone {
+                        step: "new broken root",
+                    }));
+                }
             }
         }
     }
@@ -1542,7 +1754,12 @@ fn segment_cap_rotation_handles_oversized_commits_and_carry() {
 /// single-segment refusal at `segment_most()`).
 #[test]
 fn the_oracle_catches_commit_no_split_plant() {
-    crate::check_fault_oracle(SimConfig::cases(16), CapPlant::CASES, run_cap_history, CapPlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(16),
+        CapPlant::CASES,
+        run_cap_history,
+        CapPlant::catches,
+    );
 }
 
 /// The invariant: missing index/root segments never poison the store: segment loss on open/scrub
@@ -1559,7 +1776,12 @@ fn missing_index_segment_recovers_cleanly_without_poisoning_store() {
 /// (the pre-fix store poisoning with `RootGone`/`IndexGone`).
 #[test]
 fn the_oracle_catches_poison_on_dangling_root_plant() {
-    crate::check_fault_oracle(SimConfig::cases(16), RecoveryPlant::CASES, run_recovery_history, RecoveryPlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(16),
+        RecoveryPlant::CASES,
+        run_recovery_history,
+        RecoveryPlant::catches,
+    );
 }
 
 fn run_leaf_recheck(tape: &Tape, plant: Plant, land_leaf: bool) -> RecoveryResult<()> {
@@ -1578,9 +1800,11 @@ fn run_leaf_recheck(tape: &Tape, plant: Plant, land_leaf: bool) -> RecoveryResul
             let replacement_bytes = payload_of(2, 192);
 
             let mut initial = recover_gc(&mut sim, d, 1, 1, Plant::None, cap, &frame)?;
-            initial.put(present, Namespace::LOCAL, TAG, &bytes)
+            initial
+                .put(present, Namespace::LOCAL, TAG, &bytes)
                 .map_err(|why| recovery_error("put recheck leaf", why.into_store(TAG)))?;
-            let prior = initial.root("prior", &[present])
+            let prior = initial
+                .root("prior", &[present])
                 .map_err(|why| recovery_error("root recheck fixture", why))?;
             initial.release_lease();
             commit_rec(&mut sim, &mut initial, "commit recheck fixture")?;
@@ -1588,38 +1812,53 @@ fn run_leaf_recheck(tape: &Tape, plant: Plant, land_leaf: bool) -> RecoveryResul
 
             let mut writer = recover_gc(&mut sim, d, 2, 1, plant, cap, &frame)?;
             if writer.root_named("prior") != Some(prior) || writer.get(&missing).is_some() {
-                return Err(bad_history("recheck fixture must start with a live prior root and an absent leaf"));
+                return Err(bad_history(
+                    "recheck fixture must start with a live prior root and an absent leaf",
+                ));
             }
             let leaves = [present, missing];
             let index = if indexed {
-                Some(writer.index(&leaves).map_err(|why| recovery_error("index missing leaf", why))?)
+                Some(
+                    writer
+                        .index(&leaves)
+                        .map_err(|why| recovery_error("index missing leaf", why))?,
+                )
             } else {
                 None
             };
             match index {
                 Some(index) => writer.root_through("answer", &[index], u64::MAX),
                 None => writer.root("answer", &leaves),
-            }.map_err(|why| recovery_error("root missing leaf answer", why))?;
+            }
+            .map_err(|why| recovery_error("root missing leaf answer", why))?;
             writer.release_lease();
             let mut fx = Vec::new();
-            writer.commit(&[], sim.wall_ns(), &mut fx)
+            writer
+                .commit(&[], sim.wall_ns(), &mut fx)
                 .map_err(|why| recovery_error("start missing leaf commit", why))?;
             // Reuse has already been computed against `prior`. Holding the flip lock request
             // lets the other writer change that exact root before build reads the current head.
             run_gc_until(&mut sim, &mut writer, &mut fx, |e| matches!(e, Effect::Lock { .. }))?;
             if sim.in_flight() != 0 {
-                return Err(bad_history("recheck writer still has effects in flight at its flip lock"));
+                return Err(bad_history(
+                    "recheck writer still has effects in flight at its flip lock",
+                ));
             }
             let mut other = recover_gc(&mut sim, d, 3, 1, Plant::None, cap, &frame)?;
             if land_leaf {
-                other.put(missing, Namespace::LOCAL, TAG, &replacement_bytes)
+                other
+                    .put(missing, Namespace::LOCAL, TAG, &replacement_bytes)
                     .map_err(|why| recovery_error("land concurrent leaf", why.into_store(TAG)))?;
             }
             let current_prior = if replace {
-                other.put(replacement, Namespace::LOCAL, TAG, &replacement_bytes)
+                other
+                    .put(replacement, Namespace::LOCAL, TAG, &replacement_bytes)
                     .map_err(|why| recovery_error("put replacement leaf", why.into_store(TAG)))?;
-                Some(other.root("prior", &[replacement])
-                    .map_err(|why| recovery_error("replace prior root", why))?)
+                Some(
+                    other
+                        .root("prior", &[replacement])
+                        .map_err(|why| recovery_error("replace prior root", why))?,
+                )
             } else {
                 other.unroot("prior");
                 None
@@ -1632,36 +1871,64 @@ fn run_leaf_recheck(tape: &Tape, plant: Plant, land_leaf: bool) -> RecoveryResul
             drop(other);
 
             if writer.get(&missing).is_some() {
-                return Err(bad_history("the committing writer must still have its stale manifest"));
+                return Err(bad_history(
+                    "the committing writer must still have its stale manifest",
+                ));
             }
-            settle(&mut sim, &mut writer, &mut fx, "recheck held root commit", recovery_error, bad_history)?;
+            settle(
+                &mut sim,
+                &mut writer,
+                &mut fx,
+                "recheck held root commit",
+                recovery_error,
+                bad_history,
+            )?;
             match writer.take_committed() {
                 Some(Ok(_)) if land_leaf => {}
-                Some(Err(StoreError::SweptUnder { key, segment: 0 })) if land_leaf && key == missing.0 => {
+                Some(Err(StoreError::SweptUnder { key, segment: 0 }))
+                    if land_leaf && key == missing.0 =>
+                {
                     return Err(Broken::Oracle(RecoveryBroken::LandedLeafRefused));
                 }
                 Some(Err(StoreError::SweptUnder { key, segment: 0 })) if key == missing.0 => {}
-                Some(Ok(_)) if writer.root_named("answer").is_some() && writer.get(&missing).is_none() => {
+                Some(Ok(_))
+                    if writer.root_named("answer").is_some() && writer.get(&missing).is_none() =>
+                {
                     return Err(Broken::Oracle(RecoveryBroken::MissingLeafPublished));
                 }
-                Some(Ok(_)) => return Err(bad_history("unexpected successful result of the missing-leaf recheck")),
+                Some(Ok(_)) => {
+                    return Err(bad_history(
+                        "unexpected successful result of the missing-leaf recheck",
+                    ));
+                }
                 Some(Err(why)) => return Err(recovery_error("recheck with missing leaf", why)),
                 None => return Err(bad_history("missing leaf recheck produced no commit outcome")),
             }
             drop(writer);
             let reader = recover_gc(&mut sim, d, 4, 2, Plant::None, cap, &frame)?;
-            if reader.root_named("answer").is_some() != land_leaf || reader.root_named("prior") != current_prior {
+            if reader.root_named("answer").is_some() != land_leaf
+                || reader.root_named("prior") != current_prior
+            {
                 return Err(bad_history("recheck published the wrong root state"));
             }
             if reader.get(&present).map(|got| got.bytes) != Some(bytes.as_slice()) {
-                return Err(Broken::Oracle(RecoveryBroken::RecordMismatch { step: "missing leaf recheck", id: 0 }));
+                return Err(Broken::Oracle(RecoveryBroken::RecordMismatch {
+                    step: "missing leaf recheck",
+                    id: 0,
+                }));
             }
             let expected = land_leaf.then_some(replacement_bytes.as_slice());
             if reader.get(&missing).map(|got| got.bytes) != expected {
                 return Err(bad_history("recheck did not preserve the concurrent leaf state"));
             }
-            if replace && reader.get(&replacement).map(|got| got.bytes) != Some(replacement_bytes.as_slice()) {
-                return Err(Broken::Oracle(RecoveryBroken::RecordMismatch { step: "missing leaf recheck", id: 2 }));
+            if replace
+                && reader.get(&replacement).map(|got| got.bytes)
+                    != Some(replacement_bytes.as_slice())
+            {
+                return Err(Broken::Oracle(RecoveryBroken::RecordMismatch {
+                    step: "missing leaf recheck",
+                    id: 2,
+                }));
             }
             tape.reached(match (indexed, replace) {
                 (false, false) => "missing_direct_leaf_after_root_removal",
@@ -1684,17 +1951,25 @@ fn run_missing_leaf_recheck(tape: &Tape, control: MissingLeafRecheckPlant) -> Re
 
 #[test]
 fn missing_leaf_recheck_refuses_concurrent_root_replacement_and_removal() {
-    blaze_sim::check(SimConfig::cases(4).must_reach(&[
-        "missing_direct_leaf_after_root_removal",
-        "missing_direct_leaf_after_root_replacement",
-        "missing_indexed_leaf_after_root_removal",
-        "missing_indexed_leaf_after_root_replacement",
-    ]), |tape| run_missing_leaf_recheck(tape, MissingLeafRecheckPlant::None));
+    blaze_sim::check(
+        SimConfig::cases(4).must_reach(&[
+            "missing_direct_leaf_after_root_removal",
+            "missing_direct_leaf_after_root_replacement",
+            "missing_indexed_leaf_after_root_removal",
+            "missing_indexed_leaf_after_root_replacement",
+        ]),
+        |tape| run_missing_leaf_recheck(tape, MissingLeafRecheckPlant::None),
+    );
 }
 
 #[test]
 fn the_oracle_catches_missing_leaf_recheck_falling_through() {
-    crate::check_fault_oracle(SimConfig::cases(4), MissingLeafRecheckPlant::CASES, run_missing_leaf_recheck, MissingLeafRecheckPlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(4),
+        MissingLeafRecheckPlant::CASES,
+        run_missing_leaf_recheck,
+        MissingLeafRecheckPlant::catches,
+    );
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1720,12 +1995,12 @@ fn root_recheck_maps_a_leaf_landed_after_commit_started() {
         SimConfig::cases(4),
         LandedLeafPlant::CASES,
         |tape, control: LandedLeafPlant| {
-        let plant = match control {
-            LandedLeafPlant::None => Plant::None,
-            LandedLeafPlant::SkipCarryProbe => Plant::SkipCarryProbe,
-        };
-        run_leaf_recheck(tape, plant, true)
-    },
+            let plant = match control {
+                LandedLeafPlant::None => Plant::None,
+                LandedLeafPlant::SkipCarryProbe => Plant::SkipCarryProbe,
+            };
+            run_leaf_recheck(tape, plant, true)
+        },
         LandedLeafPlant::catches,
     );
 }
@@ -1751,9 +2026,8 @@ fn run_commit_keys_recheck(tape: &Tape, control: CommitKeysRecheckPlant) -> Reco
     initial
         .put(prior_leaf, Namespace::LOCAL, TAG, &prior_bytes)
         .map_err(|why| recovery_error("put prior leaf", why.into_store(TAG)))?;
-    let prior_root = initial
-        .root("prior", &[prior_leaf])
-        .map_err(|why| recovery_error("root prior", why))?;
+    let prior_root =
+        initial.root("prior", &[prior_leaf]).map_err(|why| recovery_error("root prior", why))?;
     initial.release_lease();
     commit_rec(&mut sim, &mut initial, "commit prior root")?;
     drop(initial);
@@ -1768,9 +2042,7 @@ fn run_commit_keys_recheck(tape: &Tape, control: CommitKeysRecheckPlant) -> Reco
     }
     let leaves = [prior_leaf, fresh_leaf];
     if indexed {
-        let index = writer
-            .index(&leaves)
-            .map_err(|why| recovery_error("index new answer", why))?;
+        let index = writer.index(&leaves).map_err(|why| recovery_error("index new answer", why))?;
         writer
             .root_through("answer", &[index], ROOT_LIFE_NS)
             .map_err(|why| recovery_error("root_through answer", why))?;
@@ -1827,10 +2099,21 @@ fn run_commit_keys_recheck(tape: &Tape, control: CommitKeysRecheckPlant) -> Reco
     commit_rec(&mut sim, &mut other, "concurrently update prior root")?;
     drop(other);
 
-    settle_with_mapped(&mut sim, &mut writer, &mut fx, batches_slice, records_slice, "finish writer commit", recovery_error, bad_history)?;
+    settle_with_mapped(
+        &mut sim,
+        &mut writer,
+        &mut fx,
+        batches_slice,
+        records_slice,
+        "finish writer commit",
+        recovery_error,
+        bad_history,
+    )?;
     match writer.take_committed() {
         Some(Ok(_)) => {}
-        Some(Err(why)) => return Err(recovery_error("writer commit under concurrent root edit", why)),
+        Some(Err(why)) => {
+            return Err(recovery_error("writer commit under concurrent root edit", why));
+        }
         None => return Err(bad_history("writer produced no commit outcome")),
     }
     drop(writer);
@@ -1883,7 +2166,12 @@ fn lent_record_and_batch_commits_survive_concurrent_root_edits_without_segment_z
 /// (the pre-fix `b152fef0c` bug producing `StoreError::SweptUnder { segment: 0 }`).
 #[test]
 fn the_oracle_catches_recheck_ignoring_commit_keys() {
-    crate::check_fault_oracle(SimConfig::cases(6), CommitKeysRecheckPlant::CASES, run_commit_keys_recheck, CommitKeysRecheckPlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(6),
+        CommitKeysRecheckPlant::CASES,
+        run_commit_keys_recheck,
+        CommitKeysRecheckPlant::catches,
+    );
 }
 
 struct DeadPid(u32);
@@ -1894,7 +2182,10 @@ impl PidCheck for DeadPid {
     }
 }
 
-fn run_phase_commit_relied_cratescope(tape: &Tape, control: PhaseReliedPlant) -> RecoveryResult<()> {
+fn run_phase_commit_relied_cratescope(
+    tape: &Tape,
+    control: PhaseReliedPlant,
+) -> RecoveryResult<()> {
     let rely_via_skip_same = tape.coin("rely via SkipSame/Put::Same instead of find_read hit");
     let double_phase = tape.coin("run two mid-command phase commits");
     let frame = test_root();
@@ -1918,9 +2209,9 @@ fn run_phase_commit_relied_cratescope(tape: &Tape, control: PhaseReliedPlant) ->
     killed
         .put(scope_key, Namespace::LOCAL, TAG, &scope_bytes)
         .map_err(|why| recovery_error("killed put scope", why.into_store(TAG)))?;
-    killed
-        .put(child_key, Namespace::LOCAL, ReservedTag::Expansion.tag(), &child_bytes)
-        .map_err(|why| recovery_error("killed put child", why.into_store(ReservedTag::Expansion.tag())))?;
+    killed.put(child_key, Namespace::LOCAL, ReservedTag::Expansion.tag(), &child_bytes).map_err(
+        |why| recovery_error("killed put child", why.into_store(ReservedTag::Expansion.tag())),
+    )?;
     commit_rec(&mut sim, &mut killed, "killed phase commit")?;
     drop(killed);
 
@@ -1942,9 +2233,17 @@ fn run_phase_commit_relied_cratescope(tape: &Tape, control: PhaseReliedPlant) ->
             .map_err(|why| recovery_error("active put scope same", why.into_store(TAG)))?;
         let put_child = active
             .put(child_key, Namespace::LOCAL, ReservedTag::Expansion.tag(), &child_bytes)
-            .map_err(|why| recovery_error("active put child same", why.into_store(ReservedTag::Expansion.tag())))?;
-        if put_scope != blaze_keyed::store::Put::Same || put_child != blaze_keyed::store::Put::Same {
-            return Err(bad_history("active process did not deduplicate scope and child as Put::Same"));
+            .map_err(|why| {
+                recovery_error(
+                    "active put child same",
+                    why.into_store(ReservedTag::Expansion.tag()),
+                )
+            })?;
+        if put_scope != blaze_keyed::store::Put::Same || put_child != blaze_keyed::store::Put::Same
+        {
+            return Err(bad_history(
+                "active process did not deduplicate scope and child as Put::Same",
+            ));
         }
     } else {
         let hit_scope = active
@@ -1953,7 +2252,9 @@ fn run_phase_commit_relied_cratescope(tape: &Tape, control: PhaseReliedPlant) ->
         let hit_child = active
             .find_read(&child_key, sim.wall_ns(), &mut fx)
             .map_err(|why| recovery_error("active find_read child", why))?;
-        if !matches!(hit_scope, super::core::Probe::Hit(_)) || !matches!(hit_child, super::core::Probe::Hit(_)) {
+        if !matches!(hit_scope, super::core::Probe::Hit(_))
+            || !matches!(hit_child, super::core::Probe::Hit(_))
+        {
             return Err(bad_history("active process did not hit unrooted scope and child"));
         }
     }
@@ -1970,7 +2271,14 @@ fn run_phase_commit_relied_cratescope(tape: &Tape, control: PhaseReliedPlant) ->
         if !gc.compact(&mut fx) {
             return Err(bad_history("gc compact could not start"));
         }
-        settle(&mut sim, &mut gc, &mut fx, "gc sweep dead phase segment", recovery_error, bad_history)?;
+        settle(
+            &mut sim,
+            &mut gc,
+            &mut fx,
+            "gc sweep dead phase segment",
+            recovery_error,
+            bad_history,
+        )?;
         if gc.take_sliced().is_some_and(|sliced| sliced.dropped > 0) {
             swept = true;
             break;
@@ -1995,7 +2303,14 @@ fn run_phase_commit_relied_cratescope(tape: &Tape, control: PhaseReliedPlant) ->
         let mut gc2 = recover_gc(&mut sim, d, 4, 1, Plant::None, cap, &frame)?;
         fx.clear();
         if gc2.compact(&mut fx) {
-            settle(&mut sim, &mut gc2, &mut fx, "gc2 during active lease", recovery_error, bad_history)?;
+            settle(
+                &mut sim,
+                &mut gc2,
+                &mut fx,
+                "gc2 during active lease",
+                recovery_error,
+                bad_history,
+            )?;
             gc2.take_sliced();
         }
         drop(gc2);
@@ -2080,7 +2395,12 @@ fn phase_commit_carries_relied_cratescope_and_owned_child_across_concurrent_gc()
 /// (the pre-fix bug where `CrateScope` / owned child records vanish after a phase commit).
 #[test]
 fn the_oracle_catches_phase_commit_dropping_relied_reads() {
-    crate::check_fault_oracle(SimConfig::cases(6), PhaseReliedPlant::CASES, run_phase_commit_relied_cratescope, PhaseReliedPlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(6),
+        PhaseReliedPlant::CASES,
+        run_phase_commit_relied_cratescope,
+        PhaseReliedPlant::catches,
+    );
 }
 
 #[derive(Debug)]
@@ -2124,7 +2444,8 @@ enum HostileFaultPlant {
 }
 
 impl HostileFaultPlant {
-    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::PullIgnoresBroken, Self::TrustUnverifiedBoot]);
+    const CASES: (Self, &'static [Self]) =
+        (Self::None, &[Self::PullIgnoresBroken, Self::TrustUnverifiedBoot]);
 
     fn catches(self, error: &HostileFaultBroken) -> bool {
         match self {
@@ -2298,14 +2619,16 @@ impl Executor for BrokenPullDriver {
     fn boot(&self) -> Result<blaze_core::Boot, blaze_core::NoBoot> {
         self.inner.boot()
     }
-
 }
 
 fn hostile_err(doing: &'static str, why: StoreError) -> Broken<HostileFaultBroken> {
     Broken::Oracle(HostileFaultBroken::Store { doing, why })
 }
 
-fn hostile_recovery(doing: &'static str, error: Broken<RecoveryBroken>) -> Broken<HostileFaultBroken> {
+fn hostile_recovery(
+    doing: &'static str,
+    error: Broken<RecoveryBroken>,
+) -> Broken<HostileFaultBroken> {
     match error {
         Broken::Oracle(why) => Broken::Oracle(HostileFaultBroken::Recovery { doing, why }),
         Broken::Harness(why) => Broken::Harness(why),
@@ -2350,10 +2673,18 @@ fn run_hostile_proof_and_fault_dst(
         )
         .map_err(|why| hostile_err("seal pull fixture", why))?;
         let raw_len = raw.len() as u64;
-        let seg_len = SegmentLen::new(raw_len)
-            .map_err(|why| hostile_err("pull seg len", StoreError::Wire { what: "pull fixture", why }))?;
-        let seg_ref = SegmentRef::new(SegmentId(described.digest), raw_len, described.index_at, described.count)
-            .map_err(|why| hostile_err("pull seg ref", StoreError::Wire { what: "pull fixture", why }))?;
+        let seg_len = SegmentLen::new(raw_len).map_err(|why| {
+            hostile_err("pull seg len", StoreError::Wire { what: "pull fixture", why })
+        })?;
+        let seg_ref = SegmentRef::new(
+            SegmentId(described.digest),
+            raw_len,
+            described.index_at,
+            described.count,
+        )
+        .map_err(|why| {
+            hostile_err("pull seg ref", StoreError::Wire { what: "pull fixture", why })
+        })?;
         let want_id = super::format::segment_id(&described.digest);
         let mut source = MemSegmentSource {
             seg: seg_ref,
@@ -2377,8 +2708,9 @@ fn run_hostile_proof_and_fault_dst(
             HostileFaultPlant::None | HostileFaultPlant::TrustUnverifiedBoot => Plant::None,
         };
         let driver = BrokenPullDriver::new(Sim::new(seed, Faults::default()));
-        let mut store = super::driven::Driven::planted(driver, Path::new("/sim"), pull_cfg, &frame, pull_plant)
-            .map_err(|why| hostile_err("open broken pull store", why))?;
+        let mut store =
+            super::driven::Driven::planted(driver, Path::new("/sim"), pull_cfg, &frame, pull_plant)
+                .map_err(|why| hostile_err("open broken pull store", why))?;
         match store.pull(&mut source, &TrustAllVerifier, Namespace::PUBLIC, &[seg_ref]) {
             Ok(_) => return Err(Broken::Oracle(HostileFaultBroken::TornPullAdopted)),
             Err(StoreError::Io { file: StoreFile::Segment { id }, .. })
@@ -2437,16 +2769,21 @@ fn run_hostile_proof_and_fault_dst(
     let evict_v = payload_of(11, 512);
     let mut w1 = open_plain(&mut sim, 1, 1, true, Plant::None)?;
     let mut w2 = open_plain(&mut sim, 2, 1, true, Plant::None)?;
-    w1.put(key(10), Namespace::LOCAL, TAG, &keep_v).map_err(|why| hostile_err("put keep", why.into_store(TAG)))?;
+    w1.put(key(10), Namespace::LOCAL, TAG, &keep_v)
+        .map_err(|why| hostile_err("put keep", why.into_store(TAG)))?;
     w1.root("keep-a", &[key(10)]).map_err(|why| hostile_err("root keep", why))?;
     w1.release_lease();
-    w2.put(key(11), Namespace::LOCAL, TAG, &evict_v).map_err(|why| hostile_err("put evict", why.into_store(TAG)))?;
-    w2.root_for("evict-b", &[key(11)], ROOT_LIFE_NS).map_err(|why| hostile_err("root evict", why))?;
+    w2.put(key(11), Namespace::LOCAL, TAG, &evict_v)
+        .map_err(|why| hostile_err("put evict", why.into_store(TAG)))?;
+    w2.root_for("evict-b", &[key(11)], ROOT_LIFE_NS)
+        .map_err(|why| hostile_err("root evict", why))?;
     w2.release_lease();
     let mut fx = Vec::new();
     w1.commit(&[], sim.wall_ns(), &mut fx).map_err(|why| hostile_err("start w1 commit", why))?;
-    run_until_with(&mut sim, &mut w1, &mut fx, &[], &[], |e| matches!(e, Effect::Barrier { .. } | Effect::Sync { .. }))
-        .map_err(|why| hostile_recovery("w1 did not reach barrier", why))?;
+    run_until_with(&mut sim, &mut w1, &mut fx, &[], &[], |e| {
+        matches!(e, Effect::Barrier { .. } | Effect::Sync { .. })
+    })
+    .map_err(|why| hostile_recovery("w1 did not reach barrier", why))?;
     let reorder = recovery_fault(
         swarm,
         tape,
@@ -2516,8 +2853,16 @@ fn run_hostile_proof_and_fault_dst(
     let torn_fault = recovery_fault(
         swarm,
         tape,
-        StorageFaultState { artifacts: 1, unsynced_tail_bytes: torn_len, ..StorageFaultState::default() },
-        StorageFault::TornTail { artifact_slot: 0, keep_bytes: HEADER, granularity: TearGranularity::AnyByte },
+        StorageFaultState {
+            artifacts: 1,
+            unsynced_tail_bytes: torn_len,
+            ..StorageFaultState::default()
+        },
+        StorageFault::TornTail {
+            artifact_slot: 0,
+            keep_bytes: HEADER,
+            granularity: TearGranularity::AnyByte,
+        },
     );
     torn_fault
         .apply(&mut GcFaultTarget::Segment { sim: &mut sim, file: &torn_file }, tape)
@@ -2530,8 +2875,10 @@ fn run_hostile_proof_and_fault_dst(
         let mut rot_bytes = sim.contents(&rot_file);
         let described = super::format::check_segment(&rot_bytes)
             .map_err(|why| hostile_err("describe rot-hdr", why))?;
-        let place_off = must_ok(usize::try_from(described.index_at), "index offset fits usize") + 32;
-        let orig_place = u64::from_le_bytes(must_ok(rot_bytes[place_off..place_off + 8].try_into(), "8 bytes"));
+        let place_off =
+            must_ok(usize::try_from(described.index_at), "index offset fits usize") + 32;
+        let orig_place =
+            u64::from_le_bytes(must_ok(rot_bytes[place_off..place_off + 8].try_into(), "8 bytes"));
         let rotted_place = orig_place & !((1u64 << 40) - 1);
         rot_bytes[place_off..place_off + 8].copy_from_slice(&rotted_place.to_le_bytes());
         sim.change(&rot_file, &rot_bytes);
@@ -2554,7 +2901,11 @@ fn run_hostile_proof_and_fault_dst(
     tape.reach(HostileFaultPoint::TornBootRejected);
 
     // The mapping proof must reject this segment before any background scrub.
-    if !boot2.report().lost.iter().any(|loss| loss.segment == Some(rot_seg_id) && !loss.why.is_empty())
+    if !boot2
+        .report()
+        .lost
+        .iter()
+        .any(|loss| loss.segment == Some(rot_seg_id) && !loss.why.is_empty())
         || boot2.segment(rot_seg_id).is_some()
         || boot2.get(&key(12)).is_some()
         || boot2.root_named("rot-hdr").is_some()
@@ -2633,7 +2984,9 @@ fn run_hostile_proof_and_fault_dst(
         return Err(Broken::Oracle(HostileFaultBroken::PlainStoreMismatch { id: 10 }));
     }
     for id in 20..25u32 {
-        if store.get(None, &key(id), &frame).map(|(_, b, _)| b.to_vec()) != Some(payload_of(id, 192)) {
+        if store.get(None, &key(id), &frame).map(|(_, b, _)| b.to_vec())
+            != Some(payload_of(id, 192))
+        {
             return Err(Broken::Oracle(HostileFaultBroken::PlainStoreMismatch { id }));
         }
     }
@@ -2661,5 +3014,10 @@ fn hostile_cap_storage_fault_proof_and_eviction_recovery() {
 /// `Done::Broken` adoption) and `TrustUnverifiedBoot` (serving unverified earlier-boot bytes).
 #[test]
 fn the_oracle_catches_hostile_storage_fault_plants() {
-    crate::check_fault_oracle(SimConfig::cases(4), HostileFaultPlant::CASES, run_hostile_proof_and_fault_dst, HostileFaultPlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(4),
+        HostileFaultPlant::CASES,
+        run_hostile_proof_and_fault_dst,
+        HostileFaultPlant::catches,
+    );
 }

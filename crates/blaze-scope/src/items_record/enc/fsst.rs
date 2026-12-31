@@ -73,7 +73,13 @@ fn window(s: &[u8], at: usize) -> (u64, usize) {
 impl Table {
     /// The table of no symbol: every byte escaped.
     pub(crate) fn empty() -> Table {
-        Table { symbols: [0; MAX_SYMBOLS], lens: [0; MAX_SYMBOLS], n: 0, order: [0; MAX_SYMBOLS], first: [0; 257] }
+        Table {
+            symbols: [0; MAX_SYMBOLS],
+            lens: [0; MAX_SYMBOLS],
+            n: 0,
+            order: [0; MAX_SYMBOLS],
+            first: [0; 257],
+        }
     }
 
     /// The table of `symbols` (bytes and length, at most 255), indexed for encoding.
@@ -116,7 +122,9 @@ impl Table {
         let b = usize::from(*s.get(at)?);
         for &code in &self.order[usize::from(self.first[b])..usize::from(self.first[b + 1])] {
             let len = usize::from(self.lens[usize::from(code)]);
-            if len <= have && (bytes & bits::mask((8 * len) as u8)) == self.symbols[usize::from(code)] {
+            if len <= have
+                && (bytes & bits::mask((8 * len) as u8)) == self.symbols[usize::from(code)]
+            {
                 return Some((code, len));
             }
         }
@@ -163,7 +171,10 @@ impl Table {
                     return Ok((((code - 256) as u64), 1));
                 }
                 if code >= table.n {
-                    return Err(EncError::Corrupt { what: "unassigned FSST training code", at: code });
+                    return Err(EncError::Corrupt {
+                        what: "unassigned FSST training code",
+                        at: code,
+                    });
                 }
                 Ok((table.symbols[code], table.lens[code]))
             };
@@ -220,10 +231,10 @@ impl Table {
 
     /// Appends `s` cut into the table's codes.
     pub(crate) fn encode(&self, s: &[u8], out: &mut Vec<u8>) -> Result<(), EncError> {
-        let worst = s.len().checked_mul(2).ok_or(EncError::TooLong {
-            what: "an escaped FSST string",
-            len: s.len(),
-        })?;
+        let worst = s
+            .len()
+            .checked_mul(2)
+            .ok_or(EncError::TooLong { what: "an escaped FSST string", len: s.len() })?;
         out.reserve(worst);
         let mut at = 0;
         while let Some(&byte) = s.get(at) {
@@ -275,16 +286,22 @@ impl Decoder {
     /// The table at the start of `bytes`, and the bytes it takes; `at` names its place.
     pub(crate) fn open(bytes: &[u8], at: usize) -> Result<(Decoder, usize), EncError> {
         let n = usize::from(read8(bytes, 0, "a symbol table's count")?);
-        let lens = bytes.get(1..1 + n).ok_or(EncError::Corrupt { what: "a symbol table's lengths", at })?;
+        let lens = bytes
+            .get(1..1 + n)
+            .ok_or(EncError::Corrupt { what: "a symbol table's lengths", at })?;
         let mut decoder = Decoder { symbols: [0; 256], lens: [0; 256] };
         let mut from = 1 + n;
         for (c, &len) in lens.iter().enumerate() {
             if len == 0 || len > 8 {
-                return Err(EncError::Corrupt { what: "a symbol of no or more than 8 bytes", at: at.saturating_add(1 + c) });
+                return Err(EncError::Corrupt {
+                    what: "a symbol of no or more than 8 bytes",
+                    at: at.saturating_add(1 + c),
+                });
             }
-            let symbol = bytes
-                .get(from..from + usize::from(len))
-                .ok_or(EncError::Corrupt { what: "a symbol past the table's end", at: at.saturating_add(from) })?;
+            let symbol = bytes.get(from..from + usize::from(len)).ok_or(EncError::Corrupt {
+                what: "a symbol past the table's end",
+                at: at.saturating_add(from),
+            })?;
             let mut b = [0u8; 8];
             b[..symbol.len()].copy_from_slice(symbol);
             decoder.symbols[c] = u64::from_le_bytes(b);
@@ -302,7 +319,12 @@ impl Decoder {
     /// `codes` decoded into the start of `buf` (at least [`Decoder::bound`] long); the bytes
     /// written. `index` names the string in an error.
     #[inline(always)]
-    pub(crate) fn decode(&self, codes: &[u8], buf: &mut [u8], index: usize) -> Result<usize, EncError> {
+    pub(crate) fn decode(
+        &self,
+        codes: &[u8],
+        buf: &mut [u8],
+        index: usize,
+    ) -> Result<usize, EncError> {
         let need = Decoder::bound(codes);
         let have = buf.len();
         if have < need {
@@ -324,7 +346,8 @@ impl Decoder {
                 return Err(EncError::Corrupt { what: "a code no symbol is", at });
             }
             // 8 bytes a code are in `buf`: the whole word is written, `len` of it kept.
-            buf.get_mut(o..o + 8).ok_or(EncError::Buffer { index, need, have })?
+            buf.get_mut(o..o + 8)
+                .ok_or(EncError::Buffer { index, need, have })?
                 .copy_from_slice(&self.symbols[usize::from(code)].to_le_bytes());
             o += len;
             at += 1;

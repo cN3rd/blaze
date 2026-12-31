@@ -9,8 +9,9 @@
 //! while one is not made, blaze-build's layout refuses with `Missing` and caches nothing, and
 //! the evaluation returns it as a need ([`Stop::Need`]): nothing here checks it again.
 
-
-pub use blaze_build::layout::{IntRepr, LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, ValidRange};
+pub use blaze_build::layout::{
+    IntRepr, LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, ValidRange,
+};
 pub use blaze_ty::{PtrBytes, TargetLayout};
 use blaze_typeck::{Adt, IntTy, ItemKey, List, PNode, PTy, PortableTys, UintTy};
 
@@ -54,18 +55,39 @@ pub trait Layout {
     /// Size and alignment (log 2) of a sized ground type.
     fn size_align(&mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<(u64, u8), Stop>;
     /// Full extent including any prefix and trailing padding. None means overflow.
-    fn slice_size(&mut self, ty: PTy, len: u64, cx: &mut LayoutCx<'_, '_>) -> Result<Option<u64>, Stop>;
+    fn slice_size(
+        &mut self,
+        ty: PTy,
+        len: u64,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<Option<u64>, Stop>;
     /// Full extent of a trait object or struct ending in one, given its concrete layout.
-    fn dyn_size(&mut self, ty: PTy, concrete: (u64, u8), cx: &mut LayoutCx<'_, '_>) -> Result<Option<u64>, Stop>;
+    fn dyn_size(
+        &mut self,
+        ty: PTy,
+        concrete: (u64, u8),
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<Option<u64>, Stop>;
     /// Static alignment requirement of a dereferenced place, including DST prefixes.
     fn place_align(&mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<u8, Stop> {
         Ok(self.size_align(ty, cx)?.1)
     }
     /// The offset of field `field` (declaration order) of variant `variant` (0 for a struct,
     /// a union or a tuple).
-    fn field_offset(&mut self, ty: PTy, variant: u32, field: u32, cx: &mut LayoutCx<'_, '_>) -> Result<u64, Stop>;
+    fn field_offset(
+        &mut self,
+        ty: PTy,
+        variant: u32,
+        field: u32,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<u64, Stop>;
     /// How variant `variant` of enum `ty` is marked; `None`: nothing to write.
-    fn tag_write(&mut self, ty: PTy, variant: u32, cx: &mut LayoutCx<'_, '_>) -> Result<Option<TagWrite>, Stop>;
+    fn tag_write(
+        &mut self,
+        ty: PTy,
+        variant: u32,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<Option<TagWrite>, Stop>;
     /// Where `ty`'s tag is read and how it decodes ([`Tag`]).
     fn tag(&mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<Tag, Stop>;
     /// Whether `ty` is not `Freeze`: an `UnsafeCell` held by value somewhere in it
@@ -73,7 +95,12 @@ pub trait Layout {
     fn interior_mut(&mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<bool, Stop>;
     /// Whether `ty` passes a validity assertion (`assert_inhabited`, `assert_zero_valid`,
     /// `assert_mem_uninitialized_valid`), answered by blaze-build's exact check.
-    fn permits(&mut self, check: blaze_build::intrinsics::validity::Check, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<bool, Stop>;
+    fn permits(
+        &mut self,
+        check: blaze_build::intrinsics::validity::Check,
+        ty: PTy,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<bool, Stop>;
 }
 
 fn stop(e: &blaze_build::layout::LayoutError) -> Stop {
@@ -92,7 +119,11 @@ fn stop(e: &blaze_build::layout::LayoutError) -> Stop {
         L::NoAdt(item) => Refusal::Missing { what: "ADT definition", item },
         L::NoClosure { owner, .. } => Refusal::Missing { what: "closure facts", item: owner },
         L::NoCoroutine { owner, .. } => Refusal::Missing { what: "coroutine facts", item: owner },
-        L::Ground(ref error) => ground_refusal(error, None, Refusal::Unsupported { what: "a field type with no ground form" }),
+        L::Ground(ref error) => ground_refusal(
+            error,
+            None,
+            Refusal::Unsupported { what: "a field type with no ground form" },
+        ),
         L::FieldGround { adt, field, name, ref error } => {
             ground_refusal(error, Some((adt, field, name)), NO_ROW)
         }
@@ -125,7 +156,11 @@ impl LayoutFacts for BoundedFacts<'_> {
         self.inner.adt(key)
     }
 
-    fn closure(&self, owner: ItemKey, ordinal: u32) -> Option<blaze_build::layout::ClosureFacts<'_>> {
+    fn closure(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Option<blaze_build::layout::ClosureFacts<'_>> {
         self.expand()?;
         self.inner.closure(owner, ordinal)
     }
@@ -143,7 +178,12 @@ impl LayoutFacts for BoundedFacts<'_> {
         self.inner.discriminant(key, variant)
     }
 
-    fn discriminant_for_target(&self, key: ItemKey, variant: u32, ptr_bytes: u64) -> Result<Option<i128>, Missing> {
+    fn discriminant_for_target(
+        &self,
+        key: ItemKey,
+        variant: u32,
+        ptr_bytes: u64,
+    ) -> Result<Option<i128>, Missing> {
         self.inner.discriminant_for_target(key, variant, ptr_bytes)
     }
 
@@ -151,19 +191,42 @@ impl LayoutFacts for BoundedFacts<'_> {
         self.inner.valid_range(key)
     }
 
-    fn normalize(&self, trait_: ItemKey, name: blaze_typeck::Name, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<blaze_build::NormStep, blaze_build::BuildError> {
+    fn normalize(
+        &self,
+        trait_: ItemKey,
+        name: blaze_typeck::Name,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<blaze_build::NormStep, blaze_build::BuildError> {
         self.inner.normalize(trait_, name, args, ground)
     }
 
-    fn opaque_hidden(&self, opaque: ItemKey, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<PTy, blaze_build::BuildError> {
+    fn opaque_hidden(
+        &self,
+        opaque: ItemKey,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<PTy, blaze_build::BuildError> {
         self.inner.opaque_hidden(opaque, args, ground)
     }
 
-    fn coroutine_state(&self, owner: ItemKey, ordinal: u32, args: &[PTy], ground: blaze_typeck::PTys<'_>) -> Result<Option<blaze_build::StateShape>, Missing> {
+    fn coroutine_state(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        ground: blaze_typeck::PTys<'_>,
+    ) -> Result<Option<blaze_build::StateShape>, Missing> {
         self.inner.coroutine_state(owner, ordinal, args, ground)
     }
 
-    fn coroutine_niche(&self, owner: ItemKey, ordinal: u32, args: &[PTy], ground: blaze_typeck::PTys<'_>) -> Result<Option<blaze_build::StateNiche>, Missing> {
+    fn coroutine_niche(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        ground: blaze_typeck::PTys<'_>,
+    ) -> Result<Option<blaze_build::StateNiche>, Missing> {
         self.inner.coroutine_niche(owner, ordinal, args, ground)
     }
 }
@@ -196,11 +259,16 @@ fn target_layout(
     let id = bounded_layout(cx, |cx| layouts.of(ty, cx))?;
     let l = layouts.get(id);
     if l.size > max || u32::from(l.align) >= max.count_ones() {
-        return Err(Refusal::Unsupported { what: "a size or alignment larger than target `isize::MAX`" }.into());
+        return Err(Refusal::Unsupported {
+            what: "a size or alignment larger than target `isize::MAX`",
+        }
+        .into());
     }
     // The byte extent cannot constrain the count of zero-sized elements.
     if matches!(l.fields, blaze_build::layout::Fields::Array { count, .. } if count > max * 2 + 1) {
-        return Err(Refusal::Malformed { what: "an array length larger than target `usize::MAX`" }.into());
+        return Err(
+            Refusal::Malformed { what: "an array length larger than target `usize::MAX`" }.into()
+        );
     }
     Ok((id, max))
 }
@@ -219,10 +287,17 @@ impl Layout for Layouts {
         Ok((l.size, l.align))
     }
 
-    fn slice_size(&mut self, ty: PTy, len: u64, cx: &mut LayoutCx<'_, '_>) -> Result<Option<u64>, Stop> {
+    fn slice_size(
+        &mut self,
+        ty: PTy,
+        len: u64,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<Option<u64>, Stop> {
         let (id, max) = target_layout(self, ty, cx)?;
         if !matches!(self.get(id).tail, blaze_build::layout::Tail::Slice { .. }) {
-            return Err(Refusal::Malformed { what: "length metadata without a slice or str tail" }.into());
+            return Err(
+                Refusal::Malformed { what: "length metadata without a slice or str tail" }.into()
+            );
         }
         // A ZST may have more than isize::MAX elements, but metadata must fit usize.
         if len > max * 2 + 1 {
@@ -231,9 +306,16 @@ impl Layout for Layouts {
         Ok(self.size_of_val(id, len).filter(|&size| size <= max))
     }
 
-    fn dyn_size(&mut self, ty: PTy, concrete: (u64, u8), cx: &mut LayoutCx<'_, '_>) -> Result<Option<u64>, Stop> {
+    fn dyn_size(
+        &mut self,
+        ty: PTy,
+        concrete: (u64, u8),
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<Option<u64>, Stop> {
         let (id, max) = target_layout(self, ty, cx)?;
-        let chain = self.dyn_chain(id).ok_or(Refusal::Malformed { what: "vtable metadata without a dyn tail" })?;
+        let chain = self
+            .dyn_chain(id)
+            .ok_or(Refusal::Malformed { what: "vtable metadata without a dyn tail" })?;
         // Evaluate blaze-build's dyn_tail::size_and_align from the innermost tail out.
         let round = |n: u64, align: u8| {
             let mask = 1u64.checked_shl(u32::from(align))? - 1;
@@ -244,7 +326,9 @@ impl Layout for Layouts {
             let align = align.max(level.align);
             Some((round(end, align)?, align))
         });
-        Ok(extent.filter(|&(size, align)| size <= max && u32::from(align) < max.count_ones()).map(|(size, _)| size))
+        Ok(extent
+            .filter(|&(size, align)| size <= max && u32::from(align) < max.count_ones())
+            .map(|(size, _)| size))
     }
 
     fn place_align(&mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<u8, Stop> {
@@ -252,10 +336,18 @@ impl Layout for Layouts {
         Ok(self.get(id).align)
     }
 
-    fn field_offset(&mut self, ty: PTy, variant: u32, field: u32, cx: &mut LayoutCx<'_, '_>) -> Result<u64, Stop> {
+    fn field_offset(
+        &mut self,
+        ty: PTy,
+        variant: u32,
+        field: u32,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<u64, Stop> {
         let (id, _) = target_layout(self, ty, cx)?;
         let row = match self.get(id).variants {
-            blaze_build::layout::Variants::Multiple { .. } => self.variant(id, variant).ok_or(NO_ROW)?,
+            blaze_build::layout::Variants::Multiple { .. } => {
+                self.variant(id, variant).ok_or(NO_ROW)?
+            }
             blaze_build::layout::Variants::Single { index } if index == variant => id,
             // An absent enum variant (blaze-build layout.rs `enum_`): uninhabited and every
             // field is a 1-ZST (size 0, align 1), so every valid field sits at offset 0.
@@ -264,15 +356,25 @@ impl Layout for Layouts {
         Ok(Layouts::field_offset(self, row, field).ok_or(NO_ROW)?)
     }
 
-    fn tag_write(&mut self, ty: PTy, variant: u32, cx: &mut LayoutCx<'_, '_>) -> Result<Option<TagWrite>, Stop> {
+    fn tag_write(
+        &mut self,
+        ty: PTy,
+        variant: u32,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<Option<TagWrite>, Stop> {
         let (id, _) = target_layout(self, ty, cx)?;
         if self.is_tbi_ptr_variant(id, variant) {
             // Writing the top byte of a pointer would erase its relocation.
-            return Err(Refusal::Unsupported { what: "constructing a packed tagged-pointer enum payload in const evaluation" }.into());
+            return Err(Refusal::Unsupported {
+                what: "constructing a packed tagged-pointer enum payload in const evaluation",
+            }
+            .into());
         }
         let Some(w) = Layouts::tag_write(self, id, variant) else { return Ok(None) };
         let size = w.scalar.prim.size_for(Layouts::ptr_bytes(self)).ok_or(NO_ROW)?;
-        if w.value > blaze_build::layout::mask(u32::try_from(size * 8).map_err(integer_overflow(NO_ROW))?) {
+        if w.value
+            > blaze_build::layout::mask(u32::try_from(size * 8).map_err(integer_overflow(NO_ROW))?)
+        {
             return Err(Refusal::Unsupported { what: "an enum tag outside its target word" }.into());
         }
         Ok(Some(TagWrite { offset: w.offset, size, value: w.value }))
@@ -282,7 +384,12 @@ impl Layout for Layouts {
         Layouts::interior_mut(self, ty, cx).map_err(|e| stop(&e))
     }
 
-    fn permits(&mut self, check: blaze_build::intrinsics::validity::Check, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<bool, Stop> {
+    fn permits(
+        &mut self,
+        check: blaze_build::intrinsics::validity::Check,
+        ty: PTy,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<bool, Stop> {
         // The validity walk uses blaze-build's 64-bit size bound, even on wasm32.
         target_layout(self, ty, cx)?;
         bounded_layout(cx, |cx| blaze_build::intrinsics::validity::permits(check, ty, self, cx))
@@ -295,7 +402,9 @@ impl Layout for Layouts {
             Variants::Single { index } => Tag { at: None, decode: Decode::Single(index) },
             Variants::Multiple { tag, tag_offset, encoding, count, .. } => {
                 let size = tag.prim.size_for(Layouts::ptr_bytes(self)).ok_or(NO_ROW)?;
-                let mask = blaze_build::layout::mask(u32::try_from(size * 8).map_err(integer_overflow(NO_ROW))?);
+                let mask = blaze_build::layout::mask(
+                    u32::try_from(size * 8).map_err(integer_overflow(NO_ROW))?,
+                );
                 let decode = match encoding {
                     TagEncoding::Direct => Decode::Direct { mask },
                     TagEncoding::Niche { untagged, first, last, start } => {
@@ -303,7 +412,10 @@ impl Layout for Layouts {
                         // Its starting value and every relative index must fit.
                         let span = last.checked_sub(first).ok_or(NO_ROW)?;
                         if start > mask || u128::from(span) > mask {
-                            return Err(Refusal::Unsupported { what: "an enum niche outside its target word" }.into());
+                            return Err(Refusal::Unsupported {
+                                what: "an enum niche outside its target word",
+                            }
+                            .into());
                         }
                         Decode::Niche { untagged, first, span, start, mask }
                     }
@@ -337,7 +449,10 @@ impl Tag {
             Decode::Single(v) => Ok(v),
             Decode::Direct { mask } => {
                 // Interpret the signed discriminant's two's-complement bits at the tag width.
-                let v = discrs.iter().position(|&d| u128::from_ne_bytes(d.to_ne_bytes()) & mask == bits & mask).ok_or(Refusal::InvalidTag { bits })?;
+                let v = discrs
+                    .iter()
+                    .position(|&d| u128::from_ne_bytes(d.to_ne_bytes()) & mask == bits & mask)
+                    .ok_or(Refusal::InvalidTag { bits })?;
                 u32::try_from(v).map_err(integer_overflow(NO_ROW))
             }
             Decode::Niche { untagged, first, span, start, mask } => {
@@ -349,8 +464,10 @@ impl Tag {
                 Ok(first + u32::try_from(rel).map_err(integer_overflow(NO_ROW))?)
             }
             Decode::TbiTopByte { count } => {
-                let word = u64::try_from(bits).map_err(integer_overflow(Refusal::InvalidTag { bits }))?;
-                let v = u32::try_from(word >> blaze_build::layout::TBI_TAG_SHIFT).map_err(integer_overflow(NO_ROW))?;
+                let word =
+                    u64::try_from(bits).map_err(integer_overflow(Refusal::InvalidTag { bits }))?;
+                let v = u32::try_from(word >> blaze_build::layout::TBI_TAG_SHIFT)
+                    .map_err(integer_overflow(NO_ROW))?;
                 (v < count).then_some(v).ok_or(Refusal::InvalidTag { bits })
             }
         }
@@ -404,13 +521,36 @@ pub(crate) const fn int_size(n: PNode, ptr_bytes: u64) -> Option<u64> {
         PNode::Int(IntTy::Bits(w)) | PNode::Uint(UintTy::Bits(w)) if w.get() > 128 => return None,
         PNode::Int(IntTy::Bits(w)) => IntTy::Bits(w).storage_bytes(64) as u64,
         PNode::Uint(UintTy::Bits(w)) => UintTy::Bits(w).storage_bytes(64) as u64,
-        PNode::Float(_) | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..)
-        | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-        | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-        | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_)
-        | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-        | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
-        | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => return None,
+        PNode::Float(_)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Tuple(_)
+        | PNode::Record(..)
+        | PNode::Union(_)
+        | PNode::Ref(..)
+        | PNode::OutRef(_)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(_)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(_)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(_)
+        | PNode::Dynamic(_)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(_)
+        | PNode::Foreign(_) => return None,
     })
 }
 
@@ -421,22 +561,34 @@ const TAIL_DEPTH: usize = 1024;
 /// slice, `str`, trait object (`dyn Trait`), or a struct, tuple or record ending in one.
 /// Foreign tails are thin. A safe borrow still needs a layout, so an unknown
 /// foreign extent is refused by the layout provider instead of assuming zero.
-pub fn is_unsized<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy) -> Result<bool, Refusal> {
+pub fn is_unsized<W: LayoutFacts>(
+    world: &W,
+    g: &mut PortableTys<'_>,
+    pointee: PTy,
+) -> Result<bool, Refusal> {
     Ok(wide_tail(world, g, pointee)?.is_some())
 }
 
 /// Keep pointer width and the type that interprets metadata in agreement.
-pub(crate) fn wide_tail<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, pointee: PTy) -> Result<Option<PTy>, Refusal> {
+pub(crate) fn wide_tail<W: LayoutFacts>(
+    world: &W,
+    g: &mut PortableTys<'_>,
+    pointee: PTy,
+) -> Result<Option<PTy>, Refusal> {
     let mut t = pointee;
     for _ in 0..TAIL_DEPTH {
         match g.view().get(t).copied().ok_or_else(bad)? {
             PNode::Slice(_) | PNode::Str | PNode::Dynamic(_) => return Ok(Some(t)),
             PNode::Tuple(l) | PNode::Record(_, l) => {
-                let Some(&last) = type_list(g.view(), l).ok_or_else(bad)?.last() else { return Ok(None) };
+                let Some(&last) = type_list(g.view(), l).ok_or_else(bad)?.last() else {
+                    return Ok(None);
+                };
                 t = last;
             }
             PNode::Adt(key, args) => {
-                let Some(adt) = world.adt(key) else { return Err(Refusal::Missing { what: "ADT definition", item: key }) };
+                let Some(adt) = world.adt(key) else {
+                    return Err(Refusal::Missing { what: "ADT definition", item: key });
+                };
                 if adt.kind != blaze_typeck::AdtKind::Struct {
                     return Ok(None);
                 }
@@ -447,13 +599,34 @@ pub(crate) fn wide_tail<W: LayoutFacts>(world: &W, g: &mut PortableTys<'_>, poin
                 let last = v.fields.start.checked_add(v.fields.len - 1).ok_or(NO_ROW)?;
                 t = field_ty(key, &adt, last, args, g, world)?;
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-            | PNode::Never | PNode::Union(..) | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..)
-            | PNode::Array(..) | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-            | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..)
-            | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-            | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::ExTrait(..)
-            | PNode::ExProj { .. } | PNode::ExAuto(..) | PNode::Foreign(..) => return Ok(None),
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Never
+            | PNode::Union(..)
+            | PNode::Ref(..)
+            | PNode::OutRef(..)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Pat(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Param(..)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(..)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(..)
+            | PNode::Foreign(..) => return Ok(None),
         }
     }
     Err(Refusal::Unsupported { what: "a type tail nested past the evaluator's depth bound" })
@@ -497,12 +670,31 @@ pub(crate) fn ground_refusal(
 
 /// The ground type of field `field` (its row in `adt.fields`) of ADT `key` (`adt`) at `args`;
 /// a type with no ground form is refused naming the field ([`Refusal::FieldGround`]).
-pub(crate) fn field_ty(key: ItemKey, adt: &Adt<'_>, field: u32, args: List, ground: &mut PortableTys<'_>, facts: &dyn LayoutFacts) -> Result<PTy, Refusal> {
-    let f = adt.fields.get(crate::host_index(field)).ok_or(Refusal::Malformed { what: "a field past its ADT" })?;
+pub(crate) fn field_ty(
+    key: ItemKey,
+    adt: &Adt<'_>,
+    field: u32,
+    args: List,
+    ground: &mut PortableTys<'_>,
+    facts: &dyn LayoutFacts,
+) -> Result<PTy, Refusal> {
+    let f = adt
+        .fields
+        .get(crate::host_index(field))
+        .ok_or(Refusal::Malformed { what: "a field past its ADT" })?;
     // Grounding can move the type table that owns the argument list.
     let source = type_list(ground.view(), args).ok_or_else(bad)?;
-    let args = {  { let source = source; let mut copy = alloc::vec::Vec::new(); copy.try_reserve_exact(source.len()).map(|()| { copy.extend_from_slice(source); copy }) } }
-        .map_err(crate::machine::scratch_failure)?;
+    let args = {
+        {
+            let source = source;
+            let mut copy = alloc::vec::Vec::new();
+            copy.try_reserve_exact(source.len()).map(|()| {
+                copy.extend_from_slice(source);
+                copy
+            })
+        }
+    }
+    .map_err(crate::machine::scratch_failure)?;
     let result = blaze_build::ground(adt.types, f.ty, args.as_slice(), ground, facts);
     drop(args);
     result.map_err(|e| ground_refusal(&e, Some((key, field, f.name)), NO_ROW))
@@ -523,11 +715,11 @@ fn integer_storage_rejects_widths_above_128_bits() {
 #[cfg(test)]
 #[test]
 fn target_width_agrees_across_layout_memory_predicates_and_records() -> Result<(), Refusal> {
-    use blaze_build::{InstanceKey, layout::LayoutArch};
-    use blaze_ids::ContentId;
     use crate::RecordKey;
     use crate::const_requires::RequiresPredicate;
     use crate::mem::{Memory, Origin, Pointer, Scalar};
+    use blaze_build::{InstanceKey, layout::LayoutArch};
+    use blaze_ids::ContentId;
 
     let key = InstanceKey(ContentId([9; 32]));
     let wide = TargetLayout::new(PtrBytes::B8);
@@ -596,7 +788,8 @@ fn null_niche_uses_one_target_word() -> Result<(), alloc::string::String> {
         assert_eq!(tag.ptr_variant(), Some(1));
         assert_eq!(tag.variant(0, &[]), Ok(0));
         assert_eq!(tag.variant(1u128 << 32, &[]), Ok(high_word_variant));
-        let write = Layout::tag_write(&mut layouts, ty, 0, &mut cx).map_err(|e| alloc::format!("{e:?}"))?;
+        let write =
+            Layout::tag_write(&mut layouts, ty, 0, &mut cx).map_err(|e| alloc::format!("{e:?}"))?;
         assert_eq!(write, Some(TagWrite { offset: 0, size, value: 0 }));
     }
     Ok(())
@@ -618,10 +811,27 @@ fn wasm32_validity_and_slice_metadata_respect_target_bounds() -> Result<(), allo
     let invalid_array = ground.array_n(unit, 1u64 << 32).map_err(type_error)?;
     let slice = ground.intern(PNode::Slice(unit)).map_err(type_error)?;
     let mut cx = LayoutCx { ground: &mut ground, facts: &world };
-    assert!(matches!(layouts.permits(Check::Inhabited, huge, &mut cx), Err(Stop::Refused(Refusal::Unsupported { .. }))));
-    assert_eq!(layouts.size_align(max_array, &mut cx).map_err(|e| alloc::format!("{e:?}"))?, (0, 0));
-    assert!(matches!(layouts.size_align(invalid_array, &mut cx), Err(Stop::Refused(Refusal::Malformed { .. }))));
-    assert_eq!(layouts.slice_size(slice, u64::from(u32::MAX), &mut cx).map_err(|e| alloc::format!("{e:?}"))?, Some(0));
-    assert_eq!(layouts.slice_size(slice, 1u64 << 32, &mut cx).map_err(|e| alloc::format!("{e:?}"))?, None);
+    assert!(matches!(
+        layouts.permits(Check::Inhabited, huge, &mut cx),
+        Err(Stop::Refused(Refusal::Unsupported { .. }))
+    ));
+    assert_eq!(
+        layouts.size_align(max_array, &mut cx).map_err(|e| alloc::format!("{e:?}"))?,
+        (0, 0)
+    );
+    assert!(matches!(
+        layouts.size_align(invalid_array, &mut cx),
+        Err(Stop::Refused(Refusal::Malformed { .. }))
+    ));
+    assert_eq!(
+        layouts
+            .slice_size(slice, u64::from(u32::MAX), &mut cx)
+            .map_err(|e| alloc::format!("{e:?}"))?,
+        Some(0)
+    );
+    assert_eq!(
+        layouts.slice_size(slice, 1u64 << 32, &mut cx).map_err(|e| alloc::format!("{e:?}"))?,
+        None
+    );
     Ok(())
 }

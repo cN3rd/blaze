@@ -26,7 +26,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_start_rule.rs.
 
-
 use crate::test_assert::Must;
 #[path = "../support/count.rs"]
 mod count;
@@ -39,16 +38,19 @@ use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::body::lower_fn;
-use blaze_ladder::front2::buckets::{Ask, BucketSource, Buckets, ItemsIndex, TableSet, impl_tables_name, impl_tables_task, inherent_home, prepare_home, row_answers, rows_key, trait_home, write_impl_tables};
-use blaze_ladder::front2::tables::recorder::TableRead;
-use blaze_scope::names_cells::NameCell;
+use blaze_ladder::front2::buckets::{
+    Ask, BucketSource, Buckets, ItemsIndex, TableSet, impl_tables_name, impl_tables_task,
+    inherent_home, prepare_home, row_answers, rows_key, trait_home, write_impl_tables,
+};
 use blaze_ladder::front2::check::{self, BuildOrder, check_body};
 use blaze_ladder::front2::consts::Consts;
 use blaze_ladder::front2::heads::Store;
 use blaze_ladder::front2::keys::Keys;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::spell::Spelling;
+use blaze_ladder::front2::tables::recorder::TableRead;
 use blaze_scope::body_macros::Prepares;
+use blaze_scope::names_cells::NameCell;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;
@@ -136,7 +138,10 @@ struct Kept {
 }
 
 /// An expansion's origin column as a loader serves it (tests/front2_records.rs `made_origins`).
-fn made_origins(call: ItemKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(
+    call: ItemKey,
+    origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>,
+) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -154,7 +159,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -162,13 +171,15 @@ impl Load<'static> for Kept {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // The fixture keeps the origins in the joined form: its two parts, cut where the column
         // starts (empty: the text keeps none). None kept for the call: none served.
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
@@ -183,16 +194,27 @@ struct Answer {
 
 /// `q` asked alone, in a fresh index over `source`, as the check asks it (`make_once`): its
 /// answer and how many (crate, bucket) it read.
-fn alone<B: BucketSource>(source: &B, records: &'static Records<'static>, keys: &mut Keys, store: &mut Store<'static>, q: Ask) -> (Answer, u32) {
+fn alone<B: BucketSource>(
+    source: &B,
+    records: &'static Records<'static>,
+    keys: &mut Keys,
+    store: &mut Store<'static>,
+    q: Ask,
+) -> (Answer, u32) {
     let mut b = Buckets::lazy_in(records);
-    prepare_home(records, keys, store, q).unwrap_or_else(|e| panic!("{q:?}: prepare coherence: {e}"));
+    prepare_home(records, keys, store, q)
+        .unwrap_or_else(|e| panic!("{q:?}: prepare coherence: {e}"));
     let home = match q {
-        Ask::Trait(t, shape) => trait_home(records, keys, store, t, shape).unwrap_or_else(|e| panic!("{q:?}: trait home: {e}")),
-        Ask::Inherent(shape) => inherent_home(records, keys, store, shape).unwrap_or_else(|e| panic!("{q:?}: inherent home: {e}")),
+        Ask::Trait(t, shape) => trait_home(records, keys, store, t, shape)
+            .unwrap_or_else(|e| panic!("{q:?}: trait home: {e}")),
+        Ask::Inherent(shape) => inherent_home(records, keys, store, shape)
+            .unwrap_or_else(|e| panic!("{q:?}: inherent home: {e}")),
     };
     source.admit(&mut b, records, keys, home, q).unwrap_or_else(|e| panic!("{q:?}: {e}"));
     let (mut candidates, mut negatives) = match q {
-        Ask::Trait(t, shape) => (b.trait_candidates(t, shape, home).to_vec(), b.negative_of(t, shape, home).to_vec()),
+        Ask::Trait(t, shape) => {
+            (b.trait_candidates(t, shape, home).to_vec(), b.negative_of(t, shape, home).to_vec())
+        }
         Ask::Inherent(shape) => (b.inherent_candidates(shape, home).to_vec(), Vec::new()),
     };
     candidates.sort_unstable();
@@ -213,13 +235,22 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
     };
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/tables/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "tables", dir: "/tables/", root: "/tables/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "tables",
+        dir: "/tables/",
+        root: "/tables/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let core = crate_names.iter().position(|n| *n == "core").must("a crate named core");
     let lang_crates = [0, core];
@@ -228,28 +259,79 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
     let start = Instant::now();
     let (kept, fns) = {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-        let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new() };
+        let mut kept = Kept {
+            names: Vec::new(),
+            items: Vec::new(),
+            files: Vec::new(),
+            expansions: Vec::new(),
+            origins: Vec::new(),
+        };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-            kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
-            kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+            kept.names.push(aligned(
+                &names_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.items.push(aligned(
+                &items_record::encode_with(c, &names)
+                    .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.files.push(
+                c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect(),
+            );
+            kept.expansions.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                    .collect(),
+            );
+            kept.origins.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| {
+                        e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                    })
+                    .collect(),
+            );
         }
-        let mut fns: Vec<ItemKey> = names.items(0).map(|(key, _, _)| key).filter(|key| (&names).kind_of_item(*key) == Some(ItemKind::Function)).collect();
+        let mut fns: Vec<ItemKey> = names
+            .items(0)
+            .map(|(key, _, _)| key)
+            .filter(|key| (&names).kind_of_item(*key) == Some(ItemKind::Function))
+            .collect();
         fns.sort_unstable();
         (kept, fns)
     };
-    say(&format!("SOLVED {} crates {crate_names:?}, {} fns of the root, records written in {:?}", crate_names.len(), fns.len(), start.elapsed()));
+    say(&format!(
+        "SOLVED {} crates {crate_names:?}, {} fns of the root, records written in {:?}",
+        crate_names.len(),
+        fns.len(),
+        start.elapsed()
+    ));
     assert!(fns.len() >= 10, "the root has its fns: {}", fns.len());
 
     // Over the records alone.
     // Keep the synthetic store frame alive for the `'static` records used by this test.
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
-    let mut front = Front2::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
+    let mut front = Front2::from_records(records, frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over records: {e}"));
 
     // 1. The real check: every fn of the root.
     let start = Instant::now();
@@ -269,14 +351,30 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("{key:x} not spelled: {e:?}"));
         let scope = body.scope(&spell);
-        let mut r = check::Records { names: records, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut r = check::Records {
+            names: records,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         match check_body(&mut r, &body, &scope) {
             Ok(_) => clean += 1,
-            Err(e) => say(&format!("NOT CLEAN {key:x}: {}", format!("{e:?}").chars().take(300).collect::<String>())),
+            Err(e) => say(&format!(
+                "NOT CLEAN {key:x}: {}",
+                format!("{e:?}").chars().take(300).collect::<String>()
+            )),
         }
     }
     let asked = buckets.as_ref().map(|b| b.asked()).unwrap_or_default();
-    say(&format!("CHECKED {} bodies ({clean} clean) in {} ms; {} questions asked", fns.len(), start.elapsed().as_millis(), asked.len()));
+    say(&format!(
+        "CHECKED {} bodies ({clean} clean) in {} ms; {} questions asked",
+        fns.len(),
+        start.elapsed().as_millis(),
+        asked.len()
+    ));
     assert!(asked.len() >= 20, "the check asked {} impl questions", asked.len());
     // 2. Every crate's impl tables.
     let mut tables = TableSet::new();
@@ -286,10 +384,18 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
         let start = Instant::now();
         let mut rows = Vec::new();
         NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r));
-        let written = write_impl_tables(records, krate, &rows).unwrap_or_else(|e| panic!("`{}`'s impl tables: {e}", crate_names[krate]));
-        assert!(written.records.refused.is_empty(), "`{}`'s impl tables refused rows: {:?}", crate_names[krate], written.records.refused);
+        let written = write_impl_tables(records, krate, &rows)
+            .unwrap_or_else(|e| panic!("`{}`'s impl tables: {e}", crate_names[krate]));
+        assert!(
+            written.records.refused.is_empty(),
+            "`{}`'s impl tables refused rows: {:?}",
+            crate_names[krate],
+            written.records.refused
+        );
         let took = start.elapsed();
-        let bytes: usize = written.records.buckets.iter().map(|b| b.bytes.len()).sum::<usize>() + written.records.directory.len() + written.records.no_impls_of.len();
+        let bytes: usize = written.records.buckets.iter().map(|b| b.bytes.len()).sum::<usize>()
+            + written.records.directory.len()
+            + written.records.no_impls_of.len();
         let largest = written.records.buckets.iter().max_by_key(|b| b.bytes.len());
         say(&format!(
             "TABLES {}: {} rows, {} buckets, {bytes} bytes (directory {}, NoImplsOf {}; largest bucket {} bytes: {:?}), {} cells, {} from rows, {} from text, {} us",
@@ -309,13 +415,38 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
         let done = impl_tables_task(records, krate, &rows);
         assert_eq!(done.failed, None, "`{}`'s impl tables task failed", crate_names[krate]);
         let task_records = done.records.as_ref().must("a task that did not fail has its records");
-        assert_eq!(task_records.directory, written.records.directory, "`{}`: the task's directory differs from the writer's", crate_names[krate]);
-        assert_eq!(task_records.no_impls_of, written.records.no_impls_of, "`{}`: the task's NoImplsOf differs from the writer's", crate_names[krate]);
-        assert_eq!(done.key.0, written.key, "`{}`: the task's key is not the tables' key", crate_names[krate]);
-        assert_eq!(done.key.0, rows_key(written.krate, &rows), "`{}`: `rows_key` is not the tables' key", crate_names[krate]);
+        assert_eq!(
+            task_records.directory, written.records.directory,
+            "`{}`: the task's directory differs from the writer's",
+            crate_names[krate]
+        );
+        assert_eq!(
+            task_records.no_impls_of, written.records.no_impls_of,
+            "`{}`: the task's NoImplsOf differs from the writer's",
+            crate_names[krate]
+        );
+        assert_eq!(
+            done.key.0, written.key,
+            "`{}`: the task's key is not the tables' key",
+            crate_names[krate]
+        );
+        assert_eq!(
+            done.key.0,
+            rows_key(written.krate, &rows),
+            "`{}`: `rows_key` is not the tables' key",
+            crate_names[krate]
+        );
         assert_eq!(done.name, impl_tables_name(written.krate));
-        assert!(done.defines.windows(2).all(|w| w[0].0 < w[1].0), "`{}`: the task's cells are not sorted and once", crate_names[krate]);
-        assert!(done.reads.windows(2).all(|w| w[0] < w[1]), "`{}`: the task's reads are not sorted and once", crate_names[krate]);
+        assert!(
+            done.defines.windows(2).all(|w| w[0].0 < w[1].0),
+            "`{}`: the task's cells are not sorted and once",
+            crate_names[krate]
+        );
+        assert!(
+            done.reads.windows(2).all(|w| w[0] < w[1]),
+            "`{}`: the task's reads are not sorted and once",
+            crate_names[krate]
+        );
         let (mut items, mut wholes, mut other_crates, mut other) = (0usize, 0usize, 0usize, 0usize);
         let own = {
             let mut p = [0u8; 8];
@@ -328,33 +459,64 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
                 TableRead::Names(cell) if cell.crate_prefix() != own => other_crates += 1,
                 TableRead::Names(NameCell::Item { .. }) => items += 1,
                 TableRead::Names(
-                    NameCell::Binding { .. } | NameCell::Module { .. } | NameCell::Root { .. } | NameCell::Variants { .. }
-                    | NameCell::Members { .. } | NameCell::Expansion { .. } | NameCell::MemberOf { .. } | NameCell::VariantOf { .. }
-                    | NameCell::Beginning { .. } | NameCell::Lang { .. } | NameCell::Incoherent { .. } | NameCell::InternalSymbols { .. }
-                    | NameCell::Links { .. } | NameCell::ImplRows { .. } | NameCell::Files { .. } | NameCell::Extensions { .. }
-                    | NameCell::CfgAtoms { .. } | NameCell::Exports { .. } | NameCell::Textual { .. }
+                    NameCell::Binding { .. }
+                    | NameCell::Module { .. }
+                    | NameCell::Root { .. }
+                    | NameCell::Variants { .. }
+                    | NameCell::Members { .. }
+                    | NameCell::Expansion { .. }
+                    | NameCell::MemberOf { .. }
+                    | NameCell::VariantOf { .. }
+                    | NameCell::Beginning { .. }
+                    | NameCell::Lang { .. }
+                    | NameCell::Incoherent { .. }
+                    | NameCell::InternalSymbols { .. }
+                    | NameCell::Links { .. }
+                    | NameCell::ImplRows { .. }
+                    | NameCell::Files { .. }
+                    | NameCell::Extensions { .. }
+                    | NameCell::CfgAtoms { .. }
+                    | NameCell::Exports { .. }
+                    | NameCell::Textual { .. },
                 )
-                | TableRead::Signature { .. } | TableRead::Text { .. } | TableRead::File { .. }
-                | TableRead::Head { .. } | TableRead::Impls { .. } => other += 1,
+                | TableRead::Signature { .. }
+                | TableRead::Text { .. }
+                | TableRead::File { .. }
+                | TableRead::Head { .. }
+                | TableRead::Impls { .. } => other += 1,
             }
         }
         if krate == 0 || crate_names[krate] == "core" || wholes > 0 {
-            let shown: Vec<String> = done.reads.iter().filter(|r| matches!(r, TableRead::Names(NameCell::Whole { .. }))).take(4).map(|r| format!("{r:?}")).collect();
-            say(&format!("TASK {}: {} reads (own items rows {items}, other crates' cells {other_crates}, whole sections {wholes}, other {other}) {shown:?}", crate_names[krate], done.reads.len()));
+            let shown: Vec<String> = done
+                .reads
+                .iter()
+                .filter(|r| matches!(r, TableRead::Names(NameCell::Whole { .. })))
+                .take(4)
+                .map(|r| format!("{r:?}"))
+                .collect();
+            say(&format!(
+                "TASK {}: {} reads (own items rows {items}, other crates' cells {other_crates}, whole sections {wholes}, other {other}) {shown:?}",
+                crate_names[krate],
+                done.reads.len()
+            ));
         }
         task_reads += done.reads.len();
         task_wholes += wholes;
         crate_keys.push(written.krate);
         tables.put(written);
     }
-    say(&format!("TASKS: {} crates, {task_reads} reads in all, {task_wholes} of a whole section", crate_names.len()));
+    say(&format!(
+        "TASKS: {} crates, {task_reads} reads in all, {task_wholes} of a whole section",
+        crate_names.len()
+    ));
 
     // A table row of `impl_`, for the negatives' shapes.
     let row_of = |impl_: ItemKey| -> Option<blaze_surface::ImplRow> {
         for c in crate_keys.iter() {
             let Some(t) = tables.of(*c) else { continue };
             for bucket in t.records.buckets.iter() {
-                let view = blaze_surface::BucketView::read(&bucket.bytes).unwrap_or_else(|e| panic!("a bucket of {c:x}: {e:?}"));
+                let view = blaze_surface::BucketView::read(&bucket.bytes)
+                    .unwrap_or_else(|e| panic!("a bucket of {c:x}: {e:?}"));
                 if let Some(row) = view.find(impl_) {
                     return Some(row.unwrap_or_else(|e| panic!("the row of {impl_:x}: {e:?}")));
                 }
@@ -369,13 +531,27 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
     for q in asked.iter() {
         let (index, index_reads) = alone(&ItemsIndex, records, &mut front.keys, &mut store, *q);
         let (t, reads) = alone(&tables, records, &mut front.keys, &mut store, *q);
-        assert_eq!(t.candidates, index.candidates, "{q:?}: the tables' candidates differ from the index's");
-        assert_eq!(t.unread, index.unread, "{q:?}: the tables' unread candidates differ from the index's");
+        assert_eq!(
+            t.candidates, index.candidates,
+            "{q:?}: the tables' candidates differ from the index's"
+        );
+        assert_eq!(
+            t.unread, index.unread,
+            "{q:?}: the tables' unread candidates differ from the index's"
+        );
         let shape = match q {
             Ask::Trait(_, s) | Ask::Inherent(s) => *s,
         };
-        let fitting: Vec<ItemKey> = index.negatives.iter().copied().filter(|k| row_of(*k).is_some_and(|row| row_answers(row.shape, shape))).collect();
-        assert_eq!(t.negatives, fitting, "{q:?}: the tables' negatives are not the index's at the question's shape");
+        let fitting: Vec<ItemKey> = index
+            .negatives
+            .iter()
+            .copied()
+            .filter(|k| row_of(*k).is_some_and(|row| row_answers(row.shape, shape)))
+            .collect();
+        assert_eq!(
+            t.negatives, fitting,
+            "{q:?}: the tables' negatives are not the index's at the question's shape"
+        );
         candidates += t.candidates.len();
         over_tables += u64::from(reads);
         over_index += u64::from(index_reads);
@@ -383,7 +559,10 @@ fn a_real_check_s_questions_answer_alike_over_the_impl_tables() {
         most_index = most_index.max(index_reads);
     }
     let n = asked.len().max(1);
-    say(&format!("EQUAL: {} questions, {candidates} candidates in all, equal over both sources", asked.len()));
+    say(&format!(
+        "EQUAL: {} questions, {candidates} candidates in all, equal over both sources",
+        asked.len()
+    ));
     say(&format!(
         "PROBES tables: {over_tables} bucket reads, {most} at most for one question, {:.1} per question; index: {over_index} bucket lookups, {most_index} at most, {:.1} per question",
         count_f64(over_tables) / len_f64(n),

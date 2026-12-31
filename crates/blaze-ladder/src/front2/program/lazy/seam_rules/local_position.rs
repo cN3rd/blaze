@@ -3,13 +3,16 @@
 //! member that does have a row. A macro preceding the declaration can change
 //! the checker's ordinal by contributing more declarations, but cannot change
 //! the ordinal of the declarations actually written in the enclosing text.
-use super::{Anchor, LibKey, NamesSource, PositionGap, PositionSource, Start, checker_of, position_at, text_span};
-use blaze_zir::file_items::OutlineScratch;
-use blaze_zir::nested::{NestedEnd, NestedKind};
+use super::{
+    Anchor, LibKey, NamesSource, PositionGap, PositionSource, Start, checker_of, position_at,
+    text_span,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
-use std::vec::Vec;
 use blaze_surface::{Edition, Range};
 use blaze_typeck::ItemKey;
+use blaze_zir::file_items::OutlineScratch;
+use blaze_zir::nested::{NestedEnd, NestedKind};
+use std::vec::Vec;
 
 #[derive(Clone, Copy)]
 enum Find {
@@ -22,10 +25,18 @@ fn local_tag(kind: NestedKind) -> Option<&'static str> {
         NestedKind::Fn => Some("written local fn"),
         NestedKind::Const => Some("written local const"),
         NestedKind::Static => Some("written local static"),
-        NestedKind::Impl | NestedKind::Use | NestedKind::ExternCrate
-        | NestedKind::Struct | NestedKind::Enum | NestedKind::Union | NestedKind::Trait
-        | NestedKind::TypeAlias | NestedKind::Mod | NestedKind::MacroRules
-        | NestedKind::Macro | NestedKind::ExternBlock => None,
+        NestedKind::Impl
+        | NestedKind::Use
+        | NestedKind::ExternCrate
+        | NestedKind::Struct
+        | NestedKind::Enum
+        | NestedKind::Union
+        | NestedKind::Trait
+        | NestedKind::TypeAlias
+        | NestedKind::Mod
+        | NestedKind::MacroRules
+        | NestedKind::Macro
+        | NestedKind::ExternBlock => None,
     }
 }
 
@@ -33,7 +44,11 @@ fn local_tag(kind: NestedKind) -> Option<&'static str> {
 /// descend along its containing declarations only. For a key keep a second
 /// match as a refusal, as for a library key whose first 16 bytes collide.
 fn find(
-    krate: CrateItemKey, top: LibKey, text: &str, edition: Edition, seek: Find
+    krate: CrateItemKey,
+    top: LibKey,
+    text: &str,
+    edition: Edition,
+    seek: Find,
 ) -> Result<Option<(LibKey, u32)>, PositionGap> {
     let mut bodies = Vec::new();
     bodies.push((top, 0u32, text));
@@ -51,7 +66,8 @@ fn find(
             if matches!(seek, Find::Declaration(byte) if byte < at) {
                 break;
             }
-            let part = text_span(body, entry.range.start, entry.range.end).ok_or(PositionGap::PastText)?;
+            let part =
+                text_span(body, entry.range.start, entry.range.end).ok_or(PositionGap::PastText)?;
             let declaration = scratch.outline_item(part, edition);
             let item = declaration.items().first().ok_or(PositionGap::NoItem)?;
             let name = item.name.map(|r| item.text(part, r)).unwrap_or("_");
@@ -61,7 +77,12 @@ fn find(
             *ordinal = ordinal.checked_add(1).ok_or(PositionGap::NoItem)?;
             match seek {
                 Find::Declaration(byte) if byte == at => return Ok(Some((key, at))),
-                Find::Declaration(byte) if byte >= base.checked_add(entry.range.end).ok_or(PositionGap::PastText)? => continue,
+                Find::Declaration(byte)
+                    if byte
+                        >= base.checked_add(entry.range.end).ok_or(PositionGap::PastText)? =>
+                {
+                    continue;
+                }
                 Find::Key(id) if checker_of(key) == id => {
                     if found.replace((key, at)).is_some() {
                         return Err(PositionGap::NoItem);
@@ -74,7 +95,9 @@ fn find(
             if part.len() >= body.len() {
                 return Err(PositionGap::PastText);
             }
-            { bodies.push((key, at, part)); }
+            {
+                bodies.push((key, at, part));
+            }
         }
     }
     Ok(found)
@@ -83,7 +106,12 @@ fn find(
 /// The source key of the written local declared at byte `declaration` of `top`'s text (the
 /// lowering's start of it), and the byte its site counts from: [`first_token`] of it, the start
 /// [`find`] and the cold reading ([`in_source`]) give the same declaration.
-pub(super) fn key_at<'n, S: NamesSource<'n>>(names: S, krate: usize, top: Anchor<'n>, declaration: u32) -> Result<(LibKey, u32), PositionGap> {
+pub(super) fn key_at<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    top: Anchor<'n>,
+    declaration: u32,
+) -> Result<(LibKey, u32), PositionGap> {
     let text = top.text(names).ok_or(PositionGap::NoItem)?;
     let key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
     let edition = names.edition_of(krate).ok_or(PositionGap::NoItem)?;
@@ -111,7 +139,22 @@ pub(super) fn first_token(text: &str, byte: u32) -> Option<u32> {
         let rest = text.get(at..)?;
         let next = rest.as_bytes().get(1).copied();
         match rest.chars().next()? {
-            c if matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{85}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}') => at += c.len_utf8(),
+            c if matches!(
+                c,
+                '\t' | '\n'
+                    | '\u{b}'
+                    | '\u{c}'
+                    | '\r'
+                    | ' '
+                    | '\u{85}'
+                    | '\u{200e}'
+                    | '\u{200f}'
+                    | '\u{2028}'
+                    | '\u{2029}'
+            ) =>
+            {
+                at += c.len_utf8()
+            }
             '/' if next == Some(b'/') => at += rest.find('\n').unwrap_or(rest.len()),
             '/' if next == Some(b'*') => {
                 let bytes = rest.as_bytes();
@@ -180,7 +223,9 @@ fn collect_all(
             if part.len() >= body.len() {
                 return Err(PositionGap::PastText);
             }
-            { bodies.push((key, at, part)); }
+            {
+                bodies.push((key, at, part));
+            }
         }
     }
     Ok(())
@@ -188,8 +233,12 @@ fn collect_all(
 
 impl<'n> crate::front2::source::Records<'n> {
     pub(in crate::front2) fn scan_local_starts(
-        &'n self, krate: usize
-    ) -> Result<hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState>, PositionGap> {
+        &'n self,
+        krate: usize,
+    ) -> Result<
+        hashbrown::HashMap<ItemKey, Option<(LibKey, u32)>, foldhash::fast::FixedState>,
+        PositionGap,
+    > {
         let names = self;
         let key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
         let edition = names.edition_of(krate).ok_or(PositionGap::NoItem)?;
@@ -214,7 +263,10 @@ impl<'n> crate::front2::source::Records<'n> {
 
 /// A written local's key can arrive before its enclosing body is checked.
 pub(super) fn in_source<'n, S: PositionSource<'n>>(
-    names: S, krate: usize, wanted: ItemKey, site: u32
+    names: S,
+    krate: usize,
+    wanted: ItemKey,
+    site: u32,
 ) -> Result<(u32, u32), PositionGap> {
     let key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
     let edition = names.edition_of(krate).ok_or(PositionGap::NoItem)?;
@@ -228,9 +280,7 @@ pub(super) fn in_source<'n, S: PositionSource<'n>>(
             names.enclosing_keys(krate, |lib| {
                 let anchor = Anchor::from_lib(names, lib).ok_or(PositionGap::NoItem)?;
                 let text = anchor.text(names).ok_or(PositionGap::NoItem)?;
-                let hit = {
-                    find(key, lib, text, edition, Find::Key(wanted))?
-                };
+                let hit = { find(key, lib, text, edition, Find::Key(wanted))? };
                 if let Some((_, start)) = hit {
                     if found.replace((anchor, start)).is_some() {
                         return Err(PositionGap::NoItem);
@@ -243,9 +293,15 @@ pub(super) fn in_source<'n, S: PositionSource<'n>>(
     };
     let place = top.placement(names)?;
     let start = match place.2 {
-        Start::Copied(_, body) => find(key, top.lib(), body, edition, Find::Key(wanted))?.ok_or(PositionGap::NoItem)?.1,
-        Start::Byte(_) | Start::Entry(..) | Start::Invocation(_) | Start::CallItem(..)
-        | Start::CopiedCall(..) | Start::MemberInvocation(..) => old_start,
+        Start::Copied(_, body) => {
+            find(key, top.lib(), body, edition, Find::Key(wanted))?.ok_or(PositionGap::NoItem)?.1
+        }
+        Start::Byte(_)
+        | Start::Entry(..)
+        | Start::Invocation(_)
+        | Start::CallItem(..)
+        | Start::CopiedCall(..)
+        | Start::MemberInvocation(..) => old_start,
     };
     position_at(names, place, start.checked_add(site).ok_or(PositionGap::PastText)?)
 }
@@ -254,7 +310,9 @@ pub(super) fn in_source<'n, S: PositionSource<'n>>(
 /// key assigned by `blaze_scope::resolve::prepare_block`. Missing origins alone
 /// prove nothing, and even a user-written module can have the renderer's name.
 fn block_body_of<'n, S: PositionSource<'n>>(
-    names: S, krate: usize, fragment: LibKey,
+    names: S,
+    krate: usize,
+    fragment: LibKey,
 ) -> Result<LibKey, PositionGap> {
     let crate_key = names.crate_key(krate).ok_or(PositionGap::NoItem)?;
     let mut parent = None;
@@ -281,7 +339,11 @@ fn block_body_of<'n, S: PositionSource<'n>>(
 /// Refused (`NoItem`): today's rendering is not the text the call was counted in, or the byte
 /// is in no copied slice.
 pub(super) fn block_call_site<'n, S: PositionSource<'n>>(
-    names: S, krate: usize, fragment: LibKey, text: &str, at: impl FnOnce() -> Result<u32, PositionGap>
+    names: S,
+    krate: usize,
+    fragment: LibKey,
+    text: &str,
+    at: impl FnOnce() -> Result<u32, PositionGap>,
 ) -> Result<(Anchor<'n>, u32), PositionGap> {
     let lib = block_body_of(names, krate, fragment)?;
     let body = Anchor::from_lib(names, lib).ok_or(PositionGap::NoItem)?;
@@ -298,7 +360,9 @@ fn copied_from(body: &str, rendered: &str, at: u32) -> Result<u32, PositionGap> 
         return Err(PositionGap::NoItem);
     }
     let mut copies = Vec::new();
-    let today = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); });
+    let today = blaze_scope::blocks::module_text(body, &nested, &mut |c| {
+        copies.push(c);
+    });
     if today.as_str() != rendered {
         return Err(PositionGap::NoItem);
     }
@@ -317,7 +381,10 @@ fn copied_from(body: &str, rendered: &str, at: u32) -> Result<u32, PositionGap> 
 /// declaration in today's rendering by outline chain, then invert the renderer's
 /// copy range. Whitespace inside the enclosing body can change either offset.
 pub(super) fn copied_declaration<'n, S: PositionSource<'n>>(
-    names: S, krate: usize, anchor: Anchor<'n>, call: LibKey
+    names: S,
+    krate: usize,
+    anchor: Anchor<'n>,
+    call: LibKey,
 ) -> Result<(Anchor<'n>, ContentId), PositionGap> {
     let original = names.expansion_text(krate, call).ok_or(PositionGap::NoFile)?;
     let edition = names.edition_of(krate).ok_or(PositionGap::NoFile)?;
@@ -328,19 +395,28 @@ pub(super) fn copied_declaration<'n, S: PositionSource<'n>>(
         Anchor::Item(lib) => names.place_of(lib).ok_or(PositionGap::NoItem)?.item,
         Anchor::Member { row, .. } => row.item,
     };
-    let entry = outline.items().get(usize::try_from(index.0).map_err(|_| PositionGap::NoItem)?).ok_or(PositionGap::NoItem)?;
+    let entry = outline
+        .items()
+        .get(usize::try_from(index.0).map_err(|_| PositionGap::NoItem)?)
+        .ok_or(PositionGap::NoItem)?;
     Ok((parent, blaze_zir::item_chain(&outline, entry, original)))
 }
 
 /// The original source range of the declaration with this outline chain in the
 /// block module rendered from today's enclosing body.
-pub(super) fn written_range(body: &str, chain: ContentId, edition: Edition) -> Result<Range, PositionGap> {
+pub(super) fn written_range(
+    body: &str,
+    chain: ContentId,
+    edition: Edition,
+) -> Result<Range, PositionGap> {
     let nested = { blaze_zir::nested::scan(body) };
     if nested.end != NestedEnd::Whole {
         return Err(PositionGap::NoItem);
     }
     let mut copies = Vec::new();
-    let rendered = blaze_scope::blocks::module_text(body, &nested, &mut |c| { copies.push(c); });
+    let rendered = blaze_scope::blocks::module_text(body, &nested, &mut |c| {
+        copies.push(c);
+    });
     // The one item of this chain in the block module's text as rendered now: an outline of
     // this small text alone (not a lookup in a record; the items record no longer finds an item
     // by chain, lane A4). Two items of one chain is no answer.
@@ -366,11 +442,15 @@ pub(super) fn written_range(body: &str, chain: ContentId, edition: Edition) -> R
         // `\n`: the statement's attributes, then the call itself (plus optional synthetic `;`).
         // Rust places a function-like call at the call's own path (past outer attributes), so
         // return the call copy's written range in `body`.
-        if let Some(next) = copies.as_slice().get(idx + 1).copied()
+        if let Some(next) = copies
+            .as_slice()
+            .get(idx + 1)
+            .copied()
             .filter(|next| text_span(&rendered, end, next.to) == Some("\n"))
         {
             let next_end = next.to.checked_add(next.len).ok_or(PositionGap::PastText)?;
-            let tail_ok = range.end <= next_end || text_span(&rendered, next_end, range.end) == Some(";");
+            let tail_ok =
+                range.end <= next_end || text_span(&rendered, next_end, range.end) == Some(";");
             if range.end > next.to && tail_ok {
                 let last = next_end.min(range.end);
                 let start = next.from;
@@ -410,12 +490,15 @@ mod tests {
         );
         let krate = crate::must_some(names.crate_key(0), "app key");
         let mut body = None;
-        crate::must_ok(names.enclosing_keys(0, |key| {
-            if names.name_of(key) == Some("outer") {
-                body = Some(key);
-            }
-            Ok(())
-        }), "enclosing bodies");
+        crate::must_ok(
+            names.enclosing_keys(0, |key| {
+                if names.name_of(key) == Some("outer") {
+                    body = Some(key);
+                }
+                Ok(())
+            }),
+            "enclosing bodies",
+        );
         let body = crate::must_some(body, "outer holds an item");
         let fragment = blaze_scope::task::key_of(krate, body, "blocks", "", 0);
         let block = blaze_scope::task::key_of(krate, fragment, "mod", "__blaze_block_0", 0);
@@ -433,14 +516,16 @@ mod tests {
     #[test]
     fn attributed_expr_macro_call_in_body_resolves_to_call_span() {
         for call in ["stream_select!(a, b)", "stream_select! { a, b }"] {
-            let body = format!("fn f() {{\n    #[expect(clippy::needless_continue)]\n    let events = {call};\n}}\n");
+            let body = format!(
+                "fn f() {{\n    #[expect(clippy::needless_continue)]\n    let events = {call};\n}}\n"
+            );
             let nested = { blaze_zir::nested::scan(&body) };
             let rendered = blaze_scope::blocks::module_text(&body, &nested, &mut |_| {});
             let outline = blaze_zir::file_items::outline(&rendered, Edition::E2024);
-            let macro_item = crate::must_some(outline
-                .items()
-                .iter()
-                .find(|it| it.kind() == ItemKind::MacroCall), "macro call in rendered block module");
+            let macro_item = crate::must_some(
+                outline.items().iter().find(|it| it.kind() == ItemKind::MacroCall),
+                "macro call in rendered block module",
+            );
             let chain = blaze_zir::item_chain(&outline, macro_item, &rendered);
             let range = written_range(&body, chain, Edition::E2024)
                 .unwrap_or_else(|e| panic!("attributed `{call}` must resolve: {e:?}"));
@@ -455,10 +540,19 @@ mod tests {
     #[test]
     fn a_declaration_starts_past_its_doc_comments() {
         let text = "    /// Helper.\n    /// Bits.\n    #[inline(always)]\n    fn m() {}";
-        assert_eq!(first_token(text, 4), text.find("#[inline").map(|b| crate::must_ok(u32::try_from(b), "token offset")));
+        assert_eq!(
+            first_token(text, 4),
+            text.find("#[inline").map(|b| crate::must_ok(u32::try_from(b), "token offset"))
+        );
         let nested = "/* a /* b */ c */ // d\n\u{2028}fn m() {}";
-        assert_eq!(first_token(nested, 0), nested.find("fn").map(|b| crate::must_ok(u32::try_from(b), "token offset")));
-        let at = crate::must_ok(u32::try_from(crate::must_some(text.find("fn m"), "declaration")), "declaration offset");
+        assert_eq!(
+            first_token(nested, 0),
+            nested.find("fn").map(|b| crate::must_ok(u32::try_from(b), "token offset"))
+        );
+        let at = crate::must_ok(
+            u32::try_from(crate::must_some(text.find("fn m"), "declaration")),
+            "declaration offset",
+        );
         assert_eq!(first_token(text, at), Some(at));
         assert_eq!(first_token("/* open /* */ fn", 0), None);
         assert_eq!(first_token("/// only a comment", 0), None);

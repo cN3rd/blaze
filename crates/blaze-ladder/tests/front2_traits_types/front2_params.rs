@@ -21,7 +21,6 @@
 //! `assemble_inherent_candidates_from_param` before `assemble_extension_candidates_for_trait`).
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_panics.rs.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -34,7 +33,6 @@ use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
-
 
 const MAIN: &str = "use core::mem::SizedTypeProperties;
 fn main(cx: &Cx, io: Io) -> Result<(), Error> {
@@ -80,13 +78,21 @@ fn p10<Q>() -> bool where Q: W { Q::WRITE }
 
 /// The free bodies, each with what it proves; `true`: must check clean, `false`: must be E0034.
 const FREE: [(&str, bool, &str); 9] = [
-    ("p1", true, "`T::IS_ZST`: core's blanket `impl<T> SizedTypeProperties for T {}`, the trait in scope"),
+    (
+        "p1",
+        true,
+        "`T::IS_ZST`: core's blanket `impl<T> SizedTypeProperties for T {}`, the trait in scope",
+    ),
     ("p2", true, "`T::Z`: a local trait's defaulted constant through a local blanket impl"),
     ("p3", true, "`P::WRITE`: a constant through the parameter's bound (bstd's `P::WRITE`)"),
     ("p4", true, "`P::make()`: a function through the parameter's bound"),
     ("p6", true, "`Q::N`: two traits in scope with `N`, only `A1` is a bound: it is picked"),
     ("p7", false, "`Q::N`: both `A1` and `A2` are bounds: E0034"),
-    ("p8", true, "`Q::Z`: the bound's `Zb::Z` comes before the blanket `Zst::Z` in scope (bounds first)"),
+    (
+        "p8",
+        true,
+        "`Q::Z`: the bound's `Zb::Z` comes before the blanket `Zst::Z` in scope (bounds first)",
+    ),
     ("p9", true, "`Q::Z`: no bound has `Z`: the blanket impl's trait in scope"),
     ("p10", true, "`Q::WRITE`: the bound written in a where clause"),
 ];
@@ -106,17 +112,28 @@ const OWED: [&str; 0] = [];
 /// The impl members that must check clean.
 const MEMBERS: [(&str, &str); 2] = [
     ("p5", "`P::WRITE` where the bound is the IMPL's (an inherent impl)"),
-    ("p5t", "`P::WRITE` where the bound is the IMPL's (a trait impl: bstd's `impl<P: Rights> fmt::Debug for Dir<P>`)"),
+    (
+        "p5t",
+        "`P::WRITE` where the bound is the IMPL's (a trait impl: bstd's `impl<P: Rights> fmt::Debug for Dir<P>`)",
+    ),
 ];
 
 #[test]
 fn param_paths_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/prm/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "prm", dir: "/prm/", root: "/prm/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "prm",
+        dir: "/prm/",
+        root: "/prm/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -131,11 +148,16 @@ fn param_paths_through_front2() {
     let mut notes: Vec<String> = Vec::new();
     let mut bodies = Vec::new();
     for (name, want, proves) in FREE {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             notes.push(format!("{name}: no head: {e:?}"));
             failed.push(name.to_string());
@@ -158,7 +180,9 @@ fn param_paths_through_front2() {
             continue;
         }
         for (member, proves) in MEMBERS {
-            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else { continue };
+            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else {
+                continue;
+            };
             members += 1;
             match lower_member(&names, prepared, &mut front.keys, &mut store, mk) {
                 Ok(b) => bodies.push((format!("<{header}>::{member}"), b, true, proves)),
@@ -173,7 +197,15 @@ fn param_paths_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let said = match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => format!("Ok with {} diagnostics", done.diags.len()),
@@ -198,7 +230,9 @@ fn param_paths_through_front2() {
         } else {
             let brief: String = said.chars().take(60).collect();
             match notes.last_mut() {
-                Some(last) if last.len() < 200 && last.starts_with("; ") => last.push_str(&format!("; {name}: {brief}")),
+                Some(last) if last.len() < 200 && last.starts_with("; ") => {
+                    last.push_str(&format!("; {name}: {brief}"))
+                }
                 Some(_) | None => notes.push(format!("; {name}: {brief}")),
             }
         }
@@ -207,5 +241,9 @@ fn param_paths_through_front2() {
     }
     notes.push(format!("clean: {clean:?}"));
     assert_eq!(members, MEMBERS.len(), "every impl member was found\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "bodies that did not check as stated: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "bodies that did not check as stated: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

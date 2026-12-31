@@ -12,11 +12,17 @@
 use super::engine_check_tests::{TestWorld, write_world as write};
 
 fn library(io: &TestWorld, source: &str) {
-    write(io, "Cargo.toml", "[package]\nname = \"lazy\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\ntest = false\n");
+    write(
+        io,
+        "Cargo.toml",
+        "[package]\nname = \"lazy\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\ntest = false\n",
+    );
     write(io, "src/lib.rs", source);
 }
 
-fn body_reads(io: &TestWorld) -> std::vec::Vec<std::vec::Vec<(blaze_engine::CellId, blaze_ids::ContentId)>> {
+fn body_reads(
+    io: &TestWorld,
+) -> std::vec::Vec<std::vec::Vec<(blaze_engine::CellId, blaze_ids::ContentId)>> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
         let pointer = crate::engine_answer::load_pointer(store, &root)
@@ -86,9 +92,17 @@ fn editing_a_plain_body_beside_a_struct_writing_call_demands_no_expansion_text()
     );
     let _ = super::engine_check_tests::engine_opts(&io, cells_options(&io, true));
 
-    write(&io, "src/lib.rs", "macro_rules! make_type { () => { pub struct Generated; }; }\nmake_type!();\n\npub fn plain() -> u8 {\n    2\n}\n");
+    write(
+        &io,
+        "src/lib.rs",
+        "macro_rules! make_type { () => { pub struct Generated; }; }\nmake_type!();\n\npub fn plain() -> u8 {\n    2\n}\n",
+    );
     let _ = super::engine_check_tests::engine_opts(&io, cells_options(&io, false));
-    assert_eq!(expansion_reads(&io), (0, 0), "editing only `plain` demands no expansion text: no body the edit re-checks is written by `make_type!`");
+    assert_eq!(
+        expansion_reads(&io),
+        (0, 0),
+        "editing only `plain` demands no expansion text: no body the edit re-checks is written by `make_type!`"
+    );
     std::println!("plain body edit: expansion text demands 0; distinct keys 0");
 }
 
@@ -104,8 +118,14 @@ fn bodies_that_name_a_macro_written_struct_demand_no_expansion_text() {
         "macro_rules! make_type { () => { pub struct Generated; }; }\nmake_type!();\n\npub fn first() -> Generated {\n    Generated\n}\n\npub fn second() -> Generated {\n    Generated\n}\n",
     );
     let _ = super::engine_check_tests::engine_opts(&io, cells_options(&io, true));
-    assert_eq!(expansion_reads(&io), (0, 0), "a body that names a macro-written item reads its frozen head, never the expansion's text");
-    std::println!("bodies naming a macro-written struct: expansion text demands 0; distinct keys 0");
+    assert_eq!(
+        expansion_reads(&io),
+        (0, 0),
+        "a body that names a macro-written item reads its frozen head, never the expansion's text"
+    );
+    std::println!(
+        "bodies naming a macro-written struct: expansion text demands 0; distinct keys 0"
+    );
 }
 
 /// Two bodies ONE macro call wrote, checked fresh. Both are checked by the one task of the call's
@@ -143,15 +163,32 @@ fn two_bodies_one_call_wrote_demand_its_text_once_per_records_opening() {
     // each unit's stretch adds its 1 demand: 2 demands a unit, of `units` distinct keys.
     let units = units_of(&io);
     assert!(units >= 1, "the package is held by at least one unit");
-    assert_eq!(expansion_reads(&io), (2 * units, units), "each unit's listing fetches its own expansion record of the call once, and each unit's stretch, every holder checking (D191), fetches it once more ({units} unit(s))");
+    assert_eq!(
+        expansion_reads(&io),
+        (2 * units, units),
+        "each unit's listing fetches its own expansion record of the call once, and each unit's stretch, every holder checking (D191), fetches it once more ({units} unit(s))"
+    );
 
     let rows = body_reads(&io);
-    assert_eq!(rows.len(), usize::try_from(units).expect("fixture index fits usize"), "the call's entry is one task checking both written bodies, a row a holding unit (D191): {rows:?}");
+    assert_eq!(
+        rows.len(),
+        usize::try_from(units).expect("fixture index fits usize"),
+        "the call's entry is one task checking both written bodies, a row a holding unit (D191): {rows:?}"
+    );
     let row = &rows[0];
     let cell_reads: std::vec::Vec<_> = row
         .iter()
-        .filter(|(id, _)| id.of.kind == blaze_drive::Kind::CrateScope && id.cell != crate::engine_tasks::WHOLE && id.cell != crate::engine_tasks::CELLS)
+        .filter(|(id, _)| {
+            id.of.kind == blaze_drive::Kind::CrateScope
+                && id.cell != crate::engine_tasks::WHOLE
+                && id.cell != crate::engine_tasks::CELLS
+        })
         .collect();
-    assert!(!cell_reads.is_empty(), "the row of the bodies `two!` wrote retains a read of the expansion's cell: {row:?}");
-    std::println!("one call's two bodies: 2 demands of 1 distinct key; their row reads the expansion cell");
+    assert!(
+        !cell_reads.is_empty(),
+        "the row of the bodies `two!` wrote retains a read of the expansion's cell: {row:?}"
+    );
+    std::println!(
+        "one call's two bodies: 2 demands of 1 distinct key; their row reads the expansion cell"
+    );
 }

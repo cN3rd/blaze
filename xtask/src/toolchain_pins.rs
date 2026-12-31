@@ -45,12 +45,8 @@ const HOSTS: [&str; 4] = [
     "x86_64-pc-windows-msvc",
 ];
 
-const COMPONENTS: [(&str, Option<&str>); 4] = [
-    ("rustc", None),
-    ("cargo", None),
-    ("rust-std", None),
-    ("rust-std", Some("wasm32-wasip1")),
-];
+const COMPONENTS: [(&str, Option<&str>); 4] =
+    [("rustc", None), ("cargo", None), ("rust-std", None), ("rust-std", Some("wasm32-wasip1"))];
 
 const HTTP_GET_TIMEOUT: Duration = Duration::from_secs(60);
 const HTTP_HEAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -64,7 +60,9 @@ struct Args {
     root: String,
 }
 
-fn default_root() -> String { ".".to_owned() }
+fn default_root() -> String {
+    ".".to_owned()
+}
 
 fn write_stdout_line(line: &str) {
     let mut out = std::io::stdout().lock();
@@ -135,20 +133,30 @@ fn parse_content_length(headers: &str) -> Result<u64, String> {
 }
 
 fn curl(url: &str, cwd: &Path, head: bool) -> Result<std::process::Output, String> {
-    let (label, max_time, limit) = if head {
-        ("HEAD", "30", HTTP_HEAD_TIMEOUT)
-    } else {
-        ("GET", "60", HTTP_GET_TIMEOUT)
-    };
+    let (label, max_time, limit) =
+        if head { ("HEAD", "30", HTTP_HEAD_TIMEOUT) } else { ("GET", "60", HTTP_GET_TIMEOUT) };
     let mut command = Command::new("curl");
-    command.args(["-q", "--globoff", if head { "-fsSIL" } else { "-fsSL" }, "--max-time", max_time, "--", url]);
-    let output = command.current_dir(cwd).output()
-        .map_err(|error| format!("curl {label} {url} did not start in {}: {error}", cwd.display()))?;
+    command.args([
+        "-q",
+        "--globoff",
+        if head { "-fsSIL" } else { "-fsSL" },
+        "--max-time",
+        max_time,
+        "--",
+        url,
+    ]);
+    let output = command.current_dir(cwd).output().map_err(|error| {
+        format!("curl {label} {url} did not start in {}: {error}", cwd.display())
+    })?;
     if output.status.code() == Some(28) {
         return Err(format!("curl {label} {url}: timed out after {}s", limit.as_secs()));
     }
     if !output.status.success() {
-        return Err(format!("curl {label} {url} exited {}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()));
+        return Err(format!(
+            "curl {label} {url} exited {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
     }
     Ok(output)
 }
@@ -159,7 +167,8 @@ fn http_get_bytes(url: &str, cwd: &Path) -> Result<Vec<u8>, String> {
 
 fn http_head_content_length(url: &str, cwd: &Path) -> Result<u64, String> {
     let output = curl(url, cwd, true)?;
-    parse_content_length(&String::from_utf8_lossy(&output.stdout)).map_err(|error| format!("{url}: {error}"))
+    parse_content_length(&String::from_utf8_lossy(&output.stdout))
+        .map_err(|error| format!("{url}: {error}"))
 }
 
 fn render_rust_txt(
@@ -254,11 +263,13 @@ fn render_rust_txt(
                 .and_then(toml::Value::as_table)
                 .and_then(|t| t.get(target))
                 .and_then(toml::Value::as_table)
-                .ok_or_else(|| format!("{package} has no target entry for {target} in Rust {release}"))?;
-            let available = built
-                .get("available")
-                .and_then(toml::Value::as_bool)
-                .ok_or_else(|| format!("{package} for {target} is missing a boolean `available`"))?;
+                .ok_or_else(|| {
+                    format!("{package} has no target entry for {target} in Rust {release}")
+                })?;
+            let available =
+                built.get("available").and_then(toml::Value::as_bool).ok_or_else(|| {
+                    format!("{package} for {target} is missing a boolean `available`")
+                })?;
             if !available {
                 return Err(format!("{package} is not built for {target} in Rust {release}"));
             }
@@ -268,7 +279,9 @@ fn render_rust_txt(
                 .ok_or_else(|| format!("{package} for {target} is missing `xz_url`"))?;
             let want = format!("{DIST}/{date}/{package}-{channel_name}-{target}.tar.xz");
             if url != want {
-                return Err(format!("{package} for {target} is at {url}, where blaze looks for {want}"));
+                return Err(format!(
+                    "{package} for {target} is at {url}, where blaze looks for {want}"
+                ));
             }
             let xz_hash = built
                 .get("xz_hash")
@@ -290,9 +303,7 @@ fn render_rust_txt(
 /// Compare two `pins/rust.txt` contents ignoring `#` comment lines so header prose updates
 /// do not falsely flag a pin mismatch.
 fn data_lines(text: &str) -> Vec<&str> {
-    text.lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
+    text.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
 }
 
 fn run_main(args: &Args) -> Result<(), String> {
@@ -300,8 +311,8 @@ fn run_main(args: &Args) -> Result<(), String> {
     let toolchain_path = root.join("pins/toolchain");
     let rust_path = root.join("pins/rust.txt");
 
-    let tc_text = fs::read_to_string(&toolchain_path)
-        .map_err(|e| format!("pins/toolchain: {e}"))?;
+    let tc_text =
+        fs::read_to_string(&toolchain_path).map_err(|e| format!("pins/toolchain: {e}"))?;
     let (release, channel_name, wanted_date) = parse_toolchain_text(&tc_text)?;
 
     let manifest_url = format!("{DIST}/{wanted_date}/channel-rust-{channel_name}.toml");
@@ -325,7 +336,8 @@ fn run_main(args: &Args) -> Result<(), String> {
     )?;
 
     if args.write {
-        atomic::write(&rust_path, written.as_bytes()).map_err(|e| format!("writing pins/rust.txt: {e}"))?;
+        atomic::write(&rust_path, written.as_bytes())
+            .map_err(|e| format!("writing pins/rust.txt: {e}"))?;
         write_stdout_line(&format!("wrote pins/rust.txt for Rust {release}"));
         return Ok(());
     }
@@ -345,7 +357,8 @@ fn selftest() {
     let parsed = parse_toolchain_text("nightly-2026-10-27\n");
     expect(
         SCRIPT,
-        parsed == Ok(("nightly-2026-10-27".to_owned(), "nightly".to_owned(), "2026-10-27".to_owned())),
+        parsed
+            == Ok(("nightly-2026-10-27".to_owned(), "nightly".to_owned(), "2026-10-27".to_owned())),
         "valid pins/toolchain line parses",
     );
     expect(
@@ -360,14 +373,17 @@ fn selftest() {
     );
     expect(
         SCRIPT,
-        parse_content_length("HTTP/2 302\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: 4242\r\n")
-            == Ok(4242),
+        parse_content_length(
+            "HTTP/2 302\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: 4242\r\n",
+        ) == Ok(4242),
         "uses final Content-Length after redirect",
     );
     expect(
         SCRIPT,
-        parse_content_length("HTTP/2 302\r\nContent-Length: 100\r\n\r\nHTTP/2 200\r\nContent-Type: text/plain\r\n")
-            .is_err(),
+        parse_content_length(
+            "HTTP/2 302\r\nContent-Length: 100\r\n\r\nHTTP/2 200\r\nContent-Type: text/plain\r\n",
+        )
+        .is_err(),
         "missing Content-Length in final response does not reuse redirect length",
     );
 

@@ -36,7 +36,9 @@ fn rows() -> (Fx, Rows) {
     let iterator = fx.tr("Iterator", 1, Vec::new(), &["Item"]);
     fx.finish();
     let (u8_, u16_) = (fx.ty(PNode::Uint(UintTy::U8)), fx.ty(PNode::Uint(UintTy::U16)));
-    let item = |fx: &mut Fx, term| fx.ty(PNode::ExProj { trait_: iterator, name: Name::of("Item"), args: List::EMPTY, term });
+    let item = |fx: &mut Fx, term| {
+        fx.ty(PNode::ExProj { trait_: iterator, name: Name::of("Item"), args: List::EMPTY, term })
+    };
     let r = Rows {
         a: fx.ty(PNode::ExTrait(a, List::EMPTY)),
         send: fx.ty(PNode::ExAuto(send)),
@@ -63,12 +65,15 @@ fn order_differences(make: fn(&mut Fx, &[PTy]) -> PTy) -> Vec<alloc::string::Str
             out.push(std::format!("{written} is not `dyn A + Send + Sync`"));
         }
     }
-    let (it_u8, it_u8_swapped) = (make(&mut fx, &[r.iter, r.item_u8]), make(&mut fx, &[r.item_u8, r.iter]));
+    let (it_u8, it_u8_swapped) =
+        (make(&mut fx, &[r.iter, r.item_u8]), make(&mut fx, &[r.item_u8, r.iter]));
     if it_u8 != it_u8_swapped {
         out.push(alloc::string::String::from("the binding written first made another type"));
     }
     if make(&mut fx, &[r.iter, r.item_u16]) == it_u8 {
-        out.push(alloc::string::String::from("dyn Iterator<Item = u16> is dyn Iterator<Item = u8>"));
+        out.push(alloc::string::String::from(
+            "dyn Iterator<Item = u16> is dyn Iterator<Item = u8>",
+        ));
     }
     out
 }
@@ -167,7 +172,12 @@ struct Objs {
 
 /// `x.<method>()` in `fn <owner>(x: ..)`: the expression ids are the local 0, the call 1, the
 /// block 2.
-fn method_on_x(fx: &Fx, owner: &str, method: &str, plant: Plant) -> (Bb, crate::columns::Checked<'static>) {
+fn method_on_x(
+    fx: &Fx,
+    owner: &str,
+    method: &str,
+    plant: Plant,
+) -> (Bb, crate::columns::Checked<'static>) {
     let mut b = Bb::new();
     let x = b.param("x");
     let e0 = b.local(x);
@@ -235,14 +245,54 @@ fn control_sized_method_callable() {
 type Coercion = (&'static str, fn(&mut Fx, &Objs) -> PTy, fn(&mut Fx, &Objs) -> PTy, &'static str);
 
 const COERCIONS: &[Coercion] = &[
-    ("d_ref", |fx, o| fx.r(Mutbl::Not, o.foo), |fx, o| fx.r(Mutbl::Not, o.dyn_tr), "* -> Foo, & -> &Foo, unsize -> &dyn Tr"),
-    ("d_mut", |fx, o| fx.r(Mutbl::Mut, o.foo), |fx, o| fx.r(Mutbl::Mut, o.dyn_tr), "* -> Foo, &mut -> &mut Foo, unsize -> &mut dyn Tr"),
-    ("d_raw", |fx, o| fx.ty(PNode::Ptr(Mutbl::Not, o.foo)), |fx, o| fx.ty(PNode::Ptr(Mutbl::Not, o.dyn_tr)), "unsize -> *const dyn Tr"),
-    ("d_raw_drop_mut", |fx, o| fx.ty(PNode::Ptr(Mutbl::Mut, o.foo)), |fx, o| fx.ty(PNode::Ptr(Mutbl::Not, o.dyn_tr)), "unsize -> *const dyn Tr"),
-    ("d_raw_add_mut", |fx, o| fx.ty(PNode::Ptr(Mutbl::Not, o.foo)), |fx, o| fx.ty(PNode::Ptr(Mutbl::Mut, o.dyn_tr)), ""),
-    ("d_box", |fx, o| fx.adt(o.box_k, &[o.foo]), |fx, o| fx.adt(o.box_k, &[o.dyn_tr]), "unsize -> Box<dyn Tr>"),
-    ("d_upcast", |fx, o| fx.r(Mutbl::Not, o.dyn_sub), |fx, o| fx.r(Mutbl::Not, o.dyn_tr), "* -> dyn Sub, & -> &dyn Sub, unsize -> &dyn Tr"),
-    ("d_drop_auto", |fx, o| fx.r(Mutbl::Not, o.dyn_tr_send), |fx, o| fx.r(Mutbl::Not, o.dyn_tr), "* -> dyn Tr + Send, & -> &dyn Tr + Send, unsize -> &dyn Tr"),
+    (
+        "d_ref",
+        |fx, o| fx.r(Mutbl::Not, o.foo),
+        |fx, o| fx.r(Mutbl::Not, o.dyn_tr),
+        "* -> Foo, & -> &Foo, unsize -> &dyn Tr",
+    ),
+    (
+        "d_mut",
+        |fx, o| fx.r(Mutbl::Mut, o.foo),
+        |fx, o| fx.r(Mutbl::Mut, o.dyn_tr),
+        "* -> Foo, &mut -> &mut Foo, unsize -> &mut dyn Tr",
+    ),
+    (
+        "d_raw",
+        |fx, o| fx.ty(PNode::Ptr(Mutbl::Not, o.foo)),
+        |fx, o| fx.ty(PNode::Ptr(Mutbl::Not, o.dyn_tr)),
+        "unsize -> *const dyn Tr",
+    ),
+    (
+        "d_raw_drop_mut",
+        |fx, o| fx.ty(PNode::Ptr(Mutbl::Mut, o.foo)),
+        |fx, o| fx.ty(PNode::Ptr(Mutbl::Not, o.dyn_tr)),
+        "unsize -> *const dyn Tr",
+    ),
+    (
+        "d_raw_add_mut",
+        |fx, o| fx.ty(PNode::Ptr(Mutbl::Not, o.foo)),
+        |fx, o| fx.ty(PNode::Ptr(Mutbl::Mut, o.dyn_tr)),
+        "",
+    ),
+    (
+        "d_box",
+        |fx, o| fx.adt(o.box_k, &[o.foo]),
+        |fx, o| fx.adt(o.box_k, &[o.dyn_tr]),
+        "unsize -> Box<dyn Tr>",
+    ),
+    (
+        "d_upcast",
+        |fx, o| fx.r(Mutbl::Not, o.dyn_sub),
+        |fx, o| fx.r(Mutbl::Not, o.dyn_tr),
+        "* -> dyn Sub, & -> &dyn Sub, unsize -> &dyn Tr",
+    ),
+    (
+        "d_drop_auto",
+        |fx, o| fx.r(Mutbl::Not, o.dyn_tr_send),
+        |fx, o| fx.r(Mutbl::Not, o.dyn_tr),
+        "* -> dyn Tr + Send, & -> &dyn Tr + Send, unsize -> &dyn Tr",
+    ),
     ("d_add_auto", |fx, o| fx.r(Mutbl::Not, o.dyn_tr), |fx, o| fx.r(Mutbl::Not, o.dyn_tr_send), ""),
 ];
 
@@ -259,7 +309,9 @@ fn coercion_differences(plant: Plant) -> Vec<String> {
         let got = adjusts(&fx, &c, ExprId(0));
         let refused = c.diags.iter().any(|d| d.code == DiagCode::Mismatch);
         if got != want || refused != want.is_empty() {
-            out.push(std::format!("{name}: adjustments `{got}` (mismatch: {refused}), want `{want}`"));
+            out.push(std::format!(
+                "{name}: adjustments `{got}` (mismatch: {refused}), want `{want}`"
+            ));
         }
     }
     out
@@ -287,7 +339,11 @@ fn unsized_coercions_to_and_between_objects() {
 /// Should print: "test suite::dyn_objects::a_reference_to_an_opaque_unsizes_to_its_bounds_object ... ok".
 #[test]
 fn a_reference_to_an_opaque_unsizes_to_its_bounds_object() {
-    let fx = objects_world(&[("d_opq", |fx, o| fx.r(Mutbl::Mut, o.opq), |fx, o| fx.r(Mutbl::Mut, o.dyn_tr))]);
+    let fx = objects_world(&[(
+        "d_opq",
+        |fx, o| fx.r(Mutbl::Mut, o.opq),
+        |fx, o| fx.r(Mutbl::Mut, o.dyn_tr),
+    )]);
     let mut b = Bb::new();
     let x = b.param("x");
     let e0 = b.local(x);
@@ -330,7 +386,10 @@ fn a_borrow_of_an_opaque_local_unsizes_at_a_call() {
 fn control_coercion_invents_auto() {
     let got = coercion_differences(Plant::UnsizeUnasked);
     std::println!("with the bug: {} failed: {got:?}", got.len());
-    assert!(got.iter().any(|d| d.starts_with("d_add_auto")), "the invented auto trait was not caught: {got:?}");
+    assert!(
+        got.iter().any(|d| d.starts_with("d_add_auto")),
+        "the invented auto trait was not caught: {got:?}"
+    );
 }
 
 /// The Reference, "Trait object types": "There may not be more than one non-auto trait"; and
@@ -377,12 +436,15 @@ fn dynamic_ok_leaves_the_world_unwritten() {
 /// `fn f(x: &dyn Bad, y: &dyn Bad, z: &dyn Tr, w: &dyn Ok) {}` over `trait Bad { fn new() ->
 /// u8; }`, `trait Tr { const N: u8; }`, `trait Ok { fn m(&self) -> u8; }`: the codes, names
 /// and rules of the body's diagnostics.
-fn dyn_incompatible_diags() -> Vec<(&'static str, Option<Name>, Option<crate::dyn_compat::DynRule>)> {
+fn dyn_incompatible_diags() -> Vec<(&'static str, Option<Name>, Option<crate::dyn_compat::DynRule>)>
+{
     dyn_incompatible_diags_with(Plant::None)
 }
 
 /// [`dyn_incompatible_diags`] checked under `plant`.
-fn dyn_incompatible_diags_with(plant: Plant) -> Vec<(&'static str, Option<Name>, Option<crate::dyn_compat::DynRule>)> {
+fn dyn_incompatible_diags_with(
+    plant: Plant,
+) -> Vec<(&'static str, Option<Name>, Option<crate::dyn_compat::DynRule>)> {
     use crate::dyn_compat::{MemberFacts, MemberShape};
     let mut fx = Fx::new();
     let sized = fx.tr("Sized", 1, Vec::new(), &[]);
@@ -419,9 +481,13 @@ fn dyn_incompatible_diags_with(plant: Plant) -> Vec<(&'static str, Option<Name>,
 }
 
 /// What the Reference wants of [`dyn_incompatible_diags`]'s body.
-fn dyn_incompatible_want() -> Vec<(&'static str, Option<Name>, Option<crate::dyn_compat::DynRule>)> {
+fn dyn_incompatible_want() -> Vec<(&'static str, Option<Name>, Option<crate::dyn_compat::DynRule>)>
+{
     use crate::dyn_compat::DynRule;
-    std::vec![("E0038", Some(Name::of("new")), Some(DynRule::NoReceiver)), ("E0038", Some(Name::of("N")), Some(DynRule::AssocConst))]
+    std::vec![
+        ("E0038", Some(Name::of("new")), Some(DynRule::NoReceiver)),
+        ("E0038", Some(Name::of("N")), Some(DynRule::AssocConst))
+    ]
 }
 
 /// The Reference, "Traits", "Dyn compatibility": "Dispatchable functions must: [..] Be a
@@ -445,7 +511,10 @@ fn dyn_incompatible_trait_is_e0038_once() {
 #[test]
 fn control_dyn_incompatible_unreported() {
     let got = dyn_incompatible_diags_with(Plant::DynAllCompatible);
-    assert!(got.is_empty() && got != dyn_incompatible_want(), "the planted bug was not caught: {got:?}");
+    assert!(
+        got.is_empty() && got != dyn_incompatible_want(),
+        "the planted bug was not caught: {got:?}"
+    );
 }
 
 /// The Reference, "Trait objects" ("Trait objects are written as ... the trait must be dyn

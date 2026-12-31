@@ -11,7 +11,6 @@
 //! `examplerun.sh blaze-expand rules_core <rust-src>/library [--reps N] [--show N]
 //! [--check FILE | --record FILE] [--only]`
 
-
 #[path = "rules_compare/compare.rs"]
 mod compare;
 
@@ -24,13 +23,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use blaze_expand::{
-    Call, CallSite, DefAt, DefSite, Edition, ExpandCx, ExpandError, Expanded, Export,
-    HostAsk, HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, NestedKind,
-    Place, PlaceOf, Prepared, ProcCall, Produced, TokenKind, TokenStream, call_key,
-    expand_prepared, find_calls, lex, prepare,
+    Call, CallSite, DefAt, DefSite, Edition, ExpandCx, ExpandError, Expanded, Export, HostAsk,
+    HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, NestedKind, Place,
+    PlaceOf, Prepared, ProcCall, Produced, TokenKind, TokenStream, call_key, expand_prepared,
+    find_calls, lex, prepare,
 };
 use blaze_ids::id::{ContentId, CrateItemKey};
-
 
 /// Counts the bytes the process allocates.
 struct Counting;
@@ -55,7 +53,10 @@ unsafe impl GlobalAlloc for Counting {
         unsafe { System.alloc_zeroed(layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        BYTES.fetch_add(u64::try_from(new_size.saturating_sub(layout.size())).unwrap_or(u64::MAX), Ordering::Relaxed);
+        BYTES.fetch_add(
+            u64::try_from(new_size.saturating_sub(layout.size())).unwrap_or(u64::MAX),
+            Ordering::Relaxed,
+        );
         // SAFETY: System owns the live allocation. Its original layout and the
         // caller's valid nonzero replacement size are passed through unchanged.
         unsafe { System.realloc(ptr, layout, new_size) }
@@ -83,11 +84,7 @@ impl ExpandCx for NoCx {
     fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
         Ok(Place::Number(1))
     }
-    fn run_proc_macro(
-        &self,
-        _: &MacroDefinition,
-        _: ProcCall<'_>,
-    ) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(REFUSED)
     }
 }
@@ -226,7 +223,9 @@ fn main() {
                         }
                     }
                     NestedKind::FnLike => {
-                        let Some(name) = last_ident(stream, call.path.start, call.path.end) else { continue };
+                        let Some(name) = last_ident(stream, call.path.start, call.path.end) else {
+                            continue;
+                        };
                         calls.push(CallAt { krate, name, input: leak(input), file, depth: 0 });
                     }
                     NestedKind::Macro2 => {}
@@ -239,11 +238,7 @@ fn main() {
         by_name.entry((def.krate, def.name.as_str())).or_default().push(idx);
     }
     let resolve = |krate: usize, name: &str| -> Vec<usize> {
-        by_name
-            .get(&(krate, name))
-            .or_else(|| by_name.get(&(0, name)))
-            .cloned()
-            .unwrap_or_default()
+        by_name.get(&(krate, name)).or_else(|| by_name.get(&(0, name))).cloned().unwrap_or_default()
     };
 
     // The run, breadth first over nested calls.
@@ -277,7 +272,10 @@ fn main() {
                     println!(
                         "  refused: {}! in {} (depth {}): {error}",
                         def.name,
-                        paths[call.file].strip_prefix(&library).unwrap_or(&paths[call.file]).display(),
+                        paths[call.file]
+                            .strip_prefix(&library)
+                            .unwrap_or(&paths[call.file])
+                            .display(),
                         call.depth
                     );
                 }
@@ -297,11 +295,12 @@ fn main() {
                     if nested.kind != NestedKind::FnLike {
                         continue;
                     }
-                    let Some(name) = last_ident(&exp.tokens, nested.path.start, nested.path.end) else { continue };
-                    let inner = nested.inner();
-                    let Ok(mut input) =
-                        exp.tokens.copy(wide(inner.start)..wide(inner.end))
+                    let Some(name) = last_ident(&exp.tokens, nested.path.start, nested.path.end)
                     else {
+                        continue;
+                    };
+                    let inner = nested.inner();
+                    let Ok(mut input) = exp.tokens.copy(wide(inner.start)..wide(inner.end)) else {
                         continue;
                     };
                     input.seal(key.0);
@@ -329,21 +328,28 @@ fn main() {
         let mut lines = String::new();
         for (idx, def) in defs.iter().enumerate() {
             let nth = seen.entry((def.krate, def.name.as_str())).or_default();
-            lines.push_str(&format!("{} {} {} {:016x}\n", CRATES[def.krate], def.name, nth, digests[idx].get()));
+            lines.push_str(&format!(
+                "{} {} {} {:016x}\n",
+                CRATES[def.krate],
+                def.name,
+                nth,
+                digests[idx].get()
+            ));
             *nth += 1;
         }
         match mode {
             Baseline::Record => {
                 ok(std::fs::write(path, &lines));
-                println!("rules_core: recorded {} definitions' digests in {}", defs.len(), path.display());
+                println!(
+                    "rules_core: recorded {} definitions' digests in {}",
+                    defs.len(),
+                    path.display()
+                );
             }
             Baseline::Check => {
                 let recorded = ok(std::fs::read_to_string(path));
-                let differ: Vec<(&str, &str)> = recorded
-                    .lines()
-                    .zip(lines.lines())
-                    .filter(|(a, b)| a != b)
-                    .collect();
+                let differ: Vec<(&str, &str)> =
+                    recorded.lines().zip(lines.lines()).filter(|(a, b)| a != b).collect();
                 let same_len = recorded.lines().count() == lines.lines().count();
                 println!(
                     "rules_core: against the baseline {}: {} definitions, {} differ{}",
@@ -440,7 +446,10 @@ fn main() {
         "  floor (write the output once; its tables at their lengths): {floor_rate:.0} expansions/s, {floor_bytes:.0} bytes a call"
     );
     if exact == 0 {
-        println!("  against the floor: {:.2}x its time, no output bytes to compare", floor_rate / rate);
+        println!(
+            "  against the floor: {:.2}x its time, no output bytes to compare",
+            floor_rate / rate
+        );
     } else {
         println!(
             "  against the floor: {:.2}x its time, {:.2}x its bytes",

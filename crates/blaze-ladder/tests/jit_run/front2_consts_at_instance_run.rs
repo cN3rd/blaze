@@ -31,15 +31,21 @@
 //! programs are `#![no_core]`, built and run in this process with no toolchain. NOT YET RUN by
 //! its writer (2026-11-21): written with the fix, compiled and run by the coordinator.
 
-
 use crate::test_assert::MustErr;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
-const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
-const FUTURE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
+const PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const FUTURE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
 
 const HEAD: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, arbitrary_self_types, builtin_syntax)]
 #![no_core]
@@ -60,7 +66,8 @@ fn run(main: &str) -> Result<u8, String> {
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
         SourceFile { path: "src/future.rs", text: FUTURE },
     ];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
+        .map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// chacha20's shape: a constant reading two constants (`(16u8 * 4u8) as usize` = 64), the
@@ -353,5 +360,8 @@ pub extern \"C\" fn main() -> i32 {
     println!("CONST CYCLE AT AN INSTANCE: {got:?}");
     let why = got.must_err("a constant that needs itself has no value (E0391)");
     assert!(why.to_lowercase().contains("cycle"), "the refusal names a cycle: {why}");
-    assert!(!why.contains("Nested"), "the cycle is the evaluator's, not today's missing evaluator: {why}");
+    assert!(
+        !why.contains("Nested"),
+        "the cycle is the evaluator's, not today's missing evaluator: {why}"
+    );
 }

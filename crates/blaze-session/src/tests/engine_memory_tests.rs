@@ -13,8 +13,8 @@
 //!
 //! NOT RUN by the writer (a write-only lane, uncompiled).
 
-use super::engine_check_tests::{TestWorld, engine_from, entries, profile, three_crates};
 use super::engine_check;
+use super::engine_check_tests::{TestWorld, engine_from, entries, profile, three_crates};
 use blaze_engine::Stage;
 
 /// The chain checked fresh in a real temporary checkout: the command's counts and profile.
@@ -29,7 +29,8 @@ fn chain() -> (engine_check::Checked, std::string::String) {
 /// The number after `label` on `line` (its first occurrence).
 fn number_after(line: &str, label: &str) -> u64 {
     let Some(at) = line.find(label) else { panic!("`{label}` is on the line: {line}") };
-    let digits: std::string::String = line[at + label.len()..].trim_start().chars().take_while(char::is_ascii_digit).collect();
+    let digits: std::string::String =
+        line[at + label.len()..].trim_start().chars().take_while(char::is_ascii_digit).collect();
     digits.parse().unwrap_or_else(|_| panic!("a number after `{label}`: {line}"))
 }
 
@@ -53,14 +54,36 @@ fn engine_memory_names_reads_exports_in_place() {
     let control = copying.records.reads[names];
     println!("records read (Names), in place: {read}; sections {}", read.sections);
     println!("records read (Names), copying: {control}; sections {}", control.sections);
-    println!("records put: digest in place {:?}, copying {:?}", in_place.records.digest(), copying.records.digest());
-    assert!(read.records >= 2, "b read a's exports and c read b's, in place: {read}\n{}", entries(&in_place));
+    println!(
+        "records put: digest in place {:?}, copying {:?}",
+        in_place.records.digest(),
+        copying.records.digest()
+    );
+    assert!(
+        read.records >= 2,
+        "b read a's exports and c read b's, in place: {read}\n{}",
+        entries(&in_place)
+    );
     assert!(read.sections > 0, "the exports sections read have bytes: {read}");
     assert_eq!(read.copied, 0, "no byte of a dependency's exports copied on the way: {read}");
-    assert_eq!(control.records, read.records, "both routes read the same records: in place {read}, copying {control}");
-    assert_eq!(control.sections, read.sections, "both routes read the same sections: in place {read}, copying {control}");
-    assert_eq!(control.copied, 2 * control.sections, "the copying route copies each exports section twice (the record out, then aligned): {control}");
-    assert_eq!(in_place.records.digest(), copying.records.digest(), "the records put are the copying route's, byte for byte");
+    assert_eq!(
+        control.records, read.records,
+        "both routes read the same records: in place {read}, copying {control}"
+    );
+    assert_eq!(
+        control.sections, read.sections,
+        "both routes read the same sections: in place {read}, copying {control}"
+    );
+    assert_eq!(
+        control.copied,
+        2 * control.sections,
+        "the copying route copies each exports section twice (the record out, then aligned): {control}"
+    );
+    assert_eq!(
+        in_place.records.digest(),
+        copying.records.digest(),
+        "the records put are the copying route's, byte for byte"
+    );
     assert_eq!(in_place.status, copying.status, "the status is the copying route's");
     assert_eq!(in_place.bodies.0, copying.bodies.0, "the body notes are the copying route's");
 }
@@ -69,7 +92,8 @@ fn engine_memory_names_reads_exports_in_place() {
 #[test]
 fn engine_memory_prints_a_line_for_every_stage() {
     let (checked, text) = chain();
-    let lines: std::vec::Vec<&str> = text.lines().filter(|line| line.starts_with("memory (")).collect();
+    let lines: std::vec::Vec<&str> =
+        text.lines().filter(|line| line.starts_with("memory (")).collect();
     for line in lines.iter() {
         println!("{line}");
     }
@@ -78,16 +102,35 @@ fn engine_memory_prints_a_line_for_every_stage() {
             continue;
         }
         let head = format!("memory ({stage:?}) (bytes): ");
-        let Some(line) = lines.iter().find(|line| line.starts_with(head.as_str())) else { panic!("a memory line for {stage:?}:\n{text}") };
-        assert!(line.contains("records put") && line.contains("records read"), "{stage:?}: record bytes are reported: {line}");
+        let Some(line) = lines.iter().find(|line| line.starts_with(head.as_str())) else {
+            panic!("a memory line for {stage:?}:\n{text}")
+        };
+        assert!(
+            line.contains("records put") && line.contains("records read"),
+            "{stage:?}: record bytes are reported: {line}"
+        );
     }
-    let Some(names) = lines.iter().find(|line| line.starts_with("memory (Names) (bytes): ")) else { panic!("a memory line for Names:\n{text}") };
+    let Some(names) = lines.iter().find(|line| line.starts_with("memory (Names) (bytes): ")) else {
+        panic!("a memory line for Names:\n{text}")
+    };
     let reads = after(names, "records read");
-    assert!(number_after(reads, "records read") > 0, "the names stage read its dependencies' records: {names}");
+    assert!(
+        number_after(reads, "records read") > 0,
+        "the names stage read its dependencies' records: {names}"
+    );
     assert_eq!(number_after(reads, "(copied"), 0, "and copied none of them: {names}");
-    let Some(kept) = lines.iter().find(|line| line.starts_with("memory (Names) kept to the command's end (bytes): ")) else { panic!("the kept line:\n{text}") };
+    let Some(kept) = lines
+        .iter()
+        .find(|line| line.starts_with("memory (Names) kept to the command's end (bytes): "))
+    else {
+        panic!("the kept line:\n{text}")
+    };
     assert!(number_after(kept, "(bytes):") >= 3, "the three crates resolved are kept: {kept}");
-    assert_eq!(number_after(kept, "their payloads not yet put"), 0, "every payload was handed to its record: {kept}");
+    assert_eq!(
+        number_after(kept, "their payloads not yet put"),
+        0,
+        "every payload was handed to its record: {kept}"
+    );
 }
 
 /// COLD CHECK PINS NO SHARED ARENAS: `Names` and `Heads` stage boundaries delegate to
@@ -101,7 +144,10 @@ fn engine_memory_cold_check_frees_shared_arenas_at_stage_boundaries() {
     let (checked, text) = chain();
     let heads = checked.records.lines[Stage::Heads.index()];
     let store_held = heads.held.saturating_sub(heads.results_held);
-    assert_eq!(heads.kept_arenas, 0, "no shared arenas pinned past commit after Names & Heads: {heads}\n{text}");
+    assert_eq!(
+        heads.kept_arenas, 0,
+        "no shared arenas pinned past commit after Names & Heads: {heads}\n{text}"
+    );
     assert!(
         store_held < crate::store::plain_place::STAGE_FLUSH_BYTES,
         "uncommitted InArena bytes stay below STAGE_FLUSH_BYTES (16 MiB): {heads} (results_held={})\n{text}",

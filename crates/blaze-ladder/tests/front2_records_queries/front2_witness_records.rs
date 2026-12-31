@@ -97,12 +97,18 @@ fn main() {}
 #[test]
 fn async_futures_are_send_by_their_witnesses() {
     let home = std::env::var("HOME").must("HOME");
-    let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
+    let tc =
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
+            .must("installed toolchain");
     let root = "/wit/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "wit", dir: "/wit/", root, files: &files,
-        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "wit",
+        dir: "/wit/",
+        root,
+        files: &files,
+        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = Inputs::new(&user, &tc).must("fixture crate");
     let crates = inputs.crates();
@@ -110,10 +116,18 @@ fn async_futures_are_send_by_their_witnesses() {
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
-    let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
+    let key_of = |name: &str| {
+        names
+            .items(0)
+            .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key))
+            .must(name)
+    };
     for name in ["spawn_worker", "local_block", "boxed_field", "returned_closure", "go"] {
         let v = world.check(BodyRef::Free(key_of(name)));
-        assert!(v.is_clean() && v.reads.is_some(), "ORACLE: `{name}` checks with no finding (rustc accepts it): {v:?}");
+        assert!(
+            v.is_clean() && v.reads.is_some(),
+            "ORACLE: `{name}` checks with no finding (rustc accepts it): {v:?}"
+        );
         println!("{name}: clean");
     }
 
@@ -121,24 +135,42 @@ fn async_futures_are_send_by_their_witnesses() {
     // `Send`, through the cycle: one E0277 naming `Send` and the `Rc`.
     let v = world.check(BodyRef::Free(key_of("go_rc")));
     assert!(v.gaps.is_empty() && v.refused.is_none(), "TWIN: `go_rc` is decided: {v:?}");
-    let [d] = v.diagnostics.as_slice() else { panic!("TWIN: `go_rc` must be one Send error: {v:?}") };
+    let [d] = v.diagnostics.as_slice() else {
+        panic!("TWIN: `go_rc` must be one Send error: {v:?}")
+    };
     assert_eq!(d.code, "E0277", "TWIN: {d:?}");
-    assert!(d.text.contains("Send") && d.text.contains("Rc<u8"), "TWIN: names `Send` and the `Rc<u8>` `pong_rc` holds: {}", d.text.as_str());
+    assert!(
+        d.text.contains("Send") && d.text.contains("Rc<u8"),
+        "TWIN: names `Send` and the `Rc<u8>` `pong_rc` holds: {}",
+        d.text.as_str()
+    );
     println!("go_rc: E0277 through the cycle: {}", d.text.as_str());
 
     // W3 (b): each body asks `Send` of the other's future: the typed cycle gap, neither an
     // error nor a pass, naming the cycle (not one defining body's refusal as text).
     for name in ["ping", "pong"] {
         let v = world.check(BodyRef::Free(key_of(name)));
-        assert!(v.diagnostics.is_empty(), "(b): `{name}` is no error (rustc's E0391 is a query cycle, no rule of the language): {v:?}");
+        assert!(
+            v.diagnostics.is_empty(),
+            "(b): `{name}` is no error (rustc's E0391 is a query cycle, no rule of the language): {v:?}"
+        );
         assert!(!v.is_clean(), "(b): `{name}` is never clean: {v:?}");
-        let cycle = v.gaps.iter().any(|g| matches!(g, blaze_ladder::front2::world_items::Gap::Hidden(blaze_ladder::front2::opaque_auto::HiddenFail::Cycle { .. })));
+        let cycle = v.gaps.iter().any(|g| {
+            matches!(
+                g,
+                blaze_ladder::front2::world_items::Gap::Hidden(
+                    blaze_ladder::front2::opaque_auto::HiddenFail::Cycle { .. }
+                )
+            )
+        });
         assert!(cycle, "(b): `{name}` stops on the typed cycle gap: {v:?}");
         println!("{name}: the cycle gap");
     }
     let v = world.check(BodyRef::Free(key_of("holds_rc")));
     assert!(v.gaps.is_empty() && v.refused.is_none(), "CONTROL: `holds_rc` is decided: {v:?}");
-    let [d] = v.diagnostics.as_slice() else { panic!("CONTROL: `holds_rc` must be one Send error: {v:?}") };
+    let [d] = v.diagnostics.as_slice() else {
+        panic!("CONTROL: `holds_rc` must be one Send error: {v:?}")
+    };
     assert_eq!(d.code, "E0277", "CONTROL: {d:?}");
     assert!(d.text.contains("Send"), "CONTROL: {d:?}");
     println!("holds_rc: E0277 (Send), the Rc held across the await");
@@ -150,21 +182,50 @@ fn async_futures_are_send_by_their_witnesses() {
     // await. Needs the decision's own why column (blaze-typeck stalled.rs, this lane's report).
     let v = world.check(BodyRef::Free(key_of("holds_rc_local")));
     assert!(v.gaps.is_empty() && v.refused.is_none(), "`holds_rc_local` is decided: {v:?}");
-    let [d] = v.diagnostics.as_slice() else { panic!("`holds_rc_local` must be one Send error: {v:?}") };
+    let [d] = v.diagnostics.as_slice() else {
+        panic!("`holds_rc_local` must be one Send error: {v:?}")
+    };
     assert_eq!(d.code, "E0277", "{d:?}");
-    assert!(d.text.contains("`r` (`Rc<u8>`) is held across `tick().await` by the async block"), "the held value, by name and type, and the await: {}", d.text.as_str());
-    assert!(d.text.contains("(a negative impl)"), "the leaf: `Rc<u8>: Send` has a negative impl: {}", d.text.as_str());
-    let item = SOURCE.lines().find(|l| l.starts_with("fn holds_rc_local")).must("the fixture's line");
-    let at = |n: &blaze_ladder::front2::project::DiagNote| item.get(usize::try_from(n.start).must("source offset")..usize::try_from(n.end).must("source offset"));
-    let held: Vec<_> = d.notes.iter().filter(|n| n.what == blaze_ladder::front2::project::NoteKind::HeldValue).filter_map(at).collect();
-    let across: Vec<_> = d.notes.iter().filter(|n| n.what == blaze_ladder::front2::project::NoteKind::HeldAcross).filter_map(at).collect();
+    assert!(
+        d.text.contains("`r` (`Rc<u8>`) is held across `tick().await` by the async block"),
+        "the held value, by name and type, and the await: {}",
+        d.text.as_str()
+    );
+    assert!(
+        d.text.contains("(a negative impl)"),
+        "the leaf: `Rc<u8>: Send` has a negative impl: {}",
+        d.text.as_str()
+    );
+    let item =
+        SOURCE.lines().find(|l| l.starts_with("fn holds_rc_local")).must("the fixture's line");
+    let at = |n: &blaze_ladder::front2::project::DiagNote| {
+        item.get(
+            usize::try_from(n.start).must("source offset")
+                ..usize::try_from(n.end).must("source offset"),
+        )
+    };
+    let held: Vec<_> = d
+        .notes
+        .iter()
+        .filter(|n| n.what == blaze_ladder::front2::project::NoteKind::HeldValue)
+        .filter_map(at)
+        .collect();
+    let across: Vec<_> = d
+        .notes
+        .iter()
+        .filter(|n| n.what == blaze_ladder::front2::project::NoteKind::HeldAcross)
+        .filter_map(at)
+        .collect();
     assert_eq!(held, ["r"], "the note of the held value is the binding `r`: {:?}", d.notes);
     assert_eq!(across, ["tick().await"], "the note of the await it is held across: {:?}", d.notes);
     println!("holds_rc_local: E0277 with its chain: {}", d.text.as_str());
 
     // TWIN (rule 23): `r` dropped in a scope that ends before the await is held across none.
     let v = world.check(BodyRef::Free(key_of("drops_rc_local")));
-    assert!(v.is_clean() && v.reads.is_some(), "TWIN: `drops_rc_local` checks with no finding (rustc accepts it): {v:?}");
+    assert!(
+        v.is_clean() && v.reads.is_some(),
+        "TWIN: `drops_rc_local` checks with no finding (rustc accepts it): {v:?}"
+    );
     println!("drops_rc_local: clean");
 
     // TWIN of `local_block` (rule 23): the body's own block holds another fn's future whose
@@ -177,6 +238,9 @@ fn async_futures_are_send_by_their_witnesses() {
     assert!(!v.is_clean(), "TWIN: `local_block_rc` is never clean (rustc: E0277): {v:?}");
     let witness_gap = format!("{:?}", v.refused).contains("needs its witness record");
     let send_error = matches!(v.diagnostics.as_slice(), [d] if d.code == "E0277");
-    assert!(witness_gap || send_error, "TWIN: `local_block_rc` is the witness gap (superset record) or E0277 (exact record): {v:?}");
+    assert!(
+        witness_gap || send_error,
+        "TWIN: `local_block_rc` is the witness gap (superset record) or E0277 (exact record): {v:?}"
+    );
     println!("local_block_rc: {}", if witness_gap { "the witness gap" } else { "E0277" });
 }

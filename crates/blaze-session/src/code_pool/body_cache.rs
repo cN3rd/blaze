@@ -2,37 +2,36 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use blaze_code::record::{Symbol as CodeSymbol, TrapSource};
-use papaya::HashMap as SharedMap;
-use papaya::HashSet as SharedSet;
-use parking_lot::Mutex;
-use blaze_tier::record::read as read_record;
-use foldhash::fast::FixedState;
-use hashbrown::HashMap as Map;
-use hashbrown::HashMap as CapMap;
-use hashbrown::HashSet as CapSet;
 use crate::guarded::dedup_sorted;
+use blaze_code::record::{Symbol as CodeSymbol, TrapSource};
 use blaze_ladder::body_ids::{DeclaredList, Grant};
 use blaze_ladder::code_records::{
-    Callee, CodeClass, CodeKey, EncodedRecord, ForeignStatic, InstanceNames, emit_code_record_for_machine,
+    Callee, CodeClass, CodeKey, EncodedRecord, ForeignStatic, InstanceNames,
+    emit_code_record_for_machine,
 };
 use blaze_ladder::front2::builtins_shim::Routines;
 use blaze_ladder::run::make_one::export_lto::{
     ExportLtoMachine, LtoProducerId, built_lir_cache_key, prepare_built_lir_in_place,
 };
-use blaze_ladder::run::make_one::{
-    BuiltCallee, BuiltLir, Maker, RecordsProgram, Typing,
-};
+use blaze_ladder::run::make_one::{BuiltCallee, BuiltLir, Maker, RecordsProgram, Typing};
 use blaze_lir::body::{Bodies, BodyId, DatumId, Target};
 use blaze_lir::func::{RefId, RefKind};
 use blaze_lir::inline::{InlinePolicy, NoWeights, inline_guided_with_cache};
 use blaze_lir::summary::FnSummary;
 use blaze_lir::{Op, View};
-use elsa::sync::FrozenVec;
-use std::sync::Arc;
-use crossbeam_utils::CachePadded;
-use std::vec::Vec;
+use blaze_tier::record::read as read_record;
 use blaze_typeck::ItemKey;
+use crossbeam_utils::CachePadded;
+use elsa::sync::FrozenVec;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashMap as CapMap;
+use hashbrown::HashSet as CapSet;
+use papaya::HashMap as SharedMap;
+use papaya::HashSet as SharedSet;
+use parking_lot::Mutex;
+use std::sync::Arc;
+use std::vec::Vec;
 
 use crate::store::StoreSnapshot;
 
@@ -187,7 +186,6 @@ pub(crate) fn encode_built_lir_in(
 
 /// Decodes a 16-byte-aligned `BLZLIR03` cached LIR payload into owned columns.
 pub(crate) fn decode_built_lir_in(bytes: &[u8]) -> Option<BuiltLir> {
-
     blaze_ladder::run::make_one::export_lto::decode_built_lir_body_in(bytes)
 }
 
@@ -209,7 +207,9 @@ where
 {
     let scratch = std::alloc::Global;
     let mut declared = DeclaredList::new();
-    let Ok(mut built) = maker.build_lir_with_scratch(grant, tabled, name, Some(&mut declared), Some(scratch)) else {
+    let Ok(mut built) =
+        maker.build_lir_with_scratch(grant, tabled, name, Some(&mut declared), Some(scratch))
+    else {
         return false;
     };
     let is_noreturn = (built.func.view().head.attrs & blaze_lir::func::FnAttrs::NORETURN) != 0;
@@ -269,7 +269,6 @@ pub(crate) struct BlzlirBodyCache {
     total_bytes: CachePadded<AtomicUsize>,
     max_bytes: usize,
     max_entries: usize,
-
 }
 
 impl BlzlirBodyCache {
@@ -277,17 +276,11 @@ impl BlzlirBodyCache {
         Self::with_limits_in(MAX_BLZLIR_BODY_CACHE_BYTES, MAX_BLZLIR_BODY_CACHE_ENTRIES)
     }
 
-    pub(crate) fn with_limits_in(
-        max_bytes: usize,
-        max_entries: usize,
-    ) -> Self {
-
+    pub(crate) fn with_limits_in(max_bytes: usize, max_entries: usize) -> Self {
         Self {
             admission: Arc::new(super::sched::TierBudget::default()),
             entries: SharedMap::with_hasher(foldhash::fast::FixedState::default()),
-            writers: core::array::from_fn(|_| {
-                CachePadded::new(Mutex::new(()))
-            }),
+            writers: core::array::from_fn(|_| CachePadded::new(Mutex::new(()))),
             entry_count: CachePadded::new(AtomicUsize::new(0)),
             total_bytes: CachePadded::new(AtomicUsize::new(0)),
             max_bytes,
@@ -382,7 +375,7 @@ const _: fn() = || {
 pub(crate) fn scan_blzlir_direct_callees(
     blzlir_bytes: &[u8],
     limit: usize,
-    out: &mut std::vec::Vec<CodeSymbol>
+    out: &mut std::vec::Vec<CodeSymbol>,
 ) {
     if limit == 0 {
         return;
@@ -442,12 +435,13 @@ impl<'r> BlzlirBodies<'r> {
         machine: ExportLtoMachine,
         is_stopped: &dyn Fn() -> bool,
     ) -> Self {
-
         {
             let root_id = BodyId(root_sym.0);
             let mut callees = Vec::new();
-            let mut by_id = CapMap::with_capacity_and_hasher(16, foldhash::fast::FixedState::default());
-            let mut visited = CapSet::with_capacity_and_hasher(32, foldhash::fast::FixedState::default());
+            let mut by_id =
+                CapMap::with_capacity_and_hasher(16, foldhash::fast::FixedState::default());
+            let mut visited =
+                CapSet::with_capacity_and_hasher(32, foldhash::fast::FixedState::default());
             visited.insert(root_sym.0);
 
             // Bounded BFS over direct `BuiltCallee::Symbol` edges up to `TIER1_INLINE_POLICY.max_depth`.
@@ -557,7 +551,10 @@ impl Bodies for BlzlirBodies<'_> {
             },
             RefKind::Static => {
                 let item = *src.statics.get(place)?;
-                Some(Target::Datum(synthetic_item_datum_id("blaze code_pool blzlir static 1", item)))
+                Some(Target::Datum(synthetic_item_datum_id(
+                    "blaze code_pool blzlir static 1",
+                    item,
+                )))
             }
             RefKind::Vtable => {
                 let vsym = *src.vtables.get(place)?;
@@ -588,10 +585,7 @@ fn put_at_place<T: Copy>(vec: &mut std::vec::Vec<T>, place: usize, val: T, fill:
     Some(())
 }
 
-fn resolve_built_callee<'b>(
-    built: &'b BuiltLir,
-    place: usize,
-) -> Option<Callee<'b>> {
+fn resolve_built_callee<'b>(built: &'b BuiltLir, place: usize) -> Option<Callee<'b>> {
     match *built.funcs.get(place)? {
         BuiltCallee::Symbol(sym) => Some(Callee::Symbol(sym)),
         BuiltCallee::C { start, len } => {
@@ -610,7 +604,6 @@ fn emit_opt_code_record_with_cache_in<'a>(
     machine: ExportLtoMachine,
     is_stopped: &dyn Fn() -> bool,
 ) -> Option<([u8; 32], EncodedRecord<'a>, Vec<([u8; 32], [u8; 32])>)> {
-
     if is_stopped() {
         return None;
     }
@@ -667,8 +660,10 @@ fn emit_opt_code_record_with_cache_in<'a>(
         let mut inlined_func: Option<blaze_lir::Func> = None;
 
         if let Some(ref bodies) = bodies_opt {
-            let mut summaries: Map<BodyId, FnSummary, FixedState> =
-                Map::with_capacity_and_hasher(bodies.callees.len().saturating_add(1), FixedState::default());
+            let mut summaries: Map<BodyId, FnSummary, FixedState> = Map::with_capacity_and_hasher(
+                bodies.callees.len().saturating_add(1),
+                FixedState::default(),
+            );
             if is_stopped() {
                 return None;
             }
@@ -704,7 +699,8 @@ fn emit_opt_code_record_with_cache_in<'a>(
                         import_ok = false;
                         break;
                     };
-                    let Some(src_rec) = src_built.func.view().refs.get(imp.source_ref.index()) else {
+                    let Some(src_rec) = src_built.func.view().refs.get(imp.source_ref.index())
+                    else {
                         import_ok = false;
                         break;
                     };
@@ -722,7 +718,12 @@ fn emit_opt_code_record_with_cache_in<'a>(
                                 import_ok = false;
                                 break;
                             };
-                            put_at_place(&mut funcs, place, callee, Callee::Symbol(CodeSymbol([0; 32])))?;
+                            put_at_place(
+                                &mut funcs,
+                                place,
+                                callee,
+                                Callee::Symbol(CodeSymbol([0; 32])),
+                            )?;
                         }
                         RefKind::Static => {
                             let Some(&item) = src_built.statics.get(src_place) else {
@@ -736,15 +737,26 @@ fn emit_opt_code_record_with_cache_in<'a>(
                                         import_ok = false;
                                         break;
                                     };
-                                    let Some(end) = usize::try_from(cs.len).ok().and_then(|l| st.checked_add(l)) else {
+                                    let Some(end) = usize::try_from(cs.len)
+                                        .ok()
+                                        .and_then(|l| st.checked_add(l))
+                                    else {
                                         import_ok = false;
                                         break;
                                     };
-                                    let Some(cname) = src_built.c_text.get(st..end).and_then(|b| core::str::from_utf8(b).ok()) else {
+                                    let Some(cname) = src_built
+                                        .c_text
+                                        .get(st..end)
+                                        .and_then(|b| core::str::from_utf8(b).ok())
+                                    else {
                                         import_ok = false;
                                         break;
                                     };
-                                    c_statics.push(ForeignStatic { item, name: cname, weak: cs.weak });
+                                    c_statics.push(ForeignStatic {
+                                        item,
+                                        name: cname,
+                                        weak: cs.weak,
+                                    });
                                 }
                             }
                             if !import_ok {
@@ -823,14 +835,8 @@ fn emit_opt_code_record_with_cache_in<'a>(
         if is_stopped() {
             return None;
         }
-        let (code, extra_declared) = emit_code_record_for_machine(
-            verified,
-            &names,
-            Routines::NONE,
-            traps,
-            machine,
-        )
-        .ok()?;
+        let (code, extra_declared) =
+            emit_code_record_for_machine(verified, &names, Routines::NONE, traps, machine).ok()?;
         if !extra_declared.is_empty() {
             return None;
         }
@@ -852,11 +858,11 @@ pub(crate) fn compile_blzlir_to_opt_with_cache_in<'t>(
     storage: &'t TierStorage,
     is_stopped: &dyn Fn() -> bool,
 ) -> Option<CompiledOpt<'t>> {
-    let (record_id, code, inlined) = emit_opt_code_record_with_cache_in(
-        symbol, blzlir_bytes, body_cache, machine, is_stopped,
-    )?;
+    let (record_id, code, inlined) =
+        emit_opt_code_record_with_cache_in(symbol, blzlir_bytes, body_cache, machine, is_stopped)?;
     let code_bytes = storage.code.push_get(code);
-    let inlined_callees: &[InlinedCallee] = if inlined.is_empty() { &[] } else { storage.inlined.push_get(inlined) };
+    let inlined_callees: &[InlinedCallee] =
+        if inlined.is_empty() { &[] } else { storage.inlined.push_get(inlined) };
     Some(CompiledOpt { record_id, code_bytes, inlined_callees })
 }
 
@@ -922,7 +928,7 @@ mod tests {
         // Interleave simulated workers across all 64 shards without spawning OS threads (D72).
         for k in 0..keys_per_round {
             for t in 0..workers {
-                let item = ItemKey(((k as u128)).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x55AA);
+                let item = ItemKey((k as u128).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x55AA);
                 if pool.try_claim(item) {
                     claims.fetch_add(1, Ordering::Relaxed);
                 }
@@ -930,8 +936,8 @@ mod tests {
                 let sym = CodeSymbol(*blake3::hash(&k.to_le_bytes()).as_bytes());
                 let mut payload = [0u8; 24];
                 payload[..8].copy_from_slice(BUILT_LIR_CACHE_MAGIC);
-                payload[8..16].copy_from_slice(&((k as u64)).to_le_bytes());
-                payload[16..24].copy_from_slice(&(((t & 1) as u64)).to_le_bytes());
+                payload[8..16].copy_from_slice(&(k as u64).to_le_bytes());
+                payload[16..24].copy_from_slice(&((t & 1) as u64).to_le_bytes());
                 let _ = cache.insert(sym, &payload);
                 if let Some(hit) = cache.get(sym) {
                     assert!(hit.bytes.as_slice().starts_with(BUILT_LIR_CACHE_MAGIC));
@@ -940,9 +946,16 @@ mod tests {
             }
         }
 
-        assert!(claims.load(Ordering::Acquire) == keys_per_round, "each key must be claimed exactly once");
+        assert!(
+            claims.load(Ordering::Acquire) == keys_per_round,
+            "each key must be claimed exactly once"
+        );
         assert!(cache.len() <= 64, "entry cap must hold across 64 shards: got {}", cache.len());
-        assert!(cache.total_bytes() <= 4096, "byte cap must hold across 64 shards: got {}", cache.total_bytes());
+        assert!(
+            cache.total_bytes() <= 4096,
+            "byte cap must hold across 64 shards: got {}",
+            cache.total_bytes()
+        );
         assert!(cache.len() == 64, "cache should fill to exact entry cap");
         assert!(cache.total_bytes() == 64 * 24, "total bytes must match exact inserted entries");
     }
@@ -1035,12 +1048,18 @@ mod tests {
         // Verify Rule 18 byte/entry bounds and zero-clone Arc sharing in `BlzlirBodyCache`.
         let tiny_cache = BlzlirBodyCache::with_limits_in(helper_v1.len(), 1);
         assert!(tiny_cache.insert(sym_helper, helper_v1.as_slice()));
-        assert!(!tiny_cache.insert(sym_caller, caller_blzlir.as_slice()), "cap must reject over-budget insert");
+        assert!(
+            !tiny_cache.insert(sym_caller, caller_blzlir.as_slice()),
+            "cap must reject over-budget insert"
+        );
         assert_eq!(tiny_cache.len(), 1);
         assert_eq!(tiny_cache.total_bytes(), helper_v1.len());
         let e1 = tiny_cache.get(sym_helper).expect("present");
         let e2 = tiny_cache.get(sym_helper).expect("present");
-        assert!(Arc::ptr_eq(&e1.bytes, &e2.bytes), "lookups must share immutable Arc bytes with zero deep-clone");
+        assert!(
+            Arc::ptr_eq(&e1.bytes, &e2.bytes),
+            "lookups must share immutable Arc bytes with zero deep-clone"
+        );
 
         // Compile `caller` WITHOUT cache -> keeps external call to `sym_helper`, empty `inlined_callees`.
         let storage = TierStorage::default();
@@ -1049,7 +1068,11 @@ mod tests {
         // and the next job must still complete normally.
         let checks = core::cell::Cell::new(0);
         let cancelled = compile_blzlir_to_opt_with_cache_in(
-            sym_caller, caller_blzlir.as_slice(), None, machine, &storage,
+            sym_caller,
+            caller_blzlir.as_slice(),
+            None,
+            machine,
+            &storage,
             &|| {
                 checks.set(checks.get() + 1);
                 checks.get() >= 2

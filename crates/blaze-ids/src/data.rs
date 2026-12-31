@@ -27,9 +27,9 @@ impl<'de, const N: usize> Deserialize<'de> for FixedBytes<N> {
             fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Self::Value, S::Error> {
                 let mut fixed = [0; N];
                 for (index, byte) in fixed.iter_mut().enumerate() {
-                    *byte = seq.next_element()?.ok_or_else(|| {
-                        serde::de::Error::invalid_length(index, &self)
-                    })?;
+                    *byte = seq
+                        .next_element()?
+                        .ok_or_else(|| serde::de::Error::invalid_length(index, &self))?;
                 }
                 if seq.next_element::<u8>()?.is_some() {
                     return Err(serde::de::Error::invalid_length(N + 1, &self));

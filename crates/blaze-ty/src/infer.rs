@@ -26,7 +26,6 @@ pub(crate) enum Table {
 }
 
 impl Table {
-
     const fn code(self) -> u8 {
         match self {
             Table::Ty => 0,
@@ -461,7 +460,6 @@ impl Vars {
             + self.open.capacity() * core::mem::size_of::<u64>()
             + self.bound.capacity() * core::mem::size_of::<VarId>()
     }
-
 }
 
 impl Table {

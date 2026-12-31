@@ -27,22 +27,22 @@
 //! The rungs are edition 2024 with no `core` (no toolchain needed) except where a rung's
 //! edition is a blaze edition, which reads the toolchain's shelf under `$HOME/.blaze`.
 
-use crate::test_assert::Must;
 use super::rungs;
+use crate::test_assert::Must;
 
 use std::collections::BTreeMap;
 
 use blaze_code::record::{Space, Symbol};
 use blaze_emit::{Isa, Os};
+use blaze_ladder::code_records::TierName;
+use blaze_ladder::code_records::reads::ReadPlant;
 use blaze_ladder::code_records::{
-    Builder, CodeKey, CodeStore, EntryView, entry_of, KeyPlant, LirSeen, MemoryStore, Met, RecordRun, SeenInstance, Settings, code_key, code_key_planted,
-    getter_parts,
+    Builder, CodeKey, CodeStore, EntryView, KeyPlant, LirSeen, MemoryStore, Met, RecordRun,
+    SeenInstance, Settings, code_key, code_key_planted, entry_of, getter_parts,
 };
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, OverflowChecks, build_records_new};
 use blaze_ladder::symbols::{decode_instance, encode_instance_into, fn_symbol_of_name};
-use blaze_ladder::code_records::TierName;
-use blaze_ladder::code_records::reads::ReadPlant;
 use blaze_toolchain::ToolchainId;
 use blaze_typeck::PortableTys;
 use rungs::{RUNNING, SUPPORT, ladder, sources};
@@ -105,8 +105,10 @@ fn builder_of(tier: TierName, overflow: OverflowChecks, edition: &str) -> Builde
         // ladder's rungs do not declare. Declaring it would add an instance to every count here.
         settings: Settings::baseline(overflow, blaze_build::Panic::Abort),
         toolchain: ToolchainId([7; 32]),
-        producer: blaze_ids::producer::Producers::for_tests(b"code records test builder").get::<blaze_ids::producer::CodeBuilder>(),
-        edition: edition::PackageEdition::of_manifest(edition).must("the package's edition is one blaze knows"),
+        producer: blaze_ids::producer::Producers::for_tests(b"code records test builder")
+            .get::<blaze_ids::producer::CodeBuilder>(),
+        edition: edition::PackageEdition::of_manifest(edition)
+            .must("the package's edition is one blaze knows"),
     }
 }
 
@@ -118,18 +120,35 @@ const PROGRAM_OVERFLOW: OverflowChecks = OverflowChecks::Off;
 
 /// The instances `files` (rooted at `src/main.rs`, of `edition`) reach, built into `store`
 /// with overflow checks `overflow` (the walk and the records' key agree on it).
-fn walk(files: &[(String, String)], edition: &str, store: &mut dyn CodeStore, tier: TierName, overflow: OverflowChecks) -> Result<(Vec<Met>, String), String> {
-    walk_reading(files, edition, store, tier, overflow, ReadPlant::None).map(|(met, summary, _)| (met, summary))
+fn walk(
+    files: &[(String, String)],
+    edition: &str,
+    store: &mut dyn CodeStore,
+    tier: TierName,
+    overflow: OverflowChecks,
+) -> Result<(Vec<Met>, String), String> {
+    walk_reading(files, edition, store, tier, overflow, ReadPlant::None)
+        .map(|(met, summary, _)| (met, summary))
 }
 
 /// As [`walk`], its recorder planted with `plant`: also the count of entries found stale (their
 /// read list answered otherwise today) and built again.
-fn walk_reading(files: &[(String, String)], edition: &str, store: &mut dyn CodeStore, tier: TierName, overflow: OverflowChecks, plant: ReadPlant) -> Result<(Vec<Met>, String, usize), String> {
-    let views: Vec<SourceFile<'_>> = files.iter().map(|(path, text)| SourceFile { path, text }).collect();
-    let root = files.iter().find(|(path, _)| path == "src/main.rs").map_or("", |(_, text)| text.as_str());
+fn walk_reading(
+    files: &[(String, String)],
+    edition: &str,
+    store: &mut dyn CodeStore,
+    tier: TierName,
+    overflow: OverflowChecks,
+    plant: ReadPlant,
+) -> Result<(Vec<Met>, String, usize), String> {
+    let views: Vec<SourceFile<'_>> =
+        files.iter().map(|(path, text)| SourceFile { path, text }).collect();
+    let root =
+        files.iter().find(|(path, _)| path == "src/main.rs").map_or("", |(_, text)| text.as_str());
     let shelf = rungs::x::root_on_shelf(root).then(rungs::x::shelf);
     let new = NewFront { package: "ladder", edition, shelf: shelf.as_deref(), overflow };
-    let mut run = RecordRun::planted(store, builder_of(tier, overflow, edition), plant).map_err(|e| e.to_string())?;
+    let mut run = RecordRun::planted(store, builder_of(tier, overflow, edition), plant)
+        .map_err(|e| e.to_string())?;
     build_records_new(&views, "src/main.rs", new, &mut run).map_err(|e| e.to_string())?;
     let summary = run.summary();
     let stale = run.stale;
@@ -141,12 +160,14 @@ fn program(text: &str) -> Vec<(String, String)> {
 }
 
 fn walk_program(text: &str, store: &mut dyn CodeStore, tier: TierName) -> (Vec<Met>, String) {
-    walk(&program(text), "2024", store, tier, PROGRAM_OVERFLOW).unwrap_or_else(|e| panic!("the program's records were not built: {e}"))
+    walk(&program(text), "2024", store, tier, PROGRAM_OVERFLOW)
+        .unwrap_or_else(|e| panic!("the program's records were not built: {e}"))
 }
 
 fn edition_of(dir: &std::path::Path) -> String {
     let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).must("a rung's Cargo.toml");
-    let line = manifest.lines().find_map(|l| l.trim().strip_prefix("edition")).must("an edition line");
+    let line =
+        manifest.lines().find_map(|l| l.trim().strip_prefix("edition")).must("an edition line");
     line.trim().trim_start_matches('=').trim().trim_matches('"').to_string()
 }
 
@@ -169,7 +190,10 @@ fn canonical(name: &[u8]) -> String {
 /// Who `symbol` is in a walk that met `all`: the fn it is tabled as (or the thread-local getter)
 /// and, when `declared` has it, its canonical instance name.
 fn who(symbol: Symbol, all: &[Met], declared: &BTreeMap<Symbol, Vec<u8>>) -> String {
-    let fname = all.iter().find(|m| m.symbol == symbol).map_or("an instance the walk never met", |m| &*m.function);
+    let fname = all
+        .iter()
+        .find(|m| m.symbol == symbol)
+        .map_or("an instance the walk never met", |m| &*m.function);
     match declared.get(&symbol) {
         Some(name) => format!("`{fname}` (symbol {symbol}, instance {})", canonical(name)),
         None => format!("`{fname}` (symbol {symbol}, declared by no caller)"),
@@ -180,12 +204,19 @@ fn who(symbol: Symbol, all: &[Met], declared: &BTreeMap<Symbol, Vec<u8>>) -> Str
 /// error naming the rung, the caller and the callee; its targets. `all` is every instance the
 /// walk met: a function target is a declared instance or the program's thread-local getter, and
 /// either way the walk met it, so its entry is in `store`.
-fn check_entry(rung: &str, store: &dyn CodeStore, met: &Met, all: &[Met]) -> Result<Targets, String> {
+fn check_entry(
+    rung: &str,
+    store: &dyn CodeStore,
+    met: &Met,
+    all: &[Met],
+) -> Result<Targets, String> {
     let caller = &met.function;
     // Through the code key's pointer: the walk puts each entry under its content key and points
     // the code key at it (run.rs, "Put under its content key").
-    let bytes = entry_of(store, met.key).map_err(|e| format!("{rung}: `{caller}`: the store: {e:?}"))?;
-    let bytes = bytes.ok_or_else(|| format!("{rung}: no entry for `{caller}` under {}", met.key))?;
+    let bytes =
+        entry_of(store, met.key).map_err(|e| format!("{rung}: `{caller}`: the store: {e:?}"))?;
+    let bytes =
+        bytes.ok_or_else(|| format!("{rung}: no entry for `{caller}` under {}", met.key))?;
     let entry = EntryView::read(bytes).map_err(|e| format!("{rung}: `{caller}`'s entry: {e}"))?;
     entry.no_address_word().map_err(|e| format!("{rung}: `{caller}`: {e}"))?;
     let record = entry.record;
@@ -195,13 +226,19 @@ fn check_entry(rung: &str, store: &dyn CodeStore, met: &Met, all: &[Met]) -> Res
     entry
         .each_declared(
             |d| {
-                let (item, args) = decode_instance(d.name, &mut ground).map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
+                let (item, args) = decode_instance(d.name, &mut ground)
+                    .map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
                 let mut again = blaze_ladder::body_ids::EntryBuffer::new();
                 {
-                    encode_instance_into(item, args, ground.view(), &mut again).map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
+                    encode_instance_into(item, args, ground.view(), &mut again)
+                        .map_err(|e| format!("instance {}: {e}", canonical(d.name)))?;
                 }
                 if &again[..] != d.name {
-                    return Err(format!("instance {} encodes back as {}: not equal bytes", canonical(d.name), canonical(&again)));
+                    return Err(format!(
+                        "instance {} encodes back as {}: not equal bytes",
+                        canonical(d.name),
+                        canonical(&again)
+                    ));
                 }
                 declared.insert(fn_symbol_of_name(d.name), d.name.to_vec());
                 Ok(())
@@ -214,16 +251,25 @@ fn check_entry(rung: &str, store: &dyn CodeStore, met: &Met, all: &[Met]) -> Res
         let target = record.target(i);
         match target.space {
             Space::Outside | Space::WeakOutside => {
-                let name = record.name(target.symbol).ok_or_else(|| format!("{rung}: `{caller}` names an outside symbol {} with no name kept", target.symbol))?;
+                let name = record.name(target.symbol).ok_or_else(|| {
+                    format!(
+                        "{rung}: `{caller}` names an outside symbol {} with no name kept",
+                        target.symbol
+                    )
+                })?;
                 out.c_names.push(name.to_string());
             }
             Space::Func => {
                 let callee = who(target.symbol, all, &declared);
                 if target.symbol != getter && !declared.contains_key(&target.symbol) {
-                    return Err(format!("{rung}: `{caller}` calls {callee}: an undeclared callee, which its parent could not make"));
+                    return Err(format!(
+                        "{rung}: `{caller}` calls {callee}: an undeclared callee, which its parent could not make"
+                    ));
                 }
                 if !all.iter().any(|m| m.symbol == target.symbol) {
-                    return Err(format!("{rung}: `{caller}` calls {callee}, whose record the walk never made or found"));
+                    return Err(format!(
+                        "{rung}: `{caller}` calls {callee}, whose record the walk never made or found"
+                    ));
                 }
                 out.by_symbol += 1;
             }
@@ -239,7 +285,14 @@ fn check_entry(rung: &str, store: &dyn CodeStore, met: &Met, all: &[Met]) -> Res
 fn hello_records_name_targets_by_symbol() {
     let dir = ladder().join("3-hello");
     let mut store = MemoryStore::new();
-    let (met, _) = walk(&sources(&dir), &edition_of(&dir), &mut store, TierName::Reference, rungs::x::overflow_of(&dir)).unwrap_or_else(|e| panic!("3-hello: {e}"));
+    let (met, _) = walk(
+        &sources(&dir),
+        &edition_of(&dir),
+        &mut store,
+        TierName::Reference,
+        rungs::x::overflow_of(&dir),
+    )
+    .unwrap_or_else(|e| panic!("3-hello: {e}"));
     let mut by_symbol = 0;
     let mut c_names = Vec::new();
     for m in &met {
@@ -255,7 +308,10 @@ fn hello_records_name_targets_by_symbol() {
         c_names.join(", ")
     );
     println!("{line}");
-    assert_eq!(line, "hello: 1 instance, 1 record; targets: 0 by symbol, 1 C name (write); 0 literal words");
+    assert_eq!(
+        line,
+        "hello: 1 instance, 1 record; targets: 0 by symbol, 1 C name (write); 0 literal words"
+    );
 }
 
 /// Every running and support rung: prints
@@ -271,7 +327,13 @@ fn every_rung_records_name_targets_by_symbol() {
     for rung in RUNNING.iter().chain(SUPPORT) {
         let dir = ladder().join(rung);
         let mut store = MemoryStore::new();
-        let met = match walk(&sources(&dir), &edition_of(&dir), &mut store, TierName::Reference, rungs::x::overflow_of(&dir)) {
+        let met = match walk(
+            &sources(&dir),
+            &edition_of(&dir),
+            &mut store,
+            TierName::Reference,
+            rungs::x::overflow_of(&dir),
+        ) {
             Ok((met, _)) => met,
             Err(e) => {
                 refused.push(format!("{rung}: {e}"));
@@ -288,23 +350,36 @@ fn every_rung_records_name_targets_by_symbol() {
             by_symbol.entry(m.symbol).or_default().push(&m.function);
         }
         for (symbol, fns) in by_symbol.iter().filter(|(_, fns)| fns.len() > 1) {
-            broken.push(format!("{rung}: {} instances share symbol {symbol}: {}", fns.len(), fns.join(", ")));
+            broken.push(format!(
+                "{rung}: {} instances share symbol {symbol}: {}",
+                fns.len(),
+                fns.join(", ")
+            ));
         }
         let distinct = by_symbol.len();
         rungs += 1;
         instances += met.len();
         symbols += distinct;
     }
-    let line = format!("corpus: {rungs} rungs, {instances} instances, {symbols} distinct symbols, 0 literal words, {} refused", refused.len());
+    let line = format!(
+        "corpus: {rungs} rungs, {instances} instances, {symbols} distinct symbols, 0 literal words, {} refused",
+        refused.len()
+    );
     println!("{line}");
-    assert!(broken.is_empty(), "{} broken promises in the rungs' records:\n{}", broken.len(), broken.join("\n"));
+    assert!(
+        broken.is_empty(),
+        "{} broken promises in the rungs' records:\n{}",
+        broken.len(),
+        broken.join("\n")
+    );
     assert!(refused.is_empty(), "rungs whose records were not built:\n{}", refused.join("\n"));
 }
 
 /// Each instance's fn and key, sorted: a walk that finds its entries meets the instances in its
 /// entries' declared order, not the first walk's.
 fn keys(met: &[Met]) -> Vec<(String, CodeKey)> {
-    let mut out: Vec<(String, CodeKey)> = met.iter().map(|m| (m.function.to_string(), m.key)).collect();
+    let mut out: Vec<(String, CodeKey)> =
+        met.iter().map(|m| (m.function.to_string(), m.key)).collect();
     out.sort();
     out
 }
@@ -314,10 +389,18 @@ fn keys(met: &[Met]) -> Vec<(String, CodeKey)> {
 fn a_second_build_makes_nothing() {
     let mut store = MemoryStore::new();
     let (first, made) = walk_program(PROGRAM, &mut store, TierName::Reference);
-    assert_eq!(made, format!("built {n} of {n}: 0 found", n = first.len()), "the first build makes every instance");
+    assert_eq!(
+        made,
+        format!("built {n} of {n}: 0 found", n = first.len()),
+        "the first build makes every instance"
+    );
     let puts = store.puts;
     let (second, summary) = walk_program(PROGRAM, &mut store, TierName::Reference);
-    assert_eq!(keys(&first), keys(&second), "a second build meets the same instances under the same keys");
+    assert_eq!(
+        keys(&first),
+        keys(&second),
+        "a second build meets the same instances under the same keys"
+    );
     assert_eq!(store.puts, puts, "a second build writes nothing");
     // A build into an empty store elsewhere writes equal bytes under equal keys (rule 25).
     let mut other = MemoryStore::new();
@@ -326,8 +409,12 @@ fn a_second_build_makes_nothing() {
     for m in &first {
         // Through the code key's pointer (`entry_of`): the entry is put under its content key,
         // and a plain `get` of the code key is `None` on both sides, which compared equal.
-        let mine = entry_of(&store, m.key).must("reads").unwrap_or_else(|| panic!("`{}`: no entry under its code key", m.function));
-        let theirs = entry_of(&other, m.key).must("reads").unwrap_or_else(|| panic!("`{}`: no entry under its code key elsewhere", m.function));
+        let mine = entry_of(&store, m.key)
+            .must("reads")
+            .unwrap_or_else(|| panic!("`{}`: no entry under its code key", m.function));
+        let theirs = entry_of(&other, m.key)
+            .must("reads")
+            .unwrap_or_else(|| panic!("`{}`: no entry under its code key elsewhere", m.function));
         assert_eq!(mine, theirs, "`{}`: two builders of one key write equal bytes", m.function);
     }
     let line = format!("second build: {summary}; keys equal, entries byte-equal");
@@ -340,7 +427,11 @@ fn moved(before: &[Met], after: &[Met]) -> Vec<String> {
     assert_eq!(before.len(), after.len(), "an edit of a body's text reaches the same instances");
     let mut out = Vec::new();
     for (b, a) in before.iter().zip(after) {
-        assert_eq!(b.symbol, a.symbol, "an edit of a body's text keeps every symbol (`{}`)", b.function);
+        assert_eq!(
+            b.symbol, a.symbol,
+            "an edit of a body's text keeps every symbol (`{}`)",
+            b.function
+        );
         if b.key != a.key {
             out.push(b.function.to_string());
         }
@@ -358,12 +449,16 @@ fn an_edit_moves_exactly_its_keys() {
     let body_moved = moved(&base, &body);
     // Comments inside a body and between items: no token, no read changes.
     let commented = PROGRAM
-        .replace("fn beta() -> i32 {\n    alpha()\n}", "fn beta() -> i32 {\n    // the one call\n    alpha() /* inline */\n}")
+        .replace(
+            "fn beta() -> i32 {\n    alpha()\n}",
+            "fn beta() -> i32 {\n    // the one call\n    alpha() /* inline */\n}",
+        )
         .replace("fn hello()", "// prints a line\nfn hello()");
     assert_ne!(commented, PROGRAM);
     let (comment, _) = walk_program(&commented, &mut MemoryStore::new(), TierName::Reference);
     let comment_moved = moved(&base, &comment);
-    let names: Vec<&str> = body_moved.iter().map(|f| if f.contains("alpha") { "alpha" } else { f.as_str() }).collect();
+    let names: Vec<&str> =
+        body_moved.iter().map(|f| if f.contains("alpha") { "alpha" } else { f.as_str() }).collect();
     let line = format!(
         "body edit: {} of {} keys moved ({}); comment edit: {} of {} moved",
         body_moved.len(),
@@ -373,7 +468,10 @@ fn an_edit_moves_exactly_its_keys() {
         base.len()
     );
     println!("{line}");
-    assert_eq!(line, "body edit: 1 of 6 keys moved (alpha); comment edit: 0 of 6 moved", "moved by the body edit: {body_moved:?}; by the comment edit: {comment_moved:?}");
+    assert_eq!(
+        line, "body edit: 1 of 6 keys moved (alpha); comment edit: 0 of 6 moved",
+        "moved by the body edit: {body_moved:?}; by the comment edit: {comment_moved:?}"
+    );
 }
 
 /// The key holds the emitting tier's byte: the walk (which only the Reference emitter makes
@@ -384,23 +482,48 @@ fn an_edit_moves_exactly_its_keys() {
 fn the_tier_moves_every_key() {
     let (fast, _) = walk_program(PROGRAM, &mut MemoryStore::new(), TierName::Reference);
     let mut store = MemoryStore::new();
-    assert!(RecordRun::new_in(&mut store, builder(TierName::Optimizer, PROGRAM_OVERFLOW)).is_err(), "a walk keyed as Optimizer was let make Reference code");
-    let moved = fast.iter().filter(|m| code_key(&m.parts, &builder(TierName::Optimizer, PROGRAM_OVERFLOW)) != m.key).count();
+    assert!(
+        RecordRun::new_in(&mut store, builder(TierName::Optimizer, PROGRAM_OVERFLOW)).is_err(),
+        "a walk keyed as Optimizer was let make Reference code"
+    );
+    let moved = fast
+        .iter()
+        .filter(|m| code_key(&m.parts, &builder(TierName::Optimizer, PROGRAM_OVERFLOW)) != m.key)
+        .count();
     for m in &fast {
-        assert_eq!(code_key(&m.parts, &builder(TierName::Reference, PROGRAM_OVERFLOW)), m.key, "`{}`: the walk's key is `code_key` of its parts", m.function);
+        assert_eq!(
+            code_key(&m.parts, &builder(TierName::Reference, PROGRAM_OVERFLOW)),
+            m.key,
+            "`{}`: the walk's key is `code_key` of its parts",
+            m.function
+        );
     }
     // The planted bug: the same oracle over keys made without the tier finds them equal.
     let equal = fast
         .iter()
         .filter(|m| {
-            code_key_planted(&m.parts, &builder(TierName::Reference, PROGRAM_OVERFLOW), KeyPlant::WithoutTier)
-                == code_key_planted(&m.parts, &builder(TierName::Optimizer, PROGRAM_OVERFLOW), KeyPlant::WithoutTier)
+            code_key_planted(
+                &m.parts,
+                &builder(TierName::Reference, PROGRAM_OVERFLOW),
+                KeyPlant::WithoutTier,
+            ) == code_key_planted(
+                &m.parts,
+                &builder(TierName::Optimizer, PROGRAM_OVERFLOW),
+                KeyPlant::WithoutTier,
+            )
         })
         .count();
     let caught = if equal > 0 { "caught" } else { "MISSED" };
-    let line = format!("tier: {moved} of {} keys moved; the planted key without the tier: {caught} ({equal} of {} equal across tiers)", fast.len(), fast.len());
+    let line = format!(
+        "tier: {moved} of {} keys moved; the planted key without the tier: {caught} ({equal} of {} equal across tiers)",
+        fast.len(),
+        fast.len()
+    );
     println!("{line}");
-    assert_eq!(line, "tier: 6 of 6 keys moved; the planted key without the tier: caught (6 of 6 equal across tiers)");
+    assert_eq!(
+        line,
+        "tier: 6 of 6 keys moved; the planted key without the tier: caught (6 of 6 equal across tiers)"
+    );
 }
 
 /// D101 and rule 21: the profile's overflow setting is part of every code key, so a dev record
@@ -413,11 +536,24 @@ fn the_overflow_setting_moves_every_key() {
     let (on, off) = (with(OverflowChecks::On), with(OverflowChecks::Off));
     let moved = met.iter().filter(|m| code_key(&m.parts, &on) != code_key(&m.parts, &off)).count();
     // The planted bug: the same oracle over keys made without the setting finds them equal.
-    let equal = met.iter().filter(|m| code_key_planted(&m.parts, &on, KeyPlant::WithoutOverflow) == code_key_planted(&m.parts, &off, KeyPlant::WithoutOverflow)).count();
+    let equal = met
+        .iter()
+        .filter(|m| {
+            code_key_planted(&m.parts, &on, KeyPlant::WithoutOverflow)
+                == code_key_planted(&m.parts, &off, KeyPlant::WithoutOverflow)
+        })
+        .count();
     let caught = if equal > 0 { "caught" } else { "MISSED" };
-    let line = format!("overflow: {moved} of {} keys moved; the planted key without it: {caught} ({equal} of {} equal)", met.len(), met.len());
+    let line = format!(
+        "overflow: {moved} of {} keys moved; the planted key without it: {caught} ({equal} of {} equal)",
+        met.len(),
+        met.len()
+    );
     println!("{line}");
-    assert_eq!(line, "overflow: 6 of 6 keys moved; the planted key without it: caught (6 of 6 equal)");
+    assert_eq!(
+        line,
+        "overflow: 6 of 6 keys moved; the planted key without it: caught (6 of 6 equal)"
+    );
 }
 
 /// What a census walk handed over: each instance's symbol and its LIR's instruction count.
@@ -439,10 +575,22 @@ fn a_census_walk_hands_over_every_instance_and_makes_no_record() {
     let mut seen = Seen(Vec::new());
     let files = program(PROGRAM);
     {
-        let views: Vec<SourceFile<'_>> = files.iter().map(|(path, text)| SourceFile { path, text }).collect();
-        let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: PROGRAM_OVERFLOW };
-        let mut run = RecordRun::census_in(&mut store, builder(TierName::Reference, PROGRAM_OVERFLOW), &mut seen).must("the builder names the emitting tier");
-        build_records_new(&views, "src/main.rs", new, &mut run).unwrap_or_else(|e| panic!("the census walk: {e}"));
+        let views: Vec<SourceFile<'_>> =
+            files.iter().map(|(path, text)| SourceFile { path, text }).collect();
+        let new = NewFront {
+            package: "ladder",
+            edition: "2024",
+            shelf: None,
+            overflow: PROGRAM_OVERFLOW,
+        };
+        let mut run = RecordRun::census_in(
+            &mut store,
+            builder(TierName::Reference, PROGRAM_OVERFLOW),
+            &mut seen,
+        )
+        .must("the builder names the emitting tier");
+        build_records_new(&views, "src/main.rs", new, &mut run)
+            .unwrap_or_else(|e| panic!("the census walk: {e}"));
     }
     let in_order = seen.0.iter().map(|s| s.0).eq(made.iter().map(|m| m.symbol));
     let with_lir = seen.0.iter().filter(|s| s.1 > 0).count();
@@ -451,11 +599,18 @@ fn a_census_walk_hands_over_every_instance_and_makes_no_record() {
         seen.0.len(),
         made.len(),
         if in_order { " in the walk's order" } else { " OUT OF THE WALK'S ORDER" },
-        if with_lir == seen.0.len() { "every one with LIR".to_string() } else { format!("{with_lir} with LIR") },
+        if with_lir == seen.0.len() {
+            "every one with LIR".to_string()
+        } else {
+            format!("{with_lir} with LIR")
+        },
         store.len(),
     );
     println!("{line}");
-    assert_eq!(line, "census: 6 of 6 instances handed over in the walk's order, every one with LIR; 0 records made");
+    assert_eq!(
+        line,
+        "census: 6 of 6 instances handed over in the walk's order, every one with LIR; 0 records made"
+    );
 }
 
 /// The no_core preamble of the stale-answer programs.
@@ -475,8 +630,15 @@ struct ThreeWalks {
 fn three_walks(before: &str, after: &str, plant: ReadPlant) -> ThreeWalks {
     let mut store = MemoryStore::new();
     let mut go = |text: &str| {
-        let (met, _, stale) = walk_reading(&program(&format!("{PREAMBLE}{text}")), "2024", &mut store, TierName::Reference, PROGRAM_OVERFLOW, plant)
-            .unwrap_or_else(|e| panic!("the program's records were not built: {e}"));
+        let (met, _, stale) = walk_reading(
+            &program(&format!("{PREAMBLE}{text}")),
+            "2024",
+            &mut store,
+            TierName::Reference,
+            PROGRAM_OVERFLOW,
+            plant,
+        )
+        .unwrap_or_else(|e| panic!("the program's records were not built: {e}"));
         (met.iter().filter(|m| !m.found).count(), stale, met.iter().filter(|m| m.found).count())
     };
     go(before);
@@ -489,11 +651,23 @@ fn three_walks(before: &str, after: &str, plant: ReadPlant) -> ThreeWalks {
 /// returns the line it prints.
 fn stale_case(what: &str, before: &str, after: &str) -> String {
     let w = three_walks(before, after, ReadPlant::None);
-    let line = format!("{what}: walk 2 made {} ({} stale); walk 3 made {}, found {}", w.second_made, w.second_stale, w.third_made, w.third_found);
+    let line = format!(
+        "{what}: walk 2 made {} ({} stale); walk 3 made {}, found {}",
+        w.second_made, w.second_stale, w.third_made, w.third_found
+    );
     println!("{line}");
-    assert!(w.second_stale >= 1, "{what}: the edit changed an answer an entry read and no entry was found stale: stale code was served ({line})");
-    assert!(w.second_made >= w.second_stale, "{what}: an entry found stale was not built again ({line})");
-    assert_eq!(w.third_made, 0, "{what}: the entry built again after the stale one was not found by the next walk ({line})");
+    assert!(
+        w.second_stale >= 1,
+        "{what}: the edit changed an answer an entry read and no entry was found stale: stale code was served ({line})"
+    );
+    assert!(
+        w.second_made >= w.second_stale,
+        "{what}: an entry found stale was not built again ({line})"
+    );
+    assert_eq!(
+        w.third_made, 0,
+        "{what}: the entry built again after the stale one was not found by the next walk ({line})"
+    );
     line
 }
 
@@ -505,11 +679,19 @@ fn stale_case(what: &str, before: &str, after: &str) -> String {
 #[test]
 fn a_struct_gaining_a_field_rebuilds_its_generic_users() {
     let tail = "fn take<T>(x: &(T, i32)) -> i32 {\n    x.1\n}\n\n#[unsafe(no_mangle)]\npub extern \"C\" fn main() -> i32 {\n";
-    let before = format!("struct S {{\n    a: i32,\n}}\n\n{tail}    let t = (S {{ a: 1 }}, 3);\n    take(&t)\n}}\n");
-    let after = format!("struct S {{\n    a: i32,\n    z: i64,\n}}\n\n{tail}    let t = (S {{ a: 1, z: 0 }}, 3);\n    take(&t)\n}}\n");
+    let before = format!(
+        "struct S {{\n    a: i32,\n}}\n\n{tail}    let t = (S {{ a: 1 }}, 3);\n    take(&t)\n}}\n"
+    );
+    let after = format!(
+        "struct S {{\n    a: i32,\n    z: i64,\n}}\n\n{tail}    let t = (S {{ a: 1, z: 0 }}, 3);\n    take(&t)\n}}\n"
+    );
     stale_case("layout", &before, &after);
     let planted = three_walks(&before, &after, ReadPlant::SkipsLayouts);
-    let caught = if planted.second_stale == 0 { "found the stale entry holding: caught" } else { "found it stale: the plant changed nothing, MISSED" };
+    let caught = if planted.second_stale == 0 {
+        "found the stale entry holding: caught"
+    } else {
+        "found it stale: the plant changed nothing, MISSED"
+    };
     let line = format!("layout planted (SkipsLayouts): walk 2 {caught}");
     println!("{line}");
     assert_eq!(line, "layout planted (SkipsLayouts): walk 2 found the stale entry holding: caught");
@@ -520,7 +702,11 @@ fn a_struct_gaining_a_field_rebuilds_its_generic_users() {
 #[test]
 fn a_const_changing_value_rebuilds_its_readers() {
     let tail = "fn f() -> i32 {\n    N\n}\n\n#[unsafe(no_mangle)]\npub extern \"C\" fn main() -> i32 {\n    f()\n}\n";
-    stale_case("const", &format!("const N: i32 = 1;\n\n{tail}"), &format!("const N: i32 = 2;\n\n{tail}"));
+    stale_case(
+        "const",
+        &format!("const N: i32 = 1;\n\n{tail}"),
+        &format!("const N: i32 = 2;\n\n{tail}"),
+    );
 }
 
 /// `call::<A>` checks against the trait, never an impl: the impl `x.v()` runs is the entry's
@@ -530,7 +716,11 @@ fn a_const_changing_value_rebuilds_its_readers() {
 fn the_impl_a_generic_call_resolves_to_changing_rebuilds_the_caller() {
     let head = "trait T {\n    fn v(&self) -> i32;\n}\n\nstruct A;\n\n";
     let tail = "fn call<X: T>(x: &X) -> i32 {\n    x.v()\n}\n\n#[unsafe(no_mangle)]\npub extern \"C\" fn main() -> i32 {\n    call(&A)\n}\n";
-    let before = format!("{head}impl T for A {{\n    fn v(&self) -> i32 {{\n        1\n    }}\n}}\n\n{tail}");
-    let after = format!("{head}impl<Y> T for Y {{\n    fn v(&self) -> i32 {{\n        2\n    }}\n}}\n\n{tail}");
+    let before = format!(
+        "{head}impl T for A {{\n    fn v(&self) -> i32 {{\n        1\n    }}\n}}\n\n{tail}"
+    );
+    let after = format!(
+        "{head}impl<Y> T for Y {{\n    fn v(&self) -> i32 {{\n        2\n    }}\n}}\n\n{tail}"
+    );
     stale_case("impl", &before, &after);
 }

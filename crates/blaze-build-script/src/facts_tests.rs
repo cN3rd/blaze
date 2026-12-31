@@ -151,13 +151,22 @@ fn facts_pkg_config_version_constraints_all_operators() {
     let want_foo = message("foo");
     for spec in single {
         let got = ask("pkg-config", &["--libs", "--cflags", spec]);
-        assert_eq!((got.code, got.stdout.as_str(), got.stderr.as_str()), (1, "", want_foo.as_str()), "{spec}");
+        assert_eq!(
+            (got.code, got.stdout.as_str(), got.stderr.as_str()),
+            (1, "", want_foo.as_str()),
+            "{spec}"
+        );
     }
     for op in ["=", "<", "<=", ">", ">=", "!="] {
         let got = ask("pkg-config", &["--libs", "--cflags", "glib-2.0", op, "2.56"]);
-        assert_eq!((got.code, got.stdout.as_str(), got.stderr.as_str()), (1, "", message("glib-2.0").as_str()), "split {op}");
+        assert_eq!(
+            (got.code, got.stdout.as_str(), got.stderr.as_str()),
+            (1, "", message("glib-2.0").as_str()),
+            "split {op}"
+        );
     }
-    let multi_split = ask("pkg-config", &["--libs", "--cflags", "foo", ">=", "1.0", "bar", "<", "2.0"]);
+    let multi_split =
+        ask("pkg-config", &["--libs", "--cflags", "foo", ">=", "1.0", "bar", "<", "2.0"]);
     let mut want_both = message("foo");
     want_both.push_str(message("bar").as_str());
     assert_eq!((multi_split.code, multi_split.stderr.as_str()), (1, want_both.as_str()));
@@ -175,7 +184,11 @@ fn facts_pkg_config_repeated_module_with_constraint_not_deduplicated() {
         &["--libs", "--cflags", "glib-2.0", ">=", "2.56", "glib-2.0", "<", "3.0"][..],
     ] {
         let got = ask("pkg-config", args);
-        assert_eq!((got.code, got.stdout.as_str(), got.stderr.as_str()), (1, "", twice.as_str()), "{args:?}");
+        assert_eq!(
+            (got.code, got.stdout.as_str(), got.stderr.as_str()),
+            (1, "", twice.as_str()),
+            "{args:?}"
+        );
     }
 }
 
@@ -196,7 +209,11 @@ fn facts_pkg_config_comma_and_space_separated_constraints() {
         &["--libs", "--cflags", "foo >= 1.0", ", bar"][..],
     ] {
         let got = ask("pkg-config", args);
-        assert_eq!((got.code, got.stdout.as_str(), got.stderr.as_str()), (1, "", foo_bar.as_str()), "{args:?}");
+        assert_eq!(
+            (got.code, got.stdout.as_str(), got.stderr.as_str()),
+            (1, "", foo_bar.as_str()),
+            "{args:?}"
+        );
     }
     let got_four = ask("pkg-config", &["--libs", "foo > 1.0, bar <= 2.0, baz != 3.0, qux = 4.0"]);
     let mut want_four = message("foo");
@@ -215,7 +232,11 @@ fn facts_pkg_config_exists_with_version_constraint() {
         &["glib-2.0 >= 2.56"][..],
     ] {
         let silent = ask("pkg-config", args);
-        assert_eq!((silent.code, silent.stdout.as_str(), silent.stderr.as_str()), (1, "", ""), "{args:?}");
+        assert_eq!(
+            (silent.code, silent.stdout.as_str(), silent.stderr.as_str()),
+            (1, "", ""),
+            "{args:?}"
+        );
     }
     let want = message("glib-2.0");
     for args in [
@@ -225,7 +246,11 @@ fn facts_pkg_config_exists_with_version_constraint() {
         &["--print-errors", "glib-2.0 >= 2.56"][..],
     ] {
         let loud = ask("pkg-config", args);
-        assert_eq!((loud.code, loud.stdout.as_str(), loud.stderr.as_str()), (1, "", want.as_str()), "{args:?}");
+        assert_eq!(
+            (loud.code, loud.stdout.as_str(), loud.stderr.as_str()),
+            (1, "", want.as_str()),
+            "{args:?}"
+        );
     }
 }
 
@@ -302,7 +327,10 @@ fn facts_preserve_host_abi_and_reject_ambiguous_targets() {
     let fact = Fact::RustcVersion { verbose: true };
     let got = answer(&fact, &pins).required("host with an ABI suffix");
     assert!(got.stdout.as_str().contains("host: x86_64-unknown-linux-gnux32\n"));
-    let ambiguous = Pins { clang_version_text: "Target: aarch64-apple-darwin\nTarget: x86_64-unknown-linux-gnu\n", ..PINS };
+    let ambiguous = Pins {
+        clang_version_text: "Target: aarch64-apple-darwin\nTarget: x86_64-unknown-linux-gnu\n",
+        ..PINS
+    };
     assert_eq!(answer(&fact, &ambiguous), Err(FactRefused::RustcNoHost));
     for bad in ["aarch64-unknown-linux-gnu\0", "aarch64-unknown-linux-gnu\r", "--verbose"] {
         assert!(question("rustc", &["--print=target-features", "--target", bad]).is_none());
@@ -330,7 +358,9 @@ fn fact_shim_requires_searchable_probe_rows() {
 
 #[test]
 fn fact_shim_over_limit_request_leaves_the_existing_frame_unchanged() {
-    use crate::fact_shim::{MAX_RPC_ARGS, MAX_RPC_REQ_BYTES, RPC_TOKEN_LEN, ShimError, encode_probe_rpc_request};
+    use crate::fact_shim::{
+        MAX_RPC_ARGS, MAX_RPC_REQ_BYTES, RPC_TOKEN_LEN, ShimError, encode_probe_rpc_request,
+    };
     let mut out = Vec::new();
     out.push(42u8);
     // The payload alone fills the cap, before length words and the header.
@@ -363,7 +393,10 @@ fn facts_sw_vers_answers_the_pins() {
         assert_eq!(answer(&fact, &linux_pins), Err(FactRefused::NoAppleUserland));
     }
     let cc = question("cc", &["--version"]).required("a derived fact");
-    assert_eq!(answer(&cc, &linux_pins).required("answered").stdout.as_str(), linux_pins.clang_version_text);
+    assert_eq!(
+        answer(&cc, &linux_pins).required("answered").stdout.as_str(),
+        linux_pins.clang_version_text
+    );
 }
 
 /// `clang --version` is the pin's text exactly; `cc -dumpversion` is the pinned LLVM's version;
@@ -384,16 +417,27 @@ fn facts_compiler_identity() {
 fn facts_subjects() {
     {
         let pkg: &[&str] = &["--modversion", "libusb-1.0"];
-        assert_eq!(subject(&Fact::PkgConfig { args: pkg }).as_str(), "pkg-config\n--modversion\nlibusb-1.0");
+        assert_eq!(
+            subject(&Fact::PkgConfig { args: pkg }).as_str(),
+            "pkg-config\n--modversion\nlibusb-1.0"
+        );
         assert_eq!(subject(&Fact::PkgConfig { args: &[] }).as_str(), "pkg-config");
         assert_eq!(
             subject(&Fact::PkgConfig { args: &["--libs", "glib-2.0 >= 2.56"] }).as_str(),
             "pkg-config\n--libs\nglib-2.0 >= 2.56"
         );
-        assert_eq!(subject(&Fact::SwVers { args: &["-productVersion"] }).as_str(), "sw_vers\n-productVersion");
-        assert_eq!(subject(&Fact::CompilerVersion { program: "/usr/bin/clang", arg: "--version" }).as_str(), "cc-version\nclang\n--version");
         assert_eq!(
-            subject(&Fact::RustcPrintTargetFeatures { target: Some("aarch64-unknown-linux-gnu") }).as_str(),
+            subject(&Fact::SwVers { args: &["-productVersion"] }).as_str(),
+            "sw_vers\n-productVersion"
+        );
+        assert_eq!(
+            subject(&Fact::CompilerVersion { program: "/usr/bin/clang", arg: "--version" })
+                .as_str(),
+            "cc-version\nclang\n--version"
+        );
+        assert_eq!(
+            subject(&Fact::RustcPrintTargetFeatures { target: Some("aarch64-unknown-linux-gnu") })
+                .as_str(),
             "rustc\n--print\ntarget-features\n--target\naarch64-unknown-linux-gnu"
         );
         assert_eq!(
@@ -417,7 +461,8 @@ fn facts_rustc_print_target_features_cpufeatures() {
             .any(|name| name == feat)
     };
 
-    let a64 = ask("rustc", &["--print", "target-features", "--target", "aarch64-unknown-linux-gnu"]);
+    let a64 =
+        ask("rustc", &["--print", "target-features", "--target", "aarch64-unknown-linux-gnu"]);
     assert_eq!((a64.code, a64.stderr.as_str()), (0, ""));
     assert!(has_feature(a64.stdout.as_str(), "aes"));
     assert!(has_feature(a64.stdout.as_str(), "sha2"));
@@ -426,7 +471,20 @@ fn facts_rustc_print_target_features_cpufeatures() {
 
     let x64 = ask("rustc", &["--print=target-features", "--target=x86_64-unknown-linux-gnu"]);
     assert_eq!((x64.code, x64.stderr.as_str()), (0, ""));
-    for expected in ["apxf", "avx2", "avx10.1", "avx10.2", "clflushopt", "fma4", "kl", "movdir64b", "movdiri", "movrs", "sha", "widekl"] {
+    for expected in [
+        "apxf",
+        "avx2",
+        "avx10.1",
+        "avx10.2",
+        "clflushopt",
+        "fma4",
+        "kl",
+        "movdir64b",
+        "movdiri",
+        "movrs",
+        "sha",
+        "widekl",
+    ] {
         assert!(has_feature(x64.stdout.as_str(), expected), "missing x86_64 feature {expected}");
     }
     assert!(!has_feature(x64.stdout.as_str(), "avx512er"));
@@ -442,7 +500,9 @@ fn facts_rustc_print_target_features_cpufeatures() {
     assert!(has_feature(host_only.stdout.as_str(), "neon"));
 
     // Controls: unknown target refused loudly; unknown --print not claimed as a derived fact.
-    let bad_target = question("rustc", &["--print", "target-features", "--target", "mysteryarch-unknown-none"]).required("recognized form");
+    let bad_target =
+        question("rustc", &["--print", "target-features", "--target", "mysteryarch-unknown-none"])
+            .required("recognized form");
     assert!(matches!(answer(&bad_target, &PINS), Err(FactRefused::RustcTargetFeatures { .. })));
     assert_eq!(question("rustc", &["--print", "unknown-kind"]), None);
 }

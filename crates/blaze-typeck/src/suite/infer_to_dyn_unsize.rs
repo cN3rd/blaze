@@ -96,20 +96,41 @@ fn world() -> Fx {
     let pie = fx.adt(pie_k, &[]);
     fx.imp("impl Display for ParseIntError", 0, pie, Some((display, &[])), &[], Default::default());
     fx.imp("impl Error for ParseIntError", 0, pie, Some((error, &[])), &[], Default::default());
-    fx.imp("impl FromStr for u32", 0, u32_, Some((from_str, &[])), &[("Err", pie)], Default::default());
+    fx.imp(
+        "impl FromStr for u32",
+        0,
+        u32_,
+        Some((from_str, &[])),
+        &[("Err", pie)],
+        Default::default(),
+    );
 
     // Box<T: ?Sized> and Pin<P> with CoerceUnsized impls
     let box_k = fx.strukt("Box", 1, &[]);
     let (box_t, box_u) = (fx.adt(box_k, &[p0]), fx.adt(box_k, &[p1]));
     let t_unsize_u = fx.bound(unsize, &[p0, p1]);
-    let box_cu = fx.imp("impl CoerceUnsized<Box<U>> for Box<T>", 2, box_t, Some((coerce, &[box_u])), &[], [t_unsize_u].into());
+    let box_cu = fx.imp(
+        "impl CoerceUnsized<Box<U>> for Box<T>",
+        2,
+        box_t,
+        Some((coerce, &[box_u])),
+        &[],
+        [t_unsize_u].into(),
+    );
     fx.unsized_param(box_cu, 0);
     fx.unsized_param(box_cu, 1);
 
     let pin_k = fx.strukt("Pin", 1, &[]);
     let (pin_p, pin_u) = (fx.adt(pin_k, &[p0]), fx.adt(pin_k, &[p1]));
     let p_cu_u = fx.bound(coerce, &[p0, p1]);
-    fx.imp("impl CoerceUnsized<Pin<U>> for Pin<P>", 2, pin_p, Some((coerce, &[pin_u])), &[], [p_cu_u].into());
+    fx.imp(
+        "impl CoerceUnsized<Pin<U>> for Pin<P>",
+        2,
+        pin_p,
+        Some((coerce, &[pin_u])),
+        &[],
+        [p_cu_u].into(),
+    );
 
     // Wide<M, P> with a binary-tree marker `M` exceeding `has_unresolved_to_dyn`'s 256-pair walk cap
     // before reaching the trailing `P = Box<?E> -> Box<dyn Display>` argument.
@@ -121,7 +142,14 @@ fn world() -> Fx {
     let wide_k = fx.strukt("Wide", 2, &[]);
     let (wide_mp, wide_mu) = (fx.adt(wide_k, &[p0, p1]), fx.adt(wide_k, &[p0, p2]));
     let p1_cu_p2 = fx.bound(coerce, &[p1, p2]);
-    fx.imp("impl CoerceUnsized<Wide<M, U>> for Wide<M, P>", 3, wide_mp, Some((coerce, &[wide_mu])), &[], [p1_cu_p2].into());
+    fx.imp(
+        "impl CoerceUnsized<Wide<M, U>> for Wide<M, P>",
+        3,
+        wide_mp,
+        Some((coerce, &[wide_mu])),
+        &[],
+        [p1_cu_p2].into(),
+    );
     let wide_tree_box_p0 = fx.adt(wide_k, &[deep_marker, box_t]);
     fx.func("wide_box", 1, &[p0], wide_tree_box_p0, Default::default());
 
@@ -168,9 +196,21 @@ fn world() -> Fx {
     // Box::from_raw<T: ?Sized>(raw: *mut T) -> Box<T>
     let p0_meta = fx.alias(pointee, "Metadata", &[p0]);
     let p0_pointee_sized = fx.bound(pointee_sized, &[p0]);
-    let frp = fx.func("from_raw_parts", 1, &[ptr_const_unit, p0_meta], ptr_const_p0, [p0_pointee_sized].into());
+    let frp = fx.func(
+        "from_raw_parts",
+        1,
+        &[ptr_const_unit, p0_meta],
+        ptr_const_p0,
+        [p0_pointee_sized].into(),
+    );
     fx.unsized_fn_param(frp, 0);
-    let frpm = fx.func("from_raw_parts_mut", 1, &[ptr_mut_unit, p0_meta], ptr_mut_p0, [p0_pointee_sized].into());
+    let frpm = fx.func(
+        "from_raw_parts_mut",
+        1,
+        &[ptr_mut_unit, p0_meta],
+        ptr_mut_p0,
+        [p0_pointee_sized].into(),
+    );
     fx.unsized_fn_param(frpm, 0);
     let bfr = fx.func("box_from_raw", 1, &[ptr_mut_p0], box_t, Default::default());
     fx.unsized_fn_param(bfr, 0);
@@ -204,7 +244,15 @@ fn world() -> Fx {
     let args_e = fx.tuple(&[p1]);
     let f_once_e = fx.bound(fn_once, &[p3, args_e]);
     let f_out_o = fx.proj(fn_once, &[p3, args_e], "Output", p2);
-    fx.impl_fn_own(res_imp, "map_err", true, 2, &[res_t_e, p3], res_t_o, [f_once_e, f_out_o].into());
+    fx.impl_fn_own(
+        res_imp,
+        "map_err",
+        true,
+        2,
+        &[res_t_e, p3],
+        res_t_o,
+        [f_once_e, f_out_o].into(),
+    );
 
     // Str with parse<F: FromStr>(&self) -> Result<F, <F as FromStr>::Err>
     let str_k = fx.strukt("Str", 0, &[]);
@@ -283,13 +331,49 @@ fn world() -> Fx {
     let meta_error = fx.adt(dyn_metadata_k, &[dyn_error]);
     let meta_my_trait = fx.adt(dyn_metadata_k, &[dyn_my_trait]);
     fx.func("from_raw_parts_ref_dyn", 0, &[ptr_const_unit, meta_display], unit, Default::default());
-    fx.func("from_raw_parts_local_ref_dyn", 0, &[ptr_const_unit, meta_display], unit, Default::default());
-    fx.func("from_raw_parts_raw_ptr_dyn", 0, &[ptr_const_unit, meta_display], unit, Default::default());
+    fx.func(
+        "from_raw_parts_local_ref_dyn",
+        0,
+        &[ptr_const_unit, meta_display],
+        unit,
+        Default::default(),
+    );
+    fx.func(
+        "from_raw_parts_raw_ptr_dyn",
+        0,
+        &[ptr_const_unit, meta_display],
+        unit,
+        Default::default(),
+    );
     fx.func("from_raw_parts_box_dyn", 0, &[ptr_mut_unit, meta_display], unit, Default::default());
-    fx.func("from_raw_parts_upcast_dyn", 0, &[ptr_const_unit, meta_error], unit, Default::default());
-    fx.func("from_raw_parts_closure_deferred_meta", 0, &[ptr_const_unit, meta_display], unit, Default::default());
-    fx.func("from_raw_parts_incompatible_dyn", 0, &[ptr_const_unit, meta_my_trait], unit, Default::default());
-    fx.func("from_raw_parts_unconstrained_ambiguous", 0, &[ptr_const_unit, meta_display], unit, Default::default());
+    fx.func(
+        "from_raw_parts_upcast_dyn",
+        0,
+        &[ptr_const_unit, meta_error],
+        unit,
+        Default::default(),
+    );
+    fx.func(
+        "from_raw_parts_closure_deferred_meta",
+        0,
+        &[ptr_const_unit, meta_display],
+        unit,
+        Default::default(),
+    );
+    fx.func(
+        "from_raw_parts_incompatible_dyn",
+        0,
+        &[ptr_const_unit, meta_my_trait],
+        unit,
+        Default::default(),
+    );
+    fx.func(
+        "from_raw_parts_unconstrained_ambiguous",
+        0,
+        &[ptr_const_unit, meta_display],
+        unit,
+        Default::default(),
+    );
 
     fx.finish();
     world
@@ -342,62 +426,79 @@ fn parse_map_err_mut_ref_and_raw_ptr_unsize_to_dyn() {
     let fx = world();
 
     // &mut ?E -> &dyn Display
-    let (c, arg) = check_parse_map_err(&fx, "parse_mut_to_shared_display", "takes_dyn_display", |b, e| {
-        let e_use = b.local(e);
-        b.borrow(Mutbl::Mut, e_use)
-    });
+    let (c, arg) =
+        check_parse_map_err(&fx, "parse_mut_to_shared_display", "takes_dyn_display", |b, e| {
+            let e_use = b.local(e);
+            b.borrow(Mutbl::Mut, e_use)
+        });
     assert!(c.diags.is_empty(), "&mut -> &dyn: {:?}", c.diags);
     let got = adjusts(&fx, &c, arg);
     assert!(got.ends_with("unsize -> &dyn Display"), "&mut -> &dyn adjustments `{got}`");
 
     // &mut ?E -> &mut dyn Display
-    let (c, arg) = check_parse_map_err(&fx, "parse_mut_to_mut_display", "takes_mut_dyn_display", |b, e| {
-        let e_use = b.local(e);
-        b.borrow(Mutbl::Mut, e_use)
-    });
+    let (c, arg) =
+        check_parse_map_err(&fx, "parse_mut_to_mut_display", "takes_mut_dyn_display", |b, e| {
+            let e_use = b.local(e);
+            b.borrow(Mutbl::Mut, e_use)
+        });
     assert!(c.diags.is_empty(), "&mut -> &mut dyn: {:?}", c.diags);
     let got = adjusts(&fx, &c, arg);
     assert!(got.ends_with("unsize -> &mut dyn Display"), "&mut -> &mut dyn adjustments `{got}`");
 
     // &?E -> *const dyn Display
-    let (c, arg) = check_parse_map_err(&fx, "parse_ref_to_const_ptr_display", "takes_ptr_const_dyn_display", |b, e| {
-        let e_use = b.local(e);
-        b.borrow(Mutbl::Not, e_use)
-    });
+    let (c, arg) = check_parse_map_err(
+        &fx,
+        "parse_ref_to_const_ptr_display",
+        "takes_ptr_const_dyn_display",
+        |b, e| {
+            let e_use = b.local(e);
+            b.borrow(Mutbl::Not, e_use)
+        },
+    );
     assert!(c.diags.is_empty(), "& -> *const dyn: {:?}", c.diags);
     let got = adjusts(&fx, &c, arg);
     assert!(got.ends_with("unsize -> *const dyn Display"), "& -> *const dyn adjustments `{got}`");
 
     // *mut ?E -> *const dyn Display
-    let (c, arg) = check_parse_map_err(&fx, "parse_mut_ptr_to_const_ptr_display", "takes_ptr_const_dyn_display", |b, e| {
-        let e_use = b.local(e);
-        let r = b.borrow(Mutbl::Mut, e_use);
-        let as_raw = b.path(&["as_raw_mut"]);
-        b.call(as_raw, &[r])
-    });
+    let (c, arg) = check_parse_map_err(
+        &fx,
+        "parse_mut_ptr_to_const_ptr_display",
+        "takes_ptr_const_dyn_display",
+        |b, e| {
+            let e_use = b.local(e);
+            let r = b.borrow(Mutbl::Mut, e_use);
+            let as_raw = b.path(&["as_raw_mut"]);
+            b.call(as_raw, &[r])
+        },
+    );
     assert!(c.diags.is_empty(), "*mut -> *const dyn: {:?}", c.diags);
     let got = adjusts(&fx, &c, arg);
-    assert!(got.ends_with("unsize -> *const dyn Display"), "*mut -> *const dyn adjustments `{got}`");
+    assert!(
+        got.ends_with("unsize -> *const dyn Display"),
+        "*mut -> *const dyn adjustments `{got}`"
+    );
 }
 
 #[test]
 fn parse_map_err_box_and_pin_box_unsize_to_dyn() {
     let fx = world();
 
-    let (c, arg) = check_parse_map_err(&fx, "parse_box_display", "takes_box_dyn_display", |b, e| {
-        let e_use = b.local(e);
-        let bn = b.path(&["box_new"]);
-        b.call(bn, &[e_use])
-    });
+    let (c, arg) =
+        check_parse_map_err(&fx, "parse_box_display", "takes_box_dyn_display", |b, e| {
+            let e_use = b.local(e);
+            let bn = b.path(&["box_new"]);
+            b.call(bn, &[e_use])
+        });
     assert!(c.diags.is_empty(), "Box<?E> -> Box<dyn Display>: {:?}", c.diags);
     let got = adjusts(&fx, &c, arg);
     assert_eq!(got, "unsize -> Box<dyn Display>");
 
-    let (c, arg) = check_parse_map_err(&fx, "parse_pin_box_display", "takes_pin_box_dyn_display", |b, e| {
-        let e_use = b.local(e);
-        let bp = b.path(&["box_pin"]);
-        b.call(bp, &[e_use])
-    });
+    let (c, arg) =
+        check_parse_map_err(&fx, "parse_pin_box_display", "takes_pin_box_dyn_display", |b, e| {
+            let e_use = b.local(e);
+            let bp = b.path(&["box_pin"]);
+            b.call(bp, &[e_use])
+        });
     assert!(c.diags.is_empty(), "Pin<Box<?E>> -> Pin<Box<dyn Display>>: {:?}", c.diags);
     let got = adjusts(&fx, &c, arg);
     assert_eq!(got, "unsize -> Pin<Box<dyn Display>>");
@@ -427,7 +528,14 @@ fn reflexive_infer_resolving_to_dyn_itself_checks_clean() {
         let d_use = b.local(d);
         let call = b.call(f_use, &[d_use]);
         let root = b.block(&[s1], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("reflexive_ref_dyn"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("reflexive_ref_dyn"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "reflexive &?E -> &dyn Display: {:?}", c.diags);
         let got = adjusts(&fx, &c, x_use);
         assert!(got.ends_with("unsize -> &dyn Display"), "reflexive ref adjustments `{got}`");
@@ -452,7 +560,14 @@ fn reflexive_infer_resolving_to_dyn_itself_checks_clean() {
         let bd_use = b.local(bd);
         let call = b.call(f_use, &[bd_use]);
         let root = b.block(&[s1], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("reflexive_box_dyn"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("reflexive_box_dyn"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "reflexive Box<?E> -> Box<dyn Display>: {:?}", c.diags);
         let got = adjusts(&fx, &c, bx_use);
         assert_eq!(got, "unsize -> Box<dyn Display>");
@@ -476,11 +591,12 @@ fn control_missing_trait_impl_fails_with_e0277() {
         c.diags
     );
 
-    let (c, _) = check_parse_map_err(&fx, "parse_box_bad_trait", "takes_box_dyn_my_trait", |b, e| {
-        let e_use = b.local(e);
-        let bn = b.path(&["box_new"]);
-        b.call(bn, &[e_use])
-    });
+    let (c, _) =
+        check_parse_map_err(&fx, "parse_box_bad_trait", "takes_box_dyn_my_trait", |b, e| {
+            let e_use = b.local(e);
+            let bn = b.path(&["box_new"]);
+            b.call(bn, &[e_use])
+        });
     assert!(
         c.diags.iter().any(|d| d.code == DiagCode::Unsatisfied),
         "CONTROL: Box<ParseIntError> -> Box<dyn MyTrait> must fail with E0277, got {:?}",
@@ -497,21 +613,31 @@ fn control_missing_trait_impl_fails_with_e0277() {
 fn walk_cap_exhaustion_is_conservative_for_unresolved_to_dyn() {
     let fx = world();
 
-    let (c, arg) = check_parse_map_err(&fx, "parse_wide_box_display", "takes_wide_box_dyn_display", |b, e| {
-        let e_use = b.local(e);
-        let wb = b.path(&["wide_box"]);
-        b.call(wb, &[e_use])
-    });
-    assert!(c.diags.is_empty(), "Wide<Tree, Box<?E>> -> Wide<Tree, Box<dyn Display>>: {:?}", c.diags);
+    let (c, arg) =
+        check_parse_map_err(&fx, "parse_wide_box_display", "takes_wide_box_dyn_display", |b, e| {
+            let e_use = b.local(e);
+            let wb = b.path(&["wide_box"]);
+            b.call(wb, &[e_use])
+        });
+    assert!(
+        c.diags.is_empty(),
+        "Wide<Tree, Box<?E>> -> Wide<Tree, Box<dyn Display>>: {:?}",
+        c.diags
+    );
     let got = adjusts(&fx, &c, arg);
     assert!(got.starts_with("unsize -> Wide<"), "expected unsize adjustment, got `{got}`");
 
     // Control: missing trait impl still fails with E0277 past the walk cap.
-    let (c_bad, _) = check_parse_map_err(&fx, "parse_wide_box_bad_trait", "takes_wide_box_dyn_my_trait", |b, e| {
-        let e_use = b.local(e);
-        let wb = b.path(&["wide_box"]);
-        b.call(wb, &[e_use])
-    });
+    let (c_bad, _) = check_parse_map_err(
+        &fx,
+        "parse_wide_box_bad_trait",
+        "takes_wide_box_dyn_my_trait",
+        |b, e| {
+            let e_use = b.local(e);
+            let wb = b.path(&["wide_box"]);
+            b.call(wb, &[e_use])
+        },
+    );
     assert!(
         c_bad.diags.iter().any(|d| d.code == DiagCode::Unsatisfied),
         "CONTROL: Wide<Tree, Box<ParseIntError>> -> Wide<Tree, Box<dyn MyTrait>> must fail with E0277, got {:?}",
@@ -548,7 +674,14 @@ fn pin_unresolved_pointer_unsizes_to_pin_box_dyn() {
         let pinned = b.call(pn, &[boxed]);
         let call = b.call(f_use, &[pinned]);
         let root = b.block(&[s1], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("pin_infer_to_pin_box_dyn"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("pin_infer_to_pin_box_dyn"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "Pin<?P> -> Pin<Box<dyn Display>>: {:?}", c.diags);
         let got = adjusts(&fx, &c, p_use);
         assert_eq!(got, "unsize -> Pin<Box<dyn Display>>");
@@ -575,7 +708,14 @@ fn pin_unresolved_pointer_unsizes_to_pin_box_dyn() {
         let pinned = b.call(pn, &[boxed]);
         let call = b.call(f_use, &[pinned]);
         let root = b.block(&[s1], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("pin_infer_to_pin_box_bad_trait"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("pin_infer_to_pin_box_bad_trait"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(
             c.diags.iter().any(|d| d.code == DiagCode::Unsatisfied),
             "CONTROL: Pin<Box<ParseIntError>> -> Pin<Box<dyn MyTrait>> must fail with E0277, got {:?}",
@@ -599,7 +739,14 @@ fn identity_and_slice_coercions_with_large_markers_succeed() {
         let w = b.param("w");
         let w_use = b.local(w);
         let root = b.block(&[], Some(w_use));
-        let c = check_body(&fx, &b, fx.key_of("id_wide_deep_slice"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("id_wide_deep_slice"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "id_wide_deep_slice: {:?}", c.diags);
         assert_eq!(adjusts(&fx, &c, w_use), "");
     }
@@ -610,7 +757,14 @@ fn identity_and_slice_coercions_with_large_markers_succeed() {
         let mk = b.path(&["mk_wide_dag_slice"]);
         let call = b.call(mk, &[]);
         let root = b.block(&[], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("unify_wide_dag_slice"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("unify_wide_dag_slice"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "unify_wide_dag_slice: {:?}", c.diags);
         assert_eq!(adjusts(&fx, &c, call), "");
     }
@@ -621,7 +775,14 @@ fn identity_and_slice_coercions_with_large_markers_succeed() {
         let mk = b.path(&["mk_wide_chain_slice"]);
         let call = b.call(mk, &[]);
         let root = b.block(&[], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("unify_wide_chain_slice"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("unify_wide_chain_slice"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "unify_wide_chain_slice: {:?}", c.diags);
         assert_eq!(adjusts(&fx, &c, call), "");
     }
@@ -650,7 +811,14 @@ fn from_raw_parts_dyn_metadata_coerced_to_dyn_resolves_uniquely() {
         let takes = b.path(&["takes_dyn_display"]);
         let call = b.call(takes, &[reborrowed]);
         let root = b.block(&[], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("from_raw_parts_ref_dyn"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("from_raw_parts_ref_dyn"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "direct &*from_raw_parts -> &dyn Display: {:?}", c.diags);
     }
 
@@ -671,7 +839,14 @@ fn from_raw_parts_dyn_metadata_coerced_to_dyn_resolves_uniquely() {
         let takes = b.path(&["takes_dyn_display"]);
         let call = b.call(takes, &[reborrowed]);
         let root = b.block(&[s1], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("from_raw_parts_local_ref_dyn"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("from_raw_parts_local_ref_dyn"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "local p; &*p -> &dyn Display: {:?}", c.diags);
     }
 
@@ -687,7 +862,14 @@ fn from_raw_parts_dyn_metadata_coerced_to_dyn_resolves_uniquely() {
         let takes = b.path(&["takes_ptr_const_dyn_display"]);
         let call = b.call(takes, &[raw]);
         let root = b.block(&[], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("from_raw_parts_raw_ptr_dyn"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("from_raw_parts_raw_ptr_dyn"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "from_raw_parts -> *const dyn Display: {:?}", c.diags);
     }
 
@@ -705,8 +887,19 @@ fn from_raw_parts_dyn_metadata_coerced_to_dyn_resolves_uniquely() {
         let takes = b.path(&["takes_box_dyn_display"]);
         let call = b.call(takes, &[boxed]);
         let root = b.block(&[], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("from_raw_parts_box_dyn"), root, Plant::None, InferPlant::None);
-        assert!(c.diags.is_empty(), "Box::from_raw(from_raw_parts_mut) -> Box<dyn Display>: {:?}", c.diags);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("from_raw_parts_box_dyn"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
+        assert!(
+            c.diags.is_empty(),
+            "Box::from_raw(from_raw_parts_mut) -> Box<dyn Display>: {:?}",
+            c.diags
+        );
     }
 
     // 5. Trait upcasting: `meta: DynMetadata<dyn Error>` (`Error: Display`) coerced to `&dyn Display`
@@ -724,7 +917,14 @@ fn from_raw_parts_dyn_metadata_coerced_to_dyn_resolves_uniquely() {
         let takes = b.path(&["takes_dyn_display"]);
         let call = b.call(takes, &[reborrowed]);
         let root = b.block(&[], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("from_raw_parts_upcast_dyn"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("from_raw_parts_upcast_dyn"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "DynMetadata<dyn Error> upcast to &dyn Display: {:?}", c.diags);
         let got = adjusts(&fx, &c, reborrowed);
         assert!(got.ends_with("unsize -> &dyn Display"), "upcast adjustments `{got}`");
@@ -752,7 +952,14 @@ fn from_raw_parts_dyn_metadata_coerced_to_dyn_resolves_uniquely() {
         let meta_use = b.local(meta);
         let call = b.call(f_use, &[meta_use]);
         let root = b.block(&[s1], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("from_raw_parts_closure_deferred_meta"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("from_raw_parts_closure_deferred_meta"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(c.diags.is_empty(), "closure-deferred DynMetadata -> &dyn Display: {:?}", c.diags);
     }
 
@@ -771,7 +978,14 @@ fn from_raw_parts_dyn_metadata_coerced_to_dyn_resolves_uniquely() {
         let takes = b.path(&["takes_dyn_display"]);
         let call = b.call(takes, &[reborrowed]);
         let root = b.block(&[], Some(call));
-        let c = check_body(&fx, &b, fx.key_of("from_raw_parts_incompatible_dyn"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("from_raw_parts_incompatible_dyn"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(
             c.diags.iter().any(|d| d.code == DiagCode::Unsatisfied),
             "CONTROL: DynMetadata<dyn MyTrait> -> &dyn Display must fail with E0277, got {:?}",
@@ -793,9 +1007,18 @@ fn from_raw_parts_dyn_metadata_coerced_to_dyn_resolves_uniquely() {
         let s1 = b.let_(p_pat, None, raw);
         let unit_val = b.tuple(&[]);
         let root = b.block(&[s1], Some(unit_val));
-        let c = check_body(&fx, &b, fx.key_of("from_raw_parts_unconstrained_ambiguous"), root, Plant::None, InferPlant::None);
+        let c = check_body(
+            &fx,
+            &b,
+            fx.key_of("from_raw_parts_unconstrained_ambiguous"),
+            root,
+            Plant::None,
+            InferPlant::None,
+        );
         assert!(
-            c.diags.iter().any(|d| matches!(d.code, DiagCode::CannotSatisfy | DiagCode::AnnotationsNeeded)),
+            c.diags
+                .iter()
+                .any(|d| matches!(d.code, DiagCode::CannotSatisfy | DiagCode::AnnotationsNeeded)),
             "CONTROL: unconstrained from_raw_parts must remain ambiguous, got {:?}",
             c.diags
         );

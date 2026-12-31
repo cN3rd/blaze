@@ -1,6 +1,5 @@
 //! Consolidated borrow-checking, regions, captures, and drop-lifetime integration tests.
 
-
 mod front2_arm_temporaries;
 mod front2_borrow_async_closure;
 mod front2_borrow_joined;

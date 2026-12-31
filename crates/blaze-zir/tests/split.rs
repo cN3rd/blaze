@@ -1,8 +1,7 @@
-
 mod support;
 
-use std::vec::Vec;
 use blaze_zir::{Speculated, chunk_starts, join, speculate, split_top_level};
+use std::vec::Vec;
 
 /// On every file of library/, joining speculative chunks gives the serial split.
 #[test]

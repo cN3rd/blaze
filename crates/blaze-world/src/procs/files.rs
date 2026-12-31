@@ -16,10 +16,10 @@
 //! only), the lookup fails, the macro emits `compile_error!`, and `EthApiServer` (with reth's
 //! other `*ApiServer` traits) is never made: census 13's 87 `ItemKey(e97737e3dcaa)` lines.
 
-use std::path::Path;
-use std::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use std::path::Path;
+use std::string::{String, ToString};
 
 use blaze_fetch::{FileBytes, PackView};
 use blaze_proc_macro::sandbox::{Files, ListedBytes, ScriptRoot};
@@ -56,7 +56,9 @@ pub enum PackageAt<'a> {
 pub fn sandbox_files(at: PackageAt<'_>) -> Result<Files, SandboxFilesError> {
     match at {
         PackageAt::Disk(dir) => Ok(Files::Folder(dir.to_path_buf())),
-        PackageAt::Pack { view, dir } => pack_files(view, dir, |bytes| Some(ListedBytes::Static(bytes))),
+        PackageAt::Pack { view, dir } => {
+            pack_files(view, dir, |bytes| Some(ListedBytes::Static(bytes)))
+        }
         PackageAt::MappedPack { view, dir, record } => {
             if !core::ptr::eq(view.record_bytes(), record.bytes()) {
                 return Err(SandboxFilesError::Mapping);
@@ -73,7 +75,8 @@ fn pack_files<'b>(
     raw: impl Fn(&'b [u8]) -> Option<ListedBytes>,
 ) -> Result<Files, SandboxFilesError> {
     let dir = if dir == "/" { dir } else { dir.strip_suffix('/').unwrap_or(dir) };
-    let root = ScriptRoot::git(dir).map_err(|error| SandboxFilesError::RepoDir { dir: error.dir.to_string() })?;
+    let root = ScriptRoot::git(dir)
+        .map_err(|error| SandboxFilesError::RepoDir { dir: error.dir.to_string() })?;
     // A git package sees its repository (D230): the record whole, by path from its root.
     let git = view.kind() == blaze_fetch::pack::Kind::Git;
     let mut prefix = String::with_capacity(dir.len() + 1);
@@ -87,13 +90,19 @@ fn pack_files<'b>(
         let bytes = if entry.mode == blaze_fetch::Mode::Submodule {
             match entry.submodule_commit() {
                 Some(commit) => ListedBytes::Submodule(commit),
-                None => return Err(SandboxFilesError::SubmoduleCommit { path: entry.path.to_string() }),
+                None => {
+                    return Err(SandboxFilesError::SubmoduleCommit {
+                        path: entry.path.to_string(),
+                    });
+                }
             }
         } else {
             match entry.read_in() {
                 Ok(FileBytes::Borrowed(s)) => raw(s).ok_or(SandboxFilesError::Mapping)?,
                 Ok(FileBytes::Owned(v)) => ListedBytes::Owned(v),
-                Err(why) => return Err(SandboxFilesError::Unread { path: entry.path.to_string(), why }),
+                Err(why) => {
+                    return Err(SandboxFilesError::Unread { path: entry.path.to_string(), why });
+                }
             }
         };
         listed.push((rel.to_string(), bytes));
@@ -123,15 +132,26 @@ pub enum SandboxFilesError {
 impl core::fmt::Display for SandboxFilesError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            SandboxFilesError::Mapping => f.write_str("the mapped fetch record is not the source of the macro package's files"),
+            SandboxFilesError::Mapping => f.write_str(
+                "the mapped fetch record is not the source of the macro package's files",
+            ),
             SandboxFilesError::Unread { path, why } => {
-                write!(f, "the package file `{path}` could not be read from its fetch record ({why:?}), so the macro's files cannot be listed")
+                write!(
+                    f,
+                    "the package file `{path}` could not be read from its fetch record ({why:?}), so the macro's files cannot be listed"
+                )
             }
             SandboxFilesError::SubmoduleCommit { path } => {
-                write!(f, "the submodule `{path}` in the package's fetch record holds no 20-byte commit")
+                write!(
+                    f,
+                    "the submodule `{path}` in the package's fetch record holds no 20-byte commit"
+                )
             }
             SandboxFilesError::RepoDir { dir } => {
-                write!(f, "the git package's folder `{dir}` is not a plain path under its repository (no `.`, `..`, `\\`, leading or trailing `/`), so it cannot be served at /repo/<dir> (D230)")
+                write!(
+                    f,
+                    "the git package's folder `{dir}` is not a plain path under its repository (no `.`, `..`, `\\`, leading or trailing `/`), so it cannot be served at /repo/<dir> (D230)"
+                )
             }
         }
     }
@@ -148,9 +168,9 @@ mod tests {
     //! Expected line (`cargo test -p blaze-world --features procs --lib procs::files`):
     //! `test procs::files::tests::each_crate_is_shown_its_own_package ... ok`
 
+    use alloc::vec::Vec;
     use std::path::{Path, PathBuf};
     use std::string::{String, ToString};
-    use alloc::vec::Vec;
     use std::{format, vec};
 
     use blaze_fetch::PackView;
@@ -165,14 +185,17 @@ mod tests {
         let record = blaze_core::Mapping::copy(&contents);
         let view = PackView::open(record.bytes()).expect("pack");
         let file = view.read("Cargo.toml").expect("read").expect("manifest");
-        let super::FileBytes::Borrowed(bytes) = file.bytes else { panic!("raw file was compressed") };
+        let super::FileBytes::Borrowed(bytes) = file.bytes else {
+            panic!("raw file was compressed")
+        };
         let address = bytes.as_ptr();
         let other = blaze_core::Mapping::copy(&contents);
         assert!(matches!(
             sandbox_files(PackageAt::MappedPack { view, dir: "", record: &other }),
             Err(super::SandboxFilesError::Mapping)
         ));
-        let files = sandbox_files(PackageAt::MappedPack { view, dir: "", record: &record }).expect("sandbox files");
+        let files = sandbox_files(PackageAt::MappedPack { view, dir: "", record: &record })
+            .expect("sandbox files");
         drop(record);
         let Files::Listed(files) = files else { panic!("not a registry package") };
         assert_eq!(files[0].1.as_slice(), b"manifest");
@@ -183,10 +206,13 @@ mod tests {
     fn git_record(files: &[(&str, &str)]) -> Vec<u8> {
         use blaze_fetch::pack::{Builder, Kind, Limits};
         let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
-        let total: u64 = files.iter().map(|(_, text)| match u64::try_from(text.len()) {
-            Ok(len) => len,
-            Err(err) => panic!("fixture length: {err:?}"),
-        }).sum();
+        let total: u64 = files
+            .iter()
+            .map(|(_, text)| match u64::try_from(text.len()) {
+                Ok(len) => len,
+                Err(err) => panic!("fixture length: {err:?}"),
+            })
+            .sum();
         let mut digest = [0u8; 32];
         digest[..20].copy_from_slice(&[0x95; 20]);
         let mut builder = match Builder::new(Kind::Git, digest, limits, total) {
@@ -222,16 +248,30 @@ mod tests {
     fn shown_manifest(files: &Files) -> Shown {
         match files {
             Files::Listed(files) => Shown::Listed(
-                files.binary_search_by(|(path, _)| path.as_str().cmp("Cargo.toml")).ok().map(|at| files[at].1.to_vec()),
+                files
+                    .binary_search_by(|(path, _)| path.as_str().cmp("Cargo.toml"))
+                    .ok()
+                    .map(|at| files[at].1.to_vec()),
             ),
             Files::Folder(dir) => Shown::Folder(dir.clone()),
             // D96 (3): a member's manifest is at its dir in its workspace.
-            Files::Member { workspace, root } => Shown::Folder(workspace.join(root.seen().folder())),
+            Files::Member { workspace, root } => {
+                Shown::Folder(workspace.join(root.seen().folder()))
+            }
             // D230: a git package's manifest is at its dir in its repository.
             Files::Repo { files, root } => {
                 let folder = root.seen().folder();
-                let manifest = if folder.is_empty() { String::from("Cargo.toml") } else { format!("{folder}/Cargo.toml") };
-                Shown::Listed(files.binary_search_by(|(path, _)| path.as_str().cmp(manifest.as_str())).ok().map(|at| files[at].1.to_vec()))
+                let manifest = if folder.is_empty() {
+                    String::from("Cargo.toml")
+                } else {
+                    format!("{folder}/Cargo.toml")
+                };
+                Shown::Listed(
+                    files
+                        .binary_search_by(|(path, _)| path.as_str().cmp(manifest.as_str()))
+                        .ok()
+                        .map(|at| files[at].1.to_vec()),
+                )
             }
         }
     }
@@ -240,7 +280,9 @@ mod tests {
     fn planted(at: PackageAt<'_>, root: &Path) -> Files {
         match at {
             PackageAt::Disk(dir) => Files::Folder(dir.to_path_buf()),
-            PackageAt::Pack { .. } | PackageAt::MappedPack { .. } | PackageAt::Toolchain => Files::Folder(root.join("")),
+            PackageAt::Pack { .. } | PackageAt::MappedPack { .. } | PackageAt::Toolchain => {
+                Files::Folder(root.join(""))
+            }
         }
     }
 
@@ -250,14 +292,21 @@ mod tests {
         match (shown_manifest(files), want) {
             (Shown::Folder(dir), Want::Folder(member)) if dir == *member => Ok(()),
             (Shown::Listed(Some(bytes)), Want::Manifest(text)) if bytes == text.as_bytes() => {
-                let Files::Listed(listed) = files else { return Err(String::from("not a listing")) };
-                match listed.iter().find(|(path, _)| path.contains("rpc-api") || path.starts_with("crates/")) {
+                let Files::Listed(listed) = files else {
+                    return Err(String::from("not a listing"));
+                };
+                match listed
+                    .iter()
+                    .find(|(path, _)| path.contains("rpc-api") || path.starts_with("crates/"))
+                {
                     Some((path, _)) => Err(format!("a file of another package is shown: {path}")),
                     None => Ok(()),
                 }
             }
             (Shown::Folder(dir), _) => Err(format!("shown the folder {}", dir.display())),
-            (Shown::Listed(Some(bytes)), _) => Err(format!("shown another manifest: {}", String::from_utf8_lossy(&bytes))),
+            (Shown::Listed(Some(bytes)), _) => {
+                Err(format!("shown another manifest: {}", String::from_utf8_lossy(&bytes)))
+            }
             (Shown::Listed(None), _) => Err(String::from("shown no Cargo.toml")),
         }
     }
@@ -298,9 +347,21 @@ mod tests {
 
         let cases: Vec<(&str, PackageAt<'_>, Want<'_>)> = vec![
             ("member", PackageAt::Disk(&member), Want::Folder(&member)),
-            ("a package of a tree record", PackageAt::Pack { view: git, dir: "crates/rpc/rpc-eth-api" }, Want::Manifest(DEP_MANIFEST)),
-            ("a package of a tree record, folder with `/`", PackageAt::Pack { view: git, dir: "crates/rpc/rpc-eth-api/" }, Want::Manifest(DEP_MANIFEST)),
-            ("registry dependency", PackageAt::Pack { view: registry, dir: "" }, Want::Manifest(DEP_MANIFEST)),
+            (
+                "a package of a tree record",
+                PackageAt::Pack { view: git, dir: "crates/rpc/rpc-eth-api" },
+                Want::Manifest(DEP_MANIFEST),
+            ),
+            (
+                "a package of a tree record, folder with `/`",
+                PackageAt::Pack { view: git, dir: "crates/rpc/rpc-eth-api/" },
+                Want::Manifest(DEP_MANIFEST),
+            ),
+            (
+                "registry dependency",
+                PackageAt::Pack { view: registry, dir: "" },
+                Want::Manifest(DEP_MANIFEST),
+            ),
         ];
         for (what, at, want) in &cases {
             let listing = match sandbox_files(*at) {
@@ -312,11 +373,15 @@ mod tests {
             }
         }
         // The tree record's package listing is its own files, by path from its folder, in order.
-        let Ok(Files::Listed(listed)) = sandbox_files(cases[1].1) else { panic!("a tree record's package is not a listing") };
+        let Ok(Files::Listed(listed)) = sandbox_files(cases[1].1) else {
+            panic!("a tree record's package is not a listing")
+        };
         let paths: Vec<&str> = listed.iter().map(|(path, _)| path.as_str()).collect();
         assert_eq!(paths, ["Cargo.toml", "src/core.rs", "src/lib.rs"]);
         // A toolchain crate is shown nothing.
-        let Ok(Files::Listed(none)) = sandbox_files(PackageAt::Toolchain) else { panic!("a toolchain crate is not a listing") };
+        let Ok(Files::Listed(none)) = sandbox_files(PackageAt::Toolchain) else {
+            panic!("a toolchain crate is not a listing")
+        };
         assert!(none.is_empty(), "a toolchain crate is shown {} files", none.len());
 
         // D230: a git commit's record (kind `Git`) is its repository whole, served at `/repo`
@@ -335,18 +400,35 @@ mod tests {
             Err(err) => panic!("a git record: {err:?}"),
         };
         for dir in ["/", "/crates", "crates//", "crates/../rpc"] {
-            assert!(matches!(sandbox_files(PackageAt::Pack { view: repo, dir }), Err(super::SandboxFilesError::RepoDir { .. })));
+            assert!(matches!(
+                sandbox_files(PackageAt::Pack { view: repo, dir }),
+                Err(super::SandboxFilesError::RepoDir { .. })
+            ));
         }
-        let served = match sandbox_files(PackageAt::Pack { view: repo, dir: "crates/rpc/rpc-eth-api/" }) {
-            Ok(files) => files,
-            Err(err) => panic!("a git listing: {err:?}"),
-        };
+        let served =
+            match sandbox_files(PackageAt::Pack { view: repo, dir: "crates/rpc/rpc-eth-api/" }) {
+                Ok(files) => files,
+                Err(err) => panic!("a git listing: {err:?}"),
+            };
         // `repo_root`, not `root`: the planted control below takes the workspace's `root`.
-        let Files::Repo { files, root: repo_root } = &served else { panic!("a git package is not served as its repository: {served:?}") };
+        let Files::Repo { files, root: repo_root } = &served else {
+            panic!("a git package is not served as its repository: {served:?}")
+        };
         assert_eq!(repo_root.seen().to_string(), "/repo/crates/rpc/rpc-eth-api");
         let paths: Vec<&str> = files.iter().map(|(path, _)| path.as_str()).collect();
-        assert_eq!(paths, ["Cargo.toml", "crates/rpc/rpc-api/Cargo.toml", "crates/rpc/rpc-eth-api/Cargo.toml", "crates/rpc/rpc-eth-api/src/lib.rs"]);
-        assert!(matches!(shown_manifest(&served), Shown::Listed(Some(bytes)) if bytes == DEP_MANIFEST.as_bytes()), "the package's own manifest at its dir");
+        assert_eq!(
+            paths,
+            [
+                "Cargo.toml",
+                "crates/rpc/rpc-api/Cargo.toml",
+                "crates/rpc/rpc-eth-api/Cargo.toml",
+                "crates/rpc/rpc-eth-api/src/lib.rs"
+            ]
+        );
+        assert!(
+            matches!(shown_manifest(&served), Shown::Listed(Some(bytes)) if bytes == DEP_MANIFEST.as_bytes()),
+            "the package's own manifest at its dir"
+        );
         let env_of = |dir: &str| {
             let set = vec![(String::from("CARGO_MANIFEST_DIR"), String::from(dir))];
             match blaze_proc_macro::package_env::PackageEnv::new(set, Vec::new(), Vec::new()) {
@@ -354,16 +436,31 @@ mod tests {
                 Err(err) => panic!("an environment: {err:?}"),
             }
         };
-        assert!(blaze_proc_macro::sandbox::Package::new(served.clone(), env_of("/repo/crates/rpc/rpc-eth-api")).is_ok(), "the crate's root is the row's");
-        assert!(blaze_proc_macro::sandbox::Package::new(served, env_of("/package")).is_err(), "CONTROL: `/package` is not where a git package is served");
+        assert!(
+            blaze_proc_macro::sandbox::Package::new(
+                served.clone(),
+                env_of("/repo/crates/rpc/rpc-eth-api")
+            )
+            .is_ok(),
+            "the crate's root is the row's"
+        );
+        assert!(
+            blaze_proc_macro::sandbox::Package::new(served, env_of("/package")).is_err(),
+            "CONTROL: `/package` is not where a git package is served"
+        );
 
         // The planted bug: every crate that is not a member shown the workspace's root. The
         // member still passes; each dependency must fail.
         for (what, at, want) in &cases {
             let caught = own_package(&planted(*at, &root), want).is_err();
             match want {
-                Want::Folder(_) => assert!(!caught, "{what}: the planted mapping keeps members right"),
-                Want::Manifest(_) => assert!(caught, "{what}: the planted root-for-every-dependency mapping was not caught"),
+                Want::Folder(_) => {
+                    assert!(!caught, "{what}: the planted mapping keeps members right")
+                }
+                Want::Manifest(_) => assert!(
+                    caught,
+                    "{what}: the planted root-for-every-dependency mapping was not caught"
+                ),
             }
         }
     }

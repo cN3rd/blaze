@@ -9,7 +9,9 @@ use alloc::string::String as StdString;
 use alloc::vec::Vec as StdVec;
 
 use blaze_build_script::probe::{Row, Table};
-use blaze_build_script::probe_ask::{Answered, Ask, By, Needs, Open, Rejection, Verdict, answer, classify};
+use blaze_build_script::probe_ask::{
+    Answered, Ask, By, Needs, Open, Rejection, Verdict, answer, classify,
+};
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_toolchain::Shelf;
 use blaze_unit_graph::{CfgAtom, UnitKind};
@@ -17,9 +19,16 @@ use edition::{Edition as Syntax, PackageEdition};
 
 use blaze_ids::id::ContentId;
 
-use crate::lib_features_record::{FeatureMemory, FeatureRecordWhy, FeatureRecords, decode, encode, features_key, phases};
-use crate::script_setting::{FeatureTableError, feature_table, feature_table_by, pinned_table, probe_table, scan_phases, shipped};
-use crate::{PackOrigin, Packages, Place, Side, Tree, World, WorldError, open_list, world, world_storage};
+use crate::lib_features_record::{
+    FeatureMemory, FeatureRecordWhy, FeatureRecords, decode, encode, features_key, phases,
+};
+use crate::script_setting::{
+    FeatureTableError, feature_table, feature_table_by, pinned_table, probe_table, scan_phases,
+    shipped,
+};
+use crate::{
+    PackOrigin, Packages, Place, Side, Tree, World, WorldError, open_list, world, world_storage,
+};
 
 const TRIPLE: &str = "aarch64-apple-darwin";
 /// The tool the tests' library-features keys are made with.
@@ -42,9 +51,8 @@ const AUTOCFG: &[&str] = &[
     "aarch64-apple-darwin",
     "-",
 ];
-const FEATURE: &[&str] = &["--crate-type=lib", "--emit=metadata", "--target", "aarch64-apple-darwin", "-"];
-
-
+const FEATURE: &[&str] =
+    &["--crate-type=lib", "--emit=metadata", "--target", "aarch64-apple-darwin", "-"];
 
 struct Memory(StdMap<StdString, StdVec<u8>>);
 
@@ -98,9 +106,11 @@ fn hello(std: &str) -> World<'static> {
     let graph = crate::tests::fixture_graph([member]);
     let (id, files) = crate::fixture::shelf(TRIPLE, std, TARGET_CFG);
     let mut shelf = Memory(files.into_iter().collect());
-    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut Member, world_storage()).unwrap_or_else(|e| panic!("{e}"));
+    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut Member, world_storage())
+        .unwrap_or_else(|e| panic!("{e}"));
     let listed = StdBox::leak(StdBox::new(listed));
-    world(graph, lock, listed, &mut Member, &NoFiles, world_storage()).unwrap_or_else(|e| panic!("{e}"))
+    world(graph, lock, listed, &mut Member, &NoFiles, world_storage())
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn answered<'t>(args: &[&'t str], snippet: &str, rows: &[Row]) -> Answered<'t> {
@@ -123,33 +133,67 @@ fn answered<'t>(args: &[&'t str], snippet: &str, rows: &[Row]) -> Answered<'t> {
 fn script_setting_the_shared_table_answers_autocfg_and_the_toolchains_features() {
     let w = hello(STAGED_STD);
     assert!(shipped(&w, Side::Target).any(|name| name == "std"), "the world opens std");
-    let rows = probe_table(&w, Side::Target, TRIPLE, TOOL, &mut FeatureMemory::new()).unwrap_or_else(|e| panic!("{e}"));
+    let rows = probe_table(&w, Side::Target, TRIPLE, TOOL, &mut FeatureMemory::new())
+        .unwrap_or_else(|e| panic!("{e}"));
     assert!(rows.windows(2).all(|pair| pair[0].key <= pair[1].key), "sorted by key");
-    assert_eq!(answered(AUTOCFG, "", &rows).verdict, Verdict::Accepted(By::Decided), "autocfg's empty crate");
-    assert_eq!(answered(FEATURE, "#![feature(xp_probe)]\n", &rows).verdict, Verdict::Accepted(By::Decided), "std's own declared feature");
+    assert_eq!(
+        answered(AUTOCFG, "", &rows).verdict,
+        Verdict::Accepted(By::Decided),
+        "autocfg's empty crate"
+    );
+    assert_eq!(
+        answered(FEATURE, "#![feature(xp_probe)]\n", &rows).verdict,
+        Verdict::Accepted(By::Decided),
+        "std's own declared feature"
+    );
     let absent = "#![feature(xp_absent)]\n";
-    assert_eq!(answered(FEATURE, absent, &rows).verdict, Verdict::Rejected(Rejection::UnknownFeature { at: 11, len: 9 }), "declared by none: E0635");
+    assert_eq!(
+        answered(FEATURE, absent, &rows).verdict,
+        Verdict::Rejected(Rejection::UnknownFeature { at: 11, len: 9 }),
+        "declared by none: E0635"
+    );
     // The macro side's table is keyed for its own triple: the world has no macro cut, so it
     // ships nothing and decides nothing for the target.
-    let macro_rows = probe_table(&w, Side::Macro, "wasm32-wasip1", TOOL, &mut FeatureMemory::new()).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(answered(AUTOCFG, "", &macro_rows).verdict, Verdict::Unanswered(Open::Sysroot(Needs::Std)));
+    let macro_rows = probe_table(&w, Side::Macro, "wasm32-wasip1", TOOL, &mut FeatureMemory::new())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        answered(AUTOCFG, "", &macro_rows).verdict,
+        Verdict::Unanswered(Open::Sysroot(Needs::Std))
+    );
 
-    let mut pinned = {  blaze_build_script::probe::pinned_rows(TRIPLE, blaze_build_script::pinned::TEMPO) };
+    let mut pinned =
+        { blaze_build_script::probe::pinned_rows(TRIPLE, blaze_build_script::pinned::TEMPO) };
     pinned.sort_by(|x, y| x.key.cmp(&y.key));
-    assert_eq!(answered(AUTOCFG, "", &pinned).verdict, Verdict::Unanswered(Open::Sysroot(Needs::Std)), "the export's old table");
+    assert_eq!(
+        answered(AUTOCFG, "", &pinned).verdict,
+        Verdict::Unanswered(Open::Sysroot(Needs::Std)),
+        "the export's old table"
+    );
     // The ships facts are the difference: the pinned table without the feature listings
     // already decides autocfg's probe.
     let mut ships = pinned_table(TRIPLE, shipped(&w, Side::Target));
     ships.sort_by(|x, y| x.key.cmp(&y.key));
-    assert_eq!(answered(AUTOCFG, "", &ships).verdict, Verdict::Accepted(By::Decided), "the ships facts decide it");
+    assert_eq!(
+        answered(AUTOCFG, "", &ships).verdict,
+        Verdict::Accepted(By::Decided),
+        "the ships facts decide it"
+    );
 
     let plain = hello(crate::fixture::STD);
-    let plain_rows = probe_table(&plain, Side::Target, TRIPLE, TOOL, &mut FeatureMemory::new()).unwrap_or_else(|e| panic!("{e}"));
+    let plain_rows = probe_table(&plain, Side::Target, TRIPLE, TOOL, &mut FeatureMemory::new())
+        .unwrap_or_else(|e| panic!("{e}"));
     assert!(
-        matches!(answered(FEATURE, "#![feature(xp_probe)]\n", &plain_rows).verdict, Verdict::Rejected(Rejection::UnknownFeature { .. })),
+        matches!(
+            answered(FEATURE, "#![feature(xp_probe)]\n", &plain_rows).verdict,
+            Verdict::Rejected(Rejection::UnknownFeature { .. })
+        ),
         "an unstaged std declares nothing"
     );
-    std::println!("script setting: autocfg decided, xp_probe declared, {} rows (pinned alone: {})", rows.len(), pinned.len());
+    std::println!(
+        "script setting: autocfg decided, xp_probe declared, {} rows (pinned alone: {})",
+        rows.len(),
+        pinned.len()
+    );
 }
 
 /// Rows as plain values, to compare two tables.
@@ -171,9 +215,11 @@ fn key_of(w: &World<'static>, triple: &str, tool: ContentId) -> ContentId {
 fn library_features_record_round_trips_in_bytes() {
     let w = hello(STAGED_STD);
     let mut held = FeatureMemory::new();
-    let made = feature_table(&w, Side::Target, TRIPLE, TOOL, &mut held).unwrap_or_else(|e| panic!("{e}"));
+    let made =
+        feature_table(&w, Side::Target, TRIPLE, TOOL, &mut held).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(held.len(), 1, "the miss wrote one record");
-    let read = feature_table(&w, Side::Target, TRIPLE, TOOL, &mut held).unwrap_or_else(|e| panic!("{e}"));
+    let read =
+        feature_table(&w, Side::Target, TRIPLE, TOOL, &mut held).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(held.len(), 1, "the hit wrote nothing");
     assert_eq!(pairs(&made), pairs(&read), "the rows read back are the rows walked");
 
@@ -182,7 +228,10 @@ fn library_features_record_round_trips_in_bytes() {
     let walked = scan_phases(&w, &phases, TRIPLE).unwrap_or_else(|e| panic!("{e}"));
     let bytes = encode(key, walked.as_slice()).unwrap_or_else(|e| panic!("{e}"));
     let back = decode(key, &bytes).unwrap_or_else(|e| panic!("{e}"));
-    assert!(back.iter().any(|phase| phase.needs == Needs::Std && phase.declared.contains(&"xp_probe")), "std's own feature is in the record");
+    assert!(
+        back.iter().any(|phase| phase.needs == Needs::Std && phase.declared.contains(&"xp_probe")),
+        "std's own feature is in the record"
+    );
     let again = encode(key, &back).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(bytes[..], again[..], "read back and written again: the same bytes");
     let stored = match held.get(key) {
@@ -205,7 +254,13 @@ fn library_features_key_moves_with_each_input() {
     assert_ne!(at, key_of(&base, "aarch64-unknown-linux-gnu", TOOL), "the triple");
     assert_ne!(at, key_of(&base, TRIPLE, ContentId([4; 32])), "the tool");
 
-    let Some(std_at) = base.crates.iter().position(|krate| krate.input.name == "std" && matches!(krate.side, Side::Target)) else { panic!("the world opens std") };
+    let Some(std_at) = base
+        .crates
+        .iter()
+        .position(|krate| krate.input.name == "std" && matches!(krate.side, Side::Target))
+    else {
+        panic!("the world opens std")
+    };
     let mut cfg = hello(STAGED_STD);
     cfg.crates[std_at].input.cfg = &[("target_os", Some("linux")), ("unix", None)];
     assert_ne!(at, key_of(&cfg, TRIPLE, TOOL), "std's cfg");
@@ -216,16 +271,25 @@ fn library_features_key_moves_with_each_input() {
 
     let mut pack = hello(STAGED_STD);
     let root = pack.crates[std_at].input.root;
-    let Some((tree, _)) = root.strip_prefix('/').and_then(|rest| rest.split_once('/')) else { panic!("a root names its tree") };
+    let Some((tree, _)) = root.strip_prefix('/').and_then(|rest| rest.split_once('/')) else {
+        panic!("a root names its tree")
+    };
     let tree = match tree.parse::<usize>() {
         Ok(tree) => tree,
         Err(err) => panic!("a root names its tree: {err:?}"),
     };
-    assert!(matches!(pack.texts.origins[tree - 1], PackOrigin::Shelf { .. }), "std's tree is a shelf pack");
+    assert!(
+        matches!(pack.texts.origins[tree - 1], PackOrigin::Shelf { .. }),
+        "std's tree is a shelf pack"
+    );
     pack.texts.origins[tree - 1] = PackOrigin::Shelf { digest: [7; 32] };
     assert_ne!(at, key_of(&pack, TRIPLE, TOOL), "std's pack");
 
-    assert_ne!(at, key_of(&hello(crate::fixture::STD), TRIPLE, TOOL), "another toolchain (another std)");
+    assert_ne!(
+        at,
+        key_of(&hello(crate::fixture::STD), TRIPLE, TOOL),
+        "another toolchain (another std)"
+    );
 }
 
 /// Rule 77: a hit lexes nothing. The walk is a seam; on a store that holds the record, a seam
@@ -242,14 +306,24 @@ fn library_features_hit_never_lexes() {
     })
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(walks, 1, "the miss walked once");
-    let read = feature_table_by(&w, Side::Target, TRIPLE, TOOL, &mut held, |_| panic!("a hit lexed the toolchain")).unwrap_or_else(|e| panic!("{e}"));
+    let read = feature_table_by(&w, Side::Target, TRIPLE, TOOL, &mut held, |_| {
+        panic!("a hit lexed the toolchain")
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(pairs(&made), pairs(&read));
     // Another triple is another key: a miss, so the seam is asked again.
     let mut asked = false;
-    let other = feature_table_by(&w, Side::Target, "aarch64-unknown-linux-gnu", TOOL, &mut held, |phases| {
-        asked = true;
-        scan_phases(&w, phases, "aarch64-unknown-linux-gnu")
-    });
+    let other = feature_table_by(
+        &w,
+        Side::Target,
+        "aarch64-unknown-linux-gnu",
+        TOOL,
+        &mut held,
+        |phases| {
+            asked = true;
+            scan_phases(&w, phases, "aarch64-unknown-linux-gnu")
+        },
+    );
     assert!(other.is_ok() && asked, "another key walks");
 }
 
@@ -272,14 +346,18 @@ fn library_features_record_that_does_not_read_is_refused_by_name() {
     trailing.push(0);
     let cases: [(&str, StdVec<u8>, fn(&FeatureRecordWhy) -> bool); 4] = [
         ("an old form", old, |why| *why == FeatureRecordWhy::Version { found: 0 }),
-        ("another key's record", another, |why| *why == FeatureRecordWhy::Key { found: ContentId([9; 32]) }),
+        ("another key's record", another, |why| {
+            *why == FeatureRecordWhy::Key { found: ContentId([9; 32]) }
+        }),
         ("cut short", short, |why| matches!(why, FeatureRecordWhy::Short { .. })),
         ("bytes after its end", trailing, |why| matches!(why, FeatureRecordWhy::Trailing { .. })),
     ];
     for (what, bytes, expected) in cases {
         let mut held = FeatureMemory::new();
         held.put(key, &bytes).unwrap_or_else(|e| panic!("{e}"));
-        match feature_table_by(&w, Side::Target, TRIPLE, TOOL, &mut held, |_| panic!("{what}: walked in place of a record")) {
+        match feature_table_by(&w, Side::Target, TRIPLE, TOOL, &mut held, |_| {
+            panic!("{what}: walked in place of a record")
+        }) {
             Err(FeatureTableError::Record(error)) => {
                 assert_eq!(error.key, key, "{what}: the error names the key");
                 assert!(expected(&error.why), "{what}: {:?}", error.why);
@@ -293,7 +371,11 @@ fn library_features_record_that_does_not_read_is_refused_by_name() {
 #[test]
 fn a_missing_toolchain_root_never_publishes_a_negative_listing() {
     let mut w = hello(STAGED_STD);
-    let Some(std) = w.crates.iter_mut().find(|krate| krate.input.name == "std" && krate.side == Side::Target) else { panic!("std") };
+    let Some(std) =
+        w.crates.iter_mut().find(|krate| krate.input.name == "std" && krate.side == Side::Target)
+    else {
+        panic!("std")
+    };
     let Some((dir, _)) = std.input.root.rsplit_once('/') else { panic!("shelf root") };
     std.input.root = world_storage().text(std::format!("{dir}/absent.rs"));
     let mut held = FeatureMemory::new();
@@ -311,7 +393,11 @@ fn a_missing_toolchain_root_never_publishes_a_negative_listing() {
 #[test]
 fn a_hit_must_match_the_worlds_phase_count_and_needs() {
     let mut w = hello(STAGED_STD);
-    let Some(std) = w.crates.iter_mut().find(|krate| krate.input.name == "std" && krate.side == Side::Target) else { panic!("std") };
+    let Some(std) =
+        w.crates.iter_mut().find(|krate| krate.input.name == "std" && krate.side == Side::Target)
+    else {
+        panic!("std")
+    };
     std.input.name = "other";
     let plan = phases(&w, Side::Target);
     assert_eq!(plan.len(), 1);
@@ -327,7 +413,10 @@ fn a_hit_must_match_the_worlds_phase_count_and_needs() {
     first.needs = Needs::Std;
     for (listing, why) in [
         (&[][..], FeatureRecordWhy::Phases { count: 0 }),
-        (walked.as_slice(), FeatureRecordWhy::Needs { at: crate::lib_features_record::HEADER, found: 1 }),
+        (
+            walked.as_slice(),
+            FeatureRecordWhy::Needs { at: crate::lib_features_record::HEADER, found: 1 },
+        ),
     ] {
         let bytes = match encode(key, listing) {
             Ok(value) => value,
@@ -337,7 +426,8 @@ fn a_hit_must_match_the_worlds_phase_count_and_needs() {
         if let Err(err) = held.put(key, &bytes) {
             panic!("insert: {err:?}");
         }
-        match feature_table_by(&w, Side::Target, TRIPLE, TOOL, &mut held, |_| panic!("hit walked")) {
+        match feature_table_by(&w, Side::Target, TRIPLE, TOOL, &mut held, |_| panic!("hit walked"))
+        {
             Err(FeatureTableError::Record(error)) => assert_eq!(error.why, why),
             Err(error) => panic!("wrong refusal: {error}"),
             Ok(_) => panic!("accepted another phase plan"),

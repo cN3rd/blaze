@@ -59,9 +59,7 @@ fn digest_is_fnv1a_even_when_input_is_split() {
     assert_eq!(Fnv1a64::new().bytes(b"he").bytes(b"llo").get(), expected);
 }
 
-use blaze_expand::{
-    Ctx, Diagnostic, ExpandError, Expanded, Expansion, Mark, Text, TokenStream,
-};
+use blaze_expand::{Ctx, Diagnostic, ExpandError, Expanded, Expansion, Mark, Text, TokenStream};
 
 #[test]
 fn benchmark_counts_round_only_at_the_final_sum() {
@@ -74,16 +72,38 @@ fn benchmark_counts_round_only_at_the_final_sum() {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Difference {
     /// One expanded and the other stopped, or they stopped with different errors.
-    Outcome { then: String, now: String },
-    Len { then: usize, now: usize },
+    Outcome {
+        then: String,
+        now: String,
+    },
+    Len {
+        then: usize,
+        now: usize,
+    },
     /// Token `at` differs in its kind (spacing included) or text.
-    Token { at: usize, then: String, now: String },
-    Origin { at: usize, then: String, now: String },
+    Token {
+        at: usize,
+        then: String,
+        now: String,
+    },
+    Origin {
+        at: usize,
+        then: String,
+        now: String,
+    },
     /// Token `at`'s context has other marks.
-    Context { at: usize },
+    Context {
+        at: usize,
+    },
     Nested,
-    Diagnostics { then: String, now: String },
-    Arm { then: Option<u32>, now: Option<u32> },
+    Diagnostics {
+        then: String,
+        now: String,
+    },
+    Arm {
+        then: Option<u32>,
+        now: Option<u32>,
+    },
 }
 
 impl fmt::Display for Difference {

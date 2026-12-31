@@ -43,9 +43,7 @@ use crate::drop_facts::NeedsDropError;
 use crate::layout::{Prim, Refusal};
 use blaze_code::record::{TrapKind, TrapSource};
 
-fn shim_scratch<T>(
-    capacity: usize,
-) -> CapVec<T> {
+fn shim_scratch<T>(capacity: usize) -> CapVec<T> {
     CapVec::with_capacity(capacity)
 }
 
@@ -55,10 +53,10 @@ pub(crate) use witness::build_witness_trampoline;
 // A sub-union conversion needs a destination for every possible source tag.
 // Resolve the whole mapping before emitting even a single switch arm.
 fn union_remap(src: &[PTy], dst: &[PTy]) -> Result<CapVec<u32>, BuildError> {
-
     let mut index = crate::instance::PtyMap::new();
     for (i, &ty) in dst.iter().enumerate() {
-        let tag = u32::try_from(i).map_err(|_| BuildError::Malformed { what: "a union variant index past u32" })?;
+        let tag = u32::try_from(i)
+            .map_err(|_| BuildError::Malformed { what: "a union variant index past u32" })?;
         // Distinct generic members may ground to one type. Preserve the first tag.
         if index.get(ty).is_none() {
             index.set(ty, tag);
@@ -66,7 +64,9 @@ fn union_remap(src: &[PTy], dst: &[PTy]) -> Result<CapVec<u32>, BuildError> {
     }
     let mut tags = { CapVec::with_capacity(src.len()) };
     for &ty in src {
-        let tag = index.get(ty).ok_or(BuildError::Malformed { what: "a remapped union missing a source member" })?;
+        let tag = index
+            .get(ty)
+            .ok_or(BuildError::Malformed { what: "a remapped union missing a source member" })?;
         tags.push(tag);
     }
     Ok(tags)
@@ -74,7 +74,9 @@ fn union_remap(src: &[PTy], dst: &[PTy]) -> Result<CapVec<u32>, BuildError> {
 
 // Pads in order of increasing cleanup depth share the older suffix. Each
 // segment emits just the new steps, newest first, then joins its predecessor.
-fn cleanup_segments<T: Copy>(pads: &[(usize, T)]) -> impl Iterator<Item = (T, core::ops::Range<usize>)> + '_ {
+fn cleanup_segments<T: Copy>(
+    pads: &[(usize, T)],
+) -> impl Iterator<Item = (T, core::ops::Range<usize>)> + '_ {
     let mut previous = 0;
     pads.iter().map(move |&(depth, pad)| {
         let segment = previous..depth;
@@ -89,7 +91,10 @@ mod shim_plan_tests {
 
     #[test]
     fn shim_builder_and_wide_pointer_offsets_follow_target() -> Result<(), BuildError> {
-        use crate::layout::{PtrBytes, TargetLayout, tests::{G, World}};
+        use crate::layout::{
+            PtrBytes, TargetLayout,
+            tests::{G, World},
+        };
 
         let mut g = G::new();
         let mut subst = Subst { args: &[], ground: &mut g.t };
@@ -98,7 +103,10 @@ mod shim_plan_tests {
             let cx = ShimCx::new(&mut subst, &facts);
             assert_eq!(cx.b.ptr_bits(), width.bits());
             assert_eq!(cx.layouts.ptr_bytes(), width.bytes());
-            assert_eq!(second(0, Prim::Ptr, Prim::Ptr, cx.layouts.ptr_bytes())?, i32::from(width.bytes()));
+            assert_eq!(
+                second(0, Prim::Ptr, Prim::Ptr, cx.layouts.ptr_bytes())?,
+                i32::from(width.bytes())
+            );
         }
         Ok(())
     }
@@ -157,7 +165,7 @@ pub(crate) fn box_pointer_offset(
     mut ty: PTy,
     layouts: &mut Layouts,
     cx: &mut LayoutCx<'_, '_>,
-    fields: &mut CapVec<PTy>
+    fields: &mut CapVec<PTy>,
 ) -> Result<u64, BuildError> {
     let bad = || BuildError::Malformed { what: "an owned box without its wrapped pointer field" };
     let mut offset = 0u64;
@@ -211,8 +219,11 @@ enum V {
 
 fn second(base: i32, first: Prim, second: Prim, ptr_bytes: u8) -> Result<i32, BuildError> {
     let invalid = || BuildError::Malformed { what: "a scalar pair with an invalid second offset" };
-    let mask = second.size_for(ptr_bytes).and_then(|size| size.checked_sub(1)).ok_or_else(invalid)?;
-    let delta = first.size_for(ptr_bytes).ok_or_else(invalid)?.checked_add(mask).ok_or_else(invalid)? & !mask;
+    let mask =
+        second.size_for(ptr_bytes).and_then(|size| size.checked_sub(1)).ok_or_else(invalid)?;
+    let delta =
+        first.size_for(ptr_bytes).ok_or_else(invalid)?.checked_add(mask).ok_or_else(invalid)?
+            & !mask;
     base.checked_add(i32::try_from(delta).map_err(|_| invalid())?).ok_or_else(invalid)
 }
 
@@ -261,7 +272,6 @@ struct ShimCx<'a, 'g, 't> {
 
 impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
     fn new(subst: &'a mut Subst<'g, 't>, adts: &'a dyn Adts) -> Self {
-
         let target = adts.target_layout();
         Self {
             subst,
@@ -307,23 +317,16 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
     }
 
     fn layout(&mut self, g: PTy) -> Result<LayoutId, BuildError> {
-        let mut cx = LayoutCx {
-            ground: self.subst.ground,
-            facts: self.adts.facts(),
-        };
+        let mut cx = LayoutCx { ground: self.subst.ground, facts: self.adts.facts() };
         self.layouts.of(g, &mut cx).map_err(layout_error)
     }
 
     fn needs_drop_of(&mut self, g: PTy) -> Result<bool, BuildError> {
         let manually_drop = self.adts.lang_adt(LangItem::ManuallyDrop);
         let adts = self.adts;
-        needs_drop(
-            g,
-            self.subst.ground,
-            adts.facts(),
-            manually_drop,
-            &mut |t, ground| adts.drop_impl(t, ground),
-        )
+        needs_drop(g, self.subst.ground, adts.facts(), manually_drop, &mut |t, ground| {
+            adts.drop_impl(t, ground)
+        })
         .map_err(needs_drop_error)
     }
 
@@ -345,23 +348,21 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 });
             }
         }
-        let mut cx = LayoutCx {
-            ground: &mut *self.subst.ground,
-            facts: self.adts.facts(),
-        };
+        let mut cx = LayoutCx { ground: &mut *self.subst.ground, facts: self.adts.facts() };
         cabi::pass_of(&mut self.layouts, g, &mut cx, Conv::C, None)
     }
 
     fn func_ref(&mut self, instance: Instance) -> Result<RefId, BuildError> {
         let hash = crate::instance::hash_instance(instance);
-        let place = if let Some(place) = self.ref_slots.find_by(&self.refs, hash, |&old| old == instance) {
+        let place = if let Some(place) =
+            self.ref_slots.find_by(&self.refs, hash, |&old| old == instance)
+        {
             place
         } else {
             let place = self.refs.len();
             self.refs.push(instance);
-            self.ref_slots.record_push(&self.refs, place, hash, |&old| {
-                crate::instance::hash_instance(old)
-            });
+            self.ref_slots
+                .record_push(&self.refs, place, hash, |&old| crate::instance::hash_instance(old));
             place
         };
         let place = u32::try_from(place)
@@ -476,8 +477,15 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         Ok(())
     }
 
-    fn discriminant_bits(&self, layout: LayoutId, variant: u32, mask: u128) -> Result<u128, BuildError> {
-        let value = self.layouts.discriminant(layout, variant)
+    fn discriminant_bits(
+        &self,
+        layout: LayoutId,
+        variant: u32,
+        mask: u128,
+    ) -> Result<u128, BuildError> {
+        let value = self
+            .layouts
+            .discriminant(layout, variant)
             .ok_or(self.malformed("an enum variant without a layout discriminant"))?;
         Ok(u128::from_ne_bytes(value.to_ne_bytes()) & mask)
     }
@@ -516,7 +524,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
     fn scalar(&self, x: V) -> Result<Value, BuildError> {
         match x {
             V::One(v) => Ok(v),
-            V::None | V::Two(..) | V::Mem { .. } => Err(self.malformed("a scalar expected in a shim")),
+            V::None | V::Two(..) | V::Mem { .. } => {
+                Err(self.malformed("a scalar expected in a shim"))
+            }
         }
     }
 
@@ -560,7 +570,8 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 .map_err(|_| self.malformed("a C register alignment past u8"))?;
             let delta = i32::try_from(start + pos)
                 .map_err(|_| self.malformed("a C register offset past i32"))?;
-            let at = off.checked_add(delta).ok_or(self.malformed("a C register offset past i32"))?;
+            let at =
+                off.checked_add(delta).ok_or(self.malformed("a C register offset past i32"))?;
             let x = self.b.load(ty, Flags::NONE, ptr, at, MemAttrs::aligned(a));
             let mut x = resize_in(&mut self.b, x, Ty::I64, false);
             if pos > 0 {
@@ -576,7 +587,14 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         word.ok_or(self.malformed("a C register of no bytes"))
     }
 
-    fn write_word(&mut self, word: Value, ptr: Value, start: u32, size: u32, align: u8) -> Result<(), BuildError> {
+    fn write_word(
+        &mut self,
+        word: Value,
+        ptr: Value,
+        start: u32,
+        size: u32,
+        align: u8,
+    ) -> Result<(), BuildError> {
         if size > 8 || start > 8 {
             return Err(self.malformed("a C register outside a two-word composite"));
         }
@@ -683,28 +701,36 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             Pass::Ignore => {}
             Pass::Scalar { .. } => {
                 let x = self.load_if_mem(x)?;
-                {  out.push(self.scalar(x)?); }
+                {
+                    out.push(self.scalar(x)?);
+                }
             }
-            Pass::Wide { .. } => {  out.extend(self.wide_values(x)?) },
+            Pass::Wide { .. } => out.extend(self.wide_values(x)?),
             Pass::Ref | Pass::Memory { .. } => {
                 let (ptr, off) = self.in_memory(x, lay)?;
-                {  out.push(self.offset_addr(ptr, off)); }
+                {
+                    out.push(self.offset_addr(ptr, off));
+                }
             }
             Pass::Words { size } => {
                 let align = self.layouts.get(lay).align;
                 let (ptr, off) = self.in_memory(x, lay)?;
                 let w0 = self.read_word(ptr, off, 0, size.min(8), align)?;
-                {  out.push(w0); }
+                {
+                    out.push(w0);
+                }
                 if size > 8 {
                     let w1 = self.read_word(ptr, off, 8, size - 8, align)?;
-                    {  out.push(w1); }
+                    {
+                        out.push(w1);
+                    }
                 }
             }
             Pass::Hfa { ty, count } => {
                 let (ptr, off) = self.in_memory(x, lay)?;
                 let elem_align = Pass::hfa_elem_align(ty);
                 for k in 0..count {
-                    { 
+                    {
                         out.push(self.b.load(
                             ty,
                             Flags::NONE,
@@ -760,7 +786,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 let elem_align = Pass::hfa_elem_align(ty);
                 let mut vals = shim_scratch::<Value>(usize::from(count));
                 for k in 0..count {
-                    { 
+                    {
                         vals.push(self.b.load(
                             ty,
                             Flags::NONE,
@@ -801,17 +827,25 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                         self.b.slot_addr(slot)
                     }
                 };
-                {  values.push(ptr); }
+                {
+                    values.push(ptr);
+                }
                 Some(ptr)
             }
-            Pass::Ignore | Pass::Scalar { .. } | Pass::Wide { .. } | Pass::Words { .. } | Pass::Hfa { .. } => None,
+            Pass::Ignore
+            | Pass::Scalar { .. }
+            | Pass::Wide { .. }
+            | Pass::Words { .. }
+            | Pass::Hfa { .. } => None,
         };
         for ((&v, &lay), &pass) in arg_vals.iter().zip(arg_lays.iter()).zip(arg_passes.iter()) {
             self.pass_arg(v, lay, pass, &mut values)?;
-            {  passes.push(pass); }
+            {
+                passes.push(pass);
+            }
         }
         if let Some(loc) = extra_loc {
-            { 
+            {
                 values.push(loc);
                 passes.push(Pass::Scalar { ty: Ty::PTR, ext: Ext::None, agg: false });
             }
@@ -929,11 +963,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             .adts
             .lang_fn("drop_in_place")
             .ok_or(self.malformed("program declares no `drop_in_place` lang fn"))?;
-        let args = self
-            .subst
-            .ground
-            .intern_list(&[ty])
-            .map_err(BuildError::Erasure)?;
+        let args = self.subst.ground.intern_list(&[ty]).map_err(BuildError::Erasure)?;
         let may_unwind = self.adts.nounwind(item) != Some(true);
         Ok((Instance { item, args }, may_unwind))
     }
@@ -949,7 +979,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut ps = shim_scratch::<Param>(1);
         let mut vs = shim_scratch::<Value>(1);
         if let Some(loc) = loc {
-            { 
+            {
                 ps.push(Param::of(Ty::PTR));
                 vs.push(loc);
             }
@@ -1035,7 +1065,12 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
     }
 
     /// Emits `dyn` trait object drop glue: loads vtable slot 0 and calls it with `data` if non-zero.
-    fn emit_dyn_glue(&mut self, data: Value, vt: Value, unwinding: bool) -> Result<Option<blaze_lir::Block>, BuildError> {
+    fn emit_dyn_glue(
+        &mut self,
+        data: Value,
+        vt: Value,
+        unwinding: bool,
+    ) -> Result<Option<blaze_lir::Block>, BuildError> {
         let pointer_align = MemAttrs::aligned(self.prim_align(Prim::Ptr)?);
         let f = self.b.load(Ty::PTR, Flags::NONE, vt, 0, pointer_align);
         let zero = self.b.null();
@@ -1155,7 +1190,8 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             .first()
             .ok_or(self.malformed("a `Box` without its type argument"))?;
         let pointer_bytes = self.layouts.ptr_bytes();
-        let metadata_offset = pointer_offset.checked_add(i32::from(pointer_bytes))
+        let metadata_offset = pointer_offset
+            .checked_add(i32::from(pointer_bytes))
             .ok_or(self.malformed("a `Box` pointer metadata offset past i32"))?;
         let pointer_align = MemAttrs::aligned(self.prim_align(Prim::Ptr)?);
         let node = self.node(t)?;
@@ -1165,7 +1201,8 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             self.emit_dyn_glue(data, vt, unwinding)
         } else if let PNode::Slice(_) | PNode::Str = node {
             let data = self.b.load(Ty::PTR, Flags::NONE, p, pointer_offset, pointer_align);
-            let len = self.b.load(self.b.usize_ty(), Flags::NONE, p, metadata_offset, pointer_align);
+            let len =
+                self.b.load(self.b.usize_ty(), Flags::NONE, p, metadata_offset, pointer_align);
             self.emit_slice_glue(t, data, len, unwinding)
         } else {
             if self.needs_drop_of(t)? {
@@ -1174,11 +1211,18 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 match self.layouts.get(t_lay).tail {
                     Tail::Sized => self.emit_drop_sized_call(t, data, 0, unwinding),
                     Tail::Slice { .. } => {
-                        let len = self.b.load(self.b.usize_ty(), Flags::NONE, p, metadata_offset, pointer_align);
+                        let len = self.b.load(
+                            self.b.usize_ty(),
+                            Flags::NONE,
+                            p,
+                            metadata_offset,
+                            pointer_align,
+                        );
                         self.emit_drop_wide_call(t, data, len, self.b.usize_ty(), unwinding)
                     }
                     Tail::Dyn => {
-                        let vt = self.b.load(Ty::PTR, Flags::NONE, p, metadata_offset, pointer_align);
+                        let vt =
+                            self.b.load(Ty::PTR, Flags::NONE, p, metadata_offset, pointer_align);
                         self.emit_drop_wide_call(t, data, vt, Ty::PTR, unwinding)
                     }
                 }
@@ -1201,17 +1245,15 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut closure_env: Option<(i32, LayoutId)> = None;
         let node = self.node(ty)?;
         if let PNode::Tuple(l) | PNode::Record(_, l) = node {
-            let slice = self
-                .subst
-                .ground
-                .view()
-                .list(l)
-                .map_err(BuildError::Erasure)?;
-            {  field_tys.extend_from_slice(slice); }
+            let slice = self.subst.ground.view().list(l).map_err(BuildError::Erasure)?;
+            {
+                field_tys.extend_from_slice(slice);
+            }
         } else if let PNode::Union(list) = node {
             // A structural union has one field per variant, unlike an ADT union.
             let members = self.subst.ground.view().list(list).map_err(BuildError::Erasure)?;
-            let member = members.get(crate::u32_to_usize(variant))
+            let member = members
+                .get(crate::u32_to_usize(variant))
                 .ok_or(self.malformed("a drop variant past its structural union members"))?;
             union_member = Some(*member);
         } else if let PNode::Closure { owner, ordinal, args } = node {
@@ -1220,25 +1262,17 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 .closure(owner, ordinal)
                 .ok_or(self.malformed("a closure without facts in drop glue"))?;
             let mut argv = CapVec::<PTy>::new();
-            { 
+            {
                 argv.extend_from_slice(
-                    self.subst
-                        .ground
-                        .view()
-                        .list(args)
-                        .map_err(BuildError::Erasure)?,
+                    self.subst.ground.view().list(args).map_err(BuildError::Erasure)?,
                 );
             }
-            let env =
-                ground(c.types, c.env, &argv, self.subst.ground, facts)?;
+            let env = ground(c.types, c.env, &argv, self.subst.ground, facts)?;
             if let PNode::Tuple(el) = self.node(env)? {
-                let slice = self
-                    .subst
-                    .ground
-                    .view()
-                    .list(el)
-                    .map_err(BuildError::Erasure)?;
-                {  field_tys.extend_from_slice(slice); }
+                let slice = self.subst.ground.view().list(el).map_err(BuildError::Erasure)?;
+                {
+                    field_tys.extend_from_slice(slice);
+                }
             }
             let raw_env_off = self
                 .layouts
@@ -1249,35 +1283,26 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             let env_lay = self.layout(env)?;
             closure_env = Some((env_off, env_lay));
         } else if let PNode::Adt(key, args) = node {
-            let adt =
-                self.adts.adt(key).ok_or(self.malformed("an ADT missing in drop glue"))?;
+            let adt = self.adts.adt(key).ok_or(self.malformed("an ADT missing in drop glue"))?;
             if adt.kind == AdtKind::Union {
                 return Ok(CapVec::new());
             }
-            let v_idx = usize::try_from(variant)
-                .map_err(|_| self.malformed("a variant past its ADT"))?;
+            let v_idx =
+                usize::try_from(variant).map_err(|_| self.malformed("a variant past its ADT"))?;
             let v = adt.variants.get(v_idx).ok_or(self.malformed("a variant past its ADT"))?;
             let mut argv = CapVec::<PTy>::new();
-            { 
+            {
                 argv.extend_from_slice(
-                    self.subst
-                        .ground
-                        .view()
-                        .list(args)
-                        .map_err(BuildError::Erasure)?,
+                    self.subst.ground.view().list(args).map_err(BuildError::Erasure)?,
                 );
             }
             let fields = crate::checked_lookup::list(adt.fields, v.fields)
                 .ok_or(self.malformed("a variant's fields past its ADT"))?;
             for f in fields {
-                let ft = ground(
-                    adt.types,
-                    f.ty,
-                    &argv,
-                    self.subst.ground,
-                    self.adts.facts(),
-                )?;
-                {  field_tys.push(ft); }
+                let ft = ground(adt.types, f.ty, &argv, self.subst.ground, self.adts.facts())?;
+                {
+                    field_tys.push(ft);
+                }
             }
         }
         let (base_off, vlay) = if let Some((env_off, env_lay)) = closure_env {
@@ -1305,7 +1330,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 .and_then(|o| base_off.checked_add(o))
                 .ok_or(self.malformed("a field offset past i32"))?;
             self.check_field_alignment(lay, off, ft)?;
-            {  out.push((off, ft)); }
+            {
+                out.push((off, ft));
+            }
         }
         Ok(out)
     }
@@ -1326,16 +1353,16 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             }
             let (stride, count) = match self.layouts.get(lay).fields {
                 Fields::Array { stride, count, .. } => (stride, count),
-                Fields::Primitive | Fields::Struct { .. } | Fields::Union { .. } => return Err(self.malformed("an array without an array layout")),
+                Fields::Primitive | Fields::Struct { .. } | Fields::Union { .. } => {
+                    return Err(self.malformed("an array without an array layout"));
+                }
             };
             if count == 0 {
                 return Ok(());
             }
             let zero = self.b.iconst(self.b.usize_ty(), 0);
             let len = self.b.iconst(self.b.usize_ty(), u128::from(count));
-            if let Some(u_exit) =
-                self.emit_elements_loop(elem, p, zero, len, stride, unwinding)?
-            {
+            if let Some(u_exit) = self.emit_elements_loop(elem, p, zero, len, stride, unwinding)? {
                 let after = self.b.create_block(BlockKind::Normal);
                 self.b.jump((after, &[]));
                 self.b.begin(u_exit);
@@ -1355,7 +1382,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 let fields = self.collect_variant_drop_fields(ty, lay, index)?;
                 let mut steps = shim_scratch::<DropStep>(fields.len());
                 for &(off, ft) in fields.iter() {
-                    {  steps.push(DropStep::DropSized { ty: ft, p, off }); }
+                    {
+                        steps.push(DropStep::DropSized { ty: ft, p, off });
+                    }
                 }
                 self.emit_drop_sequence(&steps, unwinding)
             }
@@ -1373,7 +1402,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                     }
                     let d = self.discriminant_bits(lay, v, dmask)?;
                     let blk = self.b.create_block(BlockKind::Normal);
-                    {  arms.push((d, blk, v, fields)); }
+                    {
+                        arms.push((d, blk, v, fields));
+                    }
                 }
                 if arms.is_empty() {
                     return Ok(());
@@ -1385,7 +1416,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 )?;
                 let mut cases = shim_scratch::<(u128, (blaze_lir::Block, &[Value]))>(arms.len());
                 for (d, blk, _, _) in arms.iter() {
-                    {  cases.push((*d, (*blk, &[]))); }
+                    {
+                        cases.push((*d, (*blk, &[])));
+                    }
                 }
                 self.b.switch(discr, (exit, &[]), &cases);
                 for (_, blk, v, fields) in arms.iter() {
@@ -1404,7 +1437,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                         } else {
                             (p, off)
                         };
-                        {  steps.push(DropStep::DropSized { ty: ft, p, off }); }
+                        {
+                            steps.push(DropStep::DropSized { ty: ft, p, off });
+                        }
                     }
                     self.emit_drop_sequence(&steps, unwinding)?;
                     self.b.jump((exit, &[]));
@@ -1511,7 +1546,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut pads = CapVec::<(usize, blaze_lir::Block)>::new();
         for (i, &step) in steps.iter().enumerate() {
             if let Some(pad) = self.emit_one_step(step, unwinding)? {
-                {  pads.push((steps.len() - i - 1, pad)); }
+                {
+                    pads.push((steps.len() - i - 1, pad));
+                }
             }
         }
         pads.reverse();
@@ -1539,7 +1576,8 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             self.b.begin(entry);
             let exn = self.b.param(Ty::PTR);
             for i in segment.rev() {
-                let drop_step = step(i).ok_or(self.malformed("a cleanup depth past its drop steps"))?;
+                let drop_step =
+                    step(i).ok_or(self.malformed("a cleanup depth past its drop steps"))?;
                 let _ = self.emit_one_step(drop_step, true)?;
             }
             match tail {
@@ -1570,42 +1608,30 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut field_tys = CapVec::<PTy>::new();
         let node = self.node(g)?;
         if let PNode::Tuple(l) | PNode::Record(_, l) = node {
-            let slice =
-                self.subst.ground.view().list(l).map_err(BuildError::Erasure)?;
-            {  field_tys.extend_from_slice(slice); }
-        } else if let PNode::Adt(key, args) = node {
-            let adt =
-                self.adts.adt(key).ok_or(self.malformed("a DST ADT missing in drop glue"))?;
-            if adt.kind != AdtKind::Struct || adt.variants.len() != 1 {
-                return Err(
-                    self.malformed("an unsized ADT that is not a single-variant struct")
-                );
+            let slice = self.subst.ground.view().list(l).map_err(BuildError::Erasure)?;
+            {
+                field_tys.extend_from_slice(slice);
             }
-            let v = adt
-                .variants
-                .first()
-                .ok_or(self.malformed("a DST struct without its variant"))?;
+        } else if let PNode::Adt(key, args) = node {
+            let adt = self.adts.adt(key).ok_or(self.malformed("a DST ADT missing in drop glue"))?;
+            if adt.kind != AdtKind::Struct || adt.variants.len() != 1 {
+                return Err(self.malformed("an unsized ADT that is not a single-variant struct"));
+            }
+            let v =
+                adt.variants.first().ok_or(self.malformed("a DST struct without its variant"))?;
             let mut argv = CapVec::<PTy>::new();
-            { 
+            {
                 argv.extend_from_slice(
-                    self.subst
-                        .ground
-                        .view()
-                        .list(args)
-                        .map_err(BuildError::Erasure)?,
+                    self.subst.ground.view().list(args).map_err(BuildError::Erasure)?,
                 );
             }
             let fields = crate::checked_lookup::list(adt.fields, v.fields)
                 .ok_or(self.malformed("a DST struct's fields past its ADT"))?;
             for f in fields {
-                let ft = ground(
-                    adt.types,
-                    f.ty,
-                    &argv,
-                    self.subst.ground,
-                    self.adts.facts(),
-                )?;
-                {  field_tys.push(ft); }
+                let ft = ground(adt.types, f.ty, &argv, self.subst.ground, self.adts.facts())?;
+                {
+                    field_tys.push(ft);
+                }
             }
         } else {
             return Err(
@@ -1618,13 +1644,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let drop_fn = self.adts.drop_impl(g, self.subst.ground)?;
         let mut steps = shim_scratch::<DropStep>(field_tys.len() + 1);
         if let Some(item) = drop_fn {
-            let args = self
-                .subst
-                .ground
-                .intern_list(&[g])
-                .map_err(BuildError::Erasure)?;
+            let args = self.subst.ground.intern_list(&[g]).map_err(BuildError::Erasure)?;
             let may_unwind = self.adts.nounwind(item) != Some(true);
-            { 
+            {
                 steps.push(DropStep::DropImpl {
                     instance: Instance { item, args },
                     p: data,
@@ -1644,7 +1666,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 .and_then(|o| i32::try_from(o).ok())
                 .ok_or(self.malformed("a DST prefix field offset past i32"))?;
             self.check_field_alignment(lay, off, ft)?;
-            {  steps.push(DropStep::DropSized { ty: ft, p: data, off }); }
+            {
+                steps.push(DropStep::DropSized { ty: ft, p: data, off });
+            }
         }
         if self.needs_drop_of(tail_ty)? {
             let tail_ptr = match self.layouts.get(lay).tail {
@@ -1670,7 +1694,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                     return Err(self.malformed("custom DST drop glue asked of a sized layout"));
                 }
             };
-            {  steps.push(DropStep::DropWide { ty: tail_ty, data: tail_ptr, meta, meta_ty }); }
+            {
+                steps.push(DropStep::DropWide { ty: tail_ty, data: tail_ptr, meta, meta_ty });
+            }
         }
         self.emit_drop_sequence(&steps, false)
     }
@@ -1681,11 +1707,8 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             .args
             .first()
             .ok_or(self.malformed("`drop_in_place` without its type argument"))?;
-        let ptr_ty = self
-            .subst
-            .ground
-            .intern(PNode::Ptr(Mutbl::Mut, g))
-            .map_err(BuildError::Erasure)?;
+        let ptr_ty =
+            self.subst.ground.intern(PNode::Ptr(Mutbl::Mut, g)).map_err(BuildError::Erasure)?;
         let ptr_pass = self.pass_of(ptr_ty)?;
         let vals = self.begin_signature(&[ptr_pass], Pass::Ignore);
 
@@ -1745,25 +1768,18 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         };
         if let Some(list) = box_args {
             let mut fields = CapVec::new();
-            let mut cx = LayoutCx {
-                ground: self.subst.ground,
-                facts: self.adts.facts(),
-            };
-            let offset = { 
-                box_pointer_offset(g, &mut self.layouts, &mut cx, &mut fields)?
-            };
+            let mut cx = LayoutCx { ground: self.subst.ground, facts: self.adts.facts() };
+            let offset = { box_pointer_offset(g, &mut self.layouts, &mut cx, &mut fields)? };
             let pointer_offset = i32::try_from(offset)
                 .map_err(|_| self.malformed("a `Box` pointer offset past i32"))?;
             let mut steps = shim_scratch::<DropStep>(3);
-            {  steps.push(DropStep::BoxContents { list, p, pointer_offset }); }
+            {
+                steps.push(DropStep::BoxContents { list, p, pointer_offset });
+            }
             if let Some(item) = drop_fn {
-                let args = self
-                    .subst
-                    .ground
-                    .intern_list(&[g])
-                    .map_err(BuildError::Erasure)?;
+                let args = self.subst.ground.intern_list(&[g]).map_err(BuildError::Erasure)?;
                 let may_unwind = self.adts.nounwind(item) != Some(true);
-                { 
+                {
                     steps.push(DropStep::DropImpl {
                         instance: Instance { item, args },
                         p,
@@ -1772,7 +1788,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                     });
                 }
             }
-            {  steps.push(DropStep::Parts { ty: g, lay, p }); }
+            {
+                steps.push(DropStep::Parts { ty: g, lay, p });
+            }
             self.emit_drop_sequence(&steps, false)?;
             self.b.ret(&[]);
             return Ok(());
@@ -1780,13 +1798,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
 
         let mut steps = shim_scratch::<DropStep>(2);
         if let Some(item) = drop_fn {
-            let args = self
-                .subst
-                .ground
-                .intern_list(&[g])
-                .map_err(BuildError::Erasure)?;
+            let args = self.subst.ground.intern_list(&[g]).map_err(BuildError::Erasure)?;
             let may_unwind = self.adts.nounwind(item) != Some(true);
-            { 
+            {
                 steps.push(DropStep::DropImpl {
                     instance: Instance { item, args },
                     p,
@@ -1795,7 +1809,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 });
             }
         }
-        {  steps.push(DropStep::Parts { ty: g, lay, p }); }
+        {
+            steps.push(DropStep::Parts { ty: g, lay, p });
+        }
         self.emit_drop_sequence(&steps, false)?;
         self.b.ret(&[]);
         Ok(())
@@ -1815,43 +1831,26 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             });
         }
         let mut owner_args = CapVec::<PTy>::new();
-        { 
+        {
             owner_args.extend_from_slice(
-                self.subst
-                    .ground
-                    .view()
-                    .list(args)
-                    .map_err(BuildError::Erasure)?,
+                self.subst.ground.view().list(args).map_err(BuildError::Erasure)?,
             );
         }
-        let sig_ty =
-            ground(c.types, c.sig, &owner_args, self.subst.ground, facts)?;
+        let sig_ty = ground(c.types, c.sig, &owner_args, self.subst.ground, facts)?;
         let PNode::FnPtr(fl, _) = self.node(sig_ty)? else {
             return Err(self.malformed("a closure's signature is not a fn pointer"));
         };
         let mut all_sig = CapVec::<PTy>::new();
-        { 
-            all_sig.extend_from_slice(
-                self.subst
-                    .ground
-                    .view()
-                    .list(fl)
-                    .map_err(BuildError::Erasure)?,
-            );
+        {
+            all_sig
+                .extend_from_slice(self.subst.ground.view().list(fl).map_err(BuildError::Erasure)?);
         }
         let (&output, inputs) = all_sig
             .split_last()
             .ok_or(self.malformed("a closure's signature without its output"))?;
         let args_tuple = {
-            let l = self
-                .subst
-                .ground
-                .intern_list(inputs)
-                .map_err(BuildError::Erasure)?;
-            self.subst
-                .ground
-                .intern(PNode::Tuple(l))
-                .map_err(BuildError::Erasure)?
+            let l = self.subst.ground.intern_list(inputs).map_err(BuildError::Erasure)?;
+            self.subst.ground.intern(PNode::Tuple(l)).map_err(BuildError::Erasure)?
         };
         let target_kind = c.kind;
         let target_item = self
@@ -1885,11 +1884,13 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut in_lays = shim_scratch::<LayoutId>(inputs.len());
         let mut in_passes = shim_scratch::<Pass>(inputs.len());
         let mut sig_passes = shim_scratch::<Pass>(inputs.len() + 1);
-        {  sig_passes.push(self_pass); }
+        {
+            sig_passes.push(self_pass);
+        }
         for &gi in inputs {
             let l = self.layout(gi)?;
             let p = self.pass_of(gi)?;
-            { 
+            {
                 in_lays.push(l);
                 in_passes.push(p);
                 sig_passes.push(p);
@@ -1913,22 +1914,26 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         // the `Fn`/`FnMut` body (and on unwind).
         let owned_env_ptr = match which {
             FnTrait::Fn | FnTrait::FnMut => {
-                {  arg_vals.push(me); }
+                {
+                    arg_vals.push(me);
+                }
                 None
             }
             FnTrait::FnOnce => {
                 let (ptr, off) = self.in_memory(me, env_lay)?;
                 let addr = self.offset_addr(ptr, off);
-                {  arg_vals.push(V::One(addr)); }
+                {
+                    arg_vals.push(V::One(addr));
+                }
                 Some(addr)
             }
         };
-        { 
+        {
             arg_lays.push(ptr_lay);
             arg_passes.push(ptr_pass);
         }
         for (&l, &p) in in_lays.iter().zip(in_passes.iter()) {
-            { 
+            {
                 arg_vals.push(self.take_param(l, p, &mut next)?);
                 arg_lays.push(l);
                 arg_passes.push(p);
@@ -1950,14 +1955,22 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                             self.b.slot_addr(s)
                         }
                     };
-                    {  c_values.push(p); }
+                    {
+                        c_values.push(p);
+                    }
                     Some(p)
                 }
-                Pass::Ignore | Pass::Scalar { .. } | Pass::Wide { .. } | Pass::Words { .. } | Pass::Hfa { .. } => None,
+                Pass::Ignore
+                | Pass::Scalar { .. }
+                | Pass::Wide { .. }
+                | Pass::Words { .. }
+                | Pass::Hfa { .. } => None,
             };
             for ((&v, &l), &p) in arg_vals.iter().zip(arg_lays.iter()).zip(arg_passes.iter()) {
                 self.pass_arg(v, l, p, &mut c_values)?;
-                {  c_passes.push(p); }
+                {
+                    c_passes.push(p);
+                }
             }
             let (c_params, c_rets) = abi::sig_scratch(&c_passes, &[], ret_pass);
             let c_sig = self.b.sig(Conv::C, Variadic::No, &c_params, &c_rets);
@@ -2021,35 +2034,22 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             return Err(self.malformed("a fn shim's arguments not a tuple"));
         };
         let mut inputs = CapVec::<PTy>::new();
-        { 
-            inputs.extend_from_slice(
-                self.subst
-                    .ground
-                    .view()
-                    .list(tl)
-                    .map_err(BuildError::Erasure)?,
-            );
+        {
+            inputs
+                .extend_from_slice(self.subst.ground.view().list(tl).map_err(BuildError::Erasure)?);
         }
 
         let node = self.node(callee)?;
         let (direct_inst, callee_abi, output) = if let PNode::FnDef(item, args) = node {
-            let sig =
-                sig.ok_or(self.malformed("a fn item shim built without its signature"))?;
+            let sig = sig.ok_or(self.malformed("a fn item shim built without its signature"))?;
             if sig.c_variadic {
                 return Err(BuildError::UnsupportedSig {
                     what: "a variadic function item used as an Fn trait value",
                 });
             }
-            let slice = self
-                .subst
-                .ground
-                .view()
-                .list(args)
-                .map_err(BuildError::Erasure)?;
+            let slice = self.subst.ground.view().list(args).map_err(BuildError::Erasure)?;
             if slice != self.subst.args {
-                return Err(
-                    self.malformed("a fn item shim whose args do not match `subst.args`")
-                );
+                return Err(self.malformed("a fn item shim whose args do not match `subst.args`"));
             }
             if sig.call_inputs().count() != inputs.len() {
                 return Err(
@@ -2071,18 +2071,13 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                     what: "a variadic function pointer used as an Fn trait value",
                 });
             }
-            let all = self
-                .subst
-                .ground
-                .view()
-                .list(fl)
-                .map_err(BuildError::Erasure)?;
+            let all = self.subst.ground.view().list(fl).map_err(BuildError::Erasure)?;
             let (&output, ins) =
                 all.split_last().ok_or(self.malformed("a fn pointer without its output"))?;
             if ins.len() != inputs.len() {
-                return Err(self.malformed(
-                    "a fn pointer shim whose tuple and signature differ in length",
-                ));
+                return Err(
+                    self.malformed("a fn pointer shim whose tuple and signature differ in length")
+                );
             }
             let (abi, _) = Abi::from_typeck(header.abi)
                 .ok_or(self.malformed("a fn pointer of unsupported ABI in fn shim"))?;
@@ -2108,11 +2103,13 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
 
         let mut in_lays = shim_scratch::<LayoutId>(inputs.len());
         let mut shim_passes = shim_scratch::<Pass>(inputs.len() + 1);
-        {  shim_passes.push(self_pass); }
+        {
+            shim_passes.push(self_pass);
+        }
         for &gi in inputs.iter() {
             let l = self.layout(gi)?;
             let p = self.pass_of(gi)?;
-            { 
+            {
                 in_lays.push(l);
                 shim_passes.push(p);
             }
@@ -2130,7 +2127,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut arg_vals = shim_scratch::<V>(inputs.len());
         let mut call_passes = shim_scratch::<Pass>(inputs.len());
         for ((&gi, &l), &sp) in inputs.iter().zip(in_lays.iter()).zip(shim_passes.iter().skip(1)) {
-            { 
+            {
                 arg_vals.push(self.take_param(l, sp, &mut next)?);
                 call_passes.push(self.pass_of_abi(gi, callee_abi)?);
             }
@@ -2159,7 +2156,13 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 let fp = match which {
                     FnTrait::Fn | FnTrait::FnMut => {
                         let ptr = self.scalar(me)?;
-                        self.b.load(Ty::PTR, Flags::NONE, ptr, 0, MemAttrs::aligned(self.prim_align(Prim::Ptr)?))
+                        self.b.load(
+                            Ty::PTR,
+                            Flags::NONE,
+                            ptr,
+                            0,
+                            MemAttrs::aligned(self.prim_align(Prim::Ptr)?),
+                        )
                     }
                     FnTrait::FnOnce => self.scalar(me)?,
                 };
@@ -2200,27 +2203,16 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut in_lays = shim_scratch::<LayoutId>(n);
         let mut in_passes = shim_scratch::<Pass>(n);
         for &t in sig.inputs.iter() {
-            let g = ground(
-                sig.types,
-                t,
-                self.subst.args,
-                self.subst.ground,
-                self.adts.facts(),
-            )?;
+            let g = ground(sig.types, t, self.subst.args, self.subst.ground, self.adts.facts())?;
             let l = self.layout(g)?;
             let p = self.pass_of(g)?;
-            { 
+            {
                 in_lays.push(l);
                 in_passes.push(p);
             }
         }
-        let output = ground(
-            sig.types,
-            sig.output,
-            self.subst.args,
-            self.subst.ground,
-            self.adts.facts(),
-        )?;
+        let output =
+            ground(sig.types, sig.output, self.subst.args, self.subst.ground, self.adts.facts())?;
         let ret_lay = self.layout(output)?;
         let ret_pass = self.pass_of(output)?;
         let vals = self.begin_signature(&in_passes, ret_pass);
@@ -2232,7 +2224,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         };
         let mut fields = shim_scratch::<V>(n);
         for (&l, &p) in in_lays.iter().zip(in_passes.iter()) {
-            {  fields.push(self.take_param(l, p, &mut next)?); }
+            {
+                fields.push(self.take_param(l, p, &mut next)?);
+            }
         }
         if self.layouts.get(ret_lay).is_zst() {
             self.b.ret(&[]);
@@ -2307,27 +2301,16 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut in_lays = shim_scratch::<LayoutId>(n);
         let mut in_passes = shim_scratch::<Pass>(n);
         for t in sig.call_inputs() {
-            let g = ground(
-                sig.types,
-                t,
-                self.subst.args,
-                self.subst.ground,
-                self.adts.facts(),
-            )?;
+            let g = ground(sig.types, t, self.subst.args, self.subst.ground, self.adts.facts())?;
             let l = self.layout(g)?;
             let p = self.pass_of_abi(g, abi)?;
-            { 
+            {
                 in_lays.push(l);
                 in_passes.push(p);
             }
         }
-        let output = ground(
-            sig.types,
-            sig.output,
-            self.subst.args,
-            self.subst.ground,
-            self.adts.facts(),
-        )?;
+        let output =
+            ground(sig.types, sig.output, self.subst.args, self.subst.ground, self.adts.facts())?;
         let ret_lay = self.layout(output)?;
         let ret_pass = self.pass_of_abi(output, abi)?;
         abi::check_c_hfa_args(&in_passes)
@@ -2341,13 +2324,11 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         };
         let mut arg_vals = shim_scratch::<V>(n);
         for (&l, &p) in in_lays.iter().zip(in_passes.iter()) {
-            {  arg_vals.push(self.take_param(l, p, &mut next)?); }
+            {
+                arg_vals.push(self.take_param(l, p, &mut next)?);
+            }
         }
-        let args = self
-            .subst
-            .ground
-            .intern_list(self.subst.args)
-            .map_err(BuildError::Erasure)?;
+        let args = self.subst.ground.intern_list(self.subst.args).map_err(BuildError::Erasure)?;
         let target_inst = Instance { item: callee, args };
         let loc = self.def_site_caller_arg(target_inst, callee, Some(sig))?;
         if loc.is_none() {
@@ -2384,21 +2365,21 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
     ) -> Result<(), BuildError> {
         let is_fn_once = self.adts.fn_trait_method(FnTrait::FnOnce) == Some(target.item);
         let mut target_args = CapVec::<PTy>::new();
-        { 
+        {
             target_args.extend_from_slice(
-                self.subst
-                    .ground
-                    .view()
-                    .list(target.args)
-                    .map_err(BuildError::Erasure)?,
+                self.subst.ground.view().list(target.args).map_err(BuildError::Erasure)?,
             );
         }
-        let builtin_fn_once = if let (true, &[callee_ty, tuple_ty]) = (is_fn_once, target_args.as_slice()) {
-            matches!(self.node(callee_ty)?, PNode::Closure { .. } | PNode::FnDef(..) | PNode::FnPtr(..))
+        let builtin_fn_once =
+            if let (true, &[callee_ty, tuple_ty]) = (is_fn_once, target_args.as_slice()) {
+                matches!(
+                    self.node(callee_ty)?,
+                    PNode::Closure { .. } | PNode::FnDef(..) | PNode::FnPtr(..)
+                )
                 .then_some((callee_ty, tuple_ty))
-        } else {
-            None
-        };
+            } else {
+                None
+            };
 
         let mut arg_tys = CapVec::<PTy>::new();
         let (self_ty, output, callee_abi, has_site) = if let Some((callee_ty, tuple_ty)) =
@@ -2407,13 +2388,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             let PNode::Tuple(tl) = self.node(tuple_ty)? else {
                 return Err(self.malformed("a `FnOnce` vtable shim's arguments not a tuple"));
             };
-            { 
+            {
                 arg_tys.extend_from_slice(
-                    self.subst
-                        .ground
-                        .view()
-                        .list(tl)
-                        .map_err(BuildError::Erasure)?,
+                    self.subst.ground.view().list(tl).map_err(BuildError::Erasure)?,
                 );
             }
             let node = self.node(callee_ty)?;
@@ -2423,17 +2400,12 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                     .closure(owner, ordinal)
                     .ok_or(self.malformed("a closure without facts in vtable shim"))?;
                 let mut oa = CapVec::<PTy>::new();
-                { 
+                {
                     oa.extend_from_slice(
-                        self.subst
-                            .ground
-                            .view()
-                            .list(args)
-                            .map_err(BuildError::Erasure)?,
+                        self.subst.ground.view().list(args).map_err(BuildError::Erasure)?,
                     );
                 }
-                let sig_ty =
-                    ground(c.types, c.sig, &oa, self.subst.ground, facts)?;
+                let sig_ty = ground(c.types, c.sig, &oa, self.subst.ground, facts)?;
                 let PNode::FnPtr(fl, _) = self.node(sig_ty)? else {
                     return Err(self.malformed("closure sig is not a fn ptr"));
                 };
@@ -2448,12 +2420,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             } else if let PNode::FnDef(_, fn_args) = node {
                 let sig =
                     sig.ok_or(self.malformed("a fn item vtable shim without its signature"))?;
-                if self
-                    .subst
-                    .ground
-                    .view()
-                    .list(fn_args)
-                    .map_err(BuildError::Erasure)?
+                if self.subst.ground.view().list(fn_args).map_err(BuildError::Erasure)?
                     != self.subst.args
                 {
                     return Err(self.malformed("a fn item vtable shim with mismatched args"));
@@ -2475,9 +2442,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                     .last()
                     .ok_or(self.malformed("fn ptr without output"))?
             } else {
-                return Err(
-                    self.malformed("unexpected receiver in built-in `FnOnce` vtable shim")
-                );
+                return Err(self.malformed("unexpected receiver in built-in `FnOnce` vtable shim"));
             };
             (callee_ty, output, Abi::RustCall, false)
         } else {
@@ -2487,13 +2452,8 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             let first = inputs
                 .next()
                 .ok_or(self.malformed("a by-value vtable shim target without `self`"))?;
-            let self_ty = ground(
-                sig.types,
-                first,
-                self.subst.args,
-                self.subst.ground,
-                self.adts.facts(),
-            )?;
+            let self_ty =
+                ground(sig.types, first, self.subst.args, self.subst.ground, self.adts.facts())?;
             let output = ground(
                 sig.types,
                 sig.output,
@@ -2502,7 +2462,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 self.adts.facts(),
             )?;
             for t in inputs {
-                {  arg_tys.push(self.ground_sig(sig.types, t)?); }
+                {
+                    arg_tys.push(self.ground_sig(sig.types, t)?);
+                }
             }
             if abi == Abi::RustCall {
                 let tuple_ty = arg_tys.pop().ok_or(
@@ -2513,13 +2475,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                         "a \"rust-call\" vtable shim target's last param is not a tuple",
                     ));
                 };
-                { 
+                {
                     arg_tys.extend_from_slice(
-                        self.subst
-                            .ground
-                            .view()
-                            .list(tl)
-                            .map_err(BuildError::Erasure)?,
+                        self.subst.ground.view().list(tl).map_err(BuildError::Erasure)?,
                     );
                 }
             }
@@ -2529,11 +2487,13 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let ptr_pass = Pass::Scalar { ty: Ty::PTR, ext: Ext::None, agg: false };
         let mut arg_lays = shim_scratch::<LayoutId>(arg_tys.len());
         let mut shim_passes = shim_scratch::<Pass>(1 + arg_tys.len());
-        {  shim_passes.push(ptr_pass); }
+        {
+            shim_passes.push(ptr_pass);
+        }
         for &gi in arg_tys.iter() {
             let l = self.layout(gi)?;
             let p = self.pass_of_abi(gi, callee_abi)?;
-            { 
+            {
                 arg_lays.push(l);
                 shim_passes.push(p);
             }
@@ -2558,23 +2518,19 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut call_vals = shim_scratch::<V>(1 + arg_tys.len());
         let mut call_lays = shim_scratch::<LayoutId>(1 + arg_tys.len());
         let mut call_passes = shim_scratch::<Pass>(1 + arg_tys.len());
-        { 
+        {
             call_vals.push(self_val);
             call_lays.push(self_lay);
             call_passes.push(self_pass);
         }
         for (&l, &p) in arg_lays.iter().zip(shim_passes.iter().skip(1)) {
-            { 
+            {
                 call_vals.push(self.take_param(l, p, &mut next)?);
                 call_lays.push(l);
                 call_passes.push(p);
             }
         }
-        let loc = if has_site {
-            self.def_site_caller_arg(target, target.item, sig)?
-        } else {
-            None
-        };
+        let loc = if has_site { self.def_site_caller_arg(target, target.item, sig)? } else { None };
         let target_ref = self.func_ref(target)?;
         let res = self.call_value(
             ShimTarget::Direct(target_ref),
@@ -2642,11 +2598,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         need_pad: bool,
     ) -> Result<(V, Option<blaze_lir::Block>), BuildError> {
         let ptr_pass = Pass::Scalar { ty: Ty::PTR, ext: Ext::None, agg: false };
-        let args = self
-            .subst
-            .ground
-            .intern_list(&[ft])
-            .map_err(BuildError::Erasure)?;
+        let args = self.subst.ground.intern_list(&[ft]).map_err(BuildError::Erasure)?;
         let inst = Instance { item: clone, args };
         let loc = self.def_site_caller_arg(inst, clone, None)?;
         let target_ref = self.func_ref(inst)?;
@@ -2675,17 +2627,23 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                         self.b.slot_addr(s)
                     }
                 };
-                {  c_values.push(p); }
+                {
+                    c_values.push(p);
+                }
                 Some(p)
             }
-            Pass::Ignore | Pass::Scalar { .. } | Pass::Wide { .. } | Pass::Words { .. } | Pass::Hfa { .. } => None,
+            Pass::Ignore
+            | Pass::Scalar { .. }
+            | Pass::Wide { .. }
+            | Pass::Words { .. }
+            | Pass::Hfa { .. } => None,
         };
-        { 
+        {
             c_values.push(field_ptr);
             c_passes.push(ptr_pass);
         }
         if let Some(loc) = loc {
-            { 
+            {
                 c_values.push(loc);
                 c_passes.push(ptr_pass);
             }
@@ -2713,23 +2671,17 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let held = if let PNode::FnDef(..) | PNode::FnPtr(..) = node {
             None
         } else if let PNode::Tuple(l) | PNode::Record(_, l) = node {
-            let slice = self
-                .subst
-                .ground
-                .view()
-                .list(l)
-                .map_err(BuildError::Erasure)?;
-            {  fields.extend_from_slice(slice); }
+            let slice = self.subst.ground.view().list(l).map_err(BuildError::Erasure)?;
+            {
+                fields.extend_from_slice(slice);
+            }
             Some(me)
         } else if let PNode::Union(l) = node {
             is_union = true;
-            let slice = self
-                .subst
-                .ground
-                .view()
-                .list(l)
-                .map_err(BuildError::Erasure)?;
-            {  fields.extend_from_slice(slice); }
+            let slice = self.subst.ground.view().list(l).map_err(BuildError::Erasure)?;
+            {
+                fields.extend_from_slice(slice);
+            }
             if slice.is_empty() { None } else { Some(me) }
         } else if let PNode::Closure { owner, ordinal, args } = node {
             let facts = self.adts.facts();
@@ -2737,32 +2689,25 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 .closure(owner, ordinal)
                 .ok_or(self.malformed("a closure without facts in builtin `clone`"))?;
             let mut oa = CapVec::<PTy>::new();
-            { 
+            {
                 oa.extend_from_slice(
-                    self.subst
-                        .ground
-                        .view()
-                        .list(args)
-                        .map_err(BuildError::Erasure)?,
+                    self.subst.ground.view().list(args).map_err(BuildError::Erasure)?,
                 );
             }
-            let env =
-                ground(c.types, c.env, &oa, self.subst.ground, facts)?;
+            let env = ground(c.types, c.env, &oa, self.subst.ground, facts)?;
             let PNode::Tuple(el) = self.node(env)? else {
                 return Err(self.malformed("a closure's environment that is not a tuple"));
             };
-            let slice = self
-                .subst
-                .ground
-                .view()
-                .list(el)
-                .map_err(BuildError::Erasure)?;
-            {  fields.extend_from_slice(slice); }
+            let slice = self.subst.ground.view().list(el).map_err(BuildError::Erasure)?;
+            {
+                fields.extend_from_slice(slice);
+            }
             if !fields.is_empty() {
                 let lc = self.layout(me)?;
-                base = self.layouts.field_offset(lc, 0).ok_or(self.malformed(
-                    "a closure type's layout without its one field, the environment",
-                ))?;
+                base =
+                    self.layouts.field_offset(lc, 0).ok_or(self.malformed(
+                        "a closure type's layout without its one field, the environment",
+                    ))?;
             }
             Some(env)
         } else if let PNode::Adt(adt_key, adt_args) = node {
@@ -2774,24 +2719,16 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 return Err(self.malformed("a builtin `clone` of an ADT that is not a struct"));
             }
             let mut argv = CapVec::<PTy>::new();
-            { 
+            {
                 argv.extend_from_slice(
-                    self.subst
-                        .ground
-                        .view()
-                        .list(adt_args)
-                        .map_err(BuildError::Erasure)?,
+                    self.subst.ground.view().list(adt_args).map_err(BuildError::Erasure)?,
                 );
             }
             for f in adt.fields.iter() {
-                let g = ground(
-                    adt.types,
-                    f.ty,
-                    &argv,
-                    self.subst.ground,
-                    facts,
-                )?;
-                {  fields.push(g); }
+                let g = ground(adt.types, f.ty, &argv, self.subst.ground, facts)?;
+                {
+                    fields.push(g);
+                }
             }
             if fields.is_empty() { None } else { Some(me) }
         } else {
@@ -2888,11 +2825,16 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                     for v in 0..count {
                         let d = self.discriminant_bits(me_lay, v, dmask)?;
                         let blk = self.b.create_block(BlockKind::Normal);
-                        {  arms.push((d, v, blk)); }
+                        {
+                            arms.push((d, v, blk));
+                        }
                     }
-                    let mut cases = shim_scratch::<(u128, (blaze_lir::Block, &[Value]))>(arms.len());
+                    let mut cases =
+                        shim_scratch::<(u128, (blaze_lir::Block, &[Value]))>(arms.len());
                     for &(d, _, blk) in arms.iter() {
-                        {  cases.push((d, (blk, &[]))); }
+                        {
+                            cases.push((d, (blk, &[])));
+                        }
                     }
                     self.b.switch(discr, (none, &[]), &cases);
                     self.b.begin(none);
@@ -2971,13 +2913,17 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             let (cloned, pad) =
                 self.call_clone_field(clone, ft, field_ptr, flay, fpass, reuse, !drops.is_empty())?;
             if let Some(pad) = pad {
-                {  pads.push((drops.len(), pad)); }
+                {
+                    pads.push((drops.len(), pad));
+                }
             }
             if reuse.is_none() {
                 self.store_v(dst, off, flay, cloned)?;
             }
             if self.needs_drop_of(ft)? {
-                {  drops.push(DropStep::DropSized { ty: ft, p: dst, off }); }
+                {
+                    drops.push(DropStep::DropSized { ty: ft, p: dst, off });
+                }
             }
         }
         self.emit_cleanup_ladder(&pads, |i| drops.get(i).copied())?;
@@ -3002,13 +2948,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             return Err(self.malformed("a builtin `from` whose `Self` is not a structural union"));
         };
         let mut dst_members = CapVec::<PTy>::new();
-        { 
+        {
             dst_members.extend_from_slice(
-                self.subst
-                    .ground
-                    .view()
-                    .list(dst_l_list)
-                    .map_err(BuildError::Erasure)?,
+                self.subst.ground.view().list(dst_l_list).map_err(BuildError::Erasure)?,
             );
         }
 
@@ -3029,13 +2971,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let mut src_members = CapVec::<PTy>::new();
         let node = self.node(src)?;
         if let PNode::Union(src_l_list) = node {
-            { 
+            {
                 src_members.extend_from_slice(
-                    self.subst
-                        .ground
-                        .view()
-                        .list(src_l_list)
-                        .map_err(BuildError::Erasure)?,
+                    self.subst.ground.view().list(src_l_list).map_err(BuildError::Erasure)?,
                 );
             }
             if let [only] = src_members.as_slice() {
@@ -3054,8 +2992,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 .position(|&dm| dm == src)
                 .ok_or(self.malformed("a builtin `from` missing a source member"))?;
             inject_member = Some(
-                u32::try_from(j)
-                    .map_err(|_| self.malformed("a union variant index past u32"))?,
+                u32::try_from(j).map_err(|_| self.malformed("a union variant index past u32"))?,
             );
         }
 
@@ -3142,7 +3079,9 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                     .ok_or(cx.malformed("a dest union field offset past i32"))?;
                 let mlay = cx.layout(member_ty)?;
                 cx.write_tag(dst_lay, j, dst_ptr)?;
-                let off = src_off.checked_add(soff).ok_or(cx.malformed("a source union field address past i32"))?;
+                let off = src_off
+                    .checked_add(soff)
+                    .ok_or(cx.malformed("a source union field address past i32"))?;
                 let pv = cx.load_at(src_ptr, off, mlay)?;
                 cx.store_v(dst_ptr, doff, mlay, pv)
             };
@@ -3150,8 +3089,11 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             Variants::Single { index } => {
                 let idx = usize::try_from(index)
                     .map_err(|_| self.malformed("a source union variant past usize"))?;
-                let &sm = src_members.get(idx).ok_or(self.malformed("a source union variant past its members"))?;
-                let &tag = tags.get(idx).ok_or(self.malformed("a source union variant past its remap"))?;
+                let &sm = src_members
+                    .get(idx)
+                    .ok_or(self.malformed("a source union variant past its members"))?;
+                let &tag =
+                    tags.get(idx).ok_or(self.malformed("a source union variant past its remap"))?;
                 copy_member(self, index, tag, sm)?;
             }
             Variants::Multiple { tag, .. } => {
@@ -3172,17 +3114,22 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 )?;
                 let join = self.b.create_block(BlockKind::Normal);
                 let none = self.b.create_block(BlockKind::Cold);
-                let mut arms = shim_scratch::<(u128, blaze_lir::Block, u32, u32, PTy)>(src_members.len());
+                let mut arms =
+                    shim_scratch::<(u128, blaze_lir::Block, u32, u32, PTy)>(src_members.len());
                 for (i_idx, (&sm, &j)) in src_members.iter().zip(tags.iter()).enumerate() {
                     let i = u32::try_from(i_idx)
                         .map_err(|_| self.malformed("a union variant index past u32"))?;
                     let d = self.discriminant_bits(src_lay, i, dmask)?;
                     let blk = self.b.create_block(BlockKind::Normal);
-                    {  arms.push((d, blk, i, j, sm)); }
+                    {
+                        arms.push((d, blk, i, j, sm));
+                    }
                 }
                 let mut cases = shim_scratch::<(u128, (blaze_lir::Block, &[Value]))>(arms.len());
                 for &(d, blk, ..) in arms.iter() {
-                    {  cases.push((d, (blk, &[]))); }
+                    {
+                        cases.push((d, (blk, &[])));
+                    }
                 }
                 self.b.switch(discr, (none, &[]), &cases);
                 self.b.begin(none);
@@ -3225,13 +3172,8 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
             return Err(self.malformed("a test report shim whose test fn takes parameters"));
         }
         let test_abi = self.adts.abi(test).ok_or(BuildError::NoAbi { item: test })?;
-        let output = ground(
-            test_sig.types,
-            test_sig.output,
-            &[],
-            self.subst.ground,
-            self.adts.facts(),
-        )?;
+        let output =
+            ground(test_sig.types, test_sig.output, &[], self.subst.ground, self.adts.facts())?;
         let output_lay = self.layout(output)?;
         let output_pass = self.pass_of_abi(output, test_abi)?;
 
@@ -3277,11 +3219,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let exit_lay = self.layout(exit_ty)?;
         let exit_pass = self.pass_of_abi(exit_ty, report_abi)?;
 
-        let report_args = self
-            .subst
-            .ground
-            .intern_list(&[output])
-            .map_err(BuildError::Erasure)?;
+        let report_args = self.subst.ground.intern_list(&[output]).map_err(BuildError::Erasure)?;
         let report_inst = Instance { item: report_fn, args: report_args };
         let report_loc = self.def_site_caller_arg(report_inst, report_fn, Some(report_sig))?;
         let report_ref = self.func_ref(report_inst)?;
@@ -3352,13 +3290,19 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         let input = self.take_param(in_lay, p_in, &mut params)?;
         let ptr = match input {
             V::One(ptr) if self.b.ty(ptr) == Ty::PTR => ptr,
-            V::Mem { ptr, off, .. } if self.layouts.get(in_lay).size == u64::from(self.layouts.ptr_bytes()) => self.b.load(
-                Ty::PTR,
-                Flags::NONE,
-                ptr,
-                off,
-                MemAttrs::aligned(self.layouts.get(in_lay).align.min(self.prim_align(Prim::Ptr)?)),
-            ),
+            V::Mem { ptr, off, .. }
+                if self.layouts.get(in_lay).size == u64::from(self.layouts.ptr_bytes()) =>
+            {
+                self.b.load(
+                    Ty::PTR,
+                    Flags::NONE,
+                    ptr,
+                    off,
+                    MemAttrs::aligned(
+                        self.layouts.get(in_lay).align.min(self.prim_align(Prim::Ptr)?),
+                    ),
+                )
+            }
             V::One(_) | V::Mem { .. } | V::None | V::Two(..) => {
                 return Err(BuildError::UnsupportedSig {
                     what: "a builtin `FnPtr` input that is not pointer-sized",
@@ -3372,10 +3316,18 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
                 let addr = self.b.convert(Op::Expose, Flags::NONE, self.b.usize_ty(), ptr);
                 V::One(resize_in(&mut self.b, addr, lir(prim).0, false))
             }
-            Some(Prim::F16 | Prim::F32 | Prim::F64 | Prim::F128) | None if out.size == u64::from(self.layouts.ptr_bytes()) => {
+            Some(Prim::F16 | Prim::F32 | Prim::F64 | Prim::F128) | None
+                if out.size == u64::from(self.layouts.ptr_bytes()) =>
+            {
                 let slot = self.new_slot(out_lay, SlotKind::Temp)?;
                 let dst = self.b.slot_addr(slot);
-                self.b.store(Flags::NONE, ptr, dst, 0, MemAttrs::aligned(out.align.min(self.prim_align(Prim::Ptr)?)));
+                self.b.store(
+                    Flags::NONE,
+                    ptr,
+                    dst,
+                    0,
+                    MemAttrs::aligned(out.align.min(self.prim_align(Prim::Ptr)?)),
+                );
                 V::Mem { ptr: dst, off: 0, lay: out_lay }
             }
             Some(Prim::F16 | Prim::F32 | Prim::F64 | Prim::F128) | None => {
@@ -3397,7 +3349,7 @@ impl<'a, 'g, 't> ShimCx<'a, 'g, 't> {
         self.b.set_signature(signature);
         let entry = self.b.create_block(BlockKind::Normal);
         self.b.begin(entry);
-        { 
+        {
             let mut values = CapVec::with_capacity(params.len());
             values.extend(params.iter().map(|param| self.b.param(param.ty)));
             values

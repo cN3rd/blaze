@@ -616,11 +616,7 @@ impl Solver {
         self.solve(rows, 0).unwrap_or_else(|| self.failure())
     }
 
-    fn solve(
-        &mut self,
-        rows: &mut Vec<Row>,
-        depth: usize,
-    ) -> Option<Feasibility> {
+    fn solve(&mut self, rows: &mut Vec<Row>, depth: usize) -> Option<Feasibility> {
         // A projection removes one column. A gray branch adds an equality before
         // eliminating a column. Bound stack use even when the equality budget runs out.
         if depth > 2 * MAX_VARS {
@@ -661,8 +657,7 @@ impl Solver {
             if real == Feasibility::Unsat || counts.exact() {
                 return Some(real);
             }
-            if self.solve_shadow(rows.as_slice(), column, true, depth + 1)?
-                == Feasibility::Feasible
+            if self.solve_shadow(rows.as_slice(), column, true, depth + 1)? == Feasibility::Feasible
             {
                 return Some(Feasibility::Feasible);
             }
@@ -907,12 +902,7 @@ impl Solver {
         self.solve(&mut shadow, depth)
     }
 
-    fn solve_gray(
-        &mut self,
-        rows: &[Row],
-        column: usize,
-        depth: usize,
-    ) -> Option<Feasibility> {
+    fn solve_gray(&mut self, rows: &[Row], column: usize, depth: usize) -> Option<Feasibility> {
         let mut splinter = <[_]>::to_vec(&[]);
         for (lower, upper) in opposite_sign_pairs(rows, column) {
             let a = lower.coeffs.get(column)?.checked_neg()?;
@@ -1139,12 +1129,7 @@ fn prove_band(
     for p in outer..inner {
         for q in p + 1..=inner {
             require_unsat(
-                dependence(
-                    domain,
-                    accesses,
-                    Direction { level: p, backward: Some(q) },
-                    policy,
-                )?,
+                dependence(domain, accesses, Direction { level: p, backward: Some(q) }, policy)?,
                 PolyhedralError::NotPermutable { outer: p, inner: q },
             )?;
         }
@@ -1290,11 +1275,7 @@ pub(crate) struct ByteAccess {
 /// Banerjee extrema occur at the three vertices of that integer triangle.
 /// For unequal strides, intersect the remaining byte band with the integer
 /// lattice using the same bounded solver as multidimensional subscripts.
-pub(crate) fn fusion_independent(
-    first: ByteAccess,
-    second: ByteAccess,
-    last: i64,
-) -> bool {
+pub(crate) fn fusion_independent(first: ByteAccess, second: ByteAccess, last: i64) -> bool {
     if last < 0 || first.width <= 0 || second.width <= 0 {
         return false;
     }
@@ -1447,9 +1428,7 @@ mod tests {
                 AffineAccess::write_1d(0, even),
                 AffineAccess::read_1d(0, must_some(even.checked_add(one))),
             ];
-            assert!(
-                must_ok(prove_loop_independence(&domain, &disjoint)).is_fully_independent()
-            );
+            assert!(must_ok(prove_loop_independence(&domain, &disjoint)).is_fully_independent());
         }
     }
 
@@ -1610,11 +1589,7 @@ mod tests {
         row
     }
 
-    fn solve_rows(
-        input: &[Row],
-        budget: SolverBudget,
-        policy: SolverPolicy,
-    ) -> Feasibility {
+    fn solve_rows(input: &[Row], budget: SolverBudget, policy: SolverPolicy) -> Feasibility {
         let mut rows = <[_]>::to_vec(&[]);
         let mut solver = Solver::new(budget, policy);
         for row in input {
@@ -1821,9 +1796,7 @@ mod tests {
         let facts = lattice_facts(domain, extents, accesses, idx, len);
         for outer in 0..domain.depth() {
             let mask = 1 << outer;
-            if prove_levels(domain, accesses, mask, policy).is_ok()
-                && facts.carried & mask != 0
-            {
+            if prove_levels(domain, accesses, mask, policy).is_ok() && facts.carried & mask != 0 {
                 return Err(Broken::Oracle(OracleFailure::FalseIndependence(outer)));
             }
             for inner in outer + 1..domain.depth() {
@@ -1848,10 +1821,7 @@ mod tests {
         AffineExpr::linear(coeffs, [0; MAX_PARAMS], tape.int_in(-4_i64..=4, "affine constant"))
     }
 
-    fn random_lattice_case(
-        tape: &Tape,
-        policy: SolverPolicy,
-    ) -> Result<(), Broken<OracleFailure>> {
+    fn random_lattice_case(tape: &Tape, policy: SolverPolicy) -> Result<(), Broken<OracleFailure>> {
         let depth = tape.int_in(1_u8..=3, "depth");
         let mut extents = [1; 3];
         for extent in &mut extents[..usize::from(depth)] {
@@ -1893,9 +1863,7 @@ mod tests {
         Ok(())
     }
 
-    fn check_controls(
-        tape: &Tape,
-    ) -> Result<(), Broken<OracleFailure>> {
+    fn check_controls(tape: &Tape) -> Result<(), Broken<OracleFailure>> {
         let policy = SolverPolicy::SOUND;
         let finite_budget =
             SolverBudget { max_eq_steps: 0, max_splinters: 0, ..SolverBudget::DEFAULT };

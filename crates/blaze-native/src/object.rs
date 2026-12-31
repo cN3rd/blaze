@@ -10,8 +10,8 @@
 //!
 //! Positions in errors (`at`) are offsets in the file's bytes unless a variant says otherwise.
 
-use core::ops::Range;
 use ::object::Object as _;
+use core::ops::Range;
 
 use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
@@ -128,13 +128,19 @@ pub enum RelocKind {
     Abs32,
     Rel32,
     Rel64,
-    Delta32 { minus: RelocTo },
-    Delta64 { minus: RelocTo },
+    Delta32 {
+        minus: RelocTo,
+    },
+    Delta64 {
+        minus: RelocTo,
+    },
     Branch26,
     CondBranch19,
     TestBranch14,
     Page21,
-    PageOff12 { scale_log2: u8 },
+    PageOff12 {
+        scale_log2: u8,
+    },
     GotPage21,
     GotPageOff12,
     GotRel32,
@@ -200,18 +206,36 @@ pub struct Group<'a> {
 #[derive(Debug)]
 pub enum ReadError {
     /// The magic is not the platform's object format.
-    WrongFormat { want: Platform },
+    WrongFormat {
+        want: Platform,
+    },
     Upstream(::object::read::Error),
     /// A read at `at` runs past the end (`u32::MAX` when the offset is itself past 4 GiB).
-    Truncated { at: u32 },
+    Truncated {
+        at: u32,
+    },
     /// A field or derived index does not fit its destination integer.
-    Integer { what: &'static str, at: u32, cause: core::num::TryFromIntError },
+    Integer {
+        what: &'static str,
+        at: u32,
+        cause: core::num::TryFromIntError,
+    },
     /// The relocation at file offset `at` reads past the section bytes at offset `place`.
-    TruncatedPlace { at: u32, place: u32 },
+    TruncatedPlace {
+        at: u32,
+        place: u32,
+    },
     /// A form the reader does not handle, named by `what`, with its value.
-    Unsupported { what: &'static str, value: u32, at: u32 },
+    Unsupported {
+        what: &'static str,
+        value: u32,
+        at: u32,
+    },
     /// The bytes break the format's rule named by `what`.
-    Malformed { what: &'static str, at: u32 },
+    Malformed {
+        what: &'static str,
+        at: u32,
+    },
     /// Reserving space for the section headers or sections failed.
     Alloc(TryReserveError),
 }
@@ -230,11 +254,14 @@ pub fn read(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadError> {
             if !bytes.starts_with(&crate::elf::MAGIC_BYTES) {
                 return Err(ReadError::WrongFormat { want: platform });
             }
-            (::object::BinaryFormat::Elf, if platform.is_x86_64() {
-                ::object::Architecture::X86_64
-            } else {
-                ::object::Architecture::Aarch64
-            })
+            (
+                ::object::BinaryFormat::Elf,
+                if platform.is_x86_64() {
+                    ::object::Architecture::X86_64
+                } else {
+                    ::object::Architecture::Aarch64
+                },
+            )
         }
     };
     fits(bytes)?;
@@ -243,7 +270,8 @@ pub fn read(platform: Platform, bytes: &[u8]) -> Result<Object<'_>, ReadError> {
         Platform::LinuxArm64 | Platform::LinuxX86_64 => crate::elf::read_for(platform, bytes),
     }?;
     let upstream = ::object::File::parse(bytes).map_err(ReadError::Upstream)?;
-    if upstream.format() != format || upstream.architecture() != arch
+    if upstream.format() != format
+        || upstream.architecture() != arch
         || upstream.kind() != ::object::ObjectKind::Relocatable
     {
         return Err(ReadError::WrongFormat { want: platform });
@@ -262,7 +290,10 @@ pub(crate) fn at32(at: usize) -> u32 {
 /// Refuses an object of 4 GiB or more: every offset in the model is 32-bit.
 pub(crate) fn fits(bytes: &[u8]) -> Result<(), ReadError> {
     if u32::try_from(bytes.len()).is_err() {
-        return Err(ReadError::Malformed { what: "an object of 4 GiB or more (offsets are 32-bit)", at: 0 });
+        return Err(ReadError::Malformed {
+            what: "an object of 4 GiB or more (offsets are 32-bit)",
+            at: 0,
+        });
     }
     Ok(())
 }
@@ -297,12 +328,18 @@ pub(crate) fn u64_at(bytes: &[u8], at: usize) -> Result<u64, ReadError> {
 
 /// A file offset or size read from a field, as `usize`; `field_at` is where the field is.
 pub(crate) fn index(value: u64, field_at: usize) -> Result<usize, ReadError> {
-    usize::try_from(value).map_err(|cause| ReadError::Integer { what: "file offset or size", at: at32(field_at), cause })
+    usize::try_from(value).map_err(|cause| ReadError::Integer {
+        what: "file offset or size",
+        at: at32(field_at),
+        cause,
+    })
 }
 
 /// `a + b * c` for offsets computed from fields, refused as truncated at `field_at` on overflow.
 pub(crate) fn offset(a: usize, b: usize, c: usize, field_at: usize) -> Result<usize, ReadError> {
-    b.checked_mul(c).and_then(|bc| a.checked_add(bc)).ok_or(ReadError::Truncated { at: at32(field_at) })
+    b.checked_mul(c)
+        .and_then(|bc| a.checked_add(bc))
+        .ok_or(ReadError::Truncated { at: at32(field_at) })
 }
 
 pub(crate) struct Names<'a> {
@@ -320,15 +357,12 @@ impl<'a> Names<'a> {
             what: "a name's offset is outside its string table",
             at: at32(at),
         })?;
-        let end = rest.iter().position(|&byte| byte == self.terminator)
-            .ok_or(ReadError::Malformed {
+        let end =
+            rest.iter().position(|&byte| byte == self.terminator).ok_or(ReadError::Malformed {
                 what: "a name runs past the end of its string table",
                 at: at32(at),
             })?;
-        rest.get(..end).ok_or(ReadError::Malformed {
-            what: "invalid name range",
-            at: at32(at),
-        })
+        rest.get(..end).ok_or(ReadError::Malformed { what: "invalid name range", at: at32(at) })
     }
 }
 
@@ -337,20 +371,42 @@ pub fn width(kind: RelocKind, platform: Platform) -> usize {
     match kind {
         RelocKind::TlsDescCall if platform.is_x86_64() => 2, // call *(%rax)
         RelocKind::Abs64 | RelocKind::Rel64 | RelocKind::Delta64 { .. } => 8,
-        RelocKind::Abs32 | RelocKind::Rel32 | RelocKind::Delta32 { .. }
-        | RelocKind::Branch26 | RelocKind::CondBranch19 | RelocKind::TestBranch14
-        | RelocKind::Page21 | RelocKind::PageOff12 { .. }
-        | RelocKind::GotPage21 | RelocKind::GotPageOff12 | RelocKind::GotRel32
-        | RelocKind::TlvPage21 | RelocKind::TlvPageOff12
-        | RelocKind::TlsDescPage21 | RelocKind::TlsDescLo12 | RelocKind::TlsDescAdd | RelocKind::TlsDescCall
-        | RelocKind::TlsIePage21 | RelocKind::TlsIeLo12 | RelocKind::TlsLeHi12 | RelocKind::TlsLeLo12
-        | RelocKind::Plt32 | RelocKind::GotPcRel32 | RelocKind::TlsIePcRel32 | RelocKind::TlsDescPcRel32 | RelocKind::TlsLe32 => 4,
+        RelocKind::Abs32
+        | RelocKind::Rel32
+        | RelocKind::Delta32 { .. }
+        | RelocKind::Branch26
+        | RelocKind::CondBranch19
+        | RelocKind::TestBranch14
+        | RelocKind::Page21
+        | RelocKind::PageOff12 { .. }
+        | RelocKind::GotPage21
+        | RelocKind::GotPageOff12
+        | RelocKind::GotRel32
+        | RelocKind::TlvPage21
+        | RelocKind::TlvPageOff12
+        | RelocKind::TlsDescPage21
+        | RelocKind::TlsDescLo12
+        | RelocKind::TlsDescAdd
+        | RelocKind::TlsDescCall
+        | RelocKind::TlsIePage21
+        | RelocKind::TlsIeLo12
+        | RelocKind::TlsLeHi12
+        | RelocKind::TlsLeLo12
+        | RelocKind::Plt32
+        | RelocKind::GotPcRel32
+        | RelocKind::TlsIePcRel32
+        | RelocKind::TlsDescPcRel32
+        | RelocKind::TlsLe32 => 4,
     }
 }
 
 /// Sorts the relocations by (section, offset), refuses overlapping writes, and gives each section
 /// its run. `Malformed`'s `at` here is the place's offset in its section.
-pub(crate) fn finish_relocs(relocs: &mut [Reloc], sections: &mut [Section<'_>], platform: Platform) -> Result<(), ReadError> {
+pub(crate) fn finish_relocs(
+    relocs: &mut [Reloc],
+    sections: &mut [Section<'_>],
+    platform: Platform,
+) -> Result<(), ReadError> {
     if u32::try_from(relocs.len()).is_err() {
         return Err(ReadError::Malformed { what: "more than 2^32 relocations", at: 0 });
     }
@@ -360,17 +416,26 @@ pub(crate) fn finish_relocs(relocs: &mut [Reloc], sections: &mut [Section<'_>], 
             continue;
         }
         if prev.offset == curr.offset {
-            return Err(ReadError::Malformed { what: "two relocations at one place of a section", at: curr.offset });
+            return Err(ReadError::Malformed {
+                what: "two relocations at one place of a section",
+                at: curr.offset,
+            });
         }
         if index(u64::from(curr.offset.abs_diff(prev.offset)), 0)? < width(prev.kind, platform) {
-            return Err(ReadError::Malformed { what: "overlapping relocation fields", at: curr.offset });
+            return Err(ReadError::Malformed {
+                what: "overlapping relocation fields",
+                at: curr.offset,
+            });
         }
     }
     let mut next = 0usize;
     for (number, section) in sections.iter_mut().enumerate() {
         let start = next;
-        let number = u32::try_from(number)
-            .map_err(|cause| ReadError::Integer { what: "section index", at: 0, cause })?;
+        let number = u32::try_from(number).map_err(|cause| ReadError::Integer {
+            what: "section index",
+            at: 0,
+            cause,
+        })?;
         while matches!(relocs.get(next), Some(r) if r.section == number) {
             next += 1;
         }
@@ -378,39 +443,69 @@ pub(crate) fn finish_relocs(relocs: &mut [Reloc], sections: &mut [Section<'_>], 
         section.relocs = at32(start)..at32(next);
     }
     if let Some(extra) = relocs.get(next) {
-        return Err(ReadError::Malformed { what: "a relocation names a section past the last", at: extra.offset });
+        return Err(ReadError::Malformed {
+            what: "a relocation names a section past the last",
+            at: extra.offset,
+        });
     }
     Ok(())
 }
 
 /// Skipped sections can have logical offsets wider than the linker's model.
-pub(crate) fn check_place(offset: u64, kind: RelocKind, size: u64, at: usize, platform: Platform) -> Result<(), ReadError> {
-    let len = u64::try_from(width(kind, platform))
-        .map_err(|cause| ReadError::Integer { what: "relocation width", at: at32(at), cause })?;
+pub(crate) fn check_place(
+    offset: u64,
+    kind: RelocKind,
+    size: u64,
+    at: usize,
+    platform: Platform,
+) -> Result<(), ReadError> {
+    let len = u64::try_from(width(kind, platform)).map_err(|cause| ReadError::Integer {
+        what: "relocation width",
+        at: at32(at),
+        cause,
+    })?;
     match offset.checked_add(len) {
         Some(end) if end <= size => Ok(()),
-        Some(_) | None => Err(ReadError::Malformed { what: "a relocation's place is outside its section", at: at32(at) }),
+        Some(_) | None => Err(ReadError::Malformed {
+            what: "a relocation's place is outside its section",
+            at: at32(at),
+        }),
     }
 }
 
 /// A retained relocation also needs a representable place.
-pub(crate) fn place_fits(offset: u64, kind: RelocKind, size: u64, at: usize, platform: Platform) -> Result<u32, ReadError> {
+pub(crate) fn place_fits(
+    offset: u64,
+    kind: RelocKind,
+    size: u64,
+    at: usize,
+    platform: Platform,
+) -> Result<u32, ReadError> {
     check_place(offset, kind, size, at, platform)?;
-    u32::try_from(offset).map_err(|_| ReadError::Malformed { what: "relocation offset exceeds 32 bits", at: at32(at) })
+    u32::try_from(offset).map_err(|_| ReadError::Malformed {
+        what: "relocation offset exceeds 32 bits",
+        at: at32(at),
+    })
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{Platform, ReadError, RelocKind, offset, place_fits, read, slice};
-    
 
     /// Allocation failure must never count as successful rejection of a malformed fixture.
     pub(crate) fn accepts(platform: Platform, bytes: &[u8]) -> bool {
         match read(platform, bytes) {
             Ok(_) => true,
             Err(ReadError::Alloc(why)) => panic!("object fixture allocation failed: {why:?}"),
-            Err(ReadError::Upstream(_) | ReadError::WrongFormat { .. } | ReadError::Truncated { .. } | ReadError::Integer { .. }
-                | ReadError::TruncatedPlace { .. } | ReadError::Unsupported { .. } | ReadError::Malformed { .. }) => false,
+            Err(
+                ReadError::Upstream(_)
+                | ReadError::WrongFormat { .. }
+                | ReadError::Truncated { .. }
+                | ReadError::Integer { .. }
+                | ReadError::TruncatedPlace { .. }
+                | ReadError::Unsupported { .. }
+                | ReadError::Malformed { .. },
+            ) => false,
         }
     }
 

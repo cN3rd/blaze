@@ -12,11 +12,14 @@
 //! (the same callee named twice) is kept once by the seal.
 
 use blaze_code::record::{Symbol, Target};
-use std::vec::Vec;
 use blaze_tier::record::{Declare, DeclaredKind, Declares};
 use blaze_typeck::ItemKey;
+use std::vec::Vec;
 
-use crate::symbols::{fn_symbol_of_name, static_symbol, tls_desc_symbol, tls_getter_symbol, tls_symbol, vtable_symbol_of_parts};
+use crate::symbols::{
+    fn_symbol_of_name, static_symbol, tls_desc_symbol, tls_getter_symbol, tls_symbol,
+    vtable_symbol_of_parts,
+};
 
 /// One declared row before the seal: its symbol, kind, item and its name's range in the text.
 #[derive(Clone, Copy, Debug)]
@@ -39,7 +42,10 @@ impl core::fmt::Display for DeclaredNamesError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             DeclaredNamesError::TooLarge => {
-                write!(f, "one instance's declared names pass the 4 GiB a code record's text counts (blaze-ladder declared_names.rs, D106)")
+                write!(
+                    f,
+                    "one instance's declared names pass the 4 GiB a code record's text counts (blaze-ladder declared_names.rs, D106)"
+                )
             }
         }
     }
@@ -59,13 +65,21 @@ impl DeclaredNames {
         DeclaredNames { rows: Vec::new(), text: Vec::new(), sorted: true }
     }
 
-    fn push(&mut self, symbol: Symbol, kind: DeclaredKind, item: u128, name: &[u8]) -> Result<Symbol, DeclaredNamesError> {
+    fn push(
+        &mut self,
+        symbol: Symbol,
+        kind: DeclaredKind,
+        item: u128,
+        name: &[u8],
+    ) -> Result<Symbol, DeclaredNamesError> {
         let at = self.text.len();
         let end = at.checked_add(name.len()).ok_or(DeclaredNamesError::TooLarge)?;
-        let (Ok(at), Ok(len), Ok(_)) = (u32::try_from(at), u32::try_from(name.len()), u32::try_from(end)) else {
+        let (Ok(at), Ok(len), Ok(_)) =
+            (u32::try_from(at), u32::try_from(name.len()), u32::try_from(end))
+        else {
             return Err(DeclaredNamesError::TooLarge);
         };
-        { 
+        {
             self.text.extend_from_slice(name);
             self.rows.push(Row { symbol, kind, item, at, len });
         }
@@ -75,7 +89,11 @@ impl DeclaredNames {
 
     /// The fn instance named `name` (symbols.rs `encode_instance_into` bytes), built from the fn
     /// `tabled`; returns its symbol, the one its call sites use.
-    pub(crate) fn instance(&mut self, tabled: ItemKey, name: &[u8]) -> Result<Symbol, DeclaredNamesError> {
+    pub(crate) fn instance(
+        &mut self,
+        tabled: ItemKey,
+        name: &[u8],
+    ) -> Result<Symbol, DeclaredNamesError> {
         self.push(fn_symbol_of_name(name), DeclaredKind::Instance, tabled.0, name)
     }
 
@@ -86,8 +104,17 @@ impl DeclaredNames {
 
     /// The vtable of `principal` whose concrete type's tree and trait argument trees are
     /// `trees` (symbols.rs `vtable_symbol`'s input after the principal).
-    pub(crate) fn vtable(&mut self, principal: ItemKey, trees: &[u8]) -> Result<Symbol, DeclaredNamesError> {
-        self.push(vtable_symbol_of_parts(principal, trees), DeclaredKind::Vtable, principal.0, trees)
+    pub(crate) fn vtable(
+        &mut self,
+        principal: ItemKey,
+        trees: &[u8],
+    ) -> Result<Symbol, DeclaredNamesError> {
+        self.push(
+            vtable_symbol_of_parts(principal, trees),
+            DeclaredKind::Vtable,
+            principal.0,
+            trees,
+        )
     }
 
     /// The `#[thread_local]` static `item`.
@@ -118,8 +145,15 @@ impl Declares for DeclaredNames {
             return None;
         }
         let first = self.rows.partition_point(|r| r.symbol < target.symbol);
-        let row = self.rows.as_slice().get(first..)?.iter().take_while(|r| r.symbol == target.symbol).find(|r| r.kind.space() == target.space)?;
-        let name = self.text.as_slice().get((row.at as usize)..(row.at as usize) + (row.len as usize))?;
+        let row = self
+            .rows
+            .as_slice()
+            .get(first..)?
+            .iter()
+            .take_while(|r| r.symbol == target.symbol)
+            .find(|r| r.kind.space() == target.space)?;
+        let name =
+            self.text.as_slice().get((row.at as usize)..(row.at as usize) + (row.len as usize))?;
         Some(Declare { kind: row.kind, item: row.item, name })
     }
 }

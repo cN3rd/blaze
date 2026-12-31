@@ -24,18 +24,18 @@ extern crate alloc;
 #[cfg(all(feature = "std", not(test)))]
 extern crate std;
 
+pub mod cursor;
 #[allow(unsafe_code)]
 mod format_core;
-pub mod cursor;
 pub mod wire_codec;
 pub mod zero_copy;
 
 use alloc::vec::Vec;
 use core::mem::{align_of, size_of, size_of_val};
 
+use blaze_ids::ContentId;
 use format_core::declared::{Fields, Reflected, assert_declared};
 use format_core::derive_record::usize_to_u64;
-use blaze_ids::ContentId;
 
 /// DEPRECATED (the `alloc` feature): a copy on the global heap; use [`AlignedIn`] directly.
 #[cfg(feature = "alloc")]
@@ -46,8 +46,8 @@ pub use format_core::{
     SCHEMA_DOMAIN, SchemaHash, Slice, SpanRef, Str, Text, Unfit, Verified, WRITER_CAPACITY,
     WordTable, WordTables, WriteBuffer, Writer, WriterIn, WriterOpts, buffer_id, bytes_of_slice,
     check_field, check_field_shallow, declared, derive_record, field_columns, header, open,
-    open_as, open_verified, read_verified, record_at, reopen, row_words, rows, schema, schema_hash_of,
-    schema_of, schema_tag_of, to_bytes,
+    open_as, open_verified, read_verified, record_at, reopen, row_words, rows, schema,
+    schema_hash_of, schema_of, schema_tag_of, to_bytes,
 };
 
 /// A [`Spans`] buffer's root.

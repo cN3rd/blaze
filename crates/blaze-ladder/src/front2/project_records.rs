@@ -24,12 +24,12 @@
 //! `blaze_zir::item_chain`; tests/front2_project_records.rs passes a chain without the
 //! enclosing entries' part and asserts the collision of two members of one name is refused.
 
-use blaze_zir::file_items::Outline;
-use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
-use std::vec::Vec;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::resolve::{At, Names};
 use blaze_surface::{FileItemsView, Item, ItemIndex, ItemKind};
+use blaze_zir::file_items::Outline;
+use std::vec::Vec;
 
 use super::keys::MemberKind;
 use super::project::{BodyAt, BodyRef};
@@ -97,7 +97,11 @@ impl<'n> BodySource<'n> for &'n source::Records<'n> {
         let (written, local) = blaze_zir::syntax_settings(text);
         let verification = if local.is_enabled() { local } else { self.verification_enabled(0) };
         let outline = blaze_zir::file_items::outline_with_syntax(
-            text, edition, blaze_zir::Bodies::Skipped, extensions.with(written), verification,
+            text,
+            edition,
+            blaze_zir::Bodies::Skipped,
+            extensions.with(written),
+            verification,
         );
         each(text, &outline);
         true
@@ -141,17 +145,27 @@ pub fn list_with<'n, S: BodySource<'n>>(names: S, listing: Listing) -> Vec<Liste
 }
 
 /// Lists a crate's bodies in a shared names world.
-pub fn list_crate_with<'n, S: BodySource<'n>>(names: S, krate: usize, listing: Listing) -> Vec<Listed<'n>> {
+pub fn list_crate_with<'n, S: BodySource<'n>>(
+    names: S,
+    krate: usize,
+    listing: Listing,
+) -> Vec<Listed<'n>> {
     list_in(names, krate, listing, None)
 }
 
 /// The one listing of [`list_with`] and [`list_files_with`]: `files` `None` lists every item.
-fn list_in<'n, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, files: Option<&[u32]>) -> Vec<Listed<'n>> {
+fn list_in<'n, S: BodySource<'n>>(
+    names: S,
+    krate: usize,
+    listing: Listing,
+    files: Option<&[u32]>,
+) -> Vec<Listed<'n>> {
     let initializers = listing == Listing::FnsAndInitializers;
     // Whether the item `key` is listed by `files`: asked only of an item with text (a fn,
     // initializer or container), whose row has a place, so no row without one is asked.
     let selected = files.map(|files| {
-        let mut selected = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut selected =
+            hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for &file in files {
             selected.insert(file);
         }
@@ -159,17 +173,20 @@ fn list_in<'n, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, file
     });
     let in_files = |key: LibKey| match &selected {
         None => true,
-        Some(files) => matches!(names.written_in(key), Some(At::File(file)) if files.contains(&file)),
+        Some(files) => {
+            matches!(names.written_in(key), Some(At::File(file)) if files.contains(&file))
+        }
     };
     let mut items = Vec::new();
-    names.each_item(krate, &mut |key, _module| { items.push(key) });
+    names.each_item(krate, &mut |key, _module| items.push(key));
     // Each file's text, asked once: a body's start is its text's offset in it.
     let mut files = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut start_in = |file: u32, text: &str| -> Option<u32> {
         let base = match files.get(&file) {
             Some(base) => *base,
             None => {
-                let base = if krate == 0 { names.own_file(file) } else { names.file_text(krate, file) };
+                let base =
+                    if krate == 0 { names.own_file(file) } else { names.file_text(krate, file) };
                 files.insert(file, base);
                 base
             }
@@ -196,7 +213,9 @@ fn list_in<'n, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, file
                     At::File(file) => Some((file, p.item)),
                     At::Expansion(_) => None,
                 });
-                let at = file.and_then(|(file, _)| start_in(file, it.text).map(|start| BodyAt { file, start }));
+                let at = file.and_then(|(file, _)| {
+                    start_in(file, it.text).map(|start| BodyAt { file, start })
+                });
                 // A text outside its file's (a macro wrote it) has no entry in the file's outline.
                 let entry = if at.is_some() { file } else { None };
                 out.push(Listed { body: BodyRef::Free(key), at, entry });
@@ -229,24 +248,46 @@ fn list_in<'n, S: BodySource<'n>>(names: S, krate: usize, listing: Listing, file
                     if is_trait && kind == MemberKind::Fn && m.text.trim_end().ends_with(';') {
                         return;
                     }
-                    let at = file.and_then(|file| start_in(file, m.text).map(|start| BodyAt { file, start }));
+                    let at = file.and_then(|file| {
+                        start_in(file, m.text).map(|start| BodyAt { file, start })
+                    });
                     let entry = match (at, m.written_by) {
                         (Some(at), None) => Some((at.file, m.item)),
                         (None, _) | (Some(_), Some(_)) => None,
                     };
-                    out.push(Listed { body: BodyRef::Member { container: key, is_trait, kind, name }, at, entry });
+                    out.push(Listed {
+                        body: BodyRef::Member { container: key, is_trait, kind, name },
+                        at,
+                        entry,
+                    });
                 });
             }
-            ItemKind::Function | ItemKind::Const | ItemKind::Static | ItemKind::Struct
-            | ItemKind::Enum | ItemKind::Union | ItemKind::TypeAlias | ItemKind::Module
-            | ItemKind::MacroRules | ItemKind::Use | ItemKind::ExternCrate | ItemKind::Variant
-            | ItemKind::Field | ItemKind::Macro2 | ItemKind::TraitAlias | ItemKind::ExternBlock
-            | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled => {}
+            ItemKind::Function
+            | ItemKind::Const
+            | ItemKind::Static
+            | ItemKind::Struct
+            | ItemKind::Enum
+            | ItemKind::Union
+            | ItemKind::TypeAlias
+            | ItemKind::Module
+            | ItemKind::MacroRules
+            | ItemKind::Use
+            | ItemKind::ExternCrate
+            | ItemKind::Variant
+            | ItemKind::Field
+            | ItemKind::Macro2
+            | ItemKind::TraitAlias
+            | ItemKind::ExternBlock
+            | ItemKind::MacroCall
+            | ItemKind::Error
+            | ItemKind::Unhandled => {}
         }
     }
     if !members.is_empty() {
         members.sort_unstable();
-        out.retain_mut(|row| !matches!(row.body, BodyRef::Free(k) if members.binary_search(&k).is_ok()));
+        out.retain_mut(
+            |row| !matches!(row.body, BodyRef::Free(k) if members.binary_search(&k).is_ok()),
+        );
     }
     out.sort_unstable_by(|a, b| a.body.cmp(&b.body));
     out
@@ -275,14 +316,29 @@ pub enum ChainError<'n> {
 impl core::fmt::Display for ChainError<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ChainError::NoFile { file, body } => write!(f, "file {file} of the program's crate has no text, and the body {body:?} is placed in it"),
-            ChainError::NoEntry { file, entry, body } => write!(f, "file {file} of the program's crate: its outline has no entry {entry}, where the body {body:?} is placed"),
-            ChainError::NotItsKind { file, entry, found, body } => write!(f, "file {file} of the program's crate: entry {entry} of its outline is {found:?}, not the item of the body {body:?}"),
+            ChainError::NoFile { file, body } => write!(
+                f,
+                "file {file} of the program's crate has no text, and the body {body:?} is placed in it"
+            ),
+            ChainError::NoEntry { file, entry, body } => write!(
+                f,
+                "file {file} of the program's crate: its outline has no entry {entry}, where the body {body:?} is placed"
+            ),
+            ChainError::NotItsKind { file, entry, found, body } => write!(
+                f,
+                "file {file} of the program's crate: entry {entry} of its outline is {found:?}, not the item of the body {body:?}"
+            ),
             ChainError::Collision { file, chain, first, second } => {
-                write!(f, "file {file} of the program's crate: the bodies {first:?} and {second:?} have one item chain {chain:?} (rule keys-cover-every-input)")
+                write!(
+                    f,
+                    "file {file} of the program's crate: the bodies {first:?} and {second:?} have one item chain {chain:?} (rule keys-cover-every-input)"
+                )
             }
             ChainError::Ambiguous { file, chain, first, second } => {
-                write!(f, "file {file} of the program's crate: item chain {chain:?} matches multiple mounted bodies ({first:?} and {second:?}); use `ByChain::all`")
+                write!(
+                    f,
+                    "file {file} of the program's crate: item chain {chain:?} matches multiple mounted bodies ({first:?} and {second:?}); use `ByChain::all`"
+                )
             }
         }
     }
@@ -324,7 +380,11 @@ impl<'n> ByChain<'n> {
     /// the chain `chain`, in sorted [`BodyRef`] order.
     pub fn all(&self, file: u32, chain: ContentId) -> impl Iterator<Item = BodyRef<'n>> + '_ {
         let from = self.rows.partition_point(|row| (row.0, &row.1.0) < (file, &chain.0));
-        self.rows.iter().skip(from).take_while(move |row| row.0 == file && row.1 == chain).map(|row| row.2)
+        self.rows
+            .iter()
+            .skip(from)
+            .take_while(move |row| row.0 == file && row.1 == chain)
+            .map(|row| row.2)
     }
 
     /// Every indexed body with its file and chain, sorted by (file, chain, body).
@@ -342,12 +402,16 @@ impl<'n> ByChain<'n> {
 /// The index of `listed` (from [`list_bodies`] over the same `names`) by (file, chain), each
 /// chain computed by `chain` from the body's entry in its file's outline. Each file is
 /// outlined at most once; the rows and any outline made live in `alloc`.
-pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'n>], chain: ChainOf<'_>) -> Result<ByChain<'n>, ChainError<'n>> {
+pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(
+    names: S,
+    listed: &[Listed<'n>],
+    chain: ChainOf<'_>,
+) -> Result<ByChain<'n>, ChainError<'n>> {
     let mut placed = Vec::new();
     let mut unplaced = 0u32;
     for l in listed {
         match l.entry {
-            Some((file, entry)) => { placed.push((file, entry.0, l.body)) },
+            Some((file, entry)) => placed.push((file, entry.0, l.body)),
             None => unplaced += 1,
         }
     }
@@ -360,7 +424,14 @@ pub(crate) fn index_by_chain<'n, S: BodySource<'n>>(names: S, listed: &[Listed<'
         let mut refused: Option<ChainError<'n>> = None;
         let outlined = names.with_outline(file, &mut |text, outline| {
             let result = {
-                chain_rows(file, run.iter().map(|&(_, entry, body)| (entry, body)), text, outline, chain, &mut rows)
+                chain_rows(
+                    file,
+                    run.iter().map(|&(_, entry, body)| (entry, body)),
+                    text,
+                    outline,
+                    chain,
+                    &mut rows,
+                )
             };
             if let Err(error) = result {
                 refused = Some(error);
@@ -393,8 +464,10 @@ pub fn index_outlined_by_chain<'n>(
     let mut placed = { Vec::with_capacity(listed.len()) };
     for l in listed {
         match l.entry {
-            Some((at, entry)) if at == file => { placed.push((entry.0, l.body)) },
-            None | Some(_) => return Err(ChainError::NoEntry { file, entry: u32::MAX, body: l.body }),
+            Some((at, entry)) if at == file => placed.push((entry.0, l.body)),
+            None | Some(_) => {
+                return Err(ChainError::NoEntry { file, entry: u32::MAX, body: l.body });
+            }
         }
     }
     placed.sort_unstable();
@@ -419,8 +492,10 @@ pub fn index_view_by_chain<'n>(
     let mut placed = { Vec::with_capacity(listed.len()) };
     for l in listed {
         match l.entry {
-            Some((at, entry)) if at == file => { placed.push((entry.0, l.body)) },
-            None | Some(_) => return Err(ChainError::NoEntry { file, entry: u32::MAX, body: l.body }),
+            Some((at, entry)) if at == file => placed.push((entry.0, l.body)),
+            None | Some(_) => {
+                return Err(ChainError::NoEntry { file, entry: u32::MAX, body: l.body });
+            }
         }
     }
     placed.sort_unstable();
@@ -460,7 +535,7 @@ fn chain_rows<'n>(
     text: &str,
     outline: &Outline,
     chain: ChainOf<'_>,
-    rows: &mut Vec<(u32, ContentId, u32, BodyRef<'n>)>
+    rows: &mut Vec<(u32, ContentId, u32, BodyRef<'n>)>,
 ) -> Result<(), ChainError<'n>> {
     for (entry, body) in run {
         let Some(item) = usize::try_from(entry).ok().and_then(|at| outline.items().get(at)) else {
@@ -479,12 +554,23 @@ fn chain_rows<'n>(
 /// are refused with [`ChainError::Collision`]. Multiple distinct `BodyRef`s at the exact same
 /// `(file, chain, entry)` — produced when one physical file is mounted in multiple modules of the
 /// same crate via `#[path = "..."]` — are all preserved in deterministic `BodyRef` order.
-fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: u32) -> Result<ByChain<'n>, ChainError<'n>> {
+fn by_chain_of<'n>(
+    mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>,
+    unplaced: u32,
+) -> Result<ByChain<'n>, ChainError<'n>> {
     rows.sort_unstable_by(|a, b| (a.0, &a.1.0, a.3, a.2).cmp(&(b.0, &b.1.0, b.3, b.2)));
     for pair in rows.windows(2) {
         if let [first, second] = pair {
-            if first.0 == second.0 && first.1 == second.1 && (first.2 != second.2 || first.3 == second.3) {
-                return Err(ChainError::Collision { file: first.0, chain: first.1, first: first.3, second: second.3 });
+            if first.0 == second.0
+                && first.1 == second.1
+                && (first.2 != second.2 || first.3 == second.3)
+            {
+                return Err(ChainError::Collision {
+                    file: first.0,
+                    chain: first.1,
+                    first: first.3,
+                    second: second.3,
+                });
             }
         }
     }
@@ -496,7 +582,7 @@ fn by_chain_of<'n>(mut rows: Vec<(u32, ContentId, u32, BodyRef<'n>)>, unplaced: 
 #[cfg(test)]
 mod tests {
 
-use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
+    use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
 
     fn key(byte: u8) -> LibKey {
         LibKey(ContentId([byte; 32]))
@@ -524,7 +610,10 @@ use super::{BodyRef, ChainError, ContentId, LibKey, Vec, by_chain_of};
         };
         assert_eq!(got.as_slice(), &[body_a, body_b]);
         // Negative control: singular lookup on multi-mounted `(file, chain)` must reject ambiguity.
-        assert_eq!(by.get(0, chain), Err(ChainError::Ambiguous { file: 0, chain, first: body_a, second: body_b }));
+        assert_eq!(
+            by.get(0, chain),
+            Err(ChainError::Ambiguous { file: 0, chain, first: body_a, second: body_b })
+        );
 
         // Positive: singular lookup on unique `(file, chain)` succeeds.
         let unique_chain = ContentId([8u8; 32]);

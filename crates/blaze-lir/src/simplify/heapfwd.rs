@@ -2,7 +2,6 @@
 //! Index all uses (including edge arguments) once, then prove source stability
 //! by walking backwards from reads to the most recent copy.
 
-
 use super::{scratch_filled, scratch_vec};
 use crate::{GuardedVec, guard_vec};
 
@@ -110,7 +109,6 @@ fn origins(
     incoming: &dce::Incoming,
     classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
 ) -> Option<GuardedVec<u32>> {
-
     let mut root = scratch_filled(view.len(), NONE);
     for &b in &cfg.rpo {
         let block = view.block(Block(b));
@@ -165,11 +163,7 @@ struct Clobbers {
 }
 
 impl Clobbers {
-    fn build(
-        view: &View<'_>,
-        classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
-    ) -> Option<Self> {
-
+    fn build(view: &View<'_>, classify: &impl Fn(u32, usize) -> HeapFwdCallRole) -> Option<Self> {
         let len = view.len().checked_add(1)?;
         core::alloc::Layout::array::<u32>(len).ok()?;
         let mut offsets = scratch_vec(len);
@@ -228,10 +222,7 @@ struct Scratch {
 
 // Kosaraju's second pass. Component ranks increase along all inter-component
 // edges, so an empty bypass upstream of the copy need never be searched.
-fn components(
-    cfg: &CfgAnalysis,
-) -> Option<GuardedVec<u32>> {
-
+fn components(cfg: &CfgAnalysis) -> Option<GuardedVec<u32>> {
     let mut rank = scratch_filled(cfg.blocks, NONE);
     let mut work = scratch_vec(0);
     for &b in &cfg.rpo {
@@ -273,7 +264,6 @@ impl Analysis<'_> {
         &self,
         classify: &impl Fn(u32, usize) -> HeapFwdCallRole,
     ) -> Option<GuardedVec<Alternate>> {
-
         let view = &self.view;
         let mut alt = scratch_filled(view.len(), Alternate::None);
         // Check each argument once, even on a switch carrying many distinct
@@ -376,12 +366,7 @@ impl Analysis<'_> {
         Some(alt)
     }
 
-    fn stable(
-        &self,
-        copy: usize,
-        src: u32,
-        scratch: &mut Scratch,
-    ) -> Option<()> {
+    fn stable(&self, copy: usize, src: u32, scratch: &mut Scratch) -> Option<()> {
         let cb = *self.owner.get(copy)?;
         let sb = *self.owner.get(to_idx(src))?;
         scratch.pending.clear();
@@ -694,7 +679,6 @@ pub fn forward_readonly_heap_clones(
     view: View<'_>,
     classify_call: impl Fn(u32, usize) -> HeapFwdCallRole,
 ) -> Result<HeapFwdOutput, SimplifyError> {
-
     let mut stats = HeapFwdStats::default();
     // A resume can replace entry parameters between the allocation and
     // copy, or on a bypass path after the zero test.
@@ -772,9 +756,7 @@ pub fn forward_readonly_heap_clones(
         };
         unique.dedup();
         let alternate = *alternates.get(p).ok_or_else(invalid)?;
-        let candidate = {
-            analysis.source(p, alternate, &unique, &classify_call, &mut scratch)
-        };
+        let candidate = { analysis.source(p, alternate, &unique, &classify_call, &mut scratch) };
         if let Some(src) = candidate {
             *source.get_mut(p).ok_or_else(invalid)? = src;
             stats.clones_forwarded += 1;

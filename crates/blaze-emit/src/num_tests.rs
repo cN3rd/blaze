@@ -6,19 +6,32 @@
 #![cfg(target_arch = "aarch64")]
 
 use crate::test_support::must_ok_msg;
-use blaze_lir::{FloatCond, Flags, IntCond, Op, Ty};
+use blaze_lir::{Flags, FloatCond, IntCond, Op, Ty};
 
 use crate::tests::{emitted, one, run};
 
 fn place(func: &blaze_lir::Func) -> blaze_launch_rt::exec::Executable {
-    let code = emitted(func.view(), &[]).unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
+    let code = emitted(func.view(), &[])
+        .unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
     run::place(&code, |_| unreachable!("no literal words"))
 }
 
-const SAMPLES: [f64; 12] = [0.0, -0.0, 1.5, -2.75, 1e300, -1e300, 3.0e9, -3.0e9, 255.9, -128.5, f64::INFINITY, f64::NAN];
+const SAMPLES: [f64; 12] =
+    [0.0, -0.0, 1.5, -2.75, 1e300, -1e300, 3.0e9, -3.0e9, 255.9, -128.5, f64::INFINITY, f64::NAN];
 // The same inputs rounded to binary32. Both finite 1e300 magnitudes overflow.
 const SAMPLES32: [f32; SAMPLES.len()] = [
-    0.0, -0.0, 1.5, -2.75, f32::INFINITY, f32::NEG_INFINITY, 3.0e9, -3.0e9, 255.9, -128.5, f32::INFINITY, f32::NAN,
+    0.0,
+    -0.0,
+    1.5,
+    -2.75,
+    f32::INFINITY,
+    f32::NEG_INFINITY,
+    3.0e9,
+    -3.0e9,
+    255.9,
+    -128.5,
+    f32::INFINITY,
+    f32::NAN,
 ];
 
 /// `fadd`, `fsub`, `fmul`, `fdiv` and `fneg` of `f64` and `f32` parameters, returned in `v0`.
@@ -31,8 +44,10 @@ fn float_arithmetic_crosses_in_vector_registers() {
         (Op::Fdiv, |a, b| a / b, |a, b| a / b),
     ];
     for (op, rust, rust32) in ops {
-        let d = place(&one(&[Ty::F64, Ty::F64], Ty::F64, |b, v| b.binary(op, Flags::NONE, v[0], v[1])));
-        let s = place(&one(&[Ty::F32, Ty::F32], Ty::F32, |b, v| b.binary(op, Flags::NONE, v[0], v[1])));
+        let d =
+            place(&one(&[Ty::F64, Ty::F64], Ty::F64, |b, v| b.binary(op, Flags::NONE, v[0], v[1])));
+        let s =
+            place(&one(&[Ty::F32, Ty::F32], Ty::F32, |b, v| b.binary(op, Flags::NONE, v[0], v[1])));
         // SAFETY: emitted C functions of these signatures, mapped while `d` and `s` live.
         let (fd, fs) = unsafe {
             (
@@ -87,7 +102,12 @@ fn float_casts_saturate_and_round() {
     use blaze_lir::func::Ext;
 
     // T must have the C return convention selected by ty and ext.
-    unsafe fn to_int<T: Eq + core::fmt::Debug>(ty: Ty, op: Op, ext: Ext, expected: [T; SAMPLES.len()]) {
+    unsafe fn to_int<T: Eq + core::fmt::Debug>(
+        ty: Ty,
+        op: Op,
+        ext: Ext,
+        expected: [T; SAMPLES.len()],
+    ) {
         let ret = blaze_lir::builder::Param { ext, ..blaze_lir::builder::Param::of(ty) };
         let f = place(&one(&[Ty::F64], ret, |b, v| b.convert(op, Flags::NONE, ty, v[0])));
         // SAFETY: the caller supplies the return type and f lives through every call.
@@ -99,28 +119,69 @@ fn float_casts_saturate_and_round() {
     // SAFETY: each row has the result width and signedness of its LIR conversion.
     // In SAMPLES order, truncate toward zero and clamp each overflow independently.
     unsafe {
-        to_int::<i8>(Ty::I8, Op::FptoSi, Ext::Sext, [0, 0, 1, -2, 127, -128, 127, -128, 127, -128, 127, 0]);
+        to_int::<i8>(
+            Ty::I8,
+            Op::FptoSi,
+            Ext::Sext,
+            [0, 0, 1, -2, 127, -128, 127, -128, 127, -128, 127, 0],
+        );
         to_int::<u8>(Ty::I8, Op::FptoUi, Ext::Zext, [0, 0, 1, 0, 255, 0, 255, 0, 255, 0, 255, 0]);
-        to_int::<i16>(Ty::I16, Op::FptoSi, Ext::Sext, [
-            0, 0, 1, -2, i16::MAX, i16::MIN, i16::MAX, i16::MIN, 255, -128, i16::MAX, 0,
-        ]);
-        to_int::<u16>(Ty::I16, Op::FptoUi, Ext::Zext, [0, 0, 1, 0, u16::MAX, 0, u16::MAX, 0, 255, 0, u16::MAX, 0]);
-        to_int::<i32>(Ty::I32, Op::FptoSi, Ext::None, [
-            0, 0, 1, -2, i32::MAX, i32::MIN, i32::MAX, i32::MIN, 255, -128, i32::MAX, 0,
-        ]);
-        to_int::<u32>(Ty::I32, Op::FptoUi, Ext::None, [
-            0, 0, 1, 0, u32::MAX, 0, 3_000_000_000, 0, 255, 0, u32::MAX, 0,
-        ]);
-        to_int::<i64>(Ty::I64, Op::FptoSi, Ext::None, [
-            0, 0, 1, -2, i64::MAX, i64::MIN, 3_000_000_000, -3_000_000_000, 255, -128, i64::MAX, 0,
-        ]);
-        to_int::<u64>(Ty::I64, Op::FptoUi, Ext::None, [
-            0, 0, 1, 0, u64::MAX, 0, 3_000_000_000, 0, 255, 0, u64::MAX, 0,
-        ]);
+        to_int::<i16>(
+            Ty::I16,
+            Op::FptoSi,
+            Ext::Sext,
+            [0, 0, 1, -2, i16::MAX, i16::MIN, i16::MAX, i16::MIN, 255, -128, i16::MAX, 0],
+        );
+        to_int::<u16>(
+            Ty::I16,
+            Op::FptoUi,
+            Ext::Zext,
+            [0, 0, 1, 0, u16::MAX, 0, u16::MAX, 0, 255, 0, u16::MAX, 0],
+        );
+        to_int::<i32>(
+            Ty::I32,
+            Op::FptoSi,
+            Ext::None,
+            [0, 0, 1, -2, i32::MAX, i32::MIN, i32::MAX, i32::MIN, 255, -128, i32::MAX, 0],
+        );
+        to_int::<u32>(
+            Ty::I32,
+            Op::FptoUi,
+            Ext::None,
+            [0, 0, 1, 0, u32::MAX, 0, 3_000_000_000, 0, 255, 0, u32::MAX, 0],
+        );
+        to_int::<i64>(
+            Ty::I64,
+            Op::FptoSi,
+            Ext::None,
+            [
+                0,
+                0,
+                1,
+                -2,
+                i64::MAX,
+                i64::MIN,
+                3_000_000_000,
+                -3_000_000_000,
+                255,
+                -128,
+                i64::MAX,
+                0,
+            ],
+        );
+        to_int::<u64>(
+            Ty::I64,
+            Op::FptoUi,
+            Ext::None,
+            [0, 0, 1, 0, u64::MAX, 0, 3_000_000_000, 0, 255, 0, u64::MAX, 0],
+        );
     }
-    let from = place(&one(&[Ty::I64], Ty::F64, |b, v| b.convert(Op::SitoFp, Flags::NONE, Ty::F64, v[0])));
-    let ufrom = place(&one(&[Ty::I32], Ty::F32, |b, v| b.convert(Op::UitoFp, Flags::NONE, Ty::F32, v[0])));
-    let narrow = place(&one(&[Ty::F64], Ty::F32, |b, v| b.convert(Op::Fptrunc, Flags::NONE, Ty::F32, v[0])));
+    let from =
+        place(&one(&[Ty::I64], Ty::F64, |b, v| b.convert(Op::SitoFp, Flags::NONE, Ty::F64, v[0])));
+    let ufrom =
+        place(&one(&[Ty::I32], Ty::F32, |b, v| b.convert(Op::UitoFp, Flags::NONE, Ty::F32, v[0])));
+    let narrow =
+        place(&one(&[Ty::F64], Ty::F32, |b, v| b.convert(Op::Fptrunc, Flags::NONE, Ty::F32, v[0])));
     // SAFETY: emitted C functions of these signatures, mapped while they live.
     let (from, ufrom, narrow) = unsafe {
         (
@@ -130,13 +191,20 @@ fn float_casts_saturate_and_round() {
         )
     };
     for (x, want) in [
-        (0i64, 0.0f64), (-1, -1.0), (i64::MAX, 9_223_372_036_854_775_808.0), (i64::MIN, -9_223_372_036_854_775_808.0),
-        ((1 << 53) + 1, 9_007_199_254_740_992.0), (-(1 << 60) - 3, -1_152_921_504_606_846_976.0),
+        (0i64, 0.0f64),
+        (-1, -1.0),
+        (i64::MAX, 9_223_372_036_854_775_808.0),
+        (i64::MIN, -9_223_372_036_854_775_808.0),
+        ((1 << 53) + 1, 9_007_199_254_740_992.0),
+        (-(1 << 60) - 3, -1_152_921_504_606_846_976.0),
     ] {
         assert_eq!(from(x).to_bits(), want.to_bits(), "{x} as f64");
     }
     for (x, want) in [
-        (0u32, 0.0f32), (u32::MAX, 4_294_967_296.0), (16_777_217, 16_777_216.0), (3_000_000_001, 3_000_000_000.0),
+        (0u32, 0.0f32),
+        (u32::MAX, 4_294_967_296.0),
+        (16_777_217, 16_777_216.0),
+        (3_000_000_001, 3_000_000_000.0),
     ] {
         assert_eq!(ufrom(x).to_bits(), want.to_bits(), "{x} as f32");
     }
@@ -174,7 +242,9 @@ fn i128_arithmetic_crosses_in_even_register_pairs() {
         (Op::Ashr, |a, b| (a.cast_signed() >> (b & 127)).cast_unsigned()),
     ];
     for (op, rust) in ops {
-        let f = place(&one(&[Ty::I128, Ty::I64, Ty::I128], Ty::I128, |b, v| b.binary(op, Flags::NONE, v[0], v[2])));
+        let f = place(&one(&[Ty::I128, Ty::I64, Ty::I128], Ty::I128, |b, v| {
+            b.binary(op, Flags::NONE, v[0], v[2])
+        }));
         // SAFETY: an emitted C function of this signature, mapped while `f` lives.
         let f = unsafe { f.as_fn::<extern "C" fn(u128, u64, u128) -> u128>() };
         for a in WIDE {
@@ -209,9 +279,13 @@ fn i128_compares_and_casts() {
             }
         }
     }
-    let sext = place(&one(&[Ty::I32], Ty::I128, |b, v| b.convert(Op::Sext, Flags::NONE, Ty::I128, v[0])));
-    let trunc = place(&one(&[Ty::I128], Ty::I64, |b, v| b.convert(Op::Trunc, Flags::NONE, Ty::I64, v[0])));
-    let big = place(&one(&[], Ty::I128, |b, _| b.iconst(Ty::I128, 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210)));
+    let sext =
+        place(&one(&[Ty::I32], Ty::I128, |b, v| b.convert(Op::Sext, Flags::NONE, Ty::I128, v[0])));
+    let trunc =
+        place(&one(&[Ty::I128], Ty::I64, |b, v| b.convert(Op::Trunc, Flags::NONE, Ty::I64, v[0])));
+    let big = place(&one(&[], Ty::I128, |b, _| {
+        b.iconst(Ty::I128, 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210)
+    }));
     // SAFETY: emitted C functions of these signatures, mapped while they live.
     let (sext, trunc, big) = unsafe {
         (
@@ -318,8 +392,11 @@ fn i128_overflow_pairs_cross_block_edges() {
         let params = [Param::of(Ty::I128), Param::of(Ty::I128), Param::of(Ty::I8)];
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(ret)]);
         b.set_signature(sig);
-        let (entry, head, exit) =
-            (b.create_block(BlockKind::Normal), b.create_block(BlockKind::Normal), b.create_block(BlockKind::Normal));
+        let (entry, head, exit) = (
+            b.create_block(BlockKind::Normal),
+            b.create_block(BlockKind::Normal),
+            b.create_block(BlockKind::Normal),
+        );
         b.begin(entry);
         let (x, y, n) = (b.param(Ty::I128), b.param(Ty::I128), b.param(Ty::I8));
         let sum = b.overflow(Op::UaddOverflow, x, y);
@@ -356,7 +433,8 @@ fn i128_overflow_pairs_cross_block_edges() {
         };
         for (a, c) in [(u128::MAX, 1u128), (1 << 64, 1 << 64), (3, 5), (1 << 127, 2)] {
             for swaps in [0u8, 1, 2, 3] {
-                let (want, overflowed) = if swaps % 2 == 0 { a.overflowing_add(c) } else { a.overflowing_mul(c) };
+                let (want, overflowed) =
+                    if swaps % 2 == 0 { a.overflowing_add(c) } else { a.overflowing_mul(c) };
                 let want = if k == 0 { want } else { u128::from(overflowed) };
                 let got = call(a, c, swaps);
                 assert_eq!(got, want, "member {k} after {swaps} swaps of ({a:#x}, {c:#x})");
@@ -390,7 +468,9 @@ fn i128_saturating_and_bit_operations_match_rust() {
         (Op::SsubSat, |a, b| a.cast_signed().saturating_sub(b.cast_signed()).cast_unsigned()),
     ];
     for (op, rust) in sat {
-        let exec = place(&one(&[Ty::I128, Ty::I128], Ty::I128, |b, v| b.binary(op, Flags::NONE, v[0], v[1])));
+        let exec = place(&one(&[Ty::I128, Ty::I128], Ty::I128, |b, v| {
+            b.binary(op, Flags::NONE, v[0], v[1])
+        }));
         // SAFETY: an emitted C function of two `i128`s returning one, mapped while `exec` lives.
         let f = unsafe { exec.as_fn::<extern "C" fn(u128, u128) -> u128>() };
         for a in EDGES {
@@ -420,7 +500,11 @@ fn i128_saturating_and_bit_operations_match_rust() {
 /// compares both 64-bit halves natively in the baseline tier (`core::num::<impl u128>::is_multiple_of`).
 #[test]
 fn i128_switch_compares_both_words() {
-    use blaze_lir::{BlockKind, Builder, Full, builder::{Param, Variadic}, func::Conv};
+    use blaze_lir::{
+        BlockKind, Builder, Full,
+        builder::{Param, Variadic},
+        func::Conv,
+    };
 
     let high_case: u128 = 0x1234_5678_9abc_def0_0000_0000_0000_0000;
     let full_case: u128 = 0xfedc_ba98_7654_3210_0123_4567_89ab_cdef;
@@ -429,7 +513,8 @@ fn i128_switch_compares_both_words() {
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128)], &[Param::of(Ty::I64)]);
     b.set_signature(sig);
-    let [entry, b_zero, b_lo, b_hi, b_full, b_join, b_def] = [(); 7].map(|_| b.create_block(BlockKind::Normal));
+    let [entry, b_zero, b_lo, b_hi, b_full, b_join, b_def] =
+        [(); 7].map(|_| b.create_block(BlockKind::Normal));
 
     b.begin(entry);
     let x = b.param(Ty::I128);
@@ -471,7 +556,8 @@ fn i128_switch_compares_both_words() {
     b.ret(&[rd]);
 
     let func = must_ok_msg(b.finish_checked(), "valid i128 switch LIR");
-    let code = emitted(func.view(), &[]).unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
+    let code = emitted(func.view(), &[])
+        .unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
     let exec = run::place(&code, |_| unreachable!("no literal words"));
     // SAFETY: an emitted C function `fn(u128) -> u64`, mapped while `exec` lives.
     let f = unsafe { exec.as_fn::<extern "C" fn(u128) -> u64>() };

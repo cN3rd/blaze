@@ -84,7 +84,8 @@ pub enum Space {
 
 impl Space {
     /// All target spaces in wire order.
-    pub const ALL: [Space; 6] = [Self::Func, Self::Static, Self::Vtable, Self::Tls, Self::Outside, Self::WeakOutside];
+    pub const ALL: [Space; 6] =
+        [Self::Func, Self::Static, Self::Vtable, Self::Tls, Self::Outside, Self::WeakOutside];
 
     /// The tag stored in a record.
     pub const fn wire_byte(self) -> u8 {
@@ -287,7 +288,9 @@ impl TrapKind {
             TrapKind::LetElse => "ran its `else` to the end (it must diverge)",
             TrapKind::NeverValue => "produced a value",
             TrapKind::AfterDivergingCall => "returned",
-            TrapKind::Intrinsic => "ran (as `unreachable_unchecked` does): the caller promised it never would",
+            TrapKind::Intrinsic => {
+                "ran (as `unreachable_unchecked` does): the caller promised it never would"
+            }
             TrapKind::Discriminant => "found no variant's discriminant",
             TrapKind::SliceLength => "matched no length",
             TrapKind::NoreturnAsm => "ran to its end",
@@ -387,7 +390,18 @@ mod tests {
         };
         assert_eq!(
             TrapKind::ALL,
-            [MatchNoArm, LetElse, NeverValue, AfterDivergingCall, Intrinsic, Discriminant, SliceLength, NoreturnAsm, BodyEnd, AfterPanic]
+            [
+                MatchNoArm,
+                LetElse,
+                NeverValue,
+                AfterDivergingCall,
+                Intrinsic,
+                Discriminant,
+                SliceLength,
+                NoreturnAsm,
+                BodyEnd,
+                AfterPanic
+            ]
         );
         for (tag, kind) in (0u8..=9).zip(TrapKind::ALL) {
             assert_eq!(kind.wire_byte(), tag);

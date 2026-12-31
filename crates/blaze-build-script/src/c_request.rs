@@ -17,12 +17,11 @@
 //! record" should have mapped it already, and a host path in a key would make the key the
 //! machine's (rule 25).
 
-
+use crate::spawn::{Input, MACHINE_V1, Personality, RequestError, SpawnRequest, Tool};
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::ContentId;
 use std::string::String;
 use std::vec::Vec;
-use crate::spawn::{Input, MACHINE_V1, Personality, RequestError, SpawnRequest, Tool};
 
 use crate::probe::is_c_tool;
 /// The guest path of `OUT_DIR`, the one writable folder.
@@ -117,14 +116,26 @@ impl core::fmt::Display for Shown<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let text = |at: &ArgAt| at.text(self.argv_nul).unwrap_or("<argument of another request>");
         match self.error {
-            CRequestError::TooLong(source) => write!(f, "the deferred C request exceeds the u32 byte limit: {source}"),
-            CRequestError::ResponseFile { arg } => write!(f, "argument {} `{}` requires response-file expansion", arg.index, text(arg)),
+            CRequestError::TooLong(source) => {
+                write!(f, "the deferred C request exceeds the u32 byte limit: {source}")
+            }
+            CRequestError::ResponseFile { arg } => {
+                write!(f, "argument {} `{}` requires response-file expansion", arg.index, text(arg))
+            }
             CRequestError::Empty => f.write_str("a deferred C request holds no program (W4)"),
             CRequestError::NotCTool { program } => {
-                write!(f, "`{}` is not a C toolchain program; only those are made C requests (W4)", text(program))
+                write!(
+                    f,
+                    "`{}` is not a C toolchain program; only those are made C requests (W4)",
+                    text(program)
+                )
             }
             CRequestError::ToolNotPinned { program } => {
-                write!(f, "`{}` has no pinned tool to run in the deterministic sandbox (W4, D92)", text(program))
+                write!(
+                    f,
+                    "`{}` has no pinned tool to run in the deterministic sandbox (W4, D92)",
+                    text(program)
+                )
             }
             CRequestError::HostPath { arg } => write!(
                 f,
@@ -133,7 +144,9 @@ impl core::fmt::Display for Shown<'_> {
                 arg.index,
                 text(arg)
             ),
-            CRequestError::Request(rule) => write!(f, "the spawn request was refused by its rule {rule:?} (W1)"),
+            CRequestError::Request(rule) => {
+                write!(f, "the spawn request was refused by its rule {rule:?} (W1)")
+            }
         }
     }
 }
@@ -149,21 +162,47 @@ fn pinned_name(name: &str) -> &str {
 }
 
 fn own_tool(tool: &Tool) -> Tool {
-    Tool { name: String::from(tool.name.as_str()), digest: tool.digest, guest_path: String::from(tool.guest_path.as_str()) }
+    Tool {
+        name: String::from(tool.name.as_str()),
+        digest: tool.digest,
+        guest_path: String::from(tool.guest_path.as_str()),
+    }
 }
 
 fn own_input(input: &Input) -> Input {
     match input {
-        Input::File { path, digest } => Input::File { path: String::from(path.as_str()), digest: *digest },
-        Input::Tree { path, digest } => Input::Tree { path: String::from(path.as_str()), digest: *digest },
+        Input::File { path, digest } => {
+            Input::File { path: String::from(path.as_str()), digest: *digest }
+        }
+        Input::Tree { path, digest } => {
+            Input::Tree { path: String::from(path.as_str()), digest: *digest }
+        }
     }
 }
 
 /// Flags that take a path joined to them (`-I/x`); the path is checked like a whole argument.
 const JOINED: &[&str] = &[
-    "-isystem", "-iquote", "-idirafter", "-iprefix", "-iwithprefixbefore", "-iwithprefix", "-include-pch", "-include", "-imacros", "-isysroot", "-MF",
-    "-iframework", "-ivfsoverlay", "-resource-dir",
-    "-MT", "-MQ", "-I", "-L", "-F", "-B", "-o",
+    "-isystem",
+    "-iquote",
+    "-idirafter",
+    "-iprefix",
+    "-iwithprefixbefore",
+    "-iwithprefix",
+    "-include-pch",
+    "-include",
+    "-imacros",
+    "-isysroot",
+    "-MF",
+    "-iframework",
+    "-ivfsoverlay",
+    "-resource-dir",
+    "-MT",
+    "-MQ",
+    "-I",
+    "-L",
+    "-F",
+    "-B",
+    "-o",
 ];
 
 /// Whether `path` (absolute) is `root` or under it, and climbs nowhere with `..`.
@@ -224,18 +263,17 @@ pub fn to_spawn(argv_nul: &str, at: &CContext<'_>) -> Result<SpawnRequest, CRequ
     let sysroot = at.sysroot.path();
     if !(under(at.cwd, at.seen.mount()) || under(at.cwd, OUT) || under(at.cwd, sysroot))
         || at.out_present.iter().any(|(path, _)| {
-            !path.strip_prefix(OUT).and_then(|rest| rest.strip_prefix('/')).is_some_and(crate::outputs::valid_output_name)
+            !path
+                .strip_prefix(OUT)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(crate::outputs::valid_output_name)
         })
     {
         return Err(CRequestError::Request(RequestRule::Path));
     }
     for (index, text) in argv_nul.split('\0').enumerate() {
         let end = start + text.len();
-        let place = ArgAt {
-            index: offset(index)?,
-            start: offset(start)?,
-            end: offset(end)?,
-        };
+        let place = ArgAt { index: offset(index)?, start: offset(start)?, end: offset(end)? };
         start = end + 1;
         if index == 0 {
             if text.is_empty() {
@@ -247,7 +285,8 @@ pub fn to_spawn(argv_nul: &str, at: &CContext<'_>) -> Result<SpawnRequest, CRequ
         argument_count += 1;
         // Clang splits forwarded lists before invoking the downstream tool. An
         // argument elsewhere (especially a macro definition) keeps literal commas.
-        let forwarded = ["-Wp,", "-Wa,", "-Wl,"].iter().find_map(|prefix| text.strip_prefix(*prefix));
+        let forwarded =
+            ["-Wp,", "-Wa,", "-Wl,"].iter().find_map(|prefix| text.strip_prefix(*prefix));
         let check = |word: &str| {
             if word.starts_with('@') {
                 Err(CRequestError::ResponseFile { arg: place })
@@ -274,7 +313,10 @@ pub fn to_spawn(argv_nul: &str, at: &CContext<'_>) -> Result<SpawnRequest, CRequ
     let pinned = if name == "clang" {
         &at.clang
     } else {
-        at.tools.iter().find(|tool| tool.name.as_str() == name).ok_or(CRequestError::ToolNotPinned { program: place })?
+        at.tools
+            .iter()
+            .find(|tool| tool.name.as_str() == name)
+            .ok_or(CRequestError::ToolNotPinned { program: place })?
     };
     // Bound speculative allocation while retaining all validated entries.
     const INITIAL_ENTRIES: usize = 1024;

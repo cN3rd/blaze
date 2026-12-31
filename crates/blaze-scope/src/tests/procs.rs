@@ -12,7 +12,10 @@
 use std::format;
 use std::vec::Vec;
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads, TokenOrigin, Transparency, lex};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads, TokenOrigin,
+    Transparency, lex,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{DefKind, Edition, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -42,8 +45,12 @@ pub(super) fn transparent_output(text: &str, reads: Reads) -> Produced {
 }
 
 /// Crates resolved with no sysroot, one thread, from `sources`.
-fn resolved<S: SourceTexts<'static>>(crates: &[CrateInput<'static>], sources: &'static S) -> Names<'static> {
-    resolve_crates(crates, Sysroot::default(), sources, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+fn resolved<S: SourceTexts<'static>>(
+    crates: &[CrateInput<'static>],
+    sources: &'static S,
+) -> Names<'static> {
+    resolve_crates(crates, Sysroot::default(), sources, &Serial, crate::tests::retained())
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 /// The proc-macro crate: one macro of each kind.
@@ -94,7 +101,12 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 2).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Derive, Some("Show")) => "impl Show for Point {}",
@@ -107,11 +119,19 @@ impl SourceTexts<'static> for WithRunner {
     }
 }
 
-static FILES: WithRunner = WithRunner(&[&[("/user/lib.rs", USER)], &[("/dep/lib.rs", DEP)], &[("/macros/lib.rs", MACROS)]]);
+static FILES: WithRunner = WithRunner(&[
+    &[("/user/lib.rs", USER)],
+    &[("/dep/lib.rs", DEP)],
+    &[("/macros/lib.rs", MACROS)],
+]);
 
 fn crates() -> [CrateInput<'static>; 3] {
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
     [
         input("user", "/user/lib.rs", &[("dep", 1), ("macros", 2)]),
         input("dep", "/dep/lib.rs", &[("macros", 2)]),
@@ -127,7 +147,9 @@ fn proc_macros_are_declared_with_their_shapes_and_run_through_the_runner() {
         names.item_at(names.root(krate), ns, Written { kind: PathKind::Plain, segments })
     };
     // Declared in the macro crate's root, each with the one shape its attribute gives.
-    let shape = |name: &'static [&'static str]| at(2, Namespace::Macros, name).expect("declared macro").def.kind;
+    let shape = |name: &'static [&'static str]| {
+        at(2, Namespace::Macros, name).expect("declared macro").def.kind
+    };
     assert_eq!(shape(&["Show"]), DefKind::Macro(crate::MacroShapes::DERIVE));
     assert_eq!(shape(&["replace"]), DefKind::Macro(crate::MacroShapes::ATTR));
     assert_eq!(shape(&["make"]), DefKind::Macro(crate::MacroShapes::FN_LIKE));
@@ -135,19 +157,34 @@ fn proc_macros_are_declared_with_their_shapes_and_run_through_the_runner() {
     assert!(at(2, Namespace::Macros, &["show_derive"]).is_err());
     assert!(at(2, Namespace::Values, &["show_derive"]).is_ok());
     // Re-exported, the derive and the trait of one name are both there: two namespaces.
-    let derive = at(1, Namespace::Macros, &["Show"]).unwrap_or_else(|e| panic!("dep's re-exported derive: {e}"));
+    let derive = at(1, Namespace::Macros, &["Show"])
+        .unwrap_or_else(|e| panic!("dep's re-exported derive: {e}"));
     let trait_ = at(1, Namespace::Types, &["Show"]).unwrap_or_else(|e| panic!("dep's trait: {e}"));
     assert_ne!(derive.def.key, trait_.def.key);
     assert_eq!(derive.krate, 2, "the re-export names the macro crate's derive");
 
     let user = names.krate(0);
     let root = names.root(0);
-    let report = || format!("notes {:?}; errors {:?}", names.notes(0), user.done.get(&root).map(|d| &d.scope.errors));
+    let report = || {
+        format!(
+            "notes {:?}; errors {:?}",
+            names.notes(0),
+            user.done.get(&root).map(|d| &d.scope.errors)
+        )
+    };
     // The derive, found through `use dep::Show`, writes its impl; `#[show]` is its helper.
     let headers: Vec<&str> = user.tables.impls.iter().map(|i| i.header).collect();
-    assert!(headers.iter().any(|h| h.contains("Show") && h.contains("Point")), "the derive's impl: {headers:?}; {}", report());
+    assert!(
+        headers.iter().any(|h| h.contains("Show") && h.contains("Point")),
+        "the derive's impl: {headers:?}; {}",
+        report()
+    );
     // The attribute macro replaces its item.
-    assert!(at(0, Namespace::Values, &["replaced"]).is_ok(), "the attribute's output: {}", report());
+    assert!(
+        at(0, Namespace::Values, &["replaced"]).is_ok(),
+        "the attribute's output: {}",
+        report()
+    );
     assert!(at(0, Namespace::Values, &["gone"]).is_err(), "the attribute's input is not declared");
     // The function-like call at item position declares what it writes.
     assert!(at(0, Namespace::Types, &["Made"]).is_ok(), "the call's output: {}", report());
@@ -170,9 +207,15 @@ fn a_proc_macro_under_another_attribute_macro_is_declared_and_runs() {
     let at = |krate: usize, ns: Namespace, segments: &'static [&'static str]| {
         names.item_at(names.root(krate), ns, Written { kind: PathKind::Plain, segments })
     };
-    let sol = at(2, Namespace::Macros, &["sol"]).unwrap_or_else(|e| panic!("`sol`, under `#[proc_macro_error]`: {e}; notes {:?}", names.notes(2)));
+    let sol = at(2, Namespace::Macros, &["sol"]).unwrap_or_else(|e| {
+        panic!("`sol`, under `#[proc_macro_error]`: {e}; notes {:?}", names.notes(2))
+    });
     assert_eq!(sol.def.kind, DefKind::Macro(crate::MacroShapes::FN_LIKE));
-    assert!(at(0, Namespace::Types, &["Sol"]).is_ok(), "`macros::sol!()` ran: notes {:?}", names.notes(0));
+    assert!(
+        at(0, Namespace::Types, &["Sol"]).is_ok(),
+        "`macros::sol!()` ran: notes {:?}",
+        names.notes(0)
+    );
 }
 
 /// asn1-rs-derive 0.6's shape: its derives are declared through another macro,
@@ -196,45 +239,69 @@ use macros::DerSequence;
 #[debug_derive]
 pub struct Point;
 ";
-    static LIST: [ProcExport<'static>; 1] = [ProcExport { kind: ProcKind::Derive, name: "DerSequence", helpers: "debug_derive" }];
+    static LIST: [ProcExport<'static>; 1] =
+        [ProcExport { kind: ProcKind::Derive, name: "DerSequence", helpers: "debug_derive" }];
     struct Listed;
     impl SourceTexts<'static> for Listed {
         fn read(&self, krate: usize, path: &str) -> Option<&'static str> {
-            [("/user/lib.rs", USER), ("/macros/lib.rs", DECLARED)].get(krate).filter(|(p, _)| *p == path).map(|(_, t)| *t)
+            [("/user/lib.rs", USER), ("/macros/lib.rs", DECLARED)]
+                .get(krate)
+                .filter(|(p, _)| *p == path)
+                .map(|(_, t)| *t)
         }
         fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
             (krate == 1).then_some(RUNNER)
         }
-        fn proc_exports(&self, krate: usize) -> Result<Option<&'static [ProcExport<'static>]>, &'static str> {
+        fn proc_exports(
+            &self,
+            krate: usize,
+        ) -> Result<Option<&'static [ProcExport<'static>]>, &'static str> {
             Ok((krate == 1).then_some(&LIST[..]))
         }
     }
     static LISTED: Listed = Listed;
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let crates = [
+        input("user", "/user/lib.rs", &[("macros", 1)]),
+        CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) },
+    ];
     let names = resolved(&crates, &LISTED);
     let at = |krate: usize, ns: Namespace, segments: &'static [&'static str]| {
         names.item_at(names.root(krate), ns, Written { kind: PathKind::Plain, segments })
     };
-    let derive = at(1, Namespace::Macros, &["DerSequence"]).unwrap_or_else(|e| panic!("the module's derive: {e}; notes {:?}", names.notes(1)));
+    let derive = at(1, Namespace::Macros, &["DerSequence"])
+        .unwrap_or_else(|e| panic!("the module's derive: {e}; notes {:?}", names.notes(1)));
     assert_eq!(derive.def.kind, DefKind::Macro(crate::MacroShapes::DERIVE));
     // The list is the whole truth: a text attribute the module does not list declares nothing.
-    assert!(at(1, Namespace::Macros, &["only_in_text"]).is_err(), "only the module's list is declared");
-    let imported = at(0, Namespace::Macros, &["DerSequence"]).unwrap_or_else(|e| panic!("`use macros::DerSequence`: {e}; notes {:?}", names.notes(0)));
+    assert!(
+        at(1, Namespace::Macros, &["only_in_text"]).is_err(),
+        "only the module's list is declared"
+    );
+    let imported = at(0, Namespace::Macros, &["DerSequence"])
+        .unwrap_or_else(|e| panic!("`use macros::DerSequence`: {e}; notes {:?}", names.notes(0)));
     assert_eq!(imported.krate, 1);
 }
 
 #[test]
 fn proc_macro_attributes_read_as_the_reference_says() {
     use crate::task::ProcAttr;
-    let derive = ProcAttr::read("proc_macro_derive(Serialize, attributes(serde, r#as))").expect("a derive");
+    let derive =
+        ProcAttr::read("proc_macro_derive(Serialize, attributes(serde, r#as))").expect("a derive");
     assert_eq!((derive.kind, derive.derive), (ProcKind::Derive, Some("Serialize")));
     assert!(ProcAttr::helper_names(derive.helpers).eq(["serde", "as"]));
     let bare = ProcAttr::read("proc_macro_derive(Plain)").expect("a derive");
     assert_eq!(ProcAttr::helper_names(bare.helpers).count(), 0);
     assert_eq!(ProcAttr::read("proc_macro_attribute").map(|it| it.kind), Some(ProcKind::Attr));
     assert_eq!(ProcAttr::read("proc_macro").map(|it| it.kind), Some(ProcKind::FnLike));
-    assert_eq!(ProcAttr::read("proc_macro_derive()"), None, "a derive with no name exports nothing");
+    assert_eq!(
+        ProcAttr::read("proc_macro_derive()"),
+        None,
+        "a derive with no name exports nothing"
+    );
 }
 
 /// Without a runner for its crate, a proc macro still resolves and each call reports the missing runner.
@@ -254,15 +321,24 @@ fn a_proc_macro_without_a_runner_resolves_and_is_not_run() {
     let user = names.krate(0);
     assert!(user.tables.impls.is_empty(), "nothing derived without a runner");
     let notes = names.notes(0);
-    let mut without_runner: Vec<_> = notes.iter().filter_map(|note| match note {
-        NamesNote::Expand { note: ExpandNote::ProcModule { macro_name, why: ProcUnusable::NoRunner }, .. } => Some(*macro_name),
-        _ => None,
-    }).collect();
+    let mut without_runner: Vec<_> = notes
+        .iter()
+        .filter_map(|note| match note {
+            NamesNote::Expand {
+                note: ExpandNote::ProcModule { macro_name, why: ProcUnusable::NoRunner },
+                ..
+            } => Some(*macro_name),
+            _ => None,
+        })
+        .collect();
     without_runner.sort_unstable();
     assert_eq!(without_runner, ["Show", "make", "replace", "sol"], "each call is noted: {notes:?}");
     let errors = &user.done.get(&names.root(0)).expect("the root is done").scope.errors;
     assert!(
-        !errors.iter().any(|e| matches!(e, crate::ScopeError::Macro { why: crate::Unresolved::NotFound, .. })),
+        !errors.iter().any(|e| matches!(
+            e,
+            crate::ScopeError::Macro { why: crate::Unresolved::NotFound, .. }
+        )),
         "every proc-macro path resolves: {errors:?}"
     );
 }
@@ -303,11 +379,20 @@ pub fn own() {}
         fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
             (krate == 1).then_some(RUNNER)
         }
-        fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+        fn run_proc_macro(
+            &self,
+            _: usize,
+            def: &MacroDefinition,
+            call: ProcCall<'_>,
+        ) -> Result<Produced, HostError> {
             let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
-            let has_ident = |needle: &str| (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle);
+            let has_ident = |needle: &str| {
+                (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle)
+            };
             let text = match (call.kind, def.proc_name()) {
-                (ProcKind::Attr, Some("versioned_link")) if has_ident("versioned_libunwind_nested") => {
+                (ProcKind::Attr, Some("versioned_link"))
+                    if has_ident("versioned_libunwind_nested") =>
+                {
                     "#[link_name = \"versioned_libunwind_nested_50_0_1\"] fn versioned_libunwind_nested();"
                 }
                 (ProcKind::Attr, Some("versioned_link")) => {
@@ -319,13 +404,16 @@ pub fn own() {}
         }
     }
 
-    static RUNNER_FILES: VersionedRunner = VersionedRunner(&[&[("/user/lib.rs", USER_SRC)], &[("/macros/lib.rs", PM)]]);
+    static RUNNER_FILES: VersionedRunner =
+        VersionedRunner(&[&[("/user/lib.rs", USER_SRC)], &[("/macros/lib.rs", PM)]]);
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let inputs = [
-        input("user", "/user/lib.rs", &[("macros", 1)]),
-        CrateInput { implicit, ..macros },
-    ];
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let inputs =
+        [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..macros }];
     let names = resolved(&inputs, &RUNNER_FILES);
     let user = names.krate(0);
     assert!(names.notes(0).is_empty(), "unexpected notes: {:?}", names.notes(0));
@@ -363,7 +451,11 @@ pub fn own() {}
                 found_foreign = Some(row.foreign);
             }
         }
-        assert_eq!(found_foreign, Some(Some("C")), "`ItemRow::foreign` for `{target}` must record `Some(\"C\")`");
+        assert_eq!(
+            found_foreign,
+            Some(Some("C")),
+            "`ItemRow::foreign` for `{target}` must record `Some(\"C\")`"
+        );
     }
 }
 
@@ -383,7 +475,8 @@ fn helper() {
     let _ = Local;
 }
 ";
-    static LIST: [ProcExport<'static>; 1] = [ProcExport { kind: ProcKind::Derive, name: "Template", helpers: "template" }];
+    static LIST: [ProcExport<'static>; 1] =
+        [ProcExport { kind: ProcKind::Derive, name: "Template", helpers: "template" }];
 
     struct BodiesPar;
     impl Par for BodiesPar {
@@ -403,7 +496,10 @@ fn helper() {
         fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
             (krate == 0).then_some(RUNNER)
         }
-        fn proc_exports(&self, krate: usize) -> Result<Option<&'static [ProcExport<'static>]>, &'static str> {
+        fn proc_exports(
+            &self,
+            krate: usize,
+        ) -> Result<Option<&'static [ProcExport<'static>]>, &'static str> {
             Ok((krate == 0).then_some(&LIST[..]))
         }
     }
@@ -416,20 +512,24 @@ fn helper() {
         fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
             (krate == 0).then_some(RUNNER)
         }
-        fn proc_exports(&self, krate: usize) -> Result<Option<&'static [ProcExport<'static>]>, &'static str> {
-            if krate == 0 {
-                Err("missing proc-macro module")
-            } else {
-                Ok(None)
-            }
+        fn proc_exports(
+            &self,
+            krate: usize,
+        ) -> Result<Option<&'static [ProcExport<'static>]>, &'static str> {
+            if krate == 0 { Err("missing proc-macro module") } else { Ok(None) }
         }
     }
 
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
     let pm = CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) };
     let bump = crate::tests::retained();
     let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None };
-    let names = resolve_crates(&[pm], sysroot, &LoadedSources, &BodiesPar, bump).expect("crate solve with loaded exports");
+    let names = resolve_crates(&[pm], sysroot, &LoadedSources, &BodiesPar, bump)
+        .expect("crate solve with loaded exports");
     let c = names.krate(0);
     let body = *c.bodies.first().expect("helper() must be held under BlockScopes::Bodies");
     let deps = BodyDeps::of_names(&names, 0);

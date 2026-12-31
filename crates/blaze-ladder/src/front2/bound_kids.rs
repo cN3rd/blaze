@@ -31,7 +31,11 @@ use super::types::Why;
 /// lifetime and a const argument are passed over (each is lowered by `Builder::bound`). An
 /// associated const binding (`Tr<N = 3>`) and a qualified path as a bound's trait are refused
 /// by name. `false` when the bound is no path: the caller walks it as a type, as before.
-pub(super) fn bound_path_kids(v: &ZirBodyView<'_>, ty: lf::TypeId, out: &mut impl Extend<lf::TypeId>) -> Result<bool, Why> {
+pub(super) fn bound_path_kids(
+    v: &ZirBodyView<'_>,
+    ty: lf::TypeId,
+    out: &mut impl Extend<lf::TypeId>,
+) -> Result<bool, Why> {
     let lf::TypeRef::Path(p) = v.ty(ty)? else { return Ok(false) };
     let r = v.site(v.type_range(ty)?)?;
     let segments = v.segments(v.path(p)?)?;
@@ -40,7 +44,10 @@ pub(super) fn bound_path_kids(v: &ZirBodyView<'_>, ty: lf::TypeId, out: &mut imp
         for &n in segments {
             let s = lf::Segment::decode(n)?;
             if s.kind == lf::SegKind::Anchor {
-                return Err(Why::Unsupported("a qualified path as an `impl Trait` bound's trait (`impl <T as Tr>::X`)", r));
+                return Err(Why::Unsupported(
+                    "a qualified path as an `impl Trait` bound's trait (`impl <T as Tr>::X`)",
+                    r,
+                ));
             }
             if !s.has_args {
                 continue;
@@ -48,11 +55,22 @@ pub(super) fn bound_path_kids(v: &ZirBodyView<'_>, ty: lf::TypeId, out: &mut imp
             for &a in v.rows(s.args)? {
                 match lf::GenericArg::decode(a)? {
                     lf::GenericArg::Type(t) if pass == 0 => out.extend([t]),
-                    lf::GenericArg::AssocType { ty: bound_ty, .. } if pass == 1 && !s.parenthesized => out.extend([bound_ty]),
-                    lf::GenericArg::AssocConst { .. } => {
-                        return Err(Why::Unsupported("an associated const binding in a bound (`Tr<N = 3>`)", r));
+                    lf::GenericArg::AssocType { ty: bound_ty, .. }
+                        if pass == 1 && !s.parenthesized =>
+                    {
+                        out.extend([bound_ty])
                     }
-                    lf::GenericArg::Type(_) | lf::GenericArg::AssocType { .. } | lf::GenericArg::Lifetime(_) | lf::GenericArg::Const(_) | lf::GenericArg::AssocBound { .. } => {}
+                    lf::GenericArg::AssocConst { .. } => {
+                        return Err(Why::Unsupported(
+                            "an associated const binding in a bound (`Tr<N = 3>`)",
+                            r,
+                        ));
+                    }
+                    lf::GenericArg::Type(_)
+                    | lf::GenericArg::AssocType { .. }
+                    | lf::GenericArg::Lifetime(_)
+                    | lf::GenericArg::Const(_)
+                    | lf::GenericArg::AssocBound { .. } => {}
                 }
             }
         }

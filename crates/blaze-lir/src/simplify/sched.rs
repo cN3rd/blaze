@@ -17,7 +17,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
@@ -50,7 +49,9 @@ pub struct SchedOutput {
 }
 
 #[inline]
-fn is_schedulable_pure(op: Op, flags: Flags) -> bool { op.properties().schedulable && op.info().flags.meanings_only(flags).0 == 0 }
+fn is_schedulable_pure(op: Op, flags: Flags) -> bool {
+    op.properties().schedulable && op.info().flags.meanings_only(flags).0 == 0
+}
 
 /// High-pressure threshold for intra-segment live values.
 /// Leaves headroom for outer-loop live-through values so total live GPRs stay <= 25 on AArch64.
@@ -176,10 +177,7 @@ struct CfgLiveness {
     live_out: crate::GuardedVec<u64>,
 }
 
-fn compute_cfg_liveness(
-    view: &View<'_>,
-) -> Option<CfgLiveness> {
-
+fn compute_cfg_liveness(view: &View<'_>) -> Option<CfgLiveness> {
     let blocks = view.blocks();
     let len = view.len();
     let words = crate::arith::ceil_div_usize(len, 64);
@@ -799,20 +797,10 @@ struct Replacements {
 
 impl Replacements {
     fn new() -> Self {
-
-
-        Self {
-            seen: Set::with_hasher(FixedState::default()),
-            edges: super::scratch_vec(0),
-        }
+        Self { seen: Set::with_hasher(FixedState::default()), edges: super::scratch_vec(0) }
     }
 
-    fn record(
-        &mut self,
-        node: usize,
-        param: usize,
-        head: &mut [usize],
-    ) -> bool {
+    fn record(&mut self, node: usize, param: usize, head: &mut [usize]) -> bool {
         if !self.seen.insert((node, param)) {
             return false;
         }
@@ -859,8 +847,6 @@ fn collect_global_loop_reps<'id>(
     view: &View<'_>,
     func_inst: &mut FuncInstSoa<'id>,
 ) -> crate::GuardedVec<RepEdge> {
-
-
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 {
@@ -955,8 +941,7 @@ fn collect_global_loop_reps<'id>(
                     continue;
                 }
                 set_flag8(func_flags, param_vi, FUNC_LOOP_REPLACED_PARAM, true);
-                let root_vi =
-                    record_rep_with_converts(view, arg_vi, param_vi, head, &mut reps);
+                let root_vi = record_rep_with_converts(view, arg_vi, param_vi, head, &mut reps);
                 if view.op(root_vi) == Op::Param
                     && (root_vi < target_params.start || root_vi >= target_params.end)
                     && seen_pairs.len() < MAX_PARAM_PAIRS
@@ -1028,13 +1013,8 @@ fn collect_global_loop_reps<'id>(
                         if arg_vi >= len || arg_vi == loop_param_vi || arg_vi == merge_param_vi {
                             continue;
                         }
-                        let root_vi = record_rep_with_converts(
-                            view,
-                            arg_vi,
-                            loop_param_vi,
-                            head,
-                            &mut reps,
-                        );
+                        let root_vi =
+                            record_rep_with_converts(view, arg_vi, loop_param_vi, head, &mut reps);
                         if view.op(root_vi) == Op::Param && seen_pairs.len() < MAX_PARAM_PAIRS {
                             let root_blk = block_of_inst(view, root_vi);
                             let root_rpo = at_u32(rpo_pos, root_blk);
@@ -1059,10 +1039,7 @@ fn collect_global_loop_reps<'id>(
 
 /// Schedules pure instruction segments inside every basic block using register-pressure-aware
 /// critical-path list scheduling.
-pub fn schedule_dag(
-    view: View<'_>,
-) -> Result<SchedOutput, SimplifyError> {
-
+pub fn schedule_dag(view: View<'_>) -> Result<SchedOutput, SimplifyError> {
     // Both Opt and Opt-LTO enter here. Opt takes the result only if the order
     // changed, including operand reordering that needs no further list moves.
     let chains = super::reassoc::try_reassociate(view)?;
@@ -1147,8 +1124,7 @@ pub fn schedule_dag(
             // Whole-function loop-carried block-parameter replacement edges (computed once per function,
             // O(V + E)) so multi-block loop bodies defer exit-only replacements even when the back-edge
             // lives in a later latch block and an earlier exit block also reads the replaced parameter.
-            let global_rep_edges =
-                collect_global_loop_reps(&view, &mut func_inst);
+            let global_rep_edges = collect_global_loop_reps(&view, &mut func_inst);
             if !global_rep_edges.is_empty() {
                 has_loop = true;
             }
@@ -1689,9 +1665,7 @@ pub fn schedule_dag(
                                                         );
                                                     }
                                                     node = prev;
-                                                    if !reps.record(
-                                                        node, param_vi, rep_head
-                                                    ) {
+                                                    if !reps.record(node, param_vi, rep_head) {
                                                         break;
                                                     }
                                                     continue;
@@ -2133,7 +2107,6 @@ mod tests {
         verify,
     };
 
-
     #[test]
     fn schedule_dag_interleaves_independent_mul_chains_and_matches_eval() {
         let mut b = Builder::<Full>::new(64);
@@ -2172,14 +2145,10 @@ mod tests {
         );
 
         let args = [Val::Int(7), Val::Int(13), Val::Int(19), Val::Int(23)];
-        let Outcome::Returned(r0) =
-            must_ok(eval::run_in(func.view(), &args, 1000))
-        else {
+        let Outcome::Returned(r0) = must_ok(eval::run_in(func.view(), &args, 1000)) else {
             panic!()
         };
-        let Outcome::Returned(r1) =
-            must_ok(eval::run_in(sched.func.view(), &args, 1000))
-        else {
+        let Outcome::Returned(r1) = must_ok(eval::run_in(sched.func.view(), &args, 1000)) else {
             panic!()
         };
         assert_eq!(r0, r1);
@@ -2188,7 +2157,6 @@ mod tests {
     fn operand_uses(
         view: &View<'_>,
     ) -> (crate::GuardedVec<u32>, crate::GuardedVec<crate::GuardedVec<usize>>) {
-
         let len = view.len();
         let mut rem_uses = crate::simplify::scratch_filled(len, 0u32);
         let mut inst_ops = crate::simplify::scratch_vec(len);
@@ -2320,14 +2288,10 @@ mod tests {
 
         let args =
             [Val::Int(3), Val::Int(5), Val::Int(7), Val::Int(11), Val::Int(13), Val::Int(17)];
-        let Outcome::Returned(r0) =
-            must_ok(eval::run_in(func.view(), &args, 1000))
-        else {
+        let Outcome::Returned(r0) = must_ok(eval::run_in(func.view(), &args, 1000)) else {
             panic!()
         };
-        let Outcome::Returned(r1) =
-            must_ok(eval::run_in(sched.func.view(), &args, 1000))
-        else {
+        let Outcome::Returned(r1) = must_ok(eval::run_in(sched.func.view(), &args, 1000)) else {
             panic!()
         };
         assert_eq!(r0, r1);
@@ -2406,14 +2370,10 @@ mod tests {
             Val::Int(19),
             Val::Int(23),
         ];
-        let Outcome::Returned(r0) =
-            must_ok(eval::run_in(func.view(), &args, 1000))
-        else {
+        let Outcome::Returned(r0) = must_ok(eval::run_in(func.view(), &args, 1000)) else {
             panic!()
         };
-        let Outcome::Returned(r1) =
-            must_ok(eval::run_in(sched.func.view(), &args, 1000))
-        else {
+        let Outcome::Returned(r1) = must_ok(eval::run_in(sched.func.view(), &args, 1000)) else {
             panic!()
         };
         assert_eq!(r0, r1);
@@ -2504,16 +2464,10 @@ mod tests {
         for &(nv, st, mk) in &[(1u64, 0u64, 0xffu64), (5, 2, 0x3), (12, 7, 0x5)] {
             let args =
                 [Val::Int(u128::from(nv)), Val::Int(u128::from(st)), Val::Int(u128::from(mk))];
-            let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
-            else {
+            let Outcome::Returned(r0) = must_ok(eval::run_in(func.view(), &args, 10_000)) else {
                 panic!()
             };
-            let Outcome::Returned(r1) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
-                panic!()
-            };
+            let Outcome::Returned(r1) = must_ok(eval::run_in(sv, &args, 10_000)) else { panic!() };
             assert_eq!(r0, r1, "backedge load schedule mismatch on ({nv}, {st}, {mk})");
         }
 
@@ -2671,14 +2625,11 @@ mod tests {
         for &rc_v in &[0u64, 1, 2, 3] {
             let args =
                 [Val::Int(4), Val::Int(u128::from(rc_v)), Val::Int(11), Val::Int(29), Val::Int(47)];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(r_before, r_after, "edge-only select deferral mismatch on rc={rc_v}");
@@ -2792,14 +2743,11 @@ mod tests {
         for &rc_v in &[0u64, 1, 2, 3] {
             let args =
                 [Val::Int(4), Val::Int(u128::from(rc_v)), Val::Int(11), Val::Int(29), Val::Int(47)];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(r_before, r_after, "cold-bail select deferral mismatch on rc={rc_v}");
@@ -2897,16 +2845,10 @@ mod tests {
                 Val::Int(u128::from(mk)),
                 Val::Int(u128::from(xv)),
             ];
-            let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func2.view(), &args, 10_000))
-            else {
+            let Outcome::Returned(r0) = must_ok(eval::run_in(func2.view(), &args, 10_000)) else {
                 panic!()
             };
-            let Outcome::Returned(r1) =
-                must_ok(eval::run_in(sv2, &args, 10_000))
-            else {
-                panic!()
-            };
+            let Outcome::Returned(r1) = must_ok(eval::run_in(sv2, &args, 10_000)) else { panic!() };
             assert_eq!(r0, r1, "post-kill load hoist mismatch on ({nv}, {stv}, {mk}, {xv})");
         }
     }
@@ -3035,14 +2977,11 @@ mod tests {
                 Val::Int(29),
                 Val::Int(u128::from(r2_v)),
             ];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(
@@ -3132,16 +3071,10 @@ mod tests {
         for &(nv, stv, mk) in &[(3u64, 15u64, 0xfu64), (0, 15, 0xf), (3, 0, 0xf)] {
             let args =
                 [Val::Int(u128::from(nv)), Val::Int(u128::from(stv)), Val::Int(u128::from(mk))];
-            let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func2.view(), &args, 10_000))
-            else {
+            let Outcome::Returned(r0) = must_ok(eval::run_in(func2.view(), &args, 10_000)) else {
                 panic!()
             };
-            let Outcome::Returned(r1) =
-                must_ok(eval::run_in(sv2, &args, 10_000))
-            else {
-                panic!()
-            };
+            let Outcome::Returned(r1) = must_ok(eval::run_in(sv2, &args, 10_000)) else { panic!() };
             assert_eq!(
                 r0, r1,
                 "multiblock load->zext deferral mismatch on (n={nv}, st={stv}, mk={mk})"
@@ -3306,14 +3239,11 @@ mod tests {
                 Val::Int(29),
                 Val::Int(47),
             ];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(
@@ -3475,14 +3405,11 @@ mod tests {
 
         for &(nv, sv_in) in &[(1u64, 7u64), (3, 19), (5, 41)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(sv_in))];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(
@@ -3679,14 +3606,11 @@ mod tests {
                 Val::Int(u128::from(seed_v)),
                 Val::Int(u128::from(bits_v)),
             ];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(
@@ -3939,14 +3863,11 @@ mod tests {
                 Val::Int(u128::from(seed_v)),
                 Val::Int(u128::from(bits_v)),
             ];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(
@@ -4082,16 +4003,10 @@ mod tests {
 
         for &(sv_in, ex_in) in &[(0u64, 0u64), (7, 13), (0xdead_beef, 0xcafe_babe)] {
             let args = [Val::Int(u128::from(sv_in)), Val::Int(u128::from(ex_in))];
-            let Outcome::Returned(r0) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
-            else {
+            let Outcome::Returned(r0) = must_ok(eval::run_in(func.view(), &args, 10_000)) else {
                 panic!()
             };
-            let Outcome::Returned(r1) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
-                panic!()
-            };
+            let Outcome::Returned(r1) = must_ok(eval::run_in(sv, &args, 10_000)) else { panic!() };
             assert_eq!(r0, r1, "xxh64 IV ptr_add schedule mismatch on ({sv_in:#x}, {ex_in:#x})");
         }
     }
@@ -4269,14 +4184,11 @@ mod tests {
 
         for &(nv, seed_v) in &[(1u64, 7u64), (3, 0x1234_5678), (5, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(
@@ -4507,14 +4419,11 @@ mod tests {
 
         for &(nv, seed_v) in &[(1u64, 7u64), (3, 0x1234_5678), (5, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(
@@ -4668,16 +4577,10 @@ mod tests {
         );
 
         let args = [Val::Int(12), Val::Int(10), Val::Int(20), Val::Int(30)];
-        let Outcome::Returned(r_before) =
-            must_ok(eval::run_in(func.view(), &args, 10_000))
-        else {
+        let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000)) else {
             panic!()
         };
-        let Outcome::Returned(r_after) =
-            must_ok(eval::run_in(sv, &args, 10_000))
-        else {
-            panic!()
-        };
+        let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else { panic!() };
         assert_eq!(r_before, r_after);
     }
 
@@ -4885,14 +4788,11 @@ mod tests {
 
         for &(nv, seed_v) in &[(1u64, 7u64), (3, 0x1234_5678), (5, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func_25.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func_25.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv_25, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv_25, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(
@@ -5150,14 +5050,11 @@ mod tests {
 
         for &(nv, seed_v) in &[(1u64, 7u64), (4, 0x1234_5678), (7, 0xdead_beef)] {
             let args = [Val::Int(u128::from(nv)), Val::Int(u128::from(seed_v))];
-            let Outcome::Returned(r_before) =
-                must_ok(eval::run_in(func.view(), &args, 10_000))
+            let Outcome::Returned(r_before) = must_ok(eval::run_in(func.view(), &args, 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(r_after) =
-                must_ok(eval::run_in(sv, &args, 10_000))
-            else {
+            let Outcome::Returned(r_after) = must_ok(eval::run_in(sv, &args, 10_000)) else {
                 panic!()
             };
             assert_eq!(

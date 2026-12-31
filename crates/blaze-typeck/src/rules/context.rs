@@ -204,19 +204,36 @@ pub struct ResolvedContextArg {
 pub enum ContextDiagKind {
     Allocation(crate::AllocationCause),
     /// Callee required a context type not present (or lacking `&mut`) in the lexical [`ContextEnv`].
-    MissingContext { required: Ty, param_name: Option<Name> },
+    MissingContext {
+        required: Ty,
+        param_name: Option<Name>,
+    },
     /// Multiple bindings in the innermost matching lexical frame matched `ty` ambiguously.
-    AmbiguousBinding { ty: Ty },
+    AmbiguousBinding {
+        ty: Ty,
+    },
     /// Duplicate context type in the same `using` clause or `with(...)` header.
-    DuplicateContext { ty: Ty },
+    DuplicateContext {
+        ty: Ty,
+    },
     /// Simultaneous conflicting `&mut` borrow of the same context binding at a call site or `with`.
-    MutAliasing { ty: Ty, binding_id: Option<BindingId> },
+    MutAliasing {
+        ty: Ty,
+        binding_id: Option<BindingId>,
+    },
     /// A non-escaping lexical context value attempted to escape its defining scope.
-    EscapesScope { ty: Ty },
+    EscapesScope {
+        ty: Ty,
+    },
     /// Lexical `with(...)` nesting exceeded `MAX_SCOPE_DEPTH` (Rule 18).
-    ScopeDepthExceeded { limit: usize },
+    ScopeDepthExceeded {
+        limit: usize,
+    },
     /// Callee `using` clause exceeded `MAX_CONTEXT_PARAMS` (Rule 18).
-    TooManyContextParams { count: usize, limit: usize },
+    TooManyContextParams {
+        count: usize,
+        limit: usize,
+    },
 }
 
 impl ContextDiagKind {
@@ -333,11 +350,7 @@ pub struct ContextEnv {
 impl ContextEnv {
     /// Creates an empty lexical context environment for function `owner`.
     pub fn new_in(owner: ItemKey) -> Self {
-        Self {
-            owner,
-            scope: ContextScope::new(),
-            origins: Vec::new(),
-        }
+        Self { owner, scope: ContextScope::new(), origins: Vec::new() }
     }
 
     /// Creates a lexical context environment seeded with `owner`'s declared `using` parameters
@@ -351,7 +364,10 @@ impl ContextEnv {
             return Err(ContextDiagnostic {
                 at: decl_expr,
                 callee: Some(owner),
-                kind: ContextDiagKind::TooManyContextParams { count: using_params.len(), limit: MAX_CONTEXT_PARAMS },
+                kind: ContextDiagKind::TooManyContextParams {
+                    count: using_params.len(),
+                    limit: MAX_CONTEXT_PARAMS,
+                },
             });
         }
         let mut raw_params = alloc::vec::Vec::<ContextParam>::new();
@@ -407,7 +423,7 @@ impl ContextEnv {
     pub fn bind_in_current_frame(
         &mut self,
         with_expr: ExprId,
-        binding: WithBinding
+        binding: WithBinding,
     ) -> Result<BindingId, ContextDiagnostic> {
         let allocation = |cause: crate::AllocationCause| ContextDiagnostic {
             at: with_expr,
@@ -415,7 +431,9 @@ impl ContextEnv {
             kind: ContextDiagKind::Allocation(cause.into()),
         };
         // Reserve before bind publishes the next monotonically increasing ID.
-        ({ self.origins.try_reserve(1) }).map_err(crate::AllocationCause::from).map_err(allocation)?;
+        ({ self.origins.try_reserve(1) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(allocation)?;
         let id = self.scope.bind(binding.to_context_param()).map_err(|err| ContextDiagnostic {
             at: with_expr,
             callee: None,
@@ -434,13 +452,12 @@ impl ContextEnv {
         callee: Option<ItemKey>,
         req: ContextReq,
     ) -> Result<(BindingId, ContextBindingOrigin, u32, ContextCoercion), ContextDiagnostic> {
-        let resolved = self.scope.resolve(req.to_context_param()).map_err(|err| {
-            ContextDiagnostic {
+        let resolved =
+            self.scope.resolve(req.to_context_param()).map_err(|err| ContextDiagnostic {
                 at,
                 callee,
                 kind: ContextDiagKind::from_context_error(err, req.name),
-            }
-        })?;
+            })?;
         let origin = self.origin_of(resolved.binding.id).ok_or(ContextDiagnostic {
             at,
             callee,
@@ -549,7 +566,10 @@ pub fn resolve_call_contexts(
         return Err(ContextDiagnostic {
             at: call_expr,
             callee: Some(callee),
-            kind: ContextDiagKind::TooManyContextParams { count: callee_using.len(), limit: MAX_CONTEXT_PARAMS },
+            kind: ContextDiagKind::TooManyContextParams {
+                count: callee_using.len(),
+                limit: MAX_CONTEXT_PARAMS,
+            },
         });
     }
     // 1. Check for duplicate requirements in `callee_using`, distinguishing `&mut` aliasing from
@@ -573,13 +593,12 @@ pub fn resolve_call_contexts(
     for &req in callee_using {
         raw_params.push(req.to_context_param());
     }
-    let clause = ContextClause::from_params_in(raw_params.as_slice()).map_err(|err| {
-        ContextDiagnostic {
+    let clause =
+        ContextClause::from_params_in(raw_params.as_slice()).map_err(|err| ContextDiagnostic {
             at: call_expr,
             callee: Some(callee),
             kind: ContextDiagKind::from_context_error(err, None),
-        }
-    })?;
+        })?;
     // The ABI planner requires the combined parameter count to fit its u32 slot IDs.
     let available = (u32::MAX - explicit_arg_count) as usize;
     if clause.len() > available {
@@ -618,26 +637,18 @@ pub fn resolve_call_contexts(
                 return Err(ContextDiagnostic {
                     at: call_expr,
                     callee: Some(callee),
-                    kind: ContextDiagKind::MutAliasing {
-                        ty: req_ty,
-                        binding_id: Some(binding_id),
-                    },
+                    kind: ContextDiagKind::MutAliasing { ty: req_ty, binding_id: Some(binding_id) },
                 });
             }
         }
 
         // Check conflict with any explicit call argument borrowing the same active binding.
         for &eb in explicit_borrows {
-            if eb.binding_id == binding_id
-                && (matches!(eb.mutbl, Mutbl::Mut) || req.is_mut())
-            {
+            if eb.binding_id == binding_id && (matches!(eb.mutbl, Mutbl::Mut) || req.is_mut()) {
                 return Err(ContextDiagnostic {
                     at: call_expr,
                     callee: Some(callee),
-                    kind: ContextDiagKind::MutAliasing {
-                        ty: req_ty,
-                        binding_id: Some(binding_id),
-                    },
+                    kind: ContextDiagKind::MutAliasing { ty: req_ty, binding_id: Some(binding_id) },
                 });
             }
         }
@@ -714,7 +725,8 @@ mod tests {
                         1,
                         LoweringPosition::Leading,
                         &[],
-                    ).map(|v| v)?;
+                    )
+                    .map(|v| v)?;
                     assert_eq!(before.args.len(), 1);
                     assert_eq!(before.args[0].lexical_depth, 1);
 
@@ -731,7 +743,8 @@ mod tests {
                                 1,
                                 LoweringPosition::Leading,
                                 &[],
-                            ).map(|v| v)?;
+                            )
+                            .map(|v| v)?;
                             assert_eq!(res.args[0].lexical_depth, 2);
                             Ok(res.args[0].origin)
                         },
@@ -746,7 +759,8 @@ mod tests {
                         1,
                         LoweringPosition::Leading,
                         &[],
-                    ).map(|v| v)?;
+                    )
+                    .map(|v| v)?;
                     assert_eq!(after.args[0].lexical_depth, 1);
                     Ok((before.args[0].origin, inside, after.args[0].origin))
                 },
@@ -768,7 +782,6 @@ mod tests {
 
     #[test]
     fn implicit_call_site_threading_across_three_call_depths() {
-
         let fn_top = ItemKey(1);
         let fn_mid = ItemKey(2);
         let fn_helper = ItemKey(3);
@@ -802,7 +815,8 @@ mod tests {
                         1,
                         LoweringPosition::Leading,
                         &[],
-                    ).map(|v| v)
+                    )
+                    .map(|v| v)
                 },
             ),
             "depth 1: top -> mid",
@@ -816,7 +830,8 @@ mod tests {
 
         // Depth 2 (`fn mid using cx, alloc, clock`): calls `helper(x)` (subset: `cx`, `alloc`).
         let mid_env = expect_ok(
-            ContextEnv::from_fn_using_in(fn_mid, ExprId(20), &[req_cx, req_alloc, req_clock]).map(|v| v),
+            ContextEnv::from_fn_using_in(fn_mid, ExprId(20), &[req_cx, req_alloc, req_clock])
+                .map(|v| v),
             "mid env",
         );
         let mid_call_helper = expect_ok(
@@ -828,7 +843,8 @@ mod tests {
                 1,
                 LoweringPosition::Leading,
                 &[],
-            ).map(|v| v),
+            )
+            .map(|v| v),
             "depth 2: mid -> helper",
         );
         assert_eq!(mid_call_helper.args.len(), 2);
@@ -855,7 +871,8 @@ mod tests {
                 0,
                 LoweringPosition::Leading,
                 &[],
-            ).map(|v| v),
+            )
+            .map(|v| v),
             "depth 3: helper -> leaf",
         );
         assert_eq!(helper_call_leaf.args.len(), 1);
@@ -880,7 +897,8 @@ mod tests {
                 owner,
                 ExprId(1),
                 &[ContextReq::named(Name::of("cx"), cx_ty, Mutbl::Not)],
-            ).map(|v| v),
+            )
+            .map(|v| v),
             "env with only cx",
         );
 
@@ -892,7 +910,8 @@ mod tests {
             0,
             LoweringPosition::Leading,
             &[],
-        ).map(|v| v);
+        )
+        .map(|v| v);
         let failure = err.err();
         assert_eq!(
             failure,
@@ -919,7 +938,8 @@ mod tests {
                 owner,
                 ExprId(1),
                 &[ContextReq::named(state_name, state_ty, Mutbl::Mut)],
-            ).map(|v| v),
+            )
+            .map(|v| v),
             "env with &mut state",
         );
 
@@ -933,7 +953,8 @@ mod tests {
                 0,
                 LoweringPosition::Leading,
                 &[],
-            ).map(|v| v),
+            )
+            .map(|v| v),
             "single &mut borrow succeeds",
         );
         let state_binding = valid_mut.args[0].binding_id;
@@ -948,7 +969,8 @@ mod tests {
             1,
             LoweringPosition::Leading,
             &[ExplicitBorrow { binding_id: state_binding, mutbl: Mutbl::Mut }],
-        ).map(|v| v);
+        )
+        .map(|v| v);
         assert_eq!(
             explicit_and_implicit_mut.err(),
             Some(ContextDiagnostic {
@@ -970,7 +992,8 @@ mod tests {
             1,
             LoweringPosition::Leading,
             &[ExplicitBorrow { binding_id: state_binding, mutbl: Mutbl::Not }],
-        ).map(|v| v);
+        )
+        .map(|v| v);
         assert_eq!(
             explicit_shared_implicit_mut.err(),
             Some(ContextDiagnostic {
@@ -992,7 +1015,8 @@ mod tests {
             0,
             LoweringPosition::Leading,
             &[],
-        ).map(|v| v);
+        )
+        .map(|v| v);
         assert_eq!(
             dup_mut_req.err(),
             Some(ContextDiagnostic {
@@ -1012,7 +1036,8 @@ mod tests {
                 1,
                 LoweringPosition::Leading,
                 &[ExplicitBorrow { binding_id: state_binding, mutbl: Mutbl::Not }],
-            ).map(|v| v),
+            )
+            .map(|v| v),
             "dual shared reborrow succeeds",
         );
         assert_eq!(shared_reborrow.args[0].coercion, ContextCoercion::ReborrowMutToShared);
@@ -1044,7 +1069,8 @@ mod tests {
                     0,
                     LoweringPosition::Leading,
                     &[],
-                ).map(|v| v)
+                )
+                .map(|v| v)
             },
         );
         assert_eq!(

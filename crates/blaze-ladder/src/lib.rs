@@ -11,9 +11,8 @@
 //! | [`place`] | every body behind its launcher slot in this process, outside symbols by `dlsym`, the entry called | blaze-run's `Parent` launching a child with lazy stubs |
 //! | `run` | the straight line: check, build, emit, place, call | the request machine's tasks |
 
-#![feature(allocator_ext, thread_local, )]
+#![feature(allocator_ext, thread_local)]
 #![feature(box_into_inner)]
-
 
 pub mod argv;
 pub mod body_ids;
@@ -28,7 +27,6 @@ mod fn_item_resolve;
 mod fn_shim;
 pub mod front2;
 pub mod front_words;
-mod sorted;
 pub mod hot_meta;
 pub mod library_set;
 pub mod native_links;
@@ -42,6 +40,7 @@ pub mod resolve;
 pub mod run;
 pub mod scope;
 pub mod seam;
+mod sorted;
 pub(crate) mod stub;
 pub mod symbols;
 pub mod tls_index;

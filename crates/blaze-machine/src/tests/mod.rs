@@ -72,12 +72,17 @@ impl Machine for HttpExchange {
                 request: TransportReq::Send { conn, offset: 0, len: req_len },
                 next: HttpExchange::Sending { conn, sent: 0, req_len, resp_target },
             },
-            HttpExchange::Sending { .. } | HttpExchange::Receiving { .. }
+            HttpExchange::Sending { .. }
+            | HttpExchange::Receiving { .. }
             | HttpExchange::Closing { .. } => unreachable!("start called on non-Init state"),
         }
     }
 
-    fn resume(self, answer: TransportAns, _cx: &mut ()) -> Turn<Self, Self::Req, Self::Out, Self::Err> {
+    fn resume(
+        self,
+        answer: TransportAns,
+        _cx: &mut (),
+    ) -> Turn<Self, Self::Req, Self::Out, Self::Err> {
         match (self, answer) {
             (
                 HttpExchange::Sending { conn, sent, req_len, resp_target },
@@ -86,7 +91,11 @@ impl Machine for HttpExchange {
                 let next_sent = sent.saturating_add(n);
                 if next_sent < req_len {
                     Turn::Ask {
-                        request: TransportReq::Send { conn, offset: next_sent, len: req_len - next_sent },
+                        request: TransportReq::Send {
+                            conn,
+                            offset: next_sent,
+                            len: req_len - next_sent,
+                        },
                         next: HttpExchange::Sending { conn, sent: next_sent, req_len, resp_target },
                     }
                 } else {
@@ -96,15 +105,10 @@ impl Machine for HttpExchange {
                     }
                 }
             }
-            (
-                HttpExchange::Sending { conn, .. },
-                TransportAns::Sent(Err(e)),
-            ) => {
-                Turn::Ask {
-                    request: TransportReq::Close { conn },
-                    next: HttpExchange::Closing { outcome: Err(e) },
-                }
-            }
+            (HttpExchange::Sending { conn, .. }, TransportAns::Sent(Err(e))) => Turn::Ask {
+                request: TransportReq::Close { conn },
+                next: HttpExchange::Closing { outcome: Err(e) },
+            },
             (
                 HttpExchange::Receiving { conn, got, resp_target },
                 TransportAns::RecvOrTimeout(RaceOutcome::First(Ok(n))),
@@ -125,21 +129,17 @@ impl Machine for HttpExchange {
             (
                 HttpExchange::Receiving { conn, .. },
                 TransportAns::RecvOrTimeout(RaceOutcome::First(Err(e))),
-            ) => {
-                Turn::Ask {
-                    request: TransportReq::Close { conn },
-                    next: HttpExchange::Closing { outcome: Err(e) },
-                }
-            }
+            ) => Turn::Ask {
+                request: TransportReq::Close { conn },
+                next: HttpExchange::Closing { outcome: Err(e) },
+            },
             (
                 HttpExchange::Receiving { conn, .. },
                 TransportAns::RecvOrTimeout(RaceOutcome::Second(())),
-            ) => {
-                Turn::Ask {
-                    request: TransportReq::Close { conn },
-                    next: HttpExchange::Closing { outcome: Err(NetErr::TimedOut) },
-                }
-            }
+            ) => Turn::Ask {
+                request: TransportReq::Close { conn },
+                next: HttpExchange::Closing { outcome: Err(NetErr::TimedOut) },
+            },
             (HttpExchange::Closing { outcome }, TransportAns::Closed(close_res)) => {
                 match (outcome, close_res) {
                     (Ok(n), Ok(())) => Turn::Done(n),
@@ -148,9 +148,15 @@ impl Machine for HttpExchange {
                 }
             }
             (HttpExchange::Init { .. }, _)
-            | (HttpExchange::Sending { .. }, TransportAns::RecvOrTimeout(_) | TransportAns::Closed(_))
+            | (
+                HttpExchange::Sending { .. },
+                TransportAns::RecvOrTimeout(_) | TransportAns::Closed(_),
+            )
             | (HttpExchange::Receiving { .. }, TransportAns::Sent(_) | TransportAns::Closed(_))
-            | (HttpExchange::Closing { .. }, TransportAns::Sent(_) | TransportAns::RecvOrTimeout(_)) => {
+            | (
+                HttpExchange::Closing { .. },
+                TransportAns::Sent(_) | TransportAns::RecvOrTimeout(_),
+            ) => {
                 unreachable!("answer always matches active waiting state")
             }
         }

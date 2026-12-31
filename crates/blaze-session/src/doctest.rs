@@ -16,12 +16,14 @@
 
 use core::fmt;
 
+pub(crate) use blaze_driver::doctest::{
+    contains_fn_main, is_error_code_token, preprocess_hidden_lines,
+};
 use blaze_driver::doctest::{
     contains_no_main_attr, contains_no_std_attr, is_closing_fence, parse_opening_fence,
     scan_block_comment, skip_quoted_string, skip_ws_lines, snippet_returns_result,
     split_crate_attrs, try_skip_char_literal, try_skip_raw_string,
 };
-pub(crate) use blaze_driver::doctest::{contains_fn_main, is_error_code_token, preprocess_hidden_lines};
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass};
 use blaze_run::plan::{Filter, Ignored};
@@ -30,9 +32,9 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::phases::Phases;
 use crate::test_args::TestArgs;
 use crate::{CheckDriver, CheckOpts, CliError, Flags, TestOpts};
-use crate::phases::Phases;
 
 /// Maximum number of source files walked for one library crate (Rule 18).
 const MAX_CRATE_FILES: usize = 1024;
@@ -164,10 +166,14 @@ pub(crate) fn lib_doctest_enabled(manifest_toml: &str) -> bool {
                         }
                         blaze_manifest::layout::Need::Listing(dir) => {
                             if dir.as_str() == "src" {
-                                let entries = [blaze_manifest::layout::Entry { name: "lib.rs", is_dir: false }];
+                                let entries = [blaze_manifest::layout::Entry {
+                                    name: "lib.rs",
+                                    is_dir: false,
+                                }];
                                 layout.listing(dir.as_str(), Some(&entries));
                             } else if dir.as_str().is_empty() {
-                                let entries = [blaze_manifest::layout::Entry { name: "src", is_dir: true }];
+                                let entries =
+                                    [blaze_manifest::layout::Entry { name: "src", is_dir: true }];
                                 layout.listing(dir.as_str(), Some(&entries));
                             } else {
                                 layout.listing(dir.as_str(), None);
@@ -222,7 +228,7 @@ fn collect_doc_blocks(source: &str) -> Vec<DocBlock> {
         if cur.as_ref().map_or(false, |(cur_inner, _)| *cur_inner != inner) {
             flush(cur, blocks);
         }
-        let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Vec::new() }) });
+        let (_, block) = cur.get_or_insert_with(|| (inner, DocBlock { lines: Vec::new() }));
         block.lines.push(DocLine { line: doc_line, source_at, text: str::to_owned(text) });
     };
 
@@ -276,7 +282,11 @@ fn collect_doc_blocks(source: &str) -> Vec<DocBlock> {
             let start_line = line;
             let (end_idx, end_line) = scan_block_comment(bytes, i, line);
             let raw = &source[i..end_idx];
-            if raw.len() >= 5 && raw.starts_with("/**") && !raw.starts_with("/***") && raw.ends_with("*/") {
+            if raw.len() >= 5
+                && raw.starts_with("/**")
+                && !raw.starts_with("/***")
+                && raw.ends_with("*/")
+            {
                 let inner_text = &raw[3..raw.len() - 2];
                 push_block_comment_lines(&mut cur, &mut blocks, false, start_line, i, inner_text);
             } else if raw.len() >= 5 && raw.starts_with("/*!") && raw.ends_with("*/") {
@@ -353,7 +363,7 @@ fn push_block_comment_lines(
             blocks.push(block);
         }
     }
-    let (_, block) = cur.get_or_insert_with(|| { (inner, DocBlock { lines: Vec::new() }) });
+    let (_, block) = cur.get_or_insert_with(|| (inner, DocBlock { lines: Vec::new() }));
     let mut line_no = start_line;
     for (idx, raw) in text.split('\n').enumerate() {
         let mut s = raw.strip_suffix('\r').unwrap_or(raw);
@@ -796,16 +806,25 @@ fn scan_external_mods<'s>(
 
     // Keep literals whole and discard trivia, so neither line breaks nor semicolons
     // inside a comment, string or #[path] can split a declaration.
-    u32::try_from(source.len()).map_err(|_| CliError::Text { what: "doctest module source exceeds 32-bit offsets" })?;
+    u32::try_from(source.len())
+        .map_err(|_| CliError::Text { what: "doctest module source exceeds 32-bit offsets" })?;
     let mut end = 0usize;
     let mut words = tokenize(source, FrontmatterAllowed::No)
         .filter_map(|token| {
             let start = end;
             end += usize::try_from(token.len).unwrap_or(usize::MAX);
-            if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
+            if matches!(
+                token.kind,
+                TokenKind::Whitespace
+                    | TokenKind::LineComment { .. }
+                    | TokenKind::BlockComment { .. }
+            ) {
                 return None;
             }
-            Some((&source[start..end], matches!(token.kind, TokenKind::Ident | TokenKind::RawIdent)))
+            Some((
+                &source[start..end],
+                matches!(token.kind, TokenKind::Ident | TokenKind::RawIdent),
+            ))
         })
         .peekable();
     let mut out = Vec::new();
@@ -878,14 +897,21 @@ fn scan_external_mods<'s>(
                     } else {
                         parse_quoted_string_literal(literal, 0, 1)
                     };
-                    let (path, _, _) = parsed.filter(|(_, end, _)| *end == literal.len())
-                        .ok_or_else(|| CliError::Text { what: "invalid doctest module path literal" })?;
+                    let (path, _, _) =
+                        parsed.filter(|(_, end, _)| *end == literal.len()).ok_or_else(|| {
+                            CliError::Text { what: "invalid doctest module path literal" }
+                        })?;
                     Some(join_rel(&path_base, path.as_str(), "")?)
                 } else {
                     None
                 };
                 if body == ";" {
-                    out.push(ExternalMod { name, dir: Arc::clone(&dir), explicit, conditional: conditional || cfg_pending });
+                    out.push(ExternalMod {
+                        name,
+                        dir: Arc::clone(&dir),
+                        explicit,
+                        conditional: conditional || cfg_pending,
+                    });
                 } else if body == "{" {
                     let next = match explicit {
                         Some(path) => path,
@@ -947,12 +973,19 @@ pub(crate) fn discover_lib_targets(
                         match need {
                             Need::Manifest(path) => {
                                 let mut bytes = std::vec::Vec::new();
-                                let text: Option<&str> = match crate::sweep::read_checkout_file(root, path.as_str(), &mut bytes) {
-                                    Ok(_) => Some(
-                                        core::str::from_utf8(bytes.as_slice())
-                                            .map_err(|_| CliError::Text { what: "a manifest is not UTF-8" })?,
-                                    ),
-                                    Err(crate::work::Unread::Fs(err)) if err.kind() == io::ErrorKind::NotFound => None,
+                                let text: Option<&str> = match crate::sweep::read_checkout_file(
+                                    root,
+                                    path.as_str(),
+                                    &mut bytes,
+                                ) {
+                                    Ok(_) => Some(core::str::from_utf8(bytes.as_slice()).map_err(
+                                        |_| CliError::Text { what: "a manifest is not UTF-8" },
+                                    )?),
+                                    Err(crate::work::Unread::Fs(err))
+                                        if err.kind() == io::ErrorKind::NotFound =>
+                                    {
+                                        None
+                                    }
                                     Err(err) => return Err(err.into()),
                                 };
                                 layout.manifest(path.as_str(), text).map_err(|e| refused(&e))?;
@@ -961,10 +994,17 @@ pub(crate) fn discover_lib_targets(
                                 let listing = crate::sweep::list_dir(root, dir.as_str())?;
                                 let entries = listing.as_ref().map(|listing| {
                                     let mut entries = Vec::with_capacity(listing.len());
-                                    entries.extend(listing.entries().map(|(name, is_dir)| Entry { name, is_dir }));
+                                    entries.extend(
+                                        listing
+                                            .entries()
+                                            .map(|(name, is_dir)| Entry { name, is_dir }),
+                                    );
                                     entries
                                 });
-                                layout.listing(dir.as_str(), entries.as_ref().map(|rows| rows.as_slice()));
+                                layout.listing(
+                                    dir.as_str(),
+                                    entries.as_ref().map(|rows| rows.as_slice()),
+                                );
                             }
                         }
                     }
@@ -1037,12 +1077,18 @@ pub(crate) fn collect_crate_sources(
             continue;
         }
         if results.len() >= MAX_CRATE_FILES {
-            return Err(CliError::Text { what: "doctest discovery exceeded 1024 source files in one library crate" });
+            return Err(CliError::Text {
+                what: "doctest discovery exceeded 1024 source files in one library crate",
+            });
         }
         let mut bytes = std::vec::Vec::new();
         match crate::sweep::read_checkout_file(root, &file_rel, &mut bytes) {
             Ok(_) => {}
-            Err(crate::work::Unread::Fs(err)) if conditional && err.kind() == io::ErrorKind::NotFound => continue,
+            Err(crate::work::Unread::Fs(err))
+                if conditional && err.kind() == io::ErrorKind::NotFound =>
+            {
+                continue;
+            }
             Err(err) => return Err(err.into()),
         }
         visited.insert(file_rel.clone());
@@ -1052,12 +1098,8 @@ pub(crate) fn collect_crate_sources(
             Some((dir, _)) => dir,
             None => "",
         };
-        let file_stem = file_rel
-            .rsplit('/')
-            .next()
-            .unwrap_or(&file_rel)
-            .strip_suffix(".rs")
-            .unwrap_or("");
+        let file_stem =
+            file_rel.rsplit('/').next().unwrap_or(&file_rel).strip_suffix(".rs").unwrap_or("");
         let child;
         let child_dir = if is_crate_or_mod_root || file_stem == "mod" || file_stem == "lib" {
             parent_dir
@@ -1158,7 +1200,9 @@ impl io::Write for DoctestCaptureSink {
         Ok(bytes.len())
     }
 
-    fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// RAII cleanup guard for a generated `.blaze/doctest-...` directory inside `root`,
@@ -1180,11 +1224,12 @@ impl Drop for ScratchGuard<'_> {
             Ok(_) => {}
         }
         let limits = crate::checkout::WalkLimits { folders: 2048, entries: 16384, depth: 32 };
-        let verified = crate::checkout::walk_confined(
-            self.root, Some(&self.path), limits,
-            |_, kind, _| Ok::<_, io::Error>(kind.is_dir()),
-        );
-        let result = verified.map_err(|err| io::Error::other(format!("{err:?}")))
+        let verified =
+            crate::checkout::walk_confined(self.root, Some(&self.path), limits, |_, kind, _| {
+                Ok::<_, io::Error>(kind.is_dir())
+            });
+        let result = verified
+            .map_err(|err| io::Error::other(format!("{err:?}")))
             .and_then(|()| std::fs::remove_dir_all(self.root.join(&self.path)));
         if let Err(error) = result {
             *self.error = Some(error);
@@ -1199,22 +1244,33 @@ enum CaseVerdict {
     NotRun(std::string::String),
 }
 
-fn compile_fail_verdict(status: u8, expected: &[String], emitted: &[std::string::String], captured: &str) -> CaseVerdict {
+fn compile_fail_verdict(
+    status: u8,
+    expected: &[String],
+    emitted: &[std::string::String],
+    captured: &str,
+) -> CaseVerdict {
     if status == 0 {
         return if expected.is_empty() {
             CaseVerdict::Failed("compile_fail doctest compiled unexpectedly".to_owned())
         } else {
-            CaseVerdict::Failed(format!("compile_fail doctest compiled unexpectedly, expected error codes {expected:?}, emitted {emitted:?}"))
+            CaseVerdict::Failed(format!(
+                "compile_fail doctest compiled unexpectedly, expected error codes {expected:?}, emitted {emitted:?}"
+            ))
         };
     }
     if status != 1 {
         let snippet: std::string::String = captured.chars().take(600).collect();
-        return CaseVerdict::NotRun(format!("compile_fail doctest check ended with unexpected status {status:?}: {snippet}"));
+        return CaseVerdict::NotRun(format!(
+            "compile_fail doctest check ended with unexpected status {status:?}: {snippet}"
+        ));
     }
     if expected.iter().all(|code| emitted.iter().any(|actual| actual.as_str() == code.as_str())) {
         CaseVerdict::Passed { reused: false }
     } else {
-        CaseVerdict::Failed(format!("compile_fail doctest expected error codes {expected:?}, emitted {emitted:?}"))
+        CaseVerdict::Failed(format!(
+            "compile_fail doctest expected error codes {expected:?}, emitted {emitted:?}"
+        ))
     }
 }
 
@@ -1274,10 +1330,15 @@ fn doctest_parents(
     let mut active: Vec<&blaze_surface::Item> = Vec::new();
     let mut crate_hash = None;
     move |at| {
-        while active.last().is_some_and(|item| usize::try_from(item.range.end).unwrap_or(usize::MAX) <= at) {
+        while active
+            .last()
+            .is_some_and(|item| usize::try_from(item.range.end).unwrap_or(usize::MAX) <= at)
+        {
             let _ = active.pop();
         }
-        while let Some(item) = items.next_if(|item| usize::try_from(item.range.start).unwrap_or(usize::MAX) <= at) {
+        while let Some(item) =
+            items.next_if(|item| usize::try_from(item.range.start).unwrap_or(usize::MAX) <= at)
+        {
             if at < usize::try_from(item.range.end).unwrap_or(usize::MAX) {
                 active.push(item);
             }
@@ -1285,7 +1346,9 @@ fn doctest_parents(
         if let Some(item) = active.last() {
             return (item.hash, usize::try_from(item.range.start).unwrap_or(usize::MAX));
         }
-        let hash = crate_hash.get_or_insert_with(|| ContentId::of("blaze doctest crate doc source 1", source.as_bytes()));
+        let hash = crate_hash.get_or_insert_with(|| {
+            ContentId::of("blaze doctest crate doc source 1", source.as_bytes())
+        });
         (*hash, 0)
     }
 }
@@ -1294,7 +1357,10 @@ fn doctest_parents(
 /// check (`compile_fail`, `no_run`) and test (`run`, `should_panic`) pipelines.
 ///
 /// When `total == 0` and `!doc_only`, prints nothing so existing unit-test-only output is untouched.
-#[expect(clippy::too_many_arguments, reason = "driver edge: checkout capabilities, flags, selected packages, and parsed test args")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "driver edge: checkout capabilities, flags, selected packages, and parsed test args"
+)]
 pub(crate) fn run_doctests_for_checkout(
     out: &mut (dyn io::Write + Send),
     err: &mut (dyn io::Write + Send),
@@ -1304,11 +1370,20 @@ pub(crate) fn run_doctests_for_checkout(
     doc_only: bool,
 ) -> Result<DoctestSummary, CliError> {
     run_doctests_for_checkout_with_toolchain(
-        out, err, phases, flags, selected_packages, doc_only, blaze_toolchain::PINNED,
+        out,
+        err,
+        phases,
+        flags,
+        selected_packages,
+        doc_only,
+        blaze_toolchain::PINNED,
     )
 }
 
-#[expect(clippy::too_many_arguments, reason = "driver edge: checkout capabilities, flags, selected packages, parsed test args, and toolchain")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "driver edge: checkout capabilities, flags, selected packages, parsed test args, and toolchain"
+)]
 pub(crate) fn run_doctests_for_checkout_with_toolchain(
     out: &mut (dyn io::Write + Send),
     err: &mut (dyn io::Write + Send),
@@ -1332,7 +1407,10 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
             if extracted.is_empty() {
                 continue;
             }
-            let outline = blaze_zir::file_items::outline(source.as_str(), crate::units::syntax_of(lib.edition.syntax()));
+            let outline = blaze_zir::file_items::outline(
+                source.as_str(),
+                crate::units::syntax_of(lib.edition.syntax()),
+            );
             let mut parent_of = doctest_parents(&outline, source.as_str());
             for dt in extracted {
                 let (parent, parent_at) = parent_of(dt.source_at);
@@ -1366,9 +1444,15 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
                 continue;
             }
             match test_args.format {
-                Format::Text => writeln!(out, "{}: doctest", name.as_str()).map_err(CliError::Out)?,
-                Format::Json => writeln!(out, "{{\"event\":\"listed\",\"path\":\"{}\",\"kind\":\"doctest\"}}", name.as_str())
-                    .map_err(CliError::Out)?,
+                Format::Text => {
+                    writeln!(out, "{}: doctest", name.as_str()).map_err(CliError::Out)?
+                }
+                Format::Json => writeln!(
+                    out,
+                    "{{\"event\":\"listed\",\"path\":\"{}\",\"kind\":\"doctest\"}}",
+                    name.as_str()
+                )
+                .map_err(CliError::Out)?,
             }
         }
         return Ok(summary);
@@ -1411,7 +1495,10 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
                 summary.filtered = summary.filtered.saturating_add(1);
                 continue;
             }
-            (false, Ignored::Skip) | (true, Ignored::Only) | (false, Ignored::Include) | (true, Ignored::Include) => {}
+            (false, Ignored::Skip)
+            | (true, Ignored::Only)
+            | (false, Ignored::Include)
+            | (true, Ignored::Include) => {}
         }
 
         if lock.is_none() {
@@ -1432,7 +1519,11 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
         let id = staged_case_id(lib, dt, *parent, *parent_at, toolchain, flags, deadline_ms);
         let case_rel = std::fmt::format(format_args!("{STAGED_PREFIX}{id:x}"));
         let mut cleanup_error = None;
-        let guard = ScratchGuard { root, path: PathBuf::from(case_rel.as_str()), error: &mut cleanup_error };
+        let guard = ScratchGuard {
+            root,
+            path: PathBuf::from(case_rel.as_str()),
+            error: &mut cleanup_error,
+        };
         let verdict = execute_single_doctest(
             root,
             phases,
@@ -1443,7 +1534,7 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
             dt,
             root_lock,
             &test_args,
-            toolchain
+            toolchain,
         );
 
         drop(guard);
@@ -1462,9 +1553,9 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
             }
         }
         if let Some(error) = cleanup_error {
-            return Err(CliError::Program(crate::ManifestRefused::of(
-                &format_args!("removing doctest stage `{case_rel}`: {error}"),
-            )));
+            return Err(CliError::Program(crate::ManifestRefused::of(&format_args!(
+                "removing doctest stage `{case_rel}`: {error}"
+            ))));
         }
     }
 
@@ -1475,7 +1566,10 @@ pub(crate) fn run_doctests_for_checkout_with_toolchain(
     Ok(summary)
 }
 
-#[expect(clippy::too_many_arguments, reason = "single doctest execution stages one crate and invokes Blaze check or test in-process")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "single doctest execution stages one crate and invokes Blaze check or test in-process"
+)]
 fn execute_single_doctest(
     root: &Path,
     phases: &mut Phases,
@@ -1489,14 +1583,17 @@ fn execute_single_doctest(
     toolchain: blaze_toolchain::ToolchainId,
 ) -> CaseVerdict {
     let publish_file = |rel: &str, bytes: &[u8]| -> Result<(), std::string::String> {
-        let p = crate::checkout::checked_path(rel).map_err(|e| format!("invalid doctest path `{rel}`: {e}"))?;
+        let p = crate::checkout::checked_path(rel)
+            .map_err(|e| format!("invalid doctest path `{rel}`: {e}"))?;
         let mut dir = root.to_path_buf();
         for part in p.parent().ok_or("doctest path has no parent")?.components() {
             dir.push(part);
             match std::fs::create_dir(&dir) {
                 Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists
-                    && std::fs::symlink_metadata(&dir).is_ok_and(|meta| meta.file_type().is_dir()) => {}
+                Err(error)
+                    if error.kind() == io::ErrorKind::AlreadyExists
+                        && std::fs::symlink_metadata(&dir)
+                            .is_ok_and(|meta| meta.file_type().is_dir()) => {}
                 Err(error) => return Err(format!("creating doctest stage `{rel}`: {error}")),
             }
         }
@@ -1587,7 +1684,11 @@ fn execute_single_doctest(
         let mut emitted = std::vec::Vec::new();
         let compile_fail = matches!(&dt.kind, DoctestKind::CompileFail { .. });
         let outcome = crate::engine_check::check_options_with_toolchain_and_codes(
-            &check_opts, &mut cap_out, &mut cap_err, phases, toolchain,
+            &check_opts,
+            &mut cap_out,
+            &mut cap_err,
+            phases,
+            toolchain,
             compile_fail.then_some(&mut emitted),
         );
         let captured = join_captured(&cap_out.0, &cap_err.0);
@@ -1596,11 +1697,20 @@ fn execute_single_doctest(
                 compile_fail_verdict(status, expected_codes.as_slice(), &emitted, &captured)
             }
             (DoctestKind::NoRun, Ok(0)) => CaseVerdict::Passed { reused: false },
-            (DoctestKind::NoRun, Ok(_)) => CaseVerdict::Failed(first_diagnostic_summary(&captured, "no_run doctest failed to compile")),
-            (DoctestKind::Run | DoctestKind::ShouldPanic, Ok(_)) => {
-                CaseVerdict::NotRun("internal error: runnable doctest entered check-only path".to_owned())
-            }
-            (DoctestKind::CompileFail { .. } | DoctestKind::NoRun | DoctestKind::Run | DoctestKind::ShouldPanic, Err(error)) => {
+            (DoctestKind::NoRun, Ok(_)) => CaseVerdict::Failed(first_diagnostic_summary(
+                &captured,
+                "no_run doctest failed to compile",
+            )),
+            (DoctestKind::Run | DoctestKind::ShouldPanic, Ok(_)) => CaseVerdict::NotRun(
+                "internal error: runnable doctest entered check-only path".to_owned(),
+            ),
+            (
+                DoctestKind::CompileFail { .. }
+                | DoctestKind::NoRun
+                | DoctestKind::Run
+                | DoctestKind::ShouldPanic,
+                Err(error),
+            ) => {
                 let snippet: std::string::String = captured.chars().take(600).collect();
                 let msg = format!("blaze check error: {error}\n{snippet}");
                 drop(error);
@@ -1631,13 +1741,14 @@ fn execute_single_doctest(
         let deadline = format!("{deadline_ms}ms");
         guest.push(&deadline);
         opts.run.args = guest;
-        let outcome = crate::engine_start::test_options(
-            &opts, &mut cap_out, &mut cap_err, phases
-        ).map(|result| result.status);
+        let outcome = crate::engine_start::test_options(&opts, &mut cap_out, &mut cap_err, phases)
+            .map(|result| result.status);
         let captured = join_captured(&cap_out.0, &cap_err.0);
         match outcome {
             Ok(0) => CaseVerdict::Passed { reused: reused_pass(&captured) },
-            Ok(_) => CaseVerdict::Failed(first_diagnostic_summary(&captured, "doctest execution failed")),
+            Ok(_) => {
+                CaseVerdict::Failed(first_diagnostic_summary(&captured, "doctest execution failed"))
+            }
             Err(error) => {
                 let msg = format!("blaze test error: {error}");
                 drop(error);
@@ -1649,7 +1760,9 @@ fn execute_single_doctest(
 
 fn reused_pass(report: &str) -> bool {
     report.lines().rev().filter(|line| line.starts_with('{')).any(|line| {
-        if line.len() > 256 << 20 || serde_json::from_str::<blaze_json_check::UniqueObjectKeys>(line).is_err() {
+        if line.len() > 256 << 20
+            || serde_json::from_str::<blaze_json_check::UniqueObjectKeys>(line).is_err()
+        {
             return false;
         }
         let Ok(fields) = serde_json::from_str::<serde_json::Value>(line) else {
@@ -1661,10 +1774,7 @@ fn reused_pass(report: &str) -> bool {
     })
 }
 
-fn join_captured(
-    out_buf: &[u8],
-    err_buf: &[u8],
-) -> std::string::String {
+fn join_captured(out_buf: &[u8], err_buf: &[u8]) -> std::string::String {
     let mut text = std::string::String::new();
     text.push_str(&std::string::String::from_utf8_lossy(out_buf));
     if !err_buf.is_empty() && !text.is_empty() && !text.ends_with('\n') {
@@ -1685,29 +1795,49 @@ fn first_diagnostic_summary(captured: &str, fallback: &str) -> std::string::Stri
     last.map_or_else(|| fallback.to_owned(), |l| l.trim().to_owned())
 }
 
-fn report_case_failed(out: &mut (dyn io::Write + Send), format: Format, name: &str, reason: &str) -> Result<(), CliError> {
+fn report_case_failed(
+    out: &mut (dyn io::Write + Send),
+    format: Format,
+    name: &str,
+    reason: &str,
+) -> Result<(), CliError> {
     match format {
         Format::Text => writeln!(out, "FAILED doctest {name}: {reason}").map_err(CliError::Out),
         Format::Json => {
             let escaped = json_escape(reason);
-            writeln!(out, "{{\"event\":\"doctest_failed\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}")
-                .map_err(CliError::Out)
+            writeln!(
+                out,
+                "{{\"event\":\"doctest_failed\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}"
+            )
+            .map_err(CliError::Out)
         }
     }
 }
 
-fn report_case_not_run(out: &mut (dyn io::Write + Send), format: Format, name: &str, reason: &str) -> Result<(), CliError> {
+fn report_case_not_run(
+    out: &mut (dyn io::Write + Send),
+    format: Format,
+    name: &str,
+    reason: &str,
+) -> Result<(), CliError> {
     match format {
         Format::Text => writeln!(out, "NOT RUN doctest {name}: {reason}").map_err(CliError::Out),
         Format::Json => {
             let escaped = json_escape(reason);
-            writeln!(out, "{{\"event\":\"doctest_not_run\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}")
-                .map_err(CliError::Out)
+            writeln!(
+                out,
+                "{{\"event\":\"doctest_not_run\",\"path\":\"{name}\",\"reason\":\"{escaped}\"}}"
+            )
+            .map_err(CliError::Out)
         }
     }
 }
 
-fn report_summary(out: &mut (dyn io::Write + Send), format: Format, s: DoctestSummary) -> Result<(), CliError> {
+fn report_summary(
+    out: &mut (dyn io::Write + Send),
+    format: Format,
+    s: DoctestSummary,
+) -> Result<(), CliError> {
     let ran = s.passed.saturating_sub(s.reused).saturating_add(s.failed);
     match format {
         Format::Text => {
@@ -1750,7 +1880,8 @@ fn json_escape(input: &str) -> std::string::String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c if c.is_control() => {
-                std::fmt::write(&mut out, format_args!("\\u{:04x}", u32::from(c))).expect("formatting into a String");
+                std::fmt::write(&mut out, format_args!("\\u{:04x}", u32::from(c)))
+                    .expect("formatting into a String");
             }
             c => out.push(c),
         }
@@ -1761,23 +1892,34 @@ fn json_escape(input: &str) -> std::string::String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CaseVerdict, CliError, DoctestEdition, DoctestKind,
-        collect_crate_sources, compile_fail_verdict, doctest_parents, extract_file, join_rel,
-        lib_doctest_enabled, parse_fence_info, scan_external_mods, wrap_for_check, wrap_for_test,
+        CaseVerdict, CliError, DoctestEdition, DoctestKind, collect_crate_sources,
+        compile_fail_verdict, doctest_parents, extract_file, join_rel, lib_doctest_enabled,
+        parse_fence_info, scan_external_mods, wrap_for_check, wrap_for_test,
     };
-
 
     #[test]
     fn doctest_parents_match_reverse_lookup_across_nested_boundaries() {
         let source = "//! crate docs\nmod m { struct S; impl S { /// method\nfn f() {}  }  }";
-        let outline = blaze_zir::file_items::outline(source, crate::units::syntax_of(DoctestEdition::E2024.syntax()));
+        let outline = blaze_zir::file_items::outline(
+            source,
+            crate::units::syntax_of(DoctestEdition::E2024.syntax()),
+        );
         assert!(outline.items().len() >= 4);
         let mut parent_of = doctest_parents(&outline, source);
-        let fallback = blaze_ids::ContentId::of("blaze doctest crate doc source 1", source.as_bytes());
+        let fallback =
+            blaze_ids::ContentId::of("blaze doctest crate doc source 1", source.as_bytes());
         for at in 0..=source.len() {
-            let expected = outline.items().iter().rev()
-                .find(|item| usize::try_from(item.range.start).unwrap_or(usize::MAX) <= at && at < usize::try_from(item.range.end).unwrap_or(usize::MAX))
-                .map_or((fallback, 0), |item| (item.hash, usize::try_from(item.range.start).unwrap_or(usize::MAX)));
+            let expected = outline
+                .items()
+                .iter()
+                .rev()
+                .find(|item| {
+                    usize::try_from(item.range.start).unwrap_or(usize::MAX) <= at
+                        && at < usize::try_from(item.range.end).unwrap_or(usize::MAX)
+                })
+                .map_or((fallback, 0), |item| {
+                    (item.hash, usize::try_from(item.range.start).unwrap_or(usize::MAX))
+                });
             assert_eq!(parent_of(at), expected, "offset {at}");
         }
     }
@@ -1831,7 +1973,9 @@ pub const R: &str = r#"/// ```\n/// let inside_raw = 1;\n/// ```"#;
         assert_eq!(dts[0].code.as_str(), "let top = 1 + 1;\nassert_eq!(top, 2);");
 
         assert_eq!(dts[1].line, 8);
-        assert!(matches!(&dts[1].kind, DoctestKind::CompileFail { expected_codes } if expected_codes.is_empty()));
+        assert!(
+            matches!(&dts[1].kind, DoctestKind::CompileFail { expected_codes } if expected_codes.is_empty())
+        );
         assert!(!dts[1].ignore);
         assert!(dts[1].code.as_str().contains("let x: u32 = 1;"));
 
@@ -1897,7 +2041,12 @@ pub fn attrs() {}
                 panic!("expected compile_fail for {info}");
             };
             let codes: std::vec::Vec<_> = emitted.iter().map(|code| (*code).to_owned()).collect();
-            compile_fail_verdict(1, expected_codes.as_slice(), &codes, "source text containing E0308")
+            compile_fail_verdict(
+                1,
+                expected_codes.as_slice(),
+                &codes,
+                "source text containing E0308",
+            )
         };
         assert!(matches!(verdict("compile_fail", &[]), CaseVerdict::Passed { .. }));
         assert!(matches!(verdict("compile_fail,E0308", &["E0308"]), CaseVerdict::Passed { .. }));
@@ -1908,7 +2057,10 @@ pub fn attrs() {}
         let multiple = "rust,compile_fail,E0308, E0425";
         assert!(matches!(verdict(multiple, &["E0425"]), CaseVerdict::Failed(_)));
         assert!(matches!(verdict(multiple, &["E0308"]), CaseVerdict::Failed(_)));
-        assert!(matches!(verdict(multiple, &["E0425", "E0277", "E0308"]), CaseVerdict::Passed { .. }));
+        assert!(matches!(
+            verdict(multiple, &["E0425", "E0277", "E0308"]),
+            CaseVerdict::Passed { .. }
+        ));
     }
 
     #[test]
@@ -2044,7 +2196,8 @@ pub fn wrap_cases() {}
 
     #[test]
     fn invalid_second_module_fails_source_discovery() {
-        let root = tempfile::Builder::new().prefix("doctest-source-").tempdir_in(".").expect("tempdir");
+        let root =
+            tempfile::Builder::new().prefix("doctest-source-").tempdir_in(".").expect("tempdir");
         for (path, bytes) in [
             ("lib.rs", b"pub mod a; #[cfg(unix)] pub mod b;".as_slice()),
             ("a.rs", b"// valid".as_slice()),
@@ -2061,7 +2214,8 @@ pub fn wrap_cases() {}
 
     #[test]
     fn only_conditional_modules_may_have_missing_explicit_paths() {
-        let root = tempfile::Builder::new().prefix("doctest-mod-").tempdir_in(".").expect("tempdir");
+        let root =
+            tempfile::Builder::new().prefix("doctest-mod-").tempdir_in(".").expect("tempdir");
         let source = r##"
             #[cfg(any(unix, windows))] #[path = "missing.rs"] mod absent;
             #[cfg(feature = "extras")] mod extras { #[path = "missing.rs"] mod absent; }
@@ -2073,7 +2227,10 @@ pub fn wrap_cases() {}
             ("lib.rs", source),
             ("ab.rs", "// valid"),
             ("raw.rs", "// raw"),
-            ("required.rs", r#"#[path = "missing.rs"] mod required; #[cfg(unix)] #[path = "missing.rs"] mod optional;"#),
+            (
+                "required.rs",
+                r#"#[path = "missing.rs"] mod required; #[cfg(unix)] #[path = "missing.rs"] mod optional;"#,
+            ),
         ] {
             std::fs::write(root.path().join(path), text).expect("write");
         }
@@ -2084,7 +2241,10 @@ pub fn wrap_cases() {}
         let Err(error) = collect_crate_sources(root.path(), "required.rs") else {
             panic!("discovery accepted a missing required module");
         };
-        assert!(matches!(&error, CliError::Fs(err) if err.kind() == std::io::ErrorKind::NotFound), "{error}");
+        assert!(
+            matches!(&error, CliError::Fs(err) if err.kind() == std::io::ErrorKind::NotFound),
+            "{error}"
+        );
         drop(error);
     }
 
@@ -2122,7 +2282,10 @@ mod unit_tests; #[path = "a;b.rs"] pub(crate) mod last;
         let Err(error) = join_rel("pkg/src", "../../../escape.rs", "") else {
             panic!("module path escaped the checkout");
         };
-        assert!(matches!(&error, CliError::Text { what } if what.contains("escapes checkout")), "{error}");
+        assert!(
+            matches!(&error, CliError::Text { what } if what.contains("escapes checkout")),
+            "{error}"
+        );
         drop(error);
     }
 }

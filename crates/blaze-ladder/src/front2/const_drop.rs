@@ -46,7 +46,11 @@ use super::world_items::{BodyWorld, Fill, Gap};
 /// `no_core` program). A library the lookup cannot answer is a gap, noted for the step's
 /// caller, and `None` here: the intrinsic is then refused naming the ADT it met, and
 /// `value_key` refuses the constant naming the gap.
-pub(super) fn manually_drop<'n, S: NamesSource<'n>>(names: S, index: &Index<'n>, project: &ProjectAsk<'_>) -> Option<Option<ItemKey>> {
+pub(super) fn manually_drop<'n, S: NamesSource<'n>>(
+    names: S,
+    index: &Index<'n>,
+    project: &ProjectAsk<'_>,
+) -> Option<Option<ItemKey>> {
     match super::langs::find(index, crate::resolve::Paths { names }, tc::LangItem::ManuallyDrop) {
         Ok(found) => Some(found.map(checker_of)),
         Err(why) => {
@@ -77,15 +81,16 @@ pub(super) fn drop_impl<'n, S: NamesSource<'n>>(
         Ok(_) => return Some(Ok(None)),
         Err(_) => return Some(Err(BuildError::Malformed { what: "a type past the ground table" })),
     };
-    let drop_lib = match super::langs::find(index, crate::resolve::Paths { names }, tc::LangItem::Drop) {
-        Ok(Some(lib)) => lib,
-        // A program whose crates declare no `Drop` trait (`no_core`): no type has an impl.
-        Ok(None) => return Some(Ok(None)),
-        Err(why) => {
-            project.note(Vec::new(), one_gap(Gap::Lang(tc::LangItem::Drop, why)));
-            return Some(Err(BuildError::MissingRecord { item: adt }));
-        }
-    };
+    let drop_lib =
+        match super::langs::find(index, crate::resolve::Paths { names }, tc::LangItem::Drop) {
+            Ok(Some(lib)) => lib,
+            // A program whose crates declare no `Drop` trait (`no_core`): no type has an impl.
+            Ok(None) => return Some(Ok(None)),
+            Err(why) => {
+                project.note(Vec::new(), one_gap(Gap::Lang(tc::LangItem::Drop, why)));
+                return Some(Err(BuildError::MissingRecord { item: adt }));
+            }
+        };
     let drop_trait = checker_of(drop_lib);
     let spell = Spelling::fixed();
     // An empty block list, as const_select.rs's: no block's `use` is in the trait's scope.
@@ -152,7 +157,11 @@ pub(super) fn implements_trait<'n, S: NamesSource<'n>>(
     };
     let tail = match ground.view().list(args) {
         Ok(slice) => slice,
-        Err(_) => return Some(Err(BuildError::Malformed { what: "trait arguments past the ground table" })),
+        Err(_) => {
+            return Some(Err(BuildError::Malformed {
+                what: "trait arguments past the ground table",
+            }));
+        }
     };
     // Scratch of this one question: the per-body scratch, as the block list's below.
     let mut full = Vec::with_capacity(1 + tail.len());
@@ -201,13 +210,20 @@ pub(super) fn implements_trait<'n, S: NamesSource<'n>>(
 /// anything is noted the solver read only the impls made so far, so even "no impl" is no
 /// answer: `MissingRecord` naming the ADT, never a guessed `false` (rule 3). A solver error
 /// (two impls, a header it cannot read) is the build's `Select` refusal.
-fn answer(adt: ItemKey, solved: Result<Option<ItemKey>, tc::ResolveError>, noted: bool, drop_fn: Option<ItemKey>) -> Result<Option<ItemKey>, BuildError> {
+fn answer(
+    adt: ItemKey,
+    solved: Result<Option<ItemKey>, tc::ResolveError>,
+    noted: bool,
+    drop_fn: Option<ItemKey>,
+) -> Result<Option<ItemKey>, BuildError> {
     if noted {
         return Err(BuildError::MissingRecord { item: adt });
     }
     match solved {
         Ok(None) => Ok(None),
-        Ok(Some(_)) => drop_fn.map(Some).ok_or(BuildError::Malformed { what: "the `drop` lang trait has no `drop` fn" }),
+        Ok(Some(_)) => drop_fn
+            .map(Some)
+            .ok_or(BuildError::Malformed { what: "the `drop` lang trait has no `drop` fn" }),
         Err(e) => Err(BuildError::Select(e)),
     }
 }
@@ -232,9 +248,21 @@ mod tests {
     fn unread_impls_are_no_answer() {
         let adt = ItemKey(0xad7);
         let drop_fn = Some(ItemKey(0xd0));
-        assert!(matches!(answer(adt, Ok(None), true, drop_fn), Err(BuildError::MissingRecord { item }) if item == adt), "unread impls are no answer");
-        assert!(matches!(answer(adt, Ok(Some(ItemKey(0x1))), true, drop_fn), Err(BuildError::MissingRecord { item }) if item == adt), "noted fills are no answer");
-        assert!(matches!(answer(adt, Ok(None), false, drop_fn), Ok(None)), "every impl read, none for the ADT: no `Drop` impl");
-        assert!(matches!(answer(adt, Ok(Some(ItemKey(0x1))), false, drop_fn), Ok(Some(f)) if Some(f) == drop_fn), "an impl: the trait's `drop` fn");
+        assert!(
+            matches!(answer(adt, Ok(None), true, drop_fn), Err(BuildError::MissingRecord { item }) if item == adt),
+            "unread impls are no answer"
+        );
+        assert!(
+            matches!(answer(adt, Ok(Some(ItemKey(0x1))), true, drop_fn), Err(BuildError::MissingRecord { item }) if item == adt),
+            "noted fills are no answer"
+        );
+        assert!(
+            matches!(answer(adt, Ok(None), false, drop_fn), Ok(None)),
+            "every impl read, none for the ADT: no `Drop` impl"
+        );
+        assert!(
+            matches!(answer(adt, Ok(Some(ItemKey(0x1))), false, drop_fn), Ok(Some(f)) if Some(f) == drop_fn),
+            "an impl: the trait's `drop` fn"
+        );
     }
 }

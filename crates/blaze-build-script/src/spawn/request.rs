@@ -163,19 +163,39 @@ impl fmt::Display for RequestError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RequestError::EnvTwice { name } => {
-                write!(f, "`{name}`: a spawn request's environment names it twice (one value per name)", name = name.as_str())
+                write!(
+                    f,
+                    "`{name}`: a spawn request's environment names it twice (one value per name)",
+                    name = name.as_str()
+                )
             }
             RequestError::FixedEnv { name } => write!(
                 f,
                 "`{name}`: a spawn request may not change it; every spawn runs with it fixed so its output is the same on every machine (READINESS.md 1d)"
             ),
-            RequestError::ReadTwice { path } => write!(f, "`{path}`: a spawn request's read grant names it twice", path = path.as_str()),
+            RequestError::ReadTwice { path } => write!(
+                f,
+                "`{path}`: a spawn request's read grant names it twice",
+                path = path.as_str()
+            ),
             RequestError::WriteTwice { path } => {
-                write!(f, "`{path}`: a spawn request's writable folders name it twice", path = path.as_str())
+                write!(
+                    f,
+                    "`{path}`: a spawn request's writable folders name it twice",
+                    path = path.as_str()
+                )
             }
-            RequestError::ToolTwice { name } => write!(f, "`{name}`: a spawn request pins two tools by this name", name = name.as_str()),
+            RequestError::ToolTwice { name } => write!(
+                f,
+                "`{name}`: a spawn request pins two tools by this name",
+                name = name.as_str()
+            ),
             RequestError::PresentTwice { path } => {
-                write!(f, "`{path}`: a spawn request's present files name it twice", path = path.as_str())
+                write!(
+                    f,
+                    "`{path}`: a spawn request's present files name it twice",
+                    path = path.as_str()
+                )
             }
             RequestError::Path { what, path }
                 if matches!(*what, "machine" | "program name" | "tool name" | "args" | "env") =>
@@ -184,7 +204,8 @@ impl fmt::Display for RequestError {
             }
             RequestError::Path { what, path } => write!(
                 f,
-                "`{path}`: a spawn request's {what} must be an absolute guest path without `..` or NUL", path = path.as_str()
+                "`{path}`: a spawn request's {what} must be an absolute guest path without `..` or NUL",
+                path = path.as_str()
             ),
         }
     }
@@ -219,21 +240,37 @@ impl SpawnRequest {
         personality: Personality,
         machine: Machine,
         userland: ContentId,
-         program: Tool,
-         tools: Vec<Tool>,
-         args: Vec<String>,
-         env: Vec<(String, String)>,
-         cwd: String,
-         stdin: Vec<u8>,
-         reads: Vec<Input>,
-         writes: Vec<String>,
-         present: Vec<(String, ContentId)>,
+        program: Tool,
+        tools: Vec<Tool>,
+        args: Vec<String>,
+        env: Vec<(String, String)>,
+        cwd: String,
+        stdin: Vec<u8>,
+        reads: Vec<Input>,
+        writes: Vec<String>,
+        present: Vec<(String, ContentId)>,
     ) -> Result<SpawnRequest, RequestError> {
-        let mut request = Self { step, personality, machine, userland, program, tools, args, env, cwd, stdin, reads, writes, present };
+        let mut request = Self {
+            step,
+            personality,
+            machine,
+            userland,
+            program,
+            tools,
+            args,
+            env,
+            cwd,
+            stdin,
+            reads,
+            writes,
+            present,
+        };
         if !request.machine.is_valid() {
             return Err(RequestError::Path {
                 what: "machine",
-                path: String::from("requires at least one CPU, a power-of-two page size and at least one page of memory"),
+                path: String::from(
+                    "requires at least one CPU, a power-of-two page size and at least one page of memory",
+                ),
             });
         }
         if !valid_tool_name(request.program.name.as_str()) {
@@ -258,7 +295,9 @@ impl SpawnRequest {
         if env.iter().any(|(name, value)| !valid_env_entry(name.as_str(), value.as_str())) {
             return Err(RequestError::Path {
                 what: "env",
-                path: String::from("names must be nonempty without `=`, and neither names nor values may contain NUL"),
+                path: String::from(
+                    "names must be nonempty without `=`, and neither names nor values may contain NUL",
+                ),
             });
         }
         if let Some(name) = sort_once(env.as_mut_slice(), |(name, _)| name.as_str()) {
@@ -390,11 +429,21 @@ impl SpawnRequest {
         let userland = take.id()?;
         let program = take_tool(&mut take, "program")?;
         let mut request = Self {
-            step, personality, machine, userland, program,
-            tools: Vec::new(), args: Vec::new(), env: Vec::new(), cwd: String::new(),
-            stdin: Vec::new(), reads: Vec::new(), writes: Vec::new(), present: Vec::new(),
+            step,
+            personality,
+            machine,
+            userland,
+            program,
+            tools: Vec::new(),
+            args: Vec::new(),
+            env: Vec::new(),
+            cwd: String::new(),
+            stdin: Vec::new(),
+            reads: Vec::new(),
+            writes: Vec::new(),
+            present: Vec::new(),
         };
-        take.record_list(&mut request.tools, |take| { take_tool(take, "tools") })?;
+        take.record_list(&mut request.tools, |take| take_tool(take, "tools"))?;
         take.record_list(&mut request.args, |take| {
             let arg = take.str("args")?;
             if arg.contains('\0') {
@@ -417,8 +466,14 @@ impl SpawnRequest {
             let path = take.str("reads")?;
             let digest = take.id()?;
             match tag {
-                1 => Ok(Input::File { path: super::own_text(path).map_err(Malformed::Allocation)?, digest }),
-                2 => Ok(Input::Tree { path: super::own_text(path).map_err(Malformed::Allocation)?, digest }),
+                1 => Ok(Input::File {
+                    path: super::own_text(path).map_err(Malformed::Allocation)?,
+                    digest,
+                }),
+                2 => Ok(Input::Tree {
+                    path: super::own_text(path).map_err(Malformed::Allocation)?,
+                    digest,
+                }),
                 0 | 3..=u8::MAX => Err(Malformed::NotCanonical { field: "reads" }),
             }
         })?;
@@ -448,7 +503,9 @@ impl SpawnRequest {
             return Err(Malformed::Unsorted { field: "present" });
         }
         let fixed_held = fixed_env().iter().all(|&(name, value)| {
-            request.env.binary_search_by(|(have, _)| have.as_str().cmp(name))
+            request
+                .env
+                .binary_search_by(|(have, _)| have.as_str().cmp(name))
                 .is_ok_and(|at| request.env.get(at).is_some_and(|(_, v)| v.as_str() == value))
         });
         if !fixed_held {

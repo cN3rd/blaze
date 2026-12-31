@@ -9,7 +9,12 @@ const LARGE_FILE_CHUNK: usize = 32;
 /// Greedily take the longest prefix of whole files within `limit`. A file larger than
 /// `target` stands alone unless it reaches `LARGE_FILE_MIN_TASKS` and exceeds `target` (with
 /// `split_large` enabled), in which case it is cut into balanced chunks of `target.max(LARGE_FILE_CHUNK)`.
-pub fn greedy_file_splits(files: &[usize], target: usize, limit: usize, split_large: bool) -> impl Iterator<Item = core::ops::Range<usize>> + '_ {
+pub fn greedy_file_splits(
+    files: &[usize],
+    target: usize,
+    limit: usize,
+    split_large: bool,
+) -> impl Iterator<Item = core::ops::Range<usize>> + '_ {
     let mut files = files.iter().copied().peekable();
     let mut end = 0usize;
     let mut pending: Option<(usize, usize, usize)> = None;
@@ -31,7 +36,9 @@ pub fn greedy_file_splits(files: &[usize], target: usize, limit: usize, split_la
             return Some(start..first_end);
         }
         if first <= target {
-            while let Some(next) = files.next_if(|&next| next <= target && (end - start).saturating_add(next) <= limit) {
+            while let Some(next) =
+                files.next_if(|&next| next <= target && (end - start).saturating_add(next) <= limit)
+            {
                 end = end.saturating_add(next);
             }
         }
@@ -42,7 +49,11 @@ pub fn greedy_file_splits(files: &[usize], target: usize, limit: usize, split_la
 /// Fill toward the target, `ceil(tasks / requested)`, in sorted file order. Whole files stay whole
 /// unless a single oversized file reaches `LARGE_FILE_MIN_TASKS` and exceeds `target` with
 /// `requested > 1`, unlocking 128-core parallelism on mega-files.
-pub fn file_splits(files: &[usize], tasks: usize, requested: usize) -> impl Iterator<Item = core::ops::Range<usize>> + '_ {
+pub fn file_splits(
+    files: &[usize],
+    tasks: usize,
+    requested: usize,
+) -> impl Iterator<Item = core::ops::Range<usize>> + '_ {
     let count = requested.max(1);
     let target = tasks / count + usize::from(tasks % count != 0);
     let split_large = requested > 1;
@@ -87,9 +98,18 @@ pub enum MergeError {
 impl core::fmt::Display for MergeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            MergeError::Twice { split } => write!(f, "head split job {split}'s result came twice (head_shards.rs `in_split_order`)"),
-            MergeError::Past { split, splits } => write!(f, "head split job {split}'s result is past the {splits} split jobs made (head_shards.rs `in_split_order`)"),
-            MergeError::Missing { split } => write!(f, "head split job {split}'s result never came (head_shards.rs `in_split_order`)"),
+            MergeError::Twice { split } => write!(
+                f,
+                "head split job {split}'s result came twice (head_shards.rs `in_split_order`)"
+            ),
+            MergeError::Past { split, splits } => write!(
+                f,
+                "head split job {split}'s result is past the {splits} split jobs made (head_shards.rs `in_split_order`)"
+            ),
+            MergeError::Missing { split } => write!(
+                f,
+                "head split job {split}'s result never came (head_shards.rs `in_split_order`)"
+            ),
         }
     }
 }
@@ -97,7 +117,11 @@ impl core::fmt::Display for MergeError {
 /// The split jobs' results (`arrived`: (split, result) in completion order) in split order, which
 /// is task order: what the merge reads, so no order of completion shows in a row (rule 25).
 /// Each split exactly once, or a typed refusal. Under [`MergePlant::Arrival`], in arrival order.
-pub fn in_split_order<T>(arrived: Vec<(u32, T)>, splits: usize, plant: MergePlant) -> Result<Vec<T>, MergeError> {
+pub fn in_split_order<T>(
+    arrived: Vec<(u32, T)>,
+    splits: usize,
+    plant: MergePlant,
+) -> Result<Vec<T>, MergeError> {
     let count = u32::try_from(splits).unwrap_or(u32::MAX);
     let mut slots: Vec<Option<T>> = Vec::with_capacity(splits);
     slots.extend((0..splits).map(|_| None));
@@ -118,7 +142,9 @@ pub fn in_split_order<T>(arrived: Vec<(u32, T)>, splits: usize, plant: MergePlan
     if plant == MergePlant::Arrival {
         let mut out: Vec<T> = Vec::with_capacity(splits);
         for split in order.iter() {
-            if let Some(one) = slots.get_mut(usize::try_from(*split).unwrap_or(usize::MAX)).and_then(Option::take) {
+            if let Some(one) =
+                slots.get_mut(usize::try_from(*split).unwrap_or(usize::MAX)).and_then(Option::take)
+            {
                 out.push(one);
             }
         }

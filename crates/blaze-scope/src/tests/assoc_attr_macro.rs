@@ -9,7 +9,9 @@
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::vec::Vec;
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{CallShape, ItemDetail, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -20,7 +22,10 @@ use crate::names::Written;
 use crate::resolve::{CrateInput, Names, NamesNote, SourceTexts, resolve_crates};
 use crate::task::{LowerNoteKind, Serial};
 
-fn resolved<S: SourceTexts<'static>>(crates: &[CrateInput<'static>], sources: &'static S) -> Names<'static> {
+fn resolved<S: SourceTexts<'static>>(
+    crates: &[CrateInput<'static>],
+    sources: &'static S,
+) -> Names<'static> {
     resolve_crates(crates, Sysroot::default(), sources, &Serial, crate::tests::retained())
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
@@ -51,7 +56,8 @@ static COND_CALLED_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 fn run_assoc_proc(def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
     let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
-    let has_ident = |needle: &str| (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle);
+    let has_ident =
+        |needle: &str| (0..call.input.tokens().len()).any(|i| call.input.text_at(i) == needle);
     let text = match (call.kind, def.proc_name()) {
         (ProcKind::Attr, Some("ref_cast_custom")) if has_ident("new") => {
             "pub(crate) fn new(x: i32) -> i32 { x + 1 }"
@@ -71,12 +77,21 @@ fn run_assoc_proc(def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced,
         }
         (ProcKind::Attr, Some("outer_attr")) => {
             // Confirm `outer_attr` was stripped from `call.input` before invocation, while `inner_attr` remains.
-            assert!(!has_ident("outer_attr"), "invoked attribute must be stripped from proc-macro input");
-            assert!(has_ident("inner_attr"), "inner stacked attribute must remain in proc-macro input");
+            assert!(
+                !has_ident("outer_attr"),
+                "invoked attribute must be stripped from proc-macro input"
+            );
+            assert!(
+                has_ident("inner_attr"),
+                "inner stacked attribute must remain in proc-macro input"
+            );
             "#[macros::inner_attr] pub fn stacked() -> i32;"
         }
         (ProcKind::Attr, Some("inner_attr")) => {
-            assert!(!has_ident("inner_attr"), "inner attribute must be stripped from proc-macro input");
+            assert!(
+                !has_ident("inner_attr"),
+                "inner attribute must be stripped from proc-macro input"
+            );
             "pub fn stacked() -> i32 { 42 }"
         }
         (ProcKind::Attr, Some("expand_multi")) => {
@@ -109,15 +124,26 @@ impl SourceTexts<'static> for Runner {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         run_assoc_proc(def, call)
     }
 }
 
-fn crates_with_cfg(cfg: &'static [(&'static str, Option<&'static str>)]) -> [CrateInput<'static>; 2] {
+fn crates_with_cfg(
+    cfg: &'static [(&'static str, Option<&'static str>)],
+) -> [CrateInput<'static>; 2] {
     let user = CrateInput { cfg, ..input("user", "/user/lib.rs", &[("macros", 1)]) };
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
     [user, CrateInput { implicit, ..macros }]
 }
 
@@ -196,7 +222,11 @@ fn attr_proc_macros_expand_on_assoc_items_in_impls_and_traits() {
     let root = names.root(0);
     let errors = &user.done.get(&root).expect("root done").scope.errors;
     assert!(errors.is_empty(), "unexpected scope errors: {errors:?}; notes: {:?}", names.notes(0));
-    assert_eq!(NEVER_CALLED_COUNT.load(Ordering::Relaxed), 0, "disabled #[cfg(false)] attr macro must not be invoked");
+    assert_eq!(
+        NEVER_CALLED_COUNT.load(Ordering::Relaxed),
+        0,
+        "disabled #[cfg(false)] attr macro must not be invoked"
+    );
 
     // Inherent `impl S`:
     let impl_s = user.tables.impls.iter().find(|i| i.header == "impl S").expect("impl S").key;
@@ -207,7 +237,17 @@ fn attr_proc_macros_expand_on_assoc_items_in_impls_and_traits() {
     names_s.sort_unstable();
     assert_eq!(
         names_s,
-        ["K", "N", "Out", "builtin_and_tool_attrs", "multi_a", "multi_b", "new", "second", "stacked"],
+        [
+            "K",
+            "N",
+            "Out",
+            "builtin_and_tool_attrs",
+            "multi_a",
+            "multi_b",
+            "new",
+            "second",
+            "stacked"
+        ],
         "impl S must hold expanded members, multi-item expansions, and plain methods; no erased/dead/placeholder members"
     );
 
@@ -220,20 +260,43 @@ fn attr_proc_macros_expand_on_assoc_items_in_impls_and_traits() {
 
     assert!(new_m.written_by.is_some(), "`new` must be written by its attr macro call");
     assert!(second_m.written_by.is_some(), "`second` must be written by its attr macro call");
-    assert_ne!(new_m.written_by, second_m.written_by, "two methods with the same attr macro must get distinct call keys");
+    assert_ne!(
+        new_m.written_by, second_m.written_by,
+        "two methods with the same attr macro must get distinct call keys"
+    );
     assert!(new_m.text.contains("x + 1"), "`new` must hold expanded body, got {:?}", new_m.text);
-    assert!(second_m.text.contains("x + 2"), "`second` must hold expanded body, got {:?}", second_m.text);
-    assert!(stacked_m.written_by.is_some() && stacked_m.text.contains("42"), "stacked attr macros must expand in order: {:?}", stacked_m.text);
-    assert!(k_m.written_by.is_some() && k_m.text.contains("99"), "assoc const attr macro must expand: {:?}", k_m.text);
-    assert!(plain_m.written_by.is_none(), "built-in and tool attributes must not invoke attr macros");
+    assert!(
+        second_m.text.contains("x + 2"),
+        "`second` must hold expanded body, got {:?}",
+        second_m.text
+    );
+    assert!(
+        stacked_m.written_by.is_some() && stacked_m.text.contains("42"),
+        "stacked attr macros must expand in order: {:?}",
+        stacked_m.text
+    );
+    assert!(
+        k_m.written_by.is_some() && k_m.text.contains("99"),
+        "assoc const attr macro must expand: {:?}",
+        k_m.text
+    );
+    assert!(
+        plain_m.written_by.is_none(),
+        "built-in and tool attributes must not invoke attr macros"
+    );
     assert!(matches!(find_s("Out").detail, ItemDetail::TypeAlias));
     assert!(matches!(find_s("N").detail, ItemDetail::Const { .. }));
 
     // Trait `impl Tr for S`: assoc `type` expanded to `u64`.
-    let impl_tr = user.tables.impls.iter().find(|i| i.header == "impl Tr for S").expect("impl Tr for S").key;
+    let impl_tr =
+        user.tables.impls.iter().find(|i| i.header == "impl Tr for S").expect("impl Tr for S").key;
     let tr_impl_members = names.members(impl_tr).expect("impl Tr for S members");
     assert_eq!(tr_impl_members.len(), 1);
-    assert!(tr_impl_members[0].written_by.is_some() && tr_impl_members[0].text.contains("u64"), "trait impl assoc type: {:?}", tr_impl_members[0].text);
+    assert!(
+        tr_impl_members[0].written_by.is_some() && tr_impl_members[0].text.contains("u64"),
+        "trait impl assoc type: {:?}",
+        tr_impl_members[0].text
+    );
 
     // Trait `Tr`: both `type Assoc` and `fn trait_m` expanded.
     let tr_key = names
@@ -246,14 +309,22 @@ fn attr_proc_macros_expand_on_assoc_items_in_impls_and_traits() {
     tr_names.sort_unstable();
     assert_eq!(tr_names, ["Assoc", "trait_m"]);
     let trait_m = tr_members.iter().find(|m| m.name == Some("trait_m")).expect("trait_m");
-    assert!(trait_m.written_by.is_some() && trait_m.text.contains("11"), "trait method attr macro: {:?}", trait_m.text);
+    assert!(
+        trait_m.written_by.is_some() && trait_m.text.contains("11"),
+        "trait method attr macro: {:?}",
+        trait_m.text
+    );
 
     // Macro-generated `impl T`: `#[macros::ref_cast_custom] pub fn from_mac()` expanded cleanly.
     let impl_t = user.tables.impls.iter().find(|i| i.header == "impl T").expect("impl T").key;
     let t_members = names.members(impl_t).expect("impl T members");
     assert_eq!(t_members.len(), 1);
     assert_eq!(t_members[0].name, Some("from_mac"));
-    assert!(t_members[0].written_by.is_some() && t_members[0].text.contains("19"), "macro-generated impl attr macro: {:?}", t_members[0].text);
+    assert!(
+        t_members[0].written_by.is_some() && t_members[0].text.contains("19"),
+        "macro-generated impl attr macro: {:?}",
+        t_members[0].text
+    );
 
     // Verify all assoc attr calls were recorded as `CallShape::Attr` with `owner: Some(...)`.
     let assoc_attr_calls: usize = user
@@ -262,7 +333,10 @@ fn attr_proc_macros_expand_on_assoc_items_in_impls_and_traits() {
         .values()
         .filter(|c| c.kind == CallShape::Attr && c.owner.is_some())
         .count();
-    assert!(assoc_attr_calls >= 9, "expected at least 9 assoc attr macro calls, got {assoc_attr_calls}");
+    assert!(
+        assoc_attr_calls >= 9,
+        "expected at least 9 assoc attr macro calls, got {assoc_attr_calls}"
+    );
 }
 
 const CFG_ATTR_USER: &str = r#"#![no_core]
@@ -286,8 +360,16 @@ fn cfg_attr_on_assoc_item_invokes_attr_macro_only_when_active() {
     let members_on = names_on.members(impl_on).expect("members when flag on");
     assert_eq!(members_on.len(), 1);
     assert!(members_on[0].written_by.is_some(), "active cfg_attr must expand via attr macro");
-    assert!(members_on[0].text.contains("7"), "active cfg_attr must produce expanded body: {:?}", members_on[0].text);
-    assert_eq!(COND_CALLED_COUNT.load(Ordering::Relaxed), 1, "active cfg_attr must invoke proc-macro once");
+    assert!(
+        members_on[0].text.contains("7"),
+        "active cfg_attr must produce expanded body: {:?}",
+        members_on[0].text
+    );
+    assert_eq!(
+        COND_CALLED_COUNT.load(Ordering::Relaxed),
+        1,
+        "active cfg_attr must invoke proc-macro once"
+    );
 
     // Inactive: `flag` unset -> keeps original method without invoking proc-macro.
     COND_CALLED_COUNT.store(0, Ordering::Relaxed);
@@ -296,9 +378,20 @@ fn cfg_attr_on_assoc_item_invokes_attr_macro_only_when_active() {
     let impl_off = names_off.krate(0).tables.impls[0].key;
     let members_off = names_off.members(impl_off).expect("members when flag off");
     assert_eq!(members_off.len(), 1);
-    assert!(members_off[0].written_by.is_none(), "inactive cfg_attr must keep written member directly");
-    assert!(members_off[0].text.contains("0"), "inactive cfg_attr must preserve original body: {:?}", members_off[0].text);
-    assert_eq!(COND_CALLED_COUNT.load(Ordering::Relaxed), 0, "inactive cfg_attr must not invoke proc-macro");
+    assert!(
+        members_off[0].written_by.is_none(),
+        "inactive cfg_attr must keep written member directly"
+    );
+    assert!(
+        members_off[0].text.contains("0"),
+        "inactive cfg_attr must preserve original body: {:?}",
+        members_off[0].text
+    );
+    assert_eq!(
+        COND_CALLED_COUNT.load(Ordering::Relaxed),
+        0,
+        "inactive cfg_attr must not invoke proc-macro"
+    );
 }
 
 const MALFORMED_ATTR_USER: &str = r#"#![no_core]
@@ -320,9 +413,17 @@ fn malformed_attr_path_on_assoc_item_emits_note_without_keeping_broken_member() 
     let impl_bad = names.krate(0).tables.impls[0].key;
     let members = names.members(impl_bad).expect("impl Bad members");
     let member_names: Vec<Option<&str>> = members.iter().map(|m| m.name).collect();
-    assert_eq!(member_names, [Some("ok")], "broken member with malformed attr path must not be kept alongside `ok`");
+    assert_eq!(
+        member_names,
+        [Some("ok")],
+        "broken member with malformed attr path must not be kept alongside `ok`"
+    );
     let has_note = names.notes(0).iter().any(|n| {
         matches!(n, NamesNote::Lower(lower) if matches!(lower.kind, LowerNoteKind::AttrMacroNotLowered { attr: "bad::" }) && lower.what == "broken")
     });
-    assert!(has_note, "malformed attr path must emit LowerNoteKind::AttrMacroNotLowered, got: {:?}", names.notes(0));
+    assert!(
+        has_note,
+        "malformed attr path must emit LowerNoteKind::AttrMacroNotLowered, got: {:?}",
+        names.notes(0)
+    );
 }

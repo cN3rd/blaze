@@ -16,31 +16,34 @@
 //! `CLICOLOR_FORCE`, lines otherwise; blaze_report::frame::detect), `--stats` (the profile's
 //! summary line on stderr).
 
-#![feature( alloc_error_hook, const_type_name, default_field_values)]
+#![feature(alloc_error_hook, const_type_name, default_field_values)]
 // Names owns borrowed world columns across a scoped pool join. Its lifetime
 // extensions are checked at the construction and dispatch boundaries.
 #![deny(unsafe_code)]
 #![feature(allocator_ext)]
 #![feature(box_into_inner)]
 
+extern crate self as blaze_cli_core;
 #[cfg(test)]
 extern crate self as blaze_cli_spec;
-extern crate self as blaze_cli_core;
 #[cfg(test)]
 mod legacy_spec;
 #[cfg(test)]
 pub(crate) use legacy_spec::{blaze_app, clap_app};
-mod env;
 mod emit_mode;
+mod env;
 pub use emit_mode::{EmitMode, LinkMode, LtoMode, Profile};
-pub mod cpu_slots;
-pub mod reserve;
 pub mod cores;
+pub mod cpu_slots;
 #[cfg(target_os = "macos")]
-#[expect(unsafe_code, reason = "pthread_get_qos_class_np and pthread_set_qos_class_self_np of the calling thread")]
+#[expect(
+    unsafe_code,
+    reason = "pthread_get_qos_class_np and pthread_set_qos_class_self_np of the calling thread"
+)]
 mod qos;
-pub(crate) use blaze_cli_source::item_name;
+pub mod reserve;
 pub(crate) use blaze_cli_records::list_name;
+pub(crate) use blaze_cli_source::item_name;
 pub(crate) mod proc_callers;
 pub(crate) mod proc_env;
 #[cfg(test)]
@@ -48,13 +51,13 @@ mod proc_env_pkg_meta_tests;
 #[cfg(test)]
 mod proc_env_unknown_tests;
 pub(crate) use blaze_cli_store_ops::{store_consts, util};
-pub(crate) mod status;
-pub(crate) mod telemetry;
-pub(crate) mod jit_progress;
-pub(crate) mod failure;
 pub(crate) mod compile_stats;
 pub(crate) mod engine_times;
+pub(crate) mod failure;
 mod fast_run_core;
+pub(crate) mod jit_progress;
+pub(crate) mod status;
+pub(crate) mod telemetry;
 
 mod bin_shelf;
 mod body_types;
@@ -63,12 +66,12 @@ mod code_pool;
 pub(crate) use blaze_cli_source::{launcher_stub, source_io, toolchain};
 pub(crate) use blaze_tool_rt::checkout;
 mod clean;
-pub use clean::CleanOpts;
 #[cfg(any(
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 pub(crate) use blaze_cli_inputs::data_include;
+pub use clean::CleanOpts;
 mod fast_run;
 mod fetch;
 mod fix;
@@ -85,33 +88,36 @@ mod lints;
 mod macro_files;
 mod macros;
 mod multi_target;
-mod probe_checker;
-mod proc_runner;
 mod names;
-mod native_image;
 mod native_cc_cache;
+mod native_image;
 mod native_runner_c;
 mod native_sysroot;
-mod script_modules;
-mod scripts;
-mod sdk;
 mod not_checked;
 mod par_split;
 mod phases;
-mod print;
-mod producers;
-mod program;
 mod pkg_picker;
 mod pkg_selector;
+mod print;
+mod probe_checker;
+mod proc_runner;
+mod producers;
+mod program;
+mod script_modules;
+mod scripts;
+mod sdk;
 // Live incremental hot-reload watcher & atomic slot-patching driver (`blaze run --live` / `--hot`).
-mod hot_reload;
 mod fs_watch;
+mod hot_reload;
 // `blaze run` of a Rust-edition program: in its own process, under the run parent (D103).
 mod own_process;
 // The local std shard image the global check maps (engine_check/global.rs).
 mod std_image;
 // The run parent's sans-IO half.
-#[expect(dead_code, reason = "called once the driver loop lands (run_parent.rs head, NOT HERE 1 to 3)")]
+#[expect(
+    dead_code,
+    reason = "called once the driver loop lands (run_parent.rs head, NOT HERE 1 to 3)"
+)]
 mod run_parent;
 // A run's records sent inline over descriptor 3 (run wire `Bytes`), chosen at each caller's seam
 // line beside the records folder (files stay the default until its tests pass).
@@ -119,7 +125,10 @@ mod run_bytes;
 // Every folder blaze writes under a home's and a checkout's `.blaze`, and which clean removes it.
 mod layout;
 // The run parent's child driver loop; `run_program` is called from program.rs `run` next.
-#[expect(dead_code, reason = "program.rs `run` calls run_program in the next step (wiring run-parent-io-1, 'Not wired')")]
+#[expect(
+    dead_code,
+    reason = "program.rs `run` calls run_program in the next step (wiring run-parent-io-1, 'Not wired')"
+)]
 mod run_loop;
 // What a run that died on a fault or a trap says by name: the function's path, the trap's reason.
 mod run_fault {
@@ -149,61 +158,61 @@ mod source_tree;
 mod store;
 mod sweep;
 // The sweep's change detection from the system's journal of changes (plan row S1).
-mod journal_sweep;
 mod graph;
+mod journal_sweep;
 pub(crate) use blaze_cli_inputs::graph_payload;
 mod doctest;
-mod test_args;
 mod jit_test_runner;
+mod test_args;
 pub mod test_bins;
 mod test_cache;
 pub mod test_drive;
 mod test_loop;
 mod test_run;
 pub(crate) use blaze_cli_fault::unbuilt_stub;
-mod units;
-mod unused_deps;
-mod native_module_compile;
-mod work;
 #[cfg(test)]
 mod check_command;
 mod doctor_command;
+mod native_module_compile;
+mod units;
+mod unused_deps;
+mod work;
 pub use doctor_command::DoctorOpts;
+mod build;
 mod engine_answer;
 mod engine_answer_rows;
-mod engine_check;
-#[cfg(test)]
-mod engine_kept_tests;
-mod build;
-mod engine_ready_edit;
-mod engine_ready_check;
 mod engine_bodies;
 mod engine_body_facts;
 mod engine_body_plan;
-mod engine_plan_cfg;
-mod engine_heads;
-mod engine_heads_once;
+mod engine_body_record;
+mod engine_check;
 mod engine_head_consts;
 mod engine_head_notes;
+mod engine_heads;
+mod engine_heads_once;
+#[cfg(test)]
+mod engine_kept_tests;
 mod engine_lines;
 mod engine_lints;
-mod engine_memory;
-mod engine_status;
-mod engine_names;
-mod engine_pool;
-mod engine_records;
-mod engine_body_record;
 mod engine_listing_record;
 mod engine_member_rows;
 mod engine_members_record;
+mod engine_memory;
+mod engine_names;
 mod engine_native;
+mod engine_plan_cfg;
+mod engine_pool;
+mod engine_ready_check;
+mod engine_ready_edit;
+mod engine_records;
 mod engine_run_answer;
 mod engine_scope_reads;
-mod engine_start;
-mod engine_scripts;
 mod engine_script_reads;
+mod engine_scripts;
 mod engine_seeds;
 mod engine_shelf_pages;
+mod engine_start;
+mod engine_status;
 mod engine_store;
 mod engine_tasks;
 mod engine_units;
@@ -253,28 +262,40 @@ pub enum CliError {
     /// invalid value, missing value, or disallowed passthrough), kept inline without heap allocation.
     UsageText(arrayvec::ArrayString<160>),
     /// A word that is no command of blaze and never will be: the commands that do its work.
-    NoSuchCommand { command: &'static str, instead: &'static str },
+    NoSuchCommand {
+        command: &'static str,
+        instead: &'static str,
+    },
     Env(blaze_tool_rt::cli_util::EnvReadError),
     Path(std::io::Error),
     Fs(std::io::Error),
     Out(std::io::Error),
     /// Files whose bytes, read by their tasks, were not the sweep's (`Why::Changed`): the answer
     /// is refused naming them, nothing of theirs was put; checkout-relative, one a line.
-    Changed { paths: std::string::String },
+    Changed {
+        paths: std::string::String,
+    },
     /// A member proc-macro crate's files could not be read whole for its module key
     /// (macro_files.rs), named by path.
     MacroFiles(macro_files::MacroFilesError),
     /// The checkout's leaf table is not one.
     Leaves(WireError),
     /// A file the outline cannot read: not UTF-8, or past 4 GiB.
-    Text { what: &'static str },
+    Text {
+        what: &'static str,
+    },
     CargoMetadata(std::string::String),
     /// The fetch state machine failed to settle `unit` after `steps` consecutive steps without
     /// any unit settling (rule 18).
-    FetchStalled { unit: String, steps: u64 },
+    FetchStalled {
+        unit: String,
+        steps: u64,
+    },
     /// `blaze-fact-shim` beside blaze is there but could not be read to digest it, while the
     /// sweep followed a native build-script probe (sweep.rs): the OS's reason kept.
-    FactShim { kind: std::io::ErrorKind },
+    FactShim {
+        kind: std::io::ErrorKind,
+    },
     /// SDK resolution failed while following a saved `cc-probe` read, preserving the full
     /// `SdkRefused` diagnostic (path, xcrun status, or underlying I/O error).
     Sdk(String),
@@ -284,7 +305,10 @@ pub enum CliError {
     /// one (program.rs, graph.rs, run_package.rs).
     Program(ManifestRefused),
     /// The program of the command typed did not run.
-    Ran { command: &'static str, error: ManifestRefused },
+    Ran {
+        command: &'static str,
+        error: ManifestRefused,
+    },
     /// The run parent could not start or serve the program in its own process (own_process.rs):
     /// blaze's own failure, so [`program::NOT_RUN`] (L6, D103). Boxed in the process heap
     /// ([`CliError`]'s size).
@@ -319,10 +343,17 @@ pub enum CliError {
     /// `blaze gc` or store budget configuration refused (gc.rs).
     Gc(gc::GcError),
     /// A settled input a task needed could not be read (work.rs, `payload`).
-    Input { name: blaze_drive::Name, why: work::InputWhy },
+    Input {
+        name: blaze_drive::Name,
+        why: work::InputWhy,
+    },
     /// A settled input read for the crate `krate` (its build script's run, say) could not be
     /// read (work.rs `crate_payload`): the crate named beside the input (rule 19).
-    CrateInput { krate: Box<str>, name: blaze_drive::Name, why: work::InputWhy },
+    CrateInput {
+        krate: Box<str>,
+        name: blaze_drive::Name,
+        why: work::InputWhy,
+    },
     /// The toolchain's shelf, which gives the target's cfg to the dependency graph (graph.rs),
     /// could not be reached.
     Shelf(toolchain::ShelfError),
@@ -330,7 +361,9 @@ pub enum CliError {
     Toolchain(blaze_toolchain::ToolchainError),
     /// The command's own code panicked outside any task (a task's panic fails that task): its
     /// message is the panic hook's, above this on the error stream; the profile is written.
-    Panicked { command: &'static str },
+    Panicked {
+        command: &'static str,
+    },
     /// One file's findings could not be placed or drawn (print.rs `Scratch`): the file and the
     /// frames are named.
     Draw(print::DrawError),
@@ -385,7 +418,10 @@ const _: () = assert!(core::mem::size_of::<CliError>() <= 512);
 const _: () = assert!(core::mem::size_of::<names::NamesError>() <= 128);
 // Keep the checked-record diagnostic behind a box so its size does not inflate every check result.
 const _: () = assert!(core::mem::size_of::<engine_check::EngineCheckError>() <= 256);
-const _: () = assert!(core::mem::size_of::<Result<engine_check::Checked, CliError>>() <= core::mem::size_of::<engine_check::Checked>() + 512);
+const _: () = assert!(
+    core::mem::size_of::<Result<engine_check::Checked, CliError>>()
+        <= core::mem::size_of::<engine_check::Checked>() + 512
+);
 
 impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -400,21 +436,33 @@ impl fmt::Display for CliError {
                 f.write_str(what)
             }
             CliError::UsageText(what) => f.write_str(what.as_str()),
-            CliError::NoSuchCommand { command, instead } => write!(f, "blaze has no `{command}` command: {instead}"),
+            CliError::NoSuchCommand { command, instead } => {
+                write!(f, "blaze has no `{command}` command: {instead}")
+            }
             CliError::Env(error) => write!(f, "{error}"),
             CliError::Path(error) => write!(f, "{error}"),
             CliError::Fs(error) => write!(f, "{error}"),
             CliError::Out(error) => write!(f, "{error}"),
-            CliError::Changed { paths } => write!(f, "changed while the command ran; run again (nothing of these was kept):\n{paths}"),
+            CliError::Changed { paths } => write!(
+                f,
+                "changed while the command ran; run again (nothing of these was kept):\n{paths}"
+            ),
             CliError::MacroFiles(error) => write!(f, "{error}"),
-            CliError::Leaves(error) => write!(f, "the checkout's leaf table (in a pointer of {}), of this build's form, is malformed: {error}", blaze_paths::checkout::AT),
+            CliError::Leaves(error) => write!(
+                f,
+                "the checkout's leaf table (in a pointer of {}), of this build's form, is malformed: {error}",
+                blaze_paths::checkout::AT
+            ),
             CliError::Text { what } => write!(f, "{what}"),
             CliError::CargoMetadata(error) => write!(f, "cargo metadata: {error}"),
             CliError::FetchStalled { unit, steps } => write!(
                 f,
                 "the fetch machine did not settle {unit} within {steps} steps without progress (rule 18)"
             ),
-            CliError::FactShim { kind } => write!(f, "cannot read blaze-fact-shim beside blaze while following a native build-script probe: {kind} (sweep.rs)"),
+            CliError::FactShim { kind } => write!(
+                f,
+                "cannot read blaze-fact-shim beside blaze while following a native build-script probe: {kind} (sweep.rs)"
+            ),
             CliError::Sdk(why) => write!(f, "{why}"),
             CliError::Program(error) => write!(f, "the program: {error}"),
             CliError::Ran { command, error } => write!(f, "blaze {command}: {error}"),
@@ -424,22 +472,36 @@ impl fmt::Display for CliError {
             CliError::Store(failure) => write!(f, "{failure}"),
             CliError::RecordEncode(error) => fmt::Display::fmt(error, f),
             CliError::NotRun(error) => fmt::Display::fmt(error, f),
-            CliError::BuildId(error) => write!(f, "{error}: blaze keys every record by its own code and will not run without that id"),
+            CliError::BuildId(error) => write!(
+                f,
+                "{error}: blaze keys every record by its own code and will not run without that id"
+            ),
             CliError::Pool(error) => write!(f, "{error}"),
             CliError::EngineCheck(error) => write!(f, "check: {error}"),
             CliError::ProcAnswers(error) => write!(f, "{error}"),
             CliError::Clean(error) => write!(f, "{error}"),
             CliError::Gc(error) => write!(f, "{error}"),
-            CliError::Input { name, why } => write!(f, "the input {name} a task needed could not be read: {why}"),
-            CliError::CrateInput { krate, name, why } => write!(f, "the input {name} the crate `{krate}` needed could not be read: {why}"),
+            CliError::Input { name, why } => {
+                write!(f, "the input {name} a task needed could not be read: {why}")
+            }
+            CliError::CrateInput { krate, name, why } => {
+                write!(f, "the input {name} the crate `{krate}` needed could not be read: {why}")
+            }
             CliError::Shelf(error) => write!(f, "{error}"),
             CliError::Toolchain(error) => write!(f, "the pinned toolchain: {error}"),
-            CliError::Panicked { command } => write!(f, "blaze {command} panicked (its message is above); what it had done is in {}", blaze_paths::checkout::PROFILE),
+            CliError::Panicked { command } => write!(
+                f,
+                "blaze {command} panicked (its message is above); what it had done is in {}",
+                blaze_paths::checkout::PROFILE
+            ),
             CliError::Draw(error) => write!(f, "{error}"),
             CliError::Lints(error) => write!(f, "{error}"),
             CliError::RunNames(error) => write!(f, "{error}"),
             CliError::Test(error) => write!(f, "{error}"),
-            CliError::TestArgs => write!(f, "`blaze test`'s words after `--` were refused (the line above, test_args.rs)"),
+            CliError::TestArgs => write!(
+                f,
+                "`blaze test`'s words after `--` were refused (the line above, test_args.rs)"
+            ),
             CliError::TestPool(error) => write!(f, "`blaze test`'s pool: {error}"),
             CliError::Start(error) => write!(f, "{error}"),
             CliError::Export(error) => write!(f, "{error}"),
@@ -456,7 +518,8 @@ impl fmt::Display for CliError {
 impl core::error::Error for CliError {}
 
 pub(crate) fn check_cancelled() -> Result<(), CliError> {
-    let asked = blaze_core::run_signals::Asked::current_requests().and_then(|requests| requests.stop());
+    let asked =
+        blaze_core::run_signals::Asked::current_requests().and_then(|requests| requests.stop());
     match asked.or_else(|| blaze_core::interrupt::CancelToken::active().reason()) {
         Some(by) => Err(CliError::Interrupted(by)),
         None => Ok(()),
@@ -464,15 +527,21 @@ pub(crate) fn check_cancelled() -> Result<(), CliError> {
 }
 
 impl From<std::io::Error> for CliError {
-    fn from(error: std::io::Error) -> Self { Self::Fs(error) }
+    fn from(error: std::io::Error) -> Self {
+        Self::Fs(error)
+    }
 }
 
 impl From<lints::StepError> for CliError {
-    fn from(error: lints::StepError) -> Self { Self::Lints(error) }
+    fn from(error: lints::StepError) -> Self {
+        Self::Lints(error)
+    }
 }
 
 impl From<grant_spec::GrantSpecError> for CliError {
-    fn from(error: grant_spec::GrantSpecError) -> Self { Self::GrantSpec(error) }
+    fn from(error: grant_spec::GrantSpecError) -> Self {
+        Self::GrantSpec(error)
+    }
 }
 
 /// `blaze run` and `test` fail on any finding, lints included (bottom.md 11); `check` reports.
@@ -719,10 +788,8 @@ impl<'a> TestOpts<'a> {
         flags.test_doc = self.doc;
         flags.test_targets = self.targets.clone();
         flags.test_bins = self.bins.clone();
-        flags.test_fail_fast = self.fail_fast.map(|on| if on {
-            blaze_run::plan::FailFast::On
-        } else {
-            blaze_run::plan::FailFast::Off
+        flags.test_fail_fast = self.fail_fast.map(|on| {
+            if on { blaze_run::plan::FailFast::On } else { blaze_run::plan::FailFast::Off }
         });
         flags.failure_policy = self.failure_policy.map(|policy| match policy {
             TestFailurePolicy::KeepGoing => code_pool::FailurePolicy::KeepGoing,
@@ -779,8 +846,12 @@ impl Default for BuildOpts<'_> {
 
 impl<'a> BuildOpts<'a> {
     pub(crate) fn engine_flags(&self) -> Result<Flags<'a>, CliError> {
-        if self.emit.is_some() && (self.jit || self.aot_experimental || self.compile_all || self.bundle.is_some()) {
-            return Err(CliError::Usage("pass either --emit or the legacy build mode flags, not both"));
+        if self.emit.is_some()
+            && (self.jit || self.aot_experimental || self.compile_all || self.bundle.is_some())
+        {
+            return Err(CliError::Usage(
+                "pass either --emit or the legacy build mode flags, not both",
+            ));
         }
         let mut flags = self.run.engine_flags()?;
         flags.subcommand = "build";
@@ -1314,16 +1385,32 @@ fn print_blaze_version_inner(
     let sha = option_env!("BLAZE_GIT_SHA").filter(|s| !s.is_empty());
     match (date, sha, policy) {
         (Some(d), Some(s), Some(p)) => {
-            writeln!(out, "blaze {ver} ({d}, {s}, src-{b0:02x}{b1:02x}{b2:02x}{b3:02x}, {tc}, on-failure={})", p.as_str())?;
+            writeln!(
+                out,
+                "blaze {ver} ({d}, {s}, src-{b0:02x}{b1:02x}{b2:02x}{b3:02x}, {tc}, on-failure={})",
+                p.as_str()
+            )?;
         }
         (Some(d), None, Some(p)) => {
-            writeln!(out, "blaze {ver} ({d}, src-{b0:02x}{b1:02x}{b2:02x}{b3:02x}, {tc}, on-failure={})", p.as_str())?;
+            writeln!(
+                out,
+                "blaze {ver} ({d}, src-{b0:02x}{b1:02x}{b2:02x}{b3:02x}, {tc}, on-failure={})",
+                p.as_str()
+            )?;
         }
         (None, Some(s), Some(p)) => {
-            writeln!(out, "blaze {ver} ({s}, src-{b0:02x}{b1:02x}{b2:02x}{b3:02x}, {tc}, on-failure={})", p.as_str())?;
+            writeln!(
+                out,
+                "blaze {ver} ({s}, src-{b0:02x}{b1:02x}{b2:02x}{b3:02x}, {tc}, on-failure={})",
+                p.as_str()
+            )?;
         }
         (None, None, Some(p)) => {
-            writeln!(out, "blaze {ver} (src-{b0:02x}{b1:02x}{b2:02x}{b3:02x}, {tc}, on-failure={})", p.as_str())?;
+            writeln!(
+                out,
+                "blaze {ver} (src-{b0:02x}{b1:02x}{b2:02x}{b3:02x}, {tc}, on-failure={})",
+                p.as_str()
+            )?;
         }
         (Some(d), Some(s), None) => {
             writeln!(out, "blaze {ver} ({d}, {s}, src-{b0:02x}{b1:02x}{b2:02x}{b3:02x}, {tc})")?;
@@ -1353,11 +1440,26 @@ pub(crate) const UNCHECKED_ITEMS: u8 = 4;
 /// The exit statuses `blaze` returns, each with what it means: `blaze explain <status>` prints
 /// one, `blaze explain` all.
 pub const STATUS_EXPLANATIONS: [(u8, &str); 5] = [
-    (0, "check: every stage `check` is defined to run ran and found nothing (run: the program's own status); clean: each folder it printed was removed, or it printed \"nothing to remove\""),
-    (1, "check: an error was found, a task failed, or blaze itself failed (its message says which); run: the program's own status; test: a test failed or was not run, the check found errors, or the filters matched no test; clean: a folder was not blaze's, or the disk refused (named), and nothing after it was removed"),
-    (3, "check: incomplete: the stages that ran found nothing, but a stage `check` is defined to run is not built yet or did not run whole (a body's borrow check refused, say); the closing line's \"NOT checked\" names which, and a note before it why; not a pass"),
-    (4, "check: blaze could not check some items (each named by its cause in the \"not checked because ..\" lines, counted in \"the check is incomplete: blaze could not check N items\"); the code it did check had no error; not a pass"),
-    (125, "run and test: blaze did not start the program (the manifest, a finding, a build or the start failed; its message says which); no program returned it; test: blaze stopped serving the suite (its own fault); the summary of outcomes so far is printed above"),
+    (
+        0,
+        "check: every stage `check` is defined to run ran and found nothing (run: the program's own status); clean: each folder it printed was removed, or it printed \"nothing to remove\"",
+    ),
+    (
+        1,
+        "check: an error was found, a task failed, or blaze itself failed (its message says which); run: the program's own status; test: a test failed or was not run, the check found errors, or the filters matched no test; clean: a folder was not blaze's, or the disk refused (named), and nothing after it was removed",
+    ),
+    (
+        3,
+        "check: incomplete: the stages that ran found nothing, but a stage `check` is defined to run is not built yet or did not run whole (a body's borrow check refused, say); the closing line's \"NOT checked\" names which, and a note before it why; not a pass",
+    ),
+    (
+        4,
+        "check: blaze could not check some items (each named by its cause in the \"not checked because ..\" lines, counted in \"the check is incomplete: blaze could not check N items\"); the code it did check had no error; not a pass",
+    ),
+    (
+        125,
+        "run and test: blaze did not start the program (the manifest, a finding, a build or the start failed; its message says which); no program returned it; test: blaze stopped serving the suite (its own fault); the summary of outcomes so far is printed above",
+    ),
 ];
 
 /// [`work::CHECK_STAGES`] split: those this command ran, and those it did not: a stage this
@@ -1367,7 +1469,11 @@ pub const STATUS_EXPLANATIONS: [(u8, &str); 5] = [
 /// `borrows_whole`: no body said its borrows were not checked (`print::Shown::borrows_unchecked`);
 /// the borrows stage also needs every body's types checked (an ill-typed body is not borrow
 /// checked), and is built only with `body_types::BORROWS_ARE_ERRORS` (work.rs `CHECK_STAGES`).
-fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool) -> (Vec<&'static str>, Vec<&'static str>) {
+fn check_coverage(
+    names_held: bool,
+    types_whole: bool,
+    borrows_whole: bool,
+) -> (Vec<&'static str>, Vec<&'static str>) {
     let mut ran = Vec::new();
     let mut not = Vec::new();
     for (stage, built, _) in work::CHECK_STAGES {
@@ -1385,11 +1491,13 @@ fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool) -> (
 
 #[cfg(test)]
 mod tests {
-    use super::{CliError, View, engine_check, engine_store, fix, graph, home, lints, print, toolchain, work};
+    use super::{
+        CliError, View, engine_check, engine_store, fix, graph, home, lints, print, toolchain, work,
+    };
     use crate::phases::Phases;
-    use std::vec::Vec;
     use std::fmt::Write as _;
     use std::path::Path;
+    use std::vec::Vec;
 
     const MANIFEST: &str = "[package]\nname = \"wide\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
@@ -1397,7 +1505,9 @@ mod tests {
         kept: &blaze_engine::pages::Kept<'_>,
     ) -> Result<blaze_engine::pages::Encoded, blaze_engine::pages::PagesError> {
         let built = blaze_engine::pages::try_encode_par(
-            kept, None, |_| None,
+            kept,
+            None,
+            |_| None,
             |jobs| std::vec::Vec::from_iter(jobs.iter().map(|job| job.run())),
             |jobs| std::vec::Vec::from_iter(jobs.iter().map(|job| job.run())),
         )?;
@@ -1440,113 +1550,130 @@ mod tests {
 
     mod check_whole_tests;
     mod draw_tests;
+    mod engine_answer_rows_tests;
+    mod engine_bases_worktrees_tests;
+    mod engine_body_coverage_tests;
+    mod engine_body_facts_tests;
+    mod engine_body_locals_tests;
+    mod engine_body_memory_tests;
+    mod engine_body_reads_memory_tests;
+    mod engine_borrow_forms_tests;
+    mod engine_builtin_reads_tests;
+    pub(crate) mod engine_check_tests;
+    mod engine_const_macro_body_tests;
+    mod engine_edit_rows_tests;
+    mod engine_expansion_heads_tests;
+    mod engine_expansion_tests;
+    mod engine_found_files_tests;
+    mod engine_head_cells_tests;
+    mod engine_head_notes_tests;
+    mod engine_heads_cover_tests;
+    mod engine_heads_failed_once_tests;
+    mod engine_heads_found_tests;
+    mod engine_heads_once_tests;
+    mod engine_heads_split_tests;
+    mod engine_heads_stop_tests;
+    mod engine_lazy_expansions_tests;
+    mod engine_listing_record_tests;
+    mod engine_macro_mods_tests;
+    mod engine_macro_scope_tests;
+    mod engine_member_heads_tests;
+    mod engine_memory_tests;
+    mod engine_module_facts_tests;
+    mod engine_owed_listing_tests;
+    mod engine_owners_once_tests;
+    mod engine_plan_answer_tests;
+    mod engine_ready_edit_tests;
+    mod engine_refusal_causes_tests;
+    mod engine_refused_reads_tests;
+    mod engine_run_answer_tests;
+    mod engine_scope_reads_tables_tests;
+    mod engine_scope_reads_tests;
+    mod engine_script_hole_tests;
+    mod engine_script_reads_e2e_tests;
+    mod engine_script_reads_tests;
+    mod engine_seeds_tests;
+    mod engine_skipped_targets_tests;
+    mod engine_status_tests;
+    mod engine_tail_mem_tests;
+    mod engine_token_keys_tests;
+    mod engine_unit_files_tests;
+    mod engine_unit_heads_tests;
+    mod engine_unnamed_calls_tests;
+    mod engine_workers_equal_tests;
     mod extra_roots_tests;
     mod failed_call_tests;
     mod failed_roots_tests;
     mod fix_tests;
-    mod members_tests;
-    mod names_records_tests;
-    mod names_verified_once_tests;
-    pub(crate) mod engine_check_tests;
-    mod engine_bases_worktrees_tests;
-    mod engine_ready_edit_tests;
-    mod names_oracle_tests;
-    mod engine_const_macro_body_tests;
-    mod engine_body_memory_tests;
-    mod engine_body_reads_memory_tests;
-    mod engine_body_coverage_tests;
-    mod engine_macro_mods_tests;
-    mod engine_found_files_tests;
-    mod engine_skipped_targets_tests;
-    mod engine_script_reads_tests;
-    mod engine_script_reads_e2e_tests;
-    mod engine_script_hole_tests;
     mod host_tool_facts_tests;
-    mod engine_memory_tests;
-    mod engine_status_tests;
-    mod engine_heads_stop_tests;
-    mod engine_tail_mem_tests;
-    mod engine_seeds_tests;
-    mod engine_answer_rows_tests;
-    mod engine_module_facts_tests;
-    mod engine_unnamed_calls_tests;
-    mod engine_expansion_tests;
-    mod engine_lazy_expansions_tests;
-    mod engine_owed_listing_tests;
-    mod engine_head_notes_tests;
-    mod engine_refusal_causes_tests;
-    mod engine_refused_reads_tests;
-    mod engine_macro_scope_tests;
-    mod engine_builtin_reads_tests;
-    mod engine_unit_heads_tests;
-    mod engine_unit_files_tests;
-    mod engine_member_heads_tests;
-    mod engine_body_locals_tests;
-    mod engine_borrow_forms_tests;
-    mod engine_expansion_heads_tests;
-    mod engine_head_cells_tests;
-    mod engine_scope_reads_tests;
-    mod engine_scope_reads_tables_tests;
-    mod engine_edit_rows_tests;
-    mod engine_token_keys_tests;
-    mod engine_heads_once_tests;
-    mod engine_heads_cover_tests;
-    mod engine_heads_failed_once_tests;
-    mod engine_heads_found_tests;
-    mod engine_heads_split_tests;
-    mod engine_body_facts_tests;
-    mod engine_run_answer_tests;
-    mod world_run;
-    mod world_comptime;
-    mod engine_listing_record_tests;
-    mod engine_owners_once_tests;
-    mod engine_plan_answer_tests;
-    mod engine_workers_equal_tests;
     mod include_data_tests;
     mod include_outside_tests;
     mod lint_holes_tests;
     mod lints_tests;
+    mod members_tests;
+    mod names_oracle_tests;
+    mod names_records_tests;
+    mod names_verified_once_tests;
     mod owners_tests;
+    mod port_c_tests;
     mod refused_targets_tests;
     mod run_records_in_place_tests;
     mod script_features_record_tests;
     mod signature_grain_tests;
     mod stale_facts_tests;
-    mod port_c_tests;
+    mod world_comptime;
+    mod world_run;
 
     fn write(root: &Path, path: &str, text: &str) {
         let file = root.join(path);
-        std::fs::create_dir_all(file.parent().expect("fixture file parent")).expect("fixture directory");
+        std::fs::create_dir_all(file.parent().expect("fixture file parent"))
+            .expect("fixture directory");
         std::fs::write(file, text).expect("fixture file");
     }
 
     pub(crate) const SHELF_CFG: &[(&str, Option<&str>)] = &[
         ("panic", Some("unwind")),
-        ("target_arch", Some(match graph::TargetTriple::host() {
-            Some(target) => target.target_arch(),
-            None => "aarch64",
-        })),
+        (
+            "target_arch",
+            Some(match graph::TargetTriple::host() {
+                Some(target) => target.target_arch(),
+                None => "aarch64",
+            }),
+        ),
         ("target_os", Some("macos")),
         ("target_pointer_width", Some("64")),
         ("unix", None),
     ];
 
     fn shelf(home: &Path) -> blaze_toolchain::ToolchainId {
-        install_shelf(home, blaze_world::fixture::shelf(
-            graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG,
-        ))
+        install_shelf(
+            home,
+            blaze_world::fixture::shelf(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG),
+        )
     }
 
     fn lang_shelf(home: &Path) -> blaze_toolchain::ToolchainId {
-        install_shelf(home, blaze_world::fixture::shelf_with_langs(
-            graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG,
-        ))
+        install_shelf(
+            home,
+            blaze_world::fixture::shelf_with_langs(
+                graph::TRIPLE,
+                blaze_world::fixture::STD,
+                SHELF_CFG,
+            ),
+        )
     }
 
-    fn install_shelf(home: &Path, (id, files): (blaze_toolchain::ToolchainId, std::vec::Vec<(std::string::String, std::vec::Vec<u8>)>)) -> blaze_toolchain::ToolchainId {
+    fn install_shelf(
+        home: &Path,
+        (id, files): (
+            blaze_toolchain::ToolchainId,
+            std::vec::Vec<(std::string::String, std::vec::Vec<u8>)>,
+        ),
+    ) -> blaze_toolchain::ToolchainId {
         for (name, bytes) in files {
             let path = home.join(toolchain::SHELF).join(name);
-            std::fs::create_dir_all(path.parent().expect("shelf file parent")).expect("shelf directory");
+            std::fs::create_dir_all(path.parent().expect("shelf file parent"))
+                .expect("shelf directory");
             std::fs::write(path, bytes).expect("shelf file");
         }
         id
@@ -1556,12 +1683,18 @@ mod tests {
         check_view::<fix::Atomic>(root, View::Person, None)
     }
 
-    fn check_view<W: fix::Writer + Default>(root: &Path, view: View, fix: Option<&[&str]>) -> Checked {
+    fn check_view<W: fix::Writer + Default>(
+        root: &Path,
+        view: View,
+        fix: Option<&[&str]>,
+    ) -> Checked {
         check_opts::<W>(root, view, fix)
     }
 
     fn check_opts<W: fix::Writer + Default>(
-        root: &Path, view: View, fix: Option<&[&str]>,
+        root: &Path,
+        view: View,
+        fix: Option<&[&str]>,
     ) -> Checked {
         check_drawn::<W>(root, view, fix, false)
     }
@@ -1571,7 +1704,10 @@ mod tests {
     }
 
     fn check_drawn<W: fix::Writer + Default>(
-        root: &Path, view: View, fix: Option<&[&str]>, each: bool,
+        root: &Path,
+        view: View,
+        fix: Option<&[&str]>,
+        each: bool,
     ) -> Checked {
         let (first, applied) = engine_check_tests::with_opts_at(root, 1, false, |opts| {
             check_once::<W>(root, opts, view, fix, each)
@@ -1591,12 +1727,17 @@ mod tests {
     }
 
     fn check_once<'f, W: fix::Writer + Default>(
-        root: &Path, opts: engine_check::Opts<'f>, view: View, fix: Option<&[&str]>, each: bool,
+        root: &Path,
+        opts: engine_check::Opts<'f>,
+        view: View,
+        fix: Option<&[&str]>,
+        each: bool,
     ) -> (Checked, bool) {
         let mut phases = engine_check_tests::boxed(crate::phases::Phases::new);
         let shown_path = root.to_str().expect("fixture path");
         let render_storage = crate::print::RenderStorage::default();
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, view, shown_path, &render_storage);
+        let mut shown =
+            print::Shown::new(blaze_report::frame::Caps::LINES, view, shown_path, &render_storage);
         shown.each = each;
         let mut out = std::vec::Vec::new();
         let mut err = std::vec::Vec::new();
@@ -1607,28 +1748,48 @@ mod tests {
                 .unwrap_or_else(|error| panic!("check --fix: {error:?}"))
             {
                 Ok(_) => return (checked_from(root, &shown, checked, &out), true),
-                Err(_) => return (Checked {
-                    status: Some(1), errors: 0, failures: 0, refused: true,
-                    ids: std::vec::Vec::new(), words: std::vec::Vec::new(),
-                    profile: std::string::String::new(),
-                    rendered: std::string::String::from_utf8_lossy(&out).into_owned(),
-                    engine: None,
-                }, false),
+                Err(_) => {
+                    return (
+                        Checked {
+                            status: Some(1),
+                            errors: 0,
+                            failures: 0,
+                            refused: true,
+                            ids: std::vec::Vec::new(),
+                            words: std::vec::Vec::new(),
+                            profile: std::string::String::new(),
+                            rendered: std::string::String::from_utf8_lossy(&out).into_owned(),
+                            engine: None,
+                        },
+                        false,
+                    );
+                }
             }
         }
         (checked_from(root, &shown, checked, &out), false)
     }
 
     fn checked_from(
-        root: &Path, shown: &print::Shown<'_>, checked: engine_check::Checked, out: &[u8],
+        root: &Path,
+        shown: &print::Shown<'_>,
+        checked: engine_check::Checked,
+        out: &[u8],
     ) -> Checked {
         Checked {
             status: Some(checked.status),
             errors: shown.counts.errors,
             failures: shown.counts.failures,
             refused: false,
-            ids: shown.listed.iter().map(|l| (l.code().to_owned(), l.id.as_str().to_owned())).collect(),
-            words: shown.listed.iter().map(|l| std::string::String::from_utf8_lossy(l.words).into_owned()).collect(),
+            ids: shown
+                .listed
+                .iter()
+                .map(|l| (l.code().to_owned(), l.id.as_str().to_owned()))
+                .collect(),
+            words: shown
+                .listed
+                .iter()
+                .map(|l| std::string::String::from_utf8_lossy(l.words).into_owned())
+                .collect(),
             profile: std::fs::read_to_string(root.join(print::PROFILE)).unwrap_or_default(),
             rendered: std::string::String::from_utf8_lossy(out).into_owned(),
             engine: Some(checked),

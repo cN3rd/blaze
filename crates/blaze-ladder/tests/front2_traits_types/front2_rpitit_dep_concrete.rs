@@ -21,7 +21,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 //! NOT YET RUN (written 2026-11-21 by a write-only lane).
 
-
 use crate::test_assert::Must;
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Texts, Toolchain, UserCrate};
@@ -74,20 +73,37 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 fn check_bodies(bodies: &[&str]) -> Vec<(bool, Vec<&'static str>, String)> {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let home = std::env::var("HOME").must("HOME");
-    let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
+    let tc =
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
+            .must("installed toolchain");
     let root = "/rpd/src/main.rs";
     let files = [(root.to_owned(), USER.to_owned())];
     let program = UserCrate {
-        name: "rpd", dir: "/rpd/", root, files: &files,
-        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "rpd",
+        dir: "/rpd/",
+        root,
+        files: &files,
+        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = Inputs::new(&program, &tc).must("fixture crate");
     let mut crates: Vec<CrateInput<'_>> = inputs.crates();
     let dep_files = [("/rdep/src/lib.rs".to_owned(), DEP.to_owned())];
-    let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(u32::try_from(i).must("crate index")));
-    let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
+    let at = |name: &str| {
+        crates
+            .iter()
+            .position(|c| c.name == name)
+            .map(|i| CrateId(u32::try_from(i).must("crate index")))
+    };
+    let sysroot = Sysroot {
+        core: at("core"),
+        alloc: at("alloc"),
+        std: at("std"),
+        proc_macro: at("proc_macro"),
+    };
     let dep_at = crates.len();
-    let user_deps: &'static [(&'static str, usize)] = Box::leak(vec![("rdep", dep_at)].into_boxed_slice());
+    let user_deps: &'static [(&'static str, usize)] =
+        Box::leak(vec![("rdep", dep_at)].into_boxed_slice());
     let (cfg, crate_edition, implicit) = (crates[0].cfg, crates[0].edition, crates[0].implicit);
     crates[0].deps = user_deps;
     crates.push(CrateInput {
@@ -103,11 +119,17 @@ fn check_bodies(bodies: &[&str]) -> Vec<(bool, Vec<&'static str>, String)> {
         script: None,
     });
     let texts = WithDep { base: inputs.texts(), dep: dep_at, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
+    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: USER }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
-    let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
+    let key_of = |name: &str| {
+        names
+            .items(0)
+            .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key))
+            .must(name)
+    };
     bodies
         .iter()
         .map(|&name| {
@@ -130,7 +152,12 @@ fn a_dependencys_trait_fn_future_on_a_concrete_receiver_is_awaited_by_rust_rules
         let (gn, bn) = (names[2 * pair], names[2 * pair + 1]);
         assert!(good.0, "{gn}: the future's output is `u8` by Rust's rules: clean: {}", good.2);
         assert!(!bad.0, "TWIN {bn}: `u8` used as `u64`: not clean: {}", bad.2);
-        assert_eq!(bad.1, ["E0271"], "TWIN {bn}: exactly one finding, E0271 (`u8` found, `u64` expected): {}", bad.2);
+        assert_eq!(
+            bad.1,
+            ["E0271"],
+            "TWIN {bn}: exactly one finding, E0271 (`u8` found, `u64` expected): {}",
+            bad.2
+        );
         assert!(!bad.2.contains("is not a future"), "TWIN {bn}: never \"not a future\": {}", bad.2);
     }
 }

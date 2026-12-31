@@ -132,12 +132,18 @@ pub fn range_shared(view: &BodyView<'_>, node: Node) -> usize {
         Node::Pat(p) => view.pat_ranges.get(p.ix()),
     };
     let Some(&at) = at else { return 0 };
-    view.expr_ranges.iter().filter(|&&r| r == at).count() + view.pat_ranges.iter().filter(|&&r| r == at).count()
+    view.expr_ranges.iter().filter(|&&r| r == at).count()
+        + view.pat_ranges.iter().filter(|&&r| r == at).count()
 }
 
 /// Writes `node`'s shape to `out`, its names spelled by `spell` (`?` for a name it does not
 /// spell), at most [`SKETCH_DEPTH`] levels and [`SKETCH_NODES`] nodes.
-pub fn sketch<'s>(view: &BodyView<'_>, node: Node, spell: &dyn Fn(Name) -> Option<&'s str>, out: &mut dyn Write) -> fmt::Result {
+pub fn sketch<'s>(
+    view: &BodyView<'_>,
+    node: Node,
+    spell: &dyn Fn(Name) -> Option<&'s str>,
+    out: &mut dyn Write,
+) -> fmt::Result {
     let mut s = Sketch { view, spell, out, left: SKETCH_NODES };
     let first = match node {
         Node::Expr(e) => SketchTask::Expr(e, SKETCH_DEPTH),
@@ -234,11 +240,15 @@ impl Sketch<'_, '_, '_, '_> {
     }
 
     fn path(&mut self, p: PathIdx) -> fmt::Result {
-        let Some(path) = self.view.paths.get(p.ix()).copied() else { return self.out.write_str("?") };
+        let Some(path) = self.view.paths.get(p.ix()).copied() else {
+            return self.out.write_str("?");
+        };
         if path.anchor.is_some() {
             self.out.write_str("<..>::")?;
         }
-        let Ok(segments) = self.view.segment_list(path.segments) else { return self.out.write_str("?") };
+        let Ok(segments) = self.view.segment_list(path.segments) else {
+            return self.out.write_str("?");
+        };
         if segments.is_empty() {
             return match path.lang {
                 Some(l) => write!(self.out, "{{lang {l:?}}}"),
@@ -273,7 +283,11 @@ impl Sketch<'_, '_, '_, '_> {
                     if let Some(&e) = items.get(next) {
                         // At the limit one ellipsis covers the entire remaining list.
                         if depth > 0 && self.left > 0 && next + 1 < items.len() {
-                            let _ = stack.try_push(SketchTask::ExprList { list, next: next + 1, depth });
+                            let _ = stack.try_push(SketchTask::ExprList {
+                                list,
+                                next: next + 1,
+                                depth,
+                            });
                         }
                         let _ = stack.try_push(SketchTask::Expr(e, depth));
                         if next > 0 {
@@ -288,7 +302,12 @@ impl Sketch<'_, '_, '_, '_> {
                     };
                     if let Some(&p) = items.get(next) {
                         if depth > 0 && self.left > 0 && next + 1 < items.len() {
-                            let _ = stack.try_push(SketchTask::PatList { list, next: next + 1, sep, depth });
+                            let _ = stack.try_push(SketchTask::PatList {
+                                list,
+                                next: next + 1,
+                                sep,
+                                depth,
+                            });
                         }
                         let _ = stack.try_push(SketchTask::Pat(p, depth));
                         if next > 0 {
@@ -362,13 +381,21 @@ impl Sketch<'_, '_, '_, '_> {
                         }
                         Expr::Call { callee, args } => {
                             let _ = stack.try_push(SketchTask::Str(")"));
-                            let _ = stack.try_push(SketchTask::ExprList { list: args, next: 0, depth: d });
+                            let _ = stack.try_push(SketchTask::ExprList {
+                                list: args,
+                                next: 0,
+                                depth: d,
+                            });
                             let _ = stack.try_push(SketchTask::Str("("));
                             let _ = stack.try_push(SketchTask::Expr(callee, d));
                         }
                         Expr::MethodCall { receiver, name, args, .. } => {
                             let _ = stack.try_push(SketchTask::Str(")"));
-                            let _ = stack.try_push(SketchTask::ExprList { list: args, next: 0, depth: d });
+                            let _ = stack.try_push(SketchTask::ExprList {
+                                list: args,
+                                next: 0,
+                                depth: d,
+                            });
                             let _ = stack.try_push(SketchTask::Str("("));
                             let _ = stack.try_push(SketchTask::Name(name));
                             let _ = stack.try_push(SketchTask::Str("."));
@@ -392,12 +419,20 @@ impl Sketch<'_, '_, '_, '_> {
                         Expr::Tuple { elems } => {
                             self.out.write_str("(")?;
                             let _ = stack.try_push(SketchTask::Str(")"));
-                            let _ = stack.try_push(SketchTask::ExprList { list: elems, next: 0, depth: d });
+                            let _ = stack.try_push(SketchTask::ExprList {
+                                list: elems,
+                                next: 0,
+                                depth: d,
+                            });
                         }
                         Expr::Array { elems } => {
                             self.out.write_str("[")?;
                             let _ = stack.try_push(SketchTask::Str("]"));
-                            let _ = stack.try_push(SketchTask::ExprList { list: elems, next: 0, depth: d });
+                            let _ = stack.try_push(SketchTask::ExprList {
+                                list: elems,
+                                next: 0,
+                                depth: d,
+                            });
                         }
                         Expr::Repeat { elem, .. } => {
                             self.out.write_str("[")?;
@@ -412,7 +447,12 @@ impl Sketch<'_, '_, '_, '_> {
                             self.out.write_str("|")?;
                             let _ = stack.try_push(SketchTask::Expr(body, d));
                             let _ = stack.try_push(SketchTask::Str("| "));
-                            let _ = stack.try_push(SketchTask::PatList { list: params, next: 0, sep: ", ", depth: d });
+                            let _ = stack.try_push(SketchTask::PatList {
+                                list: params,
+                                next: 0,
+                                sep: ", ",
+                                depth: d,
+                            });
                         }
                         Expr::Match { scrutinee, .. } => {
                             self.out.write_str("match ")?;
@@ -488,7 +528,12 @@ impl Sketch<'_, '_, '_, '_> {
                         Pat::Tuple { elems, .. } => {
                             self.out.write_str("(")?;
                             let _ = stack.try_push(SketchTask::Str(")"));
-                            let _ = stack.try_push(SketchTask::PatList { list: elems, next: 0, sep: ", ", depth: d });
+                            let _ = stack.try_push(SketchTask::PatList {
+                                list: elems,
+                                next: 0,
+                                sep: ", ",
+                                depth: d,
+                            });
                         }
                         Pat::Ref { mutbl, inner } => {
                             self.out.write_str(ref_words(mutbl))?;
@@ -504,7 +549,12 @@ impl Sketch<'_, '_, '_, '_> {
                             self.path(path)?;
                             self.out.write_str("(")?;
                             let _ = stack.try_push(SketchTask::Str(")"));
-                            let _ = stack.try_push(SketchTask::PatList { list: elems, next: 0, sep: ", ", depth: d });
+                            let _ = stack.try_push(SketchTask::PatList {
+                                list: elems,
+                                next: 0,
+                                sep: ", ",
+                                depth: d,
+                            });
                         }
                         Pat::Struct { path, .. } => {
                             self.path(path)?;
@@ -512,18 +562,32 @@ impl Sketch<'_, '_, '_, '_> {
                         }
                         Pat::Record { .. } => self.out.write_str("{ .. }")?,
                         Pat::Or { alts } => {
-                            let _ = stack.try_push(SketchTask::PatList { list: alts, next: 0, sep: " | ", depth: d });
+                            let _ = stack.try_push(SketchTask::PatList {
+                                list: alts,
+                                next: 0,
+                                sep: " | ",
+                                depth: d,
+                            });
                         }
                         Pat::Slice { elems, .. } => {
                             self.out.write_str("[")?;
                             let _ = stack.try_push(SketchTask::Str("]"));
-                            let _ = stack.try_push(SketchTask::PatList { list: elems, next: 0, sep: ", ", depth: d });
+                            let _ = stack.try_push(SketchTask::PatList {
+                                list: elems,
+                                next: 0,
+                                sep: ", ",
+                                depth: d,
+                            });
                         }
                         Pat::Range { lo, hi, inclusive } => {
                             if let Some(hi) = hi {
                                 let _ = stack.try_push(SketchTask::Pat(hi, d));
                             }
-                            let _ = stack.try_push(SketchTask::Str(if inclusive { "..=" } else { ".." }));
+                            let _ = stack.try_push(SketchTask::Str(if inclusive {
+                                "..="
+                            } else {
+                                ".."
+                            }));
                             if let Some(lo) = lo {
                                 let _ = stack.try_push(SketchTask::Pat(lo, d));
                             }

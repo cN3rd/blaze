@@ -112,7 +112,8 @@ const CLEAN: [(&str, &str); 6] = [
 ];
 
 /// The bodies that must be E0308: `impl Cli`'s fn gives the defaults, never tempo's arguments.
-const MISMATCH: [(&str, &str); 1] = [("bad_defaults_inherent", "`Cli::parse_args()` is `Cli<EthSpec, NoArgs, DefaultRpc, NoSub>`")];
+const MISMATCH: [(&str, &str); 1] =
+    [("bad_defaults_inherent", "`Cli::parse_args()` is `Cli<EthSpec, NoArgs, DefaultRpc, NoSub>`")];
 
 /// Expected line after a fix: `test bounded_value_path_args_are_inferred_not_defaulted ... ok`.
 /// Today, if this reduction reaches the cause, it FAILS with the message naming each body's
@@ -123,10 +124,18 @@ const MISMATCH: [(&str, &str); 1] = [("bad_defaults_inherent", "`Cli::parse_args
 fn bounded_value_path_args_are_inferred_not_defaulted() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/clt/src/main.rs".to_string(), TEMPO.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "clt", dir: "/clt/", root: "/clt/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "clt",
+        dir: "/clt/",
+        root: "/clt/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -139,12 +148,19 @@ fn bounded_value_path_args_are_inferred_not_defaulted() {
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut bodies = Vec::new();
-    for (name, proves, clean) in CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false))) {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
+    for (name, proves, clean) in
+        CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false)))
+    {
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             notes.push(format!("{name}: no head: {e:?}"));
             failed.push(name.to_string());
@@ -162,14 +178,28 @@ fn bounded_value_path_args_are_inferred_not_defaulted() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut records, body, &scope), *clean) {
             (Ok(done), true) if done.diags.is_empty() => notes.push(format!("{name}: clean")),
             (Ok(done), _) => {
-                notes.push(format!("{name}: Ok with {} diagnostics; wanted {} ({proves})", done.diags.len(), if *clean { "none" } else { "a mismatch" }));
+                notes.push(format!(
+                    "{name}: Ok with {} diagnostics; wanted {} ({proves})",
+                    done.diags.len(),
+                    if *clean { "none" } else { "a mismatch" }
+                ));
                 failed.push(name.to_string());
             }
-            (Err(CheckFail::Diags { diags, .. }), false) if format!("{diags:?}").contains("Mismatch") => {
+            (Err(CheckFail::Diags { diags, .. }), false)
+                if format!("{diags:?}").contains("Mismatch") =>
+            {
                 notes.push(format!("{name}: a mismatch, as it must be: {diags:?}"));
             }
             (Err(CheckFail::Diags { diags, .. }), _) => {
@@ -182,6 +212,15 @@ fn bounded_value_path_args_are_inferred_not_defaulted() {
             }
         }
     }
-    assert_eq!(bodies.len(), CLEAN.len() + MISMATCH.len(), "every body was lowered\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "bodies through `Cli`'s defaulted parameters did not check as they must: {failed:?}\n{}", notes.join("\n"));
+    assert_eq!(
+        bodies.len(),
+        CLEAN.len() + MISMATCH.len(),
+        "every body was lowered\n{}",
+        notes.join("\n")
+    );
+    assert!(
+        failed.is_empty(),
+        "bodies through `Cli`'s defaulted parameters did not check as they must: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

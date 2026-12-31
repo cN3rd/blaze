@@ -28,8 +28,8 @@
 //! each line is appended as its rung finishes (the checker scripts keep no test output, and a
 //! run cut short still leaves every finished line).
 
-use crate::test_assert::Must;
 use super::rungs;
+use crate::test_assert::Must;
 
 use std::{
     env, fs,
@@ -47,7 +47,8 @@ use rungs::{ladder, x};
 fn verdict_of(rung: &str) -> (&'static str, String) {
     let dir = ladder().join("front2").join(rung);
     let shelf = x::shelf();
-    let verdict = x::run_one(&dir, Some(shelf.as_str()), |views, new| run(views, x::ROOT, None, new));
+    let verdict =
+        x::run_one(&dir, Some(shelf.as_str()), |views, new| run(views, x::ROOT, None, new));
     x::verdict_line(&dir, verdict)
 }
 
@@ -99,7 +100,11 @@ fn run_child(rung: &str, deadline: Duration) -> (String, String) {
 /// Appends one line to `FRONT2_RUNGS_OUT` (when set) at once: a run cut short keeps it.
 fn append_out(line: &str) {
     if let Some(path) = env::var_os("FRONT2_RUNGS_OUT") {
-        let mut file = fs::OpenOptions::new().create(true).append(true).open(&path).must("opening FRONT2_RUNGS_OUT");
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .must("opening FRONT2_RUNGS_OUT");
         file.write_all(format!("{line}\n").as_bytes()).must("writing FRONT2_RUNGS_OUT");
     }
 }
@@ -115,15 +120,20 @@ fn every_x_rung_runs_right() {
     // Not run unless asked: every child here resolves the toolchain library itself, in a debug
     // build (two runs never printed a table); examples/front2_rungs.rs is the runner.
     if env::var_os("FRONT2_RUNGS").is_none() {
-        eprintln!("front2_rungs: skipped (FRONT2_RUNGS is not set); the runner is the example: mixcheck.sh blaze-ladder run front2_rungs");
+        eprintln!(
+            "front2_rungs: skipped (FRONT2_RUNGS is not set); the runner is the example: mixcheck.sh blaze-ladder run front2_rungs"
+        );
         return;
     }
     let secs: u64 = env::var("FRONT2_RUNG_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(120);
     let deadline = Duration::from_secs(secs);
     let all = x::x_rungs(&ladder().join("front2"));
     if let Some(path) = env::var_os("FRONT2_RUNGS_OUT") {
-        fs::write(&path, format!("FRONT2 X RUNGS: started, {} rungs, {secs} s each at most\n", all.len()))
-            .must("starting FRONT2_RUNGS_OUT");
+        fs::write(
+            &path,
+            format!("FRONT2 X RUNGS: started, {} rungs, {secs} s each at most\n", all.len()),
+        )
+        .must("starting FRONT2_RUNGS_OUT");
     }
     let mut wrong = std::vec::Vec::new();
     let mut counts = x::Counts::default();
@@ -133,7 +143,7 @@ fn every_x_rung_runs_right() {
         println!("{line}");
         append_out(&line);
         if word == "WRONG" {
-            { 
+            {
                 wrong.push(line);
             }
         }

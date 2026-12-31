@@ -26,7 +26,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
-
 pub mod support;
 
 use std::fs::File;
@@ -42,7 +41,8 @@ const DEADLINE: Duration = Duration::from_secs(300);
 /// How long the child killed at [`DEADLINE`] may take to be reaped.
 const REAP: Duration = Duration::from_secs(10);
 
-const MANIFEST: &str = "[package]\nname = \"written-bodies\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+const MANIFEST: &str =
+    "[package]\nname = \"written-bodies\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
 const MAIN: &str = "#[std::main]
 fn main(cx: &Cx, out: Out) -> Result<(), Error> {
@@ -74,7 +74,8 @@ const E0308: &str = "(E0308 Mismatch)";
 /// file (no pipe can fill and stall the child), waited for at most [`DEADLINE`].
 fn check(dir: &Path, home: &Path) -> String {
     let said = dir.with_extension("said");
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg("check")
@@ -100,7 +101,10 @@ fn check(dir: &Path, home: &Path) -> String {
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze check` in {} did not end within {DEADLINE:?} (rule 18)", dir.display());
+                panic!(
+                    "`blaze check` in {} did not end within {DEADLINE:?} (rule 18)",
+                    dir.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -110,10 +114,19 @@ fn check(dir: &Path, home: &Path) -> String {
             }
         }
     }
-    std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()))
+    std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()))
 }
 
-fn check_package(tag: &str, pkg: &str, manifest: &str, lock: &str, src_rel: &str, src: &str, check_said: impl FnOnce(&str)) {
+fn check_package(
+    tag: &str,
+    pkg: &str,
+    manifest: &str,
+    lock: &str,
+    src_rel: &str,
+    src: &str,
+    check_said: impl FnOnce(&str),
+) {
     let base = fresh_home(tag, true);
     let dir = base.join(pkg);
     std::fs::create_dir_all(dir.join("src")).expect("the package's folders");
@@ -145,11 +158,19 @@ fn every_written_body_is_checked_by_the_command() {
             // (engine_bodies.rs) stands only where no written body is found at the entry. Once, under
             // one name (rule 77: the block's module of the launcher lists it no second time,
             // covered.rs `in_blocks`).
-            assert!(said.contains("in `{the expansion of `std::main!`}::main::main`"), "the written main's E0308 names its body:\n{said}");
+            assert!(
+                said.contains("in `{the expansion of `std::main!`}::main::main`"),
+                "the written main's E0308 names its body:\n{said}"
+            );
             assert!(said.contains("in `outer::mid::deep`"), "deep's E0308 names its body:\n{said}");
             // Never a pass for a body that was not checked: no "lists no body" note for `main`.
-            assert!(!said.contains("front2 lists no body at this item"), "an entry left unchecked:\n{said}");
-            println!("WRITTEN BODIES CLI: {printed} E0308 printed (the written main, outer::mid::deep)");
+            assert!(
+                !said.contains("front2 lists no body at this item"),
+                "an entry left unchecked:\n{said}"
+            );
+            println!(
+                "WRITTEN BODIES CLI: {printed} E0308 printed (the written main, outer::mid::deep)"
+            );
         },
     );
 }
@@ -162,7 +183,8 @@ fn every_written_body_is_checked_by_the_command() {
 /// the synthetic block module with a `HostError` / `Place` note.
 #[test]
 fn fn_local_macro_written_bodies_are_checked_and_stmt_block_skipped() {
-    const LOCAL_MANIFEST: &str = "[package]\nname = \"local-macro-bodies\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    const LOCAL_MANIFEST: &str =
+        "[package]\nname = \"local-macro-bodies\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     const LOCAL_LIB: &str = r#"macro_rules! derive_like {
     ($t:ident) => {
         const _: () = {
@@ -211,8 +233,14 @@ pub fn host() {
         LOCAL_LIB,
         |said| {
             let printed = said.matches(E0308).count();
-            assert_eq!(printed, 2, "expected 2 E0308 (fn-local derive-like impl + const-like item), got {printed}:\n{said}");
-            assert!(!said.contains("checked by no task"), "macro-written fn-local body was checked by no task:\n{said}");
+            assert_eq!(
+                printed, 2,
+                "expected 2 E0308 (fn-local derive-like impl + const-like item), got {printed}:\n{said}"
+            );
+            assert!(
+                !said.contains("checked by no task"),
+                "macro-written fn-local body was checked by no task:\n{said}"
+            );
             assert!(!said.contains("HostError"), "stmt-block macro triggered HostError:\n{said}");
         },
     );

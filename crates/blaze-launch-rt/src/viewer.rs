@@ -28,7 +28,6 @@
 //! - Idle expiry (rule 70): exits cleanly once both `active_viewers == 0` and `active_runs == 0`
 //!   continuously for `idle_expiry`.
 
-
 use base64::Engine as _;
 mod procfd;
 mod pump;
@@ -39,10 +38,19 @@ use core::ffi::CStr;
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
-use std::{ffi::OsStr, fs, io::{self, Read, Write}, net::{Shutdown, SocketAddr, TcpListener, TcpStream}, os::{fd::AsRawFd, unix::ffi::OsStrExt}, path::{Path, PathBuf}, thread::{self, JoinHandle}, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    ffi::OsStr,
+    fs,
+    io::{self, Read, Write},
+    net::{Shutdown, SocketAddr, TcpListener, TcpStream},
+    os::{fd::AsRawFd, unix::ffi::OsStrExt},
+    path::{Path, PathBuf},
+    thread::{self, JoinHandle},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use blaze_core::wait::{Clock, Deadline, Monotonic, WaitError, Waited};
 use self::watch::{PollEvents, PollFd};
+use blaze_core::wait::{Clock, Deadline, Monotonic, WaitError, Waited};
 use std::sync::Arc;
 
 use crate::telemetry::{Event, MappedRing};
@@ -82,20 +90,38 @@ const MOST_BUILD_BYTES: usize = 1 << 20;
 const ROUNDS: usize = 64;
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /// The viewer's one wait.
-const WAITING_FOR: &str = "the viewer: its listener, its viewers, the runs directory and the runs' processes";
+const WAITING_FOR: &str =
+    "the viewer: its listener, its viewers, the runs directory and the runs' processes";
 
 /// Typed error for viewer startup and loopback operations.
 #[derive(Debug)]
 pub enum ViewerError {
-    Bind { addr: SocketAddr, io: io::Error },
-    RunsDir { path: PathBuf, io: io::Error },
-    Spawn { thread: &'static str, io: io::Error },
+    Bind {
+        addr: SocketAddr,
+        io: io::Error,
+    },
+    RunsDir {
+        path: PathBuf,
+        io: io::Error,
+    },
+    Spawn {
+        thread: &'static str,
+        io: io::Error,
+    },
     /// The listener refused `call`.
-    Listener { call: &'static str, io: io::Error },
+    Listener {
+        call: &'static str,
+        io: io::Error,
+    },
     /// The runs directory could not be watched, or its watch refused a read.
-    Watch { path: PathBuf, error: WatchError },
+    Watch {
+        path: PathBuf,
+        error: WatchError,
+    },
     /// The runs directory was deleted or moved while it was watched.
-    RunsDirGone { path: PathBuf },
+    RunsDirGone {
+        path: PathBuf,
+    },
     /// The one wait refused.
     Wait(WaitError),
     /// The viewer's thread panicked.
@@ -106,12 +132,20 @@ impl core::fmt::Display for ViewerError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             ViewerError::Bind { addr, io } => write!(f, "blaze viewer: cannot bind {addr}: {io}"),
-            ViewerError::RunsDir { path, io } => write!(f, "blaze viewer: runs dir {}: {io}", path.display()),
+            ViewerError::RunsDir { path, io } => {
+                write!(f, "blaze viewer: runs dir {}: {io}", path.display())
+            }
             ViewerError::Spawn { thread, io } => write!(f, "blaze viewer: spawn {thread}: {io}"),
             ViewerError::Listener { call, io } => write!(f, "blaze viewer: {call}: {io}"),
-            ViewerError::Watch { path, error } => write!(f, "blaze viewer: runs dir {}: {error}", path.display()),
+            ViewerError::Watch { path, error } => {
+                write!(f, "blaze viewer: runs dir {}: {error}", path.display())
+            }
             ViewerError::RunsDirGone { path } => {
-                write!(f, "blaze viewer: runs dir {} was deleted or moved while watched", path.display())
+                write!(
+                    f,
+                    "blaze viewer: runs dir {} was deleted or moved while watched",
+                    path.display()
+                )
             }
             ViewerError::Wait(error) => write!(f, "blaze viewer: {error}"),
             ViewerError::Panicked => write!(f, "blaze viewer: its thread panicked"),
@@ -227,10 +261,13 @@ pub fn start_in<C: Clock + Send + 'static>(
     // Hold a shared advisory lock (`LOCK_SH`) on `<runs_dir>/viewer.lock` for the viewer's exact
     // lifetime so `blaze run` and `blaze gc` can probe non-blocking `LOCK_EX` to detect a live
     // viewer without racing a fast-exiting child's `.telem`/`.meta` cleanup.
-    let viewer_lock = acquire_viewer_lock(&config.runs_dir)
-        .map_err(|io| ViewerError::RunsDir { path: config.runs_dir.join(blaze_launch::telemetry::VIEWER_LOCK_LEAF), io })?;
+    let viewer_lock = acquire_viewer_lock(&config.runs_dir).map_err(|io| ViewerError::RunsDir {
+        path: config.runs_dir.join(blaze_launch::telemetry::VIEWER_LOCK_LEAF),
+        io,
+    })?;
     let bind_addr = SocketAddr::from(([127, 0, 0, 1], config.port));
-    let listener = TcpListener::bind(bind_addr).map_err(|io| ViewerError::Bind { addr: bind_addr, io })?;
+    let listener =
+        TcpListener::bind(bind_addr).map_err(|io| ViewerError::Bind { addr: bind_addr, io })?;
     let addr = listener.local_addr().map_err(|io| ViewerError::Bind { addr: bind_addr, io })?;
     listener
         .set_nonblocking(true)
@@ -241,7 +278,8 @@ pub fn start_in<C: Clock + Send + 'static>(
         Err(Ok(io)) => return Err(ViewerError::RunsDir { path: config.runs_dir, io }),
         Err(Err(error)) => return Err(ViewerError::Watch { path: config.runs_dir, error }),
     };
-    let shared = Arc::new(Shared { active_viewers: AtomicU32::new(0), stop: AtomicBool::new(false) });
+    let shared =
+        Arc::new(Shared { active_viewers: AtomicU32::new(0), stop: AtomicBool::new(false) });
     let theirs = shared.clone();
     let thread = thread::Builder::new()
         .name(String::from("blaze-viewer"))
@@ -256,7 +294,9 @@ pub fn start_in<C: Clock + Send + 'static>(
                 Ended::Listing(io) => Err(ViewerError::RunsDir { path: config.runs_dir, io }),
                 Ended::Watch(error) => Err(ViewerError::Watch { path: config.runs_dir, error }),
                 Ended::Wait(error) => Err(ViewerError::Wait(error)),
-                Ended::Accept(io) => Err(ViewerError::Listener { call: "accept() on the listener", io }),
+                Ended::Accept(io) => {
+                    Err(ViewerError::Listener { call: "accept() on the listener", io })
+                }
             }
         })
         .map_err(|io| ViewerError::Spawn { thread: "blaze-viewer", io })?;
@@ -299,7 +339,7 @@ fn push_event(into: &mut Vec<u8>, event: &Event) {
 
 impl Ring for Mapped {
     fn drain_into(&mut self, most: usize, into: &mut Vec<u8>) -> usize {
-        self.0.ring().drain(most, |event| { push_event(into, &event) })
+        self.0.ring().drain(most, |event| push_event(into, &event))
     }
 
     fn stats(&self) -> RingStats {
@@ -351,8 +391,12 @@ fn acquire_viewer_lock(runs_dir: &Path) -> io::Result<std::os::fd::OwnedFd> {
     path.push(0);
     let cstr = CStr::from_bytes_with_nul(path.as_slice())
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-    let owned = rustix::fs::open(cstr, rustix::fs::OFlags::RDWR | rustix::fs::OFlags::CREATE | rustix::fs::OFlags::CLOEXEC, rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR)
-        .map_err(io::Error::from)?;
+    let owned = rustix::fs::open(
+        cstr,
+        rustix::fs::OFlags::RDWR | rustix::fs::OFlags::CREATE | rustix::fs::OFlags::CLOEXEC,
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+    )
+    .map_err(io::Error::from)?;
     rustix::fs::flock(&owned, rustix::fs::FlockOperation::NonBlockingLockShared)
         .map_err(io::Error::from)?;
     Ok(owned)
@@ -375,7 +419,13 @@ struct Loop {
 }
 
 impl Loop {
-    fn new(config: &ViewerConfig, listener: TcpListener, watch: Watch, viewer_lock: std::os::fd::OwnedFd, now: Duration) -> Loop {
+    fn new(
+        config: &ViewerConfig,
+        listener: TcpListener,
+        watch: Watch,
+        viewer_lock: std::os::fd::OwnedFd,
+        now: Duration,
+    ) -> Loop {
         Loop {
             idle_expiry: config.idle_expiry,
             runs_dir: { <[_]>::to_vec(config.runs_dir.as_os_str().as_bytes()) },
@@ -405,23 +455,32 @@ impl Loop {
             if let Some(ended) = self.settle() {
                 return ended;
             }
-            shared.active_viewers.store(u32::try_from(self.pump.viewers()).unwrap_or(u32::MAX), Ordering::Release);
+            shared
+                .active_viewers
+                .store(u32::try_from(self.pump.viewers()).unwrap_or(u32::MAX), Ordering::Release);
             if self.pump.stopped() {
                 return Ended::Expired;
             }
-            let watched = { 
+            let watched = {
                 self.fds.clear();
                 self.fds.push(watch::pollin(self.listener.as_raw_fd()));
                 self.watch.poll_fds(&mut self.fds);
                 let watched = self.fds.as_slice().len();
                 for conn in self.conns.iter() {
-                    let events =
-                        if conn.sent < conn.outbox.len() { PollEvents::IN | PollEvents::OUT } else { PollEvents::IN };
+                    let events = if conn.sent < conn.outbox.len() {
+                        PollEvents::IN | PollEvents::OUT
+                    } else {
+                        PollEvents::IN
+                    };
                     self.fds.push(PollFd::new(conn.stream.as_raw_fd(), events));
                 }
                 watched
             };
-            let deadline = if self.pump.has_actions() { Deadline::PASSED } else { Deadline::at(self.next_wake(now)) };
+            let deadline = if self.pump.has_actions() {
+                Deadline::PASSED
+            } else {
+                Deadline::at(self.next_wake(now))
+            };
             match watch::readable(WAITING_FOR, self.fds.as_mut_slice(), deadline, clock) {
                 Ok(Waited::Ready(_)) => {}
                 Ok(Waited::Deadline) => continue,
@@ -481,7 +540,11 @@ impl Loop {
         match action {
             Action::ListDir => {
                 if let Err(error) = self.list() {
-                    return Some(if error.kind() == io::ErrorKind::NotFound { Ended::DirGone } else { Ended::Listing(error) });
+                    return Some(if error.kind() == io::ErrorKind::NotFound {
+                        Ended::DirGone
+                    } else {
+                        Ended::Listing(error)
+                    });
                 }
             }
             Action::Attach { stem } => self.attach(stem.as_str()),
@@ -517,7 +580,7 @@ impl Loop {
     /// The runs directory's rings and builds, to the core.
     fn list(&mut self) -> io::Result<()> {
         let entries = fs::read_dir(Path::new(OsStr::from_bytes(self.runs_dir.as_slice())))?;
-        { 
+        {
             let mut names = Vec::new();
             let mut over = 0usize;
             for entry in entries {
@@ -548,7 +611,9 @@ impl Loop {
                 names.push((String::from(name), modified));
             }
             if over > 0 {
-                report(format_args!("blaze viewer: {over} entries of the runs directory past the bound of {MOST_LISTED}: not read"));
+                report(format_args!(
+                    "blaze viewer: {over} entries of the runs directory past the bound of {MOST_LISTED}: not read"
+                ));
             }
             let mut listed = Vec::with_capacity(names.as_slice().len());
             for (name, modified) in names.as_slice().iter() {
@@ -616,7 +681,9 @@ impl Loop {
             match fs::remove_file(path_of(path.as_slice())) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => report(format_args!("blaze viewer: run {stem}: cannot delete {stem}{suffix}: {error}")),
+                Err(error) => report(format_args!(
+                    "blaze viewer: run {stem}: cannot delete {stem}{suffix}: {error}"
+                )),
             }
         }
     }
@@ -626,10 +693,11 @@ impl Loop {
     /// start.
     fn take_ready(&mut self, watched: usize, now: Duration) -> Option<Ended> {
         self.pump.woke(now);
-        let listener_ready = self.fds.as_slice().first().is_some_and(|fd| fd.found() != PollEvents::empty());
+        let listener_ready =
+            self.fds.as_slice().first().is_some_and(|fd| fd.found() != PollEvents::empty());
         if let Some(polled) = self.fds.as_slice().get(1..watched) {
             self.seen.clear();
-            let result = {  self.watch.take(polled, &mut self.seen) };
+            let result = { self.watch.take(polled, &mut self.seen) };
             if let Err(error) = result {
                 return Some(Ended::Watch(error));
             }
@@ -651,7 +719,10 @@ impl Loop {
                 conn.gone = true;
                 continue;
             }
-            if found.contains(PollEvents::IN) || found.contains(PollEvents::HUP) || found.contains(PollEvents::ERR) {
+            if found.contains(PollEvents::IN)
+                || found.contains(PollEvents::HUP)
+                || found.contains(PollEvents::ERR)
+            {
                 read_conn(conn, &mut self.pump, now);
             }
             if found.contains(PollEvents::OUT) && !conn.gone {
@@ -671,20 +742,32 @@ impl Loop {
                 Ok((stream, _)) => stream,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return None,
                 // The peer gave up before it was taken, or a signal came: the next one.
-                Err(error) if matches!(error.kind(), io::ErrorKind::ConnectionAborted | io::ErrorKind::Interrupted) => continue,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::ConnectionAborted | io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
                 Err(error) => return Some(Ended::Accept(error)),
             };
             if self.conns.len() >= MOST_CONNS {
-                report(format_args!("blaze viewer: {MOST_CONNS} connections open: one more closed unanswered"));
+                report(format_args!(
+                    "blaze viewer: {MOST_CONNS} connections open: one more closed unanswered"
+                ));
                 continue;
             }
-            if let Err(error) = stream.set_nonblocking(true).and_then(|()| stream.set_nodelay(true)) {
-                report(format_args!("blaze viewer: a connection refused its options, closed: {error}"));
+            if let Err(error) = stream.set_nonblocking(true).and_then(|()| stream.set_nodelay(true))
+            {
+                report(format_args!(
+                    "blaze viewer: a connection refused its options, closed: {error}"
+                ));
                 continue;
             }
             let id = ConnId(self.next_conn);
             self.next_conn = self.next_conn.wrapping_add(1);
-            { 
+            {
                 self.conns.push(Conn {
                     id,
                     stream,
@@ -798,9 +881,7 @@ fn answer(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
                 ));
                 conn.outbox.extend_from_slice(reply.as_str().as_bytes());
                 // What follows the request is the viewer's first frames.
-                let rest = {
-                    <[_]>::to_vec(conn.inbox.get(end..).unwrap_or(&[]))
-                };
+                let rest = { <[_]>::to_vec(conn.inbox.get(end..).unwrap_or(&[])) };
                 conn.inbox = rest;
                 conn.phase = Phase::Ws;
                 conn.deadline = None;
@@ -809,8 +890,20 @@ fn answer(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
                 take_frames(conn, pump, now);
                 return;
             }
-            Some(_) => push_http(&mut conn.outbox, "503 Service Unavailable", "text/plain", cors, b"viewer client cap reached"),
-            None => push_http(&mut conn.outbox, "400 Bad Request", "text/plain", cors, b"missing Sec-WebSocket-Key"),
+            Some(_) => push_http(
+                &mut conn.outbox,
+                "503 Service Unavailable",
+                "text/plain",
+                cors,
+                b"viewer client cap reached",
+            ),
+            None => push_http(
+                &mut conn.outbox,
+                "400 Bad Request",
+                "text/plain",
+                cors,
+                b"missing Sec-WebSocket-Key",
+            ),
         }
     } else {
         route(method, path, query, cors, &mut conn.outbox, pump);
@@ -835,11 +928,22 @@ fn route(
             out.extend_from_slice(head.as_str().as_bytes());
         }
         ("GET", "/api/info") => {
-            let body = format_diagnostic(format_args!(r#"{{"version":1,"active_viewers":{}}}"#, pump.viewers()));
+            let body = format_diagnostic(format_args!(
+                r#"{{"version":1,"active_viewers":{}}}"#,
+                pump.viewers()
+            ));
             push_http(out, "200 OK", "application/json", cors, body.as_str().as_bytes());
         }
-        ("GET", "/api/runs") => push_http(out, "200 OK", "application/json", cors, pump.runs_json().as_str().as_bytes()),
-        ("GET", "/api/builds") => push_http(out, "200 OK", "application/json", cors, pump.builds_json().as_str().as_bytes()),
+        ("GET", "/api/runs") => {
+            push_http(out, "200 OK", "application/json", cors, pump.runs_json().as_str().as_bytes())
+        }
+        ("GET", "/api/builds") => push_http(
+            out,
+            "200 OK",
+            "application/json",
+            cors,
+            pump.builds_json().as_str().as_bytes(),
+        ),
         ("GET", "/api/topology") => {
             let mut body = String::new();
             host_topology_json(&mut body);
@@ -847,7 +951,13 @@ fn route(
         }
         ("GET", "/api/source") => match read_source_snippet_json(query) {
             Some(body) => push_http(out, "200 OK", "application/json", cors, body.as_bytes()),
-            None => push_http(out, "404 Not Found", "application/json", cors, br#"{"error":"source unavailable"}"#),
+            None => push_http(
+                out,
+                "404 Not Found",
+                "application/json",
+                cors,
+                br#"{"error":"source unavailable"}"#,
+            ),
         },
         ("GET", "/api/resources") => {
             let mut body = String::new();
@@ -863,9 +973,17 @@ fn route(
             };
             push_http(out, status, "application/json", cors, body.as_str().as_bytes());
         }
-        ("POST", "/api/toggle") => push_http(out, "200 OK", "application/json", cors, br#"{"ok":true}"#),
+        ("POST", "/api/toggle") => {
+            push_http(out, "200 OK", "application/json", cors, br#"{"ok":true}"#)
+        }
         ("GET", "/" | "/explore") => {
-            push_http(out, "200 OK", "text/html; charset=utf-8", cors, LOCAL_EXPLORE_HTML.as_bytes());
+            push_http(
+                out,
+                "200 OK",
+                "text/html; charset=utf-8",
+                cors,
+                LOCAL_EXPLORE_HTML.as_bytes(),
+            );
         }
         _ => push_http(out, "404 Not Found", "text/plain", cors, b"not found"),
     }
@@ -899,7 +1017,9 @@ fn take_frames(conn: &mut Conn, pump: &mut Pump<Mapped>, now: Duration) {
                 conn.gone = true;
                 return;
             }
-            ClientFrame::Whole { opcode, size, start, len, mask } => (opcode, size, start, len, mask),
+            ClientFrame::Whole { opcode, size, start, len, mask } => {
+                (opcode, size, start, len, mask)
+            }
         };
         match opcode {
             0x8 => {
@@ -995,7 +1115,13 @@ fn unmask(masked: &[u8], mask: [u8; 4], into: &mut [u8]) -> usize {
 /// A server-to-client (unmasked) RFC 6455 frame (`0x81` text, `0x82` binary), appended to `out`.
 fn push_ws_frame(out: &mut Vec<u8>, sent: usize, fin_opcode: u8, payload: &[u8]) -> bool {
     let len = payload.len();
-    let header = if len <= 125 { 2 } else if len <= 65535 { 4 } else { 10 };
+    let header = if len <= 125 {
+        2
+    } else if len <= 65535 {
+        4
+    } else {
+        10
+    };
     let room = MOST_QUEUED.saturating_sub(out.len().saturating_sub(sent));
     if len.saturating_add(header) > room {
         return false;
@@ -1020,9 +1146,7 @@ fn queue_frame(conn: &mut Conn, fin_opcode: u8, payload: &[u8]) {
         return;
     }
     let queued = conn.outbox.len().saturating_sub(conn.sent);
-    let accepted = { 
-        push_ws_frame(&mut conn.outbox, conn.sent, fin_opcode, payload)
-    };
+    let accepted = { push_ws_frame(&mut conn.outbox, conn.sent, fin_opcode, payload) };
     if !accepted {
         report(format_args!("blaze viewer: viewer {} is {queued} bytes behind: closed", conn.id.0));
         conn.gone = true;
@@ -1092,7 +1216,8 @@ fn path_of(bytes: &[u8]) -> &Path {
 
 fn nanos_since_epoch(at: SystemTime) -> u64 {
     // A time before the epoch is 0.
-    at.duration_since(UNIX_EPOCH).map_or(0, |since| u64::try_from(since.as_nanos()).unwrap_or(u64::MAX))
+    at.duration_since(UNIX_EPOCH)
+        .map_or(0, |since| u64::try_from(since.as_nanos()).unwrap_or(u64::MAX))
 }
 
 /// The file at `path`, refused (`FileTooLarge`) past `most` bytes.
@@ -1119,13 +1244,21 @@ fn read_bounded<P: AsRef<Path> + ?Sized>(path: &P, most: usize) -> io::Result<Ve
         if bytes.as_slice().len().saturating_add(got) > most {
             return Err(io::Error::from(io::ErrorKind::FileTooLarge));
         }
-        { bytes.extend_from_slice(chunk.get(..got).unwrap_or(&[])); }
+        {
+            bytes.extend_from_slice(chunk.get(..got).unwrap_or(&[]));
+        }
     }
 }
 
 fn allowed_cors_origin(origin: Option<&str>) -> &str {
     match origin {
-        Some(o) if o == "https://ix.dev" || o.starts_with("http://127.0.0.1:") || o.starts_with("http://localhost:") => o,
+        Some(o)
+            if o == "https://ix.dev"
+                || o.starts_with("http://127.0.0.1:")
+                || o.starts_with("http://localhost:") =>
+        {
+            o
+        }
         Some(_) | None => "https://ix.dev",
     }
 }
@@ -1160,7 +1293,15 @@ pub fn host_topology_json(out: &mut String) {
         fn sysctl_bytes(name: &CStr, bytes: &mut [u8]) -> io::Result<Option<usize>> {
             let mut len = bytes.len();
             // SAFETY: the name is NUL-terminated and `bytes` is writable for its length.
-            let rc = unsafe { libc::sysctlbyname(name.as_ptr(), bytes.as_mut_ptr().cast(), &mut len, core::ptr::null_mut(), 0) };
+            let rc = unsafe {
+                libc::sysctlbyname(
+                    name.as_ptr(),
+                    bytes.as_mut_ptr().cast(),
+                    &mut len,
+                    core::ptr::null_mut(),
+                    0,
+                )
+            };
             if rc == 0 { Ok(Some(len)) } else { Err(io::Error::last_os_error()) }
         }
 
@@ -1172,9 +1313,13 @@ pub fn host_topology_json(out: &mut String) {
                     let [a, b, c, d, ..] = bytes;
                     return u64::from(u32::from_ne_bytes([a, b, c, d]));
                 }
-                Ok(Some(len)) => report(format_args!("blaze viewer: sysctl {name:?} returned {len} bytes, expected 4 or 8")),
+                Ok(Some(len)) => report(format_args!(
+                    "blaze viewer: sysctl {name:?} returned {len} bytes, expected 4 or 8"
+                )),
                 Ok(None) => {}
-                Err(error) => report(format_args!("blaze viewer: sysctl {name:?} failed: {error:?}")),
+                Err(error) => {
+                    report(format_args!("blaze viewer: sysctl {name:?} failed: {error:?}"))
+                }
             }
             // The topology response uses zero for unavailable counters.
             0
@@ -1187,10 +1332,14 @@ pub fn host_topology_json(out: &mut String) {
                         let text = bytes.split(|&b| b == 0).next().unwrap_or(bytes);
                         return String::from_utf8_lossy(text).into_owned();
                     }
-                    report(format_args!("blaze viewer: sysctl {name:?} returned invalid length {len}"));
+                    report(format_args!(
+                        "blaze viewer: sysctl {name:?} returned invalid length {len}"
+                    ));
                 }
                 Ok(None) => {}
-                Err(error) => report(format_args!("blaze viewer: sysctl {name:?} failed: {error:?}")),
+                Err(error) => {
+                    report(format_args!("blaze viewer: sysctl {name:?} failed: {error:?}"))
+                }
             }
             String::from("Apple Silicon")
         }
@@ -1201,10 +1350,13 @@ pub fn host_topology_json(out: &mut String) {
         let l1d = sysctl_u64(c"hw.perflevel0.l1dcachesize").max(sysctl_u64(c"hw.l1dcachesize"));
         let l2 = sysctl_u64(c"hw.perflevel0.l2cachesize").max(sysctl_u64(c"hw.l2cachesize"));
         let mem = sysctl_u64(c"hw.memsize");
-        write_fmt(out, format_args!(
-            r#"{{"arch":"aarch64","os":"macos","brand":"{}","ncpu":{ncpu},"p_cores":{p_cores},"e_cores":{e_cores},"numa_nodes":1,"l1d_bytes":{l1d},"l2_bytes":{l2},"mem_bytes":{mem}}}"#,
-            escape_json(&brand),
-        ));
+        write_fmt(
+            out,
+            format_args!(
+                r#"{{"arch":"aarch64","os":"macos","brand":"{}","ncpu":{ncpu},"p_cores":{p_cores},"e_cores":{e_cores},"numa_nodes":1,"l1d_bytes":{l1d},"l2_bytes":{l2},"mem_bytes":{mem}}}"#,
+                escape_json(&brand),
+            ),
+        );
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -1218,10 +1370,13 @@ pub fn host_topology_json(out: &mut String) {
                     .max(1)
             })
             .unwrap_or(1);
-        write_fmt(out, format_args!(
-            r#"{{"arch":"{}","os":"linux","brand":"Linux Host","ncpu":{ncpu},"p_cores":{ncpu},"e_cores":0,"numa_nodes":{numa_nodes},"l1d_bytes":0,"l2_bytes":0,"mem_bytes":0}}"#,
-            std::env::consts::ARCH,
-        ));
+        write_fmt(
+            out,
+            format_args!(
+                r#"{{"arch":"{}","os":"linux","brand":"Linux Host","ncpu":{ncpu},"p_cores":{ncpu},"e_cores":0,"numa_nodes":{numa_nodes},"l1d_bytes":0,"l2_bytes":0,"mem_bytes":0}}"#,
+                std::env::consts::ARCH,
+            ),
+        );
     }
 }
 
@@ -1279,7 +1434,8 @@ fn read_source_snippet_json(query: &str) -> Option<String> {
     }
     let bytes = read_bounded(path, 512 * 1024).ok()?;
     let content = core::str::from_utf8(bytes.as_slice()).ok()?;
-    let mut out = format!(r#"{{"file":"{}","line":{line},"full":true,"lines":["#, escape_json(&path_str));
+    let mut out =
+        format!(r#"{{"file":"{}","line":{line},"full":true,"lines":["#, escape_json(&path_str));
     let mut first = true;
     for (idx, text) in content.lines().take(2500).enumerate() {
         let ln = idx + 1;
@@ -1338,9 +1494,12 @@ pub fn ws_accept_key(key: &str) -> Option<arrayvec::ArrayString<28>> {
     sha1::Digest::update(&mut sha1, WS_GUID.as_bytes());
     // A 20-byte digest is 28 padded base64 symbols.
     let mut out = [0u8; 28];
-    let encoded = base64::engine::general_purpose::STANDARD.encode_slice(&sha1::Digest::finalize(sha1), &mut out);
+    let encoded = base64::engine::general_purpose::STANDARD
+        .encode_slice(&sha1::Digest::finalize(sha1), &mut out);
     let Ok(28) = encoded else {
-        report(format_args!("blaze viewer: expected a 28-byte WebSocket accept key, got {encoded:?}"));
+        report(format_args!(
+            "blaze viewer: expected a 28-byte WebSocket accept key, got {encoded:?}"
+        ));
         return None;
     };
     arrayvec::ArrayString::from(core::str::from_utf8(&out).ok()?).ok()
@@ -1382,14 +1541,20 @@ mod tests {
     #[test]
     fn rfc6455_accept_key_matches_spec_vector() {
         // RFC 6455 Section 1.3 official test vector.
-        assert_eq!(ws_accept_key("dGhlIHNhbXBsZSBub25jZQ==").expect("valid handshake").as_str(), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+        assert_eq!(
+            ws_accept_key("dGhlIHNhbXBsZSBub25jZQ==").expect("valid handshake").as_str(),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+        );
     }
 
     #[test]
     fn a_client_frame_is_taken_whole_and_unmasked() {
         let mask = [0x11, 0x22, 0x33, 0x44];
         let ping = [0x89, 0x82, 0x11, 0x22, 0x33, 0x44, b'h' ^ 0x11, b'i' ^ 0x22];
-        assert_eq!(client_frame(&ping), ClientFrame::Whole { opcode: 0x9, size: 8, start: 6, len: 2, mask });
+        assert_eq!(
+            client_frame(&ping),
+            ClientFrame::Whole { opcode: 0x9, size: 8, start: 6, len: 2, mask }
+        );
         for cut in 0..ping.len() {
             assert_eq!(client_frame(&ping[..cut]), ClientFrame::Partial, "{cut} bytes of a ping");
         }
@@ -1400,7 +1565,10 @@ mod tests {
         // MOST_CLIENT_FRAME.
         assert_eq!(client_frame(&[0x81, 0x02, b'h', b'i']), ClientFrame::Refused);
         assert_eq!(client_frame(&[0x89, 0x80 | 126, 0x00, 126]), ClientFrame::Refused);
-        assert_eq!(client_frame(&[0x82, 0x80 | 127, 0, 0, 0, 0, 0, 0x10, 0, 0]), ClientFrame::Refused);
+        assert_eq!(
+            client_frame(&[0x82, 0x80 | 127, 0, 0, 0, 0, 0, 0x10, 0, 0]),
+            ClientFrame::Refused
+        );
         // Each length form of a server's frame.
         for (len, header) in [(0usize, 2usize), (125, 2), (126, 4), (65535, 4), (65536, 10)] {
             let mut out = Vec::new();
@@ -1413,11 +1581,15 @@ mod tests {
     #[test]
     fn viewer_bounds_the_open_file_and_rejects_nonregular_input() {
         let dir = env::temp_dir();
-        assert!(matches!(read_bounded(&dir, 10), Err(error) if error.kind() == io::ErrorKind::InvalidInput));
+        assert!(
+            matches!(read_bounded(&dir, 10), Err(error) if error.kind() == io::ErrorKind::InvalidInput)
+        );
         let path = dir.join(format!("blaze-viewer-source-{}.rs", process::id()));
         fs::write(&path, b"abcd").expect("write source");
         assert_eq!(read_bounded(&path, 4).expect("source at limit").as_slice(), b"abcd");
-        assert!(matches!(read_bounded(&path, 3), Err(error) if error.kind() == io::ErrorKind::FileTooLarge));
+        assert!(
+            matches!(read_bounded(&path, 3), Err(error) if error.kind() == io::ErrorKind::FileTooLarge)
+        );
         fs::remove_file(path).expect("remove source");
     }
 
@@ -1426,7 +1598,8 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let _peer = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
         let (stream, _) = listener.accept().expect("accept");
-        let mut pump: Pump<Mapped> = Pump::new(pump::Config::new(DEFAULT_IDLE_EXPIRY), Duration::ZERO);
+        let mut pump: Pump<Mapped> =
+            Pump::new(pump::Config::new(DEFAULT_IDLE_EXPIRY), Duration::ZERO);
         let request = b"GET /ws HTTP/1.1\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n\x88\x80abcd";
         let mut conn = Conn {
             id: ConnId(1),
@@ -1459,8 +1632,10 @@ mod tests {
     fn viewer_refuses_to_start_without_the_collection_lock() {
         let dir = env::temp_dir().join(format!("blaze-viewer-lock-test-{}", process::id()));
         let lock = dir.join(blaze_launch::telemetry::VIEWER_LOCK_LEAF);
-        fs::create_dir_all(&lock).expect("a directory cannot be opened read-write as the lock file");
-        let config = ViewerConfig { runs_dir: dir.clone(), port: 0, idle_expiry: DEFAULT_IDLE_EXPIRY };
+        fs::create_dir_all(&lock)
+            .expect("a directory cannot be opened read-write as the lock file");
+        let config =
+            ViewerConfig { runs_dir: dir.clone(), port: 0, idle_expiry: DEFAULT_IDLE_EXPIRY };
         let result = start_in(config, Monotonic::new());
         assert!(matches!(result, Err(ViewerError::RunsDir { path, .. }) if path == lock));
         fs::remove_dir(lock).expect("remove lock directory");
@@ -1481,7 +1656,15 @@ mod tests {
             let mut seen = Vec::new();
             watch.poll_fds(&mut fds);
             for _ in 0..2 {
-                assert!(matches!(watch::readable(WAITING_FOR, fds.as_mut_slice(), Deadline::PASSED, &Monotonic::new()), Ok(Waited::Ready(1))));
+                assert!(matches!(
+                    watch::readable(
+                        WAITING_FOR,
+                        fds.as_mut_slice(),
+                        Deadline::PASSED,
+                        &Monotonic::new()
+                    ),
+                    Ok(Waited::Ready(1))
+                ));
                 watch.take(fds.as_slice(), &mut seen).expect("read notifications");
                 assert_eq!(seen.as_slice(), &[Seen::DirChanged]);
                 seen.clear();
@@ -1497,7 +1680,11 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create runs dir");
 
-        let config = ViewerConfig { runs_dir: dir.to_path_buf(), port: 0, idle_expiry: Duration::from_secs(30) };
+        let config = ViewerConfig {
+            runs_dir: dir.to_path_buf(),
+            port: 0,
+            idle_expiry: Duration::from_secs(30),
+        };
         let mut handle = start_in(config, Monotonic::new()).expect("start viewer");
         let port = handle.addr().port();
 
@@ -1523,8 +1710,14 @@ mod tests {
             }
         };
         let text = core::str::from_utf8(&head[..hdr_end]).expect("utf8 handshake");
-        assert!(text.starts_with("HTTP/1.1 101 Switching Protocols"), "unexpected response: {text}");
-        assert!(text.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "bad accept: {text}");
+        assert!(
+            text.starts_with("HTTP/1.1 101 Switching Protocols"),
+            "unexpected response: {text}"
+        );
+        assert!(
+            text.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="),
+            "bad accept: {text}"
+        );
 
         // 3. While the tab is connected: active_viewers == 1 -> blaze run skips opening duplicate tab!
         assert_eq!(probe_active_viewers(port), Some(1));
@@ -1533,7 +1726,11 @@ mod tests {
         let telem_path = dir.join("run-live-test.telem");
         let meta_path = dir.join("run-live-test.meta");
         let build_path = dir.join("run-live-test.build.json");
-        fs::write(&meta_path, format!("pid={}\npackage=demo-app\nstarted_ms=12345\n", process::id())).expect("write meta");
+        fs::write(
+            &meta_path,
+            format!("pid={}\npackage=demo-app\nstarted_ms=12345\n", process::id()),
+        )
+        .expect("write meta");
         fs::write(
             &build_path,
             r#"{"id":"run-live-test","package":"demo-app","command":"blaze run","status":"running","exit_code":null,"errors":0,"warnings":1,"reached":40,"found":36,"made":4,"placed":36,"resolved":4,"frontend_built":"no","recompile_reason":"Certificate changed","phases":[]}"#,
@@ -1580,7 +1777,9 @@ mod tests {
                     Ok(k) => k,
                 };
                 raw_stream.extend_from_slice(&buf[..k]);
-                if !saw_builds && raw_stream.as_slice().windows(19).any(|w| w == br#"Certificate changed"#) {
+                if !saw_builds
+                    && raw_stream.as_slice().windows(19).any(|w| w == br#"Certificate changed"#)
+                {
                     saw_builds = true;
                 }
                 // Locate binary batch header: [b'B', 1, 13, 0, b"run-live-test"...]
@@ -1588,14 +1787,26 @@ mod tests {
                     continue;
                 }
                 if let Some(pos) = raw_stream.as_slice().windows(17).position(|w| {
-                    w[0] == pump::BIN_EVENT_MAGIC && w[1] == pump::BIN_EVENT_VERSION && &w[4..17] == b"run-live-test"
+                    w[0] == pump::BIN_EVENT_MAGIC
+                        && w[1] == pump::BIN_EVENT_VERSION
+                        && &w[4..17] == b"run-live-test"
                 }) {
                     let hdr_len = (4 + 13 + 7) & !7; // 24 bytes
                     if raw_stream.as_slice().len() >= pos + hdr_len + 128 {
                         let ev_bytes = &raw_stream.as_slice()[pos + hdr_len..pos + hdr_len + 128];
-                        assert_eq!(EventKind::from_raw(ev_bytes[0]), Some(EventKind::SpanEnter), "first binary event must be SpanEnter");
-                        assert_eq!(EventKind::from_raw(ev_bytes[64]), Some(EventKind::Alloc), "second binary event must be Alloc");
-                        let alloc_size = u64::from_le_bytes(ev_bytes[64 + 32..64 + 40].try_into().expect("8 bytes"));
+                        assert_eq!(
+                            EventKind::from_raw(ev_bytes[0]),
+                            Some(EventKind::SpanEnter),
+                            "first binary event must be SpanEnter"
+                        );
+                        assert_eq!(
+                            EventKind::from_raw(ev_bytes[64]),
+                            Some(EventKind::Alloc),
+                            "second binary event must be Alloc"
+                        );
+                        let alloc_size = u64::from_le_bytes(
+                            ev_bytes[64 + 32..64 + 40].try_into().expect("8 bytes"),
+                        );
                         assert_eq!(alloc_size, 512, "binary Alloc event size must match 512");
                         saw_binary_events = true;
                     }

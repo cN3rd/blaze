@@ -150,8 +150,7 @@ fn a_scratch_slot_before_the_suspend_is_not_kept() {
 fn an_escaped_scratch_slot_is_refused() {
     let (func, kept, _, scratch) = body(Extra::Escaped);
     let scratch = must_some_msg(scratch, "made");
-    let got =
-        split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept)).err();
+    let got = split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept)).err();
     assert_eq!(
         format!("{:?}", got),
         format!("{:?}", Some(CoroutineError::UnnamedAcrossSuspend { slot: scratch.0 }))
@@ -165,8 +164,7 @@ fn an_escaped_scratch_slot_is_refused() {
 fn control_a_name_past_the_region_is_refused() {
     let (func, kept, _, _) = body(Extra::None);
     let short = Region { end: 23, ..LAID };
-    let got =
-        split_in(func.view(), SHAPE, Panics::NONE, short, &named(kept)).err();
+    let got = split_in(func.view(), SHAPE, Panics::NONE, short, &named(kept)).err();
     assert_eq!(
         format!("{:?}", got),
         format!("{:?}", Some(CoroutineError::NameOutside { slot: kept.0, offset: 16 }))
@@ -180,8 +178,7 @@ fn control_a_name_past_the_region_is_refused() {
 #[test]
 fn a_builder_value_across_a_suspend_is_refused() {
     let (func, kept, sum, _) = body(Extra::Value);
-    let got =
-        split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept)).err();
+    let got = split_in(func.view(), SHAPE, Panics::NONE, LAID, &named(kept)).err();
     assert_eq!(
         format!("{:?}", got),
         format!("{:?}", Some(CoroutineError::ValueAcrossSuspend { value: sum.0 }))
@@ -201,11 +198,7 @@ fn a_region_with_another_tag_width_is_refused() {
     let (func, kept, _, _) = body(Extra::None);
     let wide = Region { tag_ty: Ty::I16, ..LAID };
     assert_eq!(
-        format!(
-            "{:?}",
-            split_in(func.view(), SHAPE, Panics::NONE, wide, &named(kept))
-                .err()
-        ),
+        format!("{:?}", split_in(func.view(), SHAPE, Panics::NONE, wide, &named(kept)).err()),
         format!("{:?}", Some(CoroutineError::RegionTag { points: 1 }))
     );
     std::println!("a region with another tag width is RegionTag");
@@ -514,7 +507,6 @@ fn pure_rematerializable_dags_cross_suspend_without_state_fields() {
 /// (positive), and refused with `NamesOverlap` when both slots are live simultaneously (control).
 #[test]
 fn overlapping_named_slots_allowed_when_disjoint_and_refused_when_conflicting() {
-
     // Positive: `s0` lives across suspend 0 and ends via `slot_dead` before `s1` starts across
     // suspend 1; both share offset 16 inside the 32-byte laid region.
     let mut b = Builder::<Full>::new(64);

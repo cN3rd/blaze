@@ -1,7 +1,6 @@
 //! The evaluator's calls ([`super::calls`]): a direct call is run in the caller's run, a run
 //! deeper than its bound is refused by name, and `run_in` still follows no call.
 
-
 use super::{Bodies, BodyId, EvalError, Outcome, Val, run_calls_in, run_in};
 use crate::tests::must_ok_msg;
 use crate::{
@@ -53,8 +52,7 @@ fn direct_call_checks_types_even_when_arity_matches() {
     let wide = b.iconst(Ty::I64, 1u128 << 32);
     b.ret(&[wide]);
     let bodies = FG { g: must_ok_msg(b.finish_checked(), "wide return builds") };
-    let result =
-        run_calls_in(f.view(), F, &[Val::Int(0), Val::Int(1)], FUEL, &bodies);
+    let result = run_calls_in(f.view(), F, &[Val::Int(0), Val::Int(1)], FUEL, &bodies);
     assert!(
         matches!(result, Err(EvalError::Unsupported { inst, op: Op::Call, .. }) if inst == call.index())
     );
@@ -160,11 +158,7 @@ fn a_call_runs_its_callee_and_returns_its_value() {
         run_calls_in(f.view(), F, &[Val::Int(7), Val::Int(3)], FUEL, &bodies),
         "the evaluator runs the call",
     );
-    assert_eq!(
-        outcome,
-        Outcome::Returned([Val::Int(5)].to_vec()),
-        "f(7, 3) = (7 - 3) + 1"
-    );
+    assert_eq!(outcome, Outcome::Returned([Val::Int(5)].to_vec()), "f(7, 3) = (7 - 3) + 1");
     // The wrapped difference crosses the call too: f(3, 7) = (3 - 7) + 1 = -3 as i32.
     let outcome = must_ok_msg(
         run_calls_in(f.view(), F, &[Val::Int(3), Val::Int(7)], FUEL, &bodies),
@@ -173,8 +167,7 @@ fn a_call_runs_its_callee_and_returns_its_value() {
     assert_eq!(
         outcome,
         Outcome::Returned(
-            [Val::Int(u128::from(u32::from_ne_bytes((-3i32).to_ne_bytes())))]
-                .to_vec()
+            [Val::Int(u128::from(u32::from_ne_bytes((-3i32).to_ne_bytes())))].to_vec()
         )
     );
 }
@@ -190,12 +183,8 @@ fn a_call_past_depth_64_is_refused() {
         run_calls_in(bodies.h.view(), H, &[Val::Int(63)], FUEL, &bodies),
         "64 frames are within the bound",
     );
-    assert_eq!(
-        deepest,
-        Outcome::Returned([Val::Int(0)].to_vec())
-    );
-    let past =
-        run_calls_in(bodies.h.view(), H, &[Val::Int(64)], FUEL, &bodies);
+    assert_eq!(deepest, Outcome::Returned([Val::Int(0)].to_vec()));
+    let past = run_calls_in(bodies.h.view(), H, &[Val::Int(64)], FUEL, &bodies);
     assert_eq!(
         format!("{:?}", past.err()),
         format!("{:?}", Some(EvalError::Depth { inst: call.index() })),

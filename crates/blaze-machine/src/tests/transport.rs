@@ -3,9 +3,7 @@
 use core::num::NonZeroU32;
 
 use super::{ConnToken, HttpExchange, NetErr, TransportAns, TransportReq};
-use crate::{
-    DriveError, DriveOpts, GraceBudget, RaceOutcome, Script, Stopped, drive, must_some,
-};
+use crate::{DriveError, DriveOpts, GraceBudget, RaceOutcome, Script, Stopped, drive, must_some};
 
 #[test]
 fn http_exchange_handles_partial_writes_reads_timeout_and_closes_handle() {
@@ -13,7 +11,8 @@ fn http_exchange_handles_partial_writes_reads_timeout_and_closes_handle() {
 
     // Partial send (4 + 6 = 10), partial recv (3 + 5 = 8), then linear Close -> Done(8).
     let mut script = Script::new();
-    script.expect_answer(TransportReq::Send { conn, offset: 0, len: 10 }, TransportAns::Sent(Ok(4)));
+    script
+        .expect_answer(TransportReq::Send { conn, offset: 0, len: 10 }, TransportAns::Sent(Ok(4)));
     script.expect_answer(TransportReq::Send { conn, offset: 4, len: 6 }, TransportAns::Sent(Ok(6)));
     script.expect_answer(
         TransportReq::RecvWithTimeout { conn, timeout_ms: 500 },
@@ -25,18 +24,15 @@ fn http_exchange_handles_partial_writes_reads_timeout_and_closes_handle() {
     );
     script.expect_answer(TransportReq::Close { conn }, TransportAns::Closed(Ok(())));
 
-    let res = drive(
-        &mut script,
-        &mut (),
-        HttpExchange::new(conn, 10, 8),
-        DriveOpts { max_steps: 16 },
-    );
+    let res =
+        drive(&mut script, &mut (), HttpExchange::new(conn, 10, 8), DriveOpts { max_steps: 16 });
     assert_eq!(res, Ok(8));
     assert_eq!(script.finish(), Ok(()));
 
     // Timeout on recv must still close the linear handle before failing with NetErr::TimedOut.
     let mut timeout_script = Script::new();
-    timeout_script.expect_answer(TransportReq::Send { conn, offset: 0, len: 5 }, TransportAns::Sent(Ok(5)));
+    timeout_script
+        .expect_answer(TransportReq::Send { conn, offset: 0, len: 5 }, TransportAns::Sent(Ok(5)));
     timeout_script.expect_answer(
         TransportReq::RecvWithTimeout { conn, timeout_ms: 500 },
         TransportAns::RecvOrTimeout(RaceOutcome::Second(())),

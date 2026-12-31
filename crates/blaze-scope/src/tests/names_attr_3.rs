@@ -53,7 +53,11 @@ fn a_tool_the_root_registers_keeps_its_item() {
     let decls = &user.decls.get(&root).expect("the root is lowered").1;
     let mut texts: Vec<Option<&str>> = user.tables.texts.values().map(|(t, _)| t.name).collect();
     texts.sort_unstable();
-    assert!(texts.contains(&Some("kept")), "`kept` is declared: {texts:?}; notes {:?}", names.notes(0));
+    assert!(
+        texts.contains(&Some("kept")),
+        "`kept` is declared: {texts:?}; notes {:?}",
+        names.notes(0)
+    );
     let calls: Vec<String> = decls.calls.iter().map(|c| c.path.segments.join("::")).collect();
     assert!(calls.is_empty(), "a registered tool's attribute is no call: {calls:?}");
 }
@@ -79,8 +83,15 @@ fn test_is_a_false_cfg_out_of_test_mode_and_the_prelude_macro_in_it() {
         let mut stack = Vec::new();
         cfg.attr(&mut attrs, "test", &mut stack);
         assert_eq!(attrs.cfg_ok, kept, "`#[test]` keeps its item only in test mode");
-        assert_eq!(attrs.attr_macro, None, "`test` is read by the lowering, never the item's taker");
-        assert!(attrs.checks.is_empty(), "`test` is no built-in attribute check: {:?}", attrs.checks);
+        assert_eq!(
+            attrs.attr_macro, None,
+            "`test` is read by the lowering, never the item's taker"
+        );
+        assert!(
+            attrs.checks.is_empty(),
+            "`test` is no built-in attribute check: {:?}",
+            attrs.checks
+        );
     }
 
     let mut w = World::new();
@@ -88,7 +99,12 @@ fn test_is_a_false_cfg_out_of_test_mode_and_the_prelude_macro_in_it() {
     w.item(root, "test", Namespace::Macros, DefKind::Macro(crate::MacroShapes::ATTR), V::Pub);
     let call = w.call_on(root, "test", CallShape::Attr, Some(1));
     let s = solved(&w);
-    assert_eq!(macro_error(&s, root, call), None, "`#[test]` names the macro, no ambiguity: {:?}", s.errors(root));
+    assert_eq!(
+        macro_error(&s, root, call),
+        None,
+        "`#[test]` names the macro, no ambiguity: {:?}",
+        s.errors(root)
+    );
 }
 
 /// (c) Rule: a derive's helper attribute is in scope on the item the derive is applied to, from
@@ -111,7 +127,20 @@ fn a_derive_helper_is_in_scope_and_a_misspelled_one_is_not() {
     let typo = w.call_on(root, "defualt", CallShape::Attr, Some(1));
     let elsewhere = w.call_on(root, "default", CallShape::Attr, Some(2));
     let s = solved(&w);
-    assert_eq!(macro_error(&s, root, helper), None, "`#[default]` is Default's helper: {:?}", s.errors(root));
-    assert_eq!(macro_error(&s, root, typo), Some(Unresolved::NotFound), "a helper no derive declares is refused");
-    assert_eq!(macro_error(&s, root, elsewhere), Some(Unresolved::NotFound), "a helper is in scope only on its derive's item");
+    assert_eq!(
+        macro_error(&s, root, helper),
+        None,
+        "`#[default]` is Default's helper: {:?}",
+        s.errors(root)
+    );
+    assert_eq!(
+        macro_error(&s, root, typo),
+        Some(Unresolved::NotFound),
+        "a helper no derive declares is refused"
+    );
+    assert_eq!(
+        macro_error(&s, root, elsewhere),
+        Some(Unresolved::NotFound),
+        "a helper is in scope only on its derive's item"
+    );
 }

@@ -17,16 +17,18 @@
 
 use blaze_drive::Name;
 use blaze_drive::cells::Cell;
-use blaze_zir::file_items::Outline;
 use blaze_ids::ContentId;
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::keys::{MemberKind, checker_of, member_key_of};
 use blaze_run::guarded::GuardedVec;
 use blaze_surface::{Edition, Item, ItemIndex, ItemKind};
+use blaze_zir::file_items::Outline;
 
 use crate::engine_heads::head_cell;
 use crate::engine_tasks::WHOLE;
-use crate::signature::{covering_entry, file_subject, is_signature_entry, signature_name, signature_name_before};
+use crate::signature::{
+    covering_entry, file_subject, is_signature_entry, signature_name, signature_name_before,
+};
 
 /// One file with every kind of head, and names shared across kinds and namespaces: a struct `T`
 /// and a variant `T`; `fn a`, `const A` and `type A` in a trait (two namespaces); two inherent
@@ -90,26 +92,62 @@ fn heads_in(outline: &Outline, unit: [u8; 8], mount: u32, name_of: NameOf) -> Gu
             // An impl's fn: its own signature, named by its impl and its own name.
             (ItemKind::Function, Some((up, ItemKind::Impl))) => {
                 let lib = key_of(unit, up);
-                (Want::MemberFn(lib, member_key_of(checker_of(lib), MemberKind::Fn, name)), name_in(outline, up, TEXT), Some(name))
+                (
+                    Want::MemberFn(lib, member_key_of(checker_of(lib), MemberKind::Fn, name)),
+                    name_in(outline, up, TEXT),
+                    Some(name),
+                )
             }
             // A trait's members, an impl's consts and types: their container's head.
             (_, Some((_, ItemKind::Trait | ItemKind::Impl))) => continue,
-            (ItemKind::Struct | ItemKind::Enum | ItemKind::Union, _) => (Want::Adt(key_of(unit, at)), name, None),
+            (ItemKind::Struct | ItemKind::Enum | ItemKind::Union, _) => {
+                (Want::Adt(key_of(unit, at)), name, None)
+            }
             (ItemKind::Trait, _) => (Want::Members(key_of(unit, at)), name, None),
             (ItemKind::Impl, _) => (Want::Impl(key_of(unit, at)), name, None),
-            (ItemKind::Function | ItemKind::Const | ItemKind::Static, _) => (Want::Fn(key_of(unit, at)), name, None),
-            (ItemKind::TypeAlias | ItemKind::TraitAlias, _) => (Want::Head(key_of(unit, at)), name, None),
-            (ItemKind::Module | ItemKind::MacroRules | ItemKind::Use | ItemKind::ExternCrate
-            | ItemKind::Variant | ItemKind::Field | ItemKind::Macro2 | ItemKind::ExternBlock
-            | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled, _) => continue,
+            (ItemKind::Function | ItemKind::Const | ItemKind::Static, _) => {
+                (Want::Fn(key_of(unit, at)), name, None)
+            }
+            (ItemKind::TypeAlias | ItemKind::TraitAlias, _) => {
+                (Want::Head(key_of(unit, at)), name, None)
+            }
+            (
+                ItemKind::Module
+                | ItemKind::MacroRules
+                | ItemKind::Use
+                | ItemKind::ExternCrate
+                | ItemKind::Variant
+                | ItemKind::Field
+                | ItemKind::Macro2
+                | ItemKind::ExternBlock
+                | ItemKind::MacroCall
+                | ItemKind::Error
+                | ItemKind::Unhandled,
+                _,
+            ) => continue,
         };
         let Some(cover) = covering_entry(outline, at) else { continue };
-        assert!(is_signature_entry(outline, outline.item(cover)), "a head's covering entry has a task: entry {}", at.0);
+        assert!(
+            is_signature_entry(outline, outline.item(cover)),
+            "a head's covering entry has a task: entry {}",
+            at.0
+        );
         let words = match member {
-            Some(member) => std::fmt::format(format_args!("{:?} `{item_name}::{member}` at entry {}", item.kind(), at.0)),
-            None => std::fmt::format(format_args!("{:?} `{item_name}` at entry {}", item.kind(), at.0)),
+            Some(member) => std::fmt::format(format_args!(
+                "{:?} `{item_name}::{member}` at entry {}",
+                item.kind(),
+                at.0
+            )),
+            None => {
+                std::fmt::format(format_args!("{:?} `{item_name}` at entry {}", item.kind(), at.0))
+            }
         };
-        heads.push(Modelled { entry: cover, task: name_of(file, outline, outline.item(cover), TEXT), cell: head_cell(want, module, item_name, member, WHOLE), words });
+        heads.push(Modelled {
+            entry: cover,
+            task: name_of(file, outline, outline.item(cover), TEXT),
+            cell: head_cell(want, module, item_name, member, WHOLE),
+            words,
+        });
     }
     heads
 }
@@ -126,7 +164,10 @@ fn under_one_cell(heads: &[Modelled]) -> GuardedVec<String> {
     for (i, one) in heads.iter().enumerate() {
         for other in heads[i + 1..].iter() {
             if one.task == other.task && one.cell == other.cell {
-                found.push(std::fmt::format(format_args!("{} and {} (entries {} and {})", one.words, other.words, one.entry.0, other.entry.0)));
+                found.push(std::fmt::format(format_args!(
+                    "{} and {} (entries {} and {})",
+                    one.words, other.words, one.entry.0, other.entry.0
+                )));
             }
         }
     }
@@ -148,7 +189,9 @@ fn entries_under_one_name(outline: &Outline, name_of: NameOf) -> GuardedVec<Stri
         for other in named[i + 1..].iter() {
             if one.0 == other.0 {
                 let ((k1, n1, e1), (k2, n2, e2)) = (shown(one.1), shown(other.1));
-                found.push(std::fmt::format(format_args!("{k1:?} `{n1}` (entry {e1}) and {k2:?} `{n2}` (entry {e2})")));
+                found.push(std::fmt::format(format_args!(
+                    "{k1:?} `{n1}` (entry {e1}) and {k2:?} `{n2}` (entry {e2})"
+                )));
             }
         }
     }
@@ -187,8 +230,15 @@ fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
         print("  under one cell", &collided);
         // 3 ADT and trait heads, 4 impl headers, 5 impl fns, a fn and an alias outside the
         // `extern` blocks (and their 3 foreign items).
-        assert!(listed.len() >= 14, "unit {unit:?}: the text's heads are all modelled ({}, printed above)", listed.len());
-        assert!(collided.is_empty(), "unit {unit:?}: no two heads of one entry under one cell (printed above)");
+        assert!(
+            listed.len() >= 14,
+            "unit {unit:?}: the text's heads are all modelled ({}, printed above)",
+            listed.len()
+        );
+        assert!(
+            collided.is_empty(),
+            "unit {unit:?}: no two heads of one entry under one cell (printed above)"
+        );
     }
     assert_eq!(lib.len(), test.len(), "both units list every head");
     for (one, other) in lib.iter().zip(test.iter()) {
@@ -205,27 +255,57 @@ fn engine_head_cells_are_one_a_head_and_entries_one_a_task() {
     for (one, other) in lib.iter().zip(mount_b.iter()) {
         assert_eq!(one.words, other.words, "both mounts list heads in one order");
         assert!(one.task == other.task, "{}: one entry is one task across mounts", one.words);
-        assert_ne!(one.cell, other.cell, "{}: two mounts in one unit get distinct cells", one.words);
-        combined.push(Modelled { entry: one.entry, task: one.task, cell: one.cell, words: std::fmt::format(format_args!("a::{}", one.words)) });
-        combined.push(Modelled { entry: other.entry, task: other.task, cell: other.cell, words: std::fmt::format(format_args!("b::{}", other.words)) });
+        assert_ne!(
+            one.cell, other.cell,
+            "{}: two mounts in one unit get distinct cells",
+            one.words
+        );
+        combined.push(Modelled {
+            entry: one.entry,
+            task: one.task,
+            cell: one.cell,
+            words: std::fmt::format(format_args!("a::{}", one.words)),
+        });
+        combined.push(Modelled {
+            entry: other.entry,
+            task: other.task,
+            cell: other.cell,
+            words: std::fmt::format(format_args!("b::{}", other.words)),
+        });
     }
     let cross_mount_collided = under_one_cell(&combined);
-    assert!(cross_mount_collided.is_empty(), "two mounts of one file in one unit never collide: {:?}", cross_mount_collided);
+    assert!(
+        cross_mount_collided.is_empty(),
+        "two mounts of one file in one unit never collide: {:?}",
+        cross_mount_collided
+    );
 
     // Negative control: two duplicate heads with the SAME (module, want_kind, name) under one entry
     // still fall under one cell.
-    let dup_a = head_cell(Want::Fn(key_of(UNITS[0], index(0))), module_of(UNITS[0], 0), "dup", None, WHOLE);
-    let dup_b = head_cell(Want::Fn(key_of(UNITS[0], index(1))), module_of(UNITS[0], 0), "dup", None, WHOLE);
+    let dup_a =
+        head_cell(Want::Fn(key_of(UNITS[0], index(0))), module_of(UNITS[0], 0), "dup", None, WHOLE);
+    let dup_b =
+        head_cell(Want::Fn(key_of(UNITS[0], index(1))), module_of(UNITS[0], 0), "dup", None, WHOLE);
     assert_eq!(dup_a, dup_b, "same module + kind + name still collides onto one cell");
-    let dup_other_mod = head_cell(Want::Fn(key_of(UNITS[0], index(1))), module_of(UNITS[0], 1), "dup", None, WHOLE);
+    let dup_other_mod =
+        head_cell(Want::Fn(key_of(UNITS[0], index(1))), module_of(UNITS[0], 1), "dup", None, WHOLE);
     assert_ne!(dup_a, dup_other_mod, "distinct module in same unit produces distinct cell");
 
     // CONTROL: the old task name.
     let before = entries_under_one_name(&outline, signature_name_before);
     print("before: entries under one task name", &before);
-    assert!(before.iter().any(|pair| pair.matches("Impl ``").count() == 2), "control: the two impls of `Tr` were one task name (printed above)");
-    assert!(before.iter().any(|pair| pair.matches("Function `a`").count() == 2), "control: their fns `a` were one task name (printed above)");
+    assert!(
+        before.iter().any(|pair| pair.matches("Impl ``").count() == 2),
+        "control: the two impls of `Tr` were one task name (printed above)"
+    );
+    assert!(
+        before.iter().any(|pair| pair.matches("Function `a`").count() == 2),
+        "control: their fns `a` were one task name (printed above)"
+    );
     let collided = under_one_cell(&heads(&outline, UNITS[0], signature_name_before));
     print("before: under one cell", &collided);
-    assert!(collided.iter().any(|pair| pair.matches("Impl ``").count() == 2), "control: the two impl headers fell under one cell (the `meters` failure; printed above)");
+    assert!(
+        collided.iter().any(|pair| pair.matches("Impl ``").count() == 2),
+        "control: the two impl headers fell under one cell (the `meters` failure; printed above)"
+    );
 }

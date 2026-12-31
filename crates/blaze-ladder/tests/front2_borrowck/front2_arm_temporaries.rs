@@ -61,13 +61,25 @@ fn block_let() {
 fn main() {}
 "#;
 
-const NAMES: [&str; 8] = ["match_arm", "match_arm_let", "match_arm_let_arg", "if_arm", "if_arm_let", "if_arm_let_arg", "if_let_arm", "block_let"];
+const NAMES: [&str; 8] = [
+    "match_arm",
+    "match_arm_let",
+    "match_arm_let_arg",
+    "if_arm",
+    "if_arm_let",
+    "if_arm_let_arg",
+    "if_let_arm",
+    "block_let",
+];
 
 /// Each body's verdict in a crate of `edition`: `Some(true)` a borrow finding, `Some(false)`
 /// clean, `None` refused (not checked), each printed.
 fn verdicts(edition: &str) -> Vec<(&'static str, Option<bool>)> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/arms/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
@@ -84,7 +96,14 @@ fn verdicts(edition: &str) -> Vec<(&'static str, Option<bool>)> {
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
-    let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+    let key_of = |name: &str| {
+        crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        )
+    };
     let mut out = Vec::new();
     for name in NAMES {
         let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)));

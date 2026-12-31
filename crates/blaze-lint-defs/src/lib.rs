@@ -25,7 +25,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-
 // The crate's own collections: `LintOptions`'s flags (options.rs), left for phase 2 of the
 // bstd wave (amendment 1: the unmanaged containers).
 extern crate alloc;
@@ -392,7 +391,11 @@ pub struct Group {
 }
 
 impl Group {
-    fn new(name: &'static str, lints: &'static [&'static Lint], alias_of: Option<&'static str>) -> Group {
+    fn new(
+        name: &'static str,
+        lints: &'static [&'static Lint],
+        alias_of: Option<&'static str>,
+    ) -> Group {
         // alloc: none, a `LintSet` is inline
         let members = lints.iter().map(|it| it.id).collect();
         Group { name, lints, alias_of, members }
@@ -588,11 +591,7 @@ pub fn removed() -> &'static [(&'static str, &'static str)] {
 
 /// The lint `name` is renamed to, following each renaming.
 pub fn renamed_to(name: &str) -> Option<&'static str> {
-    if let Some(Entry::Renamed(new)) = other(name.as_bytes()) {
-        Some(new)
-    } else {
-        None
-    }
+    if let Some(Entry::Renamed(new)) = other(name.as_bytes()) { Some(new) } else { None }
 }
 
 /// Capacity for future-incompatible group members, the explicitly registered groups,
@@ -700,7 +699,9 @@ fn build_members() -> Members {
         let start = lints.len();
         for member in named {
             match declared(member) {
-                Some(lint) if (BUILTIN_END..BLAZE_END).contains(&lint.id.index()) => put(&mut lints, lint),
+                Some(lint) if (BUILTIN_END..BLAZE_END).contains(&lint.id.index()) => {
+                    put(&mut lints, lint)
+                }
                 Some(_) | None => panic!("group `{name}` names no lint of blaze's `{member}`"),
             }
         }
@@ -716,12 +717,18 @@ fn build_members() -> Members {
         put_head(&mut heads, (name, start..lints.len(), None));
     }
     for (at, (name, _, _)) in heads.iter().enumerate() {
-        assert_eq!(OTHER_KEYS.get(at), Some(name), "the groups are where the perfect hash has them");
+        assert_eq!(
+            OTHER_KEYS.get(at),
+            Some(name),
+            "the groups are where the perfect hash has them"
+        );
     }
     let start = lints.len();
     for name in names::INTERNAL_GROUP {
         match declared(name) {
-            Some(lint) if (CLIPPY_END..INTERNAL_END).contains(&lint.id.index()) => put(&mut lints, lint),
+            Some(lint) if (CLIPPY_END..INTERNAL_END).contains(&lint.id.index()) => {
+                put(&mut lints, lint)
+            }
             Some(_) | None => panic!("no internal lint `{name}`"),
         }
     }

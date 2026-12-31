@@ -4,9 +4,9 @@ use blaze_typeck::typed_body::Range;
 use blaze_typeck::{ExprId, PNode, PTy, PTys};
 
 use super::{
-    BuildError, FnSig, Instance, Lower, MonoOutlineTarget, MonoRegionKind, Operand,
-    OutlineOpts, PlaceId, UsingCapList, UsingCapQuery, malformed, mono_outline_instance,
-    outline_available, plan_mono_outlines,
+    BuildError, FnSig, Instance, Lower, MonoOutlineTarget, MonoRegionKind, Operand, OutlineOpts,
+    PlaceId, UsingCapList, UsingCapQuery, malformed, mono_outline_instance, outline_available,
+    plan_mono_outlines,
 };
 
 /// Mono-outlining only applies to concrete monomorphizations, never to symbolic
@@ -30,11 +30,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         {
             return Ok(());
         }
-        let args = self
-            .subst
-            .ground
-            .intern_list(self.subst.args)
-            .map_err(BuildError::Erasure)?;
+        let args = self.subst.ground.intern_list(self.subst.args).map_err(BuildError::Erasure)?;
         let owner = Instance { item: self.body.owner, args };
         let UsingCapQuery::Known(caps) = self.adts.using_caps(owner, self.subst.ground)? else {
             return Ok(());
@@ -47,11 +43,7 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         }
         let count = u32::try_from(self.subst.args.len())
             .map_err(|_| malformed("outline owner generic arguments past u32"))?;
-        self.outline_plan = plan_mono_outlines(
-            exec,
-            sig,
-            &OutlineOpts::for_generic(count),
-        )?;
+        self.outline_plan = plan_mono_outlines(exec, sig, &OutlineOpts::for_generic(count))?;
         Ok(())
     }
 
@@ -89,7 +81,11 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         let mark = self.expr_scratch.operands.len();
         for live in region.live_ins() {
             let place = self.binding(live.pat)?;
-            self.expr_scratch.operands.push(if live.is_copy { Operand::Copy(place) } else { Operand::Move(place) });
+            self.expr_scratch.operands.push(if live.is_copy {
+                Operand::Copy(place)
+            } else {
+                Operand::Move(place)
+            });
         }
         let instance = mono_outline_instance(target, self.subst.ground)?;
         let callee = self.direct_callee(instance.item, instance.args, false)?;

@@ -17,12 +17,15 @@
 //! named: what the builder calls on its own (reach.rs `AMBIENT`: the FnLang fns, drop glue's
 //! `Drop::drop` impls, overloaded index and `poll` impls) is in every test's reach.
 
-use super::{Box, ContentId, EntryShape, Front2Program, Front2Refusal, ItemKey, Names, SourceFile, Starts, Tabled, TestEntryRefusal, Vec, checker_of};
+use super::{
+    Box, ContentId, EntryShape, Front2Program, Front2Refusal, ItemKey, Names, SourceFile, Starts,
+    Tabled, TestEntryRefusal, Vec, checker_of,
+};
 
-use std::vec::Vec as CapVec;
 use crate::sorted::dedup_sorted;
 use blaze_scope::tests_record::{ShouldPanic, TestsRecord, TestsRecordError};
 use blaze_typeck::PTy;
+use std::vec::Vec as CapVec;
 
 use crate::front2::reach::AMBIENT;
 
@@ -143,37 +146,61 @@ impl<'n> Front2Program<'n> {
         let mut roots = CapVec::new();
         let mut listed = CapVec::new();
         for i in 0..tests.len() {
-            let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a row inside the count" }))?;
+            let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(
+                TestsRecordError::Row { row: i, what: "a row inside the count" },
+            ))?;
             listed.push((i, row.bench));
             if !row.bench {
                 roots.push(row.key);
             }
         }
         // A suite of given files: no package and no proc-macro runner, so no body sources.
-        let made = Self::make_from(names, frame, user, left_out, Starts::Tests(&roots), None).map_err(SuiteError::Program)?;
+        let made = Self::make_from(names, frame, user, left_out, Starts::Tests(&roots), None)
+            .map_err(SuiteError::Program)?;
         let program = made.program;
         let mut rows = { CapVec::with_capacity(listed.len()) };
         let mut root = 0usize;
         for &(i, bench) in listed.iter() {
-            let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a row inside the count" }))?;
+            let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(
+                TestsRecordError::Row { row: i, what: "a row inside the count" },
+            ))?;
             let test = checker_of(row.key);
             let entry = if bench {
                 Err(SuiteRefusal::Bench)
             } else {
-                let &(key, tabled) = made.roots.get(root).ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a program root for this test" }))?;
-                let shape = made.shapes.get(root).ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "an entry shape for this test" }))?.clone();
+                let &(key, tabled) =
+                    made.roots.get(root).ok_or(SuiteError::Record(TestsRecordError::Row {
+                        row: i,
+                        what: "a program root for this test",
+                    }))?;
+                let shape = made
+                    .shapes
+                    .get(root)
+                    .ok_or(SuiteError::Record(TestsRecordError::Row {
+                        row: i,
+                        what: "an entry shape for this test",
+                    }))?
+                    .clone();
                 root += 1;
                 match (tabled, shape) {
                     (Some(_) | None, Err(e)) => Err(SuiteRefusal::Entry(e)),
                     (None, Ok(_)) => Err(SuiteRefusal::NotTabled { fn_: key }),
                     (Some(row), Ok(EntryShape::Direct)) => Ok(SuiteEntry::Direct { row }),
-                    (Some(test), Ok(EntryShape::Report { output, report })) => match program.by_key.get(&report) {
-                        Some(&report) => Ok(SuiteEntry::Report { test, report, output }),
-                        None => Err(SuiteRefusal::NotTabled { fn_: report }),
-                    },
+                    (Some(test), Ok(EntryShape::Report { output, report })) => {
+                        match program.by_key.get(&report) {
+                            Some(&report) => Ok(SuiteEntry::Report { test, report, output }),
+                            None => Err(SuiteRefusal::NotTabled { fn_: report }),
+                        }
+                    }
                 }
             };
-            rows.push(SuiteRow { path: row.path, test, ignore: row.ignore, should_panic: row.should_panic, entry });
+            rows.push(SuiteRow {
+                path: row.path,
+                test,
+                ignore: row.ignore,
+                should_panic: row.should_panic,
+                entry,
+            });
         }
         let mut nodes = {
             let mut nodes = CapVec::with_capacity(program.edges.len() * 2 + 1);
@@ -202,7 +229,9 @@ impl<'n, 'r> Suite<'n, 'r> {
     fn roots_of(&self, row: usize) -> Option<(ItemKey, Option<ItemKey>)> {
         let r = self.rows.as_slice().get(row)?;
         Some(match r.entry {
-            Ok(SuiteEntry::Report { report, .. }) => (r.test, Some(self.program.fns.get(report)?.key)),
+            Ok(SuiteEntry::Report { report, .. }) => {
+                (r.test, Some(self.program.fns.get(report)?.key))
+            }
             Ok(SuiteEntry::Direct { .. }) | Err(_) => (r.test, None),
         })
     }
@@ -252,7 +281,9 @@ impl<'n, 'r> Suite<'n, 'r> {
             if k == AMBIENT || *seen.as_slice().get(i / 64)? & (1u64 << (i % 64)) == 0 {
                 continue;
             }
-            { fns.push(k); }
+            {
+                fns.push(k);
+            }
             h.part(&k.0.to_be_bytes());
             match self.codes.binary_search_by(|(c, _)| c.cmp(&k)) {
                 Ok(at) => h.part(&self.codes.as_slice().get(at)?.1.0),

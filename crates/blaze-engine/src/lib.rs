@@ -35,16 +35,16 @@ extern crate std;
 mod test_support {
     pub(crate) trait Require<T>: Sized {
         #[track_caller]
-        fn require( self, message: &str) -> T;
+        fn require(self, message: &str) -> T;
 
         #[track_caller]
-        fn checked_value( self) -> T {
+        fn checked_value(self) -> T {
             self.require("expected a value")
         }
     }
 
     impl<T, E: core::fmt::Debug> Require<T> for Result<T, E> {
-        fn require( self, message: &str) -> T {
+        fn require(self, message: &str) -> T {
             match self {
                 Ok(value) => value,
                 Err(error) => panic!("{message}: {error:?}"),
@@ -53,7 +53,7 @@ mod test_support {
     }
 
     impl<T> Require<T> for Option<T> {
-        fn require( self, message: &str) -> T {
+        fn require(self, message: &str) -> T {
             match self {
                 Some(value) => value,
                 None => panic!("{message}: got None"),
@@ -90,14 +90,24 @@ pub use crate::delta_answer::{
     MAX_DELTA_DEPTH, decide_commit_mode,
 };
 pub use crate::engine::{
-    Answer, Buffer, Cause, CellDigests, CellId, Done, Edit, Engine, EngineError, Entered, Everything, Finished, Gen, Made, Phase, Plant,
-    Planned, Pool, Report, Row, SMap, SSet, STAGES, SVec, Scope, Settle, Stage, StageCount, Stands, Task, Tools, View, by_cell, drive, drive_growing, GROWN_CAP,
-    READS_CAP, WAVE_CAP,
+    Answer, Buffer, Cause, CellDigests, CellId, Done, Edit, Engine, EngineError, Entered,
+    Everything, Finished, GROWN_CAP, Gen, Made, Phase, Planned, Plant, Pool, READS_CAP, Report,
+    Row, SMap, SSet, STAGES, SVec, Scope, Settle, Stage, StageCount, Stands, Task, Tools, View,
+    WAVE_CAP, by_cell, drive, drive_growing,
 };
 pub use crate::last::{Found, LastAnswer, LastError, LastRow, ReadOf, Touched, search};
 pub use crate::last_mem::{Ask, MemDefines, MemReads, MemSeen, StoredPages};
 pub use crate::overlay::{CellDelta, Fold, Generations, ModBloom, Overlay, RowFacts, Taken, Work};
-pub use crate::project::{PROJECT_MIN_RETIRED_FILES, ProjectStats, ProjectedBase, project_kept_base, should_project_kept_base};
-pub use crate::readers::{Edits, EditsIter, FLOOR_BYTES_PER_EDGE, IndexCost, Mapped, Paired, ReaderEdits, ReaderEditsIter, ReaderIndex, ReaderIndexOverflow};
+pub use crate::project::{
+    PROJECT_MIN_RETIRED_FILES, ProjectStats, ProjectedBase, project_kept_base,
+    should_project_kept_base,
+};
+pub use crate::readers::{
+    Edits, EditsIter, FLOOR_BYTES_PER_EDGE, IndexCost, Mapped, Paired, ReaderEdits,
+    ReaderEditsIter, ReaderIndex, ReaderIndexOverflow,
+};
 pub use crate::runs::{Runs, RunsCost};
-pub use crate::task_table::{CELL_CHUNK_SIZE, CellNo, TASK_CHUNK_MAGIC, TASK_CHUNK_SIZE, TaskChunk, TaskId, TaskTable, TaskTablePlant};
+pub use crate::task_table::{
+    CELL_CHUNK_SIZE, CellNo, TASK_CHUNK_MAGIC, TASK_CHUNK_SIZE, TaskChunk, TaskId, TaskTable,
+    TaskTablePlant,
+};

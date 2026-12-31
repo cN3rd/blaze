@@ -2,12 +2,12 @@
 //! Used by the cutter and tests that exercise the pinned library.
 
 use sha2::{Digest, Sha256};
-use std::{format, string::String, vec, vec::Vec};
 use std::fs;
 use std::io::Read;
 #[cfg(feature = "fetch")]
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
+use std::{format, string::String, vec, vec::Vec};
 
 const PIN: &str = include_str!("../../../toolchain/UPSTREAM");
 const FILES: &str = include_str!("../../../toolchain/rust-src.sha256");
@@ -92,7 +92,9 @@ fn verify_inventory(root: &Path, manifest: &str, ignored: &[&str]) -> Result<(),
     let actual = files_under(root)?;
     let mut expected = Vec::new();
     for line in manifest.lines() {
-        let (digest, rel) = line.split_once("  ./").ok_or_else(|| format!("bad rust-src manifest entry: {line}"))?;
+        let (digest, rel) = line
+            .split_once("  ./")
+            .ok_or_else(|| format!("bad rust-src manifest entry: {line}"))?;
         let path = Path::new(rel);
         checked_relative(path)?;
         let hex = hex_digest(&root.join(path))?;
@@ -102,7 +104,10 @@ fn verify_inventory(root: &Path, manifest: &str, ignored: &[&str]) -> Result<(),
         expected.push(path.to_path_buf());
     }
     expected.sort();
-    let actual: Vec<_> = actual.into_iter().filter(|path| !ignored.iter().any(|skip| path.starts_with(skip))).collect();
+    let actual: Vec<_> = actual
+        .into_iter()
+        .filter(|path| !ignored.iter().any(|skip| path.starts_with(skip)))
+        .collect();
     if actual != expected {
         return Err(format!("{}: pinned source file inventory differs", root.display()));
     }
@@ -133,7 +138,10 @@ fn verify_modes(root: &Path, expected: &str) -> Result<(), String> {
         }
         let want: Vec<&str> = expected.lines().collect();
         if actual.iter().map(String::as_str).ne(want.iter().copied()) {
-            return Err(format!("{}: executable file inventory differs from the pinned nightly", root.display()));
+            return Err(format!(
+                "{}: executable file inventory differs from the pinned nightly",
+                root.display()
+            ));
         }
     }
     #[cfg(not(unix))]
@@ -193,14 +201,25 @@ fn verify_checkout(tree: &Path, patched: &Path) -> Result<(), String> {
         let source_hash = hex_digest(&source)?;
         let patched_hash = hex_digest(&destination)?;
         if source_hash != patched_hash {
-            return Err(format!("{}: checked-out overlay differs from the cached patched rust-src", source.display()));
+            return Err(format!(
+                "{}: checked-out overlay differs from the cached patched rust-src",
+                source.display()
+            ));
         }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
-            let source_mode = fs::metadata(&source).map_err(|err| error(&source, err))?.permissions().mode();
-            if (source_mode & 0o111 != 0) != pinned_executable(rel.to_str().ok_or_else(|| error(&source, "non-UTF-8 source name"))?) {
-                return Err(format!("{}: executable mode differs from the pinned overlay", source.display()));
+            let source_mode =
+                fs::metadata(&source).map_err(|err| error(&source, err))?.permissions().mode();
+            if (source_mode & 0o111 != 0)
+                != pinned_executable(
+                    rel.to_str().ok_or_else(|| error(&source, "non-UTF-8 source name"))?,
+                )
+            {
+                return Err(format!(
+                    "{}: executable mode differs from the pinned overlay",
+                    source.display()
+                ));
             }
         }
         let bridge = tree.join("toolchain/bridge");
@@ -209,7 +228,10 @@ fn verify_checkout(tree: &Path, patched: &Path) -> Result<(), String> {
             let source = bridge.join(&rel);
             let destination = patched.join("proc_macro/src/bridge").join(&rel);
             if hex_digest(&source)? != hex_digest(&destination)? {
-                return Err(format!("{}: compile-time proc-macro bridge differs from the pinned rust-src", source.display()));
+                return Err(format!(
+                    "{}: compile-time proc-macro bridge differs from the pinned rust-src",
+                    source.display()
+                ));
             }
         }
     }
@@ -217,13 +239,16 @@ fn verify_checkout(tree: &Path, patched: &Path) -> Result<(), String> {
 }
 
 fn rustup_library(nightly: &str) -> Result<Option<PathBuf>, String> {
-    if std::env::var_os("BLAZE_RUST_SRC_DOWNLOAD_ONLY").as_deref() == Some(std::ffi::OsStr::new("1")) {
+    if std::env::var_os("BLAZE_RUST_SRC_DOWNLOAD_ONLY").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
+    {
         return Ok(None);
     }
     let home = match std::env::var_os("RUSTUP_HOME") {
         Some(dir) => PathBuf::from(dir),
         None => {
-            let home = std::env::var_os("HOME").ok_or_else(|| String::from("HOME is missing; cannot locate rustup"))?;
+            let home = std::env::var_os("HOME")
+                .ok_or_else(|| String::from("HOME is missing; cannot locate rustup"))?;
             PathBuf::from(home).join(".rustup")
         }
     };
@@ -258,8 +283,13 @@ fn download(url: &str, checksum: &str, dest: &Path) -> Result<(), String> {
         .into();
     let mut reply = agent.get(url).call().map_err(|err| format!("GET {url}: {err}"))?;
     let mut compressed = Vec::new();
-    reply.body_mut().with_config().limit(MAX_ARCHIVE).reader()
-        .read_to_end(&mut compressed).map_err(|err| format!("GET {url}: {err}"))?;
+    reply
+        .body_mut()
+        .with_config()
+        .limit(MAX_ARCHIVE)
+        .reader()
+        .read_to_end(&mut compressed)
+        .map_err(|err| format!("GET {url}: {err}"))?;
     let hash = format!("{:x}", Sha256::digest(&compressed));
     if hash != checksum {
         return Err(format!("GET {url}: sha256 {hash} does not match pinned {checksum}"));
@@ -303,7 +333,9 @@ fn download(url: &str, checksum: &str, dest: &Path) -> Result<(), String> {
 
 #[cfg(not(feature = "fetch"))]
 fn download(_url: &str, _checksum: &str, _dest: &Path) -> Result<(), String> {
-    Err(String::from("rust-src unavailable locally and this binary was built without the fetch feature"))
+    Err(String::from(
+        "rust-src unavailable locally and this binary was built without the fetch feature",
+    ))
 }
 
 /// Resolve one verified pristine source and apply the tracked overlay into the source cache.
@@ -311,7 +343,8 @@ fn download(_url: &str, _checksum: &str, _dest: &Path) -> Result<(), String> {
 pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf, String> {
     let nightly = pinned("nightly")?;
     let pin = pinned("rust-src")?;
-    let (url, checksum) = pin.split_once(' ').ok_or_else(|| String::from("invalid rust-src pin"))?;
+    let (url, checksum) =
+        pin.split_once(' ').ok_or_else(|| String::from("invalid rust-src pin"))?;
     let cache = sources.join(format!("rust-src-{nightly}-{checksum}"));
     let mut overlay_hash = Sha256::new();
     overlay_hash.update(PATCHED_FILES.as_bytes());
@@ -344,7 +377,8 @@ pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf
         }
         fs::create_dir_all(&staging).map_err(|err| error(&staging, err))?;
         if let Err(err) = download(url, checksum, &staging) {
-            fs::remove_dir_all(&staging).map_err(|cleanup| format!("{err}; {}", error(&staging, cleanup)))?;
+            fs::remove_dir_all(&staging)
+                .map_err(|cleanup| format!("{err}; {}", error(&staging, cleanup)))?;
             return Err(err);
         }
         match fs::rename(&staging, &cache) {
@@ -356,7 +390,8 @@ pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf
             }
             Err(err) => {
                 let failure = error(&cache, &err);
-                fs::remove_dir_all(&staging).map_err(|cleanup| format!("{failure}; {}", error(&staging, cleanup)))?;
+                fs::remove_dir_all(&staging)
+                    .map_err(|cleanup| format!("{failure}; {}", error(&staging, cleanup)))?;
                 return Err(failure);
             }
         }
@@ -385,14 +420,16 @@ pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf
         copy_tree(&overlay, &staged)
     });
     if let Err(err) = result {
-        fs::remove_dir_all(&staged).map_err(|cleanup| format!("{err}; {}", error(&staged, cleanup)))?;
+        fs::remove_dir_all(&staged)
+            .map_err(|cleanup| format!("{err}; {}", error(&staged, cleanup)))?;
         return Err(err);
     }
     if let Err(err) = verify_inventory(&staged, PATCHED_FILES, &[])
         .and_then(|()| verify_modes(&staged, PATCHED_EXEC))
         .and_then(|()| verify_checkout(tree, &staged))
     {
-        fs::remove_dir_all(&staged).map_err(|cleanup| format!("{err}; {}", error(&staged, cleanup)))?;
+        fs::remove_dir_all(&staged)
+            .map_err(|cleanup| format!("{err}; {}", error(&staged, cleanup)))?;
         return Err(err);
     }
     match fs::rename(&staged, &patched) {
@@ -404,7 +441,8 @@ pub fn materialize(tree: &Path, sources: &Path, offline: bool) -> Result<PathBuf
         }
         Err(err) => {
             let failure = error(&patched, &err);
-            fs::remove_dir_all(&staged).map_err(|cleanup| format!("{failure}; {}", error(&staged, cleanup)))?;
+            fs::remove_dir_all(&staged)
+                .map_err(|cleanup| format!("{failure}; {}", error(&staged, cleanup)))?;
             return Err(failure);
         }
     }

@@ -42,11 +42,20 @@ impl LayoutFacts for Withheld<'_> {
         self.w.repr(key)
     }
 
-    fn discriminant(&self, key: ItemKey, variant: u32) -> Result<Option<i128>, blaze_build::layout::Missing> {
+    fn discriminant(
+        &self,
+        key: ItemKey,
+        variant: u32,
+    ) -> Result<Option<i128>, blaze_build::layout::Missing> {
         self.w.discriminant(key, variant)
     }
 
-    fn discriminant_for_target(&self, key: ItemKey, variant: u32, ptr_bytes: u64) -> Result<Option<i128>, blaze_build::layout::Missing> {
+    fn discriminant_for_target(
+        &self,
+        key: ItemKey,
+        variant: u32,
+        ptr_bytes: u64,
+    ) -> Result<Option<i128>, blaze_build::layout::Missing> {
         self.w.discriminant_for_target(key, variant, ptr_bytes)
     }
 
@@ -118,9 +127,11 @@ fn retry(plant: Plant, rollover: bool) -> Retried {
     let withheld = Withheld { w: &w, adt: p };
     let first = answer(value_of_planted(&withheld, &mut layout, &mut codes, c, &mut ground, plant));
     let waits_after_first = codes.waits(mk);
-    let Some((&key, &slot)) = codes.table.by.iter()
-        .find(|&(_, &i)| codes.table.list[crate::host_index(i)].item == mk)
-        else { panic!("mk should compile before its missing ADT is reached") };
+    let Some((&key, &slot)) =
+        codes.table.by.iter().find(|&(_, &i)| codes.table.list[crate::host_index(i)].item == mk)
+    else {
+        panic!("mk should compile before its missing ADT is reached")
+    };
     if rollover {
         // Age the pending slot without revisiting it. The next evaluation will
         // reuse its original generation number and must still recompile it.
@@ -129,7 +140,11 @@ fn retry(plant: Plant, rollover: bool) -> Retried {
     }
     let second = answer(value_of_planted(&w, &mut layout, &mut codes, c, &mut ground, plant));
     assert_eq!(codes.table.evaluation, if rollover { 1 } else { 2 });
-    assert_eq!(codes.table.by.get(&key), Some(&slot), "call links keep the original mono key and code slot");
+    assert_eq!(
+        codes.table.by.get(&key),
+        Some(&slot),
+        "call links keep the original mono key and code slot"
+    );
     assert_eq!(codes.table.list[crate::host_index(slot)].item, mk);
     assert_eq!(codes.table.list.iter().filter(|code| code.item == mk).count(), 1);
     let waits_after_second = codes.waits(mk);
@@ -147,7 +162,15 @@ fn repeated_evaluations_rebuild_literal_provenance_and_reads() -> Result<(), Con
     let mut layout = Layouts::new();
     let mut codes = Codes::new();
     for item in [text, number, text, text] {
-        let out = super::value_of(&world, &mut layout, &mut codes, item, super::List::EMPTY, &mut ground, super::Limits::DEFAULT);
+        let out = super::value_of(
+            &world,
+            &mut layout,
+            &mut codes,
+            item,
+            super::List::EMPTY,
+            &mut ground,
+            super::Limits::DEFAULT,
+        );
         let Answer::Done(record) = out? else { panic!("missing fixture body") };
         let Ok(Some(body)) = world.body(item) else { panic!("missing fixture body") };
         assert_eq!(record.reads.as_slice(), &[body.hash]);
@@ -174,7 +197,15 @@ fn named_fields_share_a_value_in_declaration_order() {
     let mut layout = Layouts::new();
     let mut codes = Codes::new();
     for item in [a, b] {
-        let out = super::value_of(&world, &mut layout, &mut codes, item, super::List::EMPTY, &mut ground, super::Limits::DEFAULT);
+        let out = super::value_of(
+            &world,
+            &mut layout,
+            &mut codes,
+            item,
+            super::List::EMPTY,
+            &mut ground,
+            super::Limits::DEFAULT,
+        );
         assert_eq!(answer(out), Ok(34));
     }
     let Some(first) = codes.table.list[0].builds[0].value else { panic!("expected pooled P") };
@@ -182,7 +213,8 @@ fn named_fields_share_a_value_in_declaration_order() {
 }
 
 #[test]
-fn mixed_instances_keep_their_order_and_wide_bits_in_the_live_pool() -> Result<(), blaze_typeck::CheckError> {
+fn mixed_instances_keep_their_order_and_wide_bits_in_the_live_pool()
+-> Result<(), blaze_typeck::CheckError> {
     use blaze_ty::unified::{ConstValId, ConstValRef, InternPool, InternPoolView, MonoKeyId};
     use blaze_typeck::{PNode, UintTy};
 
@@ -202,7 +234,15 @@ fn mixed_instances_keep_their_order_and_wide_bits_in_the_live_pool() -> Result<(
     let nt = ground.intern_list(&[n, t])?;
     let tl = ground.intern_list(&[t, low])?;
     for (args, expected) in [(tn, 1), (nt, 2), (tl, 3), (nt, 3), (tn, 3)] {
-        let out = super::value_of(&world, &mut layout, &mut codes, item, args, &mut ground, super::Limits::DEFAULT);
+        let out = super::value_of(
+            &world,
+            &mut layout,
+            &mut codes,
+            item,
+            args,
+            &mut ground,
+            super::Limits::DEFAULT,
+        );
         assert_eq!(answer(out), Ok(37));
         assert_eq!(codes.len(), expected);
         assert_eq!(codes.table.by.len(), expected);
@@ -238,9 +278,17 @@ fn missing_p(p: ItemKey) -> String {
 #[test]
 fn pending_refusal_is_compiled_again_without_a_reset() {
     let r = retry(Plant::None, false);
-    assert_eq!(r.first, Err(missing_p(r.p)), "the first evaluation reaches the refusal compiled into `mk`");
+    assert_eq!(
+        r.first,
+        Err(missing_p(r.p)),
+        "the first evaluation reaches the refusal compiled into `mk`"
+    );
     assert!(r.waits_after_first >= 1, "`mk`'s code lists what it waited for");
-    assert_eq!(r.second, Ok(35), "the second evaluation compiles `mk` again against the world that holds `P`");
+    assert_eq!(
+        r.second,
+        Ok(35),
+        "the second evaluation compiles `mk` again against the world that holds `P`"
+    );
     assert_eq!(r.waits_after_second, 0, "`mk`'s new code waits for nothing: it is complete");
     assert_eq!(r.compiles, (2, 1, 1), "(mk, C, one): only the body that waited is compiled twice");
 }
@@ -275,8 +323,18 @@ fn pending_and_final_refusals_are_told_apart() {
     let (t, n) = (ItemKey(0x77), Name(5));
     assert!(Wait::of(&Refusal::Projection { trait_: t, name: n }).is_some());
     assert!(Wait::of(&Refusal::Missing { what: "impl for an associated item", item: t }).is_some());
-    assert!(Wait::of(&Refusal::FieldGround { adt: t, field: 1, name: n, projection: Some((t, n)) }).is_some());
-    assert!(Wait::of(&Refusal::FieldGround { adt: t, field: 1, name: n, projection: None }).is_none());
-    assert!(Wait::of(&Refusal::Unsupported { what: "a type with no ground form (an alias, an opaque type, a closure)" }).is_none());
+    assert!(
+        Wait::of(&Refusal::FieldGround { adt: t, field: 1, name: n, projection: Some((t, n)) })
+            .is_some()
+    );
+    assert!(
+        Wait::of(&Refusal::FieldGround { adt: t, field: 1, name: n, projection: None }).is_none()
+    );
+    assert!(
+        Wait::of(&Refusal::Unsupported {
+            what: "a type with no ground form (an alias, an opaque type, a closure)"
+        })
+        .is_none()
+    );
     assert!(Wait::of(&Refusal::DivByZero).is_none());
 }

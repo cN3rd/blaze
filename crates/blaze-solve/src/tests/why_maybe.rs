@@ -12,7 +12,6 @@ use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-
 use crate::assembly::{Clause, Goal, Source};
 use crate::eval::Solver;
 use crate::facts::{Read, Stopping};
@@ -51,17 +50,36 @@ fn chain(text: &str) -> (Vec<Reached>, Leaf) {
             // As testing/run.rs `run_case`: the case's where-clauses, then each parameter's
             // implicit `Sized`.
             for e in &case.env {
-                world.names.pred(&mut a, sc, case.line, e, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
+                world
+                    .names
+                    .pred(&mut a, sc, case.line, e, &mut env_cl)
+                    .map_err(|e| format!("the env: {e}"))?;
             }
             let sized: Vec<bool> = case.params.iter().map(|_| false).collect();
-            world.names.case_sized(&mut a, case.line, &sized, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
-            world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
+            world
+                .names
+                .case_sized(&mut a, case.line, &sized, &mut env_cl)
+                .map_err(|e| format!("the env: {e}"))?;
+            world
+                .names
+                .pred(&mut a, sc, g.line, p, &mut cl)
+                .map_err(|e| format!("line {}: {e}", g.line))?;
         }
         let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
-        let env = solver.env(&mut tys, &world, &env_cl, &mut reads).map_err(|s| format!("the env: {s:?}"))?;
-        let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
+        let env = solver
+            .env(&mut tys, &world, &env_cl, &mut reads)
+            .map_err(|s| format!("the env: {s:?}"))?;
+        let [c] = cl.as_slice() else {
+            return Err(format!("line {}: a goal is one predicate", g.line));
+        };
         let why = solver
-            .why_maybe(&mut tys, &mut Stopping(&world), TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
+            .why_maybe(
+                &mut tys,
+                &mut Stopping(&world),
+                TypingMode::Analysis,
+                Goal { env, pred: c.pred, bound: c.bound },
+                &mut reads,
+            )
             .map_err(|s| format!("line {}: why_maybe stopped: {s:?}", g.line))?;
         Ok((why.steps.iter().map(|s| s.reached).collect(), why.leaf))
     })();
@@ -77,7 +95,8 @@ fn assert_decided(text: &str) {
 /// `?0: Tr`: the self type is a variable (forced ambiguity), term 0. TWIN `u8: Tr` holds.
 #[test]
 fn an_unresolved_self_type() {
-    let (steps, leaf) = chain("case c = why_maybe.rs\ntrait Tr\nimpl Tr for u8\ngoal ?0: Tr => maybe\n");
+    let (steps, leaf) =
+        chain("case c = why_maybe.rs\ntrait Tr\nimpl Tr for u8\ngoal ?0: Tr => maybe\n");
     assert_eq!(steps, [Reached::Root], "the root alone");
     assert!(matches!(leaf, Leaf::Unresolved { term: 0, .. }), "`Self` is not known: {leaf:?}");
     assert_decided("case c = why_maybe.rs\ntrait Tr\nimpl Tr for u8\ngoal u8: Tr => yes\n");
@@ -99,7 +118,8 @@ fn an_unresolved_variable_under_an_impl_clause() {
 /// term 0. TWIN `<Vec<u8> as Iterator>::Item == u8` holds.
 #[test]
 fn an_unresolved_projection_self_type() {
-    let (steps, leaf) = chain("case c = why_maybe.rs\ngoal <?0 as Iterator>::Item == u32 => maybe\n");
+    let (steps, leaf) =
+        chain("case c = why_maybe.rs\ngoal <?0 as Iterator>::Item == u32 => maybe\n");
     assert_eq!(steps.first(), Some(&Reached::Root), "{steps:?}");
     assert!(matches!(leaf, Leaf::Unresolved { term: 0, .. }), "the alias names `?0`: {leaf:?}");
     assert_decided("case c = why_maybe.rs\ngoal <Vec<u8> as Iterator>::Item == u8 => yes\n");
@@ -109,12 +129,22 @@ fn an_unresolved_projection_self_type() {
 /// answers for `?0` (core.solve `where_bounds_overlap_ambiguous`). TWIN `T: Foo<u16>`.
 #[test]
 fn two_where_clauses_may_hold() {
-    let (steps, leaf) = chain("case c = why_maybe.rs\ntrait Foo<X>\nparams T\nenv T: Foo<u8>; T: Foo<u16>\ngoal T: Foo<?0> => maybe\n");
+    let (steps, leaf) = chain(
+        "case c = why_maybe.rs\ntrait Foo<X>\nparams T\nenv T: Foo<u8>; T: Foo<u16>\ngoal T: Foo<?0> => maybe\n",
+    );
     assert_eq!(steps, [Reached::Root], "the root alone");
-    let Leaf::Candidates { first, second, count } = leaf else { panic!("two candidates may hold: {leaf:?}") };
+    let Leaf::Candidates { first, second, count } = leaf else {
+        panic!("two candidates may hold: {leaf:?}")
+    };
     assert_eq!(count, 2, "two where-clauses");
-    assert!(matches!(first.source, Source::ParamEnv { .. }) && matches!(second.source, Source::ParamEnv { .. }), "{first:?} {second:?}");
-    assert_decided("case c = why_maybe.rs\ntrait Foo<X>\nparams T\nenv T: Foo<u8>; T: Foo<u16>\ngoal T: Foo<u16> => yes\n");
+    assert!(
+        matches!(first.source, Source::ParamEnv { .. })
+            && matches!(second.source, Source::ParamEnv { .. }),
+        "{first:?} {second:?}"
+    );
+    assert_decided(
+        "case c = why_maybe.rs\ntrait Foo<X>\nparams T\nenv T: Foo<u8>; T: Foo<u16>\ngoal T: Foo<u16> => yes\n",
+    );
 }
 
 /// `u8: Foo` under `impl<T> Foo for T where Vec<T>: Foo`: each step asks of a larger type
@@ -122,7 +152,9 @@ fn two_where_clauses_may_hold() {
 /// where-clause holds.
 #[test]
 fn the_depth_limit() {
-    let (steps, leaf) = chain("case c = why_maybe.rs\ntrait Foo\nimpl<T> Foo for T where Vec<T>: Foo\ngoal u8: Foo => overflow\n");
+    let (steps, leaf) = chain(
+        "case c = why_maybe.rs\ntrait Foo\nimpl<T> Foo for T where Vec<T>: Foo\ngoal u8: Foo => overflow\n",
+    );
 
     // Clause 1: `Vec<T>: Foo`, after the implied `T: Sized`, which holds. At the deepest
     // frame the limit is met by whichever of its goals is entered first there: clause 0,
@@ -131,8 +163,14 @@ fn the_depth_limit() {
     // overflowed). So the last step may be clause 0; every step above it is clause 1.
     let [_, above @ .., last] = steps.as_slice() else { panic!("short chain: {steps:?}") };
     assert!(!above.is_empty(), "the growing chain: {}", steps.len());
-    assert!(above.iter().all(|s| matches!(s, Reached::ImplClause { clause: 1, .. })), "each step above the limit the impl's where-clause `Vec<T>: Foo`: {steps:?}");
-    assert!(matches!(last, Reached::ImplClause { clause: 0 | 1, .. }), "the step at the limit is one of the impl's two clauses: {steps:?}");
+    assert!(
+        above.iter().all(|s| matches!(s, Reached::ImplClause { clause: 1, .. })),
+        "each step above the limit the impl's where-clause `Vec<T>: Foo`: {steps:?}"
+    );
+    assert!(
+        matches!(last, Reached::ImplClause { clause: 0 | 1, .. }),
+        "the step at the limit is one of the impl's two clauses: {steps:?}"
+    );
     assert!(matches!(leaf, Leaf::Limit(LimitHit::Depth { .. })), "the recursion limit: {leaf:?}");
     assert_decided("case c = why_maybe.rs\ntrait Foo\nimpl<T> Foo for T\ngoal u8: Foo => yes\n");
 }
@@ -141,19 +179,28 @@ fn the_depth_limit() {
 /// ambiguous (core.solve `misc_trait_cycle_overflows`). TWIN: no where-clause, it holds.
 #[test]
 fn an_inductive_cycle() {
-    let (steps, leaf) = chain("case c = why_maybe.rs\ntrait Foo\nstruct S\nimpl Foo for S where S: Foo\ngoal S: Foo => overflow\n");
+    let (steps, leaf) = chain(
+        "case c = why_maybe.rs\ntrait Foo\nstruct S\nimpl Foo for S where S: Foo\ngoal S: Foo => overflow\n",
+    );
     assert_eq!(steps, [Reached::Root], "the cycle closes on the root");
     assert_eq!(leaf, Leaf::Cycle, "a cycle");
-    assert_decided("case c = why_maybe.rs\ntrait Foo\nstruct S\nimpl Foo for S\ngoal S: Foo => yes\n");
+    assert_decided(
+        "case c = why_maybe.rs\ntrait Foo\nstruct S\nimpl Foo for S\ngoal S: Foo => yes\n",
+    );
 }
 
 /// `Op: Send` for an opaque type whose hidden type this world does not give: the auto-trait
 /// rule cannot look into it. TWIN: an opaque whose hidden type is `u32` holds.
 #[test]
 fn an_opaque_with_no_hidden_type() {
-    let (steps, leaf) = chain("case c = why_maybe.rs\nopaque Op: Clone\ngoal opaque#Op: Send => maybe\n");
+    let (steps, leaf) =
+        chain("case c = why_maybe.rs\nopaque Op: Clone\ngoal opaque#Op: Send => maybe\n");
     assert_eq!(steps.first(), Some(&Reached::Root), "{steps:?}");
-    assert_eq!(leaf, Leaf::Unopened(Unopened::Hidden { opaque: def_of("opaque", "Op") }), "the hidden type is the missing record");
+    assert_eq!(
+        leaf,
+        Leaf::Unopened(Unopened::Hidden { opaque: def_of("opaque", "Op") }),
+        "the hidden type is the missing record"
+    );
     assert_decided("case c = why_maybe.rs\nopaque Oh: Clone = u32\ngoal opaque#Oh: Send => yes\n");
 }
 

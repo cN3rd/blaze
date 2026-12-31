@@ -9,7 +9,6 @@
 //! = 0;`), each called in a fn body; and, beside them, an item-position call (`top!(Top)`), whose
 //! text always had its call part.
 
-
 use super::entry::input;
 use crate::expansion_origins::OriginsView;
 use crate::graph::Sysroot;
@@ -47,10 +46,13 @@ fn a_statement_calls_items_have_the_calls_origins() {
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let crates = [input("stmt", ROOT, &[])];
-    let names = resolve_crates(&crates, Sysroot::default(), &One, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &One, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let krate = names.krate(0);
     let mut made = Vec::new();
-    made.extend(crate::resolve::by_item_key(&krate.expansions).into_iter().filter_map(|(_, e)| e.made));
+    made.extend(
+        crate::resolve::by_item_key(&krate.expansions).into_iter().filter_map(|(_, e)| e.made),
+    );
     // The expansion whose text declares `needle`, its origins opened.
     let origins_of = |needle: &str, macro_name: &str| {
         let text = made.iter().find(|m| m.text.contains(needle)).unwrap_or_else(|| {
@@ -59,8 +61,11 @@ fn a_statement_calls_items_have_the_calls_origins() {
             }
             panic!("an expansion declares `{needle}` ({} texts, printed above)", made.len())
         });
-        let bytes = text.origins.unwrap_or_else(|e| panic!("origins of `{macro_name}`: {e:?} (text `{}`)", text.text));
-        let view = OriginsView::open(bytes).unwrap_or_else(|e| panic!("the origins of `{macro_name}` open: {e:?}"));
+        let bytes = text
+            .origins
+            .unwrap_or_else(|e| panic!("origins of `{macro_name}`: {e:?} (text `{}`)", text.text));
+        let view = OriginsView::open(bytes)
+            .unwrap_or_else(|e| panic!("the origins of `{macro_name}` open: {e:?}"));
         assert_eq!(view.macro_name, macro_name, "the call part names the macro as written");
         assert!(view.column.len() != 0, "`{macro_name}`'s column places the text's tokens");
         (view.column.len(), text.column.is_ok())

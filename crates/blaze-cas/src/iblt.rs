@@ -122,7 +122,8 @@ pub fn batch_len(symbols: usize) -> Result<usize, Error> {
     if symbols == 0 || u32::try_from(symbols).is_err() {
         return Err(Error::Frame);
     }
-    symbols.checked_mul(SYMBOL_BYTES)
+    symbols
+        .checked_mul(SYMBOL_BYTES)
         .and_then(|len| len.checked_add(HEADER_BYTES + CHECKSUM_BYTES))
         .ok_or(Error::Capacity)
 }
@@ -424,11 +425,7 @@ impl Decoder {
         if !found {
             return Err(Error::Corrupt);
         }
-        if pure.count > 0 {
-            self.local.add(pure, mapping)
-        } else {
-            self.remote.add(pure, mapping)
-        }
+        if pure.count > 0 { self.local.add(pure, mapping) } else { self.remote.add(pure, mapping) }
     }
 
     pub fn is_complete(&self) -> bool {

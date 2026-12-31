@@ -20,11 +20,10 @@
 //! With a storage conflict matrix, fields with disjoint lifetimes may share bytes.
 //! Their identities and drop flags remain distinct.
 
-
-use blaze_lir::Ty;
-use blaze_lir::coroutine::FIRST_POINT;
 use alloc::vec::Vec;
 use alloc::vec::Vec as CapVec;
+use blaze_lir::Ty;
+use blaze_lir::coroutine::FIRST_POINT;
 use blaze_typeck::borrow_air::identity::Identity;
 
 use crate::{BuildError, StateShape};
@@ -122,15 +121,21 @@ impl<'a> StateNames<'a> {
     /// recipe and one [`lay_state`]).
     pub fn new(rows: &'a [StateName], region: StateRegion) -> Result<StateNames<'a>, BuildError> {
         if rows.iter().zip(rows.iter().skip(1)).any(|(a, b)| a.identity >= b.identity) {
-            return Err(BuildError::Malformed { what: "a coroutine state's names not sorted by identity, or one identity twice" });
+            return Err(BuildError::Malformed {
+                what: "a coroutine state's names not sorted by identity, or one identity twice",
+            });
         }
-        let inside = |at: u32, len: u32| at >= region.start && u64::from(at) + u64::from(len) <= u64::from(region.end);
+        let inside = |at: u32, len: u32| {
+            at >= region.start && u64::from(at) + u64::from(len) <= u64::from(region.end)
+        };
         if rows.iter().any(|r| {
             !inside(r.offset, r.size)
                 || matches!(r.flag, Some(f) if !inside(f, 1))
                 || matches!(r.rest, Some(w) if !inside(w, REST_BYTES) || w % 8 != 0)
         }) {
-            return Err(BuildError::Malformed { what: "a coroutine state's saved field or flag outside its region" });
+            return Err(BuildError::Malformed {
+                what: "a coroutine state's saved field or flag outside its region",
+            });
         }
         Ok(StateNames { rows })
     }
@@ -193,21 +198,37 @@ pub fn lay_state_with_upvar_flags(
     if !matches!(u32::try_from(upvar_flags), Ok(n) if env.0 < u64::from(u32::MAX - n)) {
         return Err(BuildError::UnsupportedSig { what: "a coroutine state past 4 GiB" });
     }
-    let needs_rest = {  CapVec::from_iter(core::iter::repeat_n(false, saved.len())) };
+    let needs_rest = { CapVec::from_iter(core::iter::repeat_n(false, saved.len())) };
     let mut upvar_has_flag = CapVec::<bool>::new();
     let mut upvar_has_rest = CapVec::<bool>::new();
-    let too_many = |_| BuildError::UnsupportedSig { what: "a coroutine upvar table too large to allocate" };
-    ({  upvar_has_flag.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
-    ({  upvar_has_rest.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
-    {  upvar_has_flag.resize(upvar_flags, true); }
-    {  upvar_has_rest.resize(upvar_flags, false); }
-    lay_state_with_flags(env, saved, needs_flag, &needs_rest, &upvar_has_flag, &upvar_has_rest, points)
+    let too_many =
+        |_| BuildError::UnsupportedSig { what: "a coroutine upvar table too large to allocate" };
+    ({ upvar_has_flag.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
+    ({ upvar_has_rest.try_reserve_exact(upvar_flags) }).map_err(too_many)?;
+    {
+        upvar_has_flag.resize(upvar_flags, true);
+    }
+    {
+        upvar_has_rest.resize(upvar_flags, false);
+    }
+    lay_state_with_flags(
+        env,
+        saved,
+        needs_flag,
+        &needs_rest,
+        &upvar_has_flag,
+        &upvar_has_rest,
+        points,
+    )
 }
 
 /// [`lay_state`] with drop flags (`needs_flag`, 1 byte each) and [`REST_BYTES`]-byte partial-move
 /// bitsets (`needs_rest`) for saved locals, plus extra drop flags (`upvar_has_flag`)
 /// and bitsets (`upvar_has_rest`) for by-value upvars not in `saved`.
-#[expect(clippy::too_many_arguments, reason = "explicit layout slices keep lay_state_with_flags allocation-free and clear")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "explicit layout slices keep lay_state_with_flags allocation-free and clear"
+)]
 pub fn lay_state_with_flags(
     env: (u64, u8),
     saved: &[(u64, u8)],
@@ -217,14 +238,26 @@ pub fn lay_state_with_flags(
     upvar_has_rest: &[bool],
     points: u32,
 ) -> Result<Laid, BuildError> {
-    lay_state_with_conflicts(env, saved, None, needs_flag, needs_rest, upvar_has_flag, upvar_has_rest, points)
+    lay_state_with_conflicts(
+        env,
+        saved,
+        None,
+        needs_flag,
+        needs_rest,
+        upvar_has_flag,
+        upvar_has_rest,
+        points,
+    )
 }
 
 /// [`lay_state_with_flags`] with an optional pairwise storage-conflict bit matrix (`conflicts`,
 /// from `blaze_flow::saved_plan`): non-conflicting saved fields share bytes via deterministic
 /// greedy falling-size packing, while drop flags and partial-move field-flags words stay
 /// non-overlapping past the saved-field region.
-#[expect(clippy::too_many_arguments, reason = "explicit layout slices keep lay_state_with_conflicts allocation-free and clear")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "explicit layout slices keep lay_state_with_conflicts allocation-free and clear"
+)]
 pub fn lay_state_with_conflicts(
     env: (u64, u8),
     saved: &[(u64, u8)],
@@ -237,9 +270,15 @@ pub fn lay_state_with_conflicts(
 ) -> Result<Laid, BuildError> {
     // Built at each use: `BuildError` is not `Clone`.
     let too_big = || BuildError::UnsupportedSig { what: "a coroutine state past 4 GiB" };
-    let too_aligned = BuildError::UnsupportedSig { what: "a coroutine state field aligned past 2^31" };
-    if needs_flag.len() != saved.len() || needs_rest.len() != saved.len() || upvar_has_flag.len() != upvar_has_rest.len() {
-        return Err(BuildError::Malformed { what: "a coroutine state's drop-flag rows not one per saved local" });
+    let too_aligned =
+        BuildError::UnsupportedSig { what: "a coroutine state field aligned past 2^31" };
+    if needs_flag.len() != saved.len()
+        || needs_rest.len() != saved.len()
+        || upvar_has_flag.len() != upvar_has_rest.len()
+    {
+        return Err(BuildError::Malformed {
+            what: "a coroutine state's drop-flag rows not one per saved local",
+        });
     }
     if env.1 > MOST_ALIGN || saved.iter().any(|f| f.1 > MOST_ALIGN) {
         return Err(too_aligned);
@@ -253,7 +292,9 @@ pub fn lay_state_with_conflicts(
     let rw = saved.len() / 64 + usize::from(saved.len() % 64 != 0);
     if let Some(matrix) = conflicts {
         if saved.len().checked_mul(rw) != Some(matrix.len()) {
-            return Err(BuildError::Malformed { what: "a coroutine storage conflict matrix with the wrong dimensions" });
+            return Err(BuildError::Malformed {
+                what: "a coroutine storage conflict matrix with the wrong dimensions",
+            });
         }
     }
     let tags = points.checked_add(FIRST_POINT).ok_or(BuildError::UnsupportedSig {
@@ -268,26 +309,30 @@ pub fn lay_state_with_conflicts(
         (Ty::I32, 2)
     };
     let any_rest = needs_rest.iter().any(|&r| r) || upvar_has_rest.iter().any(|&r| r);
-    let region_align = saved.iter().map(|f| f.1).max().unwrap_or(0).max(if any_rest { 3 } else { 0 });
+    let region_align =
+        saved.iter().map(|f| f.1).max().unwrap_or(0).max(if any_rest { 3 } else { 0 });
     let start = align_up(env.0, region_align)?;
     let mut at = start;
     let mut field: Vec<u32> = Vec::with_capacity(saved.len());
     field.resize(saved.len(), 0);
     let missing = || BuildError::Malformed { what: "a missing saved coroutine field" };
-    let mut order = {  CapVec::with_capacity(saved.len()) };
-    {  order.extend(0..saved.len()); }
+    let mut order = { CapVec::with_capacity(saved.len()) };
+    {
+        order.extend(0..saved.len());
+    }
     if let Some(matrix) = conflicts {
         // Greedy falling-size, falling-align, rising-index placement: each field at the lowest
         // aligned offset >= `start` overlapping no conflicting already-placed field.
         let conflict = |a: usize, b: usize| {
-            let word = matrix.get(a * rw + b / 64)
-                .ok_or(BuildError::Malformed { what: "a missing coroutine storage conflict word" })?;
+            let word = matrix.get(a * rw + b / 64).ok_or(BuildError::Malformed {
+                what: "a missing coroutine storage conflict word",
+            })?;
             Ok::<bool, BuildError>(*word & (1u64 << (b % 64)) != 0)
         };
         let n = saved.len();
         order.sort_unstable_by_key(|&i| (core::cmp::Reverse(saved.get(i).copied()), i));
-        let mut placed = {  CapVec::from_iter(core::iter::repeat_n(false, n)) };
-        let mut taken = {  CapVec::with_capacity(n) };
+        let mut placed = { CapVec::from_iter(core::iter::repeat_n(false, n)) };
+        let mut taken = { CapVec::with_capacity(n) };
         let mut max_end = start;
         for &idx in order.iter() {
             let &(size, align) = saved.get(idx).ok_or_else(missing)?;
@@ -303,7 +348,9 @@ pub fn lay_state_with_conflicts(
                     if conflict(idx, j)? || conflict(j, idx)? {
                         let off = u64::from(offset);
                         let end = off.checked_add(other_size).ok_or_else(too_big)?;
-                        {  taken.push((off, end)); }
+                        {
+                            taken.push((off, end));
+                        }
                     }
                 }
                 taken.sort_unstable();
@@ -319,7 +366,8 @@ pub fn lay_state_with_conflicts(
                 here = align_up(end, align)?;
             }
             let end = here.checked_add(size).ok_or_else(too_big)?;
-            *field.get_mut(idx).ok_or_else(missing)? = u32::try_from(here).map_err(|_| too_big())?;
+            *field.get_mut(idx).ok_or_else(missing)? =
+                u32::try_from(here).map_err(|_| too_big())?;
             *placed.get_mut(idx).ok_or_else(missing)? = true;
             if end > max_end {
                 max_end = end;
@@ -388,14 +436,24 @@ pub fn lay_state_with_conflicts(
     let shape = StateShape { size, align, tag_offset, tag_ty };
     let niche = crate::StateNiche { tag_offset, tag_ty, valid_end };
     let region = StateRegion { start, end: tag_offset, align: region_align };
-    Ok(Laid { state: LaidState { shape, region, niche }, field, flag, rest, upvar_flag, upvar_rest })
+    Ok(Laid {
+        state: LaidState { shape, region, niche },
+        field,
+        flag,
+        rest,
+        upvar_flag,
+        upvar_rest,
+    })
 }
 
 /// Conservative syntactic scan over `body` and `checked`: returns a bit per `PatId` that is `true`
 /// whenever the walk (`Walk::scan_flags`) may allocate an 8-byte partial-move field-flags word
 /// (`rest` / `KeptFlags`) for that binding (field/tuple-field/deref place move, struct update base,
 /// match/let destructuring scrutinee, or non-whole closure/async capture).
-pub fn may_partial_move_bindings(body: &blaze_typeck::BodyView<'_>, checked: &blaze_typeck::Checked<'_>) -> Vec<bool> {
+pub fn may_partial_move_bindings(
+    body: &blaze_typeck::BodyView<'_>,
+    checked: &blaze_typeck::Checked<'_>,
+) -> Vec<bool> {
     use blaze_typeck::{Expr, ExprId, Stmt, UnOp};
 
     let mut out = Vec::with_capacity(body.pats.len());
@@ -407,9 +465,9 @@ pub fn may_partial_move_bindings(body: &blaze_typeck::BodyView<'_>, checked: &bl
                 return Some(p);
             }
             if let Expr::Paren(inner)
-                | Expr::Field { base: inner, .. }
-                | Expr::TupleField { base: inner, .. }
-                | Expr::Unary { op: UnOp::Deref, operand: inner } = *expr
+            | Expr::Field { base: inner, .. }
+            | Expr::TupleField { base: inner, .. }
+            | Expr::Unary { op: UnOp::Deref, operand: inner } = *expr
             {
                 cur = inner;
             } else {
@@ -425,12 +483,12 @@ pub fn may_partial_move_bindings(body: &blaze_typeck::BodyView<'_>, checked: &bl
     };
     for (i, x) in body.exprs.iter().enumerate() {
         if let Expr::Field { base, .. }
-            | Expr::TupleField { base, .. }
-            | Expr::Unary { op: UnOp::Deref, operand: base }
-            | Expr::Match { scrutinee: base, .. }
-            | Expr::Let { init: base, .. }
-            | Expr::Struct { base: blaze_typeck::StructBase::Expr(base), .. }
-            | Expr::Record { base: blaze_typeck::StructBase::Expr(base), .. } = *x
+        | Expr::TupleField { base, .. }
+        | Expr::Unary { op: UnOp::Deref, operand: base }
+        | Expr::Match { scrutinee: base, .. }
+        | Expr::Let { init: base, .. }
+        | Expr::Struct { base: blaze_typeck::StructBase::Expr(base), .. }
+        | Expr::Record { base: blaze_typeck::StructBase::Expr(base), .. } = *x
         {
             mark(&mut out, base);
         } else if let Expr::Closure { .. } | Expr::AsyncBlock { .. } = *x {
@@ -450,7 +508,8 @@ pub fn may_partial_move_bindings(body: &blaze_typeck::BodyView<'_>, checked: &bl
             mark(&mut out, init);
         }
     }
-    for (&e, kind) in checked.adjusts.column::<0>().iter().zip(checked.adjusts.column::<1>().iter()) {
+    for (&e, kind) in checked.adjusts.column::<0>().iter().zip(checked.adjusts.column::<1>().iter())
+    {
         if matches!(kind, blaze_typeck::AdjustKind::Deref { .. }) {
             mark(&mut out, e);
         }
@@ -481,9 +540,9 @@ pub fn may_partial_move_temps(body: &blaze_typeck::BodyView<'_>) -> Vec<bool> {
                 return None;
             }
             if let Expr::Paren(inner)
-                | Expr::Field { base: inner, .. }
-                | Expr::TupleField { base: inner, .. }
-                | Expr::Unary { op: UnOp::Deref, operand: inner } = *expr
+            | Expr::Field { base: inner, .. }
+            | Expr::TupleField { base: inner, .. }
+            | Expr::Unary { op: UnOp::Deref, operand: inner } = *expr
             {
                 cur = inner;
             } else {
@@ -501,14 +560,14 @@ pub fn may_partial_move_temps(body: &blaze_typeck::BodyView<'_>) -> Vec<bool> {
         if let Expr::Match { scrutinee: init, .. } | Expr::Let { init, .. } = *x {
             mark_expr(&mut out, peel_parens(init));
         } else if let Expr::Field { base, .. }
-            | Expr::TupleField { base, .. }
-            | Expr::Unary { op: UnOp::Deref, operand: base } = *x
+        | Expr::TupleField { base, .. }
+        | Expr::Unary { op: UnOp::Deref, operand: base } = *x
         {
             if let Some(root) = root_temp(base) {
                 mark_expr(&mut out, root);
             }
         } else if let Expr::Struct { base: blaze_typeck::StructBase::Expr(base), .. }
-            | Expr::Record { base: blaze_typeck::StructBase::Expr(base), .. } = *x
+        | Expr::Record { base: blaze_typeck::StructBase::Expr(base), .. } = *x
         {
             mark_expr(&mut out, peel_parens(base));
             if let Some(root) = root_temp(base) {
@@ -518,7 +577,8 @@ pub fn may_partial_move_temps(body: &blaze_typeck::BodyView<'_>) -> Vec<bool> {
     }
     for s in body.stmts.iter() {
         if let Stmt::Let { pat, init: Some(init), else_, .. } = *s {
-            let plain = matches!(body.pats.get(pat.ix()), Some(Pat::Bind { sub: None, .. } | Pat::Wild));
+            let plain =
+                matches!(body.pats.get(pat.ix()), Some(Pat::Bind { sub: None, .. } | Pat::Wild));
             if else_.is_some() || !plain {
                 mark_expr(&mut out, peel_parens(init));
             }
@@ -543,8 +603,14 @@ mod overlap_tests {
     #[test]
     fn state_must_have_room_for_the_tag_before_rounding() {
         for size in [u64::MAX, u64::from(u32::MAX)] {
-            assert!(matches!(lay_state((size, 0), &[], &[], 0), Err(BuildError::UnsupportedSig { .. })));
-            assert!(matches!(lay_state((0, 0), &[(size, 0)], &[false], 0), Err(BuildError::UnsupportedSig { .. })));
+            assert!(matches!(
+                lay_state((size, 0), &[], &[], 0),
+                Err(BuildError::UnsupportedSig { .. })
+            ));
+            assert!(matches!(
+                lay_state((0, 0), &[(size, 0)], &[false], 0),
+                Err(BuildError::UnsupportedSig { .. })
+            ));
         }
         let last = match lay_state((u64::from(u32::MAX) - 1, 0), &[], &[], 0) {
             Ok(last) => last,
@@ -552,14 +618,26 @@ mod overlap_tests {
         };
         assert_eq!(last.state.shape.size, u32::MAX);
         assert!(lay_state_with_upvar_flags((0, 0), &[], &[], usize::MAX, 0).is_err());
-        assert!(lay_state_with_upvar_flags((1, 0), &[], &[], crate::u32_to_usize(u32::MAX) - 1, 0).is_err());
+        assert!(
+            lay_state_with_upvar_flags((1, 0), &[], &[], crate::u32_to_usize(u32::MAX) - 1, 0)
+                .is_err()
+        );
     }
 
     #[test]
     fn state_conflicts_are_undirected_and_dimension_checked() {
-        let plan = |matrix: &[u64]| lay_state_with_conflicts(
-            (0, 0), &[(8, 3), (4, 2)], Some(matrix), &[false; 2], &[false; 2], &[], &[], 0
-        );
+        let plan = |matrix: &[u64]| {
+            lay_state_with_conflicts(
+                (0, 0),
+                &[(8, 3), (4, 2)],
+                Some(matrix),
+                &[false; 2],
+                &[false; 2],
+                &[],
+                &[],
+                0,
+            )
+        };
         assert!(matches!(plan(&[2]), Err(BuildError::Malformed { .. })));
         for matrix in [[2, 0], [0, 1]] {
             let laid = match plan(&matrix) {
@@ -583,19 +661,40 @@ mod overlap_tests {
         let flags = [true, true, true];
         let rests = [false, false, false];
         let laid = match lay_state_with_conflicts(
-            (8, 3), &saved, Some(&conflicts), &flags, &rests, &[], &[], 2
+            (8, 3),
+            &saved,
+            Some(&conflicts),
+            &flags,
+            &rests,
+            &[],
+            &[],
+            2,
         ) {
             Ok(laid) => laid,
             Err(err) => panic!("lay_state_with_conflicts: {err:?}"),
         };
-        assert_eq!(laid.field[0], laid.field[1], "disjoint sequential sub-futures must share the same offset");
-        assert!(laid.field[2] >= laid.field[0] + 1024 || laid.field[2] + 16 <= laid.field[0], "conflicting local must not overlap sub-futures");
+        assert_eq!(
+            laid.field[0], laid.field[1],
+            "disjoint sequential sub-futures must share the same offset"
+        );
+        assert!(
+            laid.field[2] >= laid.field[0] + 1024 || laid.field[2] + 16 <= laid.field[0],
+            "conflicting local must not overlap sub-futures"
+        );
         // Drop flags must be strictly past the saved fields and distinct.
-        let max_field_end = (0..3).map(|i| u64::from(laid.field[i]) + saved[i].0).max().unwrap_or(0);
+        let max_field_end =
+            (0..3).map(|i| u64::from(laid.field[i]) + saved[i].0).max().unwrap_or(0);
         let Some(f0) = laid.flag[0] else { panic!("flag 0") };
         let Some(f1) = laid.flag[1] else { panic!("flag 1") };
         let Some(f2) = laid.flag[2] else { panic!("flag 2") };
-        assert!(u64::from(f0) >= max_field_end && f1 > f0 && f2 > f1, "drop flags must stay non-overlapping past fields");
-        assert!(laid.state.shape.size < 1200, "overlapping layout must stay near 1 KiB instead of 2+ KiB, got {}", laid.state.shape.size);
+        assert!(
+            u64::from(f0) >= max_field_end && f1 > f0 && f2 > f1,
+            "drop flags must stay non-overlapping past fields"
+        );
+        assert!(
+            laid.state.shape.size < 1200,
+            "overlapping layout must stay near 1 KiB instead of 2+ KiB, got {}",
+            laid.state.shape.size
+        );
     }
 }

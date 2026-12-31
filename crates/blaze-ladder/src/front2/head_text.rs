@@ -75,7 +75,9 @@ fn past_attribute(b: &[u8], open: usize) -> usize {
                 }
             }
             b'"' => i = past_string(b, i),
-            b'r' if b.get(i + 1).is_some_and(|&c| c == b'"' || c == b'#') => i = past_raw_string(b, i),
+            b'r' if b.get(i + 1).is_some_and(|&c| c == b'"' || c == b'#') => {
+                i = past_raw_string(b, i)
+            }
             _ => i += 1,
         }
     }
@@ -109,7 +111,9 @@ pub(super) fn past_raw_string(b: &[u8], r: usize) -> usize {
     }
     i += 1;
     while let Some(&byte) = b.get(i) {
-        if byte == b'"' && b.get(i + 1..i + 1 + hashes).is_some_and(|tail| tail.iter().all(|&c| c == b'#')) {
+        if byte == b'"'
+            && b.get(i + 1..i + 1 + hashes).is_some_and(|tail| tail.iter().all(|&c| c == b'#'))
+        {
             return i + 1 + hashes;
         }
         i += 1;
@@ -127,7 +131,9 @@ fn docs_and_attributes_are_not_the_head() {
     let head = after_outer_trivia(rc);
     assert!(head.starts_with("pub struct Rc<"), "{head:?}");
     assert!(!head.split(['{', '(', ';']).next().unwrap_or("").contains('\''), "{head:?}");
-    let r = after_outer_trivia("/// docs\n#[must_use]\npub struct Ref<'b, T: ?Sized + 'b> { v: &'b T }");
+    let r = after_outer_trivia(
+        "/// docs\n#[must_use]\npub struct Ref<'b, T: ?Sized + 'b> { v: &'b T }",
+    );
     assert!(r.starts_with("pub struct Ref<'b"), "{r:?}");
     assert_eq!(after_outer_trivia("/// only docs"), "");
     std::println!("head text: Rc has no lifetime, Ref<'b> has one");

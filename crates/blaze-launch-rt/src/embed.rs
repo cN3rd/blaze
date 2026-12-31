@@ -21,14 +21,14 @@ use core::sync::atomic::Ordering;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::wide;
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_launch::bundle_archive::{BundleArchiveError, BundleArchiveView};
 use blaze_launch::wire::{self, List, RecordId};
 use blaze_launch::{CodeId, Slot, Tier, Txn};
-use crate::wide;
 
 use crate::bzex::{
-    self, BzexError, BzexView, FixKind, Geometry, Header, NONE_U32, REACH_BYTES, HOT_BYTES, Slab,
+    self, BzexError, BzexView, FixKind, Geometry, HOT_BYTES, Header, NONE_U32, REACH_BYTES, Slab,
 };
 use crate::drive::{self, Config, Driver, DriverLayout, EditError, Place, Records};
 #[cfg(unix)]
@@ -36,10 +36,10 @@ use crate::records::Loaded;
 use crate::sys::{self, Data, SysError};
 use crate::table::{Birth, Shared};
 
-#[cfg(target_os = "linux")]
-pub(crate) use bzex::SealedImage as CachedImage;
 #[cfg(not(target_os = "linux"))]
 pub(crate) use bzex::PinnedImage as CachedImage;
+#[cfg(target_os = "linux")]
+pub(crate) use bzex::SealedImage as CachedImage;
 
 /// Retain one immutable backing between invocations. A new key evicts the
 /// previous backing without disturbing concurrent installs. No cache lock
@@ -106,7 +106,10 @@ impl<'a> BootImage<'a> {
         let view = self.view();
         let start = view.header.geometry.area_start as usize;
         let invalid = |at, len| SysError {
-            call: "install BZEX01 extent", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at, len,
+            call: "install BZEX01 extent",
+            errno: rustix::io::Errno::INVAL.raw_os_error().into(),
+            at,
+            len,
         };
         let exec_len = view.header.code_exec_len as usize;
         let exec_end = start.checked_add(exec_len).ok_or_else(|| invalid(start, exec_len))?;
@@ -115,7 +118,8 @@ impl<'a> BootImage<'a> {
         let mut copy = |code: &mut sys::Code, lo: usize, hi: usize| -> Result<(), SysError> {
             if lo < hi {
                 let len = hi - lo;
-                let bytes = lo.checked_sub(start)
+                let bytes = lo
+                    .checked_sub(start)
                     .and_then(|off| area.get(off..))
                     .and_then(|tail| tail.get(..len))
                     .ok_or_else(|| invalid(lo, len))?;
@@ -143,7 +147,9 @@ impl<'a> BootImage<'a> {
                     let hi = lo.checked_add(extent.len).ok_or_else(|| invalid(lo, extent.len))?;
                     if matches!(extent.access, bzex::ExtentAccess::PrivateData) {
                         // SAFETY: only complete initialized pages in the exclusive data reservation.
-                        unsafe { map_pages(image, &extent, data, view.data_bytes().len(), lo..hi)? };
+                        unsafe {
+                            map_pages(image, &extent, data, view.data_bytes().len(), lo..hi)?
+                        };
                         data_tail = hi;
                         continue;
                     }
@@ -151,7 +157,10 @@ impl<'a> BootImage<'a> {
                     for &at in patches.iter().filter(|&&at| at >= extent.target_offset && at < hi) {
                         // SAFETY: only unpatched pages wholly inside the immutable area.
                         unsafe { map_pages(image, &extent, code.base(), code.len(), lo..at)? };
-                        lo = at.checked_add(page).filter(|&end| end <= hi).ok_or_else(|| invalid(at, page))?;
+                        lo = at
+                            .checked_add(page)
+                            .filter(|&end| end <= hi)
+                            .ok_or_else(|| invalid(at, page))?;
                         copy(code, at, lo)?;
                     }
                     // SAFETY: as above, through the final complete page.
@@ -163,7 +172,9 @@ impl<'a> BootImage<'a> {
         };
         let end = start.checked_add(area.len()).ok_or_else(|| invalid(start, area.len()))?;
         copy(code, area_tail, end)?;
-        let tail = view.data_bytes().get(data_tail..)
+        let tail = view
+            .data_bytes()
+            .get(data_tail..)
             .ok_or_else(|| invalid(data_tail, view.data_bytes().len()))?;
         if !tail.is_empty() {
             let dest = data.checked_add(data_tail).ok_or_else(|| invalid(data, data_tail))?;
@@ -187,7 +198,10 @@ impl<'a> BootImage<'a> {
         let start = view.header.geometry.area_start as usize;
         for index in 0..view.fix_count() {
             let invalid = SysError {
-                call: "rebase BZEX01 fix row", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at: index, len: 8,
+                call: "rebase BZEX01 fix row",
+                errno: rustix::io::Errno::INVAL.raw_os_error().into(),
+                at: index,
+                len: 8,
             };
             let fix = view.fix_entry(index).map_err(|error| {
                 if let BzexError::BadSection { what } = error {
@@ -224,8 +238,8 @@ pub(crate) unsafe fn map_pages(
     len: usize,
     range: core::ops::Range<usize>,
 ) -> Result<(), SysError> {
-    use rustix::mm::{MapFlags, ProtFlags, mmap};
     use bzex::ExtentAccess;
+    use rustix::mm::{MapFlags, ProtFlags, mmap};
     if range.is_empty() {
         return Ok(());
     }
@@ -236,27 +250,43 @@ pub(crate) unsafe fn map_pages(
         len: range.len(),
     };
     let page = sys::page()?;
-    if !image.contains(extent) || range.start < extent.target_offset
+    if !image.contains(extent)
+        || range.start < extent.target_offset
         || extent.target_offset.checked_add(extent.len).is_none_or(|end| range.end > end)
-        || range.end > len || !range.start.is_multiple_of(page) || !range.end.is_multiple_of(page)
+        || range.end > len
+        || !range.start.is_multiple_of(page)
+        || !range.end.is_multiple_of(page)
     {
         return Err(failure(rustix::io::Errno::INVAL));
     }
-    let dest = base.checked_add(range.start)
-        .and_then(|addr| core::ptr::NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(addr)))
+    let dest = base
+        .checked_add(range.start)
+        .and_then(|addr| {
+            core::ptr::NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(addr))
+        })
         .ok_or_else(|| failure(rustix::io::Errno::INVAL))?;
     let prot = match extent.access {
         ExtentAccess::Execute => ProtFlags::READ | ProtFlags::EXEC,
         ExtentAccess::ReadOnly => ProtFlags::READ,
         ExtentAccess::PrivateData => ProtFlags::READ | ProtFlags::WRITE,
     };
-    let offset = extent.file_offset.checked_add(range.start - extent.target_offset)
+    let offset = extent
+        .file_offset
+        .checked_add(range.start - extent.target_offset)
         .ok_or_else(|| failure(rustix::io::Errno::INVAL))?;
     // SAFETY: range checked above, caller exclusively owns these pages. The sealed
     // file cannot shrink or change and PRIVATE keeps each launch's data isolated.
     unsafe {
-        mmap(dest.as_ptr().cast(), range.len(), prot, MapFlags::PRIVATE | MapFlags::FIXED, image.fd(), offset as u64)
-    }.map_err(failure)?;
+        mmap(
+            dest.as_ptr().cast(),
+            range.len(),
+            prot,
+            MapFlags::PRIVATE | MapFlags::FIXED,
+            image.fd(),
+            offset as u64,
+        )
+    }
+    .map_err(failure)?;
     Ok(())
 }
 
@@ -351,9 +381,7 @@ impl OutsideResolver for HostResolver {
             return Some(jit);
         }
         // SAFETY: `RTLD_DEFAULT` searches loaded process images and `cname` is a live NUL-terminated string.
-        let at = unsafe {
-            libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr())
-        };
+        let at = unsafe { libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr()) };
         crate::native_lib::dlsym_addr(at)
     }
 }
@@ -382,7 +410,11 @@ impl core::error::Error for StoreReadError {}
 pub trait RecordStore {
     /// Appends the raw bytes for `id` into `out` and returns `Ok(true)`, or returns `Ok(false)`
     /// if `id` is absent.
-    fn read_record(&self, id: RecordId, out: &mut std::vec::Vec<u8>) -> Result<bool, StoreReadError>;
+    fn read_record(
+        &self,
+        id: RecordId,
+        out: &mut std::vec::Vec<u8>,
+    ) -> Result<bool, StoreReadError>;
 }
 
 /// Stable handle to an exported function slot inside an [`EmbeddedRuntime`].
@@ -523,7 +555,11 @@ impl fmt::Display for EmbedError {
             EmbedError::Store(why) => write!(f, "embedded runtime store read error: {why}"),
             EmbedError::RecordNotFound { id } => {
                 let prefix = id.0.first_chunk::<8>().ok_or(fmt::Error)?;
-                write!(f, "embedded runtime record {} not found in store", const_hex::display(prefix))
+                write!(
+                    f,
+                    "embedded runtime record {} not found in store",
+                    const_hex::display(prefix)
+                )
             }
             EmbedError::DigestMismatch { what, expected, got } => write!(
                 f,
@@ -551,7 +587,10 @@ impl fmt::Display for EmbedError {
                 write!(f, "embedded runtime call_bytes guest returned error code {code}")
             }
             EmbedError::OutputTruncated { wrote, cap } => {
-                write!(f, "embedded runtime call_bytes guest reported {wrote} bytes past output cap {cap}")
+                write!(
+                    f,
+                    "embedded runtime call_bytes guest reported {wrote} bytes past output cap {cap}"
+                )
             }
             EmbedError::EmptyReload => {
                 f.write_str("embedded runtime reload_records requires at least one item")
@@ -601,8 +640,10 @@ impl EmbedRecords {
     fn ensure_loaded(&mut self) -> Result<&mut Loaded, String> {
         if self.loaded.is_none() {
             let page = sys::page().map_err(|e| e.to_string())?;
-            let len = self.data_bytes.max(page).checked_next_multiple_of(page)
-                .ok_or_else(|| "embedded data reservation overflows page rounding".to_owned())?;
+            let len =
+                self.data_bytes.max(page).checked_next_multiple_of(page).ok_or_else(|| {
+                    "embedded data reservation overflows page rounding".to_owned()
+                })?;
             self.loaded = Some(Loaded::new_with_data_bytes(len)?);
         }
         self.loaded.as_mut().ok_or_else(|| "embedded record storage unavailable".to_owned())
@@ -746,7 +787,10 @@ impl RuntimeResources {
         // Transfer ownership to teardown before making that fallible call.
         if self.bzex_data.is_some() {
             return Err(SysError {
-                call: "BZEX01 data already mapped", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at: 0, len: size,
+                call: "BZEX01 data already mapped",
+                errno: rustix::io::Errno::INVAL.raw_os_error().into(),
+                at: 0,
+                len: size,
             });
         }
         self.bzex_data.insert(Data::map(map_len)?).reserve(size, 1)
@@ -804,10 +848,14 @@ impl EmbeddedRuntime {
     pub fn empty(opts: EmbedOpts) -> Result<Self, EmbedError> {
         let page = wide(sys::page().map_err(EmbedError::Sys)?);
         let slots = opts.slots.max(1);
-        let area = opts.area_bytes.max(page).checked_next_multiple_of(page)
+        let area = opts
+            .area_bytes
+            .max(page)
+            .checked_next_multiple_of(page)
             .filter(|&len| len <= drive::REACH)
             .ok_or(EmbedError::Driver(drive::Error::Core(blaze_launch::Error::Config {
-                what: "embedded code reservation exceeds call reach", value: opts.area_bytes,
+                what: "embedded code reservation exceeds call reach",
+                value: opts.area_bytes,
             })))?;
         let driver = Driver::new(Config { slots, area }).map_err(EmbedError::Driver)?;
         let shared = driver.shared();
@@ -864,11 +912,13 @@ impl EmbeddedRuntime {
             (other, _) => EmbedError::Bzex(other),
         };
         if let Some(expected) = opts.expected_digest {
-            let image = IMAGE_CACHE.get_or_prepare(
-                expected,
-                || CachedImage::new(boot_bytes, expected),
-                || BzexError::DigestMismatch,
-            ).map_err(verify_error)?;
+            let image = IMAGE_CACHE
+                .get_or_prepare(
+                    expected,
+                    || CachedImage::new(boot_bytes, expected),
+                    || BzexError::DigestMismatch,
+                )
+                .map_err(verify_error)?;
             // The bytes API promises to check the caller's actual input, even
             // when an earlier launch already authenticated the requested id.
             let view = image.view().map_err(verify_error)?;
@@ -880,8 +930,8 @@ impl EmbeddedRuntime {
             #[cfg(not(target_os = "linux"))]
             return Self::from_image(BootImage::Bytes(view), resolver, opts);
         }
-        let verified = bzex::VerifiedImage::verify(boot_bytes, opts.expected_digest)
-            .map_err(verify_error)?;
+        let verified =
+            bzex::VerifiedImage::verify(boot_bytes, opts.expected_digest).map_err(verify_error)?;
         Self::from_image(BootImage::Bytes(verified.view()), resolver, opts)
     }
 
@@ -900,7 +950,11 @@ impl EmbeddedRuntime {
                 got: image.digest(),
             });
         }
-        Self::from_image(BootImage::Sealed(image, image.view().map_err(EmbedError::Bzex)?), resolver, opts)
+        Self::from_image(
+            BootImage::Sealed(image, image.view().map_err(EmbedError::Bzex)?),
+            resolver,
+            opts,
+        )
     }
 
     fn from_image<R: OutsideResolver>(
@@ -962,21 +1016,24 @@ impl EmbeddedRuntime {
         // Map and populate writable BZEX01 data slab if needed.
         let data_reserved = view.header.data_reserved_len as usize;
         let data_base = if data_reserved > 0 {
-            let map_len = data_reserved.checked_next_multiple_of(page)
-                .ok_or(EmbedError::Bzex(BzexError::Overflow { what: "data reservation page rounding" }))?;
+            let map_len = data_reserved.checked_next_multiple_of(page).ok_or(EmbedError::Bzex(
+                BzexError::Overflow { what: "data reservation page rounding" },
+            ))?;
             resources.reserve_bzex_data(map_len, data_reserved).map_err(EmbedError::Sys)?
         } else {
             0
         };
 
-        let driver = resources.driver.as_mut()
+        let driver = resources
+            .driver
+            .as_mut()
             .ok_or(EmbedError::UnsupportedFeature { what: "runtime already torn down" })?;
         let code_base = wide(driver.code_base());
 
         // SAFETY: both reservations are fresh, private and unpublished. Dynamic
         // edits start past the image and install excludes all area rebase pages.
-        let dirty = unsafe { image.install(driver.code_mut(), data_base) }
-            .map_err(EmbedError::Sys)?;
+        let dirty =
+            unsafe { image.install(driver.code_mut(), data_base) }.map_err(EmbedError::Sys)?;
 
         // 2. Resolve deduplicated external symbols explicitly via `resolver`.
         let outside_count = view.outside_count();
@@ -998,11 +1055,20 @@ impl EmbeddedRuntime {
             outside_addrs.push(addr);
         }
 
-        image.rebase(driver.code_mut(), data_base, outside_addrs.as_slice(), |off, delta| {
-            resources.bzex_data.as_mut().ok_or(SysError {
-                call: "rebase BZEX01 without data", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at: off, len: 8,
-            })?.add_u64_le(off, delta)
-        }).map_err(EmbedError::Sys)?;
+        image
+            .rebase(driver.code_mut(), data_base, outside_addrs.as_slice(), |off, delta| {
+                resources
+                    .bzex_data
+                    .as_mut()
+                    .ok_or(SysError {
+                        call: "rebase BZEX01 without data",
+                        errno: rustix::io::Errno::INVAL.raw_os_error().into(),
+                        at: off,
+                        len: 8,
+                    })?
+                    .add_u64_le(off, delta)
+            })
+            .map_err(EmbedError::Sys)?;
 
         // Finish copied instructions after rebasing and before any slot can name a body.
         if !dirty.as_slice().is_empty() {
@@ -1017,10 +1083,12 @@ impl EmbeddedRuntime {
         for i in 0..view.static_count() {
             let st = view.static_entry(i).map_err(EmbedError::Bzex)?;
             let addr = match st.room {
-                Slab::Area => code_base.checked_add(u64::from(geom.area_start))
+                Slab::Area => code_base
+                    .checked_add(u64::from(geom.area_start))
                     .and_then(|base| base.checked_add(u64::from(st.off))),
                 Slab::Data => wide(data_base).checked_add(u64::from(st.off)),
-            }.ok_or(EmbedError::Bzex(BzexError::Overflow { what: "static address" }))?;
+            }
+            .ok_or(EmbedError::Bzex(BzexError::Overflow { what: "static address" }))?;
             let index = u32::try_from(i)
                 .map_err(|_| EmbedError::Bzex(BzexError::Overflow { what: "static index" }))?;
             let word_off = usize::from_ne_bytes(geom.static_word_off(index).to_ne_bytes());
@@ -1045,14 +1113,18 @@ impl EmbeddedRuntime {
 
             if entry.code_off != NONE_U32 {
                 let code_off = entry.code_off as usize;
-                let body_addr = driver.code_base().checked_add(area_start)
+                let body_addr = driver
+                    .code_base()
+                    .checked_add(area_start)
                     .and_then(|base| base.checked_add(code_off))
                     .ok_or(EmbedError::Bzex(BzexError::Overflow { what: "body address" }))?;
                 let slot_word_off = usize::from_ne_bytes(geom.slot_word_off(i).to_ne_bytes());
                 driver.code_mut().store(slot_word_off, wide(body_addr)).map_err(EmbedError::Sys)?;
                 driver.set_initial_target(slot, body_addr);
             }
-            { placed_slots.push(entry.code_off != NONE_U32); }
+            {
+                placed_slots.push(entry.code_off != NONE_U32);
+            }
             by_symbol.insert(entry.symbol, slot);
         }
 
@@ -1090,13 +1162,16 @@ impl EmbeddedRuntime {
             use blaze_ids::extent::{ExtentManifestMode, ManifestHeader};
             if let Some(expected) = opts.expected_digest.filter(|&id| id != root_id.0) {
                 return Err(EmbedError::DigestMismatch {
-                    what: "store BZEX01 root", expected, got: root_id.0,
+                    what: "store BZEX01 root",
+                    expected,
+                    got: root_id.0,
                 });
             }
             let header = ManifestHeader::parse(bytes.as_slice())
                 .map_err(|why| EmbedError::Bzex(BzexError::Manifest(why)))?;
             let expected = if header.mode == ExtentManifestMode::LocalStore {
-                let (_, extent) = bzex::local_extent(bytes.as_slice(), root_id.0).map_err(EmbedError::Bzex)?;
+                let (_, extent) =
+                    bzex::local_extent(bytes.as_slice(), root_id.0).map_err(EmbedError::Bzex)?;
                 let id = RecordId(extent.id.0);
                 bytes.clear();
                 let found = { store.read_record(id, bytes) }.map_err(EmbedError::Store)?;
@@ -1104,7 +1179,9 @@ impl EmbeddedRuntime {
                     return Err(EmbedError::RecordNotFound { id });
                 }
                 if wide(bytes.len()) != extent.len {
-                    return Err(EmbedError::Bzex(BzexError::BadSection { what: "local image length" }));
+                    return Err(EmbedError::Bzex(BzexError::BadSection {
+                        what: "local image length",
+                    }));
                 }
                 id.0
             } else {
@@ -1133,7 +1210,10 @@ impl EmbeddedRuntime {
 
         // Pre-seed all external symbols referenced by this record via the explicit `resolver`.
         #[cfg(unix)]
-        let records = rt.resources.records.as_mut()
+        let records = rt
+            .resources
+            .records
+            .as_mut()
             .ok_or(EmbedError::UnsupportedFeature { what: "runtime already torn down" })?;
         #[cfg(unix)]
         for place in decoded.places.iter() {
@@ -1252,7 +1332,11 @@ impl EmbeddedRuntime {
     /// argument values must be trusted to preserve Rust's memory rules, return
     /// without unwinding and leave no runtime memory in use by guest threads.
     // SAFETY: the caller vouches for the native code, arguments and ABI.
-    pub unsafe fn call_i64_handle(&self, handle: SymbolHandle, args: &[i64]) -> Result<i64, EmbedError> {
+    pub unsafe fn call_i64_handle(
+        &self,
+        handle: SymbolHandle,
+        args: &[i64],
+    ) -> Result<i64, EmbedError> {
         self.ensure_placed(handle)?;
         let thunk = handle.thunk_addr;
         // SAFETY: `handle.thunk_addr` points to a flushed entry thunk in `self`'s live RX code
@@ -1291,7 +1375,12 @@ impl EmbeddedRuntime {
                         core::mem::transmute(thunk);
                     f(*a0, *a1, *a2, *a3, *a4, *a5)
                 }
-                _ => return Err(EmbedError::TooManyArgs { count: args.len(), max: MAX_CALL_I64_ARGS }),
+                _ => {
+                    return Err(EmbedError::TooManyArgs {
+                        count: args.len(),
+                        max: MAX_CALL_I64_ARGS,
+                    });
+                }
             }
         };
         Ok(out)
@@ -1453,7 +1542,8 @@ impl EmbeddedRuntime {
                         .map_err(|why| EmbedError::RecordDecode { why: why.to_string() })?;
                     let pool = blaze_launch::place::pool(&rec)
                         .map_err(|why| EmbedError::RecordDecode { why: why.to_string() })?;
-                    let name = item.name.map(ToOwned::to_owned).or_else(|| Some(rec.name.to_owned()));
+                    let name =
+                        item.name.map(ToOwned::to_owned).or_else(|| Some(rec.name.to_owned()));
                     Prepared {
                         symbol: item.symbol,
                         name,
@@ -1484,7 +1574,9 @@ impl EmbeddedRuntime {
             } else {
                 let slot = Slot(next);
                 if newly_declared.insert(p.symbol, slot).is_some() {
-                    return Err(EmbedError::InvalidCodePayload { what: "duplicate new symbol in reload" });
+                    return Err(EmbedError::InvalidCodePayload {
+                        what: "duplicate new symbol in reload",
+                    });
                 }
                 next = next.checked_add(1).ok_or(EmbedError::InvalidCodePayload {
                     what: "reload exceeds slot numbering",
@@ -1507,14 +1599,10 @@ impl EmbeddedRuntime {
 
         // Populate verified payloads into `EmbedRecords`.
         {
-            let staged = items.iter().try_for_each(|item| {
-                match item.payload {
-                    ReloadPayload::RawCode { id, code, .. } => records.insert_raw(id, code),
-                    ReloadPayload::LaunchRecord { id, bytes, .. } => {
-                        records
-                            .record(id, bytes)
-                            .map_err(|why| EmbedError::RecordDecode { why })
-                    }
+            let staged = items.iter().try_for_each(|item| match item.payload {
+                ReloadPayload::RawCode { id, code, .. } => records.insert_raw(id, code),
+                ReloadPayload::LaunchRecord { id, bytes, .. } => {
+                    records.record(id, bytes).map_err(|why| EmbedError::RecordDecode { why })
                 }
             });
             if let Err(why) = staged {
@@ -1619,8 +1707,8 @@ mod tests {
     use blaze_launch::record::{Record, What};
     use blaze_launch::wire::Arch;
 
-    use blaze_run::guarded::GuardedVec;
     use super::*;
+    use blaze_run::guarded::GuardedVec;
 
     /// Native `extern "C" fn() -> i64 { n }` machine code.
     #[cfg(target_arch = "aarch64")]
@@ -1643,7 +1731,10 @@ mod tests {
         let add_regs = 0x8b01_0000u32;
         let add_imm = 0x9100_0000u32 | (u32::from(bias & 0x0fff) << 10);
         let ret = 0xd65f_03c0u32;
-        [add_regs.to_le_bytes(), add_imm.to_le_bytes(), ret.to_le_bytes()].as_flattened().try_into().expect("three instructions")
+        [add_regs.to_le_bytes(), add_imm.to_le_bytes(), ret.to_le_bytes()]
+            .as_flattened()
+            .try_into()
+            .expect("three instructions")
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -1844,17 +1935,29 @@ mod tests {
         let id = bzex::record_id(bytes.as_slice());
         let mut winner = None;
         let mismatch = || BzexError::DigestMismatch;
-        let image = cache.get_or_prepare(id, || {
-            // Simulate a second miss publishing while the first is preparing.
-            winner = Some(cache.get_or_prepare(id, || CachedImage::new(bytes.as_slice(), id), mismatch)?);
-            CachedImage::new(bytes.as_slice(), id)
-        }, mismatch).expect("race");
+        let image = cache
+            .get_or_prepare(
+                id,
+                || {
+                    // Simulate a second miss publishing while the first is preparing.
+                    winner = Some(cache.get_or_prepare(
+                        id,
+                        || CachedImage::new(bytes.as_slice(), id),
+                        mismatch,
+                    )?);
+                    CachedImage::new(bytes.as_slice(), id)
+                },
+                mismatch,
+            )
+            .expect("race");
         assert!(Arc::ptr_eq(&image, &winner.expect("winner")));
         let hit = cache.get_or_prepare(id, || Err(()), || ()).expect("no new read");
         assert!(Arc::ptr_eq(&image, &hit));
         let next = build_test_bzex(&[("answer", &emit_ret_const(43))], "host_sym");
         let next_id = bzex::record_id(next.as_slice());
-        cache.get_or_prepare(next_id, || CachedImage::new(next.as_slice(), next_id), mismatch).expect("replace");
+        cache
+            .get_or_prepare(next_id, || CachedImage::new(next.as_slice(), next_id), mismatch)
+            .expect("replace");
         assert_eq!(image.view().expect("cached sections").raw(), bytes.as_slice());
     }
 
@@ -1875,7 +1978,8 @@ mod tests {
         bytes.extend_from_slice(rows.as_slice());
         for (off, len) in [(64, 4 * page), (68, 4 * page), (72, page), (76, page)] {
             let off = blaze_ids::extent::MANIFEST_HEADER_LEN + off;
-            bytes.as_mut_slice()[off..off + 4].copy_from_slice(&u32::try_from(len).expect("test image length").to_le_bytes());
+            bytes.as_mut_slice()[off..off + 4]
+                .copy_from_slice(&u32::try_from(len).expect("test image length").to_le_bytes());
         }
         bzex::seal_image(bytes.as_mut_slice()).expect("seal larger test image");
         let id = bzex::record_id(bytes.as_slice());
@@ -1886,7 +1990,10 @@ mod tests {
             assert_eq!(extent.target_offset % page, 0);
         }
         bytes.as_mut_slice()[bzex::HEADER_LEN] ^= 1;
-        assert!(matches!(bzex::SealedImage::new(bytes.as_slice(), id), Err(BzexError::DigestMismatch)));
+        assert!(matches!(
+            bzex::SealedImage::new(bytes.as_slice(), id),
+            Err(BzexError::DigestMismatch)
+        ));
         drop(bytes);
 
         let resolver = SliceResolver::new(&[("host_sym", 0x1000)]);
@@ -1897,7 +2004,8 @@ mod tests {
             Err(EmbedError::DigestMismatch { .. })
         ));
         opts.expected_digest = Some(id);
-        let mut first = EmbeddedRuntime::from_sealed_image(&sealed, &resolver, opts).expect("first");
+        let mut first =
+            EmbeddedRuntime::from_sealed_image(&sealed, &resolver, opts).expect("first");
         let second = EmbeddedRuntime::from_sealed_image(&sealed, &resolver, opts).expect("second");
         drop(sealed);
         let data = first.resources.bzex_data.as_mut().expect("first data");
@@ -1919,7 +2027,11 @@ mod tests {
     }
 
     impl RecordStore for MemStore<'_> {
-        fn read_record(&self, id: RecordId, out: &mut std::vec::Vec<u8>) -> Result<bool, StoreReadError> {
+        fn read_record(
+            &self,
+            id: RecordId,
+            out: &mut std::vec::Vec<u8>,
+        ) -> Result<bool, StoreReadError> {
             match self.entries.get(&id.0) {
                 Some(bytes) => {
                     out.extend_from_slice(bytes);
@@ -1974,7 +2086,8 @@ mod tests {
             rt.reload_records(&[a, b, c], ReloadMode::Independent),
             Err(EmbedError::Driver(_))
         ));
-        let large = { GuardedVec::from_elem(0u8, usize::from_ne_bytes(opts.area_bytes.to_ne_bytes())) };
+        let large =
+            { GuardedVec::from_elem(0u8, usize::from_ne_bytes(opts.area_bytes.to_ne_bytes())) };
         let large_id = RecordId(*blake3::hash(large.as_slice()).as_bytes());
         let too_big = ReloadItem::raw_code("large", large_id, large.as_slice(), 16, Tier::Zero);
         assert!(matches!(
@@ -2003,7 +2116,8 @@ mod tests {
             let mut bytes = std::vec::Vec::new();
             record.encode(&mut bytes);
             let id = RecordId(*blake3::hash(bytes.as_slice()).as_bytes());
-            let caller = ReloadItem::launch_record("caller", id, bytes.as_slice(), &[1], Tier::Zero);
+            let caller =
+                ReloadItem::launch_record("caller", id, bytes.as_slice(), &[1], Tier::Zero);
             rt.records_mut().data_bytes = usize::MAX;
             assert!(matches!(
                 rt.reload_records(&[a, caller], ReloadMode::Independent),
@@ -2019,7 +2133,10 @@ mod tests {
         }
         #[cfg(target_arch = "aarch64")]
         assert!(matches!(
-            rt.reload_records(&[ReloadItem::raw_code("a", id, &code, 2, Tier::Zero)], ReloadMode::Independent),
+            rt.reload_records(
+                &[ReloadItem::raw_code("a", id, &code, 2, Tier::Zero)],
+                ReloadMode::Independent
+            ),
             Err(EmbedError::InvalidCodePayload { .. })
         ));
         rt.reload_records(&[b], ReloadMode::Independent).expect("reuse first stub");
@@ -2035,18 +2152,15 @@ mod tests {
         let host_entries = [("host_bias", unsafe { crate::fn_address(host_bias_fn) })];
         let resolver = SliceResolver::new(&host_entries);
         let bzex = build_test_bzex(
-            &[
-                ("add", &emit_add_bias(0)),
-                ("shift_bytes", &emit_shift_bytes_plus_one()),
-            ],
+            &[("add", &emit_add_bias(0)), ("shift_bytes", &emit_shift_bytes_plus_one())],
             "host_bias",
         );
 
         let mut opts = EmbedOpts::new();
         opts.expected_digest = Some(bzex::record_id(bzex.as_slice()));
 
-        let mut rt =
-            EmbeddedRuntime::from_bundle_bytes(bzex.as_slice(), &resolver, opts).expect("load BZEX01");
+        let mut rt = EmbeddedRuntime::from_bundle_bytes(bzex.as_slice(), &resolver, opts)
+            .expect("load BZEX01");
         let bundle = rt.loaded_bundle().expect("bundle metadata");
         assert_eq!(bundle.slot_count, 2);
         assert_eq!(rt.symbol_count(), 2);
@@ -2055,7 +2169,8 @@ mod tests {
         assert_eq!(rt.call_i64("add", &[19, 23]).expect("call add v1"), 42);
         let mut out = [0u8; 8];
         // SAFETY: emit_shift_bytes_plus_one checks capacity and retains no pointers.
-        let n = unsafe { rt.call_bytes("shift_bytes", b"abc", &mut out) }.expect("call shift_bytes");
+        let n =
+            unsafe { rt.call_bytes("shift_bytes", b"abc", &mut out) }.expect("call shift_bytes");
         assert_eq!(n, 3);
         assert_eq!(&out[..3], b"bcd");
 
@@ -2103,14 +2218,21 @@ mod tests {
 
     #[test]
     fn from_store_loads_bzex_and_code_record_and_rejects_tampering() {
-        use blaze_ids::extent::{ExtentEntry, ExtentManifestMode, ManifestHeader, ManifestRole, UnifiedExtentManifest};
+        use blaze_ids::extent::{
+            ExtentEntry, ExtentManifestMode, ManifestHeader, ManifestRole, UnifiedExtentManifest,
+        };
         let bzex = build_test_bzex(&[("answer", &emit_ret_const(42))], "host_sym");
         let bzex_id = RecordId(bzex::record_id(bzex.as_slice()));
-        let table = ExtentEntry { extent: bzex::image_extent(bzex.as_slice()), startup: true }.encode();
+        let table =
+            ExtentEntry { extent: bzex::image_extent(bzex.as_slice()), startup: true }.encode();
         let key = [9; 32];
         let header = UnifiedExtentManifest::encode(
-            ExtentManifestMode::LocalStore, ManifestRole::BootImage, &key, &table,
-        ).expect("local boot manifest");
+            ExtentManifestMode::LocalStore,
+            ManifestRole::BootImage,
+            &key,
+            &table,
+        )
+        .expect("local boot manifest");
         let local_id = RecordId(ManifestHeader::parse(&header).expect("header").root);
         let mut local = GuardedVec::from_slice(&header);
         local.extend_from_slice(&key);
@@ -2164,7 +2286,8 @@ mod tests {
             .expect("from_store BZEX01");
         assert_eq!(rt_bzex.call_i64("answer", &[]).expect("call answer"), 42);
         drop(rt_bzex);
-        let local = EmbeddedRuntime::from_store(&store, local_id, &resolver, opts).expect("local manifest");
+        let local =
+            EmbeddedRuntime::from_store(&store, local_id, &resolver, opts).expect("local manifest");
         assert_eq!(local.call_i64("answer", &[]).expect("local call"), 42);
         drop(local);
 
@@ -2282,7 +2405,8 @@ mod tests {
         );
         let resolver = SliceResolver::new(&[("unused_sym", 0x1000)]);
         let opts = EmbedOpts::new();
-        let mut rt = EmbeddedRuntime::from_bundle_bytes(bzex.as_slice(), &resolver, opts).expect("load");
+        let mut rt =
+            EmbeddedRuntime::from_bundle_bytes(bzex.as_slice(), &resolver, opts).expect("load");
 
         let h_a = rt.lookup_symbol("fn_a").expect("fn_a");
         let h_b = rt.lookup_symbol("fn_b").expect("fn_b");
@@ -2333,7 +2457,10 @@ mod tests {
             )
             .expect("atomic swap");
         assert_eq!(rep.slots_updated, 2);
-        assert_eq!((rt.call_i64("fn_a", &[]).unwrap(), rt.call_i64("fn_b", &[]).unwrap()), (10, 20));
+        assert_eq!(
+            (rt.call_i64("fn_a", &[]).unwrap(), rt.call_i64("fn_b", &[]).unwrap()),
+            (10, 20)
+        );
 
         // Second swap retires V2's bodies + gate into an epoch batch held until the worker ends.
         let a_v3 = emit_ret_const(100);
@@ -2372,7 +2499,10 @@ mod tests {
             std::thread::yield_now();
         }
         assert!(settled >= 1);
-        assert_eq!((rt.call_i64("fn_a", &[]).unwrap(), rt.call_i64("fn_b", &[]).unwrap()), (100, 200));
+        assert_eq!(
+            (rt.call_i64("fn_a", &[]).unwrap(), rt.call_i64("fn_b", &[]).unwrap()),
+            (100, 200)
+        );
         drop(rt);
     }
 
@@ -2395,7 +2525,11 @@ mod tests {
         if std::env::var_os("BLAZE_EMBED_FD_CHILD").is_none() {
             let executable = std::env::current_exe().expect("test executable");
             let status = std::process::Command::new(executable)
-                .args(["--exact", "embed::tests::repeated_create_hotswap_and_drop_leaks_zero_fds", "--test-threads=1"])
+                .args([
+                    "--exact",
+                    "embed::tests::repeated_create_hotswap_and_drop_leaks_zero_fds",
+                    "--test-threads=1",
+                ])
                 .env("BLAZE_EMBED_FD_CHILD", "1")
                 .status()
                 .expect("isolated FD test");
@@ -2412,7 +2546,8 @@ mod tests {
         let before_fds = count_open_fds();
 
         for _ in 0..8 {
-            let mut rt = EmbeddedRuntime::from_bundle_bytes(bzex.as_slice(), &resolver, opts).expect("load");
+            let mut rt =
+                EmbeddedRuntime::from_bundle_bytes(bzex.as_slice(), &resolver, opts).expect("load");
             assert_eq!(rt.call_i64("ping", &[]).expect("v1"), 11);
             rt.reload_records(
                 &[ReloadItem::raw_code("ping", v2_id, &v2, 16, Tier::Zero)],

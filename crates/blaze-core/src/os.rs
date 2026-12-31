@@ -90,11 +90,20 @@ mod tests {
     /// Expected: `test os::tests::the_root_is_one_value_and_the_test_root_is_it ... ok`.
     #[test]
     fn the_root_is_one_value_and_the_test_root_is_it() {
-        assert!(core::ptr::eq(Os::process(), testing::os()), "the process's root and a test's root are one value");
+        assert!(
+            core::ptr::eq(Os::process(), testing::os()),
+            "the process's root and a test's root are one value"
+        );
         let given = system_wall_ns_in(testing::os());
         let old = crate::system_wall_ns();
-        assert!(given > YEAR_2020_NS, "the wall clock read through the root says {given} ns, before 2020");
-        assert!(given.abs_diff(old) < 1_000_000_000, "the root's clock {given} and the old one {old} differ by a second or more");
+        assert!(
+            given > YEAR_2020_NS,
+            "the wall clock read through the root says {given} ns, before 2020"
+        );
+        assert!(
+            given.abs_diff(old) < 1_000_000_000,
+            "the root's clock {given} and the old one {old} differ by a second or more"
+        );
         assert_eq!(format!("{:?}", Os::process()), "Os");
     }
 }

@@ -17,7 +17,6 @@
 //! records them) are not in the base: they are the read list, so an edit of a file the script
 //! did not read leaves its record found.
 
-
 use blaze_ids::{ContentId, Hasher};
 use std::sync::OnceLock;
 
@@ -50,8 +49,14 @@ pub struct RunLimits {
 impl RunLimits {
     /// The design's limits (build-scripts.md): fuel tens of times the largest generator's,
     /// 1 GiB of memory, `OUT_DIR` 64 MiB in 4096 files, 16 MiB of output, 256 KiB a line.
-    pub const STANDARD: RunLimits =
-        RunLimits { fuel: 1 << 39, memory: 1 << 30, out_dir_bytes: 64 << 20, out_dir_files: 4096, output: 16 << 20, line: 256 << 10 };
+    pub const STANDARD: RunLimits = RunLimits {
+        fuel: 1 << 39,
+        memory: 1 << 30,
+        out_dir_bytes: 64 << 20,
+        out_dir_files: 4096,
+        output: 16 << 20,
+        line: 256 << 10,
+    };
 }
 
 /// What the base key is made of.
@@ -78,7 +83,12 @@ pub enum RunnerKey<'k> {
     /// `host_tools`: the host tools it is granted (D71, [`crate::host_tools`]), sorted by name,
     /// each by the SHA-256 of its binary, its row's `runs_out_dir` grant (D112, rule 21)
     /// and the pin table that supplies the remaining grants.
-    Native { compiler: [u8; 32], target: &'k str, sysroot: &'k str, host_tools: &'k [HostToolKey<'k>] },
+    Native {
+        compiler: [u8; 32],
+        target: &'k str,
+        sysroot: &'k str,
+        host_tools: &'k [HostToolKey<'k>],
+    },
 }
 
 /// One granted program's identity. Its pin policy is shared by all programs and
@@ -95,7 +105,11 @@ pub struct HostToolKey<'k> {
 impl<'k> HostToolKey<'k> {
     /// The key of one program `tool`'s row grants: `name` the tool's name (or `<tool>+<path>`
     /// for a program it starts), `digest` that program's SHA-256; the grant comes from the row.
-    pub fn of(tool: &crate::host_tools::HostTool<'_>, name: &'k str, digest: [u8; 32]) -> HostToolKey<'k> {
+    pub fn of(
+        tool: &crate::host_tools::HostTool<'_>,
+        name: &'k str,
+        digest: [u8; 32],
+    ) -> HostToolKey<'k> {
         HostToolKey { name, digest, runs_out_dir: tool.runs_out_dir }
     }
 }
@@ -105,7 +119,8 @@ impl<'k> HostToolKey<'k> {
 /// leaving every binary byte intact. Both runners select rows from CLANG_JSON.
 pub(crate) fn host_tool_policy() -> ContentId {
     static POLICY: OnceLock<ContentId> = OnceLock::new();
-    *POLICY.get_or_init(|| ContentId::of("blaze host tool pins 1", blaze_pins::CLANG_JSON.as_bytes()))
+    *POLICY
+        .get_or_init(|| ContentId::of("blaze host tool pins 1", blaze_pins::CLANG_JSON.as_bytes()))
 }
 
 pub(crate) fn hash_host_tools(hasher: &mut Hasher, tools: &[HostToolKey<'_>]) {
@@ -177,7 +192,11 @@ pub fn base(inputs: &KeyInputs<'_>, scratch: &mut Vec<u8>) -> ContentId {
         .update(&l.output.to_le_bytes())
         .update(&l.line.to_le_bytes());
     let RunnerKey::Native { compiler, target, sysroot, host_tools } = inputs.runner;
-    hasher.part(b"native-confined-v2").part(&compiler).part(target.as_bytes()).part(sysroot.as_bytes());
+    hasher
+        .part(b"native-confined-v2")
+        .part(&compiler)
+        .part(target.as_bytes())
+        .part(sysroot.as_bytes());
     hash_host_tools(&mut hasher, host_tools);
     for (name, value) in crate::toolchain::DETERMINISTIC_SCRIPT_ENV {
         hasher.part(name.as_bytes()).part(value.as_bytes());

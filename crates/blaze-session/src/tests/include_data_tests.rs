@@ -11,8 +11,8 @@
 //! `LITERAL_BUILTINS`): the body is their one reader. A body's `include!` is read by both
 //! (tests 4 and 5).
 
-use super::{Checked, MANIFEST};
 use super::engine_check_tests::{TestWorld, check_world as check, stdout, write};
+use super::{Checked, MANIFEST};
 
 /// core `macros/mod.rs`: `include_str!` "Includes a UTF-8 encoded file as a string. The file is
 /// located relative to the current file"; `include_bytes!` "Includes a file as a reference to a
@@ -30,7 +30,8 @@ pub fn f() {
 
 fn publish(io: &TestWorld, path: &str, bytes: &[u8]) {
     let destination = io.root().join(path);
-    std::fs::create_dir_all(destination.parent().expect("a file has a parent")).expect("create fixture directory");
+    std::fs::create_dir_all(destination.parent().expect("a file has a parent"))
+        .expect("create fixture directory");
     std::fs::write(destination, bytes).expect("write fixture bytes");
 }
 
@@ -47,10 +48,20 @@ fn package() -> TestWorld {
 
 fn assert_includes_checked(io: &TestWorld, checked: &Checked) {
     assert_eq!(checked.failures, 0, "{}\n{}", stdout(io), checked.profile);
-    assert!(!stdout(io).contains("which no manifest's targets"), "a data include is no unlisted module:\n{}", stdout(io));
+    assert!(
+        !stdout(io).contains("which no manifest's targets"),
+        "a data include is no unlisted module:\n{}",
+        stdout(io)
+    );
     // A refused body is reported at exit 4 even when every task answered. The check may
     // still report the command-wide coverage limit (exit 3).
-    assert!(matches!(checked.status, Some(0 | 3)), "status {:?}\n{}\n{}", checked.status, stdout(io), checked.profile);
+    assert!(
+        matches!(checked.status, Some(0 | 3)),
+        "status {:?}\n{}\n{}",
+        checked.status,
+        stdout(io),
+        checked.profile
+    );
 }
 
 /// (1) An `include_str!` of a non-Rust file under `tests/assets` and an `include_bytes!` of a
@@ -67,8 +78,15 @@ fn a_data_include_is_a_read_of_the_names_never_a_module() {
     let io = package();
     let whole = check(&io);
     assert_includes_checked(&io, &whole);
-    let (bodies, names) = (whole.entered(blaze_engine::Stage::Bodies), whole.entered(blaze_engine::Stage::Names));
-    assert_eq!(bodies, 2, "both includes belong to f, checked in its 2 units' rows (D191: the library's and its test build's):\n{}\n{}", stdout(&io), whole.profile);
+    let (bodies, names) =
+        (whole.entered(blaze_engine::Stage::Bodies), whole.entered(blaze_engine::Stage::Names));
+    assert_eq!(
+        bodies,
+        2,
+        "both includes belong to f, checked in its 2 units' rows (D191: the library's and its test build's):\n{}\n{}",
+        stdout(&io),
+        whole.profile
+    );
     assert!(names > 0, "the names are resolved over the includes:\n{}", whole.profile);
     println!("data includes: Bodies entered {bodies}, Names entered {names}");
 }
@@ -93,8 +111,16 @@ fn a_data_include_is_a_read_of_the_names_never_a_module() {
 fn a_changed_data_file_moves_exactly_its_readers() {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
-    write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write(
+        &io,
+        "b/Cargo.toml",
+        "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(
         &io,
         "a/src/lib.rs",
@@ -107,13 +133,27 @@ fn a_changed_data_file_moves_exactly_its_readers() {
     let cold = first.entered(blaze_engine::Stage::Names);
     // D191: every unit that holds a body checks it; each member's library and its test build
     // hold its bodies, so a body is 2 rows.
-    assert_eq!(first.entered(blaze_engine::Stage::Bodies), 6, "f, unrelated and h, 2 units' rows each (D191):\n{}", first.profile);
+    assert_eq!(
+        first.entered(blaze_engine::Stage::Bodies),
+        6,
+        "f, unrelated and h, 2 units' rows each (D191):\n{}",
+        first.profile
+    );
     write(&io, "a/assets/g.json", "{\"n\": 2}\n");
     let edited = check(&io);
     assert_includes_checked(&io, &edited);
-    let (bodies, names) = (edited.entered(blaze_engine::Stage::Bodies), edited.entered(blaze_engine::Stage::Names));
-    assert_eq!(bodies, 2, "only f reads the edited JSON, in its 2 units' rows (D191):\n{}", edited.profile);
-    assert!(names < cold, "only `a`'s names read the JSON, not `b`'s or the toolchain's: {names} of {cold}\n{}", edited.profile);
+    let (bodies, names) =
+        (edited.entered(blaze_engine::Stage::Bodies), edited.entered(blaze_engine::Stage::Names));
+    assert_eq!(
+        bodies, 2,
+        "only f reads the edited JSON, in its 2 units' rows (D191):\n{}",
+        edited.profile
+    );
+    assert!(
+        names < cold,
+        "only `a`'s names read the JSON, not `b`'s or the toolchain's: {names} of {cold}\n{}",
+        edited.profile
+    );
     let same = check(&io);
     assert_includes_checked(&io, &same);
     assert!(same.stood(), "the included bytes are unchanged: the certificate\n{}", same.profile);
@@ -161,10 +201,27 @@ fn an_expression_include_in_a_body_is_planned_and_checks_clean() {
     let io = expr_include(43, true);
     let checked = check(&io);
     let out = stdout(&io);
-    assert!(!out.contains("which its plan did not hand it") && !checked.profile.contains("which its plan did not hand it"), "the read of gen.in is planned:\n{out}\n{}", checked.profile);
-    assert_eq!((checked.failures, checked.errors), (0, 0), "{:?}\n{out}\n{}", checked.words, checked.profile);
-    assert!(matches!(checked.status, Some(0 | 3)), "status {:?}\n{out}\n{}", checked.status, checked.profile);
-    let (bodies, names) = (checked.entered(blaze_engine::Stage::Bodies), checked.entered(blaze_engine::Stage::Names));
+    assert!(
+        !out.contains("which its plan did not hand it")
+            && !checked.profile.contains("which its plan did not hand it"),
+        "the read of gen.in is planned:\n{out}\n{}",
+        checked.profile
+    );
+    assert_eq!(
+        (checked.failures, checked.errors),
+        (0, 0),
+        "{:?}\n{out}\n{}",
+        checked.words,
+        checked.profile
+    );
+    assert!(
+        matches!(checked.status, Some(0 | 3)),
+        "status {:?}\n{out}\n{}",
+        checked.status,
+        checked.profile
+    );
+    let (bodies, names) =
+        (checked.entered(blaze_engine::Stage::Bodies), checked.entered(blaze_engine::Stage::Names));
     assert!(bodies >= 1 && names > 0, "f is checked over its include:\n{}", checked.profile);
     println!("expression include: Bodies entered {bodies}, Names entered {names}");
 }
@@ -180,10 +237,16 @@ fn a_missing_expression_include_is_an_error_naming_the_file_and_the_call() {
     let io = expr_include(44, false);
     let checked = check(&io);
     let out = stdout(&io);
-    assert!(!out.contains("which its plan did not hand it"), "the read of gen.in is planned:\n{out}");
+    assert!(
+        !out.contains("which its plan did not hand it"),
+        "the read of gen.in is planned:\n{out}"
+    );
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert!(checked.errors >= 1, "a missing include is an error:\n{out}");
-    let line = out.lines().find(|line| line.contains("including `gen.in`: no such file")).unwrap_or_else(|| panic!("no finding names gen.in:\n{out}"));
+    let line = out
+        .lines()
+        .find(|line| line.contains("including `gen.in`: no such file"))
+        .unwrap_or_else(|| panic!("no finding names gen.in:\n{out}"));
     assert!(out.contains("the call of `include`"), "a finding names the call:\n{out}");
     assert!(out.contains("src/lib.rs"), "the call's file is named:\n{out}");
     println!("missing include: {line}");
@@ -235,10 +298,16 @@ fn a_missing_data_include_is_an_error_at_its_call_in_a_body_and_at_item_level() 
     let io = data_calls(45, false);
     let checked = check(&io);
     let out = stdout(&io);
-    assert!(!out.contains("a module's file is absent"), "an absent data file stops nothing:\n{out}");
+    assert!(
+        !out.contains("a module's file is absent"),
+        "an absent data file stops nothing:\n{out}"
+    );
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     for file in DATA_FILES {
-        assert!(out.contains(&std::format!("including `{file}`: no such file")), "no finding names {file}:\n{out}");
+        assert!(
+            out.contains(&std::format!("including `{file}`: no such file")),
+            "no finding names {file}:\n{out}"
+        );
     }
     assert!(checked.errors >= 4, "one error a call:\n{out}");
     let bodies = checked.entered(blaze_engine::Stage::Bodies);
@@ -265,7 +334,11 @@ fn a_missing_data_include_is_an_error_at_its_call_in_a_body_and_at_item_level() 
 fn a_created_include_file_enters_its_reader_again() {
     let io = expr_include(47, false);
     let first = check(&io);
-    assert!(stdout(&io).contains("including `gen.in`: no such file"), "the first check reports it:\n{}", stdout(&io));
+    assert!(
+        stdout(&io).contains("including `gen.in`: no such file"),
+        "the first check reports it:\n{}",
+        stdout(&io)
+    );
     assert_eq!(first.failures, 0, "{}", first.profile);
     let again = check(&io);
     assert!(again.stood(), "nothing changed, the absent answer stands:\n{}", again.profile);
@@ -292,7 +365,8 @@ fn a_created_include_file_enters_its_reader_again() {
 /// by `DATA_FILE`); a comment-only edit in `src/sub/body.rs` moves its `DATA` cell and re-enters
 /// the `include_str!` body without re-entering unrelated bodies or `Names`; and replay stands.
 #[test]
-fn a_rust_module_also_read_by_include_str_checks_in_both_walk_orders_and_invalidates_on_comment_edit() {
+fn a_rust_module_also_read_by_include_str_checks_in_both_walk_orders_and_invalidates_on_comment_edit()
+ {
     let manifest = "\
 [package]
 name = \"dual\"
@@ -343,9 +417,17 @@ pub fn unrelated_test() {}
 
     let first = check(&io);
     let out = stdout(&io);
-    assert!(!out.contains("which its plan did not hand it"), "dual-included module must not fail with UnseenFile:\n{out}\n{}", first.profile);
+    assert!(
+        !out.contains("which its plan did not hand it"),
+        "dual-included module must not fail with UnseenFile:\n{out}\n{}",
+        first.profile
+    );
     assert_includes_checked(&io, &first);
-    assert_eq!(first.errors, 0, "clean dual-include workspace must report 0 errors:\n{out}\n{}", first.profile);
+    assert_eq!(
+        first.errors, 0,
+        "clean dual-include workspace must report 0 errors:\n{out}\n{}",
+        first.profile
+    );
 
     // A comment-only edit in `src/sub/body.rs` leaves its Rust `Surface` and `BodyCheck` intact
     // while moving its `DATA` cell: ONLY `tests/a_reader.rs::reads_dual` re-enters (not
@@ -353,8 +435,18 @@ pub fn unrelated_test() {}
     write(&io, "src/sub/body.rs", body_v2_comment);
     let edited = check(&io);
     assert_includes_checked(&io, &edited);
-    assert_eq!(edited.entered(blaze_engine::Stage::Names), 0, "comment edit must not re-enter Names:\n{}", edited.profile);
-    assert_eq!(edited.entered(blaze_engine::Stage::Bodies), 1, "only the integration test body reading body.rs via include_str! must re-enter:\n{}", edited.profile);
+    assert_eq!(
+        edited.entered(blaze_engine::Stage::Names),
+        0,
+        "comment edit must not re-enter Names:\n{}",
+        edited.profile
+    );
+    assert_eq!(
+        edited.entered(blaze_engine::Stage::Bodies),
+        1,
+        "only the integration test body reading body.rs via include_str! must re-enter:\n{}",
+        edited.profile
+    );
 
     // Unchanged replay stands on its certificate.
     let same = check(&io);
@@ -370,7 +462,11 @@ pub fn unrelated_test() {}
         "#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include_str { () => {} }\npub fn reads_dual() {\n    include_str!(\"../src/sub/body.rs\");\n    include_str!(\"../src/foo.rs\");\n}\n",
     );
     let same_wave = check(&io);
-    assert!(!stdout(&io).contains("which its plan did not hand it"), "same-wave dual-include must not fail with UnseenFile:\n{}", stdout(&io));
+    assert!(
+        !stdout(&io).contains("which its plan did not hand it"),
+        "same-wave dual-include must not fail with UnseenFile:\n{}",
+        stdout(&io)
+    );
     assert_includes_checked(&io, &same_wave);
     assert_eq!(same_wave.errors, 0, "same-wave dual-include must check clean:\n{}", stdout(&io));
     println!("dual include (both walk orders + comment edit): ok");
@@ -409,12 +505,24 @@ pub fn read_gen() { include_str!(\"../src/gen_mod.rs\"); }
 
     let first = check(&io);
     let out = stdout(&io);
-    assert!(!out.contains("which its plan did not hand it"), "macro-found dual-include must upgrade from DATA_FILE:\n{out}\n{}", first.profile);
+    assert!(
+        !out.contains("which its plan did not hand it"),
+        "macro-found dual-include must upgrade from DATA_FILE:\n{out}\n{}",
+        first.profile
+    );
     assert_includes_checked(&io, &first);
-    assert_eq!(first.errors, 0, "macro-found dual-include must check clean:\n{out}\n{}", first.profile);
+    assert_eq!(
+        first.errors, 0,
+        "macro-found dual-include must check clean:\n{out}\n{}",
+        first.profile
+    );
 
     let again = check(&io);
     assert_includes_checked(&io, &again);
-    assert!(again.stood(), "replay after macro-found dual-include upgrade must stand:\n{}", again.profile);
+    assert!(
+        again.stood(),
+        "replay after macro-found dual-include upgrade must stand:\n{}",
+        again.profile
+    );
     println!("dual include macro-found upgrade: ok");
 }

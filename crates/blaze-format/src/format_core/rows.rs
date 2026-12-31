@@ -106,7 +106,8 @@ pub fn interpolated_offset(distance: u64, span: u64, n: u32) -> u64 {
 /// a multiple of `width` and `key_at + key.len() <= width`, which the record's one check
 /// established. Two rows of one key: either is found. Invalid layouts return `Err(0)`.
 pub fn find_row(rows: &[u8], width: usize, key_at: usize, key: &[u8]) -> Result<usize, usize> {
-    if width == 0 || rows.len() % width != 0
+    if width == 0
+        || rows.len() % width != 0
         || key_at.checked_add(key.len()).map_or(true, |end| end > width)
     {
         return Err(0);
@@ -146,10 +147,16 @@ pub fn seek_from<'a>(
             // The inclusive span of the whole prefix space is 2^64. Its exact quotient
             // is the high half of the product, including for counts wider than u32.
             let offset = match (most - least).checked_add(1) {
-                None => (u128::from(distance) * u128::from(crate::format_core::wire_size(count))) >> u64::BITS,
+                None => {
+                    (u128::from(distance) * u128::from(crate::format_core::wire_size(count)))
+                        >> u64::BITS
+                }
                 Some(span) => match u32::try_from(count) {
                     Ok(n) => u128::from(interpolated_offset(distance, span, n)),
-                    Err(_) => (u128::from(distance) * u128::from(crate::format_core::wire_size(count))) / u128::from(span),
+                    Err(_) => {
+                        (u128::from(distance) * u128::from(crate::format_core::wire_size(count)))
+                            / u128::from(span)
+                    }
                 },
             };
             lo + usize::try_from(offset).unwrap_or(count - 1).min(count - 1)
@@ -207,7 +214,12 @@ impl Seeker {
 
     /// [`seek_from`] for `key` from where the last seek ended; `key` is above every key sought
     /// before. At most [`most_probes`]`(n)` calls of `key_of`.
-    pub fn seek<'a>(&mut self, n: usize, key: &[u8], key_of: impl FnMut(usize) -> &'a [u8]) -> Result<usize, usize> {
+    pub fn seek<'a>(
+        &mut self,
+        n: usize,
+        key: &[u8],
+        key_of: impl FnMut(usize) -> &'a [u8],
+    ) -> Result<usize, usize> {
         let answer = seek_from(self.lo.min(n), n, self.lo_prefix, key, key_of);
         self.lo = match answer {
             Ok(at) => at + 1,
@@ -231,7 +243,8 @@ mod tests {
     use blaze_sim::Config;
 
     use super::{
-        INTERPOLATIONS, Seeker, find_row, most_probes, order_by_prefix, prefix, prefix_in, seek_from,
+        INTERPOLATIONS, Seeker, find_row, most_probes, order_by_prefix, prefix, prefix_in,
+        seek_from,
     };
     use crate::format_core::must_ok;
     use core::cmp::Ordering;
@@ -277,7 +290,10 @@ mod tests {
             Ok(i) => assert_eq!(&keys[i], key, "found row {i} for {key:x?}"),
             Err(i) => {
                 assert_eq!(i, at, "insertion point of {key:x?}");
-                assert!(at == keys.len() || &keys[at] != key, "{key:x?} is at {at} and was not found");
+                assert!(
+                    at == keys.len() || &keys[at] != key,
+                    "{key:x?} is at {at} and was not found"
+                );
             }
         }
         assert!(probes <= most_probes(keys.len()), "{probes} probes among {} rows", keys.len());
@@ -306,13 +322,15 @@ mod tests {
         blaze_sim::check(Config::DEFAULT, |tape| {
             let shape = tape.index(3, "shape");
             let base = tape.next_u64("base");
-            let mut keys: Vec<[u8; KEY]> = tape.vec(0..=400, "rows", |tape| draw_key(tape, shape, base));
+            let mut keys: Vec<[u8; KEY]> =
+                tape.vec(0..=400, "rows", |tape| draw_key(tape, shape, base));
             keys.sort_unstable();
             let rows = rows_of(&keys);
             for key in &keys {
                 holds(&keys, &rows, key);
             }
-            let sought: Vec<[u8; KEY]> = tape.vec(0..=40, "sought", |tape| draw_key(tape, shape, base));
+            let sought: Vec<[u8; KEY]> =
+                tape.vec(0..=40, "sought", |tape| draw_key(tape, shape, base));
             for key in sought.iter().chain([&[0u8; KEY], &[0xffu8; KEY]]) {
                 holds(&keys, &rows, key);
             }
@@ -326,16 +344,19 @@ mod tests {
         blaze_sim::check(Config::DEFAULT, |tape| {
             let shape = tape.index(3, "shape");
             let base = tape.next_u64("base");
-            let set: BTreeSet<[u8; KEY]> = tape.vec(0..=300, "rows", |tape| draw_key(tape, shape, base)).into_iter().collect();
+            let set: BTreeSet<[u8; KEY]> =
+                tape.vec(0..=300, "rows", |tape| draw_key(tape, shape, base)).into_iter().collect();
             let keys: Vec<[u8; KEY]> = set.into_iter().collect();
             let rows = rows_of(&keys);
-            let mut sought: Vec<[u8; KEY]> = tape.vec(0..=60, "sought", |tape| draw_key(tape, shape, base));
+            let mut sought: Vec<[u8; KEY]> =
+                tape.vec(0..=60, "sought", |tape| draw_key(tape, shape, base));
             sought.extend(keys.iter().step_by(3).copied());
             sought.sort_unstable();
             sought.dedup();
             let mut seeker = Seeker::new();
             for key in &sought {
-                let got = seeker.seek(keys.len(), key, |i| &rows[i * WIDTH + AT..i * WIDTH + AT + KEY]);
+                let got =
+                    seeker.seek(keys.len(), key, |i| &rows[i * WIDTH + AT..i * WIDTH + AT + KEY]);
                 assert_eq!(got, find_row(&rows, WIDTH, AT, key), "{key:x?}");
             }
         });
@@ -355,7 +376,8 @@ mod tests {
             .map(|i| {
                 let mut key = [0u8; 32];
                 for w in 0..4 {
-                    key[w * 8..w * 8 + 8].copy_from_slice(&mix(crate::format_core::wire_size(w), i).to_be_bytes());
+                    key[w * 8..w * 8 + 8]
+                        .copy_from_slice(&mix(crate::format_core::wire_size(w), i).to_be_bytes());
                 }
                 key
             })
@@ -391,7 +413,9 @@ mod tests {
             &mut (0..20_000u64).map(|i| {
                 let mut key = [0u8; 32];
                 for w in 0..4 {
-                    key[w * 8..w * 8 + 8].copy_from_slice(&mix(100 + crate::format_core::wire_size(w), i).to_be_bytes());
+                    key[w * 8..w * 8 + 8].copy_from_slice(
+                        &mix(100 + crate::format_core::wire_size(w), i).to_be_bytes(),
+                    );
                 }
                 key
             }),
@@ -400,8 +424,14 @@ mod tests {
         std::println!(
             "held: {held_probes:.2} probes, {held_pages:.2} pages a lookup; absent: {absent_probes:.2} probes, {absent_pages:.2} pages a lookup"
         );
-        assert!(held_pages < 3.0 && absent_pages < 3.0, "pages a lookup: {held_pages:.2} held, {absent_pages:.2} absent");
-        assert!(held_probes < 8.0 && absent_probes < 8.0, "probes a lookup: {held_probes:.2} held, {absent_probes:.2} absent");
+        assert!(
+            held_pages < 3.0 && absent_pages < 3.0,
+            "pages a lookup: {held_pages:.2} held, {absent_pages:.2} absent"
+        );
+        assert!(
+            held_probes < 8.0 && absent_probes < 8.0,
+            "probes a lookup: {held_probes:.2} held, {absent_probes:.2} absent"
+        );
     }
 
     /// A byte of a drawn key: few values, zero among them, so keys share prefixes, one ends
@@ -426,14 +456,22 @@ mod tests {
             } else {
                 tape.vec(0..=12, "b", key_byte)
             };
-            assert_eq!(order_by_prefix(prefix(&a), &a, prefix(&b), &b), a.cmp(&b), "{a:x?} against {b:x?}");
+            assert_eq!(
+                order_by_prefix(prefix(&a), &a, prefix(&b), &b),
+                a.cmp(&b),
+                "{a:x?} against {b:x?}"
+            );
             if prefix(&a) < prefix(&b) {
                 assert!(a < b, "{a:x?} has the smaller prefix but is not below {b:x?}");
             }
             let buffer: Vec<u8> = tape.vec(0..=24, "buffer", key_byte);
             for start in 0..=buffer.len() {
                 for len in 0..=buffer.len() - start {
-                    assert_eq!(prefix_in(&buffer, start, len), prefix(&buffer[start..start + len]), "{start}+{len} of {buffer:x?}");
+                    assert_eq!(
+                        prefix_in(&buffer, start, len),
+                        prefix(&buffer[start..start + len]),
+                        "{start}+{len} of {buffer:x?}"
+                    );
                 }
             }
         });

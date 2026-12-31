@@ -9,7 +9,12 @@ use blaze_launch::Slot;
 use super::{AppendError, AppenderTaken, REPORT_MAX, ReportTooLong, Retired, Table, report};
 
 fn range(i: usize) -> Retired {
-    Retired { start: 0x10_0000 + i * 64, len: 32, function: Slot((i % 7) as u32), version: crate::wide(i) }
+    Retired {
+        start: 0x10_0000 + i * 64,
+        len: 32,
+        function: Slot((i % 7) as u32),
+        version: crate::wide(i),
+    }
 }
 
 #[test]
@@ -18,10 +23,7 @@ fn a_full_table_refuses_by_name() {
     let mut appender = table.appender().expect("the first appender");
     appender.append(range(0)).expect("row 0 of 2");
     appender.append(range(1)).expect("row 1 of 2");
-    assert_eq!(
-        appender.append(range(2)),
-        Err(AppendError::Full { capacity: 2, range: range(2) })
-    );
+    assert_eq!(appender.append(range(2)), Err(AppendError::Full { capacity: 2, range: range(2) }));
     assert_eq!(table.len(), 2, "a refused row is not published");
     assert_eq!(table.which(range(2).start), None);
 }

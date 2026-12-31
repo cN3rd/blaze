@@ -15,7 +15,7 @@ use std::sync::Arc;
 use blaze_build_script::{
     fact_shim::{self, LOG_FILE, REFUSED_CODE, RUSTC_PROBE_PREFIX},
     probe::Table,
-    probe_check::{Cause, CheckerId, Checked, ProbeAnswer, ProbeChecker, Question},
+    probe_check::{Cause, Checked, CheckerId, ProbeAnswer, ProbeChecker, Question},
 };
 use blaze_ids::ContentId;
 use blaze_proc_macro::{
@@ -53,11 +53,7 @@ impl ProbeChecker for AnyhowTestChecker {
                     c.line.cfgs
                 );
                 if c.source == ANYHOW_NIGHTLY {
-                    ProbeAnswer::Checked(Checked {
-                        errors: 0,
-                        first: None,
-                        env_read: Vec::new(),
-                    })
+                    ProbeAnswer::Checked(Checked { errors: 0, first: None, env_read: Vec::new() })
                 } else if c.source == REJECTED_SNIPPET {
                     ProbeAnswer::Checked(Checked {
                         errors: 1,
@@ -103,10 +99,8 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
         calls: AtomicU32::new(0),
     });
     let store = Arc::new(MemProbeStore::default());
-    let probes = ScriptProbes {
-        checker: Arc::clone(&checker) as _,
-        records: Arc::clone(&store) as _,
-    };
+    let probes =
+        ScriptProbes { checker: Arc::clone(&checker) as _, records: Arc::clone(&store) as _ };
 
     let server = ProbeRpcServer::start(&run, HOST, probes, Duration::from_secs(30))
         .unwrap_or_else(|e| panic!("start ProbeRpcServer: {e:?}"));
@@ -188,10 +182,8 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
         &Table::EMPTY,
     )
     .unwrap_or_else(|e| panic!("prepare_with_probes unk: {e:?}"));
-    let probes2 = ScriptProbes {
-        checker: Arc::clone(&checker) as _,
-        records: Arc::clone(&store) as _,
-    };
+    let probes2 =
+        ScriptProbes { checker: Arc::clone(&checker) as _, records: Arc::clone(&store) as _ };
     let server2 = ProbeRpcServer::start(&run2, HOST, probes2, Duration::from_secs(30))
         .unwrap_or_else(|e| panic!("start server2: {e:?}"));
     let folder2 = Path::new(&run2.folder);
@@ -215,7 +207,8 @@ fn hermetic_native_anyhow_probe_rpc_answers_caches_and_refuses_unknown() {
     );
 
     // 6. Verify `native_facts::reads` (without RPC) stays backward-clean for empty logs.
-    let empty_asked = native_facts::reads(&run2, None).unwrap_or_else(|e| panic!("reads empty: {e:?}"));
+    let empty_asked =
+        native_facts::reads(&run2, None).unwrap_or_else(|e| panic!("reads empty: {e:?}"));
     assert_eq!(empty_asked.reads.len(), 1);
     assert_eq!(empty_asked.reads[0].subject, IMAGE_SUBJECT);
 

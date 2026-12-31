@@ -5,8 +5,8 @@ use core::fmt::Write as _;
 use blaze_expand::TokenStream;
 
 use crate::comptime_patch::{
-    AdtKind, Declined, FieldsShape, MAX_PATCH_BYTES, ParsedAdt, ParsedVariant, RawAttr, RenameRule, parse_adt,
-    quote_str, unquote_str,
+    AdtKind, Declined, FieldsShape, MAX_PATCH_BYTES, ParsedAdt, ParsedVariant, RawAttr, RenameRule,
+    parse_adt, quote_str, unquote_str,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,16 +79,18 @@ fn default_name(name: &str, rule: RenameRule) -> Option<String> {
 }
 
 fn variant_names(
-    variant: &ParsedVariant, rule: RenameRule, container_case_insensitive: bool,
+    variant: &ParsedVariant,
+    rule: RenameRule,
+    container_case_insensitive: bool,
 ) -> Option<VariantNames> {
     let mut serializations = { blaze_expand::GuardedVec::empty() };
     let mut preferred = None;
     let mut ascii_case_insensitive = None;
     for attr in variant.attrs.iter().filter(|attr| attr.path == "strum") {
         for item in attr.meta_items()? {
-            let (key, value) = item.split_once('=').map_or((item, None), |(key, value)| {
-                (key.trim(), Some(value.trim()))
-            });
+            let (key, value) = item
+                .split_once('=')
+                .map_or((item, None), |(key, value)| (key.trim(), Some(value.trim())));
             match key {
                 "serialize" => serializations.push(unquote_str(value?)?),
                 "to_string" if preferred.is_none() => preferred = Some(unquote_str(value?)?),
@@ -129,7 +131,8 @@ fn discriminant_type(attrs: &[RawAttr]) -> Option<&'static str> {
         return None;
     }
     // Upstream recognizes a single primitive repr and otherwise defaults to usize.
-    const TYPES: &[&str] = &["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];
+    const TYPES: &[&str] =
+        &["u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64", "isize"];
     let arg = attr.args.as_deref()?.trim();
     if arg.strip_suffix(',').map_or(false, |ty| TYPES.contains(&ty.trim())) {
         return Some("usize");
@@ -162,9 +165,11 @@ pub(crate) fn plan_strum(stream: &TokenStream, macro_name: &str) -> Result<Strum
     }
     // The shared ADT parser tracks angle brackets when finding the next variant.
     // A comparison or shift in a discriminant can look like an opening generic.
-    if adt.variants.iter().any(|variant| {
-        variant.discriminant.as_deref().map_or(false, |value| value.contains('<'))
-    }) {
+    if adt
+        .variants
+        .iter()
+        .any(|variant| variant.discriminant.as_deref().map_or(false, |value| value.contains('<')))
+    {
         return Err(Declined::Shape);
     }
     if matches!(which, StrumMacro::EnumIter | StrumMacro::FromRepr) && !adt.generics.is_empty() {
@@ -181,13 +186,15 @@ pub(crate) fn plan_strum(stream: &TokenStream, macro_name: &str) -> Result<Strum
     if adt.attrs.iter().any(|attr| attr.path == "strum_discriminants") {
         return Err(Declined::Attribute);
     }
-    let (rule, ascii_case_insensitive) = container_options(&adt.attrs).ok_or(Declined::Attribute)?;
-    let variant_rule = if matches!(which, StrumMacro::EnumCount | StrumMacro::EnumIter | StrumMacro::FromRepr) {
-        RenameRule::None
-    } else {
-        rule
-    };
-    let mut names = {  blaze_expand::GuardedVec::empty() };
+    let (rule, ascii_case_insensitive) =
+        container_options(&adt.attrs).ok_or(Declined::Attribute)?;
+    let variant_rule =
+        if matches!(which, StrumMacro::EnumCount | StrumMacro::EnumIter | StrumMacro::FromRepr) {
+            RenameRule::None
+        } else {
+            rule
+        };
+    let mut names = { blaze_expand::GuardedVec::empty() };
     for variant in adt.variants.iter() {
         if variant.fields.iter().any(|field| field.attrs.iter().any(|attr| attr.path == "strum")) {
             return Err(Declined::Attribute);
@@ -206,7 +213,8 @@ pub(crate) fn plan_strum(stream: &TokenStream, macro_name: &str) -> Result<Strum
         let mut exact = std::collections::BTreeSet::new();
         for (variant, aliases) in adt.variants.iter().zip(names.iter()) {
             for serialization in aliases.serializations.iter() {
-                remaining = remaining.checked_sub(variant.name.len())
+                remaining = remaining
+                    .checked_sub(variant.name.len())
                     .and_then(|n| n.checked_sub(128))
                     .and_then(|n| n.checked_sub(serialization.len().checked_mul(2)?))
                     .ok_or(Declined::Shape)?;
@@ -218,9 +226,10 @@ pub(crate) fn plan_strum(stream: &TokenStream, macro_name: &str) -> Result<Strum
     }
     let repr = if which == StrumMacro::FromRepr {
         if adt.variants.iter().any(|variant| {
-            variant.discriminant.as_deref().map_or(false, |value| {
-                value.contains('!') || value.contains("_DISCRIMINANT")
-            })
+            variant
+                .discriminant
+                .as_deref()
+                .map_or(false, |value| value.contains('!') || value.contains("_DISCRIMINANT"))
         }) {
             return Err(Declined::Shape);
         }
@@ -241,7 +250,9 @@ pub(crate) fn emit_strum(plan: &StrumPlan) -> String {
     match plan.which {
         StrumMacro::AsRefStr => {
             let arms = name_arms(plan);
-            format!("#[automatically_derived] impl{impl_g} ::core::convert::AsRef<str> for {target} {{ fn as_ref(&self) -> &str {{ match *self {{ {arms} }} }} }}")
+            format!(
+                "#[automatically_derived] impl{impl_g} ::core::convert::AsRef<str> for {target} {{ fn as_ref(&self) -> &str {{ match *self {{ {arms} }} }} }}"
+            )
         }
         StrumMacro::IntoStaticStr => {
             let arms = name_arms(plan);
@@ -250,15 +261,24 @@ pub(crate) fn emit_strum(plan: &StrumPlan) -> String {
         }
         StrumMacro::Display => {
             let arms = name_arms(plan);
-            format!("#[automatically_derived] impl{impl_g} ::core::fmt::Display for {target} {{ fn fmt(&self, __f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {{ match *self {{ {arms} }} }} }}")
+            format!(
+                "#[automatically_derived] impl{impl_g} ::core::fmt::Display for {target} {{ fn fmt(&self, __f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {{ match *self {{ {arms} }} }} }}"
+            )
         }
         StrumMacro::EnumCount => {
             let count = adt.variants.len();
-            format!("#[automatically_derived] impl{impl_g} ::strum::EnumCount for {target} {{ const COUNT: usize = {count}usize; }}")
+            format!(
+                "#[automatically_derived] impl{impl_g} ::strum::EnumCount for {target} {{ const COUNT: usize = {count}usize; }}"
+            )
         }
         StrumMacro::VariantNames => {
-            let names = crate::comptime_patch::join_source(plan.names.iter().map(|names| quote_str(&names.preferred)), ", ");
-            format!("#[automatically_derived] impl{impl_g} ::strum::VariantNames for {target} {{ const VARIANTS: &'static [&'static str] = &[{names}]; }}")
+            let names = crate::comptime_patch::join_source(
+                plan.names.iter().map(|names| quote_str(&names.preferred)),
+                ", ",
+            );
+            format!(
+                "#[automatically_derived] impl{impl_g} ::strum::VariantNames for {target} {{ const VARIANTS: &'static [&'static str] = &[{names}]; }}"
+            )
         }
         StrumMacro::EnumString => emit_enum_string(plan, &impl_g, &target),
         StrumMacro::EnumIter => emit_enum_iter(adt),
@@ -296,7 +316,8 @@ fn emit_enum_string(plan: &StrumPlan, impl_g: &str, target: &str) -> String {
             } else {
                 literal
             };
-            let _ = writeln!(arms, "{pattern} => ::core::result::Result::Ok(Self::{}),", variant.name);
+            let _ =
+                writeln!(arms, "{pattern} => ::core::result::Result::Ok(Self::{}),", variant.name);
         }
     }
     format!(
@@ -328,7 +349,8 @@ fn emit_enum_iter(adt: &ParsedAdt) -> String {
     let doc = quote_str(&format!("An iterator over the variants of [{name}]"));
     let mut arms = String::new();
     for (index, variant) in adt.variants.iter().enumerate() {
-        let _ = writeln!(arms, "{index} => ::core::option::Option::Some({name}::{}),", variant.name);
+        let _ =
+            writeln!(arms, "{index} => ::core::option::Option::Some({name}::{}),", variant.name);
     }
     format!(
         "#[doc = {doc}]
@@ -422,7 +444,11 @@ fn emit_from_repr(adt: &ParsedAdt, repr: &str) -> String {
             previous.as_ref().map_or_else(|| "0".to_owned(), |prev| format!("{prev} + 1"))
         });
         let _ = writeln!(constants, "const {constant}: {repr} = {value};");
-        let _ = writeln!(arms, "__strum_value if __strum_value == {constant} => ::core::option::Option::Some(Self::{}),", variant.name);
+        let _ = writeln!(
+            arms,
+            "__strum_value if __strum_value == {constant} => ::core::option::Option::Some(Self::{}),",
+            variant.name
+        );
         previous = Some(constant);
     }
     format!(

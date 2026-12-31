@@ -13,8 +13,8 @@ use std::vec;
 use blaze_typeck::fixture::Bb;
 use blaze_typeck::{DiagCode, ExprId, Mutbl};
 
-use super::send_findings;
 use super::super::state_recipe::temp_across;
+use super::send_findings;
 
 /// `ready().await; take(&make_rc(), ())`: the `Rc<i32>` temporary is made, borrowed and dropped
 /// in the statement after the `.await` (the shape of `println!("{}", format!(..))` after it).
@@ -47,6 +47,12 @@ fn a_temporary_made_after_the_await_is_not_stored() {
     std::println!("a temporary made after the await: Send");
     let (stalled, got) = send_findings(temp_across);
     assert_eq!(stalled, 1, "the control's superset holds `Rc<i32>` too");
-    assert_eq!(got, vec![DiagCode::Unsatisfied], "the control's temporary lives across the `.await`");
-    std::println!("control: the same temporary before the await (its statement holds the .await): E0277");
+    assert_eq!(
+        got,
+        vec![DiagCode::Unsatisfied],
+        "the control's temporary lives across the `.await`"
+    );
+    std::println!(
+        "control: the same temporary before the await (its statement holds the .await): E0277"
+    );
 }

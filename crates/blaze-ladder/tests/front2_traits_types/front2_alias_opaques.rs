@@ -2,7 +2,6 @@
 //! All sources and records live in the fixture. A fresh consumer gets the dependency's
 //! published heads through the same frozen table that a body task reads.
 
-
 use crate::test_assert::{Must, MustErr};
 use blaze_drive::key::{ABSENT, Key, Kind, Name};
 use blaze_engine::{Phase, Planned, Stage, Task};
@@ -11,13 +10,15 @@ use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::head_record::{self, HeadAt, HeadRecordError, OpaqueOrigin};
 use blaze_ladder::front2::heads::{NeedsMet, Store, Want};
 use blaze_ladder::front2::keys::{checker_of, opaque_key};
-use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::project::head_digest::{opaque_origin, want_heads};
+use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::tables::head::{self, FreezeFailure, FrozenHead, Plant};
 use blaze_ladder::front2::tables::recorder::{Recorder, TableRead};
 use blaze_ladder::front2::tables::seeds::{FrozenTable, HeadSeed, SeedError};
-use blaze_ladder::front2::tables::task::{BodyFrame, BodyReads, CellAsk, TaskError, check_body_reads};
+use blaze_ladder::front2::tables::task::{
+    BodyFrame, BodyReads, CellAsk, TaskError, check_body_reads,
+};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::graph::{CrateId, Sysroot};
@@ -77,11 +78,13 @@ pub struct LazyLock<T, F> { value: T, init: F }
 pub struct LazyHolder { pub lock: LazyLock<u8, Hidden> }
 "#;
 
-const FILES: [(&str, &str); 3] = [("/user/src/lib.rs", USER), ("/dep/src/lib.rs", DEP), ("/core/src/lib.rs", CORE)];
+const FILES: [(&str, &str); 3] =
+    [("/user/src/lib.rs", USER), ("/dep/src/lib.rs", DEP), ("/core/src/lib.rs", CORE)];
 const LANG: &[usize] = &[0, 1, 2];
 
-
-struct Texts { dep: &'static str }
+struct Texts {
+    dep: &'static str,
+}
 
 impl SourceTexts<'static> for Texts {
     fn read(&self, krate: usize, path: &str) -> Option<&'static str> {
@@ -97,13 +100,23 @@ struct Kept {
 }
 
 impl Load<'static> for Kept {
-    fn names(&self, krate: usize) -> Option<&'static [u8]> { self.names.get(krate).copied() }
-    fn items(&self, krate: usize) -> Option<&'static [u8]> { self.items.get(krate).copied() }
+    fn names(&self, krate: usize) -> Option<&'static [u8]> {
+        self.names.get(krate).copied()
+    }
+    fn items(&self, krate: usize) -> Option<&'static [u8]> {
+        self.items.get(krate).copied()
+    }
     fn file(&self, krate: usize, path: PackagePath<'_>) -> Option<&'static str> {
         let &(root, text) = FILES.get(krate)?;
-        (root.strip_prefix('/') == Some(path.as_str())).then_some(if krate == 1 { self.dep } else { text })
+        (root.strip_prefix('/') == Some(path.as_str())).then_some(if krate == 1 {
+            self.dep
+        } else {
+            text
+        })
     }
-    fn expansion(&self, _: usize, _: ItemKey) -> Option<LoadedExpansion<'static>> { None }
+    fn expansion(&self, _: usize, _: ItemKey) -> Option<LoadedExpansion<'static>> {
+        None
+    }
 }
 
 struct Fixture {
@@ -115,12 +128,27 @@ struct Fixture {
 
 impl Fixture {
     fn solve(dep: &'static str) -> Self {
-        let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-        let input = |name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]| CrateInput {
-            name, root, shown_from: "/", deps, features: &[], cfg: &[], script: None,
+        let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            ));
+        let input = |name: &'static str,
+                     root: &'static str,
+                     deps: &'static [(&'static str, usize)]| CrateInput {
+            name,
+            root,
+            shown_from: "/",
+            deps,
+            features: &[],
+            cfg: &[],
+            script: None,
             key: CrateItemKey(ContentId::of("front2 alias opaque fixture", name.as_bytes())),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
         };
         let crates = [
             input("user", FILES[0].0, &[("dep", 1), ("core", 2)]),
@@ -128,17 +156,39 @@ impl Fixture {
             input("core", FILES[2].0, &[]),
         ];
         let sysroot = Sysroot { core: Some(CrateId(2)), ..Sysroot::default() };
-        let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(&crates, sysroot, &Texts { dep }, &Serial, scope_storage).must("fixture names")));
-        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+        let names: &'static Names<'static> = Box::leak(Box::new(
+            resolve_crates(&crates, sysroot, &Texts { dep }, &Serial, scope_storage)
+                .must("fixture names"),
+        ));
+        let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+            std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+        );
         let mut kept = Kept { names: Vec::new(), items: Vec::new(), dep };
         let mut crate_keys = Vec::new();
         for c in names.crates() {
             crate_keys.push(c.key);
-            kept.names.push(aligned(&names_record::encode(c).must("names record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.items.push(aligned(&items_record::encode(c).must("items record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.names.push(aligned(
+                &names_record::encode(c).must("names record"),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.items.push(aligned(
+                &items_record::encode(c).must("items record"),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
         }
         let log = Box::leak(Box::new(Log::new(&["user", "dep", "core"])));
-        let records = Box::leak(Box::new(Records::new(crate_keys.leak(), Box::leak(Box::new(kept)), log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+        let records = Box::leak(Box::new(Records::new(
+            crate_keys.leak(),
+            Box::leak(Box::new(kept)),
+            log,
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_ladder::front2::source::RecordsStorage::default(),
+            )),
+        )));
         Fixture { names, frame, records, heads: Vec::new() }
     }
 
@@ -161,14 +211,31 @@ impl Fixture {
                     Some(ItemKind::Function) => Want::Fn(lib),
                     Some(ItemKind::Trait) => Want::Members(lib),
                     Some(
-                        ItemKind::Enum | ItemKind::Union | ItemKind::Impl | ItemKind::Const | ItemKind::Static
-                        | ItemKind::Module | ItemKind::MacroRules | ItemKind::Use | ItemKind::ExternCrate
-                        | ItemKind::Variant | ItemKind::Field | ItemKind::Macro2 | ItemKind::TraitAlias
-                        | ItemKind::ExternBlock | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled,
-                    ) | None => return,
+                        ItemKind::Enum
+                        | ItemKind::Union
+                        | ItemKind::Impl
+                        | ItemKind::Const
+                        | ItemKind::Static
+                        | ItemKind::Module
+                        | ItemKind::MacroRules
+                        | ItemKind::Use
+                        | ItemKind::ExternCrate
+                        | ItemKind::Variant
+                        | ItemKind::Field
+                        | ItemKind::Macro2
+                        | ItemKind::TraitAlias
+                        | ItemKind::ExternBlock
+                        | ItemKind::MacroCall
+                        | ItemKind::Error
+                        | ItemKind::Unhandled,
+                    )
+                    | None => return,
                 };
-                store.ensure(names, &mut front.keys, want).unwrap_or_else(|e| panic!("making {want:?}: {e}"));
-                let bytes = head::export(names, &front.keys, &mut store, want, Plant::None).unwrap_or_else(|e| panic!("freezing {want:?}: {e}"));
+                store
+                    .ensure(names, &mut front.keys, want)
+                    .unwrap_or_else(|e| panic!("making {want:?}: {e}"));
+                let bytes = head::export(names, &front.keys, &mut store, want, Plant::None)
+                    .unwrap_or_else(|e| panic!("freezing {want:?}: {e}"));
                 fixture.heads.push((want, bytes.to_vec()));
             });
         }
@@ -190,23 +257,56 @@ impl Fixture {
     }
 
     fn table(&self) -> FrozenTable {
-        FrozenTable::from_frozen(self.heads.iter().map(|(_, bytes)| bytes.as_slice())).must("open published heads")
+        FrozenTable::from_frozen(self.heads.iter().map(|(_, bytes)| bytes.as_slice()))
+            .must("open published heads")
     }
 
     fn task(&self, name: &str) -> Result<BodyReads, TaskError> {
         let recorder = Recorder::new();
         let table = &*std::boxed::Box::leak(std::boxed::Box::new(self.table()));
         let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(self.records)));
-        let tables = Tables::new(TablesOpts { records: self.records, impls: None, lang_crates: LANG, reads: &recorder });
-        let frame = BodyFrame { frame: self.frame, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, self.key(0, name).0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
+        let tables = Tables::new(TablesOpts {
+            records: self.records,
+            impls: None,
+            lang_crates: LANG,
+            reads: &recorder,
+        });
+        let frame = BodyFrame {
+            frame: self.frame,
+            needs: NeedsMet::All,
+            heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)),
+            cost: None,
+            plant_drop: None,
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
+        let task = Task {
+            planned: Planned {
+                name: Name::new(Kind::BodyCheck, self.key(0, name).0),
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ABSENT,
+                file: Name::new(Kind::FileItems, ABSENT),
+            },
+            key: Key(ABSENT),
+        };
         check_body_reads(tables, &task, &frame)
     }
 
     fn clean(&self, name: &str) -> BodyReads {
         let result = self.task(name).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert!(!result.failed && result.findings == 0 && result.said.is_empty(), "{name}: {:?}", result.said);
-        assert!(self.records.errors().is_empty(), "unexpected record errors: {:?}", self.records.errors());
+        assert!(
+            !result.failed && result.findings == 0 && result.said.is_empty(),
+            "{name}: {:?}",
+            result.said
+        );
+        assert!(
+            self.records.errors().is_empty(),
+            "unexpected record errors: {:?}",
+            self.records.errors()
+        );
         result
     }
 }
@@ -216,10 +316,16 @@ fn clean_in_both(name: &str) {
     let user = [SourceFile { path: "user/src/lib.rs", text: USER }];
     let mut solved = ProjectWorld::new(fixture.names, fixture.frame, &user).must("solved world");
     let verdict = solved.check(BodyRef::Free(fixture.key(0, name)));
-    assert!(verdict.is_clean() && verdict.undecided.is_empty() && verdict.reads.is_some(), "{name}: {verdict:?}");
+    assert!(
+        verdict.is_clean() && verdict.undecided.is_empty() && verdict.reads.is_some(),
+        "{name}: {verdict:?}"
+    );
     let checked = fixture.clean(name);
     let alias = checker_of(fixture.key(1, "Hidden")).0.to_be_bytes();
-    assert!(checked.reads.contains(&TableRead::Head { item: alias, part: 0 }), "{name} must read the defining head");
+    assert!(
+        checked.reads.contains(&TableRead::Head { item: alias, part: 0 }),
+        "{name} must read the defining head"
+    );
     println!("{name}: clean over solved names and reopened records; read dep::Hidden");
 }
 
@@ -242,27 +348,35 @@ fn current_terms_name_the_alias_and_round_trip_in_a_fresh_type_table() {
     let opaque = opaque_key(owner, 0);
     let expected = OpaqueOrigin { want: Want::Head(alias), owner, index: 1u32 << 31 };
     let (mut front, mut producer) = fixture.producer();
-    producer.ensure(fixture.names, &mut front.keys, Want::Adt(holder)).must("lower Holder and its field type");
+    producer
+        .ensure(fixture.names, &mut front.keys, Want::Adt(holder))
+        .must("lower Holder and its field type");
     let alias_rows = want_heads(&producer, expected.want);
     assert_eq!(&alias_rows[..], &[HeadAt::Alias(alias), HeadAt::Opaque(opaque)]);
     for at in [HeadAt::Adt(holder), HeadAt::Alias(alias), HeadAt::Opaque(opaque)] {
         let head = head_record::from_store(&producer, at).must("producer head");
         let bytes = head_record::encode_with_origins(head, producer.tys.view(), &|key| {
             opaque_origin(fixture.names, &front.keys, &producer, key)
-        }).must("current term and defining reference");
+        })
+        .must("current term and defining reference");
         assert_eq!(&bytes[4..8], &head_record::VERSION.to_le_bytes());
         let fresh = Store::new(None, fixture.frame);
         let mut references = Vec::new();
         head_record::decode_with_origins(&bytes, None, &fresh.tys, &mut |key, origin| {
             references.push((key, origin));
             Ok(())
-        }).must("decode and register the references");
+        })
+        .must("decode and register the references");
         assert_eq!(references, [(opaque, expected)], "{at:?} must register the alias's opaque");
-        let reopened = head_record::decode_retaining(&bytes, None, &fresh.tys).must("standalone reopened record");
-        let rewritten = reopened.encode(fresh.tys.view()).must("write from the reader's type table");
+        let reopened = head_record::decode_retaining(&bytes, None, &fresh.tys)
+            .must("standalone reopened record");
+        let rewritten =
+            reopened.encode(fresh.tys.view()).must("write from the reader's type table");
         assert_eq!(&rewritten[..], &bytes[..], "{at:?}");
     }
-    println!("current head records: Holder, Hidden and opaque #0 retain dep::Hidden and round-trip byte for byte");
+    println!(
+        "current head records: Holder, Hidden and opaque #0 retain dep::Hidden and round-trip byte for byte"
+    );
 }
 
 #[test]
@@ -274,7 +388,10 @@ fn alias_head_round_trips_its_opaque_bounds() {
     let opaque = opaque_key(owner, 0);
     let bytes = fixture.bytes(want).clone();
     let frozen = FrozenHead::read(&bytes).must("fresh head");
-    assert_eq!(frozen.heads().map(|e| e.at).collect::<Vec<_>>(), [HeadAt::Alias(alias), HeadAt::Opaque(opaque)]);
+    assert_eq!(
+        frozen.heads().map(|e| e.at).collect::<Vec<_>>(),
+        [HeadAt::Alias(alias), HeadAt::Opaque(opaque)]
+    );
     for e in frozen.heads() {
         assert_eq!(&e.record[4..8], &head_record::VERSION.to_le_bytes());
     }
@@ -282,21 +399,28 @@ fn alias_head_round_trips_its_opaque_bounds() {
     let mut store = Store::new(front.index.lang("sized"), fixture.frame);
     let table = fixture.table();
     let seed = table.view(fixture.records);
-    seed.seed(&store, &front.keys, Want::Adt(fixture.key(1, "Holder"))).must("restore the field's head");
+    seed.seed(&store, &front.keys, Want::Adt(fixture.key(1, "Holder")))
+        .must("restore the field's head");
     assert!(store.preds.get(&opaque).is_none(), "only the defining head publishes the bounds");
     seed.seed(&store, &front.keys, want).must("restore the defining head");
     assert_eq!(store.opaques.get(&opaque), Some(&(owner, 1u32 << 31)));
     let predicates = store.preds.get(&opaque).must("opaque predicates");
     for bound in ["Send", "Fn"] {
         let expected = checker_of(fixture.key(2, bound));
-        assert!(predicates.clauses.iter().any(|p| matches!(p, blaze_typeck::PClause::Trait { trait_, .. } if *trait_ == expected)), "missing declared bound {bound}");
+        assert!(
+            predicates.clauses.iter().any(
+                |p| matches!(p, blaze_typeck::PClause::Trait { trait_, .. } if *trait_ == expected)
+            ),
+            "missing declared bound {bound}"
+        );
     }
     let types = store.tys.view();
     assert!(predicates.clauses.iter().any(|p| matches!(p,
         blaze_typeck::PClause::Projection { name, term, .. }
             if *name == blaze_typeck::Name::of("Output") && matches!(types.node(*term), Ok(blaze_typeck::PNode::Uint(blaze_typeck::UintTy::U8)))
     )), "Fn has the written output u8");
-    let restored = head::export(fixture.records, &front.keys, &mut store, want, Plant::None).must("re-export");
+    let restored =
+        head::export(fixture.records, &front.keys, &mut store, want, Plant::None).must("re-export");
     assert_eq!(&restored[..], &bytes[..]);
     println!("dep::Hidden: opaque #0, Fn and Send bounds; current bytes restored");
 }
@@ -310,7 +434,10 @@ fn missing_alias_opaque_row_names_its_definition() {
     let opaque = opaque_key(checker_of(alias), 0);
     let bytes = fixture.bytes(Want::Head(alias));
     let rows = FrozenHead::read(bytes).must("read frozen head").heads().collect::<Vec<_>>();
-    assert_eq!(rows.iter().map(|r| r.at).collect::<Vec<_>>(), [HeadAt::Alias(alias), HeadAt::Opaque(opaque)]);
+    assert_eq!(
+        rows.iter().map(|r| r.at).collect::<Vec<_>>(),
+        [HeadAt::Alias(alias), HeadAt::Opaque(opaque)]
+    );
     let header = 8 + head::WANT_BYTES + 4;
     let dir_len = bytes.len() - header - rows.iter().map(|e| e.record.len()).sum::<usize>();
     let mut stripped = bytes[..header + dir_len / 2].to_vec();
@@ -327,23 +454,34 @@ fn missing_alias_opaque_row_names_its_definition() {
     match ask {
         CellAsk::Fact(kind) => assert!(why.contains(&format!("{kind:?}")), "{why}"),
         CellAsk::Several { first, another } => {
-            assert!(why.contains(&format!("{first:?}")) && why.contains(&format!("{another:?}")), "{why}");
+            assert!(
+                why.contains(&format!("{first:?}")) && why.contains(&format!("{another:?}")),
+                "{why}"
+            );
         }
-        CellAsk::SeedBeforeFact | CellAsk::SeedWithoutReads(_) => panic!("the body asked about the field's opaque: {why}"),
+        CellAsk::SeedBeforeFact | CellAsk::SeedWithoutReads(_) => {
+            panic!("the body asked about the field's opaque: {why}")
+        }
     }
     let prefix = "pub type Hidden = ";
     let term = "impl Fn() -> u8 + Send";
     let line = DEP.lines().position(|line| line.starts_with(prefix)).must("dependency line") + 1;
     let place = format!("src/lib.rs:{line}:{}", prefix.len() + 1);
-    let relative = format!("bytes {}..{} in the type alias", prefix.len(), prefix.len() + term.len());
+    let relative =
+        format!("bytes {}..{} in the type alias", prefix.len(), prefix.len() + term.len());
     let key = format!("{:032x}", opaque.0);
     for part in ["dep", "Hidden", "opaque type #0", &place, &relative, term, &key] {
         assert!(why.contains(part), "missing {part:?} in {why}");
     }
     fixture.clean("scalar");
-    let orphan = blaze_ladder::front2::item_shown::FactDefinition::of(fixture.records, opaque, None).to_string();
+    let orphan =
+        blaze_ladder::front2::item_shown::FactDefinition::of(fixture.records, opaque, None)
+            .to_string();
     for part in ["opaque type #0", "dep", "Hidden", &place, term] {
-        assert!(orphan.contains(part), "the orphan key alone must identify its definition: {orphan}");
+        assert!(
+            orphan.contains(part),
+            "the orphan key alone must identify its definition: {orphan}"
+        );
     }
     println!("{why}");
     println!("unrelated scalar: clean");
@@ -357,21 +495,30 @@ fn a_scalar_alias_cannot_fulfil_an_already_imported_opaque_reference() {
     let opaque = opaque_key(checker_of(want.key()), 0);
     // Publish an internally consistent alias from a different edit under the same item
     // identity. It has neither an opaque row nor a term that could remind the importer of it.
-    let scalar_text = DEP.replace("pub type Hidden = impl Fn() -> u8 + Send;", "pub type Hidden = u8;");
+    let scalar_text =
+        DEP.replace("pub type Hidden = impl Fn() -> u8 + Send;", "pub type Hidden = u8;");
     let scalar = Fixture::solve(Box::leak(scalar_text.into_boxed_str()));
     assert_eq!(scalar.key(1, "Hidden"), want.key());
     let (mut front, mut producer) = scalar.producer();
     producer.ensure(scalar.names, &mut front.keys, want).must("produce requested record");
-    *fixture.bytes(want) = head::export(scalar.names, &front.keys, &mut producer, want, Plant::None).must("scalar alias bytes").to_vec();
+    *fixture.bytes(want) =
+        head::export(scalar.names, &front.keys, &mut producer, want, Plant::None)
+            .must("scalar alias bytes")
+            .to_vec();
     let table = fixture.table();
     let seed = table.view(fixture.records);
-    let reader = Front2::from_records(fixture.records, fixture.frame, LANG).must("fixture front end");
+    let reader =
+        Front2::from_records(fixture.records, fixture.frame, LANG).must("fixture front end");
     let store = Store::new(reader.index.lang("sized"), fixture.frame);
     seed.seed(&store, &reader.keys, holder).must("register the holder's field reference");
-    let refused = seed.seed(&store, &reader.keys, want).must_err("the alias owes the promised opaque row");
-    assert!(matches!(&refused, SeedError::Freeze(error) if matches!(error.failure(), Some(FreezeFailure::Record {
+    let refused =
+        seed.seed(&store, &reader.keys, want).must_err("the alias owes the promised opaque row");
+    assert!(
+        matches!(&refused, SeedError::Freeze(error) if matches!(error.failure(), Some(FreezeFailure::Record {
         error: HeadRecordError::MissingOpaqueRow { key, origin }, ..
-    }) if *key == opaque && origin.want == want)), "{refused:?}");
+    }) if *key == opaque && origin.want == want)),
+        "{refused:?}"
+    );
     println!("dep::Hidden: scalar alias refused for missing previously promised opaque #0");
 }
 
@@ -383,14 +530,25 @@ fn forged_opaque_owner_is_refused() {
     let want = Want::Adt(fixture.key(1, "Holder"));
     let bytes = fixture.bytes(want);
     let owner_bytes = owner.0.to_le_bytes();
-    let positions: Vec<_> = bytes.windows(owner_bytes.len()).enumerate().filter_map(|(i, s)| (s == owner_bytes).then_some(i)).collect();
+    let positions: Vec<_> = bytes
+        .windows(owner_bytes.len())
+        .enumerate()
+        .filter_map(|(i, s)| (s == owner_bytes).then_some(i))
+        .collect();
     assert_eq!(positions.len(), 1, "the holder has one reference to the checker owner");
     bytes[positions[0]] ^= 1;
     let table = fixture.table();
-    let front = Front2::from_records(fixture.records, fixture.frame, LANG).must("records front end");
+    let front =
+        Front2::from_records(fixture.records, fixture.frame, LANG).must("records front end");
     let store = Store::new(front.index.lang("sized"), fixture.frame);
-    let refusal = table.view(fixture.records).seed(&store, &front.keys, want).must_err("forged owner must be refused");
-    assert!(matches!(&refusal, SeedError::Freeze(error) if matches!(error.failure(), Some(FreezeFailure::Record { error: HeadRecordError::InvalidOpaqueOrigin { key, .. }, .. }) if *key == opaque)), "{refusal:?}");
+    let refusal = table
+        .view(fixture.records)
+        .seed(&store, &front.keys, want)
+        .must_err("forged owner must be refused");
+    assert!(
+        matches!(&refusal, SeedError::Freeze(error) if matches!(error.failure(), Some(FreezeFailure::Record { error: HeadRecordError::InvalidOpaqueOrigin { key, .. }, .. }) if *key == opaque)),
+        "{refusal:?}"
+    );
     assert!(store.opaques.get(&opaque).is_none());
     println!("dep::Holder: forged checker owner for opaque #0 refused");
 }
@@ -400,12 +558,22 @@ fn old_frozen_and_inner_versions_request_a_rebuild() {
     let mut fixture = Fixture::new();
     let want = Want::Head(fixture.key(1, "Hidden"));
     let mut bytes = fixture.bytes(want).clone();
-    let mut record = FrozenHead::read(&bytes).must("read frozen head").heads().next().must("first head").record.to_vec();
+    let mut record = FrozenHead::read(&bytes)
+        .must("read frozen head")
+        .heads()
+        .next()
+        .must("first head")
+        .record
+        .to_vec();
     bytes[4..8].copy_from_slice(&(head::VERSION - 1).to_le_bytes());
-    assert!(matches!(FrozenHead::read(&bytes), Err(head::FrozenError::Version { found }) if found == head::VERSION - 1));
+    assert!(
+        matches!(FrozenHead::read(&bytes), Err(head::FrozenError::Version { found }) if found == head::VERSION - 1)
+    );
     record[4..8].copy_from_slice(&(head_record::VERSION - 1).to_le_bytes());
     let store = Store::new(None, fixture.frame);
-    assert!(matches!(head_record::decode(&record, None, &store.tys), Err(HeadRecordError::Version { found, .. }) if found == head_record::VERSION - 1));
+    assert!(
+        matches!(head_record::decode(&record, None, &store.tys), Err(HeadRecordError::Version { found, .. }) if found == head_record::VERSION - 1)
+    );
     println!("frozen and inner records of an older version require a rebuild");
 }
 
@@ -422,11 +590,35 @@ fn the_one_ask_answers_seeded_bodies_as_the_restart_path_and_its_plant_is_seen()
     let recorder = Recorder::new();
     let table = &*std::boxed::Box::leak(std::boxed::Box::new(fixture.table()));
     let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(fixture.records)));
-    let tables = Tables::new(TablesOpts { records: fixture.records, impls: None, lang_crates: LANG, reads: &recorder });
-    let frame = BodyFrame { frame: fixture.frame, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+    let tables = Tables::new(TablesOpts {
+        records: fixture.records,
+        impls: None,
+        lang_crates: LANG,
+        reads: &recorder,
+    });
+    let frame = BodyFrame {
+        frame: fixture.frame,
+        needs: NeedsMet::All,
+        heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)),
+        cost: None,
+        plant_drop: None,
+        sources: None,
+        goals: None,
+        prepared: None,
+        front: None,
+        body_scopes: None,
+    };
     let mut seen = 0;
     for name in ["direct", "nested", "scalar"] {
-        let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, fixture.key(0, name).0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
+        let task = Task {
+            planned: Planned {
+                name: Name::new(Kind::BodyCheck, fixture.key(0, name).0),
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ABSENT,
+                file: Name::new(Kind::FileItems, ABSENT),
+            },
+            key: Key(ABSENT),
+        };
         if let Err(differ) = compare_asks(tables, &task, &frame, AsksPlant::Clean) {
             panic!("{name}: {differ}");
         }
@@ -436,10 +628,15 @@ fn the_one_ask_answers_seeded_bodies_as_the_restart_path_and_its_plant_is_seen()
                 println!("{name}: the planted refusal was seen:\n{differ}");
             }
             // A body that imports no head on the spot cannot meet the plant (`scalar`).
-            Ok(()) => println!("{name}: imports no head on the spot; the plant has nothing to refuse"),
+            Ok(()) => {
+                println!("{name}: imports no head on the spot; the plant has nothing to refuse")
+            }
         }
     }
-    assert!(seen >= 2, "the planted refusal must change `direct` and `nested`, which import dep's heads; seen in {seen}");
+    assert!(
+        seen >= 2,
+        "the planted refusal must change `direct` and `nested`, which import dep's heads; seen in {seen}"
+    );
     println!("one ask equal to the restart path on 3 seeded bodies; the plant seen in {seen}");
 }
 
@@ -457,20 +654,51 @@ fn a_repeated_question_offers_nothing_and_leaves_each_read_list_equal_and_its_pl
     let recorder = Recorder::new();
     let table = &*std::boxed::Box::leak(std::boxed::Box::new(fixture.table()));
     let seed = &*std::boxed::Box::leak(std::boxed::Box::new(table.view(fixture.records)));
-    let tables = Tables::new(TablesOpts { records: fixture.records, impls: None, lang_crates: LANG, reads: &recorder });
-    let frame = BodyFrame { frame: fixture.frame, needs: NeedsMet::All, heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)), cost: None, plant_drop: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+    let tables = Tables::new(TablesOpts {
+        records: fixture.records,
+        impls: None,
+        lang_crates: LANG,
+        reads: &recorder,
+    });
+    let frame = BodyFrame {
+        frame: fixture.frame,
+        needs: NeedsMet::All,
+        heads: Some(blaze_ladder::front2::tables::seeds::Heads::Borrowed(seed)),
+        cost: None,
+        plant_drop: None,
+        sources: None,
+        goals: None,
+        prepared: None,
+        front: None,
+        body_scopes: None,
+    };
     let (mut memo, mut seen) = (0u64, 0u32);
     for name in ["direct", "nested", "scalar"] {
-        let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, fixture.key(0, name).0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
+        let task = Task {
+            planned: Planned {
+                name: Name::new(Kind::BodyCheck, fixture.key(0, name).0),
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ABSENT,
+                file: Name::new(Kind::FileItems, ABSENT),
+            },
+            key: Key(ABSENT),
+        };
         let (offer, quiet) = match compare_repeats(tables, &task, &frame, RepeatsPlant::Clean) {
             Ok(tallies) => tallies,
             Err(differ) => panic!("{name}: {differ}"),
         };
         assert_eq!(offer.memo, 0, "{name}: the offering side mutes nothing");
-        assert_eq!(quiet.offered + quiet.memo, offer.offered, "{name}: the muted side offers what the other did less its memo ({offer:?} against {quiet:?})");
+        assert_eq!(
+            quiet.offered + quiet.memo,
+            offer.offered,
+            "{name}: the muted side offers what the other did less its memo ({offer:?} against {quiet:?})"
+        );
         assert_eq!(quiet.kept, offer.kept, "{name}: both sides keep one list");
         memo += quiet.memo;
-        println!("{name}: offered {} -> {} (memo {}, filtered {}), kept {}", offer.offered, quiet.offered, quiet.memo, quiet.filtered, quiet.kept);
+        println!(
+            "{name}: offered {} -> {} (memo {}, filtered {}), kept {}",
+            offer.offered, quiet.offered, quiet.memo, quiet.filtered, quiet.kept
+        );
         match compare_repeats(tables, &task, &frame, RepeatsPlant::DropFirst) {
             Err(differ) => {
                 seen += 1;
@@ -479,9 +707,17 @@ fn a_repeated_question_offers_nothing_and_leaves_each_read_list_equal_and_its_pl
             Ok(_) => println!("{name}: reads no names cell; the plant has nothing to drop"),
         }
     }
-    assert!(memo > 0, "the prefetch answers every path before the checker asks it: some question must repeat");
-    assert!(seen >= 2, "the planted drop must change `direct` and `nested`, which read names; seen in {seen}");
-    println!("repeats: 3 seeded bodies' read lists equal with the memo on, {memo} offers muted; the plant seen in {seen}");
+    assert!(
+        memo > 0,
+        "the prefetch answers every path before the checker asks it: some question must repeat"
+    );
+    assert!(
+        seen >= 2,
+        "the planted drop must change `direct` and `nested`, which read names; seen in {seen}"
+    );
+    println!(
+        "repeats: 3 seeded bodies' read lists equal with the memo on, {memo} offers muted; the plant seen in {seen}"
+    );
 }
 
 /// A fixture handed whole to the one thread that checks on a small stack.
@@ -513,7 +749,10 @@ fn a_seeded_body_checks_on_a_small_stack() {
     let fixture = Fixture::new();
     let control = fixture.clean("direct");
     let alias = checker_of(fixture.key(1, "Hidden")).0.to_be_bytes();
-    assert!(control.reads.contains(&TableRead::Head { item: alias, part: 0 }), "CONTROL: `direct` must read dep's `Hidden` head");
+    assert!(
+        control.reads.contains(&TableRead::Head { item: alias, part: 0 }),
+        "CONTROL: `direct` must read dep's `Hidden` head"
+    );
     let want: Vec<TableRead> = control.reads.iter().copied().collect();
     let handed = Handed(Fixture::new());
     let small = std::thread::Builder::new()
@@ -525,8 +764,13 @@ fn a_seeded_body_checks_on_a_small_stack() {
             (checked.out, checked.reads.iter().copied().collect::<Vec<TableRead>>())
         })
         .unwrap_or_else(|e| panic!("spawn a thread of {SMALL_STACK} bytes: {e}"));
-    let (out, reads) = small.join().unwrap_or_else(|_| panic!("ORACLE: checking `direct` on a {SMALL_STACK}-byte stack failed"));
+    let (out, reads) = small.join().unwrap_or_else(|_| {
+        panic!("ORACLE: checking `direct` on a {SMALL_STACK}-byte stack failed")
+    });
     assert_eq!(out, control.out, "ORACLE: the small stack's verdict differs");
     assert_eq!(reads, want, "ORACLE: the small stack's read list differs");
-    println!("`direct` checked on a {SMALL_STACK}-byte stack: {} reads, equal to the test thread's", reads.len());
+    println!(
+        "`direct` checked on a {SMALL_STACK}-byte stack: {} reads, equal to the test thread's",
+        reads.len()
+    );
 }

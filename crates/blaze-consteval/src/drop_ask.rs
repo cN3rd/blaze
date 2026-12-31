@@ -22,11 +22,17 @@ enum Ask {
 /// Whether ground type `ty` (of `ground`) needs drop, as `core::intrinsics::needs_drop::<ty>()`.
 /// A world that answers neither fact still answers every type that reaches no ADT (`u8`, a
 /// tuple of scalars, a reference); the first ADT met is then refused naming it.
-pub(crate) fn needs_drop<W: ConstWorld>(world: &W, ty: PTy, ground: &mut PortableTys<'_>) -> Result<bool, Refusal> {
+pub(crate) fn needs_drop<W: ConstWorld>(
+    world: &W,
+    ty: PTy,
+    ground: &mut PortableTys<'_>,
+) -> Result<bool, Refusal> {
     let manually_drop = world.manually_drop();
     let mut ask = |t: PTy, g: &mut PortableTys<'_>| -> Result<Option<ItemKey>, Ask> {
         let Ok(PNode::Adt(adt, _)) = g.view().node(t) else {
-            return Err(Ask::Build(BuildError::Malformed { what: "a `Drop` impl asked of a type that is not an ADT" }));
+            return Err(Ask::Build(BuildError::Malformed {
+                what: "a `Drop` impl asked of a type that is not an ADT",
+            }));
         };
         // Without the `ManuallyDrop` answer an ADT's fields cannot be judged (its value's drop
         // is inhibited): refused here, before its fields are read.
@@ -51,14 +57,27 @@ fn refusal(e: NeedsDropError<Ask>) -> Refusal {
         crate::layout::ground_refusal(&e, None, Refusal::NeedsDrop { what })
     };
     match e {
-        NeedsDropError::Ask(Ask::NotAnswered(adt)) => Refusal::Missing { what: "`Drop` impl or `ManuallyDrop` answer (`needs_drop`)", item: adt },
-        NeedsDropError::Ask(Ask::Build(e)) => build(e, "the `Drop` impl of an ADT part could not be selected"),
-        NeedsDropError::Ground(e) => build(e, "a part's type (a field or a capture) has no ground form"),
+        NeedsDropError::Ask(Ask::NotAnswered(adt)) => Refusal::Missing {
+            what: "`Drop` impl or `ManuallyDrop` answer (`needs_drop`)",
+            item: adt,
+        },
+        NeedsDropError::Ask(Ask::Build(e)) => {
+            build(e, "the `Drop` impl of an ADT part could not be selected")
+        }
+        NeedsDropError::Ground(e) => {
+            build(e, "a part's type (a field or a capture) has no ground form")
+        }
         NeedsDropError::NotGround { what, .. } => Refusal::NeedsDrop { what },
-        NeedsDropError::ArrayLength { .. } => Refusal::NeedsDrop { what: "an array length that is not a ground `usize` value" },
+        NeedsDropError::ArrayLength { .. } => {
+            Refusal::NeedsDrop { what: "an array length that is not a ground `usize` value" }
+        }
         NeedsDropError::NoAdt { adt } => Refusal::Missing { what: "ADT definition", item: adt },
-        NeedsDropError::NoClosure { owner, .. } => Refusal::Missing { what: "closure facts", item: owner },
+        NeedsDropError::NoClosure { owner, .. } => {
+            Refusal::Missing { what: "closure facts", item: owner }
+        }
         NeedsDropError::Malformed { what } => Refusal::Malformed { what },
-        NeedsDropError::TooManyTypes { .. } => Refusal::NeedsDrop { what: "a type reaching more distinct types than the walk's cap" },
+        NeedsDropError::TooManyTypes { .. } => {
+            Refusal::NeedsDrop { what: "a type reaching more distinct types than the walk's cap" }
+        }
     }
 }

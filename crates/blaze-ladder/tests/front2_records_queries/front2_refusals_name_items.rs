@@ -21,7 +21,6 @@
 //! `refusal names: local: not checked: .. the head of <crate>::outer::inner::Bad (key ..),
 //! needed by the header of <crate>::<impl Local<outer::inner::Bad> for U> (key ..): Resolve(..`.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -58,10 +57,18 @@ fn main() {}
 fn a_nested_item_is_shown_by_its_path() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), NESTED.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -69,9 +76,15 @@ fn a_nested_item_is_shown_by_its_path() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let segments = ["outer", "inner", "deep"];
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments })
-        .unwrap_or_else(|e| panic!("`outer::inner::deep`: {e}"));
-    let k = found.whole(segments.len()).unwrap_or_else(|| panic!("`outer::inner::deep` not named")).key;
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &segments },
+    )
+    .unwrap_or_else(|e| panic!("`outer::inner::deep`: {e}"));
+    let k =
+        found.whole(segments.len()).unwrap_or_else(|| panic!("`outer::inner::deep` not named")).key;
     let by_lib = ItemShown::of_lib(&names, k).to_string();
     let by_checker = ItemShown::of(&names, &front.keys, checker_of(k)).to_string();
     println!("refusal names: deep: {by_lib}");
@@ -84,10 +97,18 @@ fn a_nested_item_is_shown_by_its_path() {
 fn a_needed_head_names_its_item_and_the_header_that_needed_it() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), NEEDED.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -97,8 +118,13 @@ fn a_needed_head_names_its_item_and_the_header_that_needed_it() {
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let (mut buckets, mut consts) = (None, Consts::new());
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["local"] })
-        .unwrap_or_else(|e| panic!("`local`: {e}"));
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["local"] },
+    )
+    .unwrap_or_else(|e| panic!("`local`: {e}"));
     let k = found.whole(1).unwrap_or_else(|| panic!("`local` not named")).key;
     let outcome = match lower_fn(&names, prepared, &mut front.keys, &mut store, k) {
         Err(e) => format!("not lowered: {e}"),
@@ -106,11 +132,23 @@ fn a_needed_head_names_its_item_and_the_header_that_needed_it() {
             let view = body.lowered.view();
             let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `local`: {e:?}"));
             let scope = body.scope(&spell);
-            let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+            let mut records = Records {
+                names: &names,
+                keys: &mut front.keys,
+                index: &front.index,
+                store: &mut store,
+                buckets: &mut buckets,
+                order: BuildOrder::AsAsked,
+                consts: Some((&mut consts, prepared)),
+            };
             match check_body(&mut records, &body, &scope) {
                 Ok(done) if done.diags.is_empty() => "clean".to_string(),
                 Ok(done) => {
-                    let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                    let d: Vec<String> = done
+                        .diags
+                        .iter()
+                        .map(|d| format!("{} at {:?}", d.code.code(), d.at))
+                        .collect();
                     format!("diags {d:?}")
                 }
                 Err(e) => format!("not checked: {e}"),
@@ -119,9 +157,15 @@ fn a_needed_head_names_its_item_and_the_header_that_needed_it() {
     };
     println!("refusal names: local: {outcome}");
     assert!(outcome.contains("the head of "), "{outcome}");
-    assert!(outcome.contains("outer::inner::Bad (key "), "the failed head's item by path: {outcome}");
+    assert!(
+        outcome.contains("outer::inner::Bad (key "),
+        "the failed head's item by path: {outcome}"
+    );
     assert!(outcome.contains("needed by the header of "), "{outcome}");
-    assert!(outcome.contains("<impl Local<outer::inner::Bad> for U> (key "), "the impl that needed it: {outcome}");
+    assert!(
+        outcome.contains("<impl Local<outer::inner::Bad> for U> (key "),
+        "the impl that needed it: {outcome}"
+    );
     // Only head_failed's naming part: the checker's own gap text around it (`CheckFail`'s
     // Display, the question's Debug) still prints keys and is not this piece's.
     let from = outcome.find("the head of ").must("asserted above");

@@ -58,12 +58,18 @@ fn main() {}
 #[test]
 fn a_stricter_step_refuses_only_a_body_with_a_region_finding_and_keeps_move_findings() {
     let home = std::env::var("HOME").must("HOME");
-    let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
+    let tc =
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
+            .must("installed toolchain");
     let root = "/strict/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "strict", dir: "/strict/", root, files: &files,
-        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "strict",
+        dir: "/strict/",
+        root,
+        files: &files,
+        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = Inputs::new(&user, &tc).must("fixture inputs");
     let crates = inputs.crates();
@@ -72,11 +78,20 @@ fn a_stricter_step_refuses_only_a_body_with_a_region_finding_and_keeps_move_find
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
     let mut check = |name: &str| {
-        let key = names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must("fixture body");
+        let key = names
+            .items(0)
+            .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key))
+            .must("fixture body");
         let (types, borrows) = world.check_borrows(BodyRef::Free(key));
-        assert!(types.is_clean() && types.undecided.is_empty() && types.reads.is_some(), "{name}: {types:?}");
+        assert!(
+            types.is_clean() && types.undecided.is_empty() && types.reads.is_some(),
+            "{name}: {types:?}"
+        );
         let codes: Vec<&str> = borrows.findings.iter().map(|d| d.code).collect();
-        std::println!("{name}: codes {codes:?}, refused {:?}", borrows.refused.as_ref().map(|r| std::format!("{r}")));
+        std::println!(
+            "{name}: codes {codes:?}, refused {:?}",
+            borrows.refused.as_ref().map(|r| std::format!("{r}"))
+        );
         (codes, borrows.refused)
     };
 
@@ -87,9 +102,17 @@ fn a_stricter_step_refuses_only_a_body_with_a_region_finding_and_keeps_move_find
     // A region finding beside the stricter step: refused by its name, E0502 dropped, E0382 kept.
     let (codes, refused) = check("local_move_and_conflict");
     assert_eq!(codes, ["E0382"], "the move finding stands, the region finding is dropped");
-    let Some(r @ BorrowRefused::Stricter(step)) = refused else { panic!("refused by the stricter step: {refused:?}") };
+    let Some(r @ BorrowRefused::Stricter(step)) = refused else {
+        panic!("refused by the stricter step: {refused:?}")
+    };
     assert!(
-        matches!(step.form, blaze_borrow::lower::Form::AwaitValueUnrelated { why: blaze_borrow::lower::AwaitUnrelated::NotACall, .. }),
+        matches!(
+            step.form,
+            blaze_borrow::lower::Form::AwaitValueUnrelated {
+                why: blaze_borrow::lower::AwaitUnrelated::NotACall,
+                ..
+            }
+        ),
         "the step by name: {step:?}"
     );
     // The class the "refused by cause" line counts by leads the note (blaze-cli engine_bodies.rs

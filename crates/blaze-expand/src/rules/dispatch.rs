@@ -85,18 +85,15 @@ pub(super) struct Index {
 
 impl Index {
     pub(super) fn new() -> Self {
-        Self {
-            heads: Vec::new(),
-            links: Vec::new(),
-            invisible: [0; 3],
-            styles: 0,
-        }
+        Self { heads: Vec::new(), links: Vec::new(), invisible: [0; 3], styles: 0 }
     }
 
     fn slot(&self, def: Def<'_>, arms: &[Arm], style: Style, key: Key<'_>) -> usize {
-        row_slot(&self.heads, key.hash(style), |idx| {
-            matches!(arms.get(idx), Some(arm) if arm.style == style && Key::of(def, arm.first) == key)
-        })
+        row_slot(
+            &self.heads,
+            key.hash(style),
+            |idx| matches!(arms.get(idx), Some(arm) if arm.style == style && Key::of(def, arm.first) == key),
+        )
     }
 
     pub(super) fn build(&mut self, def: Def<'_>, arms: &[Arm]) -> bool {
@@ -107,7 +104,7 @@ impl Index {
         }
         let more_heads = size.saturating_sub(self.heads.len());
         let more_links = arms.len().saturating_sub(self.links.len());
-        { 
+        {
             if self.heads.try_reserve(more_heads).is_err()
                 || self.links.try_reserve(more_links).is_err()
             {
@@ -149,11 +146,8 @@ impl Index {
         style: Style,
         view: &View<'_>,
     ) -> Candidates<'_> {
-        let key = if view.top().is_empty() {
-            Key::Empty
-        } else {
-            Key::token(view.kind(0), view.text(0))
-        };
+        let key =
+            if view.top().is_empty() { Key::Empty } else { Key::token(view.kind(0), view.text(0)) };
         let invisible = key == Key::Group(Delim::Invisible);
         let fixed = if invisible {
             self.invisible.get(usize::from(style.byte())).copied().unwrap_or(0)
@@ -200,7 +194,6 @@ mod tests {
 
     #[test]
     fn colliding_spellings_keep_distinct_ordered_postings() {
-
         let edition = Edition::E2021;
         let body = crate::ok(lex("a b c d e f g h i", edition));
         let def = Def { body: &body, params: None };
@@ -212,9 +205,7 @@ mod tests {
             let slot = crate::ok(usize::try_from(key.hash(style) & 7));
             seen[slot].replace(idx).map(|prev| (prev, idx))
         }));
-        let arm = |first| Arm {
-            style, locs: 0, ops: 0, ops_end: 0, binders: 0, names: 0, first,
-        };
+        let arm = |first| Arm { style, locs: 0, ops: 0, ops_end: 0, binders: 0, names: 0, first };
         let fixed = |at| arm(First::Token(DefTok(index(at))));
         let arms = [fixed(a), arm(First::Any), fixed(b), fixed(a)];
         let mut table = Index::new();

@@ -17,7 +17,10 @@ fn spelled() -> std::string::String {
 
 #[test]
 fn no_source_under_crates_spells_dollar_crate() {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("crates/ holds blaze-scope").to_path_buf();
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates/ holds blaze-scope")
+        .to_path_buf();
     let needle = spelled();
     let mut work: Vec<PathBuf> = std::vec![crates];
     let mut found: Vec<PathBuf> = Vec::new();
@@ -46,5 +49,8 @@ fn no_source_under_crates_spells_dollar_crate() {
         }
     }
     found.sort();
-    assert!(found.is_empty(), "the spelled `$crate` is back (token-mark-2: a `$crate` is a mark): {found:?}");
+    assert!(
+        found.is_empty(),
+        "the spelled `$crate` is back (token-mark-2: a `$crate` is a mark): {found:?}"
+    );
 }

@@ -5,9 +5,9 @@
 //! statements, which the build refused with "`_` (`_ = e` is not built yet)".
 
 use super::{
-    BodyBuf, DROPPED, DROP_IN_PLACE, Expr, ExprId, G_DROP, Global, MAIN, PNode,
-    PortableTys, Stmt, String, Subst, test_adts, TestWorld, UNIT, build_instance, g_lit, g_world, host_g_drop,
-    run_native_with,
+    BodyBuf, DROP_IN_PLACE, DROPPED, Expr, ExprId, G_DROP, Global, MAIN, PNode, PortableTys, Stmt,
+    String, Subst, TestWorld, UNIT, build_instance, g_lit, g_world, host_g_drop, run_native_with,
+    test_adts,
 };
 
 /// Builds `main` (checked against `w`), runs it natively with the glue of `G` and of `(G, G)`,
@@ -39,12 +39,17 @@ fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, g: PNode) -> Result<Vec<i3
         let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
             .unwrap_or_else(|e| panic!("{e}"));
         let mut subst = Subst { args: &[tuple_ty], ground: &mut ground };
-        let tuple_glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
-            .unwrap_or_else(|e| panic!("{e}"));
+        let tuple_glue =
+            crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
+                .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(
             &[(G_DROP, crate::tests::host_address::<extern "C" fn(_) -> _>(host_g_drop))],
-            &[(DROP_IN_PLACE, Some(args), &glue), (DROP_IN_PLACE, Some(tuple_args), &tuple_glue), (MAIN, None, &main)],
+            &[
+                (DROP_IN_PLACE, Some(args), &glue),
+                (DROP_IN_PLACE, Some(tuple_args), &tuple_glue),
+                (MAIN, None, &main),
+            ],
         );
         DROPPED.with(|d| d.borrow().clone())
     };

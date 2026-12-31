@@ -54,7 +54,13 @@ pub trait TypeNames {
     /// `true`; `false` when out of range or the field is unnamed (a tuple field: its name is its
     /// index, which the caller prints without asking). The default: `false`, and
     /// `field_representing_type_name` of a named field is refused naming the ADT.
-    fn field_name(&self, adt: ItemKey, variant: u32, field: u32, out: &mut dyn FnMut(&str)) -> bool {
+    fn field_name(
+        &self,
+        adt: ItemKey,
+        variant: u32,
+        field: u32,
+        out: &mut dyn FnMut(&str),
+    ) -> bool {
         let _ = (adt, variant, field, out);
         false
     }
@@ -81,7 +87,9 @@ impl TypeNameError {
     pub const fn what(&self) -> &'static str {
         match self {
             TypeNameError::NoPath { .. } => "a type's name: an item the names give no path for",
-            TypeNameError::NoName { .. } => "a type's name: an associated type's name the names give no text for",
+            TypeNameError::NoName { .. } => {
+                "a type's name: an associated type's name the names give no text for"
+            }
             TypeNameError::NotGround { what, .. } => what,
             TypeNameError::PastTable { .. } => "a type's name: a type past the ground table",
             TypeNameError::TooLong => "a type's name longer than 1 MiB",
@@ -92,12 +100,20 @@ impl TypeNameError {
 impl fmt::Display for TypeNameError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TypeNameError::NoPath { item } => write!(f, "the name of a type: item {:#x} has no path to print", item.0),
+            TypeNameError::NoPath { item } => {
+                write!(f, "the name of a type: item {:#x} has no path to print", item.0)
+            }
             TypeNameError::NoName { trait_, name } => {
-                write!(f, "the name of a type: associated type name {:#x} of trait {:#x} has no text to print", name.0, trait_.0)
+                write!(
+                    f,
+                    "the name of a type: associated type name {:#x} of trait {:#x} has no text to print",
+                    name.0, trait_.0
+                )
             }
             TypeNameError::NotGround { ty, what } => write!(f, "the name of type {}: {what}", ty.0),
-            TypeNameError::PastTable { ty } => write!(f, "the name of a type: type {} is past the ground table", ty.0),
+            TypeNameError::PastTable { ty } => {
+                write!(f, "the name of a type: type {} is past the ground table", ty.0)
+            }
             TypeNameError::TooLong => write!(f, "the name of a type: longer than {MAX_TEXT} bytes"),
         }
     }
@@ -115,7 +131,11 @@ enum Piece {
 }
 
 /// `ty` (of ground table `tys`) printed as `type_name` prints it.
-pub fn type_name_text(tys: PTys<'_>, ty: PTy, names: &dyn TypeNames) -> Result<String, TypeNameError> {
+pub fn type_name_text(
+    tys: PTys<'_>,
+    ty: PTy,
+    names: &dyn TypeNames,
+) -> Result<String, TypeNameError> {
     let mut out = String::new();
     {
         let mut stack = Vec::new();
@@ -142,7 +162,10 @@ pub fn type_name_text(tys: PTys<'_>, ty: PTy, names: &dyn TypeNames) -> Result<S
                         // Strict descent prevents a malformed cycle from
                         // allocating pending siblings up to the text limit.
                         if matches!(p, Piece::Ty(child) if child.0 >= t.0) {
-                            return Err(TypeNameError::NotGround { ty: t, what: "a child not preceding its parent" });
+                            return Err(TypeNameError::NotGround {
+                                ty: t,
+                                what: "a child not preceding its parent",
+                            });
                         }
                         stack.push(p);
                     }
@@ -157,7 +180,12 @@ pub fn type_name_text(tys: PTys<'_>, ty: PTy, names: &dyn TypeNames) -> Result<S
 }
 
 /// Writes `t`'s leaves straight into `out`, or puts its pieces in `seq` in reading order.
-fn node(tys: PTys<'_>, t: PTy, out: &mut String, seq: &mut Vec<Piece>) -> Result<(), TypeNameError> {
+fn node(
+    tys: PTys<'_>,
+    t: PTy,
+    out: &mut String,
+    seq: &mut Vec<Piece>,
+) -> Result<(), TypeNameError> {
     let past = TypeNameError::PastTable { ty: t };
     let list = |l| tys.list(l).map_err(|_| past);
     let not = |what| Err(TypeNameError::NotGround { ty: t, what });
@@ -307,7 +335,9 @@ fn node(tys: PTys<'_>, t: PTy, out: &mut String, seq: &mut Vec<Piece>) -> Result
                     }
                     seq.push(Piece::Path(item));
                 } else {
-                    return not("a `dyn` type's predicate that is not a trait, a projection or an auto trait");
+                    return not(
+                        "a `dyn` type's predicate that is not a trait, a projection or an auto trait",
+                    );
                 }
             }
             if args == Some(true) {
@@ -329,7 +359,10 @@ fn node(tys: PTys<'_>, t: PTy, out: &mut String, seq: &mut Vec<Piece>) -> Result
                 let v = i128::from_le_bytes((bits << shift).to_le_bytes()) >> shift;
                 write!(out, "{v}").map_err(format_error)?;
             } else if kind == PNode::Char {
-                let invalid = || TypeNameError::NotGround { ty: t, what: "a `char` const argument that is not a char" };
+                let invalid = || TypeNameError::NotGround {
+                    ty: t,
+                    what: "a `char` const argument that is not a char",
+                };
                 let scalar = u32::try_from(bits).map_err(|_| invalid())?;
                 let c = char::from_u32(scalar).ok_or_else(invalid)?;
                 write!(out, "'{}'", c.escape_debug()).map_err(format_error)?;
@@ -345,7 +378,9 @@ fn node(tys: PTys<'_>, t: PTy, out: &mut String, seq: &mut Vec<Piece>) -> Result
         PNode::Future(..) => return not("a body's own async block type (not a ground type)"),
         PNode::Infer => return not("a hole `_` (not a ground type)"),
         PNode::Error => return not("the error type"),
-        PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) => return not("a `dyn` predicate outside its `dyn` type"),
+        PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) => {
+            return not("a `dyn` predicate outside its `dyn` type");
+        }
         // An extern type is named by its path, as an ADT with no arguments.
         PNode::Foreign(item) => seq.push(Piece::Path(item)),
     }

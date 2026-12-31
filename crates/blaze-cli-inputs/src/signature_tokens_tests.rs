@@ -43,5 +43,8 @@ fn a_comment_or_reindent_in_a_head_moves_nothing() {
 
 #[test]
 fn the_edition_is_in_a_piece() {
-    assert_ne!(piece_digest("async fn f()", Edition::E2015), piece_digest("async fn f()", Edition::E2021));
+    assert_ne!(
+        piece_digest("async fn f()", Edition::E2015),
+        piece_digest("async fn f()", Edition::E2021)
+    );
 }

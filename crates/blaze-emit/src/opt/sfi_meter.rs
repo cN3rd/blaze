@@ -1,10 +1,13 @@
 //! Insert instruction charges after SFI lowering and branch relaxation.
 
-use blaze_lir::tenant_cert::SpectrePolicy;
 use alloc::vec::Vec;
+use blaze_lir::tenant_cert::SpectrePolicy;
 use blaze_tier::{TierError, TierName};
 
-use super::{SfiEmitConfig, mfunc::{EncodedMFunc, MBlock, MEncodeError, MOp}};
+use super::{
+    SfiEmitConfig,
+    mfunc::{EncodedMFunc, MBlock, MEncodeError, MOp},
+};
 use crate::{aarch64_spectre::SpectreMitigationMode, enc};
 
 #[derive(Clone, Copy)]
@@ -20,14 +23,28 @@ pub(super) fn validate_config(config: SfiEmitConfig) -> Result<(), TierError> {
         || config.slice_len_reg != 24
         || config.slice_mask_reg != 25
     {
-        return Err(TierError::Refused { tier: TierName::Optimizer, inst: None, what: "instruction metering requires the Tier-1 SFI register ABI" });
+        return Err(TierError::Refused {
+            tier: TierName::Optimizer,
+            inst: None,
+            what: "instruction metering requires the Tier-1 SFI register ABI",
+        });
     }
     match (config.policy, config.spectre_mode) {
-        (SpectrePolicy::Off, SpectreMitigationMode::Uxtw4GiB | SpectreMitigationMode::AndMaskPht | SpectreMitigationMode::CselSlh)
+        (
+            SpectrePolicy::Off,
+            SpectreMitigationMode::Uxtw4GiB
+            | SpectreMitigationMode::AndMaskPht
+            | SpectreMitigationMode::CselSlh,
+        )
         | (SpectrePolicy::Slh | SpectrePolicy::Strict, SpectreMitigationMode::CselSlh) => Ok(()),
-        (SpectrePolicy::Slh | SpectrePolicy::Strict, SpectreMitigationMode::AndMaskPht | SpectreMitigationMode::Uxtw4GiB) => {
-            Err(TierError::Refused { tier: TierName::Optimizer, inst: None, what: "instruction metering requires a supported Tier-1 SFI policy" })
-        }
+        (
+            SpectrePolicy::Slh | SpectrePolicy::Strict,
+            SpectreMitigationMode::AndMaskPht | SpectreMitigationMode::Uxtw4GiB,
+        ) => Err(TierError::Refused {
+            tier: TierName::Optimizer,
+            inst: None,
+            what: "instruction metering requires a supported Tier-1 SFI policy",
+        }),
     }
 }
 
@@ -48,7 +65,13 @@ fn branch_target(word: u32, at: usize, len: usize, width: u32, shift: u32) -> Op
     (target < len).then_some(target)
 }
 
-fn patch_branch(word: u32, from: usize, to: usize, width: u32, shift: u32) -> Result<u32, MEncodeError> {
+fn patch_branch(
+    word: u32,
+    from: usize,
+    to: usize,
+    width: u32,
+    shift: u32,
+) -> Result<u32, MEncodeError> {
     let distance = to.abs_diff(from);
     let limit = 1usize << (width - 1);
     if distance > limit || (distance == limit && to >= from) {
@@ -76,11 +99,19 @@ pub(super) fn insert(
 ) -> Result<(), MEncodeError> {
     let old = encoded.words.as_slice();
     let entry = metering.entry_words;
-    if entry >= old.len() || !encoded.reloc_byte_offs.is_empty() || !encoded.table_adr_word_idxs.is_empty() {
-        return Err(refuse(entry, "metered SFI requires an entry payload and local direct transfers"));
+    if entry >= old.len()
+        || !encoded.reloc_byte_offs.is_empty()
+        || !encoded.table_adr_word_idxs.is_empty()
+    {
+        return Err(refuse(
+            entry,
+            "metered SFI requires an entry payload and local direct transfers",
+        ));
     }
     let bounds = if let Some(block) = metering.bounds_trap {
-        let &offset = encoded.block_word_off.get(block.0 as usize)
+        let &offset = encoded
+            .block_word_off
+            .get(block.0 as usize)
             .ok_or_else(|| refuse(entry, "missing metered SFI bounds trap block"))?;
         let at = offset as usize;
         if at >= old.len() {
@@ -103,7 +134,9 @@ pub(super) fn insert(
                     false
                 } else {
                     let start = if target == 0 { entry } else { target };
-                    *starts.get_mut(start).ok_or_else(|| refuse(at, "missing SFI branch target"))? = true;
+                    *starts
+                        .get_mut(start)
+                        .ok_or_else(|| refuse(at, "missing SFI branch target"))? = true;
                     true
                 }
             } else {
@@ -116,7 +149,8 @@ pub(super) fn insert(
             }
         }
         if let Some(bounds) = bounds {
-            *starts.get_mut(bounds).ok_or_else(|| refuse(bounds, "missing SFI bounds trap"))? = false;
+            *starts.get_mut(bounds).ok_or_else(|| refuse(bounds, "missing SFI bounds trap"))? =
+                false;
         }
 
         // SUBS replaces NZCV. A region must define its own flags before consuming them.
@@ -125,7 +159,8 @@ pub(super) fn insert(
         for (op, &offset) in ops.iter().zip(inst_word_off) {
             if op.reads_flags() || op.writes_flags() {
                 let at = offset as usize;
-                let slot = flags.get_mut(at)
+                let slot = flags
+                    .get_mut(at)
                     .ok_or_else(|| refuse(at, "metered SFI flag access outside function"))?;
                 slot.0 |= op.reads_flags();
                 slot.1 |= op.writes_flags();
@@ -151,13 +186,17 @@ pub(super) fn insert(
         for (at, &word) in old.iter().enumerate() {
             targets.push(words.len());
             if starts.get(at).copied().ok_or_else(|| refuse(at, "missing SFI region marker"))? {
-                let end = starts.iter().enumerate().skip(at + 1)
+                let end = starts
+                    .iter()
+                    .enumerate()
+                    .skip(at + 1)
                     .find_map(|(next, &start)| (start || Some(next) == bounds).then_some(next))
                     .unwrap_or(old.len());
                 let mut cost = end - if at == entry { 0 } else { at };
                 while cost != 0 {
                     let part = cost.min(4095);
-                    let imm = crate::scalar::u32_of(part).ok_or_else(|| refuse(at, "invalid SFI fuel charge"))?;
+                    let imm = crate::scalar::u32_of(part)
+                        .ok_or_else(|| refuse(at, "invalid SFI fuel charge"))?;
                     words.push(enc::subs_imm(fuel, fuel, imm, false));
                     guards.push(words.len());
                     words.push(enc::b_cond(enc::Cond::Lo, 0));
@@ -177,8 +216,10 @@ pub(super) fn insert(
             if let Some((width, shift)) = branch_field(word) {
                 let target = branch_target(word, at, old.len(), width, shift)
                     .ok_or_else(|| refuse(at, "metered SFI branch leaves the function"))?;
-                let &from = payload.get(at).ok_or_else(|| refuse(at, "missing SFI branch payload"))?;
-                let &to = targets.get(target).ok_or_else(|| refuse(at, "missing SFI target offset"))?;
+                let &from =
+                    payload.get(at).ok_or_else(|| refuse(at, "missing SFI branch payload"))?;
+                let &to =
+                    targets.get(target).ok_or_else(|| refuse(at, "missing SFI target offset"))?;
                 let slot = words.get_mut(from).ok_or_else(|| refuse(at, "missing SFI transfer"))?;
                 *slot = patch_branch(word, from, to, width, shift)?;
             }
@@ -189,9 +230,10 @@ pub(super) fn insert(
             if old & 3 != 0 {
                 return Err(refuse(at, "misaligned metered SFI note"));
             }
-            let &word = payload.get(at)
-                .ok_or_else(|| refuse(at, "metered SFI note outside function"))?;
-            crate::scalar::u32_of(word).and_then(|w| w.checked_mul(4))
+            let &word =
+                payload.get(at).ok_or_else(|| refuse(at, "metered SFI note outside function"))?;
+            crate::scalar::u32_of(word)
+                .and_then(|w| w.checked_mul(4))
                 .ok_or_else(|| refuse(at, "metered SFI note offset exceeds 32 bits"))
         };
         for site in encoded.trap_byte_offs.iter_mut() {
@@ -219,7 +261,5 @@ pub(super) fn insert(
 }
 
 fn enc_terminal(word: u32) -> bool {
-    word & 0xFFFF_FC1F == 0xD65F_0000
-        || word & 0xFFE0_001F == 0xD420_0000
-        || word == 0xD63F_0200
+    word & 0xFFFF_FC1F == 0xD65F_0000 || word & 0xFFE0_001F == 0xD420_0000 || word == 0xD63F_0200
 }

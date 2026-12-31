@@ -42,10 +42,20 @@ fn an_item_an_attribute_macro_takes_has_no_text_of_its_own() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &TEXTS);
     let user = names.krate(0);
-    let mut mains = user.tables.texts.values().filter(|(t, _)| t.name == Some("main")).map(|(_, at)| at);
-    let first = mains.next().unwrap_or_else(|| panic!("one `main` text, the expansion's; notes {:?}", names.notes(0)));
-    assert!(mains.next().is_none(), "one `main` text, the expansion's; the macro's input has none; notes {:?}", names.notes(0));
-    assert!(matches!(first, At::Expansion(_)), "the one `main` text is at the expansion: {first:?}");
+    let mut mains =
+        user.tables.texts.values().filter(|(t, _)| t.name == Some("main")).map(|(_, at)| at);
+    let first = mains
+        .next()
+        .unwrap_or_else(|| panic!("one `main` text, the expansion's; notes {:?}", names.notes(0)));
+    assert!(
+        mains.next().is_none(),
+        "one `main` text, the expansion's; the macro's input has none; notes {:?}",
+        names.notes(0)
+    );
+    assert!(
+        matches!(first, At::Expansion(_)),
+        "the one `main` text is at the expansion: {first:?}"
+    );
     // The clean neighbours: the expansion's other item and an item under a built-in attribute
     // keep their texts.
     let named = |n: &str| user.tables.texts.values().filter(|(t, _)| t.name == Some(n)).count();

@@ -14,8 +14,12 @@ const AARCH64_HOSTCALL_LDR_MASK: u32 = 0xFFC0_03FF;
 pub struct Aarch64Blob<'a>(&'a [u32]);
 
 impl<'a> Aarch64Blob<'a> {
-    pub fn new(words: &'a [u32]) -> Self { Self(words) }
-    pub fn words(self) -> &'a [u32] { self.0 }
+    pub fn new(words: &'a [u32]) -> Self {
+        Self(words)
+    }
+    pub fn words(self) -> &'a [u32] {
+        self.0
+    }
 }
 #[cfg(unix)]
 use rustix::mm::{self, MapFlags, MprotectFlags, ProtFlags};
@@ -27,7 +31,13 @@ use crate::sys::{SysError, flush_exec_icache, page};
 pub struct Executable {
     at: NonNull<u8>,
     code_pages: usize,
-    #[cfg_attr(windows, expect(dead_code, reason = "Windows VirtualFree(MEM_RELEASE) frees the whole reservation by base pointer"))]
+    #[cfg_attr(
+        windows,
+        expect(
+            dead_code,
+            reason = "Windows VirtualFree(MEM_RELEASE) frees the whole reservation by base pointer"
+        )
+    )]
     len: usize,
     data: usize,
 }
@@ -48,7 +58,13 @@ impl Drop for Executable {
         #[cfg(windows)]
         // SAFETY: Release takes the original reservation base. Drop owns it
         // exclusively and callers of as_fn must have finished executing it.
-        let _ = unsafe { windows_sys::Win32::System::Memory::VirtualFree(self.at.as_ptr().cast(), 0, windows_sys::Win32::System::Memory::MEM_RELEASE) };
+        let _ = unsafe {
+            windows_sys::Win32::System::Memory::VirtualFree(
+                self.at.as_ptr().cast(),
+                0,
+                windows_sys::Win32::System::Memory::MEM_RELEASE,
+            )
+        };
     }
 }
 
@@ -75,7 +91,8 @@ impl Executable {
             len: data_len,
         };
         let code_pages = code_len.max(1).checked_next_multiple_of(pg).ok_or(invalid)?;
-        let len = data_len.checked_next_multiple_of(pg)
+        let len = data_len
+            .checked_next_multiple_of(pg)
             .and_then(|data_pages| code_pages.checked_add(data_pages))
             .filter(|&total| total <= isize::MAX.cast_unsigned())
             .ok_or(invalid)?;
@@ -91,16 +108,38 @@ impl Executable {
                 )
             }
             .map_err(|e| SysError { call: "mmap", errno: e.raw_os_error(), at: 0, len })
-            .and_then(|ptr| NonNull::new(ptr.cast()).ok_or(SysError {
-                call: "mmap", errno: rustix::io::Errno::NOMEM.raw_os_error(), at: 0, len,
-            }))?
+            .and_then(|ptr| {
+                NonNull::new(ptr.cast()).ok_or(SysError {
+                    call: "mmap",
+                    errno: rustix::io::Errno::NOMEM.raw_os_error(),
+                    at: 0,
+                    len,
+                })
+            })?
         };
         #[cfg(windows)]
         let at = {
-            use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_RESERVE, MEM_COMMIT, PAGE_READWRITE};
+            use windows_sys::Win32::System::Memory::{
+                MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
+            };
             // SAFETY: null base allocates a fresh committed RW reservation owned exclusively by `exec`.
-            NonNull::new(unsafe { VirtualAlloc(core::ptr::null_mut(), len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }.cast::<u8>())
-                .ok_or_else(|| SysError { call: "VirtualAlloc", errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0), at: 0, len })?
+            NonNull::new(
+                unsafe {
+                    VirtualAlloc(
+                        core::ptr::null_mut(),
+                        len,
+                        MEM_RESERVE | MEM_COMMIT,
+                        PAGE_READWRITE,
+                    )
+                }
+                .cast::<u8>(),
+            )
+            .ok_or_else(|| SysError {
+                call: "VirtualAlloc",
+                errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
+                at: 0,
+                len,
+            })?
         };
         let exec = Executable { at, code_pages, len, data: data_len };
         // SAFETY: `at..at + len` is freshly mapped RW and exclusively owned by `exec`;
@@ -116,7 +155,14 @@ impl Executable {
         // SAFETY: code pages are no longer mutated after `write` returns; transitioning RW -> RX
         // maintains W^X.
         #[cfg(unix)]
-        unsafe { mm::mprotect(exec.at.as_ptr().cast(), code_pages, MprotectFlags::READ | MprotectFlags::EXEC) }.map_err(|e| SysError {
+        unsafe {
+            mm::mprotect(
+                exec.at.as_ptr().cast(),
+                code_pages,
+                MprotectFlags::READ | MprotectFlags::EXEC,
+            )
+        }
+        .map_err(|e| SysError {
             call: "mprotect",
             errno: e.raw_os_error(),
             at: exec.at.addr().get(),
@@ -128,7 +174,15 @@ impl Executable {
         {
             let mut old = 0;
             // SAFETY: the code prefix belongs exclusively to this reservation.
-            if unsafe { windows_sys::Win32::System::Memory::VirtualProtect(exec.at.as_ptr().cast(), code_pages, windows_sys::Win32::System::Memory::PAGE_EXECUTE_READ, &mut old) } == 0 {
+            if unsafe {
+                windows_sys::Win32::System::Memory::VirtualProtect(
+                    exec.at.as_ptr().cast(),
+                    code_pages,
+                    windows_sys::Win32::System::Memory::PAGE_EXECUTE_READ,
+                    &mut old,
+                )
+            } == 0
+            {
                 return Err(SysError {
                     call: "VirtualProtect",
                     errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
@@ -193,10 +247,14 @@ impl Executable {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum InProcessExecOutcome {
-    Returned { remaining_fuel: i64 },
+    Returned {
+        remaining_fuel: i64,
+    },
     Unwound,
     FuelExhausted,
-    HostcallOutOfBounds { index: u16 },
+    HostcallOutOfBounds {
+        index: u16,
+    },
     UnsupportedArch,
     MapFailed(SysError),
     /// The entry is not one of the shapes supported on the host's stack.
@@ -209,10 +267,7 @@ const HOSTCALL_TABLE_LEN: usize = 64;
 
 /// Run a stackless, hostcall-free unit entry on AArch64. Other entries use the
 /// isolated launcher.
-pub fn execute_aarch64_unit(
-    verified: Aarch64Blob<'_>,
-    fuel_budget: i64,
-) -> InProcessExecOutcome {
+pub fn execute_aarch64_unit(verified: Aarch64Blob<'_>, fuel_budget: i64) -> InProcessExecOutcome {
     for &word in verified.words() {
         if word & AARCH64_HOSTCALL_LDR_MASK == AARCH64_HOSTCALL_LDR_BITS {
             let Ok(index) = u16::try_from((word >> 10) & 0x0fff) else {
@@ -325,20 +380,28 @@ mod host_unit {
 
         let Ok(layout) = core::alloc::Layout::from_size_align(SLICE_LEN, SLICE_LEN) else {
             return InProcessExecOutcome::MapFailed(SysError {
-                call: "SFI tenant layout", errno: rustix::io::Errno::INVAL.raw_os_error().into(), at: 0, len: SLICE_LEN,
+                call: "SFI tenant layout",
+                errno: rustix::io::Errno::INVAL.raw_os_error().into(),
+                at: 0,
+                len: SLICE_LEN,
             });
         };
         // SAFETY: layout has nonzero size and valid alignment. The allocation remains live
         // through the entry call and is reclaimed below with the same layout.
-        let Some(slice) = core::ptr::NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) }) else {
+        let Some(slice) = core::ptr::NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) })
+        else {
             return InProcessExecOutcome::MapFailed(SysError {
-                call: "allocate SFI tenant slice", errno: 0, at: 0, len: SLICE_LEN,
+                call: "allocate SFI tenant slice",
+                errno: 0,
+                at: 0,
+                len: SLICE_LEN,
             });
         };
         extern "C-unwind" fn refused_hostcall() {
             crate::observe::abort_process()
         }
-        let hostcalls: [extern "C-unwind" fn(); HOSTCALL_TABLE_LEN] = [refused_hostcall; HOSTCALL_TABLE_LEN];
+        let hostcalls: [extern "C-unwind" fn(); HOSTCALL_TABLE_LEN] =
+            [refused_hostcall; HOSTCALL_TABLE_LEN];
 
         // SAFETY: HostStackUnit admits only NOP/RET or the exact verified fuel loop.
         // The loop only writes x27 and NZCV and reaches RET after a bounded number
@@ -426,7 +489,9 @@ mod tests {
     fn executable_rejects_unrepresentable_layouts_before_writing() {
         let half = 1usize << (usize::BITS - 1);
         for (code, data) in [(usize::MAX, 1), (1, usize::MAX), (half, half), (1, half)] {
-            let Err(error) = Executable::written(code, data, |_, _| panic!("invalid layout reached writer")) else {
+            let Err(error) =
+                Executable::written(code, data, |_, _| panic!("invalid layout reached writer"))
+            else {
                 panic!("accepted invalid executable layout");
             };
             assert_eq!(error.call, "executable layout");

@@ -3,8 +3,8 @@
 //! between blocks are passed over; a broken certificate block is an error that names its
 //! offset, never skipped.
 
-use core::{alloc::Allocator, fmt};
 use base64::Engine as _;
+use core::{alloc::Allocator, fmt};
 
 use super::{MOST_DER, Over, Roots};
 
@@ -50,7 +50,11 @@ fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 
 /// Adds each certificate of `text` to `out`; how many blocks it held (a root already held is
 /// counted, not added twice). `scratch` holds one block's symbols and bytes at a time.
-pub(crate) fn certificates<A: Allocator, S: Allocator>(text: &[u8], out: &mut Roots<A>, scratch: S) -> Result<u32, PemError> {
+pub(crate) fn certificates<A: Allocator, S: Allocator>(
+    text: &[u8],
+    out: &mut Roots<A>,
+    scratch: S,
+) -> Result<u32, PemError> {
     // The base64 of MOST_DER bytes, padded.
     const MOST_SYMBOLS: usize = crate::chunks_for(MOST_DER, 3) * 4;
     let mut symbols: Vec<u8, &S> = Vec::new_in(&scratch);
@@ -75,11 +79,13 @@ pub(crate) fn certificates<A: Allocator, S: Allocator>(text: &[u8], out: &mut Ro
             }
             symbols.push(byte);
         }
-        let len = base64::engine::general_purpose::STANDARD.decode_slice(&symbols, &mut der)
+        let len = base64::engine::general_purpose::STANDARD
+            .decode_slice(&symbols, &mut der)
             .map_err(|e| PemError { at: begin, why: PemWhy::Base64(e) })?;
         let bytes = der.get(..len).ok_or(PemError { at: begin, why: PemWhy::TooLong })?;
         out.add(bytes).map_err(|over| PemError { at: begin, why: PemWhy::Over(over) })?;
-        found = found.checked_add(1).ok_or(PemError { at: begin, why: PemWhy::Over(Over::Roots) })?;
+        found =
+            found.checked_add(1).ok_or(PemError { at: begin, why: PemWhy::Over(Over::Roots) })?;
         at = end + END.len();
     }
     Ok(found)

@@ -19,8 +19,8 @@
 //! Source file outlines use byte ranges.
 //! This path is for a record that has no text.
 
-use blaze_ids::ContentId;
 use alloc::vec::Vec;
+use blaze_ids::ContentId;
 use blaze_tokens::{TokenRange, Tokens};
 use parser::{
     Step,
@@ -63,7 +63,9 @@ impl TokenOutline {
 
     /// Every entry's outer attributes, each entry's together ([`TokenEntry::attrs`]).
     pub fn attrs(&self, entry: &TokenEntry) -> &[TokenRange] {
-        let (Ok(start), Ok(end)) = (usize::try_from(entry.attrs.start), usize::try_from(entry.attrs.end)) else {
+        let (Ok(start), Ok(end)) =
+            (usize::try_from(entry.attrs.start), usize::try_from(entry.attrs.end))
+        else {
             return &[];
         };
         self.attrs.get(start..end).unwrap_or_default()
@@ -99,7 +101,10 @@ impl core::fmt::Display for TokenOutlineRefused {
                 "a token outline of {tokens} tokens from token {offset}: a view that does not reach its record's end"
             ),
             TokenOutlineRefused::Steps { read, tokens } => {
-                write!(f, "incomplete token outline or unbalanced nodes after {read} of {tokens} tokens")
+                write!(
+                    f,
+                    "incomplete token outline or unbalanced nodes after {read} of {tokens} tokens"
+                )
             }
         }
     }
@@ -129,11 +134,17 @@ pub fn outline_token_record(
     let input = tokens
         .parser_tokens()
         .ok_or(TokenOutlineRefused::NotWhole { offset: tokens.offset(), tokens: count })?;
-    let words = tokens.words(TokenRange::new(0, count))
+    let words = tokens
+        .words(TokenRange::new(0, count))
         .map_err(|range| TokenOutlineRefused::Steps { read: range.start, tokens: count })?;
     let mut adapted = alloc::vec::Vec::<u32>::new();
     let input = crate::syntax::metatype_tokens(
-        input, words, true, parser::Extensions::NONE, false, &mut adapted,
+        input,
+        words,
+        true,
+        parser::Extensions::NONE,
+        false,
+        &mut adapted,
     );
     let output = TopEntryPoint::SourceFile.parse(input.with_verification(verification));
     let mut out = TokenOutline {
@@ -155,12 +166,17 @@ pub fn outline_token_record(
                 let parent = open.last().copied();
                 let entry = match parent.is_some_and(|p| p.list) && !is_error_entry(kind) {
                     true => {
-                        let Ok(index) = u32::try_from(out.entries.len()) else { return Err(refused) };
+                        let Ok(index) = u32::try_from(out.entries.len()) else {
+                            return Err(refused);
+                        };
                         let Ok(attrs) = u32::try_from(out.attrs.len()) else { return Err(refused) };
                         out.entries.push(TokenEntry {
                             kind,
                             // An entry's direct parent is the source file or its owner's list.
-                            parent: open.len().checked_sub(2).and_then(|i| open.get(i).and_then(|node| node.entry)),
+                            parent: open
+                                .len()
+                                .checked_sub(2)
+                                .and_then(|i| open.get(i).and_then(|node| node.entry)),
                             end: index.checked_add(1).ok_or(refused)?,
                             extent: TokenRange::new(at, at),
                             attrs: TokenRange::new(attrs, attrs),
@@ -178,7 +194,10 @@ pub fn outline_token_record(
             }
             Step::Exit => 1,
             Step::Token { n_input_tokens, .. } => {
-                at = at.checked_add(u32::from(n_input_tokens)).filter(|&n| n <= count).ok_or(refused)?;
+                at = at
+                    .checked_add(u32::from(n_input_tokens))
+                    .filter(|&n| n <= count)
+                    .ok_or(refused)?;
                 0
             }
             // One record token ends one field in `x.0. y` and two in `x.0.1`.
@@ -226,14 +245,17 @@ pub fn outline_token_record(
     for entry in out.entries.iter_mut() {
         let digest = tokens.digest(entry.extent);
         entry.digest = blaze_ids::Hasher::new("blaze ZIR token outline 1")
-            .part(&[u8::from(verification.is_enabled())]).id(&digest).finish();
+            .part(&[u8::from(verification.is_enabled())])
+            .id(&digest)
+            .finish();
     }
     Ok(out)
 }
 
 #[cfg(test)]
 #[test]
-fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> Result<(), alloc::string::String> {
+fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents()
+-> Result<(), alloc::string::String> {
     use blaze_expand::{OriginMaps, TokenOrigin, Transparency, lex, token_record};
 
     for text in [
@@ -249,7 +271,8 @@ fn split_fields_and_metatypes_preserve_following_siblings_and_item_extents() -> 
             origins.resize(stream.len(), TokenOrigin::Made(Transparency::Transparent));
             let record = token_record(&stream, &origins, &OriginMaps::NONE)
                 .map_err(|err| std::format!("fixture token record: {err:?}"))?;
-            let tokens = Tokens::open(&record).map_err(|err| std::format!("record opens: {err:?}"))?;
+            let tokens =
+                Tokens::open(&record).map_err(|err| std::format!("record opens: {err:?}"))?;
             let outline = outline_token_record(tokens, crate::detect_verification_enabled(text))
                 .map_err(|err| std::format!("balanced item events: {err:?}"))?;
             assert!(outline.errors().is_empty(), "{text}");

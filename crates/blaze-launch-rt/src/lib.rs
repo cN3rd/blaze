@@ -98,10 +98,13 @@ pub mod exec;
 #[cfg(unix)]
 pub mod fault;
 pub mod hot_blob;
+pub mod jit_debug;
+pub mod jit_telemetry;
 #[cfg(unix)]
 pub(crate) mod libc_interpose;
 pub mod native_lib;
 pub mod observe;
+pub mod perf_map;
 #[cfg(unix)]
 pub mod poll;
 #[cfg(unix)]
@@ -114,6 +117,7 @@ pub mod shm_jit_ring;
 #[cfg(unix)]
 pub mod signals;
 pub mod stub_wait;
+pub mod symbolize;
 pub mod symbols;
 pub mod sys;
 pub mod table;
@@ -123,10 +127,6 @@ pub mod threads;
 pub mod tier0_dispatch;
 #[cfg(unix)]
 pub mod tls;
-pub mod jit_debug;
-pub mod jit_telemetry;
-pub mod perf_map;
-pub mod symbolize;
 pub mod unwind;
 pub mod unwind_reg;
 #[cfg(unix)]
@@ -136,21 +136,21 @@ pub mod waits;
 pub mod zygote;
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod poll_tests;
+#[cfg(test)]
+mod tests;
 #[cfg(all(test, unix))]
 mod unwind_pairs_tests;
 
 pub use drive::{Config, Driver, EditError, Error, Place, REACH, Records};
+#[cfg(unix)]
+pub use embed::HostResolver;
 pub use embed::{
     DEFAULT_EMBED_AREA_BYTES, DEFAULT_EMBED_DATA_BYTES, DEFAULT_EMBED_SLOTS, EmbedError, EmbedOpts,
     EmbeddedRuntime, LoadedBundle, MAX_CALL_I64_ARGS, NoExternalResolver, OutsideResolver,
-    RecordStore, ReloadItem, ReloadMode, ReloadPayload, ReloadReport,
-    SliceResolver, StoreReadError, SymbolHandle,
+    RecordStore, ReloadItem, ReloadMode, ReloadPayload, ReloadReport, SliceResolver,
+    StoreReadError, SymbolHandle,
 };
-#[cfg(unix)]
-pub use embed::HostResolver;
 #[cfg(unix)]
 pub use records::Loaded;
 pub use shm_jit_ring::{

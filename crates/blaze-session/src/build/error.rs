@@ -3,9 +3,9 @@
 use core::fmt;
 
 use blaze_export::ExportError;
-use std::string::String as CapString;
-use std::boxed::Box;
 use blaze_typeck::ItemKey;
+use std::boxed::Box;
+use std::string::String as CapString;
 
 use crate::run_ids::NotRunnable;
 use crate::{CliError, run_names};
@@ -363,10 +363,9 @@ impl fmt::Display for ExportCliError {
                 "blaze build: JIT bundle: preparing {}: {why}",
                 const_hex::display(symbol),
             ),
-            ExportCliError::BundleImage(why) => write!(
-                f,
-                "blaze build: JIT bundle: building BZEX01: {why}",
-            ),
+            ExportCliError::BundleImage(why) => {
+                write!(f, "blaze build: JIT bundle: building BZEX01: {why}",)
+            }
             ExportCliError::LauncherBeside(why) => {
                 write!(f, "blaze build: jit launcher: {why} (engine_export.rs)")
             }
@@ -439,13 +438,10 @@ impl fmt::Debug for ErrorText {
 }
 
 pub(super) fn owned_str(text: &str) -> ErrorText {
-
     ErrorText(str::to_owned(text))
 }
 
-pub(crate) fn owned_fmt(
-    args: fmt::Arguments<'_>,
-) -> ErrorText {
+pub(crate) fn owned_fmt(args: fmt::Arguments<'_>) -> ErrorText {
     ErrorText::format(args)
 }
 
@@ -453,9 +449,7 @@ pub(super) fn box_err(error: ExportCliError) -> CliError {
     CliError::Export(Box::new(error))
 }
 
-pub(super) fn export_err_string(
-    why: fmt::Arguments<'_>,
-) -> String {
+pub(super) fn export_err_string(why: fmt::Arguments<'_>) -> String {
     use core::fmt::Write as _;
     let mut s = String::new();
     if s.write_fmt(why).is_err() {

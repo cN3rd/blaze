@@ -8,7 +8,8 @@ use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-clo-04-generic-fn/src/prelude.rs");
+const PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-clo-04-generic-fn/src/prelude.rs");
 const HEADER: &str = r#"#![feature(no_core, lang_items, intrinsics, macro_derive, rustc_attrs, unboxed_closures)]
 #![no_core]
 #![no_main]
@@ -23,8 +24,14 @@ fn check(source: &str, cases: &[(&str, &[&str])]) {
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
     let tc = Toolchain::none();
-    let new = NewFront { package: "inherent", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).must("fixture texts");
+    let new = NewFront {
+        package: "inherent",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .must("fixture texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("fixture crates");
     let crates = inputs.crates();
@@ -33,12 +40,21 @@ fn check(source: &str, cases: &[(&str, &[&str])]) {
     let mut world = ProjectWorld::new(&names, &frame, &files).must("front2");
     let bodies = world.bodies();
     for &(name, expected) in cases {
-        let body = bodies.iter().find_map(|&(body, _)| match body {
-            BodyRef::Free(key) if names.item_text(key)?.name == Some(name) => Some(body),
-            BodyRef::Free(_) | BodyRef::Member { .. } => None,
-        }).unwrap_or_else(|| panic!("missing fixture function `{name}`"));
+        let body = bodies
+            .iter()
+            .find_map(|&(body, _)| match body {
+                BodyRef::Free(key) if names.item_text(key)?.name == Some(name) => Some(body),
+                BodyRef::Free(_) | BodyRef::Member { .. } => None,
+            })
+            .unwrap_or_else(|| panic!("missing fixture function `{name}`"));
         let verdict = world.check(body);
-        assert!(verdict.reads.is_some() && verdict.gaps.is_empty() && verdict.refused.is_none() && verdict.undecided.is_empty(), "{name}: {verdict:?}");
+        assert!(
+            verdict.reads.is_some()
+                && verdict.gaps.is_empty()
+                && verdict.refused.is_none()
+                && verdict.undecided.is_empty(),
+            "{name}: {verdict:?}"
+        );
         let codes: Vec<_> = verdict.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes.as_slice(), expected, "{name}: {verdict:?}");
     }
@@ -116,6 +132,9 @@ fn trait_zero() -> bool { <primitives::Bloom as WithZero>::ZERO }
 struct Unformatted;
 fn without_formatter(value: Unformatted) { let _ = format_args!("{:#x}", value); }
 "#;
-    check(SOURCE, &[("zero", &[]), ("trait_zero", &[]), ("without_formatter", &["E0277"]), ("hex_zero", &[])]);
+    check(
+        SOURCE,
+        &[("zero", &[]), ("trait_zero", &[]), ("without_formatter", &["E0277"]), ("hex_zero", &[])],
+    );
     println!("zero: clean, trait_zero: clean, without_formatter: E0277, hex_zero: clean");
 }

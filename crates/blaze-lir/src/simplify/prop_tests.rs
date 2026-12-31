@@ -5,7 +5,6 @@
 //! fold (`Plant::FoldSubAsAdd`) as the control, are the soundness harness's
 //! (src/simplify/sound_tests.rs, over `crate::random::pass_input`).
 
-
 use super::{dead, must_ok, propagate};
 use crate::{
     View,
@@ -23,10 +22,7 @@ use crate::{
 const FUEL: u64 = 100_000;
 
 /// A one-block function of `ty` with no parameters returning what `body` makes.
-fn one_block(
-    ty: Ty,
-    body: impl FnOnce(&mut Builder<Full>) -> Value,
-) -> Func {
+fn one_block(ty: Ty, body: impl FnOnce(&mut Builder<Full>) -> Value) -> Func {
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(ty)]);
     b.set_signature(sig);
@@ -62,9 +58,7 @@ fn a_sub_of_constants_folds_to_the_evaluators_value() {
         let (five, seven) = (b.iconst(Ty::I8, 5), b.iconst(Ty::I8, 7));
         b.binary(Op::Sub, Flags::NONE, five, seven)
     });
-    let out = must_ok(dead(
-        must_ok(propagate(func.view())).view(),
-    ));
+    let out = must_ok(dead(must_ok(propagate(func.view())).view()));
     assert_eq!(ops(out.view()), [Op::Iconst, Op::Return], "{}", print(out.view()));
     let ran = must_ok(run_in(out.view(), &[], FUEL));
     assert_eq!(returned_int(&ran), 254);
@@ -85,10 +79,7 @@ fn propagation_rejects_missing_arguments_even_on_an_untaken_edge() {
     let param = b.param(Ty::I32);
     b.ret(&[param]);
     let invalid = must_ok(b.finish_unverified());
-    assert!(matches!(
-        propagate(invalid.view()),
-        Err(super::SimplifyError::Verify(_))
-    ));
+    assert!(matches!(propagate(invalid.view()), Err(super::SimplifyError::Verify(_))));
 }
 
 #[test]
@@ -128,9 +119,7 @@ fn a_division_by_zero_stays_and_traps() {
         let (seven, zero) = (b.iconst(Ty::I32, 7), b.iconst(Ty::I32, 0));
         b.binary(Op::Udiv, Flags::NONE, seven, zero)
     });
-    let out = must_ok(dead(
-        must_ok(propagate(func.view())).view(),
-    ));
+    let out = must_ok(dead(must_ok(propagate(func.view())).view()));
     assert!(ops(out.view()).contains(&Op::Udiv), "{}", print(out.view()));
     let ran = must_ok(run_in(out.view(), &[], FUEL));
     assert_eq!(ran, Outcome::Trapped(Trap::DivByZero));
@@ -200,9 +189,7 @@ fn an_invariant_loop_parameter_is_a_copy() {
     let sum = b.binary(Op::Add, Flags::NONE, i, inv);
     b.ret(&[sum]);
     let func = must_ok(b.finish_checked());
-    let out = must_ok(dead(
-        must_ok(propagate(func.view())).view(),
-    ));
+    let out = must_ok(dead(must_ok(propagate(func.view())).view()));
     let params = ops(out.view()).iter().filter(|&&op| op == Op::Param).count();
     assert_eq!(params, 2, "{}", print(out.view()));
     let args = [Val::Int(40)];
@@ -242,9 +229,7 @@ fn a_stands_relay_chain_folds_dependent_instructions() {
     let plus_one = b.binary(Op::Add, Flags::NONE, sel, k);
     b.ret(&[plus_one]);
     let func = must_ok(b.finish_checked());
-    let out = must_ok(dead(
-        must_ok(propagate(func.view())).view(),
-    ));
+    let out = must_ok(dead(must_ok(propagate(func.view())).view()));
     assert_eq!(
         ops(out.view()),
         [Op::Param, Op::Br, Op::Jump, Op::Jump, Op::Iconst, Op::Return],
@@ -293,9 +278,7 @@ fn a_long_constant_chain_folds_completely() {
         }
         acc
     });
-    let out = must_ok(dead(
-        must_ok(propagate(func.view())).view(),
-    ));
+    let out = must_ok(dead(must_ok(propagate(func.view())).view()));
     assert_eq!(ops(out.view()), [Op::Iconst, Op::Return], "{}", print(out.view()));
     let ran = must_ok(run_in(out.view(), &[], FUEL));
     assert_eq!(returned_int(&ran), 512);
@@ -410,9 +393,7 @@ fn xor_range_ule_and_inverted_uge_false_branch_with_zext_fold_eq_zero() {
     b.ret(&[miss_v]);
 
     let func = must_ok(b.finish_checked());
-    let cleaned = must_ok(dead(
-        must_ok(propagate(func.view())).view(),
-    ));
+    let cleaned = must_ok(dead(must_ok(propagate(func.view())).view()));
     must_ok(verify(cleaned.view()));
     assert!(!ops(cleaned.view()).contains(&Op::Select), "{}", print(cleaned.view()));
     assert_eq!(
@@ -540,9 +521,7 @@ fn xor_range_bit_below_bound_does_not_fold_eq_zero() {
     b.ret(&[mret]);
 
     let func = must_ok(b.finish_checked());
-    let cleaned = must_ok(dead(
-        must_ok(propagate(func.view())).view(),
-    ));
+    let cleaned = must_ok(dead(must_ok(propagate(func.view())).view()));
     must_ok(verify(cleaned.view()));
 
     // `a == 0` must NOT fold: both `icmp`s and the `select` stay intact.
@@ -555,11 +534,9 @@ fn xor_range_bit_below_bound_does_not_fold_eq_zero() {
     assert!(ops(cleaned.view()).contains(&Op::Select), "{}", print(cleaned.view()));
 
     // On `(a = 0, y = 0)`: `(0 ^ 0x200000) < 0x400000` is true AND `a == 0` is true -> returns 111.
-    let ran_zero =
-        must_ok(run_in(cleaned.view(), &[Val::Int(0), Val::Int(0)], FUEL));
+    let ran_zero = must_ok(run_in(cleaned.view(), &[Val::Int(0), Val::Int(0)], FUEL));
     assert_eq!(returned_int(&ran_zero), 111);
-    let ran_nz =
-        must_ok(run_in(cleaned.view(), &[Val::Int(1), Val::Int(0)], FUEL));
+    let ran_nz = must_ok(run_in(cleaned.view(), &[Val::Int(1), Val::Int(0)], FUEL));
     assert_eq!(returned_int(&ran_nz), 222);
 }
 
@@ -603,9 +580,7 @@ fn xor_range_two_pred_merge_with_zero_edge_does_not_fold_param_eq_zero() {
     b.ret(&[p]);
 
     let func = must_ok(b.finish_checked());
-    let cleaned = must_ok(dead(
-        must_ok(propagate(func.view())).view(),
-    ));
+    let cleaned = must_ok(dead(must_ok(propagate(func.view())).view()));
     must_ok(verify(cleaned.view()));
 
     // Both `icmp`s and both `br`s must remain since `fallback` passes `0`.
@@ -623,14 +598,9 @@ fn xor_range_two_pred_merge_with_zero_edge_does_not_fold_param_eq_zero() {
     );
 
     // Fallback edge passes 0 -> returns 55; XOR-range hit passes 0x40_0010 -> returns 0x40_0010.
-    let via_zero =
-        must_ok(run_in(cleaned.view(), &[Val::Int(0), Val::Int(0)], FUEL));
+    let via_zero = must_ok(run_in(cleaned.view(), &[Val::Int(0), Val::Int(0)], FUEL));
     assert_eq!(returned_int(&via_zero), 55);
-    let via_hit = must_ok(run_in(
-        cleaned.view(),
-        &[Val::Int(0x40_0010), Val::Int(0)],
-        FUEL,
-    ));
+    let via_hit = must_ok(run_in(cleaned.view(), &[Val::Int(0x40_0010), Val::Int(0)], FUEL));
     assert_eq!(returned_int(&via_hit), 0x40_0010);
 }
 

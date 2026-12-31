@@ -148,7 +148,14 @@ fn emit_mem_scaled_disp(buf: &mut impl ByteSink, reg: XReg, base: XReg, disp: i3
 
 /// Emits ModRM + SIB + displacement for `[base + idx*(1<<scale_log2) + disp]`.
 /// `idx` MUST NOT be `RSP` (4).
-fn emit_mem_sib(buf: &mut impl ByteSink, reg: XReg, base: XReg, idx: XReg, scale_log2: u8, disp: i32) {
+fn emit_mem_sib(
+    buf: &mut impl ByteSink,
+    reg: XReg,
+    base: XReg,
+    idx: XReg,
+    scale_log2: u8,
+    disp: i32,
+) {
     assert_ne!(idx, RSP, "RSP cannot be SIB index register");
     assert!(scale_log2 < 4, "SIB scale exponent outside 0..4");
     let b_lo = base & 7;
@@ -527,12 +534,7 @@ pub enum FpControlMem {
     LoadX87Control,
 }
 
-pub fn fp_control_mem(
-    buf: &mut impl ByteSink,
-    op: FpControlMem,
-    base: XReg,
-    disp: i32,
-) {
+pub fn fp_control_mem(buf: &mut impl ByteSink, op: FpControlMem, base: XReg, disp: i32) {
     let (opcode, extension): (&[u8], u8) = match op {
         FpControlMem::StoreMxcsr => (&[0x0f, 0xae], 3),
         FpControlMem::LoadMxcsr => (&[0x0f, 0xae], 2),
@@ -770,7 +772,13 @@ fn cvts2si(buf: &mut impl ByteSink, double: bool, w64: bool, dst_gpr: XReg, src_
 pub fn rounds(buf: &mut impl ByteSink, double: bool, dst: XReg, src: XReg, imm8: u8) {
     buf.push(0x66);
     emit_rex(buf, false, dst, 0, src);
-    buf.extend_from_slice(&[0x0f, 0x3a, if double { 0x0b } else { 0x0a }, modrm(3, dst, src), imm8]);
+    buf.extend_from_slice(&[
+        0x0f,
+        0x3a,
+        if double { 0x0b } else { 0x0a },
+        modrm(3, dst, src),
+        imm8,
+    ]);
 }
 
 pub fn ucomis(buf: &mut impl ByteSink, double: bool, a: XReg, b: XReg) {
@@ -1576,7 +1584,12 @@ pub fn rdtscp(buf: &mut impl ByteSink) {
 }
 
 /// RDRAND (0F C7 /6) or RDSEED (0F C7 /7), register form only.
-pub fn random_gpr(buf: &mut impl ByteSink, seed: bool, dst: XReg, bits: u32) -> Result<(), &'static str> {
+pub fn random_gpr(
+    buf: &mut impl ByteSink,
+    seed: bool,
+    dst: XReg,
+    bits: u32,
+) -> Result<(), &'static str> {
     if !matches!(bits, 16 | 32 | 64) {
         return Err("rdrand/rdseed requires a 16-, 32- or 64-bit general register");
     }
@@ -1599,14 +1612,21 @@ pub fn pause(buf: &mut impl ByteSink) {
 }
 
 /// Exact `mov dst, imm` that NEVER substitutes `xor` (preserving flags in inline `asm!`).
-pub fn mov_imm_exact(buf: &mut impl ByteSink, w64: bool, dst: XReg, val: i128) -> Result<(), &'static str> {
+pub fn mov_imm_exact(
+    buf: &mut impl ByteSink,
+    w64: bool,
+    dst: XReg,
+    val: i128,
+) -> Result<(), &'static str> {
     if !w64 {
         let v32 = if let Ok(u) = u32::try_from(val) {
             u
         } else if let Ok(s) = i32::try_from(val) {
             u32::from_le_bytes(s.to_le_bytes())
         } else {
-            return Err("a 32-bit `mov` immediate outside 32-bit range in an x86-64 `asm!` template");
+            return Err(
+                "a 32-bit `mov` immediate outside 32-bit range in an x86-64 `asm!` template",
+            );
         };
         emit_rex(buf, false, 0, 0, dst);
         buf.push(0xb8 | (dst & 7));
@@ -1664,13 +1684,13 @@ pub fn movups_store(buf: &mut impl ByteSink, src: XReg, base: XReg, disp: i32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cc, R8, R10, R11, RAX, RBP, RCX, RDI, RDX, RSI, RSP, adc_ri, adc_rm, adc_rr, alu_rr_sized, bsf, bsr, crc32_rr,
-        cvts2si,
-        cvtsd2ss, cvtsi2s, cvtss2sd, cvtts2si, fp_bitwise, jcc_rel8, load_sib_disp, lock_cmpxchg, lock_xadd,
-        mov_fs_zero, movsxd_sib, prefetcht0, rounds, sbb_rm, sbb_rr, shld_cl, shld_ri, shrd_cl, shrd_ri, sqrts,
-        vfmadd231pd_xmm, vfmadd231pd_ymm, vfmadd231ps_xmm, vfmadd231ps_ymm, vpabsb_xmm, vphaddd_xmm, vpmaddubsw_xmm,
-        vpmaddwd_xmm, vpmaddwd_ymm, vpmaxsd, vpmaxud, vpminsd, vpminud, vpmovsxbw_ymm, vpmovzxbw_ymm, vpshufb_xmm,
-        vpshufb_ymm, vpsignb_xmm, xchg_mem,
+        Cc, R8, R10, R11, RAX, RBP, RCX, RDI, RDX, RSI, RSP, adc_ri, adc_rm, adc_rr, alu_rr_sized,
+        bsf, bsr, crc32_rr, cvts2si, cvtsd2ss, cvtsi2s, cvtss2sd, cvtts2si, fp_bitwise, jcc_rel8,
+        load_sib_disp, lock_cmpxchg, lock_xadd, mov_fs_zero, movsxd_sib, prefetcht0, rounds,
+        sbb_rm, sbb_rr, shld_cl, shld_ri, shrd_cl, shrd_ri, sqrts, vfmadd231pd_xmm,
+        vfmadd231pd_ymm, vfmadd231ps_xmm, vfmadd231ps_ymm, vpabsb_xmm, vphaddd_xmm, vpmaddubsw_xmm,
+        vpmaddwd_xmm, vpmaddwd_ymm, vpmaxsd, vpmaxud, vpminsd, vpminud, vpmovsxbw_ymm,
+        vpmovzxbw_ymm, vpshufb_xmm, vpshufb_ymm, vpsignb_xmm, xchg_mem,
     };
 
     #[test]
@@ -1678,7 +1698,9 @@ mod tests {
         use super::Bmi2Shift;
         {
             let mut buf = alloc::vec::Vec::<u8>::new();
-            for (op, vex) in [(Bmi2Shift::Shl, 0xb1), (Bmi2Shift::Ashr, 0xb2), (Bmi2Shift::Lshr, 0xb3)] {
+            for (op, vex) in
+                [(Bmi2Shift::Shl, 0xb1), (Bmi2Shift::Ashr, 0xb2), (Bmi2Shift::Lshr, 0xb3)]
+            {
                 super::bmi2_shiftx(&mut buf, true, op, R10, R11, super::R9);
                 assert_eq!(buf.as_slice(), &[0xc4, 0x42, vex, 0xf7, 0xd3]);
                 buf.clear();

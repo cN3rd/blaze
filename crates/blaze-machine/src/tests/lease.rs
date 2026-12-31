@@ -37,10 +37,9 @@ impl Machine for ReturnLeaseMachine {
 
     fn start(self, _cx: &mut ()) -> Turn<Self, Self::Req, Self::Out, Self::Err> {
         match self {
-            ReturnLeaseMachine::Start(lease) => Turn::Ask {
-                request: lease.into_return(),
-                next: ReturnLeaseMachine::Waiting,
-            },
+            ReturnLeaseMachine::Start(lease) => {
+                Turn::Ask { request: lease.into_return(), next: ReturnLeaseMachine::Waiting }
+            }
             ReturnLeaseMachine::Waiting => unreachable!("start called on Waiting state"),
         }
     }
@@ -51,10 +50,9 @@ impl Machine for ReturnLeaseMachine {
         _cx: &mut (),
     ) -> Turn<Self, Self::Req, Self::Out, Self::Err> {
         match self {
-            ReturnLeaseMachine::Start(lease) => Turn::Ask {
-                request: lease.into_return(),
-                next: ReturnLeaseMachine::Waiting,
-            },
+            ReturnLeaseMachine::Start(lease) => {
+                Turn::Ask { request: lease.into_return(), next: ReturnLeaseMachine::Waiting }
+            }
             ReturnLeaseMachine::Waiting => match answer {
                 Ok(()) => Turn::Done(()),
                 Err(err) => Turn::Fail(err),
@@ -142,12 +140,8 @@ fn buffer_ring_lease_acquire_return() {
         let b2 = must_ok(ring.acquire_for_rx(96));
         assert_eq!(b2.buf_id(), id0);
         assert_eq!(ring.outstanding(), 2);
-        let driven = drive(
-            &mut ring,
-            &mut (),
-            ReturnLeaseMachine::Start(b2),
-            DriveOpts { max_steps: 4 },
-        );
+        let driven =
+            drive(&mut ring, &mut (), ReturnLeaseMachine::Start(b2), DriveOpts { max_steps: 4 });
         assert_eq!(driven, Ok(()));
         assert_eq!(ring.outstanding(), 1);
 

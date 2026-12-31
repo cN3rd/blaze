@@ -505,7 +505,6 @@ pub(crate) enum AttrTag {
 }
 
 impl AttrTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -518,7 +517,6 @@ impl AttrTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

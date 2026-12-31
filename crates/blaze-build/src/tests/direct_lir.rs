@@ -4,15 +4,14 @@
 use blaze_emit::opt::direct_isel::DirectIselOpts;
 
 use super::{
-    Adts, Arm, BinOp, BodyBuf, BodyView, Built, Expr, ExprId, FnSig, I32, InferCtx, Instance,
-    List, Lit, MAIN, Needs, Outcome, PANIC_CONST, PNode, Pat, PatId, PortableTys, Stmt, StmtId, Subst, test_adts,
-    TestWorld, UNIT, UintTy, build, one,
+    Adts, Arm, BinOp, BodyBuf, BodyView, Built, Expr, ExprId, FnSig, I32, InferCtx, Instance, List,
+    Lit, MAIN, Needs, Outcome, PANIC_CONST, PNode, Pat, PatId, PortableTys, Stmt, StmtId, Subst,
+    TestWorld, UNIT, UintTy, build, one, test_adts,
 };
 use crate::lowering_counts::{reset, snapshot};
 
 mod data;
 mod drops;
-
 
 fn check_source(world: &TestWorld, view: &BodyView<'_>) -> blaze_typeck::Checked<'static> {
     let mut infer = InferCtx::new();
@@ -52,7 +51,10 @@ pub(super) fn assert_built(direct: &Built, reference: &Built) {
 }
 
 pub(super) fn assert_owned(
-    direct: &Built, air: &crate::LoweredAir, subst: &mut Subst<'_, '_>, adts: &dyn Adts,
+    direct: &Built,
+    air: &crate::LoweredAir,
+    subst: &mut Subst<'_, '_>,
+    adts: &dyn Adts,
 ) {
     let stage = match crate::build_air_stage_b(air, subst, adts, None) {
         Ok(value) => value,
@@ -62,10 +64,16 @@ pub(super) fn assert_owned(
 }
 
 pub(super) fn compare_outline(
-    body: &BodyView<'_>, checked: &blaze_typeck::Checked<'_>, sig: &FnSig<'_>,
-    instance: Instance, ground: &mut PortableTys<'_>, adts: &dyn Adts,
+    body: &BodyView<'_>,
+    checked: &blaze_typeck::Checked<'_>,
+    sig: &FnSig<'_>,
+    instance: Instance,
+    ground: &mut PortableTys<'_>,
+    adts: &dyn Adts,
 ) -> Built {
-    let Some(target) = crate::mono_outline_of(instance, ground.view()) else { panic!("outline target") };
+    let Some(target) = crate::mono_outline_of(instance, ground.view()) else {
+        panic!("outline target")
+    };
     let mut owned = match ground.fork_in() {
         Ok(value) => value,
         Err(err) => panic!("copy outline inputs: {err:?}"),
@@ -144,9 +152,7 @@ fn compare_with_owned_copies(
     (direct, copies)
 }
 
-fn assert_directories<L>(
-    direct: &crate::AirStageB<L>, reference: &crate::AirStageB<L>,
-) {
+fn assert_directories<L>(direct: &crate::AirStageB<L>, reference: &crate::AirStageB<L>) {
     assert_eq!(direct.refs.as_slice(), reference.refs.as_slice());
     assert_eq!(&*direct.statics, &*reference.statics);
     assert_eq!(direct.statics.thread_locals(), reference.statics.thread_locals());
@@ -189,11 +195,14 @@ fn stale_checked_calls_cannot_reach_verification_functions() {
         let Some(sig) = world.sig(MAIN) else { panic!("caller signature") };
         let mut ground = PortableTys::new();
         let mut subst = Subst { args: &[], ground: &mut ground };
-        let result = crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts)
-            .map(|air| air);
-        assert!(matches!(result, Err(crate::BuildError::Malformed {
-            what: "a verification signature reached code generation"
-        })));
+        let result =
+            crate::lower_checked_to_air(&view, &checked, &sig, &mut subst, &adts).map(|air| air);
+        assert!(matches!(
+            result,
+            Err(crate::BuildError::Malformed {
+                what: "a verification signature reached code generation"
+            })
+        ));
     }
 }
 
@@ -253,8 +262,12 @@ fn only_runtime_locals_and_calls_reach_air() {
     let read = body.local(saved);
     let borrowed = body.e(Expr::Ref { mutbl: blaze_typeck::Mutbl::Not, operand: read });
     let closure = body.e(Expr::Closure {
-        params: List::EMPTY, param_tys: List::EMPTY, ret: None,
-        body: borrowed, is_async: false, is_move: false,
+        params: List::EMPTY,
+        param_tys: List::EMPTY,
+        ret: None,
+        body: borrowed,
+        is_async: false,
+        is_move: false,
     });
     let ghost_expr = body.block(&[], Some(closure));
     let lemma = body.call("lemma", &[]);
@@ -264,12 +277,15 @@ fn only_runtime_locals_and_calls_reach_air() {
     let live = body.bind("live");
     let value = body.int(42, None);
     let result = body.local(live);
-    let root = body.block(&[
-        Stmt::Let { pat: saved, ty: None, init: Some(init), else_: None },
-        Stmt::Expr { expr: ghost_expr, semi: true },
-        Stmt::Expr { expr: proof_expr, semi: true },
-        Stmt::Let { pat: live, ty: None, init: Some(value), else_: None },
-    ], Some(result));
+    let root = body.block(
+        &[
+            Stmt::Let { pat: saved, ty: None, init: Some(init), else_: None },
+            Stmt::Expr { expr: ghost_expr, semi: true },
+            Stmt::Expr { expr: proof_expr, semi: true },
+            Stmt::Let { pat: live, ty: None, init: Some(value), else_: None },
+        ],
+        Some(result),
+    );
     let mut view = body.view(MAIN, root);
     let predicates = [predicate];
     let ghost_blocks = [ghost_expr];
@@ -303,7 +319,11 @@ fn only_runtime_locals_and_calls_reach_air() {
     assert_eq!(facts.local_ty.len(), 1);
     assert_eq!(facts.expr_ty.len(), runtime.exprs.len());
     assert!(facts.callees.is_empty() && facts.closures.is_empty());
-    assert!(facts.captures.is_empty() && facts.capture_places.is_empty() && facts.capture_projs.is_empty());
+    assert!(
+        facts.captures.is_empty()
+            && facts.capture_places.is_empty()
+            && facts.capture_projs.is_empty()
+    );
     assert!(!facts.types.view().nodes().any(|ty| *ty == logical_ty));
 
     let Some(sig) = world.sig(MAIN) else { panic!("fixture signature") };
@@ -321,8 +341,10 @@ fn only_runtime_locals_and_calls_reach_air() {
     };
     let columns = verified.view();
     assert!(columns.callees.is_empty());
-    assert!(!columns.statements.iter().any(|stmt| matches!(stmt.kind,
-        StmtKind::Assume(_) | StmtKind::CallPoly { .. } | StmtKind::MakeClosure { .. })));
+    assert!(!columns.statements.iter().any(|stmt| matches!(
+        stmt.kind,
+        StmtKind::Assume(_) | StmtKind::CallPoly { .. } | StmtKind::MakeClosure { .. }
+    )));
     let stage = match crate::build_air_stage_b(&air, &mut subst, &adts, None) {
         Ok(value) => value,
         Err(err) => panic!("owned Stage B: {err:?}"),
@@ -364,7 +386,7 @@ fn short_circuit_and_two_returning_arms_leave_an_unreachable_join() {
     let a = body.bind("a");
     let b = body.bind("b");
     let c = body.bind("c");
-    { 
+    {
         body.params.extend_from_slice(&[a, b, c]);
     }
     let a = body.local(a);
@@ -388,7 +410,9 @@ fn loop_backedge_and_break_value() {
     world.func(MAIN.0, "main", &[PNode::Bool], I32);
     let mut body = BodyBuf::new();
     let again = body.bind("again");
-    {  body.params.push(again); }
+    {
+        body.params.push(again);
+    }
     let target = body.e(Expr::Missing);
     let cond = body.local(again);
     let next = body.e(Expr::Continue { target });
@@ -407,14 +431,18 @@ fn integer_match_feeds_a_join_before_arithmetic() {
     world.func(MAIN.0, "main", &[I32], I32);
     let mut body = BodyBuf::new();
     let x = body.bind("x");
-    {  body.params.push(x); }
+    {
+        body.params.push(x);
+    }
     let scrutinee = body.local(x);
     let arms = [
         Arm { pat: body.pat_int(1), guard: None, body: body.int(10, None) },
         Arm { pat: body.pat_int(2), guard: None, body: body.int(20, None) },
         Arm { pat: body.pat(Pat::Wild), guard: None, body: body.int(30, None) },
     ];
-    {  body.arms.extend_from_slice(&arms); }
+    {
+        body.arms.extend_from_slice(&arms);
+    }
     let value = body.e(Expr::Match { scrutinee, arms: List { start: 0, len: 3 } });
     let offset = body.int(12, None);
     let root = body.bin(BinOp::Add, value, offset);
@@ -423,9 +451,11 @@ fn integer_match_feeds_a_join_before_arithmetic() {
     assert!(copies > 0, "exercise a non-identity statement permutation");
 }
 
-fn cold_pair(world: &TestWorld, body: &BodyBuf, root: ExprId) -> (
-    crate::ColdAirStageB<'static>, crate::ColdAirStageB<'static>, DirectIselOpts<'static>,
-) {
+fn cold_pair(
+    world: &TestWorld,
+    body: &BodyBuf,
+    root: ExprId,
+) -> (crate::ColdAirStageB<'static>, crate::ColdAirStageB<'static>, DirectIselOpts<'static>) {
     use blaze_tier::{Arch, Machine, Os};
     let opts = DirectIselOpts::new(
         Machine { arch: Arch::Arm64, os: Os::MacOs, features: 0 },
@@ -450,16 +480,22 @@ fn cold_pair(world: &TestWorld, body: &BodyBuf, root: ExprId) -> (
     let mut direct_ground = PortableTys::new();
     let mut subst = Subst { args: &[], ground: &mut direct_ground };
     reset();
-    let direct = match crate::prepare_checked_stage_b_cold(&view, &checked, &sig, opts, &mut subst, &adts) {
-        Ok(value) => value,
-        Err(err) => panic!("direct cold selection: {err:?}"),
-    };
+    let direct =
+        match crate::prepare_checked_stage_b_cold(&view, &checked, &sig, opts, &mut subst, &adts) {
+            Ok(value) => value,
+            Err(err) => panic!("direct cold selection: {err:?}"),
+        };
     assert_direct();
     assert_eq!(direct_ground, ground);
     (direct, reference, opts)
 }
 
-fn assert_cold_cleanup(world: &TestWorld, body: &BodyBuf, root: ExprId, expected: blaze_lir::View<'_>) {
+fn assert_cold_cleanup(
+    world: &TestWorld,
+    body: &BodyBuf,
+    root: ExprId,
+    expected: blaze_lir::View<'_>,
+) {
     use crate::ColdAirStageB::Materialized;
     let (Materialized(direct), Materialized(owned), _) = cold_pair(world, body, root) else {
         panic!("cleanup must materialize LIR");

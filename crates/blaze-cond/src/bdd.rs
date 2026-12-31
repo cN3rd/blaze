@@ -12,7 +12,6 @@
 //!
 //! The columns are std vectors owned by the diagram ([`Bdd::bytes`] counts their capacity).
 
-
 use alloc::{vec, vec::Vec};
 
 use crate::error::CondError;

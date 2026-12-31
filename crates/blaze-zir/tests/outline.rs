@@ -353,7 +353,10 @@ fn each_item_form_has_its_kind_name_and_ranges() -> Result<(), String> {
     assert_eq!(kinds(&outline, Some(block_at)), ["fn", "static"]);
     assert_eq!(named(&outline, text, "abs")?.1.body, None);
 
-    assert_eq!(named(&outline, text, "square")?.1.detail, ItemDetail::MacroRules { exported: true });
+    assert_eq!(
+        named(&outline, text, "square")?.1.detail,
+        ItemDetail::MacroRules { exported: true }
+    );
     let (_, twice) = named(&outline, text, "twice")?;
     assert_eq!(twice.detail, ItemDetail::MacroDef);
     assert_eq!(twice.text(text, twice.signature), "pub macro twice($e:expr)");
@@ -535,9 +538,8 @@ fn an_outline_is_a_function_of_the_text() {
 fn record_answers_as_outline(text: &str) -> Result<(), Broke> {
     let made = parse(text);
     let broke = |what: &str| Broke::Oracle(format!("{what}:\n{text}"));
-    let bytes = made
-        .to_file_items(text, ContentId([7; 32]))
-        .map_err(|error| broke(&error.to_string()))?;
+    let bytes =
+        made.to_file_items(text, ContentId([7; 32])).map_err(|error| broke(&error.to_string()))?;
     let buffer = AlignedIn::copy_from(&bytes);
     let view = FileItemsView::read(&buffer).map_err(|error| broke(&error.to_string()))?;
     let entries = view.file() == ContentId([7; 32])
@@ -607,8 +609,7 @@ fn n() { let r#unsafe = 1; let unsafe_code = r#\"unsafe\"#; }
     for bodies in [None, Some(Bodies::Skipped), Some(Bodies::Parsed)] {
         let made = match bodies {
             None => parse(TEXT),
-            Some(bodies) => OutlineScratch::new()
-                .outline_with(TEXT, Edition::E2024, bodies),
+            Some(bodies) => OutlineScratch::new().outline_with(TEXT, Edition::E2024, bodies),
         };
         for (name, flags) in want {
             assert_eq!(
@@ -632,7 +633,8 @@ fn n() { let r#unsafe = 1; let unsafe_code = r#\"unsafe\"#; }
         .to_file_items(TEXT, ContentId([7; 32]))
         .map_err(|e| format!("writing the outline record: {e:?}"))?;
     let buffer = AlignedIn::copy_from(&bytes);
-    let view = FileItemsView::read(&buffer).map_err(|e| format!("reading the outline record: {e:?}"))?;
+    let view =
+        FileItemsView::read(&buffer).map_err(|e| format!("reading the outline record: {e:?}"))?;
     let mut flagged = Vec::new();
     for (at, flags) in view.flagged() {
         let entry = view.item(at).ok_or_else(|| format!("missing flagged entry {}", at.0))?;
@@ -654,16 +656,8 @@ fn n() { let r#unsafe = 1; let unsafe_code = r#\"unsafe\"#; }
 /// Whether the outline that skips bodies equals the one that parses them, apart from the
 /// syntax errors the parse of a skipped body finds, which are not the skipping outline's.
 fn skipping_equals_parsing(what: &str, text: &str) -> Result<(), String> {
-    let skipped = OutlineScratch::new().outline_with(
-        text,
-        Edition::E2024,
-        Bodies::Skipped,
-    );
-    let parsed = OutlineScratch::new().outline_with(
-        text,
-        Edition::E2024,
-        Bodies::Parsed,
-    );
+    let skipped = OutlineScratch::new().outline_with(text, Edition::E2024, Bodies::Skipped);
+    let parsed = OutlineScratch::new().outline_with(text, Edition::E2024, Bodies::Parsed);
     let first = |ours: &[Item], theirs: &[Item]| ours.iter().zip(theirs).position(|(a, b)| a != b);
     if skipped.items() != parsed.items() {
         let at = first(skipped.items(), parsed.items());
@@ -781,9 +775,8 @@ fn digests_are_the_definition(what: &str, text: &str) -> Result<(), String> {
         return Err(format!("{what}: the digests side by side are not those one by one"));
     }
     let bytes = text.as_bytes();
-    let wide = |offset: u32| {
-        usize::try_from(offset).map_err(|e| format!("{what}: offset {offset}: {e}"))
-    };
+    let wide =
+        |offset: u32| usize::try_from(offset).map_err(|e| format!("{what}: offset {offset}: {e}"));
     // The text's tokens, lexed here.
     let lexed = parser::LexedStr::new(parser::Edition::Edition2024, text);
     let items = side.items();
@@ -813,7 +806,10 @@ fn digests_are_the_definition(what: &str, text: &str) -> Result<(), String> {
         let signature_end = start + item.signature.end;
         let mut digest = blaze_ids::Hasher::new(blaze_zir::file_items::SIGNATURE_DOMAIN);
         // Edition 2024 and the verification gate, followed by the extension bits.
-        digest.update(&[3 | (u8::from(side.verification().is_enabled()) << 2), side.extensions().bits()]);
+        digest.update(&[
+            3 | (u8::from(side.verification().is_enabled()) << 2),
+            side.extensions().bits(),
+        ]);
         let mut fed = start;
         let mut signature = None;
         let index = ItemIndex(u32::try_from(at).map_err(|e| format!("{what}: item {at}: {e}"))?);
@@ -849,7 +845,7 @@ fn digests_are_the_definition(what: &str, text: &str) -> Result<(), String> {
             return Err(format!("{what}: entry {at}'s digests are not the definition's"));
         }
     }
-    let parts = {  split_top_level(text) };
+    let parts = { split_top_level(text) };
     let mut digests = vec![ContentId([0; 32]); parts.len()];
     blaze_zir::file_items::part_digests::<SideBySide>(bytes, &parts, &mut digests);
     if !parts.iter().zip(&digests).all(|(range, digest)| {
@@ -883,7 +879,8 @@ fn defined_tokens(
     let inside = |at: usize| token(at).filter(|&(_, start, end)| from <= start && end <= to);
     let leb = |digest: &mut blaze_ids::Hasher, value: usize| {
         let mut bytes = [0u8; 10];
-        let len = leb128::write::unsigned(&mut &mut bytes[..], value as u64).expect("ten bytes hold u64 LEB128");
+        let len = leb128::write::unsigned(&mut &mut bytes[..], value as u64)
+            .expect("ten bytes hold u64 LEB128");
         digest.update(&bytes[..len]);
     };
     let left = |kind: parser::SyntaxKind| {
@@ -931,7 +928,7 @@ fn defined_tokens(
 /// the file's one outline), and the parts each outlined alone and put together by `Assembled`,
 /// equal the walk of the whole file, and the parts cover the file in order.
 fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
-    let parts = {  split_top_level(text) };
+    let parts = { split_top_level(text) };
     let mut from = 0;
     for part in parts.iter() {
         if part.start != from || part.end < part.start {
@@ -946,15 +943,8 @@ fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
     if end != text.len() {
         return Err(format!("{what}: the parts end at {from}, the file at {}", text.len()));
     }
-    let whole = OutlineScratch::new().outline_with(
-        text,
-        Edition::E2024,
-        Bodies::Skipped,
-    );
-    let assembled = OutlineScratch::new().outline(
-        text,
-        Edition::E2024,
-    );
+    let whole = OutlineScratch::new().outline_with(text, Edition::E2024, Bodies::Skipped);
+    let assembled = OutlineScratch::new().outline(text, Edition::E2024);
     if whole != assembled {
         let at = whole.items().iter().zip(assembled.items()).position(|(a, b)| a != b);
         return Err(format!(
@@ -974,8 +964,11 @@ fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
         .iter()
         .map(|part| {
             scratch.outline_with_syntax(
-                &text[part.to_usize()], Edition::E2024, Bodies::Skipped,
-                whole.extensions(), whole.verification(),
+                &text[part.to_usize()],
+                Edition::E2024,
+                Bodies::Skipped,
+                whole.extensions(),
+                whole.verification(),
             )
         })
         .collect();
@@ -1094,8 +1087,13 @@ fn a_body_edit_changes_only_its_own_items_hashes() {
                     )));
                 }
             },
-            Snip::Fn(_) | Snip::Struct(_) | Snip::Enum(_) | Snip::Impl(_) | Snip::Call(_)
-            | Snip::Use(_) | Snip::Const(_) => (top, Vec::new()),
+            Snip::Fn(_)
+            | Snip::Struct(_)
+            | Snip::Enum(_)
+            | Snip::Impl(_)
+            | Snip::Call(_)
+            | Snip::Use(_)
+            | Snip::Const(_) => (top, Vec::new()),
         };
         for (at, (old, new)) in before.items().iter().zip(after.items()).enumerate() {
             let whole_changes = at == edited.at() || ancestors.iter().any(|p| p.at() == at);
@@ -1145,7 +1143,8 @@ const PREFIXES: [&str; 5] = ["\n", "\n\n\n", "// a comment\n", "/* a block comme
 /// each entry by the text's length and nothing else.
 fn insert_at_top_moves_only_places(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let file = file(tape);
-    let prefix = *tape.pick(&PREFIXES, "prefix")
+    let prefix = *tape
+        .pick(&PREFIXES, "prefix")
         .ok_or_else(|| Broke::Harness("no prefixes to draw from".to_owned()))?;
     let (before_text, _) = text(&file, "", false)?;
     let (after_text, _) = text(&file, prefix, false)?;
@@ -1184,9 +1183,14 @@ fn inserting_at_the_top_changes_no_hash_or_disambiguator() {
 #[test]
 fn the_oracle_catches_a_hash_of_file_positions() {
     use blaze_sim::{Origin, Verdict};
-    let verdict = blaze_sim::search(Config::cases(200), |tape| insert_at_top_moves_only_places(tape, Plant::HashOfFilePlace));
-    assert!(matches!(&verdict, Verdict::Failed(f)
-        if f.failure.origin == Origin::Oracle && f.failure.text.contains("changed entry")), "{verdict:?}");
+    let verdict = blaze_sim::search(Config::cases(200), |tape| {
+        insert_at_top_moves_only_places(tape, Plant::HashOfFilePlace)
+    });
+    assert!(
+        matches!(&verdict, Verdict::Failed(f)
+        if f.failure.origin == Origin::Oracle && f.failure.text.contains("changed entry")),
+        "{verdict:?}"
+    );
 }
 
 /// The surface is a digest of what a file's entries name, not of their types
@@ -1312,9 +1316,13 @@ fn text_shape(text: &str) -> (Shape, bool) {
 
 fn token_shape(text: &str) -> Result<Shape, String> {
     let record = token_record_of(text)?;
-    let tokens = blaze_tokens::Tokens::open(&record).map_err(|err| format!("opening token record: {err:?}"))?;
-    let outline = blaze_zir::file_items::outline_token_record(tokens, blaze_zir::detect_verification_enabled(text))
-        .map_err(|err| format!("outlining token record: {err:?}"))?;
+    let tokens = blaze_tokens::Tokens::open(&record)
+        .map_err(|err| format!("opening token record: {err:?}"))?;
+    let outline = blaze_zir::file_items::outline_token_record(
+        tokens,
+        blaze_zir::detect_verification_enabled(text),
+    )
+    .map_err(|err| format!("outlining token record: {err:?}"))?;
     let entries = outline.entries();
     let name =
         |entry: &blaze_zir::file_items::TokenEntry| outline.name(entry, tokens).map(str::to_owned);
@@ -1371,9 +1379,13 @@ fn a_token_outline_names_the_items_of_the_text_outline() -> Result<(), String> {
 /// Each entry's token digest in order.
 fn token_digests(text: &str) -> Result<Vec<ContentId>, String> {
     let record = token_record_of(text)?;
-    let tokens = blaze_tokens::Tokens::open(&record).map_err(|err| format!("opening token record: {err:?}"))?;
-    let outline = blaze_zir::file_items::outline_token_record(tokens, blaze_zir::detect_verification_enabled(text))
-        .map_err(|err| format!("outlining token record: {err:?}"))?;
+    let tokens = blaze_tokens::Tokens::open(&record)
+        .map_err(|err| format!("opening token record: {err:?}"))?;
+    let outline = blaze_zir::file_items::outline_token_record(
+        tokens,
+        blaze_zir::detect_verification_enabled(text),
+    )
+    .map_err(|err| format!("outlining token record: {err:?}"))?;
     Ok(outline.entries().iter().map(|entry| entry.digest).collect())
 }
 

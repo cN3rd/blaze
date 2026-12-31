@@ -27,9 +27,9 @@
 //! implementation of dyn-compatibility checks ... This is not intended for general use").
 
 use blaze_ids::id::ItemKey as LibKey;
+use blaze_typeck::dyn_compat::{Receiver, Unread};
 use blaze_zir::body::ZirBodyView;
 use blaze_zir::body::form as lf;
-use blaze_typeck::dyn_compat::{Receiver, Unread};
 
 use super::dyn_ty::is_self;
 use super::index::Index;
@@ -82,7 +82,9 @@ enum Which {
 impl Pointers {
     /// A store made without [`Pointers::find`]: every struct receiver is a named gap.
     pub const NOT_LOOKED_UP: Pointers = {
-        let u = Pointer::Unknown("the head store was made without the program's receiver pointer types (`receiver::Pointers::find`)");
+        let u = Pointer::Unknown(
+            "the head store was made without the program's receiver pointer types (`receiver::Pointers::find`)",
+        );
         Pointers { boxed: u, rc: u, arc: u, pin: u }
     };
 
@@ -96,10 +98,18 @@ impl Pointers {
         };
         let Some(boxed) = index.lang("owned_box") else {
             // No alloc among the program's crates: `Rc` and `Arc` are alloc's too.
-            return Pointers { boxed: Pointer::Absent, rc: Pointer::Absent, arc: Pointer::Absent, pin };
+            return Pointers {
+                boxed: Pointer::Absent,
+                rc: Pointer::Absent,
+                arc: Pointer::Absent,
+                pin,
+            };
         };
         let (rc, arc) = match resolver.names.home_of(boxed) {
-            Some(module) => (in_alloc(resolver, module, &["crate", "rc", "Rc"]), in_alloc(resolver, module, &["crate", "sync", "Arc"])),
+            Some(module) => (
+                in_alloc(resolver, module, &["crate", "rc", "Rc"]),
+                in_alloc(resolver, module, &["crate", "sync", "Arc"]),
+            ),
             None => {
                 let u = Pointer::Unknown("alloc's `Box` is in no module the names library knows");
                 (u, u)
@@ -109,7 +119,12 @@ impl Pointers {
     }
 
     fn which(&self, key: LibKey) -> Which {
-        let all = [(self.boxed, Which::Box), (self.rc, Which::Rc), (self.arc, Which::Arc), (self.pin, Which::Pin)];
+        let all = [
+            (self.boxed, Which::Box),
+            (self.rc, Which::Rc),
+            (self.arc, Which::Arc),
+            (self.pin, Which::Pin),
+        ];
         let mut unknown = false;
         for (p, w) in all {
             match p {
@@ -128,7 +143,9 @@ impl Pointers {
 /// The struct at `texts` resolved from `module` (in alloc).
 fn in_alloc<'n, S: NamesSource<'n>>(resolver: Paths<S>, module: LibKey, texts: &[&str]) -> Pointer {
     match resolver.path(module, false, texts, Ns::Type) {
-        Ok(found) if (found.consumed as usize) == texts.len() && found.kind == Kind::Struct => Pointer::At(found.key),
+        Ok(found) if (found.consumed as usize) == texts.len() && found.kind == Kind::Struct => {
+            Pointer::At(found.key)
+        }
         Ok(_) => Pointer::Unknown("alloc's `rc::Rc` or `sync::Arc` names no struct"),
         Err(_) => Pointer::Unknown("alloc's `rc::Rc` or `sync::Arc` does not resolve"),
     }
@@ -142,7 +159,13 @@ const PIN_DEPTH: u32 = 8;
 /// for one of the Reference's forms or [`Receiver::Other`] (a verdict: not dispatchable), or
 /// `Err(unread)` for a type whose meaning is not read here (module docs). `Err(Why)` only for a
 /// malformed table. No recursion: one step per `Pin`.
-pub(crate) fn classify<'n, S: NamesSource<'n>>(resolver: &Paths<S>, module: LibKey, pointers: &Pointers, v: &ZirBodyView<'_>, ty: lf::TypeId) -> Result<Result<Receiver, Unread>, Why> {
+pub(crate) fn classify<'n, S: NamesSource<'n>>(
+    resolver: &Paths<S>,
+    module: LibKey,
+    pointers: &Pointers,
+    v: &ZirBodyView<'_>,
+    ty: lf::TypeId,
+) -> Result<Result<Receiver, Unread>, Why> {
     let mut t = ty;
     let mut pinned = false;
     for _ in 0..PIN_DEPTH {
@@ -195,18 +218,30 @@ pub(crate) fn classify<'n, S: NamesSource<'n>>(resolver: &Paths<S>, module: LibK
             Err(Why::Unsupported(..)) => return Ok(Err(Unread::TypedReceiver)),
             Err(e) => return Err(e),
         };
-        let Ok(found) = resolver.path(module, abs, &texts, Ns::Type) else { return Ok(Err(Unread::TypedReceiver)) };
+        let Ok(found) = resolver.path(module, abs, &texts, Ns::Type) else {
+            return Ok(Err(Unread::TypedReceiver));
+        };
         if (found.consumed as usize) != texts.len() {
             // `Self::Ptr`, `T::Assoc`: a projection.
             return Ok(Err(Unread::TypedReceiver));
         }
         match found.kind {
             Kind::Struct => {}
-            Kind::Enum | Kind::Union | Kind::Builtin(_) | Kind::WideInt { .. } => return Ok(Ok(Receiver::Other)),
+            Kind::Enum | Kind::Union | Kind::Builtin(_) | Kind::WideInt { .. } => {
+                return Ok(Ok(Receiver::Other));
+            }
             // A type alias (its right-hand side is not read here), a trait (a bare trait
             // object), anything else.
-            Kind::Module | Kind::Fn | Kind::Const | Kind::Static | Kind::Trait | Kind::TraitAlias
-            | Kind::TypeAlias | Kind::Variant { .. } | Kind::Macro | Kind::Other(_) => return Ok(Err(Unread::TypedReceiver)),
+            Kind::Module
+            | Kind::Fn
+            | Kind::Const
+            | Kind::Static
+            | Kind::Trait
+            | Kind::TraitAlias
+            | Kind::TypeAlias
+            | Kind::Variant { .. }
+            | Kind::Macro
+            | Kind::Other(_) => return Ok(Err(Unread::TypedReceiver)),
         }
         let which = pointers.which(found.key);
         match which {
@@ -222,7 +257,9 @@ pub(crate) fn classify<'n, S: NamesSource<'n>>(resolver: &Paths<S>, module: LibK
         }
         let args = v.rows(last.args)?;
         let [arg] = args else { return Ok(Err(Unread::TypedReceiver)) };
-        let lf::GenericArg::Type(inner) = lf::GenericArg::decode(*arg)? else { return Ok(Err(Unread::TypedReceiver)) };
+        let lf::GenericArg::Type(inner) = lf::GenericArg::decode(*arg)? else {
+            return Ok(Err(Unread::TypedReceiver));
+        };
         if which == Which::Pin {
             pinned = true;
             t = inner;

@@ -41,11 +41,17 @@ impl Area {
         }
         // Ranges are nonempty and disjoint, so at most one per byte can overlap a page.
         if page > u64::from(u32::MAX) {
-            return Err(Error::Config { what: "the page's live count can exceed 32 bits", value: page });
+            return Err(Error::Config {
+                what: "the page's live count can exceed 32 bits",
+                value: page,
+            });
         }
         let pages = limit / page;
         if !usize::try_from(pages).is_ok_and(|n| core::alloc::Layout::array::<u32>(n).is_ok()) {
-            return Err(Error::Config { what: "the page counts exceed address space", value: pages });
+            return Err(Error::Config {
+                what: "the page counts exceed address space",
+                value: pages,
+            });
         }
         Ok(Area { limit, page, end: 0, live: Vec::new() })
     }
@@ -75,15 +81,18 @@ impl Area {
     /// Reserve counts up to a planned end before any range of an edit is handed out.
     pub(crate) fn reserve_counts(&mut self, end: u64) -> Result<usize, Error> {
         if end < self.end || end > self.limit {
-            return Err(Error::Config { what: "page counts requested outside the remaining area", value: end });
+            return Err(Error::Config {
+                what: "page counts requested outside the remaining area",
+                value: end,
+            });
         }
         let pages = end / self.page + u64::from(end % self.page != 0);
         let Ok(count) = usize::try_from(pages) else {
             return Err(Error::Config { what: "page count exceeds address space", value: pages });
         };
-        count.checked_sub(self.live.len()).ok_or(Error::Config {
-            what: "page count would shrink", value: pages,
-        })?;
+        count
+            .checked_sub(self.live.len())
+            .ok_or(Error::Config { what: "page count would shrink", value: pages })?;
         Ok(count)
     }
 
@@ -94,13 +103,15 @@ impl Area {
             return Err(Error::Full { need: len, room: self.room() });
         };
         let pages = self.reserve_counts(after)?;
-        { 
+        {
             self.live.resize(pages, 0);
         }
         let Ok(first) = usize::try_from(at / self.page) else {
             return Err(Error::Config { what: "page index exceeds address space", value: at });
         };
-        let counts = self.live.get_mut(first..pages)
+        let counts = self
+            .live
+            .get_mut(first..pages)
             .ok_or(Error::Config { what: "missing page counts for range", value: at })?;
         for count in counts {
             *count += 1;

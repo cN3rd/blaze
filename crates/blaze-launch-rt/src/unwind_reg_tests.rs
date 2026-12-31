@@ -17,7 +17,8 @@ static INSTALLED: Mutex<()> = Mutex::new(());
 fn place_leaf(area: &mut Code, offset: usize) -> (Vec<u8>, Span) {
     #[cfg(target_arch = "aarch64")]
     let bytes = [
-        0xfd, 0x7b, 0xbf, 0xa9, 0xfd, 0x03, 0x00, 0x91, // stp x29, x30, [sp, #-16]!; mov x29, sp
+        0xfd, 0x7b, 0xbf, 0xa9, 0xfd, 0x03, 0x00,
+        0x91, // stp x29, x30, [sp, #-16]!; mov x29, sp
         0xfd, 0x7b, 0xc1, 0xa8, 0xc0, 0x03, 0x5f, 0xd6, // ldp x29, x30, [sp], #16; ret
     ];
     #[cfg(target_arch = "x86_64")]
@@ -34,7 +35,16 @@ fn place_leaf(area: &mut Code, offset: usize) -> (Vec<u8>, Span) {
         let at = blaze_code::eh::Placed { entry_at: eh_at, code_at: code_lo, personality: None };
         let made = super::eh_bytes(&record, at, &mut eh).expect("leaf entry");
         assert_eq!(crate::wide(eh.as_slice().as_ptr().expose_provenance()), eh_at);
-        (eh, Span { code_lo, code_hi: code_lo + crate::wide(bytes.len()), eh_at, eh_len: made.eh_len, id: 0 })
+        (
+            eh,
+            Span {
+                code_lo,
+                code_hi: code_lo + crate::wide(bytes.len()),
+                eh_at,
+                eh_len: made.eh_len,
+                id: 0,
+            },
+        )
     }
 }
 
@@ -165,9 +175,18 @@ fn the_finder_finds_a_pcs_row() {
         assert_eq!(find(spans.as_slice(), 0x3003).map(|s| s.code_lo), Some(0x3000));
         assert_eq!(find(spans.as_slice(), u64::MAX), None);
         // Planted: an overlap with either neighbour, and an empty span.
-        assert_eq!(insert(&mut spans, span(0x10f0, 0x1200)), Err(RegError::Overlaps { code_lo: 0x10f0, other_lo: 0x1000 }));
-        assert_eq!(insert(&mut spans, span(0x1f00, 0x2001)), Err(RegError::Overlaps { code_lo: 0x1f00, other_lo: 0x2000 }));
-        assert_eq!(insert(&mut spans, span(0x5000, 0x5000)), Err(RegError::Empty { code_lo: 0x5000, code_hi: 0x5000 }));
+        assert_eq!(
+            insert(&mut spans, span(0x10f0, 0x1200)),
+            Err(RegError::Overlaps { code_lo: 0x10f0, other_lo: 0x1000 })
+        );
+        assert_eq!(
+            insert(&mut spans, span(0x1f00, 0x2001)),
+            Err(RegError::Overlaps { code_lo: 0x1f00, other_lo: 0x2000 })
+        );
+        assert_eq!(
+            insert(&mut spans, span(0x5000, 0x5000)),
+            Err(RegError::Empty { code_lo: 0x5000, code_hi: 0x5000 })
+        );
         assert_eq!(insert(&mut spans, span(0x6000, 0x6010)), Err(RegError::Full { cap: 3 }));
         assert_eq!(remove(&mut spans, 0x2000).map(|s| s.code_hi), Ok(0x2040));
         assert_eq!(find(spans.as_slice(), 0x2020), None);
@@ -202,8 +221,8 @@ mod placed {
 
     use blaze_code::eh::Placed;
     use blaze_code::unwind::{Action, Frame, Row};
-    use std::vec::Vec;
     use blaze_tier::Emitted;
+    use std::vec::Vec;
 
     use super::super::{Registry, RunRegistry, Span, eh_bytes};
 
@@ -236,12 +255,24 @@ mod placed {
     /// else (the call of `_Unwind_Resume`, a row with no landing): go on.
     // SAFETY: The unwinder supplies the live exception and writable context
     // for the placed frame with the landing pad at LANDING.
-    unsafe extern "C" fn personality(_version: c_int, actions: c_int, _class: u64, exception: *mut c_void, context: *mut c_void) -> c_int {
+    unsafe extern "C" fn personality(
+        _version: c_int,
+        actions: c_int,
+        _class: u64,
+        exception: *mut c_void,
+        context: *mut c_void,
+    ) -> c_int {
         if actions & SEARCH_PHASE != 0 {
             return CONTINUE_UNWIND;
         }
         // SAFETY: `context` is the unwinder's for this frame, valid during the call.
-        let (ip, start, lsda) = unsafe { (_Unwind_GetIP(context), _Unwind_GetRegionStart(context), _Unwind_GetLanguageSpecificData(context)) };
+        let (ip, start, lsda) = unsafe {
+            (
+                _Unwind_GetIP(context),
+                _Unwind_GetRegionStart(context),
+                _Unwind_GetLanguageSpecificData(context),
+            )
+        };
         let call = ip.wrapping_sub(start).wrapping_sub(1);
         if !(8..12).contains(&call) {
             return CONTINUE_UNWIND;
@@ -301,7 +332,10 @@ mod placed {
         let mut landed = 0u8;
         let resume: unsafe extern "C-unwind" fn(*mut c_void) -> ! = _Unwind_Resume;
         // SAFETY: the typed binding is a thin function pointer with the unwinder ABI.
-        let bytes = code(crate::wide(core::ptr::from_mut(&mut landed).expose_provenance()), unsafe { crate::fn_address(resume) });
+        let bytes =
+            code(crate::wide(core::ptr::from_mut(&mut landed).expose_provenance()), unsafe {
+                crate::fn_address(resume)
+            });
 
         let (eh, eh_at, made) = {
             let mut record = Emitted::new();
@@ -312,38 +346,74 @@ mod placed {
 
             let mut eh = Vec::<u8>::with_capacity(1024);
             let eh_at = crate::wide(eh.as_slice().as_ptr().expose_provenance());
-            let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int = personality;
+            let routine: unsafe extern "C" fn(
+                c_int,
+                c_int,
+                u64,
+                *mut c_void,
+                *mut c_void,
+            ) -> c_int = personality;
             // SAFETY: the typed binding coerces the routine to a thin C function pointer.
-            let at = Placed { entry_at: eh_at, code_at: base, personality: Some(unsafe { crate::fn_address(routine) }) };
+            let at = Placed {
+                entry_at: eh_at,
+                code_at: base,
+                personality: Some(unsafe { crate::fn_address(routine) }),
+            };
             let made = eh_bytes(&record, at, &mut eh).expect("the entry");
             (eh, eh_at, made)
         };
-        assert_eq!(crate::wide(eh.as_slice().as_ptr().expose_provenance()), eh_at, "the entry's bytes stayed where they were made for");
+        assert_eq!(
+            crate::wide(eh.as_slice().as_ptr().expose_provenance()),
+            eh_at,
+            "the entry's bytes stayed where they were made for"
+        );
         let lsda = eh_at + crate::wide(made.entry.lsda.expect("a row lands, so there is an LSDA"));
 
         area.write(0, &bytes).expect("the code written");
-        let span = Span { code_lo: base, code_hi: base + crate::wide(bytes.len()), eh_at, eh_len: made.eh_len, id: 1 };
+        let span = Span {
+            code_lo: base,
+            code_hi: base + crate::wide(bytes.len()),
+            eh_at,
+            eh_len: made.eh_len,
+            id: 1,
+        };
         let registry = RunRegistry::install(16).expect("install run");
         #[cfg(target_os = "macos")]
-        assert!(super::super::macos::call_find(base + 8).is_none(), "nothing found before the record is added");
+        assert!(
+            super::super::macos::call_find(base + 8).is_none(),
+            "nothing found before the record is added"
+        );
         let mut writer = registry.writer().expect("the one writer");
         // SAFETY: the entry's bytes are in `eh` and the code in `area`, both alive and unchanged
         // until `remove` below returns.
         unsafe { writer.add(span) }.expect("registered");
         #[cfg(target_os = "macos")]
         {
-            let found = super::super::macos::call_find(base + 12).expect("the finder finds the call's return address");
-            assert_eq!(found.map(crate::wide), [base, eh_at, made.eh_len, 0, 0], "dso_base, the .eh_frame part, its length, no compact unwind");
+            let found = super::super::macos::call_find(base + 12)
+                .expect("the finder finds the call's return address");
+            assert_eq!(
+                found.map(crate::wide),
+                [base, eh_at, made.eh_len, 0, 0],
+                "dso_base, the .eh_frame part, its length, no compact unwind"
+            );
         }
 
         // SAFETY: `base` holds the function `code` wrote: AAPCS64, one argument, a frame record,
         // returns nothing. Its registered landing pad exclusively writes this thread's
         // live local byte before resuming the unwind. No other thread calls it.
-        let placed: extern "C-unwind" fn(extern "C-unwind" fn()) = unsafe { core::mem::transmute::<*const (), extern "C-unwind" fn(extern "C-unwind" fn())>(core::ptr::with_exposed_provenance(area.base())) };
+        let placed: extern "C-unwind" fn(extern "C-unwind" fn()) = unsafe {
+            core::mem::transmute::<*const (), extern "C-unwind" fn(extern "C-unwind" fn())>(
+                core::ptr::with_exposed_provenance(area.base()),
+            )
+        };
         let caught = std::panic::catch_unwind(|| placed(boom));
         assert!(caught.is_err(), "the panic reached catch_unwind above the placed record");
         assert_eq!(landed, 1, "the placed record's landing pad ran");
-        assert_eq!(crate::wide(LSDA_SEEN.load(Ordering::SeqCst)), lsda, "the personality was handed eh.rs's LSDA");
+        assert_eq!(
+            crate::wide(LSDA_SEEN.load(Ordering::SeqCst)),
+            lsda,
+            "the personality was handed eh.rs's LSDA"
+        );
 
         // SAFETY: no thread is in the placed code (the call returned by unwinding).
         unsafe { writer.remove(base) }.expect("taken back");
@@ -351,13 +421,21 @@ mod placed {
         drop(writer);
         drop(registry);
         drop(eh);
-        println!("unwind_reg: a panic below a placed record ran its landing pad and reached catch_unwind");
+        println!(
+            "unwind_reg: a panic below a placed record ran its landing pad and reached catch_unwind"
+        );
     }
 
     #[test]
     fn incremental_spare_sync_stays_consistent_across_adds_removes_errors_and_reacquire() {
         let registry = Registry::new_in(64).expect("registry");
-        let span = |base: u64, len: u64, id: u64| Span { code_lo: base, code_hi: base + len, eh_at: base + 0x1_0000, eh_len: 32, id };
+        let span = |base: u64, len: u64, id: u64| Span {
+            code_lo: base,
+            code_hi: base + len,
+            eh_at: base + 0x1_0000,
+            eh_len: 32,
+            id,
+        };
         {
             let mut writer = registry.writer().expect("the one writer");
             // Monotonic appends exercise the O(1) append fast path and alternating Left-Right sync.
@@ -370,7 +448,10 @@ mod placed {
             // Out-of-order insert between existing spans.
             writer.add_table(span(0x1080, 0x40, 100)).expect("interior insert");
             // Overlap refusal must leave both tables consistent on the next valid edit.
-            assert!(matches!(writer.add_table(span(0x1090, 0x20, 101)), Err(super::RegError::Overlaps { .. })));
+            assert!(matches!(
+                writer.add_table(span(0x1090, 0x20, 101)),
+                Err(super::RegError::Overlaps { .. })
+            ));
             // Remove an interior span, then add another.
             writer.remove_table(0x1080).expect("remove interior");
             writer.add_table(span(0x9000, 0x80, 200)).expect("post-remove append");

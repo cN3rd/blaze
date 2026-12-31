@@ -23,7 +23,6 @@
 //! - `control` (the cause removed): `bare!(x)` is `check!` without the `extern crate`.
 //!   Refused, naming `unit`.
 
-
 use crate::test_assert::Must;
 use std::collections::HashMap;
 
@@ -34,7 +33,9 @@ use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::project_records::{Listed, Listing, list_with};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::tables::recorder::Recorder;
-use blaze_ladder::front2::tables::task::{BodyFrame, BodyOut, Facts, Make, MakeRefused, SaidWhat, check_body, verdict_bytes};
+use blaze_ladder::front2::tables::task::{
+    BodyFrame, BodyOut, Facts, Make, MakeRefused, SaidWhat, check_body, verdict_bytes,
+};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, aligned, resolve_crates};
@@ -344,12 +345,23 @@ fn a() -> std::alloc::Global {
     std::alloc::Global
 }
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+) -> CrateInput<'static> {
     CrateInput {
         name,
-        key: CrateItemKey(ContentId::of("blaze-ladder expansion block macro path", name.as_bytes())),
+        key: CrateItemKey(ContentId::of(
+            "blaze-ladder expansion block macro path",
+            name.as_bytes(),
+        )),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: false,
+        },
         root,
         shown_from: "/",
         features: &[],
@@ -377,7 +389,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -399,16 +415,49 @@ fn kept() -> &'static Kept {
 }
 
 fn kept_of(crates: &[CrateInput<'static>]) -> &'static Kept {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let sysroot = Sysroot { core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))), ..Sysroot::default() };
-    let names: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"))));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let sysroot = Sysroot {
+        core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))),
+        ..Sysroot::default()
+    };
+    let names: &'static Names<'static> = Box::leak(Box::new(
+        resolve_crates(crates, sysroot, &Texts, &Serial, scope_storage)
+            .unwrap_or_else(|e| panic!("resolve_crates: {e}")),
+    ));
     a();
-    let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), keys: Vec::new(), crate_names: Vec::new() };
+    let mut kept = Kept {
+        names: Vec::new(),
+        items: Vec::new(),
+        files: Vec::new(),
+        expansions: Vec::new(),
+        keys: Vec::new(),
+        crate_names: Vec::new(),
+    };
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.names.push(aligned(
+            &names_record::encode(c)
+                .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode(c)
+                .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), f.text)).collect());
-        kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, &*Box::leak(m.text.to_string().into_boxed_str())))).collect());
+        kept.expansions.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| {
+                    e.made.map(|m| (*call, &*Box::leak(m.text.to_string().into_boxed_str())))
+                })
+                .collect(),
+        );
         kept.keys.push(c.key);
         kept.crate_names.push(c.name);
     }
@@ -417,9 +466,19 @@ fn kept_of(crates: &[CrateInput<'static>]) -> &'static Kept {
 
 fn reader(kept: &'static Kept) -> &'static Records<'static> {
     a();
-    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
-    Box::leak(Box::new(Records::new(Vec::leak(kept.keys.clone()), kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
+    std::boxed::Box::leak(std::boxed::Box::new(
+        blaze_ladder::front2::locals::LocalSources::default(),
+    ));
+    let log: &'static Log<'static> =
+        Box::leak(Box::new(Log::new(Vec::leak(kept.crate_names.clone()))));
+    Box::leak(Box::new(Records::new(
+        Vec::leak(kept.keys.clone()),
+        kept,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )))
 }
 
 /// The app's bodies as the command lists them, by their item keys.
@@ -448,18 +507,44 @@ struct NoEdit;
 
 impl<'a> Make<'a> for NoEdit {
     fn make(&self, want: &CellId, _made: &mut SVec<Made>) -> Result<ContentId, MakeRefused> {
-        Ok(ContentId::of("blaze-ladder expansion block macro path cell", format!("{want:?}").as_bytes()))
+        Ok(ContentId::of(
+            "blaze-ladder expansion block macro path cell",
+            format!("{want:?}").as_bytes(),
+        ))
     }
 }
 
 fn run(records: &'static Records<'static>, key: ItemKey) -> BodyOut {
     a();
     let unused = Recorder::new();
-    let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let body = BodyFrame { frame, plant_drop: None, cost: None, needs: blaze_ladder::front2::heads::NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-    let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
-    check_body(tables, &task, &body, &NoEdit).unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
+    let tables =
+        Tables::new(TablesOpts { records, impls: None, lang_crates: LANG, reads: &unused });
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let body = BodyFrame {
+        frame,
+        plant_drop: None,
+        cost: None,
+        needs: blaze_ladder::front2::heads::NeedsMet::All,
+        heads: None,
+        sources: None,
+        goals: None,
+        prepared: None,
+        front: None,
+        body_scopes: None,
+    };
+    let task = Task {
+        planned: Planned {
+            name: Name::new(Kind::BodyCheck, key.0),
+            phase: Phase::new(Stage::Bodies, 0),
+            source: ABSENT,
+            file: Name::new(Kind::FileItems, ABSENT),
+        },
+        key: Key(ABSENT),
+    };
+    check_body(tables, &task, &body, &NoEdit)
+        .unwrap_or_else(|e| panic!("the body task of {key:x}: {e}"))
 }
 
 /// `direct` and `nested` are checked: `__d::unit!` is read at the block the expansion wrote.
@@ -470,8 +555,11 @@ fn a_path_in_a_block_an_expansion_wrote_reads_that_blocks_extern_crate() {
     let kept = kept();
     let records = reader(kept);
     let list = bodies(records);
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let mut today = ProjectWorld::from_records(records, frame, LANG)
+        .unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let mut lines = Vec::new();
     let mut refused: Vec<String> = Vec::new();
     for (key, body) in list.iter() {
@@ -487,17 +575,30 @@ fn a_path_in_a_block_an_expansion_wrote_reads_that_blocks_extern_crate() {
         let got = run(records, *key);
         for said in got.said.iter() {
             match &said.what {
-                SaidWhat::NotChecked { cause } => refused.push(format!("{key:x} {body:?} NOT CHECKED {cause}: {}", said.words)),
+                SaidWhat::NotChecked { cause } => {
+                    refused.push(format!("{key:x} {body:?} NOT CHECKED {cause}: {}", said.words))
+                }
                 other => lines.push(format!("{key:x} {body:?} {other:?}: {}", said.words)),
             }
         }
-        println!("BODY {key:x} {body:?}\nTASK {}\nTODAY {}", String::from_utf8_lossy(&got.bytes), String::from_utf8_lossy(&want));
-        assert_eq!(String::from_utf8_lossy(&got.bytes), String::from_utf8_lossy(&want), "the body {key:x} {body:?} answers otherwise over the view");
+        println!(
+            "BODY {key:x} {body:?}\nTASK {}\nTODAY {}",
+            String::from_utf8_lossy(&got.bytes),
+            String::from_utf8_lossy(&want)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&got.bytes),
+            String::from_utf8_lossy(&want),
+            "the body {key:x} {body:?} answers otherwise over the view"
+        );
     }
     println!("{}\n{}", refused.join("\n"), lines.join("\n"));
     assert_eq!(list.len(), 4, "the four fns are listed: {list:?}");
     assert_eq!(refused.len(), 2, "only the twin and the control are refused: {refused:#?}");
-    assert!(refused.iter().all(|r| r.contains("unit")), "each refusal names its call: {refused:#?}");
+    assert!(
+        refused.iter().all(|r| r.contains("unit")),
+        "each refusal names its call: {refused:#?}"
+    );
 }
 
 /// Cause (3) of tempo's check, the repro: `spec_to_generic!` reaches its `const SPEC_ID` four
@@ -526,8 +627,11 @@ fn a_const_an_expansion_declares_in_its_block_names_a_const_argument() {
     ]);
     let records = reader(kept);
     let list = bodies(records);
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let mut today = ProjectWorld::from_records(records, frame, LANG)
+        .unwrap_or_else(|e| panic!("the world did not start: {e}"));
     // Per body: what it said. The twin is the one body that says anything, and it names
     // `SPEC_ID` (a refusal or a resolution error, whichever the checker gives).
     let mut saying: Vec<Vec<String>> = Vec::new();
@@ -546,20 +650,33 @@ fn a_const_an_expansion_declares_in_its_block_names_a_const_argument() {
             .said
             .iter()
             .map(|said| match &said.what {
-                SaidWhat::NotChecked { cause } => format!("{key:x} {body:?} NOT CHECKED {cause}: {}", said.words),
+                SaidWhat::NotChecked { cause } => {
+                    format!("{key:x} {body:?} NOT CHECKED {cause}: {}", said.words)
+                }
                 other => format!("{key:x} {body:?} {other:?}: {}", said.words),
             })
             .collect();
         println!("BODY {key:x} {body:?}\n{}", said.join("\n"));
         saying.push(said);
-        assert_eq!(String::from_utf8_lossy(&got.bytes), String::from_utf8_lossy(&want), "the body {key:x} {body:?} answers otherwise over the view");
+        assert_eq!(
+            String::from_utf8_lossy(&got.bytes),
+            String::from_utf8_lossy(&want),
+            "the body {key:x} {body:?} answers otherwise over the view"
+        );
     }
     let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
     println!("records filed: {errors:#?}");
     let all: Vec<&String> = saying.iter().flatten().collect();
     assert_eq!(list.len(), 4, "`Exec::for_config` and the three fns are listed: {list:?}");
-    assert!(!all.iter().any(|r| r.contains("the names scope of the block containing the path")), "no block scope is a gap: {all:#?}");
-    assert_eq!(saying.iter().filter(|s| !s.is_empty()).count(), 1, "only the twin says anything: {all:#?}");
+    assert!(
+        !all.iter().any(|r| r.contains("the names scope of the block containing the path")),
+        "no block scope is a gap: {all:#?}"
+    );
+    assert_eq!(
+        saying.iter().filter(|s| !s.is_empty()).count(),
+        1,
+        "only the twin says anything: {all:#?}"
+    );
     assert!(all.iter().any(|r| r.contains("SPEC_ID")), "the twin names `SPEC_ID`: {all:#?}");
 }
 
@@ -579,8 +696,11 @@ fn an_attributed_macro_call_in_an_expansion_files_its_block_modules() {
     ]);
     let records = reader(kept);
     let list = bodies(records);
-    let frame = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut today = ProjectWorld::from_records(records, frame, LANG).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let frame = std::boxed::Box::leak(std::boxed::Box::new(
+        blaze_ladder::front2::locals::LocalSources::default(),
+    ));
+    let mut today = ProjectWorld::from_records(records, frame, LANG)
+        .unwrap_or_else(|e| panic!("the world did not start: {e}"));
     for (key, body) in list.iter() {
         let root = Listed { body: *body, at: None, entry: None };
         let reached = today.each_from(&[root], |w, b| w.check_borrows(b));
@@ -592,8 +712,16 @@ fn an_attributed_macro_call_in_an_expansion_files_its_block_modules() {
             want.extend_from_slice(&bytes);
         }
         let got = run(records, *key);
-        assert!(got.said.is_empty(), "body {key:x} {body:?} under attributed macro calls was not clean: {:#?}", got.said);
-        assert_eq!(core::str::from_utf8(&got.bytes), core::str::from_utf8(&want), "the body {key:x} {body:?} answers otherwise over the view");
+        assert!(
+            got.said.is_empty(),
+            "body {key:x} {body:?} under attributed macro calls was not clean: {:#?}",
+            got.said
+        );
+        assert_eq!(
+            core::str::from_utf8(&got.bytes),
+            core::str::from_utf8(&want),
+            "the body {key:x} {body:?} answers otherwise over the view"
+        );
     }
     assert_eq!(list.len(), 4, "the four fns are listed: {list:?}");
 }

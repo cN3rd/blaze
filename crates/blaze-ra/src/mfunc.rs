@@ -39,21 +39,10 @@ pub mod a64_abi {
     pub const CALLEE_SAVED_FPS: [u8; 8] = [8, 9, 10, 11, 12, 13, 14, 15];
 
     /// Canonical ARM64 compact-unwind callee-saved GPR pairs (`(lo, hi)`).
-    pub const UNWIND_X_PAIRS: [(u8, u8); 5] = [
-        (19, 20),
-        (21, 22),
-        (23, 24),
-        (25, 26),
-        (27, 28),
-    ];
+    pub const UNWIND_X_PAIRS: [(u8, u8); 5] = [(19, 20), (21, 22), (23, 24), (25, 26), (27, 28)];
 
     /// Canonical ARM64 compact-unwind callee-saved FP pairs (`(lo, hi)`).
-    pub const UNWIND_D_PAIRS: [(u8, u8); 4] = [
-        (8, 9),
-        (10, 11),
-        (12, 13),
-        (14, 15),
-    ];
+    pub const UNWIND_D_PAIRS: [(u8, u8); 4] = [(8, 9), (10, 11), (12, 13), (14, 15)];
 
     /// Bitmask of callee-saved GPRs (`X19..=X29`: bits 19..=29).
     pub const CALLEE_SAVED_GPR_MASK: u32 = 0x3ff8_0000;
@@ -76,10 +65,9 @@ pub mod a64_abi {
     pub const RET_VAL_PHYS_MASK: u64 = 0x0000_00ff | (0x0000_00ffu64 << 32);
 
     /// Combined mask of saved GPRs (`X19..=X30`), `SP` (bit 31), and `D8..=D15`.
-    pub const CALLEE_SAVED_WITH_SP_MASK: u64 =
-        u32_to_u64(CALLEE_SAVED_GPR_LEAF_LR_MASK)
-            | (1u64 << 31)
-            | (u32_to_u64(CALLEE_SAVED_FP_MASK) << 32);
+    pub const CALLEE_SAVED_WITH_SP_MASK: u64 = u32_to_u64(CALLEE_SAVED_GPR_LEAF_LR_MASK)
+        | (1u64 << 31)
+        | (u32_to_u64(CALLEE_SAVED_FP_MASK) << 32);
 
     #[inline]
     const fn u32_to_u64(v: u32) -> u64 {
@@ -164,7 +152,10 @@ pub mod a64_abi {
             pairs = rest;
         }
         assert!(pair_fp_bits == fp_bits);
-        assert!((super::DEFAULT_RET_LIVE_GPRS & CALLEE_SAVED_GPR_LEAF_LR_MASK) == CALLEE_SAVED_GPR_LEAF_LR_MASK);
+        assert!(
+            (super::DEFAULT_RET_LIVE_GPRS & CALLEE_SAVED_GPR_LEAF_LR_MASK)
+                == CALLEE_SAVED_GPR_LEAF_LR_MASK
+        );
     };
 }
 
@@ -671,13 +662,21 @@ pub enum FpAluOp {
     /// `fmov xd/wd, dn/sn` (bitcast FP -> GPR).
     MovToGpr,
     /// `scvtf dd/sd, xn/wn`.
-    Scvtf { int_wide: bool },
+    Scvtf {
+        int_wide: bool,
+    },
     /// `ucvtf dd/sd, xn/wn`.
-    Ucvtf { int_wide: bool },
+    Ucvtf {
+        int_wide: bool,
+    },
     /// `fcvtzs xd/wd, dn/sn`.
-    Fcvtzs { int_wide: bool },
+    Fcvtzs {
+        int_wide: bool,
+    },
     /// `fcvtzu xd/wd, dn/sn`.
-    Fcvtzu { int_wide: bool },
+    Fcvtzu {
+        int_wide: bool,
+    },
 }
 
 /// 128-bit NEON SIMD operation selector for [`MOp::VecAlu`].
@@ -747,9 +746,13 @@ pub enum VecAluOp {
     /// `uminv bd, vn.16b`.
     UminvB,
     /// `umov wd/xd, vn.Ts[lane]` (`dst` is a GPR).
-    UmovLane { lane: u8 },
+    UmovLane {
+        lane: u8,
+    },
     /// `ext vd.16b, vn.16b, vm.16b, #imm4`.
-    Ext { imm4: u8 },
+    Ext {
+        imm4: u8,
+    },
     /// `tbl vd.16b, {vn.16b}, vm.16b` (16-byte single-table permute; indices >= 16 yield 0).
     Tbl1,
     /// `neg vd.T, vn.T` (`elem_size`: `0=16b, 1=8h, 2=4s, 3=2d`).
@@ -759,11 +762,17 @@ pub enum VecAluOp {
     /// `sshl vd.T, vn.T, vm.T` (signed variable shift left; negative lane count shifts right arithmetically).
     Sshl,
     /// `shl vd.T, vn.T, #shift` (`shift < (8 << elem_size)`).
-    ShlImm { shift: u8 },
+    ShlImm {
+        shift: u8,
+    },
     /// `ushr vd.T, vn.T, #shift` (`1 <= shift <= (8 << elem_size)`).
-    UshrImm { shift: u8 },
+    UshrImm {
+        shift: u8,
+    },
     /// `sshr vd.T, vn.T, #shift` (`1 <= shift <= (8 << elem_size)`).
-    SshrImm { shift: u8 },
+    SshrImm {
+        shift: u8,
+    },
     /// `rev32 vd.T, vn.T` (`elem_size`: `0=16b, 1=8h`).
     Rev32,
     /// `rev16 vd.16b, vn.16b`.
@@ -771,9 +780,13 @@ pub enum VecAluOp {
     /// `rev64 vd.T, vn.T` (`elem_size`: `0=16b, 1=8h, 2=4s`).
     Rev64,
     /// `ins vd.Ts[lane], rn` (`dst` is RMW vector, `rn` is GPR; `elem_size`: `0=b, 1=h, 2=s, 3=d`).
-    InsGpr { lane: u8 },
+    InsGpr {
+        lane: u8,
+    },
     /// `ins vd.Ts[lane], vn.Ts[0]` (`dst` is RMW vector, `rn` is FP scalar/vector; `elem_size`: `2=s, 3=d`).
-    InsElem0 { lane: u8 },
+    InsElem0 {
+        lane: u8,
+    },
     /// `sdot vd.4s, vn.16b, vm.16b` (`dst` is RMW vector).
     Sdot,
     /// `udot vd.4s, vn.16b, vm.16b` (`dst` is RMW vector).
@@ -791,15 +804,24 @@ pub enum VecAluOp {
     /// `shll2 vd.4s, vn.8h, #16`.
     Shll2_8h16,
     /// `movi vd.16b, #imm8` (zero-operand rematerializable constant vector).
-    MoviImm { imm8: u8 },
+    MoviImm {
+        imm8: u8,
+    },
     /// `cnt vd.16b, vn.16b` (per-byte population count).
     Cnt16b,
     /// Pairwise widening add `[SU]ADDLP`, or `[SU]ADALP` into `dst`. Size is the source lane (B/H/S).
-    Addlp { signed: bool, accumulate: bool },
+    Addlp {
+        signed: bool,
+        accumulate: bool,
+    },
     /// `xtn vd.2s, vn.2d`.
     Xtn2s,
     /// `[SU]MULL{2}`, or `[SU]MLAL{2}` into `dst`. Size is the source lane (B/H/S).
-    Mull { signed: bool, high: bool, accumulate: bool },
+    Mull {
+        signed: bool,
+        high: bool,
+        accumulate: bool,
+    },
     /// `uzp2 vd.4s, vn.4s, vm.4s`.
     Uzp2_4s,
 }
@@ -830,100 +852,473 @@ impl VecAluOp {
 /// Typed AArch64 machine instruction enum.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum MOp {
-    Mov { dst: MReg, src: MReg, wide: bool },
-    MovImm { dst: MReg, imm: u64, wide: bool },
-    MovSp { dst: MReg, src: MReg },
-    AddImm { dst: MReg, rn: MReg, imm12: u16, shift12: bool, wide: bool, sets_flags: bool },
-    SubImm { dst: MReg, rn: MReg, imm12: u16, shift12: bool, wide: bool, sets_flags: bool },
-    AddReg { dst: MReg, rn: MReg, rm: MReg, shift: Option<MShift>, wide: bool, sets_flags: bool },
-    SubReg { dst: MReg, rn: MReg, rm: MReg, shift: Option<MShift>, wide: bool, sets_flags: bool },
-    AddExt { dst: MReg, rn: MReg, rm: MReg, ext: MExt, wide: bool, sets_flags: bool },
-    SubExt { dst: MReg, rn: MReg, rm: MReg, ext: MExt, wide: bool, sets_flags: bool },
-    LogicalImm { dst: MReg, rn: MReg, imm: u64, kind: LogicalKind, wide: bool },
-    LogicalReg { dst: MReg, rn: MReg, rm: MReg, shift: Option<MShift>, invert_rm: bool, kind: LogicalKind, wide: bool },
-    Mvn { dst: MReg, rm: MReg, shift: Option<MShift>, wide: bool },
-    ShiftVar { dst: MReg, rn: MReg, rm: MReg, kind: ShiftKind, wide: bool },
-    Ubfm { dst: MReg, rn: MReg, immr: u8, imms: u8, wide: bool },
-    Sbfm { dst: MReg, rn: MReg, immr: u8, imms: u8, wide: bool },
-    Bfxil { dst: MReg, rn: MReg, lsb: u8, width: u8, wide: bool },
-    Extr { dst: MReg, rn: MReg, rm: MReg, lsb: u8, wide: bool },
-    Rbit { dst: MReg, rn: MReg, wide: bool },
-    Clz { dst: MReg, rn: MReg, wide: bool },
-    Rev { dst: MReg, rn: MReg, wide: bool },
-    Mul { dst: MReg, rn: MReg, rm: MReg, wide: bool },
-    Madd { dst: MReg, rn: MReg, rm: MReg, ra: MReg, wide: bool },
-    Msub { dst: MReg, rn: MReg, rm: MReg, ra: MReg, wide: bool },
-    Umulh { dst: MReg, rn: MReg, rm: MReg },
-    Smulh { dst: MReg, rn: MReg, rm: MReg },
+    Mov {
+        dst: MReg,
+        src: MReg,
+        wide: bool,
+    },
+    MovImm {
+        dst: MReg,
+        imm: u64,
+        wide: bool,
+    },
+    MovSp {
+        dst: MReg,
+        src: MReg,
+    },
+    AddImm {
+        dst: MReg,
+        rn: MReg,
+        imm12: u16,
+        shift12: bool,
+        wide: bool,
+        sets_flags: bool,
+    },
+    SubImm {
+        dst: MReg,
+        rn: MReg,
+        imm12: u16,
+        shift12: bool,
+        wide: bool,
+        sets_flags: bool,
+    },
+    AddReg {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        shift: Option<MShift>,
+        wide: bool,
+        sets_flags: bool,
+    },
+    SubReg {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        shift: Option<MShift>,
+        wide: bool,
+        sets_flags: bool,
+    },
+    AddExt {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        ext: MExt,
+        wide: bool,
+        sets_flags: bool,
+    },
+    SubExt {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        ext: MExt,
+        wide: bool,
+        sets_flags: bool,
+    },
+    LogicalImm {
+        dst: MReg,
+        rn: MReg,
+        imm: u64,
+        kind: LogicalKind,
+        wide: bool,
+    },
+    LogicalReg {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        shift: Option<MShift>,
+        invert_rm: bool,
+        kind: LogicalKind,
+        wide: bool,
+    },
+    Mvn {
+        dst: MReg,
+        rm: MReg,
+        shift: Option<MShift>,
+        wide: bool,
+    },
+    ShiftVar {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        kind: ShiftKind,
+        wide: bool,
+    },
+    Ubfm {
+        dst: MReg,
+        rn: MReg,
+        immr: u8,
+        imms: u8,
+        wide: bool,
+    },
+    Sbfm {
+        dst: MReg,
+        rn: MReg,
+        immr: u8,
+        imms: u8,
+        wide: bool,
+    },
+    Bfxil {
+        dst: MReg,
+        rn: MReg,
+        lsb: u8,
+        width: u8,
+        wide: bool,
+    },
+    Extr {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        lsb: u8,
+        wide: bool,
+    },
+    Rbit {
+        dst: MReg,
+        rn: MReg,
+        wide: bool,
+    },
+    Clz {
+        dst: MReg,
+        rn: MReg,
+        wide: bool,
+    },
+    Rev {
+        dst: MReg,
+        rn: MReg,
+        wide: bool,
+    },
+    Mul {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        wide: bool,
+    },
+    Madd {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        ra: MReg,
+        wide: bool,
+    },
+    Msub {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        ra: MReg,
+        wide: bool,
+    },
+    Umulh {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+    },
+    Smulh {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+    },
     /// 64-bit add/sub with carry (`adc` / `adcs` / `sbc` / `sbcs`) for multi-word `i128` ops.
-    CarryAddSub { dst: MReg, rn: MReg, rm: MReg, is_sub: bool, sets_flags: bool },
-    Udiv { dst: MReg, rn: MReg, rm: MReg, wide: bool },
-    Sdiv { dst: MReg, rn: MReg, rm: MReg, wide: bool },
-    Umin { dst: MReg, rn: MReg, rm: MReg, wide: bool },
-    Umax { dst: MReg, rn: MReg, rm: MReg, wide: bool },
-    Smin { dst: MReg, rn: MReg, rm: MReg, wide: bool },
-    Smax { dst: MReg, rn: MReg, rm: MReg, wide: bool },
-    CmpImm { rn: MReg, imm12: u16, shift12: bool, wide: bool },
-    CmpReg { rn: MReg, rm: MReg, shift: Option<MShift>, wide: bool },
-    TstImm { rn: MReg, imm: u64, wide: bool },
-    TstReg { rn: MReg, rm: MReg, wide: bool },
-    CcmpImm { rn: MReg, imm5: u8, nzcv: u8, cond: MCond, wide: bool },
-    CcmpReg { rn: MReg, rm: MReg, nzcv: u8, cond: MCond, wide: bool },
-    Csel { dst: MReg, rn: MReg, rm: MReg, cond: MCond, wide: bool },
-    Csinc { dst: MReg, rn: MReg, rm: MReg, cond: MCond, wide: bool },
-    Csinv { dst: MReg, rn: MReg, rm: MReg, cond: MCond, wide: bool },
-    Csneg { dst: MReg, rn: MReg, rm: MReg, cond: MCond, wide: bool },
-    Ldr { dst: MReg, addr: AddrMode, size: MemSize, signed: bool },
-    Str { src: MReg, addr: AddrMode, size: MemSize },
-    Ldp { dst0: MReg, dst1: MReg, base: MReg, off: i16, size: MemSize, post_idx: bool, pre_idx: bool },
-    Stp { src0: MReg, src1: MReg, base: MReg, off: i16, size: MemSize, post_idx: bool, pre_idx: bool },
-    FpAlu { op: FpAluOp, dst: MReg, rn: MReg, rm: Option<MReg>, ra: Option<MReg>, double: bool },
-    FpCmp { rn: MReg, rm: MReg, double: bool },
-    Fcsel { dst: MReg, rn: MReg, rm: MReg, cond: MCond, double: bool },
-    VecAlu { op: VecAluOp, dst: MReg, rn: MReg, rm: Option<MReg>, elem_size: u8 },
-    Adrp { dst: MReg },
-    AddLo12 { dst: MReg, rn: MReg },
-    AdrTable { dst: MReg, table_id: u32 },
+    CarryAddSub {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        is_sub: bool,
+        sets_flags: bool,
+    },
+    Udiv {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        wide: bool,
+    },
+    Sdiv {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        wide: bool,
+    },
+    Umin {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        wide: bool,
+    },
+    Umax {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        wide: bool,
+    },
+    Smin {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        wide: bool,
+    },
+    Smax {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        wide: bool,
+    },
+    CmpImm {
+        rn: MReg,
+        imm12: u16,
+        shift12: bool,
+        wide: bool,
+    },
+    CmpReg {
+        rn: MReg,
+        rm: MReg,
+        shift: Option<MShift>,
+        wide: bool,
+    },
+    TstImm {
+        rn: MReg,
+        imm: u64,
+        wide: bool,
+    },
+    TstReg {
+        rn: MReg,
+        rm: MReg,
+        wide: bool,
+    },
+    CcmpImm {
+        rn: MReg,
+        imm5: u8,
+        nzcv: u8,
+        cond: MCond,
+        wide: bool,
+    },
+    CcmpReg {
+        rn: MReg,
+        rm: MReg,
+        nzcv: u8,
+        cond: MCond,
+        wide: bool,
+    },
+    Csel {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        cond: MCond,
+        wide: bool,
+    },
+    Csinc {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        cond: MCond,
+        wide: bool,
+    },
+    Csinv {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        cond: MCond,
+        wide: bool,
+    },
+    Csneg {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        cond: MCond,
+        wide: bool,
+    },
+    Ldr {
+        dst: MReg,
+        addr: AddrMode,
+        size: MemSize,
+        signed: bool,
+    },
+    Str {
+        src: MReg,
+        addr: AddrMode,
+        size: MemSize,
+    },
+    Ldp {
+        dst0: MReg,
+        dst1: MReg,
+        base: MReg,
+        off: i16,
+        size: MemSize,
+        post_idx: bool,
+        pre_idx: bool,
+    },
+    Stp {
+        src0: MReg,
+        src1: MReg,
+        base: MReg,
+        off: i16,
+        size: MemSize,
+        post_idx: bool,
+        pre_idx: bool,
+    },
+    FpAlu {
+        op: FpAluOp,
+        dst: MReg,
+        rn: MReg,
+        rm: Option<MReg>,
+        ra: Option<MReg>,
+        double: bool,
+    },
+    FpCmp {
+        rn: MReg,
+        rm: MReg,
+        double: bool,
+    },
+    Fcsel {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        cond: MCond,
+        double: bool,
+    },
+    VecAlu {
+        op: VecAluOp,
+        dst: MReg,
+        rn: MReg,
+        rm: Option<MReg>,
+        elem_size: u8,
+    },
+    Adrp {
+        dst: MReg,
+    },
+    AddLo12 {
+        dst: MReg,
+        rn: MReg,
+    },
+    AdrTable {
+        dst: MReg,
+        table_id: u32,
+    },
     Bl,
     /// External `b <imm26>` tail-call branch (patched via `RelocKind::Branch26` under `CallMode::DirectBl`).
     BExt,
-    Blr { target: MReg },
-    Br { target: MReg },
-    B { target: MBlock },
-    BCond { cond: MCond, target: MBlock },
-    Cbz { rt: MReg, target: MBlock, wide: bool },
-    Cbnz { rt: MReg, target: MBlock, wide: bool },
-    Tbz { rt: MReg, bit: u8, target: MBlock },
-    Tbnz { rt: MReg, bit: u8, target: MBlock },
+    Blr {
+        target: MReg,
+    },
+    Br {
+        target: MReg,
+    },
+    B {
+        target: MBlock,
+    },
+    BCond {
+        cond: MCond,
+        target: MBlock,
+    },
+    Cbz {
+        rt: MReg,
+        target: MBlock,
+        wide: bool,
+    },
+    Cbnz {
+        rt: MReg,
+        target: MBlock,
+        wide: bool,
+    },
+    Tbz {
+        rt: MReg,
+        bit: u8,
+        target: MBlock,
+    },
+    Tbnz {
+        rt: MReg,
+        bit: u8,
+        target: MBlock,
+    },
     Ret,
-    Brk { imm: u16 },
-    Prfm { base: MReg, imm12: u16 },
+    Brk {
+        imm: u16,
+    },
+    Prfm {
+        base: MReg,
+        imm12: u16,
+    },
     /// Hardware CRC32 / CRC32C (`crc32{,c}{b,h,w,x}`): `size` is log2 bytes (`0`=b, `1`=h, `2`=w, `3`=x).
-    Crc32 { dst: MReg, rn: MReg, rm: MReg, castagnoli: bool, size: u8 },
+    Crc32 {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+        castagnoli: bool,
+        size: u8,
+    },
     /// ARMv8-A Cryptographic Extension `sha256h qd, qn, vm.4s` (`dst` is read and overwritten).
-    Sha256H { dst: MReg, rn: MReg, rm: MReg },
+    Sha256H {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+    },
     /// ARMv8-A Cryptographic Extension `sha256h2 qd, qn, vm.4s` (`dst` is read and overwritten).
-    Sha256H2 { dst: MReg, rn: MReg, rm: MReg },
+    Sha256H2 {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+    },
     /// ARMv8-A Cryptographic Extension `sha256su0 vd.4s, vn.4s` (`dst` is read and overwritten).
-    Sha256Su0 { dst: MReg, rn: MReg },
+    Sha256Su0 {
+        dst: MReg,
+        rn: MReg,
+    },
     /// ARMv8-A Cryptographic Extension `sha256su1 vd.4s, vn.4s, vm.4s` (`dst` is read and overwritten).
-    Sha256Su1 { dst: MReg, rn: MReg, rm: MReg },
+    Sha256Su1 {
+        dst: MReg,
+        rn: MReg,
+        rm: MReg,
+    },
     /// Load-acquire (`ldarb`/`ldarh`/`ldar`).
-    Ldar { dst: MReg, base: MReg, size: MemSize },
+    Ldar {
+        dst: MReg,
+        base: MReg,
+        size: MemSize,
+    },
     /// Store-release (`stlrb`/`stlrh`/`stlr`).
-    Stlr { src: MReg, base: MReg, size: MemSize },
+    Stlr {
+        src: MReg,
+        base: MReg,
+        size: MemSize,
+    },
     /// FEAT_LSE atomic RMW (`ldadd`/`ldclr`/`ldeor`/`ldset`/`ldsmax`/`ldsmin`/`ldumax`/`ldumin`/`swp`).
-    LseRmw { op: MLseOp, dst: MReg, val: MReg, base: MReg, size: MemSize, acq: bool, rel: bool },
+    LseRmw {
+        op: MLseOp,
+        dst: MReg,
+        val: MReg,
+        base: MReg,
+        size: MemSize,
+        acq: bool,
+        rel: bool,
+    },
     /// FEAT_LSE compare-and-swap (`cas`/`casa`/`casl`/`casal`): `dst_expected` is read AND overwritten with old memory value.
-    LseCas { dst_expected: MReg, new_val: MReg, base: MReg, size: MemSize, acq: bool, rel: bool },
+    LseCas {
+        dst_expected: MReg,
+        new_val: MReg,
+        base: MReg,
+        size: MemSize,
+        acq: bool,
+        rel: bool,
+    },
     /// Load-exclusive (`ldxr`/`ldaxr`) for LL/SC fallback atomics.
-    Ldxr { dst: MReg, base: MReg, size: MemSize, acq: bool },
+    Ldxr {
+        dst: MReg,
+        base: MReg,
+        size: MemSize,
+        acq: bool,
+    },
     /// Store-exclusive (`stxr`/`stlxr`) for LL/SC fallback atomics (`status` is early-clobber, distinct from `src`/`base`).
-    Stxr { status: MReg, src: MReg, base: MReg, size: MemSize, rel: bool },
+    Stxr {
+        status: MReg,
+        src: MReg,
+        base: MReg,
+        size: MemSize,
+        rel: bool,
+    },
     Udf,
     Nop,
     /// SSA-only parallel register copy referencing `MFunc::copy_pairs[start..start + len]`.
-    ParallelCopy { start: u32, len: u16 },
+    ParallelCopy {
+        start: u32,
+        len: u16,
+    },
     /// Escape hatch for rare LSE/SME2/CRC32/sysreg words with explicit register/flag effects.
     RawWord {
         word: u32,
@@ -1024,9 +1419,23 @@ pub fn frame_off_ops(
         FrameOffForm::HighLow(hi, lo) => ([imm(mid, base, hi, true), imm(dst, mid, lo, false)], 2),
         FrameOffForm::Reg(off) => {
             let ext = if is_sub {
-                MOp::SubExt { dst, rn: base, rm: mid, ext: MExt::Uxtw, wide: true, sets_flags: false }
+                MOp::SubExt {
+                    dst,
+                    rn: base,
+                    rm: mid,
+                    ext: MExt::Uxtw,
+                    wide: true,
+                    sets_flags: false,
+                }
             } else {
-                MOp::AddExt { dst, rn: base, rm: mid, ext: MExt::Uxtw, wide: true, sets_flags: false }
+                MOp::AddExt {
+                    dst,
+                    rn: base,
+                    rm: mid,
+                    ext: MExt::Uxtw,
+                    wide: true,
+                    sets_flags: false,
+                }
             };
             ([MOp::MovImm { dst: mid, imm: u64::from(off), wide: false }, ext], 2)
         }
@@ -1136,11 +1545,13 @@ impl MOp {
                 facts.max_fp_uses = 2;
             }
             Self::FpAlu { rm, ra, .. } => {
-                facts.max_fp_uses = 1 + if rm.is_some() { 1 } else { 0 } + if ra.is_some() { 1 } else { 0 };
+                facts.max_fp_uses =
+                    1 + if rm.is_some() { 1 } else { 0 } + if ra.is_some() { 1 } else { 0 };
             }
             Self::VecAlu { op, rm, .. } => {
                 if !matches!(op, VecAluOp::Zero | VecAluOp::MoviImm { .. }) {
-                    facts.max_fp_uses = 1 + if op.is_rmw() { 1 } else { 0 } + if rm.is_some() { 1 } else { 0 };
+                    facts.max_fp_uses =
+                        1 + if op.is_rmw() { 1 } else { 0 } + if rm.is_some() { 1 } else { 0 };
                 }
             }
             Self::Stp { size, .. } => facts.max_fp_uses = if size.is_fp_or_vec() { 2 } else { 0 },
@@ -1483,17 +1894,13 @@ impl MFunc {
     }
 
     pub(crate) fn check_build(&self) -> Result<(), MVerifyError> {
-        if self.build_limit_exceeded {
-            Err(MVerifyError::BuilderLimit)
-        } else {
-            Ok(())
-        }
+        if self.build_limit_exceeded { Err(MVerifyError::BuilderLimit) } else { Ok(()) }
     }
 
     /// Copy shared tables before appending the source's instructions.
     pub fn copy_metadata_from(&mut self, src: &MFunc) {
         self.build_limit_exceeded |= src.build_limit_exceeded;
-        { 
+        {
             self.metadata.notes.extend_from_slice(src.notes());
             self.metadata.vreg_class.extend_from_slice(src.vreg_class());
             self.copy_pairs.extend_from_slice(src.copy_pairs.as_slice());
@@ -1506,12 +1913,15 @@ impl MFunc {
             self.build_limit_exceeded = true;
             return;
         }
-        {  self.metadata.notes.push(note); }
+        {
+            self.metadata.notes.push(note);
+        }
     }
 
     /// Declared ABI result registers, excluding callee-saved live-outs.
     pub fn ret_live_phys(&self) -> u64 {
-        (u64::from(self.ret_live_gprs) | (u64::from(self.ret_live_fps) << 32)) & a64_abi::RET_VAL_PHYS_MASK
+        (u64::from(self.ret_live_gprs) | (u64::from(self.ret_live_fps) << 32))
+            & a64_abi::RET_VAL_PHYS_MASK
     }
 
     /// Creates an empty [`MFunc`].
@@ -1521,7 +1931,12 @@ impl MFunc {
 
     /// Creates an empty [`MFunc`] with pre-sized SoA instruction, block, and note columns so
     /// lockstep `push_inst` calls avoid interleaved geometric growth.
-    pub fn with_capacity(opts: MFuncOpts, inst_cap: usize, block_cap: usize, note_cap: usize) -> Self {
+    pub fn with_capacity(
+        opts: MFuncOpts,
+        inst_cap: usize,
+        block_cap: usize,
+        note_cap: usize,
+    ) -> Self {
         Self::with_full_capacity(opts, inst_cap, block_cap, note_cap, 0, 0)
     }
 
@@ -1549,10 +1964,7 @@ impl MFunc {
             block_succs_off: Vec::new(),
             block_succs_data: Vec::new(),
             copy_pairs: Vec::new(),
-            metadata: MFuncMetadata {
-                notes: Vec::new(),
-                vreg_class: Vec::new(),
-            },
+            metadata: MFuncMetadata { notes: Vec::new(), vreg_class: Vec::new() },
             build_limit_exceeded: false,
             os: opts.os,
             is_ssa: opts.is_ssa,
@@ -1560,7 +1972,7 @@ impl MFunc {
             ret_live_fps: 0,
             entry_live_phys: 0,
         };
-        { 
+        {
             func.ops.reserve_exact(inst_cap);
             func.flags.reserve_exact(inst_cap);
             func.vflag_def.reserve_exact(inst_cap);
@@ -1585,11 +1997,7 @@ impl MFunc {
         extra_blocks: usize,
     ) -> Self {
         let mut rebuilt = Self::with_full_capacity(
-            MFuncOpts {
-                os: src.os,
-                is_ssa,
-                ret_live_gprs: src.ret_live_gprs,
-            },
+            MFuncOpts { os: src.os, is_ssa, ret_live_gprs: src.ret_live_gprs },
             src.ops.len().saturating_add(extra_insts),
             src.block_align16.len().saturating_add(extra_blocks),
             src.notes().len(),
@@ -1633,7 +2041,9 @@ impl MFunc {
             self.build_limit_exceeded = true;
             return VReg(u32::MAX);
         };
-        {  self.metadata.vreg_class.push(class); }
+        {
+            self.metadata.vreg_class.push(class);
+        }
         VReg(id)
     }
 
@@ -1644,7 +2054,7 @@ impl MFunc {
             self.build_limit_exceeded = true;
             return MBlock(u32::MAX);
         };
-        { 
+        {
             self.block_insts.push((0, 0));
             self.block_align16.push(align16);
         }
@@ -1661,7 +2071,9 @@ impl MFunc {
         if let Some(slot) = self.block_insts.get_mut(to_idx(block.0)) {
             *slot = (cur, cur);
         }
-        {  self.block_order.push(block); }
+        {
+            self.block_order.push(block);
+        }
     }
 
     /// Closes `block` at the current instruction cursor.
@@ -1688,7 +2100,7 @@ impl MFunc {
     #[inline]
     pub fn try_push_inst(&mut self, op: MOp, flags: MInstFlags) -> Option<MInst> {
         let idx = u32_of(self.ops.len()).filter(|&idx| idx != u32::MAX)?;
-        { 
+        {
             self.ops.push(op);
             self.flags.push(flags);
             self.vflag_def.push(NO_VFLAG);
@@ -1725,7 +2137,9 @@ impl MFunc {
             self.build_limit_exceeded = true;
             return;
         };
-        {  self.metadata.notes.push(MNote { kind, next }); }
+        {
+            self.metadata.notes.push(MNote { kind, next });
+        }
         *head = idx;
     }
 
@@ -1747,7 +2161,9 @@ impl MFunc {
         let Ok(len) = u16::try_from(pairs.len()) else { return None };
         start.checked_add(u32::from(len))?;
         let inst = self.try_push_inst(MOp::ParallelCopy { start, len }, flags)?;
-        {  self.copy_pairs.extend_from_slice(pairs); }
+        {
+            self.copy_pairs.extend_from_slice(pairs);
+        }
         Some(inst)
     }
 
@@ -1764,7 +2180,9 @@ impl MFunc {
     #[inline]
     pub fn block_preds(&self, block: MBlock) -> &[MBlock] {
         let b = to_idx(block.0);
-        let (Some(&s), Some(&e)) = (self.block_preds_off.get(b), self.block_preds_off.get(b.saturating_add(1))) else {
+        let (Some(&s), Some(&e)) =
+            (self.block_preds_off.get(b), self.block_preds_off.get(b.saturating_add(1)))
+        else {
             return &[];
         };
         self.block_preds_data.get(to_idx(s)..to_idx(e)).unwrap_or(&[])
@@ -1774,7 +2192,9 @@ impl MFunc {
     #[inline]
     pub fn block_succs(&self, block: MBlock) -> &[MBlock] {
         let b = to_idx(block.0);
-        let (Some(&s), Some(&e)) = (self.block_succs_off.get(b), self.block_succs_off.get(b.saturating_add(1))) else {
+        let (Some(&s), Some(&e)) =
+            (self.block_succs_off.get(b), self.block_succs_off.get(b.saturating_add(1)))
+        else {
             return &[];
         };
         self.block_succs_data.get(to_idx(s)..to_idx(e)).unwrap_or(&[])
@@ -1783,7 +2203,7 @@ impl MFunc {
     /// Rebuilds `block_succs_*` and `block_preds_*` CSR arrays from `block_order` and terminators.
     pub fn rebuild_cfg(&mut self) {
         let num_blocks = self.block_insts.len();
-        { 
+        {
             self.block_succs_off.clear();
             self.block_succs_data.clear();
             self.block_preds_off.clear();
@@ -1808,7 +2228,7 @@ impl MFunc {
             }
         }
 
-        { 
+        {
             // Pass 1: build `block_succs_off` / `block_succs_data` and count predecessors.
             self.block_succs_off.reserve(num_blocks + 1);
             self.block_succs_data.reserve(num_blocks.saturating_mul(2));
@@ -1825,7 +2245,9 @@ impl MFunc {
                     for op in ops_slice {
                         if let Some(target) = op.branch_target() {
                             let t_idx = to_idx(target.0);
-                            if let Some(stamp_slot) = seen_stamp.get_mut(t_idx).filter(|stamp| **stamp != b_stamp) {
+                            if let Some(stamp_slot) =
+                                seen_stamp.get_mut(t_idx).filter(|stamp| **stamp != b_stamp)
+                            {
                                 *stamp_slot = b_stamp;
                                 self.block_succs_data.push(target);
                                 if let Some(c) = pred_cursor.get_mut(t_idx) {
@@ -1843,7 +2265,9 @@ impl MFunc {
                     if ft != u32::MAX {
                         let ft_blk = MBlock(ft);
                         let ft_idx = to_idx(ft);
-                        if let Some(stamp_slot) = seen_stamp.get_mut(ft_idx).filter(|stamp| **stamp != b_stamp) {
+                        if let Some(stamp_slot) =
+                            seen_stamp.get_mut(ft_idx).filter(|stamp| **stamp != b_stamp)
+                        {
                             *stamp_slot = b_stamp;
                             self.block_succs_data.push(ft_blk);
                             if let Some(c) = pred_cursor.get_mut(ft_idx) {
@@ -2073,12 +2497,15 @@ pub fn mverify(func: &MFunc) -> Result<(), MVerifyError> {
             if seen_uncond_term {
                 return Err(MVerifyError::InvalidTerminatorPlacement { block: blk, inst });
             }
-            if seen_cond_branch && !op.is_conditional_branch() && !op.is_unconditional_terminator() {
+            if seen_cond_branch && !op.is_conditional_branch() && !op.is_unconditional_terminator()
+            {
                 return Err(MVerifyError::InvalidTerminatorPlacement { block: blk, inst });
             }
             if let Some(target) = op.branch_target() {
                 let idx = to_idx(target.0);
-                if idx >= n_blocks || seen.get(idx >> 6).is_none_or(|word| word & (1u64 << (idx & 63)) == 0) {
+                if idx >= n_blocks
+                    || seen.get(idx >> 6).is_none_or(|word| word & (1u64 << (idx & 63)) == 0)
+                {
                     return Err(MVerifyError::InvalidBranchTarget { inst, target });
                 }
             }
@@ -2099,7 +2526,8 @@ pub fn mverify(func: &MFunc) -> Result<(), MVerifyError> {
                     return Err(MVerifyError::VFlagUseOnNonFlagReader { inst, vflag: vuse });
                 }
                 if active_vflag != Some(vuse) {
-                    let was_defined_earlier = func.vflag_def.get(s..i).unwrap_or(&[]).contains(&vuse);
+                    let was_defined_earlier =
+                        func.vflag_def.get(s..i).unwrap_or(&[]).contains(&vuse);
                     if was_defined_earlier {
                         return Err(MVerifyError::OverlappingLiveVFlags {
                             block: blk,
@@ -2108,11 +2536,7 @@ pub fn mverify(func: &MFunc) -> Result<(), MVerifyError> {
                             active: active_vflag,
                         });
                     }
-                    return Err(MVerifyError::UndefinedVFlagUse {
-                        block: blk,
-                        inst,
-                        vflag: vuse,
-                    });
+                    return Err(MVerifyError::UndefinedVFlagUse { block: blk, inst, vflag: vuse });
                 }
             }
 
@@ -2186,12 +2610,7 @@ fn verify_reg(func: &MFunc, inst: MInst, reg: MReg, role: OperandRole) -> Result
                 OperandRole::FpOrVec => actual.is_fp_or_vec(),
             };
             if !ok {
-                return Err(MVerifyError::VRegClassMismatch {
-                    inst,
-                    vreg,
-                    actual,
-                    expected: role,
-                });
+                return Err(MVerifyError::VRegClassMismatch { inst, vreg, actual, expected: role });
             }
             Ok(())
         }
@@ -2205,17 +2624,14 @@ fn verify_reg(func: &MFunc, inst: MInst, reg: MReg, role: OperandRole) -> Result
             let ok = match role {
                 OperandRole::GprOrZr => preg.gpr_or_zr_enc().is_some(),
                 OperandRole::GprOrSp => preg.gpr_or_sp_enc().is_some(),
-                OperandRole::Fp32 | OperandRole::Fp64 | OperandRole::Vec128
-                | OperandRole::Fp64OrVec | OperandRole::FpOrVec => {
-                    preg.vec_enc().is_some()
-                }
+                OperandRole::Fp32
+                | OperandRole::Fp64
+                | OperandRole::Vec128
+                | OperandRole::Fp64OrVec
+                | OperandRole::FpOrVec => preg.vec_enc().is_some(),
             };
             if !ok {
-                return Err(MVerifyError::IllegalPRegForOperand {
-                    inst,
-                    preg,
-                    expected: role,
-                });
+                return Err(MVerifyError::IllegalPRegForOperand { inst, preg, expected: role });
             }
             Ok(())
         }
@@ -2587,7 +3003,14 @@ fn verify_op(func: &MFunc, inst: MInst, op: &MOp) -> Result<(), MVerifyError> {
                 return Err(MVerifyError::InvalidEncodingOperand { inst });
             }
         }
-        MOp::Bl | MOp::BExt | MOp::B { .. } | MOp::BCond { .. } | MOp::Ret | MOp::Brk { .. } | MOp::Udf | MOp::Nop => {}
+        MOp::Bl
+        | MOp::BExt
+        | MOp::B { .. }
+        | MOp::BCond { .. }
+        | MOp::Ret
+        | MOp::Brk { .. }
+        | MOp::Udf
+        | MOp::Nop => {}
     }
     Ok(())
 }
@@ -2719,7 +3142,12 @@ fn verify_vec_alu(
             verify_reg(func, inst, dst, OperandRole::Vec128)?;
             verify_reg(func, inst, rn, OperandRole::Vec128)?;
         }
-        VecAluOp::And | VecAluOp::Orr | VecAluOp::Eor | VecAluOp::Bsl | VecAluOp::Bit | VecAluOp::Bif => {
+        VecAluOp::And
+        | VecAluOp::Orr
+        | VecAluOp::Eor
+        | VecAluOp::Bsl
+        | VecAluOp::Bit
+        | VecAluOp::Bif => {
             verify_reg(func, inst, dst, OperandRole::Vec128)?;
             verify_reg(func, inst, rn, OperandRole::Vec128)?;
             let Some(m) = rm else {
@@ -2908,7 +3336,9 @@ fn verify_vec_alu(
             verify_reg(func, inst, rn, OperandRole::GprOrZr)?;
         }
         VecAluOp::InsElem0 { lane } => {
-            if (elem_size != 2 && elem_size != 3) || u32::from(lane) >= (16u32 >> u32::from(elem_size)) {
+            if (elem_size != 2 && elem_size != 3)
+                || u32::from(lane) >= (16u32 >> u32::from(elem_size))
+            {
                 return Err(MVerifyError::InvalidEncodingOperand { inst });
             }
             verify_reg(func, inst, dst, OperandRole::Vec128)?;
@@ -3027,7 +3457,7 @@ mod tests {
     #[test]
     fn rejects_nonzero_predecessor_prefix() {
         let mut func = single_block();
-        { 
+        {
             func.block_preds_off.extend_from_slice(&[1, 1]);
             func.block_preds_data.push(MBlock(1));
         }
@@ -3037,7 +3467,7 @@ mod tests {
     #[test]
     fn rejects_nonzero_successor_prefix() {
         let mut func = single_block();
-        { 
+        {
             func.block_succs_off.extend_from_slice(&[1, 1]);
             func.block_succs_data.push(MBlock(1));
         }

@@ -16,21 +16,34 @@ pub(crate) fn open_read(path: &Path) -> io::Result<File> {
 
     // O_NONBLOCK from library/vendor/libc-0.2.191/src/unix.
     let nonblock = if cfg!(any(
-        target_vendor = "apple", target_os = "freebsd", target_os = "dragonfly",
-        target_os = "openbsd", target_os = "netbsd", target_os = "aix",
+        target_vendor = "apple",
+        target_os = "freebsd",
+        target_os = "dragonfly",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "aix",
     )) {
         4
     } else if cfg!(any(
-        target_os = "cygwin", target_env = "newlib",
+        target_os = "cygwin",
+        target_env = "newlib",
         all(target_os = "linux", any(target_arch = "sparc", target_arch = "sparc64")),
     )) {
         0x4000
     } else if cfg!(any(
-        target_os = "solaris", target_os = "illumos", target_os = "haiku", target_os = "nto",
-        all(target_os = "linux", any(
-            target_arch = "mips", target_arch = "mips64",
-            target_arch = "mips32r6", target_arch = "mips64r6",
-        )),
+        target_os = "solaris",
+        target_os = "illumos",
+        target_os = "haiku",
+        target_os = "nto",
+        all(
+            target_os = "linux",
+            any(
+                target_arch = "mips",
+                target_arch = "mips64",
+                target_arch = "mips32r6",
+                target_arch = "mips64r6",
+            )
+        ),
     )) {
         128
     } else if cfg!(any(target_os = "linux", target_os = "android")) {
@@ -40,7 +53,10 @@ pub(crate) fn open_read(path: &Path) -> io::Result<File> {
     } else if cfg!(target_os = "redox") {
         0x40000
     } else {
-        return Err(io::Error::new(io::ErrorKind::Unsupported, "unknown nonblocking open flags for this Unix host"));
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "unknown nonblocking open flags for this Unix host",
+        ));
     };
     File::options().read(true).custom_flags(nonblock).open(path)
 }
@@ -57,7 +73,10 @@ pub(crate) fn directory(dir: &Path) -> io::Result<File> {
         let file = open_read(dir)?;
         let opened = file.metadata()?;
         if !opened.is_dir() || before.dev() != opened.dev() || before.ino() != opened.ino() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "lock directory changed during open"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "lock directory changed during open",
+            ));
         }
         file
     };
@@ -66,7 +85,12 @@ pub(crate) fn directory(dir: &Path) -> io::Result<File> {
         let path = dir.join(".blaze-tables.lock");
         match path.symlink_metadata() {
             Ok(meta) if meta.is_file() => {}
-            Ok(_) => return Err(io::Error::new(io::ErrorKind::InvalidInput, "expected a regular .blaze-tables.lock")),
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "expected a regular .blaze-tables.lock",
+                ));
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
@@ -82,7 +106,10 @@ pub(crate) fn directory(dir: &Path) -> io::Result<File> {
             Err(TryLockError::WouldBlock) => {
                 let remaining = limit.saturating_sub(start.elapsed());
                 if remaining.is_zero() {
-                    return Err(io::Error::new(io::ErrorKind::TimedOut, format!("waited 30s for table lock in {}", dir.display())));
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!("waited 30s for table lock in {}", dir.display()),
+                    ));
                 }
                 std::thread::sleep(remaining.min(Duration::from_millis(25)));
             }

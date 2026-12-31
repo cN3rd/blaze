@@ -1,16 +1,15 @@
 //! Deterministic source, record, outline, and expansion checks taken through their public APIs.
 
-
 mod support;
 
 use core::{fmt, fmt::Write, ops::Range};
 
+use arrayvec::ArrayString as FixedString;
 use blaze_expand::{
     BuiltinFn, Call, CallSite, DefAt, DefSite, Edition as MacroEdition, ExpandCx, Expanded,
     Expansion, Export, Fragment, HoleOf, HostAsk, HostError, HostWhy, IncludeAs, Included,
     LocalInner, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenOrigin, TokenStream,
 };
-use arrayvec::ArrayString as FixedString;
 use blaze_sim::{Broken, Config, Tape};
 use blaze_surface::{ContentId, CrateItemKey, ItemIndex};
 use blaze_zir::{
@@ -41,9 +40,17 @@ impl fmt::Display for Failure {
         match self {
             Self::Fixture(error) => write!(out, "formatting ZIR fixture: {error}"),
             Self::Topology(item) => write!(out, "topology at item {item}"),
-            Self::Record | Self::Outline | Self::Signature | Self::Body | Self::Item
-            | Self::SurfaceSignature | Self::Names | Self::Expansion | Self::Hygiene
-            | Self::Origins | Self::Holes => write!(out, "{self:?}"),
+            Self::Record
+            | Self::Outline
+            | Self::Signature
+            | Self::Body
+            | Self::Item
+            | Self::SurfaceSignature
+            | Self::Names
+            | Self::Expansion
+            | Self::Hygiene
+            | Self::Origins
+            | Self::Holes => write!(out, "{self:?}"),
         }
     }
 }
@@ -69,10 +76,7 @@ fn generate(tape: &Tape) -> Result<([FixedString<512>; PIECES], u64), fmt::Error
     for level in 0..=nesting {
         write!(&mut pieces[0], "pub mod m{level} {{ ")?;
     }
-    write!(
-        &mut pieces[0],
-        "#[repr(C)] pub struct Row(u32); fn leaf() -> u32 {{ {constant} }}"
-    )?;
+    write!(&mut pieces[0], "#[repr(C)] pub struct Row(u32); fn leaf() -> u32 {{ {constant} }}")?;
     for _ in 0..=nesting {
         pieces[0].write_str(" }")?;
     }
@@ -103,7 +107,8 @@ fn render(
     let mut source = Source::new();
     let mut ranges = core::array::from_fn(|_| 0..0);
     let rotate = mutation.map_or(0, |tape| {
-        1 + usize::try_from(tape.below((PIECES - 1) as u64, "sibling rotation")).expect("fixture integer fits")
+        1 + usize::try_from(tape.below((PIECES - 1) as u64, "sibling rotation"))
+            .expect("fixture integer fits")
     });
     let reverse = mutation.is_some_and(|tape| tape.bool("reverse siblings"));
     if mutation.is_some() {
@@ -127,7 +132,8 @@ fn render(
 }
 
 fn source_file(text: &str) -> Result<ZirFile, Failure> {
-    outline_auto_extensions(text, Edition::Edition2021, Bodies::Parsed).map_err(|_| Failure::Outline)
+    outline_auto_extensions(text, Edition::Edition2021, Bodies::Parsed)
+        .map_err(|_| Failure::Outline)
 }
 
 fn reopen<'a>(file: &ZirFile, bytes: &'a [u8]) -> Result<ZirView<'a>, Failure> {
@@ -163,7 +169,8 @@ fn topology(view: ZirView<'_>) -> Result<(), Failure> {
         if tree.parent(item) != written_parent
             || tree.first_child(item) != first_child
             || tree.next_sibling(item) != next_sibling
-            || tree.depth(item) != u32::try_from(ancestors(item).count()).expect("fixture integer fits") - 1
+            || tree.depth(item)
+                != u32::try_from(ancestors(item).count()).expect("fixture integer fits") - 1
             || tree.subtree_size(item) != u32::try_from(descendants).expect("fixture integer fits")
         {
             return Err(Failure::Topology(item));
@@ -184,15 +191,19 @@ fn generated_shape(outline: Outline<'_>, nesting: u64) -> Result<(), Failure> {
     for level in 0..=nesting {
         let mut name = FixedString::<8>::new();
         write!(&mut name, "m{level}").map_err(Failure::Fixture)?;
-        let module = outline.children(parent)
+        let module = outline
+            .children(parent)
             .find(|row| row.kind() == ItemKind::Mod && row.name() == Some(name.as_str()))
             .ok_or(Failure::Outline)?;
-        if outline.view().item_parent[module.idx().0 as usize] != parent.map_or(NONE, |item| item.0) {
+        if outline.view().item_parent[module.idx().0 as usize] != parent.map_or(NONE, |item| item.0)
+        {
             return Err(Failure::Topology(module.idx().0));
         }
         parent = Some(module.idx());
     }
-    if outline.children(parent).map(|child| (child.kind(), child.name()))
+    if outline
+        .children(parent)
+        .map(|child| (child.kind(), child.name()))
         .ne([(ItemKind::Struct, Some("Row")), (ItemKind::Fn, Some("leaf"))])
     {
         return Err(Failure::Outline);
@@ -201,13 +212,18 @@ fn generated_shape(outline: Outline<'_>, nesting: u64) -> Result<(), Failure> {
 }
 
 fn digests(
-    before: Outline<'_>, before_piece: &Range<u32>, after: Outline<'_>, after_piece: &Range<u32>,
+    before: Outline<'_>,
+    before_piece: &Range<u32>,
+    after: Outline<'_>,
+    after_piece: &Range<u32>,
 ) -> Result<(), Failure> {
     let before_items = before.items().filter(|item| before_piece.contains(&item.range().start));
     let mut after_items = after.items().filter(|item| after_piece.contains(&item.range().start));
     for item in before_items {
         let edited = after_items.next().ok_or(Failure::Outline)?;
-        if (item.kind(), item.name(), item.metadata()) != (edited.kind(), edited.name(), edited.metadata()) {
+        if (item.kind(), item.name(), item.metadata())
+            != (edited.kind(), edited.name(), edited.metadata())
+        {
             return Err(Failure::Outline);
         }
         if item.signature_hash() != edited.signature_hash() {
@@ -220,8 +236,12 @@ fn digests(
     if after_items.next().is_some() {
         return Err(Failure::Outline);
     }
-    let before_surface = before.surface_items().enumerate().filter(|(_, row)| before_piece.contains(&row.range.start));
-    let mut after_surface = after.surface_items().enumerate().filter(|(_, row)| after_piece.contains(&row.range.start));
+    let before_surface = before
+        .surface_items()
+        .enumerate()
+        .filter(|(_, row)| before_piece.contains(&row.range.start));
+    let mut after_surface =
+        after.surface_items().enumerate().filter(|(_, row)| after_piece.contains(&row.range.start));
     for (index, row) in before_surface {
         let (edited_index, edited) = after_surface.next().ok_or(Failure::Outline)?;
         if (row.kind(), row.name) != (edited.kind(), edited.name) {
@@ -233,8 +253,12 @@ fn digests(
         if row.signature_hash != edited.signature_hash {
             return Err(Failure::SurfaceSignature);
         }
-        if before.names_digest(ItemIndex(u32::try_from(index).expect("fixture integer fits"))).ok_or(Failure::Names)?
-            != after.names_digest(ItemIndex(u32::try_from(edited_index).expect("fixture integer fits"))).ok_or(Failure::Names)?
+        if before
+            .names_digest(ItemIndex(u32::try_from(index).expect("fixture integer fits")))
+            .ok_or(Failure::Names)?
+            != after
+                .names_digest(ItemIndex(u32::try_from(edited_index).expect("fixture integer fits")))
+                .ok_or(Failure::Names)?
         {
             return Err(Failure::Names);
         }
@@ -265,9 +289,7 @@ impl ExpandCx for NoReads {
         Err(unexpected_read(HostAsk::Place))
     }
 
-    fn run_proc_macro(
-        &self, _: &MacroDefinition, _: ProcCall<'_>,
-    ) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(unexpected_read(HostAsk::ProcMacro))
     }
 }
@@ -277,7 +299,9 @@ fn unexpected_read(ask: HostAsk) -> HostError {
 }
 
 fn expand(
-    def: &MacroDefinition, input: &TokenStream, site: CallSite,
+    def: &MacroDefinition,
+    input: &TokenStream,
+    site: CallSite,
 ) -> Result<Expansion, Failure> {
     match blaze_expand::expand(def, &Call::fn_like(input, site), &NoReads) {
         Ok(Expanded::Expansion(expansion)) if expansion.diagnostics.is_empty() => Ok(expansion),
@@ -292,8 +316,10 @@ fn arguments(text: &str, open: char, close: char) -> Result<&str, Failure> {
 }
 
 fn expansion_path(outline: Outline<'_>, plant: ZirPlant) -> Result<(), Failure> {
-    let definition = outline.items().find(|row| row.kind() == ItemKind::MacroRules).ok_or(Failure::Outline)?;
-    let invocation = outline.items().find(|row| row.kind() == ItemKind::MacroCall).ok_or(Failure::Outline)?;
+    let definition =
+        outline.items().find(|row| row.kind() == ItemKind::MacroRules).ok_or(Failure::Outline)?;
+    let invocation =
+        outline.items().find(|row| row.kind() == ItemKind::MacroCall).ok_or(Failure::Outline)?;
     let edition = MacroEdition::E2021;
     let at = DefAt {
         site: DefSite { krate: CrateItemKey(ContentId([7; 32])), module: None },
@@ -313,8 +339,12 @@ fn expansion_path(outline: Outline<'_>, plant: ZirPlant) -> Result<(), Failure> 
     let slab = lower_expansion(&expansion, Fragment::Items)?;
     let mut slab = slab;
     let live = slab.view();
-    let dollar = u32::try_from((0..live.raw_tokens.len()).find(|&i| live.raw_token_text(i) == "$crate")
-        .ok_or(Failure::Hygiene)?).expect("fixture integer fits");
+    let dollar = u32::try_from(
+        (0..live.raw_tokens.len())
+            .find(|&i| live.raw_token_text(i) == "$crate")
+            .ok_or(Failure::Hygiene)?,
+    )
+    .expect("fixture integer fits");
     let context = slab.view().token_context(dollar).ok_or(Failure::Hygiene)?;
     let node = context.node().ok_or(Failure::Hygiene)? as usize;
     if slab.file.hygiene[node].node().mark.site != at.site {
@@ -337,8 +367,12 @@ fn expansion_path(outline: Outline<'_>, plant: ZirPlant) -> Result<(), Failure> 
     {
         return Err(Failure::Outline);
     }
-    let lifetime = u32::try_from((0..view.raw_tokens.len()).find(|&i| view.raw_token_text(i) == "'static")
-        .ok_or(Failure::Origins)?).expect("fixture integer fits");
+    let lifetime = u32::try_from(
+        (0..view.raw_tokens.len())
+            .find(|&i| view.raw_token_text(i) == "'static")
+            .ok_or(Failure::Origins)?,
+    )
+    .expect("fixture integer fits");
     if !view.token_input(lifetime).is_some_and(|range| range.len() == 2)
         || !expansion.origins.iter().any(|origin| matches!(origin, TokenOrigin::Input(_)))
         || !expansion.origins.iter().any(|origin| matches!(origin, TokenOrigin::Def(_)))
@@ -348,13 +382,16 @@ fn expansion_path(outline: Outline<'_>, plant: ZirPlant) -> Result<(), Failure> 
 
     // Follow the deferred builtin found in the transcribed items. Its location must remain a
     // hole until the caller places it; a host lookup here would fail.
-    let nested = expansion.nested.iter()
+    let nested = expansion
+        .nested
+        .iter()
         .find(|call| expansion.tokens.text_at(call.path.start as usize) == "line")
         .ok_or(Failure::Expansion)?;
-    let mut input = expansion.tokens.copy(nested.inner().to_usize())
-        .map_err(|_| Failure::Expansion)?;
-    let site = CallSite::before_open(&expansion.tokens, nested.args.start as usize, &mut input, edition)
-        .map_err(|_| Failure::Expansion)?;
+    let mut input =
+        expansion.tokens.copy(nested.inner().to_usize()).map_err(|_| Failure::Expansion)?;
+    let site =
+        CallSite::before_open(&expansion.tokens, nested.args.start as usize, &mut input, edition)
+            .map_err(|_| Failure::Expansion)?;
     input.seal(parent_key);
     let line = MacroDefinition::builtin_fn(BuiltinFn::Line, at);
     let expansion = expand(&line, &input, site)?;
@@ -365,7 +402,10 @@ fn expansion_path(outline: Outline<'_>, plant: ZirPlant) -> Result<(), Failure> 
     }
     let bytes = blaze_format::to_bytes(&slab.file, blaze_format::Own);
     let view = expansion_view(&slab, &bytes, &expansion)?;
-    if view.holes.len() != 1 || view.holes[0].kind() != Some(HoleOf::Line) || view.raw_token_text(0) != "0u32" {
+    if view.holes.len() != 1
+        || view.holes[0].kind() != Some(HoleOf::Line)
+        || view.raw_token_text(0) != "0u32"
+    {
         return Err(Failure::Holes);
     }
     Ok(())
@@ -373,43 +413,61 @@ fn expansion_path(outline: Outline<'_>, plant: ZirPlant) -> Result<(), Failure> 
 
 fn lower_expansion(expansion: &Expansion, fragment: Fragment) -> Result<ZirSlab, Failure> {
     ZirSlab::from_expansion(
-        expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled, fragment,
-    ).map_err(|_| Failure::Expansion)
+        expansion,
+        Edition::Edition2021,
+        Extensions::NONE,
+        VerificationEnabled::Disabled,
+        fragment,
+    )
+    .map_err(|_| Failure::Expansion)
 }
 
 fn expansion_view<'a>(
-    slab: &ZirSlab, bytes: &'a [u8], expansion: &Expansion,
+    slab: &ZirSlab,
+    bytes: &'a [u8],
+    expansion: &Expansion,
 ) -> Result<ZirView<'a>, Failure> {
     let live = slab.view();
     let tokens = expansion.tokens.tokens();
     let contexts = expansion.tokens.contexts();
     if live.hygiene.len() != contexts.len()
         || live.hygiene.iter().zip(contexts).enumerate().any(|(i, (row, input))| {
-            input.record(i) != Some(*row) || row.node().parent.node().is_some_and(|p| (p as usize) >= i)
+            input.record(i) != Some(*row)
+                || row.node().parent.node().is_some_and(|p| (p as usize) >= i)
         })
         || live.token_contexts.iter().copied().ne(tokens.iter().map(|token| token.ctx.raw()))
     {
         return Err(Failure::Hygiene);
     }
-    if live.origin_map.iter().map(|origin| origin.token_origin()).ne(expansion.origins.iter().copied().map(Some)) {
+    if live.origin_map.iter().map(|origin| origin.token_origin()).ne(expansion
+        .origins
+        .iter()
+        .copied()
+        .map(Some))
+    {
         return Err(Failure::Origins);
     }
     let view = reopen(&slab.file, bytes)?;
     let parser = blaze_expand::parser_words(&expansion.tokens);
     let word_count = parser.words.len() - parser::Tokens::PAD;
     if view.raw_tokens != &parser.words[..word_count]
-        || (0..u32::try_from(word_count).expect("fixture integer fits")).map(|token| view.token_input(token).map(|range| range.as_range()))
+        || (0..u32::try_from(word_count).expect("fixture integer fits"))
+            .map(|token| view.token_input(token).map(|range| range.as_range()))
             .ne(parser.source_tokens(&expansion.tokens).map(Some))
     {
         return Err(Failure::Origins);
     }
-    for (inst, range) in view.inst_tokens.iter().enumerate().filter(|(_, range)| !range.is_empty()) {
+    for (inst, range) in view.inst_tokens.iter().enumerate().filter(|(_, range)| !range.is_empty())
+    {
         let first = view.token_input(range.start).ok_or(Failure::Origins)?;
         let last = view.token_input(range.end - 1).ok_or(Failure::Origins)?;
         let inputs = (first.start as usize)..(last.end as usize);
         let inst = ZirInst(u32::try_from(inst).expect("fixture integer fits"));
-        if view.inst_origins(inst).iter().map(|origin| origin.token_origin())
-            .ne(expansion.origins[inputs].iter().copied().map(Some))
+        if view.inst_origins(inst).iter().map(|origin| origin.token_origin()).ne(expansion.origins
+            [inputs]
+            .iter()
+            .copied()
+            .map(Some))
         {
             return Err(Failure::Origins);
         }
@@ -418,11 +476,16 @@ fn expansion_view<'a>(
         return Err(Failure::Holes);
     }
     for expected in expansion.holes.iter() {
-        let at = view.holes.binary_search_by_key(&Some(expected.token), |hole| {
-            view.token_input(hole.token).map(|range| range.start)
-        }).map_err(|_| Failure::Holes)?;
+        let at = view
+            .holes
+            .binary_search_by_key(&Some(expected.token), |hole| {
+                view.token_input(hole.token).map(|range| range.start)
+            })
+            .map_err(|_| Failure::Holes)?;
         let hole = view.holes.get(at).ok_or(Failure::Holes)?;
-        if hole.kind() != Some(expected.of) || !view.token_input(hole.token).is_some_and(|range| range.len() == 1) {
+        if hole.kind() != Some(expected.of)
+            || !view.token_input(hole.token).is_some_and(|range| range.len() == 1)
+        {
             return Err(Failure::Holes);
         }
     }
@@ -442,7 +505,8 @@ fn case(tape: &Tape, plant: ZirPlant) -> Result<(), Failure> {
         }
     }
     if plant == ZirPlant::WrongParent {
-        let child = moved.item_parent.iter().position(|&parent| parent != NONE).ok_or(Failure::Outline)?;
+        let child =
+            moved.item_parent.iter().position(|&parent| parent != NONE).ok_or(Failure::Outline)?;
         moved.item_parent[child] = NONE;
     }
     topology(moved.view())?;
@@ -454,9 +518,12 @@ fn case(tape: &Tape, plant: ZirPlant) -> Result<(), Failure> {
     topology(after)?;
     let before = before.outline();
     let after = after.outline();
-    if before.errors().next().is_some() || after.errors().next().is_some()
-        || before.children(None).count() != PIECES || after.children(None).count() != PIECES
-        || before.surface_items().next().is_none() || after.surface_items().next().is_none()
+    if before.errors().next().is_some()
+        || after.errors().next().is_some()
+        || before.children(None).count() != PIECES
+        || after.children(None).count() != PIECES
+        || before.surface_items().next().is_none()
+        || after.surface_items().next().is_none()
     {
         return Err(Failure::Outline);
     }
@@ -479,7 +546,11 @@ fn generated_files_and_expansions() {
         (ZirPlant::LostOrigin, "Origins"),
         (ZirPlant::LostHole, "Holes"),
     ] {
-        support::assert_oracle_failure(config.clone(), |tape| case(tape, plant).map_err(Broken::Oracle), expected);
+        support::assert_oracle_failure(
+            config.clone(),
+            |tape| case(tape, plant).map_err(Broken::Oracle),
+            expected,
+        );
     }
 }
 

@@ -2,8 +2,8 @@
 //! built from a body the checker types, then run natively and its result compared.
 
 use super::{
-    BinOp, BodyBuf, Expr, ExprId, I32, IntSuffix, IntTy, Intrinsic, ItemKey, List, Lit, Mutbl, Name, PNode, PTy,
-    ReprAttrs, Segment, Stmt, TestWorld, U32, U8, USIZE, UintTy, build,
+    BinOp, BodyBuf, Expr, ExprId, I32, IntSuffix, IntTy, Intrinsic, ItemKey, List, Lit, Mutbl,
+    Name, PNode, PTy, ReprAttrs, Segment, Stmt, TestWorld, U8, U32, USIZE, UintTy, build,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{MAIN, run_native};
@@ -33,7 +33,7 @@ fn a_char_is_its_scalar_value_compared_and_cast() {
     let Ok(char_ty) = b.types.intern(CHAR) else { panic!("a type interns") };
     let lit = |b: &mut BodyBuf, v: u128| {
         let e = b.e(Expr::Lit(Lit::Char));
-        { 
+        {
             b.lits.push((e, v));
         }
         e
@@ -96,7 +96,7 @@ fn a_c_string_literal_is_its_bytes_with_a_nul() {
     w.strukt(CSTR.0, "CStr", &[("inner", PNode::Slice(u8_))]);
     let _ = slice;
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { 
+    {
         w.intrinsics.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let mut b = BodyBuf::new();
@@ -107,7 +107,7 @@ fn a_c_string_literal_is_its_bytes_with_a_nul() {
     let Ok(pair) = b.types.intern(PNode::Tuple(l)) else { panic!("a type interns") };
     let (s, t) = (b.bind("s"), b.bind("t"));
     let lit = b.e(Expr::Lit(Lit::CStr));
-    { 
+    {
         b.strs.push((lit, "ab"));
     }
     let s_e = b.local(s);
@@ -152,17 +152,23 @@ fn offset_of_adds_each_steps_offset() {
     let _ = p;
     w.strukt(72, "S", &[("a", U8), ("b", U32), ("c", PNode::Adt(ItemKey(71), List::EMPTY))]);
     for k in [71, 72] {
-        { 
+        {
             w.reprs.push((ItemKey(k), ReprAttrs { c: true, ..ReprAttrs::RUST }));
         }
     }
     let mut b = BodyBuf::new();
-    let Ok(s_ty) = b.types.intern(PNode::Adt(ItemKey(72), List::EMPTY)) else { panic!("a type interns") };
+    let Ok(s_ty) = b.types.intern(PNode::Adt(ItemKey(72), List::EMPTY)) else {
+        panic!("a type interns")
+    };
     let path = |b: &mut BodyBuf, names: &[&str]| {
         let Ok(start) = u32::try_from(b.segments.len()) else { panic!("fixture fits u32") };
         for n in names {
-            { 
-                b.segments.push(Segment { name: Name::of(n), generic_args: List::EMPTY, has_args: false });
+            {
+                b.segments.push(Segment {
+                    name: Name::of(n),
+                    generic_args: List::EMPTY,
+                    has_args: false,
+                });
             }
         }
         let Ok(len) = u32::try_from(names.len()) else { panic!("fixture fits u32") };
@@ -184,7 +190,7 @@ const F64: PNode = PNode::Float(blaze_typeck::FloatTy::F64);
 
 fn f64_lit(b: &mut BodyBuf, x: f64) -> ExprId {
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F64))));
-    { 
+    {
         b.lits.push((e, u128::from(x.to_bits())));
     }
     e

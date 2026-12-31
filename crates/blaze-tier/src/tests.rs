@@ -34,7 +34,10 @@ fn arm64_sets_are_disjoint() {
     assert!(ARM64.scratch == RegSet::EMPTY.with(Reg(16)).with(Reg(17)));
     assert!(ARM64.run_context.is_none(), "D100 point 3: no reserved register");
     for &(a, b) in ARM64.save_pairs {
-        assert!(ARM64.callee_saved.contains(a) && ARM64.callee_saved.contains(b), "pair {a:?} {b:?}");
+        assert!(
+            ARM64.callee_saved.contains(a) && ARM64.callee_saved.contains(b),
+            "pair {a:?} {b:?}"
+        );
     }
     assert_eq!(ARM64.allocatable.of(crate::RegClass::Gpr).len(), 17);
     assert_eq!(ARM64.allocatable.of(crate::RegClass::Fpr).len(), 24);
@@ -44,7 +47,6 @@ fn arm64_sets_are_disjoint() {
 /// Expected: passes. Fails if `live_of` clamps.
 #[test]
 fn live_of_refuses_a_range_past_the_list() {
-
     let mut out = Emitted::new();
     out.live.push(Live { value: 3, place: Place::Reg(Reg(19)) });
     assert_eq!(out.live_of(LoopHeader { at: 0, first: 0, count: 1 }).map(<[Live]>::len), Some(1));
@@ -54,16 +56,18 @@ fn live_of_refuses_a_range_past_the_list() {
 
 #[test]
 fn target_indices_stop_before_both_local_references() {
-    use blaze_code::record::{OWN_CODE, OWN_RELRO};
     use crate::record::{FormError, checked_target_count};
+    use blaze_code::record::{OWN_CODE, OWN_RELRO};
 
     assert_eq!(checked_target_count(must_ok(usize::try_from(OWN_RELRO))), Ok(OWN_RELRO));
-    assert_eq!(checked_target_count(must_ok(usize::try_from(OWN_CODE))), Err(FormError::TooLarge { what: "targets" }));
+    assert_eq!(
+        checked_target_count(must_ok(usize::try_from(OWN_CODE))),
+        Err(FormError::TooLarge { what: "targets" })
+    );
 }
 
 #[test]
 fn outside_names_share_text_across_bindings_and_revalidate_public_rows() {
-
     let mut out = Emitted::new();
     let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
     for name in names {
@@ -93,14 +97,18 @@ fn outside_rejects_a_conflicting_spelling_on_both_lookup_paths() {
         let symbol = out.names[0].0;
         out.text[0] = b'z';
         out.weak_outside("a");
-        assert_eq!(crate::record::seal(out).err(), Some(crate::record::FormError::NameText { symbol }));
+        assert_eq!(
+            crate::record::seal(out).err(),
+            Some(crate::record::FormError::NameText { symbol })
+        );
     }
 }
 
 /// Every error names its tier. Expected: "the fast tier refused instruction 7: a vector shuffle".
 #[test]
 fn errors_name_the_tier() {
-    let error = TierError::Refused { tier: TierName::Fast, inst: Some(7), what: "a vector shuffle" };
+    let error =
+        TierError::Refused { tier: TierName::Fast, inst: Some(7), what: "a vector shuffle" };
     let mut rendered = alloc::string::String::new();
     assert!(core::fmt::write(&mut rendered, format_args!("{error}")).is_ok());
     assert_eq!(rendered.as_str(), "the fast tier refused instruction 7: a vector shuffle");

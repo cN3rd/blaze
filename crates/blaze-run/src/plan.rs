@@ -16,7 +16,6 @@
 //! The driver computes addresses, looks them up, starts and kills processes and files
 //! records, as the [`Effect`]s say.
 
-
 use core::cmp::Reverse;
 use core::fmt;
 

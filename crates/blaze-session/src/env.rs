@@ -1,16 +1,15 @@
 //! Shared command-line parsing, diagnostics and environment access.
 
-use std::boxed::Box;
 use crate::cpu_slots::MachineCpuSlots;
 use core::fmt;
 use core::num::NonZeroU32;
+use std::boxed::Box;
 
 pub(crate) use blaze_tool_rt::cli_util::{EnvReadError as EnvError, env_var};
 
 #[cfg(test)]
 /// One-line experimental notice printed on stderr when running on Windows v0.2.
-pub(crate) const WINDOWS_EXPERIMENTAL_BANNER: &str =
-    "note: Windows support is experimental in v0.2 — please report issues on #1389 or https://discord.gg/KWnzdyJpZ3";
+pub(crate) const WINDOWS_EXPERIMENTAL_BANNER: &str = "note: Windows support is experimental in v0.2 — please report issues on #1389 or https://discord.gg/KWnzdyJpZ3";
 
 #[cfg(test)]
 /// Whether `subcommand` emits [`WINDOWS_EXPERIMENTAL_BANNER`] on stderr on Windows hosts.
@@ -41,7 +40,8 @@ impl fmt::Display for ManifestRefused {
 pub(crate) fn needs_shell_quote(word: &str) -> bool {
     word.is_empty()
         || !word.bytes().all(|b| {
-            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b':' | b'@' | b'=' | b'+' | b',')
+            b.is_ascii_alphanumeric()
+                || matches!(b, b'-' | b'_' | b'.' | b'/' | b':' | b'@' | b'=' | b'+' | b',')
         })
 }
 

@@ -20,14 +20,14 @@
 //! and one struct more: `struct S { bx: Box<P>, k: G }` [41].
 
 use super::super::{
-    Arm, BinOp, BindAnn, BodyBuf, Built, CtorKind, DROPPED, DROP_IN_PLACE, Expr, ExprId, FieldInit,
-    FieldPat, G_DROP, Global, ItemKey, List, MAIN, Mutbl, Name, PNode, Pat, PatId,
-    PortableTys, Stmt, Subst, T, test_adts, TestWorld, build_instance, calls_of, fixture_ok, g_lit, host_g_drop,
-    run_native_with,
+    Arm, BinOp, BindAnn, BodyBuf, Built, CtorKind, DROP_IN_PLACE, DROPPED, Expr, ExprId, FieldInit,
+    FieldPat, G_DROP, Global, ItemKey, List, MAIN, Mutbl, Name, PNode, Pat, PatId, PortableTys,
+    Stmt, Subst, T, TestWorld, build_instance, calls_of, fixture_ok, g_lit, host_g_drop,
+    run_native_with, test_adts,
 };
 use super::{
-    BOX, BOX_DEREF, BOX_DROP, CELLS, FREED, MK_P, P, box_world, glue, host_box_drop, host_mk_p, let_, let_mk,
-    star,
+    BOX, BOX_DEREF, BOX_DROP, CELLS, FREED, MK_P, P, box_world, glue, host_box_drop, host_mk_p,
+    let_, let_mk, star,
 };
 
 const S: ItemKey = ItemKey(41);
@@ -47,16 +47,25 @@ fn run_s(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let mut b = BodyBuf::new();
     let root = body(&mut b);
     let mut ground = PortableTys::new();
-    let main = build_instance(w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("the build of main: {e}"));
+    let main = build_instance(w, &b, MAIN, root, &[], &mut ground)
+        .unwrap_or_else(|e| panic!("the build of main: {e}"));
     let text = blaze_lir::print(main.func.view());
-    assert!(main.refs.iter().all(|r| r.item != BOX_DEREF), "a `Box`'s dereference called `Deref::deref`:\n{text}");
+    assert!(
+        main.refs.iter().all(|r| r.item != BOX_DEREF),
+        "a `Box`'s dereference called `Deref::deref`:\n{text}"
+    );
     let gg = fixture_ok(ground.intern(PNode::Adt(ItemKey(9), List::EMPTY)), "intern");
     let pg = fixture_ok(ground.intern(PNode::Adt(P, List::EMPTY)), "intern");
     let lp = fixture_ok(ground.intern_list(&[pg]), "intern");
     let bp = fixture_ok(ground.intern(PNode::Adt(BOX, lp)), "intern");
     let sg = fixture_ok(ground.intern(PNode::Adt(S, List::EMPTY)), "intern");
     // Callees before their callers: G's glue, P's, the box's, S's.
-    let glues = [glue(w, &mut ground, gg), glue(w, &mut ground, pg), glue(w, &mut ground, bp), glue(w, &mut ground, sg)];
+    let glues = [
+        glue(w, &mut ground, gg),
+        glue(w, &mut ground, pg),
+        glue(w, &mut ground, bp),
+        glue(w, &mut ground, sg),
+    ];
     let mut fns: Vec<(ItemKey, Option<List>, &Built)> = Vec::new();
     for (args, built) in glues.iter() {
         fns.push((DROP_IN_PLACE, Some(*args), built));
@@ -85,7 +94,12 @@ fn p_pat(b: &mut BodyBuf, field: &str, pat: PatId) -> PatId {
 /// A by-value binding (`a`), or `ref a`.
 fn bind_a(b: &mut BodyBuf, by_ref: bool) -> PatId {
     let by_ref = if by_ref { Some(Mutbl::Not) } else { None };
-    b.pat(Pat::Bind { ann: BindAnn { by_ref, mutable: false }, name: Name::of("a"), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref, mutable: false },
+        name: Name::of("a"),
+        sub: None,
+        ty: None,
+    })
 }
 
 /// `match <scrutinee> { P { a, .. } [if <guard>] => a.x, [_ => 0] }` (the wildcard arm only
@@ -165,15 +179,39 @@ fn match_star_b(by_ref: bool, guard: Option<u128>) -> impl FnOnce(&mut BodyBuf) 
 #[test]
 fn a_match_on_a_boxs_contents_moves_a_part_by_the_boxs_word() {
     let w = s_world();
-    assert_eq!(run_s(&w, match_star_b(false, None)).as_slice(), &[5, 50, 6, FREED], "(a) moved out of `*b`");
-    assert_eq!(run_s(&w, match_star_b(false, Some(1))).as_slice(), &[5, 50, 6, FREED], "(b) guarded, sel 1");
-    assert_eq!(run_s(&w, match_star_b(false, Some(0))).as_slice(), &[0, 5, 6, FREED], "(b) guarded, sel 0");
-    assert_eq!(run_s(&w, match_star_b(true, None)).as_slice(), &[50, 5, 6, FREED], "(c) the control: `ref a`");
+    assert_eq!(
+        run_s(&w, match_star_b(false, None)).as_slice(),
+        &[5, 50, 6, FREED],
+        "(a) moved out of `*b`"
+    );
+    assert_eq!(
+        run_s(&w, match_star_b(false, Some(1))).as_slice(),
+        &[5, 50, 6, FREED],
+        "(b) guarded, sel 1"
+    );
+    assert_eq!(
+        run_s(&w, match_star_b(false, Some(0))).as_slice(),
+        &[0, 5, 6, FREED],
+        "(b) guarded, sel 0"
+    );
+    assert_eq!(
+        run_s(&w, match_star_b(true, None)).as_slice(),
+        &[50, 5, 6, FREED],
+        "(c) the control: `ref a`"
+    );
     let mut planted = s_world();
     planted.planted = crate::Planted::MovedBoxDroppedWhole;
-    assert_eq!(run_s(&planted, match_star_b(false, None)).as_slice(), &[5, 50, 5, 6, FREED], "control: the box dropped whole");
+    assert_eq!(
+        run_s(&planted, match_star_b(false, None)).as_slice(),
+        &[5, 50, 5, 6, FREED],
+        "control: the box dropped whole"
+    );
     planted.planted = crate::Planted::MovedBoxNotFreed;
-    assert_eq!(run_s(&planted, match_star_b(false, None)).as_slice(), &[5, 50, 6], "control: the box never freed");
+    assert_eq!(
+        run_s(&planted, match_star_b(false, None)).as_slice(),
+        &[5, 50, 6],
+        "control: the box never freed"
+    );
 }
 
 /// `let s = S { bx: mk_p(5, 6), k: G { x: 7 } };`, its binding.
@@ -188,7 +226,11 @@ fn let_s(b: &mut BodyBuf, stmts: &mut Vec<Stmt>) -> PatId {
         b.field_inits.0.push(FieldInit { name: Name::of("bx"), expr: bx });
         b.field_inits.0.push(FieldInit { name: Name::of("k"), expr: k });
     }
-    let value = b.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
+    let value = b.e(Expr::Struct {
+        path,
+        fields: List { start, len: 2 },
+        base: blaze_typeck::StructBase::None,
+    });
     let s = b.bind("s");
     stmts.push(Stmt::Let { pat: s, ty: None, init: Some(value), else_: None });
     s
@@ -243,7 +285,11 @@ fn an_if_let_on_a_fields_box_contents_moves_by_the_locals_word() {
                 {
                     b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: v });
                 }
-                let rhs = b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
+                let rhs = b.e(Expr::Struct {
+                    path,
+                    fields: List { start, len: 1 },
+                    base: blaze_typeck::StructBase::None,
+                });
                 let set = b.e(Expr::Assign { lhs, rhs });
                 then.push(Stmt::Expr { expr: set, semi: true });
             } else {
@@ -257,12 +303,28 @@ fn an_if_let_on_a_fields_box_contents_moves_by_the_locals_word() {
             b.block(&stmts, None)
         }
     };
-    assert_eq!(run_s(&w, if_let(false, false)).as_slice(), &[5, 6, FREED, 7], "(a) moved out of `*s.bx`");
-    assert_eq!(run_s(&w, if_let(false, true)).as_slice(), &[5, 50, 6, FREED, 7], "(b) moved out, then put back");
-    assert_eq!(run_s(&w, if_let(true, false)).as_slice(), &[5, 6, FREED, 7], "(c) the control: `ref a`");
+    assert_eq!(
+        run_s(&w, if_let(false, false)).as_slice(),
+        &[5, 6, FREED, 7],
+        "(a) moved out of `*s.bx`"
+    );
+    assert_eq!(
+        run_s(&w, if_let(false, true)).as_slice(),
+        &[5, 50, 6, FREED, 7],
+        "(b) moved out, then put back"
+    );
+    assert_eq!(
+        run_s(&w, if_let(true, false)).as_slice(),
+        &[5, 6, FREED, 7],
+        "(c) the control: `ref a`"
+    );
     let mut planted = s_world();
     planted.planted = crate::Planted::MovedBoxDroppedWhole;
-    assert_eq!(run_s(&planted, if_let(false, false)).as_slice(), &[5, 5, 6, FREED, 7], "control: the box dropped whole");
+    assert_eq!(
+        run_s(&planted, if_let(false, false)).as_slice(),
+        &[5, 5, 6, FREED, 7],
+        "control: the box dropped whole"
+    );
     // The negative twin: the box behind a shared reference.
     let mut b = BodyBuf::new();
     let mut stmts: Vec<Stmt> = Vec::new();
@@ -381,9 +443,13 @@ fn run_temp(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32
     let mut b = BodyBuf::new();
     let root = body(&mut b);
     let mut ground = PortableTys::new();
-    let main = build_instance(w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("the build of main: {e}"));
+    let main = build_instance(w, &b, MAIN, root, &[], &mut ground)
+        .unwrap_or_else(|e| panic!("the build of main: {e}"));
     let text = blaze_lir::print(main.func.view());
-    assert!(main.refs.iter().all(|r| r.item != BOX_DEREF), "a `Box`'s dereference called `Deref::deref`:\n{text}");
+    assert!(
+        main.refs.iter().all(|r| r.item != BOX_DEREF),
+        "a `Box`'s dereference called `Deref::deref`:\n{text}"
+    );
     let gg = fixture_ok(ground.intern(PNode::Adt(ItemKey(9), List::EMPTY)), "intern");
     let pg = fixture_ok(ground.intern(PNode::Adt(P, List::EMPTY)), "intern");
     let eg = fixture_ok(ground.intern(PNode::Adt(E, List::EMPTY)), "intern");
@@ -504,8 +570,16 @@ fn an_if_let_on_a_temporary_box_enum_moves_out_and_drops_the_rest() {
         }
     };
 
-    assert_eq!(run_temp(&w, if_let_enum(true)).as_slice(), &[6, FREED, 10, 5], "(a) matching if let *box_e(A(..))");
-    assert_eq!(run_temp(&w, if_let_enum(false)).as_slice(), &[7, FREED, 10, 99], "(b) non-matching if let *box_e(B(..))");
+    assert_eq!(
+        run_temp(&w, if_let_enum(true)).as_slice(),
+        &[6, FREED, 10, 5],
+        "(a) matching if let *box_e(A(..))"
+    );
+    assert_eq!(
+        run_temp(&w, if_let_enum(false)).as_slice(),
+        &[7, FREED, 10, 99],
+        "(b) non-matching if let *box_e(B(..))"
+    );
 
     // (c) Moving the entire `*box_e(..)` out.
     let if_let_whole = |b: &mut BodyBuf| {
@@ -524,14 +598,26 @@ fn an_if_let_on_a_temporary_box_enum_moves_out_and_drops_the_rest() {
         stmts.push(let_(b, "k", k));
         b.block(&stmts, None)
     };
-    assert_eq!(run_temp(&w, if_let_whole).as_slice(), &[FREED, 10, 5, 6], "(c) whole *box_e(..) moved out");
+    assert_eq!(
+        run_temp(&w, if_let_whole).as_slice(),
+        &[FREED, 10, 5, 6],
+        "(c) whole *box_e(..) moved out"
+    );
 
     // Planted controls verify the drop counter actually catches double-drops and leaks.
     let mut planted = temp_box_world();
     planted.planted = crate::Planted::MovedBoxDroppedWhole;
-    assert_eq!(run_temp(&planted, if_let_enum(true)).as_slice(), &[5, 6, FREED, 10, 5], "control: temp box dropped whole");
+    assert_eq!(
+        run_temp(&planted, if_let_enum(true)).as_slice(),
+        &[5, 6, FREED, 10, 5],
+        "control: temp box dropped whole"
+    );
     planted.planted = crate::Planted::MovedBoxNotFreed;
-    assert_eq!(run_temp(&planted, if_let_enum(true)).as_slice(), &[6, 10, 5], "control: temp box never freed");
+    assert_eq!(
+        run_temp(&planted, if_let_enum(true)).as_slice(),
+        &[6, 10, 5],
+        "control: temp box never freed"
+    );
 }
 
 /// `match` on temporary `Box` scrutinees: multi-arm with match guard, `(*mk_p(..)).a`,
@@ -576,9 +662,21 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
             b.block(&stmts, None)
         }
     };
-    assert_eq!(run_temp(&w, match_guarded(true, 1)).as_slice(), &[6, FREED, 10, 5], "(a1) guard true: moves a, drops c + frees");
-    assert_eq!(run_temp(&w, match_guarded(true, 0)).as_slice(), &[5, FREED, 10, 6], "(a2) guard false: falls to arm 2, moves c, drops a + frees");
-    assert_eq!(run_temp(&w, match_guarded(false, 0)).as_slice(), &[FREED, 10, 7], "(a3) arm 3 B(g): moves g, frees alone");
+    assert_eq!(
+        run_temp(&w, match_guarded(true, 1)).as_slice(),
+        &[6, FREED, 10, 5],
+        "(a1) guard true: moves a, drops c + frees"
+    );
+    assert_eq!(
+        run_temp(&w, match_guarded(true, 0)).as_slice(),
+        &[5, FREED, 10, 6],
+        "(a2) guard false: falls to arm 2, moves c, drops a + frees"
+    );
+    assert_eq!(
+        run_temp(&w, match_guarded(false, 0)).as_slice(),
+        &[FREED, 10, 7],
+        "(a3) arm 3 B(g): moves g, frees alone"
+    );
 
     // (b) `match (*mk_p(5, 6)).a { g => g }` (field of dereferenced temp Box).
     let match_field_of_box = |b: &mut BodyBuf| {
@@ -601,7 +699,11 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
         stmts.push(let_(b, "k", k));
         b.block(&stmts, None)
     };
-    assert_eq!(run_temp(&w, match_field_of_box).as_slice(), &[6, FREED, 10, 5], "(b) match (*mk_p(5, 6)).a");
+    assert_eq!(
+        run_temp(&w, match_field_of_box).as_slice(),
+        &[6, FREED, 10, 5],
+        "(b) match (*mk_p(5, 6)).a"
+    );
 
     // (c) `match **box_bp(mk_p(5, 6)) { P { a, .. } => a }` (nested temporary Box<Box<P>>).
     let match_nested_box = |b: &mut BodyBuf| {
@@ -625,7 +727,11 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
         stmts.push(let_(b, "k", k));
         b.block(&stmts, None)
     };
-    assert_eq!(run_temp(&w, match_nested_box).as_slice(), &[6, FREED, FREED, 10, 5], "(c) match **box_bp(mk_p(5, 6))");
+    assert_eq!(
+        run_temp(&w, match_nested_box).as_slice(),
+        &[6, FREED, FREED, 10, 5],
+        "(c) match **box_bp(mk_p(5, 6))"
+    );
 
     // (d) `if let P { a, .. } = *(S { bx: mk_p(5, 6), k: G { x: 7 } }.bx) { a } else { G { x: 99 } }`.
     let if_let_struct_box_field = |b: &mut BodyBuf| {
@@ -640,7 +746,11 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
             b.field_inits.0.push(FieldInit { name: Name::of("bx"), expr: bx });
             b.field_inits.0.push(FieldInit { name: Name::of("k"), expr: g7 });
         }
-        let s_expr = b.e(Expr::Struct { path: spath, fields: List { start: fstart, len: 2 }, base: blaze_typeck::StructBase::None });
+        let s_expr = b.e(Expr::Struct {
+            path: spath,
+            fields: List { start: fstart, len: 2 },
+            base: blaze_typeck::StructBase::None,
+        });
         let s_bx = b.field(s_expr, "bx");
         let paren = b.e(Expr::Paren(s_bx));
         let init = b.e(Expr::Unary { op: blaze_typeck::UnOp::Deref, operand: paren });
@@ -657,7 +767,11 @@ fn a_match_on_a_temporary_box_handles_guards_arms_fields_and_nesting() {
         stmts.push(let_(b, "k", k));
         b.block(&stmts, None)
     };
-    assert_eq!(run_temp(&w, if_let_struct_box_field).as_slice(), &[6, FREED, 7, 10, 5], "(d) if let *(S {{ .. }}.bx)");
+    assert_eq!(
+        run_temp(&w, if_let_struct_box_field).as_slice(),
+        &[6, FREED, 7, 10, 5],
+        "(d) if let *(S {{ .. }}.bx)"
+    );
 }
 
 /// Negative controls and unwind cleanup for temporary `Box` scrutinees:
@@ -702,7 +816,11 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
             {
                 b.field_inits.0.push(FieldInit { name: Name::of("bx"), expr: bx });
             }
-            let d_expr = b.e(Expr::Struct { path: dpath, fields: List { start: fstart, len: 1 }, base: blaze_typeck::StructBase::None });
+            let d_expr = b.e(Expr::Struct {
+                path: dpath,
+                fields: List { start: fstart, len: 1 },
+                base: blaze_typeck::StructBase::None,
+            });
             let d_bx = b.field(d_expr, "bx");
             let paren = b.e(Expr::Paren(d_bx));
             let init = b.e(Expr::Unary { op: blaze_typeck::UnOp::Deref, operand: paren });
@@ -722,13 +840,19 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
         let root = d_scrutinee(false)(&mut b);
         let mut ground = PortableTys::new();
         let Err(error) = build_instance(&w, &b, MAIN, root, &[], &mut ground) else {
-            panic!("a move out of `*(D {{ bx: .. }}.bx)` through a `Drop` struct must be refused (E0509)")
+            panic!(
+                "a move out of `*(D {{ bx: .. }}.bx)` through a `Drop` struct must be refused (E0509)"
+            )
         };
         assert!(error.contains("E0509") || error.contains("Drop"), "{error}");
     }
     // (c) Positive control: by-ref match on `*(D { bx: .. }.bx)` succeeds and drops `D` whole
     // (`D::drop` logs 200, then `bx` drops `a` 5, `c` 6, frees 100).
-    assert_eq!(run_temp(&w, d_scrutinee(true)).as_slice(), &[D_DROPPED, 5, 6, FREED], "(c) ref match on Drop wrapper");
+    assert_eq!(
+        run_temp(&w, d_scrutinee(true)).as_slice(),
+        &[D_DROPPED, 5, 6, FREED],
+        "(c) ref match on Drop wrapper"
+    );
 
     // (d) Unwind cleanup: `if let P { a, .. } = *mk_p(5, 6) { f(); }` under `Panic::Unwind`.
     // The miss path (`link_fail_end`, where nothing moved) drops `Box<P>` whole once; the matched
@@ -764,14 +888,30 @@ fn a_temporary_box_scrutinee_negative_controls_and_unwind() {
         let bp = fixture_ok(ground.intern(PNode::Adt(BOX, lp)), "intern");
         let lbp = fixture_ok(ground.intern_list(&[bp]), "intern");
         let count = |item: ItemKey, args: List| {
-            main.refs.iter().enumerate().filter(|(_, r)| r.item == item && r.args == args).map(|(i, _)| calls_of(&main, i)).sum::<usize>()
+            main.refs
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.item == item && r.args == args)
+                .map(|(i, _)| calls_of(&main, i))
+                .sum::<usize>()
         };
         let text = blaze_lir::print(main.func.view());
         (count(BOX_DROP, lbp), count(DROP_IN_PLACE, lbp), text)
     };
     let (frees, whole, text) = build_unwind(crate::Planted::Nothing);
-    assert!(text.contains("invoke") && text.contains(" cleanup:"), "f() lands in a cleanup:\n{text}");
-    assert_eq!((frees, whole), (3, 1), "3 Box::drop frees (normal + f() cleanup + a-drop cleanup) and 1 miss-path whole drop:\n{text}");
+    assert!(
+        text.contains("invoke") && text.contains(" cleanup:"),
+        "f() lands in a cleanup:\n{text}"
+    );
+    assert_eq!(
+        (frees, whole),
+        (3, 1),
+        "3 Box::drop frees (normal + f() cleanup + a-drop cleanup) and 1 miss-path whole drop:\n{text}"
+    );
     let (planted_frees, planted_whole, text) = build_unwind(crate::Planted::MovedBoxDroppedWhole);
-    assert_eq!((planted_frees, planted_whole), (0, 4), "control: MovedBoxDroppedWhole drops whole on all 4 paths:\n{text}");
+    assert_eq!(
+        (planted_frees, planted_whole),
+        (0, 4),
+        "control: MovedBoxDroppedWhole drops whole on all 4 paths:\n{text}"
+    );
 }

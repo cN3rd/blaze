@@ -19,7 +19,6 @@ fn member(id: u32) -> Member<'static> {
 
 const TRIPLE: &str = "aarch64-apple-darwin";
 
-
 fn t(s: &str) -> std::string::String {
     std::string::String::from(s)
 }
@@ -49,9 +48,21 @@ fn toolchain_with_machine_deps(machine_deps: &'static [(&'static str, u32)]) -> 
         krate("proc_macro", Role::ProcMacro, 4),
         CrateIn { name: "blaze-std", version: "1.0.0", ..krate("bstd", Role::Library, 5) },
         CrateIn { name: "blaze-own", version: "1.0.0", ..krate("blaze_own", Role::Blaze, 6) },
-        CrateIn { name: "blaze-machine", version: "1.0.0", ..krate("blaze_machine", Role::Blaze, 7) },
+        CrateIn {
+            name: "blaze-machine",
+            version: "1.0.0",
+            ..krate("blaze_machine", Role::Blaze, 7)
+        },
     ];
-    let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn { krate, kind: ToolchainKind::Lib, for_host: false, root: "src/lib.rs", features: &[], deps, sysroot: blaze_toolchain::ImplicitSysroot::Core };
+    let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn {
+        krate,
+        kind: ToolchainKind::Lib,
+        for_host: false,
+        root: "src/lib.rs",
+        features: &[],
+        deps,
+        sysroot: blaze_toolchain::ImplicitSysroot::Core,
+    };
     let units = [
         lib(0, &[]),
         lib(1, &[("core", 0)]),
@@ -65,7 +76,9 @@ fn toolchain_with_machine_deps(machine_deps: &'static [(&'static str, u32)]) -> 
     ];
     let cfg = [("target_os", Some("macos")), ("unix", None)];
     let targets = [TargetIn { triple: TRIPLE, units: &units, cfg: &cfg }];
-    let Ok(bytes) = blaze_toolchain::record::write(&crates, &targets) else { panic!("invalid toolchain fixture") };
+    let Ok(bytes) = blaze_toolchain::record::write(&crates, &targets) else {
+        panic!("invalid toolchain fixture")
+    };
     bytes.as_slice().to_vec()
 }
 
@@ -115,7 +128,11 @@ fn unit(package: u32, name: &str, kind: UnitKind, for_host: bool, deps: &[(&str,
         version: t("1.0.0"),
         kind,
         for_host,
-        feature_side: if for_host { blaze_unit_graph::HostFeatureSide::Host } else { blaze_unit_graph::HostFeatureSide::Target },
+        feature_side: if for_host {
+            blaze_unit_graph::HostFeatureSide::Host
+        } else {
+            blaze_unit_graph::HostFeatureSide::Target
+        },
         edition: PackageEdition::of_manifest("2021").expect("an edition"),
         crate_name: t(name),
         root: t("src/lib.rs"),
@@ -128,15 +145,24 @@ fn unit(package: u32, name: &str, kind: UnitKind, for_host: bool, deps: &[(&str,
 }
 
 fn graph(units: Vec<Unit>) -> UnitGraph {
-    let units = {  std::vec::Vec::from_iter(units) };
-    UnitGraph { units, resolver: Resolver::V3, meta: std::vec::Vec::new(), left_out: std::vec::Vec::new() }
+    let units = { std::vec::Vec::from_iter(units) };
+    UnitGraph {
+        units,
+        resolver: Resolver::V3,
+        meta: std::vec::Vec::new(),
+        left_out: std::vec::Vec::new(),
+    }
 }
-
 
 #[test]
 fn binary_and_integration_tests_with_the_same_name_have_distinct_keys() {
     let binary = unit(0, "app", UnitKind::Test { bin: Some(t("demo")) }, false, &[]);
-    let extra = ExtraUnit { name: t("demo"), harness: true, test: true, required_features: std::vec::Vec::new() };
+    let extra = ExtraUnit {
+        name: t("demo"),
+        harness: true,
+        test: true,
+        required_features: std::vec::Vec::new(),
+    };
     let integration = unit(0, "app", UnitKind::IntegrationTest(extra), false, &[]);
     // Keep even the root identical so only the kind distinguishes the two tests.
     {
@@ -170,14 +196,24 @@ fn workspace_unit_keys_cover_the_package_relative_root_crate_name_and_harness() 
         let with_harness = unit(
             0,
             "app",
-            UnitKind::IntegrationTest(ExtraUnit { name: t("demo"), harness: true, test: true, required_features: std::vec::Vec::new() }),
+            UnitKind::IntegrationTest(ExtraUnit {
+                name: t("demo"),
+                harness: true,
+                test: true,
+                required_features: std::vec::Vec::new(),
+            }),
             false,
             &[],
         );
         let without_harness = unit(
             0,
             "app",
-            UnitKind::IntegrationTest(ExtraUnit { name: t("demo"), harness: false, test: true, required_features: std::vec::Vec::new() }),
+            UnitKind::IntegrationTest(ExtraUnit {
+                name: t("demo"),
+                harness: false,
+                test: true,
+                required_features: std::vec::Vec::new(),
+            }),
             false,
             &[],
         );
@@ -221,11 +257,20 @@ fn a_proc_macro_is_kept_without_its_host_deps_and_a_dropped_dep_is_refused() {
     assert_eq!(keys.len(), 7, "every crate's key is its own");
 
     // app on syn directly: syn is a host unit, not kept.
-    let g = graph(std::vec![unit(0, "app", UnitKind::Lib, false, &[("syn", 1)]), unit(3, "syn", UnitKind::Lib, true, &[])]);
+    let g = graph(std::vec![
+        unit(0, "app", UnitKind::Lib, false, &[("syn", 1)]),
+        unit(3, "syn", UnitKind::Lib, true, &[])
+    ]);
     let refused = unit_crates(&g, &lock, &members, view, TRIPLE).err();
     assert_eq!(
         refused,
-        Some(UnitsError::DependencyNotKept { krate: "app", kind: "lib", dep: "syn", dep_kind: "lib", dep_for_host: true })
+        Some(UnitsError::DependencyNotKept {
+            krate: "app",
+            kind: "lib",
+            dep: "syn",
+            dep_kind: "lib",
+            dep_for_host: true
+        })
     );
 }
 
@@ -257,14 +302,24 @@ fn a_members_test_units_are_crates_with_test_in_their_cfg() {
     let crates = unit_crates(&g, &lock, &members, view, TRIPLE).expect("the crates");
     let names: Vec<&str> = crates.crates.iter().map(|c| c.name).collect();
     assert_eq!(names, ["core", "alloc", "std", "proc_macro", "app", "dep", "app", "app", "app"]);
-    let has_test = |at: usize| crates.crates[at].cfg.iter().any(|(name, value)| *name == "test" && value.is_none());
+    let has_test = |at: usize| {
+        crates.crates[at].cfg.iter().any(|(name, value)| *name == "test" && value.is_none())
+    };
     assert!(!has_test(4), "the library's own unit is compiled without `test`");
     assert!(has_test(6) && has_test(7) && has_test(8), "each test unit is compiled with `test`");
     assert_eq!(crates.crates[6].origin, Origin::Unit(UnitId(2)));
-    assert_eq!(crates.crates[6].deps.as_slice(), [("dep", 5)], "the dev-dependency is followed from the test unit");
+    assert_eq!(
+        crates.crates[6].deps.as_slice(),
+        [("dep", 5)],
+        "the dev-dependency is followed from the test unit"
+    );
     assert_eq!(crates.crates[7].deps.as_slice(), [("app", 4)]);
     let keys: std::collections::BTreeSet<_> = crates.crates.iter().map(|c| c.key).collect();
-    assert_eq!(keys.len(), 9, "every crate's key is its own: the library's, its test unit's and each binary's test unit's");
+    assert_eq!(
+        keys.len(),
+        9,
+        "every crate's key is its own: the library's, its test unit's and each binary's test unit's"
+    );
 }
 
 /// D89 (a): a MEMBER's proc macro (`pm`, package 2) is built for `wasm32-wasip1` (rule 10), so
@@ -299,8 +354,22 @@ fn a_member_proc_macro_resolves_its_dependencies_on_the_macro_side() {
             krate("proc_macro", Role::ProcMacro, 4),
             krate("bstd", Role::Library, 5),
         ];
-        let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn { krate, kind: ToolchainKind::Lib, for_host: false, root: "src/lib.rs", features: &[], deps, sysroot: blaze_toolchain::ImplicitSysroot::Core };
-        let units = [lib(0, &[]), lib(1, &[("core", 0)]), lib(2, &[("alloc", 1), ("core", 0)]), lib(3, &[("core", 0), ("std", 2)]), lib(4, &[("core", 0)])];
+        let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn {
+            krate,
+            kind: ToolchainKind::Lib,
+            for_host: false,
+            root: "src/lib.rs",
+            features: &[],
+            deps,
+            sysroot: blaze_toolchain::ImplicitSysroot::Core,
+        };
+        let units = [
+            lib(0, &[]),
+            lib(1, &[("core", 0)]),
+            lib(2, &[("alloc", 1), ("core", 0)]),
+            lib(3, &[("core", 0), ("std", 2)]),
+            lib(4, &[("core", 0)]),
+        ];
         let host_cfg = [("target_os", Some("macos")), ("unix", None)];
         let wasm_cfg = [
             ("target_arch", Some("wasm32")),
@@ -333,23 +402,61 @@ fn a_member_proc_macro_resolves_its_dependencies_on_the_macro_side() {
     let g1 = g();
     let crates = unit_crates(&g1, &lock, &members, view, TRIPLE).expect("the crates");
     let names: Vec<&str> = crates.crates.iter().map(|c| c.name).collect();
-    assert_eq!(names, ["core", "alloc", "std", "proc_macro", "app", "syn", "pm", "core", "alloc", "std", "proc_macro", "syn"]);
+    assert_eq!(
+        names,
+        [
+            "core",
+            "alloc",
+            "std",
+            "proc_macro",
+            "app",
+            "syn",
+            "pm",
+            "core",
+            "alloc",
+            "std",
+            "proc_macro",
+            "syn"
+        ]
+    );
     // The same toolchain library on both sides uses the Rust 2024 prelude.
     for lib in [&crates.crates[1], &crates.crates[8]] {
         assert_eq!(lib.edition, blaze_surface::Edition::E2024);
         assert_eq!(lib.implicit.prelude.module(), "rust_2024");
     }
     assert!(crates.refused.is_empty(), "with the cut, nothing is refused");
-    let (target_syn, pm, side_core, side_syn) = (&crates.crates[5], &crates.crates[6], &crates.crates[7], &crates.crates[11]);
+    let (target_syn, pm, side_core, side_syn) =
+        (&crates.crates[5], &crates.crates[6], &crates.crates[7], &crates.crates[11]);
     assert_eq!(side_syn.origin, Origin::Unit(UnitId(3)));
     assert_eq!(side_core.origin, Origin::Toolchain { unit: 0, krate: 0 });
-    assert_eq!(side_core.root.as_str(), "/macro/toolchain/0/core/src/lib.rs", "never the target side's `/toolchain/0/`");
-    assert_eq!(pm.deps.as_slice(), [("syn", 11), ("core", 7), ("alloc", 8), ("std", 9), ("proc_macro", 10)]);
-    assert_eq!(side_syn.deps.as_slice(), [("core", 7), ("alloc", 8), ("std", 9), ("proc_macro", 10)]);
-    assert_eq!(crates.crates[4].deps.as_slice(), [("pm", 6), ("syn", 5)], "the target side is unchanged");
-    assert_ne!(side_syn.key, target_syn.key, "the macro side's syn is another crate than the target's");
+    assert_eq!(
+        side_core.root.as_str(),
+        "/macro/toolchain/0/core/src/lib.rs",
+        "never the target side's `/toolchain/0/`"
+    );
+    assert_eq!(
+        pm.deps.as_slice(),
+        [("syn", 11), ("core", 7), ("alloc", 8), ("std", 9), ("proc_macro", 10)]
+    );
+    assert_eq!(
+        side_syn.deps.as_slice(),
+        [("core", 7), ("alloc", 8), ("std", 9), ("proc_macro", 10)]
+    );
+    assert_eq!(
+        crates.crates[4].deps.as_slice(),
+        [("pm", 6), ("syn", 5)],
+        "the target side is unchanged"
+    );
+    assert_ne!(
+        side_syn.key, target_syn.key,
+        "the macro side's syn is another crate than the target's"
+    );
     assert_ne!(side_core.key, crates.crates[0].key, "one pack on two sides: two keys (rule 21)");
-    assert!(side_syn.cfg.contains(&("target_arch", Some("wasm32"))) && !side_syn.cfg.contains(&("unix", None)), "the macro side's cfg is wasm32-wasip1's");
+    assert!(
+        side_syn.cfg.contains(&("target_arch", Some("wasm32")))
+            && !side_syn.cfg.contains(&("unix", None)),
+        "the macro side's cfg is wasm32-wasip1's"
+    );
     assert!(target_syn.cfg.contains(&("unix", None)));
     let keys: std::collections::BTreeSet<_> = crates.crates.iter().map(|c| c.key).collect();
     assert_eq!(keys.len(), crates.crates.len(), "every crate's key is its own");
@@ -359,7 +466,8 @@ fn a_member_proc_macro_resolves_its_dependencies_on_the_macro_side() {
     let bytes = toolchain_with(false);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
     let g2 = g();
-    let crates = unit_crates(&g2, &lock, &members, view, TRIPLE).expect("the list is made: one crate's refusal is that crate's");
+    let crates = unit_crates(&g2, &lock, &members, view, TRIPLE)
+        .expect("the list is made: one crate's refusal is that crate's");
     let names: Vec<&str> = crates.crates.iter().map(|c| c.name).collect();
     assert_eq!(names, ["core", "alloc", "std", "proc_macro", "app", "syn", "pm"]);
     assert_eq!(crates.crates[4].deps.as_slice(), [("pm", 6), ("syn", 5)]);
@@ -367,9 +475,15 @@ fn a_member_proc_macro_resolves_its_dependencies_on_the_macro_side() {
     assert!(crates.crates[6].deps.is_empty(), "the refused proc macro is given no host crates");
     assert_eq!(
         crates.refused.as_slice(),
-        [RefusedCrate { krate: 6, why: UnitsError::NoMacroToolchain { krate: "pm", target: MACRO } }]
+        [RefusedCrate {
+            krate: 6,
+            why: UnitsError::NoMacroToolchain { krate: "pm", target: MACRO }
+        }]
     );
-    assert_eq!(crates.refusal(6), Some(&UnitsError::NoMacroToolchain { krate: "pm", target: MACRO }));
+    assert_eq!(
+        crates.refusal(6),
+        Some(&UnitsError::NoMacroToolchain { krate: "pm", target: MACRO })
+    );
 }
 
 #[test]
@@ -424,14 +538,31 @@ fn toolchain_crate_accepts_rust_edition_and_rejects_unknown_edition() {
     let g = graph(std::vec![app]);
 
     let ok_bytes = mk_manifest("2024");
-    let ok_view = ToolchainView::open(&ok_bytes, ToolchainView::id_of_bytes(&ok_bytes)).expect("view");
-    let crates = unit_crates(&g, &lock, &members, ok_view, TRIPLE).expect("2024 toolchain crate accepted");
-    let ecs = crates.crates.iter().find(|c| c.name == "blaze_ecs").expect("blaze_ecs in toolchain crates");
+    let ok_view =
+        ToolchainView::open(&ok_bytes, ToolchainView::id_of_bytes(&ok_bytes)).expect("view");
+    let crates =
+        unit_crates(&g, &lock, &members, ok_view, TRIPLE).expect("2024 toolchain crate accepted");
+    let ecs = crates
+        .crates
+        .iter()
+        .find(|c| c.name == "blaze_ecs")
+        .expect("blaze_ecs in toolchain crates");
     assert_eq!(ecs.edition, blaze_surface::Edition::E2024);
-    assert_eq!(ecs.implicit.prelude, blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2024));
+    assert_eq!(
+        ecs.implicit.prelude,
+        blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2024)
+    );
 
     let bad_bytes = mk_manifest("1999");
-    let bad_view = ToolchainView::open(&bad_bytes, ToolchainView::id_of_bytes(&bad_bytes)).expect("view");
+    let bad_view =
+        ToolchainView::open(&bad_bytes, ToolchainView::id_of_bytes(&bad_bytes)).expect("view");
     let err = unit_crates(&g, &lock, &members, bad_view, TRIPLE).err();
-    assert_eq!(err, Some(UnitsError::ToolchainEdition { krate: "blaze_ecs", written: "1999", error: edition::NoEdition::Unknown }));
+    assert_eq!(
+        err,
+        Some(UnitsError::ToolchainEdition {
+            krate: "blaze_ecs",
+            written: "1999",
+            error: edition::NoEdition::Unknown
+        })
+    );
 }

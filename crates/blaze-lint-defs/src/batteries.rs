@@ -443,10 +443,7 @@ const LEN: usize = BATTERY_REPLACEMENTS.len();
 // Compile-time invariants enforced on every build.
 const _: () = {
     assert!(LEN > 0, "BATTERY_REPLACEMENTS must not be empty");
-    assert!(
-        LEN <= 128,
-        "BATTERY_REPLACEMENTS must fit in a u128 per-unit dedup mask"
-    );
+    assert!(LEN <= 128, "BATTERY_REPLACEMENTS must fit in a u128 per-unit dedup mask");
     let mut i = 0;
     while i < LEN {
         let entry = &BATTERY_REPLACEMENTS[i];
@@ -608,7 +605,11 @@ mod tests {
             "zzzz_nonexistent_crate_name",
         ] {
             assert_eq!(lookup_external_crate(miss), None, "unexpected hit for `{miss}`");
-            assert_eq!(lookup_external_crate_index(miss), None, "unexpected index hit for `{miss}`");
+            assert_eq!(
+                lookup_external_crate_index(miss),
+                None,
+                "unexpected index hit for `{miss}`"
+            );
         }
     }
 

@@ -68,4 +68,6 @@ pub use chain::{
     keep_answer, lookup, walk,
 };
 pub use keys::{AnswerKey, Digest, Slot, list_key};
-pub use list::{LAYOUT, ListError, ListRef, Reads, WriteError, empty_list, write_list, write_list_with};
+pub use list::{
+    LAYOUT, ListError, ListRef, Reads, WriteError, empty_list, write_list, write_list_with,
+};

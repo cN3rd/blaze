@@ -113,7 +113,8 @@ fn world_with(u8_copy: bool) -> (Fx, Items) {
     let f_out = fx.alias(fn_once, "Output", &[p1, p0]);
     for (m, by) in [(Mutbl::Not, fn_), (Mutbl::Mut, fn_mut)] {
         let self_ty = fx.r(m, p1);
-        let traits: &[ItemKey] = if m == Mutbl::Not { &[fn_, fn_mut, fn_once] } else { &[fn_mut, fn_once] };
+        let traits: &[ItemKey] =
+            if m == Mutbl::Not { &[fn_, fn_mut, fn_once] } else { &[fn_mut, fn_once] };
         for &t in traits {
             let w = fx.bound(by, &[p1, p0]);
             let assoc: &[(&str, _)] = if t == fn_once { &[("Output", f_out)] } else { &[] };
@@ -396,7 +397,8 @@ fn a_stored_closure_is_called_directly_and_through_references() {
                 b.call(lf, &[lx])
             }
             1 | 2 => {
-                let (name, m) = if case == 1 { ("apply", Mutbl::Not) } else { ("apply_mut", Mutbl::Mut) };
+                let (name, m) =
+                    if case == 1 { ("apply", Mutbl::Not) } else { ("apply_mut", Mutbl::Mut) };
                 let a = b.path(&[name]);
                 let lf = b.local(f);
                 let r = b.borrow(m, lf);
@@ -446,7 +448,11 @@ fn apply_case(u8_copy: bool, captures: bool) -> Vec<DiagCode> {
 #[test]
 fn a_closure_using_a_capture_by_value_is_fn_only_when_the_capture_is_copy() {
     assert_eq!(apply_case(true, true), Vec::new(), "with `impl Copy for u8`: `|y| widen(x)` is Fn");
-    assert_eq!(apply_case(false, true), std::vec![DiagCode::Unsatisfied], "without it: `|y| widen(x)` is FnOnce");
+    assert_eq!(
+        apply_case(false, true),
+        std::vec![DiagCode::Unsatisfied],
+        "without it: `|y| widen(x)` is FnOnce"
+    );
     assert_eq!(apply_case(false, false), Vec::new(), "control: `|y| widen(y)` captures nothing");
     assert_eq!(apply_case(true, false), Vec::new(), "control with the impl");
 }
@@ -533,7 +539,11 @@ fn boxed_closure_with_fn_once_or_fn_mut_hint_selects_hinted_call_trait() {
         let lb = b.local(bv);
         let res = b.call(lb, &[]);
         let root = b.block(&[s0], Some(res));
-        assert_eq!(findings(&fx, &b, main_once, root), Vec::new(), "Box<fn_once(move || ..)>() must select FnOnce");
+        assert_eq!(
+            findings(&fx, &b, main_once, root),
+            Vec::new(),
+            "Box<fn_once(move || ..)>() must select FnOnce"
+        );
     }
 
     // Case 2: `let b = box_new(fn_mut_id(|| { x = 1; })); b()` -> FnMut, zero errors.
@@ -554,6 +564,10 @@ fn boxed_closure_with_fn_once_or_fn_mut_hint_selects_hinted_call_trait() {
         let lb = b.local(bv);
         let res = b.call(lb, &[]);
         let root = b.block(&[s0], Some(res));
-        assert_eq!(findings(&fx, &b, main_mut, root), Vec::new(), "Box<fn_mut(|| x = 1)>() must select FnMut");
+        assert_eq!(
+            findings(&fx, &b, main_mut, root),
+            Vec::new(),
+            "Box<fn_mut(|| x = 1)>() must select FnMut"
+        );
     }
 }

@@ -16,7 +16,9 @@ pub fn show_message(
 ) -> fmt::Result {
     let args = findings.args_of(finding);
     let span = |at: usize| match args.get(at) {
-        Some(Arg::Span(span)) if crate::index(span.end) <= item.len() && span.start <= span.end => Some(span.of(item)),
+        Some(Arg::Span(span)) if crate::index(span.end) <= item.len() && span.start <= span.end => {
+            Some(span.of(item))
+        }
         Some(Arg::Span(_) | Arg::Int(_) | Arg::Text(_)) | None => None,
     };
     let row = |at: usize| match args.get(at) {
@@ -26,7 +28,9 @@ pub fn show_message(
     let range = finding.range.of(item);
     // A sequence's row: what to write instead of it.
     let instead = || match args.first() {
-        Some(Arg::Int(row)) => crate::sequences::SEQS.get(crate::index(*row)).map_or("?", |seq| seq.instead),
+        Some(Arg::Int(row)) => {
+            crate::sequences::SEQS.get(crate::index(*row)).map_or("?", |seq| seq.instead)
+        }
         Some(Arg::Span(_) | Arg::Text(_)) | None => "?",
     };
     match finding.template {
@@ -39,17 +43,23 @@ pub fn show_message(
             out.write_str(range)?;
             out.write_str("` may make every result large. Check for payloads over 64 bytes, ")?;
             out.write_str("multiple inline errors, or an inline cause of unknown size. ")?;
-            out.write_str("Consider a smaller error type or move large, rarely used fields into `Box<...>`")?;
+            out.write_str(
+                "Consider a smaller error type or move large, rarely used fields into `Box<...>`",
+            )?;
         }
         Template::CastToInt => {
             out.write_str("`")?;
             out.write_str(range)?;
             out.write_str("`: a bare cast to `")?;
             out.write_str(span(0).unwrap_or("?"))?;
-            out.write_str("` can truncate or wrap; convert with `from`, `try_from` or a named truncation")?;
+            out.write_str(
+                "` can truncate or wrap; convert with `from`, `try_from` or a named truncation",
+            )?;
         }
         Template::CloneHandle => {
-            out.write_str("clone of a refcounted handle: use `.share()` for capability `Rc` or `Arc`")?;
+            out.write_str(
+                "clone of a refcounted handle: use `.share()` for capability `Rc` or `Arc`",
+            )?;
         }
         Template::CloneErrorPath => {
             out.write_str("clone on the error path")?;
@@ -58,7 +68,9 @@ pub fn show_message(
             out.write_str("clone that copies an allocation: borrow, move, or use `.clone_in()` on a capability vector with `using alloc: Alloc<'_>`")?;
         }
         Template::CloneUnknown => {
-            out.write_str("clone of unknown kind: say what it copies with `// clone: <why>` above it")?;
+            out.write_str(
+                "clone of unknown kind: say what it copies with `// clone: <why>` above it",
+            )?;
         }
         Template::AllocGlobal => {
             out.write_str("`Global` names the global heap: take `using alloc: Alloc<'_>`")?;
@@ -74,7 +86,10 @@ pub fn show_message(
         Template::AllocExpect => {
             out.write_str("`blaze::implicit_allocator` allowed here: name the allocator instead")?;
         }
-        Template::UntypedString | Template::UntypedStr | Template::UntypedBoxed | Template::UntypedAnyhow => {
+        Template::UntypedString
+        | Template::UntypedStr
+        | Template::UntypedBoxed
+        | Template::UntypedAnyhow => {
             out.write_str("untyped error `")?;
             out.write_str(span(0).unwrap_or("?"))?;
             out.write_str("`: return an error type naming what failed and where")?;
@@ -96,7 +111,10 @@ pub fn show_message(
             out.write_str(range)?;
             out.write_str("` stops the program: return a typed error")?;
         }
-        Template::StopPanic | Template::StopUnreachable | Template::StopTodo | Template::StopUnimplemented => {
+        Template::StopPanic
+        | Template::StopUnreachable
+        | Template::StopTodo
+        | Template::StopUnimplemented => {
             out.write_str("`")?;
             out.write_str(range)?;
             out.write_str("` stops the program: return a typed error")?;
@@ -122,7 +140,9 @@ pub fn show_message(
             out.write_str("` allocates in the global heap: use `bstd::cap` collections with `using alloc: Alloc<'_>`")?;
         }
         Template::UnsafeNoComment => {
-            out.write_str("`unsafe` with no `// SAFETY:` comment above it stating what it assumes")?;
+            out.write_str(
+                "`unsafe` with no `// SAFETY:` comment above it stating what it assumes",
+            )?;
         }
         Template::FormatMacro => {
             out.write_str("`")?;
@@ -233,7 +253,9 @@ pub fn show_message(
         Template::SansIoPath => {
             out.write_str("`")?;
             out.write_str(range)?;
-            out.write_str("` does IO in a sans-IO core (if it is std's or the system's): return it as the ")?;
+            out.write_str(
+                "` does IO in a sans-IO core (if it is std's or the system's): return it as the ",
+            )?;
             out.write_str("machine's output and let the driver (`#![blaze::driver]`) do it")?;
         }
         Template::SansIoBlocking => {
@@ -250,7 +272,9 @@ pub fn show_message(
         Template::SansIoPrint => {
             out.write_str("`")?;
             out.write_str(range)?;
-            out.write_str("` prints in a sans-IO core: return what to say as the machine's output")?;
+            out.write_str(
+                "` prints in a sans-IO core: return what to say as the machine's output",
+            )?;
         }
         Template::LockNoReason => {
             // The lock's name (its first argument's string), else the constructor's path.
@@ -262,7 +286,9 @@ pub fn show_message(
         Template::LockBadReason => {
             out.write_str("`")?;
             out.write_str(range)?;
-            out.write_str("`: a lock's reason says `tried = \"published\"`, `\"gathered\"` or `\"claimed\"` ")?;
+            out.write_str(
+                "`: a lock's reason says `tried = \"published\"`, `\"gathered\"` or `\"claimed\"` ",
+            )?;
             out.write_str("and a `why` that is not empty, each once, and nothing else (D179)")?;
         }
         Template::WorkspaceUnsafe => {
@@ -306,7 +332,9 @@ pub fn show_message(
             out.write_str(range)?;
             out.write_str("` has bare `")?;
             out.write_str(span(0).unwrap_or("?"))?;
-            out.write_str("` carrying a unit or entity identity in its name: wrap it in a zero-cost newtype")?;
+            out.write_str(
+                "` carrying a unit or entity identity in its name: wrap it in a zero-cost newtype",
+            )?;
         }
         Template::AnonTupleReturn => {
             out.write_str("`")?;
@@ -374,7 +402,9 @@ pub fn show_message(
             out.write_str(range)?;
             out.write_str("` after `starts_with(")?;
             out.write_str(prefix)?;
-            out.write_str(")`: derive the remainder directly with `if let Some(rest) = ..strip_prefix(")?;
+            out.write_str(
+                ")`: derive the remainder directly with `if let Some(rest) = ..strip_prefix(",
+            )?;
             out.write_str(prefix)?;
             out.write_str(")`")?;
         }
@@ -407,7 +437,9 @@ pub fn show_message(
             out.write_str(range)?;
             out.write_str("` indexes `")?;
             out.write_str(slice)?;
-            out.write_str("[..]` directly (unchecked stop + bounds check): iterate with `for x in &")?;
+            out.write_str(
+                "[..]` directly (unchecked stop + bounds check): iterate with `for x in &",
+            )?;
             out.write_str(slice)?;
             out.write_str("` or `")?;
             out.write_str(slice)?;
@@ -552,24 +584,59 @@ pub fn show_message(
             out.write_str("`")?;
         }
         // A module rule's (rules.rs): its kind's words.
-        Template::DiscardedError | Template::PathBySpelling | Template::HostTargetFact
-        | Template::CoreAssertEq | Template::QueryOption | Template::ThreadBoundCache | Template::FreestandingBound
-        | Template::RawKeyBytes | Template::FmtIdiom | Template::StringDispatch | Template::ParallelSameKeyMaps
-        | Template::ParallelBuckets | Template::NoExpectTooManyArgs | Template::SharedLock | Template::AllocInLoop
-        | Template::PointerChasingCollection | Template::CloneInLoop | Template::IndexedSliceLoop | Template::ZipTruncating
-        | Template::CompileInLoop | Template::CollectThenIter | Template::SequentialFloatAccum
-        | Template::RawThreadMath | Template::BranchDivergentInnerLoop
-        | Template::DynDispatchInHotLoop | Template::AosHotTraversal
-        | Template::ManualAnyAllFind | Template::ManualMapFilterPush
-        | Template::ManualFoldReduce | Template::TempVecBetweenLoops | Template::ImpureCombinatorCapture
-        | Template::ManualOptionResultCombinator | Template::PreferExpectOverAllow | Template::SwallowedErrorCause
-        | Template::DuplicateContainer | Template::ChainedStrMatch
-        | Template::SilentStoreErrorDrop | Template::IncompleteKeyHashDestructure | Template::LossyMapErr
-        | Template::FailOpenBudgetBreak | Template::BoolStateAcrossTry | Template::LossyIoInDigest
-        | Template::UncheckedAlignRound | Template::BrandedAllocNew | Template::UncheckedSliceCopyCast
-        | Template::UncheckedSymbolUnderscoreStrip | Template::TransmuteLifetimeExtend | Template::UncheckedNanPartialCmpSort
-        | Template::UnboundedWithCapacity | Template::Stage0UnsupportedStd | Template::UnorderedMapIterInCodegen
-        | Template::ProcMacroFnLike | Template::IgnoredFallibleResult => match crate::rules::by_template(finding.template) {
+        Template::DiscardedError
+        | Template::PathBySpelling
+        | Template::HostTargetFact
+        | Template::CoreAssertEq
+        | Template::QueryOption
+        | Template::ThreadBoundCache
+        | Template::FreestandingBound
+        | Template::RawKeyBytes
+        | Template::FmtIdiom
+        | Template::StringDispatch
+        | Template::ParallelSameKeyMaps
+        | Template::ParallelBuckets
+        | Template::NoExpectTooManyArgs
+        | Template::SharedLock
+        | Template::AllocInLoop
+        | Template::PointerChasingCollection
+        | Template::CloneInLoop
+        | Template::IndexedSliceLoop
+        | Template::ZipTruncating
+        | Template::CompileInLoop
+        | Template::CollectThenIter
+        | Template::SequentialFloatAccum
+        | Template::RawThreadMath
+        | Template::BranchDivergentInnerLoop
+        | Template::DynDispatchInHotLoop
+        | Template::AosHotTraversal
+        | Template::ManualAnyAllFind
+        | Template::ManualMapFilterPush
+        | Template::ManualFoldReduce
+        | Template::TempVecBetweenLoops
+        | Template::ImpureCombinatorCapture
+        | Template::ManualOptionResultCombinator
+        | Template::PreferExpectOverAllow
+        | Template::SwallowedErrorCause
+        | Template::DuplicateContainer
+        | Template::ChainedStrMatch
+        | Template::SilentStoreErrorDrop
+        | Template::IncompleteKeyHashDestructure
+        | Template::LossyMapErr
+        | Template::FailOpenBudgetBreak
+        | Template::BoolStateAcrossTry
+        | Template::LossyIoInDigest
+        | Template::UncheckedAlignRound
+        | Template::BrandedAllocNew
+        | Template::UncheckedSliceCopyCast
+        | Template::UncheckedSymbolUnderscoreStrip
+        | Template::TransmuteLifetimeExtend
+        | Template::UncheckedNanPartialCmpSort
+        | Template::UnboundedWithCapacity
+        | Template::Stage0UnsupportedStd
+        | Template::UnorderedMapIterInCodegen
+        | Template::ProcMacroFnLike
+        | Template::IgnoredFallibleResult => match crate::rules::by_template(finding.template) {
             Some(module) => {
                 crate::rules::show(module, range, args, out)?;
             }

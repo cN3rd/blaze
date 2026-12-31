@@ -22,7 +22,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 //! NOT YET RUN (written 2026-11-21 by a write-only lane).
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -158,14 +157,19 @@ fn main() {}
 /// On failure panics naming the case and the verdict.
 #[test]
 fn a_provided_fns_default_and_a_nested_impl_trait_are_revealed_per_impl() {
-    let names = ["provided_default", "provided_override", "provided_generic", "nested_good", "nested_bad"];
+    let names =
+        ["provided_default", "provided_override", "provided_generic", "nested_good", "nested_bad"];
     let got = check_program(PROVIDED_PROGRAM, &names);
     for (name, g) in names.iter().zip(got.iter()) {
         println!("{name}: clean {}: {}", g.0, g.1);
     }
     pair(&got, 0, "an impl that keeps a provided `async fn`'s default body");
     let generic = &got[2];
-    assert!(!generic.0 && generic.1.contains("E0277"), "TWIN: through a generic the provided fn's future is a rigid projection: E0277: {}", generic.1);
+    assert!(
+        !generic.0 && generic.1.contains("E0277"),
+        "TWIN: through a generic the provided fn's future is a rigid projection: E0277: {}",
+        generic.1
+    );
     assert!(!generic.1.contains("TraitFnInBounds"), "never the gap: {}", generic.1);
     pair(&got, 3, "`-> Option<impl Future>` of a required fn, an impl whose future holds nothing");
 }
@@ -173,13 +177,23 @@ fn a_provided_fns_default_and_a_nested_impl_trait_are_revealed_per_impl() {
 /// On failure panics naming the case and the verdict.
 #[test]
 fn an_impl_fns_own_const_and_a_bounded_output_are_read_by_rust_rules() {
-    let got = check_program(BOUNDS_PROGRAM, &["const_own", "const_own_bad", "bounded_output", "bounded_output_bad"]);
-    for (name, g) in ["const_own", "const_own_bad", "bounded_output", "bounded_output_bad"].iter().zip(got.iter()) {
+    let got = check_program(
+        BOUNDS_PROGRAM,
+        &["const_own", "const_own_bad", "bounded_output", "bounded_output_bad"],
+    );
+    for (name, g) in ["const_own", "const_own_bad", "bounded_output", "bounded_output_bad"]
+        .iter()
+        .zip(got.iter())
+    {
         println!("{name}: clean {}: {}", g.0, g.1);
         assert!(!g.1.contains("Malformed"), "{name}: never malformed: {}", g.1);
     }
     assert!(got[0].0, "a concrete receiver sees its impl fn's `[u8; 3]`: {}", got[0].1);
-    assert!(!got[1].0 && got[1].1.contains("E0308"), "TWIN: `[u8; 3]` is no `[u8; 4]`: E0308: {}", got[1].1);
+    assert!(
+        !got[1].0 && got[1].1.contains("E0308"),
+        "TWIN: `[u8; 3]` is no `[u8; 4]`: E0308: {}",
+        got[1].1
+    );
     assert!(got[2].0, "`Output = u32` and `Send` by the trait fn's bounds: {}", got[2].1);
     assert!(
         !got[3].0 && (got[3].1.contains("E0308") || got[3].1.contains("E0271")),
@@ -196,12 +210,18 @@ fn check_bodies(bodies: &[&str]) -> Vec<(bool, String)> {
 /// Each named body of `text` checked: (clean, verdict as printed).
 fn check_program(text: &str, bodies: &[&str]) -> Vec<(bool, String)> {
     let home = std::env::var("HOME").must("HOME");
-    let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
+    let tc =
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
+            .must("installed toolchain");
     let root = "/rtf/src/main.rs";
     let files = [(root.to_owned(), text.to_owned())];
     let program = UserCrate {
-        name: "rtf", dir: "/rtf/", root, files: &files,
-        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "rtf",
+        dir: "/rtf/",
+        root,
+        files: &files,
+        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = Inputs::new(&program, &tc).must("fixture crate");
     let crates = inputs.crates();
@@ -209,7 +229,12 @@ fn check_program(text: &str, bodies: &[&str]) -> Vec<(bool, String)> {
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
-    let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
+    let key_of = |name: &str| {
+        names
+            .items(0)
+            .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key))
+            .must(name)
+    };
     bodies
         .iter()
         .map(|&name| {
@@ -224,7 +249,11 @@ fn pair(got: &[(bool, String)], at: usize, what: &str) {
     assert!(got[at].0, "{what}: clean: {}", got[at].1);
     let twin = &got[at + 1];
     assert!(!twin.0, "TWIN of {what}: not clean: {}", twin.1);
-    assert!(twin.1.contains("E0277"), "TWIN of {what}: E0277, the future is not `Send`: {}", twin.1);
+    assert!(
+        twin.1.contains("E0277"),
+        "TWIN of {what}: E0277, the future is not `Send`: {}",
+        twin.1
+    );
     // The gap was `RequiredTraitFn`; it is `TraitFnInBounds` now, left only for an `impl Trait`
     // in another's bounds.
     assert!(!twin.1.contains("TraitFnInBounds"), "TWIN of {what}: never the gap: {}", twin.1);
@@ -233,8 +262,25 @@ fn pair(got: &[(bool, String)], at: usize, what: &str) {
 /// On failure panics naming the pair and the verdict.
 #[test]
 fn a_required_trait_fns_future_is_send_by_its_bounds_or_by_its_impl() {
-    let got = check_bodies(&["declared", "undeclared", "concrete_good", "concrete_bad", "tempo_shape", "tempo_shape_bad"]);
-    for (name, g) in ["declared", "undeclared", "concrete_good", "concrete_bad", "tempo_shape", "tempo_shape_bad"].iter().zip(got.iter()) {
+    let got = check_bodies(&[
+        "declared",
+        "undeclared",
+        "concrete_good",
+        "concrete_bad",
+        "tempo_shape",
+        "tempo_shape_bad",
+    ]);
+    for (name, g) in [
+        "declared",
+        "undeclared",
+        "concrete_good",
+        "concrete_bad",
+        "tempo_shape",
+        "tempo_shape_bad",
+    ]
+    .iter()
+    .zip(got.iter())
+    {
         println!("{name}: clean {}", g.0);
     }
     pair(&got, 0, "`+ Send` on the trait's fn, a generic receiver");
@@ -293,14 +339,28 @@ fn main() {}
 
 #[test]
 fn a_macro_wrapped_rpitit_in_a_trait_reveals_through_its_synthetic_assoc() {
-    let names = ["macro_generic_send", "macro_concrete_send", "macro_local_good", "macro_local_bad", "macro_local_generic"];
+    let names = [
+        "macro_generic_send",
+        "macro_concrete_send",
+        "macro_local_good",
+        "macro_local_bad",
+        "macro_local_generic",
+    ];
     let got = check_program(MACRO_RPITIT_PROGRAM, &names);
     for (name, g) in names.iter().zip(got.iter()) {
         println!("{name}: clean {}: {}", g.0, g.1);
-        assert!(!g.1.contains("TraitFnInBounds"), "{name}: must never hit TraitFnInBounds: {}", g.1);
+        assert!(
+            !g.1.contains("TraitFnInBounds"),
+            "{name}: must never hit TraitFnInBounds: {}",
+            g.1
+        );
     }
     assert!(got[0].0, "macro `+ Send` on trait fn, generic receiver: {}", got[0].1);
     assert!(got[1].0, "macro `+ Send` on trait fn, concrete receiver: {}", got[1].1);
     pair(&got, 2, "macro `impl Future` on trait fn, concrete receiver");
-    assert!(!got[4].0 && got[4].1.contains("E0277"), "TWIN: macro `impl Future` without `+ Send` on generic receiver: E0277: {}", got[4].1);
+    assert!(
+        !got[4].0 && got[4].1.contains("E0277"),
+        "TWIN: macro `impl Future` without `+ Send` on generic receiver: E0277: {}",
+        got[4].1
+    );
 }

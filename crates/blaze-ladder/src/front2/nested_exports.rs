@@ -50,17 +50,16 @@
 //!
 //! A new stage: no existing producer's output changes, no key domain is bumped.
 
-
 use std::boxed::Box;
 use std::vec::Vec;
 
-use blaze_zir::nested::{NestedEnd, NestedKind, scan};
 use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
-use blaze_zir::body::{AttrMeta, head};
-use std::string::String;
-use std::vec::Vec as CapVec;
 use blaze_surface::{Edition, Item, ItemDetail, ItemKind, Range};
 use blaze_typeck::ItemKey;
+use blaze_zir::body::{AttrMeta, head};
+use blaze_zir::nested::{NestedEnd, NestedKind, scan};
+use std::string::String;
+use std::vec::Vec as CapVec;
 
 use super::foreign_locals::ForeignKind;
 use super::heads::CrateCfg;
@@ -75,14 +74,21 @@ use crate::front_words::HOSTED_START;
 /// its container's). THE derivation of locals.rs `Locals::keep`.
 pub(super) fn body_key(crate_key: CrateItemKey, item: LibKey, owner: ItemKey) -> LibKey {
     let mut hex = [0u8; 32];
-    let name = const_hex::encode_to_str(&owner.0.to_be_bytes(), &mut hex).expect("exact hex output buffer");
+    let name = const_hex::encode_to_str(&owner.0.to_be_bytes(), &mut hex)
+        .expect("exact hex output buffer");
     blaze_scope::task::key_of(crate_key, item, "Body", name, 0)
 }
 
 /// The key of the local item of kind tag `tag`, named `name`, the `ordinal`th of that kind
 /// and name among the rows of the body whose [`body_key`] is `body`, with
 /// [`LibKey::INNER`] set. THE derivation of locals.rs `Locals::keep`.
-pub(super) fn local_key(crate_key: CrateItemKey, body: LibKey, tag: &str, name: &str, ordinal: u32) -> LibKey {
+pub(super) fn local_key(
+    crate_key: CrateItemKey,
+    body: LibKey,
+    tag: &str,
+    name: &str,
+    ordinal: u32,
+) -> LibKey {
     let mut key = blaze_scope::task::key_of(crate_key, body, tag, name, ordinal);
     let [_, _, _, _, _, _, _, _, flags, ..] = &mut key.0.0;
     *flags |= LibKey::INNER;
@@ -123,9 +129,15 @@ impl Unkeyed {
     /// The reason's words, for a refusal.
     pub(crate) fn words(self) -> &'static str {
         match self {
-            Unkeyed::NoLibrary => "an export declared in a block, read without its item's library key",
-            Unkeyed::AfterCall => "an export declared in a block after a statement macro call of the same body: its key is read from the body's lowering, which is not done here yet",
-            Unkeyed::InContainer => "an export declared in a module, impl or trait written in a block: its key is not derived from text yet",
+            Unkeyed::NoLibrary => {
+                "an export declared in a block, read without its item's library key"
+            }
+            Unkeyed::AfterCall => {
+                "an export declared in a block after a statement macro call of the same body: its key is read from the body's lowering, which is not done here yet"
+            }
+            Unkeyed::InContainer => {
+                "an export declared in a module, impl or trait written in a block: its key is not derived from text yet"
+            }
         }
     }
 }
@@ -197,24 +209,44 @@ pub struct Walk<'a> {
 #[derive(Debug)]
 pub enum NestedRefusal {
     /// A body whose brackets do not balance: its blocks cannot be told apart.
-    Unbalanced { path: String },
+    Unbalanced {
+        path: String,
+    },
     /// An attribute that does not read; `why` names the rule.
-    Attr { path: String, why: &'static str },
+    Attr {
+        path: String,
+        why: &'static str,
+    },
     /// A `cfg` the crate's cfg set does not answer.
-    Cfg { path: String },
+    Cfg {
+        path: String,
+    },
     /// An `extern` block in a block that does not read (super::foreign_locals).
-    Foreign { path: String, why: &'static str },
+    Foreign {
+        path: String,
+        why: &'static str,
+    },
     Alloc,
 }
 
 impl core::fmt::Display for NestedRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            NestedRefusal::Unbalanced { path } => write!(f, "`{}`: its brackets do not balance, so the items declared in its blocks are not read", path.as_str()),
+            NestedRefusal::Unbalanced { path } => write!(
+                f,
+                "`{}`: its brackets do not balance, so the items declared in its blocks are not read",
+                path.as_str()
+            ),
             NestedRefusal::Attr { path, why } => write!(f, "`{}`: {why}", path.as_str()),
-            NestedRefusal::Cfg { path } => write!(f, "`{}`: its signature needs a `cfg` the crate does not answer", path.as_str()),
+            NestedRefusal::Cfg { path } => write!(
+                f,
+                "`{}`: its signature needs a `cfg` the crate does not answer",
+                path.as_str()
+            ),
             NestedRefusal::Foreign { path, why } => write!(f, "`{}`: {why}", path.as_str()),
-            NestedRefusal::Alloc => write!(f, "the walk of exports declared in blocks ran out of memory"),
+            NestedRefusal::Alloc => {
+                write!(f, "the walk of exports declared in blocks ran out of memory")
+            }
         }
     }
 }
@@ -237,14 +269,15 @@ pub struct Reading<'c> {
     pub edition: Edition,
     pub atoms: &'c [(&'c str, Option<&'c str>)],
     pub cfg_version: bool,
-
 }
 
 /// What an item's signature says.
 enum Read<'a> {
     /// Its `cfg` is off: it and everything in it are gone.
     Off,
-    On { symbol: Option<&'a str> },
+    On {
+        symbol: Option<&'a str>,
+    },
 }
 
 /// Why an item's signature did not read.
@@ -297,8 +330,17 @@ pub(crate) fn walk_in_body_exports<'a, 'c>(
 /// `Locals::keep` keys it by, or [`Unkeyed`] saying why the text cannot), and its exports, by
 /// the same work list into every body. `top_body`: for a member's body, its container's library
 /// key and the member's checker key (the body key's inputs); `None` for a free item's.
-pub fn walk_every<'a, 'c>(top: Top<'a>, top_body: Option<(LibKey, ItemKey)>, reading: Reading<'c>) -> Result<Walk<'a>, NestedRefusal> {
-    walk_every_with_verification(top, top_body, reading, blaze_zir::detect_verification_enabled(top.text))
+pub fn walk_every<'a, 'c>(
+    top: Top<'a>,
+    top_body: Option<(LibKey, ItemKey)>,
+    reading: Reading<'c>,
+) -> Result<Walk<'a>, NestedRefusal> {
+    walk_every_with_verification(
+        top,
+        top_body,
+        reading,
+        blaze_zir::detect_verification_enabled(top.text),
+    )
 }
 
 pub(super) fn walk_every_with_verification<'a, 'c>(
@@ -318,13 +360,17 @@ fn walk_in<'a, 'c>(
     export_scan: bool,
     top_body: Option<(LibKey, ItemKey)>,
 ) -> Result<Walk<'a>, NestedRefusal> {
-    let out = Walk {
-        bodies: CapVec::new(),
-        exports: CapVec::new(),
-        locals: CapVec::new(),
-    };
+    let out = Walk { bodies: CapVec::new(), exports: CapVec::new(), locals: CapVec::new() };
     let cfg = CrateCfg { atoms: reading.atoms, cfg_version: reading.cfg_version, verification };
-    let mut w = Walker { edition: reading.edition, cfg, library: top.library, every, export_scan, top_body, out };
+    let mut w = Walker {
+        edition: reading.edition,
+        cfg,
+        library: top.library,
+        every,
+        export_scan,
+        top_body,
+        out,
+    };
     if !every && !mentions(top.text) {
         return Ok(w.out);
     }
@@ -332,7 +378,13 @@ fn walk_in<'a, 'c>(
         Some((_, lib)) => Ok(lib),
         None => Err(Unkeyed::NoLibrary),
     };
-    w.out.bodies.push(Encloser { name: top.name, parent: None, key, text: top.text, form: Form::Body });
+    w.out.bodies.push(Encloser {
+        name: top.name,
+        parent: None,
+        key,
+        text: top.text,
+        form: Form::Body,
+    });
     // A queue over the growing list: each text pushed is a strict part of the one it is in,
     // so the walk ends.
     let mut next = 0usize;
@@ -349,10 +401,14 @@ fn walk_in<'a, 'c>(
 
 impl<'a> Walk<'a> {
     fn encloser(&self, i: u32) -> Result<Encloser<'a>, NestedRefusal> {
-        usize::try_from(i).ok().and_then(|index| self.bodies.as_slice().get(index)).copied().ok_or_else(|| NestedRefusal::Attr {
-            path: String::new(),
-            why: "an encloser outside the walk's body list",
-        })
+        usize::try_from(i)
+            .ok()
+            .and_then(|index| self.bodies.as_slice().get(index))
+            .copied()
+            .ok_or_else(|| NestedRefusal::Attr {
+                path: String::new(),
+                why: "an encloser outside the walk's body list",
+            })
     }
 
     /// The indices of the enclosers from the top to `within`, outermost first.
@@ -375,27 +431,37 @@ impl<'a> Walk<'a> {
         let mut out = String::new();
         for (n, &i) in self.line(within)?.iter().enumerate() {
             if n > 0 {
-                ({ Ok::<_, std::collections::TryReserveError>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
+                ({ Ok::<_, std::collections::TryReserveError>(out.push_str("::")) })
+                    .map_err(|_| NestedRefusal::Alloc)?;
             }
             let name = self.encloser(i)?.name;
-            ({ Ok::<_, std::collections::TryReserveError>(out.push_str(name)) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, std::collections::TryReserveError>(out.push_str(name)) })
+                .map_err(|_| NestedRefusal::Alloc)?;
         }
         if !last.is_empty() {
-            ({ Ok::<_, std::collections::TryReserveError>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
-            ({ Ok::<_, std::collections::TryReserveError>(out.push_str(last)) }).map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, std::collections::TryReserveError>(out.push_str("::")) })
+                .map_err(|_| NestedRefusal::Alloc)?;
+            ({ Ok::<_, std::collections::TryReserveError>(out.push_str(last)) })
+                .map_err(|_| NestedRefusal::Alloc)?;
         }
         Ok(out)
     }
 
     /// The keys of the bodies around an export, outermost first (the top's library key first):
     /// each must be lowered, in this order, before the export's own head is kept.
-    pub(crate) fn chain(&self, export: &NestedExport<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
+    pub(crate) fn chain(
+        &self,
+        export: &NestedExport<'a>,
+    ) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
         self.chain_to(export.within)
     }
 
     /// The keys of the bodies from the top to encloser `within`, outermost first: what is
     /// lowered, in this order, before an item declared in `within` is kept.
-    pub(crate) fn chain_to(&self, within: u32) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
+    pub(crate) fn chain_to(
+        &self,
+        within: u32,
+    ) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
         let mut keys: CapVec<LibKey> = CapVec::new();
         for &i in self.line(within)?.iter() {
             match self.encloser(i)?.key {
@@ -410,7 +476,11 @@ impl<'a> Walk<'a> {
 impl<'a, 'c> Walker<'a, 'c> {
     fn outline(&self, text: &str) -> blaze_zir::file_items::Outline {
         blaze_zir::file_items::outline_with_syntax(
-            text, self.edition, blaze_zir::Bodies::Skipped, parser::Extensions::NONE, self.cfg.verification,
+            text,
+            self.edition,
+            blaze_zir::Bodies::Skipped,
+            parser::Extensions::NONE,
+            self.cfg.verification,
         )
     }
 
@@ -437,30 +507,43 @@ impl<'a, 'c> Walker<'a, 'c> {
     /// the no_mangle and export_name attributes are both applied to the same item, the symbol
     /// name from export_name is used").
     fn read(&self, item_text: &'a str, entry: &Item) -> Result<Read<'a>, Bad> {
-        let sig = cut(item_text, entry.signature).ok_or(Bad::Attr("a signature outside its entry"))?;
+        let sig =
+            cut(item_text, entry.signature).ok_or(Bad::Attr("a signature outside its entry"))?;
         if !(sig.contains("no_mangle") || sig.contains("export_name") || sig.contains("cfg")) {
             return Ok(Read::On { symbol: None });
         }
-        let low = blaze_zir::body::lower_signature(item_text, self.edition, &mut { self.cfg }).map_err(|_| Bad::Cfg)?;
+        let low = blaze_zir::body::lower_signature(item_text, self.edition, &mut { self.cfg })
+            .map_err(|_| Bad::Cfg)?;
         let v = low.view();
         if v.cfg_out() {
             return Ok(Read::Off);
         }
         let bad = Bad::Attr("an attribute row the signature's lowering does not hold");
-        let rows = v.rows(v.list(head::ATTRS)).map_err(|_| Bad::Attr("an attribute row the signature's lowering does not hold"))?;
+        let rows = v
+            .rows(v.list(head::ATTRS))
+            .map_err(|_| Bad::Attr("an attribute row the signature's lowering does not hold"))?;
         let (mut no_mangle, mut export_name) = (false, None);
         for &n in rows {
-            let a = v.attr(n).map_err(|_| Bad::Attr("an attribute row the signature's lowering does not hold"))?;
-            let Some(path) = v.item_relative(a.path).and_then(|r| cut(item_text, r)) else { return Err(bad) };
-            let Some(args) = v.item_relative(a.args).and_then(|r| cut(item_text, r)) else { return Err(bad) };
+            let a = v.attr(n).map_err(|_| {
+                Bad::Attr("an attribute row the signature's lowering does not hold")
+            })?;
+            let Some(path) = v.item_relative(a.path).and_then(|r| cut(item_text, r)) else {
+                return Err(bad);
+            };
+            let Some(args) = v.item_relative(a.args).and_then(|r| cut(item_text, r)) else {
+                return Err(bad);
+            };
             match path.trim() {
                 // `#[unsafe(no_mangle)]`'s row has the inner path (blaze-zir's UNSAFE_META).
                 "no_mangle" => no_mangle = true,
                 "export_name" => {
                     if a.meta != AttrMeta::KeyValue {
-                        return Err(Bad::Attr("`export_name` is `#[export_name = \"..\"]` (Reference: MetaNameValueStr)"));
+                        return Err(Bad::Attr(
+                            "`export_name` is `#[export_name = \"..\"]` (Reference: MetaNameValueStr)",
+                        ));
                     }
-                    let value = plain_str(args).ok_or(Bad::Attr("an `export_name` that is no plain string literal"))?;
+                    let value = plain_str(args)
+                        .ok_or(Bad::Attr("an `export_name` that is no plain string literal"))?;
                     if export_name.replace(value).is_some() {
                         return Err(Bad::Attr("`export_name` given twice"));
                     }
@@ -472,7 +555,10 @@ impl<'a, 'c> Walker<'a, 'c> {
             (Some(s), _) => Some(s),
             // The Reference, [abi.no_mangle]: the symbol is the item's identifier.
             (None, true) => {
-                let name = entry.name.and_then(|r| cut(item_text, r)).ok_or(Bad::Attr("a `no_mangle` item without a name in its outline"))?;
+                let name = entry
+                    .name
+                    .and_then(|r| cut(item_text, r))
+                    .ok_or(Bad::Attr("a `no_mangle` item without a name in its outline"))?;
                 Some(name.strip_prefix("r#").unwrap_or(name))
             }
             (None, false) => None,
@@ -493,14 +579,20 @@ impl<'a, 'c> Walker<'a, 'c> {
         // The blocks the names library writes as modules: only the top item's body is the
         // library's (a local item's own body is scanned when it is lowered).
         let written = match (at, self.library) {
-            (0, Some((crate_key, lib))) => Some(blaze_scope::blocks::block_modules(crate_key, lib, &nested)),
+            (0, Some((crate_key, lib))) => {
+                Some(blaze_scope::blocks::block_modules(crate_key, lib, &nested))
+            }
             (_, Some(_)) | (_, None) => None,
         };
         // The key every local item of this body is derived under.
         let top_body = if at == 0 { self.top_body } else { None };
         let parent = match (self.library, b.key, top_body) {
-            (Some((crate_key, _)), Ok(_), Some((item, owner))) => Ok((crate_key, body_key(crate_key, item, owner))),
-            (Some((crate_key, _)), Ok(item), None) => Ok((crate_key, body_key(crate_key, item, checker_of(item)))),
+            (Some((crate_key, _)), Ok(_), Some((item, owner))) => {
+                Ok((crate_key, body_key(crate_key, item, owner)))
+            }
+            (Some((crate_key, _)), Ok(item), None) => {
+                Ok((crate_key, body_key(crate_key, item, checker_of(item))))
+            }
             (None, ..) => Err(Unkeyed::NoLibrary),
             (_, Err(u), _) => Err(u),
         };
@@ -511,7 +603,12 @@ impl<'a, 'c> Walker<'a, 'c> {
             let index = u32::try_from(i).map_err(|_| NestedRefusal::Alloc)?;
             order.push(index);
         }
-        order.sort_unstable_by_key(|&i| usize::try_from(i).ok().and_then(|index| nested.items.as_slice().get(index)).map(|it| (it.block, it.range.start)));
+        order.sort_unstable_by_key(|&i| {
+            usize::try_from(i)
+                .ok()
+                .and_then(|index| nested.items.as_slice().get(index))
+                .map(|it| (it.block, it.range.start))
+        });
         // One counter per local key prefix, shared by Rust items and foreign declarations.
         let mut counts = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut next_ordinal = |kind: LocalKind, name: &'a str| -> Result<u32, NestedRefusal> {
@@ -521,13 +618,27 @@ impl<'a, 'c> Walker<'a, 'c> {
             *count = ordinal.checked_add(1).ok_or(NestedRefusal::Alloc)?;
             Ok(ordinal)
         };
-        let first_call = nested.calls.iter().filter(|c| !c.expr).map(|c| (c.block, c.range.start)).min();
+        let first_call =
+            nested.calls.iter().filter(|c| !c.expr).map(|c| (c.block, c.range.start)).min();
         for &i in order.iter() {
-            let item = usize::try_from(i).ok().and_then(|index| nested.items.as_slice().get(index))
-                .ok_or_else(|| self.refuse(at, "", Bad::Attr("an item outside the nested item list")))?;
+            let item = usize::try_from(i)
+                .ok()
+                .and_then(|index| nested.items.as_slice().get(index))
+                .ok_or_else(|| {
+                    self.refuse(at, "", Bad::Attr("an item outside the nested item list"))
+                })?;
             let after_call = first_call.is_some_and(|call| call < (item.block, item.range.start));
-            let Some(item_text) = cut(b.text, item.range) else { return Err(self.refuse(at, "", Bad::Attr("a block item outside its body"))) };
-            let in_written = written.as_ref().is_some_and(|w| usize::try_from(item.block).ok().and_then(|index| w.get(index)).copied().flatten().is_some());
+            let Some(item_text) = cut(b.text, item.range) else {
+                return Err(self.refuse(at, "", Bad::Attr("a block item outside its body")));
+            };
+            let in_written = written.as_ref().is_some_and(|w| {
+                usize::try_from(item.block)
+                    .ok()
+                    .and_then(|index| w.get(index))
+                    .copied()
+                    .flatten()
+                    .is_some()
+            });
             match item.kind {
                 NestedKind::Fn | NestedKind::Static | NestedKind::Const => {
                     let (kind, form) = if item.kind == NestedKind::Fn {
@@ -538,7 +649,13 @@ impl<'a, 'c> Walker<'a, 'c> {
                         (LocalKind::Const, None)
                     };
                     let outline = self.outline(item_text);
-                    let Some(entry) = outline.items().first() else { return Err(self.refuse(at, "", Bad::Attr("a block item the outline does not read"))) };
+                    let Some(entry) = outline.items().first() else {
+                        return Err(self.refuse(
+                            at,
+                            "",
+                            Bad::Attr("a block item the outline does not read"),
+                        ));
+                    };
                     let name: &'a str = entry.name.and_then(|r| cut(item_text, r)).unwrap_or("_");
                     let symbol = match self.read(item_text, entry) {
                         Ok(Read::Off) => continue,
@@ -564,20 +681,25 @@ impl<'a, 'c> Walker<'a, 'c> {
                     }
                     let key = match parent {
                         Ok(_) if after_call => Err(Unkeyed::AfterCall),
-                        Ok((crate_key, body)) => Ok(local_key(crate_key, body, kind.tag(), name, ordinal)),
+                        Ok((crate_key, body)) => {
+                            Ok(local_key(crate_key, body, kind.tag(), name, ordinal))
+                        }
                         Err(u) => Err(u),
                     };
                     if let (Some(symbol), Some(form), false) = (symbol, form, in_written) {
-                        self.out.exports.push(NestedExport { symbol, form, name,  key, within: at });
+                        self.out.exports.push(NestedExport { symbol, form, name, key, within: at });
                     }
                     if self.every {
-                        self.out.locals.push(NestedLocal {
-                            name,
-                            key, within: at,
-                        });
+                        self.out.locals.push(NestedLocal { name, key, within: at });
                     }
                     if entry.body.is_some() && (self.every || mentions(item_text)) {
-                        self.out.bodies.push(Encloser { name, parent: Some(at), key, text: item_text, form: Form::Body });
+                        self.out.bodies.push(Encloser {
+                            name,
+                            parent: Some(at),
+                            key,
+                            text: item_text,
+                            form: Form::Body,
+                        });
                     }
                 }
                 NestedKind::ExternBlock => {
@@ -588,22 +710,27 @@ impl<'a, 'c> Walker<'a, 'c> {
                     // `foreign_locals::declared` evaluates the extern block's own outer `#[cfg]` /
                     // `#[cfg_attr]` attributes before inspecting its children, returning an empty
                     // list for cfg-disabled blocks.
-                    let decls = match super::foreign_locals::declared(item_text, self.edition, &mut { self.cfg }) {
-                        Ok((_, decls)) => decls,
-                        // Mirror `locals.rs::Locals::keep`: a macro call inside an extern block
-                        // in a written block module (e.g. ring's `prefixed_extern!`) expands into
-                        // that block module's own items under library keys, never local rows.
-                        Err(super::foreign_locals::Refused::MacroCall) if in_written => continue,
-                        // In export-only scanning (`walk_in_body_exports`), foreign declarations
-                        // are never `#[no_mangle]`/`#[export_name]` definitions; skip unreadable
-                        // extern blocks (e.g. foreign types or unwritten-block macros) so sibling
-                        // local exports in the same body are never discarded.
-                        Err(_) if self.export_scan => continue,
-                        Err(r) => {
-                            let path = self.out.path(at, "extern")?;
-                            return Err(NestedRefusal::Foreign { path, why: r.form() });
-                        }
-                    };
+                    let decls =
+                        match super::foreign_locals::declared(item_text, self.edition, &mut {
+                            self.cfg
+                        }) {
+                            Ok((_, decls)) => decls,
+                            // Mirror `locals.rs::Locals::keep`: a macro call inside an extern block
+                            // in a written block module (e.g. ring's `prefixed_extern!`) expands into
+                            // that block module's own items under library keys, never local rows.
+                            Err(super::foreign_locals::Refused::MacroCall) if in_written => {
+                                continue;
+                            }
+                            // In export-only scanning (`walk_in_body_exports`), foreign declarations
+                            // are never `#[no_mangle]`/`#[export_name]` definitions; skip unreadable
+                            // extern blocks (e.g. foreign types or unwritten-block macros) so sibling
+                            // local exports in the same body are never discarded.
+                            Err(_) if self.export_scan => continue,
+                            Err(r) => {
+                                let path = self.out.path(at, "extern")?;
+                                return Err(NestedRefusal::Foreign { path, why: r.form() });
+                            }
+                        };
                     for d in decls.iter() {
                         let kind = match d.kind {
                             ForeignKind::Fn => LocalKind::Fn,
@@ -613,25 +740,46 @@ impl<'a, 'c> Walker<'a, 'c> {
                         if self.every {
                             let key = match parent {
                                 Ok(_) if after_call => Err(Unkeyed::AfterCall),
-                                Ok((crate_key, body)) => Ok(local_key(crate_key, body, kind.tag(), d.name, ordinal)),
+                                Ok((crate_key, body)) => {
+                                    Ok(local_key(crate_key, body, kind.tag(), d.name, ordinal))
+                                }
                                 Err(u) => Err(u),
                             };
-                            self.out.locals.push(NestedLocal {
-                                name: d.name,
-                                key, within: at,
-                            });
+                            self.out.locals.push(NestedLocal { name: d.name, key, within: at });
                         }
                     }
                 }
                 // In `walk_every` too, only for exports: a member of a container written in a
                 // block is keyed by its container, not derived here ([`Unkeyed::InContainer`]).
-                NestedKind::Mod | NestedKind::Impl | NestedKind::Trait if !in_written && mentions(item_text) => {
-                    let name = if item.kind == NestedKind::Impl { "impl" } else if item.kind == NestedKind::Trait { "trait" } else { "mod" };
-                    self.out.bodies.push(Encloser { name, parent: Some(at), key: Err(Unkeyed::InContainer), text: item_text, form: Form::Items });
+                NestedKind::Mod | NestedKind::Impl | NestedKind::Trait
+                    if !in_written && mentions(item_text) =>
+                {
+                    let name = if item.kind == NestedKind::Impl {
+                        "impl"
+                    } else if item.kind == NestedKind::Trait {
+                        "trait"
+                    } else {
+                        "mod"
+                    };
+                    self.out.bodies.push(Encloser {
+                        name,
+                        parent: Some(at),
+                        key: Err(Unkeyed::InContainer),
+                        text: item_text,
+                        form: Form::Items,
+                    });
                 }
-                NestedKind::Mod | NestedKind::Impl | NestedKind::Trait | NestedKind::Use | NestedKind::ExternCrate
-                | NestedKind::Struct | NestedKind::Enum | NestedKind::Union | NestedKind::TypeAlias
-                | NestedKind::MacroRules | NestedKind::Macro => {}
+                NestedKind::Mod
+                | NestedKind::Impl
+                | NestedKind::Trait
+                | NestedKind::Use
+                | NestedKind::ExternCrate
+                | NestedKind::Struct
+                | NestedKind::Enum
+                | NestedKind::Union
+                | NestedKind::TypeAlias
+                | NestedKind::MacroRules
+                | NestedKind::Macro => {}
             }
         }
         Ok(())
@@ -646,31 +794,47 @@ impl<'a, 'c> Walker<'a, 'c> {
         let items = outline.items();
         let mut i = 0usize;
         while let Some(entry) = items.get(i) {
-            let Some(item_text) = cut(b.text, entry.range) else { return Err(self.refuse(at, "", Bad::Attr("an outline entry outside its text"))) };
+            let Some(item_text) = cut(b.text, entry.range) else {
+                return Err(self.refuse(at, "", Bad::Attr("an outline entry outside its text")));
+            };
             let name: &'a str = entry.name.and_then(|r| cut(item_text, r)).unwrap_or("_");
             let skip = match entry.detail {
                 ItemDetail::ExternBlock { .. } => true,
-                ItemDetail::Fn { .. } | ItemDetail::Static { .. } | ItemDetail::Const { .. } => match self.read(item_text, entry) {
-                    Ok(Read::Off) => true,
-                    Ok(Read::On { symbol }) => {
-                        let form = if matches!(entry.detail, ItemDetail::Fn { .. }) {
-                            Some(ExportForm::Fn)
-                        } else if matches!(entry.detail, ItemDetail::Static { .. }) {
-                            Some(ExportForm::Static)
-                        } else {
-                            None
-                        };
-                        if let (Some(symbol), Some(form)) = (symbol, form) {
-                            self.out.exports.push(NestedExport { symbol, form, name,  key: Err(Unkeyed::InContainer), within: at });
+                ItemDetail::Fn { .. } | ItemDetail::Static { .. } | ItemDetail::Const { .. } => {
+                    match self.read(item_text, entry) {
+                        Ok(Read::Off) => true,
+                        Ok(Read::On { symbol }) => {
+                            let form = if matches!(entry.detail, ItemDetail::Fn { .. }) {
+                                Some(ExportForm::Fn)
+                            } else if matches!(entry.detail, ItemDetail::Static { .. }) {
+                                Some(ExportForm::Static)
+                            } else {
+                                None
+                            };
+                            if let (Some(symbol), Some(form)) = (symbol, form) {
+                                self.out.exports.push(NestedExport {
+                                    symbol,
+                                    form,
+                                    name,
+                                    key: Err(Unkeyed::InContainer),
+                                    within: at,
+                                });
+                            }
+                            if entry.body.is_some() && mentions(item_text) {
+                                self.out.bodies.push(Encloser {
+                                    name,
+                                    parent: Some(at),
+                                    key: Err(Unkeyed::InContainer),
+                                    text: item_text,
+                                    form: Form::Body,
+                                });
+                            }
+                            false
                         }
-                        if entry.body.is_some() && mentions(item_text) {
-                            self.out.bodies.push(Encloser { name, parent: Some(at), key: Err(Unkeyed::InContainer), text: item_text, form: Form::Body });
-                        }
-                        false
+                        Err(_) if self.export_scan => false,
+                        Err(bad) => return Err(self.refuse(at, name, bad)),
                     }
-                    Err(_) if self.export_scan => false,
-                    Err(bad) => return Err(self.refuse(at, name, bad)),
-                },
+                }
                 ItemDetail::Mod { .. } | ItemDetail::Impl | ItemDetail::Trait => {
                     // A container is lowered only when its attributes can turn it off.
                     let sig = cut(item_text, entry.signature).unwrap_or("");
@@ -685,10 +849,20 @@ impl<'a, 'c> Walker<'a, 'c> {
                         false
                     }
                 }
-                ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union | ItemDetail::TraitAlias | ItemDetail::TypeAlias
-                | ItemDetail::Use { .. } | ItemDetail::ExternCrate { .. } | ItemDetail::MacroRules { .. } | ItemDetail::MacroDef
-                | ItemDetail::MacroCall { .. } | ItemDetail::Variant { .. } | ItemDetail::Field { .. }
-                | ItemDetail::Error | ItemDetail::Unhandled { .. } => false,
+                ItemDetail::Struct
+                | ItemDetail::Enum
+                | ItemDetail::Union
+                | ItemDetail::TraitAlias
+                | ItemDetail::TypeAlias
+                | ItemDetail::Use { .. }
+                | ItemDetail::ExternCrate { .. }
+                | ItemDetail::MacroRules { .. }
+                | ItemDetail::MacroDef
+                | ItemDetail::MacroCall { .. }
+                | ItemDetail::Variant { .. }
+                | ItemDetail::Field { .. }
+                | ItemDetail::Error
+                | ItemDetail::Unhandled { .. } => false,
             };
             i = if skip { entry.end.at().max(i + 1) } else { i + 1 };
         }
@@ -698,19 +872,31 @@ impl<'a, 'c> Walker<'a, 'c> {
 
 /// The refusal of the entry rule for a walk's refusal, naming the item.
 fn rule_refusal(top: &str, refusal: NestedRefusal) -> Front2Refusal {
-    Front2Refusal::Attrs { function: Box::from(top), why: Box::from(std::format!("an item declared in its blocks: {refusal}").as_str()) }
+    Front2Refusal::Attrs {
+        function: Box::from(top),
+        why: Box::from(std::format!("an item declared in its blocks: {refusal}").as_str()),
+    }
 }
 
 /// Crate 0's free fns, consts and statics whose text can hold an export, in key order.
 fn tops<'n, S: NamesSource<'n>>(names: S) -> Result<CapVec<LibKey>, Front2Refusal> {
     let mut keys = CapVec::new();
     let listed = names.each_item(0, &mut |key, _module| {
-        if matches!(names.kind_of_item(key), Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)) && names.member_owner(key).is_none() {
+        if matches!(
+            names.kind_of_item(key),
+            Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)
+        ) && names.member_owner(key).is_none()
+        {
             keys.push(key);
         }
     });
     if !listed {
-        return Err(Front2Refusal::Attrs { function: Box::from("crate 0"), why: Box::from("its items were not listed by the names source, so the exports declared in its bodies are not read") });
+        return Err(Front2Refusal::Attrs {
+            function: Box::from("crate 0"),
+            why: Box::from(
+                "its items were not listed by the names source, so the exports declared in its bodies are not read",
+            ),
+        });
     }
     keys.sort_unstable();
     Ok(keys)
@@ -718,15 +904,22 @@ fn tops<'n, S: NamesSource<'n>>(names: S) -> Result<CapVec<LibKey>, Front2Refusa
 
 /// Walks the top item `key` of crate 0 (module comment), `None` when its text holds no
 /// export's word.
-fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey) -> Result<Option<(Walk<'n>, &'n str)>, Front2Refusal> {
-
+fn walk_top<'n, S: NamesSource<'n>>(
+    names: S,
+    key: LibKey,
+) -> Result<Option<(Walk<'n>, &'n str)>, Front2Refusal> {
     let Some(it) = names.text_of(key) else { return Ok(None) };
     if !mentions(it.text) {
         return Ok(None);
     }
     let name = it.name.unwrap_or("_");
-    let (Some(crate_key), Some(edition), Some(atoms)) = (names.crate_key(0), names.edition_of(0), names.cfg_atoms(0)) else {
-        return Err(Front2Refusal::Attrs { function: Box::from(name), why: Box::from("crate 0's key, edition or cfg was not read by the names source") });
+    let (Some(crate_key), Some(edition), Some(atoms)) =
+        (names.crate_key(0), names.edition_of(0), names.cfg_atoms(0))
+    else {
+        return Err(Front2Refusal::Attrs {
+            function: Box::from(name),
+            why: Box::from("crate 0's key, edition or cfg was not read by the names source"),
+        });
     };
     let top = Top { text: it.text, name, library: Some((crate_key, key)) };
     let cfg_version = names.has_feature(0, "cfg_version").unwrap_or(false);
@@ -741,7 +934,10 @@ fn walk_top<'n, S: NamesSource<'n>>(names: S, key: LibKey) -> Result<Option<(Wal
 /// under its own local item key and shown by its whole path, pushed onto `found` beside the
 /// module-level candidates. One needed as the entry whose key the text does not give is
 /// refused by name ([`Unkeyed`]).
-pub(super) fn nested_entries<'n, S: NamesSource<'n>>(names: S, found: &mut Vec<(u8, LibKey, Box<str>)>) -> Result<(), Front2Refusal> {
+pub(super) fn nested_entries<'n, S: NamesSource<'n>>(
+    names: S,
+    found: &mut Vec<(u8, LibKey, Box<str>)>,
+) -> Result<(), Front2Refusal> {
     for &key in tops(names)?.iter() {
         let Some((walked, top)) = walk_top(names, key)? else { continue };
         for e in walked.exports.iter() {
@@ -751,9 +947,17 @@ pub(super) fn nested_entries<'n, S: NamesSource<'n>>(names: S, found: &mut Vec<(
                 (ExportForm::Fn | ExportForm::Static, _) => continue,
             };
             let path = walked.path(e.within, e.name).map_err(|r| rule_refusal(top, r))?;
-            let lib = e.key.map_err(|u| Front2Refusal::Attrs { function: Box::from(path.as_str()), why: Box::from(u.words()) })?;
-            let module = names.text_of(key).and_then(|it| names.module_path(it.module)).unwrap_or("");
-            let shown = if module.is_empty() { std::format!("{}` (declared in a block", path.as_str()) } else { std::format!("{module}::{}` (declared in a block", path.as_str()) };
+            let lib = e.key.map_err(|u| Front2Refusal::Attrs {
+                function: Box::from(path.as_str()),
+                why: Box::from(u.words()),
+            })?;
+            let module =
+                names.text_of(key).and_then(|it| names.module_path(it.module)).unwrap_or("");
+            let shown = if module.is_empty() {
+                std::format!("{}` (declared in a block", path.as_str())
+            } else {
+                std::format!("{module}::{}` (declared in a block", path.as_str())
+            };
             found.push((rank, lib, shown.into_boxed_str()));
         }
     }
@@ -764,7 +968,10 @@ pub(super) fn nested_entries<'n, S: NamesSource<'n>>(names: S, found: &mut Vec<(
 /// crate 0 item (an [`LibKey::is_inner`] key); empty for any other entry. Each is lowered
 /// before the entry, in this order, so its local items are kept (locals.rs `Locals::keep`)
 /// and the next one's (at last the entry's) head and text are known.
-pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(names: S, entry: LibKey) -> Result<CapVec<LibKey>, Front2Refusal> {
+pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(
+    names: S,
+    entry: LibKey,
+) -> Result<CapVec<LibKey>, Front2Refusal> {
     if !entry.is_inner() {
         return Ok(CapVec::new());
     }
@@ -774,21 +981,24 @@ pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(names: S, entry: LibKey) 
             if e.key != Ok(entry) {
                 continue;
             }
-            return walked.chain(e).map_err(|r| rule_refusal(top, r))?
-                .map_err(|u| Front2Refusal::Attrs { function: Box::from(e.name), why: Box::from(u.words()) });
+            return walked.chain(e).map_err(|r| rule_refusal(top, r))?.map_err(|u| {
+                Front2Refusal::Attrs { function: Box::from(e.name), why: Box::from(u.words()) }
+            });
         }
     }
     Err(Front2Refusal::Attrs {
         function: Box::from("the process's entry"),
-        why: Box::from("its key is of an item declared in a block, and no item of crate 0 declares an export under that key"),
+        why: Box::from(
+            "its key is of an item declared in a block, and no item of crate 0 declares an export under that key",
+        ),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        CrateItemKey, Edition, LibKey, LocalKind, NestedRefusal, Reading, Top, Unkeyed,
-        body_key, checker_of, local_key, walk, walk_every, walk_in_body_exports,
+        CrateItemKey, Edition, LibKey, LocalKind, NestedRefusal, Reading, Top, Unkeyed, body_key,
+        checker_of, local_key, walk, walk_every, walk_in_body_exports,
     };
 
     const MAC: &[(&str, Option<&str>)] = &[("target_os", Some("macos")), ("unix", None)];
@@ -814,19 +1024,27 @@ mod tests {
                     \x20   impl S { #[no_mangle] fn in_impl() {} }\n\
                     }\n";
         let top = Top { text, name: "outer", library: None };
-        let walked = walk(top, Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false }).unwrap_or_else(|e| panic!("refused: {e}"));
+        let walked = walk(top, Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false })
+            .unwrap_or_else(|e| panic!("refused: {e}"));
         let mut symbols: std::vec::Vec<&str> = walked.exports.iter().map(|e| e.symbol).collect();
         symbols.sort_unstable();
         assert_eq!(symbols, ["in_impl", "one", "two"]);
-        let deep = walked.exports.iter().find(|e| e.symbol == "two").unwrap_or_else(|| panic!("no `two`"));
+        let deep =
+            walked.exports.iter().find(|e| e.symbol == "two").unwrap_or_else(|| panic!("no `two`"));
         let path = walked.path(deep.within, deep.name).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(path.as_str(), "outer::level::deep");
-        assert!(walked.exports.iter().all(|e| e.key == Err(Unkeyed::NoLibrary) || e.key == Err(Unkeyed::InContainer)));
+        assert!(
+            walked
+                .exports
+                .iter()
+                .all(|e| e.key == Err(Unkeyed::NoLibrary) || e.key == Err(Unkeyed::InContainer))
+        );
     }
 
     #[test]
     fn ordinals_span_foreign_and_local_declarations_of_the_same_kind() {
-        let crate_key = CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"ordinals"));
+        let crate_key =
+            CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"ordinals"));
         let outer = LibKey(blaze_ids::id::ContentId::of("nested_exports test fn", b"outer"));
         let text = r#"fn outer() {
             { fn same() {} }
@@ -834,8 +1052,12 @@ mod tests {
             { extern "C" { fn same(); } }
         }"#;
         let top = Top { text, name: "outer", library: Some((crate_key, outer)) };
-        let walked = walk_every(top, None, Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false })
-            .unwrap_or_else(|e| panic!("refused: {e}"));
+        let walked = walk_every(
+            top,
+            None,
+            Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false },
+        )
+        .unwrap_or_else(|e| panic!("refused: {e}"));
         let body = body_key(crate_key, outer, checker_of(outer));
         let expected = [(LocalKind::Fn, 0), (LocalKind::Static, 0), (LocalKind::Fn, 1)];
         assert_eq!(walked.locals.len(), expected.len());
@@ -853,11 +1075,16 @@ mod tests {
                     \x20   #[cfg(unix)] extern \"C\" { #[cfg(unix)] fn active_unix_fn(); #[cfg(windows)] type WinOnlyOpaque; }\n\
                     \x20   static LIVE: i32 = 1;\n\
                     }\n";
-        let crate_key = CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"cfg_extern"));
+        let crate_key =
+            CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"cfg_extern"));
         let fn_key = LibKey(blaze_ids::id::ContentId::of("nested_exports test fn", b"outer"));
         let top = Top { text, name: "outer", library: Some((crate_key, fn_key)) };
-        let walked = walk_every(top, None, Reading { edition: Edition::E2024, atoms: MAC, cfg_version: false })
-            .unwrap_or_else(|e| panic!("cfg-disabled extern blocks must be skipped: {e}"));
+        let walked = walk_every(
+            top,
+            None,
+            Reading { edition: Edition::E2024, atoms: MAC, cfg_version: false },
+        )
+        .unwrap_or_else(|e| panic!("cfg-disabled extern blocks must be skipped: {e}"));
         let names: std::vec::Vec<&str> = walked.locals.iter().map(|l| l.name).collect();
         assert_eq!(names, ["active_unix_fn", "LIVE"]);
         assert!(walked.locals.iter().all(|l| l.key.is_ok()));
@@ -865,7 +1092,10 @@ mod tests {
 
     #[test]
     fn macro_call_in_written_block_extern_is_skipped_by_walk_every() {
-        let crate_key = CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"macro_extern"));
+        let crate_key = CrateItemKey(blaze_ids::id::ContentId::of(
+            "nested_exports test crate",
+            b"macro_extern",
+        ));
         let fn_key = LibKey(blaze_ids::id::ContentId::of("nested_exports test fn", b"outer"));
 
         // Written block (`struct Helper;` makes the block a module in `block_modules`): a macro
@@ -897,15 +1127,20 @@ mod tests {
                 Top { text: unwritten_text, name: "outer", library: Some((crate_key, fn_key)) },
                 None,
                 Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false },
-            ).err(),
+            )
+            .err(),
             "unwritten-block extern macro must still be refused",
         );
-        assert!(matches!(err, NestedRefusal::Foreign { .. }), "expected NestedRefusal::Foreign, got {err:?}");
+        assert!(
+            matches!(err, NestedRefusal::Foreign { .. }),
+            "expected NestedRefusal::Foreign, got {err:?}"
+        );
     }
 
     #[test]
     fn walk_in_body_exports_preserves_exports_beside_unreadable_extern_block() {
-        let crate_key = CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"export_scan"));
+        let crate_key =
+            CrateItemKey(blaze_ids::id::ContentId::of("nested_exports test crate", b"export_scan"));
         let fn_key = LibKey(blaze_ids::id::ContentId::of("nested_exports test fn", b"outer"));
         let text = "fn outer() {\n\
                     \x20   extern \"C\" { type Opaque; }\n\
@@ -917,7 +1152,9 @@ mod tests {
             None,
             Reading { edition: Edition::E2021, atoms: MAC, cfg_version: false },
         )
-        .unwrap_or_else(|e| panic!("walk_in_body_exports must not fail on unrelated extern blocks: {e}"));
+        .unwrap_or_else(|e| {
+            panic!("walk_in_body_exports must not fail on unrelated extern blocks: {e}")
+        });
         let syms: std::vec::Vec<&str> = walked.exports.iter().map(|e| e.symbol).collect();
         assert_eq!(syms, ["sibling_export"]);
         assert!(walked.exports[0].key.is_ok());

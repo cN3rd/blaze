@@ -25,9 +25,9 @@
 //! could be resolved as either a type or const argument, it is always resolved as a type").
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::{ZirBodyView, form as lf};
 use blaze_surface::Range;
 use blaze_typeck::{List, Name, PNode, PTy, PortableTys};
+use blaze_zir::body::{ZirBodyView, form as lf};
 
 use super::preds::{lifetime_args, seg_args};
 use super::types::{Builder, Env, Heads, Why, intern, intern_list};
@@ -46,13 +46,31 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
     /// Each own argument in writing order: a lifetime erased; a type made as a type; a const
     /// argument, or a one-name argument naming a const parameter in scope, made as a constant
     /// of the type the associated type declares for that position ([`Builder::gat_const_want`]).
-    #[expect(clippy::too_many_arguments, reason = "the bound's trait reference, where it is written, and the out list")]
-    pub(super) fn gat_bounds(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, seg: &lf::Segment, key: LibKey, args: List, r: Range, shown: &str, out: &mut dyn FnMut(lf::Bound, PTy)) -> Result<(), Why> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the bound's trait reference, where it is written, and the out list"
+    )]
+    pub(super) fn gat_bounds(
+        &self,
+        tys: &mut PortableTys<'_>,
+        env: &Env<'_>,
+        v: &ZirBodyView<'_>,
+        seg: &lf::Segment,
+        key: LibKey,
+        args: List,
+        r: Range,
+        shown: &str,
+        out: &mut dyn FnMut(lf::Bound, PTy),
+    ) -> Result<(), Why> {
         if seg.return_notation || seg.parenthesized || !seg.has_args {
             return Ok(());
         }
         for &n in v.rows(seg.args)? {
-            let lf::GenericArg::AssocBound { name, args: own_rows, bounds } = lf::GenericArg::decode(n)? else { continue };
+            let lf::GenericArg::AssocBound { name, args: own_rows, bounds } =
+                lf::GenericArg::decode(n)?
+            else {
+                continue;
+            };
             if lifetime_args(v, own_rows)? {
                 continue;
             }
@@ -61,11 +79,16 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
                 return Err(Why::AssocNotFound(shown.into(), r));
             };
             let Some(declared) = self.heads.assoc_generics(owner, name) else {
-                return Err(Why::Unsupported("an associated type bound with type or const arguments on an associated type whose own parameters are not on record", r));
+                return Err(Why::Unsupported(
+                    "an associated type bound with type or const arguments on an associated type whose own parameters are not on record",
+                    r,
+                ));
             };
             // The owner's arguments first, then the associated type's own, in writing order.
             let (mut whole, _, _) = seg_args();
-            let of_trait = tys.view().list(oargs).map_err(|_| Why::Program("a bound's trait arguments are past the type table".into(), r))?;
+            let of_trait = tys.view().list(oargs).map_err(|_| {
+                Why::Program("a bound's trait arguments are past the type table".into(), r)
+            })?;
             whole.extend_from_slice(of_trait);
             let first_own = whole.len();
             for &a in v.rows(own_rows)? {
@@ -73,20 +96,31 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
                 // parameters (a lifetime is not counted, as `Heads::assoc_generics` does not).
                 let index = u32::try_from(whole.len() - first_own)
                     .map_err(|_| Why::Unsupported("too many associated type arguments", r))?;
-                let want = |_: &mut PortableTys<'_>| self.gat_const_want(owner, name, index, r, shown);
+                let want =
+                    |_: &mut PortableTys<'_>| self.gat_const_want(owner, name, index, r, shown);
                 let made = match lf::GenericArg::decode(a)? {
                     lf::GenericArg::Lifetime(_) => continue,
                     lf::GenericArg::Type(t) => {
                         let at = v.type_range(t)?;
                         let text = v.text_at(at)?.trim();
-                        let const_param = env.params.iter().find(|(p, _)| *p == Name::of(text)).is_some_and(|&(_, i)| env.consts.iter().any(|(c, _)| *c == i));
-                        if const_param { self.const_term(tys, env, text, v.site(at)?, &want)? } else { self.ty(tys, env, v, t)? }
+                        let const_param = env
+                            .params
+                            .iter()
+                            .find(|(p, _)| *p == Name::of(text))
+                            .is_some_and(|&(_, i)| env.consts.iter().any(|(c, _)| *c == i));
+                        if const_param {
+                            self.const_term(tys, env, text, v.site(at)?, &want)?
+                        } else {
+                            self.ty(tys, env, v, t)?
+                        }
                     }
                     lf::GenericArg::Const(c) => {
                         let at = v.const_range(c)?;
                         self.const_term(tys, env, v.text_at(at)?, v.site(at)?, &want)?
                     }
-                    lf::GenericArg::AssocType { .. } | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {
+                    lf::GenericArg::AssocType { .. }
+                    | lf::GenericArg::AssocConst { .. }
+                    | lf::GenericArg::AssocBound { .. } => {
                         return Err(Why::Program(format!("`{shown}`: a binding or a bound is written among the arguments of an associated type bound").into_boxed_str(), r));
                     }
                 };
@@ -100,7 +134,8 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
                 ));
             }
             let whole = intern_list(tys, &whole)?;
-            let proj = intern(tys, PNode::Alias { trait_: self.heads.checker(owner), name, args: whole })?;
+            let proj =
+                intern(tys, PNode::Alias { trait_: self.heads.checker(owner), name, args: whole })?;
             for &row in v.rows(bounds)? {
                 out(lf::Bound::decode(row)?, proj);
             }
@@ -112,7 +147,14 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
     /// `name` of `owner` ([`Heads::assoc_const_params`]). Not on record while the trait's
     /// members are not made: their need. Not on record after they are (its head was refused, or
     /// the bound is inside the trait's own members): refused by name, never guessed.
-    pub(super) fn gat_const_want(&self, owner: LibKey, name: Name, index: u32, r: Range, shown: &str) -> Result<PTy, Why> {
+    pub(super) fn gat_const_want(
+        &self,
+        owner: LibKey,
+        name: Name,
+        index: u32,
+        r: Range,
+        shown: &str,
+    ) -> Result<PTy, Why> {
         match self.heads.assoc_const_params(owner, name) {
             Some(consts) => match consts.iter().find(|(i, _)| *i == index) {
                 Some(&(_, t)) => Ok(t),

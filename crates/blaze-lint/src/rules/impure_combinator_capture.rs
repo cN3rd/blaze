@@ -37,7 +37,8 @@ pub(crate) const RULE: Module = Module {
 
 const IMPURE_COMBINATOR_CAPTURE: u8 = 0;
 
-pub(super) const PURE_COMBINATORS: [&str; 6] = ["map", "filter", "filter_map", "any", "all", "find"];
+pub(super) const PURE_COMBINATORS: [&str; 6] =
+    ["map", "filter", "filter_map", "any", "all", "find"];
 const MUTATING_METHODS: [&str; 32] = [
     "push",
     "try_push",
@@ -87,7 +88,10 @@ pub(super) fn check_combinator_call(
 ) {
     let mut cur = call_open + 1;
     // A piped receiver may be explicit: xs |> Iterator::map(_, |x| ...).
-    if view.is_ident(cur, "_") && view.punct(cur + 1, b',') && !super::scope_track::is_method_at(view, method_idx) {
+    if view.is_ident(cur, "_")
+        && view.punct(cur + 1, b',')
+        && !super::scope_track::is_method_at(view, method_idx)
+    {
         cur += 2;
     }
     if cur >= call_close {
@@ -135,9 +139,15 @@ pub(super) fn check_combinator_call(
         body_end = call_close;
     }
 
-    if let Some((var, hit_start, hit_end)) =
-        find_outer_mutation(view, body_start, body_end, muts, fn_depth, method_idx, &params[..params_len])
-    {
+    if let Some((var, hit_start, hit_end)) = find_outer_mutation(
+        view,
+        body_start,
+        body_end,
+        muts,
+        fn_depth,
+        method_idx,
+        &params[..params_len],
+    ) {
         if is_locally_allowed(view, var.let_idx, "impure_combinator_capture")
             || is_locally_allowed(view, method_idx, "impure_combinator_capture")
             || is_locally_allowed(view, hit_start, "impure_combinator_capture")
@@ -185,7 +195,15 @@ fn collect_closure_params<'u>(
                     *out_len += 1;
                 }
             }
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
         k += 1;
     }
@@ -205,7 +223,9 @@ fn find_outer_mutation<'u>(
     // Stream stores at most 64 active mutable bindings.
     assert!(muts.len() <= 64);
     assert!(params.len() <= 16);
-    const { assert!(MAX_CLOSURE_LOCALS <= 64); }
+    const {
+        assert!(MAX_CLOSURE_LOCALS <= 64);
+    }
     let mut locals = [""; MAX_CLOSURE_LOCALS];
     let mut locals_len = 0usize;
 
@@ -227,7 +247,9 @@ fn find_outer_mutation<'u>(
         }
         if tok.k == K::Ident && !tok.after_dot() && !tok.after_colons() && !tok.is_decl_name() {
             if view.is_ident(k, "let") {
-                if let Some(local_name) = parse_let_binding_name(view, k).filter(|_| locals_len < MAX_CLOSURE_LOCALS) {
+                if let Some(local_name) =
+                    parse_let_binding_name(view, k).filter(|_| locals_len < MAX_CLOSURE_LOCALS)
+                {
                     locals[locals_len] = local_name;
                     locals_len += 1;
                 }
@@ -238,8 +260,10 @@ fn find_outer_mutation<'u>(
             let shadowed_by_param = params.contains(&name);
             let shadowed_by_local = locals[..locals_len].contains(&name);
             if !shadowed_by_param && !shadowed_by_local {
-                if let Some(var) =
-                    muts.iter().copied().find(|m| m.fn_depth == fn_depth && m.let_idx < method_idx && m.name == name)
+                if let Some(var) = muts
+                    .iter()
+                    .copied()
+                    .find(|m| m.fn_depth == fn_depth && m.let_idx < method_idx && m.name == name)
                 {
                     if let Some((hit_start, hit_end)) = match_mutation_at(view, k, from, to) {
                         return Some((var, hit_start, hit_end));
@@ -256,11 +280,14 @@ fn find_outer_mutation<'u>(
 /// - `&mut <var>` / `&uniq <var>`,
 /// - `<var>[...][.<field>]* (=|+=|-=|*=|/=|%=||=|&=|^=|<<=|>>=) ...`,
 /// - `<var>.<mut_method>(...)`.
-fn match_mutation_at(view: &View<'_, '_>, k: usize, from: usize, to: usize) -> Option<(usize, usize)> {
+fn match_mutation_at(
+    view: &View<'_, '_>,
+    k: usize,
+    from: usize,
+    to: usize,
+) -> Option<(usize, usize)> {
     // 1. `&mut <var>` or `&uniq <var>`.
-    if k >= from + 2
-        && view.punct(k - 2, b'&')
-        && matches!(view.ident(k - 1), Some("mut" | "uniq"))
+    if k >= from + 2 && view.punct(k - 2, b'&') && matches!(view.ident(k - 1), Some("mut" | "uniq"))
     {
         return Some((k - 2, k));
     }
@@ -286,7 +313,8 @@ fn match_mutation_at(view: &View<'_, '_>, k: usize, from: usize, to: usize) -> O
                 return Some((k, cur + 1));
             }
             // Field access `.field` or `.0` (tuple field).
-            if cur + 1 < to && (view.ident(cur + 1).is_some() || view.kind(cur + 1) == Some(K::Int)) {
+            if cur + 1 < to && (view.ident(cur + 1).is_some() || view.kind(cur + 1) == Some(K::Int))
+            {
                 cur += 2;
                 continue;
             }
@@ -324,7 +352,9 @@ fn match_mutation_at(view: &View<'_, '_>, k: usize, from: usize, to: usize) -> O
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::ImpureCombinatorCapture;
 
@@ -368,12 +398,15 @@ mod tests {
         ] {
             assert_eq!(found(R, src, FILE), [(R.name(), "c +=")], "{src}");
         }
-        none(R, &[
-            "fn f(xs: X) { let mut c = 0; xs |> map(|mut c| { c += 1; c }); }",
-            "fn f(xs: X) { let mut c = 0; xs |> map(|x| x |> f(c)); }",
-            "fn f() { comptime { let mut c = 0; xs.map(|x| { c += 1; x }); } }",
-            "comptime fn f() -> type { let mut c = 0; xs |> map(|x| { c += 1; x }); T }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f(xs: X) { let mut c = 0; xs |> map(|mut c| { c += 1; c }); }",
+                "fn f(xs: X) { let mut c = 0; xs |> map(|x| x |> f(c)); }",
+                "fn f() { comptime { let mut c = 0; xs.map(|x| { c += 1; x }); } }",
+                "comptime fn f() -> type { let mut c = 0; xs |> map(|x| { c += 1; x }); T }",
+            ],
+        );
     }
 
     #[test]
@@ -422,7 +455,11 @@ mod tests {
         );
 
         assert_eq!(
-            found(R, "fn f(xs: &[u32]) using alloc: Alloc<'_> { let mut log = bstd::cap::Vec::new(); xs.iter().any(|&x| { log.insert_shift(0, x); x == 0 }) }", FILE),
+            found(
+                R,
+                "fn f(xs: &[u32]) using alloc: Alloc<'_> { let mut log = bstd::cap::Vec::new(); xs.iter().any(|&x| { log.insert_shift(0, x); x == 0 }) }",
+                FILE
+            ),
             [("impure-combinator-capture", "log.insert_shift")]
         );
 

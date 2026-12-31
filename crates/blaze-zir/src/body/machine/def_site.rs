@@ -39,9 +39,7 @@
 //! the stack's first `locals` entries; a later binding of the same name sits above them and
 //! is skipped by its `prev` link. The same holds for `entries` and labels.
 
-use super::{
-    DiagKind, Machine, MacroBody, NONE, NameIdx, PatId, Range,  u32_to_usize,
-};
+use super::{DiagKind, Machine, MacroBody, NONE, NameIdx, PatId, Range, u32_to_usize};
 
 /// One local hygiene's definition: what a template of that hygiene sees.
 #[derive(Clone, Copy, Debug)]
@@ -71,9 +69,11 @@ impl<'t> Machine<'t, '_> {
     pub(super) fn macro_body(&self, name: Range, item: Range, macro2: bool) -> Option<MacroBody> {
         let raw = self.text().get(u32_to_usize(name.end)..u32_to_usize(item.end))?;
         let trimmed = raw.trim_start();
-        let start = name.end.checked_add(u32::try_from(raw.len().checked_sub(trimmed.len())?).ok()?)?;
+        let start =
+            name.end.checked_add(u32::try_from(raw.len().checked_sub(trimmed.len())?).ok()?)?;
         let trimmed = trimmed.trim_end();
-        let body = if macro2 { trimmed } else { trimmed.strip_suffix(';').map_or(trimmed, str::trim_end) };
+        let body =
+            if macro2 { trimmed } else { trimmed.strip_suffix(';').map_or(trimmed, str::trim_end) };
         let end = start.checked_add(u32::try_from(body.len()).ok()?)?;
         if body.is_empty() {
             return None;
@@ -87,7 +87,11 @@ impl<'t> Machine<'t, '_> {
             if a.expansion != b.expansion || a.token >= b.end {
                 return None;
             }
-            return Some(MacroBody::Generated { expansion: a.expansion, start: a.token, end: b.end });
+            return Some(MacroBody::Generated {
+                expansion: a.expansion,
+                start: a.token,
+                end: b.end,
+            });
         }
         if macro2 {
             return Some(MacroBody::Written(Range::new(start, end)));
@@ -99,27 +103,39 @@ impl<'t> Machine<'t, '_> {
     /// Build a visible definition once. An expanded name owns its text because
     /// the machine may grow the expansion columns before the next call.
     pub(in crate::body) fn local_macro<'b>(
-        &self, index: usize,
-        starts: &'b [u32], bytes: &'b [u8],
+        &self,
+        index: usize,
+        starts: &'b [u32],
+        bytes: &'b [u8],
     ) -> crate::body::LocalMacro<'b>
     where
         't: 'b,
     {
-        use alloc::borrow::Cow;
         use crate::body::{InputMarks, LocalForm, LocalMacro};
+        use alloc::borrow::Cow;
         use blaze_expand::origin_column::MARK;
-        let invalid = || LocalMacro { name: Cow::Borrowed(""), form: LocalForm::Rules { text: "", marks: InputMarks::NONE } };
+        let invalid = || LocalMacro {
+            name: Cow::Borrowed(""),
+            form: LocalForm::Rules { text: "", marks: InputMarks::NONE },
+        };
         let Some(&l) = self.buffers.local_macros.get(index) else { return invalid() };
         match l.body {
             MacroBody::Written(r) => {
                 let first = starts.partition_point(|&s| s < r.start);
                 let past = starts.partition_point(|&s| s < r.end);
                 let Some(starts) = starts.get(first..past) else { return invalid() };
-                let Some(bytes) = bytes.get(first.saturating_mul(MARK)..past.saturating_mul(MARK)) else { return invalid() };
+                let Some(bytes) = bytes.get(first.saturating_mul(MARK)..past.saturating_mul(MARK))
+                else {
+                    return invalid();
+                };
                 let marks = InputMarks::new(r.start, starts, bytes);
                 let Some(text) = r.get(self.text) else { return invalid() };
                 let Some(name) = l.name.get(self.text) else { return invalid() };
-                let form = if l.macro2 { LocalForm::Macro2 { text, marks } } else { LocalForm::Rules { text, marks } };
+                let form = if l.macro2 {
+                    LocalForm::Macro2 { text, marks }
+                } else {
+                    LocalForm::Rules { text, marks }
+                };
                 LocalMacro { name: Cow::Borrowed(name), form }
             }
             MacroBody::Generated { expansion, start, end } => {
@@ -140,7 +156,11 @@ impl<'t> Machine<'t, '_> {
     /// before this expansion), because a macro-generated local macro mixes outer-macro template
     /// tokens and call-site substituted tokens (e.g. `matchit`'s `backtracker!` passing `'walk`
     /// and local idents into `macro_rules! try_backtrack`).
-    pub(super) fn note_templates(&mut self, local: Option<usize>, words: &[blaze_expand::BodyWord]) {
+    pub(super) fn note_templates(
+        &mut self,
+        local: Option<usize>,
+        words: &[blaze_expand::BodyWord],
+    ) {
         let (locals, entries) = match local.and_then(|i| self.buffers.local_macros.get(i)) {
             Some(l) => (l.locals, l.entries),
             None => (0, 0),
@@ -158,7 +178,9 @@ impl<'t> Machine<'t, '_> {
                 continue;
             }
             {
-                self.buffers.template_sites.insert(w.hygiene, TemplateSite { outer, locals, entries });
+                self.buffers
+                    .template_sites
+                    .insert(w.hygiene, TemplateSite { outer, locals, entries });
             }
         }
     }

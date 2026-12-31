@@ -1,7 +1,7 @@
 //! BLAKE3 domain keys and parallel subtree hashing for content IDs.
 
-use blake3::hazmat::{self, HasherExt, Mode};
 use blake3::Hasher;
+use blake3::hazmat::{self, HasherExt, Mode};
 
 pub use blake3::{BLOCK_LEN, CHUNK_LEN, OUT_LEN};
 
@@ -91,8 +91,14 @@ mod tests {
 
     #[test]
     fn known_answers() {
-        assert_eq!(const_hex::encode(hash(b"")), "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262");
-        assert_eq!(const_hex::encode(hash(b"abc")), "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85");
+        assert_eq!(
+            const_hex::encode(hash(b"")),
+            "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        );
+        assert_eq!(
+            const_hex::encode(hash(b"abc")),
+            "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
+        );
     }
 
     #[test]
@@ -102,13 +108,28 @@ mod tests {
         let bytes: Vec<_> = (0..21 * CHUNK_LEN).map(|n| n as u8).collect();
         for stripe_chunks in [1, 2, 4] {
             let stripe_len = stripe_chunks * CHUNK_LEN;
-            for len in [0, 1, stripe_len, stripe_len + 1, 2 * stripe_len, 3 * stripe_len, 5 * stripe_len - 1] {
+            for len in [
+                0,
+                1,
+                stripe_len,
+                stripe_len + 1,
+                2 * stripe_len,
+                3 * stripe_len,
+                5 * stripe_len - 1,
+            ] {
                 let data = &bytes[..len];
-                let cvs: Vec<_> = data.chunks(stripe_len).enumerate().map(|(index, chunk)| {
-                    let mut hasher = SubtreeHasher::new_from_context_key(&key, (index * stripe_chunks) as u64);
-                    hasher.update(chunk);
-                    hasher.finalize_non_root()
-                }).collect();
+                let cvs: Vec<_> = data
+                    .chunks(stripe_len)
+                    .enumerate()
+                    .map(|(index, chunk)| {
+                        let mut hasher = SubtreeHasher::new_from_context_key(
+                            &key,
+                            (index * stripe_chunks) as u64,
+                        );
+                        hasher.update(chunk);
+                        hasher.finalize_non_root()
+                    })
+                    .collect();
                 let (full, tail) = if len % stripe_len == 0 {
                     (cvs.as_slice(), None)
                 } else {
@@ -121,7 +142,11 @@ mod tests {
                 } else {
                     finalize_subtrees_from_context_key(&key, stripe_chunks as u64, full, tail)
                 };
-                assert_eq!(actual, blake3::derive_key(context, data), "{stripe_chunks} chunks, {len} bytes");
+                assert_eq!(
+                    actual,
+                    blake3::derive_key(context, data),
+                    "{stripe_chunks} chunks, {len} bytes"
+                );
             }
         }
     }

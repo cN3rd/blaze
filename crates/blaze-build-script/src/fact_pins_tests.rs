@@ -13,7 +13,10 @@
 
 use crate::tests::Required;
 use crate::{
-    fact_pins::{AppleUserland, CLANG_GUEST_DIR, FactPinsError, UserlandError, apple_userland, fact_pins, linux_fact_pins},
+    fact_pins::{
+        AppleUserland, CLANG_GUEST_DIR, FactPinsError, UserlandError, apple_userland, fact_pins,
+        linux_fact_pins,
+    },
     facts::{FactRefused, answer, question},
 };
 use blaze_pins::CLANG_JSON as PIN;
@@ -21,27 +24,41 @@ use blaze_pins::CLANG_JSON as PIN;
 /// A macOS 27.0.1 `SystemVersion.plist`, as the machine holds it (trimmed of keys not read).
 const PLIST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>BuildID</key>\n\t<string>0B27979E-B7E7-11F1-B3D2-24EC53F49301</string>\n\t<key>ProductBuildVersion</key>\n\t<string>26A434</string>\n\t<key>ProductName</key>\n\t<string>macOS</string>\n\t<key>ProductUserVisibleVersion</key>\n\t<string>27.0.1</string>\n\t<key>ProductVersion</key>\n\t<string>27.0.1</string>\n</dict>\n</plist>\n";
 
-const USERLAND: AppleUserland<'static> = AppleUserland { product_version: "27.0.1", build_version: "26A434", darwin_release: "27.0.0" };
+const USERLAND: AppleUserland<'static> =
+    AppleUserland { product_version: "27.0.1", build_version: "26A434", darwin_release: "27.0.0" };
 
 #[test]
 fn fact_pins_userland_is_read_from_its_text() {
     // `ProductUserVisibleVersion` comes first in key order but is not `ProductVersion`: the key
     // is matched whole.
     assert_eq!(apple_userland(PLIST, "27.0.0\n"), Ok(USERLAND));
-    assert_eq!(apple_userland("<dict></dict>", "27.0.0"), Err(UserlandError::NoKey { key: "ProductVersion" }));
+    assert_eq!(
+        apple_userland("<dict></dict>", "27.0.0"),
+        Err(UserlandError::NoKey { key: "ProductVersion" })
+    );
     let bad = PLIST.replace("<string>27.0.1</string>\n</dict>", "<string>27.x</string>\n</dict>");
-    assert_eq!(apple_userland(&bad, "27.0.0"), Err(UserlandError::Malformed { what: "ProductVersion", text: "27.x" }));
-    assert_eq!(apple_userland(PLIST, "Darwin"), Err(UserlandError::Malformed { what: "kernel release", text: "Darwin" }));
+    assert_eq!(
+        apple_userland(&bad, "27.0.0"),
+        Err(UserlandError::Malformed { what: "ProductVersion", text: "27.x" })
+    );
+    assert_eq!(
+        apple_userland(PLIST, "Darwin"),
+        Err(UserlandError::Malformed { what: "kernel release", text: "Darwin" })
+    );
 }
 
 #[test]
 fn fact_pins_clang_version_text_is_composed_from_the_pin() {
-    let pins = fact_pins(PIN, "aarch64-apple-darwin", &USERLAND, CLANG_GUEST_DIR).required("pins from the checked-in table");
+    let pins = fact_pins(PIN, "aarch64-apple-darwin", &USERLAND, CLANG_GUEST_DIR)
+        .required("pins from the checked-in table");
     assert_eq!(
         pins.clang_version_text.as_str(),
         "clang version 23.1.4 (https://github.com/llvm/llvm-project 7a941dfb2877a0b8cf30323fefa85ad019e0b0f5)\nTarget: arm64-apple-darwin27.0.0\nThread model: posix\nInstalledDir: /usr/bin\n"
     );
-    assert_eq!((pins.macos_product_version.as_str(), pins.macos_build_version.as_str()), ("27.0.1", "26A434"));
+    assert_eq!(
+        (pins.macos_product_version.as_str(), pins.macos_build_version.as_str()),
+        ("27.0.1", "26A434")
+    );
     // Another userland gives another text: the pins carry it (rule 21), the shelf's path never.
     let other = AppleUserland { darwin_release: "25.1.0", ..USERLAND };
     let moved = fact_pins(PIN, "aarch64-apple-darwin", &other, CLANG_GUEST_DIR).required("pins");
@@ -56,7 +73,10 @@ fn fact_pins_refuse_by_name() {
         Some(FactPinsError::NoTriple { target: "x86_64-unknown-linux-gnu" })
     );
     let no_revision = PIN.replace("\"revision\"", "\"rev\"");
-    assert_eq!(fact_pins(&no_revision, "aarch64-apple-darwin", &USERLAND, CLANG_GUEST_DIR).err(), Some(FactPinsError::Pin { field: "revision" }));
+    assert_eq!(
+        fact_pins(&no_revision, "aarch64-apple-darwin", &USERLAND, CLANG_GUEST_DIR).err(),
+        Some(FactPinsError::Pin { field: "revision" })
+    );
     let other_version = PIN.replacen("\"version\": \"23.1.4\"", "\"version\": \"23.1.5\"", 1);
     assert_eq!(
         fact_pins(&other_version, "aarch64-apple-darwin", &USERLAND, CLANG_GUEST_DIR).err(),
@@ -76,25 +96,39 @@ fn fact_pins_answer_libusb1_sys() {
     let got = answer(&pkg, &pins).required("answered");
     assert_eq!(got.code, 1);
     assert!(got.stdout.as_str().is_empty());
-    assert!(got.stderr.as_str().starts_with("Package libusb-1.0 was not found in the pkg-config search path.\n"), "{}", got.stderr.as_str());
+    assert!(
+        got.stderr
+            .as_str()
+            .starts_with("Package libusb-1.0 was not found in the pkg-config search path.\n"),
+        "{}",
+        got.stderr.as_str()
+    );
 }
 
 #[test]
 fn linux_fact_pins_answers_clang_and_pkg_config_and_refuses_sw_vers() {
-    let owned = linux_fact_pins(PIN, "aarch64-unknown-linux-gnu", CLANG_GUEST_DIR).required("linux pins");
+    let owned =
+        linux_fact_pins(PIN, "aarch64-unknown-linux-gnu", CLANG_GUEST_DIR).required("linux pins");
     assert_eq!(
         owned.clang_version_text.as_str(),
         "clang version 23.1.4 (https://github.com/llvm/llvm-project 7a941dfb2877a0b8cf30323fefa85ad019e0b0f5)\nTarget: aarch64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin\n"
     );
-    assert_eq!((owned.macos_product_version.as_str(), owned.macos_build_version.as_str()), ("", ""));
+    assert_eq!(
+        (owned.macos_product_version.as_str(), owned.macos_build_version.as_str()),
+        ("", "")
+    );
     let pins = owned.pins();
     let cc = question("cc", &["--version"]).required("a fact");
-    assert_eq!(answer(&cc, &pins).required("answered").stdout.as_str(), owned.clang_version_text.as_str());
+    assert_eq!(
+        answer(&cc, &pins).required("answered").stdout.as_str(),
+        owned.clang_version_text.as_str()
+    );
     let pkg = question("pkg-config", &["--libs", "--cflags", "zlib"]).required("a fact");
     assert_eq!(answer(&pkg, &pins).required("answered").code, 1);
     let sw = question("sw_vers", &["-productVersion"]).required("a fact");
     assert_eq!(answer(&sw, &pins), Err(FactRefused::NoAppleUserland));
-    let x64 = linux_fact_pins(PIN, "x86_64-unknown-linux-gnu", CLANG_GUEST_DIR).required("linux x86_64 pins");
+    let x64 = linux_fact_pins(PIN, "x86_64-unknown-linux-gnu", CLANG_GUEST_DIR)
+        .required("linux x86_64 pins");
     assert_eq!(
         x64.clang_version_text.as_str(),
         "clang version 23.1.4 (https://github.com/llvm/llvm-project 7a941dfb2877a0b8cf30323fefa85ad019e0b0f5)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin\n"

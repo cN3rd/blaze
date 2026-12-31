@@ -18,12 +18,11 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-
-use blaze_zir::body::form as lf;
-use blaze_typeck::zir::{PatEnd, PatternTypeText, Refused, parse_pattern_type, pattern_type};
-use blaze_zir::body::ZirBodyView;
 use blaze_surface::Range;
+use blaze_typeck::zir::{PatEnd, PatternTypeText, Refused, parse_pattern_type, pattern_type};
 use blaze_typeck::{PTy, PortableTys};
+use blaze_zir::body::ZirBodyView;
+use blaze_zir::body::form as lf;
 
 use super::source::NamesSource;
 use super::types::{Builder, Env, Heads, Why};
@@ -68,7 +67,14 @@ impl<'n, H: Heads, S: NamesSource<'n>> Builder<'_, H, S> {
         let text = v.text_at(v.type_range(t)?)?;
         // Select the token-mark column that covers `text` (`self.marks` or `self.expanded_marks`).
         let text_marks = self.marks_for_slice(text);
-        let x = super::type_expand::expand_type_text(self.resolver.names, env.module, self.macro_owner, text, text_marks, r)?;
+        let x = super::type_expand::expand_type_text(
+            self.resolver.names,
+            env.module,
+            self.macro_owner,
+            text,
+            text_marks,
+            r,
+        )?;
         // A fn's return type with a macro in it is expanded whole by `heads.rs` `fn_head`
         // before its opaques are numbered, so no return opaque arrives here. An `impl Trait`
         // a type macro writes anywhere else (a parameter's type, a field, an alias) is refused
@@ -77,7 +83,10 @@ impl<'n, H: Heads, S: NamesSource<'n>> Builder<'_, H, S> {
         let mut impls: Vec<lf::TypeId> = Vec::new();
         x.impls(text, r, &mut impls)?;
         if !impls.is_empty() {
-            return Err(Why::Unsupported("an `impl Trait` a type macro writes outside a fn's return type", r));
+            return Err(Why::Unsupported(
+                "an `impl Trait` a type macro writes outside a fn's return type",
+                r,
+            ));
         }
         // The expansion is a text of its own, read at `env.module`. Its words' marks (the
         // item's words its input passed on, and the ones the macros wrote) are in its own
@@ -91,9 +100,8 @@ impl<'n, H: Heads, S: NamesSource<'n>> Builder<'_, H, S> {
         // `blaze-scope` expansion block modules created under the direct head call.
         let exp_marks = x.expansion_marks();
         let head = self.owner.and_then(|(item, owner_text)| {
-            blaze_scope::expansion_origins::offset_in(owner_text, text).map(|base_offset| {
-                super::types::ExpandedHead { item, owner_text, base_offset }
-            })
+            blaze_scope::expansion_origins::offset_in(owner_text, text)
+                .map(|base_offset| super::types::ExpandedHead { item, owner_text, base_offset })
         });
         let expanded = Some(super::types::ExpandedOwner { head, view: x.view() });
         let own = Builder {
@@ -119,7 +127,15 @@ impl<'n, H: Heads, S: NamesSource<'n>> Builder<'_, H, S> {
     }
 
     /// The pattern type over `base` (already built) with the pattern `pat` of `v`.
-    pub(super) fn pat_ty(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, base: PTy, pat: lf::TyPat, r: Range) -> Result<PTy, Why> {
+    pub(super) fn pat_ty(
+        &self,
+        tys: &mut PortableTys<'_>,
+        env: &Env<'_>,
+        v: &ZirBodyView<'_>,
+        base: PTy,
+        pat: lf::TyPat,
+        r: Range,
+    ) -> Result<PTy, Why> {
         let written = match pat {
             lf::TyPat::NotNull => String::from("_ is !null"),
             lf::TyPat::Of(p) => format!("_ is {}", v.text_at(v.pat_range(p)?)?),
@@ -161,12 +177,19 @@ impl<'n, H: Heads, S: NamesSource<'n>> Builder<'_, H, S> {
 fn exclusive_char_end_skips_surrogates() {
     let r = Range::new(0, 1);
     let mut text = crate::must_ok(parse_pattern_type(r"char is 'a'..'\u{e000}'", r), "char range");
-    crate::must_ok(normalize_char_ranges(&mut text, r, |p| Err(refused(p.into(), r))), "literal bounds");
+    crate::must_ok(
+        normalize_char_ranges(&mut text, r, |p| Err(refused(p.into(), r))),
+        "literal bounds",
+    );
     let mut tys = PortableTys::new();
     let base = crate::must_ok(tys.intern(blaze_typeck::PNode::Char), "char");
-    let actual = crate::must_ok(pattern_type(&mut tys, base, &text, 64, r, &mut |_| {
-        Err(Refused::Form { what: "unexpected path", range: r })
-    }), "char pattern");
-    let expected = crate::must_ok(tys.pattern(base, base, 32, &[(0x61, 0xd7ff)]), "inclusive range");
+    let actual = crate::must_ok(
+        pattern_type(&mut tys, base, &text, 64, r, &mut |_| {
+            Err(Refused::Form { what: "unexpected path", range: r })
+        }),
+        "char pattern",
+    );
+    let expected =
+        crate::must_ok(tys.pattern(base, base, 32, &[(0x61, 0xd7ff)]), "inclusive range");
     assert_eq!(actual, expected);
 }

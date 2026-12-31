@@ -79,9 +79,18 @@ mod child { pub fn sees() -> u8 { let n = { use super::*; parent_fn() }; n } }
 
 /// The bodies that must check clean, by path from the crate's root, each with its rule.
 const CLEAN: &[(&[&str], &str)] = &[
-    (&["glob_match"], "`use self::E::*;`: `A` and `B(x)` are patterns of the variants and `B(1)` constructs one"),
-    (&["glob_shadows_module"], "a block's glob import shadows the module's item of the same name (m1's `one` is a `u8`)"),
-    (&["block_item_wins"], "a block's own item shadows the block's glob import (its `one` is a `bool`)"),
+    (
+        &["glob_match"],
+        "`use self::E::*;`: `A` and `B(x)` are patterns of the variants and `B(1)` constructs one",
+    ),
+    (
+        &["glob_shadows_module"],
+        "a block's glob import shadows the module's item of the same name (m1's `one` is a `u8`)",
+    ),
+    (
+        &["block_item_wins"],
+        "a block's own item shadows the block's glob import (its `one` is a `bool`)",
+    ),
     (&["ambiguous_unused"], "two globs that import `both` as two items, `both` not used"),
     (&["same_item"], "two globs that import one item under one name"),
     (&["local_enum"], "a glob import of a block's own enum"),
@@ -89,7 +98,8 @@ const CLEAN: &[(&[&str], &str)] = &[
 ];
 
 /// The bodies that must be refused with a diagnostic, by its code.
-const REFUSED: &[(&[&str], &str)] = &[(&["glob_wrong_arm"], "Mismatch"), (&["variant_not_binding"], "Mismatch")];
+const REFUSED: &[(&[&str], &str)] =
+    &[(&["glob_wrong_arm"], "Mismatch"), (&["variant_not_binding"], "Mismatch")];
 
 /// The bodies that must stop at the gap of this form.
 const GAPS: &[(&[&str], &str)] = &[(&["ambiguous_used"], AMBIGUOUS)];
@@ -106,10 +116,18 @@ enum Must {
 fn glob_uses_inside_bodies_through_front2() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/globs/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "globs", dir: "/globs/", root: "/globs/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "globs",
+        dir: "/globs/",
+        root: "/globs/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -118,11 +136,16 @@ fn glob_uses_inside_bodies_through_front2() {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let find = |segments: &[&str]| {
-        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments })
-            .ok()
-            .and_then(|f| f.whole(segments.len()))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{segments:?}` from the crate's root"))
+        names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments },
+        )
+        .ok()
+        .and_then(|f| f.whole(segments.len()))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{segments:?}` from the crate's root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -155,13 +178,25 @@ fn glob_uses_inside_bodies_through_front2() {
         let view = body.lowered.view();
         let spell = crate::must_ok(Spelling::of(&view), "spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut records, &body, &scope), must) {
             (Ok(_), Must::Clean) => report.push(format!("{name}: clean")),
-            (Err(CheckFail::Diags { diags, .. }), Must::Diag(w)) if format!("{diags:?}").contains(&format!("({w},")) => {
+            (Err(CheckFail::Diags { diags, .. }), Must::Diag(w))
+                if format!("{diags:?}").contains(&format!("({w},")) =>
+            {
                 report.push(format!("{name}: clean (refused with {w})"));
             }
-            (Err(CheckFail::Gap { gaps, .. }), Must::Gap(form)) if gaps.iter().any(|g| matches!(g, Gap::Local(l) if l.form == form)) => {
+            (Err(CheckFail::Gap { gaps, .. }), Must::Gap(form))
+                if gaps.iter().any(|g| matches!(g, Gap::Local(l) if l.form == form)) =>
+            {
                 report.push(format!("{name}: clean (refused with the gap: {form})"));
             }
             (Ok(_), Must::Diag(w) | Must::Gap(w)) => {
@@ -183,6 +218,14 @@ fn glob_uses_inside_bodies_through_front2() {
     for line in &report {
         println!("{line}");
     }
-    let why: Vec<String> = report.iter().filter(|l| !l.contains(": clean")).map(|l| l.chars().take(300).collect()).collect();
-    assert!(failed.is_empty(), "bodies that did not check as they must: {failed:?}\n{}", why.join("\n"));
+    let why: Vec<String> = report
+        .iter()
+        .filter(|l| !l.contains(": clean"))
+        .map(|l| l.chars().take(300).collect())
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "bodies that did not check as they must: {failed:?}\n{}",
+        why.join("\n")
+    );
 }

@@ -1,13 +1,13 @@
 use alloc::vec::Vec;
 use core::mem::{offset_of, size_of};
 
+use crate::declared::{self, Fields, Reflected, assert_declared};
+use crate::derive_record::usize_to_u64;
 use crate::{
     AlignedIn, FormatError, HEADER_LEN, Own, Part, Persist, Record, Rel, SchemaHash, Slice,
     SpanRef, Str, Writer, WriterOpts, buffer_id, header, must_err, must_ok, must_some, open,
     open_as, open_verified, read_verified, schema, schema_of, to_bytes,
 };
-use crate::declared::{self, Fields, Reflected, assert_declared};
-use crate::derive_record::usize_to_u64;
 use blaze_ids::ContentId;
 
 type Spans = crate::Spans;

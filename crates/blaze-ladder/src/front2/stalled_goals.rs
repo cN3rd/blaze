@@ -46,10 +46,10 @@ use std::string::String;
 use std::vec::Vec;
 
 use blaze_borrow::lower::{AsyncWitness, lower_async_witness};
-use std::string::String as CapString;
-use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::borrow_air::identity::{Identity, Role};
+use std::string::String as CapString;
+use std::vec::Vec as CapVec;
 
 use super::body::Body;
 use super::borrows_nested::NestedFacts;
@@ -126,26 +126,38 @@ impl<'a> AsyncInteriors<'a> {
     /// 45 rows "no lowered async block supplied its captures and saved locals"). A witness
     /// refused by form or layout leaves its block without one: its stalled goal stays the gap
     /// ([`decide_stalled_goals`]).
-    pub(crate) fn witness_all(&mut self, view: &tc::BodyView<'_>, done: &tc::Checked<'_>, facts: &NestedFacts<'_>) {
+    pub(crate) fn witness_all(
+        &mut self,
+        view: &tc::BodyView<'_>,
+        done: &tc::Checked<'_>,
+        facts: &NestedFacts<'_>,
+    ) {
         if !self.wanted {
             return;
         }
         for (i, x) in view.exprs.iter().enumerate() {
-            if !matches!(x, tc::Expr::AsyncBlock { .. } | tc::Expr::Closure { is_async: true, .. }) {
+            if !matches!(x, tc::Expr::AsyncBlock { .. } | tc::Expr::Closure { is_async: true, .. })
+            {
                 continue;
             }
             let Ok(index) = u32::try_from(i) else {
-                self.table = Some(tc::CheckError::Unported("the async block's expression index exceeds u32"));
+                self.table = Some(tc::CheckError::Unported(
+                    "the async block's expression index exceeds u32",
+                ));
                 return;
             };
             let block = tc::ExprId(index);
             match lower_async_witness(view, done, block, facts) {
                 Ok(w) => self.keep(&w, done, block),
-                Err(refusal) => { 
-                    self.refused.push((block, tc::CheckError::FutureWitness {
-                        reason: "the async block's witness lowering refused a form or a layout", at: refusal.range,
-                    }));
-                },
+                Err(refusal) => {
+                    self.refused.push((
+                        block,
+                        tc::CheckError::FutureWitness {
+                            reason: "the async block's witness lowering refused a form or a layout",
+                            at: refusal.range,
+                        },
+                    ));
+                }
             }
         }
     }
@@ -160,21 +172,19 @@ impl<'a> AsyncInteriors<'a> {
         }
         let Some(out) = self.out.as_mut() else { return };
         let first_field = self.fields.len();
-        let tuple = {
-            storage_tuple(w, done, block, out, &mut self.fields)
-        };
+        let tuple = { storage_tuple(w, done, block, out, &mut self.fields) };
         match tuple {
             Ok(t) => {
-                { 
+                {
                     self.exact.push((block, t));
                 }
-                { 
+                {
                     self.awaits.extend(w.point_of().iter().map(|&e| (block, e)));
                 }
             }
             Err(why) => {
                 self.fields.truncate(first_field);
-                { 
+                {
                     self.refused.push((block, why));
                 }
             }
@@ -190,12 +200,16 @@ impl<'a> AsyncInteriors<'a> {
 /// before the stage-2 switch) and are not taken; a saved local is a block local under either
 /// layout. An owner the place analysis did not decide gives its whole-binding rows.
 fn storage_tuple<'a>(
-    w: &AsyncWitness, done: &tc::Checked<'_>, block: tc::ExprId,
-    out: &mut tc::PortableTys<'a>, fields: &mut CapVec<(tc::ExprId, tc::PTy, Storage)>,
+    w: &AsyncWitness,
+    done: &tc::Checked<'_>,
+    block: tc::ExprId,
+    out: &mut tc::PortableTys<'a>,
+    fields: &mut CapVec<(tc::ExprId, tc::PTy, Storage)>,
 ) -> Result<tc::PTy, tc::CheckError> {
     let invalid = tc::CheckError::Malformed(tc::Malformed::Expr(block));
     let saved = w.saved().map_err(|_| tc::CheckError::FutureWitness {
-        reason: "saved-local analysis exceeded its bound", at: w.range(),
+        reason: "saved-local analysis exceeded its bound",
+        at: w.range(),
     })?;
     // The witness lays one argument per captured place field (`coroutine.rs::run_async`).
     let rows = done.env_fields_by::<tc::Places>(block).count();
@@ -211,7 +225,7 @@ fn storage_tuple<'a>(
             tc::CaptureKind::ByRef => out.intern(tc::PNode::Ref(tc::Mutbl::Not, place))?,
             tc::CaptureKind::ByMutRef => out.intern(tc::PNode::Ref(tc::Mutbl::Mut, place))?,
         };
-        { 
+        {
             fields.push((block, ty, Storage::Capture(f.base)));
         }
         types.push(ty);
@@ -221,7 +235,7 @@ fn storage_tuple<'a>(
     for p in done.moved_whole_beside_places(block) {
         let ty = *done.local_ty.get(p.ix()).ok_or(invalid)?;
         done.types.view().node(ty)?;
-        { 
+        {
             fields.push((block, ty, Storage::Capture(p)));
         }
         types.push(ty);
@@ -231,7 +245,9 @@ fn storage_tuple<'a>(
             match w.identity().get(l as usize).ok_or(invalid)? {
                 Identity::Binding(p) => Storage::Binding(*p),
                 Identity::Temp(e, Role::Awaitee) => Storage::Awaitee(*e),
-                Identity::Temp(e, Role::Value | Role::Borrow | Role::Pin | Role::Result) => Storage::Temporary(*e),
+                Identity::Temp(e, Role::Value | Role::Borrow | Role::Pin | Role::Result) => {
+                    Storage::Temporary(*e)
+                }
                 Identity::Return | Identity::Arg(_) => return Err(invalid),
             }
         } else {
@@ -243,7 +259,7 @@ fn storage_tuple<'a>(
             Some(m) => out.intern(tc::PNode::Ref(m, ty))?,
             None => ty,
         };
-        { 
+        {
             fields.push((block, ty, source));
         }
         types.push(ty);
@@ -277,13 +293,13 @@ impl Decision {
         match self {
             Decision::Nothing | Decision::Proved => {}
             Decision::Findings(found) => {
-                { 
+                {
                     verdict.diagnostics.extend(found.into_iter());
                 }
                 verdict.diagnostics.sort_by_key(|d| (d.start, d.end, d.code));
             }
             Decision::Gaps(gaps) => {
-                { 
+                {
                     verdict.gaps.extend(gaps);
                 }
                 verdict.reads = None;
@@ -318,7 +334,9 @@ pub(crate) fn decide_stalled_goals<'n, S: NamesSource<'n>>(
         return Decision::Nothing;
     };
     let owner = body.typeck.owner;
-    let check = |error: tc::CheckError| Decision::Refused(Refused::Check(CheckFail::Check { owner, error }));
+    let check = |error: tc::CheckError| {
+        Decision::Refused(Refused::Check(CheckFail::Check { owner, error }))
+    };
     let gap = |at| check(tc::CheckError::FutureWitness { reason: tc::INTERIOR_GAP, at });
     if let Some(error) = interiors.table {
         return check(error);
@@ -337,7 +355,10 @@ pub(crate) fn decide_stalled_goals<'n, S: NamesSource<'n>>(
         } else {
             row.diag.at
         };
-        return check(tc::CheckError::FutureWitness { reason: "no lowered async block supplied its captures and saved locals", at });
+        return check(tc::CheckError::FutureWitness {
+            reason: "no lowered async block supplied its captures and saved locals",
+            at,
+        });
     };
     let lowered_view = body.lowered.view();
     let spell = match Spelling::of_body(body) {
@@ -360,11 +381,15 @@ pub(crate) fn decide_stalled_goals<'n, S: NamesSource<'n>>(
             let tys = body.tys.view(&r.store.tys)?;
             let view = tc::BodyView { types: tys, ..written };
             let world = world_at(r, &scope);
-            let got = done.decide_stalled_with_storage_in(&view, out, interiors.exact.as_slice(), &world, |d, block, field| {
-                { 
+            let got = done.decide_stalled_with_storage_in(
+                &view,
+                out,
+                interiors.exact.as_slice(),
+                &world,
+                |d, block, field| {
                     failed_fields.push((d, block, field));
-                }
-            });
+                },
+            );
             Ok((got, world.fills.into_inner(), world.gaps.into_inner()))
         })();
         let (got, fills, gaps) = match round {
@@ -375,70 +400,96 @@ pub(crate) fn decide_stalled_goals<'n, S: NamesSource<'n>>(
         if !gaps.is_empty() {
             return Decision::Gaps(gaps);
         }
-        let tc::StalledDecision { found, reads: list, why: why_column, types: decided_tys } = match got {
-            Ok(decided) => decided,
-            Err(tc::StalledError::Need(q)) => {
-                if fills.is_empty() {
-                    let mut questions = Vec::new();
-                    questions.push(q);
-                    return Decision::Refused(Refused::Check(CheckFail::NothingToFill { owner, questions }));
-                }
-                made += (fills.len()) as u64;
-                if let Err(fail) = make_all(r, fills, owner) {
-                    return Decision::Refused(Refused::Check(fail));
-                }
-                last = Some(q);
-                continue;
-            }
-            Err(tc::StalledError::NoExactInterior { block }) => {
-                if let Some(&(_, why)) = interiors.refused.iter().find(|&&(b, _)| b == block) {
-                    return check(why);
-                }
-                return match written.expr_ranges.get(block.ix()) {
-                    Some(&at) => gap(at),
-                    None => check(tc::CheckError::Malformed(tc::Malformed::Expr(block))),
-                };
-            }
-            // Another fn's future, at any depth, whose hidden type this decision is not given
-            // yet: its defining body filed, the opaque leaked, the decision again (W3). Already
-            // leaked and still unknown, the gap stands, naming the opaque.
-            Err(tc::StalledError::Check(error @ tc::CheckError::OpaqueHiddenUnknown { .. })) => {
-                match super::opaque_auto::after_auto_gap(r, owner, &error, &mut leaks) {
-                    Ok(true) => continue,
-                    Ok(false) => return check(error),
-                    Err(fail) => return Decision::Refused(Refused::Check(fail)),
-                }
-            }
-            Err(tc::StalledError::Check(error @ tc::CheckError::ForeignWitness { item, ordinal: None, .. })) => {
-                let probe = tc::CheckError::OpaqueHiddenUnknown { opaque: item, trait_: tc::ItemKey(0) };
-                match super::opaque_auto::after_auto_gap(r, owner, &probe, &mut leaks) {
-                    Ok(true) => continue,
-                    Ok(false) => return check(error),
-                    Err(fail) => return Decision::Refused(Refused::Check(fail)),
-                }
-            }
-            Err(tc::StalledError::Check(error)) => return check(error),
-            Err(tc::StalledError::Ambiguous { trait_, site, storage, undecided }) => {
-                let stored_at = match storage {
-                    None => None,
-                    Some((block, field)) => {
-                        let Some(&(_, _, source)) = interiors.fields.iter().find(|&&(b, ty, _)| (b, ty) == (block, field)) else {
-                            return check(tc::CheckError::Malformed(tc::Malformed::Expr(block)));
-                        };
-                        let range = match source {
-                            Storage::Binding(p) | Storage::Capture(p) => written.pat_ranges.get(p.ix()).ok_or(tc::Malformed::Pat(p)),
-                            Storage::Temporary(e) | Storage::Awaitee(e) => written.expr_ranges.get(e.ix()).ok_or(tc::Malformed::Expr(e)),
-                        };
-                        match range {
-                            Ok(&at) => Some(at),
-                            Err(bad) => return check(tc::CheckError::Malformed(bad)),
-                        }
+        let tc::StalledDecision { found, reads: list, why: why_column, types: decided_tys } =
+            match got {
+                Ok(decided) => decided,
+                Err(tc::StalledError::Need(q)) => {
+                    if fills.is_empty() {
+                        let mut questions = Vec::new();
+                        questions.push(q);
+                        return Decision::Refused(Refused::Check(CheckFail::NothingToFill {
+                            owner,
+                            questions,
+                        }));
                     }
-                };
-                return check(tc::CheckError::FutureWitnessGoal { trait_, at: site, stored_at, undecided });
-            }
-            Err(tc::StalledError::TableNotExtended { .. }) => return check(tc::CheckError::Unported(STALLED_TABLE)),
-        };
+                    made += (fills.len()) as u64;
+                    if let Err(fail) = make_all(r, fills, owner) {
+                        return Decision::Refused(Refused::Check(fail));
+                    }
+                    last = Some(q);
+                    continue;
+                }
+                Err(tc::StalledError::NoExactInterior { block }) => {
+                    if let Some(&(_, why)) = interiors.refused.iter().find(|&&(b, _)| b == block) {
+                        return check(why);
+                    }
+                    return match written.expr_ranges.get(block.ix()) {
+                        Some(&at) => gap(at),
+                        None => check(tc::CheckError::Malformed(tc::Malformed::Expr(block))),
+                    };
+                }
+                // Another fn's future, at any depth, whose hidden type this decision is not given
+                // yet: its defining body filed, the opaque leaked, the decision again (W3). Already
+                // leaked and still unknown, the gap stands, naming the opaque.
+                Err(tc::StalledError::Check(
+                    error @ tc::CheckError::OpaqueHiddenUnknown { .. },
+                )) => match super::opaque_auto::after_auto_gap(r, owner, &error, &mut leaks) {
+                    Ok(true) => continue,
+                    Ok(false) => return check(error),
+                    Err(fail) => return Decision::Refused(Refused::Check(fail)),
+                },
+                Err(tc::StalledError::Check(
+                    error @ tc::CheckError::ForeignWitness { item, ordinal: None, .. },
+                )) => {
+                    let probe = tc::CheckError::OpaqueHiddenUnknown {
+                        opaque: item,
+                        trait_: tc::ItemKey(0),
+                    };
+                    match super::opaque_auto::after_auto_gap(r, owner, &probe, &mut leaks) {
+                        Ok(true) => continue,
+                        Ok(false) => return check(error),
+                        Err(fail) => return Decision::Refused(Refused::Check(fail)),
+                    }
+                }
+                Err(tc::StalledError::Check(error)) => return check(error),
+                Err(tc::StalledError::Ambiguous { trait_, site, storage, undecided }) => {
+                    let stored_at = match storage {
+                        None => None,
+                        Some((block, field)) => {
+                            let Some(&(_, _, source)) = interiors
+                                .fields
+                                .iter()
+                                .find(|&&(b, ty, _)| (b, ty) == (block, field))
+                            else {
+                                return check(tc::CheckError::Malformed(tc::Malformed::Expr(
+                                    block,
+                                )));
+                            };
+                            let range = match source {
+                                Storage::Binding(p) | Storage::Capture(p) => {
+                                    written.pat_ranges.get(p.ix()).ok_or(tc::Malformed::Pat(p))
+                                }
+                                Storage::Temporary(e) | Storage::Awaitee(e) => {
+                                    written.expr_ranges.get(e.ix()).ok_or(tc::Malformed::Expr(e))
+                                }
+                            };
+                            match range {
+                                Ok(&at) => Some(at),
+                                Err(bad) => return check(tc::CheckError::Malformed(bad)),
+                            }
+                        }
+                    };
+                    return check(tc::CheckError::FutureWitnessGoal {
+                        trait_,
+                        at: site,
+                        stored_at,
+                        undecided,
+                    });
+                }
+                Err(tc::StalledError::TableNotExtended { .. }) => {
+                    return check(tc::CheckError::Unported(STALLED_TABLE));
+                }
+            };
         let module = checker_of(body.module);
         // Kept to the crates the body sees: the decision asks in its check world (`world_at`,
         // `Reveal::InBody`: buckets.rs `Seen`).
@@ -449,7 +500,14 @@ pub(crate) fn decide_stalled_goals<'n, S: NamesSource<'n>>(
             },
             None => None,
         };
-        match facts_with_buckets(list.questions(), Some(list.rows.column::<1>()), module, written.paths, written.segments, buckets) {
+        match facts_with_buckets(
+            list.questions(),
+            Some(list.rows.column::<1>()),
+            module,
+            written.paths,
+            written.segments,
+            buckets,
+        ) {
             Ok(rows) => reads.extend(rows.iter().copied()),
             Err(why) => return Decision::Reads(why),
         }
@@ -473,33 +531,71 @@ pub(crate) fn decide_stalled_goals<'n, S: NamesSource<'n>>(
             let mut text = { str::to_owned(&about) };
             let mut notes = CapVec::new();
             // The places the chain's held values name, as data (rule 19: which value, where).
-            let steps = d.why.and_then(|w| why.get((w.start as usize)..(w.start as usize).saturating_add(w.len as usize))).unwrap_or(&[]);
+            let steps = d
+                .why
+                .and_then(|w| {
+                    why.get((w.start as usize)..(w.start as usize).saturating_add(w.len as usize))
+                })
+                .unwrap_or(&[]);
             for step in steps {
-                let tc::WhyReached::CoroutineSlot { coroutine, slot } = step.reached else { continue };
-                let Some(h) = held.iter().find(|h| h.coroutine == coroutine && h.slot == slot) else { continue };
-                notes.extend(h.declared.iter().map(|at| DiagNote { what: NoteKind::HeldValue, start: at.start, end: at.end }));
-                notes.extend(h.awaits.iter().map(|at| DiagNote { what: NoteKind::HeldAcross, start: at.start, end: at.end }));
+                let tc::WhyReached::CoroutineSlot { coroutine, slot } = step.reached else {
+                    continue;
+                };
+                let Some(h) = held.iter().find(|h| h.coroutine == coroutine && h.slot == slot)
+                else {
+                    continue;
+                };
+                notes.extend(h.declared.iter().map(|at| DiagNote {
+                    what: NoteKind::HeldValue,
+                    start: at.start,
+                    end: at.end,
+                }));
+                notes.extend(h.awaits.iter().map(|at| DiagNote {
+                    what: NoteKind::HeldAcross,
+                    start: at.start,
+                    end: at.end,
+                }));
             }
             // With no chain, the failed field's storage as the decision named it.
             if steps.is_empty() {
-                if let Some(&(_, block, field)) = failed_fields.iter().find(|(finding, _, _)| finding == d) {
+                if let Some(&(_, block, field)) =
+                    failed_fields.iter().find(|(finding, _, _)| finding == d)
+                {
                     if let Err(why) = {
-                            interiors.describe_storage(block, field, &written, lowered_view.item(), &mut text)
-                        }
-                    {
+                        interiors.describe_storage(
+                            block,
+                            field,
+                            &written,
+                            lowered_view.item(),
+                            &mut text,
+                        )
+                    } {
                         return check(why);
                     }
                 }
             }
             {
-                diagnostics.push(BodyDiagnostic { code: d.code.code(), text, start: d.at.start, end: d.at.end, notes });
+                diagnostics.push(BodyDiagnostic {
+                    code: d.code.code(),
+                    text,
+                    start: d.at.start,
+                    end: d.at.end,
+                    notes,
+                });
             }
         }
         return Decision::Findings(diagnostics);
     }
     let mut questions = Vec::new();
     questions.extend(last);
-    Decision::Refused(Refused::Check(super::check::rounds_fail(r, owner, "deciding the stalled goals of an async body", made, MOST_ROUNDS, questions)))
+    Decision::Refused(Refused::Check(super::check::rounds_fail(
+        r,
+        owner,
+        "deciding the stalled goals of an async body",
+        made,
+        MOST_ROUNDS,
+        questions,
+    )))
 }
 
 impl AsyncInteriors<'_> {
@@ -510,7 +606,11 @@ impl AsyncInteriors<'_> {
     /// binding, a temporary, an awaited future) by its text and its type, and the awaits of
     /// the block it is held across; the ranges are kept as data.
     fn held_slots<'n, S: NamesSource<'n>>(
-        &self, r: &Records<'_, 'n, S>, tys: tc::PTys<'_>, body: &tc::BodyView<'_>, item: &str,
+        &self,
+        r: &Records<'_, 'n, S>,
+        tys: tc::PTys<'_>,
+        body: &tc::BodyView<'_>,
+        item: &str,
     ) -> Result<Vec<HeldSlot>, tc::CheckError> {
         let snippet = |at: tc::Range| item.get((at.start as usize)..(at.end as usize));
         let mut out = Vec::new();
@@ -521,12 +621,17 @@ impl AsyncInteriors<'_> {
             let mut awaits = Vec::new();
             let mut across = String::new();
             for (i, &(_, e)) in self.awaits.iter().filter(|&&(b, _)| b == block).enumerate() {
-                let &at = body.expr_ranges.get(e.ix()).ok_or(tc::CheckError::Malformed(tc::Malformed::Expr(e)))?;
+                let &at = body
+                    .expr_ranges
+                    .get(e.ix())
+                    .ok_or(tc::CheckError::Malformed(tc::Malformed::Expr(e)))?;
                 if i > 0 {
                     across.push_str(" or ");
                 }
                 across.push('`');
-                across.push_str(snippet(at).ok_or(tc::CheckError::Malformed(tc::Malformed::Expr(e)))?);
+                across.push_str(
+                    snippet(at).ok_or(tc::CheckError::Malformed(tc::Malformed::Expr(e)))?,
+                );
                 across.push('`');
                 awaits.push(at);
             }
@@ -540,8 +645,12 @@ impl AsyncInteriors<'_> {
                         continue;
                     }
                     let (at, bad) = match source {
-                        Storage::Capture(p) | Storage::Binding(p) => (body.pat_ranges.get(p.ix()), tc::Malformed::Pat(p)),
-                        Storage::Temporary(e) | Storage::Awaitee(e) => (body.expr_ranges.get(e.ix()), tc::Malformed::Expr(e)),
+                        Storage::Capture(p) | Storage::Binding(p) => {
+                            (body.pat_ranges.get(p.ix()), tc::Malformed::Pat(p))
+                        }
+                        Storage::Temporary(e) | Storage::Awaitee(e) => {
+                            (body.expr_ranges.get(e.ix()), tc::Malformed::Expr(e))
+                        }
                     };
                     let &at = at.ok_or(tc::CheckError::Malformed(bad))?;
                     let text = snippet(at).ok_or(tc::CheckError::Malformed(bad))?;
@@ -573,8 +682,15 @@ impl AsyncInteriors<'_> {
                 } else {
                     words.push_str(" is captured");
                 }
-                let slot = u32::try_from(slot).map_err(|_| tc::CheckError::Malformed(tc::Malformed::Expr(block)))?;
-                out.push(HeldSlot { coroutine: tc::WhyDef::Expr(block), slot, words, declared, awaits: if stored { awaits.clone() } else { Vec::new() } });
+                let slot = u32::try_from(slot)
+                    .map_err(|_| tc::CheckError::Malformed(tc::Malformed::Expr(block)))?;
+                out.push(HeldSlot {
+                    coroutine: tc::WhyDef::Expr(block),
+                    slot,
+                    words,
+                    declared,
+                    awaits: if stored { awaits.clone() } else { Vec::new() },
+                });
             }
         }
         Ok(out)
@@ -583,17 +699,29 @@ impl AsyncInteriors<'_> {
     /// The flow gives the union of saved locals over its suspension points. When
     /// there are several points, list the alternatives rather than guessing one.
     fn describe_storage(
-        &self, block: tc::ExprId, field: tc::PTy, body: &tc::BodyView<'_>, item: &str, text: &mut CapString
+        &self,
+        block: tc::ExprId,
+        field: tc::PTy,
+        body: &tc::BodyView<'_>,
+        item: &str,
+        text: &mut CapString,
     ) -> Result<(), tc::CheckError> {
         let snippet = |at: Option<&tc::Range>, bad| {
-            at.and_then(|r| item.get((r.start as usize)..(r.end as usize))).ok_or(tc::CheckError::Malformed(bad))
+            at.and_then(|r| item.get((r.start as usize)..(r.end as usize)))
+                .ok_or(tc::CheckError::Malformed(bad))
         };
         let mut saved = false;
         for &(b, ty, source) in self.fields.iter() {
-            if (b, ty) != (block, field) { continue; }
+            if (b, ty) != (block, field) {
+                continue;
+            }
             let value = match source {
-                Storage::Capture(p) | Storage::Binding(p) => snippet(body.pat_ranges.get(p.ix()), tc::Malformed::Pat(p))?,
-                Storage::Temporary(e) | Storage::Awaitee(e) => snippet(body.expr_ranges.get(e.ix()), tc::Malformed::Expr(e))?,
+                Storage::Capture(p) | Storage::Binding(p) => {
+                    snippet(body.pat_ranges.get(p.ix()), tc::Malformed::Pat(p))?
+                }
+                Storage::Temporary(e) | Storage::Awaitee(e) => {
+                    snippet(body.expr_ranges.get(e.ix()), tc::Malformed::Expr(e))?
+                }
             };
             if matches!(source, Storage::Capture(_)) {
                 text.push_str(", captured `");
@@ -609,7 +737,9 @@ impl AsyncInteriors<'_> {
         if saved {
             text.push_str(" across suspension at ");
             for (i, &(_, e)) in self.awaits.iter().filter(|&&(b, _)| b == block).enumerate() {
-                if i > 0 { text.push_str(" or "); }
+                if i > 0 {
+                    text.push_str(" or ");
+                }
                 text.push_str("`");
                 text.push_str(snippet(body.expr_ranges.get(e.ix()), tc::Malformed::Expr(e))?);
                 text.push_str("`");
@@ -630,7 +760,10 @@ pub(crate) mod tests {
 
     pub(crate) fn fixture_toolchain() -> Toolchain {
         let home = crate::must_ok(std::env::var("HOME"), "HOME");
-        crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "fixture toolchain")
+        crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+            "fixture toolchain",
+        )
     }
 
     const REFUSED_WITNESS_SOURCE: &str = r#"
@@ -664,15 +797,20 @@ fn main() {}
         let tc = fixture_toolchain();
         let files = [("/refused/src/main.rs".to_owned(), REFUSED_WITNESS_SOURCE.to_owned())];
         let user = UserCrate {
-            name: "refused", dir: "/refused/", root: "/refused/src/main.rs", files: &files,
-            edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+            name: "refused",
+            dir: "/refused/",
+            root: "/refused/src/main.rs",
+            files: &files,
+            edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+            panic: blaze_build::Panic::Unwind,
         };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let sources = [SourceFile { path: "src/main.rs", text: REFUSED_WITNESS_SOURCE }];
-        let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fixture world");
+        let mut world =
+            crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fixture world");
         let bodies = world.bodies();
         let local = crate::must_some(
             bodies.iter().find_map(|&(body, _)| {
@@ -695,18 +833,28 @@ fn main() {}
             for (i, x) in view.exprs.iter().enumerate() {
                 if let tc::Expr::AsyncBlock { .. } = x {
                     let block = tc::ExprId(crate::must_ok(u32::try_from(i), "block index"));
-                    let at = *crate::must_some(view.expr_ranges.get(block.ix()), "the block's range");
-                    interiors.refused.push((block, tc::CheckError::FutureWitness { reason: PLANTED_WITNESS_REFUSAL, at }));
+                    let at =
+                        *crate::must_some(view.expr_ranges.get(block.ix()), "the block's range");
+                    interiors.refused.push((
+                        block,
+                        tc::CheckError::FutureWitness { reason: PLANTED_WITNESS_REFUSAL, at },
+                    ));
                 }
             }
-            let exec = crate::must_some(tc::CheckedExecBody::from_published(&view, done), "published fixture");
-            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut reads, ));
+            let exec = crate::must_some(
+                tc::CheckedExecBody::from_published(&view, done),
+                "published fixture",
+            );
+            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut reads));
         });
         // The check stalled the block's `Send` on its superset interior: the `Stalls::Gap`
         // entry gave `INTERIOR_GAP` for this body before the witness decided it.
         assert!(stalled > 0, "local_send stalls no goal at the check: {verdict:?}");
         let decision = crate::must_some(decision, "the check finished");
-        assert!(matches!(decision, Decision::Refused(_)), "a refused witness decided the goal: {verdict:?}");
+        assert!(
+            matches!(decision, Decision::Refused(_)),
+            "a refused witness decided the goal: {verdict:?}"
+        );
         decision.file(&mut verdict);
         assert!(!verdict.is_clean() && verdict.reads.is_none(), "{verdict:?}");
         let shown = format!("{:?}", verdict.refused);
@@ -761,8 +909,12 @@ fn main() {
             let root = format!("/{name}/src/main.rs");
             let files = [(root.clone(), source.to_owned())];
             let user = UserCrate {
-                name, dir: &dir, root: &root, files: &files,
-                edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+                name,
+                dir: &dir,
+                root: &root,
+                files: &files,
+                edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+                panic: blaze_build::Panic::Unwind,
             };
             let frame = crate::front2::locals::LocalSources::default();
             let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
@@ -770,15 +922,27 @@ fn main() {
             let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
             let sources = [SourceFile { path: "src/main.rs", text: source }];
             let main_key = crate::must_some(
-                names.items(0).find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some("main")).then_some(checker_of(item))),
+                names.items(0).find_map(|(item, _, _)| {
+                    (names.item_text(item).and_then(|t| t.name) == Some("main"))
+                        .then_some(checker_of(item))
+                }),
                 "fixture `main`",
             );
-            let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, Some(main_key)), "lazy program");
+            let mut lazy = crate::must_ok(
+                LazyProgram::new(&names, &frame, &sources, Some(main_key)),
+                "lazy program",
+            );
             lazy.check_one(main_key).map(|_| ())
         };
 
-        crate::must_ok(check_main("stalled_ok", SEND_OK), "dropped-before-await Rc must check clean via LazyProgram::check_one");
-        let err = crate::must_err(check_main("stalled_err", NOT_SEND), "held-across-await Rc must be rejected by LazyProgram::check_one");
+        crate::must_ok(
+            check_main("stalled_ok", SEND_OK),
+            "dropped-before-await Rc must check clean via LazyProgram::check_one",
+        );
+        let err = crate::must_err(
+            check_main("stalled_err", NOT_SEND),
+            "held-across-await Rc must be rejected by LazyProgram::check_one",
+        );
         let shown = format!("{err:?}");
         assert!(
             shown.contains("E0277") && shown.contains("Send"),
@@ -878,8 +1042,12 @@ where
             let root = format!("/{name}/src/main.rs");
             let files = [(root.clone(), source.to_owned())];
             let user = UserCrate {
-                name, dir: &dir, root: &root, files: &files,
-                edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+                name,
+                dir: &dir,
+                root: &root,
+                files: &files,
+                edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+                panic: blaze_build::Panic::Unwind,
             };
             let frame = crate::front2::locals::LocalSources::default();
             let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
@@ -887,15 +1055,27 @@ where
             let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
             let sources = [SourceFile { path: "src/main.rs", text: source }];
             let connect_key = crate::must_some(
-                names.items(0).find_map(|(item, _, _)| (names.item_text(item).and_then(|t| t.name) == Some("connect")).then_some(checker_of(item))),
+                names.items(0).find_map(|(item, _, _)| {
+                    (names.item_text(item).and_then(|t| t.name) == Some("connect"))
+                        .then_some(checker_of(item))
+                }),
                 "fixture `connect`",
             );
-            let mut lazy = crate::must_ok(LazyProgram::new(&names, &frame, &sources, Some(connect_key)), "lazy program");
+            let mut lazy = crate::must_ok(
+                LazyProgram::new(&names, &frame, &sources, Some(connect_key)),
+                "lazy program",
+            );
             lazy.check_one(connect_key).map(|_| ())
         };
 
-        crate::must_ok(check_connect("proj_future_ok", &send_ok), "projected Send future in HttpsConnector<ServiceFn<closure>> must check clean");
-        let err = crate::must_err(check_connect("proj_future_err", &not_send), "projected !Send future holding Rc across await must fail");
+        crate::must_ok(
+            check_connect("proj_future_ok", &send_ok),
+            "projected Send future in HttpsConnector<ServiceFn<closure>> must check clean",
+        );
+        let err = crate::must_err(
+            check_connect("proj_future_err", &not_send),
+            "projected !Send future holding Rc across await must fail",
+        );
         let shown = format!("{err:?}");
         assert!(
             shown.contains("E0277") && shown.contains("Send"),

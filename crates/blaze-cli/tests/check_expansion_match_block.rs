@@ -155,7 +155,10 @@ struct Said {
 
 impl Said {
     fn evidence(&self, why: &str) -> String {
-        format!("--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}", self.code, self.stderr, self.stdout)
+        format!(
+            "--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}",
+            self.code, self.stderr, self.stdout
+        )
     }
 
     fn says(&self, words: &str) -> bool {
@@ -171,7 +174,8 @@ fn fixture<T>(name: &str, files: &[(&str, &str)], check: impl FnOnce(&Path, &Pat
     let dir = base.join("project");
     for &(name, source) in files {
         let path = dir.join(name);
-        std::fs::create_dir_all(path.parent().expect("a file in the fixture")).unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
+        std::fs::create_dir_all(path.parent().expect("a file in the fixture"))
+            .unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
         std::fs::write(&path, source).unwrap_or_else(|error| panic!("writing {name}: {error}"));
     }
     let result = check(&dir, &home);
@@ -205,27 +209,51 @@ fn blaze(dir: &Path, home: &Path, command: &str, args: &[&str]) -> Said {
         if started.elapsed() > DEADLINE {
             child.kill().expect("stop the timed-out command");
             let _ = child.wait();
-            panic!("`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)", dir.display());
+            panic!(
+                "`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)",
+                dir.display()
+            );
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     Said {
         stdout: std::fs::read_to_string(stdout).expect("read blaze's standard output"),
-        stderr: String::from_utf8_lossy(&std::fs::read(stderr).expect("read blaze's standard error")).into_owned(),
+        stderr: String::from_utf8_lossy(
+            &std::fs::read(stderr).expect("read blaze's standard error"),
+        )
+        .into_owned(),
         code: status.code(),
     }
 }
 
 /// `check` whole, then `test` passing, over `dep_lib`.
 fn checks_and_runs(name: &str, dep_lib: &str) {
-    let files = [("Cargo.toml", WORKSPACE), ("app/Cargo.toml", APP), ("app/src/lib.rs", APP_LIB), ("dep/Cargo.toml", DEP), ("dep/src/lib.rs", dep_lib)];
+    let files = [
+        ("Cargo.toml", WORKSPACE),
+        ("app/Cargo.toml", APP),
+        ("app/src/lib.rs", APP_LIB),
+        ("dep/Cargo.toml", DEP),
+        ("dep/src/lib.rs", dep_lib),
+    ];
     fixture(name, &files, |dir, home| {
         let checked = blaze(dir, home, "check", &[]);
-        assert!(!checked.says("lowering refused") && !checked.says("not read"), "{}", checked.evidence("`pick`'s body lowers: `unreachable` is read at the call site"));
+        assert!(
+            !checked.says("lowering refused") && !checked.says("not read"),
+            "{}",
+            checked.evidence("`pick`'s body lowers: `unreachable` is read at the call site")
+        );
         assert!(checked.says("0 errors"), "{}", checked.evidence("the check finds no error"));
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"), "{}", said.evidence("the test runs"));
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("the test passes"));
+        assert!(
+            !said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"),
+            "{}",
+            said.evidence("the test runs")
+        );
+        assert!(
+            said.stdout.contains("ran 1: 1 passed, 0 failed"),
+            "{}",
+            said.evidence("the test passes")
+        );
     });
 }
 

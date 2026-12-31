@@ -63,15 +63,22 @@ pub(crate) fn sources_dir(env: &FetchEnv<'_>) -> Result<PathBuf, SourcesDirError
     let Some(home_root) = env.home_root() else {
         return Err(SourcesDirError::NoHome);
     };
-    let dir = home_root.open_subpath(blaze_paths::home::names::SOURCES).map_err(SourcesDirError::Io)?;
+    let dir =
+        home_root.open_subpath(blaze_paths::home::names::SOURCES).map_err(SourcesDirError::Io)?;
     for entry in std::fs::read_dir(&dir).map_err(SourcesDirError::Io)? {
         let entry = entry.map_err(SourcesDirError::Io)?;
         let name = entry.file_name();
-        let Some((pid, true)) = name.to_str()
-            .and_then(crate::reserve::part_tag)
-            .map(|tag| (u32::try_from(tag >> 32).unwrap_or(0), entry.file_type().map(|kind| kind.is_file()).unwrap_or(false)))
-        else { continue };
-        if pid != 0 && crate::gc::PidProbe::probe(&crate::gc::OsPidProbe, pid) == crate::gc::PidState::Dead {
+        let Some((pid, true)) = name.to_str().and_then(crate::reserve::part_tag).map(|tag| {
+            (
+                u32::try_from(tag >> 32).unwrap_or(0),
+                entry.file_type().map(|kind| kind.is_file()).unwrap_or(false),
+            )
+        }) else {
+            continue;
+        };
+        if pid != 0
+            && crate::gc::PidProbe::probe(&crate::gc::OsPidProbe, pid) == crate::gc::PidState::Dead
+        {
             std::fs::remove_file(entry.path()).map_err(SourcesDirError::Io)?;
         }
     }
@@ -92,8 +99,12 @@ pub(crate) enum SourcesDirError {
 impl core::fmt::Display for SourcesDirError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            SourcesDirError::NoHome => f.write_str("HOME is not set: the sources store (fetch.rs `SOURCES`) is beneath it"),
-            SourcesDirError::Io(error) => write!(f, "the sources store (fetch.rs `SOURCES`) under the home: {error}"),
+            SourcesDirError::NoHome => {
+                f.write_str("HOME is not set: the sources store (fetch.rs `SOURCES`) is beneath it")
+            }
+            SourcesDirError::Io(error) => {
+                write!(f, "the sources store (fetch.rs `SOURCES`) under the home: {error}")
+            }
         }
     }
 }
@@ -101,7 +112,9 @@ impl core::fmt::Display for SourcesDirError {
 impl From<SourcesDirError> for CliError {
     fn from(error: SourcesDirError) -> CliError {
         match error {
-            SourcesDirError::NoHome => CliError::Text { what: "HOME is not set: the sources store (fetch.rs `SOURCES`) is beneath it" },
+            SourcesDirError::NoHome => CliError::Text {
+                what: "HOME is not set: the sources store (fetch.rs `SOURCES`) is beneath it",
+            },
             SourcesDirError::Io(error) => CliError::Fs(error),
         }
     }
@@ -131,7 +144,10 @@ impl FetchStorage {
         self.mappings.push_get(Box::new(mapping))
     }
 
-    pub(crate) fn keep_run_trees(&self, trees: crate::body_types::LazyTreesHeld) -> &crate::body_types::LazyTreesHeld {
+    pub(crate) fn keep_run_trees(
+        &self,
+        trees: crate::body_types::LazyTreesHeld,
+    ) -> &crate::body_types::LazyTreesHeld {
         self.run_trees.push_get(Box::new(trees))
     }
 
@@ -177,7 +193,11 @@ impl<'f> Lockfile<'f> {
     /// by an earlier one): the unit graph reads its records in place through the same
     /// directory the fetch wrote them by, never through a path of the host's (lane BD4: a
     /// simulated world has no such path, so no graph was made of a registry crate there).
-    pub(crate) fn map_source(&mut self, env: &FetchEnv<'_>, key: &ContentId) -> Result<blaze_core::Mapping, CliError> {
+    pub(crate) fn map_source(
+        &mut self,
+        env: &FetchEnv<'_>,
+        key: &ContentId,
+    ) -> Result<blaze_core::Mapping, CliError> {
         let dir = self.source_store(env)?;
         blaze_core::Mapping::map_file(&dir.join(record_path(key))).map_err(CliError::Fs)
     }
@@ -185,11 +205,22 @@ impl<'f> Lockfile<'f> {
     /// Maps the fetched source record `key` if present as a regular file in the sources store,
     /// returning `Ok(None)` when absent (or a directory). Combines the existence check and mmap
     /// into a single open+fstat+mmap instead of statting and then re-opening.
-    pub(crate) fn try_map_source(&mut self, env: &FetchEnv<'_>, key: &ContentId) -> Result<Option<blaze_core::Mapping>, CliError> {
+    pub(crate) fn try_map_source(
+        &mut self,
+        env: &FetchEnv<'_>,
+        key: &ContentId,
+    ) -> Result<Option<blaze_core::Mapping>, CliError> {
         let dir = self.source_store(env)?;
         match blaze_core::Mapping::map_file(&dir.join(record_path(key))) {
             Ok(mapping) => Ok(Some(mapping)),
-            Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::IsADirectory) => Ok(None),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::IsADirectory
+                ) =>
+            {
+                Ok(None)
+            }
             Err(error) => Err(CliError::Fs(error)),
         }
     }
@@ -245,7 +276,9 @@ impl<'f> Lockfile<'f> {
             }
             for name in pending {
                 if let Some(at) = fetch_task::unit_of(&self.index, name) {
-                    self.net.get_or_insert_with(|| net::Net::new(Arc::clone(&self.units), env)).want(at);
+                    self.net
+                        .get_or_insert_with(|| net::Net::new(Arc::clone(&self.units), env))
+                        .want(at);
                 }
             }
         }
@@ -316,7 +349,6 @@ pub(crate) struct FetchEnv<'f> {
     /// Optional explicit pinned cross-sysroot override read once at the CLI edge from
     /// `BLAZE_SYSROOT_<TARGET_TRIPLE>` (Rule 75).
     pub(crate) target_sysroot_env: Option<&'f str>,
-
 }
 
 impl<'f> FetchEnv<'f> {
@@ -357,7 +389,6 @@ impl blaze_cli_source::toolchain::ToolchainEnsureEnv for FetchEnv<'_> {
     fn cargo_home(&self) -> Option<&str> {
         self.cargo_home
     }
-
 }
 
 /// Configuration for optional parallel LAN UDP peer-to-peer `.crate` racing.
@@ -408,9 +439,13 @@ pub(crate) enum ExeDirWhy {
 impl core::fmt::Display for ExeDirWhy {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ExeDirWhy::Unknown(kind) => write!(f, "the running blaze's own path is not known ({kind})"),
+            ExeDirWhy::Unknown(kind) => {
+                write!(f, "the running blaze's own path is not known ({kind})")
+            }
             ExeDirWhy::NotUtf8 => f.write_str("the running blaze's own folder is not a UTF-8 path"),
-            ExeDirWhy::NotRead => f.write_str("the running blaze's own folder was not read by this caller (a test)"),
+            ExeDirWhy::NotRead => {
+                f.write_str("the running blaze's own folder was not read by this caller (a test)")
+            }
         }
     }
 }
@@ -423,10 +458,20 @@ pub(crate) fn run(
     name: Name,
 ) -> Result<Did, CliError> {
     let Some(at) = fetch_task::unit_of(&lockfile.index, name) else {
-        return Ok(Did::Failed(TaskFailure { name, why: Why::Refused { what: "a `Fetch` name no unit of the lock has", rule: "fetch_task::unit_of" } }));
+        return Ok(Did::Failed(TaskFailure {
+            name,
+            why: Why::Refused {
+                what: "a `Fetch` name no unit of the lock has",
+                rule: "fetch_task::unit_of",
+            },
+        }));
     };
-    let index = usize::try_from(at).map_err(|_| CliError::Text { what: "fetch index exceeds address space" })?;
-    let unit = lockfile.units.get(index).ok_or_else(|| CliError::Text { what: "fetch index outside lockfile units" })?;
+    let index = usize::try_from(at)
+        .map_err(|_| CliError::Text { what: "fetch index exceeds address space" })?;
+    let unit = lockfile
+        .units
+        .get(index)
+        .ok_or_else(|| CliError::Text { what: "fetch index outside lockfile units" })?;
     // The sources store, where every place's record is looked for and written.
     let root: &Path = match &mut lockfile.sources {
         Some(sources) => &*sources,
@@ -445,14 +490,19 @@ pub(crate) fn run(
         // what they gave is named beside the network's outcome when no place gave the unit.
         match net.outcome(root, &mut lockfile.cargo, env, units, &lockfile.index, at)? {
             Ok(outcome) => {
-                let mut made = fetch_task::made(unit, &outcome).ok_or_else(|| CliError::Text { what: "the fetch machine stopped with a unit pending" })?;
+                let mut made = fetch_task::made(unit, &outcome).ok_or_else(|| CliError::Text {
+                    what: "the fetch machine stopped with a unit pending",
+                })?;
                 if let fetch_task::Made::Failed { message, .. } = &mut made {
                     if let Some(info) = net.unauthorized(at) {
                         message.push_str("; ");
                         _ = core::fmt::Write::write_fmt(message, format_args!("{}", info));
                     }
                     if let Some(tried) = net.tried(at) {
-                        _ = core::fmt::Write::write_fmt(message, format_args!("; before the network: {}", tried));
+                        _ = core::fmt::Write::write_fmt(
+                            message,
+                            format_args!("; before the network: {}", tried),
+                        );
                     }
                     if let Some(off) = net.peer_off() {
                         _ = core::fmt::Write::write_fmt(message, format_args!("; {off}"));
@@ -464,13 +514,25 @@ pub(crate) fn run(
                 let mut words = String::new();
                 _ = core::fmt::Write::write_fmt(&mut words, format_args!("{}", unit));
                 if let Some(tried) = net.tried(at) {
-                    _ = core::fmt::Write::write_fmt(&mut words, format_args!(" (before the network: {})", tried));
+                    _ = core::fmt::Write::write_fmt(
+                        &mut words,
+                        format_args!(" (before the network: {})", tried),
+                    );
                 }
                 if let Some(off) = net.peer_off() {
                     _ = core::fmt::Write::write_fmt(&mut words, format_args!(" ({off})"));
                 }
                 let words = std::fmt::format(core::format_args!("{}: {untrusted}", words.as_str()));
-                return Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "its sources were not fetched now; the next command asks again", rule: "fetch_task::made" } }, words));
+                return Ok(Did::Hole(
+                    TaskFailure {
+                        name,
+                        why: Why::Refused {
+                            what: "its sources were not fetched now; the next command asks again",
+                            rule: "fetch_task::made",
+                        },
+                    },
+                    words,
+                ));
             }
         }
     };
@@ -479,7 +541,13 @@ pub(crate) fn run(
     // place (the registry). Not a fallback (rule 3): every place gives the same bytes at the same
     // key or is refused, and a unit no place gives fails naming every place tried.
     #[cfg(not(feature = "fetch"))]
-    let made = local_only(root, &mut lockfile.cargo, env, unit, "; this build cannot fetch (built without `fetch`)")?;
+    let made = local_only(
+        root,
+        &mut lockfile.cargo,
+        env,
+        unit,
+        "; this build cannot fetch (built without `fetch`)",
+    )?;
     let mut record = Record::new(name);
     match made {
         fetch_task::Made::Held { out, .. } => record.out = out,
@@ -495,7 +563,16 @@ pub(crate) fn run(
             // answer was written with the failure in it and the next command's certificate
             // replayed it, turso's 152 fetches, though the sources were in cargo's cache.)
             if !lasting && cfg!(feature = "fetch") {
-                return Ok(Did::Hole(TaskFailure { name, why: Why::Refused { what: "its sources were not fetched now (the network's or the store's fault); the next command asks again", rule: "fetch_task::made" } }, message));
+                return Ok(Did::Hole(
+                    TaskFailure {
+                        name,
+                        why: Why::Refused {
+                            what: "its sources were not fetched now (the network's or the store's fault); the next command asks again",
+                            rule: "fetch_task::made",
+                        },
+                    },
+                    message,
+                ));
             }
             record.find(rule, (0, 0), &[message.as_str()]);
             record.out = ContentId::of(REFUSED_DOMAIN, &name.subject.0);
@@ -522,7 +599,10 @@ fn local_only(
         return Ok(fetch_task::Made::Held { out: fetch_task::source(unit), down: 0 });
     }
     let mut message = String::new();
-    _ = core::fmt::Write::write_fmt(&mut message, format_args!("{}{}", &local::Tried { unit, tries: tries.as_slice() }, reason));
+    _ = core::fmt::Write::write_fmt(
+        &mut message,
+        format_args!("{}{}", &local::Tried { unit, tries: tries.as_slice() }, reason),
+    );
     Ok(fetch_task::Made::Failed { message, lasting: false })
 }
 
@@ -604,7 +684,6 @@ enum Looked {
     Open { registry: PathBuf, folders: std::vec::Vec<(String, usize)> },
 }
 
-
 impl CargoCache {
     /// What the crate cache holds, looked at on the first crate miss of the command.
     fn looked(&mut self, env: &FetchEnv<'_>) -> Result<&Looked, CliError> {
@@ -623,31 +702,48 @@ impl Looked {
             shown.push_str("cargo's archive cache (neither CARGO_HOME nor HOME is set)");
             return Ok(Looked::Closed { shown, miss: Miss::Absent });
         };
-        _ = core::fmt::Write::write_fmt(&mut shown, format_args!("{}/{}", home.trim_end_matches('/'), local::CARGO_CACHE));
+        _ = core::fmt::Write::write_fmt(
+            &mut shown,
+            format_args!("{}/{}", home.trim_end_matches('/'), local::CARGO_CACHE),
+        );
         let said = |shown: &mut String, error: &dyn core::fmt::Display| {
-            core::fmt::Write::write_fmt(shown, format_args!(" ({error})")).map_err(|_| CliError::Text { what: "a place's words could not be written" })
+            core::fmt::Write::write_fmt(shown, format_args!(" ({error})"))
+                .map_err(|_| CliError::Text { what: "a place's words could not be written" })
         };
         let registry = Path::new(home).join(CARGO_REGISTRY);
         let entries = match std::fs::read_dir(registry.join(CARGO_CACHE_IN_REGISTRY)) {
             Ok(entries) => entries,
             Err(error) => {
                 said(&mut shown, &error)?;
-                return Ok(Looked::Closed { shown, miss: if error.kind() == io::ErrorKind::NotFound { Miss::Absent } else { Miss::Unreadable } });
+                return Ok(Looked::Closed {
+                    shown,
+                    miss: if error.kind() == io::ErrorKind::NotFound {
+                        Miss::Absent
+                    } else {
+                        Miss::Unreadable
+                    },
+                });
             }
         };
-        let mut folders = {  std::vec::Vec::new() };
+        let mut folders = { std::vec::Vec::new() };
         // In the listing's order: sorted by the names' bytes (`Dir::entries`).
-        let mut names = entries.filter_map(Result::ok).filter_map(|entry| {
-            entry.file_type().ok().filter(|kind| kind.is_dir())?;
-            entry.file_name().into_string().ok()
-        }).filter(|name| local::crates_io_folder(name)).collect::<std::vec::Vec<_>>();
+        let mut names = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                entry.file_type().ok().filter(|kind| kind.is_dir())?;
+                entry.file_name().into_string().ok()
+            })
+            .filter(|name| local::crates_io_folder(name))
+            .collect::<std::vec::Vec<_>>();
         names.sort_unstable();
         for name in names {
             let mut place = String::new();
             _ = core::fmt::Write::write_fmt(&mut place, format_args!("{}/", shown.as_str()));
             let at = place.as_str().len();
             place.push_str(&name);
-            {  folders.push((place, at)); }
+            {
+                folders.push((place, at));
+            }
         }
         if folders.is_empty() {
             shown.push_str(" (no crates.io folder in it)");
@@ -689,7 +785,9 @@ fn adopt_local_crate<'c>(
     let looked: &'c Looked = cargo.looked(env)?;
     let (registry, folders) = match looked {
         Looked::Closed { shown, miss } => {
-            {  tries.push(Try { place: shown.as_str(), miss: miss.clone() }) };
+            {
+                tries.push(Try { place: shown.as_str(), miss: miss.clone() })
+            };
             return Ok(false);
         }
         Looked::Open { registry, folders } => (registry, folders),
@@ -697,7 +795,9 @@ fn adopt_local_crate<'c>(
     let archive = match local::archive_name(unit) {
         Ok(archive) => archive,
         Err(refused) => {
-            {  tries.push(Try { place: local::CARGO_CACHE, miss: Miss::Refused(refused) }) };
+            {
+                tries.push(Try { place: local::CARGO_CACHE, miss: Miss::Refused(refused) })
+            };
             return Ok(false);
         }
     };
@@ -705,37 +805,45 @@ fn adopt_local_crate<'c>(
     let cache = Path::new(CARGO_CACHE_IN_REGISTRY);
     for (shown, at) in folders.iter() {
         let place = shown.as_str();
-        let folder = place.get(*at..).ok_or_else(|| CliError::Text { what: "invalid registry cache folder offset" })?;
+        let folder = place
+            .get(*at..)
+            .ok_or_else(|| CliError::Text { what: "invalid registry cache folder offset" })?;
         let path = registry.join(cache).join(folder).join(archive);
         let len = match std::fs::metadata(&path) {
             Ok(meta) if meta.is_file() => meta.len(),
             Ok(_) | Err(_) => {
-                {  tries.push(Try { place, miss: Miss::Absent }) };
+                {
+                    tries.push(Try { place, miss: Miss::Absent })
+                };
                 continue;
             }
         };
         let Ok(len) = usize::try_from(len) else {
-            {  tries.push(Try { place, miss: Miss::Unreadable }) };
+            {
+                tries.push(Try { place, miss: Miss::Unreadable })
+            };
             continue;
         };
         let bytes = match std::fs::read(&path) {
             Ok(bytes) if bytes.len() == len => bytes,
             _ => {
-                { tries.push(Try { place, miss: Miss::Unreadable }) };
+                {
+                    tries.push(Try { place, miss: Miss::Unreadable })
+                };
                 continue;
             }
         };
         match local::adopt(unit, &bytes, &blaze_fetch::fetch::Limits::REAL.unpack) {
             Ok((record, _)) => {
-                write_record(root, &record_path(&unit.key()), record.as_slice()).map_err(CliError::Fs)?;
+                write_record(root, &record_path(&unit.key()), record.as_slice())
+                    .map_err(CliError::Fs)?;
                 return Ok(true);
             }
-            Err(refused) => {  tries.push(Try { place, miss: Miss::Refused(refused) }) },
+            Err(refused) => tries.push(Try { place, miss: Miss::Refused(refused) }),
         }
     }
     Ok(false)
 }
-
 
 #[cfg(test)]
 #[path = "fetch_tests.rs"]
@@ -749,14 +857,17 @@ thread_local! {
     pub(crate) static NETWORK: core::cell::Cell<bool> = const { core::cell::Cell::new(true) };
 }
 
-
 #[cfg(feature = "fetch")]
 mod net {
     //! The machine and its IO: HTTPS requests and git fetches on their own threads (`ureq`, the
     //! `git` CLI), their answers over one channel; the records' files; the command's clock.
 
     use std::collections::HashMap;
-    use std::{path::Path, process, time::{Duration, Instant}};
+    use std::{
+        path::Path,
+        process,
+        time::{Duration, Instant},
+    };
 
     use crate::reserve::{Done, Next, Reserve, Step as Reserving, Tag};
     use blaze_core::FileName;
@@ -764,13 +875,17 @@ mod net {
     use blaze_drive::{Kind as TaskKind, Name};
     use blaze_fetch::fetch::{Ask, Outcome};
     use blaze_fetch::plan::Unit;
-    use blaze_fetch::{FetchIo, Limits, Machine, Method, NetFailure, Reply, Reserved, StoreFailure, Woke};
-    use std::sync::{Arc, mpsc};
+    use blaze_fetch::{
+        FetchIo, Limits, Machine, Method, NetFailure, Reply, Reserved, StoreFailure, Woke,
+    };
     use blaze_ids::ContentId;
+    use std::sync::{Arc, mpsc};
 
     use blaze_fetch::local::{Miss, Tried, Try};
 
-    use super::{CargoCache, FetchEnv, STORE_PLACE, adopt_local, held_record, record_path, write_record};
+    use super::{
+        CargoCache, FetchEnv, STORE_PLACE, adopt_local, held_record, record_path, write_record,
+    };
     use crate::CliError;
 
     const USER_AGENT: &str = concat!("blaze/", env!("CARGO_PKG_VERSION"));
@@ -884,7 +999,10 @@ mod net {
 
         /// Steps the machine until unit `at` has its outcome; `Err` with the words when HTTPS
         /// could not be set up and the unit needs a request (every such unit after the first).
-        #[expect(clippy::too_many_arguments, reason = "the task's handles: each one the machine's IO needs")]
+        #[expect(
+            clippy::too_many_arguments,
+            reason = "the task's handles: each one the machine's IO needs"
+        )]
         pub(super) fn outcome(
             &mut self,
             root: &Path,
@@ -896,7 +1014,13 @@ mod net {
         ) -> Result<Result<Outcome, Untrusted>, CliError> {
             self.machine.want(at);
             let mut scope = Scope {
-                io: &mut self.io, root, cargo, env, units, index, failed: None,
+                io: &mut self.io,
+                root,
+                cargo,
+                env,
+                units,
+                index,
+                failed: None,
                 #[cfg(test)]
                 refused_registry: None,
             };
@@ -936,11 +1060,7 @@ mod net {
             Self { stalled_steps: 0, last_settled: machine.settled(), limit }
         }
 
-        pub(super) fn check(
-            &self,
-            machine: &Machine<'_>,
-            at: u32,
-        ) -> Result<(), CliError> {
+        pub(super) fn check(&self, machine: &Machine<'_>, at: u32) -> Result<(), CliError> {
             if self.stalled_steps >= self.limit {
                 let mut unit = String::new();
                 _ = core::fmt::Write::write_fmt(&mut unit, format_args!("{}", machine.unit(at)));
@@ -1019,7 +1139,13 @@ mod net {
                     self.untrusted = Some(Untrusted::NoNetwork);
                     return None;
                 }
-                self.agent = Some(ureq::Agent::config_builder().https_only(true).user_agent(USER_AGENT).build().into());
+                self.agent = Some(
+                    ureq::Agent::config_builder()
+                        .https_only(true)
+                        .user_agent(USER_AGENT)
+                        .build()
+                        .into(),
+                );
             }
             self.agent.clone()
         }
@@ -1072,8 +1198,12 @@ mod net {
         fn lookup(&mut self, key: &ContentId) -> bool {
             // By the plan's sorted index: a scan would hash every unit's key at each lookup.
             let (units, index) = (self.units, self.index);
-            let Some(at) = fetch_task::unit_of(index, Name::new(TaskKind::Fetch, *key)) else { return false };
-            let Some(unit) = units.get(usize::try_from(at).unwrap_or(usize::MAX)) else { return false };
+            let Some(at) = fetch_task::unit_of(index, Name::new(TaskKind::Fetch, *key)) else {
+                return false;
+            };
+            let Some(unit) = units.get(usize::try_from(at).unwrap_or(usize::MAX)) else {
+                return false;
+            };
             match held_record(self.root, unit) {
                 Ok(true) => return true,
                 Ok(false) => {}
@@ -1091,7 +1221,10 @@ mod net {
                 Ok(true) => true,
                 Ok(false) => {
                     let mut words = String::new();
-                    _ = core::fmt::Write::write_fmt(&mut words, format_args!("{}", &Tried { unit, tries: tries.as_slice() }));
+                    _ = core::fmt::Write::write_fmt(
+                        &mut words,
+                        format_args!("{}", &Tried { unit, tries: tries.as_slice() }),
+                    );
                     drop(tries);
                     self.io.tried.insert(at, words);
                     false
@@ -1110,7 +1243,9 @@ mod net {
             let path = record_path(key);
             match write_record(self.root, &path, record) {
                 Ok(_) => Ok(()),
-                Err(error) if matches!(error.raw_os_error(), Some(28) | Some(122)) => Err(StoreFailure::Full),
+                Err(error) if matches!(error.raw_os_error(), Some(28) | Some(122)) => {
+                    Err(StoreFailure::Full)
+                }
                 Err(error) => {
                     self.keep_first(CliError::Fs(error));
                     Err(StoreFailure::Io)
@@ -1118,17 +1253,31 @@ mod net {
             }
         }
 
-        fn send(&mut self, ask: Ask, method: Method, url: &str, headers: &[(&str, &str)], body: &[u8], most: u64, deadline_ns: u64) {
+        fn send(
+            &mut self,
+            ask: Ask,
+            method: Method,
+            url: &str,
+            headers: &[(&str, &str)],
+            body: &[u8],
+            most: u64,
+            deadline_ns: u64,
+        ) {
             #[cfg(test)]
             if self.env.lan_peer.unicast_target.is_some_and(|target| target.ip().is_loopback()) {
-                assert!(self.refused_registry.replace((ask, false)).is_none(), "single-crate loopback fixture");
+                assert!(
+                    self.refused_registry.replace((ask, false)).is_none(),
+                    "single-crate loopback fixture"
+                );
                 return;
             }
             let within = Duration::from_nanos(deadline_ns.saturating_sub(self.now()));
             let Some(agent) = self.io.agent() else { return };
             let url = url.to_owned();
-            let headers: std::vec::Vec<(std::string::String, std::string::String)> =
-                headers.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+            let headers: std::vec::Vec<(std::string::String, std::string::String)> = headers
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect();
             let body = body.to_vec();
             let (to, key) = (self.io.to.clone(), key_of(ask));
             std::thread::spawn(move || {
@@ -1140,7 +1289,14 @@ mod net {
             });
         }
 
-        fn git(&mut self, ask: Ask, repo: &str, commit: blaze_fetch::Oid, most: u64, _deadline_ns: u64) {
+        fn git(
+            &mut self,
+            ask: Ask,
+            repo: &str,
+            commit: blaze_fetch::Oid,
+            most: u64,
+            _deadline_ns: u64,
+        ) {
             #[cfg(test)]
             if !super::NETWORK.get() {
                 self.io.failed(ask, NetFailure::Refused);
@@ -1151,7 +1307,8 @@ mod net {
                 return;
             }
             let digest = <sha2::Sha256 as sha2::Digest>::digest(repo.as_bytes());
-            let name: std::string::String = digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect();
+            let name: std::string::String =
+                digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect();
             let cache = std::path::Path::new(&self.io.sources).join("git").join(name);
             let commit = commit.to_string();
             let (repo, to, key) = (repo.to_owned(), self.io.to.clone(), key_of(ask));
@@ -1175,7 +1332,9 @@ mod net {
             if self.io.untrusted.is_some() {
                 return Woke::Other;
             }
-            let wait = Duration::from_nanos(until_ns.map_or(STEP_MOST_NS, |at| at.saturating_sub(self.now())));
+            let wait = Duration::from_nanos(
+                until_ns.map_or(STEP_MOST_NS, |at| at.saturating_sub(self.now())),
+            );
             #[cfg(test)]
             let wait = match self.refused_registry {
                 Some((ask, true)) => {
@@ -1191,7 +1350,9 @@ mod net {
                     let (_, body) = self.io.last.insert((ask.unit, body));
                     Woke::Answer { ask, reply: Reply::Body { status, bytes: body.as_slice() } }
                 }
-                Ok(FetchEvent::Failed { key, failure }) => Woke::Answer { ask: ask_of(key), reply: Reply::Failed(failure) },
+                Ok(FetchEvent::Failed { key, failure }) => {
+                    Woke::Answer { ask: ask_of(key), reply: Reply::Failed(failure) }
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => Woke::Other,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     #[cfg(test)]
@@ -1299,14 +1460,24 @@ mod net {
         use std::io::Read as _;
         let answer = match method {
             Method::Get => {
-                let mut request = agent.get(url).config().timeout_global(Some(within)).http_status_as_error(false).build();
+                let mut request = agent
+                    .get(url)
+                    .config()
+                    .timeout_global(Some(within))
+                    .http_status_as_error(false)
+                    .build();
                 for (name, value) in headers {
                     request = request.header(name.as_str(), value.as_str());
                 }
                 request.call()
             }
             Method::Post => {
-                let mut request = agent.post(url).config().timeout_global(Some(within)).http_status_as_error(false).build();
+                let mut request = agent
+                    .post(url)
+                    .config()
+                    .timeout_global(Some(within))
+                    .http_status_as_error(false)
+                    .build();
                 for (name, value) in headers {
                     request = request.header(name.as_str(), value.as_str());
                 }
@@ -1316,12 +1487,12 @@ mod net {
         let mut answer = answer.map_err(|error| ureq_failure(&error))?;
         let status = answer.status().as_u16();
         let mut bytes = std::vec::Vec::new();
-        answer.body_mut().with_config().limit(most).reader().read_to_end(&mut bytes).map_err(|error| {
-            match error.get_ref().and_then(|inner| inner.downcast_ref::<ureq::Error>()) {
+        answer.body_mut().with_config().limit(most).reader().read_to_end(&mut bytes).map_err(
+            |error| match error.get_ref().and_then(|inner| inner.downcast_ref::<ureq::Error>()) {
                 Some(inner) => ureq_failure(inner),
                 None => NetFailure::Reset,
-            }
-        })?;
+            },
+        )?;
         Ok((status, bytes))
     }
 
@@ -1340,7 +1511,12 @@ mod net {
     /// The tar of `commit` of `repo` (`git archive`), fetched into the bare repository `cache`
     /// with the `git` CLI (depth 1, once: a commit already there is not fetched again). Its
     /// objects' ids are git's to check.
-    fn git_tar(cache: &std::path::Path, repo: &str, commit: &str, most: u64) -> Result<std::vec::Vec<u8>, NetFailure> {
+    fn git_tar(
+        cache: &std::path::Path,
+        repo: &str,
+        commit: &str,
+        most: u64,
+    ) -> Result<std::vec::Vec<u8>, NetFailure> {
         use std::io::Read as _;
         use std::process::{Command, Stdio};
         let quiet = |command: &mut Command| -> std::io::Result<std::process::ExitStatus> {
@@ -1348,16 +1524,30 @@ mod net {
         };
         if !cache.join("HEAD").exists() {
             std::fs::create_dir_all(cache).map_err(|_| NetFailure::Refused)?;
-            let made = quiet(Command::new("git").args(["init", "--bare", "-q"]).arg(cache)).map_err(|_| NetFailure::Refused)?;
+            let made = quiet(Command::new("git").args(["init", "--bare", "-q"]).arg(cache))
+                .map_err(|_| NetFailure::Refused)?;
             if !made.success() {
                 return Err(NetFailure::Refused);
             }
         }
         let wanted = format!("{commit}^{{commit}}");
-        let held = quiet(Command::new("git").arg("--git-dir").arg(cache).args(["cat-file", "-e", wanted.as_str()])).map_err(|_| NetFailure::Refused)?;
+        let held = quiet(Command::new("git").arg("--git-dir").arg(cache).args([
+            "cat-file",
+            "-e",
+            wanted.as_str(),
+        ]))
+        .map_err(|_| NetFailure::Refused)?;
         if !held.success() {
-            let fetched = quiet(Command::new("git").arg("--git-dir").arg(cache).args(["fetch", "--depth", "1", "--no-tags", "-q", repo, commit]))
-                .map_err(|_| NetFailure::Refused)?;
+            let fetched = quiet(Command::new("git").arg("--git-dir").arg(cache).args([
+                "fetch",
+                "--depth",
+                "1",
+                "--no-tags",
+                "-q",
+                repo,
+                commit,
+            ]))
+            .map_err(|_| NetFailure::Refused)?;
             if !fetched.success() {
                 return Err(NetFailure::Connect);
             }

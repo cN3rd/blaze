@@ -2,14 +2,15 @@
 //! reference evaluator where it models the operations, and read back from the function where
 //! it does not (memory intrinsics, atomics, flags, data).
 
-
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
 use blaze_lir::func::{BlockKind, Conv, Func, SlotKind};
 use blaze_lir::{Builder, Flags, Full, Op, Ordering, Ty, Value};
 use blaze_typeck::{AdtKind, IntTy, PNode, PTy, UintTy};
 
-use super::{Arg, Call, GenericArg, IntrinsicCx, IntrinsicError, Out, Site, TABLE, VaListAbi, Which, build};
+use super::{
+    Arg, Call, GenericArg, IntrinsicCx, IntrinsicError, Out, Site, TABLE, VaListAbi, Which, build,
+};
 use crate::layout::tests::{F, G, World};
 use crate::layout::{IntRepr, LayoutCx, Layouts, ReprAttrs};
 
@@ -28,7 +29,14 @@ impl Env {
     fn call(&mut self, b: &mut Builder<Full>, c: &Call<'_>) -> Result<Out, IntrinsicError> {
         let mut cx = LayoutCx { ground: &mut self.g.t, facts: &self.w };
         let needs_drop = |t: PTy| t.0 % 2 == 1;
-        let mut icx = IntrinsicCx { layouts: &mut self.ls, cx: &mut cx, needs_drop: &needs_drop, ub_checks: crate::UbChecks::Off, overflow_checks: crate::OverflowChecks::Off, va_list: self.va_list };
+        let mut icx = IntrinsicCx {
+            layouts: &mut self.ls,
+            cx: &mut cx,
+            needs_drop: &needs_drop,
+            ub_checks: crate::UbChecks::Off,
+            overflow_checks: crate::OverflowChecks::Off,
+            va_list: self.va_list,
+        };
         build(b, c, &mut icx)
     }
 
@@ -48,7 +56,11 @@ fn rejected(result: Result<Out, IntrinsicError>) -> IntrinsicError {
 }
 
 /// A C function of `params` returning `rets`, its body `body` over the parameters.
-fn func(params: &[Ty], rets: &[Ty], body: impl FnOnce(&mut Builder<Full>, &[Value]) -> Vec<Value>) -> Func {
+fn func(
+    params: &[Ty],
+    rets: &[Ty],
+    body: impl FnOnce(&mut Builder<Full>, &[Value]) -> Vec<Value>,
+) -> Func {
     let mut b = Builder::<Full>::new(64);
     let ps: Vec<Param> = params.iter().map(|&t| Param::of(t)).collect();
     let rs: Vec<Param> = rets.iter().map(|&t| Param::of(t)).collect();
@@ -130,7 +142,10 @@ fn the_table_is_sorted_whole_and_refuses_what_it_lacks() {
         Err(err) => err,
         Ok(which) => panic!("expected unknown intrinsic, got {which:?}"),
     };
-    assert_eq!(refused.to_string(), "intrinsic `simd_funnel_shl` is not in blaze's intrinsics table (crates/blaze-build/src/intrinsics.rs)");
+    assert_eq!(
+        refused.to_string(),
+        "intrinsic `simd_funnel_shl` is not in blaze's intrinsics table (crates/blaze-build/src/intrinsics.rs)"
+    );
 }
 
 /// Two-operand integer intrinsics, each case `(intrinsic, T, x, y, results)`, run.
@@ -163,10 +178,17 @@ fn arithmetic_and_bit_intrinsics_compute_their_quoted_meaning() {
         let mut env = Env::new();
         let tp = env.g.n(t);
         let ty = lir_of(t);
-        let amount_ty = if matches!(which, Which::RotateLeft | Which::RotateRight) { Ty::I32 } else { ty };
+        let amount_ty =
+            if matches!(which, Which::RotateLeft | Which::RotateRight) { Ty::I32 } else { ty };
         let rets: &[Ty] = if want.len() == 2 { &[ty, Ty::I8] } else { &[ty] };
         let f = func(&[ty, amount_ty], rets, |b, a| {
-            let c = Call { which, generics: &[GenericArg::Ty(tp)], args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1])], ret: tp, site: None };
+            let c = Call {
+                which,
+                generics: &[GenericArg::Ty(tp)],
+                args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1])],
+                ret: tp,
+                site: None,
+            };
             match env.built(b, &c) {
                 Out::Scalar(v) => vec![v],
                 Out::Pair(v, o) => vec![v, o],
@@ -199,7 +221,13 @@ fn counting_and_reversing_bits() {
         let ty = lir_of(t);
         let counts = matches!(which, Which::Ctpop | Which::Ctlz | Which::Cttz);
         let f = func(&[ty], &[if counts { Ty::I32 } else { ty }], |b, a| {
-            let c = Call { which, generics: &[GenericArg::Ty(tp)], args: &[Arg::Scalar(a[0])], ret: tp, site: None };
+            let c = Call {
+                which,
+                generics: &[GenericArg::Ty(tp)],
+                args: &[Arg::Scalar(a[0])],
+                ret: tp,
+                site: None,
+            };
             vec![scalar(env.built(b, &c))]
         });
         assert_eq!(eval(&f, &[x]), [want], "{which:?}::<{t:?}>({x:#x})");
@@ -229,7 +257,13 @@ fn unchecked_intrinsics_carry_their_promise() {
         let params: &[Ty] = if one { &[ty] } else { &[ty, ty] };
         let f = func(params, &[if one { Ty::I32 } else { ty }], |b, a| {
             let args: Vec<Arg> = a.iter().map(|&v| Arg::Scalar(v)).collect();
-            let c = Call { which, generics: &[GenericArg::Ty(tp), GenericArg::Ty(tp)], args: &args, ret: tp, site: None };
+            let c = Call {
+                which,
+                generics: &[GenericArg::Ty(tp), GenericArg::Ty(tp)],
+                args: &args,
+                ret: tp,
+                site: None,
+            };
             vec![scalar(env.built(b, &c))]
         });
         assert!(ops(&f).contains(&(op, flags)), "{which:?}: {:?}", ops(&f));
@@ -245,8 +279,18 @@ fn type_queries_are_the_layout() {
     let usize_ = env.g.n(USIZE);
     // "The size of a type in bytes." / "The minimum alignment of a type." / drop facts.
     let f = func(&[], &[Ty::I64, Ty::I64, Ty::I8, Ty::I8], |b, _| {
-        let mut q = |which, t| scalar(env.built(b, &Call { which, generics: &[GenericArg::Ty(t)], args: &[], ret: usize_, site: None }));
-        vec![q(Which::SizeOf, pair), q(Which::AlignOf, pair), q(Which::NeedsDrop, PTy(1)), q(Which::NeedsDrop, PTy(2))]
+        let mut q = |which, t| {
+            scalar(env.built(
+                b,
+                &Call { which, generics: &[GenericArg::Ty(t)], args: &[], ret: usize_, site: None },
+            ))
+        };
+        vec![
+            q(Which::SizeOf, pair),
+            q(Which::AlignOf, pair),
+            q(Which::NeedsDrop, PTy(1)),
+            q(Which::NeedsDrop, PTy(2)),
+        ]
     });
     assert_eq!(eval(&f, &[]), [8, 4, 1, 0]);
     // "The size of the referenced value in bytes.": a `&[u16]` of 5 is 10 bytes.
@@ -254,7 +298,18 @@ fn type_queries_are_the_layout() {
         let slot = b.slot(16, 3, SlotKind::Temp);
         let at = b.slot_addr(slot);
         b.store(Flags::NONE, a[0], at, 8, MemAttrs::aligned(3));
-        let mut q = |which| scalar(env.built(b, &Call { which, generics: &[GenericArg::Ty(slice)], args: &[Arg::Place(at)], ret: usize_, site: None }));
+        let mut q = |which| {
+            scalar(env.built(
+                b,
+                &Call {
+                    which,
+                    generics: &[GenericArg::Ty(slice)],
+                    args: &[Arg::Place(at)],
+                    ret: usize_,
+                    site: None,
+                },
+            ))
+        };
         vec![q(Which::SizeOfVal), q(Which::AlignOfVal)]
     });
     assert_eq!(eval(&f, &[5]), [10, 2]);
@@ -266,10 +321,9 @@ fn volatile_pieces_use_pointers_only_for_target_words() {
     use crate::layout::PtrBytes;
 
     // [u64; 2] needs two full eight-byte accesses even on B4.
-    for (target, wide, narrow) in [
-        (PtrBytes::B4, Ty::I64, Ty::PTR),
-        (PtrBytes::B8, Ty::PTR, Ty::I32),
-    ] {
+    for (target, wide, narrow) in
+        [(PtrBytes::B4, Ty::I64, Ty::PTR), (PtrBytes::B8, Ty::PTR, Ty::I32)]
+    {
         let pieces = super::Pieces::of(16, 3, target, false);
         assert_eq!(pieces.map(|p| p.ty), Some(wide));
         assert!(pieces.is_some_and(|p| p.offsets().eq([0, 8])));
@@ -294,7 +348,8 @@ fn volatile_pointer_pairs_require_target_alignment() {
 }
 
 #[test]
-fn volatile_copies_reject_a_packed_pointer_inside_an_aligned_struct() -> Result<(), crate::layout::LayoutError> {
+fn volatile_copies_reject_a_packed_pointer_inside_an_aligned_struct()
+-> Result<(), crate::layout::LayoutError> {
     let mut env = Env::new();
     let packed = ReprAttrs { c: true, packed: Some(0), ..ReprAttrs::RUST };
     let aligned = ReprAttrs { c: true, align: Some(3), ..ReprAttrs::RUST };
@@ -317,7 +372,13 @@ fn volatile_copies_reject_a_packed_pointer_inside_an_aligned_struct() -> Result<
         let ptr = Arg::Scalar(at);
         let generics = &[GenericArg::Ty(ty)];
         let load = Call { which: Which::VolatileLoad, generics, args: &[ptr], ret: ty, site: None };
-        let store = Call { which: Which::VolatileStore, generics, args: &[ptr, Arg::Place(at)], ret: unit, site: None };
+        let store = Call {
+            which: Which::VolatileStore,
+            generics,
+            args: &[ptr, Arg::Place(at)],
+            ret: unit,
+            site: None,
+        };
         for call in [load, store] {
             assert!(matches!(env.call(b, &call), Err(IntrinsicError::Unsupported { .. })));
         }
@@ -347,7 +408,13 @@ fn b4_volatile_copy_keeps_overaligned_pointers_separate() {
     let unaligned = Call { which: Which::UnalignedVolatileLoad, ..load };
     assert!(matches!(env.call(&mut b, &unaligned), Err(IntrinsicError::Unsupported { .. })));
     let Out::At(at) = env.built(&mut b, &load) else { panic!("missing aggregate temporary") };
-    let store = Call { which: Which::VolatileStore, generics, args: &[ptr, Arg::Place(at)], ret: unit, site: None };
+    let store = Call {
+        which: Which::VolatileStore,
+        generics,
+        args: &[ptr, Arg::Place(at)],
+        ret: unit,
+        site: None,
+    };
     let unaligned = Call { which: Which::UnalignedVolatileStore, ..store };
     assert!(matches!(env.call(&mut b, &unaligned), Err(IntrinsicError::Unsupported { .. })));
     assert!(matches!(env.built(&mut b, &store), Out::None));
@@ -355,17 +422,19 @@ fn b4_volatile_copy_keeps_overaligned_pointers_separate() {
     let Ok(f) = b.finish_checked() else { panic!("invalid B4 volatile copy LIR") };
     let view = f.view();
     for op in [Op::Load, Op::Store] {
-        let offsets = (0..view.len()).filter(|&i| view.op(i) == op && view.flags(i) == Flags::VOLATILE).map(|i| {
-            assert_eq!(view.mem_attrs(i).map_or(0, |m| m.align), 2);
-            let mut operands = view.operands(i);
-            if op == Op::Store {
-                assert_eq!(view.ty(operands.value()), Ty::PTR);
-            } else {
-                assert_eq!(view.tys.get(i).copied().map(Ty), Some(Ty::PTR));
-            }
-            let _address = operands.value();
-            operands.offset()
-        });
+        let offsets = (0..view.len())
+            .filter(|&i| view.op(i) == op && view.flags(i) == Flags::VOLATILE)
+            .map(|i| {
+                assert_eq!(view.mem_attrs(i).map_or(0, |m| m.align), 2);
+                let mut operands = view.operands(i);
+                if op == Op::Store {
+                    assert_eq!(view.ty(operands.value()), Ty::PTR);
+                } else {
+                    assert_eq!(view.tys.get(i).copied().map(Ty), Some(Ty::PTR));
+                }
+                let _address = operands.value();
+                operands.offset()
+            });
         assert!(offsets.eq([0, 4]));
     }
 }
@@ -428,7 +497,15 @@ fn values_ending_in_a_trait_object_measure_by_their_vtable() {
     let s_dyn = env.g.adt(s, &[dyn_tr]);
     let usize_ = env.g.n(USIZE);
     for (t, cases) in [
-        (s_dyn, [(4u128, 4u128, [16u128, 8u128]), (1, 1, [16, 8]), (24, 8, [40, 8]), (16, 16, [32, 16])]),
+        (
+            s_dyn,
+            [
+                (4u128, 4u128, [16u128, 8u128]),
+                (1, 1, [16, 8]),
+                (24, 8, [40, 8]),
+                (16, 16, [32, 16]),
+            ],
+        ),
         (dyn_tr, [(4, 4, [4, 4]), (1, 1, [1, 1]), (24, 8, [24, 8]), (16, 16, [16, 16])]),
     ] {
         let f = func(&[Ty::I64, Ty::I64], &[Ty::I64, Ty::I64], |b, a| {
@@ -440,7 +517,18 @@ fn values_ending_in_a_trait_object_measure_by_their_vtable() {
             let wide = b.slot_addr(wide_slot);
             b.store(Flags::NONE, vt, wide, 0, MemAttrs::aligned(3));
             b.store(Flags::NONE, vt, wide, 8, MemAttrs::aligned(3));
-            let mut q = |which| scalar(env.built(b, &Call { which, generics: &[GenericArg::Ty(t)], args: &[Arg::Place(wide)], ret: usize_, site: None }));
+            let mut q = |which| {
+                scalar(env.built(
+                    b,
+                    &Call {
+                        which,
+                        generics: &[GenericArg::Ty(t)],
+                        args: &[Arg::Place(wide)],
+                        ret: usize_,
+                        site: None,
+                    },
+                ))
+            };
             vec![q(Which::SizeOfVal), q(Which::AlignOfVal)]
         });
         for (vs, va, want) in cases {
@@ -462,18 +550,33 @@ fn values_ending_in_a_slice_round_once_from_the_tails_offset() {
     let s3 = env.w.strukt(1, &[F::Leaf(U64), F::Leaf(U8), F::P(0)], ReprAttrs::RUST);
     let s2 = env.w.strukt(1, &[F::Leaf(U8), F::P(0)], ReprAttrs::RUST);
     let (u8_, u16_, u32_) = (env.g.n(U8), env.g.n(U16), env.g.n(U32));
-    let (bytes, halves, words) = (env.g.n(PNode::Slice(u8_)), env.g.n(PNode::Slice(u16_)), env.g.n(PNode::Slice(u32_)));
+    let (bytes, halves, words) =
+        (env.g.n(PNode::Slice(u8_)), env.g.n(PNode::Slice(u16_)), env.g.n(PNode::Slice(u32_)));
     let p = env.g.adt(s3, &[bytes]);
     let q = env.g.adt(s2, &[words]);
     let usize_ = env.g.n(USIZE);
-    let cases: [(&str, PTy, &[(u128, u128)], u128); 3] =
-        [("P", p, &[(0, 16), (3, 16), (7, 16), (8, 24)], 8), ("Q", q, &[(2, 12)], 4), ("[u16]", halves, &[(5, 10)], 2)];
+    let cases: [(&str, PTy, &[(u128, u128)], u128); 3] = [
+        ("P", p, &[(0, 16), (3, 16), (7, 16), (8, 24)], 8),
+        ("Q", q, &[(2, 12)], 4),
+        ("[u16]", halves, &[(5, 10)], 2),
+    ];
     for (name, t, lens, align) in cases {
         let f = func(&[Ty::I64], &[Ty::I64, Ty::I64], |b, a| {
             let slot = b.slot(16, 3, SlotKind::Temp);
             let at = b.slot_addr(slot);
             b.store(Flags::NONE, a[0], at, 8, MemAttrs::aligned(3));
-            let mut ask = |which| scalar(env.built(b, &Call { which, generics: &[GenericArg::Ty(t)], args: &[Arg::Place(at)], ret: usize_, site: None }));
+            let mut ask = |which| {
+                scalar(env.built(
+                    b,
+                    &Call {
+                        which,
+                        generics: &[GenericArg::Ty(t)],
+                        args: &[Arg::Place(at)],
+                        ret: usize_,
+                        site: None,
+                    },
+                ))
+            };
             vec![ask(Which::SizeOfVal), ask(Which::AlignOfVal)]
         });
         for &(len, want) in lens {
@@ -497,16 +600,40 @@ fn reads_writes_offsets_and_transmutes_go_through_memory() {
         let base = b.slot_addr(slot);
         // "Calculates the offset from a pointer, potentially wrapping.": element 2, byte 8.
         // `arith_offset<T>(dst: *const T, offset: isize)`: its one generic is the element `u32`.
-        let c = Call { which: Which::ArithOffset, generics: &[GenericArg::Ty(u32_)], args: &[Arg::Scalar(base), Arg::Scalar(a[1])], ret: p, site: None };
+        let c = Call {
+            which: Which::ArithOffset,
+            generics: &[GenericArg::Ty(u32_)],
+            args: &[Arg::Scalar(base), Arg::Scalar(a[1])],
+            ret: p,
+            site: None,
+        };
         let at = scalar(env.built(b, &c));
-        let c = Call { which: Which::WriteViaMove, generics: &[GenericArg::Ty(u32_)], args: &[Arg::Scalar(at), Arg::Scalar(a[0])], ret: unit, site: None };
+        let c = Call {
+            which: Which::WriteViaMove,
+            generics: &[GenericArg::Ty(u32_)],
+            args: &[Arg::Scalar(at), Arg::Scalar(a[0])],
+            ret: unit,
+            site: None,
+        };
         assert_eq!(env.built(b, &c), Out::None);
-        let c = Call { which: Which::ReadViaCopy, generics: &[GenericArg::Ty(u32_)], args: &[Arg::Scalar(at)], ret: u32_, site: None };
+        let c = Call {
+            which: Which::ReadViaCopy,
+            generics: &[GenericArg::Ty(u32_)],
+            args: &[Arg::Scalar(at)],
+            ret: u32_,
+            site: None,
+        };
         let read = scalar(env.built(b, &c));
         // "Reinterprets the bits of a value of one type as another type.": [u8; 4] to u32.
         let eight = b.iconst(Ty::I64, 8);
         let byte8 = b.ptr_add(Flags::NONE, base, eight);
-        let c = Call { which: Which::Transmute, generics: &[GenericArg::Ty(arr), GenericArg::Ty(u32_)], args: &[Arg::Place(byte8)], ret: u32_, site: None };
+        let c = Call {
+            which: Which::Transmute,
+            generics: &[GenericArg::Ty(arr), GenericArg::Ty(u32_)],
+            args: &[Arg::Place(byte8)],
+            ret: u32_,
+            site: None,
+        };
         let bits = scalar(env.built(b, &c));
         vec![read, bits]
     });
@@ -514,9 +641,18 @@ fn reads_writes_offsets_and_transmutes_go_through_memory() {
     let mut b = Builder::<Full>::new(64);
     let u16_ = env.g.n(U16);
     let v = b.iconst(Ty::I32, 0);
-    let c = Call { which: Which::Transmute, generics: &[GenericArg::Ty(u32_), GenericArg::Ty(u16_)], args: &[Arg::Scalar(v)], ret: u16_, site: None };
+    let c = Call {
+        which: Which::Transmute,
+        generics: &[GenericArg::Ty(u32_), GenericArg::Ty(u16_)],
+        args: &[Arg::Scalar(v)],
+        ret: u16_,
+        site: None,
+    };
     let error = rejected(env.call(&mut b, &c));
-    assert_eq!(error.to_string(), "intrinsic `transmute`: a transmute between types of different sizes (rustc's E0512)");
+    assert_eq!(
+        error.to_string(),
+        "intrinsic `transmute`: a transmute between types of different sizes (rustc's E0512)"
+    );
 }
 
 #[test]
@@ -533,7 +669,9 @@ fn volatile_piece_width_matches_the_access_type() {
 
     for target in [PtrBytes::B4, PtrBytes::B8] {
         for align in 0..=3 {
-            let Some(piece) = super::Pieces::of(16, align, target, false) else { panic!("small aggregate") };
+            let Some(piece) = super::Pieces::of(16, align, target, false) else {
+                panic!("small aggregate")
+            };
             assert_eq!(u64::from(piece.ty.bits(target.bits())), piece.width * 8);
             assert_eq!(piece.width * piece.count, 16);
         }
@@ -551,7 +689,9 @@ fn pointer_float_transmutes_use_integer_addresses() {
             let call = Call {
                 which: Which::Transmute,
                 generics: &[GenericArg::Ty(from), GenericArg::Ty(to)],
-                args: &[Arg::Scalar(value)], ret: to, site: None,
+                args: &[Arg::Scalar(value)],
+                ret: to,
+                site: None,
             };
             value = scalar(env.built(b, &call));
         }
@@ -579,20 +719,41 @@ fn memory_and_pointer_intrinsics_build_their_operations() {
     ] {
         let set = matches!(which, Which::WriteBytes | Which::VolatileSetMemory);
         let f = func(&[Ty::PTR, if set { Ty::I8 } else { Ty::PTR }, Ty::I64], &[], |b, a| {
-            let c = Call { which, generics: &[GenericArg::Ty(u32_)], args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1]), Arg::Scalar(a[2])], ret: unit, site: None };
+            let c = Call {
+                which,
+                generics: &[GenericArg::Ty(u32_)],
+                args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1]), Arg::Scalar(a[2])],
+                ret: unit,
+                site: None,
+            };
             assert_eq!(env.built(b, &c), Out::None);
             vec![]
         });
         let ops = ops(&f);
-        assert!(ops.contains(&(Op::Mul, Flags::NONE)) && ops.contains(&(op, flags)), "{which:?}: {ops:?}");
+        assert!(
+            ops.contains(&(Op::Mul, Flags::NONE)) && ops.contains(&(op, flags)),
+            "{which:?}: {ops:?}"
+        );
     }
     let f = func(&[Ty::PTR, Ty::I64], &[Ty::PTR], |b, a| {
-        let c = Call { which: Which::Offset, generics: &[GenericArg::Ty(p), GenericArg::Ty(isize_)], args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1])], ret: p, site: None };
+        let c = Call {
+            which: Which::Offset,
+            generics: &[GenericArg::Ty(p), GenericArg::Ty(isize_)],
+            args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1])],
+            ret: p,
+            site: None,
+        };
         vec![scalar(env.built(b, &c))]
     });
     assert!(ops(&f).contains(&(Op::PtrAdd, Flags::INBOUNDS)));
     let f = func(&[Ty::PTR, Ty::PTR], &[Ty::I64], |b, a| {
-        let c = Call { which: Which::PtrOffsetFrom, generics: &[GenericArg::Ty(u32_)], args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1])], ret: isize_, site: None };
+        let c = Call {
+            which: Which::PtrOffsetFrom,
+            generics: &[GenericArg::Ty(u32_)],
+            args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1])],
+            ret: isize_,
+            site: None,
+        };
         vec![scalar(env.built(b, &c))]
     });
     assert!(ops(&f).contains(&(Op::Sdiv, Flags::EXACT)));
@@ -605,7 +766,12 @@ fn memory_and_pointer_intrinsics_build_their_operations() {
 fn discriminant_value_decodes_each_encoding() {
     let mut env = Env::new();
     let option = env.w.option();
-    let ordering = env.w.def(AdtKind::Enum, 0, &[&[], &[], &[]], ReprAttrs { int: Some(IntRepr::Signed(IntTy::I8)), ..ReprAttrs::RUST });
+    let ordering = env.w.def(
+        AdtKind::Enum,
+        0,
+        &[&[], &[], &[]],
+        ReprAttrs { int: Some(IntRepr::Signed(IntTy::I8)), ..ReprAttrs::RUST },
+    );
     env.w.def_mut(ordering).discrs = vec![Some(-1), Some(0), Some(1)];
     let strukt = env.w.strukt(0, &[F::Leaf(U32)], ReprAttrs::RUST);
     let bool_ = env.g.n(PNode::Bool);
@@ -627,7 +793,13 @@ fn discriminant_value_decodes_each_encoding() {
             let slot = b.slot(8, 3, SlotKind::Temp);
             let at = b.slot_addr(slot);
             b.store(Flags::NONE, a[0], at, 0, MemAttrs::aligned(0));
-            let c = Call { which: Which::DiscriminantValue, generics: &[GenericArg::Ty(t)], args: &[Arg::Scalar(at)], ret, site: None };
+            let c = Call {
+                which: Which::DiscriminantValue,
+                generics: &[GenericArg::Ty(t)],
+                args: &[Arg::Scalar(at)],
+                ret,
+                site: None,
+            };
             vec![scalar(env.built(b, &c))]
         });
         assert_eq!(eval(&f, &[byte]), [want], "{t:?} holding {byte}");
@@ -662,7 +834,13 @@ fn discriminant_value_compares_slot_pointers_with_null() {
                 b.null()
             };
             b.store(Flags::NONE, value, at, 0, MemAttrs::aligned(0));
-            let call = Call { which: Which::DiscriminantValue, generics: &[GenericArg::Ty(ty)], args: &[Arg::Scalar(at)], ret, site: None };
+            let call = Call {
+                which: Which::DiscriminantValue,
+                generics: &[GenericArg::Ty(ty)],
+                args: &[Arg::Scalar(at)],
+                ret,
+                site: None,
+            };
             let result = scalar(env.built(&mut b, &call));
             b.ret(&[result]);
             let Ok(f) = b.finish_checked() else { panic!("invalid pointer discriminant LIR") };
@@ -681,20 +859,62 @@ fn atomics_carry_their_orderings() {
     let seq = GenericArg::Const(4);
     let f = func(&[Ty::PTR, Ty::I64, Ty::I64], &[Ty::I64, Ty::I64, Ty::I8, Ty::I64], |b, a| {
         let (p, x, y) = (Arg::Scalar(a[0]), Arg::Scalar(a[1]), Arg::Scalar(a[2]));
-        let c = Call { which: Which::AtomicXadd, generics: &[GenericArg::Ty(u64_), GenericArg::Ty(u64_), seq], args: &[p, x], ret: u64_, site: None };
+        let c = Call {
+            which: Which::AtomicXadd,
+            generics: &[GenericArg::Ty(u64_), GenericArg::Ty(u64_), seq],
+            args: &[p, x],
+            ret: u64_,
+            site: None,
+        };
         let old = scalar(env.built(b, &c));
-        let c = Call { which: Which::AtomicUmax, generics: &[GenericArg::Ty(u64_), GenericArg::Const(0)], args: &[p, x], ret: u64_, site: None };
+        let c = Call {
+            which: Which::AtomicUmax,
+            generics: &[GenericArg::Ty(u64_), GenericArg::Const(0)],
+            args: &[p, x],
+            ret: u64_,
+            site: None,
+        };
         let max = scalar(env.built(b, &c));
         // AcqRel on success, Acquire on failure.
-        let c = Call { which: Which::AtomicCxchgWeak, generics: &[GenericArg::Ty(u64_), GenericArg::Const(3), GenericArg::Const(2)], args: &[p, x, y], ret: u64_, site: None };
+        let c = Call {
+            which: Which::AtomicCxchgWeak,
+            generics: &[GenericArg::Ty(u64_), GenericArg::Const(3), GenericArg::Const(2)],
+            args: &[p, x, y],
+            ret: u64_,
+            site: None,
+        };
         let Out::Pair(seen, done) = env.built(b, &c) else { panic!("a pair") };
-        let c = Call { which: Which::AtomicLoad, generics: &[GenericArg::Ty(u64_), GenericArg::Const(2), GenericArg::Const(1)], args: &[p], ret: u64_, site: None };
+        let c = Call {
+            which: Which::AtomicLoad,
+            generics: &[GenericArg::Ty(u64_), GenericArg::Const(2), GenericArg::Const(1)],
+            args: &[p],
+            ret: u64_,
+            site: None,
+        };
         let loaded = scalar(env.built(b, &c));
-        let c = Call { which: Which::AtomicStore, generics: &[GenericArg::Ty(u64_), GenericArg::Const(1), GenericArg::Const(0)], args: &[p, y], ret: unit, site: None };
+        let c = Call {
+            which: Which::AtomicStore,
+            generics: &[GenericArg::Ty(u64_), GenericArg::Const(1), GenericArg::Const(0)],
+            args: &[p, y],
+            ret: unit,
+            site: None,
+        };
         env.built(b, &c);
-        let c = Call { which: Which::AtomicFence, generics: &[GenericArg::Const(2)], args: &[], ret: unit, site: None };
+        let c = Call {
+            which: Which::AtomicFence,
+            generics: &[GenericArg::Const(2)],
+            args: &[],
+            ret: unit,
+            site: None,
+        };
         env.built(b, &c);
-        let c = Call { which: Which::AtomicSingleThreadFence, generics: &[seq], args: &[], ret: unit, site: None };
+        let c = Call {
+            which: Which::AtomicSingleThreadFence,
+            generics: &[seq],
+            args: &[],
+            ret: unit,
+            site: None,
+        };
         env.built(b, &c);
         vec![old, max, done, if seen == loaded { loaded } else { seen }]
     });
@@ -702,14 +922,23 @@ fn atomics_carry_their_orderings() {
     let mut seen = Vec::new();
     for i in 0..v.len() {
         let (op, flags) = (v.op(i), v.flags(i));
-        if matches!(op, Op::AtomicRmw | Op::AtomicLoad | Op::AtomicStore | Op::Fence | Op::Cmpxchg) {
-            seen.push((op, flags.ordering(), (op == Op::Cmpxchg).then(|| flags.failure()).flatten(), flags.without(Flags::NONE)));
+        if matches!(op, Op::AtomicRmw | Op::AtomicLoad | Op::AtomicStore | Op::Fence | Op::Cmpxchg)
+        {
+            seen.push((
+                op,
+                flags.ordering(),
+                (op == Op::Cmpxchg).then(|| flags.failure()).flatten(),
+                flags.without(Flags::NONE),
+            ));
         }
     }
     let ord = |o| Some(o);
     assert_eq!(seen[0].1, ord(Ordering::SeqCst));
     assert_eq!(seen[1].1, ord(Ordering::Relaxed));
-    assert_eq!((seen[2].0, seen[2].1, seen[2].2), (Op::Cmpxchg, ord(Ordering::AcqRel), ord(Ordering::Acquire)));
+    assert_eq!(
+        (seen[2].0, seen[2].1, seen[2].2),
+        (Op::Cmpxchg, ord(Ordering::AcqRel), ord(Ordering::Acquire))
+    );
     assert!(seen[2].3.contains(Flags::WEAK));
     assert_eq!((seen[3].0, seen[3].1), (Op::AtomicLoad, ord(Ordering::Acquire)));
     assert!(seen[3].3.contains(Flags::VOLATILE), "VOLATILE = true");
@@ -719,10 +948,28 @@ fn atomics_carry_their_orderings() {
     // Refused by name.
     let mut b = Builder::<Full>::new(64);
     let p = b.null();
-    let c = Call { which: Which::AtomicLoad, generics: &[GenericArg::Ty(u64_), GenericArg::Const(1), GenericArg::Const(0)], args: &[Arg::Scalar(p)], ret: u64_, site: None };
-    assert_eq!(rejected(env.call(&mut b, &c)).to_string(), "intrinsic `atomic_load`: an atomic load with a release ordering");
-    let c = Call { which: Which::AtomicFence, generics: &[GenericArg::Const(0)], args: &[], ret: unit, site: None };
-    assert_eq!(rejected(env.call(&mut b, &c)).to_string(), "intrinsic `atomic_fence`: a relaxed fence (core panics on one)");
+    let c = Call {
+        which: Which::AtomicLoad,
+        generics: &[GenericArg::Ty(u64_), GenericArg::Const(1), GenericArg::Const(0)],
+        args: &[Arg::Scalar(p)],
+        ret: u64_,
+        site: None,
+    };
+    assert_eq!(
+        rejected(env.call(&mut b, &c)).to_string(),
+        "intrinsic `atomic_load`: an atomic load with a release ordering"
+    );
+    let c = Call {
+        which: Which::AtomicFence,
+        generics: &[GenericArg::Const(0)],
+        args: &[],
+        ret: unit,
+        site: None,
+    };
+    assert_eq!(
+        rejected(env.call(&mut b, &c)).to_string(),
+        "intrinsic `atomic_fence`: a relaxed fence (core panics on one)"
+    );
 }
 
 /// "Gets a reference to a static `Location` indicating where it was called.": the site is
@@ -741,9 +988,16 @@ fn caller_location_is_a_row_of_source_positions() {
     let str_ = env.g.n(PNode::Str);
     let loc_ty = env.g.adt(loc, &[str_]);
     let r = env.g.r(loc_ty);
-    let site = crate::CallerSite { file: "src/main.rs", item: blaze_typeck::ItemKey(9), offset: 30 };
+    let site =
+        crate::CallerSite { file: "src/main.rs", item: blaze_typeck::ItemKey(9), offset: 30 };
     let f = func(&[], &[Ty::PTR], |b, _| {
-        let c = Call { which: Which::CallerLocation, generics: &[], args: &[], ret: r, site: Some((Site::Here(site), loc_ty)) };
+        let c = Call {
+            which: Which::CallerLocation,
+            generics: &[],
+            args: &[],
+            ret: r,
+            site: Some((Site::Here(site), loc_ty)),
+        };
         match env.call(b, &c) {
             Ok(Out::Scalar(at)) => vec![at],
             Ok(_) => panic!("a `Location`'s address is one pointer"),
@@ -763,11 +1017,22 @@ fn caller_location_is_a_row_of_source_positions() {
         Ok(value) => value,
         Err(err) => panic!("filename offset: {err:?}"),
     };
-    assert_eq!(&row[f_at + 8..f_at + 16], &11u64.to_le_bytes(), "the path's length after its address: {text}");
+    assert_eq!(
+        &row[f_at + 8..f_at + 16],
+        &11u64.to_le_bytes(),
+        "the path's length after its address: {text}"
+    );
     let positions = view.data_positions_of(DataId(1));
-    let fields: alloc::vec::Vec<_> = positions.iter().map(|p| (p.item_key(), p.site, blaze_lir::PositionField::from_word(p.field))).collect();
+    let fields: alloc::vec::Vec<_> = positions
+        .iter()
+        .map(|p| (p.item_key(), p.site, blaze_lir::PositionField::from_word(p.field)))
+        .collect();
     assert_eq!(fields.len(), 2, "{text}");
-    assert!(fields.contains(&(9, 30, Some(blaze_lir::PositionField::Line))) && fields.contains(&(9, 30, Some(blaze_lir::PositionField::Col))), "{text}");
+    assert!(
+        fields.contains(&(9, 30, Some(blaze_lir::PositionField::Line)))
+            && fields.contains(&(9, 30, Some(blaze_lir::PositionField::Col))),
+        "{text}"
+    );
     for p in positions {
         let at = match usize::try_from(p.offset) {
             Ok(value) => value,
@@ -779,8 +1044,17 @@ fn caller_location_is_a_row_of_source_positions() {
     let bad_ty = env.g.adt(bad, &[]);
     let bad_r = env.g.r(bad_ty);
     let mut b = Builder::<Full>::new(64);
-    let c = Call { which: Which::CallerLocation, generics: &[], args: &[], ret: bad_r, site: Some((Site::Here(site), bad_ty)) };
-    assert_eq!(rejected(env.call(&mut b, &c)).to_string(), "intrinsic `caller_location`: `Location` without its fields (filename, line, col)");
+    let c = Call {
+        which: Which::CallerLocation,
+        generics: &[],
+        args: &[],
+        ret: bad_r,
+        site: Some((Site::Here(site), bad_ty)),
+    };
+    assert_eq!(
+        rejected(env.call(&mut b, &c)).to_string(),
+        "intrinsic `caller_location`: `Location` without its fields (filename, line, col)"
+    );
 }
 
 #[test]
@@ -800,7 +1074,10 @@ fn caller_location_uses_target_words_and_preserves_long_paths() {
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
     let call = Call {
-        which: Which::CallerLocation, generics: &[], args: &[], ret,
+        which: Which::CallerLocation,
+        generics: &[],
+        args: &[],
+        ret,
         site: Some((Site::Here(site), loc_ty)),
     };
     let value = scalar(env.built(&mut b, &call));
@@ -839,7 +1116,13 @@ fn three_way_compare_orders_by_the_types_signedness() {
         let i8_ = env.g.n(I8);
         let ty = if t == PNode::Char { Ty::I32 } else { lir_of(t) };
         let f = func(&[ty, ty], &[Ty::I8], |b, a| {
-            let c = Call { which: Which::ThreeWayCompare, generics: &[GenericArg::Ty(tp)], args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1])], ret: i8_, site: None };
+            let c = Call {
+                which: Which::ThreeWayCompare,
+                generics: &[GenericArg::Ty(tp)],
+                args: &[Arg::Scalar(a[0]), Arg::Scalar(a[1])],
+                ret: i8_,
+                site: None,
+            };
             vec![scalar(env.built(b, &c))]
         });
         assert_eq!(eval(&f, &[x, y]), [want], "ThreeWayCompare::<{t:?}>({x:#x}, {y:#x})");
@@ -850,7 +1133,13 @@ fn three_way_compare_orders_by_the_types_signedness() {
     let i8_ = env.g.n(I8);
     let mut b = Builder::<Full>::new(64);
     let x = b.iconst(Ty::I8, 1);
-    let c = Call { which: Which::ThreeWayCompare, generics: &[GenericArg::Ty(bool_)], args: &[Arg::Scalar(x), Arg::Scalar(x)], ret: i8_, site: None };
+    let c = Call {
+        which: Which::ThreeWayCompare,
+        generics: &[GenericArg::Ty(bool_)],
+        args: &[Arg::Scalar(x), Arg::Scalar(x)],
+        ret: i8_,
+        site: None,
+    };
     assert_eq!(
         rejected(env.call(&mut b, &c)).to_string(),
         "intrinsic `three_way_compare`: `three_way_compare` of a type that is not an integer or `char`"
@@ -899,7 +1188,11 @@ fn slice_get_unchecked_projects_without_a_check() {
         Ok(out) => vec![scalar(out)],
         Err(err) => panic!("builds: {err:?}"),
     });
-    assert!(!ops(&f).iter().any(|&(op, _)| op == Op::PtrAdd), "a zero-sized element is at the data word: {:?}", ops(&f));
+    assert!(
+        !ops(&f).iter().any(|&(op, _)| op == Op::PtrAdd),
+        "a zero-sized element is at the data word: {:?}",
+        ops(&f)
+    );
     let mut b = Builder::<Full>::new(64);
     let i = b.iconst(Ty::I64, 0);
     assert_eq!(
@@ -929,7 +1222,11 @@ fn type_id_is_one_value_per_type() {
         Err(err) => panic!("a ground type: {err:?}"),
     };
     assert_eq!(h(&a, pair_a), h(&a, pair_a), "one type asked twice");
-    assert_eq!(h(&a, pair_a), h(&b, pair_b), "one type in two tables (an alias of it, another build)");
+    assert_eq!(
+        h(&a, pair_a),
+        h(&b, pair_b),
+        "one type in two tables (an alias of it, another build)"
+    );
     assert_eq!(h(&a, u8a), h(&b, u8b));
     let swapped = b.tuple(&[u32b, u8b]);
     let i8b = b.n(I8);
@@ -939,7 +1236,13 @@ fn type_id_is_one_value_per_type() {
     let all = [pair_b, swapped, u8b, i8b, u32b, rb, pb, arr2, arr3];
     for (i, &x) in all.iter().enumerate() {
         for &y in &all[i + 1..] {
-            assert_ne!(h(&b, x), h(&b, y), "{:?} and {:?} are two types", b.t.view().get(x), b.t.view().get(y));
+            assert_ne!(
+                h(&b, x),
+                h(&b, y),
+                "{:?} and {:?} are two types",
+                b.t.view().get(x),
+                b.t.view().get(y)
+            );
         }
     }
     println!("type_id::<(u8, u32)>() = {:#034x} in both tables; 9 types, 9 values", h(&a, pair_a));
@@ -960,7 +1263,13 @@ fn type_id_is_the_one_hash_at_run_time() {
             Err(err) => panic!("a ground type: {err:?}"),
         };
         let f = func(&[], &[Ty::I64, Ty::I64], |b, _| {
-            let c = Call { which: Which::TypeId, generics: &[GenericArg::Ty(t)], args: &[], ret: tid, site: None };
+            let c = Call {
+                which: Which::TypeId,
+                generics: &[GenericArg::Ty(t)],
+                args: &[],
+                ret: tid,
+                site: None,
+            };
             let Out::At(at) = env.built(b, &c) else { panic!("`TypeId` is returned in memory") };
             let lo = b.load(Ty::I64, Flags::NONE, at, 0, MemAttrs::aligned(3));
             let hi = b.load(Ty::I64, Flags::NONE, at, 8, MemAttrs::aligned(3));
@@ -970,8 +1279,17 @@ fn type_id_is_the_one_hash_at_run_time() {
         assert_eq!(got[0] | (got[1] << 64), want, "{t:?}");
     }
     let mut b = Builder::<Full>::new(64);
-    let c = Call { which: Which::TypeId, generics: &[GenericArg::Ty(u8_)], args: &[], ret: u64_, site: None };
-    assert_eq!(rejected(env.call(&mut b, &c)).to_string(), "intrinsic `type_id`: a result that is not `TypeId`'s 16 bytes");
+    let c = Call {
+        which: Which::TypeId,
+        generics: &[GenericArg::Ty(u8_)],
+        args: &[],
+        ret: u64_,
+        site: None,
+    };
+    assert_eq!(
+        rejected(env.call(&mut b, &c)).to_string(),
+        "intrinsic `type_id`: a result that is not `TypeId`'s 16 bytes"
+    );
 }
 
 /// `float_to_int_unchecked::<F, I>(x)`: truncation toward zero, `fptosi` or `fptoui` by `I`'s
@@ -982,7 +1300,8 @@ fn float_to_int_unchecked_truncates_toward_zero() {
     use blaze_typeck::FloatTy;
     let (f32_, f64_) = (PNode::Float(FloatTy::F32), PNode::Float(FloatTy::F64));
     let i16_ = PNode::Int(IntTy::I16);
-    let (i64_, i128_, u128_) = (PNode::Int(IntTy::I64), PNode::Int(IntTy::I128), PNode::Uint(UintTy::U128));
+    let (i64_, i128_, u128_) =
+        (PNode::Int(IntTy::I64), PNode::Int(IntTy::I128), PNode::Uint(UintTy::U128));
     let f = |x: f32| u128::from(x.to_bits());
     let d = |x: f64| u128::from(x.to_bits());
     let cases: &[(PNode, Ty, u128, PNode, Ty, u128)] = &[
@@ -1001,19 +1320,37 @@ fn float_to_int_unchecked_truncates_toward_zero() {
         let mut env = Env::new();
         let (fp, ip) = (env.g.n(fl), env.g.n(int));
         let func_ = func(&[fty], &[ity], |b, a| {
-            let c = Call { which: Which::FloatToIntUnchecked, generics: &[GenericArg::Ty(fp), GenericArg::Ty(ip)], args: &[Arg::Scalar(a[0])], ret: ip, site: None };
+            let c = Call {
+                which: Which::FloatToIntUnchecked,
+                generics: &[GenericArg::Ty(fp), GenericArg::Ty(ip)],
+                args: &[Arg::Scalar(a[0])],
+                ret: ip,
+                site: None,
+            };
             vec![scalar(env.built(b, &c))]
         });
         let signed = matches!(int, PNode::Int(_));
-        assert!(ops(&func_).contains(&(if signed { Op::FptoSi } else { Op::FptoUi }, Flags::NONE)), "{int:?}");
+        assert!(
+            ops(&func_).contains(&(if signed { Op::FptoSi } else { Op::FptoUi }, Flags::NONE)),
+            "{int:?}"
+        );
         assert_eq!(eval(&func_, &[x]), [want], "float_to_int_unchecked::<{fl:?}, {int:?}>({x:#x})");
     }
     // f16 and f128 build the same operation (blaze-lir's legalize makes them, not the evaluator).
-    for (fl, fty) in [(PNode::Float(FloatTy::F16), Ty::F16), (PNode::Float(FloatTy::F128), Ty::scalar(blaze_lir::Scalar::F128))] {
+    for (fl, fty) in [
+        (PNode::Float(FloatTy::F16), Ty::F16),
+        (PNode::Float(FloatTy::F128), Ty::scalar(blaze_lir::Scalar::F128)),
+    ] {
         let mut env = Env::new();
         let (fp, ip) = (env.g.n(fl), env.g.n(U64));
         let func_ = func(&[fty], &[Ty::I64], |b, a| {
-            let c = Call { which: Which::FloatToIntUnchecked, generics: &[GenericArg::Ty(fp), GenericArg::Ty(ip)], args: &[Arg::Scalar(a[0])], ret: ip, site: None };
+            let c = Call {
+                which: Which::FloatToIntUnchecked,
+                generics: &[GenericArg::Ty(fp), GenericArg::Ty(ip)],
+                args: &[Arg::Scalar(a[0])],
+                ret: ip,
+                site: None,
+            };
             vec![scalar(env.built(b, &c))]
         });
         assert!(ops(&func_).contains(&(Op::FptoUi, Flags::NONE)), "{fl:?}");
@@ -1023,8 +1360,17 @@ fn float_to_int_unchecked_truncates_toward_zero() {
     let (fp, ip) = (env.g.n(f32_), env.g.n(U8));
     let mut b = Builder::<Full>::new(64);
     let x = b.fconst(Ty::F32, 0);
-    let c = Call { which: Which::FloatToIntUnchecked, generics: &[GenericArg::Ty(ip), GenericArg::Ty(fp)], args: &[Arg::Scalar(x)], ret: fp, site: None };
-    assert_eq!(rejected(env.call(&mut b, &c)).to_string(), "intrinsic `float_to_int_unchecked`: a first type argument that is not a float");
+    let c = Call {
+        which: Which::FloatToIntUnchecked,
+        generics: &[GenericArg::Ty(ip), GenericArg::Ty(fp)],
+        args: &[Arg::Scalar(x)],
+        ret: fp,
+        site: None,
+    };
+    assert_eq!(
+        rejected(env.call(&mut b, &c)).to_string(),
+        "intrinsic `float_to_int_unchecked`: a first type argument that is not a float"
+    );
 }
 
 #[test]
@@ -1182,7 +1528,13 @@ fn structural_record_reflection_intrinsics_lower_to_constants() {
         (t_union, 0),
         (u32_, 0),
     ] {
-        let c = Call { which: Which::BlazeFieldCount, generics: &[GenericArg::Ty(ty)], args: &[], ret: usize_, site: None };
+        let c = Call {
+            which: Which::BlazeFieldCount,
+            generics: &[GenericArg::Ty(ty)],
+            args: &[],
+            ret: usize_,
+            site: None,
+        };
         assert_eq!(eval_one(&mut env, &c, Ty::I64), want, "blaze_field_count({ty:?})");
     }
     // Missing ADT propagates `LayoutError` with `Refusal::NoAdt` so lazy front ends load and retry.
@@ -1198,7 +1550,13 @@ fn structural_record_reflection_intrinsics_lower_to_constants() {
             overflow_checks: crate::OverflowChecks::Off,
             va_list: VaListAbi::Ptr,
         };
-        let c = Call { which: Which::BlazeFieldCount, generics: &[GenericArg::Ty(t_missing_adt)], args: &[], ret: usize_, site: None };
+        let c = Call {
+            which: Which::BlazeFieldCount,
+            generics: &[GenericArg::Ty(t_missing_adt)],
+            args: &[],
+            ret: usize_,
+            site: None,
+        };
         assert!(matches!(
             build(&mut b, &c, &mut icx),
             Err(IntrinsicError::Layout(crate::layout::LayoutError { why: crate::layout::Refusal::NoAdt(k), .. })) if k == ItemKey(0xdead_beef)
@@ -1319,7 +1677,13 @@ fn structural_record_reflection_intrinsics_lower_to_constants() {
         (t_pair_struct, 0),
         (t_enum, 0),
     ] {
-        let c = Call { which: Which::BlazeRecordSchemaId, generics: &[GenericArg::Ty(ty)], args: &[], ret: u64_, site: None };
+        let c = Call {
+            which: Which::BlazeRecordSchemaId,
+            generics: &[GenericArg::Ty(ty)],
+            args: &[],
+            ret: u64_,
+            site: None,
+        };
         assert_eq!(eval_one(&mut env, &c, Ty::I64), want, "blaze_record_schema_id({ty:?})");
     }
 }
@@ -1385,7 +1749,13 @@ fn va_arg_reads_a_sysv64_va_list_across_registers_and_overflow() {
         b.store(Flags::NONE, area, va, 16, MemAttrs::aligned(3));
         let mut out = Vec::new();
         for t in [i64_, i64_, i64_, f64_, f64_, i64_] {
-            let call = Call { which: Which::VaArg, generics: &[GenericArg::Ty(t)], args: &[Arg::Scalar(va)], ret: t, site: None };
+            let call = Call {
+                which: Which::VaArg,
+                generics: &[GenericArg::Ty(t)],
+                args: &[Arg::Scalar(va)],
+                ret: t,
+                site: None,
+            };
             let v = match env.call(b, &call) {
                 Ok(out) => scalar(out),
                 Err(err) => panic!("va_arg builds for SysV64: {err:?}"),
@@ -1400,14 +1770,14 @@ fn va_arg_reads_a_sysv64_va_list_across_registers_and_overflow() {
     assert_eq!(
         eval(&f, &[]),
         [
-            104,                    // gp_offset 32: GPR slot 4
-            105,                    // gp_offset 40: GPR slot 5
-            900,                    // gp_offset 48: exhausted, overflow word 0
-            bits(7.5),              // fp_offset 160: XMM slot 7
-            901,                    // fp_offset 176: exhausted, overflow word 1
-            902,                    // overflow word 2
-            48,                     // gp_offset stays exhausted
-            176,                    // fp_offset stays exhausted
+            104,       // gp_offset 32: GPR slot 4
+            105,       // gp_offset 40: GPR slot 5
+            900,       // gp_offset 48: exhausted, overflow word 0
+            bits(7.5), // fp_offset 160: XMM slot 7
+            901,       // fp_offset 176: exhausted, overflow word 1
+            902,       // overflow word 2
+            48,        // gp_offset stays exhausted
+            176,       // fp_offset stays exhausted
         ]
     );
 }

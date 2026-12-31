@@ -106,15 +106,18 @@ pub(super) fn matches_host_target(target: &str) -> bool {
             };
             let mut level = 0_i32;
             let mut result = Some(!any);
-            for arg in body.split(|ch| {
-                match ch {
-                    '(' => level = level.saturating_add(1),
-                    ')' => level = level.saturating_sub(1),
-                    ',' => return level == 0,
-                    _ => {}
-                }
-                false
-            }).filter(|arg| !arg.trim().is_empty()) {
+            for arg in body
+                .split(|ch| {
+                    match ch {
+                        '(' => level = level.saturating_add(1),
+                        ')' => level = level.saturating_sub(1),
+                        ',' => return level == 0,
+                        _ => {}
+                    }
+                    false
+                })
+                .filter(|arg| !arg.trim().is_empty())
+            {
                 match evaluate(arg, depth) {
                     Some(value) if value == any => return Some(value),
                     None => result = None,
@@ -167,7 +170,11 @@ pub(super) fn matches_host_target(target: &str) -> bool {
     let Some(first) = fields.next() else { return true };
     // Vendor-less triples include arm-linux-androideabi and x86_64-linux-gnu.
     let platform = match fields.next() {
-        Some(abi) if abi.starts_with("gnu") || abi.starts_with("musl") || abi.starts_with("uclibc") => first,
+        Some(abi)
+            if abi.starts_with("gnu") || abi.starts_with("musl") || abi.starts_with("uclibc") =>
+        {
+            first
+        }
         Some(platform) => platform,
         None => first,
     };
@@ -182,9 +189,13 @@ pub(super) fn matches_host_target(target: &str) -> bool {
 #[test]
 fn explicit_target_architecture_matches_host() {
     for (prefix, arch) in [
-        ("i386", "x86"), ("i586", "x86"), ("i686", "x86"),
-        ("amd64", "x86_64"), ("x86_64", "x86_64"),
-        ("arm64", "aarch64"), ("aarch64", "aarch64"),
+        ("i386", "x86"),
+        ("i586", "x86"),
+        ("i686", "x86"),
+        ("amd64", "x86_64"),
+        ("x86_64", "x86_64"),
+        ("arm64", "aarch64"),
+        ("aarch64", "aarch64"),
     ] {
         assert_eq!(
             matches_host_target(&format!("{prefix}-unknown-{}", std::env::consts::OS)),
@@ -231,7 +242,8 @@ impl DepGraph {
         let mut edges: Vec<(String, String)> = Vec::new();
         for (id, node) in &mut self.nodes {
             let mut dedup = BTreeSet::new();
-            node.deps.retain(|dep| dep != id && valid_ids.contains(dep) && dedup.insert(dep.clone()));
+            node.deps
+                .retain(|dep| dep != id && valid_ids.contains(dep) && dedup.insert(dep.clone()));
             for dep in &node.deps {
                 edges.push((dep.clone(), id.clone()));
             }
@@ -255,7 +267,9 @@ impl DepGraph {
                 let Some(node) = self.nodes.get(id) else { continue };
                 if exiting {
                     visiting.remove(id);
-                    let depth = node.deps.iter()
+                    let depth = node
+                        .deps
+                        .iter()
                         .filter_map(|dep| self.depths.get(dep))
                         .max()
                         .map_or(0, |depth| depth.saturating_add(1));
@@ -299,13 +313,18 @@ impl DepGraph {
             let mut deps = Vec::new();
             let version = if spec.project.is_none()
                 && super::ledger::check_host_env_prefilter(
-                    &spec.name, std::env::consts::OS, std::env::consts::ARCH,
-                ).is_none()
+                    &spec.name,
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                )
+                .is_none()
             {
                 match index.get(&spec.name) {
                     Ok(versions) => versions.into_iter().find(|v| v.vers == spec.version),
                     Err(e) => {
-                        super::write_stderr(&format!("corpus: missing dependency metadata for {id}: {e}\n"));
+                        super::write_stderr(&format!(
+                            "corpus: missing dependency metadata for {id}: {e}\n"
+                        ));
                         None
                     }
                 }
@@ -387,9 +406,11 @@ pub(crate) fn attribute_failure_root_dep(
     }
     let mut lines = cleaned.lines().map(str::trim).filter(|line| !line.is_empty());
     let primary = lines.find(|line| {
-        line.starts_with("error:") || line.starts_with("error[")
+        line.starts_with("error:")
+            || line.starts_with("error[")
             || line.starts_with("error compiling dependency ")
-            || line.starts_with("in dependency ") || line.starts_with("dep:")
+            || line.starts_with("in dependency ")
+            || line.starts_with("dep:")
             || *line == first.trim()
     });
     if let Some(line) = primary {
@@ -399,28 +420,30 @@ pub(crate) fn attribute_failure_root_dep(
                 evidence.push(span);
             }
         }
-    } else if let Some(span) = cleaned.trim_start().lines().next().filter(|l| l.starts_with("-->")) {
+    } else if let Some(span) = cleaned.trim_start().lines().next().filter(|l| l.starts_with("-->"))
+    {
         evidence.push(span);
     }
 
     let mut matched = None;
     for line in evidence {
-        let explicit = ["error compiling dependency `", "in dependency `"].into_iter()
+        let explicit = ["error compiling dependency `", "in dependency `"]
+            .into_iter()
             .find_map(|prefix| line.split_once(prefix)?.1.split_once('`').map(|(name, _)| name))
             .or_else(|| {
-                line.split_whitespace().find_map(|word| {
-                    word.trim_matches('`').strip_prefix("dep:")
-                })
+                line.split_whitespace().find_map(|word| word.trim_matches('`').strip_prefix("dep:"))
             });
         for &id in &candidates {
             let (name, version) = id.rsplit_once('@').unwrap_or((id, ""));
             let release = format!("{name}-{version}");
-            let in_path = !version.is_empty() && line.split_whitespace().any(|word| {
-                let path = word.trim_start_matches(['`', '"', '(']);
-                path.split_once('/').is_some()
-                    && path.split('/').any(|dir| dir == release)
-            });
-            if in_path || explicit == Some(name) || explicit == Some(id)
+            let in_path = !version.is_empty()
+                && line.split_whitespace().any(|word| {
+                    let path = word.trim_start_matches(['`', '"', '(']);
+                    path.split_once('/').is_some() && path.split('/').any(|dir| dir == release)
+                });
+            if in_path
+                || explicit == Some(name)
+                || explicit == Some(id)
                 || explicit == Some(release.as_str())
             {
                 if matched.is_some_and(|previous| previous != id) {
@@ -463,8 +486,9 @@ fn resolve_cause<'a>(
     let next = |key: &str| {
         let failure = failures.get(key)?;
         let parent = failure.root_failing_crate.as_deref()?;
-        (failure.can_block_build() && failures.get(parent).is_none_or(DirectFailure::can_block_build))
-            .then_some(parent)
+        (failure.can_block_build()
+            && failures.get(parent).is_none_or(DirectFailure::can_block_build))
+        .then_some(parent)
     };
     let mut cause = failures.get(id);
     while let Some(parent) = next(id) {
@@ -500,11 +524,16 @@ fn normalized_cause(raw: &str) -> String {
     let mut identifier = false;
     for token in cleaned.split_whitespace() {
         let word = token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-');
-        let transient = word.starts_with("item-") || word.starts_with("0x")
+        let transient = word.starts_with("item-")
+            || word.starts_with("0x")
             || (word.len() >= 8 && word.bytes().all(|b| b.is_ascii_hexdigit()))
             || word.bytes().all(|b| b.is_ascii_digit())
-            || token.contains("::") || token.contains('/') || token.contains(".rs:")
-            || token.contains("<path>") || token.contains("<hash>") || token.contains("<hex>");
+            || token.contains("::")
+            || token.contains('/')
+            || token.contains(".rs:")
+            || token.contains("<path>")
+            || token.contains("<hash>")
+            || token.contains("<hex>");
         if identifier {
             words.push("<id>");
         } else if !transient {
@@ -517,16 +546,21 @@ fn normalized_cause(raw: &str) -> String {
 
 fn unsupported_op(text: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
-    for marker in ["direct fast isel does not support", "unsupportedop", "unsupported lir op", "unsupported "] {
+    for marker in
+        ["direct fast isel does not support", "unsupportedop", "unsupported lir op", "unsupported "]
+    {
         if let Some((_, tail)) = lower.split_once(marker) {
             if tail.trim_start().starts_with("<id>") {
                 continue;
             }
-            let op = tail.trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
-                .strip_prefix("op:").unwrap_or(tail)
+            let op = tail
+                .trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
+                .strip_prefix("op:")
+                .unwrap_or(tail)
                 .trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
                 .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                .next().unwrap_or("");
+                .next()
+                .unwrap_or("");
             if !op.is_empty() {
                 return Some(format!("unsupportedop:{op}"));
             }
@@ -549,14 +583,12 @@ pub(crate) fn root_cluster_id(
     root_dep: Option<&str>,
 ) -> String {
     let phase = kind.slowest_phase();
-    let panic_site = if let FailKind::IcePanic { panic_site, .. } = kind {
-        panic_site.as_str()
-    } else {
-        ""
-    };
+    let panic_site =
+        if let FailKind::IcePanic { panic_site, .. } = kind { panic_site.as_str() } else { "" };
     // Normalization replaces backticked operation names with <id>. Read
     // the original diagnostic before consulting signatures or generic sites.
-    let site = phase.map(sanitize_tag)
+    let site = phase
+        .map(sanitize_tag)
         .or_else(|| [diagnostics, signature, panic_site].into_iter().find_map(unsupported_op))
         .or_else(|| [signature, panic_site, diagnostics].into_iter().find_map(compiler_site));
     let cause = match kind {
@@ -564,14 +596,24 @@ pub(crate) fn root_cluster_id(
         FailKind::IcePanic { message_template, .. } => {
             format!("{}:{}", kind.tag(), normalized_cause(message_template))
         }
-        FailKind::CompileError { code: None, .. } | FailKind::TestFail { .. }
-        | FailKind::ScopeRefusal { .. } | FailKind::FetchError { .. } if site.is_none() => {
+        FailKind::CompileError { code: None, .. }
+        | FailKind::TestFail { .. }
+        | FailKind::ScopeRefusal { .. }
+        | FailKind::FetchError { .. }
+            if site.is_none() =>
+        {
             format!("{}:{}", kind.tag(), normalized_cause(signature))
         }
-        FailKind::None | FailKind::SkippedPlatform | FailKind::UpstreamEnvFail { .. }
-        | FailKind::BlockedBy { .. } | FailKind::PerfAnomaly { .. }
-        | FailKind::RssAnomaly { .. } | FailKind::Timeout { .. } | FailKind::StallHang { .. }
-        | FailKind::CompileError { code: None, .. } | FailKind::TestFail { .. }
+        FailKind::None
+        | FailKind::SkippedPlatform
+        | FailKind::UpstreamEnvFail { .. }
+        | FailKind::BlockedBy { .. }
+        | FailKind::PerfAnomaly { .. }
+        | FailKind::RssAnomaly { .. }
+        | FailKind::Timeout { .. }
+        | FailKind::StallHang { .. }
+        | FailKind::CompileError { code: None, .. }
+        | FailKind::TestFail { .. }
         | FailKind::ScopeRefusal { .. }
         | FailKind::FetchError { .. } => kind.tag().to_owned(),
     };
@@ -581,8 +623,13 @@ pub(crate) fn root_cluster_id(
         compiler_site_or_op: site.unwrap_or_else(|| "unknown".to_owned()),
         root_failing_crate: root_dep.map_or_else(|| "self".to_owned(), |id| format!("dep:{id}")),
     };
-    let input = format!("{}|{}|{}|{}", key.layer.as_str(), key.error_code_or_panic,
-        key.compiler_site_or_op, key.root_failing_crate);
+    let input = format!(
+        "{}|{}|{}|{}",
+        key.layer.as_str(),
+        key.error_code_or_panic,
+        key.compiler_site_or_op,
+        key.root_failing_crate
+    );
     let mut hasher = fnv::FnvHasher::default();
     hasher.write(input.as_bytes());
     let digest = hasher.finish();
@@ -597,7 +644,11 @@ fn raw_isel_operation_survives_signature_normalization() {
     let kind = FailKind::CompileError { code: None, message_template: String::new() };
     let cluster = |raw: &str| {
         root_cluster_id(
-            CompilerLayer::L4JitLower, &kind, &super::normalize_error_text(raw), raw, None,
+            CompilerLayer::L4JitLower,
+            &kind,
+            &super::normalize_error_text(raw),
+            raw,
+            None,
         )
     };
     let wide = "direct fast isel does not support `iconst_wide` at v42: unsupported type";
@@ -615,7 +666,12 @@ pub(crate) fn compute_cluster_id(
 ) -> String {
     let kind = super::Kind::from_target(fail_layer);
     let layer = super::ledger::classify_compiler_layer(
-        None, kind, super::Status::CompileErr, fail_kind, "", normalized_signature,
+        None,
+        kind,
+        super::Status::CompileErr,
+        fail_kind,
+        "",
+        normalized_signature,
     );
     root_cluster_id(layer, fail_kind, normalized_signature, "", None)
 }
@@ -710,7 +766,13 @@ impl<P: SchedulerPolicy> TopoScheduler<P> {
         selected_ids: &[String],
         prior_passed: &BTreeSet<String>,
     ) -> TopoScheduler<P> {
-        Self::new_with_order(graph, selected_ids, prior_passed, ScheduleOrder::Curriculum, BTreeMap::new())
+        Self::new_with_order(
+            graph,
+            selected_ids,
+            prior_passed,
+            ScheduleOrder::Curriculum,
+            BTreeMap::new(),
+        )
     }
 
     pub(crate) fn new_with_order(
@@ -735,7 +797,8 @@ impl<P: SchedulerPolicy> TopoScheduler<P> {
             let key = (usize::MAX, order.key(graph.dep_depth(id), &meta));
             keys.insert(id.clone(), key);
             let unsatisfied = node.map_or(0, |n| {
-                n.deps.iter()
+                n.deps
+                    .iter()
                     .filter(|dep| selected.contains(*dep) && !prior_passed.contains(*dep))
                     .count()
             });
@@ -800,8 +863,10 @@ impl<P: SchedulerPolicy> TopoScheduler<P> {
     /// the second pass sees prerequisite components before their consumers.
     fn source_component_candidate(&self) -> Option<String> {
         let unresolved = |id: &str| {
-            self.selected.contains(id) && !self.passed.contains(id)
-                && !self.direct_failures.contains_key(id) && !self.blocked.contains_key(id)
+            self.selected.contains(id)
+                && !self.passed.contains(id)
+                && !self.direct_failures.contains_key(id)
+                && !self.blocked.contains_key(id)
         };
         let mut seen: BTreeSet<&String> = BTreeSet::new();
         let mut postorder = Vec::new();
@@ -815,8 +880,13 @@ impl<P: SchedulerPolicy> TopoScheduler<P> {
                     postorder.push(id);
                 } else if seen.insert(id) {
                     stack.push((id, true));
-                    stack.extend(self.graph.rdeps_of(id).iter()
-                        .filter(|dep| unresolved(dep)).map(|dep| (dep, false)));
+                    stack.extend(
+                        self.graph
+                            .rdeps_of(id)
+                            .iter()
+                            .filter(|dep| unresolved(dep))
+                            .map(|dep| (dep, false)),
+                    );
                 }
             }
         }
@@ -1013,8 +1083,10 @@ impl<P: SchedulerPolicy> TopoScheduler<P> {
         }
         for (id, failure) in &mut self.direct_failures {
             if let Some(parent) = &failure.root_failing_crate
-                && (self.nonblocking.contains(id) || self.nonblocking.contains(parent)
-                    || self.passed.contains(parent) || self.blocked.contains_key(parent))
+                && (self.nonblocking.contains(id)
+                    || self.nonblocking.contains(parent)
+                    || self.passed.contains(parent)
+                    || self.blocked.contains_key(parent))
             {
                 failure.root_failing_crate = None;
                 if let Some(original) = self.self_clusters.remove(id) {
@@ -1036,10 +1108,16 @@ impl<P: SchedulerPolicy> TopoScheduler<P> {
         failures: &'a BTreeMap<String, DirectFailure>,
         id: &str,
     ) -> Option<(&'a str, &'a DirectFailure)> {
-        blockers.get(id)?.iter().filter_map(|candidate| {
-            let (root, cause) = resolve_cause(candidate, failures);
-            Some((root, cause?))
-        }).min_by_key(|(root, cause)| (*root, &cause.cluster_id, cause.fail_layer, &cause.crate_id))
+        blockers
+            .get(id)?
+            .iter()
+            .filter_map(|candidate| {
+                let (root, cause) = resolve_cause(candidate, failures);
+                Some((root, cause?))
+            })
+            .min_by_key(|(root, cause)| {
+                (*root, &cause.cluster_id, cause.fail_layer, &cause.crate_id)
+            })
     }
 
     pub(crate) fn blocking_failure(&self, id: &str) -> Option<&DirectFailure> {
@@ -1053,8 +1131,11 @@ impl<P: SchedulerPolicy> TopoScheduler<P> {
             prior_passed_skipped: self.prior_passed_skipped,
             executed: self.executed_count,
             passed: selected_passed,
-            direct_failed: self.direct_failures.values()
-                .filter(|failure| failure.root_failing_crate.is_none()).count(),
+            direct_failed: self
+                .direct_failures
+                .values()
+                .filter(|failure| failure.root_failing_crate.is_none())
+                .count(),
             blocked_short_circuited: self.blocked.len(),
         }
     }
@@ -1072,7 +1153,11 @@ fn cycle_break_respects_external_dependencies_before_download_rank() {
     graph.add_crate("b".to_owned(), 1, vec!["a".to_owned()]);
     graph.finalize();
     let mut scheduler = TopoScheduler::<ShippedSchedulerPolicy>::new_with_order(
-        graph, &ids, &BTreeSet::new(), ScheduleOrder::Downloads, BTreeMap::new(),
+        graph,
+        &ids,
+        &BTreeSet::new(),
+        ScheduleOrder::Downloads,
+        BTreeMap::new(),
     );
     for expected in ["a", "b", "c", "d", "app"] {
         assert_eq!(scheduler.next_ready().as_deref(), Some(expected));
@@ -1107,36 +1192,53 @@ fn unrelated_dependency_failures_cannot_own_a_compiler_cascade() {
     for kind in [
         FailKind::TestFail { message_template: "assertion".to_owned() },
         FailKind::PerfAnomaly {
-            slowest_phase: "check".to_owned(), ms_per_kloc: 10, fuel_exhausted: false,
+            slowest_phase: "check".to_owned(),
+            ms_per_kloc: 10,
+            fuel_exhausted: false,
         },
         FailKind::RssAnomaly {
-            slowest_phase: "check".to_owned(), rss_mb_per_kloc: 10, peak_rss_kb: 100,
+            slowest_phase: "check".to_owned(),
+            rss_mb_per_kloc: 10,
+            peak_rss_kb: 100,
         },
     ] {
-        let mut sched = TopoScheduler::<ShippedSchedulerPolicy>::new(
-            graph.clone(), &ids, &BTreeSet::new(),
-        );
+        let mut sched =
+            TopoScheduler::<ShippedSchedulerPolicy>::new(graph.clone(), &ids, &BTreeSet::new());
         sched.mark_failed_nonblocking(DirectFailure {
             blocked_dependents: false,
             ..failure("dep", kind)
         });
         assert_eq!(
-            attribute_failure_root_dep("client", "in dependency `dep`", "", &graph, sched.direct_failures()),
+            attribute_failure_root_dep(
+                "client",
+                "in dependency `dep`",
+                "",
+                &graph,
+                sched.direct_failures()
+            ),
             CascadeAttribution::DirectRoot,
         );
-        let mut client = failure("client", FailKind::CompileError {
-            code: None, message_template: "type mismatch".to_owned(),
-        });
+        let mut client = failure(
+            "client",
+            FailKind::CompileError { code: None, message_template: "type mismatch".to_owned() },
+        );
         sched.record_self_cluster("client", "original");
         client.root_failing_crate = Some("dep".to_owned());
         sched.mark_failed(failure("data", FailKind::FetchError { reason: "offline".to_owned() }));
         sched.mark_failed(client);
         sched.reconcile_blockers();
         assert_eq!(sched.blocking_failure("app").map(|f| f.crate_id.as_str()), Some("client"));
-        assert_eq!(sched.blocked_entries().get("app").map(|b| b.blocked_by.as_str()), Some("client"));
-        let clusters = rank_clusters(sched.direct_failures(), sched.blocked_entries(), &BTreeMap::new());
+        assert_eq!(
+            sched.blocked_entries().get("app").map(|b| b.blocked_by.as_str()),
+            Some("client")
+        );
+        let clusters =
+            rank_clusters(sched.direct_failures(), sched.blocked_entries(), &BTreeMap::new());
         assert_eq!(clusters.len(), 2);
-        assert_eq!(clusters.first().map(|c| (c.cluster_id.as_str(), c.blast_radius)), Some(("original", 2)));
+        assert_eq!(
+            clusters.first().map(|c| (c.cluster_id.as_str(), c.blast_radius)),
+            Some(("original", 2))
+        );
     }
 }
 
@@ -1167,7 +1269,11 @@ pub(crate) struct BlastRadiusCluster {
 
 impl BlastRadiusCluster {
     pub(crate) fn refresh_verify_cmd(
-        &mut self, blaze: &str, offline: bool, has_lib: bool, hermetic_tests: bool,
+        &mut self,
+        blaze: &str,
+        offline: bool,
+        has_lib: bool,
+        hermetic_tests: bool,
     ) {
         let exe = shell_arg(blaze);
         self.verify_cmd = if let Some(path) = &self.repro_path {
@@ -1184,8 +1290,11 @@ impl BlastRadiusCluster {
             }
             cmd
         } else {
-            format!("{exe} run -q -p scripts --bin corpus -- --only {} --blaze {exe} --full-sweep --no-shrink --target-layer {}",
-                shell_arg(&self.smallest_crate), self.fail_layer.short_tag())
+            format!(
+                "{exe} run -q -p scripts --bin corpus -- --only {} --blaze {exe} --full-sweep --no-shrink --target-layer {}",
+                shell_arg(&self.smallest_crate),
+                self.fail_layer.short_tag()
+            )
         };
     }
 }
@@ -1232,17 +1341,27 @@ pub(crate) fn rank_clusters(
         // A cascade-only cluster still needs a runnable example when its failing
         // dependency is out of scope for this iteration.
         let direct_available = acc.failures.iter().any(|(f, id)| f.crate_id == *id);
-        let candidates = acc.failures.iter().copied()
+        let candidates = acc
+            .failures
+            .iter()
+            .copied()
             .filter_map(|(f, id)| (!direct_available || f.crate_id == id).then_some(f));
-        let Some(example) = candidates.clone().min_by_key(|f| (
-            f.loc == 0, f.loc, f.elapsed_ms, f.crate_id.len(), f.crate_id.as_str(),
-        )) else { continue };
-        let Some(fastest) = candidates.min_by_key(|f| (
-            f.elapsed_ms, f.loc == 0, f.loc, f.crate_id.len(), f.crate_id.as_str(),
-        )) else { continue };
-        let root_dep = acc.failures.iter()
+        let Some(example) = candidates.clone().min_by_key(|f| {
+            (f.loc == 0, f.loc, f.elapsed_ms, f.crate_id.len(), f.crate_id.as_str())
+        }) else {
+            continue;
+        };
+        let Some(fastest) = candidates.min_by_key(|f| {
+            (f.elapsed_ms, f.loc == 0, f.loc, f.crate_id.len(), f.crate_id.as_str())
+        }) else {
+            continue;
+        };
+        let root_dep = acc
+            .failures
+            .iter()
             .filter_map(|(failure, id)| (failure.crate_id != *id).then_some(*id))
-            .min().map(str::to_owned);
+            .min()
+            .map(str::to_owned);
         let mut direct = BTreeSet::new();
         let mut cascade = BTreeSet::new();
         for (f, id) in acc.failures {

@@ -24,17 +24,20 @@
 //!
 //! Self-contained `#![no_core]`: needs no toolchain.
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, TokenOrigin, Transparency, lex};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, TokenOrigin,
+    Transparency, lex,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};
 use blaze_ladder::front2::program::Front2Program;
-use std::string::String;
-use std::vec::Vec as CapVec;
 use blaze_scope::graph::Sysroot;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use blaze_scope::task::Serial;
 use blaze_surface::{Edition, ItemDetail};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
+use std::string::String;
+use std::vec::Vec as CapVec;
 
 const USER: &str = "#![feature(no_core, lang_items)]
 #![no_core]
@@ -241,14 +244,12 @@ impl SourceTexts<'static> for TransparentEditionRunner {
     ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let (edition, text) = match (def.site().krate, call.kind, def.proc_name()) {
-            (k, ProcKind::FnLike, Some("async_try_ident")) if k == RUNNER_2015 => (
-                Edition::E2015,
-                "{ let async: u32 = 7; let try: u32 = async; try }",
-            ),
-            (k, ProcKind::FnLike, Some("async_try_ident")) if k == RUNNER_2024 => (
-                Edition::E2024,
-                "{ let async: u32 = 7; let try: u32 = async; try }",
-            ),
+            (k, ProcKind::FnLike, Some("async_try_ident")) if k == RUNNER_2015 => {
+                (Edition::E2015, "{ let async: u32 = 7; let try: u32 = async; try }")
+            }
+            (k, ProcKind::FnLike, Some("async_try_ident")) if k == RUNNER_2024 => {
+                (Edition::E2024, "{ let async: u32 = 7; let try: u32 = async; try }")
+            }
             (k, ProcKind::Derive, Some("Subcommand")) if k == RUNNER_2021 => (
                 Edition::E2021,
                 "impl Cmd { pub fn update_2021(&mut self) -> u32 { match self { Self::Check(ref mut arg) => *arg } } }",
@@ -257,10 +258,9 @@ impl SourceTexts<'static> for TransparentEditionRunner {
                 Edition::E2021,
                 "impl NestedCmd2021 { pub fn nested_update_2021(&mut self) -> u32 { match self { Self::Check(ref mut arg) => *arg } } }",
             ),
-            (k, ProcKind::FnLike, Some("match_ref_mut")) if k == RUNNER_2021 => (
-                Edition::E2021,
-                "match x { Cmd::Check(ref mut arg) => *arg }",
-            ),
+            (k, ProcKind::FnLike, Some("match_ref_mut")) if k == RUNNER_2021 => {
+                (Edition::E2021, "match x { Cmd::Check(ref mut arg) => *arg }")
+            }
             (k, ProcKind::Derive, Some("Subcommand")) if k == RUNNER_2024 => (
                 Edition::E2024,
                 "impl Cmd { pub fn update_2024(&mut self) -> u32 { match self { Self::Check(ref mut arg) => *arg } } }",
@@ -269,19 +269,24 @@ impl SourceTexts<'static> for TransparentEditionRunner {
                 Edition::E2024,
                 "impl NestedCmd2024 { pub fn nested_update_2024(&mut self) -> u32 { match self { Self::Check(ref mut arg) => *arg } } }",
             ),
-            (k, ProcKind::FnLike, Some("match_ref_mut")) if k == RUNNER_2024 => (
-                Edition::E2024,
-                "match x { Cmd::Check(ref mut arg) => *arg }",
-            ),
-            (_, ProcKind::Derive | ProcKind::Attr | ProcKind::FnLike, Some(_) | None) => return Err(refused),
+            (k, ProcKind::FnLike, Some("match_ref_mut")) if k == RUNNER_2024 => {
+                (Edition::E2024, "match x { Cmd::Check(ref mut arg) => *arg }")
+            }
+            (_, ProcKind::Derive | ProcKind::Attr | ProcKind::FnLike, Some(_) | None) => {
+                return Err(refused);
+            }
         };
         let tokens = lex(text, edition).map_err(|_| refused)?;
         let mut produced = crate::proc_macro_fixture::produced(tokens, Transparency::Transparent);
         // `match_ref_mut!($x)` forwards the input token `x` with its input span (like `quote!(match #input { ... })`),
         // so calling it from inside a `macro_rules!` preserves the caller's hygiene for `x` after #2840.
         if def.proc_name() == Some("match_ref_mut") {
-            if let Some(in_idx) = call.input.tokens().iter().position(|t| call.input.text_of(t) == "x") {
-                if let Some(out_idx) = (0..produced.tokens.len()).find(|&i| produced.tokens.text_at(i) == "x") {
+            if let Some(in_idx) =
+                call.input.tokens().iter().position(|t| call.input.text_of(t) == "x")
+            {
+                if let Some(out_idx) =
+                    (0..produced.tokens.len()).find(|&i| produced.tokens.text_at(i) == "x")
+                {
                     if let Ok(in_u32) = u32::try_from(in_idx) {
                         produced.origins[out_idx] = TokenOrigin::Input(in_u32);
                     }
@@ -304,7 +309,10 @@ fn crate_input(
 ) -> CrateInput<'static> {
     CrateInput {
         name,
-        key: CrateItemKey(ContentId::of("front2 transparent mark edition test crate", name.as_bytes())),
+        key: CrateItemKey(ContentId::of(
+            "front2 transparent mark edition test crate",
+            name.as_bytes(),
+        )),
         edition,
         implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(prelude_ed), proc_macro },
         root,
@@ -324,7 +332,11 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
             continue;
         }
         let at = crate::must_ok(usize::try_from(item.range.start), "source offset");
-        if item.name.is_some_and(|r| &text[at + crate::must_ok(usize::try_from(r.start), "source offset")..at + crate::must_ok(usize::try_from(r.end), "source offset")] == name) {
+        if item.name.is_some_and(|r| {
+            &text[at + crate::must_ok(usize::try_from(r.start), "source offset")
+                ..at + crate::must_ok(usize::try_from(r.end), "source offset")]
+                == name
+        }) {
             return key;
         }
     }
@@ -333,21 +345,63 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
 
 #[test]
 fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [
         crate_input(
             "user",
             "/user/lib.rs",
             Edition::E2024,
             edition::Edition::Edition2024,
-            &[("macros_2021", 1), ("macros_2024", 2), ("rules_2024", 3), ("rules_2021", 4), ("macros_2015", 5)],
+            &[
+                ("macros_2021", 1),
+                ("macros_2024", 2),
+                ("rules_2024", 3),
+                ("rules_2021", 4),
+                ("macros_2015", 5),
+            ],
             false,
         ),
-        crate_input("macros_2021", "/macros_2021/lib.rs", Edition::E2021, edition::Edition::Edition2021, &[], true),
-        crate_input("macros_2024", "/macros_2024/lib.rs", Edition::E2024, edition::Edition::Edition2024, &[], true),
-        crate_input("rules_2024", "/rules_2024/lib.rs", Edition::E2024, edition::Edition::Edition2024, &[("macros_2021", 1)], false),
-        crate_input("rules_2021", "/rules_2021/lib.rs", Edition::E2021, edition::Edition::Edition2021, &[("macros_2024", 2)], false),
-        crate_input("macros_2015", "/macros_2015/lib.rs", Edition::E2015, edition::Edition::Edition2015, &[], true),
+        crate_input(
+            "macros_2021",
+            "/macros_2021/lib.rs",
+            Edition::E2021,
+            edition::Edition::Edition2021,
+            &[],
+            true,
+        ),
+        crate_input(
+            "macros_2024",
+            "/macros_2024/lib.rs",
+            Edition::E2024,
+            edition::Edition::Edition2024,
+            &[],
+            true,
+        ),
+        crate_input(
+            "rules_2024",
+            "/rules_2024/lib.rs",
+            Edition::E2024,
+            edition::Edition::Edition2024,
+            &[("macros_2021", 1)],
+            false,
+        ),
+        crate_input(
+            "rules_2021",
+            "/rules_2021/lib.rs",
+            Edition::E2021,
+            edition::Edition::Edition2021,
+            &[("macros_2024", 2)],
+            false,
+        ),
+        crate_input(
+            "macros_2015",
+            "/macros_2015/lib.rs",
+            Edition::E2015,
+            edition::Edition::Edition2015,
+            &[],
+            true,
+        ),
     ];
     let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, scope_storage)
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -360,7 +414,7 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
     // fired) while preserving `macro_rules!` local hygiene (`helper: u32`).
     let diagnostics = |left_out: &[(Box<str>, blaze_ladder::front2::program::LeftOut)]| {
         let mut rows = CapVec::new();
-        { 
+        {
             for (f, row) in left_out {
                 rows.push(std::fmt::format(format_args!("{f}: {}", row.class)));
             }
@@ -368,10 +422,20 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
         rows
     };
     let mut left_out = Vec::new();
-    let _ok = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, "main_ok")], &mut left_out, Some(sources))
-        .unwrap_or_else(|e| panic!("edition-2021 transparent proc-macros must succeed: {e}"));
+    let _ok = Front2Program::survey_from(
+        &names,
+        &frame,
+        &[],
+        &[fn_named(&names, "main_ok")],
+        &mut left_out,
+        Some(sources),
+    )
+    .unwrap_or_else(|e| panic!("edition-2021 transparent proc-macros must succeed: {e}"));
     let ok_rows = diagnostics(&left_out);
-    assert!(ok_rows.is_empty(), "edition-2021 transparent proc-macros (direct + nested in E2024 rules) must have 0 errors: {ok_rows:?}");
+    assert!(
+        ok_rows.is_empty(),
+        "edition-2021 transparent proc-macros (direct + nested in E2024 rules) must have 0 errors: {ok_rows:?}"
+    );
 
     // Negative controls: edition-2024 transparent derive, edition-2024 transparent body proc-macro,
     // nested edition-2024 transparent derive + body proc-macro inside edition-2021 `macro_rules!`,
@@ -384,9 +448,18 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
         ("main_direct_2024", "direct_2024"),
     ] {
         left_out.clear();
-        let res = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, root_name)], &mut left_out, Some(sources));
+        let res = Front2Program::survey_from(
+            &names,
+            &frame,
+            &[],
+            &[fn_named(&names, root_name)],
+            &mut left_out,
+            Some(sources),
+        );
         let rows = diagnostics(&left_out);
-        let err_text = res.as_ref().err()
+        let err_text = res
+            .as_ref()
+            .err()
             .map(|e| std::fmt::format(format_args!("{e}")))
             .unwrap_or_else(|| String::new());
         assert!(
@@ -398,7 +471,14 @@ fn transparent_proc_macro_preserves_defining_edition_for_binding_modifiers() {
     // Negative control for E2015 vs E2024 keyword parsing: `async`/`try` emitted by an E2024
     // transparent proc-macro must be rejected as keywords (failing to parse as identifiers).
     left_out.clear();
-    let res = Front2Program::survey_from(&names, &frame, &[], &[fn_named(&names, "main_body_2024_async_ident")], &mut left_out, Some(sources));
+    let res = Front2Program::survey_from(
+        &names,
+        &frame,
+        &[],
+        &[fn_named(&names, "main_body_2024_async_ident")],
+        &mut left_out,
+        Some(sources),
+    );
     let rows = diagnostics(&left_out);
     assert!(
         rows.iter().any(|r| r.contains("body_2024_async_ident")) || res.is_err(),

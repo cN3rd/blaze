@@ -1,9 +1,9 @@
-
 mod tests {
     use blaze_surface::PathKind;
 
     use blaze_zir::body_paths::{
-        InputMark, UseBinding, WrittenPath, call_path, input_mark, item_name, macro_rules_parts, use_bindings,
+        InputMark, UseBinding, WrittenPath, call_path, input_mark, item_name, macro_rules_parts,
+        use_bindings,
     };
     use blaze_zir::nested::{NestedKind, scan};
 
@@ -24,11 +24,13 @@ mod tests {
     #[test]
     fn a_block_use_binds_its_names() {
         check_bindings(
-            "use dep::emits_impl as format;", NestedKind::Use,
+            "use dep::emits_impl as format;",
+            NestedKind::Use,
             &[(PathKind::Plain, &["dep", "emits_impl"], Some("format"))],
         );
         check_bindings(
-            "pub(crate) use ::a::{self, b::c as d, e::*};", NestedKind::Use,
+            "pub(crate) use ::a::{self, b::c as d, e::*};",
+            NestedKind::Use,
             &[
                 (PathKind::Abs, &["a"], Some("a")),
                 (PathKind::Abs, &["a", "b", "c"], Some("d")),
@@ -36,11 +38,13 @@ mod tests {
             ],
         );
         check_bindings(
-            "use super::super::m;", NestedKind::Use,
+            "use super::super::m;",
+            NestedKind::Use,
             &[(PathKind::Super(2), &["m"], Some("m"))],
         );
         check_bindings(
-            "extern crate serde as _serde;", NestedKind::ExternCrate,
+            "extern crate serde as _serde;",
+            NestedKind::ExternCrate,
             &[(PathKind::Abs, &["serde"], Some("_serde"))],
         );
         assert!(!use_bindings("use a::b c;", NestedKind::Use, &mut |_| {}));
@@ -51,7 +55,7 @@ mod tests {
     #[test]
     fn a_call_s_path_and_input() -> Result<(), &'static str> {
         let text = "fn f() { #[cfg(x)] a::m!(1); n!(g!(2) + 3); p!(impl X for Y {}); q!(h!(4)); r!(x.union(y)); }";
-        let nested = {  scan(text) };
+        let nested = { scan(text) };
         let calls = &nested.calls;
         let (path, inert) = call_path(text, &calls[0]).ok_or("missing path for a::m!")?;
         assert_eq!((path.kind, path.segments()), (PathKind::Plain, &["a", "m"][..]));
@@ -63,11 +67,7 @@ mod tests {
             matches!(input_mark(text, &calls[3], safe), Some(InputMark::Call(_))),
             "h! is not proven"
         );
-        assert_eq!(
-            input_mark(text, &calls[4], safe),
-            None,
-            "a method named union is no item"
-        );
+        assert_eq!(input_mark(text, &calls[4], safe), None, "a method named union is no item");
         Ok(())
     }
 

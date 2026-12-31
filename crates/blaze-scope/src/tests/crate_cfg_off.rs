@@ -38,18 +38,25 @@ pub fn f() { missing::m!(); }
 mod inner { use gone_inner::x; }
 ";
 
-static TEXTS: Texts = Texts(&[&[("/off/lib.rs", OFF)], &[("/on/lib.rs", ON)], &[("/plain/lib.rs", PLAIN)]]);
+static TEXTS: Texts =
+    Texts(&[&[("/off/lib.rs", OFF)], &[("/on/lib.rs", ON)], &[("/plain/lib.rs", PLAIN)]]);
 
 /// Each crate's unresolved paths' first segments, sorted, and how many modules it has.
 fn said(at: usize) -> (Vec<&'static str>, usize) {
-    let crates = [input("off", "/off/lib.rs", &[]), input("on", "/on/lib.rs", &[]), input("plain", "/plain/lib.rs", &[])];
+    let crates = [
+        input("off", "/off/lib.rs", &[]),
+        input("on", "/on/lib.rs", &[]),
+        input("plain", "/plain/lib.rs", &[]),
+    ];
     let names = resolved(&crates, &TEXTS);
     let c = names.krate(at);
     let mut firsts: Vec<&'static str> = Vec::new();
     for r in c.done.values() {
         for error in r.scope.errors.iter() {
             match error {
-                ScopeError::Import { path, .. } | ScopeError::Macro { path, .. } => firsts.push(path.segments.first().copied().unwrap_or("")),
+                ScopeError::Import { path, .. } | ScopeError::Macro { path, .. } => {
+                    firsts.push(path.segments.first().copied().unwrap_or(""))
+                }
                 _ => {}
             }
         }
@@ -67,10 +74,16 @@ fn said(at: usize) -> (Vec<&'static str>, usize) {
 fn a_false_crate_level_cfg_leaves_an_empty_crate_with_no_error() {
     let (off, off_modules) = said(0);
     assert!(off.is_empty(), "a crate under a false `#![cfg]` named {off:?}");
-    assert!(off_modules <= 1, "the crate is its root at most, nothing under it: {off_modules} resolved");
+    assert!(
+        off_modules <= 1,
+        "the crate is its root at most, nothing under it: {off_modules} resolved"
+    );
     let (on, on_modules) = said(1);
     assert_eq!(on, ["gone_inner", "missing", "shuttle"], "TWIN: a true `#![cfg]` keeps the crate");
-    assert!(on_modules > off_modules, "TWIN: `inner` (and the body's block) resolved: {on_modules}");
+    assert!(
+        on_modules > off_modules,
+        "TWIN: `inner` (and the body's block) resolved: {on_modules}"
+    );
     let (plain, plain_modules) = said(2);
     assert_eq!((plain, plain_modules), (on, on_modules), "CONTROL: no `#![cfg]` is the twin");
     std::println!("CRATE CFG OFF: an empty crate, no error");

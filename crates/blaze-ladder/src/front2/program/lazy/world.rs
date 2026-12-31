@@ -2,14 +2,14 @@
 
 use core::borrow::Borrow;
 
-use blaze_build::compiled_world::{WorldFormatError,
-    AdtRow, CalleeRefRow, CheckedBodyRow, CompiledWorldBuf, CompiledWorldView, ConstRow,
-    FnEmitView, OpaqueRow, OutlineRow, TableView, WorldAdtId, WorldConstId,
-    WorldFnId, WorldItemId, WorldOpaqueId,
-};
 use blaze_build::compiled_world::wire::Wire;
-use std::sync::Arc;
+use blaze_build::compiled_world::{
+    AdtRow, CalleeRefRow, CheckedBodyRow, CompiledWorldBuf, CompiledWorldView, ConstRow,
+    FnEmitView, OpaqueRow, OutlineRow, TableView, WorldAdtId, WorldConstId, WorldFnId,
+    WorldFormatError, WorldItemId, WorldOpaqueId,
+};
 use blaze_typeck::ItemKey;
+use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 pub enum WorldImage<'w> {
@@ -96,7 +96,6 @@ pub struct SharedWorld<'w> {
 
 impl<'w> SharedWorld<'w> {
     pub fn new(image: WorldImage<'w>) -> Self {
-
         // TableView derives its row count from the validated byte slice and row width.
         let count = image.read(|v| v.checked_bodies().len(), |v| v.checked_bodies().len());
         let mut decoded = Vec::new();
@@ -174,7 +173,12 @@ impl<'w> WorldBridge<'w> {
             |v| (v.checked_body(id), v.fn_callee_refs(), v.checked_bodies()),
             |v| (v.checked_body(id), v.fn_callee_refs(), v.checked_bodies()),
         );
-        self.image.edges(columns, |b| (b.callee_start, b.callee_len), |r| r.target_fn, |row| row.fn_item)
+        self.image.edges(
+            columns,
+            |b| (b.callee_start, b.callee_len),
+            |r| r.target_fn,
+            |row| row.fn_item,
+        )
     }
 
     pub(crate) fn opaques(&self, id: WorldFnId) -> OpaqueEdges<'w> {
@@ -203,7 +207,6 @@ impl<'w> WorldBridge<'w> {
     }
 
     fn new(image: &WorldImage<'w>) -> Self {
-
         Self { image: *image, index: Index::Local(index_in(*image)) }
     }
 
@@ -261,9 +264,10 @@ impl<'w> WorldBridge<'w> {
         self.image.read(|v| v.checked_bytes(id), |v| v.checked_bytes(id))
     }
 
-    pub(super) fn checked(&self, key: ItemKey)
-        -> Option<(WorldFnId, Result<blaze_typeck::Checked<'static>, super::typed::TypedGap>)>
-    {
+    pub(super) fn checked(
+        &self,
+        key: ItemKey,
+    ) -> Option<(WorldFnId, Result<blaze_typeck::Checked<'static>, super::typed::TypedGap>)> {
         let id = self.fn_id(key)?;
         let bytes = self.image.read(|v| v.checked_bytes(id), |v| v.checked_bytes(id))?;
         if bytes.is_empty() {
@@ -271,7 +275,9 @@ impl<'w> WorldBridge<'w> {
         }
         let result = match &self.index {
             Index::Local(_) => blaze_typeck::checked_record::decode(bytes),
-            Index::Shared(tables) => tables.decoded.get(usize::try_from(id.0).ok()?)?.copy(|| bytes),
+            Index::Shared(tables) => {
+                tables.decoded.get(usize::try_from(id.0).ok()?)?.copy(|| bytes)
+            }
         };
         Some((id, result.map_err(|why| super::typed::TypedGap::Record { key, why })))
     }
@@ -289,15 +295,20 @@ impl<'w> WorldBridge<'w> {
     #[cfg(test)]
     pub(crate) fn const_bytes(&self, key: ItemKey) -> Option<&'w [u8]> {
         let id = self.rows(key)?.constant;
-        if id == u32::MAX { return None; }
+        if id == u32::MAX {
+            return None;
+        }
         self.image.read(|v| v.const_bytes(WorldConstId(id)), |v| v.const_bytes(WorldConstId(id)))
     }
 
     #[cfg(test)]
     pub(crate) fn opaque_bytes(&self, key: ItemKey) -> Option<&'w [u8]> {
         let id = self.rows(key)?.opaque;
-        if id == u32::MAX { return None; }
-        self.image.read(|v| v.opaque_bytes(WorldOpaqueId(id)), |v| v.opaque_bytes(WorldOpaqueId(id)))
+        if id == u32::MAX {
+            return None;
+        }
+        self.image
+            .read(|v| v.opaque_bytes(WorldOpaqueId(id)), |v| v.opaque_bytes(WorldOpaqueId(id)))
     }
 }
 
@@ -348,7 +359,11 @@ fn sparse_function_ids_resolve_before_air_and_after_framing() -> Result<(), Worl
 
     let mut builder = CompiledWorldBuilder::new();
     for item_key in [11, 22, 33, 44, 55] {
-        builder.push_outline(OutlineRow { item_key, parent_item: u32::MAX, ..Default::default() })?;
+        builder.push_outline(OutlineRow {
+            item_key,
+            parent_item: u32::MAX,
+            ..Default::default()
+        })?;
     }
     builder.push_head(HeadRow::default(), b"head")?;
     let adt = builder.push_adt(AdtRow { item_id: 0, ..Default::default() })?;
@@ -357,11 +372,19 @@ fn sparse_function_ids_resolve_before_air_and_after_framing() -> Result<(), Worl
     let call = CalleeRefRow { target_fn: 1, ..Default::default() };
     let caller = builder.push_checked_body(
         CheckedBodyRow { fn_item: 2, ..Default::default() },
-        b"body", &[adt], &[call], &[opaque], &[constant],
+        b"body",
+        &[adt],
+        &[call],
+        &[opaque],
+        &[constant],
     )?;
     let target = builder.push_checked_body(
         CheckedBodyRow { fn_item: 1, ..Default::default() },
-        &[], &[], &[], &[], &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
     )?;
     let verify = |world: &WorldBridge<'_>| {
         assert_eq!(world.fn_id(ItemKey(11)), None);
@@ -386,7 +409,10 @@ fn sparse_function_ids_resolve_before_air_and_after_framing() -> Result<(), Worl
         let b = shared.bridge();
         verify(&a);
         verify(&b);
-        assert!(core::ptr::eq(&*crate::must_some(a.rows(ItemKey(33)), "world row"), &*crate::must_some(b.rows(ItemKey(33)), "world row")));
+        assert!(core::ptr::eq(
+            &*crate::must_some(a.rows(ItemKey(33)), "world row"),
+            &*crate::must_some(b.rows(ItemKey(33)), "world row")
+        ));
         assert!(live.fn_emit_view(ItemKey(33)).is_none());
     }
     builder.push_air(AirRow::default(), b"air", &[target])?;

@@ -2,11 +2,13 @@
 
 use core::fmt::Write as _;
 
-use blaze_expand::{Delim, GuardedVec, Raw, SyntaxExtents, TokenKind, TokenStream, decode_str_literal};
+use blaze_expand::{
+    Delim, GuardedVec, Raw, SyntaxExtents, TokenKind, TokenStream, decode_str_literal,
+};
 
 use crate::comptime_patch::{
-    Declined, find_top_level, is_any_ident, is_ident, is_pair, is_punct, parse_attrs, parse_visibility,
-    quote_str, render_tokens,
+    Declined, find_top_level, is_any_ident, is_ident, is_pair, is_punct, parse_attrs,
+    parse_visibility, quote_str, render_tokens,
 };
 
 struct Tracing {
@@ -16,15 +18,19 @@ struct Tracing {
 
 impl Tracing {
     fn for_version(version: Option<&str>) -> Self {
-        let patch = version.and_then(|version| version.rsplit_once('.'))
-            .and_then(|(_, patch)| patch.parse().ok()).unwrap_or(31);
+        let patch = version
+            .and_then(|version| version.rsplit_once('.'))
+            .and_then(|(_, patch)| patch.parse().ok())
+            .unwrap_or(31);
         Self { patch, path: if patch >= 29 { "::tracing" } else { "tracing" } }
     }
 
     fn level_enabled(&self, level: &str) -> String {
         let path = self.path;
         if self.patch >= 27 {
-            format!("{path}::level_enabled!({level}) || {path}::if_log_enabled!({level}, {{true}} else {{false}})")
+            format!(
+                "{path}::level_enabled!({level}) || {path}::if_log_enabled!({level}, {{true}} else {{false}})"
+            )
         } else {
             format!("{path}::level_enabled!({level})")
         }
@@ -49,7 +55,10 @@ struct Field {
 }
 
 fn paren(stream: &TokenStream, at: usize, end: usize) -> Result<usize, Declined> {
-    if matches!(stream.tokens().get(at).map(|token| token.kind), Some(TokenKind::Open(Delim::Paren))) {
+    if matches!(
+        stream.tokens().get(at).map(|token| token.kind),
+        Some(TokenKind::Open(Delim::Paren))
+    ) {
         return stream.close_of(at).filter(|close| *close < end).ok_or(Declined::Attribute);
     }
     Err(Declined::Attribute)
@@ -77,25 +86,37 @@ fn level(stream: &TokenStream, start: usize, end: usize, path: &str) -> Result<S
     if literal {
         name.make_ascii_uppercase();
     } else {
-        name = text.strip_prefix("tracing::Level::")
+        name = text
+            .strip_prefix("tracing::Level::")
             .or_else(|| text.strip_prefix("::tracing::Level::"))
             .or_else(|| text.strip_prefix("Level::"))
-            .ok_or(Declined::Attribute)?.to_owned()
+            .ok_or(Declined::Attribute)?
+            .to_owned()
     }
     match name.as_str() {
-        "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR" if literal => Ok(format!("{path}::Level::{name}")),
+        "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR" if literal => {
+            Ok(format!("{path}::Level::{name}"))
+        }
         "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR" => Ok(text),
         _ => Err(Declined::Attribute),
     }
 }
 
-fn format_mode(stream: &TokenStream, at: &mut usize, end: usize, default: char) -> Result<char, Declined> {
+fn format_mode(
+    stream: &TokenStream,
+    at: &mut usize,
+    end: usize,
+    default: char,
+) -> Result<char, Declined> {
     if *at == end || is_punct(stream, *at, ',') {
         return Ok(default);
     }
     let close = paren(stream, *at, end)?;
     if close != *at + 2
-        || !matches!(stream.tokens().get(*at + 1).map(|token| token.kind), Some(TokenKind::Ident { raw: Raw::No, .. }))
+        || !matches!(
+            stream.tokens().get(*at + 1).map(|token| token.kind),
+            Some(TokenKind::Ident { raw: Raw::No, .. })
+        )
     {
         return Err(Declined::Attribute);
     }
@@ -121,7 +142,10 @@ fn field_mode(stream: &TokenStream, at: &mut usize) -> Option<char> {
 }
 
 fn parse_fields(
-    stream: &TokenStream, mut at: usize, end: usize, path: &str,
+    stream: &TokenStream,
+    mut at: usize,
+    end: usize,
+    path: &str,
 ) -> Result<GuardedVec<Field>, Declined> {
     let syntax = SyntaxExtents::new(stream);
     let mut fields = { GuardedVec::<Field>::empty() };
@@ -175,7 +199,10 @@ fn parse_args(args: Option<&TokenStream>, path: &str) -> Result<Instrument, Decl
     let end = stream.len();
     let mut at = 0;
     while at < end {
-        if !matches!(stream.tokens().get(at).map(|token| token.kind), Some(TokenKind::Ident { raw: Raw::No, .. })) {
+        if !matches!(
+            stream.tokens().get(at).map(|token| token.kind),
+            Some(TokenKind::Ident { raw: Raw::No, .. })
+        ) {
             return Err(Declined::Attribute);
         }
         let key = stream.text_at(at);
@@ -183,7 +210,7 @@ fn parse_args(args: Option<&TokenStream>, path: &str) -> Result<Instrument, Decl
         match key {
             "skip" if options.skip.is_none() && !options.skip_all => {
                 let close = paren(stream, at, end)?;
-                let mut skip = {  GuardedVec::empty() };
+                let mut skip = { GuardedVec::empty() };
                 at += 1;
                 while at < close {
                     if !is_any_ident(stream, at) {
@@ -219,8 +246,12 @@ fn parse_args(args: Option<&TokenStream>, path: &str) -> Result<Instrument, Decl
                 options.target = Some(string_literal(stream, at + 1)?);
                 at += 2;
             }
-            "err" if options.err.is_none() => options.err = Some(format_mode(stream, &mut at, end, '%')?),
-            "ret" if options.ret.is_none() => options.ret = Some(format_mode(stream, &mut at, end, '?')?),
+            "err" if options.err.is_none() => {
+                options.err = Some(format_mode(stream, &mut at, end, '%')?)
+            }
+            "ret" if options.ret.is_none() => {
+                options.ret = Some(format_mode(stream, &mut at, end, '?')?)
+            }
             _ => return Err(Declined::Attribute),
         }
         comma(stream, &mut at, end)?;
@@ -250,7 +281,10 @@ fn records_value(stream: &TokenStream, mut at: usize, end: usize, patch: u32) ->
         if at >= end || !is_any_ident(stream, at) {
             return false;
         }
-        name = if matches!(stream.tokens().get(at).map(|token| token.kind), Some(TokenKind::Ident { raw: Raw::No, .. })) {
+        name = if matches!(
+            stream.tokens().get(at).map(|token| token.kind),
+            Some(TokenKind::Ident { raw: Raw::No, .. })
+        ) {
             stream.text_at(at)
         } else {
             ""
@@ -268,38 +302,67 @@ fn records_value(stream: &TokenStream, mut at: usize, end: usize, patch: u32) ->
     }
     matches!(
         name,
-        "bool" | "str" | "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u64" | "i64"
-            | "f32" | "f64" | "usize" | "isize" | "String" | "NonZeroU8"
-            | "NonZeroI8" | "NonZeroU16" | "NonZeroI16" | "NonZeroU32" | "NonZeroI32"
-            | "NonZeroU64" | "NonZeroI64" | "NonZeroUsize"
-            | "NonZeroIsize" | "Wrapping"
+        "bool"
+            | "str"
+            | "u8"
+            | "i8"
+            | "u16"
+            | "i16"
+            | "u32"
+            | "i32"
+            | "u64"
+            | "i64"
+            | "f32"
+            | "f64"
+            | "usize"
+            | "isize"
+            | "String"
+            | "NonZeroU8"
+            | "NonZeroI8"
+            | "NonZeroU16"
+            | "NonZeroI16"
+            | "NonZeroU32"
+            | "NonZeroI32"
+            | "NonZeroU64"
+            | "NonZeroI64"
+            | "NonZeroUsize"
+            | "NonZeroIsize"
+            | "Wrapping"
     ) || patch >= 28 && matches!(name, "u128" | "i128" | "NonZeroU128" | "NonZeroI128")
 }
 
 fn parameter_fields(
-    stream: &TokenStream, mut at: usize, end: usize, skip_all: bool, patch: u32,
+    stream: &TokenStream,
+    mut at: usize,
+    end: usize,
+    skip_all: bool,
+    patch: u32,
 ) -> Result<GuardedVec<Field>, Declined> {
-    let mut fields = {  GuardedVec::empty() };
+    let mut fields = { GuardedVec::empty() };
     while at < end {
         let next = find_top_level(stream, at, end, &[',']);
         let mut name = at;
         if is_punct(stream, name, '#') {
             let attrs = parse_attrs(stream, &mut name, next).ok_or(Declined::Attribute)?;
-            return Err(if attrs.iter().any(|attr| matches!(attr.path.as_str(), "cfg" | "cfg_attr")) {
-                Declined::CfgOnMembers
-            } else {
-                Declined::Attribute
-            });
+            return Err(
+                if attrs.iter().any(|attr| matches!(attr.path.as_str(), "cfg" | "cfg_attr")) {
+                    Declined::CfgOnMembers
+                } else {
+                    Declined::Attribute
+                },
+            );
         }
-        while name < next && (is_punct(stream, name, '&') || is_ident(stream, name, "mut") || is_ident(stream, name, "ref")) {
+        while name < next
+            && (is_punct(stream, name, '&')
+                || is_ident(stream, name, "mut")
+                || is_ident(stream, name, "ref"))
+        {
             name += 1;
             if is_punct(stream, name, '\'') {
                 name += 2;
             }
         }
-        if is_ident(stream, name, "self")
-            && (name + 1 == next || is_punct(stream, name + 1, ':'))
-        {
+        if is_ident(stream, name, "self") && (name + 1 == next || is_punct(stream, name + 1, ':')) {
             fields.push(Field { name: "self".to_owned(), value: "?self".to_owned() });
         } else if is_any_ident(stream, name) && is_punct(stream, name + 1, ':') {
             if name + 2 >= next {
@@ -325,8 +388,21 @@ fn parameter_fields(
 pub(super) fn passive_function_attr(path: &str) -> bool {
     matches!(
         path,
-        "doc" | "deprecated" | "inline" | "cold" | "must_use" | "track_caller" | "test"
-            | "ignore" | "should_panic" | "allow" | "expect" | "warn" | "deny" | "forbid" | "cfg"
+        "doc"
+            | "deprecated"
+            | "inline"
+            | "cold"
+            | "must_use"
+            | "track_caller"
+            | "test"
+            | "ignore"
+            | "should_panic"
+            | "allow"
+            | "expect"
+            | "warn"
+            | "deny"
+            | "forbid"
+            | "cfg"
     )
 }
 
@@ -335,18 +411,24 @@ fn return_edge(stream: &TokenStream, params_end: usize, body: usize) -> String {
     let start = params_end + 1;
     let ty = if is_pair(stream, start, '-', '>') {
         let end = (start + 2..body).find(|&at| is_ident(stream, at, "where")).unwrap_or(body);
-        if is_punct(stream, start + 2, '!') || (start + 2..end).any(|at| is_ident(stream, at, "impl")) {
+        if is_punct(stream, start + 2, '!')
+            || (start + 2..end).any(|at| is_ident(stream, at, "impl"))
+        {
             return String::new();
         }
         render_tokens(stream, start + 2, end)
     } else {
         "()".to_owned()
     };
-    format!("if let ::core::option::Option::Some(__tracing_attr_result) = ::core::option::Option::None::<{ty}> {{ return __tracing_attr_result; }}")
+    format!(
+        "if let ::core::option::Option::Some(__tracing_attr_result) = ::core::option::Option::None::<{ty}> {{ return __tracing_attr_result; }}"
+    )
 }
 
 pub(crate) fn plan_instrument(
-    stream: &TokenStream, args: Option<&TokenStream>, version: Option<&str>,
+    stream: &TokenStream,
+    args: Option<&TokenStream>,
+    version: Option<&str>,
 ) -> Result<String, Declined> {
     super::check_attribute_spans(stream)?;
     if let Some(args) = args {
@@ -378,14 +460,20 @@ pub(crate) fn plan_instrument(
     }
     let params = paren(stream, at, end).map_err(|_| Declined::Shape)?;
     let fields = parameter_fields(stream, at + 1, params, options.skip_all, tracing.patch)?;
-    let body = (params + 1..end).find(|&at| {
-        matches!(stream.tokens().get(at).map(|token| token.kind), Some(TokenKind::Open(Delim::Brace)))
-            && stream.close_of(at) == Some(end - 1)
-    }).ok_or(Declined::Shape)?;
+    let body = (params + 1..end)
+        .find(|&at| {
+            matches!(
+                stream.tokens().get(at).map(|token| token.kind),
+                Some(TokenKind::Open(Delim::Brace))
+            ) && stream.close_of(at) == Some(end - 1)
+        })
+        .ok_or(Declined::Shape)?;
     let output = params + 1;
-    if output != body && !is_ident(stream, output, "where")
+    if output != body
+        && !is_ident(stream, output, "where")
         && (!is_pair(stream, output, '-', '>')
-            || output + 2 >= body || is_ident(stream, output + 2, "where"))
+            || output + 2 >= body
+            || is_ident(stream, output + 2, "where"))
     {
         return Err(Declined::Shape);
     }
@@ -398,7 +486,9 @@ pub(crate) fn plan_instrument(
         return Err(Declined::Shape);
     }
     let reserved = [
-        "__tracing_attr_span", "__tracing_attr_guard", "__tracing_attr_result",
+        "__tracing_attr_span",
+        "__tracing_attr_guard",
+        "__tracing_attr_result",
         "__tracing_instrument_future",
     ];
     if reserved.iter().any(|name| {
@@ -413,7 +503,8 @@ pub(crate) fn plan_instrument(
     }
     let custom = options.fields.as_deref().unwrap_or_default();
     let visible = fields.iter().filter(|field| {
-        !options.skip_all && !skip.contains(&field.name)
+        !options.skip_all
+            && !skip.contains(&field.name)
             && !custom.iter().any(|custom| custom.name == field.name)
     });
     let default_level = format!("{path}::Level::INFO");
@@ -440,34 +531,51 @@ pub(crate) fn plan_instrument(
     }
 
     let body_text = render_tokens(stream, body, end);
-    let coercion = if tracing.patch >= 23 { return_edge(stream, params, body) } else { String::new() };
+    let coercion =
+        if tracing.patch >= 23 { return_edge(stream, params, body) } else { String::new() };
     if options.err.is_some() || options.ret.is_some() {
         if is_async {
-            let _ = write!(out, "let __tracing_attr_result = (async move {{ {coercion} {body_text} }}).await;");
+            let _ = write!(
+                out,
+                "let __tracing_attr_result = (async move {{ {coercion} {body_text} }}).await;"
+            );
         } else {
-            let _ = write!(out, "let __tracing_attr_result = (move || {{ {coercion} {body_text} }})();");
+            let _ = write!(
+                out,
+                "let __tracing_attr_result = (move || {{ {coercion} {body_text} }})();"
+            );
         }
-        let event_target = if tracing.patch >= 22 { format!("target: {target}, ") } else { String::new() };
+        let event_target =
+            if tracing.patch >= 22 { format!("target: {target}, ") } else { String::new() };
         if let Some(mode) = options.err {
             let err_event = if tracing.patch >= 24 {
                 format!("{path}::event!({event_target}{path}::Level::ERROR, error = {mode}e);")
             } else {
                 format!("{path}::error!({event_target}error = {mode}e);")
             };
-            let _ = write!(out, "match __tracing_attr_result {{ ::core::result::Result::Err(e) => {{ {err_event} ::core::result::Result::Err(e) }}, ::core::result::Result::Ok(x) => {{");
+            let _ = write!(
+                out,
+                "match __tracing_attr_result {{ ::core::result::Result::Err(e) => {{ {err_event} ::core::result::Result::Err(e) }}, ::core::result::Result::Ok(x) => {{"
+            );
             if let Some(mode) = options.ret {
                 let _ = write!(out, "{path}::event!({event_target}{level}, return = {mode}x);");
             }
             out.push_str("::core::result::Result::Ok(x) } }");
         } else if let Some(mode) = options.ret {
-            let _ = write!(out, "{path}::event!({event_target}{level}, return = {mode}__tracing_attr_result); __tracing_attr_result");
+            let _ = write!(
+                out,
+                "{path}::event!({event_target}{level}, return = {mode}__tracing_attr_result); __tracing_attr_result"
+            );
         }
     } else {
         out.push_str(&coercion);
         out.push_str(&body_text);
     }
     if is_async {
-        let _ = write!(out, "}}; if !__tracing_attr_span.is_disabled() {{ {path}::Instrument::instrument(__tracing_instrument_future, __tracing_attr_span).await }} else {{ __tracing_instrument_future.await }}");
+        let _ = write!(
+            out,
+            "}}; if !__tracing_attr_span.is_disabled() {{ {path}::Instrument::instrument(__tracing_instrument_future, __tracing_attr_span).await }} else {{ __tracing_instrument_future.await }}"
+        );
     }
     out.push('}');
     Ok(out)

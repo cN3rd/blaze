@@ -20,7 +20,6 @@
 //! lowered from text are blaze-ladder front2/types.rs `with_defaults`, the same rule over the
 //! same `TraitHead::defaults` the world hands as `TraitDef::defaults`.
 
-
 use crate::error::{CheckError, Malformed, Stop};
 use crate::ids::ItemKey;
 use crate::machine::{Lower, Machine};
@@ -35,7 +34,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// parameter). A trait whose defaults the world did not read is refused by name
     /// ([`CheckError::TraitDefaultsNotKnown`]), never inferred: inferring is the wrong answer
     /// above, not a weaker one.
-    pub(crate) fn qpath_trait_args(&mut self, tr: ItemKey, def: &TraitDef<'_>, self_ty: Ty, cause: Cause) -> Result<TyList, Stop> {
+    pub(crate) fn qpath_trait_args(
+        &mut self,
+        tr: ItemKey,
+        def: &TraitDef<'_>,
+        self_ty: Ty,
+        cause: Cause,
+    ) -> Result<TyList, Stop> {
         if def.generics > super::lit_path::MAX_PATH_ARGS {
             return Err(CheckError::Limit(crate::error::Limit::Table).into());
         }
@@ -45,16 +50,27 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         }
         let defaults = match def.defaults {
             TraitDefaults::Known(d) => d,
-            TraitDefaults::NotKnown => return Err(CheckError::TraitDefaultsNotKnown { trait_: tr }.into()),
+            TraitDefaults::NotKnown => {
+                return Err(CheckError::TraitDefaultsNotKnown { trait_: tr }.into());
+            }
         };
         if defaults.len() != (after_self as usize) {
             let len = crate::table_index(defaults.len())?;
-            return Err(CheckError::Malformed(Malformed::List { column: "trait defaults", start: 0, len }).into());
+            return Err(CheckError::Malformed(Malformed::List {
+                column: "trait defaults",
+                start: 0,
+                len,
+            })
+            .into());
         }
         let consts = self.reads.const_params(tr)?;
         let mut args = alloc::vec::Vec::<Ty>::new();
-        ({  args.try_reserve_exact(def.generics as usize) }).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
-        {  args.push(self_ty) };
+        ({ args.try_reserve_exact(def.generics as usize) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(crate::error::table_alloc)?;
+        {
+            args.push(self_ty)
+        };
         for (i, default) in (1..def.generics).zip(defaults.iter()) {
             let t = match *default {
                 Some(d) => {
@@ -66,7 +82,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     None => self.fresh()?,
                 },
             };
-            {  args.push(t) };
+            {
+                args.push(t)
+            };
         }
         self.mk_list(&args)
     }

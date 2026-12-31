@@ -3,7 +3,11 @@
 
 use std::{io::Write, sync::Mutex};
 
-use crate::{BuildOpts, CheckOpts, CleanOpts, CliError, DoctorOpts, GcOpts, JitExecOpts, RunOpts, TestOpts, WarmToolchainOpts, build, clean, doctor_command, engine_check, engine_start, gc, jit_exec, phases::Phases};
+use crate::{
+    BuildOpts, CheckOpts, CleanOpts, CliError, DoctorOpts, GcOpts, JitExecOpts, RunOpts, TestOpts,
+    WarmToolchainOpts, build, clean, doctor_command, engine_check, engine_start, gc, jit_exec,
+    phases::Phases,
+};
 
 pub trait Output: Send {
     fn write(&mut self, stream: Stream, rendered: &[u8]) -> std::io::Result<()>;
@@ -45,7 +49,11 @@ pub fn version_info() -> VersionInfo {
 }
 
 impl Session {
-    pub fn check(&mut self, opts: &CheckOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+    pub fn check(
+        &mut self,
+        opts: &CheckOpts<'_>,
+        output: &mut dyn Output,
+    ) -> Result<Outcome, CliError> {
         let _cargo_lock = crate::units::CargoLockGuard::enter(opts.offline);
         let _manifest = crate::units::ActiveManifestGuard::enter(opts.manifest_path);
         let _packages = crate::units::ActivePackagesGuard::enter(opts.packages.as_slice());
@@ -63,14 +71,17 @@ impl Session {
         })
     }
 
-    pub fn run(&mut self, opts: &RunOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+    pub fn run(
+        &mut self,
+        opts: &RunOpts<'_>,
+        output: &mut dyn Output,
+    ) -> Result<Outcome, CliError> {
         let _cargo_lock = crate::units::CargoLockGuard::enter(opts.check.offline);
         let _manifest = crate::units::ActiveManifestGuard::enter(opts.check.manifest_path);
         let _packages = crate::units::ActivePackagesGuard::enter(opts.check.packages.as_slice());
         let mut phases = Phases::new();
-        let started = with_output(output, |out, err| {
-            engine_start::run_options(opts, out, err, &mut phases)
-        })?;
+        let started =
+            with_output(output, |out, err| engine_start::run_options(opts, out, err, &mut phases))?;
         let counts = blaze_report::frame::Counts {
             errors: started.errors,
             warnings: started.warnings,
@@ -87,10 +98,15 @@ impl Session {
         })
     }
 
-    pub fn test(&mut self, opts: &TestOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+    pub fn test(
+        &mut self,
+        opts: &TestOpts<'_>,
+        output: &mut dyn Output,
+    ) -> Result<Outcome, CliError> {
         let _cargo_lock = crate::units::CargoLockGuard::enter(opts.run.check.offline);
         let _manifest = crate::units::ActiveManifestGuard::enter(opts.run.check.manifest_path);
-        let _packages = crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice());
+        let _packages =
+            crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice());
         let mut phases = Phases::new();
         let started = with_output(output, |out, err| {
             engine_start::test_options(opts, out, err, &mut phases)
@@ -99,7 +115,10 @@ impl Session {
         Ok(Outcome {
             status: started.status,
             counts: blaze_report::frame::Counts {
-                errors: started.errors, warnings: started.warnings, failures: started.failures, ..Default::default()
+                errors: started.errors,
+                warnings: started.warnings,
+                failures: started.failures,
+                ..Default::default()
             },
             tests_passed: execution.tests_passed,
             tests_failed: execution.tests_failed,
@@ -108,18 +127,25 @@ impl Session {
         })
     }
 
-    pub fn build(&mut self, opts: &BuildOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+    pub fn build(
+        &mut self,
+        opts: &BuildOpts<'_>,
+        output: &mut dyn Output,
+    ) -> Result<Outcome, CliError> {
         let _cargo_lock = crate::units::CargoLockGuard::enter(opts.run.check.offline);
         let _manifest = crate::units::ActiveManifestGuard::enter(opts.run.check.manifest_path);
-        let _packages = crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice());
+        let _packages =
+            crate::units::ActivePackagesGuard::enter(opts.run.check.packages.as_slice());
         let mut phases = Phases::new();
-        let built = with_output(output, |out, err| {
-            build::build_options(opts, out, err, &mut phases)
-        })?;
+        let built =
+            with_output(output, |out, err| build::build_options(opts, out, err, &mut phases))?;
         Ok(Outcome {
             status: built.status,
             counts: blaze_report::frame::Counts {
-                errors: built.errors, warnings: built.warnings, failures: built.failures, ..Default::default()
+                errors: built.errors,
+                warnings: built.warnings,
+                failures: built.failures,
+                ..Default::default()
             },
             tests_passed: 0,
             tests_failed: 0,
@@ -128,11 +154,14 @@ impl Session {
         })
     }
 
-    pub fn jit_exec(&mut self, opts: &JitExecOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+    pub fn jit_exec(
+        &mut self,
+        opts: &JitExecOpts<'_>,
+        output: &mut dyn Output,
+    ) -> Result<Outcome, CliError> {
         let mut phases = Phases::new();
-        let status = with_output(output, |out, err| {
-            jit_exec::execute(opts, out, err, &mut phases)
-        })?;
+        let status =
+            with_output(output, |out, err| jit_exec::execute(opts, out, err, &mut phases))?;
         Ok(Outcome {
             status,
             counts: blaze_report::frame::Counts::default(),
@@ -145,9 +174,7 @@ impl Session {
 
     pub fn gc(&mut self, opts: GcOpts, output: &mut dyn Output) -> Result<Outcome, CliError> {
         let phases = Phases::new();
-        let status = with_output(output, |out, err| {
-            gc::run_options(out, err, opts)
-        })?;
+        let status = with_output(output, |out, err| gc::run_options(out, err, opts))?;
         Ok(Outcome {
             status,
             counts: blaze_report::frame::Counts::default(),
@@ -158,14 +185,16 @@ impl Session {
         })
     }
 
-    pub fn clean(&mut self, opts: CleanOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+    pub fn clean(
+        &mut self,
+        opts: CleanOpts<'_>,
+        output: &mut dyn Output,
+    ) -> Result<Outcome, CliError> {
         let phases = Phases::new();
         let blaze_home = crate::blaze_home()?;
         let user_home = crate::user_home()?;
         let home = crate::store::HomeRoot::resolve(blaze_home.as_deref(), user_home.as_deref());
-        let status = with_output(output, |out, _err| {
-            clean::run_options(opts, home, out)
-        })?;
+        let status = with_output(output, |out, _err| clean::run_options(opts, home, out))?;
         Ok(Outcome {
             status,
             counts: blaze_report::frame::Counts::default(),
@@ -176,13 +205,18 @@ impl Session {
         })
     }
 
-    pub fn doctor(&mut self, opts: DoctorOpts, output: &mut dyn Output) -> Result<Outcome, CliError> {
+    pub fn doctor(
+        &mut self,
+        opts: DoctorOpts,
+        output: &mut dyn Output,
+    ) -> Result<Outcome, CliError> {
         let phases = Phases::new();
-        let (status, [_, warnings, errors]) = with_output(output, |out, _err| {
-            doctor_command::run_options(out, opts)
-        })?;
-        let warnings = u32::try_from(warnings).map_err(|_| CliError::Text { what: "doctor warning count exceeds u32" })?;
-        let errors = u32::try_from(errors).map_err(|_| CliError::Text { what: "doctor failure count exceeds u32" })?;
+        let (status, [_, warnings, errors]) =
+            with_output(output, |out, _err| doctor_command::run_options(out, opts))?;
+        let warnings = u32::try_from(warnings)
+            .map_err(|_| CliError::Text { what: "doctor warning count exceeds u32" })?;
+        let errors = u32::try_from(errors)
+            .map_err(|_| CliError::Text { what: "doctor failure count exceeds u32" })?;
         Ok(Outcome {
             status,
             counts: blaze_report::frame::Counts { errors, warnings, ..Default::default() },
@@ -193,7 +227,11 @@ impl Session {
         })
     }
 
-    pub fn warm_toolchain(&mut self, opts: &WarmToolchainOpts<'_>, output: &mut dyn Output) -> Result<Outcome, CliError> {
+    pub fn warm_toolchain(
+        &mut self,
+        opts: &WarmToolchainOpts<'_>,
+        output: &mut dyn Output,
+    ) -> Result<Outcome, CliError> {
         let mut phases = Phases::new();
         let checked = with_output(output, |out, err| {
             engine_check::warm_options(opts, out, err, &mut phases)
@@ -223,7 +261,8 @@ fn with_output<R>(
     }
     impl Write for Forward<'_, '_> {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            let mut shared = self.output.lock().map_err(|_| std::io::Error::other("output lock poisoned"))?;
+            let mut shared =
+                self.output.lock().map_err(|_| std::io::Error::other("output lock poisoned"))?;
             match shared.output.write(self.stream, bytes) {
                 Ok(()) => Ok(bytes.len()),
                 Err(error) => {
@@ -242,7 +281,11 @@ fn with_output<R>(
         &mut Forward { output: &shared, stream: Stream::Out },
         &mut Forward { output: &shared, stream: Stream::Err },
     );
-    if let Some(error) = shared.into_inner().map_err(|_| CliError::Out(std::io::Error::other("output lock poisoned")))?.error {
+    if let Some(error) = shared
+        .into_inner()
+        .map_err(|_| CliError::Out(std::io::Error::other("output lock poisoned")))?
+        .error
+    {
         return Err(CliError::Out(error));
     }
     result
@@ -268,8 +311,12 @@ mod tests {
             err.write_all(b"second").map_err(CliError::Out)?;
             out.write_all(b"third").map_err(CliError::Out)?;
             Ok(())
-        }).expect("forward");
-        assert_eq!(output.0, [(false, b"first".to_vec()), (true, b"second".to_vec()), (false, b"third".to_vec())]);
+        })
+        .expect("forward");
+        assert_eq!(
+            output.0,
+            [(false, b"first".to_vec()), (true, b"second".to_vec()), (false, b"third".to_vec())]
+        );
     }
 
     #[test]

@@ -1,4 +1,3 @@
-
 //! Spelling table for `poly_canon::match_special_witness_free_plan`.
 //!
 //! Kept isolated under `#![blaze::spelling_table]` so token-level witness-free wrapper

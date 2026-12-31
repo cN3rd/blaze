@@ -1,6 +1,5 @@
 //! Consolidated blocks, scopes, locals, modules, visibility, and path integration tests.
 
-
 #[path = "../support/assertions.rs"]
 mod assertions;
 #[path = "../proc_macro_fixture/mod.rs"]

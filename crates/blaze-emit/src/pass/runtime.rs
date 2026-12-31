@@ -26,7 +26,6 @@
 //!   undefined. So the code decides every out-of-range input itself and calls the routine
 //!   only with a value whose truncation fits, where every implementation agrees.
 
-
 use blaze_lir::Op;
 
 use super::{BRK_DIV_OVERFLOW, Div128Op, EmitError, Pass, unsupported};
@@ -54,7 +53,11 @@ impl Pass<'_, '_> {
     pub(super) fn frem(&mut self, inst: usize, op: Op) -> Result<(), EmitError> {
         let mut o = self.view.operands(inst);
         let (a, b) = (o.value(), o.value());
-        let double = Self::float_ty(self.view.ty(a)).ok_or(unsupported(inst, op, "a `frem` of other than `f32` or `f64`"))?;
+        let double = Self::float_ty(self.view.ty(a)).ok_or(unsupported(
+            inst,
+            op,
+            "a `frem` of other than `f32` or `f64`",
+        ))?;
         self.float_out(V0, a, double);
         self.float_out(V1, b, double);
         self.call_routine(if double { Routine::Fmod } else { Routine::Fmodf });
@@ -98,8 +101,11 @@ impl Pass<'_, '_> {
     /// `sitofp`/`uitofp` from `i128` (the integer in `x0:x1`, the float back in `d0`/`s0`).
     pub(super) fn wide_to_float(&mut self, inst: usize, op: Op) -> Result<(), EmitError> {
         let a = self.view.operands(inst).value();
-        let double = Self::float_ty(self.view.ty(super::inst_value(inst)?))
-            .ok_or(unsupported(inst, op, "an `i128` to other than `f32` or `f64`"))?;
+        let double = Self::float_ty(self.view.ty(super::inst_value(inst)?)).ok_or(unsupported(
+            inst,
+            op,
+            "an `i128` to other than `f32` or `f64`",
+        ))?;
         self.ld2(X0, X1, a);
         self.call_routine(match (op == Op::SitoFp, double) {
             (true, true) => Routine::Floattidf,
@@ -116,7 +122,11 @@ impl Pass<'_, '_> {
     /// back in `x0:x1`).
     pub(super) fn float_to_wide(&mut self, inst: usize, op: Op) -> Result<(), EmitError> {
         let a = self.view.operands(inst).value();
-        let double = Self::float_ty(self.view.ty(a)).ok_or(unsupported(inst, op, "a float to `i128` from other than `f32` or `f64`"))?;
+        let double = Self::float_ty(self.view.ty(a)).ok_or(unsupported(
+            inst,
+            op,
+            "a float to `i128` from other than `f32` or `f64`",
+        ))?;
         let bits = |d: u64, s: u64| if double { d } else { s };
         self.float_out(V0, a, double);
         let done = if op == Op::FptoSi {
@@ -175,9 +185,10 @@ impl Pass<'_, '_> {
 
     /// Points the forward `b` at `at` (an `Imm26` field) here.
     fn land_b(&mut self, at: u32) -> Result<(), EmitError> {
-        let word = Field::Imm26
-            .patch(self.word_at(at)?, i64::from(self.here()) - i64::from(at))
-            .ok_or(EmitError::TooLarge { what: "a branch inside one instruction's code (128 MiB)" })?;
+        let word =
+            Field::Imm26.patch(self.word_at(at)?, i64::from(self.here()) - i64::from(at)).ok_or(
+                EmitError::TooLarge { what: "a branch inside one instruction's code (128 MiB)" },
+            )?;
         self.set(at, word)?;
         Ok(())
     }

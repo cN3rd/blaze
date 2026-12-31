@@ -8,11 +8,11 @@
 //! Each test passes as `test git_link_tests::<name> ... ok`. Without the link comparison (the
 //! old `SymlinkNotBuilt` refusal) the first fails with that refusal at its `unwrap`.
 
-use crate::tests::Required;
-use crate::git_store::{Kind, Oid, oid_of};
-use std::vec::Vec;
 use crate::git::{FileKind, FileStat, GitFiles, LinkUnread, Refused};
 use crate::git_objects::status;
+use crate::git_store::{Kind, Oid, oid_of};
+use crate::tests::Required;
+use std::vec::Vec;
 
 /// The tree HEAD names; the index's cache tree records the same, so no staged change is seen.
 const TREE: Oid = Oid([0x22; 20]);
@@ -62,7 +62,9 @@ impl Served {
         let mut index = Vec::new();
         index.extend_from_slice(b"DIRC");
         index.extend_from_slice(&2u32.to_be_bytes());
-        index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes());
+        index.extend_from_slice(
+            &u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes(),
+        );
         for (at, (path, node)) in nodes.iter().enumerate() {
             let start = index.len();
             let mode = match node {
@@ -76,7 +78,9 @@ impl Served {
                 index.extend_from_slice(&field.to_be_bytes());
             }
             index.extend_from_slice(&oid_of(Kind::Blob, node.blob()).0);
-            index.extend_from_slice(&u16::try_from(path.len()).required("Git fixture u16").to_be_bytes());
+            index.extend_from_slice(
+                &u16::try_from(path.len()).required("Git fixture u16").to_be_bytes(),
+            );
             index.extend_from_slice(path.as_bytes());
             let length = index.len() - start;
             for _ in 0..(length + 8) / 8 * 8 - length {
@@ -85,7 +89,11 @@ impl Served {
         }
         let root_line: &[u8] = b"\x003 0\n";
         index.extend_from_slice(b"TREE");
-        index.extend_from_slice(&u32::try_from(root_line.len() + TREE.0.len()).required("Git fixture u32").to_be_bytes());
+        index.extend_from_slice(
+            &u32::try_from(root_line.len() + TREE.0.len())
+                .required("Git fixture u32")
+                .to_be_bytes(),
+        );
         index.extend_from_slice(root_line);
         index.extend_from_slice(&TREE.0);
         let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(index.as_slice()));
@@ -115,7 +123,16 @@ impl GitFiles for Served {
     }
 
     fn stat(&mut self, rel: &str) -> Option<FileStat> {
-        let stat = |kind, size, mtime, ino| FileStat { kind, size, mtime: (mtime, 0), ctime: (NODE_TIME, 0), ino, uid: 0, gid: 0, executable: false };
+        let stat = |kind, size, mtime, ino| FileStat {
+            kind,
+            size,
+            mtime: (mtime, 0),
+            ctime: (NODE_TIME, 0),
+            ino,
+            uid: 0,
+            gid: 0,
+            executable: false,
+        };
         if rel == ".git/index" {
             return Some(stat(FileKind::File, crate::wire_len(self.index.len()), INDEX_TIME, 0));
         }
@@ -124,7 +141,12 @@ impl GitFiles for Served {
             Node::File(_) => FileKind::File,
             Node::Link(_) => FileKind::Symlink,
         };
-        Some(stat(kind, crate::wire_len(node.blob().len()), NODE_TIME, crate::wire_len(at) + 1 + self.ino_shift))
+        Some(stat(
+            kind,
+            crate::wire_len(node.blob().len()),
+            NODE_TIME,
+            crate::wire_len(at) + 1 + self.ino_shift,
+        ))
     }
 
     fn list(&mut self, _rel: &str, _into: &mut Vec<String>) {}
@@ -134,7 +156,9 @@ impl GitFiles for Served {
     }
 
     fn read_link(&mut self, rel: &str, into: &mut Vec<u8>) -> Result<(), LinkUnread> {
-        let Some((_, Node::Link(target))) = self.node(rel) else { return Err(LinkUnread::NotALink) };
+        let Some((_, Node::Link(target))) = self.node(rel) else {
+            return Err(LinkUnread::NotALink);
+        };
         into.extend_from_slice(target);
         Ok(())
     }
@@ -194,7 +218,10 @@ fn a_link_become_a_file_is_a_type_change() {
 #[test]
 fn a_reader_without_read_link_is_refused_by_name() {
     let mut copy = { Served::new(TEMPO_LIKE, 100) };
-    assert!(matches!(porcelain(&mut NoLinks(&mut copy)), Err(Refused::LinkUnread(LinkUnread::ReaderCannot))));
+    assert!(matches!(
+        porcelain(&mut NoLinks(&mut copy)),
+        Err(Refused::LinkUnread(LinkUnread::ReaderCannot))
+    ));
 }
 
 #[test]
@@ -204,11 +231,35 @@ fn a_sibling_before_the_slash_cannot_hide_a_changed_subtree() {
     {
         let mut files = Served::new(nodes, 100);
         let start = Gen { journal: [0; 24], at: 1 };
-        let old = status_after(None, None, false, false, ".git", ".git", "", |_| Ok(TREE), start, &mut files).required("status after changes");
+        let old = status_after(
+            None,
+            None,
+            false,
+            false,
+            ".git",
+            ".git",
+            "",
+            |_| Ok(TREE),
+            start,
+            &mut files,
+        )
+        .required("status after changes");
         files.nodes[1].1 = Node::File(b"changed");
         let covered = CoveredSince::replayed(start, &["a"]);
         let now = Gen { at: 2, ..start };
-        let new = status_after(Some(&old.answer), Some(&covered), false, false, ".git", ".git", "", |_| Ok(TREE), now, &mut files).required("status after changes");
+        let new = status_after(
+            Some(&old.answer),
+            Some(&covered),
+            false,
+            false,
+            ".git",
+            ".git",
+            "",
+            |_| Ok(TREE),
+            now,
+            &mut files,
+        )
+        .required("status after changes");
         assert_eq!(new.made, Made::Incremental { regions: 1 });
         assert_eq!(new.answer.text.as_str(), " M a/c\n");
     }

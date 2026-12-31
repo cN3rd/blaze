@@ -35,7 +35,7 @@
 //! closes them. A function's allocation has no bytes: an access through it is undefined.
 //!
 
-use core::{ops::Range};
+use core::ops::Range;
 
 use super::{
     EvalError, Run, Val,
@@ -88,7 +88,6 @@ const _: () = assert!(core::mem::size_of::<Alloc>() == 24);
 /// The slots of every frame of a run, the innermost frame's last, and the data and functions
 /// the run placed (eval/data.rs), whose bytes come first.
 pub(super) struct Memory {
-
     /// The stack slots, by id ascending.
     pub(super) allocs: crate::GuardedVec<Alloc>,
     pub(super) bytes: crate::GuardedVec<Byte>,
@@ -122,8 +121,6 @@ impl Memory {
     }
 
     pub(super) fn new() -> Memory {
-
-
         Memory {
             allocs: crate::guard_vec(alloc::vec::Vec::new()),
             bytes: crate::guard_vec(alloc::vec::Vec::new()),

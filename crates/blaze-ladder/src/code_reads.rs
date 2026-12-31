@@ -64,16 +64,23 @@ use core::cell::{Cell, RefCell};
 use core::fmt;
 use core::hash::Hash;
 
+use blaze_build::coroutine_state::{LaidState, StateName};
 use blaze_build::data::DataRecord;
 use blaze_build::layout::{ClosureFacts, IntRepr, LayoutFacts, Missing, ReprAttrs, ValidRange};
-use blaze_build::coroutine_state::{LaidState, StateName};
-use blaze_build::{Abi, Adts, BuildError, Instance, InstanceKey, Intrinsic, StateNiche, StateShape, StaticItem};
+use blaze_build::{
+    Abi, Adts, BuildError, Instance, InstanceKey, Intrinsic, StateNiche, StateShape, StaticItem,
+};
+use blaze_ids::key::{
+    Field, KeyPart, KeyWriter, PartWriter, Read, Refusal, RefusalTag, Seq, kinds,
+};
+use blaze_ids::{ContentId, Domain, Hasher};
+use blaze_typeck::{
+    Adt, ExprId, ItemKey, LangItem, List, Mutbl, Name, PNode, PTy, PTys, PatId, PortableTys,
+    ResolveError,
+};
 use hashbrown::HashMap as Map;
 use indexmap::IndexSet as OrderSet;
-use blaze_ids::key::{Field, KeyPart, KeyWriter, PartWriter, Read, Refusal, RefusalTag, Seq, kinds};
-use blaze_ids::{ContentId, Domain, Hasher};
 use std::vec::Vec as CapVec;
-use blaze_typeck::{Adt, ExprId, ItemKey, LangItem, List, Mutbl, Name, PNode, PTy, PTys, PatId, PortableTys, ResolveError};
 
 use crate::body_ids::slice_range;
 use crate::code_records::{EntryView, ReadRows};
@@ -278,17 +285,58 @@ impl fmt::Display for ReadsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rule = "a code entry's read list (blaze-ladder code_reads.rs)";
         match *self {
-            ReadsError::TermTooLarge { kind, item } => write!(f, "{rule}: {} of item {:#x} exceeds the type limit of {TERM_NODES} canonical nodes or {TERM_EDGES} edges", kind.as_str(), item.0),
-            ReadsError::Malformed { kind, item } => write!(f, "{rule}: {} of item {:#x} names a type past its table", kind.as_str(), item.0),
-            ReadsError::TwoAnswers { kind, item } => write!(f, "{rule}: {} of item {:#x} was answered two ways in one build", kind.as_str(), item.0),
-            ReadsError::Symbol { kind, item, why } => write!(f, "{rule}: {} of item {:#x} has no instance name: {why}", kind.as_str(), item.0),
-            ReadsError::Kind { byte } => write!(f, "{rule} holds a question of kind {byte}, which this blaze does not know"),
-            ReadsError::Question => write!(f, "{rule} holds a question shorter than its kind and scalar"),
-            ReadsError::Full { kind, item } => write!(f, "{rule}: the ground table could not take the arguments of {} of item {:#x}", kind.as_str(), item.0),
-            ReadsError::TooMany => write!(f, "{rule}: more than {READS_CAP} questions in one build"),
-            ReadsError::Unanswered { kind } => write!(f, "{rule} holds a row of {}, which this walk's verifier does not ask", kind.as_str()),
+            ReadsError::TermTooLarge { kind, item } => write!(
+                f,
+                "{rule}: {} of item {:#x} exceeds the type limit of {TERM_NODES} canonical nodes or {TERM_EDGES} edges",
+                kind.as_str(),
+                item.0
+            ),
+            ReadsError::Malformed { kind, item } => write!(
+                f,
+                "{rule}: {} of item {:#x} names a type past its table",
+                kind.as_str(),
+                item.0
+            ),
+            ReadsError::TwoAnswers { kind, item } => write!(
+                f,
+                "{rule}: {} of item {:#x} was answered two ways in one build",
+                kind.as_str(),
+                item.0
+            ),
+            ReadsError::Symbol { kind, item, why } => write!(
+                f,
+                "{rule}: {} of item {:#x} has no instance name: {why}",
+                kind.as_str(),
+                item.0
+            ),
+            ReadsError::Kind { byte } => {
+                write!(f, "{rule} holds a question of kind {byte}, which this blaze does not know")
+            }
+            ReadsError::Question => {
+                write!(f, "{rule} holds a question shorter than its kind and scalar")
+            }
+            ReadsError::Full { kind, item } => write!(
+                f,
+                "{rule}: the ground table could not take the arguments of {} of item {:#x}",
+                kind.as_str(),
+                item.0
+            ),
+            ReadsError::TooMany => {
+                write!(f, "{rule}: more than {READS_CAP} questions in one build")
+            }
+            ReadsError::Unanswered { kind } => write!(
+                f,
+                "{rule} holds a row of {}, which this walk's verifier does not ask",
+                kind.as_str()
+            ),
             ReadsError::Unmade { kind, item, unmade } => {
-                write!(f, "{rule}: {} of item {:#x} was asked before the record of item {:#x} it reads was made (D194)", kind.as_str(), item.0, unmade.0)
+                write!(
+                    f,
+                    "{rule}: {} of item {:#x} was asked before the record of item {:#x} it reads was made (D194)",
+                    kind.as_str(),
+                    item.0,
+                    unmade.0
+                )
             }
         }
     }
@@ -332,16 +380,12 @@ pub struct ReadLog {
     /// refused ([`ReadLog::seal`]), never made short.
     stopped: Cell<Option<ReadsError>>,
     plant: ReadPlant,
-    }
+}
 
 impl ReadLog {
     pub fn new(plant: ReadPlant) -> ReadLog {
-
         ReadLog {
-            buf: RefCell::new(LogBuf {
-                asked: CapVec::new(),
-                args: CapVec::new(),
-            }),
+            buf: RefCell::new(LogBuf { asked: CapVec::new(), args: CapVec::new() }),
             stopped: Cell::new(None),
             plant,
         }
@@ -370,22 +414,38 @@ impl ReadLog {
         }
     }
 
-    fn ask(&self, kind: ReadKind, item: ItemKey, extra: u64, args: &[PTy], answer: Result<ContentId, Stop>) {
-        if self.plant == ReadPlant::SkipsLayouts && matches!(kind, ReadKind::Adt | ReadKind::Repr | ReadKind::Discriminant | ReadKind::ValidRange) {
+    fn ask(
+        &self,
+        kind: ReadKind,
+        item: ItemKey,
+        extra: u64,
+        args: &[PTy],
+        answer: Result<ContentId, Stop>,
+    ) {
+        if self.plant == ReadPlant::SkipsLayouts
+            && matches!(
+                kind,
+                ReadKind::Adt | ReadKind::Repr | ReadKind::Discriminant | ReadKind::ValidRange
+            )
+        {
             return;
         }
         let answer = match answer {
             Ok(it) => it,
             Err(Stop::TooLarge) => return self.stop(ReadsError::TermTooLarge { kind, item }),
             Err(Stop::Malformed) => return self.stop(ReadsError::Malformed { kind, item }),
-            Err(Stop::Unmade(unmade)) => return self.stop(ReadsError::Unmade { kind, item, unmade }),
+            Err(Stop::Unmade(unmade)) => {
+                return self.stop(ReadsError::Unmade { kind, item, unmade });
+            }
         };
         let mut buf = self.buf.borrow_mut();
         if buf.asked.len() >= READS_CAP {
             drop(buf);
             return self.stop(ReadsError::TooMany);
         }
-        let (Ok(args_start), Ok(args_len)) = (u32::try_from(buf.args.len()), u32::try_from(args.len())) else {
+        let (Ok(args_start), Ok(args_len)) =
+            (u32::try_from(buf.args.len()), u32::try_from(args.len()))
+        else {
             drop(buf);
             return self.stop(ReadsError::TooMany);
         };
@@ -399,7 +459,12 @@ impl ReadLog {
     /// answer the build acts on, the language's `Clone` shims); each other refusal by its kind
     /// ([`Read::Refused`]), never digested as "no impl"; and a question the world has no answer
     /// to yet (`Missing`) is a need ([`ReadsError::Unmade`]), no digest at all.
-    pub(crate) fn ask_resolve(&self, called: Instance, resolved: Result<(ItemKey, List), ResolveError>, ground: PTys<'_>) {
+    pub(crate) fn ask_resolve(
+        &self,
+        called: Instance,
+        resolved: Result<(ItemKey, List), ResolveError>,
+        ground: PTys<'_>,
+    ) {
         let kind = ReadKind::Resolve;
         let args = match ground.list(called.args) {
             Ok(it) => it,
@@ -425,7 +490,13 @@ impl ReadLog {
     /// Static `item`'s C symbol as the front end answered it (`None`: no `extern` block
     /// declares it, so it has a record of its own).
     pub(crate) fn ask_foreign_static(&self, item: ItemKey, c_name: Option<&str>) {
-        self.ask(ReadKind::ForeignStatic, item, 0, &[], Ok(answer(ReadKind::ForeignStatic, &c_name)));
+        self.ask(
+            ReadKind::ForeignStatic,
+            item,
+            0,
+            &[],
+            Ok(answer(ReadKind::ForeignStatic, &c_name)),
+        );
     }
 
     /// Callee `item`'s C symbol as its row answered it (`None`: it is no `extern` block's fn).
@@ -460,7 +531,8 @@ impl ReadLog {
         }
         let other_buf = other.buf.borrow();
         for a in other_buf.asked.iter() {
-            let Some(args) = slice_range(other_buf.args.as_slice(), (a.args_start, a.args_len)) else {
+            let Some(args) = slice_range(other_buf.args.as_slice(), (a.args_start, a.args_len))
+            else {
                 return self.stop(ReadsError::Malformed { kind: a.kind, item: a.item });
             };
             self.ask(a.kind, a.item, a.extra, args, Ok(a.answer));
@@ -489,13 +561,13 @@ impl ReadLog {
         }
         let buf = self.buf.borrow();
         let mut bytes = CapVec::new();
-        let mut rows = {
-            CapVec::with_capacity(buf.asked.len())
-        };
+        let mut rows = { CapVec::with_capacity(buf.asked.len()) };
         for a in buf.asked.iter() {
             let args = slice_range(buf.args.as_slice(), (a.args_start, a.args_len))
                 .ok_or(ReadsError::Malformed { kind: a.kind, item: a.item })?;
-            let list = ground.intern_list(args).map_err(|_| ReadsError::Full { kind: a.kind, item: a.item })?;
+            let list = ground
+                .intern_list(args)
+                .map_err(|_| ReadsError::Full { kind: a.kind, item: a.item })?;
             let question_start = bytes.len();
             {
                 bytes.push(a.kind.wire_byte());
@@ -503,15 +575,14 @@ impl ReadLog {
                 encode_instance_into(a.item, list, ground.view(), &mut bytes)
                     .map_err(|why| ReadsError::Symbol { kind: a.kind, item: a.item, why })?;
                 let q_start = u32::try_from(question_start).map_err(|_| ReadsError::TooMany)?;
-                let q_len = u32::try_from(bytes.len() - question_start).map_err(|_| ReadsError::TooMany)?;
+                let q_len =
+                    u32::try_from(bytes.len() - question_start).map_err(|_| ReadsError::TooMany)?;
                 rows.push((q_start, q_len, a.answer, a.kind, a.item));
             }
         }
         let question = |start, len| slice_range(bytes.as_slice(), (start, len));
         rows.sort_unstable_by(|x, y| question(x.0, x.1).cmp(&question(y.0, y.1)));
-        let mut out = {
-            CapVec::with_capacity(rows.len())
-        };
+        let mut out = { CapVec::with_capacity(rows.len()) };
         let mut previous: Option<(&[u8], ContentId)> = None;
         for &(q_start, q_len, answer, kind, item) in rows.iter() {
             let q = question(q_start, q_len).ok_or(ReadsError::Question)?;
@@ -538,10 +609,7 @@ impl ReadList {
     /// No row: an entry made from no text (the thread-local getter and ender, a builtins
     /// shim) reads nothing beyond its key.
     pub(crate) fn empty() -> ReadList {
-        ReadList {
-            bytes: CapVec::new(),
-            rows: CapVec::new(),
-        }
+        ReadList { bytes: CapVec::new(), rows: CapVec::new() }
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -685,19 +753,33 @@ fn term_tag(node: PNode) -> u8 {
 fn term_head(out: &mut impl TermOut, node: PNode) {
     out.node(term_tag(node));
     match node {
-        PNode::Bool | PNode::Char | PNode::Str | PNode::Never | PNode::Infer | PNode::Error
-        | PNode::OutRef(_) | PNode::Array(..) | PNode::Slice(_) => {}
+        PNode::Bool
+        | PNode::Char
+        | PNode::Str
+        | PNode::Never
+        | PNode::Infer
+        | PNode::Error
+        | PNode::OutRef(_)
+        | PNode::Array(..)
+        | PNode::Slice(_) => {}
         PNode::Int(it) => out.node(it),
         PNode::Uint(it) => out.node(it),
         PNode::Float(it) => out.node(it),
         PNode::Tuple(l) | PNode::Pat(_, l) | PNode::Dynamic(l) | PNode::Union(l) => out.node(l.len),
         PNode::Ref(m, _) | PNode::Ptr(m, _) => out.node(m),
-        PNode::Adt(key, l) | PNode::FnDef(key, l) | PNode::Opaque(key, l) | PNode::ExTrait(key, l) => out.node((key, l.len)),
+        PNode::Adt(key, l)
+        | PNode::FnDef(key, l)
+        | PNode::Opaque(key, l)
+        | PNode::ExTrait(key, l) => out.node((key, l.len)),
         PNode::FnPtr(l, header) => out.node((header, l.len)),
-        PNode::Closure { owner, ordinal, args } | PNode::Coroutine { owner, ordinal, args } => out.node((owner, ordinal, args.len)),
+        PNode::Closure { owner, ordinal, args } | PNode::Coroutine { owner, ordinal, args } => {
+            out.node((owner, ordinal, args.len))
+        }
         PNode::Future(expr, ..) => out.node(expr),
         PNode::Param(i) | PNode::ConstParam(i) => out.node(i),
-        PNode::Alias { trait_, name, args } | PNode::ExProj { trait_, name, args, .. } => out.node((trait_, name, args.len)),
+        PNode::Alias { trait_, name, args } | PNode::ExProj { trait_, name, args, .. } => {
+            out.node((trait_, name, args.len))
+        }
         PNode::ConstValue { bits, .. } => out.node(bits),
         PNode::ExAuto(key) | PNode::Foreign(key) => out.node(key),
         PNode::Record(s, l) => out.node((s.0, l.len)),
@@ -716,15 +798,38 @@ impl<'a> TermChildren<'a> {
     fn new(types: PTys<'a>, node: PNode, remaining: &mut usize) -> Result<Self, Stop> {
         let list = |l| types.list(l).map_err(|_| Stop::Malformed);
         let (prefix, list, suffix): (_, &[PTy], _) = match node {
-            PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) | PNode::Adt(_, l) | PNode::FnDef(_, l) | PNode::FnPtr(l, _)
-            | PNode::Opaque(_, l) | PNode::Closure { args: l, .. } | PNode::Coroutine { args: l, .. }
-            | PNode::Alias { args: l, .. } | PNode::Dynamic(l) | PNode::ExTrait(_, l) => (None, list(l)?, None),
-            PNode::Ref(_, t) | PNode::OutRef(t) | PNode::Ptr(_, t) | PNode::Slice(t) | PNode::ConstValue { ty: t, .. } => (Some(t), &[], None),
+            PNode::Tuple(l)
+            | PNode::Record(_, l)
+            | PNode::Union(l)
+            | PNode::Adt(_, l)
+            | PNode::FnDef(_, l)
+            | PNode::FnPtr(l, _)
+            | PNode::Opaque(_, l)
+            | PNode::Closure { args: l, .. }
+            | PNode::Coroutine { args: l, .. }
+            | PNode::Alias { args: l, .. }
+            | PNode::Dynamic(l)
+            | PNode::ExTrait(_, l) => (None, list(l)?, None),
+            PNode::Ref(_, t)
+            | PNode::OutRef(t)
+            | PNode::Ptr(_, t)
+            | PNode::Slice(t)
+            | PNode::ConstValue { ty: t, .. } => (Some(t), &[], None),
             PNode::Future(_, a, b) | PNode::Array(a, b) => (Some(a), &[], Some(b)),
             PNode::Pat(base, ranges) => (Some(base), list(ranges)?, None),
             PNode::ExProj { args, term, .. } => (None, list(args)?, Some(term)),
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
-            | PNode::Never | PNode::Param(_) | PNode::ConstParam(_) | PNode::Infer | PNode::Error | PNode::ExAuto(_)
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Param(_)
+            | PNode::ConstParam(_)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ExAuto(_)
             | PNode::Foreign(_) => (None, &[], None),
         };
         let arity = list.len() + usize::from(prefix.is_some()) + usize::from(suffix.is_some());
@@ -733,7 +838,9 @@ impl<'a> TermChildren<'a> {
     }
 
     fn get(self, i: usize) -> Option<PTy> {
-        let Some(slot) = i.checked_sub(usize::from(self.prefix.is_some())) else { return self.prefix };
+        let Some(slot) = i.checked_sub(usize::from(self.prefix.is_some())) else {
+            return self.prefix;
+        };
         if slot == self.list.len() { self.suffix } else { self.list.get(slot).copied() }
     }
 }
@@ -757,12 +864,20 @@ pub(crate) fn term(out: &mut impl TermOut, t: PTy, types: PTys<'_>) -> Result<()
     Ok(())
 }
 
-fn term_nodes<'a>(out: &mut impl TermOut, root: PTy, types: PTys<'a>, children: TermChildren<'a>, mut remaining: usize) -> Result<(), Stop> {
+fn term_nodes<'a>(
+    out: &mut impl TermOut,
+    root: PTy,
+    types: PTys<'a>,
+    children: TermChildren<'a>,
+    mut remaining: usize,
+) -> Result<(), Stop> {
     // Charge each handle's entire arity before descent. Every non-root handle,
     // child ordinal and sequence insertion consumes an already charged edge.
     let mut frames = CapVec::new();
     let mut ordinals = CapVec::<u32>::new();
-    let mut seen = Map::<PTy, Option<u32>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut seen = Map::<PTy, Option<u32>, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
     let mut sequences = OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut definitions = OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
     seen.insert(root, None);
@@ -932,7 +1047,14 @@ enum Refused {
 }
 
 impl Refusal for Refused {
-    const ALL: &'static [Refused] = &[Refused::NoImpl, Refused::Overlap, Refused::NotGround, Refused::Check, Refused::Missing, Refused::Build];
+    const ALL: &'static [Refused] = &[
+        Refused::NoImpl,
+        Refused::Overlap,
+        Refused::NotGround,
+        Refused::Check,
+        Refused::Missing,
+        Refused::Build,
+    ];
 
     fn tag(self) -> RefusalTag {
         RefusalTag::new(match self {
@@ -958,11 +1080,7 @@ impl Refused {
     }
 
     fn of_build(why: &BuildError) -> Refused {
-        if let BuildError::Select(why) = why {
-            Refused::of_resolve(why)
-        } else {
-            Refused::Build
-        }
+        if let BuildError::Select(why) = why { Refused::of_resolve(why) } else { Refused::Build }
     }
 }
 
@@ -973,7 +1091,10 @@ fn answer(kind: ReadKind, value: &(impl KeyPart + ?Sized)) -> ContentId {
 
 /// The answer to a `kind` question that `fill` writes as one value, stopped where it stops (a
 /// type past its table or over [`TERM_NODES`] or [`TERM_EDGES`]).
-fn answer_with(kind: ReadKind, fill: impl FnOnce(&mut PartWriter<'_>) -> Result<(), Stop>) -> Result<ContentId, Stop> {
+fn answer_with(
+    kind: ReadKind,
+    fill: impl FnOnce(&mut PartWriter<'_>) -> Result<(), Stop>,
+) -> Result<ContentId, Stop> {
     let mut key = KeyWriter::new(&ANSWER);
     key.field(KIND, &kind).field_with(VALUE, fill)?;
     Ok(key.finish())
@@ -1007,17 +1128,28 @@ fn adt_answer(adt: Option<Adt<'_>>) -> Result<ContentId, Stop> {
 fn repr_answer(r: ReprAttrs) -> ContentId {
     answer(
         ReadKind::Repr,
-        &((r.c, r.int.map(IntReprPart), r.transparent, r.packed, r.align), (r.simd, r.hide_niche, r.soa, r.wire_version)),
+        &(
+            (r.c, r.int.map(IntReprPart), r.transparent, r.packed, r.align),
+            (r.simd, r.hide_niche, r.soa, r.wire_version),
+        ),
     )
 }
 
 /// A type answer of `kind` (`Normalize`, `OpaqueHidden`): the type by its structure, or the
 /// refusal by its kind; the type's node stack in `scratch`.
-fn ty_answer(kind: ReadKind, answer: &Result<PTy, BuildError>, ground: PTys<'_>) -> Result<ContentId, Stop> {
+fn ty_answer(
+    kind: ReadKind,
+    answer: &Result<PTy, BuildError>,
+    ground: PTys<'_>,
+) -> Result<ContentId, Stop> {
     ty_answer_ref(kind, answer.as_ref().copied(), ground)
 }
 
-fn ty_answer_ref(kind: ReadKind, answer: Result<PTy, &BuildError>, ground: PTys<'_>) -> Result<ContentId, Stop> {
+fn ty_answer_ref(
+    kind: ReadKind,
+    answer: Result<PTy, &BuildError>,
+    ground: PTys<'_>,
+) -> Result<ContentId, Stop> {
     answer_with(kind, |w| match answer {
         Ok(t) => {
             w.have_with(|w| term(w, t, ground))?;
@@ -1075,7 +1207,11 @@ pub(crate) fn laid_answer(laid: &LaidState, names: &[StateName]) -> ContentId {
     let mut key = KeyWriter::new(&ANSWER);
     key.field(KIND, &ReadKind::Laid);
     let filled = key.field_with(VALUE, |w| {
-        w.part(&(shape_parts(laid.shape), (laid.region.start, laid.region.end, laid.region.align), niche_parts(laid.niche)));
+        w.part(&(
+            shape_parts(laid.shape),
+            (laid.region.start, laid.region.end, laid.region.align),
+            niche_parts(laid.niche),
+        ));
         w.seq_with(names, |w, n| {
             w.part(&(ByHash(n.identity), n.offset, n.size, n.flag, n.rest));
             Ok::<(), Never>(())
@@ -1119,7 +1255,10 @@ fn resolve_answer(read: Read<&[u8], Refused>) -> ContentId {
 /// A `TrackCaller` answer (`Adts::track_caller`): the attribute's value, "the world does not
 /// say" ([`Read::Absent`]), or the refusal by its kind, never `None`'s digest (28ea1c9b2e); a
 /// `Missing` is a need of `item`, no digest.
-fn track_caller_answer(answer: &Result<Option<bool>, BuildError>, item: ItemKey) -> Result<ContentId, Stop> {
+fn track_caller_answer(
+    answer: &Result<Option<bool>, BuildError>,
+    item: ItemKey,
+) -> Result<ContentId, Stop> {
     let read: Read<bool, Refused> = match answer {
         Ok(Some(value)) => Read::Have(*value),
         Ok(None) => Read::Absent,
@@ -1164,7 +1303,13 @@ impl<'w> Recorded<'w> {
 
     fn fn_mode(&self, item: ItemKey) -> blaze_typeck::FnMode {
         let mode = self.world.fn_sig_meta(item).fn_mode;
-        self.log.ask(ReadKind::FnMode, item, 0, &[], Ok(answer(ReadKind::FnMode, &crate::front2::head_record::fn_mode_byte(mode))));
+        self.log.ask(
+            ReadKind::FnMode,
+            item,
+            0,
+            &[],
+            Ok(answer(ReadKind::FnMode, &crate::front2::head_record::fn_mode_byte(mode))),
+        );
         mode
     }
 }
@@ -1180,7 +1325,13 @@ impl LayoutFacts for Recorded<'_> {
     /// sealed with it, and the build's refusal makes the record (D194).
     fn repr(&self, key: ItemKey) -> Result<ReprAttrs, Missing> {
         let answer = self.world.facts().repr(key);
-        self.log.ask(ReadKind::Repr, key, 0, &[], answer.map(repr_answer).map_err(|m| Stop::Unmade(m.item)));
+        self.log.ask(
+            ReadKind::Repr,
+            key,
+            0,
+            &[],
+            answer.map(repr_answer).map_err(|m| Stop::Unmade(m.item)),
+        );
         answer
     }
 
@@ -1198,11 +1349,25 @@ impl LayoutFacts for Recorded<'_> {
     /// A `Missing` as [`Self::repr`]'s.
     fn valid_range(&self, key: ItemKey) -> Result<ValidRange, Missing> {
         let answer = self.world.facts().valid_range(key);
-        self.log.ask(ReadKind::ValidRange, key, 0, &[], answer.map(|r| self::answer(ReadKind::ValidRange, &(r.start, r.end))).map_err(|m| Stop::Unmade(m.item)));
+        self.log.ask(
+            ReadKind::ValidRange,
+            key,
+            0,
+            &[],
+            answer
+                .map(|r| self::answer(ReadKind::ValidRange, &(r.start, r.end)))
+                .map_err(|m| Stop::Unmade(m.item)),
+        );
         answer
     }
 
-    fn normalize(&self, trait_: ItemKey, name: Name, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<blaze_build::NormStep, BuildError> {
+    fn normalize(
+        &self,
+        trait_: ItemKey,
+        name: Name,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<blaze_build::NormStep, BuildError> {
         let answer = self.world.facts().normalize(trait_, name, args, ground);
         // Concrete recorded builds only emit `NormStep::Reduced`; digesting `step.ty()` preserves
         // read-list compatibility with existing store certificates.
@@ -1211,7 +1376,11 @@ impl LayoutFacts for Recorded<'_> {
             trait_,
             name.0,
             args,
-            ty_answer_ref(ReadKind::Normalize, answer.as_ref().map(|step| step.ty()), ground.view()),
+            ty_answer_ref(
+                ReadKind::Normalize,
+                answer.as_ref().map(|step| step.ty()),
+                ground.view(),
+            ),
         );
         answer
     }
@@ -1224,15 +1393,39 @@ impl LayoutFacts for Recorded<'_> {
         self.world.facts().coroutine(owner, ordinal)
     }
 
-    fn coroutine_state(&self, owner: ItemKey, ordinal: u32, args: &[PTy], ground: PTys<'_>) -> Result<Option<blaze_build::StateShape>, Missing> {
+    fn coroutine_state(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        ground: PTys<'_>,
+    ) -> Result<Option<blaze_build::StateShape>, Missing> {
         let answer = self.world.facts().coroutine_state(owner, ordinal, args, ground);
-        self.log.ask(ReadKind::CoroutineState, owner, u64::from(ordinal), args, state_answer(answer));
+        self.log.ask(
+            ReadKind::CoroutineState,
+            owner,
+            u64::from(ordinal),
+            args,
+            state_answer(answer),
+        );
         answer
     }
 
-    fn coroutine_niche(&self, owner: ItemKey, ordinal: u32, args: &[PTy], ground: PTys<'_>) -> Result<Option<blaze_build::StateNiche>, Missing> {
+    fn coroutine_niche(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        ground: PTys<'_>,
+    ) -> Result<Option<blaze_build::StateNiche>, Missing> {
         let answer = self.world.facts().coroutine_niche(owner, ordinal, args, ground);
-        self.log.ask(ReadKind::CoroutineNiche, owner, u64::from(ordinal), args, niche_answer(answer));
+        self.log.ask(
+            ReadKind::CoroutineNiche,
+            owner,
+            u64::from(ordinal),
+            args,
+            niche_answer(answer),
+        );
         answer
     }
 
@@ -1241,11 +1434,24 @@ impl LayoutFacts for Recorded<'_> {
     /// declared in a body, core's `for_each`'s inner `call`, is made only when asked), and from
     /// the row the verifier makes it, by name, before it asks (make_one.rs `verify_instance`).
     /// Asked with no such head, the read is of a record not made: `Unmade` (D194).
-    fn opaque_hidden(&self, opaque: ItemKey, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<PTy, BuildError> {
+    fn opaque_hidden(
+        &self,
+        opaque: ItemKey,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<PTy, BuildError> {
         let answer = self.world.facts().opaque_hidden(opaque, args, ground);
         match self.world.opaque_of(opaque) {
-            Some((owner, index)) => self.log.ask(ReadKind::OpaqueHidden, owner, u64::from(index), args, ty_answer(ReadKind::OpaqueHidden, &answer, ground.view())),
-            None => self.log.ask(ReadKind::OpaqueHidden, opaque, 0, args, Err(Stop::Unmade(opaque))),
+            Some((owner, index)) => self.log.ask(
+                ReadKind::OpaqueHidden,
+                owner,
+                u64::from(index),
+                args,
+                ty_answer(ReadKind::OpaqueHidden, &answer, ground.view()),
+            ),
+            None => {
+                self.log.ask(ReadKind::OpaqueHidden, opaque, 0, args, Err(Stop::Unmade(opaque)))
+            }
         }
         answer
     }
@@ -1276,7 +1482,11 @@ impl Adts for Recorded<'_> {
         sig
     }
 
-    fn call_arg_binding(&self, owner: ItemKey, call: ExprId) -> Option<&blaze_typeck::ArgBindingPlan> {
+    fn call_arg_binding(
+        &self,
+        owner: ItemKey,
+        call: ExprId,
+    ) -> Option<&blaze_typeck::ArgBindingPlan> {
         // Derived from the owner's argument labels and the checked parameter-name read.
         self.world.call_arg_binding(owner, call)
     }
@@ -1291,7 +1501,13 @@ impl Adts for Recorded<'_> {
             blaze_build::ParamDefault::Scalar(bits) => (Some(bits), None),
             blaze_build::ParamDefault::Thunk(key) => (None, Some(Item(key))),
         });
-        self.log.ask(ReadKind::Abi, item, 2 + u64::from(index), &[], Ok(answer(ReadKind::Abi, &value)));
+        self.log.ask(
+            ReadKind::Abi,
+            item,
+            2 + u64::from(index),
+            &[],
+            Ok(answer(ReadKind::Abi, &value)),
+        );
         default
     }
 
@@ -1344,7 +1560,13 @@ impl Adts for Recorded<'_> {
 
     fn nounwind(&self, owner: ItemKey) -> Option<bool> {
         let answer = self.world.nounwind(owner);
-        self.log.ask(ReadKind::Nounwind, owner, 0, &[], Ok(self::answer(ReadKind::Nounwind, &answer)));
+        self.log.ask(
+            ReadKind::Nounwind,
+            owner,
+            0,
+            &[],
+            Ok(self::answer(ReadKind::Nounwind, &answer)),
+        );
         answer
     }
 
@@ -1391,20 +1613,31 @@ impl Adts for Recorded<'_> {
         answer
     }
 
-    fn drop_impl(&self, ty: PTy, ground: &mut PortableTys<'_>) -> Result<Option<ItemKey>, BuildError> {
+    fn drop_impl(
+        &self,
+        ty: PTy,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<Option<ItemKey>, BuildError> {
         let answer = self.world.drop_impl(ty, ground);
         self.log.ask(ReadKind::DropImpl, ItemKey(0), 0, &[ty], Ok(drop_answer(&answer)));
         answer
     }
 
-    fn drop_with_impl(&self, ty: PTy, context: PTy, ground: &mut PortableTys<'_>) -> Result<Instance, BuildError> {
+    fn drop_with_impl(
+        &self,
+        ty: PTy,
+        context: PTy,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<Instance, BuildError> {
         let result = self.world.drop_with_impl(ty, context, ground);
         let kind = ReadKind::DropWithImpl;
         let mut name = CapVec::new();
         let read: Read<&[u8], Refused> = match &result {
             Ok(instance) => {
                 {
-                    if let Err(why) = encode_instance_into(instance.item, instance.args, ground.view(), &mut name) {
+                    if let Err(why) =
+                        encode_instance_into(instance.item, instance.args, ground.view(), &mut name)
+                    {
                         self.log.stop(ReadsError::Symbol { kind, item: instance.item, why });
                         return result;
                     }
@@ -1433,13 +1666,25 @@ impl Adts for Recorded<'_> {
 
     fn c_variadic(&self, item: ItemKey) -> Option<u32> {
         let answer = self.world.c_variadic(item);
-        self.log.ask(ReadKind::CVariadic, item, 0, &[], Ok(self::answer(ReadKind::CVariadic, &answer)));
+        self.log.ask(
+            ReadKind::CVariadic,
+            item,
+            0,
+            &[],
+            Ok(self::answer(ReadKind::CVariadic, &answer)),
+        );
         answer
     }
 
     fn legacy_const_generics(&self, item: ItemKey) -> &[u32] {
         let answer = self.world.legacy_const_generics(item);
-        self.log.ask(ReadKind::LegacyConstGenerics, item, 0, &[], Ok(self::answer(ReadKind::LegacyConstGenerics, &Seq(answer))));
+        self.log.ask(
+            ReadKind::LegacyConstGenerics,
+            item,
+            0,
+            &[],
+            Ok(self::answer(ReadKind::LegacyConstGenerics, &Seq(answer))),
+        );
         answer
     }
 
@@ -1471,27 +1716,56 @@ impl Adts for Recorded<'_> {
         answer
     }
 
-    fn const_block_value(&self, owner: ItemKey, block: ExprId, args: &[PTy]) -> Option<&DataRecord> {
+    fn const_block_value(
+        &self,
+        owner: ItemKey,
+        block: ExprId,
+        args: &[PTy],
+    ) -> Option<&DataRecord> {
         let answer = self.world.const_block_value(owner, block, args);
-        self.log.ask(ReadKind::ConstBlock, owner, u64::from(block.0), args, Ok(data_answer(ReadKind::ConstBlock, answer)));
+        self.log.ask(
+            ReadKind::ConstBlock,
+            owner,
+            u64::from(block.0),
+            args,
+            Ok(data_answer(ReadKind::ConstBlock, answer)),
+        );
         answer
     }
 
     fn promoted_value(&self, owner: ItemKey, borrow: ExprId, args: &[PTy]) -> Option<&DataRecord> {
         let answer = self.world.promoted_value(owner, borrow, args);
-        self.log.ask(ReadKind::Promoted, owner, u64::from(borrow.0), args, Ok(data_answer(ReadKind::Promoted, answer)));
+        self.log.ask(
+            ReadKind::Promoted,
+            owner,
+            u64::from(borrow.0),
+            args,
+            Ok(data_answer(ReadKind::Promoted, answer)),
+        );
         answer
     }
 
-    fn const_fn_instance(&self, key: InstanceKey, ground: &mut PortableTys<'_>) -> Option<Instance> {
+    fn const_fn_instance(
+        &self,
+        key: InstanceKey,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<Instance> {
         self.world.const_fn_instance(key, ground)
     }
 
-    fn const_vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>) -> Option<blaze_build::vtable::VtableRef> {
+    fn const_vtable_ref(
+        &self,
+        key: blaze_build::vtable::VtableKey,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<blaze_build::vtable::VtableRef> {
         self.world.const_vtable_ref(key, ground)
     }
 
-    fn format_template(&self, owner: ItemKey, expr: ExprId) -> Option<&[blaze_build::FmtPiece<'_>]> {
+    fn format_template(
+        &self,
+        owner: ItemKey,
+        expr: ExprId,
+    ) -> Option<&[blaze_build::FmtPiece<'_>]> {
         self.world.format_template(owner, expr)
     }
 
@@ -1503,13 +1777,25 @@ impl Adts for Recorded<'_> {
         self.world.fmt_argument_adt()
     }
 
-    fn track_caller(&self, instance: Instance, ground: &mut PortableTys<'_>) -> Result<Option<bool>, BuildError> {
+    fn track_caller(
+        &self,
+        instance: Instance,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<Option<bool>, BuildError> {
         let answer = self.world.track_caller(instance, ground);
         match ground.view().list(instance.args) {
             Ok(args) => {
-                self.log.ask(ReadKind::TrackCaller, instance.item, 0, args, track_caller_answer(&answer, instance.item));
+                self.log.ask(
+                    ReadKind::TrackCaller,
+                    instance.item,
+                    0,
+                    args,
+                    track_caller_answer(&answer, instance.item),
+                );
             }
-            Err(_) => self.log.stop(ReadsError::Malformed { kind: ReadKind::TrackCaller, item: instance.item }),
+            Err(_) => self
+                .log
+                .stop(ReadsError::Malformed { kind: ReadKind::TrackCaller, item: instance.item }),
         }
         answer
     }
@@ -1520,11 +1806,19 @@ impl Adts for Recorded<'_> {
         answer
     }
 
-    fn caller_site(&self, owner: ItemKey, expr: ExprId) -> Result<blaze_build::CallerSite<'_>, blaze_build::SiteGap> {
+    fn caller_site(
+        &self,
+        owner: ItemKey,
+        expr: ExprId,
+    ) -> Result<blaze_build::CallerSite<'_>, blaze_build::SiteGap> {
         self.world.caller_site(owner, expr)
     }
 
-    fn caller_site_at(&self, owner: ItemKey, offset: u32) -> Result<blaze_build::CallerSite<'_>, blaze_build::SiteGap> {
+    fn caller_site_at(
+        &self,
+        owner: ItemKey,
+        offset: u32,
+    ) -> Result<blaze_build::CallerSite<'_>, blaze_build::SiteGap> {
         self.world.caller_site_at(owner, offset)
     }
 
@@ -1565,7 +1859,12 @@ pub enum Verdict {
 pub(crate) trait Beyond {
     /// The instance a call of `item` at `args` runs, or the front end's refusal as it gave it
     /// (logged by [`ReadLog::ask_resolve`], which digests each refusal by its class).
-    fn resolve(&mut self, item: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError>;
+    fn resolve(
+        &mut self,
+        item: ItemKey,
+        args: List,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<(ItemKey, List), ResolveError>;
     /// Static `item`'s C symbol (`None`: it has a record of its own).
     fn foreign_static(&mut self, item: ItemKey) -> Result<Option<&str>, ReadsError>;
     /// Callee `item`'s C symbol (`None`: it is no `extern` block's fn).
@@ -1577,7 +1876,7 @@ pub(crate) trait Beyond {
     /// Trivia-free body text & resolved signature digest of canonicalized generic callee `item`
     /// (`front2::poly_canon::poly_body_text_digest`, verified from `head_row` without `check_one`).
     fn poly_body_text(&mut self, item: ItemKey) -> Result<Option<ContentId>, ReadsError> {
-    let scratch = std::alloc::Global;
+        let scratch = std::alloc::Global;
 
         let _ = (item, scratch);
         Err(ReadsError::Unanswered { kind: ReadKind::PolyBodyText })
@@ -1615,9 +1914,7 @@ pub(crate) struct Answers {
 
 impl Answers {
     pub(crate) fn new() -> Answers {
-        Answers {
-            rows: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-        }
+        Answers { rows: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
     pub(crate) fn get(&self, question: &[u8]) -> Option<ContentId> {
@@ -1642,9 +1939,16 @@ pub(crate) fn valid_question_head(bytes: &[u8]) -> Result<ReadKind, ReadsError> 
 
 /// A stored row's question read back: its kind, its scalar (a variant, a name, an expression),
 /// and its item and arguments decoded into `ground`. The one reader of a row's bytes.
-pub(crate) fn question(bytes: &[u8], ground: &mut PortableTys<'_>) -> Result<(ReadKind, u64, ItemKey, List), ReadsError> {
+pub(crate) fn question(
+    bytes: &[u8],
+    ground: &mut PortableTys<'_>,
+) -> Result<(ReadKind, u64, ItemKey, List), ReadsError> {
     let (kind, extra, name) = question_head(bytes)?;
-    let (item, list) = decode_instance(name, ground).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
+    let (item, list) = decode_instance(name, ground).map_err(|why| ReadsError::Symbol {
+        kind,
+        item: ItemKey(0),
+        why,
+    })?;
     Ok((kind, extra, item, list))
 }
 
@@ -1680,7 +1984,10 @@ pub(crate) struct Verified {
 /// `known` takes this entry's matching answers when every row held. On `Needs`, it keeps only
 /// kinds whose answers are valid before the other rows' unmade facts are filled in.
 /// `newly_kept` receives only rows newly added to `known`.
-#[expect(clippy::too_many_arguments, reason = "verification takes a read cursor, today's facts, and explicit scratch")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "verification takes a read cursor, today's facts, and explicit scratch"
+)]
 pub(crate) fn verify_today<'r>(
     rows: ReadRows<'r>,
     world: &dyn Adts,
@@ -1715,9 +2022,15 @@ pub(crate) fn verify_today<'r>(
             }
             continue;
         }
-        let (item, list) = decode_instance(name, ground).map_err(|why| ReadsError::Symbol { kind, item: ItemKey(0), why })?;
+        let (item, list) = decode_instance(name, ground).map_err(|why| ReadsError::Symbol {
+            kind,
+            item: ItemKey(0),
+            why,
+        })?;
         args.clear();
-        args.extend_from_slice(ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?);
+        args.extend_from_slice(
+            ground.view().list(list).map_err(|_| ReadsError::Malformed { kind, item })?,
+        );
         log.clear();
         out.asked += 1;
         match kind {
@@ -1752,7 +2065,9 @@ pub(crate) fn verify_today<'r>(
                     beyond.foreign_fn(item)
                 };
                 match today {
-                    Ok(symbol) if kind == ReadKind::ForeignStatic => log.ask_foreign_static(item, symbol),
+                    Ok(symbol) if kind == ReadKind::ForeignStatic => {
+                        log.ask_foreign_static(item, symbol)
+                    }
                     Ok(symbol) => log.ask_foreign_fn(item, symbol),
                     // Not answerable today: the row does not hold, and the make that follows
                     // meets the question itself.
@@ -1794,7 +2109,11 @@ pub(crate) fn verify_today<'r>(
             // Named by its owner row (`Recorded::opaque_hidden`): the opaque is that row's.
             ReadKind::OpaqueHidden => {
                 let index = u32::try_from(extra).map_err(|_| ReadsError::Question)?;
-                let _ = recorded.opaque_hidden(crate::front2::keys::opaque_of_row(item, index), &args, ground);
+                let _ = recorded.opaque_hidden(
+                    crate::front2::keys::opaque_of_row(item, index),
+                    &args,
+                    ground,
+                );
             }
             ReadKind::Const => {
                 recorded.const_value(item, &args);
@@ -1822,8 +2141,12 @@ pub(crate) fn verify_today<'r>(
                 let _ = recorded.drop_with_impl(ty, context, ground);
             }
             ReadKind::Abi => match extra {
-                0 => { recorded.abi(item); }
-                1 => { recorded.fn_call_sig(item); }
+                0 => {
+                    recorded.abi(item);
+                }
+                1 => {
+                    recorded.fn_call_sig(item);
+                }
                 2..=u64::MAX => {
                     let slot = u32::try_from(extra - 2).map_err(|_| ReadsError::Question)?;
                     recorded.fn_param_default(item, slot as usize);
@@ -1886,8 +2209,13 @@ pub(crate) fn verify_today<'r>(
             // the question without relying on a fact that may change when heads are made.
             Verdict::Needs { .. } => !matches!(
                 kind,
-                ReadKind::Adt | ReadKind::Const | ReadKind::ConstBlock | ReadKind::Promoted
-                    | ReadKind::DropWithImpl | ReadKind::Laid | ReadKind::CoroutineState
+                ReadKind::Adt
+                    | ReadKind::Const
+                    | ReadKind::ConstBlock
+                    | ReadKind::Promoted
+                    | ReadKind::DropWithImpl
+                    | ReadKind::Laid
+                    | ReadKind::CoroutineState
                     | ReadKind::CoroutineNiche
             ),
             Verdict::Stale { .. } => false,
@@ -1907,12 +2235,27 @@ pub(crate) fn verify_today<'r>(
 pub(crate) fn verify(
     entry: &EntryView<'_>,
     world: &dyn Adts,
-    resolve: &mut dyn FnMut(ItemKey, List, &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError>,
+    resolve: &mut dyn FnMut(
+        ItemKey,
+        List,
+        &mut PortableTys<'_>,
+    ) -> Result<(ItemKey, List), ResolveError>,
     ground: &mut PortableTys<'_>,
 ) -> Result<Verdict, ReadsError> {
-    struct Calls<'r>(&'r mut dyn FnMut(ItemKey, List, &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError>);
+    struct Calls<'r>(
+        &'r mut dyn FnMut(
+            ItemKey,
+            List,
+            &mut PortableTys<'_>,
+        ) -> Result<(ItemKey, List), ResolveError>,
+    );
     impl Beyond for Calls<'_> {
-        fn resolve(&mut self, item: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError> {
+        fn resolve(
+            &mut self,
+            item: ItemKey,
+            args: List,
+            ground: &mut PortableTys<'_>,
+        ) -> Result<(ItemKey, List), ResolveError> {
             (self.0)(item, args, ground)
         }
         fn foreign_static(&mut self, _: ItemKey) -> Result<Option<&str>, ReadsError> {
@@ -1934,13 +2277,13 @@ pub(crate) fn verify(
 #[cfg(test)]
 mod tests {
     use super::{
-        ANSWER, Abi, Adt, Adts, Answers, Beyond, BuildError, ByHash, ContentId, DataRecord,
-        ExprId, Hash, Instance, IntRepr, ItemKey, KIND, LayoutFacts, List, Mutbl,
-        Name, PNode, PTy, PTys, PortableTys, Read, ReadKind, ReadLog, ReadPlant, ReadsError,
-        Refusal, Refused, ReprAttrs, ResolveError, StaticItem, Stop, TERM_DAG_V1, TERM_EDGES,
-        TERM_END, TERM_NODES, TermOut, VALUE, Verdict, Verified, abi_answer, adt_answer,
-        answer, data_answer, drop_answer, fmt, question_head, repr_answer, resolve_answer,
-        static_answer, term, term_tag, track_caller_answer, ty_answer, verify_today,
+        ANSWER, Abi, Adt, Adts, Answers, Beyond, BuildError, ByHash, ContentId, DataRecord, ExprId,
+        Hash, Instance, IntRepr, ItemKey, KIND, LayoutFacts, List, Mutbl, Name, PNode, PTy, PTys,
+        PortableTys, Read, ReadKind, ReadLog, ReadPlant, ReadsError, Refusal, Refused, ReprAttrs,
+        ResolveError, StaticItem, Stop, TERM_DAG_V1, TERM_EDGES, TERM_END, TERM_NODES, TermOut,
+        VALUE, Verdict, Verified, abi_answer, adt_answer, answer, data_answer, drop_answer, fmt,
+        question_head, repr_answer, resolve_answer, static_answer, term, term_tag,
+        track_caller_answer, ty_answer, verify_today,
     };
 
     #[test]
@@ -2129,7 +2472,10 @@ mod tests {
     fn shared_pattern_lists_charge_full_arity_before_descent() {
         let depth = 1024u32;
         let arity = TERM_EDGES / (depth as usize);
-        let ranges = List { start: 0, len: crate::must_ok(u32::try_from(arity - 1), "pattern arity fits u32") };
+        let ranges = List {
+            start: 0,
+            len: crate::must_ok(u32::try_from(arity - 1), "pattern arity fits u32"),
+        };
         let lists = std::vec![PTy(0); arity - 1];
         let mut nodes = std::vec![PNode::Bool];
         for i in 0..=depth {
@@ -2160,7 +2506,10 @@ mod tests {
     #[test]
     fn cyclic_term_is_malformed() {
         let nodes = [PNode::Slice(PTy(0))];
-        assert_eq!(term(&mut TermTape::default(), PTy(0), PTys::flat(&nodes, &[])), Err(Stop::Malformed));
+        assert_eq!(
+            term(&mut TermTape::default(), PTy(0), PTys::flat(&nodes, &[])),
+            Err(Stop::Malformed)
+        );
     }
 
     #[test]
@@ -2171,7 +2520,11 @@ mod tests {
                 blaze_build::layout::TargetLayout::new(blaze_build::layout::PtrBytes::B4)
             }
 
-            fn fn_param_default(&self, item: ItemKey, slot: usize) -> Option<blaze_build::ParamDefault> {
+            fn fn_param_default(
+                &self,
+                item: ItemKey,
+                slot: usize,
+            ) -> Option<blaze_build::ParamDefault> {
                 assert_eq!((item, slot), (ItemKey(3), 1));
                 Some(blaze_build::ParamDefault::Scalar(self.0))
             }
@@ -2184,7 +2537,11 @@ mod tests {
             fn ub_checks(&self) -> blaze_build::UbChecks {
                 blaze_build::UbChecks::On
             }
-            fn drop_impl(&self, _: PTy, _: &mut PortableTys<'_>) -> Result<Option<ItemKey>, BuildError> {
+            fn drop_impl(
+                &self,
+                _: PTy,
+                _: &mut PortableTys<'_>,
+            ) -> Result<Option<ItemKey>, BuildError> {
                 panic!("unexpected Drop question")
             }
             fn facts(&self) -> &dyn LayoutFacts {
@@ -2192,7 +2549,12 @@ mod tests {
             }
         }
         impl Beyond for ForeignFns {
-            fn resolve(&mut self, _: ItemKey, _: List, _: &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError> {
+            fn resolve(
+                &mut self,
+                _: ItemKey,
+                _: List,
+                _: &mut PortableTys<'_>,
+            ) -> Result<(ItemKey, List), ResolveError> {
                 panic!("unexpected resolve question")
             }
             fn foreign_static(&mut self, _: ItemKey) -> Result<Option<&str>, ReadsError> {
@@ -2218,7 +2580,8 @@ mod tests {
         );
         let view = crate::must_ok(crate::body_ids::LirStubView::read(stub.as_slice()), "read stub");
         let mut rows = view.reads();
-        let (warm_question, warm_answer) = crate::must_ok(crate::must_some(rows.next(), "warm row"), "valid row");
+        let (warm_question, warm_answer) =
+            crate::must_ok(crate::must_some(rows.next(), "warm row"), "valid row");
         let cold_row = crate::must_ok(crate::must_some(rows.next(), "cold row"), "valid row");
         let mut known = Answers::new();
         known.keep(warm_question, warm_answer);
@@ -2226,7 +2589,12 @@ mod tests {
         let mut newly_kept = None;
         let first = crate::must_ok(
             verify_today(
-                view.reads(), &ForeignFns(5000), &mut ForeignFns(5000), &mut known, true, &mut ground,
+                view.reads(),
+                &ForeignFns(5000),
+                &mut ForeignFns(5000),
+                &mut known,
+                true,
+                &mut ground,
                 |kind, question, answer| {
                     assert_eq!(kind, ReadKind::ForeignFn);
                     assert!(newly_kept.replace((question, answer)).is_none());
@@ -2239,7 +2607,12 @@ mod tests {
 
         let second = crate::must_ok(
             verify_today(
-                view.reads(), &ForeignFns(5000), &mut ForeignFns(5000), &mut known, true, &mut ground,
+                view.reads(),
+                &ForeignFns(5000),
+                &mut ForeignFns(5000),
+                &mut known,
+                true,
+                &mut ground,
                 |_, _, _| panic!("known answers must not be published again"),
             ),
             "verify warm reads",
@@ -2251,15 +2624,27 @@ mod tests {
         let item = ItemKey(3);
         let previous = super::Recorded::new(&ForeignFns(4999), &log);
         assert_eq!(previous.target_layout().ptr_bits(), 32);
-        assert_eq!(previous.fn_param_default(item, 1), Some(blaze_build::ParamDefault::Scalar(4999)));
+        assert_eq!(
+            previous.fn_param_default(item, 1),
+            Some(blaze_build::ParamDefault::Scalar(4999))
+        );
         let reads = crate::must_ok(log.seal(&mut ground), "seal default read");
         let stub = crate::must_ok(
             crate::body_ids::make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads),
             "encode default read",
         );
-        let view = crate::must_ok(crate::body_ids::LirStubView::read(stub.as_slice()), "read default");
+        let view =
+            crate::must_ok(crate::body_ids::LirStubView::read(stub.as_slice()), "read default");
         let changed = crate::must_ok(
-            verify_today(view.reads(), &ForeignFns(5000), &mut ForeignFns(5000), &mut known, true, &mut ground, |_, _, _| {}),
+            verify_today(
+                view.reads(),
+                &ForeignFns(5000),
+                &mut ForeignFns(5000),
+                &mut known,
+                true,
+                &mut ground,
+                |_, _, _| {},
+            ),
             "verify changed default",
         );
         assert_eq!(changed.verdict, Verdict::Stale { kind: ReadKind::Abi, item });
@@ -2277,11 +2662,30 @@ mod tests {
             log.ask_resolve(called, resolved, ground.view());
             log.only_answer(ReadKind::Resolve, called.item)
         };
-        let no_impl = crate::must_ok(answer_of(Err(ResolveError::NoImpl { trait_: ItemKey(9), item: called.item })), "no impl is an answer");
-        let overlap = crate::must_ok(answer_of(Err(ResolveError::Overlap { trait_: ItemKey(9), first: ItemKey(10), second: ItemKey(11) })), "a refusal is logged");
-        let not_ground = crate::must_ok(answer_of(Err(ResolveError::NotGround { item: called.item })), "a refusal is logged");
-        assert_ne!(no_impl, overlap, "an overlap must not verify against a row that read 'no impl'");
-        assert_ne!(no_impl, not_ground, "an undecided resolve must not verify against a row that read 'no impl'");
+        let no_impl = crate::must_ok(
+            answer_of(Err(ResolveError::NoImpl { trait_: ItemKey(9), item: called.item })),
+            "no impl is an answer",
+        );
+        let overlap = crate::must_ok(
+            answer_of(Err(ResolveError::Overlap {
+                trait_: ItemKey(9),
+                first: ItemKey(10),
+                second: ItemKey(11),
+            })),
+            "a refusal is logged",
+        );
+        let not_ground = crate::must_ok(
+            answer_of(Err(ResolveError::NotGround { item: called.item })),
+            "a refusal is logged",
+        );
+        assert_ne!(
+            no_impl, overlap,
+            "an overlap must not verify against a row that read 'no impl'"
+        );
+        assert_ne!(
+            no_impl, not_ground,
+            "an undecided resolve must not verify against a row that read 'no impl'"
+        );
         assert_ne!(overlap, not_ground, "each refusal is its own");
         assert_eq!(no_impl, resolve_answer(Read::Absent));
         assert_eq!(overlap, resolve_answer(Read::Refused(Refused::Overlap)));
@@ -2290,14 +2694,27 @@ mod tests {
             Err(ReadsError::Unmade { kind: ReadKind::Resolve, .. })
         ));
 
-        let refused = crate::must_ok(track_caller_answer(&Err(BuildError::Malformed { what: "test" }), ItemKey(5)), "a refusal is an answer");
+        let refused = crate::must_ok(
+            track_caller_answer(&Err(BuildError::Malformed { what: "test" }), ItemKey(5)),
+            "a refusal is an answer",
+        );
         for value in [None, Some(false), Some(true)] {
-            let read = crate::must_ok(track_caller_answer(&Ok(value), ItemKey(5)), "a value is an answer");
+            let read =
+                crate::must_ok(track_caller_answer(&Ok(value), ItemKey(5)), "a value is an answer");
             assert_ne!(refused, read, "a refused track_caller must not read as {value:?}");
         }
-        assert_ne!(refused, resolve_answer(Read::Refused(Refused::Build)), "each kind's refusal is its own");
+        assert_ne!(
+            refused,
+            resolve_answer(Read::Refused(Refused::Build)),
+            "each kind's refusal is its own"
+        );
         assert!(matches!(
-            track_caller_answer(&Err(BuildError::Select(ResolveError::Missing(blaze_typeck::Question::Adt(ItemKey(12))))), ItemKey(5)),
+            track_caller_answer(
+                &Err(BuildError::Select(ResolveError::Missing(blaze_typeck::Question::Adt(
+                    ItemKey(12)
+                )))),
+                ItemKey(5)
+            ),
             Err(Stop::Unmade(ItemKey(5)))
         ));
     }
@@ -2321,10 +2738,23 @@ mod tests {
     /// Every refusal kind, a `BuildError` of each.
     fn build_refusals() -> [(Refused, BuildError); 5] {
         [
-            (Refused::NoImpl, BuildError::Select(ResolveError::NoImpl { trait_: ItemKey(9), item: ItemKey(5) })),
-            (Refused::Overlap, BuildError::Select(ResolveError::Overlap { trait_: ItemKey(9), first: ItemKey(10), second: ItemKey(11) })),
+            (
+                Refused::NoImpl,
+                BuildError::Select(ResolveError::NoImpl { trait_: ItemKey(9), item: ItemKey(5) }),
+            ),
+            (
+                Refused::Overlap,
+                BuildError::Select(ResolveError::Overlap {
+                    trait_: ItemKey(9),
+                    first: ItemKey(10),
+                    second: ItemKey(11),
+                }),
+            ),
             (Refused::NotGround, BuildError::Select(ResolveError::NotGround { item: ItemKey(5) })),
-            (Refused::Missing, BuildError::Select(ResolveError::Missing(blaze_typeck::Question::Adt(ItemKey(12))))),
+            (
+                Refused::Missing,
+                BuildError::Select(ResolveError::Missing(blaze_typeck::Question::Adt(ItemKey(12)))),
+            ),
             (Refused::Build, BuildError::Malformed { what: "test" }),
         ]
     }
@@ -2335,7 +2765,10 @@ mod tests {
     /// hand: the oracle must catch it, or the test proves nothing.
     #[test]
     fn distinct_answers_of_one_kind_digest_apart() {
-        assert!(blaze_ids::key::refusal_tags_distinct::<Refused>().is_ok(), "each refusal kind has its own tag");
+        assert!(
+            blaze_ids::key::refusal_tags_distinct::<Refused>().is_ok(),
+            "each refusal kind has its own tag"
+        );
         let mut ground = PortableTys::new();
         let bool_ty = crate::must_ok(ground.intern(PNode::Bool), "a table takes bool");
         let char_ty = crate::must_ok(ground.intern(PNode::Char), "a table takes char");
@@ -2352,12 +2785,18 @@ mod tests {
 
         let mut track = Vec::new();
         for value in [None, Some(false), Some(true)] {
-            track.push((label("track_caller", value), crate::must_ok(track_caller_answer(&Ok(value), ItemKey(5)), "an answer")));
+            track.push((
+                label("track_caller", value),
+                crate::must_ok(track_caller_answer(&Ok(value), ItemKey(5)), "an answer"),
+            ));
         }
         for (i, (why, error)) in build_refusals().into_iter().enumerate() {
             // A `Missing` is a need of track_caller, no answer (the first test).
             if why != Refused::Missing {
-                track.push((label("track_caller refused", i), crate::must_ok(track_caller_answer(&Err(error), ItemKey(5)), "an answer")));
+                track.push((
+                    label("track_caller refused", i),
+                    crate::must_ok(track_caller_answer(&Err(error), ItemKey(5)), "an answer"),
+                ));
             }
         }
         by_kind.push((ReadKind::TrackCaller, track));
@@ -2372,23 +2811,46 @@ mod tests {
         by_kind.push((ReadKind::DropImpl, drop));
 
         let mut ty = std::vec![
-            (label("normalize", "bool"), crate::must_ok(ty_answer(ReadKind::Normalize, &Ok(bool_ty), ground.view()), "bool digests")),
-            (label("normalize", "char"), crate::must_ok(ty_answer(ReadKind::Normalize, &Ok(char_ty), ground.view()), "char digests")),
+            (
+                label("normalize", "bool"),
+                crate::must_ok(
+                    ty_answer(ReadKind::Normalize, &Ok(bool_ty), ground.view()),
+                    "bool digests"
+                )
+            ),
+            (
+                label("normalize", "char"),
+                crate::must_ok(
+                    ty_answer(ReadKind::Normalize, &Ok(char_ty), ground.view()),
+                    "char digests"
+                )
+            ),
         ];
         for (i, (_, error)) in build_refusals().into_iter().enumerate() {
-            ty.push((label("normalize refused", i), crate::must_ok(ty_answer(ReadKind::Normalize, &Err(error), ground.view()), "a refusal digests")));
+            ty.push((
+                label("normalize refused", i),
+                crate::must_ok(
+                    ty_answer(ReadKind::Normalize, &Err(error), ground.view()),
+                    "a refusal digests",
+                ),
+            ));
         }
         by_kind.push((ReadKind::Normalize, ty));
 
-        let mut symbol = std::vec![(label("symbol", "none"), answer(ReadKind::ForeignFn, &None::<&str>))];
+        let mut symbol =
+            std::vec![(label("symbol", "none"), answer(ReadKind::ForeignFn, &None::<&str>))];
         for s in ["", "a", "ab", "b"] {
             symbol.push((label("symbol", s), answer(ReadKind::ForeignFn, &Some(s))));
         }
         by_kind.push((ReadKind::ForeignFn, symbol));
 
-        let mut poly = std::vec![(label("poly", "none"), answer(ReadKind::PolyBodyText, &None::<ContentId>))];
+        let mut poly =
+            std::vec![(label("poly", "none"), answer(ReadKind::PolyBodyText, &None::<ContentId>))];
         for byte in [0u8, 1] {
-            poly.push((label("poly", byte), answer(ReadKind::PolyBodyText, &Some(ContentId([byte; 32])))));
+            poly.push((
+                label("poly", byte),
+                answer(ReadKind::PolyBodyText, &Some(ContentId([byte; 32]))),
+            ));
         }
         by_kind.push((ReadKind::PolyBodyText, poly));
 
@@ -2400,13 +2862,22 @@ mod tests {
 
         let mut statics = std::vec![(label("static", "none"), static_answer(None))];
         for bits in 0u8..8 {
-            let s = StaticItem { thread_local: bits & 1 != 0, mutable: bits & 2 != 0, extern_weak: bits & 4 != 0 };
+            let s = StaticItem {
+                thread_local: bits & 1 != 0,
+                mutable: bits & 2 != 0,
+                extern_weak: bits & 4 != 0,
+            };
             statics.push((label("static", bits), static_answer(Some(s))));
         }
         by_kind.push((ReadKind::Static, statics));
 
         let mut repr = Vec::new();
-        let ints = [None, Some(IntRepr::Signed(blaze_typeck::IntTy::I8)), Some(IntRepr::Unsigned(blaze_typeck::UintTy::U8)), Some(IntRepr::Signed(blaze_typeck::IntTy::I16))];
+        let ints = [
+            None,
+            Some(IntRepr::Signed(blaze_typeck::IntTy::I8)),
+            Some(IntRepr::Unsigned(blaze_typeck::UintTy::U8)),
+            Some(IntRepr::Signed(blaze_typeck::IntTy::I16)),
+        ];
         for (i, int) in ints.into_iter().enumerate() {
             for packed in [None, Some(0u8), Some(1)] {
                 let r = ReprAttrs { int, packed, ..ReprAttrs::default() };
@@ -2414,18 +2885,45 @@ mod tests {
             }
         }
         repr.push((label("repr", "c"), repr_answer(ReprAttrs { c: true, ..ReprAttrs::default() })));
-        repr.push((label("repr", "align 0"), repr_answer(ReprAttrs { align: Some(0), ..ReprAttrs::default() })));
-        repr.push((label("repr", "soa"), repr_answer(ReprAttrs { soa: true, ..ReprAttrs::default() })));
-        repr.push((label("repr", "wire v1"), repr_answer(ReprAttrs { wire_version: Some(1), ..ReprAttrs::default() })));
-        repr.push((label("repr", "wire v2"), repr_answer(ReprAttrs { wire_version: Some(2), ..ReprAttrs::default() })));
+        repr.push((
+            label("repr", "align 0"),
+            repr_answer(ReprAttrs { align: Some(0), ..ReprAttrs::default() }),
+        ));
+        repr.push((
+            label("repr", "soa"),
+            repr_answer(ReprAttrs { soa: true, ..ReprAttrs::default() }),
+        ));
+        repr.push((
+            label("repr", "wire v1"),
+            repr_answer(ReprAttrs { wire_version: Some(1), ..ReprAttrs::default() }),
+        ));
+        repr.push((
+            label("repr", "wire v2"),
+            repr_answer(ReprAttrs { wire_version: Some(2), ..ReprAttrs::default() }),
+        ));
         by_kind.push((ReadKind::Repr, repr));
 
-        let empty = Adt { kind: blaze_typeck::AdtKind::Struct, generics: 0, variants: &[], fields: &[], types: PTys::EMPTY };
+        let empty = Adt {
+            kind: blaze_typeck::AdtKind::Struct,
+            generics: 0,
+            variants: &[],
+            fields: &[],
+            types: PTys::EMPTY,
+        };
         let adt = std::vec![
             (label("adt", "none"), crate::must_ok(adt_answer(None), "none digests")),
             (label("adt", "struct"), crate::must_ok(adt_answer(Some(empty)), "an adt digests")),
-            (label("adt", "enum"), crate::must_ok(adt_answer(Some(Adt { kind: blaze_typeck::AdtKind::Enum, ..empty })), "an adt digests")),
-            (label("adt", "generic"), crate::must_ok(adt_answer(Some(Adt { generics: 1, ..empty })), "an adt digests")),
+            (
+                label("adt", "enum"),
+                crate::must_ok(
+                    adt_answer(Some(Adt { kind: blaze_typeck::AdtKind::Enum, ..empty })),
+                    "an adt digests"
+                )
+            ),
+            (
+                label("adt", "generic"),
+                crate::must_ok(adt_answer(Some(Adt { generics: 1, ..empty })), "an adt digests")
+            ),
         ];
         by_kind.push((ReadKind::Adt, adt));
 
@@ -2434,12 +2932,18 @@ mod tests {
             for &(bytes, align) in allocs {
                 let mut b = Vec::new();
                 b.extend_from_slice(bytes);
-                all.push(blaze_build::data::DataAlloc { bytes: b, align, mutable: false, relocs: Vec::new() });
+                all.push(blaze_build::data::DataAlloc {
+                    bytes: b,
+                    align,
+                    mutable: false,
+                    relocs: Vec::new(),
+                });
             }
             DataRecord { allocs: all }
         };
         let (none, a): (&[u8], &[u8]) = (b"", b"a");
-        let shapes: [&[(&[u8], u8)]; 5] = [&[], &[(none, 0)], &[(a, 0)], &[(a, 1)], &[(none, 0), (a, 0)]];
+        let shapes: [&[(&[u8], u8)]; 5] =
+            [&[], &[(none, 0)], &[(a, 0)], &[(a, 1)], &[(none, 0), (a, 0)]];
         let mut data = std::vec![(label("const", "none"), data_answer(ReadKind::Const, None))];
         for (i, shape) in shapes.iter().enumerate() {
             data.push((label("const", i), data_answer(ReadKind::Const, Some(&record(shape)))));
@@ -2450,20 +2954,35 @@ mod tests {
             assert!(twins(answers).is_none(), "{kind:?}: {:?} digest alike", twins(answers));
         }
         // One value under two kinds: apart.
-        assert_ne!(answer(ReadKind::Nounwind, &None::<bool>), answer(ReadKind::CVariadic, &None::<u32>));
-        assert_ne!(answer(ReadKind::ForeignFn, &Some("a")), answer(ReadKind::ForeignStatic, &Some("a")));
+        assert_ne!(
+            answer(ReadKind::Nounwind, &None::<bool>),
+            answer(ReadKind::CVariadic, &None::<u32>)
+        );
+        assert_ne!(
+            answer(ReadKind::ForeignFn, &Some("a")),
+            answer(ReadKind::ForeignStatic, &Some("a"))
+        );
 
         // The plant: track_caller with every refusal read as `None` (before 28ea1c9b2e).
         let planted = |answer: &Result<Option<bool>, BuildError>| match answer {
-            Err(BuildError::Select(ResolveError::Missing(_))) => track_caller_answer(answer, ItemKey(5)),
+            Err(BuildError::Select(ResolveError::Missing(_))) => {
+                track_caller_answer(answer, ItemKey(5))
+            }
             Err(_) => track_caller_answer(&Ok(None), ItemKey(5)),
             Ok(_) => track_caller_answer(answer, ItemKey(5)),
         };
-        let mut caught = std::vec![(label("planted", "none"), crate::must_ok(planted(&Ok(None)), "an answer"))];
-        caught.push((label("planted", "refused"), crate::must_ok(planted(&Err(BuildError::Malformed { what: "test" })), "an answer")));
+        let mut caught =
+            std::vec![(label("planted", "none"), crate::must_ok(planted(&Ok(None)), "an answer"))];
+        caught.push((
+            label("planted", "refused"),
+            crate::must_ok(planted(&Err(BuildError::Malformed { what: "test" })), "an answer"),
+        ));
         assert!(twins(&caught).is_some(), "the oracle must catch a refusal read as none");
         let rows: usize = by_kind.iter().map(|(_, a)| a.len()).sum();
-        std::println!("code reads: {rows} answers over {} kinds apart; the planted conflation caught", by_kind.len());
+        std::println!(
+            "code reads: {rows} answers over {} kinds apart; the planted conflation caught",
+            by_kind.len()
+        );
     }
 
     /// The bytes of the answers are what the spec says: a fixed answer's digest, pinned. A change
@@ -2472,11 +2991,18 @@ mod tests {
     fn answer_bytes_are_pinned() {
         let mut buf = [0u8; 64];
         let mut tape = blaze_ids::key::Tape::new(&mut buf);
-        tape.field(KIND, &ReadKind::TrackCaller).field(VALUE, &Read::<bool, Refused>::Refused(Refused::Build));
+        tape.field(KIND, &ReadKind::TrackCaller)
+            .field(VALUE, &Read::<bool, Refused>::Refused(Refused::Build));
         let bytes = tape.bytes().ok().map(<[u8]>::to_vec);
         // Field 1: kind 15 as a u8 part; field 2: refused, tag 6.
         assert_eq!(bytes.as_deref(), Some(&[0x01, 0x00, 0x02, 15, 0x02, 0x00, 0x3A, 6][..]));
         let want = bytes.map(|b| ContentId::of_domain(&ANSWER, &b));
-        assert_eq!(Some(crate::must_ok(track_caller_answer(&Err(BuildError::Malformed { what: "test" }), ItemKey(5)), "an answer")), want);
+        assert_eq!(
+            Some(crate::must_ok(
+                track_caller_answer(&Err(BuildError::Malformed { what: "test" }), ItemKey(5)),
+                "an answer"
+            )),
+            want
+        );
     }
 }

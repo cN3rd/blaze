@@ -1203,8 +1203,7 @@ mod tests {
         for &(vx, vy) in cases {
             let args = [LirVal::Int(u128::from(vx)), LirVal::Int(u128::from(vy))];
             let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000), "eval before");
-            let after =
-                must_ok_msg(lir_run_in(out.func.view(), &args, 10_000), "eval after");
+            let after = must_ok_msg(lir_run_in(out.func.view(), &args, 10_000), "eval after");
             assert_eq!(before, after);
             match after {
                 LirOutcome::Returned(vals) => {

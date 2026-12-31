@@ -19,28 +19,29 @@
 use core::cmp::Ordering;
 use core::fmt;
 
+use crate::resolve::ScopeStorage;
+use alloc::borrow::Cow;
+use alloc::vec::Vec;
+use blaze_ids::Hasher;
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
+use blaze_surface::{
+    AttrKind, BuiltinAttr, BuiltinDerive, CallRole, CallShape, ChildModDecl, CrateRootBuilder,
+    CrateRootHead, DeclaredItem, DeclsBuilder, Def, DefKind, Dep, Edition, ExternCrateDecl,
+    ExternTarget, Item, ItemDetail, ItemIndex, ItemKind, MacroCallDecl, MacroRulesDecl,
+    MacroShapes, MacroUse, NameList, Namespace, Path, PathKind, ProcKind, Range, Rename, UseDecl,
+    UseForm, WrittenVis,
+};
 use blaze_zir::{file_items::Outline, syntax_kind};
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
-use blaze_ids::Hasher;
-use alloc::borrow::Cow;
-use alloc::vec::Vec;
-use crate::resolve::ScopeStorage;
-use blaze_surface::{
-    AttrKind, BuiltinAttr, BuiltinDerive, CallRole, CallShape, ChildModDecl, CrateRootBuilder, CrateRootHead, DeclaredItem,
-    DeclsBuilder, Def, DefKind, Dep, Edition, ExternCrateDecl, ExternTarget, Item, ItemDetail, ItemIndex, ItemKind,
-    MacroCallDecl, MacroRulesDecl, MacroShapes, MacroUse, NameList, Namespace, Path, PathKind, ProcKind, Range,
-    Rename, UseDecl, UseForm, WrittenVis,
-};
 
 use blaze_surface::builtin_attrs::{BUILTIN_ATTRS, PRELUDE_ATTR_MACROS, read_by_toolchain};
 use blaze_surface::tool_attrs::TOOLS;
 
-use crate::blocks::ModuleOrigin;
 use super::Variant;
 use super::attr_value::{AttrCall, AttrValueRefusal, attr_string, read_call};
+use crate::blocks::ModuleOrigin;
 use alloc::string::String;
 
 mod helper_checks;
@@ -107,11 +108,32 @@ const fn kind_tag(kind: ItemKind) -> &'static str {
 
 /// Names a predicate may hold that are false on purpose in every configuration made here.
 pub const KNOWN_FALSE: &[&str] = &[
-    "test", "debug_assertions", "doc", "doctest", "miri", "bootstrap", "rustdoc", "clippy",
-    "no_global_oom_handling", "no_rc", "no_sync", "overflow_checks", "ub_checks", "fuzzing",
-    "kani", "emscripten_wasm_eh", "windows", "target_has_reliable_f16",
-    "target_has_reliable_f16_math", "target_has_reliable_f128", "target_has_reliable_f128_math",
-    "sanitize", "panic_immediate_abort", "optimize_for_size", "no_fp_fmt_parse", "feature",
+    "test",
+    "debug_assertions",
+    "doc",
+    "doctest",
+    "miri",
+    "bootstrap",
+    "rustdoc",
+    "clippy",
+    "no_global_oom_handling",
+    "no_rc",
+    "no_sync",
+    "overflow_checks",
+    "ub_checks",
+    "fuzzing",
+    "kani",
+    "emscripten_wasm_eh",
+    "windows",
+    "target_has_reliable_f16",
+    "target_has_reliable_f16_math",
+    "target_has_reliable_f128",
+    "target_has_reliable_f128_math",
+    "sanitize",
+    "panic_immediate_abort",
+    "optimize_for_size",
+    "no_fp_fmt_parse",
+    "feature",
 ];
 
 /// The target a crate is configured for, as a value.
@@ -159,10 +181,10 @@ impl Target<'static> {
         // The pinned rustc's features for `apple-m1`, listed under its alias `apple-a14` in
         // pins/answers/rustc.json. `fp-armv8` is no cfg feature.
         target_features: &[
-            "aes", "crc", "dit", "dotprod", "dpb", "dpb2", "fcma", "fhm", "flagm", "flagm2", "fp16",
-            "frintts", "jsconv", "lor", "lse", "lse2", "neon", "paca", "pacg", "pan", "pmuv3", "ras",
-            "rcpc", "rcpc2", "rdm", "sb", "sha2", "sha3", "ssbs", "v8.1a", "v8.2a", "v8.3a", "v8.4a",
-            "vh",
+            "aes", "crc", "dit", "dotprod", "dpb", "dpb2", "fcma", "fhm", "flagm", "flagm2",
+            "fp16", "frintts", "jsconv", "lor", "lse", "lse2", "neon", "paca", "pacg", "pan",
+            "pmuv3", "ras", "rcpc", "rcpc2", "rdm", "sb", "sha2", "sha3", "ssbs", "v8.1a", "v8.2a",
+            "v8.3a", "v8.4a", "vh",
         ],
     };
 
@@ -280,7 +302,10 @@ enum CfgAtoms<'s> {
 impl<'s> CfgAtoms<'s> {
     fn normalized(names: CanonicalNames<'s>) -> Self {
         let values = names.iter().map(|(_, value)| *value).collect();
-        let owned = names.into_iter().map(|(name, value)| (name.into_owned(), value.map(String::from))).collect();
+        let owned = names
+            .into_iter()
+            .map(|(name, value)| (name.into_owned(), value.map(String::from)))
+            .collect();
         Self::Normalized(Self::normalized_view(owned), values)
     }
 
@@ -302,7 +327,10 @@ impl Clone for CfgAtoms<'_> {
     fn clone(&self) -> Self {
         match self {
             Self::Borrowed(atoms) => Self::Borrowed(atoms.clone()),
-            Self::Normalized(atoms, values) => Self::Normalized(Self::normalized_view(atoms.borrow_owner().clone()), values.clone()),
+            Self::Normalized(atoms, values) => Self::Normalized(
+                Self::normalized_view(atoms.borrow_owner().clone()),
+                values.clone(),
+            ),
         }
     }
 }
@@ -398,8 +426,14 @@ impl<'s> Cfg<'s> {
 
     pub(crate) fn first_value(&self, key: &str) -> Option<&'s str> {
         match &self.atoms {
-            CfgAtoms::Borrowed(atoms) => atoms.iter().find_map(|&(name, value)| (name == key).then_some(value).flatten()),
-            CfgAtoms::Normalized(atoms, values) => atoms.borrow_dependent().iter().zip(values).find_map(|((name, _), value)| (*name == key).then_some(*value).flatten()),
+            CfgAtoms::Borrowed(atoms) => {
+                atoms.iter().find_map(|&(name, value)| (name == key).then_some(value).flatten())
+            }
+            CfgAtoms::Normalized(atoms, values) => atoms
+                .borrow_dependent()
+                .iter()
+                .zip(values)
+                .find_map(|((name, _), value)| (*name == key).then_some(*value).flatten()),
         }
     }
 
@@ -422,7 +456,8 @@ impl<'s> Cfg<'s> {
             use unicode_normalization::UnicodeNormalization;
             !name.is_ascii() && !name.nfc().eq(name.chars())
         }) {
-            let mut names: CanonicalNames<'s> = atoms.into_iter().map(|(name, value)| (cfg_nfc(name), value)).collect();
+            let mut names: CanonicalNames<'s> =
+                atoms.into_iter().map(|(name, value)| (cfg_nfc(name), value)).collect();
             names.sort_unstable();
             names.dedup();
             CfgAtoms::normalized(names)
@@ -467,18 +502,28 @@ impl<'s> Cfg<'s> {
     }
 
     /// Search in atom order, comparing the value only when the prefixed name matches.
-    fn has_by(&self, prefix: &str, name: &str, cmp_value: impl Fn(Option<&str>) -> Ordering) -> bool {
-        let exact = self.atoms().binary_search_by(|(n, v)| {
-            n.bytes().cmp(prefix.bytes().chain(name.bytes())).then_with(|| cmp_value(*v))
-        }).is_ok();
+    fn has_by(
+        &self,
+        prefix: &str,
+        name: &str,
+        cmp_value: impl Fn(Option<&str>) -> Ordering,
+    ) -> bool {
+        let exact = self
+            .atoms()
+            .binary_search_by(|(n, v)| {
+                n.bytes().cmp(prefix.bytes().chain(name.bytes())).then_with(|| cmp_value(*v))
+            })
+            .is_ok();
         if exact || name.is_ascii() {
             return exact;
         }
         // Workers share this cfg. Stream both decompositions without allocating.
         // ASCII keys can also match a non-ASCII query (e.g. Kelvin sign normalizes to K).
         self.atoms().iter().any(|&(key, value)| {
-            key.strip_prefix(prefix).is_some_and(|suffix| unicode_normalization::UnicodeNormalization::nfd(suffix).eq(unicode_normalization::UnicodeNormalization::nfd(name)))
-                && cmp_value(value) == Ordering::Equal
+            key.strip_prefix(prefix).is_some_and(|suffix| {
+                unicode_normalization::UnicodeNormalization::nfd(suffix)
+                    .eq(unicode_normalization::UnicodeNormalization::nfd(name))
+            }) && cmp_value(value) == Ordering::Equal
         })
     }
 
@@ -522,13 +567,16 @@ impl<'s> Cfg<'s> {
         let mut lex = CLex { text, peeked: None, bad: false };
         'pred: loop {
             let Some(CTok::Ident(name)) = lex.next() else { return CfgEval::Unread };
-            let target = depth.checked_sub(1).and_then(|i| frames.get(i)).map_or(false, |f| f.target);
+            let target =
+                depth.checked_sub(1).and_then(|i| frames.get(i)).map_or(false, |f| f.target);
             let prefix = if target { "target_" } else { "" };
             let mut value = match lex.peek() {
                 Some(CTok::Open) => {
                     lex.next();
                     if name == "version" && !target {
-                        let Some(CTok::Str { token, .. }) = lex.next() else { return CfgEval::Unread };
+                        let Some(CTok::Str { token, .. }) = lex.next() else {
+                            return CfgEval::Unread;
+                        };
                         if lex.peek() == Some(CTok::Comma) {
                             lex.next();
                         }
@@ -550,7 +598,12 @@ impl<'s> Cfg<'s> {
                             _ => return CfgEval::Unread,
                         };
                         let Some(frame) = frames.get_mut(depth) else { return CfgEval::Unread };
-                        *frame = Frame { op, target: target || name == "target", value: matches!(op, Op::All), count: 0 };
+                        *frame = Frame {
+                            op,
+                            target: target || name == "target",
+                            value: matches!(op, Op::All),
+                            count: 0,
+                        };
                         depth += 1;
                         if lex.peek() != Some(CTok::Close) {
                             continue 'pred;
@@ -564,7 +617,9 @@ impl<'s> Cfg<'s> {
                 Some(CTok::Eq) => {
                     lex.next();
                     let name = unraw(name);
-                    let Some(CTok::Str { body: value, token }) = lex.next() else { return CfgEval::Unread };
+                    let Some(CTok::Str { body: value, token }) = lex.next() else {
+                        return CfgEval::Unread;
+                    };
                     if token.contains(['\\', '\r']) {
                         // Validate even if the search never reaches a matching key.
                         if !blaze_expand::decode_str_literal(token, |_| {}) {
@@ -578,7 +633,9 @@ impl<'s> Cfg<'s> {
                         self.has_by(prefix, name, |candidate| candidate.cmp(&Some(value)))
                     }
                 }
-                Some(CTok::Close | CTok::Comma | CTok::Ident(_) | CTok::Str { .. }) | None => self.has_name(prefix, name),
+                Some(CTok::Close | CTok::Comma | CTok::Ident(_) | CTok::Str { .. }) | None => {
+                    self.has_name(prefix, name)
+                }
             };
             // A predicate is read: fold it into the lists it ends.
             loop {
@@ -587,7 +644,11 @@ impl<'s> Cfg<'s> {
                     if lex.peek() == Some(CTok::Comma) {
                         lex.next();
                     }
-                    return if lex.next().is_none() && !lex.bad { CfgEval::Val(value) } else { CfgEval::Unread };
+                    return if lex.next().is_none() && !lex.bad {
+                        CfgEval::Val(value)
+                    } else {
+                        CfgEval::Unread
+                    };
                 }
                 let Some(frame) = frames.get_mut(depth - 1) else { return CfgEval::Unread };
                 match frame.op {
@@ -604,7 +665,9 @@ impl<'s> Cfg<'s> {
                         lex.next();
                     }
                     Some(CTok::Close) => {}
-                    Some(CTok::Open | CTok::Eq | CTok::Ident(_) | CTok::Str { .. }) | None => return CfgEval::Unread,
+                    Some(CTok::Open | CTok::Eq | CTok::Ident(_) | CTok::Str { .. }) | None => {
+                        return CfgEval::Unread;
+                    }
                 }
                 depth -= 1;
                 let Some(v) = finish(*frame) else { return CfgEval::Unread };
@@ -627,8 +690,11 @@ impl<'s> Cfg<'s> {
     }
 
     fn scan_attr<'t>(
-        &self, attrs: &mut Attrs<'t>, content: &'t str,
-        stack: &mut Vec<&'t str>, include_disabled: bool,
+        &self,
+        attrs: &mut Attrs<'t>,
+        content: &'t str,
+        stack: &mut Vec<&'t str>,
+        include_disabled: bool,
     ) {
         let base = stack.len();
         let mut next = Some(content);
@@ -716,12 +782,14 @@ impl<'s> Cfg<'s> {
                 }
                 "macro_export" => {
                     attrs.macro_export = true;
-                    attrs.local_inner |= SplitTop::new(args(content))
-                        .any(|part| blaze_expand::meta_list_ident(part) == Some("local_inner_macros"));
+                    attrs.local_inner |= SplitTop::new(args(content)).any(|part| {
+                        blaze_expand::meta_list_ident(part) == Some("local_inner_macros")
+                    });
                 }
                 "macro_use" => {
                     attrs.macro_use = true;
-                    let after_head = skip_attr_trivia(content.get(head(content).len()..).unwrap_or(""));
+                    let after_head =
+                        skip_attr_trivia(content.get(head(content).len()..).unwrap_or(""));
                     if after_head.starts_with('(') {
                         for part in SplitTop::new(args(content)) {
                             if let Some(ident) = blaze_expand::meta_list_ident(part) {
@@ -825,7 +893,9 @@ impl<'s> Cfg<'s> {
                 }
                 _ => {
                     let namespace = tool_segment(name);
-                    if namespace == Some("blaze") && let Some([_, rest]) = attr_segments::<2>(name) {
+                    if namespace == Some("blaze")
+                        && let Some([_, rest]) = attr_segments::<2>(name)
+                    {
                         // `#![blaze::arbitrary_ints]`, `#[blaze::drop_with]`, `#[blaze::provide]`,
                         // `#[blaze::immovable]` (also handles spaced expansion text `blaze :: ...`).
                         match rest {
@@ -845,10 +915,11 @@ impl<'s> Cfg<'s> {
                     // whose first segment is none of the crate's tools (`Lower::attrs`). An item's
                     // own `register_tool` registers nothing (the Reference, `attributes.tool`:
                     // a crate-level attribute).
-                    let builtin_contract = namespace.is_some() && matches!(
-                        attr_segments::<3>(name),
-                        Some(["core" | "std", "contracts", "requires" | "ensures"])
-                    );
+                    let builtin_contract = namespace.is_some()
+                        && matches!(
+                            attr_segments::<3>(name),
+                            Some(["core" | "std", "contracts", "requires" | "ensures"])
+                        );
                     let tool = namespace.map(|first| TOOLS.contains(&first));
                     let builtin = tool.is_none() && is_builtin_attr(name);
                     let candidate = !builtin_contract
@@ -1295,7 +1366,11 @@ impl<'t> ProcAttr<'t> {
 }
 
 impl<'t> Attrs<'t> {
-    pub(crate) fn resolve_path<'b: 't>(&mut self, edition: Edition, bump: &'b ScopeStorage<'b>) -> Result<(), AttrValueRefusal<'t>> {
+    pub(crate) fn resolve_path<'b: 't>(
+        &mut self,
+        edition: Edition,
+        bump: &'b ScopeStorage<'b>,
+    ) -> Result<(), AttrValueRefusal<'t>> {
         if let Some(call) = self.path_call.take() {
             self.path = Some(read_call(call, edition, bump)?);
         }
@@ -1460,7 +1535,8 @@ pub fn prelude_attr(path: &str) -> &str {
     let Some([krate, "prelude", _, last]) = attr_segments::<4>(path) else {
         return path;
     };
-    if matches!(krate, "core" | "std" | "alloc") && PRELUDE_ATTR_MACROS.binary_search(&last).is_ok() {
+    if matches!(krate, "core" | "std" | "alloc") && PRELUDE_ATTR_MACROS.binary_search(&last).is_ok()
+    {
         last
     } else {
         path
@@ -1569,13 +1645,21 @@ impl<'t> SplitTop<'t> {
         };
         let after_effects = Self::after_effect_row(tail);
         let tail = after_effects.unwrap_or(tail);
-        let clause = if let Some(bounds) = tail.strip_prefix("where").filter(|s| !s.starts_with(unicode_ident::is_xid_continue)) {
+        let clause = if let Some(bounds) =
+            tail.strip_prefix("where").filter(|s| !s.starts_with(unicode_ident::is_xid_continue))
+        {
             let next = bounds.get(Self::new(bounds).clause_start(true)?..)?;
-            if after_effects.is_none() { Self::after_effect_row(next).unwrap_or(next) } else { next }
+            if after_effects.is_none() {
+                Self::after_effect_row(next).unwrap_or(next)
+            } else {
+                next
+            }
         } else {
             tail
         };
-        let rest = clause.strip_prefix("using").filter(|s| !s.starts_with(unicode_ident::is_xid_continue))?;
+        let rest = clause
+            .strip_prefix("using")
+            .filter(|s| !s.starts_with(unicode_ident::is_xid_continue))?;
         let rest = skip_attr_trivia(rest);
         let params = if let Some(inner) = rest.strip_prefix('(') {
             inner.get(..Self::new(inner).top_byte(b')')?)?
@@ -1629,16 +1713,21 @@ impl<'t> SplitTop<'t> {
             let len = rest.find(|c| !unicode_ident::is_xid_continue(c)).unwrap_or(rest.len());
             let Some((word, suffix)) = rest.split_at_checked(len) else { return false };
             word_end = at + len;
-            let clause = can_end_type && (word == "where"
-                || (scanning_type && (word == "using" || Self::after_effect_row(rest).is_some()))
-                || (!scanning_type && !after_fn_params && rest.starts_with("->"))
-                || (matches!(word, "requires" | "recommends" | "ensures" | "decreases" | "invariant")
-                    && !skip_attr_trivia(suffix).starts_with([':', '<'])));
+            let clause = can_end_type
+                && (word == "where"
+                    || (scanning_type
+                        && (word == "using" || Self::after_effect_row(rest).is_some()))
+                    || (!scanning_type && !after_fn_params && rest.starts_with("->"))
+                    || (matches!(
+                        word,
+                        "requires" | "recommends" | "ensures" | "decreases" | "invariant"
+                    ) && !skip_attr_trivia(suffix).starts_with([':', '<'])));
             // top_matching skips through the closing ')' after visiting '('.
             after_fn_params = after_fn && byte == b'(';
             after_fn = matches!(word, "fn" | "Fn" | "FnMut" | "FnOnce");
             // A lifetime can finish a bound, but a reference still needs its referent.
-            can_end_type = !(after_ampersand && prefix.ends_with('\'')) && !(byte == b'>' && prefix.ends_with('-'))
+            can_end_type = !(after_ampersand && prefix.ends_with('\''))
+                && !(byte == b'>' && prefix.ends_with('-'))
                 && !matches!(byte, b':' | b'&' | b'*' | b'+' | b'#' | b'\'')
                 && !matches!(word, "mut" | "const" | "dyn" | "impl");
             if byte != b'\'' {
@@ -1669,7 +1758,9 @@ impl<'t> SplitTop<'t> {
                 b'(' | b'[' | b'{' => self.paren_depth += 1,
                 b')' | b']' | b'}' => self.paren_depth = self.paren_depth.saturating_sub(1),
                 b'<' if self.paren_depth == 0 => self.angle_depth += 1,
-                b'>' if self.paren_depth == 0 && (at == 0 || !matches!(bytes.get(at - 1), Some(b'-' | b'='))) => {
+                b'>' if self.paren_depth == 0
+                    && (at == 0 || !matches!(bytes.get(at - 1), Some(b'-' | b'='))) =>
+                {
                     self.angle_depth = self.angle_depth.saturating_sub(1);
                 }
                 _ => {}
@@ -1694,8 +1785,11 @@ fn ident_prefix(text: &str) -> Option<(&str, &str)> {
 /// end of a shorthand parameter. Comments may separate any two tokens.
 fn capability_name(param: &str, typed: bool) -> Option<&str> {
     let param = skip_attr_trivia(param);
-    let param = param.strip_prefix("mut").filter(|s| !s.starts_with(unicode_ident::is_xid_continue))
-        .map(skip_attr_trivia).unwrap_or(param);
+    let param = param
+        .strip_prefix("mut")
+        .filter(|s| !s.starts_with(unicode_ident::is_xid_continue))
+        .map(skip_attr_trivia)
+        .unwrap_or(param);
     let (name, tail) = ident_prefix(param)?;
     let tail = skip_attr_trivia(tail);
     if (!typed && tail.is_empty()) || (tail.starts_with(':') && !tail.starts_with("::")) {
@@ -1737,7 +1831,10 @@ pub fn item_attrs<'t>(cfg: &Cfg<'_>, outline: &Outline, item: &Item, text: &'t s
 }
 
 pub(crate) fn read_item_attrs<'t>(
-    cfg: &Cfg<'_>, outline: &Outline, item: &Item, text: &'t str,
+    cfg: &Cfg<'_>,
+    outline: &Outline,
+    item: &Item,
+    text: &'t str,
     include_disabled: bool,
 ) -> Attrs<'t> {
     let mut attrs = Attrs::new();
@@ -1746,7 +1843,12 @@ pub(crate) fn read_item_attrs<'t>(
         if attr.kind == AttrKind::Doc {
             continue;
         }
-        cfg.scan_attr(&mut attrs, strip_attr(item.text(text, attr.range)), &mut stack, include_disabled);
+        cfg.scan_attr(
+            &mut attrs,
+            strip_attr(item.text(text, attr.range)),
+            &mut stack,
+            include_disabled,
+        );
         if !attrs.cfg_ok && !include_disabled {
             break;
         }
@@ -1902,7 +2004,12 @@ pub fn to_path<'t>(abs: bool, segments: &[&'t str], krate: CrateItemKey) -> Path
 /// The path of `segments` as written in the crate `krate`; `first_mark` is the mark of its first
 /// segment's token in an expansion's text (token-mark-2): a `$crate` or `crate` root is read by it
 /// through the one resolver, [`crate::crate_roots::root_by_mark`].
-pub fn to_path_marked<'t>(abs: bool, segments: &[&'t str], first_mark: Option<blaze_expand::origin_column::TextMark>, krate: CrateItemKey) -> Path<&'t str> {
+pub fn to_path_marked<'t>(
+    abs: bool,
+    segments: &[&'t str],
+    first_mark: Option<blaze_expand::origin_column::TextMark>,
+    krate: CrateItemKey,
+) -> Path<&'t str> {
     let (kind, taken) = to_path_head(abs, segments, first_mark, krate);
     let rest = segments.iter().skip(taken);
     Path::from_segments(kind, rest.copied())
@@ -1912,13 +2019,19 @@ pub fn to_path_marked<'t>(abs: bool, segments: &[&'t str], first_mark: Option<bl
 /// leading segments the kind takes (the rest are the path's own): the one rule, read by
 /// [`to_path_marked`], which copies the rest, and by a caller that keeps its segments borrowed
 /// (blaze-ladder resolve.rs: a walk's scratch copies no segment). `first_mark` as there.
-pub fn to_path_head(abs: bool, segments: &[&str], first_mark: Option<blaze_expand::origin_column::TextMark>, krate: CrateItemKey) -> (PathKind, usize) {
+pub fn to_path_head(
+    abs: bool,
+    segments: &[&str],
+    first_mark: Option<blaze_expand::origin_column::TextMark>,
+    krate: CrateItemKey,
+) -> (PathKind, usize) {
     use crate::crate_roots::Root;
     if abs {
         return (PathKind::Abs, 0);
     }
     let first = segments.first().copied();
-    let root = first.map_or(Root::NotARoot, |first| crate::crate_roots::root_by_mark(first, first_mark));
+    let root =
+        first.map_or(Root::NotARoot, |first| crate::crate_roots::root_by_mark(first, first_mark));
     match (first, root) {
         (Some("crate"), Root::Here) => (PathKind::Crate, 1),
         (Some("crate"), Root::Crate(k)) if k == krate => (PathKind::Crate, 1),
@@ -2019,7 +2132,9 @@ fn parse_path_marked_with<'t>(
         match tokens.next() {
             None => break,
             Some(Ok(PTok::Colons)) => {}
-            Some(Ok(PTok::Ident(_) | PTok::Open | PTok::Close | PTok::Comma | PTok::Star) | Err(())) => return None,
+            Some(
+                Ok(PTok::Ident(_) | PTok::Open | PTok::Close | PTok::Comma | PTok::Star) | Err(()),
+            ) => return None,
         }
     }
     if !fits_path_head(&segments) {
@@ -2093,7 +2208,11 @@ pub fn use_leaves<'t>(text: &'t str) -> Option<Vec<UseLeaf<'t>>> {
                     if !fits_path_head(&segments) {
                         return None;
                     }
-                    out.push(UseLeaf { abs, segments: <[_]>::to_vec(&segments), form: UseForm::Glob });
+                    out.push(UseLeaf {
+                        abs,
+                        segments: <[_]>::to_vec(&segments),
+                        form: UseForm::Glob,
+                    });
                     named = false;
                     break;
                 }
@@ -2110,7 +2229,8 @@ pub fn use_leaves<'t>(text: &'t str) -> Option<Vec<UseLeaf<'t>>> {
                 rename = match t.get(at).copied() {
                     Some(PTok::Ident("_")) => Rename::Underscore,
                     Some(PTok::Ident(name)) => Rename::To(name),
-                    Some(PTok::Colons | PTok::Open | PTok::Close | PTok::Comma | PTok::Star) | None => return None,
+                    Some(PTok::Colons | PTok::Open | PTok::Close | PTok::Comma | PTok::Star)
+                    | None => return None,
                 };
                 at += 1;
             }
@@ -2120,7 +2240,11 @@ pub fn use_leaves<'t>(text: &'t str) -> Option<Vec<UseLeaf<'t>>> {
                 written.pop();
                 types_only = true;
             }
-            out.push(UseLeaf { abs, segments: written, form: UseForm::Named { rename, types_only } });
+            out.push(UseLeaf {
+                abs,
+                segments: written,
+                form: UseForm::Named { rename, types_only },
+            });
         }
         // A tree is read: close the groups it ends.
         loop {
@@ -2136,7 +2260,9 @@ pub fn use_leaves<'t>(text: &'t str) -> Option<Vec<UseLeaf<'t>>> {
                     at += 1;
                 }
                 Some(PTok::Close) => at += 1,
-                Some(PTok::Colons | PTok::Open | PTok::Ident(_) | PTok::Star) | None => return None,
+                Some(PTok::Colons | PTok::Open | PTok::Ident(_) | PTok::Star) | None => {
+                    return None;
+                }
             }
             groups.pop();
         }
@@ -2230,12 +2356,18 @@ impl fmt::Display for WalkNote<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             WalkNote::BothFiles { .. } => "module: both x.rs and x/mod.rs exist (x.rs taken)",
-            WalkNote::AmbiguousFiles { .. } => "module: ambiguous module file (multiple .bl/.rs candidates exist)",
+            WalkNote::AmbiguousFiles { .. } => {
+                "module: ambiguous module file (multiple .bl/.rs candidates exist)"
+            }
             WalkNote::NeitherFile { .. } => "module: neither x.rs nor x/mod.rs exists",
             WalkNote::PathFileNotFound { .. } => "module: #[path] file not found",
             WalkNote::TooManyModules { .. } => "module: more modules than the walk takes",
-            WalkNote::PathValueRefused { .. } => "module: #[path] value is a macro call that does not read to a string",
-            WalkNote::UnstableCfgVersion { .. } => "module: #[cfg(version(..))] requires #![feature(cfg_version)]",
+            WalkNote::PathValueRefused { .. } => {
+                "module: #[path] value is a macro call that does not read to a string"
+            }
+            WalkNote::UnstableCfgVersion { .. } => {
+                "module: #[cfg(version(..))] requires #![feature(cfg_version)]"
+            }
         })
     }
 }
@@ -2312,7 +2444,13 @@ pub fn walk_rows<'t, 'a: 't>(
         if attrs.resolve_path(edition, bump).is_err() {
             continue;
         }
-        out.push(WalkRow { name, inline, no_implicit_prelude: attrs.no_implicit_prelude, macro_use: attrs.macro_use, path: attrs.path });
+        out.push(WalkRow {
+            name,
+            inline,
+            no_implicit_prelude: attrs.no_implicit_prelude,
+            macro_use: attrs.macro_use,
+            path: attrs.path,
+        });
     }
     own
 }
@@ -2321,14 +2459,23 @@ pub fn walk_rows<'t, 'a: 't>(
 /// now: the first child the walk keeps ([`walk_rows`]: a `mod` item on under the cfg) of that
 /// name that is inline. A position moves with every item added before it in the file, so the
 /// module tree record keeps a module's name, and a reader of the record finds it here.
-pub fn inline_child(cfg: &Cfg<'_>, o: &Outline, text: &str, parent: Option<ItemIndex>, name: &str) -> Option<ItemIndex> {
+pub fn inline_child(
+    cfg: &Cfg<'_>,
+    o: &Outline,
+    text: &str,
+    parent: Option<ItemIndex>,
+    name: &str,
+) -> Option<ItemIndex> {
     cfg.find_inline_child(o, text, parent, |child, at| (child == name).then_some(at))
 }
 
 impl Cfg<'_> {
     /// The enabled inline modules in source order, for one lookup or a whole sibling index.
     pub(crate) fn find_inline_child<'t>(
-        &self, o: &Outline, text: &'t str, parent: Option<ItemIndex>,
+        &self,
+        o: &Outline,
+        text: &'t str,
+        parent: Option<ItemIndex>,
         mut visit: impl FnMut(&'t str, ItemIndex) -> Option<ItemIndex>,
     ) -> Option<ItemIndex> {
         if parent.map_or(false, |idx| idx.at() >= o.items().len()) {
@@ -2381,7 +2528,8 @@ fn join_into(out: &mut String, part: &str) -> bool {
 
 /// Match discovery's slash-only inventory before '..' can erase an invalid prefix.
 fn has_invalid_inventory_attr_syntax(path: &str) -> bool {
-    path.contains('\\') || path.contains('\0')
+    path.contains('\\')
+        || path.contains('\0')
         || matches!(path.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic())
 }
 
@@ -2504,13 +2652,16 @@ pub(crate) fn walk_with_dirs<'t, 'a: 't, F: Files<'t> + ?Sized>(
             let ItemDetail::Mod { inline, .. } = child.detail else { continue };
             let mut attrs = read_item_attrs(cfg, o, child, text, !inline && dirs.is_some());
             if attrs.cfg_version_gated {
-                tree.notes.push(WalkNote::UnstableCfgVersion { at: Loc { file, offset: child.range.start } });
+                tree.notes.push(WalkNote::UnstableCfgVersion {
+                    at: Loc { file, offset: child.range.start },
+                });
             }
             if !attrs.cfg_ok {
                 // An inactive declaration still owns its target, even if
                 // the path attribute follows the false cfg.
                 if !inline {
-                    if let (Some(dirs), Some(parent)) = (dirs.as_deref_mut(), tree.modules.get(at)) {
+                    if let (Some(dirs), Some(parent)) = (dirs.as_deref_mut(), tree.modules.get(at))
+                    {
                         // A refused path expression names no file.
                         if attrs.resolve_path(edition, bump).is_err() {
                             continue;
@@ -2547,9 +2698,8 @@ pub(crate) fn walk_with_dirs<'t, 'a: 't, F: Files<'t> + ?Sized>(
             let explicit = if let Some(path) = attrs.path {
                 if dirs.is_some() {
                     let Some(target) = module_path_target(path_dir, path) else {
-                        tree.notes.push(WalkNote::PathFileNotFound {
-                            at: loc, path: String::from(path),
-                        });
+                        tree.notes
+                            .push(WalkNote::PathFileNotFound { at: loc, path: String::from(path) });
                         continue;
                     };
                     Some(target)
@@ -2608,23 +2758,48 @@ pub(crate) fn walk_with_dirs<'t, 'a: 't, F: Files<'t> + ?Sized>(
                     // Explicit ambiguity errors when both `.bl` and `.rs` exist for the same module,
                     // or when a `.bl` file conflicts with a directory `mod.{bl,rs}` file.
                     (true, true, _, _) => {
-                        tree.notes.push(WalkNote::AmbiguousFiles { at: loc, name, first: a_bl, second: a_rs });
+                        tree.notes.push(WalkNote::AmbiguousFiles {
+                            at: loc,
+                            name,
+                            first: a_bl,
+                            second: a_rs,
+                        });
                         continue;
                     }
                     (_, _, true, true) => {
-                        tree.notes.push(WalkNote::AmbiguousFiles { at: loc, name, first: b_bl, second: b_rs });
+                        tree.notes.push(WalkNote::AmbiguousFiles {
+                            at: loc,
+                            name,
+                            first: b_bl,
+                            second: b_rs,
+                        });
                         continue;
                     }
                     (true, false, true, false) => {
-                        tree.notes.push(WalkNote::AmbiguousFiles { at: loc, name, first: a_bl, second: b_bl });
+                        tree.notes.push(WalkNote::AmbiguousFiles {
+                            at: loc,
+                            name,
+                            first: a_bl,
+                            second: b_bl,
+                        });
                         continue;
                     }
                     (true, false, false, true) => {
-                        tree.notes.push(WalkNote::AmbiguousFiles { at: loc, name, first: a_bl, second: b_rs });
+                        tree.notes.push(WalkNote::AmbiguousFiles {
+                            at: loc,
+                            name,
+                            first: a_bl,
+                            second: b_rs,
+                        });
                         continue;
                     }
                     (false, true, true, false) => {
-                        tree.notes.push(WalkNote::AmbiguousFiles { at: loc, name, first: a_rs, second: b_bl });
+                        tree.notes.push(WalkNote::AmbiguousFiles {
+                            at: loc,
+                            name,
+                            first: a_rs,
+                            second: b_bl,
+                        });
                         continue;
                     }
                     // Pure Rust `x.rs` + `x/mod.rs`: preserve existing `WalkNote::BothFiles` behavior.
@@ -2659,7 +2834,12 @@ pub(crate) fn walk_with_dirs<'t, 'a: 't, F: Files<'t> + ?Sized>(
                         (b_rs, sub.clone(), sub)
                     }
                     (false, false, false, false) => {
-                        tree.notes.push(WalkNote::NeitherFile { at: loc, name, rs: a_rs.clone(), mod_rs: b_rs.clone() });
+                        tree.notes.push(WalkNote::NeitherFile {
+                            at: loc,
+                            name,
+                            rs: a_rs.clone(),
+                            mod_rs: b_rs.clone(),
+                        });
                         tree.missing.push(a_bl);
                         tree.missing.push(a_rs);
                         tree.missing.push(b_bl);
@@ -2681,8 +2861,10 @@ pub(crate) fn walk_with_dirs<'t, 'a: 't, F: Files<'t> + ?Sized>(
                     tree.notes.push(WalkNote::TooManyModules { at: loc });
                     continue 'children;
                 };
-                if prior.item.is_none() && prior.file == cfile
-                    && prior.dir.as_str() == cdir.as_str() && prior.path_dir.as_str() == cpdir.as_str()
+                if prior.item.is_none()
+                    && prior.file == cfile
+                    && prior.dir.as_str() == cdir.as_str()
+                    && prior.path_dir.as_str() == cpdir.as_str()
                 {
                     tree.notes.push(WalkNote::TooManyModules { at: loc });
                     continue 'children;
@@ -2691,7 +2873,8 @@ pub(crate) fn walk_with_dirs<'t, 'a: 't, F: Files<'t> + ?Sized>(
             }
             let fattrs = file_attrs(cfg, files.outline(cfile), files.text(cfile));
             if fattrs.cfg_version_gated {
-                tree.notes.push(WalkNote::UnstableCfgVersion { at: Loc { file: cfile, offset: 0 } });
+                tree.notes
+                    .push(WalkNote::UnstableCfgVersion { at: Loc { file: cfile, offset: 0 } });
             }
             if !fattrs.cfg_ok {
                 continue;
@@ -2727,18 +2910,26 @@ pub(crate) fn walk_with_dirs<'t, 'a: 't, F: Files<'t> + ?Sized>(
 #[derive(Clone, Copy, Debug)]
 pub enum MacroBody<'t> {
     Rules(&'t str),
-    Macro2 { params: Option<&'t str>, body: &'t str },
+    Macro2 {
+        params: Option<&'t str>,
+        body: &'t str,
+    },
     BuiltinFn(&'t str),
     /// A builtin derive (`#[rustc_builtin_macro(Default, attributes(default))] macro Default`):
     /// run by blaze-expand's builtin derives. `helpers` as [`ProcAttr::helpers`], the library's
     /// own text, kept in the records (names-attr-4).
-    BuiltinDerive { helpers: &'t str },
+    BuiltinDerive {
+        helpers: &'t str,
+    },
     /// A builtin attribute (`#[rustc_builtin_macro] macro test`): not run here. A derive is
     /// [`MacroBody::BuiltinDerive`].
     BuiltinOther(CallShape),
     /// A proc macro a proc-macro crate exports: run by the crate's module, never here.
     /// `helpers` as [`ProcAttr::helpers`].
-    Proc { kind: ProcKind, helpers: &'t str },
+    Proc {
+        kind: ProcKind,
+        helpers: &'t str,
+    },
 }
 
 impl MacroBody<'_> {
@@ -2748,10 +2939,12 @@ impl MacroBody<'_> {
             Self::Rules(body) | Self::Macro2 { params: None, body } => {
                 rules_shapes(body, edition).accepts(CallShape::FnLike)
             }
-            Self::Macro2 { params: Some(_), .. } | Self::BuiltinFn(_)
+            Self::Macro2 { params: Some(_), .. }
+            | Self::BuiltinFn(_)
             | Self::Proc { kind: ProcKind::FnLike, .. } => true,
             Self::BuiltinOther(shape) => shape == CallShape::FnLike,
-            Self::BuiltinDerive { .. } | Self::Proc { kind: ProcKind::Attr | ProcKind::Derive, .. } => false,
+            Self::BuiltinDerive { .. }
+            | Self::Proc { kind: ProcKind::Attr | ProcKind::Derive, .. } => false,
         }
     }
 }
@@ -2854,7 +3047,10 @@ fn push_harness_entries(text: &mut String, entries: &[ProcHarnessEntry<'_>]) {
 /// Formats the `#[rustc_proc_macro_decls] pub static _DECLS` static and (on non-wasm targets)
 /// the link-time C-ABI accessors `__blaze_pm_decls` and `__blaze_pm_decls_len` for `entries`
 /// in order.
-pub fn proc_macro_harness_text<'a>(entries: &[ProcHarnessEntry<'a>], bump: &'a ScopeStorage<'a>) -> &'a str {
+pub fn proc_macro_harness_text<'a>(
+    entries: &[ProcHarnessEntry<'a>],
+    bump: &'a ScopeStorage<'a>,
+) -> &'a str {
     let mut text = String::new();
     text.push_str("#[rustc_proc_macro_decls]\n#[used]\n");
     text.push_str(HARNESS_LINT);
@@ -2988,10 +3184,17 @@ impl<'t> BodySrc<'t> {
                 let header = impl_header?;
                 (header, blaze_zir::nested::has_writing_block(header))
             }
-            ItemDetail::Mod { .. } | ItemDetail::Use { .. } | ItemDetail::ExternCrate { .. }
-            | ItemDetail::ExternBlock { .. } | ItemDetail::MacroRules { .. } | ItemDetail::MacroDef
-            | ItemDetail::MacroCall { .. } | ItemDetail::Variant { .. } | ItemDetail::Field { .. }
-            | ItemDetail::Error | ItemDetail::Unhandled { .. } => return None,
+            ItemDetail::Mod { .. }
+            | ItemDetail::Use { .. }
+            | ItemDetail::ExternCrate { .. }
+            | ItemDetail::ExternBlock { .. }
+            | ItemDetail::MacroRules { .. }
+            | ItemDetail::MacroDef
+            | ItemDetail::MacroCall { .. }
+            | ItemDetail::Variant { .. }
+            | ItemDetail::Field { .. }
+            | ItemDetail::Error
+            | ItemDetail::Unhandled { .. } => return None,
         })
     }
 }
@@ -3056,7 +3259,9 @@ pub struct PreludeImport<'t> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LowerNoteKind<'t> {
     /// An attribute that is neither built in nor a tool's: an attribute macro.
-    AttrMacroNotLowered { attr: &'t str },
+    AttrMacroNotLowered {
+        attr: &'t str,
+    },
     DerivePathNotRead,
     UseWithoutTree,
     UseTreeNotRead,
@@ -3067,7 +3272,9 @@ pub enum LowerNoteKind<'t> {
     MacroCallPathNotRead,
     ItemNotRead,
     /// An item of a syntax kind the outline does not take apart.
-    UnhandledItem { syntax: u16 },
+    UnhandledItem {
+        syntax: u16,
+    },
     /// A `#[lang = ..]` or `#[path = ..]` whose macro-call value does not read to a string
     /// (`include_str!`, `env!`, a macro only resolution can tell): no lang row, no path.
     AttrValueRefused(AttrValueRefusal<'t>),
@@ -3081,20 +3288,32 @@ impl fmt::Display for LowerNoteKind<'_> {
     /// The kind of note, as a failure's kind is printed.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LowerNoteKind::AttrMacroNotLowered { attr } => write!(f, "attribute macro not lowered: #[{attr}]"),
+            LowerNoteKind::AttrMacroNotLowered { attr } => {
+                write!(f, "attribute macro not lowered: #[{attr}]")
+            }
             LowerNoteKind::DerivePathNotRead => f.write_str("derive path not read"),
             LowerNoteKind::UseWithoutTree => f.write_str("use without a tree"),
             LowerNoteKind::UseTreeNotRead => f.write_str("use tree not read"),
-            LowerNoteKind::PreludeImportNotOneGlob => f.write_str("#[prelude_import] that is not one glob"),
+            LowerNoteKind::PreludeImportNotOneGlob => {
+                f.write_str("#[prelude_import] that is not one glob")
+            }
             LowerNoteKind::MacroRulesWithoutBody => f.write_str("macro_rules! without a body"),
             LowerNoteKind::MacroWithoutBody => f.write_str("macro without a body"),
-            LowerNoteKind::MacroCallWithoutPathOrInput => f.write_str("macro call without a path or an input"),
+            LowerNoteKind::MacroCallWithoutPathOrInput => {
+                f.write_str("macro call without a path or an input")
+            }
             LowerNoteKind::MacroCallPathNotRead => f.write_str("macro call path not read"),
             LowerNoteKind::ItemNotRead => f.write_str("an item the outline could not read"),
-            LowerNoteKind::UnhandledItem { syntax } => write!(f, "unhandled item form: {:?}", syntax_kind(*syntax)),
+            LowerNoteKind::UnhandledItem { syntax } => {
+                write!(f, "unhandled item form: {:?}", syntax_kind(*syntax))
+            }
             LowerNoteKind::AttrValueRefused(refusal) => write!(f, "{refusal}"),
-            LowerNoteKind::MixedDollarCrate => f.write_str("macro definition mixes `$crate` from different crates"),
-            LowerNoteKind::UnstableCfgVersion => f.write_str("`cfg(version(..))` requires `#![feature(cfg_version)]`"),
+            LowerNoteKind::MixedDollarCrate => {
+                f.write_str("macro definition mixes `$crate` from different crates")
+            }
+            LowerNoteKind::UnstableCfgVersion => {
+                f.write_str("`cfg(version(..))` requires `#![feature(cfg_version)]`")
+            }
         }
     }
 }
@@ -3159,7 +3378,12 @@ impl Lowered<'_> {
     /// The declarations' entries.
     pub fn entries(&self) -> usize {
         let d = &self.decls;
-        d.items.len() + d.mods.len() + d.uses.len() + d.extern_crates.len() + d.macro_rules.len() + d.calls.len()
+        d.items.len()
+            + d.mods.len()
+            + d.uses.len()
+            + d.extern_crates.len()
+            + d.macro_rules.len()
+            + d.calls.len()
     }
 }
 
@@ -3298,7 +3522,11 @@ pub struct Fragment<'c, 't> {
 }
 
 /// Lowers `fragment`'s items under `cx`.
-pub fn lower<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, W>, fragment: Fragment<'_, 't>, bump: &'a ScopeStorage<'a>) -> Lowered<'t> {
+pub fn lower<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
+    cx: LowerCx<'_, 'p, W>,
+    fragment: Fragment<'_, 't>,
+    bump: &'a ScopeStorage<'a>,
+) -> Lowered<'t> {
     lower_in_out(cx, fragment, bump)
 }
 
@@ -3306,13 +3534,21 @@ pub fn lower<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, W>, fra
 /// outer output lists of [`Lowered`] in `scratch` (while long-lived `decls`, `use_locs`,
 /// `prelude`, `macro_use`, and moved member/enum lists stay in `bump`) so dropping `Lowered` after
 /// `Tables::add` leaves zero dead vectors in the crate frame (rule 11).
-pub fn lower_in<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, W>, fragment: Fragment<'_, 't>, bump: &'a ScopeStorage<'a>) -> Lowered<'t> {
+pub fn lower_in<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
+    cx: LowerCx<'_, 'p, W>,
+    fragment: Fragment<'_, 't>,
+    bump: &'a ScopeStorage<'a>,
+) -> Lowered<'t> {
     lower_in_out(cx, fragment, bump)
 }
 
 /// Like [`lower_in`], with distinct allocators for the returned transient [`Lowered`] vectors
 /// (`out_alloc`) and per-call temporaries (`scratch`).
-pub fn lower_in_out<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(cx: LowerCx<'_, 'p, W>, fragment: Fragment<'_, 't>, bump: &'a ScopeStorage<'a>) -> Lowered<'t> {
+pub fn lower_in_out<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
+    cx: LowerCx<'_, 'p, W>,
+    fragment: Fragment<'_, 't>,
+    bump: &'a ScopeStorage<'a>,
+) -> Lowered<'t> {
     lower_with_copies(cx, fragment, None, bump)
 }
 
@@ -3326,8 +3562,8 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
     let harness = cx.harness && fragment.items.is_none() && fragment.members_of.is_none();
     let mut tools = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for &tool in cx.tools {
-            tools.insert(tool);
-        }
+        tools.insert(tool);
+    }
     let mut low = Lower {
         harness,
         krate: cx.krate,
@@ -3351,7 +3587,6 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
         tokens: fragment.tokens,
         pos: 0,
         procs: cx.procs,
-
 
         bump,
         stack: Vec::new(),
@@ -3420,7 +3655,8 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
                     && ModuleOrigin::of_item(child, fragment.synthetic_blocks).is_block()
                 {
                     if let Some(name) = child.name {
-                        low.seen.insert((fragment.owner, "mod", child.text(fragment.text, name)), 1);
+                        low.seen
+                            .insert((fragment.owner, "mod", child.text(fragment.text, name)), 1);
                     }
                 }
             }
@@ -3453,7 +3689,9 @@ pub(crate) fn lower_with_copies<'p: 't, 't, 'a: 't, W: Walked + ?Sized>(
             }
             // A missing #[path] target, cfg or an attribute macro can suppress the row.
             // Keep just those names, so ordinary walked modules need no second list.
-            if matches!(item.detail, ItemDetail::Mod { .. }) && low.out.decls.mods.len() == mods_before {
+            if matches!(item.detail, ItemDetail::Mod { .. })
+                && low.out.decls.mods.len() == mods_before
+            {
                 if let Some(range) = item.name {
                     low.out.reserved_mod_names.push(unraw(item.text(fragment.text, range)));
                 }
@@ -3551,9 +3789,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
     }
 
     fn body(&mut self, item: &Item, key: ItemKey, whole: &'t str, impl_header: Option<&'t str>) {
-        let Some((text, writes)) = BodySrc::of(
-            item.detail, item.text(self.text, item.signature), impl_header, whole,
-        ) else { return };
+        let Some((text, writes)) =
+            BodySrc::of(item.detail, item.text(self.text, item.signature), impl_header, whole)
+        else {
+            return;
+        };
         if !writes {
             return;
         }
@@ -3573,7 +3813,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             // Keep the slice indexed by the writer's marks and tokens. Carry its
             // physical start separately, including for a trimmed impl header.
             let Some(start) = crate::expansion_origins::offset_in(self.text, body.text) else {
-                self.note(LowerNoteKind::ItemNotRead, item.range.start, "local body outside fragment");
+                self.note(
+                    LowerNoteKind::ItemNotRead,
+                    item.range.start,
+                    "local body outside fragment",
+                );
                 return;
             };
             let Ok(len) = u32::try_from(body.text.len()) else {
@@ -3581,7 +3825,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                 return;
             };
             let Some(from) = self.copied_offset(start, len) else {
-                self.note(LowerNoteKind::ItemNotRead, start, "local body crosses a block copy boundary");
+                self.note(
+                    LowerNoteKind::ItemNotRead,
+                    start,
+                    "local body crosses a block copy boundary",
+                );
                 return;
             };
             body.loc.offset = from;
@@ -3590,7 +3838,12 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
     }
 
     fn note(&mut self, kind: LowerNoteKind<'t>, offset: u32, what: &'t str) {
-        let note = LowerNote { kind, what, at: self.loc(offset), in_expansion: matches!(self.at, Where::Expansion(_)) };
+        let note = LowerNote {
+            kind,
+            what,
+            at: self.loc(offset),
+            in_expansion: matches!(self.at, Where::Expansion(_)),
+        };
         self.out.notes.push(note);
     }
 
@@ -3610,9 +3863,7 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         for &path in checks {
             let d = &self.out.decls;
             let span = d.macro_rules.len() + d.mods.len() + d.calls.len() - self.checks_sent;
-            let first = {
-                self.checked.insert((path, span))
-            };
+            let first = { self.checked.insert((path, span)) };
             if !first {
                 continue;
             }
@@ -3622,10 +3873,32 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             };
             let call = self.key(self.owner, "attr check", path);
             let pos = self.next_pos();
-            {  self.out.decls.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+            {
+                self.out.decls.calls.push(MacroCallDecl {
+                    call,
+                    path: parsed,
+                    kind: CallShape::Attr,
+                    pos,
+                    item: Some(idx.0),
+                    role: CallRole::Call,
+                });
+            }
             // No input: a check is never `Called`, so never expanded; only its place is read
             // (an error's location, blaze-cli names.rs).
-            let src = CallSrc { module: self.module, owner: None, name: path, input: "", kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place: None, tokens: crate::nested_input::CallTokens::Text, answered: 0, on: None };
+            let src = CallSrc {
+                module: self.module,
+                owner: None,
+                name: path,
+                input: "",
+                kind: CallShape::Attr,
+                loc: self.loc(at),
+                written: self.written,
+                depth: self.depth,
+                place: None,
+                tokens: crate::nested_input::CallTokens::Text,
+                answered: 0,
+                on: None,
+            };
             self.out.calls.push((call, src));
             self.checks_sent += 1;
         }
@@ -3638,7 +3911,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             if attr.kind == AttrKind::Doc {
                 continue;
             }
-            self.cfg.attr(&mut attrs, strip_attr(item.text(self.text, attr.range)), &mut self.stack);
+            self.cfg.attr(
+                &mut attrs,
+                strip_attr(item.text(self.text, attr.range)),
+                &mut self.stack,
+            );
             if !attrs.cfg_ok {
                 break;
             }
@@ -3647,11 +3924,20 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         // crate's tools (a tool the root registers included: the Reference, `attributes.tool`).
         // A tool's attribute is inert and the item is kept, never the input of a call the cells
         // then skip (names-attr-3: the item vanished).
-        attrs.attr_macro = attrs.takers.iter().copied().find(|p| tool_segment(p).map_or(true, |t| !self.tools.contains(&t)));
+        attrs.attr_macro = attrs
+            .takers
+            .iter()
+            .copied()
+            .find(|p| tool_segment(p).map_or(true, |t| !self.tools.contains(&t)));
         // Keep names and their derive counts in lockstep and in source order.
         let mut kept = 0;
         for read in 0..attrs.others.len() {
-            if attrs.others.get(read).and_then(|&path| tool_segment(path)).map_or(false, |t| self.tools.contains(&t)) {
+            if attrs
+                .others
+                .get(read)
+                .and_then(|&path| tool_segment(path))
+                .map_or(false, |t| self.tools.contains(&t))
+            {
                 continue;
             }
             if kept != read {
@@ -3668,7 +3954,9 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         if let Some(call) = attrs.lang_call.take() {
             match read_call(call, self.edition, self.bump) {
                 Ok(name) => attrs.lang = Some(name),
-                Err(refusal) => self.note(LowerNoteKind::AttrValueRefused(refusal), item.range.start, call.expr),
+                Err(refusal) => {
+                    self.note(LowerNoteKind::AttrValueRefused(refusal), item.range.start, call.expr)
+                }
             }
         }
         if let Err(refusal) = attrs.resolve_path(self.edition, self.bump) {
@@ -3704,8 +3992,17 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         }
     }
 
-    fn declare(&mut self, name: &'t str, ns: Namespace, key: ItemKey, kind: DefKind, vis: WrittenVis<Path<&'t str>>) {
-        {  self.out.decls.items.push(DeclaredItem { name, ns, def: Def { key, kind }, vis }); }
+    fn declare(
+        &mut self,
+        name: &'t str,
+        ns: Namespace,
+        key: ItemKey,
+        kind: DefKind,
+        vis: WrittenVis<Path<&'t str>>,
+    ) {
+        {
+            self.out.decls.items.push(DeclaredItem { name, ns, def: Def { key, kind }, vis });
+        }
     }
 
     /// The macro the function `function` exports (the Reference, "Procedural Macros"): bound
@@ -3722,7 +4019,14 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         };
         let key = self.key(self.owner, "proc_macro", name);
         self.declare(name, Namespace::Macros, key, DefKind::Macro(shape), WrittenVis::Pub);
-        let src = MacroSrc { name, body: MacroBody::Proc { kind: proc.kind, helpers: proc.helpers }, module: self.module, export: true, local_inner: false, dollar_crate: None };
+        let src = MacroSrc {
+            name,
+            body: MacroBody::Proc { kind: proc.kind, helpers: proc.helpers },
+            module: self.module,
+            export: true,
+            local_inner: false,
+            dollar_crate: None,
+        };
         self.out.macros.push((key, src));
     }
 
@@ -3770,10 +4074,14 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         // In an expansion a one-segment taker written before the item's derives is such a helper
         // too (reth-codecs' `add_arbitrary_tests` writes `#[serde(..)] #[derive(Arbitrary)]`
         // back when the `derive` stood after it, attr-order-1): the cells answer it first.
-        let derive_target = matches!(item.detail, ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union);
+        let derive_target =
+            matches!(item.detail, ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union);
         let after_derive = derive_target
             && attrs.attr_macro.map_or(false, |taker| {
-                let derived_first = attrs.others.iter().position(|&o| o == taker)
+                let derived_first = attrs
+                    .others
+                    .iter()
+                    .position(|&o| o == taker)
                     .and_then(|k| attrs.derives_before.get(k))
                     .map_or(false, |&count| count > 0);
                 let underived = attrs.derives.is_empty() || self.order == AttrOrder::Written;
@@ -3785,20 +4093,47 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             // and later attribute macros too, lowered from the expansion).
             let call = self.key(self.owner, "attr", path);
             let Some(parsed) = parse_path_marked_in(path, self.krate, &|s| self.mark_of(s)) else {
-                self.note(LowerNoteKind::AttrMacroNotLowered { attr: path }, at, name.unwrap_or("_"));
+                self.note(
+                    LowerNoteKind::AttrMacroNotLowered { attr: path },
+                    at,
+                    name.unwrap_or("_"),
+                );
                 return false;
             };
             let pos = self.next_pos();
-            {  self.out.decls.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+            {
+                self.out.decls.calls.push(MacroCallDecl {
+                    call,
+                    path: parsed,
+                    kind: CallShape::Attr,
+                    pos,
+                    item: Some(idx.0),
+                    role: CallRole::Call,
+                });
+            }
             let place = self.call_in_text(idx, item, whole);
             let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
-        let src = CallSrc { module: self.module, owner: None, name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on: None };
+            let src = CallSrc {
+                module: self.module,
+                owner: None,
+                name: path,
+                input: whole,
+                kind: CallShape::Attr,
+                loc: self.loc(at),
+                written: self.written,
+                depth: self.depth,
+                place,
+                tokens,
+                answered: 0,
+                on: None,
+            };
             self.out.calls.push((call, src));
             // `#[global_allocator]` writes the static back first in its expansion, whose fragment
             // is owned by the call (resolve.rs `expand_decls`'s `Fragment::owner`), so the static's
             // key there is the first of its kind and name under `call`: filed here, where the
             // attribute is still on the item.
-            let allocator = attrs.lang == Some("global_allocator") && prelude_attr(path) == "global_allocator";
+            let allocator =
+                attrs.lang == Some("global_allocator") && prelude_attr(path) == "global_allocator";
             if let (true, ItemDetail::Static { .. }, Some(name)) = (allocator, item.detail, name) {
                 let key = key_of(self.krate, call, kind_tag(item.detail.kind()), name, 0);
                 let loc = self.loc(at);
@@ -3816,7 +4151,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         // name is answered the item is lowered here with the derives written after the last.
         let answered = self.kept.map_or(0, |i| i as usize);
         if answered > attrs.others.len() {
-            self.note(LowerNoteKind::ItemNotRead, at, "kept attribute count exceeds item attributes");
+            self.note(
+                LowerNoteKind::ItemNotRead,
+                at,
+                "kept attribute count exceeds item attributes",
+            );
             return false;
         }
         // Earlier fragments ran the derives preceding the last answered attribute.
@@ -3826,14 +4165,20 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         };
         let run = match (self.kept, self.order) {
             (Some(_), AttrOrder::DerivesAtOnce) => attrs.derives.len(),
-            (None, AttrOrder::DerivesAtOnce) | (_, AttrOrder::Written) => previous.last().copied().unwrap_or(0),
+            (None, AttrOrder::DerivesAtOnce) | (_, AttrOrder::Written) => {
+                previous.last().copied().unwrap_or(0)
+            }
         };
         let Some(remaining) = attrs.derives.get(run..) else {
             self.note(LowerNoteKind::ItemNotRead, at, "invalid kept derive count");
             return false;
         };
-        let staged = derive_target && (after_derive || (!attrs.derives.is_empty() && !attrs.others.is_empty()));
-        if staged && answered < attrs.others.len() && (self.kept.is_none() || self.order == AttrOrder::Written) {
+        let staged = derive_target
+            && (after_derive || (!attrs.derives.is_empty() && !attrs.others.is_empty()));
+        if staged
+            && answered < attrs.others.len()
+            && (self.kept.is_none() || self.order == AttrOrder::Written)
+        {
             self.after_derive_takers(idx, item, &attrs, whole, answered, run);
             return false;
         }
@@ -3842,14 +4187,29 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         // which the attribute is applied is replaced by the zero or more items in the returned
         // TokenStream"), so the input has no text of its own; the expansion's items have theirs.
         let impl_header = matches!(item.detail, ItemDetail::Impl).then(|| self.impl_header(item));
-        self.out.texts.push(ItemText { key, module: self.module, item: idx, name, impl_header, text: whole });
+        self.out.texts.push(ItemText {
+            key,
+            module: self.module,
+            item: idx,
+            name,
+            impl_header,
+            text: whole,
+        });
         // Each value written as a call, at the item's place: where its macros are looked up.
         for &(attr, call) in attrs.values.iter() {
             let tokens = self.call_tokens(call.expr, crate::nested_input::InputCut::Whole);
             let loc = self.loc(at);
             let place = (self.owner, self.pos);
             self.out.values.push(crate::attr_values::ValueSite {
-                item: key, attr, module: self.module, depth: self.depth, place, loc, written: self.written, value: call.expr, tokens,
+                item: key,
+                attr,
+                module: self.module,
+                depth: self.depth,
+                place,
+                loc,
+                written: self.written,
+                value: call.expr,
+                tokens,
             });
         }
         self.attr_checks(idx, at, &attrs.checks);
@@ -3866,7 +4226,9 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         // `panic_fmt`'s and `panic_nounwind_fmt`'s bodies: filed as rows, two keys for one name
         // stopped every check that links core (front2 index.rs `LangTwice`) once those bodies'
         // blocks were written as modules.
-        let foreign = item.parent.and_then(|p| self.outline.items().get(p.at()))
+        let foreign = item
+            .parent
+            .and_then(|p| self.outline.items().get(p.at()))
             .map_or(false, |parent| matches!(parent.detail, ItemDetail::ExternBlock { .. }));
         let declared_lang = attrs.lang.filter(|lang| !(foreign && WEAK_LANG_ITEMS.contains(lang)));
         if let Some(lang) = declared_lang {
@@ -3885,14 +4247,22 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             ItemDetail::Fn { .. } | ItemDetail::Const { .. } | ItemDetail::Static { .. } => {
                 if let Some(name) = name.filter(|it| *it != "_") {
                     // Declared from the text only when no module's list is held.
-                    let from_text = matches!(item.detail, ItemDetail::Fn { .. }) && matches!(self.procs, ProcDecls::Text);
+                    let from_text = matches!(item.detail, ItemDetail::Fn { .. })
+                        && matches!(self.procs, ProcDecls::Text);
                     if let Some(proc) = attrs.proc_macro.filter(|_| from_text) {
-                        self.proc_macro(ProcExport { kind: proc.kind, name: proc.derive.unwrap_or(name), helpers: proc.helpers });
+                        self.proc_macro(ProcExport {
+                            kind: proc.kind,
+                            name: proc.derive.unwrap_or(name),
+                            helpers: proc.helpers,
+                        });
                     }
                     // The harness's list (D175): read from the text in both `ProcDecls` modes
                     // (both directly in `lib.rs` and from root-level macro expansions), as rustc's
                     // collector reads the root's `#[proc_macro*]` fns after expansion.
-                    if self.harness && item.parent.is_none() && matches!(item.detail, ItemDetail::Fn { .. }) {
+                    if self.harness
+                        && item.parent.is_none()
+                        && matches!(item.detail, ItemDetail::Fn { .. })
+                    {
                         if let (Some(proc), Some(range)) = (attrs.proc_macro, item.name) {
                             self.out.proc_harness.push(ProcHarnessEntry {
                                 kind: proc.kind,
@@ -3907,7 +4277,8 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             }
             ItemDetail::Struct => {
                 let Some(name) = name else { return false };
-                let shape = item.body.map(|r| item.text(text, r).trim_start().as_bytes().first().copied());
+                let shape =
+                    item.body.map(|r| item.text(text, r).trim_start().as_bytes().first().copied());
                 let value = matches!(shape, None | Some(Some(b'(')));
                 if value {
                     // The constructor of a tuple or unit struct is the struct's own key, bound
@@ -3936,7 +4307,8 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                         continue;
                     }
                     let Some(vname) = v.name.map(|r| unraw(v.text(text, r))) else { continue };
-                    let record = v.body.map_or(false, |r| v.text(text, r).trim_start().starts_with('{'));
+                    let record =
+                        v.body.map_or(false, |r| v.text(text, r).trim_start().starts_with('{'));
                     let vkey = self.key(key, "variant", vname);
                     // `#[lang]` on a variant (core's `ControlFlow::{Continue, Break}`, `Option::{Some,
                     // None}`, `Result::{Ok, Err}`, `Poll::{Ready, Pending}`): `?` desugars to them.
@@ -3957,7 +4329,13 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             ItemDetail::Impl => {
                 let header = impl_header.unwrap_or_else(|| self.impl_header(item));
                 let loc = self.loc(at);
-                self.out.impls.push(ImplSrc { module: self.module, key, header, loc, marks: self.marks });
+                self.out.impls.push(ImplSrc {
+                    module: self.module,
+                    key,
+                    header,
+                    loc,
+                    marks: self.marks,
+                });
                 self.assoc(Some(idx), key);
             }
             ItemDetail::Mod { inline, .. } => {
@@ -3982,7 +4360,15 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                         loc,
                     });
                     let vis = self.vis(item);
-                    {  self.out.decls.mods.push(ChildModDecl { name, module: key, vis, macro_use: attrs.macro_use, pos }); }
+                    {
+                        self.out.decls.mods.push(ChildModDecl {
+                            name,
+                            module: key,
+                            vis,
+                            macro_use: attrs.macro_use,
+                            pos,
+                        });
+                    }
                     return false;
                 }
                 let module = key_of(self.krate, self.module, "mod", name, 0);
@@ -3993,7 +4379,7 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                 let pos = self.next_pos();
                 let vis = self.vis(item);
                 let macro_use = attrs.macro_use || self.walked.macro_use(module);
-                { 
+                {
                     self.out.decls.mods.push(ChildModDecl { name, module, vis, macro_use, pos });
                 }
             }
@@ -4011,7 +4397,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                     match leaves.as_slice() {
                         [UseLeaf { abs, segments, form: UseForm::Glob }] => {
                             let loc = self.loc(at);
-                            self.out.prelude = Some(PreludeImport { abs: *abs, segments: <[_]>::to_vec(segments), loc });
+                            self.out.prelude = Some(PreludeImport {
+                                abs: *abs,
+                                segments: <[_]>::to_vec(segments),
+                                loc,
+                            });
                         }
                         [] | [UseLeaf { form: UseForm::Named { .. }, .. }] | [_, _, ..] => {
                             self.note(LowerNoteKind::PreludeImportNotOneGlob, at, tree_text);
@@ -4024,14 +4414,17 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                     let first_mark = leaf.segments.first().and_then(|s| self.mark_of(s));
                     let path = to_path_marked(leaf.abs, &leaf.segments, first_mark, self.krate);
                     let vis = self.vis(item);
-                    {  self.out.decls.uses.push(UseDecl { path, leaf: leaf.form, vis, pos }); }
+                    {
+                        self.out.decls.uses.push(UseDecl { path, leaf: leaf.form, vis, pos });
+                    }
                     let loc = self.loc(at);
                     self.out.use_locs.push(loc);
                 }
             }
             ItemDetail::ExternCrate { rename } => {
                 let Some(name) = name else { return false };
-                let target = if name == "self" { ExternTarget::SelfCrate } else { ExternTarget::Dep(name) };
+                let target =
+                    if name == "self" { ExternTarget::SelfCrate } else { ExternTarget::Dep(name) };
                 let rename = rename.map(|r| unraw(item.text(text, r)));
                 let rename = match rename {
                     Rename::To("_") => Rename::Underscore,
@@ -4051,7 +4444,9 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                 if let ExternTarget::Dep(written) = target {
                     match &macro_use {
                         MacroUse::None => {}
-                        MacroUse::All => self.out.macro_use.push(MacroUseImport { name: written, only: None }),
+                        MacroUse::All => {
+                            self.out.macro_use.push(MacroUseImport { name: written, only: None })
+                        }
                         MacroUse::Only(names) => self.out.macro_use.push(MacroUseImport {
                             name: written,
                             only: Some(<[_]>::to_vec(names)),
@@ -4059,7 +4454,15 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                     }
                 }
                 let vis = self.vis(item);
-                {  self.out.decls.extern_crates.push(ExternCrateDecl { target, rename, vis, macro_use, pos }); }
+                {
+                    self.out.decls.extern_crates.push(ExternCrateDecl {
+                        target,
+                        rename,
+                        vis,
+                        macro_use,
+                        pos,
+                    });
+                }
             }
             ItemDetail::ExternBlock { .. } => return true,
             ItemDetail::MacroRules { exported } => {
@@ -4083,10 +4486,33 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                 };
                 let pos = self.next_pos();
                 let export = exported || attrs.macro_export;
-                let shapes = if attrs.builtin { MacroShapes::FN_LIKE } else { rules_shapes(body, self.edition) };
-                {  self.out.decls.macro_rules.push(MacroRulesDecl { name, def: key, pos, export, shapes }); }
-                let body = if attrs.builtin { MacroBody::BuiltinFn(attrs.builtin_name.unwrap_or(name)) } else { MacroBody::Rules(body) };
-                let src = MacroSrc { name, body, module: self.module, export, local_inner: attrs.local_inner, dollar_crate };
+                let shapes = if attrs.builtin {
+                    MacroShapes::FN_LIKE
+                } else {
+                    rules_shapes(body, self.edition)
+                };
+                {
+                    self.out.decls.macro_rules.push(MacroRulesDecl {
+                        name,
+                        def: key,
+                        pos,
+                        export,
+                        shapes,
+                    });
+                }
+                let body = if attrs.builtin {
+                    MacroBody::BuiltinFn(attrs.builtin_name.unwrap_or(name))
+                } else {
+                    MacroBody::Rules(body)
+                };
+                let src = MacroSrc {
+                    name,
+                    body,
+                    module: self.module,
+                    export,
+                    local_inner: attrs.local_inner,
+                    dollar_crate,
+                };
                 self.out.macros.push((key, src));
             }
             ItemDetail::MacroDef => {
@@ -4098,7 +4524,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                 let (shape, body, dollar_crate) = if attrs.builtin {
                     let which = attrs.builtin_name.unwrap_or(name);
                     if BuiltinDerive::ALL.into_iter().any(|it| it.name() == which) {
-                        (MacroShapes::DERIVE, MacroBody::BuiltinDerive { helpers: attrs.builtin_helpers }, None)
+                        (
+                            MacroShapes::DERIVE,
+                            MacroBody::BuiltinDerive { helpers: attrs.builtin_helpers },
+                            None,
+                        )
                     } else if BuiltinAttr::ALL.into_iter().any(|it| it.name() == which) {
                         (MacroShapes::ATTR, MacroBody::BuiltinOther(CallShape::Attr), None)
                     } else {
@@ -4130,14 +4560,28 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                     };
                     (shapes, MacroBody::Macro2 { params, body }, dollar_crate)
                 };
-                self.declare(name, Namespace::Macros, key, DefKind::Macro(shape.as_macro2()), self.vis(item));
-                let src = MacroSrc { name, body, module: self.module, export: false, local_inner: false, dollar_crate };
+                self.declare(
+                    name,
+                    Namespace::Macros,
+                    key,
+                    DefKind::Macro(shape.as_macro2()),
+                    self.vis(item),
+                );
+                let src = MacroSrc {
+                    name,
+                    body,
+                    module: self.module,
+                    export: false,
+                    local_inner: false,
+                    dollar_crate,
+                };
                 self.out.macros.push((key, src));
             }
             ItemDetail::MacroCall { .. } => self.fn_like_call(idx, item, key, None),
             ItemDetail::Variant { .. } | ItemDetail::Field { .. } => {}
             ItemDetail::Error => {
-                let line = first_line(item.text(text, Range::new(0, item.range.end - item.range.start)));
+                let line =
+                    first_line(item.text(text, Range::new(0, item.range.end - item.range.start)));
                 self.note(LowerNoteKind::ItemNotRead, at, line);
             }
             ItemDetail::Unhandled { syntax } => {
@@ -4151,7 +4595,12 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
     /// entry and its input's bytes from the entry's first byte (item-relative, rule 71). The
     /// calling text is set when the tables take the call (`Tables::add`). `None`: `input` is no
     /// slice of the text, which `expansion_origins::write` refuses by name.
-    fn call_in_text(&self, idx: ItemIndex, item: &Item, input: &str) -> Option<crate::expansion_origins::CallInText> {
+    fn call_in_text(
+        &self,
+        idx: ItemIndex,
+        item: &Item,
+        input: &str,
+    ) -> Option<crate::expansion_origins::CallInText> {
         let at = crate::expansion_origins::offset_in(self.text, input)?;
         Some(crate::expansion_origins::CallInText {
             text: None,
@@ -4164,7 +4613,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
     /// Where the tokens of a call's input `input` (a slice of this fragment's text) come from:
     /// a file's text, or the range of the expansion's tokens it was rendered from. A range not
     /// found is kept as the refusal it is, for the expansion to report (rule 3).
-    fn call_tokens(&self, input: &'t str, cut: crate::nested_input::InputCut) -> crate::nested_input::CallTokens<'t> {
+    fn call_tokens(
+        &self,
+        input: &'t str,
+        cut: crate::nested_input::InputCut,
+    ) -> crate::nested_input::CallTokens<'t> {
         use crate::nested_input::CallTokens;
         match self.tokens.get() {
             None => CallTokens::Text,
@@ -4186,13 +4639,25 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             return;
         };
         let path_text = item.text(text, path);
-        let Some(parsed) = parse_path_marked_with(path_text, self.krate, &|s| self.mark_of(s), true) else {
+        let Some(parsed) =
+            parse_path_marked_with(path_text, self.krate, &|s| self.mark_of(s), true)
+        else {
             self.note(LowerNoteKind::MacroCallPathNotRead, at, path_text);
             return;
         };
         let pos = self.next_pos();
-        {  self.out.decls.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::FnLike, pos, item: None, role: CallRole::Call }); }
-        let tokens = self.call_tokens(inside(item.text(text, input)), crate::nested_input::InputCut::Inside);
+        {
+            self.out.decls.calls.push(MacroCallDecl {
+                call,
+                path: parsed,
+                kind: CallShape::FnLike,
+                pos,
+                item: None,
+                role: CallRole::Call,
+            });
+        }
+        let tokens =
+            self.call_tokens(inside(item.text(text, input)), crate::nested_input::InputCut::Inside);
         let src = CallSrc {
             tokens,
             module: self.module,
@@ -4232,7 +4697,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         let mut members = Vec::new();
         for (idx, item) in outline.children(parent) {
             let Some(whole) = text.get(item.range.to_usize()) else {
-                self.note(LowerNoteKind::ItemNotRead, item.range.start, "member outside fragment text");
+                self.note(
+                    LowerNoteKind::ItemNotRead,
+                    item.range.start,
+                    "member outside fragment text",
+                );
                 continue;
             };
             let attrs = self.attrs(item);
@@ -4249,15 +4718,42 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                 let at = item.range.start;
                 let call_owner = written_by.unwrap_or(parent_key);
                 let call = self.key(call_owner, "attr", path);
-                let Some(parsed) = parse_path_marked_in(path, self.krate, &|s| self.mark_of(s)) else {
-                    self.note(LowerNoteKind::AttrMacroNotLowered { attr: path }, at, name.unwrap_or("_"));
+                let Some(parsed) = parse_path_marked_in(path, self.krate, &|s| self.mark_of(s))
+                else {
+                    self.note(
+                        LowerNoteKind::AttrMacroNotLowered { attr: path },
+                        at,
+                        name.unwrap_or("_"),
+                    );
                     continue;
                 };
                 let pos = self.next_pos();
-                {  self.out.decls.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+                {
+                    self.out.decls.calls.push(MacroCallDecl {
+                        call,
+                        path: parsed,
+                        kind: CallShape::Attr,
+                        pos,
+                        item: Some(idx.0),
+                        role: CallRole::Call,
+                    });
+                }
                 let place = self.call_in_text(idx, item, whole);
                 let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
-                let src = CallSrc { module: self.module, owner: Some(parent_key), name: path, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on: None };
+                let src = CallSrc {
+                    module: self.module,
+                    owner: Some(parent_key),
+                    name: path,
+                    input: whole,
+                    kind: CallShape::Attr,
+                    loc: self.loc(at),
+                    written: self.written,
+                    depth: self.depth,
+                    place,
+                    tokens,
+                    answered: 0,
+                    on: None,
+                };
                 self.out.calls.push((call, src));
                 continue;
             }
@@ -4267,7 +4763,14 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                 Some(_) | None => parent_key,
             };
             let key = self.key(key_owner, "assoc", name.unwrap_or(""));
-            members.push(Member { key, name, item: idx, detail: item.detail, text: whole, written_by });
+            members.push(Member {
+                key,
+                name,
+                item: idx,
+                detail: item.detail,
+                text: whole,
+                written_by,
+            });
             self.attr_checks(idx, item.range.start, &attrs.checks);
             self.body(item, key, whole, None);
             if is_call {
@@ -4285,7 +4788,14 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
 
     /// An impl's header without its outer attributes: `unsafe impl<T> Tr for S<T> where ..`.
     fn impl_header(&self, item: &Item) -> &'t str {
-        let outer_end = self.outline.attrs(item).iter().filter(|it| !it.inner).map(|it| it.range.end).max().unwrap_or(0);
+        let outer_end = self
+            .outline
+            .attrs(item)
+            .iter()
+            .filter(|it| !it.inner)
+            .map(|it| it.range.end)
+            .max()
+            .unwrap_or(0);
         let start = outer_end.min(item.signature.end);
         item.text(self.text, Range::new(start, item.signature.end)).trim()
     }
@@ -4294,7 +4804,8 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
 /// The inside of a delimited token tree's text: `{ a }` gives ` a `.
 pub fn inside(text: &str) -> &str {
     let t = text.trim();
-    t.strip_prefix('(').and_then(|s| s.strip_suffix(')'))
+    t.strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
         .or_else(|| t.strip_prefix('[').and_then(|s| s.strip_suffix(']')))
         .or_else(|| t.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
         .unwrap_or(t)
@@ -4331,12 +4842,17 @@ pub fn rules_shapes(body: &str, edition: Edition) -> MacroShapes {
         shapes = Some(shapes.map_or(MacroShapes::of(shape), |s| s.with(shape)));
         while let Some(token) = tokens.get(at) {
             match token.kind {
-                TokenKind::Open(_) => at = stream.close_of(at).map_or(tokens.len(), |close| close + 1),
+                TokenKind::Open(_) => {
+                    at = stream.close_of(at).map_or(tokens.len(), |close| close + 1)
+                }
                 TokenKind::Punct { char: ';', .. } => {
                     at += 1;
                     break;
                 }
-                TokenKind::Punct { .. } | TokenKind::Ident { .. } | TokenKind::Literal { .. } | TokenKind::Close(_) => at += 1,
+                TokenKind::Punct { .. }
+                | TokenKind::Ident { .. }
+                | TokenKind::Literal { .. }
+                | TokenKind::Close(_) => at += 1,
             }
         }
     }
@@ -4395,17 +4911,31 @@ pub struct RootInput<'r, 't> {
 #[derive(Clone, Debug)]
 pub enum RootNote<'t> {
     /// `#[prelude_import]` of a path that is not a path of modules from the root.
-    PreludeNotModules { at: Loc, segments: Vec<&'t str> },
+    PreludeNotModules {
+        at: Loc,
+        segments: Vec<&'t str>,
+    },
     /// `#[prelude_import]` of `::path`: another crate's.
-    PreludeOfAnotherCrate { at: Loc, segments: Vec<&'t str> },
+    PreludeOfAnotherCrate {
+        at: Loc,
+        segments: Vec<&'t str>,
+    },
     /// The graph names a standard prelude its crate does not have.
-    StdPreludeNotFound { why: &'t str },
+    StdPreludeNotFound {
+        why: &'t str,
+    },
     /// No core or std crate in the graph.
     NoStdPrelude,
-    ExternCrateNotInGraph { name: &'t str },
-    MacroUseNotInGraph { name: &'t str },
+    ExternCrateNotInGraph {
+        name: &'t str,
+    },
+    MacroUseNotInGraph {
+        name: &'t str,
+    },
     /// A `#[macro_export]` name exported twice: the first kept.
-    MacroExportedTwice { name: &'t str },
+    MacroExportedTwice {
+        name: &'t str,
+    },
 }
 
 impl fmt::Display for RootNote<'_> {
@@ -4413,12 +4943,18 @@ impl fmt::Display for RootNote<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             RootNote::PreludeNotModules { .. } => "#[prelude_import] path is not a path of modules",
-            RootNote::PreludeOfAnotherCrate { .. } => "#[prelude_import] of another crate (no dependencies in this run)",
+            RootNote::PreludeOfAnotherCrate { .. } => {
+                "#[prelude_import] of another crate (no dependencies in this run)"
+            }
             RootNote::StdPreludeNotFound { .. } => "standard prelude not found in its crate",
             RootNote::NoStdPrelude => "no standard prelude: no core or std crate in the graph",
             RootNote::ExternCrateNotInGraph { .. } => "extern crate of a crate not in the graph",
-            RootNote::MacroUseNotInGraph { .. } => "#[macro_use] extern crate of a crate not in the graph",
-            RootNote::MacroExportedTwice { .. } => "#[macro_export] name exported twice (first kept)",
+            RootNote::MacroUseNotInGraph { .. } => {
+                "#[macro_use] extern crate of a crate not in the graph"
+            }
+            RootNote::MacroExportedTwice { .. } => {
+                "#[macro_export] name exported twice (first kept)"
+            }
         })
     }
 }
@@ -4442,7 +4978,11 @@ pub fn crate_root<'t>(
                 if *segment == "self" || *segment == "crate" {
                     continue;
                 }
-                match tree.modules.iter().position(|m| m.parent == Some(at) && m.name == Some(*segment)) {
+                match tree
+                    .modules
+                    .iter()
+                    .position(|m| m.parent == Some(at) && m.name == Some(*segment))
+                {
                     Some(next) => at = next,
                     None => {
                         found = false;
@@ -4453,12 +4993,18 @@ pub fn crate_root<'t>(
             if let Some(module) = tree.modules.get(at).filter(|_| found) {
                 Some(module.key)
             } else {
-                notes.push(RootNote::PreludeNotModules { at: *loc, segments: <[_]>::to_vec(segments) });
+                notes.push(RootNote::PreludeNotModules {
+                    at: *loc,
+                    segments: <[_]>::to_vec(segments),
+                });
                 None
             }
         }
         Some(PreludeImport { abs: true, segments, loc }) => {
-            notes.push(RootNote::PreludeOfAnotherCrate { at: *loc, segments: <[_]>::to_vec(segments) });
+            notes.push(RootNote::PreludeOfAnotherCrate {
+                at: *loc,
+                segments: <[_]>::to_vec(segments),
+            });
             None
         }
         None => match plan.prelude {
@@ -4483,7 +5029,10 @@ pub fn crate_root<'t>(
         no_std: attrs.no_std,
         no_core: attrs.no_core,
         arbitrary_ints: attrs.arbitrary_ints || input.default_arbitrary_ints,
-        recursion_limit: attrs.recursion_limit.and_then(Result::ok).unwrap_or(u32::from(crate::RECURSION_LIMIT)),
+        recursion_limit: attrs
+            .recursion_limit
+            .and_then(Result::ok)
+            .unwrap_or(u32::from(crate::RECURSION_LIMIT)),
         prelude,
     };
     {
@@ -4505,7 +5054,9 @@ pub fn crate_root<'t>(
         for e in input.extern_crates {
             let target = match e.target {
                 ExternTarget::SelfCrate => Some(root),
-                ExternTarget::Dep(name) => plan.deps.iter().find(|d| d.name == name).map(|d| d.root),
+                ExternTarget::Dep(name) => {
+                    plan.deps.iter().find(|d| d.name == name).map(|d| d.root)
+                }
             };
             let bound = match e.rename {
                 Rename::To(name) => Some(name),
@@ -4547,7 +5098,9 @@ pub fn crate_root<'t>(
             }
         }
         {
-            let mut seen = Set::<&'t str, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+            let mut seen = Set::<&'t str, foldhash::fast::FixedState>::with_hasher(
+                foldhash::fast::FixedState::with_seed(0),
+            );
             for &(name, def, shapes) in input.macro_exports {
                 if seen.insert(name) {
                     cr.macro_exports.push((name, def, shapes));
@@ -4596,8 +5149,12 @@ mod tests {
             fn find(&self, path: &str) -> Option<u32> {
                 (path == "/src/lib.rs").then_some(0)
             }
-            fn text(&self, _file: u32) -> &'static str { TEXT }
-            fn outline(&self, _file: u32) -> &super::Outline { &self.0 }
+            fn text(&self, _file: u32) -> &'static str {
+                TEXT
+            }
+            fn outline(&self, _file: u32) -> &super::Outline {
+                &self.0
+            }
         }
         let bump = crate::tests::retained();
         let edition = super::Edition::E2021;
@@ -4613,7 +5170,11 @@ mod tests {
     fn attribute_paths_ignore_trivia_and_preserve_source_spelling() {
         let cfg = Cfg::from_atoms(&[]);
         let mut stack = alloc::vec::Vec::new();
-        for path in ["core::prelude::v1::test", "core/**/::prelude::v1::test", "core/* :: */::prelude::v1::test"] {
+        for path in [
+            "core::prelude::v1::test",
+            "core/**/::prelude::v1::test",
+            "core/* :: */::prelude::v1::test",
+        ] {
             assert_eq!(super::head(path), path);
             assert_eq!(super::prelude_attr(path), "test");
             let mut attrs = super::Attrs::new();
@@ -4632,8 +5193,12 @@ mod tests {
     #[test]
     fn unicode_identifiers_and_pattern_whitespace_are_token_boundaries() {
         for path in [
-            "prelude_importé::marker", "no_coreé::marker", "no_std\u{200e}::μ", "no_implicit_prelude/**/::x",
-            "core::prelude::v1::no_core", "std::prelude::rust_2021::prelude_import",
+            "prelude_importé::marker",
+            "no_coreé::marker",
+            "no_std\u{200e}::μ",
+            "no_implicit_prelude/**/::x",
+            "core::prelude::v1::no_core",
+            "std::prelude::rust_2021::prelude_import",
         ] {
             assert_eq!(super::prelude_attr(super::head(path)), path);
         }
@@ -4642,17 +5207,27 @@ mod tests {
         assert_eq!(cfg.eval("all\u{85}(β\u{b},é=\u{2029}r\"x\")"), Some(true));
         assert_eq!(cfg.eval("r#true"), Some(false));
         let leaves = use_leaves("a\u{2028}::T");
-        assert!(leaves.as_ref().is_some_and(|items| matches!(items.as_slice(), [leaf] if leaf.segments.as_slice() == ["a", "T"])));
+        assert!(leaves.as_ref().is_some_and(
+            |items| matches!(items.as_slice(), [leaf] if leaf.segments.as_slice() == ["a", "T"])
+        ));
         let glob = use_leaves("a::\u{c}*");
-        assert!(glob.as_ref().is_some_and(|items| matches!(items.as_slice(), [leaf] if leaf.segments.as_slice() == ["a"])));
+        assert!(glob.as_ref().is_some_and(
+            |items| matches!(items.as_slice(), [leaf] if leaf.segments.as_slice() == ["a"])
+        ));
     }
 
     #[test]
     fn parent_steps_are_never_discarded() {
         let krate = super::CrateItemKey(super::ContentId([1; 32]));
         let supers = ["super"; 256];
-        assert_eq!(super::to_path_head(false, &["self", "super", "X"], None, krate), (super::PathKind::Super(1), 2));
-        assert_eq!(super::to_path_head(false, &["self", "X"], None, krate), (super::PathKind::SelfMod, 1));
+        assert_eq!(
+            super::to_path_head(false, &["self", "super", "X"], None, krate),
+            (super::PathKind::Super(1), 2)
+        );
+        assert_eq!(
+            super::to_path_head(false, &["self", "X"], None, krate),
+            (super::PathKind::SelfMod, 1)
+        );
         let (kind, taken) = super::to_path_head(false, &supers, None, krate);
         assert_eq!(kind, super::PathKind::Super(255));
         assert_eq!(&supers[taken..], &["super"]);
@@ -4663,7 +5238,10 @@ mod tests {
         path.push_str("X");
         let limit = &path["super::".len()..];
         assert!(use_leaves(limit).is_some());
-        assert_eq!(super::parse_path(limit, krate).map(|path| path.kind), Some(super::PathKind::Super(255)));
+        assert_eq!(
+            super::parse_path(limit, krate).map(|path| path.kind),
+            Some(super::PathKind::Super(255))
+        );
         assert!(use_leaves(&path).is_none());
         assert!(super::parse_path(&path, krate).is_none());
         let mut prefixed = alloc::string::String::new();
@@ -4720,8 +5298,10 @@ mod tests {
     #[test]
     fn cfg_normalizes_identifier_keys_but_preserves_literal_values() {
         let composed = Cfg::from_atoms(&[("é", None), ("é", Some("é")), ("z", None)]);
-        let decomposed = Cfg::from_atoms(&[("e\u{301}", None), ("e\u{301}", Some("é")), ("z", None)]);
-        let both = Cfg::from_atoms(&[("é", None), ("e\u{301}", None), ("é", Some("é")), ("z", None)]);
+        let decomposed =
+            Cfg::from_atoms(&[("e\u{301}", None), ("e\u{301}", Some("é")), ("z", None)]);
+        let both =
+            Cfg::from_atoms(&[("é", None), ("e\u{301}", None), ("é", Some("é")), ("z", None)]);
         let cloned = Cfg::from_atoms(&[("e\u{301}", Some("e\u{301}"))]).clone();
         assert_eq!(cloned.atoms(), [("é", Some("e\u{301}"))]);
         for cfg in [&composed, &decomposed, &both] {
@@ -4739,7 +5319,8 @@ mod tests {
     fn cfg_unicode_lookups() {
         let long = "é".repeat(300);
         let query = "e\u{301}".repeat(300);
-        let atoms = [("K", None), ("target_café", Some("yes")), ("target_os", None), (long.as_str(), None)];
+        let atoms =
+            [("K", None), ("target_café", Some("yes")), ("target_os", None), (long.as_str(), None)];
         let cfg = Cfg::from_atoms(&atoms);
         assert_eq!(cfg.eval("target(cafe\u{301} = \"yes\")"), Some(true));
         assert_eq!(cfg.eval("target(cafe\u{301} = \"no\")"), Some(false));
@@ -4751,7 +5332,12 @@ mod tests {
 
     #[test]
     fn cfg_compares_decoded_string_values() {
-        let atoms = [("feature", None), ("feature", Some("fo")), ("feature", Some("foo")), ("feature", Some("food"))];
+        let atoms = [
+            ("feature", None),
+            ("feature", Some("fo")),
+            ("feature", Some("foo")),
+            ("feature", Some("food")),
+        ];
         let cfg = Cfg::from_atoms(&atoms);
         assert_eq!(cfg.eval(r#"feature = "\x66oo""#), Some(true));
         assert_eq!(cfg.eval(r#"feature = r"foo""#), Some(true));

@@ -4,9 +4,9 @@
 //! the stack entries carry. The stack itself is the engine's frames (eval.rs).
 
 use alloc::vec::Vec;
+use alloc::vec::Vec as CapVec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use alloc::vec::Vec as CapVec;
 
 use crate::canon::RespId;
 use crate::error::SolveError;
@@ -38,7 +38,8 @@ impl PathKind {
         }
     }
 
-    pub const ALL: [PathKind; 4] = [PathKind::Inductive, PathKind::Unknown, PathKind::Coinductive, PathKind::ForcedAmbiguity];
+    pub const ALL: [PathKind; 4] =
+        [PathKind::Inductive, PathKind::Unknown, PathKind::Coinductive, PathKind::ForcedAmbiguity];
 }
 
 /// How many times a cycle head is rerun before its result is overflow
@@ -266,7 +267,9 @@ impl Inputs {
             if self.words_of(at) == w {
                 return Ok(at);
             }
-            at = *self.next.get(crate::index(at))
+            at = *self
+                .next
+                .get(crate::index(at))
                 .ok_or(SolveError::Malformed(crate::error::Malformed::Canonical { at }))?;
         }
         let id = crate::error::row(self.rows.len())?;
@@ -306,7 +309,9 @@ impl Inputs {
             if e.nested.1 == u32::MAX {
                 return stack_empty;
             }
-            self.nested_of(e).is_some_and(|ids| ids.iter().all(|&n| self.on_stack.get(crate::index(n)) == Some(&NONE)))
+            self.nested_of(e).is_some_and(|ids| {
+                ids.iter().all(|&n| self.on_stack.get(crate::index(n)) == Some(&NONE))
+            })
         };
         // depth counts available frames including this one. required_depth counts
         // edges, so even a leaf (zero edges) needs one available frame.
@@ -338,9 +343,10 @@ impl Inputs {
         big: bool,
         reads: &[u32],
     ) -> Result<Entry, SolveError> {
-        let (Some(epoch), Some(success)) =
-            (self.answer_epoch.get_mut(crate::index(input)), self.success.get_mut(crate::index(input)))
-        else {
+        let (Some(epoch), Some(success)) = (
+            self.answer_epoch.get_mut(crate::index(input)),
+            self.success.get_mut(crate::index(input)),
+        ) else {
             return Err(SolveError::Malformed(crate::error::Malformed::Canonical { at: input }));
         };
         // Validate the indexed slot before growing either pool.
@@ -351,7 +357,9 @@ impl Inputs {
         }
         let target = if overflow {
             if let Some(&at) = self.overflow_index.get(&(input, depth)) {
-                let slot = self.overflow.get_mut(crate::index(at))
+                let slot = self
+                    .overflow
+                    .get_mut(crate::index(at))
                     .filter(|row| (row.input, row.depth) == (input, depth))
                     .ok_or(SolveError::Malformed(crate::error::Malformed::Canonical { at }))?;
                 Target::Replace(slot)
@@ -384,7 +392,13 @@ impl Inputs {
             }
             self.reads_pool.extend_from_slice(reads);
         }
-        let entry = Entry { ans, required_depth, nested: nested_range, reads: (rs, reads_end - rs), overflow };
+        let entry = Entry {
+            ans,
+            required_depth,
+            nested: nested_range,
+            reads: (rs, reads_end - rs),
+            overflow,
+        };
         match target {
             Target::Success => {
                 *success = Some(entry);
@@ -392,7 +406,9 @@ impl Inputs {
             }
             Target::Replace(slot) => slot.entry = entry,
             Target::Append(at) => {
-                {  self.overflow.push(OverflowEntry { input, depth, entry }); }
+                {
+                    self.overflow.push(OverflowEntry { input, depth, entry });
+                }
                 self.overflow_index.insert((input, depth), at);
             }
         }
@@ -400,8 +416,10 @@ impl Inputs {
     }
 
     pub fn reads_of(&self, e: &Entry) -> &[u32] {
-        self.reads_pool.get(crate::index(e.reads.0)..)
-            .and_then(|tail| tail.get(..crate::index(e.reads.1))).unwrap_or(&[])
+        self.reads_pool
+            .get(crate::index(e.reads.0)..)
+            .and_then(|tail| tail.get(..crate::index(e.reads.1)))
+            .unwrap_or(&[])
     }
 
     /// The canonical input identities survive a change of fact snapshot. Their answers and
@@ -561,7 +579,8 @@ impl Inputs {
         self.prov_max_highest = 0;
         // Prepend in reverse order to restore each input's FIFO chain.
         let Ok(len) = u32::try_from(self.prov.len()) else { return };
-        for ((idx, p), next) in (0..len).zip(self.prov.iter()).zip(self.prov_next.iter_mut()).rev() {
+        for ((idx, p), next) in (0..len).zip(self.prov.iter()).zip(self.prov_next.iter_mut()).rev()
+        {
             let Some((first, last)) = ends.get_mut(crate::index(p.input)) else { return };
             *next = *first;
             if *last == NONE {
@@ -589,9 +608,14 @@ impl Inputs {
         if scope >= MAX_DEPTH {
             return;
         }
-        let (Some(value), Some(owner)) = (self.seed_val.get_mut(idx), self.seed_scope.get_mut(idx)) else { return };
+        let (Some(value), Some(owner)) = (self.seed_val.get_mut(idx), self.seed_scope.get_mut(idx))
+        else {
+            return;
+        };
         if value.is_none() {
-            {  self.seeded.push(input); }
+            {
+                self.seeded.push(input);
+            }
             *owner = scope;
         } else if scope < *owner {
             *owner = scope;
@@ -609,7 +633,11 @@ impl Inputs {
         self.seed_max = 0;
         self.seeded.retain_mut(|&mut inp| {
             let idx = crate::index(inp);
-            let (Some(scope), Some(value)) = (self.seed_scope.get_mut(idx), self.seed_val.get_mut(idx)) else { return false };
+            let (Some(scope), Some(value)) =
+                (self.seed_scope.get_mut(idx), self.seed_val.get_mut(idx))
+            else {
+                return false;
+            };
             if *scope >= head {
                 *value = None;
                 *scope = NONE;
@@ -687,7 +715,12 @@ mod tests {
         let mut inputs = Inputs::new();
         let input = inputs.intern(&[1])?;
         let p = Prov {
-            input, heads: Heads::default(), highest: 2, path: PathKind::Unknown, ans: None, overflow: false,
+            input,
+            heads: Heads::default(),
+            highest: 2,
+            path: PathKind::Unknown,
+            ans: None,
+            overflow: false,
         };
         inputs.push_at_depth(p, 5, 0);
         inputs.push_at_depth(Prov { highest: 1, ..p }, 4, 2);
@@ -705,7 +738,6 @@ mod tests {
 
     #[test]
     fn provisional_chain_fifo_drop_and_clear() -> Result<(), SolveError> {
-
         let mut inputs = Inputs::new();
         let a = inputs.intern(&[1])?;
         let b = inputs.intern(&[2])?;
@@ -737,7 +769,10 @@ mod tests {
             out
         };
 
-        assert_eq!(chain(&inputs, a).as_slice(), [(1, PathKind::Coinductive), (2, PathKind::ForcedAmbiguity), (3, PathKind::Inductive)]);
+        assert_eq!(
+            chain(&inputs, a).as_slice(),
+            [(1, PathKind::Coinductive), (2, PathKind::ForcedAmbiguity), (3, PathKind::Inductive)]
+        );
         assert_eq!(chain(&inputs, b).as_slice(), [(3, PathKind::Unknown)]);
         assert_eq!(chain(&inputs, c).as_slice(), []);
 
@@ -747,7 +782,10 @@ mod tests {
 
         // Drop highest >= 3: b disappears, a keeps (1, 2) in FIFO order.
         inputs.drop_provisional(3);
-        assert_eq!(chain(&inputs, a).as_slice(), [(1, PathKind::Coinductive), (2, PathKind::ForcedAmbiguity)]);
+        assert_eq!(
+            chain(&inputs, a).as_slice(),
+            [(1, PathKind::Coinductive), (2, PathKind::ForcedAmbiguity)]
+        );
         assert_eq!(chain(&inputs, b).as_slice(), []);
 
         // Clear unlinks everything cleanly.
@@ -760,7 +798,6 @@ mod tests {
 
     #[test]
     fn provisional_rebase_updates_heads_and_path() -> Result<(), SolveError> {
-
         let mut inputs = Inputs::new();
         let a = inputs.intern(&[10])?;
         let b = inputs.intern(&[20])?;

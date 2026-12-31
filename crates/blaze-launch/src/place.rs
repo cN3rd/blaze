@@ -145,7 +145,8 @@ fn intern(
     let invalid_slot = PlaceError { at: None, what: "invalid pool hash table", value: entry.at };
     let next = entries.len();
     if next <= TINY {
-        if let Some(i) = entries.iter().position(|e| (e.through, e.to) == (entry.through, entry.to)) {
+        if let Some(i) = entries.iter().position(|e| (e.through, e.to) == (entry.through, entry.to))
+        {
             return Ok(i);
         }
         if next < TINY {
@@ -190,14 +191,14 @@ pub fn pool(record: &Record<'_>) -> Result<Pool, PlaceError> {
         return Err(PlaceError { at: None, what: "a static's record placed as code", value: 0 });
     }
     if record.size != crate::wide(record.bytes.len()) {
-        return Err(PlaceError { at: None, what: "code size differs from its bytes", value: record.size });
+        return Err(PlaceError {
+            at: None,
+            what: "code size differs from its bytes",
+            value: record.size,
+        });
     }
     let len = padded_code_len(record)?;
-    let mut pool = Pool {
-        entries: Vec::new(),
-        indices: Vec::new(),
-        len,
-    };
+    let mut pool = Pool { entries: Vec::new(), indices: Vec::new(), len };
     {
         // Read each place once. The temporary tables expire before the pool moves.
         let mut functions = Vec::with_capacity(record.places.len());
@@ -210,7 +211,11 @@ pub fn pool(record: &Record<'_>) -> Result<Pool, PlaceError> {
                     refuse(&fixup, "against a place absent from the record", u64::from(place))
                 })?,
                 To::Data(datum) if crate::index(datum) >= record.data.len() => {
-                    return Err(refuse(&fixup, "against a datum absent from the record", u64::from(datum)));
+                    return Err(refuse(
+                        &fixup,
+                        "against a datum absent from the record",
+                        u64::from(datum),
+                    ));
                 }
                 To::Data(_) | To::Own => false,
             };
@@ -331,7 +336,9 @@ fn address(
                 "takes the address of a thread-local, which only its descriptor gives",
                 u64::from(place),
             )),
-            None => Err(refuse(fixup, "against a place the bind gave nothing for", u64::from(place))),
+            None => {
+                Err(refuse(fixup, "against a place the bind gave nothing for", u64::from(place)))
+            }
         },
     }
 }
@@ -365,13 +372,21 @@ pub fn place<O: Bytes>(
     out: &mut O,
 ) -> Result<(), PlaceError> {
     if record.what != What::Code || record.size != crate::wide(record.bytes.len()) {
-        return Err(PlaceError { at: None, what: "expected a complete code record", value: record.size });
+        return Err(PlaceError {
+            at: None,
+            what: "expected a complete code record",
+            value: record.size,
+        });
     }
     let code_end = padded_code_len(record)?;
     let pool_start = pool.entries.first().map_or(pool.len, |entry| entry.at);
     let pool_end = pool.entries.last().map_or(code_end, |entry| entry.at + entry.width());
     if pool_start != code_end || pool_end != pool.len {
-        return Err(PlaceError { at: None, what: "pool layout differs from the body", value: pool.len });
+        return Err(PlaceError {
+            at: None,
+            what: "pool layout differs from the body",
+            value: pool.len,
+        });
     }
     if bounds.len() != record.places.len() {
         let what = "the record's places and what the bind gave for them differ in number";
@@ -384,7 +399,11 @@ pub fn place<O: Bytes>(
     let size = match usize::try_from(pool.len) {
         Ok(len) if isize::try_from(len).is_ok() && at.checked_add(pool.len).is_some() => len,
         Ok(_) | Err(_) => {
-            return Err(PlaceError { at: None, what: "body past the address space", value: pool.len });
+            return Err(PlaceError {
+                at: None,
+                what: "body past the address space",
+                value: pool.len,
+            });
         }
     };
     out.clear();
@@ -410,7 +429,9 @@ pub fn place<O: Bytes>(
                     Ok(())
                 };
                 match through {
-                    Through::Direct => return Err(refuse(&fixup, "unexpected pool entry", entry.at)),
+                    Through::Direct => {
+                        return Err(refuse(&fixup, "unexpected pool entry", entry.at));
+                    }
                     Through::Got => put(address(&fixup, fixup.to, at, bounds, data)?)?,
                     Through::Tlv | Through::TlsDesc => {
                         let (thunk, arg) = thread_local(&fixup, bounds)?;
@@ -439,7 +460,8 @@ pub fn place<O: Bytes>(
         if u64::from(fixup.at) + fixup.kind.width() > crate::wide(record.bytes.len()) {
             return Err(refuse(&fixup, "past the end of the code", record.size));
         }
-        let field = bytes.get_mut(crate::index(fixup.at)..)
+        let field = bytes
+            .get_mut(crate::index(fixup.at)..)
             .ok_or_else(|| refuse(&fixup, "past the end of the code", record.size))?;
         let value = target.wrapping_add_signed(fixup.addend);
         patch(record.arch, &fixup, field, value, at + u64::from(fixup.at))?;
@@ -470,14 +492,22 @@ pub fn place_datum<O: Bytes>(
 /// Check the initializer before reserving storage for the static.
 pub(crate) fn validate_static(record: &Record<'_>) -> Result<(), PlaceError> {
     if record.what == What::Code {
-        return Err(PlaceError { at: None, what: "a function's record placed as a static", value: 0 });
+        return Err(PlaceError {
+            at: None,
+            what: "a function's record placed as a static",
+            value: 0,
+        });
     }
     if record.bytes.is_empty() {
         if let Some(fixup) = record.fixups.iter().next() {
             return Err(refuse(&fixup, "a zero-filled static cannot have fixups", record.size));
         }
     } else if crate::wide(record.bytes.len()) != record.size {
-        return Err(PlaceError { at: None, what: "static size differs from its bytes", value: record.size });
+        return Err(PlaceError {
+            at: None,
+            what: "static size differs from its bytes",
+            value: record.size,
+        });
     }
     Ok(())
 }
@@ -498,7 +528,11 @@ pub fn place_static<O: Bytes>(
     let size = match usize::try_from(record.size) {
         Ok(len) if isize::try_from(len).is_ok() => len,
         Ok(_) | Err(_) => {
-            return Err(PlaceError { at: None, what: "a static past the address space", value: record.size });
+            return Err(PlaceError {
+                at: None,
+                what: "a static past the address space",
+                value: record.size,
+            });
         }
     };
     out.clear();
@@ -515,10 +549,16 @@ fn absolute(
 ) -> Result<(), PlaceError> {
     for fixup in fixups {
         if fixup.kind != Kind::Abs64 || fixup.to == To::Own {
-            return Err(refuse(&fixup, "in data, and not the absolute address of a place or a datum", 0));
+            return Err(refuse(
+                &fixup,
+                "in data, and not the absolute address of a place or a datum",
+                0,
+            ));
         }
         let value = address(&fixup, fixup.to, 0, bounds, data)?.wrapping_add_signed(fixup.addend);
-        let Some(field) = bytes.get_mut(crate::index(fixup.at)..).and_then(|tail| tail.get_mut(..8)) else {
+        let Some(field) =
+            bytes.get_mut(crate::index(fixup.at)..).and_then(|tail| tail.get_mut(..8))
+        else {
             return Err(refuse(&fixup, "past the end of the bytes", 0));
         };
         field.copy_from_slice(&value.to_le_bytes());
@@ -537,7 +577,13 @@ fn read32(field: &[u8]) -> u32 {
 /// Writes one fixup's field: `value` is the address it names with the addend added, `p` the
 /// field's own address. `field` begins at the field and has its width at least
 /// (`Record::decode` checked it).
-fn patch(arch: Arch, fixup: &Fixup, field: &mut [u8], value: u64, p: u64) -> Result<(), PlaceError> {
+fn patch(
+    arch: Arch,
+    fixup: &Fixup,
+    field: &mut [u8],
+    value: u64,
+    p: u64,
+) -> Result<(), PlaceError> {
     let relative = i64::from_le_bytes(value.wrapping_sub(p).to_le_bytes());
     let x86 = arch == Arch::X86_64;
     let short = refuse(fixup, "incomplete fixup field", crate::wide(field.len()));
@@ -565,7 +611,9 @@ fn patch(arch: Arch, fixup: &Fixup, field: &mut [u8], value: u64, p: u64) -> Res
             }
             let pages = read32(&pages.to_le_bytes()) & 0x1f_ffff;
             let cleared = word & !((3 << 29) | (0x7_ffff << 5));
-            field.copy_from_slice(&(cleared | ((pages & 3) << 29) | ((pages >> 2) << 5)).to_le_bytes());
+            field.copy_from_slice(
+                &(cleared | ((pages & 3) << 29) | ((pages >> 2) << 5)).to_le_bytes(),
+            );
         }
         Kind::PageOffset12
         | Kind::GotPageOffset12
@@ -589,14 +637,25 @@ fn patch(arch: Arch, fixup: &Fixup, field: &mut [u8], value: u64, p: u64) -> Res
                 let what = "a load whose target is not aligned to the size it loads";
                 return Err(refuse(fixup, what, value));
             }
-            field.copy_from_slice(&((word & !(0xfff << 10)) | ((low >> shift) << 10)).to_le_bytes());
+            field
+                .copy_from_slice(&((word & !(0xfff << 10)) | ((low >> shift) << 10)).to_le_bytes());
         }
         // The call's marker: nothing is written.
         Kind::TlsDescCall if !x86 => {}
-        Kind::PcRel32 | Kind::GotPcRel32 | Kind::TlvRel32 | Kind::Call26
-        | Kind::AdrpPage21 | Kind::GotPage21 | Kind::TlvPage21 | Kind::TlsDescPage21
-        | Kind::PageOffset12 | Kind::GotPageOffset12 | Kind::TlvPageOffset12
-        | Kind::TlsDescLd64Lo12 | Kind::TlsDescAddLo12 | Kind::TlsDescCall => {
+        Kind::PcRel32
+        | Kind::GotPcRel32
+        | Kind::TlvRel32
+        | Kind::Call26
+        | Kind::AdrpPage21
+        | Kind::GotPage21
+        | Kind::TlvPage21
+        | Kind::TlsDescPage21
+        | Kind::PageOffset12
+        | Kind::GotPageOffset12
+        | Kind::TlvPageOffset12
+        | Kind::TlsDescLd64Lo12
+        | Kind::TlsDescAddLo12
+        | Kind::TlsDescCall => {
             let what = "a kind the record's instruction set does not have";
             return Err(refuse(fixup, what, fixup.kind.tag()));
         }
@@ -677,7 +736,10 @@ mod tests {
         place(&record, &layout, 0x8000, &bounds, &[], &mut out).expect("placement");
         for i in 0..N {
             let cell = bytes.len() + i * 8;
-            assert_eq!(layout.entries[i].to, To::Place(u32::try_from(target(i)).expect("small index")));
+            assert_eq!(
+                layout.entries[i].to,
+                To::Place(u32::try_from(target(i)).expect("small index"))
+            );
             assert_eq!(layout.entries[i].at, crate::wide(cell));
             assert_eq!(out[cell..cell + 8], (0x1000 + crate::wide(target(i))).to_le_bytes());
             for ordinal in [i, 2 * N - 1 - i] {

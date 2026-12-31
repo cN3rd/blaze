@@ -26,8 +26,8 @@ use crate::test_assert::Must;
 use std::collections::HashMap;
 
 use blaze_emit::{Isa, Os};
-use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::Hasher;
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
 use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
@@ -192,7 +192,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -200,18 +204,23 @@ impl Load<'static> for Kept {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // The fixture keeps the origins in the joined form: its two parts, cut where the column
         // starts (empty: the text keeps none). None kept for the call: none served.
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
 
-fn made_origins(call: LibKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(
+    call: LibKey,
+    origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>,
+) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -232,20 +241,53 @@ fn fixture(text: &str) -> Fixture {
     let files = [(String::from(ROOT), String::from(text))];
     alloc();
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
-    let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "ladder",
+        dir: DIR,
+        root: ROOT,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-        kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
-        kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+        kept.names.push(aligned(
+            &names_record::encode(c)
+                .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode_with(c, &names)
+                .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.files
+            .push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
+        kept.expansions.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                .collect(),
+        );
+        kept.origins.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| {
+                    e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                })
+                .collect(),
+        );
     }
     Fixture { kept, keys, crate_names }
 }
@@ -253,10 +295,19 @@ fn fixture(text: &str) -> Fixture {
 /// A FRESH reader of `f`'s records, as one `blaze run` process makes it.
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     alloc();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        f.keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -268,9 +319,15 @@ fn logged(records: &Records<'_>) -> Vec<String> {
 fn fn_named(f: &Fixture, name: &str) -> ItemKey {
     let records = reader(f).records;
     let mut found = None;
-    assert!(records.each_item(0, &mut |key, _| if found.is_none() && records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some(name) {
-        found = Some(checker_of(key));
-    }), "the program's items record lists its items");
+    assert!(
+        records.each_item(0, &mut |key, _| if found.is_none()
+            && records.kind_of_item(key) == Some(ItemKind::Function)
+            && records.name_of(key) == Some(name)
+        {
+            found = Some(checker_of(key));
+        }),
+        "the program's items record lists its items"
+    );
     found.unwrap_or_else(|| panic!("no fn named `{name}`: {:?}", logged(records)))
 }
 
@@ -281,7 +338,10 @@ struct EveryItem;
 
 impl BodyIds for EveryItem {
     fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-        Some(BodyId { key: Hasher::new("d106 callables every item").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+        Some(BodyId {
+            key: Hasher::new("d106 callables every item").part(&item.0.to_le_bytes()[..]).finish(),
+            reads: &READS,
+        })
     }
 
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
@@ -300,13 +360,20 @@ fn walk_text(text: &str) -> Result<String, String> {
     let main = fn_named(&f, "main");
     let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader(&f), Some(main), &builder());
-    walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker).map(|(_, counts)| counts.to_string()).map_err(|e| e.to_string())
+    walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut maker)
+        .map(|(_, counts)| counts.to_string())
+        .map_err(|e| e.to_string())
 }
 
 /// `text` built by the new front end and run whole: its status, or the refusal's text.
 fn run_whole(text: &str) -> Result<u8, String> {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
     blaze_ladder::run::run(&files, "src/main.rs", None, new).map_err(|e| e.to_string())
 }
 
@@ -314,7 +381,8 @@ fn run_whole(text: &str) -> Result<u8, String> {
 /// path), then run whole to `want`. Prints "d106 callables <name>: walk <counts>; status <n>".
 fn row(name: &str, tail: &str, want: u8) {
     let text = program(tail);
-    let counts = walk_text(&text).unwrap_or_else(|e| panic!("{name}: the walk over names records refused: {e}"));
+    let counts = walk_text(&text)
+        .unwrap_or_else(|e| panic!("{name}: the walk over names records refused: {e}"));
     let status = run_whole(&text).unwrap_or_else(|e| panic!("{name}: the whole run refused: {e}"));
     println!("d106 callables {name}: walk {counts}; status {status}");
     assert_eq!(status, want, "{name}: the status computed through the call");
@@ -688,7 +756,13 @@ impl BodyIds for Rekeyed {
             let every: &'static EveryItem = &EveryItem;
             return every.body_check(item);
         }
-        Some(BodyId { key: Hasher::new("d106 callables every item").part(&item.0.to_le_bytes()[..]).part(b"edited").finish(), reads: &READS })
+        Some(BodyId {
+            key: Hasher::new("d106 callables every item")
+                .part(&item.0.to_le_bytes()[..])
+                .part(b"edited")
+                .finish(),
+            reads: &READS,
+        })
     }
 
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
@@ -720,11 +794,30 @@ fn row_with_caller_found(name: &str, tail: &str, generic: &str, want: u8) {
     let main = fn_named(&f, "main");
     let callee = fn_named(&f, generic);
     let mut store = MemoryStore::new();
-    let (_, first) = walk_records(main, &EveryItem, &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder()))
-        .unwrap_or_else(|e| panic!("{name}: the control (main checked in this process) refused: {e}"));
-    let (_, second) = walk_records(main, &Rekeyed(callee), &mut store, &builder(), &producer(), &mut Maker::new(reader(&f), Some(main), &builder()))
-        .unwrap_or_else(|e| panic!("{name}: the walk with main's record found and `{generic}` made refused: {e}"));
-    assert_eq!(second.made, 1, "{name}: only `{generic}`'s instance is made the second time: {second}");
+    let (_, first) = walk_records(
+        main,
+        &EveryItem,
+        &mut store,
+        &builder(),
+        &producer(),
+        &mut Maker::new(reader(&f), Some(main), &builder()),
+    )
+    .unwrap_or_else(|e| panic!("{name}: the control (main checked in this process) refused: {e}"));
+    let (_, second) = walk_records(
+        main,
+        &Rekeyed(callee),
+        &mut store,
+        &builder(),
+        &producer(),
+        &mut Maker::new(reader(&f), Some(main), &builder()),
+    )
+    .unwrap_or_else(|e| {
+        panic!("{name}: the walk with main's record found and `{generic}` made refused: {e}")
+    });
+    assert_eq!(
+        second.made, 1,
+        "{name}: only `{generic}`'s instance is made the second time: {second}"
+    );
     assert!(second.found >= 1, "{name}: main's record is found the second time: {second}");
     let status = run_whole(&text).unwrap_or_else(|e| panic!("{name}: the whole run refused: {e}"));
     println!("d106 callables {name}: first {first}; caller found {second}; status {status}");
@@ -1199,7 +1292,8 @@ fn int_in_range_impl<T: Int, B: Bytes>(start: T, end: T, mut bytes: B) -> T {{
 }}"
         )
     };
-    let second = if cut == Cut::SecondPrimitive { "10" } else { "u.int_in_range(8usize, 20usize) as i32" };
+    let second =
+        if cut == Cut::SecondPrimitive { "10" } else { "u.int_in_range(8usize, 20usize) as i32" };
     format!(
         "
 impl Copy for u64 {{}}
@@ -1332,7 +1426,11 @@ fn arbitrary_cut_all_projection_use() {
 /// Row 11: nothing asked at the projection and no bound on it.
 #[test]
 fn arbitrary_cut_all_projection_use_and_bound() {
-    row("arbitrary cut: projection use and bound", &arbitrary_cut(Cut::AllProjectionUseAndBound), 42);
+    row(
+        "arbitrary cut: projection use and bound",
+        &arbitrary_cut(Cut::AllProjectionUseAndBound),
+        42,
+    );
 }
 
 // (g) `Clone::clone` at a FN POINTER or a FN ITEM: the language's impl, no impl item (tempo

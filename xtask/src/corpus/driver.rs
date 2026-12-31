@@ -14,8 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::util::json;
 use crate::util::input::{Fields, InputError};
+use crate::util::json;
 use crate::util::process::run_within;
 
 use super::{
@@ -30,11 +30,12 @@ use super::{
     perses::{self, OracleVerdict, ReproHeaderMeta, ShrinkOracle, ShrinkTarget},
     prepare_crate_workspace, push_line,
     ratchet::{self, RatchetReport},
-    rerun, run_one_crate, shell_arg,
+    rerun, run_one_crate,
     scheduler::{
         self, BlastRadiusCluster, CascadeAttribution, CrateScheduleMeta, DepGraph, DirectFailure,
         ShippedSchedulerPolicy, TopoScheduler,
     },
+    shell_arg,
     watchdog::{WatchedEnded, run_crate_watched},
     write_report, write_stderr, write_stdout,
 };
@@ -546,29 +547,29 @@ pub(crate) fn build_ledger_entry(
                 .map(|(code, _)| code.to_owned()),
             message_template: normalized.clone(),
         },
-        Status::Timeout => FailKind::Timeout {
-            slowest_phase: slowest_phase.to_owned(),
-            elapsed_ms,
-        },
+        Status::Timeout => {
+            FailKind::Timeout { slowest_phase: slowest_phase.to_owned(), elapsed_ms }
+        }
     };
-    let mut fail_kind = if let Some(failure) = result.fail_kind.as_ref().or(metrics.failure.as_ref()) {
-        failure.clone()
-    } else if matches!(result.status, Status::Ok | Status::Timeout)
-        || (fuel_exhausted && result.status != Status::FetchErr)
-    {
-        ledger::evaluate_envelope(
-            metrics.loc,
-            elapsed_ms,
-            peak_rss_kb,
-            fuel_exhausted,
-            result.status == Status::Timeout,
-            slowest_phase,
-            args.harness.budgets,
-        )
-        .unwrap_or_else(classify_raw)
-    } else {
-        classify_raw()
-    };
+    let mut fail_kind =
+        if let Some(failure) = result.fail_kind.as_ref().or(metrics.failure.as_ref()) {
+            failure.clone()
+        } else if matches!(result.status, Status::Ok | Status::Timeout)
+            || (fuel_exhausted && result.status != Status::FetchErr)
+        {
+            ledger::evaluate_envelope(
+                metrics.loc,
+                elapsed_ms,
+                peak_rss_kb,
+                fuel_exhausted,
+                result.status == Status::Timeout,
+                slowest_phase,
+                args.harness.budgets,
+            )
+            .unwrap_or_else(classify_raw)
+        } else {
+            classify_raw()
+        };
 
     let target_layer = effective_target_layer(args);
     let kind = match metrics.stage {
@@ -593,29 +594,30 @@ pub(crate) fn build_ledger_entry(
     {
         fail_kind = FailKind::TestFail { message_template: normalized };
     }
-    let first_fail_layer = (fail_kind.is_direct_failure() && result.status != Status::Ok).then(|| {
-        // Preserve the exact failed command even if a test-only source file failed in
-        // the parser. The compiler layer separately records the diagnostic's location.
-        if metrics.completed.is_some() {
-            match metrics.stage {
-                Some(ledger::PromotionStage::L3Test) => return PassLayer::L4TestParity,
-                Some(ledger::PromotionStage::L2Build) => return PassLayer::L3Codegen,
-                Some(ledger::PromotionStage::L1Check) | None => {}
+    let first_fail_layer =
+        (fail_kind.is_direct_failure() && result.status != Status::Ok).then(|| {
+            // Preserve the exact failed command even if a test-only source file failed in
+            // the parser. The compiler layer separately records the diagnostic's location.
+            if metrics.completed.is_some() {
+                match metrics.stage {
+                    Some(ledger::PromotionStage::L3Test) => return PassLayer::L4TestParity,
+                    Some(ledger::PromotionStage::L2Build) => return PassLayer::L3Codegen,
+                    Some(ledger::PromotionStage::L1Check) | None => {}
+                }
             }
-        }
-        let inferred = ledger::infer_fail_layer(
-            kind,
-            result.status,
-            &fail_kind,
-            diagnostics,
-            &result.first_error,
-        );
-        if metrics.stage == Some(ledger::PromotionStage::L1Check) {
-            inferred.min(PassLayer::L2CheckTypeckBorrow)
-        } else {
-            inferred.min(target_layer)
-        }
-    });
+            let inferred = ledger::infer_fail_layer(
+                kind,
+                result.status,
+                &fail_kind,
+                diagnostics,
+                &result.first_error,
+            );
+            if metrics.stage == Some(ledger::PromotionStage::L1Check) {
+                inferred.min(PassLayer::L2CheckTypeckBorrow)
+            } else {
+                inferred.min(target_layer)
+            }
+        });
     let pass_layer = if result.status == Status::Ok {
         metrics.completed.unwrap_or(target_layer)
     } else if kind == super::Kind::Test && metrics.completed.is_none() {
@@ -650,7 +652,9 @@ pub(crate) fn build_ledger_entry(
         compiler_build_id: build_id.to_owned(),
         blaze_binary_digest: String::new(),
         source_rev: result.checkpoint.as_ref().map(|c| c.rev.clone()).filter(|rev| !rev.is_empty()),
-        execution_profile: result.checkpoint.as_ref()
+        execution_profile: result
+            .checkpoint
+            .as_ref()
             .map_or_else(|| execution_profile(args), |c| c.execution_profile.clone()),
         compiler_layer,
         suspected_compiler_crate: ledger::suspected_compiler_crate(
@@ -696,7 +700,11 @@ fn explicit_target_classifies_unmarked_failures_without_promotion() {
     };
     for (layer, stage, compiler) in [
         (PassLayer::L3Codegen, ledger::PromotionStage::L2Build, ledger::CompilerLayer::L3LirOpt),
-        (PassLayer::L4TestParity, ledger::PromotionStage::L3Test, ledger::CompilerLayer::L6TestFail),
+        (
+            PassLayer::L4TestParity,
+            ledger::PromotionStage::L3Test,
+            ledger::CompilerLayer::L6TestFail,
+        ),
     ] {
         args.harness.target_layer = Some(layer);
         for stage in [None, Some(stage)] {
@@ -788,7 +796,8 @@ impl<'a> perses::ReproReplay<'a> {
 fn replay_headers_round_trip_and_restrict_replay_inputs() -> Result<(), String> {
     let replay = perses::ReproReplay { stage: "test", edition: "2018", target: "bin" };
     for prefix in ["//", "#"] {
-        let text = format!("{prefix} minimized repro\n{}\n// stage: check\n", replay.header(prefix));
+        let text =
+            format!("{prefix} minimized repro\n{}\n// stage: check\n", replay.header(prefix));
         assert_eq!(perses::ReproReplay::parse(&text)?, replay);
         let legacy = format!("{}\n{prefix} stage: invalid", replay.header(prefix).trim_end());
         assert_eq!(perses::ReproReplay::parse(&legacy)?, replay);
@@ -856,7 +865,9 @@ pub(crate) fn run_repro_files(
             .map_err(|e| format!("read replay header {}: {e}", abs.display()))?;
         let mut temp_holder = None;
         let run_dir = if standalone {
-            let work = tempfile::Builder::new().prefix("blaze-corpus-repro-").tempdir()
+            let work = tempfile::Builder::new()
+                .prefix("blaze-corpus-repro-")
+                .tempdir()
                 .map_err(|e| format!("create repro temp dir: {e}"))?;
             let src_dir = work.path().join("src");
             std::fs::create_dir_all(&src_dir)
@@ -983,9 +994,8 @@ pub(crate) fn run_dag_iteration(
         Err(e) => super::fail(SCRIPT, &e),
     };
     let target_layer = effective_target_layer(args);
-    let profiles: BTreeMap<_, _> = specs.iter()
-        .map(|spec| (spec.id(), super::Checkpoint::profile(spec, args)))
-        .collect();
+    let profiles: BTreeMap<_, _> =
+        specs.iter().map(|spec| (spec.id(), super::Checkpoint::profile(spec, args))).collect();
     let digest =
         rerun::compute_blaze_binary_digest(&args.blaze).unwrap_or_else(|e| super::fail(SCRIPT, &e));
     // Older flat checkpoints have no digest. Use them for comparison, never
@@ -1032,7 +1042,12 @@ pub(crate) fn run_dag_iteration(
     // require one network request per crate.
     let smart = rerun_all.then(|| {
         rerun::plan_smart_rerun(
-            &crate_ids, ledger.entries(), &digest, &profiles, target_layer, &saved_sizes,
+            &crate_ids,
+            ledger.entries(),
+            &digest,
+            &profiles,
+            target_layer,
+            &saved_sizes,
         )
     });
     if let Some(inner) = &smart
@@ -1473,11 +1488,12 @@ pub(crate) fn run_dag_iteration(
             && cluster.fail_layer == PassLayer::L4TestParity
             && let Some(path) = &cluster.repro_path
         {
-            let (source, _) = read_repro_source(Path::new(path))
-                .unwrap_or_else(|e| super::fail(SCRIPT, &e));
+            let (source, _) =
+                read_repro_source(Path::new(path)).unwrap_or_else(|e| super::fail(SCRIPT, &e));
             perses::ReproReplay::parse(&source)
                 .unwrap_or_else(|e| super::fail(SCRIPT, &format!("read replay header {path}: {e}")))
-                .target == "lib"
+                .target
+                == "lib"
         } else {
             false
         };
@@ -1496,11 +1512,7 @@ pub(crate) fn run_dag_iteration(
         }
         // An optional dependency can fail after its victim. Persist the final
         // cluster membership so --cluster and --rerun see the same groups.
-        for id in cluster
-            .direct_failures
-            .iter()
-            .chain(&cluster.cascade_crates)
-        {
+        for id in cluster.direct_failures.iter().chain(&cluster.cascade_crates) {
             let Some(mut updated) = final_ledger.get(id).cloned() else {
                 super::fail(SCRIPT, &format!("missing cluster member {id}"));
             };
@@ -1650,7 +1662,9 @@ impl BlazeShrinkOracle<'_> {
             .call_idx
             .checked_add(1)
             .ok_or_else(|| "shrink candidate counter overflow".to_owned())?;
-        let tmp = tempfile::Builder::new().prefix("blaze-perses-cand-").tempdir()
+        let tmp = tempfile::Builder::new()
+            .prefix("blaze-perses-cand-")
+            .tempdir()
             .map_err(|e| format!("create shrink workspace: {e}"))?;
         let manifest = filter_manifest_deps(&self.manifest_template, active_deps);
         std::fs::write(tmp.path().join("Cargo.toml"), manifest)
@@ -1689,8 +1703,14 @@ impl BlazeShrinkOracle<'_> {
         };
 
         let log_stem = self.logs_dir.join(format!("perses-{}", self.call_idx));
-        let (result, metrics) =
-            super::promotion::run_prepared(self.spec, self.args, tmp.path(), self.env, &log_stem, None);
+        let (result, metrics) = super::promotion::run_prepared(
+            self.spec,
+            self.args,
+            tmp.path(),
+            self.env,
+            &log_stem,
+            None,
+        );
         if result.status == Status::FetchErr {
             return Err(format!("shrink candidate {}: {}", self.call_idx, result.first_error));
         }
@@ -1742,7 +1762,6 @@ fn shrink_cluster_example(
     logs_dir: &Path,
     child_env: &[(&str, OsString)],
     sparse_index: &SparseIndexCache,
-
 ) -> Result<PathBuf, String> {
     let shrink_dir = work_root.join(format!("shrink-{}", cluster.cluster_id));
     let mut candidate_args = args.clone();
@@ -1772,11 +1791,8 @@ fn shrink_cluster_example(
     let active_deps = extract_manifest_dep_names(&manifest_template);
     let edition =
         super::promotion::manifest_edition(&manifest_template).unwrap_or("2015").to_owned();
-    let replay = perses::ReproReplay {
-        stage: cluster.fail_layer.subcommand(),
-        edition: &edition,
-        target,
-    };
+    let replay =
+        perses::ReproReplay { stage: cluster.fail_layer.subcommand(), edition: &edition, target };
     let mut oracle = BlazeShrinkOracle {
         args,
         spec,
@@ -1797,8 +1813,7 @@ fn shrink_cluster_example(
         cluster.cluster_id.clone(),
         args.harness.require_valid_rust && args.harness.ref_rustc.is_some(),
     );
-    let report =
-        perses::shrink_crate(&files, &entry_file, &active_deps, &target, &mut oracle);
+    let report = perses::shrink_crate(&files, &entry_file, &active_deps, &target, &mut oracle);
     if let Some(error) = oracle.error {
         return Err(error);
     }
@@ -1830,16 +1845,16 @@ fn shrink_entry(
     manifest: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<(String, &'static str), String> {
-
     let doc = toml::from_str::<toml::Table>(manifest)
         .map_err(|e| format!("parse shrink Cargo.toml: {e}"))?;
     let autolib = doc.get("package").and_then(|p| p.get("autolib")).and_then(toml::Value::as_bool);
-    let present = |path: &str| {
-        files.get_key_value(path.trim_start_matches("./")).map(|(key, _)| key.clone())
-    };
+    let present =
+        |path: &str| files.get_key_value(path.trim_start_matches("./")).map(|(key, _)| key.clone());
     let lib = doc.get("lib");
-    let path = lib.and_then(|t| t.get("path")).and_then(toml::Value::as_str).unwrap_or("src/lib.rs");
-    if (lib.is_some() || autolib != Some(false)) && let Some(entry) = present(path)
+    let path =
+        lib.and_then(|t| t.get("path")).and_then(toml::Value::as_str).unwrap_or("src/lib.rs");
+    if (lib.is_some() || autolib != Some(false))
+        && let Some(entry) = present(path)
     {
         return Ok((entry, "lib"));
     }
@@ -1849,15 +1864,17 @@ fn shrink_entry(
         }
     }
     let bin_root = |p: &&String| {
-        p.strip_prefix("src/bin/").is_some_and(|rel| {
-            rel.split_once('/').is_none_or(|(_, file)| file == "main.rs")
-        })
+        p.strip_prefix("src/bin/")
+            .is_some_and(|rel| rel.split_once('/').is_none_or(|(_, file)| file == "main.rs"))
     };
     let entry = present("src/main.rs").or_else(|| files.keys().find(bin_root).cloned());
     if let Some(entry) = entry {
         return Ok((entry, "bin"));
     }
-    files.keys().next().map(|path| (path.clone(), "lib"))
+    files
+        .keys()
+        .next()
+        .map(|path| (path.clone(), "lib"))
         .ok_or_else(|| "no .rs files found in crate".to_owned())
 }
 
@@ -1887,7 +1904,9 @@ fn manifest_lines(manifest: &str) -> impl Iterator<Item = (&str, Option<&str>)> 
     let mut assignment = None;
     manifest.lines().map(move |raw| {
         let line = raw.split_once('#').map_or(raw, |(before, _)| before).trim();
-        if depth == 0 && let Some(table) = line.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
+        if depth == 0
+            && let Some(table) = line.strip_prefix('[').and_then(|t| t.strip_suffix(']'))
+        {
             let mut parts = table.rsplit('.').map(str::trim);
             let last = parts.next().unwrap_or_default();
             let dependency = |part: &str| {
@@ -1963,7 +1982,8 @@ fn shrink_filters_inline_and_published_dependency_tables() {
     assert_eq!(extract_manifest_dep_names(&manifest), ["linux_only"]);
     assert_eq!(filter_manifest_deps(&manifest, &[]), target);
 
-    let nested = "[dependencies]\nfoo = { version = '1', features = [ # ]\n  'a#}',\n] }\nb = '1'\n";
+    let nested =
+        "[dependencies]\nfoo = { version = '1', features = [ # ]\n  'a#}',\n] }\nb = '1'\n";
     assert_eq!(extract_manifest_dep_names(nested), ["b", "foo"]);
     assert_eq!(filter_manifest_deps(nested, &["b".to_owned()]), "[dependencies]\nb = '1'\n");
 }
@@ -2006,7 +2026,11 @@ pub(super) fn render_blast_radius_markdown(
         if stats.direct_failed == 0 {
             out.push_str("_Zero failures or perf/RSS anomalies._\n");
         } else {
-            writeln!(out, "_Fetch or infrastructure failures: {}. No compiler clusters._", stats.direct_failed)?;
+            writeln!(
+                out,
+                "_Fetch or infrastructure failures: {}. No compiler clusters._",
+                stats.direct_failed
+            )?;
         }
         return Ok(out);
     }

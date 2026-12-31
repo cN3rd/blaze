@@ -48,9 +48,7 @@ fn a_gitlink_named_by_gitmodules_is_a_unit_of_its_pinned_commit() {
 
     let no_link = record(&[(".gitmodules", Mode::File, gitmodules_text)]);
     assert!(
-        submodules(&PackView::open(&no_link).expect("a record"), PARENT)
-            .expect("none")
-            .is_empty()
+        submodules(&PackView::open(&no_link).expect("a record"), PARENT).expect("none").is_empty()
     );
 }
 
@@ -65,8 +63,7 @@ fn declarations_keep_file_order_but_resolution_follows_gitlinks() {
         ("m", Mode::Submodule, &FLECS),
         ("z", Mode::Submodule, &FLECS),
     ]);
-    let found =
-        submodules(&PackView::open(&bytes).expect("a record"), PARENT).expect("resolve");
+    let found = submodules(&PackView::open(&bytes).expect("a record"), PARENT).expect("resolve");
     assert_eq!(found.len(), 2);
     assert_eq!(
         (found[0].path, found[0].url.as_str()),
@@ -128,10 +125,7 @@ fn gitmodules_is_read_or_refused_by_line() {
         gitmodules("[include]\n\tpath = x\n").err(),
         Some(SubmoduleRefused::Line { line: 1 })
     );
-    assert_eq!(
-        gitmodules("[submodule \"a\"\n").err(),
-        Some(SubmoduleRefused::Line { line: 1 })
-    );
+    assert_eq!(gitmodules("[submodule \"a\"\n").err(), Some(SubmoduleRefused::Line { line: 1 }));
 
     let twice = b"[submodule \"a\"]\npath = v\nurl = https://github.com/x/a\n[submodule \"b\"]\npath = v\nurl = https://github.com/x/b\n";
     let bytes = record(&[(".gitmodules", Mode::File, twice), ("v", Mode::Submodule, &FLECS)]);

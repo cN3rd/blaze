@@ -86,7 +86,8 @@ fn world() -> (Fx, [ItemKey; 3], [ItemKey; 2]) {
     let call = fx.trait_fn(fn_, "call", true, &[r_self, p1], out);
     fx.set_header(call, rust_call);
 
-    let (u8_, u16_, unit) = (fx.ty(PNode::Uint(UintTy::U8)), fx.ty(PNode::Uint(UintTy::U16)), fx.unit());
+    let (u8_, u16_, unit) =
+        (fx.ty(PNode::Uint(UintTy::U8)), fx.ty(PNode::Uint(UintTy::U16)), fx.unit());
 
     // `trait Wid { fn wid(self) -> u16; }  impl Wid for u8`.
     let wid = fx.tr("Wid", 1, Vec::new(), &[]);
@@ -99,7 +100,14 @@ fn world() -> (Fx, [ItemKey; 3], [ItemKey; 2]) {
     let box_k = fx.strukt("Box", 1, &[]);
     let (box_t, box_u) = (fx.adt(box_k, &[p0]), fx.adt(box_k, &[p1]));
     let t_unsize_u = fx.bound(unsize, &[p0, p1]);
-    let cu = fx.imp("impl CoerceUnsized<Box<U>> for Box<T>", 2, box_t, Some((coerce, &[box_u])), &[], std::vec![t_unsize_u]);
+    let cu = fx.imp(
+        "impl CoerceUnsized<Box<U>> for Box<T>",
+        2,
+        box_t,
+        Some((coerce, &[box_u])),
+        &[],
+        std::vec![t_unsize_u],
+    );
     fx.unsized_param(cu, 0);
     fx.unsized_param(cu, 1);
     fx.func("box_new", 1, &[p0], box_t, Vec::new());
@@ -119,7 +127,8 @@ fn fn_object(fx: &mut Fx, fn_: ItemKey, fn_once: ItemKey, arg: PTy, ret: PTy) ->
     let args = fx.tuple(&[arg]);
     let args_l = fx.t.intern_list(&[args]).expect("list");
     let principal = fx.ty(PNode::ExTrait(fn_, args_l));
-    let output = fx.ty(PNode::ExProj { trait_: fn_once, name: Name::of("Output"), args: args_l, term: ret });
+    let output =
+        fx.ty(PNode::ExProj { trait_: fn_once, name: Name::of("Output"), args: args_l, term: ret });
     fx.t.dynamic(&[principal, output]).expect("dyn")
 }
 
@@ -171,7 +180,8 @@ fn a_closure_takes_its_signature_from_a_referenced_object() {
     };
     let args_l = b.t.intern_list(&[args]).expect("list");
     let principal = b.ty(PNode::ExTrait(fn_, args_l));
-    let output = b.ty(PNode::ExProj { trait_: fn_once, name: Name::of("Output"), args: args_l, term: u16_ });
+    let output =
+        b.ty(PNode::ExProj { trait_: fn_once, name: Name::of("Output"), args: args_l, term: u16_ });
     let object = b.t.dynamic(&[principal, output]).expect("dyn");
     let r_object = b.ty(PNode::Ref(Mutbl::Not, object));
     let f = b.bind("f");
@@ -197,5 +207,8 @@ fn a_closure_with_no_expected_signature_stays_e0282() {
     let root = b.block(&[s], None);
     let c = check_body(&fx, &b, n, root, Plant::None, InferPlant::None);
     let got = codes(&c);
-    assert!(got.contains(&DiagCode::AnnotationsNeeded), "n: want E0282 (AnnotationsNeeded), got {got:?}");
+    assert!(
+        got.contains(&DiagCode::AnnotationsNeeded),
+        "n: want E0282 (AnnotationsNeeded), got {got:?}"
+    );
 }

@@ -6,7 +6,8 @@ use core::num::NonZeroU32;
 use blaze_expand::{Delim, LitKind, Raw, TokenKind, TokenStream, decode_str_literal};
 
 use crate::comptime_patch::{
-    Declined, is_any_ident, is_ident, is_pair, is_punct, parse_attrs, parse_visibility, render_tokens,
+    Declined, is_any_ident, is_ident, is_pair, is_punct, parse_attrs, parse_visibility,
+    render_tokens,
 };
 
 use super::tracing_attrs::passive_function_attr;
@@ -49,24 +50,35 @@ fn worker_count(text: &str) -> Option<NonZeroU32> {
 
 // The attribute stream excludes its enclosing parentheses. Every setting is exactly
 // three tokens, with one optional final comma and no repeated keys.
-fn runtime(args: Option<&TokenStream>, is_test: bool, multithread: bool) -> Result<Runtime, Declined> {
+fn runtime(
+    args: Option<&TokenStream>,
+    is_test: bool,
+    multithread: bool,
+) -> Result<Runtime, Declined> {
     let mut flavor = None;
     let mut worker_threads = None;
     let mut start_paused = None;
     let mut at = 0;
     while let Some(args) = args.filter(|args| at < args.len()) {
         let tokens = args.tokens();
-        if !matches!(tokens.get(at).map(|token| token.kind), Some(TokenKind::Ident { raw: Raw::No, .. }))
-            || !is_punct(args, at + 1, '=')
+        if !matches!(
+            tokens.get(at).map(|token| token.kind),
+            Some(TokenKind::Ident { raw: Raw::No, .. })
+        ) || !is_punct(args, at + 1, '=')
         {
             return Err(Declined::Attribute);
         }
         let value = tokens.get(at + 2).ok_or(Declined::Attribute)?;
         match args.text_at(at) {
             "flavor" if flavor.is_none() => {
-                if !matches!(value.kind, TokenKind::Literal {
-                    kind: LitKind::Str | LitKind::StrRaw(_), suffix_len: 0, ..
-                }) {
+                if !matches!(
+                    value.kind,
+                    TokenKind::Literal {
+                        kind: LitKind::Str | LitKind::StrRaw(_),
+                        suffix_len: 0,
+                        ..
+                    }
+                ) {
                     return Err(Declined::Attribute);
                 }
                 let mut name = String::new();
@@ -80,10 +92,14 @@ fn runtime(args: Option<&TokenStream>, is_test: bool, multithread: bool) -> Resu
                 };
             }
             "worker_threads" if worker_threads.is_none() => {
-                if !matches!(value.kind, TokenKind::Literal { kind: LitKind::Integer, suffix_len: 0, .. }) {
+                if !matches!(
+                    value.kind,
+                    TokenKind::Literal { kind: LitKind::Integer, suffix_len: 0, .. }
+                ) {
                     return Err(Declined::Attribute);
                 }
-                worker_threads = Some(worker_count(args.text_at(at + 2)).ok_or(Declined::Attribute)?);
+                worker_threads =
+                    Some(worker_count(args.text_at(at + 2)).ok_or(Declined::Attribute)?);
             }
             "start_paused" if start_paused.is_none() => {
                 if !matches!(value.kind, TokenKind::Ident { raw: Raw::No, .. }) {
@@ -106,10 +122,13 @@ fn runtime(args: Option<&TokenStream>, is_test: bool, multithread: bool) -> Resu
         }
     }
 
-    let flavor = flavor.unwrap_or(if is_test { Flavor::CurrentThread } else { Flavor::MultiThread });
+    let flavor =
+        flavor.unwrap_or(if is_test { Flavor::CurrentThread } else { Flavor::MultiThread });
     match flavor {
         Flavor::CurrentThread if worker_threads.is_some() => return Err(Declined::Attribute),
-        Flavor::MultiThread if !multithread || start_paused.is_some() => return Err(Declined::Attribute),
+        Flavor::MultiThread if !multithread || start_paused.is_some() => {
+            return Err(Declined::Attribute);
+        }
         Flavor::CurrentThread | Flavor::MultiThread => {}
     }
     Ok(Runtime { flavor, worker_threads, start_paused })
@@ -135,17 +154,23 @@ pub(crate) fn plan_tokio(
     let attrs = parse_attrs(stream, &mut at, end).ok_or(Declined::Attribute)?;
     if attrs.iter().any(|attr| {
         let path = attr.path.trim_start_matches("::");
-        let prelude = path.strip_prefix("core::prelude::").or_else(|| path.strip_prefix("std::prelude::"));
+        let prelude =
+            path.strip_prefix("core::prelude::").or_else(|| path.strip_prefix("std::prelude::"));
         let builtin_test = attr.args.is_none()
             && (attr.path == "test"
-                || prelude.and_then(|path| path.split_once("::")).map_or(false, |(_, name)| name == "test"));
+                || prelude
+                    .and_then(|path| path.split_once("::"))
+                    .map_or(false, |(_, name)| name == "test"));
         if builtin_test { is_test } else { !passive_function_attr(&attr.path) }
     }) {
         return Err(Declined::Attribute);
     }
     let attrs = render_tokens(stream, 0, at);
     let visibility = parse_visibility(stream, &mut at, end);
-    if !is_ident(stream, at, "async") || !is_ident(stream, at + 1, "fn") || !is_any_ident(stream, at + 2) {
+    if !is_ident(stream, at, "async")
+        || !is_ident(stream, at + 1, "fn")
+        || !is_any_ident(stream, at + 2)
+    {
         return Err(Declined::Shape);
     }
     let sig = at + 1;
@@ -167,7 +192,9 @@ pub(crate) fn plan_tokio(
     };
     let body = loop {
         match tokens.get(at).map(|token| token.kind) {
-            Some(TokenKind::Open(Delim::Brace)) if stream.close_of(at) == Some(end - 1) => break at,
+            Some(TokenKind::Open(Delim::Brace)) if stream.close_of(at) == Some(end - 1) => {
+                break at;
+            }
             Some(_) if output_start.is_none() => return Err(Declined::Shape),
             Some(TokenKind::Open(_)) => at = stream.close_of(at).ok_or(Declined::Shape)? + 1,
             Some(_) if is_ident(stream, at, "where") => return Err(Declined::Generics),
@@ -209,7 +236,11 @@ pub(crate) fn emit_tokio(plan: &TokioPlan) -> String {
             plan.output,
         );
     } else if plan.assert_output {
-        let _ = write!(out, "if false {{ let _: &dyn ::core::future::Future<Output = {}> = &body; }}", plan.output);
+        let _ = write!(
+            out,
+            "if false {{ let _: &dyn ::core::future::Future<Output = {}> = &body; }}",
+            plan.output
+        );
     }
     let builder = match plan.runtime.flavor {
         Flavor::CurrentThread => "new_current_thread",
@@ -223,6 +254,8 @@ pub(crate) fn emit_tokio(plan: &TokioPlan) -> String {
         let _ = write!(out, ".start_paused({paused})");
     }
     // Preserve Tokio’s caller-side startup failure for arbitrary function return types.
-    out.push_str(".enable_all().build().expect(\"Failed building the Runtime\").block_on(body); } }");
+    out.push_str(
+        ".enable_all().build().expect(\"Failed building the Runtime\").block_on(body); } }",
+    );
     out
 }

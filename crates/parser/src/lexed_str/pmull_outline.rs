@@ -25,7 +25,9 @@ impl Depth {
         } else if self.level != 0 {
             self.level -= 1;
             if self.level == 0 {
-                let (Ok(start), Ok(end)) = (u32::try_from(self.open), u32::try_from(at.checked_add(1)?)) else {
+                let (Ok(start), Ok(end)) =
+                    (u32::try_from(self.open), u32::try_from(at.checked_add(1)?))
+                else {
                     return None;
                 };
                 return Some(start..end);
@@ -218,7 +220,11 @@ impl LexedStr<'_> {
     }
 
     /// Visit outermost bodies using the source edition's literal syntax.
-    pub fn for_each_top_level_body_span_for(edition: Edition, text: &str, mut visit: impl FnMut(Range<u32>)) {
+    pub fn for_each_top_level_body_span_for(
+        edition: Edition,
+        text: &str,
+        mut visit: impl FnMut(Range<u32>),
+    ) {
         if !super::super::source_len_fits(text.len()) {
             return;
         }
@@ -239,17 +245,15 @@ impl LexedStr<'_> {
             'suffix: while cursor < end {
                 let active = u64::MAX << (cursor - base);
                 let slashes = masks.slashes & active;
-                let escaped = if slashes != 0 || carry {
-                    escaped_mask(slashes, &mut carry)
-                } else {
-                    0
-                };
+                let escaped =
+                    if slashes != 0 || carry { escaped_mask(slashes, &mut carry) } else { 0 };
                 let quotes = masks.quotes & active & !escaped;
                 let parity = if quotes == 0 { 0 } else { prefix_xor_u64(quotes) };
                 let strings = parity ^ 0u64.wrapping_sub(u64::from(inside));
                 // Inspect opening quotes for raw prefixes. A backslash outside
                 // a string is an error byte and cannot escape an opening quote.
-                let mut events = ((masks.events | slashes) & active & !strings) | (quotes & strings);
+                let mut events =
+                    ((masks.events | slashes) & active & !strings) | (quotes & strings);
                 while events != 0 {
                     let at = base + crate::wide(events.trailing_zeros());
                     events &= events - 1;
@@ -364,25 +368,72 @@ mod tests {
     fn regions_and_delimiters_match_rust_lexer() {
         for fragment in [
             "{ { } { { } } } {}",
-            r#""\"}""#, r#""\\" {}"#, r#""\\\"{""#, r#""\\\\" {}"#,
-            r#"'\''"#, r#"'"'"#, "'{'", "'}'", r"'\\'", r"'\u{7b}'", "'🦀'",
-            r#"b'"'"#, "b'{'", r"b'\''",
-            "'a", "'static", "'_", "'a: 'b", "'a, 'b", "'label: { }", "'r#match { }",
-            "'!\n{}", "'!/* } */ {}", "b'invalid }' {}",
+            r#""\"}""#,
+            r#""\\" {}"#,
+            r#""\\\"{""#,
+            r#""\\\\" {}"#,
+            r#"'\''"#,
+            r#"'"'"#,
+            "'{'",
+            "'}'",
+            r"'\\'",
+            r"'\u{7b}'",
+            "'🦀'",
+            r#"b'"'"#,
+            "b'{'",
+            r"b'\''",
+            "'a",
+            "'static",
+            "'_",
+            "'a: 'b",
+            "'a, 'b",
+            "'label: { }",
+            "'r#match { }",
+            "'!\n{}",
+            "'!/* } */ {}",
+            "b'invalid }' {}",
             "fn f<'a, 'b>(x: &'a str, y: &'b str) { }",
-            "where 'a: 'b { }", "'a {} 'b", "'名 {} 'é",
-            r#"r"{""#, r##"r#" { " } "#"##, r###"r##" "# { "##"###,
-            r##"br#"}"#"##, r##"cr#"{"#"##, r###"cr##" } "##"###,
-            r#"r"\" {}"#, r##"r#"\"# {}"##,
-            "r#match { }", "r#struct { }", "r#type { }", r#"foo_r"{""#, r#"foo_r"\"{""#,
-            r#"foo_br"\"{""#, r#"foo_cr"\"{""#, "foo_r#\"{}", "foo_br#\"{}", "foo_cr#\"{}",
-            "r#\"x\"#r\"\\\"}\"", "r#{ } {}", "r##{ } {}",
-            r##"r#r"\"}""##, r#"'r"\"{""#,
-            r#"名r"\"}""#, r#"b"}""#, r#"c"{""#,
-            r#""🦀 {'/* // }""#, "fn 名é() { /* 🦀 } */ }",
-            "/* /* { */ } */", "/* \" */ { }", r#""/*" } "*/""#,
-            "// {\n", "// {\r\n", "// \"\n", "// \"\r\n", "// 🦀 }\n",
-            "{ a / b }", "{ // }\n /* \" */ { '}' } }",
+            "where 'a: 'b { }",
+            "'a {} 'b",
+            "'名 {} 'é",
+            r#"r"{""#,
+            r##"r#" { " } "#"##,
+            r###"r##" "# { "##"###,
+            r##"br#"}"#"##,
+            r##"cr#"{"#"##,
+            r###"cr##" } "##"###,
+            r#"r"\" {}"#,
+            r##"r#"\"# {}"##,
+            "r#match { }",
+            "r#struct { }",
+            "r#type { }",
+            r#"foo_r"{""#,
+            r#"foo_r"\"{""#,
+            r#"foo_br"\"{""#,
+            r#"foo_cr"\"{""#,
+            "foo_r#\"{}",
+            "foo_br#\"{}",
+            "foo_cr#\"{}",
+            "r#\"x\"#r\"\\\"}\"",
+            "r#{ } {}",
+            "r##{ } {}",
+            r##"r#r"\"}""##,
+            r#"'r"\"{""#,
+            r#"名r"\"}""#,
+            r#"b"}""#,
+            r#"c"{""#,
+            r#""🦀 {'/* // }""#,
+            "fn 名é() { /* 🦀 } */ }",
+            "/* /* { */ } */",
+            "/* \" */ { }",
+            r#""/*" } "*/""#,
+            "// {\n",
+            "// {\r\n",
+            "// \"\n",
+            "// \"\r\n",
+            "// 🦀 }\n",
+            "{ a / b }",
+            "{ // }\n /* \" */ { '}' } }",
         ] {
             at_boundaries(fragment, " {}");
             // A stray close at depth zero is invisible. Inside a body, the same
@@ -393,7 +444,9 @@ mod tests {
 
     #[test]
     fn script_headers_are_opaque_to_the_body_scan() {
-        for header in ["#!/bin/tool {\n", "---\n# {\n---\n", "#!/bin/tool }\r\n---\r\n# {\r\n---\r\n"] {
+        for header in
+            ["#!/bin/tool {\n", "---\n# {\n---\n", "#!/bin/tool }\r\n---\r\n# {\r\n---\r\n"]
+        {
             let source = format!("{header}fn a(){{}}");
             let Ok(len) = u32::try_from(header.len()) else { panic!("header too long") };
             let start = len + 6;
@@ -465,21 +518,14 @@ mod tests {
 
     #[test]
     fn f_prefix_uses_ordinary_rust_string_boundaries() {
-        for expr in [
-            r#"x+f"{"}"}""#,
-            r#"x-f"{f"{ "{" }"}""#,
-        ] {
+        for expr in [r#"x+f"{"}"}""#, r#"x-f"{f"{ "{" }"}""#] {
             at_boundaries(&format!("{{ {expr} }}"), " {}");
         }
     }
 
     #[test]
     fn regex_literals_keep_the_following_body_visible() {
-        for expr in [
-            r##"re#"[}]"#"##,
-            r##"re#"["}]"#"##,
-            r#"re"\""#,
-        ] {
+        for expr in [r##"re#"[}]"#"##, r##"re#"["}]"#"##, r#"re"\""#] {
             for pad in [0, 48, 49, 50, 51, 52, 114] {
                 let padding = " ".repeat(pad);
                 let first = format!("fn f(){{let p={padding}{expr};}}");
@@ -510,9 +556,8 @@ mod tests {
 
         for start in 48..=130 {
             let pad = " ".repeat(start - "fn f() { ".len());
-            let text = format!(
-                r###"fn f() {{ {pad}br#"}}"#; '}}'; /* {{ */ {{ "}}" }} }} fn g() {{}}"###
-            );
+            let text =
+                format!(r###"fn f() {{ {pad}br#"}}"#; '}}'; /* {{ */ {{ "}}" }} }} fn g() {{}}"###);
             let expected = reference(&text);
             let lexed = LexedStr::new_outline(Edition::CURRENT, &text);
             let mut bodies = (0..lexed.len())
@@ -525,9 +570,16 @@ mod tests {
             assert_eq!(bodies.next(), None);
         }
         for text in [
-            "fn f() { #[a] }", "fn f() { < }", "fn f() { /// doc\n }",
-            "fn f() { \"a\rb\" }", "fn f() { r#\"a\rb\"# }", "fn f() { /** a\rb */ x }",
-            "fn f() { builtin }", "fn f() { \"\\q\" }", "fn f() { /*/ }", "fn f() { /*/*/ }",
+            "fn f() { #[a] }",
+            "fn f() { < }",
+            "fn f() { /// doc\n }",
+            "fn f() { \"a\rb\" }",
+            "fn f() { r#\"a\rb\"# }",
+            "fn f() { /** a\rb */ x }",
+            "fn f() { builtin }",
+            "fn f() { \"\\q\" }",
+            "fn f() { /*/ }",
+            "fn f() { /*/*/ }",
         ] {
             let lexed = LexedStr::new_outline(Edition::CURRENT, text);
             assert!((0..lexed.len()).all(|i| lexed.kind(i) != SyntaxKind::LAZY_BODY));
@@ -537,10 +589,26 @@ mod tests {
     #[test]
     fn eof_preserves_only_completed_spans() {
         for fragment in [
-            "", "{", "}", "} {} {", "{ { }", "// {", "// \"", "{ // }",
-            "\" } {}", "{ \" }", "\"\\", "/* } {}", "{ /* /* */ }",
-            "/*/ {}", "/*/*/ {}", "/*/*/ */ {}", "/*/*/ */ */ {}",
-            "r\" } {}", "r#\" } \" {}", "{ cr##\" } \"# {}",
+            "",
+            "{",
+            "}",
+            "} {} {",
+            "{ { }",
+            "// {",
+            "// \"",
+            "{ // }",
+            "\" } {}",
+            "{ \" }",
+            "\"\\",
+            "/* } {}",
+            "{ /* /* */ }",
+            "/*/ {}",
+            "/*/*/ {}",
+            "/*/*/ */ {}",
+            "/*/*/ */ */ {}",
+            "r\" } {}",
+            "r#\" } \" {}",
+            "{ cr##\" } \"# {}",
         ] {
             at_boundaries(fragment, "");
         }

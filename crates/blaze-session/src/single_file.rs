@@ -10,8 +10,8 @@
 //! - Deterministic content-addressed workspace under `<home>/.blaze/scripts/<stem>-<hash16>/`,
 //!   written only on content change so warm runs hit Blaze's cache immediately.
 
-use blaze_ids::Hasher;
 pub(crate) use blaze_driver::single_file::is_script_arg;
+use blaze_ids::Hasher;
 use std::path::{Component, Path};
 
 use crate::CliError;
@@ -29,8 +29,10 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<(), CliError> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
         Err(error) => return Err(CliError::Fs(error)),
     }
-    std::fs::create_dir_all(path.parent().ok_or(CliError::Text { what: "script workspace has no parent" })?)
-        .map_err(CliError::Fs)?;
+    std::fs::create_dir_all(
+        path.parent().ok_or(CliError::Text { what: "script workspace has no parent" })?,
+    )
+    .map_err(CliError::Fs)?;
     blaze_tool_rt::env_files::replace_synced(path, bytes).map_err(CliError::Fs)?;
     Ok(())
 }
@@ -50,16 +52,18 @@ pub(crate) fn prepare(
             return Err(CliError::Text { what: "script path must stay inside checkout" });
         }
         let script = checkout.join(path);
-        if !script.canonicalize().map_err(CliError::Fs)?
-            .starts_with(checkout.canonicalize().map_err(CliError::Fs)?) {
+        if !script
+            .canonicalize()
+            .map_err(CliError::Fs)?
+            .starts_with(checkout.canonicalize().map_err(CliError::Fs)?)
+        {
             return Err(CliError::Text { what: "script path must stay inside checkout" });
         }
         script
     };
     let raw_bytes = std::fs::read(&script).map_err(CliError::Fs)?;
-    let raw_text = core::str::from_utf8(&raw_bytes).map_err(|_| CliError::Text {
-        what: "single-file script is not valid UTF-8",
-    })?;
+    let raw_text = core::str::from_utf8(&raw_bytes)
+        .map_err(|_| CliError::Text { what: "single-file script is not valid UTF-8" })?;
 
     let synth = blaze_driver::single_file::synthesize(raw, raw_text);
 
@@ -70,9 +74,14 @@ pub(crate) fn prepare(
         workspace.update(&(field.len() as u64).to_le_bytes()).update(field);
     }
     let id = workspace.finish();
-    let rel_ws = std::fmt::format(core::format_args!("scripts/{}-{}", synth.package_name.as_str(), const_hex::display(&id.0[..8])));
+    let rel_ws = std::fmt::format(core::format_args!(
+        "scripts/{}-{}",
+        synth.package_name.as_str(),
+        const_hex::display(&id.0[..8])
+    ));
     let manifest_rel = std::fmt::format(core::format_args!("{}/Cargo.toml", rel_ws.as_str()));
-    let main_rel = std::fmt::format(core::format_args!("{}/src/main.{}", rel_ws.as_str(), synth.extension));
+    let main_rel =
+        std::fmt::format(core::format_args!("{}/src/main.{}", rel_ws.as_str(), synth.extension));
 
     let home = Home::of(home_root)?;
     write_if_changed(&home.dir().join(manifest_rel.as_str()), synth.manifest.as_bytes())?;
@@ -80,7 +89,11 @@ pub(crate) fn prepare(
     let ws_dir = home.dir().join(rel_ws.as_str());
 
     let abs_at = match home_root {
-        Some(root) => root.format_subpath(rel_ws.as_str()).map_err(CliError::Fs)?.to_string_lossy().into_owned(),
+        Some(root) => root
+            .format_subpath(rel_ws.as_str())
+            .map_err(CliError::Fs)?
+            .to_string_lossy()
+            .into_owned(),
         None => format!(".blaze/{}", rel_ws.as_str()),
     };
     Ok(Located { root: ws_dir, at: abs_at, member: String::new(), manifest: None })

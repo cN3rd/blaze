@@ -25,17 +25,17 @@
 //! places every body before the entry runs, so no thread-local is numbered after the image is
 //! written. The lazily placing run (D2's control thread) reserves `tls::index::CAP` rows instead.
 
-
-
 use blaze_build::data::{DataAlloc, DataError, DataRecord, DataReloc, DataTarget};
 use blaze_build::tls::index;
 use blaze_build::tls::{SelfPointer, TlsError};
 use blaze_code::record::Symbol;
 use blaze_ids::{ContentId, Hasher};
-use std::vec::Vec as CapVec;
 use blaze_typeck::ItemKey;
+use std::vec::Vec as CapVec;
 
-use crate::code_records::{Callee, CodeRecordError, EncodedRecord, InstanceNames, KeyParts, RecordRun, make_entry};
+use crate::code_records::{
+    Callee, CodeRecordError, EncodedRecord, InstanceNames, KeyParts, RecordRun, make_entry,
+};
 use crate::place::PlaceError;
 use crate::run::RunError;
 use crate::seam::FrontEnd;
@@ -82,11 +82,12 @@ impl TlsVars {
         if let Some(at) = self.order.iter().position(|&k| k == key) {
             return u32::try_from(at).map_err(|_| cap);
         }
-        let next = u32::try_from(self.order.len()).map_err(|_| RunError::TlsCap { thread_local: key, cap: index::CAP })?;
+        let next = u32::try_from(self.order.len())
+            .map_err(|_| RunError::TlsCap { thread_local: key, cap: index::CAP })?;
         if u64::from(next) >= index::CAP {
             return Err(cap);
         }
-        { 
+        {
             self.order.push(key);
         }
         Ok(next)
@@ -126,13 +127,23 @@ impl TlsVars {
         let count = u64::from(self.len());
         // index_of caps the table at 65,536 rows of 32 bytes, including the final init word.
         let row_bytes = index::ROW_BYTES;
-        let mut head = DataAlloc { bytes: Default::default(), align: 3, mutable: true, relocs: Default::default() };
+        let mut head = DataAlloc {
+            bytes: Default::default(),
+            align: 3,
+            mutable: true,
+            relocs: Default::default(),
+        };
         // Placement relocates vars and create_key fills key and root.
         head.bytes.extend_from_slice(&blaze_code::tls::descriptor(0, 0, count, count, 0));
         let vars = u32::try_from(index::DESC_VARS).map_err(|_| data_error(DataError::TooLarge))?;
         head.relocs.push(DataReloc { offset: vars, target: DataTarget::Local(1) });
         // Written once here, before any body that names an index runs: the rows are immutable.
-        let mut rows = DataAlloc { bytes: Default::default(), align: 3, mutable: false, relocs: Default::default() };
+        let mut rows = DataAlloc {
+            bytes: Default::default(),
+            align: 3,
+            mutable: false,
+            relocs: Default::default(),
+        };
         rows.bytes.reserve(self.order.len() * row_bytes);
         let mut templates = Vec::with_capacity(self.order.len());
         let init = usize::try_from(index::ROW_INIT).map_err(|_| data_error(DataError::TooLarge))?;
@@ -140,12 +151,14 @@ impl TlsVars {
             let Ok(at) = found.binary_search_by_key(&key, |f| f.0) else {
                 return Err(data_error(DataError::NoStatic { static_: key }));
             };
-            let record = found.get(at).ok_or_else(|| data_error(DataError::NoStatic { static_: key }))?;
+            let record =
+                found.get(at).ok_or_else(|| data_error(DataError::NoStatic { static_: key }))?;
             let template = template_of(key, record.1)?;
             // template_of checked a nonempty record with alignment at most 4 KiB.
             // The slice length fits isize, so var_row's allocation rounding fits u64.
             let root = template.allocs.first().ok_or_else(|| data_error(DataError::Empty))?;
-            let size = u64::try_from(root.bytes.len()).map_err(|_| data_error(DataError::TooLarge))?;
+            let size =
+                u64::try_from(root.bytes.len()).map_err(|_| data_error(DataError::TooLarge))?;
             // At least a pointer's alignment: macOS's `aligned_alloc` refuses less (EINVAL).
             let align = 1u64 << root.align.max(3);
             rows.bytes.extend_from_slice(&index::var_row(size, align, 0, size));
@@ -180,7 +193,9 @@ fn template_of(key: ItemKey, record: &DataRecord) -> Result<DataRecord, RunError
     let mut out = DataRecord { allocs: Default::default() };
     for (n, alloc) in record.allocs.iter().enumerate() {
         if alloc.relocs.iter().any(|r| r.target == DataTarget::Local(0)) {
-            return Err(RunError::Tls { error: TlsError::SelfPointer(SelfPointer { static_: key }) });
+            return Err(RunError::Tls {
+                error: TlsError::SelfPointer(SelfPointer { static_: key }),
+            });
         }
         out.allocs.push(DataAlloc {
             bytes: alloc.bytes.to_vec(),
@@ -229,7 +244,10 @@ fn root_word(_key: u64) -> Result<u64, u64> {
 /// longer invoke it. Supply exclusive, initialized, writable, 8-aligned `TlsDesc`
 /// storage of `index::DESC_BYTES` bytes. Publish only after success and keep it live
 /// without conflicting accesses throughout the run and all thread destructors.
-#[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))))]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 pub(crate) unsafe fn create_key(desc: u64, ender: u64) -> Result<(), PlaceError> {
     let Ok(ender) = usize::try_from(ender) else { return Err(PlaceError::NoEnder) };
     if ender == 0 {
@@ -241,18 +259,26 @@ pub(crate) unsafe fn create_key(desc: u64, ender: u64) -> Result<(), PlaceError>
     }
     type PthreadDtor = unsafe extern "C" fn(*mut core::ffi::c_void);
     const {
-        assert!(size_of::<PthreadDtor>() == size_of::<usize>(), "pthread destructor is one address");
-        assert!(align_of::<PthreadDtor>() == align_of::<usize>(), "pthread destructor has pointer alignment");
+        assert!(
+            size_of::<PthreadDtor>() == size_of::<usize>(),
+            "pthread destructor is one address"
+        );
+        assert!(
+            align_of::<PthreadDtor>() == align_of::<usize>(),
+            "pthread destructor has pointer alignment"
+        );
         assert!(index::DESC_KEY == 0 && index::DESC_ROOT == 8);
     }
     // SAFETY: the caller owns this entire initialized descriptor exclusively
     // until publication. The checked address range fits in one host pointer.
     let bytes = unsafe { &mut *(desc as *mut [u8; index::DESC_BYTES]) };
-    let (key_word, rest) = bytes.as_mut_slice().split_first_chunk_mut::<8>().ok_or(PlaceError::NoDescriptor)?;
+    let (key_word, rest) =
+        bytes.as_mut_slice().split_first_chunk_mut::<8>().ok_or(PlaceError::NoDescriptor)?;
     let (root_slot, _) = rest.split_first_chunk_mut::<8>().ok_or(PlaceError::NoDescriptor)?;
     // SAFETY: the caller guarantees a nonzero ender is a live C destructor.
     // The assertions above establish the size and alignment of the read.
-    let destructor: PthreadDtor = unsafe { core::ptr::read(core::ptr::addr_of!(ender).cast::<PthreadDtor>()) };
+    let destructor: PthreadDtor =
+        unsafe { core::ptr::read(core::ptr::addr_of!(ender).cast::<PthreadDtor>()) };
     let mut key: libc::pthread_key_t = 0;
     // SAFETY: pthread writes one native key to this local and retains only
     // the destructor, which the caller keeps live for every invocation.
@@ -282,7 +308,10 @@ pub(crate) unsafe fn create_key(desc: u64, ender: u64) -> Result<(), PlaceError>
 /// # Safety
 /// As on supported hosts, pass exclusive, initialized, writable, 8-aligned
 /// `TlsDesc` storage and a C thread-table destructor live through thread exit.
-#[cfg(not(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))))]
+#[cfg(not(any(
+    target_os = "macos",
+    all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
+)))]
 pub(crate) unsafe fn create_key(_desc: u64, _ender: u64) -> Result<(), PlaceError> {
     Err(PlaceError::NotThisMachine)
 }
@@ -309,12 +338,18 @@ pub(crate) fn ender_parts() -> KeyParts {
 /// declaring no instance. Keep the buffer written by `blaze_tier::record::encode`
 /// intact for the CLI emission window.
 pub fn make_ender_entry<'a>(isa: blaze_emit::Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
-
     let func = index::ender().map_err(CodeRecordError::Ender)?;
     let funcs = index::ENDER_IMPORTS.map(Callee::C);
-    let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
+    let names =
+        InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = CapVec::new();
-    make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa)
+    make_entry(
+        func.verified(),
+        &names,
+        crate::front2::builtins_shim::Routines::NONE,
+        &mut declared,
+        isa,
+    )
 }
 
 impl RecordRun<'_> {

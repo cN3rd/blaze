@@ -1,6 +1,5 @@
 //! Read-only clone forwarding must account for every pointer use and every path to a read.
 
-
 use super::{HeapFwdCallRole, dce::constant_of, forward_readonly_heap_clones};
 use crate::tests::{must_ok, must_some};
 use crate::{

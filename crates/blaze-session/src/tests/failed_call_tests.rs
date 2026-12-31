@@ -22,8 +22,18 @@ fn workspace(call: &str) -> tempfile::TempDir {
     let checkout = tempfile::tempdir_in(".").expect("test checkout");
     let root = checkout.path();
     write(root, "Cargo.toml", "[workspace]\nmembers = [\"crates/a\"]\nresolver = \"2\"\n");
-    write(root, "crates/a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(root, "crates/a/src/lib.rs", &format!("#![no_core]\nmacro_rules! make {{\n    (fn $n:ident) => {{ pub fn $n() {{}} }};\n}}\n{call}\npub fn here() {{}}\n"));
+    write(
+        root,
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write(
+        root,
+        "crates/a/src/lib.rs",
+        &format!(
+            "#![no_core]\nmacro_rules! make {{\n    (fn $n:ident) => {{ pub fn $n() {{}} }};\n}}\n{call}\npub fn here() {{}}\n"
+        ),
+    );
     checkout
 }
 
@@ -41,7 +51,10 @@ fn a_failed_macro_call_is_an_error_naming_the_call_and_the_reason() {
     assert!(first.errors >= 1, "a failed call is an error:\n{out}");
     assert_eq!(out.matches(CALL).count(), 1, "exactly one finding names the call:\n{out}");
     let line = out.lines().find(|line| line.contains(CALL)).unwrap_or("");
-    assert!(line.contains("no rule of the macro's 1 matched") && line.contains("rule 1 of 1"), "the matcher's reason: {line}\n{out}");
+    assert!(
+        line.contains("no rule of the macro's 1 matched") && line.contains("rule 1 of 1"),
+        "the matcher's reason: {line}\n{out}"
+    );
     assert!(out.contains("crates/a/src/lib.rs"), "the item's file is named:\n{out}");
     let repeat = check(checkout.path());
     let again = &repeat.rendered;

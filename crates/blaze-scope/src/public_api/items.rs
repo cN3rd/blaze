@@ -1,10 +1,10 @@
 //! Ordinary declaration signatures. The binding table alone cannot distinguish
 //! two different types or signatures under the same key.
 
-use hashbrown::HashSet;
 use blaze_ids::id::ItemKey;
 use blaze_surface::{BuildError, ImplFlags, ItemKind, WrittenVis};
 use core::fmt::Write;
+use hashbrown::HashSet;
 
 use super::{Declaration, MemberView, encode};
 use crate::resolve::CrateNames;
@@ -34,7 +34,11 @@ pub(super) fn project<'a>(
         let mut shape = String::new();
         let mut members = Vec::new();
         match kind {
-            ItemKind::Function | ItemKind::Const | ItemKind::Static | ItemKind::TypeAlias | ItemKind::TraitAlias => {}
+            ItemKind::Function
+            | ItemKind::Const
+            | ItemKind::Static
+            | ItemKind::TypeAlias
+            | ItemKind::TraitAlias => {}
             ItemKind::Struct | ItemKind::Union | ItemKind::Enum => {
                 let tuple = item.body.map_or(false, |body| item.text(whole, body).starts_with('('));
                 if tuple {
@@ -42,7 +46,12 @@ pub(super) fn project<'a>(
                     while positions.len() < count {
                         let index = positions.len();
                         let mut name = String::new();
-                        write!(&mut name, "{index}").map_err(|core::fmt::Error| BuildError::Disagrees { table: super::TABLE, what: "tuple field index formatting failed" })?;
+                        write!(&mut name, "{index}").map_err(|core::fmt::Error| {
+                            BuildError::Disagrees {
+                                table: super::TABLE,
+                                what: "tuple field index formatting failed",
+                            }
+                        })?;
                         positions.push(name);
                     }
                 }
@@ -68,15 +77,33 @@ pub(super) fn project<'a>(
                             }
                         }
                         ItemKind::Variant => unraw(child.text(whole, child.name.ok_or(missing)?)),
-                        ItemKind::Function | ItemKind::Struct | ItemKind::Union | ItemKind::Enum
-                        | ItemKind::Trait | ItemKind::Impl | ItemKind::Const | ItemKind::Static
-                        | ItemKind::TypeAlias | ItemKind::TraitAlias | ItemKind::Module
-                        | ItemKind::MacroRules | ItemKind::Macro2 | ItemKind::MacroCall
-                        | ItemKind::Use | ItemKind::ExternCrate | ItemKind::ExternBlock
-                        | ItemKind::Error | ItemKind::Unhandled => continue,
+                        ItemKind::Function
+                        | ItemKind::Struct
+                        | ItemKind::Union
+                        | ItemKind::Enum
+                        | ItemKind::Trait
+                        | ItemKind::Impl
+                        | ItemKind::Const
+                        | ItemKind::Static
+                        | ItemKind::TypeAlias
+                        | ItemKind::TraitAlias
+                        | ItemKind::Module
+                        | ItemKind::MacroRules
+                        | ItemKind::Macro2
+                        | ItemKind::MacroCall
+                        | ItemKind::Use
+                        | ItemKind::ExternCrate
+                        | ItemKind::ExternBlock
+                        | ItemKind::Error
+                        | ItemKind::Unhandled => continue,
                     };
                     // A variant's fields and discriminant are part of its public shape.
-                    members.push(MemberView { kind: member_kind, name, signature: child.range.of(whole).trim(), provided: false });
+                    members.push(MemberView {
+                        kind: member_kind,
+                        name,
+                        signature: child.range.of(whole).trim(),
+                        provided: false,
+                    });
                 }
                 if let Some(body) = item.body {
                     // Distinguish unit, record and tuple constructors. A restricted
@@ -90,19 +117,35 @@ pub(super) fn project<'a>(
                     });
                     if tuple {
                         // A tuple struct can have a where clause after its fields.
-                        let tail = item.range.of(whole).get(body.to_usize().end..).ok_or(missing)?;
+                        let tail =
+                            item.range.of(whole).get(body.to_usize().end..).ok_or(missing)?;
                         shape.push_str(tail.trim_end_matches(';').trim_end());
                     }
                     header = shape.as_str();
                 }
             }
-            ItemKind::Trait | ItemKind::Impl | ItemKind::Module | ItemKind::Field | ItemKind::Variant
-            | ItemKind::MacroRules | ItemKind::Macro2 | ItemKind::MacroCall | ItemKind::Use
-            | ItemKind::ExternCrate | ItemKind::ExternBlock | ItemKind::Error | ItemKind::Unhandled => continue,
+            ItemKind::Trait
+            | ItemKind::Impl
+            | ItemKind::Module
+            | ItemKind::Field
+            | ItemKind::Variant
+            | ItemKind::MacroRules
+            | ItemKind::Macro2
+            | ItemKind::MacroCall
+            | ItemKind::Use
+            | ItemKind::ExternCrate
+            | ItemKind::ExternBlock
+            | ItemKind::Error
+            | ItemKind::Unhandled => continue,
         }
         let row = Declaration {
-            kind, self_key: Some(key), trait_key: None, header,
-            flags: ImplFlags::NONE, blanket: false, members: &[],
+            kind,
+            self_key: Some(key),
+            trait_key: None,
+            header,
+            flags: ImplFlags::NONE,
+            blanket: false,
+            members: &[],
         };
         rows.push(encode(row, &members)?);
     }

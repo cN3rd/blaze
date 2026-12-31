@@ -43,8 +43,8 @@
 //! its parameter or of the body (`sig_place`). The plant `Plant::ObligationsWithoutPlace` puts
 //! both back at `Cause::Body`; the control sees `DiagWithoutPlace` come back.
 
-use std::format;
 use alloc::vec::Vec;
+use std::format;
 
 use crate::body::IntSuffix;
 use crate::diag::DiagCode;
@@ -80,11 +80,18 @@ fn body() -> (Bb, ExprId, ExprId) {
 }
 
 /// The body's findings as (code, start of range), sorted; or the check's own error.
-fn findings(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId, plant: Plant) -> Result<Vec<(DiagCode, u32)>, CheckError> {
+fn findings(
+    fx: &Fx,
+    b: &Bb,
+    owner: ItemKey,
+    root: ExprId,
+    plant: Plant,
+) -> Result<Vec<(DiagCode, u32)>, CheckError> {
     let mut cx = InferCtx::new();
     match check_with(&b.view(owner, root), fx, &mut cx, &Needs::new(), plant)? {
         Outcome::Done(c) => {
-            let mut got: Vec<(DiagCode, u32)> = c.diags.iter().map(|d| (d.code, d.at.start)).collect();
+            let mut got: Vec<(DiagCode, u32)> =
+                c.diags.iter().map(|d| (d.code, d.at.start)).collect();
             got.sort();
             Ok(got)
         }
@@ -102,8 +109,13 @@ fn signature_projection_is_settled_before_the_body() {
     match &got {
         // The tail's own place (as suite/opaque.rs's `u16` return), or the block's when the
         // return site reports at its source; either is a place, never `DiagWithoutPlace`.
-        Ok(d) if d.as_slice() == [(DiagCode::Mismatch, lit.0)] || d.as_slice() == [(DiagCode::Mismatch, root.0)] => {}
-        other => wrong.push(format!("wide: want [(Mismatch, {})] (`1u16` where `u8` is wanted), got {other:?}", lit.0)),
+        Ok(d)
+            if d.as_slice() == [(DiagCode::Mismatch, lit.0)]
+                || d.as_slice() == [(DiagCode::Mismatch, root.0)] => {}
+        other => wrong.push(format!(
+            "wide: want [(Mismatch, {})] (`1u16` where `u8` is wanted), got {other:?}",
+            lit.0
+        )),
     }
     // Settled late, the projection fails after `1u16` bound `?r`: a finding with a place (the
     // body's block, where the output's obligation is filed), but not E0308 at `1u16`. The trait
@@ -169,7 +181,9 @@ fn a_deferred_projection_is_at_the_relating_expression() {
     let places = [e0.0, root.0, 1000];
     match findings(&fx, &b, f, root, Plant::None) {
         Ok(d) if !d.is_empty() && d.iter().all(|&(_, at)| places.contains(&at)) => {}
-        other => wrong.push(format!("rigid: want findings at {places:?} (`a` where `u16` is wanted), got {other:?}")),
+        other => wrong.push(format!(
+            "rigid: want findings at {places:?} (`a` where `u16` is wanted), got {other:?}"
+        )),
     }
     // Since `start_body` selects before the body (the test above), `X::A` is rigid when `a` is
     // related to `u16`: the relation defers nothing and the mismatch is at `a` with or without
@@ -180,8 +194,12 @@ fn a_deferred_projection_is_at_the_relating_expression() {
     // with the obligation filed at `Cause::Body` (the plant), it has no place.
     let (ufx, unbound, ub, uroot) = unbound();
     match findings(&ufx, &ub, unbound, uroot, Plant::None) {
-        Ok(d) if !d.is_empty() && d.iter().all(|&(c, at)| c == DiagCode::Unsatisfied && at == 1000) => {}
-        other => wrong.push(format!("unbound: want E0277 at the parameter `a` (1000), got {other:?}")),
+        Ok(d)
+            if !d.is_empty()
+                && d.iter().all(|&(c, at)| c == DiagCode::Unsatisfied && at == 1000) => {}
+        other => {
+            wrong.push(format!("unbound: want E0277 at the parameter `a` (1000), got {other:?}"))
+        }
     }
     let planted = findings(&ufx, &ub, unbound, uroot, Plant::ObligationsWithoutPlace);
     if !matches!(planted, Err(CheckError::DiagWithoutPlace { name: None, .. })) {

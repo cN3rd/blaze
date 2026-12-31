@@ -293,10 +293,8 @@ fn inline_as(
     bound: Bound,
     swap: bool,
 ) -> Result<Inlined, InlineError> {
-
     let mut summaries: Map<BodyId, FnSummary, FixedState> = new_map();
-    let (nodes, children) =
-        plan_trivial(view, root, bodies, bound, &mut summaries)?;
+    let (nodes, children) = plan_trivial(view, root, bodies, bound, &mut summaries)?;
     let (func, _imported) = emit(&nodes, &children, bodies, false, swap)?;
     let mut read = guard_vec(alloc::vec::Vec::new());
     let count = nodes.len().saturating_sub(1);
@@ -318,7 +316,6 @@ pub fn inline_guided(
     weights: &dyn SiteWeights,
     policy: InlinePolicy,
 ) -> Result<GuidedInlined, InlineError> {
-
     let mut summaries: Map<BodyId, FnSummary, FixedState> = new_map();
     inline_guided_with_cache(view, root, bodies, weights, policy, &mut summaries)
 }
@@ -365,18 +362,8 @@ pub(crate) fn inline_guided_with_base_cache(
     base: Option<&dyn SummaryLookup>,
     local: &mut Map<BodyId, FnSummary, FixedState>,
 ) -> Result<GuidedInlined, InlineError> {
-
-    let (nodes, children) = plan_guided(
-        view,
-        root,
-        bodies,
-        weights,
-        policy,
-        base,
-        local,
-    )?;
-    let (func, imported_refs) =
-        emit(&nodes, &children, bodies, policy.allow_external_refs, false)?;
+    let (nodes, children) = plan_guided(view, root, bodies, weights, policy, base, local)?;
+    let (func, imported_refs) = emit(&nodes, &children, bodies, policy.allow_external_refs, false)?;
     let mut read = Vec::with_capacity(nodes.len().saturating_sub(1));
     read.extend(nodes.iter().skip(1).map(|node| node.id));
     read.sort_unstable();
@@ -619,10 +606,7 @@ fn closed_with(
 /// `blaze-emit`'s cleanup-call rule (a plain `Op::Call` inside cleanup aborts on panic rather
 /// than unwinding to an outer handler). Returns an empty vector when `view` has no cleanup or
 /// terminate blocks (fast path: zero allocation).
-fn cleanup_blocks(
-    view: View<'_>,
-) -> Result<GuardedVec<bool>, InlineError> {
-
+fn cleanup_blocks(view: View<'_>) -> Result<GuardedVec<bool>, InlineError> {
     let blocks = view.blocks();
     let mut any = false;
     for b in 0..blocks {
@@ -785,7 +769,6 @@ fn residual_eh_with(
 /// value. Index non-projection uses once per caller, even for forward uses.
 /// Verification checks each projection index against the source members.
 fn unprojected_uses(view: View<'_>) -> GuardedVec<bool> {
-
     let mut used = guard_filled(view.len(), false);
     for at in 0..view.len() {
         if view.op(at) != Op::Project {
@@ -1084,8 +1067,6 @@ fn plan_trivial<'v>(
     bound: Bound,
     summaries: &mut Map<BodyId, FnSummary, FixedState>,
 ) -> Result<(GuardedVec<Node<'v>>, Map<(u32, usize), u32, FixedState>), InlineError> {
-
-
     verify::verify_in(view).map_err(InlineError::Verify)?;
     let mut nodes = guard_vec(alloc::vec::Vec::new());
     let mut children: Map<(u32, usize), u32, FixedState> = new_map();
@@ -1135,9 +1116,9 @@ fn plan_trivial<'v>(
         if body.op(at) != Op::Call {
             continue;
         }
-        if let Some((id, callee, summary)) = candidate_trivial(
-            &nodes, n, at, bodies, bound, used, &mut top.2, summaries
-        )? {
+        if let Some((id, callee, summary)) =
+            candidate_trivial(&nodes, n, at, bodies, bound, used, &mut top.2, summaries)?
+        {
             // With no intervening invoke, the entire splice inherits cleanup semantics.
             let in_cleanup = if caller.in_cleanup || top.3.is_empty() {
                 caller.in_cleanup
@@ -1186,11 +1167,7 @@ struct BlockLoop {
 
 /// Compute natural loop depth and co-execution runs on the original CFG. Planning
 /// precedes emission, so splitting a block for a splice cannot split its run.
-fn block_loops(
-    view: View<'_>,
-    inherited: u8,
-) -> Result<GuardedVec<BlockLoop>, InlineError> {
-
+fn block_loops(view: View<'_>, inherited: u8) -> Result<GuardedVec<BlockLoop>, InlineError> {
     let blocks = view.blocks();
     let mut loops = guard_filled(blocks, BlockLoop { depth: inherited, run: 0 });
     if blocks <= 1 {
@@ -1506,8 +1483,7 @@ fn enqueue_sites<'v>(
                 }
             }
             if !check_legal(nodes, n, at, cs, id, callee, || {
-                unprojected.get_or_insert_with(|| unprojected_uses(view)).get(at)
-                    == Some(&false)
+                unprojected.get_or_insert_with(|| unprojected_uses(view)).get(at) == Some(&false)
             })? {
                 continue;
             }
@@ -1638,8 +1614,6 @@ fn plan_guided<'v>(
     base: Option<&dyn SummaryLookup>,
     summaries: &mut Map<BodyId, FnSummary, FixedState>,
 ) -> Result<(GuardedVec<Node<'v>>, Map<(u32, usize), u32, FixedState>), InlineError> {
-
-
     verify::verify_in(view).map_err(InlineError::Verify)?;
     let mut raw_nodes = guard_vec(alloc::vec::Vec::new());
     let mut raw_summaries = guard_vec(alloc::vec::Vec::<Option<FnSummary>>::new());
@@ -1658,9 +1632,7 @@ fn plan_guided<'v>(
     raw_summaries.push(None);
 
     let mut heap = MaxHeap::new();
-    enqueue_sites(
-        &raw_nodes, 0, 0, bodies, weights, policy, base, summaries, &mut heap
-    )?;
+    enqueue_sites(&raw_nodes, 0, 0, bodies, weights, policy, base, summaries, &mut heap)?;
 
     let invalid = || InlineError::Refused { inst: 0, what: "invalid inline planning index" };
     let Ok(mut remaining) = usize::try_from(policy.max_growth) else { return Err(invalid()) };
@@ -2028,7 +2000,6 @@ struct Emit<'p, 'v, 'b> {
     imported_refs: Vec<ImportedRef>,
     /// Whether the output's spans have scopes: as the root's do (all or none).
     scoped: bool,
-
 }
 
 /// Keep the last appended index strictly below the reserved NONE sentinel.
@@ -3491,9 +3462,9 @@ fn emit(
 #[cfg(test)]
 mod tests {
     use super::{
-        Block, BlockKind, Bodies, BodyId, FnSummary, Func, GuardedVec, Inline,
-        InlinePolicy, MAX_CALLER_BLOCKS, MAX_CALLER_INSTS, NoWeights, Op, ParamFactsRec, ParamKind,
-        RefId, RefKind, SiteWeights, TINY_INSTS, TRIVIAL, Ty, Vec, View, block_of_inst, guard_vec,
+        Block, BlockKind, Bodies, BodyId, FnSummary, Func, GuardedVec, Inline, InlinePolicy,
+        MAX_CALLER_BLOCKS, MAX_CALLER_INSTS, NoWeights, Op, ParamFactsRec, ParamKind, RefId,
+        RefKind, SiteWeights, TINY_INSTS, TRIVIAL, Ty, Vec, View, block_of_inst, guard_vec,
         inline_guided, inline_guided_with_cache, inline_trivial, new_map, verify,
     };
     use crate::tests::{must_ok, must_ok_msg, must_some_msg};
@@ -3524,10 +3495,7 @@ mod tests {
         }
     }
 
-    fn inline_slot_write(
-        kind: ParamKind,
-    ) -> Func {
-
+    fn inline_slot_write(kind: ParamKind) -> Func {
         let ptr = Param {
             kind,
             facts: Facts { size: 8, align: 3, ..Facts::default() },
@@ -3612,12 +3580,10 @@ mod tests {
         );
         let scalar = must_some_msg(scalar, "the caller's constant copy length is visible");
         assert!(!scalar.ops.contains(&Op::Memmove.to_byte()));
-        let promoted =
-            must_ok_msg(crate::simplify::scalar_replace(scalar.view()), "SROA succeeds");
+        let promoted = must_ok_msg(crate::simplify::scalar_replace(scalar.view()), "SROA succeeds");
         must_ok_msg(verify::verify_in(promoted.view()), "promoted return verifies");
         assert!(promoted.view().slots.is_empty());
-        let outcome =
-            must_ok_msg(run_in(promoted.view(), &[], TEST_FUEL), "promoted return runs");
+        let outcome = must_ok_msg(run_in(promoted.view(), &[], TEST_FUEL), "promoted return runs");
         assert!(matches!(outcome, Outcome::Returned(values) if values[..] == [Val::Int(42)]));
     }
 
@@ -3634,12 +3600,10 @@ mod tests {
         let scalar = must_some_msg(scalar, "both constant copies scalarize");
         assert!(!scalar.ops.contains(&Op::Memcpy.to_byte()));
         assert!(!scalar.ops.contains(&Op::Memmove.to_byte()));
-        let promoted =
-            must_ok_msg(crate::simplify::scalar_replace(scalar.view()), "SROA succeeds");
+        let promoted = must_ok_msg(crate::simplify::scalar_replace(scalar.view()), "SROA succeeds");
         must_ok_msg(verify::verify_in(promoted.view()), "promoted byval verifies");
         assert!(promoted.view().slots.is_empty());
-        let after =
-            must_ok_msg(run_in(promoted.view(), &[], TEST_FUEL), "promoted byval runs");
+        let after = must_ok_msg(run_in(promoted.view(), &[], TEST_FUEL), "promoted byval runs");
         assert!(matches!(after, Outcome::Returned(values) if values[..] == [Val::Int(14)]));
     }
 
@@ -3837,10 +3801,7 @@ mod tests {
             );
             let after = must_ok_msg(run_in(out_view, &args, TEST_FUEL), "inlined runs");
             assert_eq!(after, before);
-            assert_eq!(
-                must_ok_msg(run_in(nested_view, &args, TEST_FUEL), "nested runs"),
-                before
-            );
+            assert_eq!(must_ok_msg(run_in(nested_view, &args, TEST_FUEL), "nested runs"), before);
             assert_eq!(
                 after,
                 Outcome::Returned({
@@ -4039,7 +4000,6 @@ mod tests {
 
     #[test]
     fn inlines_unwinding_invoke_rewriting_call_and_call_indirect() {
-
         // Callee: `helper(x: i64, fn_ptr: ptr) -> i64`: calls opaque extern `ext(x)` and
         // `call_indirect fn_ptr(r)` — both may unwind!
         let helper = {
@@ -4122,7 +4082,6 @@ mod tests {
 
     #[test]
     fn inlines_unwinding_invoke_with_callee_cleanup_and_resume() {
-
         // Callee has its own `Op::Invoke` -> `callee_pad(Cleanup)` which calls `drop_callee(p)`
         // (plain `Op::Call` inside cleanup — must NOT be rewritten to `Invoke`!) and then
         // executes `Op::Resume(exc)` (must be rewritten to `Jump(caller_pad_body, [exc])`).
@@ -4208,7 +4167,6 @@ mod tests {
 
     #[test]
     fn inlines_three_level_nested_invoke_call_resume_chain() {
-
         // Leaf `c`: calls opaque `ext(x)` (plain `Op::Call`) AND invokes `ext2(x)` with cleanup+resume.
         let leaf_c = {
             let mut b = Builder::<Full>::new(64);
@@ -4347,8 +4305,7 @@ mod tests {
             links.push((body_id(1), target, body_id(2)));
             let bank = LocalBank { bodies, links };
             let root = bank.bodies[0].1.view();
-            let trivial =
-                must_ok_msg(inline_trivial(root, body_id(1), &bank, TRIVIAL), "trivial");
+            let trivial = must_ok_msg(inline_trivial(root, body_id(1), &bank, TRIVIAL), "trivial");
             let guided = must_ok_msg(
                 inline_guided(root, body_id(1), &bank, &NoWeights, InlinePolicy::default()),
                 "guided",
@@ -4368,7 +4325,6 @@ mod tests {
 
     #[test]
     fn catch_invoke_inlines_plain_calls_but_refuses_inner_eh_shadowing() {
-
         // Plain-call callee: safe to inline into `BlockKind::Catch` (Call -> Invoke(..., catch_pad)).
         let plain_callee = {
             let mut b = Builder::<Full>::new(64);
@@ -4464,7 +4420,6 @@ mod tests {
 
     #[test]
     fn inlines_multi_return_unwinding_invoke() {
-
         // Multi-return callee `(ptr, i64) -> (ptr, i64)` with an un-inlined `Call` that may unwind.
         let callee = {
             let mut b = Builder::<Full>::new(64);
@@ -4548,7 +4503,6 @@ mod tests {
 
     #[test]
     fn inlining_variadic_c_call_into_invoke_keeps_plain_call() {
-
         // Callee wraps a C-variadic call (like `fcntl(fd, cmd, arg)`).
         let callee = {
             let mut b = Builder::<Full>::new(64);
@@ -4623,11 +4577,7 @@ mod tests {
         );
     }
 
-    fn unary_body(
-        inline: Inline,
-        adds: usize,
-        calls: &[usize],
-    ) -> Func {
+    fn unary_body(inline: Inline, adds: usize, calls: &[usize]) -> Func {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -4811,10 +4761,8 @@ mod tests {
         );
         assert!(!result.func().ops.contains(&Op::Call.to_byte()));
         assert_eq!(result.func().datas.len(), 1);
-        let after = must_ok_msg(
-            run_in(result.func().view(), &[Val::Int(0)], TEST_FUEL),
-            "loads run",
-        );
+        let after =
+            must_ok_msg(run_in(result.func().view(), &[Val::Int(0)], TEST_FUEL), "loads run");
         assert!(matches!(after, Outcome::Returned(values) if values[..] == [Val::Int(42)]));
     }
 
@@ -4891,13 +4839,7 @@ mod tests {
             links.push((body_id(1), target, body_id(2)));
             let bank = LocalBank { bodies, links };
             let guided = must_ok_msg(
-                inline_guided(
-                    bank.bodies[0].1.view(),
-                    body_id(1),
-                    &bank,
-                    &Weight(weight),
-                    policy,
-                ),
+                inline_guided(bank.bodies[0].1.view(), body_id(1), &bank, &Weight(weight), policy),
                 "repeated calls inline",
             );
             let out = guided.func.view();

@@ -11,28 +11,29 @@
 use core::fmt::{self, Write as _};
 
 use blaze_expand::seen::SeenRoot;
-use hashbrown::HashMap as Map;
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey as LibKey};
 use blaze_scope::body_macros::Prepares;
+use blaze_scope::crate_env::{BinNames, CrateEnv, EnvFacts};
+use blaze_scope::graph::Sysroot;
+use blaze_scope::resolve::{At, CrateInput, Names, SourceTexts, resolve_crates};
+use blaze_scope::task::{Cfg, Serial, Target};
+use blaze_surface::{Edition as SurfaceEdition, ItemKind};
+use blaze_typeck::{
+    self as tc, Abi, AdjustKind, BodyView, Checked, Expr, ExprId, FloatTy, FnPtrHeader, IntTy,
+    ItemKey, LangItem, Mutbl, Name, PNode, PTy, PTys, Pat, PatId, Safety, Stmt, UintTy,
+};
+use blaze_unit_graph::{Implicit, Prelude, StdIs};
+use edition::{Edition as RustEdition, PackageEdition};
+use hashbrown::HashMap as Map;
 use std::string::String as OwnString;
 use std::vec::Vec;
-use blaze_scope::crate_env::{BinNames, EnvFacts, CrateEnv};
-use blaze_scope::graph::Sysroot;
-use blaze_scope::resolve::{CrateInput, resolve_crates, Names, At, SourceTexts};
-use blaze_scope::task::{Cfg, Target, Serial};
-use blaze_surface::{ItemKind, Edition as SurfaceEdition};
-use blaze_typeck::{self as tc, LangItem, PTys, PatId, Safety, UintTy, Mutbl, FnPtrHeader, Checked, PNode, IntTy, Pat, ExprId, AdjustKind, Expr, FloatTy, Abi, BodyView,
-    ItemKey, Name, PTy, Stmt,
-};
-use blaze_unit_graph::{StdIs, Implicit, Prelude};
-use edition::{PackageEdition, Edition as RustEdition};
 
 use super::Front2;
-use super::body::{lower_member, Body, BodyError, lower_fn};
-use super::check::{Records, BuildOrder, eval_len, check_body};
-use super::consts::{Consts, ConstFail};
+use super::body::{Body, BodyError, lower_fn, lower_member};
+use super::check::{BuildOrder, Records, check_body, eval_len};
+use super::consts::{ConstFail, Consts};
 use super::heads::Store;
-use super::keys::{MemberKind, checker_of, Keys, Origin};
+use super::keys::{Keys, MemberKind, Origin, checker_of};
 use super::source::NamesSource;
 use super::spell::Spelling;
 use super::types::type_children_into;
@@ -40,10 +41,7 @@ use crate::refusal::SourceFile;
 
 #[cfg(test)]
 /// Standard Rust 2024 edition.
-pub(crate) const RUST_2024: PackageEdition = PackageEdition {
-    syntax: RustEdition::Edition2024,
-    
-};
+pub(crate) const RUST_2024: PackageEdition = PackageEdition { syntax: RustEdition::Edition2024 };
 
 #[cfg(test)]
 /// Upper bound on type nodes expanded by [`format_ty_in`] (prevents runaway output).
@@ -77,13 +75,7 @@ pub(crate) struct InspectOpts {
 
 impl Default for InspectOpts {
     fn default() -> Self {
-        Self {
-            coercions: true,
-            defaults: true,
-            try_sites: true,
-            bindings: true,
-            all_exprs: false,
-        }
+        Self { coercions: true, defaults: true, try_sites: true, bindings: true, all_exprs: false }
     }
 }
 
@@ -176,10 +168,16 @@ pub(crate) enum InspectError {
 impl fmt::Display for InspectError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            InspectError::CrateEnv { message } => write!(f, "inspect: failed to initialize crate environment: {}", message.as_str()),
-            InspectError::Resolve { message } => write!(f, "inspect: name resolution failed: {}", message.as_str()),
+            InspectError::CrateEnv { message } => {
+                write!(f, "inspect: failed to initialize crate environment: {}", message.as_str())
+            }
+            InspectError::Resolve { message } => {
+                write!(f, "inspect: name resolution failed: {}", message.as_str())
+            }
             InspectError::Front(e) => write!(f, "inspect: front-end setup failed: {e}"),
-            InspectError::ItemNotFound => f.write_str("inspect: no matching function found for filter"),
+            InspectError::ItemNotFound => {
+                f.write_str("inspect: no matching function found for filter")
+            }
             InspectError::CheckFailed { message } => write!(f, "inspect: {message}"),
         }
     }
@@ -216,7 +214,7 @@ impl<'s> NameTable<'s> {
     /// field names, struct field names, and generic parameter names resolve even when declared in
     /// another item (type aliases, structs, signatures).
     pub(crate) fn from_source(source: &'s str) -> Self {
-    let alloc = ::std::alloc::Global;
+        let alloc = ::std::alloc::Global;
 
         let by_name = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut table = Self { by_name: (by_name, alloc) };
@@ -351,14 +349,13 @@ enum FmtOp {
 /// structural records (`{ a: u32, b: bool }`), structural unions (`ErrA | ErrB`), ADTs with
 /// generic arguments (`Result<u32, ErrA | ErrB>`), tuples, references, pointers, slices, arrays,
 /// fn pointers, closures, futures, projections, trait objects, and const values.
-pub(crate) fn format_ty_in<'a, 'n, S, >(
+pub(crate) fn format_ty_in<'a, 'n, S>(
     tys: PTys<'_>,
     root: PTy,
     cx: &TypeFmtCx<'a, 'n, S>,
     out: &mut OwnString,
 ) where
     S: NamesSource<'n>,
-
 {
     {
         format_ty(tys, root, cx, out);
@@ -366,15 +363,9 @@ pub(crate) fn format_ty_in<'a, 'n, S, >(
 }
 
 #[cfg(test)]
-fn format_ty<'a, 'n, S>(
-    tys: PTys<'_>,
-    root: PTy,
-    cx: &TypeFmtCx<'a, 'n, S>,
-    out: &mut OwnString,
-)
+fn format_ty<'a, 'n, S>(tys: PTys<'_>, root: PTy, cx: &TypeFmtCx<'a, 'n, S>, out: &mut OwnString)
 where
     S: NamesSource<'n>,
-
 {
     let mut stack = Vec::with_capacity(32);
     let stack = &mut stack;
@@ -480,10 +471,9 @@ where
                                 stack.push(FmtOp::Ty(field_ty));
                                 stack.push(FmtOp::Static(": "));
                                 match names.and_then(|ns| ns.get(idx).copied()) {
-                                    Some(name) => stack.push(FmtOp::Name {
-                                        name,
-                                        fallback_index: idx,
-                                    }),
+                                    Some(name) => {
+                                        stack.push(FmtOp::Name { name, fallback_index: idx })
+                                    }
                                     None => {
                                         stack.push(FmtOp::Name {
                                             name: Name(0),
@@ -686,7 +676,8 @@ fn write_uint_ty(u: UintTy, out: &mut OwnString) {
     }
 }
 
-#[cfg(test)] const fn float_ty_str(f: FloatTy) -> &'static str {
+#[cfg(test)]
+const fn float_ty_str(f: FloatTy) -> &'static str {
     match f {
         FloatTy::F16 => "f16",
         FloatTy::F32 => "f32",
@@ -738,13 +729,40 @@ fn format_const_value(tys: PTys<'_>, ty: PTy, bits: u128, out: &mut OwnString) {
             let signed = i128::from_le_bytes((bits << shift).to_le_bytes()) >> shift;
             let _ = write!(out, "{signed}");
         }
-        Ok(PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..)
-           | PNode::Union(..) | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..)
-           | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-           | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..)
-           | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-           | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. }
-           | PNode::ExAuto(..) | PNode::Foreign(..)) | Err(_) => {
+        Ok(
+            PNode::Uint(..)
+            | PNode::Float(..)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Tuple(..)
+            | PNode::Record(..)
+            | PNode::Union(..)
+            | PNode::Ref(..)
+            | PNode::OutRef(..)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Slice(..)
+            | PNode::Pat(..)
+            | PNode::Adt(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Param(..)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(..)
+            | PNode::Dynamic(..)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(..)
+            | PNode::Foreign(..),
+        )
+        | Err(_) => {
             let _ = write!(out, "{bits}");
         }
     }
@@ -815,7 +833,6 @@ pub(super) fn clamp_char_boundary(s: &str, offset: usize) -> usize {
 #[cfg(test)]
 /// Iteratively checks whether `root` in `tys` contains any `PNode::Infer` hole.
 fn has_infer_hole(tys: PTys<'_>, root: PTy) -> Option<bool> {
-
     let mut stack = {
         let mut stack = Vec::with_capacity(16);
         stack.push(root);
@@ -843,7 +860,11 @@ fn has_infer_hole(tys: PTys<'_>, root: PTy) -> Option<bool> {
 ///
 /// When `error_arg_only` is `true` (e.g. `-> Result<u32, _>`), targets the `_` inside the second
 /// generic argument after `,`; otherwise targets the first standalone `_` after `->`.
-fn find_return_hole_offset(item_text: &str, header_end: usize, error_arg_only: bool) -> Option<usize> {
+fn find_return_hole_offset(
+    item_text: &str,
+    header_end: usize,
+    error_arg_only: bool,
+) -> Option<usize> {
     let header = item_text.get(..header_end.min(item_text.len()))?;
     let bytes = header.as_bytes();
     // Locate top-level `->` outside `()`, `<>`, `[]`, `{}`.
@@ -887,12 +908,9 @@ fn find_return_hole_offset(item_text: &str, header_end: usize, error_arg_only: b
     while p + 5 <= ret_bytes.len() {
         if ret_slice.get(p..p + 5) == Some("where") {
             let before_ok = p == 0
-                || ret_bytes
-                    .get(p - 1)
-                    .is_some_and(|c| !c.is_ascii_alphanumeric() && *c != b'_');
-            let after_ok = ret_bytes
-                .get(p + 5)
-                .map_or(true, |c| !c.is_ascii_alphanumeric() && *c != b'_');
+                || ret_bytes.get(p - 1).is_some_and(|c| !c.is_ascii_alphanumeric() && *c != b'_');
+            let after_ok =
+                ret_bytes.get(p + 5).map_or(true, |c| !c.is_ascii_alphanumeric() && *c != b'_');
             if before_ok && after_ok {
                 scan_end = p;
                 break;
@@ -915,9 +933,8 @@ fn find_return_hole_offset(item_text: &str, header_end: usize, error_arg_only: b
                     || ret_bytes
                         .get(j - 1)
                         .is_some_and(|c| !c.is_ascii_alphanumeric() && *c != b'_');
-                let next_ok = ret_bytes
-                    .get(j + 1)
-                    .map_or(true, |c| !c.is_ascii_alphanumeric() && *c != b'_');
+                let next_ok =
+                    ret_bytes.get(j + 1).map_or(true, |c| !c.is_ascii_alphanumeric() && *c != b'_');
                 if prev_ok && next_ok {
                     return Some(ret_start + j + 1);
                 }
@@ -996,7 +1013,12 @@ fn find_matching_brace(bytes: &[u8], open: usize) -> Option<usize> {
 /// Checks whether a `Pat::Bind` at `pat_text` actually corresponds to a user-written binding for
 /// `ident` (filtering out hygienic bindings introduced by `?` / `for` desugarings) and returns
 /// the item-relative byte offset immediately after the bound identifier.
-fn binding_hint_offset(pat_text: &str, pat_start: usize, ident: &str, has_subpat: bool) -> Option<usize> {
+fn binding_hint_offset(
+    pat_text: &str,
+    pat_start: usize,
+    ident: &str,
+    has_subpat: bool,
+) -> Option<usize> {
     let trimmed_end = pat_text.trim_end();
     if trimmed_end.is_empty() {
         return None;
@@ -1030,10 +1052,7 @@ fn ident_matches_tail(text: &str, ident: &str) -> bool {
                 .last()
                 .is_some_and(|c| !c.is_ascii_alphanumeric() && *c != b'_');
     }
-    prefix
-        .as_bytes()
-        .last()
-        .is_some_and(|c| !c.is_ascii_alphanumeric() && *c != b'_')
+    prefix.as_bytes().last().is_some_and(|c| !c.is_ascii_alphanumeric() && *c != b'_')
 }
 
 #[cfg(test)]
@@ -1087,14 +1106,23 @@ fn mark_pat_tree(body: &BodyView<'_>, root_pat: PatId, marked: &mut [bool]) {
                     stack.push(p);
                 }
             }
-            Pat::Missing | Pat::Wild | Pat::Bind { sub: None, .. } | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
+            Pat::Missing
+            | Pat::Wild
+            | Pat::Bind { sub: None, .. }
+            | Pat::Lit(_)
+            | Pat::NegLit(_)
+            | Pat::Path(_)
+            | Pat::Regex { .. } => {}
         }
     }
 }
 
 #[cfg(test)]
 /// Extracts all inlay hints for one checked function body.
-#[expect(clippy::too_many_arguments, reason = "explicit capability and table inputs without global state")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "explicit capability and table inputs without global state"
+)]
 pub(crate) fn collect_body_hints<'a, 'n, S>(
     full_source: &str,
     item_text: &str,
@@ -1107,9 +1135,7 @@ pub(crate) fn collect_body_hints<'a, 'n, S>(
 ) -> Vec<Hint>
 where
     S: NamesSource<'n>,
-
 {
-
     let lines = LineIndex::new(full_source);
     let mut hints: Vec<Hint> = Vec::new();
     let checked_tys = checked.types.view();
@@ -1118,13 +1144,7 @@ where
     let push_hint = |hints: &mut Vec<Hint>, abs_offset: usize, kind: HintKind, label: OwnString| {
         let clamped = clamp_char_boundary(full_source, abs_offset);
         let (line, col) = lines.line_col(full_source, clamped);
-        hints.push(Hint {
-            line,
-            col,
-            byte_offset: clamped,
-            kind,
-            label,
-        });
+        hints.push(Hint { line, col, byte_offset: clamped, kind, label });
     };
 
     // 1. Inferred return type / `Result<T, _>` error union hint in the function header.
@@ -1138,11 +1158,7 @@ where
             .unwrap_or_else(|| find_body_brace(item_text));
 
         let is_result_err_hole = is_result_error_hole(cx.store, owner);
-        let err_ty = if is_result_err_hole {
-            cx.store.inferred_error_set(owner)
-        } else {
-            None
-        };
+        let err_ty = if is_result_err_hole { cx.store.inferred_error_set(owner) } else { None };
 
         let hole_rel = match err_ty {
             Some(_) => find_return_hole_offset(item_text, header_end, true)
@@ -1196,7 +1212,9 @@ where
             continue;
         }
         let Some(match_range) = body_view.expr_ranges.get(idx).copied() else { continue };
-        let (Ok(start), Ok(end)) = (usize::try_from(match_range.start), usize::try_from(match_range.end)) else {
+        let (Ok(start), Ok(end)) =
+            (usize::try_from(match_range.start), usize::try_from(match_range.end))
+        else {
             continue;
         };
         if item_text.get(start..end).map_or(true, |s| !s.trim_end().ends_with('?')) {
@@ -1230,13 +1248,17 @@ where
 
         // Skip fn parameters (always explicitly typed in Rust signatures).
         for &p in body_view.params {
-            {  mark_pat_tree(body_view, p, skip_pat) };
+            {
+                mark_pat_tree(body_view, p, skip_pat)
+            };
         }
         // Skip `let pat: ConcreteTy = ...` when the annotation has no `_` hole.
         for stmt in body_view.stmts {
             if let Stmt::Let { pat, ty: Some(ann_ty), .. } = *stmt {
                 if has_infer_hole(body_view.types, ann_ty) != Some(true) {
-                    {  mark_pat_tree(body_view, pat, skip_pat) };
+                    {
+                        mark_pat_tree(body_view, pat, skip_pat)
+                    };
                 }
             }
         }
@@ -1248,7 +1270,9 @@ where
                         for (&p, &opt_ty) in p_slice.iter().zip(t_slice.iter()) {
                             if let Some(ann_ty) = opt_ty {
                                 if has_infer_hole(body_view.types, ann_ty) != Some(true) {
-                                    {  mark_pat_tree(body_view, p, skip_pat) };
+                                    {
+                                        mark_pat_tree(body_view, p, skip_pat)
+                                    };
                                 }
                             }
                         }
@@ -1273,7 +1297,8 @@ where
                 continue;
             }
             let Some(range) = body_view.pat_ranges.get(idx).copied() else { continue };
-            let (Ok(start), Ok(end)) = (usize::try_from(range.start), usize::try_from(range.end)) else {
+            let (Ok(start), Ok(end)) = (usize::try_from(range.start), usize::try_from(range.end))
+            else {
                 continue;
             };
             let Some(pat_text) = item_text.get(start..end) else { continue };
@@ -1309,7 +1334,8 @@ where
                 continue;
             }
             let Some(range) = body_view.expr_ranges.get(idx).copied() else { continue };
-            let (Ok(start), Ok(end)) = (usize::try_from(range.start), usize::try_from(range.end)) else {
+            let (Ok(start), Ok(end)) = (usize::try_from(range.start), usize::try_from(range.end))
+            else {
                 continue;
             };
             let Some(expr_slice) = item_text.get(start..end) else { continue };
@@ -1336,7 +1362,12 @@ where
                     &mut label,
                 );
             }
-            push_hint(&mut hints, item_byte_start + start + close_rel, HintKind::DefaultFields, label);
+            push_hint(
+                &mut hints,
+                item_byte_start + start + close_rel,
+                HintKind::DefaultFields,
+                label,
+            );
         }
     }
 
@@ -1360,7 +1391,9 @@ where
                 continue;
             }
             let prefix = match kind {
-                AdjustKind::UnionInject { .. } | AdjustKind::UnionWiden | AdjustKind::UniformityWiden => "widen -> ",
+                AdjustKind::UnionInject { .. }
+                | AdjustKind::UnionWiden
+                | AdjustKind::UniformityWiden => "widen -> ",
                 AdjustKind::RecordProject => "project -> ",
                 AdjustKind::Unsize => "unsize -> ",
                 AdjustKind::ClosureFnPointer => "fn ptr -> ",
@@ -1368,10 +1401,12 @@ where
                     // Only show overloaded deref coercions when target type differs from
                     // the expression's inner referenced type (e.g. `&String -> str`).
                     let src_ty = checked.expr_ty.get(eid.ix()).copied();
-                    let redundant = src_ty.is_some_and(|st| if let Ok(PNode::Ref(_, inner)) = checked_tys.node(st) {
-                        inner == target_ty
-                    } else {
-                        st == target_ty
+                    let redundant = src_ty.is_some_and(|st| {
+                        if let Ok(PNode::Ref(_, inner)) = checked_tys.node(st) {
+                            inner == target_ty
+                        } else {
+                            st == target_ty
+                        }
                     });
                     if redundant {
                         continue;
@@ -1386,7 +1421,8 @@ where
                 | AdjustKind::MutToConstPointer => continue,
             };
             let Some(range) = body_view.expr_ranges.get(eid.ix()).copied() else { continue };
-            let (Ok(start), Ok(end)) = (usize::try_from(range.start), usize::try_from(range.end)) else {
+            let (Ok(start), Ok(end)) = (usize::try_from(range.start), usize::try_from(range.end))
+            else {
                 continue;
             };
             if end <= start || end > item_text.len() {
@@ -1419,7 +1455,8 @@ where
                 continue;
             }
             let Some(range) = body_view.expr_ranges.get(idx).copied() else { continue };
-            let (Ok(start), Ok(end)) = (usize::try_from(range.start), usize::try_from(range.end)) else {
+            let (Ok(start), Ok(end)) = (usize::try_from(range.start), usize::try_from(range.end))
+            else {
                 continue;
             };
             if end <= start || end > item_text.len() {
@@ -1464,7 +1501,10 @@ fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [
         *slot = true;
         let Some(&expr) = body.exprs.get(eid.ix()) else { continue };
         match expr {
-            Expr::Return { value: Some(v) } | Expr::Become { value: v } | Expr::Break { value: Some(v), .. } | Expr::Paren(v) => {
+            Expr::Return { value: Some(v) }
+            | Expr::Become { value: v }
+            | Expr::Break { value: Some(v), .. }
+            | Expr::Paren(v) => {
                 stack.push(v);
             }
             Expr::Call { callee, args } => {
@@ -1475,15 +1515,45 @@ fn mark_expr_shallow_synthetic(body: &BodyView<'_>, root: ExprId, marked: &mut [
                     }
                 }
             }
-            Expr::Return { value: None } | Expr::Break { value: None, .. } | Expr::Missing | Expr::Lit(..) | Expr::Local(..)
-            | Expr::Path(..) | Expr::Block { .. } | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. }
-            | Expr::Loop { .. } | Expr::Continue { .. } | Expr::MethodCall { .. } | Expr::Field { .. }
-            | Expr::TupleField { .. } | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Assign { .. }
-            | Expr::AssignOp { .. } | Expr::Ref { .. } | Expr::Cast { .. } | Expr::Tuple { .. }
-            | Expr::Array { .. } | Expr::Repeat { .. } | Expr::Struct { .. } | Expr::Record { .. }
-            | Expr::Index { .. } | Expr::Closure { .. } | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..)
-            | Expr::Defer(..) | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. }
-            | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => {}
+            Expr::Return { value: None }
+            | Expr::Break { value: None, .. }
+            | Expr::Missing
+            | Expr::Lit(..)
+            | Expr::Local(..)
+            | Expr::Path(..)
+            | Expr::Block { .. }
+            | Expr::If { .. }
+            | Expr::Let { .. }
+            | Expr::Match { .. }
+            | Expr::Loop { .. }
+            | Expr::Continue { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Field { .. }
+            | Expr::TupleField { .. }
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Assign { .. }
+            | Expr::AssignOp { .. }
+            | Expr::Ref { .. }
+            | Expr::Cast { .. }
+            | Expr::Tuple { .. }
+            | Expr::Array { .. }
+            | Expr::Repeat { .. }
+            | Expr::Struct { .. }
+            | Expr::Record { .. }
+            | Expr::Index { .. }
+            | Expr::Closure { .. }
+            | Expr::FormatArgs { .. }
+            | Expr::Await(..)
+            | Expr::Do(..)
+            | Expr::Defer(..)
+            | Expr::AsyncBlock { .. }
+            | Expr::Underscore
+            | Expr::OffsetOf { .. }
+            | Expr::RawRef { .. }
+            | Expr::OutRef { .. }
+            | Expr::ConstBlock { .. }
+            | Expr::Asm { .. } => {}
         }
     }
 }
@@ -1495,7 +1565,9 @@ fn is_result_error_hole(store: &Store<'_>, owner: ItemKey) -> bool {
     let Ok(PNode::Adt(_, args)) = tys.node(head.output) else { return false };
     let Ok(slice) = tys.list(args) else { return false };
     let (Some(&ok_ty), Some(&err_ty)) = (slice.first(), slice.get(1)) else { return false };
-    slice.len() == 2 && has_infer_hole(tys, ok_ty) == Some(false) && has_infer_hole(tys, err_ty) == Some(true)
+    slice.len() == 2
+        && has_infer_hole(tys, ok_ty) == Some(false)
+        && has_infer_hole(tys, err_ty) == Some(true)
 }
 
 #[cfg(test)]
@@ -1509,7 +1581,10 @@ fn find_fru_ty(fru_indices: &[u32], fru_tys: &[PTy], wanted: u32) -> Option<PTy>
 }
 
 #[cfg(test)]
-#[expect(clippy::too_many_arguments, reason = "formats one defaulted field from checked record or ADT metadata")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "formats one defaulted field from checked record or ADT metadata"
+)]
 fn write_default_field_entry<'a, 'n, S>(
     checked: &Checked<'_>,
     checked_tys: PTys<'_>,
@@ -1521,7 +1596,6 @@ fn write_default_field_entry<'a, 'n, S>(
     out: &mut OwnString,
 ) where
     S: NamesSource<'n>,
-
 {
     let mut name_written = false;
     let mut fallback_ty: Option<(PTys<'_>, PTy)> = None;
@@ -1559,13 +1633,41 @@ fn write_default_field_entry<'a, 'n, S>(
                     }
                 }
             }
-            Ok(PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never
-               | PNode::Tuple(..) | PNode::Union(..) | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..)
-               | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-               | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..)
-               | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-               | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. }
-               | PNode::ExAuto(..) | PNode::Foreign(..)) | Err(_) => {}
+            Ok(
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(..)
+                | PNode::Uint(..)
+                | PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(..)
+                | PNode::Union(..)
+                | PNode::Ref(..)
+                | PNode::OutRef(..)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(..)
+                | PNode::Pat(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(..)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::Dynamic(..)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(..)
+                | PNode::Foreign(..),
+            )
+            | Err(_) => {}
         }
     }
 
@@ -1596,8 +1698,14 @@ fn find_expr_variant(checked: &Checked<'_>, eid: ExprId) -> Option<usize> {
     match defs.get(at)? {
         tc::Def::Ctor { variant, .. } => usize::try_from(*variant).ok(),
         tc::Def::Adt(_) => Some(0),
-        tc::Def::Fn(_) | tc::Def::Const(_) | tc::Def::Static(..) | tc::Def::Trait(_) | tc::Def::TyParam(_)
-        | tc::Def::Prim(_) | tc::Def::SelfTy | tc::Def::Alias(_) => None,
+        tc::Def::Fn(_)
+        | tc::Def::Const(_)
+        | tc::Def::Static(..)
+        | tc::Def::Trait(_)
+        | tc::Def::TyParam(_)
+        | tc::Def::Prim(_)
+        | tc::Def::SelfTy
+        | tc::Def::Alias(_) => None,
     }
 }
 
@@ -1638,14 +1746,11 @@ fn format_resolved_signature<'a, 'n, S>(
 ) -> OwnString
 where
     S: NamesSource<'n>,
-
 {
     let mut sig = String::new();
     let trimmed = item_text.trim_start();
     // Preserve leading visibility / qualifiers succinctly if present before `fn`.
-    let head_prefix = item_text
-        .get(..find_body_brace(item_text))
-        .unwrap_or(trimmed);
+    let head_prefix = item_text.get(..find_body_brace(item_text)).unwrap_or(trimmed);
     if has_leading_keyword(head_prefix, "pub") {
         sig.push_str("pub ");
     }
@@ -1772,7 +1877,9 @@ impl<'n> FnCandidate<'n> {
     #[cfg(test)]
     fn byte_start(&self) -> usize {
         match self {
-            FnCandidate::Free { byte_start, .. } | FnCandidate::Member { byte_start, .. } => *byte_start,
+            FnCandidate::Free { byte_start, .. } | FnCandidate::Member { byte_start, .. } => {
+                *byte_start
+            }
         }
     }
 
@@ -1793,7 +1900,8 @@ impl<'n> FnCandidate<'n> {
                     return true;
                 }
                 if let Some((lhs, rhs)) = wanted.rsplit_once("::") {
-                    return rhs == *member_name && (*container_name == lhs || container_name.ends_with(lhs));
+                    return rhs == *member_name
+                        && (*container_name == lhs || container_name.ends_with(lhs));
                 }
                 false
             }
@@ -1854,7 +1962,8 @@ fn short_impl_target(header: &str) -> &str {
 /// matching function or method.
 ///
 /// Detailed result of [`inspect_source_detailed`] preserving partial-check stats.
-#[cfg(test)] pub(super) struct DetailedInspect {
+#[cfg(test)]
+pub(super) struct DetailedInspect {
     pub(super) output: InspectOutput,
     pub(super) skipped: u32,
     pub(super) first_failure: Option<OwnString>,
@@ -1925,15 +2034,17 @@ pub(super) fn inspect_source_detailed(
         script: None,
     };
 
-    let names = resolve_crates(&[input], Sysroot::default(), &one_source, &Serial, &names_storage).map_err(|e| {
-        let mut message = String::new();
-        let _ = write!(message, "{e}");
-        InspectError::Resolve { message }
-    })?;
+    let names = resolve_crates(&[input], Sysroot::default(), &one_source, &Serial, &names_storage)
+        .map_err(|e| {
+            let mut message = String::new();
+            let _ = write!(message, "{e}");
+            InspectError::Resolve { message }
+        })?;
 
     let front_frame = super::locals::LocalSources::default();
     let source_files = [SourceFile { path: "src/lib.rs", text: source }];
-    let mut front = Front2::new(&names, &front_frame, &source_files).map_err(InspectError::Front)?;
+    let mut front =
+        Front2::new(&names, &front_frame, &source_files).map_err(InspectError::Front)?;
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let (mut buckets, mut consts) = (None, Consts::new());
@@ -1951,9 +2062,11 @@ pub(super) fn inspect_source_detailed(
                 let Some(name) = it.name else { continue };
                 let byte_start = match NamesSource::item_start(&names, lib_key) {
                     Some((At::File(0), off)) => usize::try_from(off).unwrap_or(0),
-                    Some((At::File(_) | At::Expansion(_), _)) | None => source.find(it.text).unwrap_or(0),
+                    Some((At::File(_) | At::Expansion(_), _)) | None => {
+                        source.find(it.text).unwrap_or(0)
+                    }
                 };
-                { 
+                {
                     candidates.push(FnCandidate::Free {
                         lib: lib_key,
                         name,
@@ -1966,7 +2079,9 @@ pub(super) fn inspect_source_detailed(
                 let Some(impl_it) = NamesSource::text_of(&names, lib_key) else { continue };
                 let container_start = match NamesSource::item_start(&names, lib_key) {
                     Some((At::File(0), off)) => usize::try_from(off).unwrap_or(0),
-                    Some((At::File(_) | At::Expansion(_), _)) | None => source.find(impl_it.text).unwrap_or(0),
+                    Some((At::File(_) | At::Expansion(_), _)) | None => {
+                        source.find(impl_it.text).unwrap_or(0)
+                    }
                 };
                 let container_name = impl_it.impl_header.map_or("impl", short_impl_target);
                 let mut search_from = 0usize;
@@ -1983,7 +2098,7 @@ pub(super) fn inspect_source_detailed(
                         .or_else(|| impl_it.text.find(member.text))
                         .unwrap_or(0);
                     search_from = rel.saturating_add(member.text.len());
-                    { 
+                    {
                         candidates.push(FnCandidate::Member {
                             container_lib: lib_key,
                             container_name,
@@ -1994,10 +2109,25 @@ pub(super) fn inspect_source_detailed(
                     }
                 });
             }
-            ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::Trait | ItemKind::Const
-            | ItemKind::Static | ItemKind::TypeAlias | ItemKind::Module | ItemKind::MacroRules | ItemKind::Use
-            | ItemKind::ExternCrate | ItemKind::Variant | ItemKind::Field | ItemKind::Macro2 | ItemKind::TraitAlias
-            | ItemKind::ExternBlock | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled => {}
+            ItemKind::Struct
+            | ItemKind::Enum
+            | ItemKind::Union
+            | ItemKind::Trait
+            | ItemKind::Const
+            | ItemKind::Static
+            | ItemKind::TypeAlias
+            | ItemKind::Module
+            | ItemKind::MacroRules
+            | ItemKind::Use
+            | ItemKind::ExternCrate
+            | ItemKind::Variant
+            | ItemKind::Field
+            | ItemKind::Macro2
+            | ItemKind::TraitAlias
+            | ItemKind::ExternBlock
+            | ItemKind::MacroCall
+            | ItemKind::Error
+            | ItemKind::Unhandled => {}
         }
     }
 
@@ -2019,19 +2149,27 @@ pub(super) fn inspect_source_detailed(
         let byte_end = (byte_start + item_text.len()).min(source.len());
 
         let lowered_res = match cand {
-            FnCandidate::Free { lib, .. } => {
-                lower_with_consts(&names, prepared, &mut front, &mut store, &mut buckets, &mut consts, |k, s| {
-                    lower_fn(&names, prepared, k, s, *lib)
-                })
-            }
+            FnCandidate::Free { lib, .. } => lower_with_consts(
+                &names,
+                prepared,
+                &mut front,
+                &mut store,
+                &mut buckets,
+                &mut consts,
+                |k, s| lower_fn(&names, prepared, k, s, *lib),
+            ),
             FnCandidate::Member { container_lib, member_name, .. } => {
                 let container_ck = checker_of(*container_lib);
                 match front.keys.member(container_ck, MemberKind::Fn, *member_name) {
-                    Ok(member_ck) => {
-                        lower_with_consts(&names, prepared, &mut front, &mut store, &mut buckets, &mut consts, |k, s| {
-                            lower_member(&names, prepared, k, s, member_ck)
-                        })
-                    }
+                    Ok(member_ck) => lower_with_consts(
+                        &names,
+                        prepared,
+                        &mut front,
+                        &mut store,
+                        &mut buckets,
+                        &mut consts,
+                        |k, s| lower_member(&names, prepared, k, s, member_ck),
+                    ),
                     Err(e) => {
                         skipped = skipped.saturating_add(1);
                         if first_failure.is_none() {
@@ -2125,14 +2263,7 @@ pub(super) fn inspect_source_detailed(
             &cx,
         );
         let hints = collect_body_hints(
-            source,
-            item_text,
-            byte_start,
-            body.owner,
-            &body_view,
-            &checked,
-            &cx,
-            opts,
+            source, item_text, byte_start, body.owner, &body_view, &checked, &cx, opts,
         );
 
         let store_tys = store.tys.view();
@@ -2173,10 +2304,7 @@ pub(super) fn inspect_source_detailed(
     }
 
     Ok(DetailedInspect {
-        output: InspectOutput {
-            source: (source).to_owned(),
-            items,
-        },
+        output: InspectOutput { source: (source).to_owned(), items },
         skipped,
         first_failure,
     })
@@ -2293,7 +2421,6 @@ pub(super) fn write_json_str(s: &str, out: &mut OwnString) {
 mod tests {
     use super::{HintKind, InspectOpts, RUST_2024, inspect_source};
 
-
     fn test_alloc() -> std::alloc::Global {
         std::alloc::Global
     }
@@ -2322,6 +2449,10 @@ fn double(x: u32) -> _ {
         );
         // `z` has an explicit `: u32` annotation, so only `y` should get a binding hint.
         let binding_count = f.hints.iter().filter(|h| h.kind == HintKind::Binding).count();
-        assert_eq!(binding_count, 1, "explicitly typed `z` should not get a binding hint: {:?}", f.hints);
+        assert_eq!(
+            binding_count, 1,
+            "explicitly typed `z` should not get a binding hint: {:?}",
+            f.hints
+        );
     }
 }

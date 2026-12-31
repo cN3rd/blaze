@@ -39,7 +39,6 @@
 //! test '--test front2_auto_shape -- --nocapture'`. Needs the installed toolchain under
 //! `$HOME/.blaze/toolchain`. NEVER COMPILED by its writer (a write-only lane).
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -64,10 +63,18 @@ const MOST_LENS: u32 = 8;
 fn check_fns(edition_text: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(edition_text).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -79,8 +86,13 @@ fn check_fns(edition_text: &str, text: &str, fns: &[&str]) -> Vec<(String, Strin
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
-            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -88,7 +100,15 @@ fn check_fns(edition_text: &str, text: &str, fns: &[&str]) -> Vec<(String, Strin
                 Err(error) if lens < MOST_LENS && error.need_const().is_some() => {
                     let c = error.need_const().must("matched a missing constant");
                     lens += 1;
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     if let Err(e) = eval_len(&mut records, c) {
                         break format!("not lowered: the constant {c:x} its body names: {e}");
                     }
@@ -96,13 +116,37 @@ fn check_fns(edition_text: &str, text: &str, fns: &[&str]) -> Vec<(String, Strin
                 Err(e) => break format!("not lowered: {e}"),
                 Ok(body) => {
                     let view = body.lowered.view();
-                    let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                    let spell =
+                        Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     break match check_body(&mut records, &body, &scope) {
                         Ok(done) if done.diags.is_empty() => "clean".to_string(),
                         Ok(done) => {
-                            let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}: `{}`", d.code.code(), d.at, text.get(usize::try_from(d.at.start).must("source offset")..usize::try_from(d.at.end).must("source offset")).unwrap_or("?"))).collect();
+                            let d: Vec<String> = done
+                                .diags
+                                .iter()
+                                .map(|d| {
+                                    format!(
+                                        "{} at {:?}: `{}`",
+                                        d.code.code(),
+                                        d.at,
+                                        text.get(
+                                            usize::try_from(d.at.start).must("source offset")
+                                                ..usize::try_from(d.at.end).must("source offset")
+                                        )
+                                        .unwrap_or("?")
+                                    )
+                                })
+                                .collect();
                             format!("diags {d:?}")
                         }
                         Err(CheckFail::Diags { diags, .. }) => format!("diags {diags:?}"),
@@ -123,7 +167,13 @@ fn expect_clean(what: &str, got: &[(String, String)]) {
         println!("{l}");
     }
     let bad: Vec<&String> = lines.iter().filter(|l| !l.ends_with(": clean")).collect();
-    assert!(bad.is_empty(), "{} of {} not clean (each goal holds: `Sized` is coinductive, auto traits are structural):\n{}", bad.len(), lines.len(), lines.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "{} of {} not clean (each goal holds: `Sized` is coinductive, auto traits are structural):\n{}",
+        bad.len(),
+        lines.len(),
+        lines.join("\n")
+    );
 }
 
 /// The crate's own replica of core's `Atomic<T>`, one field at a time.
@@ -175,7 +225,14 @@ fn main() {}
 /// fix, `sized_self_at`, `sync_self_at` and `tracing_shape_sync` are not.
 #[test]
 fn sized_cycle_is_coinductive() {
-    let fns = ["sized_self_at", "sync_self_at", "tracing_shape_sync", "sync_no_self", "auto_self_ref", "sized_ptr_unit"];
+    let fns = [
+        "sized_self_at",
+        "sync_self_at",
+        "tracing_shape_sync",
+        "sync_no_self",
+        "auto_self_ref",
+        "sized_ptr_unit",
+    ];
     expect_clean("cycle", &check_fns(BLAZE_EDITION, CYCLE, &fns));
 }
 
@@ -183,6 +240,13 @@ fn sized_cycle_is_coinductive() {
 /// "rust: <fn>: clean".
 #[test]
 fn rust_edition_std() {
-    let fns = ["unpin_once", "unpin_once_lock", "send_once_lock", "sync_once_lock", "sized_core_self_ptr", "sync_core_self_ptr"];
+    let fns = [
+        "unpin_once",
+        "unpin_once_lock",
+        "send_once_lock",
+        "sync_once_lock",
+        "sized_core_self_ptr",
+        "sync_core_self_ptr",
+    ];
     expect_clean("rust", &check_fns(RUST_EDITION, RUST, &fns));
 }

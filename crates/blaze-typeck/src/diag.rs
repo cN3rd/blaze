@@ -456,8 +456,7 @@ impl DiagCode {
             DiagCode::RowMissingField => "E0609",
             DiagCode::RowLacksViolated => "E0308",
             DiagCode::RowMissingLacksBound => "E0277",
-            DiagCode::MachineVerificationFailed
-            | DiagCode::VerifiedByViolation => "E0000",
+            DiagCode::MachineVerificationFailed | DiagCode::VerifiedByViolation => "E0000",
             DiagCode::InferredVariantNeedsType => "E0282",
             DiagCode::InferredVariantNotEnum => "E0308",
             DiagCode::InferredVariantUnknown => "E0599",
@@ -837,7 +836,6 @@ pub(crate) struct PendingDiag {
     /// For an E0282 about a variable: where it was made and the goals pending on it
     /// ([`PendingDiag::with_undecided`]).
     pub undecided: Option<PendingUndecided>,
-
 }
 
 /// A diagnostic of the record.

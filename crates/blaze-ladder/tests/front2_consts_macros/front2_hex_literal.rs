@@ -2,11 +2,13 @@
 //! function. The defining crate supplies the function, and the expansion's
 //! block supplies its input. Both must be visible during constant evaluation.
 
-
 use crate::test_assert::Must;
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_drive::{Kind, Name, Tool};
-use blaze_engine::{Answer, Buffer, Cause, CellId, Done, Edit, Engine, Everything, Phase, Planned, Plant, SVec, Stage, Stands, Tools};
+use blaze_engine::{
+    Answer, Buffer, Cause, CellId, Done, Edit, Engine, Everything, Phase, Planned, Plant, SVec,
+    Stage, Stands, Tools,
+};
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::crates::{Toolchain, syntax_of};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::check::{BuildOrder, CheckFail, Records as Check};
@@ -15,7 +17,9 @@ use blaze_ladder::front2::heads::Store;
 use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld, Refused};
 use blaze_ladder::front2::project_records::BodySource;
-use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records, RecordsStorage};
+use blaze_ladder::front2::source::{
+    Load, LoadedExpansion, Log, NamesSource, Records, RecordsStorage,
+};
 use blaze_ladder::front2::tables::recorder::{Recorder, TableRead};
 use blaze_ladder::front2::tables::view::{Tables, TablesOpts};
 use blaze_ladder::refusal::SourceFile;
@@ -320,8 +324,12 @@ struct Files<'a> {
 impl<'a> Files<'a> {
     fn library(&self, path: &str) -> Option<&'a [u8]> {
         let relative = std::path::Path::new(path.strip_prefix("/library/")?);
-        assert!(relative.components().all(|p| matches!(p, std::path::Component::Normal(_))), "{path}");
-        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library").join(relative);
+        assert!(
+            relative.components().all(|p| matches!(p, std::path::Component::Normal(_))),
+            "{path}"
+        );
+        let file =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library").join(relative);
         match std::fs::read(&file) {
             Ok(bytes) => Some(self.library_bytes.push_get(bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -336,7 +344,9 @@ impl<'a> SourceTexts<'a> for Files<'a> {
             (0, "/app/src/lib.rs") => Some(self.app),
             (1, "/dep/src/lib.rs") => Some(self.dep),
             (1, "/dep/src/hex_literal.rs") => Some(ALLOY_HEX),
-            (2, _) => Some(std::str::from_utf8(self.library(path)?).unwrap_or_else(|e| panic!("{path}: {e}"))),
+            (2, _) => Some(
+                std::str::from_utf8(self.library(path)?).unwrap_or_else(|e| panic!("{path}: {e}")),
+            ),
             (3, "/facade/src/lib.rs") => Some(ALLOY_CORE),
             (4, "/alloy/src/lib.rs") => Some(ALLOY),
             _ => None,
@@ -362,39 +372,60 @@ struct Saved<'a>(Vec<CrateRecords<'a>>);
 
 impl<'a> Saved<'a> {
     fn new<'n: 'a>(names: &Names<'n>, keep: &'a ScopeStorage<'_>) -> Self {
-        Self(names.crates().iter().map(|c| CrateRecords {
-            names: aligned(&names_record::encode(c).must("names record"), keep),
-            items: aligned(&items_record::encode_with(c, names).must("items record"), keep),
-            files: c.files.iter().map(|f| (f.package.as_str(), f.text)).collect(),
-            expansions: c.expansions.iter().filter_map(|(key, row)| {
-                let made = row.made?;
-                let origins: &[u8] = match &made.origins {
-                    Ok(bytes) => *bytes,
-                    Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => &[],
-                    Err(e) => panic!("origins of expansion {key:?}: {e:?}"),
-                };
-                Some((*key, made.text, origins))
-            }).collect(),
-        }).collect())
+        Self(
+            names
+                .crates()
+                .iter()
+                .map(|c| CrateRecords {
+                    names: aligned(&names_record::encode(c).must("names record"), keep),
+                    items: aligned(&items_record::encode_with(c, names).must("items record"), keep),
+                    files: c.files.iter().map(|f| (f.package.as_str(), f.text)).collect(),
+                    expansions: c
+                        .expansions
+                        .iter()
+                        .filter_map(|(key, row)| {
+                            let made = row.made?;
+                            let origins: &[u8] = match &made.origins {
+                                Ok(bytes) => *bytes,
+                                Err(
+                                    OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. },
+                                ) => &[],
+                                Err(e) => panic!("origins of expansion {key:?}: {e:?}"),
+                            };
+                            Some((*key, made.text, origins))
+                        })
+                        .collect(),
+                })
+                .collect(),
+        )
     }
 }
 
 impl<'a, 'data: 'a> Load<'a> for Saved<'data> {
-    fn names(&self, krate: usize) -> Option<&'a [u8]> { Some(self.0.get(krate)?.names) }
-    fn items(&self, krate: usize) -> Option<&'a [u8]> { Some(self.0.get(krate)?.items) }
+    fn names(&self, krate: usize) -> Option<&'a [u8]> {
+        Some(self.0.get(krate)?.names)
+    }
+    fn items(&self, krate: usize) -> Option<&'a [u8]> {
+        Some(self.0.get(krate)?.items)
+    }
     fn file(&self, krate: usize, path: PackagePath<'_>) -> Option<&'a str> {
         self.0.get(krate)?.files.iter().find(|(p, _)| *p == path.as_str()).map(|row| row.1)
     }
     fn expansion(&self, krate: usize, call: ItemKey) -> Option<LoadedExpansion<'a>> {
         let row = self.0.get(krate)?.expansions.iter().find(|row| row.0 == call)?;
         let bytes = row.2;
-        let origins = if bytes.is_empty() { (&[][..], &[][..]) } else { split(bytes).must("saved expansion origins") };
+        let origins = if bytes.is_empty() {
+            (&[][..], &[][..])
+        } else {
+            split(bytes).must("saved expansion origins")
+        };
         Some(LoadedExpansion { text: row.1, origins: Some(origins) })
     }
 }
 
 fn item<'n, S: NamesSource<'n>>(names: S, krate: usize, path: &[&str]) -> ItemKey {
-    let target = Paths { names }.path(names.root_module(krate).must("crate root"), false, path, Ns::Value)
+    let target = Paths { names }
+        .path(names.root_module(krate).must("crate root"), false, path, Ns::Value)
         .unwrap_or_else(|e| panic!("{path:?}: {e:?}"));
     assert_eq!(usize::try_from(target.consumed).must("path length"), path.len(), "{path:?}");
     target.key
@@ -415,34 +446,64 @@ enum Case {
     InvalidStrings,
 }
 
-fn check<'n, S: BodySource<'n>>(world: &mut ProjectWorld<'n, S>, provider: Provider, case: Case, label: &str) {
+fn check<'n, S: BodySource<'n>>(
+    world: &mut ProjectWorld<'n, S>,
+    provider: Provider,
+    case: Case,
+    label: &str,
+) {
     let names = world.front.names;
     let wrappers: &[&str] = match provider {
         Provider::HexLiteral => &[],
         Provider::Alloy => &["REEXPORTED", "TOKEN", "HASH", "PREFIX"],
     };
     let inbox = (provider == Provider::Alloy).then_some("inbox_token");
-    for name in ["in_body", "BYTES", "STATIC_BYTES", "argument", "TWO_LITERALS"].into_iter().chain(inbox).chain(wrappers.iter().copied()) {
+    for name in ["in_body", "BYTES", "STATIC_BYTES", "argument", "TWO_LITERALS"]
+        .into_iter()
+        .chain(inbox)
+        .chain(wrappers.iter().copied())
+    {
         let result = world.check(BodyRef::Free(item(names, 0, &[name])));
         match case {
-            Case::Valid => assert!(result.is_clean() && result.undecided.is_empty(), "{label} {name}: {result:?}"),
+            Case::Valid => assert!(
+                result.is_clean() && result.undecided.is_empty(),
+                "{label} {name}: {result:?}"
+            ),
             Case::Longer => {
-                assert!(result.refused.is_none() && result.gaps.is_empty(), "{label} {name}: {result:?}");
-                assert!(result.diagnostics.iter().any(|d| d.code == "E0308"), "{label} {name}: {result:?}");
+                assert!(
+                    result.refused.is_none() && result.gaps.is_empty(),
+                    "{label} {name}: {result:?}"
+                );
+                assert!(
+                    result.diagnostics.iter().any(|d| d.code == "E0308"),
+                    "{label} {name}: {result:?}"
+                );
             }
             Case::MissingInput => {
-                assert!(result.refused.is_none(), "{label} {name}: a missing block input is a path gap, got refusal {result:?}");
-                assert!(result.diagnostics.is_empty(), "{label} {name}: the unresolved path has no completed-body diagnostics: {result:?}");
-                assert!(result.gaps.iter().any(|gap| {
-                    let shown = gap.to_string();
-                    shown.contains("a path in module") && shown.contains("no segments")
-                }), "{label} {name}: the macro block's missing STRINGS stays a typed path gap: {result:?}");
+                assert!(
+                    result.refused.is_none(),
+                    "{label} {name}: a missing block input is a path gap, got refusal {result:?}"
+                );
+                assert!(
+                    result.diagnostics.is_empty(),
+                    "{label} {name}: the unresolved path has no completed-body diagnostics: {result:?}"
+                );
+                assert!(
+                    result.gaps.iter().any(|gap| {
+                        let shown = gap.to_string();
+                        shown.contains("a path in module") && shown.contains("no segments")
+                    }),
+                    "{label} {name}: the macro block's missing STRINGS stays a typed path gap: {result:?}"
+                );
             }
             Case::InvalidLen | Case::InvalidStrings => {
                 let Some(Refused::Length(error)) = &result.refused else {
-                    panic!("{label} {name}: expected the required constant's typed refusal, got {result:?}")
+                    panic!(
+                        "{label} {name}: expected the required constant's typed refusal, got {result:?}"
+                    )
                 };
-                let ConstFail::RequiredBody { constant: root, needed, shown, cause, .. } = error else {
+                let ConstFail::RequiredBody { constant: root, needed, shown, cause, .. } = error
+                else {
                     panic!("{label} {name}: expected the anonymous body's diagnostic, got {error}")
                 };
                 let RequiredBodyCause::Check(CheckFail::Diags { owner, diags, .. }) = cause else {
@@ -462,29 +523,53 @@ fn check<'n, S: BodySource<'n>>(world: &mut ProjectWorld<'n, S>, provider: Provi
                     Case::Valid | Case::Longer | Case::MissingInput => unreachable!(),
                 };
                 assert_eq!(needed, owner);
-                assert!(diags.iter().any(|(code, _, _)| code.code() == "E0425"), "{label} {name}: {error}");
+                assert!(
+                    diags.iter().any(|(code, _, _)| code.code() == "E0425"),
+                    "{label} {name}: {error}"
+                );
                 let diagnostic = cause.to_string();
-                assert!(diagnostic.contains(missing) && error.to_string().contains(&diagnostic), "{label} {name}: {error}");
-                let words = blaze_ladder::front2::said::refused_words(names, result.refused.as_ref().must("body refusal"));
+                assert!(
+                    diagnostic.contains(missing) && error.to_string().contains(&diagnostic),
+                    "{label} {name}: {error}"
+                );
+                let words = blaze_ladder::front2::said::refused_words(
+                    names,
+                    result.refused.as_ref().must("body refusal"),
+                );
                 assert!(words.contains(&diagnostic), "{label} {name}: {words}");
             }
         }
     }
-    if case != Case::Valid { return; }
+    if case != Case::Valid {
+        return;
+    }
     let mut consts = Consts::new();
     let prepared = &Prepares::new();
     let mut store = Store::new(world.front.index.lang("sized"), world.front.frame);
-    store.pointers = blaze_ladder::front2::receiver::Pointers::find(&world.front.index, world.front.resolver);
+    store.pointers =
+        blaze_ladder::front2::receiver::Pointers::find(&world.front.index, world.front.resolver);
     let mut buckets = None;
-    let mut check = Check { names, keys: &mut world.front.keys, index: &world.front.index, store: &mut store,
-        buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut check = Check {
+        names,
+        keys: &mut world.front.keys,
+        index: &world.front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let mut token = [0; 20];
     token[..2].copy_from_slice(&[0x20, 0xc0]);
     token[19] = 0xcc;
     let mut hash = [0; 32];
     hash[31] = 0xff;
-    for name in ["FROM_BODY", "BYTES", "STATIC_BYTES", "FROM_ARGUMENT", "TWO_LITERALS"].into_iter().chain(wrappers.iter().copied()) {
-        let record = consts.value(&mut check, prepared, checker_of(item(names, 0, &[name]))).unwrap_or_else(|e| panic!("{label} {name}: {e}"));
+    for name in ["FROM_BODY", "BYTES", "STATIC_BYTES", "FROM_ARGUMENT", "TWO_LITERALS"]
+        .into_iter()
+        .chain(wrappers.iter().copied())
+    {
+        let record = consts
+            .value(&mut check, prepared, checker_of(item(names, 0, &[name])))
+            .unwrap_or_else(|e| panic!("{label} {name}: {e}"));
         let root = record.data.allocs.first().must("array allocation");
         assert!(root.relocs.is_empty(), "{label} {name}: unexpected reference in a byte array");
         let expected: &[u8] = match name {
@@ -505,7 +590,11 @@ struct OutlineDefinition {
 // The fixture's outline publishes only full definitions, so the item's stable
 // chain within its file suffices to select its cell. The value is the same
 // whole-item hash that the CLI's outline publishes for a definition read.
-fn dependency_definition<'n>(records: &'n Records<'n>, krate: usize, key: ItemKey) -> OutlineDefinition {
+fn dependency_definition<'n>(
+    records: &'n Records<'n>,
+    krate: usize,
+    key: ItemKey,
+) -> OutlineDefinition {
     let items = records.items_record(krate).must("dependency items record");
     let row = items.item(key).must("read dependency item").must("dep::len item");
     let blaze_scope::resolve::At::File(at) = row.text.must("dep::len text").at else {
@@ -517,7 +606,11 @@ fn dependency_definition<'n>(records: &'n Records<'n>, krate: usize, key: ItemKe
     let pieces = items.pieces(key).must("read dependency item grain").must("dep::len grain");
     let of = Name::file(format!("dep/{}", file.path.as_str()).as_bytes());
     let cell = blaze_drive::cells::Cell(pieces.chain.0[..16].try_into().must("item chain prefix"));
-    OutlineDefinition { cell: CellId { of, cell }, file_digest: ContentId::of("blaze v2 vfs file 1", text.as_bytes()), item_digest: outline.item(row.outline).hash }
+    OutlineDefinition {
+        cell: CellId { of, cell },
+        file_digest: ContentId::of("blaze v2 vfs file 1", text.as_bytes()),
+        item_digest: outline.item(row.outline).hash,
+    }
 }
 
 // On edit only the dependency file is planned. Its outline must publish the
@@ -532,19 +625,34 @@ fn caller_request<'engine>(
     let app = Name::new(Kind::BodyCheck, caller.0);
     let app_file = Name::file(b"app/src/lib.rs");
     let len = definition.cell;
-    let dep_plan = [Planned { name: len.of, phase: Phase::new(Stage::Outlines, 0), source: definition.file_digest, file: len.of }];
-    let app_plan = [Planned { name: app, phase: Phase::new(Stage::Bodies, 0), source: ContentId::of("caller text", caller_text.as_bytes()), file: app_file }];
+    let dep_plan = [Planned {
+        name: len.of,
+        phase: Phase::new(Stage::Outlines, 0),
+        source: definition.file_digest,
+        file: len.of,
+    }];
+    let app_plan = [Planned {
+        name: app,
+        phase: Phase::new(Stage::Bodies, 0),
+        source: ContentId::of("caller text", caller_text.as_bytes()),
+        file: app_file,
+    }];
     let mut files = vec![(len.of, dep_plan.as_slice())];
     let before = previous.as_ref().map(|answer| answer.cell(&len));
     if let Some(was) = before {
-        assert_ne!(was, blaze_drive::key::ABSENT, "the same definition cell must exist in the cold answer");
+        assert_ne!(
+            was,
+            blaze_drive::key::ABSENT,
+            "the same definition cell must exist in the cold answer"
+        );
         assert_ne!(was, definition.item_digest, "the edit must move dep::len's definition");
     } else {
         files.push((app_file, app_plan.as_slice()));
     }
     let tools = Tools([Tool(ContentId::of("hex fixture tools", b"1")); blaze_drive::key::KINDS]);
     let prior = previous.unwrap_or_else(|| Answer::new());
-    let mut engine = Engine::new_in(tools, prior, &Edit { files: &files }, Everything, Plant::None).must("plan hex caller");
+    let mut engine = Engine::new_in(tools, prior, &Edit { files: &files }, Everything, Plant::None)
+        .must("plan hex caller");
     let mut buffers = [Buffer::new()];
     loop {
         if engine.next_phase_in(Stage::Outlines, &mut |_, _| true).must("enter outline").is_none()
@@ -564,17 +672,24 @@ fn caller_request<'engine>(
                 let (read, count) = check_caller();
                 assert_eq!(read, len);
                 let observed = engine.view().cell(&read);
-                assert_eq!(observed, definition.item_digest, "caller must see the published dep::len definition");
+                assert_eq!(
+                    observed, definition.item_digest,
+                    "caller must see the published dep::len definition"
+                );
                 reads.push((read, observed));
                 let count = u32::try_from(count).must("fixture diagnostic count");
                 (ContentId::of("caller findings", &count.to_le_bytes()), count)
             };
-            buffers[0].push(Done { name, key: task.key, out, defines, reads, findings, failed: false }, Stands::ByReads);
+            buffers[0].push(
+                Done { name, key: task.key, out, defines, reads, findings, failed: false },
+                Stands::ByReads,
+            );
         }
         engine.merge(&mut buffers).must("file phase");
     }
     let finished = engine.finish().must("finish hex request");
-    let row = finished.causes.iter().find(|row| row.name == app).must("the caller must have entered");
+    let row =
+        finished.causes.iter().find(|row| row.name == app).must("the caller must have entered");
     if let Some(was) = before {
         assert_eq!(row.cause, Cause::ReadMoved { read: len, was, now: definition.item_digest });
     } else {
@@ -583,19 +698,36 @@ fn caller_request<'engine>(
     finished.answer
 }
 
-fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<Answer<'engine>>) -> Option<Answer<'engine>> {
+fn fixture<'engine>(
+    provider: Provider,
+    dep: &str,
+    case: Case,
+    previous: Option<Answer<'engine>>,
+) -> Option<Answer<'engine>> {
     let tc = Toolchain::none();
     let cfg = tc.program_cfg(blaze_build::Panic::Unwind);
     let edition = edition::PackageEdition { syntax: edition::Edition::Edition2024 };
     let unit = |name, root, shown_from, deps| CrateInput {
-        name, root, shown_from, deps, key: CrateItemKey(ContentId::of("hex fixture crate", name.as_bytes())),
-        edition: syntax_of(edition), implicit: blaze_unit_graph::implicit(edition, &blaze_unit_graph::UnitKind::Lib),
-        features: &[], cfg: &cfg, script: None,
+        name,
+        root,
+        shown_from,
+        deps,
+        key: CrateItemKey(ContentId::of("hex fixture crate", name.as_bytes())),
+        edition: syntax_of(edition),
+        implicit: blaze_unit_graph::implicit(edition, &blaze_unit_graph::UnitKind::Lib),
+        features: &[],
+        cfg: &cfg,
+        script: None,
     };
     let dep_index = 1;
     let (dep_name, import, extra_calls, len_path): (_, _, _, &[&str]) = match provider {
         Provider::HexLiteral => ("hex_literal", "use hex_literal as dep;", "", &["len"]),
-        Provider::Alloy => ("alloy_primitives", "use alloy::primitives as dep;", ALLOY_CALLS, &["hex_literal", "len"]),
+        Provider::Alloy => (
+            "alloy_primitives",
+            "use alloy::primitives as dep;",
+            ALLOY_CALLS,
+            &["hex_literal", "len"],
+        ),
     };
     let app = format!("#![no_std]\n{import}\n{ROOT}{extra_calls}");
     let deps = [match provider {
@@ -619,7 +751,8 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
     let library_bytes = elsa::FrozenVec::new();
     let texts = Files { app: &app, dep, library_bytes: &library_bytes };
     let scope_storage = ScopeStorage::default();
-    let names = resolve_crates(crates, sysroot, &texts, &Serial, &scope_storage).must("resolve app and dep");
+    let names = resolve_crates(crates, sysroot, &texts, &Serial, &scope_storage)
+        .must("resolve app and dep");
     let sources = [SourceFile { path: "src/lib.rs", text: &app }];
     {
         let mut solved = ProjectWorld::new(&names, &solve_frame, &sources).must("world over names");
@@ -637,8 +770,16 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
     let base = Front2::from_records(records, &frame, &lang).must("records front end");
     let len = item(records, dep_index, len_path);
     let recorder = Recorder::new();
-    let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &lang, reads: &recorder });
-    let front = Front2 { names: tables, resolver: Paths { names: tables }, index: base.index, keys: base.keys, texts: base.texts, frame: &frame };
+    let tables =
+        Tables::new(TablesOpts { records, impls: None, lang_crates: &lang, reads: &recorder });
+    let front = Front2 {
+        names: tables,
+        resolver: Paths { names: tables },
+        index: base.index,
+        keys: base.keys,
+        texts: base.texts,
+        frame: &frame,
+    };
     let mut world = ProjectWorld::over(front);
     let request = matches!(case, Case::Valid | Case::Longer).then(|| {
         let caller = item(records, 0, &["in_body"]);
@@ -659,7 +800,10 @@ fn fixture<'engine>(provider: Provider, dep: &str, case: Case, previous: Option<
             }
             let keys = recorder.keys().must("complete reads for the caller alone");
             assert!(keys.contains(&metadata), "the caller must look up dep::len");
-            assert!(keys.contains(&text), "the caller must read dep::len's definition to evaluate the array length");
+            assert!(
+                keys.contains(&text),
+                "the caller must read dep::len's definition to evaluate the array length"
+            );
             (dependency_definition(records, dep_index, len).cell, result.diagnostics.len())
         })
     });
@@ -677,7 +821,9 @@ fn hex_arrays_check_and_evaluate_over_names_and_records() {
 #[test]
 fn the_reexported_decoder_uses_the_expansion_block() {
     fixture(Provider::Alloy, ALLOY_DEP, Case::Valid, None).must("cold answer");
-    println!("Alloy's reexported hex! yields [00, ff] and address!, b256! and fixed_bytes! yield the expected bytes");
+    println!(
+        "Alloy's reexported hex! yields [00, ff] and address!, b256! and fixed_bytes! yield the expected bytes"
+    );
 }
 
 #[test]
@@ -703,11 +849,14 @@ fn the_missing_block_input_survives_as_a_typed_cause() {
 
 #[test]
 fn a_refusal_identifies_the_sibling_or_callee_that_failed() {
-    let sibling = DEP.replace("&[$($s.as_bytes(),)*]", "{ let _ = MISSING_BYTES; &[$($s.as_bytes(),)*] }");
+    let sibling =
+        DEP.replace("&[$($s.as_bytes(),)*]", "{ let _ = MISSING_BYTES; &[$($s.as_bytes(),)*] }");
     let callee = DEP.replace("let mut len = 0", "let mut len = MISSING_LENGTH");
     assert_ne!(sibling, DEP);
     assert_ne!(callee, DEP);
     assert!(fixture(Provider::HexLiteral, &sibling, Case::InvalidStrings, None).is_none());
     assert!(fixture(Provider::HexLiteral, &callee, Case::InvalidLen, None).is_none());
-    println!("STRINGS names MISSING_BYTES and dep::len names MISSING_LENGTH over names and records");
+    println!(
+        "STRINGS names MISSING_BYTES and dep::len names MISSING_LENGTH over names and records"
+    );
 }

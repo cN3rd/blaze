@@ -199,7 +199,10 @@ impl<'r> TreeRecord<'r> {
         }
         out.u32(self.crate_root.len(), "crate root")?;
         let aligned = crate::names_record::padded_end(out.bytes.len())
-            .filter(|&at| at.checked_add(self.crate_root.len()).map_or(false, |end| isize::try_from(end).is_ok()))
+            .filter(|&at| {
+                at.checked_add(self.crate_root.len())
+                    .map_or(false, |end| isize::try_from(end).is_ok())
+            })
             .ok_or(TreeRecordError::TooLong { what: "aligned crate root" })?;
         out.bytes.resize(aligned, 0);
         out.bytes.extend_from_slice(self.crate_root);
@@ -260,7 +263,9 @@ impl<'r> TreeRecord<'r> {
     /// The record in `bytes`, its texts borrowed from them.
     pub fn read(bytes: &'r [u8]) -> Result<TreeRecord<'r>, TreeRecordError> {
         let mut r = Reader::starting_at(bytes, 0).map_err(TreeRecordError::Short)?;
-        if *r.array::<4>().map_err(TreeRecordError::Short)? != MAGIC || r.u32().map_err(TreeRecordError::Short)? != VERSION {
+        if *r.array::<4>().map_err(TreeRecordError::Short)? != MAGIC
+            || r.u32().map_err(TreeRecordError::Short)? != VERSION
+        {
             return Err(TreeRecordError::NotTree);
         }
         let (no_std, no_core, arbitrary_ints) = (flag(&mut r)?, flag(&mut r)?, flag(&mut r)?);
@@ -271,13 +276,15 @@ impl<'r> TreeRecord<'r> {
         }
         let len = count(&mut r)?;
         let pad = crate::names_record::padded_end(r.at())
-            .ok_or(TreeRecordError::Malformed { what: "crate root alignment" })? - r.at();
+            .ok_or(TreeRecordError::Malformed { what: "crate root alignment" })?
+            - r.at();
         if r.take(pad).map_err(TreeRecordError::Short)?.iter().any(|&b| b != 0) {
             return Err(TreeRecordError::Malformed { what: "crate root alignment pad" });
         }
         let crate_root = r.take(len).map_err(TreeRecordError::Short)?;
         // Key, four words, three flags, five text lengths, four flags and two counts.
-        let (n, mut modules) = table::<TreeModule<'r>>(&mut r, 32 + 16 + 3 + 20 + 4 + 8, "modules")?;
+        let (n, mut modules) =
+            table::<TreeModule<'r>>(&mut r, 32 + 16 + 3 + 20 + 4 + 8, "modules")?;
         if n == 0 {
             return Err(TreeRecordError::Malformed { what: "missing root module" });
         }
@@ -294,11 +301,15 @@ impl<'r> TreeRecord<'r> {
             let macro_use = flag(&mut r)?;
             let named = flag(&mut r)?;
             let name = text(&mut r)?;
-            let (file, dir, path_dir, path) = (text(&mut r)?, text(&mut r)?, text(&mut r)?, text(&mut r)?);
+            let (file, dir, path_dir, path) =
+                (text(&mut r)?, text(&mut r)?, text(&mut r)?, text(&mut r)?);
             // Only a named child in its parent's file can carry an inline item
             // index. The root is always the file itself.
             if named != parent.is_some()
-                || (item.is_some() && parent.and_then(|p| modules.get(p as usize)).map_or(true, |m| m.file != file))
+                || (item.is_some()
+                    && parent
+                        .and_then(|p| modules.get(p as usize))
+                        .map_or(true, |m| m.file != file))
             {
                 return Err(TreeRecordError::Malformed { what: "module location" });
             }
@@ -311,9 +322,16 @@ impl<'r> TreeRecord<'r> {
             let (n, mut rows) = table(&mut r, 12, "walk rows")?;
             for _ in 0..n {
                 let name = text(&mut r)?;
-                let (inline, no_implicit_prelude, row_macro_use, has_path) = (flag(&mut r)?, flag(&mut r)?, flag(&mut r)?, flag(&mut r)?);
+                let (inline, no_implicit_prelude, row_macro_use, has_path) =
+                    (flag(&mut r)?, flag(&mut r)?, flag(&mut r)?, flag(&mut r)?);
                 let path = text(&mut r)?;
-                rows.push(WalkRow { name, inline, no_implicit_prelude, macro_use: row_macro_use, path: has_path.then_some(path) });
+                rows.push(WalkRow {
+                    name,
+                    inline,
+                    no_implicit_prelude,
+                    macro_use: row_macro_use,
+                    path: has_path.then_some(path),
+                });
             }
             modules.push(TreeModule {
                 key: module,
@@ -353,7 +371,16 @@ impl<'r> TreeRecord<'r> {
             enums.push(TreeEnum { key: enum_key, module, variants });
         }
         r.finish().map_err(TreeRecordError::Short)?;
-        Ok(TreeRecord { modules, enums, tools, no_std, no_core, arbitrary_ints, recursion_limit, crate_root })
+        Ok(TreeRecord {
+            modules,
+            enums,
+            tools,
+            no_std,
+            no_core,
+            arbitrary_ints,
+            recursion_limit,
+            crate_root,
+        })
     }
 }
 
@@ -364,11 +391,20 @@ mod tests {
     #[test]
     fn a_tree_requires_a_root_before_any_lookup() {
         let empty = TreeRecord {
-            modules: Vec::new(), enums: Vec::new(), tools: Vec::new(),
-            no_std: false, no_core: false, arbitrary_ints: false, recursion_limit: 128, crate_root: &[],
+            modules: Vec::new(),
+            enums: Vec::new(),
+            tools: Vec::new(),
+            no_std: false,
+            no_core: false,
+            arbitrary_ints: false,
+            recursion_limit: 128,
+            crate_root: &[],
         };
         let mut bytes = empty.write().expect("encode malformed input");
-        assert_eq!(TreeRecord::read(&bytes), Err(TreeRecordError::Malformed { what: "missing root module" }));
+        assert_eq!(
+            TreeRecord::read(&bytes),
+            Err(TreeRecordError::Malformed { what: "missing root module" })
+        );
         bytes[15..19].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(TreeRecord::read(&bytes), Err(TreeRecordError::Malformed { what: "tools" }));
     }

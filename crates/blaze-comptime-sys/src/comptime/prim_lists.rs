@@ -5,7 +5,6 @@
 //! Every list has an exact deterministic order and content-addressed BLAKE3 key (Rule 21: zero
 //! machine state, zero file paths, 100% cacheable across crates).
 
-
 use blake3::Hasher;
 
 use crate::comptime::types::PrimType;
@@ -14,24 +13,12 @@ use crate::comptime::types::PrimType;
 pub const PRIM_LIST_DOMAIN: &str = "blaze.comptime.prim_list.v1";
 
 /// Unsigned integer primitive types (6 types): `u8`, `u16`, `u32`, `u64`, `u128`, `usize`.
-pub const UINT_TYPES: &[PrimType] = &[
-    PrimType::U8,
-    PrimType::U16,
-    PrimType::U32,
-    PrimType::U64,
-    PrimType::U128,
-    PrimType::Usize,
-];
+pub const UINT_TYPES: &[PrimType] =
+    &[PrimType::U8, PrimType::U16, PrimType::U32, PrimType::U64, PrimType::U128, PrimType::Usize];
 
 /// Signed integer primitive types (6 types): `i8`, `i16`, `i32`, `i64`, `i128`, `isize`.
-pub const SINT_TYPES: &[PrimType] = &[
-    PrimType::I8,
-    PrimType::I16,
-    PrimType::I32,
-    PrimType::I64,
-    PrimType::I128,
-    PrimType::Isize,
-];
+pub const SINT_TYPES: &[PrimType] =
+    &[PrimType::I8, PrimType::I16, PrimType::I32, PrimType::I64, PrimType::I128, PrimType::Isize];
 
 /// All integer primitive types (12 types): unsigned `u8..usize` followed by signed `i8..isize`.
 pub const INT_TYPES: &[PrimType] = &[
@@ -98,9 +85,8 @@ pub const UINT_TYPE_NAMES: &[&str] = &["u8", "u16", "u32", "u64", "u128", "usize
 pub const SINT_TYPE_NAMES: &[&str] = &["i8", "i16", "i32", "i64", "i128", "isize"];
 
 /// Canonical Rust spellings of [`INT_TYPES`].
-pub const INT_TYPE_NAMES: &[&str] = &[
-    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
-];
+pub const INT_TYPE_NAMES: &[&str] =
+    &["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize"];
 
 /// Canonical Rust spellings of [`FLOAT_TYPES`].
 pub const FLOAT_TYPE_NAMES: &[&str] = &["f32", "f64"];

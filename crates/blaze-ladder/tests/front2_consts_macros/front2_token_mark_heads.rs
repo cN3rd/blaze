@@ -133,7 +133,8 @@ fn token_mark_heads() {
             script: None,
         },
     ];
-    let names = resolve_crates(&crates, Sysroot::default(), &Files, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &Files, &Serial, &scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: ROOT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
@@ -142,7 +143,10 @@ fn token_mark_heads() {
     let mut said: Vec<String> = Vec::new();
 
     // (a) The impl a `macro_rules!` of `dep` writes with `$crate::Tr`.
-    let tr = Paths { names: &names }.path(names.root(1), false, &["Tr"], Ns::Type).unwrap_or_else(|e| panic!("dep::Tr: {e:?}")).key;
+    let tr = Paths { names: &names }
+        .path(names.root(1), false, &["Tr"], Ns::Type)
+        .unwrap_or_else(|e| panic!("dep::Tr: {e:?}"))
+        .key;
     let impls = items_of(&names, None, |d| matches!(d, ItemDetail::Impl));
     match impls.as_slice() {
         [one] => match store.ensure(&names, &mut front.keys, Want::Impl(*one)) {
@@ -151,12 +155,16 @@ fn token_mark_heads() {
                 if got == Some(Some(checker_of(tr))) {
                     said.push("impl_tr: dep::Tr".to_string());
                 } else {
-                    failed.push(format!("impl_tr: its trait is {got:?}, not dep::Tr ({:?})", checker_of(tr)));
+                    failed.push(format!(
+                        "impl_tr: its trait is {got:?}, not dep::Tr ({:?})",
+                        checker_of(tr)
+                    ));
                 }
             }
             Err(e) => failed.push(format!("impl_tr: no head: {e:?}")),
         },
-        other => failed.push(format!("impl_tr: the program holds {} impls, not one: {other:?}", other.len())),
+        other => failed
+            .push(format!("impl_tr: the program holds {} impls, not one: {other:?}", other.len())),
     }
 
     // (b) A `macro`'s fn names its module's private `Hidden`; (c) the control.
@@ -179,7 +187,10 @@ fn token_mark_heads() {
             (Err(e), false, _) => failed.push(format!("{name}: refused, but not as a path not found: {e:?}")),
         }
     }
-    assert!(failed.is_empty(), "heads that did not say what they must: {failed:?} (said: {said:?})");
+    assert!(
+        failed.is_empty(),
+        "heads that did not say what they must: {failed:?} (said: {said:?})"
+    );
     println!("front2_token_mark_heads: {}", said.join("; "));
 }
 
@@ -196,7 +207,10 @@ fn token_mark_heads() {
 #[test]
 fn kept_item_head_preserves_dollar_crate_and_plain_crate_control() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
+    use blaze_expand::{
+        HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency,
+        lex,
+    };
     use blaze_surface::Edition;
 
     const MACROS_PATH: &str = "/macros/src/lib.rs";
@@ -262,11 +276,18 @@ dep::define_plain_crate!(PlainId);
         fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
             (krate == 2).then_some(CrateItemKey(ContentId([31; 32])))
         }
-        fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+        fn run_proc_macro(
+            &self,
+            _: usize,
+            def: &MacroDefinition,
+            call: ProcCall<'_>,
+        ) -> Result<Produced, HostError> {
             let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
             let text = match (call.kind, def.proc_name()) {
                 (ProcKind::Derive, Some("Show" | "Tag")) => "",
-                (ProcKind::Derive | ProcKind::Attr | ProcKind::FnLike, Some(_) | None) => return Err(refused),
+                (ProcKind::Derive | ProcKind::Attr | ProcKind::FnLike, Some(_) | None) => {
+                    return Err(refused);
+                }
             };
             let tokens = lex(text, Edition::E2024).map_err(|_| refused)?;
             Ok(crate::proc_macro_fixture::produced(tokens, Transparency::Transparent))
@@ -337,7 +358,8 @@ dep::define_plain_crate!(PlainId);
             assert!(res.is_ok(), "{name}: expected clean ADT head, got {res:?}");
             assert!(misses.is_empty(), "{name}: expected zero type misses, got {misses:?}");
         } else {
-            let failed_resolve = matches!(&res, Err(HeadError::Item(_, why)) if matches!(**why, Why::Resolve(..))) || !misses.is_empty();
+            let failed_resolve = matches!(&res, Err(HeadError::Item(_, why)) if matches!(**why, Why::Resolve(..)))
+                || !misses.is_empty();
             assert!(
                 failed_resolve,
                 "{name} (negative control): plain `crate::nonmax::NonMaxU32` must NOT resolve in `dep`, got res={res:?}, misses={misses:?}"

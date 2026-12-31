@@ -17,18 +17,17 @@
 //!
 //! Without the piece: "unresolved import `blaze_export::native_so`".
 
-
 mod common;
 #[path = "common/native.rs"]
 pub mod native;
 
 use native::{cstr, offset, u32_at, u64_at};
 
-use common::{TestResult, guard, guard_bytes};
 use blaze_export::native_so::{SoError, write};
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region, TlsReloc};
 use blaze_native::libraries::{Library, LibraryKind, Source, source};
+use common::{TestResult, guard, guard_bytes};
 
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 const RTLD_NOW: core::ffi::c_int = 0x2;
@@ -53,7 +52,6 @@ const DT_RELACOUNT: u64 = 0x6FFF_FFF9;
 const DT_GNU_HASH: u64 = 0x6FFF_FEF5;
 const DF_STATIC_TLS: u64 = 0x10;
 
-
 fn put32(bytes: &mut [u8], at: u64, value: u32) {
     let i = offset(at - START);
     bytes[i..i + 4].copy_from_slice(&value.to_le_bytes());
@@ -73,7 +71,7 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 /// (0x30080, value 7) and an 8-byte `.tbss` one (0x30088); 16 bytes of zero fill; libraries c, m,
 /// pthread.
 fn image(tp_rel: bool) -> common::TestGuard<Image<'static>> {
-    { 
+    {
         let mut regions = Vec::new();
         let rows: [(Region, u64, u64, u8); 12] = [
             (Region::Text, 0x1_0000, 8, 2),
@@ -178,7 +176,14 @@ fn phdrs(file: &[u8]) -> Vec<Phdr> {
     let mut out = Vec::with_capacity(phnum);
     for k in 0..phnum {
         let p = phoff + 56 * k;
-        out.push((u32_at(file, p), u32_at(file, p + 4), u64_at(file, p + 8), u64_at(file, p + 16), u64_at(file, p + 32), u64_at(file, p + 40)));
+        out.push((
+            u32_at(file, p),
+            u32_at(file, p + 4),
+            u64_at(file, p + 8),
+            u64_at(file, p + 16),
+            u64_at(file, p + 32),
+            u64_at(file, p + 40),
+        ));
     }
     out
 }
@@ -207,7 +212,9 @@ fn dynamic(file: &[u8], ph: &[Phdr]) -> Vec<(u64, u64)> {
 }
 
 fn tag(dynamic: &[(u64, u64)], t: u64) -> u64 {
-    let Some(entry) = dynamic.iter().find(|d| d.0 == t) else { panic!("missing dynamic tag {t:#x}") };
+    let Some(entry) = dynamic.iter().find(|d| d.0 == t) else {
+        panic!("missing dynamic tag {t:#x}")
+    };
     entry.1
 }
 
@@ -223,7 +230,8 @@ fn gnu_lookup(file: &[u8], ph: &[Phdr], dynamic: &[(u64, u64)], name: &[u8]) -> 
     let h0 = offset_of(ph, tag(dynamic, DT_GNU_HASH));
     let strtab = offset_of(ph, tag(dynamic, DT_STRTAB));
     let symtab = offset_of(ph, tag(dynamic, DT_SYMTAB));
-    let (nbuckets, symoffset, bloom_size, shift) = (u32_at(file, h0), u32_at(file, h0 + 4), u32_at(file, h0 + 8), u32_at(file, h0 + 12));
+    let (nbuckets, symoffset, bloom_size, shift) =
+        (u32_at(file, h0), u32_at(file, h0 + 4), u32_at(file, h0 + 8), u32_at(file, h0 + 12));
     let mut hash: u32 = 5381;
     for &c in name {
         hash = hash.wrapping_mul(33).wrapping_add(u32::from(c));
@@ -269,19 +277,31 @@ fn so_shape() {
         let ph = phdrs(&file);
         let d = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&d, DT_STRTAB));
-        let needed = d.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
+        let needed =
+            d.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));
         assert_eq!(cstr(&file, strtab + offset(tag(&d, DT_SONAME))), SONAME.as_bytes());
-        let Some(tls) = ph.iter().find(|p| p.0 == PT_TLS) else { panic!("missing PT_TLS for nonempty ThreadData") };
+        let Some(tls) = ph.iter().find(|p| p.0 == PT_TLS) else {
+            panic!("missing PT_TLS for nonempty ThreadData")
+        };
         assert_eq!((tls.3, tls.4, tls.5), (0x3_0080, 8, 16), "the template: .tdata then .tbss");
-        assert_eq!(u64_at(&file, offset(tls.2)), 7, "the template's file bytes hold .tdata's value");
+        assert_eq!(
+            u64_at(&file, offset(tls.2)),
+            7,
+            "the template's file bytes hold .tdata's value"
+        );
 
         let rela = offset_of(&ph, tag(&d, DT_RELA));
         let n = offset(tag(&d, DT_RELASZ) / 24);
         let rows = (0..n).map(|k| {
             let r = rela + 24 * k;
             let info = u64_at(&file, r + 8);
-            (u64_at(&file, r), info >> 32, info & 0xFFFF_FFFF, i64::from_le_bytes(u64_at(&file, r + 16).to_le_bytes()))
+            (
+                u64_at(&file, r),
+                info >> 32,
+                info & 0xFFFF_FFFF,
+                i64::from_le_bytes(u64_at(&file, r + 16).to_le_bytes()),
+            )
         });
         let want: [(u64, u64, u64, i64); 6] = [
             (0x3_0050, 0, 1027, 0x1_0000),
@@ -294,16 +314,28 @@ fn so_shape() {
         assert!(rows.eq(want));
         assert_eq!(tag(&d, DT_RELACOUNT), 2);
         for &(at, ..) in want.iter().chain([(0x3_0060, 0, 0, 0)].iter()) {
-            assert_eq!(u64_at(&file, offset_of(&ph, at)), 0, "the cell at {at:#x} holds 0 in the file");
+            assert_eq!(
+                u64_at(&file, offset_of(&ph, at)),
+                0,
+                "the cell at {at:#x} holds 0 in the file"
+            );
         }
         let symtab = offset_of(&ph, tag(&d, DT_SYMTAB));
         let weak = symtab + 24 * 2;
         assert_eq!(cstr(&file, strtab + offset(u32_at(&file, weak))), b"weak_hook");
-        assert_eq!((file[weak + 4] >> 4, u16_at(&file, weak + 6)), (2, 0), "weak_hook: STB_WEAK, undefined");
+        assert_eq!(
+            (file[weak + 4] >> 4, u16_at(&file, weak + 6)),
+            (2, 0),
+            "weak_hook: STB_WEAK, undefined"
+        );
 
         assert_eq!(gnu_lookup(&file, &ph, &d, b"__blaze_native_v1"), Some(0x3_0000));
         assert_eq!(gnu_lookup(&file, &ph, &d, b"c_entry2"), Some(0x1_0004));
-        assert_eq!(gnu_lookup(&file, &ph, &d, b"c_tls"), Some(0), "a TLS export's value is its template offset");
+        assert_eq!(
+            gnu_lookup(&file, &ph, &d, b"c_tls"),
+            Some(0),
+            "a TLS export's value is its template offset"
+        );
         assert_eq!(gnu_lookup(&file, &ph, &d, b"puts"), None, "an import is not a definition");
         println!(
             "native_so: DT_NEEDED [libc.so.6, libm.so.6], PT_TLS {}+{} at {:#x}, {} relocations ({} relative), __blaze_native_v1 at 0x30000 by DT_GNU_HASH",
@@ -325,7 +357,7 @@ fn so_shape() {
 fn static_tls_flag_follows_tp_rel() {
     let flags = |tp_rel: bool| {
         let file = written(&image(tp_rel));
-        { 
+        {
             let ph = phdrs(&file);
             let entries = dynamic(&file, &ph);
             let flags = tag(&entries, DT_FLAGS);
@@ -371,11 +403,12 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
     let mut img = image(false);
     img.libraries.clear();
     let file = written(&img);
-    { 
+    {
         let ph = phdrs(&file);
         let entries = dynamic(&file, &ph);
         let strtab = offset_of(&ph, tag(&entries, DT_STRTAB));
-        let needed = entries.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
+        let needed =
+            entries.iter().filter(|e| e.0 == DT_NEEDED).map(|e| cstr(&file, strtab + offset(e.1)));
         assert!(needed.eq([&b"libc.so.6"[..], &b"libm.so.6"[..]]));
         drop(entries);
         drop(ph);
@@ -394,7 +427,8 @@ fn bare_linux_so_links_libm_for_rtld_local_dlsym() -> TestResult<()> {
             fn dlerror() -> *const c_char;
         }
 
-        let path = std::env::temp_dir().join(format!("blaze-native-so-libm-{}.so", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("blaze-native-so-libm-{}.so", std::process::id()));
         std::fs::write(&path, &file[..])?;
         let cpath = std::ffi::CString::new(path.to_str().ok_or("non-UTF-8 library path")?)?;
         // SAFETY: `cpath` is a live NUL-terminated path to a valid ELF64 AArch64 shared object.

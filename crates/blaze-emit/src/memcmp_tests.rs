@@ -47,7 +47,8 @@ fn compare(known: Option<u64>) -> Func {
 
 /// Whether the emitted code calls `memcmp`, and the placed code.
 fn placed(func: &Func) -> (bool, blaze_launch_rt::exec::Executable) {
-    let code = emitted(func.view(), &[]).unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
+    let code = emitted(func.view(), &[])
+        .unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
     let calls = code.relocs.iter().any(|it| it.to == RelocTo::Routine(Routine::Memcmp));
     let exec = run::place_all(
         &code,
@@ -55,14 +56,14 @@ fn placed(func: &Func) -> (bool, blaze_launch_rt::exec::Executable) {
         |to| match to {
             RelocTo::Routine(Routine::Memcmp) => crate::tests::addr_u64(memcmp as *const ()),
             other @ (RelocTo::Static(_)
-                | RelocTo::Vtable(_)
-                | RelocTo::Code(_)
-                | RelocTo::Func(_)
-                | RelocTo::SlotStub(_)
-                | RelocTo::Routine(_)
-                | RelocTo::TlsDesc
-                | RelocTo::TlsGetter
-                | RelocTo::TlsIndex(_)) => panic!("an unexpected relocation {other:?}"),
+            | RelocTo::Vtable(_)
+            | RelocTo::Code(_)
+            | RelocTo::Func(_)
+            | RelocTo::SlotStub(_)
+            | RelocTo::Routine(_)
+            | RelocTo::TlsDesc
+            | RelocTo::TlsGetter
+            | RelocTo::TlsIndex(_)) => panic!("an unexpected relocation {other:?}"),
         },
     );
     (calls, exec)
@@ -121,8 +122,12 @@ fn check(exec: &blaze_launch_rt::exec::Executable, n: usize) {
             };
             sa[oa..oa + n].copy_from_slice(&a);
             sb[ob..ob + n].copy_from_slice(&b);
-            let (pa, pb) = (crate::tests::addr_u64(sa[oa..].as_ptr()), crate::tests::addr_u64(sb[ob..].as_ptr()));
-            let got = (run::call(exec, [pa, pb, must_ok(u64::try_from(n)), 0]) as u32).cast_signed();
+            let (pa, pb) = (
+                crate::tests::addr_u64(sa[oa..].as_ptr()),
+                crate::tests::addr_u64(sb[ob..].as_ptr()),
+            );
+            let got =
+                (run::call(exec, [pa, pb, must_ok(u64::try_from(n)), 0]) as u32).cast_signed();
             assert_eq!(got.signum(), sign(&a, &b), "n {n} starts ({oa}, {ob}) a {a:x?} b {b:x?}");
         }
     }

@@ -6,9 +6,7 @@ use crate::{
 
 #[test]
 fn buchi_proves_fair_retry_progress_and_catches_unfair_starvation() {
-    use crate::{
-        BuchiError, FairnessRule, LivenessSpec, verify_buchi_liveness,
-    };
+    use crate::{BuchiError, FairnessRule, LivenessSpec, verify_buchi_liveness};
 
     const INIT: StateId = StateId(0);
     const WAITING: StateId = StateId(1);
@@ -18,8 +16,18 @@ fn buchi_proves_fair_retry_progress_and_catches_unfair_starvation() {
         StateNode { id: WAITING, name: "Waiting", loop_state: false, initial_handles: 0 },
     ];
     const EDGES: [GraphEdge; 3] = [
-        GraphEdge { from: INIT, kind: EdgeKind::Ask { to: WAITING }, handle_op: HandleOp::None, label: "send" },
-        GraphEdge { from: WAITING, kind: EdgeKind::Ask { to: WAITING }, handle_op: HandleOp::None, label: "timeout_retry" },
+        GraphEdge {
+            from: INIT,
+            kind: EdgeKind::Ask { to: WAITING },
+            handle_op: HandleOp::None,
+            label: "send",
+        },
+        GraphEdge {
+            from: WAITING,
+            kind: EdgeKind::Ask { to: WAITING },
+            handle_op: HandleOp::None,
+            label: "timeout_retry",
+        },
         GraphEdge { from: WAITING, kind: EdgeKind::Done, handle_op: HandleOp::None, label: "ack" },
     ];
 
@@ -55,15 +63,14 @@ fn buchi_proves_fair_retry_progress_and_catches_unfair_starvation() {
     let invalid_spec = LivenessSpec::new(&REQ, &[StateId(99)]);
     assert!(!lasso.verify(&graph, &invalid_spec));
 
-
     // 2. With strong fairness on `(Waiting, "ack")`: liveness holds!
-    const STRONG_FAIR: [FairnessRule; 1] = [FairnessRule::StrongEdge { from: WAITING, label: "ack" }];
+    const STRONG_FAIR: [FairnessRule; 1] =
+        [FairnessRule::StrongEdge { from: WAITING, label: "ack" }];
     let fair_spec = LivenessSpec::with_fairness(&REQ, &ACC, &STRONG_FAIR);
     let proof = must_ok(verify_buchi_liveness(&graph, &fair_spec));
     assert_eq!(proof.states_explored(), 2);
     assert_eq!(proof.request_states_monitored(), 1);
     assert_eq!(proof.fairness_rules_count(), 1);
-
 
     // 3. With weak fairness justice on `Waiting`: pure self-loop is ruled out because `ack` escapes.
     const WEAK_FAIR: [FairnessRule; 1] = [FairnessRule::WeakState { state: WAITING }];
@@ -87,9 +94,7 @@ fn buchi_proves_fair_retry_progress_and_catches_unfair_starvation() {
 
 #[test]
 fn buchi_catches_livelock_cycle_even_under_fairness_and_composes_with_myhill_nerode() {
-    use crate::{
-        BuchiError, FairnessRule, LivenessSpec, minimize_graph, verify_buchi_liveness,
-    };
+    use crate::{BuchiError, FairnessRule, LivenessSpec, minimize_graph, verify_buchi_liveness};
 
     const IDLE: StateId = StateId(0);
     const REQ: StateId = StateId(1);
@@ -103,11 +108,36 @@ fn buchi_catches_livelock_cycle_even_under_fairness_and_composes_with_myhill_ner
         StateNode { id: PONG, name: "Pong", loop_state: false, initial_handles: 0 },
     ];
     const EDGES: [GraphEdge; 5] = [
-        GraphEdge { from: IDLE, kind: EdgeKind::Ask { to: REQ }, handle_op: HandleOp::None, label: "accept" },
-        GraphEdge { from: REQ, kind: EdgeKind::Ask { to: IDLE }, handle_op: HandleOp::None, label: "fast_reply" },
-        GraphEdge { from: REQ, kind: EdgeKind::Ask { to: PING }, handle_op: HandleOp::None, label: "slow_path" },
-        GraphEdge { from: PING, kind: EdgeKind::Ask { to: PONG }, handle_op: HandleOp::None, label: "ping" },
-        GraphEdge { from: PONG, kind: EdgeKind::Ask { to: PING }, handle_op: HandleOp::None, label: "pong" },
+        GraphEdge {
+            from: IDLE,
+            kind: EdgeKind::Ask { to: REQ },
+            handle_op: HandleOp::None,
+            label: "accept",
+        },
+        GraphEdge {
+            from: REQ,
+            kind: EdgeKind::Ask { to: IDLE },
+            handle_op: HandleOp::None,
+            label: "fast_reply",
+        },
+        GraphEdge {
+            from: REQ,
+            kind: EdgeKind::Ask { to: PING },
+            handle_op: HandleOp::None,
+            label: "slow_path",
+        },
+        GraphEdge {
+            from: PING,
+            kind: EdgeKind::Ask { to: PONG },
+            handle_op: HandleOp::None,
+            label: "ping",
+        },
+        GraphEdge {
+            from: PONG,
+            kind: EdgeKind::Ask { to: PING },
+            handle_op: HandleOp::None,
+            label: "pong",
+        },
     ];
 
     let graph = MachineGraph {
@@ -135,7 +165,6 @@ fn buchi_catches_livelock_cycle_even_under_fairness_and_composes_with_myhill_ner
     assert!(lasso.cycle.as_slice().contains(&PONG));
     assert!(lasso.verify(&graph, &spec));
 
-
     // Compose with Myhill-Nerode minimization: minimize a redundant fair daemon and verify
     // Büchi liveness directly on `minimized.graph.as_machine_graph()`.
     const D_IDLE: StateId = StateId(0);
@@ -147,10 +176,30 @@ fn buchi_catches_livelock_cycle_even_under_fairness_and_composes_with_myhill_ner
         StateNode { id: D_WORK_B, name: "WorkB", loop_state: false, initial_handles: 0 },
     ];
     const D_EDGES: [GraphEdge; 4] = [
-        GraphEdge { from: D_IDLE, kind: EdgeKind::Ask { to: D_WORK_A }, handle_op: HandleOp::None, label: "req_a" },
-        GraphEdge { from: D_IDLE, kind: EdgeKind::Ask { to: D_WORK_B }, handle_op: HandleOp::None, label: "req_b" },
-        GraphEdge { from: D_WORK_A, kind: EdgeKind::Ask { to: D_IDLE }, handle_op: HandleOp::None, label: "reply" },
-        GraphEdge { from: D_WORK_B, kind: EdgeKind::Ask { to: D_IDLE }, handle_op: HandleOp::None, label: "reply" },
+        GraphEdge {
+            from: D_IDLE,
+            kind: EdgeKind::Ask { to: D_WORK_A },
+            handle_op: HandleOp::None,
+            label: "req_a",
+        },
+        GraphEdge {
+            from: D_IDLE,
+            kind: EdgeKind::Ask { to: D_WORK_B },
+            handle_op: HandleOp::None,
+            label: "req_b",
+        },
+        GraphEdge {
+            from: D_WORK_A,
+            kind: EdgeKind::Ask { to: D_IDLE },
+            handle_op: HandleOp::None,
+            label: "reply",
+        },
+        GraphEdge {
+            from: D_WORK_B,
+            kind: EdgeKind::Ask { to: D_IDLE },
+            handle_op: HandleOp::None,
+            label: "reply",
+        },
     ];
     let daemon = MachineGraph {
         name: "FairDaemon",
@@ -177,9 +226,13 @@ fn buchi_reports_oversized_fair_cycle_without_truncating_it() {
     use crate::{BuchiError, FairnessRule, LivenessSpec, MAX_GRAPH_STATES, verify_buchi_liveness};
 
     const ENTRY: StateId = StateId(0);
-    let mut states = [StateNode { id: ENTRY, name: "Ring", loop_state: false, initial_handles: 0 }; MAX_GRAPH_STATES];
+    let mut states = [StateNode { id: ENTRY, name: "Ring", loop_state: false, initial_handles: 0 };
+        MAX_GRAPH_STATES];
     let mut edges = [GraphEdge {
-        from: ENTRY, kind: EdgeKind::Ask { to: ENTRY }, handle_op: HandleOp::None, label: "advance",
+        from: ENTRY,
+        kind: EdgeKind::Ask { to: ENTRY },
+        handle_op: HandleOp::None,
+        label: "advance",
     }; MAX_GRAPH_STATES + 1];
     let [advance @ .., wait] = &mut edges;
     for (i, (state, edge)) in states.iter_mut().zip(advance).enumerate() {
@@ -190,7 +243,11 @@ fn buchi_reports_oversized_fair_cycle_without_truncating_it() {
     }
     wait.label = "wait";
     let graph = MachineGraph {
-        name: "FairRing", entry: ENTRY, grace_max_steps: 1, states: &states, edges: &edges,
+        name: "FairRing",
+        entry: ENTRY,
+        grace_max_steps: 1,
+        states: &states,
+        edges: &edges,
     };
     // Every fair period needs one full ring traversal and at least one extra self-loop.
     let rules = [
@@ -219,11 +276,36 @@ fn buchi_handles_fair_edge_staying_inside_livelock_scc() {
         StateNode { id: DETOUR, name: "Detour", loop_state: false, initial_handles: 0 },
     ];
     const EDGES: [GraphEdge; 5] = [
-        GraphEdge { from: ENTRY, kind: EdgeKind::Ask { to: SPIN_A }, handle_op: HandleOp::None, label: "start" },
-        GraphEdge { from: SPIN_A, kind: EdgeKind::Ask { to: SPIN_B }, handle_op: HandleOp::None, label: "ab" },
-        GraphEdge { from: SPIN_B, kind: EdgeKind::Ask { to: SPIN_A }, handle_op: HandleOp::None, label: "ba" },
-        GraphEdge { from: SPIN_A, kind: EdgeKind::Ask { to: DETOUR }, handle_op: HandleOp::None, label: "fair_detour" },
-        GraphEdge { from: DETOUR, kind: EdgeKind::Ask { to: SPIN_A }, handle_op: HandleOp::None, label: "return" },
+        GraphEdge {
+            from: ENTRY,
+            kind: EdgeKind::Ask { to: SPIN_A },
+            handle_op: HandleOp::None,
+            label: "start",
+        },
+        GraphEdge {
+            from: SPIN_A,
+            kind: EdgeKind::Ask { to: SPIN_B },
+            handle_op: HandleOp::None,
+            label: "ab",
+        },
+        GraphEdge {
+            from: SPIN_B,
+            kind: EdgeKind::Ask { to: SPIN_A },
+            handle_op: HandleOp::None,
+            label: "ba",
+        },
+        GraphEdge {
+            from: SPIN_A,
+            kind: EdgeKind::Ask { to: DETOUR },
+            handle_op: HandleOp::None,
+            label: "fair_detour",
+        },
+        GraphEdge {
+            from: DETOUR,
+            kind: EdgeKind::Ask { to: SPIN_A },
+            handle_op: HandleOp::None,
+            label: "return",
+        },
     ];
 
     let graph = MachineGraph {
@@ -236,7 +318,8 @@ fn buchi_handles_fair_edge_staying_inside_livelock_scc() {
 
     const REQS: [StateId; 1] = [SPIN_A];
     const ACCS: [StateId; 0] = [];
-    const FAIR: [FairnessRule; 1] = [FairnessRule::StrongEdge { from: SPIN_A, label: "fair_detour" }];
+    const FAIR: [FairnessRule; 1] =
+        [FairnessRule::StrongEdge { from: SPIN_A, label: "fair_detour" }];
     let spec = LivenessSpec::with_fairness(&REQS, &ACCS, &FAIR);
 
     let err = must_err(verify_buchi_liveness(&graph, &spec));
@@ -250,7 +333,12 @@ fn buchi_handles_fair_edge_staying_inside_livelock_scc() {
     let [start, mut ab, mut ba, detour, back] = EDGES;
     ab.kind = EdgeKind::Ask { to: SPIN_A };
     ba.kind = EdgeKind::Ask { to: DETOUR };
-    let extra = GraphEdge { from: DETOUR, kind: EdgeKind::Ask { to: SPIN_B }, handle_op: HandleOp::None, label: "nested" };
+    let extra = GraphEdge {
+        from: DETOUR,
+        kind: EdgeKind::Ask { to: SPIN_B },
+        handle_op: HandleOp::None,
+        label: "nested",
+    };
     let edges = [start, ab, ba, detour, back, extra];
     let nested = MachineGraph { edges: &edges, ..graph };
     let [fair_detour] = FAIR;

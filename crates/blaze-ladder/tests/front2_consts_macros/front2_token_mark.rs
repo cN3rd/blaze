@@ -57,7 +57,11 @@ fn control() -> u8 { crate::call_only_here!() }
 /// Each free fn by its path from the root; `true`: must check clean, `false`: must be E0425.
 const FREE: [(&[&str], bool, &str); 3] = [
     (&["by_macro"], true, "a bare name a `macro` writes resolves at the macro's module"),
-    (&["by_rules_then_macro"], true, "core's const_eval_select shape: `macro_rules!` -> `$crate::..::macro!` -> bare name"),
+    (
+        &["by_rules_then_macro"],
+        true,
+        "core's const_eval_select shape: `macro_rules!` -> `$crate::..::macro!` -> bare name",
+    ),
     (&["control"], false, "THE CONTROL: an item name a `macro_rules!` writes resolves at the call"),
 ];
 
@@ -65,10 +69,18 @@ const FREE: [(&[&str], bool, &str); 3] = [
 fn token_mark_paths() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/marks/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "marks", dir: "/marks/", root: "/marks/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "marks",
+        dir: "/marks/",
+        root: "/marks/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -83,11 +95,15 @@ fn token_mark_paths() {
     let mut bodies = Vec::new();
     for (path, want, proves) in FREE {
         let shown = path.join("::");
-        let Some(key) = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: path })
-            .ok()
-            .and_then(|f| f.whole(path.len()))
-            .map(|d| d.key)
-        else {
+        let Some(key) = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: path },
+        )
+        .ok()
+        .and_then(|f| f.whole(path.len()))
+        .map(|d| d.key) else {
             notes.push(format!("{shown}: not found from the crate's root ({proves})"));
             failed.push(shown);
             continue;
@@ -109,7 +125,15 @@ fn token_mark_paths() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let said = match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => format!("Ok with {} diagnostics", done.diags.len()),
@@ -120,10 +144,17 @@ fn token_mark_paths() {
         notes.push(format!("{name}: {brief}"));
         let ok = if *want { said == "clean" } else { said.contains("UnresolvedPath") };
         if !ok {
-            notes.push(format!("  wanted {}: {proves}", if *want { "clean" } else { "UnresolvedPath (E0425)" }));
+            notes.push(format!(
+                "  wanted {}: {proves}",
+                if *want { "clean" } else { "UnresolvedPath (E0425)" }
+            ));
             failed.push(name.clone());
         }
     }
     println!("{}", notes.join("\n"));
-    assert!(failed.is_empty(), "bodies that did not say what they must: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "bodies that did not say what they must: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

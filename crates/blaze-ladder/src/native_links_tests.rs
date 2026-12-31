@@ -7,19 +7,22 @@
 //! and an unmangled item is exported "regardless of its visibility", so a PRIVATE
 //! `#[no_mangle] fn` is an export too.
 
-use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, Producers};
 use blaze_native::Platform;
+use foldhash::fast::FixedState;
 use std::vec::Vec;
 
-use super::{ProgramCrate, Source, Table, open_table, program_image, program_key, program_libraries, table_digest, write_table};
+use super::{
+    ProgramCrate, Source, Table, open_table, program_image, program_key, program_libraries,
+    table_digest, write_table,
+};
 use crate::front2::links::{CrateLinks, LinkKind, text_links};
 
 fn table_of<'a>(text: &'a str, bump: &'a elsa::FrozenVec<String>) -> Vec<u8> {
-    let links = text_links("app", text, &[], bump).unwrap_or_else(|e| panic!("the text's links: {e:?}"));
+    let links =
+        text_links("app", text, &[], bump).unwrap_or_else(|e| panic!("the text's links: {e:?}"));
     let mut out = Vec::new();
-    ({ write_table(&links, &mut out) })
-        .unwrap_or_else(|e| panic!("the table writes: {e:?}"));
+    ({ write_table(&links, &mut out) }).unwrap_or_else(|e| panic!("the table writes: {e:?}"));
     out
 }
 
@@ -51,7 +54,10 @@ fn a_links_table_holds_link_z_and_a_no_mangle_export() {
     let mut again = Vec::new();
     ({ write_table(&links, &mut again) }).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(table.as_slice(), again.as_slice(), "a table read back writes the same bytes");
-    println!("native_links: table of one crate: link {} ({:?}), foreign [{}], exports [{}]", links.decls[0].name, links.decls[0].kind, links.foreign[0], links.exports[0].name);
+    println!(
+        "native_links: table of one crate: link {} ({:?}), foreign [{}], exports [{}]",
+        links.decls[0].name, links.decls[0].kind, links.foreign[0], links.exports[0].name
+    );
 }
 
 /// The `Links` part's source is the table's digest: a body edit and a private fn without
@@ -75,7 +81,11 @@ fn a_private_no_mangle_fn_moves_the_table_a_body_edit_does_not() {
                           #[unsafe(no_mangle)] extern \"C\" fn hidden() {}\n";
     let base = table_digest(&table_of(ONE_LINK, bump));
     assert_eq!(base, table_digest(&table_of(body, bump)), "a body edit moved the table");
-    assert_eq!(base, table_digest(&table_of(private_fn, bump)), "a private fn without an export moved the table");
+    assert_eq!(
+        base,
+        table_digest(&table_of(private_fn, bump)),
+        "a private fn without an export moved the table"
+    );
     let moved = table_of(private_export, bump);
     let links = links_of(&moved);
     let mut exports = links.exports.iter().map(|e| e.name);
@@ -83,7 +93,9 @@ fn a_private_no_mangle_fn_moves_the_table_a_body_edit_does_not() {
     let callback = crate::must_some(exports.next(), "the public export is in the table");
     assert_eq!((hidden, callback, exports.next()), ("hidden", "rust_cb", None));
     assert_ne!(base, table_digest(&moved), "a private #[no_mangle] fn left the table's digest");
-    println!("native_links: digest equal after a body edit and a private fn; moved by a private #[no_mangle] fn (exports [{hidden}, {callback}])");
+    println!(
+        "native_links: digest equal after a body edit and a private fn; moved by a private #[no_mangle] fn (exports [{hidden}, {callback}])"
+    );
 }
 
 /// A program with no C input (no `#[link]`, no extern block, no script) still gets a real
@@ -101,20 +113,36 @@ fn a_program_with_no_c_input_gets_a_system_only_image() {
     assert!(links.decls.is_empty() && links.foreign.is_empty() && links.exports.is_empty());
     let crates = [ProgramCrate { package: "app", outputs: None, links: &links }];
     // The one library asked, `c`, resolved as the SDK's `usr/lib/libc.tbd` (libSystem's) states it.
-    let asked = program_libraries(&crates, Platform::MacosArm64, &producer).unwrap_or_else(|e| panic!("the libraries: {e:?}"));
-    let [one] = asked.as_slice() else { panic!("a program with no C input asks for `c` alone: {:?}", asked.as_slice()) };
+    let asked = program_libraries(&crates, Platform::MacosArm64, &producer)
+        .unwrap_or_else(|e| panic!("the libraries: {e:?}"));
+    let [one] = asked.as_slice() else {
+        panic!("a program with no C input asks for `c` alone: {:?}", asked.as_slice())
+    };
     let Source::Stub(at) = one.source else { panic!("macOS names `c` by its stub") };
     let stub: &[u8] = b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n...\n";
     let installs = [at.linked(stub).unwrap_or_else(|e| panic!("the stub: {e}"))];
-    let key = program_key(&crates, &installs, Platform::MacosArm64, &producer).unwrap_or_else(|e| panic!("the key: {e:?}"));
+    let key = program_key(&crates, &installs, Platform::MacosArm64, &producer)
+        .unwrap_or_else(|e| panic!("the key: {e:?}"));
     let mut bytes = Vec::new();
     let symbols = elsa::FrozenVec::new();
-    let summary = program_image(&crates, &installs, Platform::MacosArm64, &producer, FixedState::default(), &mut bytes, &symbols)
-        .unwrap_or_else(|e| panic!("a program with no C input is refused: {e:?}"));
+    let summary = program_image(
+        &crates,
+        &installs,
+        Platform::MacosArm64,
+        &producer,
+        FixedState::default(),
+        &mut bytes,
+        &symbols,
+    )
+    .unwrap_or_else(|e| panic!("a program with no C input is refused: {e:?}"));
     assert_eq!(summary.inputs, 0, "no archive or object on the link line");
     assert!(!bytes.is_empty(), "no empty case: the image is written");
     let hex = const_hex::display(&key.0[..8]);
-    println!("native_links: a program with no C input: {} inputs, {} bytes, key {hex}", summary.inputs, bytes.len());
+    println!(
+        "native_links: a program with no C input: {} inputs, {} bytes, key {hex}",
+        summary.inputs,
+        bytes.len()
+    );
 }
 
 /// On Linux ARM64, a program with no C input produces a real ELF shared object (via
@@ -128,13 +156,24 @@ fn linux_arm64_no_c_input_writes_elf_so() {
     let table = table_of("pub fn main() { let _ = 1 + 1; }\n", bump);
     let links = links_of(&table);
     let crates = [ProgramCrate { package: "app", outputs: None, links: &links }];
-    let asked = program_libraries(&crates, Platform::LinuxArm64, &producer).unwrap_or_else(|e| panic!("linux libraries: {e:?}"));
-    let [one] = asked.as_slice() else { panic!("a program with no C input asks for c alone: {:?}", asked.as_slice()) };
+    let asked = program_libraries(&crates, Platform::LinuxArm64, &producer)
+        .unwrap_or_else(|e| panic!("linux libraries: {e:?}"));
+    let [one] = asked.as_slice() else {
+        panic!("a program with no C input asks for c alone: {:?}", asked.as_slice())
+    };
     assert!(matches!(one.source, Source::Linked(_)), "Linux resolves c directly without SDK stubs");
     let mut bytes = Vec::new();
     let symbols = elsa::FrozenVec::new();
-    let summary = program_image(&crates, &[], Platform::LinuxArm64, &producer, FixedState::default(), &mut bytes, &symbols)
-        .unwrap_or_else(|e| panic!("linux arm64 image refused: {e:?}"));
+    let summary = program_image(
+        &crates,
+        &[],
+        Platform::LinuxArm64,
+        &producer,
+        FixedState::default(),
+        &mut bytes,
+        &symbols,
+    )
+    .unwrap_or_else(|e| panic!("linux arm64 image refused: {e:?}"));
     assert_eq!(summary.inputs, 0);
     assert!(bytes.starts_with(b"\x7fELF"), "expected ELF header");
     let (desc, names) = blaze_native::descriptor::read(&bytes, Platform::LinuxArm64)

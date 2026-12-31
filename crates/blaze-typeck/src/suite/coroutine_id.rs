@@ -27,9 +27,9 @@
 //! fn user_rc() { need_send(rf(..)); }       // E0277: `Rc<u32>` is not `Send`
 //! ```
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::{Want, check_body, differences};
 use crate::body::IntSuffix;
@@ -135,8 +135,18 @@ fn a_generic_async_fns_future_in_a_why_chain_is_no_refusal() {
     let (b, root, _) = caller(&fx, "gf", true);
     let c = check_body(&fx, &b, user, root, Plant::None, InferPlant::None);
     let unsatisfied: Vec<_> = c.diags.iter().filter(|d| d.code == DiagCode::Unsatisfied).collect();
-    assert_eq!(unsatisfied.len(), 1, "one E0277 for `Rc<u32>: Send` through `gf`'s future at `[Rc<u32>]`: {:?}", c.diags);
-    assert_eq!(c.diags.len(), 1, "the E0277 is the body's only diagnostic (every path resolves): {:?}", c.diags);
+    assert_eq!(
+        unsatisfied.len(),
+        1,
+        "one E0277 for `Rc<u32>: Send` through `gf`'s future at `[Rc<u32>]`: {:?}",
+        c.diags
+    );
+    assert_eq!(
+        c.diags.len(),
+        1,
+        "the E0277 is the body's only diagnostic (every path resolves): {:?}",
+        c.diags
+    );
     let why = unsatisfied[0].why.expect("the E0277 carries its chain (the steps it could build)");
     assert!(c.why_of(why).is_some_and(|s| !s.is_empty()), "the chain's rows: {why:?}");
 }
@@ -158,14 +168,21 @@ fn a_generic_async_fns_send_future_is_clean() {
 /// path: `gf`'s `T` is then the error type and no `Send` goal on `Rc<u32>` is ever asked.
 fn rc_in_scope(fx: &mut Fx, p0: crate::portable::PTy) -> ItemKey {
     let rc = fx.tuple_strukt("Rc", 1, &[p0]);
-    fx.use_path("Rc", crate::world::Def::Ctor { adt: rc, variant: 0, kind: crate::world::CtorKind::Tuple });
+    fx.use_path(
+        "Rc",
+        crate::world::Def::Ctor { adt: rc, variant: 0, kind: crate::world::CtorKind::Tuple },
+    );
     rc
 }
 
 /// `{ need_send(NAME(ARG)); }` as `user`'s body; `ARG` is `1u32` for `af` and a path to a
 /// local-free value for `rf` (`rf`'s input is only read for its type: the call's argument is
 /// `Rc(1u32)`).
-fn caller(fx: &Fx, name: &str, rc_capture: bool) -> (crate::fixture::Bb, crate::ids::ExprId, crate::ids::ExprId) {
+fn caller(
+    fx: &Fx,
+    name: &str,
+    rc_capture: bool,
+) -> (crate::fixture::Bb, crate::ids::ExprId, crate::ids::ExprId) {
     let _ = fx;
     let mut b = Bb::new();
     let one = b.int(Some(IntSuffix::Uint(UintTy::U32)));
@@ -218,7 +235,11 @@ fn an_rc_captured_by_value_makes_the_callers_send_fail() {
     let (b, root, _) = caller(&fx, "rf", true);
     let c = check_body(&fx, &b, user, root, Plant::None, InferPlant::None);
     let unsatisfied = c.diags.iter().filter(|d| d.code == DiagCode::Unsatisfied).count();
-    assert_eq!(unsatisfied, 1, "one E0277 for `Rc<u32>: Send` through the opaque's hidden type: {:?}", c.diags);
+    assert_eq!(
+        unsatisfied, 1,
+        "one E0277 for `Rc<u32>: Send` through the opaque's hidden type: {:?}",
+        c.diags
+    );
 }
 
 /// An `impl Trait` fn returning an ADT wrapping a local async block (`Wrap(async move { 1u32 })`)
@@ -234,7 +255,10 @@ fn nested_future_in_hidden_type_is_canonicalized_to_coroutine() {
     let marker = fx.tr("Marker", 1, Default::default(), &[]);
     let p0 = fx.param(0);
     let wrap = fx.tuple_strukt("Wrap", 1, &[p0]);
-    fx.use_path("Wrap", crate::world::Def::Ctor { adt: wrap, variant: 0, kind: crate::world::CtorKind::Tuple });
+    fx.use_path(
+        "Wrap",
+        crate::world::Def::Ctor { adt: wrap, variant: 0, kind: crate::world::CtorKind::Tuple },
+    );
     let wrap_p0 = fx.adt(wrap, &[p0]);
     fx.imp("impl<T> Marker for Wrap<T>", 1, wrap_p0, Some((marker, &[])), &[], Default::default());
     let o = fx.opaque_key("make::{opaque#0}");

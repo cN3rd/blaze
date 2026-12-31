@@ -8,10 +8,10 @@
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use parking_lot::Mutex;
-use crossbeam_utils::CachePadded;
-use std::vec::Vec;
 use blaze_typeck::ItemKey;
+use crossbeam_utils::CachePadded;
+use parking_lot::Mutex;
+use std::vec::Vec;
 
 /// Hard cap on individually stored failure entries in [`WalkFailureCollector`] (Rule 18).
 /// Total failure count is still tracked accurately via `AtomicUsize` past this cap.
@@ -89,7 +89,6 @@ pub(crate) struct WalkFailureCollector {
     overflow_dropped: CachePadded<AtomicUsize>,
     allocation_dropped: AtomicUsize,
     entries: CachePadded<Mutex<Vec<WalkFailureEntry>>>,
-
 }
 
 impl WalkFailureCollector {
@@ -309,7 +308,8 @@ mod tests {
     ///   reports EVERY failing symbol grouped by deduplicated signature.
     /// - `FailurePolicy::FailFast` halts immediately after the FIRST failing symbol.
     #[test]
-    fn failure_policy_keep_going_reports_all_failures_while_fail_fast_stops_at_first() -> core::fmt::Result {
+    fn failure_policy_keep_going_reports_all_failures_while_fail_fast_stops_at_first()
+    -> core::fmt::Result {
         let items = [
             (ItemKey(1), [1u8; 32], "crate_a::ok_start"),
             (ItemKey(2), [2u8; 32], "crate_a::panic_oob_first"),
@@ -340,8 +340,8 @@ mod tests {
         assert_eq!(keep_collector.len(), 4, "KeepGoing must record all 4 failing items");
 
         let mut report = std::string::String::new();
-        let (total, unique) = keep_collector
-            .format_dedup_report(FailurePolicy::KeepGoing, &mut report)?;
+        let (total, unique) =
+            keep_collector.format_dedup_report(FailurePolicy::KeepGoing, &mut report)?;
         assert_eq!(total, 4);
         assert_eq!(unique, 3, "two identical OOB panics deduplicate into 1 signature: {report}");
         assert!(report.contains("on-failure=keep-going"), "{report}");
@@ -365,8 +365,8 @@ mod tests {
         assert_eq!(ff_attempted, 2, "FailFast must stop immediately after first failing item");
         assert_eq!(ff_collector.len(), 1, "FailFast must record only the first failure");
         let mut ff_report = std::string::String::new();
-        let (ff_total, ff_unique) = ff_collector
-            .format_dedup_report(FailurePolicy::FailFast, &mut ff_report)?;
+        let (ff_total, ff_unique) =
+            ff_collector.format_dedup_report(FailurePolicy::FailFast, &mut ff_report)?;
         assert_eq!((ff_total, ff_unique), (1, 1));
         assert!(ff_report.contains("crate_a::panic_oob_first"), "{ff_report}");
         assert!(!ff_report.contains("crate_c::panic_oob_second"), "{ff_report}");

@@ -205,7 +205,11 @@ impl LexedStr<'_> {
                 let joins = joiner.token(kind, || {
                     text.as_bytes().get(start..end).and_then(|s| s.last()) == Some(&b'.')
                 });
-                token(joins.marked(crate::word(kind, contextual, edition)), start..end, joins.before);
+                token(
+                    joins.marked(crate::word(kind, contextual, edition)),
+                    start..end,
+                    joins.before,
+                );
             }
         }
     }
@@ -245,7 +249,11 @@ impl LexedStr<'_> {
 
     /// Streams `output` with trivia interspersed directly into a [`TreeSink`] without slicing
     /// `&str` per token.
-    pub fn intersperse_output_into<S: TreeSink>(&self, output: &crate::Output, sink: &mut S) -> bool {
+    pub fn intersperse_output_into<S: TreeSink>(
+        &self,
+        output: &crate::Output,
+        sink: &mut S,
+    ) -> bool {
         let mut drive = TriviaDrive::new(self, sink);
         for event in output.steps() {
             match event {
@@ -529,13 +537,12 @@ impl<S: TreeSink> EventDrive for TriviaDrive<'_, '_, S> {
         }
         let leading_trivias = self.pos..self.pos + n_trivias;
         let end = self.offset + trivia_bytes;
-        let n_attached_trivias =
-            n_attached_trivias(leading_trivias.rev().scan(end, |end, it| {
-                let len = lexed.token_len(it);
-                let stop = *end;
-                *end = stop.checked_sub(len)?;
-                Some((lexed.kind(it), lexed.as_str().get(*end..stop)?))
-            }));
+        let n_attached_trivias = n_attached_trivias(leading_trivias.rev().scan(end, |end, it| {
+            let len = lexed.token_len(it);
+            let stop = *end;
+            *end = stop.checked_sub(len)?;
+            Some((lexed.kind(it), lexed.as_str().get(*end..stop)?))
+        }));
         self.eat_n_trivias(n_trivias - n_attached_trivias);
         self.sink.start_node(kind);
         self.eat_n_trivias(n_attached_trivias);

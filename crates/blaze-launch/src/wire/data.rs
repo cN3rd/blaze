@@ -70,7 +70,10 @@ mod tests {
     /// with 2 statics; every cut refused".
     #[test]
     fn data_round_trips_and_a_cut_is_refused() {
-        let data = [Datum { symbol: Symbol([9; 32]), record: RecordId([0xcd; 32]) }, Datum { symbol: Symbol([2; 32]), record: RecordId([0x11; 32]) }];
+        let data = [
+            Datum { symbol: Symbol([9; 32]), record: RecordId([0xcd; 32]) },
+            Datum { symbol: Symbol([2; 32]), record: RecordId([0x11; 32]) },
+        ];
         let down = Down::Data { data: List::of(&data) };
         let mut out = alloc::vec::Vec::new();
         down.encode(8, &mut out).expect("Data encodes");

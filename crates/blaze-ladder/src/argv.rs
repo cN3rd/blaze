@@ -24,7 +24,6 @@ use core::ptr::NonNull;
 use std::collections::TryReserveError;
 use std::vec::Vec;
 
-
 /// The program's command line: its name, then its arguments, and the same as C's `argc` and
 /// `argv`.
 ///
@@ -104,10 +103,19 @@ pub enum ArgvError {
 impl fmt::Display for ArgvError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ArgvError::Nul { index: 0 } => write!(f, "the program's name holds a NUL byte, which no C string can carry"),
-            ArgvError::Nul { index } => write!(f, "the program's argument {index} holds a NUL byte, which no C string can carry"),
-            ArgvError::TooMany { count } => write!(f, "{count} arguments are more than a C `int` (`argc`) counts"),
-            ArgvError::CapacityOverflow => f.write_str("the program's argument bytes overflow the address space"),
+            ArgvError::Nul { index: 0 } => {
+                write!(f, "the program's name holds a NUL byte, which no C string can carry")
+            }
+            ArgvError::Nul { index } => write!(
+                f,
+                "the program's argument {index} holds a NUL byte, which no C string can carry"
+            ),
+            ArgvError::TooMany { count } => {
+                write!(f, "{count} arguments are more than a C `int` (`argc`) counts")
+            }
+            ArgvError::CapacityOverflow => {
+                f.write_str("the program's argument bytes overflow the address space")
+            }
             ArgvError::Alloc(failure) => write!(f, "the program's argument vector: {failure}"),
         }
     }
@@ -125,7 +133,10 @@ impl<'a> Argv<'a> {
             if arg.as_bytes().contains(&0) {
                 return Err(ArgvError::Nul { index });
             }
-            bytes = bytes.checked_add(arg.len()).and_then(|b| b.checked_add(1)).ok_or(ArgvError::CapacityOverflow)?;
+            bytes = bytes
+                .checked_add(arg.len())
+                .and_then(|b| b.checked_add(1))
+                .ok_or(ArgvError::CapacityOverflow)?;
             index += 1;
         }
         // Reserve both buffers up front so sequential invocations never grow them.
@@ -150,10 +161,7 @@ impl<'a> Argv<'a> {
                 CStorage::Reused(RefMut::map(buffers, |b| &mut b.pointers))
             }
             Err(_) => {
-                let mut buffers = Buffers {
-                    text: Vec::new(),
-                    pointers: Vec::new(),
-                };
+                let mut buffers = Buffers { text: Vec::new(), pointers: Vec::new() };
                 self.refill(&mut buffers);
                 CStorage::Independent(buffers)
             }
@@ -169,7 +177,7 @@ impl<'a> Argv<'a> {
 
     fn refill(&self, buffers: &mut Buffers) {
         let Buffers { text, pointers } = buffers;
-        { 
+        {
             text.clear();
             pointers.clear();
             for arg in self.strings() {

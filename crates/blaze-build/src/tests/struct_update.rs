@@ -10,8 +10,7 @@ use super::{
 };
 #[cfg(target_arch = "aarch64")]
 use super::{
-    DROPPED, DROP_IN_PLACE, G_DROP, Subst, test_adts, host_address, host_g_drop,
-    run_native_with,
+    DROP_IN_PLACE, DROPPED, G_DROP, Subst, host_address, host_g_drop, run_native_with, test_adts,
 };
 
 /// `struct P { a: G, n: i32, c: G }`.
@@ -25,7 +24,7 @@ fn p_lit(b: &mut BodyBuf, a: u128, n: u128, c: u128) -> ExprId {
     let (ga, gc) = (g_lit(b, a), g_lit(b, c));
     let nv = b.int(n, None);
     let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_inits.push(FieldInit { name: Name::of("a"), expr: ga });
         b.field_inits.push(FieldInit { name: Name::of("n"), expr: nv });
         b.field_inits.push(FieldInit { name: Name::of("c"), expr: gc });
@@ -37,7 +36,7 @@ fn p_lit(b: &mut BodyBuf, a: u128, n: u128, c: u128) -> ExprId {
 fn g_of(b: &mut BodyBuf, from: ExprId) -> ExprId {
     let path = b.path("G");
     let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_inits.push(FieldInit { name: Name::of("x"), expr: from });
     }
     b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
@@ -45,7 +44,14 @@ fn g_of(b: &mut BodyBuf, from: ExprId) -> ExprId {
 
 /// Builds `main` and `make` (checked against `w`), runs `main` natively with the glue of `G`
 /// and of `P`, and returns what was dropped, in order (empty off aarch64, where nothing runs).
-fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, mb: &BodyBuf, mroot: ExprId, g: PNode) -> Result<Vec<i32>, String> {
+fn drops_of(
+    w: &TestWorld,
+    b: &BodyBuf,
+    root: ExprId,
+    mb: &BodyBuf,
+    mroot: ExprId,
+    g: PNode,
+) -> Result<Vec<i32>, String> {
     let mut ground = PortableTys::new();
     let main = build_instance(w, b, MAIN, root, &[], &mut ground)?;
     let make = build_instance(w, mb, MAKE, mroot, &[], &mut ground)?;
@@ -76,7 +82,12 @@ fn drops_of(w: &TestWorld, b: &BodyBuf, root: ExprId, mb: &BodyBuf, mroot: ExprI
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(
             &[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop))],
-            &[(DROP_IN_PLACE, Some(g_args), &g_glue), (DROP_IN_PLACE, Some(p_args), &p_glue), (MAKE, None, &make), (MAIN, None, &main)],
+            &[
+                (DROP_IN_PLACE, Some(g_args), &g_glue),
+                (DROP_IN_PLACE, Some(p_args), &p_glue),
+                (MAKE, None, &make),
+                (MAIN, None, &main),
+            ],
         );
         DROPPED.with(|d| d.borrow().clone())
     };
@@ -132,10 +143,14 @@ fn a_struct_update_copies_and_moves_the_fields_it_does_not_name() {
         let path = b.path("P");
         let g4 = g_lit(&mut b, 4);
         let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
-        { 
+        {
             b.field_inits.push(FieldInit { name: Name::of("a"), expr: g4 });
         }
-        let update = b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::Expr(base) });
+        let update = b.e(Expr::Struct {
+            path,
+            fields: List { start, len: 1 },
+            base: blaze_typeck::StructBase::Expr(base),
+        });
         let q = b.bind("q");
         stmts.push(Stmt::Let { pat: q, ty: None, init: Some(update), else_: None });
         // let k1 = G { x: q.c.x }; let k2 = G { x: q.n };
@@ -151,7 +166,8 @@ fn a_struct_update_copies_and_moves_the_fields_it_does_not_name() {
         let k2 = b.bind("k2");
         stmts.push(Stmt::Let { pat: k2, ty: None, init: Some(k2v), else_: None });
         let root = b.block(&stmts, None);
-        let seen = drops_of(&w, &b, root, &mb, mroot, g).unwrap_or_else(|e| panic!("call={call}: {e}"));
+        let seen =
+            drops_of(&w, &b, root, &mb, mroot, g).unwrap_or_else(|e| panic!("call={call}: {e}"));
         #[cfg(target_arch = "aarch64")]
         assert_eq!(seen.as_slice(), want, "call={call}");
         let _ = (seen, want);

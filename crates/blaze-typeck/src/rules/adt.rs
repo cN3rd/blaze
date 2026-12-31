@@ -27,7 +27,6 @@
 //!   wfcheck `check_type_defn`): a rule of the ADT item, not of a body, so no body check here
 //!   reaches it; blaze-build layout.rs refuses such a layout as `Refusal::Malformed`.
 
-
 use crate::body::{Expr, Segment};
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Malformed, Stop, table_alloc};
@@ -43,7 +42,12 @@ const SELF_NAME: Name = Name::of("Self");
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The expected tuple's elements, if the expectation is a tuple. `f.l` holds them, `f.c`
     /// whether there are any, `f.a` the next element.
-    pub(crate) fn expr_tuple(&mut self, mut f: Frame, _e: ExprId, elems: List) -> Result<Flow, Stop> {
+    pub(crate) fn expr_tuple(
+        &mut self,
+        mut f: Frame,
+        _e: ExprId,
+        elems: List,
+    ) -> Result<Flow, Stop> {
         let ids = self.body.expr_list(elems)?;
         if f.state == 0 {
             f.c = 0;
@@ -70,7 +74,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             return Ok(Flow::Wait);
         }
         let mut tys = alloc::vec::Vec::<Ty>::new();
-        ({  tys.try_reserve(ids.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        ({ tys.try_reserve(ids.len().min(super::MAX_INITIAL_CAPACITY)) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         for (i, &el) in (0..elems.len).zip(ids.iter()) {
             let value = if i < n { self.ty.list_get(f.l, i) } else { self.checked_expr_ty(el)? };
             tys.push(value);
@@ -82,15 +88,16 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The element type an expectation of an array or slice gives.
     fn expected_elem(&mut self, ex: Expectation) -> Option<Ty> {
         let t = ex.to_option()?;
-        if let TyView::Array(e, _) | TyView::Slice(e) = self.view(t) {
-            Some(e)
-        } else {
-            None
-        }
+        if let TyView::Array(e, _) | TyView::Slice(e) = self.view(t) { Some(e) } else { None }
     }
 
     /// `f.a` is the next element, `f.b` the site, `f.t` the target.
-    pub(crate) fn expr_array(&mut self, mut f: Frame, _e: ExprId, elems: List) -> Result<Flow, Stop> {
+    pub(crate) fn expr_array(
+        &mut self,
+        mut f: Frame,
+        _e: ExprId,
+        elems: List,
+    ) -> Result<Flow, Stop> {
         let ids = self.body.expr_list(elems)?;
         if f.state == 0 {
             if ids.is_empty() {
@@ -121,7 +128,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `usize`, here already a const term of the body's types).
     /// `[elem; len]`: state 0 checks `elem`, state 1 the length's own expression `count` as a
     /// `usize` (the Reference, "Array expressions"), state 2 makes `[T; len]`.
-    pub(crate) fn expr_repeat(&mut self, mut f: Frame, e: ExprId, elem: ExprId, len: PTy, count: Option<ExprId>) -> Result<Flow, Stop> {
+    pub(crate) fn expr_repeat(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        elem: ExprId,
+        len: PTy,
+        count: Option<ExprId>,
+    ) -> Result<Flow, Stop> {
         if f.state == 0 {
             match f.expect.only_has_type().and_then(|_| self.expected_elem(f.expect)) {
                 Some(t) => {
@@ -172,7 +186,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         for (ix, &node) in body.exprs.iter().enumerate() {
             let Expr::Repeat { elem, .. } = node else { continue };
             let id = ExprId(crate::table_index(ix)?);
-            let TyView::Array(elem_ty, len) = self.view(self.checked_expr_ty(id)?) else { continue };
+            let TyView::Array(elem_ty, len) = self.view(self.checked_expr_ty(id)?) else {
+                continue;
+            };
             let len = self.ty.shallow_resolve(len);
             if matches!(self.len_of(len), Some(0 | 1)) || self.repeat_operand_is_const(elem)? {
                 continue;
@@ -212,7 +228,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 x = inner;
             } else {
                 return Ok(matches!(expr, Expr::ConstBlock { .. })
-                    || (matches!(expr, Expr::Path(_)) && matches!(self.expr_def(x), Some(Def::Const(_)))));
+                    || (matches!(expr, Expr::Path(_))
+                        && matches!(self.expr_def(x), Some(Def::Const(_)))));
             }
         }
         Err(CheckError::Malformed(crate::error::Malformed::Expr(x)).into())
@@ -233,21 +250,30 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Reference, "Paths", "`Self`": "In an implementation, it refers to the type being
     /// implemented"). Still E0574: a struct or union prefix with a trailing segment, a name
     /// that is no variant, a prefix that is no ADT, more than one trailing segment.
-    pub(crate) fn struct_path(&mut self, at: At, path: PathIdx, expect: Expectation) -> Result<Option<(ItemKey, u32, TyList)>, Stop> {
+    pub(crate) fn struct_path(
+        &mut self,
+        at: At,
+        path: PathIdx,
+        expect: Expectation,
+    ) -> Result<Option<(ItemKey, u32, TyList)>, Stop> {
         let bp = self.body.path(path)?;
         let segs = self.body.segment_list(bp.segments)?;
         if bp.inferred_enum {
             let Some(seg) = segs.first().copied() else {
                 return Ok(None);
             };
-            let Some((k, variant, _, ctor, args)) = self.resolve_inferred_variant_info(at, seg.name, expect)? else {
+            let Some((k, variant, _, ctor, args)) =
+                self.resolve_inferred_variant_info(at, seg.name, expect)?
+            else {
                 return Ok(None);
             };
             self.defs.push((at, Def::Ctor { adt: k, variant, kind: ctor }));
             return Ok(Some((k, variant, args)));
         }
         let mut names = alloc::vec::Vec::<crate::ids::Name>::new();
-        ({  names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        ({ names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY)) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         for s in segs {
             names.push(s.name);
         }
@@ -296,14 +322,16 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if let Ok(PathRes { def, consumed: c }) = res {
             if c != 0 && c.checked_add(1) == Some(bp.segments.len) {
                 use crate::rules::self_path::AssocPrefix;
-                let seg = *segs.get(crate::u32_to_usize(c)).ok_or(CheckError::Malformed(Malformed::List {
-                    column: "associated struct segment", start: c, len: 1,
-                }))?;
+                let seg = *segs.get(crate::u32_to_usize(c)).ok_or(CheckError::Malformed(
+                    Malformed::List { column: "associated struct segment", start: c, len: 1 },
+                ))?;
                 let by_self = c == 1 && segs.first().is_some_and(|s| s.name == SELF_NAME);
                 let prefix = match def {
                     Def::TyParam(i) => Some(AssocPrefix::Param(i)),
                     Def::SelfTy => Some(AssocPrefix::ImplSelf),
-                    Def::Adt(k) if by_self && self.assoc_route_for_adt(k, seg.name)? => Some(AssocPrefix::ImplSelf),
+                    Def::Adt(k) if by_self && self.assoc_route_for_adt(k, seg.name)? => {
+                        Some(AssocPrefix::ImplSelf)
+                    }
                     Def::Fn(_)
                     | Def::Const(_)
                     | Def::Static(_, _)
@@ -335,10 +363,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 }
             },
             // Type-relative: `Self::A`, `Alias::A`, the prefix an enum and `A` its variant.
-            Ok(PathRes { def: Def::Adt(k), consumed: c }) if c != 0 && c.checked_add(1) == Some(bp.segments.len) => {
-                let seg = *segs.get(crate::u32_to_usize(c)).ok_or(CheckError::Malformed(Malformed::List {
-                    column: "struct variant segment", start: c, len: 1,
-                }))?;
+            Ok(PathRes { def: Def::Adt(k), consumed: c })
+                if c != 0 && c.checked_add(1) == Some(bp.segments.len) =>
+            {
+                let seg = *segs.get(crate::u32_to_usize(c)).ok_or(CheckError::Malformed(
+                    Malformed::List { column: "struct variant segment", start: c, len: 1 },
+                ))?;
                 match self.struct_variant(at, k, seg)? {
                     Some((variant, def)) => (k, Some(variant), def),
                     None => return Ok(None),
@@ -372,7 +402,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 // The Reference, "Paths", "`Self`": "The Self path cannot include generic
                 // arguments (as in Self::<i32>)." Refused by name: rustc's E0109, for which the
                 // checker has no code.
-                return Err(CheckError::Unported("generic arguments on `Self` in a struct expression or pattern (E0109)").into());
+                return Err(CheckError::Unported(
+                    "generic arguments on `Self` in a struct expression or pattern (E0109)",
+                )
+                .into());
             }
             match self.self_struct_args(at, k)? {
                 Some(args) => args,
@@ -391,8 +424,18 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// the alias gives it; `A::V { .. }` a variant of the enum it is ([`Self::struct_variant`]).
     /// E0574 for an aliased type that is no ADT, an enum named whole, a struct or union with a
     /// trailing segment, or more than one trailing segment.
-    fn alias_struct_path(&mut self, at: At, alias: ItemKey, segs: &[Segment], consumed: usize, last: Option<crate::ids::Name>) -> Result<Option<(ItemKey, u32, TyList)>, Stop> {
-        let (Some(&seg), true) = (consumed.checked_sub(1).and_then(|i| segs.get(i)), consumed >= segs.len().saturating_sub(1)) else {
+    fn alias_struct_path(
+        &mut self,
+        at: At,
+        alias: ItemKey,
+        segs: &[Segment],
+        consumed: usize,
+        last: Option<crate::ids::Name>,
+    ) -> Result<Option<(ItemKey, u32, TyList)>, Stop> {
+        let (Some(&seg), true) = (
+            consumed.checked_sub(1).and_then(|i| segs.get(i)),
+            consumed >= segs.len().saturating_sub(1),
+        ) else {
             self.diag(DiagCode::NotAStruct, at, About::path(last));
             return Ok(None);
         };
@@ -425,7 +468,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// an enum before its associated types).
     fn names_variant(&mut self, k: ItemKey, name: Name) -> Result<bool, Stop> {
         Ok(match self.reads.adt(k)? {
-            Some(adt) => adt.kind == AdtKind::Enum && self.find_adt_variant(k, adt.variants, name).is_some(),
+            Some(adt) => {
+                adt.kind == AdtKind::Enum && self.find_adt_variant(k, adt.variants, name).is_some()
+            }
             None => false,
         })
     }
@@ -469,7 +514,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         seg: Segment,
         last: Option<Name>,
     ) -> Result<Option<(ItemKey, u32, TyList)>, Stop> {
-        let Some(projected) = self.assoc_ty_of_prefix(at, at.cause(), prefix, seg)? else { return Ok(None) };
+        let Some(projected) = self.assoc_ty_of_prefix(at, at.cause(), prefix, seg)? else {
+            return Ok(None);
+        };
         let t = self.try_structurally_resolve(projected)?;
         let TyView::Adt(k, args) = self.view(t) else {
             self.diag(DiagCode::NotAStruct, at, About::path(last));
@@ -492,13 +539,19 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// enum, or no variant of that name). Generic arguments on the variant's own segment of a
     /// type-relative path are refused by name: rustc prohibits them there (E0109, "type
     /// arguments are not allowed on this type"), and the checker has no code for it.
-    fn struct_variant(&mut self, at: At, k: ItemKey, seg: Segment) -> Result<Option<(u32, Def)>, Stop> {
+    fn struct_variant(
+        &mut self,
+        at: At,
+        k: ItemKey,
+        seg: Segment,
+    ) -> Result<Option<(u32, Def)>, Stop> {
         let Some(adt) = self.reads.adt(k)? else {
             self.diag(DiagCode::NotAStruct, at, About::name(seg.name));
             return Ok(None);
         };
         let found = match adt.kind {
-            AdtKind::Enum => self.find_adt_variant(k, adt.variants, seg.name)
+            AdtKind::Enum => self
+                .find_adt_variant(k, adt.variants, seg.name)
                 .and_then(|i| adt.variants.get(crate::u32_to_usize(i)).map(|v| (i, v.ctor))),
             AdtKind::Struct | AdtKind::Union => None,
         };
@@ -539,7 +592,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// `check_expr_struct`. `f.t` is the struct's type, `f.l` its arguments, `f.c` the variant,
     /// `f.a` the next field, `f.b` 1 once the path failed.
-    pub(crate) fn expr_struct(&mut self, mut f: Frame, e: ExprId, path: PathIdx, fields: List, base: crate::body::StructBase) -> Result<Flow, Stop> {
+    pub(crate) fn expr_struct(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        path: PathIdx,
+        fields: List,
+        base: crate::body::StructBase,
+    ) -> Result<Flow, Stop> {
         let inits = self.body.field_init_list(fields)?;
         if f.state == 0 {
             f.a = 0;
@@ -566,10 +626,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         self.finish_nominal_struct(f, e, inits, base, 1, 2, false)
     }
 
-
     /// An enum-level attribute reserves new variants, not new fields on existing
     /// variants. The owning ADT always determines the crate, even for a ctor key.
-    pub(crate) fn foreign_non_exhaustive(&mut self, k: ItemKey, kind: AdtKind, variant_key: ItemKey) -> Result<bool, Stop> {
+    pub(crate) fn foreign_non_exhaustive(
+        &mut self,
+        k: ItemKey,
+        kind: AdtKind,
+        variant_key: ItemKey,
+    ) -> Result<bool, Stop> {
         let item = match kind {
             AdtKind::Struct | AdtKind::Union => k,
             AdtKind::Enum if k != variant_key && self.reads.supports_variant_attrs() => variant_key,
@@ -592,20 +656,33 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let TyView::Adt(k, _) = self.view(ty) else {
             return Err(CheckError::Malformed(Malformed::Expr(e)).into());
         };
-        let adt = self.reads.adt(k)?.ok_or(CheckError::Malformed(Malformed::NoRecord(crate::world::Question::Adt(k))))?;
-        let v = adt.variants.get(crate::u32_to_usize(variant)).ok_or(CheckError::Malformed(Malformed::List {
-            column: "constructor variant", start: variant, len: 1,
-        }))?;
+        let adt = self
+            .reads
+            .adt(k)?
+            .ok_or(CheckError::Malformed(Malformed::NoRecord(crate::world::Question::Adt(k))))?;
+        let v = adt.variants.get(crate::u32_to_usize(variant)).ok_or(CheckError::Malformed(
+            Malformed::List { column: "constructor variant", start: variant, len: 1 },
+        ))?;
         let fields = adt.checked_fields(v)?;
         self.check_ctor_access(e, ty, k, adt, v.key)?;
         if adt.kind == AdtKind::Union {
             if inits.len() != 1 {
-                let count = About::Count { expected: 1, got: crate::table_index(inits.len())?, found: Some(ty) };
+                let count = About::Count {
+                    expected: 1,
+                    got: crate::table_index(inits.len())?,
+                    found: Some(ty),
+                };
                 self.diag(DiagCode::ArgCount, At::Expr(e), count);
             }
             for init in inits {
-                if self.find_adt_field(k, variant, fields, init.name)?.is_some() && !self.reads.member_visible(k, init.name)? {
-                    self.diag(DiagCode::PrivateField, At::Expr(init.expr), About::found_named(ty, init.name));
+                if self.find_adt_field(k, variant, fields, init.name)?.is_some()
+                    && !self.reads.member_visible(k, init.name)?
+                {
+                    self.diag(
+                        DiagCode::PrivateField,
+                        At::Expr(init.expr),
+                        About::found_named(ty, init.name),
+                    );
                 }
             }
         }
@@ -626,15 +703,22 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if adt.kind != AdtKind::Enum {
             let [v] = adt.variants else {
                 return Err(CheckError::Malformed(Malformed::List {
-                    column: "struct or union variants", start: 0, len: crate::table_index(adt.variants.len())?,
-                }).into());
+                    column: "struct or union variants",
+                    start: 0,
+                    len: crate::table_index(adt.variants.len())?,
+                })
+                .into());
             };
             if adt.kind == AdtKind::Union {
                 return Ok(());
             }
             for field in adt.checked_fields(v)? {
                 if !self.reads.member_visible(k, field.name)? {
-                    self.diag(DiagCode::PrivateField, At::Expr(e), About::found_named(ty, field.name));
+                    self.diag(
+                        DiagCode::PrivateField,
+                        At::Expr(e),
+                        About::found_named(ty, field.name),
+                    );
                 }
             }
         }
@@ -679,13 +763,27 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             }
             if let Some(init) = inits.get(crate::u32_to_usize(f.a)).copied() {
                 f.a += 1;
-                let to = if f.b == 1 { None } else { self.struct_field_ty(f.t, f.c, f.l, init.name, crate::ty::Cause::Expr(init.expr))? };
+                let to = if f.b == 1 {
+                    None
+                } else {
+                    self.struct_field_ty(
+                        f.t,
+                        f.c,
+                        f.l,
+                        init.name,
+                        crate::ty::Cause::Expr(init.expr),
+                    )?
+                };
                 self.resume(f, fields_state)?;
                 match to {
                     Some(t) => self.push_coercible(init.expr, t)?,
                     None => {
                         if f.b == 0 {
-                            self.diag(DiagCode::NoSuchFieldInit, At::Expr(init.expr), About::found_named(f.t, init.name));
+                            self.diag(
+                                DiagCode::NoSuchFieldInit,
+                                At::Expr(init.expr),
+                                About::found_named(f.t, init.name),
+                            );
                         }
                         self.push_expr(init.expr, Expectation::None, Then::Nothing)?;
                     }
@@ -702,7 +800,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     self.record_default_fields(e, f.t, f.c, f.l, inits)?;
                 }
                 StructBase::None if f.b == 0 => self.check_missing_fields(e, f.t, f.c, inits)?,
-                StructBase::Defaults if f.b == 0 => self.record_default_fields(e, f.t, f.c, f.l, inits)?,
+                StructBase::Defaults if f.b == 0 => {
+                    self.record_default_fields(e, f.t, f.c, f.l, inits)?
+                }
                 StructBase::None | StructBase::Defaults => {}
             }
         }
@@ -712,7 +812,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         Ok(Flow::Done(f.t))
     }
 
-    pub(crate) fn expr_record(&mut self, _: Frame, e: ExprId, _: List, _: crate::body::StructBase) -> Result<Flow, Stop> {
+    pub(crate) fn expr_record(
+        &mut self,
+        _: Frame,
+        e: ExprId,
+        _: List,
+        _: crate::body::StructBase,
+    ) -> Result<Flow, Stop> {
         self.diag(DiagCode::Mismatch, At::Expr(e), About::found(self.common.err));
         Ok(Flow::Done(self.common.err))
     }
@@ -724,11 +830,20 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// of field by field, as `let x = base.f;` is. The Reference, "Struct expressions",
     /// "Functional update syntax": the base must be a struct type, so a union or an enum
     /// variant is refused by name (rustc's E0436, for which the checker has no code).
-    fn record_fru_fields(&mut self, e: ExprId, adt_ty: Ty, args: TyList, inits: &[crate::body::FieldInit]) -> Result<(), Stop> {
+    fn record_fru_fields(
+        &mut self,
+        e: ExprId,
+        adt_ty: Ty,
+        args: TyList,
+        inits: &[crate::body::FieldInit],
+    ) -> Result<(), Stop> {
         let TyView::Adt(k, _) = self.view(adt_ty) else { return Ok(()) };
         let Some(adt) = self.reads.adt(k)? else { return Ok(()) };
         if adt.kind != AdtKind::Struct {
-            return Err(CheckError::Unported("functional record update of a union or an enum variant (E0436)").into());
+            return Err(CheckError::Unported(
+                "functional record update of a union or an enum variant (E0436)",
+            )
+            .into());
         }
         let Some(v) = adt.variants.first() else { return Ok(()) };
         let declared = adt.checked_fields(v)?;
@@ -756,7 +871,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let Some(adt) = self.reads.adt(k)? else { return Ok(None) };
         let Some(v) = adt.variants.get(crate::u32_to_usize(variant)) else { return Ok(None) };
         let declared = adt.checked_fields(v)?;
-        match self.find_adt_field(k, variant, declared, name)?.and_then(|i| declared.get(crate::u32_to_usize(i))) {
+        match self
+            .find_adt_field(k, variant, declared, name)?
+            .and_then(|i| declared.get(crate::u32_to_usize(i)))
+        {
             Some(d) => Ok(Some(self.lower(adt.types, d.ty, Lower::Args(args), cause)?)),
             None => Ok(None),
         }
@@ -771,7 +889,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `default_fields` row (the default's key, the value the lowering puts there). A union
     /// has no defaults (the declaration is refused where its head is made), so every one of
     /// its unwritten fields is simply unwritten, as `U { a: 1 }` is.
-    fn record_default_fields(&mut self, e: ExprId, adt_ty: Ty, variant: u32, args: TyList, inits: &[crate::body::FieldInit]) -> Result<(), Stop> {
+    fn record_default_fields(
+        &mut self,
+        e: ExprId,
+        adt_ty: Ty,
+        variant: u32,
+        args: TyList,
+        inits: &[crate::body::FieldInit],
+    ) -> Result<(), Stop> {
         let TyView::Adt(k, _) = self.view(adt_ty) else { return Ok(()) };
         let Some(adt) = self.reads.adt(k)? else { return Ok(()) };
         let Some(v) = adt.variants.get(crate::u32_to_usize(variant)) else { return Ok(()) };
@@ -791,17 +916,28 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             }
             match defaults.get(first + crate::u32_to_usize(i)).copied().flatten() {
                 Some(key) => {
-                    let t = self.lower(adt.types, d.ty, Lower::Args(args), crate::ty::Cause::Expr(e))?;
+                    let t =
+                        self.lower(adt.types, d.ty, Lower::Args(args), crate::ty::Cause::Expr(e))?;
                     self.fru_fields.push((e, i, t));
                     self.default_fields.push((e, i, key));
                 }
-                None => self.diag(DiagCode::MissingFields, At::Expr(e), About::found_named(adt_ty, d.name)),
+                None => self.diag(
+                    DiagCode::MissingFields,
+                    At::Expr(e),
+                    About::found_named(adt_ty, d.name),
+                ),
             }
         }
         Ok(())
     }
 
-    fn check_missing_fields(&mut self, e: ExprId, adt_ty: Ty, variant: u32, inits: &[crate::body::FieldInit]) -> Result<(), Stop> {
+    fn check_missing_fields(
+        &mut self,
+        e: ExprId,
+        adt_ty: Ty,
+        variant: u32,
+        inits: &[crate::body::FieldInit],
+    ) -> Result<(), Stop> {
         let TyView::Adt(k, _) = self.view(adt_ty) else { return Ok(()) };
         let Some(adt) = self.reads.adt(k)? else { return Ok(()) };
         let Some(v) = adt.variants.get(crate::u32_to_usize(variant)) else { return Ok(()) };
@@ -839,7 +975,7 @@ fn language_copy(v: TyView) -> bool {
 
 #[cfg(test)]
 mod tests {
-use crate::tests::success;
+    use crate::tests::success;
     use core::fmt::Write;
 
     use arrayvec::ArrayString;
@@ -854,7 +990,13 @@ use crate::tests::success;
 
     fn run_check(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId) -> crate::Checked<'static> {
         let mut cx = InferCtx::new();
-        match success(crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new(), crate::machine::Plant::None)) {
+        match success(crate::check_with(
+            &b.view(owner, root),
+            fx,
+            &mut cx,
+            &crate::world::Needs::new(),
+            crate::machine::Plant::None,
+        )) {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         }
@@ -874,7 +1016,14 @@ use crate::tests::success;
         let u32_ = fx.ty(PNode::Uint(UintTy::U32));
         let unit = fx.unit();
         let field_defs: [_; N] = core::array::from_fn(|i| {
-            (names[i].as_str(), match i % 3 { 0 => u8_, 1 => u16_, _ => u32_ })
+            (
+                names[i].as_str(),
+                match i % 3 {
+                    0 => u8_,
+                    1 => u16_,
+                    _ => u32_,
+                },
+            )
         });
         fx.strukt("Big", 0, &field_defs);
         let main = fx.func("main", 0, &[], unit, [].into());
@@ -963,5 +1112,4 @@ use crate::tests::success;
         assert_eq!(c_missing.diags[0].code, DiagCode::MissingFields);
         assert_eq!(c_missing.diags[0].name, Some(Name::of("f137")));
     }
-
 }

@@ -48,7 +48,10 @@ enum Kind {
     Leak,
     Epoch,
     /// The core refused `call`, which the machine made only where the core allows it.
-    Refused { call: &'static str, why: Error },
+    Refused {
+        call: &'static str,
+        why: Error,
+    },
 }
 
 /// What the oracle found: its kind, and the machine's account of it.
@@ -89,8 +92,14 @@ const MOST_THREADS: usize = 4;
 const DEEPEST: usize = 6;
 
 /// Small pages, so a run frees whole ones.
-const CONFIG: Config =
-    Config { slots: SLOTS, area: 1 << 20, page: 256, gate_head: 16, gate_entry: 16, gate_align: 16 };
+const CONFIG: Config = Config {
+    slots: SLOTS,
+    area: 1 << 20,
+    page: 256,
+    gate_head: 16,
+    gate_entry: 16,
+    gate_align: 16,
+};
 
 #[test]
 fn gate_overflow_refuses_the_entire_edit() {
@@ -119,7 +128,10 @@ fn page_counts_and_alignment_must_fit() {
     assert!(matches!(Launch::new(config), Err(Error::Config { .. })));
     let (mut launch, mut out) = super::core();
     let binds = [Bind { align: CONFIG.page * 2, ..super::bind(0, 16) }];
-    assert!(matches!(launch.stage(&super::edit(1, &binds, false), &mut out), Err(Error::Code { .. })));
+    assert!(matches!(
+        launch.stage(&super::edit(1, &binds, false), &mut out),
+        Err(Error::Code { .. })
+    ));
     assert!(out.is_empty());
 
     let room = launch.room();
@@ -147,7 +159,11 @@ enum Op {
     Spawn(usize),
     End(usize),
     /// The control thread stages an edit of `1 + count % 3` slots from `first`.
-    Edit { first: u32, count: u32, together: bool },
+    Edit {
+        first: u32,
+        count: u32,
+        together: bool,
+    },
     /// It gives up the staged edit, as when a record's hash differs.
     Abort,
     Commit,
@@ -166,8 +182,15 @@ enum Op {
 enum At {
     Running,
     /// Between the load of a word and the jump: the target is in a register.
-    Loaded { slot: Slot, to: Target },
-    Gate { gate: Range, entry: u32, decided: Option<bool> },
+    Loaded {
+        slot: Slot,
+        to: Target,
+    },
+    Gate {
+        gate: Range,
+        entry: u32,
+        decided: Option<bool>,
+    },
     /// In the resolver, waiting for the slot's code.
     Stub(Slot),
 }
@@ -313,7 +336,10 @@ impl Sim {
         if range.at < self.handed {
             return Err(found(
                 Kind::Reused,
-                format!("{range:?} was handed out though the area was handed out to {}", self.handed),
+                format!(
+                    "{range:?} was handed out though the area was handed out to {}",
+                    self.handed
+                ),
             ));
         }
         self.handed = range.end();
@@ -331,10 +357,9 @@ impl Sim {
                 self.flags.insert(range.at, false);
             }
             Write::GateEntry { gate, entry, old, new } => {
-                let staged = self
-                    .staged
-                    .as_ref()
-                    .ok_or_else(|| found(Kind::Word, String::from("a gate entry with no staged edit")))?;
+                let staged = self.staged.as_ref().ok_or_else(|| {
+                    found(Kind::Word, String::from("a gate entry with no staged edit"))
+                })?;
                 let slot = staged.binds[crate::index(entry)].slot;
                 self.entries.insert((gate.at, entry), (slot, old, new));
             }
@@ -350,13 +375,19 @@ impl Sim {
             }
             Write::Epoch { epoch } => {
                 if epoch <= self.epoch {
-                    return Err(found(Kind::Epoch, format!("{epoch} published after {}", self.epoch)));
+                    return Err(found(
+                        Kind::Epoch,
+                        format!("{epoch} published after {}", self.epoch),
+                    ));
                 }
                 self.epoch = epoch;
             }
             Write::Forget { range } => {
                 if self.live.remove(&range.at) != Some(range) {
-                    return Err(found(Kind::Freed, format!("{range:?} was freed twice or never handed out")));
+                    return Err(found(
+                        Kind::Freed,
+                        format!("{range:?} was freed twice or never handed out"),
+                    ));
                 }
                 self.freed.push(range);
             }
@@ -367,7 +398,10 @@ impl Sim {
                 if let Some(live) =
                     self.live.values().find(|it| it.at < range.end() && range.at < it.end())
                 {
-                    return Err(found(Kind::Decommit, format!("{range:?} given back with {live:?} live in it")));
+                    return Err(found(
+                        Kind::Decommit,
+                        format!("{range:?} given back with {live:?} live in it"),
+                    ));
                 }
             }
         }
@@ -377,13 +411,22 @@ impl Sim {
     /// A thread arrives in a body.
     fn land(&mut self, thread: usize, range: Range) -> Result<(), Found> {
         if !self.written.contains(&range.at) {
-            return Err(found(Kind::Word, format!("thread {thread} entered {range:?}, which was not written")));
+            return Err(found(
+                Kind::Word,
+                format!("thread {thread} entered {range:?}, which was not written"),
+            ));
         }
         if self.freed.contains(&range) {
-            return Err(found(Kind::Freed, format!("thread {thread} entered {range:?}, which was freed")));
+            return Err(found(
+                Kind::Freed,
+                format!("thread {thread} entered {range:?}, which was freed"),
+            ));
         }
         let Some(&(slot, version)) = self.versions.get(&range.at) else {
-            return Err(found(Kind::Word, format!("thread {thread} entered {range:?}, which no commit bound")));
+            return Err(found(
+                Kind::Word,
+                format!("thread {thread} entered {range:?}, which no commit bound"),
+            ));
         };
         let next = self.history[crate::index(slot.0)]
             .iter()
@@ -432,7 +475,10 @@ impl Sim {
                         if !self.written.contains(&gate.at) {
                             return Err(found(
                                 Kind::Word,
-                                format!("thread {thread} entered a gate at {}, which was not written", gate.at),
+                                format!(
+                                    "thread {thread} entered a gate at {}, which was not written",
+                                    gate.at
+                                ),
                             ));
                         }
                         actor.at = At::Gate { gate, entry, decided: None };
@@ -458,7 +504,10 @@ impl Sim {
                             Target::Body(body) => self.land(thread, body)?,
                             Target::Stub => actor.at = At::Stub(slot),
                             Target::Gate { .. } => {
-                                return Err(found(Kind::Word, format!("the gate at {} leads to a gate", gate.at)));
+                                return Err(found(
+                                    Kind::Word,
+                                    format!("the gate at {} leads to a gate", gate.at),
+                                ));
                             }
                         }
                     }
@@ -564,7 +613,10 @@ impl Sim {
                 if self.out.iter().any(|it| matches!(it, Write::Slot { .. } | Write::Commit { .. }))
                     || self.words != staged.words
                 {
-                    return Err(found(Kind::Abort, format!("edit {} changed a word", staged.txn.0)));
+                    return Err(found(
+                        Kind::Abort,
+                        format!("edit {} changed a word", staged.txn.0),
+                    ));
                 }
                 self.queue();
             }
@@ -573,9 +625,7 @@ impl Sim {
                     return Ok(());
                 }
                 let Some(staged) = self.staged.take() else { return Ok(()) };
-                self.launch
-                    .commit(staged.txn, &mut self.out)
-                    .map_err(refused("commit"))?;
+                self.launch.commit(staged.txn, &mut self.out).map_err(refused("commit"))?;
                 // The oracle's versions: one for binds that switch together, else one a bind,
                 // in the order their words are stored.
                 let mut version = self.next_version;
@@ -613,9 +663,7 @@ impl Sim {
                 if actor.alive {
                     let (id, frames) = (actor.id, actor.frames(true));
                     self.drain_births()?;
-                    self.launch
-                        .report(id, self.epoch, &frames, true)
-                        .map_err(refused("scan"))?;
+                    self.launch.report(id, self.epoch, &frames, true).map_err(refused("scan"))?;
                 }
             }
             Op::Collect => {
@@ -631,11 +679,17 @@ impl Sim {
     fn check(&self) -> Result<(), Found> {
         for (thread, actor) in self.actors.iter().enumerate() {
             if let Some(body) = actor.stack.iter().find(|it| self.freed.contains(it)) {
-                return Err(found(Kind::Freed, format!("thread {thread} has a frame in {body:?}, which was freed")));
+                return Err(found(
+                    Kind::Freed,
+                    format!("thread {thread} has a frame in {body:?}, which was freed"),
+                ));
             }
             if let At::Gate { gate, .. } = actor.at {
                 if self.freed.contains(&gate) {
-                    return Err(found(Kind::Freed, format!("thread {thread} is in the gate {gate:?}, freed")));
+                    return Err(found(
+                        Kind::Freed,
+                        format!("thread {thread} is in the gate {gate:?}, freed"),
+                    ));
                 }
             }
         }
@@ -668,12 +722,18 @@ impl Sim {
         if self.launch.waiting() != 0 {
             return Err(found(
                 Kind::Leak,
-                format!("{} batches wait though every thread reported an empty stack", self.launch.waiting()),
+                format!(
+                    "{} batches wait though every thread reported an empty stack",
+                    self.launch.waiting()
+                ),
             ));
         }
         let bound = self.words.iter().filter(|it| matches!(it, Target::Body(_))).count();
         if self.live.len() != bound {
-            return Err(found(Kind::Leak, format!("{} ranges are live for {bound} bound bodies", self.live.len())));
+            return Err(found(
+                Kind::Leak,
+                format!("{} ranges are live for {bound} bound bodies", self.live.len()),
+            ));
         }
         Ok(())
     }
@@ -701,7 +761,10 @@ fn pick(tape: &Tape, max: usize, label: &'static str) -> usize {
 fn op(tape: &Tape) -> Op {
     let thread = pick(tape, MOST_THREADS - 1, "thread");
     match pick(tape, 15, "op") {
-        0..=2 => Op::Call(thread, u32::try_from(pick(tape, crate::index(SLOTS) - 1, "slot")).expect("bounded draw")),
+        0..=2 => Op::Call(
+            thread,
+            u32::try_from(pick(tape, crate::index(SLOTS) - 1, "slot")).expect("bounded draw"),
+        ),
         3 | 4 => Op::Step(thread),
         5 => Op::Return(thread),
         6 => Op::Safepoint(thread, pick(tape, 7, "whole stack") != 0),
@@ -710,7 +773,8 @@ fn op(tape: &Tape) -> Op {
             _ => Op::End(thread),
         },
         8 => Op::Edit {
-            first: u32::try_from(pick(tape, crate::index(SLOTS) - 1, "first slot")).expect("bounded draw"),
+            first: u32::try_from(pick(tape, crate::index(SLOTS) - 1, "first slot"))
+                .expect("bounded draw"),
             count: u32::try_from(pick(tape, 2, "count")).expect("bounded draw"),
             together: tape.bool("together"),
         },
@@ -840,20 +904,7 @@ fn the_oracle_catches_a_return_address_at_a_bodys_end_taken_for_outside_it() {
 #[test]
 fn a_call_in_flight_holds_the_body_it_loaded() {
     let [a, b, c, d] = bind(0);
-    let ops = [
-        a,
-        b,
-        c,
-        d,
-        Op::Call(0, 0),
-        a,
-        b,
-        c,
-        d,
-        Op::Scan(0),
-        Op::Collect,
-        Op::Flush,
-        Op::Step(0),
-    ];
+    let ops =
+        [a, b, c, d, Op::Call(0, 0), a, b, c, d, Op::Scan(0), Op::Collect, Op::Flush, Op::Step(0)];
     assert_eq!(run(&ops, Plant::None), Ok(()));
 }

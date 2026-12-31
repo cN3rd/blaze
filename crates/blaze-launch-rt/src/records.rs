@@ -25,11 +25,11 @@
 use std::collections::BTreeMap;
 use std::ffi::CString;
 
+use blaze_launch::Slot;
 use blaze_launch::image::{Bases, Image, StaticAt};
 use blaze_launch::place::{self, Bound};
 use blaze_launch::record::{Place as Named, Record, What};
 use blaze_launch::wire::{self, Arch, RecordId};
-use blaze_launch::Slot;
 
 use crate::drive::{Place, Records};
 use crate::sys::Data;
@@ -196,7 +196,9 @@ impl Loaded {
             .map_err(|why| format!("places of `{}`: {why}", record.name))?;
         for named in record.places.iter() {
             // The count was checked above: each numbered place has its number.
-            let mut number = || refs.next().ok_or_else(|| format!("`{}`: missing numbered reference", record.name));
+            let mut number = || {
+                refs.next().ok_or_else(|| format!("`{}`: missing numbered reference", record.name))
+            };
             bounds.push(match named {
                 Named::Function => {
                     let slot = Slot(number()?);
@@ -218,7 +220,10 @@ impl Loaded {
                         #[cfg(target_arch = "aarch64")]
                         Some(Static::Tls(var)) => {
                             // SAFETY: TLS_THUNK is a thin C function pointer.
-                            Bound::Tls { thunk: unsafe { crate::fn_address(TLS_THUNK) }, arg: wide(var.expose_provenance()) }
+                            Bound::Tls {
+                                thunk: unsafe { crate::fn_address(TLS_THUNK) },
+                                arg: wide(var.expose_provenance()),
+                            }
                         }
                         #[cfg(not(target_arch = "aarch64"))]
                         Some(Static::Tls(_)) => {
@@ -284,15 +289,25 @@ impl Loaded {
     }
 
     /// The record `id`, held: decoded, and for this machine.
-    fn held<'a>(held: &'a BTreeMap<[u8; 32], Box<[u8]>>, id: &RecordId) -> Result<Record<'a>, String> {
+    fn held<'a>(
+        held: &'a BTreeMap<[u8; 32], Box<[u8]>>,
+        id: &RecordId,
+    ) -> Result<Record<'a>, String> {
         let Some(bytes) = held.get(&id.0) else {
             // alloc: an error
-            return Err(format!("record {} was not given before the message that names it", short(&id.0)));
+            return Err(format!(
+                "record {} was not given before the message that names it",
+                short(&id.0)
+            ));
         };
-        let record = Record::decode(bytes).map_err(|why| format!("record {}: {why}", short(&id.0)))?;
+        let record =
+            Record::decode(bytes).map_err(|why| format!("record {}: {why}", short(&id.0)))?;
         if record.arch != ARCH {
             // alloc: an error
-            return Err(format!("`{}` is code for {:?}, and this machine is {ARCH:?}", record.name, record.arch));
+            return Err(format!(
+                "`{}` is code for {:?}, and this machine is {ARCH:?}",
+                record.name, record.arch
+            ));
         }
         Ok(record)
     }
@@ -371,7 +386,10 @@ fn check_cfi(bytes: &[u8]) -> Result<(), String> {
 fn image_frame(data: &[u8], entry: usize, fde: usize, start: u64, len: u64) -> Option<&[u8]> {
     let bytes = data.get(entry..)?;
     let word = |bytes: &[u8]| Some(u32::from_le_bytes(*bytes.first_chunk::<4>()?) as usize);
-    if entry % 8 != 0 || fde % 8 != 0 || fde < 24 || word(bytes)?.checked_add(4)? != fde
+    if entry % 8 != 0
+        || fde % 8 != 0
+        || fde < 24
+        || word(bytes)?.checked_add(4)? != fde
         || word(bytes.get(4..)?)? != 0
     {
         return None;
@@ -385,10 +403,16 @@ fn image_frame(data: &[u8], entry: usize, fde: usize, start: u64, len: u64) -> O
         (cie.strip_prefix(b"\x01zR\0")?, false)
     };
     let mut at = 0;
-    if read_leb(header, &mut at, 5, |input| leb128::read::unsigned(input)
-        .and_then(|n| u32::try_from(n).map_err(|_| leb128::read::Error::Overflow))).is_err()
-        || read_leb(header, &mut at, 5, |input| leb128::read::signed(input)
-            .and_then(|n| i32::try_from(n).map_err(|_| leb128::read::Error::Overflow))).is_err()
+    if read_leb(header, &mut at, 5, |input| {
+        leb128::read::unsigned(input)
+            .and_then(|n| u32::try_from(n).map_err(|_| leb128::read::Error::Overflow))
+    })
+    .is_err()
+        || read_leb(header, &mut at, 5, |input| {
+            leb128::read::signed(input)
+                .and_then(|n| i32::try_from(n).map_err(|_| leb128::read::Error::Overflow))
+        })
+        .is_err()
     {
         return None;
     }
@@ -406,7 +430,9 @@ fn image_frame(data: &[u8], entry: usize, fde: usize, start: u64, len: u64) -> O
     }
     let record = bytes.get(fde..)?;
     let end = word(record)?.checked_add(4)?;
-    if end < 32 || end % 8 != 0 || word(record.get(end..)?)? != 0
+    if end < 32
+        || end % 8 != 0
+        || word(record.get(end..)?)? != 0
         || word(record.get(4..)?)? != fde.checked_add(4)?
         || record.get(8..16)? != start.to_le_bytes()
     {
@@ -417,7 +443,9 @@ fn image_frame(data: &[u8], entry: usize, fde: usize, start: u64, len: u64) -> O
         return None;
     }
     let aug_len = if personality { 8 } else { 0 };
-    if *record.get(24)? != aug_len || check_cfi(record.get(25 + usize::from(aug_len)..end)?).is_err() {
+    if *record.get(24)? != aug_len
+        || check_cfi(record.get(25 + usize::from(aug_len)..end)?).is_err()
+    {
         return None;
     }
     bytes.get(..fde.checked_add(end)?.checked_add(4)?)
@@ -446,7 +474,10 @@ impl Records for Loaded {
             let record = Loaded::held(held, &def.record)?;
             let What::Static { thread_local, .. } = record.what else {
                 // alloc: an error
-                return Err(format!("static {} is defined by `{}`, a function's record", def.number, record.name));
+                return Err(format!(
+                    "static {} is defined by `{}`, a function's record",
+                    def.number, record.name
+                ));
             };
             if statics.contains_key(&def.number) {
                 // alloc: an error
@@ -454,7 +485,10 @@ impl Records for Loaded {
             }
             let (Ok(size), align) = (usize::try_from(record.size), (record.align as usize)) else {
                 // alloc: an error
-                return Err(format!("`{}` is {} bytes, past the address space", record.name, record.size));
+                return Err(format!(
+                    "`{}` is {} bytes, past the address space",
+                    record.name, record.size
+                ));
             };
             statics.insert(def.number, match thread_local {
                 false => {
@@ -499,7 +533,9 @@ impl Records for Loaded {
                 place::place_static(&record, bounds, addresses.as_slice(), scratch)
                     .map_err(|why| format!("the static `{}`: {why}", record.name))?;
             }
-            match statics.get(&def.number).copied()
+            match statics
+                .get(&def.number)
+                .copied()
                 .ok_or_else(|| format!("missing allocation for static {}", def.number))?
             {
                 // Zeroes are what the mapping holds already.
@@ -524,12 +560,7 @@ impl Records for Loaded {
         Ok(())
     }
 
-    fn code(
-        &mut self,
-        bind: &wire::Bind<'_>,
-        at: Place,
-        into: &mut Vec<u8>,
-    ) -> Result<(), String> {
+    fn code(&mut self, bind: &wire::Bind<'_>, at: Place, into: &mut Vec<u8>) -> Result<(), String> {
         let Loaded { held, data, placed, statics, externs, bodies, scratch, .. } = self;
         let record = Loaded::held(held, &bind.record)?;
         // Pool padding can turn a partial instruction into a full-sized reservation.
@@ -539,20 +570,34 @@ impl Records for Loaded {
             Arch::X86_64 => 1,
         };
         if record.size < instruction {
-            return Err(format!("`{}` has {} bytes, too short for an entry instruction", record.name, record.size));
+            return Err(format!(
+                "`{}` has {} bytes, too short for an entry instruction",
+                record.name, record.size
+            ));
         }
         let align = u64::from(record.align).max(instruction);
         if at.at % align != 0 {
-            return Err(format!("`{}` entry at {:#x} requires alignment {align}", record.name, at.at));
+            return Err(format!(
+                "`{}` entry at {:#x} requires alignment {align}",
+                record.name, at.at
+            ));
         }
-        let padded = record.size.checked_next_multiple_of(8)
+        let padded = record
+            .size
+            .checked_next_multiple_of(8)
             .ok_or_else(|| format!("`{}`: code alignment overflows", record.name))?;
         let pool = place::pool(&record).map_err(|why| format!("`{}`: {why}", record.name))?;
         if pool.len > padded && at.at % 8 != 0 {
-            return Err(format!("`{}`: unaligned word pool at code base {:#x}", record.name, at.at));
+            return Err(format!(
+                "`{}`: unaligned word pool at code base {:#x}",
+                record.name, at.at
+            ));
         }
         if at.at.checked_add(pool.len).is_none() || bodies.contains_key(&at.at) {
-            return Err(format!("`{}`: overflowing or duplicate body at {:#x}", record.name, at.at));
+            return Err(format!(
+                "`{}`: overflowing or duplicate body at {:#x}",
+                record.name, at.at
+            ));
         }
         if pool.len != bind.len {
             // alloc: an error
@@ -579,15 +624,20 @@ impl Records for Loaded {
                     Bound::At(_) | Bound::Tls { .. } => None,
                 };
                 let personality = match entry.personality {
-                    Some(it) => Some(bounds.get(it as usize).and_then(address)
-                        .ok_or_else(|| format!("`{}`: invalid personality function {it}", record.name))?),
+                    Some(it) => {
+                        Some(bounds.get(it as usize).and_then(address).ok_or_else(|| {
+                            format!("`{}`: invalid personality function {it}", record.name)
+                        })?)
+                    }
                     None => None,
                 };
-                let lsda = match entry.lsda {
-                    Some(it) => Some(*addresses.get(it as usize)
-                        .ok_or_else(|| format!("`{}`: missing LSDA datum {it}", record.name))?),
-                    None => None,
-                };
+                let lsda =
+                    match entry.lsda {
+                        Some(it) => Some(*addresses.get(it as usize).ok_or_else(|| {
+                            format!("`{}`: missing LSDA datum {it}", record.name)
+                        })?),
+                        None => None,
+                    };
                 let fde = unwind::entry(entry, at.at, record.size, personality, lsda, scratch)
                     .map_err(|why| format!("`{}`: its unwind entry: {why}", record.name))?;
                 let address = data
@@ -601,9 +651,13 @@ impl Records for Loaded {
         // Not on macOS: its standard library asks dyld's image list (`symbols`).
         #[cfg(target_os = "linux")]
         crate::symbols::add(
-            usize::from_ne_bytes(at.words.to_ne_bytes()), crate::bzex::REACH_BYTES,
-            at.at.checked_sub(at.words).ok_or("code precedes the slot table")?, bind.len, record.name,
-        ).map_err(|why| why.to_string())?;
+            usize::from_ne_bytes(at.words.to_ne_bytes()),
+            crate::bzex::REACH_BYTES,
+            at.at.checked_sub(at.words).ok_or("code precedes the slot table")?,
+            bind.len,
+            record.name,
+        )
+        .map_err(|why| why.to_string())?;
         let body = Body { len: bind.len, name: record.name.into(), frame, registered: false };
         bodies.insert(at.at, body);
         Ok(())
@@ -620,7 +674,9 @@ impl Records for Loaded {
         if let (Some((entry, fde)), false) = (body.frame, body.registered) {
             #[cfg(target_os = "macos")]
             if entry.checked_add(fde).is_none() {
-                return Err(format!("unwind FDE at {entry:#x} + {fde:#x} overflows for body {at:#x}"));
+                return Err(format!(
+                    "unwind FDE at {entry:#x} + {fde:#x} overflows for body {at:#x}"
+                ));
             }
             // SAFETY: code and image reserve private aligned entries, retained
             // through deregistration. Driver places the matching trusted guest
@@ -645,15 +701,18 @@ impl Records for Loaded {
     fn image(&mut self, image: &mut Image, place: Place, area: u64) -> Result<(), String> {
         let Loaded { held, data, placed, statics, externs, thread_locals, bodies, .. } = self;
         if data.used() != 0 || !statics.is_empty() || !bodies.is_empty() || !held.is_empty() {
-            return Err("these records hold a program already: an image is a launcher's start".to_owned()); // alloc: an error
+            return Err(
+                "these records hold a program already: an image is a launcher's start".to_owned()
+            ); // alloc: an error
         }
         // The data's bytes are the mapping's first: an offset in the image is an offset here.
-        let base = data
-            .reserve(image.data.len(), 1)
-            .map_err(|why| format!("the image's data: {why}"))?;
+        let base =
+            data.reserve(image.data.len(), 1).map_err(|why| format!("the image's data: {why}"))?;
         if base != data.base() {
             // alloc: an error
-            return Err(format!("the image's data was given {base:#x}, which is not the mapping's first byte"));
+            return Err(format!(
+                "the image's data was given {base:#x}, which is not the mapping's first byte"
+            ));
         }
         // alloc (each list below): once a process, for the length of this call
         let mut outside = {
@@ -686,14 +745,19 @@ impl Records for Loaded {
         };
         for var in &image.tls {
             tls::key().map_err(|errno| {
-                format!("pthread_key_create for the program's thread-locals failed with errno {errno}")
+                format!(
+                    "pthread_key_create for the program's thread-locals failed with errno {errno}"
+                )
             })?;
-            let (Ok(size), Ok(align), Ok(init_len)) =
-                (usize::try_from(var.size), usize::try_from(var.align), usize::try_from(var.init_len))
-            else {
+            let (Ok(size), Ok(align), Ok(init_len)) = (
+                usize::try_from(var.size),
+                usize::try_from(var.align),
+                usize::try_from(var.init_len),
+            ) else {
                 return Err("a thread-local of the image is past the address space".to_owned()); // alloc: an error
             };
-            if init_len > size || core::alloc::Layout::from_size_align(size.max(1), align).is_err()
+            if init_len > size
+                || core::alloc::Layout::from_size_align(size.max(1), align).is_err()
                 || var.init.checked_add(var.init_len).is_none_or(|end| end > wide(image.data.len()))
             {
                 return Err("invalid image thread-local layout or initializer range".to_owned());
@@ -701,7 +765,13 @@ impl Records for Loaded {
             let init = core::ptr::NonNull::<u8>::dangling().as_ptr().cast_const();
             // alloc: one `Var` a thread-local static, leaked: threads read it for as long
             // as the process runs.
-            let var = Box::into_raw(Box::new(tls::Var { index: *thread_locals, size, align, init, init_len }));
+            let var = Box::into_raw(Box::new(tls::Var {
+                index: *thread_locals,
+                size,
+                align,
+                init,
+                init_len,
+            }));
             *thread_locals += 1;
             vars.push(var.cast_const());
             args.push(wide(var.expose_provenance()));
@@ -712,7 +782,13 @@ impl Records for Loaded {
         let tls_thunk = unsafe { crate::fn_address(TLS_THUNK) };
         #[cfg(not(target_arch = "aarch64"))]
         let tls_thunk = 0;
-        let bases = Bases { code: place.words, data: wide(base), outside: outside.as_slice(), tls_thunk, tls: args.as_slice() };
+        let bases = Bases {
+            code: place.words,
+            data: wide(base),
+            outside: outside.as_slice(),
+            tls_thunk,
+            tls: args.as_slice(),
+        };
         image.rebase(&bases).map_err(|why| why.to_string())?;
         // Copy after relocation, before publication. A public Image may place
         // mutable guest statics over the same bytes as a TLS initializer.
@@ -720,7 +796,10 @@ impl Records for Loaded {
             if source.init_len != 0 {
                 let begin = usize::from_ne_bytes(source.init.to_ne_bytes());
                 let len = usize::from_ne_bytes(source.init_len.to_ne_bytes());
-                let bytes = image.data.get(begin..).and_then(|rest| rest.get(..len))
+                let bytes = image
+                    .data
+                    .get(begin..)
+                    .and_then(|rest| rest.get(..len))
                     .ok_or("image TLS initializer outside relocated data")?;
                 let init: &'static [u8] = Box::leak(Box::from(bytes));
                 // SAFETY: each pointer comes from a distinct Box::into_raw above.
@@ -731,14 +810,25 @@ impl Records for Loaded {
         data.fill(base, &image.data).map_err(|why| format!("the image's data: {why}"))?;
         for (number, of) in image.statics.iter().enumerate() {
             if let Some(of) = of {
-                let number = u32::try_from(number)
-                    .map_err(|why| format!("image static number {number} exceeds 32 bits: {why}"))?;
-                statics.insert(number, match of {
-                    StaticAt::Data(at) if *at < wide(image.data.len()) => Static::At(wide(base) + at),
-                    StaticAt::Data(at) => return Err(format!("image static {number} outside data at {at:#x}")),
-                    StaticAt::Tls(var) => Static::Tls(*vars.get((*var) as usize)
-                        .ok_or_else(|| format!("image static {number} names missing TLS descriptor {var}"))?),
-                });
+                let number = u32::try_from(number).map_err(|why| {
+                    format!("image static number {number} exceeds 32 bits: {why}")
+                })?;
+                statics.insert(
+                    number,
+                    match of {
+                        StaticAt::Data(at) if *at < wide(image.data.len()) => {
+                            Static::At(wide(base) + at)
+                        }
+                        StaticAt::Data(at) => {
+                            return Err(format!("image static {number} outside data at {at:#x}"));
+                        }
+                        StaticAt::Tls(var) => {
+                            Static::Tls(*vars.get((*var) as usize).ok_or_else(|| {
+                                format!("image static {number} names missing TLS descriptor {var}")
+                            })?)
+                        }
+                    },
+                );
             }
         }
         for (id, at) in &image.datums {
@@ -748,23 +838,37 @@ impl Records for Loaded {
             placed.insert(*id, wide(base) + at);
         }
         for body in &image.bodies {
-            let at = area.checked_add(body.at)
+            let at = area
+                .checked_add(body.at)
                 .ok_or_else(|| format!("`{}`: image body address overflows", body.name))?;
-            if body.len == 0 || body.at.checked_add(body.len).is_none_or(|end| end > wide(image.area.len()))
-                || at.checked_add(body.len).is_none() || bodies.contains_key(&at)
+            if body.len == 0
+                || body.at.checked_add(body.len).is_none_or(|end| end > wide(image.area.len()))
+                || at.checked_add(body.len).is_none()
+                || bodies.contains_key(&at)
             {
                 return Err(format!("`{}`: invalid or duplicate image body at {at:#x}", body.name));
             }
             let frame = match body.frame {
                 Some((entry, fde)) => {
                     let fde = fde as usize;
-                    let frame = image_frame(&image.data, usize::from_ne_bytes(entry.to_ne_bytes()), fde, at, body.len)
-                        .ok_or_else(|| format!("`{}`: invalid unwind entry at {entry:#x} in the image", body.name))?;
+                    let frame = image_frame(
+                        &image.data,
+                        usize::from_ne_bytes(entry.to_ne_bytes()),
+                        fde,
+                        at,
+                        body.len,
+                    )
+                    .ok_or_else(|| {
+                        format!("`{}`: invalid unwind entry at {entry:#x} in the image", body.name)
+                    })?;
                     // All addresses in this format are absolute. Keep a private
                     // copy so an overlapping writable static cannot mutate CFI.
-                    let address = data.reserve(frame.len(), 8)
+                    let address = data
+                        .reserve(frame.len(), 8)
                         .and_then(|address| data.fill(address, frame).map(|()| address))
-                        .map_err(|why| format!("`{}`: copying image unwind entry: {why}", body.name))?;
+                        .map_err(|why| {
+                            format!("`{}`: copying image unwind entry: {why}", body.name)
+                        })?;
                     Some((address, fde))
                 }
                 None => None,
@@ -772,17 +876,26 @@ impl Records for Loaded {
             // Not on macOS: its standard library asks dyld's image list (`symbols`).
             #[cfg(target_os = "linux")]
             crate::symbols::add(
-                usize::from_ne_bytes(place.words.to_ne_bytes()), crate::bzex::REACH_BYTES,
-                at.checked_sub(place.words).ok_or("image body precedes the slot table")?, body.len, &body.name,
-            ).map_err(|why| why.to_string())?;
+                usize::from_ne_bytes(place.words.to_ne_bytes()),
+                crate::bzex::REACH_BYTES,
+                at.checked_sub(place.words).ok_or("image body precedes the slot table")?,
+                body.len,
+                &body.name,
+            )
+            .map_err(|why| why.to_string())?;
             // clone: the body's name, kept for the life of the body
-            bodies.insert(at, Body { len: body.len, name: body.name.clone().into(), frame, registered: false });
+            bodies.insert(
+                at,
+                Body { len: body.len, name: body.name.clone().into(), frame, registered: false },
+            );
         }
         Ok(())
     }
 
     fn forget(&mut self, at: u64) {
-        if let Some(Body { frame: Some((entry, fde)), registered: true, .. }) = self.bodies.remove(&at) {
+        if let Some(Body { frame: Some((entry, fde)), registered: true, .. }) =
+            self.bodies.remove(&at)
+        {
             // SAFETY: registered once, in `placed`, and removed from the table here, so
             // deregistered once; the core frees a range only when no thread is or will be
             // in it (`Launch::collect`), or when no word ever named it (an aborted edit).
@@ -797,7 +910,8 @@ mod tests {
 
     #[test]
     fn bind_cannot_weaken_record_alignment_or_pad_an_incomplete_entry() {
-        let mut loaded = Loaded::new_with_data_bytes(crate::sys::page().expect("page")).expect("mapping");
+        let mut loaded =
+            Loaded::new_with_data_bytes(crate::sys::page().expect("page")).expect("mapping");
         let short = if ARCH == Arch::Aarch64 { 3 } else { 0 };
         for (bytes, at, reason) in [
             (&[0u8; 4][..], 0x1008, "requires alignment"),
@@ -815,7 +929,8 @@ mod tests {
                 data: wire::List::of(&[]),
                 unwind: None,
                 name: "bad entry",
-            }.encode(&mut encoded);
+            }
+            .encode(&mut encoded);
             let record = RecordId(*blake3::hash(encoded.as_slice()).as_bytes());
             loaded.record(record, encoded.as_slice()).expect("record");
             let bind = wire::Bind {
@@ -838,7 +953,8 @@ mod tests {
 
     #[test]
     fn sparse_static_numbers_cost_one_entry_per_definition() {
-        let mut loaded = Loaded::new_with_data_bytes(crate::sys::page().expect("page")).expect("mapping");
+        let mut loaded =
+            Loaded::new_with_data_bytes(crate::sys::page().expect("page")).expect("mapping");
         let mut bytes = Vec::new();
         Record {
             arch: ARCH,
@@ -851,7 +967,8 @@ mod tests {
             data: wire::List::of(&[]),
             unwind: None,
             name: "sparse",
-        }.encode(&mut bytes);
+        }
+        .encode(&mut bytes);
         let bytes = bytes.as_slice();
         let record = RecordId(*blake3::hash(bytes).as_bytes());
         loaded.record(record, bytes).expect("record");
@@ -869,7 +986,9 @@ mod tests {
         zero.encode(&mut zero_bytes);
         let id = RecordId(*blake3::hash(zero_bytes.as_slice()).as_bytes());
         loaded.record(id, zero_bytes.as_slice()).expect("zero record");
-        loaded.statics(&[wire::StaticDef { number: 1, record: id, ..def }], place).expect("zero static");
+        loaded
+            .statics(&[wire::StaticDef { number: 1, record: id, ..def }], place)
+            .expect("zero static");
         assert_eq!(loaded.scratch.as_slice(), &[42]);
         // SAFETY: no code or pointers escaped the test.
         unsafe { loaded.release() };
@@ -878,9 +997,17 @@ mod tests {
     #[test]
     fn cfi_operands_must_fit_their_own_program() {
         let instructions: &[&[u8]] = &[
-            &[1, 1, 2, 3, 4, 5, 6, 7, 8], &[2, 1], &[3, 1, 2], &[4, 1, 2, 3, 4],
-            &[0x80, 0x80, 1], &[0x0c, 7, 0x80, 1], &[0x11, 6, 0x80, 0x7f],
-            &[0x13, 0x7f], &[0x0f, 1, 0x50], &[0x10, 6, 2, 0x76, 0], &[0x16, 6, 1, 0x50],
+            &[1, 1, 2, 3, 4, 5, 6, 7, 8],
+            &[2, 1],
+            &[3, 1, 2],
+            &[4, 1, 2, 3, 4],
+            &[0x80, 0x80, 1],
+            &[0x0c, 7, 0x80, 1],
+            &[0x11, 6, 0x80, 0x7f],
+            &[0x13, 0x7f],
+            &[0x0f, 1, 0x50],
+            &[0x10, 6, 2, 0x76, 0],
+            &[0x16, 6, 1, 0x50],
         ];
         for &instruction in instructions {
             assert_eq!(check_cfi(instruction), Ok(()));
@@ -895,8 +1022,13 @@ mod tests {
     #[test]
     fn image_frames_require_complete_linked_entries_and_a_terminator() {
         let rows = blaze_launch::record::Unwind {
-            code_align: 1, data_align: -8, return_address: 16,
-            cie: &[], fde: &[], personality: None, lsda: None,
+            code_align: 1,
+            data_align: -8,
+            return_address: 16,
+            cie: &[],
+            fde: &[],
+            personality: None,
+            lsda: None,
         };
         let mut storage = std::vec::Vec::new();
         let fde = unwind::entry(&rows, 64, 4, None, None, &mut storage).expect("entry");
@@ -948,7 +1080,8 @@ mod tests {
         let mut externs = BTreeMap::new();
         let atfork = Loaded::outside(&mut externs, "pthread_atfork").expect("pthread_atfork");
         // SAFETY: explicitly coerce the function item to its thin C pointer.
-        let libc_atfork = unsafe { crate::fn_address::<unsafe extern "C" fn(_, _, _) -> _>(pthread_atfork) };
+        let libc_atfork =
+            unsafe { crate::fn_address::<unsafe extern "C" fn(_, _, _) -> _>(pthread_atfork) };
         assert_ne!(atfork, libc_atfork);
         assert_eq!(Loaded::outside(&mut externs, "__pthread_atfork"), Some(atfork));
         let atexit_addr = Loaded::outside(&mut externs, "atexit").expect("atexit");

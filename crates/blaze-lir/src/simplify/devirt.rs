@@ -16,7 +16,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-
 use super::{
     FNV64_OFFSET, SimplifyError,
     dce::{EmitVal, NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, push_emit_val},
@@ -500,7 +499,6 @@ pub fn speculative_devirt(
     targets: &[IndirectTarget],
     min_hit_percent: u8,
 ) -> Result<DevirtOutput, SimplifyError> {
-
     if targets.is_empty() || view.head.ptr_bits != 64 {
         return Ok(DevirtOutput { func: view.to_func_in(), stats: DevirtStats::default() });
     }
@@ -743,7 +741,6 @@ mod tests {
         tests::{must_ok, must_some},
     };
 
-
     fn indirect_call_index(view: super::View<'_>) -> u32 {
         let index = must_some((0..view.len()).find(|&i| view.op(i) == Op::CallIndirect));
         must_ok(u32::try_from(index))
@@ -820,9 +817,7 @@ mod tests {
                 (first.byte_offset(), Some(VtableSlotOffset::Method(first))),
                 (first.byte_offset() + 1, None),
             ] {
-                let mut b = Builder::<Full>::new(
-                    u32::from(bits),
-                );
+                let mut b = Builder::<Full>::new(u32::from(bits));
                 let ptr = Param::of(Ty::PTR);
                 let sig = b.sig(Conv::C, Variadic::No, &[ptr], &[ptr]);
                 let thunk = b.sig(Conv::C, Variadic::No, &[ptr, ptr], &[ptr]);

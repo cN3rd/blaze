@@ -20,14 +20,13 @@
 //! one vector compare (`Simd<u8, N>::simd_eq`), ANDed across the goal's set positions, and the
 //! survivors read off the bitmask.
 
-
-use core::simd::cmp::SimdPartialEq;
 use core::simd::Simd;
+use core::simd::cmp::SimdPartialEq;
 
 use crate::fnv::Fnv1a64;
-use hashbrown::HashSet as Set;
-use alloc::vec::Vec;
 use alloc::vec as cap;
+use alloc::vec::Vec;
+use hashbrown::HashSet as Set;
 
 use crate::error::{Limit, Malformed, SolveError};
 use crate::facts::Portable;
@@ -108,7 +107,11 @@ fn build_columns<'a>(fps: &[Fingerprint], prepare: impl FnOnce(usize) -> &'a mut
 }
 
 /// Transpose fingerprints into the active rows of a zero-filled column buffer.
-pub(crate) fn write_columns<'a>(fps: impl IntoIterator<Item = &'a Fingerprint>, stride: u32, out: &mut [u8]) {
+pub(crate) fn write_columns<'a>(
+    fps: impl IntoIterator<Item = &'a Fingerprint>,
+    stride: u32,
+    out: &mut [u8],
+) {
     if stride == 0 {
         return;
     }
@@ -123,19 +126,29 @@ pub(crate) fn write_columns<'a>(fps: impl IntoIterator<Item = &'a Fingerprint>, 
 
 /// Hash the ordered candidates and the inputs that determine their prefilter columns.
 /// Zero is the read digest for an empty bucket.
-pub(crate) fn bucket_digest<'a>(rows: impl IntoIterator<Item = (Def, u64, &'a Fingerprint)>) -> u64 {
+pub(crate) fn bucket_digest<'a>(
+    rows: impl IntoIterator<Item = (Def, u64, &'a Fingerprint)>,
+) -> u64 {
     let mut rows = rows.into_iter().peekable();
     if rows.peek().is_none() {
         return 0;
     }
-    rows.fold(Fnv1a64::new(), |hash, (def, header, fp)| hash.u128_le(def.0).u64_le(header).bytes(fp)).get().max(1)
+    rows.fold(Fnv1a64::new(), |hash, (def, header, fp)| {
+        hash.u128_le(def.0).u64_le(header).bytes(fp)
+    })
+    .get()
+    .max(1)
 }
 
 /// A byte of `k`'s head: `None` for a wildcard.
 fn head(k: TyKind, impl_side: bool) -> Option<u64> {
     let wide = |tag: u64, value: u128| {
         let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = value.to_le_bytes();
-        (tag, u64::from_le_bytes([a, b, c, d, e, f, g, h]), u64::from_le_bytes([i, j, k, l, m, n, o, p]))
+        (
+            tag,
+            u64::from_le_bytes([a, b, c, d, e, f, g, h]),
+            u64::from_le_bytes([i, j, k, l, m, n, o, p]),
+        )
     };
     let (tag, a, b): (u64, u64, u64) = match k {
         TyKind::Bool => (1, 0, 0),
@@ -170,10 +183,21 @@ fn head(k: TyKind, impl_side: bool) -> Option<u64> {
         TyKind::Alias(Rigid::Yes, _, d, _) if !impl_side => wide(20, d.0),
         TyKind::Param(i) | TyKind::ConstParam(i) if !impl_side => (21, u64::from(i), 0),
         TyKind::Placeholder(u, i) => (22, u64::from(u), u64::from(i)),
-        TyKind::Infer(_) | TyKind::Alias(..) | TyKind::Param(_) | TyKind::ConstParam(_)
-        | TyKind::Bound(..) | TyKind::Canonical(_) | TyKind::Error | TyKind::ReStatic
-        | TyKind::ReParam(_) | TyKind::ReErased | TyKind::ReBound(..) | TyKind::RePlaceholder(..)
-        | TyKind::ExTrait(..) | TyKind::ExProj(..) | TyKind::ExAuto(_) => return None,
+        TyKind::Infer(_)
+        | TyKind::Alias(..)
+        | TyKind::Param(_)
+        | TyKind::ConstParam(_)
+        | TyKind::Bound(..)
+        | TyKind::Canonical(_)
+        | TyKind::Error
+        | TyKind::ReStatic
+        | TyKind::ReParam(_)
+        | TyKind::ReErased
+        | TyKind::ReBound(..)
+        | TyKind::RePlaceholder(..)
+        | TyKind::ExTrait(..)
+        | TyKind::ExProj(..)
+        | TyKind::ExAuto(_) => return None,
     };
     let mut h = tag.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ a;
     h = h.wrapping_mul(0xff51_afd7_ed55_8ccd) ^ b;
@@ -276,7 +300,10 @@ fn deep_hash(
             | TyKind::Param(_)
             | TyKind::ConstParam(_)
             | TyKind::Placeholder(..) => {}
-            TyKind::Ref(_, pointee, _) | TyKind::OutRef(_, pointee) | TyKind::RawPtr(pointee, _) | TyKind::Slice(pointee) => {
+            TyKind::Ref(_, pointee, _)
+            | TyKind::OutRef(_, pointee)
+            | TyKind::RawPtr(pointee, _)
+            | TyKind::Slice(pointee) => {
                 *stack.get_mut(sp)? = (pointee, next_depth);
                 sp += 1;
             }
@@ -285,7 +312,11 @@ fn deep_hash(
                 *stack.get_mut(sp + 1)? = (elem, next_depth);
                 sp += 2;
             }
-            TyKind::Tuple(l) | TyKind::Record(_, _, l) | TyKind::Union(l) | TyKind::Adt(_, l) | TyKind::FnDef(_, l) => {
+            TyKind::Tuple(l)
+            | TyKind::Record(_, _, l)
+            | TyKind::Union(l)
+            | TyKind::Adt(_, l)
+            | TyKind::FnDef(_, l) => {
                 acc = mix_deep(acc, u64::from(l.len));
                 let Ok(len) = usize::try_from(l.len) else { return None };
                 if len > DEEP_STACK_CAP - sp {
@@ -309,11 +340,23 @@ fn deep_hash(
                     sp += 1;
                 }
             }
-            TyKind::FnPtr(..) | TyKind::Dynamic(..) | TyKind::Closure(..) | TyKind::Coroutine(..)
-            | TyKind::Alias(..) | TyKind::Infer(_) | TyKind::Bound(..) | TyKind::Canonical(_)
-            | TyKind::Error | TyKind::ReStatic | TyKind::ReParam(_) | TyKind::ReErased
-            | TyKind::ReBound(..) | TyKind::RePlaceholder(..) | TyKind::ExTrait(..)
-            | TyKind::ExProj(..) | TyKind::ExAuto(_) => return None,
+            TyKind::FnPtr(..)
+            | TyKind::Dynamic(..)
+            | TyKind::Closure(..)
+            | TyKind::Coroutine(..)
+            | TyKind::Alias(..)
+            | TyKind::Infer(_)
+            | TyKind::Bound(..)
+            | TyKind::Canonical(_)
+            | TyKind::Error
+            | TyKind::ReStatic
+            | TyKind::ReParam(_)
+            | TyKind::ReErased
+            | TyKind::ReBound(..)
+            | TyKind::RePlaceholder(..)
+            | TyKind::ExTrait(..)
+            | TyKind::ExProj(..)
+            | TyKind::ExAuto(_) => return None,
         }
     }
     Some(acc)
@@ -371,7 +414,9 @@ pub fn fingerprint_goal<T: Tys>(tys: &T, args: List) -> Fingerprint {
 /// An impl's fingerprint over its header's arguments `args` (portable, over the impl's
 /// generics, which are wildcards).
 pub fn fingerprint_impl(p: Portable<'_>, args: List) -> Fingerprint {
-    let slot = |l: List, i: u32| -> Option<Ty> { p.lists.get(crate::index(l.start.checked_add(i)?)).copied() };
+    let slot = |l: List, i: u32| -> Option<Ty> {
+        p.lists.get(crate::index(l.start.checked_add(i)?)).copied()
+    };
     let get = |l, i| slot(l, i).unwrap_or(Ty::NONE);
     let kind = |t: Ty| -> Option<TyKind> { p.nodes.get(crate::index(t.0)).copied() };
     let mut fp = [0u8; WIDTH];
@@ -411,19 +456,20 @@ pub fn header_may_match<T: Tys>(
     p: Portable<'_>,
     header: List,
     work: &mut cap::Vec<(Ty, Ty)>,
-
 ) -> Result<bool, SolveError> {
     if goal.len != header.len {
         return Ok(false);
     }
     let pget = |l: List, i: u32| -> Result<Ty, SolveError> {
         let len = u32::try_from(p.lists.len()).unwrap_or(u32::MAX);
-        let at = l.start.checked_add(i).ok_or(SolveError::Malformed(Malformed::PortableIndex {
-            node: l.start, len,
-        }))?;
-        p.lists.get(crate::index(at)).copied().ok_or(SolveError::Malformed(Malformed::PortableIndex {
-            node: at, len,
-        }))
+        let at = l
+            .start
+            .checked_add(i)
+            .ok_or(SolveError::Malformed(Malformed::PortableIndex { node: l.start, len }))?;
+        p.lists
+            .get(crate::index(at))
+            .copied()
+            .ok_or(SolveError::Malformed(Malformed::PortableIndex { node: at, len }))
     };
     work.clear();
     if crate::index(goal.len) > crate::fold::MAX_WALK {
@@ -435,7 +481,9 @@ pub fn header_may_match<T: Tys>(
     // A shared tuple DAG can have exponentially many paths. The result of
     // comparing a resolved pair is independent of the path to that pair.
     // Keep the usual tiny header allocation-free.
-    let mut seen = Set::<(Ty, Ty), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default());
+    let mut seen = Set::<(Ty, Ty), foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::default(),
+    );
     let mut visited = 0usize;
     while let Some((g, h)) = work.pop() {
         visited += 1;
@@ -443,9 +491,12 @@ pub fn header_may_match<T: Tys>(
         if visited > 16 && !seen.insert((g, h)) {
             continue;
         }
-        let hk = *p.nodes.get(crate::index(h.0)).ok_or(SolveError::Malformed(Malformed::PortableIndex {
-            node: h.0, len: u32::try_from(p.nodes.len()).unwrap_or(u32::MAX),
-        }))?;
+        let hk = *p.nodes.get(crate::index(h.0)).ok_or(SolveError::Malformed(
+            Malformed::PortableIndex {
+                node: h.0,
+                len: u32::try_from(p.nodes.len()).unwrap_or(u32::MAX),
+            },
+        ))?;
         let Some(hh) = head(hk, true) else { continue };
         let gk = tys.kind(g);
         let Some(gh) = head(gk, false) else { continue };
@@ -524,7 +575,9 @@ pub fn filter_scalar(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32>) {
                 continue;
             }
             // A missing comparison cannot rule out an impl.
-            let Some(&b) = cols.bytes.get(p * crate::index(cols.stride) + crate::index(i)) else { continue };
+            let Some(&b) = cols.bytes.get(p * crate::index(cols.stride) + crate::index(i)) else {
+                continue;
+            };
             if b != gb && (b != 0 || drop_wild) {
                 continue 'impls;
             }
@@ -598,8 +651,10 @@ pub fn filter(g: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32>) {
 #[cfg(test)]
 mod head_byte_tests {
 
-use super::{Portable, fingerprint_impl, impl_head_byte};
-    use crate::term::{AliasKind, Def, FnPtrHeader, IntTy, List, Mutbl, Rigid, Ty, TyKind, UintTy, ValTy};
+    use super::{Portable, fingerprint_impl, impl_head_byte};
+    use crate::term::{
+        AliasKind, Def, FnPtrHeader, IntTy, List, Mutbl, Rigid, Ty, TyKind, UintTy, ValTy,
+    };
 
     #[test]
     fn padded_stride_cannot_wrap() {
@@ -641,9 +696,7 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         let args = List { start: 64, len: 1 };
 
         let mut work = alloc::vec::Vec::new();
-        let mut check = |goal, args| {
-            super::header_may_match(&arena, goal, p, args, &mut work)
-        };
+        let mut check = |goal, args| super::header_may_match(&arena, goal, p, args, &mut work);
         assert_eq!(check(goal, args), Ok(true));
         let bad = List { start: u32::MAX, len: 1 };
         assert!(matches!(
@@ -651,10 +704,7 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
             Err(SolveError::Malformed(Malformed::PortableIndex { .. }))
         ));
         let huge = List { start: 0, len: u32::MAX };
-        assert_eq!(
-            check(huge, huge),
-            Err(SolveError::Limit(Limit::Walk))
-        );
+        assert_eq!(check(huge, huge), Err(SolveError::Limit(Limit::Walk)));
         Ok(())
     }
 
@@ -676,7 +726,10 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         ];
         for (i, &k) in nodes.iter().enumerate() {
             let lists = [Ty(u32::try_from(i).unwrap_or(0))];
-            let fp = fingerprint_impl(Portable { nodes: &nodes, lists: &lists }, List { start: 0, len: 1 });
+            let fp = fingerprint_impl(
+                Portable { nodes: &nodes, lists: &lists },
+                List { start: 0, len: 1 },
+            );
             assert_eq!(fp[0], impl_head_byte(k), "mismatch for node {k:?}");
         }
     }
@@ -704,11 +757,10 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         let b1_idx = Ty(2);
         nodes.push(TyKind::Adt(B1, List::EMPTY));
 
-        let build_portable_uint = |
-            mut n: u32,
-            nodes: &mut alloc::vec::Vec<TyKind>,
-            lists: &mut alloc::vec::Vec<Ty>
-        | -> Result<Ty, SolveError> {
+        let build_portable_uint = |mut n: u32,
+                                   nodes: &mut alloc::vec::Vec<TyKind>,
+                                   lists: &mut alloc::vec::Vec<Ty>|
+         -> Result<Ty, SolveError> {
             if n == 0 {
                 return Ok(uterm_idx);
             }
@@ -751,7 +803,8 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
         impl_args.push(List { start: ga_start, len: 1 });
 
         let portable = Portable { nodes: &nodes, lists: &lists };
-        let fps: alloc::vec::Vec<Fingerprint> = impl_args.iter().map(|&l| fingerprint_impl(portable, l)).collect();
+        let fps: alloc::vec::Vec<Fingerprint> =
+            impl_args.iter().map(|&l| fingerprint_impl(portable, l)).collect();
 
         let mut cols = cap::Vec::new();
         let stride = { columns_into(&fps, &mut cols) };
@@ -772,7 +825,11 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
 
         let mut keep = cap::Vec::new();
         filter_n::<LANES, _>(&gfp, columns, |i| Ok(keep.push(i)))?;
-        assert_eq!(keep.as_slice(), &[512, 650], "deep ground hash must keep only U512 and wildcard UInt<U, B>");
+        assert_eq!(
+            keep.as_slice(),
+            &[512, 650],
+            "deep ground hash must keep only U512 and wildcard UInt<U, B>"
+        );
 
         // Causal control (Rule 23): without the deep ground bytes `16..20`, all 324 even UInts >= 2 collide.
         let mut shallow_gfp = gfp;
@@ -782,7 +839,10 @@ use super::{Portable, fingerprint_impl, impl_head_byte};
             count += 1;
             Ok(())
         })?;
-        assert!(count > 300, "control must prove shallow bytes alone pass >300 colliding even UInts, got {count}");
+        assert!(
+            count > 300,
+            "control must prove shallow bytes alone pass >300 colliding even UInts, got {count}"
+        );
         Ok(())
     }
 }

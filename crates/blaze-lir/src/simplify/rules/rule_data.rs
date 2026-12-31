@@ -78,7 +78,6 @@ impl<const N: usize> SmallStr<N> {
         let Ok(text) = core::str::from_utf8(self.as_bytes()) else { return Err(fmt::Error) };
         Ok(text)
     }
-
 }
 
 impl<const N: usize> fmt::Display for SmallStr<N> {
@@ -2248,8 +2247,7 @@ mod tests {
         for &(vx, vy) in cases {
             let args = [LirVal::Int(u128::from(vx)), LirVal::Int(u128::from(vy))];
             let before = must_ok_msg(lir_run_in(func.view(), &args, 10_000), "eval before");
-            let after =
-                must_ok_msg(lir_run_in(out.func.view(), &args, 10_000), "eval after");
+            let after = must_ok_msg(lir_run_in(out.func.view(), &args, 10_000), "eval after");
             assert_eq!(before, after, "mismatch on ({vx:#x}, {vy:#x})");
             match after {
                 LirOutcome::Returned(vals) => {

@@ -22,7 +22,6 @@ pub(crate) enum Synthetic<'n> {
     Segment { segment: &'n [u8], end: bool },
 }
 
-
 /// `name` as a linker-defined name from an unmangled Rust `extern` / `#[link_name]` declaration
 /// (no extra Mach-O leading `_`, unless prefixed with `VERBATIM` `0x01`), or `None` for an
 /// ordinary external name.
@@ -51,7 +50,8 @@ fn is_c_identifier(name: &[u8]) -> bool {
     let Some((&first, rest)) = name.split_first() else {
         return false;
     };
-    (first.is_ascii_alphabetic() || first == b'_') && rest.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
+    (first.is_ascii_alphabetic() || first == b'_')
+        && rest.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn elf(name: &[u8]) -> Option<Synthetic<'_>> {
@@ -60,10 +60,18 @@ fn elf(name: &[u8]) -> Option<Synthetic<'_>> {
         return Some(Synthetic::DsoHandle);
     }
     if let Some(sec) = name.strip_prefix(b"__start_") {
-        return is_c_identifier(sec).then_some(Synthetic::Section { segment: b"", section: sec, end: false });
+        return is_c_identifier(sec).then_some(Synthetic::Section {
+            segment: b"",
+            section: sec,
+            end: false,
+        });
     }
     if let Some(sec) = name.strip_prefix(b"__stop_") {
-        return is_c_identifier(sec).then_some(Synthetic::Section { segment: b"", section: sec, end: true });
+        return is_c_identifier(sec).then_some(Synthetic::Section {
+            segment: b"",
+            section: sec,
+            end: true,
+        });
     }
     None
 }
@@ -99,11 +107,14 @@ fn section(rest: &[u8], end: bool) -> Option<Synthetic<'_>> {
     let mut names = rest.splitn(2, |&b| b == b'$');
     let segment = names.next()?;
     let section = names.next()?;
-    (!segment.is_empty() && !section.is_empty()).then_some(Synthetic::Section { segment, section, end })
+    (!segment.is_empty() && !section.is_empty()).then_some(Synthetic::Section {
+        segment,
+        section,
+        end,
+    })
 }
 
 /// `<segment>`, non-empty, with no `$`.
 fn segment(rest: &[u8], end: bool) -> Option<Synthetic<'_>> {
     (!rest.is_empty() && !rest.contains(&b'$')).then_some(Synthetic::Segment { segment: rest, end })
 }
-

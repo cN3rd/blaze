@@ -18,7 +18,6 @@
 //! An attribute's name stands right after its `[`, inside `unsafe(..)`, and after each comma of
 //! a `cfg_attr(..)`'s arguments past the predicate, at any nesting of `cfg_attr`.
 
-
 use blaze_surface::ItemFlags;
 use blaze_surface::tool_attrs::TOOLS;
 use parser::SyntaxKind::{
@@ -204,7 +203,8 @@ impl InAttr {
             return flags;
         }
         if matches!(self.head, Head::FirstColon | Head::Absolute) {
-            if self.head == Head::Absolute && kind == IDENT
+            if self.head == Head::Absolute
+                && kind == IDENT
                 && text.strip_prefix("r#").unwrap_or(text) == blaze_surface::tool_attrs::BLAZE
             {
                 self.head = name(text);
@@ -336,7 +336,9 @@ impl Scan {
                     Some(After::Extern { rust: Some(text == "\"Rust\"") })
                 } else if kind == FN_KW {
                     Some(After::ExternFn { foreign: rust != Some(true) })
-                } else if kind == IDENT && parser::FnQualifier::from_word(text, parser::Edition::CURRENT).is_some() {
+                } else if kind == IDENT
+                    && parser::FnQualifier::from_word(text, parser::Edition::CURRENT).is_some()
+                {
                     Some(After::Extern { rust })
                 } else {
                     if kind == L_CURLY {

@@ -18,11 +18,11 @@
 //! whose implementation notes each read in the asker's read list (rule 21: a finished crate
 //! whose answer moves enters the asker again). [`Effects`] keeps the answers for one asker.
 
+use alloc::vec::Vec;
+use blaze_ids::id::ItemKey;
+use blaze_surface::{BindingState, Namespace};
 use blaze_zir::nested::{MacroEffect, effect_through};
 use hashbrown::HashMap;
-use blaze_ids::id::ItemKey;
-use alloc::vec::Vec;
-use blaze_surface::{BindingState, Namespace};
 
 use crate::task::{MacroBody, MacroSrc};
 
@@ -43,10 +43,7 @@ pub const fn decode_effect(byte: u8) -> Option<MacroEffect> {
     if byte > 3 {
         return None;
     }
-    Some(MacroEffect {
-        emits_surface: (byte & 1) != 0,
-        binds_at_top: (byte & 2) != 0,
-    })
+    Some(MacroEffect { emits_surface: (byte & 1) != 0, binds_at_top: (byte & 2) != 0 })
 }
 
 /// The finished names the walk reads, each read noted by the implementation in its asker's
@@ -100,7 +97,12 @@ impl Effects {
     /// `def`'s effect, `mac` its source (already read by the asker). Kept by `def`; each
     /// definition reached is kept too when its answer is whole (see [`Effects::step`]).
     /// `scratch` holds the walk's stack.
-    pub fn of<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>) -> MacroEffect {
+    pub fn of<'a, N: EffectNames<'a>>(
+        &mut self,
+        names: &N,
+        def: ItemKey,
+        mac: MacroSrc<'a>,
+    ) -> MacroEffect {
         if let Some(known) = self.known.get(&def) {
             return *known;
         }
@@ -120,13 +122,21 @@ impl Effects {
     /// nothing the walk does not read already, so it answers NONE there and `cut` is set: an
     /// answer that leaned on a cut holds for this walk only and is not kept, unless it is
     /// [`MacroEffect::ANY`], which nothing can raise.
-    fn step<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, mac: MacroSrc<'a>, open: &mut Vec<ItemKey>) -> (MacroEffect, bool) {
+    fn step<'a, N: EffectNames<'a>>(
+        &mut self,
+        names: &N,
+        def: ItemKey,
+        mac: MacroSrc<'a>,
+        open: &mut Vec<ItemKey>,
+    ) -> (MacroEffect, bool) {
         let texts: [&'a str; 2] = match mac.body {
             MacroBody::Rules(rules) => [rules, ""],
             MacroBody::Macro2 { params, body } => [params.unwrap_or(""), body],
             MacroBody::BuiltinFn(name) => return (builtin_effect(name), false),
             // D189: "A proc macro is `emits_surface`"; what it binds is not known either.
-            MacroBody::BuiltinDerive { .. } | MacroBody::BuiltinOther(_) | MacroBody::Proc { .. } => return (MacroEffect::ANY, false),
+            MacroBody::BuiltinDerive { .. }
+            | MacroBody::BuiltinOther(_)
+            | MacroBody::Proc { .. } => return (MacroEffect::ANY, false),
         };
         if mac.dollar_crate.is_some() {
             // `$crate` in this macro names another crate than `def`'s owner: conservatively treat
@@ -141,14 +151,27 @@ impl Effects {
     /// textual scope resolves), `rules` its rules and `root` the root module of the body's
     /// crate (what its `$crate` names). Not kept: it has no definition key; `def` names it on
     /// the walk only (a key derived from the body and the rules, unique to it).
-    pub fn of_local<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, rules: &'a str) -> MacroEffect {
+    pub fn of_local<'a, N: EffectNames<'a>>(
+        &mut self,
+        names: &N,
+        def: ItemKey,
+        root: ItemKey,
+        rules: &'a str,
+    ) -> MacroEffect {
         let mut open = Vec::new();
         self.walk(names, def, root, [rules, ""], &mut open).0
     }
 
     /// The walk of `def`'s texts, each `$crate` call resolved from `root`: `(effect, cut)` as
     /// [`Effects::step`] answers.
-    fn walk<'a, N: EffectNames<'a>>(&mut self, names: &N, def: ItemKey, root: ItemKey, texts: [&'a str; 2], open: &mut Vec<ItemKey>) -> (MacroEffect, bool) {
+    fn walk<'a, N: EffectNames<'a>>(
+        &mut self,
+        names: &N,
+        def: ItemKey,
+        root: ItemKey,
+        texts: [&'a str; 2],
+        open: &mut Vec<ItemKey>,
+    ) -> (MacroEffect, bool) {
         if open.len() >= MAX_EFFECT_DEPTH {
             return (MacroEffect::ANY, false);
         }
@@ -163,7 +186,9 @@ impl Effects {
                     None => return MacroEffect::ANY,
                 }
             }
-            let Some(key) = names.lookup(module, Namespace::Macros, last) else { return MacroEffect::ANY };
+            let Some(key) = names.lookup(module, Namespace::Macros, last) else {
+                return MacroEffect::ANY;
+            };
             if open.contains(&key) {
                 cut = true;
                 return MacroEffect::NONE;
@@ -231,7 +256,14 @@ impl<'a> EffectNames<'a> for CrateEffectNames<'_, 'a> {
         // An ambiguous or incomplete walk has unknown effect (ANY in Effects::walk).
         let mut scratch = blaze_surface::ThroughScratch::new();
         let source = blaze_surface::Def::module(module);
-        match crate::attr_values::glob_binding(self.names, self.built?, source, ns, name, &mut scratch) {
+        match crate::attr_values::glob_binding(
+            self.names,
+            self.built?,
+            source,
+            ns,
+            name,
+            &mut scratch,
+        ) {
             Ok(Some(binding)) => Some(binding.def.key),
             Ok(None) | Err(_) => None,
         }
@@ -309,9 +341,9 @@ fn emit_effects<'a>(
 #[cfg(test)]
 mod tests {
 
-    use blaze_zir::nested::MacroEffect;
     use blaze_ids::id::{ContentId, ItemKey};
     use blaze_surface::Namespace;
+    use blaze_zir::nested::MacroEffect;
 
     use super::{EffectNames, Effects};
     use crate::task::{MacroBody, MacroSrc};
@@ -345,7 +377,14 @@ mod tests {
     }
 
     fn rules(name: &'static str, text: &'static str) -> MacroSrc<'static> {
-        MacroSrc { name, body: MacroBody::Rules(text), module: key("dep"), export: true, local_inner: false, dollar_crate: None }
+        MacroSrc {
+            name,
+            body: MacroBody::Rules(text),
+            module: key("dep"),
+            export: true,
+            local_inner: false,
+            dollar_crate: None,
+        }
     }
 
     /// The `dep` crate: `format!`-shaped (one `$crate` call of `inner!`, an expression),
@@ -357,17 +396,45 @@ mod tests {
         let export = key("dep::__export");
         let mut names = alloc::vec::Vec::new();
         let mut defs = alloc::vec::Vec::new();
-        let mut def = |name: &'static str, src: MacroSrc<'static>, at: ItemKey, as_name: &'static str| {
-            names.push((at, Namespace::Macros, as_name, key(name)));
-            defs.push((key(name), root, src));
-        };
-        def("format", rules("format", "($($a:tt)*) => { $crate::__export::inner!($($a)*) }"), root, "format");
+        let mut def =
+            |name: &'static str, src: MacroSrc<'static>, at: ItemKey, as_name: &'static str| {
+                names.push((at, Namespace::Macros, as_name, key(name)));
+                defs.push((key(name), root, src));
+            };
+        def(
+            "format",
+            rules("format", "($($a:tt)*) => { $crate::__export::inner!($($a)*) }"),
+            root,
+            "format",
+        );
         def("inner", rules("inner", "($($a:tt)*) => { 0 }"), export, "inner");
-        def("emits_impl", rules("emits_impl", "() => { $crate::__export::writes!() }"), root, "emits_impl");
-        def("writes", rules("writes", "() => { { impl $crate::Marker for u8 {} 0 } }"), export, "writes");
+        def(
+            "emits_impl",
+            rules("emits_impl", "() => { $crate::__export::writes!() }"),
+            root,
+            "emits_impl",
+        );
+        def(
+            "writes",
+            rules("writes", "() => { { impl $crate::Marker for u8 {} 0 } }"),
+            export,
+            "writes",
+        );
         def("binds", rules("binds", "() => { macro_rules! local { () => {} } }"), root, "binds");
-        def("again", rules("again", "(@ $($a:tt)*) => { 0 }; ($($a:tt)*) => { $crate::again!(@ $($a)*) }"), root, "again");
-        let derived = MacroSrc { name: "derived", body: MacroBody::Proc { kind: blaze_surface::ProcKind::FnLike, helpers: "" }, module: root, export: true, local_inner: false, dollar_crate: None };
+        def(
+            "again",
+            rules("again", "(@ $($a:tt)*) => { 0 }; ($($a:tt)*) => { $crate::again!(@ $($a)*) }"),
+            root,
+            "again",
+        );
+        let derived = MacroSrc {
+            name: "derived",
+            body: MacroBody::Proc { kind: blaze_surface::ProcKind::FnLike, helpers: "" },
+            module: root,
+            export: true,
+            local_inner: false,
+            dollar_crate: None,
+        };
         def("derived", derived, root, "derived");
         names.push((root, Namespace::Types, "__export", export));
         Lists { names, defs, reads: core::cell::Cell::new(0) }
@@ -390,18 +457,38 @@ mod tests {
     fn a_definition_s_effect_follows_its_crate_calls() {
         let lists = dep();
         let mut effects = Effects::new();
-        assert_eq!(effect(&lists, &mut effects, "format"), MacroEffect::NONE, "format!-shaped: no surface");
-        assert_eq!(effect(&lists, &mut effects, "emits_impl"), MacroEffect { emits_surface: true, binds_at_top: false }, "its callee writes an impl");
-        assert_eq!(effect(&lists, &mut effects, "binds"), MacroEffect { emits_surface: false, binds_at_top: true }, "a macro_rules! at the top");
+        assert_eq!(
+            effect(&lists, &mut effects, "format"),
+            MacroEffect::NONE,
+            "format!-shaped: no surface"
+        );
+        assert_eq!(
+            effect(&lists, &mut effects, "emits_impl"),
+            MacroEffect { emits_surface: true, binds_at_top: false },
+            "its callee writes an impl"
+        );
+        assert_eq!(
+            effect(&lists, &mut effects, "binds"),
+            MacroEffect { emits_surface: false, binds_at_top: true },
+            "a macro_rules! at the top"
+        );
         assert_eq!(effect(&lists, &mut effects, "derived"), MacroEffect::ANY, "a proc macro");
-        assert_eq!(effect(&lists, &mut effects, "again"), MacroEffect::NONE, "a self-call adds nothing");
+        assert_eq!(
+            effect(&lists, &mut effects, "again"),
+            MacroEffect::NONE,
+            "a self-call adds nothing"
+        );
         let reads = lists.reads.get();
         assert_eq!(effect(&lists, &mut effects, "format"), MacroEffect::NONE);
         assert_eq!(lists.reads.get(), reads, "a kept answer reads nothing");
         let mut cut = dep();
         assert_eq!(cut.names.pop().expect("the export module").2, "__export");
         let mut fresh = Effects::new();
-        assert_eq!(effect(&cut, &mut fresh, "format"), MacroEffect::ANY, "the control: an unresolved `$crate` call may do anything");
+        assert_eq!(
+            effect(&cut, &mut fresh, "format"),
+            MacroEffect::ANY,
+            "the control: an unresolved `$crate` call may do anything"
+        );
     }
 
     #[test]

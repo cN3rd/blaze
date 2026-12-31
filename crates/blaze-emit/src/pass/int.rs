@@ -3,7 +3,6 @@
 //! bit operations. Each loads its operands (zero-extended, the cell invariant), computes in
 //! whole 64-bit registers and stores a result zero-extended to its width.
 
-
 use blaze_lir::Op;
 
 use super::{BitOp, EmitError, IntBinary, OverflowOp, Pass, mask, unsupported};
@@ -27,11 +26,17 @@ impl Pass<'_, '_> {
         match kind {
             IntBinary::Rotl | IntBinary::Rotr => self.rotate(op, width),
             IntBinary::Umulhi | IntBinary::Smulhi => match width {
-                64 => self.put(if signed { enc::smulh(X9, X9, X10) } else { enc::umulh(X9, X9, X10) }),
+                64 => {
+                    self.put(if signed { enc::smulh(X9, X9, X10) } else { enc::umulh(X9, X9, X10) })
+                }
                 // The whole product fits 64 bits; its high half is a shift away.
                 _ => {
                     self.put(enc::mul(X9, X9, X10));
-                    self.put(if signed { enc::asr_imm(X9, X9, width) } else { enc::lsr_imm(X9, X9, width) });
+                    self.put(if signed {
+                        enc::asr_imm(X9, X9, width)
+                    } else {
+                        enc::lsr_imm(X9, X9, width)
+                    });
                 }
             },
             IntBinary::MinMax(cond) => {
@@ -59,7 +64,11 @@ impl Pass<'_, '_> {
                 // On a signed overflow the wrapped sum's sign is the true one's opposite: the
                 // bound is MAX when it reads negative, MIN when positive.
                 64 => {
-                    self.put(if op == Op::SaddSat { enc::adds(X9, X9, X10) } else { enc::subs(X9, X9, X10) });
+                    self.put(if op == Op::SaddSat {
+                        enc::adds(X9, X9, X10)
+                    } else {
+                        enc::subs(X9, X9, X10)
+                    });
                     self.put(enc::asr_imm(X11, X9, 63));
                     self.mov_imm(X12, 1 << 63);
                     self.put(enc::eor(X11, X11, X12));
@@ -67,7 +76,11 @@ impl Pass<'_, '_> {
                 }
                 // The exact result fits 64 bits: clamp it to the width's range.
                 _ => {
-                    self.put(if op == Op::SaddSat { enc::add(X9, X9, X10) } else { enc::sub(X9, X9, X10) });
+                    self.put(if op == Op::SaddSat {
+                        enc::add(X9, X9, X10)
+                    } else {
+                        enc::sub(X9, X9, X10)
+                    });
                     let max = (1u64 << (width - 1)) - 1;
                     self.mov_imm(X11, max);
                     self.put(enc::cmp(X9, X11));
@@ -171,8 +184,14 @@ impl Pass<'_, '_> {
             }
             // Below 64 bits the exact result fits 64 (a product of two 32-bit values too): it
             // overflowed when it differs from itself extended back from the width.
-            (OverflowOp::Uadd | OverflowOp::Sadd | OverflowOp::Ssub
-                | OverflowOp::Umul | OverflowOp::Smul, _) => {
+            (
+                OverflowOp::Uadd
+                | OverflowOp::Sadd
+                | OverflowOp::Ssub
+                | OverflowOp::Umul
+                | OverflowOp::Smul,
+                _,
+            ) => {
                 self.put(match kind {
                     OverflowOp::Uadd | OverflowOp::Sadd => enc::add(X11, X9, X10),
                     OverflowOp::Usub | OverflowOp::Ssub => enc::sub(X11, X9, X10),

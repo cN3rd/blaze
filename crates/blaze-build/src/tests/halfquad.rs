@@ -5,7 +5,7 @@
 
 use super::{
     BodyBuf, Built, Expr, ExprId, InferCtx, ItemKey, Lit, MAIN, Needs, Outcome, PNode, PTy,
-    PortableTys, Subst, test_adts, TestWorld, Ty, own_sig, vec_of,
+    PortableTys, Subst, TestWorld, Ty, own_sig, test_adts, vec_of,
 };
 
 use crate::cabi::{ArgLoc, Class, Ext, Place, Platform, RetLoc, assign, class_of, ret};
@@ -30,8 +30,11 @@ fn built_unemitted(world: &TestWorld, body: &BodyBuf, owner: ItemKey, root: Expr
     let Some(sig) = world.sig(owner) else { panic!("a signature for the owner") };
     let mut ground = PortableTys::new();
     let mut subst = Subst { args: &[], ground: &mut ground };
-    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(world, body)).unwrap_or_else(|error| panic!("the build failed: {error}"));
-    blaze_lir::verify(built.func.view()).unwrap_or_else(|error| panic!("does not verify: {error}\n{}", blaze_lir::print(built.func.view())));
+    let built = crate::build(&view, &checked, &sig, &mut subst, &test_adts(world, body))
+        .unwrap_or_else(|error| panic!("the build failed: {error}"));
+    blaze_lir::verify(built.func.view()).unwrap_or_else(|error| {
+        panic!("does not verify: {error}\n{}", blaze_lir::print(built.func.view()))
+    });
     built
 }
 
@@ -41,7 +44,7 @@ fn f_of(w: &mut TestWorld, key: u128) -> (BodyBuf, ExprId) {
     let mut body = BodyBuf::new();
     let a = body.bind("a");
     let b = body.bind("b");
-    { 
+    {
         body.params.extend_from_slice(&[a, b]);
     }
     let root = body.local(b);
@@ -76,7 +79,7 @@ fn f16_f128_lits_and_abi() {
     assert_eq!(own_sig(&rust), (vec_of(&[Ty::F16, Ty::F128]), vec_of(&[Ty::F128])), "{text}");
     let mut w = TestWorld::new();
     let (c_body, c_root) = f_of(&mut w, 3);
-    { 
+    {
         w.c_abi.push(ItemKey(3));
     }
     let c = built_unemitted(&w, &c_body, ItemKey(3), c_root);
@@ -85,7 +88,11 @@ fn f16_f128_lits_and_abi() {
 
     // Where the C convention puts them.
     let mut lw = World::default();
-    let quad4 = lw.strukt(0, &[F::Leaf(F128), F::Leaf(F128), F::Leaf(F128), F::Leaf(F128)], ReprAttrs { c: true, ..ReprAttrs::RUST });
+    let quad4 = lw.strukt(
+        0,
+        &[F::Leaf(F128), F::Leaf(F128), F::Leaf(F128), F::Leaf(F128)],
+        ReprAttrs { c: true, ..ReprAttrs::RUST },
+    );
     let mut g = G::new();
     let (h, q) = (g.n(F16), g.n(F128));
     let q4 = g.adt(quad4, &[]);
@@ -95,7 +102,10 @@ fn f16_f128_lits_and_abi() {
         class_of(&mut ls, t, &mut cx).unwrap_or_else(|e| panic!("{t:?}: {e}"))
     };
     let (ch, cq, cq4) = (class(h), class(q), class(q4));
-    assert_eq!((ch, cq, cq4), (Class::Float { size: 2 }, Class::Float { size: 16 }, Class::Hfa { count: 4, size: 16 }));
+    assert_eq!(
+        (ch, cq, cq4),
+        (Class::Float { size: 2 }, Class::Float { size: 16 }, Class::Hfa { count: 4, size: 16 })
+    );
     let mut locs = Vec::new();
     if let Err(err) = assign(&[ch, cq, cq4], None, Platform::Apple, &mut locs) {
         panic!("assigns: {err:?}");
@@ -110,17 +120,20 @@ fn f16_f128_lits_and_abi() {
     w.func(1, "main", &[], F128);
     let mut b = BodyBuf::new();
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F128))));
-    { 
+    {
         b.lits.push((e, 0x3fff8 << 108));
     }
     let quad = built_unemitted(&w, &b, MAIN, e);
     let text = blaze_lir::print(quad.func.view());
-    assert!(text.lines().any(|l| l.contains("fconst_wide f128 0x3fff8000000000000000000000000000")), "{text}");
+    assert!(
+        text.lines().any(|l| l.contains("fconst_wide f128 0x3fff8000000000000000000000000000")),
+        "{text}"
+    );
     let mut w = TestWorld::new();
     w.func(1, "main", &[], F16);
     let mut b = BodyBuf::new();
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F16))));
-    { 
+    {
         b.lits.push((e, 0x3e00));
     }
     let half = built_unemitted(&w, &b, MAIN, e);
@@ -130,7 +143,7 @@ fn f16_f128_lits_and_abi() {
     w.func(1, "main", &[F32], F128);
     let mut b = BodyBuf::new();
     let x = b.bind("x");
-    { 
+    {
         b.params.push(x);
     }
     let xe = b.local(x);

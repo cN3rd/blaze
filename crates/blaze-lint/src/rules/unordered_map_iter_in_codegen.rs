@@ -47,7 +47,11 @@ fn constructor(v: &View<'_, '_>, mut at: usize, semi: usize) -> bool {
     // A final piped constructor determines the binding's outer type too.
     let mut piped = false;
     if let Some(name) = semi.checked_sub(1).and_then(|last| {
-        if v.path_ident(last).is_some() { Some(last) } else { super::discarded_error::callee_index(v, last) }
+        if v.path_ident(last).is_some() {
+            Some(last)
+        } else {
+            super::discarded_error::callee_index(v, last)
+        }
     }) {
         let first = super::scope_track::path_start(v, name);
         if first >= at + 3 && v.after_pipe(first) && v.pipe_input_start(first - 3) == Some(at) {
@@ -72,10 +76,19 @@ fn constructor(v: &View<'_, '_>, mut at: usize, semi: usize) -> bool {
         }
         at = close + 3;
     }
-    matches!(v.path_ident(at), Some("new" | "default" | "from" | "from_iter" | "with_capacity"
-        | "with_hasher" | "with_capacity_and_hasher"))
-        && ((piped && at + 1 == semi)
-            || (v.punct(at + 1, b'(') && v.closing(at + 1).is_some_and(|close| close + 1 == semi)))
+    matches!(
+        v.path_ident(at),
+        Some(
+            "new"
+                | "default"
+                | "from"
+                | "from_iter"
+                | "with_capacity"
+                | "with_hasher"
+                | "with_capacity_and_hasher"
+        )
+    ) && ((piped && at + 1 == semi)
+        || (v.punct(at + 1, b'(') && v.closing(at + 1).is_some_and(|close| close + 1 == semi)))
 }
 
 /// Recognize direct traversal only. A chain that sorts or collects the entries
@@ -102,9 +115,18 @@ fn receiver(v: &View<'_, '_>, mut at: usize, mut body: usize) -> Option<usize> {
         }
         let method = v.path_ident(target)?;
         if at == name + 1 {
-            if !matches!(method, "iter" | "iter_mut" | "into_iter" | "keys" | "values" | "values_mut"
-                | "into_keys" | "into_values" | "drain")
-            {
+            if !matches!(
+                method,
+                "iter"
+                    | "iter_mut"
+                    | "into_iter"
+                    | "keys"
+                    | "values"
+                    | "values_mut"
+                    | "into_keys"
+                    | "into_values"
+                    | "drain"
+            ) {
                 return None;
             }
         } else if !matches!(method, "copied" | "cloned" | "enumerate" | "fuse") {
@@ -152,7 +174,11 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
 }
 
 fn scan<'u>(
-    v: &View<'u, '_>, sink: &mut Sink<'_>, body: usize, end: usize, maps: &mut Set<&'u str, foldhash::fast::FixedState>,
+    v: &View<'u, '_>,
+    sink: &mut Sink<'_>,
+    body: usize,
+    end: usize,
+    maps: &mut Set<&'u str, foldhash::fast::FixedState>,
 ) {
     // Restore only names whose membership changes. Each binding pushes at
     // most one undo record, independent of the number of loops in the block.
@@ -161,7 +187,8 @@ fn scan<'u>(
     let mut depth = 0usize;
     let mut at = body + 1;
     while at < end {
-        if let Some(last) = macro_input_end(v, at).or_else(|| nested_item_end(v, at))
+        if let Some(last) = macro_input_end(v, at)
+            .or_else(|| nested_item_end(v, at))
             .or_else(|| closure_end(v, at, end))
         {
             at = last + 1;
@@ -216,11 +243,14 @@ fn scan<'u>(
                     }
                 }
             } else if v.punct(id + 1, b';') || (v.punct(id + 1, b':') && !v.colons(id + 1)) {
-                if let (Some(name), Some(semi)) = (v.path_ident(id), find_stmt_semi(v, id + 1, end)) {
+                if let (Some(name), Some(semi)) = (v.path_ident(id), find_stmt_semi(v, id + 1, end))
+                {
                     pending.push((semi, name, typed(v, id + 2, semi)));
                 }
             }
-        } else if !maps.is_empty() && (conditional || v.is_ident(at, "for") && !v.punct(at + 1, b'<')) {
+        } else if !maps.is_empty()
+            && (conditional || v.is_ident(at, "for") && !v.punct(at + 1, b'<'))
+        {
             if let Some(open) = find_loop_body_open(v, at + 1) {
                 let mut pattern_end = at + 1;
                 if conditional {
@@ -263,14 +293,21 @@ mod tests {
             "fn emit() { let m = pairs |> HashMap::from; for (k,v) in m |> iter {} }",
             "fn codegen(m: HashMap<K,V>) { x.match { A => { for k in m |> keys(_) |> copied() {} } } }",
         ] {
-            assert_eq!(found(RULE.rule, text, FILE), [("unordered-map-iter-in-codegen", "m")], "{text}");
+            assert_eq!(
+                found(RULE.rule, text, FILE),
+                [("unordered-map-iter-in-codegen", "m")],
+                "{text}"
+            );
         }
-        none(RULE.rule, &[
-            "fn emit(m: HashMap<K,V>) { for k in m |> keys() |> sorted() {} }",
-            "fn emit(m: OrderMap<K,V>) { for k in m |> keys() {} }",
-            "fn inspect(m: HashMap<K,V>) { for k in m |> keys() {} }",
-            "fn emit() { let m = pairs |> HashMap::from() |> sorted(); for k in m {} }",
-            "fn emit() { let m = HashMap::from; for k in m {} }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn emit(m: HashMap<K,V>) { for k in m |> keys() |> sorted() {} }",
+                "fn emit(m: OrderMap<K,V>) { for k in m |> keys() {} }",
+                "fn inspect(m: HashMap<K,V>) { for k in m |> keys() {} }",
+                "fn emit() { let m = pairs |> HashMap::from() |> sorted(); for k in m {} }",
+                "fn emit() { let m = HashMap::from; for k in m {} }",
+            ],
+        );
     }
 }

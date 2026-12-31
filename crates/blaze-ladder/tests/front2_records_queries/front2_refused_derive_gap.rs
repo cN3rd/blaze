@@ -27,7 +27,6 @@
 //!
 //! Prints `refused derive: <case>: <outcome>`.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -63,10 +62,18 @@ fn main() {}
 fn check_ask(text: &'static str) -> String {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -76,8 +83,13 @@ fn check_ask(text: &'static str) -> String {
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let (mut buckets, mut consts) = (None, Consts::new());
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["ask"] })
-        .unwrap_or_else(|e| panic!("`ask`: {e}"));
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["ask"] },
+    )
+    .unwrap_or_else(|e| panic!("`ask`: {e}"));
     let k = found.whole(1).unwrap_or_else(|| panic!("`ask` not named")).key;
     match lower_fn(&names, prepared, &mut front.keys, &mut store, k) {
         Err(e) => format!("not lowered: {e}"),
@@ -85,11 +97,23 @@ fn check_ask(text: &'static str) -> String {
             let view = body.lowered.view();
             let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `ask`: {e:?}"));
             let scope = body.scope(&spell);
-            let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+            let mut records = Records {
+                names: &names,
+                keys: &mut front.keys,
+                index: &front.index,
+                store: &mut store,
+                buckets: &mut buckets,
+                order: BuildOrder::AsAsked,
+                consts: Some((&mut consts, prepared)),
+            };
             match check_body(&mut records, &body, &scope) {
                 Ok(done) if done.diags.is_empty() => "clean".to_string(),
                 Ok(done) => {
-                    let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                    let d: Vec<String> = done
+                        .diags
+                        .iter()
+                        .map(|d| format!("{} at {:?}", d.code.code(), d.at))
+                        .collect();
                     format!("diags {d:?}")
                 }
                 Err(e) => format!("not checked: {e}"),
@@ -102,10 +126,19 @@ fn check_ask(text: &'static str) -> String {
 fn a_refused_derive_is_a_named_gap() {
     let outcome = check_ask(REFUSED);
     println!("refused derive: site: {outcome}");
-    assert!(!outcome.contains("E0277"), "a refused derive's impls are unknown, never absent: {outcome}");
+    assert!(
+        !outcome.contains("E0277"),
+        "a refused derive's impls are unknown, never absent: {outcome}"
+    );
     assert!(outcome.starts_with("not checked: "), "the question is a gap of the body: {outcome}");
-    assert!(outcome.contains("unknown: the derive of `Default` on `E`"), "the gap names the derive and its item: {outcome}");
-    assert!(outcome.contains("no default declared"), "the gap says why the derive was refused: {outcome}");
+    assert!(
+        outcome.contains("unknown: the derive of `Default` on `E`"),
+        "the gap names the derive and its item: {outcome}"
+    );
+    assert!(
+        outcome.contains("no default declared"),
+        "the gap says why the derive was refused: {outcome}"
+    );
 }
 
 #[test]

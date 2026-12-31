@@ -34,7 +34,9 @@ pub fn shown_name<'t>(item: &Item, text: &'t str) -> &'t str {
 /// space trimmed (`impl<T> Tr for A<T>` of a head whose `where` is on the next line). Each step
 /// moves forward in the head, so the scan is bounded by its length.
 fn shown_head<'t>(item: &Item, text: &'t str) -> &'t str {
-    let Some(head) = item.checked_in_file(item.signature).and_then(|r| r.get(text)) else { return OUTSIDE };
+    let Some(head) = item.checked_in_file(item.signature).and_then(|r| r.get(text)) else {
+        return OUTSIDE;
+    };
     let mut rest = head;
     for _ in 0..=head.len() {
         rest = rest.trim_start();
@@ -60,7 +62,13 @@ fn shown_head<'t>(item: &Item, text: &'t str) -> &'t str {
 /// at depth zero (brackets inside strings are not told apart: a shown head, not a parse);
 /// `at`'s whole length when it does not close, 0 when `at` is no attribute.
 fn attribute_len(at: &str) -> usize {
-    let open = if at.starts_with("#![") { 2 } else if at.starts_with("#[") { 1 } else { return 0 };
+    let open = if at.starts_with("#![") {
+        2
+    } else if at.starts_with("#[") {
+        1
+    } else {
+        return 0;
+    };
     let mut depth = 0usize;
     for (offset, byte) in at.bytes().enumerate().skip(open) {
         match byte {
@@ -90,10 +98,18 @@ mod tests {
     fn a_finding_names_the_whole_fn() -> Result<(), &'static str> {
         let text = "use proc_macro::TokenStream;\n\n#[proc_macro]\npub fn same(input: TokenStream) -> TokenStream {\n    input\n}\n";
         let outline = blaze_zir::file_items::outline(text, Edition::E2021);
-        let item = outline.items().iter().find(|i| matches!(i.kind(), ItemKind::Function)).ok_or("the outline lists `fn same`")?;
+        let item = outline
+            .items()
+            .iter()
+            .find(|i| matches!(i.kind(), ItemKind::Function))
+            .ok_or("the outline lists `fn same`")?;
         assert_eq!(shown_name(item, text), "same", "a finding names its fn by the whole name");
         let name = item.name.ok_or("a fn has a name")?;
-        assert_eq!(text.get(name.start as usize..name.end as usize), Some("Stre"), "control: the entry-relative range sliced against the file is the old `Stre`");
+        assert_eq!(
+            text.get(name.start as usize..name.end as usize),
+            Some("Stre"),
+            "control: the entry-relative range sliced against the file is the old `Stre`"
+        );
         Ok(())
     }
 }

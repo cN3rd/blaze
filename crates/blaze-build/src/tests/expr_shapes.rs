@@ -9,8 +9,9 @@
 //! - a match guard with `let` links (core's `dec2flt`: `None if let Some(v) = .. =>`).
 
 use super::{
-    Arm, BinOp, BindAnn, BodyBuf, Expr, ExprId, IntSuffix, Intrinsic, ItemKey, List, Lit, Mutbl, Name,
-    PNode, Pat, PatId, PortableTys, SU32, Stmt, TestWorld, U32, U8, USIZE, UintTy, build, build_instance, one,
+    Arm, BinOp, BindAnn, BodyBuf, Expr, ExprId, IntSuffix, Intrinsic, ItemKey, List, Lit, Mutbl,
+    Name, PNode, Pat, PatId, PortableTys, SU32, Stmt, TestWorld, U8, U32, USIZE, UintTy, build,
+    build_instance, one,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{MAIN, host_bounds, run_native, run_native_with};
@@ -24,7 +25,7 @@ const F64: PNode = PNode::Float(blaze_typeck::FloatTy::F64);
 
 fn f64_lit(b: &mut BodyBuf, x: f64) -> ExprId {
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F64))));
-    { 
+    {
         b.lits.push((e, u128::from(x.to_bits())));
     }
     e
@@ -126,8 +127,12 @@ fn a_slice_is_indexed_through_an_explicit_dereference() {
     let Ok(u8_ty) = b.types.intern(U8) else { panic!("a type interns") };
     let Ok(usize_ty) = b.types.intern(USIZE) else { panic!("a type interns") };
     let Ok(slice) = b.types.intern(PNode::Slice(u8_ty)) else { panic!("a type interns") };
-    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else { panic!("a type interns") };
-    let Ok(mut_slice) = b.types.intern(PNode::Ref(Mutbl::Mut, slice)) else { panic!("a type interns") };
+    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else {
+        panic!("a type interns")
+    };
+    let Ok(mut_slice) = b.types.intern(PNode::Ref(Mutbl::Mut, slice)) else {
+        panic!("a type interns")
+    };
     let su8 = Some(IntSuffix::Uint(UintTy::U8));
     let (a, m, s) = (b.bind("a"), b.bind("m"), b.bind("s"));
     let (e10, e20, e30) = (b.int(10, su8), b.int(20, su8), b.int(30, su8));
@@ -164,7 +169,8 @@ fn a_slice_is_indexed_through_an_explicit_dereference() {
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
     {
-        let host = [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
+        let host =
+            [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
         assert_eq!(run_native_with(&host, &[(MAIN, None, &built)]), 2005);
     }
     let _ = built;
@@ -195,7 +201,7 @@ fn an_overloaded_dereference_of_an_unsized_self_passes_the_wide_pointer() {
     w.func(1, "main", &[], USIZE);
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { 
+    {
         w.intrinsics.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let u8_w = w.ty(U8);
@@ -209,22 +215,27 @@ fn an_overloaded_dereference_of_an_unsized_self_passes_the_wide_pointer() {
     // deref: `transmute(self)`, `&Bytes` to `&[u8]`, the same address and length.
     let mut c = BodyBuf::new();
     let p = c.bind("w");
-    { 
+    {
         c.params.push(p);
     }
     let p_e = c.local(p);
     let body = c.call("transmute", &[p_e]);
     let croot = c.block(&[], Some(body));
     let mut g = PortableTys::new();
-    let deref_built = build_instance(&w, &c, BYTES_DEREF, croot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
+    let deref_built =
+        build_instance(&w, &c, BYTES_DEREF, croot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
 
     let mut b = BodyBuf::new();
     let Ok(u8_ty) = b.types.intern(U8) else { panic!("a type interns") };
     let Ok(usize_ty) = b.types.intern(USIZE) else { panic!("a type interns") };
     let Ok(slice) = b.types.intern(PNode::Slice(u8_ty)) else { panic!("a type interns") };
-    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else { panic!("a type interns") };
+    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else {
+        panic!("a type interns")
+    };
     let Ok(bytes_b) = b.types.intern(bytes) else { panic!("a type interns") };
-    let Ok(ref_bytes) = b.types.intern(PNode::Ref(Mutbl::Not, bytes_b)) else { panic!("a type interns") };
+    let Ok(ref_bytes) = b.types.intern(PNode::Ref(Mutbl::Not, bytes_b)) else {
+        panic!("a type interns")
+    };
     let su8 = Some(IntSuffix::Uint(UintTy::U8));
     let (a, s, by) = (b.bind("a"), b.bind("s"), b.bind("by"));
     let elems = [b.int(1, su8), b.int(2, su8), b.int(3, su8), b.int(4, su8)];
@@ -253,11 +264,19 @@ fn an_overloaded_dereference_of_an_unsized_self_passes_the_wide_pointer() {
         Some(sum),
     );
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
-    assert!(built.refs.iter().any(|r| r.item == BYTES_DEREF), "`deref` is called: {:?}", built.refs);
+    assert!(
+        built.refs.iter().any(|r| r.item == BYTES_DEREF),
+        "`deref` is called: {:?}",
+        built.refs
+    );
     #[cfg(target_arch = "aarch64")]
     {
-        let host = [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
-        assert_eq!(run_native_with(&host, &[(BYTES_DEREF, None, &deref_built), (MAIN, None, &built)]), 31);
+        let host =
+            [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
+        assert_eq!(
+            run_native_with(&host, &[(BYTES_DEREF, None, &deref_built), (MAIN, None, &built)]),
+            31
+        );
     }
     let _ = (built, deref_built);
 }
@@ -287,18 +306,40 @@ fn a_volatile_store_and_load_of_an_aggregate_move_every_byte() {
     w.bounds_fn();
     let t = w.ty(PNode::Param(0));
     let unit = PNode::Tuple(List::EMPTY);
-    w.generic_func(VOLATILE_STORE, "volatile_store", 1, &[PNode::Ptr(Mutbl::Mut, t), PNode::Param(0)], unit);
-    w.generic_func(VOLATILE_LOAD, "volatile_load", 1, &[PNode::Ptr(Mutbl::Not, t)], PNode::Param(0));
-    { 
-        w.intrinsics.push((ItemKey(VOLATILE_STORE), Intrinsic::Table(crate::intrinsics::Which::VolatileStore)));
-        w.intrinsics.push((ItemKey(VOLATILE_LOAD), Intrinsic::Table(crate::intrinsics::Which::VolatileLoad)));
+    w.generic_func(
+        VOLATILE_STORE,
+        "volatile_store",
+        1,
+        &[PNode::Ptr(Mutbl::Mut, t), PNode::Param(0)],
+        unit,
+    );
+    w.generic_func(
+        VOLATILE_LOAD,
+        "volatile_load",
+        1,
+        &[PNode::Ptr(Mutbl::Not, t)],
+        PNode::Param(0),
+    );
+    {
+        w.intrinsics.push((
+            ItemKey(VOLATILE_STORE),
+            Intrinsic::Table(crate::intrinsics::Which::VolatileStore),
+        ));
+        w.intrinsics.push((
+            ItemKey(VOLATILE_LOAD),
+            Intrinsic::Table(crate::intrinsics::Which::VolatileLoad),
+        ));
     }
     let mut b = BodyBuf::new();
     let Ok(u32_ty) = b.types.intern(PNode::Uint(UintTy::U32)) else { panic!("a type interns") };
     let Ok(three) = b.types.usize_value(3) else { panic!("a length interns") };
     let Ok(arr_ty) = b.types.intern(PNode::Array(u32_ty, three)) else { panic!("a type interns") };
-    let Ok(mut_p) = b.types.intern(PNode::Ptr(Mutbl::Mut, arr_ty)) else { panic!("a type interns") };
-    let Ok(const_p) = b.types.intern(PNode::Ptr(Mutbl::Not, arr_ty)) else { panic!("a type interns") };
+    let Ok(mut_p) = b.types.intern(PNode::Ptr(Mutbl::Mut, arr_ty)) else {
+        panic!("a type interns")
+    };
+    let Ok(const_p) = b.types.intern(PNode::Ptr(Mutbl::Not, arr_ty)) else {
+        panic!("a type interns")
+    };
     let su32 = Some(IntSuffix::Uint(UintTy::U32));
     let (a, v, p, q, r) = (b.bind("a"), b.bind("v"), b.bind("p"), b.bind("q"), b.bind("r"));
     let a_elems = [b.int(1, su32), b.int(2, su32), b.int(3, su32)];
@@ -320,7 +361,12 @@ fn a_volatile_store_and_load_of_an_aggregate_move_every_byte() {
         let k = b.int(scale, None);
         b.bin(BinOp::Mul, at, k)
     };
-    let terms = [term(&mut b, r, 0, 1), term(&mut b, r, 1, 10), term(&mut b, r, 2, 100), term(&mut b, a, 0, 1000)];
+    let terms = [
+        term(&mut b, r, 0, 1),
+        term(&mut b, r, 1, 10),
+        term(&mut b, r, 2, 100),
+        term(&mut b, a, 0, 1000),
+    ];
     let mut sum = terms[0];
     for &t in &terms[1..] {
         sum = b.bin(BinOp::Add, sum, t);
@@ -338,10 +384,14 @@ fn a_volatile_store_and_load_of_an_aggregate_move_every_byte() {
     );
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     let text = blaze_lir::print(built.func.view());
-    assert!(text.matches("volatile").count() >= 6, "three volatile stores and three volatile loads:\n{text}");
+    assert!(
+        text.matches("volatile").count() >= 6,
+        "three volatile stores and three volatile loads:\n{text}"
+    );
     #[cfg(target_arch = "aarch64")]
     {
-        let host = [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
+        let host =
+            [(ItemKey(5), crate::tests::host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
         assert_eq!(run_native_with(&host, &[(MAIN, None, &built)]), 7987, "{text}");
     }
     let _ = built;
@@ -349,7 +399,12 @@ fn a_volatile_store_and_load_of_an_aggregate_move_every_byte() {
 
 /// A binding with no annotation, immutable: the default binding mode applies.
 fn plain(b: &mut BodyBuf, name: &str) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 fn tuple_pat(b: &mut BodyBuf, elems: &[PatId]) -> PatId {
@@ -372,7 +427,7 @@ fn switch_guarded(b: &mut BodyBuf, y: u128) -> ExprId {
     let (zero1, zero2, n) = (b.pat_int(0), b.pat_int(0), plain(b, "n"));
     let (one_, n_e) = (b.int(1, None), b.local(n));
     let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture fits u32") };
-    { 
+    {
         b.arms.push(Arm { pat: zero1, guard: Some(guard), body: taken });
         b.arms.push(Arm { pat: zero2, guard: None, body: one_ });
         b.arms.push(Arm { pat: n, guard: None, body: n_e });
@@ -404,7 +459,7 @@ fn tested_chain(b: &mut BodyBuf, y: u128) -> ExprId {
     let taken = b.bin(BinOp::Add, hundred, d_e);
     let (wild, two_) = (b.pat(Pat::Wild), b.int(2, None));
     let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture fits u32") };
-    { 
+    {
         b.arms.push(Arm { pat, guard: Some(chain), body: taken });
         b.arms.push(Arm { pat: wild, guard: None, body: two_ });
     }

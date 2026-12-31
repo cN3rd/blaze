@@ -14,11 +14,11 @@ use blaze_fetch::PackView;
 use blaze_ids::ContentId;
 use blaze_keyed::proof::{Snapshot, scope};
 use blaze_keyed::tracked::{BodyGrain, KeyProof, Tracked};
-use std::vec::Vec;
 use blaze_world::PackOrigin;
 use blaze_world::crate_list::{CrateList, TreeRow};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock as Once};
+use std::vec::Vec;
 
 use crate::CliError;
 use crate::store::Store;
@@ -110,13 +110,16 @@ pub(crate) struct Kept {
     scopes: Option<(ContentId, WorkspaceScopeCell)>,
 }
 
-pub(crate) type WorkspaceScopeCell = core::cell::OnceCell<Result<blaze_world::check_scope::WorkspaceScopes<'static>, std::collections::TryReserveError>>;
+pub(crate) type WorkspaceScopeCell = core::cell::OnceCell<
+    Result<blaze_world::check_scope::WorkspaceScopes<'static>, std::collections::TryReserveError>,
+>;
 
 /// On-demand pack opener and corrected files for a command's crate list.
 pub(crate) type LazyTreesHeld = (Arc<SyncLazyTrees>, Arc<[(u32, &'static str, &'static str)]>);
 
 /// The packs could not be held: the heap refused the table's room.
-const TREES_REFUSED: &str = "the heap refused the room for the crate list's trees (body_types.rs `open_trees`)";
+const TREES_REFUSED: &str =
+    "the heap refused the room for the crate list's trees (body_types.rs `open_trees`)";
 
 impl Kept {
     pub(crate) fn scopes(&mut self, graph: ContentId) -> &WorkspaceScopeCell {
@@ -130,7 +133,11 @@ impl Kept {
 
     /// The crate list of `graph`, read and opened once a command. `None` means its world
     /// could not be made; the graph record says why.
-    pub(crate) fn list(&mut self, store: &mut dyn Store<'_>, graph: &Input) -> Result<Option<CrateList<'static>>, CliError> {
+    pub(crate) fn list(
+        &mut self,
+        store: &mut dyn Store<'_>,
+        graph: &Input,
+    ) -> Result<Option<CrateList<'static>>, CliError> {
         if let Some((_, list)) = self.list.filter(|(out, _)| *out == graph.out) {
             return Ok(list);
         }
@@ -139,7 +146,9 @@ impl Kept {
         let mut held = std::vec::Vec::with_capacity(sections.list.len());
         held.extend_from_slice(sections.list);
         let bytes: &'static [u8] = held.leak();
-        let list = crate::graph_payload::Sections { graph: &[], list: bytes }.crates().map_err(|error| CliError::Input { name: graph.name, why: crate::work::InputWhy::Graph(error) })?;
+        let list = crate::graph_payload::Sections { graph: &[], list: bytes }.crates().map_err(
+            |error| CliError::Input { name: graph.name, why: crate::work::InputWhy::Graph(error) },
+        )?;
         self.list = Some((graph.out, list));
         Ok(list)
     }
@@ -147,14 +156,21 @@ impl Kept {
     /// The on-demand pack opener for `list`'s trees and its corrected files, prepared once a
     /// command without mapping any pack up front; each pack is mapped and verified
     /// at its first read.
-    pub(crate) fn lazy_trees(&mut self, env: &crate::fetch::FetchEnv<'_>, graph: ContentId, list: CrateList<'static>) -> Result<LazyTreesHeld, &'static str> {
+    pub(crate) fn lazy_trees(
+        &mut self,
+        env: &crate::fetch::FetchEnv<'_>,
+        graph: ContentId,
+        list: CrateList<'static>,
+    ) -> Result<LazyTreesHeld, &'static str> {
         if let Some((_, trees)) = self.lazy_trees.as_ref().filter(|(out, _)| *out == graph) {
             return trees.clone();
         }
         let trees = (|| {
-            let packs = match self.shared_packs.as_ref().filter(|(out, packs)| {
-                *out == graph && packs.trees_len() == list.trees()
-            }) {
+            let packs = match self
+                .shared_packs
+                .as_ref()
+                .filter(|(out, packs)| *out == graph && packs.trees_len() == list.trees())
+            {
                 Some((_, packs)) => packs.clone(),
                 None => Arc::new(SyncLazyTrees::new(env.home_root(), &list)?),
             };
@@ -197,16 +213,10 @@ fn checkout_hash(inner: &str) -> u64 {
 /// (rule 74: one `read_all`, one UTF-8 check, and one `FILE_DOMAIN` BLAKE3 digest).
 pub(crate) enum CachedCheckout {
     /// Valid UTF-8 text and its precomputed `crate::sweep::FILE_DOMAIN` digest.
-    Utf8 {
-        text: String,
-        digest: ContentId,
-    },
+    Utf8 { text: String, digest: ContentId },
     /// Readable non-UTF-8 bytes (served to `read_data` / `include_bytes!`, and reported as
     /// `Err` with the exact `Utf8Error` to `source`).
-    NonUtf8 {
-        bytes: Vec<u8>,
-        utf8_error: core::str::Utf8Error,
-    },
+    NonUtf8 { bytes: Vec<u8>, utf8_error: core::str::Utf8Error },
     /// Invalid path, `NotFound`, `IsADirectory`, or `NotADirectory`.
     Absent,
     /// Unreadable due to a filesystem error (permission denied, I/O error, etc.).
@@ -215,15 +225,24 @@ pub(crate) enum CachedCheckout {
 
 impl CachedCheckout {
     fn load(root: &Path, inner: &str) -> CachedCheckout {
-        if crate::sweep::split_above(inner).is_none() && inner.split('/').any(|part| part == ".." || part == ".") {
+        if crate::sweep::split_above(inner).is_none()
+            && inner.split('/').any(|part| part == ".." || part == ".")
+        {
             return CachedCheckout::Absent;
         }
         let mut raw = std::vec::Vec::new();
         if let Err(error) = crate::sweep::read_checkout_file(root, inner, &mut raw) {
             return match error {
-                crate::work::Unread::Text(_) | crate::work::Unread::Changed => CachedCheckout::Absent,
+                crate::work::Unread::Text(_) | crate::work::Unread::Changed => {
+                    CachedCheckout::Absent
+                }
                 crate::work::Unread::Fs(error)
-                    if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory) =>
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound
+                            | std::io::ErrorKind::IsADirectory
+                            | std::io::ErrorKind::NotADirectory
+                    ) =>
                 {
                     CachedCheckout::Absent
                 }
@@ -245,7 +264,9 @@ impl CachedCheckout {
     pub(crate) fn as_str(&self) -> Option<&str> {
         match self {
             CachedCheckout::Utf8 { text, .. } => Some(text.as_str()),
-            CachedCheckout::NonUtf8 { .. } | CachedCheckout::Absent | CachedCheckout::FsError(_) => None,
+            CachedCheckout::NonUtf8 { .. }
+            | CachedCheckout::Absent
+            | CachedCheckout::FsError(_) => None,
         }
     }
 
@@ -260,20 +281,23 @@ impl CachedCheckout {
     pub(crate) fn digest(&self) -> Option<ContentId> {
         match self {
             CachedCheckout::Utf8 { digest, .. } => Some(*digest),
-            CachedCheckout::NonUtf8 { .. } | CachedCheckout::Absent | CachedCheckout::FsError(_) => None,
+            CachedCheckout::NonUtf8 { .. }
+            | CachedCheckout::Absent
+            | CachedCheckout::FsError(_) => None,
         }
     }
 
-    pub(crate) fn as_source<'a>(&'a self, path: &'a str) -> Result<Option<&'a str>, blaze_scope::resolve::Unread<'a>> {
+    pub(crate) fn as_source<'a>(
+        &'a self,
+        path: &'a str,
+    ) -> Result<Option<&'a str>, blaze_scope::resolve::Unread<'a>> {
         match self {
             CachedCheckout::Utf8 { text, .. } => Ok(Some(text.as_str())),
             CachedCheckout::NonUtf8 { utf8_error, .. } => {
                 Err(blaze_scope::resolve::Unread { path, why: utf8_error })
             }
             CachedCheckout::Absent => Ok(None),
-            CachedCheckout::FsError(why) => {
-                Err(blaze_scope::resolve::Unread { path, why })
-            }
+            CachedCheckout::FsError(why) => Err(blaze_scope::resolve::Unread { path, why }),
         }
     }
 }
@@ -384,7 +408,11 @@ enum CachedPackEntry {
 impl CachedPackEntry {
     fn of(entry: blaze_fetch::pack::FileEntry<'_>) -> CachedPackEntry {
         match entry.read_in() {
-            Ok(blaze_fetch::pack::FileBytes::Borrowed(bytes)) if core::str::from_utf8(bytes).is_ok() => CachedPackEntry::BorrowedStr,
+            Ok(blaze_fetch::pack::FileBytes::Borrowed(bytes))
+                if core::str::from_utf8(bytes).is_ok() =>
+            {
+                CachedPackEntry::BorrowedStr
+            }
             Ok(blaze_fetch::pack::FileBytes::Borrowed(_)) => CachedPackEntry::BorrowedBytes,
             Ok(blaze_fetch::pack::FileBytes::Owned(bytes)) => match String::from_utf8(bytes) {
                 Ok(text) => CachedPackEntry::OwnedStr(text),
@@ -515,7 +543,10 @@ impl PackRoot {
 }
 
 impl SyncLazyTrees {
-    pub(crate) fn new(home_root: Option<crate::store::HomeRoot<'_>>, list: &CrateList<'_>) -> Result<Self, &'static str> {
+    pub(crate) fn new(
+        home_root: Option<crate::store::HomeRoot<'_>>,
+        list: &CrateList<'_>,
+    ) -> Result<Self, &'static str> {
         let mut slots = Vec::new();
         if slots.try_reserve_exact(list.trees()).is_err() {
             return Err(TREES_REFUSED);
@@ -539,11 +570,7 @@ impl SyncLazyTrees {
         self.slots.len()
     }
 
-    fn open_cached(
-        &self,
-        dirs: Option<&SyncPackDirs>,
-        k: usize,
-    ) -> Option<(&CachedPack, bool)> {
+    fn open_cached(&self, dirs: Option<&SyncPackDirs>, k: usize) -> Option<(&CachedPack, bool)> {
         let &(row, ref slot) = self.slots.get(k.checked_sub(1)?)?;
         let mut newly_opened = false;
         let got = slot.get_or_init(|| {
@@ -625,11 +652,7 @@ impl SyncLazyTrees {
     /// Reads checkout file `inner` (`/0/<inner>`) from `root` at most once per `SyncLazyTrees`
     /// lifetime (rule 74): one `read_all`, one UTF-8 check, and one `FILE_DOMAIN` BLAKE3 digest.
     /// Returns `(cached_path, entry)` borrowed from `&self` (zero bytes in any stretch `Frame`).
-    pub(crate) fn read_checkout(
-        &self,
-        root: &Path,
-        inner: &str,
-    ) -> (&str, &CachedCheckout) {
+    pub(crate) fn read_checkout(&self, root: &Path, inner: &str) -> (&str, &CachedCheckout) {
         self.checkout.get_or_load(root, inner)
     }
 
@@ -656,7 +679,9 @@ impl SyncLazyTrees {
 }
 
 /// `list`'s corrected files (D58): read from the list, nothing opened.
-fn corrected_of(list: &CrateList<'static>) -> Result<Arc<[(u32, &'static str, &'static str)]>, &'static str> {
+fn corrected_of(
+    list: &CrateList<'static>,
+) -> Result<Arc<[(u32, &'static str, &'static str)]>, &'static str> {
     let mut corrected = Vec::new();
     for (tree, path, text) in list.corrected() {
         if corrected.try_reserve(1).is_err() {
@@ -716,18 +741,24 @@ fn map_pack_in_dir(
     at: &str,
 ) -> Result<MappedTree, PackRefusal> {
     let kept = |words: &str| PackRefusal(pack_text(words));
-    let mapping = blaze_core::Mapping::map_file(&dir.join(hex))
-        .map_err(|e| kept(std::fmt::format(core::format_args!("{at} could not be mapped: {e}")).as_str()))?;
+    let mapping = blaze_core::Mapping::map_file(&dir.join(hex)).map_err(|e| {
+        kept(std::fmt::format(core::format_args!("{at} could not be mapped: {e}")).as_str())
+    })?;
     MappedTree::try_new(mapping, |mapping| {
         let bytes = mapping.bytes();
         if let PackOrigin::Shelf { digest } = row.origin {
             if bytes.get(bytes.len().saturating_sub(32)..) != Some(&digest[..]) {
-                return Err(kept(&format!("{at}: the shelf's file is not the pack of its name (its footer is another digest)")));
+                return Err(kept(&format!(
+                    "{at}: the shelf's file is not the pack of its name (its footer is another digest)"
+                )));
             }
         }
-        let view = PackView::open_verified(bytes).map_err(|e| kept(&format!("{at} is no pack: {e}")))?;
+        let view =
+            PackView::open_verified(bytes).map_err(|e| kept(&format!("{at} is no pack: {e}")))?;
         if view.tree().0 != row.files {
-            return Err(kept(&format!("{at} holds other files than the ones the crate list's world read (its listing's BLAKE3 differs)")));
+            return Err(kept(&format!(
+                "{at} holds other files than the ones the crate list's world read (its listing's BLAKE3 differs)"
+            )));
         }
         Ok(view)
     })
@@ -736,7 +767,12 @@ fn map_pack_in_dir(
 fn open_home_pack_dir(from: PackHome<'_>, rel: &str, at: &str) -> Result<PathBuf, PackRefusal> {
     let kept = |words: &str| PackRefusal(pack_text(words));
     let Some(home_root) = from.home_root else {
-        return Err(kept(std::fmt::format(core::format_args!("{at}: BLAZE_HOME and HOME are not set, and the pack is beneath them")).as_str()));
+        return Err(kept(
+            std::fmt::format(core::format_args!(
+                "{at}: BLAZE_HOME and HOME are not set, and the pack is beneath them"
+            ))
+            .as_str(),
+        ));
     };
     let opened = home_root
         .open_subpath(rel)
@@ -744,14 +780,21 @@ fn open_home_pack_dir(from: PackHome<'_>, rel: &str, at: &str) -> Result<PathBuf
     Ok(opened)
 }
 
-fn open_row_shared(from: PackHome<'_>, row: TreeRow, k: usize, dirs: &SyncPackDirs) -> Result<MappedTree, PackRefusal> {
+fn open_row_shared(
+    from: PackHome<'_>,
+    row: TreeRow,
+    k: usize,
+    dirs: &SyncPackDirs,
+) -> Result<MappedTree, PackRefusal> {
     let (rel, name, slot) = match row.origin {
         PackOrigin::Shelf { digest } => (blaze_paths::home::names::TOOLCHAIN, digest, &dirs.shelf),
         PackOrigin::Source { key } => (blaze_paths::home::names::SOURCES, key.0, &dirs.sources),
     };
     let mut digits = [0; 64];
     let hex = const_hex::encode_to_str(&name, &mut digits).expect("exact hex output buffer");
-    let at = std::fmt::format(core::format_args!("tree {k} of the crate list, `<blaze_home>/{rel}/{hex}`"));
+    let at = std::fmt::format(core::format_args!(
+        "tree {k} of the crate list, `<blaze_home>/{rel}/{hex}`"
+    ));
     let dir_owned;
     let dir = match slot.get() {
         Some(dir) => dir,
@@ -765,7 +808,10 @@ fn open_row_shared(from: PackHome<'_>, row: TreeRow, k: usize, dirs: &SyncPackDi
                     Some(dir) => dir,
                     None => {
                         let kept = |words: &str| PackRefusal(pack_text(words));
-                        return Err(kept(std::fmt::format(core::format_args!("{at}: its folder was not opened")).as_str()));
+                        return Err(kept(
+                            std::fmt::format(core::format_args!("{at}: its folder was not opened"))
+                                .as_str(),
+                        ));
                     }
                 },
                 Err(mine) => {
@@ -782,20 +828,31 @@ fn open_row_shared(from: PackHome<'_>, row: TreeRow, k: usize, dirs: &SyncPackDi
 /// ONE OPENER of a pack, for a list of any lifetime (native_runner_c.rs lays a fetched
 /// package's files from it). Its folder is opened in `dirs` the first time a pack of it is
 /// asked.
-pub(crate) fn open_row(from: PackHome<'_>, row: TreeRow, k: usize, dirs: &mut PackDirs) -> Result<MappedTree, &'static str> {
+pub(crate) fn open_row(
+    from: PackHome<'_>,
+    row: TreeRow,
+    k: usize,
+    dirs: &mut PackDirs,
+) -> Result<MappedTree, &'static str> {
     let kept = |words: &str| pack_text(words);
     let (rel, name, dir) = match row.origin {
-        PackOrigin::Shelf { digest } => (blaze_paths::home::names::TOOLCHAIN, digest, &mut dirs.shelf),
+        PackOrigin::Shelf { digest } => {
+            (blaze_paths::home::names::TOOLCHAIN, digest, &mut dirs.shelf)
+        }
         PackOrigin::Source { key } => (blaze_paths::home::names::SOURCES, key.0, &mut dirs.sources),
     };
     let mut digits = [0; 64];
     let hex = const_hex::encode_to_str(&name, &mut digits).expect("exact hex output buffer");
-    let at = std::fmt::format(core::format_args!("tree {k} of the crate list, `<blaze_home>/{rel}/{hex}`"));
+    let at = std::fmt::format(core::format_args!(
+        "tree {k} of the crate list, `<blaze_home>/{rel}/{hex}`"
+    ));
     if dir.is_none() {
         *dir = Some(open_home_pack_dir(from, rel, at.as_str()).map_err(|r| r.0)?);
     }
     let Some(dir) = dir.as_ref() else {
-        return Err(kept(std::fmt::format(core::format_args!("{at}: its folder was not opened")).as_str()));
+        return Err(kept(
+            std::fmt::format(core::format_args!("{at}: its folder was not opened")).as_str(),
+        ));
     };
     map_pack_in_dir(dir, row, hex, at.as_str()).map_err(|r| r.0)
 }
@@ -828,7 +885,9 @@ impl<'n> SharedTrees<'n> {
                 Some(pack)
             }
             None => {
-                if let Some(why) = self.packs.refused().filter(|_| self.seen.refused.get().is_none()) {
+                if let Some(why) =
+                    self.packs.refused().filter(|_| self.seen.refused.get().is_none())
+                {
                     self.seen.refused.set(Some(why));
                 }
                 None
@@ -923,7 +982,11 @@ impl TreesSeen {
 
 impl<'n> LazyTrees<'n> {
     #[cfg(test)]
-    pub(crate) fn new(opener: &'n dyn OpenTree, trees: usize, seen: &'n TreesSeen) -> LazyTrees<'n> {
+    pub(crate) fn new(
+        opener: &'n dyn OpenTree,
+        trees: usize,
+        seen: &'n TreesSeen,
+    ) -> LazyTrees<'n> {
         let mut slots = Vec::with_capacity(trees);
         slots.resize_with(trees, TreeSlot::new);
         seen.trees.set(u32::try_from(trees).unwrap_or(u32::MAX));
@@ -955,7 +1018,9 @@ impl<'n> LazyTrees<'n> {
 pub(crate) fn owner_script(list: &CrateList<'_>, at: usize) -> Result<Option<Name>, &'static str> {
     match list.script(at) {
         None => Ok(None),
-        Some(bytes) => crate::native_image::script_name(bytes).map(Some).ok_or("a crate list row names a build-script run of no kind (crate_list.rs `script`)"),
+        Some(bytes) => crate::native_image::script_name(bytes)
+            .map(Some)
+            .ok_or("a crate list row names a build-script run of no kind (crate_list.rs `script`)"),
     }
 }
 
@@ -981,9 +1046,15 @@ pub(crate) fn owner_env_by(
         None => None,
         Some(script) => {
             let Some(handed) = handed(script) else {
-                return Ok(Err("a body's owner's build-script run, asked for, is not among its inputs"));
+                return Ok(Err(
+                    "a body's owner's build-script run, asked for, is not among its inputs",
+                ));
             };
-            let payload = crate::work::crate_payload(store, &handed, blaze_world::crate_list::CrateGraph::name(list, at))?;
+            let payload = crate::work::crate_payload(
+                store,
+                &handed,
+                blaze_world::crate_list::CrateGraph::name(list, at),
+            )?;
             read = Some((handed.name, handed.out));
             let bytes = payload.payload();
             let outputs = match script_outputs(bytes) {
@@ -1000,14 +1071,19 @@ pub(crate) fn owner_env_by(
     Ok(Ok((env, read)))
 }
 
-fn script_outputs(bytes: &[u8]) -> Result<blaze_build_script::outputs::OutputsRef<'_>, &'static str> {
-    let (_, record) = crate::scripts::payload_parts(bytes)
-        .ok_or("a crate's build-script record is not a `Script` payload (scripts.rs `payload_parts`)")?;
+fn script_outputs(
+    bytes: &[u8],
+) -> Result<blaze_build_script::outputs::OutputsRef<'_>, &'static str> {
+    let (_, record) = crate::scripts::payload_parts(bytes).ok_or(
+        "a crate's build-script record is not a `Script` payload (scripts.rs `payload_parts`)",
+    )?;
     blaze_build_script::outputs::OutputsRef::open(record)
         .map_err(|_| "a crate's build-script record is not an outputs record (blaze-build-script `OutputsRef::open`)")
 }
 
-fn crate_env(facts: blaze_scope::crate_env::EnvFacts<'_>) -> Result<blaze_scope::crate_env::CrateEnv<'_>, &'static str> {
+fn crate_env(
+    facts: blaze_scope::crate_env::EnvFacts<'_>,
+) -> Result<blaze_scope::crate_env::CrateEnv<'_>, &'static str> {
     blaze_scope::crate_env::CrateEnv::of(facts)
         .map_err(|_| "a crate's package version is not MAJOR.MINOR.PATCH (the cargo book, \"The `version` field\")")
 }
@@ -1073,9 +1149,16 @@ pub(crate) fn names_world<'f>(
         return Ok(Ok(()));
     }
     if facts.laid.is_none() {
-        facts.laid = Some(crate::units::lay(root, &facts.stamps, &mut facts.rows, facts.fetch_env.toolchain, facts.fetch_env.locks)?);
+        facts.laid = Some(crate::units::lay(
+            root,
+            &facts.stamps,
+            &mut facts.rows,
+            facts.fetch_env.toolchain,
+            facts.fetch_env.locks,
+        )?);
     }
-    let lock = facts.laid.as_ref().and_then(|laid| laid.lock.as_ref()).map(|lockfile| lockfile.lock);
+    let lock =
+        facts.laid.as_ref().and_then(|laid| laid.lock.as_ref()).map(|lockfile| lockfile.lock);
     let members = crate::names::member_dirs(facts.laid.as_ref());
     let read = crate::work::payload(store, graph)?;
     let sections = read.unit_graph(graph.name)?;
@@ -1086,7 +1169,9 @@ pub(crate) fn names_world<'f>(
             facts.names = Some(made);
             Ok(Ok(()))
         }
-        Err(_) => Ok(Err("the crates' inputs could not be made (names.rs `world`): the `CrateScope` tasks say why")),
+        Err(_) => Ok(Err(
+            "the crates' inputs could not be made (names.rs `world`): the `CrateScope` tasks say why",
+        )),
     }
 }
 
@@ -1115,7 +1200,8 @@ mod shared_pack_tests {
 
         let home = dir.path().join("h");
         let home = crate::store::HomeRoot::BlazeHome(home.to_str().expect("home path"));
-        let sources_dir = home.format_subpath(blaze_paths::home::names::SOURCES).expect("sources path");
+        let sources_dir =
+            home.format_subpath(blaze_paths::home::names::SOURCES).expect("sources path");
         std::fs::create_dir_all(&sources_dir).expect("sources directory");
         std::fs::write(sources_dir.join(hex), &pack_bytes).expect("publish pack");
 
@@ -1159,8 +1245,10 @@ mod shared_pack_tests {
         builder.file("src/lib.rs", Mode::File, b"pub fn ok() {}\n").expect("file");
         builder.file("v8", Mode::Submodule, &sub_oid).expect("submodule");
         let pack_bytes = builder.finish().expect("pack bytes");
-        let pack = MappedTree::try_new(blaze_core::Mapping::copy(&pack_bytes), |mapping| PackView::open(mapping.bytes()))
-            .expect("valid pack");
+        let pack = MappedTree::try_new(blaze_core::Mapping::copy(&pack_bytes), |mapping| {
+            PackView::open(mapping.bytes())
+        })
+        .expect("valid pack");
         let cached = CachedPack::new(pack);
 
         let ok = cached.get_or_load("src/lib.rs").expect("normal file").expect("present");
@@ -1171,12 +1259,14 @@ mod shared_pack_tests {
             let Err(err) = cached.get_or_load(bad) else {
                 panic!("submodule path `{bad}` must fail closed");
             };
-            assert_eq!(err,
-            blaze_fetch::PackRefused::Submodule {
-                path: blaze_fetch::unpack::Cut::of(bad.as_bytes()),
-                submodule: blaze_fetch::unpack::Cut::of(b"v8"),
-                commit: sub_oid,
-            });
+            assert_eq!(
+                err,
+                blaze_fetch::PackRefused::Submodule {
+                    path: blaze_fetch::unpack::Cut::of(bad.as_bytes()),
+                    submodule: blaze_fetch::unpack::Cut::of(b"v8"),
+                    commit: sub_oid,
+                }
+            );
         }
     }
 
@@ -1190,7 +1280,8 @@ mod shared_pack_tests {
         builder.file("c", Mode::File, b"text").expect("raw text");
         let bytes = builder.finish().expect("pack bytes");
         let mapping = blaze_core::Mapping::copy(&bytes);
-        let pack = MappedTree::try_new(mapping.clone(), |mapping| PackView::open(mapping.bytes())).expect("valid pack");
+        let pack = MappedTree::try_new(mapping.clone(), |mapping| PackView::open(mapping.bytes()))
+            .expect("valid pack");
         drop(mapping);
         let cached = CachedPack::new(pack);
         let view = cached.pack.view();
@@ -1209,7 +1300,8 @@ mod shared_pack_tests {
 
     #[test]
     fn checkout_cache_reads_once_caches_digest_and_catches_stale_on_fresh_cache() {
-        let dir = tempfile::Builder::new().prefix("checkout-cache-").tempdir_in(".").expect("fixture");
+        let dir =
+            tempfile::Builder::new().prefix("checkout-cache-").tempdir_in(".").expect("fixture");
         let root = dir.path().join("ws");
         std::fs::create_dir_all(root.join("src")).expect("source folder");
         let lib_path = root.join("src/lib.rs");

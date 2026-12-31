@@ -19,7 +19,8 @@ fn assert_agreement(exec: &CheckedExecBody<'_>) {
     use blaze_typeck::coroutine_id::{CLOSURE_BASE, coroutine_ordinal};
 
     let runtime = exec.body();
-    let expected: Vec<_> = (0u32..).zip(runtime.exprs.iter())
+    let expected: Vec<_> = (0u32..)
+        .zip(runtime.exprs.iter())
         .filter_map(|(i, _)| {
             let e = ExprId(i);
             coroutine_ordinal(&runtime, e).map(|o| (o, e))
@@ -29,7 +30,9 @@ fn assert_agreement(exec: &CheckedExecBody<'_>) {
     for &(ordinal, e) in &expected {
         assert_eq!(crate::coroutine::coroutine_expr(exec, ordinal), Some(e));
     }
-    for ordinal in [0, 1, 2, CLOSURE_BASE - 1, CLOSURE_BASE, CLOSURE_BASE + 1, CLOSURE_BASE + 2, u32::MAX] {
+    for ordinal in
+        [0, 1, 2, CLOSURE_BASE - 1, CLOSURE_BASE, CLOSURE_BASE + 1, CLOSURE_BASE + 2, u32::MAX]
+    {
         let found = expected.iter().find(|&&(o, _)| o == ordinal).map(|&(_, e)| e);
         assert_eq!(crate::coroutine::coroutine_expr(exec, ordinal), found);
     }
@@ -47,9 +50,10 @@ fn checked_ordinals<'a>(
     let mut body = b.view(owner, root);
     body.ghost_blocks = ghost_blocks;
     let mut infer = InferCtx::new();
-    let Outcome::Done(checked) =
-        fixture_ok(blaze_typeck::check(&body, &world, &mut infer, &Needs::new()), "check coroutine body")
-    else {
+    let Outcome::Done(checked) = fixture_ok(
+        blaze_typeck::check(&body, &world, &mut infer, &Needs::new()),
+        "check coroutine body",
+    ) else {
         panic!("unexpected facts requested for coroutine fixture");
     };
     let exec = fixture_ok(crate::exec_body(&body, &checked), "prepare coroutine body");
@@ -83,13 +87,32 @@ fn both_ordinal_rules_agree_on_a_body_with_three_blocks() {
     let root = b.block(&[s, end], None);
     let (body, builder) = checked_ordinals(&b, root, &[]);
     assert_eq!(builder.len(), 3, "three async blocks: {builder:?}");
-    assert_eq!(builder.iter().map(|&(_, e)| e).collect::<Vec<_>>(), alloc::vec![inner, outer, last]);
+    assert_eq!(
+        builder.iter().map(|&(_, e)| e).collect::<Vec<_>>(),
+        alloc::vec![inner, outer, last]
+    );
     for &(ordinal, e) in &builder {
-        assert_eq!(blaze_typeck::coroutine_id::async_ordinal(&body, e), Some(ordinal), "block {e:?}");
-        assert_eq!(blaze_typeck::coroutine_id::coroutine_ordinal(&body, e), Some(ordinal), "block {e:?}");
+        assert_eq!(
+            blaze_typeck::coroutine_id::async_ordinal(&body, e),
+            Some(ordinal),
+            "block {e:?}"
+        );
+        assert_eq!(
+            blaze_typeck::coroutine_id::coroutine_ordinal(&body, e),
+            Some(ordinal),
+            "block {e:?}"
+        );
     }
-    assert_eq!(blaze_typeck::coroutine_id::async_ordinal(&body, plain), None, "a plain block has no ordinal");
-    assert_eq!(blaze_typeck::coroutine_id::coroutine_ordinal(&body, plain), None, "a plain block has no coroutine ordinal");
+    assert_eq!(
+        blaze_typeck::coroutine_id::async_ordinal(&body, plain),
+        None,
+        "a plain block has no ordinal"
+    );
+    assert_eq!(
+        blaze_typeck::coroutine_id::coroutine_ordinal(&body, plain),
+        None,
+        "a plain block has no coroutine ordinal"
+    );
 }
 
 #[test]
@@ -106,9 +129,16 @@ fn both_ordinal_rules_agree_on_async_closures_and_blocks() {
     let end = b.semi(async_cl);
     let root = b.block(&[s1, s2, end], None);
     let (body, builder) = checked_ordinals(&b, root, &[]);
-    assert_eq!(builder, alloc::vec![(0, blk), (blaze_typeck::coroutine_id::CLOSURE_BASE + 1, async_cl)]);
+    assert_eq!(
+        builder,
+        alloc::vec![(0, blk), (blaze_typeck::coroutine_id::CLOSURE_BASE + 1, async_cl)]
+    );
     for &(ordinal, e) in &builder {
-        assert_eq!(blaze_typeck::coroutine_id::coroutine_ordinal(&body, e), Some(ordinal), "expr {e:?}");
+        assert_eq!(
+            blaze_typeck::coroutine_id::coroutine_ordinal(&body, e),
+            Some(ordinal),
+            "expr {e:?}"
+        );
     }
     assert_eq!(blaze_typeck::coroutine_id::coroutine_ordinal(&body, sync_cl), None);
 }
@@ -174,9 +204,10 @@ fn malformed_rows_cannot_renumber_coroutines() {
     world.finish();
     let body = b.view(owner, root);
     let mut infer = InferCtx::new();
-    let Outcome::Done(mut checked) =
-        fixture_ok(blaze_typeck::check(&body, &world, &mut infer, &Needs::new()), "check coroutine body")
-    else {
+    let Outcome::Done(mut checked) = fixture_ok(
+        blaze_typeck::check(&body, &world, &mut infer, &Needs::new()),
+        "check coroutine body",
+    ) else {
         panic!("unexpected facts requested for coroutine fixture");
     };
     let verify = |rows: &blaze_typeck::Checked<'_>| {
@@ -228,9 +259,10 @@ fn facts_and_build_lookup_skip_async_closure_witnesses() {
     world.finish();
     let body = b.view(owner, root);
     let mut infer = InferCtx::new();
-    let Outcome::Done(checked) =
-        fixture_ok(blaze_typeck::check(&body, &world, &mut infer, &Needs::new()), "check coroutine body")
-    else {
+    let Outcome::Done(checked) = fixture_ok(
+        blaze_typeck::check(&body, &world, &mut infer, &Needs::new()),
+        "check coroutine body",
+    ) else {
         panic!("unexpected facts requested for coroutine fixture");
     };
     let exec = fixture_ok(crate::exec_body(&body, &checked), "prepare coroutine body");

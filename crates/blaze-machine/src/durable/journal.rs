@@ -2,8 +2,8 @@
 
 use super::codec::{CborReader, CborWriter, decode_canonical, encoded, sha256_one_shot};
 use super::{
-    DEFAULT_JOURNAL_CAP, DEFAULT_PAYLOAD_CAP, DurableCodec, DurableError,
-    JOURNAL_MAGIC, JOURNAL_VERSION, SchemaHash,
+    DEFAULT_JOURNAL_CAP, DEFAULT_PAYLOAD_CAP, DurableCodec, DurableError, JOURNAL_MAGIC,
+    JOURNAL_VERSION, SchemaHash,
 };
 use arrayvec::ArrayVec;
 
@@ -60,9 +60,7 @@ pub struct DurableJournal<
     next_seq: u64,
 }
 
-impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
-    DurableJournal<MAX_ENTRIES, MAX_PAYLOAD>
-{
+impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize> DurableJournal<MAX_ENTRIES, MAX_PAYLOAD> {
     /// Creates an empty durable journal bound to `machine_schema`.
     pub fn new(machine_schema: SchemaHash) -> Self {
         Self {
@@ -123,20 +121,20 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
             return Err(DurableError::JournalFull { cap: MAX_ENTRIES });
         }
         if payload.len() > MAX_PAYLOAD {
-            return Err(DurableError::PayloadTooLarge {
-                actual: payload.len(),
-                cap: MAX_PAYLOAD,
-            });
+            return Err(DurableError::PayloadTooLarge { actual: payload.len(), cap: MAX_PAYLOAD });
         }
         let seq = self.next_seq;
         let next = seq.checked_add(1).ok_or(DurableError::SeqOverflow)?;
         let mut buf = ArrayVec::new();
-        buf.try_extend_from_slice(payload)
-            .map_err(|_| DurableError::PayloadTooLarge { actual: payload.len(), cap: MAX_PAYLOAD })?;
+        buf.try_extend_from_slice(payload).map_err(|_| DurableError::PayloadTooLarge {
+            actual: payload.len(),
+            cap: MAX_PAYLOAD,
+        })?;
         // A stopped outcome is encoded as an event immediately after a request.
         let transition = kind != JournalKind::Event
             || self.entries().last().is_some_and(|entry| entry.kind == JournalKind::Request);
-        self.entries.try_push(JournalEntry { seq, schema_hash, kind, payload: buf })
+        self.entries
+            .try_push(JournalEntry { seq, schema_hash, kind, payload: buf })
             .map_err(|_| DurableError::JournalFull { cap: MAX_ENTRIES })?;
         self.next_seq = next;
         if transition {
@@ -154,14 +152,12 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
         snapshot: &[u8],
     ) -> Result<(), DurableError> {
         if snapshot.len() > MAX_PAYLOAD {
-            return Err(DurableError::PayloadTooLarge {
-                actual: snapshot.len(),
-                cap: MAX_PAYLOAD,
-            });
+            return Err(DurableError::PayloadTooLarge { actual: snapshot.len(), cap: MAX_PAYLOAD });
         }
         self.state_snapshot.clear();
-        self.state_snapshot.try_extend_from_slice(snapshot)
-            .map_err(|_| DurableError::PayloadTooLarge { actual: snapshot.len(), cap: MAX_PAYLOAD })?;
+        self.state_snapshot.try_extend_from_slice(snapshot).map_err(|_| {
+            DurableError::PayloadTooLarge { actual: snapshot.len(), cap: MAX_PAYLOAD }
+        })?;
         self.suspend_point_id = suspend_point_id;
         Ok(())
     }
@@ -243,7 +239,10 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
         let mut r = CborReader::new(bytes);
         let root_len = r.read_array()?;
         if root_len != 7 {
-            return Err(DurableError::Cbor { at: 0, why: "journal root must be a 7-element array" });
+            return Err(DurableError::Cbor {
+                at: 0,
+                why: "journal root must be a 7-element array",
+            });
         }
         let magic = r.read_bytes()?;
         if magic != JOURNAL_MAGIC {
@@ -283,7 +282,10 @@ impl<const MAX_ENTRIES: usize, const MAX_PAYLOAD: usize>
             }
             let e_schema_slice = r.read_bytes()?;
             if e_schema_slice.len() != 32 {
-                return Err(DurableError::Cbor { at: r.pos, why: "entry schema_hash must be 32 bytes" });
+                return Err(DurableError::Cbor {
+                    at: r.pos,
+                    why: "entry schema_hash must be 32 bytes",
+                });
             }
             let mut e_schema = [0u8; 32];
             e_schema.copy_from_slice(e_schema_slice);

@@ -5,9 +5,9 @@
 //! Built from a body the checker types, run natively, the result compared.
 
 use super::{
-    Arm, Arms, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, IntSuffix, ItemKey, List, Lit, Mutbl, Name,
-    PNode, Pat, PatId, PortableTys, Scrut, Stmt, String, TestWorld, U32, U8, UintTy, build, build_instance, format,
-    match_drops, record,
+    Arm, Arms, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, IntSuffix, ItemKey, List, Lit,
+    Mutbl, Name, PNode, Pat, PatId, PortableTys, Scrut, Stmt, String, TestWorld, U8, U32, UintTy,
+    build, build_instance, format, match_drops, record,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{MAIN, run_native};
@@ -18,7 +18,7 @@ const U64: PNode = PNode::Uint(UintTy::U64);
 /// A byte string literal pattern of `text`'s bytes (tests.rs `str_pat` reads `pat_strs`).
 fn bytes_pat(b: &mut BodyBuf, text: &'static str) -> PatId {
     let p = b.pat(Pat::Lit(Lit::ByteStr(text.len() as u64)));
-    { 
+    {
         b.pat_strs.push((p, text));
     }
     p
@@ -27,7 +27,7 @@ fn bytes_pat(b: &mut BodyBuf, text: &'static str) -> PatId {
 fn arms(b: &mut BodyBuf, list: &[(PatId, ExprId)]) -> List {
     let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture index") };
     for &(pat, body) in list {
-        { 
+        {
             b.arms.push(Arm { pat, guard: None, body });
         }
     }
@@ -82,7 +82,9 @@ fn byte_strings_and_zero_sized_enums_through_references_match() {
     let Ok(u32_ty) = b.types.intern(U32) else { panic!("a type interns") };
     let Ok(u8_ty) = b.types.intern(U8) else { panic!("a type interns") };
     let Ok(slice) = b.types.intern(PNode::Slice(u8_ty)) else { panic!("a type interns") };
-    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else { panic!("a type interns") };
+    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else {
+        panic!("a type interns")
+    };
     let mut stmts: Vec<Stmt> = Vec::new();
     let let_u32 = |b: &mut BodyBuf, stmts: &mut Vec<Stmt>, name: &str, init: ExprId| -> PatId {
         let p = b.bind(name);
@@ -103,7 +105,8 @@ fn byte_strings_and_zero_sized_enums_through_references_match() {
 
     // let a: u32 = match s { b"." => 1, b".." => 2, b"" => 3, _ => 4 };
     let s = slice_of(&mut b, &mut stmts, "s", "..");
-    let (q1, q2, q3, q4) = (bytes_pat(&mut b, "."), bytes_pat(&mut b, ".."), bytes_pat(&mut b, ""), b.pat(Pat::Wild));
+    let (q1, q2, q3, q4) =
+        (bytes_pat(&mut b, "."), bytes_pat(&mut b, ".."), bytes_pat(&mut b, ""), b.pat(Pat::Wild));
     let (r1, r2, r3, r4) = (b.int(1, None), b.int(2, None), b.int(3, None), b.int(4, None));
     let list = arms(&mut b, &[(q1, r1), (q2, r2), (q3, r3), (q4, r4)]);
     let s_e = b.local(s);
@@ -124,7 +127,12 @@ fn byte_strings_and_zero_sized_enums_through_references_match() {
 
     // let d: u32 = match s3 { b"0123456788" => 1, b"012345678" => 2, b"0123456789" => 3, _ => 4 };
     let s3 = slice_of(&mut b, &mut stmts, "s3", "0123456789");
-    let (q1, q2, q3, q4) = (bytes_pat(&mut b, "0123456788"), bytes_pat(&mut b, "012345678"), bytes_pat(&mut b, "0123456789"), b.pat(Pat::Wild));
+    let (q1, q2, q3, q4) = (
+        bytes_pat(&mut b, "0123456788"),
+        bytes_pat(&mut b, "012345678"),
+        bytes_pat(&mut b, "0123456789"),
+        b.pat(Pat::Wild),
+    );
     let (r1, r2, r3, r4) = (b.int(1, None), b.int(2, None), b.int(3, None), b.int(4, None));
     let list = arms(&mut b, &[(q1, r1), (q2, r2), (q3, r3), (q4, r4)]);
     let s3_e = b.local(s3);
@@ -164,7 +172,12 @@ fn byte_strings_and_zero_sized_enums_through_references_match() {
         let k = b.int(k, None);
         b.bin(BinOp::Mul, x, k)
     };
-    let (ak, ck, dk, e1k) = (times(&mut b, a, 10000), times(&mut b, c, 1000), times(&mut b, d, 100), times(&mut b, e1, 10));
+    let (ak, ck, dk, e1k) = (
+        times(&mut b, a, 10000),
+        times(&mut b, c, 1000),
+        times(&mut b, d, 100),
+        times(&mut b, e1, 10),
+    );
     let e2_e = b.local(e2);
     let sum = b.bin(BinOp::Add, ak, ck);
     let sum = b.bin(BinOp::Add, sum, dk);
@@ -219,7 +232,8 @@ fn constant_patterns_compare_structurally() {
     let e = PNode::Adt(ItemKey(90), List::EMPTY);
     let f64_ = PNode::Float(blaze_typeck::FloatTy::F64);
     let pair = w.tuple(&[U8, U32]);
-    let limbs_bytes = |l: [u64; 4]| -> alloc::vec::Vec<u8> { l.iter().flat_map(|x| x.to_le_bytes()).collect() };
+    let limbs_bytes =
+        |l: [u64; 4]| -> alloc::vec::Vec<u8> { l.iter().flat_map(|x| x.to_le_bytes()).collect() };
     // (key, name, type, bytes, log2 alignment)
     let consts: [(u128, &str, PNode, alloc::vec::Vec<u8>, u8); 13] = [
         (100, "ZERO", u, limbs_bytes([0, 0, 0, 0]), 3),
@@ -245,7 +259,12 @@ fn constant_patterns_compare_structurally() {
     let mut b = BodyBuf::new();
     let mut stmts: Vec<Stmt> = Vec::new();
     // let <name>: u32 = match <scrutinee> { <consts> => 1, 2, .., _ => n + 1 };
-    let matched = |b: &mut BodyBuf, stmts: &mut Vec<Stmt>, name: &str, scrutinee: &str, pats: &[&str]| -> PatId {
+    let matched = |b: &mut BodyBuf,
+                   stmts: &mut Vec<Stmt>,
+                   name: &str,
+                   scrutinee: &str,
+                   pats: &[&str]|
+     -> PatId {
         let Ok(u32_ty) = b.types.intern(U32) else { panic!("a type interns") };
         let mut list: Vec<(PatId, ExprId)> = Vec::new();
         for (i, &c) in pats.iter().enumerate() {
@@ -343,7 +362,10 @@ fn or_pattern_bindings_move_their_part_out() {
     for &(s, temp, arms, want) in cases {
         match match_drops(s, arms, temp) {
             // Off aarch64 built only (`g_drops`), nothing seen.
-            Ok(seen) if cfg!(target_arch = "aarch64") && seen.as_slice() != want => failed.push_str(&format!("{s:?} {arms:?} temp={temp}: dropped {seen:?}, want {want:?}\n")),
+            Ok(seen) if cfg!(target_arch = "aarch64") && seen.as_slice() != want => failed
+                .push_str(&format!(
+                    "{s:?} {arms:?} temp={temp}: dropped {seen:?}, want {want:?}\n"
+                )),
             Ok(_) => {}
             Err(e) => failed.push_str(&format!("{s:?} {arms:?} temp={temp}: {e}\n")),
         }
@@ -423,7 +445,12 @@ fn slice_and_ref_constant_patterns_compare_pointees() {
 
     let mut b = BodyBuf::new();
     let mut stmts: Vec<Stmt> = Vec::new();
-    let matched = |b: &mut BodyBuf, stmts: &mut Vec<Stmt>, name: &str, scrutinee: &str, pats: &[&str]| -> PatId {
+    let matched = |b: &mut BodyBuf,
+                   stmts: &mut Vec<Stmt>,
+                   name: &str,
+                   scrutinee: &str,
+                   pats: &[&str]|
+     -> PatId {
         let Ok(u32_t) = b.types.intern(U32) else { panic!("intern") };
         let mut list: Vec<(PatId, ExprId)> = Vec::new();
         for (i, &c) in pats.iter().enumerate() {
@@ -446,8 +473,8 @@ fn slice_and_ref_constant_patterns_compare_pointees() {
     let a = matched(&mut b, &mut stmts, "a", "SERVER_AUTH", &["CLIENT_AUTH", "SERVER_AUTH"]); // 2
     let c = matched(&mut b, &mut stmts, "c", "SHORT_USIZE", &["CLIENT_AUTH", "EMPTY_USIZE"]); // 3
     let d = matched(&mut b, &mut stmts, "d", "EMPTY_USIZE", &["CLIENT_AUTH", "EMPTY_USIZE"]); // 2
-    let e = matched(&mut b, &mut stmts, "e", "BYTES_OK", &["BYTES_NO", "BYTES_OK"]);          // 2
-    let f = matched(&mut b, &mut stmts, "f", "REF_8", &["REF_7", "REF_8"]);                   // 2
+    let e = matched(&mut b, &mut stmts, "e", "BYTES_OK", &["BYTES_NO", "BYTES_OK"]); // 2
+    let f = matched(&mut b, &mut stmts, "f", "REF_8", &["REF_7", "REF_8"]); // 2
     let mut sum = b.local(f);
     for (x, k) in [(a, 10_000u128), (c, 1_000), (d, 100), (e, 10)] {
         let x = b.local(x);
@@ -470,7 +497,10 @@ fn slice_and_ref_constant_patterns_compare_pointees() {
 #[test]
 fn match_on_ref_to_enum_with_catchall_binding() {
     let mut w = TestWorld::new();
-    w.enum_(200, &[("Table", CtorKind::Tuple, &[("0", U32)]), ("Other", CtorKind::Tuple, &[("0", U64)])]);
+    w.enum_(
+        200,
+        &[("Table", CtorKind::Tuple, &[("0", U32)]), ("Other", CtorKind::Tuple, &[("0", U64)])],
+    );
     let Ok(e_ty) = w.types.intern(PNode::Adt(ItemKey(200), List::EMPTY)) else { panic!("intern") };
     let ref_e_node = PNode::Ref(Mutbl::Not, e_ty);
     let Ok(ref_e_ty) = w.types.intern(ref_e_node) else { panic!("intern") };
@@ -484,13 +514,18 @@ fn match_on_ref_to_enum_with_catchall_binding() {
     // Helper: `inspect_ref(x: &E) -> u32 { match x { Table(v) => *v, Other(v) => *v as u32 } }`
     // and `inspect_ref_ref(x: &&E) -> u32 { match x { Table(v) => *v, Other(v) => *v as u32 } }`.
     let plain = |b: &mut BodyBuf, name: &str| {
-        b.pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: None, ty: None })
+        b.pat(Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of(name),
+            sub: None,
+            ty: None,
+        })
     };
     let build_inspect = |w: &TestWorld, fn_key: ItemKey| {
         let mut b = BodyBuf::new();
         let Ok(u32_ty) = b.types.intern(U32) else { panic!("intern") };
         let x = plain(&mut b, "x");
-        { 
+        {
             b.params.push(x);
         }
         let s = b.local(x);
@@ -597,6 +632,9 @@ fn match_on_ref_to_enum_with_catchall_binding() {
     let root = b.block(&stmts, Some(sum));
     let main = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
-    assert_eq!((run_native(&[(inspect_ref, &f_ref), (inspect_ref_ref, &f_ref_ref), (MAIN, &main)]) as u32), 1705);
+    assert_eq!(
+        (run_native(&[(inspect_ref, &f_ref), (inspect_ref_ref, &f_ref_ref), (MAIN, &main)]) as u32),
+        1705
+    );
     let _ = (f_ref, f_ref_ref, main);
 }

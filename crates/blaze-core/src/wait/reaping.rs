@@ -16,8 +16,8 @@
 
 use core::time::Duration;
 
-use super::{CallError, Clock, Deadline, WaitError, Waited, parking::Still};
 use super::children::{Child, Life, NoChild};
+use super::{CallError, Clock, Deadline, WaitError, Waited, parking::Still};
 
 /// The kernel's children.
 pub(crate) trait Children {
@@ -102,7 +102,12 @@ fn no_child(pid: i32) -> CallError {
 impl Script {
     /// The wait looks, after the child exited: told it exited, and (without `keep`) reaping
     /// it, as a call made after the event is ready.
-    fn looked(&mut self, what: &'static str, pid: i32, keep: bool) -> Result<Waited<()>, WaitError> {
+    fn looked(
+        &mut self,
+        what: &'static str,
+        pid: i32,
+        keep: bool,
+    ) -> Result<Waited<()>, WaitError> {
         match self.child.waited(keep) {
             Ok(_) => Ok(Waited::Ready(())),
             Err(NoChild) => Err(WaitError::call(what, no_child(pid))),
@@ -265,7 +270,8 @@ mod theorems {
     use blaze_sim::{Broke, Config, check};
 
     use super::{
-        Deadline, Duration, Life, ReapPlant, WaitError, Waited, a_reaped_child_is_reported, reaps, run,
+        Deadline, Duration, Life, ReapPlant, WaitError, Waited, a_reaped_child_is_reported, reaps,
+        run,
     };
 
     /// The theorem's function holds where it is run, on drawn lives, exits, choices and
@@ -285,11 +291,14 @@ mod theorems {
         check(config, |tape| {
             let running = tape.coin("it runs at the first look");
             let exited = tape.int_in(0..=255i32, "its status");
-            let between = tape.option("it exits before the wait", |tape| tape.int_in(0..=255i32, "status"));
-            let during = tape.option("it exits during the wait", |tape| tape.int_in(0..=255i32, "status"));
+            let between =
+                tape.option("it exits before the wait", |tape| tape.int_in(0..=255i32, "status"));
+            let during =
+                tape.option("it exits during the wait", |tape| tape.int_in(0..=255i32, "status"));
             let told = tape.coin("the kernel tells the exit");
-            let deadline =
-                tape.option("a deadline", |tape| Duration::from_nanos(tape.int_in(0..=1_000u64, "deadline")));
+            let deadline = tape.option("a deadline", |tape| {
+                Duration::from_nanos(tape.int_in(0..=1_000u64, "deadline"))
+            });
             tape.note(format_args!(
                 "running {running} exited {exited} between {between:?} during {during:?} told {told} deadline {deadline:?}"
             ));
@@ -302,7 +311,9 @@ mod theorems {
                 run(ReapPlant::None, life, between, during, told, deadline.map(Deadline::at));
             match (script.stopped, &reaped, script.child.life) {
                 (true, _, _) => tape.reached("a run that stopped"),
-                (false, Ok(Waited::Ready(_)), _) if !running => tape.reached("reaped at the first look"),
+                (false, Ok(Waited::Ready(_)), _) if !running => {
+                    tape.reached("reaped at the first look")
+                }
                 (false, Ok(Waited::Ready(_)), _) => tape.reached("reaped after the wait"),
                 (false, Ok(Waited::Deadline), Life::Running) => {
                     tape.reached("ended at its deadline with the child running");

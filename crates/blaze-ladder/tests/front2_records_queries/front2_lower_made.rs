@@ -18,7 +18,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_items.rs
 //! does. NOT RUN by the writer (a write-only lane).
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -44,10 +43,18 @@ const EDITION: &str = "2024";
 fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String, String)> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -59,18 +66,35 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String, String)> {
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
-            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         // Today's path, over a store with nothing made: the face this test is about.
         let mut bare = Store::new(front.index.lang("sized"), front.frame);
         let plain = match lower_fn(&names, prepared, &mut front.keys, &mut bare, k) {
-            Err(BodyError::Generics { why: Why::Need(_) | Why::NeedConst(..), .. }) => "generics need".to_string(),
-            Err(BodyError::Head { error, .. }) if error.need_const().is_some() => "generics need".to_string(),
+            Err(BodyError::Generics { why: Why::Need(_) | Why::NeedConst(..), .. }) => {
+                "generics need".to_string()
+            }
+            Err(BodyError::Head { error, .. }) if error.need_const().is_some() => {
+                "generics need".to_string()
+            }
             Err(e) => format!("not lowered: {e}"),
             Ok(_) => "lowered".to_string(),
         };
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let made = match lower_made(&mut records, prepared, LowerTarget::Free(k)) {
             Err(e) => format!("not lowered: {e}"),
             Ok(body) => {
@@ -80,7 +104,11 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String, String)> {
                 match check_body(&mut records, &body, &scope) {
                     Ok(done) if done.diags.is_empty() => "clean".to_string(),
                     Ok(done) => {
-                        let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                        let d: Vec<String> = done
+                            .diags
+                            .iter()
+                            .map(|d| format!("{} at {:?}", d.code.code(), d.at))
+                            .collect();
                         format!("diags {d:?}")
                     }
                     // The program's own errors: an outcome of the check, not a gap.
@@ -95,7 +123,10 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String, String)> {
 }
 
 fn lines(what: &str, got: &[(String, String, String)]) -> String {
-    let ls: Vec<String> = got.iter().map(|(n, p, m)| format!("{what}: {n}: plain lower_fn: {p}; lower_made: {m}")).collect();
+    let ls: Vec<String> = got
+        .iter()
+        .map(|(n, p, m)| format!("{what}: {n}: plain lower_fn: {p}; lower_made: {m}"))
+        .collect();
     for l in &ls {
         println!("{l}");
     }
@@ -116,7 +147,10 @@ fn main() {}
     let got = check_fns(TEXT, &["f"]);
     let shown = lines("unmade trait head", &got);
     assert_eq!(got.len(), 1, "{shown}");
-    assert_eq!(got[0].1, "generics need", "the control: plain `lower_fn` must stop on the generics' need of `N`\n{shown}");
+    assert_eq!(
+        got[0].1, "generics need",
+        "the control: plain `lower_fn` must stop on the generics' need of `N`\n{shown}"
+    );
     assert_eq!(got[0].2, "clean", "`f` must lower through `lower_made` and check clean\n{shown}");
 }
 
@@ -137,5 +171,8 @@ fn main() {}
     let shown = lines("binding kept", &got);
     assert_eq!(got.len(), 2, "{shown}");
     assert_eq!(got[0].2, "clean", "`one` must check clean\n{shown}");
-    assert!(got[1].2.starts_with("diags "), "`wide` must be an error of the program, not clean and not a refusal\n{shown}");
+    assert!(
+        got[1].2.starts_with("diags "),
+        "`wide` must be an error of the program, not clean and not a refusal\n{shown}"
+    );
 }

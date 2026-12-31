@@ -8,9 +8,7 @@ use std::collections::HashSet;
 use blaze_sim::Tape;
 
 use crate::Slot;
-use crate::telemetry::{
-    EnterOutcome, SHADOW_DEPTH, ShadowError, ShadowPlant, ShadowStack, SpanId,
-};
+use crate::telemetry::{EnterOutcome, SHADOW_DEPTH, ShadowError, ShadowPlant, ShadowStack, SpanId};
 
 #[derive(Clone, Copy, Debug)]
 struct ModelFrame {
@@ -43,7 +41,11 @@ fn draw_op(tape: &Tape) -> Op {
     let slot = u32::try_from(tape.int_in(0i32..=15, "slot")).expect("bounded draw");
     let dt = u64::try_from(tape.int_in(0i32..=50, "dt")).expect("bounded draw");
     match tape.int_in(0..=9, "op") {
-        0..=3 => Op::Call { slot, delta: u64::try_from(tape.int_in(1i32..=4, "frame")).expect("bounded draw") * 16, dt },
+        0..=3 => Op::Call {
+            slot,
+            delta: u64::try_from(tape.int_in(1i32..=4, "frame")).expect("bounded draw") * 16,
+            dt,
+        },
         4 | 5 => Op::TailCall { slot, dt },
         6 | 7 => Op::Return { dt },
         8 => Op::Unwind { drop_frames: tape.int_in(1..=4, "drop"), dt },
@@ -69,17 +71,22 @@ fn simulate(ops: &[Op], plant: ShadowPlant) -> Result<(), String> {
                 let mut unwound = Vec::new();
                 let outcome = stack.enter(Slot(slot), real_lr, sp, ts, |u| unwound.push(u));
                 if !unwound.is_empty() {
-                    return Err(format!("step {step}: Call at lower sp unexpectedly unwound {unwound:?}"));
+                    return Err(format!(
+                        "step {step}: Call at lower sp unexpectedly unwound {unwound:?}"
+                    ));
                 }
                 let hooked_depth = model.iter().filter(|f| f.hooked).count();
-                let expected_parent = model.iter().rev().find(|f| f.hooked).map_or(SpanId::NONE, |f| f.span);
+                let expected_parent =
+                    model.iter().rev().find(|f| f.hooked).map_or(SpanId::NONE, |f| f.span);
                 match outcome {
                     EnterOutcome::Hooked { span, parent } => {
                         if hooked_depth >= SHADOW_DEPTH {
                             return Err(format!("step {step}: accepted Hooked past SHADOW_DEPTH"));
                         }
                         if parent != expected_parent {
-                            return Err(format!("step {step}: parent {parent:?} != expected {expected_parent:?}"));
+                            return Err(format!(
+                                "step {step}: parent {parent:?} != expected {expected_parent:?}"
+                            ));
                         }
                         if !seen_spans.insert(span) {
                             return Err(format!("step {step}: duplicate SpanId {span:?}"));
@@ -96,7 +103,9 @@ fn simulate(ops: &[Op], plant: ShadowPlant) -> Result<(), String> {
                     }
                     EnterOutcome::Overflow => {
                         if hooked_depth < SHADOW_DEPTH {
-                            return Err(format!("step {step}: overflowed early at depth {hooked_depth}"));
+                            return Err(format!(
+                                "step {step}: overflowed early at depth {hooked_depth}"
+                            ));
                         }
                         model.push(ModelFrame {
                             slot: Slot(slot),
@@ -118,17 +127,24 @@ fn simulate(ops: &[Op], plant: ShadowPlant) -> Result<(), String> {
                 let mut unwound = Vec::new();
                 let outcome = stack.enter(Slot(slot), real_lr, sp, ts, |u| unwound.push(u));
                 if !unwound.is_empty() {
-                    return Err(format!("step {step}: TailCall at equal sp {sp:#x} wrongly unwound {unwound:?}"));
+                    return Err(format!(
+                        "step {step}: TailCall at equal sp {sp:#x} wrongly unwound {unwound:?}"
+                    ));
                 }
                 let hooked_depth = model.iter().filter(|f| f.hooked).count();
-                let expected_parent = model.iter().rev().find(|f| f.hooked).map_or(SpanId::NONE, |f| f.span);
+                let expected_parent =
+                    model.iter().rev().find(|f| f.hooked).map_or(SpanId::NONE, |f| f.span);
                 match outcome {
                     EnterOutcome::Hooked { span, parent } => {
                         if hooked_depth >= SHADOW_DEPTH {
-                            return Err(format!("step {step}: TailCall accepted past SHADOW_DEPTH"));
+                            return Err(format!(
+                                "step {step}: TailCall accepted past SHADOW_DEPTH"
+                            ));
                         }
                         if parent != expected_parent {
-                            return Err(format!("step {step}: TailCall parent {parent:?} != {expected_parent:?}"));
+                            return Err(format!(
+                                "step {step}: TailCall parent {parent:?} != {expected_parent:?}"
+                            ));
                         }
                         if !seen_spans.insert(span) {
                             return Err(format!("step {step}: duplicate SpanId {span:?}"));
@@ -145,7 +161,9 @@ fn simulate(ops: &[Op], plant: ShadowPlant) -> Result<(), String> {
                     }
                     EnterOutcome::Overflow => {
                         if hooked_depth < SHADOW_DEPTH {
-                            return Err(format!("step {step}: TailCall overflowed early at {hooked_depth}"));
+                            return Err(format!(
+                                "step {step}: TailCall overflowed early at {hooked_depth}"
+                            ));
                         }
                         model.push(ModelFrame {
                             slot: Slot(slot),
@@ -163,7 +181,10 @@ fn simulate(ops: &[Op], plant: ShadowPlant) -> Result<(), String> {
                 ts += dt;
                 let Some(top) = model.pop() else {
                     if stack.depth() != 0 {
-                        return Err(format!("step {step}: model empty but stack depth {}", stack.depth()));
+                        return Err(format!(
+                            "step {step}: model empty but stack depth {}",
+                            stack.depth()
+                        ));
                     }
                     continue;
                 };
@@ -175,11 +196,19 @@ fn simulate(ops: &[Op], plant: ShadowPlant) -> Result<(), String> {
                     if !unwound.is_empty() {
                         return Err(format!("step {step}: normal Return unwound {unwound:?}"));
                     }
-                    if left.real_lr != top.real_lr || left.slot != top.slot || left.span != top.span || left.parent != top.parent {
+                    if left.real_lr != top.real_lr
+                        || left.slot != top.slot
+                        || left.span != top.span
+                        || left.parent != top.parent
+                    {
                         return Err(format!("step {step}: left {left:?} != model {top:?}"));
                     }
                     if left.duration_ns != ts - top.start_ns {
-                        return Err(format!("step {step}: duration {} != {}", left.duration_ns, ts - top.start_ns));
+                        return Err(format!(
+                            "step {step}: duration {} != {}",
+                            left.duration_ns,
+                            ts - top.start_ns
+                        ));
                     }
                 }
                 sp = model.last().map_or(0x0001_0000_0000, |f| f.caller_sp);
@@ -193,7 +222,10 @@ fn simulate(ops: &[Op], plant: ShadowPlant) -> Result<(), String> {
                 // drop `drop_frames` plus any tail-call siblings sharing the last dropped sp so
                 // the catch site's sp is strictly above the unwound frames.
                 let mut keep = model.len().saturating_sub(drop_frames);
-                while keep > 0 && keep < model.len() && model[keep - 1].caller_sp == model[keep].caller_sp {
+                while keep > 0
+                    && keep < model.len()
+                    && model[keep - 1].caller_sp == model[keep].caller_sp
+                {
                     keep -= 1;
                 }
                 let catch_sp = if keep == 0 { 0x0001_0000_0000 } else { model[keep - 1].caller_sp };
@@ -211,7 +243,9 @@ fn simulate(ops: &[Op], plant: ShadowPlant) -> Result<(), String> {
                             .leave(top.caller_sp, ts, |u| got_unwound.push(u))
                             .map_err(|e| format!("step {step}: leave after unwind failed: {e}"))?;
                         if left.real_lr != top.real_lr || left.span != top.span {
-                            return Err(format!("step {step}: post-unwind leave {left:?} != {top:?}"));
+                            return Err(format!(
+                                "step {step}: post-unwind leave {left:?} != {top:?}"
+                            ));
                         }
                     }
                     // An overflow frame kept its real return address. Returning from it
@@ -239,9 +273,14 @@ fn simulate(ops: &[Op], plant: ShadowPlant) -> Result<(), String> {
                 ts += dt;
                 let mut got = Vec::new();
                 stack.unwind_all(ts, |u| got.push(u));
-                let expected: Vec<ModelFrame> = model.drain(..).rev().filter(|f| f.hooked).collect();
+                let expected: Vec<ModelFrame> =
+                    model.drain(..).rev().filter(|f| f.hooked).collect();
                 if got.len() != expected.len() {
-                    return Err(format!("step {step}: unwind_all got {}, expected {}", got.len(), expected.len()));
+                    return Err(format!(
+                        "step {step}: unwind_all got {}, expected {}",
+                        got.len(),
+                        expected.len()
+                    ));
                 }
                 for (g, e) in got.iter().zip(expected.iter()) {
                     if g.real_lr != e.real_lr || g.span != e.span {
@@ -306,10 +345,7 @@ fn the_oracle_catches_heal_on_equal_sp_breaking_tail_calls() {
 
 #[test]
 fn the_oracle_catches_reused_span_ids() {
-    let ops = [
-        Op::Call { slot: 1, delta: 16, dt: 1 },
-        Op::Call { slot: 2, delta: 16, dt: 1 },
-    ];
+    let ops = [Op::Call { slot: 1, delta: 16, dt: 1 }, Op::Call { slot: 2, delta: 16, dt: 1 }];
     assert_eq!(simulate(&ops, ShadowPlant::None), Ok(()));
     assert!(simulate(&ops, ShadowPlant::ReuseSpanId).is_err());
 }
@@ -317,8 +353,5 @@ fn the_oracle_catches_reused_span_ids() {
 #[test]
 fn leaving_an_empty_shadow_stack_is_a_typed_error() {
     let mut stack = ShadowStack::new();
-    assert_eq!(
-        stack.leave(0x1000, 10, |_| {}),
-        Err(ShadowError::Empty { current_sp: 0x1000 })
-    );
+    assert_eq!(stack.leave(0x1000, 10, |_| {}), Err(ShadowError::Empty { current_sp: 0x1000 }));
 }

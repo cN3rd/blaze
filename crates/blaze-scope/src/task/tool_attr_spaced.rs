@@ -39,14 +39,26 @@ fn attrs_of<'t>(contents: &[&'t str]) -> Attrs<'t> {
 fn tool_attribute_in_an_expansion_is_inert() {
     // As alloy-sol-macro's tokens print in an expansion's text.
     let spaced = attrs_of(&["rustfmt :: skip", "allow (clippy :: all)"]);
-    assert_eq!(spaced.attr_macro, None, "the spaced tool attribute became an attribute macro: {:?}", spaced.attr_macro);
+    assert_eq!(
+        spaced.attr_macro, None,
+        "the spaced tool attribute became an attribute macro: {:?}",
+        spaced.attr_macro
+    );
     // As a file writes it.
     let tight = attrs_of(&["rustfmt::skip"]);
-    assert_eq!(tight.attr_macro, None, "the tool attribute as a file writes it: {:?}", tight.attr_macro);
+    assert_eq!(
+        tight.attr_macro, None,
+        "the tool attribute as a file writes it: {:?}",
+        tight.attr_macro
+    );
     // An attribute macro of a path no tool owns stays one, spaced or not (the fix trims, it
     // does not take every two-segment path as a tool's).
     let spaced_macro = attrs_of(&["serde_with :: serde_as"]);
-    assert_eq!(spaced_macro.attr_macro, Some("serde_with :: serde_as"), "a spaced attribute macro is still one");
+    assert_eq!(
+        spaced_macro.attr_macro,
+        Some("serde_with :: serde_as"),
+        "a spaced attribute macro is still one"
+    );
     let tight_macro = attrs_of(&["tokio::main"]);
     assert_eq!(tight_macro.attr_macro, Some("tokio::main"), "an attribute macro is still one");
 }

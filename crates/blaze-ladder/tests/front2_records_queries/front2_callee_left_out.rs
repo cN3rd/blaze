@@ -35,7 +35,6 @@
 //!
 //! It needs no toolchain: the program is `#![no_core]` (as tests/front2_survey.rs).
 
-
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::Front2Program;
 use blaze_ladder::program_texts::ProgramTexts;
@@ -111,26 +110,46 @@ fn is_fn(f: &str, name: &str) -> bool {
 fn survey_rows() -> (String, Vec<(String, String)>) {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
-    let left: Vec<(String, String)> = left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out)
+        .unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
+    let left: Vec<(String, String)> =
+        left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     println!("LEFT OUT: {left:?}");
     // The one left-out fn is the provided `m`, with the check's cause.
     let of_m: Vec<&(String, String)> = left.iter().filter(|(f, _)| is_fn(f, "m")).collect();
-    assert_eq!(of_m.len(), 1, "front2 leaves out the provided `m` (its body is a `bool` where an `i32` is declared): {left:?}");
+    assert_eq!(
+        of_m.len(),
+        1,
+        "front2 leaves out the provided `m` (its body is a `bool` where an `i32` is declared): {left:?}"
+    );
     let cause = of_m[0].1.clone();
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
-    let rows: Vec<(String, String)> = refused.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On)
+        .unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
+    let rows: Vec<(String, String)> =
+        refused.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     let shown: Vec<String> = rows.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    println!("BUILDS: {} of {} instances ({} refused: {})", counts.built, counts.tried, rows.len(), shown.join("; "));
+    println!(
+        "BUILDS: {} of {} instances ({} refused: {})",
+        counts.built,
+        counts.tried,
+        rows.len(),
+        shown.join("; ")
+    );
     (cause, rows)
 }
 
@@ -138,7 +157,9 @@ fn survey_rows() -> (String, Vec<(String, String)>) {
 /// characters: the cause's first 40 are inside it).
 fn naming<'r>(rows: &'r [(String, String)], cause: &str) -> Vec<&'r (String, String)> {
     let head: String = cause.chars().take(40).collect();
-    rows.iter().filter(|(_, class)| class.contains("left out: ") && class.contains(&*head)).collect()
+    rows.iter()
+        .filter(|(_, class)| class.contains("left out: ") && class.contains(&*head))
+        .collect()
 }
 
 /// `main`, whose `dyn Tr` vtable names the left-out `m`, is refused with ONE row that starts
@@ -158,11 +179,21 @@ fn a_left_out_callee_prints_its_cause() {
     let of_main: Vec<&(String, String)> = rows.iter().filter(|(f, _)| is_fn(f, "main")).collect();
     assert_eq!(of_main.len(), 1, "one row for `main`, whose vtable names `m`: {rows:?}");
     assert!(of_main[0].1.starts_with("left out: "), "`main`'s row starts \"left out:\": {rows:?}");
-    assert_eq!(naming(&rows, &cause).iter().filter(|(f, _)| is_fn(f, "main")).count(), 1, "`main`'s row names `m`'s cause ({cause}): {rows:?}");
-    assert!(rows.first().is_some_and(|(f, _)| is_fn(f, "main")), "the entry's row is filed first (walk order): {rows:?}");
+    assert_eq!(
+        naming(&rows, &cause).iter().filter(|(f, _)| is_fn(f, "main")).count(),
+        1,
+        "`main`'s row names `m`'s cause ({cause}): {rows:?}"
+    );
+    assert!(
+        rows.first().is_some_and(|(f, _)| is_fn(f, "main")),
+        "the entry's row is filed first (walk order): {rows:?}"
+    );
     let named = naming(&rows, &cause);
     for (k, (f, _)) in named.iter().enumerate() {
-        assert!(!named[..k].iter().any(|(g, _)| g == f), "`{f}` has two rows naming `m`'s cause (one row per refused fn): {rows:?}");
+        assert!(
+            !named[..k].iter().any(|(g, _)| g == f),
+            "`{f}` has two rows naming `m`'s cause (one row per refused fn): {rows:?}"
+        );
     }
 }
 
@@ -182,5 +213,9 @@ fn a_dynamic_call_needs_no_body_of_the_method() {
         !rows.iter().any(|(f, _)| is_fn(f, "call")),
         "`call` dispatches `m` through the vtable and needs no body of it; a row for `call` is `t.m()` built as a direct call (blaze-build walk.rs `dyn_slot` gave `None`): {rows:?}"
     );
-    assert_eq!(naming(&rows, &cause).len(), 1, "only `main`'s row names `m`'s cause ({cause}): {rows:?}");
+    assert_eq!(
+        naming(&rows, &cause).len(),
+        1,
+        "only `main`'s row names `m`'s cause ({cause}): {rows:?}"
+    );
 }

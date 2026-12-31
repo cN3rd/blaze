@@ -10,7 +10,6 @@
 
 // #![deny(blaze::sans_io_core)]
 
-
 use std::vec::Vec as CapVec;
 
 use std::alloc::Global;
@@ -116,7 +115,9 @@ impl PlaceName {
     /// The name, in a const too (blaze-cli joins it to the store's root at compile time).
     /// Non-UTF-8 form letters yield a sentinel rejected by `parse`.
     pub const fn as_str(&self) -> &str {
-        let Ok(name) = core::str::from_utf8(self.bytes.split_at(self.len as usize).0) else { return "invalid" };
+        let Ok(name) = core::str::from_utf8(self.bytes.split_at(self.len as usize).0) else {
+            return "invalid";
+        };
         name
     }
 
@@ -136,7 +137,10 @@ impl PlaceName {
                 return None;
             }
             // A number past u32 is no store's folder: checked in u32 as it is read, no Result.
-            slot.1 = after.get(..digits)?.iter().try_fold(0u32, |n, d| n.checked_mul(10)?.checked_add(u32::from(d - b'0')))?;
+            slot.1 = after
+                .get(..digits)?
+                .iter()
+                .try_fold(0u32, |n, d| n.checked_mul(10)?.checked_add(u32::from(d - b'0')))?;
             rest = after.get(digits..)?;
         }
         rest.is_empty().then_some(out)
@@ -247,7 +251,9 @@ pub(crate) enum SlotRead {
     /// Not this layout's: another store's file.
     Foreign,
     /// This layout's, whole, of another format.
-    Format { found: u32 },
+    Format {
+        found: u32,
+    },
     Slot(Slot),
 }
 
@@ -269,8 +275,13 @@ impl Slot {
     /// The slot as a store of `format` wrote it: for the test of the previous layout.
     pub(crate) fn encode_as(&self, format: u32) -> [u8; SLOT] {
         let mut out = wire::<SLOT>(&[
-            &HEAD_MAGIC, &format.to_le_bytes(), &self.generation.to_le_bytes(), &self.log.to_le_bytes(),
-            &self.manifest_at.to_le_bytes(), &self.manifest_len.to_le_bytes(), &self.manifest_crc.to_le_bytes(),
+            &HEAD_MAGIC,
+            &format.to_le_bytes(),
+            &self.generation.to_le_bytes(),
+            &self.log.to_le_bytes(),
+            &self.manifest_at.to_le_bytes(),
+            &self.manifest_len.to_le_bytes(),
+            &self.manifest_crc.to_le_bytes(),
         ]);
         let (body, checksum) = out.split_at_mut(SLOT - 4);
         checksum.copy_from_slice(&crc32c::crc32c(body).to_le_bytes());
@@ -285,7 +296,9 @@ impl Slot {
         if bytes.iter().all(|it| *it == 0) {
             return SlotRead::Blank;
         }
-        if !bytes.starts_with(&HEAD_MAGIC) || crc32c::crc32c(bytes.split_at(60).0) != u32_at(bytes, 60) {
+        if !bytes.starts_with(&HEAD_MAGIC)
+            || crc32c::crc32c(bytes.split_at(60).0) != u32_at(bytes, 60)
+        {
             return SlotRead::Torn;
         }
         let found = u32_at(bytes, 4);
@@ -306,8 +319,12 @@ impl Slot {
     }
 
     fn valid_range(self) -> bool {
-        self.generation != 0 && self.manifest_at % ALIGN == 0 && self.manifest_len != 0
-            && self.manifest_at.checked_add(u64::from(self.manifest_len))
+        self.generation != 0
+            && self.manifest_at % ALIGN == 0
+            && self.manifest_len != 0
+            && self
+                .manifest_at
+                .checked_add(u64::from(self.manifest_len))
                 .is_some_and(|end| end <= u64::MAX - (ALIGN - 1))
     }
 
@@ -348,7 +365,8 @@ pub(crate) const HEAD_FOREIGN: &str = "another magic than a plain slot's where a
 /// A whole slot holding a generation of the other slot's parity. `at` is the slot's offset.
 pub(crate) const HEAD_PARITY: &str = "a slot holding a generation that belongs in the other slot";
 /// Shorter than this process made it and synced it: cut outside blaze. `at` is its length.
-pub(crate) const HEAD_CUT: &str = "shorter than this process made it and synced it: cut outside blaze";
+pub(crate) const HEAD_CUT: &str =
+    "shorter than this process made it and synced it: cut outside blaze";
 /// What [`StoreError::Format`] says of a head slot of another format.
 pub(crate) const HEAD_SLOT: &str = "a plain store's head slot";
 
@@ -389,12 +407,18 @@ pub(crate) fn read_head(bytes: &[u8]) -> HeadRead {
             SlotRead::Blank => {}
             SlotRead::Torn => torn = Some(at),
             SlotRead::Foreign => {
-                return HeadRead::Refused(StoreError::Head { what: HEAD_FOREIGN, at: (offset as u64) });
+                return HeadRead::Refused(StoreError::Head {
+                    what: HEAD_FOREIGN,
+                    at: (offset as u64),
+                });
             }
             SlotRead::Format { found } => return HeadRead::Version { slot: at, found },
             SlotRead::Slot(slot) => {
                 if slot.generation % 2 != (at as u64) {
-                    return HeadRead::Refused(StoreError::Head { what: HEAD_PARITY, at: (offset as u64) });
+                    return HeadRead::Refused(StoreError::Head {
+                        what: HEAD_PARITY,
+                        at: (offset as u64),
+                    });
                 }
                 *dst = Some(slot);
             }
@@ -435,11 +459,7 @@ pub enum Temperature {
 
 impl Temperature {
     pub(crate) fn for_namespace(namespace: Namespace) -> Self {
-        if namespace == Namespace::LOCAL {
-            Self::Warm
-        } else {
-            Self::Cold
-        }
+        if namespace == Namespace::LOCAL { Self::Warm } else { Self::Cold }
     }
 
     /// Decode the lifetime class stored in a manifest or wire header.
@@ -530,7 +550,13 @@ pub(crate) fn seal_into<A: core::alloc::Allocator>(
     debug_assert_eq!((out.len() as u64) + 32, len);
     let digest = hash(out.as_slice());
     out.extend_from_slice(&digest.0);
-    Sealed { header, footer: footer(head, digest), described: Described { namespace, count, index_at, digest }, temperature, len }
+    Sealed {
+        header,
+        footer: footer(head, digest),
+        described: Described { namespace, count, index_at, digest },
+        temperature,
+        len,
+    }
 }
 
 /// The payload is either a borrowed producer buffer or a slice of the final
@@ -558,7 +584,11 @@ pub(super) fn seal_one(
     tail.get_mut(..index)?.fill(0);
     let foot = index + ENTRY;
     tail.get_mut(index..foot)?.copy_from_slice(&entry.encode_array());
-    tail.get_mut(foot..foot + 16)?.copy_from_slice(&footer_head(Temperature::for_namespace(namespace), 1, index_at));
+    tail.get_mut(foot..foot + 16)?.copy_from_slice(&footer_head(
+        Temperature::for_namespace(namespace),
+        1,
+        index_at,
+    ));
     let (suffix, digest_bytes) = tail.split_at_mut(foot + 16);
     let mut hash = blaze_ids::Hasher::new(SEGMENT_DIGEST);
     hash.update(head).update(payload).update(suffix);
@@ -766,14 +796,23 @@ pub(crate) fn seal_parts_par<'p, P: Par, A: core::alloc::Allocator + Copy>(
     let foot_at = index_at + (run.len() as u64);
     let digest_len = foot_at + 16;
     if !parallel_hash(digest_len, par) {
-        return seal_parts(namespace, temperature, run, index_at, pieces.iter().map(|(_, bytes)| bytes.as_slice()));
+        return seal_parts(
+            namespace,
+            temperature,
+            run,
+            index_at,
+            pieces.iter().map(|(_, bytes)| bytes.as_slice()),
+        );
     }
 
     let count = u32::try_from(run.len() / ENTRY).unwrap_or(u32::MAX);
     let header = header(namespace);
     let foot = footer_head(temperature, count, index_at);
     let digest = hash_segment_stripes(digest_len, par, alloc, |key, start_chunk, lo, hi| {
-        let mut hasher = BufferedHasher::new(blaze_ids::b3::SubtreeHasher::new_from_context_key(key, start_chunk));
+        let mut hasher = BufferedHasher::new(blaze_ids::b3::SubtreeHasher::new_from_context_key(
+            key,
+            start_chunk,
+        ));
         let mut feed = |at: u64, bytes: &[u8]| {
             let from = lo.max(at);
             let to = hi.min(at + (bytes.len() as u64));
@@ -862,13 +901,22 @@ pub(crate) fn seal_entries_par<'p, P: Par, A: core::alloc::Allocator + Copy>(
     let digest_len = foot_at.saturating_add(16);
 
     if !parallel_hash(digest_len, par) || entries.first().is_some_and(|e| e.at != header_u64) {
-        return seal_entries(namespace, temperature, entries, index_at, (0..entries.len()).map(&payload_at));
+        return seal_entries(
+            namespace,
+            temperature,
+            entries,
+            index_at,
+            (0..entries.len()).map(&payload_at),
+        );
     }
 
     let header = header(namespace);
     let foot = footer_head(temperature, count, index_at);
     let digest = hash_segment_stripes(digest_len, par, alloc, |key, start_chunk, lo, hi| {
-        let mut hasher = BufferedHasher::new(blaze_ids::b3::SubtreeHasher::new_from_context_key(key, start_chunk));
+        let mut hasher = BufferedHasher::new(blaze_ids::b3::SubtreeHasher::new_from_context_key(
+            key,
+            start_chunk,
+        ));
         let mut pos = lo;
 
         // 1. Header [0 .. HEADER)
@@ -896,8 +944,11 @@ pub(crate) fn seal_entries_par<'p, P: Par, A: core::alloc::Allocator + Copy>(
                 let pad_end = data_end.saturating_add(u64::from(pad_len));
                 if pos < data_end {
                     // fits: both are at most `data_end - entry_start`, the usize `bytes.len()`.
-                    let slice_lo = usize::try_from(pos.saturating_sub(entry_start)).expect("integer must fit");
-                    let slice_hi = usize::try_from(pay_hi.min(data_end).saturating_sub(entry_start)).expect("integer must fit");
+                    let slice_lo =
+                        usize::try_from(pos.saturating_sub(entry_start)).expect("integer must fit");
+                    let slice_hi =
+                        usize::try_from(pay_hi.min(data_end).saturating_sub(entry_start))
+                            .expect("integer must fit");
                     if let Some(slice) = bytes.get(slice_lo..slice_hi) {
                         hasher.update(slice);
                         pos = pos.saturating_add(slice.len() as u64);
@@ -905,7 +956,8 @@ pub(crate) fn seal_entries_par<'p, P: Par, A: core::alloc::Allocator + Copy>(
                 }
                 if pos < pay_hi && pos < pad_end {
                     // fits: `pos` is past the payload here, so this is at most the entry's u8 pad.
-                    let pad_take = usize::try_from(pay_hi.min(pad_end).saturating_sub(pos)).expect("integer must fit");
+                    let pad_take = usize::try_from(pay_hi.min(pad_end).saturating_sub(pos))
+                        .expect("integer must fit");
                     if let Some(z) = ZEROS.get(..pad_take) {
                         hasher.update(z);
                         pos = pos.saturating_add(z.len() as u64);
@@ -928,7 +980,9 @@ pub(crate) fn seal_entries_par<'p, P: Par, A: core::alloc::Allocator + Copy>(
                 };
                 let encoded = entry.encode_array();
                 // fits: within one stripe, at most MAX_STRIPE_CHUNKS * CHUNK_LEN (4 MiB).
-                let take = usize::try_from(idx_hi.saturating_sub(pos)).expect("integer must fit").min(ENTRY.saturating_sub(in_entry));
+                let take = usize::try_from(idx_hi.saturating_sub(pos))
+                    .expect("integer must fit")
+                    .min(ENTRY.saturating_sub(in_entry));
                 if let Some(slice) = encoded.get(in_entry..in_entry.saturating_add(take)) {
                     hasher.update(slice);
                     pos = pos.saturating_add(slice.len() as u64);
@@ -942,7 +996,8 @@ pub(crate) fn seal_entries_par<'p, P: Par, A: core::alloc::Allocator + Copy>(
         if pos < hi && pos < digest_len {
             // fits: both are at most the footer head's 16 bytes.
             let foot_lo = usize::try_from(pos.saturating_sub(foot_at)).expect("integer must fit");
-            let foot_hi = usize::try_from(hi.min(digest_len).saturating_sub(foot_at)).expect("integer must fit");
+            let foot_hi = usize::try_from(hi.min(digest_len).saturating_sub(foot_at))
+                .expect("integer must fit");
             if let Some(slice) = foot.get(foot_lo..foot_hi) {
                 hasher.update(slice);
             }
@@ -953,7 +1008,13 @@ pub(crate) fn seal_entries_par<'p, P: Par, A: core::alloc::Allocator + Copy>(
 
     let footer = footer(foot, digest);
     let len = foot_at.saturating_add(footer_u64);
-    Sealed { header, footer, described: Described { namespace, count, index_at, digest }, temperature, len }
+    Sealed {
+        header,
+        footer,
+        described: Described { namespace, count, index_at, digest },
+        temperature,
+        len,
+    }
 }
 
 /// A whole segment of `namespace` holding `records` (each its key and tag, and its payload):
@@ -1001,7 +1062,9 @@ pub fn seal_segment<A: core::alloc::Allocator + Clone>(
                 });
             };
             let end = at.checked_add(u64::from(len)).ok_or_else(|| too_large(u64::MAX))?;
-            at = crate::ceil_ratio_u64(end, ALIGN).checked_mul(ALIGN).ok_or_else(|| too_large(u64::MAX))?;
+            at = crate::ceil_ratio_u64(end, ALIGN)
+                .checked_mul(ALIGN)
+                .ok_or_else(|| too_large(u64::MAX))?;
             let total = at.checked_add(tail).ok_or_else(|| too_large(u64::MAX))?;
             if total > SEGMENT_MOST {
                 return Err(too_large(total));
@@ -1009,7 +1072,8 @@ pub fn seal_segment<A: core::alloc::Allocator + Clone>(
         }
         let index_at = at;
         let total_len = index_at.checked_add(tail).ok_or_else(|| too_large(u64::MAX))?;
-        shape(total_len, index_at, count, SEGMENT_MOST).map_err(|why| StoreError::Shape { namespace, why })?;
+        shape(total_len, index_at, count, SEGMENT_MOST)
+            .map_err(|why| StoreError::Shape { namespace, why })?;
         if isize::try_from(total_len).is_err() {
             return Err(too_large(total_len));
         }
@@ -1023,12 +1087,18 @@ pub fn seal_segment<A: core::alloc::Allocator + Clone>(
             |bytes| {
                 for &&(record, payload) in laid.iter() {
                     entries.push(Entry {
-                        key: record.key, tag: record.tag, at: (bytes.len() as u64),
-                        len: u32::try_from(payload.len()).expect("integer must fit"), crc: record_crc(&record.key, record.tag, payload),
+                        key: record.key,
+                        tag: record.tag,
+                        at: (bytes.len() as u64),
+                        len: u32::try_from(payload.len()).expect("integer must fit"),
+                        crc: record_crc(&record.key, record.tag, payload),
                     });
                     bytes.extend_from_slice(payload);
                     // fits: the aligned end lies within the reserved segment.
-                    bytes.resize(usize::try_from(aligned(bytes.len() as u64)).expect("integer must fit"), 0);
+                    bytes.resize(
+                        usize::try_from(aligned(bytes.len() as u64)).expect("integer must fit"),
+                        0,
+                    );
                 }
                 debug_assert_eq!(bytes.len() as u64, index_at);
                 debug_assert!(entries.windows(2).all(|w| matches!(w, [a, b] if a.key < b.key)));
@@ -1097,7 +1167,11 @@ pub fn check_segment_par<P: Par, A: core::alloc::Allocator + Copy>(
         return Err(layout("its header does not start with `BLPS`: not a plain segment", 0));
     }
     if u32_at(bytes, 4) != SEGMENT_FORMAT {
-        return Err(StoreError::Format { what: "a plain store's segment", found: u32_at(bytes, 4), wanted: SEGMENT_FORMAT });
+        return Err(StoreError::Format {
+            what: "a plain store's segment",
+            found: u32_at(bytes, 4),
+            wanted: SEGMENT_FORMAT,
+        });
     }
     let (body, foot) = bytes.split_at(len - FOOTER);
     let count = footer_count(foot)
@@ -1115,7 +1189,10 @@ pub fn check_segment_par<P: Par, A: core::alloc::Allocator + Copy>(
     }
     let prefix = bytes.split_at(len - 32).0;
     if hash_prefix_par(prefix, par, alloc) != claimed.0 {
-        return Err(layout("its bytes are not the ones its digest names: torn, cut short or forged", 0));
+        return Err(layout(
+            "its bytes are not the ones its digest names: torn, cut short or forged",
+            0,
+        ));
     }
 
     // fits: index_at + count * ENTRY + FOOTER was checked equal to len, a usize.
@@ -1153,14 +1230,22 @@ pub(super) fn check_index<P: Par, A: core::alloc::Allocator + Copy>(
             let row =
                 run.get(offset..offset + ENTRY).ok_or_else(|| layout("missing index entry", at))?;
             let entry = Entry::decode(row).map_err(|what| layout(what, at))?;
-            if entry.at < header_len || entry.at % ALIGN != 0 || entry.at.saturating_add(u64::from(entry.len)) > index_at {
+            if entry.at < header_len
+                || entry.at % ALIGN != 0
+                || entry.at.saturating_add(u64::from(entry.len)) > index_at
+            {
                 return Err(layout("an entry places its payload outside the payloads", at));
             }
             if i > 0 {
-                let previous = run.get(offset - ENTRY..offset).ok_or_else(|| layout("missing prior index entry", at))?;
+                let previous = run
+                    .get(offset - ENTRY..offset)
+                    .ok_or_else(|| layout("missing prior index entry", at))?;
                 let prior = Entry::read(previous);
                 if prior.key >= entry.key {
-                    return Err(layout("an entry is not after the one before it: the index is not sorted, each key once", at));
+                    return Err(layout(
+                        "an entry is not after the one before it: the index is not sorted, each key once",
+                        at,
+                    ));
                 }
                 // Include the boundary between parallel stripes. The 40-bit
                 // place in units of ALIGN plus a u32 length fits in u64.
@@ -1196,7 +1281,8 @@ pub(super) fn check_index<P: Par, A: core::alloc::Allocator + Copy>(
                 let entry = Entry::read(row);
                 let first = (entry.at - header_len) / ALIGN;
                 for unit in first..first + crate::ceil_ratio_u64(u64::from(entry.len), ALIGN) {
-                    let word = occupied.get_mut(usize::try_from(unit / 64).expect("integer must fit"))
+                    let word = occupied
+                        .get_mut(usize::try_from(unit / 64).expect("integer must fit"))
                         .ok_or_else(|| layout("payload exceeds overlap bitmap", entry.at))?;
                     let bit = 1u64 << (unit % 64);
                     if *word & bit != 0 {
@@ -1216,7 +1302,10 @@ pub(super) fn check_index<P: Par, A: core::alloc::Allocator + Copy>(
 /// plain segment's of this format or disagree. Untrusted until [`check_segment`] passes on the
 /// whole.
 pub fn describe(head: &[u8], foot: &[u8], len: u64) -> Option<Described> {
-    if head.len() != HEADER || !head.starts_with(&SEGMENT_MAGIC) || u32_at(head, 4) != SEGMENT_FORMAT {
+    if head.len() != HEADER
+        || !head.starts_with(&SEGMENT_MAGIC)
+        || u32_at(head, 4) != SEGMENT_FORMAT
+    {
         return None;
     }
     let count = footer_count(foot)?;
@@ -1358,7 +1447,10 @@ impl RowFields {
             len: seg.len,
             index_at: seg.index_at,
             count: seg.count,
-            flags: u32::from(seg.local) | u32::from(seg.published) << 1 | u32::from(seg.sealed) << 2 | temperature << 8,
+            flags: u32::from(seg.local)
+                | u32::from(seg.published) << 1
+                | u32::from(seg.sealed) << 2
+                | temperature << 8,
             namespace: seg.namespace,
             generation: seg.generation,
             boot: seg.boot,
@@ -1435,9 +1527,15 @@ impl Row {
     fn encode_into<A: core::alloc::Allocator>(&self, out: &mut Vec<u8, A>) {
         let it = self.0;
         let buf = wire::<SEGMENT_ROW>(&[
-            &it.digest.0, &it.len.to_le_bytes(), &it.index_at.to_le_bytes(), &it.count.to_le_bytes(),
-            &it.flags.to_le_bytes(), &it.namespace.0.to_le_bytes(), &it.generation.to_le_bytes(),
-            &it.boot.to_le_bytes(), &it.touched.to_le_bytes(),
+            &it.digest.0,
+            &it.len.to_le_bytes(),
+            &it.index_at.to_le_bytes(),
+            &it.count.to_le_bytes(),
+            &it.flags.to_le_bytes(),
+            &it.namespace.0.to_le_bytes(),
+            &it.generation.to_le_bytes(),
+            &it.boot.to_le_bytes(),
+            &it.touched.to_le_bytes(),
         ]);
         out.extend_from_slice(&buf);
     }
@@ -1473,7 +1571,11 @@ pub(crate) fn find_ranged(
                 let hi_prefix = upper.map_or(u64::MAX, |id| rows::prefix(&id.0));
                 let prefix_span = (hi_prefix - lo_prefix).max(1);
                 // The remaining row count is bounded by the segment's u32 count.
-                lo + rows::interpolated_offset(want.saturating_sub(lo_prefix), prefix_span, u32::try_from(span).unwrap_or(u32::MAX))
+                lo + rows::interpolated_offset(
+                    want.saturating_sub(lo_prefix),
+                    prefix_span,
+                    u32::try_from(span).unwrap_or(u32::MAX),
+                )
             } else {
                 lo + span / 2
             };
@@ -1487,9 +1589,11 @@ pub(crate) fn find_ranged(
             let mut previous = lower;
             for (i, row) in slice.chunks_exact(ENTRY).enumerate() {
                 let current = id_at(row, 0);
-                if previous.is_some_and(|id| id >= current) || upper.is_some_and(|id| id <= current) {
+                if previous.is_some_and(|id| id >= current) || upper.is_some_and(|id| id <= current)
+                {
                     return Err(StoreError::Layout {
-                        segment, what: "ranged index keys are not strictly increasing",
+                        segment,
+                        what: "ranged index keys are not strictly increasing",
                         at: (start + (i as u64)) * (ENTRY as u64),
                     });
                 }
@@ -1509,8 +1613,13 @@ pub(crate) fn find_ranged(
             }
             return match find(slice, key) {
                 Some(i) => {
-                    let entry = Entry::decode(slice.get(i * ENTRY..(i + 1) * ENTRY).ok_or_else(bad_range)?)
-                        .map_err(|what| StoreError::Layout { segment, what, at: (start + (i as u64)) * (ENTRY as u64) })?;
+                    let entry =
+                        Entry::decode(slice.get(i * ENTRY..(i + 1) * ENTRY).ok_or_else(bad_range)?)
+                            .map_err(|what| StoreError::Layout {
+                                segment,
+                                what,
+                                at: (start + (i as u64)) * (ENTRY as u64),
+                            })?;
                     let Ok(position) = u32::try_from(start + (i as u64)) else {
                         return Err(bad_range());
                     };
@@ -1571,7 +1680,8 @@ impl LostMark {
         match mark {
             None => 0,
             Some(mark) => {
-                let records = mark.records.filter(|it| *it <= LostMark::RECORDS_MOST).map_or(0, |it| it + 1);
+                let records =
+                    mark.records.filter(|it| *it <= LostMark::RECORDS_MOST).map_or(0, |it| it + 1);
                 let code: u32 = match mark.kind {
                     LostKind::Orphan => 1,
                     LostKind::NotWhole => 2,
@@ -1777,7 +1887,11 @@ impl Manifest {
             .saturating_add(32usize.saturating_mul(self.root_ghosts.len()))
             .saturating_add(roots_bytes);
         if u32::try_from(exact_cap).is_err() || isize::try_from(exact_cap).is_err() {
-            return Err(StoreError::Manifest { generation: self.generation, what: "manifest exceeds slot length", at: 0 });
+            return Err(StoreError::Manifest {
+                generation: self.generation,
+                what: "manifest exceeds slot length",
+                at: 0,
+            });
         }
         Ok(exact_cap)
     }
@@ -1788,13 +1902,20 @@ impl Manifest {
         let count = |len: usize, at: u64| match u32::try_from(len) {
             Ok(count) => Ok(count.to_le_bytes()),
             Err(_) => Err(StoreError::Manifest {
-                generation: self.generation, what: "manifest row count exceeds u32", at,
+                generation: self.generation,
+                what: "manifest row count exceeds u32",
+                at,
             }),
         };
         let hdr = wire::<MANIFEST_HEADER>(&[
-            &MANIFEST_MAGIC, &FORMAT.to_le_bytes(), &self.generation.to_le_bytes(),
-            &count(self.segments.len(), 16)?, &count(self.retired.len(), 20)?, &count(self.roots.len(), 24)?,
-            &count(self.leases.len(), 28)?, &count(self.root_ghosts.len(), 32)?,
+            &MANIFEST_MAGIC,
+            &FORMAT.to_le_bytes(),
+            &self.generation.to_le_bytes(),
+            &count(self.segments.len(), 16)?,
+            &count(self.retired.len(), 20)?,
+            &count(self.roots.len(), 24)?,
+            &count(self.leases.len(), 28)?,
+            &count(self.root_ghosts.len(), 32)?,
         ]);
         out.extend_from_slice(&hdr);
         for (i, it) in self.segments.iter().enumerate() {
@@ -1806,15 +1927,21 @@ impl Manifest {
         }
         for it in &self.retired {
             let row = wire::<24>(&[
-                &it.id.to_le_bytes(), &u32::from(it.log).to_le_bytes(),
-                &LostMark::encode(it.lost).to_le_bytes(), &it.since_ns.to_le_bytes(),
+                &it.id.to_le_bytes(),
+                &u32::from(it.log).to_le_bytes(),
+                &LostMark::encode(it.lost).to_le_bytes(),
+                &it.since_ns.to_le_bytes(),
             ]);
             out.extend_from_slice(&row);
         }
         for it in &self.leases {
             let row = wire::<LEASE_ROW>(&[
-                &it.holder.to_le_bytes(), &it.since.to_le_bytes(), &it.opened_ns.to_le_bytes(),
-                &it.expires_ns.to_le_bytes(), &it.boot.to_le_bytes(), &it.pid.to_le_bytes(),
+                &it.holder.to_le_bytes(),
+                &it.since.to_le_bytes(),
+                &it.opened_ns.to_le_bytes(),
+                &it.expires_ns.to_le_bytes(),
+                &it.boot.to_le_bytes(),
+                &it.pid.to_le_bytes(),
             ]);
             out.extend_from_slice(&row);
         }
@@ -1824,12 +1951,17 @@ impl Manifest {
         for root in &self.roots {
             let Ok(len) = u16::try_from(root.name.len()) else {
                 return Err(StoreError::Manifest {
-                    generation: self.generation, what: "a root name exceeds its u16 length", at: ((out.len() - start) as u64) + 48,
+                    generation: self.generation,
+                    what: "a root name exceeds its u16 length",
+                    at: ((out.len() - start) as u64) + 48,
                 });
             };
             let head = wire::<51>(&[
-                &root.key.0, &root.generation.to_le_bytes(), &root.expires_ns.to_le_bytes(),
-                &len.to_le_bytes(), &[root.fifo.0],
+                &root.key.0,
+                &root.generation.to_le_bytes(),
+                &root.expires_ns.to_le_bytes(),
+                &len.to_le_bytes(),
+                &[root.fifo.0],
             ]);
             out.extend_from_slice(&head);
             out.extend_from_slice(root.name.as_bytes());
@@ -1853,8 +1985,14 @@ impl Manifest {
                 };
                 if MANIFEST_COMPRESSED_HEADER + compressed.len() < len {
                     out.truncate(start + MANIFEST_PREFIX);
-                    out.split_at_mut(start).1.split_at_mut(4).0.copy_from_slice(&COMPRESSED_MANIFEST_MAGIC);
-                    out.extend_from_slice(&u32::try_from(len).expect("integer must fit").to_le_bytes());
+                    out.split_at_mut(start)
+                        .1
+                        .split_at_mut(4)
+                        .0
+                        .copy_from_slice(&COMPRESSED_MANIFEST_MAGIC);
+                    out.extend_from_slice(
+                        &u32::try_from(len).expect("integer must fit").to_le_bytes(),
+                    );
                     out.extend_from_slice(&compressed);
                 }
             }
@@ -1872,7 +2010,8 @@ impl Manifest {
         let manifest = Self::decode(bytes, most)?;
         if let Some(i) = manifest.retired.iter().position(|r| r.log && r.id == slot.log) {
             return Err(StoreError::Manifest {
-                generation: manifest.generation, what: "the active manifest log is listed as retired",
+                generation: manifest.generation,
+                what: "the active manifest log is listed as retired",
                 at: ((MANIFEST_HEADER + SEGMENT_ROW * manifest.segments.len() + 24 * i) as u64),
             });
         }
@@ -1922,7 +2061,11 @@ impl Manifest {
             return Err(bad("it does not start with `BLPM` or `BLPC`: not a plain manifest", 0));
         }
         if u32_at(bytes, 4) != FORMAT {
-            return Err(StoreError::Format { what: "a plain store's manifest", found: u32_at(bytes, 4), wanted: FORMAT });
+            return Err(StoreError::Format {
+                what: "a plain store's manifest",
+                found: u32_at(bytes, 4),
+                wanted: FORMAT,
+            });
         }
         {
             let mut decoded = CapVec::new();
@@ -1931,15 +2074,24 @@ impl Manifest {
                     return Err(short());
                 }
                 let len = u32_at(bytes, MANIFEST_PREFIX) as usize;
-                if !(MANIFEST_COMPRESS_MIN..=MANIFEST_COMPRESS_MAX).contains(&len) || len <= bytes.len() {
-                    return Err(bad("the decoded manifest length is outside the compressed format's bounds", MANIFEST_PREFIX));
+                if !(MANIFEST_COMPRESS_MIN..=MANIFEST_COMPRESS_MAX).contains(&len)
+                    || len <= bytes.len()
+                {
+                    return Err(bad(
+                        "the decoded manifest length is outside the compressed format's bounds",
+                        MANIFEST_PREFIX,
+                    ));
                 }
-                decoded.try_reserve_exact(len)
-                    .map_err(|_| bad("could not reserve the decoded manifest buffer", MANIFEST_PREFIX))?;
+                decoded.try_reserve_exact(len).map_err(|_| {
+                    bad("could not reserve the decoded manifest buffer", MANIFEST_PREFIX)
+                })?;
                 decoded.extend_from_slice(bytes.get(..MANIFEST_PREFIX).ok_or_else(short)?);
                 decoded.resize(len, 0);
-                rans::decode(bytes.get(MANIFEST_COMPRESSED_HEADER..).ok_or_else(short)?, decoded.get_mut(MANIFEST_PREFIX..).ok_or_else(short)?)
-                    .map_err(|error| bad(rans_why(error), MANIFEST_COMPRESSED_HEADER))?;
+                rans::decode(
+                    bytes.get(MANIFEST_COMPRESSED_HEADER..).ok_or_else(short)?,
+                    decoded.get_mut(MANIFEST_PREFIX..).ok_or_else(short)?,
+                )
+                .map_err(|error| bad(rans_why(error), MANIFEST_COMPRESSED_HEADER))?;
                 decoded.as_slice()
             } else {
                 bytes
@@ -1951,21 +2103,29 @@ impl Manifest {
             if u32_at(bytes, 36) != 0 {
                 return Err(bad("the manifest has non-zero reserved bits", 36));
             }
-            let rows = MANIFEST_HEADER.saturating_add(SEGMENT_ROW.saturating_mul(s)).saturating_add(24usize.saturating_mul(r));
+            let rows = MANIFEST_HEADER
+                .saturating_add(SEGMENT_ROW.saturating_mul(s))
+                .saturating_add(24usize.saturating_mul(r));
             let ghost_at = rows.saturating_add(LEASE_ROW.saturating_mul(l));
             let fixed = ghost_at.saturating_add(32usize.saturating_mul(g));
             // Even a root with an empty name occupies 56 bytes with padding.
             if bytes.len() < fixed || t > (bytes.len() - fixed) / 56 {
                 return Err(short());
             }
-            let mut manifest = Manifest { generation, segments: Vec::with_capacity(s), ..Manifest::default() };
+            let mut manifest =
+                Manifest { generation, segments: Vec::with_capacity(s), ..Manifest::default() };
             let mut local: Map<u64, (), BuildKeyHasher> =
                 Map::with_capacity_and_hasher(if r > 0 { s } else { 0 }, BuildKeyHasher::default());
             for i in 0..s {
                 let at = MANIFEST_HEADER + SEGMENT_ROW * i;
                 let fields = RowFields::read(bytes, at);
                 let segment = segment_id(&fields.digest);
-                let row = Row::new(fields, generation, most).map_err(|why| StoreError::Row { generation, segment, at: (at as u64), why })?;
+                let row = Row::new(fields, generation, most).map_err(|why| StoreError::Row {
+                    generation,
+                    segment,
+                    at: (at as u64),
+                    why,
+                })?;
                 let seg = row.segment();
                 if r > 0 && seg.local {
                     local.insert(seg.id, ());
@@ -1978,9 +2138,15 @@ impl Manifest {
                 let log = match u32_at(bytes, at + 8) {
                     0 => false,
                     1 => true,
-                    _ => return Err(bad("a retired row is neither a segment (0) nor a log (1)", at + 8)),
+                    _ => {
+                        return Err(bad(
+                            "a retired row is neither a segment (0) nor a log (1)",
+                            at + 8,
+                        ));
+                    }
                 };
-                let lost = LostMark::decode(u32_at(bytes, at + 12)).map_err(|what| bad(what, at + 12))?;
+                let lost =
+                    LostMark::decode(u32_at(bytes, at + 12)).map_err(|what| bad(what, at + 12))?;
                 if log && lost.is_some() {
                     return Err(bad("a retired log is marked lost: only a segment is", at + 12));
                 }
@@ -2006,8 +2172,12 @@ impl Manifest {
                     boot: u64_at(bytes, at + 32),
                     pid: u32_at(bytes, at + 40),
                 };
-                if it.since > generation || (l > 1 && lease_holders.insert(it.holder, ()).is_some()) {
-                    return Err(bad("a lease row is not one a flip writes (its generation newer than the manifest's, or a second lease of one holder)", at));
+                if it.since > generation || (l > 1 && lease_holders.insert(it.holder, ()).is_some())
+                {
+                    return Err(bad(
+                        "a lease row is not one a flip writes (its generation newer than the manifest's, or a second lease of one holder)",
+                        at,
+                    ));
                 }
                 leases.push(it);
             }
@@ -2029,7 +2199,11 @@ impl Manifest {
                     return Err(bad("a root's FIFO state has non-zero reserved bits", at + 50));
                 }
                 let Some(name) = bytes.get(at + 51..at + 51 + len) else { return Err(short()) };
-                let name = core::str::from_utf8(name).map_err(|error| bad("a root's name is not UTF-8", at + 51 + error.valid_up_to()))?.to_owned();
+                let name = core::str::from_utf8(name)
+                    .map_err(|error| {
+                        bad("a root's name is not UTF-8", at + 51 + error.valid_up_to())
+                    })?
+                    .to_owned();
                 roots.push(Root { name, key, generation, expires_ns, fifo });
                 let end = at + 51 + len;
                 at = crate::round_up(end, 8);
@@ -2110,7 +2284,9 @@ impl<K: Eq> Edits<K> {
             for (i, row) in new.iter().enumerate() {
                 let wanted = (key(row), cursor);
                 let pos = order.partition_point(|item| item < &wanted);
-                if let Some(j) = order.get(pos).map(|pair| pair.1).filter(|&j| old.get(j) == Some(row)) {
+                if let Some(j) =
+                    order.get(pos).map(|pair| pair.1).filter(|&j| old.get(j) == Some(row))
+                {
                     for (offset, removed) in old.iter().skip(cursor).take(j - cursor).enumerate() {
                         edits.removed.push((prefix + cursor + offset, owned(removed)));
                     }
@@ -2132,7 +2308,11 @@ impl<K: Eq> Edits<K> {
             && self.removed.windows(2).all(|pair| matches!(pair, [a, b] if a.0 < b.0))
             && self.removed.iter().all(|(i, key)| base.get(*i).is_some_and(|row| matches(row, key)))
             && self.inserted.windows(2).all(|pair| matches!(pair, [a, b] if a < b || *b == APPEND))
-            && self.inserted.iter().enumerate().all(|(n, &i)| i == APPEND || i <= base.len() - self.removed.len() + n)
+            && self
+                .inserted
+                .iter()
+                .enumerate()
+                .all(|(n, &i)| i == APPEND || i <= base.len() - self.removed.len() + n)
     }
 
     /// A positional edit may replace a key, but never leave two rows for it.
@@ -2158,7 +2338,8 @@ impl<K: Eq> Edits<K> {
             keys.sort_unstable();
             keys.windows(2).all(|pair| matches!(pair, [a, b] if a != b))
                 && base.iter().enumerate().all(|(i, old)| {
-                    keys.binary_search(&key(old)).is_err() || self.removed.binary_search_by_key(&i, |(at, _)| *at).is_ok()
+                    keys.binary_search(&key(old)).is_err()
+                        || self.removed.binary_search_by_key(&i, |(at, _)| *at).is_ok()
                 })
         }
     }
@@ -2204,8 +2385,10 @@ impl<K: Eq> Edits<K> {
     }
 
     fn encoded_len(&self, key_len: impl Fn(&K) -> usize) -> usize {
-        self.removed.iter().fold(4usize.saturating_add(4usize.saturating_mul(self.inserted.len())),
-            |len, (_, key)| len.saturating_add(4).saturating_add(key_len(key)))
+        self.removed.iter().fold(
+            4usize.saturating_add(4usize.saturating_mul(self.inserted.len())),
+            |len, (_, key)| len.saturating_add(4).saturating_add(key_len(key)),
+        )
     }
 
     fn encode(&self, out: &mut Vec<u8>, put: impl Fn(&mut Vec<u8>, &K)) {
@@ -2287,11 +2470,41 @@ impl ManifestDelta {
 
     pub(crate) fn between(base: &Manifest, next: &Manifest, prev: Slot, chain: Chain) -> Self {
         let mut d = Self::new(prev, chain);
-        d.segments = Edits::between(&base.segments, &next.segments, &mut d.added.segments, |s| s.id, |s| s.id);
-        d.roots = Edits::between(&base.roots, &next.roots, &mut d.added.roots, |r| r.name.as_str(), |r| r.name.clone());
-        d.leases = Edits::between(&base.leases, &next.leases, &mut d.added.leases, |l| l.holder, |l| l.holder);
-        d.retired = Edits::between(&base.retired, &next.retired, &mut d.added.retired, |r| (r.id, r.log), |r| (r.id, r.log));
-        d.ghosts = Edits::between(&base.root_ghosts, &next.root_ghosts, &mut d.added.root_ghosts, |g| *g, |g| *g);
+        d.segments = Edits::between(
+            &base.segments,
+            &next.segments,
+            &mut d.added.segments,
+            |s| s.id,
+            |s| s.id,
+        );
+        d.roots = Edits::between(
+            &base.roots,
+            &next.roots,
+            &mut d.added.roots,
+            |r| r.name.as_str(),
+            |r| r.name.clone(),
+        );
+        d.leases = Edits::between(
+            &base.leases,
+            &next.leases,
+            &mut d.added.leases,
+            |l| l.holder,
+            |l| l.holder,
+        );
+        d.retired = Edits::between(
+            &base.retired,
+            &next.retired,
+            &mut d.added.retired,
+            |r| (r.id, r.log),
+            |r| (r.id, r.log),
+        );
+        d.ghosts = Edits::between(
+            &base.root_ghosts,
+            &next.root_ghosts,
+            &mut d.added.root_ghosts,
+            |g| *g,
+            |g| *g,
+        );
         d
     }
 
@@ -2300,14 +2513,19 @@ impl ManifestDelta {
     /// After the block, each table has a u32 removal count, indexed removal
     /// keys, then one u32 destination per added row. All integers little-endian.
     pub(crate) fn encode(&self, most: u64) -> Result<Vec<u8>, StoreError> {
-        let capacity = DELTA_HEADER.saturating_add(self.added.uncompressed_len()?)
+        let capacity = DELTA_HEADER
+            .saturating_add(self.added.uncompressed_len()?)
             .saturating_add(self.segments.encoded_len(|_| 8))
             .saturating_add(self.roots.encoded_len(|name| 2 + name.len()))
             .saturating_add(self.leases.encoded_len(|_| 8))
             .saturating_add(self.retired.encoded_len(|_| 9))
             .saturating_add(self.ghosts.encoded_len(|_| 32));
         if u32::try_from(capacity).is_err() || isize::try_from(capacity).is_err() {
-            return Err(StoreError::Manifest { generation: self.added.generation, what: "delta exceeds slot length", at: 0 });
+            return Err(StoreError::Manifest {
+                generation: self.added.generation,
+                what: "delta exceeds slot length",
+                at: 0,
+            });
         }
         let mut bytes = Vec::with_capacity(capacity);
         bytes.extend_from_slice(&DELTA_MAGIC);
@@ -2357,8 +2575,10 @@ impl ManifestDelta {
             what: "invalid delta manifest header or link",
             at: 0,
         };
-        if bytes.len() < DELTA_HEADER || bytes.len() != (slot.manifest_len as usize)
-            || !bytes.starts_with(&DELTA_MAGIC) || u64_at(bytes, 4) != generation
+        if bytes.len() < DELTA_HEADER
+            || bytes.len() != (slot.manifest_len as usize)
+            || !bytes.starts_with(&DELTA_MAGIC)
+            || u64_at(bytes, 4) != generation
             || u64_at(bytes, 12).checked_add(1) != Some(generation)
             || bytes.get(54..56) != Some([0, 0].as_slice())
         {
@@ -2369,12 +2589,18 @@ impl ManifestDelta {
             return Err(bad);
         }
         let link = |at: usize, generation| Slot {
-            generation, log: slot.log, manifest_at: u64_at(bytes, at),
-            manifest_len: u32_at(bytes, at + 8), manifest_crc: u32_at(bytes, at + 12),
+            generation,
+            log: slot.log,
+            manifest_at: u64_at(bytes, at),
+            manifest_len: u32_at(bytes, at + 8),
+            manifest_crc: u32_at(bytes, at + 12),
         };
         let checkpoint = link(20, generation - u64::from(chain_len));
         let prev = link(36, generation - 1);
-        if !slot.valid_range() || !prev.valid_range() || !checkpoint.valid_range() || prev.log_end() != slot.manifest_at
+        if !slot.valid_range()
+            || !prev.valid_range()
+            || !checkpoint.valid_range()
+            || prev.log_end() != slot.manifest_at
             || (chain_len == 1 && prev != checkpoint)
             || (chain_len == 2 && checkpoint.log_end() != prev.manifest_at)
             || (chain_len > 2 && checkpoint.log_end() >= prev.manifest_at)
@@ -2405,14 +2631,17 @@ impl ManifestDelta {
                 Err(error) => {
                     let at = bytes.len() - input.len() + error.valid_up_to();
                     invalid_name = Some(StoreError::Manifest {
-                        generation, what: "a removed root's name is not UTF-8", at: (at as u64),
+                        generation,
+                        what: "a removed root's name is not UTF-8",
+                        at: (at as u64),
                     });
                     return None;
                 }
             };
             *input = tail;
             Some(name)
-        }).ok_or_else(|| invalid_name.unwrap_or_else(read))?;
+        })
+        .ok_or_else(|| invalid_name.unwrap_or_else(read))?;
         let leases = Edits::decode(&mut rest, added.leases.len(), number).ok_or_else(read)?;
         let retired = Edits::decode(&mut rest, added.retired.len(), |input| {
             let id = number(input)?;
@@ -2423,14 +2652,25 @@ impl ManifestDelta {
                 _ => return None,
             };
             Some((id, log))
-        }).ok_or_else(read)?;
+        })
+        .ok_or_else(read)?;
         let ghosts = Edits::decode(&mut rest, added.root_ghosts.len(), |input| {
             Some(ContentId(take(input)?))
-        }).ok_or_else(read)?;
+        })
+        .ok_or_else(read)?;
         if !rest.is_empty() {
             return Err(read());
         }
-        Ok(Self { prev, chain: Chain { checkpoint, chain_len }, added, segments, roots, leases, retired, ghosts })
+        Ok(Self {
+            prev,
+            chain: Chain { checkpoint, chain_len },
+            added,
+            segments,
+            roots,
+            leases,
+            retired,
+            ghosts,
+        })
     }
 }
 
@@ -2445,16 +2685,23 @@ impl Manifest {
             retiring.extend(delta.added.retired.iter().filter(|r| !r.log).map(|r| r.id));
             local.sort_unstable();
             retiring.sort_unstable();
-            (local.is_empty() || self.retired.iter().enumerate().all(|(i, r)| {
-                r.log || local.binary_search(&r.id).is_err()
-                    || delta.retired.removed.binary_search_by_key(&i, |(at, _)| *at).is_ok()
-            })) && (retiring.is_empty() || (
-                local.iter().all(|id| retiring.binary_search(id).is_err())
-                && self.segments.iter().enumerate().all(|(i, s)| {
-                    !s.local || retiring.binary_search(&s.id).is_err()
-                        || delta.segments.removed.binary_search_by_key(&i, |(at, _)| *at).is_ok()
-                })
-            ))
+            (local.is_empty()
+                || self.retired.iter().enumerate().all(|(i, r)| {
+                    r.log
+                        || local.binary_search(&r.id).is_err()
+                        || delta.retired.removed.binary_search_by_key(&i, |(at, _)| *at).is_ok()
+                }))
+                && (retiring.is_empty()
+                    || (local.iter().all(|id| retiring.binary_search(id).is_err())
+                        && self.segments.iter().enumerate().all(|(i, s)| {
+                            !s.local
+                                || retiring.binary_search(&s.id).is_err()
+                                || delta
+                                    .segments
+                                    .removed
+                                    .binary_search_by_key(&i, |(at, _)| *at)
+                                    .is_ok()
+                        })))
         }
     }
 
@@ -2463,10 +2710,13 @@ impl Manifest {
     pub(crate) fn validate_delta(&self, delta: &ManifestDelta) -> Result<(), StoreError> {
         let ManifestDelta { prev, chain, added, segments, roots, leases, retired, ghosts } = delta;
         let generation = added.generation;
-        if self.generation != prev.generation || self.generation.checked_add(1) != Some(generation)
+        if self.generation != prev.generation
+            || self.generation.checked_add(1) != Some(generation)
             || !(1..=DELTA_CHAIN_MAX).contains(&chain.chain_len)
-            || chain.checkpoint.generation.checked_add(u64::from(chain.chain_len)) != Some(generation)
-            || chain.checkpoint.log != prev.log || (chain.chain_len == 1 && chain.checkpoint != *prev)
+            || chain.checkpoint.generation.checked_add(u64::from(chain.chain_len))
+                != Some(generation)
+            || chain.checkpoint.log != prev.log
+            || (chain.chain_len == 1 && chain.checkpoint != *prev)
             || !segments.valid(&self.segments, &added.segments, |row, id| row.id == *id)
             || !roots.valid(&self.roots, &added.roots, |row, name| row.name == *name)
             || !leases.valid(&self.leases, &added.leases, |row, holder| row.holder == *holder)
@@ -2479,9 +2729,17 @@ impl Manifest {
             || added.leases.iter().any(|l| l.since > generation)
             || added.retired.iter().any(|r| r.log && (r.lost.is_some() || r.id == prev.log))
             || !self.local_files_disjoint(delta)
-            || added.roots.iter().any(|r| r.generation > generation || r.name.len() > usize::from(u16::MAX) || r.fifo.bits() > 7)
+            || added.roots.iter().any(|r| {
+                r.generation > generation
+                    || r.name.len() > usize::from(u16::MAX)
+                    || r.fifo.bits() > 7
+            })
         {
-            return Err(StoreError::Manifest { generation, what: "delta edits do not match their base", at: 0 });
+            return Err(StoreError::Manifest {
+                generation,
+                what: "delta edits do not match their base",
+                at: 0,
+            });
         }
         for (i, seg) in added.segments.iter().enumerate() {
             let row = Row::new(RowFields::of(seg), generation, SEGMENT_MOST).map_err(|why| {
@@ -2566,7 +2824,9 @@ impl Entry {
         }
         let place = u64_at(bytes, 32);
         if place >> 56 != 0 {
-            return Err("an entry's place has bits 56..64 set, which no entry of format 2 or 3 sets");
+            return Err(
+                "an entry's place has bits 56..64 set, which no entry of format 2 or 3 sets",
+            );
         }
         Ok(Entry::read(bytes))
     }
@@ -2612,7 +2872,11 @@ pub(crate) fn find(run: &[u8], key: &ContentId) -> Option<usize> {
 /// [`find`] over `n` entries whose `i`th key `key_of` reads: the entries a lookup touches are
 /// the `i` it asks for, which a test counts as pages.
 #[cfg(test)]
-pub(crate) fn find_by<'a>(n: usize, key: &ContentId, key_of: impl FnMut(usize) -> &'a [u8]) -> Option<usize> {
+pub(crate) fn find_by<'a>(
+    n: usize,
+    key: &ContentId,
+    key_of: impl FnMut(usize) -> &'a [u8],
+) -> Option<usize> {
     // `Err` is where the key would go (a binary search's insertion point), not an error.
     let Ok(at) = rows::seek_from(0, n, 0, &key.0, key_of) else { return None };
     Some(at)
@@ -2648,7 +2912,8 @@ pub fn find_many<'a, A: core::alloc::Allocator + Clone>(
                 continue;
             }
             // `Err` is where the key would go (a binary search's insertion point), not an error.
-            let answer = if let Ok(at) = seeker.seek(n, &key.0, &mut key_of) { Some(at) } else { None };
+            let answer =
+                if let Ok(at) = seeker.seek(n, &key.0, &mut key_of) { Some(at) } else { None };
             **dst = answer;
             last = Some((key, answer));
         }
@@ -2696,15 +2961,14 @@ mod par_tests {
 
     use super::{
         ALIGN, APPEND, COMPRESSED_MANIFEST_MAGIC, CapVec, Chain, ContentId, DELTA_CHAIN_MAX,
-        DELTA_HEADER, ENTRY, Entry, FOOTER, FORMAT, HEAD_LEN, HEADER, Lease, LostKind,
-        LostMark, MANIFEST_COMPRESS_MIN, MANIFEST_COMPRESSED_HEADER, MANIFEST_HEADER,
-        MANIFEST_PREFIX, Manifest, ManifestDelta, NEVER, Namespace, PAR_HASH_THRESHOLD,
-        PROBE_WINDOW, Par, PlaceName, RecordRef, Retired, Root, RootFifo, Row, RowFields,
-        RowRefused, SEGMENT_FORMAT, SEGMENT_MOST, SEGMENT_ROW, SLOT, SLOT_AT, Sealed, Segment,
-        SegmentId, Slot, SlotRead, StoreError, Tag, Temperature, ZEROS, aligned, check_segment,
-        check_segment_par, crc32c, find_ranged, hash_prefix_par, record_crc, seal_entries,
-        seal_entries_par, seal_into, seal_parts, seal_parts_par, seal_segment, segment_digest,
-        shape, slot_in, u32_at,
+        DELTA_HEADER, ENTRY, Entry, FOOTER, FORMAT, HEAD_LEN, HEADER, Lease, LostKind, LostMark,
+        MANIFEST_COMPRESS_MIN, MANIFEST_COMPRESSED_HEADER, MANIFEST_HEADER, MANIFEST_PREFIX,
+        Manifest, ManifestDelta, NEVER, Namespace, PAR_HASH_THRESHOLD, PROBE_WINDOW, Par,
+        PlaceName, RecordRef, Retired, Root, RootFifo, Row, RowFields, RowRefused, SEGMENT_FORMAT,
+        SEGMENT_MOST, SEGMENT_ROW, SLOT, SLOT_AT, Sealed, Segment, SegmentId, Slot, SlotRead,
+        StoreError, Tag, Temperature, ZEROS, aligned, check_segment, check_segment_par, crc32c,
+        find_ranged, hash_prefix_par, record_crc, seal_entries, seal_entries_par, seal_into,
+        seal_parts, seal_parts_par, seal_segment, segment_digest, shape, slot_in, u32_at,
     };
     use crate::plain::{
         par::{Serial, ShuffledPar},
@@ -2844,11 +3108,17 @@ mod par_tests {
             let payloads = [payloads[1], payloads[0]];
             let read = |rows: &[Entry]| {
                 let sealed = seal_entries(
-                    Namespace::LOCAL, Temperature::Warm, rows, index_at,
+                    Namespace::LOCAL,
+                    Temperature::Warm,
+                    rows,
+                    index_at,
                     payloads.iter().copied().zip(pads.iter().copied()),
                 );
                 {
-                    let mut bytes = CapVec::with_capacity(must_ok(usize::try_from(sealed.len), "test value fits"));
+                    let mut bytes = CapVec::with_capacity(must_ok(
+                        usize::try_from(sealed.len),
+                        "test value fits",
+                    ));
                     materialize_segment(&sealed, rows, &payloads, pads, &mut bytes);
                     check_segment(bytes.as_slice())
                 }
@@ -2857,9 +3127,10 @@ mod par_tests {
             rows[1].at = entries[0].at;
             assert!(read(&rows).is_ok());
             rows[0].at = entries[0].at;
-            assert!(matches!(read(&rows), Err(StoreError::Layout {
-                what: "payloads overlap", ..
-            })));
+            assert!(matches!(
+                read(&rows),
+                Err(StoreError::Layout { what: "payloads overlap", .. })
+            ));
         });
     }
 
@@ -2878,8 +3149,11 @@ mod par_tests {
         assert!(read(&m).is_err());
         m.retired.clear();
         m.roots.push(Root {
-            name: "root".to_owned(), key: ContentId([1; 32]),
-            generation: 2, expires_ns: NEVER, fifo: RootFifo::default(),
+            name: "root".to_owned(),
+            key: ContentId([1; 32]),
+            generation: 2,
+            expires_ns: NEVER,
+            fifo: RootFifo::default(),
         });
         assert!(read(&m).is_err());
         m.roots[0].generation = 1;
@@ -2906,7 +3180,12 @@ mod par_tests {
         let mut manifest = Manifest { generation: 1, ..Manifest::default() };
         manifest.push_segment(seg);
         manifest.retired.push(Retired { id: seg.id, log: false, since_ns: 1, lost: None });
-        let decode = |m: &Manifest| Manifest::decode(&must_ok(m.encode(SEGMENT_MOST), "encode manifest record"), SEGMENT_MOST);
+        let decode = |m: &Manifest| {
+            Manifest::decode(
+                &must_ok(m.encode(SEGMENT_MOST), "encode manifest record"),
+                SEGMENT_MOST,
+            )
+        };
         assert!(matches!(
             decode(&manifest),
             Err(StoreError::Manifest { what: "a live local segment is also listed as retired", at, .. })
@@ -2939,7 +3218,12 @@ mod par_tests {
         let mut base = Manifest { generation: 1, ..Manifest::default() };
         base.push_segment(delta_segment(1));
         // A compressed checkpoint, then a full chain of small raw row blocks.
-        base.retired.extend((100..356).map(|id| Retired { id, log: true, since_ns: 1, lost: None }));
+        base.retired.extend((100..356).map(|id| Retired {
+            id,
+            log: true,
+            since_ns: 1,
+            lost: None,
+        }));
         let mut log = Log(must_ok(base.encode(SEGMENT_MOST), "encode manifest record"));
         assert!(log.0.starts_with(&COMPRESSED_MANIFEST_MAGIC));
         let checkpoint = delta_slot(1, 0, &log.0);
@@ -2958,7 +3242,12 @@ mod par_tests {
             next.push_segment(delta_segment(seed));
             if seed == 3 {
                 next.retain_segments(|s| s.id != delta_segment(1).id);
-                next.retired.push(Retired { id: delta_segment(1).id, log: false, since_ns: 1, lost: None });
+                next.retired.push(Retired {
+                    id: delta_segment(1).id,
+                    log: false,
+                    since_ns: 1,
+                    lost: None,
+                });
             }
             let delta = ManifestDelta::between(&base, &next, prev, chain);
             let bytes = must_ok(delta.encode(SEGMENT_MOST), "encode manifest record");
@@ -2966,7 +3255,10 @@ mod par_tests {
             chain = delta.chain;
             log.0.resize(usize::try_from(prev.manifest_at).expect("integer must fit"), 0);
             log.0.extend_from_slice(&bytes);
-            let at = usize::try_from(SLOT_AT[usize::try_from(prev.generation % 2).expect("integer must fit")]).expect("integer must fit");
+            let at = usize::try_from(
+                SLOT_AT[usize::try_from(prev.generation % 2).expect("integer must fit")],
+            )
+            .expect("integer must fit");
             head[at..at + SLOT].copy_from_slice(&prev.encode());
             base = next;
             let whole = must_some(inspect_head(&head, &mut log), "inspect head");
@@ -2974,7 +3266,9 @@ mod par_tests {
             let summary = must_some(whole.committed, "committed generation");
             assert_eq!((summary.generation, summary.log), (base.generation, 17));
             assert!(summary.active_segments().eq(base.segments.iter().map(|s| s.id)));
-            assert!(summary.retired_segments().eq(base.retired.iter().filter(|r| !r.log).map(|r| r.id)));
+            assert!(
+                summary.retired_segments().eq(base.retired.iter().filter(|r| !r.log).map(|r| r.id))
+            );
         }
 
         let mut torn = head;
@@ -2985,7 +3279,10 @@ mod par_tests {
         torn[tip + SLOT - 1] ^= 1;
         let older = must_some(inspect_head(&torn, &mut log), "inspect head");
         assert!(older.recovered);
-        assert_eq!(must_some(older.committed, "committed generation").generation, prev.generation - 1);
+        assert_eq!(
+            must_some(older.committed, "committed generation").generation,
+            prev.generation - 1
+        );
         let end = must_some(log.0.pop(), "last record byte");
         let older = must_some(inspect_head(&head, &mut log), "inspect head");
         assert!(older.recovered);
@@ -3015,16 +3312,25 @@ mod par_tests {
         for i in 1..=4 {
             base.push_segment(delta_segment(i));
             base.roots.push(Root {
-                name: format!("name-{i}"), key: ContentId([i; 32]),
-                generation: 3, expires_ns: NEVER, fifo: RootFifo::default(),
+                name: format!("name-{i}"),
+                key: ContentId([i; 32]),
+                generation: 3,
+                expires_ns: NEVER,
+                fifo: RootFifo::default(),
             });
             base.leases.push(Lease {
-                holder: u64::from(i), since: 1, opened_ns: 2, expires_ns: NEVER, boot: 2, pid: 0,
+                holder: u64::from(i),
+                since: 1,
+                opened_ns: 2,
+                expires_ns: NEVER,
+                boot: 2,
+                pid: 0,
             });
             base.retired.push(Retired { id: u64::from(i), log: i == 2, since_ns: 3, lost: None });
             base.root_ghosts.push(ContentId([i % 2; 32]));
         }
-        let prev = delta_slot(4, ALIGN, &must_ok(base.encode(SEGMENT_MOST), "encode manifest record"));
+        let prev =
+            delta_slot(4, ALIGN, &must_ok(base.encode(SEGMENT_MOST), "encode manifest record"));
         let chain = Chain { checkpoint: prev, chain_len: 0 };
         let mut next = base.clone();
         next.generation += 1;
@@ -3046,7 +3352,8 @@ mod par_tests {
         assert_eq!(delta.added.roots.len(), 1);
         let bytes = must_ok(delta.encode(SEGMENT_MOST), "encode manifest record");
         let slot = delta_slot(5, prev.log_end(), &bytes);
-        let read = || must_ok(ManifestDelta::decode(&bytes, slot, SEGMENT_MOST), "decode manifest record");
+        let read =
+            || must_ok(ManifestDelta::decode(&bytes, slot, SEGMENT_MOST), "decode manifest record");
         assert_eq!(read().prev, prev);
         assert_eq!(read().chain, Chain { checkpoint: prev, chain_len: 1 });
         let mut live = base.clone();
@@ -3067,8 +3374,11 @@ mod par_tests {
         let mut delta = ManifestDelta::new(prev, Chain { checkpoint: prev, chain_len: 0 });
         delta.roots.inserted.push(APPEND);
         delta.added.roots.push(Root {
-            name: "a".repeat(usize::from(u16::MAX) + 1), key: ContentId([1; 32]),
-            generation: 2, expires_ns: NEVER, fifo: RootFifo::default(),
+            name: "a".repeat(usize::from(u16::MAX) + 1),
+            key: ContentId([1; 32]),
+            generation: 2,
+            expires_ns: NEVER,
+            fifo: RootFifo::default(),
         });
         assert!(delta.added.encode(SEGMENT_MOST).is_err());
         assert!(delta.encode(SEGMENT_MOST).is_err());
@@ -3079,8 +3389,11 @@ mod par_tests {
         let mut base = Manifest { generation: 1, ..Manifest::default() };
         base.push_segment(delta_segment(1));
         base.roots.push(Root {
-            name: "root".to_owned(), key: ContentId([1; 32]),
-            generation: 1, expires_ns: NEVER, fifo: RootFifo::default(),
+            name: "root".to_owned(),
+            key: ContentId([1; 32]),
+            generation: 1,
+            expires_ns: NEVER,
+            fifo: RootFifo::default(),
         });
         let prev = delta_slot(1, 0, &must_ok(base.encode(SEGMENT_MOST), "encode manifest record"));
         let new = || ManifestDelta::new(prev, Chain { checkpoint: prev, chain_len: 0 });
@@ -3098,11 +3411,19 @@ mod par_tests {
         active_log.added.retired.push(Retired { id: prev.log, log: true, since_ns: 0, lost: None });
         let mut active_segment = new();
         active_segment.retired.inserted.push(APPEND);
-        active_segment.added.retired.push(Retired { id: base.segments[0].id, log: false, since_ns: 0, lost: None });
+        active_segment.added.retired.push(Retired {
+            id: base.segments[0].id,
+            log: false,
+            since_ns: 0,
+            lost: None,
+        });
         for delta in [segment, repeated, root, active_log, active_segment] {
             let bytes = must_ok(delta.encode(SEGMENT_MOST), "encode manifest record");
             let slot = delta_slot(2, prev.log_end(), &bytes);
-            let decoded = must_ok(ManifestDelta::decode(&bytes, slot, SEGMENT_MOST), "decode manifest record");
+            let decoded = must_ok(
+                ManifestDelta::decode(&bytes, slot, SEGMENT_MOST),
+                "decode manifest record",
+            );
             assert!(live.apply_delta(decoded).is_err());
             assert_eq!(live, base);
         }
@@ -3115,15 +3436,20 @@ mod par_tests {
         delta.roots.removed.push((0, "removed-root".to_owned()));
         delta.roots.inserted.push(APPEND);
         delta.added.roots.push(Root {
-            name: "a".repeat(MANIFEST_COMPRESS_MIN), key: ContentId([1; 32]),
-            generation: 2, expires_ns: NEVER, fifo: RootFifo::default(),
+            name: "a".repeat(MANIFEST_COMPRESS_MIN),
+            key: ContentId([1; 32]),
+            generation: 2,
+            expires_ns: NEVER,
+            fifo: RootFifo::default(),
         });
         let checkpoint = must_ok(delta.added.encode(SEGMENT_MOST), "encode manifest record");
         assert!(checkpoint.starts_with(&COMPRESSED_MANIFEST_MAGIC));
         let mut bytes = must_ok(delta.encode(SEGMENT_MOST), "encode manifest record");
         let edits = DELTA_HEADER + checkpoint.len();
         assert_eq!(&bytes[DELTA_HEADER..edits], checkpoint.as_slice());
-        let decode = |record: &[u8]| ManifestDelta::decode(record, delta_slot(2, prev.log_end(), record), SEGMENT_MOST);
+        let decode = |record: &[u8]| {
+            ManifestDelta::decode(record, delta_slot(2, prev.log_end(), record), SEGMENT_MOST)
+        };
         assert_eq!(must_ok(decode(&bytes), "decode manifest record").added, delta.added);
         // Segment and root removal counts, root index and name length, then UTF-8.
         let invalid = edits + 4 + 4 + 4 + 2 + 1;
@@ -3139,7 +3465,9 @@ mod par_tests {
         let mut delta = ManifestDelta::new(prev, Chain { checkpoint: prev, chain_len: 0 });
         delta.push_segment(delta_segment(1));
         let bytes = must_ok(delta.encode(SEGMENT_MOST), "encode manifest record");
-        let decode = |record: &[u8]| ManifestDelta::decode(record, delta_slot(2, prev.log_end(), record), SEGMENT_MOST);
+        let decode = |record: &[u8]| {
+            ManifestDelta::decode(record, delta_slot(2, prev.log_end(), record), SEGMENT_MOST)
+        };
         assert!(decode(&bytes).is_ok());
         for end in 0..bytes.len() {
             assert!(decode(&bytes[..end]).is_err());
@@ -3176,11 +3504,19 @@ mod par_tests {
         // Decoding a BLPC manifest stamped with an older pre-7 format must be rejected.
         let mut manifest = Manifest::default();
         manifest.generation = 1;
-        manifest.retired.extend((0..256).map(|id| Retired { id, log: false, lost: None, since_ns: 1 }));
+        manifest.retired.extend((0..256).map(|id| Retired {
+            id,
+            log: false,
+            lost: None,
+            since_ns: 1,
+        }));
         let mut blpc = must_ok(manifest.encode(SEGMENT_MOST), "encode manifest record");
         assert_eq!(&blpc[..4], &COMPRESSED_MANIFEST_MAGIC);
         blpc[4..8].copy_from_slice(&(MIN_FORMAT_FOR_BLPC_AND_TEMPERATURE - 1).to_le_bytes());
-        assert!(matches!(Manifest::decode(&blpc, SEGMENT_MOST), Err(StoreError::Format { found: 6, wanted: FORMAT, .. })));
+        assert!(matches!(
+            Manifest::decode(&blpc, SEGMENT_MOST),
+            Err(StoreError::Format { found: 6, wanted: FORMAT, .. })
+        ));
 
         // Every temperature EOF footer magic (`BLE0`/`BLE1`/`BLE2`) must require SEGMENT_FORMAT >= 4.
         for (temp, expected_magic) in [
@@ -3188,7 +3524,13 @@ mod par_tests {
             (Temperature::Warm, *b"BLE1"),
             (Temperature::Hot, *b"BLE2"),
         ] {
-            let sealed = seal_entries(Namespace::LOCAL, temp, &[], HEADER as u64, core::iter::empty::<(&[u8], u8)>());
+            let sealed = seal_entries(
+                Namespace::LOCAL,
+                temp,
+                &[],
+                HEADER as u64,
+                core::iter::empty::<(&[u8], u8)>(),
+            );
             assert_eq!(&sealed.footer[..4], &expected_magic);
             assert_eq!(u32_at(&sealed.header, 4), SEGMENT_FORMAT);
             assert_eq!(u32_at(&sealed.footer, 4), 0);
@@ -3199,7 +3541,11 @@ mod par_tests {
             stale[4..8].copy_from_slice(&old.to_le_bytes());
             assert_eq!(
                 check_segment(&stale),
-                Err(StoreError::Format { what: "a plain store's segment", found: old, wanted: SEGMENT_FORMAT }),
+                Err(StoreError::Format {
+                    what: "a plain store's segment",
+                    found: old,
+                    wanted: SEGMENT_FORMAT
+                }),
             );
         }
     }
@@ -3219,7 +3565,11 @@ mod par_tests {
         bytes[HEADER + 16..].copy_from_slice(&digest.0);
         assert_eq!(
             check_segment(&bytes),
-            Err(StoreError::Format { what: "a plain store's segment", found: 3, wanted: SEGMENT_FORMAT }),
+            Err(StoreError::Format {
+                what: "a plain store's segment",
+                found: 3,
+                wanted: SEGMENT_FORMAT
+            }),
         );
     }
 
@@ -3227,18 +3577,33 @@ mod par_tests {
     fn rans_manifest_codec_writes_and_reads_a_compressed_record() {
         let mut manifest = Manifest::default();
         manifest.generation = 17;
-        manifest.retired.extend((0..256).map(|id| Retired { id, log: false, lost: None, since_ns: 17 }));
+        manifest.retired.extend((0..256).map(|id| Retired {
+            id,
+            log: false,
+            lost: None,
+            since_ns: 17,
+        }));
         let bytes = must_ok(manifest.encode(SEGMENT_MOST), "encode manifest record");
         assert_eq!(&bytes[..4], &COMPRESSED_MANIFEST_MAGIC);
         assert_eq!(u32_at(&bytes, 4), FORMAT);
         assert_eq!(PlaceName::THIS.as_str(), "f8s4");
         assert!(bytes.len() * 2 < MANIFEST_HEADER + 256 * 24);
-        assert_eq!(must_ok(Manifest::decode(&bytes, SEGMENT_MOST), "decode manifest record"), manifest);
+        assert_eq!(
+            must_ok(Manifest::decode(&bytes, SEGMENT_MOST), "decode manifest record"),
+            manifest
+        );
         let mut malformed = bytes;
         let last = malformed.len() - 1;
-        assert!(matches!(Manifest::decode(&malformed[..last], SEGMENT_MOST), Err(StoreError::Manifest { .. })));
-        malformed[MANIFEST_PREFIX..MANIFEST_COMPRESSED_HEADER].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(matches!(Manifest::decode(&malformed, SEGMENT_MOST), Err(StoreError::Manifest { .. })));
+        assert!(matches!(
+            Manifest::decode(&malformed[..last], SEGMENT_MOST),
+            Err(StoreError::Manifest { .. })
+        ));
+        malformed[MANIFEST_PREFIX..MANIFEST_COMPRESSED_HEADER]
+            .copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(matches!(
+            Manifest::decode(&malformed, SEGMENT_MOST),
+            Err(StoreError::Manifest { .. })
+        ));
     }
 
     /// Keep one contiguous payload buffer alive while both sealers borrow its sorted rows.
@@ -3258,10 +3623,16 @@ mod par_tests {
                 let start = bytes.len();
                 let mut state = seed.wrapping_add((i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
                 for j in 0..len {
-                    state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+                    state = state
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1_442_695_040_888_963_407);
                     bytes.push(state.to_be_bytes()[0] ^ j.to_le_bytes()[0]);
                 }
-                items.push((key, Tag(must_ok(u16::try_from(i % 7 + 1), "test value fits")), start..bytes.len()));
+                items.push((
+                    key,
+                    Tag(must_ok(u16::try_from(i % 7 + 1), "test value fits")),
+                    start..bytes.len(),
+                ));
             }
             items.sort_unstable_by_key(|row| row.0);
             let mut entries = CapVec::with_capacity(items.len());
@@ -3320,28 +3691,43 @@ mod par_tests {
         for (case, lens) in cases.into_iter().enumerate() {
             with_test_segment(lens, case as u64, |entries, payloads, pads, index_at| {
                 let mut pieces = CapVec::with_capacity(entries.len());
-                    let mut run = CapVec::with_capacity(entries.len() * ENTRY);
-                    for ((entry, payload), &pad) in entries.iter().zip(payloads.iter()).zip(pads.iter()) {
-                        let len = payload.len() + usize::from(pad);
-                        let mut piece = Vec::with_capacity(len);
-                        piece.extend_from_slice(payload);
-                        piece.resize(len, 0);
-                        pieces.push((entry.at, piece));
-                        run.extend_from_slice(&entry.encode_array());
-                    }
+                let mut run = CapVec::with_capacity(entries.len() * ENTRY);
+                for ((entry, payload), &pad) in entries.iter().zip(payloads.iter()).zip(pads.iter())
+                {
+                    let len = payload.len() + usize::from(pad);
+                    let mut piece = Vec::with_capacity(len);
+                    piece.extend_from_slice(payload);
+                    piece.resize(len, 0);
+                    pieces.push((entry.at, piece));
+                    run.extend_from_slice(&entry.encode_array());
+                }
                 let digest_len = index_at + (run.len() as u64) + 16;
                 assert_eq!(digest_len >= PAR_HASH_THRESHOLD, case >= 2);
                 if case == 2 {
-                        assert_eq!(digest_len, PAR_HASH_THRESHOLD);
-                    }
-                    let want = seal_parts(Namespace::LOCAL, Temperature::Warm, &run, index_at, pieces.iter().map(|(_, bytes)| bytes.as_slice()));
-                    let got = seal_parts_par(Namespace::LOCAL, Temperature::Warm, &run, index_at, pieces.as_slice(), &par, &root);
-                    assert_eq!(got.header, want.header, "case {case}");
-                    assert_eq!(got.footer, want.footer, "case {case}");
-                    assert_eq!(got.described, want.described, "case {case}");
-                    assert_eq!(got.temperature, want.temperature, "case {case}");
-                    assert_eq!(got.len, want.len, "case {case}");
-                });
+                    assert_eq!(digest_len, PAR_HASH_THRESHOLD);
+                }
+                let want = seal_parts(
+                    Namespace::LOCAL,
+                    Temperature::Warm,
+                    &run,
+                    index_at,
+                    pieces.iter().map(|(_, bytes)| bytes.as_slice()),
+                );
+                let got = seal_parts_par(
+                    Namespace::LOCAL,
+                    Temperature::Warm,
+                    &run,
+                    index_at,
+                    pieces.as_slice(),
+                    &par,
+                    &root,
+                );
+                assert_eq!(got.header, want.header, "case {case}");
+                assert_eq!(got.footer, want.footer, "case {case}");
+                assert_eq!(got.described, want.described, "case {case}");
+                assert_eq!(got.temperature, want.temperature, "case {case}");
+                assert_eq!(got.len, want.len, "case {case}");
+            });
         }
     }
 
@@ -3353,10 +3739,17 @@ mod par_tests {
         // 1. Small segment (< 128 KiB): delegates to serial path.
         let small_lens = [0usize, 1, 15, 16, 17, 100, 4096];
         // 2. Medium segment (~210 KiB with odd lengths, padding, zero-len records, and multi-stripe crossing).
-        let med_lens: [usize; 200] = core::array::from_fn(|i| [0, 1, 15, 16, 17, 333, 4_099][i % 7]);
+        let med_lens: [usize; 200] =
+            core::array::from_fn(|i| [0, 1, 15, 16, 17, 333, 4_099][i % 7]);
         // 3. Multi-MB segment with enough entries to exercise parallel verification.
         let big_lens: [usize; 1600] = core::array::from_fn(|i| {
-            if i == 300 { 600_000 } else if i % 11 == 0 { 0 } else { (i * 97) % 2_503 }
+            if i == 300 {
+                600_000
+            } else if i % 11 == 0 {
+                0
+            } else {
+                (i * 97) % 2_503
+            }
         });
 
         for (case_idx, lens) in
@@ -3367,72 +3760,106 @@ mod par_tests {
                 100 + (case_idx as u64),
                 |entries, slice_refs, pad_refs, index_at| {
                     let want = seal_entries(
-                    ns,
-                    Temperature::Hot,
-                    entries,
-                    index_at,
-                    (0..entries.len()).map(|i| (slice_refs[i], pad_refs[i])),
-                );
-                let got_serial = seal_entries_par(
-                    ns,
-                    Temperature::Hot,
-                    entries,
-                    index_at,
-                    |i| (slice_refs[i], pad_refs[i]),
-                    &Serial,
-                    &root,
-                );
-                    let par = ShuffledPar::from_seed(32, 0xdead_beef + (case_idx as u64));
-                    let got_par = seal_entries_par(
-                    ns,
-                    Temperature::Hot,
-                    entries,
-                    index_at,
-                    |i| (slice_refs[i], pad_refs[i]),
-                    &par,
-                    &root,
-                );
-
-                assert_eq!(got_serial.header, want.header, "case {case_idx} serial header");
-                assert_eq!(got_serial.footer, want.footer, "case {case_idx} serial footer");
-                assert_eq!(got_serial.described, want.described, "case {case_idx} serial described");
-                assert_eq!(got_serial.len, want.len, "case {case_idx} serial len");
-
-                assert_eq!(got_par.header, want.header, "case {case_idx} par header");
-                assert_eq!(got_par.footer, want.footer, "case {case_idx} par footer");
-                assert_eq!(got_par.described, want.described, "case {case_idx} par described");
-                assert_eq!(got_par.len, want.len, "case {case_idx} par len");
-
-                let total = must_ok(usize::try_from(got_par.len), "segment len fits");
-                {
-                    let mut seg_bytes = CapVec::with_capacity(total);
-                    materialize_segment(&got_par, entries, slice_refs, pad_refs, &mut seg_bytes);
-                    let mut contiguous = Vec::new();
-                    let whole = seal_into(
                         ns,
                         Temperature::Hot,
+                        entries,
                         index_at,
-                        want.described.count,
-                        &mut contiguous,
-                        |out| out.extend_from_slice(&seg_bytes[HEADER..seg_bytes.len() - FOOTER]),
-                        |prefix| hash_prefix_par(prefix, &par, &root),
+                        (0..entries.len()).map(|i| (slice_refs[i], pad_refs[i])),
                     );
-                    assert_eq!(whole.described, want.described, "case {case_idx} contiguous digest");
-                    assert_eq!(contiguous.as_slice(), seg_bytes.as_slice(), "case {case_idx} contiguous layout");
+                    let got_serial = seal_entries_par(
+                        ns,
+                        Temperature::Hot,
+                        entries,
+                        index_at,
+                        |i| (slice_refs[i], pad_refs[i]),
+                        &Serial,
+                        &root,
+                    );
+                    let par = ShuffledPar::from_seed(32, 0xdead_beef + (case_idx as u64));
+                    let got_par = seal_entries_par(
+                        ns,
+                        Temperature::Hot,
+                        entries,
+                        index_at,
+                        |i| (slice_refs[i], pad_refs[i]),
+                        &par,
+                        &root,
+                    );
 
-                    let checked_serial = must_ok(check_segment(seg_bytes.as_slice()), "serial check passes");
-                    let checked_par = must_ok(check_segment_par(seg_bytes.as_slice(), &par, &root), "par check passes");
-                    assert_eq!(checked_par, checked_serial, "case {case_idx} check_segment_par matches serial");
-                    assert_eq!(checked_par, want.described, "case {case_idx} described matches sealed");
+                    assert_eq!(got_serial.header, want.header, "case {case_idx} serial header");
+                    assert_eq!(got_serial.footer, want.footer, "case {case_idx} serial footer");
+                    assert_eq!(
+                        got_serial.described, want.described,
+                        "case {case_idx} serial described"
+                    );
+                    assert_eq!(got_serial.len, want.len, "case {case_idx} serial len");
 
-                    // Negative control: flip one bit in the middle and verify both serial and parallel reject identically.
-                    let mid = seg_bytes.len() / 2;
-                    seg_bytes[mid] ^= 0x80;
-                    let err_serial = must_err(check_segment(seg_bytes.as_slice()), "serial rejects corrupted byte");
-                    let err_par = must_err(check_segment_par(seg_bytes.as_slice(), &par, &root), "par rejects corrupted byte");
-                    assert_eq!(err_par, err_serial, "case {case_idx} error matches serial");
-                }
-            },
+                    assert_eq!(got_par.header, want.header, "case {case_idx} par header");
+                    assert_eq!(got_par.footer, want.footer, "case {case_idx} par footer");
+                    assert_eq!(got_par.described, want.described, "case {case_idx} par described");
+                    assert_eq!(got_par.len, want.len, "case {case_idx} par len");
+
+                    let total = must_ok(usize::try_from(got_par.len), "segment len fits");
+                    {
+                        let mut seg_bytes = CapVec::with_capacity(total);
+                        materialize_segment(
+                            &got_par,
+                            entries,
+                            slice_refs,
+                            pad_refs,
+                            &mut seg_bytes,
+                        );
+                        let mut contiguous = Vec::new();
+                        let whole = seal_into(
+                            ns,
+                            Temperature::Hot,
+                            index_at,
+                            want.described.count,
+                            &mut contiguous,
+                            |out| {
+                                out.extend_from_slice(&seg_bytes[HEADER..seg_bytes.len() - FOOTER])
+                            },
+                            |prefix| hash_prefix_par(prefix, &par, &root),
+                        );
+                        assert_eq!(
+                            whole.described, want.described,
+                            "case {case_idx} contiguous digest"
+                        );
+                        assert_eq!(
+                            contiguous.as_slice(),
+                            seg_bytes.as_slice(),
+                            "case {case_idx} contiguous layout"
+                        );
+
+                        let checked_serial =
+                            must_ok(check_segment(seg_bytes.as_slice()), "serial check passes");
+                        let checked_par = must_ok(
+                            check_segment_par(seg_bytes.as_slice(), &par, &root),
+                            "par check passes",
+                        );
+                        assert_eq!(
+                            checked_par, checked_serial,
+                            "case {case_idx} check_segment_par matches serial"
+                        );
+                        assert_eq!(
+                            checked_par, want.described,
+                            "case {case_idx} described matches sealed"
+                        );
+
+                        // Negative control: flip one bit in the middle and verify both serial and parallel reject identically.
+                        let mid = seg_bytes.len() / 2;
+                        seg_bytes[mid] ^= 0x80;
+                        let err_serial = must_err(
+                            check_segment(seg_bytes.as_slice()),
+                            "serial rejects corrupted byte",
+                        );
+                        let err_par = must_err(
+                            check_segment_par(seg_bytes.as_slice(), &par, &root),
+                            "par rejects corrupted byte",
+                        );
+                        assert_eq!(err_par, err_serial, "case {case_idx} error matches serial");
+                    }
+                },
             );
         }
     }

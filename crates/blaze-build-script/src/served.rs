@@ -15,7 +15,6 @@
 //! it: tagging the folder later moves the answer of every read that saw it (the root's listing,
 //! a file in it), and the read list sees the change.
 
-
 /// blaze's folder in the checkout's root.
 pub const BLAZE_FOLDER: &str = ".blaze";
 
@@ -115,7 +114,9 @@ pub fn in_package(name: &[u8], is_dir: bool, at: InPackage) -> bool {
         return false;
     }
     match (at, is_dir) {
-        (InPackage::Root, true) => name != CARGO_TARGET.as_bytes() && name != BLAZE_FOLDER.as_bytes(),
+        (InPackage::Root, true) => {
+            name != CARGO_TARGET.as_bytes() && name != BLAZE_FOLDER.as_bytes()
+        }
         (InPackage::Root, false) | (InPackage::Beneath, _) => true,
     }
 }
@@ -142,7 +143,12 @@ mod package_tests {
             (b"src", true, InPackage::Root, true),
         ];
         for (name, is_dir, at, taken) in cases {
-            assert_eq!(in_package(name, is_dir, at), taken, "{} (folder: {is_dir}, {at:?})", core::str::from_utf8(name).unwrap_or("?"));
+            assert_eq!(
+                in_package(name, is_dir, at),
+                taken,
+                "{} (folder: {is_dir}, {at:?})",
+                core::str::from_utf8(name).unwrap_or("?")
+            );
         }
     }
 }

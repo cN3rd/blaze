@@ -28,18 +28,19 @@
 //! refuses the definition: "duplicate matcher binding"), and a step where a fixed token and a
 //! separator of another length take the same token ([`Outcome::Exact`]).
 
-
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
 
 use alloc::vec::Vec as CapVec;
 
-
 use super::{
     Arm, Bound as Refused, ConcatElem, DEPTH_BOUND, Def, Engine, Frag, Loc, NONE, Op, Program,
-    REP_LIMIT, RepKind, push_match,
+    REP_LIMIT, RepKind,
     input::{Level, View, same_puncts},
-    matcher::{Fragment, Origin, Toks, expect_separator, expect_tt, match_meta_var, same_literal, token_at},
+    matcher::{
+        Fragment, Origin, Toks, expect_separator, expect_tt, match_meta_var, same_literal, token_at,
+    },
+    push_match,
 };
 use crate::tokens::{Delim, Raw, Spacing, TokenKind};
 
@@ -119,7 +120,7 @@ impl Nests {
 /// Fills `program.nests` from its arms' locations. A definition with an error has none: no
 /// call of it is matched.
 pub(crate) fn nest(program: &mut Program) {
-    { 
+    {
         if nest_in(program).is_none() {
             program.error = Some(super::DefError::Message("invalid macro repetition table"));
         }
@@ -148,21 +149,27 @@ fn nest_in(program: &mut Program) -> Option<()> {
     for arm in arms.iter() {
         // Only skip references in top-level, separator-free `$($x)*` runs. A single
         // other use (including a count or concat) requires ordinary bindings.
-        let direct = nests.direct.get_mut(wide(arm.names)..wide(arm.names.checked_add(arm.binders)?))?;
+        let direct =
+            nests.direct.get_mut(wide(arm.names)..wide(arm.names.checked_add(arm.binders)?))?;
         let mut outer_end = arm.ops;
         let mut pc = arm.ops;
         while pc < arm.ops_end {
             match *ops.get(wide(pc))? {
                 Op::Repeat { end, sep, .. } if pc >= outer_end => {
-                    if sep == NONE && pc.checked_add(2) == Some(end)
-                        && matches!(ops.get(wide(pc) + 1), Some(Op::Var { .. })) {
+                    if sep == NONE
+                        && pc.checked_add(2) == Some(end)
+                        && matches!(ops.get(wide(pc) + 1), Some(Op::Var { .. }))
+                    {
                         pc = end;
                         continue;
                     }
                     outer_end = end;
                 }
                 Op::Var { binder, .. } | Op::Ignore { binder, .. } | Op::Count { binder, .. }
-                    if binder != NONE => *direct.get_mut(wide(binder))? = false,
+                    if binder != NONE =>
+                {
+                    *direct.get_mut(wide(binder))? = false
+                }
                 Op::Concat { start, len, .. } => {
                     for &elem in concat.get(wide(start)..wide(start.checked_add(len)?))? {
                         if let ConcatElem::Var { binder, .. } = elem {
@@ -172,9 +179,16 @@ fn nest_in(program: &mut Program) -> Option<()> {
                         }
                     }
                 }
-                Op::Tok(_) | Op::Crate(_) | Op::Puncts { .. } | Op::Var { .. }
-                | Op::Group { .. } | Op::Repeat { .. } | Op::Ignore { .. }
-                | Op::Index { .. } | Op::Len { .. } | Op::Count { .. } => {}
+                Op::Tok(_)
+                | Op::Crate(_)
+                | Op::Puncts { .. }
+                | Op::Var { .. }
+                | Op::Group { .. }
+                | Op::Repeat { .. }
+                | Op::Ignore { .. }
+                | Op::Index { .. }
+                | Op::Len { .. }
+                | Op::Count { .. } => {}
             }
             pc += 1;
         }
@@ -202,8 +216,13 @@ fn nest_in(program: &mut Program) -> Option<()> {
                     dup |= *slot != UNSEEN;
                     *slot = cur;
                 }
-                Loc::Literal(_) | Loc::Ident(_) | Loc::Crate(_) | Loc::Punct { .. }
-                | Loc::Subtree(_) | Loc::Open(_) | Loc::Close(_) => {}
+                Loc::Literal(_)
+                | Loc::Ident(_)
+                | Loc::Crate(_)
+                | Loc::Punct { .. }
+                | Loc::Subtree(_)
+                | Loc::Open(_)
+                | Loc::Close(_) => {}
             }
             at += 1;
         }
@@ -261,8 +280,10 @@ impl<'p> Flat<'p> {
         (self.names, self.binders, self.rep_lo) = (arm.names, arm.binders, nest.rep_lo);
         let (binders, reps) = (wide(arm.binders), wide(nest.reps));
         let full = Refused::Stream(StreamError::TooLarge { table: Table::Tokens });
-        crate::limit::check_table::<ValuesOfBinder>(0, binders, Table::Tokens).map_err(Refused::Stream)?;
-        crate::limit::check_table::<CapVec<u32>>(0, reps, Table::Tokens).map_err(Refused::Stream)?;
+        crate::limit::check_table::<ValuesOfBinder>(0, binders, Table::Tokens)
+            .map_err(Refused::Stream)?;
+        crate::limit::check_table::<CapVec<u32>>(0, reps, Table::Tokens)
+            .map_err(Refused::Stream)?;
         self.vals.try_reserve(binders.saturating_sub(self.vals.len())).map_err(|_| full)?;
         self.offs.try_reserve(reps.saturating_sub(self.offs.len())).map_err(|_| full)?;
         while self.vals.len() < binders {
@@ -287,7 +308,9 @@ impl<'p> Flat<'p> {
     fn apply(&mut self, event: Event) -> Result<(), Refused> {
         match event {
             Event::Bind(binder, fragment) => push_match(
-                &mut self.vals.get_mut(wide(binder)).ok_or(Refused::Invalid)?.fragments, fragment)?,
+                &mut self.vals.get_mut(wide(binder)).ok_or(Refused::Invalid)?.fragments,
+                fragment,
+            )?,
             Event::Enter(rep) => {
                 let rep = wide(rep.checked_sub(self.rep_lo).ok_or(Refused::Invalid)?);
                 let total = *self.total.get(rep).ok_or(Refused::Invalid)?;
@@ -347,9 +370,12 @@ impl Values for Flat<'_> {
 
     fn kind(&self, node: FlatNode) -> NodeKind {
         match self.rep_at(node.binder, node.level) {
-            None => self.vals.get(wide(node.binder))
+            None => self
+                .vals
+                .get(wide(node.binder))
                 .and_then(|vals| vals.fragments.get(wide(node.ord)))
-                .copied().map_or(NodeKind::Empty, NodeKind::Fragment),
+                .copied()
+                .map_or(NodeKind::Empty, NodeKind::Fragment),
             Some(rep) => match self.iterations(rep, node.ord) {
                 Some(range) if range.start < range.end => NodeKind::Nested(range.end - range.start),
                 Some(_) | None => NodeKind::Empty,
@@ -359,7 +385,8 @@ impl Values for Flat<'_> {
 
     fn child(&self, node: FlatNode, idx: u32) -> FlatNode {
         // An absent iteration has no value. NONE cannot be a stored ordinal.
-        let ord = self.rep_at(node.binder, node.level)
+        let ord = self
+            .rep_at(node.binder, node.level)
             .and_then(|rep| self.iterations(rep, node.ord))
             .and_then(|range| range.start.checked_add(idx).filter(|&ord| ord < range.end))
             .unwrap_or(NONE);
@@ -369,17 +396,11 @@ impl Values for Flat<'_> {
 
 /// Whether two bindings are the same values: every binder's node, and under it every
 /// iteration's. The oracle's comparison of the two matchers.
-pub(crate) fn same<A: Values>(
-    a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>,
-) -> bool {
-    {
-        same_in(a, b, binders, view)
-    }
+pub(crate) fn same<A: Values>(a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>) -> bool {
+    { same_in(a, b, binders, view) }
 }
 
-fn same_in<A: Values>(
-    a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>,
-) -> bool {
+fn same_in<A: Values>(a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>) -> bool {
     let mut storage = CapVec::<(A::Node, FlatNode)>::new();
     let work = &mut storage;
     for binder in 0..binders {
@@ -393,7 +414,8 @@ fn same_in<A: Values>(
                     for idx in 0..len {
                         let at = src.at;
                         if !expect_tt(view, &mut src)
-                            || a.kind(a.child(x, idx)) != NodeKind::Fragment(tt_fragment(view, at, src.at))
+                            || a.kind(a.child(x, idx))
+                                != NodeKind::Fragment(tt_fragment(view, at, src.at))
                         {
                             return false;
                         }
@@ -441,8 +463,11 @@ fn needs_boundary(view: &View<'_>, end: u32) -> bool {
     match view.kind(last) {
         TokenKind::Punct { spacing: Spacing::Joint, .. } => true,
         TokenKind::Punct { spacing: Spacing::JointHidden, .. } => last + 1 < end,
-        TokenKind::Punct { spacing: Spacing::Alone, .. } | TokenKind::Ident { .. }
-        | TokenKind::Literal { .. } | TokenKind::Open(_) | TokenKind::Close(_) => false,
+        TokenKind::Punct { spacing: Spacing::Alone, .. }
+        | TokenKind::Ident { .. }
+        | TokenKind::Literal { .. }
+        | TokenKind::Open(_)
+        | TokenKind::Close(_) => false,
     }
 }
 
@@ -497,14 +522,23 @@ fn fit(view: &View<'_>, def: Def<'_>, loc: Loc, under: Under, glued: &mut Option
             Some(at) if view.kind(at) == TokenKind::Open(delim) => Fit::Inside,
             Some(_) | None => Fit::No,
         },
-        Loc::Open(_) => taken(token.map_or(false, |at| matches!(view.kind(at), TokenKind::Open(_)))),
+        Loc::Open(_) => {
+            taken(token.map_or(false, |at| matches!(view.kind(at), TokenKind::Open(_))))
+        }
         Loc::Close(_) => taken(under.closed),
         Loc::Literal(lhs) => taken(token.map_or(false, |at| same_literal(view, at, def, lhs))),
-        Loc::Ident(lhs) => taken(token.map_or(false, |at| super::matcher::same_name(view, at, def, lhs))),
+        Loc::Ident(lhs) => {
+            taken(token.map_or(false, |at| super::matcher::same_name(view, at, def, lhs)))
+        }
         Loc::Crate(_) => taken(match token.map(|at| view.kind(at)) {
             Some(TokenKind::Ident { raw, .. }) => raw == Raw::No && view.bytes(src.at) == b"$crate",
-            Some(TokenKind::Literal { .. } | TokenKind::Punct { .. }
-            | TokenKind::Open(_) | TokenKind::Close(_)) | None => false,
+            Some(
+                TokenKind::Literal { .. }
+                | TokenKind::Punct { .. }
+                | TokenKind::Open(_)
+                | TokenKind::Close(_),
+            )
+            | None => false,
         }),
         Loc::Punct { at: lhs, len: lhs_len } => {
             let len = *glued.get_or_insert_with(|| match token {
@@ -609,16 +643,14 @@ pub(crate) fn match_(
     view: &mut View<'_>,
     m: &mut Linear<'_>,
 ) -> Result<Outcome, Refused> {
-    { 
-        match_in(engine, arm_idx, view, m)
-    }
+    { match_in(engine, arm_idx, view, m) }
 }
 
 fn match_in(
     engine: &mut Engine<'_, '_>,
     arm_idx: usize,
     view: &mut View<'_>,
-    m: &mut Linear<'_>
+    m: &mut Linear<'_>,
 ) -> Result<Outcome, Refused> {
     let program = engine.program;
     let def = engine.def;
@@ -649,7 +681,10 @@ fn match_in(
             engine.budget.step()?;
             // The only position there is: what it has made is the match's.
             let solo = failed_starts == 0
-                && m.work.is_empty() && m.next.is_empty() && m.bb.is_empty() && m.eof.is_empty();
+                && m.work.is_empty()
+                && m.next.is_empty()
+                && m.bb.is_empty()
+                && m.eof.is_empty();
             if solo && t.pend != NONE {
                 m.flush(t.pend)?;
                 t.pend = NONE;
@@ -670,8 +705,7 @@ fn match_in(
                         None
                     };
                     if let Some(binder) = tt.filter(|_| {
-                        solo
-                            && rep.sep == NONE
+                        solo && rep.sep == NONE
                             && rep.kind != RepKind::ZeroOrOne
                             && matches!(after, Loc::Close(_) | Loc::Eof)
                             && program.locs.get(wide(rep.body) + 1) == Some(&Loc::RepEnd(r))
@@ -684,7 +718,8 @@ fn match_in(
                         let tables = &program.nests.tables;
                         let slot = wide(arm.names.checked_add(binder).ok_or(Refused::Invalid)?);
                         let local = wide(r.checked_sub(nest.rep_lo).ok_or(Refused::Invalid)?);
-                        let mut direct = *tables.rep_depth.get(wide(r)).ok_or(Refused::Invalid)? == 0
+                        let mut direct = *tables.rep_depth.get(wide(r)).ok_or(Refused::Invalid)?
+                            == 0
                             && *tables.direct.get(slot).ok_or(Refused::Invalid)?;
                         while !src.is_empty() {
                             engine.budget.step()?;
@@ -693,8 +728,9 @@ fn match_in(
                                 return Ok(Outcome::Failed);
                             }
                             m.flat.apply(Event::Iter(r))?;
-                            if direct && (*m.flat.total.get(local).ok_or(Refused::Invalid)? == REP_LIMIT
-                                || (!src.is_empty() && needs_boundary(view, src.at)))
+                            if direct
+                                && (*m.flat.total.get(local).ok_or(Refused::Invalid)? == REP_LIMIT
+                                    || (!src.is_empty() && needs_boundary(view, src.at)))
                             {
                                 // Materialize the preceding prefix once, without charging
                                 // again for the trees already matched.
@@ -704,20 +740,28 @@ fn match_in(
                                     if !expect_tt(view, &mut prefix) {
                                         return Err(Refused::Invalid);
                                     }
-                                    m.flat.apply(Event::Bind(binder, tt_fragment(view, from, prefix.at)))?;
+                                    m.flat.apply(Event::Bind(
+                                        binder,
+                                        tt_fragment(view, from, prefix.at),
+                                    ))?;
                                 }
                                 direct = false;
                             }
                             if !direct {
-                                m.flat.apply(Event::Bind(binder, tt_fragment(view, start, src.at)))?;
+                                m.flat
+                                    .apply(Event::Bind(binder, tt_fragment(view, start, src.at)))?;
                             }
                         }
                         if direct {
-                            m.flat.vals.get_mut(wide(binder)).ok_or(Refused::Invalid)?.run = Some(Toks { at, end: src.at });
+                            m.flat.vals.get_mut(wide(binder)).ok_or(Refused::Invalid)?.run =
+                                Some(Toks { at, end: src.at });
                         }
                         // The level is at its end, and nothing of it is taken yet: the one
                         // position goes on after the repetition, with the end under it.
-                        push_match(&mut m.work, Thread { dot: rep.after, pend: NONE, after: NONE, sep: false })?;
+                        push_match(
+                            &mut m.work,
+                            Thread { dot: rep.after, pend: NONE, after: NONE, sep: false },
+                        )?;
                         continue 'step;
                     }
                     let skip = matches!(rep.kind, RepKind::ZeroOrMore | RepKind::ZeroOrOne)
@@ -749,7 +793,13 @@ fn match_in(
                             push_match(&mut m.next, t)?;
                         }
                     } else if rep.kind != RepKind::ZeroOrOne
-                        && fit(view, def, *program.locs.get(wide(rep.body)).ok_or(Refused::Invalid)?, under, &mut glued) != Fit::No
+                        && fit(
+                            view,
+                            def,
+                            *program.locs.get(wide(rep.body)).ok_or(Refused::Invalid)?,
+                            under,
+                            &mut glued,
+                        ) != Fit::No
                     {
                         t.dot = rep.body;
                         t.sep = false;
@@ -778,8 +828,14 @@ fn match_in(
                         false => push_match(&mut m.bb, (t, value, fork.at))?,
                     }
                 }
-                Loc::Literal(_) | Loc::Ident(_) | Loc::Crate(_) | Loc::Punct { .. }
-                | Loc::Subtree(_) | Loc::Open(_) | Loc::Close(_) | Loc::Eof => match fit(view, def, loc, under, &mut glued) {
+                Loc::Literal(_)
+                | Loc::Ident(_)
+                | Loc::Crate(_)
+                | Loc::Punct { .. }
+                | Loc::Subtree(_)
+                | Loc::Open(_)
+                | Loc::Close(_)
+                | Loc::Eof => match fit(view, def, loc, under, &mut glued) {
                     Fit::No | Fit::Later => {}
                     Fit::End => push_match(&mut m.eof, t)?,
                     Fit::Inside => {
@@ -824,14 +880,19 @@ fn match_in(
                 match (!src.is_empty()).then_some(src.at) {
                     Some(at) => match view.kind(at) {
                         TokenKind::Open(_) => {
-                            push_match(&mut m.stack, Level { at: view.close_of(at) + 1, end: src.end })?;
+                            push_match(
+                                &mut m.stack,
+                                Level { at: view.close_of(at) + 1, end: src.end },
+                            )?;
                             if m.stack.len() > DEPTH_BOUND {
                                 return Err(Refused::Limit(crate::error::RulesLimit::Depth));
                             }
                             src = view.inside(at);
                         }
-                        TokenKind::Literal { .. } | TokenKind::Punct { .. }
-                        | TokenKind::Ident { .. } | TokenKind::Close(_) => src.at += 1,
+                        TokenKind::Literal { .. }
+                        | TokenKind::Punct { .. }
+                        | TokenKind::Ident { .. }
+                        | TokenKind::Close(_) => src.at += 1,
                     },
                     None => {
                         if let Some(level) = m.stack.pop() {
@@ -846,7 +907,8 @@ fn match_in(
             core::mem::swap(&mut m.work, &mut m.next);
         } else {
             let (mut t, value, after) = m.bb.pop().ok_or(Refused::Invalid)?;
-            let Loc::Var { binder, .. } = *program.locs.get(wide(t.dot)).ok_or(Refused::Invalid)? else {
+            let Loc::Var { binder, .. } = *program.locs.get(wide(t.dot)).ok_or(Refused::Invalid)?
+            else {
                 return Err(Refused::Invalid);
             };
             m.flush(t.pend)?;

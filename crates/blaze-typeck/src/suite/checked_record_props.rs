@@ -20,9 +20,9 @@
 //! (the suite's `checked_record` body), its first expression's type the generated one.
 
 use alloc::boxed::Box;
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use blaze_sim::{Broken, Config, Tape, check};
 
@@ -90,7 +90,9 @@ fn build(tys: &mut PortableTys<'_>, m: &M, reversed: bool) -> Result<PTy, CheckE
             }
             PNode::Tuple(tys.intern_list(&kids)?)
         }
-        M::Ref(m, k) => PNode::Ref(if *m { Mutbl::Mut } else { Mutbl::Not }, build(tys, k, reversed)?),
+        M::Ref(m, k) => {
+            PNode::Ref(if *m { Mutbl::Mut } else { Mutbl::Not }, build(tys, k, reversed)?)
+        }
         M::Ptr(k) => PNode::Ptr(Mutbl::Not, build(tys, k, reversed)?),
         M::Slice(k) => PNode::Slice(build(tys, k, reversed)?),
     };
@@ -116,10 +118,18 @@ impl core::fmt::Display for RecordBroken {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             RecordBroken::ArenaIds { ty, lens } => {
-                write!(f, "`{ty}` from two arenas gave two records ({} and {} bytes)", lens.0, lens.1)
+                write!(
+                    f,
+                    "`{ty}` from two arenas gave two records ({} and {} bytes)",
+                    lens.0, lens.1
+                )
             }
-            RecordBroken::ReEncode { ty } => write!(f, "the record of `{ty}` decoded re-encodes to other bytes"),
-            RecordBroken::Panicked { bit } => write!(f, "reading the record with bit {bit} flipped panicked"),
+            RecordBroken::ReEncode { ty } => {
+                write!(f, "the record of `{ty}` decoded re-encodes to other bytes")
+            }
+            RecordBroken::Panicked { bit } => {
+                write!(f, "reading the record with bit {bit} flipped panicked")
+            }
             RecordBroken::ReEncodeRefused { bit, error } => {
                 write!(f, "bit {bit} flipped decoded, but its columns encode as {error}")
             }
@@ -155,7 +165,10 @@ fn template() -> Result<Checked<'static>, Broken<RecordBroken>> {
         b.call(f, &[x, y])
     });
     if !c.diags.is_empty() || c.expr_ty.is_empty() {
-        return Err(Broken::Harness(format!("the template body is not clean, or has no expression: {:?}", c.diags)));
+        return Err(Broken::Harness(format!(
+            "the template body is not clean, or has no expression: {:?}",
+            c.diags
+        )));
     }
     Ok(c)
 }
@@ -173,10 +186,13 @@ fn record_with(
     if plant == ExportPlant::LeakIds {
         for i in 0..src.view().len() {
             let i = u32::try_from(i).map_err(|e| harness("a source id", e))?;
-            d.types.copy_from(src.view(), PTy(i), None).map_err(|e| harness("copying the source table", e))?;
+            d.types
+                .copy_from(src.view(), PTy(i), None)
+                .map_err(|e| harness("copying the source table", e))?;
         }
     }
-    let t = d.types.copy_from(src.view(), root, None).map_err(|e| harness("exporting the type", e))?;
+    let t =
+        d.types.copy_from(src.view(), root, None).map_err(|e| harness("exporting the type", e))?;
     d.expr_ty[0] = t;
     encode(&d).map_err(|e| harness("the record with the type", e))
 }
@@ -198,7 +214,10 @@ fn arenas_case(tape: &Tape, plant: ExportPlant) -> Result<(), Broken<RecordBroke
     }
     let ty = format!("{m:?}");
     if records[0][..] != records[1][..] {
-        return Err(Broken::Oracle(RecordBroken::ArenaIds { ty, lens: (records[0].len(), records[1].len()) }));
+        return Err(Broken::Oracle(RecordBroken::ArenaIds {
+            ty,
+            lens: (records[0].len(), records[1].len()),
+        }));
     }
     let d = decode(&records[0]).map_err(|e| harness("the record decoded", e))?;
     let again = encode(&d).map_err(|e| harness("the decoded record encoded", e))?;
@@ -222,8 +241,11 @@ fn one_type_from_two_arenas_is_one_record() {
 #[test]
 fn control_an_export_that_leaks_arena_ids_is_caught() {
     crate::tests::control(
-        Config::cases(300), ExportPlant::None, ExportPlant::LeakIds,
-        "from two arenas gave two records", arenas_case,
+        Config::cases(300),
+        ExportPlant::None,
+        ExportPlant::LeakIds,
+        "from two arenas gave two records",
+        arenas_case,
     );
 }
 
@@ -247,18 +269,19 @@ fn flip_case(tape: &Tape, plant: ReadPlant) -> Result<(), Broken<RecordBroken>> 
     let mut flipped = record_with(&c, &src, root, ExportPlant::None)?[..].to_vec();
     let bit = tape.index(flipped.len() * 8, "bit");
     flipped[bit / 8] ^= 1 << (bit % 8);
-    let read = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| -> Result<(), RecordBroken> {
-        if plant == ReadPlant::TrustsHeader {
-            trusting_read(&flipped);
-        }
-        // Refused by name (any `CheckedRecordError`) is a pass.
-        let Ok(d) = decode(&flipped) else { return Ok(()) };
-        let again = encode(&d).map_err(|error| RecordBroken::ReEncodeRefused { bit, error })?;
-        match decode(&again) {
-            Ok(back) if back.same_result(&d) => Ok(()),
-            Ok(_) | Err(_) => Err(RecordBroken::Unstable { bit }),
-        }
-    }));
+    let read =
+        std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| -> Result<(), RecordBroken> {
+            if plant == ReadPlant::TrustsHeader {
+                trusting_read(&flipped);
+            }
+            // Refused by name (any `CheckedRecordError`) is a pass.
+            let Ok(d) = decode(&flipped) else { return Ok(()) };
+            let again = encode(&d).map_err(|error| RecordBroken::ReEncodeRefused { bit, error })?;
+            match decode(&again) {
+                Ok(back) if back.same_result(&d) => Ok(()),
+                Ok(_) | Err(_) => Err(RecordBroken::Unstable { bit }),
+            }
+        }));
     match read {
         Ok(Ok(())) => Ok(()),
         Ok(Err(broken)) => Err(Broken::Oracle(broken)),
@@ -279,7 +302,10 @@ fn a_flipped_bit_is_refused_or_decodes() {
 #[test]
 fn control_a_reader_that_trusts_the_header_is_caught() {
     crate::tests::control(
-        Config::cases(500), ReadPlant::None, ReadPlant::TrustsHeader,
-        "flipped panicked", flip_case,
+        Config::cases(500),
+        ReadPlant::None,
+        ReadPlant::TrustsHeader,
+        "flipped panicked",
+        flip_case,
     );
 }

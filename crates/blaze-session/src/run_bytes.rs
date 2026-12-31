@@ -29,20 +29,22 @@
 
 use core::fmt;
 
-use foldhash::fast::FixedState as BuildKeyHasher;
-use hashbrown::HashMap as ByHash;
-use hashbrown::HashSet as ByHashSet;
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
-use blaze_ids::ContentId;
-use blaze_ladder::code_records::{CodeClass, CodeKey, CodeStore, ENTRY_FORM, EntryError, EntryView, StoreError, entry_under};
-use blaze_tier::record::VerifiedRecordBytes;
-use blaze_launch::wire::RecordId;
-use blaze_launch::wire::data::Datum;
-use blaze_launch::wire::run::{BYTES_RECORD_MOST, Symbol};
 use crate::boot_image::BootImageMissReason;
 use crate::run_parent::{Folder, Front, ParentError, RecordsDir};
 use crate::start_list::Row;
+use blaze_ids::ContentId;
+use blaze_ladder::code_records::{
+    CodeClass, CodeKey, CodeStore, ENTRY_FORM, EntryError, EntryView, StoreError, entry_under,
+};
+use blaze_launch::wire::RecordId;
+use blaze_launch::wire::data::Datum;
+use blaze_launch::wire::run::{BYTES_RECORD_MOST, Symbol};
+use blaze_tier::record::VerifiedRecordBytes;
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as ByHash;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as ByHashSet;
+use hashbrown::HashSet as Set;
 
 /// The pointer domain of a datum that is its entry's own record (a static's datum).
 pub(crate) const RECORD_OF: &str = "blaze-cli run record by id: the entry's own record 1";
@@ -60,7 +62,11 @@ pub(crate) fn pointer(domain: &'static str, record: &[u8; 32]) -> CodeKey {
 }
 
 /// [`pointer`] parameterized by `entry_form` so tests can verify cross-form key isolation.
-pub(crate) fn pointer_for_form(domain: &'static str, record: &[u8; 32], entry_form: u32) -> CodeKey {
+pub(crate) fn pointer_for_form(
+    domain: &'static str,
+    record: &[u8; 32],
+    entry_form: u32,
+) -> CodeKey {
     let mut bytes = [0u8; 36];
     bytes[..32].copy_from_slice(record);
     bytes[32..].copy_from_slice(&entry_form.to_le_bytes());
@@ -92,7 +98,11 @@ pub(crate) struct RawRecordForm;
 
 #[cfg(test)]
 impl blaze_ladder::body_ids::Form for RawRecordForm {
-    fn declared(&self, entry: &[u8], out: &mut blaze_ladder::body_ids::DeclaredList) -> Result<(), EntryError> {
+    fn declared(
+        &self,
+        entry: &[u8],
+        out: &mut blaze_ladder::body_ids::DeclaredList,
+    ) -> Result<(), EntryError> {
         let view = blaze_tier::record::read(entry).map_err(EntryError::Record)?;
         for i in 0..view.declared_count() {
             let row = view.declared(i);
@@ -114,7 +124,10 @@ pub(crate) struct DecodedEntry<'e> {
 
 impl<'e> DecodedEntry<'e> {
     pub(crate) fn read(
-        front: &impl Front, store: &'e dyn CodeStore, under: CodeKey, bytes: &'e [u8],
+        front: &impl Front,
+        store: &'e dyn CodeStore,
+        under: CodeKey,
+        bytes: &'e [u8],
     ) -> Result<Self, EntryError> {
         Ok(Self { bytes, view: front.form().code_entry(store, under, bytes)? })
     }
@@ -134,7 +147,11 @@ impl<'e> DecodedEntry<'e> {
         self.bytes
     }
 
-    pub(crate) fn declared(self, front: &impl Front, out: &mut blaze_ladder::body_ids::DeclaredList) -> Result<(), EntryError> {
+    pub(crate) fn declared(
+        self,
+        front: &impl Front,
+        out: &mut blaze_ladder::body_ids::DeclaredList,
+    ) -> Result<(), EntryError> {
         match self.view {
             Some(view) => view.append_declared(out),
             None => front.form().declared(self.bytes, out),
@@ -142,28 +159,41 @@ impl<'e> DecodedEntry<'e> {
     }
 
     pub(crate) fn statics_named(
-        self, front: &impl Front, out: &mut std::vec::Vec<Symbol>,
+        self,
+        front: &impl Front,
+        out: &mut std::vec::Vec<Symbol>,
     ) -> Result<(), EntryError> {
         let Some(view) = self.view else { return front.statics_named(self.bytes, out) };
-        view.each_static_named(|target| {  out.push(Symbol(target.0)) })
+        view.each_static_named(|target| out.push(Symbol(target.0)))
     }
 
     pub(crate) fn each_vtable(
-        self, front: &impl Front, symbol: [u8; 32], each: &mut dyn FnMut(Symbol, &[u8]) -> Result<(), ParentError>,
+        self,
+        front: &impl Front,
+        symbol: [u8; 32],
+        each: &mut dyn FnMut(Symbol, &[u8]) -> Result<(), ParentError>,
     ) -> Result<(), ParentError> {
         let Some(view) = self.view else { return front.each_vtable(symbol, self.bytes, each) };
-        view.each_vtable(|name, datum| each(Symbol(name.0), datum.encoded()), |why| ParentError::Entry { symbol, why })
+        view.each_vtable(
+            |name, datum| each(Symbol(name.0), datum.encoded()),
+            |why| ParentError::Entry { symbol, why },
+        )
     }
 }
 
 /// These are the exact names that Walk::step_placed will reconstruct.
 /// The optimized record's own declarations cannot certify a cold edge.
 fn baseline_functions(
-    front: &impl Front, symbol: [u8; 32], entry: DecodedEntry<'_>
+    front: &impl Front,
+    symbol: [u8; 32],
+    entry: DecodedEntry<'_>,
 ) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
     let mut declarations = blaze_ladder::body_ids::DeclaredList::new();
     entry.declared(front, &mut declarations).map_err(|why| ParentError::Entry { symbol, why })?;
-    let mut functions = ByHashSet::with_capacity_and_hasher(declarations.len(), foldhash::fast::FixedState::default());
+    let mut functions = ByHashSet::with_capacity_and_hasher(
+        declarations.len(),
+        foldhash::fast::FixedState::default(),
+    );
     for i in 0..declarations.len() {
         functions.insert(blaze_ladder::symbols::fn_symbol_of_name(declarations.row(i).1).0);
     }
@@ -173,22 +203,30 @@ fn baseline_functions(
 /// A staged image keeps just the entry slice and its proof per row. Only a
 /// promoted target with a cold edge needs the full declarations again.
 pub(crate) fn staged_functions(
-    front: &impl Front, symbol: [u8; 32], bytes: &[u8], proof: Option<VerifiedRecordBytes<'_>>
+    front: &impl Front,
+    symbol: [u8; 32],
+    bytes: &[u8],
+    proof: Option<VerifiedRecordBytes<'_>>,
 ) -> Result<ByHashSet<[u8; 32], foldhash::fast::FixedState>, ParentError> {
-    let view = proof.map(|checked| EntryView::read_pinned(bytes, Some(checked)))
-        .transpose().map_err(|why| ParentError::Entry { symbol, why })?;
+    let view = proof
+        .map(|checked| EntryView::read_pinned(bytes, Some(checked)))
+        .transpose()
+        .map_err(|why| ParentError::Entry { symbol, why })?;
     baseline_functions(front, symbol, DecodedEntry { bytes, view })
 }
 
 /// Recover a cold edge only from the entry matching the certified row.
 pub(crate) fn admitted_functions(
-    row: Row, (front, store): (&impl Front, &dyn CodeStore)
+    row: Row,
+    (front, store): (&impl Front, &dyn CodeStore),
 ) -> Result<Option<ByHashSet<[u8; 32], foldhash::fast::FixedState>>, ParentError> {
     let mut declared = None;
     if admit_code(row, front, store, |_, _, entry| {
         declared = Some(baseline_functions(front, row.symbol.0, entry)?);
         Ok(())
-    })?.is_some() {
+    })?
+    .is_some()
+    {
         return Ok(None);
     }
     Ok(declared)
@@ -213,7 +251,10 @@ pub(crate) fn admit_code<'s, F: Front>(
         if target.is_some() {
             return Ok(Some(BootImageMissReason::MovedCode));
         }
-        return Err(stored(StoreError::Failed { key: under, what: "code digest disagrees with the certified start list" }));
+        return Err(stored(StoreError::Failed {
+            key: under,
+            what: "code digest disagrees with the certified start list",
+        }));
     }
     accept(bytes, under, entry)?;
     Ok(None)
@@ -251,9 +292,16 @@ pub(crate) fn admit_record<F: Front>(
 ) -> Result<Option<BootImageMissReason>, ParentError> {
     let stored = |why| ParentError::Store { symbol: symbol.0, why };
     let unread = |why| ParentError::Entry { symbol: symbol.0, why };
-    let mismatch = |key| stored(StoreError::Failed { key, what: "record digest disagrees with the certified start list" });
+    let mismatch = |key| {
+        stored(StoreError::Failed {
+            key,
+            what: "record digest disagrees with the certified start list",
+        })
+    };
     if let Some(key) = code {
-        return admit_code(Row { symbol, key, record }, front, store, |bytes, under, _| accept(bytes, Kept::Code(under)));
+        return admit_code(Row { symbol, key, record }, front, store, |bytes, under, _| {
+            accept(bytes, Kept::Code(under))
+        });
     }
     if let Some(under) = store.pointed(pointer(RECORD_OF, &record.0)).map_err(stored)? {
         if let Some(entry) = store.get(under).map_err(stored)? {
@@ -278,26 +326,33 @@ pub(crate) fn admit_record<F: Front>(
             symbols: ByHashSet::with_hasher(BuildKeyHasher::default()),
             records: ByHash::with_hasher(BuildKeyHasher::default()),
         };
-        DecodedEntry::read(front, store, under, entry).map_err(unread)?.each_vtable(front, symbol.0, &mut |name, bytes| {
-            siblings.symbols.try_reserve(1).map_err(|_| no_room(name.0.len()))?;
-            if !siblings.symbols.insert(name.0) {
-                return Err(unread(EntryError::VtablesOrder));
-            }
-            let digest = *blake3::hash(bytes).as_bytes();
-            if let Some(held) = siblings.records.get(&digest) {
-                if held.as_slice() != bytes {
-                    return Err(mismatch(under));
+        DecodedEntry::read(front, store, under, entry).map_err(unread)?.each_vtable(
+            front,
+            symbol.0,
+            &mut |name, bytes| {
+                siblings.symbols.try_reserve(1).map_err(|_| no_room(name.0.len()))?;
+                if !siblings.symbols.insert(name.0) {
+                    return Err(unread(EntryError::VtablesOrder));
                 }
-            } else {
-                siblings.records.try_reserve(1).map_err(|_| no_room(bytes.len()))?;
-                let mut held = Vec::new();
-                held.try_reserve_exact(bytes.len()).map_err(|_| no_room(bytes.len()))?;
-                held.extend_from_slice(bytes);
-                siblings.records.insert(digest, held);
-            }
-            Ok(())
-        })?;
-        vtables.entries.try_reserve(1).map_err(|_| no_room(core::mem::size_of::<([u8; 32], Siblings)>()))?;
+                let digest = *blake3::hash(bytes).as_bytes();
+                if let Some(held) = siblings.records.get(&digest) {
+                    if held.as_slice() != bytes {
+                        return Err(mismatch(under));
+                    }
+                } else {
+                    siblings.records.try_reserve(1).map_err(|_| no_room(bytes.len()))?;
+                    let mut held = Vec::new();
+                    held.try_reserve_exact(bytes.len()).map_err(|_| no_room(bytes.len()))?;
+                    held.extend_from_slice(bytes);
+                    siblings.records.insert(digest, held);
+                }
+                Ok(())
+            },
+        )?;
+        vtables
+            .entries
+            .try_reserve(1)
+            .map_err(|_| no_room(core::mem::size_of::<([u8; 32], Siblings)>()))?;
         vtables.entries.insert(key, siblings);
     }
     let siblings = &vtables.entries[&key];
@@ -367,11 +422,19 @@ impl fmt::Display for SentWhy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SentWhy::Empty => write!(f, "it has no bytes, and a `Bytes` part is never empty"),
-            SentWhy::TooLong { len } => write!(f, "it is {len} bytes, longer than BYTES_RECORD_MOST ({BYTES_RECORD_MOST}), which the program refuses"),
-            SentWhy::NoRoom { len } => write!(f, "the parent's allocator refused room for its {len} bytes"),
+            SentWhy::TooLong { len } => write!(
+                f,
+                "it is {len} bytes, longer than BYTES_RECORD_MOST ({BYTES_RECORD_MOST}), which the program refuses"
+            ),
+            SentWhy::NoRoom { len } => {
+                write!(f, "the parent's allocator refused room for its {len} bytes")
+            }
             SentWhy::Store(why) => write!(f, "{why}"),
             SentWhy::Entry(why) => write!(f, "the entry that holds it does not read: {why}"),
-            SentWhy::NotKept => write!(f, "this run did not send it from an entry the store holds (an unkeyed instance's is never put), so its bytes are not here to read"),
+            SentWhy::NotKept => write!(
+                f,
+                "this run did not send it from an entry the store holds (an unkeyed instance's is never put), so its bytes are not here to read"
+            ),
         }
     }
 }
@@ -381,7 +444,13 @@ impl fmt::Display for SentWhy {
 pub(crate) enum Delivery {
     /// One file a record under the home's `run/records` ([`RecordsDir`]), kept as the tested
     /// control behind the seam (rule 78).
-    #[cfg_attr(not(test), expect(dead_code, reason = "kept as the tested control in run_bytes_tests.rs (rule 78); live callers use Delivery::Inline"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "kept as the tested control in run_bytes_tests.rs (rule 78); live callers use Delivery::Inline"
+        )
+    )]
     Files,
     /// Inline over descriptor 3 ([`RunBytes`]): sends each record once per run, writes no file.
     Inline,
@@ -426,14 +495,25 @@ impl Folder for Chosen<'_> {
         }
     }
 
-    fn admit_datum<F: Front>(&mut self, datum: Datum, front: &F, store: &dyn CodeStore, vtables: &mut VtableCache) -> Result<bool, ParentError> {
+    fn admit_datum<F: Front>(
+        &mut self,
+        datum: Datum,
+        front: &F,
+        store: &dyn CodeStore,
+        vtables: &mut VtableCache,
+    ) -> Result<bool, ParentError> {
         match self {
             Chosen::Files(files) => files.admit_datum(datum, front, store, vtables),
             Chosen::Inline(inline) => inline.admit_datum(datum, front, store, vtables),
         }
     }
 
-    fn probe_code<'s, F: Front>(&mut self, row: Row, front: &F, store: &'s dyn CodeStore) -> Result<Option<Baseline<'s>>, ParentError> {
+    fn probe_code<'s, F: Front>(
+        &mut self,
+        row: Row,
+        front: &F,
+        store: &'s dyn CodeStore,
+    ) -> Result<Option<Baseline<'s>>, ParentError> {
         match self {
             Chosen::Files(files) => files.probe_code(row, front, store),
             Chosen::Inline(inline) => inline.probe_code(row, front, store),
@@ -475,14 +555,26 @@ impl Folder for Chosen<'_> {
         }
     }
 
-    fn kept(&mut self, record: RecordId, kept: Kept, store: &mut dyn CodeStore) -> Result<(), ParentError> {
+    fn kept(
+        &mut self,
+        record: RecordId,
+        kept: Kept,
+        store: &mut dyn CodeStore,
+    ) -> Result<(), ParentError> {
         match self {
             Chosen::Files(files) => files.kept(record, kept, store),
             Chosen::Inline(inline) => inline.kept(record, kept, store),
         }
     }
 
-    fn ahead<F: Front>(&mut self, symbol: Symbol, record: &RecordId, code: Option<CodeKey>, front: &F, store: &dyn CodeStore) -> Result<bool, ParentError> {
+    fn ahead<F: Front>(
+        &mut self,
+        symbol: Symbol,
+        record: &RecordId,
+        code: Option<CodeKey>,
+        front: &F,
+        store: &dyn CodeStore,
+    ) -> Result<bool, ParentError> {
         match self {
             Chosen::Files(files) => files.ahead(symbol, record, code, front, store),
             Chosen::Inline(inline) => inline.ahead(symbol, record, code, front, store),
@@ -496,7 +588,13 @@ impl Folder for Chosen<'_> {
         }
     }
 
-    fn read<F: Front>(&self, record: &RecordId, front: &F, store: &dyn CodeStore, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
+    fn read<F: Front>(
+        &self,
+        record: &RecordId,
+        front: &F,
+        store: &dyn CodeStore,
+        into: &mut std::vec::Vec<u8>,
+    ) -> Result<(), ParentError> {
         match self {
             Chosen::Files(files) => files.read(record, front, store, into),
             Chosen::Inline(inline) => inline.read(record, front, store, into),
@@ -560,7 +658,9 @@ impl RunBytes {
         if (bytes.len() as u64) > BYTES_RECORD_MOST {
             return Err(refused(SentWhy::TooLong { len: bytes.len() }));
         }
-        self.bytes.try_reserve(bytes.len()).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
+        self.bytes
+            .try_reserve(bytes.len())
+            .map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
         self.queued.try_reserve(1).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;
         self.bytes.extend_from_slice(bytes);
         self.queued.push((id, self.bytes.len()));
@@ -613,7 +713,12 @@ impl Folder for RunBytes {
         }
     }
 
-    fn kept(&mut self, record: RecordId, kept: Kept, store: &mut dyn CodeStore) -> Result<(), ParentError> {
+    fn kept(
+        &mut self,
+        record: RecordId,
+        kept: Kept,
+        store: &mut dyn CodeStore,
+    ) -> Result<(), ParentError> {
         let (domain, under) = match kept {
             Kept::Code(key) => {
                 self.keep_code(record, key);
@@ -635,9 +740,18 @@ impl Folder for RunBytes {
         Ok(())
     }
 
-    fn ahead<F: Front>(&mut self, symbol: Symbol, record: &RecordId, code: Option<CodeKey>, front: &F, store: &dyn CodeStore) -> Result<bool, ParentError> {
+    fn ahead<F: Front>(
+        &mut self,
+        symbol: Symbol,
+        record: &RecordId,
+        code: Option<CodeKey>,
+        front: &F,
+        store: &dyn CodeStore,
+    ) -> Result<bool, ParentError> {
         if let Some(key) = code {
-            let Some(baseline) = self.probe_code(Row { symbol, record: *record, key }, front, store)? else {
+            let Some(baseline) =
+                self.probe_code(Row { symbol, record: *record, key }, front, store)?
+            else {
                 return Ok(false);
             };
             if let Baseline::Inline { key, bytes } = baseline {
@@ -650,17 +764,36 @@ impl Folder for RunBytes {
         self.admit_datum(Datum { symbol, record: *record }, front, store, &mut vtables)
     }
 
-    fn admit_datum<F: Front>(&mut self, datum: Datum, front: &F, store: &dyn CodeStore, vtables: &mut VtableCache) -> Result<bool, ParentError> {
-        let miss = admit_record(datum.symbol, datum.record, None, front, store, vtables, |bytes, kept| {
-            if let Kept::Static { under } = kept {
-                self.seed_key_record(under, datum.record);
-            }
-            self.queue(datum.record.0, bytes)
-        })?;
+    fn admit_datum<F: Front>(
+        &mut self,
+        datum: Datum,
+        front: &F,
+        store: &dyn CodeStore,
+        vtables: &mut VtableCache,
+    ) -> Result<bool, ParentError> {
+        let miss = admit_record(
+            datum.symbol,
+            datum.record,
+            None,
+            front,
+            store,
+            vtables,
+            |bytes, kept| {
+                if let Kept::Static { under } = kept {
+                    self.seed_key_record(under, datum.record);
+                }
+                self.queue(datum.record.0, bytes)
+            },
+        )?;
         Ok(miss.is_none())
     }
 
-    fn probe_code<'s, F: Front>(&mut self, row: Row, front: &F, store: &'s dyn CodeStore) -> Result<Option<Baseline<'s>>, ParentError> {
+    fn probe_code<'s, F: Front>(
+        &mut self,
+        row: Row,
+        front: &F,
+        store: &'s dyn CodeStore,
+    ) -> Result<Option<Baseline<'s>>, ParentError> {
         let mut baseline = None;
         let miss = admit_code(row, front, store, |bytes, key, _| {
             baseline = Some(Baseline::Inline { key, bytes });
@@ -675,17 +808,29 @@ impl Folder for RunBytes {
         Sent { records: self.queued.as_slice(), bytes: self.bytes.as_slice() }
     }
 
-    fn read<F: Front>(&self, record: &RecordId, front: &F, store: &dyn CodeStore, into: &mut std::vec::Vec<u8>) -> Result<(), ParentError> {
+    fn read<F: Front>(
+        &self,
+        record: &RecordId,
+        front: &F,
+        store: &dyn CodeStore,
+        into: &mut std::vec::Vec<u8>,
+    ) -> Result<(), ParentError> {
         let refused = |why| ParentError::Sent { record: record.0, why };
         let Some(&key) = self.codes.get(&record.0) else { return Err(refused(SentWhy::NotKept)) };
-        let Some((under, entry)) = entry_under(store, key).map_err(|why| refused(SentWhy::Store(why)))? else {
+        let Some((under, entry)) =
+            entry_under(store, key).map_err(|why| refused(SentWhy::Store(why)))?
+        else {
             return Err(refused(SentWhy::NotKept));
         };
         let unread = |why| refused(SentWhy::Entry(why));
-        let bytes = DecodedEntry::read(front, store, under, entry).map_err(unread)?.record(front).map_err(unread)?;
+        let bytes = DecodedEntry::read(front, store, under, entry)
+            .map_err(unread)?
+            .record(front)
+            .map_err(unread)?;
         if *blake3::hash(bytes).as_bytes() != record.0 {
             return Err(refused(SentWhy::Store(StoreError::Failed {
-                key: under, what: "crash record digest disagrees with the published code",
+                key: under,
+                what: "crash record digest disagrees with the published code",
             })));
         }
         into.try_reserve(bytes.len()).map_err(|_| refused(SentWhy::NoRoom { len: bytes.len() }))?;

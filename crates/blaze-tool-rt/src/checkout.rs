@@ -20,7 +20,11 @@ pub fn checkout(raw: Option<&str>) -> io::Result<Checkout> {
     if raw.is_empty() || raw.starts_with('/') || raw.contains('\\') {
         return Err(invalid_path());
     }
-    let canonical = raw.split('/').filter(|part| !part.is_empty() && *part != ".").collect::<Vec<_>>().join("/");
+    let canonical = raw
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect::<Vec<_>>()
+        .join("/");
     if canonical.is_empty() {
         return Ok(Checkout::Here);
     }
@@ -32,8 +36,13 @@ fn invalid_path() -> io::Error {
 }
 
 pub fn checked_path(raw: &str) -> io::Result<PathBuf> {
-    if raw.is_empty() || raw.len() > MAX_PATH_LEN || raw.contains('\\') || raw.contains('\0')
-        || raw.split('/').any(|part| part.len() > MAX_NAME_LEN || part.as_bytes().get(1) == Some(&b':'))
+    if raw.is_empty()
+        || raw.len() > MAX_PATH_LEN
+        || raw.contains('\\')
+        || raw.contains('\0')
+        || raw
+            .split('/')
+            .any(|part| part.len() > MAX_NAME_LEN || part.as_bytes().get(1) == Some(&b':'))
         || Path::new(raw).components().any(|part| !matches!(part, Component::Normal(_)))
     {
         return Err(invalid_path());
@@ -51,7 +60,10 @@ pub fn file_location(root: &Path, raw: &str) -> Result<(PathBuf, PathBuf), CliEr
     let dir = if path.is_absolute() { parent.to_path_buf() } else { root.join(parent) };
     if !path.is_absolute() {
         checked_path(raw).map_err(CliError::Path)?;
-    } else if parent.components().any(|component| matches!(component, Component::ParentDir | Component::CurDir)) {
+    } else if parent
+        .components()
+        .any(|component| matches!(component, Component::ParentDir | Component::CurDir))
+    {
         return Err(CliError::Usage("absolute path must be canonical"));
     }
     Ok((dir, PathBuf::from(leaf)))
@@ -78,7 +90,10 @@ pub fn walk_confined<E>(
     limits: WalkLimits,
     mut visit: impl FnMut(PathBuf, fs::FileType, u64) -> Result<bool, E>,
 ) -> Result<(), WalkFailure<E>> {
-    let mut folders = limits.folders.checked_sub(1).ok_or(WalkFailure::Limit("checkout folder limit exceeded"))?;
+    let mut folders = limits
+        .folders
+        .checked_sub(1)
+        .ok_or(WalkFailure::Limit("checkout folder limit exceeded"))?;
     let mut remaining = limits.entries;
     let mut pending = vec![(start.map(Path::to_path_buf).unwrap_or_default(), 0)];
     while let Some((folder, depth)) = pending.pop() {
@@ -92,19 +107,26 @@ pub fn walk_confined<E>(
         for entry in entries {
             let entry = entry.map_err(WalkFailure::Fs)?;
             let name = entry.file_name();
-            let leaf = checked_path(name.to_str().ok_or(WalkFailure::Limit("non-UTF-8 checkout entry"))?)
-                .map_err(WalkFailure::Fs)?;
+            let leaf =
+                checked_path(name.to_str().ok_or(WalkFailure::Limit("non-UTF-8 checkout entry"))?)
+                    .map_err(WalkFailure::Fs)?;
             let path = folder.join(leaf);
             if path.as_os_str().len() > MAX_PATH_LEN {
                 return Err(WalkFailure::Limit("checkout path length limit exceeded"));
             }
-            remaining = remaining.checked_sub(1).ok_or(WalkFailure::Limit("checkout entry limit exceeded"))?;
+            remaining = remaining
+                .checked_sub(1)
+                .ok_or(WalkFailure::Limit("checkout entry limit exceeded"))?;
             let meta = fs::symlink_metadata(entry.path()).map_err(WalkFailure::Fs)?;
-            if visit(path.clone(), meta.file_type(), meta.len()).map_err(WalkFailure::Visit)? && meta.is_dir() {
+            if visit(path.clone(), meta.file_type(), meta.len()).map_err(WalkFailure::Visit)?
+                && meta.is_dir()
+            {
                 if depth >= limits.depth {
                     return Err(WalkFailure::Limit("checkout depth limit exceeded"));
                 }
-                folders = folders.checked_sub(1).ok_or(WalkFailure::Limit("checkout folder limit exceeded"))?;
+                folders = folders
+                    .checked_sub(1)
+                    .ok_or(WalkFailure::Limit("checkout folder limit exceeded"))?;
                 children.push((path, depth + 1));
             }
         }

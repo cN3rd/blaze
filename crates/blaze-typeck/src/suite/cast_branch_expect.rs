@@ -211,7 +211,9 @@ fn dyn_cast_target_drops_expectation_for_borrow_of_if() {
     let got2 = check_body(&fx, &b2, bad_fn, root2, Plant::None, InferPlant::None);
     assert_eq!(show(&fx, got2.types.view(), got2.expr_ty[if_e2.ix()]), "i32");
     assert!(
-        got2.diags.iter().any(|d| matches!(d.code, DiagCode::NonPrimitiveCast | DiagCode::Mismatch)),
+        got2.diags
+            .iter()
+            .any(|d| matches!(d.code, DiagCode::NonPrimitiveCast | DiagCode::Mismatch)),
         "expected cast failure for &dyn Empty, got: {:?}",
         got2.diags
     );

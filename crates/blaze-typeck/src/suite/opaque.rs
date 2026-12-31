@@ -16,9 +16,9 @@
 //! fn user16() -> u16 { need(mk(1u8)) }  // E0308: the bound says `Out = u8`
 //! ```
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::{Want, check_body, differences};
 use crate::body::IntSuffix;
@@ -81,7 +81,11 @@ fn a_caller_uses_an_opaque_types_bounds_at_its_arguments() {
     let (fx, user, _) = world();
     let (b, root) = body();
     let c = check_body(&fx, &b, user, root, Plant::None, InferPlant::None);
-    let want = Want { exprs: &[(ExprId(3), "impl mk::{opaque#0}"), (ExprId(4), "u8"), (ExprId(5), "u8")], pats: &[], diags: &[] };
+    let want = Want {
+        exprs: &[(ExprId(3), "impl mk::{opaque#0}"), (ExprId(4), "u8"), (ExprId(5), "u8")],
+        pats: &[],
+        diags: &[],
+    };
     let d = written(differences(&fx, &b, &c, &want));
     assert!(d.is_empty(), "\n{}", d.join("\n"));
 }
@@ -93,7 +97,8 @@ fn an_opaque_types_projection_is_its_bound_and_nothing_else() {
     let (fx, _, user16) = world();
     let (b, root) = body();
     let c = check_body(&fx, &b, user16, root, Plant::None, InferPlant::None);
-    let want = Want { exprs: &[(ExprId(4), "u8")], pats: &[], diags: &[(DiagCode::Mismatch, ExprId(4))] };
+    let want =
+        Want { exprs: &[(ExprId(4), "u8")], pats: &[], diags: &[(DiagCode::Mismatch, ExprId(4))] };
     let d = written(differences(&fx, &b, &c, &want));
     assert!(d.is_empty(), "\n{}", d.join("\n"));
 }
@@ -120,7 +125,8 @@ fn a_generic_opaque_at_two_instances_is_two_types() {
     let second = b.call(need2, &[inner2]);
     let root = b.block(&[s], Some(second));
     let c = check_body(&fx, &b, user16, root, Plant::None, InferPlant::None);
-    let want = Want { exprs: &[(first, "u8"), (second, "u16"), (root, "u16")], pats: &[], diags: &[] };
+    let want =
+        Want { exprs: &[(first, "u8"), (second, "u16"), (root, "u16")], pats: &[], diags: &[] };
     let d = written(differences(&fx, &b, &c, &want));
     assert!(d.is_empty(), "\n{}", d.join("\n"));
 }
@@ -146,7 +152,9 @@ fn defining_world() -> (Fx, ItemKey) {
 }
 
 /// `{ return 1u8; TAIL }` checked as `d`'s body.
-fn defining_body(tail: fn(&mut Bb) -> ExprId) -> (Fx, Bb, ExprId, crate::columns::Checked<'static>) {
+fn defining_body(
+    tail: fn(&mut Bb) -> ExprId,
+) -> (Fx, Bb, ExprId, crate::columns::Checked<'static>) {
     let (fx, d) = defining_world();
     let mut b = Bb::new();
     let one = b.int(Some(IntSuffix::Uint(UintTy::U8)));
@@ -182,7 +190,11 @@ fn control_opaque_not_opened() {
     let one = b.int(Some(IntSuffix::Uint(UintTy::U8)));
     let root = b.block(&[], Some(one));
     let c = check_body(&fx, &b, d, root, Plant::OpaqueNotOpened, InferPlant::None);
-    assert!(c.diags.iter().any(|d| d.code == DiagCode::Mismatch), "the unopened opaque was not caught: {:?}", c.diags);
+    assert!(
+        c.diags.iter().any(|d| d.code == DiagCode::Mismatch),
+        "the unopened opaque was not caught: {:?}",
+        c.diags
+    );
 }
 
 /// The same sentence: `{ return 1u8; "a" }` returns two types: E0308 at the second.
@@ -226,8 +238,14 @@ fn next_world() -> (Fx, ItemKey) {
     let next = fx.trait_fn(iterator, "next", true, &[m_self], opt_item);
     fx.use_trait(iterator);
     fx.lang_def(LangItem::IteratorNext, crate::world::Def::Fn(next));
-    fx.lang_def(LangItem::OptionNone, crate::world::Def::Ctor { adt: option, variant: 0, kind: crate::world::CtorKind::Unit });
-    fx.lang_def(LangItem::OptionSome, crate::world::Def::Ctor { adt: option, variant: 1, kind: crate::world::CtorKind::Tuple });
+    fx.lang_def(
+        LangItem::OptionNone,
+        crate::world::Def::Ctor { adt: option, variant: 0, kind: crate::world::CtorKind::Unit },
+    );
+    fx.lang_def(
+        LangItem::OptionSome,
+        crate::world::Def::Ctor { adt: option, variant: 1, kind: crate::world::CtorKind::Tuple },
+    );
     let u8_ = fx.u8();
     let none = fx.list(&[]);
     for name in ["opt_iter", "plain"] {
@@ -403,7 +421,9 @@ fn an_async_fn_returning_the_wrong_type_is_one_mismatch_at_the_value() {
     let inner = b.block(&[], Some(a));
     let root = b.async_block(inner, crate::body::Capture::Move);
     let c = check_body(&fx, &b, h, root, Plant::None, InferPlant::None);
-    let [diag] = c.diags.as_slice() else { panic!("one error at the returned string: {:?}", c.diags) };
+    let [diag] = c.diags.as_slice() else {
+        panic!("one error at the returned string: {:?}", c.diags)
+    };
     assert_eq!(diag.code, DiagCode::Mismatch);
     assert_eq!(diag.node, Some(crate::diag::Node::Expr(a)));
     assert_eq!(diag.at, b.view(h, root).expr_range(a));

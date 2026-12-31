@@ -2,10 +2,10 @@
 //! "Tests"): one line per declaration, directive or goal, read into a syntax tree that
 //! [`super::world`] lowers into the world's portable tables or the case's arena.
 
-use alloc::string::{String, ToString};
-use alloc::vec::Vec;
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 
 use crate::term::{FloatTy, IntTy, Mutbl, TypingMode, UintTy};
 
@@ -33,7 +33,10 @@ pub enum Tok {
 }
 
 const PUNCT2: [&str; 5] = ["::", "->", "==", "=>", "<:"];
-const PUNCT1: [&str; 23] = ["<", ">", "(", ")", "[", "]", "{", "}", ",", ";", ":", "=", "!", "?", "&", "*", "'", "@", "#", "+", "|", "_", "-"];
+const PUNCT1: [&str; 23] = [
+    "<", ">", "(", ")", "[", "]", "{", "}", ",", ";", ":", "=", "!", "?", "&", "*", "'", "@", "#",
+    "+", "|", "_", "-",
+];
 
 /// Strips a comment: `#` at the line's start or after whitespace.
 pub fn strip_comment(line: &str) -> &str {
@@ -56,7 +59,11 @@ pub fn lex(line: u32, s: &str) -> Parsed<Vec<Tok>> {
             i += 1;
             continue;
         }
-        if c.is_ascii_alphabetic() || (c == b'_' && i + 1 < b.len() && (b[i + 1].is_ascii_alphanumeric() || b[i + 1] == b'_')) {
+        if c.is_ascii_alphabetic()
+            || (c == b'_'
+                && i + 1 < b.len()
+                && (b[i + 1].is_ascii_alphanumeric() || b[i + 1] == b'_'))
+        {
             let st = i;
             while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                 i += 1;
@@ -69,7 +76,10 @@ pub fn lex(line: u32, s: &str) -> Parsed<Vec<Tok>> {
             while i < b.len() && b[i].is_ascii_digit() {
                 i += 1;
             }
-            let n = s[st..i].parse::<u64>().map_err(|cause| CaseError { line, what: format!("bad number {}: {cause}", &s[st..i]) })?;
+            let n = s[st..i].parse::<u64>().map_err(|cause| CaseError {
+                line,
+                what: format!("bad number {}: {cause}", &s[st..i]),
+            })?;
             out.push(Tok::Num(n));
             continue;
         }
@@ -124,7 +134,14 @@ pub enum TyA {
     Kind(u64),
     Dyn(Vec<BoundA>, Lt),
     /// `<self as Trait<args>>::Name<own>`, rigid when written `rigid <..>`.
-    Proj { self_ty: Box<TyA>, trait_: String, args: Vec<TyA>, name: String, own: Vec<TyA>, rigid: bool },
+    Proj {
+        self_ty: Box<TyA>,
+        trait_: String,
+        args: Vec<TyA>,
+        name: String,
+        own: Vec<TyA>,
+        rigid: bool,
+    },
     Opaque(String, Vec<TyA>, bool),
     /// `?N`, `?iN`, `?fN`, `?K`.
     Var(String),
@@ -225,12 +242,49 @@ pub struct ImplItemA {
 pub enum DeclA {
     /// `wheres`: the trait's `where` list (`trait T: S where P; P`), which is not elaborated
     /// (only `supers` and their associated item constraints are implied by `X: T`).
-    Trait { attrs: Attrs, name: String, params: Vec<ParamA>, supers: Vec<BoundA>, wheres: Vec<PredA>, items: Vec<TraitItemA> },
-    Adt { attrs: Attrs, name: String, params: Vec<ParamA>, is_enum: bool, variants: Vec<Vec<TyA>> },
-    Impl { attrs: Attrs, label: Option<String>, params: Vec<ParamA>, negative: bool, trait_: String, args: Vec<TyA>, self_ty: TyA, wheres: Vec<PredA>, items: Vec<ImplItemA> },
-    Fn { attrs: Attrs, name: String, params: Vec<ParamA>, inputs: Vec<TyA>, output: TyA },
-    Opaque { name: String, params: Vec<ParamA>, bounds: Vec<BoundA>, hidden: Option<TyA> },
-    Foreign { attrs: Attrs, name: String },
+    Trait {
+        attrs: Attrs,
+        name: String,
+        params: Vec<ParamA>,
+        supers: Vec<BoundA>,
+        wheres: Vec<PredA>,
+        items: Vec<TraitItemA>,
+    },
+    Adt {
+        attrs: Attrs,
+        name: String,
+        params: Vec<ParamA>,
+        is_enum: bool,
+        variants: Vec<Vec<TyA>>,
+    },
+    Impl {
+        attrs: Attrs,
+        label: Option<String>,
+        params: Vec<ParamA>,
+        negative: bool,
+        trait_: String,
+        args: Vec<TyA>,
+        self_ty: TyA,
+        wheres: Vec<PredA>,
+        items: Vec<ImplItemA>,
+    },
+    Fn {
+        attrs: Attrs,
+        name: String,
+        params: Vec<ParamA>,
+        inputs: Vec<TyA>,
+        output: TyA,
+    },
+    Opaque {
+        name: String,
+        params: Vec<ParamA>,
+        bounds: Vec<BoundA>,
+        hidden: Option<TyA>,
+    },
+    Foreign {
+        attrs: Attrs,
+        name: String,
+    },
 }
 
 /// What a goal is expected to answer.
@@ -394,7 +448,10 @@ struct P<'t> {
 
 impl P<'_> {
     fn err(&self, what: &str) -> CaseError {
-        CaseError { line: self.line, what: format!("{what} (at token {}: {:?})", self.i, self.t.get(self.i)) }
+        CaseError {
+            line: self.line,
+            what: format!("{what} (at token {}: {:?})", self.i, self.t.get(self.i)),
+        }
     }
 
     fn done(&self) -> bool {
@@ -629,7 +686,15 @@ impl P<'_> {
                         }
                         let default = if self.eat("=") { Some(self.ty()?) } else { None };
                         self.require_token(";")?;
-                        items.push(TraitItemA { lang, is_const, name, params, bounds, ty, default });
+                        items.push(TraitItemA {
+                            lang,
+                            is_const,
+                            name,
+                            params,
+                            bounds,
+                            ty,
+                            default,
+                        });
                     }
                 }
                 Ok(DeclA::Trait { attrs, name, params, supers, wheres, items })
@@ -714,7 +779,17 @@ impl P<'_> {
                         items.push(ImplItemA { is_default, is_const, name, params, value });
                     }
                 }
-                Ok(DeclA::Impl { attrs, label, params, negative, trait_, args, self_ty, wheres, items })
+                Ok(DeclA::Impl {
+                    attrs,
+                    label,
+                    params,
+                    negative,
+                    trait_,
+                    args,
+                    self_ty,
+                    wheres,
+                    items,
+                })
             }
             "fn" => {
                 let name = self.ident()?;
@@ -761,7 +836,14 @@ impl P<'_> {
             if t != "Sized" {
                 return Err(self.err("only `?Sized`"));
             }
-            return Ok(BoundA { negative: false, maybe: true, trait_: t, args: Vec::new(), assoc: Vec::new(), assoc_bounds: Vec::new() });
+            return Ok(BoundA {
+                negative: false,
+                maybe: true,
+                trait_: t,
+                args: Vec::new(),
+                assoc: Vec::new(),
+                assoc_bounds: Vec::new(),
+            });
         }
         let negative = self.eat("!");
         let trait_ = self.ident()?;
@@ -773,7 +855,9 @@ impl P<'_> {
     fn args(&mut self) -> Parsed<(Vec<TyA>, Vec<(String, TyA)>)> {
         let (args, assoc, bounds) = self.bound_args()?;
         if !bounds.is_empty() {
-            return Err(self.err("an associated item constraint with bounds (`Name: B`) outside a bound"));
+            return Err(
+                self.err("an associated item constraint with bounds (`Name: B`) outside a bound")
+            );
         }
         Ok((args, assoc))
     }
@@ -835,19 +919,21 @@ impl P<'_> {
         let mut stack: [Option<Frame>; 64] = [const { None }; 64];
         let mut sp = 0usize;
         let mut buf: Vec<TyA> = Default::default();
-        let push_frame = |stack: &mut [Option<Frame>; 64], sp: &mut usize, f: Frame| -> Result<(), ()> {
-            let Some(slot) = stack.get_mut(*sp) else {
-                return Err(());
+        let push_frame =
+            |stack: &mut [Option<Frame>; 64], sp: &mut usize, f: Frame| -> Result<(), ()> {
+                let Some(slot) = stack.get_mut(*sp) else {
+                    return Err(());
+                };
+                *slot = Some(f);
+                *sp += 1;
+                Ok(())
             };
-            *slot = Some(f);
-            *sp += 1;
-            Ok(())
-        };
         'parse: loop {
             if self.eat("&") {
                 let lt = if self.eat("'") { self.lifetime()? } else { Lt::Erased };
                 let m = if self.eat_word("mut") { Mutbl::Mut } else { Mutbl::Not };
-                push_frame(&mut stack, &mut sp, Frame::Ref(lt, m)).map_err(|()| self.err("type nesting depth exceeded"))?;
+                push_frame(&mut stack, &mut sp, Frame::Ref(lt, m))
+                    .map_err(|()| self.err("type nesting depth exceeded"))?;
                 continue;
             }
             if self.eat("*") {
@@ -858,7 +944,8 @@ impl P<'_> {
                 } else {
                     return Err(self.err("expected `const` or `mut`"));
                 };
-                push_frame(&mut stack, &mut sp, Frame::Ptr(m)).map_err(|()| self.err("type nesting depth exceeded"))?;
+                push_frame(&mut stack, &mut sp, Frame::Ptr(m))
+                    .map_err(|()| self.err("type nesting depth exceeded"))?;
                 continue;
             }
             let mut val = if self.eat("'") {
@@ -868,11 +955,13 @@ impl P<'_> {
                     TyA::Tuple(Default::default())
                 } else {
                     let start = buf.len();
-                    push_frame(&mut stack, &mut sp, Frame::Tuple { start }).map_err(|()| self.err("type nesting depth exceeded"))?;
+                    push_frame(&mut stack, &mut sp, Frame::Tuple { start })
+                        .map_err(|()| self.err("type nesting depth exceeded"))?;
                     continue;
                 }
             } else if self.eat("[") {
-                push_frame(&mut stack, &mut sp, Frame::Bracket).map_err(|()| self.err("type nesting depth exceeded"))?;
+                push_frame(&mut stack, &mut sp, Frame::Bracket)
+                    .map_err(|()| self.err("type nesting depth exceeded"))?;
                 continue;
             } else if self.eat("{") {
                 let n = self.num()?;
@@ -883,7 +972,9 @@ impl P<'_> {
             } else if self.eat("!") {
                 if let Some(Tok::Num(_)) = self.peek() {
                     let index = self.num()?;
-                    let n = u32::try_from(index).map_err(|cause| self.err(&format!("placeholder index out of range: {index}: {cause}")))?;
+                    let n = u32::try_from(index).map_err(|cause| {
+                        self.err(&format!("placeholder index out of range: {index}: {cause}"))
+                    })?;
                     TyA::Placeholder(n)
                 } else {
                     TyA::Never
@@ -899,7 +990,8 @@ impl P<'_> {
                         if self.eat("<") {
                             self.proj(true)?
                         } else {
-                            push_frame(&mut stack, &mut sp, Frame::Rigid).map_err(|()| self.err("type nesting depth exceeded"))?;
+                            push_frame(&mut stack, &mut sp, Frame::Rigid)
+                                .map_err(|()| self.err("type nesting depth exceeded"))?;
                             continue;
                         }
                     }
@@ -934,13 +1026,15 @@ impl P<'_> {
                         } else if self.eat(")") {
                             if self.eat("->") {
                                 let start = buf.len();
-                                push_frame(&mut stack, &mut sp, Frame::FnPtrOut { start }).map_err(|()| self.err("type nesting depth exceeded"))?;
+                                push_frame(&mut stack, &mut sp, Frame::FnPtrOut { start })
+                                    .map_err(|()| self.err("type nesting depth exceeded"))?;
                                 continue;
                             }
                             TyA::FnPtr(Default::default(), Box::new(TyA::Tuple(Default::default())))
                         } else {
                             let start = buf.len();
-                            push_frame(&mut stack, &mut sp, Frame::FnPtrIn { start }).map_err(|()| self.err("type nesting depth exceeded"))?;
+                            push_frame(&mut stack, &mut sp, Frame::FnPtrIn { start })
+                                .map_err(|()| self.err("type nesting depth exceeded"))?;
                             continue;
                         }
                     }
@@ -949,7 +1043,10 @@ impl P<'_> {
                         let n = self.num()?;
                         let a = self.ty_args()?;
                         let [k, s, u]: [TyA; 3] = a.try_into().map_err(|args: Vec<TyA>| {
-                            self.err(&format!("closure#N<kind, sig, upvars> expects 3 arguments, got {}", args.len()))
+                            self.err(&format!(
+                                "closure#N<kind, sig, upvars> expects 3 arguments, got {}",
+                                args.len()
+                            ))
                         })?;
                         TyA::Closure(n, Box::new(k), Box::new(s), Box::new(u))
                     }
@@ -996,14 +1093,19 @@ impl P<'_> {
                         buf.push(val);
                         let trailing = self.eat(",");
                         if trailing && !self.eat(")") {
-                            push_frame(&mut stack, &mut sp, Frame::Tuple { start }).map_err(|()| self.err("type nesting depth exceeded"))?;
+                            push_frame(&mut stack, &mut sp, Frame::Tuple { start })
+                                .map_err(|()| self.err("type nesting depth exceeded"))?;
                             continue 'parse;
                         }
                         if !trailing {
                             self.require_token(")")?;
                         }
                         let mut items = buf.split_off(start);
-                        val = if items.len() == 1 && !trailing { items.remove(0) } else { TyA::Tuple(items) };
+                        val = if items.len() == 1 && !trailing {
+                            items.remove(0)
+                        } else {
+                            TyA::Tuple(items)
+                        };
                     }
                     Frame::Bracket => {
                         if self.eat(";") {
@@ -1025,14 +1127,16 @@ impl P<'_> {
                         buf.push(val);
                         let comma = self.eat(",");
                         if comma && !self.eat(")") {
-                            push_frame(&mut stack, &mut sp, Frame::FnPtrIn { start }).map_err(|()| self.err("type nesting depth exceeded"))?;
+                            push_frame(&mut stack, &mut sp, Frame::FnPtrIn { start })
+                                .map_err(|()| self.err("type nesting depth exceeded"))?;
                             continue 'parse;
                         }
                         if !comma {
                             self.require_token(")")?;
                         }
                         if self.eat("->") {
-                            push_frame(&mut stack, &mut sp, Frame::FnPtrOut { start }).map_err(|()| self.err("type nesting depth exceeded"))?;
+                            push_frame(&mut stack, &mut sp, Frame::FnPtrOut { start })
+                                .map_err(|()| self.err("type nesting depth exceeded"))?;
                             continue 'parse;
                         }
                         let ins = buf.split_off(start);

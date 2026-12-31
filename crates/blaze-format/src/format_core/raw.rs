@@ -34,7 +34,9 @@ unsafe impl<T, O: Offset> AnyBits for Slice<T, O> {}
 unsafe impl<O: Offset> AnyBits for Text<O> {}
 
 pub(crate) fn offset_in(bytes: &[u8], buffer: &[u8]) -> u64 {
-    crate::format_core::derive_record::usize_to_u64(bytes.as_ptr().addr().wrapping_sub(buffer.as_ptr().addr()))
+    crate::format_core::derive_record::usize_to_u64(
+        bytes.as_ptr().addr().wrapping_sub(buffer.as_ptr().addr()),
+    )
 }
 
 /// Layout only. A typed read still requires Record validation or AnyBits.
@@ -322,7 +324,8 @@ mod tests {
         struct Empty;
         // SAFETY: an inhabited unit struct with no bytes or references.
         unsafe impl Record for Empty {
-            const SCHEMA: crate::format_core::SchemaHash = crate::format_core::schema("zero-sized validation probe");
+            const SCHEMA: crate::format_core::SchemaHash =
+                crate::format_core::schema("zero-sized validation probe");
             fn check(bytes: &[u8], _: &[u8]) -> Result<(), FormatError> {
                 assert!(bytes.is_empty());
                 VISITS.fetch_add(1, Ordering::Relaxed);
@@ -351,7 +354,10 @@ mod tests {
         let bytes: [u8; 256] = core::array::from_fn(|n| must_ok(u8::try_from(n), "byte index"));
 
         for len in [0, 1, 15, 16, 17, 255] {
-            let aligned = must_ok(crate::format_core::AlignedIn::try_copy_from(&bytes[..len]), "aligned copy");
+            let aligned = must_ok(
+                crate::format_core::AlignedIn::try_copy_from(&bytes[..len]),
+                "aligned copy",
+            );
             assert_eq!(&*aligned, &bytes[..len]);
             assert!(aligned.as_ptr().addr() % crate::ALIGN == 0 || len == 0);
         }

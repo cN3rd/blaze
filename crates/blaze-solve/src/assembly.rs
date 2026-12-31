@@ -19,9 +19,14 @@ use alloc::vec::Vec as CapVec;
 use alloc::vec::Vec;
 
 use crate::error::{ParamHead, SolveError, Stop};
-use crate::facts::{AdtDef, Ask, AssocDef, FnSigDef, ImplHeader, ImplSet, OpaqueDef, Portable, Read, TraitDef, Facts};
+use crate::facts::{
+    AdtDef, Ask, AssocDef, Facts, FnSigDef, ImplHeader, ImplSet, OpaqueDef, Portable, Read,
+    TraitDef,
+};
 use crate::fold::{self, Inst, Scratch};
-use crate::term::{Certainty, Def, GoalSource, Lang, List, Pred, Shape, Ty, TyKind, TypingMode, VarKind};
+use crate::term::{
+    Certainty, Def, GoalSource, Lang, List, Pred, Shape, Ty, TyKind, TypingMode, VarKind,
+};
 use crate::tys::Tys;
 use crate::why_no::Reach;
 
@@ -63,10 +68,14 @@ pub enum Source {
     Builtin(BuiltinSource),
     /// A where-clause of the param env; `global` when it mentions no parameter, placeholder,
     /// inference variable or non-`'static` region (`ParamEnvSource::Global`).
-    ParamEnv { global: bool },
+    ParamEnv {
+        global: bool,
+    },
     /// A bound of the self type's alias; `self_bounds` for the alias's own item bounds
     /// (`AliasBoundKind::SelfBounds`), not those of a nested alias.
-    AliasBound { self_bounds: bool },
+    AliasBound {
+        self_bounds: bool,
+    },
     /// Coherence: the goal may hold in a downstream or future crate.
     CoherenceUnknowable,
 }
@@ -196,7 +205,7 @@ pub(crate) enum SmallTys {
 
 impl SmallTys {
     #[inline]
-    pub(crate) fn new_with_len(len: usize, ) -> Result<Self, SolveError> {
+    pub(crate) fn new_with_len(len: usize) -> Result<Self, SolveError> {
         if len <= SMALL_TYS {
             Ok(SmallTys::Inline { buf: [Ty::NONE; SMALL_TYS], len })
         } else if len > crate::fold::MAX_WALK {
@@ -211,8 +220,11 @@ impl SmallTys {
 
     #[inline]
     pub(crate) fn from_list_range<T: Tys>(
-        tys: &T, l: List, from: u32, to: u32,
-) -> Result<Self, SolveError> {
+        tys: &T,
+        l: List,
+        from: u32,
+        to: u32,
+    ) -> Result<Self, SolveError> {
         let to = to.min(l.len);
         let mut items = Self::new_with_len(crate::index(to.saturating_sub(from)))?;
         for (slot, i) in items.as_mut_slice().iter_mut().zip(from..to) {
@@ -222,7 +234,7 @@ impl SmallTys {
     }
 
     #[inline]
-    pub(crate) fn from_list<T: Tys>(tys: &T, l: List, ) -> Result<Self, SolveError> {
+    pub(crate) fn from_list<T: Tys>(tys: &T, l: List) -> Result<Self, SolveError> {
         Self::from_list_range(tys, l, 0, l.len)
     }
 
@@ -264,10 +276,12 @@ pub struct Cx<'c, T: Tys, F: Facts> {
 }
 
 impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
-    pub(crate) fn push_candidate(&self, out: &mut CapVec<Cand>, candidate: Cand) -> Result<(), SolveError> {
-        {
-            Ok(out.push(candidate))
-        }
+    pub(crate) fn push_candidate(
+        &self,
+        out: &mut CapVec<Cand>,
+        candidate: Cand,
+    ) -> Result<(), SolveError> {
+        { Ok(out.push(candidate)) }
     }
 
     // Terms.
@@ -299,7 +313,12 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
 
     /// Elements `from..to` of `l` (clamped to its length), inline on the stack up to 8 elements.
     #[inline]
-    pub(crate) fn list_range_small(&self, l: List, from: u32, to: u32) -> Result<SmallTys, SolveError> {
+    pub(crate) fn list_range_small(
+        &self,
+        l: List,
+        from: u32,
+        to: u32,
+    ) -> Result<SmallTys, SolveError> {
         SmallTys::from_list_range(self.tys, l, from, to)
     }
 
@@ -351,7 +370,8 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
         if n > crate::canon::MAX_VARS {
             return Err(Stop::Error(SolveError::Limit(crate::error::Limit::Arena)));
         }
-        *self.universe = self.universe.checked_add(1).ok_or(SolveError::Limit(crate::error::Limit::Arena))?;
+        *self.universe =
+            self.universe.checked_add(1).ok_or(SolveError::Limit(crate::error::Limit::Arena))?;
         let u = *self.universe;
         let mut buf = SmallTys::new_with_len(crate::index(n))?;
         for (i, slot) in (0..n).zip(buf.as_mut_slice().iter_mut()) {
@@ -367,7 +387,11 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
     }
 
     /// `p` with every term mapped by `f`.
-    pub fn map_pred(&mut self, p: Pred, mut f: impl FnMut(&mut Self, Ty) -> Result<Ty, Stop>) -> Result<Pred, Stop> {
+    pub fn map_pred(
+        &mut self,
+        p: Pred,
+        mut f: impl FnMut(&mut Self, Ty) -> Result<Ty, Stop>,
+    ) -> Result<Pred, Stop> {
         Ok(match p {
             Pred::Trait { trait_, args, polarity } => {
                 Pred::Trait { trait_, args: self.map_list(args, &mut f)?, polarity }
@@ -375,7 +399,9 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
             Pred::HostEffect { trait_, args, constness } => {
                 Pred::HostEffect { trait_, args: self.map_list(args, &mut f)?, constness }
             }
-            Pred::ConstHolds { cond, args } => Pred::ConstHolds { cond, args: self.map_list(args, &mut f)? },
+            Pred::ConstHolds { cond, args } => {
+                Pred::ConstHolds { cond, args: self.map_list(args, &mut f)? }
+            }
             Pred::ForFields { container, trait_, args_after_self } => Pred::ForFields {
                 container: f(self, container)?,
                 trait_,
@@ -403,20 +429,30 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
                 };
                 Pred::NormalizesTo { alias, term: f(self, term)? }
             }
-            Pred::TypeOutlives { ty, region } => Pred::TypeOutlives { ty: f(self, ty)?, region: f(self, region)? },
-            Pred::RegionOutlives { a, b } => Pred::RegionOutlives { a: f(self, a)?, b: f(self, b)? },
+            Pred::TypeOutlives { ty, region } => {
+                Pred::TypeOutlives { ty: f(self, ty)?, region: f(self, region)? }
+            }
+            Pred::RegionOutlives { a, b } => {
+                Pred::RegionOutlives { a: f(self, a)?, b: f(self, b)? }
+            }
             Pred::WellFormed(t) => Pred::WellFormed(f(self, t)?),
             Pred::ConstEvaluatable(t) => Pred::ConstEvaluatable(f(self, t)?),
             Pred::Subtype { a, b } => Pred::Subtype { a: f(self, a)?, b: f(self, b)? },
             Pred::Coerce { a, b } => Pred::Coerce { a: f(self, a)?, b: f(self, b)? },
-            Pred::ConstArgHasType { ct, ty } => Pred::ConstArgHasType { ct: f(self, ct)?, ty: f(self, ty)? },
+            Pred::ConstArgHasType { ct, ty } => {
+                Pred::ConstArgHasType { ct: f(self, ct)?, ty: f(self, ty)? }
+            }
             Pred::Eq { a, b } => Pred::Eq { a: f(self, a)?, b: f(self, b)? },
             Pred::DynCompatible(d) => Pred::DynCompatible(d),
         })
     }
 
     /// `l` with every term mapped by `f` (the same list when nothing changed).
-    pub fn map_list(&mut self, l: List, f: &mut impl FnMut(&mut Self, Ty) -> Result<Ty, Stop>) -> Result<List, Stop> {
+    pub fn map_list(
+        &mut self,
+        l: List,
+        f: &mut impl FnMut(&mut Self, Ty) -> Result<Ty, Stop>,
+    ) -> Result<List, Stop> {
         let mut buf = SmallTys::from_list(self.tys, l)?;
         let mut same = true;
         for x in buf.as_mut_slice().iter_mut() {
@@ -435,12 +471,25 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
     pub fn import(&mut self, p: Portable<'_>, t: Ty, args: List) -> Result<Ty, Stop> {
         let at = core::panic::Location::caller();
         let v = SmallTys::from_list(self.tys, args)?;
-        Ok(fold::import_at(self.tys, self.scratch, p, t, Inst { args: v.as_slice(), bound: &[] }, at)?)
+        Ok(fold::import_at(
+            self.tys,
+            self.scratch,
+            p,
+            t,
+            Inst { args: v.as_slice(), bound: &[] },
+            at,
+        )?)
     }
 
     /// A type from a declaration, at that declaration's generic arguments.
     #[track_caller]
-    pub(crate) fn import_head(&mut self, head: ParamHead, p: Portable<'_>, t: Ty, args: List) -> Result<Ty, Stop> {
+    pub(crate) fn import_head(
+        &mut self,
+        head: ParamHead,
+        p: Portable<'_>,
+        t: Ty,
+        args: List,
+    ) -> Result<Ty, Stop> {
         #[cfg(test)]
         let args = crate::tests::plant::head_args(args);
         self.import(p, t, args).map_err(|e| e.in_head(head))
@@ -448,10 +497,18 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
 
     /// A bound of an instantiated alias. Its arguments include the associated item's own.
     #[track_caller]
-    pub(crate) fn import_alias_bound(&mut self, alias: Def, bound: u32, p: Portable<'_>, pred: Pred, args: List) -> Result<Pred, Stop> {
+    pub(crate) fn import_alias_bound(
+        &mut self,
+        alias: Def,
+        bound: u32,
+        p: Portable<'_>,
+        pred: Pred,
+        args: List,
+    ) -> Result<Pred, Stop> {
         #[cfg(test)]
         let args = crate::tests::plant::head_args(args);
-        self.import_pred(p, pred, args).map_err(|e| e.in_head(ParamHead::AliasBound { alias, bound }))
+        self.import_pred(p, pred, args)
+            .map_err(|e| e.in_head(ParamHead::AliasBound { alias, bound }))
     }
 
     /// The portable list `l` of `p`, imported as `import` does each element, sharing one memo
@@ -460,7 +517,14 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
     pub fn import_list(&mut self, p: Portable<'_>, l: List, args: List) -> Result<List, Stop> {
         let site = core::panic::Location::caller();
         let v = SmallTys::from_list(self.tys, args)?;
-        Ok(fold::import_list_at(self.tys, self.scratch, p, l, Inst { args: v.as_slice(), bound: &[] }, site)?)
+        Ok(fold::import_list_at(
+            self.tys,
+            self.scratch,
+            p,
+            l,
+            Inst { args: v.as_slice(), bound: &[] },
+            site,
+        )?)
     }
 
     /// The portable predicate `pred` of `p`, imported.
@@ -487,13 +551,18 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
         // within the size of the two terms.
         while self.deferred.len() > base {
             let Some((alias, other)) = self.deferred.pop() else { break };
-            let kind = if matches!(self.tys.kind(alias), TyKind::Alias(_, crate::term::AliasKind::Const, ..)) {
+            let kind = if matches!(
+                self.tys.kind(alias),
+                TyKind::Alias(_, crate::term::AliasKind::Const, ..)
+            ) {
                 VarKind::Const
             } else {
                 VarKind::Ty
             };
             let fresh = self.tys.fresh(kind)?;
-            if let Err(err) = self.add(GoalSource::TypeRelating, Pred::Projection { alias, term: fresh }) {
+            if let Err(err) =
+                self.add(GoalSource::TypeRelating, Pred::Projection { alias, term: fresh })
+            {
                 self.deferred.truncate(base);
                 return Err(Stop::Error(err));
             }
@@ -535,19 +604,33 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
 
     /// [`Cx::add`] saying what the goal is of the goal the rule runs for (`reach`): a
     /// where-clause's index, a field's (why_no.rs).
-    pub fn add_from(&mut self, source: GoalSource, pred: Pred, reach: Reach) -> Result<(), SolveError> {
+    pub fn add_from(
+        &mut self,
+        source: GoalSource,
+        pred: Pred,
+        reach: Reach,
+    ) -> Result<(), SolveError> {
         self.add_bound_from(source, pred, 0, reach)
     }
 
     /// [`Cx::add_from`] under `bound` higher-ranked bound variables (`for<'a, ..>`).
-    pub fn add_bound_from(&mut self, source: GoalSource, pred: Pred, bound: u32, reach: Reach) -> Result<(), SolveError> {
-        {
-            Ok(self.added.push(Added { source, pred, bound, via_only: false, reach }))
-        }
+    pub fn add_bound_from(
+        &mut self,
+        source: GoalSource,
+        pred: Pred,
+        bound: u32,
+        reach: Reach,
+    ) -> Result<(), SolveError> {
+        { Ok(self.added.push(Added { source, pred, bound, via_only: false, reach })) }
     }
 
     /// Adds a nested goal under `bound` bound variables.
-    pub fn add_bound(&mut self, source: GoalSource, pred: Pred, bound: u32) -> Result<(), SolveError> {
+    pub fn add_bound(
+        &mut self,
+        source: GoalSource,
+        pred: Pred,
+        bound: u32,
+    ) -> Result<(), SolveError> {
         let reach = Reach::Nth(crate::error::row(self.added.len())?);
         self.add_bound_from(source, pred, bound, reach)
     }
@@ -558,7 +641,13 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
     pub fn add_via(&mut self, pred: Pred) -> Result<(), SolveError> {
         let reach = Reach::Nth(crate::error::row(self.added.len())?);
         {
-            Ok(self.added.push(Added { source: GoalSource::Misc, pred, bound: 0, via_only: true, reach }))
+            Ok(self.added.push(Added {
+                source: GoalSource::Misc,
+                pred,
+                bound: 0,
+                via_only: true,
+                reach,
+            }))
         }
     }
 
@@ -617,7 +706,12 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
     }
 
     /// The `where const` condition `cond` at the ground `args`, whose terms `list` holds.
-    pub fn const_holds(&mut self, cond: Def, list: List, args: &[Ty]) -> Result<crate::facts::ConstHolds, Stop> {
+    pub fn const_holds(
+        &mut self,
+        cond: Def,
+        list: List,
+        args: &[Ty],
+    ) -> Result<crate::facts::ConstHolds, Stop> {
         self.ask.const_holds(self.reads, cond, list, args)
     }
 
@@ -629,7 +723,10 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
         let digest = self.langs.digests.get_mut(i).ok_or_else(bad)?;
         match *state {
             Some(d) => {
-                crate::facts::Log::note(self.reads, Read { question: crate::facts::Question::Lang(l), digest: *digest })?;
+                crate::facts::Log::note(
+                    self.reads,
+                    Read { question: crate::facts::Question::Lang(l), digest: *digest },
+                )?;
                 Ok(d)
             }
             None => {
@@ -650,7 +747,13 @@ impl<'c, T: Tys, F: Facts> Cx<'c, T, F> {
 /// The portable predicate `pred` of `p`, imported with `args` (`Cx::import_pred` outside a
 /// context).
 #[track_caller]
-pub(crate) fn import_pred<T: Tys>(tys: &mut T, s: &mut Scratch, p: Portable<'_>, pred: Pred, args: &[Ty]) -> Result<Pred, SolveError> {
+pub(crate) fn import_pred<T: Tys>(
+    tys: &mut T,
+    s: &mut Scratch,
+    p: Portable<'_>,
+    pred: Pred,
+    args: &[Ty],
+) -> Result<Pred, SolveError> {
     let site = core::panic::Location::caller();
     let inst = Inst { args, bound: &[] };
     let pair = |tys: &mut T, s: &mut Scratch, a, b| -> Result<[Ty; 2], SolveError> {
@@ -662,9 +765,11 @@ pub(crate) fn import_pred<T: Tys>(tys: &mut T, s: &mut Scratch, p: Portable<'_>,
         Pred::Trait { trait_, args: a, polarity } => {
             Pred::Trait { trait_, args: fold::import_list_at(tys, s, p, a, inst, site)?, polarity }
         }
-        Pred::HostEffect { trait_, args: a, constness } => {
-            Pred::HostEffect { trait_, args: fold::import_list_at(tys, s, p, a, inst, site)?, constness }
-        }
+        Pred::HostEffect { trait_, args: a, constness } => Pred::HostEffect {
+            trait_,
+            args: fold::import_list_at(tys, s, p, a, inst, site)?,
+            constness,
+        },
         Pred::ConstHolds { cond, args: a } => {
             Pred::ConstHolds { cond, args: fold::import_list_at(tys, s, p, a, inst, site)? }
         }
@@ -674,7 +779,9 @@ pub(crate) fn import_pred<T: Tys>(tys: &mut T, s: &mut Scratch, p: Portable<'_>,
             args_after_self: fold::import_list_at(tys, s, p, args_after_self, inst, site)?,
         },
         Pred::WellFormed(x) => Pred::WellFormed(fold::import_at(tys, s, p, x, inst, site)?),
-        Pred::ConstEvaluatable(x) => Pred::ConstEvaluatable(fold::import_at(tys, s, p, x, inst, site)?),
+        Pred::ConstEvaluatable(x) => {
+            Pred::ConstEvaluatable(fold::import_at(tys, s, p, x, inst, site)?)
+        }
         Pred::Projection { alias, term } => {
             let [alias, term] = pair(tys, s, alias, term)?;
             Pred::Projection { alias, term }
@@ -765,13 +872,16 @@ pub fn filter_specialized_impls(
     }
     for (i, row) in cands.iter().enumerate() {
         let Source::Impl(a) = row.cand.source else {
-            {  keep.push(true); }
+            {
+                keep.push(true);
+            }
             continue;
         };
         let mut retain = true;
         let mut j = 0;
         while let Some(&(k, b)) = maximal.get(j) {
-            let other = cands.get(k).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
+            let other =
+                cands.get(k).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
             let can_ab = may_drop(row, other);
             let can_ba = may_drop(other, row);
             if a != b && (can_ab || can_ba) {
@@ -783,7 +893,9 @@ pub fn filter_specialized_impls(
                     (ba && specializes(a, b)?, ba)
                 };
                 if ab && !ba && can_ab {
-                    *keep.get_mut(k).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = false;
+                    *keep
+                        .get_mut(k)
+                        .ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = false;
                     maximal.swap_remove(j);
                     continue;
                 }
@@ -794,9 +906,13 @@ pub fn filter_specialized_impls(
             }
             j += 1;
         }
-        {  keep.push(retain); }
+        {
+            keep.push(retain);
+        }
         if retain {
-            {  maximal.push((i, a)); }
+            {
+                maximal.push((i, a));
+            }
         }
     }
     let mut flags = keep.iter();
@@ -845,8 +961,10 @@ impl Merger<'_> {
     /// `try_merge_candidates` (solve/mod.rs).
     pub fn try_merge(&self, cands: &[Done]) -> Option<(crate::canon::RespId, MergeInfo)> {
         let (first, rest) = cands.split_first()?;
-        if let Some((i, candidate)) =
-            cands.iter().enumerate().find(|(_, c)| self.certainty(c.resp) == Certainty::Yes && self.no_constraints(c.resp))
+        if let Some((i, candidate)) = cands
+            .iter()
+            .enumerate()
+            .find(|(_, c)| self.certainty(c.resp) == Certainty::Yes && self.no_constraints(c.resp))
         {
             return Some((candidate.resp, MergeInfo::AlwaysApplicable(i)));
         }
@@ -859,7 +977,10 @@ impl Merger<'_> {
 
     /// `bail_with_ambiguity` (solve/mod.rs): the `or` of the candidates' maybe-causes, from
     /// ambiguity, with no constraints.
-    pub fn bail_with_ambiguity(&mut self, cands: &[Done]) -> Result<crate::canon::RespId, SolveError> {
+    pub fn bail_with_ambiguity(
+        &mut self,
+        cands: &[Done],
+    ) -> Result<crate::canon::RespId, SolveError> {
         self.bail = crate::why_maybe::Bail::of(cands.iter().map(|d| &d.cand));
         let mut c = Certainty::Ambiguous;
         for d in cands {
@@ -877,18 +998,28 @@ impl Merger<'_> {
     }
 
     /// The response `r` with how it was proven set to `via`.
-    pub fn with_via(&mut self, r: crate::canon::RespId, via: Via) -> Result<crate::canon::RespId, SolveError> {
+    pub fn with_via(
+        &mut self,
+        r: crate::canon::RespId,
+        via: Via,
+    ) -> Result<crate::canon::RespId, SolveError> {
         self.resps.with_via(r, via)
     }
 
     /// A response with no constraints.
-    pub fn no_constraints_resp(&mut self, c: Certainty) -> Result<crate::canon::RespId, SolveError> {
+    pub fn no_constraints_resp(
+        &mut self,
+        c: Certainty,
+    ) -> Result<crate::canon::RespId, SolveError> {
         self.resps.no_constraints(self.vars, c, Via::None)
     }
 
     /// `try_merge_responses` (solve/mod.rs), for goal kinds without a merge of their own: one
     /// response, or all equal, merges; else ambiguity.
-    pub fn merge_responses(&mut self, cands: &[Done]) -> Result<Option<crate::canon::RespId>, SolveError> {
+    pub fn merge_responses(
+        &mut self,
+        cands: &[Done],
+    ) -> Result<Option<crate::canon::RespId>, SolveError> {
         match self.try_merge(cands) {
             Some((r, _)) => Ok(Some(r)),
             None => self.flounder(cands),
@@ -902,17 +1033,16 @@ mod tests {
         Cand, Cx, Done, EnvId, Goal, InferenceConstraints, Langs, Merger, Rule, Source, Via,
         filter_specialized_impls,
     };
-    use alloc::vec::Vec as CapVec;
-    use alloc::vec::Vec;
     use crate::error::{SolveError, Stop};
     use crate::facts::Ask;
     use crate::fold::Scratch;
     use crate::term::{Certainty, Def, Pred, TypingMode};
     use crate::tys::Tys;
+    use alloc::vec::Vec as CapVec;
+    use alloc::vec::Vec;
 
     #[test]
     fn placeholder_universe_cannot_wrap_into_the_root() -> crate::testing::parse::Parsed<()> {
-
         let world = crate::testing::world::World::build(&[])?;
         let mut universe = u32::MAX;
         let mut added = CapVec::new();
@@ -930,7 +1060,10 @@ mod tests {
             env: &[],
             mode: TypingMode::Analysis,
         };
-        assert_eq!(cx.placeholders(1), Err(Stop::Error(SolveError::Limit(crate::error::Limit::Arena))));
+        assert_eq!(
+            cx.placeholders(1),
+            Err(Stop::Error(SolveError::Limit(crate::error::Limit::Arena)))
+        );
         assert_eq!(*cx.universe, u32::MAX);
         *cx.universe = 0;
         let limit = Stop::Error(SolveError::Limit(crate::error::Limit::Arena));
@@ -943,28 +1076,40 @@ mod tests {
 
     #[test]
     fn equivalent_headers_survive_and_chains_take_linear_queries() -> Result<(), Stop> {
-
         let mut resps = crate::canon::Responses::new();
         let resp = resps.no_constraints(0, Certainty::Yes, Via::None)?;
         let m = Merger { resps: &mut resps, vars: 0, bail: None };
         let mut rows = CapVec::new();
-        let row = |id| Done { cand: Cand::new(Source::Impl(Def(id)), Rule::Certain(Certainty::Yes)), resp };
+        let row = |id| Done {
+            cand: Cand::new(Source::Impl(Def(id)), Rule::Certain(Certainty::Yes)),
+            resp,
+        };
         for id in 0..64 {
             rows.push(row(id));
         }
         let mut queries = 0;
-        filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::NotAllowed, &mut rows, &mut |a, b| {
-            queries += 1;
-            Ok(a.0 > b.0)
-        })?;
+        filter_specialized_impls(
+            &m,
+            TypingMode::Analysis,
+            InferenceConstraints::NotAllowed,
+            &mut rows,
+            &mut |a, b| {
+                queries += 1;
+                Ok(a.0 > b.0)
+            },
+        )?;
         assert_eq!(queries, 2 * 63);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].cand.source, Source::Impl(Def(63)));
 
         rows.push(row(64));
-        filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::Allowed, &mut rows, &mut |_, _| {
-            Ok(true)
-        })?;
+        filter_specialized_impls(
+            &m,
+            TypingMode::Analysis,
+            InferenceConstraints::Allowed,
+            &mut rows,
+            &mut |_, _| Ok(true),
+        )?;
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].cand.source, Source::Impl(Def(63)));
         assert_eq!(rows[1].cand.source, Source::Impl(Def(64)));

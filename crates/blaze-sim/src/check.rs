@@ -6,8 +6,7 @@ use std::sync::Once;
 
 use crate::observe::{self, ObserveMode};
 use crate::search::{
-    Broke, Broken, Config, Ended, Failure, Given, Next, Origin, Search, Verdict, SEED, SEEDS,
-    TAPE,
+    Broke, Broken, Config, Ended, Failure, Given, Next, Origin, SEED, SEEDS, Search, TAPE, Verdict,
 };
 use crate::tape::{Record, Tail, Tape};
 
@@ -16,7 +15,9 @@ pub trait Outcome {
 }
 
 impl Outcome for () {
-    fn ended(self) -> Ended { Ended::Passed }
+    fn ended(self) -> Ended {
+        Ended::Passed
+    }
 }
 impl Outcome for Result<(), Broke> {
     fn ended(self) -> Ended {
@@ -31,7 +32,9 @@ impl<E: std::fmt::Display> Outcome for Result<(), Broken<E>> {
     fn ended(self) -> Ended {
         match self {
             Ok(()) => Ended::Passed,
-            Err(Broken::Oracle(error)) => Ended::Failed(Failure { origin: Origin::Oracle, text: error.to_string() }),
+            Err(Broken::Oracle(error)) => {
+                Ended::Failed(Failure { origin: Origin::Oracle, text: error.to_string() })
+            }
             Err(Broken::Harness(text)) => Ended::Failed(Failure { origin: Origin::Harness, text }),
         }
     }
@@ -57,7 +60,9 @@ impl Inside {
     }
 }
 impl Drop for Inside {
-    fn drop(&mut self) { DEPTH.with(|depth| depth.set(depth.get() - 1)); }
+    fn drop(&mut self) {
+        DEPTH.with(|depth| depth.set(depth.get() - 1));
+    }
 }
 
 fn install_hook() {
@@ -69,8 +74,14 @@ fn install_hook() {
                 previous(info);
                 return;
             }
-            let at = info.location().map_or_else(|| "unknown".to_owned(), |at| format!("{}:{}:{}", at.file(), at.line(), at.column()));
-            let text = info.payload().downcast_ref::<String>().cloned()
+            let at = info.location().map_or_else(
+                || "unknown".to_owned(),
+                |at| format!("{}:{}:{}", at.file(), at.line(), at.column()),
+            );
+            let text = info
+                .payload()
+                .downcast_ref::<String>()
+                .cloned()
                 .or_else(|| info.payload().downcast_ref::<&str>().map(|text| (*text).to_owned()))
                 .unwrap_or_else(|| "non-text panic".to_owned());
             let _ = PANIC.try_with(|kept| kept.set(Some((at, text))));
@@ -83,14 +94,14 @@ pub fn search<O: Outcome>(config: Config, body: impl FnMut(&Tape) -> O) -> Verdi
     search_observing(config, body).0
 }
 
-pub(crate) fn search_observing<O: Outcome>(config: Config, body: impl FnMut(&Tape) -> O) -> (Verdict, Search) {
+pub(crate) fn search_observing<O: Outcome>(
+    config: Config,
+    body: impl FnMut(&Tape) -> O,
+) -> (Verdict, Search) {
     run(config, body)
 }
 
-fn run<O: Outcome>(
-    config: Config,
-    mut body: impl FnMut(&Tape) -> O,
-) -> (Verdict, Search) {
+fn run<O: Outcome>(config: Config, mut body: impl FnMut(&Tape) -> O) -> (Verdict, Search) {
     install_hook();
     let _inside = Inside::enter();
     let mut search = Search::new(config);
@@ -109,16 +120,21 @@ fn run<O: Outcome>(
         let caught = PANIC.with(Cell::take);
         tape.finish(&mut record);
         let ended = if record.overran {
-            Ended::Failed(Failure { origin: Origin::Overran, text: caught.map_or_else(
-                || "the case drew more than its bound of choices".to_owned(), |(_, text)| text,
-            ) })
+            Ended::Failed(Failure {
+                origin: Origin::Overran,
+                text: caught.map_or_else(
+                    || "the case drew more than its bound of choices".to_owned(),
+                    |(_, text)| text,
+                ),
+            })
         } else if record.discarded {
             Ended::Discarded
         } else {
             match result {
                 Ok(value) => value.ended(),
                 Err(_) => {
-                    let (at, text) = caught.unwrap_or_else(|| ("unknown".to_owned(), "non-text panic".to_owned()));
+                    let (at, text) = caught
+                        .unwrap_or_else(|| ("unknown".to_owned(), "non-text panic".to_owned()));
                     Ended::Failed(Failure { origin: Origin::Panic { at }, text })
                 }
             }
@@ -128,28 +144,47 @@ fn run<O: Outcome>(
     (search.run_limit(), search)
 }
 
-pub(crate) fn enforced(mode: ObserveMode, verdict: &Verdict, tally: &observe::Tally, place: &str) -> Option<String> {
-    if mode != ObserveMode::Enforce || !matches!(verdict, Verdict::Passed(_)) { return None; }
+pub(crate) fn enforced(
+    mode: ObserveMode,
+    verdict: &Verdict,
+    tally: &observe::Tally,
+    place: &str,
+) -> Option<String> {
+    if mode != ObserveMode::Enforce || !matches!(verdict, Verdict::Passed(_)) {
+        return None;
+    }
     let mut lines = observed_lines();
-    (tally.never_varied_into(&mut lines) != 0).then(|| format!("blaze-sim: `{place}`: never varied:\n{lines}"))
+    (tally.never_varied_into(&mut lines) != 0)
+        .then(|| format!("blaze-sim: `{place}`: never varied:\n{lines}"))
 }
 
 #[track_caller]
 pub fn check<O: Outcome>(config: Config, body: impl FnMut(&Tape) -> O) {
-    if let Err(error) = check_declared(config, body) { panic!("{error}"); }
+    if let Err(error) = check_declared(config, body) {
+        panic!("{error}");
+    }
 }
 
 #[track_caller]
-pub(crate) fn check_declared<O: Outcome>(config: Config, body: impl FnMut(&Tape) -> O) -> Result<bool, String> {
+pub(crate) fn check_declared<O: Outcome>(
+    config: Config,
+    body: impl FnMut(&Tape) -> O,
+) -> Result<bool, String> {
     let given = environment();
     let given = if given == Given::NOTHING { config.given.clone() } else { given };
-    let declared = given.seed.is_none() && given.tape.is_none() && given.seeds.unwrap_or(config.cases) == config.cases;
+    let declared = given.seed.is_none()
+        && given.tape.is_none()
+        && given.seeds.unwrap_or(config.cases) == config.cases;
     check_given(config, given, body)?;
     Ok(declared)
 }
 
 #[track_caller]
-pub fn check_given<O: Outcome>(config: Config, given: Given, body: impl FnMut(&Tape) -> O) -> Result<(), String> {
+pub fn check_given<O: Outcome>(
+    config: Config,
+    given: Given,
+    body: impl FnMut(&Tape) -> O,
+) -> Result<(), String> {
     let at = Location::caller();
     let mode = config.observe;
     let (verdict, searched) = search_observing(config.given(given), body);
@@ -157,7 +192,9 @@ pub fn check_given<O: Outcome>(config: Config, given: Given, body: impl FnMut(&T
     searched.tally().lines_into(&mut lines);
     say_observed(at, &lines);
     let here = with_test_name(|test| place(at, test));
-    if let Some(error) = enforced(mode, &verdict, searched.tally(), &here) { return Err(error); }
+    if let Some(error) = enforced(mode, &verdict, searched.tally(), &here) {
+        return Err(error);
+    }
     match verdict {
         Verdict::Passed(passed) => {
             println!("blaze-sim: {here}: {} cases, {} choices", passed.cases, passed.choices);
@@ -169,15 +206,23 @@ pub fn check_given<O: Outcome>(config: Config, given: Given, body: impl FnMut(&T
 
 #[expect(clippy::disallowed_methods, reason = "the test driver reads replay settings")]
 fn environment() -> Given {
-    let read = |key| std::env::var(key).unwrap_or_else(|error| match error {
-        std::env::VarError::NotPresent => String::new(),
-        std::env::VarError::NotUnicode(value) => panic!("blaze-sim: `{key}` is not Unicode ({value:?})"),
-    });
+    let read = |key| {
+        std::env::var(key).unwrap_or_else(|error| match error {
+            std::env::VarError::NotPresent => String::new(),
+            std::env::VarError::NotUnicode(value) => {
+                panic!("blaze-sim: `{key}` is not Unicode ({value:?})")
+            }
+        })
+    };
     let seed = read(SEED);
     let seeds = read(SEEDS);
     let tape = read(TAPE);
-    Given::parse((!seed.is_empty()).then_some(seed.as_str()), (!seeds.is_empty()).then_some(seeds.as_str()),
-        (!tape.is_empty()).then_some(tape.as_str())).unwrap_or_else(|error| panic!("blaze-sim: {error}"))
+    Given::parse(
+        (!seed.is_empty()).then_some(seed.as_str()),
+        (!seeds.is_empty()).then_some(seeds.as_str()),
+        (!tape.is_empty()).then_some(tape.as_str()),
+    )
+    .unwrap_or_else(|error| panic!("blaze-sim: {error}"))
 }
 
 pub(crate) fn observed_lines() -> String {
@@ -206,18 +251,27 @@ pub fn report(verdict: &Verdict, at: &Location<'_>, test: Option<&str>) -> Strin
     match verdict {
         Verdict::Passed(passed) => format!("blaze-sim: `{name}` passed: {} cases", passed.cases),
         Verdict::Failed(failed) => {
-            let mut out = format!("blaze-sim: `{name}` failed at seed {:?} (case {} of {}): {}\n",
-                failed.seed, failed.case, failed.cases, failed.failure.text);
+            let mut out = format!(
+                "blaze-sim: `{name}` failed at seed {:?} (case {} of {}): {}\n",
+                failed.seed, failed.case, failed.cases, failed.failure.text
+            );
             for choice in &failed.least.choices {
-                out.push_str(&format!("  {} = {} of 0..={}\n", choice.label, choice.value, choice.most));
+                out.push_str(&format!(
+                    "  {} = {} of 0..={}\n",
+                    choice.label, choice.value, choice.most
+                ));
             }
             for note in &failed.least.notes {
                 out.push_str(&format!("  note [{}] {}\n", note.at, note.text));
             }
-            if let Some(seed) = failed.seed { out.push_str(&format!("replay: {SEED}={seed}\n")); }
+            if let Some(seed) = failed.seed {
+                out.push_str(&format!("replay: {SEED}={seed}\n"));
+            }
             out
         }
-        Verdict::Unreached { missing, .. } => format!("blaze-sim: `{name}`: unreached: {missing:?}"),
+        Verdict::Unreached { missing, .. } => {
+            format!("blaze-sim: `{name}`: unreached: {missing:?}")
+        }
         other => format!("blaze-sim: `{name}`: {other:?}"),
     }
 }

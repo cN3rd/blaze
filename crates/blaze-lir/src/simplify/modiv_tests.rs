@@ -1,6 +1,5 @@
 //! Differential tests for a rolling checksum of round-robin indices.
 
-
 use super::reduce_mod_ivs;
 use crate::tests::{must_ok, must_some};
 use crate::{

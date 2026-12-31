@@ -445,7 +445,8 @@ impl Producers {
     /// covers the row's entire behavior, including transitive callees and configuration.
     /// [`Row::Whole`] stays keyed by `build_id` unless explicitly overridden in `entries`.
     pub fn of_code(build_id: &[u8], entries: &[(Row, [u8; 32])]) -> Producers {
-        let mut producers = Producers { rows: Row::ALL.map(|row| row_digest(BUILD_DOMAIN, row, build_id)) };
+        let mut producers =
+            Producers { rows: Row::ALL.map(|row| row_digest(BUILD_DOMAIN, row, build_id)) };
         for &(row, code_id) in entries {
             *producers.row_mut(row) = row_digest(CODE_DOMAIN, row, &code_id);
         }
@@ -505,8 +506,8 @@ fn row_digest(domain: &'static str, row: Row, bytes: &[u8]) -> ContentId {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUILD_DOMAIN, BodyChecker, CODE_DOMAIN, CodeBuilder, Expander, Names, Producers, Row,
-        MissingSubsystem, SUBSYSTEM_CODE_DOMAIN, SubsystemCodeIds, Whole,
+        BUILD_DOMAIN, BodyChecker, CODE_DOMAIN, CodeBuilder, Expander, MissingSubsystem, Names,
+        Producers, Row, SUBSYSTEM_CODE_DOMAIN, SubsystemCodeIds, Whole,
     };
     use crate::Hasher;
 
@@ -518,7 +519,11 @@ mod tests {
         for moved in Row::ALL {
             let planted = base.planted_for_tests(moved, b"older");
             for row in Row::ALL {
-                assert_eq!(planted.row(row) == base.row(row), row != moved, "row {row:?} with {moved:?} moved");
+                assert_eq!(
+                    planted.row(row) == base.row(row),
+                    row != moved,
+                    "row {row:?} with {moved:?} moved"
+                );
             }
             assert_ne!(planted.digest(), base.digest());
         }
@@ -547,19 +552,45 @@ mod tests {
     fn code_override_decouples_rows_and_allows_whole_override() {
         let code_a = [0x33u8; 32];
         let code_b = [0x44u8; 32];
-        let one = Producers::of_code(b"build-1", &[(Row::CodeBuilder, code_a), (Row::Names, code_a)]);
-        let two = Producers::of_code(b"build-2", &[(Row::CodeBuilder, code_a), (Row::Names, code_a)]);
-        let moved = Producers::of_code(b"build-1", &[(Row::CodeBuilder, code_b), (Row::Names, code_a)]);
+        let one =
+            Producers::of_code(b"build-1", &[(Row::CodeBuilder, code_a), (Row::Names, code_a)]);
+        let two =
+            Producers::of_code(b"build-2", &[(Row::CodeBuilder, code_a), (Row::Names, code_a)]);
+        let moved =
+            Producers::of_code(b"build-1", &[(Row::CodeBuilder, code_b), (Row::Names, code_a)]);
         let with_whole = Producers::of_code(b"build-1", &[(Row::Whole, code_a)]);
         let with_whole_two = Producers::of_code(b"build-2", &[(Row::Whole, code_a)]);
 
-        assert_eq!(one.get::<CodeBuilder>(), two.get::<CodeBuilder>(), "same code id keeps CodeBuilder across builds");
-        assert_eq!(one.get::<Names>(), two.get::<Names>(), "same code id keeps Names across builds");
-        assert_ne!(one.get::<CodeBuilder>(), moved.get::<CodeBuilder>(), "changed code id moves CodeBuilder");
+        assert_eq!(
+            one.get::<CodeBuilder>(),
+            two.get::<CodeBuilder>(),
+            "same code id keeps CodeBuilder across builds"
+        );
+        assert_eq!(
+            one.get::<Names>(),
+            two.get::<Names>(),
+            "same code id keeps Names across builds"
+        );
+        assert_ne!(
+            one.get::<CodeBuilder>(),
+            moved.get::<CodeBuilder>(),
+            "changed code id moves CodeBuilder"
+        );
         assert_eq!(one.get::<Names>(), moved.get::<Names>(), "unchanged code id keeps Names");
-        assert_ne!(one.get::<Whole>(), two.get::<Whole>(), "Whole stays on build_id when not overridden");
-        assert_eq!(with_whole.get::<Whole>(), with_whole_two.get::<Whole>(), "Whole follows code_id when explicitly overridden");
-        assert_ne!(one.get::<CodeBuilder>().id(), Producers::of_build(b"build-1").get::<CodeBuilder>().id());
+        assert_ne!(
+            one.get::<Whole>(),
+            two.get::<Whole>(),
+            "Whole stays on build_id when not overridden"
+        );
+        assert_eq!(
+            with_whole.get::<Whole>(),
+            with_whole_two.get::<Whole>(),
+            "Whole follows code_id when explicitly overridden"
+        );
+        assert_ne!(
+            one.get::<CodeBuilder>().id(),
+            Producers::of_build(b"build-1").get::<CodeBuilder>().id()
+        );
     }
 
     #[test]
@@ -567,7 +598,9 @@ mod tests {
         for (index, row) in Row::ALL.into_iter().enumerate() {
             assert_eq!(row.index(), index, "{row:?} is out of table order");
         }
-        assert!(Row::SUBSYSTEMS.into_iter().eq(Row::ALL.into_iter().filter(|&row| row != Row::Whole)));
+        assert!(
+            Row::SUBSYSTEMS.into_iter().eq(Row::ALL.into_iter().filter(|&row| row != Row::Whole))
+        );
 
         // An independent topological ordering. Each parent must already have a closure.
         let graph: [(Row, &[Row]); 12] = [
@@ -652,7 +685,8 @@ mod tests {
         let base = Producers::of_subsystems(b"build", b"cfg", &ids).unwrap();
         for moved in Row::SUBSYSTEMS {
             assert_eq!(ids.get(moved), Some([1; 32]));
-            let changed = Producers::of_subsystems(b"build", b"cfg", &ids.with(moved, [2; 32])).unwrap();
+            let changed =
+                Producers::of_subsystems(b"build", b"cfg", &ids.with(moved, [2; 32])).unwrap();
             for row in Row::ALL {
                 assert_eq!(
                     changed.row(row) != base.row(row),
@@ -680,8 +714,14 @@ mod tests {
             let cleared = full.with(missing, [0; 32]);
             assert_eq!(cleared, partial, "zero must revoke {missing:?}");
             assert_eq!(cleared.get(missing), None);
-            assert_eq!(Producers::of_subsystems(b"build", b"cfg", &partial), Err(MissingSubsystem(missing)));
-            assert_eq!(Producers::of_subsystems(b"build", b"cfg", &cleared), Err(MissingSubsystem(missing)));
+            assert_eq!(
+                Producers::of_subsystems(b"build", b"cfg", &partial),
+                Err(MissingSubsystem(missing))
+            );
+            assert_eq!(
+                Producers::of_subsystems(b"build", b"cfg", &cleared),
+                Err(MissingSubsystem(missing))
+            );
         }
     }
 

@@ -102,11 +102,11 @@ pub fn gate_entry(at: u64, flag: u64, old: u64, new: u64) -> Result<[u8; 40], Ou
     // the destination in x16, the register inspected by asynchronous stack walks.
     let code = [
         adr(Reg::X17, at, flag).map_err(|_| far)?, //  0: adr  x17, flag
-        0xc8df_fe31,                                //  4: ldar x17, [x17]
-        ldr_literal(16, 24),                        //  8: ldr  x16, new (at 32)
-        cbnz(17, 8),                                // 12: cbnz x17, 20
-        ldr_literal(16, 8),                         // 16: ldr  x16, old (at 24)
-        BR_X16,                                     // 20: br   x16
+        0xc8df_fe31,                               //  4: ldar x17, [x17]
+        ldr_literal(16, 24),                       //  8: ldr  x16, new (at 32)
+        cbnz(17, 8),                               // 12: cbnz x17, 20
+        ldr_literal(16, 8),                        // 16: ldr  x16, old (at 24)
+        BR_X16,                                    // 20: br   x16
     ];
     let mut bytes = [0; 40];
     emit(&code, &mut bytes);

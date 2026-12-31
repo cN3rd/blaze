@@ -40,7 +40,7 @@ const DOC: &str = r#"lint_ratchet: unified per-crate ratchet runner over `crates
 "#;
 
 use crate::util::fail;
-use crate::util::{atomic, walk, checkout, base_list};
+use crate::util::{atomic, base_list, checkout, walk};
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -49,19 +49,20 @@ use std::{
     path::Path,
 };
 
-use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
+use crate::ratchet::{self, Counts, CrateScope, Hit, MovedCount, Moves, Policy, Tests, Workspaces};
+use crate::util::finding::{self, Finding};
+use crate::util::{is_space, is_word, lstrip};
+use crate::util::{read_text, universal_newlines};
 use blaze_lint::{
-    Findings, RootMarks, Rule, RuleSet, Scope, Scratch, TestBits, Unit, Variants, kind_of, lint, lint_in_with,
+    Findings, RootMarks, Rule, RuleSet, Scope, Scratch, TestBits, Unit, Variants, kind_of, lint,
+    lint_in_with,
     scan::{
         core_fmt::{self, CoreFmtKind},
         magic,
     },
 };
-use crate::util::{universal_newlines, read_text};
-use crate::util::finding::{self, Finding};
-use crate::util::{is_space, is_word, lstrip};
 use regex::Regex;
-use crate::ratchet::{self, Counts, CrateScope, Hit, MovedCount, Moves, Policy, Tests, Workspaces};
+use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
 const SCRIPT: &str = "lint_ratchet";
 
@@ -329,8 +330,12 @@ struct Args {
     base: Option<String>,
 }
 
-fn default_suite() -> String { "all".to_owned() }
-fn default_root() -> String { ".".to_owned() }
+fn default_suite() -> String {
+    "all".to_owned()
+}
+fn default_root() -> String {
+    ".".to_owned()
+}
 
 impl Args {
     fn validate(&self) {
@@ -338,9 +343,22 @@ impl Args {
             fail(SCRIPT, "command must be check, write, or findings");
         }
         if ![
-            "all", "discarded", "spelling", "casts", "clones", "stops", "recursion", "fmt",
-            "magic", "rustcsites", "lint-defs", "host-target-fact", "path-by-spelling",
-        ].contains(&self.suite.as_str()) {
+            "all",
+            "discarded",
+            "spelling",
+            "casts",
+            "clones",
+            "stops",
+            "recursion",
+            "fmt",
+            "magic",
+            "rustcsites",
+            "lint-defs",
+            "host-target-fact",
+            "path-by-spelling",
+        ]
+        .contains(&self.suite.as_str())
+        {
             fail(SCRIPT, &format!("unknown lint suite {:?}", self.suite));
         }
     }
@@ -362,10 +380,13 @@ impl<'a> LineCursor<'a> {
     }
 
     fn site(&mut self, span: blaze_lint::Span) -> (usize, &'a str) {
-        let start = usize::try_from(span.start).unwrap_or_else(|e| fail(SCRIPT, &format!("lint start: {e}")));
-        let end = usize::try_from(span.end).unwrap_or_else(|e| fail(SCRIPT, &format!("lint end: {e}")));
-        let text = self.source.get(start..end)
-            .unwrap_or_else(|| fail(SCRIPT, &format!("invalid source range for lint span {span:?}")));
+        let start = usize::try_from(span.start)
+            .unwrap_or_else(|e| fail(SCRIPT, &format!("lint start: {e}")));
+        let end =
+            usize::try_from(span.end).unwrap_or_else(|e| fail(SCRIPT, &format!("lint end: {e}")));
+        let text = self.source.get(start..end).unwrap_or_else(|| {
+            fail(SCRIPT, &format!("invalid source range for lint span {span:?}"))
+        });
         (self.line_of(start), text)
     }
 
@@ -406,15 +427,13 @@ fn sites_rich(rule: Rule, text: &str, read_marks: bool) -> Vec<(usize, &'static 
 }
 
 fn sites(rule: Rule, text: &str, read_marks: bool) -> Vec<(usize, String)> {
-    sites_rich(rule, text, read_marks)
-        .into_iter()
-        .map(|(line, _, detail)| (line, detail))
-        .collect()
+    sites_rich(rule, text, read_marks).into_iter().map(|(line, _, detail)| (line, detail)).collect()
 }
 
 fn manifest_on_bstd(root: &Path, dir: &str) -> bool {
     let path = root.join(dir).join("Cargo.toml");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", path.display())));
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", path.display())));
     text.split('\n').any(|line| {
         let key = line.trim_start();
         key.starts_with("bstd ")
@@ -459,7 +478,8 @@ fn every_file(rule: Rule, read_marks: bool, root: &Path, only_bstd: bool) -> Cou
         }
         if only_bstd {
             let Some(dir) = ratchet::crate_dir_of(root, &parts, &mut manifests) else { continue };
-            let uses_bstd = *bstd_cache.entry(dir.clone()).or_insert_with(|| manifest_on_bstd(root, &dir));
+            let uses_bstd =
+                *bstd_cache.entry(dir.clone()).or_insert_with(|| manifest_on_bstd(root, &dir));
             if !uses_bstd {
                 continue;
             }
@@ -482,7 +502,9 @@ fn every_file(rule: Rule, read_marks: bool, root: &Path, only_bstd: bool) -> Cou
 
 fn count(spec: &LintSpec, root: &Path, tests: &Tests) -> Counts<String> {
     let mut counts = match spec.held {
-        Held::MembersNonTest => ratchet::walk(SCRIPT, root, tests, |text| sites(spec.rule, text, spec.read_marks)),
+        Held::MembersNonTest => {
+            ratchet::walk(SCRIPT, root, tests, |text| sites(spec.rule, text, spec.read_marks))
+        }
         Held::AllDirsNonTest => ratchet::walk_with(
             SCRIPT,
             root,
@@ -554,7 +576,9 @@ fn clones_problems(
                 Some(added) => {
                     let new: Vec<String> = sites
                         .iter()
-                        .filter(|it| added.get(&it.path).is_some_and(|lines| lines.contains(&it.line)))
+                        .filter(|it| {
+                            added.get(&it.path).is_some_and(|lines| lines.contains(&it.line))
+                        })
                         .map(named)
                         .collect();
                     if new.is_empty() {
@@ -563,14 +587,16 @@ fn clones_problems(
                         format!("new: {}", new.join(", "))
                     }
                 }
-                None => "give `base`, the commit the change is against, to have the new ones named".to_owned(),
+                None => "give `base`, the commit the change is against, to have the new ones named"
+                    .to_owned(),
             };
             out.push(format!(
                 "`{krate}` has {now} {} outside tests, over its row's {held} in {} ({new}): {} ({})",
                 policy.noun, policy.list, policy.instead, policy.rule
             ));
         } else if now < held {
-            let lower = if now == 0 { "remove the row".to_owned() } else { format!("lower it to {now}") };
+            let lower =
+                if now == 0 { "remove the row".to_owned() } else { format!("lower it to {now}") };
             out.push(format!(
                 "`{krate}` has {now} {} outside tests, under its row's {held} in {}: {lower} (command `write`); the list only shrinks",
                 policy.noun, policy.list
@@ -653,13 +679,55 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
             "stops",
             6,
             vec![
-                finding::Kind { name: "unwrap", label: "`unwrap` calls", rule: "20 panics-fail-one-job", instead: "`?` with a typed error, or a type that holds the value", mechanical: false },
-                finding::Kind { name: "expect", label: "`expect` calls", rule: "20 panics-fail-one-job", instead: "`?` with a typed error naming what and where", mechanical: false },
-                finding::Kind { name: "panic", label: "`panic!`s", rule: "20 panics-fail-one-job", instead: "return a typed error; a broken invariant is a type, not a panic", mechanical: false },
-                finding::Kind { name: "unreachable", label: "`unreachable!`s", rule: "20 panics-fail-one-job", instead: "a type or a match that makes the case unwritable", mechanical: false },
-                finding::Kind { name: "todo", label: "`todo!`s", rule: "20 panics-fail-one-job", instead: "build the case, or refuse it with a typed error naming the rule", mechanical: false },
-                finding::Kind { name: "unimplemented", label: "`unimplemented!`s", rule: "20 panics-fail-one-job", instead: "build the case, or refuse it with a typed error", mechanical: false },
-                finding::Kind { name: "index", label: "unchecked indexes", rule: "20 panics-fail-one-job", instead: "`.get(i)` with a typed error, or an index type whose bound is proved once", mechanical: false },
+                finding::Kind {
+                    name: "unwrap",
+                    label: "`unwrap` calls",
+                    rule: "20 panics-fail-one-job",
+                    instead: "`?` with a typed error, or a type that holds the value",
+                    mechanical: false,
+                },
+                finding::Kind {
+                    name: "expect",
+                    label: "`expect` calls",
+                    rule: "20 panics-fail-one-job",
+                    instead: "`?` with a typed error naming what and where",
+                    mechanical: false,
+                },
+                finding::Kind {
+                    name: "panic",
+                    label: "`panic!`s",
+                    rule: "20 panics-fail-one-job",
+                    instead: "return a typed error; a broken invariant is a type, not a panic",
+                    mechanical: false,
+                },
+                finding::Kind {
+                    name: "unreachable",
+                    label: "`unreachable!`s",
+                    rule: "20 panics-fail-one-job",
+                    instead: "a type or a match that makes the case unwritable",
+                    mechanical: false,
+                },
+                finding::Kind {
+                    name: "todo",
+                    label: "`todo!`s",
+                    rule: "20 panics-fail-one-job",
+                    instead: "build the case, or refuse it with a typed error naming the rule",
+                    mechanical: false,
+                },
+                finding::Kind {
+                    name: "unimplemented",
+                    label: "`unimplemented!`s",
+                    rule: "20 panics-fail-one-job",
+                    instead: "build the case, or refuse it with a typed error",
+                    mechanical: false,
+                },
+                finding::Kind {
+                    name: "index",
+                    label: "unchecked indexes",
+                    rule: "20 panics-fail-one-job",
+                    instead: "`.get(i)` with a typed error, or an index type whose bound is proved once",
+                    mechanical: false,
+                },
             ],
         ),
         "recursion" => (
@@ -695,10 +763,16 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
                 mechanical: false,
             }],
         ),
-        other => fail(SCRIPT, &format!("`findings` does not support suite {other:?} (use discarded|casts|clones|stops|recursion|path-by-spelling|host-target-fact)")),
+        other => fail(
+            SCRIPT,
+            &format!(
+                "`findings` does not support suite {other:?} (use discarded|casts|clones|stops|recursion|path-by-spelling|host-target-fact)"
+            ),
+        ),
     };
     let spec = SPECS.get(spec_idx).unwrap_or_else(|| fail(SCRIPT, "invalid findings suite index"));
-    let default_kind = kinds.first().unwrap_or_else(|| fail(SCRIPT, "empty findings kind list")).name;
+    let default_kind =
+        kinds.first().unwrap_or_else(|| fail(SCRIPT, "empty findings kind list")).name;
     let raw_counts = count(spec, root, tests);
     let fixed_kind = match suite {
         "recursion" => Some("direct"),
@@ -709,10 +783,10 @@ fn emit_findings(suite: &str, root: &Path, tests: &Tests) {
     let mut found = Vec::new();
     for (krate, hits) in &raw_counts {
         for h in hits {
-            let kind = fixed_kind.unwrap_or_else(|| {
-                h.what.split_whitespace().next().unwrap_or(suite)
-            });
-            let kind_static: &'static str = kinds.iter().find(|k| k.name == kind).map_or(default_kind, |k| k.name);
+            let kind =
+                fixed_kind.unwrap_or_else(|| h.what.split_whitespace().next().unwrap_or(suite));
+            let kind_static: &'static str =
+                kinds.iter().find(|k| k.name == kind).map_or(default_kind, |k| k.name);
             found.push(Finding {
                 krate: krate.clone(),
                 file: h.path.clone(),
@@ -784,10 +858,8 @@ fn is_fmt_bridge(parts: &[String]) -> bool {
 
 fn fmt_sites(text: &str) -> Vec<(usize, CoreFmtKind)> {
     let mut cursor = LineCursor::new(text);
-    let mut out: Vec<(usize, CoreFmtKind)> = core_fmt::scan(text)
-        .iter()
-        .map(|h| (cursor.line_of(h.byte), h.kind))
-        .collect();
+    let mut out: Vec<(usize, CoreFmtKind)> =
+        core_fmt::scan(text).iter().map(|h| (cursor.line_of(h.byte), h.kind)).collect();
     out.sort();
     out
 }
@@ -822,7 +894,9 @@ impl fmt::Display for FmtListError {
                 f,
                 "{FMT_LIST}:{line}: {text:?} is not `<crate><TAB><display><TAB><debug_impl><TAB><debug_derive><TAB><macros><TAB><fmt_paths>`"
             ),
-            FmtListError::TwoRows { line, krate } => write!(f, "{FMT_LIST}:{line}: `{krate}` has two rows"),
+            FmtListError::TwoRows { line, krate } => {
+                write!(f, "{FMT_LIST}:{line}: `{krate}` has two rows")
+            }
         }
     }
 }
@@ -837,7 +911,10 @@ fn fmt_parse_rows(text: &str) -> Result<BTreeMap<String, FmtRow>, FmtListError> 
         let row = match fields.as_slice() {
             [krate, rest @ ..] if !krate.is_empty() && rest.len() == 5 => {
                 let mut n: FmtRow = [0; 5];
-                let ok = rest.iter().zip(&mut n).all(|(field, slot)| field.parse::<usize>().map(|v| *slot = v).is_ok());
+                let ok = rest
+                    .iter()
+                    .zip(&mut n)
+                    .all(|(field, slot)| field.parse::<usize>().map(|v| *slot = v).is_ok());
                 ok.then_some((*krate, n))
             }
             _ => None,
@@ -869,23 +946,36 @@ fn fmt_problems(
         };
         let sites: BTreeMap<String, Vec<FmtSite>> = counts
             .iter()
-            .map(|(k, s)| (k.clone(), s.iter().filter(|it| it.what == kind).cloned().collect::<Vec<_>>()))
+            .map(|(k, s)| {
+                (k.clone(), s.iter().filter(|it| it.what == kind).cloned().collect::<Vec<_>>())
+            })
             .filter(|(_, s)| !s.is_empty())
             .collect();
-        let col_rows: BTreeMap<String, usize> = rows.iter().map(|(k, r)| (k.clone(), column(r))).collect();
+        let col_rows: BTreeMap<String, usize> =
+            rows.iter().map(|(k, r)| (k.clone(), column(r))).collect();
         let base_col: Option<BTreeMap<String, usize>> =
             base_rows.map(|br| br.iter().map(|(k, r)| (k.clone(), column(r))).collect());
         let col_moves = Moves {
             files: moves
                 .files
                 .iter()
-                .map(|m| MovedCount { moved: m.moved.clone(), then: [column(&m.then)], now: [column(&m.now)] })
+                .map(|m| MovedCount {
+                    moved: m.moved.clone(),
+                    then: [column(&m.then)],
+                    now: [column(&m.now)],
+                })
                 .filter(|m| m.then != [0] || m.now != [0])
                 .collect(),
         };
-        out.extend(ratchet::problems(&policy, &sites, &col_rows, base_col.as_ref(), added, &col_moves, |it| {
-            format!("{}:{}", it.path, it.line)
-        }));
+        out.extend(ratchet::problems(
+            &policy,
+            &sites,
+            &col_rows,
+            base_col.as_ref(),
+            added,
+            &col_moves,
+            |it| format!("{}:{}", it.path, it.line),
+        ));
     }
     out
 }
@@ -897,8 +987,12 @@ fn is_magic_test_path(parts: &[String]) -> bool {
     const TEST_FILES: [&str; 2] = ["tests.rs", "test.rs"];
     let Some((file, dirs)) = parts.split_last() else { return false };
     let name = file.as_str();
-    dirs.iter().any(|p| TEST_DIRS.contains(&p.as_str()) || p.ends_with("_tests") || p.ends_with("_test") || p == "testing")
-        || TEST_FILES.contains(&name)
+    dirs.iter().any(|p| {
+        TEST_DIRS.contains(&p.as_str())
+            || p.ends_with("_tests")
+            || p.ends_with("_test")
+            || p == "testing"
+    }) || TEST_FILES.contains(&name)
         || name.ends_with("_tests.rs")
         || name.ends_with("_test.rs")
         || name == "testing.rs"
@@ -918,7 +1012,8 @@ fn format_magic(bytes: &[u8]) -> String {
             _ => {
                 out.push_str("\\x");
                 let mut digits = [0u8; 2];
-                const_hex::encode_to_slice([b], &mut digits).expect("one byte takes two hex digits");
+                const_hex::encode_to_slice([b], &mut digits)
+                    .expect("one byte takes two hex digits");
                 out.extend(digits.map(char::from));
             }
         }
@@ -974,16 +1069,26 @@ fn blank_multiline_raw(text: &str) -> String {
     while at < text.len() {
         match raw_at(text, at) {
             Some((end, body, body_end)) => {
-                let inner = text.get(body..body_end).unwrap_or_else(|| fail(SCRIPT, "invalid raw string body"));
+                let inner = text
+                    .get(body..body_end)
+                    .unwrap_or_else(|| fail(SCRIPT, "invalid raw string body"));
                 if inner.contains('\n') {
-                    out.push_str(text.get(copied..body).unwrap_or_else(|| fail(SCRIPT, "invalid raw string prefix")));
+                    out.push_str(
+                        text.get(copied..body)
+                            .unwrap_or_else(|| fail(SCRIPT, "invalid raw string prefix")),
+                    );
                     out.extend(inner.chars().map(|c| if c == '\n' { '\n' } else { ' ' }));
                     copied = body_end;
                 }
                 at = end;
             }
-            None => at += text.get(at..).and_then(|tail| tail.chars().next())
-                .unwrap_or_else(|| fail(SCRIPT, "invalid raw string cursor")).len_utf8(),
+            None => {
+                at += text
+                    .get(at..)
+                    .and_then(|tail| tail.chars().next())
+                    .unwrap_or_else(|| fail(SCRIPT, "invalid raw string cursor"))
+                    .len_utf8()
+            }
         }
     }
     out.push_str(text.get(copied..).unwrap_or_else(|| fail(SCRIPT, "invalid raw string suffix")));
@@ -992,14 +1097,18 @@ fn blank_multiline_raw(text: &str) -> String {
 
 fn asks_blaze(lines: &[&str], index: usize) -> bool {
     lines.iter().take(index).rev().take_while(|it| lstrip(it).starts_with("//")).any(|it| {
-        lstrip(it).strip_prefix("// asks blaze: ").and_then(|rest| rest.chars().next()).is_some_and(|c| !is_space(c))
+        lstrip(it)
+            .strip_prefix("// asks blaze: ")
+            .and_then(|rest| rest.chars().next())
+            .is_some_and(|c| !is_space(c))
     })
 }
 
 fn contains_rustcsites_keyword(text: &str) -> bool {
     let mut bytes = text.as_bytes();
     while let Some((&first, rest)) = bytes.split_first() {
-        let starts = |word: &[u8]| bytes.get(..word.len()).is_some_and(|s| s.eq_ignore_ascii_case(word));
+        let starts =
+            |word: &[u8]| bytes.get(..word.len()).is_some_and(|s| s.eq_ignore_ascii_case(word));
         let found = match first {
             b'r' | b'R' => starts(b"rustc") || starts(b"rustup") || starts(b"rustdoc"),
             b'c' | b'C' => starts(b"cargo"),
@@ -1037,18 +1146,35 @@ fn scan_rustcsites_text(text: &str, place: &Regex) -> (Vec<usize>, Vec<usize>) {
     (lines, asked)
 }
 
-fn check_rustcsites_results(_root: &Path, _write: bool, found: &[(String, Vec<usize>)], asks: &[(String, Vec<usize>)]) -> bool {
+fn check_rustcsites_results(
+    _root: &Path,
+    _write: bool,
+    found: &[(String, Vec<usize>)],
+    asks: &[(String, Vec<usize>)],
+) -> bool {
     let joined = |ls: &[usize]| ls.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
     for (path, lines) in asks {
-        println!("{path}: {} place(s) ask blaze as `rustc`, not rustc (lines {})", lines.len(), joined(lines));
+        println!(
+            "{path}: {} place(s) ask blaze as `rustc`, not rustc (lines {})",
+            lines.len(),
+            joined(lines)
+        );
     }
-    let total = found.iter().try_fold(0usize, |sum, (_, ls)| sum.checked_add(ls.len()))
+    let total = found
+        .iter()
+        .try_fold(0usize, |sum, (_, ls)| sum.checked_add(ls.len()))
         .unwrap_or_else(|| fail(SCRIPT, "rustcsites count overflow"));
     if total > 0 {
         for (path, lines) in found {
-            println!("NEW: {path}: {} places, held at hard zero (lines {})", lines.len(), joined(lines));
+            println!(
+                "NEW: {path}: {} places, held at hard zero (lines {})",
+                lines.len(),
+                joined(lines)
+            );
         }
-        println!("a place starts rustc, rustdoc, cargo or rustup: docs/no-rustc.md says why that is refused (held at hard zero)");
+        println!(
+            "a place starts rustc, rustdoc, cargo or rustup: docs/no-rustc.md says why that is refused (held at hard zero)"
+        );
         return false;
     }
     println!("0 places start rustc, rustdoc, cargo or rustup, held at hard zero");
@@ -1073,7 +1199,10 @@ fn registry_tokens(source: &str) -> Result<Vec<&str>, String> {
         if matches!(token.kind, TokenKind::BlockComment { terminated: false, .. }) {
             return Err("unterminated registry comment".into());
         }
-        if !matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
+        if !matches!(
+            token.kind,
+            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+        ) {
             tokens.push(piece);
         }
     }
@@ -1121,7 +1250,8 @@ fn registry_entries(tokens: &[&str], name: &str) -> Result<usize, RegistryError>
     if !closers.is_empty() {
         return Err(RegistryError::InvalidArray("unterminated registry delimiter".into()));
     }
-    let declaration = declaration.ok_or_else(|| RegistryError::InvalidArray("missing module-level lint table".into()))?;
+    let declaration = declaration
+        .ok_or_else(|| RegistryError::InvalidArray("missing module-level lint table".into()))?;
     let mut iter = declaration.iter();
     if iter.find(|&&t| matches!(t, "=" | ";")) != Some(&"=") {
         return Err(RegistryError::InvalidArray("missing array initializer".into()));
@@ -1140,12 +1270,16 @@ fn registry_entries(tokens: &[&str], name: &str) -> Result<usize, RegistryError>
         }
         if closers.is_empty() && (token == "," || token == "]") {
             if in_item {
-                count = count.checked_add(1).ok_or_else(|| RegistryError::InvalidArray("count overflow".into()))?;
+                count = count
+                    .checked_add(1)
+                    .ok_or_else(|| RegistryError::InvalidArray("count overflow".into()))?;
                 in_item = false;
             }
             if token == "]" {
                 if !tail.starts_with(&[";"]) {
-                    return Err(RegistryError::InvalidArray("expected semicolon after lint table".into()));
+                    return Err(RegistryError::InvalidArray(
+                        "expected semicolon after lint table".into(),
+                    ));
                 }
                 return Ok(count);
             }
@@ -1158,9 +1292,13 @@ fn registry_entries(tokens: &[&str], name: &str) -> Result<usize, RegistryError>
         if let (":", [":", "<", args @ ..]) = (token, tail) {
             closers.push(">");
             body = args;
-        } else if token == "<" && (closers.last() == Some(&">") || matches!(previous,
-            "[" | "," | "(" | "{" | "=" | "&" | "*" | "!" | "-" | "+" | "as" | "return"
-        )) {
+        } else if token == "<"
+            && (closers.last() == Some(&">")
+                || matches!(
+                    previous,
+                    "[" | "," | "(" | "{" | "=" | "&" | "*" | "!" | "-" | "+" | "as" | "return"
+                ))
+        {
             // A qualified path such as <Pair<A, B>>::LINT starts with a type.
             closers.push(">");
         } else if closers.last() == Some(&">") && token == ">" {
@@ -1191,10 +1329,41 @@ fn registry_delimiter(closers: &mut Vec<&'static str>, token: &str) -> Result<()
 // The lexer splits punctuation. The final token of &&, ||, ==, !=, <=, >=,
 // .. and ..= also identifies an operand position.
 fn precedes_operand(token: &str) -> bool {
-    matches!(token,
-        "(" | "[" | "{" | "," | "!" | "=" | "&" | "|" | "^" | "+" | "-" | "*" | "/" | "%" | "<" | ">" | "."
-        | "if" | "while" | "match" | "in" | "else" | "let" | "mut" | "ref" | "const" | "raw"
-        | "return" | "break" | "move" | "unsafe" | "async" | "box" | "loop"
+    matches!(
+        token,
+        "(" | "["
+            | "{"
+            | ","
+            | "!"
+            | "="
+            | "&"
+            | "|"
+            | "^"
+            | "+"
+            | "-"
+            | "*"
+            | "/"
+            | "%"
+            | "<"
+            | ">"
+            | "."
+            | "if"
+            | "while"
+            | "match"
+            | "in"
+            | "else"
+            | "let"
+            | "mut"
+            | "ref"
+            | "const"
+            | "raw"
+            | "return"
+            | "break"
+            | "move"
+            | "unsafe"
+            | "async"
+            | "box"
+            | "loop"
     )
 }
 
@@ -1268,8 +1437,8 @@ fn simple_arm<'a, 's>(tokens: &'a [&'s str]) -> Option<(&'s str, bool, &'a [&'s 
             groups += 1;
             rest = tail.strip_prefix(&["|"]).unwrap_or(tail);
         } else if let ["ref", "mut", _, "@", tail @ ..]
-            | ["ref" | "mut", _, "@", tail @ ..]
-            | [_, "@", tail @ ..] = rest
+        | ["ref" | "mut", _, "@", tail @ ..]
+        | [_, "@", tail @ ..] = rest
         {
             rest = tail;
         } else {
@@ -1333,7 +1502,8 @@ fn has_test_pin(tokens: &[&str], pattern: &[&str]) -> bool {
     let mut boundary = true;
     let mut after_assignment = false;
     while let Some((&token, tail)) = rest.split_first() {
-        if depth == 0 && boundary
+        if depth == 0
+            && boundary
             && let ["#", "[", "test", "]", "fn", _, "(", ")", "{", body @ ..] = rest
         {
             rest = body;
@@ -1349,7 +1519,9 @@ fn has_test_pin(tokens: &[&str], pattern: &[&str]) -> bool {
             depth = 1;
             continue;
         }
-        if token == "}" && let Some((_, cond, mut chain)) = branches.pop_if(|(level, ..)| *level == depth) {
+        if token == "}"
+            && let Some((_, cond, mut chain)) = branches.pop_if(|(level, ..)| *level == depth)
+        {
             // A path past the chain and a path into the next arm are independent.
             chain.falls_through |= block_depth > 0;
             chain.covered |= matches!(cond, ConstCond::AlwaysTrue);
@@ -1378,7 +1550,9 @@ fn has_test_pin(tokens: &[&str], pattern: &[&str]) -> bool {
             block_depth = if chain.falls_through || !chain.covered { depth } else { 0 };
         }
         // Merge each arm before its next pattern. Blocks can omit the comma.
-        if let Some((level, scrutinee, flow)) = matches.last_mut() && *level == depth {
+        if let Some((level, scrutinee, flow)) = matches.last_mut()
+            && *level == depth
+        {
             if token == "," || previous == "}" {
                 flow.falls_through |= block_depth > 0;
                 block_depth = 0;
@@ -1392,7 +1566,8 @@ fn has_test_pin(tokens: &[&str], pattern: &[&str]) -> bool {
                     ConstCond::Unknown => true,
                 };
                 block_depth = if accepts && !flow.covered { depth } else { 0 };
-                flow.covered |= !guarded && accepts && (pat == "_" || !matches!(scrutinee, ConstCond::Unknown));
+                flow.covered |=
+                    !guarded && accepts && (pat == "_" || !matches!(scrutinee, ConstCond::Unknown));
                 previous = ">";
                 boundary = true;
                 after_assignment = false;
@@ -1414,7 +1589,9 @@ fn has_test_pin(tokens: &[&str], pattern: &[&str]) -> bool {
                 matches.pop();
             }
         }
-        if token == "}" && let Some(body) = loops.pop_if(|body| body.depth == depth) {
+        if token == "}"
+            && let Some(body) = loops.pop_if(|body| body.depth == depth)
+        {
             block_depth = if body.can_exit { depth } else { 0 };
         }
         let mut grouping = false;
@@ -1447,7 +1624,10 @@ fn has_test_pin(tokens: &[&str], pattern: &[&str]) -> bool {
                 grouping = true;
             } else if expression_start && token == "loop" {
                 starts_operand = true;
-            } else if expression_start && token == "break" && let Some(body) = loops.last_mut() {
+            } else if expression_start
+                && token == "break"
+                && let Some(body) = loops.last_mut()
+            {
                 if matches!(tail, ["{" | "(", ..]) {
                     // Commit the exit only if evaluation reaches the end of the operand.
                     break_operands.push(depth);
@@ -1456,7 +1636,12 @@ fn has_test_pin(tokens: &[&str], pattern: &[&str]) -> bool {
                     body.can_exit |= !ends_test_statement(tail);
                     block_depth = 0;
                 }
-            } else if boundary && loops.is_empty() && branches.is_empty() && matches.is_empty() && rest.starts_with(pattern) {
+            } else if boundary
+                && loops.is_empty()
+                && branches.is_empty()
+                && matches.is_empty()
+                && rest.starts_with(pattern)
+            {
                 return true;
             }
             if grouping {
@@ -1509,7 +1694,10 @@ fn check_lint_defs(root: &Path) -> Result<(), String> {
     let entries = |file: &str, tokens: &[&str], table: &str| {
         registry_entries(tokens, table).map_err(|error| {
             let reason = match error {
-                RegistryError::AttributedEntry => "conditional/attributed entry #[...] is not allowed in static lint registry".into(),
+                RegistryError::AttributedEntry => {
+                    "conditional/attributed entry #[...] is not allowed in static lint registry"
+                        .into()
+                }
                 RegistryError::InvalidArray(reason) => reason,
             };
             format!("{LINT_DEFS_SRC}/{file}: {table}: {reason}")
@@ -1529,7 +1717,9 @@ fn check_lint_defs(root: &Path) -> Result<(), String> {
     ] {
         let count = entries(file, tokens, table)?;
         if count != expected {
-            return Err(format!("{LINT_DEFS_SRC}: found {count} {table} entries, expected {expected}"));
+            return Err(format!(
+                "{LINT_DEFS_SRC}: found {count} {table} entries, expected {expected}"
+            ));
         }
         total = total.checked_add(count).ok_or("lint count overflow")?;
     }
@@ -1604,7 +1794,10 @@ impl ScanPlan {
     }
 
     fn wants_non_test_walk(&self) -> bool {
-        self.want_fmt || (self.spec_mask & ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7))) != 0
+        self.want_fmt
+            || (self.spec_mask
+                & ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7)))
+                != 0
     }
 
     fn wants_all_dirs_walk(&self) -> bool {
@@ -1635,7 +1828,10 @@ struct TreeScan {
     rustcsites_asks: Vec<(String, Vec<usize>)>,
 }
 
-fn propagate_skipped(mut skipped: BTreeSet<String>, children: &BTreeMap<String, Vec<String>>) -> BTreeSet<String> {
+fn propagate_skipped(
+    mut skipped: BTreeSet<String>,
+    children: &BTreeMap<String, Vec<String>>,
+) -> BTreeSet<String> {
     let mut todo: Vec<String> = skipped.iter().cloned().collect();
     while let Some(path) = todo.pop() {
         for child in children.get(&path).into_iter().flatten() {
@@ -1658,12 +1854,19 @@ fn scan_base(root: &Path, tests: &Tests, plan: ScanPlan) -> TreeScan {
     let plan = ScanPlan { want_magic: false, want_rustcsites: false, ..plan };
     let [_, spelling, ..] = &SPECS;
     let list = spelling.policy.list;
-    if !plan.wants_spec(1) || !root.join(list).try_exists().unwrap_or_else(|e| fail(SCRIPT, &format!("archived {list}: {e}"))) {
+    if !plan.wants_spec(1)
+        || !root
+            .join(list)
+            .try_exists()
+            .unwrap_or_else(|e| fail(SCRIPT, &format!("archived {list}: {e}")))
+    {
         return scan_tree(root, tests, plan, COMPILER);
     }
-    let text = read_text(&root.join(list)).unwrap_or_else(|| fail(SCRIPT, &format!("cannot read archived {list}")));
+    let text = read_text(&root.join(list))
+        .unwrap_or_else(|| fail(SCRIPT, &format!("cannot read archived {list}")));
     let rows = ratchet::parse_rows(list, &text).unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
-    let compilers: Vec<&str> = COMPILER.iter().copied().chain(rows.keys().map(String::as_str)).collect();
+    let compilers: Vec<&str> =
+        COMPILER.iter().copied().chain(rows.keys().map(String::as_str)).collect();
     scan_tree(root, tests, plan, &compilers)
 }
 
@@ -1671,7 +1874,8 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
     let members = Workspaces::load(SCRIPT, root);
     let all_files = walk::rust_files(root, |_| false, SCRIPT);
     let n = all_files.len();
-    let is_member: Vec<bool> = all_files.iter().map(|parts| parts.len() < 2 || members.holds_file(parts)).collect();
+    let is_member: Vec<bool> =
+        all_files.iter().map(|parts| parts.len() < 2 || members.holds_file(parts)).collect();
     let is_bstd: Vec<bool> = if plan.wants_spec(3) {
         let mut manifests = BTreeMap::new();
         let mut bstd_cache: BTreeMap<String, bool> = BTreeMap::new();
@@ -1682,7 +1886,9 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
                 if !member || parts.len() < 2 {
                     return false;
                 }
-                let Some(dir) = ratchet::crate_dir_of(root, parts, &mut manifests) else { return false };
+                let Some(dir) = ratchet::crate_dir_of(root, parts, &mut manifests) else {
+                    return false;
+                };
                 *bstd_cache.entry(dir.clone()).or_insert_with(|| manifest_on_bstd(root, &dir))
             })
             .collect()
@@ -1694,7 +1900,8 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
     let want_all_dirs = plan.wants_all_dirs_walk();
     let place = plan.want_rustcsites.then(rustcsites_regex);
 
-    let workers = std::thread::available_parallelism().map_or(4, |p| p.get()).clamp(1, 4).min(n.max(1));
+    let workers =
+        std::thread::available_parallelism().map_or(4, |p| p.get()).clamp(1, 4).min(n.max(1));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut slots: Vec<Option<FileScanResult>> = (0..n).map(|_| None).collect();
     let slots_mutex = std::sync::Mutex::new(&mut slots);
@@ -1708,144 +1915,177 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
             let next_ref = &next;
             let slots_ref = &slots_mutex;
             let place_ref = place;
-            let handle = std::thread::Builder::new().spawn_scoped(scope, move || {
-                let mut scratch = Scratch::new();
-                let mut out = Findings::new();
-                let empty_variants = Variants::new();
-                let mut local: Vec<(usize, FileScanResult)> = Vec::new();
-                loop {
-                    let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(parts) = all_files_ref.get(idx) else { break };
-                    let Some((&in_member, &on_bstd)) = is_member_ref.get(idx).zip(is_bstd_ref.get(idx)) else {
-                        fail(SCRIPT, "missing file membership flags");
-                    };
-                    let need_magic = plan.want_magic && !is_magic_test_path(parts);
-                    let need_rustcsites = plan.want_rustcsites && !is_harness_vendor(parts);
-                    let need_member_or_all = want_all_dirs || (in_member && (want_tests || (plan.wants_spec(3) && on_bstd)));
-                    if !need_magic && !need_rustcsites && !need_member_or_all {
-                        continue;
-                    }
-                    let full = parts.iter().fold(root.to_path_buf(), |p, part| p.join(part));
-                    let bytes = match std::fs::read(&full) {
-                        Ok(b) => b,
-                        Err(e) => fail(SCRIPT, &crate::util::os_error(&e, &full.to_string_lossy())),
-                    };
-                    let raw = match String::from_utf8(bytes) {
-                        Ok(s) => s,
-                        Err(e) => {
-                            if need_rustcsites {
-                                fail(SCRIPT, &format!("{} is not UTF-8", full.display()));
+            let handle = std::thread::Builder::new()
+                .spawn_scoped(scope, move || {
+                    let mut scratch = Scratch::new();
+                    let mut out = Findings::new();
+                    let empty_variants = Variants::new();
+                    let mut local: Vec<(usize, FileScanResult)> = Vec::new();
+                    loop {
+                        let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(parts) = all_files_ref.get(idx) else { break };
+                        let Some((&in_member, &on_bstd)) =
+                            is_member_ref.get(idx).zip(is_bstd_ref.get(idx))
+                        else {
+                            fail(SCRIPT, "missing file membership flags");
+                        };
+                        let need_magic = plan.want_magic && !is_magic_test_path(parts);
+                        let need_rustcsites = plan.want_rustcsites && !is_harness_vendor(parts);
+                        let need_member_or_all = want_all_dirs
+                            || (in_member && (want_tests || (plan.wants_spec(3) && on_bstd)));
+                        if !need_magic && !need_rustcsites && !need_member_or_all {
+                            continue;
+                        }
+                        let full = parts.iter().fold(root.to_path_buf(), |p, part| p.join(part));
+                        let bytes = match std::fs::read(&full) {
+                            Ok(b) => b,
+                            Err(e) => {
+                                fail(SCRIPT, &crate::util::os_error(&e, &full.to_string_lossy()))
                             }
-                            String::from_utf8_lossy(e.as_bytes()).into_owned()
-                        }
-                    };
-                    let text = universal_newlines(raw);
-                    let mut cursor = LineCursor::new(&text);
-                    let mut res = FileScanResult::default();
+                        };
+                        let raw = match String::from_utf8(bytes) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                if need_rustcsites {
+                                    fail(SCRIPT, &format!("{} is not UTF-8", full.display()));
+                                }
+                                String::from_utf8_lossy(e.as_bytes()).into_owned()
+                            }
+                        };
+                        let text = universal_newlines(raw);
+                        let mut cursor = LineCursor::new(&text);
+                        let mut res = FileScanResult::default();
 
-                    let file_tests = if want_tests && (want_all_dirs || in_member) {
-                        let ft = tests.of(&text);
-                        res.whole_test = ft.whole;
-                        res.mods = ft.mods.clone();
-                        Some(ft)
-                    } else {
-                        None
-                    };
-                    let is_test_file = ratchet::test_path(parts) || res.whole_test;
+                        let file_tests = if want_tests && (want_all_dirs || in_member) {
+                            let ft = tests.of(&text);
+                            res.whole_test = ft.whole;
+                            res.mods = ft.mods.clone();
+                            Some(ft)
+                        } else {
+                            None
+                        };
+                        let is_test_file = ratchet::test_path(parts) || res.whole_test;
 
-                    let [discarded, spelling, host, asserts, casts, clones, stops, recursion] = &SPECS;
-                    let mut rules = RuleSet::only(&[]);
-                    let mut any_marks = false;
-                    if !is_test_file {
-                        if plan.wants_spec(0) && in_member {
-                            rules = rules.with(discarded.rule);
+                        let [discarded, spelling, host, asserts, casts, clones, stops, recursion] =
+                            &SPECS;
+                        let mut rules = RuleSet::only(&[]);
+                        let mut any_marks = false;
+                        if !is_test_file {
+                            if plan.wants_spec(0) && in_member {
+                                rules = rules.with(discarded.rule);
+                            }
+                            if plan.wants_spec(1) && in_member && held_file(parts, false, compilers)
+                            {
+                                rules = rules.with(spelling.rule);
+                                any_marks = true;
+                            }
+                            if plan.wants_spec(2) && in_member && held_file(parts, true, compilers)
+                            {
+                                rules = rules.with(host.rule);
+                                any_marks = true;
+                            }
+                            if plan.wants_spec(4) {
+                                rules = rules.with(casts.rule);
+                            }
+                            if plan.wants_spec(5) {
+                                rules = rules.with(clones.rule);
+                            }
+                            if plan.wants_spec(6) && in_member {
+                                rules = rules.with(stops.rule);
+                            }
+                            if plan.wants_spec(7) && in_member {
+                                rules = rules.with(recursion.rule);
+                            }
                         }
-                        if plan.wants_spec(1) && in_member && held_file(parts, false, compilers) {
-                            rules = rules.with(spelling.rule);
+                        if plan.wants_spec(3) && in_member && on_bstd && parts.len() >= 2 {
+                            rules = rules.with(asserts.rule);
                             any_marks = true;
                         }
-                        if plan.wants_spec(2) && in_member && held_file(parts, true, compilers) {
-                            rules = rules.with(host.rule);
-                            any_marks = true;
-                        }
-                        if plan.wants_spec(4) {
-                            rules = rules.with(casts.rule);
-                        }
-                        if plan.wants_spec(5) {
-                            rules = rules.with(clones.rule);
-                        }
-                        if plan.wants_spec(6) && in_member {
-                            rules = rules.with(stops.rule);
-                        }
-                        if plan.wants_spec(7) && in_member {
-                            rules = rules.with(recursion.rule);
-                        }
-                    }
-                    if plan.wants_spec(3) && in_member && on_bstd && parts.len() >= 2 {
-                        rules = rules.with(asserts.rule);
-                        any_marks = true;
-                    }
 
-                    if !rules.is_empty() {
-                        out.clear();
-                        let base_scope = Scope::file(TestBits::NONE, false, false);
-                        let scope = if any_marks { RootMarks::read(&text).scope(base_scope) } else { base_scope };
-                        let unit = Unit { text: &text, holes: &[], scope };
-                        if let Err(error) = lint_in_with(&rules, &unit, &empty_variants, 0, &mut scratch, &mut out) {
-                            fail(SCRIPT, &format!("blaze-lint refused a file: {error:?}"));
+                        if !rules.is_empty() {
+                            out.clear();
+                            let base_scope = Scope::file(TestBits::NONE, false, false);
+                            let scope = if any_marks {
+                                RootMarks::read(&text).scope(base_scope)
+                            } else {
+                                base_scope
+                            };
+                            let unit = Unit { text: &text, holes: &[], scope };
+                            if let Err(error) = lint_in_with(
+                                &rules,
+                                &unit,
+                                &empty_variants,
+                                0,
+                                &mut scratch,
+                                &mut out,
+                            ) {
+                                fail(SCRIPT, &format!("blaze-lint refused a file: {error:?}"));
+                            }
+                            if !out.list.is_empty() {
+                                for f in out.list.iter() {
+                                    let Some(sidx) = spec_index_for_rule(f.template.rule()) else {
+                                        continue;
+                                    };
+                                    let (line, snippet) = cursor.site(f.range);
+                                    let non_test_spec = sidx != 3;
+                                    if non_test_spec
+                                        && file_tests.as_ref().is_some_and(|ft| {
+                                            ft.test.get(line - 1).copied().unwrap_or(false)
+                                        })
+                                    {
+                                        continue;
+                                    }
+                                    let kind = kind_of(f.template, out.args_of(f))
+                                        .unwrap_or_else(|| f.template.kind());
+                                    let detail = format!("{kind} `{snippet}`");
+                                    res.spec_hits
+                                        .get_mut(sidx)
+                                        .unwrap_or_else(|| fail(SCRIPT, "invalid lint rule index"))
+                                        .push((line, detail));
+                                }
+                            }
                         }
-                        if !out.list.is_empty() {
-                            for f in out.list.iter() {
-                                let Some(sidx) = spec_index_for_rule(f.template.rule()) else { continue };
-                                let (line, snippet) = cursor.site(f.range);
-                                let non_test_spec = sidx != 3;
-                                if non_test_spec
-                                    && file_tests.as_ref().is_some_and(|ft| ft.test.get(line - 1).copied().unwrap_or(false))
-                                {
+
+                        if plan.want_fmt && !is_test_file && !is_fmt_bridge(parts) {
+                            for (line, kind) in fmt_sites(&text) {
+                                if file_tests.as_ref().is_some_and(|ft| {
+                                    ft.test.get(line - 1).copied().unwrap_or(false)
+                                }) {
                                     continue;
                                 }
-                                let kind = kind_of(f.template, out.args_of(f)).unwrap_or_else(|| f.template.kind());
-                                let detail = format!("{kind} `{snippet}`");
-                                res.spec_hits.get_mut(sidx)
-                                    .unwrap_or_else(|| fail(SCRIPT, "invalid lint rule index"))
-                                    .push((line, detail));
+                                res.fmt_hits.push((line, kind));
                             }
                         }
-                    }
 
-                    if plan.want_fmt && !is_test_file && !is_fmt_bridge(parts) {
-                        for (line, kind) in fmt_sites(&text) {
-                            if file_tests.as_ref().is_some_and(|ft| ft.test.get(line - 1).copied().unwrap_or(false))
-                            {
-                                continue;
-                            }
-                            res.fmt_hits.push((line, kind));
-                        }
-                    }
-
-                    if need_magic {
-                        let scanned = magic::scan(&text);
-                        if !scanned.hits.is_empty() {
-                            for &hit in scanned.hits.iter() {
-                                let line = cursor.line_of(hit.byte);
-                                res.magic_hits.push((scanned.bytes_of(hit).to_vec(), line));
+                        if need_magic {
+                            let scanned = magic::scan(&text);
+                            if !scanned.hits.is_empty() {
+                                for &hit in scanned.hits.iter() {
+                                    let line = cursor.line_of(hit.byte);
+                                    res.magic_hits.push((scanned.bytes_of(hit).to_vec(), line));
+                                }
                             }
                         }
-                    }
 
-                    if let Some(re) = place_ref.filter(|_| need_rustcsites) {
-                        let (found_lines, asked_lines) = scan_rustcsites_text(&text, re);
-                        res.rustcsites_found = found_lines;
-                        res.rustcsites_asks = asked_lines;
-                    }
+                        if let Some(re) = place_ref.filter(|_| need_rustcsites) {
+                            let (found_lines, asked_lines) = scan_rustcsites_text(&text, re);
+                            res.rustcsites_found = found_lines;
+                            res.rustcsites_asks = asked_lines;
+                        }
 
-                    local.push((idx, res));
-                }
-                let mut guard = slots_ref.lock().unwrap_or_else(|e| fail(SCRIPT, &format!("scan results: {e}")));
-                for (idx, res) in local {
-                    *guard.get_mut(idx).unwrap_or_else(|| fail(SCRIPT, "invalid scan result index")) = Some(res);
-                }
-            }).unwrap_or_else(|e| fail(SCRIPT, &format!("starting scan worker: {e}")));
+                        local.push((idx, res));
+                    }
+                    let mut guard = slots_ref
+                        .lock()
+                        .unwrap_or_else(|e| fail(SCRIPT, &format!("scan results: {e}")));
+                    for (idx, res) in local {
+                        *guard
+                            .get_mut(idx)
+                            .unwrap_or_else(|| fail(SCRIPT, "invalid scan result index")) =
+                            Some(res);
+                    }
+                })
+                .unwrap_or_else(|e| fail(SCRIPT, &format!("starting scan worker: {e}")));
             handles.push(handle);
         }
         for handle in handles {
@@ -1858,7 +2098,12 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
     // Phase 2: build module-skip sets & group hits in exact deterministic sorted file order.
     let paths: Vec<String> = all_files.iter().map(|p| p.join("/")).collect();
     let known_all: BTreeSet<String> = paths.iter().cloned().collect();
-    let known_members: BTreeSet<String> = paths.iter().zip(&is_member).filter(|(_, member)| **member).map(|(p, _)| p.clone()).collect();
+    let known_members: BTreeSet<String> = paths
+        .iter()
+        .zip(&is_member)
+        .filter(|(_, member)| **member)
+        .map(|(p, _)| p.clone())
+        .collect();
 
     let mut children_all: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut children_members: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -1869,7 +2114,9 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
     let mut init_comp_eng: BTreeSet<String> = BTreeSet::new();
 
     if want_tests {
-        for ((parts, path), (slot, &member)) in all_files.iter().zip(&paths).zip(slots.iter().zip(&is_member)) {
+        for ((parts, path), (slot, &member)) in
+            all_files.iter().zip(&paths).zip(slots.iter().zip(&is_member))
+        {
             let Some(res) = slot else { continue };
             let base_skip = ratchet::test_path(parts) || res.whole_test;
             if want_all_dirs {
@@ -1922,11 +2169,25 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
         }
     }
 
-    let skip_all = if want_all_dirs { propagate_skipped(init_all, &children_all) } else { BTreeSet::new() };
-    let skip_fmt = if plan.want_fmt { propagate_skipped(init_fmt, &children_all) } else { BTreeSet::new() };
-    let skip_members = if want_tests { propagate_skipped(init_members, &children_members) } else { BTreeSet::new() };
-    let skip_comp = if plan.wants_spec(1) { propagate_skipped(init_comp, &children_members) } else { BTreeSet::new() };
-    let skip_comp_eng = if plan.wants_spec(2) { propagate_skipped(init_comp_eng, &children_members) } else { BTreeSet::new() };
+    let skip_all =
+        if want_all_dirs { propagate_skipped(init_all, &children_all) } else { BTreeSet::new() };
+    let skip_fmt =
+        if plan.want_fmt { propagate_skipped(init_fmt, &children_all) } else { BTreeSet::new() };
+    let skip_members = if want_tests {
+        propagate_skipped(init_members, &children_members)
+    } else {
+        BTreeSet::new()
+    };
+    let skip_comp = if plan.wants_spec(1) {
+        propagate_skipped(init_comp, &children_members)
+    } else {
+        BTreeSet::new()
+    };
+    let skip_comp_eng = if plan.wants_spec(2) {
+        propagate_skipped(init_comp_eng, &children_members)
+    } else {
+        BTreeSet::new()
+    };
 
     let mut specs: [Counts<String>; 8] = Default::default();
     let mut fmt_counts: BTreeMap<String, Vec<FmtSite>> = BTreeMap::new();
@@ -1955,17 +2216,19 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
             }
             let krate = match spec.held {
                 Held::Everywhere | Held::OnBstd => ratchet::package_of(root, parts, &mut pkg_cache),
-                Held::MembersNonTest | Held::AllDirsNonTest | Held::Compiler | Held::CompilerAndEngine => ratchet::crate_of(root, parts, &mut manifests),
+                Held::MembersNonTest
+                | Held::AllDirsNonTest
+                | Held::Compiler
+                | Held::CompilerAndEngine => ratchet::crate_of(root, parts, &mut manifests),
             };
             let row = counts.entry(krate).or_default();
             row.extend(hits.into_iter().map(|(line, what)| Hit { path: path.clone(), line, what }));
         }
         if !res.fmt_hits.is_empty() && !skip_fmt.contains(path) {
             let krate = ratchet::crate_of(root, parts, &mut manifests);
-            fmt_counts
-                .entry(krate)
-                .or_default()
-                .extend(res.fmt_hits.into_iter().map(|(line, what)| Hit { path: path.clone(), line, what }));
+            fmt_counts.entry(krate).or_default().extend(
+                res.fmt_hits.into_iter().map(|(line, what)| Hit { path: path.clone(), line, what }),
+            );
         }
         for (bytes, line) in res.magic_hits {
             magic_found.entry(bytes).or_default().push((path.clone(), line));
@@ -2003,9 +2266,12 @@ fn check_spec_counts(
     tests: &Tests,
     plan: ScanPlan,
 ) -> bool {
-    let total = counts.values().try_fold(0usize, |sum, sites| sum.checked_add(sites.len()))
+    let total = counts
+        .values()
+        .try_fold(0usize, |sum, sites| sum.checked_add(sites.len()))
         .unwrap_or_else(|| fail(SCRIPT, "lint count overflow"));
-    let summary = format!("{total} {} ({}), in {} crates", spec.policy.noun, spec.rule.name(), counts.len());
+    let summary =
+        format!("{total} {} ({}), in {} crates", spec.policy.noun, spec.rule.name(), counts.len());
     if spec.hard_zero {
         if total == 0 {
             println!("{SCRIPT}: 0 {} ({}), held at hard zero", spec.policy.noun, spec.rule.name());
@@ -2035,17 +2301,23 @@ fn check_spec_counts(
     let Some(listed) = read_text(&root.join(spec.policy.list)) else {
         fail(SCRIPT, &format!("{} could not be read", spec.policy.list));
     };
-    let rows = ratchet::parse_rows(spec.policy.list, &listed).unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
+    let rows = ratchet::parse_rows(spec.policy.list, &listed)
+        .unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
     let (base_rows, moves) = match base {
         Some(b) => {
             let base_rows = base_rows_only(root, b, spec.policy.list);
             let moves = match (&base_rows, since) {
-                (Some(_), Some(s)) => ratchet::moves_since(root, b, s, &ratchet::by_file(counts, |_| 0), |at| {
-                    let bs = base_scan.get_or_insert_with(|| scan_base(at, tests, plan));
-                    let counts = bs.specs.get(spec_idx).unwrap_or_else(|| fail(SCRIPT, "invalid base scan rule index"));
-                    ratchet::by_file(counts, |_| 0)
-                })
-                .unwrap_or_else(|e| fail(SCRIPT, &e.to_string())),
+                (Some(_), Some(s)) => {
+                    ratchet::moves_since(root, b, s, &ratchet::by_file(counts, |_| 0), |at| {
+                        let bs = base_scan.get_or_insert_with(|| scan_base(at, tests, plan));
+                        let counts = bs
+                            .specs
+                            .get(spec_idx)
+                            .unwrap_or_else(|| fail(SCRIPT, "invalid base scan rule index"));
+                        ratchet::by_file(counts, |_| 0)
+                    })
+                    .unwrap_or_else(|e| fail(SCRIPT, &e.to_string()))
+                }
                 (None, _) | (Some(_), None) => Moves::none(),
             };
             (base_rows, moves)
@@ -2077,7 +2349,10 @@ fn base_table(root: &Path, base: &str, list: &str) -> Option<String> {
 
 fn base_rows_only(root: &Path, base: &str, list: &str) -> Option<BTreeMap<String, usize>> {
     let text = base_table(root, base, list)?;
-    Some(ratchet::parse_rows(list, &text).unwrap_or_else(|e| fail(SCRIPT, &format!("at base {base}: {e}"))))
+    Some(
+        ratchet::parse_rows(list, &text)
+            .unwrap_or_else(|e| fail(SCRIPT, &format!("at base {base}: {e}"))),
+    )
 }
 
 fn check_fmt_counts(
@@ -2115,13 +2390,20 @@ fn check_fmt_counts(
     let rows = fmt_parse_rows(&listed).unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
     let (base_rows, moves) = match base {
         Some(b) => {
-            let br = base_table(root, b, FMT_LIST)
-                .map(|text| fmt_parse_rows(&text).unwrap_or_else(|e| fail(SCRIPT, &format!("at base {b}: {e}"))));
+            let br = base_table(root, b, FMT_LIST).map(|text| {
+                fmt_parse_rows(&text).unwrap_or_else(|e| fail(SCRIPT, &format!("at base {b}: {e}")))
+            });
             let moves = match (&br, since) {
-                (Some(_), Some(s)) => ratchet::moves_since(root, b, s, &ratchet::by_file(counts, |it| it.column()), |at| {
-                    let bs = base_scan.get_or_insert_with(|| scan_base(at, tests, plan));
-                    ratchet::by_file(&bs.fmt, |it| it.column())
-                })
+                (Some(_), Some(s)) => ratchet::moves_since(
+                    root,
+                    b,
+                    s,
+                    &ratchet::by_file(counts, |it| it.column()),
+                    |at| {
+                        let bs = base_scan.get_or_insert_with(|| scan_base(at, tests, plan));
+                        ratchet::by_file(&bs.fmt, |it| it.column())
+                    },
+                )
                 .unwrap_or_else(|e| fail(SCRIPT, &e.to_string())),
                 (None, _) | (Some(_), None) => Moves::none(),
             };
@@ -2129,7 +2411,8 @@ fn check_fmt_counts(
         }
         None => (None, Moves::none()),
     };
-    let mut wrong = fmt_problems(counts, &rows, base_rows.as_ref(), since.map(|it| &it.added), &moves);
+    let mut wrong =
+        fmt_problems(counts, &rows, base_rows.as_ref(), since.map(|it| &it.added), &moves);
     if wrong.is_empty() && listed != text {
         wrong.push(format!("{FMT_LIST} is not as command `write` writes it: run it"));
     }
@@ -2147,7 +2430,8 @@ fn check_magic_found(found: &BTreeMap<Vec<u8>, Vec<(String, usize)>>) -> Vec<Str
     let mut problems = Vec::new();
     for (bytes, sites) in found {
         if sites.len() >= 2 {
-            let where_ = sites.iter().map(|(p, l)| format!("{p}:{l}")).collect::<Vec<_>>().join(", ");
+            let where_ =
+                sites.iter().map(|(p, l)| format!("{p}:{l}")).collect::<Vec<_>>().join(", ");
             problems.push(format!(
                 "magic {} appears in {} non-test files ({where_}): define ONE `pub const` in its owning crate and import it everywhere else",
                 format_magic(bytes),
@@ -2173,8 +2457,12 @@ fn main_with(tests: &Tests, it: &Args) {
     let base = base.as_deref();
     let plan = ScanPlan::for_suite(&it.suite);
     if check_lint_defs_for_plan(&root, plan).unwrap_or_else(|e| fail(SCRIPT, &e)) {
-        let line = format!("lint-defs: {EXPECTED_BLAZE_LINT_COUNT} Blaze lints, {EXPECTED_TOTAL_LINT_COUNT} total\n");
-        std::io::stdout().lock().write_all(line.as_bytes())
+        let line = format!(
+            "lint-defs: {EXPECTED_BLAZE_LINT_COUNT} Blaze lints, {EXPECTED_TOTAL_LINT_COUNT} total\n"
+        );
+        std::io::stdout()
+            .lock()
+            .write_all(line.as_bytes())
             .unwrap_or_else(|e| fail(SCRIPT, &format!("writing lint-defs counts: {e}")));
         if it.suite == "lint-defs" {
             return;
@@ -2190,18 +2478,43 @@ fn main_with(tests: &Tests, it: &Args) {
     let mut failed: Vec<&'static str> = Vec::new();
     for (idx, (spec, counts)) in SPECS.iter().zip(&scan.specs).enumerate() {
         if plan.wants_spec(idx)
-            && !check_spec_counts(spec, idx, counts, &root, write, base, since.as_ref(), &mut base_scan, tests, plan)
+            && !check_spec_counts(
+                spec,
+                idx,
+                counts,
+                &root,
+                write,
+                base,
+                since.as_ref(),
+                &mut base_scan,
+                tests,
+                plan,
+            )
         {
             failed.push(spec.rule.name());
         }
     }
-    if plan.want_fmt && !check_fmt_counts(&scan.fmt, &root, write, base, since.as_ref(), &mut base_scan, tests, plan) {
+    if plan.want_fmt
+        && !check_fmt_counts(
+            &scan.fmt,
+            &root,
+            write,
+            base,
+            since.as_ref(),
+            &mut base_scan,
+            tests,
+            plan,
+        )
+    {
         failed.push("fmt");
     }
     if plan.want_magic {
         let problems = check_magic_found(&scan.magic);
         if problems.is_empty() {
-            println!("{SCRIPT}: magic: {} unique magic headers, 0 cross-file duplicates", scan.magic.len());
+            println!(
+                "{SCRIPT}: magic: {} unique magic headers, 0 cross-file duplicates",
+                scan.magic.len()
+            );
         } else {
             for problem in problems {
                 println!("{SCRIPT}: {problem}");
@@ -2209,7 +2522,9 @@ fn main_with(tests: &Tests, it: &Args) {
             failed.push("magic");
         }
     }
-    if plan.want_rustcsites && !check_rustcsites_results(&root, write, &scan.rustcsites_found, &scan.rustcsites_asks) {
+    if plan.want_rustcsites
+        && !check_rustcsites_results(&root, write, &scan.rustcsites_found, &scan.rustcsites_asks)
+    {
         failed.push("rustcsites");
     }
     if !failed.is_empty() {
@@ -2240,18 +2555,32 @@ const DISCARDED_FIXTURE_LINES: [usize; 4] = [1, 4, 6, 8];
 fn selftest(tests: &Tests) {
     // 1. DiscardedError + AT_ZERO ratchet enforcement.
     let [disc, spelling_spec, ..] = &SPECS;
-    let lines: Vec<usize> = sites(Rule::DiscardedError, DISCARDED_FIXTURE, false).into_iter().map(|it| it.0).collect();
-    expect(lines == DISCARDED_FIXTURE_LINES, &format!("discarded fixture sites: {lines:?}, wanted {DISCARDED_FIXTURE_LINES:?}"));
+    let lines: Vec<usize> =
+        sites(Rule::DiscardedError, DISCARDED_FIXTURE, false).into_iter().map(|it| it.0).collect();
     expect(
-        !sites(Rule::DiscardedError, &DISCARDED_FIXTURE.replace("p).ok();", "p)?;"), false).iter().any(|it| it.0 == 1),
+        lines == DISCARDED_FIXTURE_LINES,
+        &format!("discarded fixture sites: {lines:?}, wanted {DISCARDED_FIXTURE_LINES:?}"),
+    );
+    expect(
+        !sites(Rule::DiscardedError, &DISCARDED_FIXTURE.replace("p).ok();", "p)?;"), false)
+            .iter()
+            .any(|it| it.0 == 1),
         "`?` in place of `.ok()` is no site",
     );
 
-    let tmp = tempfile::Builder::new().prefix("lint-ratchet-selftest-").tempdir().unwrap_or_else(|e| fail(&format!("{SCRIPT} selftest"), &e.to_string()));
+    let tmp = tempfile::Builder::new()
+        .prefix("lint-ratchet-selftest-")
+        .tempdir()
+        .unwrap_or_else(|e| fail(&format!("{SCRIPT} selftest"), &e.to_string()));
     let write_fixture = |root: &Path, path: &str, text: &str| {
         let full = root.join(path);
-        let made = full.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&full, text));
-        made.unwrap_or_else(|e| fail(&format!("{SCRIPT} selftest"), &format!("{path} is not written: {e}")));
+        let made = full
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&full, text));
+        made.unwrap_or_else(|e| {
+            fail(&format!("{SCRIPT} selftest"), &format!("{path} is not written: {e}"))
+        });
     };
     let put = |path: &str, text: &str| write_fixture(tmp.path(), path, text);
     put("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
@@ -2262,13 +2591,28 @@ fn selftest(tests: &Tests) {
     put("crates/blaze-cas/src/lib.rs", "fn s() { let t = clock.now().ok(); }\n");
     let counts = count(disc, tmp.path(), tests);
     let single = scan_tree(tmp.path(), tests, ScanPlan::for_suite("all"), COMPILER);
-    expect(single.specs.first() == Some(&counts), "single-pass scan_tree matches legacy single-suite count for discarded");
-    let at = |krate: &str| counts.get(krate).map(|it| it.iter().map(|h| h.line).collect::<Vec<usize>>()).unwrap_or_default();
-    expect(at("a") == DISCARDED_FIXTURE_LINES && at("blaze-cas") == [1], &format!("the tree's sites: {counts:?}"));
-    let rows = ratchet::parse_rows(disc.policy.list, &ratchet::render(disc.header, &counts, &DISCARDED_AT_ZERO))
-        .unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
+    expect(
+        single.specs.first() == Some(&counts),
+        "single-pass scan_tree matches legacy single-suite count for discarded",
+    );
+    let at = |krate: &str| {
+        counts
+            .get(krate)
+            .map(|it| it.iter().map(|h| h.line).collect::<Vec<usize>>())
+            .unwrap_or_default()
+    };
+    expect(
+        at("a") == DISCARDED_FIXTURE_LINES && at("blaze-cas") == [1],
+        &format!("the tree's sites: {counts:?}"),
+    );
+    let rows = ratchet::parse_rows(
+        disc.policy.list,
+        &ratchet::render(disc.header, &counts, &DISCARDED_AT_ZERO),
+    )
+    .unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
     expect(rows == BTreeMap::from([("a".to_owned(), 4)]), &format!("rows: {rows:?}"));
-    let said = ratchet::problems(&disc.policy, &counts, &rows, Some(&rows), None, &Moves::none(), named);
+    let said =
+        ratchet::problems(&disc.policy, &counts, &rows, Some(&rows), None, &Moves::none(), named);
     expect(
         matches!(said.as_slice(), [msg] if msg.contains("`blaze-cas` is held at 0") && msg.contains("crates/blaze-cas/src/lib.rs:1 ok")),
         &format!("zero crate named: {said:?}"),
@@ -2280,7 +2624,15 @@ fn selftest(tests: &Tests) {
     // 2. Spelling/identity rules + file marks + held_file nesting.
     let spelled = "fn a(name: &str) -> bool { name == \"format_args\" }\n";
     expect(sites(Rule::PathBySpelling, spelled, true).len() == 1, "path-by-spelling fires");
-    expect(sites(Rule::PathBySpelling, &format!("#![blaze::spelling_table = \"names\"]\n{spelled}"), true).is_empty(), "spelling_table mark silences");
+    expect(
+        sites(
+            Rule::PathBySpelling,
+            &format!("#![blaze::spelling_table = \"names\"]\n{spelled}"),
+            true,
+        )
+        .is_empty(),
+        "spelling_table mark silences",
+    );
     put("crates/a/src/lib.rs", spelled);
     put(spelling_spec.policy.list, "a\t1\n");
     for (suite, index) in [("path-by-spelling", 1), ("host-target-fact", 2)] {
@@ -2290,24 +2642,77 @@ fn selftest(tests: &Tests) {
     let spelling = ScanPlan::for_suite("spelling");
     let archived = scan_base(tmp.path(), tests, spelling);
     let current = scan_tree(tmp.path(), tests, spelling, COMPILER);
-    expect(archived.specs.get(1).and_then(|rows| rows.get("a")).map(Vec::len) == Some(1), "retired compiler counted at base");
-    expect(current.specs.get(1).is_some_and(|rows| !rows.contains_key("a")), "archived membership does not affect the current scan");
+    expect(
+        archived.specs.get(1).and_then(|rows| rows.get("a")).map(Vec::len) == Some(1),
+        "retired compiler counted at base",
+    );
+    expect(
+        current.specs.get(1).is_some_and(|rows| !rows.contains_key("a")),
+        "archived membership does not affect the current scan",
+    );
     let host = "fn b() -> bool { cfg!(target_os = \"macos\") }\n";
     expect(sites(Rule::HostTargetFact, host, true).len() == 1, "host-target-fact fires");
-    expect(sites(Rule::HostTargetFact, &format!("#![blaze::host_glue]\n{host}"), true).is_empty(), "host_glue silences");
-    expect(sites(Rule::CoreAssertEq, "#[test]\nfn d() { assert_eq!(1, 1); bstd::test::assert_eq!(1, 1); }\n", true).len() == 1, "core-assert-eq fires");
-    expect(held_file(&["crates".into(), "blaze-cli".into(), "src".into(), "engine_export.rs".into()], true, COMPILER), "engine module held");
-    expect(!held_file(&["crates".into(), "blaze-cli".into(), "src".into(), "main.rs".into()], true, COMPILER), "main.rs not held");
+    expect(
+        sites(Rule::HostTargetFact, &format!("#![blaze::host_glue]\n{host}"), true).is_empty(),
+        "host_glue silences",
+    );
+    expect(
+        sites(
+            Rule::CoreAssertEq,
+            "#[test]\nfn d() { assert_eq!(1, 1); bstd::test::assert_eq!(1, 1); }\n",
+            true,
+        )
+        .len()
+            == 1,
+        "core-assert-eq fires",
+    );
+    expect(
+        held_file(
+            &["crates".into(), "blaze-cli".into(), "src".into(), "engine_export.rs".into()],
+            true,
+            COMPILER,
+        ),
+        "engine module held",
+    );
+    expect(
+        !held_file(
+            &["crates".into(), "blaze-cli".into(), "src".into(), "main.rs".into()],
+            true,
+            COMPILER,
+        ),
+        "main.rs not held",
+    );
 
     // 3. Casts, Clones, Stops, Recursion via blaze-lint.
-    let casts = format!("use a::b as {};\nfn f(x: u64) -> {ty} {{ x as {ty} }}\n", "u8", ty = "u32");
-    expect(sites(Rule::Casts, &casts, false).len() == 1, "Rule::Casts fires on narrowing, skips use");
-    expect(sites(Rule::Clones, "fn f(x: &S) -> S { x.clone() }\n", false).len() == 1, "Rule::Clones fires on .clone()");
+    let casts =
+        format!("use a::b as {};\nfn f(x: u64) -> {ty} {{ x as {ty} }}\n", "u8", ty = "u32");
+    expect(
+        sites(Rule::Casts, &casts, false).len() == 1,
+        "Rule::Casts fires on narrowing, skips use",
+    );
+    expect(
+        sites(Rule::Clones, "fn f(x: &S) -> S { x.clone() }\n", false).len() == 1,
+        "Rule::Clones fires on .clone()",
+    );
     let stops = concat!("fn f(v: &[u8], i: usize) -> u8 { v[i] + Some(1).unwrap", "() }\n");
     expect(sites(Rule::Stops, stops, false).len() == 2, "Rule::Stops fires on index + unwrap");
-    expect(sites(Rule::Recursion, "fn fact(n: u32) -> u32 { if n == 0 { 1 } else { fact(n - 1) } }\n", false).len() == 1, "Rule::Recursion fires on direct recursion");
     expect(
-        sites(Rule::Recursion, "// recursion: calls another impl\nfn fact(n: u32) -> u32 { fact(n - 1) }\n", false).is_empty(),
+        sites(
+            Rule::Recursion,
+            "fn fact(n: u32) -> u32 { if n == 0 { 1 } else { fact(n - 1) } }\n",
+            false,
+        )
+        .len()
+            == 1,
+        "Rule::Recursion fires on direct recursion",
+    );
+    expect(
+        sites(
+            Rule::Recursion,
+            "// recursion: calls another impl\nfn fact(n: u32) -> u32 { fact(n - 1) }\n",
+            false,
+        )
+        .is_empty(),
         "Rule::Recursion honors mark",
     );
 
@@ -2321,11 +2726,20 @@ fn selftest(tests: &Tests) {
             && fhits.iter().any(|(_, k)| *k == CoreFmtKind::FmtPath),
         &format!("fmt sites: {fhits:?}"),
     );
-    expect(is_fmt_bridge(&["crates".into(), "blaze-text".into(), "src".into(), "adapt.rs".into()]), "adapt.rs is bridge");
-    expect(!is_fmt_bridge(&["crates".into(), "blaze-text".into(), "src".into(), "adapter.rs".into()]), "adapter.rs is not bridge");
+    expect(
+        is_fmt_bridge(&["crates".into(), "blaze-text".into(), "src".into(), "adapt.rs".into()]),
+        "adapt.rs is bridge",
+    );
+    expect(
+        !is_fmt_bridge(&["crates".into(), "blaze-text".into(), "src".into(), "adapter.rs".into()]),
+        "adapter.rs is not bridge",
+    );
 
     // 5. Magic cross-file collision detection (clean + planted duplicate).
-    let mtmp = tempfile::Builder::new().prefix("lint-ratchet-magic-").tempdir().unwrap_or_else(|e| fail(&format!("{SCRIPT} selftest"), &e.to_string()));
+    let mtmp = tempfile::Builder::new()
+        .prefix("lint-ratchet-magic-")
+        .tempdir()
+        .unwrap_or_else(|e| fail(&format!("{SCRIPT} selftest"), &e.to_string()));
     let mroot = mtmp.path();
     write_fixture(mroot, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
     write_fixture(mroot, "crates/a/src/lib.rs", "pub const M: [u8; 4] = *b\"BZAA\";\n");
@@ -2338,12 +2752,25 @@ fn selftest(tests: &Tests) {
     write_fixture(mroot, "crates/b/src/lib.rs", "pub const N: [u8; 4] = *b\"BZAA\";\n");
     let collision = scan_tree(mroot, tests, magic_plan, COMPILER);
     let mp2 = check_magic_found(&collision.magic);
-    expect(matches!(mp2.as_slice(), [msg] if msg.contains("b\"BZAA\"")), &format!("magic collision caught: {mp2:?}"));
+    expect(
+        matches!(mp2.as_slice(), [msg] if msg.contains("b\"BZAA\"")),
+        &format!("magic collision caught: {mp2:?}"),
+    );
 
     // 6. Rustcsites raw-string blanking & `asks blaze:` comment.
-    expect(blank_multiline_raw("let a = r#\"x\ncargo\"#;") == "let a = r#\" \n     \"#;", "multiline raw string blanked");
-    expect(rustcsites_regex().is_match("Command::new(\"CARGO\")"), "rustcsites regex matches Command::new(CARGO)");
-    expect(!rustcsites_regex().is_match(&"Command::new(env!(\"CARGO_BIN_EXE_blaze\"))".replace("CARGO_BIN_EXE_", "")), "CARGO_BIN_EXE_blaze ignored");
+    expect(
+        blank_multiline_raw("let a = r#\"x\ncargo\"#;") == "let a = r#\" \n     \"#;",
+        "multiline raw string blanked",
+    );
+    expect(
+        rustcsites_regex().is_match("Command::new(\"CARGO\")"),
+        "rustcsites regex matches Command::new(CARGO)",
+    );
+    expect(
+        !rustcsites_regex()
+            .is_match(&"Command::new(env!(\"CARGO_BIN_EXE_blaze\"))".replace("CARGO_BIN_EXE_", "")),
+        "CARGO_BIN_EXE_blaze ignored",
+    );
     expect(asks_blaze(&["    // asks blaze: its rustc", "x"], 1), "asks blaze comment recognized");
 
     // 7. Lint registry parsing and drift.
@@ -2356,11 +2783,23 @@ fn selftest(tests: &Tests) {
     expect(matches!(entries(table), Ok(1)), "turbofish comma belongs to a single lint");
     let qualified = "const BLAZE: &[Lint] = &[<Pair<A, B>>::LINT];";
     expect(matches!(entries(qualified), Ok(1)), "qualified path comma belongs to a single lint");
-    expect(matches!(entries(&qualified.replace("<Pair", "l(), &<Pair")), Ok(2)), "qualified path after borrow");
-    expect(matches!(entries(&table.replace("l::<A, B>()", "l(1 << 2)")), Ok(1)), "shift is not a generic list");
+    expect(
+        matches!(entries(&qualified.replace("<Pair", "l(), &<Pair")), Ok(2)),
+        "qualified path after borrow",
+    );
+    expect(
+        matches!(entries(&table.replace("l::<A, B>()", "l(1 << 2)")), Ok(1)),
+        "shift is not a generic list",
+    );
     expect(entries(&qualified.replace("B>>", "B>")).is_err(), "unclosed qualified path rejected");
-    expect(matches!(entries(&format!("fn f<const BLAZE: usize>() {{}} {table}")), Ok(1)), "const parameter is not a table");
-    expect(matches!(entries(&table.replace("B>", "Pair<B, C>>")), Ok(1)), "nested generic closers balance");
+    expect(
+        matches!(entries(&format!("fn f<const BLAZE: usize>() {{}} {table}")), Ok(1)),
+        "const parameter is not a table",
+    );
+    expect(
+        matches!(entries(&table.replace("B>", "Pair<B, C>>")), Ok(1)),
+        "nested generic closers balance",
+    );
     expect(entries(&table.replace("B>", "B")).is_err(), "unclosed generic list rejected");
     for decoy in [
         format!("fake!({table});"),
@@ -2370,35 +2809,55 @@ fn selftest(tests: &Tests) {
         format!("#[cfg(any())] #[doc = \"conditional\"] {table}"),
         format!("{table} {table}"),
     ] {
-        expect(entries(&decoy).is_err(), "registry must be unique, unconditional and at module scope");
+        expect(
+            entries(&decoy).is_err(),
+            "registry must be unique, unconditional and at module scope",
+        );
     }
-    let registry = |extra| format!(
-        r##"pub(super) const BLAZE: &[Lint] = &[
+    let registry = |extra| {
+        format!(
+            r##"pub(super) const BLAZE: &[Lint] = &[
             l(), l(
                 /* l(), /* l(), */ ] */
                 r#"l(), ],"#, [1, 2], {{ (3, 4) }}, ']', b",", c"]"
             ), // l(),
             {}
         ];"##,
-        "l(), ".repeat(extra),
-    );
-    write_fixture(&defs, "rustc.rs", &format!(
-        "pub(super) const BUILTIN: &[Lint] = &[\n{}];\n\
+            "l(), ".repeat(extra),
+        )
+    };
+    write_fixture(
+        &defs,
+        "rustc.rs",
+        &format!(
+            "pub(super) const BUILTIN: &[Lint] = &[\n{}];\n\
          pub(super) const UNREGISTERED: &[Lint] = &[\n{}];\n\
          pub(super) const INTERNAL: &[Lint] = &[\n{}];\n",
-        "Lint::new(),\n".repeat(255), "Lint::new(),\n".repeat(3), "Lint::new(),\n".repeat(17),
-    ));
-    write_fixture(&defs, "clippy.rs", &format!(
-        "const ENTRIES: &[(Lint, Category)] = &[\n{}entry_eval_always(),\n];\n", "entry(),\n".repeat(837),
-    ));
+            "Lint::new(),\n".repeat(255),
+            "Lint::new(),\n".repeat(3),
+            "Lint::new(),\n".repeat(17),
+        ),
+    );
+    write_fixture(
+        &defs,
+        "clippy.rs",
+        &format!(
+            "const ENTRIES: &[(Lint, Category)] = &[\n{}entry_eval_always(),\n];\n",
+            "entry(),\n".repeat(837),
+        ),
+    );
     let blaze_pin = "assert_eq!(blaze_lints().len(), 326);";
     let total_pin = "assert_eq!(index::LINT_COUNT, 1439);";
     let plans = [ScanPlan::for_suite("all"), ScanPlan::for_suite("lint-defs")];
     let check = |plan| check_lint_defs_for_plan(tmp.path(), plan);
     let test_fn = |body: &str| format!("#[test] fn t() {{ {body} }}");
-    write_fixture(&defs, "tests.rs", &test_fn(&format!(
-        "let Some(x) = lint() else {{ panic!() }}; assert_eq!(blaze_lints().len(), /* count */ 326);\n{total_pin}"
-    )));
+    write_fixture(
+        &defs,
+        "tests.rs",
+        &test_fn(&format!(
+            "let Some(x) = lint() else {{ panic!() }}; assert_eq!(blaze_lints().len(), /* count */ 326);\n{total_pin}"
+        )),
+    );
     for plan in plans {
         expect(check(plan).is_err_and(|e| e.contains("lints.rs")), "missing lints.rs rejected");
     }
@@ -2408,7 +2867,10 @@ fn selftest(tests: &Tests) {
     }
     write_fixture(&defs, "lints.rs", &registry(323));
     for plan in plans {
-        expect(check(plan).is_err_and(|e| e.contains("found 325 Blaze lints")), "registry drift caught");
+        expect(
+            check(plan).is_err_and(|e| e.contains("found 325 Blaze lints")),
+            "registry drift caught",
+        );
     }
     write_fixture(&defs, "lints.rs", &registry(324).replacen("l(),", "#[cfg(any())] l(),", 1));
     for plan in plans {
@@ -2420,11 +2882,23 @@ fn selftest(tests: &Tests) {
     write_fixture(&defs, "lints.rs", &registry(324));
     let pin = registry_tokens(total_pin).unwrap_or_else(|e| fail(SCRIPT, &e));
     for stop in [
-        "return;", "panic!();", "std::panic!();", "let _ = panic!();", "todo!();", "unimplemented!();", "unreachable!();",
-        "{ return; }", r#"{ { panic!("x"); } }"#, "let _ = { { return; } };",
-        "let _ = ({ return; });", "({ { return; } });", "let _ = (({ (return); }));",
-        "if true { return; }", "if !false { { panic!(); } }",
-        "if { true } { return; }", "if ({ !{ false } }) { return; }",
+        "return;",
+        "panic!();",
+        "std::panic!();",
+        "let _ = panic!();",
+        "todo!();",
+        "unimplemented!();",
+        "unreachable!();",
+        "{ return; }",
+        r#"{ { panic!("x"); } }"#,
+        "let _ = { { return; } };",
+        "let _ = ({ return; });",
+        "({ { return; } });",
+        "let _ = (({ (return); }));",
+        "if true { return; }",
+        "if !false { { panic!(); } }",
+        "if { true } { return; }",
+        "if ({ !{ false } }) { return; }",
         "match cond { true => return, false => return }",
         "match true { true => return, _ => () }",
         "match true { false if ready() => (), _ => return }",
@@ -2438,40 +2912,67 @@ fn selftest(tests: &Tests) {
         "match false { ((false)) => return, _ => () }",
         "match !true { false => { return; } other => work() }",
         "loop { match true { true => continue, _ => break } }",
-        "if (true) { return; }", "if ((true)) { return; }", "if (!false) { return; }", "if !(false) { return; }",
-        "if (false) {} else { return; }", "if (!true) {} else { return; }", "if !(true) {} else { return; }",
-        "if false {} else { return; }", "if !true { work(); } else { return; }",
+        "if (true) { return; }",
+        "if ((true)) { return; }",
+        "if (!false) { return; }",
+        "if !(false) { return; }",
+        "if (false) {} else { return; }",
+        "if (!true) {} else { return; }",
+        "if !(true) {} else { return; }",
+        "if false {} else { return; }",
+        "if !true { work(); } else { return; }",
         "if a { return; } else if b { return; } else { return; }",
         "if a { return; } else if false {} else { return; }",
         "if a { return; } else if true { return; } else { work(); }",
         "if cond { work(); return; } else { let _ = { return; }; }",
-        "loop {}", "loop { loop { break; } }", "loop { stringify!(break); }", "loop { continue; break; }",
-        "loop { if true { return; } break; }", "loop { { return; } break; }", "loop { loop {} break; }",
-        "loop { if false { break; } }", "loop { if true {} else { break; } }",
-        "loop { if ready() { return; break; } }", "loop { if ready() { loop { break; } } }",
+        "loop {}",
+        "loop { loop { break; } }",
+        "loop { stringify!(break); }",
+        "loop { continue; break; }",
+        "loop { if true { return; } break; }",
+        "loop { { return; } break; }",
+        "loop { loop {} break; }",
+        "loop { if false { break; } }",
+        "loop { if true {} else { break; } }",
+        "loop { if ready() { return; break; } }",
+        "loop { if ready() { loop { break; } } }",
         "loop { while ready() { break; } for x in items { break; } }",
         "loop { match state { Some(x) => { continue; break; } None => return } }",
         "loop { match false { true => break, false => continue } }",
         "loop { match !false { false => { break; } true => continue } }",
-        "loop { break panic!(); }", "loop { break (std::todo!()); }", "loop { break { work(); panic!() }; }",
-        "loop { return; break; }", "loop { panic!(); break; }",
+        "loop { break panic!(); }",
+        "loop { break (std::todo!()); }",
+        "loop { break { work(); panic!() }; }",
+        "loop { return; break; }",
+        "loop { panic!(); break; }",
     ] {
         let source = test_fn(&format!("{stop} {total_pin}"));
         let tokens = registry_tokens(&source).unwrap_or_else(|e| fail(SCRIPT, &e));
         expect(!has_test_pin(&tokens, &pin), "unreachable pin rejected");
     }
     for before in [
-        "loop { break; }", "loop { work(); break; }", "let f = || panic!();",
-        "loop { if cond { return; } break; }", "loop { loop { break; } break; }", "loop { break; return; }",
-        "loop { if ready() { break; } poll(); }", "loop { { break; } }",
+        "loop { break; }",
+        "loop { work(); break; }",
+        "let f = || panic!();",
+        "loop { if cond { return; } break; }",
+        "loop { loop { break; } break; }",
+        "loop { break; return; }",
+        "loop { if ready() { break; } poll(); }",
+        "loop { { break; } }",
         "loop { if ready() {} else { break; } }",
         "loop { match false { true => continue, false => break } }",
         "loop { match ready() { true => break, false => continue } }",
-        "loop { break { if ready() { panic!(); } work() }; }", "loop { break (value); }",
+        "loop { break { if ready() { panic!(); } work() }; }",
+        "loop { break (value); }",
         "loop { match state { Some(x) => break, None => poll() } }",
         "loop { match state { Some(x) => { return; } None => { break; } } }",
-        "if (false) { return; }", "if (!true) { return; }", "if !(true) { return; }", "if (true) && cond { return; }",
-        "if cond { return; }", "if !{ true } { return; }", "{ work(); }",
+        "if (false) { return; }",
+        "if (!true) { return; }",
+        "if !(true) { return; }",
+        "if (true) && cond { return; }",
+        "if cond { return; }",
+        "if !{ true } { return; }",
+        "{ work(); }",
         "match cond { true => work(), false => return }",
         "match true { true if ready() => return, _ => () }",
         "match true { true if ready() => (), _ => return }",
@@ -2480,46 +2981,81 @@ fn selftest(tests: &Tests) {
         "match true { mut x @ (| false) => return, _ => () }",
         "match true { ((false)) => return, _ => () }",
         "match false { false => (), _ => return }",
-        "if true && cond { return; }", "if cond { return; } else { work(); }",
-        "if cond { work(); } else { return; }", "let f = || if true { return; };",
+        "if true && cond { return; }",
+        "if cond { return; } else { work(); }",
+        "if cond { work(); } else { return; }",
+        "let f = || if true { return; };",
         "if a { return; } else if b { work(); } else { return; }",
-        "if a { work(); } else if true { return; }", "if !true { return; }",
+        "if a { work(); } else if true { return; }",
+        "if !true { return; }",
         "if cond {} else if false && *&mut { true } { return; } else { work(); }",
         "let _ = (({ work(); }));",
-        "let _ = { { work(); } };", "if false && { true } { return; }", "if let Some(_) = { None::<u8> } { return; }",
+        "let _ = { { work(); } };",
+        "if false && { true } { return; }",
+        "if let Some(_) = { None::<u8> } { return; }",
     ] {
         let reachable = test_fn(&format!("{before} {total_pin} return;"));
         let tokens = registry_tokens(&reachable).unwrap_or_else(|e| fail(SCRIPT, &e));
         expect(has_test_pin(&tokens, &pin), "pin reachable before return");
     }
     for (prefix, reachable) in [
-        ("", true), ("return;", false), ("{ return; }", false), ("if cond", false), ("loop", false),
-        ("if false && { true }", false), ("while false || { false }", false), ("for _ in { 0..0 }", false),
-        ("if false && *&mut { true }", false), ("if cond {} else if false && *&mut { true }", false),
+        ("", true),
+        ("return;", false),
+        ("{ return; }", false),
+        ("if cond", false),
+        ("loop", false),
+        ("if false && { true }", false),
+        ("while false || { false }", false),
+        ("for _ in { 0..0 }", false),
+        ("if false && *&mut { true }", false),
+        ("if cond {} else if false && *&mut { true }", false),
         ("if cond {} else if other {} else", false),
     ] {
         let source = test_fn(&format!("{prefix} {{ {total_pin} }}"));
         let tokens = registry_tokens(&source).unwrap_or_else(|e| fail(SCRIPT, &e));
-        expect(has_test_pin(&tokens, &pin) == reachable, "only reachable unconditional block pins count");
+        expect(
+            has_test_pin(&tokens, &pin) == reachable,
+            "only reachable unconditional block pins count",
+        );
     }
     for (source, missing) in [
         (
-            format!("macro_rules! assert_eq {{ ($($x:tt)*) => {{}} }} {}", test_fn(&format!("{blaze_pin} {total_pin}"))),
+            format!(
+                "macro_rules! assert_eq {{ ($($x:tt)*) => {{}} }} {}",
+                test_fn(&format!("{blaze_pin} {total_pin}"))
+            ),
             "blaze_lints",
         ),
         (test_fn(&format!("// {blaze_pin}\n{total_pin}")), "blaze_lints"),
-        (test_fn(&format!("{blaze_pin}\n/* {total_pin} */\nlet fake = r#\"{total_pin}\"#;")), "index::LINT_COUNT"),
-        (test_fn(&format!("{blaze_pin} stringify!(assert_eq!(index::LINT_COUNT, 1439));")), "index::LINT_COUNT"),
+        (
+            test_fn(&format!("{blaze_pin}\n/* {total_pin} */\nlet fake = r#\"{total_pin}\"#;")),
+            "index::LINT_COUNT",
+        ),
+        (
+            test_fn(&format!("{blaze_pin} stringify!(assert_eq!(index::LINT_COUNT, 1439));")),
+            "index::LINT_COUNT",
+        ),
         (test_fn(&format!("{blaze_pin} fake! {{ {total_pin} }}")), "index::LINT_COUNT"),
-        (test_fn(&format!("{blaze_pin} if false && {{ {total_pin} true }} {{}}")), "index::LINT_COUNT"),
+        (
+            test_fn(&format!("{blaze_pin} if false && {{ {total_pin} true }} {{}}")),
+            "index::LINT_COUNT",
+        ),
         (test_fn(&format!("fake![{{ {blaze_pin} }}]; {total_pin}")), "blaze_lints"),
-        (test_fn(&format!("match cond {{ true => {{ {blaze_pin} }} false => {{}} }} {total_pin}")), "blaze_lints"),
+        (
+            test_fn(&format!(
+                "match cond {{ true => {{ {blaze_pin} }} false => {{}} }} {total_pin}"
+            )),
+            "blaze_lints",
+        ),
         (format!("fn helper() {{ {blaze_pin} {total_pin} }}"), "blaze_lints"),
         (format!("fake! {{ {} }}", test_fn(&format!("{blaze_pin} {total_pin}"))), "blaze_lints"),
     ] {
         write_fixture(&defs, "tests.rs", &source);
         for plan in plans {
-            expect(check(plan).is_err_and(|e| e.contains(&format!("missing assert_eq!({missing}"))), "inactive pin rejected");
+            expect(
+                check(plan).is_err_and(|e| e.contains(&format!("missing assert_eq!({missing}"))),
+                "inactive pin rejected",
+            );
         }
     }
 
@@ -2534,7 +3070,7 @@ pub(crate) fn run_cli(args: &[String]) {
             let parsed: Args = crate::util::json_input(one, SCRIPT);
             parsed.validate();
             main_with(&tests, &parsed);
-        },
+        }
         _ => {
             eprintln!("usage: {SCRIPT} '<json>' | selftest\n\n{DOC}");
             std::process::exit(1);

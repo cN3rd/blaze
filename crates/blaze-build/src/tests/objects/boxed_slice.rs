@@ -79,7 +79,6 @@ fn world_slices() -> (World, PTy) {
     (w, a)
 }
 
-
 /// `{ let x = mk_as(); let y = mk_s(); 5 }` at its end: `y`'s free (108), then `x`'s elements
 /// first to last (4, 5, 6) and its free of 24 bytes (124).
 /// Prints `test tests::objects::boxed_slice::a_boxed_slice_drops_its_elements_then_frees ... ok`.
@@ -112,7 +111,8 @@ fn a_boxed_slice_drops_its_elements_then_frees() {
     let five = b.int(None);
     let root = b.block(&[s0, s1], Some(five));
     let main = build(&w, &b, w.main, root, &[(five, 5)], &mut ground);
-    let mut fns: StdVec<(ItemKey, Option<List>, &Built)> = built.iter().map(|(l, g)| (bx.dip, Some(*l), g)).collect();
+    let mut fns: StdVec<(ItemKey, Option<List>, &Built)> =
+        built.iter().map(|(l, g)| (bx.dip, Some(*l), g)).collect();
     fns.push((w.main, None, &main));
     LOG.with(|l| l.borrow_mut().clear());
     assert_eq!(run_native_vt(&bx.host, &fns, None), 5);

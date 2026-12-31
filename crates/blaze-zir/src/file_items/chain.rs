@@ -36,8 +36,11 @@ fn chain_from<'o>(outline: &'o Outline, at: Option<&'o Item>, text: &str) -> Con
     chain_digest(
         CHAIN_DOMAIN,
         chain.map(|entry| {
-            let name = entry.name.and_then(|range| entry.checked_in_file(range))
-                .and_then(|range| range.get(text)).unwrap_or_default();
+            let name = entry
+                .name
+                .and_then(|range| entry.checked_in_file(range))
+                .and_then(|range| range.get(text))
+                .unwrap_or_default();
             (
                 entry.kind().byte(),
                 name,
@@ -81,7 +84,9 @@ pub fn chain_digest<'a>(
 ) -> ContentId {
     let mut hash = Hasher::new(domain);
     for (kind, name, disambiguator, head) in entries {
-        let Ok(len) = u32::try_from(name.len()) else { return ContentId([0; 32]); };
+        let Ok(len) = u32::try_from(name.len()) else {
+            return ContentId([0; 32]);
+        };
         hash.update(&[kind])
             .update(&len.to_le_bytes())
             .update(name.as_bytes())

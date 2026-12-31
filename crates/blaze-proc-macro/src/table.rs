@@ -29,12 +29,12 @@ use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use blaze_expand::atoms::{ATOM, Atoms, AtomsBuilder, Checked};
 use blaze_expand::{Ctx, Edition, Produced, ReadAnswer, ReadKind, Reads, TokenOrigin, TokenStream};
 use blaze_ids::ContentId;
-use std::vec::Vec as CapVec;
 use parking_lot::Mutex as Lock;
+use std::vec::Vec as CapVec;
 
 use super::{
-    Corrupt, Cursor, DirStore, FilesError, Held, RecordError, RecordName, RecordStop, SEAL_LEN, answer_len, answer_of, answer_pieces,
-    origin_piece, origin_of, tail_of, token_bytes, token_of,
+    Corrupt, Cursor, DirStore, FilesError, Held, RecordError, RecordName, RecordStop, SEAL_LEN,
+    answer_len, answer_of, answer_pieces, origin_of, origin_piece, tail_of, token_bytes, token_of,
 };
 
 /// A pending row's canonical bytes: one block of exactly their length in the allocator the
@@ -147,22 +147,32 @@ impl Row<'_> {
 impl Table {
     /// No rows: what a crate with no record has.
     const fn empty() -> Table {
-        Table { body: Vec::new(), rows: 0, lists: 0, atoms_at: 0, atoms: 0, text_len: 0, proved: Checked::EMPTY }
+        Table {
+            body: Vec::new(),
+            rows: 0,
+            lists: 0,
+            atoms_at: 0,
+            atoms: 0,
+            text_len: 0,
+            proved: Checked::EMPTY,
+        }
     }
 
     /// The table's atoms: what a dense answer's token rows name.
     fn atoms(&self) -> Result<Atoms<'_>, Corrupt> {
         let text_at = self.atoms_at + self.atoms * ATOM;
         let atoms = self.body.get(self.atoms_at..text_at).ok_or(Corrupt::Shape("atom bounds"))?;
-        let text = self.body.get(text_at..text_at + self.text_len).ok_or(Corrupt::Shape("atom text bounds"))?;
+        let text = self
+            .body
+            .get(text_at..text_at + self.text_len)
+            .ok_or(Corrupt::Shape("atom text bounds"))?;
         // SAFETY: `proved` is set only where a `Table` is made: in `Table::of`, from
         // the validated atom and text sections, with `text_len` =
         // `data_at - text_at` and these same `atoms_at`, `atoms` and `body` stored beside it; or
         // `Checked::EMPTY` in `Table::empty`, whose sections are both empty. `body` is private to
         // `Table` and no method writes it after it is made (every use takes `&self`), so these are
         // the very bytes the proof was taken of, unchanged.
-        unsafe { self.proved.atoms(atoms, text) }
-            .ok_or(Corrupt::Shape("atom proof length"))
+        unsafe { self.proved.atoms(atoms, text) }.ok_or(Corrupt::Shape("atom proof length"))
     }
 
     /// Row `row`'s answer in the loose form ([`answer_pieces`]'s bytes): what a run's answer is
@@ -180,15 +190,31 @@ impl Table {
         if body.get(..8) != Some(MAGIC.to_le_bytes().as_slice()) {
             return Err(Corrupt::Shape("its layout word"));
         }
-        let (rows, lists, atoms, text_len) = (u32_at(&body, 8), u32_at(&body, 12), u32_at(&body, 16), u32_at(&body, 20));
-        let lists_at = rows.checked_mul(ROW).and_then(|it| it.checked_add(HEAD)).ok_or(Corrupt::Shape("its row count"))?;
-        let atoms_at = lists.checked_mul(LIST).and_then(|it| it.checked_add(lists_at)).ok_or(Corrupt::Shape("its list count"))?;
-        let text_at = atoms.checked_mul(ATOM).and_then(|it| it.checked_add(atoms_at)).ok_or(Corrupt::Shape("its atom count"))?;
-        let data_at = text_at.checked_add(text_len).ok_or(Corrupt::Shape("its atoms' text length"))?;
+        let (rows, lists, atoms, text_len) =
+            (u32_at(&body, 8), u32_at(&body, 12), u32_at(&body, 16), u32_at(&body, 20));
+        let lists_at = rows
+            .checked_mul(ROW)
+            .and_then(|it| it.checked_add(HEAD))
+            .ok_or(Corrupt::Shape("its row count"))?;
+        let atoms_at = lists
+            .checked_mul(LIST)
+            .and_then(|it| it.checked_add(lists_at))
+            .ok_or(Corrupt::Shape("its list count"))?;
+        let text_at = atoms
+            .checked_mul(ATOM)
+            .and_then(|it| it.checked_add(atoms_at))
+            .ok_or(Corrupt::Shape("its atom count"))?;
+        let data_at =
+            text_at.checked_add(text_len).ok_or(Corrupt::Shape("its atoms' text length"))?;
         if data_at > body.len() {
             return Err(Corrupt::Shape("its tables run past its end"));
         }
-        let proved = Atoms::of(body.get(atoms_at..text_at).ok_or(Corrupt::Shape("atom bounds"))?, body.get(text_at..data_at).ok_or(Corrupt::Shape("atom text bounds"))?).map_err(Corrupt::Atoms)?.checked();
+        let proved = Atoms::of(
+            body.get(atoms_at..text_at).ok_or(Corrupt::Shape("atom bounds"))?,
+            body.get(text_at..data_at).ok_or(Corrupt::Shape("atom text bounds"))?,
+        )
+        .map_err(Corrupt::Atoms)?
+        .checked();
         // The writer packs lists then answers. Aliases would let a tiny file
         // multiply a long answer by the row count when rebuilding the table.
         let mut next = data_at;
@@ -196,7 +222,11 @@ impl Table {
             let entry = lists_at + list * LIST;
             let at = place_at(&body, entry);
             let len = u32_at(&body, entry + 8);
-            if at != next || len < 4 || len > body.len() - next || u32_at(&body, at) != u32_at(&body, entry + 12) {
+            if at != next
+                || len < 4
+                || len > body.len() - next
+                || u32_at(&body, at) != u32_at(&body, entry + 12)
+            {
                 return Err(Corrupt::Shape("a read list's place"));
             }
             next += len;
@@ -204,7 +234,10 @@ impl Table {
         for row in 0..rows {
             let entry = HEAD + row * ROW;
             let len = u32_at(&body, entry + 36);
-            if u32_at(&body, entry + 32) >= lists || place_at(&body, entry + 40) != next || len > body.len() - next {
+            if u32_at(&body, entry + 32) >= lists
+                || place_at(&body, entry + 40) != next
+                || len > body.len() - next
+            {
                 return Err(Corrupt::Shape("a row's list or answer place"));
             }
             next += len;
@@ -212,7 +245,9 @@ impl Table {
             // the index by its little-endian bytes, so the two are compared apart.
             if row > 0 {
                 let before = entry - ROW;
-                let order = body.get(before..before + 32).ok_or(Corrupt::Shape("previous key"))?
+                let order = body
+                    .get(before..before + 32)
+                    .ok_or(Corrupt::Shape("previous key"))?
                     .cmp(body.get(entry..entry + 32).ok_or(Corrupt::Shape("row key"))?)
                     .then(u32_at(&body, before + 32).cmp(&u32_at(&body, entry + 32)));
                 if order != core::cmp::Ordering::Less {
@@ -246,7 +281,9 @@ impl Table {
         }
         let entry = HEAD + row * ROW;
         let (at, len) = (place_at(&self.body, entry + 40), u32_at(&self.body, entry + 36));
-        if let (Some(key), Some(answer)) = (self.body.get(entry..entry + 32), self.body.get(at..at.saturating_add(len))) {
+        if let (Some(key), Some(answer)) =
+            (self.body.get(entry..entry + 32), self.body.get(at..at.saturating_add(len)))
+        {
             Row { key, list: u32_at(&self.body, entry + 32), answer }
         } else {
             // No valid row has an empty key. Consumers reject this through Row::checked.
@@ -277,7 +314,9 @@ impl Table {
             }
         }
         let mut end = low;
-        while end < self.rows && self.body.get(HEAD + end * ROW..HEAD + end * ROW + 32) == Some(key.0.as_slice()) {
+        while end < self.rows
+            && self.body.get(HEAD + end * ROW..HEAD + end * ROW + 32) == Some(key.0.as_slice())
+        {
             end += 1;
         }
         low..end
@@ -313,8 +352,11 @@ fn list_pieces(reads: &Reads, mut out: impl FnMut(&[u8])) -> Result<(), usize> {
 /// Bound both parts before allocating either. Overflow saturates above MAX_RECORD.
 fn row_lengths(produced: &Produced) -> Result<(usize, usize), usize> {
     let count = produced.reads.list().len();
-    if count > MAX_READS || produced.origins.len() != produced.tokens.len()
-        || produced.diagnostics.len() > super::MAX_DIAGNOSTICS || produced.text.len() > super::MAX_MESSAGES {
+    if count > MAX_READS
+        || produced.origins.len() != produced.tokens.len()
+        || produced.diagnostics.len() > super::MAX_DIAGNOSTICS
+        || produced.text.len() > super::MAX_MESSAGES
+    {
         return Err(count);
     }
     let mut list = 0usize;
@@ -383,7 +425,10 @@ fn run_of(c: &mut Cursor<'_>) -> Result<(u32, u8, u32, u32), Corrupt> {
 
 /// The origin of token `at` of the run (`tag`, `first`, `stride`).
 fn run_origin(tag: u8, first: u32, stride: u32, at: u32) -> Result<TokenOrigin, Corrupt> {
-    at.checked_mul(stride).and_then(|step| first.checked_add(step)).and_then(|value| origin_of(tag, value)).ok_or(Corrupt::Shape("an origin run's values"))
+    at.checked_mul(stride)
+        .and_then(|step| first.checked_add(step))
+        .and_then(|value| origin_of(tag, value))
+        .ok_or(Corrupt::Shape("an origin run's values"))
 }
 
 /// Check the same greedy boundaries when expanding a row and when copying its
@@ -410,7 +455,9 @@ fn read_runs(
             }
         }
         // Every tag admits a contiguous range starting at zero, and stride is 0 or 1.
-        let last = first.checked_add((len - 1) * stride).ok_or(Corrupt::Shape("an origin run's values"))?;
+        let last = first
+            .checked_add((len - 1) * stride)
+            .ok_or(Corrupt::Shape("an origin run's values"))?;
         origin_of(tag, last).ok_or(Corrupt::Shape("an origin run's values"))?;
         previous = Some((tag, last, (len > 1).then_some(stride)));
         visit(len, tag, first, stride)?;
@@ -427,14 +474,21 @@ fn dense_head<'b>(c: &mut Cursor<'b>) -> Result<(u32, u32, &'b [u8]), Corrupt> {
     if runs > count || (count != 0 && runs == 0) {
         return Err(Corrupt::Shape("the origin run count"));
     }
-    let rows = crate::wide(count).checked_mul(blaze_expand::atoms::ROW).ok_or(Corrupt::Shape("the token count"))?;
+    let rows = crate::wide(count)
+        .checked_mul(blaze_expand::atoms::ROW)
+        .ok_or(Corrupt::Shape("the token count"))?;
     Ok((count, runs, c.take(rows, "the token rows")?))
 }
 
 /// The [`Produced`] of a table's row: its read list's reads and its dense answer over `atoms`
 /// (the token count, the run count, a row a token, the runs, then the diagnostics and their
 /// text as the loose form has them). The tokens are read with room made once.
-fn dense_produced(atoms: &Result<Atoms<'_>, Corrupt>, list: &[u8], answer: &[u8], edition: Edition) -> Result<Produced, Corrupt> {
+fn dense_produced(
+    atoms: &Result<Atoms<'_>, Corrupt>,
+    list: &[u8],
+    answer: &[u8],
+    edition: Edition,
+) -> Result<Produced, Corrupt> {
     let atoms = atoms.as_ref().map_err(|error| (*error).clone())?;
     let reads = reads_of(list)?;
     let mut c = Cursor { bytes: answer };
@@ -458,10 +512,14 @@ fn loosen(atoms: &Atoms<'_>, answer: &[u8]) -> Result<Vec<u8>, Corrupt> {
     // Measure the repeated atom text, not the compressed ids. Count, kind,
     // text length and origin occupy 4 + 17 * count bytes before the tail.
     let too_large = Corrupt::Shape("the expanded answer length");
-    let mut len = crate::wide(count).checked_mul(17).and_then(|n| n.checked_add(4)).ok_or(too_large.clone())?;
+    let mut len = crate::wide(count)
+        .checked_mul(17)
+        .and_then(|n| n.checked_add(4))
+        .ok_or(too_large.clone())?;
     for &row in rows.as_chunks::<{ blaze_expand::atoms::ROW }>().0 {
         let id = u32::from_le_bytes(row);
-        let (_, text) = atoms.atom(id).ok_or(Corrupt::Shape("a token row past the table's atoms"))?;
+        let (_, text) =
+            atoms.atom(id).ok_or(Corrupt::Shape("a token row past the table's atoms"))?;
         len = len.checked_add(text.len()).ok_or(too_large.clone())?;
     }
     let mut tail = Cursor { bytes: c.bytes };
@@ -475,9 +533,14 @@ fn loosen(atoms: &Atoms<'_>, answer: &[u8]) -> Result<Vec<u8>, Corrupt> {
     out.extend_from_slice(&count.to_le_bytes());
     for &row in rows.as_chunks::<{ blaze_expand::atoms::ROW }>().0 {
         let id = u32::from_le_bytes(row);
-        let (kind, text) = atoms.atom(id).ok_or(Corrupt::Shape("a token row past the table's atoms"))?;
+        let (kind, text) =
+            atoms.atom(id).ok_or(Corrupt::Shape("a token row past the table's atoms"))?;
         out.extend_from_slice(&token_bytes(kind));
-        out.extend_from_slice(&u32::try_from(text.len()).map_err(|_| Corrupt::Shape("atom text length"))?.to_le_bytes());
+        out.extend_from_slice(
+            &u32::try_from(text.len())
+                .map_err(|_| Corrupt::Shape("atom text length"))?
+                .to_le_bytes(),
+        );
         out.extend_from_slice(text.as_bytes());
     }
     read_runs(&mut c, count, runs, |len, tag, first, stride| {
@@ -533,12 +596,18 @@ fn run_bytes((tag, first, len, stride): (u8, u32, u32, u32)) -> [u8; RUN] {
 
 /// A loose answer's part: its tokens interned in `builder` (their ids appended to `ids`), its
 /// origins as greedy maximal runs and the rest of it appended to `made`.
-fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder, ids: &mut CapVec<u32>, made: &mut CapVec<u8>) -> Result<Part<'r>, Corrupt> {
+fn loose_part<'r>(
+    bytes: &[u8],
+    builder: &mut AtomsBuilder,
+    ids: &mut CapVec<u32>,
+    made: &mut CapVec<u8>,
+) -> Result<Part<'r>, Corrupt> {
     let mut c = Cursor { bytes };
     let count = c.loose_count()?;
     let first_id = ids.len();
     for _ in 0..count {
-        let kind: [u8; 8] = c.take(8, "a token")?.try_into().map_err(|_| Corrupt::Shape("a token"))?;
+        let kind: [u8; 8] =
+            c.take(8, "a token")?.try_into().map_err(|_| Corrupt::Shape("a token"))?;
         let kind = token_of(kind).ok_or(Corrupt::Shape("a token's kind"))?;
         let text = c.str("a token's text")?;
         ids.push(builder.intern(kind, text).map_err(Corrupt::Atoms)?);
@@ -552,10 +621,25 @@ fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder, ids: &mut CapVec<u32
         origin_of(tag, value).ok_or(Corrupt::Shape("an origin"))?;
         open = Some(match open {
             // The second token of a run sets its stride: the same value, or the next one.
-            Some((t, first, 1, _)) if t == tag && (value == first || first.checked_add(1) == Some(value)) => (t, first, 2, value - first),
-            Some((t, first, len, stride)) if t == tag && len > 1 && len.checked_mul(stride).and_then(|step| first.checked_add(step)) == Some(value) => (t, first, len + 1, stride),
+            Some((t, first, 1, _))
+                if t == tag && (value == first || first.checked_add(1) == Some(value)) =>
+            {
+                (t, first, 2, value - first)
+            }
+            Some((t, first, len, stride))
+                if t == tag
+                    && len > 1
+                    && len.checked_mul(stride).and_then(|step| first.checked_add(step))
+                        == Some(value) =>
+            {
+                (t, first, len + 1, stride)
+            }
             Some(run) => {
-                { let append = &run_bytes(run); made.try_reserve(append.len()).map(|()| made.extend_from_slice(append)) }.map_err(Corrupt::Allocation)?;
+                {
+                    let append = &run_bytes(run);
+                    made.try_reserve(append.len()).map(|()| made.extend_from_slice(append))
+                }
+                .map_err(Corrupt::Allocation)?;
                 runs += 1;
                 (tag, value, 1, 0)
             }
@@ -563,17 +647,31 @@ fn loose_part<'r>(bytes: &[u8], builder: &mut AtomsBuilder, ids: &mut CapVec<u32
         });
     }
     if let Some(run) = open {
-        { let append = &run_bytes(run); made.try_reserve(append.len()).map(|()| made.extend_from_slice(append)) }.map_err(Corrupt::Allocation)?;
+        {
+            let append = &run_bytes(run);
+            made.try_reserve(append.len()).map(|()| made.extend_from_slice(append))
+        }
+        .map_err(Corrupt::Allocation)?;
         runs += 1;
     }
-    { let append = c.bytes; made.try_reserve(append.len()).map(|()| made.extend_from_slice(append)) }.map_err(Corrupt::Allocation)?;
+    {
+        let append = c.bytes;
+        made.try_reserve(append.len()).map(|()| made.extend_from_slice(append))
+    }
+    .map_err(Corrupt::Allocation)?;
     Ok(Part { tokens: count, runs, ids: first_id, tail: Tail::Made(start..made.len()) })
 }
 
 /// A found row's part: its rows' atoms (of `old`, the found table's) interned in `builder`,
 /// each once (`remap`: an old atom's interned id, `u32::MAX` while it has none: an interned
 /// id is below that), its tail as it lies.
-fn kept_part<'r>(bytes: &'r [u8], old: Option<&Atoms<'_>>, remap: &mut [u32], builder: &mut AtomsBuilder, ids: &mut CapVec<u32>) -> Result<Part<'r>, Corrupt> {
+fn kept_part<'r>(
+    bytes: &'r [u8],
+    old: Option<&Atoms<'_>>,
+    remap: &mut [u32],
+    builder: &mut AtomsBuilder,
+    ids: &mut CapVec<u32>,
+) -> Result<Part<'r>, Corrupt> {
     let past = Corrupt::Shape("a token row past the table's atoms");
     let mut c = Cursor { bytes };
     let (count, runs, rows) = dense_head(&mut c)?;
@@ -605,7 +703,12 @@ struct Valued {
 /// Whether each read of `list` is answered now, in `package` and for a call in `file` (the
 /// call's [`blaze_expand::ProcCall::file`], `None` where the host does not answer it), as the
 /// list says; `valued` counts the reads asked.
-fn list_holds(list: &[u8], package: &Package, file: Option<&str>, valued: &AtomicU64) -> Result<Valued, Corrupt> {
+fn list_holds(
+    list: &[u8],
+    package: &Package,
+    file: Option<&str>,
+    valued: &AtomicU64,
+) -> Result<Valued, Corrupt> {
     let mut c = Cursor { bytes: list };
     let mut of_call = false;
     for _ in 0..read_count(&mut c)? {
@@ -678,7 +781,7 @@ impl Verdicts {
     /// No list of `results`' table valued yet.
     pub fn of(results: &CrateResults) -> Verdicts {
         let mut lists = CapVec::new();
-        { 
+        {
             lists.extend((0..results.table.lists).map(|_| AtomicU8::new(UNKNOWN)));
         }
         Verdicts { lists }
@@ -694,8 +797,14 @@ impl Verdicts {
 /// (over `old`, the atoms of the table they were found in) are mapped onto the new table's
 /// atoms, which are sorted by content: the bytes do not depend on which rows were found and
 /// which were run, or in what order.
-fn file_of(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows: &mut [(&[u8], &[u8], Answer<'_>)]) -> Result<Vec<u8>, RecordError> {
-    let old = old.map(|result| result.as_ref()).transpose()
+fn file_of(
+    krate: &ContentId,
+    old: Option<&Result<Atoms<'_>, Corrupt>>,
+    rows: &mut [(&[u8], &[u8], Answer<'_>)],
+) -> Result<Vec<u8>, RecordError> {
+    let old = old
+        .map(|result| result.as_ref())
+        .transpose()
         .map_err(|error| RecordError::Table { krate: *krate, what: (*error).clone() })?;
     let allocation = |cause| RecordError::NoRoom { base: *krate, cause };
     let mut lists = {
@@ -709,8 +818,10 @@ fn file_of(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows: &m
     lists.sort_unstable();
     lists.dedup();
     rows.sort_unstable_by(|a, b| a.0.cmp(b.0).then(a.1.cmp(b.1)));
-    let too_large = |what: &'static str, count: usize| RecordError::TooLarge { krate: *krate, what, count };
-    let word = |what: &'static str, count: usize| u32::try_from(count).map_err(|_| too_large(what, count));
+    let too_large =
+        |what: &'static str, count: usize| RecordError::TooLarge { krate: *krate, what, count };
+    let word =
+        |what: &'static str, count: usize| u32::try_from(count).map_err(|_| too_large(what, count));
     let (row_count, list_count) = (word("rows", rows.len())?, word("read lists", lists.len())?);
     // DEBT: a fixed seed named here: `keep`'s callers (other lanes' drivers) pass no seed. No
     // byte written depends on the seed: the atoms are sorted. The interner's scratch is the
@@ -718,13 +829,20 @@ fn file_of(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows: &m
     let mut builder = AtomsBuilder::new(0);
     let (mut remap, mut ids, mut made, mut parts) = {
         let mut remap = Vec::new();
-        { let len = old.map_or(0, Atoms::len); remap.try_reserve(len.saturating_sub(remap.len())).map(|()| remap.resize(len, u32::MAX)) }.map_err(allocation)?;
+        {
+            let len = old.map_or(0, Atoms::len);
+            remap.try_reserve(len.saturating_sub(remap.len())).map(|()| remap.resize(len, u32::MAX))
+        }
+        .map_err(allocation)?;
         let mut parts = Vec::new();
         parts.try_reserve_exact(rows.len()).map_err(allocation)?;
         (remap, Vec::new(), Vec::new(), parts)
     };
     for (key, _, answer) in rows.iter() {
-        let base: &[u8; 32] = (*key).try_into().map_err(|_| RecordError::Table { krate: *krate, what: Corrupt::Shape("row key length") })?;
+        let base: &[u8; 32] = (*key).try_into().map_err(|_| RecordError::Table {
+            krate: *krate,
+            what: Corrupt::Shape("row key length"),
+        })?;
         {
             let part = match *answer {
                 Answer::Loose(bytes) => loose_part(bytes, &mut builder, &mut ids, &mut made),
@@ -734,17 +852,26 @@ fn file_of(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows: &m
         }
     }
     let built = builder.finish();
-    let (atom_count, text_len) = (word("atoms", built.atoms.len() / ATOM)?, word("bytes of atom text", built.text.len())?);
-    let overflow = || RecordError::Table { krate: *krate, what: Corrupt::Shape("table byte budget exceeded") };
+    let (atom_count, text_len) =
+        (word("atoms", built.atoms.len() / ATOM)?, word("bytes of atom text", built.text.len())?);
+    let overflow =
+        || RecordError::Table { krate: *krate, what: Corrupt::Shape("table byte budget exceeded") };
     let answer_len = |part: &Part<'_>| {
-        let bytes = crate::wide(part.tokens).checked_mul(blaze_expand::atoms::ROW)
+        let bytes = crate::wide(part.tokens)
+            .checked_mul(blaze_expand::atoms::ROW)
             .and_then(|n| n.checked_add(8))
-            .and_then(|n| n.checked_add(tail_bytes(part, &made)?.len())).ok_or_else(overflow)?;
+            .and_then(|n| n.checked_add(tail_bytes(part, &made)?.len()))
+            .ok_or_else(overflow)?;
         word("bytes of one answer", bytes)
     };
-    let lists_at = rows.len().checked_mul(ROW).and_then(|n| n.checked_add(HEAD)).ok_or_else(overflow)?;
-    let atoms_at = lists.len().checked_mul(LIST).and_then(|n| n.checked_add(lists_at)).ok_or_else(overflow)?;
-    let data_at = atoms_at.checked_add(built.atoms.len()).and_then(|n| n.checked_add(built.text.len())).ok_or_else(overflow)?;
+    let lists_at =
+        rows.len().checked_mul(ROW).and_then(|n| n.checked_add(HEAD)).ok_or_else(overflow)?;
+    let atoms_at =
+        lists.len().checked_mul(LIST).and_then(|n| n.checked_add(lists_at)).ok_or_else(overflow)?;
+    let data_at = atoms_at
+        .checked_add(built.atoms.len())
+        .and_then(|n| n.checked_add(built.text.len()))
+        .ok_or_else(overflow)?;
     let mut answer_at = data_at;
     for list in lists.iter() {
         word("bytes of one read list", list.len())?;
@@ -780,7 +907,10 @@ fn file_of(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows: &m
         for list in lists.iter() {
             out.extend_from_slice(&crate::wire_len(at).to_le_bytes());
             out.extend_from_slice(&word("bytes of one read list", list.len())?.to_le_bytes());
-            out.extend_from_slice(list.get(..4).ok_or(RecordError::Table { krate: *krate, what: Corrupt::Shape("short read list") })?);
+            out.extend_from_slice(list.get(..4).ok_or(RecordError::Table {
+                krate: *krate,
+                what: Corrupt::Shape("short read list"),
+            })?);
             at += list.len();
         }
         out.extend_from_slice(&built.atoms);
@@ -793,7 +923,10 @@ fn file_of(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows: &m
             out.extend_from_slice(&part.runs.to_le_bytes());
             let end = part.ids.checked_add(crate::wide(part.tokens)).ok_or_else(overflow)?;
             for id in ids.get(part.ids..end).ok_or_else(overflow)? {
-                let atom = built.ids.get(crate::wide(*id)).ok_or(RecordError::Table { krate: *krate, what: Corrupt::Shape("invalid atom id") })?;
+                let atom = built.ids.get(crate::wide(*id)).ok_or(RecordError::Table {
+                    krate: *krate,
+                    what: Corrupt::Shape("invalid atom id"),
+                })?;
                 out.extend_from_slice(&atom.to_le_bytes());
             }
             out.extend_from_slice(tail_bytes(part, &made).ok_or_else(overflow)?);
@@ -811,7 +944,9 @@ fn file_of(krate: &ContentId, old: Option<&Result<Atoms<'_>, Corrupt>>, rows: &m
 /// commands' keeps does).
 fn read_whole(store: &DirStore, krate: &ContentId) -> Result<Option<Whole>, FilesError> {
     let mut bytes = match store.files.read(&table_file(krate), super::MAX_TABLE)? {
-        Held::Oversized => return Err(FilesError::Stopped { name: table_file(krate), cause: RecordStop::Limit }),
+        Held::Oversized => {
+            return Err(FilesError::Stopped { name: table_file(krate), cause: RecordStop::Limit });
+        }
         Held::Absent => return Ok(None),
         Held::Whole(bytes) | Held::Split(bytes) => bytes,
         Held::Replaced => {
@@ -885,8 +1020,15 @@ impl CrateResults {
     /// command, a load of its verdict after. A verdict that valued the call's file is that
     /// call's alone and is not kept: the list is valued again for the next call (two calls of
     /// one key in two files are two rows).
-    fn current(&self, verdicts: &Verdicts, list: usize, package: &Package, file: Option<&str>) -> Result<bool, Corrupt> {
-        let verdict = verdicts.lists.get(list).ok_or(Corrupt::Shape("missing read list verdict"))?;
+    fn current(
+        &self,
+        verdicts: &Verdicts,
+        list: usize,
+        package: &Package,
+        file: Option<&str>,
+    ) -> Result<bool, Corrupt> {
+        let verdict =
+            verdicts.lists.get(list).ok_or(Corrupt::Shape("missing read list verdict"))?;
         match verdict.load(Ordering::Relaxed) {
             CURRENT => Ok(true),
             STALE => Ok(false),
@@ -924,7 +1066,14 @@ impl CrateResults {
         for at in self.table.rows_of(base) {
             let row = self.table.row(at).checked().map_err(corrupt)?;
             if self.current(verdicts, row.list, package, file).map_err(corrupt)? {
-                return dense_produced(&self.table.atoms(), self.table.list(row.list), row.answer, edition).map(Some).map_err(corrupt);
+                return dense_produced(
+                    &self.table.atoms(),
+                    self.table.list(row.list),
+                    row.answer,
+                    edition,
+                )
+                .map(Some)
+                .map_err(corrupt);
             }
         }
         if self.pending_rows.load(Ordering::Acquire) == 0 {
@@ -934,9 +1083,15 @@ impl CrateResults {
         // Another package of this name may have run the row: its reads are valued here, as a
         // table row's are (a call's own package's hold; a repeat inside one command is rare).
         for (_, &at) in pending.index.range((base.0, [0; 32])..=(base.0, [u8::MAX; 32])) {
-            let row = pending.rows.get(at).ok_or(RecordError::Corrupt { base: *base, what: Corrupt::Shape("missing pending row") })?;
-            if list_holds(row.list.as_slice(), package, file, &self.valued).map_err(corrupt)?.holds {
-                return produced_of(row.list.as_slice(), row.answer.as_slice(), edition).map(Some).map_err(corrupt);
+            let row = pending.rows.get(at).ok_or(RecordError::Corrupt {
+                base: *base,
+                what: Corrupt::Shape("missing pending row"),
+            })?;
+            if list_holds(row.list.as_slice(), package, file, &self.valued).map_err(corrupt)?.holds
+            {
+                return produced_of(row.list.as_slice(), row.answer.as_slice(), edition)
+                    .map(Some)
+                    .map_err(corrupt);
             }
         }
         Ok(None)
@@ -947,7 +1102,10 @@ impl CrateResults {
     /// ([`RecordError::TwoAnswers`], rule 21); the same one again is taken once.
     pub fn insert(&self, base: ContentId, produced: &Produced) -> Result<(), RecordError> {
         if produced.origins.len() != produced.tokens.len() {
-            return Err(RecordError::Corrupt { base, what: Corrupt::Shape("one origin required per token") });
+            return Err(RecordError::Corrupt {
+                base,
+                what: Corrupt::Shape("one origin required per token"),
+            });
         }
         // Each in ONE block of its own length: measured, then written (the 2026-11-18 heap log
         // held 380 MB of answers grown a push at a time, up to twice their length each).
@@ -959,13 +1117,10 @@ impl CrateResults {
             }
         })?;
         let mut list = self.sized(base, list_len)?;
-        list_pieces(&produced.reads, |piece| {
-            list.extend_from_slice(piece)
-        }).map_err(|read| RecordError::Unkeepable { base, read })?;
+        list_pieces(&produced.reads, |piece| list.extend_from_slice(piece))
+            .map_err(|read| RecordError::Unkeepable { base, read })?;
         let mut answer = self.sized(base, answer_len)?;
-        answer_pieces(produced, |piece| {
-            answer.extend_from_slice(piece)
-        });
+        answer_pieces(produced, |piece| answer.extend_from_slice(piece));
         self.insert_bytes(base, list, answer)
     }
 
@@ -982,25 +1137,42 @@ impl CrateResults {
             let row = self.table.row(at).checked().map_err(|what| what.for_row(base))?;
             let held_list = self.table.list(row.list);
             if held_list.is_empty() {
-                return Err(RecordError::Corrupt { base, what: Corrupt::Shape("missing read list") });
+                return Err(RecordError::Corrupt {
+                    base,
+                    what: Corrupt::Shape("missing read list"),
+                });
             }
             if held_list == list.as_slice() {
                 // The found row is dense: compared in the loose form the run's answer is in.
                 let held = self.table.loose_answer(at).map_err(|what| what.for_row(base))?;
-                return if held.as_slice() == answer.as_slice() { Ok(()) } else { Err(RecordError::TwoAnswers { base }) };
+                return if held.as_slice() == answer.as_slice() {
+                    Ok(())
+                } else {
+                    Err(RecordError::TwoAnswers { base })
+                };
             }
         }
         let key = (base.0, ContentId::of("blaze proc-macro pending read list", list.as_slice()).0);
         let mut pending = self.pending()?;
         if let Some(&at) = pending.index.get(&key) {
-            let row = pending.rows.get(at).ok_or(RecordError::Corrupt { base, what: Corrupt::Shape("missing pending row") })?;
+            let row = pending.rows.get(at).ok_or(RecordError::Corrupt {
+                base,
+                what: Corrupt::Shape("missing pending row"),
+            })?;
             if row.list.as_slice() != list.as_slice() {
-                return Err(RecordError::Corrupt { base, what: Corrupt::Shape("read-list digest collision") });
+                return Err(RecordError::Corrupt {
+                    base,
+                    what: Corrupt::Shape("read-list digest collision"),
+                });
             }
-            return if row.answer.as_slice() == answer.as_slice() { Ok(()) } else { Err(RecordError::TwoAnswers { base }) };
+            return if row.answer.as_slice() == answer.as_slice() {
+                Ok(())
+            } else {
+                Err(RecordError::TwoAnswers { base })
+            };
         }
         let at = pending.rows.len();
-        { 
+        {
             pending.rows.push(New { key: base, list, answer });
         }
         pending.index.insert(key, at);
@@ -1011,19 +1183,37 @@ impl CrateResults {
     /// The table this command leaves: the rows it found (but those whose read list some
     /// package of `verdicts` found stale and none found current) and the rows it ran, as a
     /// file. None when it ran nothing since the last keep.
-    fn body(&self, pending: &Pending, verdicts: &[&Verdicts]) -> Result<Option<Vec<u8>>, RecordError> {
+    fn body(
+        &self,
+        pending: &Pending,
+        verdicts: &[&Verdicts],
+    ) -> Result<Option<Vec<u8>>, RecordError> {
         if pending.rows.len() == pending.written {
             return Ok(None);
         }
         if verdicts.iter().any(|it| it.lists.len() != self.table.lists) {
-            return Err(RecordError::Table { krate: self.krate, what: Corrupt::Shape("read list verdict count") });
+            return Err(RecordError::Table {
+                krate: self.krate,
+                what: Corrupt::Shape("read list verdict count"),
+            });
         }
-        let verdict = |list: usize, wanted: u8| verdicts.iter().any(|it| matches!(it.lists.get(list), Some(value) if value.load(Ordering::Relaxed) == wanted));
+        let verdict = |list: usize, wanted: u8| {
+            verdicts.iter().any(|it| matches!(it.lists.get(list), Some(value) if value.load(Ordering::Relaxed) == wanted))
+        };
         let mut rows: Vec<(&[u8], &[u8], Answer<'_>)> = Vec::new();
-        let count = self.table.rows.checked_add(pending.rows.len()).ok_or(RecordError::Table { krate: self.krate, what: Corrupt::Shape("row count") })?;
-        rows.try_reserve_exact(count).map_err(|cause| RecordError::NoRoom { base: self.krate, cause: cause.into() })?;
+        let count = self
+            .table
+            .rows
+            .checked_add(pending.rows.len())
+            .ok_or(RecordError::Table { krate: self.krate, what: Corrupt::Shape("row count") })?;
+        rows.try_reserve_exact(count)
+            .map_err(|cause| RecordError::NoRoom { base: self.krate, cause: cause.into() })?;
         for at in 0..self.table.rows {
-            let row = self.table.row(at).checked().map_err(|what| RecordError::Table { krate: self.krate, what })?;
+            let row = self
+                .table
+                .row(at)
+                .checked()
+                .map_err(|what| RecordError::Table { krate: self.krate, what })?;
             if verdict(row.list, CURRENT) || !verdict(row.list, STALE) {
                 rows.push((row.key, self.table.list(row.list), Answer::Kept(row.answer)));
             }
@@ -1060,11 +1250,16 @@ fn dense_origins_require_nonempty_runs_and_canonical_strides() {
         assert!(dense_head(&mut Cursor { bytes: &bytes }).is_err());
     }
     assert!(run_origin(0, u32::MAX, 1, 1).is_err());
-    for (len, stride, next, valid) in [(1, 0, 3, false), (1, 0, 4, false), (2, 1, 5, false), (2, 0, 4, true), (2, 1, 4, true)] {
+    for (len, stride, next, valid) in
+        [(1, 0, 3, false), (1, 0, 4, false), (2, 1, 5, false), (2, 0, 4, true), (2, 1, 4, true)]
+    {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&run_bytes((0, 3, len, stride)));
         bytes.extend_from_slice(&run_bytes((0, next, 1, 0)));
-        assert_eq!(read_runs(&mut Cursor { bytes: &bytes }, len + 1, 2, |_, _, _, _| Ok(())).is_ok(), valid);
+        assert_eq!(
+            read_runs(&mut Cursor { bytes: &bytes }, len + 1, 2, |_, _, _, _| Ok(())).is_ok(),
+            valid
+        );
     }
 }
 

@@ -52,7 +52,31 @@ const PARAMS: [Ty; 23] = [
     Ty::I64,
 ];
 
-type Many = extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, f64, f64, f64, f64, f64, f64, f64, f64, i8, i128, i32, f32, f64, i16, i64) -> i64;
+type Many = extern "C" fn(
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    i64,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    i8,
+    i128,
+    i32,
+    f32,
+    f64,
+    i16,
+    i64,
+) -> i64;
 
 const fn mix(h: u64, x: u64) -> u64 {
     h.wrapping_mul(31).wrapping_add(x)
@@ -179,7 +203,8 @@ fn caller() -> Func {
 }
 
 fn placed(func: &Func, callee: u64) -> blaze_launch_rt::exec::Executable {
-    let code = emitted(func.view(), &[Via::Address]).unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
+    let code = emitted(func.view(), &[Via::Address])
+        .unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
     run::place(&code, |_: Fixup| callee)
 }
 
@@ -192,17 +217,43 @@ const A0: [i64; 3] = [0, -1, 0x0bad_cafe_f00d];
 #[test]
 fn an_emitted_callee_reads_its_stacked_arguments() {
     let func = callee();
-    let code = emitted(func.view(), &[]).unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
+    let code = emitted(func.view(), &[])
+        .unwrap_or_else(|why| panic!("{why}\n{}", blaze_lir::print(func.view())));
     let exec = run::place(&code, |_| unreachable!("no literal words"));
     // SAFETY: an emitted C function of `Many`'s signature (`callee`), mapped while `exec` lives;
     // it reads only its own frame and the caller's stacked area.
     let f = unsafe { exec.as_fn::<Many>() };
     for a0 in A0 {
-        let got = f(a0, 1, 2, 3, 4, 5, 6, 7, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, S, W, T, G, H, U, K);
+        let got =
+            f(a0, 1, 2, 3, 4, 5, 6, 7, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, S, W, T, G, H, U, K);
         assert_eq!(got, want(a0), "a0 {a0}");
     }
     // A control: another stacked `i128` gives another answer (the test sees the stack).
-    let other = f(0, 1, 2, 3, 4, 5, 6, 7, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, S, W ^ (1 << 100), T, G, H, U, K);
+    let other = f(
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        0.5,
+        1.5,
+        2.5,
+        3.5,
+        4.5,
+        5.5,
+        6.5,
+        7.5,
+        S,
+        W ^ (1 << 100),
+        T,
+        G,
+        H,
+        U,
+        K,
+    );
     assert_ne!(other, want(0));
 }
 
@@ -213,7 +264,11 @@ fn an_emitted_callee_reads_its_stacked_arguments() {
 fn an_emitted_caller_stacks_its_arguments() {
     let exec = placed(&caller(), crate::tests::addr_u64(rust_many as *const ()));
     for a0 in A0 {
-        assert_eq!(run::call(&exec, [a0.cast_unsigned(), 0, 0, 0]).cast_signed(), want(a0), "a0 {a0}");
+        assert_eq!(
+            run::call(&exec, [a0.cast_unsigned(), 0, 0, 0]).cast_signed(),
+            want(a0),
+            "a0 {a0}"
+        );
     }
 }
 
@@ -227,7 +282,11 @@ fn emitted_caller_and_callee_agree() {
     let callee = run::place(&code, |_| unreachable!("no literal words"));
     let exec = placed(&caller(), callee.code_address());
     for a0 in A0 {
-        assert_eq!(run::call(&exec, [a0.cast_unsigned(), 0, 0, 0]).cast_signed(), want(a0), "a0 {a0}");
+        assert_eq!(
+            run::call(&exec, [a0.cast_unsigned(), 0, 0, 0]).cast_signed(),
+            want(a0),
+            "a0 {a0}"
+        );
     }
 }
 
@@ -236,7 +295,17 @@ fn emitted_caller_and_callee_agree() {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Four([u64; 4]);
 
-extern "C" fn rust_nine(a0: u64, a1: u64, _a2: u64, _a3: u64, _a4: u64, _a5: u64, _a6: u64, a7: u64, a8: u64) -> Four {
+extern "C" fn rust_nine(
+    a0: u64,
+    a1: u64,
+    _a2: u64,
+    _a3: u64,
+    _a4: u64,
+    _a5: u64,
+    _a6: u64,
+    a7: u64,
+    a8: u64,
+) -> Four {
     Four([a8, a0, a7.wrapping_mul(3), a1 ^ a8])
 }
 
@@ -272,7 +341,10 @@ fn sret_beside_a_stacked_argument_both_ways() {
     // SAFETY: an emitted C function of `Nine`'s signature, mapped while `exec` lives; it writes
     // only the 32 bytes `x8` points at, which the Rust caller provides.
     let f = unsafe { exec.as_fn::<Nine>() };
-    assert_eq!(f(10, 11, 12, 13, 14, 15, 16, 17, 1000), rust_nine(10, 11, 12, 13, 14, 15, 16, 17, 1000));
+    assert_eq!(
+        f(10, 11, 12, 13, 14, 15, 16, 17, 1000),
+        rust_nine(10, 11, 12, 13, 14, 15, 16, 17, 1000)
+    );
 
     // The caller: `caller(p) = { r = rust_nine(p, 1..7, 1000); r[0] + r[3] }`.
     let mut b = Builder::<Full>::new(64);
@@ -313,8 +385,14 @@ fn stacked_offsets_per_os() {
         tail.iter().map(|&ty| must_some_msg(n.place(ty), "a scalar")).collect()
     };
     let at = |v: Vec<Stacked>| v.iter().map(|it| (it.at, it.bytes)).collect::<Vec<_>>();
-    assert_eq!(at(walk(Os::MacOs)), [(0, 1), (16, 16), (32, 4), (36, 4), (40, 8), (48, 2), (56, 8)]);
-    assert_eq!(at(walk(Os::Linux)), [(0, 8), (16, 16), (32, 8), (40, 8), (48, 8), (56, 8), (64, 8)]);
+    assert_eq!(
+        at(walk(Os::MacOs)),
+        [(0, 1), (16, 16), (32, 4), (36, 4), (40, 8), (48, 2), (56, 8)]
+    );
+    assert_eq!(
+        at(walk(Os::Linux)),
+        [(0, 8), (16, 16), (32, 8), (40, 8), (48, 8), (56, 8), (64, 8)]
+    );
 }
 
 /// The callee's first stacked loads, against the words `clang -c -arch arm64` assembles:
@@ -330,14 +408,24 @@ fn the_callee_loads_its_slots_by_the_os() {
     const LDUR_X9_FP_40: u32 = 0xf842_83a9;
     let func = callee();
     let words = |os: Os| -> Vec<u32> {
-        let code = emitted_for(func.view(), &[], Isa { arch: crate::Arch::Arm64, lse: true, os }).unwrap_or_else(|why| panic!("{why}"));
+        let code = emitted_for(func.view(), &[], Isa { arch: crate::Arch::Arm64, lse: true, os })
+            .unwrap_or_else(|why| panic!("{why}"));
         code.bytes.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect()
     };
     let (mac, linux) = (words(Os::MacOs), words(Os::Linux));
-    assert!(mac.contains(&LDURB_W9_FP_16) && !mac.contains(&LDUR_X9_FP_16), "Apple: the `i8` is one byte");
-    assert!(linux.contains(&LDUR_X9_FP_16) && !linux.contains(&LDURB_W9_FP_16), "Linux: its slot is 8 bytes");
+    assert!(
+        mac.contains(&LDURB_W9_FP_16) && !mac.contains(&LDUR_X9_FP_16),
+        "Apple: the `i8` is one byte"
+    );
+    assert!(
+        linux.contains(&LDUR_X9_FP_16) && !linux.contains(&LDURB_W9_FP_16),
+        "Linux: its slot is 8 bytes"
+    );
     for words in [&mac, &linux] {
-        assert!(words.contains(&LDUR_X9_FP_32) && words.contains(&LDUR_X9_FP_40), "the `i128` at 16..32 of the area");
+        assert!(
+            words.contains(&LDUR_X9_FP_32) && words.contains(&LDUR_X9_FP_40),
+            "the `i128` at 16..32 of the area"
+        );
     }
 }
 
@@ -364,7 +452,12 @@ fn a_signed_stacked_byte_fills_its_linux_slot() {
     b.ret(&[]);
     let func = must_ok_msg(b.finish_checked(), "builds");
     let words = |os: Os| -> Vec<u32> {
-        let code = emitted_for(func.view(), &[Via::Address], Isa { arch: crate::Arch::Arm64, lse: true, os }).unwrap_or_else(|why| panic!("{why}"));
+        let code = emitted_for(
+            func.view(),
+            &[Via::Address],
+            Isa { arch: crate::Arch::Arm64, lse: true, os },
+        )
+        .unwrap_or_else(|why| panic!("{why}"));
         code.bytes.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect()
     };
     let (mac, linux) = (words(Os::MacOs), words(Os::Linux));
@@ -374,7 +467,9 @@ fn a_signed_stacked_byte_fills_its_linux_slot() {
     const STR_X9_SP: u32 = 0xf900_03e9;
     const STRB_W9_SP: u32 = 0x3900_03e9;
     // (The entry's `str x9, [sp]` is the parameter's own cell; the slot's store follows the open.)
-    let at = |words: &[u32], w: u32, from: usize| words[from..].iter().position(|&it| it == w).map(|it| it + from);
+    let at = |words: &[u32], w: u32, from: usize| {
+        words[from..].iter().position(|&it| it == w).map(|it| it + from)
+    };
     let open = must_some_msg(at(&linux, SUB_SP_16, 0), "Linux opens a 16-byte area");
     let sxtb = must_some_msg(at(&linux, SXTB, open), "then sign-extends");
     let store = must_some_msg(at(&linux, STR_X9_SP, sxtb), "then stores 8 bytes");

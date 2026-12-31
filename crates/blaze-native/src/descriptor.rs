@@ -83,18 +83,63 @@ impl Descriptor {
         let [c0, c1, c2, c3, c4, c5, c6, c7] = self.pointer_at.to_le_bytes();
         let [d0, d1, d2, d3, d4, d5, d6, d7] = self.name_at.to_le_bytes();
         [
-            m0, m1, m2, m3, w0, w1, w2, w3, i0, i1, i2, i3, p0, p1, p2, p3,
-            a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7,
-            c0, c1, c2, c3, c4, c5, c6, c7, d0, d1, d2, d3, d4, d5, d6, d7,
+            m0, m1, m2, m3, w0, w1, w2, w3, i0, i1, i2, i3, p0, p1, p2, p3, a0, a1, a2, a3, a4, a5,
+            a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, c0, c1, c2, c3, c4, c5, c6, c7, d0, d1, d2, d3,
+            d4, d5, d6, d7,
         ]
     }
 
     /// Reads 48 little-endian bytes, any tag (the caller checks it: [`Descriptor::check`]).
     pub fn from_bytes(b: &[u8; DESCRIPTOR_BYTES]) -> Descriptor {
         let [
-            m0, m1, m2, m3, w0, w1, w2, w3, i0, i1, i2, i3, p0, p1, p2, p3,
-            a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7,
-            c0, c1, c2, c3, c4, c5, c6, c7, d0, d1, d2, d3, d4, d5, d6, d7,
+            m0,
+            m1,
+            m2,
+            m3,
+            w0,
+            w1,
+            w2,
+            w3,
+            i0,
+            i1,
+            i2,
+            i3,
+            p0,
+            p1,
+            p2,
+            p3,
+            a0,
+            a1,
+            a2,
+            a3,
+            a4,
+            a5,
+            a6,
+            a7,
+            b0,
+            b1,
+            b2,
+            b3,
+            b4,
+            b5,
+            b6,
+            b7,
+            c0,
+            c1,
+            c2,
+            c3,
+            c4,
+            c5,
+            c6,
+            c7,
+            d0,
+            d1,
+            d2,
+            d3,
+            d4,
+            d5,
+            d6,
+            d7,
         ] = *b;
         Descriptor {
             magic: u32::from_le_bytes([m0, m1, m2, m3]),
@@ -184,7 +229,11 @@ fn truncated(what: &'static str, at: usize) -> DescriptorError {
     DescriptorError::Truncated { what, at: u64::try_from(at).unwrap_or(u64::MAX) }
 }
 
-fn field<const N: usize>(file: &[u8], at: usize, what: &'static str) -> Result<[u8; N], DescriptorError> {
+fn field<const N: usize>(
+    file: &[u8],
+    at: usize,
+    what: &'static str,
+) -> Result<[u8; N], DescriptorError> {
     let bytes = file.get(at..).and_then(|tail| tail.get(..N)).ok_or_else(|| truncated(what, at))?;
     let mut field = [0; N];
     field.copy_from_slice(bytes);
@@ -238,7 +287,9 @@ fn locate_macho(file: &[u8]) -> Result<Data, DescriptorError> {
     }
     let ncmds = u32_at(file, 16, "the Mach-O header")?;
     let size = index_at(file, 20, "the Mach-O header")?;
-    let commands = HEADER_LEN.checked_add(size).and_then(|end| file.get(..end))
+    let commands = HEADER_LEN
+        .checked_add(size)
+        .and_then(|end| file.get(..end))
         .ok_or_else(|| truncated("the load commands", HEADER_LEN))?;
     let mut at = HEADER_LEN;
     let mut data = None;
@@ -271,7 +322,9 @@ fn locate_macho(file: &[u8]) -> Result<Data, DescriptorError> {
         }
         vm_end = vm.checked_add(mem).ok_or(DescriptorError::NotDylib)?;
         if len != 0 {
-            file_end = base.checked_add(len).ok_or(DescriptorError::Truncated { what: "a Mach-O segment", at: base })?;
+            file_end = base
+                .checked_add(len)
+                .ok_or(DescriptorError::Truncated { what: "a Mach-O segment", at: base })?;
         }
         if name16(file, c + 8, b"__DATA") {
             for k in 0..nsects {
@@ -280,12 +333,20 @@ fn locate_macho(file: &[u8]) -> Result<Data, DescriptorError> {
                     let address = u64_at(file, s + 32, "a section")?;
                     let size = u64_at(file, s + 40, "a section")?;
                     let align = u32_at(file, s + 52, "a section")?;
-                    if data.is_some() || address < vm || align >= 64 || address % (1u64 << align) != 0 {
+                    if data.is_some()
+                        || address < vm
+                        || align >= 64
+                        || address % (1u64 << align) != 0
+                    {
                         return Err(DescriptorError::NotDylib);
                     }
-                    let (off, end) = segment_range(file, base, len, address - vm, "the descriptor")?;
+                    let (off, end) =
+                        segment_range(file, base, len, address - vm, "the descriptor")?;
                     if off < commands.len() || off != index_at(file, s + 48, "a section")? {
-                        return Err(DescriptorError::Unmapped { what: "the descriptor", at: address });
+                        return Err(DescriptorError::Unmapped {
+                            what: "the descriptor",
+                            at: address,
+                        });
                     }
                     data = Some(Data { address, off, size, end });
                 }
@@ -304,7 +365,13 @@ fn locate_macho(file: &[u8]) -> Result<Data, DescriptorError> {
 
 /// Translate a segment-relative byte offset for either format. The returned
 /// pair bounds the remaining file-backed bytes, even on a narrower host.
-fn segment_range(file: &[u8], base: u64, size: u64, delta: u64, what: &'static str) -> Result<(usize, usize), DescriptorError> {
+fn segment_range(
+    file: &[u8],
+    base: u64,
+    size: u64,
+    delta: u64,
+    what: &'static str,
+) -> Result<(usize, usize), DescriptorError> {
     let err = DescriptorError::Truncated { what, at: base };
     let end = index(base.checked_add(size).ok_or(err)?, what)?;
     let off = index(base.checked_add(delta).ok_or(err)?, what)?;
@@ -321,7 +388,9 @@ pub fn read(file: &[u8], platform: Platform) -> Result<(Descriptor, Names<'_>), 
         Platform::LinuxArm64 | Platform::LinuxX86_64 => so::locate(file)?,
     };
     let section_err = truncated("the descriptor section", off);
-    let Ok(remaining) = u64::try_from(end.checked_sub(off).ok_or(section_err)?) else { return Err(section_err) };
+    let Ok(remaining) = u64::try_from(end.checked_sub(off).ok_or(section_err)?) else {
+        return Err(section_err);
+    };
     if size < LEN || size > remaining || address % 8 != 0 {
         return Err(section_err);
     }
@@ -332,12 +401,18 @@ pub fn read(file: &[u8], platform: Platform) -> Result<(Descriptor, Names<'_>), 
     let bad = DescriptorError::Unmapped { what: "the descriptor tables", at: address };
     let data_end = address.checked_add(size).ok_or(bad)?;
     let segment_end = address.checked_add(remaining).ok_or(bad)?;
-    let pointer_end = d.pointer_at.checked_add(u64::from(d.pointers) * POINTER_ROW_LEN).ok_or(bad)?;
+    let pointer_end =
+        d.pointer_at.checked_add(u64::from(d.pointers) * POINTER_ROW_LEN).ok_or(bad)?;
     let word_end = d.word_at.checked_add(u64::from(d.words) * 8).ok_or(bad)?;
     let init_end = d.init_at.checked_add(u64::from(d.inits) * 8).ok_or(bad)?;
-    if d.name_at != address + LEN || d.pointer_at < d.name_at || pointer_end > data_end
-        || d.word_at < pointer_end || d.init_at < word_end || init_end > segment_end
-        || (d.pointer_at | d.word_at | d.init_at) % 8 != 0 || (d.words == 0 && d.pointers != 0)
+    if d.name_at != address + LEN
+        || d.pointer_at < d.name_at
+        || pointer_end > data_end
+        || d.word_at < pointer_end
+        || d.init_at < word_end
+        || init_end > segment_end
+        || (d.pointer_at | d.word_at | d.init_at) % 8 != 0
+        || (d.words == 0 && d.pointers != 0)
     {
         return Err(bad);
     }
@@ -356,7 +431,9 @@ pub fn read(file: &[u8], platform: Platform) -> Result<(Descriptor, Names<'_>), 
     let mut text = names.len() * NAME_ROW_BYTES;
     for i in 0..names.len() {
         let at = names_off + i * NAME_ROW_BYTES;
-        let range = names.range(i).filter(|r| r.start == text && r.end <= table.len())
+        let range = names
+            .range(i)
+            .filter(|r| r.start == text && r.end <= table.len())
             .ok_or_else(|| truncated("a word's name", at))?;
         text = range.end;
     }
@@ -366,7 +443,9 @@ pub fn read(file: &[u8], platform: Platform) -> Result<(Descriptor, Names<'_>), 
     }
     let mut previous = None;
     for i in 0..d.pointers {
-        let row = names_end.checked_add(index(u64::from(i) * POINTER_ROW_LEN, "a pointer row")?).ok_or(bad)?;
+        let row = names_end
+            .checked_add(index(u64::from(i) * POINTER_ROW_LEN, "a pointer row")?)
+            .ok_or(bad)?;
         let cell = u64_at(file, row, "a pointer row's address")?;
         let word = u32_at(file, row + 8, "a pointer row's word")?;
         let pad = u32_at(file, row + 12, "a pointer row's padding")?;
@@ -386,8 +465,14 @@ mod tests {
     fn segment_mapping_checks_both_ends() {
         let file = [0u8; 8];
         assert_eq!(segment_range(&file, 4, 4, 3, "cell"), Ok((7, 8)));
-        assert_eq!(segment_range(&file, 4, 4, 4, "cell"), Err(DescriptorError::Truncated { what: "cell", at: 8 }));
-        assert_eq!(segment_range(&file, u64::MAX, 1, 0, "cell"), Err(DescriptorError::Truncated { what: "cell", at: u64::MAX }));
+        assert_eq!(
+            segment_range(&file, 4, 4, 4, "cell"),
+            Err(DescriptorError::Truncated { what: "cell", at: 8 })
+        );
+        assert_eq!(
+            segment_range(&file, u64::MAX, 1, 0, "cell"),
+            Err(DescriptorError::Truncated { what: "cell", at: u64::MAX })
+        );
     }
 
     /// The descriptor's bytes read back as written; BNL1 is refused by its tag, another tag by
@@ -407,7 +492,10 @@ mod tests {
         let bytes = d.to_bytes();
         assert_eq!(Descriptor::from_bytes(&bytes), d);
         assert_eq!(d.check(), Ok(()));
-        assert_eq!(Descriptor { magic: MAGIC_BNL1, ..d }.check(), Err(DescriptorError::Old { tag: MAGIC_BNL1 }));
+        assert_eq!(
+            Descriptor { magic: MAGIC_BNL1, ..d }.check(),
+            Err(DescriptorError::Old { tag: MAGIC_BNL1 })
+        );
         assert_eq!(Descriptor { magic: 7, ..d }.check(), Err(DescriptorError::Magic { got: 7 }));
         assert_eq!(u64::try_from(core::mem::size_of::<Descriptor>()), Ok(LEN));
         assert_eq!(u64::try_from(core::mem::size_of::<PointerRow>()), Ok(POINTER_ROW_LEN));
@@ -433,13 +521,18 @@ mod tests {
     /// whose `__data` section starts with `d` and the names table `_a`, `_bc` after it.
     fn dylib(magic: u32) -> [u8; 0x200] {
         let mut f = [0u8; 0x200];
-        let put32 = |f: &mut [u8; 0x200], at: usize, v: u32| f[at..at + 4].copy_from_slice(&v.to_le_bytes());
-        let put64 = |f: &mut [u8; 0x200], at: usize, v: u64| f[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        let put32 = |f: &mut [u8; 0x200], at: usize, v: u32| {
+            f[at..at + 4].copy_from_slice(&v.to_le_bytes())
+        };
+        let put64 = |f: &mut [u8; 0x200], at: usize, v: u64| {
+            f[at..at + 8].copy_from_slice(&v.to_le_bytes())
+        };
         put32(&mut f, 0, MH_MAGIC_64);
         put32(&mut f, 4, 0x0100_000c);
         put32(&mut f, 12, MH_DYLIB);
         put32(&mut f, 16, 1);
-        let command_size = u32::try_from(SEGMENT_LEN + SECTION_LEN).expect("one Mach-O segment and section fit in cmdsize");
+        let command_size = u32::try_from(SEGMENT_LEN + SECTION_LEN)
+            .expect("one Mach-O segment and section fit in cmdsize");
         put32(&mut f, 20, command_size);
         let c = HEADER_LEN;
         put32(&mut f, c, LC_SEGMENT_64);
@@ -497,7 +590,7 @@ mod tests {
     fn descriptor_checks_trailing_commands_and_table_extents() {
         for (offset, value) in [
             (16, 2u32), // nonexistent second command after the descriptor segment
-            (20, 160), // unconsumed command bytes
+            (20, 160),  // unconsumed command bytes
             (HEADER_LEN + SEGMENT_LEN + 52, 64), // overflowing alignment shift
             (0x104, u32::MAX), // words
             (0x108, u32::MAX), // initializers
@@ -521,11 +614,20 @@ mod tests {
         assert_eq!((d.words, names.len()), (2, 2));
         assert_eq!((names.get(0), names.get(1)), (Some(&b"_a"[..]), Some(&b"_bc"[..])));
         let old = dylib(MAGIC_BNL1);
-        assert_eq!(read(&old, Platform::MacosArm64).map(|(d, _)| d), Err(DescriptorError::Old { tag: MAGIC_BNL1 }));
+        assert_eq!(
+            read(&old, Platform::MacosArm64).map(|(d, _)| d),
+            Err(DescriptorError::Old { tag: MAGIC_BNL1 })
+        );
         assert_eq!(
             read(&file, Platform::LinuxArm64).map(|(d, _)| d),
-            Err(DescriptorError::ElfField { field: "e_ident[EI_MAG0..=EI_MAG3]", got: 0xfeed_facf })
+            Err(DescriptorError::ElfField {
+                field: "e_ident[EI_MAG0..=EI_MAG3]",
+                got: 0xfeed_facf
+            })
         );
-        assert_eq!(read(&file[..0x110], Platform::MacosArm64).map(|(d, _)| d), Err(DescriptorError::Truncated { what: "the descriptor", at: 0x100 }));
+        assert_eq!(
+            read(&file[..0x110], Platform::MacosArm64).map(|(d, _)| d),
+            Err(DescriptorError::Truncated { what: "the descriptor", at: 0x100 })
+        );
     }
 }

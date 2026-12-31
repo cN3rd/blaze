@@ -37,7 +37,6 @@
 //! test members_lower_by_their_own_heads ... ok
 //! ```
 
-
 use crate::test_assert::Must;
 use blaze_ids::id::ItemKey;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
@@ -93,14 +92,21 @@ fn impl_with(names: &Names<'_>, member: &str) -> ItemKey {
     let impls: Vec<ItemKey> = names
         .items(0)
         .map(|(key, _, _)| key)
-        .filter(|&key| NamesSource::detail_of(names, key).is_some_and(|d| matches!(d, ItemDetail::Impl)))
+        .filter(|&key| {
+            NamesSource::detail_of(names, key).is_some_and(|d| matches!(d, ItemDetail::Impl))
+        })
         .filter(|&key| {
             let mut has = false;
             NamesSource::each_member(names, key, &mut |m| has |= m.name == Some(member));
             has
         })
         .collect();
-    let [one] = impls.as_slice() else { panic!("the program holds {} impls with a member `{member}`, not one: {impls:?}", impls.len()) };
+    let [one] = impls.as_slice() else {
+        panic!(
+            "the program holds {} impls with a member `{member}`, not one: {impls:?}",
+            impls.len()
+        )
+    };
     *one
 }
 
@@ -138,10 +144,18 @@ fn checked<'n, S: NamesSource<'n>>(records: &mut Records<'_, 'n, S>, body: &Body
 fn members_lower_by_their_own_heads() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/members/src/main.rs".to_string(), TEXT.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "members", dir: "/members/", root: "/members/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "members",
+        dir: "/members/",
+        root: "/members/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -165,7 +179,15 @@ fn members_lower_by_their_own_heads() {
                 match lower_member(&names, prepared, &mut front.keys, &mut store, m) {
                     Err(e) => failed.push(format!("nested: `m` does not lower: {e}")),
                     Ok(body) => {
-                        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                        let mut records = Records {
+                            names: &names,
+                            keys: &mut front.keys,
+                            index: &front.index,
+                            store: &mut store,
+                            buckets: &mut buckets,
+                            order: BuildOrder::AsAsked,
+                            consts: Some((&mut consts, prepared)),
+                        };
                         let got = checked(&mut records, &body);
                         if got != "clean" {
                             failed.push(format!("nested: `m`: {got}"));
@@ -180,7 +202,9 @@ fn members_lower_by_their_own_heads() {
                 };
                 let squeezed: String = m_text.chars().filter(|c| !c.is_whitespace()).collect();
                 if !squeezed.starts_with("fnm(&self)->u16{self.0}") {
-                    failed.push(format!("nested: `m`'s head holds the text {m_text:?}, not `inner_m!`'s fn"));
+                    failed.push(format!(
+                        "nested: `m`'s head holds the text {m_text:?}, not `inner_m!`'s fn"
+                    ));
                 }
                 // Its place: written by a call in the impl's body (a MEMBER call, keyed under its
                 // owner like any member, so it has no place among the items: blaze-scope
@@ -193,11 +217,15 @@ fn members_lower_by_their_own_heads() {
                     None => failed.push("nested: the names library says `m` is written in the impl's own body, not by `inner_m!`".to_string()),
                 }
                 match head_marks(&names, tr_impl, "m", ItemKind::Function, m_text) {
-                    Ok(Some(marks)) if offset_in(marks.text, m_text).is_some() => said.push("marks found".to_string()),
+                    Ok(Some(marks)) if offset_in(marks.text, m_text).is_some() => {
+                        said.push("marks found".to_string())
+                    }
                     // A text the inner call's expansion keeps no column for (blaze-scope
                     // `OriginsError::Rewritten`) is read at its module: no marks, by design.
                     Ok(None) => said.push("no column, read at its module".to_string()),
-                    Ok(Some(_)) => failed.push("nested: `m`'s marks are another text's".to_string()),
+                    Ok(Some(_)) => {
+                        failed.push("nested: `m`'s marks are another text's".to_string())
+                    }
                     Err(e) => failed.push(format!("nested: `m`'s marks: {e}")),
                 }
                 // THE CONTROL: the container's marks (the cause) do not hold `m`'s text.
@@ -213,7 +241,13 @@ fn members_lower_by_their_own_heads() {
     // (b) An anonymous constant over a ground `Self` in a macro-written fn's signature.
     let mut anon = Vec::new();
     for (n, must_be_clean) in [("own_two", true), ("own_three", false)] {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -221,14 +255,30 @@ fn members_lower_by_their_own_heads() {
                 Err(error) if lens < MOST_LENS && error.need_const().is_some() => {
                     let c = error.need_const().must("matched a missing constant");
                     lens += 1;
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     if let Err(e) = eval_len(&mut records, c) {
                         break format!("not lowered: the constant {c:x} its body names: {e}");
                     }
                 }
                 Err(e) => break format!("not lowered: {e}"),
                 Ok(body) => {
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     break checked(&mut records, &body);
                 }
             }

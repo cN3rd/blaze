@@ -34,12 +34,12 @@
 //! ([`call_bounds_read`]: `FactKind::BorrowHead` with `detail` [`DETAIL`]): the digest of the
 //! resolved bounds, `unread_below` and the trait-bounded parameters, or why none was filed.
 
-use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::StableHasher;
 use blaze_typeck::borrow_air::{CallBounds, OutlivesType};
 use blaze_typeck::region_facts::{Outlives, RegionFacts, UnreadWhy};
 use blaze_typeck::regions::Region;
+use std::vec::Vec;
 
 use crate::sorted::dedup_sorted;
 
@@ -89,16 +89,17 @@ pub(crate) struct CallBoundsTable {
 
 impl CallBoundsTable {
     pub(crate) fn new() -> CallBoundsTable {
-        CallBoundsTable {
-            rows: Vec::new(),
-            reads: Vec::new(),
-        }
+        CallBoundsTable { rows: Vec::new(), reads: Vec::new() }
     }
 
     /// The callee `item`'s, if filed.
     pub(crate) fn get(&self, item: tc::ItemKey) -> Option<CallBounds<'_>> {
         let at = self.rows.binary_search_by_key(&item.0, |(k, _)| *k).ok()?;
-        self.rows.as_slice().get(at).map(|(_, b)| CallBounds { outlives: b.outlives.as_slice(), unread_below: b.unread_below, trait_bounded: b.trait_bounded.as_slice() })
+        self.rows.as_slice().get(at).map(|(_, b)| CallBounds {
+            outlives: b.outlives.as_slice(),
+            unread_below: b.unread_below,
+            trait_bounded: b.trait_bounded.as_slice(),
+        })
     }
 
     /// One `BorrowHead` row (detail [`DETAIL`]) per callee asked, for the body's read list.
@@ -126,14 +127,14 @@ impl CallBoundsTable {
             (_, None) => Err(CallBoundsRefusal::NoClauses),
             (Some(h), Some(c)) => {
                 make(tc::ItemKey(k), &h.bounds, c, tys, regions, future, extra_outlives)
-            },
+            }
         };
-        { 
+        {
             self.reads.push(call_bounds_read(k, made.as_ref().map_err(|e| *e)));
         }
         if let Ok(buf) = made {
             if self.rows.last().map_or(true, |(last, _)| *last < k) {
-                { 
+                {
                     self.rows.push((k, buf));
                 }
             }
@@ -143,7 +144,13 @@ impl CallBoundsTable {
 
 /// What the subject of a `T: 'r` is, as [`OutlivesType`]; `None`: no parameter's (then every
 /// parameter is `unread_below`).
-fn subject(tys: tc::PTys<'_>, ty: tc::PTy, bounds: &[ParamBound], future: Option<tc::ItemKey>, clause: u32) -> Result<Option<OutlivesType>, CallBoundsRefusal> {
+fn subject(
+    tys: tc::PTys<'_>,
+    ty: tc::PTy,
+    bounds: &[ParamBound],
+    future: Option<tc::ItemKey>,
+    clause: u32,
+) -> Result<Option<OutlivesType>, CallBoundsRefusal> {
     let table = |_| CallBoundsRefusal::Table { clause };
     let node = tys.node(ty).map_err(table)?;
     if let tc::PNode::Param(p) = node {
@@ -155,7 +162,11 @@ fn subject(tys: tc::PTys<'_>, ty: tc::PTy, bounds: &[ParamBound], future: Option
     let is_future = Some(trait_) == future
         && name == tc::Name::of("Output")
         && bounds.iter().any(|b| b.param == p && Some(super::keys::checker_of(b.trait_)) == future);
-    Ok(Some(if is_future { OutlivesType::FutureOutput(p) } else { OutlivesType::UnreadProjection(p) }))
+    Ok(Some(if is_future {
+        OutlivesType::FutureOutput(p)
+    } else {
+        OutlivesType::UnreadProjection(p)
+    }))
 }
 
 fn make(
@@ -172,7 +183,8 @@ fn make(
     // Every row the region facts give names a `T: 'r` clause of the list with its region.
     for o in declared.iter() {
         if let Outlives::Type { clause, region } = *o {
-            if !matches!(clauses.get(clause as usize), Some(&tc::PClause::TypeOutlives { region: r, .. }) if r == region) {
+            if !matches!(clauses.get(clause as usize), Some(&tc::PClause::TypeOutlives { region: r, .. }) if r == region)
+            {
                 return Err(CallBoundsRefusal::Malformed { clause });
             }
         }
@@ -182,7 +194,8 @@ fn make(
     // Every `T: 'r` of the list, the inherited too: none is dropped.
     for (n, c) in clauses.iter().enumerate() {
         let tc::PClause::TypeOutlives { ty, region } = *c else { continue };
-        let clause = u32::try_from(n).map_err(|_| CallBoundsRefusal::Malformed { clause: u32::MAX })?;
+        let clause =
+            u32::try_from(n).map_err(|_| CallBoundsRefusal::Malformed { clause: u32::MAX })?;
         match subject(tys, ty, bounds, future, clause)? {
             Some(t) => outlives.push((t, region)),
             None => unread_below = u32::MAX,
@@ -221,7 +234,10 @@ fn region(h: &mut StableHasher, r: Region) {
 }
 
 /// The row of what the borrow check took about the callee `item`'s type-outlives bounds.
-pub(crate) fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf, CallBoundsRefusal>) -> Read {
+pub(crate) fn call_bounds_read(
+    item: u128,
+    made: Result<&CallBoundsBuf, CallBoundsRefusal>,
+) -> Read {
     let mut h = StableHasher::new(DOMAIN);
     match made {
         Ok(b) => {
@@ -284,7 +300,10 @@ pub(crate) fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf, CallBoun
             }
         }
     }
-    Read { fact: Fact { kind: FactKind::BorrowHead, key: item, detail: DETAIL }, answer: Some(h.finish()) }
+    Read {
+        fact: Fact { kind: FactKind::BorrowHead, key: item, detail: DETAIL },
+        answer: Some(h.finish()),
+    }
 }
 
 #[cfg(test)]
@@ -294,7 +313,10 @@ mod tests {
     //! whose regions are unread files nothing (never an empty list); a region-facts row that
     //! names a clause the list does not hold is refused.
 
-    use super::{CallBoundsBuf, CallBoundsRefusal, Outlives, OutlivesType, Region, RegionFacts, UnreadWhy, call_bounds_read, make, tc};
+    use super::{
+        CallBoundsBuf, CallBoundsRefusal, Outlives, OutlivesType, Region, RegionFacts, UnreadWhy,
+        call_bounds_read, make, tc,
+    };
     use blaze_typeck::region_facts::{ClauseView, ColView, ParamsView, RegionsUnread, SigRegions};
 
     /// Region facts that answer `outlives` only.
@@ -315,7 +337,10 @@ mod tests {
         fn field(&self, adt: tc::ItemKey, _: u32, _: u32) -> Result<ColView<'_>, RegionsUnread> {
             Err(RegionsUnread { item: adt, why: UnreadWhy::NoHead })
         }
-        fn impl_header(&self, item: tc::ItemKey) -> Result<(ColView<'_>, Option<ColView<'_>>), RegionsUnread> {
+        fn impl_header(
+            &self,
+            item: tc::ItemKey,
+        ) -> Result<(ColView<'_>, Option<ColView<'_>>), RegionsUnread> {
             Err(RegionsUnread { item, why: UnreadWhy::NoHead })
         }
         fn opaque_captures(&self, item: tc::ItemKey) -> Result<u32, RegionsUnread> {
@@ -338,7 +363,8 @@ mod tests {
         let mut tys = tc::PortableTys::new();
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];
-        { a();
+        {
+            a();
             make(tc::ItemKey(G), &[], &clauses, tys.view(), facts, None, &[])
         }
     }
@@ -360,14 +386,20 @@ mod tests {
         assert!(matches!(got, Err(CallBoundsRefusal::Regions(UnreadWhy::HeadRefused))));
         let rows = [Outlives::Type { clause: 0, region: Region::Static }];
         let filed = crate::must_ok(g(&Facts { outlives: Ok(&rows) }), "filed");
-        assert_ne!(call_bounds_read(G, Ok(&filed)).answer, call_bounds_read(G, Err(CallBoundsRefusal::Regions(UnreadWhy::HeadRefused))).answer);
+        assert_ne!(
+            call_bounds_read(G, Ok(&filed)).answer,
+            call_bounds_read(G, Err(CallBoundsRefusal::Regions(UnreadWhy::HeadRefused))).answer
+        );
     }
 
     /// A region-facts row naming a clause the list does not hold with its region: malformed.
     #[test]
     fn a_row_naming_another_region_is_malformed() {
         let rows = [Outlives::Type { clause: 0, region: Region::Param(0) }];
-        assert!(matches!(g(&Facts { outlives: Ok(&rows) }), Err(CallBoundsRefusal::Malformed { clause: 0 })));
+        assert!(matches!(
+            g(&Facts { outlives: Ok(&rows) }),
+            Err(CallBoundsRefusal::Malformed { clause: 0 })
+        ));
     }
 
     /// A subject that is no parameter (`&'b U: 'static`) makes every parameter unread.
@@ -375,11 +407,24 @@ mod tests {
     fn a_non_param_subject_reads_every_parameter_unread() {
         let mut tys = tc::PortableTys::new();
         let u = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
-        let r = crate::must_ok(tys.intern(tc::PNode::Ref(tc::Mutbl::Not, u)), "intern fixture type");
+        let r =
+            crate::must_ok(tys.intern(tc::PNode::Ref(tc::Mutbl::Not, u)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: r, region: Region::Static }];
-        let b = crate::must_ok({ a();
-            make(tc::ItemKey(G), &[], &clauses, tys.view(), &Facts { outlives: Ok(&[]) }, None, &[])
-        }, "filed");
+        let b = crate::must_ok(
+            {
+                a();
+                make(
+                    tc::ItemKey(G),
+                    &[],
+                    &clauses,
+                    tys.view(),
+                    &Facts { outlives: Ok(&[]) },
+                    None,
+                    &[],
+                )
+            },
+            "filed",
+        );
         assert_eq!(b.unread_below, u32::MAX);
         assert!(b.outlives.is_empty());
     }

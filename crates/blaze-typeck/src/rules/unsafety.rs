@@ -93,15 +93,8 @@ impl UnsafePolicy {
 /// Platform crates blessed to contain `unsafe` under [`UnsafePolicy::ForbidNonBlessed`], ONLY
 /// when verified by trusted toolchain/sysroot origin (never trusting an arbitrary crates.io or
 /// remote crate merely named `"core"` or `"std"`).
-pub(crate) const BLESSED_PLATFORM_CRATES: &[&str] = &[
-    "core",
-    "alloc",
-    "std",
-    "proc_macro",
-    "bstd",
-    "blaze_own",
-    "blaze_std",
-];
+pub(crate) const BLESSED_PLATFORM_CRATES: &[&str] =
+    &["core", "alloc", "std", "proc_macro", "bstd", "blaze_own", "blaze_std"];
 
 /// Anti-spoofing check: returns `true` iff `crate_name` is a blessed platform crate AND
 /// `is_trusted_origin` proves it came from the verified toolchain/sysroot.
@@ -155,7 +148,7 @@ pub(crate) fn check_body_unsafe_policy(
     owner_is_unsafe_fn: bool,
     policy: UnsafePolicy,
     is_blessed: bool,
-    out: &mut Vec<UnsafeDisallowedDiag>
+    out: &mut Vec<UnsafeDisallowedDiag>,
 ) -> Result<(), CheckError> {
     if !policy.forbids_non_blessed() || is_blessed {
         return Ok(());
@@ -268,7 +261,6 @@ impl UnsafeOp {
             Self::InlineAsm | Self::TargetFeatureCall(_) => UnsafeHazard::InlineAsm,
         })
     }
-
 }
 
 /// The most parentheses looked through under one `&raw` (rule 18).
@@ -316,10 +308,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             match hazards {
                 UnsafeHazards::Unscoped => return UnsafeHazardSet::ALL,
                 UnsafeHazards::Scoped(_) => About::Rule {
-                    rule: "unsafe.hazards", says: "this edition does not permit scoped unsafe hazards",
+                    rule: "unsafe.hazards",
+                    says: "this edition does not permit scoped unsafe hazards",
                 },
                 UnsafeHazards::Invalid => About::Rule {
-                    rule: "unsafe.hazards", says: "invalid unsafe hazard declaration",
+                    rule: "unsafe.hazards",
+                    says: "invalid unsafe hazard declaration",
                 },
             }
         };
@@ -337,7 +331,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// When `policy.forbids_non_blessed() && !is_blessed`, `unsafe fn`, `unsafe { ... }` blocks,
     /// and `asm!` (including `naked_asm!`) are refused immediately and `unsafe` blocks do not
     /// excuse unsafe operations inside them.
-    pub(crate) fn unsafety_with_policy(&mut self, policy: UnsafePolicy, is_blessed: bool) -> Result<(), Stop> {
+    pub(crate) fn unsafety_with_policy(
+        &mut self,
+        policy: UnsafePolicy,
+        is_blessed: bool,
+    ) -> Result<(), Stop> {
         if self.errors > 0 {
             return Ok(());
         }
@@ -350,29 +348,38 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 // A copied body can omit signature syntax. Neither source may widen
                 // the other's grant, including when one declaration is invalid.
                 let hazards = match (body.fn_hazards(), self.reads.fn_unsafe_hazards(body.owner)?) {
-                    (Some(UnsafeHazards::Invalid), _) | (_, Some(UnsafeHazards::Invalid)) =>
-                        UnsafeHazards::Invalid,
-                    (Some(UnsafeHazards::Scoped(a)), Some(UnsafeHazards::Scoped(b))) =>
-                        UnsafeHazards::Scoped(a.intersection(b)),
-                    (Some(UnsafeHazards::Scoped(set)), _) | (_, Some(UnsafeHazards::Scoped(set))) =>
-                        UnsafeHazards::Scoped(set),
-                    (None | Some(UnsafeHazards::Unscoped), None | Some(UnsafeHazards::Unscoped)) =>
-                        UnsafeHazards::Unscoped,
+                    (Some(UnsafeHazards::Invalid), _) | (_, Some(UnsafeHazards::Invalid)) => {
+                        UnsafeHazards::Invalid
+                    }
+                    (Some(UnsafeHazards::Scoped(a)), Some(UnsafeHazards::Scoped(b))) => {
+                        UnsafeHazards::Scoped(a.intersection(b))
+                    }
+                    (Some(UnsafeHazards::Scoped(set)), _)
+                    | (_, Some(UnsafeHazards::Scoped(set))) => UnsafeHazards::Scoped(set),
+                    (
+                        None | Some(UnsafeHazards::Unscoped),
+                        None | Some(UnsafeHazards::Unscoped),
+                    ) => UnsafeHazards::Unscoped,
                 };
                 Ctx::UnsafeFn(self.unsafe_grant(hazards, At::Body, forbid_unsafe))
             }
             Some(_) | None => {
                 if body.fn_hazards().is_some() {
-                    self.diag(DiagCode::RequiresUnsafe, At::Body, About::Rule {
-                        rule: "unsafe.hazards", says: "unsafe hazards require an unsafe function signature",
-                    });
+                    self.diag(
+                        DiagCode::RequiresUnsafe,
+                        At::Body,
+                        About::Rule {
+                            rule: "unsafe.hazards",
+                            says: "unsafe hazards require an unsafe function signature",
+                        },
+                    );
                 }
                 Ctx::Safe
             }
         };
         // The settled facts, each sorted by expression for a binary search.
         let mut union_fields = alloc::vec::Vec::<ExprId>::new();
-        ({  crate::error::extend(&mut union_fields, &self.union_fields) }).map_err(table_alloc)?;
+        ({ crate::error::extend(&mut union_fields, &self.union_fields) }).map_err(table_alloc)?;
         union_fields.sort_unstable();
         union_fields.dedup();
         let mut statics = alloc::vec::Vec::<(ExprId, ItemKey, Mutbl)>::new();
@@ -418,13 +425,16 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     None if open => {
                         // expr_call commits the selected autoderef step on the callee.
                         // Its source can be an arbitrary Deref<Target = unsafe fn()>.
-                        let mut ty = self.adjust.last_ty(callee)
+                        let mut ty = self
+                            .adjust
+                            .last_ty(callee)
                             .or_else(|| self.expr_ty.get(callee.ix()).copied())
                             .ok_or(CheckError::Malformed(Malformed::Expr(callee)))?;
                         if matches!(self.view(ty), TyView::Alias { .. }) {
                             ty = self.try_structurally_resolve(ty)?;
                         }
-                        if matches!(self.view(ty), TyView::FnPtr(_, h) if h.safety == Safety::Unsafe) {
+                        if matches!(self.view(ty), TyView::FnPtr(_, h) if h.safety == Safety::Unsafe)
+                        {
                             self.refuse(ctx, At::Expr(e), UnsafeOp::Call(None))?;
                         }
                     }
@@ -436,7 +446,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     }
                 }
                 Expr::Unary { op: UnOp::Deref, operand } if open && !raw => {
-                    let mut ty = *self.expr_ty.get(operand.ix()).ok_or(CheckError::Malformed(Malformed::Expr(operand)))?;
+                    let mut ty = *self
+                        .expr_ty
+                        .get(operand.ix())
+                        .ok_or(CheckError::Malformed(Malformed::Expr(operand)))?;
                     if matches!(self.view(ty), TyView::Alias { .. }) {
                         ty = self.try_structurally_resolve(ty)?;
                     }
@@ -446,14 +459,16 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 }
                 Expr::Path(_) if open && !raw => {
                     if let Ok(i) = statics.binary_search_by_key(&e, |s| s.0) {
-                        let &(_, k, m) = statics.get(i).ok_or(CheckError::Malformed(Malformed::Expr(e)))?;
+                        let &(_, k, m) =
+                            statics.get(i).ok_or(CheckError::Malformed(Malformed::Expr(e)))?;
                         // A foreign header and mutable storage impose independent obligations.
                         let mut required = UnsafeHazardSet::EMPTY;
                         if m == Mutbl::Mut {
                             required = required.insert(UnsafeHazard::Sync);
                         }
                         if self.reads.fn_sig(k)?.is_some_and(|s| {
-                            s.header.safety == Safety::Unsafe || (m == Mutbl::Mut && s.header.abi != Abi::Rust)
+                            s.header.safety == Safety::Unsafe
+                                || (m == Mutbl::Mut && s.header.abi != Abi::Rust)
                         }) {
                             required = required.insert(UnsafeHazard::Ffi);
                         }
@@ -475,19 +490,51 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 // `naked_asm!` inside a `#[unsafe(naked)]` fn is safe to write without an
                 // enclosing `unsafe` block (RFC 2972: `#[unsafe(naked)]` is the unsafe boundary),
                 // except under `UnsafePolicy::ForbidNonBlessed` where all inline assembly is refused.
-                Expr::Asm { options, .. } if forbid_unsafe || (open && (options & crate::asm::ASM_NAKED) == 0) => {
+                Expr::Asm { options, .. }
+                    if forbid_unsafe || (open && (options & crate::asm::ASM_NAKED) == 0) =>
+                {
                     self.refuse(ctx, At::Expr(e), UnsafeOp::InlineAsm)?;
                 }
-                Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
-                | Expr::Block { .. } | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. }
-                | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. }
-                | Expr::Become { .. } | Expr::Field { .. } | Expr::TupleField { .. } | Expr::Unary { .. }
-                | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. }
-                | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-                | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. }
-                | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..) | Expr::Defer(..)
-                | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
-                | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => {}
+                Expr::Missing
+                | Expr::Lit(..)
+                | Expr::Local(..)
+                | Expr::Path(..)
+                | Expr::Paren(..)
+                | Expr::Block { .. }
+                | Expr::If { .. }
+                | Expr::Let { .. }
+                | Expr::Match { .. }
+                | Expr::Loop { .. }
+                | Expr::Break { .. }
+                | Expr::Continue { .. }
+                | Expr::Return { .. }
+                | Expr::Become { .. }
+                | Expr::Field { .. }
+                | Expr::TupleField { .. }
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::Assign { .. }
+                | Expr::AssignOp { .. }
+                | Expr::Ref { .. }
+                | Expr::Cast { .. }
+                | Expr::Tuple { .. }
+                | Expr::Array { .. }
+                | Expr::Repeat { .. }
+                | Expr::Struct { .. }
+                | Expr::Record { .. }
+                | Expr::Index { .. }
+                | Expr::Closure { .. }
+                | Expr::FormatArgs { .. }
+                | Expr::Await(..)
+                | Expr::Do(..)
+                | Expr::Defer(..)
+                | Expr::AsyncBlock { .. }
+                | Expr::Underscore
+                | Expr::OffsetOf { .. }
+                | Expr::RawRef { .. }
+                | Expr::OutRef { .. }
+                | Expr::ConstBlock { .. }
+                | Expr::Asm { .. } => {}
             }
             // The patterns this node binds, in its context.
             match x {
@@ -509,15 +556,43 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         self.union_pats(p, ctx, &mut pats)?;
                     }
                 }
-                Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
-                | Expr::If { .. } | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. }
-                | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. } | Expr::MethodCall { .. }
-                | Expr::Field { .. } | Expr::TupleField { .. } | Expr::Unary { .. } | Expr::Binary { .. }
-                | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. } | Expr::Cast { .. }
-                | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. } | Expr::Struct { .. }
-                | Expr::Record { .. } | Expr::Index { .. } | Expr::FormatArgs { .. } | Expr::Await(..)
-                | Expr::Do(..) | Expr::Defer(..) | Expr::AsyncBlock { .. } | Expr::Underscore
-                | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::Asm { .. } => {}
+                Expr::Missing
+                | Expr::Lit(..)
+                | Expr::Local(..)
+                | Expr::Path(..)
+                | Expr::Paren(..)
+                | Expr::If { .. }
+                | Expr::Loop { .. }
+                | Expr::Break { .. }
+                | Expr::Continue { .. }
+                | Expr::Return { .. }
+                | Expr::Become { .. }
+                | Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Field { .. }
+                | Expr::TupleField { .. }
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::Assign { .. }
+                | Expr::AssignOp { .. }
+                | Expr::Ref { .. }
+                | Expr::Cast { .. }
+                | Expr::Tuple { .. }
+                | Expr::Array { .. }
+                | Expr::Repeat { .. }
+                | Expr::Struct { .. }
+                | Expr::Record { .. }
+                | Expr::Index { .. }
+                | Expr::FormatArgs { .. }
+                | Expr::Await(..)
+                | Expr::Do(..)
+                | Expr::Defer(..)
+                | Expr::AsyncBlock { .. }
+                | Expr::Underscore
+                | Expr::OffsetOf { .. }
+                | Expr::RawRef { .. }
+                | Expr::OutRef { .. }
+                | Expr::Asm { .. } => {}
             }
             kids.clear();
             body.children(x, &mut kids)?;
@@ -531,15 +606,43 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     // parentheses (the module doc).
                     Expr::Assign { lhs, .. } => k == lhs,
                     Expr::Field { .. } | Expr::TupleField { .. } | Expr::Paren(_) => assigned,
-                    Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Block { .. }
-                    | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. }
-                    | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. }
-                    | Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Unary { .. } | Expr::Binary { .. }
-                    | Expr::AssignOp { .. } | Expr::Ref { .. } | Expr::Cast { .. } | Expr::Tuple { .. }
-                    | Expr::Array { .. } | Expr::Repeat { .. } | Expr::Struct { .. } | Expr::Record { .. }
-                    | Expr::Index { .. } | Expr::Closure { .. } | Expr::FormatArgs { .. } | Expr::Await(..)
-                    | Expr::Do(..) | Expr::Defer(..) | Expr::AsyncBlock { .. } | Expr::Underscore
-                    | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. }
+                    Expr::Missing
+                    | Expr::Lit(..)
+                    | Expr::Local(..)
+                    | Expr::Path(..)
+                    | Expr::Block { .. }
+                    | Expr::If { .. }
+                    | Expr::Let { .. }
+                    | Expr::Match { .. }
+                    | Expr::Loop { .. }
+                    | Expr::Break { .. }
+                    | Expr::Continue { .. }
+                    | Expr::Return { .. }
+                    | Expr::Become { .. }
+                    | Expr::Call { .. }
+                    | Expr::MethodCall { .. }
+                    | Expr::Unary { .. }
+                    | Expr::Binary { .. }
+                    | Expr::AssignOp { .. }
+                    | Expr::Ref { .. }
+                    | Expr::Cast { .. }
+                    | Expr::Tuple { .. }
+                    | Expr::Array { .. }
+                    | Expr::Repeat { .. }
+                    | Expr::Struct { .. }
+                    | Expr::Record { .. }
+                    | Expr::Index { .. }
+                    | Expr::Closure { .. }
+                    | Expr::FormatArgs { .. }
+                    | Expr::Await(..)
+                    | Expr::Do(..)
+                    | Expr::Defer(..)
+                    | Expr::AsyncBlock { .. }
+                    | Expr::Underscore
+                    | Expr::OffsetOf { .. }
+                    | Expr::RawRef { .. }
+                    | Expr::OutRef { .. }
+                    | Expr::ConstBlock { .. }
                     | Expr::Asm { .. } => false,
                 };
                 stack.push(Visit { e: k, ctx, assigned });
@@ -556,7 +659,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         self.check_hazards(ctx, at, op, op.required_hazards())
     }
 
-    fn check_hazards(&mut self, ctx: Ctx, at: At, op: UnsafeOp, required: UnsafeHazardSet) -> Result<(), Stop> {
+    fn check_hazards(
+        &mut self,
+        ctx: Ctx,
+        at: At,
+        op: UnsafeOp,
+        required: UnsafeHazardSet,
+    ) -> Result<(), Stop> {
         if ctx.skips(self.body.edition, required) {
             return Ok(());
         }
@@ -565,8 +674,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 let at = self.range_of(at);
                 self.typed_findings.push(TypedFinding::UnsafeOpInUnsafeFn { op, at });
             }
-            Ctx::Safe | Ctx::Block(_) | Ctx::UnsafeFn(_) =>
-                self.diag(DiagCode::RequiresUnsafe, at, About::Unsafe(op)),
+            Ctx::Safe | Ctx::Block(_) | Ctx::UnsafeFn(_) => {
+                self.diag(DiagCode::RequiresUnsafe, at, About::Unsafe(op))
+            }
         }
         Ok(())
     }
@@ -582,14 +692,17 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let Some(sig) = sig else { return Ok(()) };
         let attrs = self.reads.attrs(k)?;
         if sig.header.safety == Safety::Unsafe {
-            if attrs.0 & crate::world::TypeAttrs::DEPRECATED_SAFE_2024 != 0 && self.body.edition < Edition::E2024 {
+            if attrs.0 & crate::world::TypeAttrs::DEPRECATED_SAFE_2024 != 0
+                && self.body.edition < Edition::E2024
+            {
                 return Ok(());
             }
             let op = UnsafeOp::Call(Some(k));
             let is_intrinsic = attrs.0 & crate::world::TypeAttrs::INTRINSIC != 0;
             let declared = match self.reads.fn_unsafe_hazards(k)? {
-                Some(UnsafeHazards::Scoped(set)) if sig.header.abi != Abi::Rust =>
-                    set.insert(UnsafeHazard::Ffi),
+                Some(UnsafeHazards::Scoped(set)) if sig.header.abi != Abi::Rust => {
+                    set.insert(UnsafeHazard::Ffi)
+                }
                 Some(UnsafeHazards::Scoped(set)) => set,
                 Some(UnsafeHazards::Invalid) => UnsafeHazardSet::ALL,
                 Some(UnsafeHazards::Unscoped) | None if is_intrinsic => UnsafeHazardSet::EMPTY,
@@ -601,10 +714,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             // Missing or unclassified intrinsics remain available under plain unsafe.
             // Never let an alias (e.g. transmute renamed slice_get_unchecked) select a grant.
             let required = match intrinsic {
-                Some(name) if name == Name::of("transmute") || name == Name::of("transmute_unchecked") =>
-                    UnsafeHazardSet::singleton(UnsafeHazard::Transmute),
-                Some(name) if name == Name::of("slice_get_unchecked") =>
-                    UnsafeHazardSet::singleton(UnsafeHazard::Bounds),
+                Some(name)
+                    if name == Name::of("transmute") || name == Name::of("transmute_unchecked") =>
+                {
+                    UnsafeHazardSet::singleton(UnsafeHazard::Transmute)
+                }
+                Some(name) if name == Name::of("slice_get_unchecked") => {
+                    UnsafeHazardSet::singleton(UnsafeHazard::Bounds)
+                }
                 Some(_) | None => UnsafeHazardSet::ALL,
             };
             return self.check_hazards(ctx, At::Expr(e), op, declared.union(required));
@@ -623,11 +740,18 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The nodes of the place under `&raw` whose operation is no read, pushed onto `out`:
     /// through parentheses and the union fields of the chain, the dereference of a raw pointer
     /// or the static at its base (the module doc).
-    fn raw_place(&self, mut e: ExprId, union_fields: &[ExprId], out: &mut Vec<ExprId>) -> Result<(), Stop> {
+    fn raw_place(
+        &self,
+        mut e: ExprId,
+        union_fields: &[ExprId],
+        out: &mut Vec<ExprId>,
+    ) -> Result<(), Stop> {
         for _ in 0..MOST_PEELS {
             match self.body.expr(e)? {
                 Expr::Paren(inner) => e = inner,
-                Expr::Field { base, .. } | Expr::TupleField { base, .. } if union_fields.binary_search(&e).is_ok() => {
+                Expr::Field { base, .. } | Expr::TupleField { base, .. }
+                    if union_fields.binary_search(&e).is_ok() =>
+                {
                     out.push(e);
                     e = base;
                 }
@@ -635,16 +759,46 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     out.push(e);
                     return Ok(());
                 }
-                Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Block { .. } | Expr::If { .. }
-                | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. } | Expr::Break { .. }
-                | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
-                | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. } | Expr::Unary { .. }
-                | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. }
-                | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-                | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. }
-                | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..) | Expr::Defer(..)
-                | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
-                | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => return Ok(()),
+                Expr::Missing
+                | Expr::Lit(..)
+                | Expr::Local(..)
+                | Expr::Block { .. }
+                | Expr::If { .. }
+                | Expr::Let { .. }
+                | Expr::Match { .. }
+                | Expr::Loop { .. }
+                | Expr::Break { .. }
+                | Expr::Continue { .. }
+                | Expr::Return { .. }
+                | Expr::Become { .. }
+                | Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Field { .. }
+                | Expr::TupleField { .. }
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::Assign { .. }
+                | Expr::AssignOp { .. }
+                | Expr::Ref { .. }
+                | Expr::Cast { .. }
+                | Expr::Tuple { .. }
+                | Expr::Array { .. }
+                | Expr::Repeat { .. }
+                | Expr::Struct { .. }
+                | Expr::Record { .. }
+                | Expr::Index { .. }
+                | Expr::Closure { .. }
+                | Expr::FormatArgs { .. }
+                | Expr::Await(..)
+                | Expr::Do(..)
+                | Expr::Defer(..)
+                | Expr::AsyncBlock { .. }
+                | Expr::Underscore
+                | Expr::OffsetOf { .. }
+                | Expr::RawRef { .. }
+                | Expr::OutRef { .. }
+                | Expr::ConstBlock { .. }
+                | Expr::Asm { .. } => return Ok(()),
             }
         }
         Err(CheckError::Limit(Limit::Table).into())
@@ -665,15 +819,24 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
             let available = remaining.saturating_sub(stack.len());
             match body.pat(p)? {
-                Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
+                Pat::Missing
+                | Pat::Wild
+                | Pat::Lit(_)
+                | Pat::NegLit(_)
+                | Pat::Path(_)
+                | Pat::Range { .. }
+                | Pat::Regex { .. } => {}
                 Pat::Bind { sub, .. } => stack.extend(sub),
                 Pat::Ref { inner, .. } => stack.push(inner),
-                Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
+                Pat::Tuple { elems, .. }
+                | Pat::TupleStruct { elems, .. }
+                | Pat::Slice { elems, .. }
+                | Pat::Or { alts: elems } => {
                     let children = body.pat_list(elems)?;
                     if children.len() > available {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({  crate::error::extend(&mut *stack, children) }).map_err(table_alloc)?;
+                    ({ crate::error::extend(&mut *stack, children) }).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } => {
                     let fields = body.field_pat_list(fields)?;
@@ -727,7 +890,9 @@ mod tests {
 
     #[test]
     fn blessed_platform_crates_require_trusted_origin() {
-        use super::{UnsafeDisallowedDiag, UnsafeDisallowedKind, UnsafePolicy, is_blessed_platform_crate};
+        use super::{
+            UnsafeDisallowedDiag, UnsafeDisallowedKind, UnsafePolicy, is_blessed_platform_crate,
+        };
         use crate::ids::Range;
 
         assert!(is_blessed_platform_crate("core", true));
@@ -851,7 +1016,18 @@ mod tests {
         let clean_ranges = [Range { start: 0, end: 2 }];
         let clean_body = body_with(&clean_exprs, &clean_ranges, &[]);
         let mut out = alloc::vec::Vec::new();
-        assert!({ check_body_unsafe_policy(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false, &mut out) }.is_ok());
+        assert!(
+            {
+                check_body_unsafe_policy(
+                    &clean_body,
+                    false,
+                    UnsafePolicy::ForbidNonBlessed,
+                    false,
+                    &mut out,
+                )
+            }
+            .is_ok()
+        );
         assert!(out.is_empty());
         assert_eq!(
             first_body_unsafe_violation(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false),
@@ -868,23 +1044,43 @@ mod tests {
         let unsafe_blocks = [ExprId(0)];
         let mixed_body = body_with(&mixed_exprs, &mixed_ranges, &unsafe_blocks);
 
-        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, false, &mut out) }.is_ok());
+        assert!(
+            {
+                check_body_unsafe_policy(
+                    &mixed_body,
+                    true,
+                    UnsafePolicy::ForbidNonBlessed,
+                    false,
+                    &mut out,
+                )
+            }
+            .is_ok()
+        );
         assert_eq!(
             out.as_slice(),
             &[
                 UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::UnsafeFn, at: Range::default() },
-                UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::UnsafeBlock, at: mixed_ranges[0] },
+                UnsafeDisallowedDiag {
+                    kind: UnsafeDisallowedKind::UnsafeBlock,
+                    at: mixed_ranges[0]
+                },
                 UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::InlineAsm, at: mixed_ranges[1] },
                 UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::InlineAsm, at: mixed_ranges[2] },
             ]
         );
         assert_eq!(
             first_body_unsafe_violation(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, false),
-            Some(UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::UnsafeFn, at: Range::default() })
+            Some(UnsafeDisallowedDiag {
+                kind: UnsafeDisallowedKind::UnsafeFn,
+                at: Range::default()
+            })
         );
         assert_eq!(
             first_body_unsafe_violation(&mixed_body, false, UnsafePolicy::ForbidNonBlessed, false),
-            Some(UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::UnsafeBlock, at: mixed_ranges[0] })
+            Some(UnsafeDisallowedDiag {
+                kind: UnsafeDisallowedKind::UnsafeBlock,
+                at: mixed_ranges[0]
+            })
         );
 
         // 3. Body with only Expr::Asm (no unsafe fn / block).
@@ -892,14 +1088,36 @@ mod tests {
         let asm_only_ranges = [Range { start: 5, end: 18 }];
         let asm_only_body = body_with(&asm_only_exprs, &asm_only_ranges, &[]);
         assert_eq!(
-            first_body_unsafe_violation(&asm_only_body, false, UnsafePolicy::ForbidNonBlessed, false),
-            Some(UnsafeDisallowedDiag { kind: UnsafeDisallowedKind::InlineAsm, at: asm_only_ranges[0] })
+            first_body_unsafe_violation(
+                &asm_only_body,
+                false,
+                UnsafePolicy::ForbidNonBlessed,
+                false
+            ),
+            Some(UnsafeDisallowedDiag {
+                kind: UnsafeDisallowedKind::InlineAsm,
+                at: asm_only_ranges[0]
+            })
         );
 
         // 4. Blessed crate or UnsafePolicy::Allow produces zero diagnostics.
         out.clear();
-        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, true, &mut out) }.is_ok());
-        assert!({ check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::Allow, false, &mut out) }.is_ok());
+        assert!(
+            {
+                check_body_unsafe_policy(
+                    &mixed_body,
+                    true,
+                    UnsafePolicy::ForbidNonBlessed,
+                    true,
+                    &mut out,
+                )
+            }
+            .is_ok()
+        );
+        assert!(
+            { check_body_unsafe_policy(&mixed_body, true, UnsafePolicy::Allow, false, &mut out) }
+                .is_ok()
+        );
         assert!(out.is_empty());
         assert_eq!(
             first_body_unsafe_violation(&mixed_body, true, UnsafePolicy::ForbidNonBlessed, true),

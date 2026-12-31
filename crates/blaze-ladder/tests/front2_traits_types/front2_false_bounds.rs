@@ -137,20 +137,56 @@ impl Ctx {
 /// Free fns: name, what it must say (`clean`, or one of the `|`-separated diagnostic codes),
 /// and what it proves.
 const FREE: [(&str, &str, &str); 17] = [
-    ("ext_variadic", "clean", "a C-variadic fn of a module-level `extern \"C\"` block has the C ABI (libc's `open`)"),
-    ("ext_pass", "clean", "an `extern \"C\"` fn item reifies to `unsafe extern \"C\" fn` (aws-lc-rs `AeadCtx::chacha20`)"),
+    (
+        "ext_variadic",
+        "clean",
+        "a C-variadic fn of a module-level `extern \"C\"` block has the C ABI (libc's `open`)",
+    ),
+    (
+        "ext_pass",
+        "clean",
+        "an `extern \"C\"` fn item reifies to `unsafe extern \"C\" fn` (aws-lc-rs `AeadCtx::chacha20`)",
+    ),
     ("ext_bad", "Mismatch", "control: an `extern \"C\"` fn is no Rust-ABI `fn` pointer (E0308)"),
-    ("str_const", "clean", "`ENC: &str` against a `&str` scrutinee: a constant of a reference type does not peel"),
-    ("u8_const", "clean", "`FIVE: u8` against `&u8`: a constant of another type peels the reference"),
-    ("str_const_bad", "Mismatch", "control: `ENC: &str` against `&&str` is refused (E0308), no peeling"),
-    ("spec_where", "clean", "`<W<Count> as Spec<Count>>::Item` is the blanket impl's `I::Item`, `u8`: the specializing impl defines none"),
-    ("spec_bad", "Mismatch|Unsatisfied", "control: `Item` is `u8`, so a `bool` argument is refused"),
+    (
+        "str_const",
+        "clean",
+        "`ENC: &str` against a `&str` scrutinee: a constant of a reference type does not peel",
+    ),
+    (
+        "u8_const",
+        "clean",
+        "`FIVE: u8` against `&u8`: a constant of another type peels the reference",
+    ),
+    (
+        "str_const_bad",
+        "Mismatch",
+        "control: `ENC: &str` against `&&str` is refused (E0308), no peeling",
+    ),
+    (
+        "spec_where",
+        "clean",
+        "`<W<Count> as Spec<Count>>::Item` is the blanket impl's `I::Item`, `u8`: the specializing impl defines none",
+    ),
+    (
+        "spec_bad",
+        "Mismatch|Unsatisfied",
+        "control: `Item` is `u8`, so a `bool` argument is refused",
+    ),
     ("stv_named", "clean", "`SolTypeValue::<Address>::stv`: the trait's argument as written"),
     ("stv_bad", "Unsatisfied", "control: `Count: SolTypeValue<Address>` does not hold (E0277)"),
-    ("mk_it", "clean", "`It(xs.iter().map(dbl))`: the field's fn pointer is `map`'s `F`, `dbl` coerces to it"),
+    (
+        "mk_it",
+        "clean",
+        "`It(xs.iter().map(dbl))`: the field's fn pointer is `map`'s `F`, `dbl` coerces to it",
+    ),
     ("mk_map", "clean", "the return type's fn pointer is `map`'s `F`"),
     ("mk_map_bad", "Mismatch", "control: `dbl` is no `fn(&u8) -> u16` (E0308)"),
-    ("guard_field", "clean", "`g.items` through `Guard`'s `Deref` whose `F: FnMut(&mut T)` waits on the closure's kind"),
+    (
+        "guard_field",
+        "clean",
+        "`g.items` through `Guard`'s `Deref` whose `F: FnMut(&mut T)` waits on the closure's kind",
+    ),
     ("guard_method", "clean", "`g.reset()` through `DerefMut` the same way"),
     ("guard_bad", "NoField", "control: no field `nope` on `Table` after the derefs (E0609)"),
     ("spec_where", "clean", "(again: a second check of one body answers the same)"),
@@ -170,10 +206,18 @@ struct Case<B> {
 fn false_bounds_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/fb/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "fb", dir: "/fb/", root: "/fb/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "fb",
+        dir: "/fb/",
+        root: "/fb/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -187,11 +231,16 @@ fn false_bounds_through_front2() {
     let mut notes: Vec<String> = Vec::new();
     let mut cases = Vec::new();
     for (name, want, _proves) in FREE {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             notes.push(format!("{name}: no head: {e:?}"));
             failed.push(name.to_string());
@@ -214,10 +263,14 @@ fn false_bounds_through_front2() {
             continue;
         }
         for member in MEMBERS {
-            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else { continue };
+            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else {
+                continue;
+            };
             members += 1;
             match lower_member(&names, prepared, &mut front.keys, &mut store, mk) {
-                Ok(body) => cases.push(Case { name: format!("<{header}>::{member}"), body, want: "clean" }),
+                Ok(body) => {
+                    cases.push(Case { name: format!("<{header}>::{member}"), body, want: "clean" })
+                }
                 Err(e) => {
                     notes.push(format!("{header}::{member}: does not lower: {e}"));
                     failed.push(format!("<{header}>::{member}"));
@@ -230,14 +283,26 @@ fn false_bounds_through_front2() {
         let view = case.body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = case.body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let said = match check_body(&mut records, &case.body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => format!("Ok with {} diagnostics", done.diags.len()),
             Err(CheckFail::Diags { diags, .. }) => format!("diagnostics {diags:?}"),
             Err(other) => format!("{other:?}"),
         };
-        let ok = if case.want == "clean" { said == "clean" } else { case.want.split('|').any(|w| said.contains(w)) };
+        let ok = if case.want == "clean" {
+            said == "clean"
+        } else {
+            case.want.split('|').any(|w| said.contains(w))
+        };
         if ok {
             as_stated.push(case.name.clone());
         } else {
@@ -250,6 +315,11 @@ fn false_bounds_through_front2() {
     // `fold_it` in both `Spec` impls, `first` in both `Fz` impls, `encode_topic` and `mk_ctx`
     // in one each.
     assert_eq!(members, 6, "every impl member was found\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "{} bodies did not check as stated: {failed:?}\n{}", failed.len(), notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "{} bodies did not check as stated: {failed:?}\n{}",
+        failed.len(),
+        notes.join("\n")
+    );
     println!("{}", notes.join("\n"));
 }

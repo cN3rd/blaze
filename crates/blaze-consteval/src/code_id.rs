@@ -3,8 +3,8 @@
 //! resolved links, including implementations and initializers which need
 //! not have been type checked when the intrinsic runs.
 
-use blaze_ids::{ContentId, Hasher};
 use alloc::{string::String, vec::Vec};
+use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::ItemKey;
 use core::ops::Deref;
 
@@ -35,7 +35,6 @@ impl Deref for MacroInputs {
         self.0.as_slice()
     }
 }
-
 
 /// Only a matcher can turn an arbitrary identifier into a call. Once inside
 /// one, even apparent builtins and attributes are tokens it can recapture.
@@ -72,10 +71,25 @@ fn possible_ident_start(c: char) -> bool {
 
 fn macro_name(word: &str) -> bool {
     word.starts_with("r#")
-        || (word != "_" && word.starts_with(possible_ident_start)
+        || (word != "_"
+            && word.starts_with(possible_ident_start)
             && (!blaze_comptime_sys::comptime::is_rust_keyword(word)
-                || matches!(word, "async" | "await" | "dyn" | "try" | "gen" | "abstract" | "final"
-                    | "macro" | "override" | "priv" | "typeof" | "unsized" | "virtual")))
+                || matches!(
+                    word,
+                    "async"
+                        | "await"
+                        | "dyn"
+                        | "try"
+                        | "gen"
+                        | "abstract"
+                        | "final"
+                        | "macro"
+                        | "override"
+                        | "priv"
+                        | "typeof"
+                        | "unsized"
+                        | "virtual"
+                )))
 }
 
 fn host_read_name(name: &str) -> bool {
@@ -152,7 +166,13 @@ impl MacroNesting {
         if self.current.depth == 0 {
             self.current.close = close;
         } else if close != self.current.close {
-            let code = if close == b')' { 1u64 } else if close == b']' { 2 } else { 3 };
+            let code = if close == b')' {
+                1u64
+            } else if close == b']' {
+                2
+            } else {
+                3
+            };
             let base = *self.first_mixed.get_or_insert(self.depth);
             let offset = self.depth.checked_sub(base)?;
             *self.exceptions.get_mut(offset / 32)? |= code << (2 * (offset % 32));
@@ -195,7 +215,9 @@ impl MacroNesting {
         &mut self,
         tokens: &mut core::iter::Peekable<impl Iterator<Item = &'t str>>,
     ) -> Option<Option<Word<'t>>> {
-        use Context::{Attribute, AttributeTail, Code, Conditional, Derive, Doc, Ignore, Matcher, Predicate};
+        use Context::{
+            Attribute, AttributeTail, Code, Conditional, Derive, Doc, Ignore, Matcher, Predicate,
+        };
         while let Some(text) = tokens.next() {
             // LexedStr splits :: into two tokens. Unknown module paths may
             // refer to user macros even when their final name is familiar.
@@ -264,12 +286,25 @@ impl MacroNesting {
                     }
                     continue;
                 }
-                if !user_path && matches!(name, "cfg" | "cfg_attr" | "derive") && tokens.peek() == Some(&"(") {
-                    let inner = if name == "cfg_attr" { Predicate } else if name == "derive" { Derive } else { Ignore };
+                if !user_path
+                    && matches!(name, "cfg" | "cfg_attr" | "derive")
+                    && tokens.peek() == Some(&"(")
+                {
+                    let inner = if name == "cfg_attr" {
+                        Predicate
+                    } else if name == "derive" {
+                        Derive
+                    } else {
+                        Ignore
+                    };
                     self.enter(tokens.next()?, inner)?;
                     continue;
                 }
-                attribute = user_path || !matches!(name, "inline" | "test" | "allow" | "warn" | "deny" | "forbid" | "expect");
+                attribute = user_path
+                    || !matches!(
+                        name,
+                        "inline" | "test" | "allow" | "warn" | "deny" | "forbid" | "expect"
+                    );
             }
             let forwarded = self.current.context == Matcher;
             let mut call = false;
@@ -277,7 +312,9 @@ impl MacroNesting {
                 tokens.next()?;
                 if matches!(tokens.peek().copied(), Some("(" | "[" | "{")) {
                     call = true;
-                    let inner = if forwarded || variable || user_path
+                    let inner = if forwarded
+                        || variable
+                        || user_path
                         || (name == "stringify" && matches!(path, Path::Relative))
                     {
                         Matcher
@@ -285,17 +322,37 @@ impl MacroNesting {
                         arguments(name)
                     };
                     self.enter(tokens.next()?, inner)?;
-                    if name == "cfg" && inner == Code && matches!(tokens.peek().copied(), Some(")" | "]" | "}")) {
+                    if name == "cfg"
+                        && inner == Code
+                        && matches!(tokens.peek().copied(), Some(")" | "]" | "}"))
+                    {
                         return None;
                     }
-                } else if !forwarded && !variable && matches!(name, "cfg" | "stringify" | "include" | "include_bytes" | "include_str" | "env" | "option_env")
+                } else if !forwarded
+                    && !variable
+                    && matches!(
+                        name,
+                        "cfg"
+                            | "stringify"
+                            | "include"
+                            | "include_bytes"
+                            | "include_str"
+                            | "env"
+                            | "option_env"
+                    )
                     && tokens.peek() != Some(&"=")
                 {
                     return None;
                 }
             }
             let text = if split_path { "::" } else { text };
-            return Some(Some(Word { text, call, dynamic: call && variable, forwarded, attribute }));
+            return Some(Some(Word {
+                text,
+                call,
+                dynamic: call && variable,
+                forwarded,
+                attribute,
+            }));
         }
         (self.depth == 0).then_some(None)
     }
@@ -312,7 +369,6 @@ pub struct DeferredReads {
     pending: Vec<ContentId>,
 }
 
-
 impl DeferredReads {
     pub fn new() -> Self {
         Self {
@@ -324,7 +380,10 @@ impl DeferredReads {
     }
 
     fn symbol(name: &str) -> ContentId {
-        ContentId::of("blaze code identity macro name 1", name.strip_prefix("r#").unwrap_or(name).as_bytes())
+        ContentId::of(
+            "blaze code identity macro name 1",
+            name.strip_prefix("r#").unwrap_or(name).as_bytes(),
+        )
     }
 
     pub fn opaque(&mut self, name: &str) -> Option<()> {
@@ -377,7 +436,11 @@ impl DeferredReads {
         Some(())
     }
 
-    pub fn template<'t>(&mut self, name: &str, tokens: impl Iterator<Item = &'t str>) -> Option<()> {
+    pub fn template<'t>(
+        &mut self,
+        name: &str,
+        tokens: impl Iterator<Item = &'t str>,
+    ) -> Option<()> {
         // Definitions and imports can arrive after calls, even via merge.
         // A user definition can reinterpret the arguments we skipped.
         if arguments(name) != Context::Matcher {
@@ -409,11 +472,14 @@ impl DeferredReads {
         // Bound the underlying stream so skipped attributes also spend fuel.
         // Probe the tail afterwards: a truncated prefix is never a complete scan.
         let mut source = tokens.fuse();
-        let mut tokens = source.by_ref().take(usize::try_from(crate::Limits::DEFAULT.steps).ok()?).peekable();
+        let mut tokens =
+            source.by_ref().take(usize::try_from(crate::Limits::DEFAULT.steps).ok()?).peekable();
         let mut previous = "";
         let mut nesting = MacroNesting::new();
         let mut in_use = false;
-        while let Some(Word { text: word, call, dynamic, forwarded, attribute }) = nesting.next(&mut tokens)? {
+        while let Some(Word { text: word, call, dynamic, forwarded, attribute }) =
+            nesting.next(&mut tokens)?
+        {
             if dynamic {
                 self.opaque(template?)?;
                 continue;
@@ -509,12 +575,11 @@ impl DeferredReads {
 /// The front end supplies significant tokens (including each literal as a
 /// single token) from a file item or expansion. A computed path that cannot
 /// be resolved here must not silently disappear from the reflection key.
-pub fn macro_inputs<'t>(
-    tokens: impl Iterator<Item = &'t str>,
-) -> Option<MacroInputs> {
+pub fn macro_inputs<'t>(tokens: impl Iterator<Item = &'t str>) -> Option<MacroInputs> {
     // Charge nested concat! arguments and doc attributes to this same scan.
     let mut source = tokens.fuse();
-    let mut tokens = source.by_ref().take(usize::try_from(crate::Limits::DEFAULT.steps).ok()?).peekable();
+    let mut tokens =
+        source.by_ref().take(usize::try_from(crate::Limits::DEFAULT.steps).ok()?).peekable();
     let mut reads = MacroInputs(Vec::new());
     let mut nesting = MacroNesting::new();
     while let Some(Word { text: word, call, dynamic, .. }) = nesting.next(&mut tokens)? {
@@ -698,10 +763,7 @@ pub fn closure(
 
 /// Stable byte passes over fixed-width keys. This runs before the compiler
 /// can depend on the standard library or the parallel radix runtime.
-fn write_rows(
-    hash: &mut Hasher,
-    rows: &mut [(ContentId, ContentId)],
-) -> Option<()> {
+fn write_rows(hash: &mut Hasher, rows: &mut [(ContentId, ContentId)]) -> Option<()> {
     if rows.len() > 1 {
         let mut scratch = Vec::try_with_capacity(rows.len()).ok()?;
         scratch.extend_from_slice(rows);
@@ -740,14 +802,40 @@ fn write_rows(
 
 #[cfg(test)]
 mod tests {
-    use super::{ContentId, CrateInputs, DeferredReads, ItemKey, MacroInput, closure, macro_inputs};
+    use super::{
+        ContentId, CrateInputs, DeferredReads, ItemKey, MacroInput, closure, macro_inputs,
+    };
 
     #[test]
     fn deferred_inputs_decode_literal_calls_and_refuse_unknown_paths() -> Result<(), &'static str> {
         let words = [
-            "#", "[", "doc", "=", "include_str", "!", "(", "$", "doc", ")", "]",
-            "env", "!", "(", "\"FEATURE\"", ")", "include_bytes", "!", "(",
-            "concat", "!", "(", "\"../\"", ",", "r#\"data.bin\"#", ")", ")",
+            "#",
+            "[",
+            "doc",
+            "=",
+            "include_str",
+            "!",
+            "(",
+            "$",
+            "doc",
+            ")",
+            "]",
+            "env",
+            "!",
+            "(",
+            "\"FEATURE\"",
+            ")",
+            "include_bytes",
+            "!",
+            "(",
+            "concat",
+            "!",
+            "(",
+            "\"../\"",
+            ",",
+            "r#\"data.bin\"#",
+            ")",
+            ")",
         ];
         let reads = macro_inputs(words.into_iter()).ok_or("expected complete macro inputs")?;
         let [MacroInput::Env(name), MacroInput::Include(path)] = &*reads else {
@@ -761,16 +849,22 @@ mod tests {
 
     #[test]
     fn incomplete_reads_never_publish_a_prefix() -> Result<(), &'static str> {
-        let call = ["include_str", "!", "[", "concat", "!", "(", "\"a\"", ",", "\"b\"", ",", ")", "]"];
+        let call =
+            ["include_str", "!", "[", "concat", "!", "(", "\"a\"", ",", "\"b\"", ",", ")", "]"];
         for end in 2..call.len() {
             assert!(macro_inputs(call[..end].iter().copied()).is_none());
         }
         let complete = macro_inputs(call.into_iter()).ok_or("expected complete macro inputs")?;
         assert!(matches!(&*complete, [MacroInput::Include(path)] if path.as_str() == "ab"));
         assert!(macro_inputs(["env", "!", "{", "\"A\"", ")"].into_iter()).is_none());
-        assert!(macro_inputs(["include", "!", "(", "\"a\"", "+", "suffix", ")"].into_iter()).is_none());
+        assert!(
+            macro_inputs(["include", "!", "(", "\"a\"", "+", "suffix", ")"].into_iter()).is_none()
+        );
         assert!(macro_inputs(["include", "!", "(", "b\"a\"", ")"].into_iter()).is_none());
-        assert!(macro_inputs(["option_env", "!", "(", "\"A\"", ",", "\"B\"", ")"].into_iter()).is_none());
+        assert!(
+            macro_inputs(["option_env", "!", "(", "\"A\"", ",", "\"B\"", ")"].into_iter())
+                .is_none()
+        );
         Ok(())
     }
 
@@ -803,12 +897,17 @@ mod tests {
             "let test : test = x . test ;",
         ] {
             let mut reads = DeferredReads::new();
-            reads.template("test", "include_str ! ( \"x\" )".split_whitespace()).ok_or("test template")?;
+            reads
+                .template("test", "include_str ! ( \"x\" )".split_whitespace())
+                .ok_or("test template")?;
             reads.template("wrapper", source.split_whitespace()).ok_or("wrapper template")?;
             reads.body("wrapper ! ( )".split_whitespace()).ok_or("wrapper call")?;
             reads.body(source.split_whitespace()).ok_or("body")?;
             assert!(reads.complete().is_some(), "{source}");
-            assert!(macro_inputs(source.split_whitespace()).ok_or("literal scan")?.is_empty(), "{source}");
+            assert!(
+                macro_inputs(source.split_whitespace()).ok_or("literal scan")?.is_empty(),
+                "{source}"
+            );
         }
         Ok(())
     }
@@ -838,7 +937,10 @@ mod tests {
             "mod core { macro_rules ! cfg { ( $ x : expr ) => { $ x } } } core :: cfg ! ( include_str ! ( \"secret\" ) )",
         ] {
             let inputs = macro_inputs(source.split_whitespace()).ok_or("nested read")?;
-            assert!(matches!(&*inputs, [MacroInput::Include(path)] if path.as_str() == "secret"), "{source}");
+            assert!(
+                matches!(&*inputs, [MacroInput::Include(path)] if path.as_str() == "secret"),
+                "{source}"
+            );
         }
         let mut graph = DeferredReads::new();
         graph.opaque("test").ok_or("test macro")?;
@@ -867,9 +969,27 @@ mod tests {
 
     #[test]
     fn substituted_bang_demands_only_host_read_templates() -> Result<(), &'static str> {
-        for name in ["include_str", "r#include_str", "include", "include_bytes", "env", "option_env"] {
+        for name in
+            ["include_str", "r#include_str", "include", "include_bytes", "env", "option_env"]
+        {
             let mut graph = DeferredReads::new();
-            let template = ["(", "$", "bang", ":", "tt", ")", "=>", "{", name, "$", "bang", "(", "\"secret\"", ")", "}"];
+            let template = [
+                "(",
+                "$",
+                "bang",
+                ":",
+                "tt",
+                ")",
+                "=>",
+                "{",
+                name,
+                "$",
+                "bang",
+                "(",
+                "\"secret\"",
+                ")",
+                "}",
+            ];
             graph.template("read", template.into_iter()).ok_or("read template")?;
             graph.body("read ! ( ! )".split_whitespace()).ok_or("read call")?;
             assert!(graph.complete().is_none(), "{name}");
@@ -879,7 +999,9 @@ mod tests {
             "( $ bang : tt ) => { crate : : read $ bang ( \"secret\" ) }",
         ] {
             let mut graph = DeferredReads::new();
-            graph.body("use std :: include_str as read ;".split_whitespace()).ok_or("read import")?;
+            graph
+                .body("use std :: include_str as read ;".split_whitespace())
+                .ok_or("read import")?;
             graph.template("load", load.split_whitespace()).ok_or("load template")?;
             graph.body("load ! ( ! ) ;".split_whitespace()).ok_or("load call")?;
             assert!(graph.complete().is_none(), "{load}");
@@ -895,7 +1017,10 @@ mod tests {
 
     #[test]
     fn ten_thousand_nested_delimiters_produce_no_reads() -> Result<(), &'static str> {
-        let tokens = ["(", "{"].into_iter().cycle().take(10_000)
+        let tokens = ["(", "{"]
+            .into_iter()
+            .cycle()
+            .take(10_000)
             .chain(["}", ")"].into_iter().cycle().take(10_000));
         let inputs = macro_inputs(tokens).ok_or("delimiter scan")?;
         assert!(inputs.is_empty());
@@ -904,7 +1029,10 @@ mod tests {
 
     #[test]
     fn ordinary_delimiters_share_one_mode_at_depth_ten_thousand() -> Result<(), &'static str> {
-        let tokens = ["(", "{"].into_iter().cycle().take(10_000)
+        let tokens = ["(", "{"]
+            .into_iter()
+            .cycle()
+            .take(10_000)
             .chain(["include_str", "!", "[", "\"deep\"", "]"])
             .chain(["}", ")"].into_iter().cycle().take(10_000));
         let mut graph = DeferredReads::new();
@@ -966,7 +1094,10 @@ mod tests {
 
     #[test]
     fn mode_changes_still_have_a_hard_limit() {
-        let tokens = ["#", "[", "custom", "("].into_iter().cycle().take(4 * 257)
+        let tokens = ["#", "[", "custom", "("]
+            .into_iter()
+            .cycle()
+            .take(4 * 257)
             .chain([")", "]"].into_iter().cycle().take(2 * 257));
         assert!(DeferredReads::new().body(tokens.clone()).is_none());
         assert!(macro_inputs(tokens).is_none());
@@ -975,8 +1106,13 @@ mod tests {
     #[test]
     fn malformed_skipped_groups_refuse_both_scans() {
         for source in [
-            "cfg !", "cfg ! ( )", "cfg ! ( test", "cfg ! ( not ( test ] )",
-            "stringify ! [ ( ] )", "# [ cfg ( test )", "# [ cfg_attr ( test ) ]",
+            "cfg !",
+            "cfg ! ( )",
+            "cfg ! ( test",
+            "cfg ! ( not ( test ] )",
+            "stringify ! [ ( ] )",
+            "# [ cfg ( test )",
+            "# [ cfg_attr ( test ) ]",
         ] {
             assert!(DeferredReads::new().body(source.split_whitespace()).is_none(), "{source}");
             assert!(macro_inputs(source.split_whitespace()).is_none(), "{source}");
@@ -987,10 +1123,20 @@ mod tests {
     fn held_imports_propagate_host_reads_even_after_the_call() {
         for original in ["r#include_str", "wrapper"] {
             let mut reads = DeferredReads::new();
-            assert!(reads.template("wrapper", ["env", "!", "(", "\"NAME\"", ")"].into_iter()).is_some());
-            assert!(reads.body(["fetch", "!", "(", ")", ";", "use", "m", ":", ":", "{",
-                original, "as", "r#load", "}", ";", "use", "load", "as", "fetch", ";"]
-                .into_iter()).is_some());
+            assert!(
+                reads.template("wrapper", ["env", "!", "(", "\"NAME\"", ")"].into_iter()).is_some()
+            );
+            assert!(
+                reads
+                    .body(
+                        [
+                            "fetch", "!", "(", ")", ";", "use", "m", ":", ":", "{", original, "as",
+                            "r#load", "}", ";", "use", "load", "as", "fetch", ";"
+                        ]
+                        .into_iter()
+                    )
+                    .is_some()
+            );
             assert!(reads.complete().is_none());
         }
         let mut unused = DeferredReads::new();
@@ -1001,8 +1147,12 @@ mod tests {
     #[test]
     fn imported_template_forwarding_a_host_read_refuses_only_on_demand() {
         let mut lib = DeferredReads::new();
-        assert!(lib.template("read", ["include_str", "!", "(", "$", "path", ")"].into_iter()).is_some());
-        assert!(lib.template("wrapper", ["read", "!", "(", "$", "path", ")"].into_iter()).is_some());
+        assert!(
+            lib.template("read", ["include_str", "!", "(", "$", "path", ")"].into_iter()).is_some()
+        );
+        assert!(
+            lib.template("wrapper", ["read", "!", "(", "$", "path", ")"].into_iter()).is_some()
+        );
         let mut app = DeferredReads::new();
         assert!(app.alias("wrapper", "load").is_some());
         assert!(app.alias("load", "wrapper").is_some());
@@ -1011,8 +1161,22 @@ mod tests {
         assert!(app.complete().is_none());
         assert!(lib.complete().is_some());
         let mut calls = DeferredReads::new();
-        assert!(calls.body(["fn", "include", "(", "env", ":", "Env", ")", "{", "env", ".", "include", "(", ")", "}"].into_iter()).is_some());
-        assert!(calls.body(["forward", "!", "(", "include_bytes", ",", "\"file\"", ")"].into_iter()).is_none());
+        assert!(
+            calls
+                .body(
+                    [
+                        "fn", "include", "(", "env", ":", "Env", ")", "{", "env", ".", "include",
+                        "(", ")", "}"
+                    ]
+                    .into_iter()
+                )
+                .is_some()
+        );
+        assert!(
+            calls
+                .body(["forward", "!", "(", "include_bytes", ",", "\"file\"", ")"].into_iter())
+                .is_none()
+        );
     }
 
     #[test]
@@ -1021,25 +1185,54 @@ mod tests {
             let tokens = ["invoke", "!", "(", "include_str", separator, "\"data.txt\"", ")"];
             assert!(DeferredReads::new().body(tokens.into_iter()).is_none());
             let mut reads = DeferredReads::new();
-            assert!(reads.body(["invoke", "!", "{", "[", separator, "r#load", separator, "]", "}"].into_iter()).is_some());
+            assert!(
+                reads
+                    .body(
+                        ["invoke", "!", "{", "[", separator, "r#load", separator, "]", "}"]
+                            .into_iter()
+                    )
+                    .is_some()
+            );
             assert!(reads.alias("include_bytes", "load").is_some());
             assert!(reads.complete().is_none());
         }
-        let attr = ["invoke", "!", "(", "#", "[", "flag", "]", "r#include_bytes", ";", "\"x\"", ")"];
+        let attr =
+            ["invoke", "!", "(", "#", "[", "flag", "]", "r#include_bytes", ";", "\"x\"", ")"];
         assert!(DeferredReads::new().body(attr.into_iter()).is_none());
         let mut wrapper = DeferredReads::new();
-        assert!(wrapper.template("wrapper", ["invoke", "!", "(", "@", "r#env", ";", "\"KEY\"", ")"].into_iter()).is_some());
+        assert!(
+            wrapper
+                .template(
+                    "wrapper",
+                    ["invoke", "!", "(", "@", "r#env", ";", "\"KEY\"", ")"].into_iter()
+                )
+                .is_some()
+        );
         assert!(wrapper.body(["wrapper", "!", "(", ")"].into_iter()).is_some());
         assert!(wrapper.complete().is_none());
 
-        let nested = ["outer", "!", "(", "r#include_str", "!", "(", "\"data.txt\"", ")", ";", "\"env\"", ")"];
+        let nested = [
+            "outer",
+            "!",
+            "(",
+            "r#include_str",
+            "!",
+            "(",
+            "\"data.txt\"",
+            ")",
+            ";",
+            "\"env\"",
+            ")",
+        ];
         assert!(DeferredReads::new().body(nested.into_iter()).is_none());
         let direct = ["r#include_str", "!", "(", "\"data.txt\"", ")"];
         let mut reads = DeferredReads::new();
         assert!(reads.body(direct.into_iter()).is_some());
         assert!(reads.complete().is_some());
-        assert!(matches!(&*macro_inputs(direct.into_iter()).ok_or("expected complete macro inputs")?,
-            [MacroInput::Include(path)] if path.as_str() == "data.txt"));
+        assert!(
+            matches!(&*macro_inputs(direct.into_iter()).ok_or("expected complete macro inputs")?,
+            [MacroInput::Include(path)] if path.as_str() == "data.txt")
+        );
         Ok(())
     }
 
@@ -1052,7 +1245,8 @@ mod tests {
         assert!(reads.body(alias.into_iter()).is_some());
         assert!(reads.alias("include_str", "load").is_some());
         assert!(reads.complete().is_none());
-        let doc = ["m", "!", "(", "#", "[", "doc", "=", "include_str", "!", "(", "\"x\"", ")", "]", ")"];
+        let doc =
+            ["m", "!", "(", "#", "[", "doc", "=", "include_str", "!", "(", "\"x\"", ")", "]", ")"];
         assert!(DeferredReads::new().body(doc.into_iter()).is_none());
         assert!(matches!(&*macro_inputs(doc.into_iter()).ok_or("expected complete macro inputs")?,
             [MacroInput::Include(path)] if path.as_str() == "x"));
@@ -1068,20 +1262,44 @@ mod tests {
     #[test]
     fn unary_negation_does_not_start_macro_arguments() {
         let tokens = [
-            "let", "include_str", "=", "false", ";",
-            "let", "result", "=", "!", "(", "include_str", "&&", "true", ")", ";",
-            "return", "!", "(", "include_str", "&&", "true", ")", ";",
+            "let",
+            "include_str",
+            "=",
+            "false",
+            ";",
+            "let",
+            "result",
+            "=",
+            "!",
+            "(",
+            "include_str",
+            "&&",
+            "true",
+            ")",
+            ";",
+            "return",
+            "!",
+            "(",
+            "include_str",
+            "&&",
+            "true",
+            ")",
+            ";",
         ];
         let mut reads = DeferredReads::new();
         assert!(reads.body(tokens.into_iter()).is_some());
-        assert!(reads.body(["macro_rules", "!", "foo", "{", "include_str", "}"].into_iter()).is_some());
+        assert!(
+            reads.body(["macro_rules", "!", "foo", "{", "include_str", "}"].into_iter()).is_some()
+        );
         assert!(reads.complete().is_some());
     }
 
     #[test]
-    fn forwarded_environment_names_require_an_inventory_and_keep_alias_edges() -> Result<(), &'static str> {
+    fn forwarded_environment_names_require_an_inventory_and_keep_alias_edges()
+    -> Result<(), &'static str> {
         let mut inputs = CrateInputs::new(ContentId([1; 32]), &[]).ok_or("invalid crate inputs")?;
-        let proof = inputs.environment_inventory([("NAME", "value")].into_iter(), ["UNKNOWN"].into_iter());
+        let proof =
+            inputs.environment_inventory([("NAME", "value")].into_iter(), ["UNKNOWN"].into_iter());
         for name in ["env", "option_env"] {
             let tokens = ["require_capability", "!", "(", name, ",", "need_env", ",", "Env", ")"];
             assert!(DeferredReads::new().body(tokens.into_iter()).is_none());
@@ -1095,15 +1313,20 @@ mod tests {
         }
         for name in ["include", "include_str", "include_bytes"] {
             let tokens = ["forward", "!", "(", name, ",", "\"file\"", ")"];
-            assert!(DeferredReads::new().body_with_environment(tokens.into_iter(), proof).is_none());
+            assert!(
+                DeferredReads::new().body_with_environment(tokens.into_iter(), proof).is_none()
+            );
         }
         Ok(())
     }
 
     #[test]
     fn refused_absent_and_known_environment_values_hash_differently() -> Result<(), &'static str> {
-        let digest = |known: Option<(&str, &str)>, unknown: Option<&str>| -> Result<ContentId, &'static str> {
-            let mut inputs = CrateInputs::new(ContentId([1; 32]), &[]).ok_or("invalid crate inputs")?;
+        let digest = |known: Option<(&str, &str)>,
+                      unknown: Option<&str>|
+         -> Result<ContentId, &'static str> {
+            let mut inputs =
+                CrateInputs::new(ContentId([1; 32]), &[]).ok_or("invalid crate inputs")?;
             inputs.digested_file("lib.rs", ContentId([2; 32]));
             inputs.environment_inventory(known.into_iter(), unknown.into_iter());
             inputs.finish().ok_or("incomplete digest")
@@ -1120,23 +1343,64 @@ mod tests {
     }
 
     #[test]
-    fn template_tokens_and_generated_items_keep_source_reads_distinct() -> Result<(), &'static str> {
+    fn template_tokens_and_generated_items_keep_source_reads_distinct() -> Result<(), &'static str>
+    {
         let doc = ["#", "!", "[", "doc", "=", "include_str", "!", "(", "\"readme\"", ")", "]"];
         assert!(macro_inputs(doc.into_iter()).ok_or("expected complete macro inputs")?.is_empty());
         assert!(macro_inputs(doc[..doc.len() - 1].iter().copied()).is_none());
         let attributes = [
-            "#", "[", "doc", "=", "concat", "!", "(", "stringify", "!", "[", "]", ",",
-            "env", "!", "(", "\"DOC\"", ")", ")", "]",
-            "#", "[", "env", "!", "(", "\"FEATURE\"", ")", "]",
+            "#",
+            "[",
+            "doc",
+            "=",
+            "concat",
+            "!",
+            "(",
+            "stringify",
+            "!",
+            "[",
+            "]",
+            ",",
+            "env",
+            "!",
+            "(",
+            "\"DOC\"",
+            ")",
+            ")",
+            "]",
+            "#",
+            "[",
+            "env",
+            "!",
+            "(",
+            "\"FEATURE\"",
+            ")",
+            "]",
         ];
         let reads = macro_inputs(attributes.into_iter()).ok_or("expected complete macro inputs")?;
         assert!(matches!(&*reads, [MacroInput::Env(name)] if name.as_str() == "FEATURE"));
-        assert!(macro_inputs(["\"include!\""].into_iter()).ok_or("expected complete macro inputs")?.is_empty());
+        assert!(
+            macro_inputs(["\"include!\""].into_iter())
+                .ok_or("expected complete macro inputs")?
+                .is_empty()
+        );
         let template = ["r#include_bytes", "!", "(", "$", "path", ")"];
         assert!(macro_inputs(template.into_iter()).is_none());
         let generated = [
-            "r#include", "!", "{", "\"generated.rs\"", ",", "}",
-            "env", "!", "(", "\"OUT_DIR\"", ",", "\"missing output\"", ",", ")",
+            "r#include",
+            "!",
+            "{",
+            "\"generated.rs\"",
+            ",",
+            "}",
+            "env",
+            "!",
+            "(",
+            "\"OUT_DIR\"",
+            ",",
+            "\"missing output\"",
+            ",",
+            ")",
         ];
         let reads = macro_inputs(generated.into_iter()).ok_or("expected complete macro inputs")?;
         let [MacroInput::Source(path), MacroInput::Env(name)] = &*reads else {
@@ -1148,14 +1412,16 @@ mod tests {
     }
 
     #[test]
-    fn source_closure_is_order_independent_and_refuses_partial_inputs() -> Result<(), &'static str> {
+    fn source_closure_is_order_independent_and_refuses_partial_inputs() -> Result<(), &'static str>
+    {
         let home = ContentId([1; 32]);
         let dep = ContentId([2; 32]);
         let root = |rows: &mut [(ContentId, ContentId)]| {
             closure(ItemKey(1), "fn root() { dep::f() }", home, rows)
         };
         let unit = |key, text: &str| {
-            let mut inputs = CrateInputs::new(key, &[("target_arch", Some("aarch64"))]).ok_or("invalid crate inputs")?;
+            let mut inputs = CrateInputs::new(key, &[("target_arch", Some("aarch64"))])
+                .ok_or("invalid crate inputs")?;
             inputs.digested_file("src/lib.rs", ContentId::of("test file", text.as_bytes()));
             inputs.finish().map(|digest| (key, digest)).ok_or("incomplete unit")
         };
@@ -1163,7 +1429,10 @@ mod tests {
         let b = unit(dep, "pub fn f() {}")?;
         let before = root(&mut [a, b]).ok_or("incomplete closure")?;
         assert_eq!(root(&mut [b, a]), Some(before));
-        assert_ne!(root(&mut [a, unit(dep, "pub fn f() { g() }")?]).ok_or("incomplete closure")?, before);
+        assert_ne!(
+            root(&mut [a, unit(dep, "pub fn f() { g() }")?]).ok_or("incomplete closure")?,
+            before
+        );
         assert_eq!(root(&mut [b]), None);
         assert_eq!(root(&mut [a, b, b]), None);
         assert_eq!(root(&mut [a, (dep, ContentId([0; 32]))]), None);

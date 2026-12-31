@@ -44,7 +44,6 @@
 //! `f32`, a `bool` and an integer narrower than `c_int` passed to `...` (E0617), so a variable
 //! argument narrower than 32 bits is refused by name as a broken invariant of the input.
 
-
 use blaze_lir::op::Values;
 use blaze_lir::{Op, Scalar, Ty};
 
@@ -57,8 +56,7 @@ use crate::enc::{SP, Size, X9};
 /// `c_variadic`) needs its `VaListImpl` laid out per platform (Apple: one pointer into the
 /// stacked slots; Linux: AAPCS64's register save areas and five-field `va_list`), which no
 /// rung builds yet. Calling a variadic function is built; defining one is refused by this name.
-pub(crate) const VARIADIC_DEFINITION: &str =
-    "a C-variadic definition (`...` in the function's own signature: its `va_list` and register save area are not built)";
+pub(crate) const VARIADIC_DEFINITION: &str = "a C-variadic definition (`...` in the function's own signature: its `va_list` and register save area are not built)";
 
 /// The most stacked variable arguments one call takes: the area must fit one `sub`'s 12-bit
 /// immediate as a multiple of 16 (4080 bytes).
@@ -91,8 +89,12 @@ pub(crate) enum VarRefusal {
 impl VarRefusal {
     pub(crate) const fn why(self) -> &'static str {
         match self {
-            VarRefusal::Unpromoted => "a variable argument narrower than 32 bits or an `f32` (C's default promotions; the checker refuses it unpromoted, E0617)",
-            VarRefusal::NotScalar => "a variable argument that is not an integer, a pointer or an `f64`",
+            VarRefusal::Unpromoted => {
+                "a variable argument narrower than 32 bits or an `f32` (C's default promotions; the checker refuses it unpromoted, E0617)"
+            }
+            VarRefusal::NotScalar => {
+                "a variable argument that is not an integer, a pointer or an `f64`"
+            }
             VarRefusal::Wide => "a 128-bit variable argument (`__int128` passed to `...`)",
             VarRefusal::TooMany => "more than 510 stacked variable arguments (one `sub` immediate)",
         }
@@ -108,7 +110,12 @@ fn var_class(ty: Ty) -> Result<Scalar, VarRefusal> {
         s @ (Scalar::I32 | Scalar::I64 | Scalar::Ptr | Scalar::F64) => Ok(s),
         Scalar::I1 | Scalar::I8 | Scalar::I16 | Scalar::F32 => Err(VarRefusal::Unpromoted),
         Scalar::I128 => Err(VarRefusal::Wide),
-        Scalar::None | Scalar::F16 | Scalar::F128 | Scalar::Tex2d | Scalar::Sampler | Scalar::Tlas => Err(VarRefusal::NotScalar),
+        Scalar::None
+        | Scalar::F16
+        | Scalar::F128
+        | Scalar::Tex2d
+        | Scalar::Sampler
+        | Scalar::Tlas => Err(VarRefusal::NotScalar),
     }
 }
 
@@ -152,7 +159,12 @@ fn mixed_call_area_rounds_once_after_the_last_slot() {
 /// The place of the next variable argument, of type `ty`, on `os`: `regs` is the register walk
 /// after the named arguments (advanced on Linux), `slots` the slots taken so far (advanced when
 /// this one is stacked). A pure function of its inputs: the emitter and the tests share it.
-pub(crate) fn place_of(os: Os, regs: &mut Regs, slots: &mut u32, ty: Ty) -> Result<VarLoc, VarRefusal> {
+pub(crate) fn place_of(
+    os: Os,
+    regs: &mut Regs,
+    slots: &mut u32,
+    ty: Ty,
+) -> Result<VarLoc, VarRefusal> {
     var_class(ty)?;
     if os == Os::Linux {
         match regs.next(ty) {
@@ -196,24 +208,36 @@ impl Pass<'_, '_> {
         // (`Regs` is `Copy`: each walk starts from the named arguments' end.)
         let (mut walk, mut slots) = (regs, 0u32);
         for value in extra.iter() {
-            place_of(os, &mut walk, &mut slots, view.ty(value)).map_err(|why| unsupported(inst, op, why.why()))?;
+            place_of(os, &mut walk, &mut slots, view.ty(value))
+                .map_err(|why| unsupported(inst, op, why.why()))?;
         }
         if slots != 0 && matches!(op, Op::Invoke | Op::InvokeIndirect) {
-            return Err(unsupported(inst, op, "an `invoke` with variable arguments on the stack (a \"C\" callee is called with `call`)"));
+            return Err(unsupported(
+                inst,
+                op,
+                "an `invoke` with variable arguments on the stack (a \"C\" callee is called with `call`)",
+            ));
         }
         let base = slots_base(named_end);
         let area = call_area(named_end, slots);
-        if area >= super::stack::MOST_AREA || self.cells_end + u64::from(area) >= super::FRAME_LIMIT {
-            return Err(EmitError::TooLarge { what: "a call's stacked arguments (1 MiB, and every cell below 16 MiB while they are open)" });
+        if area >= super::stack::MOST_AREA || self.cells_end + u64::from(area) >= super::FRAME_LIMIT
+        {
+            return Err(EmitError::TooLarge {
+                what: "a call's stacked arguments (1 MiB, and every cell below 16 MiB while they are open)",
+            });
         }
         // The registers, while every cell is still at its own offset.
         let (mut walk, mut slots) = (regs, 0u32);
         for value in extra.iter() {
             let ty = view.ty(value);
-            match place_of(os, &mut walk, &mut slots, ty).map_err(|why| unsupported(inst, op, why.why()))? {
+            match place_of(os, &mut walk, &mut slots, ty)
+                .map_err(|why| unsupported(inst, op, why.why()))?
+            {
                 VarLoc::Reg(Loc::X(gpr)) => self.ld(gpr, value),
                 VarLoc::Reg(Loc::V(v, w)) => self.v_out(v, value, w),
-                VarLoc::Reg(Loc::Pair(_)) => return Err(unsupported(inst, op, VarRefusal::Wide.why())),
+                VarLoc::Reg(Loc::Pair(_)) => {
+                    return Err(unsupported(inst, op, VarRefusal::Wide.why()));
+                }
                 VarLoc::Slot(_) => {}
             }
         }
@@ -225,8 +249,8 @@ impl Pass<'_, '_> {
         self.store_stacked(named, area);
         let (mut walk, mut slots) = (regs, 0u32);
         for value in extra.iter() {
-            if let VarLoc::Slot(offset) =
-                place_of(os, &mut walk, &mut slots, view.ty(value)).map_err(|why| unsupported(inst, op, why.why()))?
+            if let VarLoc::Slot(offset) = place_of(os, &mut walk, &mut slots, view.ty(value))
+                .map_err(|why| unsupported(inst, op, why.why()))?
             {
                 // The cell's offset moved up by the open area. The cell holds the value
                 // zero-extended to 64 bits (lib.rs, "Values"); the callee's `va_arg` of an `int`

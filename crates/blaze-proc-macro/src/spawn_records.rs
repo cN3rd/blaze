@@ -6,7 +6,9 @@
 //! key already holding other bytes is refused naming the key (rule 21): two answers under one
 //! key mean the key misses an input, and the fix is the key.
 
-use blaze_build_script::spawn::{Executor, Files, Seen, SpawnAnswer, SpawnRefused, SpawnRequest, Status};
+use blaze_build_script::spawn::{
+    Executor, Files, Seen, SpawnAnswer, SpawnRefused, SpawnRequest, Status,
+};
 
 use crate::record::{DirStore, MAX_RECORD, SEAL_LEN};
 
@@ -30,7 +32,9 @@ pub(crate) fn answer_fits(answer: &SpawnAnswer) -> bool {
     for row in answer.seen.iter() {
         size = size.saturating_add(5).saturating_add(row.path().len());
         match row {
-            Seen::Read { digest, .. } | Seen::List { digest, .. } => size = size.saturating_add(digest.0.len()),
+            Seen::Read { digest, .. } | Seen::List { digest, .. } => {
+                size = size.saturating_add(digest.0.len())
+            }
             Seen::Miss { .. } => {}
         }
     }
@@ -48,23 +52,31 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         self.inner.name()
     }
 
-    fn answer(&self, request: &SpawnRequest, files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> {
+    fn answer(
+        &self,
+        request: &SpawnRequest,
+        files: &dyn Files,
+    ) -> Result<SpawnAnswer, SpawnRefused> {
         let key = request.key();
         let program = request.program.name.as_str();
-        let refused = |what: String| {
-            SpawnRefused::Refused {
-                program: String::from(program),
-                what: String::from(&what),
-            }
+        let refused = |what: String| SpawnRefused::Refused {
+            program: String::from(program),
+            what: String::from(&what),
         };
         let lookup = || {
-            let bytes = self.records.get_spawn(&key)
-                .map_err(|error| refused(format!("the spawn record {}: {error}", const_hex::display(&key.0))))?;
+            let bytes = self.records.get_spawn(&key).map_err(|error| {
+                refused(format!("the spawn record {}: {error}", const_hex::display(&key.0)))
+            })?;
             match bytes {
                 None => Ok(None),
-                Some(bytes) => SpawnAnswer::decode(&bytes)
-                    .map(|answer| Some(answer))
-                    .map_err(|why| refused(format!("the spawn record {} is not an answer: {why:?}", const_hex::display(&key.0)))),
+                Some(bytes) => {
+                    SpawnAnswer::decode(&bytes).map(|answer| Some(answer)).map_err(|why| {
+                        refused(format!(
+                            "the spawn record {} is not an answer: {why:?}",
+                            const_hex::display(&key.0)
+                        ))
+                    })
+                }
             }
         };
         if let Some(answer) = lookup()? {
@@ -72,27 +84,40 @@ impl<E: Executor> Executor for Recorded<'_, E> {
         }
         // The winner may have published while we waited. Keep the lock through
         // publication and retain ownership of either result until unlock succeeds.
-        let (result, unlocked) = self.records.with_spawn_lock(&key, || {
-            if let Some(answer) = lookup()? {
-                return Ok(answer);
-            }
-            let answer = self.inner.answer(request, files)?;
-            if !answer_fits(&answer) {
-                return Err(refused(format!("spawn answer {} exceeds record limit", const_hex::display(&key.0))));
-            }
-            let mut encoded = Vec::new();
-            answer.encode(&mut encoded);
-            self.records.put_spawn(&key, encoded.as_slice())
-                .map_err(|error| refused(format!("the spawn record {}: {error}", const_hex::display(&key.0))))?;
-            Ok(answer)
-        }).map_err(|error| refused(format!("locking spawn {}: {error}", const_hex::display(&key.0))))?;
+        let (result, unlocked) = self
+            .records
+            .with_spawn_lock(&key, || {
+                if let Some(answer) = lookup()? {
+                    return Ok(answer);
+                }
+                let answer = self.inner.answer(request, files)?;
+                if !answer_fits(&answer) {
+                    return Err(refused(format!(
+                        "spawn answer {} exceeds record limit",
+                        const_hex::display(&key.0)
+                    )));
+                }
+                let mut encoded = Vec::new();
+                answer.encode(&mut encoded);
+                self.records.put_spawn(&key, encoded.as_slice()).map_err(|error| {
+                    refused(format!("the spawn record {}: {error}", const_hex::display(&key.0)))
+                })?;
+                Ok(answer)
+            })
+            .map_err(|error| {
+                refused(format!("locking spawn {}: {error}", const_hex::display(&key.0)))
+            })?;
         match (result, unlocked) {
             (Ok(answer), Ok(())) => Ok(answer),
             (Err(error), Ok(())) => Err(error),
-            (Ok(_answer), Err(unlock)) => Err(refused(format!("unlocking spawn {}: {unlock}", const_hex::display(&key.0)))),
-            (Err(error), Err(unlock)) => {
-                Err(refused(format!("{}; unlocking spawn {} also failed: {unlock}", error, const_hex::display(&key.0))))
+            (Ok(_answer), Err(unlock)) => {
+                Err(refused(format!("unlocking spawn {}: {unlock}", const_hex::display(&key.0))))
             }
+            (Err(error), Err(unlock)) => Err(refused(format!(
+                "{}; unlocking spawn {} also failed: {unlock}",
+                error,
+                const_hex::display(&key.0)
+            ))),
         }
     }
 }

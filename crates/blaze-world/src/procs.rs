@@ -7,11 +7,11 @@
 /// The files a macro called in a crate is shown: that crate's own package, whoever it is.
 pub mod files;
 
+use alloc::vec::Vec;
 use core::ops::Bound::{Included, Unbounded};
-use std::{collections::BTreeMap, format, fs, io};
 use std::path::{Path, PathBuf};
 use std::string::{String, ToString};
-use alloc::vec::Vec;
+use std::{collections::BTreeMap, format, fs, io};
 
 #[cfg(feature = "procs-run")]
 use blaze_ids::id::CrateItemKey;
@@ -38,9 +38,14 @@ impl core::fmt::Display for Unidentified {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Unidentified::GitFolderUnknown { package, version } => {
-                write!(f, "{package} {version}: a git macro crate whose folder in its repository no module of the store names")
+                write!(
+                    f,
+                    "{package} {version}: a git macro crate whose folder in its repository no module of the store names"
+                )
             }
-            Unidentified::PathWithoutFolder { package, version } => write!(f, "{package} {version}: a path macro crate whose folder was not given"),
+            Unidentified::PathWithoutFolder { package, version } => {
+                write!(f, "{package} {version}: a path macro crate whose folder was not given")
+            }
             Unidentified::Closure(error) => write!(f, "{error}"),
         }
     }
@@ -95,10 +100,16 @@ impl MacroIdentity {
         unit_graph: &blaze_unit_graph::UnitGraph,
         package: LockId,
         path_files: impl FnMut(LockId) -> Option<D>,
-
     ) -> Result<Self, Unidentified> {
-        let folded = blaze_proc_macro::module::deps_with_unit_features(&self.deps, lock, unit_graph, package, &self.features, path_files)
-            .map_err(Unidentified::Closure)?;
+        let folded = blaze_proc_macro::module::deps_with_unit_features(
+            &self.deps,
+            lock,
+            unit_graph,
+            package,
+            &self.features,
+            path_files,
+        )
+        .map_err(Unidentified::Closure)?;
         self.deps.clear();
         self.deps.push_str(folded.as_str());
         Ok(self)
@@ -153,7 +164,9 @@ pub fn git_folders(modules: &Path) -> Result<BTreeMap<String, String>, ProcsErro
             at,
             error: io::Error::new(io::ErrorKind::InvalidData, why),
         };
-        let (Some(name), Some(version), Some((commit, folder))) = (field("name "), field("version "), git.split_once(' ')) else {
+        let (Some(name), Some(version), Some((commit, folder))) =
+            (field("name "), field("version "), git.split_once(' '))
+        else {
             return Err(invalid("incomplete git module identity"));
         };
         if [name, version, commit].iter().any(|s| s.is_empty() || s.contains(char::is_whitespace))
@@ -167,7 +180,11 @@ pub fn git_folders(modules: &Path) -> Result<BTreeMap<String, String>, ProcsErro
 }
 
 fn record_git_folder(
-    folders: &mut BTreeMap<String, String>, name: &str, version: &str, commit: &str, folder: &str,
+    folders: &mut BTreeMap<String, String>,
+    name: &str,
+    version: &str,
+    commit: &str,
+    folder: &str,
 ) -> Result<(), &'static str> {
     let mut key = format!("{name} {version} ");
     let has_other = has_revision(folders, &key);
@@ -194,7 +211,12 @@ fn has_revision(folders: &BTreeMap<String, String>, prefix: &str) -> bool {
     matches!(folders.range::<str, _>((Included(prefix), Unbounded)).next(), Some((key, _)) if key.starts_with(prefix))
 }
 
-fn git_folder<'a>(folders: &'a BTreeMap<String, String>, name: &str, version: &str, commit: &str) -> Option<&'a String> {
+fn git_folder<'a>(
+    folders: &'a BTreeMap<String, String>,
+    name: &str,
+    version: &str,
+    commit: &str,
+) -> Option<&'a String> {
     let mut key = format!("{name} {version}");
     let package_len = key.len();
     key.push(' ');
@@ -222,31 +244,50 @@ pub fn identify<D: AsRef<str>>(
     unit: &Unit,
     compiler: &str,
     mut path_files: impl FnMut(LockId) -> Result<Option<D>, ProcsError>,
-
 ) -> Result<Result<MacroIdentity, Unidentified>, ProcsError> {
     let (package, version) = (unit.name.as_str(), unit.version.as_str());
     let named = || (package.to_string(), version.to_string());
-    let missing = || Unidentified::Closure(ClosureError::NotLocked { name: package.into(), version: version.into() });
-    let unpinned = || Unidentified::Closure(ClosureError::Unpinned { name: package.into(), version: version.into() });
-    let Some(locked_package) = lock.packages.get(unit.package.index()) else { return Ok(Err(missing())) };
+    let missing = || {
+        Unidentified::Closure(ClosureError::NotLocked {
+            name: package.into(),
+            version: version.into(),
+        })
+    };
+    let unpinned = || {
+        Unidentified::Closure(ClosureError::Unpinned {
+            name: package.into(),
+            version: version.into(),
+        })
+    };
+    let Some(locked_package) = lock.packages.get(unit.package.index()) else {
+        return Ok(Err(missing()));
+    };
     if locked_package.name.as_str() != package || locked_package.version.to_string() != version {
         return Ok(Err(missing()));
     }
     if !unit.for_host || unit.kind != blaze_unit_graph::UnitKind::ProcMacro {
-        return Ok(Err(Unidentified::Closure(ClosureError::ProcMacroRootMissing { name: package.into(), version: version.into() })));
+        return Ok(Err(Unidentified::Closure(ClosureError::ProcMacroRootMissing {
+            name: package.into(),
+            version: version.into(),
+        })));
     }
     let source = match &locked_package.source {
         LockSource::Registry { .. } => OwnedSource::Registry(match &locked_package.checksum {
             Checksum::Sha256(t) => t.as_str().to_string(),
             Checksum::Absent => return Ok(Err(unpinned())),
         }),
-        LockSource::Git { commit, .. } => match git_folder(git_folders, package, version, commit.as_str()) {
-            Some(folder) => OwnedSource::Git { commit: commit.as_str().to_string(), path: folder.as_str().into() },
-            None => {
-                let (package, version) = named();
-                return Ok(Err(Unidentified::GitFolderUnknown { package, version }));
+        LockSource::Git { commit, .. } => {
+            match git_folder(git_folders, package, version, commit.as_str()) {
+                Some(folder) => OwnedSource::Git {
+                    commit: commit.as_str().to_string(),
+                    path: folder.as_str().into(),
+                },
+                None => {
+                    let (package, version) = named();
+                    return Ok(Err(Unidentified::GitFolderUnknown { package, version }));
+                }
             }
-        },
+        }
         LockSource::Path => match path_files(unit.package)? {
             Some(files_sha256) => OwnedSource::Path(files_sha256.as_ref().to_string()),
             None => {
@@ -275,7 +316,11 @@ pub fn identify<D: AsRef<str>>(
         // dependencies into `[[package]].dependencies`; walk only the UnitGraph's compiled
         // normal/build dependency closure so uncompiled dev-deps do not poison the key or fail
         // with `ClosureError::Unpinned`.
-        match locked.closure_of_packages(unit.package, unit_deps.packages.iter().copied(), &mut path_files)? {
+        match locked.closure_of_packages(
+            unit.package,
+            unit_deps.packages.iter().copied(),
+            &mut path_files,
+        )? {
             Ok(s) => s.as_str().into(),
             Err(error) => return Ok(Err(Unidentified::Closure(error))),
         }
@@ -302,14 +347,21 @@ struct UnitDependencies {
 }
 
 impl UnitDependencies {
-    fn check_pins(&self, lock: &Lock, missing: impl Fn() -> Unidentified) -> Result<bool, Unidentified> {
+    fn check_pins(
+        &self,
+        lock: &Lock,
+        missing: impl Fn() -> Unidentified,
+    ) -> Result<bool, Unidentified> {
         let mut has_path = false;
         for dep in self.packages.iter() {
             let Some(p) = lock.packages.get(dep.index()) else { return Err(missing()) };
             has_path |= matches!(p.source, LockSource::Path);
-            if matches!(p.source, LockSource::Registry { .. }) && matches!(p.checksum, Checksum::Absent) {
+            if matches!(p.source, LockSource::Registry { .. })
+                && matches!(p.checksum, Checksum::Absent)
+            {
                 return Err(Unidentified::Closure(ClosureError::Unpinned {
-                    name: p.name.as_str().into(), version: p.version.to_string(),
+                    name: p.name.as_str().into(),
+                    version: p.version.to_string(),
                 }));
             }
         }
@@ -328,9 +380,6 @@ impl<T> Traversal<T> {
         Self { seen: std::vec![false; units], stack: Vec::new() }
     }
 }
-
-
-
 
 /// Every `LockId` transitively depended on by `unit` in `graph` (normal deps and build scripts).
 fn unit_dep_packages(graph: &blaze_unit_graph::UnitGraph, unit: &Unit) -> Option<UnitDependencies> {
@@ -380,8 +429,12 @@ pub enum ProcsError {
 impl core::fmt::Display for ProcsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ProcsError::Store { at, error } => write!(f, "the module store at {}: {error}", at.display()),
-            ProcsError::Files { at, error } => write!(f, "the macro crate's files at {}: {error}", at.display()),
+            ProcsError::Store { at, error } => {
+                write!(f, "the module store at {}: {error}", at.display())
+            }
+            ProcsError::Files { at, error } => {
+                write!(f, "the macro crate's files at {}: {error}", at.display())
+            }
         }
     }
 }
@@ -410,7 +463,6 @@ pub fn register_macro_crates<'u>(
     crates: impl IntoIterator<Item = (usize, &'u Unit)>,
     compiler: &str,
     path_dir: impl Fn(LockId) -> Option<PathBuf>,
-
 ) -> Result<Registered, ProcsError> {
     register_macro_crates_with_probes(procs, modules, lock, graph, crates, compiler, path_dir, None)
 }
@@ -430,7 +482,6 @@ impl PathPins {
         &mut self,
         id: LockId,
         path_dir: impl FnOnce(LockId) -> Option<PathBuf>,
-
     ) -> Result<Option<PathPin>, ProcsError> {
         let Some(slot) = self.slots.as_mut_slice().get_mut(id.index()) else { return Ok(None) };
         if slot.is_none() {
@@ -440,7 +491,10 @@ impl PathPins {
             if digest.len() != 64 || !digest.as_bytes().iter().all(u8::is_ascii_hexdigit) {
                 return Err(ProcsError::Store {
                     at: dir,
-                    error: io::Error::new(io::ErrorKind::InvalidData, "invalid package SHA-256 digest"),
+                    error: io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid package SHA-256 digest",
+                    ),
                 });
             }
             *slot = Some(PathPin::from(&digest).map_err(|error| ProcsError::Store {
@@ -464,7 +518,6 @@ pub fn register_macro_crates_with_probes<'u>(
     compiler: &str,
     path_dir: impl Fn(LockId) -> Option<PathBuf>,
     probes_hex: Option<&str>,
-
 ) -> Result<Registered, ProcsError> {
     let git_folders = git_folders(modules)?;
     let locked = LockedPackages::of(lock);
@@ -490,15 +543,19 @@ pub fn register_macro_crates_with_probes<'u>(
             match needs_probes {
                 Some(false) => Ok(identity),
                 Some(true) => match probes_hex {
-                    Some(hex) if hex.len() == 64 && hex.as_bytes().iter().all(u8::is_ascii_hexdigit) => {
+                    Some(hex)
+                        if hex.len() == 64 && hex.as_bytes().iter().all(u8::is_ascii_hexdigit) =>
+                    {
                         Ok(identity.with_dep_probes(hex))
                     }
                     Some(_) | None => Err(Unidentified::Closure(ClosureError::Unpinned {
-                        name: identity.package, version: identity.version,
+                        name: identity.package,
+                        version: identity.version,
                     })),
                 },
                 None => Err(Unidentified::Closure(ClosureError::ProcMacroRootMissing {
-                    name: identity.package, version: identity.version,
+                    name: identity.package,
+                    version: identity.version,
                 })),
             }
         }) {
@@ -544,7 +601,8 @@ fn needs_dep_probes(graph: &blaze_unit_graph::UnitGraph, root: &Unit) -> Option<
         for dep in current.deps.iter() {
             let index = dep.unit.index();
             let seen = seen.get_mut(index)?;
-            if !*seen && matches!(graph.units.get(index)?.kind, UnitKind::Lib | UnitKind::ProcMacro) {
+            if !*seen && matches!(graph.units.get(index)?.kind, UnitKind::Lib | UnitKind::ProcMacro)
+            {
                 *seen = true;
                 stack.push(index);
             }
@@ -564,9 +622,12 @@ fn needs_dep_probes(graph: &blaze_unit_graph::UnitGraph, root: &Unit) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::{BTreeMap, ClosureError, Lock, LockedPackages, String, Unidentified, git_folder, identify, record_git_folder};
-    use blaze_unit_graph::UnitKind;
+    use super::{
+        BTreeMap, ClosureError, Lock, LockedPackages, String, Unidentified, git_folder, identify,
+        record_git_folder,
+    };
     use crate::tests::{fixture_graph, unit};
+    use blaze_unit_graph::UnitKind;
 
     #[test]
     fn git_folder_alias_survives_revisions_in_the_same_folder() {
@@ -577,7 +638,10 @@ mod tests {
             }
             assert_eq!(folders.get("pm 1").map(String::as_str), Some(folder));
             for commit in ["a", "b"] {
-                assert_eq!(git_folder(&folders, "pm", "1", commit).map(String::as_str), Some(folder));
+                assert_eq!(
+                    git_folder(&folders, "pm", "1", commit).map(String::as_str),
+                    Some(folder)
+                );
             }
             assert_eq!(git_folder(&folders, "pm", "1", "c"), None);
         }
@@ -604,7 +668,8 @@ mod tests {
 
     #[test]
     fn macro_identity_requires_host_and_complete_pinned_closure() {
-        let lock = match Lock::read(br#"version = 4
+        let lock = match Lock::read(
+            br#"version = 4
 
 [[package]]
 name = "pm"
@@ -614,7 +679,8 @@ version = "0.1.0"
 name = "unverified"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-"#) {
+"#,
+        ) {
             Ok(lock) => lock,
             Err(err) => panic!("lock: {err:?}"),
         };
@@ -627,13 +693,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
         ]);
         let locked = LockedPackages::of(&lock);
         let folders = BTreeMap::new();
-        let lookup = |index: usize| {
-            match identify(&lock, &locked, &folders, graph, &graph.units[index], "compiler", |_| Ok(Some("pin"))) {
-                Ok(result) => result,
-                Err(err) => panic!("lookup: {err:?}"),
-            }
+        let lookup = |index: usize| match identify(
+            &lock,
+            &locked,
+            &folders,
+            graph,
+            &graph.units[index],
+            "compiler",
+            |_| Ok(Some("pin")),
+        ) {
+            Ok(result) => result,
+            Err(err) => panic!("lookup: {err:?}"),
         };
-        assert!(matches!(lookup(0), Err(Unidentified::Closure(ClosureError::ProcMacroRootMissing { .. }))));
+        assert!(matches!(
+            lookup(0),
+            Err(Unidentified::Closure(ClosureError::ProcMacroRootMissing { .. }))
+        ));
         assert!(matches!(lookup(1), Err(Unidentified::Closure(ClosureError::Unpinned { .. }))));
         assert!(matches!(lookup(2), Err(Unidentified::Closure(ClosureError::Unpinned { .. }))));
         let identity = match lookup(3) {
@@ -641,11 +716,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             Err(err) => panic!("pinned host macro: {err:?}"),
         };
         let base = identity.deps.clone();
-        let single = fixture_graph([unit(&lock, "pm", UnitKind::ProcMacro, true, edition, &[], None)]);
-        let folded = match identity.with_unit_features(&lock, single, single.units[0].package, |_| Some("pin")) {
-            Ok(folded) => folded,
-            Err(err) => panic!("unique host root: {err:?}"),
-        };
+        let single =
+            fixture_graph([unit(&lock, "pm", UnitKind::ProcMacro, true, edition, &[], None)]);
+        let folded =
+            match identity
+                .with_unit_features(&lock, single, single.units[0].package, |_| Some("pin"))
+            {
+                Ok(folded) => folded,
+                Err(err) => panic!("unique host root: {err:?}"),
+            };
         assert_ne!(base, folded.deps);
         #[cfg(feature = "procs-run")]
         {

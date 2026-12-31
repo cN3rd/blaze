@@ -29,7 +29,10 @@ fn heap() -> std::alloc::Global {
 }
 
 fn scope(name: &str) -> blaze_drive::Name {
-    blaze_drive::Name::new(Kind::CrateScope, blaze_ids::ContentId::of("blaze-cli heads cover test", name.as_bytes()))
+    blaze_drive::Name::new(
+        Kind::CrateScope,
+        blaze_ids::ContentId::of("blaze-cli heads cover test", name.as_bytes()),
+    )
 }
 
 /// Expected: passes; a dependency's names cell becomes its record's `WHOLE`, every other is kept.
@@ -39,23 +42,40 @@ fn a_dependency_names_read_is_kept_at_its_record_whole() {
     members.sort_unstable();
     let fine = Cell([7; 16]);
     let dependency = CellId { of: scope("core"), cell: fine };
-    assert_eq!(coarse(&members, dependency), CellId { of: scope("core"), cell: WHOLE }, "ORACLE: a dependency's names cell was kept at its own grain");
+    assert_eq!(
+        coarse(&members, dependency),
+        CellId { of: scope("core"), cell: WHOLE },
+        "ORACLE: a dependency's names cell was kept at its own grain"
+    );
     // CONTROL: a member's cell, a `WHOLE` and a cell of another kind are kept as they are.
     let member = CellId { of: scope("member a"), cell: fine };
     assert_eq!(coarse(&members, member), member, "CONTROL: a member's names cell was coarsened");
     let whole = CellId { of: scope("core"), cell: WHOLE };
     assert_eq!(coarse(&members, whole), whole);
-    let other = CellId { of: blaze_drive::Name::new(Kind::Signature, blaze_ids::ContentId::of("blaze-cli heads cover test", b"a head")), cell: fine };
+    let other = CellId {
+        of: blaze_drive::Name::new(
+            Kind::Signature,
+            blaze_ids::ContentId::of("blaze-cli heads cover test", b"a head"),
+        ),
+        cell: fine,
+    };
     assert_eq!(coarse(&members, other), other, "a head's cell is no names read: kept");
     // Two cells of one dependency are one read.
     let second = CellId { of: scope("core"), cell: Cell([9; 16]) };
-    assert_eq!(coarse(&members, dependency), coarse(&members, second), "ORACLE: two cells of one dependency kept apart");
+    assert_eq!(
+        coarse(&members, dependency),
+        coarse(&members, second),
+        "ORACLE: two cells of one dependency kept apart"
+    );
 }
 
 // THE RACE.
 
 fn cell() -> Want {
-    Want::Head(blaze_ids::id::ItemKey(blaze_ids::ContentId::of("blaze-cli heads cover race", b"the cell")))
+    Want::Head(blaze_ids::id::ItemKey(blaze_ids::ContentId::of(
+        "blaze-cli heads cover race",
+        b"the cell",
+    )))
 }
 
 /// Two workers, each a look then (on a miss) a put of its cover, interleaved as the tape draws;
@@ -86,7 +106,9 @@ fn race(tape: &Tape, plant: OncePlant) -> Result<(), Broke> {
                 step[w] = if handed[w].is_some() { 2 } else { 1 };
             }
             _ => {
-                let put = table.put_cover(cell(), made[w]).map_err(|e| Broke::Harness(std::format!("the put was refused: {e}")))?;
+                let put = table
+                    .put_cover(cell(), made[w])
+                    .map_err(|e| Broke::Harness(std::format!("the put was refused: {e}")))?;
                 first.get_or_insert(w);
                 handed[w] = Some(put);
                 step[w] = 2;
@@ -105,7 +127,9 @@ fn race(tape: &Tape, plant: OncePlant) -> Result<(), Broke> {
         return oracle(std::string::String::from("the table holds another cover than the first's"));
     }
     if handed.iter().any(|one| *one != Some(made[first])) {
-        return oracle(std::string::String::from("a worker was handed another cover than the table's first"));
+        return oracle(std::string::String::from(
+            "a worker was handed another cover than the table's first",
+        ));
     }
     Ok(())
 }
@@ -125,15 +149,20 @@ fn the_cover_race_oracle_catches_a_second_write_that_wins() {
         let config = Config::cases(2000);
         let run = |tape: &blaze_sim::Tape, plant| race(tape, plant);
         let expected = "another cover than the first's";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, OncePlant::Rule))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, OncePlant::Rule)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, OncePlant::SecondWins) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }
 
@@ -179,14 +208,34 @@ fn a_dependency_head_read_under_two_units_is_one_entry() {
         o.read_most,
         entries(&checked)
     );
-    assert!(o.dependencies > 0, "PRECONDITION: no dependency head was frozen (the fixture core's `FixtureCell`): {o:?}");
-    assert_eq!(o.alone, 0, "PRECONDITION: a member's head did not freeze in its job's source: {o:?}");
-    assert_eq!(o.members + o.dependencies, o.cells, "ORACLE: the table's entries are not each a member's or a dependency's: {o:?}");
+    assert!(
+        o.dependencies > 0,
+        "PRECONDITION: no dependency head was frozen (the fixture core's `FixtureCell`): {o:?}"
+    );
+    assert_eq!(
+        o.alone, 0,
+        "PRECONDITION: a member's head did not freeze in its job's source: {o:?}"
+    );
+    assert_eq!(
+        o.members + o.dependencies,
+        o.cells,
+        "ORACLE: the table's entries are not each a member's or a dependency's: {o:?}"
+    );
     // ONE entry a cell, whichever unit read it first: a second freeze only by a race, counted.
-    assert_eq!(o.frozen, o.cells + o.twice, "ORACLE: a cell was frozen more than once outside a race (a dependency head kept once a reading unit?): {o:?}");
-    assert_eq!(o.covers_unequal, 0, "ORACLE: two covers of one dependency head held other cells: {o:?}");
+    assert_eq!(
+        o.frozen,
+        o.cells + o.twice,
+        "ORACLE: a cell was frozen more than once outside a race (a dependency head kept once a reading unit?): {o:?}"
+    );
+    assert_eq!(
+        o.covers_unequal, 0,
+        "ORACLE: two covers of one dependency head held other cells: {o:?}"
+    );
     // `core` is CLOSED (lane H9, engine_seeds.rs `CrateAt::closed`): with the dependency finder
     // set, its head is read as `core`'s `WHOLE` alone and found or frozen by key, no cover made;
     // without it, by its cover.
-    assert!(o.covers + o.deps_found + o.deps_frozen > 0, "ORACLE: a head read `FixtureCell` and neither a cover nor its key was made: {o:?}");
+    assert!(
+        o.covers + o.deps_found + o.deps_frozen > 0,
+        "ORACLE: a head read `FixtureCell` and neither a cover nor its key was made: {o:?}"
+    );
 }

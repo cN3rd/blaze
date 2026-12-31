@@ -6,7 +6,8 @@ fn parts(path: &str) -> Vec<String> {
 
 #[test]
 fn ignores_test_markers_inside_comments_and_raw_literals() {
-    let text = "/*\n#![cfg(test)]\n*/\nconst S: &str = r#\"\n#[cfg(test)]\nmod hidden;\n\"#;\nmod live;";
+    let text =
+        "/*\n#![cfg(test)]\n*/\nconst S: &str = r#\"\n#[cfg(test)]\nmod hidden;\n\"#;\nmod live;";
     let found = Tests::new("ratchet").of(text);
     assert!(!found.whole);
     assert_eq!(found.mods, vec![("live".to_owned(), false)]);
@@ -80,7 +81,9 @@ exclude = [
 "../crates/blaze/front/blaze-scope",
 ]
 "#;
-    let wildcard_4 = Members::of("[workspace]\nmembers = [\"crates/*/*/*\"]\nexclude = [\"crates/blaze/engine/blaze-hvbox\"]\n");
+    let wildcard_4 = Members::of(
+        "[workspace]\nmembers = [\"crates/*/*/*\"]\nexclude = [\"crates/blaze/engine/blaze-hvbox\"]\n",
+    );
     assert!(wildcard_4.holds("crates/blaze/front/blaze-scope"));
     assert!(wildcard_4.holds("crates/apps/harness/harness"));
     assert!(!wildcard_4.holds("crates/blaze/engine/blaze-hvbox"));
@@ -156,8 +159,12 @@ exclude = ["../crates/apps/harness/vendor"]
 
     // A rewritten source still present in the checkout earns no move credit.
     let mut since = Since::default();
-    since.renamed.push(("crates/flat-one/src/lib.rs".to_owned(), "crates/poc/blaze-cad/src/lib.rs".to_owned()));
-    let moves = moves_since(root, "unused", &since, &FileCounts::<1>::new(), |_| unreachable!()).unwrap();
+    since.renamed.push((
+        "crates/flat-one/src/lib.rs".to_owned(),
+        "crates/poc/blaze-cad/src/lib.rs".to_owned(),
+    ));
+    let moves =
+        moves_since(root, "unused", &since, &FileCounts::<1>::new(), |_| unreachable!()).unwrap();
     assert!(moves.files.is_empty());
 
     let ws = Workspaces::of(w1, Some(w2));
@@ -177,13 +184,23 @@ exclude = ["../crates/apps/harness/vendor"]
     let mut pkg_cache = BTreeMap::new();
     assert_eq!(package_of(root, &parts("crates/flat-one/src/lib.rs"), &mut pkg_cache), "flat-one");
     assert_eq!(package_of(root, &parts("crates/std/blaze-std/src/lib.rs"), &mut pkg_cache), "bstd");
-    assert_eq!(package_of(root, &parts("crates/blaze/front/blaze-scope/src/lib.rs"), &mut pkg_cache), "blaze-scope");
-    assert_eq!(package_of(root, &parts("crates/apps/harness/harness/src/main.rs"), &mut pkg_cache), "harness");
-    assert_eq!(package_of(root, &parts("crates/poc/blaze-cad/src/lib.rs"), &mut pkg_cache), "blaze-cad");
+    assert_eq!(
+        package_of(root, &parts("crates/blaze/front/blaze-scope/src/lib.rs"), &mut pkg_cache),
+        "blaze-scope"
+    );
+    assert_eq!(
+        package_of(root, &parts("crates/apps/harness/harness/src/main.rs"), &mut pkg_cache),
+        "harness"
+    );
+    assert_eq!(
+        package_of(root, &parts("crates/poc/blaze-cad/src/lib.rs"), &mut pkg_cache),
+        "blaze-cad"
+    );
 
     let mut dir_cache = BTreeMap::new();
     assert_eq!(
-        crate_dir_of(root, &parts("crates/blaze/front/blaze-scope/src/lib.rs"), &mut dir_cache).as_deref(),
+        crate_dir_of(root, &parts("crates/blaze/front/blaze-scope/src/lib.rs"), &mut dir_cache)
+            .as_deref(),
         Some("crates/blaze/front/blaze-scope")
     );
     assert_eq!(

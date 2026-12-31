@@ -95,22 +95,49 @@ enum Says {
 /// The bodies, each with what it says and, for `Some(n)`, how many impl heads its check makes
 /// (over buckets of its own, so nothing another body made is counted).
 const BODIES: [(&str, Says, Option<u32>, &str); 3] = [
-    ("bound", Says::Clean, Some(1), "`u8: Tr` reads the `u8` bucket of `Tr`: `impl Tr for u8` only, never `R`'s impl"),
-    ("method", Says::Clean, None, "`x.tr()` with `Odd` in scope: `Odd` declares no `tr`, so its head is never read"),
-    ("named", Says::Diags("NoMethod"), None, "`x.odd()`: `Odd` declares `odd`, so it is checked and reports no impl for `u8`"),
+    (
+        "bound",
+        Says::Clean,
+        Some(1),
+        "`u8: Tr` reads the `u8` bucket of `Tr`: `impl Tr for u8` only, never `R`'s impl",
+    ),
+    (
+        "method",
+        Says::Clean,
+        None,
+        "`x.tr()` with `Odd` in scope: `Odd` declares no `tr`, so its head is never read",
+    ),
+    (
+        "named",
+        Says::Diags("NoMethod"),
+        None,
+        "`x.odd()`: `Odd` declares `odd`, so it is checked and reports no impl for `u8`",
+    ),
 ];
 
 /// The fns whose head must be refused, each with a text its refusal must hold.
-const NO_HEAD: [(&str, &str, &str); 1] = [("r_goal", "const argument of a reference", "`R<\"a\", u8>` in a signature: `&'static str` const arg value tree is refused by name")];
+const NO_HEAD: [(&str, &str, &str); 1] = [(
+    "r_goal",
+    "const argument of a reference",
+    "`R<\"a\", u8>` in a signature: `&'static str` const arg value tree is refused by name",
+)];
 
 #[test]
 fn scope_traits_and_buckets_read_only_what_may_answer() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/cen/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "cen", dir: "/cen/", root: "/cen/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "cen",
+        dir: "/cen/",
+        root: "/cen/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -122,11 +149,16 @@ fn scope_traits_and_buckets_read_only_what_may_answer() {
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let key_of = |name: &str| {
-        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"))
+        names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"))
     };
 
     for (name, holds, proves) in NO_HEAD {
@@ -168,11 +200,20 @@ fn scope_traits_and_buckets_read_only_what_may_answer() {
         let scope = body.scope(&spell);
         // Buckets of this body's own: `lowered` counts the impl heads its questions made.
         let mut buckets = None;
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let said = match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => {
-                let codes: Vec<String> = done.diags.iter().map(|d| format!("{:?}", d.code)).collect();
+                let codes: Vec<String> =
+                    done.diags.iter().map(|d| format!("{:?}", d.code)).collect();
                 format!("diagnostics {codes:?}")
             }
             Err(CheckFail::Diags { diags, .. }) => {
@@ -195,7 +236,9 @@ fn scope_traits_and_buckets_read_only_what_may_answer() {
         }
         let shown = &said[..cut];
         match heads {
-            Some(_) => notes.push(format!("{name}: {shown} (wanted {want:?}); impl heads made: {made}")),
+            Some(_) => {
+                notes.push(format!("{name}: {shown} (wanted {want:?}); impl heads made: {made}"))
+            }
             None => notes.push(format!("{name}: {shown} (wanted {want:?})")),
         }
         if !ok || !counted {
@@ -203,5 +246,9 @@ fn scope_traits_and_buckets_read_only_what_may_answer() {
         }
     }
     assert_eq!(bodies.len(), BODIES.len(), "every body lowered\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "cases that did not say what is stated: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "cases that did not say what is stated: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

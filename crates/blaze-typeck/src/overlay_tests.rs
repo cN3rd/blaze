@@ -25,7 +25,9 @@ enum Op {
 
 /// A node over ids below `len`, or a leaf. `Infer` is a body's own (the base never draws it).
 fn draw_node(tape: &Tape, len: u32, lists: &[List], body: bool) -> PNode {
-    let id = |tape: &Tape| PTy(u32::try_from(tape.below(u64::from(len.max(1)), "child")).expect("bounded draw"));
+    let id = |tape: &Tape| {
+        PTy(u32::try_from(tape.below(u64::from(len.max(1)), "child")).expect("bounded draw"))
+    };
     let list = |tape: &Tape| match lists.len() {
         0 => List::EMPTY,
         n => lists[tape.index(n, "list")],
@@ -45,7 +47,13 @@ fn draw_node(tape: &Tape, len: u32, lists: &[List], body: bool) -> PNode {
 }
 
 /// Interns `n` random nodes and lists into `t`, returning what was interned in order.
-fn grow(tape: &Tape, t: &mut PortableTys<'_>, n: usize, body: bool, ops: &mut Vec<Op>) -> Result<(), CheckError> {
+fn grow(
+    tape: &Tape,
+    t: &mut PortableTys<'_>,
+    n: usize,
+    body: bool,
+    ops: &mut Vec<Op>,
+) -> Result<(), CheckError> {
     let mut lists: Vec<List> = Vec::new();
     for _ in 0..n {
         let len = crate::table_index(t.len())?;
@@ -53,7 +61,9 @@ fn grow(tape: &Tape, t: &mut PortableTys<'_>, n: usize, body: bool, ops: &mut Ve
             let k = 1 + tape.index(3, "list len");
             let mut kids = [PTy(0); 3];
             for kid in kids.iter_mut().take(k) {
-                *kid = PTy(u32::try_from(tape.below(u64::from(len), "list child")).expect("bounded draw"));
+                *kid =
+                    PTy(u32::try_from(tape.below(u64::from(len), "list child"))
+                        .expect("bounded draw"));
             }
             lists.push(t.intern_list(&kids[..k])?);
             ops.push(Op::List(kids, k));
@@ -75,11 +85,21 @@ fn digest(v: PTys<'_>) -> u64 {
 /// Every read of `got` equals `want`'s: lengths, each node, each list entry, the digest.
 fn same(got: PTys<'_>, want: PTys<'_>, what: &str) -> Result<(), Broke> {
     if got.len() != want.len() || got.lists_len() != want.lists_len() {
-        return Err(Broke::Oracle(format!("{what} differs: {} nodes, {} list entries; the copy has {}, {}", got.len(), got.lists_len(), want.len(), want.lists_len())));
+        return Err(Broke::Oracle(format!(
+            "{what} differs: {} nodes, {} list entries; the copy has {}, {}",
+            got.len(),
+            got.lists_len(),
+            want.len(),
+            want.lists_len()
+        )));
     }
     for i in 0..crate::fixture::ordinal(want.len()) {
         if got.get(PTy(i)) != want.get(PTy(i)) {
-            return Err(Broke::Oracle(format!("{what} differs at node {i}: {:?}, the copy {:?}", got.get(PTy(i)), want.get(PTy(i)))));
+            return Err(Broke::Oracle(format!(
+                "{what} differs at node {i}: {:?}, the copy {:?}",
+                got.get(PTy(i)),
+                want.get(PTy(i))
+            )));
         }
     }
     for i in 0..want.lists_len() {
@@ -100,7 +120,11 @@ enum Read {
     Untruncated,
 }
 
-fn kept_view<'s>(own: &'s OwnTys, base: &'s PortableTys<'_>, read: Read) -> Result<PTys<'s>, CheckError> {
+fn kept_view<'s>(
+    own: &'s OwnTys,
+    base: &'s PortableTys<'_>,
+    read: Read,
+) -> Result<PTys<'s>, CheckError> {
     match read {
         Read::Truncated => own.view(base),
         Read::Untruncated => own.view_untruncated(base),
@@ -126,28 +150,45 @@ fn overlay_property(tape: &Tape, read: Read) -> Result<(), Broke> {
         for op in ops.iter() {
             let (a, b) = match *op {
                 Op::Node(n) => (replay.intern(n).map(|t| t.0), fork.intern(n).map(|t| t.0)),
-                Op::List(kids, k) => (replay.intern_list(&kids[..k]).map(|l| l.start), fork.intern_list(&kids[..k]).map(|l| l.start)),
+                Op::List(kids, k) => (
+                    replay.intern_list(&kids[..k]).map(|l| l.start),
+                    fork.intern_list(&kids[..k]).map(|l| l.start),
+                ),
             };
             if a.map_err(harness)? != b.map_err(harness)? {
-                return Err(Broke::Oracle(format!("an intern answered differently over the overlay: {op:?}")));
+                return Err(Broke::Oracle(format!(
+                    "an intern answered differently over the overlay: {op:?}"
+                )));
             }
         }
         same(over.view(), fork.view(), "the overlay")?;
         if crate::u32_to_usize(first.0) != base_len {
-            return Err(Broke::Oracle(format!("the body's first own type is {} where the base has {base_len} nodes", first.0)));
+            return Err(Broke::Oracle(format!(
+                "the body's first own type is {} where the base has {base_len} nodes",
+                first.0
+            )));
         }
         // A body-only id is not the record table's: refused there.
-        if !matches!(base.view().node(first), Err(CheckError::Malformed(Malformed::TypeOrder { .. }))) {
+        if !matches!(
+            base.view().node(first),
+            Err(CheckError::Malformed(Malformed::TypeOrder { .. }))
+        ) {
             return Err(Broke::Oracle("a body's own type was read from the records' table".into()));
         }
         // No overlay of an overlay.
-        if !matches!(PortableTys::over(&over), Err(CheckError::Malformed(Malformed::Overlay { .. }))) {
+        if !matches!(
+            PortableTys::over(&over),
+            Err(CheckError::Malformed(Malformed::Overlay { .. }))
+        ) {
             return Err(Broke::Oracle("an overlay over an overlay was made".into()));
         }
         (over.keep_in().map_err(harness)?, over.len() - base_len)
     };
     if base.len() != base_len {
-        return Err(Broke::Oracle(format!("the records' table grew from {base_len} to {} under a body", base.len())));
+        return Err(Broke::Oracle(format!(
+            "the records' table grew from {base_len} to {} under a body",
+            base.len()
+        )));
     }
     if kept.own_len() != body_ids {
         return Err(Broke::Oracle(format!("kept {} own nodes of {body_ids}", kept.own_len())));
@@ -169,7 +210,13 @@ fn an_overlay_reads_as_the_copy() {
 /// The planted bug: the kept part read over the base at its current length.
 #[test]
 fn the_oracle_catches_a_later_base_id() {
-    crate::tests::control(Config::cases(400), Read::Truncated, Read::Untruncated, "over a grown base differs", overlay_property);
+    crate::tests::control(
+        Config::cases(400),
+        Read::Truncated,
+        Read::Untruncated,
+        "over a grown base differs",
+        overlay_property,
+    );
 }
 
 /// A kept body read over a base shorter than the one it was made over is refused by name.
@@ -184,7 +231,10 @@ fn a_kept_body_over_a_shorter_base_is_refused() {
     };
     let shorter = PortableTys::new();
     let got = kept.view(&shorter).map(|v| v.len());
-    assert!(matches!(got, Err(CheckError::Malformed(Malformed::Overlay { base: 1, have: 0 }))), "{got:?}");
+    assert!(
+        matches!(got, Err(CheckError::Malformed(Malformed::Overlay { base: 1, have: 0 }))),
+        "{got:?}"
+    );
 }
 
 /// Both a small and a large base are borrowed in place, not copied into the overlay.
@@ -201,10 +251,7 @@ fn an_overlay_borrows_its_base() {
         assert_eq!(infer, PTy(base_size));
         over.intern(PNode::Slice(infer)).unwrap();
         over.intern_list(&[infer, PTy(1)]).unwrap();
-        assert!(core::ptr::eq(
-            over.view().get(PTy(3)).unwrap(),
-            base.view().get(PTy(3)).unwrap(),
-        ));
+        assert!(core::ptr::eq(over.view().get(PTy(3)).unwrap(), base.view().get(PTy(3)).unwrap(),));
         assert_eq!(over.keep_in().unwrap().own_len(), 2);
     }
 }

@@ -10,7 +10,6 @@ use std::{
     path::Path,
 };
 
-
 use super::{
     check_format,
     stats::SelftestCase,
@@ -775,7 +774,10 @@ mod tests {
 
     #[test]
     fn closure_unifies_workspace_targets_and_shared_build_dependencies() -> Result<(), String> {
-        let temp = tempfile::Builder::new().prefix("perfladder-graph-").tempdir().map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new()
+            .prefix("perfladder-graph-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
         for (name, dependencies) in [
             ("blaze-ty", "[dependencies]\nshared.workspace = true\nexternal = '1'"),
             ("blaze-effects", "[dependencies]\nshared = { path = '../shared' }"),
@@ -799,7 +801,10 @@ mod tests {
         let graph = DependencyGraph::load(temp.path())?;
         let spec = super::CrateSpec {
             targets: &[
-                super::WorkspaceTarget { workspace_rel: "", packages: &["blaze-ty", "blaze-effects"] },
+                super::WorkspaceTarget {
+                    workspace_rel: "",
+                    packages: &["blaze-ty", "blaze-effects"],
+                },
                 super::WorkspaceTarget { workspace_rel: "apps", packages: &["format-app"] },
             ],
             ..CrateRung::C1.spec()
@@ -855,7 +860,10 @@ mod tests {
     fn lex_original_edited_and_padded_fixtures_offline() -> Result<(), String> {
         use crate::perfladder::stressors::{apply_one_line_edit, materialize_workspace};
 
-        let temp = tempfile::Builder::new().prefix("perfladder-edit-").tempdir().map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new()
+            .prefix("perfladder-edit-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
         for rung in FnRung::ALL {
             assert!(super::valid_fixture(rung), "{rung:?}");
             for padding in [0, 50] {

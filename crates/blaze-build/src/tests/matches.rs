@@ -4,13 +4,13 @@
 
 use super::{
     Arm, BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, FieldPat, IntSuffix, Intrinsic, ItemKey,
-    List, Lit, MAIN, Mutbl, Name, PNode, Pat, PatId, PortableTys, ReprAttrs, SU32, Stmt, TestWorld, Ty, U32, U8,
-    UNIT, USIZE, UintTy, build, build_instance, g_lit, g_world, record, variant_pat,
+    List, Lit, MAIN, Mutbl, Name, PNode, Pat, PatId, PortableTys, ReprAttrs, SU32, Stmt, TestWorld,
+    Ty, U8, U32, UNIT, USIZE, UintTy, build, build_instance, g_lit, g_world, record, variant_pat,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{
-    DROPPED, DROP_IN_PLACE, G_DROP, Subst, test_adts, host_address, host_bounds,
-    host_g_drop, run_native, run_native_with,
+    DROP_IN_PLACE, DROPPED, G_DROP, Subst, host_address, host_bounds, host_g_drop, run_native,
+    run_native_with, test_adts,
 };
 
 const PACKET: ItemKey = ItemKey(43);
@@ -20,12 +20,17 @@ const UNWRAP_PAIR: ItemKey = ItemKey(7);
 
 /// A binding with no annotation: the default binding mode applies.
 fn plain(b: &mut BodyBuf, name: &str) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 fn char_pat(b: &mut BodyBuf, c: char) -> PatId {
     let p = b.pat(Pat::Lit(Lit::Char));
-    { 
+    {
         b.pat_lits.push((p, u128::from(u32::from(c))));
     }
     p
@@ -58,7 +63,7 @@ fn deref(b: &mut BodyBuf, p: PatId) -> ExprId {
 fn arms(b: &mut BodyBuf, list: &[(PatId, Option<ExprId>, ExprId)]) -> List {
     let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture index") };
     for &(pat, guard, body) in list {
-        { 
+        {
             b.arms.push(Arm { pat, guard, body });
         }
     }
@@ -105,7 +110,9 @@ fn tuples_refs_chars_ranges_slices_and_ors_match_in_order() {
     let Ok(u32_ty) = b.types.intern(U32) else { panic!("a type interns") };
     let Ok(u8_ty) = b.types.intern(U8) else { panic!("a type interns") };
     let Ok(slice) = b.types.intern(PNode::Slice(u8_ty)) else { panic!("a type interns") };
-    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else { panic!("a type interns") };
+    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice)) else {
+        panic!("a type interns")
+    };
     let cast = |b: &mut BodyBuf, x: ExprId| b.e(Expr::Cast { operand: x, ty: u32_ty });
     let mut stmts: Vec<Stmt> = Vec::new();
 
@@ -113,7 +120,7 @@ fn tuples_refs_chars_ranges_slices_and_ors_match_in_order() {
     let t = b.bind("t");
     let three = b.int(3, Some(IntSuffix::Uint(UintTy::U32)));
     let q = b.e(Expr::Lit(Lit::Char));
-    { 
+    {
         b.lits.push((q, u128::from(u32::from('q'))));
     }
     let t_init = b.tuple(&[three, q]);
@@ -138,7 +145,8 @@ fn tuples_refs_chars_ranges_slices_and_ors_match_in_order() {
     let body3 = b.bin(BinOp::Mul, n3e, hundred);
     let p4 = b.pat(Pat::Wild);
     let (b1, b2, b4) = (b.int(10, None), b.int(20, None), b.int(7, None));
-    let list = arms(&mut b, &[(p1, None, b1), (p2, Some(g2), b2), (p3, None, body3), (p4, None, b4)]);
+    let list =
+        arms(&mut b, &[(p1, None, b1), (p2, Some(g2), b2), (p3, None, body3), (p4, None, b4)]);
     let te = b.local(t);
     let rt = b.e(Expr::Ref { mutbl: Mutbl::Not, operand: te });
     let ma = b.e(Expr::Match { scrutinee: rt, arms: list });
@@ -185,7 +193,8 @@ fn tuples_refs_chars_ranges_slices_and_ors_match_in_order() {
     let rest_e = b.local(rest);
     let body4 = b.e(Expr::Match { scrutinee: rest_e, arms: inner });
     let (c1, c2, c3) = (b.int(1, None), b.int(2, None), b.int(3, None));
-    let list = arms(&mut b, &[(q1, None, c1), (q2, None, c2), (q3, Some(g3), c3), (q4, None, body4)]);
+    let list =
+        arms(&mut b, &[(q1, None, c1), (q2, None, c2), (q3, Some(g3), c3), (q4, None, body4)]);
     let s_e = b.local(s);
     let mc = b.e(Expr::Match { scrutinee: s_e, arms: list });
     let c = b.bind("c");
@@ -229,7 +238,7 @@ fn tuples_refs_chars_ranges_slices_and_ors_match_in_order() {
 
 fn f64_expr(b: &mut BodyBuf, x: f64) -> ExprId {
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F64))));
-    { 
+    {
         b.lits.push((e, u128::from(x.to_bits())));
     }
     e
@@ -238,7 +247,7 @@ fn f64_expr(b: &mut BodyBuf, x: f64) -> ExprId {
 /// A float literal pattern of `bits` (tests.rs `float_pat` reads `pat_lits`).
 fn f64_pat(b: &mut BodyBuf, bits: u64) -> PatId {
     let p = b.pat(Pat::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F64))));
-    { 
+    {
         b.pat_lits.push((p, u128::from(bits)));
     }
     p
@@ -246,7 +255,7 @@ fn f64_pat(b: &mut BodyBuf, bits: u64) -> PatId {
 
 fn str_pat(b: &mut BodyBuf, text: &'static str) -> PatId {
     let p = b.pat(Pat::Lit(Lit::Str));
-    { 
+    {
         b.pat_strs.push((p, text));
     }
     p
@@ -254,7 +263,7 @@ fn str_pat(b: &mut BodyBuf, text: &'static str) -> PatId {
 
 fn str_expr(b: &mut BodyBuf, text: &'static str) -> ExprId {
     let e = b.e(Expr::Lit(Lit::Str));
-    { 
+    {
         b.strs.push((e, text));
     }
     e
@@ -301,7 +310,7 @@ fn binding_ors_consts_floats_and_strings_match_by_value() {
     let mut b = BodyBuf::new();
     let Ok(u32_ty) = b.types.intern(U32) else { panic!("a type interns") };
     let mut stmts: Vec<Stmt> = Vec::new();
-    let let_u32 =|b: &mut BodyBuf, stmts: &mut Vec<Stmt>, name: &str, init: ExprId| -> PatId {
+    let let_u32 = |b: &mut BodyBuf, stmts: &mut Vec<Stmt>, name: &str, init: ExprId| -> PatId {
         let p = b.bind(name);
         stmts.push(Stmt::Let { pat: p, ty: Some(u32_ty), init: Some(init), else_: None });
         p
@@ -327,7 +336,7 @@ fn binding_ors_consts_floats_and_strings_match_by_value() {
     let a = let_u32(&mut b, &mut stmts, "a", ma);
 
     // match 6u32 { K => 10, _ => 20 } and match 5u32 { K => 1, _ => 2 }
-    let const_match =|b: &mut BodyBuf, x: u128, hit: u128, miss: u128| -> ExprId {
+    let const_match = |b: &mut BodyBuf, x: u128, hit: u128, miss: u128| -> ExprId {
         let s = b.int(x, SU32);
         let kp = b.path("K");
         let kpat = b.pat(Pat::Path(kp));
@@ -351,7 +360,8 @@ fn binding_ors_consts_floats_and_strings_match_by_value() {
     let z_init = b.e(Expr::Unary { op: blaze_typeck::UnOp::Neg, operand: zero });
     stmts.push(Stmt::Let { pat: z, ty: None, init: Some(z_init), else_: None });
     // match n { <NaN> => 1, 0.0 => 2, _ => 3 }
-    let (pn, p0, wn) = (f64_pat(&mut b, f64::NAN.to_bits()), f64_pat(&mut b, 0.0f64.to_bits()), b.pat(Pat::Wild));
+    let (pn, p0, wn) =
+        (f64_pat(&mut b, f64::NAN.to_bits()), f64_pat(&mut b, 0.0f64.to_bits()), b.pat(Pat::Wild));
     let (r1, r2, r3) = (b.int(1, None), b.int(2, None), b.int(3, None));
     let list = arms(&mut b, &[(pn, None, r1), (p0, None, r2), (wn, None, r3)]);
     let n_e = b.local(n);
@@ -369,7 +379,8 @@ fn binding_ors_consts_floats_and_strings_match_by_value() {
     let s = b.bind("s");
     let s_init = str_expr(&mut b, "ab");
     stmts.push(Stmt::Let { pat: s, ty: None, init: Some(s_init), else_: None });
-    let (q1, q2, q3, q4) = (str_pat(&mut b, "ac"), str_pat(&mut b, "abc"), str_pat(&mut b, "ab"), b.pat(Pat::Wild));
+    let (q1, q2, q3, q4) =
+        (str_pat(&mut b, "ac"), str_pat(&mut b, "abc"), str_pat(&mut b, "ab"), b.pat(Pat::Wild));
     let (r1, r2, r3, r4) = (b.int(1, None), b.int(2, None), b.int(3, None), b.int(4, None));
     let list = arms(&mut b, &[(q1, None, r1), (q2, None, r2), (q3, None, r3), (q4, None, r4)]);
     let s_e = b.local(s);
@@ -379,7 +390,8 @@ fn binding_ors_consts_floats_and_strings_match_by_value() {
     let s2 = b.bind("s2");
     let s2_init = str_expr(&mut b, "0123456789");
     stmts.push(Stmt::Let { pat: s2, ty: None, init: Some(s2_init), else_: None });
-    let (q1, q2, q3) = (str_pat(&mut b, "0123456788"), str_pat(&mut b, "0123456789"), b.pat(Pat::Wild));
+    let (q1, q2, q3) =
+        (str_pat(&mut b, "0123456788"), str_pat(&mut b, "0123456789"), b.pat(Pat::Wild));
     let (r1, r2, r3) = (b.int(1, None), b.int(2, None), b.int(3, None));
     let list = arms(&mut b, &[(q1, None, r1), (q2, None, r2), (q3, None, r3)]);
     let s2_e = b.local(s2);
@@ -443,8 +455,12 @@ fn a_match_by_tests_moves_a_part_out_and_drops_the_rest_once() {
     let mut w = TestWorld::new();
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
-    let cases: [(bool, u128, &[i32]); 4] =
-        [(false, 1, &[9, 1, 2, 3]), (false, 0, &[9, 7, 1, 2, 3]), (true, 1, &[2, 3, 9, 1]), (true, 0, &[1, 2, 3, 9, 7])];
+    let cases: [(bool, u128, &[i32]); 4] = [
+        (false, 1, &[9, 1, 2, 3]),
+        (false, 0, &[9, 7, 1, 2, 3]),
+        (true, 1, &[2, 3, 9, 1]),
+        (true, 0, &[1, 2, 3, 9, 7]),
+    ];
     for (temp, sel, want) in cases {
         let mut b = BodyBuf::new();
         let mut stmts: Vec<Stmt> = Vec::new();
@@ -475,7 +491,8 @@ fn a_match_by_tests_moves_a_part_out_and_drops_the_rest_once() {
         stmts.push(Stmt::Let { pat: k, ty: None, init: Some(k_init), else_: None });
         let root = b.block(&stmts, None);
         let mut ground = PortableTys::new();
-        let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("temp={temp} sel={sel}: {e}"));
+        let main = build_instance(&w, &b, MAIN, root, &[], &mut ground)
+            .unwrap_or_else(|e| panic!("temp={temp} sel={sel}: {e}"));
         #[cfg(target_arch = "aarch64")]
         {
             let mut gb = BodyBuf::new();
@@ -490,10 +507,14 @@ fn a_match_by_tests_moves_a_part_out_and_drops_the_rest_once() {
             let Ok(ty) = ground.intern(g) else { panic!("intern") };
             let Ok(args) = ground.intern_list(&[ty]) else { panic!("intern") };
             let mut subst = Subst { args: &[ty], ground: &mut ground };
-            let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
-                .unwrap_or_else(|e| panic!("{e}"));
+            let glue =
+                crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(&w, &gb))
+                    .unwrap_or_else(|e| panic!("{e}"));
             DROPPED.with(|d| d.borrow_mut().clear());
-            run_native_with(&[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop))], &[(DROP_IN_PLACE, Some(args), &glue), (MAIN, None, &main)]);
+            run_native_with(
+                &[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop))],
+                &[(DROP_IN_PLACE, Some(args), &glue), (MAIN, None, &main)],
+            );
             let seen = DROPPED.with(|d| d.borrow().clone());
             assert_eq!(seen.as_slice(), want, "temp={temp} sel={sel}");
         }
@@ -536,21 +557,20 @@ fn a_match_by_tests_moves_a_part_out_and_drops_the_rest_once() {
 /// Expected: `5_311_913` and zero `Op::Load` of `Ty::PTR` in `unwrap_pair`.
 #[test]
 fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
-
     let mut w = TestWorld::new();
     w.func(1, "main", &[], USIZE);
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { 
+    {
         w.intrinsics.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let u8_w = w.ty(U8);
     w.strukt(41, "Wrapper", &[("inner", PNode::Slice(u8_w))]);
-    { 
+    {
         w.reprs.push((WRAPPER, ReprAttrs { transparent: true, ..ReprAttrs::RUST }));
     }
     w.strukt(42, "Outer", &[("inner", PNode::Adt(WRAPPER, List::EMPTY))]);
-    { 
+    {
         w.reprs.push((OUTER, ReprAttrs { transparent: true, ..ReprAttrs::RUST }));
     }
     let ref_wrapper_w = w.ref_(Mutbl::Not, PNode::Adt(WRAPPER, List::EMPTY));
@@ -562,7 +582,7 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     let mut ub = BodyBuf::new();
     let pa = ub.bind("a");
     let pb = ub.bind("b");
-    { 
+    {
         ub.params.push(pa);
         ub.params.push(pb);
     }
@@ -571,14 +591,14 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     let scr = ub.tuple(&[a_e, b_e]);
     let x_pat = plain(&mut ub, "x");
     let Ok(f0) = u32::try_from(ub.field_pats.len()) else { panic!("fixture index") };
-    { 
+    {
         ub.field_pats.push(FieldPat { name: Name::of("inner"), pat: x_pat });
     }
     let wp0 = ub.path("Wrapper");
     let wpat0 = ub.pat(Pat::Struct { path: wp0, fields: List { start: f0, len: 1 }, rest: false });
     let y_pat = plain(&mut ub, "y");
     let Ok(f1) = u32::try_from(ub.field_pats.len()) else { panic!("fixture index") };
-    { 
+    {
         ub.field_pats.push(FieldPat { name: Name::of("inner"), pat: y_pat });
     }
     let wp1 = ub.path("Wrapper");
@@ -591,8 +611,10 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     let umatch = ub.e(Expr::Match { scrutinee: scr, arms: uarms });
     let uroot = ub.block(&[], Some(umatch));
     let mut g = PortableTys::new();
-    let unwrap_pair = build_instance(&w, &ub, UNWRAP_PAIR, uroot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
-    blaze_lir::verify(unwrap_pair.func.view()).unwrap_or_else(|e| panic!("unwrap_pair does not verify: {e}"));
+    let unwrap_pair =
+        build_instance(&w, &ub, UNWRAP_PAIR, uroot, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
+    blaze_lir::verify(unwrap_pair.func.view())
+        .unwrap_or_else(|e| panic!("unwrap_pair does not verify: {e}"));
     let view = unwrap_pair.func.view();
     let text = blaze_lir::print(view);
     for i in 0..view.ops.len() {
@@ -614,14 +636,24 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     let Ok(u8_ty) = b.types.intern(U8) else { panic!("a type interns") };
     let Ok(usize_ty) = b.types.intern(USIZE) else { panic!("a type interns") };
     let Ok(slice_u8) = b.types.intern(PNode::Slice(u8_ty)) else { panic!("a type interns") };
-    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice_u8)) else { panic!("a type interns") };
+    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice_u8)) else {
+        panic!("a type interns")
+    };
     let Ok(p_u8) = b.types.intern(PNode::Ptr(Mutbl::Not, u8_ty)) else { panic!("a type interns") };
     let Ok(raw_pair_l) = b.types.intern_list(&[p_u8, usize_ty]) else { panic!("a list interns") };
     let Ok(raw_pair) = b.types.intern(PNode::Tuple(raw_pair_l)) else { panic!("a type interns") };
-    let Ok(wrapper_ty) = b.types.intern(PNode::Adt(WRAPPER, List::EMPTY)) else { panic!("a type interns") };
-    let Ok(ref_wrapper) = b.types.intern(PNode::Ref(Mutbl::Not, wrapper_ty)) else { panic!("a type interns") };
-    let Ok(outer_ty) = b.types.intern(PNode::Adt(OUTER, List::EMPTY)) else { panic!("a type interns") };
-    let Ok(ref_outer) = b.types.intern(PNode::Ref(Mutbl::Not, outer_ty)) else { panic!("a type interns") };
+    let Ok(wrapper_ty) = b.types.intern(PNode::Adt(WRAPPER, List::EMPTY)) else {
+        panic!("a type interns")
+    };
+    let Ok(ref_wrapper) = b.types.intern(PNode::Ref(Mutbl::Not, wrapper_ty)) else {
+        panic!("a type interns")
+    };
+    let Ok(outer_ty) = b.types.intern(PNode::Adt(OUTER, List::EMPTY)) else {
+        panic!("a type interns")
+    };
+    let Ok(ref_outer) = b.types.intern(PNode::Ref(Mutbl::Not, outer_ty)) else {
+        panic!("a type interns")
+    };
     let su8 = Some(IntSuffix::Uint(UintTy::U8));
     let sus = Some(IntSuffix::Uint(UintTy::Usize));
 
@@ -668,14 +700,14 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     let oa_init = b.call("transmute", &[sa_e2]);
     let inner_pat = plain(&mut b, "inner");
     let Ok(fo) = u32::try_from(b.field_pats.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_pats.push(FieldPat { name: Name::of("inner"), pat: inner_pat });
     }
     let op = b.path("Outer");
     let opat = b.pat(Pat::Struct { path: op, fields: List { start: fo, len: 1 }, rest: false });
     let s_pat = plain(&mut b, "s");
     let Ok(fw) = u32::try_from(b.field_pats.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_pats.push(FieldPat { name: Name::of("inner"), pat: s_pat });
     }
     let wp = b.path("Wrapper");
@@ -740,7 +772,10 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
     #[cfg(target_arch = "aarch64")]
     {
         let host = [(ItemKey(5), host_address::<extern "C" fn(_, _) -> _>(host_bounds))];
-        assert_eq!(run_native_with(&host, &[(UNWRAP_PAIR, None, &unwrap_pair), (MAIN, None, &built)]), 5_311_913);
+        assert_eq!(
+            run_native_with(&host, &[(UNWRAP_PAIR, None, &unwrap_pair), (MAIN, None, &built)]),
+            5_311_913
+        );
     }
     let _ = (built, unwrap_pair);
 }
@@ -755,17 +790,16 @@ fn matching_transparent_dst_wrapper_keeps_wide_pointer_without_double_deref() {
 /// Expected: `424_254_234_424_425`.
 #[test]
 fn matching_unsized_tail_struct_and_tuple_projects_prefix_and_tail() {
-
     let mut w = TestWorld::new();
     w.func(1, "main", &[], USIZE);
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
-    { 
+    {
         w.intrinsics.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let u8_w = w.ty(U8);
     w.strukt(43, "Packet", &[("tag", U32), ("tail", PNode::Slice(u8_w))]);
-    { 
+    {
         w.reprs.push((PACKET, ReprAttrs { c: true, ..ReprAttrs::RUST }));
     }
 
@@ -777,11 +811,17 @@ fn matching_unsized_tail_struct_and_tuple_projects_prefix_and_tail() {
     let Ok(slice_u8) = b.types.intern(PNode::Slice(u8_ty)) else { panic!("a type interns") };
     let Ok(raw_pair_l) = b.types.intern_list(&[p_u8, usize_ty]) else { panic!("a list interns") };
     let Ok(raw_pair) = b.types.intern(PNode::Tuple(raw_pair_l)) else { panic!("a type interns") };
-    let Ok(packet_ty) = b.types.intern(PNode::Adt(PACKET, List::EMPTY)) else { panic!("a type interns") };
-    let Ok(ref_packet) = b.types.intern(PNode::Ref(Mutbl::Not, packet_ty)) else { panic!("a type interns") };
+    let Ok(packet_ty) = b.types.intern(PNode::Adt(PACKET, List::EMPTY)) else {
+        panic!("a type interns")
+    };
+    let Ok(ref_packet) = b.types.intern(PNode::Ref(Mutbl::Not, packet_ty)) else {
+        panic!("a type interns")
+    };
     let Ok(dst_tup_l) = b.types.intern_list(&[u32_ty, slice_u8]) else { panic!("a list interns") };
     let Ok(dst_tup) = b.types.intern(PNode::Tuple(dst_tup_l)) else { panic!("a type interns") };
-    let Ok(ref_dst_tup) = b.types.intern(PNode::Ref(Mutbl::Not, dst_tup)) else { panic!("a type interns") };
+    let Ok(ref_dst_tup) = b.types.intern(PNode::Ref(Mutbl::Not, dst_tup)) else {
+        panic!("a type interns")
+    };
     let su32 = Some(IntSuffix::Uint(UintTy::U32));
     let sus = Some(IntSuffix::Uint(UintTy::Usize));
 
@@ -806,7 +846,7 @@ fn matching_unsized_tail_struct_and_tuple_projects_prefix_and_tail() {
     let tag1 = plain(&mut b, "tag");
     let tail1 = plain(&mut b, "tail");
     let Ok(f1) = u32::try_from(b.field_pats.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_pats.push(FieldPat { name: Name::of("tag"), pat: tag1 });
         b.field_pats.push(FieldPat { name: Name::of("tail"), pat: tail1 });
     }
@@ -836,7 +876,10 @@ fn matching_unsized_tail_struct_and_tuple_projects_prefix_and_tail() {
     let a_sum = b.bin(BinOp::Add, a0, a1);
     let a_sum = b.bin(BinOp::Add, a_sum, a2);
     let a_sum = b.bin(BinOp::Add, a_sum, tb3_us);
-    let body1 = b.block(&[Stmt::Let { pat: t_loc, ty: Some(raw_pair), init: Some(t_init), else_: None }], Some(a_sum));
+    let body1 = b.block(
+        &[Stmt::Let { pat: t_loc, ty: Some(raw_pair), init: Some(t_init), else_: None }],
+        Some(a_sum),
+    );
     let arms1 = arms(&mut b, &[(pat1, None, body1)]);
     let p_e1 = b.local(p);
     let m1 = b.e(Expr::Match { scrutinee: p_e1, arms: arms1 });
@@ -851,7 +894,7 @@ fn matching_unsized_tail_struct_and_tuple_projects_prefix_and_tail() {
         ty: None,
     });
     let Ok(f2) = u32::try_from(b.field_pats.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_pats.push(FieldPat { name: Name::of("tag"), pat: tag2 });
         b.field_pats.push(FieldPat { name: Name::of("tail"), pat: tail2 });
     }
@@ -882,7 +925,7 @@ fn matching_unsized_tail_struct_and_tuple_projects_prefix_and_tail() {
     let ltag = plain(&mut b, "ltag");
     let ltail = plain(&mut b, "ltail");
     let Ok(f3) = u32::try_from(b.field_pats.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_pats.push(FieldPat { name: Name::of("tag"), pat: ltag });
         b.field_pats.push(FieldPat { name: Name::of("tail"), pat: ltail });
     }

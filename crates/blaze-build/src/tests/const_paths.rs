@@ -9,8 +9,8 @@
 //! `io::Error::from_raw_os_error` reaches one).
 
 use super::{
-    BinOp, BodyBuf, Expr, MAIN, Name, PNode, PortableTys, TestWorld, U32,
-    build, build_instance, fixture_ok, function_constant, one,
+    BinOp, BodyBuf, Expr, MAIN, Name, PNode, PortableTys, TestWorld, U32, build, build_instance,
+    fixture_ok, function_constant, one,
 };
 
 /// `fn main<const N: u32>() -> u32 { N + 1 }` at `N = 41` returns 42 and at `N = 6` returns 7:
@@ -24,7 +24,7 @@ fn a_const_parameter_is_the_instances_argument() {
     let mut w = TestWorld::new();
     w.generic_func(1, "main", 1, &[], U32);
     let u32_ = w.ty(U32);
-    { 
+    {
         w.const_params.push((0, u32_));
         w.param_names.push((Name::of("N"), 0));
     }
@@ -36,8 +36,10 @@ fn a_const_parameter_is_the_instances_argument() {
     for (arg, want) in [(41u128, 42u128), (6, 7)] {
         let mut ground = PortableTys::new();
         let ty = fixture_ok(ground.intern(U32), "a type interns");
-        let value = fixture_ok(ground.intern(PNode::ConstValue { ty, bits: arg }), "a value interns");
-        let built = build_instance(&w, &b, MAIN, root, &[value], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+        let value =
+            fixture_ok(ground.intern(PNode::ConstValue { ty, bits: arg }), "a value interns");
+        let built = build_instance(&w, &b, MAIN, root, &[value], &mut ground)
+            .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(one(&built, &[]), want, "`N + 1` at N = {arg}");
     }
 }

@@ -187,7 +187,9 @@ fn interpolated(text: &str, options: SkipOptions, limit: usize) -> Literal {
                         return incomplete(Error::DepthLimit);
                     }
                     top += 1;
-                    let Some(next) = frames.get_mut(top) else { return incomplete(Error::DepthLimit) };
+                    let Some(next) = frames.get_mut(top) else {
+                        return incomplete(Error::DepthLimit);
+                    };
                     *next = Frame::Text;
                     at += 2;
                 }
@@ -200,7 +202,9 @@ fn interpolated(text: &str, options: SkipOptions, limit: usize) -> Literal {
                         }
                     }
                     let Some(rest) = text.get(at..) else { return incomplete(Error::NoProgress) };
-                    if u32::try_from(rest.len()).is_err() { return incomplete(Error::NoProgress); }
+                    if u32::try_from(rest.len()).is_err() {
+                        return incomplete(Error::NoProgress);
+                    }
                     let Some(next) = tokenize(rest, FrontmatterAllowed::No).next() else {
                         return incomplete(Error::NoProgress);
                     };

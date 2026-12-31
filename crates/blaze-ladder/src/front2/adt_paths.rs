@@ -29,7 +29,15 @@ use super::types::{Heads, Why, with_defaults};
 /// defaults of the parameters left out put in, each given to `out` in order: `Ok(true)` when
 /// given, `Ok(false)` when the segment is to stay as written (see the module's doc for which).
 /// `Why::Need` while the ADT's head is not made: the body is converted again once it is.
-pub(super) fn adt_segment_defaults<H: Heads>(heads: &H, adt: LibKey, own: &[PTy], tys: &mut PortableTys<'_>, shown: &str, r: Range, out: &mut dyn FnMut(PTy)) -> Result<bool, Why> {
+pub(super) fn adt_segment_defaults<H: Heads>(
+    heads: &H,
+    adt: LibKey,
+    own: &[PTy],
+    tys: &mut PortableTys<'_>,
+    shown: &str,
+    r: Range,
+    out: &mut dyn FnMut(PTy),
+) -> Result<bool, Why> {
     if own.is_empty() {
         return Ok(false);
     }
@@ -37,7 +45,8 @@ pub(super) fn adt_segment_defaults<H: Heads>(heads: &H, adt: LibKey, own: &[PTy]
     if own.len() >= (g as usize) {
         return Ok(false);
     }
-    let every_default = (own.len()..(g as usize)).all(|i| defaults.get(i).copied().flatten().is_some());
+    let every_default =
+        (own.len()..(g as usize)).all(|i| defaults.get(i).copied().flatten().is_some());
     if !every_default {
         return Ok(false);
     }

@@ -17,9 +17,8 @@ use crate::{Handler, Perform, Request};
 static NEXT_RING_ID: AtomicU32 = AtomicU32::new(1);
 
 fn next_ring_id(counter: &AtomicU32) -> Result<u32, LeaseError> {
-    let Ok(id) = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
-        cur.checked_add(1)
-    }) else {
+    let Ok(id) = counter.try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| cur.checked_add(1))
+    else {
         return Err(LeaseError::RingIdExhausted);
     };
     Ok(id)
@@ -85,14 +84,14 @@ impl LeasedBuf {
     }
 
     /// Wraps this lease in a linear [`ReturnBuf`] request to hand it back to its ring.
-    
+
     #[inline]
     pub fn into_return(self) -> ReturnBuf {
         ReturnBuf { lease: self }
     }
 
     /// Discharge a completed return or a terminal rejection.
-    
+
     #[inline]
     fn finish_return(self) {}
 
@@ -120,7 +119,6 @@ impl ReturnBuf {
         Self { lease }
     }
 
-    
     #[inline]
     pub fn into_lease(self) -> LeasedBuf {
         self.lease
@@ -208,10 +206,7 @@ impl<const WORDS: usize> BufferRing<WORDS> {
     }
 
     /// Creates a new provided-buffer ring with `count` available Rx slots (`count <= WORDS * 64`).
-    pub fn with_words(
-        group: RingGroupId,
-        count: u16,
-    ) -> Result<Self, LeaseError> {
+    pub fn with_words(group: RingGroupId, count: u16) -> Result<Self, LeaseError> {
         let max = Self::max_capacity();
         if usize::from(count) > max {
             return Err(LeaseError::CapacityExceeded { requested: count, max });
@@ -311,7 +306,7 @@ impl<const WORDS: usize> BufferRing<WORDS> {
 
     /// Return to a known owner. Errors consume the request too. Use
     /// [`Self::try_release`] when dispatching between rings sharing a brand.
-    
+
     #[inline]
     pub fn release(&mut self, req: ReturnBuf) -> Result<(), LeaseError> {
         let result = self.release_slot(&req.lease);
@@ -321,7 +316,7 @@ impl<const WORDS: usize> BufferRing<WORDS> {
 
     /// Preserve a rejected return so the caller can still drain its owner.
     /// Neither the slot nor the outstanding count changes on error.
-    
+
     pub fn try_release(&mut self, req: ReturnBuf) -> Result<(), (ReturnBuf, LeaseError)> {
         if let Err(error) = self.release_slot(&req.lease) {
             return Err((req, error));
@@ -365,7 +360,7 @@ impl<const WORDS: usize> BufferRing<WORDS> {
 impl<const WORDS: usize> Handler<ReturnBuf> for BufferRing<WORDS> {
     type Error = LeaseError;
 
-    fn discard(&mut self,  request: ReturnBuf) -> Result<(), Self::Error> {
+    fn discard(&mut self, request: ReturnBuf) -> Result<(), Self::Error> {
         // Unlike perform, discard has no answer channel for a rejected return.
         self.release(request)
     }

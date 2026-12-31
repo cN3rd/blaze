@@ -29,9 +29,9 @@ use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
-use std::vec::Vec as CapVec;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
+use std::vec::Vec as CapVec;
 
 const MAIN: &str = "extern crate alloc;
 use alloc::boxed::Box;
@@ -188,7 +188,10 @@ const CLEAN: &[(&str, &str)] = &[
     ("from_self", "`E: From<E>` by `const impl<T> From<T> for T`"),
     ("result_tries", "`Result<(), E>: Try` as a bound"),
     ("local_two", "`*t` by a local `Deref` impl with two type parameters"),
-    ("local_bounded", "`*b` by a local `Deref` impl like `Box`'s: `T: ?Sized, A: Alloc2` and a default"),
+    (
+        "local_bounded",
+        "`*b` by a local `Deref` impl like `Box`'s: `T: ?Sized, A: Alloc2` and a default",
+    ),
     ("vec_len", "`Vec::len`: an inherent method by value"),
     ("vec_iter", "`[u8]::iter` on `Vec<u8>` through `Deref<Target = [u8]>`"),
     ("arc_slice", "`[u8]::first` on `&Arc<[u8]>`: two dereference steps"),
@@ -205,8 +208,14 @@ const CLEAN: &[(&str, &str)] = &[
     ("mut_through", "`[u8]::sort` on `&mut Vec<u8>`: `DerefMut` for a `&mut self` method"),
     ("coerce_arg_two", "`&Arc<Vec<u8>>` coerced to `&[u8]`: two deref steps in a coercion"),
     ("takes", "`<[u8]>::len`"),
-    ("range_inclusive_contains", "`a..=b` is `RangeInclusive::new(a, b)`: a lang fn of an inherent impl"),
-    ("range_inclusive_for", "`for` over `0..=3u8`: `RangeInclusive::new`, then `IntoIterator::into_iter`"),
+    (
+        "range_inclusive_contains",
+        "`a..=b` is `RangeInclusive::new(a, b)`: a lang fn of an inherent impl",
+    ),
+    (
+        "range_inclusive_for",
+        "`for` over `0..=3u8`: `RangeInclusive::new`, then `IntoIterator::into_iter`",
+    ),
     ("box_dyn_method", "`Box<dyn CloneBoxed>` calling `clone_box`"),
     ("box_nodrop_dyn_next", "`Box<NoDrop<dyn IterTrait<'a, T>>>` calling `Iterator::next`"),
     ("box_nodrop_dyn_clone", "`Box<NoDrop<dyn IterTrait<'a, T>>>` calling `IterTrait::clone_box`"),
@@ -215,7 +224,10 @@ const CLEAN: &[(&str, &str)] = &[
     ("box_nodrop_cloneboxed", "`Box<NoDrop<dyn CloneBoxed>>` calling `CloneBoxed::clone_box`"),
     ("box_sub_assoc_next", "`Box<dyn SubAssoc<'a, T>>` calling `SupAssoc::sup_next`"),
     ("box_sub_assoc_m", "`Box<dyn SubAssoc<'a, T>>` calling `SubAssoc::sub_m`"),
-    ("box_transitive_super_proj_clone", "`Box<dyn CloneTransport2>` calling `clone_box` with transitive supertrait projections"),
+    (
+        "box_transitive_super_proj_clone",
+        "`Box<dyn CloneTransport2>` calling `clone_box` with transitive supertrait projections",
+    ),
     ("main", "the entry"),
 ];
 
@@ -235,34 +247,50 @@ const REFUSED: &[(&str, &str)] = &[
 fn deref_and_try_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/chks/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "chks", dir: "/chks/", root: "/chks/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "chks",
+        dir: "/chks/",
+        root: "/chks/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
     let mut consts = Consts::new();
     let mut failed = CapVec::new();
     let mut report = CapVec::new();
-    let cases = CLEAN.iter().map(|&(n, p)| (n, p, None)).chain(REFUSED.iter().map(|&(n, w)| (n, "must be refused", Some(w))));
+    let cases = CLEAN
+        .iter()
+        .map(|&(n, p)| (n, p, None))
+        .chain(REFUSED.iter().map(|&(n, w)| (n, "must be refused", Some(w))));
     for (name, proves, want) in cases {
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(lib(name))) {
-            { 
+            {
                 report.push(format!("{name}: no head: {e:?}"));
                 failed.push(name);
             }
@@ -271,7 +299,7 @@ fn deref_and_try_through_front2() {
         let body = match lower_fn(&names, prepared, &mut front.keys, &mut store, lib(name)) {
             Ok(b) => b,
             Err(e) => {
-                { 
+                {
                     report.push(format!("{name}: does not lower: {e}"));
                     failed.push(name);
                 }
@@ -281,15 +309,31 @@ fn deref_and_try_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let error = match (check_body(&mut records, &body, &scope), want) {
             (Ok(_), None) => None,
-            (Err(CheckFail::Diags { diags, .. }), Some(w)) if format!("{diags:?}").starts_with(&format!("[({w},")) => None,
-            (Ok(_), Some(w)) => Some(format!("{name}: checked clean, but must be refused with {w}")),
-            (Err(CheckFail::Diags { diags, .. }), _) => Some(format!("{name}: diagnostics {diags:?} ({proves})")),
+            (Err(CheckFail::Diags { diags, .. }), Some(w))
+                if format!("{diags:?}").starts_with(&format!("[({w},")) =>
+            {
+                None
+            }
+            (Ok(_), Some(w)) => {
+                Some(format!("{name}: checked clean, but must be refused with {w}"))
+            }
+            (Err(CheckFail::Diags { diags, .. }), _) => {
+                Some(format!("{name}: diagnostics {diags:?} ({proves})"))
+            }
             (Err(other), _) => Some(format!("{name}: {other:?} ({proves})")),
         };
-        { 
+        {
             if let Some(message) = error {
                 report.push(message);
                 failed.push(name);
@@ -303,6 +347,14 @@ fn deref_and_try_through_front2() {
     for line in &report {
         println!("{line}");
     }
-    let why: Vec<String> = report.iter().filter(|l| !l.ends_with(": clean")).map(|l| l.chars().take(260).collect()).collect();
-    assert!(failed.is_empty(), "bodies that did not check as they must: {failed:?}\n{}", why.join("\n"));
+    let why: Vec<String> = report
+        .iter()
+        .filter(|l| !l.ends_with(": clean"))
+        .map(|l| l.chars().take(260).collect())
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "bodies that did not check as they must: {failed:?}\n{}",
+        why.join("\n")
+    );
 }

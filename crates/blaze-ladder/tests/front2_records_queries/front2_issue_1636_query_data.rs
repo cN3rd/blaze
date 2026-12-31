@@ -454,7 +454,10 @@ unsafe impl<T: ReleaseStateQueryData> ReleaseStateQueryData for Option<T> {
     );
     s.push_str("    fn shrink_fetch<'wlong: 'wshort, 'wshort>(fetch: Self::Fetch<'wlong>) -> Self::Fetch<'wshort> {\n        BigFetch {\n");
     for i in 1..=n {
-        s.push_str(&format!("            f{i}: <{} as WorldQuery>::shrink_fetch(fetch.f{i}),\n", field_ty(i)));
+        s.push_str(&format!(
+            "            f{i}: <{} as WorldQuery>::shrink_fetch(fetch.f{i}),\n",
+            field_ty(i)
+        ));
     }
     s.push_str("        }\n    }\n\n");
     s.push_str("    unsafe fn init_fetch<'__w>(world: UnsafeWorldCell<'__w>, state: &Self::State, last_run: Tick, this_run: Tick) -> Self::Fetch<'__w> {\n        BigFetch {\n");
@@ -472,7 +475,10 @@ unsafe impl<T: ReleaseStateQueryData> ReleaseStateQueryData for Option<T> {
     );
     s.push_str("    fn shrink<'wlong: 'wshort, 'wshort, '__s>(item: Self::Item<'wlong, '__s>) -> Self::Item<'wshort, '__s> {\n        BigItem {\n");
     for i in 1..=n {
-        s.push_str(&format!("            f{i}: <{} as QueryData>::shrink(item.f{i}),\n", field_ty(i)));
+        s.push_str(&format!(
+            "            f{i}: <{} as QueryData>::shrink(item.f{i}),\n",
+            field_ty(i)
+        ));
     }
     s.push_str("        }\n    }\n\n");
     s.push_str("    unsafe fn fetch<'__w, '__s>(state: &'__s Self::State, fetch: &mut Self::Fetch<'__w>, entity: Entity, table_row: TableRow) -> Option<Self::Item<'__w, '__s>> {\n");
@@ -553,7 +559,10 @@ unsafe impl<T: ReleaseStateQueryData> ReleaseStateQueryData for Option<T> {
     // ReleaseStateQueryData for Big and BigReadOnly
     s.push_str("unsafe impl ReleaseStateQueryData for Big {\n    fn release_state<'__w>(item: Self::Item<'__w, '_>) -> Self::Item<'__w, 'static> {\n        BigItem {\n");
     for i in 1..=n {
-        s.push_str(&format!("            f{i}: <{} as ReleaseStateQueryData>::release_state(item.f{i}),\n", field_ty(i)));
+        s.push_str(&format!(
+            "            f{i}: <{} as ReleaseStateQueryData>::release_state(item.f{i}),\n",
+            field_ty(i)
+        ));
     }
     s.push_str("        }\n    }\n}\n\n");
 
@@ -610,19 +619,26 @@ fn issue_1636_bevy_query_data_10_and_29_fields_typecheck_and_borrow_check() {
             let tup = format!("({})", ps.join(", "));
             let wq_bounds: Vec<String> = (0..arity).map(|i| format!("F{i}: WorldQuery")).collect();
             let qd_bounds: Vec<String> = (0..arity).map(|i| format!("F{i}: QueryData")).collect();
-            let ro_bounds: Vec<String> = (0..arity).map(|i| format!("F{i}: ReadOnlyQueryData")).collect();
+            let ro_bounds: Vec<String> =
+                (0..arity).map(|i| format!("F{i}: ReadOnlyQueryData")).collect();
             let fetches: Vec<String> = (0..arity).map(|i| format!("F{i}::Fetch<'__w>")).collect();
             let states: Vec<String> = (0..arity).map(|i| format!("F{i}::State")).collect();
             let ros: Vec<String> = (0..arity).map(|i| format!("F{i}::ReadOnly")).collect();
-            let items: Vec<String> = (0..arity).map(|i| format!("F{i}::Item<'__w, '__s>")).collect();
-            let shrink_fetches: Vec<String> = (0..arity).map(|i| format!("F{i}::shrink_fetch(fetch.{i})")).collect();
-            let init_fetches: Vec<String> = (0..arity).map(|i| format!("F{i}::init_fetch(world, &state.{i}, last_run, this_run)")).collect();
-            let shrinks: Vec<String> = (0..arity).map(|i| format!("F{i}::shrink(item.{i})")).collect();
+            let items: Vec<String> =
+                (0..arity).map(|i| format!("F{i}::Item<'__w, '__s>")).collect();
+            let shrink_fetches: Vec<String> =
+                (0..arity).map(|i| format!("F{i}::shrink_fetch(fetch.{i})")).collect();
+            let init_fetches: Vec<String> = (0..arity)
+                .map(|i| format!("F{i}::init_fetch(world, &state.{i}, last_run, this_run)"))
+                .collect();
+            let shrinks: Vec<String> =
+                (0..arity).map(|i| format!("F{i}::shrink(item.{i})")).collect();
             let fetches_let: String = (0..arity)
                 .map(|i| format!("        let f{i} = match F{i}::fetch(&state.{i}, &mut fetch.{i}, entity, table_row) {{ Some(v) => v, None => return None }};\n"))
                 .collect();
             let fetches_ret: Vec<String> = (0..arity).map(|i| format!("f{i}")).collect();
-            let chains: String = (0..arity).map(|i| format!(".chain(F{i}::iter_access(&state.{i}))")).collect();
+            let chains: String =
+                (0..arity).map(|i| format!(".chain(F{i}::iter_access(&state.{i}))")).collect();
             source.push_str(&format!(
                 "unsafe impl<{wq}> WorldQuery for {tup} {{\n    type Fetch<'__w> = ({fetches});\n    type State = ({states});\n    fn shrink_fetch<'wlong: 'wshort, 'wshort>(fetch: Self::Fetch<'wlong>) -> Self::Fetch<'wshort> {{ ({sf}) }}\n    unsafe fn init_fetch<'__w>(world: UnsafeWorldCell<'__w>, state: &Self::State, last_run: Tick, this_run: Tick) -> Self::Fetch<'__w> {{ ({inf}) }}\n}}\n",
                 wq = wq_bounds.join(", "),
@@ -640,7 +656,10 @@ fn issue_1636_bevy_query_data_10_and_29_fields_typecheck_and_borrow_check() {
                 fl = fetches_let,
                 fr = fetches_ret.join(", "),
             ));
-            source.push_str(&format!("unsafe impl<{ro}> ReadOnlyQueryData for {tup} {{}}\n", ro = ro_bounds.join(", ")));
+            source.push_str(&format!(
+                "unsafe impl<{ro}> ReadOnlyQueryData for {tup} {{}}\n",
+                ro = ro_bounds.join(", ")
+            ));
         }
         source.push_str(
             r#"
@@ -691,9 +710,14 @@ pub fn touch_tuple<'w, 's>(
         // with zero cycle reruns and bounded solver frames.
         for &(body, _) in &bodies {
             let label = match body {
-                BodyRef::Free(k) => names.item_text(k).and_then(|t| t.name).unwrap_or("?").to_string(),
+                BodyRef::Free(k) => {
+                    names.item_text(k).and_then(|t| t.name).unwrap_or("?").to_string()
+                }
                 BodyRef::Member { container, name, .. } => {
-                    let c = names.item_text(container).map(|t| t.text.lines().next().unwrap_or("?")).unwrap_or("?");
+                    let c = names
+                        .item_text(container)
+                        .map(|t| t.text.lines().next().unwrap_or("?"))
+                        .unwrap_or("?");
                     format!("{c}::{name}")
                 }
             };
@@ -734,19 +758,29 @@ pub fn touch_tuple<'w, 's>(
             let mut checked_members = 0usize;
             for &(body, _) in &bodies {
                 if let BodyRef::Member { container, name, .. } = body {
-                    let head = names.item_text(container).map(|t| t.text.lines().next().unwrap_or("")).unwrap_or("");
+                    let head = names
+                        .item_text(container)
+                        .map(|t| t.text.lines().next().unwrap_or(""))
+                        .unwrap_or("");
                     let is_target = (head == "unsafe impl QueryData for Big {"
                         && matches!(name, "fetch" | "shrink" | "iter_access"))
                         || (head == "unsafe impl WorldQuery for Big {" && name == "init_fetch")
-                        || (head == "unsafe impl ReleaseStateQueryData for Big {" && name == "release_state")
-                        || (head == "unsafe impl<T: QueryData> QueryData for Option<T> {" && matches!(name, "fetch" | "shrink"))
-                        || (head == "unsafe impl<T: Component> WorldQuery for &mut T {" && name == "shrink_fetch")
-                        || (head == "unsafe impl<T: Component> QueryData for &T {" && name == "fetch");
+                        || (head == "unsafe impl ReleaseStateQueryData for Big {"
+                            && name == "release_state")
+                        || (head == "unsafe impl<T: QueryData> QueryData for Option<T> {"
+                            && matches!(name, "fetch" | "shrink"))
+                        || (head == "unsafe impl<T: Component> WorldQuery for &mut T {"
+                            && name == "shrink_fetch")
+                        || (head == "unsafe impl<T: Component> QueryData for &T {"
+                            && name == "fetch");
                     if is_target {
                         checked_members += 1;
                         let (types, borrows) = world.check_borrows(body);
                         assert!(types.is_clean(), "{head}::{name} types: {types:?}");
-                        assert!(borrows.is_clean(), "{head}::{name} borrows must be clean (no false E0515): {borrows:?}");
+                        assert!(
+                            borrows.is_clean(),
+                            "{head}::{name} borrows must be clean (no false E0515): {borrows:?}"
+                        );
                     }
                 }
             }

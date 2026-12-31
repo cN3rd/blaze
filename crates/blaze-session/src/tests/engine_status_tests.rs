@@ -2,10 +2,12 @@
 
 use core::fmt::Write as _;
 
-use crate::engine_status::{Act, Asking, Board, Claim, Heading, Label, Plant, STOP_BOUND, Watch, write_status};
-use blaze_engine::Stage;
+use crate::engine_status::{
+    Act, Asking, Board, Claim, Heading, Label, Plant, STOP_BOUND, Watch, write_status,
+};
 use arrayvec::ArrayString;
 use blaze_core::run_signals::{By, Requests};
+use blaze_engine::Stage;
 
 const SEC: u64 = 1_000_000_000;
 
@@ -15,20 +17,45 @@ fn a_status_asked_mid_run_changes_nothing() {
 
     let fixture = || {
         let io = TestWorld::new();
-        write(&io, "Cargo.toml", "[package]\nname = \"status_test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-        write(&io, "src/lib.rs", "pub fn one() -> u8 { 1 }\npub fn two() -> u8 { one() }\npub fn three() -> u8 { two() }\n");
+        write(
+            &io,
+            "Cargo.toml",
+            "[package]\nname = \"status_test\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
+        write(
+            &io,
+            "src/lib.rs",
+            "pub fn one() -> u8 { 1 }\npub fn two() -> u8 { one() }\npub fn three() -> u8 { two() }\n",
+        );
         io
     };
     let quiet_world = fixture();
     let (_, quiet) = engine_opts(&quiet_world, opts(&quiet_world, 2, true));
     let asked_world = fixture();
     let mut options = opts(&asked_world, 2, true);
-    options.status = Asking { requests: None, every: None, plant: Plant::StatusAfter { stage: Stage::Bodies, done: 1, by: By::User1 } };
+    options.status = Asking {
+        requests: None,
+        every: None,
+        plant: Plant::StatusAfter { stage: Stage::Bodies, done: 1, by: By::User1 },
+    };
     let mut phases = boxed(crate::phases::Phases::new);
     let render_storage = crate::print::RenderStorage::default();
-    let mut shown = crate::print::Shown::new(blaze_report::frame::Caps::LINES, blaze_report::frame::plain::View::Person, "/ws", &render_storage);
+    let mut shown = crate::print::Shown::new(
+        blaze_report::frame::Caps::LINES,
+        blaze_report::frame::plain::View::Person,
+        "/ws",
+        &render_storage,
+    );
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
-    let asked = crate::engine_check::check(asked_world.root(), options, &mut shown, &mut phases, &mut out, &mut err).expect("status request");
+    let asked = crate::engine_check::check(
+        asked_world.root(),
+        options,
+        &mut shown,
+        &mut phases,
+        &mut out,
+        &mut err,
+    )
+    .expect("status request");
     let stderr = std::string::String::from_utf8(err).expect("status is text");
     assert_eq!(stderr.matches("(asked by SIGUSR1)").count(), 1, "{stderr}");
     assert_eq!(asked.status, quiet.status, "status request does not change exit status");
@@ -41,8 +68,19 @@ fn a_status_asked_mid_run_changes_nothing() {
 pub(super) fn counts(text: &str, stage: Stage) -> (u64, u64, u64) {
     let mut head = ArrayString::<32>::new();
     write!(head, "stage {stage:?}").expect("a short name");
-    let row = text.lines().find(|line| line.strip_prefix(head.as_str()).is_some_and(|rest| rest.starts_with(':') || rest.starts_with(" (running):"))).unwrap_or_else(|| panic!("no row of {stage:?} in\n{text}"));
-    let mut numbers = row.split_once("tasks ").expect("its tasks").1.split(' ').filter_map(|word| word.parse::<u64>().ok());
+    let row = text
+        .lines()
+        .find(|line| {
+            line.strip_prefix(head.as_str())
+                .is_some_and(|rest| rest.starts_with(':') || rest.starts_with(" (running):"))
+        })
+        .unwrap_or_else(|| panic!("no row of {stage:?} in\n{text}"));
+    let mut numbers = row
+        .split_once("tasks ")
+        .expect("its tasks")
+        .1
+        .split(' ')
+        .filter_map(|word| word.parse::<u64>().ok());
     let mut next = || numbers.next().unwrap_or_else(|| panic!("three counts in `{row}`"));
     (next(), next(), next())
 }
@@ -60,30 +98,63 @@ fn a_stuck_worker_is_named_by_the_watcher_within_the_bound() {
     let mark = board.phase_began(Stage::Bodies, 3, 0);
     let stuck = board.show(Stage::Bodies, Label::of("x::y"), 4096, 0);
     let mut watch = Watch::new(None);
-    assert_eq!(watch.look(SEC / 2, board.stopping(), board.take_status(), false), Act::Nothing, "nothing asked");
+    assert_eq!(
+        watch.look(SEC / 2, board.stopping(), board.take_status(), false),
+        Act::Nothing,
+        "nothing asked"
+    );
     requests.ask_stop(By::Terminate);
     requests.ask_stop(By::Interrupt);
-    assert_eq!(watch.look(SEC, board.stopping(), board.take_status(), false), Act::Nothing, "the stop asked: the workers' turn");
-    assert_eq!(watch.look(3 * SEC - 1, board.stopping(), board.take_status(), false), Act::Nothing, "within the bound");
-    assert_eq!(watch.look(3 * SEC, board.stopping(), board.take_status(), false), Act::Stopped(By::Terminate), "the bound passed; the first stop kept");
-    assert_eq!(watch.look(4 * SEC, board.stopping(), board.take_status(), false), Act::Nothing, "the stop is written once");
+    assert_eq!(
+        watch.look(SEC, board.stopping(), board.take_status(), false),
+        Act::Nothing,
+        "the stop asked: the workers' turn"
+    );
+    assert_eq!(
+        watch.look(3 * SEC - 1, board.stopping(), board.take_status(), false),
+        Act::Nothing,
+        "within the bound"
+    );
+    assert_eq!(
+        watch.look(3 * SEC, board.stopping(), board.take_status(), false),
+        Act::Stopped(By::Terminate),
+        "the bound passed; the first stop kept"
+    );
+    assert_eq!(
+        watch.look(4 * SEC, board.stopping(), board.take_status(), false),
+        Act::Nothing,
+        "the stop is written once"
+    );
     assert!(board.claim(Claim::Watcher), "the watcher writes it");
     assert!(!board.claim(Claim::Driver), "a late driver writes nothing");
     let mut text = ArrayString::<{ 32 << 10 }>::new();
-    write_status(&board, Heading::Stopped { by: By::Terminate, stuck: true }, 3 * SEC, &mut text).expect("it fits");
+    write_status(&board, Heading::Stopped { by: By::Terminate, stuck: true }, 3 * SEC, &mut text)
+        .expect("it fits");
     let text = text.as_str();
     assert!(text.starts_with("stopped at 3.0 s by SIGTERM in stage Bodies\n"), "{text}");
-    assert!(text.contains("did not stop: `x::y` (running 3.0 s)\n"), "the stuck task named:\n{text}");
+    assert!(
+        text.contains("did not stop: `x::y` (running 3.0 s)\n"),
+        "the stuck task named:\n{text}"
+    );
     assert!(text.contains("stage Bodies (running): tasks 0 done / 1 started / 3 known"), "{text}");
     // CONTROL: the driver claimed the stop before the bound.
     let mut early = Watch::new(None);
     assert_eq!(early.look(SEC, Some(By::Terminate), None, false), Act::Nothing);
-    assert_eq!(early.look(3 * SEC, Some(By::Terminate), None, true), Act::Nothing, "claimed by the driver");
+    assert_eq!(
+        early.look(3 * SEC, Some(By::Terminate), None, true),
+        Act::Nothing,
+        "claimed by the driver"
+    );
     stuck.end(3 * SEC);
     board.phase_ended(mark, 3, 3 * SEC);
     let mut after = ArrayString::<{ 32 << 10 }>::new();
-    write_status(&board, Heading::Stopped { by: By::Terminate, stuck: true }, 3 * SEC, &mut after).expect("it fits");
-    assert!(!after.as_str().contains("did not stop: `"), "CONTROL: the task ended, none named:\n{}", after.as_str());
+    write_status(&board, Heading::Stopped { by: By::Terminate, stuck: true }, 3 * SEC, &mut after)
+        .expect("it fits");
+    assert!(
+        !after.as_str().contains("did not stop: `"),
+        "CONTROL: the task ended, none named:\n{}",
+        after.as_str()
+    );
 }
 
 /// The periodic line is due once an interval, and a status asked is written before a line.
@@ -156,14 +227,25 @@ fn board_separates_build_rs_fetch_proc_macro_and_blaze_in_periodic_output() {
         "expected build.rs external attribution sorted slowest-first:\n{periodic}"
     );
     assert!(periodic.contains(" · fetch: tokio 1 s"), "expected fetch attribution:\n{periodic}");
-    assert!(periodic.contains(" · proc-macro: serde_derive 2 s"), "expected proc-macro attribution:\n{periodic}");
+    assert!(
+        periodic.contains(" · proc-macro: serde_derive 2 s"),
+        "expected proc-macro attribution:\n{periodic}"
+    );
     assert!(periodic.ends_with(" · longest: librocksdb-sys · cc/c++ 42 s\n"), "{periodic}");
 
     // 3. Verify `show_activity` did not alter stage task counters.
     let mut dump = ArrayString::<{ 32 << 10 }>::new();
     write_status(&board, Heading::End, now_ns, &mut dump).expect("dump fits");
-    assert_eq!(counts(dump.as_str(), Stage::Names), (0, 1, 100), "show_activity must not alter Names started count");
-    assert_eq!(counts(dump.as_str(), Stage::Bodies), (0, 1, 400), "show_activity must not alter Bodies started count");
+    assert_eq!(
+        counts(dump.as_str(), Stage::Names),
+        (0, 1, 100),
+        "show_activity must not alter Names started count"
+    );
+    assert_eq!(
+        counts(dump.as_str(), Stage::Bodies),
+        (0, 1, 400),
+        "show_activity must not alter Bodies started count"
+    );
 }
 
 /// `DashboardSnapshot` emitted by `report_live` captures all 20 (18+) active workers without
@@ -221,7 +303,8 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     for (idx, dur_ms) in slow_ms.into_iter().enumerate() {
         let mut label = Label::EMPTY;
         _ = write!(label, "slow_crate::fn_{idx:02}");
-        let start_ns = 2_000_000_000 + u64::try_from(idx).expect("fixture index fits u64") * 10_000_000;
+        let start_ns =
+            2_000_000_000 + u64::try_from(idx).expect("fixture index fits u64") * 10_000_000;
         let run = board.show(Stage::Bodies, label, 0, start_ns);
         run.end(start_ns + dur_ms * 1_000_000);
     }
@@ -231,11 +314,28 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     // Launch 20 simultaneous active workers (2 BuildScript + 1 Fetch + 1 ProcMacro + 16 Blaze).
     let now_ns = 20 * SEC;
     let _active_scripts = [
-        board.show_kind(Stage::Scripts, blaze_cli_core::status::WorkKind::BuildScript, Label::of("openssl-sys"), 0, 16 * SEC),
-        board.show_kind(Stage::Scripts, blaze_cli_core::status::WorkKind::BuildScript, Label::of("librocksdb-sys"), 0, 12 * SEC),
+        board.show_kind(
+            Stage::Scripts,
+            blaze_cli_core::status::WorkKind::BuildScript,
+            Label::of("openssl-sys"),
+            0,
+            16 * SEC,
+        ),
+        board.show_kind(
+            Stage::Scripts,
+            blaze_cli_core::status::WorkKind::BuildScript,
+            Label::of("librocksdb-sys"),
+            0,
+            12 * SEC,
+        ),
     ];
-    let _active_fetch = board.show_activity(blaze_cli_core::status::WorkKind::Fetch, Label::of("tokio"), 17 * SEC);
-    let _active_pm = board.show_activity(blaze_cli_core::status::WorkKind::ProcMacro, Label::of("serde_derive"), 18 * SEC);
+    let _active_fetch =
+        board.show_activity(blaze_cli_core::status::WorkKind::Fetch, Label::of("tokio"), 17 * SEC);
+    let _active_pm = board.show_activity(
+        blaze_cli_core::status::WorkKind::ProcMacro,
+        Label::of("serde_derive"),
+        18 * SEC,
+    );
     let _active_blaze: [crate::engine_status::Running<'_>; 16] = core::array::from_fn(|i| {
         let mut label = Label::EMPTY;
         _ = write!(label, "worker_crate_{i:02}::body_{i:02}");
@@ -252,7 +352,9 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
         fn see(&self, step: blaze_cli_core::status::Step<'_>) {
             match step {
                 blaze_cli_core::status::Step::Workers(w) => *self.workers_step.lock() = Some(w),
-                blaze_cli_core::status::Step::Dashboard(snap) => *self.snapshot.lock() = Some(*snap),
+                blaze_cli_core::status::Step::Dashboard(snap) => {
+                    *self.snapshot.lock() = Some(*snap)
+                }
                 blaze_cli_core::status::Step::Began(_)
                 | blaze_cli_core::status::Step::Placed { .. }
                 | blaze_cli_core::status::Step::Resolving { .. }
@@ -264,8 +366,7 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
                 | blaze_cli_core::status::Step::Activity(_)
                 | blaze_cli_core::status::Step::Target(_)
                 | blaze_cli_core::status::Step::ProgressCap(_)
-                | blaze_cli_core::status::Step::Says
-                => {}
+                | blaze_cli_core::status::Step::Says => {}
             }
         }
         fn paths(&self) -> bool {
@@ -341,6 +442,4 @@ fn dashboard_snapshot_captures_all_workers_seven_phases_and_slowest_items() {
     assert_eq!(snap.core_util.worker_slot_count, 24);
     assert_eq!(snap.core_util.active_count(), 20);
     assert_eq!(snap.core_util.aggregate_pct(), 83);
-
-
 }

@@ -20,8 +20,8 @@
 
 use core::fmt::Write as _;
 
-use std::vec::Vec;
 use blaze_sim::{Broke, Config, Given, Tape, check as sim_check, check_given};
+use std::vec::Vec;
 
 use super::head::{CellFailure, FailPlant, WANT_BYTES, head_task, want_bytes};
 use super::head::{SeededHeads, SeededHeadsOpts};
@@ -66,7 +66,15 @@ pub fn ok(f: Fine) -> u32 {
 const LANG: &[usize] = &[CORE_AT];
 
 /// What each failed cell's kept failure must be: `own`, or `needs <cell>` (either of the names).
-const SHAPE: &[(&str, &[&str])] = &[("C", &["own"]), ("Other", &["own"]), ("B", &["needs C"]), ("A", &["needs B"]), ("D", &["needs C"]), ("Both", &["needs A", "needs Other"]), ("takes", &["needs Both"])];
+const SHAPE: &[(&str, &[&str])] = &[
+    ("C", &["own"]),
+    ("Other", &["own"]),
+    ("B", &["needs C"]),
+    ("A", &["needs B"]),
+    ("D", &["needs C"]),
+    ("Both", &["needs A", "needs Other"]),
+    ("takes", &["needs Both"]),
+];
 
 /// One text of the test's own heap.
 type Text = std::string::String;
@@ -88,11 +96,26 @@ struct Run {
 }
 
 /// `order`'s cells, each asked twice through one source and one owned recorder, under `plant`.
-fn asked_in(names: Src, sized: Option<blaze_ids::id::ItemKey>, frame: &'static crate::front2::locals::LocalSources, order: &[Want], plant: FailPlant) -> Result<Run, Broke> {
+fn asked_in(
+    names: Src,
+    sized: Option<blaze_ids::id::ItemKey>,
+    frame: &'static crate::front2::locals::LocalSources,
+    order: &[Want],
+    plant: FailPlant,
+) -> Result<Run, Broke> {
     a();
     let rec = OwnedRecorder::new(OwnedRecorderOpts { owning: Owning::Each });
-    let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });
-    let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: Some(&rec) });
+    let view =
+        Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });
+    let mut source = SeededHeads::new(SeededHeadsOpts {
+        names: view,
+        sized,
+        pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP,
+        frame,
+        consts: None,
+        known: None,
+        owners: Some(&rec),
+    });
     source.plant_failures(plant);
     // (cell, first answer, answer asked again)
     let mut answers = Vec::new();
@@ -111,7 +134,7 @@ fn asked_in(names: Src, sized: Option<blaze_ids::id::ItemKey>, frame: &'static c
                 }
             }
             match pass {
-                0 => {  answers.push((w, said, String::new())) },
+                0 => answers.push((w, said, String::new())),
                 _ => answers[at].2 = said,
             }
         }
@@ -151,10 +174,14 @@ fn asked_in(names: Src, sized: Option<blaze_ids::id::ItemKey>, frame: &'static c
             let _ = write!(line, " {one:?}");
         });
         if let Err(why) = read {
-            return Err(Broke::Harness(format!("the reads of {}: {why}",label(names, *w)).as_str().into()));
+            return Err(Broke::Harness(
+                format!("the reads of {}: {why}", label(names, *w)).as_str().into(),
+            ));
         }
         let _ = write!(line, " ]");
-        {  lines.push((want_bytes(*w), label(names, *w), line)); }
+        {
+            lines.push((want_bytes(*w), label(names, *w), line));
+        }
     }
     lines.sort_unstable_by_key(|(at, _, _)| *at);
     Ok(Run { lines, frozen: source.kept_len(), failed: source.failed_len() })
@@ -164,7 +191,8 @@ fn asked_in(names: Src, sized: Option<blaze_ids::id::ItemKey>, frame: &'static c
 fn case(tape: &Tape, plant: FailPlant) -> Result<(), Broke> {
     let (names, sized, frame) = world_of(WORLD);
     let reference = cells(names);
-    let mut order = { let _alloc = a();
+    let mut order = {
+        let _alloc = a();
         <[_]>::to_vec(&reference)
     };
     tape.shuffle(&mut order[..], "the order the cells are asked in");
@@ -194,16 +222,35 @@ fn case(tape: &Tape, plant: FailPlant) -> Result<(), Broke> {
         };
         let failure = line.as_str().split("; failure ").nth(1).unwrap_or("");
         if !may.iter().any(|one| failure.starts_with(one)) {
-            return Err(Broke::Oracle(format!("cell `{name}` keeps the failure `{failure}`, not one of {may:?}").as_str().into()));
+            return Err(Broke::Oracle(
+                format!("cell `{name}` keeps the failure `{failure}`, not one of {may:?}")
+                    .as_str()
+                    .into(),
+            ));
         }
         // Every ask of a failed cell, the first too, is answered alike.
-        let (first, again) = (line.as_str().split("; again ").next().unwrap_or(""), line.as_str().split("; again ").nth(1).and_then(|rest| rest.split("; failure ").next()).unwrap_or(""));
+        let (first, again) = (
+            line.as_str().split("; again ").next().unwrap_or(""),
+            line.as_str()
+                .split("; again ")
+                .nth(1)
+                .and_then(|rest| rest.split("; failure ").next())
+                .unwrap_or(""),
+        );
         if first.strip_prefix("first ") != Some(again) {
-            return Err(Broke::Oracle(format!("cell `{name}` was answered `{first}` first and `{again}` asked again").as_str().into()));
+            return Err(Broke::Oracle(
+                format!("cell `{name}` was answered `{first}` first and `{again}` asked again")
+                    .as_str()
+                    .into(),
+            ));
         }
     }
     for name in ["Fine", "ok"] {
-        if !keyed.lines.iter().any(|(_, n, line)| *n == name && line.as_str().starts_with("first froze")) {
+        if !keyed
+            .lines
+            .iter()
+            .any(|(_, n, line)| *n == name && line.as_str().starts_with("first froze"))
+        {
             return Err(Broke::Oracle(format!("cell `{name}` did not freeze").as_str().into()));
         }
     }
@@ -216,9 +263,16 @@ fn case(tape: &Tape, plant: FailPlant) -> Result<(), Broke> {
 fn a_failed_cell_keeps_its_own_failure_in_every_order() {
     let (names, sized, frame) = world_of(WORLD);
     let app = cells(names);
-    let once = asked_in(names, sized, frame, &app, FailPlant::Rule).unwrap_or_else(|e| panic!("the key order: {e}"));
+    let once = asked_in(names, sized, frame, &app, FailPlant::Rule)
+        .unwrap_or_else(|e| panic!("the key order: {e}"));
     // The floor (rule 67): each failed cell kept failed once, though every cell is asked twice.
-    assert_eq!(once.failed, SHAPE.len(), "{} failures kept for the {} cells the world fails (`Missing` resolved, or one failed twice?)", once.failed, SHAPE.len());
+    assert_eq!(
+        once.failed,
+        SHAPE.len(),
+        "{} failures kept for the {} cells the world fails (`Missing` resolved, or one failed twice?)",
+        once.failed,
+        SHAPE.len()
+    );
     sim_check(Config::cases(48), |tape| case(tape, FailPlant::Rule));
     std::println!(
         "failed once: 48 orders of {} cells, {} failed and {} frozen once each; every cell's answers, failure and reads equal its key order's",
@@ -234,12 +288,11 @@ fn the_order_oracle_catches_the_first_failed_cell_named() {
     let config = Config::cases(96);
     check_given(config.clone(), Given::NOTHING, |tape| case(tape, FailPlant::Rule))
         .expect("the clean run must pass");
-    let error = check_given(config, Given::NOTHING, |tape| {
-        match case(tape, FailPlant::FirstFailedNamed) {
+    let error =
+        check_given(config, Given::NOTHING, |tape| match case(tape, FailPlant::FirstFailedNamed) {
             Err(Broke::Oracle(why)) if !why.contains("depends on the order") => Ok(()),
             result => result,
-        }
-    })
-    .expect_err("the order oracle must catch the planted failure");
+        })
+        .expect_err("the order oracle must catch the planted failure");
     assert!(error.contains("depends on the order"), "{error}");
 }

@@ -13,10 +13,9 @@
 //! - `x86/sse42.rs`: `crc32_32_{8,16,32}` as `fn(u32, u8|u16|u32) -> u32`;
 //! - `x86_64/sse42.rs`: `crc32_64_64` as `fn(u64, u64) -> u64`.
 
-
+use blaze_lir::builder::Sink;
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::func::Conv;
-use blaze_lir::builder::Sink;
 use blaze_lir::{Builder, Ty, Value};
 
 /// A hardware CRC32 or CRC32C intrinsic (AArch64 `FEAT_CRC32` or x86 SSE4.2).
@@ -79,7 +78,13 @@ impl Crc32Fn {
             Self::Crc32x | Self::Crc32cx | Self::X86Crc32_64_64 => Ty::I64,
             Self::X86Crc32_32_8 => Ty::I8,
             Self::X86Crc32_32_16 => Ty::I16,
-            Self::Crc32b | Self::Crc32h | Self::Crc32w | Self::Crc32cb | Self::Crc32ch | Self::Crc32cw | Self::X86Crc32_32_32 => Ty::I32,
+            Self::Crc32b
+            | Self::Crc32h
+            | Self::Crc32w
+            | Self::Crc32cb
+            | Self::Crc32ch
+            | Self::Crc32cw
+            | Self::X86Crc32_32_32 => Ty::I32,
         }
     }
 }
@@ -106,7 +111,12 @@ pub fn named(link_name: &str) -> Option<Crc32Fn> {
 /// Builds the CRC32/CRC32C update over `crc: f.crc_ty()` and `data: f.data_ty()`, returning
 /// `f.crc_ty()` as a native `Op::TargetIntrinsic` lowered directly to hardware `crc32`.
 pub fn build<S: Sink>(b: &mut Builder<S>, f: Crc32Fn, crc: Value, data: Value) -> Value {
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(f.crc_ty()), Param::of(f.data_ty())], &[Param::of(f.crc_ty())]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(f.crc_ty()), Param::of(f.data_ty())],
+        &[Param::of(f.crc_ty())],
+    );
     let id = b.intrinsic(f.link_name(), sig);
     b.target_intrinsic(id, &[crc, data])
 }
@@ -194,7 +204,11 @@ mod tests {
             assert_eq!(named(name), Some(f));
             assert_eq!(target_named(name), Ok(Target::Crc32(f)));
             assert_eq!(Target::Crc32(f).link_name(), name);
-            for (crc, data) in [(0u64, 0u64), (0x1234_5678_ffff_ffff, 0x0123_4567_89ab_cdef), (0xabcd_0000_dead_beef, 0xfedc_ba98_7654_3210)] {
+            for (crc, data) in [
+                (0u64, 0u64),
+                (0x1234_5678_ffff_ffff, 0x0123_4567_89ab_cdef),
+                (0xabcd_0000_dead_beef, 0xfedc_ba98_7654_3210),
+            ] {
                 let got = run_lir(f, crc, data);
                 let Ok(crc32) = u32::try_from(crc & u64::from(u32::MAX)) else {
                     panic!("low CRC word");
@@ -202,7 +216,10 @@ mod tests {
                 let want = u64::from(ref_crc(crc32, data, bits, poly));
                 assert_eq!(got, want, "{name}({crc:#x}, {data:#x})");
                 #[cfg(all(target_arch = "aarch64", target_feature = "crc"))]
-                #[expect(unsafe_code, reason = "compare with hardware CRC intrinsics on CRC-enabled AArch64")]
+                #[expect(
+                    unsafe_code,
+                    reason = "compare with hardware CRC intrinsics on CRC-enabled AArch64"
+                )]
                 unsafe {
                     let Ok(byte) = u8::try_from(data & u64::from(u8::MAX)) else {
                         panic!("low byte");
@@ -218,10 +235,18 @@ mod tests {
                         Crc32Fn::Crc32h => u64::from(core::arch::aarch64::__crc32h(crc32, half)),
                         Crc32Fn::Crc32w => u64::from(core::arch::aarch64::__crc32w(crc32, word)),
                         Crc32Fn::Crc32x => u64::from(core::arch::aarch64::__crc32d(crc32, data)),
-                        Crc32Fn::Crc32cb | Crc32Fn::X86Crc32_32_8 => u64::from(core::arch::aarch64::__crc32cb(crc32, byte)),
-                        Crc32Fn::Crc32ch | Crc32Fn::X86Crc32_32_16 => u64::from(core::arch::aarch64::__crc32ch(crc32, half)),
-                        Crc32Fn::Crc32cw | Crc32Fn::X86Crc32_32_32 => u64::from(core::arch::aarch64::__crc32cw(crc32, word)),
-                        Crc32Fn::Crc32cx | Crc32Fn::X86Crc32_64_64 => u64::from(core::arch::aarch64::__crc32cd(crc32, data)),
+                        Crc32Fn::Crc32cb | Crc32Fn::X86Crc32_32_8 => {
+                            u64::from(core::arch::aarch64::__crc32cb(crc32, byte))
+                        }
+                        Crc32Fn::Crc32ch | Crc32Fn::X86Crc32_32_16 => {
+                            u64::from(core::arch::aarch64::__crc32ch(crc32, half))
+                        }
+                        Crc32Fn::Crc32cw | Crc32Fn::X86Crc32_32_32 => {
+                            u64::from(core::arch::aarch64::__crc32cw(crc32, word))
+                        }
+                        Crc32Fn::Crc32cx | Crc32Fn::X86Crc32_64_64 => {
+                            u64::from(core::arch::aarch64::__crc32cd(crc32, data))
+                        }
                     };
                     assert_eq!(got, hw, "hw mismatch {name}({crc:#x}, {data:#x})");
                 }

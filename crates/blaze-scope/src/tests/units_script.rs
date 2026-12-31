@@ -24,7 +24,6 @@ use crate::task::Serial;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-
 /// Each crate's files, by its index.
 struct Texts(&'static [&'static [(&'static str, &'static str)]]);
 
@@ -53,20 +52,39 @@ pub use a64::Elem;
 const A64: &str = "pub struct Elem;
 ";
 
-static TEXTS: Texts = Texts(&[&[("/package/0/src/lib.rs", USER)], &[("/package/1/src/lib.rs", DEP), ("/package/1/src/a64.rs", A64)]]);
+static TEXTS: Texts = Texts(&[
+    &[("/package/0/src/lib.rs", USER)],
+    &[("/package/1/src/lib.rs", DEP), ("/package/1/src/a64.rs", A64)],
+]);
 
-const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
+const RUST: Implicit = Implicit {
+    std: StdIs::Rust,
+    prelude: Prelude::Rust(edition::Edition::Edition2021),
+    proc_macro: false,
+};
 
 /// The outputs record of a build script that printed `printed`.
 fn record(printed: &str) -> OutputsRef<'static> {
-    let out = Outputs::read(printed.as_bytes(), "/target/debug/build/dep-0123456789abcdef/out", OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+    let out = Outputs::read(
+        printed.as_bytes(),
+        "/target/debug/build/dep-0123456789abcdef/out",
+        OutputLimits::DEFAULT,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
     let mut bytes = std::vec::Vec::new();
-    {  out.encode(&mut bytes); }
+    {
+        out.encode(&mut bytes);
+    }
     let bytes: &'static [u8] = Box::leak(bytes.as_slice().to_vec().into_boxed_slice());
     OutputsRef::open(bytes).unwrap_or_else(|e| panic!("{e:?}"))
 }
 
-fn krate(name: &'static str, package: u32, deps: &[(&'static str, usize)], build_script: bool) -> UnitCrate<'static> {
+fn krate(
+    name: &'static str,
+    package: u32,
+    deps: &[(&'static str, usize)],
+    build_script: bool,
+) -> UnitCrate<'static> {
     let mut dep_list = Vec::new();
     dep_list.extend(deps.iter().copied());
     let base = std::format!("/package/{package}/");
@@ -93,13 +111,22 @@ fn list() -> UnitCrates<'static> {
     crates.push(krate("user", 0, &[("dep", 1)], false));
     crates.push(krate("dep", 1, &[], true));
     let bins = crate::crate_env::PackageBins::collect([]);
-    UnitCrates { crates, bins, sysroot: Sysroot::default(), toolchain: 0, build_scripts: 1, refused: Vec::new(), macro_from: 2, built_for_macro: Vec::new() }
+    UnitCrates {
+        crates,
+        bins,
+        sysroot: Sysroot::default(),
+        toolchain: 0,
+        build_scripts: 1,
+        refused: Vec::new(),
+        macro_from: 2,
+        built_for_macro: Vec::new(),
+    }
 }
 
 #[test]
 fn package_bins_borrows_the_index_and_identifies_the_requesting_crate() {
-    use blaze_manifest::lock::LockId;
     use crate::crate_env::{CrateEnvError, PackageBins};
+    use blaze_manifest::lock::LockId;
 
     let mut crates = list();
     crates.bins = PackageBins::collect([(LockId(0), "tool"), (LockId(1), "bad\nname")]);
@@ -107,19 +134,26 @@ fn package_bins_borrows_the_index_and_identifies_the_requesting_crate() {
     let bench = crates.package_bins(LockId(0), "bench").expect("same package");
     assert_eq!(test.joined(), "tool");
     assert!(core::ptr::eq(test.joined(), bench.joined()));
-    assert_eq!(crates.package_bins(LockId(1), "bench"), Err(CrateEnvError::BinName { krate: "bench", name: "bad\nname" }));
+    assert_eq!(
+        crates.package_bins(LockId(1), "bench"),
+        Err(CrateEnvError::BinName { krate: "bench", name: "bad\nname" })
+    );
 }
 
 fn resolved(crates: UnitCrates<'static>) -> Names<'static> {
     let crates: &'static UnitCrates<'static> = Box::leak(Box::new(crates));
     let inputs = Box::leak(Box::new(crates.inputs()));
-    resolve_crates(inputs, crates.sysroot, &TEXTS, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(inputs, crates.sysroot, &TEXTS, &Serial, crate::tests::retained())
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 /// What `::dep::Elem` names from `user`: the crate it is in, or why it names nothing.
 fn elem(names: &Names<'static>) -> Result<usize, Why> {
     let written = Written { kind: PathKind::Plain, segments: &["{{root}}", "dep", "Elem"] };
-    names.item_at(names.root(0), Namespace::Types, written).map(|found| found.krate).map_err(|e| e.why)
+    names
+        .item_at(names.root(0), Namespace::Types, written)
+        .map(|found| found.krate)
+        .map_err(|e| e.why)
 }
 
 /// Expected line: `test units::script_tests::a_scripts_key_value_cfg_is_in_its_crates_cfg ... ok`.
@@ -136,7 +170,11 @@ fn a_scripts_key_value_cfg_is_in_its_crates_cfg() {
     let plain_key = joined.crates[1].key;
     joined.join_scripts(&[None, Some(script)]).unwrap_or_else(|e| panic!("join_scripts: {e}"));
     assert_eq!(joined.build_scripts, 0, "the one build script's record is joined");
-    assert_eq!(&joined.crates[1].cfg[..], &[("bits", Some("64")), ("has_bits", None)][..], "both forms of atom, sorted");
+    assert_eq!(
+        &joined.crates[1].cfg[..],
+        &[("bits", Some("64")), ("has_bits", None)][..],
+        "both forms of atom, sorted"
+    );
     assert!(joined.crates[0].cfg.is_empty(), "a script's cfg is its own crate's only");
     assert_ne!(joined.crates[1].key, plain_key, "the record is in the crate's key");
     assert!(joined.inputs()[1].script.is_some(), "the record goes on to the crate's input");
@@ -145,14 +183,27 @@ fn a_scripts_key_value_cfg_is_in_its_crates_cfg() {
     // The planted case: the script's line withheld.
     let withheld = list();
     assert_eq!(withheld.build_scripts, 1);
-    assert_eq!(elem(&resolved(withheld)), Err(Why::NotFound), "without the script's cfg, `Elem` is not there");
+    assert_eq!(
+        elem(&resolved(withheld)),
+        Err(Why::NotFound),
+        "without the script's cfg, `Elem` is not there"
+    );
 
     // Refusals, each naming the crate.
     let mut wrong = list();
-    assert_eq!(wrong.join_scripts(&[Some(script), None]).err(), Some(UnitsError::RecordWithoutScript { krate: "user" }));
+    assert_eq!(
+        wrong.join_scripts(&[Some(script), None]).err(),
+        Some(UnitsError::RecordWithoutScript { krate: "user" })
+    );
     let mut short = list();
-    assert_eq!(short.join_scripts(&[None]).err(), Some(UnitsError::ScriptsCount { crates: 2, given: 1 }));
+    assert_eq!(
+        short.join_scripts(&[None]).err(),
+        Some(UnitsError::ScriptsCount { crates: 2, given: 1 })
+    );
     let mut twice = list();
     twice.join_scripts(&[None, Some(script)]).unwrap_or_else(|e| panic!("join_scripts: {e}"));
-    assert_eq!(twice.join_scripts(&[None, Some(script)]).err(), Some(UnitsError::ScriptJoinedTwice { krate: "dep" }));
+    assert_eq!(
+        twice.join_scripts(&[None, Some(script)]).err(),
+        Some(UnitsError::ScriptJoinedTwice { krate: "dep" })
+    );
 }
